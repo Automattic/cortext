@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Documents;
+use Cortext\Collections\ViewConfig;
 use Cortext\Documents\DocumentDuplicator;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\PlaceValue;
@@ -278,6 +279,48 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		foreach ( $cloned_field_ids as $cloned_id ) {
 			$this->assertNotContains( (int) $cloned_id, $source_field_ids );
 		}
+	}
+
+	public function test_duplicate_collection_copies_its_views_pointed_at_the_cloned_fields(): void {
+		$collection_id = $this->create_collection_with_fields( array( array( 'Owner', 'text' ) ) );
+		$source_field  = 'field-' . Document::collection_field_ids( $collection_id )[0];
+		ViewConfig::save(
+			$collection_id,
+			ViewConfig::normalize(
+				array(
+					'active_view' => 'view-1',
+					'view_list'   => array(
+						array(
+							'slug'  => 'default',
+							'title' => 'Everything',
+							'view'  => array( 'fields' => array( 'title', $source_field ) ),
+						),
+						array(
+							'slug'  => 'view-1',
+							'title' => 'By owner',
+							'view'  => array(
+								'sort' => array(
+									'field'     => $source_field,
+									'direction' => 'asc',
+								),
+							),
+						),
+					),
+				),
+				true
+			)
+		);
+
+		$result = $this->duplicator->duplicate( get_post( $collection_id ) );
+
+		$this->assertIsArray( $result );
+		$copy_id     = (int) $result['document']->ID;
+		$clone_field = 'field-' . $this->stored_collection_field_ids( $copy_id )[0];
+		$views       = ViewConfig::saved( $copy_id );
+		$this->assertSame( 'view-1', $views['active_view'] );
+		$this->assertSame( array( 'Everything', 'By owner' ), array_column( $views['view_list'], 'title' ) );
+		$this->assertSame( array( 'title', $clone_field ), $views['view_list'][0]['view']['fields'] );
+		$this->assertSame( $clone_field, $views['view_list'][1]['view']['sort']['field'] );
 	}
 
 	public function test_duplicate_collection_reports_relation_fields_as_skipped(): void {

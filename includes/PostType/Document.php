@@ -17,6 +17,7 @@ namespace Cortext\PostType;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
 use Cortext\Fields\DateValue;
 use Cortext\Fields\FieldTypeRegistry;
@@ -320,6 +321,22 @@ final class Document {
 				'single'            => true,
 				'show_in_rest'      => true,
 				'sanitize_callback' => 'sanitize_text_field',
+			)
+		);
+
+		// Named collection views go through Cortext's collection-views
+		// endpoint, not the generic post meta REST path. Keep the stored value
+		// private so there is only one write API for this config.
+		register_post_meta(
+			self::POST_TYPE,
+			ViewConfig::META_KEY,
+			array(
+				'type'          => 'string',
+				'single'        => true,
+				'show_in_rest'  => false,
+				'auth_callback' => static function () {
+					return false;
+				},
 			)
 		);
 	}

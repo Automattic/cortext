@@ -3,7 +3,7 @@
  * Duplicates a document. The duplicate always inherits title, content,
  * excerpt, status, parent, icon, and thumbnail. If the source is a
  * collection, its field posts are cloned, and everything that points at them
- * (rollups, formulas, the row-detail layout and its own view) is moved over
+ * (rollups, formulas, the row-detail layout and its views) is moved over
  * to the clones. It also keeps what the source is a kind of and its singular
  * name. If the source belongs to collections (carries trait terms), its live
  * memberships and their field values are copied so the duplicate lands in
@@ -18,6 +18,7 @@ namespace Cortext\Documents;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
@@ -298,7 +299,7 @@ final class DocumentDuplicator {
 
 	/**
 	 * Copies what defines a collection beyond its fields: the collections it
-	 * is a kind of, its singular name, and its row-detail layout and own view
+	 * is a kind of, its singular name, and its row-detail layout and views
 	 * pointed at the cloned fields.
 	 *
 	 * @param WP_Post           $source       Source collection.
@@ -316,6 +317,14 @@ final class DocumentDuplicator {
 		$layout = get_post_meta( (int) $source->ID, 'cortext_detail_layout', true );
 		if ( is_array( $layout ) && array() !== $layout ) {
 			update_post_meta( $target_id, 'cortext_detail_layout', $this->remap_field_keys( $layout, $field_id_map ) );
+		}
+
+		$view_config = ViewConfig::saved( (int) $source->ID );
+		if ( null !== $view_config ) {
+			$view_config = ViewConfig::normalize( $this->remap_field_keys( $view_config, $field_id_map ), false );
+			if ( ! is_wp_error( $view_config ) ) {
+				ViewConfig::save( $target_id, $view_config );
+			}
 		}
 
 		// Rebuild the body from the source's, whose own views point at the
