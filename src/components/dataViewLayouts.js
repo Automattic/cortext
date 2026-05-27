@@ -3,6 +3,8 @@
 // DataViews has no way to register a layout, so a board view hands DataViews
 // a grid view for its toolbar (search, filters, view options) and Cortext
 // renders the columns itself.
+import { __ } from '@wordpress/i18n';
+
 export const BOARD_LAYOUT_TYPE = 'board';
 
 export const DATA_VIEW_LAYOUT_TYPES = [
@@ -22,6 +24,19 @@ export const DATA_VIEW_FIELD_LAYOUT_TYPES = [
 
 export function normalizeLayoutType( type ) {
 	return DATA_VIEW_LAYOUT_TYPES.includes( type ) ? type : 'table';
+}
+
+export function layoutLabel( type ) {
+	switch ( normalizeLayoutType( type ) ) {
+		case 'grid':
+			return __( 'Grid', 'cortext' );
+		case 'list':
+			return __( 'List', 'cortext' );
+		case BOARD_LAYOUT_TYPE:
+			return __( 'Board', 'cortext' );
+		default:
+			return __( 'Table', 'cortext' );
+	}
 }
 
 // The DataViews layout that stands in for a Cortext layout.

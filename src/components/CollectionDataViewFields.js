@@ -18,6 +18,7 @@ import { dataViewsFilterByForType } from '../hooks/fieldMapping';
 import { toRecordId } from '../hooks/fieldIds';
 import CollectionFieldsContext from './collectionFieldsContextObject';
 import RollupInvalidHint from './fields/RollupInvalidHint';
+import { filesPreviewField } from './fields/FilesPreview';
 
 export const TITLE_LABEL = __( 'Title', 'cortext' );
 const TITLE_FILTER_OPERATORS = [
@@ -230,4 +231,17 @@ export function withRollupInvalidCells( fields ) {
 			? { ...field, render: RollupInvalidCell }
 			: field
 	);
+}
+
+// Every field a collection view can show or point at: the title, the cover,
+// a card preview for each Files & media property, and the properties.
+export function collectionViewFields( fields ) {
+	return [
+		TITLE_FIELD,
+		COVER_FIELD,
+		...fields
+			.filter( ( field ) => field.cortextFieldType === 'files' )
+			.map( filesPreviewField ),
+		...withRollupInvalidCells( fields ),
+	];
 }

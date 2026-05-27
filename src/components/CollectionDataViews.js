@@ -56,12 +56,9 @@ import {
 import { placeRow } from './board/boardMoves';
 import { postRowReorder } from './rowsManualOrder';
 import { BOARD_LAYOUT_TYPE, dataViewsLayoutType } from './dataViewLayouts';
-import { filesPreviewField } from './fields/FilesPreview';
 import {
-	COVER_FIELD,
 	OpenRowActionContext,
-	TITLE_FIELD,
-	withRollupInvalidCells,
+	collectionViewFields,
 } from './CollectionDataViewFields';
 import GridNewRowPortal from './GridNewRowPortal';
 import { CollectionRowsSkeleton } from './Skeleton';
@@ -86,7 +83,6 @@ import {
 	MANUAL_SORT_ID,
 	isDefaultVisibleField,
 	normalizeView,
-	pruneFiltersForFields,
 	withNewlyVisibleFields,
 } from './dataViewColumns';
 import {
@@ -196,24 +192,15 @@ function moveLostFocusToFooterCheckbox( wrapper ) {
 	} );
 }
 
-// Keeps a saved sort only while its field exists and can still be sorted, so
-// a property that stops sorting (deleted, or converted to Files) doesn't leave
-// the table fetching every row for a sort DataViews then ignores.
-function sortForFields( sort, fields ) {
-	if ( ! sort ) {
-		return null;
-	}
-	if ( sort.field === MANUAL_SORT_ID ) {
-		return sort;
-	}
-	const field = fields.find( ( candidate ) => candidate.id === sort.field );
-	return field && field.enableSorting !== false ? sort : null;
-}
-
 export default function CollectionDataViews( {
 	collectionId,
 	view,
+	// Identifies which saved view `view` is. Changing it means a different
+	// view, not an edit to the current one.
+	viewKey,
 	onChangeView,
+	defaultLayouts = DEFAULT_LAYOUTS,
+	header,
 	empty,
 	invalid,
 	error,
@@ -239,14 +226,7 @@ export default function CollectionDataViews( {
 	const knownFieldIdsRef = useRef( null );
 
 	const availableFields = useMemo(
-		() => [
-			TITLE_FIELD,
-			COVER_FIELD,
-			...fields
-				.filter( ( field ) => field.cortextFieldType === 'files' )
-				.map( filesPreviewField ),
-			...withRollupInvalidCells( fields ),
-		],
+		() => collectionViewFields( fields ),
 		[ fields ]
 	);
 	const dataViewsView = useMemo(
@@ -283,38 +263,7 @@ export default function CollectionDataViews( {
 			return view;
 		}
 		const validIds = new Set( availableFields.map( ( f ) => f.id ) );
-		const currentFilters = view?.filters ?? [];
-		const nextFilters = pruneFiltersForFields( currentFilters, validIds );
-		const currentSort = view?.sort ?? null;
-		const nextSort = sortForFields( currentSort, availableFields );
-		const currentFields = Array.isArray( view?.fields ) ? view.fields : [];
-		const previouslyKnown = knownFieldIdsRef.current;
-		const newlyVisibleFields =
-			previouslyKnown && currentFields.length > 0
-				? availableFields
-						.filter(
-							( field ) =>
-								isDefaultVisibleField( field ) &&
-								! previouslyKnown.has( field.id ) &&
-								! currentFields.includes( field.id )
-						)
-						.map( ( field ) => field.id )
-				: [];
-		if (
-			nextFilters !== currentFilters ||
-			nextSort !== currentSort ||
-			newlyVisibleFields.length > 0
-		) {
-			return {
-				...view,
-				filters: nextFilters,
-				sort: nextSort,
-				...( newlyVisibleFields.length > 0
-					? { fields: [ ...currentFields, ...newlyVisibleFields ] }
-					: {} ),
-			};
-		}
-		return view;
+		return normalizeView( view, validIds, { fields: availableFields } );
 	}, [ view, availableFields, isResolving ] );
 
 	const {
@@ -1902,12 +1851,10 @@ export default function CollectionDataViews( {
 	}, [ clearSelection, collectionId ] );
 
 	// Reconcile saved view state with the live schema whenever the field
-	// set changes: seed defaults on first render, then hand off to
-	// `normalizeView` for fields/styles cleanup (drop entries for fields
-	// that no longer exist, clamp persisted widths, pin title in fields).
-	// Sort and filters keep their own per-key reconciliation here because
-	// they sit outside `normalizeView`'s scope. Other view settings
-	// (perPage, search, layout.density) are left alone.
+	// set or the saved view changes: seed defaults for a view without
+	// columns, then hand off to `normalizeView` to drop references to fields
+	// that no longer exist, clamp persisted widths and pin title in fields.
+	// Other view settings (perPage, search, layout.density) are left alone.
 	useEffect( () => {
 		// Skip while we have no data, or while field records are refetching.
 		// `fieldRecords` can briefly be empty for a new include query; pruning
@@ -1961,22 +1908,8 @@ export default function CollectionDataViews( {
 
 		knownFieldIdsRef.current = validIds;
 
-		const currentSort = normalized.sort ?? null;
-		const nextSort = sortForFields( currentSort, availableFields );
-
-		const currentFilters = normalized.filters ?? [];
-		const nextFilters = pruneFiltersForFields( currentFilters, validIds );
-
-		const sortChanged = currentSort !== nextSort;
-		const filtersChanged = currentFilters !== nextFilters;
-		const normalizedChanged = normalized !== currentView;
-
-		if ( normalizedChanged || sortChanged || filtersChanged ) {
-			onChangeViewRef.current( {
-				...normalized,
-				sort: nextSort,
-				filters: nextFilters,
-			} );
+		if ( normalized !== currentView ) {
+			onChangeViewRef.current( normalized );
 		}
 	}, [
 		availableFields,
@@ -1984,6 +1917,7 @@ export default function CollectionDataViews( {
 		isResolving,
 		fieldsResolved,
 		pendingRevealFieldId,
+		viewKey,
 	] );
 
 	// Only the table scrolls to a new column. Grid and list let go of the
@@ -2082,13 +2016,19 @@ export default function CollectionDataViews( {
 
 	useLayoutEffect( () => {
 		const currentFields = [ ...( view?.fields ?? [] ) ];
-		const previousFields = previousVisibleFieldsRef.current;
-		if ( ! previousFields ) {
+		const previous = previousVisibleFieldsRef.current;
+		// A different saved view brings its own columns; only compare columns
+		// within the same view.
+		if ( ! previous || previous.viewKey !== viewKey ) {
 			if ( fieldsResolved && ! isResolving && ! showLoadingShell ) {
-				previousVisibleFieldsRef.current = currentFields;
+				previousVisibleFieldsRef.current = {
+					viewKey,
+					fields: currentFields,
+				};
 			}
 			return;
 		}
+		const previousFields = previous.fields;
 		if (
 			! isTableLayout ||
 			isResolving ||
@@ -2106,13 +2046,14 @@ export default function CollectionDataViews( {
 		if ( addedAtEnd ) {
 			setLocalRevealFieldId( lastFieldId );
 		}
-		previousVisibleFieldsRef.current = currentFields;
+		previousVisibleFieldsRef.current = { viewKey, fields: currentFields };
 	}, [
 		fieldsResolved,
 		isResolving,
 		isTableLayout,
 		showLoadingShell,
 		view?.fields,
+		viewKey,
 	] );
 
 	useEffect( () => {
@@ -2457,12 +2398,16 @@ export default function CollectionDataViews( {
 							{ ! isResolving && (
 								<>
 									<DataViews
+										// DataViews keeps which filter it last opened and
+										// reopens it when the chips mount again: a fresh
+										// instance per view starts each view closed.
+										key={ viewKey }
 										data={ dataFiltered }
 										fields={ dataViewFields }
 										view={ dataViewsView }
 										onChangeView={ onDataViewsChange }
 										paginationInfo={ activePaginationInfo }
-										defaultLayouts={ DEFAULT_LAYOUTS }
+										defaultLayouts={ defaultLayouts }
 										getItemId={ ( item ) =>
 											String( item.id )
 										}
@@ -2478,6 +2423,7 @@ export default function CollectionDataViews( {
 									>
 										<DataViewsChrome
 											footer={ dataViewsFooter }
+											header={ header }
 											layoutSwitcher={
 												<LayoutSwitcher
 													type={ view?.type }

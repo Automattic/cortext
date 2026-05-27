@@ -123,6 +123,25 @@ export function pruneFiltersForFields( filters, validIds ) {
 	return changed ? next : filters;
 }
 
+// Keeps a saved sort only while its field exists and can still be sorted, so
+// a property that stops sorting (deleted, or converted to Files) doesn't leave
+// the table fetching every row for a sort DataViews then ignores.
+function sortForFields( sort, validSet, fields ) {
+	if ( ! sort || typeof sort !== 'object' ) {
+		return sort ?? null;
+	}
+	if ( sort.field === MANUAL_SORT_ID ) {
+		return sort;
+	}
+	if ( ! validSet.has( sort.field ) ) {
+		return null;
+	}
+	const field = Array.isArray( fields )
+		? fields.find( ( candidate ) => candidate.id === sort.field )
+		: null;
+	return field?.enableSorting === false ? null : sort;
+}
+
 // Saved views can outlive their fields. Clean stale references here so a
 // deleted field cannot break rendering or disable view interactions: fields,
 // sort, filters, grouping, layout styles, and calculations.
@@ -161,17 +180,8 @@ export function normalizeView( view, validIds, options = {} ) {
 		currentFields.length !== nextFields.length ||
 		currentFields.some( ( id, i ) => id !== nextFields[ i ] );
 	const currentSort = view?.sort ?? null;
-	let nextSort = currentSort;
-	let sortChanged = false;
-	if (
-		currentSort &&
-		typeof currentSort === 'object' &&
-		currentSort.field !== MANUAL_SORT_ID &&
-		! validSet.has( currentSort.field )
-	) {
-		nextSort = null;
-		sortChanged = true;
-	}
+	const nextSort = sortForFields( currentSort, validSet, options.fields );
+	const sortChanged = nextSort !== currentSort;
 	const currentFilters = Array.isArray( view?.filters ) ? view.filters : [];
 	const nextFilters = pruneFiltersForFields( currentFilters, validSet );
 	const filtersChanged = nextFilters !== currentFilters;

@@ -1,10 +1,10 @@
 import { __, sprintf } from '@wordpress/i18n';
 
+import { DEFAULT_GRID_PREVIEW_SIZE, DEFAULT_LAYOUTS } from './dataViewAdapter';
 import { normalizeView } from './dataViewColumns';
+import { layoutLabel } from './dataViewLayouts';
 
 export const DEFAULT_VIEW_SLUG = 'default';
-export const DEFAULT_VIEW_TITLE = __( 'Table', 'cortext' );
-const DEFAULT_RUNTIME_STATE = { page: 1, search: '' };
 
 export function createDefaultView( overrides = {} ) {
 	return {
@@ -12,20 +12,29 @@ export function createDefaultView( overrides = {} ) {
 		fields: [],
 		sort: null,
 		filters: [],
+		search: '',
 		calculations: {},
 		perPage: 25,
 		layout: { density: 'compact' },
+		layoutByType: {
+			table: { density: 'compact' },
+			grid: { previewSize: DEFAULT_GRID_PREVIEW_SIZE },
+			list: {},
+		},
+		fieldsByType: {
+			grid: [],
+			list: [],
+			board: [],
+		},
 		rowDetailMode: 'side',
 		...overrides,
 	};
 }
 
+// Same shape as DataViews `defaultLayouts` and core's entity view config:
+// each entry is the partial view applied when switching to that layout.
 export function createDefaultLayouts() {
-	return {
-		table: { density: 'compact' },
-		grid: {},
-		list: {},
-	};
+	return cloneValue( DEFAULT_LAYOUTS );
 }
 
 function cloneValue( value ) {
@@ -80,59 +89,55 @@ function normalizeObjectShapes( view ) {
 	return next;
 }
 
-function trimTitle( title ) {
+// A view without a name is named after its layout.
+function trimTitle( title, type ) {
 	const trimmed = String( title ?? '' ).trim();
-	return trimmed || DEFAULT_VIEW_TITLE;
+	return trimmed || layoutLabel( type );
 }
 
+// The default view's `layout` belongs to its own type (a table's density, for
+// instance), so it only fills in a view that keeps that type.
 function mergeView( defaultView, view ) {
 	const base = isPlainObject( defaultView ) ? defaultView : {};
 	const override = isPlainObject( view ) ? view : {};
-	return {
-		...base,
-		...override,
-		layout: {
+	const merged = { ...base, ...override };
+	if ( merged.type !== base.type ) {
+		if ( isPlainObject( override.layout ) ) {
+			merged.layout = override.layout;
+		} else {
+			delete merged.layout;
+		}
+	} else if ( isPlainObject( override.layout ) ) {
+		merged.layout = {
 			...( isPlainObject( base.layout ) ? base.layout : {} ),
-			...( isPlainObject( override.layout ) ? override.layout : {} ),
-		},
-	};
+			...override.layout,
+		};
+	}
+	return merged;
 }
 
+function toPage( value ) {
+	const page = Number( value ?? 1 );
+	return Number.isFinite( page ) && page > 0 ? page : 1;
+}
+
+// The current page is the only view state that is not saved: every view
+// opens on its first page. Search is part of the saved view.
 export function stripViewRuntimeState( view ) {
 	if ( ! isPlainObject( view ) ) {
 		return view;
 	}
 	const next = { ...view };
 	delete next.page;
-	delete next.search;
 	return next;
 }
 
 export function getViewRuntimeState( view ) {
-	const page = Number( view?.page ?? DEFAULT_RUNTIME_STATE.page );
-	return {
-		page: Number.isFinite( page ) && page > 0 ? page : 1,
-		search:
-			typeof view?.search === 'string'
-				? view.search
-				: DEFAULT_RUNTIME_STATE.search,
-	};
+	return { page: toPage( view?.page ) };
 }
 
 export function applyViewRuntimeState( view, runtimeState = {} ) {
-	const runtime = {
-		...getViewRuntimeState( view ),
-		...runtimeState,
-	};
-	const page = Number( runtime.page );
-	return {
-		...view,
-		page: Number.isFinite( page ) && page > 0 ? page : 1,
-		search:
-			typeof runtime.search === 'string'
-				? runtime.search
-				: DEFAULT_RUNTIME_STATE.search,
-	};
+	return { ...view, page: toPage( runtimeState.page ?? view?.page ) };
 }
 
 export function nextViewSlug( viewList = [] ) {
@@ -186,13 +191,15 @@ export function createDefaultViewConfig(
 		view_list: [
 			{
 				slug: DEFAULT_VIEW_SLUG,
-				title: DEFAULT_VIEW_TITLE,
+				title: layoutLabel( view.type ),
 				view: stripViewRuntimeState( cloneValue( view ) ),
 			},
 		],
 	};
 }
 
+// A block saved with a single `view`, from before named views, opens with
+// that view as its only named view.
 export function normalizeViewConfig( rawViewConfig, options = {} ) {
 	const rawViews = Array.isArray( rawViewConfig?.view_list )
 		? rawViewConfig.view_list
@@ -205,9 +212,18 @@ export function normalizeViewConfig( rawViewConfig, options = {} ) {
 			)
 		)
 	);
-	const defaultLayouts = isPlainObject( rawViewConfig?.default_layouts )
-		? withObjectValues( cloneValue( rawViewConfig.default_layouts ) )
-		: createDefaultLayouts();
+	// Layouts added after a config was saved still show up in it.
+	const defaultLayouts = {
+		...createDefaultLayouts(),
+		...Object.fromEntries(
+			Object.entries(
+				withObjectValues( cloneValue( rawViewConfig?.default_layouts ) )
+			).map( ( [ type, entry ] ) => [
+				type,
+				normalizeObjectShapes( entry ),
+			] )
+		),
+	};
 	const viewList = [];
 	const usedSlugs = new Set();
 
@@ -237,7 +253,7 @@ export function normalizeViewConfig( rawViewConfig, options = {} ) {
 		usedSlugs.add( slug );
 		viewList.push( {
 			slug,
-			title: trimTitle( rawView.title ),
+			title: trimTitle( rawView.title, view.type ),
 			view,
 		} );
 	}
@@ -284,9 +300,7 @@ export function getActiveViewEntry( viewConfig ) {
 }
 
 export function getActiveView( viewConfig ) {
-	const normalized = normalizeViewConfig( viewConfig );
-	const activeView = getActiveViewEntry( normalized );
-	return mergeView( normalized.default_view, activeView.view );
+	return getActiveViewEntry( viewConfig ).view;
 }
 
 export function updateActiveView( viewConfig, nextView ) {
@@ -335,7 +349,10 @@ export function renameActiveView( viewConfig, title ) {
 		...normalized,
 		view_list: normalized.view_list.map( ( viewEntry ) =>
 			viewEntry.slug === normalized.active_view
-				? { ...viewEntry, title: trimTitle( title ) }
+				? {
+						...viewEntry,
+						title: trimTitle( title, viewEntry.view.type ),
+				  }
 				: viewEntry
 		),
 	};
@@ -357,7 +374,7 @@ export function duplicateActiveView( viewConfig ) {
 		title: uniqueViewTitle(
 			sprintf(
 				/* translators: %s: source view title */
-				__( '%s copy', 'cortext' ),
+				__( 'Copy of %s', 'cortext' ),
 				source.title
 			),
 			normalized.view_list
@@ -401,6 +418,23 @@ export function deleteActiveView( viewConfig ) {
 		active_view: nextActive.slug,
 		view_list: viewList,
 	};
+}
+
+// Puts a deleted view back where it was and makes it active. A view added
+// since may have taken its slug; then it gets a new one.
+export function restoreView( viewConfig, viewEntry, index ) {
+	const normalized = normalizeViewConfig( viewConfig );
+	const slug = normalized.view_list.some(
+		( entry ) => entry.slug === viewEntry.slug
+	)
+		? nextViewSlug( normalized.view_list )
+		: viewEntry.slug;
+	const viewList = normalized.view_list.slice();
+	viewList.splice( Math.min( index, viewList.length ), 0, {
+		...viewEntry,
+		slug,
+	} );
+	return { ...normalized, active_view: slug, view_list: viewList };
 }
 
 export function moveActiveView( viewConfig, direction ) {
@@ -452,30 +486,5 @@ export function viewConfigsEqual( a, b ) {
 	return (
 		JSON.stringify( prepareViewConfigForStorage( a ) ) ===
 		JSON.stringify( prepareViewConfigForStorage( b ) )
-	);
-}
-
-export function isInitialDefaultViewConfig( viewConfig ) {
-	const normalized = normalizeViewConfig( viewConfig );
-	const onlyView = normalized.view_list[ 0 ];
-	return (
-		normalized.view_list.length === 1 &&
-		normalized.active_view === DEFAULT_VIEW_SLUG &&
-		onlyView?.slug === DEFAULT_VIEW_SLUG &&
-		onlyView?.title === DEFAULT_VIEW_TITLE &&
-		viewConfigsEqual( normalized, createDefaultViewConfig() )
-	);
-}
-
-export function shouldSeedViewConfigFromLegacyView( viewConfig, legacyView ) {
-	if ( ! isPlainObject( legacyView ) ) {
-		return false;
-	}
-	return (
-		isInitialDefaultViewConfig( viewConfig ) &&
-		! viewConfigsEqual(
-			createDefaultViewConfig( legacyView ),
-			createDefaultViewConfig()
-		)
 	);
 }

@@ -701,6 +701,25 @@ describe( 'normalizeView', () => {
 		expect( next.groupBy ).toBeUndefined();
 	} );
 
+	it( 'drops a sort on a property that can no longer be sorted', () => {
+		const view = {
+			...baseView(),
+			sort: { field: 'field-1', direction: 'asc' },
+		};
+		const fields = [
+			{ id: TITLE_FIELD_ID },
+			{ id: 'field-1', enableSorting: false },
+		];
+
+		const next = normalizeView(
+			view,
+			new Set( fields.map( ( field ) => field.id ) ),
+			{ fields }
+		);
+
+		expect( next.sort ).toBeNull();
+	} );
+
 	it( 'preserves sort, filters, grouping, and row detail mode for live fields', () => {
 		const view = {
 			...baseView(),
