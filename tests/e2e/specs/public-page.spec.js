@@ -52,17 +52,23 @@ async function createPublishedCollection( requestUtils, title ) {
 function createDataViewBlockMarkup( collectionId, viewOverrides = {} ) {
 	const attributes = {
 		collectionId,
-		view: {
-			type: 'table',
-			fields: [ 'title' ],
-			sort: null,
-			filters: [],
-			perPage: 25,
-			page: 1,
-			search: '',
-			layout: { density: 'compact' },
-			...viewOverrides,
-		},
+		active_view: 'default',
+		view_list: [
+			{
+				slug: 'default',
+				title: 'Table',
+				view: {
+					type: 'table',
+					fields: [ 'title' ],
+					sort: null,
+					filters: [],
+					perPage: 25,
+					search: '',
+					layout: { density: 'compact' },
+					...viewOverrides,
+				},
+			},
+		],
 	};
 
 	return `<!-- wp:cortext/data-view ${ JSON.stringify( attributes ) } /-->`;
