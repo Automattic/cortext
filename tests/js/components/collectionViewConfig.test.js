@@ -5,14 +5,12 @@ import {
 	deleteActiveView,
 	duplicateActiveView,
 	getActiveView,
-	isInitialDefaultViewConfig,
 	moveActiveView,
 	normalizeViewConfig,
 	normalizeViewConfigForFields,
 	prepareViewConfigForStorage,
 	renameActiveView,
 	setActiveView,
-	shouldSeedViewConfigFromLegacyView,
 	updateActiveView,
 	viewConfigsEqual,
 } from '../../../src/components/collectionViewConfig';
@@ -23,85 +21,7 @@ function asPhpResponse( viewConfig ) {
 	return JSON.parse( JSON.stringify( viewConfig ).replace( /\{\}/g, '[]' ) );
 }
 
-// GET /cortext/v1/collections/{id}/views for a collection with no saved views.
-const ENDPOINT_DEFAULT = {
-	default_view: {
-		type: 'table',
-		fields: [],
-		sort: null,
-		filters: [],
-		calculations: [],
-		perPage: 25,
-		layout: { density: 'compact' },
-		rowDetailMode: 'side',
-	},
-	default_layouts: { table: { density: 'compact' }, grid: [], list: [] },
-	active_view: 'default',
-	view_list: [
-		{
-			slug: 'default',
-			title: 'Table',
-			view: {
-				type: 'table',
-				fields: [],
-				sort: null,
-				filters: [],
-				calculations: [],
-				perPage: 25,
-				layout: { density: 'compact' },
-				rowDetailMode: 'side',
-			},
-		},
-	],
-};
-
 describe( 'collection view config', () => {
-	it( 'wraps a legacy single view into a Gutenberg-style view config', () => {
-		const legacyView = createDefaultView( {
-			search: 'books',
-			rowDetailMode: 'modal',
-		} );
-		const viewConfig = normalizeViewConfig( null, { legacyView } );
-
-		expect( viewConfig.active_view ).toBe( 'default' );
-		expect( viewConfig.default_view.search ).toBeUndefined();
-		expect( viewConfig.view_list ).toHaveLength( 1 );
-		expect( viewConfig.view_list[ 0 ].title ).toBe( 'Table' );
-		expect( viewConfig.view_list[ 0 ].view.search ).toBeUndefined();
-		expect( viewConfig.view_list[ 0 ].view.rowDetailMode ).toBe( 'modal' );
-		expect( viewConfig.default_view ).toEqual(
-			createDefaultViewConfig().default_view
-		);
-	} );
-
-	it( 'keeps settings cleared from a view seeded by a legacy view', () => {
-		const legacyView = createDefaultView( {
-			calculations: { 'field-1': 'sum' },
-			layout: {
-				density: 'compact',
-				styles: { 'field-1': { width: 300 } },
-			},
-		} );
-		const viewConfig = normalizeViewConfig( null, { legacyView } );
-		const cleared = { ...getActiveView( viewConfig ) };
-		delete cleared.calculations;
-
-		const next = updateActiveView( viewConfig, cleared );
-
-		expect( getActiveView( viewConfig ).calculations ).toEqual( {
-			'field-1': 'sum',
-		} );
-		expect( viewConfigsEqual( next, viewConfig ) ).toBe( false );
-		expect( getActiveView( next ).calculations ).toEqual( {} );
-		expect(
-			getActiveView( addNamedView( viewConfig ) ).layout.styles
-		).toBeUndefined();
-	} );
-
-	it( 'detects the initial endpoint default view config', () => {
-		expect( isInitialDefaultViewConfig( ENDPOINT_DEFAULT ) ).toBe( true );
-	} );
-
 	it( 'reads empty PHP arrays as the empty objects they stand for', () => {
 		const stored = prepareViewConfigForStorage(
 			addNamedView( createDefaultViewConfig() )
@@ -111,7 +31,12 @@ describe( 'collection view config', () => {
 
 		expect( response.view_list[ 0 ].view.calculations ).toEqual( [] );
 		expect( normalized.view_list[ 0 ].view.calculations ).toEqual( {} );
-		expect( normalized.default_layouts.grid ).toEqual( {} );
+		expect( response.default_layouts.list ).toEqual( [] );
+		expect( normalized.default_layouts ).toEqual( {
+			table: { layout: { density: 'compact' } },
+			grid: { layout: { previewSize: 230 } },
+			list: {},
+		} );
 		expect( normalized.view_list[ 0 ].view.layoutByType.list ).toEqual(
 			{}
 		);
@@ -129,32 +54,6 @@ describe( 'collection view config', () => {
 		expect( JSON.stringify( reconciled ) ).toBe(
 			JSON.stringify( normalized )
 		);
-	} );
-
-	it( 'seeds the owner config from a customized legacy view only for the initial default', () => {
-		const endpointDefault = ENDPOINT_DEFAULT;
-		const legacyView = createDefaultView( {
-			fields: [ 'title', 'field-1' ],
-			sort: { field: 'field-1', direction: 'asc' },
-			rowDetailMode: 'modal',
-		} );
-		const storedViewConfig = renameActiveView(
-			createDefaultViewConfig(),
-			'Saved'
-		);
-
-		expect(
-			shouldSeedViewConfigFromLegacyView( endpointDefault, legacyView )
-		).toBe( true );
-		expect(
-			shouldSeedViewConfigFromLegacyView(
-				endpointDefault,
-				createDefaultView()
-			)
-		).toBe( false );
-		expect(
-			shouldSeedViewConfigFromLegacyView( storedViewConfig, legacyView )
-		).toBe( false );
 	} );
 
 	it( 'falls back to the first view when the active slug is stale', () => {
@@ -183,8 +82,8 @@ describe( 'collection view config', () => {
 			createDefaultView( { search: 'active only' } )
 		);
 
-		expect( next.view_list[ 0 ].view.search ).toBeUndefined();
-		expect( next.view_list[ 1 ].view.search ).toBeUndefined();
+		expect( next.view_list[ 0 ].view.search ).toBe( '' );
+		expect( next.view_list[ 1 ].view.search ).toBe( 'active only' );
 		expect( getActiveView( next ).fields ).toEqual( [] );
 	} );
 
@@ -211,7 +110,7 @@ describe( 'collection view config', () => {
 
 		expect( next.view_list.map( ( view ) => view.title ) ).toEqual( [
 			'Table',
-			'Table copy',
+			'Copy of Table',
 		] );
 		expect( next.active_view ).toBe( 'view-1' );
 		expect( getActiveView( next ).rowDetailMode ).toBe( 'modal' );
@@ -254,7 +153,7 @@ describe( 'collection view config', () => {
 		expect( next.active_view ).toBe( 'view-1' );
 	} );
 
-	it( 'strips runtime query state before storage', () => {
+	it( 'keeps search but strips the current page before storage', () => {
 		const next = prepareViewConfigForStorage(
 			updateActiveView(
 				createDefaultViewConfig(),
@@ -267,11 +166,11 @@ describe( 'collection view config', () => {
 		);
 
 		expect( next.view_list[ 0 ].view.page ).toBeUndefined();
-		expect( next.view_list[ 0 ].view.search ).toBeUndefined();
+		expect( next.view_list[ 0 ].view.search ).toBe( 'draft' );
 		expect( next.view_list[ 0 ].view.rowDetailMode ).toBe( 'full' );
 	} );
 
-	it( 'treats runtime-only page and search changes as the same stored config', () => {
+	it( 'treats page-only changes as the same stored config', () => {
 		const viewConfig = updateActiveView(
 			createDefaultViewConfig(),
 			createDefaultView( { fields: [ 'title' ] } )
@@ -284,13 +183,24 @@ describe( 'collection view config', () => {
 					view: {
 						...viewConfig.view_list[ 0 ].view,
 						page: 4,
-						search: 'runtime',
 					},
 				},
 			],
 		};
 
 		expect( viewConfigsEqual( viewConfig, runtimeOnly ) ).toBe( true );
+		expect(
+			viewConfigsEqual(
+				viewConfig,
+				updateActiveView(
+					viewConfig,
+					createDefaultView( {
+						fields: [ 'title' ],
+						search: 'saved',
+					} )
+				)
+			)
+		).toBe( false );
 	} );
 
 	it( 'normalizes all view configs against the live fields', () => {

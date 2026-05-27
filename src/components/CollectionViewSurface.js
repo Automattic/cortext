@@ -1,0 +1,363 @@
+import {
+	Button,
+	Dropdown,
+	MenuGroup,
+	MenuItem,
+	Notice,
+	TextControl,
+} from '@wordpress/components';
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from '@wordpress/element';
+import { __, sprintf } from '@wordpress/i18n';
+import { moreVertical, plus } from '@wordpress/icons';
+
+import CollectionDataViews from './CollectionDataViews';
+import { useCollectionFieldsContext } from './CollectionFieldsContext';
+import { COVER_FIELD, TITLE_FIELD } from './CollectionDataViewFields';
+import {
+	addNamedView,
+	applyViewRuntimeState,
+	deleteActiveView,
+	duplicateActiveView,
+	getActiveViewEntry,
+	getViewRuntimeState,
+	getActiveView,
+	moveActiveView,
+	normalizeViewConfig,
+	normalizeViewConfigForFields,
+	prepareViewConfigForStorage,
+	renameActiveView,
+	setActiveView,
+	updateActiveView,
+	viewConfigsEqual,
+} from './collectionViewConfig';
+
+export default function CollectionViewSurface( {
+	collectionId,
+	viewConfig,
+	onChangeViewConfig,
+	saveError = null,
+	// Locked collections can still switch views, but only for this session,
+	// so the controls that change the view list stay hidden.
+	isReadOnly = false,
+	renderViewControls = null,
+	...dataViewProps
+} ) {
+	const normalizedViewConfig = useMemo(
+		() => normalizeViewConfig( viewConfig ),
+		[ viewConfig ]
+	);
+	// Several changes can land in one effect pass, such as the table seeding
+	// columns and the property cleanup below. Each builds on the one before,
+	// so none is lost while the new config is still on its way back as props.
+	const latestViewConfigRef = useRef( normalizedViewConfig );
+	latestViewConfigRef.current = normalizedViewConfig;
+	const activeViewEntry = useMemo(
+		() => getActiveViewEntry( normalizedViewConfig ),
+		[ normalizedViewConfig ]
+	);
+	const storedActiveView = useMemo(
+		() => getActiveView( normalizedViewConfig ),
+		[ normalizedViewConfig ]
+	);
+	const [ runtimeViewState, setRuntimeViewState ] = useState( () =>
+		getViewRuntimeState( storedActiveView )
+	);
+	const activeView = useMemo(
+		() => applyViewRuntimeState( storedActiveView, runtimeViewState ),
+		[ storedActiveView, runtimeViewState ]
+	);
+	const activeIndex = normalizedViewConfig.view_list.findIndex(
+		( viewEntry ) => viewEntry.slug === normalizedViewConfig.active_view
+	);
+	const [ draftTitle, setDraftTitle ] = useState( activeViewEntry.title );
+	const draftTitleRef = useRef( activeViewEntry.title );
+	const lastCommittedTitleRef = useRef( activeViewEntry.title );
+
+	// `update` receives the latest config and returns the next one.
+	const changeViewConfig = useCallback(
+		( update ) => {
+			const current = latestViewConfigRef.current;
+			const next = prepareViewConfigForStorage( update( current ) );
+			if ( viewConfigsEqual( next, current ) ) {
+				return;
+			}
+			latestViewConfigRef.current = next;
+			onChangeViewConfig?.( next );
+		},
+		[ onChangeViewConfig ]
+	);
+
+	useEffect( () => {
+		setDraftTitle( activeViewEntry.title );
+		draftTitleRef.current = activeViewEntry.title;
+		lastCommittedTitleRef.current = activeViewEntry.title;
+	}, [ activeViewEntry.slug, activeViewEntry.title ] );
+
+	// Selecting a different view (tab, duplicate, delete, move) goes through
+	// changeViewConfig and never touches runtimeViewState, so reset the
+	// page to the stored view's default when the active view changes.
+	useEffect( () => {
+		setRuntimeViewState( getViewRuntimeState( storedActiveView ) );
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [ activeViewEntry.slug ] );
+
+	const { fields, isResolving, fieldsResolved } =
+		useCollectionFieldsContext();
+	const availableFields = useMemo(
+		() => [ TITLE_FIELD, COVER_FIELD, ...fields ],
+		[ fields ]
+	);
+	const fieldIds = useMemo(
+		() => new Set( availableFields.map( ( field ) => field.id ) ),
+		[ availableFields ]
+	);
+	useEffect( () => {
+		if ( isResolving || ! fieldsResolved ) {
+			return;
+		}
+
+		changeViewConfig( ( current ) =>
+			normalizeViewConfigForFields( current, fieldIds, {
+				ensureTitle: false,
+				fields: availableFields,
+			} )
+		);
+	}, [
+		availableFields,
+		changeViewConfig,
+		fieldIds,
+		fieldsResolved,
+		isResolving,
+		normalizedViewConfig,
+	] );
+
+	const changeActiveView = useCallback(
+		( nextView ) => {
+			setRuntimeViewState( getViewRuntimeState( nextView ) );
+			changeViewConfig( ( current ) =>
+				updateActiveView( current, nextView )
+			);
+		},
+		[ changeViewConfig ]
+	);
+	const commitRename = useCallback(
+		( title ) => {
+			const nextTitle = getActiveViewEntry(
+				renameActiveView( latestViewConfigRef.current, title )
+			).title;
+			if ( nextTitle === lastCommittedTitleRef.current ) {
+				return;
+			}
+			lastCommittedTitleRef.current = nextTitle;
+			changeViewConfig( ( current ) =>
+				renameActiveView( current, title )
+			);
+		},
+		[ changeViewConfig ]
+	);
+	const renameView = useCallback(
+		( onClose ) => {
+			commitRename( draftTitleRef.current );
+			onClose?.();
+		},
+		[ commitRename ]
+	);
+	const viewControls = renderViewControls?.( {
+		view: activeView,
+		onChangeView: changeActiveView,
+	} );
+
+	const viewToolbar = (
+		<div className="cortext-collection-view-bar cortext-collection-view-toolbar">
+			<div
+				className="cortext-collection-view-bar__tabs"
+				role="tablist"
+				aria-label={ __( 'Collection views', 'cortext' ) }
+			>
+				{ normalizedViewConfig.view_list.map( ( viewEntry ) => {
+					const isActive =
+						viewEntry.slug === normalizedViewConfig.active_view;
+					return (
+						<Button
+							key={ viewEntry.slug }
+							className="cortext-collection-view-bar__tab"
+							variant="tertiary"
+							role="tab"
+							aria-selected={ isActive }
+							onClick={ () =>
+								changeViewConfig( ( current ) =>
+									setActiveView( current, viewEntry.slug )
+								)
+							}
+						>
+							{ viewEntry.title }
+						</Button>
+					);
+				} ) }
+			</div>
+			{ ! isReadOnly && (
+				<>
+					<Button
+						className="cortext-collection-view-bar__icon"
+						icon={ plus }
+						label={ __( 'New view', 'cortext' ) }
+						onClick={ () =>
+							changeViewConfig( ( current ) =>
+								addNamedView( current )
+							)
+						}
+					/>
+					<Dropdown
+						contentClassName="cortext-collection-view-actions-popover"
+						popoverProps={ { placement: 'bottom-end' } }
+						renderToggle={ ( { isOpen, onToggle } ) => (
+							<Button
+								className="cortext-collection-view-bar__icon"
+								icon={ moreVertical }
+								label={ sprintf(
+									/* translators: %s: view name */
+									__( 'Actions for %s', 'cortext' ),
+									activeViewEntry.title
+								) }
+								onClick={ onToggle }
+								isPressed={ isOpen }
+								aria-expanded={ isOpen }
+							/>
+						) }
+						renderContent={ ( { onClose } ) => (
+							<div className="cortext-collection-view-actions">
+								<TextControl
+									label={ __( 'View name', 'cortext' ) }
+									value={ draftTitle }
+									onChange={ ( nextTitle ) => {
+										draftTitleRef.current = nextTitle;
+										setDraftTitle( nextTitle );
+									} }
+									onBlur={ ( event ) =>
+										commitRename(
+											event.currentTarget.value
+										)
+									}
+									onKeyDown={ ( event ) => {
+										if ( event.key === 'Enter' ) {
+											renameView( onClose );
+										}
+									} }
+									__next40pxDefaultSize
+									__nextHasNoMarginBottom
+								/>
+								<Button
+									className="cortext-collection-view-actions__rename"
+									variant="tertiary"
+									onClick={ () => renameView( onClose ) }
+								>
+									{ __( 'Rename', 'cortext' ) }
+								</Button>
+								<MenuGroup>
+									<MenuItem
+										icon={ plus }
+										onClick={ () => {
+											changeViewConfig( ( current ) =>
+												addNamedView( current )
+											);
+											onClose();
+										} }
+									>
+										{ __( 'New view', 'cortext' ) }
+									</MenuItem>
+									<MenuItem
+										icon="admin-page"
+										onClick={ () => {
+											changeViewConfig( ( current ) =>
+												duplicateActiveView( current )
+											);
+											onClose();
+										} }
+									>
+										{ __( 'Duplicate', 'cortext' ) }
+									</MenuItem>
+									<MenuItem
+										icon="arrow-left-alt2"
+										disabled={ activeIndex <= 0 }
+										onClick={ () => {
+											changeViewConfig( ( current ) =>
+												moveActiveView( current, -1 )
+											);
+											onClose();
+										} }
+									>
+										{ __( 'Move left', 'cortext' ) }
+									</MenuItem>
+									<MenuItem
+										icon="arrow-right-alt2"
+										disabled={
+											activeIndex >=
+											normalizedViewConfig.view_list
+												.length -
+												1
+										}
+										onClick={ () => {
+											changeViewConfig( ( current ) =>
+												moveActiveView( current, 1 )
+											);
+											onClose();
+										} }
+									>
+										{ __( 'Move right', 'cortext' ) }
+									</MenuItem>
+									<MenuItem
+										icon="trash"
+										isDestructive
+										disabled={
+											normalizedViewConfig.view_list
+												.length <= 1
+										}
+										onClick={ () => {
+											changeViewConfig( ( current ) =>
+												deleteActiveView( current )
+											);
+											onClose();
+										} }
+									>
+										{ __( 'Delete', 'cortext' ) }
+									</MenuItem>
+								</MenuGroup>
+							</div>
+						) }
+					/>
+				</>
+			) }
+		</div>
+	);
+
+	return (
+		<div className="cortext-collection-view-surface">
+			{ saveError ? (
+				<Notice
+					className="cortext-collection-view-surface__notice"
+					status="error"
+					isDismissible={ false }
+				>
+					{ saveError?.message ??
+						__( "Couldn't save the views.", 'cortext' ) }
+				</Notice>
+			) : null }
+			{ viewControls }
+			<CollectionDataViews
+				collectionId={ collectionId }
+				view={ activeView }
+				viewKey={ activeViewEntry.slug }
+				onChangeView={ changeActiveView }
+				defaultLayouts={ normalizedViewConfig.default_layouts }
+				header={ viewToolbar }
+				{ ...dataViewProps }
+			/>
+		</div>
+	);
+}

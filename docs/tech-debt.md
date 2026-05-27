@@ -158,7 +158,7 @@ That makes row reorder sensitive to DataViews DOM changes: density classes, bulk
 
 **What.** DataViews emits one active `view` shape: one `type`, one `fields` array, and one `layout` object. Cortext needs layout switches to preserve table columns, grid/list display fields, density, card media settings, and query state without one layout overwriting another. The adapter stores Cortext-owned buckets (`layoutByType` and `fieldsByType`) beside the DataViews view, hydrates the active layout before render, and merges DataViews changes back into the canonical view after each change. Block attributes and public DataViews state now carry keys upstream does not know about. When a new layout setting is added, the adapter, normalizer, and public renderer all need to move together.
 
-**Where.** `src/components/dataViewAdapter.js`, `src/components/dataViewViewState.js`, `normalizeView` in `src/components/dataViewColumns.js`, the DataViews mounts in `src/components/CollectionDataViews.js` and `src/components/PublicDataView.js`, and the data-view block attributes in `src/blocks/data-view/block.json`.
+**Where.** `src/components/dataViewAdapter.js`, `src/components/dataViewViewState.js`, `normalizeView` in `src/components/dataViewColumns.js`, the DataViews mounts in `src/components/CollectionDataViews.js` and `src/components/PublicDataView.js`, and the saved named views in `src/components/collectionViewConfig.js` (block attributes for embedded blocks, `cortext_view_config` meta for full-page collections).
 
 **Solution.** Native per-layout settings on DataViews would let Cortext map to upstream's shape instead of carrying separate buckets. One cleanup does not need to wait for upstream: move the shared `infiniteScrollEnabled` and `startPosition` key list into `dataViewViewState.js`. Cortext strips both keys in the adapter, the saved-view normalizer, and the public renderer because its data loaders use page-based pagination. Those checks protect different boundaries, but they should not carry separate copies of the contract.
 
@@ -542,11 +542,11 @@ The row-detail layout setting means public rendering cannot just print every fie
 
 **Table calculations live on the DataViews view shape.**
 
-**What.** Calculation state stays in Cortext but is attached to the DataViews view object: `view.calculations` rides along on the saved view because embedded data-view blocks already persist that object, and named saved views do not exist yet. `normalizeView` prunes stale calculation entries when fields disappear or their type changes. That keeps the saved shape honest, but it is Cortext state attached to a DataViews object that upstream knows nothing about. The upstream side of the workaround (table footer slot) is tracked in [td-dataviews-layout-slots](#td-dataviews-layout-slots); this entry covers the internal storage concern that exists independently.
+**What.** Calculation state stays in Cortext but is attached to the DataViews view object: `view.calculations` rides along inside each named view's saved `view`, because that object is what block attributes and the `cortext_view_config` meta persist. `normalizeView` prunes stale calculation entries when fields disappear or their type changes. That keeps the saved shape honest, but it is Cortext state attached to a DataViews object that upstream knows nothing about. The upstream side of the workaround (table footer slot) is tracked in [td-dataviews-layout-slots](#td-dataviews-layout-slots); this entry covers the internal storage concern that exists independently.
 
-**Where.** `src/components/tableCalculations.js`, calculation persistence in `src/components/dataViewColumns.js`, and the view shape declared in `src/blocks/data-view/block.json`.
+**Where.** `src/components/tableCalculations.js`, calculation persistence in `src/components/dataViewColumns.js`, and the named views in `src/components/collectionViewConfig.js` and `includes/Rest/CollectionsController.php`.
 
-**Solution.** Saved named views become their own Cortext schema, and `calculations` lives there instead of being smuggled onto `view`. Until then, keep the calculation key in `view` clearly documented as Cortext-owned so DataViews upgrades don't strip it.
+**Solution.** Each named view is already a Cortext entry (`slug`, `title`, `view`). Move `calculations` from `view` onto that entry so the DataViews view keeps upstream's shape. Until then, keep the calculation key in `view` clearly documented as Cortext-owned so DataViews upgrades don't strip it.
 
 <a id="td-row-properties-dnd"></a>
 

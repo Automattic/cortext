@@ -231,6 +231,7 @@ final class SeedDummyCollections {
 		}
 
 		$workspace_page_id = $this->seed_pages( $collection_ids );
+		$this->seed_collection_views( $collection_ids );
 		$this->nest_collections_under_pages( $collection_ids );
 		$this->seed_workspace_home( $seed_user_id, $workspace_page_id );
 		$this->seed_favorites( $seed_user_id, $workspace_page_id );
@@ -4236,6 +4237,9 @@ final class SeedDummyCollections {
 										array( 'Artist', 'Year', 'Genre', 'Format' )
 									),
 								),
+							),
+							array(
+								array( 'title' => 'Table' ),
 							)
 						),
 						$this->data_view_block( $collection_ids['tracks'] ?? 0 ),
@@ -5171,11 +5175,101 @@ final class SeedDummyCollections {
 		};
 	}
 
-	private function data_view_block( int $collection_id, array $view_overrides = array() ): string {
+	/**
+	 * Gives the Books collection's own page a second view: its table, plus a
+	 * shelf of covers.
+	 *
+	 * @param array<string, int> $collection_ids Seeded collection IDs by slug.
+	 */
+	private function seed_collection_views( array $collection_ids ): void {
+		$books_id = $collection_ids['books'] ?? 0;
+		if ( $books_id < 1 ) {
+			return;
+		}
+
+		$view_config = $this->data_view_config(
+			$books_id,
+			array(
+				array( 'title' => 'All books' ),
+				array(
+					'title' => 'Shelf',
+					'view'  => array(
+						'type'         => 'grid',
+						'mediaField'   => 'cover',
+						'fieldsByType' => array(
+							'grid' => $this->data_view_field_ids_by_titles(
+								$books_id,
+								array( 'Year', 'Genre', 'Rating' )
+							),
+						),
+					),
+				),
+			)
+		);
+		update_post_meta( $books_id, 'cortext_view_config', wp_slash( wp_json_encode( $view_config ) ) );
+	}
+
+	/**
+	 * Data-view block markup with one named view built from `$view_overrides`,
+	 * plus any `$more_views`, each an array with a `title` and its own `view`
+	 * overrides.
+	 *
+	 * @param int   $collection_id  Collection document ID.
+	 * @param array $view_overrides Overrides for the first view.
+	 * @param array $more_views     Extra named views.
+	 */
+	private function data_view_block( int $collection_id, array $view_overrides = array(), array $more_views = array() ): string {
 		if ( $collection_id <= 0 ) {
 			return '';
 		}
 
+		$attributes = array_merge(
+			array( 'collectionId' => $collection_id ),
+			$this->data_view_config(
+				$collection_id,
+				array_merge(
+					array( array( 'view' => $view_overrides ) ),
+					$more_views
+				)
+			)
+		);
+
+		return sprintf(
+			'<!-- wp:cortext/data-view %s /-->',
+			wp_json_encode( $attributes )
+		);
+	}
+
+	/**
+	 * Named views config, shaped like the collection views endpoint payload.
+	 * The first view is the active one. A view without a `title` is named
+	 * after its layout.
+	 *
+	 * @param int   $collection_id Collection document ID.
+	 * @param array $views         Each an array with an optional `title` and `view` overrides.
+	 */
+	private function data_view_config( int $collection_id, array $views ): array {
+		$view_list = array();
+		foreach ( array_values( $views ) as $index => $named_view ) {
+			$view        = $this->data_view_view( $collection_id, $named_view['view'] ?? array() );
+			$view_list[] = array(
+				'slug'  => 0 === $index ? 'default' : 'view-' . $index,
+				'title' => $named_view['title'] ?? match ( $view['type'] ) {
+					'grid'  => 'Grid',
+					'list'  => 'List',
+					default => 'Table',
+				},
+				'view'  => $view,
+			);
+		}
+
+		return array(
+			'active_view' => 'default',
+			'view_list'   => $view_list,
+		);
+	}
+
+	private function data_view_view( int $collection_id, array $view_overrides ): array {
 		$styles = $this->data_view_layout_styles( $collection_id );
 
 		$view = array(
@@ -5243,15 +5337,10 @@ final class SeedDummyCollections {
 			$view['mediaField'] = 'cover';
 		}
 
-		$attributes = array(
-			'collectionId' => $collection_id,
-			'view'         => $view,
-		);
+		// The current page is not part of a saved view.
+		unset( $view['page'] );
 
-		return sprintf(
-			'<!-- wp:cortext/data-view %s /-->',
-			wp_json_encode( $attributes )
-		);
+		return $view;
 	}
 
 	/**

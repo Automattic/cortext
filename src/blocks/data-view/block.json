@@ -26,33 +26,17 @@
 		"intent": {
 			"type": "string"
 		},
-		"view": {
-			"type": "object",
-			"default": {
-				"type": "table",
-				"fields": [],
-				"sort": null,
-				"filters": [],
-				"calculations": {},
-				"perPage": 25,
-				"page": 1,
-				"search": "",
-				"layout": {},
-				"layoutByType": {
-					"table": {
-						"density": "compact"
-					},
-					"grid": {
-						"previewSize": 230
-					},
-					"list": {}
-				},
-				"fieldsByType": {
-					"grid": [],
-					"list": []
-				},
-				"rowDetailMode": "side"
-			}
+		"default_view": {
+			"type": "object"
+		},
+		"default_layouts": {
+			"type": "object"
+		},
+		"view_list": {
+			"type": "array"
+		},
+		"active_view": {
+			"type": "string"
 		}
 	}
 }

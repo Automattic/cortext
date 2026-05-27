@@ -14,7 +14,7 @@ This page covers the main pieces and what you can do with them. Cortext is in be
 
 Each **document in a collection** has its own values for the collection's properties. It is a document like any other, so you can open it and write longer content below its properties.
 
-**Layouts** are the ways to look at a collection. The same documents can show as a table, a grid of cards, or a list. Changing the layout or the sort order does not change the underlying data.
+**Layouts** are the ways to look at a collection. The same documents can show as a table, a grid of cards, or a list. Changing the layout or the sort order does not change the underlying data. A **view** saves a layout under a name, together with its columns, sort, filters, and search, so you can keep several and switch between them.
 
 **Relations** connect documents across collections. A Relation property on Books that points at People lets you link each book to its author, and the link works from both sides.
 
@@ -29,6 +29,7 @@ Each **document in a collection** has its own values for the collection's proper
 - **Add properties.** Open the collection, add a property, and choose its type.
 - **Add documents to a collection.** Add one from the table and fill in its properties inline, or open it to edit it in full.
 - **Switch layout.** Toggle between table, grid, and list to see the same documents differently.
+- **Save views.** Use the tabs above a collection to add, rename, duplicate, reorder, or delete views. A collection's own page and each place that embeds it keep their own views.
 - **Link documents.** Add a Relation property, pick the collection it points to, then connect documents from either side.
 - **Summarize with a rollup.** Add a Rollup property on top of a relation to count or total the related documents.
 - **Add a trait.** Open a document in a collection and choose "Add trait" to put it in another collection as well.
