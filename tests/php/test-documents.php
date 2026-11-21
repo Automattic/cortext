@@ -466,7 +466,7 @@ final class Test_Documents extends BaseTestCase {
 			)
 		);
 
-		wp_set_current_user( $this->create_user( 'contributor' ) );
+		wp_set_current_user( $this->create_user( 'author' ) );
 
 		$this->assertNull( $this->documents->find( $page_id ) );
 	}
@@ -546,7 +546,7 @@ final class Test_Documents extends BaseTestCase {
 
 	public function test_list_paginates_after_permission_filtering(): void {
 		$owner_id  = $this->create_user( 'administrator' );
-		$viewer_id = $this->create_user( 'contributor' );
+		$viewer_id = $this->create_user( 'author' );
 
 		wp_set_current_user( $owner_id );
 		$this->create_page(

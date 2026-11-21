@@ -401,52 +401,16 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 		);
 	}
 
-	public function test_core_rest_rejects_native_trait_terms_for_archived_collections(): void {
+	public function test_core_rest_refuses_native_trait_terms(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_full_page_collection( 'native-trait-target' );
 
-		$filler_term = wp_insert_term( 'Native filler', TraitTaxonomy::TAXONOMY, array( 'slug' => 'native-filler' ) );
-		$this->assertIsArray( $filler_term );
-		$collection_id = $this->create_full_page_collection( 'archived-native-trait-target' );
-		$term_id       = TraitTaxonomy::term_id_for_trait( $collection_id );
-		$this->assertNotSame( $collection_id, $term_id );
-		$this->archive( $collection_id );
 		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
-		$request->set_param( 'title', 'Blocked native row' );
+		$request->set_param( 'title', 'Native row' );
 		$request->set_param( 'status', 'publish' );
-		$request->set_param( TraitTaxonomy::TAXONOMY, array( $term_id ) );
+		$request->set_param( TraitTaxonomy::TAXONOMY, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ) );
 
-		$response = rest_do_request( $request );
-
-		$this->assertSame( 409, $response->get_status() );
-		$this->assertSame( 'cortext_document_archived_container', $response->get_data()['code'] );
-		$this->assertSame( $collection_id, $response->get_data()['data']['container_id'] );
-	}
-
-	public function test_core_rest_lets_a_valid_trait_param_override_archived_native_terms(): void {
-		wp_set_current_user( $this->create_user( 'administrator' ) );
-
-		$active_collection_id   = $this->create_full_page_collection( 'active-trait-winner' );
-		$archived_collection_id = $this->create_full_page_collection( 'archived-native-loser' );
-		$archived_term_id       = TraitTaxonomy::term_id_for_trait( $archived_collection_id );
-		$this->archive( $archived_collection_id );
-		// WordPress applies the native terms first. `assign_trait_from_request` then
-		// replaces them with the collection from `cortext_trait`.
-		add_action( 'rest_after_insert_' . Document::POST_TYPE, array( new Document(), 'assign_trait_from_request' ), 10, 3 );
-		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
-		$request->set_param( 'title', 'Row despite stale native terms' );
-		$request->set_param( 'status', 'publish' );
-		$request->set_param( 'cortext_trait', $active_collection_id );
-		$request->set_param( TraitTaxonomy::TAXONOMY, array( $archived_term_id ) );
-
-		$response = rest_do_request( $request );
-		remove_all_actions( 'rest_after_insert_' . Document::POST_TYPE );
-
-		$this->assertSame( 201, $response->get_status() );
-		$row_id = (int) $response->get_data()['id'];
-		$this->assertSame(
-			array( TraitTaxonomy::term_id_for_trait( $active_collection_id ) ),
-			array_map( 'intval', wp_get_object_terms( $row_id, TraitTaxonomy::TAXONOMY, array( 'fields' => 'ids' ) ) )
-		);
+		$this->assertSame( 403, rest_do_request( $request )->get_status() );
 	}
 
 	public function test_core_rest_rejects_moving_active_documents_into_archived_containers(): void {
@@ -609,8 +573,8 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 	}
 
 	public function test_core_rest_archive_checks_every_page_in_the_cascade(): void {
-		$author_id = $this->create_user( 'contributor' );
-		$other_id  = $this->create_user( 'contributor' );
+		$author_id = $this->create_user( 'author' );
+		$other_id  = $this->create_user( 'author' );
 		$parent_id = $this->create_page(
 			array(
 				'post_author' => $author_id,
@@ -688,8 +652,8 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 	}
 
 	public function test_archive_checks_every_page_in_the_cascade(): void {
-		$author_id = $this->create_user( 'contributor' );
-		$other_id  = $this->create_user( 'contributor' );
+		$author_id = $this->create_user( 'author' );
+		$other_id  = $this->create_user( 'author' );
 		$parent_id = $this->create_page(
 			array(
 				'post_author' => $author_id,
@@ -714,8 +678,8 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 	}
 
 	public function test_archive_checks_every_row_in_the_cascade(): void {
-		$author_id = $this->create_user( 'contributor' );
-		$other_id  = $this->create_user( 'contributor' );
+		$author_id = $this->create_user( 'author' );
+		$other_id  = $this->create_user( 'author' );
 		wp_set_current_user( $author_id );
 		$collection_id = $this->create_full_page_collection( 'mixed-owners' );
 		$row_id        = $this->create_row( $collection_id );
@@ -736,8 +700,8 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 
 	public function test_unarchive_checks_every_page_in_the_cascade(): void {
 		$admin_id  = $this->create_user( 'administrator' );
-		$author_id = $this->create_user( 'contributor' );
-		$other_id  = $this->create_user( 'contributor' );
+		$author_id = $this->create_user( 'author' );
+		$other_id  = $this->create_user( 'author' );
 		$parent_id = $this->create_page(
 			array(
 				'post_author' => $author_id,
@@ -1389,8 +1353,9 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 		$this->assertSame( 'trash', get_post_status( $editors_parent ) );
 	}
 
-	public function test_empty_trash_requires_delete_posts_capability(): void {
-		wp_set_current_user( $this->create_user( 'subscriber' ) );
+	public function test_empty_trash_requires_the_cortext_capability(): void {
+		// Contributors can delete their own posts but can't use Cortext.
+		wp_set_current_user( $this->create_user( 'contributor' ) );
 
 		$this->assertSame( 403, $this->empty_trash()->get_status() );
 	}
@@ -1463,12 +1428,10 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 		$edit->set_param( 'content', 'Changed content' );
 		$meta = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $post_id );
 		$meta->set_param( 'meta', array( DocumentIdentity::META_KEY => '{"type":"emoji","value":"B"}' ) );
-		$trait = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $post_id );
-		$trait->set_param( TraitTaxonomy::TAXONOMY, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ) );
 		$autosave = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents/' . $post_id . '/autosaves' );
 		$autosave->set_param( 'content', 'Autosaved content' );
 
-		foreach ( array( $edit, $meta, $trait, $autosave ) as $request ) {
+		foreach ( array( $edit, $meta, $autosave ) as $request ) {
 			$response = rest_do_request( $request );
 			$this->assertSame( 409, $response->get_status() );
 			$this->assertSame( 'cortext_document_frozen', $response->get_data()['code'] );
@@ -1529,15 +1492,16 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_full_page_collection( 'frozen-collection' );
 		$this->freeze( $collection_id );
-		$collection    = get_post( $collection_id );
+		$collection = get_post( $collection_id );
 
-		$create = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
-		$create->set_param( 'title', 'New row' );
-		$create->set_param( 'status', 'publish' );
-		$create->set_param( TraitTaxonomy::TAXONOMY, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ) );
-		$created = rest_do_request( $create );
-		$this->assertSame( 201, $created->get_status() );
-		$row_id = (int) $created->get_data()['id'];
+		$row_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => 'New row',
+			)
+		);
+		wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY );
 
 		$edit = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $row_id );
 		$edit->set_param( 'title', 'Edited row' );
@@ -1573,6 +1537,36 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 		$copy_id = (int) $response->get_data()['id'];
 		$this->assertGreaterThan( 0, $copy_id );
 		$this->assertFalse( DocumentFreeze::is_frozen( $copy_id ) );
+	}
+
+	public function test_duplicate_needs_edit_access_to_where_the_copy_lands(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$others_page       = $this->create_page( array( 'post_status' => 'private' ) );
+		$others_collection = $this->create_full_page_collection( 'others-dup' );
+
+		$author_id = $this->create_user( 'author' );
+		wp_set_current_user( $author_id );
+		$own_child = $this->create_page(
+			array(
+				'post_parent' => $others_page,
+				'post_author' => $author_id,
+			)
+		);
+		$own_row   = $this->create_row( $others_collection );
+		wp_update_post(
+			array(
+				'ID'          => $own_row,
+				'post_author' => $author_id,
+			)
+		);
+		$own_page = $this->create_page( array( 'post_author' => $author_id ) );
+
+		foreach ( array( $own_child, $own_row ) as $source_id ) {
+			$response = rest_do_request( new WP_REST_Request( 'POST', '/cortext/v1/documents/' . $source_id . '/duplicate' ) );
+			$this->assertSame( 403, $response->get_status() );
+		}
+		$response = rest_do_request( new WP_REST_Request( 'POST', '/cortext/v1/documents/' . $own_page . '/duplicate' ) );
+		$this->assertSame( 201, $response->get_status() );
 	}
 
 	private function freeze( int $id ) {
