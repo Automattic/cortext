@@ -1,0 +1,27 @@
+/**
+ * Tests for `src/components/notionSkippedSummary.js`: the line that says
+ * which Notion blocks an import couldn't bring across.
+ */
+
+import { skippedSummary } from '../../src/components/notionSkippedSummary';
+
+describe( 'skippedSummary', () => {
+	it( 'returns null when nothing was skipped', () => {
+		expect( skippedSummary( {} ) ).toBeNull();
+		expect( skippedSummary( undefined ) ).toBeNull();
+	} );
+
+	it( 'names known block types and adds up the rest', () => {
+		expect(
+			skippedSummary( {
+				child_page: 3,
+				page: 1,
+				table: 1,
+				ai_block: 1,
+				breadcrumb: 1,
+			} )
+		).toBe(
+			'Not everything came across: 3 child pages, 1 page that couldn’t be read, 1 table, 2 other blocks.'
+		);
+	} );
+} );

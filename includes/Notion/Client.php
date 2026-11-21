@@ -40,6 +40,28 @@ final class Client {
 	}
 
 	/**
+	 * One page of a block's children (a page is a block too). Unlike data
+	 * source queries this endpoint is a GET, so the cursor goes in the URL.
+	 *
+	 * @param string      $block_id Block or page id.
+	 * @param string|null $cursor   `next_cursor` from the previous page.
+	 * @return array|WP_Error Decoded response array, or WP_Error on failure.
+	 */
+	public function get_children( string $block_id, ?string $cursor = null ) {
+		$query = array( 'page_size' => 100 );
+		if ( null !== $cursor ) {
+			$query['start_cursor'] = $cursor;
+		}
+
+		return $this->get(
+			add_query_arg(
+				rawurlencode_deep( $query ),
+				'/blocks/' . rawurlencode( $block_id ) . '/children'
+			)
+		);
+	}
+
+	/**
 	 * POST `$path` with the given JSON body.
 	 *
 	 * @param string $path Path under `/v1` (must start with `/`).

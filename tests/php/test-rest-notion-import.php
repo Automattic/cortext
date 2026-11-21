@@ -31,6 +31,34 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 	private int $next_page = 0;
 
+	/**
+	 * Row pages the fake `/query` serves before reporting no more.
+	 *
+	 * @var int
+	 */
+	private int $query_pages = 2;
+
+	/**
+	 * When set, the next block children request answers 429.
+	 *
+	 * @var bool
+	 */
+	private bool $rate_limit_next_children = false;
+
+	/**
+	 * Page or block whose children Notion answers with a 404.
+	 *
+	 * @var string
+	 */
+	private string $not_found = '';
+
+	/**
+	 * Every Notion URL requested, in order.
+	 *
+	 * @var string[]
+	 */
+	private array $requests = array();
+
 	public function set_up(): void {
 		parent::set_up();
 
@@ -52,7 +80,11 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->archive_cascade->register();
 		( new TrashCascade() )->register();
 
-		$this->next_page = 0;
+		$this->next_page                = 0;
+		$this->query_pages              = 2;
+		$this->rate_limit_next_children = false;
+		$this->not_found                = '';
+		$this->requests                 = array();
 		add_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10, 3 );
 
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
@@ -64,6 +96,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 	public function tear_down(): void {
 		remove_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10 );
+		remove_all_filters( 'cortext_notion_content_tick_seconds' );
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 		wp_set_current_user( 0 );
@@ -109,6 +142,129 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( $rows_before, $this->imported_row_ids() );
 	}
 
+	public function test_content_phase_writes_each_rows_page_content(): void {
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+
+		$rows_done = $this->tick( $started['job_id'] );
+		$this->assertSame( 'content', $rows_done['phase'] );
+		$this->assertTrue( $rows_done['has_more'] );
+		$this->assertSame( 0, $rows_done['content_done'] );
+
+		$done = $this->tick( $started['job_id'] );
+
+		$this->assertSame( 'done', $done['status'] );
+		$this->assertFalse( $done['has_more'] );
+		$this->assertSame( 2, $done['content_done'] );
+		$this->assertSame( array( 'child_page' => 1 ), (array) $done['skipped'] );
+		$this->assertSame( self::expected_content(), $this->row_content( self::row_page_id( 1, 1 ) ) );
+		$this->assertSame( '', $this->row_content( self::row_page_id( 1, 2 ) ) );
+		$this->assertNotContains(
+			'https://api.notion.com/v1/blocks/child-page/children?page_size=100',
+			$this->requests,
+			'Child pages are separate documents, not this page\'s content.'
+		);
+	}
+
+	public function test_content_ticks_resume_a_page_after_the_budget_or_a_rate_limit(): void {
+		// One request per tick, so a page spreads over several ticks.
+		add_filter( 'cortext_notion_content_tick_seconds', '__return_zero' );
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+		$this->tick( $started['job_id'] );
+
+		$first = $this->tick( $started['job_id'] );
+		$this->assertSame( 'running', $first['status'] );
+		$this->assertSame( 0, $first['content_done'] );
+
+		$this->rate_limit_next_children = true;
+		$request                        = new WP_REST_Request( 'POST', "/cortext/v1/notion/import/{$started['job_id']}/tick" );
+		$request->set_header( 'X-Notion-Key', 'secret' );
+		$request->set_param( 'job_id', $started['job_id'] );
+		$limited = rest_do_request( $request );
+		$this->assertSame( 429, $limited->get_status() );
+		$this->assertSame( 3, $limited->get_data()['data']['retry_after'] );
+
+		$state = null;
+		for ( $i = 0; $i < 10; $i++ ) {
+			$state = $this->tick( $started['job_id'] );
+			if ( 'done' === $state['status'] ) {
+				break;
+			}
+		}
+
+		$this->assertSame( 'done', $state['status'] );
+		$this->assertSame( 2, $state['content_done'] );
+		$this->assertSame( self::expected_content(), $this->row_content( self::row_page_id( 1, 1 ) ) );
+	}
+
+	public function test_a_row_gone_from_notion_is_counted_and_the_rest_come_across(): void {
+		$this->not_found   = self::row_page_id( 1, 1 );
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+		$this->tick( $started['job_id'] );
+
+		$done = $this->tick( $started['job_id'] );
+
+		$this->assertSame( 'done', $done['status'] );
+		$this->assertSame( 2, $done['content_done'] );
+		$this->assertSame( array( 'page' => 1 ), (array) $done['skipped'] );
+		$this->assertSame( '', $this->row_content( self::row_page_id( 1, 1 ) ) );
+	}
+
+	public function test_imported_content_is_kept_as_the_first_revision(): void {
+		add_action( 'post_updated', 'wp_save_post_revision', 10, 1 );
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+		$this->tick( $started['job_id'] );
+		$this->tick( $started['job_id'] );
+
+		$revisions = wp_get_post_revisions( $this->row_id( self::row_page_id( 1, 1 ) ) );
+		$this->assertCount( 1, $revisions );
+		// WorDBless keeps revisions slashed, so check the text rather than
+		// the exact markup.
+		$this->assertStringContainsString( '<p>Inside</p>', reset( $revisions )->post_content );
+		$this->assertStringContainsString( '<p>Bye</p>', reset( $revisions )->post_content );
+	}
+
+	public function test_a_tick_waits_while_another_tick_of_the_job_runs(): void {
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+		update_option( "cortext_notion_import_{$started['job_id']}_lock", (string) ( time() + 30 ), false );
+
+		$busy = $this->tick_response( $started['job_id'] );
+
+		$this->assertSame( 429, $busy->get_status() );
+		$this->assertSame( 2, $busy->get_data()['data']['retry_after'] );
+		$this->assertSame( array(), $this->imported_row_ids(), 'The waiting tick writes nothing.' );
+	}
+
+	public function test_a_lock_left_by_a_tick_that_died_is_taken_over(): void {
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+		update_option( "cortext_notion_import_{$started['job_id']}_lock", (string) ( time() - 1 ), false );
+
+		$ticked = $this->tick( $started['job_id'] );
+
+		$this->assertSame( 2, $ticked['processed'] );
+		$this->assertFalse( get_option( "cortext_notion_import_{$started['job_id']}_lock" ), 'The lock is released after the tick.' );
+	}
+
+	public function test_finish_drops_the_content_state(): void {
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+		$this->tick( $started['job_id'] );
+		$this->tick( $started['job_id'] );
+		$this->assertIsArray( get_option( "cortext_notion_import_{$started['job_id']}_content" ) );
+
+		$request = new WP_REST_Request( 'POST', "/cortext/v1/notion/import/{$started['job_id']}/finish" );
+		$request->set_header( 'X-Notion-Key', 'secret' );
+		$request->set_param( 'job_id', $started['job_id'] );
+		$this->assertSame( 200, rest_do_request( $request )->get_status() );
+
+		$this->assertFalse( get_option( "cortext_notion_import_{$started['job_id']}_content" ) );
+	}
+
 	public static function hidden_statuses(): array {
 		return array(
 			'archived' => array( 'crtxt_archived', 'The collection was archived, so the import stopped.' ),
@@ -129,6 +285,46 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		unset( $args );
 		if ( ! str_starts_with( (string) $url, 'https://api.notion.com/' ) ) {
 			return $preempt;
+		}
+		$this->requests[] = (string) $url;
+
+		if ( '' !== $this->not_found && str_contains( (string) $url, "/blocks/{$this->not_found}/" ) ) {
+			return array(
+				'headers'  => array(),
+				'body'     => (string) wp_json_encode(
+					array(
+						'code'    => 'object_not_found',
+						'message' => 'Could not find block.',
+					)
+				),
+				'response' => array(
+					'code'    => 404,
+					'message' => 'Not Found',
+				),
+				'cookies'  => array(),
+			);
+		}
+
+		if ( preg_match( '#/blocks/([^/]+)/children\?(.*)$#', (string) $url, $matches ) ) {
+			if ( $this->rate_limit_next_children ) {
+				$this->rate_limit_next_children = false;
+				return array(
+					'headers'  => array( 'retry-after' => '3' ),
+					'body'     => (string) wp_json_encode(
+						array(
+							'code'    => 'rate_limited',
+							'message' => 'Slow down.',
+						)
+					),
+					'response' => array(
+						'code'    => 429,
+						'message' => 'Too Many Requests',
+					),
+					'cookies'  => array(),
+				);
+			}
+			parse_str( $matches[2], $query );
+			return $this->json_response( $this->children_page( $matches[1], $query['start_cursor'] ?? null ) );
 		}
 
 		if ( str_ends_with( (string) $url, '/data_sources/' . self::DATA_SOURCE_ID ) ) {
@@ -152,7 +348,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			$results = array();
 			for ( $i = 1; $i <= 2; $i++ ) {
 				$results[] = array(
-					'id'         => "page-{$this->next_page}-{$i}",
+					'id'         => self::row_page_id( $this->next_page, $i ),
 					'properties' => array(
 						'Name' => array(
 							'id'    => 'title',
@@ -162,16 +358,110 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 					),
 				);
 			}
+			$has_more = $this->next_page < $this->query_pages;
 			return $this->json_response(
 				array(
 					'results'     => $results,
-					'has_more'    => true,
-					'next_cursor' => 'cursor-' . $this->next_page,
+					'has_more'    => $has_more,
+					'next_cursor' => $has_more ? 'cursor-' . $this->next_page : null,
 				)
 			);
 		}
 
 		return $preempt;
+	}
+
+	/**
+	 * Children served for each block. The first row has content split
+	 * over two pages, a toggle with its own children and a child page;
+	 * every other block is empty.
+	 *
+	 * @param string      $block_id Block or page id.
+	 * @param string|null $cursor   Requested cursor.
+	 */
+	private function children_page( string $block_id, ?string $cursor ): array {
+		$paragraph = static fn( string $id, string $text ): array => array(
+			'id'           => $id,
+			'type'         => 'paragraph',
+			'has_children' => false,
+			'paragraph'    => array( 'rich_text' => array( array( 'plain_text' => $text ) ) ),
+		);
+
+		if ( self::row_page_id( 1, 1 ) === $block_id && null === $cursor ) {
+			return array(
+				'results'     => array(
+					$paragraph( 'p-hello', 'Hello' ),
+					array(
+						'id'           => 'toggle',
+						'type'         => 'toggle',
+						'has_children' => true,
+						'toggle'       => array( 'rich_text' => array( array( 'plain_text' => 'More' ) ) ),
+					),
+				),
+				'has_more'    => true,
+				'next_cursor' => 'page-1-1-cursor',
+			);
+		}
+		if ( self::row_page_id( 1, 1 ) === $block_id ) {
+			return array(
+				'results'     => array(
+					array(
+						'id'           => 'child-page',
+						'type'         => 'child_page',
+						'has_children' => true,
+						'child_page'   => array( 'title' => 'Sub page' ),
+					),
+					$paragraph( 'p-bye', 'Bye' ),
+				),
+				'has_more'    => false,
+				'next_cursor' => null,
+			);
+		}
+		if ( 'toggle' === $block_id ) {
+			return array(
+				'results'     => array( $paragraph( 'p-inside', 'Inside' ) ),
+				'has_more'    => false,
+				'next_cursor' => null,
+			);
+		}
+
+		return array(
+			'results'     => array(),
+			'has_more'    => false,
+			'next_cursor' => null,
+		);
+	}
+
+	private static function expected_content(): string {
+		return '<!-- wp:paragraph --><p>Hello</p><!-- /wp:paragraph -->'
+			. '<!-- wp:details --><details class="wp-block-details"><summary>More</summary><!-- wp:paragraph --><p>Inside</p><!-- /wp:paragraph --></details><!-- /wp:details -->'
+			. '<!-- wp:paragraph --><p>Sub page</p><!-- /wp:paragraph -->'
+			. '<!-- wp:paragraph --><p>Bye</p><!-- /wp:paragraph -->';
+	}
+
+	/**
+	 * A Notion-style page id for the `$index`th row of query page `$page`.
+	 *
+	 * @param int $page  Query page, from 1.
+	 * @param int $index Row on that page, from 1.
+	 */
+	private static function row_page_id( int $page, int $index ): string {
+		return sprintf( '00000000-0000-0000-%04d-%012d', $page, $index );
+	}
+
+	private function row_content( string $page_id ): string {
+		// WorDBless stores post data still slashed; the database would
+		// hold it unslashed.
+		return wp_unslash( (string) get_post_field( 'post_content', $this->row_id( $page_id ) ) );
+	}
+
+	private function row_id( string $page_id ): int {
+		foreach ( $this->imported_row_ids() as $row_id ) {
+			if ( get_post_meta( $row_id, Importer::META_ROW_PAGE_ID, true ) === $page_id ) {
+				return $row_id;
+			}
+		}
+		$this->fail( "No row imported from {$page_id}." );
 	}
 
 	private function json_response( array $body ): array {
@@ -197,6 +487,14 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertGreaterThan( 0, $data['collection_id'] );
 
 		return $data;
+	}
+
+	private function tick_response( string $job_id ): \WP_REST_Response {
+		$request = new WP_REST_Request( 'POST', "/cortext/v1/notion/import/{$job_id}/tick" );
+		$request->set_header( 'X-Notion-Key', 'secret' );
+		$request->set_param( 'job_id', $job_id );
+
+		return rest_do_request( $request );
 	}
 
 	private function tick( string $job_id ): array {

@@ -10,6 +10,8 @@
  *   - `import_rows`: takes a batch of Notion `/query` results and inserts
  *     them as row documents tagged with the collection's trait term, with
  *     their property values mapped to `field-<id>` postmeta.
+ *   - `import_content`: takes a row's fetched Notion block tree and writes
+ *     it as the row's body, after the header blocks.
  *
  * Everything is a `crtxt_document`: a collection is a document designated by
  * its mirror term in the `crtxt_trait` taxonomy (its schema lives in
@@ -182,17 +184,17 @@ final class Importer {
 	 *
 	 * @param int   $collection_id Cortext collection document ID.
 	 * @param array $raw_rows      Notion `/query` results (page objects).
-	 * @return int                 Number of rows successfully inserted.
+	 * @return int[]               IDs of the rows inserted.
 	 */
-	public function import_rows( int $collection_id, array $raw_rows ): int {
+	public function import_rows( int $collection_id, array $raw_rows ): array {
 		if ( ! Document::is_collection( $collection_id ) ) {
-			return 0;
+			return array();
 		}
 
 		$documents = new Documents();
 		$field_map = $this->build_field_map( $collection_id );
 
-		$count = 0;
+		$row_ids = array();
 		foreach ( $raw_rows as $row ) {
 			if ( ! is_array( $row ) ) {
 				continue;
@@ -250,10 +252,41 @@ final class Importer {
 				}
 			}
 
-			++$count;
+			$row_ids[] = (int) $row_id;
 		}
 
-		return $count;
+		return $row_ids;
+	}
+
+	/**
+	 * Writes a row's Notion content as its body, after the blocks the row
+	 * already has (the locked title and properties).
+	 *
+	 * @param int   $row_id Row document ID.
+	 * @param array $blocks The page's Notion blocks, each with its fetched
+	 *                      `children`.
+	 * @return array<string,int>|WP_Error Blocks that didn't map, keyed by
+	 *                                    Notion type, or the save error.
+	 */
+	public function import_content( int $row_id, array $blocks ) {
+		$converter = new BlockConverter();
+		$markup    = $converter->to_markup( $blocks );
+		if ( '' === $markup ) {
+			return $converter->skipped();
+		}
+
+		$saved = ( new Documents() )->save(
+			array(
+				'id'      => $row_id,
+				// `wp_update_post` expects slashed content.
+				'content' => wp_slash( (string) get_post_field( 'post_content', $row_id ) . $markup ),
+			)
+		);
+		if ( $saved instanceof WP_Error ) {
+			return $saved;
+		}
+
+		return $converter->skipped();
 	}
 
 	// ---------------------------------------------------------------
