@@ -270,15 +270,13 @@ function isIdentityControlPointer( event, controlNode ) {
 
 function PickerBody( {
 	postId,
-	postType,
 	currentIcon,
 	allowRemove,
-	onAfterSave,
+	showUpload,
+	onChange,
+	onClose,
 	onSkinToneInteraction,
 } ) {
-	const { editEntityRecord, saveEditedEntityRecord } =
-		useDispatch( coreStore );
-
 	// Pull the current icon's color (if any) so the IconLibraryPicker
 	// opens with the previously-saved color highlighted instead of
 	// snapping back to "default" on every popover open.
@@ -286,42 +284,18 @@ function PickerBody( {
 	const initialIconColor = currentWpIcon?.color ?? 'default';
 	const currentEmoji = decodeEmoji( currentIcon );
 
-	// editEntityRecord updates core-data synchronously. The icon block reads it
-	// directly, and the lazy sidebar derives the active record's display fields
-	// from the same store, so both surfaces update immediately. The actual server
-	// save is debounced; without it, rapid picks (browsing emojis, switching
-	// colors) fire a save per click, and each server round-trip re-renders the
-	// whole post graph (including the trash sidebar's resolution state), which
-	// reads as a flash on screen.
-	const saveTimer = useRef( null );
-	useEffect( () => {
-		return () => {
-			if ( saveTimer.current ) {
-				clearTimeout( saveTimer.current );
-				saveEditedEntityRecord( 'postType', postType, postId );
-			}
-		};
-	}, [ postId, postType, saveEditedEntityRecord ] );
-
-	const persist = ( nextMetaValue ) => {
-		editEntityRecord( 'postType', postType, postId, {
-			meta: { cortext_document_icon: nextMetaValue },
-		} );
-		onAfterSave?.( nextMetaValue );
-
-		if ( saveTimer.current ) {
-			clearTimeout( saveTimer.current );
-		}
-		saveTimer.current = setTimeout( () => {
-			saveTimer.current = null;
-			saveEditedEntityRecord( 'postType', postType, postId );
-		}, 600 );
-	};
+	// The body unmounts when the popover closes, which is when callers that
+	// buffer changes (the meta wrapper below) flush them.
+	const onCloseRef = useRef( onClose );
+	onCloseRef.current = onClose;
+	useEffect( () => () => onCloseRef.current?.(), [] );
 
 	const tabs = [
 		{ name: 'emoji', title: __( 'Emoji', 'cortext' ) },
 		{ name: 'icons', title: __( 'Icons', 'cortext' ) },
-		{ name: 'upload', title: __( 'Upload', 'cortext' ) },
+		...( showUpload
+			? [ { name: 'upload', title: __( 'Upload', 'cortext' ) } ]
+			: [] ),
 	];
 	const [ activeTab, setActiveTab ] = useState( 'emoji' );
 
@@ -339,7 +313,7 @@ function PickerBody( {
 						currentEmoji={ currentEmoji }
 						onSkinToneInteraction={ onSkinToneInteraction }
 						onSelect={ ( native ) =>
-							persist( encodeEmoji( native ) )
+							onChange( encodeEmoji( native ) )
 						}
 					/>
 				</Suspense>
@@ -358,13 +332,13 @@ function PickerBody( {
 						initialColor={ initialIconColor }
 						onColorSelect={ ( color ) => {
 							if ( currentWpIcon ) {
-								persist(
+								onChange(
 									encodeWpIcon( currentWpIcon.name, color )
 								);
 							}
 						} }
 						onSelect={ ( name, color ) =>
-							persist( encodeWpIcon( name, color ) )
+							onChange( encodeWpIcon( name, color ) )
 						}
 					/>
 				</Suspense>
@@ -375,7 +349,9 @@ function PickerBody( {
 				<MediaPicker
 					allowedTypes={ [ 'image' ] }
 					postId={ postId }
-					onSelect={ ( media ) => persist( encodeImage( media.id ) ) }
+					onSelect={ ( media ) =>
+						onChange( encodeImage( media.id ) )
+					}
 					render={ ( { open } ) => (
 						<div className="cortext-document-identity-popover__upload">
 							<Button
@@ -423,7 +399,7 @@ function PickerBody( {
 					<button
 						type="button"
 						className="cortext-document-identity-popover__remove"
-						onClick={ () => persist( '' ) }
+						onClick={ () => onChange( '' ) }
 					>
 						{ __( 'Remove', 'cortext' ) }
 					</button>
@@ -439,18 +415,20 @@ function PickerBody( {
 	);
 }
 
-// Render-prop API: caller controls the trigger element so the picker can
-// open from a sidebar row, the document header, or a toolbar button without
-// each surface duplicating Dropdown plumbing.
-export default function DocumentIdentityControls( {
-	postId,
-	postType,
-	currentIcon,
+// Value-based icon picker: emits the encoded icon JSON (or '' on remove)
+// through `onChange`. Render-prop API: the caller controls the trigger element
+// so the picker can open from a sidebar row, the document header, a block, or
+// a toolbar button without each surface duplicating Dropdown plumbing.
+export function IconPicker( {
+	value,
+	onChange,
+	onClose,
 	renderToggle,
 	popoverPlacement = 'bottom-start',
-	onAfterSave,
+	showUpload = false,
+	postId,
 } ) {
-	const hasIcon = !! currentIcon;
+	const hasIcon = !! value;
 	const controlRef = useRef( null );
 	const [ dropdownOpen, setDropdownOpen ] = useState( false );
 	const ignoreNextCloseRef = useRef( false );
@@ -536,20 +514,77 @@ export default function DocumentIdentityControls( {
 					isOpen,
 					onToggle,
 					currentIconNode: (
-						<DocumentIcon icon={ currentIcon } size={ 16 } />
+						<DocumentIcon icon={ value } size={ 16 } />
 					),
 				} )
 			}
 			renderContent={ () => (
 				<PickerBody
 					postId={ postId }
-					postType={ postType }
-					currentIcon={ currentIcon }
+					currentIcon={ value }
 					allowRemove={ hasIcon }
-					onAfterSave={ onAfterSave }
+					showUpload={ showUpload }
+					onChange={ onChange }
+					onClose={ onClose }
 					onSkinToneInteraction={ keepOpenForSkinToneInteraction }
 				/>
 			) }
+		/>
+	);
+}
+
+// Document identity flavor: persists to the `cortext_document_icon` meta.
+export default function DocumentIdentityControls( {
+	postId,
+	postType,
+	currentIcon,
+	renderToggle,
+	popoverPlacement,
+	onAfterSave,
+} ) {
+	const { editEntityRecord, saveEditedEntityRecord } =
+		useDispatch( coreStore );
+
+	// editEntityRecord updates core-data synchronously. The icon block reads it
+	// directly, and the lazy sidebar derives the active record's display fields
+	// from the same store, so both surfaces update immediately. The actual server
+	// save is debounced; without it, rapid picks (browsing emojis, switching
+	// colors) fire a save per click, and each server round-trip re-renders the
+	// whole post graph (including the trash sidebar's resolution state), which
+	// reads as a flash on screen. Closing the popover flushes a pending save.
+	const saveTimer = useRef( null );
+	const flush = () => {
+		if ( saveTimer.current ) {
+			clearTimeout( saveTimer.current );
+			saveTimer.current = null;
+			saveEditedEntityRecord( 'postType', postType, postId );
+		}
+	};
+
+	const persist = ( nextMetaValue ) => {
+		editEntityRecord( 'postType', postType, postId, {
+			meta: { cortext_document_icon: nextMetaValue },
+		} );
+		onAfterSave?.( nextMetaValue );
+
+		if ( saveTimer.current ) {
+			clearTimeout( saveTimer.current );
+		}
+		saveTimer.current = setTimeout( () => {
+			saveTimer.current = null;
+			saveEditedEntityRecord( 'postType', postType, postId );
+		}, 600 );
+	};
+
+	return (
+		<IconPicker
+			value={ currentIcon }
+			onChange={ persist }
+			onClose={ flush }
+			renderToggle={ renderToggle }
+			popoverPlacement={ popoverPlacement }
+			showUpload
+			postId={ postId }
 		/>
 	);
 }
