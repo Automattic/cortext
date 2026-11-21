@@ -553,6 +553,16 @@ final class RowsFilterQuery {
 		};
 	}
 
+	/**
+	 * `is`/`on` and `between` match values that overlap the requested day or
+	 * range, so ranges count when any part of them falls inside. `before` and
+	 * `after` compare the start, which is the stored string's prefix.
+	 *
+	 * @param string $key      Field meta key.
+	 * @param string $type     `date` or `datetime`.
+	 * @param string $operator Filter operator.
+	 * @param mixed  $value    Raw filter value.
+	 */
 	private function date_filter_sql( string $key, string $type, string $operator, mixed $value ): array|WP_Error {
 		if ( 'isEmpty' === $operator ) {
 			return $this->empty_meta_clause( $key );
@@ -562,29 +572,21 @@ final class RowsFilterQuery {
 			if ( is_wp_error( $range ) ) {
 				return $range;
 			}
-			return $this->meta_clause( $key, 'BETWEEN', $range );
+			return $this->meta_clause( $key, 'OVERLAPS', $range );
 		}
 		if ( ( 'on' === $operator || 'is' === $operator ) && 'datetime' === $type ) {
 			$bounds = $this->site_day_bounds( $value, $operator );
 			if ( is_wp_error( $bounds ) ) {
 				return $bounds;
 			}
-			return array(
-				'relation' => 'AND',
-				$this->meta_clause( $key, '>=', $bounds[0] ),
-				$this->meta_clause( $key, '<', $bounds[1] ),
-			);
+			return $this->meta_clause( $key, 'OVERLAPS', $bounds );
 		}
 		if ( 'on' === $operator || 'is' === $operator ) {
 			$day = $this->date_day_value( $value, $operator );
 			if ( is_wp_error( $day ) ) {
 				return $day;
 			}
-			return array(
-				'relation' => 'OR',
-				$this->meta_clause( $key, '=', $day ),
-				$this->meta_clause( $key, 'STARTS_WITH', $day ),
-			);
+			return $this->meta_clause( $key, 'OVERLAPS', array( $day, $day ) );
 		}
 
 		$date = $this->date_compare_value( $value, $type, $operator );
@@ -594,7 +596,7 @@ final class RowsFilterQuery {
 
 		return match ( $operator ) {
 			'before' => $this->meta_clause( $key, '<', $date ),
-			'after' => $this->meta_clause( $key, '>', $date ),
+			'after' => $this->meta_clause( $key, 'STARTS_AFTER', $date ),
 			default => $this->invalid_filter_operator( $operator, $key ),
 		};
 	}
@@ -881,8 +883,8 @@ final class RowsFilterQuery {
 	}
 
 	/**
-	 * Returns the stored values where the site's day of a datetime filter
-	 * value starts and the next day starts.
+	 * Returns the stored values of the first and last second of the site's
+	 * day of a datetime filter value, inclusive, for an overlap match.
 	 *
 	 * @param mixed  $value    Filter value.
 	 * @param string $operator Filter operator.
@@ -897,7 +899,7 @@ final class RowsFilterQuery {
 		if ( null === $bounds ) {
 			return $this->invalid_filter( __( 'Datetime filter value must be parseable.', 'cortext' ) );
 		}
-		return array( $bounds[0]->format( DATE_RFC3339 ), $bounds[1]->format( DATE_RFC3339 ) );
+		return array( $bounds[0]->format( DATE_RFC3339 ), $bounds[1]->modify( '-1 second' )->format( DATE_RFC3339 ) );
 	}
 
 	private function invalid_filter( string $message ): WP_Error {

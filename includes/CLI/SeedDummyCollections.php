@@ -13,7 +13,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\CLI\Dev\SeedImageFetcher;
 use Cortext\Documents;
-use Cortext\FieldValues\DateTimeValue;
+use Cortext\Fields\DateValue;
 use Cortext\Fields\FieldDefaults;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
@@ -760,7 +760,7 @@ final class SeedDummyCollections {
 				'title'  => 'Public beta kickoff',
 				'traits' => array(
 					'meetings' => array(
-						'Date' => '2026-06-02T10:00:00',
+						'Date' => '2026-06-02T10:00:00/2026-06-02T11:00:00',
 						'Type' => 'Planning',
 					),
 				),
@@ -770,7 +770,7 @@ final class SeedDummyCollections {
 				'title'  => 'Weekly sync, June 9',
 				'traits' => array(
 					'meetings' => array(
-						'Date' => '2026-06-09T09:30:00',
+						'Date' => '2026-06-09T09:30:00/2026-06-09T10:00:00',
 						'Type' => 'Weekly sync',
 					),
 				),
@@ -780,7 +780,7 @@ final class SeedDummyCollections {
 				'title'  => 'Relation polish retro',
 				'traits' => array(
 					'meetings' => array(
-						'Date' => '2026-06-19T16:00:00',
+						'Date' => '2026-06-19T16:00:00/2026-06-19T17:00:00',
 						'Type' => 'Retro',
 					),
 				),
@@ -5839,9 +5839,10 @@ final class SeedDummyCollections {
 			}
 
 			// Fields created in this run have no registered meta yet, so the
-			// sanitize callback that stores datetimes in UTC doesn't run.
-			if ( 'datetime' === $field_types[ $field_name ] ) {
-				$value = DateTimeValue::normalize( (string) $value ) ?? $value;
+			// sanitize callback that normalizes dates and stores datetimes in
+			// UTC doesn't run.
+			if ( in_array( $field_types[ $field_name ], array( 'date', 'datetime' ), true ) ) {
+				$value = DateValue::normalize( $value, $field_types[ $field_name ] );
 			}
 
 			update_post_meta( $entry_id, "field-{$field_id}", $value );
