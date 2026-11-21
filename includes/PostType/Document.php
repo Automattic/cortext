@@ -21,6 +21,7 @@ use Cortext\Documents;
 use Cortext\Fields\DateValue;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\FieldValues\FieldValueIndex;
+use Cortext\FieldValues\FieldValueStore;
 use Cortext\FieldValues\TextValue;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Relations;
@@ -49,6 +50,14 @@ final class Document {
 	 * @var array<int, array<int, array<string, mixed>>>
 	 */
 	private static array $relation_prepared = array();
+
+	/**
+	 * Files values validated in `rest_pre_insert_crtxt_document` and written
+	 * in `rest_after_insert_crtxt_document`. Keyed by request, then meta key.
+	 *
+	 * @var \WeakMap<WP_REST_Request, array<string, int[]>>|null
+	 */
+	private static ?\WeakMap $files_prepared = null;
 
 	public function register(): void {
 		add_action( 'init', array( $this, 'register_post_type' ) );
@@ -692,7 +701,7 @@ final class Document {
 			$wp_meta  = FieldTypeRegistry::exists( $type )
 				? FieldTypeRegistry::wp_meta_type_for_field( (int) $field_id, $type )
 				: 'string';
-			$is_multi = in_array( $type, array( 'multiselect', 'relation' ), true );
+			$is_multi = in_array( $type, array( 'multiselect', 'relation', 'files' ), true );
 			// Relation values are row IDs. Storing them as numeric strings in
 			// postmeta is fine (WP normalises scalars to strings on write),
 			// but the REST schema should declare integer so the API accepts
@@ -823,6 +832,50 @@ final class Document {
 	}
 
 	/**
+	 * Normalizes every files value in a `meta` payload to an ordered list of
+	 * unique attachment IDs the current user can read.
+	 *
+	 * @param array<string,mixed> $meta Meta payload from the REST request.
+	 * @return array<string,int[]>|WP_Error Meta key => attachment IDs.
+	 */
+	private function prepare_files_values( array $meta ) {
+		$prepared = array();
+		foreach ( $meta as $key => $value ) {
+			if ( ! is_string( $key ) || ! str_starts_with( $key, 'field-' ) ) {
+				continue;
+			}
+			$field_id = (int) substr( $key, 6 );
+			if ( $field_id < 1 || 'files' !== (string) get_post_meta( $field_id, 'type', true ) ) {
+				continue;
+			}
+
+			$ids = array();
+			foreach ( is_array( $value ) ? $value : array( $value ) as $entry ) {
+				if ( null === $entry || '' === $entry ) {
+					continue;
+				}
+				$attachment_id = is_numeric( $entry ) ? (int) $entry : 0;
+				if ( $attachment_id < 1
+					|| 'attachment' !== get_post_type( $attachment_id )
+					|| ! current_user_can( 'read_post', $attachment_id ) ) {
+					return new WP_Error(
+						'cortext_invalid_attachment',
+						/* translators: %s: meta key being rejected. */
+						sprintf( __( 'Field meta "%s" only accepts media library attachments.', 'cortext' ), $key ),
+						array(
+							'status' => 400,
+							'key'    => $key,
+						)
+					);
+				}
+				$ids[ $attachment_id ] = $attachment_id;
+			}
+			$prepared[ $key ] = array_values( $ids );
+		}
+		return $prepared;
+	}
+
+	/**
 	 * Validates a `meta` payload arriving via core REST before WP writes any
 	 * of it. For each `field-<id>` that is a relation field, this stashes the
 	 * prepared update (validation result + current values) so the after-insert
@@ -862,6 +915,19 @@ final class Document {
 			return $prepared_post;
 		}
 
+		// Core REST diffs multi-value meta, so a reorder would be a no-op.
+		// Files values are validated here and written in order by
+		// `apply_meta_updates`; the foreign-field check below still sees them.
+		$files_values = $this->prepare_files_values( $meta );
+		if ( $files_values instanceof WP_Error ) {
+			return $files_values;
+		}
+		if ( count( $files_values ) > 0 ) {
+			self::$files_prepared           ??= new \WeakMap();
+			self::$files_prepared[ $request ] = $files_values;
+			$request->set_param( 'meta', array_diff_key( $meta, $files_values ) );
+		}
+
 		$post_id = (int) ( $prepared_post->ID ?? 0 );
 		if ( $post_id < 1 ) {
 			$post_id = (int) $request->get_param( 'id' );
@@ -892,6 +958,7 @@ final class Document {
 		if ( $reject instanceof WP_Error ) {
 			return $reject;
 		}
+		$meta = array_diff_key( $meta, $files_values );
 
 		$relation_keys_consumed = array();
 		foreach ( $meta as $key => $value ) {
@@ -958,6 +1025,14 @@ final class Document {
 			return;
 		}
 		$index = new FieldValueIndex();
+
+		if ( null !== self::$files_prepared && isset( self::$files_prepared[ $request ] ) ) {
+			$store = new FieldValueStore( $index );
+			foreach ( self::$files_prepared[ $request ] as $key => $ids ) {
+				$store->write_value( $row_id, (int) substr( $key, 6 ), 'files', $ids, null, $post->post_status );
+			}
+			unset( self::$files_prepared[ $request ] );
+		}
 
 		// On create, `prepare_meta_updates` ran before the row's id existed, so
 		// relation fields were written by core REST without their reverse

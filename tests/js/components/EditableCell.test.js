@@ -457,6 +457,48 @@ describe( 'formatDisplay', () => {
 		} );
 	} );
 
+	describe( 'files', () => {
+		const files = [
+			{
+				id: 1,
+				url: 'https://example.test/a.jpg',
+				thumbnail: 'https://example.test/a-150x150.jpg',
+				filename: 'a.jpg',
+			},
+			{
+				id: 2,
+				url: 'https://example.test/b.pdf',
+				thumbnail: '',
+				filename: 'b.pdf',
+			},
+			{ id: 3, url: 'https://example.test/c.png', filename: 'c.png' },
+			{ id: 4, url: 'https://example.test/d.png', filename: 'd.png' },
+		];
+
+		it( 'shows thumbnails, filenames and a count for the rest', () => {
+			renderDisplay( files, 'files' );
+			expect(
+				screen.getByRole( 'img', { name: 'a.jpg' } )
+			).toHaveAttribute( 'src', 'https://example.test/a-150x150.jpg' );
+			expect( screen.getByText( 'b.pdf' ) ).toBeInTheDocument();
+			expect( screen.getByText( '+1' ) ).toBeInTheDocument();
+			expect( screen.queryByRole( 'link' ) ).not.toBeInTheDocument();
+		} );
+
+		it( 'links each file when linkFiles is set', () => {
+			renderDisplay( files.slice( 0, 1 ), 'files', { linkFiles: true } );
+			expect( screen.getByRole( 'link' ) ).toHaveAttribute(
+				'href',
+				'https://example.test/a.jpg'
+			);
+		} );
+
+		it( 'returns the empty string for no files or raw IDs', () => {
+			expect( formatDisplay( [], 'files' ) ).toBe( '' );
+			expect( formatDisplay( [ 1, 2 ], 'files' ) ).toBe( '' );
+		} );
+	} );
+
 	describe( 'multiselect', () => {
 		it( 'renders one chip per value, each colored from its option', () => {
 			const elements = [

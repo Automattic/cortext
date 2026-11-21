@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\CLI\Dev\SeedImageFetcher;
 use Cortext\Documents;
+use Cortext\FieldValues\FieldValueStore;
 use Cortext\Fields\DateValue;
 use Cortext\Fields\FieldDefaults;
 use Cortext\Formula\Compiler as FormulaCompiler;
@@ -1765,6 +1766,7 @@ final class SeedDummyCollections {
 					),
 					'Website'      => 'url',
 					'Notes'        => 'text',
+					'Photos'       => 'files',
 				),
 				'entries' => array(
 					array(
@@ -5627,6 +5629,7 @@ final class SeedDummyCollections {
 			'datetime'    => 128,
 			'select'      => 152,
 			'multiselect' => 220,
+			'files'       => 152,
 			'email',
 			'phone',
 			'url'         => 260,
@@ -5758,7 +5761,7 @@ final class SeedDummyCollections {
 				"field-{$field_id}",
 				array(
 					'type'         => \Cortext\Fields\FieldTypeRegistry::wp_meta_type( $type ),
-					'single'       => 'multiselect' !== $type,
+					'single'       => ! in_array( $type, array( 'multiselect', 'files' ), true ),
 					'show_in_rest' => true,
 				)
 			);
@@ -6293,6 +6296,7 @@ final class SeedDummyCollections {
 		$this->ensure_rollup_field( $albums_id, 'Track moods', $track_relation['reverse_id'], $track_fields['Mood'] ?? 0, 'show_unique' );
 
 		$this->set_relations_from_title_map( 'albums', $artist_relation['source_id'], $this->album_artist_relations() );
+		$this->seed_musician_photos( $musicians_id );
 		$this->set_relations_from_title_map( 'albums', $label_relation['source_id'], $this->album_label_relations() );
 		$this->set_relations_from_title_map( 'tracks', $track_relation['source_id'], $this->track_album_relations() );
 	}
@@ -6584,6 +6588,48 @@ final class SeedDummyCollections {
 			'The Beautiful Ones'              => 'Spiegel and Grau',
 			'Miles: The Autobiography'        => 'Simon and Schuster',
 		);
+	}
+
+	/**
+	 * Fills each artist's Photos with their portrait and their albums' art,
+	 * so the files property has rows with several images. Rows that already
+	 * hold files keep them.
+	 *
+	 * @param int $musicians_id Musicians collection ID.
+	 */
+	private function seed_musician_photos( int $musicians_id ): void {
+		$field_id = (int) ( $this->attached_fields_by_title( $musicians_id )['Photos'] ?? 0 );
+		if ( $field_id < 1 ) {
+			return;
+		}
+
+		$albums_by_artist = array();
+		foreach ( $this->album_artist_relations() as $album => $artist ) {
+			$albums_by_artist[ $artist ][] = $album;
+		}
+
+		$store = new FieldValueStore();
+		foreach ( $albums_by_artist as $artist => $albums ) {
+			$row_id = $this->entry_id_by_title( 'musicians', $artist );
+			if ( $row_id < 1 || count( get_post_meta( $row_id, "field-{$field_id}", false ) ) > 0 ) {
+				continue;
+			}
+
+			$paths = array( $this->bundled_icon_path( 'musicians', $artist ) );
+			foreach ( $albums as $album ) {
+				$paths[] = $this->bundled_icon_path( 'albums', $album );
+			}
+			$attachment_ids = array();
+			foreach ( array_filter( $paths ) as $path ) {
+				$attachment_id = $this->ensure_attachment_from_path( $path );
+				if ( $attachment_id > 0 ) {
+					$attachment_ids[] = $attachment_id;
+				}
+			}
+			if ( count( $attachment_ids ) > 0 ) {
+				$store->write_value( $row_id, $field_id, 'files', $attachment_ids, $musicians_id );
+			}
+		}
 	}
 
 	/**
@@ -7185,6 +7231,7 @@ final class SeedDummyCollections {
 				'Notes',
 			),
 			'musicians'       => array(
+				'Photos',
 				'Country',
 				'Active since',
 				'Genres',

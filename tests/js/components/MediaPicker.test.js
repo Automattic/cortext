@@ -1,8 +1,6 @@
-jest.mock( '@wordpress/block-editor', () => ( {
-	MediaUploadCheck: ( { children } ) => children,
-} ) );
+import { fireEvent, render, screen } from '@testing-library/react';
 
-import { getHostWp } from '../../../src/components/MediaPicker';
+import MediaPicker, { getHostWp } from '../../../src/components/MediaPicker';
 
 describe( 'getHostWp', () => {
 	it( 'uses media from the current window first', () => {
@@ -41,5 +39,82 @@ describe( 'getHostWp', () => {
 		};
 
 		expect( getHostWp( currentWindow ) ).toBeNull();
+	} );
+} );
+
+describe( 'MediaPicker', () => {
+	afterEach( () => {
+		delete window.wp;
+	} );
+
+	function mockMediaFrame( selected ) {
+		const handlers = {};
+		const frame = {
+			on: ( event, handler ) => {
+				handlers[ event ] = handler;
+			},
+			open: () => handlers.select?.(),
+			state: () => ( {
+				get: () => ( {
+					toJSON: () => selected,
+					first: () => ( { toJSON: () => selected[ 0 ] } ),
+				} ),
+			} ),
+		};
+		const media = jest.fn( () => frame );
+		window.wp = { media };
+		return media;
+	}
+
+	it( 'opens a multi-select frame for any type and returns every pick', () => {
+		const media = mockMediaFrame( [ { id: 1 }, { id: 2 } ] );
+		const onSelect = jest.fn();
+		render(
+			<MediaPicker
+				allowedTypes={ null }
+				multiple
+				onSelect={ onSelect }
+				render={ ( { open } ) => (
+					<button type="button" onClick={ open }>
+						Pick
+					</button>
+				) }
+			/>
+		);
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Pick' } ) );
+
+		expect( media ).toHaveBeenCalledWith(
+			expect.objectContaining( {
+				library: { cortext_media: 'cortext' },
+				multiple: 'add',
+			} )
+		);
+		expect( onSelect ).toHaveBeenCalledWith( [ { id: 1 }, { id: 2 } ] );
+	} );
+
+	it( 'keeps single-select image picks by default', () => {
+		const media = mockMediaFrame( [ { id: 3 } ] );
+		const onSelect = jest.fn();
+		render(
+			<MediaPicker
+				onSelect={ onSelect }
+				render={ ( { open } ) => (
+					<button type="button" onClick={ open }>
+						Pick
+					</button>
+				) }
+			/>
+		);
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Pick' } ) );
+
+		expect( media ).toHaveBeenCalledWith(
+			expect.objectContaining( {
+				library: { type: [ 'image' ], cortext_media: 'cortext' },
+				multiple: false,
+			} )
+		);
+		expect( onSelect ).toHaveBeenCalledWith( { id: 3 } );
 	} );
 } );

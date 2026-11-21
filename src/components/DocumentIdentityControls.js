@@ -1,4 +1,5 @@
 import { __ } from '@wordpress/i18n';
+import { MediaUploadCheck } from '@wordpress/block-editor';
 import { Button, Dropdown, Spinner } from '@wordpress/components';
 import { useDispatch } from '@wordpress/data';
 import { store as coreStore } from '@wordpress/core-data';
@@ -17,7 +18,7 @@ import {
 
 import './DocumentIdentityControls.scss';
 
-import MediaPicker, { MediaUploadCheck } from './MediaPicker';
+import MediaPicker from './MediaPicker';
 
 import DocumentIcon from './DocumentIcon';
 

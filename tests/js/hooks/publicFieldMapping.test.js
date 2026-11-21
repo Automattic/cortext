@@ -3,6 +3,32 @@ import { filterSortAndPaginate } from '@wordpress/dataviews/wp';
 import { buildPublicFields } from '../../../src/hooks/publicFieldMapping';
 
 describe( 'buildPublicFields', () => {
+	it( 'exposes files by filename and leaves them out of search and filters', () => {
+		const [ , files ] = buildPublicFields( [
+			{ id: 44, label: 'Attachments', type: 'files', options: null },
+		] ).filter( ( field ) => [ 'title', 'field-44' ].includes( field.id ) );
+
+		const item = {
+			meta: {
+				'field-44': [
+					{
+						id: 1,
+						url: 'https://example.test/a.pdf',
+						filename: 'a.pdf',
+					},
+				],
+			},
+		};
+		expect( files ).toEqual(
+			expect.objectContaining( {
+				type: 'array',
+				enableGlobalSearch: false,
+				filterBy: false,
+			} )
+		);
+		expect( files.getValue( { item } ) ).toEqual( [ 'a.pdf' ] );
+	} );
+
 	it( 'marks public text-like fields as searchable', () => {
 		const fields = buildPublicFields( [
 			{ id: 11, label: 'Notes', type: 'text', options: null },

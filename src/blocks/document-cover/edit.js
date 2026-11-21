@@ -3,9 +3,10 @@ import {
 	useBlockProps,
 	InspectorControls,
 	BlockControls,
+	MediaUploadCheck,
 	store as blockEditorStore,
 } from '@wordpress/block-editor';
-import MediaPicker, { MediaUploadCheck } from '../../components/MediaPicker';
+import MediaPicker from '../../components/MediaPicker';
 import { useEntityProp, useEntityRecord } from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { createBlock } from '@wordpress/blocks';

@@ -1,0 +1,73 @@
+@use "@wordpress/base-styles/colors" as *;
+@use "@wordpress/base-styles/variables" as *;
+
+.cortext-files-edit {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: $grid-unit-15;
+	box-sizing: border-box;
+	width: 320px;
+	max-width: 100vw;
+	padding: $grid-unit-15;
+}
+
+.cortext-files-edit__list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: $grid-unit-10;
+	width: 100%;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.cortext-files-edit__item {
+	position: relative;
+	display: flex;
+	min-width: 0;
+	max-width: 100%;
+	margin: 0;
+}
+
+.cortext-files-edit__handle {
+	display: flex;
+	min-width: 0;
+	max-width: 100%;
+	padding: 0;
+	border: 0;
+	border-radius: $radius-small;
+	background: none;
+	color: inherit;
+	cursor: grab;
+	touch-action: none;
+
+	&:focus-visible {
+		outline: var(--wp-admin-border-width-focus) solid var(--wp-admin-theme-color);
+		outline-offset: 2px;
+	}
+
+	.cortext-files__thumbnail {
+		width: $grid-unit-60;
+		height: $grid-unit-60;
+	}
+}
+
+.cortext-files-edit__remove {
+	position: absolute;
+	top: -$grid-unit-05;
+	right: -$grid-unit-05;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: $grid-unit-20;
+	height: $grid-unit-20;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: $gray-900;
+	color: $white;
+	font-size: 12px;
+	line-height: 1;
+	cursor: pointer;
+}

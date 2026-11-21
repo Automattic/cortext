@@ -47,6 +47,7 @@ const UNCONVERTIBLE_SOURCE_TYPES = new Set( [
 	'rollup',
 	'formula',
 	'unique_id',
+	'files',
 ] );
 
 export default function FieldActionsMenu( {

@@ -10,13 +10,15 @@ This page covers the main pieces and what you can do with them. Cortext is in be
 
 **Collections** are the documents that share a trait, such as Books, People, or Tasks. A collection is a document too, and its page is where you set up that trait's properties and look at its documents.
 
-**Properties** are the typed slots a trait defines, such as Price or Status. When you add a property you pick its type: Text, Number, Select, Multi-select, Date, Date and time, Checkbox, URL, Email, Phone, Relation, Rollup, Formula, or ID. The type decides how you enter a value and how Cortext shows it. You can change a property's type later, except for the ones Cortext fills in. An ID numbers documents as they join the collection, like TASK-42, and never hands a number out twice. Created, Last edited, Created by and Last edited by are built in: add them from Add property to show them.
+**Properties** are the typed slots a trait defines, such as Price or Status. When you add a property you pick its type: Text, Number, Select, Multi-select, Date, Date and time, Checkbox, Files & media, URL, Email, Phone, Relation, Rollup, Formula, or ID. The type decides how you enter a value and how Cortext shows it. You can change a property's type later, except for the ones Cortext fills in. An ID numbers documents as they join the collection, like TASK-42, and never hands a number out twice. Created, Last edited, Created by and Last edited by are built in: add them from Add property to show them.
 
 Each **document in a collection** has its own values for its trait's properties. It is a document like any other, so you can open it and write longer content below its properties.
 
 **Layouts** are the ways to look at a collection. The same documents can show as a table, a grid of cards, or a list. Changing the layout or the sort order does not change the underlying data.
 
 **Relations** connect documents across collections. A Relation property on Books that points at People lets you link each book to its author, and the link works from both sides.
+
+**Files & media** properties hold attachments from the media library. Each document can have several files, shown as thumbnails for images and PDFs with a preview, and as file names for everything else. Drag them to change the order.
 
 **Rollups** summarize what a relation points to. A Rollup property can pull a value from the related documents, such as counting them or adding up one of their number properties.
 

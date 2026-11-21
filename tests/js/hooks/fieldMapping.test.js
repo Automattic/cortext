@@ -319,6 +319,14 @@ describe( 'mapField', () => {
 		expect( mapped.isMultiple ).toBeUndefined();
 	} );
 
+	it( "maps files to an editable, non-sortable DataViews 'array'", () => {
+		const mapped = mapField( baseField( { type: 'files' } ) );
+		expect( mapped.type ).toBe( 'array' );
+		expect( mapped.editable ).toBe( true );
+		expect( mapped.enableSorting ).toBe( false );
+		expect( mapped.filterBy ).toBe( false );
+	} );
+
 	it( "maps relation to a non-sortable DataViews 'array'", () => {
 		const mapped = mapField(
 			baseField( {

@@ -429,7 +429,7 @@ final class DocumentDuplicator {
 			}
 
 			$key = Relations::meta_key( $field_id );
-			if ( 'multiselect' === $field_type ) {
+			if ( in_array( $field_type, array( 'multiselect', 'files' ), true ) ) {
 				foreach ( get_post_meta( (int) $source->ID, $key, false ) as $value ) {
 					if ( '' !== $value && null !== $value ) {
 						add_post_meta( $target_id, $key, wp_slash( $value ) );

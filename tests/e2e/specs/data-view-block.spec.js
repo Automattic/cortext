@@ -5017,6 +5017,164 @@ test.describe( 'Collection view block', () => {
 		}
 	} );
 
+	test( 'removes and reorders files in a files cell', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = { fieldIds: [], media: [] };
+
+		try {
+			const suffix = Date.now().toString( 36 ).slice( -4 );
+			const first = await uploadCoverMedia(
+				requestUtils,
+				`files-first-${ suffix }.png`
+			);
+			const second = await uploadCoverMedia(
+				requestUtils,
+				`files-second-${ suffix }.png`
+			);
+			const third = await uploadCoverMedia(
+				requestUtils,
+				`files-third-${ suffix }.png`
+			);
+			fixture.media.push( first, second, third );
+
+			fixture.collection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: { title: `Files cells ${ suffix }`, status: 'private' },
+			} );
+			const filesField = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+				data: { title: 'Scans', type: 'files' },
+			} );
+			fixture.fieldIds.push( filesField.id );
+			const metaKey = `field-${ filesField.id }`;
+
+			fixture.entry = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Scanned row',
+					status: 'private',
+					cortext_trait: fixture.collection.id,
+					meta: { [ metaKey ]: [ first.id, second.id, third.id ] },
+				},
+			} );
+
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Files cell page',
+					status: 'private',
+					content: createDataViewBlockMarkup( fixture.collection.id, {
+						fields: [ 'title', metaKey ],
+					} ),
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+			await page.waitForFunction(
+				( postId ) =>
+					window.wp?.data
+						?.select( 'core/editor' )
+						?.getCurrentPostId?.() === postId,
+				fixture.page.id,
+				{ timeout: 15_000 }
+			);
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			const cell = tableDataCells(
+				canvas.locator( '.dataviews-view-table tbody > tr' ).first()
+			).nth( 1 );
+			await expect(
+				cell.locator( '.cortext-files__thumbnail' )
+			).toHaveCount( 3 );
+
+			const savedIds = async () => {
+				const row = await requestUtils.rest( {
+					path: `/wp/v2/crtxt_documents/${ fixture.entry.id }`,
+					params: { context: 'edit' },
+				} );
+				return row.meta[ metaKey ];
+			};
+
+			await cell.getByRole( 'button', { name: 'Scans' } ).click();
+			const editor = page.locator( '.cortext-files-edit' );
+			await expect( editor ).toBeVisible();
+
+			await editor
+				.locator( '.cortext-files-edit__remove' )
+				.nth( 1 )
+				.click();
+			await expect(
+				editor.locator( '.cortext-files-edit__item' )
+			).toHaveCount( 2 );
+			await expect.poll( savedIds ).toEqual( [ first.id, third.id ] );
+
+			const handles = editor.locator( '.cortext-files-edit__handle' );
+			const from = await handles.first().boundingBox();
+			const to = await handles.nth( 1 ).boundingBox();
+			await page.mouse.move(
+				from.x + from.width / 2,
+				from.y + from.height / 2
+			);
+			await page.mouse.down();
+			await page.mouse.move( to.x + to.width / 2, to.y + to.height / 2, {
+				steps: 10,
+			} );
+			await page.mouse.move( to.x + to.width - 2, to.y + to.height / 2, {
+				steps: 5,
+			} );
+			await page.mouse.up();
+			await expect.poll( savedIds ).toEqual( [ third.id, first.id ] );
+
+			await page.keyboard.press( 'Escape' );
+			await page.reload();
+			await expect(
+				tableDataCells(
+					page
+						.frameLocator( '[name="editor-canvas"]' )
+						.locator( '.dataviews-view-table tbody > tr' )
+						.first()
+				)
+					.nth( 1 )
+					.locator( '.cortext-files__thumbnail' )
+			).toHaveCount( 2 );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			for ( const fieldId of fixture.fieldIds ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_fields/${ fieldId }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+			for ( const media of fixture.media ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/media/${ media.id }`
+				);
+			}
+		}
+	} );
 	test( 'navigates the field format panel from the column menu with keyboard', async ( {
 		admin,
 		page,

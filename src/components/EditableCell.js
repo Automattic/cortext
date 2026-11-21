@@ -24,6 +24,8 @@ import { Icon, check, pencil } from '@wordpress/icons';
 import MultiselectEdit from './MultiselectEdit';
 import Chip from './fields/Chip';
 import EditOptionsPopover from './fields/EditOptionsPopover';
+import FilesEdit from './fields/FilesEdit';
+import FilesPreview, { filesFromValue } from './fields/FilesPreview';
 import { resolveFormatColor } from './fields/formatColors';
 import { toRecordId } from '../hooks/fieldIds';
 import RelationEditor from './relations/RelationEditor';
@@ -306,10 +308,11 @@ function splitTokens( value ) {
 // checkbox, chip(s) for select / multiselect).
 //
 // Third arg is a bag of optional rendering hints: `elements` for select
-// chips, `format` for number / date config. Both are field-level and
-// constant across rows, so callers pass them once via the render prop.
+// chips, `format` for number / date config, `linkFiles` to make files open
+// in a new tab. All are field-level and constant across rows, so callers
+// pass them once via the render prop.
 export function formatDisplay( value, type, options = {} ) {
-	const { elements, format } = options;
+	const { elements, format, linkFiles = false } = options;
 	if ( value === null || value === undefined || value === '' ) {
 		return '';
 	}
@@ -445,6 +448,15 @@ export function formatDisplay( value, type, options = {} ) {
 					);
 				} ) }
 			</span>
+		);
+	}
+
+	if ( type === 'files' ) {
+		const files = filesFromValue( value );
+		return files.length > 0 ? (
+			<FilesPreview files={ files } linked={ linkFiles } />
+		) : (
+			''
 		);
 	}
 
@@ -1073,6 +1085,18 @@ export default function EditableCell( {
 					relation={ relation }
 					onSave={ ( nextValues ) =>
 						saveRowField?.( rowId, fieldId, nextValues )
+					}
+					onCancel={ closeEditor }
+					label={ label }
+				/>
+			);
+		} else if ( fieldType === 'files' ) {
+			editor = (
+				<FilesEdit
+					rowId={ rowId }
+					value={ value }
+					onSave={ ( nextIds ) =>
+						saveRowField?.( rowId, fieldId, nextIds )
 					}
 					onCancel={ closeEditor }
 					label={ label }

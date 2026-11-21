@@ -48,6 +48,9 @@ jest.mock( '../../../src/components/DocumentIcon', () => ( {
 jest.mock( '../../../src/components/MediaPicker', () => ( {
 	__esModule: true,
 	default: () => null,
+} ) );
+
+jest.mock( '@wordpress/block-editor', () => ( {
 	MediaUploadCheck: ( { children } ) => children,
 } ) );
 

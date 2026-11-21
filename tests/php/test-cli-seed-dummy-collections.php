@@ -272,6 +272,41 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertFalse( has_block( 'cortext/document-icon', (string) get_post_field( 'post_content', $missing ) ) );
 	}
 
+	public function test_seed_musician_photos_lists_the_portrait_then_the_albums_once(): void {
+		$collection_id = wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Musicians',
+				'meta_input'  => array( 'cortext_seed_slug' => 'musicians' ),
+			)
+		);
+		$this->memo_insert_term( 'Musicians', (string) $collection_id, TraitTaxonomy::TAXONOMY );
+
+		$this->invoke_seeder_method(
+			'seed_collection',
+			array(
+				'slug'    => 'musicians',
+				'title'   => 'Musicians',
+				'fields'  => array( 'Photos' => 'files' ),
+				'entries' => array(
+					array( 'title' => 'Miles Davis' ),
+				),
+			)
+		);
+		$this->invoke_seeder_method( 'seed_musician_photos', $collection_id );
+		$this->invoke_seeder_method( 'seed_musician_photos', $collection_id );
+
+		$row_id   = $this->invoke_seeder_method( 'entry_id_by_title', 'musicians', 'Miles Davis' );
+		$field_id = $this->invoke_seeder_method( 'attached_fields_by_title', $collection_id )['Photos'];
+		$titles   = array_map( 'get_the_title', get_post_meta( $row_id, "field-{$field_id}", false ) );
+
+		$this->assertSame(
+			array( 'musicians-miles-davis', 'albums-kind-of-blue', 'albums-bitches-brew' ),
+			$titles
+		);
+	}
+
 	public function test_seed_page_tree_archives_new_child_with_archived_parent(): void {
 		$parent_id = $this->create_page( 'Archived parent' );
 		$this->archive_cascade->archive( $parent_id );
