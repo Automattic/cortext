@@ -1896,6 +1896,41 @@ final class RowsController {
 	}
 
 	/**
+	 * Returns a row's typed values: one entry per field of every collection
+	 * the row shows, keyed by field id, plus the system fields. They are the
+	 * values the row REST response carries, read through the same filter, for
+	 * server-side callers such as property bindings.
+	 *
+	 * @param WP_Post $post    Row post.
+	 * @param string  $context `view` for public output, `edit` for editors.
+	 * @return array{fields:array<int,mixed>,system:array<string,string>}|null
+	 *         Null when the post is not a row the viewer can read fields of.
+	 */
+	public function typed_values_for_row( WP_Post $post, string $context = 'view' ): ?array {
+		$request = new WP_REST_Request( 'GET' );
+		$request->set_param( 'context', $context );
+		$data = $this->filter_rest_prepare_row( new WP_REST_Response( array() ), $post, $request )->get_data();
+		if ( ! isset( $data['created_at'] ) || ! array_key_exists( 'cover', $data ) ) {
+			return null;
+		}
+
+		$fields = array();
+		foreach ( $data['cortext_hydrated_meta'] ?? array() as $key => $value ) {
+			$fields[ (int) substr( (string) $key, strlen( 'field-' ) ) ] = $value;
+		}
+
+		return array(
+			'fields' => $fields,
+			'system' => array(
+				'created_at'  => (string) $data['created_at'],
+				'modified_at' => (string) $data['modified_at'],
+				'created_by'  => (string) $data['created_by'],
+				'modified_by' => (string) $data['modified_by'],
+			),
+		);
+	}
+
+	/**
 	 * Reads the core REST field projection to decide which row fields to add.
 	 *
 	 * WordPress treats a missing or empty `_fields` value as a full response.
