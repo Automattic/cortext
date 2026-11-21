@@ -1,7 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from '@wordpress/element';
 import { getSettings, setSettings } from '@wordpress/date';
 
 import {
+	DateEditor,
 	dateOnlyValue,
 	default as EditableCell,
 	formatDateValue,
@@ -95,6 +97,31 @@ describe( 'formatDisplay', () => {
 				format: { style: 'us', time: true, hour12: false },
 			} );
 			expect( out ).toContain( '14:30' );
+		} );
+
+		it( 'formats date ranges from start and end', () => {
+			expect(
+				formatDisplay( '2026-05-01/2026-05-03', 'date', {
+					format: { style: 'us' },
+				} )
+			).toBe( '05/01/2026 - 05/03/2026' );
+			expect(
+				formatDisplay(
+					'2026-05-01T09:00:00+00:00/2026-05-01T17:00:00+00:00',
+					'datetime',
+					{ format: { style: 'us', time: false } }
+				)
+			).toBe( '05/01/2026' );
+		} );
+
+		it( 'names the day once for a range within one day', () => {
+			expect(
+				formatDisplay(
+					'2026-05-01T10:00:00+00:00/2026-05-01T11:30:00+00:00',
+					'datetime',
+					{ format: { style: 'us' } }
+				)
+			).toBe( '05/01/2026, 10:00 AM - 11:30 AM' );
 		} );
 
 		it( 'formats date range rollups from object values', () => {
@@ -649,5 +676,169 @@ describe( 'EditableCell on a locked row', () => {
 		expect(
 			container.querySelector( '.cortext-cell-readonly' )
 		).toHaveTextContent( '3' );
+	} );
+} );
+
+describe( 'DateEditor', () => {
+	const originalResizeObserver = window.ResizeObserver;
+	beforeAll( () => {
+		// The time field's AM/PM switch measures itself; jsdom has no observer.
+		window.ResizeObserver = class {
+			observe() {}
+			unobserve() {}
+			disconnect() {}
+		};
+	} );
+	afterAll( () => {
+		window.ResizeObserver = originalResizeObserver;
+	} );
+
+	const renderEditor = ( value, type = 'date', format ) => {
+		const onCommit = jest.fn( async () => true );
+		render(
+			<DateEditor
+				value={ value }
+				type={ type }
+				format={ format }
+				onCommit={ onCommit }
+				onCancel={ () => {} }
+				label="When"
+			/>
+		);
+		return onCommit;
+	};
+	const day = ( name ) => screen.getByRole( 'button', { name } );
+	const click = ( element ) =>
+		act( async () => {
+			fireEvent.click( element );
+		} );
+
+	it( 'keeps single dates a single pick, without a time', async () => {
+		const onCommit = renderEditor( '2026-05-01' );
+
+		expect(
+			screen.getByRole( 'checkbox', { name: 'End date' } )
+		).not.toBeChecked();
+		expect( screen.queryByText( 'Time' ) ).toBeNull();
+		await click( day( /May 10/ ) );
+		expect( onCommit ).toHaveBeenCalledWith( '2026-05-10', {
+			keepOpen: false,
+		} );
+	} );
+
+	it( 'adds the end to a date with one click once End date is on', async () => {
+		const onCommit = renderEditor( '2026-05-01' );
+
+		await click( screen.getByRole( 'checkbox', { name: 'End date' } ) );
+		expect( onCommit ).not.toHaveBeenCalled();
+		await click( day( /May 10/ ) );
+		expect( onCommit ).toHaveBeenLastCalledWith( '2026-05-01/2026-05-10', {
+			keepOpen: true,
+		} );
+	} );
+
+	it( 'picks a range with two clicks on an empty date', async () => {
+		const saved = [];
+		// Keeps the value like a cell does, so the second click sees the first.
+		function Cell() {
+			const [ value, setValue ] = useState( '' );
+			return (
+				<DateEditor
+					value={ value }
+					type="date"
+					onCommit={ async ( next ) => {
+						saved.push( next );
+						setValue( next );
+						return true;
+					} }
+					onCancel={ () => {} }
+					label="When"
+				/>
+			);
+		}
+		render( <Cell /> );
+
+		await click( screen.getByRole( 'checkbox', { name: 'End date' } ) );
+		await click( day( / 4, \d{4}$/ ) );
+		await click( day( / 10, \d{4}$/ ) );
+		expect( saved[ saved.length - 1 ] ).toMatch(
+			/^\d{4}-\d{2}-04\/\d{4}-\d{2}-10$/
+		);
+	} );
+
+	it( 'starts a new range on the first click inside a saved one', async () => {
+		const onCommit = renderEditor( '2026-05-01/2026-05-20' );
+
+		expect(
+			screen.getByRole( 'checkbox', { name: 'End date' } )
+		).toBeChecked();
+		await click( day( /May 8/ ) );
+		await click( day( /May 12/ ) );
+		expect( onCommit ).toHaveBeenLastCalledWith( '2026-05-08/2026-05-12', {
+			keepOpen: true,
+		} );
+	} );
+
+	it( 'drops the end when End date is turned off', async () => {
+		const onCommit = renderEditor( '2026-05-01/2026-05-03' );
+
+		await click( screen.getByRole( 'checkbox', { name: 'End date' } ) );
+		expect( onCommit ).toHaveBeenCalledWith( '2026-05-01', {
+			keepOpen: true,
+		} );
+	} );
+
+	it( 'shows the time of an empty datetime and uses it for the day picked', async () => {
+		const onCommit = renderEditor( '', 'datetime', { hour12: false } );
+
+		const hours = screen.getByRole( 'spinbutton', { name: 'Hours' } );
+		const minutes = screen.getByRole( 'spinbutton', { name: 'Minutes' } );
+		fireEvent.change( hours, { target: { value: '07' } } );
+		fireEvent.blur( hours );
+		fireEvent.change( minutes, { target: { value: '15' } } );
+		fireEvent.blur( minutes );
+		expect( onCommit ).not.toHaveBeenCalled();
+
+		await click( screen.getAllByRole( 'button', { name: /10/ } )[ 0 ] );
+		expect( onCommit ).toHaveBeenCalledWith(
+			expect.stringMatching( /^\d{4}-\d{2}-10T07:15:00$/ ),
+			{ keepOpen: true }
+		);
+	} );
+
+	it( 'shows the end time as soon as End date is on and uses it for the end', async () => {
+		const onCommit = renderEditor(
+			'2026-05-01T09:30:00+00:00',
+			'datetime',
+			{ hour12: false }
+		);
+
+		await click( screen.getByRole( 'checkbox', { name: 'End date' } ) );
+		const endTime = screen.getByRole( 'group', { name: 'End time' } );
+		const hours = within( endTime ).getByRole( 'spinbutton', {
+			name: 'Hours',
+		} );
+		fireEvent.change( hours, { target: { value: '11' } } );
+		fireEvent.blur( hours );
+		expect( onCommit ).not.toHaveBeenCalled();
+
+		await click( day( /May 3, 2026$/ ) );
+		expect( onCommit ).toHaveBeenLastCalledWith(
+			'2026-05-01T09:30:00/2026-05-03T11:30:00',
+			{ keepOpen: true }
+		);
+	} );
+
+	it( 'saves datetimes on the site clock and keeps their time', async () => {
+		const onCommit = renderEditor(
+			'2026-05-01T09:30:00+00:00',
+			'datetime'
+		);
+
+		expect( screen.getByText( 'Time' ) ).toBeInTheDocument();
+		await click( day( /May 10/ ) );
+		expect( onCommit ).toHaveBeenCalledWith( '2026-05-10T09:30:00', {
+			keepOpen: true,
+		} );
 	} );
 } );

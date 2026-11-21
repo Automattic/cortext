@@ -760,6 +760,18 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertSame( 'Long read', get_post_meta( $this->invoke_seeder_method( 'entry_id_by_title', 'books', 'Middlemarch' ), "field-{$formula}", true ) );
 	}
 
+	public function test_seed_formula_examples_time_meetings_from_their_range(): void {
+		$meetings_id = $this->seed_fixture_collection( 'meetings', array( 'Date' => 'datetime' ), array( 'Kickoff' ) );
+		$date        = $this->field_id_by_title( $meetings_id, 'Date' );
+		$meeting     = $this->invoke_seeder_method( 'entry_id_by_title', 'meetings', 'Kickoff' );
+		update_post_meta( $meeting, "field-{$date}", '2026-06-02T10:00:00+00:00/2026-06-02T11:30:00+00:00' );
+
+		$this->invoke_seeder_method( 'seed_formula_examples', array( 'meetings' => $meetings_id ) );
+
+		$formula = $this->field_id_by_title( $meetings_id, 'Length (minutes)' );
+		$this->assertSame( 90.0, (float) get_post_meta( $meeting, "field-{$formula}", true ) );
+	}
+
 	public function test_seed_lifecycle_examples_archive_and_lock_once(): void {
 		$this->seed_fixture_collection( 'projects', array(), array( 'Collection icon pass' ) );
 		$this->seed_fixture_collection( 'notes', array(), array( 'How we write UI copy' ) );

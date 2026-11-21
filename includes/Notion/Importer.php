@@ -50,6 +50,7 @@ use Cortext\Documents;
 use Cortext\Editor\DocumentCoverBlock;
 use Cortext\Editor\DocumentIconBlock;
 use Cortext\Editor\DocumentPropertiesBlock;
+use Cortext\Fields\DateValue;
 use Cortext\Import\Report;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
@@ -1120,8 +1121,6 @@ final class Importer {
 
 	/**
 	 * Convert a Notion property payload to its Cortext-shaped value.
-	 * Mirrors `cellValue` in `src/components/notionImport.js` so the
-	 * server writes the same shapes the client renders.
 	 *
 	 * @param array  $prop         Notion property object on a row.
 	 * @param string $cortext_type Target Cortext field type.
@@ -1150,7 +1149,11 @@ final class Importer {
 			case 'status':
 				return $prop['status']['name'] ?? null;
 			case 'date':
-				return $prop['date']['start'] ?? null;
+				if ( empty( $prop['date']['start'] ) ) {
+					return null;
+				}
+				$value = DateValue::join( (string) $prop['date']['start'], empty( $prop['date']['end'] ) ? null : (string) $prop['date']['end'] );
+				return in_array( $cortext_type, array( 'date', 'datetime' ), true ) ? DateValue::normalize( $value, $cortext_type ) : $value;
 			case 'checkbox':
 				return ! empty( $prop['checkbox'] );
 			case 'url':
