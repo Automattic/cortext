@@ -27,6 +27,13 @@
 	&--neutral {
 		background-color: $gray-700;
 		color: $white;
+
+		// The done glyph cuts its check out of the chip color.
+		--cortext-status-check: #{$gray-700};
+	}
+
+	&__status-icon {
+		flex: none;
 	}
 
 	&__remove {

@@ -16,6 +16,7 @@ use Cortext\Documents;
 use Cortext\FieldValues\FieldValueStore;
 use Cortext\Fields\DateValue;
 use Cortext\Fields\FieldDefaults;
+use Cortext\Fields\OptionGroups;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -815,6 +816,27 @@ final class SeedDummyCollections {
 		return array(
 			'type'    => 'select',
 			'options' => $this->field_options( $options ),
+		);
+	}
+
+	/**
+	 * Builds a Status field spec: a select whose options sit in the fixed
+	 * workflow groups.
+	 *
+	 * @param array<string,array<string,string>> $groups Group id => label => color.
+	 */
+	private function status_field( array $groups ): array {
+		$options = array();
+		foreach ( $groups as $group => $group_options ) {
+			foreach ( $this->field_options( $group_options ) as $option ) {
+				$option['group'] = $group;
+				$options[]       = $option;
+			}
+		}
+		return array(
+			'type'          => 'select',
+			'status_groups' => true,
+			'options'       => OptionGroups::assign( $options, true ),
 		);
 	}
 
@@ -3589,13 +3611,15 @@ final class SeedDummyCollections {
 				'slug'    => 'tasks',
 				'icon'    => '✅',
 				'fields'  => array(
-					'Status'   => $this->select_field(
+					'Status'   => $this->status_field(
 						array(
-							'Todo'    => 'gray',
-							'Doing'   => 'yellow',
-							'Review'  => 'purple',
-							'Done'    => 'green',
-							'Blocked' => 'red',
+							'todo'        => array( 'Todo' => 'gray' ),
+							'in_progress' => array(
+								'Doing'   => 'yellow',
+								'Review'  => 'purple',
+								'Blocked' => 'red',
+							),
+							'done'        => array( 'Done' => 'green' ),
 						)
 					),
 					'Type'     => $this->select_field(
@@ -5764,6 +5788,7 @@ final class SeedDummyCollections {
 			$type          = is_array( $config ) ? $config['type'] : $config;
 			$options       = is_array( $config ) && isset( $config['options'] ) ? $config['options'] : null;
 			$number_format = is_array( $config ) && isset( $config['number_format'] ) ? $config['number_format'] : null;
+			$is_status     = is_array( $config ) && ! empty( $config['status_groups'] );
 
 			$field_types[ $title ] = $type;
 
@@ -5780,6 +5805,11 @@ final class SeedDummyCollections {
 					update_post_meta( $found, 'number_format', wp_slash( MetaJson::encode( $number_format ) ) );
 				} else {
 					delete_post_meta( $found, 'number_format' );
+				}
+				if ( $is_status ) {
+					update_post_meta( $found, OptionGroups::META_KEY, '1' );
+				} else {
+					delete_post_meta( $found, OptionGroups::META_KEY );
 				}
 				$field_ids[ $title ] = $found;
 				$this->log( "Field '{$title}' already exists (ID {$found}); refreshed seed metadata." );
@@ -5805,6 +5835,9 @@ final class SeedDummyCollections {
 			}
 			if ( null !== $number_format ) {
 				update_post_meta( $field_id, 'number_format', wp_slash( MetaJson::encode( $number_format ) ) );
+			}
+			if ( $is_status ) {
+				update_post_meta( $field_id, OptionGroups::META_KEY, '1' );
 			}
 			add_post_meta( $collection_id, 'cortext_fields', $field_id );
 			$field_ids[ $title ] = $field_id;

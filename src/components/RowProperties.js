@@ -193,7 +193,7 @@ function RowPropertyDragOverlay( {
 	if ( isCollectionField( field ) ) {
 		propertyIcon = (
 			<FieldTypeIcon
-				type={ type }
+				type={ field.cortextIconType ?? type }
 				className="cortext-row-detail__property-type-icon"
 			/>
 		);
@@ -893,7 +893,7 @@ function RowProperty( {
 	if ( isCollectionField( field ) ) {
 		propertyIcon = (
 			<FieldTypeIcon
-				type={ type }
+				type={ field.cortextIconType ?? type }
 				className="cortext-row-detail__property-type-icon"
 			/>
 		);

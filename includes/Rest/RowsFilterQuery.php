@@ -12,6 +12,8 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\Fields\OptionGroups;
+use Cortext\Fields\OptionOrder;
 use Cortext\FieldValues\DateTimeValue;
 use WP_Error;
 
@@ -220,6 +222,9 @@ final class RowsFilterQuery {
 		$value_expr  = 'number' === $field['type']
 			? "CAST({$alias}.meta_value AS DECIMAL(20,6))"
 			: "{$alias}.meta_value";
+		if ( 'select' === $field['type'] && OptionGroups::is_status( (int) $field['id'] ) ) {
+			$value_expr = OptionOrder::rank_sql( "{$alias}.meta_value", (int) $field['id'] ) . " {$direction}, {$value_expr}";
+		}
 
 		$clauses['orderby'] = "{$empty_order}, {$value_expr} {$direction}, {$wpdb->posts}.ID ASC";
 		return $clauses;

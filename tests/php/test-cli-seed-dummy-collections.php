@@ -673,6 +673,25 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		}
 	}
 
+	public function test_seed_status_field_stores_groups(): void {
+		$status        = $this->invoke_seeder_method(
+			'status_field',
+			array(
+				'todo'        => array( 'Todo' => 'gray' ),
+				'in_progress' => array( 'Doing' => 'yellow' ),
+				'done'        => array( 'Done' => 'green' ),
+			)
+		);
+		$collection_id = $this->seed_fixture_collection( 'tasks', array( 'Status' => $status ), array() );
+		$field_id      = $this->field_id_by_title( $collection_id, 'Status' );
+
+		$this->assertSame( '1', get_post_meta( $field_id, 'status_groups', true ) );
+		$this->assertSame(
+			array( 'todo', 'in_progress', 'done' ),
+			array_column( json_decode( get_post_meta( $field_id, 'options', true ), true ), 'group' )
+		);
+	}
+
 	public function test_seed_kind_of_links_brings_bugs_into_tasks(): void {
 		$collection_ids = $this->seed_tasks_and_bugs();
 

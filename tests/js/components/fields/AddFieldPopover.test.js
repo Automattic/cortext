@@ -84,6 +84,25 @@ describe( 'AddFieldPopover rollup config', () => {
 		).toBeInTheDocument();
 	} );
 
+	it( 'creates a Status as a select with one option per group', async () => {
+		render( <AddFieldPopover collectionId={ 5 } /> );
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Status' } ) );
+
+		await waitFor( () => expect( run ).toHaveBeenCalledTimes( 1 ) );
+		const payload = run.mock.calls[ 0 ][ 0 ];
+		expect( payload ).toMatchObject( {
+			title: 'Status',
+			type: 'select',
+			status_groups: true,
+		} );
+		expect( payload.options.map( ( o ) => o.group ) ).toEqual( [
+			'todo',
+			'in_progress',
+			'done',
+		] );
+	} );
+
 	it( 'orders rollup controls as relation, target field, then calculate', async () => {
 		render( <AddFieldPopover collectionId={ 5 } /> );
 

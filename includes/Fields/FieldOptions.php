@@ -22,10 +22,11 @@ final class FieldOptions {
 	 * and labels follow `TextValue::normalize()`, the rule for the row values
 	 * they are compared with. A
 	 * missing value or label falls back to the other one. Keeps an optional
-	 * `color` when it names a palette entry, drops it otherwise.
+	 * `color` when it names a palette entry, drops it otherwise, and passes a
+	 * Status option's `group` through for `OptionGroups::assign()` to check.
 	 *
 	 * @param array<int,mixed> $options Raw option records.
-	 * @return array<int,array{value:string,label:string,color?:string}>
+	 * @return array<int,array{value:string,label:string,color?:string,group?:string}>
 	 */
 	public static function normalize( array $options ): array {
 		$normalized = array();
@@ -42,6 +43,9 @@ final class FieldOptions {
 				'value' => '' === $value ? $label : $value,
 				'label' => '' === $label ? $value : $label,
 			);
+			if ( isset( $option['group'] ) && '' !== (string) $option['group'] ) {
+				$record['group'] = (string) $option['group'];
+			}
 			if ( isset( $option['color'] ) ) {
 				$color = trim( (string) $option['color'] );
 				if ( '' !== $color && OptionPalette::is_valid( $color ) ) {

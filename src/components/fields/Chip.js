@@ -5,6 +5,7 @@ import {
 	isOptionColorName,
 	resolveDisplayColor,
 } from './optionPalette';
+import StatusGroupIcon from './StatusGroupIcon';
 
 // Picks a readable foreground for a hex background by computing relative
 // luminance. Returns null for non-hex CSS colors (named, rgb(), hsl(), …),
@@ -64,13 +65,16 @@ function RemoveButton( { onRemove, foreground } ) {
 // without dropping the field. When `onRemove` is provided, a `×` button
 // is rendered inside the pill so dismiss controls live with the chip
 // background instead of as an external sibling, so chip labels and controls
-// stay together in the multiselect picker.
-export default function Chip( { label, color, onRemove } ) {
+// stay together in the multiselect picker. A Status option passes its
+// `group`, which adds the group glyph before the label.
+export default function Chip( { label, color, group, onRemove } ) {
+	const icon = group ? <StatusGroupIcon group={ group } /> : null;
 	const effective = resolveDisplayColor( color, label );
 
 	if ( effective === 'default' ) {
 		return (
 			<span className="cortext-chip cortext-chip--neutral">
+				{ icon }
 				{ label }
 				{ onRemove ? <RemoveButton onRemove={ onRemove } /> : null }
 			</span>
@@ -87,6 +91,7 @@ export default function Chip( { label, color, onRemove } ) {
 					color: vars.foreground,
 				} }
 			>
+				{ icon }
 				{ label }
 				{ onRemove ? (
 					<RemoveButton
@@ -106,6 +111,7 @@ export default function Chip( { label, color, onRemove } ) {
 	}
 	return (
 		<span className="cortext-chip" style={ style }>
+			{ icon }
 			{ label }
 			{ onRemove ? (
 				<RemoveButton onRemove={ onRemove } foreground={ foreground } />

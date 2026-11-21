@@ -20,6 +20,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\Fields\OptionGroups;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -44,6 +45,7 @@ final class DocumentDuplicator {
 		'description',
 		'default_value',
 		'options',
+		OptionGroups::META_KEY,
 		'number_format',
 		'date_format',
 		'expression',

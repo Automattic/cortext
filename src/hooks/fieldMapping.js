@@ -9,6 +9,7 @@ import { SystemFieldIcon } from '../components/fields/fieldTypes';
 import { parseDefaultConfig } from './fieldDefaults';
 import { elementsFromOptions } from './optionElements';
 import { sortByDateRangeStart } from '../utils/dateRange';
+import { STATUS_GROUPS } from './statusGroups';
 
 // Re-export for existing call sites. The implementation lives in
 // `optionElements` (a leaf module with no React/component imports) so
@@ -239,6 +240,23 @@ function compareEmptyLast( aValue, bValue ) {
 	return null;
 }
 
+// A Status sorts by the order of its options, which keeps its groups
+// together, when DataViews sorts the rows itself.
+function sortByOptionOrder( elements ) {
+	const rank = new Map(
+		( elements ?? [] ).map( ( element, index ) => [ element.value, index ] )
+	);
+	return ( av, bv, direction ) => {
+		const emptyCompare = compareEmptyLast( av, bv );
+		if ( emptyCompare !== null ) {
+			return emptyCompare;
+		}
+		const diff =
+			( rank.get( av ) ?? rank.size ) - ( rank.get( bv ) ?? rank.size );
+		return direction === 'asc' ? diff : -diff;
+	};
+}
+
 function sortNumberValues( av, bv, direction ) {
 	const emptyCompare = compareEmptyLast( av, bv );
 	if ( emptyCompare !== null ) {
@@ -433,6 +451,8 @@ export function mapField( field ) {
 			? field.meta?.rollup_target_options
 			: field.meta?.options
 	);
+	const optionGroups =
+		type === 'select' && field.meta?.status_groups ? STATUS_GROUPS : [];
 	const description = field.meta?.description ?? '';
 	const defaultConfig = parseDefaultConfig(
 		field.meta?.default_value,
@@ -519,6 +539,10 @@ export function mapField( field ) {
 		editable: EDITABLE_TYPES.has( type ),
 		enableGlobalSearch: SEARCHABLE_TYPES.has( queryType ),
 		cortextFieldType: type,
+		// A select with option groups is a Status property: same storage,
+		// its own icon.
+		cortextIconType: optionGroups.length > 0 ? 'status' : type,
+		cortextOptionGroups: optionGroups,
 		cortextElements: elements,
 		cortextFormat: format,
 		cortextDefaultConfig: defaultConfig,
@@ -550,7 +574,14 @@ export function mapField( field ) {
 		case 'url':
 			return { ...base, type: 'url', Edit: 'text' };
 		case 'select':
-			return { ...base, type: 'text', elements };
+			return optionGroups.length > 0
+				? {
+						...base,
+						type: 'text',
+						elements,
+						sort: sortByOptionOrder( elements ),
+				  }
+				: { ...base, type: 'text', elements };
 		case 'multiselect':
 			return { ...base, type: 'array', elements };
 		case 'checkbox':

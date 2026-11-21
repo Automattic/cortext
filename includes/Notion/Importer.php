@@ -59,6 +59,7 @@ use Cortext\Editor\DocumentCoverBlock;
 use Cortext\Editor\DocumentIconBlock;
 use Cortext\Editor\DocumentPropertiesBlock;
 use Cortext\Fields\DateValue;
+use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Import\Report;
@@ -359,9 +360,10 @@ final class Importer {
 
 	/**
 	 * Adds the options a select property gained in Notion and takes the
-	 * color of the ones it already has. Options are matched by value, the
-	 * text rows store, so one renamed in Notion comes in as a new option and
-	 * options added in Cortext stay.
+	 * color of the ones it already has, and for a Status their group too, so
+	 * an option moved between groups in Cortext goes back to Notion's. Options
+	 * are matched by value, the text rows store, so one renamed in Notion
+	 * comes in as a new option and options added in Cortext stay.
 	 *
 	 * @param int   $field_id Field ID.
 	 * @param array $prop     Notion property schema.
@@ -375,13 +377,27 @@ final class Importer {
 		$current = json_decode( (string) get_post_meta( $field_id, 'options', true ), true );
 		$current = is_array( $current ) ? $current : array();
 		$merged  = $current;
+
+		// A Status keeps each option in the group Notion has it in now.
+		$is_status     = 'status' === $type && OptionGroups::is_status( $field_id );
+		$group_by_name = $is_status ? $this->status_groups_by_name( (array) ( $prop['status'] ?? array() ) ) : array();
+
 		foreach ( $this->map_options( (array) ( $prop[ $type ]['options'] ?? array() ) ) as $option ) {
+			if ( isset( $group_by_name[ $option['value'] ] ) ) {
+				$option['group'] = $group_by_name[ $option['value'] ];
+			}
 			$index = array_search( $option['value'], array_column( $merged, 'value' ), true );
 			if ( false === $index ) {
 				$merged[] = $option;
-			} else {
-				$merged[ $index ]['color'] = $option['color'];
+				continue;
 			}
+			$merged[ $index ]['color'] = $option['color'];
+			if ( isset( $option['group'] ) ) {
+				$merged[ $index ]['group'] = $option['group'];
+			}
+		}
+		if ( $is_status ) {
+			$merged = OptionGroups::assign( $merged, true );
 		}
 
 		if ( $merged !== $current ) {
@@ -1925,9 +1941,10 @@ final class Importer {
 		);
 
 		// Type-specific extras.
-		if ( 'select' === $cortext_type ) {
-			$source             = 'status' === $notion_type ? ( $prop['status'] ?? array() ) : ( $prop['select'] ?? array() );
-			$payload['options'] = $this->map_options( (array) ( $source['options'] ?? array() ) );
+		if ( 'status' === $notion_type ) {
+			$this->add_status_options( $payload, (array) ( $prop['status'] ?? array() ) );
+		} elseif ( 'select' === $cortext_type ) {
+			$payload['options'] = $this->map_options( (array) ( $prop['select']['options'] ?? array() ) );
 		} elseif ( 'multiselect' === $cortext_type ) {
 			$payload['options'] = $this->map_options( (array) ( $prop['multi_select']['options'] ?? array() ) );
 		} elseif ( UniqueIdField::TYPE === $cortext_type ) {
@@ -1946,6 +1963,61 @@ final class Importer {
 		}
 
 		return (int) $field_id;
+	}
+
+	/**
+	 * Adds a Notion status property's options to a field payload and marks
+	 * the field as a Status. Notion's three groups (To-do, In progress,
+	 * Complete) are fixed and come in that order, so they map by position;
+	 * each lists the option ids it holds, and an option in no group lands in
+	 * the first one.
+	 *
+	 * @param array $payload Field payload, updated in place.
+	 * @param array $status  Notion `status` property config.
+	 */
+	private function add_status_options( array &$payload, array $status ): void {
+		$raw_options   = (array) ( $status['options'] ?? array() );
+		$group_by_name = $this->status_groups_by_name( $status );
+
+		$options = $this->map_options( $raw_options );
+		foreach ( $options as &$option ) {
+			if ( isset( $group_by_name[ $option['value'] ] ) ) {
+				$option['group'] = $group_by_name[ $option['value'] ];
+			}
+		}
+		unset( $option );
+
+		$payload['options']                = OptionGroups::assign( $options, true );
+		$payload[ OptionGroups::META_KEY ] = '1';
+		if ( count( $options ) > 0 ) {
+			$payload['default'] = OptionGroups::default_meta( $payload['options'] );
+		}
+	}
+
+	/**
+	 * Maps each option of a Notion status property, by name, to the Cortext
+	 * group it sits in. Notion's three groups come in workflow order and each
+	 * lists the option ids it holds; an option in no group is left out.
+	 *
+	 * @param array $status Notion `status` property config.
+	 * @return array<string,string> Option name => group id.
+	 */
+	private function status_groups_by_name( array $status ): array {
+		$groups        = array_values( (array) ( $status['groups'] ?? array() ) );
+		$group_by_name = array();
+		foreach ( (array) ( $status['options'] ?? array() ) as $raw ) {
+			if ( ! is_array( $raw ) ) {
+				continue;
+			}
+			foreach ( OptionGroups::IDS as $index => $group_id ) {
+				$option_ids = array_map( 'strval', (array) ( $groups[ $index ]['option_ids'] ?? array() ) );
+				if ( in_array( (string) ( $raw['id'] ?? '' ), $option_ids, true ) ) {
+					$group_by_name[ (string) ( $raw['name'] ?? '' ) ] = $group_id;
+					break;
+				}
+			}
+		}
+		return $group_by_name;
 	}
 
 	/**
