@@ -202,7 +202,7 @@ final class Abilities {
 	 * checks for users who can edit every document.
 	 */
 	public function can_read(): bool {
-		return current_user_can( 'edit_posts' );
+		return current_user_can( Document::CAPABILITY );
 	}
 
 	/**

@@ -152,6 +152,18 @@ final class Relations {
 	}
 
 	/**
+	 * Whether the current user can read a collection's rows: they can read
+	 * the collection, or it's published.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 */
+	public static function can_read_collection( int $collection_id ): bool {
+		// Logged-out visitors fail `read_post` even on published posts.
+		return is_post_publicly_viewable( $collection_id )
+			|| current_user_can( 'read_post', $collection_id );
+	}
+
+	/**
 	 * Validates a relation update without writing anything. Returns the
 	 * resolved configuration (reverse field, multiplicity, normalized desired
 	 * ids, and the current stored value) so callers can perform the meta

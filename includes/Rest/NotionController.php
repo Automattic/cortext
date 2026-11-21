@@ -76,6 +76,7 @@ use Cortext\Notion\MediaLibrary;
 use Cortext\Notion\NativeIcons;
 use Cortext\Notion\Preview;
 use Cortext\Notion\Source;
+use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use WP_Error;
 use WP_REST_Request;
@@ -295,7 +296,7 @@ final class NotionController {
 	}
 
 	public function can_import(): bool {
-		return current_user_can( 'edit_posts' );
+		return current_user_can( Document::CAPABILITY );
 	}
 
 	// -----------------------------------------------------------------
@@ -874,6 +875,7 @@ final class NotionController {
 		$this->save_job(
 			$job_id,
 			array(
+				'user_id'       => get_current_user_id(),
 				'kind'          => $kind,
 				'source'        => '' === $export_id ? self::SOURCE_API : self::SOURCE_EXPORT,
 				'export_id'     => $export_id,
@@ -3003,7 +3005,8 @@ final class NotionController {
 
 	private function load_job( string $job_id ): ?array {
 		$value = get_option( self::JOB_OPTION_PREFIX . $job_id, null );
-		if ( ! is_array( $value ) ) {
+		// Another user's job reads as missing.
+		if ( ! is_array( $value ) || get_current_user_id() !== (int) ( $value['user_id'] ?? 0 ) ) {
 			return null;
 		}
 		// A job started by an earlier version lacks the newer keys.

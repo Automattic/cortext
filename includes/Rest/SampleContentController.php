@@ -40,7 +40,9 @@ final class SampleContentController {
 	}
 
 	public function can_seed(): bool {
-		return current_user_can( 'edit_posts' );
+		// Seeding updates the sample documents and properties wherever they
+		// already exist, whoever owns them.
+		return current_user_can( 'manage_options' );
 	}
 
 	public function seed(): WP_REST_Response|WP_Error {
