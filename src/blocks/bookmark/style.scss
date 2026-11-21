@@ -1,0 +1,99 @@
+@use "@wordpress/base-styles/colors" as *;
+@use "@wordpress/base-styles/variables" as *;
+
+// Bookmark card. The editor (BookmarkCard.js) and the public page
+// (includes/Block/Bookmark.php) emit the same markup: index.scss pulls
+// this file into the editor and frontend.scss into the public page.
+// The canvas is light-only, so the colors are fixed grays like the rest of
+// the document content.
+.wp-block-cortext-bookmark {
+	position: relative;
+}
+
+.cortext-bookmark {
+	display: flex;
+	align-items: stretch;
+	overflow: hidden;
+	min-height: 106px;
+	border: 1px solid $gray-200;
+	border-radius: $radius-medium;
+	color: $gray-900;
+	text-decoration: none;
+	transition: background-color 0.1s ease-out;
+
+	&:hover,
+	&:focus-visible {
+		background-color: $gray-100;
+		color: $gray-900;
+	}
+
+	&__text {
+		display: flex;
+		flex: 1 1 auto;
+		flex-direction: column;
+		gap: $grid-unit-05;
+		min-width: 0;
+		padding: $grid-unit-15 $grid-unit-20;
+	}
+
+	&__title,
+	&__site-name {
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	&__title {
+		font-size: 14px;
+		font-weight: 500;
+		line-height: 1.4;
+	}
+
+	&__description {
+		display: -webkit-box;
+		overflow: hidden;
+		color: $gray-700;
+		font-size: 12px;
+		line-height: 1.5;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+	}
+
+	&__site {
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-10;
+		margin-top: auto;
+		color: $gray-900;
+		font-size: 12px;
+		line-height: 1.5;
+	}
+
+	&__icon {
+		flex: 0 0 auto;
+		width: 16px;
+		height: 16px;
+		object-fit: contain;
+	}
+
+	&__image {
+		position: relative;
+		flex: 0 0 33%;
+		max-width: 250px;
+
+		img {
+			position: absolute;
+			inset: 0;
+			width: 100%;
+			height: 100%;
+			object-fit: cover;
+		}
+	}
+
+	&__spinner {
+		position: absolute;
+		top: $grid-unit-10;
+		right: $grid-unit-10;
+		margin: 0;
+	}
+}

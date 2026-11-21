@@ -26,12 +26,12 @@
 // where the lighter pill in frontend.scss should win.
 @use "./components/fields/Chip";
 
-// Block editor styles for the document-cover and document-icon blocks have
-// to land in `index.css` instead of the lazy editor chunk because the
-// BlockCanvas iframe auto-loads styles enqueued by PHP (which only sees
-// `index.css`), not webpack's lazy chunks. Without this the cover loses
-// its `height: clamp(...)` constraint inside the iframe and the image
-// renders at its intrinsic height.
+// Block editor styles for the document-cover, document-icon and bookmark
+// blocks have to land in `index.css` instead of the lazy editor chunk
+// because the BlockCanvas iframe auto-loads styles enqueued by PHP (which
+// only sees `index.css`), not webpack's lazy chunks. Without this the
+// cover loses its `height: clamp(...)` constraint inside the iframe and
+// the image renders at its intrinsic height.
 @use "./blocks/document-cover/edit" as document-cover;
 @use "./blocks/document-icon/edit" as document-icon;
 
@@ -40,3 +40,5 @@
 @use "./blocks/to-do-list/style" as to-do-list;
 @use "./blocks/callout/style" as callout;
 @use "./blocks/callout/edit" as callout-edit;
+@use "./blocks/bookmark/style" as bookmark;
+@use "./blocks/bookmark/edit" as bookmark-edit;

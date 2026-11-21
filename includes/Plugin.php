@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Abilities\Abilities;
 use Cortext\Abilities\WriteAbilities;
 use Cortext\Admin\Screen;
+use Cortext\Block\Bookmark;
 use Cortext\Block\Callout;
 use Cortext\Block\DataView;
 use Cortext\Compat\IndexedDefaultMetadata;
@@ -121,6 +122,7 @@ final class Plugin {
 		( new ToDoListRenderer() )->register();
 		( new Template() )->register();
 		( new Assets() )->register();
+		( new Bookmark() )->register();
 		( new DataView() )->register();
 		( new Callout() )->register();
 		( new CortextMedia() )->register();
