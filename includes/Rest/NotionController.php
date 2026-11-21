@@ -2,7 +2,13 @@
 /**
  * Notion REST surface for the Cortext importer.
  *
- * Three routes, all gated by `X-Notion-Key`:
+ * Every Notion call uses the current user's saved connection, so the
+ * token never travels with a request after it is first saved.
+ *
+ *   - GET|PUT|DELETE /cortext/v1/notion/connection
+ *       Reads, saves or removes the current user's Notion token. Responses
+ *       report `{ connected, workspace_name, connected_at }` and never
+ *       include the token.
  *
  *   - GET  /cortext/v1/notion/collections
  *       Returns every data source the integration can reach as
@@ -49,6 +55,7 @@ use Cortext\Documents;
 use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
 use Cortext\Notion\Client;
+use Cortext\Notion\Connection;
 use Cortext\Notion\Importer;
 use Cortext\Notion\MediaLibrary;
 use WP_Error;
@@ -98,6 +105,34 @@ final class NotionController {
 	}
 
 	public function register_routes(): void {
+		register_rest_route(
+			self::NAMESPACE,
+			'/notion/connection',
+			array(
+				array(
+					'methods'             => 'GET',
+					'callback'            => array( $this, 'get_connection' ),
+					'permission_callback' => array( $this, 'can_import' ),
+				),
+				array(
+					'methods'             => 'PUT',
+					'callback'            => array( $this, 'connect' ),
+					'permission_callback' => array( $this, 'can_import' ),
+					'args'                => array(
+						'token' => array(
+							'type'     => 'string',
+							'required' => true,
+						),
+					),
+				),
+				array(
+					'methods'             => 'DELETE',
+					'callback'            => array( $this, 'disconnect' ),
+					'permission_callback' => array( $this, 'can_import' ),
+				),
+			)
+		);
+
 		register_rest_route(
 			self::NAMESPACE,
 			'/notion/collections',
@@ -183,6 +218,57 @@ final class NotionController {
 	}
 
 	// -----------------------------------------------------------------
+	// /connection
+	// -----------------------------------------------------------------
+
+	/**
+	 * GET /cortext/v1/notion/connection
+	 */
+	public function get_connection(): WP_REST_Response {
+		return new WP_REST_Response( $this->connection()->to_response(), 200 );
+	}
+
+	/**
+	 * PUT /cortext/v1/notion/connection
+	 *
+	 * Asks Notion who the token belongs to before saving it, so a typo
+	 * fails here instead of on the first import. A rejected token
+	 * leaves any previous connection in place.
+	 *
+	 * @param WP_REST_Request $request Incoming request.
+	 */
+	public function connect( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$token = trim( (string) $request->get_param( 'token' ) );
+		if ( '' === $token ) {
+			return new WP_Error(
+				'cortext_notion_missing_token',
+				__( 'Paste a Notion connection token first.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$me = ( new Client( $token ) )->get( '/users/me' );
+		if ( is_wp_error( $me ) ) {
+			return $me;
+		}
+
+		$connection = $this->connection();
+		$connection->save( $token, (string) ( $me['bot']['workspace_name'] ?? '' ) );
+
+		return new WP_REST_Response( $connection->to_response(), 200 );
+	}
+
+	/**
+	 * DELETE /cortext/v1/notion/connection
+	 */
+	public function disconnect(): WP_REST_Response {
+		$connection = $this->connection();
+		$connection->delete();
+
+		return new WP_REST_Response( $connection->to_response(), 200 );
+	}
+
+	// -----------------------------------------------------------------
 	// /collections
 	// -----------------------------------------------------------------
 
@@ -193,11 +279,9 @@ final class NotionController {
 	 * returns the minimal shape the Import screen needs: id + title.
 	 * No schema is shipped; the create-collection step fetches schemas
 	 * fresh when the user actually imports.
-	 *
-	 * @param WP_REST_Request $request Incoming request.
 	 */
-	public function list_collections( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		$client = $this->client( $request );
+	public function list_collections(): WP_REST_Response|WP_Error {
+		$client = $this->client();
 		if ( is_wp_error( $client ) ) {
 			return $client;
 		}
@@ -243,7 +327,7 @@ final class NotionController {
 	 * @param WP_REST_Request $request Incoming request.
 	 */
 	public function list_pages( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		$client = $this->client( $request );
+		$client = $this->client();
 		if ( is_wp_error( $client ) ) {
 			return $client;
 		}
@@ -303,7 +387,7 @@ final class NotionController {
 	 * @param WP_REST_Request $request Incoming request.
 	 */
 	public function start( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		$client = $this->client( $request );
+		$client = $this->client();
 		if ( is_wp_error( $client ) ) {
 			return $client;
 		}
@@ -420,7 +504,7 @@ final class NotionController {
 	 * @param WP_REST_Request $request Incoming request.
 	 */
 	public function tick( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		$client = $this->client( $request );
+		$client = $this->client();
 		if ( is_wp_error( $client ) ) {
 			return $client;
 		}
@@ -1244,22 +1328,28 @@ final class NotionController {
 	// -----------------------------------------------------------------
 
 	/**
-	 * Build a Notion client for this request from the `X-Notion-Key`
-	 * header, or return the matching WP_Error when the header is missing.
-	 *
-	 * @param WP_REST_Request $request Incoming request.
-	 * @return Client|WP_Error Client instance, or WP_Error when the key is missing.
+	 * The current user's saved Notion connection.
 	 */
-	private function client( WP_REST_Request $request ) {
-		$key = trim( (string) $request->get_header( 'x_notion_key' ) );
-		if ( '' === $key ) {
+	private function connection(): Connection {
+		return new Connection( get_current_user_id() );
+	}
+
+	/**
+	 * Build a Notion client from the current user's saved connection, or
+	 * return a WP_Error when they haven't connected Notion yet.
+	 *
+	 * @return Client|WP_Error Client instance, or WP_Error when not connected.
+	 */
+	private function client() {
+		$token = $this->connection()->token();
+		if ( null === $token ) {
 			return new WP_Error(
-				'cortext_notion_missing_key',
-				__( 'Missing Notion connection token.', 'cortext' ),
+				'cortext_notion_not_connected',
+				__( 'Connect Notion first.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
-		return new Client( $key );
+		return new Client( $token );
 	}
 
 	/**

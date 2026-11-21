@@ -13,6 +13,7 @@ namespace Cortext\Tests;
 
 use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
+use Cortext\Notion\Connection;
 use Cortext\Notion\Importer;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
@@ -101,7 +102,9 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		( new NotionController() )->register();
 		do_action( 'rest_api_init' );
 
-		wp_set_current_user( $this->create_admin() );
+		$admin_id = $this->create_admin();
+		( new Connection( $admin_id ) )->save( 'secret', 'Workspace' );
+		wp_set_current_user( $admin_id );
 	}
 
 	public function tear_down(): void {
@@ -372,7 +375,6 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		$this->assertIsArray( $this->archive_cascade->archive( $root ) );
 		$this->tick( $job_id );
 		$request = new WP_REST_Request( 'POST', "/cortext/v1/notion/import/{$job_id}/finish" );
-		$request->set_header( 'X-Notion-Key', 'secret' );
 		$request->set_param( 'job_id', $job_id );
 		$this->assertSame( 200, rest_do_request( $request )->get_status() );
 
@@ -381,7 +383,6 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 
 	public function test_lists_standalone_pages_without_database_rows(): void {
 		$request = new WP_REST_Request( 'GET', '/cortext/v1/notion/pages' );
-		$request->set_header( 'X-Notion-Key', 'secret' );
 
 		$first = rest_do_request( $request )->get_data();
 
@@ -411,7 +412,6 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 
 	public function test_start_needs_a_page_or_a_data_source(): void {
 		$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/import/start' );
-		$request->set_header( 'X-Notion-Key', 'secret' );
 
 		$this->assertSame( 400, rest_do_request( $request )->get_status() );
 	}
@@ -802,7 +802,6 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 
 	private function start(): array {
 		$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/import/start' );
-		$request->set_header( 'X-Notion-Key', 'secret' );
 		$request->set_param( 'page_id', self::id( self::HANDBOOK ) );
 
 		$response = rest_do_request( $request );
@@ -813,7 +812,6 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 
 	private function tick_response( string $job_id ): \WP_REST_Response {
 		$request = new WP_REST_Request( 'POST', "/cortext/v1/notion/import/{$job_id}/tick" );
-		$request->set_header( 'X-Notion-Key', 'secret' );
 		$request->set_param( 'job_id', $job_id );
 
 		return rest_do_request( $request );

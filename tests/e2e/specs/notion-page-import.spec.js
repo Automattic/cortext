@@ -54,17 +54,21 @@ test.describe( 'Notion page import', () => {
 		page,
 		requestUtils,
 	} ) => {
+		// Start disconnected, whatever an earlier run left behind.
+		await requestUtils.rest( {
+			method: 'DELETE',
+			path: '/cortext/v1/notion/connection',
+		} );
 		await admin.visitAdminPage(
 			'admin.php',
 			'page=cortext&p=/settings/import'
 		);
-		await page.evaluate( () =>
-			window.localStorage.removeItem( 'cortext.notionKey' )
-		);
-		await page.reload();
 
 		await page.getByLabel( 'Notion connection token' ).fill( FAKE_TOKEN );
 		await page.getByRole( 'button', { name: 'Connect to Notion' } ).click();
+		await expect(
+			page.getByText( 'Connected to E2E workspace' )
+		).toBeVisible();
 
 		const pages = page.locator( '.cortext-import-pane__section', {
 			has: page.getByRole( 'heading', { name: 'Pages' } ),

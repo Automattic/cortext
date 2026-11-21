@@ -107,7 +107,13 @@ add_filter(
 
 		$body   = null;
 		$status = 200;
-		if ( '/search' === $path ) {
+		if ( '/users/me' === $path ) {
+			$body = array(
+				'object' => 'user',
+				'type'   => 'bot',
+				'bot'    => array( 'workspace_name' => 'E2E workspace' ),
+			);
+		} elseif ( '/search' === $path ) {
 			$filter = json_decode( (string) ( $args['body'] ?? '' ), true )['filter']['value'] ?? '';
 			$body   = array(
 				'results'     => 'page' === $filter ? array_map( $page_object, array_keys( $pages ) ) : array(),

@@ -4,7 +4,7 @@ As of #275, Cortext can import content from Notion, provided the right _connecti
 
 ## Implementation highlights
 
-The client stores the Notion token in `localStorage`, but all request to the Notion API are handled by the server, mediated by `Cortext\Notion\Client`. This mediator understands Notion's response properties `has_more` and [`next_cursor`](https://developers.notion.com/reference/post-search#response-next-cursor-one-of-0) in order to make serial requests until all paginated results have been fetched.
+The server keeps each user's Notion token in user meta, through `Cortext\Notion\Connection`, and never sends it back to the browser. All requests to the Notion API are handled by the server, mediated by `Cortext\Notion\Client`. This mediator understands Notion's response properties `has_more` and [`next_cursor`](https://developers.notion.com/reference/post-search#response-next-cursor-one-of-0) in order to make serial requests until all paginated results have been fetched.
 
 The REST controller, `Cortext\Rest\NotionController`, can be divided in two tasks:
 
