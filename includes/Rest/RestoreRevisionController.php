@@ -11,6 +11,7 @@ namespace Cortext\Rest;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Documents;
 use Cortext\Editor\RevisionMetaFormat;
 use Cortext\Editor\RevisionThrottle;
 use Cortext\Fields\FieldTypeRegistry;
@@ -417,8 +418,15 @@ final class RestoreRevisionController {
 			$plan['identity'][ $key ] = get_post_meta( $revision_id, $key, false );
 		}
 
+		// Like a row save, a restore only sets properties of a collection the
+		// user can edit. The rest stay as they are, so the restore still
+		// applies to everything else and Undo has nothing to bring back.
+		$editable = Document::editable_field_ids( ( new Documents() )->find_visible_traits_for_document( get_post( $post_id ) ) );
 		foreach ( Document::trait_field_contexts( $post_id ) as $field_id => $collection_id ) {
 			$plan['collections'][ $collection_id ] = $collection_id;
+			if ( ! isset( $editable[ (int) $field_id ] ) ) {
+				continue;
+			}
 
 			$field_type = (string) get_post_meta( $field_id, 'type', true );
 			// Computed values (rollups, formulas, IDs) are not authored. Writing a
@@ -426,6 +434,12 @@ final class RestoreRevisionController {
 			// the revision predates, so rollups and formulas get recomputed
 			// after the fields they depend on land and IDs keep their number.
 			if ( '' === $field_type || FieldTypeRegistry::is_computed( $field_type ) ) {
+				continue;
+			}
+			// Links into a collection the user can't read stay as they are,
+			// so a restore neither adds nor removes them, and Undo has nothing
+			// to bring back.
+			if ( 'relation' === $field_type && Relations::targets_hidden_collection( $field_id ) ) {
 				continue;
 			}
 

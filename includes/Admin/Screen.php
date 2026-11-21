@@ -17,6 +17,7 @@ namespace Cortext\Admin;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\PostType\Document;
 use Cortext\Rest\SidebarTreePreferencesController;
 use Cortext\Rest\TourController;
 use Cortext\SampleContent;
@@ -30,7 +31,7 @@ use Cortext\Theming\Themes;
 final class Screen {
 
 	// Who can open the workspace. Mentions treat these users as members.
-	public const CAPABILITY     = 'edit_posts';
+	public const CAPABILITY     = Document::CAPABILITY;
 	public const MENU_SLUG      = 'cortext';
 	public const HOOK_SUFFIX    = 'toplevel_page_' . self::MENU_SLUG;
 	private const SCRIPT_HANDLE = 'cortext-shell';

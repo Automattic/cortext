@@ -158,6 +158,36 @@ final class Test_Document_Get extends BaseTestCase {
 		}
 	}
 
+	public function test_people_who_cant_use_cortext_cant_read_a_document(): void {
+		// Edits everyone's documents but can't publish, so Cortext stays closed.
+		add_role(
+			'cortext_reviewer',
+			'Reviewer',
+			array(
+				'read'               => true,
+				'edit_posts'         => true,
+				'edit_others_posts'  => true,
+				'edit_private_posts' => true,
+				'read_private_posts' => true,
+			)
+		);
+		try {
+			$document_id = $this->create_document( 'Salaries', '', $this->create_user( 'editor' ) );
+			foreach ( array( 'contributor', 'cortext_reviewer' ) as $role ) {
+				$user_id = $this->create_user( $role );
+				wp_set_current_user( $user_id );
+				$own_id = $this->create_document( 'Notes', '', $user_id );
+				foreach ( array( $document_id, $own_id ) as $id ) {
+					$result = $this->read( $id );
+					$this->assertInstanceOf( WP_Error::class, $result, $role );
+					$this->assertSame( 'ability_invalid_permissions', $result->get_error_code(), $role );
+				}
+			}
+		} finally {
+			remove_role( 'cortext_reviewer' );
+		}
+	}
+
 	public function test_leaves_out_archived_and_trashed_documents_and_other_posts(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$archived = $this->create_document( 'Archived' );

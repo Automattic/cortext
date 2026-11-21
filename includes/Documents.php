@@ -340,7 +340,7 @@ final class Documents {
 		// A user who can edit every document gets the page straight from SQL.
 		// Anyone else needs `edit_post` checked per document before paging,
 		// and without `edit_others_posts` only their own documents qualify.
-		// The shortcut holds because callers gate on `edit_posts` first and
+		// The shortcut holds because callers gate on `Document::CAPABILITY` first and
 		// no `map_meta_cap` filter takes `edit_post` away from such a user;
 		// a new caller or filter has to keep both true.
 		// Trash and Archived always come back whole: the shell groups them

@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Documents;
 use Cortext\Documents\ContentText;
 use Cortext\Fields\PropertyText;
+use Cortext\PostType\Document;
 use Cortext\Rest\RowsController;
 use WP_Error;
 use WP_Post;
@@ -108,7 +109,7 @@ final class DocumentGet {
 	 * @param array<string,mixed> $input Ability input.
 	 */
 	public function can_read( array $input ): bool {
-		return current_user_can( 'edit_post', (int) $input['id'] );
+		return current_user_can( Document::CAPABILITY ) && current_user_can( 'edit_post', (int) $input['id'] );
 	}
 
 	/**

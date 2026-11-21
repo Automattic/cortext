@@ -11,8 +11,11 @@ namespace Cortext\Tests;
 
 use Cortext\PostType\Document;
 use Cortext\PostType\Field;
+use Cortext\Rest\TraitTermsController;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
+use WP_REST_Request;
+use WP_REST_Server;
 
 final class Test_Taxonomy_Trait_Taxonomy extends BaseTestCase {
 
@@ -223,6 +226,97 @@ final class Test_Taxonomy_Trait_Taxonomy extends BaseTestCase {
 			$term_id,
 			TraitTaxonomy::term_id_for_trait( $collection_id ),
 			'Trashed collections keep their mirror term so a restore reattaches the rows.'
+		);
+	}
+
+	public function test_nobody_writes_collection_terms_through_rest(): void {
+		$this->start_rest_server();
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection();
+		$document_id   = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Plain page',
+			)
+		);
+		$term_id       = TraitTaxonomy::term_id_for_trait( $collection_id );
+		$this->assertGreaterThan( 0, $term_id );
+
+		foreach ( array( 'contributor', 'author', 'editor', 'administrator' ) as $role ) {
+			wp_set_current_user( $this->create_user( $role ) );
+
+			$create = new WP_REST_Request( 'POST', '/wp/v2/crtxt_trait' );
+			$create->set_param( 'name', 'Made up' );
+			$create->set_param( 'slug', (string) $document_id );
+			$this->assertSame( 403, rest_do_request( $create )->get_status(), "{$role} create" );
+
+			$update = new WP_REST_Request( 'POST', "/wp/v2/crtxt_trait/{$term_id}" );
+			$update->set_param( 'slug', 'renamed' );
+			$this->assertSame( 403, rest_do_request( $update )->get_status(), "{$role} update" );
+
+			$delete = new WP_REST_Request( 'DELETE', "/wp/v2/crtxt_trait/{$term_id}" );
+			$delete->set_param( 'force', true );
+			$this->assertSame( 403, rest_do_request( $delete )->get_status(), "{$role} delete" );
+		}
+
+		$this->assertFalse( Document::is_collection( $document_id ) );
+		$this->assertSame( $term_id, TraitTaxonomy::term_id_for_trait( $collection_id ) );
+		$this->assertSame( (string) $collection_id, get_term( $term_id )->slug );
+	}
+
+	public function test_listing_collection_terms_needs_cortext_access(): void {
+		$this->start_rest_server();
+
+		wp_set_current_user( 0 );
+		$this->assertSame( 401, rest_do_request( new WP_REST_Request( 'GET', '/wp/v2/crtxt_trait' ) )->get_status() );
+
+		foreach ( array( 'subscriber', 'contributor' ) as $role ) {
+			wp_set_current_user( $this->create_user( $role ) );
+			$this->assertSame( 403, rest_do_request( new WP_REST_Request( 'GET', '/wp/v2/crtxt_trait' ) )->get_status(), $role );
+		}
+
+		// WorDBless can't count terms for a full list response, so check the
+		// permission itself for someone who can use Cortext.
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$controller = new TraitTermsController( TraitTaxonomy::TAXONOMY );
+		$this->assertTrue( $controller->get_items_permissions_check( new WP_REST_Request( 'GET', '/wp/v2/crtxt_trait' ) ) );
+	}
+
+	public function test_people_who_use_cortext_read_collection_terms_in_edit_context(): void {
+		$this->start_rest_server();
+		$term_id = TraitTaxonomy::term_id_for_trait( $this->create_collection() );
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$controller = new TraitTermsController( TraitTaxonomy::TAXONOMY );
+
+		$list = new WP_REST_Request( 'GET', '/wp/v2/crtxt_trait' );
+		$list->set_param( 'context', 'edit' );
+		$this->assertTrue( $controller->get_items_permissions_check( $list ) );
+
+		$response = rest_do_request( new WP_REST_Request( 'GET', "/wp/v2/crtxt_trait/{$term_id}" ) );
+		$this->assertSame( 200, $response->get_status() );
+		$item = new WP_REST_Request( 'GET', "/wp/v2/crtxt_trait/{$term_id}" );
+		$item->set_param( 'id', $term_id );
+		$item->set_param( 'context', 'edit' );
+		$this->assertTrue( $controller->get_item_permissions_check( $item ) );
+		$this->assertSame( 'edit', $item['context'] );
+
+		wp_set_current_user( $this->create_user( 'contributor' ) );
+		$this->assertSame( 403, $controller->get_item_permissions_check( $item )->get_error_data()['status'] );
+	}
+
+	private function start_rest_server(): void {
+		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
+		do_action( 'rest_api_init' );
+	}
+
+	private function create_user( string $role ): int {
+		return (int) wp_insert_user(
+			array(
+				'user_login' => uniqid( "cortext_{$role}_", false ),
+				'user_pass'  => 'password',
+				'role'       => $role,
+			)
 		);
 	}
 

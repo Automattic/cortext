@@ -68,7 +68,7 @@ final class Test_Rest_People_Controller extends BaseTestCase {
 		$this->assertSame( 'Jane Doe', $data[0]['name'] );
 		$this->assertNotSame( '', $data[0]['avatar'] );
 		$this->assertSame( array( 'display_name' ), $this->last_query_vars['search_columns'] );
-		$this->assertSame( 'edit_posts', $this->last_query_vars['capability'] );
+		$this->assertSame( Document::CAPABILITY, $this->last_query_vars['capability'] );
 	}
 
 	public function test_search_leaves_out_people_who_cannot_read_the_document(): void {

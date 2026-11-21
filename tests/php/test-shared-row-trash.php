@@ -209,7 +209,7 @@ final class Test_Shared_Row_Trash extends BaseTestCase {
 	 */
 	public function test_archive_takes_a_shared_row_someone_else_added( bool $shared_first ): void {
 		$tree      = $this->create_tree( $shared_first );
-		$author_id = $this->create_user( 'contributor' );
+		$author_id = $this->create_user( 'author' );
 		foreach ( $tree as $id ) {
 			wp_update_post(
 				array(

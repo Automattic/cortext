@@ -225,6 +225,61 @@ final class Relations {
 	}
 
 	/**
+	 * Whether the current user can read a collection's rows: they can read
+	 * the collection, or it's published.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 */
+	public static function can_read_collection( int $collection_id ): bool {
+		// Logged-out visitors fail `read_post` even on published posts.
+		return is_post_publicly_viewable( $collection_id )
+			|| current_user_can( 'read_post', $collection_id );
+	}
+
+	/**
+	 * Whether a relation points at a collection the current user can't read.
+	 * Links into it that a row or template already has stay as they are: the
+	 * user can't add or change them, and copies leave them out.
+	 *
+	 * @param int $field_id Relation field ID.
+	 */
+	public static function targets_hidden_collection( int $field_id ): bool {
+		return ! self::can_read_collection( (int) get_post_meta( $field_id, 'related_collection_id', true ) );
+	}
+
+	/**
+	 * Whether `$desired` links a row that `$stored` doesn't.
+	 *
+	 * @param mixed $desired Incoming relation value.
+	 * @param mixed $stored  Stored relation value.
+	 */
+	public static function adds_links( mixed $desired, mixed $stored ): bool {
+		return array() !== array_diff( self::normalize_row_ids( $desired ), self::normalize_row_ids( $stored ) );
+	}
+
+	/**
+	 * Whether two relation values link the same rows, in any order.
+	 *
+	 * @param mixed $a Relation value.
+	 * @param mixed $b Relation value.
+	 */
+	public static function same_links( mixed $a, mixed $b ): bool {
+		return ! self::adds_links( $a, $b ) && ! self::adds_links( $b, $a );
+	}
+
+	/**
+	 * The error for a write that adds or changes links into a collection the
+	 * user can't read.
+	 */
+	public static function hidden_collection_error(): WP_Error {
+		return new WP_Error(
+			'cortext_relation_target_forbidden',
+			__( 'Sorry, you are not allowed to link to this collection.', 'cortext' ),
+			array( 'status' => rest_authorization_required_code() )
+		);
+	}
+
+	/**
 	 * Validates a relation update without writing anything. Returns the
 	 * resolved configuration (reverse field, multiplicity, normalized desired
 	 * ids, and the current stored value) so callers can perform the meta
