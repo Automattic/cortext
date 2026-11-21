@@ -5,3 +5,4 @@ import './document-icon';
 import './document-cover';
 import './document-properties';
 import './to-do-list';
+import './callout';

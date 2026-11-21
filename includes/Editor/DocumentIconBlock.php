@@ -84,14 +84,26 @@ final class DocumentIconBlock {
 			return '';
 		}
 
-		switch ( $decoded['type'] ) {
+		$markup = self::icon_markup( $decoded );
+		return '' === $markup ? '' : '<div class="cortext-document-icon-block">' . $markup . '</div>';
+	}
+
+	/**
+	 * Markup for one decoded icon value (see `DocumentIdentity::sanitize()` for
+	 * the shapes). Shared with blocks that show an icon, so the public page
+	 * renders and hydrates them the same way.
+	 *
+	 * @param array $decoded Decoded icon value.
+	 */
+	public static function icon_markup( array $decoded ): string {
+		switch ( $decoded['type'] ?? '' ) {
 			case 'emoji':
 				$emoji = isset( $decoded['value'] ) ? (string) $decoded['value'] : '';
 				if ( '' === $emoji ) {
 					return '';
 				}
 				return sprintf(
-					'<div class="cortext-document-icon-block"><span class="cortext-document-icon cortext-document-icon--emoji" aria-hidden="true">%s</span></div>',
+					'<span class="cortext-document-icon cortext-document-icon--emoji" aria-hidden="true">%s</span>',
 					esc_html( $emoji )
 				);
 
@@ -100,16 +112,12 @@ final class DocumentIconBlock {
 				if ( $attachment_id <= 0 ) {
 					return '';
 				}
-				$img = wp_get_attachment_image(
+				return wp_get_attachment_image(
 					$attachment_id,
 					'thumbnail',
 					false,
 					array( 'class' => 'cortext-document-icon cortext-document-icon--image' )
 				);
-				if ( '' === $img ) {
-					return '';
-				}
-				return '<div class="cortext-document-icon-block">' . $img . '</div>';
 
 			case 'wp':
 				// @wordpress/icons is JS-only, so the glyph isn't available in
@@ -126,7 +134,7 @@ final class DocumentIconBlock {
 					? sprintf( ' style="color:%s"', esc_attr( self::ICON_COLOR_CSS[ $color ] ) )
 					: '';
 				return sprintf(
-					'<div class="cortext-document-icon-block"><span class="cortext-document-icon cortext-document-icon--wp" data-icon="%s"%s aria-hidden="true"></span></div>',
+					'<span class="cortext-document-icon cortext-document-icon--wp" data-icon="%s"%s aria-hidden="true"></span>',
 					esc_attr( $name ),
 					$style
 				);
