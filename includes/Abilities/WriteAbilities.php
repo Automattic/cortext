@@ -477,8 +477,9 @@ final class WriteAbilities {
 	}
 
 	/**
-	 * A document can only go under a live Cortext document. Core accepts any
-	 * post as parent, and the sidebar wouldn't show the result.
+	 * A document can only go under a live Cortext document that isn't a
+	 * collection. Core accepts any post as parent, and the app wouldn't show
+	 * the result.
 	 *
 	 * @param int $parent_id Parent ID, 0 for the top level.
 	 */
@@ -493,6 +494,15 @@ final class WriteAbilities {
 				'cortext_parent_not_found',
 				__( 'Couldn\'t find the document to put it under.', 'cortext' ),
 				array( 'status' => 404 )
+			);
+		}
+
+		// A collection holds its documents through its trait, not as children.
+		if ( Documents::KIND_COLLECTION === Documents::kind_for_document( $parent ) ) {
+			return new WP_Error(
+				'cortext_invalid_parent',
+				__( 'Couldn\'t put the document there: collections can\'t hold other documents.', 'cortext' ),
+				array( 'status' => 400 )
 			);
 		}
 

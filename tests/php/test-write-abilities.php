@@ -238,6 +238,55 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$this->assertSame( 0, (int) get_post_field( 'post_parent', $document_id ) );
 	}
 
+	public function test_create_page_and_move_refuse_a_collection_as_parent(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$document_id   = $this->create_document( 'Child' );
+		$collection_id = $this->create_document( 'Projects' );
+		$this->add_field( $collection_id, 'Owner' );
+
+		$created = wp_get_ability( 'cortext/document-create' )->execute(
+			array(
+				'title'  => 'New',
+				'parent' => $collection_id,
+			)
+		);
+		$moved   = wp_get_ability( 'cortext/document-move' )->execute(
+			array(
+				'id'     => $document_id,
+				'parent' => $collection_id,
+			)
+		);
+
+		$this->assertSame( 'cortext_invalid_parent', $created->get_error_code() );
+		$this->assertSame( 'cortext_invalid_parent', $moved->get_error_code() );
+	}
+
+	public function test_create_page_and_move_put_a_page_under_a_document_in_a_collection(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$document_id   = $this->create_document( 'Child' );
+		$collection_id = $this->create_document( 'Projects' );
+		$this->add_field( $collection_id, 'Owner' );
+		$row_id = $this->create_row( $collection_id, 'Launch' );
+
+		$created = $this->run_ability(
+			'cortext/document-create',
+			array(
+				'title'  => 'Checklist',
+				'parent' => $row_id,
+			)
+		);
+		$moved   = $this->run_ability(
+			'cortext/document-move',
+			array(
+				'id'     => $document_id,
+				'parent' => $row_id,
+			)
+		);
+
+		$this->assertSame( $row_id, $created['parent'] );
+		$this->assertSame( $row_id, $moved['parent'] );
+	}
+
 	public function test_create_page_needs_permission_to_create_documents(): void {
 		foreach ( array( 'subscriber', 'contributor' ) as $role ) {
 			wp_set_current_user( $this->create_user( $role ) );
