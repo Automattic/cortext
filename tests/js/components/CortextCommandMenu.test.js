@@ -154,7 +154,7 @@ describe( 'CortextCommandMenu', () => {
 		const registry = createCommandPaletteRegistry();
 		// Register a doc whose label does not contain the search term and a
 		// non-doc that also does not match. Only the doc must survive cmdk's
-		// filter: the custom palette filter pins it to score 1.
+		// filter: the custom palette filter pins documents to 0.5.
 		registry.dispatch( commandsStore ).registerCommand( {
 			name: 'cortext/document/page-1',
 			label: 'Unrelated title',
@@ -183,7 +183,7 @@ describe( 'CortextCommandMenu', () => {
 		).not.toBeInTheDocument();
 	} );
 
-	it( 'hides the commands group while the search input is non-empty', async () => {
+	function renderSearch( search ) {
 		global.ResizeObserver = ResizeObserverMock;
 		window.Element.prototype.scrollIntoView = jest.fn();
 		const registry = createCommandPaletteRegistry();
@@ -193,26 +193,104 @@ describe( 'CortextCommandMenu', () => {
 			context: 'root',
 			callback: jest.fn(),
 		} );
+		registry.dispatch( commandsStore ).registerCommand( {
+			name: 'cortext/document/page-1',
+			label: 'Roadmap',
+			context: 'root',
+			callback: jest.fn(),
+		} );
 		registry.dispatch( commandsStore ).open();
 
-		const { rerender } = render(
+		render(
 			<RegistryProvider value={ registry }>
-				<CortextCommandMenu search="" setSearch={ () => {} } />
+				<CortextCommandMenu search={ search } setSearch={ () => {} } />
 			</RegistryProvider>
 		);
+	}
 
-		// With no search, static commands render under "Suggestions".
-		expect( await screen.findByText( 'Go to home' ) ).toBeInTheDocument();
+	function groupHeadings() {
+		return Array.from(
+			document.querySelectorAll( '[cmdk-group-heading]' )
+		).map( ( heading ) => heading.textContent );
+	}
 
-		// Once the user starts typing, the commands group disappears so it
-		// cannot steal the selection from live document results.
-		rerender(
+	it( 'shows the Actions group while searching', async () => {
+		renderSearch( 'home' );
+
+		await screen.findAllByRole( 'option' );
+
+		expect( groupHeadings() ).toContain( 'Actions' );
+		expect(
+			screen
+				.getAllByRole( 'option' )
+				.map( ( option ) => option.textContent )
+		).toContain( 'Go to homeAction' );
+	} );
+
+	it( 'lists actions first when one matches the search above the documents', async () => {
+		renderSearch( 'home' );
+
+		await screen.findAllByRole( 'option' );
+
+		expect( groupHeadings() ).toEqual( [ 'Actions', 'Search results' ] );
+	} );
+
+	it( 'lists documents first when no action matches above them', async () => {
+		renderSearch( 'ome' );
+
+		await screen.findAllByRole( 'option' );
+
+		expect( groupHeadings() ).toEqual( [ 'Search results', 'Actions' ] );
+	} );
+
+	function renderPrompt( onLeavePrompt ) {
+		global.ResizeObserver = ResizeObserverMock;
+		window.Element.prototype.scrollIntoView = jest.fn();
+		const registry = createCommandPaletteRegistry();
+		registry.dispatch( commandsStore ).open();
+		render(
 			<RegistryProvider value={ registry }>
-				<CortextCommandMenu search="home" setSearch={ () => {} } />
+				<CortextCommandMenu
+					prompt={ {
+						placeholder: 'New title',
+						renderItems: () => null,
+					} }
+					onLeavePrompt={ onLeavePrompt }
+				/>
 			</RegistryProvider>
 		);
+		return registry;
+	}
 
-		expect( screen.queryByText( 'Go to home' ) ).not.toBeInTheDocument();
+	it( 'goes back from a prompt on Escape', async () => {
+		const onLeavePrompt = jest.fn();
+		const registry = renderPrompt( onLeavePrompt );
+
+		fireEvent.keyDown( await screen.findByPlaceholderText( 'New title' ), {
+			key: 'Escape',
+		} );
+
+		await waitFor( () => expect( onLeavePrompt ).toHaveBeenCalled() );
+		expect( registry.select( commandsStore ).isOpen() ).toBe( true );
+	} );
+
+	it( 'closes the palette on a click outside a prompt', async () => {
+		const onLeavePrompt = jest.fn();
+		const registry = renderPrompt( onLeavePrompt );
+		await screen.findByPlaceholderText( 'New title' );
+
+		const overlay = document.querySelector(
+			'.commands-command-menu__overlay'
+		);
+		// jsdom has no PointerEvent, so `button` would get lost.
+		window.PointerEvent ??= window.MouseEvent;
+		fireEvent.pointerDown( overlay, { button: 0 } );
+		fireEvent.pointerUp( overlay, { button: 0 } );
+
+		await waitFor( () =>
+			expect( registry.select( commandsStore ).isOpen() ).toBe( false )
+		);
+		expect( onLeavePrompt ).not.toHaveBeenCalled();
 	} );
 
 	it( 'renders the preview beside the list and keeps it unfocusable', async () => {
