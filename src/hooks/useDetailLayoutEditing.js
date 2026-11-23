@@ -310,14 +310,10 @@ export default function useDetailLayoutEditing( {
 	const layoutVisibilityHandler = isLayoutEditingEnabled
 		? handleLayoutVisibilityToggle
 		: undefined;
-	const showEmptyProperties =
-		! isLayoutEditingEnabled && visiblePropertyCount === 0;
-
 	return {
 		propertyFieldsForDisplay,
 		layoutReorderHandler,
 		layoutVisibilityHandler,
-		showEmptyProperties,
 		canEditLayout,
 		isLayoutEditingEnabled,
 		saveError,
