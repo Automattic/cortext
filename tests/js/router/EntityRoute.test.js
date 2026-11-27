@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import EntityRoute from '../../../src/router/EntityRoute';
 
 let mockSplat = '';
+let mockSearch = {};
 let mockResolution = null;
 // Hooks hand back stable values, as the real ones do, so effects keyed on
 // them don't re-run on every render.
@@ -17,7 +18,7 @@ const mockSurfaceFocus = { request: null, consume: jest.fn() };
 jest.mock( '@tanstack/react-router', () => ( {
 	useParams: () => ( { _splat: mockSplat } ),
 	useNavigate: () => mockNavigate,
-	useSearch: () => ( {} ),
+	useSearch: () => mockSearch,
 } ) );
 
 jest.mock( '@wordpress/core-data', () => ( {
@@ -76,7 +77,13 @@ jest.mock( '../../../src/components/Skeleton', () => ( {
 jest.mock( '../../../src/components/CanvasSkeleton', () => () => null );
 jest.mock( '../../../src/components/PublishedDocumentsPane', () => () => null );
 jest.mock( '../../../src/components/TraitsPane', () => () => null );
-jest.mock( '../../../src/components/WorkspaceTopBar', () => () => null );
+const mockTopBar = jest.fn( () => null );
+jest.mock(
+	'../../../src/components/WorkspaceTopBar',
+	() =>
+		( ...args ) =>
+			mockTopBar( ...args )
+);
 jest.mock( '../../../src/components/CortextSnackbars', () => () => null );
 jest.mock( '../../../src/components/ExperimentsPane', () => () => null );
 jest.mock( '../../../src/components/ImportPane', () => () => null );
@@ -115,6 +122,8 @@ describe( 'EntityRoute', () => {
 
 	beforeEach( () => {
 		mockSplat = '';
+		mockSearch = {};
+		mockTopBar.mockClear();
 		mockResolution = {
 			entity: null,
 			traitIds: [],
@@ -166,6 +175,41 @@ describe( 'EntityRoute', () => {
 				'.cortext-workspace__pane[data-active="true"] [data-testid="canvas"]'
 			)
 		).not.toBeNull();
+	} );
+
+	it( 'keeps the collection a painted row was opened from while the next document loads', async () => {
+		const lastTopBarProps = () =>
+			mockTopBar.mock.calls[ mockTopBar.mock.calls.length - 1 ][ 0 ];
+		const { rerender } = render( <EntityRoute /> );
+
+		mockSplat = 'ada-100';
+		mockSearch = { collection: 2, collectionRow: 100 };
+		mockResolution = { ...resolved( 100 ), traitIds: [ 1, 2 ] };
+		holdTransitions = false;
+		rerender( <EntityRoute /> );
+		await screen.findByTestId( 'canvas' );
+		await waitFor( () =>
+			expect( lastTopBarProps().paintedDocumentId ).toBe( 100 )
+		);
+		expect( lastTopBarProps().paintedOpenedFromCollectionId ).toBe( 2 );
+
+		// Leaving drops the hint from the URL at once, while the resolver
+		// still hands back the previous row for a render.
+		holdTransitions = true;
+		mockSplat = 'notes-200';
+		mockSearch = {};
+		rerender( <EntityRoute /> );
+		mockResolution = {
+			entity: null,
+			traitIds: [],
+			isResolving: true,
+			notFound: false,
+			id: 200,
+		};
+		rerender( <EntityRoute /> );
+
+		expect( lastTopBarProps().paintedDocumentId ).toBe( 100 );
+		expect( lastTopBarProps().paintedOpenedFromCollectionId ).toBe( 2 );
 	} );
 
 	it( 'stops the Trash pane as soon as the URL leaves Trash', () => {
