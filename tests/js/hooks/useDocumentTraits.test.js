@@ -13,6 +13,7 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 
 import apiFetch from '@wordpress/api-fetch';
 import useDocumentTraits from '../../../src/hooks/useDocumentTraits';
+import { notifyDocumentTraitsChanged } from '../../../src/hooks/documentTraitsInvalidation';
 
 beforeEach( () => {
 	apiFetch.mockReset();
@@ -48,6 +49,32 @@ describe( 'useDocumentTraits', () => {
 		] );
 		expect( result.current.hasResolved ).toBe( true );
 		expect( result.current.isUnknown ).toBe( false );
+	} );
+
+	it( 'takes the memberships a trait write returns without refetching', async () => {
+		apiFetch.mockResolvedValueOnce( {
+			collections: [ { id: 1, title: 'Projects' } ],
+		} );
+
+		const { result } = renderHook( () => useDocumentTraits( 7 ) );
+		await waitFor( () =>
+			expect( result.current.collections ).toHaveLength( 1 )
+		);
+
+		act( () =>
+			notifyDocumentTraitsChanged( 8, [ { id: 3, title: 'Other' } ] )
+		);
+		expect( result.current.collections ).toHaveLength( 1 );
+
+		act( () =>
+			notifyDocumentTraitsChanged( 7, [
+				{ id: 1, title: 'Projects' },
+				{ id: 2, title: 'Books' },
+			] )
+		);
+		expect( result.current.collections ).toHaveLength( 2 );
+		expect( result.current.isResolving ).toBe( false );
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'refresh re-pulls the memberships', async () => {

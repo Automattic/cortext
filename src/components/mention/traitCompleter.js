@@ -1,0 +1,157 @@
+import { store as coreStore } from '@wordpress/core-data';
+import { useDispatch } from '@wordpress/data';
+import { useEffect, useState } from '@wordpress/element';
+import { addFilter } from '@wordpress/hooks';
+import { __, sprintf } from '@wordpress/i18n';
+import { store as noticesStore } from '@wordpress/notices';
+
+import { undoAction } from '../../documents/actions';
+import { writeDocumentTraits } from '../../documents/writeTraits';
+import useDocumentTraits from '../../hooks/useDocumentTraits';
+import { useDocumentPropertiesContext } from '../DocumentPropertiesContext';
+import { fetchCortextLinkSuggestions } from '../fetchCortextLinkSuggestions';
+import { getMentionCompletion, getMentionOptionLabel } from './completer';
+
+export const TRAIT_COMPLETER_NAME = 'cortext/trait';
+
+const SEARCH_DELAY_MS = 250;
+const NOTICE_ID = 'cortext-trait-added';
+const NO_OPTIONS = [];
+
+// `#2026` and `#123` are years and issue numbers, not traits.
+export function isTraitSearch( search ) {
+	return Boolean( search ) && ! /^\d+$/.test( search );
+}
+
+// Like a hashtag, `#` only starts a trait at the start of a word, so
+// `page#section` and `C#` stay plain text.
+export function allowTraitContext( before ) {
+	return before === '' || /\s$/.test( before );
+}
+
+// Collections matching the search that the row doesn't carry yet. Every option
+// knows how to apply itself, because `getOptionCompletion` runs outside React
+// and can't read the editor this completer is open in.
+function useTraitOptions( search ) {
+	// Only rows carry traits for now: a page's first trait would turn it into
+	// a row and take it out of the page tree. The properties context names the
+	// row, and is empty on pages.
+	const rowId = useDocumentPropertiesContext()?.rowId ?? null;
+	const documentId = search ? rowId : null;
+	const { collections, hasResolved } = useDocumentTraits( documentId );
+	const { invalidateResolution } = useDispatch( coreStore );
+	const { createErrorNotice, createSuccessNotice } =
+		useDispatch( noticesStore );
+	const [ options, setOptions ] = useState( NO_OPTIONS );
+
+	const canSearch = Boolean( documentId ) && hasResolved;
+
+	useEffect( () => {
+		if ( ! canSearch ) {
+			setOptions( NO_OPTIONS );
+			return undefined;
+		}
+		let isCanceled = false;
+		const timer = setTimeout( async () => {
+			const results = await fetchCortextLinkSuggestions( search, {
+				perPage: 10,
+				collectionsOnly: true,
+			} );
+			if ( isCanceled ) {
+				return;
+			}
+			const currentIds = collections.map(
+				( collection ) => collection.id
+			);
+			const write = ( ids ) =>
+				writeDocumentTraits( documentId, ids, invalidateResolution );
+			// A stray Enter can pick an option, and undoing the text keeps the
+			// trait, so every add says what happened and offers its own undo.
+			const apply = ( collection ) =>
+				write( [ ...currentIds, collection.id ] ).then(
+					() =>
+						createSuccessNotice(
+							sprintf(
+								/* translators: %s: collection title. */
+								__( 'Added to %s.', 'cortext' ),
+								getMentionOptionLabel( collection )
+							),
+							{
+								id: NOTICE_ID,
+								type: 'snackbar',
+								actions: undoAction(
+									{ createErrorNotice },
+									() => write( currentIds ),
+									NOTICE_ID
+								),
+							}
+						),
+					() =>
+						createErrorNotice(
+							__( "Couldn't add the trait.", 'cortext' ),
+							{ id: NOTICE_ID, type: 'snackbar' }
+						)
+				);
+			setOptions(
+				results
+					.filter( ( result ) => ! currentIds.includes( result.id ) )
+					.map( ( result ) => ( {
+						key: `trait-${ result.id }`,
+						value: { ...result, kind: 'document', apply },
+						label: getMentionOptionLabel( result ),
+					} ) )
+			);
+		}, SEARCH_DELAY_MS );
+		return () => {
+			isCanceled = true;
+			clearTimeout( timer );
+		};
+	}, [
+		canSearch,
+		collections,
+		createErrorNotice,
+		createSuccessNotice,
+		documentId,
+		invalidateResolution,
+		search,
+	] );
+
+	return canSearch ? options : NO_OPTIONS;
+}
+
+function useTraitItems( filterValue ) {
+	return [
+		useTraitOptions( isTraitSearch( filterValue ) ? filterValue : '' ),
+	];
+}
+
+// Picking a trait applies it to the document and leaves a mention of the
+// collection in the text. The mention is only a note: deleting it keeps the
+// trait, which comes off with "Remove trait" in its property group.
+export function getTraitCompletion( option ) {
+	option?.apply?.( option );
+	return getMentionCompletion( option );
+}
+
+export const traitCompleter = {
+	name: TRAIT_COMPLETER_NAME,
+	triggerPrefix: '#',
+	useItems: useTraitItems,
+	allowContext: allowTraitContext,
+	getOptionCompletion: getTraitCompletion,
+};
+
+export function withCortextTraitCompleter( completers ) {
+	return [
+		...completers.filter(
+			( completer ) => completer?.name !== TRAIT_COMPLETER_NAME
+		),
+		traitCompleter,
+	];
+}
+
+addFilter(
+	'editor.Autocomplete.completers',
+	'cortext/trait-completer',
+	withCortextTraitCompleter
+);
