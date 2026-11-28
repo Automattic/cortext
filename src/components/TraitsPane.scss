@@ -1,0 +1,19 @@
+@use "../styles/list-pane";
+@use "@wordpress/base-styles/variables" as *;
+
+.cortext-traits-pane {
+
+	@include list-pane.pane;
+
+	&__shared {
+		display: inline-flex;
+		flex-wrap: wrap;
+		gap: $grid-unit-05 $grid-unit-15;
+	}
+
+	&__shared-item {
+		display: inline-flex;
+		align-items: center;
+		gap: $grid-unit-05;
+	}
+}

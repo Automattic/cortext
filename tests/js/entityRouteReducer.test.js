@@ -16,6 +16,7 @@ const importTarget = { kind: 'import', tail: '' };
 const experimentsTarget = { kind: 'experiments', tail: '' };
 const trashTarget = { kind: 'trash', tail: '' };
 const archivedTarget = { kind: 'archived', tail: '' };
+const traitsTarget = { kind: 'traits', tail: '' };
 
 function activate( state, target ) {
 	let next = reducer( state, { type: 'TARGET_CHANGED', target } );
@@ -106,6 +107,14 @@ describe( 'EntityRoute reducer', () => {
 			} );
 		} );
 
+		it( 'opens Traits from `traits`', () => {
+			expect( parseTarget( 'traits' ) ).toEqual( traitsTarget );
+		} );
+
+		it( 'does not match `traits/<anything>` (falls through to document)', () => {
+			expect( parseTarget( 'traits/foo' ).kind ).toBe( 'document' );
+		} );
+
 		it( 'opens Experiments from settings/experiments', () => {
 			expect( parseTarget( 'settings/experiments' ) ).toEqual( {
 				kind: 'experiments',
@@ -191,6 +200,12 @@ describe( 'EntityRoute reducer', () => {
 			} );
 		} );
 
+		it( 'starts a traits target on the traits pane', () => {
+			expect( init( traitsTarget ).active ).toEqual( {
+				kind: 'traits',
+			} );
+		} );
+
 		it( 'starts a trash target on the trash pane', () => {
 			expect( init( trashTarget ).active ).toEqual( {
 				kind: 'trash',
@@ -261,6 +276,16 @@ describe( 'EntityRoute reducer', () => {
 			// Switching back to a previously displayed doc requires
 			// remount before reactivation; the previous paint is preserved.
 			expect( state.active ).toEqual( { kind: 'document', id: 2 } );
+		} );
+
+		it( 'switches to traits immediately', () => {
+			const state = activate(
+				init( documentTarget( 1 ) ),
+				documentTarget( 1 )
+			);
+			expect( activate( state, traitsTarget ).active ).toEqual( {
+				kind: 'traits',
+			} );
 		} );
 
 		it( 'switches to trash immediately', () => {

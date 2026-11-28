@@ -167,6 +167,7 @@ export const PUBLISHED_DOCUMENTS_URI = 'published';
 export const IMPORT_URI = 'import';
 export const TRASH_URI = 'trash';
 export const ARCHIVED_URI = 'archived';
+export const TRAITS_URI = 'traits';
 
 // Strips the prefix from a splat URI and returns { prefix, tail }.
 export function parseSplatUri( uri ) {

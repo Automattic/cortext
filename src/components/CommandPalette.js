@@ -13,7 +13,7 @@ import {
 } from '@wordpress/data';
 import { useNavigate } from '@tanstack/react-router';
 import { __, sprintf } from '@wordpress/i18n';
-import { home as homeIcon } from '@wordpress/icons';
+import { home as homeIcon, tag } from '@wordpress/icons';
 import {
 	useCallback,
 	useEffect,
@@ -31,6 +31,7 @@ import useDocuments from '../hooks/useDocuments';
 import { useRecents } from '../hooks/useRecents';
 import { useWorkspaceHomePath } from '../hooks/useWorkspaceHomePath';
 import { collectionHint, listIconForRecord } from '../documents';
+import { TRAITS_URI } from '../router/useResolveEntity';
 
 const OPEN_COMMAND_PALETTE_EVENT = 'cortext:open-command-palette';
 const DEFAULT_COMMAND_CONTEXT = 'root';
@@ -113,6 +114,27 @@ function HomeCommandRegistration( {
 		icon: homeIcon,
 		disabled: ! homePath || isResolvingHomePath,
 		callback: goHome,
+	} );
+	return null;
+}
+
+function TraitsCommandRegistration() {
+	const navigate = useNavigate();
+	const goToTraits = useCallback(
+		( { close } ) => {
+			navigate( { to: '/$', params: { _splat: TRAITS_URI } } );
+			close();
+		},
+		[ navigate ]
+	);
+
+	useCommand( {
+		name: 'cortext/traits',
+		label: __( 'Browse traits', 'cortext' ),
+		keywords: [ __( 'collections', 'cortext' ) ],
+		context: DEFAULT_COMMAND_CONTEXT,
+		icon: tag,
+		callback: goToTraits,
 	} );
 	return null;
 }
@@ -392,6 +414,7 @@ function CommandPaletteContents( {
 				homePath={ homePath }
 				isResolvingHomePath={ isResolvingHomePath }
 			/>
+			<TraitsCommandRegistration />
 			{ recents.map( ( recent ) => (
 				<RecentCommandRegistration
 					key={ `recent:${ recent.id }` }
