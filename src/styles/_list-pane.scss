@@ -1,0 +1,93 @@
+@use "@wordpress/base-styles/colors" as *;
+@use "@wordpress/base-styles/variables" as *;
+
+// A main-pane list view: a heading over a DataViews table on the light canvas
+// surface, with titles that open the document. Include it in the pane's root
+// block so `&__title` and friends take the pane's own class.
+@mixin pane {
+	--cortext-list-pane-surface: var(--cortext-canvas-surface);
+	--cortext-list-pane-border: var(--cortext-canvas-border);
+	--cortext-list-pane-text: #{$gray-900};
+	--cortext-list-pane-text-muted: #{$gray-700};
+	--wp-components-color-background: var(--cortext-list-pane-surface);
+	--wp-components-color-foreground: var(--cortext-list-pane-text);
+	--wp-components-color-gray-600: #{$gray-600};
+	--wp-components-color-gray-700: var(--cortext-list-pane-text-muted);
+	--wp-components-color-accent: var(--wp-admin-theme-color, var(--cortext-accent));
+
+	flex: 1 1 auto;
+	min-height: 0;
+	height: 100%;
+	padding: $grid-unit-30 $grid-unit-40;
+	overflow: auto;
+	color-scheme: light;
+	background: var(--cortext-list-pane-surface);
+	color: var(--cortext-list-pane-text);
+
+	&__description {
+		color: var(--cortext-list-pane-text-muted);
+	}
+
+	// The collection table styles are global and size every column at a fixed
+	// width for a scrolling grid. A list pane fills its width instead, so
+	// columns share the room and only explicit layout widths stay fixed.
+	.dataviews-view-table {
+		table-layout: auto;
+		width: 100%;
+	}
+
+	.dataviews-view-table th,
+	.dataviews-view-table td,
+	.dataviews-view-table col[class^="dataviews-view-table__col-"] {
+		width: auto;
+	}
+
+	.dataviews-wrapper {
+		color-scheme: light;
+		background: var(--cortext-list-pane-surface);
+		color: var(--cortext-list-pane-text);
+	}
+
+	.dataviews-footer,
+	.dataviews__view-actions,
+	.dataviews-filters__container,
+	.dataviews-view-table thead th,
+	.dataviews-view-table td.dataviews-view-table__actions-column--sticky,
+	.dataviews-view-table th.dataviews-view-table__actions-column--sticky {
+		background: var(--cortext-list-pane-surface);
+	}
+
+	.dataviews-footer,
+	.dataviews-view-table tr {
+		border-color: var(--cortext-list-pane-border);
+	}
+
+	&__title.components-button {
+		display: inline-flex;
+		align-items: center;
+		gap: $grid-unit-05;
+		padding: 0;
+		height: auto;
+		min-height: 0;
+		text-align: start;
+		color: var(--cortext-list-pane-text);
+
+		&:hover,
+		&:focus-visible {
+			color: var(--wp-components-color-accent);
+		}
+	}
+
+	&__title-icon {
+		display: inline-flex;
+		align-items: center;
+		flex: 0 0 auto;
+	}
+
+	&__title-text {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+}
