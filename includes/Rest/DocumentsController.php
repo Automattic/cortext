@@ -26,6 +26,7 @@ use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\TrashCascade;
 use Cortext\Relations;
 use Cortext\Rest\RowsManualOrder;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 use WP_Post;
@@ -35,6 +36,13 @@ use WP_REST_Response;
 final class DocumentsController {
 
 	private const NAMESPACE = 'cortext/v1';
+
+	/**
+	 * Documents brought into the collections theirs is a kind of per request.
+	 * A document costs more as those collections grow: with 10000 documents a
+	 * request takes about half a second, and three at worst.
+	 */
+	private const KIND_OF_BATCH_SIZE = 100;
 
 	private Documents $documents;
 
@@ -225,6 +233,36 @@ final class DocumentsController {
 							'type'     => 'array',
 							'required' => true,
 							'items'    => array( 'type' => 'integer' ),
+						),
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/documents/(?P<id>\d+)/kind-of',
+			array(
+				array(
+					'methods'             => 'GET',
+					'callback'            => array( $this, 'get_kind_of' ),
+					'permission_callback' => array( $this, 'check_collection_kind_of' ),
+					'args'                => $id_arg,
+				),
+				array(
+					'methods'             => 'PUT',
+					'callback'            => array( $this, 'update_kind_of' ),
+					'permission_callback' => array( $this, 'check_collection_kind_of' ),
+					'args'                => array(
+						'id'             => array(
+							'type'     => 'integer',
+							'required' => true,
+						),
+						'collection_ids' => array(
+							'type'     => 'array',
+							'required' => true,
+							'items'    => array( 'type' => 'integer' ),
+							'maxItems' => 1,
 						),
 					),
 				),
@@ -649,6 +687,166 @@ final class DocumentsController {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Permission gate for the kind-of endpoint. Only a collection can be a kind
+	 * of another one, and the user must be able to edit it.
+	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 *
+	 * @return bool|WP_Error
+	 */
+	public function check_collection_kind_of( WP_REST_Request $request ) {
+		$id   = (int) $request->get_param( 'id' );
+		$post = get_post( $id );
+
+		if ( ! $post instanceof WP_Post || Document::POST_TYPE !== $post->post_type ) {
+			return new WP_Error(
+				'cortext_document_not_found',
+				__( 'Document not found.', 'cortext' ),
+				array( 'status' => 404 )
+			);
+		}
+
+		if ( ! Document::is_collection_post( $post ) ) {
+			return new WP_Error(
+				'cortext_kind_of_unsupported',
+				__( 'Only a collection can be a kind of another collection.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		return current_user_can( 'edit_post', $id );
+	}
+
+	/**
+	 * GET /documents/<id>/kind-of: the collections this one is a kind of, and
+	 * how many of its documents are still missing them.
+	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 */
+	public function get_kind_of( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$id = (int) $request->get_param( 'id' );
+
+		return $this->kind_of_response( $id, $this->documents->close_memberships( $id, 0 ) );
+	}
+
+	/**
+	 * PUT /documents/<id>/kind-of: makes the collection a kind of the ones in
+	 * `collection_ids` (an empty list clears it), then brings a batch of its
+	 * documents into them. `remaining` says how many are left, and sending the
+	 * same request again carries on from there.
+	 *
+	 * Clearing or changing the link takes nothing away from documents that
+	 * already joined.
+	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 */
+	public function update_kind_of( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$id        = (int) $request->get_param( 'id' );
+		$requested = array_values(
+			array_unique(
+				array_filter(
+					array_map( 'intval', (array) $request->get_param( 'collection_ids' ) ),
+					static fn( int $collection_id ): bool => $collection_id > 0
+				)
+			)
+		);
+		$current   = TraitHierarchy::parents( $id );
+
+		// Sending the link it already has only carries on with its documents,
+		// which a locked or archived collection can still do.
+		if ( $requested !== $current ) {
+			$read_only_error = DocumentWriteGuard::read_only_error( get_post( $id ) );
+			if ( $read_only_error instanceof WP_Error ) {
+				return $read_only_error;
+			}
+
+			foreach ( array_diff( $requested, $current ) as $parent_id ) {
+				$error = $this->kind_of_error( $id, $parent_id );
+				if ( $error instanceof WP_Error ) {
+					return $error;
+				}
+			}
+
+			TraitHierarchy::set_parents( $id, $requested );
+		}
+
+		return $this->kind_of_response( $id, $this->documents->close_memberships( $id, self::KIND_OF_BATCH_SIZE ) );
+	}
+
+	/**
+	 * Returns why a collection can't become a kind of another one, or null when
+	 * it can.
+	 *
+	 * @param int $collection_id Collection that would become more specific.
+	 * @param int $parent_id     Collection it would be a kind of.
+	 */
+	private function kind_of_error( int $collection_id, int $parent_id ): ?WP_Error {
+		$parent = get_post( $parent_id );
+		if ( ! $parent instanceof WP_Post || ! Document::is_collection_post( $parent ) ) {
+			return new WP_Error(
+				'cortext_trait_not_found',
+				__( 'Collection not found.', 'cortext' ),
+				array(
+					'status'        => 404,
+					'collection_id' => $parent_id,
+				)
+			);
+		}
+
+		if ( ! Documents::is_live_status( $parent->post_status ) ) {
+			return new WP_Error(
+				'cortext_kind_of_parent_retired',
+				__( 'Couldn\'t set what this is a kind of: the collection you picked is archived or in Trash. Bring it back first.', 'cortext' ),
+				array(
+					'status'        => 409,
+					'collection_id' => $parent_id,
+				)
+			);
+		}
+
+		if ( ! current_user_can( 'edit_post', $parent_id ) ) {
+			return new WP_Error(
+				'cortext_kind_of_forbidden',
+				__( 'You are not allowed to change the collection you picked.', 'cortext' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
+		}
+
+		if ( TraitHierarchy::would_cycle( $collection_id, $parent_id ) ) {
+			return new WP_Error(
+				'cortext_kind_of_cycle',
+				__( 'Couldn\'t set what this is a kind of: a collection can\'t be a kind of itself, directly or through another collection.', 'cortext' ),
+				array(
+					'status'        => 400,
+					'collection_id' => $parent_id,
+				)
+			);
+		}
+
+		return null;
+	}
+
+	/**
+	 * Shapes the kind-of response.
+	 *
+	 * @param int          $collection_id Collection document id.
+	 * @param int|WP_Error $remaining     Documents still missing the collections it is a kind of.
+	 */
+	private function kind_of_response( int $collection_id, int|WP_Error $remaining ): WP_REST_Response|WP_Error {
+		if ( $remaining instanceof WP_Error ) {
+			return $remaining;
+		}
+
+		return new WP_REST_Response(
+			array(
+				'collections' => $this->documents->get_kind_of( $collection_id ),
+				'remaining'   => $remaining,
+			),
+			200
+		);
 	}
 
 	public function restore( WP_REST_Request $request ) {

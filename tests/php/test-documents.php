@@ -340,6 +340,34 @@ final class Test_Documents extends BaseTestCase {
 		$this->assertSame( $authors, $this->documents->find( $row_id )['collection']['id'] );
 	}
 
+	public function test_close_memberships_brings_documents_a_batch_at_a_time_whatever_their_status(): void {
+		$people   = $this->create_collection( 'people', 'People' );
+		$authors  = $this->create_collection( 'authors', 'Authors' );
+		$live     = $this->create_row( $authors, 'Ursula' );
+		$trashed  = $this->create_row( $authors, 'Octavia' );
+		$archived = $this->create_row( $authors, 'Samuel' );
+		wp_update_post(
+			array(
+				'ID'          => $trashed,
+				'post_status' => Documents::STATUS_TRASH,
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $archived,
+				'post_status' => Documents::STATUS_ARCHIVED,
+			)
+		);
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+
+		$this->assertSame( 3, $this->documents->close_memberships( $authors, 0 ), 'A limit of 0 only counts.' );
+		$this->assertSame( 2, $this->documents->close_memberships( $authors, 1 ) );
+		$this->assertSame( 0, $this->documents->close_memberships( $authors, 5 ) );
+		foreach ( array( $live, $trashed, $archived ) as $row_id ) {
+			$this->assertSame( array( $authors, $people ), $this->documents->membership_ids( $row_id ) );
+		}
+	}
+
 	public function test_find_returns_full_page_collection_document(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_collection( 'tasks', 'Tasks' );

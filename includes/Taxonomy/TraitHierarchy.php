@@ -123,6 +123,31 @@ final class TraitHierarchy {
 	}
 
 	/**
+	 * Whether making one collection a kind of another would close a loop. A
+	 * collection can't be a kind of itself, directly or through another one.
+	 *
+	 * @param int $collection_id Collection that would become more specific.
+	 * @param int $parent_id     Collection it would be a kind of.
+	 */
+	public static function would_cycle( int $collection_id, int $parent_id ): bool {
+		return $collection_id === $parent_id
+			|| in_array( $collection_id, self::ancestors( $parent_id ), true );
+	}
+
+	/**
+	 * Replaces the collections the given one is directly a kind of.
+	 *
+	 * @param int   $collection_id Collection document id.
+	 * @param int[] $parent_ids    Collections it is a kind of.
+	 */
+	public static function set_parents( int $collection_id, array $parent_ids ): void {
+		delete_post_meta( $collection_id, self::META_KEY );
+		foreach ( $parent_ids as $parent_id ) {
+			add_post_meta( $collection_id, self::META_KEY, $parent_id );
+		}
+	}
+
+	/**
 	 * Drops every link that points at a collection, for when that collection
 	 * is deleted for good.
 	 *
