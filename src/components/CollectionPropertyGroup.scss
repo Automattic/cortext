@@ -59,12 +59,14 @@
 }
 
 .cortext-property-group__toggle.components-button {
+	// The chevron hangs in the gutter, so the collection icon and title line
+	// up with the property icons and labels below, as in an unfoldable header.
+	margin-inline-start: -($grid-unit-30 + $grid-unit-05);
 	border-radius: 4px;
 
-	// The chevron leads the label; keep it muted so the collection reads first.
+	// Keep the chevron muted so the collection reads first.
 	> svg {
 		flex: 0 0 auto;
-		margin-inline: -4px -2px;
 		fill: var(--cortext-row-detail-muted, #757575);
 	}
 
