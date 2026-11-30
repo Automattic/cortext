@@ -22,6 +22,7 @@ namespace Cortext;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents\DocumentDuplicator;
+use Cortext\Documents\MembershipReconciler;
 use Cortext\Relations;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\PostType\ArchiveCascade;
@@ -200,7 +201,7 @@ final class Documents {
 		if ( array_key_exists( 'trait', $payload ) ) {
 			// Explicit `trait => 0/null` removes membership.
 			$trait_id = (int) $payload['trait'];
-			$set      = $this->set_memberships( $document_id, $trait_id > 0 ? array( $trait_id ) : array() );
+			$set      = $this->change_memberships( $document_id, $trait_id > 0 ? array( $trait_id ) : array() );
 			if ( $set instanceof WP_Error ) {
 				return $set;
 			}
@@ -828,6 +829,33 @@ final class Documents {
 
 		unset( $this->trait_cache[ $document_id ] );
 		return $resolved;
+	}
+
+	/**
+	 * Replaces a document's memberships like `set_memberships()`, then brings
+	 * its derived state in line for every collection it joined or left:
+	 * relation links on other documents, formulas and the field-value index.
+	 *
+	 * @param int   $document_id    Document id.
+	 * @param int[] $collection_ids Collections the document should belong to.
+	 * @return int[]|WP_Error Collection ids the document ends up in.
+	 */
+	public function change_memberships( int $document_id, array $collection_ids ): array|WP_Error {
+		$before = $this->membership_ids( $document_id );
+		$after  = $this->set_memberships( $document_id, $collection_ids );
+		if ( $after instanceof WP_Error ) {
+			return $after;
+		}
+
+		$reconciler = new MembershipReconciler();
+		foreach ( array_diff( $before, $after ) as $left_collection_id ) {
+			$reconciler->left( $document_id, (int) $left_collection_id, $after );
+		}
+		foreach ( array_diff( $after, $before ) as $joined_collection_id ) {
+			$reconciler->joined( $document_id, (int) $joined_collection_id );
+		}
+
+		return $after;
 	}
 
 	/**

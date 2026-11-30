@@ -19,7 +19,6 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
-use Cortext\Documents\MembershipReconciler;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
@@ -559,17 +558,9 @@ final class DocumentsController {
 			return $allowed;
 		}
 
-		$result = $this->documents->set_memberships( $id, $collection_ids );
+		$result = $this->documents->change_memberships( $id, $collection_ids );
 		if ( $result instanceof WP_Error ) {
 			return $result;
-		}
-
-		$reconciler = new MembershipReconciler();
-		foreach ( array_diff( $before, $result ) as $left_collection_id ) {
-			$reconciler->left( $id, (int) $left_collection_id, $result );
-		}
-		foreach ( array_diff( $result, $before ) as $joined_collection_id ) {
-			$reconciler->joined( $id, (int) $joined_collection_id );
 		}
 
 		return new WP_REST_Response(

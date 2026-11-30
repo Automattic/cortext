@@ -306,6 +306,28 @@ final class Test_Documents extends BaseTestCase {
 		$this->assertSame( array( $authors, $people ), $this->documents->membership_ids( $row_id ) );
 	}
 
+	public function test_save_with_a_trait_fills_in_the_formulas_of_every_collection_it_joins(): void {
+		$people  = $this->create_collection( 'people', 'People' );
+		$authors = $this->create_collection( 'authors', 'Authors' );
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		$age      = $this->create_collection_field( $people, 'Age', 'number' );
+		$formula  = $this->create_collection_field( $people, 'Double age', 'formula' );
+		$compiled = ( new \Cortext\Formula\Compiler() )->compile( 'field("Age") * 2', $people, $formula );
+		update_post_meta( $formula, 'formula_ast', wp_json_encode( $compiled['ast'] ) );
+		update_post_meta( $formula, 'formula_dep_field_ids', wp_json_encode( $compiled['deps'] ) );
+		$row_id = $this->create_row( $this->create_collection( 'notes', 'Notes' ), 'Ursula' );
+		update_post_meta( $row_id, "field-{$age}", '40' );
+
+		$this->documents->save(
+			array(
+				'id'    => $row_id,
+				'trait' => $authors,
+			)
+		);
+
+		$this->assertSame( 80.0, (float) get_post_meta( $row_id, "field-{$formula}", true ) );
+	}
+
 	public function test_a_document_shows_under_its_most_specific_collection(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$people  = $this->create_collection( 'people', 'People' );
