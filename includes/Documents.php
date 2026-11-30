@@ -801,8 +801,10 @@ final class Documents {
 	 * Brings a collection's documents into the collections it is a kind of.
 	 * Takes up to `$limit` documents that are still missing them, in any
 	 * status, so a trashed or archived document is already complete when it
-	 * comes back. The documents left are found again on the next call, so the
-	 * work can stop anywhere and pick up later. A limit of 0 only counts.
+	 * comes back. Locked documents join too: a lock stops people from editing
+	 * a document, and this only keeps its traits in line with its collection.
+	 * The documents left are found again on the next call, so the work can
+	 * stop anywhere and pick up later. A limit of 0 only counts.
 	 *
 	 * @param int $collection_id Collection whose documents to bring along.
 	 * @param int $limit         Most documents to handle in this call.
@@ -842,15 +844,10 @@ final class Documents {
 		);
 
 		$document_ids = array_slice( array_map( 'intval', $query->posts ), 0, $limit );
-		$reconciler   = new MembershipReconciler();
 		foreach ( $document_ids as $document_id ) {
-			$before = $this->membership_ids( $document_id );
-			$after  = $this->set_memberships( $document_id, $before );
-			if ( $after instanceof WP_Error ) {
-				return $after;
-			}
-			foreach ( array_diff( $after, $before ) as $joined_collection_id ) {
-				$reconciler->joined( $document_id, (int) $joined_collection_id );
+			$changed = $this->change_memberships( $document_id, $this->membership_ids( $document_id ) );
+			if ( $changed instanceof WP_Error ) {
+				return $changed;
 			}
 		}
 

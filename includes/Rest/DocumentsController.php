@@ -246,7 +246,7 @@ final class DocumentsController {
 				array(
 					'methods'             => 'GET',
 					'callback'            => array( $this, 'get_kind_of' ),
-					'permission_callback' => array( $this, 'check_collection_kind_of' ),
+					'permission_callback' => array( $this, 'check_collection_kind_of_read' ),
 					'args'                => $id_arg,
 				),
 				array(
@@ -718,6 +718,22 @@ final class DocumentsController {
 		}
 
 		return current_user_can( 'edit_post', $id );
+	}
+
+	/**
+	 * Permission gate for reading what a collection is a kind of: the same
+	 * checks as writing, but reading the collection is enough.
+	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 *
+	 * @return bool|WP_Error
+	 */
+	public function check_collection_kind_of_read( WP_REST_Request $request ) {
+		$allowed = $this->check_collection_kind_of( $request );
+		if ( $allowed instanceof WP_Error || $allowed ) {
+			return $allowed;
+		}
+		return current_user_can( 'read_post', (int) $request->get_param( 'id' ) );
 	}
 
 	/**

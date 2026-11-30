@@ -201,6 +201,21 @@ final class Test_Rest_Kind_Of extends BaseTestCase {
 		$this->assertSame( array(), TraitHierarchy::parents( $own ) );
 	}
 
+	public function test_someone_who_can_read_a_collection_can_see_what_it_is_a_kind_of(): void {
+		$people  = $this->create_collection( 'People' );
+		$authors = $this->create_collection( 'Authors' );
+		$this->put_kind_of( $authors, array( $people ) );
+		$this->set_status( $authors, 'publish' );
+
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$read  = $this->get_kind_of( $authors );
+		$write = $this->put_kind_of( $authors, array() );
+
+		$this->assertSame( 200, $read->get_status() );
+		$this->assertSame( array( $people ), array_column( $read->get_data()['collections'], 'id' ) );
+		$this->assertSame( 403, $write->get_status() );
+	}
+
 	public function test_a_locked_collection_keeps_its_link_but_still_brings_its_documents(): void {
 		$people  = $this->create_collection( 'People' );
 		$makers  = $this->create_collection( 'Makers' );
