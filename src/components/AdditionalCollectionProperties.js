@@ -113,18 +113,25 @@ function CollectionGroupHeader( {
 }
 
 // How a trait group folds. Collapsing the whole block folds every group, even
-// while customizing the layout; the user's own fold is suspended while
-// customizing so every property stays reachable. A group without properties
-// has nothing to open, so its header never toggles.
+// while customizing the layout. The user's own fold is suspended while
+// customizing and on a read-only row, so every property stays reachable: a
+// read-only row's canvas is inert, so a folded group there could never open.
+// A group without properties has nothing to open, so its header never toggles.
 function traitGroupFold( {
 	hasProperties,
 	isBlockCollapsed,
 	isCollapsed,
 	isLayoutEditing,
+	isReadOnly,
 } ) {
 	return {
-		isFolded: isBlockCollapsed || ( ! isLayoutEditing && isCollapsed ),
-		canToggle: hasProperties && ( isBlockCollapsed || ! isLayoutEditing ),
+		isFolded:
+			isBlockCollapsed ||
+			( ! isLayoutEditing && ! isReadOnly && isCollapsed ),
+		canToggle:
+			hasProperties &&
+			! isReadOnly &&
+			( isBlockCollapsed || ! isLayoutEditing ),
 	};
 }
 
@@ -154,6 +161,7 @@ export function TraitPropertyGroup( {
 	rowId,
 	row,
 	isLayoutEditing = false,
+	isReadOnly = false,
 	isBlockCollapsed = false,
 	isCollapsed = false,
 	onToggleCollapsed,
@@ -175,6 +183,7 @@ export function TraitPropertyGroup( {
 		isBlockCollapsed,
 		isCollapsed,
 		isLayoutEditing,
+		isReadOnly,
 	} );
 	const showProperties = hasProperties && ! isFolded;
 	// While customizing, the list also carries the hidden properties.
@@ -283,6 +292,7 @@ export default function AdditionalCollectionProperties( {
 	rowId,
 	row,
 	isLayoutEditing = false,
+	isReadOnly = false,
 	showGroup = true,
 	isBlockCollapsed = false,
 	isCollapsed = false,
@@ -330,6 +340,7 @@ export default function AdditionalCollectionProperties( {
 				rowId={ rowId }
 				row={ row }
 				isLayoutEditing={ isLayoutEditing }
+				isReadOnly={ isReadOnly }
 				isBlockCollapsed={ isBlockCollapsed }
 				isCollapsed={ isCollapsed }
 				onToggleCollapsed={ onToggleCollapsed }

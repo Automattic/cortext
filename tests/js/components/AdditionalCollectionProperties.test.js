@@ -148,6 +148,24 @@ describe( 'AdditionalCollectionProperties', () => {
 		expect( onToggleCollapsed ).toHaveBeenCalledWith( 7 );
 	} );
 
+	it( 'ignores its fold on a read-only row', () => {
+		render(
+			<AdditionalCollectionProperties
+				collection={ { id: 7, title: 'People', icon: '' } }
+				rowId={ 5 }
+				row={ {} }
+				isCollapsed
+				isReadOnly
+				onToggleCollapsed={ jest.fn() }
+			/>
+		);
+
+		expect( screen.getByTestId( 'row-properties' ) ).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: /^People/ } )
+		).toBeNull();
+	} );
+
 	it( 'stays open while customizing the layout', () => {
 		render(
 			<AdditionalCollectionProperties

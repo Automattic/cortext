@@ -209,6 +209,7 @@ jest.mock( '../../../src/components/AdditionalCollectionProperties', () => {
 			includeSystemFields,
 			isBlockCollapsed,
 			isCollapsed,
+			isReadOnly,
 			onRemove,
 			onToggleCollapsed,
 			registerPendingSaveFlusher,
@@ -218,6 +219,7 @@ jest.mock( '../../../src/components/AdditionalCollectionProperties', () => {
 				includeSystemFields,
 				isBlockCollapsed,
 				isCollapsed,
+				isReadOnly,
 				onRemove,
 				onToggleCollapsed,
 				registerPendingSaveFlusher,
@@ -622,6 +624,30 @@ describe( 'document-properties Customize properties mode', () => {
 			screen.queryByRole( 'button', { name: 'Actions for Projects' } )
 		).toBeNull();
 		expect( mockAdditionalProps[ 88 ].onRemove ).toBeUndefined();
+	} );
+
+	it( 'opens folded groups on a read-only row', () => {
+		window.localStorage.setItem(
+			'cortext.collapsedTraitGroups',
+			JSON.stringify( [ 77, 88 ] )
+		);
+		mockPostFrozen = { frozen_at: '2026-11-30T10:00:00', frozen_by: 1 };
+		mockTraits = {
+			...mockTraits,
+			collections: [
+				{ id: 77, title: 'Projects', icon: '' },
+				{ id: 88, title: 'People', icon: '' },
+			],
+		};
+
+		render( <Edit /> );
+
+		// The canvas is inert there, so a folded group could never open.
+		expect( screen.getByTestId( 'row-properties' ) ).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: /^Projects/ } )
+		).toBeNull();
+		expect( mockAdditionalProps[ 88 ].isReadOnly ).toBe( true );
 	} );
 
 	it( 'coordinates a collection property flush with the membership control', async () => {

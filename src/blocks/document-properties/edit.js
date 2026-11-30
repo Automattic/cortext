@@ -551,6 +551,7 @@ export default function Edit( { clientId, isSelected } ) {
 				rowId={ rowId }
 				row={ fallbackRecord }
 				isLayoutEditing={ isEditingLayout }
+				isReadOnly={ isRowReadOnly }
 				showGroup={ membershipsAreActionable }
 				isBlockCollapsed={ ! isVisible }
 				isCollapsed={ isTraitGroupCollapsed( collection.id ) }
@@ -614,6 +615,7 @@ export default function Edit( { clientId, isSelected } ) {
 			rowId={ rowId }
 			row={ fallbackRecord }
 			isLayoutEditing={ isEditingLayout }
+			isReadOnly={ isRowReadOnly }
 			isBlockCollapsed={ ! isVisible }
 			isCollapsed={ isTraitGroupCollapsed( collectionId ) }
 			onToggleCollapsed={ toggleTraitGroup }
