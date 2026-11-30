@@ -277,6 +277,31 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$this->assertSame( 'Launch', get_post_field( 'post_title', $row_id ) );
 	}
 
+	public function test_update_document_changes_properties_of_every_collection_it_is_in(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$projects = $this->create_document( 'Projects' );
+		$people   = $this->create_document( 'People' );
+		$owner_id = $this->add_field( $projects, 'Owner' );
+		$email_id = $this->add_field( $people, 'Email' );
+		$row_id   = $this->create_row( $projects, 'Launch' );
+		wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( $people ) ), TraitTaxonomy::TAXONOMY, true );
+
+		$result = $this->run_ability(
+			'cortext/update-document',
+			array(
+				'id'         => $row_id,
+				'properties' => array(
+					"field-{$owner_id}" => 'Ana',
+					"field-{$email_id}" => 'ana@example.com',
+				),
+			)
+		);
+
+		$this->assertSame( $row_id, $result['id'] );
+		$this->assertSame( 'Ana', get_post_meta( $row_id, "field-{$owner_id}", true ) );
+		$this->assertSame( 'ana@example.com', get_post_meta( $row_id, "field-{$email_id}", true ) );
+	}
+
 	public function test_update_document_rejects_a_property_of_another_collection(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_document( 'Projects' );

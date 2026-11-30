@@ -309,7 +309,7 @@ final class WriteAbilities {
 			'cortext_trait' => $collection_id,
 		);
 		if ( ! empty( $input['properties'] ) ) {
-			$invalid = $this->invalid_properties( $input['properties'], $collection_id );
+			$invalid = $this->invalid_properties( $input['properties'], array( $collection_id ) );
 			if ( null !== $invalid ) {
 				return $invalid;
 			}
@@ -328,9 +328,12 @@ final class WriteAbilities {
 	 * @return array<string,mixed>|WP_Error
 	 */
 	public function update_document( array $input ) {
-		$post       = get_post( (int) $input['id'] );
-		$collection = $post instanceof WP_Post ? ( new Documents() )->find_trait_for_document( $post ) : null;
-		$invalid    = $this->invalid_properties( $input['properties'], $collection instanceof WP_Post ? $collection->ID : 0 );
+		$post           = get_post( (int) $input['id'] );
+		$collection_ids = array_map(
+			static fn( WP_Post $collection ): int => $collection->ID,
+			$post instanceof WP_Post ? ( new Documents() )->find_visible_traits_for_document( $post ) : array()
+		);
+		$invalid        = $this->invalid_properties( $input['properties'], $collection_ids );
 		if ( null !== $invalid ) {
 			return $invalid;
 		}
@@ -447,18 +450,20 @@ final class WriteAbilities {
 	}
 
 	/**
-	 * Property values are accepted only under the keys of the collection's
-	 * own properties that can be set. The documents route would otherwise
-	 * save other post meta it exposes, or skip unknown keys and calculated
-	 * properties without saying so.
+	 * Property values are accepted only under the keys of the properties the
+	 * document's collections define and that can be set. The documents route
+	 * would otherwise save other post meta it exposes, or skip unknown keys
+	 * and calculated properties without saying so.
 	 *
-	 * @param array<string,mixed> $properties    Property values by key.
-	 * @param int                 $collection_id Collection ID, 0 when the document isn't in one.
+	 * @param array<string,mixed> $properties     Property values by key.
+	 * @param int[]               $collection_ids Collections the document is in.
 	 */
-	private function invalid_properties( array $properties, int $collection_id ): ?WP_Error {
+	private function invalid_properties( array $properties, array $collection_ids ): ?WP_Error {
 		$types = array();
-		foreach ( $collection_id > 0 ? Document::collection_field_ids( $collection_id ) : array() as $field_id ) {
-			$types[ "field-{$field_id}" ] = (string) get_post_meta( $field_id, 'type', true );
+		foreach ( $collection_ids as $collection_id ) {
+			foreach ( Document::collection_field_ids( $collection_id ) as $field_id ) {
+				$types[ "field-{$field_id}" ] = (string) get_post_meta( $field_id, 'type', true );
+			}
 		}
 
 		foreach ( array_keys( $properties ) as $key ) {
