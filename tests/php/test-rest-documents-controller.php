@@ -19,6 +19,7 @@ use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
 use Cortext\Relations;
 use Cortext\Rest\DocumentsController;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_REST_Request;
@@ -875,6 +876,32 @@ final class Test_Rest_Documents_Controller extends BaseTestCase {
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( 20.0, (float) get_post_meta( $row_id, Relations::meta_key( $formula_field ), true ) );
+	}
+
+	public function test_put_traits_brings_the_collections_a_trait_is_a_kind_of(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$notes   = $this->create_collection( 'notes', 'Notes' );
+		$people  = $this->create_collection( 'people', 'People' );
+		$authors = $this->create_collection( 'authors', 'Authors' );
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		$age_field     = $this->attach_field( $people, 'number' );
+		$formula_field = $this->attach_field( $people, 'formula' );
+		$compiled      = ( new FormulaCompiler() )->compile( 'field("Number field") * 2', $people, $formula_field );
+		update_post_meta( $formula_field, 'formula_result_type', $compiled['result_type'] );
+		update_post_meta( $formula_field, 'formula_ast', wp_json_encode( $compiled['ast'] ) );
+		update_post_meta( $formula_field, 'formula_dep_field_ids', wp_json_encode( $compiled['deps'] ) );
+		$row_id = $this->create_row( $notes, 'Ursula' );
+		update_post_meta( $row_id, Relations::meta_key( $age_field ), '10' );
+
+		$response = $this->request_traits( $row_id, array( $notes, $authors ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertContains( $people, array_column( $response->get_data()['collections'], 'id' ) );
+		$this->assertSame(
+			20.0,
+			(float) get_post_meta( $row_id, Relations::meta_key( $formula_field ), true ),
+			'The collection that came along is reconciled like one the request named.'
+		);
 	}
 
 	private function put_traits( int $row_id, array $collection_ids ): void {

@@ -27,6 +27,7 @@ use Cortext\FieldValues\FieldValueIndex;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Relations;
 use Cortext\Rest\DocumentsPostsController;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 use WP_Post;
@@ -207,8 +208,10 @@ final class Document {
 
 	/**
 	 * Registers the schema meta keys a `crtxt_document` collection can carry:
-	 * `cortext_fields` (schema definition) and `cortext_detail_layout`
-	 * (row-detail layout settings).
+	 * `cortext_fields` (schema definition), `cortext_detail_layout`
+	 * (row-detail layout settings) and `cortext_kind_of` (the collections it is
+	 * a kind of, kept out of REST so the link only changes where it is
+	 * validated).
 	 */
 	public function register_collection_meta(): void {
 		register_post_meta(
@@ -256,6 +259,19 @@ final class Document {
 				'sanitize_callback' => array( self::class, 'sanitize_detail_layout' ),
 				'auth_callback'     => static function ( $allowed, $meta_key, $post_id ): bool {
 					return current_user_can( 'edit_post', (int) $post_id );
+				},
+			)
+		);
+
+		register_post_meta(
+			self::POST_TYPE,
+			TraitHierarchy::META_KEY,
+			array(
+				'type'          => 'integer',
+				'single'        => false,
+				'show_in_rest'  => false,
+				'auth_callback' => static function () {
+					return false;
 				},
 			)
 		);
@@ -520,11 +536,7 @@ final class Document {
 		if ( $trait_id < 1 ) {
 			return;
 		}
-		$term_id = TraitTaxonomy::term_id_for_trait( $trait_id );
-		if ( $term_id < 1 ) {
-			return;
-		}
-		wp_set_object_terms( (int) $post->ID, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
+		( new Documents() )->set_memberships( (int) $post->ID, array( $trait_id ) );
 	}
 
 	/**

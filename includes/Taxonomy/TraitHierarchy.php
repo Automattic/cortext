@@ -1,0 +1,113 @@
+<?php
+/**
+ * Reads the "kind of" links between collections.
+ *
+ * A collection can be a kind of another one: Authors is a kind of People. The
+ * link lives on the more specific collection, as `cortext_kind_of` post meta
+ * holding the other collection's id.
+ *
+ * A document that carries a trait also carries every trait that one is a kind
+ * of, as real `crtxt_trait` terms. `Documents::set_memberships()` keeps that
+ * true on every write, so whatever reads memberships (tables, relations, the
+ * field-value index, manual order) needs no knowledge of the links.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\Taxonomy;
+
+defined( 'ABSPATH' ) || exit;
+
+final class TraitHierarchy {
+
+	public const META_KEY = 'cortext_kind_of';
+
+	/**
+	 * Collections the given one is directly a kind of.
+	 *
+	 * @param int $collection_id Collection document id.
+	 * @return int[]
+	 */
+	public static function parents( int $collection_id ): array {
+		return array_map( 'intval', get_post_meta( $collection_id, self::META_KEY, false ) );
+	}
+
+	/**
+	 * Every collection the given one is a kind of, nearest first.
+	 *
+	 * @param int $collection_id Collection document id.
+	 * @return int[]
+	 */
+	public static function ancestors( int $collection_id ): array {
+		$ancestors = array();
+		$queue     = self::parents( $collection_id );
+		while ( array() !== $queue ) {
+			$ancestor_id = array_shift( $queue );
+			if ( isset( $ancestors[ $ancestor_id ] ) ) {
+				continue;
+			}
+			$ancestors[ $ancestor_id ] = true;
+			$queue                     = array_merge( $queue, self::parents( $ancestor_id ) );
+		}
+		return array_keys( $ancestors );
+	}
+
+	/**
+	 * The given collections plus every collection they are a kind of: the
+	 * full set of traits a document carrying them must have.
+	 *
+	 * @param int[] $collection_ids Collection document ids.
+	 * @return int[]
+	 */
+	public static function closure( array $collection_ids ): array {
+		$closure = array();
+		foreach ( $collection_ids as $collection_id ) {
+			$closure[ $collection_id ] = true;
+			foreach ( self::ancestors( $collection_id ) as $ancestor_id ) {
+				$closure[ $ancestor_id ] = true;
+			}
+		}
+		return array_keys( $closure );
+	}
+
+	/**
+	 * Orders the traits a document carries from most specific to most
+	 * general: a trait goes after every carried trait that is a kind of it.
+	 * Unrelated traits keep their relative order.
+	 *
+	 * @param int[] $collection_ids Collections a document belongs to.
+	 * @return int[]
+	 */
+	public static function specific_first( array $collection_ids ): array {
+		$kinds = array_fill_keys( $collection_ids, 0 );
+		foreach ( $collection_ids as $collection_id ) {
+			foreach ( self::ancestors( $collection_id ) as $ancestor_id ) {
+				if ( isset( $kinds[ $ancestor_id ] ) ) {
+					++$kinds[ $ancestor_id ];
+				}
+			}
+		}
+
+		usort(
+			$collection_ids,
+			static fn( int $a, int $b ): int => $kinds[ $a ] <=> $kinds[ $b ]
+		);
+		return $collection_ids;
+	}
+
+	/**
+	 * Drops every link that points at a collection, for when that collection
+	 * is deleted for good.
+	 *
+	 * @param int $collection_id Collection document id.
+	 */
+	public static function forget( int $collection_id ): void {
+		foreach ( TraitTaxonomy::all_trait_ids() as $candidate_id ) {
+			if ( in_array( $collection_id, self::parents( $candidate_id ), true ) ) {
+				delete_post_meta( $candidate_id, self::META_KEY, $collection_id );
+			}
+		}
+	}
+}
