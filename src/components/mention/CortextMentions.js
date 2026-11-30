@@ -323,6 +323,12 @@ export function rewriteMentionSnapshots( html, targets ) {
 	};
 }
 
+function normalizedMarkup( template, html ) {
+	const scratch = template.ownerDocument.createElement( 'template' );
+	scratch.innerHTML = html;
+	return scratch.innerHTML;
+}
+
 export function rewritePropertySnapshots( html, snapshots ) {
 	if ( typeof html !== 'string' || ! html.includes( PROPERTY_ATTRIBUTE ) ) {
 		return { html, changed: false };
@@ -345,10 +351,14 @@ export function rewritePropertySnapshots( html, snapshots ) {
 				return;
 			}
 			// A missing property keeps its last text so the reference stays
-			// recognizable; the flag strikes it out.
-			if ( ! snapshot.missing && span.textContent !== snapshot.text ) {
-				span.textContent = snapshot.text;
-				changed = true;
+			// recognizable; the flag strikes it out. Compare markup the way
+			// the browser writes it, or the rewrite would never settle.
+			if ( ! snapshot.missing ) {
+				const next = normalizedMarkup( template, snapshot.html );
+				if ( span.innerHTML !== next ) {
+					span.innerHTML = next;
+					changed = true;
+				}
 			}
 			const flags = {
 				[ PROPERTY_EMPTY_ATTRIBUTE ]: snapshot.empty,
@@ -545,9 +555,9 @@ export default function CortextMentions() {
 			[ ...selectPropertySnapshots( select ) ]
 				.map(
 					( [ key, snapshot ] ) =>
-						`${ key }:${ snapshot.empty ? 1 : 0 }:${
-							snapshot.text
-						}`
+						`${ key }:${ snapshot.missing ? 'missing' : '' }:${
+							snapshot.empty ? 1 : 0
+						}:${ snapshot.html ?? '' }`
 				)
 				.join( '|' ),
 		[]
