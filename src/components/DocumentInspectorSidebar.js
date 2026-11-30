@@ -500,11 +500,14 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 // "Authors". Trait headers and "Add trait" show it in place of the
 // collection's title and keep the title while it is empty, so the title is the
 // placeholder. The edit lands on the collection's record and the editor's
-// autosave writes it.
+// autosave writes it. The server trims what it saves, so while the field has
+// focus it shows what was typed: an autosave during a pause after a space
+// would otherwise drop the space before the next word.
 export function CollectionSingularNameControl( { postId, postType } ) {
 	const [ meta ] = useEntityProp( 'postType', postType, 'meta', postId );
 	const [ title ] = useEntityProp( 'postType', postType, 'title', postId );
 	const { editEntityRecord } = useDispatch( coreStore );
+	const [ typed, setTyped ] = useState( null );
 	const label = __( 'Singular name', 'cortext' );
 
 	return (
@@ -512,17 +515,19 @@ export function CollectionSingularNameControl( { postId, postType } ) {
 			<TextControl
 				label={ label }
 				hideLabelFromVision
-				value={ meta?.cortext_singular_name ?? '' }
+				value={ typed ?? meta?.cortext_singular_name ?? '' }
 				placeholder={ title }
 				help={ __(
 					'Used on each document, like “Author” for a collection called “Authors”.',
 					'cortext'
 				) }
-				onChange={ ( value ) =>
+				onChange={ ( value ) => {
+					setTyped( value );
 					editEntityRecord( 'postType', postType, postId, {
 						meta: { cortext_singular_name: value },
-					} )
-				}
+					} );
+				} }
+				onBlur={ () => setTyped( null ) }
 				__next40pxDefaultSize
 				__nextHasNoMarginBottom
 			/>

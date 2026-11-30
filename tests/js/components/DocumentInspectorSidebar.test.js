@@ -45,11 +45,12 @@ jest.mock( '@wordpress/components', () => {
 		Disabled: ( { children } ) => <>{ children }</>,
 		Notice: ( { children } ) => <>{ children }</>,
 		PanelBody: ( { children } ) => <>{ children }</>,
-		TextControl: ( { label, onChange, placeholder, value } ) => (
+		TextControl: ( { label, onBlur, onChange, placeholder, value } ) => (
 			<input
 				aria-label={ label }
 				placeholder={ placeholder }
 				value={ value }
+				onBlur={ onBlur }
 				onChange={ ( event ) => onChange( event.target.value ) }
 			/>
 		),
@@ -338,6 +339,32 @@ describe( 'CollectionSingularNameControl', () => {
 			7,
 			{ meta: { cortext_singular_name: 'Author' } }
 		);
+	} );
+} );
+
+describe( 'CollectionSingularNameControl while typing', () => {
+	it( 'keeps a trailing space the save trims until the field loses focus', () => {
+		mockEntityProps = { meta: {}, title: 'Posts' };
+		const control = (
+			<CollectionSingularNameControl
+				postId={ 7 }
+				postType="crtxt_document"
+			/>
+		);
+		const { rerender } = render( control );
+		const input = screen.getByLabelText( 'Singular name' );
+
+		fireEvent.change( input, { target: { value: 'Blog ' } } );
+		// The autosave answers with the trimmed value.
+		mockEntityProps = {
+			meta: { cortext_singular_name: 'Blog' },
+			title: 'Posts',
+		};
+		rerender( control );
+		expect( input ).toHaveValue( 'Blog ' );
+
+		fireEvent.blur( input );
+		expect( input ).toHaveValue( 'Blog' );
 	} );
 } );
 
