@@ -44,6 +44,7 @@ import { POST_TYPE } from './page-queries';
 import CortextInserterSidebar from './CortextInserterSidebar';
 import CortextLinkSuggestions from './CortextLinkSuggestions';
 import { CortextMentions } from './mention';
+import { PropertyBindingsFields } from '../blocks/property-bindings';
 import { DocumentPropertiesProvider } from './DocumentPropertiesContext';
 import DocumentPublishToggle from './DocumentPublishToggle';
 import EditorBody from './EditorBody';
@@ -553,6 +554,7 @@ export function CanvasEditor( {
 			onToggleVisible={ togglePropertiesVisible }
 		>
 			<CortextMentions />
+			<PropertyBindingsFields />
 			<DocumentActions
 				disabled={ isReadOnly }
 				isRetired={ isTrashed || isArchived }

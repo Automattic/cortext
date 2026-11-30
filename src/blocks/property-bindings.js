@@ -6,6 +6,8 @@
 import { store as blockEditorStore } from '@wordpress/block-editor';
 import { getBlockType, registerBlockBindingsSource } from '@wordpress/blocks';
 import { store as coreStore } from '@wordpress/core-data';
+import { useSelect } from '@wordpress/data';
+import { store as editorStore } from '@wordpress/editor';
 import { escapeHTML } from '@wordpress/escape-html';
 import { __ } from '@wordpress/i18n';
 
@@ -83,3 +85,14 @@ export const propertyBindingsSource = {
 };
 
 registerBlockBindingsSource( propertyBindingsSource );
+
+// Loads the open row's properties as soon as the editor opens. Core caches
+// the bindings picker's field list without watching the stores it reads, so
+// a picker opened before the fields load would stay empty.
+export function PropertyBindingsFields() {
+	useSelect( ( select ) => {
+		const postId = select( editorStore ).getCurrentPostId();
+		return postId ? selectRowPropertyFields( select, postId ) : null;
+	}, [] );
+	return null;
+}
