@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { getSettings, setSettings } from '@wordpress/date';
 
 import {
 	dateOnlyValue,
@@ -260,6 +261,78 @@ describe( 'formatDisplay', () => {
 			expect( formatDateValue( 'nope', 'datetime', null ) ).toBe(
 				'nope'
 			);
+			// moment warns once when it falls back to `Date` parsing.
+			expect( console ).toHaveWarned();
+		} );
+
+		describe( 'in the site time zone', () => {
+			const defaultSettings = getSettings();
+			const format = { style: 'eu', hour12: false };
+
+			function setTimezone( timezone ) {
+				setSettings( {
+					...defaultSettings,
+					timezone: { ...defaultSettings.timezone, ...timezone },
+				} );
+			}
+
+			afterEach( () => setSettings( defaultSettings ) );
+
+			it( 'shows a UTC moment on the site clock', () => {
+				setTimezone( { string: 'Europe/Madrid', offset: 2 } );
+				expect(
+					formatDateValue(
+						'2026-06-02T09:00:00+00:00',
+						'datetime',
+						format
+					)
+				).toBe( '02/06/2026, 11:00' );
+				expect(
+					formatDateValue(
+						'2026-01-15T10:00:00+00:00',
+						'datetime',
+						format
+					)
+				).toBe( '15/01/2026, 11:00' );
+			} );
+
+			it( 'reads a time without an offset on the site clock', () => {
+				setTimezone( { string: 'Europe/Madrid', offset: 2 } );
+				expect(
+					formatDateValue( '2026-06-02T11:00:00', 'datetime', format )
+				).toBe( '02/06/2026, 11:00' );
+			} );
+
+			it( 'uses the site day when the time is hidden', () => {
+				setTimezone( { string: 'Europe/Madrid', offset: 2 } );
+				expect(
+					formatDateValue( '2026-06-01T23:30:00+00:00', 'datetime', {
+						style: 'eu',
+						time: false,
+					} )
+				).toBe( '02/06/2026' );
+			} );
+
+			it( 'handles sites set to a plain UTC offset', () => {
+				setTimezone( { string: '', offset: 5.5 } );
+				expect(
+					formatDateValue(
+						'2026-06-02T09:00:00+00:00',
+						'datetime',
+						format
+					)
+				).toBe( '02/06/2026, 14:30' );
+
+				// WordPress can send the offset as a string.
+				setTimezone( { string: '', offset: '-3' } );
+				expect(
+					formatDateValue(
+						'2026-06-02T09:00:00+00:00',
+						'datetime',
+						format
+					)
+				).toBe( '02/06/2026, 06:00' );
+			} );
 		} );
 	} );
 

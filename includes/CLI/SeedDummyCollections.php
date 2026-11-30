@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\CLI\Dev\SeedImageFetcher;
 use Cortext\Documents;
+use Cortext\FieldValues\DateTimeValue;
 use Cortext\Media\CortextMedia;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
@@ -5615,6 +5616,12 @@ final class SeedDummyCollections {
 					add_post_meta( $entry_id, "field-{$field_id}", $item );
 				}
 				continue;
+			}
+
+			// Fields created in this run have no registered meta yet, so the
+			// sanitize callback that stores datetimes in UTC doesn't run.
+			if ( 'datetime' === $field_types[ $field_name ] ) {
+				$value = DateTimeValue::normalize( (string) $value ) ?? $value;
 			}
 
 			update_post_meta( $entry_id, "field-{$field_id}", $value );

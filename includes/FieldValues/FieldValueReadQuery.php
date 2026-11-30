@@ -479,7 +479,7 @@ final class FieldValueReadQuery {
 
 	private function date_filter_predicate( string $type, string $operator, mixed $value ): ?array {
 		if ( in_array( $operator, array( 'is', 'on' ), true ) ) {
-			$range = $this->date_day_range( $value );
+			$range = $this->date_day_range( $value, $type );
 			if ( null === $range ) {
 				return null;
 			}
@@ -825,13 +825,11 @@ final class FieldValueReadQuery {
 		if ( null === $text ) {
 			return null;
 		}
-		$timestamp = strtotime( $text );
-		if ( false === $timestamp ) {
-			return null;
+		if ( 'datetime' === $type ) {
+			return DateTimeValue::moment( $text )?->format( 'Y-m-d H:i:s' );
 		}
-		return 'date' === $type
-			? gmdate( 'Y-m-d 00:00:00', $timestamp )
-			: gmdate( 'Y-m-d H:i:s', $timestamp );
+		$timestamp = strtotime( $text );
+		return false === $timestamp ? null : gmdate( 'Y-m-d 00:00:00', $timestamp );
 	}
 
 	private function date_range( mixed $value, string $type ): ?array {
@@ -846,10 +844,25 @@ final class FieldValueReadQuery {
 		return $start <= $end ? array( $start, $end ) : array( $end, $start );
 	}
 
-	private function date_day_range( mixed $value ): ?array {
+	/**
+	 * Returns the stored `value_date` bounds of one day: a calendar day for
+	 * `date` fields, the site's day for `datetime` fields.
+	 *
+	 * @param mixed  $value Filter value.
+	 * @param string $type  Field type.
+	 * @return array{0:string,1:string}|null
+	 */
+	private function date_day_range( mixed $value, string $type ): ?array {
 		$text = $this->string_value( $value );
 		if ( null === $text ) {
 			return null;
+		}
+		if ( 'datetime' === $type ) {
+			$bounds = DateTimeValue::site_day_bounds( $text );
+			return null === $bounds ? null : array(
+				$bounds[0]->format( 'Y-m-d H:i:s' ),
+				$bounds[1]->format( 'Y-m-d H:i:s' ),
+			);
 		}
 		if ( preg_match( '/^(\d{4}-\d{2}-\d{2})/', $text, $matches ) ) {
 			$day = $matches[1];

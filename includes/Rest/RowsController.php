@@ -22,6 +22,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Documents;
 use Cortext\Fields\FieldDefaults;
 use Cortext\Fields\FieldTypeConverter;
+use Cortext\FieldValues\DateTimeValue;
 use Cortext\FieldValues\FieldValueReadQuery;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\Document;
@@ -2049,13 +2050,11 @@ final class RowsController {
 			if ( '' === $text ) {
 				return '';
 			}
-			$timestamp = strtotime( $text );
-			if ( false === $timestamp ) {
-				return '';
+			if ( 'datetime' === $field_type ) {
+				return DateTimeValue::normalize( $text ) ?? '';
 			}
-			return 'date' === $field_type
-				? gmdate( 'Y-m-d', $timestamp )
-				: gmdate( DATE_RFC3339, $timestamp );
+			$timestamp = strtotime( $text );
+			return false === $timestamp ? '' : gmdate( 'Y-m-d', $timestamp );
 		}
 
 		if ( 'checkbox' === $field_type ) {
