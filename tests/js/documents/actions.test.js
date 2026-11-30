@@ -26,6 +26,7 @@ import {
 	archiveDocument,
 	createDocument,
 	emptyTrash,
+	freezeDocument,
 	moveDocument,
 	renameDocument,
 	restoreDocument,
@@ -33,6 +34,7 @@ import {
 	trashDocument,
 	unarchiveDocument,
 	unarchiveDocuments,
+	unfreezeDocument,
 	useCreateCollectionDocument,
 	useCreateDocument,
 } from '../../../src/documents/actions';
@@ -83,6 +85,52 @@ function expectLifecycleInvalidations( ctx ) {
 		expect( lifecycleCalls[ index ] ).toEqual( [ selector, args ] );
 	} );
 }
+
+describe( 'freezeDocument and unfreezeDocument', () => {
+	function lockingCtx( calls ) {
+		return makeCtx( {
+			lockEditors: jest.fn( () => () => calls.push( 'unlock' ) ),
+			flushActiveEditor: jest.fn().mockResolvedValue( true ),
+			receiveEntityRecords: jest.fn( () => calls.push( 'receive' ) ),
+		} );
+	}
+
+	it.each( [
+		[ 'cortext/lock-document', freezeDocument ],
+		[ 'cortext/unlock-document', unfreezeDocument ],
+	] )(
+		'runs %s and applies the record before the editors unlock',
+		async ( ability, action ) => {
+			const calls = [];
+			const ctx = lockingCtx( calls );
+			const post = { id: 9, cortext_frozen: true };
+			mockAbility( { id: 9 }, post );
+
+			await action( { id: 9 }, ctx );
+
+			expect( runAbility ).toHaveBeenCalledWith( ability, { id: 9 } );
+			expectRecordFetched( 9 );
+			expect( ctx.receiveEntityRecords ).toHaveBeenCalledWith(
+				'postType',
+				DOCUMENT_POST_TYPE,
+				[ post ]
+			);
+			expect( calls ).toEqual( [ 'receive', 'unlock' ] );
+		}
+	);
+
+	it( 'skips the ability when the open editor could not save', async () => {
+		const calls = [];
+		const ctx = lockingCtx( calls );
+		ctx.flushActiveEditor.mockResolvedValue( false );
+
+		await expect( freezeDocument( { id: 9 }, ctx ) ).resolves.toBeNull();
+
+		expect( runAbility ).not.toHaveBeenCalled();
+		expect( ctx.createErrorNotice ).toHaveBeenCalled();
+		expect( calls ).toEqual( [ 'unlock' ] );
+	} );
+} );
 
 describe( 'createDocument', () => {
 	it( 'creates through the ability and returns the full record', async () => {

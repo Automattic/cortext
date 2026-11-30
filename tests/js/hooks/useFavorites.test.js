@@ -6,6 +6,7 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 } ) );
 
 import apiFetch from '@wordpress/api-fetch';
+import { runAbility } from '../../../src/abilities/runAbility';
 import {
 	FavoritesProvider,
 	useFavorites,
@@ -45,6 +46,53 @@ describe( 'useFavorites', () => {
 		expect( result.current.favorites ).toEqual( [
 			{ id: 7, path: 'page/notes-7' },
 		] );
+	} );
+
+	it( 'shows a toggled favorite before saving it through its ability', async () => {
+		apiFetch.mockResolvedValueOnce( { favorites: [ { id: 1 } ] } );
+		const save = deferred();
+		runAbility.mockReturnValueOnce( save.promise );
+
+		const { result } = renderHook( () => useFavorites(), { wrapper } );
+		await waitFor( () => {
+			expect( result.current.isResolving ).toBe( false );
+		} );
+
+		let added;
+		act( () => {
+			added = result.current.toggleFavorite( 2 );
+		} );
+		await waitFor( () => {
+			expect( result.current.favorites ).toEqual( [
+				{ id: 1 },
+				{ id: 2 },
+			] );
+		} );
+		expect( runAbility ).toHaveBeenCalledWith(
+			'cortext/favorite-document',
+			{ id: 2 }
+		);
+
+		await act( async () => {
+			save.resolve( {
+				favorites: [ { id: 1 }, { id: 2, path: 'notes-2' } ],
+			} );
+			await added;
+		} );
+		expect( result.current.favorites ).toEqual( [
+			{ id: 1 },
+			{ id: 2, path: 'notes-2' },
+		] );
+
+		runAbility.mockResolvedValueOnce( { favorites: [ { id: 1 } ] } );
+		await act( () => result.current.toggleFavorite( 2 ) );
+
+		expect( runAbility ).toHaveBeenLastCalledWith(
+			'cortext/unfavorite-document',
+			{ id: 2 }
+		);
+		expect( result.current.favorites ).toEqual( [ { id: 1 } ] );
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'waits for the first load before writing updater results', async () => {
