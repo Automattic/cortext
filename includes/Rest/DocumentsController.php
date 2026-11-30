@@ -22,6 +22,7 @@ use Cortext\Documents;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\TrashCascade;
 use Cortext\Relations;
@@ -533,8 +534,8 @@ final class DocumentsController {
 
 	/**
 	 * PUT /documents/<id>/traits: replaces a document's collection memberships
-	 * with `collection_ids`. Rejects an empty set so the UI cannot strip the last
-	 * membership in v1.
+	 * with `collection_ids`. A page in the tree can send an empty set to drop
+	 * every trait; a row is refused one, since it lives only in collections.
 	 *
 	 * After the write it reconciles derived state for the collections that
 	 * actually changed:
@@ -571,23 +572,10 @@ final class DocumentsController {
 			)
 			: array();
 
-		if ( count( $collection_ids ) === 0 ) {
-			return Documents::membership_empty_error();
-		}
-
-		// Only rows change memberships here. A page that gained a trait would
-		// stay in the tree, but the collection cascades and the client still
-		// treat every document carrying a trait as a row.
-		$before = $this->documents->membership_ids( $id );
-		if ( count( $before ) === 0 ) {
-			return new WP_Error(
-				'cortext_membership_unsupported',
-				__( 'Only rows can change collection memberships.', 'cortext' ),
-				array( 'status' => 400 )
-			);
-		}
-
-		$allowed = $this->authorize_membership_changes( $before, $collection_ids );
+		// A page in the tree keeps its place with or without traits, so it can
+		// drop them all. A row lives only in its collections and keeps a live one.
+		$before  = $this->documents->membership_ids( $id );
+		$allowed = $this->authorize_membership_changes( $before, $collection_ids, ! DocumentPlacement::is_in_tree( $id ) );
 		if ( $allowed instanceof WP_Error ) {
 			return $allowed;
 		}
@@ -611,9 +599,11 @@ final class DocumentsController {
 	 *
 	 * @param int[] $before         Current collection ids.
 	 * @param int[] $collection_ids Requested collection ids.
+	 * @param bool  $requires_live  Whether the document needs a live collection
+	 *                              to stay addressable, as a row does.
 	 * @return true|WP_Error
 	 */
-	private function authorize_membership_changes( array $before, array $collection_ids ): bool|WP_Error {
+	private function authorize_membership_changes( array $before, array $collection_ids, bool $requires_live ): bool|WP_Error {
 		$has_live_membership = false;
 		foreach ( $collection_ids as $collection_id ) {
 			$collection = get_post( $collection_id );
@@ -656,7 +646,7 @@ final class DocumentsController {
 		// A membership kept in an archived or trashed collection is not enough to
 		// keep a live row addressable. Require at least one collection that can
 		// actually surface the row before changing any taxonomy relationships.
-		if ( ! $has_live_membership ) {
+		if ( $requires_live && ! $has_live_membership ) {
 			return Documents::membership_empty_error();
 		}
 
