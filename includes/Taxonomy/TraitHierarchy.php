@@ -79,6 +79,24 @@ final class TraitHierarchy {
 	}
 
 	/**
+	 * The traits a document carries that bring the given one along: those that
+	 * are directly a kind of it. Empty when the document holds the trait in
+	 * its own right.
+	 *
+	 * @param int   $collection_id  Collection document id.
+	 * @param int[] $collection_ids Collections the document belongs to.
+	 * @return int[]
+	 */
+	public static function implied_by( int $collection_id, array $collection_ids ): array {
+		return array_values(
+			array_filter(
+				$collection_ids,
+				static fn( int $carried_id ): bool => in_array( $collection_id, self::parents( $carried_id ), true )
+			)
+		);
+	}
+
+	/**
 	 * Orders the traits a document carries from most specific to most
 	 * general: a trait goes after every carried trait that is a kind of it.
 	 * Traits that no other carried trait is a kind of come first, in the order

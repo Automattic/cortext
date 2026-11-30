@@ -730,14 +730,16 @@ final class Documents {
 	}
 
 	/**
-	 * Formatted `{id,title,path,icon,active,readable}` summaries for every
-	 * collection a document belongs to. The traits REST endpoint and the
+	 * Formatted `{id,title,path,icon,active,readable,implied_by}` summaries for
+	 * every collection a document belongs to. The traits REST endpoint and the
 	 * membership chips render this. `active` is false for memberships whose
 	 * collection is archived or in the trash: those stay in the set so restore
 	 * keeps working, but a row that lives elsewhere does not show or write
 	 * their fields. A collection the current user cannot read is listed with
 	 * its id and flags only (`readable` false), so a write can keep the
-	 * membership without learning what the collection is.
+	 * membership without learning what the collection is. `implied_by` lists
+	 * the document's collections that are a kind of this one, which is why it
+	 * can't be removed on its own.
 	 *
 	 * @param int $document_id Document id.
 	 * @return array<int,array<string,mixed>>
@@ -747,18 +749,24 @@ final class Documents {
 		if ( ! $post instanceof WP_Post || Document::POST_TYPE !== $post->post_type ) {
 			return array();
 		}
+		$collections    = $this->find_traits_for_document( $post );
+		$collection_ids = array_map(
+			static fn( WP_Post $collection ): int => (int) $collection->ID,
+			$collections
+		);
 		return array_map(
-			function ( WP_Post $collection ): array {
+			function ( WP_Post $collection ) use ( $collection_ids ): array {
 				$readable = current_user_can( 'read_post', $collection->ID );
 				$summary  = $readable
 					? $this->format_collection_summary( $collection )
 					: array( 'id' => (int) $collection->ID );
 
-				$summary['active']   = self::is_live_status( $collection->post_status );
-				$summary['readable'] = $readable;
+				$summary['active']     = self::is_live_status( $collection->post_status );
+				$summary['readable']   = $readable;
+				$summary['implied_by'] = TraitHierarchy::implied_by( (int) $collection->ID, $collection_ids );
 				return $summary;
 			},
-			$this->find_traits_for_document( $post )
+			$collections
 		);
 	}
 
