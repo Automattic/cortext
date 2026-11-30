@@ -18,6 +18,7 @@ use Cortext\Media\CortextMedia;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Relations;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -5541,6 +5542,7 @@ final class SeedDummyCollections {
 					);
 				}
 				list( $has_icon, $has_cover ) = $this->apply_missing_row_identity( $existing_entry_id, $spec['slug'], $entry_title );
+				DocumentPlacement::place_outside_tree( $existing_entry_id );
 				$this->update_entry_content( $existing_entry_id, $entry_content, $has_icon, $has_cover );
 				$this->archive_seeded_descendant_if_needed(
 					$existing_entry_id,
@@ -5572,6 +5574,7 @@ final class SeedDummyCollections {
 			$trait_term_id = Relations::trait_term_id_for_collection( (int) $collection_id );
 			if ( $trait_term_id > 0 ) {
 				wp_set_object_terms( (int) $entry_id, array( $trait_term_id ), TraitTaxonomy::TAXONOMY );
+				DocumentPlacement::place_outside_tree( (int) $entry_id );
 			}
 
 			update_post_meta( (int) $entry_id, '_cortext_seed_entry_content_version', self::ENTRY_CONTENT_VERSION );

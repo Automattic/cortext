@@ -30,6 +30,7 @@ use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
@@ -75,6 +76,7 @@ final class Plugin {
 
 		( new DocumentWriteGuard() )->register();
 		( new DocumentFreeze() )->register();
+		( new DocumentPlacement() )->register();
 
 		$archive_cascade = new ArchiveCascade();
 		$archive_cascade->register();

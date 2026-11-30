@@ -14,6 +14,7 @@ use Cortext\Documents;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Taxonomy\TraitTaxonomy;
 use ReflectionMethod;
@@ -111,6 +112,7 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		);
 		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $collection_id ) );
 		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $row_id ) );
+		$this->assertFalse( DocumentPlacement::is_in_tree( $row_id ) );
 	}
 
 	public function test_seed_page_tree_writes_icon_and_cover_blocks_with_their_meta(): void {

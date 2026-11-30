@@ -5,9 +5,9 @@
  * Every editable document is a `crtxt_document` post. The "kind" labels
  * (`page`, `collection`, `row`) are UI copy derived from state at display
  * time, not part of the wire shape:
- *   - `cortext_fields` meta -> collection (schema-bearing).
- *   - `crtxt_trait` term    -> row (collection member).
- *   - neither               -> page.
+ *   - mirror term                -> collection (schema-bearing).
+ *   - outside the page tree      -> row (lives only in its collections).
+ *   - otherwise                  -> page, with or without traits.
  *
  * Callers outside this class should call `format_document` / `format_target`
  * instead of branching on the underlying meta or taxonomy themselves.
@@ -28,6 +28,7 @@ use Cortext\Fields\FieldTypeRegistry;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\TrashCascade;
 use Cortext\Rest\RowsFilterQuery;
 use Cortext\Taxonomy\TraitHierarchy;
@@ -103,8 +104,9 @@ final class Documents {
 	 * payload, never declared:
 	 *   - `fields` present -> writes the `cortext_fields` schema
 	 *                          (collection in UI terms).
-	 *   - `trait`  present -> assigns the `crtxt_trait` mirror term
-	 *                          (row, i.e. member of that trait/collection).
+	 *   - `trait`  present -> assigns the `crtxt_trait` mirror term. On
+	 *                          create, the document is a row: it lives
+	 *                          outside the page tree and takes no parent.
 	 *   - neither          -> page.
 	 *
 	 * The same call shape covers create (no `id`) and update (with `id`).
@@ -120,7 +122,8 @@ final class Documents {
 	 *                               cortext_fields meta rows.
 	 *   - trait   (int|null)        Owning collection/trait document id.
 	 *                               Sets the mirror term; pass 0/null to
-	 *                               remove membership.
+	 *                               remove membership (not allowed for a
+	 *                               row, which keeps at least one).
 	 *   - meta    (array)           Extra meta_input merged in
 	 *                               (`field-<id>` values, breadcrumbs,
 	 *                               `cortext_document_icon`, ...).
@@ -131,6 +134,17 @@ final class Documents {
 	 */
 	public function save( array $payload ): int|WP_Error {
 		$is_update = isset( $payload['id'] ) && (int) $payload['id'] > 0;
+		$has_trait = array_key_exists( 'trait', $payload ) && (int) $payload['trait'] > 0;
+		$is_row    = $is_update
+			? ! DocumentPlacement::is_in_tree( (int) $payload['id'] )
+			: $has_trait;
+
+		if ( $is_row && (int) ( $payload['parent'] ?? 0 ) > 0 ) {
+			return DocumentPlacement::parent_error();
+		}
+		if ( $is_row && $is_update && array_key_exists( 'trait', $payload ) && ! $has_trait ) {
+			return self::membership_empty_error();
+		}
 
 		$postarr = array( 'post_type' => Document::POST_TYPE );
 
@@ -204,6 +218,9 @@ final class Documents {
 			$set      = $this->change_memberships( $document_id, $trait_id > 0 ? array( $trait_id ) : array() );
 			if ( $set instanceof WP_Error ) {
 				return $set;
+			}
+			if ( $trait_id > 0 && ! $is_update ) {
+				DocumentPlacement::place_outside_tree( $document_id );
 			}
 		}
 
@@ -557,6 +574,17 @@ final class Documents {
 	}
 
 	/**
+	 * A row lives only in its collections, so it can't be left without one.
+	 */
+	public static function membership_empty_error(): WP_Error {
+		return new WP_Error(
+			'cortext_membership_empty',
+			__( 'A row must belong to at least one active collection.', 'cortext' ),
+			array( 'status' => 400 )
+		);
+	}
+
+	/**
 	 * Derives the document kind label from state for internal branching.
 	 * Returns null when the post does not opt into the `cortext-document`
 	 * trait. Not part of the wire shape; consumers derive UI copy from the
@@ -571,7 +599,7 @@ final class Documents {
 		if ( Document::is_collection_post( $post ) ) {
 			return self::KIND_COLLECTION;
 		}
-		if ( self::has_trait_term( $post ) ) {
+		if ( ! DocumentPlacement::is_in_tree( (int) $post->ID ) ) {
 			return self::KIND_ROW;
 		}
 		return self::KIND_PAGE;
@@ -586,23 +614,6 @@ final class Documents {
 	private function path_for( WP_Post $post ): string {
 		$slug = trim( (string) $post->post_name );
 		return '' === $slug ? (string) $post->ID : "{$slug}-{$post->ID}";
-	}
-
-	/**
-	 * Whether the document carries at least one `crtxt_trait` term.
-	 *
-	 * @param WP_Post $post Document post.
-	 */
-	private static function has_trait_term( WP_Post $post ): bool {
-		if ( Document::POST_TYPE !== $post->post_type ) {
-			return false;
-		}
-		$terms = wp_get_object_terms(
-			(int) $post->ID,
-			TraitTaxonomy::TAXONOMY,
-			array( 'fields' => 'ids' )
-		);
-		return is_array( $terms ) && count( $terms ) > 0;
 	}
 
 	/**
@@ -860,8 +871,8 @@ final class Documents {
 	 * collection (resolve a mirror term); unknown or non-collection ids abort the
 	 * whole write. Deduplicates and writes the full term set in one call, so the
 	 * manual-order append hook only fires for genuinely new memberships. An empty
-	 * set removes every membership (the document becomes a page); callers that
-	 * must keep at least one membership guard before calling this.
+	 * set removes every membership, which only a document in the page tree can
+	 * do: a row keeps at least one.
 	 *
 	 * The document also joins every collection the given ones are a kind of
 	 * (see `TraitHierarchy`), whatever state that collection is in: a
@@ -912,6 +923,10 @@ final class Documents {
 				);
 			}
 			$term_ids[] = $term_id;
+		}
+
+		if ( count( $term_ids ) === 0 && ! DocumentPlacement::is_in_tree( $document_id ) ) {
+			return self::membership_empty_error();
 		}
 
 		$set = wp_set_object_terms( $document_id, $term_ids, TraitTaxonomy::TAXONOMY, false );

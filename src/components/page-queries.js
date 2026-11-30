@@ -1,8 +1,8 @@
 /**
  * Shared query constants for the sidebar document tree. Pages, collections, and
  * rows all live in the unified `crtxt_document` post type. The workspace tree
- * shows everything that is not a row (pages and collections), so the active
- * query excludes only rows via `cortext_no_trait`. Page vs collection is
+ * shows every document that lives in it (pages and collections), so the active
+ * query excludes only rows via `cortext_in_tree`. Page vs collection is
  * derived per-record from whether the document defines a trait
  * (`cortext_defines_trait`), so one query feeds the whole tree. The same query
  * objects are passed to `invalidateResolution` after lifecycle actions so the
@@ -22,7 +22,7 @@ export const ACTIVE_PAGES_QUERY = {
 	per_page: 100,
 	status: [ 'draft', 'private', 'publish' ],
 	context: 'edit',
-	cortext_no_trait: 1,
+	cortext_in_tree: 1,
 	_fields: ACTIVE_PAGES_FIELDS.join( ',' ),
 };
 
@@ -30,7 +30,7 @@ export const TRASHED_PAGES_QUERY = {
 	per_page: 100,
 	status: 'trash',
 	context: 'edit',
-	cortext_no_trait: 1,
+	cortext_in_tree: 1,
 	cortext_no_collections: 1,
 };
 
@@ -44,7 +44,7 @@ export const HOME_FALLBACK_QUERY = {
 	per_page: 1,
 	status: [ 'draft', 'private', 'publish' ],
 	context: 'edit',
-	cortext_no_trait: 1,
+	cortext_in_tree: 1,
 	cortext_tree_order: 1,
 	orderby: 'menu_order',
 	order: 'asc',

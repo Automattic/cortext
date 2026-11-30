@@ -11,6 +11,7 @@ namespace Cortext\Tests;
 
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
 use Cortext\Rest\DocumentsController;
@@ -677,6 +678,7 @@ final class Test_Rest_Rows_Reorder extends BaseTestCase {
 		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
 		if ( $term_id > 0 ) {
 			wp_set_object_terms( $id, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
+			DocumentPlacement::place_outside_tree( $id );
 		}
 		return $id;
 	}

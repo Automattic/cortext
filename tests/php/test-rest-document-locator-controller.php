@@ -11,6 +11,7 @@ namespace Cortext\Tests;
 
 use Cortext\Documents;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\Rest\DocumentLocatorController;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
@@ -211,6 +212,7 @@ final class Test_Rest_Document_Locator_Controller extends BaseTestCase {
 			TraitTaxonomy::TAXONOMY,
 			false
 		);
+		DocumentPlacement::place_outside_tree( $row_id );
 		return $row_id;
 	}
 

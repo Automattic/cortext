@@ -12,6 +12,7 @@ namespace Cortext\Tests;
 use Cortext\Documents;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Rest\FavoritesController;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -598,6 +599,7 @@ final class Test_Rest_Favorites_Controller extends BaseTestCase {
 		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
 		$this->assertGreaterThan( 0, $term_id );
 		wp_set_object_terms( $id, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
+		DocumentPlacement::place_outside_tree( $id );
 
 		return $id;
 	}

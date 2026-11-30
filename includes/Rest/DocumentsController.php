@@ -572,16 +572,12 @@ final class DocumentsController {
 			: array();
 
 		if ( count( $collection_ids ) === 0 ) {
-			return new WP_Error(
-				'cortext_membership_empty',
-				__( 'A row must belong to at least one active collection.', 'cortext' ),
-				array( 'status' => 400 )
-			);
+			return Documents::membership_empty_error();
 		}
 
-		// Only rows change memberships here. Giving a page its first collection
-		// would turn it into a row and drop it, with its child pages, out of the
-		// page tree.
+		// Only rows change memberships here. A page that gained a trait would
+		// stay in the tree, but the collection cascades and the client still
+		// treat every document carrying a trait as a row.
 		$before = $this->documents->membership_ids( $id );
 		if ( count( $before ) === 0 ) {
 			return new WP_Error(
@@ -661,11 +657,7 @@ final class DocumentsController {
 		// keep a live row addressable. Require at least one collection that can
 		// actually surface the row before changing any taxonomy relationships.
 		if ( ! $has_live_membership ) {
-			return new WP_Error(
-				'cortext_membership_empty',
-				__( 'A row must belong to at least one active collection.', 'cortext' ),
-				array( 'status' => 400 )
-			);
+			return Documents::membership_empty_error();
 		}
 
 		$changed = array_values(

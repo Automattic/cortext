@@ -19,6 +19,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Documents;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Relations;
 use Cortext\Taxonomy\TraitHierarchy;
@@ -111,6 +112,9 @@ final class DocumentDuplicator {
 			return $new_id;
 		}
 		$new_id = (int) $new_id;
+		if ( ! DocumentPlacement::is_in_tree( (int) $source->ID ) ) {
+			DocumentPlacement::place_outside_tree( $new_id );
+		}
 
 		$skipped_fields = array();
 		if ( Document::is_collection_post( $source ) ) {

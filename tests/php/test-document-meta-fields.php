@@ -11,6 +11,7 @@ namespace Cortext\Tests;
 
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Rest\DocumentMetaFields;
 use Cortext\Rest\DocumentsPostsController;
@@ -398,6 +399,7 @@ final class Test_Document_Meta_Fields extends BaseTestCase {
 	private function create_row( int $collection_id, string $title ): int {
 		$id = $this->create_document( $title );
 		wp_set_object_terms( $id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY );
+		DocumentPlacement::place_outside_tree( $id );
 		return $id;
 	}
 

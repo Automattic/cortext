@@ -13,6 +13,7 @@ use Cortext\Documents;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
 use Cortext\Taxonomy\TraitHierarchy;
@@ -1142,21 +1143,102 @@ final class Test_Documents extends BaseTestCase {
 		unset( $first_field );
 	}
 
-	public function test_save_removes_trait_membership_when_trait_zero(): void {
+	public function test_save_removes_a_tree_pages_trait_when_trait_zero(): void {
 		$collection_id = $this->create_collection( 'books', 'Books' );
-		$row_id        = $this->create_row( $collection_id, 'Stays as row' );
+		$page_id       = $this->documents->save( array( 'title' => 'Reading list' ) );
+		wp_set_object_terms( $page_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY );
 
 		$this->documents->save(
 			array(
-				'id'    => $row_id,
+				'id'    => $page_id,
 				'trait' => 0,
 			)
 		);
 
+		$this->assertNull( ( new Documents() )->find_trait_for_document( get_post( $page_id ) ) );
+		$this->assertTrue( DocumentPlacement::is_in_tree( $page_id ) );
+	}
+
+	public function test_save_keeps_a_rows_last_trait_when_trait_zero(): void {
+		$collection_id = $this->create_collection( 'books', 'Books' );
+		$row_id        = $this->create_row( $collection_id, 'Stays as row' );
+
+		$result = $this->documents->save(
+			array(
+				'id'    => $row_id,
+				'title' => 'Renamed',
+				'trait' => 0,
+			)
+		);
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_membership_empty', $result->get_error_code() );
+		$this->assertSame( 'Stays as row', get_post( $row_id )->post_title );
 		// Fresh service avoids the `trait_cache` populated during the row
 		// creation path; we want the assertion to read live taxonomy state.
-		$fresh = new Documents();
-		$this->assertNull( $fresh->find_trait_for_document( get_post( $row_id ) ) );
+		$this->assertSame( $collection_id, ( new Documents() )->find_trait_for_document( get_post( $row_id ) )->ID );
+	}
+
+	public function test_save_creates_a_row_outside_the_tree(): void {
+		$collection_id = $this->create_collection( 'books', 'Books' );
+
+		$row_id = $this->documents->save(
+			array(
+				'title' => 'Dune',
+				'trait' => $collection_id,
+			)
+		);
+
+		$this->assertFalse( DocumentPlacement::is_in_tree( $row_id ) );
+		$this->assertSame( Documents::KIND_ROW, Documents::kind_for_document( get_post( $row_id ) ) );
+	}
+
+	public function test_save_refuses_a_parent_for_a_row(): void {
+		$collection_id = $this->create_collection( 'books', 'Books' );
+		$page_id       = $this->documents->save( array( 'title' => 'Shelf' ) );
+		$row_id        = $this->create_row( $collection_id, 'Dune' );
+
+		$created = $this->documents->save(
+			array(
+				'title'  => 'Emma',
+				'trait'  => $collection_id,
+				'parent' => $page_id,
+			)
+		);
+		$moved   = $this->documents->save(
+			array(
+				'id'     => $row_id,
+				'parent' => $page_id,
+			)
+		);
+
+		$this->assertSame( 'cortext_parent_outside_tree', $created->get_error_code() );
+		$this->assertSame( 'cortext_parent_outside_tree', $moved->get_error_code() );
+		$this->assertSame( 0, get_post( $row_id )->post_parent );
+	}
+
+	public function test_kind_follows_the_place_not_the_traits(): void {
+		$collection_id = $this->create_collection( 'books', 'Books' );
+		$page_id       = $this->documents->save( array( 'title' => 'Reading list' ) );
+		wp_set_object_terms( $page_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY );
+
+		$this->assertSame( Documents::KIND_PAGE, Documents::kind_for_document( get_post( $page_id ) ) );
+		$this->assertSame( Documents::KIND_COLLECTION, Documents::kind_for_document( get_post( $collection_id ) ) );
+	}
+
+	public function test_set_memberships_keeps_a_rows_last_trait(): void {
+		$collection_id = $this->create_collection( 'books', 'Books' );
+		$row_id        = $this->create_row( $collection_id, 'Dune' );
+		$page_id       = $this->documents->save( array( 'title' => 'Reading list' ) );
+		wp_set_object_terms( $page_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY );
+
+		$row_result  = $this->documents->set_memberships( $row_id, array() );
+		$page_result = $this->documents->set_memberships( $page_id, array() );
+
+		$this->assertSame( 'cortext_membership_empty', $row_result->get_error_code() );
+		$this->assertSame( array( $collection_id ), $this->documents->membership_ids( $row_id ) );
+		$this->assertSame( array(), $page_result );
+		$this->assertSame( array(), $this->documents->membership_ids( $page_id ) );
 	}
 
 	private function create_user( string $role ): int {
@@ -1230,6 +1312,7 @@ final class Test_Documents extends BaseTestCase {
 		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
 		$this->assertGreaterThan( 0, $term_id );
 		wp_set_object_terms( (int) $id, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
+		DocumentPlacement::place_outside_tree( (int) $id );
 
 		return (int) $id;
 	}
