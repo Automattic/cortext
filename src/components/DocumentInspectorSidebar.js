@@ -522,6 +522,7 @@ export function PageActionsPanel( { postId } ) {
 	const {
 		favorites,
 		setFavorites,
+		toggleFavorite,
 		isResolving: isResolvingFavorites,
 		isUpdating: isFavoriteUpdating,
 	} = useFavorites();
@@ -536,20 +537,13 @@ export function PageActionsPanel( { postId } ) {
 	const togglePageFavorite = useCallback( async () => {
 		setError( null );
 		try {
-			await setFavorites( ( current ) => {
-				const nextIsFavorite = current.some(
-					( favorite ) => favorite.id === postId
-				);
-				return nextIsFavorite
-					? current.filter( ( favorite ) => favorite.id !== postId )
-					: [ ...current, { id: postId } ];
-			} );
+			await toggleFavorite( postId );
 		} catch ( err ) {
 			setError(
 				err?.message ?? __( "Couldn't update favorites.", 'cortext' )
 			);
 		}
-	}, [ postId, setFavorites ] );
+	}, [ postId, toggleFavorite ] );
 
 	const setAsHome = useCallback( async () => {
 		if ( isHome ) {

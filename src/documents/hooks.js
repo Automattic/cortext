@@ -263,7 +263,8 @@ export function useDocumentRecord( record ) {
  *                                     toggle attempt fails or is retried.
  */
 export function useFavoriteToggle( { onError } = {} ) {
-	const { favorites, isResolving, isUpdating, setFavorites } = useFavorites();
+	const { favorites, isResolving, isUpdating, toggleFavorite } =
+		useFavorites();
 
 	const favoriteKeys = useMemo(
 		() =>
@@ -290,19 +291,9 @@ export function useFavoriteToggle( { onError } = {} ) {
 			if ( ! ident ) {
 				return;
 			}
-			const key = favoriteKey( ident );
 			onError?.( null );
 			try {
-				await setFavorites( ( current ) => {
-					const exists = current.some(
-						( favorite ) => favoriteKey( favorite ) === key
-					);
-					return exists
-						? current.filter(
-								( favorite ) => favoriteKey( favorite ) !== key
-						  )
-						: [ ...current, ident ];
-				} );
+				await toggleFavorite( ident.id );
 			} catch ( err ) {
 				onError?.(
 					err?.message ??
@@ -310,7 +301,7 @@ export function useFavoriteToggle( { onError } = {} ) {
 				);
 			}
 		},
-		[ disabled, onError, setFavorites ]
+		[ disabled, onError, toggleFavorite ]
 	);
 
 	return useMemo(
