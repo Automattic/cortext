@@ -18,6 +18,7 @@ import { dataViewsFilterByForType } from '../hooks/fieldMapping';
 import { toRecordId } from '../hooks/fieldIds';
 import CollectionFieldsContext from './collectionFieldsContextObject';
 import RollupInvalidHint from './fields/RollupInvalidHint';
+import { canEditRow } from '../documents/readOnly';
 
 export const TITLE_LABEL = __( 'Title', 'cortext' );
 const TITLE_FILTER_OPERATORS = [
@@ -47,7 +48,10 @@ const OPENING_FEEDBACK_TIMEOUT_MS = 600;
 function TitleCell( { item } ) {
 	const { enabled, icon, openRowId, requestOpenRow, showInlineOpen } =
 		useContext( OpenRowActionContext );
-	const canOpenRow = Boolean( enabled && requestOpenRow );
+	// Opening a row loads it for editing, which needs edit access.
+	const canOpenRow = Boolean(
+		enabled && requestOpenRow && canEditRow( item )
+	);
 	const isOpenRow = canOpenRow && String( item?.id ) === String( openRowId );
 	const documentIcon = item?.meta?.cortext_document_icon ?? '';
 	const [ isOpening, setIsOpening ] = useState( false );

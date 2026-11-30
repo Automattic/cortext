@@ -77,6 +77,7 @@ final class Document {
 		// so the post type and `crtxt_field` are already in place.
 		add_action( 'init', array( $this, 'register_field_meta' ), 11 );
 		add_filter( 'rest_' . self::POST_TYPE . '_query', array( $this, 'apply_trait_filters' ), 10, 2 );
+		add_filter( 'rest_' . self::POST_TYPE . '_query', array( $this, 'list_only_editable_documents' ), 10, 2 );
 		add_filter( 'rest_' . self::POST_TYPE . '_collection_params', array( $this, 'expose_trait_filter_params' ) );
 		// `cortext_trait` in a POST body creates the document as a row of the
 		// given trait, outside the page tree. Core REST has no native way to
@@ -1039,6 +1040,26 @@ final class Document {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Edit-context lists only return documents the user can open. Core lists
+	 * everything the user can read, but opening a document in edit context
+	 * needs `edit_post`, so without this an Author would see other people's
+	 * published documents and get an error opening them.
+	 *
+	 * @param array            $args    WP_Query arguments.
+	 * @param \WP_REST_Request $request Incoming REST request.
+	 * @return array
+	 */
+	public function list_only_editable_documents( array $args, \WP_REST_Request $request ): array {
+		$post_type = get_post_type_object( self::POST_TYPE );
+		if ( 'edit' !== $request['context'] || current_user_can( $post_type->cap->edit_others_posts ) ) {
+			return $args;
+		}
+
+		$args['author__in'] = array( get_current_user_id() );
+		return $args;
 	}
 
 	/**
