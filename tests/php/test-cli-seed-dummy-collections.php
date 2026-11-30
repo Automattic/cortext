@@ -325,6 +325,25 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertSame( array( $archived_id ), get_user_meta( $user_id, 'cortext_favorites', true ) );
 	}
 
+	public function test_compact_seed_leaves_out_collections_with_an_empty_list(): void {
+		$collections = $this->invoke_seeder_method(
+			'compact_collection_entries',
+			array(
+				array(
+					'slug'    => 'tracks',
+					'entries' => array( array( 'title' => 'So What' ) ),
+				),
+				array(
+					'slug'    => 'not-in-the-compact-list',
+					'entries' => array( array( 'title' => 'Kept' ) ),
+				),
+			)
+		);
+
+		$this->assertSame( array(), $collections[0]['entries'] );
+		$this->assertSame( array( array( 'title' => 'Kept' ) ), $collections[1]['entries'] );
+	}
+
 	private function invoke_seeder_method( string $name, ...$arguments ) {
 		$method = new ReflectionMethod( $this->seeder, $name );
 		$method->setAccessible( true );
