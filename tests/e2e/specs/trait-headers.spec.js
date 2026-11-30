@@ -223,4 +223,133 @@ test.describe( 'Trait headers', () => {
 			}
 		}
 	} );
+
+	test( 'names a trait by the singular name of its collection', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		const booksTitle = `E2E Books ${ suffix }`;
+		const peopleTitle = `E2E People ${ suffix }`;
+		const personName = `E2E Person ${ suffix }`;
+		let books;
+		let people;
+		let row;
+
+		try {
+			books = await createCollection(
+				requestUtils,
+				booksTitle,
+				'Author'
+			);
+			people = await createCollection(
+				requestUtils,
+				peopleTitle,
+				'Role'
+			);
+			row = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Ursula',
+					status: 'private',
+					cortext_trait: books.collection.id,
+				},
+			} );
+
+			// The collection's settings take the name, and the editor saves it.
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ people.collection.id }`
+			);
+			await waitForEditorPost( page, people.collection.id );
+			const nameField = page.getByRole( 'textbox', {
+				name: 'Name for one document',
+			} );
+			await expect( nameField ).toHaveAttribute(
+				'placeholder',
+				peopleTitle
+			);
+			await nameField.fill( personName );
+			await expect
+				.poll(
+					async () => {
+						const saved = await requestUtils.rest( {
+							path: `/wp/v2/crtxt_documents/${ people.collection.id }`,
+							params: { context: 'edit' },
+						} );
+						return saved.meta.cortext_singular_name;
+					},
+					{ timeout: 15_000 }
+				)
+				.toBe( personName );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ row.id }`
+			);
+			await waitForEditorPost( page, row.id );
+			await page.evaluate( ( key ) => {
+				window.localStorage.removeItem( key );
+			}, FOLDS_STORAGE_KEY );
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			const header = ( name ) =>
+				canvas.getByRole( 'button', {
+					name: new RegExp( `^${ name }` ),
+				} );
+
+			// A collection without a singular name keeps its title.
+			await expect( header( booksTitle ) ).toHaveAttribute(
+				'aria-expanded',
+				'true',
+				{ timeout: 15_000 }
+			);
+
+			// The picker finds the collection by its singular name and lists
+			// it under that name.
+			await canvas.getByRole( 'button', { name: 'Add trait' } ).click();
+			const search = await inEditor( page, canvas, ( root ) =>
+				root.getByPlaceholder( 'Search traits' )
+			);
+			await search.fill( personName );
+			const suggestion = await inEditor( page, canvas, ( root ) =>
+				root.locator( '.cortext-add-trait__suggestion' )
+			);
+			await expect( suggestion ).toHaveText( personName );
+			await suggestion.click();
+
+			// The new group is headed by the singular name, not the title.
+			await expect( header( personName ) ).toHaveAttribute(
+				'aria-expanded',
+				'true',
+				{ timeout: 15_000 }
+			);
+			await expect( header( peopleTitle ) ).toHaveCount( 0 );
+			await header( personName ).hover();
+			await expect(
+				canvas.getByRole( 'button', {
+					name: `Actions for ${ personName }`,
+				} )
+			).toBeVisible();
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				row && `/wp/v2/crtxt_documents/${ row.id }`
+			);
+			for ( const fixture of [ books, people ] ) {
+				await deleteIfCreated(
+					requestUtils,
+					fixture?.field &&
+						`/wp/v2/crtxt_fields/${ fixture.field.id }`
+				);
+				await deleteIfCreated(
+					requestUtils,
+					fixture?.collection &&
+						`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+				);
+			}
+		}
+	} );
 } );
