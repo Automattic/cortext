@@ -26,6 +26,7 @@ export const DOCUMENT_PEEK_KIND = {
 		adjacent: true,
 		pin: true,
 		backlinks: true,
+		visibility: true,
 		editedInfo: true,
 		frozen: true,
 	},

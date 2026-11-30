@@ -32,6 +32,7 @@ import {
 	box as archiveIcon,
 	home as homeIcon,
 	lock as lockIcon,
+	people as peopleIcon,
 	starEmpty,
 	starFilled,
 	trash,
@@ -48,6 +49,7 @@ import CanvasOwnerInspector, {
 import './DocumentInspectorSidebar.scss';
 
 import DocumentPropertiesActions from './DocumentPropertiesActions';
+import { openDocumentVisibility } from './DocumentVisibilityHost';
 import BacklinksPanel from './BacklinksPanel';
 import TraitsInspectorPanel from './TraitsInspectorPanel';
 import MediaPicker from './MediaPicker';
@@ -720,6 +722,15 @@ export function PageActionsPanel( { postId } ) {
 					isPressed={ isFrozen }
 					isBusy={ isFreezing }
 					disabled={ isFreezing || ! postId }
+					size="compact"
+				/>
+				<Button
+					className="cortext-document-inspector__action-button"
+					variant="secondary"
+					icon={ peopleIcon }
+					label={ __( 'Who can see this document?', 'cortext' ) }
+					onClick={ () => openDocumentVisibility( postId ) }
+					disabled={ ! postId }
 					size="compact"
 				/>
 				<Button

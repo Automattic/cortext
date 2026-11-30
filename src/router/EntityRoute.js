@@ -37,6 +37,7 @@ import { ARCHIVED, TRASH } from '../components/lifecycle/lifecycleStates';
 import { CanvasProgressBar } from '../components/Skeleton';
 import useDelayedFlag from '../hooks/useDelayedFlag';
 import CortextSnackbars from '../components/CortextSnackbars';
+import DocumentVisibilityHost from '../components/DocumentVisibilityHost';
 import { useSurfaceFocusIntent } from '../components/SurfaceFocusContext';
 import { useActiveEditor } from '../components/ActiveEditorContext';
 import { isSurfaceFocusOriginCurrent } from '../components/collectionSurfaceFocus';
@@ -674,6 +675,7 @@ export default function EntityRoute( { history } ) {
 				</WorkspacePane>
 			</div>
 			<CortextSnackbars />
+			<DocumentVisibilityHost />
 		</>
 	);
 }
