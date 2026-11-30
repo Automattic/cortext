@@ -33,7 +33,7 @@ export default function BookmarkEdit( { attributes, setAttributes } ) {
 	const { url } = attributes;
 	const [ isEditingURL, setIsEditingURL ] = useState( false );
 	const [ inputURL, setInputURL ] = useState( url ?? '' );
-	const [ isFetching, setIsFetching ] = useState( false );
+	const [ isRefreshing, setIsRefreshing ] = useState( false );
 	const blockProps = useBlockProps();
 
 	const fetchRichUrlData = useSelect(
@@ -50,54 +50,55 @@ export default function BookmarkEdit( { attributes, setAttributes } ) {
 	// session sets it.
 	const showForm = isEditingURL || ! url;
 	const needsDetails = !! url && ! hasBookmarkDetails( attributes );
+	const isFetching =
+		!! url && !! fetchRichUrlData && ( needsDetails || isRefreshing );
 
+	// One request at a time, for the current link: when the link changes
+	// mid-request (a new URL, undo), the old answer is dropped.
 	useEffect( () => {
-		if ( ! needsDetails || ! fetchRichUrlData ) {
+		if ( ! isFetching ) {
 			return;
 		}
 		let isCurrent = true;
-		const store = ( details ) => {
+		const finish = ( details ) => {
 			if ( ! isCurrent ) {
 				return;
 			}
-			// The details follow from the link, so they join the undo step
-			// that set it (a paste, or the URL form below).
-			__unstableMarkNextChangeAsNotPersistent();
-			setAttributes( toBookmarkAttributes( url, details ) );
-			setIsFetching( false );
+			setIsRefreshing( false );
+			if ( details ) {
+				// A first load follows from the link, so it joins the undo
+				// step that set it (a paste, or the URL form below). A
+				// refresh is its own step.
+				if ( needsDetails ) {
+					__unstableMarkNextChangeAsNotPersistent();
+				}
+				setAttributes( toBookmarkAttributes( url, details ) );
+			} else if ( needsDetails ) {
+				// Store the site name, so the card isn't requested again on
+				// every load. Refresh details can try again.
+				__unstableMarkNextChangeAsNotPersistent();
+				setAttributes( toBookmarkAttributes( url, null ) );
+			} else {
+				// A failed refresh keeps the details the card already has.
+				createErrorNotice(
+					__( "Couldn't load the link's details.", 'cortext' ),
+					{ id: 'cortext-bookmark-details-error', type: 'snackbar' }
+				);
+			}
 		};
-		setIsFetching( true );
-		fetchRichUrlData( url ).then( store, () => store( null ) );
+		fetchRichUrlData( url ).then( finish, () => finish( null ) );
 		return () => {
 			isCurrent = false;
 		};
 	}, [
+		isFetching,
 		url,
 		needsDetails,
 		fetchRichUrlData,
 		setAttributes,
+		createErrorNotice,
 		__unstableMarkNextChangeAsNotPersistent,
 	] );
-
-	// Keeps the current details until new ones arrive, so a failed retry
-	// doesn't empty a card that was fine.
-	const refresh = () => {
-		setIsFetching( true );
-		fetchRichUrlData( url )
-			.then(
-				( details ) =>
-					setAttributes( toBookmarkAttributes( url, details ) ),
-				() =>
-					createErrorNotice(
-						__( "Couldn't load the link's details.", 'cortext' ),
-						{
-							id: 'cortext-bookmark-details-error',
-							type: 'snackbar',
-						}
-					)
-			)
-			.finally( () => setIsFetching( false ) );
-	};
 
 	if ( showForm ) {
 		const onSubmit = ( event ) => {
@@ -164,7 +165,7 @@ export default function BookmarkEdit( { attributes, setAttributes } ) {
 						icon={ update }
 						label={ __( 'Refresh details', 'cortext' ) }
 						disabled={ isFetching || ! fetchRichUrlData }
-						onClick={ refresh }
+						onClick={ () => setIsRefreshing( true ) }
 					/>
 				</ToolbarGroup>
 			</BlockControls>

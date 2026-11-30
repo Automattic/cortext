@@ -37,7 +37,10 @@ async function deleteIfCreated( requestUtils, path ) {
 	}
 }
 
-async function routeLinkFixtures( page, { detailsStatus = 200 } = {} ) {
+// `detailsError` makes url-details fail with that REST error, e.g.
+// `{ status: 404, code: 'no_response' }` when the linked page refused
+// WordPress.
+async function routeLinkFixtures( page, { detailsError } = {} ) {
 	await page.route( /oembed\/1\.0\/proxy/, ( route ) =>
 		route.fulfill( {
 			status: 404,
@@ -51,12 +54,16 @@ async function routeLinkFixtures( page, { detailsStatus = 200 } = {} ) {
 	);
 	await page.route( /wp-block-editor\/v1\/url-details/, ( route ) =>
 		route.fulfill( {
-			status: detailsStatus,
+			status: detailsError?.status ?? 200,
 			contentType: 'application/json',
 			body: JSON.stringify(
-				detailsStatus === 200
-					? DETAILS
-					: { code: 'no_response', data: { status: detailsStatus } }
+				detailsError
+					? {
+							code: detailsError.code,
+							message: 'Failed',
+							data: { status: detailsError.status },
+					  }
+					: DETAILS
 			),
 		} )
 	);
@@ -236,7 +243,7 @@ test.describe( 'bookmark block', () => {
 		}
 	} );
 
-	test( 'keeps the embed when the link details do not load', async ( {
+	test( 'keeps the embed when WordPress cannot load the link details', async ( {
 		admin,
 		editor,
 		page,
@@ -258,7 +265,12 @@ test.describe( 'bookmark block', () => {
 			await openDocumentAndPasteLink(
 				{ admin, editor, page, pageUtils },
 				doc.id,
-				{ detailsStatus: 500 }
+				{
+					detailsError: {
+						status: 500,
+						code: 'internal_server_error',
+					},
+				}
 			);
 			await detailsRequest;
 
@@ -370,6 +382,124 @@ test.describe( 'bookmark block', () => {
 			await expect(
 				card.locator( '.cortext-bookmark__title' )
 			).toHaveText( DETAILS.title );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				doc && `/wp/v2/crtxt_documents/${ doc.id }`
+			);
+		}
+	} );
+
+	test( 'makes a card with the site name when the linked page refuses WordPress', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let doc;
+		try {
+			doc = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Bookmark Refused Page',
+					status: 'private',
+					content: '',
+				},
+			} );
+			await openDocumentAndPasteLink(
+				{ admin, editor, page, pageUtils },
+				doc.id,
+				{ detailsError: { status: 404, code: 'no_response' } }
+			);
+
+			await expect
+				.poll( () => readBookmarks( page ) )
+				.toEqual( [ { url: ARTICLE_URL, siteName: 'example.com' } ] );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				doc && `/wp/v2/crtxt_documents/${ doc.id }`
+			);
+		}
+	} );
+
+	test( 'drops a refresh that returns after the link changed', async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		const otherURL = 'https://other.example.com/post';
+		let doc;
+		try {
+			doc = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Bookmark Race Page',
+					status: 'private',
+					content: `<!-- wp:cortext/bookmark ${ JSON.stringify( {
+						url: ARTICLE_URL,
+						title: 'Saved title',
+						siteName: 'example.com',
+					} ) } /-->`,
+				},
+			} );
+			await openDocument( { admin, page }, doc.id );
+			// The refresh for the first link answers slowly; the new link
+			// answers at once.
+			await page.route(
+				/wp-block-editor\/v1\/url-details/,
+				async ( route ) => {
+					const isOther = route
+						.request()
+						.url()
+						.includes( encodeURIComponent( otherURL ) );
+					if ( ! isOther ) {
+						await new Promise( ( resolve ) =>
+							setTimeout( resolve, 1500 )
+						);
+					}
+					await route.fulfill( {
+						status: 200,
+						contentType: 'application/json',
+						body: JSON.stringify(
+							isOther ? { title: 'Other page' } : DETAILS
+						),
+					} );
+				}
+			);
+
+			const card = editor.canvas.locator( '.cortext-bookmark' );
+			await card.click();
+			const toolbar = page.getByRole( 'toolbar', {
+				name: 'Block tools',
+			} );
+			await toolbar
+				.getByRole( 'button', { name: 'Refresh details' } )
+				.click();
+			await toolbar.getByRole( 'button', { name: 'Edit link' } ).click();
+			const form = editor.canvas.locator(
+				'.cortext-bookmark-placeholder__form'
+			);
+			await form.getByRole( 'textbox' ).fill( otherURL );
+			await form
+				.getByRole( 'button', { name: 'Create bookmark' } )
+				.click();
+
+			await expect(
+				card.locator( '.cortext-bookmark__title' )
+			).toHaveText( 'Other page' );
+			await page.waitForTimeout( 2000 );
+			await expect
+				.poll( async () => ( await readBookmarks( page ) )[ 0 ] )
+				.toEqual( {
+					url: otherURL,
+					title: 'Other page',
+					siteName: 'other.example.com',
+				} );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,

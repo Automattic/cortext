@@ -1,6 +1,7 @@
 import {
 	canBecomeBookmark,
 	cannotEmbed,
+	isRemotePageError,
 } from '../../../src/blocks/bookmark/embedFallback';
 
 describe( 'cannotEmbed', () => {
@@ -53,5 +54,29 @@ describe( 'canBecomeBookmark', () => {
 
 	it( 'skips an embed with no URL', () => {
 		expect( canBecomeBookmark( {} ) ).toBe( false );
+	} );
+} );
+
+describe( 'isRemotePageError', () => {
+	it( 'is true when the linked page refused WordPress', () => {
+		expect( isRemotePageError( { code: 'no_response' }, true ) ).toBe(
+			true
+		);
+		expect( isRemotePageError( { code: 'no_content' }, true ) ).toBe(
+			true
+		);
+	} );
+
+	it( 'is false while the browser is offline', () => {
+		expect( isRemotePageError( { code: 'no_response' }, false ) ).toBe(
+			false
+		);
+	} );
+
+	it( 'is false for other failures', () => {
+		expect(
+			isRemotePageError( { code: 'internal_server_error' }, true )
+		).toBe( false );
+		expect( isRemotePageError( 'not a valid URL', true ) ).toBe( false );
 	} );
 } );

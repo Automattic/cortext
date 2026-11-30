@@ -5,9 +5,11 @@
 //
 // core-data stores a failed oEmbed request the same way as a link with no
 // embed, so a link that could embed looks unembeddable while offline or when
-// the proxy errors. The block only converts once the page's details load:
-// that proves the page is reachable, and the card starts out filled in. If
-// they don't load, core's placeholder stays, with its "Try again".
+// the proxy errors. The block converts once the page's details request
+// settles: on success the card starts out filled in, and when only the
+// linked page refused WordPress (bot checks often answer 403 or 429) it
+// becomes a card with just the site name. Any other failure keeps core's
+// placeholder, with its "Try again".
 import { createBlock } from '@wordpress/blocks';
 import { store as coreStore } from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
@@ -16,6 +18,23 @@ import { useEffect } from '@wordpress/element';
 import { addFilter } from '@wordpress/hooks';
 
 import { toBookmarkAttributes } from './details';
+
+// Errors url-details returns when its request to the linked page fails.
+const REMOTE_PAGE_ERRORS = [ 'no_response', 'no_content' ];
+
+/**
+ * Whether a failed details request still means the card can be made. The
+ * server also answers `no_response` when it can't reach the internet, so
+ * the browser being online is what separates a page that refused WordPress
+ * from a connection that's down.
+ *
+ * @param {*}       error    Rejection from the url-details request.
+ * @param {boolean} isOnline `navigator.onLine`.
+ * @return {boolean} True when only the linked page failed.
+ */
+export function isRemotePageError( error, isOnline ) {
+	return isOnline && REMOTE_PAGE_ERRORS.includes( error?.code );
+}
 
 /**
  * Mirrors core's `cannotEmbed` rule in the embed block's edit
@@ -77,25 +96,27 @@ function EmbedToBookmark( { clientId, url } ) {
 			return;
 		}
 		let isCurrent = true;
-		fetchRichUrlData( url ).then(
-			( details ) => {
-				if ( ! isCurrent ) {
-					return;
-				}
-				// Join the undo step that made the embed, so undo goes back to
-				// before the paste instead of to the failed embed, which would
-				// convert again.
-				__unstableMarkNextChangeAsNotPersistent();
-				replaceBlocks(
-					clientId,
-					createBlock( 'cortext/bookmark', {
-						url,
-						...toBookmarkAttributes( url, details ),
-					} )
-				);
-			},
-			() => {}
-		);
+		const convert = ( details ) => {
+			if ( ! isCurrent ) {
+				return;
+			}
+			// Join the undo step that made the embed, so undo goes back to
+			// before the paste instead of to the failed embed, which would
+			// convert again.
+			__unstableMarkNextChangeAsNotPersistent();
+			replaceBlocks(
+				clientId,
+				createBlock( 'cortext/bookmark', {
+					url,
+					...toBookmarkAttributes( url, details ),
+				} )
+			);
+		};
+		fetchRichUrlData( url ).then( convert, ( error ) => {
+			if ( isRemotePageError( error, window.navigator.onLine ) ) {
+				convert( null );
+			}
+		} );
 		return () => {
 			isCurrent = false;
 		};
