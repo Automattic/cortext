@@ -1,0 +1,51 @@
+@use "@wordpress/base-styles/colors" as *;
+
+.cortext-visibility__summary {
+	display: flex;
+	gap: 8px;
+	align-items: flex-start;
+	margin-top: 0;
+
+	svg {
+		flex: none;
+		fill: currentcolor;
+	}
+}
+
+.cortext-visibility__group {
+	margin-top: 16px;
+}
+
+.cortext-visibility__role {
+	margin: 0 0 4px;
+	font-size: 11px;
+	font-weight: 500;
+	text-transform: uppercase;
+}
+
+.cortext-visibility__people {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.cortext-visibility__person {
+	display: flex;
+	gap: 12px;
+	justify-content: space-between;
+	padding: 6px 0;
+}
+
+.cortext-visibility__tags,
+.cortext-visibility__more,
+.cortext-visibility__note {
+	color: $gray-700;
+}
+
+.cortext-visibility__more {
+	margin: 4px 0 0;
+}
+
+.cortext-visibility__note {
+	margin-bottom: 0;
+}

@@ -37,6 +37,7 @@ use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
 use Cortext\Rest\BacklinksController;
 use Cortext\Rest\DocumentLocatorController;
+use Cortext\Rest\DocumentVisibilityController;
 use Cortext\Rest\DocumentsController;
 use Cortext\Rest\ExperimentsController;
 use Cortext\Rest\FavoritesController;
@@ -96,6 +97,7 @@ final class Plugin {
 		( new FieldsController() )->register();
 		( new BacklinksController() )->register();
 		( new DocumentLocatorController() )->register();
+		( new DocumentVisibilityController() )->register();
 		( new DocumentsController( null, $trash_cascade, $archive_cascade ) )->register();
 		( new ExperimentsController() )->register();
 		( new PostLocksController() )->register();
