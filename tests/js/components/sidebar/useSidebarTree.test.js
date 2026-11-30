@@ -99,7 +99,7 @@ describe( 'buildSidebarTreeBranchPath', () => {
 		expect( url.searchParams.get( 'parent' ) ).toBe( '12' );
 		expect( url.searchParams.get( 'page' ) ).toBe( '3' );
 		expect( url.searchParams.get( 'per_page' ) ).toBe( '20' );
-		expect( url.searchParams.get( 'cortext_no_trait' ) ).toBe( '1' );
+		expect( url.searchParams.get( 'cortext_in_tree' ) ).toBe( '1' );
 		expect( url.searchParams.get( 'cortext_tree_order' ) ).toBe( '1' );
 		expect( url.searchParams.get( 'orderby' ) ).toBe( 'menu_order' );
 		expect( url.searchParams.get( '_fields' ) ).toContain(

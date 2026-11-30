@@ -4,6 +4,14 @@ Running log of significant design decisions. Newest first. Each entry captures *
 
 Desktop-specific runtime and packaging decisions live in `docs/desktop-decisions.md`.
 
+## 2026-11-30: Where a document lives is stored, not derived from its traits
+
+**Decision.** A document's place and its traits are independent. A page lives in the page tree with or without traits; a row lives only in its collections and keeps at least one trait. Rows carry a private `_cortext_outside_tree` meta, exposed read-only as `cortext_in_tree`, and the tree queries filter on it instead of on "has no trait term". A row has no parent while moving documents between the tree and collections is unsupported.
+
+**Why.** Pages need to carry traits without leaving the tree ([#445](https://github.com/Automattic/cortext/issues/445)). A top-level page and a row both have `post_parent = 0`, so once pages can carry traits nothing else tells them apart. Only rows are marked because fewer paths create them, and a missed mark shows a row in the tree instead of hiding a page.
+
+**Trade-off.** Every path that creates a row has to set the mark, and the tree query swaps a taxonomy `NOT EXISTS` for a meta `NOT EXISTS`.
+
 ## 2026-11-30: A collection can be a kind of another, and its documents carry both traits
 
 **Decision.** A collection can be a kind of another one: Authors is a kind of People. The link is `cortext_kind_of` post meta on the more specific collection. A document that gets a trait also gets the `crtxt_trait` term of every collection that trait is a kind of, so "every author is a person" is stored on the document instead of worked out when reading it. Where one collection stands for a document, the most specific one wins. There is one link per collection for now; the meta already holds several.

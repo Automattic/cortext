@@ -256,7 +256,7 @@ export function buildSidebarTreeBranchPath( parentId, page = 1 ) {
 		page: Math.max( 1, Math.floor( Number( page ) || 1 ) ),
 		per_page: SIDEBAR_TREE_PER_PAGE,
 		status: ACTIVE_STATUSES,
-		cortext_no_trait: 1,
+		cortext_in_tree: 1,
 		cortext_tree_order: 1,
 		orderby: 'menu_order',
 		order: 'asc',

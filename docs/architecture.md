@@ -8,9 +8,9 @@ The short version: Cortext keeps its data in WordPress, then adds a focused admi
 
 Cortext stores its data in WordPress posts and post meta. Pages, collections, and rows are all one post type, `crtxt_document`; a document's role comes from its state rather than from a dedicated type:
 
--   A document with no schema and no trait is a page. `post_parent` carries the workspace hierarchy.
 -   A document with a `cortext_fields` schema is a collection. It mirrors itself as a term in the `crtxt_trait` taxonomy.
--   A document carrying a collection's `crtxt_trait` term is a row of that collection.
+-   A document carrying a collection's `crtxt_trait` term belongs to that collection and shows in its table.
+-   Where a document lives is stored apart from its traits. A page lives in the page tree, where `post_parent` carries the hierarchy. A row lives only in its collections: it is marked `_cortext_outside_tree`, has no parent, and keeps at least one trait.
 -   `crtxt_field` posts hold field definitions. Row values live in row post meta (`field-<id>`), with an optional `cortext_field_values` sidecar table for indexed filters and sorts.
 
 One post type instead of a dynamic type per collection keeps per-request boot cost flat as collections grow, and it keeps every document in `wp_posts` so the block editor, revisions, REST, search, and locks keep working without special cases. The [data model](architecture/data-model.md) covers the exact keys; the [decision log](decisions.md) records why the model is shaped this way.

@@ -3,13 +3,10 @@
  * Registers the `crtxt_document` custom post type, the single CPT that holds
  * all editable Cortext content. "Page", "row", and "collection" are not
  * separate data types; they emerge from the document's state:
- *   - `cortext_fields` meta -> the document defines a schema (collection).
- *   - `crtxt_trait` term    -> the document belongs to a collection (row).
- *   - neither               -> plain page.
- *
- * Capabilities compose: a document can both define a schema and belong to a
- * parent collection. UX conventions (e.g., rows stay at the top of the page
- * tree) live in `Documents`, not in the schema.
+ *   - mirror term          -> the document defines a schema (collection).
+ *   - `crtxt_trait` terms  -> the collections the document belongs to.
+ *   - `DocumentPlacement`  -> whether it lives in the page tree. One that
+ *                             doesn't shows only as a row in its collections.
  *
  * @package Cortext
  */
@@ -57,10 +54,10 @@ final class Document {
 		add_action( 'init', array( $this, 'register_field_meta' ), 11 );
 		add_filter( 'rest_' . self::POST_TYPE . '_query', array( $this, 'apply_trait_filters' ), 10, 2 );
 		add_filter( 'rest_' . self::POST_TYPE . '_collection_params', array( $this, 'expose_trait_filter_params' ) );
-		// `cortext_trait` in a POST body promotes the new document to a row of
-		// the given trait. Core REST has no native way to express
-		// "create a document attached to this taxonomy term by post id of the
-		// trait", so this filter bridges it.
+		// `cortext_trait` in a POST body creates the document as a row of the
+		// given trait, outside the page tree. Core REST has no native way to
+		// express "create a document attached to this taxonomy term by post id
+		// of the trait", so this filter bridges it.
 		add_action( 'rest_after_insert_' . self::POST_TYPE, array( $this, 'assign_trait_from_request' ), 10, 3 );
 		// Relation meta writes need pre-validation (the desired targets must be
 		// valid rows of the related collection) and post-write reverse-pointer
@@ -137,12 +134,6 @@ final class Document {
 					'perm'                   => 'editable',
 					'update_post_meta_cache' => false,
 					'update_post_term_cache' => false,
-					'tax_query'              => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
-						array(
-							'taxonomy' => TraitTaxonomy::TAXONOMY,
-							'operator' => 'NOT EXISTS',
-						),
-					),
 				)
 			);
 			$matched_count = count( $query->posts );
@@ -536,7 +527,10 @@ final class Document {
 		if ( $trait_id < 1 ) {
 			return;
 		}
-		( new Documents() )->set_memberships( (int) $post->ID, array( $trait_id ) );
+		$set = ( new Documents() )->set_memberships( (int) $post->ID, array( $trait_id ) );
+		if ( ! $set instanceof WP_Error ) {
+			DocumentPlacement::place_outside_tree( (int) $post->ID );
+		}
 	}
 
 	/**
@@ -968,17 +962,17 @@ final class Document {
 	}
 
 	/**
-	 * Adds support for filtering documents by trait membership via the standard
-	 * WP REST endpoint. The React shell uses these to list pages
-	 * (documents without trait) and rows (documents with a specific trait) via
-	 * `useEntityRecords( 'postType', 'crtxt_document', ... )`.
+	 * Adds support for filtering documents by place and trait membership via
+	 * the standard WP REST endpoint. The React shell uses these to list the
+	 * page tree (`cortext_in_tree`) and rows (documents with a specific trait)
+	 * via `useEntityRecords( 'postType', 'crtxt_document', ... )`.
 	 *
 	 * @param array<string,mixed> $args    Query args being built for the REST request.
 	 * @param \WP_REST_Request    $request REST request.
 	 * @return array<string,mixed>
 	 */
 	public function apply_trait_filters( array $args, \WP_REST_Request $request ): array {
-		$no_trait       = $request->get_param( 'cortext_no_trait' );
+		$in_tree        = $request->get_param( 'cortext_in_tree' );
 		$with_trait     = $request->get_param( 'cortext_trait' );
 		$collections    = $request->get_param( 'cortext_collections' );
 		$no_collections = $request->get_param( 'cortext_no_collections' );
@@ -986,11 +980,8 @@ final class Document {
 
 		$tax_query = $args['tax_query'] ?? array();
 
-		if ( null !== $no_trait && '' !== (string) $no_trait && '0' !== (string) $no_trait ) {
-			$tax_query[] = array(
-				'taxonomy' => TraitTaxonomy::TAXONOMY,
-				'operator' => 'NOT EXISTS',
-			);
+		if ( null !== $in_tree && '' !== (string) $in_tree && '0' !== (string) $in_tree ) {
+			$args['meta_query'] = array_merge( $args['meta_query'] ?? array(), array( DocumentPlacement::in_tree_meta_clause() ) ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
 		}
 		if ( null !== $with_trait && '' !== (string) $with_trait ) {
 			$term_id = TraitTaxonomy::term_id_for_trait( (int) $with_trait );
@@ -1011,7 +1002,7 @@ final class Document {
 			$ids              = TraitTaxonomy::all_trait_ids();
 			$args['post__in'] = array() === $ids ? array( 0 ) : $ids;
 		}
-		// `cortext_no_trait` only excludes rows. Screens that list pages on
+		// `cortext_in_tree` only excludes rows. Screens that list pages on
 		// their own (the trash list and the published-documents screen) also
 		// exclude collections, since a collection is not a page. The sidebar
 		// document tree does not use this filter: it keeps collections and shows
@@ -1045,8 +1036,8 @@ final class Document {
 	 * @return array<string,array<string,mixed>>
 	 */
 	public function expose_trait_filter_params( array $params ): array {
-		$params['cortext_no_trait']       = array(
-			'description' => __( 'Limit to documents without a trait (excludes rows).', 'cortext' ),
+		$params['cortext_in_tree']        = array(
+			'description' => __( 'Limit to documents in the page tree (excludes rows).', 'cortext' ),
 			'type'        => 'boolean',
 		);
 		$params['cortext_no_collections'] = array(

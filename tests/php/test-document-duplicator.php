@@ -15,6 +15,7 @@ use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Relations;
 use Cortext\Taxonomy\TraitHierarchy;
@@ -179,6 +180,18 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$this->assertInstanceOf( WP_Error::class, $result );
 		$this->assertSame( 'cortext_duplicate_archived_container', $result->get_error_code() );
 		$this->assertSame( 409, $result->get_error_data()['status'] );
+	}
+
+	public function test_duplicate_keeps_the_place_of_the_source(): void {
+		$collection_id = $this->create_collection_with_fields( array() );
+		$row_id        = $this->create_row( $collection_id, 'Row' );
+		$page_id       = $this->create_page( 'Page' );
+
+		$row_copy  = $this->duplicator->duplicate( get_post( $row_id ) );
+		$page_copy = $this->duplicator->duplicate( get_post( $page_id ) );
+
+		$this->assertFalse( DocumentPlacement::is_in_tree( (int) $row_copy['document']->ID ) );
+		$this->assertTrue( DocumentPlacement::is_in_tree( (int) $page_copy['document']->ID ) );
 	}
 
 	public function test_duplicate_rejects_row_in_archived_collection(): void {
@@ -762,6 +775,7 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
 		$this->assertGreaterThan( 0, $term_id );
 		wp_set_object_terms( $id, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
+		DocumentPlacement::place_outside_tree( $id );
 		return $id;
 	}
 

@@ -12,6 +12,7 @@ namespace Cortext\Tests;
 use Cortext\Documents;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -251,19 +252,18 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertFalse( $callback( array( 'id' => $leaf ) ) );
 	}
 
-	public function test_tree_children_rest_field_does_not_count_rows(): void {
+	public function test_tree_children_rest_field_counts_children_that_carry_traits(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		( new Document() )->register_rest_fields();
 
 		$fields     = $GLOBALS['wp_rest_additional_fields'][ Document::POST_TYPE ] ?? array();
 		$callback   = $fields['cortext_has_tree_children']['get_callback'];
-		$parent     = $this->create_document();
 		$collection = $this->create_collection();
-		$row        = $this->create_document( array( 'post_parent' => $parent ) );
-		$term       = TraitTaxonomy::term_id_for_trait( $collection );
-		wp_set_object_terms( $row, array( $term ), TraitTaxonomy::TAXONOMY );
+		$parent     = $this->create_document();
+		$page       = $this->create_document( array( 'post_parent' => $parent ) );
+		wp_set_object_terms( $page, array( TraitTaxonomy::term_id_for_trait( $collection ) ), TraitTaxonomy::TAXONOMY );
 
-		$this->assertFalse( $callback( array( 'id' => $parent ) ) );
+		$this->assertTrue( $callback( array( 'id' => $parent ) ) );
 	}
 
 	public function test_sanitize_detail_layout_accepts_array_with_visible_entries(): void {
@@ -1087,17 +1087,27 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertSame( array(), Document::rest_field_meta_keys( get_post( $collection_id ) ) );
 	}
 
-	public function test_apply_trait_filters_adds_not_exists_tax_query_for_no_trait(): void {
+	public function test_apply_trait_filters_keeps_only_the_tree_for_in_tree(): void {
 		$request = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
-		$request->set_param( 'cortext_no_trait', '1' );
+		$request->set_param( 'cortext_in_tree', '1' );
 
 		$args = ( new Document() )->apply_trait_filters( array(), $request );
 
-		$this->assertArrayHasKey( 'tax_query', $args );
-		$this->assertArrayNotHasKey( 'meta_query', $args );
-		$clause = $args['tax_query'][0];
-		$this->assertSame( TraitTaxonomy::TAXONOMY, $clause['taxonomy'] );
-		$this->assertSame( 'NOT EXISTS', $clause['operator'] );
+		$this->assertArrayNotHasKey( 'tax_query', $args );
+		$this->assertSame( array( DocumentPlacement::in_tree_meta_clause() ), $args['meta_query'] );
+	}
+
+	public function test_apply_trait_filters_in_tree_keeps_existing_meta_clauses(): void {
+		$request  = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
+		$existing = array(
+			'key'   => 'cortext_seed_slug',
+			'value' => 'books',
+		);
+		$request->set_param( 'cortext_in_tree', '1' );
+
+		$args = ( new Document() )->apply_trait_filters( array( 'meta_query' => array( $existing ) ), $request ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+
+		$this->assertSame( array( $existing, DocumentPlacement::in_tree_meta_clause() ), $args['meta_query'] );
 	}
 
 	public function test_apply_trait_filters_restricts_to_trait_term(): void {
@@ -1152,7 +1162,7 @@ final class Test_Post_Type_Document extends BaseTestCase {
 	}
 
 	public function test_apply_trait_filters_excludes_collections_for_no_collections(): void {
-		// `cortext_no_trait` only drops rows. A pages-only screen (the trash
+		// `cortext_in_tree` only drops rows. A pages-only screen (the trash
 		// list, the published-documents screen) also drops collections, since a
 		// collection is not a page.
 		$collection_id = $this->create_collection();
@@ -1177,17 +1187,16 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertArrayNotHasKey( 'post__not_in', $args );
 	}
 
-	public function test_apply_trait_filters_combines_no_trait_and_no_collections_for_pages(): void {
+	public function test_apply_trait_filters_combines_in_tree_and_no_collections_for_pages(): void {
 		$collection_id = $this->create_collection();
 
 		$request = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
-		$request->set_param( 'cortext_no_trait', '1' );
+		$request->set_param( 'cortext_in_tree', '1' );
 		$request->set_param( 'cortext_no_collections', '1' );
 
 		$args = ( new Document() )->apply_trait_filters( array(), $request );
 
-		$this->assertArrayHasKey( 'tax_query', $args );
-		$this->assertSame( 'NOT EXISTS', $args['tax_query'][0]['operator'] );
+		$this->assertSame( array( DocumentPlacement::in_tree_meta_clause() ), $args['meta_query'] );
 		$this->assertArrayHasKey( 'post__not_in', $args );
 		$this->assertContains( $collection_id, $args['post__not_in'] );
 	}
@@ -1225,8 +1234,8 @@ final class Test_Post_Type_Document extends BaseTestCase {
 	public function test_expose_trait_filter_params_lists_the_filter_params(): void {
 		$params = ( new Document() )->expose_trait_filter_params( array() );
 
-		$this->assertArrayHasKey( 'cortext_no_trait', $params );
-		$this->assertSame( 'boolean', $params['cortext_no_trait']['type'] );
+		$this->assertArrayHasKey( 'cortext_in_tree', $params );
+		$this->assertSame( 'boolean', $params['cortext_in_tree']['type'] );
 
 		$this->assertArrayHasKey( 'cortext_no_collections', $params );
 		$this->assertSame( 'boolean', $params['cortext_no_collections']['type'] );
@@ -1282,6 +1291,7 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
 		$this->assertGreaterThan( 0, $term_id );
 		wp_set_object_terms( $row_id, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
+		DocumentPlacement::place_outside_tree( $row_id );
 
 		return $row_id;
 	}

@@ -147,7 +147,7 @@ describe( 'PublishedDocumentsPane', () => {
 			context: 'edit',
 		} );
 		expect( PUBLISHED_DOCUMENTS_QUERY ).not.toHaveProperty(
-			'cortext_no_trait'
+			'cortext_in_tree'
 		);
 		expect( PUBLISHED_DOCUMENTS_QUERY ).not.toHaveProperty(
 			'cortext_collections'
