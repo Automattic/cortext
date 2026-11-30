@@ -756,18 +756,102 @@ final class Documents {
 		);
 		return array_map(
 			function ( WP_Post $collection ) use ( $collection_ids ): array {
-				$readable = current_user_can( 'read_post', $collection->ID );
-				$summary  = $readable
-					? $this->format_collection_summary( $collection )
-					: array( 'id' => (int) $collection->ID );
-
-				$summary['active']     = self::is_live_status( $collection->post_status );
-				$summary['readable']   = $readable;
+				$summary               = $this->membership_summary( $collection );
 				$summary['implied_by'] = TraitHierarchy::implied_by( (int) $collection->ID, $collection_ids );
 				return $summary;
 			},
 			$collections
 		);
+	}
+
+	/**
+	 * Formatted `{id,title,path,icon,active,readable}` summaries of the
+	 * collections the given one is directly a kind of.
+	 *
+	 * @param int $collection_id Collection document id.
+	 * @return array<int,array<string,mixed>>
+	 */
+	public function get_kind_of( int $collection_id ): array {
+		return array_map(
+			fn( int $parent_id ): array => $this->membership_summary( get_post( $parent_id ) ),
+			TraitHierarchy::parents( $collection_id )
+		);
+	}
+
+	/**
+	 * Summary of a collection for the current user: its details when they can
+	 * read it, its id alone when they can't, and the `active` and `readable`
+	 * flags either way.
+	 *
+	 * @param WP_Post $collection Collection document post.
+	 * @return array<string,mixed>
+	 */
+	private function membership_summary( WP_Post $collection ): array {
+		$readable = current_user_can( 'read_post', $collection->ID );
+		$summary  = $readable
+			? $this->format_collection_summary( $collection )
+			: array( 'id' => (int) $collection->ID );
+
+		$summary['active']   = self::is_live_status( $collection->post_status );
+		$summary['readable'] = $readable;
+		return $summary;
+	}
+
+	/**
+	 * Brings a collection's documents into the collections it is a kind of.
+	 * Takes up to `$limit` documents that are still missing them, in any
+	 * status, so a trashed or archived document is already complete when it
+	 * comes back. Locked documents join too: a lock stops people from editing
+	 * a document, and this only keeps its traits in line with its collection.
+	 * The documents left are found again on the next call, so the work can
+	 * stop anywhere and pick up later. A limit of 0 only counts.
+	 *
+	 * @param int $collection_id Collection whose documents to bring along.
+	 * @param int $limit         Most documents to handle in this call.
+	 * @return int|WP_Error Documents still missing those collections.
+	 */
+	public function close_memberships( int $collection_id, int $limit ): int|WP_Error {
+		$parent_term_ids = array_map(
+			array( TraitTaxonomy::class, 'term_id_for_trait' ),
+			TraitHierarchy::parents( $collection_id )
+		);
+		if ( count( $parent_term_ids ) === 0 ) {
+			return 0;
+		}
+
+		$query = new WP_Query(
+			array(
+				'post_type'      => Document::POST_TYPE,
+				'post_status'    => array_merge( self::DEFAULT_STATUSES, array( self::STATUS_ARCHIVED, self::STATUS_TRASH ) ),
+				'fields'         => 'ids',
+				'posts_per_page' => max( 1, $limit ),
+				'orderby'        => 'ID',
+				'order'          => 'ASC',
+				'tax_query'      => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+					array(
+						'taxonomy' => TraitTaxonomy::TAXONOMY,
+						'field'    => 'term_id',
+						'terms'    => array( TraitTaxonomy::term_id_for_trait( $collection_id ) ),
+					),
+					array(
+						'taxonomy' => TraitTaxonomy::TAXONOMY,
+						'field'    => 'term_id',
+						'terms'    => $parent_term_ids,
+						'operator' => 'NOT IN',
+					),
+				),
+			)
+		);
+
+		$document_ids = array_slice( array_map( 'intval', $query->posts ), 0, $limit );
+		foreach ( $document_ids as $document_id ) {
+			$changed = $this->change_memberships( $document_id, $this->membership_ids( $document_id ) );
+			if ( $changed instanceof WP_Error ) {
+				return $changed;
+			}
+		}
+
+		return (int) $query->found_posts - count( $document_ids );
 	}
 
 	/**
