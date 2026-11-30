@@ -14,6 +14,7 @@ import {
 } from '../components/page-queries';
 import { COLLECTION_QUERY, DOCUMENT_POST_TYPE } from '../collections';
 import { computeDocumentUri } from '../router/useResolveEntity';
+import { isInTree } from '../documents/capabilities';
 import { rowSourceCollectionSearch } from '../router/rowSourceCollection';
 
 const TRAIT_TAXONOMY = 'crtxt_trait';
@@ -61,13 +62,16 @@ function collectionsOfRecord( record, lookup ) {
 	return collections;
 }
 
-// Walks one step up the breadcrumb chain. A document's parent is the first
-// live collection among its trait terms, or the first collection at all when
-// the row was retired together with them, then its `post_parent` (if any).
-// Collections, pages, and rows all use the same rule; the difference is which
-// slots are filled. `lookup` answers from the cached lists first and falls
-// back to a single-record fetch for anything past their first page.
+// Walks one step up the breadcrumb chain. A document in the page tree climbs
+// through its `post_parent`, whatever traits it carries. A row's parent is the
+// first live collection among its trait terms, or the first collection at all
+// when the row was retired together with them. `lookup` answers from the
+// cached lists first and falls back to a single-record fetch for anything past
+// their first page.
 function parentOf( record, lookup ) {
+	if ( isInTree( record ) ) {
+		return record?.parent ? lookup.document( record.parent ) : null;
+	}
 	const termIds = termIdsOf( record );
 	for ( const termId of termIds ) {
 		const collection = liveCollectionForTerm( termId, lookup );
@@ -80,9 +84,6 @@ function parentOf( record, lookup ) {
 		if ( collection ) {
 			return collection;
 		}
-	}
-	if ( record?.parent ) {
-		return lookup.document( record.parent );
 	}
 	return null;
 }
@@ -179,12 +180,14 @@ export default function useBreadcrumbSegments(
 	// (more than 100 collections, terms, or documents) resolves by id. Those
 	// single-record fetches are not invalidated by document saves, unlike the
 	// lists, so they stay cached once loaded.
-	// Every live collection the current item belongs to. With more than one,
-	// the item has no single owning collection, so the chain climbs into the
+	// Every live collection the current row belongs to. With more than one,
+	// the row has no single owning collection, so the chain climbs into the
 	// one it was opened from, if any, and the others are offered as a switch.
+	// A page in the tree shows only its path; its traits head its property
+	// groups instead.
 	const itemCollections = useSelect(
 		( select ) => {
-			if ( ! documentId || ! document ) {
+			if ( ! documentId || ! document || isInTree( document ) ) {
 				return [];
 			}
 			const collections = collectionsOfRecord(

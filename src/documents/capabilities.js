@@ -22,19 +22,29 @@ export function definesTrait( record ) {
 }
 
 /**
+ * Whether the document lives in the page tree. Pages and collections do,
+ * with or without traits; a row lives only in its collections. Records
+ * fetched without the read-only `cortext_in_tree` field count as in the tree,
+ * like documents without the mark on the server.
+ *
+ * @param {Object} record Document record.
+ */
+export function isInTree( record ) {
+	return record?.cortext_in_tree !== false;
+}
+
+/**
  * UX feature flags for sidebar consumers. A document that defines a trait
- * (is a collection) appears in the workspace tree as a leaf; one that carries
- * a trait term lives inside its collection's data view, not in the tree at
- * all.
+ * (is a collection) appears in the workspace tree as a leaf; a row lives
+ * inside its collections' data views, not in the tree at all.
  *
  * @param {Object} record Document record.
  */
 export function documentFeatures( record ) {
 	const isCollection = definesTrait( record );
-	const isRow = hasTrait( record ) && ! isCollection;
+	const isRow = ! isInTree( record );
 	return {
 		hierarchy: ! isRow,
 		canCreateChild: ! isRow && ! isCollection,
-		hasOwnIcon: ! isRow,
 	};
 }

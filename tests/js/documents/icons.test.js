@@ -42,9 +42,23 @@ it( 'renders a page through DocumentIcon', () => {
 } );
 
 it( 'gives a row the static post-type glyph', () => {
-	const element = iconForRecord( { crtxt_trait: [ 12 ] } );
+	const element = iconForRecord( {
+		crtxt_trait: [ 12 ],
+		cortext_in_tree: false,
+	} );
 	expect( element.type ).toBe( Icon );
 	expect( element.props.icon ).toBe( customPostType );
+} );
+
+it( 'keeps the icon of a page in the tree that carries a trait', () => {
+	const meta = JSON.stringify( { type: 'emoji', value: '📚' } );
+	const element = iconForRecord( {
+		crtxt_trait: [ 12 ],
+		cortext_in_tree: true,
+		meta: { cortext_document_icon: meta },
+	} );
+	expect( element.type ).toBe( DocumentIcon );
+	expect( element.props.icon ).toBe( meta );
 } );
 
 describe( 'listIconForRecord', () => {
@@ -58,7 +72,10 @@ describe( 'listIconForRecord', () => {
 	} );
 
 	it( 'renders a row as the list glyph through DocumentIcon', () => {
-		const element = listIconForRecord( { crtxt_trait: [ 12 ] } );
+		const element = listIconForRecord( {
+			crtxt_trait: [ 12 ],
+			cortext_in_tree: false,
+		} );
 		expect( element.type ).toBe( DocumentIcon );
 		expect( JSON.parse( element.props.icon ) ).toEqual( {
 			type: 'wp',

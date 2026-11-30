@@ -291,10 +291,11 @@ describe( 'DocumentPublishToggle', () => {
 		expect( editorDispatch.savePost ).not.toHaveBeenCalled();
 	} );
 
-	it( 'hides publishing for an unpublished row (carries a trait, does not define one)', () => {
+	it( 'hides publishing for an unpublished row (lives only in its collections)', () => {
 		record = {
 			id: 7,
 			cortext_defines_trait: false,
+			cortext_in_tree: false,
 			crtxt_trait: [ 12 ],
 		};
 		editorState.status = 'private';
@@ -305,10 +306,25 @@ describe( 'DocumentPublishToggle', () => {
 		expect( container.firstChild ).toBeNull();
 	} );
 
+	it( 'keeps publishing for a page in the tree that carries a trait', () => {
+		record = {
+			id: 7,
+			cortext_defines_trait: false,
+			cortext_in_tree: true,
+			crtxt_trait: [ 12 ],
+		};
+		editorState.status = 'private';
+
+		render( <DocumentPublishToggle postId={ 7 } /> );
+
+		expect( screen.getByRole( 'button' ) ).toBeTruthy();
+	} );
+
 	it( 'keeps the unpublish control for an already-public row', () => {
 		record = {
 			id: 7,
 			cortext_defines_trait: false,
+			cortext_in_tree: false,
 			crtxt_trait: [ 12 ],
 		};
 		editorState.status = 'publish';

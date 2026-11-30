@@ -12,7 +12,7 @@ import { useCallback, useState } from '@wordpress/element';
 
 import PublishToggle from './PublishToggle';
 import useCollectionDependentPages from '../hooks/useCollectionDependentPages';
-import { definesTrait, hasTrait } from '../documents/capabilities';
+import { definesTrait, isInTree } from '../documents/capabilities';
 import { getReadOnlyState } from '../documents/readOnly';
 import { isPublicWebAffordancesEnabled } from '../settings';
 
@@ -51,7 +51,7 @@ export default function DocumentPublishToggle( { disabled = false, postId } ) {
 		isLocked,
 		blocks,
 		isCollection,
-		carriesTrait,
+		inTree,
 	} = useSelect(
 		( select ) => {
 			const editor = select( editorStore );
@@ -68,7 +68,7 @@ export default function DocumentPublishToggle( { disabled = false, postId } ) {
 				isLocked: editor.isPostLocked?.() ?? false,
 				blocks: select( blockEditorStore ).getBlocks(),
 				isCollection: definesTrait( record ),
-				carriesTrait: hasTrait( record ),
+				inTree: isInTree( record ),
 			};
 		},
 		[ postId ]
@@ -82,11 +82,11 @@ export default function DocumentPublishToggle( { disabled = false, postId } ) {
 	// term (`cortext_defines_trait`), true even for a collection with no custom
 	// fields, so the dependency check keys off that, not a field count.
 	const isReferenceable = isCollection;
-	// A row (carries a trait term but doesn't define one) has no public
-	// properties render yet, so publishing one strands a page with no fields.
-	// Hide the publish affordance for a not-yet-public row. A row that is
-	// already public keeps the control so it can still be unpublished.
-	const isRow = carriesTrait && ! isCollection;
+	// A row (lives only in its collections) has no public properties render
+	// yet, so publishing one strands a page with no fields. Hide the publish
+	// affordance for a not-yet-public row. A row that is already public keeps
+	// the control so it can still be unpublished.
+	const isRow = ! inTree && ! isCollection;
 
 	const [ isConfirming, setIsConfirming ] = useState( false );
 	const { isLoading, dependentPages, error } = useCollectionDependentPages(

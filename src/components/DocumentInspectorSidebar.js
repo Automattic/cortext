@@ -56,7 +56,7 @@ import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../hooks/useDelayedFlag';
 import { POST_TYPE } from './page-queries';
-import { definesTrait } from '../documents/capabilities';
+import { definesTrait, isInTree } from '../documents/capabilities';
 import { READ_ONLY_FROZEN } from '../documents/readOnly';
 import {
 	selectCurrentPostReadOnlyState,
@@ -857,9 +857,7 @@ export default function DocumentInspectorSidebar( {
 		postId || 0
 	);
 	const isCollection = definesTrait( currentRecord );
-	const hasTrait =
-		Array.isArray( currentRecord?.crtxt_trait ) &&
-		currentRecord.crtxt_trait.length > 0;
+	const isRow = ! isCollection && ! isInTree( currentRecord );
 	const documentTabLabel = __( 'Document', 'cortext' );
 	const readOnlyState = useSelect( selectCurrentPostReadOnlyState, [] );
 	const isStoreLocked = useSelect(
@@ -948,10 +946,10 @@ export default function DocumentInspectorSidebar( {
 						{ ...lockProps }
 					/>
 				) }
-				{ ! isCollection && hasTrait && (
+				{ isRow && (
 					<RowInspectorContent postId={ postId } { ...lockProps } />
 				) }
-				{ ! isCollection && ! hasTrait && (
+				{ ! isCollection && ! isRow && (
 					<DocumentInspectorContent
 						postId={ postId }
 						{ ...lockProps }

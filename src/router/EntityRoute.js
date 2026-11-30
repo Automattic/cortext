@@ -453,13 +453,10 @@ export default function EntityRoute( { history } ) {
 			} );
 			// Rows touch recents in the row-specific effect below, which has
 			// the parent collection id ready as breadcrumb context. Everything
-			// else (pages, collections) just records the open document by id.
-			// Browsing Trash or Archived opens documents that don't belong in
-			// Recents.
-			if (
-				! target.fromLifecycle &&
-				( documentResolution.traitIds?.length ?? 0 ) === 0
-			) {
+			// in the page tree (pages, collections) just records the open
+			// document by id, whatever traits it carries. Browsing Trash or
+			// Archived opens documents that don't belong in Recents.
+			if ( ! target.fromLifecycle && documentResolution.inTree ) {
 				touchRecent( { id: entity.id } );
 			}
 			return;
@@ -484,7 +481,8 @@ export default function EntityRoute( { history } ) {
 			target.id === null ||
 			target.fromLifecycle ||
 			mountedDocumentId !== target.id ||
-			! rowParentCollectionId
+			! rowParentCollectionId ||
+			documentResolution.inTree
 		) {
 			return;
 		}
@@ -498,6 +496,7 @@ export default function EntityRoute( { history } ) {
 		target.fromLifecycle,
 		mountedDocumentId,
 		rowParentCollectionId,
+		documentResolution.inTree,
 		touchRecent,
 	] );
 

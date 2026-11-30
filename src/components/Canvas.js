@@ -33,7 +33,7 @@ import useMediaQuery from '../hooks/useMediaQuery';
 import usePostLock from '../hooks/usePostLock';
 import { withViewTransition } from '../hooks/viewTransition';
 import { notifyBacklinksChanged } from '../hooks/backlinksInvalidation';
-import { definesTrait } from '../documents/capabilities';
+import { definesTrait, hasTrait, isInTree } from '../documents/capabilities';
 import {
 	READ_ONLY_ARCHIVED,
 	READ_ONLY_FROZEN,
@@ -392,11 +392,13 @@ export function CanvasEditor( {
 	const isTrashed = readOnlyState === READ_ONLY_TRASHED;
 	const isArchived = readOnlyState === READ_ONLY_ARCHIVED;
 	const isLifecycleReadOnly = readOnlyState !== null;
-	const hasTrait =
-		Array.isArray( post?.crtxt_trait ) && post.crtxt_trait.length > 0;
-	const autosaveRecentTarget =
-		recentTarget ??
-		( post?.id && ! isCollection && ! hasTrait ? { id: post.id } : null );
+	// A row's recent names the collection it was opened from; anything in the
+	// page tree is recorded by id alone, whatever traits it carries.
+	let autosaveRecentTarget = recentTarget ?? null;
+	if ( isInTree( post ) ) {
+		autosaveRecentTarget =
+			post?.id && ! isCollection ? { id: post.id } : null;
+	}
 	const { status, lastSavedAt, flushNow, isDirty, isSaving } = useAutosave( {
 		recentTarget: autosaveRecentTarget,
 	} );
@@ -529,7 +531,9 @@ export function CanvasEditor( {
 	return (
 		<DocumentPropertiesProvider
 			collectionId={ collectionId }
-			rowId={ hasTrait && ! isCollection ? row?.id ?? post.id : null }
+			rowId={
+				hasTrait( post ) && ! isCollection ? row?.id ?? post.id : null
+			}
 			fields={ fields }
 			allFields={ allFields }
 			detailLayoutEntries={ detailLayoutEntries }
