@@ -31,6 +31,9 @@ export default function useCollectionKindOf( collectionId ) {
 				isSaving: true,
 				error: null,
 			} ) );
+			// Set once a batch lands, so the views refresh even when a later
+			// batch fails.
+			let hasWritten = false;
 			try {
 				let data;
 				do {
@@ -39,6 +42,7 @@ export default function useCollectionKindOf( collectionId ) {
 						method: 'PUT',
 						data: { collection_ids: collectionIds },
 					} );
+					hasWritten = true;
 					if ( run !== runRef.current ) {
 						return;
 					}
@@ -50,8 +54,6 @@ export default function useCollectionKindOf( collectionId ) {
 					} ) );
 				} while ( data.remaining > 0 );
 
-				// The documents now show in the other collection's views too.
-				notifyCollectionRowsChanged();
 				setState( ( current ) => ( { ...current, isSaving: false } ) );
 			} catch ( error ) {
 				if ( run !== runRef.current ) {
@@ -62,6 +64,12 @@ export default function useCollectionKindOf( collectionId ) {
 					isSaving: false,
 					error,
 				} ) );
+			} finally {
+				// The documents that joined now show in the other collection's
+				// views too.
+				if ( hasWritten ) {
+					notifyCollectionRowsChanged();
+				}
 			}
 		},
 		[ path ]

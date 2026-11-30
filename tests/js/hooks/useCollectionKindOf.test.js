@@ -86,6 +86,23 @@ describe( 'useCollectionKindOf', () => {
 		await waitFor( () => expect( result.current.remaining ).toBe( 0 ) );
 	} );
 
+	it( 'refreshes the views when a later batch fails', async () => {
+		apiFetch
+			.mockResolvedValueOnce( { collections: [], remaining: 0 } )
+			.mockResolvedValueOnce( { collections: [ PEOPLE ], remaining: 50 } )
+			.mockRejectedValueOnce( new Error( 'Offline' ) );
+		const { result } = renderHook( () => useCollectionKindOf( 7 ) );
+		await waitFor( () =>
+			expect( result.current.isResolving ).toBe( false )
+		);
+
+		await act( () => result.current.setKindOf( [ 2 ] ) );
+
+		expect( result.current.remaining ).toBe( 50 );
+		expect( result.current.error ).toEqual( new Error( 'Offline' ) );
+		expect( notifyCollectionRowsChanged ).toHaveBeenCalledTimes( 1 );
+	} );
+
 	it( 'keeps the link and the error when a write fails', async () => {
 		const error = new Error( "Couldn't set what this is a kind of." );
 		apiFetch
