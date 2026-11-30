@@ -29,6 +29,21 @@ describe( 'buildPublicFields', () => {
 		expect( files.getValue( { item } ) ).toEqual( [ 'a.pdf' ] );
 	} );
 
+	it( 'adds a card preview field for each files property', () => {
+		const fields = buildPublicFields( [
+			{ id: 44, label: 'Attachments', type: 'files', options: null },
+		] );
+
+		expect(
+			fields.find( ( field ) => field.id === 'preview-field-44' )
+		).toEqual(
+			expect.objectContaining( {
+				type: 'media',
+				label: 'Attachments preview',
+			} )
+		);
+	} );
+
 	it( 'marks public text-like fields as searchable', () => {
 		const fields = buildPublicFields( [
 			{ id: 11, label: 'Notes', type: 'text', options: null },

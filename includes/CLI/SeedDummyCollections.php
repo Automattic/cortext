@@ -40,7 +40,7 @@ final class SeedDummyCollections {
 	 * trait, an archive, a lock), so someone who undoes it keeps it undone.
 	 */
 	private const SEEDED_ONCE_META          = '_cortext_seeded_once';
-	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-01-bookshelf-picks-copy';
+	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-02-artist-photos';
 	private const ENTRY_CONTENT_VERSION     = 'public-beta-row-seed-2026-06-02-humanized';
 	private const SEED_LOOKUP_POST_STATUSES = array(
 		'draft',
@@ -4496,9 +4496,10 @@ final class SeedDummyCollections {
 								$this->data_view_block(
 									$collection_ids['musicians'] ?? 0,
 									array(
-										'type'         => 'list',
+										'type'         => 'grid',
+										'mediaField'   => $this->files_preview_field_id( $collection_ids['musicians'] ?? 0, 'Photos' ),
 										'fieldsByType' => array(
-											'list' => $this->data_view_field_ids_by_titles(
+											'grid' => $this->data_view_field_ids_by_titles(
 												$collection_ids['musicians'] ?? 0,
 												array( 'Country', 'Genres', 'Album count' )
 											),
@@ -5510,6 +5511,18 @@ final class SeedDummyCollections {
 			'<!-- wp:cortext/data-view %s /-->',
 			wp_json_encode( $attributes )
 		);
+	}
+
+	/**
+	 * Returns the card preview id for a files property, so a grid shows the
+	 * property's first image. Falls back to the cover when it is missing.
+	 *
+	 * @param int    $collection_id Collection post ID.
+	 * @param string $title         Files property title.
+	 */
+	private function files_preview_field_id( int $collection_id, string $title ): string {
+		$field_ids = $this->data_view_field_ids_by_titles( $collection_id, array( $title ) );
+		return isset( $field_ids[0] ) ? 'preview-' . $field_ids[0] : 'cover';
 	}
 
 	/**

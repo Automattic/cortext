@@ -1049,6 +1049,26 @@ describe( 'useCollectionRows', () => {
 		expect( args[ 'fields[2]' ] ).toBe( 'title' );
 	} );
 
+	it( 'requests the files property behind a card preview', () => {
+		const view = {
+			type: 'grid',
+			fields: [ 'title' ],
+			mediaField: 'preview-field-20',
+		};
+
+		const args = buildQueryArgs( 7, view, baseFields );
+		const tableArgs = buildQueryArgs(
+			7,
+			{ ...view, type: 'table' },
+			baseFields
+		);
+
+		expect( args[ 'fields[0]' ] ).toBe( 'field-20' );
+		expect( args[ 'fields[1]' ] ).toBe( 'title' );
+		expect( tableArgs[ 'fields[0]' ] ).toBe( 'title' );
+		expect( tableArgs[ 'fields[1]' ] ).toBeUndefined();
+	} );
+
 	it( 'includes active layout fields in the server projection', () => {
 		const args = buildQueryArgs(
 			7,

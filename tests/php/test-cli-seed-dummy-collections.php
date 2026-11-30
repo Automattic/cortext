@@ -307,6 +307,30 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		);
 	}
 
+	public function test_files_preview_field_id_points_at_the_files_property_or_the_cover(): void {
+		$collection_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Musicians',
+			)
+		);
+		$field_id      = (int) wp_insert_post(
+			array(
+				'post_type'   => 'crtxt_field',
+				'post_status' => 'private',
+				'post_title'  => 'Photos',
+			)
+		);
+		add_post_meta( $collection_id, 'cortext_fields', (string) $field_id );
+
+		$this->assertSame(
+			"preview-field-{$field_id}",
+			$this->invoke_seeder_method( 'files_preview_field_id', $collection_id, 'Photos' )
+		);
+		$this->assertSame( 'cover', $this->invoke_seeder_method( 'files_preview_field_id', $collection_id, 'Scans' ) );
+	}
+
 	public function test_seed_page_tree_archives_new_child_with_archived_parent(): void {
 		$parent_id = $this->create_page( 'Archived parent' );
 		$this->archive_cascade->archive( $parent_id );

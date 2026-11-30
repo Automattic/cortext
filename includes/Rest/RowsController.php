@@ -2003,7 +2003,7 @@ final class RowsController {
 	 *
 	 * @param int $row_id   Row post ID.
 	 * @param int $field_id Files field post ID.
-	 * @return array<int,array{id:int,url:string,thumbnail:string,filename:string,mime:string,alt:string}>
+	 * @return array<int,array{id:int,url:string,thumbnail:string,preview:string,filename:string,mime:string,alt:string}>
 	 */
 	private function format_files_value( int $row_id, int $field_id ): array {
 		$files = array();
@@ -2020,11 +2020,14 @@ final class RowsController {
 			}
 			// Images and files with a generated preview (PDFs) both have one.
 			$thumbnail = wp_get_attachment_image_url( $attachment_id, 'thumbnail' );
-			$file      = get_attached_file( $attachment_id );
-			$files[]   = array(
+			// Card previews only show images.
+			$preview = wp_attachment_is_image( $attachment_id ) ? wp_get_attachment_image_url( $attachment_id, 'large' ) : false;
+			$file    = get_attached_file( $attachment_id );
+			$files[] = array(
 				'id'        => $attachment_id,
 				'url'       => $url,
 				'thumbnail' => is_string( $thumbnail ) ? $thumbnail : '',
+				'preview'   => is_string( $preview ) ? $preview : '',
 				'filename'  => is_string( $file ) && '' !== $file ? wp_basename( $file ) : $attachment->post_title,
 				'mime'      => (string) $attachment->post_mime_type,
 				'alt'       => (string) get_post_meta( $attachment_id, '_wp_attachment_image_alt', true ),

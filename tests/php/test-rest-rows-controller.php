@@ -1418,7 +1418,9 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( array( 'contract.pdf', 'photo.jpg' ), array_column( $files, 'filename' ) );
 		$this->assertSame( array( 'application/pdf', 'image/jpeg' ), array_column( $files, 'mime' ) );
 		$this->assertSame( '', $files[0]['thumbnail'] );
+		$this->assertSame( '', $files[0]['preview'] );
 		$this->assertNotSame( '', $files[1]['thumbnail'] );
+		$this->assertNotSame( '', $files[1]['preview'] );
 		$this->assertStringEndsWith( 'photo.jpg', $files[1]['url'] );
 	}
 

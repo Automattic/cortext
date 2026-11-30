@@ -3,6 +3,7 @@ import { addQueryArgs } from '@wordpress/url';
 import apiFetch from '@wordpress/api-fetch';
 
 import { sanitizeCalculations } from '../components/tableCalculations';
+import { filesFieldIdFromPreview } from '../components/fields/filesPreviewIds';
 import { useCollectionRowsInvalidation } from './rowInvalidation';
 
 // tech-debt.md#td-rows-not-in-core-data: collection views read rows from
@@ -303,6 +304,14 @@ function projectedFields( view, fields ) {
 	const activeLayoutFields = view?.fieldsByType?.[ view?.type ];
 	if ( Array.isArray( activeLayoutFields ) ) {
 		activeLayoutFields.forEach( ( id ) => requested.add( id ) );
+	}
+	// A card preview reads its files property even when that column is hidden.
+	const previewFilesFieldId =
+		view?.type !== 'table'
+			? filesFieldIdFromPreview( view?.mediaField )
+			: null;
+	if ( previewFilesFieldId ) {
+		requested.add( previewFilesFieldId );
 	}
 	const customFieldIds = fields
 		.filter( ( f ) => typeof f?.id === 'string' && /^field-/.test( f.id ) )

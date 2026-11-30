@@ -226,9 +226,15 @@ export default function PublicDataView( { collectionId, view: initialView } ) {
 			return safeView;
 		}
 		const validIds = new Set( fields.map( ( f ) => f.id ) );
+		// Media fields are card previews, not columns.
 		const seeded =
 			safeView.fields.length === 0
-				? { ...safeView, fields: fields.map( ( f ) => f.id ) }
+				? {
+						...safeView,
+						fields: fields
+							.filter( ( f ) => f.type !== 'media' )
+							.map( ( f ) => f.id ),
+				  }
 				: safeView;
 		const normalized = normalizeView( seeded, validIds );
 		if (

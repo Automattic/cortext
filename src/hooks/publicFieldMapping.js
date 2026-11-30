@@ -10,7 +10,10 @@ import { __ } from '@wordpress/i18n';
 
 import { dataViewsFilterByForType, elementsFromOptions } from './fieldMapping';
 import { formatDisplay } from '../utils/formatDisplay';
-import { filesFromValue } from '../components/fields/FilesPreview';
+import {
+	filesFromValue,
+	filesPreviewField,
+} from '../components/fields/FilesPreview';
 
 const PUBLIC_SEARCHABLE_TYPES = new Set( [
 	'text',
@@ -380,5 +383,19 @@ function mapPublicField( fieldDef ) {
  */
 export function buildPublicFields( fieldDefs ) {
 	const customFields = fieldDefs.map( mapPublicField );
-	return [ TITLE_FIELD, COVER_FIELD, ...customFields, ...SYSTEM_FIELDS ];
+	const previewFields = fieldDefs
+		.filter( ( fieldDef ) => fieldDef.type === 'files' )
+		.map( ( fieldDef ) =>
+			filesPreviewField( {
+				id: `field-${ fieldDef.id }`,
+				label: fieldDef.label,
+			} )
+		);
+	return [
+		TITLE_FIELD,
+		COVER_FIELD,
+		...previewFields,
+		...customFields,
+		...SYSTEM_FIELDS,
+	];
 }
