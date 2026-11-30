@@ -31,7 +31,7 @@ import AdditionalCollectionProperties, {
 import AddTraitControl from '../../components/AddTraitControl';
 import { useDocumentPropertiesContext } from '../../components/DocumentPropertiesContext';
 import { selectCurrentPostReadOnlyState } from '../../documents/readOnlyStore';
-import { visibleTraits } from '../../documents/traits';
+import { visibleTraits, withInheritedFrom } from '../../documents/traits';
 import useDocumentTraits from '../../hooks/useDocumentTraits';
 import useCollapsedTraitGroups from '../../hooks/useCollapsedTraitGroups';
 import useTraitMemberships from '../../hooks/useTraitMemberships';
@@ -79,7 +79,7 @@ export default function Edit( { clientId, isSelected } ) {
 	// Only the visible memberships render property groups. `memberships` keeps
 	// the rest so a PUT does not drop them.
 	const visibleMemberships = useMemo(
-		() => visibleTraits( memberships ),
+		() => visibleTraits( withInheritedFrom( memberships ) ),
 		[ memberships ]
 	);
 	const currentMembershipIds = useMemo(

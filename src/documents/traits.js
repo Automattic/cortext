@@ -19,3 +19,22 @@ export function visibleTraits( collections ) {
 	);
 	return live.length > 0 ? live : readable;
 }
+
+/**
+ * Marks the traits a document has because another of its traits is a kind of
+ * them. Each such summary gets `inheritedFrom`: the title of the trait that
+ * brings it, or an empty string when the user can't read that one.
+ *
+ * @param {Array} collections Membership summaries from the traits endpoint.
+ * @return {Array} The same summaries, inherited ones marked.
+ */
+export function withInheritedFrom( collections ) {
+	return collections.map( ( collection ) => {
+		const sourceId = collection.implied_by?.[ 0 ];
+		if ( ! sourceId ) {
+			return collection;
+		}
+		const source = collections.find( ( { id } ) => id === sourceId );
+		return { ...collection, inheritedFrom: source?.title ?? '' };
+	} );
+}

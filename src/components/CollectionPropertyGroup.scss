@@ -81,6 +81,15 @@
 	white-space: nowrap;
 }
 
+.cortext-property-group__source {
+	flex-shrink: 0;
+	color: var(--cortext-row-detail-muted, #757575);
+	font-size: 12px;
+	font-style: italic;
+	font-weight: 400;
+	opacity: 0.8;
+}
+
 .cortext-property-group__count {
 	padding: 1px 6px;
 	border-radius: 8px;
