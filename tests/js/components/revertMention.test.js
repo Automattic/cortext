@@ -72,6 +72,7 @@ describe( 'typedTrigger', () => {
 		const html = 'Ver #2026 y #canción después';
 		expect( typedTrigger( registryWith( html, 20 ) ) ).toEqual( {
 			clientId: 'block-1',
+			attributeKey: 'content',
 			text: '#canción',
 		} );
 	} );
@@ -105,7 +106,11 @@ describe( 'revertMentionInBlock', () => {
 			dispatch: () => ( { updateBlockAttributes, selectionChange } ),
 		};
 
-		revertMentionInBlock( registry, 'block-1', 3, '#Tas' );
+		revertMentionInBlock(
+			registry,
+			{ clientId: 'block-1', attributeKey: 'content', text: '#Tas' },
+			3
+		);
 
 		expect(
 			String( updateBlockAttributes.mock.calls[ 0 ][ 1 ].content )

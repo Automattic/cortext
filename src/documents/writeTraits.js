@@ -51,3 +51,29 @@ export async function writeDocumentTraits(
 	] );
 	return response;
 }
+
+/**
+ * Takes one trait off a document, keeping every other membership as the
+ * server has it now, so changes made since the trait was added survive.
+ *
+ * @param {number}   documentId           Document whose trait goes.
+ * @param {number}   collectionId         Collection to leave.
+ * @param {Function} invalidateResolution core-data's `invalidateResolution`.
+ * @return {Promise<Object>} The endpoint response.
+ */
+export async function removeDocumentTrait(
+	documentId,
+	collectionId,
+	invalidateResolution
+) {
+	const current = await apiFetch( {
+		path: `/cortext/v1/documents/${ documentId }/traits`,
+	} );
+	return writeDocumentTraits(
+		documentId,
+		( current?.collections ?? [] )
+			.map( ( collection ) => collection.id )
+			.filter( ( id ) => id !== collectionId ),
+		invalidateResolution
+	);
+}

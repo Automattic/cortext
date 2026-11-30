@@ -51,7 +51,8 @@ export function mentionToText( html, documentId, text ) {
  * replaces it.
  *
  * @param {Object} registry Data registry of the editor holding the block.
- * @return {{clientId: string, text: string}} Block and typed text.
+ * @return {{clientId: string, attributeKey: string, text: string}} Where the
+ *         text was typed, and the text.
  */
 export function typedTrigger( registry ) {
 	const { getBlock, getSelectionStart } = registry.select( blockEditorStore );
@@ -62,53 +63,49 @@ export function typedTrigger( registry ) {
 		offset
 	);
 	const trigger = before.lastIndexOf( '#' );
-	return { clientId, text: trigger === -1 ? '' : before.slice( trigger ) };
+	return {
+		clientId,
+		attributeKey,
+		text: trigger === -1 ? '' : before.slice( trigger ),
+	};
 }
 
 /**
- * Swaps the mention of a document in a block back to the text it replaced,
- * if the block still has exactly one. A caret after the mention moves with
- * the text, so it stays where the user left it.
+ * Swaps the mention of a document back to the text it replaced, if the
+ * attribute it was typed in still has exactly one. A caret after the mention
+ * moves with the text, so it stays where the user left it.
  *
  * @param {Object} registry   Data registry of the editor holding the block.
- * @param {string} clientId   Block the mention was inserted in.
+ * @param {Object} typed      Where and what was typed, from `typedTrigger`.
  * @param {number} documentId Mentioned document.
- * @param {string} text       Text the mention replaced.
  */
-export function revertMentionInBlock( registry, clientId, documentId, text ) {
-	const block = registry.select( blockEditorStore ).getBlock( clientId );
-	if ( ! block ) {
+export function revertMentionInBlock( registry, typed, documentId ) {
+	const { clientId, attributeKey, text } = typed;
+	const { getBlock, getSelectionStart, getSelectionEnd } =
+		registry.select( blockEditorStore );
+	const attribute = getBlock( clientId )?.attributes?.[ attributeKey ];
+	if ( attribute === undefined ) {
 		return;
 	}
-	for ( const [ key, attribute ] of Object.entries( block.attributes ) ) {
-		const isRichText = attribute instanceof RichTextData;
-		if ( ! isRichText && typeof attribute !== 'string' ) {
-			continue;
-		}
-		const reverted = mentionToText( String( attribute ), documentId, text );
-		if ( reverted === null ) {
-			continue;
-		}
-		const { getSelectionStart, getSelectionEnd } =
-			registry.select( blockEditorStore );
-		const { selectionChange, updateBlockAttributes } =
-			registry.dispatch( blockEditorStore );
-		const start = getSelectionStart();
-		const end = getSelectionEnd();
-		updateBlockAttributes( clientId, {
-			[ key ]: isRichText
+	const reverted = mentionToText( String( attribute ), documentId, text );
+	if ( reverted === null ) {
+		return;
+	}
+	const { selectionChange, updateBlockAttributes } =
+		registry.dispatch( blockEditorStore );
+	updateBlockAttributes( clientId, {
+		[ attributeKey ]:
+			attribute instanceof RichTextData
 				? RichTextData.fromHTMLString( reverted.html )
 				: reverted.html,
-		} );
-		const shift = ( selection ) =>
-			selection.clientId === clientId &&
-			selection.attributeKey === key &&
-			selection.offset > reverted.index
-				? selection.offset + text.length - 1
-				: selection.offset;
-		if ( start.clientId === clientId && start.attributeKey === key ) {
-			selectionChange( clientId, key, shift( start ), shift( end ) );
-		}
+	} );
+	// Updating the text leaves the stored selection where it was.
+	const start = getSelectionStart();
+	if ( start.clientId !== clientId || start.attributeKey !== attributeKey ) {
 		return;
 	}
+	const end = getSelectionEnd();
+	const shift = ( { offset } ) =>
+		offset > reverted.index ? offset + text.length - 1 : offset;
+	selectionChange( clientId, attributeKey, shift( start ), shift( end ) );
 }

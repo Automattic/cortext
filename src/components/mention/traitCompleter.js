@@ -6,7 +6,10 @@ import { __, sprintf } from '@wordpress/i18n';
 import { store as noticesStore } from '@wordpress/notices';
 
 import { undoAction } from '../../documents/actions';
-import { writeDocumentTraits } from '../../documents/writeTraits';
+import {
+	removeDocumentTrait,
+	writeDocumentTraits,
+} from '../../documents/writeTraits';
 import useDocumentTraits from '../../hooks/useDocumentTraits';
 import { useDocumentPropertiesContext } from '../DocumentPropertiesContext';
 import { fetchCortextLinkSuggestions } from '../fetchCortextLinkSuggestions';
@@ -65,23 +68,20 @@ function useTraitOptions( search ) {
 			const currentIds = collections.map(
 				( collection ) => collection.id
 			);
-			const write = ( ids ) =>
-				writeDocumentTraits( documentId, ids, invalidateResolution );
 			// A stray Enter can pick an option, and undoing the text keeps the
 			// trait, so every add says what happened and offers its own undo.
 			// The undo, or a failed add, also puts back what was typed in
 			// place of the link, so the text never names a trait the row
 			// lacks and nothing the user wrote is lost.
 			const apply = ( collection ) => {
-				const { clientId, text } = typedTrigger( registry );
+				const typed = typedTrigger( registry );
 				const putBackTyped = () =>
-					revertMentionInBlock(
-						registry,
-						clientId,
-						collection.id,
-						text
-					);
-				return write( [ ...currentIds, collection.id ] ).then(
+					revertMentionInBlock( registry, typed, collection.id );
+				return writeDocumentTraits(
+					documentId,
+					[ ...currentIds, collection.id ],
+					invalidateResolution
+				).then(
 					() =>
 						createSuccessNotice(
 							sprintf(
@@ -95,9 +95,11 @@ function useTraitOptions( search ) {
 								actions: undoAction(
 									{ createErrorNotice },
 									() =>
-										write( currentIds ).then(
-											putBackTyped
-										),
+										removeDocumentTrait(
+											documentId,
+											collection.id,
+											invalidateResolution
+										).then( putBackTyped ),
 									NOTICE_ID
 								),
 							}

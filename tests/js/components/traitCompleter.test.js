@@ -23,6 +23,11 @@ const mockInvalidate = jest.fn();
 const mockCreateErrorNotice = jest.fn();
 const mockCreateSuccessNotice = jest.fn();
 const mockRegistry = {};
+const mockTyped = {
+	clientId: 'block-1',
+	attributeKey: 'content',
+	text: '#Bo',
+};
 jest.mock( '@wordpress/data', () => ( {
 	useRegistry: () => mockRegistry,
 	useDispatch: () => ( {
@@ -51,15 +56,19 @@ jest.mock( '../../../src/components/fetchCortextLinkSuggestions', () => ( {
 
 jest.mock( '../../../src/components/mention/revertMention', () => ( {
 	revertMentionInBlock: jest.fn(),
-	typedTrigger: () => ( { clientId: 'block-1', text: '#Bo' } ),
+	typedTrigger: () => mockTyped,
 } ) );
 
 jest.mock( '../../../src/documents/writeTraits', () => ( {
 	writeDocumentTraits: jest.fn(),
+	removeDocumentTrait: jest.fn(),
 } ) );
 
 import { fetchCortextLinkSuggestions } from '../../../src/components/fetchCortextLinkSuggestions';
-import { writeDocumentTraits } from '../../../src/documents/writeTraits';
+import {
+	removeDocumentTrait,
+	writeDocumentTraits,
+} from '../../../src/documents/writeTraits';
 import { revertMentionInBlock } from '../../../src/components/mention/revertMention';
 import {
 	allowTraitContext,
@@ -87,6 +96,8 @@ beforeEach( () => {
 	fetchCortextLinkSuggestions.mockResolvedValue( [ books, tasks ] );
 	writeDocumentTraits.mockReset();
 	writeDocumentTraits.mockResolvedValue( {} );
+	removeDocumentTrait.mockReset();
+	removeDocumentTrait.mockResolvedValue( {} );
 	mockCreateErrorNotice.mockReset();
 	mockCreateSuccessNotice.mockReset();
 	revertMentionInBlock.mockReset();
@@ -162,17 +173,16 @@ describe( 'trait completer', () => {
 		expect( revertMentionInBlock ).not.toHaveBeenCalled();
 
 		notice.actions[ 0 ].onClick();
-		expect( writeDocumentTraits ).toHaveBeenLastCalledWith(
+		expect( removeDocumentTrait ).toHaveBeenCalledWith(
 			7,
-			[ 4 ],
+			3,
 			mockInvalidate
 		);
 		await waitFor( () =>
 			expect( revertMentionInBlock ).toHaveBeenCalledWith(
 				mockRegistry,
-				'block-1',
-				3,
-				'#Bo'
+				mockTyped,
+				3
 			)
 		);
 	} );
@@ -192,9 +202,8 @@ describe( 'trait completer', () => {
 		);
 		expect( revertMentionInBlock ).toHaveBeenCalledWith(
 			mockRegistry,
-			'block-1',
-			3,
-			'#Bo'
+			mockTyped,
+			3
 		);
 	} );
 
