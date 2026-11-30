@@ -522,7 +522,8 @@ function AddFieldTrigger( { collectionId, onFieldCreated, onRowsChanged } ) {
 								onFieldCreated?.( created );
 								if (
 									created?.type === 'rollup' ||
-									created?.type === 'formula'
+									created?.type === 'formula' ||
+									created?.type === 'unique_id'
 								) {
 									onRowsChanged?.();
 								}

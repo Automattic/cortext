@@ -8,6 +8,7 @@ import {
 	code,
 	formatListBullets,
 	globe,
+	key,
 	link,
 	pencil,
 	postAuthor,
@@ -85,6 +86,7 @@ export const FIELD_TYPES = [
 	{ value: 'formula', label: __( 'Formula', 'cortext' ), icon: code },
 	{ value: 'url', label: __( 'URL', 'cortext' ), icon: globe },
 	{ value: 'email', label: __( 'Email', 'cortext' ), icon: atSymbol },
+	{ value: 'unique_id', label: __( 'ID', 'cortext' ), icon: key },
 ];
 
 export function fieldTypeDefinition( type ) {

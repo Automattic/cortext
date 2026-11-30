@@ -159,7 +159,7 @@ function formatPublicRelation( value ) {
 	return refs.map( relationTitle ).filter( Boolean ).join( ', ' );
 }
 
-function formatPublicDisplay( value, type, elements ) {
+function formatPublicDisplay( value, type, elements, format ) {
 	if ( type === 'relation' ) {
 		return formatPublicRelation( value );
 	}
@@ -179,7 +179,7 @@ function formatPublicDisplay( value, type, elements ) {
 		// their titles instead.
 		return textValue( value );
 	}
-	return formatDisplay( value, type, { elements } );
+	return formatDisplay( value, type, { elements, format } );
 }
 
 function textValue( value ) {
@@ -227,6 +227,7 @@ function publicValue( value, type ) {
 		case 'checkbox':
 			return value === true;
 		case 'number':
+		case 'unique_id':
 			return numberValue( value );
 		case 'text':
 		case 'email':
@@ -267,6 +268,8 @@ function mapPublicField( fieldDef ) {
 			: 'text';
 	}
 	const elements = elementsFromOptions( fieldDef.options );
+	const format =
+		type === 'unique_id' ? { id_prefix: fieldDef.idPrefix ?? '' } : null;
 
 	const base = {
 		id,
@@ -280,12 +283,14 @@ function mapPublicField( fieldDef ) {
 			formatPublicDisplay(
 				item?.meta?.[ id ] ?? null,
 				displayType,
-				elements
+				elements,
+				format
 			),
 	};
 
 	switch ( displayType ) {
 		case 'number':
+		case 'unique_id':
 			return {
 				...base,
 				type: 'number',

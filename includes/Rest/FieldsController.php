@@ -16,6 +16,7 @@ use Cortext\Fields\FieldDefaults;
 use Cortext\Fields\FieldOptions;
 use Cortext\Fields\FieldTypeConverter;
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\Fields\UniqueIdField;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -184,6 +185,10 @@ final class FieldsController {
 							'enum'     => self::ROLLUP_AGGREGATORS,
 						),
 						'expression'               => array(
+							'type'     => 'string',
+							'required' => false,
+						),
+						'id_prefix'                => array(
 							'type'     => 'string',
 							'required' => false,
 						),
@@ -505,8 +510,16 @@ final class FieldsController {
 		if ( $this->type_supports_options( $type ) && is_array( $options ) ) {
 			$meta['options'] = MetaJson::encode( FieldOptions::normalize( $options ) );
 		}
+		if ( UniqueIdField::TYPE === $type ) {
+			$meta[ UniqueIdField::PREFIX_META ] = UniqueIdField::sanitize_prefix( $request->get_param( 'id_prefix' ) );
+			$meta[ UniqueIdField::LAST_META ]   = '0';
+		}
 
-		return $this->insert_and_attach( $collection_id, $title, $meta );
+		$response = $this->insert_and_attach( $collection_id, $title, $meta );
+		if ( ! is_wp_error( $response ) && UniqueIdField::TYPE === $type ) {
+			UniqueIdField::number_existing_rows( $collection_id, (int) $response->get_data()['id'] );
+		}
+		return $response;
 	}
 
 	public function update_formula( WP_REST_Request $request ): WP_REST_Response|WP_Error {
@@ -646,6 +659,7 @@ final class FieldsController {
 				'rollup_target_related_collection_id',
 				'rollup_target_relation_multiple',
 				'rollup_invalid',
+				UniqueIdField::PREFIX_META,
 			) as $key
 		) {
 			$value = get_post_meta( $field_id, $key, true );
@@ -657,6 +671,9 @@ final class FieldsController {
 		$response = $this->insert_and_attach( $collection_id, $copy_title, $meta, (string) $field_id );
 		if ( ! is_wp_error( $response ) && 'formula' === $source_type ) {
 			FormulaMaterializer::recompute_collection( $collection_id );
+		}
+		if ( ! is_wp_error( $response ) && UniqueIdField::TYPE === $source_type ) {
+			UniqueIdField::number_existing_rows( $collection_id, (int) $response->get_data()['id'] );
 		}
 		return $response;
 	}

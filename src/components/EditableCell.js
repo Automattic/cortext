@@ -326,6 +326,11 @@ export function formatDisplay( value, type, options = {} ) {
 		return start || end;
 	}
 
+	if ( type === 'unique_id' ) {
+		const prefix = format?.id_prefix ?? '';
+		return prefix ? `${ prefix }-${ value }` : String( value );
+	}
+
 	if ( type === 'checkbox' ) {
 		// `false` is a meaningful value but renders as a blank cell.
 		// Reaching this branch is rare in practice (interactive checkbox

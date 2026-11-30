@@ -173,6 +173,44 @@ function RelationConfig( {
 	);
 }
 
+function IdConfig( { isBusy, onBack, onSubmit } ) {
+	const [ prefix, setPrefix ] = useState( '' );
+
+	return (
+		<div className="cortext-add-field-popover__config">
+			<TextControl
+				label={ __( 'Prefix', 'cortext' ) }
+				help={ __(
+					'Optional. Shown before the number, like TASK-42.',
+					'cortext'
+				) }
+				value={ prefix }
+				onChange={ setPrefix }
+				disabled={ isBusy }
+				__next40pxDefaultSize
+				__nextHasNoMarginBottom
+			/>
+			<div className="cortext-add-field-popover__actions">
+				<Button
+					variant="tertiary"
+					onClick={ onBack }
+					disabled={ isBusy }
+				>
+					{ __( 'Back', 'cortext' ) }
+				</Button>
+				<Button
+					variant="primary"
+					onClick={ () => onSubmit( prefix.trim() ) }
+					isBusy={ isBusy }
+					disabled={ isBusy }
+				>
+					{ __( 'Add ID', 'cortext' ) }
+				</Button>
+			</div>
+		</div>
+	);
+}
+
 // `showBuiltIns` lists the built-in properties too. Picking one calls
 // `onCreate( { id } )` with its DataViews ID instead of creating a field,
 // so only views that can show the column pass it. `scope` is a line that says
@@ -198,7 +236,8 @@ export default function AddFieldPopover( {
 		if (
 			chosenType === 'relation' ||
 			chosenType === 'rollup' ||
-			chosenType === 'formula'
+			chosenType === 'formula' ||
+			chosenType === 'unique_id'
 		) {
 			setConfigType( chosenType );
 			return;
@@ -246,6 +285,9 @@ export default function AddFieldPopover( {
 	} else if ( configType === 'formula' ) {
 		nameLabel = __( 'Formula name', 'cortext' );
 		namePlaceholder = __( 'Formula name', 'cortext' );
+	} else if ( configType === 'unique_id' ) {
+		nameLabel = __( 'ID name', 'cortext' );
+		namePlaceholder = __( 'ID name', 'cortext' );
 	}
 
 	let configuration = null;
@@ -302,6 +344,30 @@ export default function AddFieldPopover( {
 						expression,
 					} );
 					onCreate?.( created );
+				} }
+			/>
+		);
+	}
+
+	if ( configType === 'unique_id' ) {
+		configuration = (
+			<IdConfig
+				isBusy={ isBusy }
+				onBack={ () => setConfigType( null ) }
+				onSubmit={ async ( prefix ) => {
+					try {
+						const created = await run( {
+							title: title.trim() || fallbackTitle,
+							type: 'unique_id',
+							id_prefix: prefix,
+						} );
+						onCreate?.( created );
+					} catch ( apiError ) {
+						setSubmitError(
+							apiError?.message ||
+								__( "Couldn't create the property.", 'cortext' )
+						);
+					}
 				} }
 			/>
 		);

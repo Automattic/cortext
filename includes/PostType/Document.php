@@ -178,7 +178,7 @@ final class Document {
 			}
 			foreach ( self::collection_field_ids( (int) $trait_post->ID ) as $field_id ) {
 				$field_type = (string) get_post_meta( $field_id, 'type', true );
-				if ( in_array( $field_type, array( 'rollup', 'formula' ), true ) ) {
+				if ( FieldTypeRegistry::is_computed( $field_type ) ) {
 					continue;
 				}
 				$keys[ 'field-' . $field_id ] = true;
@@ -853,7 +853,7 @@ final class Document {
 			}
 			$field_id   = (int) substr( $key, 6 );
 			$field_type = $field_id > 0 ? (string) get_post_meta( $field_id, 'type', true ) : '';
-			if ( in_array( $field_type, array( 'rollup', 'formula' ), true ) ) {
+			if ( FieldTypeRegistry::is_computed( $field_type ) ) {
 				unset( $meta[ $key ] );
 			}
 		}
@@ -990,7 +990,7 @@ final class Document {
 					continue;
 				}
 				$field_type = (string) get_post_meta( $field_id, 'type', true );
-				if ( '' === $field_type || in_array( $field_type, array( 'rollup', 'formula' ), true ) ) {
+				if ( '' === $field_type || FieldTypeRegistry::is_computed( $field_type ) ) {
 					continue;
 				}
 				$index->index_row_field( $row_id, $field_id );

@@ -334,3 +334,29 @@ describe( 'AddFieldPopover built-in properties', () => {
 		expect( run ).not.toHaveBeenCalled();
 	} );
 } );
+
+describe( 'AddFieldPopover ID config', () => {
+	it( 'creates an ID with the typed prefix', async () => {
+		run.mockResolvedValue( { id: 101, type: 'unique_id' } );
+		const onCreate = jest.fn();
+		render( <AddFieldPopover collectionId={ 5 } onCreate={ onCreate } /> );
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'ID' } ) );
+		fireEvent.change( screen.getByLabelText( 'Prefix' ), {
+			target: { value: ' TASK ' },
+		} );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Add ID' } ) );
+
+		await waitFor( () =>
+			expect( run ).toHaveBeenCalledWith( {
+				title: 'ID',
+				type: 'unique_id',
+				id_prefix: 'TASK',
+			} )
+		);
+		expect( onCreate ).toHaveBeenCalledWith( {
+			id: 101,
+			type: 'unique_id',
+		} );
+	} );
+} );
