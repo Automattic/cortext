@@ -295,10 +295,18 @@ export default function EntityRoute( { history } ) {
 	// opened from. It is persisted in the URL
 	// so peek -> full navigation and reloads keep the same field/layout context,
 	// but only while the locator still reports it as an active membership.
+	const rowSourceHint = rowSourceCollectionHint( search, target.id );
 	const rowParentCollectionId = activeRowSourceCollectionId(
 		documentResolution.traitIds,
-		rowSourceCollectionHint( search, target.id )
+		rowSourceHint
 	);
+	// The breadcrumb names only a collection the row was really opened from,
+	// never the fallback the property panel uses without a hint.
+	const rowOpenedFromCollectionId =
+		rowParentCollectionId !== null &&
+		rowParentCollectionId === Number( rowSourceHint )
+			? rowParentCollectionId
+			: null;
 	const rowFieldsState = useCollectionFields( rowParentCollectionId );
 	const rowFields = useMemo( () => {
 		if ( ! rowParentCollectionId || ! rowFieldsState?.detailFields ) {
@@ -332,11 +340,18 @@ export default function EntityRoute( { history } ) {
 			...rowFieldsState.allDetailFields,
 		];
 	}, [ rowParentCollectionId, rowFieldsState?.allDetailFields ] );
+	// The resolver hands back the previous document for one render after the
+	// target changes. Describing it then would cache that row without the
+	// collection it was opened from, since the hint belongs to the new target.
 	const targetRowContext = useMemo(
 		() =>
 			makeRowDocumentContext( {
-				documentId: documentResolution.entity?.id,
+				documentId:
+					documentResolution.entity?.id === target.id
+						? target.id
+						: null,
 				collectionId: rowParentCollectionId,
+				openedFromCollectionId: rowOpenedFromCollectionId,
 				fields: rowFields,
 				allFields: rowAllFields,
 				detailLayoutEntries: rowFieldsState.detailLayoutEntries,
@@ -344,12 +359,14 @@ export default function EntityRoute( { history } ) {
 				isResolving: rowFieldsState.isResolving,
 			} ),
 		[
+			target.id,
 			documentResolution.entity,
 			rowFieldsState.isResolving,
 			rowAllFields,
 			rowFields,
 			rowFieldsState.detailLayoutEntries,
 			rowParentCollectionId,
+			rowOpenedFromCollectionId,
 		]
 	);
 	const rowContextCacheRef = useRef( new Map() );
@@ -524,6 +541,13 @@ export default function EntityRoute( { history } ) {
 		targetRowContext
 	);
 	const isRow = Boolean( editorRowContext );
+	// The painted row's own context, so the breadcrumb keeps the collection it
+	// was opened from while the URL already points at the next document.
+	const paintedRowContext = rowDocumentContextForEditorPost(
+		rowContextCacheRef.current,
+		paintedDocumentId,
+		targetRowContext
+	);
 
 	// The lifecycle actions synchronize entity records and invalidate every
 	// affected list. The route adds reveal context for the restored document.
@@ -574,6 +598,9 @@ export default function EntityRoute( { history } ) {
 			<WorkspaceTopBar
 				history={ history }
 				paintedDocumentId={ paintedDocumentId }
+				paintedOpenedFromCollectionId={
+					paintedRowContext?.openedFromCollectionId ?? null
+				}
 			/>
 			<div className="cortext-workspace" data-target-kind={ target.kind }>
 				{ showWorkspaceProgress && (

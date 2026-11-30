@@ -14,6 +14,7 @@ import {
 } from '../components/page-queries';
 import { COLLECTION_QUERY, DOCUMENT_POST_TYPE } from '../collections';
 import { computeDocumentUri } from '../router/useResolveEntity';
+import { rowSourceCollectionSearch } from '../router/rowSourceCollection';
 
 const TRAIT_TAXONOMY = 'crtxt_trait';
 const TRAIT_TERMS_QUERY = { per_page: 100, context: 'view' };
@@ -37,8 +38,8 @@ function termIdsOf( record ) {
 const RETIRED_STATUSES = [ 'trash', 'crtxt_archived' ];
 
 // An archived or trashed collection keeps its rows' membership for restore,
-// but it is not a place a live row lives in, so it shows as neither a parent
-// nor a chip while the row has a live collection.
+// but it is not a place a live row lives in, so it shows neither in the path
+// nor in the collections menu while the row has a live collection.
 function liveCollectionForTerm( termId, lookup ) {
 	const collection = lookup.collectionForTerm( Number( termId ) );
 	return collection && ! RETIRED_STATUSES.includes( collection.status )
@@ -109,7 +110,13 @@ function createLookup( select, documentsById, termsById ) {
 // Returns the breadcrumb segments for the currently mounted document.
 // Driven by `paintedDocumentId` (from EntityRoute) rather than the URL so the
 // breadcrumb updates in lockstep with the document-actions Fill.
-export default function useBreadcrumbSegments( paintedDocumentId ) {
+//
+// `openedFromCollectionId` is the collection the painted row was opened from,
+// if any. It only counts while it is one of the row's live collections.
+export default function useBreadcrumbSegments(
+	paintedDocumentId,
+	openedFromCollectionId = null
+) {
 	const navigate = useNavigate();
 	const documentId = paintedDocumentId ?? null;
 
@@ -173,8 +180,8 @@ export default function useBreadcrumbSegments( paintedDocumentId ) {
 	// single-record fetches are not invalidated by document saves, unlike the
 	// lists, so they stay cached once loaded.
 	// Every live collection the current item belongs to. With more than one,
-	// the item has no single owning collection: they render as chips beside it
-	// instead of one of them heading the chain.
+	// the item has no single owning collection, so the chain climbs into the
+	// one it was opened from, if any, and the others are offered as a switch.
 	const itemCollections = useSelect(
 		( select ) => {
 			if ( ! documentId || ! document ) {
@@ -189,6 +196,10 @@ export default function useBreadcrumbSegments( paintedDocumentId ) {
 		[ documentId, document, documentsById, termsById ]
 	);
 	const isMultiCollection = itemCollections.length > 1;
+	const contextCollection =
+		itemCollections.find(
+			( collection ) => collection.id === openedFromCollectionId
+		) ?? null;
 
 	const chain = useSelect(
 		( select ) => {
@@ -204,13 +215,18 @@ export default function useBreadcrumbSegments( paintedDocumentId ) {
 			while ( cursor && ! seen.has( cursor.id ) ) {
 				seen.add( cursor.id );
 				nodes.unshift( cursor );
-				// A multi-collection item does not climb into an arbitrary
-				// collection. Any page hierarchy above it (via `post_parent`)
+				// A multi-collection item only climbs into the collection it
+				// was opened from, never an arbitrary one. Without that
+				// context, any page hierarchy above it (via `post_parent`)
 				// still shows.
 				if ( isStart && isMultiCollection ) {
-					cursor = cursor?.parent
-						? lookup.document( cursor.parent )
-						: null;
+					if ( contextCollection ) {
+						cursor = contextCollection;
+					} else {
+						cursor = cursor?.parent
+							? lookup.document( cursor.parent )
+							: null;
+					}
 				} else {
 					cursor = parentOf( cursor, lookup );
 				}
@@ -218,7 +234,27 @@ export default function useBreadcrumbSegments( paintedDocumentId ) {
 			}
 			return nodes;
 		},
-		[ documentId, document, documentsById, termsById, isMultiCollection ]
+		[
+			documentId,
+			document,
+			documentsById,
+			termsById,
+			isMultiCollection,
+			contextCollection,
+		]
+	);
+
+	// Reopens the current row from another of its collections, so the
+	// breadcrumb and the properties panel both follow that collection. The
+	// path stays as it is, so a row opened from Trash or Archived stays there.
+	const openFromCollection = useCallback(
+		( collectionId ) => {
+			navigate( {
+				to: '.',
+				search: rowSourceCollectionSearch( documentId, collectionId ),
+			} );
+		},
+		[ navigate, documentId ]
 	);
 
 	return useMemo( () => {
@@ -229,14 +265,25 @@ export default function useBreadcrumbSegments( paintedDocumentId ) {
 				label: titleOf( node ),
 				onClick: isCurrent ? null : () => goToDocument( node ),
 				isCurrent,
+				isContextCollection: node.id === contextCollection?.id,
 			};
 		} );
-		const chips = itemCollections.map( ( collection ) => ( {
-			key: `collection:${ collection.id }`,
-			id: collection.id,
-			label: titleOf( collection ),
-			onClick: () => goToDocument( collection ),
-		} ) );
-		return { segments, chips };
-	}, [ chain, goToDocument, itemCollections ] );
+		const collections = itemCollections
+			.map( ( collection ) => ( {
+				key: `collection:${ collection.id }`,
+				id: collection.id,
+				label: titleOf( collection ),
+				icon: collection.meta?.cortext_document_icon ?? '',
+				isCurrent: collection.id === contextCollection?.id,
+				onClick: () => openFromCollection( collection.id ),
+			} ) )
+			.sort( ( a, b ) => a.label.localeCompare( b.label ) );
+		return { segments, collections };
+	}, [
+		chain,
+		goToDocument,
+		itemCollections,
+		contextCollection,
+		openFromCollection,
+	] );
 }

@@ -1,6 +1,7 @@
 export function makeRowDocumentContext( {
 	documentId,
 	collectionId,
+	openedFromCollectionId = null,
 	fields,
 	allFields,
 	detailLayoutEntries,
@@ -13,6 +14,7 @@ export function makeRowDocumentContext( {
 	return {
 		documentId: Number( documentId ),
 		collectionId,
+		openedFromCollectionId,
 		fields,
 		allFields,
 		detailLayoutEntries,
