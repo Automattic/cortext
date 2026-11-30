@@ -505,7 +505,7 @@ export function CollectionSingularNameControl( { postId, postType } ) {
 	const [ meta ] = useEntityProp( 'postType', postType, 'meta', postId );
 	const [ title ] = useEntityProp( 'postType', postType, 'title', postId );
 	const { editEntityRecord } = useDispatch( coreStore );
-	const label = __( 'Name for one document', 'cortext' );
+	const label = __( 'Singular name', 'cortext' );
 
 	return (
 		<InspectorToolGroup label={ label }>

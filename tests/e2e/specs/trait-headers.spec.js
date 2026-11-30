@@ -265,7 +265,7 @@ test.describe( 'Trait headers', () => {
 			);
 			await waitForEditorPost( page, people.collection.id );
 			const nameField = page.getByRole( 'textbox', {
-				name: 'Name for one document',
+				name: 'Singular name',
 			} );
 			await expect( nameField ).toHaveAttribute(
 				'placeholder',

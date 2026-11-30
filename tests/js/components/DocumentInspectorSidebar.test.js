@@ -298,7 +298,7 @@ describe( 'CollectionSingularNameControl', () => {
 				postType="crtxt_document"
 			/>
 		);
-		return screen.getByLabelText( 'Name for one document' );
+		return screen.getByLabelText( 'Singular name' );
 	}
 
 	beforeEach( () => {
