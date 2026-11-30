@@ -27,9 +27,9 @@ export function getMentionCompletion( option ) {
 							? { [ PROPERTY_EMPTY_ATTRIBUTE ]: 'true' }
 							: {} ),
 					} }
-				>
-					{ option.text }
-				</span>{ ' ' }
+					// Markup built by `propertyMarkup`, which escapes values.
+					dangerouslySetInnerHTML={ { __html: option.html } }
+				/>{ ' ' }
 			</>
 		);
 	}

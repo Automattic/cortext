@@ -18,6 +18,7 @@ import {
 	getMentionOptionKeywords,
 	getMentionOptionLabel,
 } from './options';
+import { PROPERTY_CLASS } from './constants';
 import { searchPeople } from './peopleDirectory';
 import { propertySnapshot } from './propertySnapshot';
 
@@ -189,9 +190,19 @@ function usePropertyItems( search ) {
 						labelProps: {
 							icon: propertyIcon( field ),
 							label: propertyName( field ),
-							value: snapshot.empty
-								? __( 'Empty', 'cortext' )
-								: snapshot.text,
+							// The value the way it'll look in the text: chips,
+							// the check, a link.
+							value: snapshot.empty ? (
+								__( 'Empty', 'cortext' )
+							) : (
+								<span
+									className={ PROPERTY_CLASS }
+									// Markup built by `propertyMarkup`, which escapes values.
+									dangerouslySetInnerHTML={ {
+										__html: snapshot.html,
+									} }
+								/>
+							),
 							kind: __( 'Property:', 'cortext' ),
 						},
 					};

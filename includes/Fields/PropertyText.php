@@ -1,10 +1,12 @@
 <?php
 /**
- * Turns a row's property values into display text.
+ * Turns a row's property values into display text, and into the markup an
+ * inline property reference shows.
  *
- * The editor formats the same values in `src/utils/propertyText.js`. Both
- * sides run `tests/fixtures/property-text.json`, so a change to one side
- * needs the same change on the other.
+ * The editor formats the same values in `src/utils/propertyText.js` and
+ * `src/utils/propertyMarkup.js`. Both sides run `tests/fixtures/property-text.json`
+ * and `tests/fixtures/property-markup.json`, so a change to one side needs the
+ * same change on the other.
  *
  * @package Cortext
  */
@@ -15,6 +17,7 @@ namespace Cortext\Fields;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\OptionPalette;
 use Cortext\Rest\RowsController;
 use DateTimeZone;
 use IntlDateFormatter;
@@ -70,17 +73,184 @@ final class PropertyText {
 			return self::format( $value, array( 'type' => 'datetime' ) );
 		}
 
-		$field_id = ctype_digit( $key ) ? (int) $key : 0;
-		if ( $field_id < 1 || ! array_key_exists( $field_id, $values['fields'] ) ) {
+		$entry = $this->field_value( $values, $key );
+		if ( null === $entry ) {
+			return '';
+		}
+		[ $value, $config ] = $entry;
+
+		return $raw ? self::raw_text( $value, $config ) : self::format( $value, $config );
+	}
+
+	/**
+	 * Markup for one of a row's properties, drawn like the properties panel:
+	 * options as colored chips, relations as reference chips, checkboxes as a
+	 * check and URLs as links. '' when the row has no such property or the
+	 * value is empty.
+	 *
+	 * @param int    $row_id Row post ID.
+	 * @param string $key    Field post ID, or one of `SYSTEM_KEYS`.
+	 */
+	public function markup_for_row( int $row_id, string $key ): string {
+		if ( in_array( $key, self::SYSTEM_KEYS, true ) ) {
+			return self::escape_text( $this->for_row( $row_id, $key ) );
+		}
+		$values = $this->typed_values( $row_id );
+		$entry  = null === $values ? null : $this->field_value( $values, $key );
+		return null === $entry ? '' : self::format_markup( $entry[0], $entry[1] );
+	}
+
+	/**
+	 * Builds the markup for a typed value. Mirrors `formatPropertyMarkup` in
+	 * `src/utils/propertyMarkup.js`.
+	 *
+	 * @param mixed $value  Typed value, as found in `cortext_hydrated_meta`.
+	 * @param array $config `type` (display type), optional `format` and `elements`.
+	 */
+	public static function format_markup( mixed $value, array $config ): string {
+		$type = (string) ( $config['type'] ?? 'text' );
+
+		if ( 'checkbox' === $type && ! is_array( $value ) ) {
+			$checked = self::is_checked( $value ?? '' );
+			// The Yes/No stays in the text, visually hidden, so feeds, excerpts
+			// and screen readers still read it.
+			return sprintf(
+				'<span class="cortext-property__check%1$s"><span class="cortext-property__hidden">%2$s</span></span>',
+				$checked ? ' is-checked' : '',
+				self::escape_text( $checked ? __( 'Yes', 'cortext' ) : __( 'No', 'cortext' ) )
+			);
+		}
+
+		if ( null === $value || '' === $value ) {
 			return '';
 		}
 
+		if ( 'select' === $type || 'multiselect' === $type ) {
+			$chips = array();
+			foreach ( is_array( $value ) ? $value : array( $value ) as $entry ) {
+				if ( null !== $entry && '' !== $entry ) {
+					$chips[] = self::chip( (string) $entry, $config['elements'] ?? array() );
+				}
+			}
+			return implode( ' ', $chips );
+		}
+
+		if ( 'relation' === $type ) {
+			$chips = array();
+			foreach ( is_array( $value ) ? $value : array() as $ref ) {
+				$title   = is_array( $ref ) ? (string) ( $ref['title']['raw'] ?? '' ) : '';
+				$chips[] = '<span class="cortext-property__relation">' . self::escape_text( '' === $title ? __( '(untitled)', 'cortext' ) : $title ) . '</span>';
+			}
+			return implode( ' ', $chips );
+		}
+
+		if ( 'files' === $type ) {
+			$links = array();
+			foreach ( is_array( $value ) ? $value : array() as $file ) {
+				$name = is_array( $file ) ? (string) ( $file['filename'] ?? '' ) : '';
+				if ( '' === $name ) {
+					continue;
+				}
+				$url     = (string) ( $file['url'] ?? '' );
+				$links[] = '' === $url ? self::escape_text( $name ) : self::link( $url, $name );
+			}
+			return implode( ', ', $links );
+		}
+
+		// Rollups that show the original values: one piece per value, like the
+		// text version joins them. A date range is a `start`/`end` map, not a
+		// list, and reads as text below.
+		if ( is_array( $value ) && array_is_list( $value ) ) {
+			$pieces = array();
+			foreach ( $value as $entry ) {
+				$piece = self::format_markup( $entry, $config );
+				if ( '' !== $piece ) {
+					$pieces[] = $piece;
+				}
+			}
+			return implode( ', ', $pieces );
+		}
+
+		if ( 'url' === $type && is_string( $value ) && 1 === preg_match( '#^https?://#i', trim( $value ) ) ) {
+			$url = trim( $value );
+			return self::link( $url, $url );
+		}
+
+		if ( 'phone' === $type && is_scalar( $value ) ) {
+			// Dials the digits, like the panel's phone link.
+			$phone    = trim( (string) $value );
+			$dialable = (string) preg_replace( '/[^\d+]/', '', $phone );
+			if ( 1 === preg_match( '/\d/', $dialable ) ) {
+				return sprintf(
+					'<a class="cortext-property__link" href="%1$s">%2$s</a>',
+					esc_url( 'tel:' . $dialable ),
+					self::escape_text( $phone )
+				);
+			}
+		}
+
+		$text = self::format( $value, $config );
+		return '' === $text ? '' : self::escape_text( $text );
+	}
+
+	/**
+	 * A link that opens elsewhere, like the panel's links, so a click in the
+	 * editor doesn't navigate the canvas away.
+	 *
+	 * @param string $url   Link target.
+	 * @param string $label Link text.
+	 */
+	private static function link( string $url, string $label ): string {
+		return sprintf(
+			'<a class="cortext-property__link" href="%1$s" target="_blank" rel="noopener noreferrer">%2$s</a>',
+			esc_url( $url ),
+			self::escape_text( $label )
+		);
+	}
+
+	/**
+	 * Finds a field's typed value and display config in a row's values.
+	 *
+	 * @param array  $values Row values from `typed_values()`.
+	 * @param string $key    Field post ID.
+	 * @return array{0:mixed,1:array}|null
+	 */
+	private function field_value( array $values, string $key ): ?array {
+		$field_id = ctype_digit( $key ) ? (int) $key : 0;
+		if ( $field_id < 1 || ! array_key_exists( $field_id, $values['fields'] ) ) {
+			return null;
+		}
 		// Relations and rollups already follow the read rule of a data view:
 		// a published related collection shows its rows to everyone.
-		$config = self::config_for_field( $field_id );
-		$value  = $values['fields'][ $field_id ];
+		return array( $values['fields'][ $field_id ], self::config_for_field( $field_id ) );
+	}
 
-		return $raw ? self::raw_text( $value, $config ) : self::format( $value, $config );
+	/**
+	 * Escapes text for markup. Text properties are saved HTML-encoded, so
+	 * decode first to keep `a &lt; b` from turning into `a &amp;lt; b`.
+	 *
+	 * @param string $text Display text.
+	 */
+	private static function escape_text( string $text ): string {
+		return esc_html( html_entity_decode( $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+	}
+
+	private static function chip( string $value, array $elements ): string {
+		$label = $value;
+		$color = '';
+		foreach ( $elements as $element ) {
+			if ( is_array( $element ) && (string) ( $element['value'] ?? '' ) === $value ) {
+				$label = (string) ( $element['label'] ?? $element['value'] );
+				$color = (string) ( $element['color'] ?? '' );
+				break;
+			}
+		}
+		$color = OptionPalette::display_color( $color, $label );
+		return sprintf(
+			'<span class="cortext-chip cortext-chip--%1$s">%2$s</span>',
+			'default' === $color ? 'neutral' : $color,
+			self::escape_text( $label )
+		);
 	}
 
 	/**

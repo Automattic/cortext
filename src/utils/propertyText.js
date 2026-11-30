@@ -28,7 +28,7 @@ export const SYSTEM_PROPERTY_KEYS = [
 // Shown like the properties panel shows them.
 const SYSTEM_DATE_KEYS = new Set( [ 'created_at', 'modified_at' ] );
 
-function isChecked( value ) {
+export function isChecked( value ) {
 	if ( typeof value === 'boolean' ) {
 		return value;
 	}
@@ -166,6 +166,21 @@ export function propertyTextConfig( field ) {
 }
 
 /**
+ * A row's typed value for one of its properties.
+ *
+ * @param {Object} field  Field from `mapField` or `systemFields`.
+ * @param {Object} record Edited row record.
+ * @return {*} Typed value.
+ */
+export function propertyValue( field, record ) {
+	return valueForField( field, {
+		meta: record?.meta,
+		hydratedMeta: record?.cortext_hydrated_meta,
+		row: record,
+	} );
+}
+
+/**
  * Display text for one of a row's properties.
  *
  * @param {Object}  field         Field from `mapField` or `systemFields`.
@@ -176,11 +191,7 @@ export function propertyTextConfig( field ) {
  * @return {string} Display text, or '' for an empty value.
  */
 export function propertyText( field, record, { raw = false } = {} ) {
-	const value = valueForField( field, {
-		meta: record?.meta,
-		hydratedMeta: record?.cortext_hydrated_meta,
-		row: record,
-	} );
+	const value = propertyValue( field, record );
 
 	if ( SYSTEM_PROPERTY_KEYS.includes( field.id ) ) {
 		// Person fields hold a user ID; their name is the formatted value.

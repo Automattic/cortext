@@ -70,7 +70,14 @@ jest.mock( '../../../src/utils/propertyText', () => ( {
 		field.recordId ? String( field.recordId ) : field.id,
 } ) );
 jest.mock( '../../../src/components/mention/propertySnapshot', () => ( {
-	propertySnapshot: ( field ) => ( { text: field.label, empty: true } ),
+	propertySnapshot: ( field ) =>
+		field.label === 'Genre'
+			? {
+					text: 'Fiction',
+					html: '<span class="cortext-chip cortext-chip--blue">Fiction</span>',
+					empty: false,
+			  }
+			: { text: field.label, html: field.label, empty: true },
 } ) );
 // The icons pull in the components package, which needs the real data store.
 jest.mock( '../../../src/components/fields/fieldTypes', () => ( {
@@ -266,5 +273,16 @@ describe( 'useMentionItems', () => {
 		expect(
 			renderToString( result.current[ 0 ][ 0 ].label )
 		).not.toContain( 'People' );
+	} );
+
+	it( 'shows a value the way it will look in the text', async () => {
+		fetchCortextLinkSuggestions.mockResolvedValue( [] );
+
+		const { result } = renderHook( () => useMentionItems( 'genre' ) );
+		await flushSearch();
+
+		expect( renderToString( result.current[ 0 ][ 0 ].label ) ).toContain(
+			'<span class="cortext-chip cortext-chip--blue">Fiction</span>'
+		);
 	} );
 } );

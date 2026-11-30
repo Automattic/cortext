@@ -36,16 +36,21 @@ final class PropertyRenderer {
 		// resolves empty rather than publishing its saved value.
 		$row_id = (int) get_the_ID();
 
-		// Property markup does not put `>` inside attribute values, so the
-		// regex can stay narrow, like the mention renderer's.
-		$pattern = '#<span\b(?=[^>]*\b' . self::ATTRIBUTE . '=(["\'])(?P<key>[\w-]+)\1)[^>]*>.*?</span>#is';
+		// The saved value can hold spans of its own (chips, the check), so
+		// match up to the closing tag that pairs with the reference, skipping
+		// nested spans. Property markup does not put `>` inside attribute
+		// values, so the regex can stay narrow, like the mention renderer's.
+		// A reference whose inner spans don't pair up (only hand-edited HTML,
+		// the editor always balances them) doesn't match and keeps its saved
+		// value.
+		$pattern = '#<span\b(?=[^>]*\b' . self::ATTRIBUTE . '=(["\'])(?P<key>[\w-]+)\1)[^>]*>(?P<inner>(?:[^<]++|<(?!/?span\b)|<span\b[^>]*>(?P>inner)</span>)*)</span>#is';
 		$next    = preg_replace_callback(
 			$pattern,
 			fn( array $matches ): string => sprintf(
 				'<span class="cortext-property" %1$s="%2$s">%3$s</span>',
 				self::ATTRIBUTE,
 				esc_attr( $matches['key'] ),
-				esc_html( $this->property_text->for_row( $row_id, $matches['key'] ) )
+				$this->property_text->markup_for_row( $row_id, $matches['key'] )
 			),
 			$content
 		);
