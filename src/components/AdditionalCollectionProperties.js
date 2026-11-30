@@ -17,7 +17,6 @@ import { COLLECTION_ICON } from '../documents';
 import { traitLabel } from '../documents/traits';
 import RowProperties from './RowProperties';
 import { CollectionFieldsSnapshotProvider } from './CollectionFieldsContext';
-import { SYSTEM_FIELD_ICON_IDS } from './fields/systemFieldIconIds';
 import { TITLE_FIELD_ID } from './dataViewColumns';
 import useCollectionFields from '../hooks/useCollectionFields';
 import useDetailLayoutEditing from '../hooks/useDetailLayoutEditing';
@@ -150,18 +149,8 @@ function traitGroupFold( {
 	};
 }
 
-// System properties (created, last edited) describe the document, not a
-// collection, so they leave the trait groups and render in their own block
-// after all of them. They still follow the owning collection's layout for
-// order and visibility.
-function isSystemField( field ) {
-	return SYSTEM_FIELD_ICON_IDS.has( field?.id );
-}
-
 function hasTraitProperties( fields ) {
-	return fields.some(
-		( field ) => field.id !== TITLE_FIELD_ID && ! isSystemField( field )
-	);
+	return fields.some( ( field ) => field.id !== TITLE_FIELD_ID );
 }
 
 // One trait's property group: its header, then the properties it brings. The
@@ -187,9 +176,7 @@ export function TraitPropertyGroup( {
 	registerPendingSaveFlusher,
 	showSaveError = true,
 } ) {
-	const fields = layout.propertyFieldsForDisplay.filter(
-		( field ) => ! isSystemField( field )
-	);
+	const fields = layout.propertyFieldsForDisplay;
 	const hasProperties = hasTraitProperties( snapshotFields );
 	// A folded group keeps only its header. A collection without properties of
 	// its own shows just its header, which still names the trait.
@@ -258,50 +245,12 @@ export function TraitPropertyGroup( {
 	);
 }
 
-// The document's system properties, after every trait group. They share the
-// owning group's layout, so reordering or hiding one writes the same layout.
-// The fields are read-only, so this list registers no pending saves.
-export function SystemProperties( {
-	collectionId,
-	layout,
-	snapshotFields,
-	rowId,
-	row,
-	isBlockCollapsed = false,
-	isCollectionSaveLocked,
-	isSaveLocked = false,
-} ) {
-	const fields = layout.propertyFieldsForDisplay.filter( isSystemField );
-	if ( isBlockCollapsed || fields.length === 0 ) {
-		return null;
-	}
-	return (
-		<div className="cortext-property-group cortext-property-group--system">
-			<CollectionFieldsSnapshotProvider fields={ snapshotFields }>
-				<RowProperties
-					collectionId={ collectionId }
-					fields={ fields }
-					isLayoutEditing={ layout.isLayoutEditingEnabled }
-					isCollectionSaveLocked={ isCollectionSaveLocked }
-					isSaveLocked={ isSaveLocked }
-					onLayoutReorder={ layout.layoutReorderHandler }
-					onLayoutVisibilityToggle={ layout.layoutVisibilityHandler }
-					rowId={ rowId }
-					row={ row }
-				/>
-			</CollectionFieldsSnapshotProvider>
-		</div>
-	);
-}
-
 // Renders one non-source collection's property group for a multi-collection
 // row. Each instance owns its own `useCollectionFields` +
 // `useDetailLayoutEditing`, so the wrapper can map over a variable number of
 // memberships without breaking the rules of hooks, and each collection's detail
 // layout can be reordered and hidden independently while sharing the single
-// `isLayoutEditing` toggle. The group that owns the system properties renders
-// them after itself, so the block places it last; `children` go between the
-// group and those properties.
+// `isLayoutEditing` toggle.
 export default function AdditionalCollectionProperties( {
 	collection,
 	rowId,
@@ -314,11 +263,9 @@ export default function AdditionalCollectionProperties( {
 	onToggleCollapsed,
 	onRemove,
 	isRemoveDisabled = false,
-	includeSystemFields = false,
 	isCollectionSaveLocked,
 	isSaveLocked = false,
 	registerPendingSaveFlusher,
-	children,
 } ) {
 	const { detailFields, allDetailFields, detailLayoutEntries, isResolving } =
 		useCollectionFields( collection.id );
@@ -334,9 +281,6 @@ export default function AdditionalCollectionProperties( {
 		detailLayoutEntries,
 		rowId,
 		isLayoutEditing,
-		excludedFieldIds: includeSystemFields
-			? undefined
-			: SYSTEM_FIELD_ICON_IDS,
 	} );
 
 	// The instance stays mounted while the memberships refresh, without
@@ -346,38 +290,23 @@ export default function AdditionalCollectionProperties( {
 	}
 
 	return (
-		<>
-			<TraitPropertyGroup
-				collection={ collection }
-				collectionId={ collection.id }
-				layout={ layout }
-				snapshotFields={ snapshotFields }
-				rowId={ rowId }
-				row={ row }
-				isLayoutEditing={ isLayoutEditing }
-				isReadOnly={ isReadOnly }
-				isBlockCollapsed={ isBlockCollapsed }
-				isCollapsed={ isCollapsed }
-				onToggleCollapsed={ onToggleCollapsed }
-				onRemove={ onRemove }
-				isRemoveDisabled={ isRemoveDisabled }
-				isCollectionSaveLocked={ isCollectionSaveLocked }
-				isSaveLocked={ isSaveLocked }
-				registerPendingSaveFlusher={ registerPendingSaveFlusher }
-			/>
-			{ children }
-			{ includeSystemFields ? (
-				<SystemProperties
-					collectionId={ collection.id }
-					layout={ layout }
-					snapshotFields={ snapshotFields }
-					rowId={ rowId }
-					row={ row }
-					isBlockCollapsed={ isBlockCollapsed }
-					isCollectionSaveLocked={ isCollectionSaveLocked }
-					isSaveLocked={ isSaveLocked }
-				/>
-			) : null }
-		</>
+		<TraitPropertyGroup
+			collection={ collection }
+			collectionId={ collection.id }
+			layout={ layout }
+			snapshotFields={ snapshotFields }
+			rowId={ rowId }
+			row={ row }
+			isLayoutEditing={ isLayoutEditing }
+			isReadOnly={ isReadOnly }
+			isBlockCollapsed={ isBlockCollapsed }
+			isCollapsed={ isCollapsed }
+			onToggleCollapsed={ onToggleCollapsed }
+			onRemove={ onRemove }
+			isRemoveDisabled={ isRemoveDisabled }
+			isCollectionSaveLocked={ isCollectionSaveLocked }
+			isSaveLocked={ isSaveLocked }
+			registerPendingSaveFlusher={ registerPendingSaveFlusher }
+		/>
 	);
 }

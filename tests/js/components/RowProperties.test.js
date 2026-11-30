@@ -237,7 +237,7 @@ describe( 'RowProperties', () => {
 		} );
 	} );
 
-	it( 'shows icons for collection and internal fields, but not title', () => {
+	it( 'shows icons for collection fields, but not title', () => {
 		render(
 			<RowProperties
 				fields={ [
@@ -254,13 +254,6 @@ describe( 'RowProperties', () => {
 						cortextRecordId: 7,
 						editable: true,
 					},
-					{
-						id: 'created_at',
-						label: 'Created',
-						cortextFieldType: 'datetime',
-						editable: false,
-						getValue: () => '2026-05-23T10:00:00',
-					},
 				] }
 				row={ {} }
 			/>
@@ -275,14 +268,6 @@ describe( 'RowProperties', () => {
 			)
 		).toBeInTheDocument();
 
-		const createdLabel = screen
-			.getByText( 'Created' )
-			.closest( '.cortext-row-detail__property-label' );
-		expect(
-			createdLabel.querySelector(
-				'.cortext-row-detail__property-type-icon[data-cortext-system-field="created_at"]'
-			)
-		).toBeInTheDocument();
 		expect( screen.queryByText( 'Title' ) ).not.toBeInTheDocument();
 	} );
 
