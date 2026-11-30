@@ -7,6 +7,7 @@ import { plus } from '@wordpress/icons';
 import DocumentIcon from './DocumentIcon';
 import { COLLECTION_ICON } from '../documents';
 import { COLLECTION_QUERY, DOCUMENT_POST_TYPE } from '../collections';
+import { traitLabel } from '../documents/traits';
 
 import './AddTraitControl.scss';
 
@@ -29,8 +30,8 @@ function sameCollectionSuggestions( previous, next ) {
 		previous.every(
 			( collection, index ) =>
 				collection.id === next[ index ]?.id &&
-				collectionTitle( collection ) ===
-					collectionTitle( next[ index ] ) &&
+				suggestionLabel( collection ) ===
+					suggestionLabel( next[ index ] ) &&
 				collection?.meta?.cortext_document_icon ===
 					next[ index ]?.meta?.cortext_document_icon
 		)
@@ -42,6 +43,14 @@ function collectionTitle( record ) {
 		record?.title?.raw?.trim() ||
 		record?.title?.rendered?.trim() ||
 		__( '(untitled)', 'cortext' )
+	);
+}
+
+// A suggestion names the trait the way its header will on the row.
+function suggestionLabel( record ) {
+	return traitLabel(
+		record?.meta?.cortext_singular_name,
+		collectionTitle( record )
 	);
 }
 
@@ -162,7 +171,7 @@ export default function AddTraitControl( {
 									}
 									size={ 18 }
 								/>
-								<span>{ collectionTitle( record ) }</span>
+								<span>{ suggestionLabel( record ) }</span>
 							</Button>
 						) ) }
 						{ ! isResolving && canLoadMore ? (

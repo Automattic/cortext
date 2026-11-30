@@ -5,9 +5,9 @@ import { useDocumentTraitsInvalidation } from './documentTraitsInvalidation';
 
 // Loads the collections a document belongs to from
 // `GET /cortext/v1/documents/<id>/traits`. Returns the formatted
-// `{ id, title, path, icon }` summaries the trait headers and their property
-// groups render, plus `refresh` to re-pull on demand. Trait writes update it
-// with the memberships they return.
+// `{ id, title, path, icon, singular_name }` summaries the trait headers and
+// their property groups render, plus `refresh` to re-pull on demand. Trait
+// writes update it with the memberships they return.
 //
 // Reads go through this one endpoint rather than the row's `crtxt_trait` term
 // ids so callers get collection ids and labels in a single round trip, and so a

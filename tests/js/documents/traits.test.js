@@ -1,4 +1,5 @@
 import {
+	traitLabel,
 	visibleTraits,
 	withInheritedFrom,
 } from '../../../src/documents/traits';
@@ -41,6 +42,21 @@ describe( 'withInheritedFrom', () => {
 		] );
 	} );
 
+	it( 'names that trait by its singular name when it has one', () => {
+		const authors = {
+			id: 1,
+			title: 'Authors',
+			singular_name: 'Author',
+			implied_by: [],
+		};
+		const people = { id: 2, title: 'People', implied_by: [ 1 ] };
+
+		expect( withInheritedFrom( [ authors, people ] )[ 1 ] ).toEqual( {
+			...people,
+			inheritedFrom: 'Author',
+		} );
+	} );
+
 	it( 'marks an inherited trait whose source the user cannot read', () => {
 		const hidden = { id: 1, readable: false, implied_by: [] };
 		const people = { id: 2, title: 'People', implied_by: [ 1 ] };
@@ -49,5 +65,20 @@ describe( 'withInheritedFrom', () => {
 			...people,
 			inheritedFrom: '',
 		} );
+	} );
+} );
+
+describe( 'traitLabel', () => {
+	it( 'uses the singular name of a collection that has one', () => {
+		expect( traitLabel( 'Author', 'Authors' ) ).toBe( 'Author' );
+	} );
+
+	it( 'falls back to the title without a singular name', () => {
+		expect( traitLabel( '', 'Musicians' ) ).toBe( 'Musicians' );
+		expect( traitLabel( undefined, 'Musicians' ) ).toBe( 'Musicians' );
+	} );
+
+	it( 'treats a blank singular name as missing', () => {
+		expect( traitLabel( '   ', 'Musicians' ) ).toBe( 'Musicians' );
 	} );
 } );
