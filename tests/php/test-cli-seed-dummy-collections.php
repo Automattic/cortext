@@ -14,6 +14,7 @@ use Cortext\Documents;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\Field;
 use Cortext\Taxonomy\TraitTaxonomy;
 use ReflectionMethod;
 use WorDBless\BaseTestCase;
@@ -342,6 +343,176 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 
 		$this->assertSame( array(), $collections[0]['entries'] );
 		$this->assertSame( array( array( 'title' => 'Kept' ) ), $collections[1]['entries'] );
+	}
+
+	public function test_seed_shared_traits_adds_the_row_to_its_other_collection_with_values(): void {
+		$collection_ids = $this->seed_musicians_and_authors();
+
+		$this->invoke_seeder_method( 'seed_shared_traits', $collection_ids );
+
+		$prince = $this->invoke_seeder_method( 'entry_id_by_title', 'musicians', 'Prince' );
+		$fields = $this->invoke_seeder_method( 'attached_fields_by_title', $collection_ids['authors'] );
+
+		$this->assertGreaterThan( 0, $prince );
+		$this->assertSame( $prince, $this->invoke_seeder_method( 'entry_id_by_title', 'authors', 'Prince' ) );
+		$this->assertSame( '1958', (string) get_post_meta( $prince, "field-{$fields['Born']}", true ) );
+		$this->assertSame( array( 'Memoir' ), get_post_meta( $prince, "field-{$fields['Genres']}", false ) );
+	}
+
+	public function test_seed_shared_traits_twice_keeps_one_copy_of_each_value(): void {
+		$collection_ids = $this->seed_musicians_and_authors();
+
+		$this->invoke_seeder_method( 'seed_shared_traits', $collection_ids );
+		$this->invoke_seeder_method( 'seed_shared_traits', $collection_ids );
+
+		$prince = $this->invoke_seeder_method( 'entry_id_by_title', 'musicians', 'Prince' );
+		$fields = $this->invoke_seeder_method( 'attached_fields_by_title', $collection_ids['authors'] );
+
+		$this->assertSame( array( 'Memoir' ), get_post_meta( $prince, "field-{$fields['Genres']}", false ) );
+		$this->assertEqualsCanonicalizing(
+			array_values( $collection_ids ),
+			( new Documents() )->membership_ids( $prince )
+		);
+	}
+
+	public function test_seed_shared_traits_leaves_an_archived_collection_alone(): void {
+		$collection_ids = $this->seed_musicians_and_authors();
+		$this->archive_cascade->archive( $collection_ids['authors'] );
+
+		$this->invoke_seeder_method( 'seed_shared_traits', $collection_ids );
+
+		$prince = $this->invoke_seeder_method( 'entry_id_by_title', 'musicians', 'Prince' );
+
+		$this->assertSame( array( $collection_ids['musicians'] ), ( new Documents() )->membership_ids( $prince ) );
+		$this->assertSame( 'private', get_post_status( $prince ) );
+	}
+
+	public function test_compact_relations_keep_a_shared_row_as_a_target(): void {
+		$collection_ids = $this->seed_musicians_and_authors();
+		$field_id       = (int) wp_insert_post(
+			array(
+				'post_type'   => Field::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Author',
+				'meta_input'  => array( 'related_collection_id' => $collection_ids['authors'] ),
+			)
+		);
+
+		$relations = $this->invoke_seeder_method(
+			'compact_relation_map',
+			'books',
+			$field_id,
+			$this->invoke_seeder_method( 'book_author_relations' )
+		);
+
+		$this->assertSame( 'Prince', $relations['The Beautiful Ones'] ?? null );
+		$this->assertSame( 'Miles Davis', $relations['Miles: The Autobiography'] ?? null );
+	}
+
+	public function test_compact_seed_shares_only_rows_from_the_compact_set(): void {
+		$bug_titles = array();
+		foreach ( $this->invoke_seeder_method( 'seeded_shared_trait_rows' ) as $row ) {
+			if ( isset( $row['traits']['bugs'] ) ) {
+				$bug_titles[] = $row['title'];
+			}
+		}
+
+		$this->assertSame(
+			array( 'Refresh guide pages after edits', 'Review empty date displays' ),
+			$bug_titles
+		);
+	}
+
+	public function test_shared_rows_match_the_collection_specs(): void {
+		$specs = array();
+		foreach ( array( 'literature_collections', 'music_collections', 'work_collections' ) as $method ) {
+			foreach ( $this->invoke_seeder_method( $method ) as $spec ) {
+				$specs[ $spec['slug'] ] = $spec;
+			}
+		}
+
+		foreach ( $this->invoke_seeder_method( 'shared_trait_rows' ) as $row ) {
+			$this->assertContains(
+				$row['title'],
+				array_column( $specs[ $row['slug'] ]['entries'], 'title' ),
+				"'{$row['title']}' is not a row of '{$row['slug']}'."
+			);
+
+			foreach ( $row['traits'] as $slug => $values ) {
+				foreach ( $values as $field_title => $value ) {
+					$this->assertArrayHasKey(
+						$field_title,
+						$specs[ $slug ]['fields'],
+						"'{$slug}' has no '{$field_title}' field."
+					);
+
+					$config  = $specs[ $slug ]['fields'][ $field_title ];
+					$options = is_array( $config ) ? array_column( $config['options'] ?? array(), 'value' ) : array();
+					foreach ( $options ? (array) $value : array() as $item ) {
+						$this->assertContains(
+							$item,
+							$options,
+							"'{$item}' is not an option of '{$field_title}' in '{$slug}'."
+						);
+					}
+				}
+			}
+		}
+	}
+
+	/**
+	 * Seeds a Musicians collection holding Prince and an empty Authors
+	 * collection, the two ends of one shared row.
+	 *
+	 * @return array<string,int> Collection IDs keyed by seed slug.
+	 */
+	private function seed_musicians_and_authors(): array {
+		return array(
+			'musicians' => $this->seed_fixture_collection( 'musicians', array(), array( 'Prince' ) ),
+			'authors'   => $this->seed_fixture_collection(
+				'authors',
+				array(
+					'Born'   => 'number',
+					'Genres' => array( 'type' => 'multiselect' ),
+				),
+				array()
+			),
+		);
+	}
+
+	/**
+	 * Seeds a collection under a seed slug. The mirror term is inserted by
+	 * hand because the taxonomy hooks that create it are not registered here.
+	 *
+	 * @param string   $slug         Seed slug.
+	 * @param array    $fields       Field specs keyed by title.
+	 * @param string[] $entry_titles Row titles.
+	 */
+	private function seed_fixture_collection( string $slug, array $fields, array $entry_titles ): int {
+		$collection_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => $slug,
+				'meta_input'  => array( 'cortext_seed_slug' => $slug ),
+			)
+		);
+		$this->memo_insert_term( $slug, (string) $collection_id, TraitTaxonomy::TAXONOMY );
+
+		$this->invoke_seeder_method(
+			'seed_collection',
+			array(
+				'slug'    => $slug,
+				'title'   => $slug,
+				'fields'  => $fields,
+				'entries' => array_map(
+					static fn( string $title ): array => array( 'title' => $title ),
+					$entry_titles
+				),
+			)
+		);
+
+		return $collection_id;
 	}
 
 	private function invoke_seeder_method( string $name, ...$arguments ) {

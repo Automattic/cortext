@@ -25,7 +25,7 @@ final class SeedDummyCollections {
 
 	private const WORKSPACE_HOME_META_KEY   = 'cortext_workspace_home';
 	private const FAVORITES_META_KEY        = 'cortext_favorites';
-	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-06-02-humanized';
+	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-11-30-shared-rows';
 	private const ENTRY_CONTENT_VERSION     = 'public-beta-row-seed-2026-06-02-humanized';
 	private const SEED_LOOKUP_POST_STATUSES = array(
 		'draft',
@@ -57,6 +57,10 @@ final class SeedDummyCollections {
 	 * Seeds connected sample collections (books/authors/publishers,
 	 * music/albums/labels, projects/tasks/people) plus a realistic page
 	 * hierarchy with embedded collection views.
+	 *
+	 * A few rows belong to several collections at once: bug tasks also sit in
+	 * Bugs, some books and albums in Recommendations, and two musicians in
+	 * Authors.
 	 *
 	 * Idempotent: skips anything that already exists, unless --reset is passed.
 	 *
@@ -179,6 +183,9 @@ final class SeedDummyCollections {
 			$collection_ids[ $spec['slug'] ] = $this->seed_collection( $spec );
 		}
 
+		// Relation targets are looked up by trait, so shared rows join their
+		// other collections before any relation is seeded.
+		$this->seed_shared_traits( $collection_ids );
 		$this->seed_relationship_examples( $collection_ids );
 
 		$column_orders = $this->canonical_column_orders();
@@ -310,16 +317,18 @@ final class SeedDummyCollections {
 	 */
 	private function nest_collections_under_pages( array $collection_ids ): void {
 		$map = array(
-			'projects'   => 'Team Workspace',
-			'tasks'      => 'Team Workspace',
-			'people'     => 'Team Workspace',
-			'books'      => 'Library',
-			'authors'    => 'Library',
-			'publishers' => 'Library',
-			'albums'     => 'Music Catalog',
-			'tracks'     => 'Music Catalog',
-			'musicians'  => 'Music Catalog',
-			'labels'     => 'Music Catalog',
+			'projects'        => 'Team Workspace',
+			'tasks'           => 'Team Workspace',
+			'people'          => 'Team Workspace',
+			'bugs'            => 'Team Workspace',
+			'recommendations' => 'Team Workspace',
+			'books'           => 'Library',
+			'authors'         => 'Library',
+			'publishers'      => 'Library',
+			'albums'          => 'Music Catalog',
+			'tracks'          => 'Music Catalog',
+			'musicians'       => 'Music Catalog',
+			'labels'          => 'Music Catalog',
 		);
 
 		$page_ids = array();
@@ -408,7 +417,7 @@ final class SeedDummyCollections {
 	 * @return array<string,string[]>
 	 */
 	private function compact_seed_entry_titles(): array {
-		return array(
+		$titles = array(
 			'authors'    => array(
 				'Virginia Woolf',
 				'Franz Kafka',
@@ -422,6 +431,8 @@ final class SeedDummyCollections {
 				'Vintage',
 				'Everyman Library',
 				'Gollancz',
+				'Simon and Schuster',
+				'Spiegel and Grau',
 			),
 			// Compact mode favors classics whose covers exist on Wikimedia
 			// Commons (most modern covers are fair-use only and don't), so
@@ -440,6 +451,8 @@ final class SeedDummyCollections {
 				'Small Gods',
 				'Hogfather',
 				'Going Postal',
+				'The Beautiful Ones',
+				'Miles: The Autobiography',
 			),
 			// Compact mode favors musicians and albums whose covers/portraits
 			// exist on Wikimedia Commons (most modern album art is fair-use
@@ -477,6 +490,7 @@ final class SeedDummyCollections {
 				'El Listón de tu Pelo',
 				'Cómo te voy a olvidar',
 				'De Buenas Raíces',
+				'Kind of Blue',
 			),
 			// Compact mode skips tracks: the new compact musicians/albums
 			// (Beatles, Pink Floyd, Prince, Miles Davis) don't have track-level
@@ -501,7 +515,202 @@ final class SeedDummyCollections {
 				'Add guide pages to the tour',
 				'Review ownership relations',
 				'Check relation fields in row detail',
+				'Review empty date displays',
+				'Refresh guide pages after edits',
 			),
+		);
+
+		// A shared row counts as a compact row of every collection it joins,
+		// so the relations that point at it survive the compact filter.
+		foreach ( $this->shared_trait_rows() as $row ) {
+			if ( ! in_array( $row['title'], $titles[ $row['slug'] ] ?? array(), true ) ) {
+				continue;
+			}
+			foreach ( array_keys( $row['traits'] ) as $trait_slug ) {
+				$titles[ $trait_slug ][] = $row['title'];
+			}
+		}
+
+		return $titles;
+	}
+
+	/**
+	 * Returns the rows that belong to more than one collection. Each row is
+	 * seeded by its home collection (`slug`) and then joins the collections
+	 * under `traits`, taking the values listed for their fields.
+	 *
+	 * @return array<int,array{slug:string,title:string,traits:array<string,array<string,mixed>>}>
+	 */
+	private function shared_trait_rows(): array {
+		return array(
+			array(
+				'slug'   => 'musicians',
+				'title'  => 'Prince',
+				'traits' => array(
+					'authors' => array(
+						'Country' => 'United States',
+						'Born'    => 1958,
+						'Era'     => 'Contemporary',
+						'Genres'  => array( 'Memoir' ),
+						'Notes'   => 'Started a memoir in his own handwriting; it was finished from his archive.',
+					),
+				),
+			),
+			array(
+				'slug'   => 'musicians',
+				'title'  => 'Miles Davis',
+				'traits' => array(
+					'authors' => array(
+						'Country' => 'United States',
+						'Born'    => 1926,
+						'Era'     => 'Postwar',
+						'Genres'  => array( 'Memoir' ),
+						'Notes'   => 'Told his own story as bluntly as he played, with Quincy Troupe writing it down.',
+					),
+				),
+			),
+			array(
+				'slug'   => 'tasks',
+				'title'  => 'Refresh guide pages after edits',
+				'traits' => array(
+					'bugs' => array(
+						'Severity'           => 'Major',
+						'Browser'            => array( 'Chrome', 'Firefox' ),
+						'Reported'           => '2026-06-08',
+						'Steps to reproduce' => 'Edit a guide page, refresh the workspace, and open the page again. The old copy is still there.',
+					),
+				),
+			),
+			array(
+				'slug'   => 'tasks',
+				'title'  => 'Review sidebar icon spacing',
+				'traits' => array(
+					'bugs' => array(
+						'Severity'           => 'Minor',
+						'Browser'            => array( 'Safari' ),
+						'Reported'           => '2026-06-02',
+						'Steps to reproduce' => 'Give a collection a long title and narrow the sidebar. The icon and the title overlap.',
+					),
+				),
+			),
+			array(
+				'slug'   => 'tasks',
+				'title'  => 'Review empty date displays',
+				'traits' => array(
+					'bugs' => array(
+						'Severity'           => 'Minor',
+						'Browser'            => array( 'Chrome', 'Safari' ),
+						'Reported'           => '2026-06-11',
+						'Steps to reproduce' => 'Open a project without dates in the table view. The empty Due cell looks like it is still loading.',
+					),
+				),
+			),
+			array(
+				'slug'   => 'tasks',
+				'title'  => 'Check collection home preference with icons',
+				'traits' => array(
+					'bugs' => array(
+						'Severity'           => 'Major',
+						'Browser'            => array( 'Firefox' ),
+						'Reported'           => '2026-06-15',
+						'Steps to reproduce' => 'Set a collection with an icon as the workspace home and reload. The home falls back to the first page.',
+					),
+				),
+			),
+			array(
+				'slug'   => 'tasks',
+				'title'  => 'Review cover image fallbacks',
+				'traits' => array(
+					'bugs' => array(
+						'Severity'           => 'Critical',
+						'Browser'            => array( 'Chrome', 'Firefox', 'Safari' ),
+						'Reported'           => '2026-06-22',
+						'Steps to reproduce' => 'Go offline and open an album without a bundled cover. The card stays blank instead of showing the fallback.',
+					),
+				),
+			),
+			array(
+				'slug'   => 'books',
+				'title'  => 'Mrs Dalloway',
+				'traits' => array(
+					'recommendations' => array(
+						'Why'      => 'One day in London, and the whole book fits inside it.',
+						'Added on' => '2026-05-12',
+					),
+				),
+			),
+			array(
+				'slug'   => 'books',
+				'title'  => 'Frankenstein',
+				'traits' => array(
+					'recommendations' => array(
+						'Why'      => 'Still the sharpest argument about what makers owe the things they make.',
+						'Added on' => '2026-05-20',
+					),
+				),
+			),
+			array(
+				'slug'   => 'books',
+				'title'  => 'Small Gods',
+				'traits' => array(
+					'recommendations' => array(
+						'Why'      => 'The way into Discworld if you only read one.',
+						'Added on' => '2026-06-03',
+					),
+				),
+			),
+			array(
+				'slug'   => 'albums',
+				'title'  => 'Abbey Road',
+				'traits' => array(
+					'recommendations' => array(
+						'Why'      => 'Side two is the reason to listen in order.',
+						'Added on' => '2026-05-15',
+					),
+				),
+			),
+			array(
+				'slug'   => 'albums',
+				'title'  => 'The Dark Side of the Moon',
+				'traits' => array(
+					'recommendations' => array(
+						'Why'      => 'Headphones on, one sitting, no shuffle.',
+						'Added on' => '2026-05-28',
+					),
+				),
+			),
+			array(
+				'slug'   => 'albums',
+				'title'  => 'Purple Rain',
+				'traits' => array(
+					'recommendations' => array(
+						'Why'      => 'Every track could have been the single.',
+						'Added on' => '2026-06-09',
+					),
+				),
+			),
+		);
+	}
+
+	/**
+	 * Returns the shared rows this run seeds: all of them with `--full`,
+	 * otherwise only those whose home row is part of the compact set.
+	 *
+	 * @return array<int,array{slug:string,title:string,traits:array<string,array<string,mixed>>}>
+	 */
+	private function seeded_shared_trait_rows(): array {
+		$rows = $this->shared_trait_rows();
+		if ( $this->seed_full_dataset ) {
+			return $rows;
+		}
+
+		$titles = $this->compact_seed_entry_titles();
+
+		return array_values(
+			array_filter(
+				$rows,
+				static fn( array $row ): bool => in_array( $row['title'], $titles[ $row['slug'] ] ?? array(), true )
+			)
 		);
 	}
 
@@ -584,6 +793,7 @@ final class SeedDummyCollections {
 							'Philosophy'      => 'brown',
 							'Mystery'         => 'orange',
 							'Poetry'          => 'yellow',
+							'Memoir'          => 'green',
 						)
 					),
 					'Website' => 'url',
@@ -797,6 +1007,7 @@ final class SeedDummyCollections {
 							'Academic'         => 'brown',
 							'Paperbacks'       => 'orange',
 							'Poetry'           => 'yellow',
+							'Nonfiction'       => 'gray',
 						)
 					),
 					'Website' => 'url',
@@ -883,6 +1094,22 @@ final class SeedDummyCollections {
 						'Website' => 'https://www.seagullbooks.org/',
 						'Notes'   => 'Translations, theory, theatre, and humanities-oriented publishing.',
 					),
+					array(
+						'title'   => 'Simon and Schuster',
+						'Country' => 'United States',
+						'Founded' => 1924,
+						'Focus'   => array( 'Nonfiction', 'Paperbacks' ),
+						'Website' => 'https://www.simonandschuster.com/',
+						'Notes'   => 'A big trade house with a long shelf of memoirs and biographies.',
+					),
+					array(
+						'title'   => 'Spiegel and Grau',
+						'Country' => 'United States',
+						'Founded' => 2005,
+						'Focus'   => array( 'Nonfiction' ),
+						'Website' => 'https://www.spiegelandgrau.com/',
+						'Notes'   => 'A small, selective list of memoir and narrative nonfiction.',
+					),
 				),
 			),
 			array(
@@ -900,6 +1127,7 @@ final class SeedDummyCollections {
 							'Essays'          => 'gray',
 							'Classic'         => 'brown',
 							'Mystery'         => 'green',
+							'Memoir'          => 'yellow',
 						)
 					),
 					'Pages'  => 'number',
@@ -1386,6 +1614,26 @@ final class SeedDummyCollections {
 						'Rating' => 5,
 						'Read?'  => true,
 						'Notes'  => 'Moist von Lipwig, post offices, golems, and city infrastructure.',
+					),
+					array(
+						'title'  => 'The Beautiful Ones',
+						'Year'   => 2019,
+						'Genre'  => 'Memoir',
+						'Pages'  => 288,
+						'Status' => 'Finished',
+						'Rating' => 4,
+						'Read?'  => true,
+						'Notes'  => 'Handwritten pages, family photographs, and the opening of a memoir he never got to finish.',
+					),
+					array(
+						'title'  => 'Miles: The Autobiography',
+						'Year'   => 1989,
+						'Genre'  => 'Memoir',
+						'Pages'  => 448,
+						'Status' => 'Finished',
+						'Rating' => 5,
+						'Read?'  => true,
+						'Notes'  => 'Bebop to fusion in his own blunt voice, written with Quincy Troupe.',
 					),
 				),
 			),
@@ -3489,6 +3737,42 @@ final class SeedDummyCollections {
 					),
 				),
 			),
+			// Bugs and Recommendations have no rows of their own. Every row
+			// in them comes from another collection, see `shared_trait_rows()`.
+			array(
+				'title'   => 'Bugs',
+				'slug'    => 'bugs',
+				'icon'    => '🐞',
+				'fields'  => array(
+					'Severity'           => $this->select_field(
+						array(
+							'Critical' => 'red',
+							'Major'    => 'orange',
+							'Minor'    => 'yellow',
+						)
+					),
+					'Browser'            => $this->multiselect_field(
+						array(
+							'Chrome'  => 'blue',
+							'Firefox' => 'orange',
+							'Safari'  => 'gray',
+						)
+					),
+					'Reported'           => 'date',
+					'Steps to reproduce' => 'text',
+				),
+				'entries' => array(),
+			),
+			array(
+				'title'   => 'Recommendations',
+				'slug'    => 'recommendations',
+				'icon'    => '💡',
+				'fields'  => array(
+					'Why'      => 'text',
+					'Added on' => 'date',
+				),
+				'entries' => array(),
+			),
 		);
 	}
 
@@ -3623,11 +3907,15 @@ final class SeedDummyCollections {
 						'icon'          => '🎨',
 						'content'       => $this->page_content(
 							array(
-								$this->paragraph( 'This is a small team space. Projects have owners, tasks have assignees, and each person gathers the work connected to them.' ),
+								$this->paragraph( 'This is a small team space. Projects have owners, tasks have assignees, and each person gathers the work connected to them. Tasks that are bugs also show up in Bugs, where they get their own properties.' ),
 								$this->heading( 'Work in progress', 2 ),
 								$this->data_view_block( $collection_ids['projects'] ?? 0 ),
 								$this->data_view_block( $collection_ids['tasks'] ?? 0 ),
+								$this->data_view_block( $collection_ids['bugs'] ?? 0 ),
 								$this->data_view_block( $collection_ids['people'] ?? 0 ),
+								$this->heading( 'Team picks', 2 ),
+								$this->paragraph( 'Books and albums the team recommends. Each one is the same row you find in Library or Music Catalog.' ),
+								$this->data_view_block( $collection_ids['recommendations'] ?? 0 ),
 							)
 						),
 						'children'      => array(
@@ -5054,24 +5342,7 @@ final class SeedDummyCollections {
 				update_post_meta( (int) $entry_id, '_thumbnail_id', $cover_id );
 			}
 
-			foreach ( $field_ids as $field_name => $field_id ) {
-				if ( array_key_exists( $field_name, $entry ) ) {
-					$value = $entry[ $field_name ];
-				} else {
-					continue;
-				}
-
-				$type = $field_types[ $field_name ];
-
-				if ( 'multiselect' === $type && is_array( $value ) ) {
-					foreach ( $value as $item ) {
-						add_post_meta( $entry_id, "field-{$field_id}", $item );
-					}
-					continue;
-				}
-
-				update_post_meta( $entry_id, "field-{$field_id}", $value );
-			}
+			$this->write_entry_field_values( (int) $entry_id, $entry, $field_ids, $field_types );
 			$this->archive_seeded_descendant_if_needed(
 				(int) $entry_id,
 				(int) $collection_id,
@@ -5082,6 +5353,88 @@ final class SeedDummyCollections {
 		}
 
 		return (int) $collection_id;
+	}
+
+	/**
+	 * Writes a row's values for a collection's fields. Fields the entry does
+	 * not mention are left alone.
+	 *
+	 * @param int                  $entry_id    Row post ID.
+	 * @param array<string,mixed>  $entry       Values keyed by field title.
+	 * @param array<string,int>    $field_ids   Field IDs keyed by field title.
+	 * @param array<string,string> $field_types Field types keyed by field title.
+	 */
+	private function write_entry_field_values( int $entry_id, array $entry, array $field_ids, array $field_types ): void {
+		foreach ( $field_ids as $field_name => $field_id ) {
+			if ( ! array_key_exists( $field_name, $entry ) ) {
+				continue;
+			}
+
+			$value = $entry[ $field_name ];
+			if ( 'multiselect' === $field_types[ $field_name ] && is_array( $value ) ) {
+				foreach ( $value as $item ) {
+					add_post_meta( $entry_id, "field-{$field_id}", $item );
+				}
+				continue;
+			}
+
+			update_post_meta( $entry_id, "field-{$field_id}", $value );
+		}
+	}
+
+	/**
+	 * Adds shared rows to their other collections and writes the values those
+	 * collections ask for. The row joins first and gets its values second: the
+	 * field-value index reads a row's traits to find which collection owns a
+	 * field, so values written before joining would not be indexed there.
+	 *
+	 * A row that already belongs to a collection keeps its values, so running
+	 * the seeder again changes nothing.
+	 *
+	 * @param array<string,int> $collection_ids Collection IDs keyed by slug.
+	 */
+	private function seed_shared_traits( array $collection_ids ): void {
+		$documents = new Documents();
+
+		foreach ( $this->seeded_shared_trait_rows() as $row ) {
+			$entry_id = $this->entry_id_by_title( $row['slug'], $row['title'] );
+			if ( $entry_id < 1 ) {
+				$this->warning( "Could not share missing row '{$row['title']}'." );
+				continue;
+			}
+
+			foreach ( $row['traits'] as $trait_slug => $values ) {
+				$collection_id = (int) ( $collection_ids[ $trait_slug ] ?? 0 );
+				if ( $collection_id < 1 || Relations::document_belongs_to_collection( $entry_id, $collection_id ) ) {
+					continue;
+				}
+
+				$joined = $documents->set_memberships(
+					$entry_id,
+					array_merge( $documents->membership_ids( $entry_id ), array( $collection_id ) )
+				);
+				if ( is_wp_error( $joined ) ) {
+					$this->warning(
+						sprintf(
+							"Could not add '%s' to '%s': %s",
+							$row['title'],
+							$trait_slug,
+							$joined->get_error_message()
+						)
+					);
+					continue;
+				}
+
+				$field_ids   = $this->attached_fields_by_title( $collection_id );
+				$field_types = array();
+				foreach ( $field_ids as $field_title => $field_id ) {
+					$field_types[ $field_title ] = (string) get_post_meta( $field_id, 'type', true );
+				}
+				$this->write_entry_field_values( $entry_id, $values, $field_ids, $field_types );
+
+				$this->log( "Added '{$row['title']}' to '{$trait_slug}'." );
+			}
+		}
 	}
 
 	/**
@@ -5185,6 +5538,7 @@ final class SeedDummyCollections {
 		$this->seed_literature_relationships( $collection_ids );
 		$this->seed_music_relationships( $collection_ids );
 		$this->seed_work_relationships( $collection_ids );
+		$this->seed_recommendation_relationships( $collection_ids );
 	}
 
 	/**
@@ -5355,6 +5709,31 @@ final class SeedDummyCollections {
 	}
 
 	/**
+	 * Seeds who recommended each book and album in Recommendations.
+	 *
+	 * @param array<string,int> $collection_ids Collection IDs keyed by slug.
+	 */
+	private function seed_recommendation_relationships( array $collection_ids ): void {
+		$recommendations_id = $collection_ids['recommendations'] ?? 0;
+		$people_id          = $collection_ids['people'] ?? 0;
+
+		if ( $recommendations_id < 1 || $people_id < 1 ) {
+			return;
+		}
+
+		$recommender_relation = $this->ensure_relation_pair(
+			$recommendations_id,
+			'Recommended by',
+			$people_id,
+			'Recommendations',
+			false,
+			true
+		);
+
+		$this->set_relations_from_title_map( 'recommendations', $recommender_relation['source_id'], $this->recommendation_recommender_relations() );
+	}
+
+	/**
 	 * Seeds relation values from source-title to target-title maps.
 	 *
 	 * @param string                        $source_slug Source collection slug.
@@ -5476,6 +5855,8 @@ final class SeedDummyCollections {
 			'Small Gods'                      => 'Terry Pratchett',
 			'Hogfather'                       => 'Terry Pratchett',
 			'Going Postal'                    => 'Terry Pratchett',
+			'The Beautiful Ones'              => 'Prince',
+			'Miles: The Autobiography'        => 'Miles Davis',
 		);
 	}
 
@@ -5533,6 +5914,8 @@ final class SeedDummyCollections {
 			'Small Gods'                      => 'Gollancz',
 			'Hogfather'                       => 'Gollancz',
 			'Going Postal'                    => 'Gollancz',
+			'The Beautiful Ones'              => 'Spiegel and Grau',
+			'Miles: The Autobiography'        => 'Simon and Schuster',
 		);
 	}
 
@@ -5823,6 +6206,22 @@ final class SeedDummyCollections {
 	}
 
 	/**
+	 * Returns seeded Recommendation -> Person relations.
+	 *
+	 * @return array<string,string>
+	 */
+	private function recommendation_recommender_relations(): array {
+		return array(
+			'Mrs Dalloway'              => 'Nora Singh',
+			'Frankenstein'              => 'Miguel Fonseca',
+			'Small Gods'                => 'Hector Prieto',
+			'Abbey Road'                => 'Miguel Fonseca',
+			'The Dark Side of the Moon' => 'Nora Singh',
+			'Purple Rain'               => 'Hector Prieto',
+		);
+	}
+
+	/**
 	 * Ensures a bidirectional relation field pair exists.
 	 *
 	 * @param int    $source_collection_id Source collection ID.
@@ -6051,7 +6450,7 @@ final class SeedDummyCollections {
 	 */
 	private function canonical_column_orders(): array {
 		return array(
-			'authors'    => array(
+			'authors'         => array(
 				'Country',
 				'Era',
 				'Born',
@@ -6064,7 +6463,7 @@ final class SeedDummyCollections {
 				'Website',
 				'Notes',
 			),
-			'publishers' => array(
+			'publishers'      => array(
 				'Country',
 				'Founded',
 				'Focus',
@@ -6075,7 +6474,7 @@ final class SeedDummyCollections {
 				'Website',
 				'Notes',
 			),
-			'books'      => array(
+			'books'           => array(
 				'Author',
 				'Publisher',
 				'Year',
@@ -6086,7 +6485,7 @@ final class SeedDummyCollections {
 				'Status',
 				'Notes',
 			),
-			'musicians'  => array(
+			'musicians'       => array(
 				'Country',
 				'Active since',
 				'Genres',
@@ -6097,7 +6496,7 @@ final class SeedDummyCollections {
 				'Website',
 				'Notes',
 			),
-			'labels'     => array(
+			'labels'          => array(
 				'Country',
 				'Founded',
 				'Focus',
@@ -6108,7 +6507,7 @@ final class SeedDummyCollections {
 				'Website',
 				'Notes',
 			),
-			'albums'     => array(
+			'albums'          => array(
 				'Artist',
 				'Label',
 				'Year',
@@ -6122,7 +6521,7 @@ final class SeedDummyCollections {
 				'Favorite?',
 				'Notes',
 			),
-			'tracks'     => array(
+			'tracks'          => array(
 				'Album',
 				'Track #',
 				'Duration',
@@ -6130,7 +6529,7 @@ final class SeedDummyCollections {
 				'Favorite?',
 				'Notes',
 			),
-			'people'     => array(
+			'people'          => array(
 				'Role',
 				'Team',
 				'Capacity',
@@ -6138,11 +6537,12 @@ final class SeedDummyCollections {
 				'Owned project count',
 				'Assigned tasks',
 				'Assigned task count',
+				'Recommendations',
 				'Email',
 				'Location',
 				'Notes',
 			),
-			'projects'   => array(
+			'projects'        => array(
 				'Status',
 				'Owner',
 				'Priority',
@@ -6160,7 +6560,7 @@ final class SeedDummyCollections {
 				'Project URL',
 				'Notes',
 			),
-			'tasks'      => array(
+			'tasks'           => array(
 				'Status',
 				'Project',
 				'Assignee',
@@ -6172,6 +6572,11 @@ final class SeedDummyCollections {
 				'Done?',
 				'URL',
 				'Notes',
+			),
+			'recommendations' => array(
+				'Recommended by',
+				'Why',
+				'Added on',
 			),
 		);
 	}
