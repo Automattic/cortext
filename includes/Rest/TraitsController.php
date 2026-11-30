@@ -1,6 +1,6 @@
 <?php
 /**
- * REST endpoint listing every trait with how many documents carry it.
+ * REST endpoint listing every trait with what it brings and how it connects.
  *
  * @package Cortext
  */
@@ -13,6 +13,8 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
 use Cortext\PostType\Document;
+use Cortext\PostType\Field;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Post;
 use WP_Query;
@@ -20,8 +22,10 @@ use WP_REST_Response;
 
 /**
  * Backs the Traits view. Each trait is a live collection the user can read,
- * with its document count, its number of properties, every trait it shares
- * documents with (most shared first), and the pages above it.
+ * with its number of properties, the traits it is a kind of, the traits its
+ * Relation properties point at, and its document count. The two lists hold
+ * ids of other traits in the same response, so the client can read the whole
+ * thing as a graph.
  *
  * Counts come from the documents' term relationships rather than the term
  * `count` column, because core only counts published posts and rows are
@@ -65,19 +69,24 @@ final class TraitsController {
 			return new WP_REST_Response( array( 'traits' => array() ), 200 );
 		}
 
-		$terms                   = $this->terms_by_trait( $collections );
-		list( $counts, $shared ) = self::is_wordbless_active()
-			? $this->aggregate_in_php( $terms )
-			: $this->aggregate_in_sql( $terms );
-
-		$this->prime_ancestors( $collections );
+		$terms   = $this->terms_by_trait( $collections );
+		$counts  = self::is_wordbless_active()
+			? $this->count_in_php( $terms )
+			: $this->count_in_sql( $terms );
+		$related = $this->related_traits( $collections );
 
 		$traits = array();
 		foreach ( $collections as $trait_id => $collection ) {
-			$traits[] = $this->format_trait(
-				$collection,
-				$counts[ $trait_id ] ?? 0,
-				$shared[ $trait_id ] ?? array()
+			$traits[] = $this->documents->format_collection_summary( $collection ) + array(
+				'documents'  => $counts[ $trait_id ] ?? 0,
+				'properties' => count( Document::collection_field_ids( $trait_id ) ),
+				'kind_of'    => array_values(
+					array_filter(
+						TraitHierarchy::parents( $trait_id ),
+						static fn( int $parent_id ): bool => isset( $collections[ $parent_id ] )
+					)
+				),
+				'related'    => $related[ $trait_id ] ?? array(),
 			);
 		}
 
@@ -147,17 +156,17 @@ final class TraitsController {
 	}
 
 	/**
-	 * Document counts per trait and shared counts per pair of traits, from two
-	 * grouped queries over the term relationships. The work stays in the
-	 * database, so memory doesn't grow with the number of documents.
+	 * Document counts per trait, from one grouped query over the term
+	 * relationships. The work stays in the database, so memory doesn't grow
+	 * with the number of documents.
 	 *
 	 * @param array{term_ids: array<int,int>, term_taxonomy_ids: array<int,int>} $terms Trait terms.
-	 * @return array{0: array<int,int>, 1: array<int,array<int,int>>} Counts, then shared counts.
+	 * @return array<int,int> Trait id to document count.
 	 */
-	private function aggregate_in_sql( array $terms ): array {
+	private function count_in_sql( array $terms ): array {
 		$tt_to_trait = $terms['term_taxonomy_ids'];
 		if ( ! $tt_to_trait ) {
-			return array( array(), array() );
+			return array();
 		}
 
 		global $wpdb;
@@ -167,7 +176,7 @@ final class TraitsController {
 		$status_list   = implode( ',', array_fill( 0, count( $statuses ), '%s' ) );
 		$document_type = Document::POST_TYPE;
 
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Two aggregate reads; the IN lists are placeholders built above.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One aggregate read; the IN lists are placeholders built above.
 		$count_rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT tr.term_taxonomy_id AS tt, COUNT(*) AS documents
@@ -180,45 +189,27 @@ final class TraitsController {
 				array_merge( $tt_ids, array( $document_type ), $statuses )
 			)
 		);
-		$pair_rows  = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT a.term_taxonomy_id AS tt, b.term_taxonomy_id AS other_tt, COUNT(*) AS documents
-				FROM {$wpdb->term_relationships} a
-				INNER JOIN {$wpdb->term_relationships} b ON b.object_id = a.object_id AND b.term_taxonomy_id <> a.term_taxonomy_id
-				INNER JOIN {$wpdb->posts} p ON p.ID = a.object_id
-				WHERE a.term_taxonomy_id IN ($tt_list)
-				AND b.term_taxonomy_id IN ($tt_list)
-				AND p.post_type = %s
-				AND p.post_status IN ($status_list)
-				GROUP BY a.term_taxonomy_id, b.term_taxonomy_id",
-				array_merge( $tt_ids, $tt_ids, array( $document_type ), $statuses )
-			)
-		);
 		// phpcs:enable
 
 		$counts = array();
 		foreach ( (array) $count_rows as $row ) {
 			$counts[ $tt_to_trait[ (int) $row->tt ] ] = (int) $row->documents;
 		}
-		$shared = array();
-		foreach ( (array) $pair_rows as $row ) {
-			$shared[ $tt_to_trait[ (int) $row->tt ] ][ $tt_to_trait[ (int) $row->other_tt ] ] = (int) $row->documents;
-		}
-		return array( $counts, $shared );
+		return $counts;
 	}
 
 	/**
-	 * Same result as `aggregate_in_sql()`, built from WordPress queries. Only
-	 * WorDBless uses it: it has no database for the grouped queries, and its
+	 * Same result as `count_in_sql()`, built from WordPress queries. Only
+	 * WorDBless uses it: it has no database for the grouped query, and its
 	 * in-memory term store serves these calls.
 	 *
 	 * @param array{term_ids: array<int,int>, term_taxonomy_ids: array<int,int>} $terms Trait terms.
-	 * @return array{0: array<int,int>, 1: array<int,array<int,int>>} Counts, then shared counts.
+	 * @return array<int,int> Trait id to document count.
 	 */
-	private function aggregate_in_php( array $terms ): array {
+	private function count_in_php( array $terms ): array {
 		$term_to_trait = $terms['term_ids'];
 		if ( ! $term_to_trait ) {
-			return array( array(), array() );
+			return array();
 		}
 
 		$query        = new WP_Query(
@@ -245,93 +236,61 @@ final class TraitsController {
 			? wp_get_object_terms( $document_ids, TraitTaxonomy::TAXONOMY, array( 'fields' => 'all_with_object_id' ) )
 			: array();
 
-		$memberships = array();
+		$counts = array();
 		foreach ( is_wp_error( $relations ) ? array() : $relations as $term ) {
 			$trait_id = $term_to_trait[ (int) $term->term_id ] ?? 0;
 			if ( $trait_id > 0 ) {
-				$memberships[ (int) $term->object_id ][ $trait_id ] = $trait_id;
-			}
-		}
-
-		$counts = array();
-		$shared = array();
-		foreach ( $memberships as $trait_ids ) {
-			foreach ( $trait_ids as $trait_id ) {
 				$counts[ $trait_id ] = ( $counts[ $trait_id ] ?? 0 ) + 1;
-				foreach ( $trait_ids as $other_id ) {
-					if ( $other_id !== $trait_id ) {
-						$shared[ $trait_id ][ $other_id ] = ( $shared[ $trait_id ][ $other_id ] ?? 0 ) + 1;
-					}
-				}
 			}
 		}
-		return array( $counts, $shared );
+		return $counts;
 	}
 
 	/**
-	 * Loads every page above the collections one level at a time, so building
-	 * the ancestor titles doesn't query once per page.
+	 * The traits each collection's Relation properties point at, as
+	 * `{id,properties}` entries: the other trait and the names of the
+	 * properties that link to it. Every collection's properties load in one
+	 * go. A relation to a collection that isn't listed is left out.
 	 *
 	 * @param array<int,WP_Post> $collections Collections keyed by id.
+	 * @return array<int,array<int,array{id: int, properties: string[]}>> Entries keyed by trait id.
 	 */
-	private function prime_ancestors( array $collections ): void {
-		$pending = array_unique( array_filter( array_map( 'intval', wp_list_pluck( $collections, 'post_parent' ) ) ) );
-		while ( $pending ) {
-			_prime_post_caches( $pending, false, true );
-			$next = array();
-			foreach ( $pending as $parent_id ) {
-				$parent = get_post( $parent_id );
-				if ( $parent instanceof WP_Post && $parent->post_parent > 0 ) {
-					$next[] = (int) $parent->post_parent;
+	private function related_traits( array $collections ): array {
+		$field_ids = array();
+		foreach ( array_keys( $collections ) as $trait_id ) {
+			$field_ids[ $trait_id ] = Document::collection_field_ids( $trait_id );
+		}
+		$all_field_ids = array_unique( array_merge( ...array_values( $field_ids ) ) );
+		if ( ! $all_field_ids ) {
+			return array();
+		}
+		_prime_post_caches( $all_field_ids, false, true );
+
+		$related = array();
+		foreach ( $field_ids as $trait_id => $trait_field_ids ) {
+			$properties = array();
+			foreach ( $trait_field_ids as $field_id ) {
+				$field = get_post( $field_id );
+				if (
+					! $field instanceof WP_Post
+					|| Field::POST_TYPE !== $field->post_type
+					|| 'relation' !== get_post_meta( $field_id, 'type', true )
+				) {
+					continue;
+				}
+				$target_id = (int) get_post_meta( $field_id, 'related_collection_id', true );
+				if ( isset( $collections[ $target_id ] ) ) {
+					$properties[ $target_id ][] = $field->post_title;
 				}
 			}
-			$pending = array_unique( $next );
-		}
-	}
-
-	/**
-	 * Shapes one trait for the response.
-	 *
-	 * @param WP_Post        $collection Collection document.
-	 * @param int            $documents  Documents carrying the trait.
-	 * @param array<int,int> $shared     Other trait id to shared document count.
-	 * @return array<string,mixed>
-	 */
-	private function format_trait( WP_Post $collection, int $documents, array $shared ): array {
-		arsort( $shared );
-		$overlaps = array();
-		foreach ( $shared as $other_id => $count ) {
-			$overlaps[] = array(
-				'id'        => (int) $other_id,
-				'documents' => (int) $count,
-			);
-		}
-
-		return $this->documents->format_collection_summary( $collection ) + array(
-			'documents'  => $documents,
-			'properties' => count( Document::collection_field_ids( (int) $collection->ID ) ),
-			'shared'     => $overlaps,
-			'ancestors'  => $this->ancestors( $collection ),
-		);
-	}
-
-	/**
-	 * The pages above the collection, outermost first, as `{id,title,path,icon}`
-	 * summaries so the view can link to them. Pages the user can't read are left
-	 * out, as backlinks and memberships do.
-	 *
-	 * @param WP_Post $collection Collection document.
-	 * @return array<int,array<string,mixed>>
-	 */
-	private function ancestors( WP_Post $collection ): array {
-		$ancestors = array();
-		foreach ( array_reverse( get_post_ancestors( $collection ) ) as $ancestor_id ) {
-			$ancestor = get_post( $ancestor_id );
-			if ( $ancestor instanceof WP_Post && current_user_can( 'read_post', $ancestor_id ) ) {
-				$ancestors[] = $this->documents->format_collection_summary( $ancestor );
+			foreach ( $properties as $target_id => $names ) {
+				$related[ $trait_id ][] = array(
+					'id'         => $target_id,
+					'properties' => $names,
+				);
 			}
 		}
-		return $ancestors;
+		return $related;
 	}
 
 	private static function is_wordbless_active(): bool {
