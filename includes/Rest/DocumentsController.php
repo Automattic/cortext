@@ -517,11 +517,11 @@ final class DocumentsController {
 		$id  = (int) $request->get_param( 'id' );
 		$raw = $request->get_param( 'collection_ids' );
 
-		// Archived and trashed documents are read-only, their traits included. A
-		// locked row can still change collections, like it can still be moved.
-		$lifecycle_error = DocumentWriteGuard::lifecycle_error( get_post( $id ) );
-		if ( $lifecycle_error instanceof WP_Error ) {
-			return $lifecycle_error;
+		// Archived, trashed and locked documents are read-only, their traits
+		// included.
+		$read_only_error = DocumentWriteGuard::read_only_error( get_post( $id ) );
+		if ( $read_only_error instanceof WP_Error ) {
+			return $read_only_error;
 		}
 
 		$collection_ids = is_array( $raw )

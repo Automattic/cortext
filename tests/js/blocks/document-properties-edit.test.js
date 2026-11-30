@@ -11,6 +11,7 @@ let mockCanEdit;
 let mockCanEditById;
 let mockIsSaving;
 let mockPostStatus;
+let mockPostFrozen;
 let mockSaveEntityRecord;
 let mockRowPropertiesProps;
 let mockSystemPropertiesProps;
@@ -142,7 +143,10 @@ jest.mock( '@wordpress/data', () => ( {
 				mockCanEditById?.[ resource?.id ] ?? mockCanEdit,
 			isSavingEntityRecord: () => mockIsSaving,
 			getCurrentPostAttribute: ( key ) =>
-				key === 'status' ? mockPostStatus : undefined,
+				( {
+					status: mockPostStatus,
+					cortext_frozen: mockPostFrozen,
+				} )[ key ],
 			getPreviousBlockClientId: () => mockPreviousClientId,
 		} ) ),
 } ) );
@@ -369,6 +373,7 @@ beforeEach( () => {
 	mockCanEditById = null;
 	mockIsSaving = false;
 	mockPostStatus = 'private';
+	mockPostFrozen = null;
 	mockSaveEntityRecord = jest.fn().mockResolvedValue( {} );
 	mockRowPropertiesProps = null;
 	mockSystemPropertiesProps = null;
@@ -597,6 +602,26 @@ describe( 'document-properties Customize properties mode', () => {
 			screen.queryByRole( 'button', { name: /^Projects/ } )
 		).toBeNull();
 		expect( screen.queryByTestId( 'add-trait' ) ).toBeNull();
+	} );
+
+	it( 'makes the traits read-only on a locked row', () => {
+		mockPostFrozen = { frozen_at: '2026-11-30T10:00:00', frozen_by: 1 };
+		mockTraits = {
+			...mockTraits,
+			collections: [
+				{ id: 77, title: 'Projects', icon: '' },
+				{ id: 88, title: 'People', icon: '' },
+			],
+		};
+
+		render( <Edit /> );
+
+		expect( mockTraitArgs.isReadOnly ).toBe( true );
+		expect( screen.queryByTestId( 'add-trait' ) ).toBeNull();
+		expect(
+			screen.queryByRole( 'button', { name: 'Actions for Projects' } )
+		).toBeNull();
+		expect( mockAdditionalProps[ 88 ].onRemove ).toBeUndefined();
 	} );
 
 	it( 'coordinates a collection property flush with the membership control', async () => {
