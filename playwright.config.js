@@ -3,7 +3,7 @@
  *
  * Extends the @wordpress/scripts default config. Resolves WP_BASE_URL from:
  *   1. env var (CI sets this explicitly)
- *   2. .wp-env.override.json port (per-worktree local dev)
+ *   2. .wp-env.override.json WP_HOME, then port (per-worktree local dev)
  *   3. wp-env default 8889 (Playground has no separate tests env)
  */
 
@@ -14,6 +14,9 @@ function resolveBaseURL() {
 	}
 	try {
 		const override = require( './.wp-env.override.json' );
+		if ( override.config?.WP_HOME ) {
+			return override.config.WP_HOME;
+		}
 		if ( override.port ) {
 			return `http://localhost:${ override.port }`;
 		}
