@@ -144,6 +144,27 @@ describe( 'createDocument', () => {
 	} );
 } );
 
+describe( 'renameDocument', () => {
+	it( 'rejects when the save fails, so the caller can say so', async () => {
+		const ctx = makeCtx( {
+			saveEntityRecord: jest.fn(
+				async ( kind, name, record, options ) => {
+					if ( options?.throwOnError ) {
+						throw new Error( 'Rename failed.' );
+					}
+					return undefined;
+				}
+			),
+			touchRecent: jest.fn(),
+		} );
+
+		await expect(
+			renameDocument( { id: 7, status: 'private' }, 'New name', ctx )
+		).rejects.toThrow( 'Rename failed.' );
+		expect( ctx.touchRecent ).not.toHaveBeenCalled();
+	} );
+} );
+
 describe( 'useCreateDocument', () => {
 	beforeEach( () => {
 		useDispatch.mockReset();

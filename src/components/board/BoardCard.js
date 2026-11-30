@@ -5,6 +5,7 @@ import { Icon } from '@wordpress/components';
 
 import { INTERACTIVE_DATA_VIEW_ITEM_IGNORE_SELECTOR } from '../dataViewItemLookup';
 import CardTitle from './CardTitle';
+import { canEditRow } from '../../documents/readOnly';
 
 const HANDLE_SELECTOR = '.cortext-board__card-handle';
 const GRAB_CONTROLS_SELECTOR = `.cortext-board__card-title, ${ HANDLE_SELECTOR }`;
@@ -82,7 +83,8 @@ const BoardCard = forwardRef( function Card(
 	const savedTitle = titleField?.getValue?.( { item } )?.trim?.();
 	const title = savedTitle || __( '(untitled)', 'cortext' );
 
-	const canOpen = Boolean( onOpen ) && ! isOverlay;
+	// Opening a row loads it for editing, like the table's Open button.
+	const canOpen = Boolean( onOpen ) && ! isOverlay && canEditRow( item );
 	let className = 'cortext-board__card';
 	if ( canOpen ) {
 		className += ' cortext-board__card--openable';
