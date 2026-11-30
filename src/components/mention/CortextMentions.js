@@ -3,11 +3,20 @@ import { store as coreStore } from '@wordpress/core-data';
 import { useDispatch, useRegistry, useSelect } from '@wordpress/data';
 import { useEffect, useReducer } from '@wordpress/element';
 import { create, toHTMLString } from '@wordpress/rich-text';
+import { store as editorStore } from '@wordpress/editor';
 import { useNavigate } from '@tanstack/react-router';
 
 import { DOCUMENT_POST_TYPE } from '../../collections';
 import { documentTitle } from '../../documents/title';
-import { MENTION_ATTRIBUTE } from './constants';
+import { propertyKey } from '../../utils/propertyText';
+import { selectRowPropertyState } from '../../utils/rowPropertyFields';
+import {
+	MENTION_ATTRIBUTE,
+	PROPERTY_ATTRIBUTE,
+	PROPERTY_EMPTY_ATTRIBUTE,
+	PROPERTY_MISSING_ATTRIBUTE,
+} from './constants';
+import { propertySnapshot } from './propertySnapshot';
 import { retainMentionIconHydrator } from './icon';
 import { handleMentionNavigationEvent } from './navigation';
 import {
@@ -18,6 +27,7 @@ import {
 import { getPerson, loadPeople, subscribeToPeople } from './peopleDirectory';
 
 const MENTION_PATTERN = /data-crtxt-mention=(["'])(\d+)\1/g;
+const PROPERTY_PATTERN = /data-crtxt-property=(["'])([\w-]+)\1/g;
 const TARGET_QUERY = {
 	context: 'edit',
 	_fields: 'id,link,title',
@@ -54,6 +64,19 @@ export function collectMentionIdsFromHTML( html ) {
 	return [ ...ids ].filter( ( id ) => id > 0 );
 }
 
+export function collectPropertyKeysFromHTML( html ) {
+	if ( typeof html !== 'string' || ! html.includes( PROPERTY_ATTRIBUTE ) ) {
+		return [];
+	}
+	return [
+		...new Set(
+			[ ...html.matchAll( PROPERTY_PATTERN ) ].map(
+				( match ) => match[ 2 ]
+			)
+		),
+	];
+}
+
 // Rich text attributes are `RichTextData` objects once the block is parsed,
 // not strings. Read them as HTML so mentions in paragraphs are found.
 function attributeHTML( value ) {
@@ -62,14 +85,20 @@ function attributeHTML( value ) {
 		: value;
 }
 
-const NO_MENTIONS = { documents: [], people: [] };
+// Property references ride along with mentions: they're keyed by field id
+// (or a system key) rather than a document or user id.
+const MENTION_KINDS = [ 'documents', 'people', 'properties' ];
+const NO_MENTIONS = { documents: [], people: [], properties: [] };
 const mentionIdsByValue = new WeakMap();
 
 function mentionIdsInHTML( html ) {
-	const documents = collectMentionIdsFromHTML( html );
-	const people = collectPersonIdsFromHTML( html );
-	return documents.length || people.length
-		? { documents, people }
+	const ids = {
+		documents: collectMentionIdsFromHTML( html ),
+		people: collectPersonIdsFromHTML( html ),
+		properties: collectPropertyKeysFromHTML( html ),
+	};
+	return MENTION_KINDS.some( ( kind ) => ids[ kind ].length )
+		? ids
 		: NO_MENTIONS;
 }
 
@@ -78,14 +107,18 @@ function isPlainObject( value ) {
 }
 
 function mergeMentionIds( list ) {
-	const documents = new Set();
-	const people = new Set();
-	list.forEach( ( ids ) => {
-		ids.documents.forEach( ( id ) => documents.add( id ) );
-		ids.people.forEach( ( id ) => people.add( id ) );
-	} );
-	return documents.size || people.size
-		? { documents: [ ...documents ], people: [ ...people ] }
+	const sets = Object.fromEntries(
+		MENTION_KINDS.map( ( kind ) => [ kind, new Set() ] )
+	);
+	list.forEach( ( ids ) =>
+		MENTION_KINDS.forEach( ( kind ) =>
+			ids[ kind ].forEach( ( id ) => sets[ kind ].add( id ) )
+		)
+	);
+	return MENTION_KINDS.some( ( kind ) => sets[ kind ].size )
+		? Object.fromEntries(
+				MENTION_KINDS.map( ( kind ) => [ kind, [ ...sets[ kind ] ] ] )
+		  )
 		: NO_MENTIONS;
 }
 
@@ -184,7 +217,11 @@ export function collectEditorMentionIds( blocks ) {
 		blocks.map( ( block ) => mentionIdsInValue( block.attributes ?? {} ) )
 	);
 	const sorted = ( list ) => [ ...list ].sort( ( a, b ) => a - b );
-	return { documents: sorted( ids.documents ), people: sorted( ids.people ) };
+	return {
+		documents: sorted( ids.documents ),
+		people: sorted( ids.people ),
+		properties: [ ...ids.properties ].sort(),
+	};
 }
 
 function collectBlocks( blocks, out = [] ) {
@@ -412,6 +449,90 @@ export function rewriteMentionSnapshots( html, targets ) {
 	};
 }
 
+export function rewritePropertySnapshots( html, snapshots ) {
+	if ( typeof html !== 'string' || ! html.includes( PROPERTY_ATTRIBUTE ) ) {
+		return { html, changed: false };
+	}
+	if ( typeof document === 'undefined' ) {
+		return { html, changed: false };
+	}
+
+	const template = document.createElement( 'template' );
+	template.innerHTML = html;
+	let changed = false;
+
+	template.content
+		.querySelectorAll( `span[${ PROPERTY_ATTRIBUTE }]` )
+		.forEach( ( span ) => {
+			const snapshot = snapshots.get(
+				span.getAttribute( PROPERTY_ATTRIBUTE )
+			);
+			if ( ! snapshot ) {
+				return;
+			}
+			// A missing property keeps its last text so the reference stays
+			// recognizable; the flag strikes it out.
+			if ( ! snapshot.missing && span.textContent !== snapshot.text ) {
+				span.textContent = snapshot.text;
+				changed = true;
+			}
+			const flags = {
+				[ PROPERTY_EMPTY_ATTRIBUTE ]: snapshot.empty,
+				[ PROPERTY_MISSING_ATTRIBUTE ]: snapshot.missing,
+			};
+			Object.entries( flags ).forEach( ( [ name, isSet ] ) => {
+				if ( updateAttribute( span, name, isSet ? 'true' : '' ) ) {
+					changed = true;
+				}
+			} );
+		} );
+
+	if ( ! changed ) {
+		return { html, changed: false };
+	}
+
+	return {
+		html: serializeHTML( template.innerHTML ),
+		changed: true,
+	};
+}
+
+// Snapshots for every property the open row's text references. Empty until
+// the row's properties load; then a reference to a property the row lacks
+// gets a `missing` snapshot. When a collection is left out because this user
+// can't read it, an unknown property may just live there, so those references
+// stay as they are rather than being struck out for everyone.
+export function selectPropertySnapshots( select ) {
+	const snapshots = new Map();
+	const keys = collectEditorMentionIds(
+		collectBlocks( select( blockEditorStore ).getBlocks() )
+	).properties;
+	if ( keys.length === 0 ) {
+		return snapshots;
+	}
+	const { getCurrentPostId, getCurrentPostType } = select( editorStore );
+	const postId = getCurrentPostId();
+	const state = selectRowPropertyState( select, postId );
+	if ( ! state ) {
+		return snapshots;
+	}
+	const { fields, isPartial } = state;
+	const record = select( coreStore ).getEditedEntityRecord(
+		'postType',
+		getCurrentPostType(),
+		postId
+	);
+	keys.forEach( ( key ) => {
+		const field = fields.find( ( entry ) => propertyKey( entry ) === key );
+		if ( field ) {
+			snapshots.set( key, propertySnapshot( field, record ) );
+		} else if ( ! isPartial ) {
+			snapshots.set( key, { missing: true } );
+		}
+	} );
+	return snapshots;
+}
+
 // Keeps person mentions showing each person's current name.
 function usePersonMentionRefresh( {
 	personIds,
@@ -542,6 +663,40 @@ export default function CortextMentions() {
 		} );
 	}, [
 		signature,
+		registry,
+		updateBlockAttributes,
+		__unstableMarkNextChangeAsNotPersistent,
+	] );
+
+	// Property references follow the row's values the same way.
+	const propertySignature = useSelect(
+		( select ) =>
+			[ ...selectPropertySnapshots( select ) ]
+				.map(
+					( [ key, snapshot ] ) =>
+						`${ key }:${ snapshot.empty ? 1 : 0 }:${
+							snapshot.missing ? 1 : 0
+						}:${ snapshot.text }`
+				)
+				.join( '|' ),
+		[]
+	);
+
+	useEffect( () => {
+		if ( ! propertySignature ) {
+			return;
+		}
+		const snapshots = selectPropertySnapshots( registry.select );
+		rewriteBlockMentions(
+			collectBlocks( registry.select( blockEditorStore ).getBlocks() ),
+			'properties',
+			( html ) => rewritePropertySnapshots( html, snapshots )
+		).forEach( ( { clientId, attributes } ) => {
+			__unstableMarkNextChangeAsNotPersistent();
+			updateBlockAttributes( clientId, attributes );
+		} );
+	}, [
+		propertySignature,
 		registry,
 		updateBlockAttributes,
 		__unstableMarkNextChangeAsNotPersistent,
