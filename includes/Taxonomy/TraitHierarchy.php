@@ -25,13 +25,19 @@ final class TraitHierarchy {
 	public const META_KEY = 'cortext_kind_of';
 
 	/**
-	 * Collections the given one is directly a kind of.
+	 * Collections the given one is directly a kind of. A link to something
+	 * that is no longer a collection is skipped, so it can't block a write.
 	 *
 	 * @param int $collection_id Collection document id.
 	 * @return int[]
 	 */
 	public static function parents( int $collection_id ): array {
-		return array_map( 'intval', get_post_meta( $collection_id, self::META_KEY, false ) );
+		return array_values(
+			array_filter(
+				array_map( 'intval', get_post_meta( $collection_id, self::META_KEY, false ) ),
+				array( TraitTaxonomy::class, 'is_trait_id' )
+			)
+		);
 	}
 
 	/**
@@ -75,7 +81,8 @@ final class TraitHierarchy {
 	/**
 	 * Orders the traits a document carries from most specific to most
 	 * general: a trait goes after every carried trait that is a kind of it.
-	 * Unrelated traits keep their relative order.
+	 * Traits that no other carried trait is a kind of come first, in the order
+	 * they were given.
 	 *
 	 * @param int[] $collection_ids Collections a document belongs to.
 	 * @return int[]
@@ -104,10 +111,6 @@ final class TraitHierarchy {
 	 * @param int $collection_id Collection document id.
 	 */
 	public static function forget( int $collection_id ): void {
-		foreach ( TraitTaxonomy::all_trait_ids() as $candidate_id ) {
-			if ( in_array( $collection_id, self::parents( $candidate_id ), true ) ) {
-				delete_post_meta( $candidate_id, self::META_KEY, $collection_id );
-			}
-		}
+		delete_metadata( 'post', 0, self::META_KEY, $collection_id, true );
 	}
 }

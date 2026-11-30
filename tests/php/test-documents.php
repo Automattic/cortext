@@ -255,6 +255,17 @@ final class Test_Documents extends BaseTestCase {
 		$this->assertSame( array( $novelists, $authors, $people ), $this->documents->membership_ids( $row_id ) );
 	}
 
+	public function test_set_memberships_skips_a_link_to_something_that_is_no_longer_a_collection(): void {
+		$authors = $this->create_collection( 'authors', 'Authors' );
+		add_post_meta( $authors, TraitHierarchy::META_KEY, 999_999 );
+		$row_id = $this->create_row( $this->create_collection( 'notes', 'Notes' ), 'Ursula' );
+
+		$result = $this->documents->set_memberships( $row_id, array( $authors ) );
+
+		$this->assertSame( array( $authors ), $result );
+		$this->assertSame( array( $authors ), $this->documents->membership_ids( $row_id ) );
+	}
+
 	public function test_set_memberships_brings_an_archived_ancestor_and_keeps_it_hidden(): void {
 		$people  = $this->create_collection( 'people', 'People' );
 		$authors = $this->create_collection( 'authors', 'Authors' );

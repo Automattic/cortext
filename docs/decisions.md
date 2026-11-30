@@ -10,7 +10,7 @@ Desktop-specific runtime and packaging decisions live in `docs/desktop-decisions
 
 **Why.** Everything that reads memberships matches one exact term: collection tables, relation targets, the field-value index, manual order and the check on property writes. Storing the terms leaves all of that alone and changes only the places that write memberships. Working it out at read time meant changing each of those reads, and manual order had nowhere to go: it lives in `term_order`, one value per document and term, so a document without the People term has no position in the People table.
 
-**Trade-off.** Linking a collection that already has documents has to add the term to each of them, and unlinking leaves it there. Removing Authors from a document, or moving the Authors collection to Trash, leaves its documents as people. The term is written even while the more general collection is archived or in Trash, where it stays hidden like any other retired membership, so bringing that collection back needs no second pass.
+**Trade-off.** Linking a collection that already has documents has to add the term to each of them, and unlinking leaves it there. Removing Authors from a document, or moving the Authors collection to Trash, leaves its documents as people. The term is written even while the more general collection is archived or in Trash, where it stays hidden like any other retired membership, so bringing that collection back needs no second pass. Adding a document to Authors doesn't check that you can edit People; linking the two collections already required it.
 
 ## 2026-05-30 — One `crtxt_document` post type for pages, collections, and rows
 
