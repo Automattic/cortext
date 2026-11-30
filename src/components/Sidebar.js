@@ -25,6 +25,7 @@ import {
 	page,
 	plus,
 	search,
+	tag,
 	wordpress,
 } from '@wordpress/icons';
 
@@ -83,6 +84,7 @@ import {
 	parseIdFromUri,
 	parseSplatUri,
 	SETTINGS_URI,
+	TRAITS_URI,
 } from '../router/useResolveEntity';
 import { DOCUMENT_POST_TYPE, FULL_PAGE_COLLECTION_QUERY } from '../collections';
 import useDelayedFlag, {
@@ -204,6 +206,10 @@ export default function Sidebar( {
 		},
 		[ goHome, homeDocumentId, requestFromActivation ]
 	);
+	const isTraitsActive = routeUri === TRAITS_URI;
+	const openTraits = useCallback( () => {
+		navigate( { to: '/$', params: { _splat: TRAITS_URI } } );
+	}, [ navigate ] );
 	const { isSelected: isRowSelected, selectRecord: onRowSelect } =
 		useDocumentSelection( { selectedId, selectedCollectionId } );
 	const adminUrl = window.cortextSettings?.adminUrl ?? '/wp-admin/';
@@ -658,6 +664,17 @@ export default function Sidebar( {
 							<Icon icon={ homeIcon } size={ 16 } />
 							{ ! collapsed && (
 								<span>{ __( 'Home', 'cortext' ) }</span>
+							) }
+						</Button>
+						<Button
+							className="cortext-sidebar__quick-action cortext-sidebar__quick-action--traits"
+							label={ __( 'Traits', 'cortext' ) }
+							isPressed={ isTraitsActive }
+							onClick={ openTraits }
+						>
+							<Icon icon={ tag } size={ 16 } />
+							{ ! collapsed && (
+								<span>{ __( 'Traits', 'cortext' ) }</span>
 							) }
 						</Button>
 					</div>

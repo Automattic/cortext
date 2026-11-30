@@ -46,6 +46,7 @@ use Cortext\Rest\RecentsController;
 use Cortext\Rest\RowsController;
 use Cortext\Rest\SampleContentController;
 use Cortext\Rest\SidebarTreePreferencesController;
+use Cortext\Rest\TraitsController;
 use Cortext\Rest\WorkspaceHomeController;
 use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -98,6 +99,7 @@ final class Plugin {
 		( new RowsController() )->register();
 		( new SampleContentController() )->register();
 		( new SidebarTreePreferencesController() )->register();
+		( new TraitsController() )->register();
 		( new WorkspaceHomeController() )->register();
 		( new NotionController() )->register();
 		( new NotionImporter() )->register();

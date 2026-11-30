@@ -832,13 +832,13 @@ final class Documents {
 	}
 
 	/**
-	 * Formats a collection document into the `{id,title,path,icon}` summary the
-	 * shell renders as breadcrumb segments and collection chips.
+	 * Formats a document into the `{id,title,path,icon}` summary the shell
+	 * renders as breadcrumb segments, collection chips and the Traits view.
 	 *
-	 * @param WP_Post $collection Collection document post.
+	 * @param WP_Post $collection Document post, usually a collection.
 	 * @return array<string,mixed>
 	 */
-	private function format_collection_summary( WP_Post $collection ): array {
+	public function format_collection_summary( WP_Post $collection ): array {
 		$summary = array(
 			'id'    => (int) $collection->ID,
 			'title' => $this->post_title( $collection ),

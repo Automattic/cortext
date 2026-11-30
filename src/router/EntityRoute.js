@@ -31,6 +31,7 @@ import { RowMutationContext } from '../components/EditableCell';
 import ExperimentsPane from '../components/ExperimentsPane';
 import ImportPane from '../components/ImportPane';
 import PublishedDocumentsPane from '../components/PublishedDocumentsPane';
+import TraitsPane from '../components/TraitsPane';
 import LifecycleView from '../components/lifecycle/LifecycleView';
 import { ARCHIVED, TRASH } from '../components/lifecycle/lifecycleStates';
 import { CanvasProgressBar } from '../components/Skeleton';
@@ -267,9 +268,10 @@ export default function EntityRoute( { history } ) {
 			} );
 			return;
 		}
-		// Settings, Trash and Archived panes are lightweight. A plain fade keeps
+		// Traits, Settings, Trash and Archived panes are lightweight. A plain fade keeps
 		// Chrome's default blend from washing out the transition to white.
 		if (
+			after.active.kind === 'traits' ||
 			after.active.kind === 'experiments' ||
 			after.active.kind === 'import' ||
 			after.active.kind === 'published' ||
@@ -595,6 +597,9 @@ export default function EntityRoute( { history } ) {
 						/>
 					</WorkspacePane>
 				) : null }
+				<WorkspacePane active={ active.kind === 'traits' }>
+					<TraitsPane isActive={ active.kind === 'traits' } />
+				</WorkspacePane>
 				<WorkspacePane active={ active.kind === 'experiments' }>
 					<ExperimentsPane />
 				</WorkspacePane>
