@@ -1156,6 +1156,7 @@ final class SeedDummyCollections {
 				'title'   => 'Books',
 				'slug'    => 'books',
 				'icon'    => '📚',
+				'cover'   => CORTEXT_PATH . 'seed-assets/covers/collection-books.jpg',
 				'fields'  => array(
 					'Year'   => 'number',
 					'Genre'  => $this->select_field(
@@ -1899,7 +1900,6 @@ final class SeedDummyCollections {
 			array(
 				'title'   => 'Labels',
 				'slug'    => 'labels',
-				'icon'    => '🏷️',
 				'fields'  => array(
 					'Country' => 'text',
 					'Founded' => 'number',
@@ -2539,7 +2539,6 @@ final class SeedDummyCollections {
 			array(
 				'title'   => 'Tracks',
 				'slug'    => 'tracks',
-				'icon'    => '🎧',
 				'fields'  => array(
 					'Track #'   => 'number',
 					'Duration'  => 'number',
@@ -3817,6 +3816,7 @@ final class SeedDummyCollections {
 				'title'   => 'Notes',
 				'slug'    => 'notes',
 				'icon'    => '📝',
+				'cover'   => CORTEXT_PATH . 'seed-assets/covers/collection-notes.jpg',
 				'fields'  => array(
 					'Tags'    => $this->multiselect_field(
 						array(
@@ -5393,6 +5393,17 @@ final class SeedDummyCollections {
 			update_post_meta( $collection_id, 'cortext_seed_slug', $slug );
 			$this->log( "Created collection '{$spec['title']}' (ID {$collection_id})." );
 		}
+
+		// 2. Give the collection its icon and cover.
+		$icon_meta = empty( $spec['icon'] ) ? '' : $this->serialize_icon_meta( $spec['icon'] );
+		$cover_id  = empty( $spec['cover'] ) ? 0 : $this->ensure_attachment_from_path( $spec['cover'] );
+		if ( '' !== $icon_meta ) {
+			update_post_meta( (int) $collection_id, DocumentIdentity::META_KEY, $icon_meta );
+		}
+		if ( $cover_id > 0 ) {
+			update_post_meta( (int) $collection_id, '_thumbnail_id', $cover_id );
+		}
+		$this->add_missing_identity_blocks( (int) $collection_id, '' !== $icon_meta, $cover_id > 0 );
 
 		// In the universal-document model rows live in `crtxt_document`, which
 		// the plugin registers on init; no per-collection CPT registration is

@@ -134,6 +134,27 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertGreaterThan( 0, (int) get_post_meta( $page_id, '_thumbnail_id', true ) );
 	}
 
+	public function test_seed_collection_writes_its_icon_and_cover(): void {
+		$collection_id = $this->seed_fixture_collection( 'covered', array(), array() );
+		$this->invoke_seeder_method(
+			'seed_collection',
+			array(
+				'slug'    => 'covered',
+				'title'   => 'covered',
+				'icon'    => '📚',
+				'cover'   => CORTEXT_PATH . 'seed-assets/covers/collection-books.jpg',
+				'fields'  => array(),
+				'entries' => array(),
+			)
+		);
+
+		$content = (string) get_post_field( 'post_content', $collection_id );
+		$this->assertTrue( has_block( 'cortext/document-icon', $content ) );
+		$this->assertTrue( has_block( 'cortext/document-cover', $content ) );
+		$this->assertStringContainsString( '📚', (string) get_post_meta( $collection_id, DocumentIdentity::META_KEY, true ) );
+		$this->assertGreaterThan( 0, (int) get_post_meta( $collection_id, '_thumbnail_id', true ) );
+	}
+
 	public function test_seed_page_tree_leaves_out_blocks_without_meta(): void {
 		$page_id = $this->invoke_seeder_method(
 			'seed_page_tree',
