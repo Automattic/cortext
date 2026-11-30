@@ -79,6 +79,7 @@
 		"@wordpress/element": "^8.5.0",
 		"@wordpress/escape-html": "^3.57.0",
 		"@wordpress/hooks": "^4.53.0",
+		"@wordpress/html-entities": "^4.53.0",
 		"@wordpress/i18n": "^6.26.0",
 		"@wordpress/icons": "^15.4.0",
 		"@wordpress/interface": "^9.38.0",

@@ -1,3 +1,10 @@
+// The real package pulls in ESM-only code Jest can't parse; only the store
+// key is read here.
+jest.mock( '@wordpress/editor', () => ( { store: 'core/editor' } ) );
+jest.mock( '../../../src/utils/rowPropertyFields', () => ( {
+	selectRowPropertyFields: jest.fn( () => null ),
+	selectRowPropertyState: jest.fn( () => null ),
+} ) );
 jest.mock( '@wordpress/hooks', () => ( {
 	addFilter: jest.fn(),
 	applyFilters: jest.fn( ( _hookName, value ) => value ),
@@ -19,19 +26,29 @@ import { waitFor } from '@testing-library/react';
 import {
 	fetchMentionOptions,
 	getMentionCompletion,
-	getMentionOptionKeywords,
 	getMentionOptionLabel,
+	matchesWordStart,
 	mentionCompleter,
 	withCortextMentionCompleter,
 } from '../../../src/components/mention/completer';
 import { RichTextData } from '@wordpress/rich-text';
+import { store as blockEditorStore } from '@wordpress/block-editor';
+
+// Register both formats, as the editor does, so rich text stores mentions and
+// property references as non-editable replacements.
+import '../../../src/components/mention/format';
+import '../../../src/components/mention/propertyFormat';
 
 import {
 	attributeHTML,
 	collectMentionIdsFromHTML,
+	collectPropertyKeysFromHTML,
 	retainMentionIconHydratorsForEditorDocument,
 	rewriteMentionSnapshots,
+	rewritePropertySnapshots,
+	selectPropertySnapshots,
 } from '../../../src/components/mention/CortextMentions';
+import { selectRowPropertyState } from '../../../src/utils/rowPropertyFields';
 import {
 	hydrateMentionIcons,
 	hydrateMentionWpIconMasks,
@@ -130,21 +147,62 @@ describe( 'mention completer', () => {
 		expect( html ).not.toContain( 'data:image/svg+xml' );
 	} );
 
-	it( 'provides labels and keywords for Gutenberg autocomplete items', () => {
-		const option = {
-			kind: 'document',
-			title: 'Project Brief',
-		};
-
-		expect( getMentionOptionLabel( option ) ).toBe( 'Project Brief' );
-		expect( getMentionOptionKeywords( option ) ).toEqual( [
-			'Project',
-			'Brief',
-		] );
-		expect( mentionCompleter.getOptionLabel ).toBe( getMentionOptionLabel );
-		expect( mentionCompleter.getOptionKeywords ).toBe(
-			getMentionOptionKeywords
+	it( 'labels document options by title', () => {
+		expect(
+			getMentionOptionLabel( {
+				kind: 'document',
+				title: 'Project Brief',
+			} )
+		).toBe( 'Project Brief' );
+		expect( getMentionOptionLabel( { kind: 'document' } ) ).toBe(
+			'(untitled)'
 		);
+	} );
+
+	it( 'saves a property reference with the value as its text', () => {
+		const html = renderToString(
+			getMentionCompletion( {
+				kind: 'property',
+				key: '12',
+				text: 'Ada Lovelace',
+				empty: false,
+			} )
+		);
+
+		expect( html ).toContain( 'class="cortext-property"' );
+		expect( html ).toContain( 'data-crtxt-property="12"' );
+		expect( html ).not.toContain( 'data-crtxt-empty' );
+		expect( html ).toContain( '>Ada Lovelace</span>' );
+		expect( html ).toMatch( /<\/span>\s$/ );
+	} );
+
+	it( 'saves the property name and an empty flag for an empty property', () => {
+		const html = renderToString(
+			getMentionCompletion( {
+				kind: 'property',
+				key: 'created_by',
+				text: 'Created by',
+				empty: true,
+			} )
+		);
+
+		expect( html ).toContain( 'data-crtxt-property="created_by"' );
+		expect( html ).toContain( 'data-crtxt-empty="true"' );
+		expect( html ).toContain( '>Created by</span>' );
+	} );
+
+	it( 'matches property searches at the start of any word', () => {
+		expect( matchesWordStart( 'Created by', '' ) ).toBe( true );
+		expect( matchesWordStart( 'Created by', 'by' ) ).toBe( true );
+		expect( matchesWordStart( 'Año de edición', 'edicion' ) ).toBe( true );
+		expect( matchesWordStart( 'Author', 'thor' ) ).toBe( false );
+		expect( matchesWordStart( 'Brief (Draft)', 'dra' ) ).toBe( true );
+		expect( matchesWordStart( 'C++ notes', 'c++' ) ).toBe( true );
+	} );
+
+	it( 'reads its items itself, properties first', () => {
+		expect( mentionCompleter.useItems ).toEqual( expect.any( Function ) );
+		expect( mentionCompleter.options ).toBeUndefined();
 	} );
 
 	it( 'replaces the default user @ completer with Cortext mentions', () => {
@@ -481,12 +539,16 @@ describe( 'mention snapshot rewrite helper', () => {
 	} );
 
 	it( 'reads mentions from rich text attributes', () => {
-		const html = 'See <a data-crtxt-mention="4">D</a>';
+		const html =
+			'See <a class="cortext-mention" data-crtxt-mention="4">D</a>';
 		const value = RichTextData.fromHTMLString( html );
 
 		expect( attributeHTML( value ) ).toContain( 'data-crtxt-mention="4"' );
 		expect( collectMentionIdsFromHTML( value ) ).toEqual( [ 4 ] );
 		expect( attributeHTML( { not: 'html' } ) ).toBeNull();
+		expect(
+			attributeHTML( RichTextData.fromHTMLString( 'Plain <b>text</b>' ) )
+		).toBeNull();
 	} );
 
 	it( 'updates old title and href snapshots', () => {
@@ -530,5 +592,146 @@ describe( 'mention snapshot rewrite helper', () => {
 			html,
 			changed: false,
 		} );
+	} );
+} );
+
+describe( 'property snapshot rewrite helper', () => {
+	const reference = ( text, extra = '' ) =>
+		`<p>By <span class="cortext-property" data-crtxt-property="12"${ extra }>${ text }</span></p>`;
+
+	it( 'collects distinct property keys from rich text', () => {
+		const value = RichTextData.fromHTMLString(
+			'<span class="cortext-property" data-crtxt-property="12">A</span><span class="cortext-property" data-crtxt-property="12">A</span><span class="cortext-property" data-crtxt-property="created_by">B</span>'
+		);
+
+		expect( collectPropertyKeysFromHTML( value ) ).toEqual( [
+			'12',
+			'created_by',
+		] );
+	} );
+
+	it( 'puts the current value in place of an old snapshot', () => {
+		const result = rewritePropertySnapshots(
+			reference( 'Old' ),
+			new Map( [ [ '12', { text: 'Ada', empty: false } ] ] )
+		);
+
+		expect( result.changed ).toBe( true );
+		expect( result.html ).toContain( '>Ada</span>' );
+	} );
+
+	it( 'flags a property that became empty and shows its name', () => {
+		const result = rewritePropertySnapshots(
+			reference( 'Ada' ),
+			new Map( [ [ '12', { text: 'Author', empty: true } ] ] )
+		);
+
+		expect( result.html ).toContain( 'data-crtxt-empty="true"' );
+		expect( result.html ).toContain( '>Author</span>' );
+	} );
+
+	it( 'drops the flag once the property has a value again', () => {
+		const result = rewritePropertySnapshots(
+			reference( 'Author', ' data-crtxt-empty="true"' ),
+			new Map( [ [ '12', { text: 'Ada', empty: false } ] ] )
+		);
+
+		expect( result.html ).not.toContain( 'data-crtxt-empty' );
+		expect( result.html ).toContain( '>Ada</span>' );
+	} );
+
+	it( 'strikes out a property the row no longer has and keeps its text', () => {
+		const result = rewritePropertySnapshots(
+			reference( 'Ada' ),
+			new Map( [ [ '12', { missing: true } ] ] )
+		);
+
+		expect( result.html ).toContain( 'data-crtxt-missing="true"' );
+		expect( result.html ).toContain( '>Ada</span>' );
+	} );
+
+	it( 'brings a missing property back once the row has it again', () => {
+		const result = rewritePropertySnapshots(
+			reference( 'Ada', ' data-crtxt-missing="true"' ),
+			new Map( [ [ '12', { text: 'Grace', empty: false } ] ] )
+		);
+
+		expect( result.html ).not.toContain( 'data-crtxt-missing' );
+		expect( result.html ).toContain( '>Grace</span>' );
+	} );
+
+	it( 'leaves current snapshots and unknown properties alone', () => {
+		const html = reference( 'Ada' );
+
+		expect(
+			rewritePropertySnapshots(
+				html,
+				new Map( [ [ '12', { text: 'Ada', empty: false } ] ] )
+			)
+		).toEqual( { html, changed: false } );
+		expect( rewritePropertySnapshots( html, new Map() ) ).toEqual( {
+			html,
+			changed: false,
+		} );
+	} );
+} );
+
+describe( 'property snapshots for the open row', () => {
+	const createdBy = { id: 'created_by', label: 'Created by' };
+	const blocks = [
+		{
+			clientId: 'a',
+			name: 'core/paragraph',
+			attributes: {
+				content:
+					'<span class="cortext-property" data-crtxt-property="created_by">x</span><span class="cortext-property" data-crtxt-property="99">y</span>',
+			},
+			innerBlocks: [],
+		},
+	];
+	const select = ( store ) => {
+		if ( store === blockEditorStore ) {
+			return { getBlocks: () => blocks };
+		}
+		if ( store === 'core/editor' ) {
+			return {
+				getCurrentPostId: () => 7,
+				getCurrentPostType: () => 'crtxt_document',
+			};
+		}
+		return { getEditedEntityRecord: () => ( { id: 7 } ) };
+	};
+
+	it( 'marks a property the row lacks as missing', () => {
+		selectRowPropertyState.mockReturnValue( {
+			fields: [ createdBy ],
+			isPartial: false,
+		} );
+
+		const snapshots = selectPropertySnapshots( select );
+
+		expect( snapshots.get( 'created_by' ) ).toEqual( {
+			text: 'Created by',
+			empty: true,
+		} );
+		expect( snapshots.get( '99' ) ).toEqual( { missing: true } );
+	} );
+
+	it( "leaves alone a property that may live in a collection the user can't read", () => {
+		selectRowPropertyState.mockReturnValue( {
+			fields: [ createdBy ],
+			isPartial: true,
+		} );
+
+		const snapshots = selectPropertySnapshots( select );
+
+		expect( snapshots.has( 'created_by' ) ).toBe( true );
+		expect( snapshots.has( '99' ) ).toBe( false );
+	} );
+
+	it( 'waits for the row properties to load', () => {
+		selectRowPropertyState.mockReturnValue( null );
+
+		expect( selectPropertySnapshots( select ).size ).toBe( 0 );
 	} );
 } );

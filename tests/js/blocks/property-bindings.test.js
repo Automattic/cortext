@@ -7,6 +7,7 @@ import {
 	PROPERTY_BINDINGS_SOURCE,
 	propertyBindingsSource,
 } from '../../../src/blocks/property-bindings';
+import { selectRowPropertyState } from '../../../src/utils/rowPropertyFields';
 
 // The real package pulls in ESM-only code Jest can't parse; the bindings
 // module only reads its store key.
@@ -259,6 +260,24 @@ describe( 'cortext/property bindings source', () => {
 		expect( fields.map( ( field ) => field.args.key ) ).not.toContain(
 			'13'
 		);
+	} );
+
+	it( "reports when a collection was left out because the user can't read it", () => {
+		const twoCollections = {
+			...row,
+			crtxt_trait: [ TERM_ID, OTHER_TERM_ID ],
+		};
+
+		expect(
+			selectRowPropertyState( makeSelect( twoCollections ), ROW_ID )
+				.isPartial
+		).toBe( false );
+		expect(
+			selectRowPropertyState(
+				makeSelect( twoCollections, { otherCollection: 'forbidden' } ),
+				ROW_ID
+			).isPartial
+		).toBe( true );
 	} );
 
 	it( 'waits for every collection to load', () => {

@@ -252,6 +252,26 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertFalse( $callback( array( 'id' => $row_id ) ) );
 	}
 
+	public function test_collection_rest_field_names_the_most_specific_collection(): void {
+		( new Document() )->register_rest_fields();
+		$callback = $GLOBALS['wp_rest_additional_fields'][ Document::POST_TYPE ]['cortext_collection']['get_callback'];
+
+		$tasks_id = $this->create_collection();
+		$bugs_id  = $this->create_collection();
+		TraitHierarchy::set_parents( $bugs_id, array( $tasks_id ) );
+		$row_id  = $this->create_document();
+		$page_id = $this->create_document();
+		// The inherited trait first, as term order can put it.
+		wp_set_object_terms(
+			$row_id,
+			array( TraitTaxonomy::term_id_for_trait( $tasks_id ), TraitTaxonomy::term_id_for_trait( $bugs_id ) ),
+			TraitTaxonomy::TAXONOMY
+		);
+
+		$this->assertSame( $bugs_id, $callback( array( 'id' => $row_id ) ) );
+		$this->assertSame( 0, $callback( array( 'id' => $page_id ) ) );
+	}
+
 	public function test_defines_trait_rest_field_follows_mirror_term_changes_in_the_same_request(): void {
 		( new Document() )->register_rest_fields();
 		$callback = $GLOBALS['wp_rest_additional_fields'][ Document::POST_TYPE ]['cortext_defines_trait']['get_callback'];
