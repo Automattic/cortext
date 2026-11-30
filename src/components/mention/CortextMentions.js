@@ -1,7 +1,7 @@
 import { store as blockEditorStore } from '@wordpress/block-editor';
 import { store as coreStore } from '@wordpress/core-data';
 import { useDispatch, useRegistry, useSelect } from '@wordpress/data';
-import { useEffect } from '@wordpress/element';
+import { useEffect, useReducer } from '@wordpress/element';
 import { create, toHTMLString } from '@wordpress/rich-text';
 import { useNavigate } from '@tanstack/react-router';
 
@@ -10,6 +10,14 @@ import { documentTitle } from '../../documents/title';
 import { MENTION_ATTRIBUTE } from './constants';
 import { retainMentionIconHydrator } from './icon';
 import { handleMentionNavigationEvent } from './navigation';
+import {
+	collectPersonIdsFromHTML,
+	getPerson,
+	loadPeople,
+	retainPersonAvatarStyles,
+	rewritePersonSnapshots,
+	subscribeToPeople,
+} from './people';
 
 const MENTION_PATTERN = /data-crtxt-mention=(["'])(\d+)\1/g;
 const TARGET_QUERY = {
@@ -46,6 +54,14 @@ export function collectMentionIdsFromHTML( html ) {
 		ids.add( Number.parseInt( match[ 2 ], 10 ) );
 	}
 	return [ ...ids ].filter( ( id ) => id > 0 );
+}
+
+// Rich text attributes are `RichTextData` objects once the block is parsed,
+// not strings. Read them as HTML so mentions in paragraphs are found.
+function attributeHTML( value ) {
+	return typeof value?.toHTMLString === 'function'
+		? value.toHTMLString()
+		: value;
 }
 
 function collectBlocks( blocks, out = [] ) {
@@ -110,11 +126,13 @@ function setUpEditorDocumentBindings( rootDocument, navigate ) {
 			return;
 		}
 		const releaseIconHydrator = retainMentionIconHydrator( ownerDocument );
+		const releaseAvatarStyles = retainPersonAvatarStyles( ownerDocument );
 		const releaseNavigation = navigate
 			? retainMentionNavigationHandler( ownerDocument, navigate )
 			: () => {};
 		releases.set( ownerDocument, () => {
 			releaseIconHydrator();
+			releaseAvatarStyles();
 			releaseNavigation();
 		} );
 	}
@@ -271,6 +289,78 @@ export function rewriteMentionSnapshots( html, targets ) {
 	};
 }
 
+function collectPersonIds( blocks ) {
+	const ids = new Set();
+	blocks.forEach( ( block ) => {
+		Object.values( block.attributes ?? {} ).forEach( ( value ) => {
+			collectPersonIdsFromHTML( attributeHTML( value ) ).forEach(
+				( id ) => ids.add( id )
+			);
+		} );
+	} );
+	return [ ...ids ].sort( ( a, b ) => a - b );
+}
+
+// Keeps person mentions showing each person's current name.
+function usePersonMentionRefresh( {
+	registry,
+	updateBlockAttributes,
+	__unstableMarkNextChangeAsNotPersistent,
+} ) {
+	const [ peopleVersion, bumpPeopleVersion ] = useReducer(
+		( version ) => version + 1,
+		0
+	);
+	useEffect( () => subscribeToPeople( bumpPeopleVersion ), [] );
+
+	const personIds = useSelect(
+		( select ) =>
+			collectPersonIds(
+				collectBlocks( select( blockEditorStore ).getBlocks() )
+			).join( ',' ),
+		[]
+	);
+
+	useEffect( () => {
+		if ( ! personIds ) {
+			return;
+		}
+		void loadPeople( personIds.split( ',' ).map( Number ) );
+	}, [ personIds ] );
+
+	useEffect( () => {
+		if ( ! personIds ) {
+			return;
+		}
+		collectBlocks(
+			registry.select( blockEditorStore ).getBlocks()
+		).forEach( ( block ) => {
+			const nextAttributes = {};
+			Object.entries( block.attributes ?? {} ).forEach(
+				( [ key, value ] ) => {
+					const result = rewritePersonSnapshots(
+						attributeHTML( value ),
+						getPerson
+					);
+					if ( result.changed ) {
+						nextAttributes[ key ] = result.html;
+					}
+				}
+			);
+			if ( Object.keys( nextAttributes ).length > 0 ) {
+				__unstableMarkNextChangeAsNotPersistent();
+				updateBlockAttributes( block.clientId, nextAttributes );
+			}
+		} );
+	}, [
+		personIds,
+		peopleVersion,
+		registry,
+		updateBlockAttributes,
+		__unstableMarkNextChangeAsNotPersistent,
+	] );
+}
+
 export default function CortextMentions() {
 	const navigate = useNavigate();
 	const registry = useRegistry();
@@ -293,8 +383,8 @@ export default function CortextMentions() {
 		collectBlocks( select( blockEditorStore ).getBlocks() ).forEach(
 			( block ) => {
 				Object.values( block.attributes ?? {} ).forEach( ( value ) => {
-					collectMentionIdsFromHTML( value ).forEach( ( id ) =>
-						mentionedIds.add( id )
+					collectMentionIdsFromHTML( attributeHTML( value ) ).forEach(
+						( id ) => mentionedIds.add( id )
 					);
 				} );
 			}
@@ -321,6 +411,12 @@ export default function CortextMentions() {
 	const { updateBlockAttributes, __unstableMarkNextChangeAsNotPersistent } =
 		useDispatch( blockEditorStore );
 
+	usePersonMentionRefresh( {
+		registry,
+		updateBlockAttributes,
+		__unstableMarkNextChangeAsNotPersistent,
+	} );
+
 	useEffect( () => {
 		if ( ! signature ) {
 			return;
@@ -333,23 +429,25 @@ export default function CortextMentions() {
 		const targets = new Map();
 		blocks.forEach( ( block ) => {
 			Object.values( block.attributes ?? {} ).forEach( ( value ) => {
-				collectMentionIdsFromHTML( value ).forEach( ( id ) => {
-					if ( targets.has( id ) ) {
-						return;
+				collectMentionIdsFromHTML( attributeHTML( value ) ).forEach(
+					( id ) => {
+						if ( targets.has( id ) ) {
+							return;
+						}
+						const record = core.getEntityRecord(
+							'postType',
+							DOCUMENT_POST_TYPE,
+							id,
+							TARGET_QUERY
+						);
+						if ( record ) {
+							targets.set( id, {
+								title: documentTitle( record ),
+								href: record.link,
+							} );
+						}
 					}
-					const record = core.getEntityRecord(
-						'postType',
-						DOCUMENT_POST_TYPE,
-						id,
-						TARGET_QUERY
-					);
-					if ( record ) {
-						targets.set( id, {
-							title: documentTitle( record ),
-							href: record.link,
-						} );
-					}
-				} );
+				);
 			} );
 		} );
 
@@ -361,7 +459,10 @@ export default function CortextMentions() {
 			const nextAttributes = {};
 			Object.entries( block.attributes ?? {} ).forEach(
 				( [ key, value ] ) => {
-					const result = rewriteMentionSnapshots( value, targets );
+					const result = rewriteMentionSnapshots(
+						attributeHTML( value ),
+						targets
+					);
 					if ( result.changed ) {
 						nextAttributes[ key ] = result.html;
 					}

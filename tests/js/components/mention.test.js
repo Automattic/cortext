@@ -12,18 +12,47 @@ jest.mock( '../../../src/components/fetchCortextLinkSuggestions', () => ( {
 	fetchCortextLinkSuggestions: jest.fn(),
 } ) );
 
+// A stand-in editor store, so the completer can read the edited document
+// without loading the whole editor package.
+jest.mock( '@wordpress/editor', () => {
+	const { createReduxStore, register } =
+		jest.requireActual( '@wordpress/data' );
+	const store = createReduxStore( 'core/editor', {
+		reducer: ( state = 0, action ) =>
+			action.type === 'SET_POST_ID' ? action.id : state,
+		actions: { setPostId: ( id ) => ( { type: 'SET_POST_ID', id } ) },
+		selectors: { getCurrentPostId: ( state ) => state },
+	} );
+	register( store );
+	return { store };
+} );
+
 import apiFetch from '@wordpress/api-fetch';
+import { dispatch } from '@wordpress/data';
+import { store as editorStore } from '@wordpress/editor';
 import { fetchCortextLinkSuggestions } from '../../../src/components/fetchCortextLinkSuggestions';
 import { renderToString } from '@wordpress/element';
-import { waitFor } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import {
 	fetchMentionOptions,
+	fetchPersonOptions,
+	filterMentionItems,
+	mentionCompleter,
+	useMentionItems,
+	withCortextMentionCompleter,
+} from '../../../src/components/mention/completer';
+import {
 	getMentionCompletion,
 	getMentionOptionKeywords,
 	getMentionOptionLabel,
-	mentionCompleter,
-	withCortextMentionCompleter,
-} from '../../../src/components/mention/completer';
+} from '../../../src/components/mention/options';
+import {
+	collectPersonIdsFromHTML,
+	getPerson,
+	loadPeople,
+	retainPersonAvatarStyles,
+	rewritePersonSnapshots,
+} from '../../../src/components/mention/people';
 import {
 	collectMentionIdsFromHTML,
 	retainMentionIconHydratorsForEditorDocument,
@@ -157,6 +186,164 @@ describe( 'mention completer', () => {
 				blockCompleter,
 			] )
 		).toEqual( [ mentionCompleter, linkCompleter, blockCompleter ] );
+	} );
+} );
+
+describe( 'person mentions', () => {
+	beforeEach( () => {
+		fetchCortextLinkSuggestions.mockReset();
+		fetchCortextLinkSuggestions.mockResolvedValue( [] );
+		apiFetch.mockReset();
+		dispatch( editorStore ).setPostId( 0 );
+	} );
+
+	it( 'searches people who can read the document being edited', async () => {
+		apiFetch.mockResolvedValueOnce( [
+			{ id: 501, name: 'Jane Doe', avatar: 'https://example.test/j' },
+		] );
+
+		const options = await fetchPersonOptions( 'ja', 42 );
+
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/cortext/v1/people?search=ja&document=42&per_page=5',
+		} );
+		expect( options[ 0 ] ).toEqual(
+			expect.objectContaining( {
+				key: 'person-501',
+				value: expect.objectContaining( {
+					id: 501,
+					kind: 'person',
+					name: 'Jane Doe',
+				} ),
+			} )
+		);
+	} );
+
+	it( 'offers no people outside a document', async () => {
+		expect( await fetchPersonOptions( 'ja', 0 ) ).toEqual( [] );
+		expect( apiFetch ).not.toHaveBeenCalled();
+	} );
+
+	it( 'lists documents first, then up to five people', async () => {
+		dispatch( editorStore ).setPostId( 42 );
+		fetchCortextLinkSuggestions.mockResolvedValue( [
+			{ id: 7, title: 'Jam session', url: '/jam-7' },
+			// Matched on body text only, so it is filtered out.
+			{ id: 8, title: 'Weekly notes', url: '/weekly-8' },
+		] );
+		apiFetch.mockResolvedValue(
+			[ 1, 2, 3, 4, 5, 6 ].map( ( n ) => ( {
+				id: 510 + n,
+				name: `Jane ${ n }`,
+				avatar: '',
+			} ) )
+		);
+
+		const { result } = renderHook( () => useMentionItems( 'ja' ) );
+
+		await waitFor( () => expect( result.current[ 0 ] ).toHaveLength( 6 ) );
+		expect( result.current[ 0 ].map( ( item ) => item.key ) ).toEqual( [
+			'document-7',
+			'person-511',
+			'person-512',
+			'person-513',
+			'person-514',
+			'person-515',
+		] );
+	} );
+
+	it( 'matches names regardless of accents', () => {
+		const items = [
+			{ key: 'person-1', value: { kind: 'person', name: 'José Ruiz' } },
+			{ key: 'person-2', value: { kind: 'person', name: 'Ana Gil' } },
+		];
+
+		expect(
+			filterMentionItems( 'jose', items, 5 ).map( ( item ) => item.key )
+		).toEqual( [ 'person-1' ] );
+	} );
+
+	it( 'saves a span with the user id and the name only', () => {
+		const html = renderToString(
+			getMentionCompletion( {
+				kind: 'person',
+				id: 501,
+				name: 'Jane Doe',
+				avatar: 'https://example.test/j',
+			} )
+		);
+
+		expect( html ).toMatch(
+			/^<span class="cortext-person-mention" data-crtxt-user="501">Jane Doe<\/span>\s$/
+		);
+		expect( html ).not.toContain( 'example.test' );
+	} );
+
+	it( 'collects distinct person ids and ignores document mentions', () => {
+		expect(
+			collectPersonIdsFromHTML(
+				'<span data-crtxt-user="3">A</span><span data-crtxt-user="3">A</span><a data-crtxt-mention="9">B</a><span data-crtxt-user="4">C</span>'
+			)
+		).toEqual( [ 3, 4 ] );
+		expect(
+			collectMentionIdsFromHTML( '<span data-crtxt-user="3">A</span>' )
+		).toEqual( [] );
+	} );
+
+	it( 'rewrites renamed people and leaves unknown ones alone', () => {
+		const people = { 3: { name: 'New Name' } };
+		const lookup = ( id ) => people[ id ];
+		const html =
+			'<span class="cortext-person-mention" data-crtxt-user="3">Old Name</span> and <span class="cortext-person-mention" data-crtxt-user="4">Kept</span>';
+
+		const result = rewritePersonSnapshots( html, lookup );
+
+		expect( result.changed ).toBe( true );
+		expect( result.html ).toContain( '>New Name</span>' );
+		expect( result.html ).toContain( '>Kept</span>' );
+		expect( rewritePersonSnapshots( result.html, lookup ).changed ).toBe(
+			false
+		);
+	} );
+
+	it( 'shows avatars from a stylesheet, never on the mention', async () => {
+		apiFetch.mockResolvedValueOnce( [
+			{
+				id: 601,
+				name: 'Avatar Person',
+				avatar: 'https://example.test/a',
+			},
+		] );
+		const release = retainPersonAvatarStyles( document );
+
+		await loadPeople( [ 601 ] );
+
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/cortext/v1/people?include%5B0%5D=601',
+		} );
+		expect( getPerson( 601 )?.name ).toBe( 'Avatar Person' );
+		const style = document.head.querySelector(
+			'style[data-cortext-person-avatars]'
+		);
+		expect( style.textContent ).toContain(
+			'.cortext-person-mention[data-crtxt-user="601"]{--cortext-mention-avatar:url("https://example.test/a")}'
+		);
+
+		release();
+		expect(
+			document.head.querySelector( 'style[data-cortext-person-avatars]' )
+		).toBeNull();
+	} );
+
+	it( 'does not refetch people it already knows', async () => {
+		apiFetch.mockResolvedValueOnce( [
+			{ id: 602, name: 'Known', avatar: '' },
+		] );
+
+		await loadPeople( [ 602 ] );
+		await loadPeople( [ 602 ] );
+
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
 	} );
 } );
 

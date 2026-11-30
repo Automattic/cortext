@@ -1,13 +1,25 @@
+import { useSelect } from '@wordpress/data';
+import { store as editorStore } from '@wordpress/editor';
+import { useLayoutEffect, useState } from '@wordpress/element';
 import { addFilter } from '@wordpress/hooks';
 import { __ } from '@wordpress/i18n';
 
 import { fetchCortextLinkSuggestions } from '../fetchCortextLinkSuggestions';
+import {
+	getMentionCompletion,
+	getMentionOptionKeywords,
+	getMentionOptionLabel,
+} from './options';
+import { PEOPLE_PER_PAGE, searchPeople } from './people';
 
 export const MENTION_COMPLETER_NAME = 'cortext/mention';
 
+const DOCUMENTS_PER_PAGE = 10;
+const DEBOUNCE_MS = 250;
+
 export async function fetchMentionOptions( search ) {
 	const documents = await fetchCortextLinkSuggestions( search, {
-		perPage: 10,
+		perPage: DOCUMENTS_PER_PAGE,
 	} );
 
 	return documents.map( ( document ) => {
@@ -24,49 +36,115 @@ export async function fetchMentionOptions( search ) {
 	} );
 }
 
-export function getMentionCompletion( option ) {
-	if ( option?.kind !== 'document' ) {
-		return '';
-	}
-
-	const { id, title, url } = option;
-	const label = title || __( '(untitled)', 'cortext' );
-	// Trailing space so the caret lands on a text position after the atomic
-	// mention. Without it the caret cannot sit after a `contentEditable=false`
-	// anchor at the end of a block, and typing stops.
+function PersonOptionLabel( { person } ) {
 	return (
-		<>
-			<a
-				className="cortext-mention"
-				data-crtxt-mention={ String( id ) }
-				href={ url }
-			>
-				{ label }
-			</a>{ ' ' }
-		</>
+		<span className="cortext-mention-option">
+			{ person.avatar ? (
+				<img
+					className="cortext-mention-option__avatar"
+					src={ person.avatar }
+					alt=""
+					width={ 20 }
+					height={ 20 }
+				/>
+			) : (
+				<span
+					className="cortext-mention-option__avatar"
+					aria-hidden="true"
+				/>
+			) }
+			<span>{ person.name }</span>
+		</span>
 	);
 }
 
-export function getMentionOptionLabel( option ) {
-	return option?.title || __( '(untitled)', 'cortext' );
+export async function fetchPersonOptions( search, documentId ) {
+	const people = await searchPeople( search, documentId );
+	return people.map( ( person ) => {
+		const option = { ...person, kind: 'person' };
+		return {
+			...option,
+			key: `person-${ person.id }`,
+			value: option,
+			label: <PersonOptionLabel person={ person } />,
+		};
+	} );
 }
 
-export function getMentionOptionKeywords( option ) {
-	return getMentionOptionLabel( option ).split( /\s+/ );
+function withoutAccents( value ) {
+	return value.normalize( 'NFD' ).replace( /[̀-ͯ]/g, '' );
+}
+
+// Document search also matches body text, so keep only options whose name
+// starts a word with what was typed, like Gutenberg's own filter does.
+export function filterMentionItems( filterValue, items, limit ) {
+	const search = new RegExp(
+		'(?:\\b|\\s|^)' +
+			withoutAccents( filterValue ).replace(
+				/[.*+?^${}()|[\]\\]/g,
+				'\\$&'
+			),
+		'i'
+	);
+	return items
+		.filter( ( item ) =>
+			getMentionOptionKeywords( item.value ).some( ( keyword ) =>
+				search.test( withoutAccents( keyword ) )
+			)
+		)
+		.slice( 0, limit );
+}
+
+// Gutenberg calls `options( search )` with nothing else, but people depend on
+// the document being edited. `useItems` runs inside that editor's tree, so it
+// reads the canvas or the peek document from the right registry.
+export function useMentionItems( filterValue ) {
+	const documentId = useSelect(
+		( select ) => select( editorStore ).getCurrentPostId(),
+		[]
+	);
+	const [ items, setItems ] = useState( [] );
+
+	useLayoutEffect( () => {
+		let canceled = false;
+		const timer = setTimeout( async () => {
+			const [ documents, people ] = await Promise.all( [
+				fetchMentionOptions( filterValue ),
+				fetchPersonOptions( filterValue, documentId ),
+			] );
+			if ( canceled ) {
+				return;
+			}
+			setItems( [
+				...filterMentionItems(
+					filterValue,
+					documents,
+					DOCUMENTS_PER_PAGE
+				),
+				...filterMentionItems( filterValue, people, PEOPLE_PER_PAGE ),
+			] );
+		}, DEBOUNCE_MS );
+
+		return () => {
+			canceled = true;
+			clearTimeout( timer );
+		};
+	}, [ filterValue, documentId ] );
+
+	return [ items ];
 }
 
 export const mentionCompleter = {
 	name: MENTION_COMPLETER_NAME,
 	triggerPrefix: '@',
-	isDebounced: true,
-	options: fetchMentionOptions,
+	useItems: useMentionItems,
 	getOptionLabel: getMentionOptionLabel,
 	getOptionKeywords: getMentionOptionKeywords,
 	getOptionCompletion: getMentionCompletion,
 };
 
-// Cortext uses `@` for document mentions. Remove the other `@` completers
-// (usually core user mentions), then add ours once.
+// Cortext uses `@` for document and person mentions. Remove the other `@`
+// completers (usually core user mentions), then add ours once.
 export function withCortextMentionCompleter( completers ) {
 	const withoutMentionPrefix = completers.filter(
 		( completer ) =>

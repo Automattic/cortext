@@ -43,6 +43,16 @@ final class Test_Taxonomy_Mention_Taxonomy extends BaseTestCase {
 		$this->assertSame( array( 8, 9 ), MentionTaxonomy::extract_target_ids( $html ) );
 	}
 
+	public function test_person_mentions_are_not_document_backlinks(): void {
+		$target = $this->create_document( 'Target' );
+		$html   = sprintf( '<p><span class="cortext-person-mention" data-crtxt-user="%d">Jane</span></p>', $target );
+
+		$this->assertSame( array(), MentionTaxonomy::extract_target_ids( $html ) );
+
+		$source = $this->create_document( 'Source', $html );
+		$this->assertSame( array(), wp_get_object_terms( $source, MentionTaxonomy::TAXONOMY, array( 'fields' => 'slugs' ) ) );
+	}
+
 	public function test_save_tags_source_with_the_target_term(): void {
 		$target = $this->create_document( 'Target' );
 		$source = $this->create_document(

@@ -13,19 +13,32 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
 use Cortext\Mention\Mention;
+use Cortext\Mention\People;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\SvgIcon;
+use Cortext\Runtime\Features;
 use WP_Post;
+use WP_User;
 
 final class MentionRenderer {
+
+	private Features $features;
+
+	public function __construct( ?Features $features = null ) {
+		$this->features = $features ?? new Features();
+	}
 
 	public function register(): void {
 		add_filter( 'the_content', array( $this, 'refresh_mentions' ), 12 );
 	}
 
 	public function refresh_mentions( string $content ): string {
+		return $this->refresh_person_mentions( $this->refresh_document_mentions( $content ) );
+	}
+
+	private function refresh_document_mentions( string $content ): string {
 		if ( ! str_contains( $content, Mention::ATTRIBUTE ) ) {
 			return $content;
 		}
@@ -49,6 +62,67 @@ final class MentionRenderer {
 		);
 
 		return is_string( $next ) ? $next : $content;
+	}
+
+	private function refresh_person_mentions( string $content ): string {
+		if ( ! str_contains( $content, Mention::PERSON_ATTRIBUTE ) ) {
+			return $content;
+		}
+
+		$mode = $this->features->public_person_mentions();
+		if ( Features::PERSON_MENTIONS_TEXT === $mode ) {
+			return $content;
+		}
+
+		if ( preg_match_all( Mention::USER_ID_PATTERN, $content, $matches ) ) {
+			cache_users( array_values( array_unique( array_map( 'intval', $matches[2] ) ) ) );
+		}
+
+		// Person mentions are flat spans with text inside, so the lazy match
+		// ends at their own closing tag.
+		$pattern = '#<span\b(?=[^>]*\b' . Mention::PERSON_ATTRIBUTE . '=(["\'])(?P<id>\d+)\1)[^>]*>(?P<inner>.*?)</span>#is';
+		$next    = preg_replace_callback(
+			$pattern,
+			fn( array $matches ): string => $this->replace_person( $matches, Features::PERSON_MENTIONS_AVATAR === $mode ),
+			$content
+		);
+
+		return is_string( $next ) ? $next : $content;
+	}
+
+	/**
+	 * Builds current markup for one person mention.
+	 *
+	 * @param array<string,string> $matches     Regex matches.
+	 * @param bool                 $with_avatar Whether to add the avatar.
+	 */
+	private function replace_person( array $matches, bool $with_avatar ): string {
+		$id   = (int) ( $matches['id'] ?? 0 );
+		$user = get_userdata( $id );
+
+		if ( ! $user instanceof WP_User || ! user_can( $user, People::MEMBER_CAPABILITY ) ) {
+			return sprintf(
+				'<span class="%1$s %1$s--missing" %2$s="%3$d">%4$s</span>',
+				Mention::PERSON_CLASS,
+				Mention::PERSON_ATTRIBUTE,
+				$id,
+				esc_html( wp_strip_all_tags( (string) ( $matches['inner'] ?? '' ) ) )
+			);
+		}
+
+		$avatar = $with_avatar ? People::avatar_url( $id ) : '';
+		$style  = '' === $avatar
+			? ''
+			: sprintf( ' style="--cortext-mention-avatar: url(\'%s\');"', esc_url( $avatar ) );
+
+		return sprintf(
+			'<span class="%1$s" %2$s="%3$d"%4$s>%5$s</span>',
+			Mention::PERSON_CLASS,
+			Mention::PERSON_ATTRIBUTE,
+			$id,
+			$style,
+			esc_html( $user->display_name )
+		);
 	}
 
 	/**

@@ -29,6 +29,7 @@ final class Test_Frontend_Mention_Renderer extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
+		remove_all_filters( 'cortext_public_person_mentions' );
 		wp_set_current_user( 0 );
 		parent::tear_down();
 	}
@@ -236,6 +237,99 @@ final class Test_Frontend_Mention_Renderer extends BaseTestCase {
 		$this->assertSame( $html, $this->renderer->refresh_mentions( $html ) );
 	}
 
+	public function test_person_mention_shows_current_name_and_avatar(): void {
+		update_option( 'show_avatars', 1 );
+		$person = $this->create_user( 'editor', 'Jane Renamed' );
+
+		$rendered = $this->renderer->refresh_mentions( $this->person_markup( $person, 'Jane Old' ) );
+
+		$this->assertStringContainsString( 'data-crtxt-user="' . $person . '"', $rendered );
+		$this->assertStringContainsString( '>Jane Renamed</span>', $rendered );
+		$this->assertStringContainsString( '--cortext-mention-avatar: url(', $rendered );
+		$this->assertStringNotContainsString( 'Jane Old', $rendered );
+	}
+
+	public function test_person_mention_skips_avatar_when_site_hides_avatars(): void {
+		update_option( 'show_avatars', 0 );
+		$person = $this->create_user( 'editor', 'Jane' );
+
+		$rendered = $this->renderer->refresh_mentions( $this->person_markup( $person, 'Jane' ) );
+
+		$this->assertStringNotContainsString( '--cortext-mention-avatar', $rendered );
+		$this->assertStringContainsString( '>Jane</span>', $rendered );
+	}
+
+	public function test_person_mention_name_mode_drops_avatar(): void {
+		update_option( 'show_avatars', 1 );
+		add_filter( 'cortext_public_person_mentions', static fn() => 'name' );
+		$person = $this->create_user( 'editor', 'Jane Renamed' );
+
+		$rendered = $this->renderer->refresh_mentions( $this->person_markup( $person, 'Jane Old' ) );
+
+		$this->assertStringNotContainsString( '--cortext-mention-avatar', $rendered );
+		$this->assertStringContainsString( '>Jane Renamed</span>', $rendered );
+	}
+
+	public function test_person_mention_text_mode_keeps_saved_markup(): void {
+		add_filter( 'cortext_public_person_mentions', static fn() => 'text' );
+		$person = $this->create_user( 'editor', 'Jane Renamed' );
+		$html   = $this->person_markup( $person, 'Jane Old' );
+
+		$this->assertSame( $html, $this->renderer->refresh_mentions( $html ) );
+	}
+
+	public function test_unknown_mode_falls_back_to_avatar(): void {
+		update_option( 'show_avatars', 1 );
+		add_filter( 'cortext_public_person_mentions', static fn() => 'nonsense' );
+		$person = $this->create_user( 'editor', 'Jane' );
+
+		$rendered = $this->renderer->refresh_mentions( $this->person_markup( $person, 'Jane' ) );
+
+		$this->assertStringContainsString( '--cortext-mention-avatar', $rendered );
+	}
+
+	public function test_deleted_person_keeps_saved_name_as_missing(): void {
+		$html = $this->person_markup( 987654, 'Gone <b>Person</b>' );
+
+		$rendered = $this->renderer->refresh_mentions( $html );
+
+		$this->assertStringContainsString( 'cortext-person-mention--missing', $rendered );
+		$this->assertStringContainsString( '>Gone Person</span>', $rendered );
+	}
+
+	public function test_person_who_left_the_workspace_renders_as_missing(): void {
+		$person = $this->create_user( 'subscriber', 'Former Member' );
+
+		$rendered = $this->renderer->refresh_mentions( $this->person_markup( $person, 'Old Name' ) );
+
+		$this->assertStringContainsString( 'cortext-person-mention--missing', $rendered );
+		$this->assertStringContainsString( '>Old Name</span>', $rendered );
+		$this->assertStringNotContainsString( 'Former Member', $rendered );
+	}
+
+	public function test_person_and_document_mentions_render_side_by_side(): void {
+		$person = $this->create_user( 'editor', 'Jane' );
+		$target = $this->create_document( 'Plan' );
+		$html   = sprintf(
+			'<p><a class="cortext-mention" data-crtxt-mention="%1$d" href="old">Old</a> and %2$s</p>',
+			$target,
+			$this->person_markup( $person, 'J' )
+		);
+
+		$rendered = $this->renderer->refresh_mentions( $html );
+
+		$this->assertStringContainsString( '>Plan</a>', $rendered );
+		$this->assertStringContainsString( '>Jane</span>', $rendered );
+	}
+
+	private function person_markup( int $user_id, string $name ): string {
+		return sprintf(
+			'<span class="cortext-person-mention" data-crtxt-user="%d">%s</span>',
+			$user_id,
+			$name
+		);
+	}
+
 	private function create_document( string $title ): int {
 		return (int) wp_insert_post(
 			array(
@@ -247,12 +341,13 @@ final class Test_Frontend_Mention_Renderer extends BaseTestCase {
 		);
 	}
 
-	private function create_user( string $role ): int {
+	private function create_user( string $role, string $display_name = '' ): int {
 		return (int) wp_insert_user(
 			array(
-				'user_login' => uniqid( 'cortext_', false ),
-				'user_pass'  => 'password',
-				'role'       => $role,
+				'user_login'   => uniqid( 'cortext_', false ),
+				'user_pass'    => 'password',
+				'role'         => $role,
+				'display_name' => $display_name,
 			)
 		);
 	}

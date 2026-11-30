@@ -12,9 +12,12 @@ namespace Cortext\Mention;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Mentions are saved as anchors with the target document id in a data attribute.
- * The public renderer and backlink index both parse that shape, so keep the
- * attribute name and id regex together.
+ * Document mentions are saved as anchors with the target document id in a data
+ * attribute. The public renderer and backlink index both parse that shape, so
+ * keep the attribute name and id regex together.
+ *
+ * Person mentions are spans with the user id in their own attribute, so the
+ * backlink index never mistakes a user id for a document id.
  */
 final class Mention {
 
@@ -22,4 +25,11 @@ final class Mention {
 
 	// Matches a mention anchor's quoted target id; capture group 2 is the id.
 	public const ID_PATTERN = '/' . self::ATTRIBUTE . '=(["\'])(\d+)\1/';
+
+	public const PERSON_ATTRIBUTE = 'data-crtxt-user';
+
+	public const PERSON_CLASS = 'cortext-person-mention';
+
+	// Matches a person mention's quoted user id; capture group 2 is the id.
+	public const USER_ID_PATTERN = '/' . self::PERSON_ATTRIBUTE . '=(["\'])(\d+)\1/';
 }
