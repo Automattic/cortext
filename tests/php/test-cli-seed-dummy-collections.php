@@ -17,6 +17,7 @@ use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Taxonomy\TraitTaxonomy;
+use ReflectionClassConstant;
 use ReflectionMethod;
 use WorDBless\BaseTestCase;
 
@@ -452,6 +453,42 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertFalse( has_block( 'cortext/document-icon', (string) get_post_field( 'post_content', $collection_id ) ) );
 	}
 
+	public function test_seed_collection_writes_its_singular_name(): void {
+		$collection_id = $this->seed_fixture_collection( 'people', array(), array() );
+
+		$this->assertSame( 'Person', get_post_meta( $collection_id, Document::SINGULAR_NAME_META, true ) );
+	}
+
+	public function test_seed_collection_keeps_a_singular_name_someone_changed(): void {
+		$collection_id = $this->seed_fixture_collection( 'people', array(), array() );
+		update_post_meta( $collection_id, Document::SINGULAR_NAME_META, 'Teammate' );
+
+		$this->seed_fixture_collection_again( 'people' );
+
+		$this->assertSame( 'Teammate', get_post_meta( $collection_id, Document::SINGULAR_NAME_META, true ) );
+	}
+
+	public function test_seed_collection_leaves_out_a_singular_name_someone_removed(): void {
+		$collection_id = $this->seed_fixture_collection( 'people', array(), array() );
+		update_post_meta( $collection_id, Document::SINGULAR_NAME_META, '' );
+
+		$this->seed_fixture_collection_again( 'people' );
+
+		$this->assertSame( '', get_post_meta( $collection_id, Document::SINGULAR_NAME_META, true ) );
+	}
+
+	public function test_every_sample_collection_has_a_singular_name(): void {
+		$names = ( new ReflectionClassConstant( SeedDummyCollections::class, 'SINGULAR_NAMES' ) )->getValue();
+		$slugs = array();
+		foreach ( array( 'literature_collections', 'music_collections', 'work_collections' ) as $method ) {
+			foreach ( $this->invoke_seeder_method( $method ) as $spec ) {
+				$slugs[] = $spec['slug'];
+			}
+		}
+
+		$this->assertEqualsCanonicalizing( $slugs, array_keys( $names ) );
+	}
+
 	public function test_seed_shared_traits_leaves_an_archived_collection_alone(): void {
 		$collection_ids = $this->seed_musicians_and_authors();
 		$this->archive_cascade->archive( $collection_ids['authors'] );
@@ -590,6 +627,23 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		);
 
 		return $collection_id;
+	}
+
+	/**
+	 * Runs the seeder over a fixture collection that already exists.
+	 *
+	 * @param string $slug Seed slug of the collection.
+	 */
+	private function seed_fixture_collection_again( string $slug ): void {
+		$this->invoke_seeder_method(
+			'seed_collection',
+			array(
+				'slug'    => $slug,
+				'title'   => $slug,
+				'fields'  => array(),
+				'entries' => array(),
+			)
+		);
 	}
 
 	private function invoke_seeder_method( string $name, ...$arguments ) {
