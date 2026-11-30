@@ -8,6 +8,9 @@ import {
 	propertyBindingsSource,
 } from '../../../src/blocks/property-bindings';
 
+// The real package pulls in ESM-only code Jest can't parse; the bindings
+// module only reads its store key.
+jest.mock( '@wordpress/editor', () => ( { store: 'core/editor' } ) );
 jest.mock( '@wordpress/blocks', () => ( {
 	...jest.requireActual( '@wordpress/blocks' ),
 	registerBlockBindingsSource: jest.fn(),

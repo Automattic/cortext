@@ -15,6 +15,9 @@ jest.mock( '@wordpress/editor', () => ( {
 	store: {},
 } ) );
 jest.mock( '@wordpress/interface', () => ( { store: {} } ) );
+jest.mock( '../../../src/blocks/property-bindings', () => ( {
+	PropertyBindingsFields: () => null,
+} ) );
 jest.mock( '@wordpress/components', () => {
 	const React = require( 'react' );
 	const MotionDiv = React.forwardRef(
