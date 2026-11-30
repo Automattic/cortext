@@ -11,7 +11,9 @@ namespace Cortext\Tests;
 
 use Cortext\Documents;
 use Cortext\PostType\Document;
+use Cortext\PostType\Field;
 use Cortext\Rest\TraitsController;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_REST_Request;
@@ -89,74 +91,89 @@ final class Test_Rest_Traits_Controller extends BaseTestCase {
 		$this->assertSame( array( $live ), $ids );
 	}
 
-	public function test_lists_every_trait_it_shares_documents_with_most_first(): void {
+	public function test_counts_a_document_once_per_trait_it_carries(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$tasks    = $this->create_collection( 'Tasks' );
 		$projects = $this->create_collection( 'Projects' );
-		$bugs     = $this->create_collection( 'Bugs' );
-		$ideas    = $this->create_collection( 'Ideas' );
 		$this->create_row_in( array( $tasks, $projects ) );
-		$this->create_row_in( array( $tasks, $projects ) );
-		$this->create_row_in( array( $tasks, $bugs ) );
-		$this->create_row_in( array( $tasks, $ideas, $bugs ) );
-		$this->create_row_in( array( $tasks, $ideas, $bugs ) );
 		$this->create_row_in( array( $tasks ) );
 
-		$trait = $this->trait_by_id( $tasks );
-
-		$this->assertSame( 6, $trait['documents'] );
-		$this->assertSame(
-			array(
-				array(
-					'id'        => $bugs,
-					'documents' => 3,
-				),
-				array(
-					'id'        => $projects,
-					'documents' => 2,
-				),
-				array(
-					'id'        => $ideas,
-					'documents' => 2,
-				),
-			),
-			$trait['shared']
-		);
-		$this->assertSame( array(), $this->trait_by_id( $this->create_collection( 'Empty' ) )['shared'] );
+		$this->assertSame( 2, $this->trait_by_id( $tasks )['documents'] );
+		$this->assertSame( 1, $this->trait_by_id( $projects )['documents'] );
 	}
 
-	public function test_reports_properties_and_the_pages_above_the_collection(): void {
+	public function test_reports_how_many_properties_a_trait_defines(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
-		$work  = $this->create_page( 'Work' );
-		$board = $this->create_page( 'Projects board', $work );
-		$tasks = $this->create_collection( 'Tasks', $board );
-		add_post_meta( $tasks, 'cortext_fields', 101 );
-		add_post_meta( $tasks, 'cortext_fields', 102 );
+		$tasks = $this->create_collection( 'Tasks' );
+		$this->create_field( $tasks, 'Status' );
+		$this->create_field( $tasks, 'Due' );
 
-		$trait = $this->trait_by_id( $tasks );
-
-		$this->assertSame( 2, $trait['properties'] );
-		$this->assertSame( array( 'Work', 'Projects board' ), array_column( $trait['ancestors'], 'title' ) );
-		$this->assertSame( array( $work, $board ), array_column( $trait['ancestors'], 'id' ) );
-		$this->assertSame( "projects-board-{$board}", $trait['ancestors'][1]['path'] );
+		$this->assertSame( 2, $this->trait_by_id( $tasks )['properties'] );
 		$this->assertSame( 0, $this->trait_by_id( $this->create_collection( 'Tag' ) )['properties'] );
 	}
 
-	public function test_hides_collections_and_pages_the_user_cannot_read(): void {
+	public function test_lists_the_traits_it_is_a_kind_of(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$people  = $this->create_collection( 'People' );
+		$authors = $this->create_collection( 'Authors' );
+		TraitHierarchy::set_parents( $authors, array( $people ) );
+
+		$this->assertSame( array( $people ), $this->trait_by_id( $authors )['kind_of'] );
+		$this->assertSame( array(), $this->trait_by_id( $people )['kind_of'] );
+	}
+
+	public function test_lists_the_traits_its_relations_point_at_with_the_property_names(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$projects = $this->create_collection( 'Projects' );
+		$people   = $this->create_collection( 'People' );
+		$tasks    = $this->create_collection( 'Tasks' );
+		$this->create_field( $projects, 'Status' );
+		$this->create_relation( $projects, 'Owner', $people );
+		$this->create_relation( $projects, 'Reviewer', $people );
+		$this->create_relation( $projects, 'Tasks', $tasks );
+		$this->create_relation( $people, 'Owned projects', $projects );
+
+		$this->assertSame(
+			array(
+				array(
+					'id'         => $people,
+					'properties' => array( 'Owner', 'Reviewer' ),
+				),
+				array(
+					'id'         => $tasks,
+					'properties' => array( 'Tasks' ),
+				),
+			),
+			$this->trait_by_id( $projects )['related']
+		);
+		$this->assertSame(
+			array(
+				array(
+					'id'         => $projects,
+					'properties' => array( 'Owned projects' ),
+				),
+			),
+			$this->trait_by_id( $people )['related']
+		);
+		$this->assertSame( array(), $this->trait_by_id( $tasks )['related'] );
+	}
+
+	public function test_hides_collections_the_user_cannot_read(): void {
 		$author_id = $this->create_user( 'contributor' );
 		$other_id  = $this->create_user( 'contributor' );
-		$hidden    = $this->create_page( 'Someone else\'s plans', 0, $other_id );
-		$mine      = $this->create_collection( 'Mine', $hidden, $author_id );
-		$theirs    = $this->create_collection( 'Theirs', 0, $other_id );
+		$mine      = $this->create_collection( 'Mine', $author_id );
+		$theirs    = $this->create_collection( 'Theirs', $other_id );
 		$this->create_row_in( array( $mine, $theirs ) );
+		$this->create_relation( $mine, 'Theirs', $theirs );
+		TraitHierarchy::set_parents( $mine, array( $theirs ) );
 		wp_set_current_user( $author_id );
 
 		$traits = $this->get_traits()->get_data()['traits'];
 
 		$this->assertSame( array( $mine ), array_column( $traits, 'id' ) );
 		$this->assertSame( 1, $traits[0]['documents'] );
-		$this->assertSame( array(), $traits[0]['shared'] );
-		$this->assertSame( array(), $traits[0]['ancestors'] );
+		$this->assertSame( array(), $traits[0]['kind_of'] );
+		$this->assertSame( array(), $traits[0]['related'] );
 	}
 
 	public function test_requires_a_user_who_can_edit_posts(): void {
@@ -178,22 +195,41 @@ final class Test_Rest_Traits_Controller extends BaseTestCase {
 		return rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/traits' ) );
 	}
 
-	private function create_page( string $title, int $parent_id = 0, int $author_id = 0 ): int {
-		return (int) wp_insert_post(
+	private function create_collection( string $title, int $author_id = 0 ): int {
+		$collection_id = (int) wp_insert_post(
 			array(
 				'post_type'   => Document::POST_TYPE,
 				'post_status' => 'private',
 				'post_title'  => $title,
-				'post_parent' => $parent_id,
 				'post_author' => $author_id ? $author_id : get_current_user_id(),
 			)
 		);
-	}
-
-	private function create_collection( string $title, int $parent_id = 0, int $author_id = 0 ): int {
-		$collection_id = $this->create_page( $title, $parent_id, $author_id );
 		( new TraitTaxonomy() )->ensure_mirror_term( $collection_id );
 		return $collection_id;
+	}
+
+	private function create_field( int $collection_id, string $title, array $meta = array() ): int {
+		$field_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Field::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => $title,
+				'meta_input'  => $meta + array( 'type' => 'text' ),
+			)
+		);
+		add_post_meta( $collection_id, 'cortext_fields', $field_id );
+		return $field_id;
+	}
+
+	private function create_relation( int $collection_id, string $title, int $target_id ): int {
+		return $this->create_field(
+			$collection_id,
+			$title,
+			array(
+				'type'                  => 'relation',
+				'related_collection_id' => (string) $target_id,
+			)
+		);
 	}
 
 	private function create_row_in( array $collection_ids, string $status = 'private' ): int {
