@@ -471,7 +471,7 @@ final class WriteAbilities {
 				return new WP_Error(
 					'cortext_unknown_property',
 					/* translators: %s: property key, such as field-12. */
-					sprintf( __( 'Couldn\'t save the properties: "%s" isn\'t a property of this collection.', 'cortext' ), $key ),
+					sprintf( __( 'Couldn\'t save the properties: "%s" isn\'t a property of this document\'s collections.', 'cortext' ), $key ),
 					array(
 						'status' => 400,
 						'key'    => $key,
