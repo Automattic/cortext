@@ -54,8 +54,7 @@ const SCALAR_COUNT_TYPES = new Set( [
 	'email',
 	'url',
 	'select',
-	'created-by',
-	'modified-by',
+	'person',
 	...NUMBER_TYPES,
 	...DATE_TYPES,
 ] );

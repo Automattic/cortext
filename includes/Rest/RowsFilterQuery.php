@@ -38,7 +38,7 @@ final class RowsFilterQuery {
 		}
 
 		$schema = array(
-			'title'       => array(
+			'title'  => array(
 				'id'         => 0,
 				'key'        => 'title',
 				'type'       => 'title',
@@ -47,25 +47,7 @@ final class RowsFilterQuery {
 				'operators'  => FieldTypeRegistry::operators_for( 'text' ),
 				'system'     => true,
 			),
-			'created_at'  => array(
-				'id'         => 0,
-				'key'        => 'created_at',
-				'type'       => 'datetime',
-				'sortable'   => true,
-				'filterable' => false,
-				'operators'  => array(),
-				'system'     => true,
-			),
-			'modified_at' => array(
-				'id'         => 0,
-				'key'        => 'modified_at',
-				'type'       => 'datetime',
-				'sortable'   => true,
-				'filterable' => false,
-				'operators'  => array(),
-				'system'     => true,
-			),
-			'manual'      => array(
+			'manual' => array(
 				'id'         => 0,
 				'key'        => 'manual',
 				'type'       => 'manual',
@@ -74,7 +56,7 @@ final class RowsFilterQuery {
 				'operators'  => array(),
 				'system'     => true,
 			),
-		);
+		) + RowsSystemFields::schema();
 
 		foreach ( get_post_meta( $collection_id, 'cortext_fields', false ) as $raw_field_id ) {
 			$field_id = (int) $raw_field_id;
@@ -207,16 +189,20 @@ final class RowsFilterQuery {
 			return $clauses;
 		}
 
+		global $wpdb;
+
 		$field_key = (string) $sort['field'];
+		$direction = ( $sort['direction'] ?? 'asc' ) === 'desc' ? 'DESC' : 'ASC';
+		if ( RowsSystemFields::is_person_field( $field_key ) ) {
+			$clauses['orderby'] = RowsSystemFields::person_orderby( $field_key, $direction, $wpdb->posts );
+			return $clauses;
+		}
 		if ( ! str_starts_with( $field_key, 'field-' ) || empty( $field_schema[ $field_key ] ) ) {
 			return $clauses;
 		}
 
-		global $wpdb;
-
-		$direction = ( $sort['direction'] ?? 'asc' ) === 'desc' ? 'DESC' : 'ASC';
-		$field     = $field_schema[ $field_key ];
-		$alias     = 'cortext_sort_meta';
+		$field = $field_schema[ $field_key ];
+		$alias = 'cortext_sort_meta';
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$clauses['join'] .= $wpdb->prepare(
@@ -490,6 +476,17 @@ final class RowsFilterQuery {
 		}
 		if ( 'title' === $field_key ) {
 			return $this->title_filter_sql( $operator, $value );
+		}
+		if ( RowsSystemFields::is_system_field( $field_key ) ) {
+			global $wpdb;
+			$sql = RowsSystemFields::where( $field_key, $operator, $value, $wpdb->posts );
+			if ( is_wp_error( $sql ) ) {
+				return $sql;
+			}
+			return array(
+				'key'   => RowsMetaQuery::SQL_KEY,
+				'value' => $sql,
+			);
 		}
 
 		return match ( $type ) {

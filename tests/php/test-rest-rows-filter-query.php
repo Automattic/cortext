@@ -477,6 +477,104 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		);
 	}
 
+	public function test_built_in_dates_filter_on_post_columns(): void {
+		$collection_id = $this->create_collection_with_slug( 'Built-in dates', 'rows-built-in-dates' );
+		$query         = new RowsFilterQuery();
+
+		$result = $query->compile_filters(
+			array(
+				array(
+					'field'    => 'created_at',
+					'operator' => 'before',
+					'value'    => '2026-11-20T10:00:00Z',
+				),
+				array(
+					'field'    => 'modified_at',
+					'operator' => 'on',
+					'value'    => '2026-11-21',
+				),
+			),
+			$query->field_schema_for( $collection_id ),
+			$collection_id
+		);
+
+		$this->assertFalse( is_wp_error( $result ) );
+		$this->assertStringContainsString( "post_date_gmt < '2026-11-20 10:00:00'", $result['where'] );
+		$this->assertStringContainsString( "post_modified_gmt >= '2026-11-21 00:00:00'", $result['where'] );
+		$this->assertStringContainsString( "post_modified_gmt < '2026-11-22 00:00:00'", $result['where'] );
+	}
+
+	public function test_built_in_people_filter_by_user_id(): void {
+		$collection_id = $this->create_collection_with_slug( 'Built-in people', 'rows-built-in-people' );
+		$query         = new RowsFilterQuery();
+
+		$result = $query->compile_filters(
+			array(
+				array(
+					'field'    => 'created_by',
+					'operator' => 'is',
+					'value'    => '7',
+				),
+				array(
+					'field'    => 'modified_by',
+					'operator' => 'isNone',
+					'value'    => array( 3, 5 ),
+				),
+			),
+			$query->field_schema_for( $collection_id ),
+			$collection_id
+		);
+
+		$this->assertFalse( is_wp_error( $result ) );
+		$this->assertStringContainsString( 'post_author = 7', $result['where'] );
+		$this->assertStringContainsString( "meta_key = '_modified_by'", $result['where'] );
+		$this->assertStringContainsString( 'NOT IN (3, 5)', $result['where'] );
+	}
+
+	public function test_built_in_people_filter_rejects_names(): void {
+		$collection_id = $this->create_collection_with_slug( 'Built-in names', 'rows-built-in-names' );
+		$query         = new RowsFilterQuery();
+
+		$result = $query->compile_filters(
+			array(
+				array(
+					'field'    => 'created_by',
+					'operator' => 'is',
+					'value'    => 'Ada',
+				),
+			),
+			$query->field_schema_for( $collection_id ),
+			$collection_id
+		);
+
+		$this->assertTrue( is_wp_error( $result ) );
+		$this->assertSame( 'cortext_invalid_filter', $result->get_error_code() );
+	}
+
+	public function test_built_in_people_sort_by_display_name(): void {
+		$collection_id = $this->create_collection_with_slug( 'Built-in sort', 'rows-built-in-sort' );
+		$query         = new RowsFilterQuery();
+		$schema        = $query->field_schema_for( $collection_id );
+		$sort          = array(
+			'field'     => 'modified_by',
+			'direction' => 'desc',
+		);
+
+		$this->assertTrue( $query->validate_sort( $sort, $schema, $collection_id ) );
+
+		$clauses = $query->apply_sort_clauses(
+			array(
+				'join'    => '',
+				'orderby' => '',
+			),
+			$sort,
+			$schema
+		);
+
+		$this->assertStringContainsString( 'display_name FROM', $clauses['orderby'] );
+		$this->assertStringContainsString( ') DESC', $clauses['orderby'] );
+	}
+
 	private function create_collection_with_slug( string $title, string $slug ): int {
 		$collection_id = (int) wp_insert_post(
 			array(

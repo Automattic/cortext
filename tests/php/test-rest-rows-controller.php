@@ -27,6 +27,7 @@ use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentLastEditor;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Rest\RowsController;
@@ -1109,6 +1110,43 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 			)
 		);
 		$this->assertTrue( $method->invoke( $controller, $fixture['collection_id'], $sort_request ) );
+	}
+
+	public function test_formulas_read_created_by_and_last_edited_by(): void {
+		$author = (int) wp_insert_user(
+			array(
+				'user_login'   => uniqid( 'cortext_', false ),
+				'user_pass'    => 'password',
+				'role'         => 'author',
+				'display_name' => 'Ada',
+			)
+		);
+		$editor = (int) wp_insert_user(
+			array(
+				'user_login'   => uniqid( 'cortext_', false ),
+				'user_pass'    => 'password',
+				'role'         => 'editor',
+				'display_name' => 'Grace',
+			)
+		);
+		wp_set_current_user( $author );
+		$fixture = $this->create_collection_fixture( 'formulapeople', 'number' );
+		$row_id  = $this->create_row_fixture( $fixture['collection_id'], 'Row', 'private' );
+		wp_update_post(
+			array(
+				'ID'          => $row_id,
+				'post_author' => $author,
+			)
+		);
+		update_post_meta( $row_id, DocumentLastEditor::META_KEY, $editor );
+
+		$formula_id = $this->create_formula_field(
+			$fixture['collection_id'],
+			'People',
+			'concat(prop("Created by"), " / ", prop("Last edited by"))'
+		);
+
+		$this->assertSame( 'Ada / Grace', get_post_meta( $row_id, "field-{$formula_id}", true ) );
 	}
 
 	public function test_date_between_uses_calendar_months(): void {

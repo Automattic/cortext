@@ -400,16 +400,6 @@ The list refetch after each save needs a `core-data` change upstream (WordPress/
 
 Cross-document views such as Trash can stay behind `/cortext/v1/documents/*` endpoints.
 
-<a id="td-modified-by-plugin-stored"></a>
-
-**`_modified_by` has no current writer.**
-
-**What.** WordPress stores when a post changed, but not who changed it. `RowsController` reads `_modified_by` when that meta exists and otherwise falls back to `post_author`. Cortext no longer writes `_modified_by` during normal document saves, so "Last edited by" usually shows the creator and can show stale legacy data.
-
-**Where.** The row response and calculation paths in `includes/Rest/RowsController.php`.
-
-**Solution.** If the column must identify the last editor, write `_modified_by` for authenticated `crtxt_document` saves and cover both REST and non-REST writes. Otherwise, label the value as the author instead of implying data Cortext does not have.
-
 <a id="td-field-meta-global-delete"></a>
 
 **Field-meta cleanup uses a global delete.**
@@ -430,7 +420,7 @@ Cross-document views such as Trash can stay behind `/cortext/v1/documents/*` end
 
 The debt is the split brain. The client has an allow-list for server-safe sorts, and `FieldTypeRegistry` / `RowsFilterQuery` own the PHP version of the same story (see [td-dataviews-query-capability-contract](#td-dataviews-query-capability-contract)). Unsupported display-value sorts fall back to client mode: fetch all pages, then let DataViews sort locally. That keeps the result honest, but it is not where sorting should live long-term.
 
-The hard cases are still display-value sorts: users, relations, list-style rollups, files, and any field where the value users see is not the value stored in meta. That broader choice is tracked in [td-display-value-sort](#td-display-value-sort).
+The hard cases are still display-value sorts: relations, list-style rollups, files, and any field where the value users see is not the value stored in meta. That broader choice is tracked in [td-display-value-sort](#td-display-value-sort).
 
 **Where.** The query planner and sort allow-lists in `src/hooks/useCollectionRows.js`, the `onCreated` no-sort branch in `src/components/CollectionDataViews.js`, `FieldTypeRegistry`, and `RowsFilterQuery::validate_sort()`.
 
@@ -442,33 +432,23 @@ The hard cases are still display-value sorts: users, relations, list-style rollu
 
 **What.** Server-side filtering supports the documented operator set, title filters, split-term search, and nested `AND` / `OR` groups through `RowsFilterQuery` and `RowsMetaQuery`. When the server cannot handle a filter, the hook falls back to client mode, fetches all pages, applies grouped filters in a small Cortext wrapper, and lets DataViews handle the remaining flat search/sort/pagination work.
 
-The cost is another split support matrix. The client checks field type, operator, grouping, and value shape before choosing server mode. PHP validates the same contract from the collection schema. System fields are still deferred (see [td-system-field-filtering](#td-system-field-filtering)), display-value fields are still client-only, and grouped filters only go server-side when every descendant is supported. The root cause is the missing capability contract tracked in [td-dataviews-query-capability-contract](#td-dataviews-query-capability-contract); this entry covers the internal consolidation work that follows once that lands.
+The cost is another split support matrix. The client checks field type, operator, grouping, and value shape before choosing server mode. PHP validates the same contract from the collection schema. Display-value fields are still client-only, and grouped filters only go server-side when every descendant is supported. The root cause is the missing capability contract tracked in [td-dataviews-query-capability-contract](#td-dataviews-query-capability-contract); this entry covers the internal consolidation work that follows once that lands.
 
 **Where.** `serverFilterNode` / `buildQueryPlan` in `src/hooks/useCollectionRows.js`, `filterSortAndPaginateWithGroups` in `src/components/groupedFilters.js`, `RowsFilterQuery`, `RowsMetaQuery`, and `prefillFromFilters` in `src/components/CollectionDataViews.js`.
 
-**Solution.** Make the server-owned capability map the only local source of truth, then shrink it if DataViews or WordPress grows a first-class query-capability contract for custom fields. System fields need the date/user handling from [td-system-field-filtering](#td-system-field-filtering), and display-value fields need dedicated query semantics instead of pretending stored meta is the UI value.
-
-<a id="td-system-field-filtering"></a>
-
-**System field filtering is deferred.**
-
-**What.** Filters route through `meta_query`, but system fields (`created_at`, `modified_at`, `created_by`, `modified_by`) live on the post table or in user data, not in post meta. The filter validator rejects all four with a clean 400 rather than silently no-op'ing through the meta_query branch. Users can sort by `created_at` and `modified_at` (free WP_Query orderby) but can't filter on any system field today.
-
-**Where.** `validate_filter_fields` and `build_query_args` in `includes/Rest/RowsController.php`.
-
-**Solution.** Add date-range filter operators with native `date_query` for `created_at` / `modified_at`, and JOIN-to-users filtering for `created_by` / `modified_by` (paired with [td-display-value-sort](#td-display-value-sort), since the JOIN cost is shared with display-value sorting).
+**Solution.** Make the server-owned capability map the only local source of truth, then shrink it if DataViews or WordPress grows a first-class query-capability contract for custom fields. Display-value fields need dedicated query semantics instead of pretending stored meta is the UI value.
 
 <a id="td-display-value-sort"></a>
 
 **Sort on display-value properties is an open architectural decision.**
 
-**What.** `created_by`, `modified_by`, Person-style fields, Relations, relation-backed Rollups, and Files all share the same problem: the stored value is an internal handle, while the useful sort is the displayed value. Sorting by user ID, row ID, or attachment ID is not what users mean. Sorting by display name, related-row title, filename, or a computed rollup value needs either JOINs, denormalized display values, or an in-memory pass.
+**What.** Relations, relation-backed Rollups, and Files share the same problem: the stored value is an internal handle, while the useful sort is the displayed value. Sorting by row ID or attachment ID is not what users mean. Sorting by related-row title, filename, or a computed rollup value needs either JOINs, denormalized display values, or an in-memory pass. The built-in Created by and Last edited by already sort by display name through a correlated `users` subquery in `RowsSystemFields::person_orderby()`, which is one answer to reuse.
 
 Relations and list-style rollups now keep sorting disabled. Scalar rollups can sort in the client while the table has all rows loaded, but the REST query path still cannot order by computed rollup values because they are not stored as row meta. `build_query_args` falls back to the default date ordering if a rollup sort reaches the server.
 
-**Where.** `validate_sort_field` and `build_query_args` in `includes/Rest/RowsController.php`; `enableSorting: false` for display-value fields in `systemFields` and `mapField` (`src/hooks/fieldMapping.js`).
+**Where.** `validate_sort_field` and `build_query_args` in `includes/Rest/RowsController.php`; `enableSorting: false` for display-value fields in `mapField` (`src/hooks/fieldMapping.js`).
 
-**Solution.** Pick one model for display-value sorting: JOIN-and-sort in `build_query_args`, denormalize sortable display values into row meta, or keep fetching all rows and sort in memory. The answer should cover system user fields, Relations, Rollups, Person, and Files at the same time.
+**Solution.** Pick one model for display-value sorting: JOIN-and-sort in `build_query_args`, denormalize sortable display values into row meta, or keep fetching all rows and sort in memory. The answer should cover Relations, Rollups, and Files at the same time.
 
 <a id="td-select-server-sort-stored"></a>
 

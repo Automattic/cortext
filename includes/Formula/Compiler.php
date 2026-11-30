@@ -25,17 +25,25 @@ final class Compiler {
 	private const MAX_AST_NODES = 512;
 
 	private const SYSTEM_PROPS = array(
-		'Title'       => array(
+		'Title'          => array(
 			'key'  => 'title',
 			'type' => 'text',
 		),
-		'Created'     => array(
+		'Created'        => array(
 			'key'  => 'created_at',
 			'type' => 'datetime',
 		),
-		'Last edited' => array(
+		'Last edited'    => array(
 			'key'  => 'modified_at',
 			'type' => 'datetime',
+		),
+		'Created by'     => array(
+			'key'  => 'created_by',
+			'type' => 'text',
+		),
+		'Last edited by' => array(
+			'key'  => 'modified_by',
+			'type' => 'text',
 		),
 	);
 

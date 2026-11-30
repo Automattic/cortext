@@ -1,5 +1,10 @@
 import { useMemo, useRef } from '@wordpress/element';
-import { useEntityRecord, useEntityRecords } from '@wordpress/core-data';
+import {
+	store as coreStore,
+	useEntityRecord,
+	useEntityRecords,
+} from '@wordpress/core-data';
+import { useSelect } from '@wordpress/data';
 
 import { mapField, systemFields } from './fieldMapping';
 import { normalizeDetailLayout } from './detailLayout';
@@ -52,6 +57,25 @@ export default function useCollectionFields( collectionId ) {
 		{ enabled: fieldIds.length > 0 }
 	);
 
+	const currentUser = useSelect(
+		( select ) => select( coreStore ).getCurrentUser(),
+		[]
+	);
+	const people = useMemo( () => {
+		const list = Array.isArray( collection?.cortext_people )
+			? collection.cortext_people
+			: [];
+		// The list is read with the collection, so someone who starts editing
+		// it in this session isn't in it yet. Usually that's the current user.
+		if (
+			! currentUser?.id ||
+			list.some( ( person ) => person.id === currentUser.id )
+		) {
+			return list;
+		}
+		return [ ...list, { id: currentUser.id, name: currentUser.name } ];
+	}, [ collection?.cortext_people, currentUser?.id, currentUser?.name ] );
+
 	const liveFields = useMemo( () => {
 		const custom = Array.isArray( fieldRecords )
 			? fieldRecords.map( mapField )
@@ -60,8 +84,8 @@ export default function useCollectionFields( collectionId ) {
 		// the bottom of the column visibility menu, default-hidden via
 		// `editable: false`. The REST controller injects their values
 		// into each row payload in `format_row`.
-		return [ ...custom, ...systemFields() ];
-	}, [ fieldRecords ] );
+		return [ ...custom, ...systemFields( people ) ];
+	}, [ fieldRecords, people ] );
 
 	// `isResolving` flips true only while we're actively fetching AND
 	// have no record yet. After a 404 (resolution finishes with no

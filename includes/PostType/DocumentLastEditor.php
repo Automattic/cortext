@@ -1,0 +1,131 @@
+<?php
+/**
+ * Records who last edited a document.
+ *
+ * WordPress stores when a post changed (`post_modified`) but not who changed
+ * it. Every save of a `crtxt_document` by a signed-in user stores that user
+ * in `_modified_by`, which backs the "Last edited by" property. Saves without
+ * a user (CLI, cron, imports run as user 0) keep the previous editor.
+ *
+ * Property edits go through core's posts controller, which always calls
+ * `wp_update_post`, so they reach this hook too.
+ *
+ * Collections also expose `cortext_people`: everyone who created or last
+ * edited one of their rows. The "Created by" and "Last edited by" filters
+ * offer that list, which works for every role, unlike `/wp/v2/users`.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\PostType;
+
+defined( 'ABSPATH' ) || exit;
+
+use Cortext\Taxonomy\TraitTaxonomy;
+use WP_Post;
+
+final class DocumentLastEditor {
+
+	/** User ID of the last person who saved the document. */
+	public const META_KEY = '_modified_by';
+
+	/** Read-only REST field on collections with their rows' people. */
+	public const PEOPLE_REST_FIELD = 'cortext_people';
+
+	public function register(): void {
+		add_action( 'wp_after_insert_post', array( $this, 'record' ), 10, 2 );
+		add_action( 'rest_api_init', array( $this, 'register_rest_field' ) );
+	}
+
+	public function register_rest_field(): void {
+		register_rest_field(
+			Document::POST_TYPE,
+			self::PEOPLE_REST_FIELD,
+			array(
+				'get_callback' => static fn( array $record ): ?array => TraitTaxonomy::is_trait_id( (int) $record['id'] )
+					? self::people_for_collection( (int) $record['id'] )
+					: null,
+				'schema'       => array(
+					'type'     => array( 'array', 'null' ),
+					'context'  => array( 'edit' ),
+					'readonly' => true,
+					'items'    => array(
+						'type'       => 'object',
+						'properties' => array(
+							'id'   => array( 'type' => 'integer' ),
+							'name' => array( 'type' => 'string' ),
+						),
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Everyone who created or last edited a row of the collection, by name.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 * @return array<int,array{id:int,name:string}>
+	 */
+	public static function people_for_collection( int $collection_id ): array {
+		$tt_id = TraitTaxonomy::term_taxonomy_id_for_trait( $collection_id );
+		if ( $tt_id < 1 ) {
+			return array();
+		}
+
+		global $wpdb;
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One DISTINCT read over the collection's membership rows.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT u.ID AS id, u.display_name AS name FROM {$wpdb->users} AS u WHERE u.ID IN (
+					SELECT p.post_author FROM {$wpdb->posts} AS p
+						INNER JOIN {$wpdb->term_relationships} AS tr ON tr.object_id = p.ID
+						WHERE tr.term_taxonomy_id = %d AND p.post_type = %s
+					UNION
+					SELECT CAST(pm.meta_value AS UNSIGNED) FROM {$wpdb->postmeta} AS pm
+						INNER JOIN {$wpdb->term_relationships} AS tr ON tr.object_id = pm.post_id
+						WHERE tr.term_taxonomy_id = %d AND pm.meta_key = %s
+				) ORDER BY u.display_name ASC",
+				$tt_id,
+				Document::POST_TYPE,
+				$tt_id,
+				self::META_KEY
+			),
+			ARRAY_A
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+
+		return array_map(
+			static fn( array $row ): array => array(
+				'id'   => (int) $row['id'],
+				'name' => (string) $row['name'],
+			),
+			is_array( $rows ) ? $rows : array()
+		);
+	}
+
+	public function record( int $post_id, WP_Post $post ): void {
+		if ( Document::POST_TYPE !== $post->post_type ) {
+			return;
+		}
+		$user_id = get_current_user_id();
+		if ( $user_id < 1 ) {
+			return;
+		}
+		update_post_meta( $post_id, self::META_KEY, $user_id );
+	}
+
+	/**
+	 * Returns the last editor's user ID, falling back to the author for
+	 * documents nobody has saved since they were created.
+	 *
+	 * @param WP_Post $post Document.
+	 */
+	public static function user_id( WP_Post $post ): int {
+		$user_id = (int) get_post_meta( $post->ID, self::META_KEY, true );
+		return $user_id > 0 ? $user_id : (int) $post->post_author;
+	}
+}

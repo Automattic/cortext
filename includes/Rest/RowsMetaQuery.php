@@ -17,6 +17,9 @@ final class RowsMetaQuery extends WP_Meta_Query {
 
 	public const TITLE_KEY = '__cortext_title';
 
+	/** Clause whose `value` is a prepared WHERE predicate on the posts table. */
+	public const SQL_KEY = '__cortext_sql';
+
 	private const STARTS_WITH  = 'STARTS_WITH';
 	private const ENDS_WITH    = 'ENDS_WITH';
 	private const NOT_EQUALS   = 'NOT_EQUALS';
@@ -37,6 +40,13 @@ final class RowsMetaQuery extends WP_Meta_Query {
 
 		if ( self::TITLE_KEY === $key ) {
 			return $this->title_clause_sql( $clause, $compare );
+		}
+
+		if ( self::SQL_KEY === $key ) {
+			return array(
+				'join'  => array(),
+				'where' => array( (string) $clause['value'] ),
+			);
 		}
 
 		if ( in_array( $compare, array( self::STARTS_WITH, self::ENDS_WITH ), true ) ) {

@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\FieldValues\FieldValueReadQuery;
+use Cortext\Rest\RowsSystemFields;
 use WorDBless\BaseTestCase;
 
 final class Test_Field_Value_Read_Query extends BaseTestCase {
@@ -298,6 +299,45 @@ final class Test_Field_Value_Read_Query extends BaseTestCase {
 					'field'     => 'field-103',
 					'direction' => 'desc',
 				)
+			)
+		);
+	}
+
+	public function test_built_in_filters_and_person_sort_combine_with_indexed_filters(): void {
+		$query  = new FieldValueReadQuery();
+		$schema = $this->field_schema() + RowsSystemFields::schema();
+		$built  = array(
+			array(
+				'field'    => 'created_at',
+				'operator' => 'after',
+				'value'    => '2026-05-24',
+			),
+			array(
+				'field'    => 'modified_by',
+				'operator' => 'isAny',
+				'value'    => array( 2 ),
+			),
+		);
+		$sort   = array(
+			'field'     => 'created_by',
+			'direction' => 'asc',
+		);
+
+		$this->assertFalse( $query->supports_query( $schema, $built, $sort ) );
+		$this->assertTrue(
+			$query->supports_query(
+				$schema,
+				array_merge(
+					$built,
+					array(
+						array(
+							'field'    => 'field-101',
+							'operator' => 'is',
+							'value'    => 50,
+						),
+					)
+				),
+				$sort
 			)
 		);
 	}
