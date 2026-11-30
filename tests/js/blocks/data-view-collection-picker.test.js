@@ -51,6 +51,23 @@ describe( 'CollectionPicker', () => {
 		);
 	} );
 
+	it( 'leaves out the collection it is told to exclude', () => {
+		mockSearchResults( {
+			'': [
+				{ id: 1, title: { rendered: 'Authors' } },
+				{ id: 2, title: { rendered: 'People' } },
+			],
+		} );
+		render( <CollectionPicker excludeId={ 1 } onSelect={ jest.fn() } /> );
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Authors' } )
+		).toBeNull();
+		expect(
+			screen.getByRole( 'button', { name: 'People' } )
+		).toBeInTheDocument();
+	} );
+
 	it( 'says when a search has no matches', async () => {
 		mockSearchResults( {
 			'': [ { id: 1, title: { rendered: 'Clients' } } ],

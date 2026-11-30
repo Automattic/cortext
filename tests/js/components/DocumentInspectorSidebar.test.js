@@ -106,6 +106,7 @@ jest.mock(
 	() => () => null
 );
 jest.mock( '../../../src/components/BacklinksPanel', () => () => null );
+jest.mock( '../../../src/components/KindOfPanel', () => () => null );
 jest.mock( '../../../src/components/MediaPicker', () => ( {
 	__esModule: true,
 	default: () => null,

@@ -50,6 +50,7 @@ import BacklinksPanel from './BacklinksPanel';
 import MediaPicker, { MediaUploadCheck } from './MediaPicker';
 import DocumentIcon from './DocumentIcon';
 import DocumentIdentityControls from './DocumentIdentityControls';
+import KindOfPanel from './KindOfPanel';
 import { SkeletonBlock } from './Skeleton';
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
@@ -789,6 +790,7 @@ function CollectionInspectorContent( {
 				<PageActionsPanel postId={ postId } />
 			</InspectorFrame>
 			<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
+				<KindOfPanel collectionId={ postId } />
 				<CanvasOwnerInspector.Slot />
 				<BacklinksPanel documentId={ postId } />
 			</InspectorFrame>
