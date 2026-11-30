@@ -2,7 +2,7 @@ import { store as blockEditorStore } from '@wordpress/block-editor';
 import { store as coreStore } from '@wordpress/core-data';
 import { useDispatch, useRegistry, useSelect } from '@wordpress/data';
 import { useEffect } from '@wordpress/element';
-import { create, toHTMLString } from '@wordpress/rich-text';
+import { RichTextData, create, toHTMLString } from '@wordpress/rich-text';
 import { useNavigate } from '@tanstack/react-router';
 
 import { DOCUMENT_POST_TYPE } from '../../collections';
@@ -36,7 +36,23 @@ function targetForId( targets, id ) {
 	return targets?.[ id ];
 }
 
-export function collectMentionIdsFromHTML( html ) {
+// Rich text attributes hold `RichTextData`; other attributes hold plain HTML.
+export function attributeHTML( value ) {
+	if ( typeof value === 'string' ) {
+		return value;
+	}
+	return value instanceof RichTextData ? value.toHTMLString() : null;
+}
+
+// Writes rewritten HTML back in the same shape the attribute had.
+function withAttributeHTML( value, html ) {
+	return value instanceof RichTextData
+		? RichTextData.fromHTMLString( html )
+		: html;
+}
+
+export function collectMentionIdsFromHTML( value ) {
+	const html = attributeHTML( value );
 	if ( typeof html !== 'string' || ! html.includes( MENTION_ATTRIBUTE ) ) {
 		return [];
 	}
@@ -361,9 +377,13 @@ export default function CortextMentions() {
 			const nextAttributes = {};
 			Object.entries( block.attributes ?? {} ).forEach(
 				( [ key, value ] ) => {
-					const result = rewriteMentionSnapshots( value, targets );
+					const html = attributeHTML( value );
+					const result = rewriteMentionSnapshots( html, targets );
 					if ( result.changed ) {
-						nextAttributes[ key ] = result.html;
+						nextAttributes[ key ] = withAttributeHTML(
+							value,
+							result.html
+						);
 					}
 				}
 			);

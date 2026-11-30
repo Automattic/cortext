@@ -24,7 +24,10 @@ import {
 	mentionCompleter,
 	withCortextMentionCompleter,
 } from '../../../src/components/mention/completer';
+import { RichTextData } from '@wordpress/rich-text';
+
 import {
+	attributeHTML,
 	collectMentionIdsFromHTML,
 	retainMentionIconHydratorsForEditorDocument,
 	rewriteMentionSnapshots,
@@ -475,6 +478,15 @@ describe( 'mention snapshot rewrite helper', () => {
 		);
 
 		expect( ids ).toEqual( [ 2, 3 ] );
+	} );
+
+	it( 'reads mentions from rich text attributes', () => {
+		const html = 'See <a data-crtxt-mention="4">D</a>';
+		const value = RichTextData.fromHTMLString( html );
+
+		expect( attributeHTML( value ) ).toContain( 'data-crtxt-mention="4"' );
+		expect( collectMentionIdsFromHTML( value ) ).toEqual( [ 4 ] );
+		expect( attributeHTML( { not: 'html' } ) ).toBeNull();
 	} );
 
 	it( 'updates old title and href snapshots', () => {
