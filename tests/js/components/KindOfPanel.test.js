@@ -12,9 +12,11 @@ jest.mock( '../../../src/hooks/useCollectionKindOf', () => ( {
 } ) );
 jest.mock( '../../../src/blocks/data-view/CollectionPicker', () => ( {
 	__esModule: true,
-	default: ( { excludeId, onSelect } ) => (
+	default: ( { excludeId, onSelect, showSingularName } ) => (
 		<button onClick={ () => onSelect( 2 ) }>
-			{ `Pick, without ${ excludeId }` }
+			{ `Pick${
+				showSingularName ? ' by singular name' : ''
+			}, without ${ excludeId }` }
 		</button>
 	),
 } ) );
@@ -58,7 +60,9 @@ describe( 'KindOfPanel', () => {
 			screen.getByRole( 'button', { name: 'Choose a collection' } )
 		);
 		fireEvent.click(
-			screen.getByRole( 'button', { name: 'Pick, without 7' } )
+			screen.getByRole( 'button', {
+				name: 'Pick by singular name, without 7',
+			} )
 		);
 
 		expect( setKindOf ).toHaveBeenCalledWith( [ 2 ] );
@@ -75,6 +79,22 @@ describe( 'KindOfPanel', () => {
 		fireEvent.click( screen.getByRole( 'button', { name: 'Clear' } ) );
 
 		expect( setKindOf ).toHaveBeenCalledWith( [] );
+	} );
+
+	it( 'names the trait it is a kind of by its singular name', () => {
+		mockKindOf( {
+			collections: [ { ...PEOPLE, singular_name: 'Person' } ],
+			remaining: 12,
+			isSaving: true,
+		} );
+		renderPanel();
+
+		expect(
+			screen.getByRole( 'button', { name: 'Person' } )
+		).toBeInTheDocument();
+		expect( screen.getByRole( 'status' ) ).toHaveTextContent(
+			'Adding documents to “People”… 12 left'
+		);
 	} );
 
 	it( 'says how many documents are left while it brings them along', () => {

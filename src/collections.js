@@ -28,14 +28,23 @@ export const FULL_PAGE_COLLECTION_QUERY = COLLECTION_QUERY;
 /**
  * Query for collection pickers. Searches on the server so collections past
  * the first page stay reachable, and asks only for `id` and `title`: `meta`
- * is what makes the shared collections list expensive to refetch. The server
+ * is what makes the shared collections list expensive to refetch. A picker
+ * that names traits asks for `meta` too, for their singular names. The server
  * matches a collection search against the title and the singular name.
  *
- * @param {string} search Search term; empty lists the first page.
+ * @param {string}  search                   Search term; empty lists the first page.
+ * @param {Object}  options                  Query options.
+ * @param {boolean} options.withSingularName Include `meta` for singular names.
  * @return {Object} REST query for `getEntityRecords`.
  */
-export function collectionSearchQuery( search ) {
-	const query = { ...COLLECTION_QUERY, _fields: 'id,title' };
+export function collectionSearchQuery(
+	search,
+	{ withSingularName = false } = {}
+) {
+	const query = {
+		...COLLECTION_QUERY,
+		_fields: withSingularName ? 'id,title,meta' : 'id,title',
+	};
 	if ( search ) {
 		query.search = search;
 	}

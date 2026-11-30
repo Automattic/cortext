@@ -31,6 +31,15 @@ const COLLECTION_PICKER = [
 	[ 'postType', DOCUMENT_POST_TYPE, collectionSearchQuery( '' ) ],
 ];
 
+const TRAIT_PICKER = [
+	'getEntityRecords',
+	[
+		'postType',
+		DOCUMENT_POST_TYPE,
+		collectionSearchQuery( '', { withSingularName: true } ),
+	],
+];
+
 const HOME_FALLBACK = [
 	'getEntityRecords',
 	[ 'postType', PAGE_POST_TYPE, HOME_FALLBACK_QUERY ],
@@ -54,6 +63,7 @@ export const afterDocumentTrash = [
 	TRASHED_PAGES,
 	FULL_PAGE_COLLECTIONS,
 	COLLECTION_PICKER,
+	TRAIT_PICKER,
 	PUBLISHED_DOCUMENTS,
 	HOME_FALLBACK,
 ];

@@ -2,25 +2,35 @@ import { __ } from '@wordpress/i18n';
 import { Button, SearchControl, Spinner } from '@wordpress/components';
 import { useState } from '@wordpress/element';
 
+import { traitLabel } from '../../documents/traits';
 import useCollectionSearch from '../../hooks/useCollectionSearch';
 
 export default function CollectionPicker( {
 	selectedId = '',
 	excludeId = null,
+	showSingularName = false,
 	onSelect,
 } ) {
 	// Every document that defines a schema, searched on the server so
-	// collections past the first page stay reachable.
+	// collections past the first page stay reachable. A picker of traits
+	// names each one by its singular name.
 	const [ query, setQuery ] = useState( '' );
-	const { records, isResolving, hasResolved } = useCollectionSearch( query );
+	const { records, isResolving, hasResolved } = useCollectionSearch( query, {
+		withSingularName: showSingularName,
+	} );
 	const matches = records?.filter(
 		( collection ) => collection.id !== excludeId
 	);
 
-	const collectionTitle = ( collection ) =>
-		collection.title?.rendered ||
-		collection.title?.raw ||
-		`#${ collection.id }`;
+	const collectionTitle = ( collection ) => {
+		const title =
+			collection.title?.rendered ||
+			collection.title?.raw ||
+			`#${ collection.id }`;
+		return showSingularName
+			? traitLabel( collection.meta?.cortext_singular_name, title )
+			: title;
+	};
 
 	if ( ! query && hasResolved && ! matches?.length ) {
 		return (

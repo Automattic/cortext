@@ -781,7 +781,7 @@ final class Documents {
 	}
 
 	/**
-	 * Formatted `{id,title,path,icon,active,readable}` summaries of the
+	 * Formatted `{id,title,path,icon,singular_name,active,readable}` summaries of the
 	 * collections the given one is directly a kind of.
 	 *
 	 * @param int $collection_id Collection document id.

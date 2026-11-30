@@ -54,6 +54,7 @@ export async function fetchCortextLinkSuggestions(
 			cortext_defines_trait: record.cortext_defines_trait,
 			cortext_in_tree: record.cortext_in_tree,
 			title: record.title?.raw || __( '(untitled)', 'cortext' ),
+			singular_name: record.meta?.cortext_singular_name ?? '',
 			type: DOCUMENT_POST_TYPE,
 			kind: 'post-type',
 		} ) )
