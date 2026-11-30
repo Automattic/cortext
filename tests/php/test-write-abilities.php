@@ -22,6 +22,7 @@ use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
 use Cortext\Rest\DocumentsController;
+use Cortext\Rest\FavoritesController;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
@@ -73,6 +74,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		( new DocumentsController( null, $trash_cascade, $archive_cascade ) )->register();
+		( new FavoritesController() )->register();
 		do_action( 'rest_api_init' );
 
 		// The registry fires its init hooks once per process, so another test
@@ -95,14 +97,19 @@ final class Test_Write_Abilities extends BaseTestCase {
 
 	public function test_annotations_say_what_each_ability_does(): void {
 		$expected = array(
-			'cortext/create-page'        => array( false, false, false ),
-			'cortext/create-row'         => array( false, false, false ),
-			'cortext/update-document'    => array( false, false, true ),
-			'cortext/rename-document'    => array( false, false, true ),
-			'cortext/move-document'      => array( false, false, true ),
-			'cortext/archive-document'   => array( false, false, true ),
-			'cortext/unarchive-document' => array( false, false, true ),
-			'cortext/trash-document'     => array( false, true, true ),
+			'cortext/create-page'         => array( false, false, false ),
+			'cortext/create-row'          => array( false, false, false ),
+			'cortext/update-document'     => array( false, false, true ),
+			'cortext/rename-document'     => array( false, false, true ),
+			'cortext/move-document'       => array( false, false, true ),
+			'cortext/archive-document'    => array( false, false, true ),
+			'cortext/unarchive-document'  => array( false, false, true ),
+			'cortext/trash-document'      => array( false, true, true ),
+			'cortext/duplicate-document'  => array( false, false, false ),
+			'cortext/lock-document'       => array( false, false, true ),
+			'cortext/unlock-document'     => array( false, false, true ),
+			'cortext/favorite-document'   => array( false, false, true ),
+			'cortext/unfavorite-document' => array( false, false, true ),
 		);
 
 		foreach ( $expected as $name => list( $readonly, $destructive, $idempotent ) ) {
@@ -262,6 +269,71 @@ final class Test_Write_Abilities extends BaseTestCase {
 			$this->assertSame( 'cortext_invalid_parent', $created->get_error_code(), (string) $parent_id );
 			$this->assertSame( 'cortext_invalid_parent', $moved->get_error_code(), (string) $parent_id );
 		}
+	}
+
+	public function test_duplicate_document_copies_it_next_to_the_original(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$parent_id   = $this->create_document( 'Parent' );
+		$document_id = $this->create_document( 'Notes', 0, 'private', $parent_id );
+
+		$result = $this->run_ability( 'cortext/duplicate-document', array( 'id' => $document_id ) );
+
+		$this->assertNotSame( $document_id, $result['id'] );
+		$this->assertSame( $parent_id, $result['parent'] );
+		$this->assertSame( array(), $result['skipped_fields'] );
+	}
+
+	public function test_lock_and_unlock_document(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$document_id = $this->create_document( 'Notes' );
+
+		$locked = $this->run_ability( 'cortext/lock-document', array( 'id' => $document_id ) );
+		$this->assertTrue( $locked['locked'] );
+		$this->assertTrue( DocumentFreeze::is_frozen( $document_id ) );
+		$renamed = wp_get_ability( 'cortext/rename-document' )->execute(
+			array(
+				'id'    => $document_id,
+				'title' => 'Changed',
+			)
+		);
+		$this->assertSame( 'cortext_document_frozen', $renamed->get_error_code() );
+
+		$unlocked = $this->run_ability( 'cortext/unlock-document', array( 'id' => $document_id ) );
+		$this->assertFalse( $unlocked['locked'] );
+		$this->assertFalse( DocumentFreeze::is_frozen( $document_id ) );
+	}
+
+	public function test_favorite_adds_to_the_end_once_and_unfavorite_removes(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$first  = $this->create_document( 'First' );
+		$second = $this->create_document( 'Second' );
+
+		$this->run_ability( 'cortext/favorite-document', array( 'id' => $first ) );
+		$this->run_ability( 'cortext/favorite-document', array( 'id' => $second ) );
+		$again = $this->run_ability( 'cortext/favorite-document', array( 'id' => $first ) );
+		$this->assertSame( array( $first, $second ), array_column( $again['favorites'], 'id' ) );
+
+		$removed = $this->run_ability( 'cortext/unfavorite-document', array( 'id' => $first ) );
+		$this->assertSame( array( $second ), array_column( $removed['favorites'], 'id' ) );
+	}
+
+	public function test_a_subscriber_cannot_favorite_or_unfavorite(): void {
+		$document_id = $this->create_document( 'Shared' );
+		wp_set_current_user( $this->create_user( 'subscriber' ) );
+
+		foreach ( array( 'cortext/favorite-document', 'cortext/unfavorite-document' ) as $name ) {
+			$this->assertPermissionDenied( wp_get_ability( $name )->execute( array( 'id' => $document_id ) ), $name );
+		}
+	}
+
+	public function test_a_user_who_cannot_edit_the_document_cannot_duplicate_or_lock_it(): void {
+		$document_id = $this->create_document( 'Theirs', $this->create_user( 'editor' ) );
+		wp_set_current_user( $this->create_user( 'author' ) );
+
+		foreach ( array( 'cortext/duplicate-document', 'cortext/lock-document', 'cortext/unlock-document' ) as $name ) {
+			$this->assertPermissionDenied( wp_get_ability( $name )->execute( array( 'id' => $document_id ) ), $name );
+		}
+		$this->assertFalse( DocumentFreeze::is_frozen( $document_id ) );
 	}
 
 	public function test_create_page_needs_permission_to_create_documents(): void {
