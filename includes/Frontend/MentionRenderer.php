@@ -15,7 +15,7 @@ use Cortext\Documents;
 use Cortext\Mention\Mention;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
-use Cortext\Taxonomy\TraitTaxonomy;
+use Cortext\PostType\DocumentPlacement;
 use WP_Post;
 
 final class MentionRenderer {
@@ -177,8 +177,7 @@ final class MentionRenderer {
 			);
 		}
 
-		$terms = wp_get_object_terms( $post->ID, TraitTaxonomy::TAXONOMY, array( 'fields' => 'ids' ) );
-		if ( is_array( $terms ) && count( $terms ) > 0 ) {
+		if ( ! DocumentPlacement::is_in_tree( (int) $post->ID ) ) {
 			return (string) wp_json_encode(
 				array(
 					'type' => 'wp',

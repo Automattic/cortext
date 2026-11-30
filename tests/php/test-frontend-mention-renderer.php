@@ -13,6 +13,7 @@ use Cortext\Documents;
 use Cortext\Frontend\MentionRenderer;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
 use WorDBless\BaseTestCase;
 
 final class Test_Frontend_Mention_Renderer extends BaseTestCase {
@@ -82,6 +83,22 @@ final class Test_Frontend_Mention_Renderer extends BaseTestCase {
 
 		$this->assertStringContainsString( 'data-crtxt-icon-wp="starFilled"', $rendered );
 		$this->assertStringContainsString( 'style="--cortext-mention-icon-color: #eab308;"', $rendered );
+	}
+
+	public function test_only_documents_outside_the_tree_get_the_row_icon(): void {
+		$page_id = $this->create_document( 'Page' );
+		$row_id  = $this->create_document( 'Row' );
+		DocumentPlacement::place_outside_tree( $row_id );
+		$html = sprintf(
+			'<p><a class="cortext-mention" data-crtxt-mention="%d" href="old">Page</a> <a class="cortext-mention" data-crtxt-mention="%d" href="old">Row</a></p>',
+			$page_id,
+			$row_id
+		);
+
+		$rendered = $this->renderer->refresh_mentions( $html );
+
+		$this->assertSame( 1, substr_count( $rendered, 'data-crtxt-icon-wp="listItem"' ) );
+		$this->assertMatchesRegularExpression( '/data-crtxt-mention="' . $row_id . '"[^>]*data-crtxt-icon-wp="listItem"/', $rendered );
 	}
 
 	public function test_deleted_target_renders_saved_label_as_missing_mention(): void {
