@@ -37,7 +37,7 @@ async function deleteIfCreated( requestUtils, path ) {
 	}
 }
 
-async function routeLinkFixtures( page ) {
+async function routeLinkFixtures( page, { detailsStatus = 200 } = {} ) {
 	await page.route( /oembed\/1\.0\/proxy/, ( route ) =>
 		route.fulfill( {
 			status: 404,
@@ -51,9 +51,13 @@ async function routeLinkFixtures( page ) {
 	);
 	await page.route( /wp-block-editor\/v1\/url-details/, ( route ) =>
 		route.fulfill( {
-			status: 200,
+			status: detailsStatus,
 			contentType: 'application/json',
-			body: JSON.stringify( DETAILS ),
+			body: JSON.stringify(
+				detailsStatus === 200
+					? DETAILS
+					: { code: 'no_response', data: { status: detailsStatus } }
+			),
 		} )
 	);
 	await page.route( /^https:\/\/www\.example\.com\/.*\.png$/, ( route ) =>
@@ -61,11 +65,8 @@ async function routeLinkFixtures( page ) {
 	);
 }
 
-async function openDocumentAndPasteLink(
-	{ admin, editor, page, pageUtils },
-	docId
-) {
-	await routeLinkFixtures( page );
+async function openDocument( { admin, page }, docId, fixtures ) {
+	await routeLinkFixtures( page, fixtures );
 	await admin.visitAdminPage( 'admin.php', `page=cortext&p=/${ docId }` );
 	await page.waitForFunction(
 		( id ) =>
@@ -74,6 +75,14 @@ async function openDocumentAndPasteLink(
 		docId,
 		{ timeout: 15_000 }
 	);
+}
+
+async function openDocumentAndPasteLink(
+	{ admin, editor, page, pageUtils },
+	docId,
+	fixtures
+) {
+	await openDocument( { admin, page }, docId, fixtures );
 	await editor.canvas
 		.locator( '[data-type="core/paragraph"]' )
 		.last()
@@ -219,6 +228,148 @@ test.describe( 'bookmark block', () => {
 			await expect
 				.poll( () => readBodyBlockNames( page ) )
 				.toEqual( [ 'core/paragraph' ] );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				doc && `/wp/v2/crtxt_documents/${ doc.id }`
+			);
+		}
+	} );
+
+	test( 'keeps the embed when the link details do not load', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let doc;
+		try {
+			doc = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Bookmark Offline Page',
+					status: 'private',
+					content: '',
+				},
+			} );
+			const detailsRequest = page.waitForResponse( /url-details/ );
+			await openDocumentAndPasteLink(
+				{ admin, editor, page, pageUtils },
+				doc.id,
+				{ detailsStatus: 500 }
+			);
+			await detailsRequest;
+
+			await expect
+				.poll( () => readBodyBlockNames( page ) )
+				.toEqual( [ 'core/embed' ] );
+			await expect(
+				editor.canvas.getByRole( 'button', { name: 'Try again' } )
+			).toBeVisible();
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				doc && `/wp/v2/crtxt_documents/${ doc.id }`
+			);
+		}
+	} );
+
+	test( 'shows the link form again when undo clears the link', async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		let doc;
+		try {
+			doc = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Bookmark Form Page',
+					status: 'private',
+					content: '',
+				},
+			} );
+			await openDocument( { admin, page }, doc.id );
+			await editor.canvas
+				.locator( '[data-type="core/paragraph"]' )
+				.last()
+				.click();
+			await page.keyboard.type( '/bookmark' );
+			await expect(
+				editor.canvas.getByRole( 'option', {
+					name: 'Bookmark',
+					exact: true,
+				} )
+			).toBeVisible();
+			await page.keyboard.press( 'Enter' );
+
+			const form = editor.canvas.locator(
+				'.cortext-bookmark-placeholder__form'
+			);
+			await form.getByRole( 'textbox' ).fill( ARTICLE_URL );
+			await form
+				.getByRole( 'button', { name: 'Create bookmark' } )
+				.click();
+			await expect(
+				editor.canvas.locator( '.cortext-bookmark__title' )
+			).toHaveText( DETAILS.title );
+
+			await page.evaluate( () =>
+				window.wp.data.dispatch( 'core/editor' ).undo()
+			);
+
+			await expect( form ).toBeVisible();
+			await expect(
+				editor.canvas.locator( '.cortext-bookmark' )
+			).toHaveCount( 0 );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				doc && `/wp/v2/crtxt_documents/${ doc.id }`
+			);
+		}
+	} );
+
+	test( 'loads the details again with Refresh after they failed', async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		let doc;
+		try {
+			doc = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Bookmark Refresh Page',
+					status: 'private',
+					content: `<!-- wp:cortext/bookmark ${ JSON.stringify( {
+						url: ARTICLE_URL,
+						siteName: 'example.com',
+					} ) } /-->`,
+				},
+			} );
+			await openDocument( { admin, page }, doc.id );
+
+			const card = editor.canvas.locator( '.cortext-bookmark' );
+			await expect(
+				card.locator( '.cortext-bookmark__title' )
+			).toHaveText( ARTICLE_URL );
+
+			await card.click();
+			await page
+				.getByRole( 'toolbar', { name: 'Block tools' } )
+				.getByRole( 'button', { name: 'Refresh details' } )
+				.click();
+
+			await expect(
+				card.locator( '.cortext-bookmark__title' )
+			).toHaveText( DETAILS.title );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,

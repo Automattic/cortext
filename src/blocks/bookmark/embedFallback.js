@@ -2,12 +2,20 @@
 // makes a `core/embed` block; when oEmbed has nothing for it, core shows a
 // "Sorry, this content could not be embedded" placeholder. That placeholder
 // has no extension point, so this filter replaces the whole block instead.
+//
+// core-data stores a failed oEmbed request the same way as a link with no
+// embed, so a link that could embed looks unembeddable while offline or when
+// the proxy errors. The block only converts once the page's details load:
+// that proves the page is reachable, and the card starts out filled in. If
+// they don't load, core's placeholder stays, with its "Try again".
 import { createBlock } from '@wordpress/blocks';
 import { store as coreStore } from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { store as blockEditorStore } from '@wordpress/block-editor';
 import { useEffect } from '@wordpress/element';
 import { addFilter } from '@wordpress/hooks';
+
+import { toBookmarkAttributes } from './details';
 
 /**
  * Mirrors core's `cannotEmbed` rule in the embed block's edit
@@ -55,19 +63,45 @@ function EmbedToBookmark( { clientId, url } ) {
 		},
 		[ url ]
 	);
+	const fetchRichUrlData = useSelect(
+		( select ) =>
+			select( blockEditorStore ).getSettings()
+				.__experimentalFetchRichUrlData,
+		[]
+	);
 	const { replaceBlocks, __unstableMarkNextChangeAsNotPersistent } =
 		useDispatch( blockEditorStore );
 
 	useEffect( () => {
-		if ( ! shouldConvert ) {
+		if ( ! shouldConvert || ! fetchRichUrlData ) {
 			return;
 		}
-		// Join the undo step that made the embed, so undo goes back to before
-		// the paste instead of to the failed embed, which would convert again.
-		__unstableMarkNextChangeAsNotPersistent();
-		replaceBlocks( clientId, createBlock( 'cortext/bookmark', { url } ) );
+		let isCurrent = true;
+		fetchRichUrlData( url ).then(
+			( details ) => {
+				if ( ! isCurrent ) {
+					return;
+				}
+				// Join the undo step that made the embed, so undo goes back to
+				// before the paste instead of to the failed embed, which would
+				// convert again.
+				__unstableMarkNextChangeAsNotPersistent();
+				replaceBlocks(
+					clientId,
+					createBlock( 'cortext/bookmark', {
+						url,
+						...toBookmarkAttributes( url, details ),
+					} )
+				);
+			},
+			() => {}
+		);
+		return () => {
+			isCurrent = false;
+		};
 	}, [
 		shouldConvert,
+		fetchRichUrlData,
 		clientId,
 		url,
 		replaceBlocks,

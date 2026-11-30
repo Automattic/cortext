@@ -15,7 +15,8 @@ import {
 	ToolbarButton,
 	ToolbarGroup,
 } from '@wordpress/components';
-import { link, pencil } from '@wordpress/icons';
+import { link, pencil, update } from '@wordpress/icons';
+import { store as noticesStore } from '@wordpress/notices';
 
 import BookmarkCard from './BookmarkCard';
 import { hasBookmarkDetails, toBookmarkAttributes } from './details';
@@ -30,7 +31,7 @@ const EMPTY_DETAILS = {
 
 export default function BookmarkEdit( { attributes, setAttributes } ) {
 	const { url } = attributes;
-	const [ isEditingURL, setIsEditingURL ] = useState( ! url );
+	const [ isEditingURL, setIsEditingURL ] = useState( false );
 	const [ inputURL, setInputURL ] = useState( url ?? '' );
 	const [ isFetching, setIsFetching ] = useState( false );
 	const blockProps = useBlockProps();
@@ -43,7 +44,11 @@ export default function BookmarkEdit( { attributes, setAttributes } ) {
 	);
 	const { __unstableMarkNextChangeAsNotPersistent } =
 		useDispatch( blockEditorStore );
+	const { createErrorNotice } = useDispatch( noticesStore );
 
+	// Derived, so the form follows the link when undo clears it or another
+	// session sets it.
+	const showForm = isEditingURL || ! url;
 	const needsDetails = !! url && ! hasBookmarkDetails( attributes );
 
 	useEffect( () => {
@@ -74,16 +79,35 @@ export default function BookmarkEdit( { attributes, setAttributes } ) {
 		__unstableMarkNextChangeAsNotPersistent,
 	] );
 
-	if ( isEditingURL ) {
+	// Keeps the current details until new ones arrive, so a failed retry
+	// doesn't empty a card that was fine.
+	const refresh = () => {
+		setIsFetching( true );
+		fetchRichUrlData( url )
+			.then(
+				( details ) =>
+					setAttributes( toBookmarkAttributes( url, details ) ),
+				() =>
+					createErrorNotice(
+						__( "Couldn't load the link's details.", 'cortext' ),
+						{
+							id: 'cortext-bookmark-details-error',
+							type: 'snackbar',
+						}
+					)
+			)
+			.finally( () => setIsFetching( false ) );
+	};
+
+	if ( showForm ) {
 		const onSubmit = ( event ) => {
 			event.preventDefault();
 			const nextURL = inputURL.trim();
 			if ( ! nextURL ) {
 				return;
 			}
-			if ( nextURL !== url ) {
-				setAttributes( { ...EMPTY_DETAILS, url: nextURL } );
-			}
+			// Submitting the same link again loads its details again.
+			setAttributes( { ...EMPTY_DETAILS, url: nextURL } );
 			setIsEditingURL( false );
 		};
 
@@ -135,6 +159,12 @@ export default function BookmarkEdit( { attributes, setAttributes } ) {
 							setInputURL( url ?? '' );
 							setIsEditingURL( true );
 						} }
+					/>
+					<ToolbarButton
+						icon={ update }
+						label={ __( 'Refresh details', 'cortext' ) }
+						disabled={ isFetching || ! fetchRichUrlData }
+						onClick={ refresh }
 					/>
 				</ToolbarGroup>
 			</BlockControls>

@@ -1,8 +1,9 @@
 // Maps a link to the attributes the bookmark card stores. The details come
 // from core's `/wp-block-editor/v1/url-details` endpoint, which reads the
 // page's title, description, Open Graph image and favicon. Storing them on
-// the block keeps the card as it was when it was made, even if the page
-// later changes or goes away.
+// the block keeps the card's text as it was when it was made, even if the
+// page later changes or goes away. The image and icon are links to the
+// page's own files, so those can still break.
 
 /**
  * The card's site label: the link's hostname without a leading `www.`.
