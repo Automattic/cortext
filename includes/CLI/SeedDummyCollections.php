@@ -386,7 +386,7 @@ final class SeedDummyCollections {
 
 		foreach ( $collections as $index => $collection ) {
 			$slug = (string) ( $collection['slug'] ?? '' );
-			if ( '' === $slug || empty( $titles_by_slug[ $slug ] ) || empty( $collection['entries'] ) || ! is_array( $collection['entries'] ) ) {
+			if ( '' === $slug || ! isset( $titles_by_slug[ $slug ] ) || empty( $collection['entries'] ) || ! is_array( $collection['entries'] ) ) {
 				continue;
 			}
 
