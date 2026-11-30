@@ -8,6 +8,7 @@ import {
 	Disabled,
 	Notice,
 	PanelBody,
+	TextControl,
 	privateApis as componentsPrivateApis,
 } from '@wordpress/components';
 import {
@@ -495,7 +496,46 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 	);
 }
 
-function PageIdentityInspectorPanel( { postId, postType, title } ) {
+// What one document of the collection is called, such as "Author" for
+// "Authors". Trait headers and "Add trait" show it in place of the
+// collection's title and keep the title while it is empty, so the title is the
+// placeholder. The edit lands on the collection's record and the editor's
+// autosave writes it. The server trims what it saves, so while the field has
+// focus it shows what was typed: an autosave during a pause after a space
+// would otherwise drop the space before the next word.
+export function CollectionSingularNameControl( { postId, postType } ) {
+	const [ meta ] = useEntityProp( 'postType', postType, 'meta', postId );
+	const [ title ] = useEntityProp( 'postType', postType, 'title', postId );
+	const { editEntityRecord } = useDispatch( coreStore );
+	const [ typed, setTyped ] = useState( null );
+	const label = __( 'Singular name', 'cortext' );
+
+	return (
+		<InspectorToolGroup label={ label }>
+			<TextControl
+				label={ label }
+				hideLabelFromVision
+				value={ typed ?? meta?.cortext_singular_name ?? '' }
+				placeholder={ title }
+				help={ __(
+					'Used on each document, like “Author” for a collection called “Authors”.',
+					'cortext'
+				) }
+				onChange={ ( value ) => {
+					setTyped( value );
+					editEntityRecord( 'postType', postType, postId, {
+						meta: { cortext_singular_name: value },
+					} );
+				} }
+				onBlur={ () => setTyped( null ) }
+				__next40pxDefaultSize
+				__nextHasNoMarginBottom
+			/>
+		</InspectorToolGroup>
+	);
+}
+
+function PageIdentityInspectorPanel( { postId, postType, title, children } ) {
 	return (
 		<PanelBody title={ title } initialOpen>
 			<div className="cortext-document-inspector__tools">
@@ -507,6 +547,7 @@ function PageIdentityInspectorPanel( { postId, postType, title } ) {
 					postId={ postId }
 					postType={ postType }
 				/>
+				{ children }
 			</div>
 		</PanelBody>
 	);
@@ -783,7 +824,12 @@ function CollectionInspectorContent( {
 						postId={ postId }
 						postType={ postType }
 						title={ __( 'Identity', 'cortext' ) }
-					/>
+					>
+						<CollectionSingularNameControl
+							postId={ postId }
+							postType={ postType }
+						/>
+					</PageIdentityInspectorPanel>
 				</InspectorFrame>
 			) }
 			<InspectorFrame isLocked={ areActionsLocked } isDimmed={ isDimmed }>

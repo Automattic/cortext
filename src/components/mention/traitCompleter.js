@@ -6,6 +6,7 @@ import { __, sprintf } from '@wordpress/i18n';
 import { store as noticesStore } from '@wordpress/notices';
 
 import { undoAction } from '../../documents/actions';
+import { traitLabel } from '../../documents/traits';
 import {
 	removeDocumentTrait,
 	writeDocumentTraits,
@@ -31,6 +32,12 @@ export function isTraitSearch( search ) {
 // `page#section` and `C#` stay plain text.
 export function allowTraitContext( before ) {
 	return before === '' || /\s$/.test( before );
+}
+
+// A suggestion and its confirmation name the trait by its singular name. The
+// mention left in the text links to the collection and reads its title.
+function traitName( result ) {
+	return traitLabel( result.singular_name, getMentionOptionLabel( result ) );
 }
 
 // Collections matching the search that the row doesn't carry yet. Every option
@@ -85,9 +92,9 @@ function useTraitOptions( search ) {
 					() =>
 						createSuccessNotice(
 							sprintf(
-								/* translators: %s: collection title. */
-								__( 'Added to %s.', 'cortext' ),
-								getMentionOptionLabel( collection )
+								/* translators: %s: name of the trait. */
+								__( 'Added “%s”.', 'cortext' ),
+								traitName( collection )
 							),
 							{
 								id: NOTICE_ID,
@@ -119,7 +126,7 @@ function useTraitOptions( search ) {
 					.map( ( result ) => ( {
 						key: `trait-${ result.id }`,
 						value: { ...result, kind: 'document', apply },
-						label: getMentionOptionLabel( result ),
+						label: traitName( result ),
 					} ) )
 			);
 		}, SEARCH_DELAY_MS );

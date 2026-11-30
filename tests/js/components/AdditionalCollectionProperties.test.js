@@ -259,6 +259,50 @@ describe( 'AdditionalCollectionProperties', () => {
 		).toEqual( [ 'created_at' ] );
 	} );
 
+	it( 'names the trait by the singular name of its collection', () => {
+		render(
+			<AdditionalCollectionProperties
+				collection={ {
+					id: 7,
+					title: 'People',
+					singular_name: 'Person',
+					icon: '',
+				} }
+				rowId={ 5 }
+				row={ {} }
+				onRemove={ jest.fn() }
+				onToggleCollapsed={ jest.fn() }
+			/>
+		);
+
+		expect(
+			screen.getByRole( 'button', { name: /^Person/ } )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', { name: 'Actions for Person' } )
+		).toBeInTheDocument();
+		expect( screen.queryByText( 'People' ) ).toBeNull();
+	} );
+
+	it( 'names the trait by the collection title without a singular name', () => {
+		render(
+			<AdditionalCollectionProperties
+				collection={ { id: 7, title: 'People', icon: '' } }
+				rowId={ 5 }
+				row={ {} }
+				onRemove={ jest.fn() }
+				onToggleCollapsed={ jest.fn() }
+			/>
+		);
+
+		expect(
+			screen.getByRole( 'button', { name: /^People/ } )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', { name: 'Actions for People' } )
+		).toBeInTheDocument();
+	} );
+
 	it( 'removes its trait from the header menu', () => {
 		const onRemove = jest.fn();
 		const collection = { id: 7, title: 'People', icon: '' };

@@ -2,10 +2,13 @@ import { Button, Dropdown, Notice, PanelBody } from '@wordpress/components';
 import { __, _n, sprintf } from '@wordpress/i18n';
 
 import CollectionPicker from '../blocks/data-view/CollectionPicker';
+import { traitLabel } from '../documents/traits';
 import useCollectionKindOf from '../hooks/useCollectionKindOf';
 
 // Inspector panel where a collection says it is a kind of another one:
-// Authors is a kind of People. Its documents then join that collection too.
+// Author is a kind of Person. Its documents then join that collection too.
+// The pick is named as a trait, by its singular name; the progress line names
+// the collection the documents are joining.
 export default function KindOfPanel( { collectionId } ) {
 	const { collections, remaining, isResolving, isSaving, error, setKindOf } =
 		useCollectionKindOf( collectionId );
@@ -13,6 +16,9 @@ export default function KindOfPanel( { collectionId } ) {
 	// A collection the user can't read comes without its title.
 	const currentTitle =
 		current?.title ?? __( "A collection you can't open", 'cortext' );
+	const currentName = current?.title
+		? traitLabel( current.singular_name, current.title )
+		: currentTitle;
 	const isBusy = isResolving || isSaving;
 
 	return (
@@ -37,7 +43,7 @@ export default function KindOfPanel( { collectionId } ) {
 								__next40pxDefaultSize
 							>
 								{ current
-									? currentTitle
+									? currentName
 									: __( 'Choose a collection', 'cortext' ) }
 							</Button>
 						) }
@@ -46,6 +52,7 @@ export default function KindOfPanel( { collectionId } ) {
 								<CollectionPicker
 									selectedId={ current?.id }
 									excludeId={ collectionId }
+									showSingularName
 									onSelect={ ( id ) => {
 										setKindOf( [ id ] );
 										onClose();

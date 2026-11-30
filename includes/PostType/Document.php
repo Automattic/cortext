@@ -35,6 +35,13 @@ final class Document {
 	public const POST_TYPE = 'crtxt_document';
 
 	/**
+	 * Meta key for what one document of a collection is called ("Author" for
+	 * a collection titled "Authors"). Empty means the collection's title is
+	 * used.
+	 */
+	public const SINGULAR_NAME_META = 'cortext_singular_name';
+
+	/**
 	 * Relation updates prepared in `rest_pre_insert_crtxt_document` and
 	 * consumed in `rest_after_insert_crtxt_document`. Keyed by [row_id][field_id].
 	 *
@@ -198,11 +205,12 @@ final class Document {
 	}
 
 	/**
-	 * Registers the schema meta keys a `crtxt_document` collection can carry:
+	 * Registers the meta keys a `crtxt_document` collection can carry:
 	 * `cortext_fields` (schema definition), `cortext_detail_layout`
-	 * (row-detail layout settings) and `cortext_kind_of` (the collections it is
+	 * (row-detail layout settings), `cortext_kind_of` (the collections it is
 	 * a kind of, kept out of REST so the link only changes where it is
-	 * validated).
+	 * validated) and `cortext_singular_name` (what one of its documents is
+	 * called).
 	 */
 	public function register_collection_meta(): void {
 		register_post_meta(
@@ -264,6 +272,17 @@ final class Document {
 				'auth_callback' => static function () {
 					return false;
 				},
+			)
+		);
+
+		register_post_meta(
+			self::POST_TYPE,
+			self::SINGULAR_NAME_META,
+			array(
+				'type'              => 'string',
+				'single'            => true,
+				'show_in_rest'      => true,
+				'sanitize_callback' => 'sanitize_text_field',
 			)
 		);
 	}
@@ -999,7 +1018,17 @@ final class Document {
 			// by id. An empty `post__in` in WP_Query matches everything, so
 			// stand in `array( 0 )` when there are no collections to force an
 			// empty result.
-			$ids              = TraitTaxonomy::all_trait_ids();
+			$ids = TraitTaxonomy::all_trait_ids();
+			// A search over collections looks at the title and the singular
+			// name. WP's search can't read meta, and by default it also reads
+			// the content, where every collection keeps the same block markup.
+			// So the match happens here, over the collection ids, and the
+			// search leaves the query.
+			$search = trim( (string) ( $args['s'] ?? '' ) );
+			if ( '' !== $search ) {
+				$ids = self::collections_matching_search( $ids, $search );
+				unset( $args['s'], $args['search_columns'] );
+			}
 			$args['post__in'] = array() === $ids ? array( 0 ) : $ids;
 		}
 		// `cortext_in_tree` only excludes rows. Screens that list pages on
@@ -1027,6 +1056,54 @@ final class Document {
 			unset( $args['order'] );
 		}
 		return $args;
+	}
+
+	/**
+	 * Keeps the collections whose title or singular name holds every word of
+	 * the search. Case and accents are ignored, as the database collation does
+	 * for a search on the title.
+	 *
+	 * @param int[]  $ids    Collection ids.
+	 * @param string $search Search text.
+	 * @return int[]
+	 */
+	private static function collections_matching_search( array $ids, string $search ): array {
+		$words = preg_split( '/\s+/', self::fold_for_search( $search ), -1, PREG_SPLIT_NO_EMPTY );
+		_prime_post_caches( $ids, false, true );
+
+		return array_values(
+			array_filter(
+				$ids,
+				static function ( int $id ) use ( $words ): bool {
+					$collection = get_post( $id );
+					if ( ! $collection instanceof WP_Post ) {
+						return false;
+					}
+					$names = self::fold_for_search(
+						$collection->post_title . ' ' . get_post_meta( $id, self::SINGULAR_NAME_META, true )
+					);
+					foreach ( $words as $word ) {
+						if ( ! str_contains( $names, $word ) ) {
+							return false;
+						}
+					}
+					return true;
+				}
+			)
+		);
+	}
+
+	/**
+	 * Lowercases text and strips its accents so two spellings of a word compare
+	 * equal. Without mbstring, which WordPress doesn't require, only ASCII
+	 * letters are lowercased; `remove_accents()` has already turned most Latin
+	 * letters into ASCII by then.
+	 *
+	 * @param string $text Text to fold.
+	 */
+	private static function fold_for_search( string $text ): string {
+		$text = remove_accents( $text );
+		return function_exists( 'mb_strtolower' ) ? mb_strtolower( $text ) : strtolower( $text );
 	}
 
 	/**

@@ -14,6 +14,7 @@ import {
 
 import DocumentIcon from './DocumentIcon';
 import { COLLECTION_ICON } from '../documents';
+import { traitLabel } from '../documents/traits';
 import RowProperties from './RowProperties';
 import { CollectionFieldsSnapshotProvider } from './CollectionFieldsContext';
 import { SYSTEM_FIELD_ICON_IDS } from './fields/systemFieldIconIds';
@@ -23,13 +24,14 @@ import useDetailLayoutEditing from '../hooks/useDetailLayoutEditing';
 
 import './CollectionPropertyGroup.scss';
 
-// Header of a trait's property group: the collection a row belongs to, with
-// the properties that trait brings listed under it. It folds the group when
-// `onToggle` is given, shows the property count while folded, and offers
-// "Remove trait" when `onRemove` is given. A trait the row has because another
-// of its traits is a kind of it says where it comes from and can't be removed
-// on its own. Without a collection (the row's traits are still loading) it
-// keeps its height so nothing below moves.
+// Header of a trait's property group: the collection a row belongs to, under
+// the name one of its documents goes by, with the properties that trait brings
+// listed under it. It folds the group when `onToggle` is given, shows the
+// property count while folded, and offers "Remove trait" when `onRemove` is
+// given. A trait the row has because another of its traits is a kind of it
+// says where it comes from and can't be removed on its own. Without a
+// collection (the row's traits are still loading) it keeps its height so
+// nothing below moves.
 function CollectionGroupHeader( {
 	collection,
 	count = 0,
@@ -39,20 +41,19 @@ function CollectionGroupHeader( {
 	onToggle,
 } ) {
 	const isInherited = typeof collection?.inheritedFrom === 'string';
+	const name = traitLabel( collection?.singular_name, collection?.title );
 	const label = collection ? (
 		<>
 			<DocumentIcon
 				icon={ collection.icon || COLLECTION_ICON }
 				size={ 16 }
 			/>
-			<span className="cortext-property-group__title">
-				{ collection.title }
-			</span>
+			<span className="cortext-property-group__title">{ name }</span>
 			{ isInherited ? (
 				<span className="cortext-property-group__source">
 					{ collection.inheritedFrom
 						? sprintf(
-								/* translators: %s: title of the trait that brings this one. */
+								/* translators: %s: name of the trait that brings this one. */
 								__( 'inherited from %s', 'cortext' ),
 								collection.inheritedFrom
 						  )
@@ -98,9 +99,9 @@ function CollectionGroupHeader( {
 							icon={ moreHorizontal }
 							size="small"
 							label={ sprintf(
-								/* translators: %s: collection title. */
+								/* translators: %s: name of the trait. */
 								__( 'Actions for %s', 'cortext' ),
-								collection.title
+								name
 							) }
 							aria-expanded={ isOpen }
 							onClick={ toggleMenu }

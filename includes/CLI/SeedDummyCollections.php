@@ -36,6 +36,26 @@ final class SeedDummyCollections {
 		Documents::STATUS_ARCHIVED,
 	);
 
+	/**
+	 * What one document of each sample collection is called, by seed slug.
+	 */
+	private const SINGULAR_NAMES = array(
+		'authors'         => 'Author',
+		'publishers'      => 'Publisher',
+		'books'           => 'Book',
+		'musicians'       => 'Musician',
+		'labels'          => 'Label',
+		'albums'          => 'Album',
+		'tracks'          => 'Track',
+		'people'          => 'Person',
+		'projects'        => 'Project',
+		'tasks'           => 'Task',
+		'bugs'            => 'Bug',
+		'recommendations' => 'Recommendation',
+		'notes'           => 'Note',
+		'meetings'        => 'Meeting',
+	);
+
 	private bool $seed_full_dataset = false;
 	private bool $fetch_real_images = false;
 	private array $messages         = array();
@@ -5396,7 +5416,11 @@ final class SeedDummyCollections {
 			$this->log( "Created collection '{$spec['title']}' (ID {$collection_id})." );
 		}
 
-		// 2. Give the collection its icon and cover, keeping any it already has.
+		// 2. Give the collection its singular name, icon and cover, keeping any
+		// it already has.
+		if ( isset( self::SINGULAR_NAMES[ $slug ] ) && ! metadata_exists( 'post', (int) $collection_id, Document::SINGULAR_NAME_META ) ) {
+			update_post_meta( (int) $collection_id, Document::SINGULAR_NAME_META, self::SINGULAR_NAMES[ $slug ] );
+		}
 		if ( ! empty( $spec['icon'] ) && ! metadata_exists( 'post', (int) $collection_id, DocumentIdentity::META_KEY ) ) {
 			$icon_meta = $this->serialize_icon_meta( $spec['icon'] );
 			if ( '' !== $icon_meta ) {

@@ -90,6 +90,38 @@ describe( 'AddTraitControl', () => {
 		expect( screen.queryByLabelText( 'Search traits' ) ).toBeNull();
 	} );
 
+	it( 'lists a collection by its singular name', () => {
+		mockAllCollections = [
+			{
+				id: 3,
+				title: { raw: 'People' },
+				meta: { cortext_singular_name: 'Person' },
+			},
+		];
+		const onAdd = renderControl();
+
+		fireEvent.click( screen.getByText( 'Add trait' ) );
+
+		expect( screen.queryByText( 'People' ) ).toBeNull();
+		fireEvent.click( screen.getByText( 'Person' ) );
+		expect( onAdd ).toHaveBeenCalledWith( mockAllCollections[ 0 ] );
+	} );
+
+	it( 'lists a collection without a singular name by its title', () => {
+		mockAllCollections = [
+			{
+				id: 3,
+				title: { raw: 'Goals' },
+				meta: { cortext_singular_name: '' },
+			},
+		];
+		renderControl();
+
+		fireEvent.click( screen.getByText( 'Add trait' ) );
+
+		expect( screen.getByText( 'Goals' ) ).toBeInTheDocument();
+	} );
+
 	it( 'shows the collection glyph for a collection without an icon', () => {
 		mockAllCollections = [
 			{ id: 3, title: { raw: 'Goals' }, meta: {} },

@@ -51,6 +51,39 @@ describe( 'CollectionPicker', () => {
 		);
 	} );
 
+	it( 'names collections by their singular name when it picks traits', () => {
+		const people = {
+			id: 2,
+			title: { rendered: 'People' },
+			meta: { cortext_singular_name: 'Person' },
+		};
+		const clients = { id: 3, title: { rendered: 'Clients' }, meta: {} };
+		mockSearchResults( { '': [ people, clients ] } );
+
+		const { rerender } = render(
+			<CollectionPicker showSingularName onSelect={ jest.fn() } />
+		);
+
+		expect(
+			screen.getByRole( 'button', { name: 'Person' } )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', { name: 'Clients' } )
+		).toBeInTheDocument();
+		expect( useEntityRecords.mock.calls.at( -1 )[ 2 ]._fields ).toBe(
+			'id,title,meta'
+		);
+
+		rerender( <CollectionPicker onSelect={ jest.fn() } /> );
+
+		expect(
+			screen.getByRole( 'button', { name: 'People' } )
+		).toBeInTheDocument();
+		expect( useEntityRecords.mock.calls.at( -1 )[ 2 ]._fields ).toBe(
+			'id,title'
+		);
+	} );
+
 	it( 'leaves out the collection it is told to exclude', () => {
 		mockSearchResults( {
 			'': [

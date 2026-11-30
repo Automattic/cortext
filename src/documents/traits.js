@@ -22,7 +22,7 @@ export function visibleTraits( collections ) {
 
 /**
  * Marks the traits a document has because another of its traits is a kind of
- * them. Each such summary gets `inheritedFrom`: the title of the trait that
+ * them. Each such summary gets `inheritedFrom`: the name of the trait that
  * brings it, or an empty string when the user can't read that one.
  *
  * @param {Array} collections Membership summaries from the traits endpoint.
@@ -35,6 +35,23 @@ export function withInheritedFrom( collections ) {
 			return collection;
 		}
 		const source = collections.find( ( { id } ) => id === sourceId );
-		return { ...collection, inheritedFrom: source?.title ?? '' };
+		return {
+			...collection,
+			inheritedFrom: source?.title
+				? traitLabel( source.singular_name, source.title )
+				: '',
+		};
 	} );
+}
+
+/**
+ * What a trait is called on one document: the collection's singular name
+ * ("Author"), or its title ("Authors") when it has none.
+ *
+ * @param {?string} singularName The collection's `cortext_singular_name`.
+ * @param {string}  title        The collection's title.
+ * @return {string} Label for the trait.
+ */
+export function traitLabel( singularName, title ) {
+	return singularName?.trim() || title;
 }

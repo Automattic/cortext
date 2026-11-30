@@ -20,7 +20,7 @@ Each **document in a collection** has its own values for the collection's proper
 
 **Rollups** summarize what a relation points to. A Rollup property can pull a value from the related documents, such as counting them or adding up one of their number properties.
 
-**Traits** let a document belong to more than one collection. Add a trait to a document and it joins that collection too: it shows in its views and gets its properties, and there is still only one document. A collection can also be a kind of another one. If Authors is a kind of People, every author is a person too.
+**Traits** let a document belong to more than one collection. Add a trait to a document and it joins that collection too: it shows in its views and gets its properties, and there is still only one document. A collection can also be a kind of another one. If Author is a kind of Person, every author is a person too.
 
 ## Doing things
 
@@ -32,6 +32,7 @@ Each **document in a collection** has its own values for the collection's proper
 - **Link documents.** Add a Relation property, pick the collection it points to, then connect documents from either side.
 - **Summarize with a rollup.** Add a Rollup property on top of a relation to count or total the related documents.
 - **Add a trait.** Open a document in a collection and choose "Add trait" to put it in another collection as well.
+- **Name one document.** Open a collection's settings and set "Singular name" under Identity, like "Author" for Authors. Documents use it in their property groups and in "Add trait".
 - **Make a collection a kind of another.** Open the collection, find "Kind of" in the settings sidebar, and pick the other collection. Its documents join that collection too, including the ones it already has.
 - **Embed a collection.** Inside a document, insert the "Collection view" block to show a collection's documents in place.
 - **Publish.** Publish a document to render it on your public site with the active WordPress theme.

@@ -3,6 +3,8 @@ import { useEffect } from '@wordpress/element';
 
 let mockActiveArea;
 let mockIsSmall;
+let mockEntityProps = {};
+const mockEditEntityRecord = jest.fn();
 const mockEnableComplementaryArea = jest.fn();
 const mockDisableComplementaryArea = jest.fn();
 const mockFlushActiveEditor = jest.fn();
@@ -43,13 +45,25 @@ jest.mock( '@wordpress/components', () => {
 		Disabled: ( { children } ) => <>{ children }</>,
 		Notice: ( { children } ) => <>{ children }</>,
 		PanelBody: ( { children } ) => <>{ children }</>,
+		TextControl: ( { label, onBlur, onChange, placeholder, value } ) => (
+			<input
+				aria-label={ label }
+				placeholder={ placeholder }
+				value={ value }
+				onBlur={ onBlur }
+				onChange={ ( event ) => onChange( event.target.value ) }
+			/>
+		),
 		privateApis: { Tabs },
 	};
 } );
 
 jest.mock( '@wordpress/core-data', () => ( {
 	store: {},
-	useEntityProp: () => [ null, jest.fn() ],
+	useEntityProp: ( kind, name, prop ) => [
+		mockEntityProps[ prop ] ?? null,
+		jest.fn(),
+	],
 	useEntityRecord: () => ( { record: null } ),
 	useEntityRecords: () => ( { records: [] } ),
 } ) );
@@ -57,6 +71,7 @@ jest.mock( '@wordpress/core-data', () => ( {
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: () => ( {
 		disableComplementaryArea: mockDisableComplementaryArea,
+		editEntityRecord: mockEditEntityRecord,
 		enableComplementaryArea: mockEnableComplementaryArea,
 	} ),
 	useSelect: ( callback ) =>
@@ -168,6 +183,7 @@ jest.mock( '../../../src/components/ActiveEditorContext', () => ( {
 
 import apiFetch from '@wordpress/api-fetch';
 import {
+	CollectionSingularNameControl,
 	DOCUMENT_INSPECTOR,
 	InspectorComplementaryArea,
 	InspectorFrame,
@@ -272,6 +288,83 @@ describe( 'PageActionsPanel', () => {
 				screen.getByRole( 'button', { name: 'Archive' } )
 			).toBeEnabled()
 		);
+	} );
+} );
+
+describe( 'CollectionSingularNameControl', () => {
+	function renderControl() {
+		render(
+			<CollectionSingularNameControl
+				postId={ 7 }
+				postType="crtxt_document"
+			/>
+		);
+		return screen.getByLabelText( 'Singular name' );
+	}
+
+	beforeEach( () => {
+		mockEntityProps = {};
+		mockEditEntityRecord.mockReset();
+	} );
+
+	it( 'shows the name the collection already has', () => {
+		mockEntityProps = {
+			meta: { cortext_singular_name: 'Author' },
+			title: 'Authors',
+		};
+
+		expect( renderControl() ).toHaveValue( 'Author' );
+	} );
+
+	it( 'offers the collection title while the name is empty', () => {
+		mockEntityProps = { meta: {}, title: 'Authors' };
+
+		const input = renderControl();
+
+		expect( input ).toHaveValue( '' );
+		expect( input ).toHaveAttribute( 'placeholder', 'Authors' );
+	} );
+
+	it( 'edits only the singular name on the collection', () => {
+		mockEntityProps = {
+			meta: { cortext_document_icon: 'emoji:1f4da' },
+			title: 'Authors',
+		};
+
+		fireEvent.change( renderControl(), { target: { value: 'Author' } } );
+
+		expect( mockEditEntityRecord ).toHaveBeenCalledWith(
+			'postType',
+			'crtxt_document',
+			7,
+			{ meta: { cortext_singular_name: 'Author' } }
+		);
+	} );
+} );
+
+describe( 'CollectionSingularNameControl while typing', () => {
+	it( 'keeps a trailing space the save trims until the field loses focus', () => {
+		mockEntityProps = { meta: {}, title: 'Posts' };
+		const control = (
+			<CollectionSingularNameControl
+				postId={ 7 }
+				postType="crtxt_document"
+			/>
+		);
+		const { rerender } = render( control );
+		const input = screen.getByLabelText( 'Singular name' );
+
+		fireEvent.change( input, { target: { value: 'Blog ' } } );
+		// The autosave answers with the trimmed value.
+		mockEntityProps = {
+			meta: { cortext_singular_name: 'Blog' },
+			title: 'Posts',
+		};
+		rerender( control );
+		expect( input ).toHaveValue( 'Blog ' );
+
+		fireEvent.blur( input );
+		expect( input ).toHaveValue( 'Blog' );
 	} );
 } );
 

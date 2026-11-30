@@ -119,6 +119,26 @@ describe( 'trait completer', () => {
 		} );
 	} );
 
+	it( 'names a trait by its singular name, leaving the title in the text', async () => {
+		fetchCortextLinkSuggestions.mockResolvedValue( [
+			{ ...books, singular_name: 'Book' },
+		] );
+		const { result } = renderItems( 'Bo' );
+		await waitFor( () => expect( result.current[ 0 ] ).toHaveLength( 1 ) );
+
+		expect( result.current[ 0 ][ 0 ].label ).toBe( 'Book' );
+		const html = renderToString(
+			getTraitCompletion( result.current[ 0 ][ 0 ].value )
+		);
+		expect( html ).toContain( '>Books</a>' );
+		await waitFor( () =>
+			expect( mockCreateSuccessNotice ).toHaveBeenCalled()
+		);
+		expect( mockCreateSuccessNotice.mock.calls[ 0 ][ 0 ] ).toBe(
+			'Added “Book”.'
+		);
+	} );
+
 	it( 'does nothing on pages', async () => {
 		mockRowId = null;
 		const { result, rerender } = renderItems( 'Bo' );
@@ -167,7 +187,7 @@ describe( 'trait completer', () => {
 			expect( mockCreateSuccessNotice ).toHaveBeenCalled()
 		);
 		const [ message, notice ] = mockCreateSuccessNotice.mock.calls[ 0 ];
-		expect( message ).toBe( 'Added to Books.' );
+		expect( message ).toBe( 'Added “Books”.' );
 		expect( notice.type ).toBe( 'snackbar' );
 
 		expect( revertMentionInBlock ).not.toHaveBeenCalled();
