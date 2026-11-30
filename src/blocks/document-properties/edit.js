@@ -444,7 +444,6 @@ export default function Edit( { clientId, isSelected } ) {
 		collections: memberships,
 		beforeRemoveCollection: prepareCollectionRemoval,
 		isReadOnly: isRowReadOnly || ! membershipsAreActionable,
-		onChange: refreshTraits,
 	} );
 	const { isCollapsed: isTraitGroupCollapsed, toggleCollapsed } =
 		useCollapsedTraitGroups();

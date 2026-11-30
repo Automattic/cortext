@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import apiFetch from '@wordpress/api-fetch';
 
+import { useDocumentTraitsInvalidation } from './documentTraitsInvalidation';
+
 // Loads the collections a document belongs to from
 // `GET /cortext/v1/documents/<id>/traits`. Returns the formatted
 // `{ id, title, path, icon }` summaries the trait headers and their property
-// groups render, plus `refresh` to re-pull after a membership change.
+// groups render, plus `refresh` to re-pull on demand. Trait writes update it
+// with the memberships they return.
 //
 // Reads go through this one endpoint rather than the row's `crtxt_trait` term
 // ids so callers get collection ids and labels in a single round trip, and so a
@@ -86,6 +89,25 @@ export default function useDocumentTraits( documentId ) {
 	useEffect( () => {
 		load();
 	}, [ load ] );
+
+	// A trait write answers with the new memberships: take them as they are,
+	// without clearing the current ones or asking the server again.
+	const applyWrite = useCallback(
+		( collections ) => {
+			requestIdRef.current += 1;
+			settledDocumentIdRef.current = documentId;
+			setState( {
+				documentId,
+				collections,
+				isResolving: false,
+				isInitialLoad: false,
+				hasResolved: true,
+				error: null,
+			} );
+		},
+		[ documentId ]
+	);
+	useDocumentTraitsInvalidation( documentId, applyWrite );
 
 	const isCurrentDocument = state.documentId === ( documentId ?? null );
 	const isResolving = Boolean( documentId )

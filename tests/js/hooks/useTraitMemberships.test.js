@@ -105,14 +105,12 @@ describe( 'useTraitMemberships', () => {
 		apiFetch.mockResolvedValueOnce( {
 			collections: [ { id: 1, active: true } ],
 		} );
-		const onChange = jest.fn();
 		const { result } = renderTraits( {
 			collections: [
 				membership( 1, 'Projects', { active: true } ),
 				membership( 2, 'People', { active: true } ),
 				membership( 3, 'Archived', { active: false } ),
 			],
-			onChange,
 		} );
 
 		await act( async () =>
@@ -126,7 +124,6 @@ describe( 'useTraitMemberships', () => {
 		} );
 		expect( mockNotify ).toHaveBeenCalledWith();
 		expect( mockNotifyLocatorChanged ).toHaveBeenCalledWith( 5, [ 1 ] );
-		expect( onChange ).toHaveBeenCalled();
 	} );
 
 	it( 'adds a trait and keeps an unreadable one in the written set', async () => {
@@ -238,7 +235,6 @@ describe( 'useTraitMemberships', () => {
 	} );
 
 	it( 'keeps the membership when pending properties fail to save', async () => {
-		const onChange = jest.fn();
 		const { result } = renderTraits( {
 			beforeRemoveCollection: jest
 				.fn()
@@ -247,7 +243,6 @@ describe( 'useTraitMemberships', () => {
 				membership( 1, 'Projects' ),
 				membership( 2, 'People' ),
 			],
-			onChange,
 		} );
 
 		await act( async () =>
@@ -256,6 +251,5 @@ describe( 'useTraitMemberships', () => {
 
 		expect( result.current.error ).toBe( 'Could not save Status.' );
 		expect( apiFetch ).not.toHaveBeenCalled();
-		expect( onChange ).not.toHaveBeenCalled();
 	} );
 } );
