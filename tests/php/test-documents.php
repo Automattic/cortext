@@ -652,6 +652,44 @@ final class Test_Documents extends BaseTestCase {
 		$this->assertSame( 'cortext_document_target_hidden', $result->get_error_code() );
 	}
 
+	public function test_tree_page_with_a_trait_reads_as_a_page_even_when_its_collection_is_archived(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'archived-projects', 'Archived projects' );
+		$page_id       = $this->documents->save(
+			array(
+				'title'  => 'Reading list',
+				'status' => 'private',
+			)
+		);
+		wp_set_object_terms( $page_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY );
+		wp_update_post(
+			array(
+				'ID'          => $collection_id,
+				'post_status' => Documents::STATUS_ARCHIVED,
+			)
+		);
+
+		$document = $this->documents->find( $page_id, array( 'include_trait_flags' => true ) );
+		$target   = $this->documents->format_target( $page_id );
+
+		$this->assertIsArray( $document );
+		$this->assertArrayNotHasKey( 'collection', $document );
+		$this->assertTrue( $document['cortext_in_tree'] );
+		$this->assertIsArray( $target );
+		$this->assertSame( $page_id, $target['id'] );
+	}
+
+	public function test_trait_flags_report_a_row_outside_the_tree(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'books', 'Books' );
+		$row_id        = $this->create_row( $collection_id, 'Dune' );
+
+		$document = $this->documents->find( $row_id, array( 'include_trait_flags' => true ) );
+
+		$this->assertFalse( $document['cortext_in_tree'] );
+		$this->assertSame( $collection_id, $document['collection']['id'] );
+	}
+
 	public function test_shared_row_with_an_archived_collection_targets_its_live_one(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$archived_collection = $this->create_collection( 'archived-projects', 'Archived projects' );

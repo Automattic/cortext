@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\Rest\SidebarTreePreferencesController;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
@@ -88,12 +89,22 @@ final class Test_Rest_Sidebar_Tree_Preferences_Controller extends BaseTestCase {
 		$valid_page = $this->create_document( 'Valid page' );
 		$row_id     = $this->create_document( 'Row' );
 		wp_set_object_terms( $row_id, array( 'collection-slug' ), TraitTaxonomy::TAXONOMY );
+		DocumentPlacement::place_outside_tree( $row_id );
 
 		$trashed_id = $this->create_document( 'Trashed page', array( 'post_status' => 'trash' ) );
 
 		$response = $this->set_preferences( array( $valid_page, $row_id, $trashed_id ) );
 
 		$this->assertSame( array( $valid_page ), $response->get_data()['expanded'] );
+	}
+
+	public function test_keeps_a_tree_page_that_carries_a_trait(): void {
+		$page_id = $this->create_document( 'Reading list' );
+		wp_set_object_terms( $page_id, array( 'collection-slug' ), TraitTaxonomy::TAXONOMY );
+
+		$response = $this->set_preferences( array( $page_id ) );
+
+		$this->assertSame( array( $page_id ), $response->get_data()['expanded'] );
 	}
 
 	public function test_get_removes_invalid_stored_ids(): void {

@@ -5,10 +5,8 @@
  * The shell addresses any document by id alone (the slug in the URL is
  * cosmetic). Core REST still needs the post type to fetch the record, and
  * pages and rows now share `crtxt_document`. The locator also reports the
- * parent trait id for rows so the shell can mount the right pane without
- * an extra round trip. Whether a document is a page, row, or collection is
- * derived on the client from `trait_id` and the loaded record's
- * capabilities.
+ * collections a document belongs to and whether it lives in the page tree,
+ * so the shell can mount the right pane without an extra round trip.
  *
  * @package Cortext
  */
@@ -21,6 +19,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentPlacement;
 use WP_Error;
 use WP_Post;
 use WP_REST_Request;
@@ -94,6 +93,7 @@ final class DocumentLocatorController {
 				'rest_base' => $rest_base,
 				'slug'      => $post->post_name,
 				'trait_ids' => $this->trait_ids_for( $post ),
+				'in_tree'   => DocumentPlacement::is_in_tree( (int) $post->ID ),
 			),
 			200
 		);

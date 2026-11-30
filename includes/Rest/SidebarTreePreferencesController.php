@@ -12,7 +12,7 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\PostType\Document;
-use Cortext\Taxonomy\TraitTaxonomy;
+use Cortext\PostType\DocumentPlacement;
 use WP_Error;
 use WP_Post;
 use WP_REST_Request;
@@ -151,19 +151,6 @@ final class SidebarTreePreferencesController {
 		if ( ! current_user_can( 'edit_post', $id ) ) {
 			return false;
 		}
-		return ! $this->has_trait_without_defining_one( $post );
-	}
-
-	private function has_trait_without_defining_one( WP_Post $post ): bool {
-		if ( Document::is_collection_post( $post ) ) {
-			return false;
-		}
-
-		$terms = wp_get_object_terms(
-			$post->ID,
-			TraitTaxonomy::TAXONOMY,
-			array( 'fields' => 'ids' )
-		);
-		return is_array( $terms ) && count( $terms ) > 0;
+		return DocumentPlacement::is_in_tree( $id );
 	}
 }

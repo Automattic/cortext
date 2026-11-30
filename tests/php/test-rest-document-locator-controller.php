@@ -67,6 +67,29 @@ final class Test_Rest_Document_Locator_Controller extends BaseTestCase {
 		$this->assertSame( 'crtxt_documents', $data['rest_base'] );
 		$this->assertSame( 'about-us', $data['slug'] );
 		$this->assertSame( array(), $data['trait_ids'] );
+		$this->assertTrue( $data['in_tree'] );
+	}
+
+	public function test_reports_the_place_apart_from_the_traits(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Books' );
+		$row_id        = $this->create_row_in( array( $collection_id ) );
+		$page_id       = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Reading list',
+			)
+		);
+		wp_set_object_terms( $page_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY );
+
+		$row  = $this->locate( $row_id )->get_data();
+		$page = $this->locate( $page_id )->get_data();
+
+		$this->assertFalse( $row['in_tree'] );
+		$this->assertSame( array( $collection_id ), $row['trait_ids'] );
+		$this->assertTrue( $page['in_tree'] );
+		$this->assertSame( array( $collection_id ), $page['trait_ids'] );
 	}
 
 	public function test_404s_for_unknown_id(): void {

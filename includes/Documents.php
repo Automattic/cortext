@@ -469,11 +469,12 @@ final class Documents {
 		$include_lifecycle_meta = $include_trash_meta || $include_archive_meta;
 
 		if ( ! empty( $opts['include_trait_flags'] ) || $include_lifecycle_meta ) {
-			// Mirror the `cortext_defines_trait` and `crtxt_trait` fields exposed by
-			// `/wp/v2/crtxt_documents`, so callers can tell pages, collections, and
-			// rows apart. Trash and archived listings also use these fields for
-			// cascade details and collection actions.
+			// Mirror the `cortext_defines_trait`, `cortext_in_tree` and `crtxt_trait`
+			// fields exposed by `/wp/v2/crtxt_documents`, so callers can tell pages,
+			// collections, and rows apart. Trash and archived listings also use
+			// these fields for cascade details and collection actions.
 			$document['cortext_defines_trait'] = Document::is_collection_post( $post );
+			$document['cortext_in_tree']       = DocumentPlacement::is_in_tree( (int) $post->ID );
 			$document['crtxt_trait']           = array_values(
 				array_map( 'intval', wp_get_object_terms( $post->ID, TraitTaxonomy::TAXONOMY, array( 'fields' => 'ids' ) ) )
 			);
