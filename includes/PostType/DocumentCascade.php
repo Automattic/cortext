@@ -4,7 +4,8 @@
  *
  * Cascades follow two relationships:
  *   - Children follow their immediate `post_parent`.
- *   - Rows follow the collection whose trait term tags them.
+ *   - Rows follow the collection whose trait term tags them. A page in the
+ *     tree that carries the trait has its own place, so it stays put.
  *
  * Callers provide the statuses, marker keys, and transition callback. This
  * class handles marker lookups and walks descendants.
@@ -208,36 +209,39 @@ final class DocumentCascade {
 	}
 
 	/**
-	 * Finds collection rows in any of the given statuses.
+	 * Finds the documents carrying a collection's trait in any of the given
+	 * statuses.
 	 *
-	 * @param int      $collection_id Collection document ID.
-	 * @param string[] $statuses      Statuses to include.
+	 * @param int      $collection_id     Collection document ID.
+	 * @param string[] $statuses          Statuses to include.
+	 * @param bool     $outside_tree_only Leave out pages in the tree that carry the trait.
 	 * @return int[]
 	 */
-	public function row_ids_for_collection( int $collection_id, array $statuses ): array {
+	public function row_ids_for_collection( int $collection_id, array $statuses, bool $outside_tree_only = false ): array {
 		$term_id = Relations::trait_term_id_for_collection( $collection_id );
 		if ( $term_id < 1 ) {
 			return array();
 		}
 
-		$ids = get_posts(
-			array(
-				'post_type'      => Document::POST_TYPE,
-				'post_status'    => $statuses,
-				'posts_per_page' => -1,
-				'fields'         => 'ids',
-				'no_found_rows'  => true,
-				'tax_query'      => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
-					array(
-						'taxonomy' => TraitTaxonomy::TAXONOMY,
-						'field'    => 'term_id',
-						'terms'    => array( $term_id ),
-					),
+		$args = array(
+			'post_type'      => Document::POST_TYPE,
+			'post_status'    => $statuses,
+			'posts_per_page' => -1,
+			'fields'         => 'ids',
+			'no_found_rows'  => true,
+			'tax_query'      => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				array(
+					'taxonomy' => TraitTaxonomy::TAXONOMY,
+					'field'    => 'term_id',
+					'terms'    => array( $term_id ),
 				),
-			)
+			),
 		);
+		if ( $outside_tree_only ) {
+			$args['meta_query'] = array( DocumentPlacement::outside_tree_meta_clause() ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+		}
 
-		return array_map( 'intval', $ids );
+		return array_map( 'intval', get_posts( $args ) );
 	}
 
 	/**
@@ -341,13 +345,14 @@ final class DocumentCascade {
 	}
 
 	/**
-	 * Finds active rows in a collection.
+	 * Finds active rows in a collection. Pages in the tree that carry its
+	 * trait are left out: they don't follow the collection.
 	 *
 	 * @param int $collection_id Collection document ID.
 	 * @return int[]
 	 */
 	private function active_row_ids( int $collection_id ): array {
-		return $this->row_ids_for_collection( $collection_id, $this->active_statuses );
+		return $this->row_ids_for_collection( $collection_id, $this->active_statuses, true );
 	}
 
 	/**

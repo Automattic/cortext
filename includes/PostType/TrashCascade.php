@@ -6,7 +6,8 @@
  * document model:
  *   - Children of the trashed post via `post_parent` follow it to trash.
  *   - If the trashed post is a collection (has `cortext_fields` meta), its
- *     rows (documents tagged with the collection's trait term) follow too.
+ *     rows (documents outside the page tree that carry its trait term)
+ *     follow too. A page in the tree that carries the trait stays put.
  *
  * A doc that is both nested under a page and a collection of its own gets
  * handled naturally: the parent's trash cascades down via `post_parent`, and
@@ -245,16 +246,18 @@ final class TrashCascade {
 		);
 
 		foreach ( $rows as $row_id ) {
-			// Keep rows that still belong to another collection. This hook runs
-			// before `TraitTaxonomy::sync_term_on_delete` removes the collection's
-			// term, so a shared row still reports both memberships here; deleting
-			// the term later drops only this membership and leaves the document
-			// alive in its other collections. Rows exclusive to this collection
-			// are deleted with it.
+			// Keep pages in the tree and rows that still belong to another
+			// collection. This hook runs before `TraitTaxonomy::sync_term_on_delete`
+			// removes the collection's term, so a shared row still reports both
+			// memberships here; deleting the term later drops only this membership
+			// and leaves the document alive in its other collections. Rows
+			// exclusive to this collection are deleted with it.
 			$other_collection_ids = DocumentCascade::other_memberships( $row_id, $post_id );
-			if ( count( $other_collection_ids ) > 0 ) {
-				// The row survives, so its delete hook will not detach the reverse
-				// pointers belonging exclusively to fields in the deleted collection.
+			$is_in_tree           = DocumentPlacement::is_in_tree( $row_id );
+			if ( $is_in_tree || count( $other_collection_ids ) > 0 ) {
+				// The document survives, so its delete hook will not detach the
+				// reverse pointers belonging exclusively to fields in the deleted
+				// collection.
 				// A field can be shared by schemas, so keep pointers for definitions
 				// the row still owns through another membership.
 				$retained_fields = array();
@@ -276,9 +279,11 @@ final class TrashCascade {
 				// A direct force-delete can remove the row's last live collection
 				// without first running the collection trash cascade. Preserve the
 				// row for its retired memberships, but keep it out of the live set
-				// until one of those collections is restored.
+				// until one of those collections is restored. A page keeps its own
+				// place in the tree.
 				if (
-					in_array( get_post_status( $row_id ), self::ACTIVE_STATUSES, true )
+					! $is_in_tree
+					&& in_array( get_post_status( $row_id ), self::ACTIVE_STATUSES, true )
 					&& ! DocumentCascade::has_other_live_membership( $row_id, $post_id )
 				) {
 					update_post_meta( $row_id, self::COLLECTION_MARKER_META, $post_id );

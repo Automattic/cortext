@@ -726,6 +726,7 @@ final class ArchiveCascade {
 
 	/**
 	 * Returns the parent and the collections that can hold a document back.
+	 * A page in the tree is held back only by its parent.
 	 *
 	 * @param WP_Post $post                  Document to inspect.
 	 * @param int[]   $ignored_container_ids Containers that will become active in the same operation.
@@ -735,6 +736,9 @@ final class ArchiveCascade {
 		$container_ids = array();
 		if ( $post->post_parent > 0 ) {
 			$container_ids[] = (int) $post->post_parent;
+		}
+		if ( DocumentPlacement::is_in_tree( (int) $post->ID ) ) {
+			return $container_ids;
 		}
 
 		return array_merge(
@@ -811,7 +815,7 @@ final class ArchiveCascade {
 				$container_ids,
 				$this->requested_term_trait_ids( $request->get_param( TraitTaxonomy::TAXONOMY ) )
 			);
-		} elseif ( $post instanceof WP_Post ) {
+		} elseif ( $post instanceof WP_Post && ! DocumentPlacement::is_in_tree( (int) $post->ID ) ) {
 			$container_ids = array_merge(
 				$container_ids,
 				$this->blocking_trait_ids( $this->stored_trait_ids( (int) $post->ID ) )
