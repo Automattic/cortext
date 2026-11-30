@@ -1,5 +1,4 @@
 import { store as coreStore } from '@wordpress/core-data';
-import { store as blockEditorStore } from '@wordpress/block-editor';
 import { useDispatch, useRegistry } from '@wordpress/data';
 import { useEffect, useState } from '@wordpress/element';
 import { addFilter } from '@wordpress/hooks';
@@ -12,7 +11,7 @@ import useDocumentTraits from '../../hooks/useDocumentTraits';
 import { useDocumentPropertiesContext } from '../DocumentPropertiesContext';
 import { fetchCortextLinkSuggestions } from '../fetchCortextLinkSuggestions';
 import { getMentionCompletion, getMentionOptionLabel } from './completer';
-import { removeMentionFromBlock } from './removeMention';
+import { revertMentionInBlock, typedTrigger } from './revertMention';
 
 export const TRAIT_COMPLETER_NAME = 'cortext/trait';
 
@@ -70,14 +69,18 @@ function useTraitOptions( search ) {
 				writeDocumentTraits( documentId, ids, invalidateResolution );
 			// A stray Enter can pick an option, and undoing the text keeps the
 			// trait, so every add says what happened and offers its own undo.
-			// The undo, or a failed add, also takes out the link to the
-			// collection, so the text never names a trait the row lacks.
+			// The undo, or a failed add, also puts back what was typed in
+			// place of the link, so the text never names a trait the row
+			// lacks and nothing the user wrote is lost.
 			const apply = ( collection ) => {
-				const clientId = registry
-					.select( blockEditorStore )
-					.getSelectedBlockClientId();
-				const removeLink = () =>
-					removeMentionFromBlock( registry, clientId, collection.id );
+				const { clientId, text } = typedTrigger( registry );
+				const putBackTyped = () =>
+					revertMentionInBlock(
+						registry,
+						clientId,
+						collection.id,
+						text
+					);
 				return write( [ ...currentIds, collection.id ] ).then(
 					() =>
 						createSuccessNotice(
@@ -92,13 +95,15 @@ function useTraitOptions( search ) {
 								actions: undoAction(
 									{ createErrorNotice },
 									() =>
-										write( currentIds ).then( removeLink ),
+										write( currentIds ).then(
+											putBackTyped
+										),
 									NOTICE_ID
 								),
 							}
 						),
 					() => {
-						removeLink();
+						putBackTyped();
 						createErrorNotice(
 							__( "Couldn't add the trait.", 'cortext' ),
 							{ id: NOTICE_ID, type: 'snackbar' }

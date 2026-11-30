@@ -15,10 +15,6 @@ jest.mock( '@wordpress/core-data', () => ( {
 	store: 'core',
 } ) );
 
-jest.mock( '@wordpress/block-editor', () => ( {
-	store: 'core/block-editor',
-} ) );
-
 jest.mock( '@wordpress/notices', () => ( {
 	store: 'core/notices',
 } ) );
@@ -26,9 +22,7 @@ jest.mock( '@wordpress/notices', () => ( {
 const mockInvalidate = jest.fn();
 const mockCreateErrorNotice = jest.fn();
 const mockCreateSuccessNotice = jest.fn();
-const mockRegistry = {
-	select: () => ( { getSelectedBlockClientId: () => 'block-1' } ),
-};
+const mockRegistry = {};
 jest.mock( '@wordpress/data', () => ( {
 	useRegistry: () => mockRegistry,
 	useDispatch: () => ( {
@@ -55,8 +49,9 @@ jest.mock( '../../../src/components/fetchCortextLinkSuggestions', () => ( {
 	fetchCortextLinkSuggestions: jest.fn(),
 } ) );
 
-jest.mock( '../../../src/components/mention/removeMention', () => ( {
-	removeMentionFromBlock: jest.fn(),
+jest.mock( '../../../src/components/mention/revertMention', () => ( {
+	revertMentionInBlock: jest.fn(),
+	typedTrigger: () => ( { clientId: 'block-1', text: '#Bo' } ),
 } ) );
 
 jest.mock( '../../../src/documents/writeTraits', () => ( {
@@ -65,7 +60,7 @@ jest.mock( '../../../src/documents/writeTraits', () => ( {
 
 import { fetchCortextLinkSuggestions } from '../../../src/components/fetchCortextLinkSuggestions';
 import { writeDocumentTraits } from '../../../src/documents/writeTraits';
-import { removeMentionFromBlock } from '../../../src/components/mention/removeMention';
+import { revertMentionInBlock } from '../../../src/components/mention/revertMention';
 import {
 	allowTraitContext,
 	getTraitCompletion,
@@ -94,7 +89,7 @@ beforeEach( () => {
 	writeDocumentTraits.mockResolvedValue( {} );
 	mockCreateErrorNotice.mockReset();
 	mockCreateSuccessNotice.mockReset();
-	removeMentionFromBlock.mockReset();
+	revertMentionInBlock.mockReset();
 } );
 
 describe( 'trait completer', () => {
@@ -164,7 +159,7 @@ describe( 'trait completer', () => {
 		expect( message ).toBe( 'Added to Books.' );
 		expect( notice.type ).toBe( 'snackbar' );
 
-		expect( removeMentionFromBlock ).not.toHaveBeenCalled();
+		expect( revertMentionInBlock ).not.toHaveBeenCalled();
 
 		notice.actions[ 0 ].onClick();
 		expect( writeDocumentTraits ).toHaveBeenLastCalledWith(
@@ -173,10 +168,11 @@ describe( 'trait completer', () => {
 			mockInvalidate
 		);
 		await waitFor( () =>
-			expect( removeMentionFromBlock ).toHaveBeenCalledWith(
+			expect( revertMentionInBlock ).toHaveBeenCalledWith(
 				mockRegistry,
 				'block-1',
-				3
+				3,
+				'#Bo'
 			)
 		);
 	} );
@@ -194,10 +190,11 @@ describe( 'trait completer', () => {
 				expect.objectContaining( { type: 'snackbar' } )
 			)
 		);
-		expect( removeMentionFromBlock ).toHaveBeenCalledWith(
+		expect( revertMentionInBlock ).toHaveBeenCalledWith(
 			mockRegistry,
 			'block-1',
-			3
+			3,
+			'#Bo'
 		);
 	} );
 
