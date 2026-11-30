@@ -1,0 +1,36 @@
+@use "@wordpress/base-styles/colors" as *;
+
+// Shared by the editor and the public page. The avatar comes from
+// `--cortext-mention-avatar`, set by a stylesheet in the editor and inline by
+// the public renderer; without one the circle stays plain gray.
+.cortext-person-mention {
+	display: inline;
+	position: relative;
+	padding: 0 0.18em 0 1.35em;
+	border-radius: 3px;
+	color: inherit;
+	font: inherit;
+	font-weight: 500;
+	line-height: inherit;
+	vertical-align: baseline;
+	white-space: nowrap;
+	box-decoration-break: clone;
+	-webkit-box-decoration-break: clone;
+
+	&::before {
+		content: "";
+		position: absolute;
+		top: 50%;
+		left: 0.18em;
+		width: 1em;
+		height: 1em;
+		border-radius: 50%;
+		background: var(--cortext-mention-avatar, none) center / cover no-repeat, $gray-300;
+		transform: translateY(-50%);
+	}
+
+	&--missing {
+		color: $gray-700;
+		font-weight: inherit;
+	}
+}

@@ -1,0 +1,108 @@
+<?php
+/**
+ * The people a document can mention.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\Mention;
+
+defined( 'ABSPATH' ) || exit;
+
+use Cortext\Admin\Screen;
+use WP_User;
+use WP_User_Query;
+
+/**
+ * Workspace members are the users who can open Cortext. Only the fields a
+ * mention shows leave this class: never the login or the email.
+ */
+final class People {
+
+	public const MEMBER_CAPABILITY = Screen::CAPABILITY;
+
+	private const AVATAR_SIZE = 48;
+
+	// Some members can't read the document, so look at more candidates than
+	// the page needs before filtering.
+	private const CANDIDATE_FACTOR = 4;
+
+	/**
+	 * Members whose name matches `$search` and who can read `$document_id`.
+	 *
+	 * @param string $search      Name fragment; empty lists everyone.
+	 * @param int    $document_id Document the mention goes in.
+	 * @param int    $limit       Most people to return.
+	 * @return array<int,array{id:int,name:string,avatar:string}>
+	 */
+	public function search( string $search, int $document_id, int $limit ): array {
+		$args = array(
+			'capability' => self::MEMBER_CAPABILITY,
+			'number'     => $limit * self::CANDIDATE_FACTOR,
+			'orderby'    => 'display_name',
+			'order'      => 'ASC',
+		);
+
+		$search = trim( $search );
+		if ( '' !== $search ) {
+			$args['search']         = '*' . $search . '*';
+			$args['search_columns'] = array( 'display_name' );
+		}
+
+		$people = array();
+		foreach ( ( new WP_User_Query( $args ) )->get_results() as $user ) {
+			if ( ! $user instanceof WP_User || ! user_can( $user, 'read_post', $document_id ) ) {
+				continue;
+			}
+			$people[] = self::format( $user );
+			if ( count( $people ) >= $limit ) {
+				break;
+			}
+		}
+
+		return $people;
+	}
+
+	/**
+	 * Members with the given ids, in the order asked. Ids that aren't members
+	 * are left out.
+	 *
+	 * @param int[] $ids User ids.
+	 * @return array<int,array{id:int,name:string,avatar:string}>
+	 */
+	public function find( array $ids ): array {
+		cache_users( $ids );
+
+		$people = array();
+		foreach ( $ids as $id ) {
+			$user = get_userdata( $id );
+			if ( $user instanceof WP_User && user_can( $user, self::MEMBER_CAPABILITY ) ) {
+				$people[] = self::format( $user );
+			}
+		}
+		return $people;
+	}
+
+	/**
+	 * The fields a mention shows.
+	 *
+	 * @param WP_User $user User to show.
+	 * @return array{id:int,name:string,avatar:string}
+	 */
+	public static function format( WP_User $user ): array {
+		return array(
+			'id'     => (int) $user->ID,
+			'name'   => (string) $user->display_name,
+			'avatar' => self::avatar_url( (int) $user->ID ),
+		);
+	}
+
+	public static function avatar_url( int $user_id ): string {
+		if ( ! get_option( 'show_avatars' ) ) {
+			return '';
+		}
+		return (string) get_avatar_url( $user_id, array( 'size' => self::AVATAR_SIZE ) );
+	}
+}
