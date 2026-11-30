@@ -73,8 +73,8 @@ export default function useSidebarDnd( {
 		}
 	}, [] );
 
-	// `pages` already lists every non-row document: in the unified model pages
-	// and collections share one post type and one query (`cortext_no_trait`).
+	// `pages` already lists every document in the tree: in the unified model pages
+	// and collections share one post type and one query (`cortext_in_tree`).
 	// The separate collections list is a subset of it, so merging the two would
 	// list every collection twice and corrupt the sibling order math in
 	// `computeDropTarget`.

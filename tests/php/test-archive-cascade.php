@@ -12,6 +12,7 @@ namespace Cortext\Tests;
 use Cortext\Documents;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
 use Cortext\Relations;
@@ -137,6 +138,159 @@ final class Test_Archive_Cascade extends BaseTestCase {
 		$this->assertSame( 'draft', get_post_status( $draft_row ) );
 		$this->assertSame( '', (string) get_post_meta( $published_row, ArchiveCascade::COLLECTION_MARKER_META, true ) );
 		$this->assertSame( '', (string) get_post_meta( $draft_row, ArchiveCascade::COLLECTION_MARKER_META, true ) );
+	}
+
+	public function test_archiving_a_collection_keeps_rows_that_live_in_another_collection(): void {
+		$collection_a = $this->create_collection();
+		$collection_b = $this->create_collection();
+		$shared_row   = $this->create_row( $collection_a, 'private' );
+		$this->add_membership( $shared_row, $collection_b );
+		$exclusive_row = $this->create_row( $collection_b, 'private' );
+
+		$archived = $this->archive_cascade->archive( $collection_b );
+
+		$this->assertEqualsCanonicalizing( array( $collection_b, $exclusive_row ), $archived );
+		$this->assertSame( 'private', get_post_status( $shared_row ) );
+		$this->assertSame( '', (string) get_post_meta( $shared_row, ArchiveCascade::COLLECTION_MARKER_META, true ) );
+		$this->assertEqualsCanonicalizing(
+			array( $collection_a, $collection_b ),
+			( new Documents() )->membership_ids( $shared_row ),
+			'The shared row keeps its archived membership for a later unarchive.'
+		);
+		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $exclusive_row ) );
+	}
+
+	public function test_unarchiving_any_membership_revives_a_shared_row(): void {
+		$collection_a = $this->create_collection();
+		$collection_b = $this->create_collection();
+		$shared_row   = $this->create_row( $collection_a, 'private' );
+		$this->add_membership( $shared_row, $collection_b );
+
+		$this->archive_cascade->archive( $collection_b );
+		$this->archive_cascade->archive( $collection_a );
+		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $shared_row ) );
+		$this->assertSame( (string) $collection_a, (string) get_post_meta( $shared_row, ArchiveCascade::COLLECTION_MARKER_META, true ) );
+
+		$restored = $this->archive_cascade->unarchive( $collection_b );
+
+		$this->assertContains( $shared_row, $restored );
+		$this->assertSame( 'private', get_post_status( $shared_row ) );
+		$this->assertSame( '', (string) get_post_meta( $shared_row, ArchiveCascade::COLLECTION_MARKER_META, true ) );
+	}
+
+	public function test_trashing_a_collection_does_not_treat_an_archived_one_as_a_home(): void {
+		$collection_a = $this->create_collection();
+		$collection_b = $this->create_collection();
+		$shared_row   = $this->create_row( $collection_a, 'private' );
+		$this->add_membership( $shared_row, $collection_b );
+
+		$this->archive_cascade->archive( $collection_b );
+		wp_trash_post( $collection_a );
+
+		$this->assertSame( 'trash', get_post_status( $shared_row ) );
+		$this->assertSame( (string) $collection_a, (string) get_post_meta( $shared_row, TrashCascade::COLLECTION_MARKER_META, true ) );
+	}
+
+	public function test_archived_memberships_hold_a_row_back_only_without_a_live_collection(): void {
+		$collection_a = $this->create_collection();
+		$collection_b = $this->create_collection();
+		$shared_row   = $this->create_row( $collection_a, 'private' );
+		$this->add_membership( $shared_row, $collection_b );
+		$this->archive_cascade->archive( $collection_b );
+
+		$this->assertNull(
+			$this->archive_cascade->container_error_for_document( get_post( $shared_row ) ),
+			'A row that lives in another collection stays writable.'
+		);
+
+		$stranded_row = $this->create_row( $collection_b, 'private' );
+		$error        = $this->archive_cascade->container_error_for_document( get_post( $stranded_row ) );
+		$this->assertInstanceOf( \WP_Error::class, $error );
+		$this->assertSame( 'cortext_document_archived_container', $error->get_error_code() );
+
+		wp_trash_post( $collection_a );
+		$this->assertSame( 'trash', get_post_status( $shared_row ) );
+		$this->assertNull(
+			$this->archive_cascade->container_error_for_documents( array( $shared_row ), array( $collection_a ) ),
+			'Restoring the trashed collection is not blocked by the archived one.'
+		);
+		$this->assertInstanceOf(
+			\WP_Error::class,
+			$this->archive_cascade->container_error_for_documents( array( $shared_row ) ),
+			'Restoring the row alone would leave it with only an archived collection.'
+		);
+	}
+
+	public function test_unarchiving_a_collection_revives_a_shared_row_trashed_with_another(): void {
+		$collection_a = $this->create_collection();
+		$collection_b = $this->create_collection();
+		$shared_row   = $this->create_row( $collection_a, 'private' );
+		$this->add_membership( $shared_row, $collection_b );
+
+		$this->archive_cascade->archive( $collection_b );
+		wp_trash_post( $collection_a );
+		$this->assertSame( 'trash', get_post_status( $shared_row ) );
+
+		$restored = $this->archive_cascade->unarchive( $collection_b );
+
+		$this->assertContains( $shared_row, $restored );
+		$this->assertSame( 'private', get_post_status( $shared_row ) );
+		$this->assertSame( '', (string) get_post_meta( $shared_row, TrashCascade::COLLECTION_MARKER_META, true ) );
+		$this->assertSame( 'trash', get_post_status( $collection_a ) );
+	}
+
+	public function test_restoring_a_trashed_collection_revives_a_shared_row_archived_with_another(): void {
+		$collection_a = $this->create_collection();
+		$collection_b = $this->create_collection();
+		$shared_row   = $this->create_row( $collection_a, 'publish' );
+		$this->add_membership( $shared_row, $collection_b );
+
+		wp_trash_post( $collection_a );
+		$this->archive_cascade->archive( $collection_b );
+		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $shared_row ) );
+		$this->assertContains( $shared_row, ( new TrashCascade() )->restore_candidates_for_root( $collection_a ) );
+
+		wp_untrash_post( $collection_a );
+
+		$this->assertSame( 'publish', get_post_status( $shared_row ) );
+		$this->assertSame( '', (string) get_post_meta( $shared_row, ArchiveCascade::COLLECTION_MARKER_META, true ) );
+		$this->assertSame( '', (string) get_post_meta( $shared_row, ArchiveCascade::STATUS_META, true ) );
+		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $collection_b ) );
+	}
+
+	public function test_unarchiving_a_collection_revives_a_shared_row_archived_and_then_trashed(): void {
+		$collection_a = $this->create_collection();
+		$collection_b = $this->create_collection();
+		$shared_row   = $this->create_row( $collection_a, 'private' );
+		$this->add_membership( $shared_row, $collection_b );
+
+		$this->archive_cascade->archive( $collection_b );
+		$this->archive_cascade->archive( $collection_a );
+		wp_trash_post( $collection_a );
+		$this->assertSame( 'trash', get_post_status( $shared_row ) );
+
+		$this->archive_cascade->unarchive( $collection_b );
+
+		$this->assertSame( 'private', get_post_status( $shared_row ) );
+	}
+
+	public function test_restoring_a_collection_leaves_rows_retired_on_their_own(): void {
+		$collection_a = $this->create_collection();
+		$collection_b = $this->create_collection();
+		$trashed_row  = $this->create_row( $collection_a, 'private' );
+		$archived_row = $this->create_row( $collection_a, 'private' );
+		$this->add_membership( $trashed_row, $collection_b );
+		$this->add_membership( $archived_row, $collection_b );
+		wp_trash_post( $trashed_row );
+		$this->archive_cascade->archive( $archived_row );
+
+		$this->archive_cascade->archive( $collection_b );
+		wp_trash_post( $collection_a );
+		$this->archive_cascade->unarchive( $collection_b );
+		wp_untrash_post( $collection_a );
+
+		$this->assertSame( 'trash', get_post_status( $trashed_row ) );
+		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $archived_row ) );
 	}
 
 	public function test_pre_archived_row_is_not_restored_with_collection(): void {
@@ -294,6 +448,50 @@ final class Test_Archive_Cascade extends BaseTestCase {
 		$this->assertNull( get_post( $active_row ) );
 	}
 
+	public function test_archiving_a_collection_leaves_tree_pages_that_carry_its_trait(): void {
+		$collection_id = $this->create_collection();
+		$row_id        = $this->create_row( $collection_id, 'private' );
+		$page_id       = $this->create_page_with_trait( $collection_id );
+		$child_id      = $this->create_page( array( 'post_parent' => $page_id ) );
+
+		$archived = $this->archive_cascade->archive( $collection_id );
+
+		$this->assertEqualsCanonicalizing( array( $collection_id, $row_id ), $archived );
+		$this->assertSame( 'publish', get_post_status( $page_id ) );
+		$this->assertSame( 'publish', get_post_status( $child_id ) );
+		$this->assertSame( array( $collection_id ), ( new Documents() )->membership_ids( $page_id ), 'The page keeps the trait for a later unarchive.' );
+		$this->assertNull( $this->archive_cascade->container_error_for_document( get_post( $page_id ) ), 'An archived collection does not hold a tree page back.' );
+
+		$this->archive_cascade->unarchive( $collection_id );
+
+		$this->assertSame( 'publish', get_post_status( $page_id ) );
+		$this->assertSame( 'private', get_post_status( $row_id ) );
+	}
+
+	public function test_trashing_a_collection_leaves_tree_pages_that_carry_its_trait(): void {
+		$collection_id = $this->create_collection();
+		$row_id        = $this->create_row( $collection_id, 'private' );
+		$page_id       = $this->create_page_with_trait( $collection_id );
+
+		wp_trash_post( $collection_id );
+
+		$this->assertSame( 'trash', get_post_status( $row_id ) );
+		$this->assertSame( 'publish', get_post_status( $page_id ) );
+		$this->assertSame( '', (string) get_post_meta( $page_id, TrashCascade::COLLECTION_MARKER_META, true ) );
+	}
+
+	public function test_force_deleting_a_collection_keeps_tree_pages_that_carry_its_trait(): void {
+		$collection_id = $this->create_collection();
+		$row_id        = $this->create_row( $collection_id, 'private' );
+		$page_id       = $this->create_page_with_trait( $collection_id );
+
+		wp_delete_post( $collection_id, true );
+
+		$this->assertNull( get_post( $row_id ) );
+		$this->assertSame( 'publish', get_post_status( $page_id ) );
+		$this->assertSame( array(), ( new Documents() )->membership_ids( $page_id ) );
+	}
+
 	public function test_relation_can_target_an_archived_row(): void {
 		$source_collection = $this->create_collection();
 		$target_collection = $this->create_collection();
@@ -329,6 +527,12 @@ final class Test_Archive_Cascade extends BaseTestCase {
 		$this->assertIsInt( $id );
 		$this->assertGreaterThan( 0, $id );
 		return (int) $id;
+	}
+
+	private function create_page_with_trait( int $collection_id ): int {
+		$page_id = $this->create_page();
+		wp_set_object_terms( $page_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY, false );
+		return $page_id;
 	}
 
 	private function create_collection(): int {
@@ -368,8 +572,15 @@ final class Test_Archive_Cascade extends BaseTestCase {
 		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
 		$this->assertGreaterThan( 0, $term_id );
 		wp_set_object_terms( $row_id, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
+		DocumentPlacement::place_outside_tree( $row_id );
 
 		return $row_id;
+	}
+
+	private function add_membership( int $row_id, int $collection_id ): void {
+		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
+		$this->assertGreaterThan( 0, $term_id );
+		wp_set_object_terms( $row_id, array( $term_id ), TraitTaxonomy::TAXONOMY, true );
 	}
 
 	private function create_relation_field( int $collection_id, int $target_collection_id ): int {

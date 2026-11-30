@@ -108,19 +108,15 @@ final class FieldValueStore {
 			return '';
 		}
 
+		if ( 'datetime' === $field_type ) {
+			return DateTimeValue::normalize( $text ) ?? sanitize_text_field( $text );
+		}
+
 		if ( preg_match( '/^(\d{4}-\d{2}-\d{2})/', $text, $matches ) ) {
-			if ( 'date' === $field_type ) {
-				return $matches[1];
-			}
-			$timestamp = strtotime( $text );
-			return false === $timestamp ? sanitize_text_field( $text ) : gmdate( DATE_RFC3339, $timestamp );
+			return $matches[1];
 		}
 
 		$timestamp = strtotime( $text );
-		if ( false === $timestamp ) {
-			return sanitize_text_field( $text );
-		}
-
-		return 'date' === $field_type ? gmdate( 'Y-m-d', $timestamp ) : gmdate( DATE_RFC3339, $timestamp );
+		return false === $timestamp ? sanitize_text_field( $text ) : gmdate( 'Y-m-d', $timestamp );
 	}
 }

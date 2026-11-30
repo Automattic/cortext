@@ -49,7 +49,11 @@ function useHistoryNavigationState( history ) {
 // while sharing chrome with the workspace shell.
 export const TopBarActionsFill = Fill;
 
-export default function WorkspaceTopBar( { history, paintedDocumentId } ) {
+export default function WorkspaceTopBar( {
+	history,
+	paintedDocumentId,
+	paintedOpenedFromCollectionId,
+} ) {
 	const { canGoBack, canGoForward } = useHistoryNavigationState( history );
 
 	const goBack = useCallback( () => {
@@ -81,7 +85,10 @@ export default function WorkspaceTopBar( { history, paintedDocumentId } ) {
 						onClick={ goForward }
 					/>
 				</div>
-				<Breadcrumbs paintedDocumentId={ paintedDocumentId } />
+				<Breadcrumbs
+					paintedDocumentId={ paintedDocumentId }
+					openedFromCollectionId={ paintedOpenedFromCollectionId }
+				/>
 			</div>
 			<div className="cortext-topbar__actions">
 				<Slot bubblesVirtually />

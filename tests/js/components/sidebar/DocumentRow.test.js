@@ -38,11 +38,9 @@ jest.mock( '../../../../src/documents', () => {
 			trash: mockTrash,
 		} ),
 		useDocumentRecord: ( record ) => {
-			const definesTrait = record?.cortext_defines_trait === true;
-			const hasTrait =
-				Array.isArray( record?.crtxt_trait ) &&
-				record.crtxt_trait.length > 0;
-			const isRow = hasTrait && ! definesTrait;
+			const { documentFeatures } = jest.requireActual(
+				'../../../../src/documents/capabilities'
+			);
 			return {
 				title:
 					record?.title?.rendered?.trim() ||
@@ -51,11 +49,7 @@ jest.mock( '../../../../src/documents', () => {
 				icon: ReactLib.createElement( 'span', {
 					'data-testid': 'mock-icon',
 				} ),
-				features: {
-					hierarchy: ! isRow,
-					canCreateChild: ! isRow && ! definesTrait,
-					hasOwnIcon: ! isRow,
-				},
+				features: documentFeatures( record ),
 			};
 		},
 	};
@@ -78,6 +72,7 @@ function makeRow( overrides = {} ) {
 		id: 7,
 		type: 'crtxt_document',
 		crtxt_trait: [ 12 ],
+		cortext_in_tree: false,
 		title: { rendered: 'Books', raw: 'Books' },
 		...overrides,
 	};
@@ -258,6 +253,18 @@ describe( 'DocumentRow (hierarchical mode)', () => {
 
 	it( 'renders an add-child button', () => {
 		const { props } = renderRow();
+		fireEvent.click(
+			screen.getByRole( 'button', {
+				name: 'Add a document inside Hello',
+			} )
+		);
+		expect( props.onCreateChild ).toHaveBeenCalledWith( 1 );
+	} );
+
+	it( 'keeps the add-child button for a page that carries a trait', () => {
+		const { props } = renderRow( {
+			record: makePage( { crtxt_trait: [ 12 ], cortext_in_tree: true } ),
+		} );
 		fireEvent.click(
 			screen.getByRole( 'button', {
 				name: 'Add a document inside Hello',

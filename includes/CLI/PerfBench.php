@@ -15,6 +15,8 @@ use Cortext\FieldValues\FieldValueIndex;
 use Cortext\FieldValues\FieldValueReadQuery;
 use Cortext\FieldValues\FieldValueStore;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Relations;
 use Cortext\Rest\RowsFilterQuery;
@@ -1951,7 +1953,7 @@ final class PerfBench {
 				'post_author'           => $author_id,
 				'post_date'             => $now,
 				'post_date_gmt'         => $now_gmt,
-				'post_content'          => '',
+				'post_content'          => DocumentIdentity::with_properties_block( '' ),
 				'post_title'            => $title,
 				'post_excerpt'          => '',
 				'post_status'           => 'private',
@@ -1980,6 +1982,7 @@ final class PerfBench {
 		$row_id = (int) $wpdb->insert_id;
 		if ( $trait_term_id > 0 ) {
 			wp_set_object_terms( $row_id, array( $trait_term_id ), TraitTaxonomy::TAXONOMY );
+			DocumentPlacement::place_outside_tree( $row_id );
 		}
 		foreach ( $meta as $key => $value ) {
 			$values = is_array( $value ) ? $value : array( $value );

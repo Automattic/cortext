@@ -3,6 +3,7 @@ import { isValidElement, renderToString } from '@wordpress/element';
 import * as icons from '@wordpress/icons';
 import { Icon } from '@wordpress/icons';
 
+import { isInTree } from '../../documents/capabilities';
 import { CORTEXT_GLYPHS } from '../cortextIcons';
 import { ICON_COLOR_BY_NAME } from '../iconColors';
 import { MENTION_ATTRIBUTE } from './constants';
@@ -98,7 +99,7 @@ export function mentionIconForRecord( record ) {
 	if ( record?.cortext_defines_trait === true ) {
 		return COLLECTION_ICON;
 	}
-	if ( Array.isArray( record?.crtxt_trait ) && record.crtxt_trait.length ) {
+	if ( ! isInTree( record ) ) {
 		return ROW_ICON;
 	}
 	return '';
@@ -240,7 +241,7 @@ function fetchMentionTargetIcon( id ) {
 	// Cache icon lookups for this session. A mention keeps the icon found on
 	// first hydration; failed requests are dropped so a later mutation can retry.
 	const promise = apiFetch( {
-		path: `/wp/v2/crtxt_documents/${ id }?context=edit&_fields=id,meta,cortext_defines_trait,crtxt_trait`,
+		path: `/wp/v2/crtxt_documents/${ id }?context=edit&_fields=id,meta,cortext_defines_trait,cortext_in_tree`,
 	} )
 		.then( async ( record ) => {
 			const icon = mentionIconForRecord( record );

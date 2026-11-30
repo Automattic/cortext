@@ -11,6 +11,7 @@ namespace Cortext\Tests;
 
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Rest\DocumentMetaFields;
 use Cortext\Rest\DocumentsPostsController;
@@ -215,6 +216,21 @@ final class Test_Document_Meta_Fields extends BaseTestCase {
 		$this->assertSame( array(), get_post_meta( $this->ids['row_a'], 'field-' . $this->ids['a_text'], false ) );
 	}
 
+	public function test_datetimes_are_stored_as_utc_moments(): void {
+		update_option( 'timezone_string', 'Europe/Madrid' );
+		$key = 'field-' . $this->ids['a_datetime'];
+
+		$picked = $this->put( $this->ids['row_a'], array( $key => '2026-06-02T11:00:00' ) );
+		$text   = $this->put( $this->ids['row_a_empty'], array( $key => 'sometime <b>soon</b>' ) );
+		delete_option( 'timezone_string' );
+
+		$this->assertSame( 200, $picked->get_status() );
+		$this->assertSame( '2026-06-02T09:00:00+00:00', $picked->get_data()['meta'][ $key ] );
+		$this->assertSame( '2026-06-02T09:00:00+00:00', get_post_meta( $this->ids['row_a'], $key, true ) );
+		$this->assertSame( 'sometime soon', get_post_meta( $this->ids['row_a_empty'], $key, true ) );
+		$this->assertSame( 200, $text->get_status() );
+	}
+
 	public function test_multiselect_values_are_replaced_and_cleared(): void {
 		$key = 'field-' . $this->ids['a_multi'];
 
@@ -338,7 +354,7 @@ final class Test_Document_Meta_Fields extends BaseTestCase {
 		add_post_meta( $ids['collection_b'], 'cortext_fields', (string) $ids['b_text'] );
 
 		$ids['collection_a'] = $this->create_document( 'Collection A' );
-		foreach ( array( 'text', 'number', 'checkbox', 'multiselect', 'relation', 'rollup', 'formula' ) as $type ) {
+		foreach ( array( 'text', 'number', 'checkbox', 'datetime', 'multiselect', 'relation', 'rollup', 'formula' ) as $type ) {
 			$key         = 'a_' . ( 'multiselect' === $type ? 'multi' : $type );
 			$ids[ $key ] = $this->create_field( $type );
 			add_post_meta( $ids['collection_a'], 'cortext_fields', (string) $ids[ $key ] );
@@ -383,6 +399,7 @@ final class Test_Document_Meta_Fields extends BaseTestCase {
 	private function create_row( int $collection_id, string $title ): int {
 		$id = $this->create_document( $title );
 		wp_set_object_terms( $id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY );
+		DocumentPlacement::place_outside_tree( $id );
 		return $id;
 	}
 

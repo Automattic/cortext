@@ -14,11 +14,13 @@ use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Plugin;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\PostType\Template as TemplatePostType;
 use Cortext\Relations;
 use Cortext\Rest\TemplatesController;
 use Cortext\Runtime\Experiments;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use Cortext\Templates;
 use WorDBless\BaseTestCase;
@@ -468,6 +470,29 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 
 		$this->assertSame( 201, $row->get_status(), wp_json_encode( $row->get_data() ) );
 		$this->assertSame( array( 'frontend' ), get_post_meta( (int) $row->get_data()['document']['id'], $key, false ) );
+	}
+
+	public function test_row_from_template_stays_out_of_the_tree_and_joins_parent_collections(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$people_id  = $this->create_collection( 'People' );
+		$authors_id = $this->create_collection( 'Authors' );
+		TraitHierarchy::set_parents( $authors_id, array( $people_id ) );
+		$template_id = $this->create_template(
+			array(
+				'kind'          => Templates::KIND_ROW,
+				'collection_id' => $authors_id,
+				'title'         => 'Author starter',
+			)
+		);
+
+		$row = $this->request( 'POST', '/cortext/v1/templates/' . $template_id . '/instantiate' );
+
+		$this->assertSame( 201, $row->get_status(), wp_json_encode( $row->get_data() ) );
+		$row_id = (int) $row->get_data()['document']['id'];
+		$this->assertFalse( DocumentPlacement::is_in_tree( $row_id ) );
+		foreach ( array( $authors_id, $people_id ) as $collection_id ) {
+			$this->assertTrue( has_term( TraitTaxonomy::term_id_for_trait( $collection_id ), TraitTaxonomy::TAXONOMY, $row_id ) );
+		}
 	}
 
 	public function test_rejects_row_template_defaults_for_fields_outside_collection(): void {

@@ -32,7 +32,7 @@ const ENDPOINTS = [
 	},
 	{
 		name: 'pages_list',
-		path: '/wp-json/wp/v2/crtxt_documents/?context=edit&per_page=10&status[]=draft&status[]=private&status[]=publish&cortext_no_trait=1&cortext_no_collections=1',
+		path: '/wp-json/wp/v2/crtxt_documents/?context=edit&per_page=10&status[]=draft&status[]=private&status[]=publish&cortext_in_tree=1&cortext_no_collections=1',
 	},
 	{
 		name: 'collections_list',

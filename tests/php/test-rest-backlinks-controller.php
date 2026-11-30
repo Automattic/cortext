@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Rest\BacklinksController;
 use Cortext\Taxonomy\MentionTaxonomy;
@@ -166,6 +167,7 @@ final class Test_Rest_Backlinks_Controller extends BaseTestCase {
 		$row     = $this->create_document( $title, $content );
 		$term_id = TraitTaxonomy::term_id_for_trait( $collection );
 		wp_set_object_terms( $row, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
+		DocumentPlacement::place_outside_tree( $row );
 		return $row;
 	}
 

@@ -5,6 +5,7 @@ import {
 	SETTINGS_IMPORT_URI,
 	SETTINGS_PUBLISHED_URI,
 	SETTINGS_URI,
+	TRAITS_URI,
 	isArchivedUri,
 	isTrashUri,
 	parseIdFromUri,
@@ -18,6 +19,9 @@ export function parseTarget( splat, options = {} ) {
 	}
 	if ( splat === IMPORT_URI ) {
 		return { kind: 'redirect', to: SETTINGS_IMPORT_URI, tail: '' };
+	}
+	if ( splat === TRAITS_URI ) {
+		return { kind: 'traits', tail: '' };
 	}
 	if ( splat === SETTINGS_URI ) {
 		return { kind: 'redirect', to: SETTINGS_IMPORT_URI, tail: '' };
@@ -87,6 +91,8 @@ export function reducer( state, action ) {
 				active = { kind: 'empty' };
 			} else if ( target.kind === 'published' ) {
 				active = { kind: 'published' };
+			} else if ( target.kind === 'traits' ) {
+				active = { kind: 'traits' };
 			} else if ( target.kind === 'experiments' ) {
 				active = { kind: 'experiments' };
 			} else if ( target.kind === 'import' ) {
@@ -162,6 +168,8 @@ export function init( target ) {
 		active = { kind: 'empty' };
 	} else if ( target.kind === 'published' ) {
 		active = { kind: 'published' };
+	} else if ( target.kind === 'traits' ) {
+		active = { kind: 'traits' };
 	} else if ( target.kind === 'experiments' ) {
 		active = { kind: 'experiments' };
 	} else if ( target.kind === 'import' ) {

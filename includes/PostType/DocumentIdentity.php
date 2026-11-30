@@ -2,8 +2,7 @@
 /**
  * Per-document icon (emoji or uploaded image) for any post type that opts into
  * the `cortext-document` capability, plus the server-seeded header blocks:
- * the locked title on create and the row properties block before a row
- * becomes read-only.
+ * every document is created with the locked title and properties blocks.
  *
  * `Document::register_post_type()` calls `register_for_post_type()` right after
  * `register_post_type()` so the `crtxt_document` type opts in. The helper stays
@@ -19,9 +18,9 @@ namespace Cortext\PostType;
 
 defined( 'ABSPATH' ) || exit;
 
-use Cortext\Documents;
+use Cortext\Editor\DocumentCoverBlock;
+use Cortext\Editor\DocumentIconBlock;
 use Cortext\Editor\DocumentPropertiesBlock;
-use WP_Post;
 
 final class DocumentIdentity {
 
@@ -47,13 +46,11 @@ final class DocumentIdentity {
 	public const META_KEY = 'cortext_document_icon';
 
 	public function register(): void {
-		// Add the locked title block on create so the first editor render
-		// already has it.
+		// Add the locked title and properties blocks on create so the first
+		// editor render already has them. Every document carries the
+		// properties block, so joining or leaving a collection never has to
+		// rewrite the content; outside a collection it renders nothing.
 		add_filter( 'wp_insert_post_data', array( $this, 'prepend_header_blocks' ), 10, 2 );
-		// The editor adds the properties block when a row is first opened,
-		// but not while it is read-only. Add it when the row becomes read-only
-		// so its field values still show.
-		add_filter( 'wp_insert_post_data', array( $this, 'add_properties_block_before_read_only' ), 10, 2 );
 	}
 
 	/**
@@ -84,13 +81,10 @@ final class DocumentIdentity {
 
 	/**
 	 * Returns the canonical locked title block markup that should sit
-	 * at the top of every cortext document. Used by the seeder for direct
-	 * inserts and by the wp_insert_post_data filter below.
-	 *
-	 * Note: prepending `core/post-title` to `post_content` makes the
-	 * public template render the title twice (the_title + the block's
-	 * own resolution of `post_title`). See tech-debt.md#td-public-title-double-render for the
-	 * architectural fix that drops the block from content entirely.
+	 * at the top of every cortext document. `with_identity_blocks` and
+	 * `with_properties_block` add it to content that has no title. The
+	 * public template prints no title of its own, so this block is the one
+	 * that renders it there.
 	 */
 	public static function header_blocks_markup(): string {
 		$attrs = array(
@@ -117,9 +111,30 @@ final class DocumentIdentity {
 	 * right after the title on rows.
 	 */
 	public static function properties_block_markup(): string {
+		return self::locked_block_markup( DocumentPropertiesBlock::BLOCK_NAME );
+	}
+
+	/**
+	 * Returns the locked `cortext/document-icon` block markup that sits right
+	 * before the title, as the editor saves it.
+	 */
+	public static function icon_block_markup(): string {
+		return self::locked_block_markup( DocumentIconBlock::BLOCK_NAME );
+	}
+
+	/**
+	 * Returns the locked `cortext/document-cover` block markup that opens the
+	 * content, as the editor saves it. `align` stays out because `full` is
+	 * its default.
+	 */
+	public static function cover_block_markup(): string {
+		return self::locked_block_markup( DocumentCoverBlock::BLOCK_NAME );
+	}
+
+	private static function locked_block_markup( string $block_name ): string {
 		return serialize_block(
 			array(
-				'blockName'    => DocumentPropertiesBlock::BLOCK_NAME,
+				'blockName'    => $block_name,
 				'attrs'        => array( 'lock' => self::HEADER_LOCK ),
 				'innerBlocks'  => array(),
 				'innerHTML'    => '',
@@ -129,76 +144,81 @@ final class DocumentIdentity {
 	}
 
 	/**
-	 * Adds the properties block to a row as it moves into Trash or Archived.
+	 * Adds the icon and cover blocks a document with that meta needs, in the
+	 * editor's order: cover, icon, title, properties. Also adds the title and
+	 * properties blocks when missing. Blocks already present stay where they
+	 * are and the rest of the content keeps every byte. Writers that set the
+	 * icon or cover meta without the editor open build content with this, so
+	 * read-only and public views show them.
 	 *
-	 * The editor skips header repair on trashed and locked documents, so a row
-	 * that was never opened would otherwise show no field values there. The block goes
-	 * right after the title, leaving the rest of the content as stored; a row
-	 * without a title gets both.
-	 *
-	 * @param array $data    Slashed post data about to be saved.
-	 * @param array $postarr Original input passed to wp_insert_post.
+	 * @param string $content Unslashed post content.
+	 * @param bool   $icon    Whether the document has an icon.
+	 * @param bool   $cover   Whether the document has a cover.
 	 */
-	public function add_properties_block_before_read_only( array $data, array $postarr ): array {
-		$read_only = array( Documents::STATUS_TRASH, Documents::STATUS_ARCHIVED );
-		$post_id   = (int) ( $postarr['ID'] ?? 0 );
-		if ( $post_id < 1 || ! in_array( $data['post_status'] ?? '', $read_only, true ) ) {
-			return $data;
+	public static function with_identity_blocks( string $content, bool $icon, bool $cover ): string {
+		$content = self::with_properties_block( $content );
+		if ( null === self::title_block_bounds( $content ) ) {
+			$content = self::header_blocks_markup() . $content;
 		}
-
-		$post = get_post( $post_id );
-		if (
-			! $post instanceof WP_Post
-			|| in_array( $post->post_status, $read_only, true )
-			|| Documents::KIND_ROW !== Documents::kind_for_document( $post )
-		) {
-			return $data;
+		if ( $icon && ! has_block( DocumentIconBlock::BLOCK_NAME, $content ) ) {
+			$title_start = self::title_block_bounds( $content )[0];
+			$content     = substr( $content, 0, $title_start ) . self::icon_block_markup() . substr( $content, $title_start );
 		}
-
-		$content = wp_unslash( (string) ( $data['post_content'] ?? '' ) );
-		if ( has_block( DocumentPropertiesBlock::BLOCK_NAME, $content ) ) {
-			return $data;
+		if ( $cover && ! has_block( DocumentCoverBlock::BLOCK_NAME, $content ) ) {
+			$content = self::cover_block_markup() . $content;
 		}
-
-		$title_end = self::title_block_end( $content );
-		if ( null === $title_end ) {
-			$content = self::header_blocks_markup() . self::properties_block_markup() . $content;
-		} else {
-			$content = substr( $content, 0, $title_end ) . self::properties_block_markup() . substr( $content, $title_end );
-		}
-
-		$data['post_content'] = wp_slash( $content );
-
-		return $data;
+		return $content;
 	}
 
 	/**
-	 * Byte offset right after the first `core/post-title` block in serialized
-	 * content, or null when there is none. Splicing at this offset leaves the
-	 * rest of the content byte for byte as stored.
+	 * Adds the properties block right after the title, leaving the rest of the
+	 * content as stored. Content without a title gets both. Writers that skip
+	 * `wp_insert_post` or replace a document's content build it with this.
+	 *
+	 * @param string $content Unslashed post content.
+	 */
+	public static function with_properties_block( string $content ): string {
+		if ( has_block( DocumentPropertiesBlock::BLOCK_NAME, $content ) ) {
+			return $content;
+		}
+		$title = self::title_block_bounds( $content );
+		if ( null === $title ) {
+			return self::header_blocks_markup() . self::properties_block_markup() . $content;
+		}
+		$title_end = $title[1];
+		return substr( $content, 0, $title_end ) . self::properties_block_markup() . substr( $content, $title_end );
+	}
+
+	/**
+	 * Byte offsets where the first `core/post-title` block in serialized
+	 * content starts and ends, or null when there is none. Splicing at these
+	 * offsets leaves the rest of the content byte for byte as stored.
 	 *
 	 * The serializer escapes `--` inside block attributes, so the first `-->`
 	 * after the opener always closes the block comment.
 	 *
 	 * @param string $content Unslashed post content.
+	 * @return array{0:int,1:int}|null Start and end offsets.
 	 */
-	private static function title_block_end( string $content ): ?int {
+	private static function title_block_bounds( string $content ): ?array {
 		if ( ! preg_match( '#<!--\s+wp:(?:core/)?post-title(?=[\s/]).*?(/)?-->#s', $content, $opener, PREG_OFFSET_CAPTURE ) ) {
 			return null;
 		}
-		$opener_end = $opener[0][1] + strlen( $opener[0][0] );
+		$opener_start = $opener[0][1];
+		$opener_end   = $opener_start + strlen( $opener[0][0] );
 		if ( ! empty( $opener[1][0] ) ) {
-			return $opener_end;
+			return array( $opener_start, $opener_end );
 		}
 		if ( ! preg_match( '#<!--\s+/wp:(?:core/)?post-title\s+-->#', $content, $closer, PREG_OFFSET_CAPTURE, $opener_end ) ) {
 			return null;
 		}
-		return $closer[0][1] + strlen( $closer[0][0] );
+		return array( $opener_start, $closer[0][1] + strlen( $closer[0][0] ) );
 	}
 
 	/**
-	 * Adds the locked title block to new Cortext documents unless the content
-	 * already has one. Updates return unchanged.
+	 * Adds the locked title and properties blocks to new Cortext documents,
+	 * keeping whichever of them the content already has. Updates return
+	 * unchanged.
 	 *
 	 * @param array $data    Slashed post data about to be inserted.
 	 * @param array $postarr Original input passed to wp_insert_post.
@@ -209,22 +229,16 @@ final class DocumentIdentity {
 			return $data;
 		}
 
-		// Only prepend the title on create; updates always carry an `ID`.
+		// Only seed on create; updates always carry an `ID`.
 		if ( ! empty( $postarr['ID'] ) ) {
 			return $data;
 		}
 
-		$content = (string) ( $data['post_content'] ?? '' );
-		// Already has the title marker? Leave it alone; the seeder
-		// may have added it first, and other paths might too.
-		if (
-			str_contains( $content, '<!-- wp:post-title' ) ||
-			str_contains( $content, '<!-- wp:core/post-title' )
-		) {
-			return $data;
+		$content = wp_unslash( (string) ( $data['post_content'] ?? '' ) );
+		$next    = self::with_identity_blocks( $content, false, false );
+		if ( $next !== $content ) {
+			$data['post_content'] = wp_slash( $next );
 		}
-
-		$data['post_content'] = wp_slash( self::header_blocks_markup() ) . $content;
 
 		return $data;
 	}

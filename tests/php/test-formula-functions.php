@@ -124,6 +124,47 @@ final class Test_Formula_Functions extends BaseTestCase {
 		$this->assertSame( 'false', $result['value'] );
 	}
 
+	public function test_now_compares_with_a_datetime_on_the_site_clock(): void {
+		update_option( 'timezone_string', 'Europe/Madrid' );
+		$field_id  = 9001;
+		$row       = get_post(
+			wp_insert_post(
+				array(
+					'post_type'   => 'post',
+					'post_status' => 'private',
+					'post_title'  => 'Formula row',
+				)
+			)
+		);
+		$evaluator = new Evaluator();
+		$ast       = array(
+			'node'     => 'binary',
+			'operator' => '>',
+			'type'     => 'checkbox',
+			'left'     => array(
+				'node' => 'call',
+				'name' => 'now',
+				'type' => 'datetime',
+				'args' => array(),
+			),
+			'right'    => array(
+				'node'     => 'prop',
+				'field_id' => $field_id,
+				'type'     => 'datetime',
+			),
+		);
+
+		// Times the date picker sends: no offset, on the site's clock.
+		update_post_meta( $row->ID, "field-{$field_id}", wp_date( 'Y-m-d\TH:i:s', time() - 30 * MINUTE_IN_SECONDS ) );
+		$past = $evaluator->evaluate( $ast, $row );
+		update_post_meta( $row->ID, "field-{$field_id}", wp_date( 'Y-m-d\TH:i:s', time() + 30 * MINUTE_IN_SECONDS ) );
+		$future = $evaluator->evaluate( $ast, $row );
+		delete_option( 'timezone_string' );
+
+		$this->assertTrue( $past['value'] );
+		$this->assertFalse( $future['value'] );
+	}
+
 	public function test_if_only_evaluates_selected_branch(): void {
 		$row = get_post(
 			wp_insert_post(

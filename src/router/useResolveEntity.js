@@ -1,15 +1,16 @@
-import { useState, useEffect } from '@wordpress/element';
+import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import apiFetch from '@wordpress/api-fetch';
+import { useDocumentLocatorInvalidation } from '../hooks/documentLocatorInvalidation';
 
 // Resolves a document URI like `<slug>-<id>` or bare `<id>` to a post entity.
 // Only the trailing id is authoritative; the slug is cosmetic, so renames
 // don't break existing links and fresh drafts stay addressable as a bare id.
 //
 // Two REST round trips:
-//   1. `/cortext/v1/documents/<id>` returns the post type, rest_base, and
-//      trait ids the document belongs to. A non-empty `trait_ids` means the
-//      document is a row of those collections. Returned as a list so future
-//      multi-trait UX can use the whole set; single-trait callers read `[0]`.
+//   1. `/cortext/v1/documents/<id>` returns the post type, rest_base, the
+//      collections the document belongs to (`trait_ids`) and whether it
+//      lives in the page tree (`in_tree`). A row lives only in its
+//      collections; a page keeps its place in the tree with or without them.
 //   2. `/wp/v2/<rest_base>/<id>` returns the record (slug, parent, meta).
 
 // Pulls the trailing `<digits>`, optionally preceded by `-`, out of a URI.
@@ -29,25 +30,50 @@ function normalizeTraitIds( raw ) {
 
 export function useResolveDocument( uri ) {
 	const id = parseIdFromUri( uri );
+	const [ locatorRevision, setLocatorRevision ] = useState( 0 );
+	const requestIdRef = useRef( 0 );
 	const [ state, setState ] = useState( {
 		entity: null,
 		traitIds: [],
+		inTree: true,
 		isResolving: true,
 		notFound: false,
 		id,
 	} );
+	const invalidateLocator = useCallback(
+		( { traitIds } ) => {
+			// Mark the current request stale synchronously. Waiting for the next
+			// effect cleanup leaves a small window where an older locator response
+			// could overwrite the memberships returned by the successful PUT.
+			requestIdRef.current += 1;
+			if ( Array.isArray( traitIds ) ) {
+				setState( ( current ) =>
+					current.id === id
+						? { ...current, traitIds, isResolving: true }
+						: current
+				);
+			}
+			setLocatorRevision( ( current ) => current + 1 );
+		},
+		[ id ]
+	);
+	useDocumentLocatorInvalidation( id, invalidateLocator );
 
 	// Once `id` is real, this collapses to the id so canonicalization rewrites
 	// (`/42` → `/about-us-42`) don't re-fetch. When `id` is null, distinct
 	// unparseable URIs each get their own key so empty → malformed (and
 	// malformed-A → malformed-B) re-run the effect and flip notFound.
-	const fetchKey = id !== null ? `id:${ id }` : `uri:${ uri ?? '' }`;
+	const fetchKey =
+		id !== null
+			? `id:${ id }:locator:${ locatorRevision }`
+			: `uri:${ uri ?? '' }`;
 
 	useEffect( () => {
 		if ( ! id ) {
 			setState( {
 				entity: null,
 				traitIds: [],
+				inTree: true,
 				isResolving: false,
 				notFound: Boolean( uri ),
 				id: null,
@@ -56,67 +82,70 @@ export function useResolveDocument( uri ) {
 		}
 
 		let cancelled = false;
-		setState( {
-			entity: null,
-			traitIds: [],
-			isResolving: true,
-			notFound: false,
-			id,
-		} );
+		const requestId = ++requestIdRef.current;
+		const isCurrentRequest = () =>
+			! cancelled && requestId === requestIdRef.current;
+		const finishFailedResolution = () => {
+			if ( ! isCurrentRequest() ) {
+				return;
+			}
+			setState( ( current ) =>
+				current.id === id && current.entity
+					? { ...current, isResolving: false, notFound: false }
+					: {
+							entity: null,
+							traitIds: [],
+							inTree: true,
+							isResolving: false,
+							notFound: true,
+							id,
+					  }
+			);
+		};
+		setState( ( current ) =>
+			current.id === id && current.entity
+				? { ...current, isResolving: true, notFound: false }
+				: {
+						entity: null,
+						traitIds: [],
+						inTree: true,
+						isResolving: true,
+						notFound: false,
+						id,
+				  }
+		);
 
 		apiFetch( { path: `/cortext/v1/documents/${ id }` } )
 			.then( async ( locator ) => {
-				if ( cancelled ) {
+				if ( ! isCurrentRequest() ) {
 					return;
 				}
 				const restBase = locator?.rest_base ?? locator?.type;
 				if ( ! restBase ) {
-					setState( {
-						entity: null,
-						traitIds: [],
-						isResolving: false,
-						notFound: true,
-						id,
-					} );
+					finishFailedResolution();
 					return;
 				}
 				const traitIds = normalizeTraitIds( locator?.trait_ids );
+				const inTree = locator?.in_tree !== false;
 				try {
 					const entity = await apiFetch( {
 						path: `/wp/v2/${ restBase }/${ id }?context=edit&_fields=id,slug,parent,type,created_at,created_by,modified_at,modified_by,cortext_hydrated_meta`,
 					} );
-					if ( ! cancelled ) {
+					if ( isCurrentRequest() ) {
 						setState( {
 							entity,
 							traitIds,
+							inTree,
 							isResolving: false,
 							notFound: false,
 							id,
 						} );
 					}
 				} catch {
-					if ( ! cancelled ) {
-						setState( {
-							entity: null,
-							traitIds: [],
-							isResolving: false,
-							notFound: true,
-							id,
-						} );
-					}
+					finishFailedResolution();
 				}
 			} )
-			.catch( () => {
-				if ( ! cancelled ) {
-					setState( {
-						entity: null,
-						traitIds: [],
-						isResolving: false,
-						notFound: true,
-						id,
-					} );
-				}
-			} );
+			.catch( finishFailedResolution );
 
 		return () => {
 			cancelled = true;
@@ -144,6 +173,7 @@ export const PUBLISHED_DOCUMENTS_URI = 'published';
 export const IMPORT_URI = 'import';
 export const TRASH_URI = 'trash';
 export const ARCHIVED_URI = 'archived';
+export const TRAITS_URI = 'traits';
 
 // Strips the prefix from a splat URI and returns { prefix, tail }.
 export function parseSplatUri( uri ) {

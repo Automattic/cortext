@@ -15,9 +15,9 @@ use Cortext\FieldValues\FieldValueIndex;
 use Cortext\FieldValues\FieldValueStore;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Template as TemplatePostType;
 use Cortext\Runtime\Experiments;
-use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 use WP_Post;
 
@@ -354,19 +354,19 @@ final class Templates {
 		}
 		$post_id = (int) $post_id;
 
-		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
-		if ( $term_id < 1 ) {
+		// Same steps as creating a row through REST: join the collection and
+		// the ones it is a kind of, then keep the row out of the page tree.
+		$collection_ids = ( new Documents() )->set_memberships( $post_id, array( $collection_id ) );
+		if ( $collection_ids instanceof WP_Error ) {
 			wp_delete_post( $post_id, true );
-			return $this->collection_not_found_error();
+			return $collection_ids;
 		}
-		$set = wp_set_object_terms( $post_id, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
-		if ( $set instanceof WP_Error ) {
-			wp_delete_post( $post_id, true );
-			return $set;
-		}
+		DocumentPlacement::place_outside_tree( $post_id );
 
 		$this->write_row_field_values( $post_id, $collection_id, $field_values );
-		Document::materialize_row_formulas( $collection_id, $post_id );
+		foreach ( $collection_ids as $member_collection_id ) {
+			Document::materialize_row_formulas( (int) $member_collection_id, $post_id );
+		}
 
 		return $this->format_document_post( $post_id );
 	}

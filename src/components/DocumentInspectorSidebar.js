@@ -50,12 +50,13 @@ import BacklinksPanel from './BacklinksPanel';
 import MediaPicker, { MediaUploadCheck } from './MediaPicker';
 import DocumentIcon from './DocumentIcon';
 import DocumentIdentityControls from './DocumentIdentityControls';
+import KindOfPanel from './KindOfPanel';
 import { SkeletonBlock } from './Skeleton';
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../hooks/useDelayedFlag';
 import { POST_TYPE } from './page-queries';
-import { definesTrait } from '../documents/capabilities';
+import { definesTrait, isInTree } from '../documents/capabilities';
 import { READ_ONLY_FROZEN } from '../documents/readOnly';
 import {
 	selectCurrentPostReadOnlyState,
@@ -789,6 +790,7 @@ function CollectionInspectorContent( {
 				<PageActionsPanel postId={ postId } />
 			</InspectorFrame>
 			<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
+				<KindOfPanel collectionId={ postId } />
 				<CanvasOwnerInspector.Slot />
 				<BacklinksPanel documentId={ postId } />
 			</InspectorFrame>
@@ -855,9 +857,7 @@ export default function DocumentInspectorSidebar( {
 		postId || 0
 	);
 	const isCollection = definesTrait( currentRecord );
-	const hasTrait =
-		Array.isArray( currentRecord?.crtxt_trait ) &&
-		currentRecord.crtxt_trait.length > 0;
+	const isRow = ! isCollection && ! isInTree( currentRecord );
 	const documentTabLabel = __( 'Document', 'cortext' );
 	const readOnlyState = useSelect( selectCurrentPostReadOnlyState, [] );
 	const isStoreLocked = useSelect(
@@ -946,10 +946,10 @@ export default function DocumentInspectorSidebar( {
 						{ ...lockProps }
 					/>
 				) }
-				{ ! isCollection && hasTrait && (
+				{ isRow && (
 					<RowInspectorContent postId={ postId } { ...lockProps } />
 				) }
-				{ ! isCollection && ! hasTrait && (
+				{ ! isCollection && ! isRow && (
 					<DocumentInspectorContent
 						postId={ postId }
 						{ ...lockProps }

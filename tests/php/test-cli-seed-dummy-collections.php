@@ -13,6 +13,9 @@ use Cortext\CLI\SeedDummyCollections;
 use Cortext\Documents;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
+use Cortext\PostType\Field;
 use Cortext\Taxonomy\TraitTaxonomy;
 use ReflectionMethod;
 use WorDBless\BaseTestCase;
@@ -109,6 +112,133 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		);
 		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $collection_id ) );
 		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $row_id ) );
+		$this->assertFalse( DocumentPlacement::is_in_tree( $row_id ) );
+	}
+
+	public function test_seed_page_tree_writes_icon_and_cover_blocks_with_their_meta(): void {
+		$page_id = $this->invoke_seeder_method(
+			'seed_page_tree',
+			array(
+				'title'   => 'Page with identity',
+				'icon'    => '📚',
+				'cover'   => CORTEXT_PATH . 'seed-assets/covers/library-interior.jpg',
+				'content' => '<!-- wp:paragraph --><p>Body</p><!-- /wp:paragraph -->',
+			),
+			0
+		);
+
+		$content = (string) get_post_field( 'post_content', $page_id );
+		$this->assertSame(
+			array( 'cortext/document-cover', 'cortext/document-icon', 'core/post-title', 'cortext/document-properties', 'core/paragraph' ),
+			$this->block_names( $content )
+		);
+		$this->assertNotSame( '', get_post_meta( $page_id, DocumentIdentity::META_KEY, true ) );
+		$this->assertGreaterThan( 0, (int) get_post_meta( $page_id, '_thumbnail_id', true ) );
+	}
+
+	public function test_seed_collection_writes_its_icon_and_cover(): void {
+		$collection_id = $this->seed_fixture_collection( 'covered', array(), array() );
+		$this->invoke_seeder_method(
+			'seed_collection',
+			array(
+				'slug'    => 'covered',
+				'title'   => 'covered',
+				'icon'    => '📚',
+				'cover'   => CORTEXT_PATH . 'seed-assets/covers/collection-books.jpg',
+				'fields'  => array(),
+				'entries' => array(),
+			)
+		);
+
+		$content = (string) get_post_field( 'post_content', $collection_id );
+		$this->assertTrue( has_block( 'cortext/document-icon', $content ) );
+		$this->assertTrue( has_block( 'cortext/document-cover', $content ) );
+		$this->assertStringContainsString( '📚', (string) get_post_meta( $collection_id, DocumentIdentity::META_KEY, true ) );
+		$this->assertGreaterThan( 0, (int) get_post_meta( $collection_id, '_thumbnail_id', true ) );
+	}
+
+	public function test_seed_page_tree_leaves_out_blocks_without_meta(): void {
+		$page_id = $this->invoke_seeder_method(
+			'seed_page_tree',
+			array(
+				'title' => 'Plain page',
+				'cover' => CORTEXT_PATH . 'seed-assets/covers/missing.jpg',
+			),
+			0
+		);
+
+		$content = (string) get_post_field( 'post_content', $page_id );
+		$this->assertFalse( has_block( 'cortext/document-icon', $content ) );
+		$this->assertFalse( has_block( 'cortext/document-cover', $content ) );
+		$this->assertSame( '', get_post_meta( $page_id, '_thumbnail_id', true ) );
+	}
+
+	public function test_seed_page_tree_twice_keeps_the_content(): void {
+		$node    = array(
+			'title'   => 'Reseeded page',
+			'icon'    => '🧭',
+			'content' => '<!-- wp:paragraph --><p>Body</p><!-- /wp:paragraph -->',
+		);
+		$page_id = $this->invoke_seeder_method( 'seed_page_tree', $node, 0 );
+		$content = (string) get_post_field( 'post_content', $page_id );
+		$updates = did_action( 'post_updated' );
+
+		$this->assertSame( $page_id, $this->invoke_seeder_method( 'seed_page_tree', $node, 0 ) );
+
+		$this->assertSame( $updates, did_action( 'post_updated' ) );
+		$this->assertSame( $content, (string) get_post_field( 'post_content', $page_id ) );
+		$this->assertSame( 1, substr_count( $content, 'wp:cortext/document-icon' ) );
+	}
+
+	public function test_seed_page_tree_adds_the_icon_block_an_existing_page_lacks(): void {
+		$node    = array(
+			'title'   => 'Existing page',
+			'content' => '<!-- wp:paragraph --><p>Body</p><!-- /wp:paragraph -->',
+		);
+		$page_id = $this->invoke_seeder_method( 'seed_page_tree', $node, 0 );
+
+		$node['icon'] = '🧩';
+		$this->invoke_seeder_method( 'seed_page_tree', $node, 0 );
+
+		$this->assertSame(
+			array( 'cortext/document-icon', 'core/post-title', 'cortext/document-properties', 'core/paragraph' ),
+			$this->block_names( (string) get_post_field( 'post_content', $page_id ) )
+		);
+	}
+
+	public function test_seed_collection_writes_icon_block_only_for_rows_with_a_bundled_icon(): void {
+		$collection_id = wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Authors',
+				'meta_input'  => array( 'cortext_seed_slug' => 'authors' ),
+			)
+		);
+		$this->memo_insert_term( 'Authors', (string) $collection_id, TraitTaxonomy::TAXONOMY );
+
+		$this->invoke_seeder_method(
+			'seed_collection',
+			array(
+				'slug'    => 'authors',
+				'title'   => 'Authors',
+				'fields'  => array(),
+				'entries' => array(
+					array( 'title' => 'Chinua Achebe' ),
+					array( 'title' => 'Nobody In The Bundle' ),
+				),
+			)
+		);
+		$bundled = $this->invoke_seeder_method( 'entry_id_by_title', 'authors', 'Chinua Achebe' );
+		$missing = $this->invoke_seeder_method( 'entry_id_by_title', 'authors', 'Nobody In The Bundle' );
+
+		$bundled_content = (string) get_post_field( 'post_content', $bundled );
+		$this->assertNotSame( '', get_post_meta( $bundled, DocumentIdentity::META_KEY, true ) );
+		$this->assertSame( 'cortext/document-icon', $this->block_names( $bundled_content )[0] );
+		$this->assertSame( 1, substr_count( $bundled_content, 'wp:post-title' ) );
+
+		$this->assertSame( '', get_post_meta( $missing, DocumentIdentity::META_KEY, true ) );
+		$this->assertFalse( has_block( 'cortext/document-icon', (string) get_post_field( 'post_content', $missing ) ) );
 	}
 
 	public function test_seed_page_tree_archives_new_child_with_archived_parent(): void {
@@ -170,6 +300,7 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$term_id       = $this->memo_insert_term( 'Books', (string) $collection_id, TraitTaxonomy::TAXONOMY );
 		$row_id        = $this->create_page( 'Book row' );
 		$this->memo_set_object_terms( $row_id, array( $term_id ) );
+		DocumentPlacement::place_outside_tree( $row_id );
 
 		$this->invoke_seeder_method( 'nest_collections_under_pages', array( 'books' => $collection_id ) );
 
@@ -219,11 +350,270 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertSame( array( $archived_id ), get_user_meta( $user_id, 'cortext_favorites', true ) );
 	}
 
+	public function test_compact_seed_leaves_out_collections_with_an_empty_list(): void {
+		$collections = $this->invoke_seeder_method(
+			'compact_collection_entries',
+			array(
+				array(
+					'slug'    => 'tracks',
+					'entries' => array( array( 'title' => 'So What' ) ),
+				),
+				array(
+					'slug'    => 'not-in-the-compact-list',
+					'entries' => array( array( 'title' => 'Kept' ) ),
+				),
+			)
+		);
+
+		$this->assertSame( array(), $collections[0]['entries'] );
+		$this->assertSame( array( array( 'title' => 'Kept' ) ), $collections[1]['entries'] );
+	}
+
+	public function test_seed_shared_traits_adds_the_row_to_its_other_collection_with_values(): void {
+		$collection_ids = $this->seed_musicians_and_authors();
+
+		$this->invoke_seeder_method( 'seed_shared_traits', $collection_ids );
+
+		$prince = $this->invoke_seeder_method( 'entry_id_by_title', 'musicians', 'Prince' );
+		$fields = $this->invoke_seeder_method( 'attached_fields_by_title', $collection_ids['authors'] );
+
+		$this->assertGreaterThan( 0, $prince );
+		$this->assertSame( $prince, $this->invoke_seeder_method( 'entry_id_by_title', 'authors', 'Prince' ) );
+		$this->assertSame( '1958', (string) get_post_meta( $prince, "field-{$fields['Born']}", true ) );
+		$this->assertSame( array( 'Memoir' ), get_post_meta( $prince, "field-{$fields['Genres']}", false ) );
+	}
+
+	public function test_seed_shared_traits_twice_keeps_one_copy_of_each_value(): void {
+		$collection_ids = $this->seed_musicians_and_authors();
+
+		$this->invoke_seeder_method( 'seed_shared_traits', $collection_ids );
+		$this->invoke_seeder_method( 'seed_shared_traits', $collection_ids );
+
+		$prince = $this->invoke_seeder_method( 'entry_id_by_title', 'musicians', 'Prince' );
+		$fields = $this->invoke_seeder_method( 'attached_fields_by_title', $collection_ids['authors'] );
+
+		$this->assertSame( array( 'Memoir' ), get_post_meta( $prince, "field-{$fields['Genres']}", false ) );
+		$this->assertEqualsCanonicalizing(
+			array_values( $collection_ids ),
+			( new Documents() )->membership_ids( $prince )
+		);
+	}
+
+	public function test_seed_shared_traits_keeps_the_values_of_a_row_that_rejoins(): void {
+		$collection_ids = $this->seed_musicians_and_authors();
+		$this->invoke_seeder_method( 'seed_shared_traits', $collection_ids );
+
+		$prince = $this->invoke_seeder_method( 'entry_id_by_title', 'musicians', 'Prince' );
+		$fields = $this->invoke_seeder_method( 'attached_fields_by_title', $collection_ids['authors'] );
+		update_post_meta( $prince, "field-{$fields['Born']}", '1957' );
+		( new Documents() )->set_memberships( $prince, array( $collection_ids['musicians'] ) );
+
+		$this->invoke_seeder_method( 'seed_shared_traits', $collection_ids );
+
+		$this->assertContains( $collection_ids['authors'], ( new Documents() )->membership_ids( $prince ) );
+		$this->assertSame( '1957', (string) get_post_meta( $prince, "field-{$fields['Born']}", true ) );
+		$this->assertSame( array( 'Memoir' ), get_post_meta( $prince, "field-{$fields['Genres']}", false ) );
+	}
+
+	public function test_seed_collection_keeps_an_icon_someone_changed(): void {
+		$collection_id = $this->seed_fixture_collection( 'iconed', array(), array() );
+		update_post_meta( $collection_id, DocumentIdentity::META_KEY, '{"type":"emoji","value":"🎻"}' );
+
+		$this->invoke_seeder_method(
+			'seed_collection',
+			array(
+				'slug'    => 'iconed',
+				'title'   => 'iconed',
+				'icon'    => '📚',
+				'fields'  => array(),
+				'entries' => array(),
+			)
+		);
+
+		$this->assertStringContainsString( '🎻', (string) get_post_meta( $collection_id, DocumentIdentity::META_KEY, true ) );
+	}
+
+	public function test_seed_collection_leaves_out_an_icon_someone_removed(): void {
+		$collection_id = $this->seed_fixture_collection( 'unset-icon', array(), array() );
+		update_post_meta( $collection_id, DocumentIdentity::META_KEY, '' );
+
+		$this->invoke_seeder_method(
+			'seed_collection',
+			array(
+				'slug'    => 'unset-icon',
+				'title'   => 'unset-icon',
+				'icon'    => '📚',
+				'fields'  => array(),
+				'entries' => array(),
+			)
+		);
+
+		$this->assertSame( '', get_post_meta( $collection_id, DocumentIdentity::META_KEY, true ) );
+		$this->assertFalse( has_block( 'cortext/document-icon', (string) get_post_field( 'post_content', $collection_id ) ) );
+	}
+
+	public function test_seed_shared_traits_leaves_an_archived_collection_alone(): void {
+		$collection_ids = $this->seed_musicians_and_authors();
+		$this->archive_cascade->archive( $collection_ids['authors'] );
+
+		$this->invoke_seeder_method( 'seed_shared_traits', $collection_ids );
+
+		$prince = $this->invoke_seeder_method( 'entry_id_by_title', 'musicians', 'Prince' );
+
+		$this->assertSame( array( $collection_ids['musicians'] ), ( new Documents() )->membership_ids( $prince ) );
+		$this->assertSame( 'private', get_post_status( $prince ) );
+	}
+
+	public function test_compact_relations_keep_a_shared_row_as_a_target(): void {
+		$collection_ids = $this->seed_musicians_and_authors();
+		$field_id       = (int) wp_insert_post(
+			array(
+				'post_type'   => Field::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Author',
+				'meta_input'  => array( 'related_collection_id' => $collection_ids['authors'] ),
+			)
+		);
+
+		$relations = $this->invoke_seeder_method(
+			'compact_relation_map',
+			'books',
+			$field_id,
+			$this->invoke_seeder_method( 'book_author_relations' )
+		);
+
+		$this->assertSame( 'Prince', $relations['The Beautiful Ones'] ?? null );
+		$this->assertSame( 'Miles Davis', $relations['Miles: The Autobiography'] ?? null );
+	}
+
+	public function test_compact_seed_shares_only_rows_from_the_compact_set(): void {
+		$bug_titles = array();
+		foreach ( $this->invoke_seeder_method( 'seeded_shared_trait_rows' ) as $row ) {
+			if ( isset( $row['traits']['bugs'] ) ) {
+				$bug_titles[] = $row['title'];
+			}
+		}
+
+		$this->assertSame(
+			array( 'Refresh guide pages after edits', 'Review empty date displays' ),
+			$bug_titles
+		);
+	}
+
+	public function test_shared_rows_match_the_collection_specs(): void {
+		$specs = array();
+		foreach ( array( 'literature_collections', 'music_collections', 'work_collections' ) as $method ) {
+			foreach ( $this->invoke_seeder_method( $method ) as $spec ) {
+				$specs[ $spec['slug'] ] = $spec;
+			}
+		}
+
+		foreach ( $this->invoke_seeder_method( 'shared_trait_rows' ) as $row ) {
+			$this->assertContains(
+				$row['title'],
+				array_column( $specs[ $row['slug'] ]['entries'], 'title' ),
+				"'{$row['title']}' is not a row of '{$row['slug']}'."
+			);
+
+			foreach ( $row['traits'] as $slug => $values ) {
+				foreach ( $values as $field_title => $value ) {
+					$this->assertArrayHasKey(
+						$field_title,
+						$specs[ $slug ]['fields'],
+						"'{$slug}' has no '{$field_title}' field."
+					);
+
+					$config  = $specs[ $slug ]['fields'][ $field_title ];
+					$options = is_array( $config ) ? array_column( $config['options'] ?? array(), 'value' ) : array();
+					foreach ( $options ? (array) $value : array() as $item ) {
+						$this->assertContains(
+							$item,
+							$options,
+							"'{$item}' is not an option of '{$field_title}' in '{$slug}'."
+						);
+					}
+				}
+			}
+		}
+	}
+
+	/**
+	 * Seeds a Musicians collection holding Prince and an empty Authors
+	 * collection, the two ends of one shared row.
+	 *
+	 * @return array<string,int> Collection IDs keyed by seed slug.
+	 */
+	private function seed_musicians_and_authors(): array {
+		return array(
+			'musicians' => $this->seed_fixture_collection( 'musicians', array(), array( 'Prince' ) ),
+			'authors'   => $this->seed_fixture_collection(
+				'authors',
+				array(
+					'Born'   => 'number',
+					'Genres' => array( 'type' => 'multiselect' ),
+				),
+				array()
+			),
+		);
+	}
+
+	/**
+	 * Seeds a collection under a seed slug. The mirror term is inserted by
+	 * hand because the taxonomy hooks that create it are not registered here.
+	 *
+	 * @param string   $slug         Seed slug.
+	 * @param array    $fields       Field specs keyed by title.
+	 * @param string[] $entry_titles Row titles.
+	 */
+	private function seed_fixture_collection( string $slug, array $fields, array $entry_titles ): int {
+		$collection_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => $slug,
+				'meta_input'  => array( 'cortext_seed_slug' => $slug ),
+			)
+		);
+		$this->memo_insert_term( $slug, (string) $collection_id, TraitTaxonomy::TAXONOMY );
+
+		$this->invoke_seeder_method(
+			'seed_collection',
+			array(
+				'slug'    => $slug,
+				'title'   => $slug,
+				'fields'  => $fields,
+				'entries' => array_map(
+					static fn( string $title ): array => array( 'title' => $title ),
+					$entry_titles
+				),
+			)
+		);
+
+		return $collection_id;
+	}
+
 	private function invoke_seeder_method( string $name, ...$arguments ) {
 		$method = new ReflectionMethod( $this->seeder, $name );
 		$method->setAccessible( true );
 
 		return $method->invoke( $this->seeder, ...$arguments );
+	}
+
+	/**
+	 * Top-level block names, skipping the whitespace between blocks.
+	 *
+	 * @param string $content Serialized content.
+	 * @return string[]
+	 */
+	private function block_names( string $content ): array {
+		return array_values(
+			array_filter(
+				array_map(
+					static fn( array $block ) => $block['blockName'],
+					parse_blocks( $content )
+				)
+			)
+		);
 	}
 
 	private function create_page( string $title ): int {

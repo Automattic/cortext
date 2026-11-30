@@ -11,6 +11,8 @@ namespace Cortext;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Abilities\Abilities;
+use Cortext\Abilities\WriteAbilities;
 use Cortext\Admin\Screen;
 use Cortext\Block\DataView;
 use Cortext\Compat\IndexedDefaultMetadata;
@@ -28,6 +30,7 @@ use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
 use Cortext\PostType\Template as TemplatePostType;
@@ -46,6 +49,7 @@ use Cortext\Rest\RowsController;
 use Cortext\Rest\SampleContentController;
 use Cortext\Rest\SidebarTreePreferencesController;
 use Cortext\Rest\TemplatesController;
+use Cortext\Rest\TraitsController;
 use Cortext\Rest\WorkspaceHomeController;
 use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -77,6 +81,7 @@ final class Plugin {
 
 		( new DocumentWriteGuard() )->register();
 		( new DocumentFreeze() )->register();
+		( new DocumentPlacement() )->register();
 
 		$archive_cascade = new ArchiveCascade();
 		$archive_cascade->register();
@@ -102,6 +107,7 @@ final class Plugin {
 		( new SampleContentController() )->register();
 		( new SidebarTreePreferencesController() )->register();
 		( new TemplatesController() )->register();
+		( new TraitsController() )->register();
 		( new WorkspaceHomeController() )->register();
 		( new NotionController() )->register();
 		( new NotionImporter() )->register();
@@ -112,6 +118,8 @@ final class Plugin {
 		( new DataView() )->register();
 		( new CortextMedia() )->register();
 		( new Preferences() )->register();
+		( new Abilities() )->register();
+		( new WriteAbilities() )->register();
 	}
 
 	public function register_experiments( array $experiments ): array {

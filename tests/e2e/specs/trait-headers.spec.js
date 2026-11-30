@@ -1,0 +1,226 @@
+/**
+ * E2E coverage for a row's traits in its properties: each trait heads its own
+ * property group, folds from that header, and is added or removed from there.
+ */
+
+const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
+
+const FOLDS_STORAGE_KEY = 'cortext.collapsedTraitGroups';
+
+async function deleteIfCreated( requestUtils, path ) {
+	if ( ! path ) {
+		return;
+	}
+	try {
+		await requestUtils.rest( {
+			method: 'DELETE',
+			path,
+			params: { force: true },
+		} );
+	} catch {
+		// Best-effort cleanup; the record may already be gone.
+	}
+}
+
+async function waitForEditorPost( page, postId ) {
+	await page.waitForFunction(
+		( expectedPostId ) =>
+			window.wp?.data?.select( 'core/editor' )?.getCurrentPostId?.() ===
+			expectedPostId,
+		postId,
+		{ timeout: 15_000 }
+	);
+}
+
+// Popovers opened from the properties render inside the editor iframe or in the
+// admin page around it, depending on where WordPress mounts the popover slot.
+// Wait for the element in whichever one shows it.
+async function inEditor( page, canvas, getLocator ) {
+	let found;
+	await expect( async () => {
+		for ( const root of [ canvas, page ] ) {
+			const candidate = getLocator( root );
+			if ( await candidate.count() ) {
+				found = candidate;
+				return;
+			}
+		}
+		throw new Error( 'Not rendered yet.' );
+	} ).toPass( { timeout: 10_000 } );
+	return found;
+}
+
+async function createCollection( requestUtils, title, fieldTitle ) {
+	const collection = await requestUtils.rest( {
+		method: 'POST',
+		path: '/wp/v2/crtxt_documents',
+		data: { title, status: 'private' },
+	} );
+	const field = await requestUtils.rest( {
+		method: 'POST',
+		path: `/cortext/v1/collections/${ collection.id }/fields`,
+		data: { title: fieldTitle, type: 'text' },
+	} );
+	return { collection, field };
+}
+
+test.describe( 'Trait headers', () => {
+	test( 'adds, folds and removes a trait from its property group header', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		const booksTitle = `E2E Books ${ suffix }`;
+		const readingTitle = `E2E Reading ${ suffix }`;
+		let books;
+		let reading;
+		let row;
+
+		try {
+			books = await createCollection(
+				requestUtils,
+				booksTitle,
+				'Author'
+			);
+			reading = await createCollection(
+				requestUtils,
+				readingTitle,
+				'Priority'
+			);
+			row = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'The Dispossessed',
+					status: 'private',
+					cortext_trait: books.collection.id,
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ row.id }`
+			);
+			await waitForEditorPost( page, row.id );
+			await page.evaluate( ( key ) => {
+				window.localStorage.removeItem( key );
+			}, FOLDS_STORAGE_KEY );
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			const header = ( title ) =>
+				canvas.getByRole( 'button', {
+					name: new RegExp( `^${ title }` ),
+				} );
+
+			// The only trait heads its group and cannot be removed.
+			await expect( header( booksTitle ) ).toHaveAttribute(
+				'aria-expanded',
+				'true',
+				{ timeout: 15_000 }
+			);
+			await expect(
+				canvas.getByRole( 'textbox', { name: 'Author', exact: true } )
+			).toBeVisible();
+			await expect(
+				canvas.getByRole( 'button', {
+					name: `Actions for ${ booksTitle }`,
+				} )
+			).toHaveCount( 0 );
+
+			// Adding a trait from the picker brings its own group.
+			await canvas.getByRole( 'button', { name: 'Add trait' } ).click();
+			const search = await inEditor( page, canvas, ( root ) =>
+				root.getByPlaceholder( 'Search traits' )
+			);
+			await search.fill( readingTitle );
+			const suggestion = await inEditor( page, canvas, ( root ) =>
+				root.locator( '.cortext-add-trait__suggestion', {
+					hasText: readingTitle,
+				} )
+			);
+			await suggestion.click();
+			await expect( header( readingTitle ) ).toHaveAttribute(
+				'aria-expanded',
+				'true',
+				{ timeout: 15_000 }
+			);
+			await expect(
+				canvas.getByRole( 'textbox', { name: 'Priority', exact: true } )
+			).toBeVisible();
+
+			// Folding a group keeps only its header, with its count, across
+			// a reload.
+			await header( readingTitle ).click();
+			await expect( header( readingTitle ) ).toHaveAttribute(
+				'aria-expanded',
+				'false'
+			);
+			await expect(
+				canvas.getByRole( 'textbox', { name: 'Priority', exact: true } )
+			).toHaveCount( 0 );
+			await page.reload();
+			await waitForEditorPost( page, row.id );
+			await expect( header( readingTitle ) ).toHaveAttribute(
+				'aria-expanded',
+				'false',
+				{ timeout: 15_000 }
+			);
+			await expect( header( booksTitle ) ).toHaveAttribute(
+				'aria-expanded',
+				'true'
+			);
+
+			// Removing a trait from its header menu drops its group, and the
+			// last one left offers no removal.
+			await header( readingTitle ).hover();
+			await canvas
+				.getByRole( 'button', {
+					name: `Actions for ${ readingTitle }`,
+				} )
+				.click();
+			const remove = await inEditor( page, canvas, ( root ) =>
+				root.getByRole( 'menuitem', { name: 'Remove trait' } )
+			);
+			await remove.click();
+			await expect( header( readingTitle ) ).toHaveCount( 0, {
+				timeout: 15_000,
+			} );
+			await expect( header( booksTitle ) ).toBeVisible();
+			await expect(
+				canvas.getByRole( 'button', {
+					name: `Actions for ${ booksTitle }`,
+				} )
+			).toHaveCount( 0 );
+
+			const traits = await requestUtils.rest( {
+				path: `/cortext/v1/documents/${ row.id }/traits`,
+			} );
+			expect(
+				traits.collections.map( ( collection ) => collection.id )
+			).toEqual( [ books.collection.id ] );
+		} finally {
+			await page
+				.evaluate( ( key ) => {
+					window.localStorage.removeItem( key );
+				}, FOLDS_STORAGE_KEY )
+				.catch( () => {} );
+			await deleteIfCreated(
+				requestUtils,
+				row && `/wp/v2/crtxt_documents/${ row.id }`
+			);
+			for ( const fixture of [ books, reading ] ) {
+				await deleteIfCreated(
+					requestUtils,
+					fixture?.field &&
+						`/wp/v2/crtxt_fields/${ fixture.field.id }`
+				);
+				await deleteIfCreated(
+					requestUtils,
+					fixture?.collection &&
+						`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+				);
+			}
+		}
+	} );
+} );

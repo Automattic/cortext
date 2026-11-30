@@ -427,7 +427,7 @@ trait InMemoryPostsQuery {
 					break;
 				}
 			}
-			if ( ! $matched ) {
+			if ( 'NOT IN' === $compare ? $matched : ! $matched ) {
 				return false;
 			}
 		}
