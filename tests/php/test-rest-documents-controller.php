@@ -315,7 +315,7 @@ final class Test_Rest_Documents_Controller extends BaseTestCase {
 		$this->assertSame( $expected, $ids );
 	}
 
-	public function test_put_traits_rejects_empty_set(): void {
+	public function test_put_traits_rejects_an_empty_set_for_a_row(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_a = $this->create_collection( 'projects', 'Projects' );
 		$row_id       = $this->create_row( $collection_a, 'Ada' );
@@ -811,15 +811,64 @@ final class Test_Rest_Documents_Controller extends BaseTestCase {
 		);
 	}
 
-	public function test_put_traits_rejects_page_target(): void {
+	public function test_put_traits_gives_a_tree_page_its_first_trait(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection = $this->create_collection( 'projects', 'Projects' );
-		$page       = $this->create_page();
+		$parent     = $this->create_page();
+		$page       = $this->create_page( array( 'post_parent' => $parent ) );
 
 		$response = $this->request_traits( $page, array( $collection ) );
 
-		$this->assertSame( 400, $response->get_status() );
-		$this->assertSame( 'cortext_membership_unsupported', $response->get_data()['code'] );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( $collection ), ( new \Cortext\Documents() )->membership_ids( $page ) );
+		$this->assertTrue( DocumentPlacement::is_in_tree( $page ) );
+		$this->assertSame( $parent, get_post( $page )->post_parent );
+	}
+
+	public function test_put_traits_lets_a_tree_page_drop_every_trait(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_a = $this->create_collection( 'drop-a', 'A' );
+		$collection_b = $this->create_collection( 'drop-b', 'B' );
+		$page         = $this->create_page();
+		$this->assertSame( 200, $this->request_traits( $page, array( $collection_a, $collection_b ) )->get_status() );
+
+		$response = $this->request_traits( $page, array() );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array(), $response->get_data()['collections'] );
+		$this->assertSame( array(), ( new \Cortext\Documents() )->membership_ids( $page ) );
+		$this->assertTrue( DocumentPlacement::is_in_tree( $page ) );
+	}
+
+	public function test_put_traits_lets_a_tree_page_keep_only_an_archived_trait(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$archived = $this->create_collection( 'page-archived', 'Archived' );
+		$live     = $this->create_collection( 'page-live', 'Live' );
+		$page     = $this->create_page();
+		$this->assertSame( 200, $this->request_traits( $page, array( $archived, $live ) )->get_status() );
+		wp_update_post(
+			array(
+				'ID'          => $archived,
+				'post_status' => Documents::STATUS_ARCHIVED,
+			)
+		);
+
+		$response = $this->request_traits( $page, array( $archived ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( $archived ), ( new \Cortext\Documents() )->membership_ids( $page ) );
+	}
+
+	public function test_put_traits_rejects_changes_on_a_locked_page(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection = $this->create_collection( 'locked-page', 'Locked page' );
+		$page       = $this->create_page();
+		DocumentFreeze::freeze( $page );
+
+		$response = $this->request_traits( $page, array( $collection ) );
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'cortext_document_frozen', $response->get_data()['code'] );
 		$this->assertSame( array(), ( new \Cortext\Documents() )->membership_ids( $page ) );
 	}
 
