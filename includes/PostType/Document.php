@@ -1095,12 +1095,15 @@ final class Document {
 
 	/**
 	 * Lowercases text and strips its accents so two spellings of a word compare
-	 * equal.
+	 * equal. Without mbstring, which WordPress doesn't require, only ASCII
+	 * letters are lowercased; `remove_accents()` has already turned most Latin
+	 * letters into ASCII by then.
 	 *
 	 * @param string $text Text to fold.
 	 */
 	private static function fold_for_search( string $text ): string {
-		return mb_strtolower( remove_accents( $text ) );
+		$text = remove_accents( $text );
+		return function_exists( 'mb_strtolower' ) ? mb_strtolower( $text ) : strtolower( $text );
 	}
 
 	/**
