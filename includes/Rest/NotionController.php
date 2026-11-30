@@ -445,14 +445,18 @@ final class NotionController {
 				break;
 			}
 
-			list( $parent_id, $cursor ) = array_pop( $state['page']['pending'] );
+			$fetch                     = array_pop( $state['page']['pending'] );
+			list( $block_id, $cursor ) = $fetch;
+			$parent_id                 = (string) ( $fetch[2] ?? $block_id );
 
-			$response  = $client->get_children( (string) $parent_id, $cursor );
+			$response  = $client->get_children( (string) $block_id, $cursor );
 			$requested = true;
 			if ( is_wp_error( $response ) ) {
 				if ( $this->is_unreachable( $response ) ) {
-					// Gone from Notion or no longer shared since the rows
-					// came in. Count it and carry on with the rest.
+					// Gone from Notion or no longer shared, like a row
+					// deleted after the rows came in or the original of a
+					// synced block on a page that isn't shared. Count it
+					// and carry on with the rest.
 					$type                    = $parent_id === $state['page']['root']
 						? 'page'
 						: (string) ( $state['page']['blocks'][ $parent_id ]['type'] ?? 'unsupported' );
@@ -460,13 +464,13 @@ final class NotionController {
 					continue;
 				}
 				// Put the request back so the retried tick repeats it.
-				$state['page']['pending'][] = array( $parent_id, $cursor );
+				$state['page']['pending'][] = $fetch;
 				$this->save_content_state( $job_id, $state );
 				$this->save_job( $job_id, $job );
 				return $response;
 			}
 
-			$this->add_fetched_children( $state['page'], (string) $parent_id, $response );
+			$this->add_fetched_children( $state['page'], $parent_id, $response, (string) $block_id );
 		}
 
 		$this->save_content_state( $job_id, $state );
@@ -481,16 +485,23 @@ final class NotionController {
 	 * block that has some.
 	 *
 	 * @param array  $page      In-progress page state, updated in place.
-	 * @param string $parent_id Block whose children were fetched.
+	 * @param string $parent_id Block the fetched children belong under.
 	 * @param array  $response  Notion list response.
+	 * @param string $fetch_id  Block whose children were fetched, when it
+	 *                          differs from `$parent_id` (a synced block's
+	 *                          original).
 	 */
-	private function add_fetched_children( array &$page, string $parent_id, array $response ): void {
+	private function add_fetched_children( array &$page, string $parent_id, array $response, string $fetch_id = '' ): void {
+		$fetch_id = '' === $fetch_id ? $parent_id : $fetch_id;
 		foreach ( (array) ( $response['results'] ?? array() ) as $block ) {
 			if ( ! is_array( $block ) || ! isset( $block['id'], $block['type'] ) ) {
 				continue;
 			}
 			$id   = (string) $block['id'];
 			$type = (string) $block['type'];
+			// The original of a synced block and its copies on the same
+			// page share their nested blocks; fetch those children once.
+			$seen = isset( $page['blocks'][ $id ] );
 
 			// Keep only what conversion reads; the state is stored between
 			// ticks.
@@ -501,13 +512,17 @@ final class NotionController {
 			);
 			$page['children'][ $parent_id ][] = $id;
 
-			if ( ! empty( $block['has_children'] ) && ! in_array( $type, self::SEPARATE_PAGE_TYPES, true ) ) {
+			$synced_from = (string) ( $block['synced_block']['synced_from']['block_id'] ?? '' );
+			if ( 'synced_block' === $type && '' !== $synced_from ) {
+				// A copy of a synced block shows the original's content.
+				$page['pending'][] = array( $synced_from, null, $id );
+			} elseif ( ! $seen && ! empty( $block['has_children'] ) && ! in_array( $type, self::SEPARATE_PAGE_TYPES, true ) ) {
 				$page['pending'][] = array( $id, null );
 			}
 		}
 
 		if ( ! empty( $response['has_more'] ) && ! empty( $response['next_cursor'] ) ) {
-			$page['pending'][] = array( $parent_id, (string) $response['next_cursor'] );
+			$page['pending'][] = array( $fetch_id, (string) $response['next_cursor'], $parent_id );
 		}
 	}
 
@@ -672,7 +687,8 @@ final class NotionController {
 	 * because it holds fetched blocks and can grow large:
 	 *   - queue: row ids still waiting for content, current one first.
 	 *   - page:  the row being fetched (`row_id`, `root` page id, `pending`
-	 *            `[block_id, cursor]` fetches, fetched `blocks` by id and
+	 *            `[block_id, cursor, parent_id?]` fetches, where the parent
+	 *            differs only for synced copies, fetched `blocks` by id and
 	 *            `children` ids by parent), or null between rows.
 	 *
 	 * @param string $job_id Job identifier.

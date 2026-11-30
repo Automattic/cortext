@@ -156,9 +156,20 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( 'done', $done['status'] );
 		$this->assertFalse( $done['has_more'] );
 		$this->assertSame( 2, $done['content_done'] );
-		$this->assertSame( array( 'child_page' => 1 ), (array) $done['skipped'] );
-		$this->assertSame( self::expected_content(), $this->row_content( self::row_page_id( 1, 1 ) ) );
-		$this->assertSame( '', $this->row_content( self::row_page_id( 1, 2 ) ) );
+		$this->assertSame(
+			array(
+				'synced_block' => 1,
+				'child_page'   => 1,
+			),
+			(array) $done['skipped']
+		);
+		$this->assertSame( $this->expected_content(), $this->row_content( self::row_page_id( 1, 1 ) ) );
+		$shared_toggle = '<!-- wp:details --><details class="wp-block-details"><summary>Shared</summary><!-- wp:paragraph --><p>Deep</p><!-- /wp:paragraph --></details><!-- /wp:details -->';
+		$this->assertSame(
+			$shared_toggle . $shared_toggle,
+			$this->row_content( self::row_page_id( 1, 2 ) ),
+			'An original synced block and its copy each show the nested content once.'
+		);
 		$this->assertNotContains(
 			'https://api.notion.com/v1/blocks/child-page/children?page_size=100',
 			$this->requests,
@@ -195,7 +206,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->assertSame( 'done', $state['status'] );
 		$this->assertSame( 2, $state['content_done'] );
-		$this->assertSame( self::expected_content(), $this->row_content( self::row_page_id( 1, 1 ) ) );
+		$this->assertSame( $this->expected_content(), $this->row_content( self::row_page_id( 1, 1 ) ) );
 	}
 
 	public function test_a_row_gone_from_notion_is_counted_and_the_rest_come_across(): void {
@@ -288,7 +299,10 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		}
 		$this->requests[] = (string) $url;
 
-		if ( '' !== $this->not_found && str_contains( (string) $url, "/blocks/{$this->not_found}/" ) ) {
+		if (
+			str_contains( (string) $url, '/blocks/not-shared/' )
+			|| ( '' !== $this->not_found && str_contains( (string) $url, "/blocks/{$this->not_found}/" ) )
+		) {
 			return array(
 				'headers'  => array(),
 				'body'     => (string) wp_json_encode(
@@ -412,7 +426,85 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 						'child_page'   => array( 'title' => 'Sub page' ),
 					),
 					$paragraph( 'p-bye', 'Bye' ),
+					array(
+						'id'           => 'synced-copy',
+						'type'         => 'synced_block',
+						'has_children' => false,
+						'synced_block' => array( 'synced_from' => array( 'block_id' => 'synced-original' ) ),
+					),
+					array(
+						'id'           => 'synced-hidden',
+						'type'         => 'synced_block',
+						'has_children' => false,
+						'synced_block' => array( 'synced_from' => array( 'block_id' => 'not-shared' ) ),
+					),
+					array(
+						'id'           => 'p-mention',
+						'type'         => 'paragraph',
+						'has_children' => false,
+						'paragraph'    => array(
+							'rich_text' => array(
+								array(
+									'type'       => 'mention',
+									'plain_text' => 'Row 1.2',
+									'mention'    => array(
+										'type' => 'page',
+										'page' => array( 'id' => self::row_page_id( 1, 2 ) ),
+									),
+								),
+							),
+						),
+					),
 				),
+				'has_more'    => false,
+				'next_cursor' => null,
+			);
+		}
+		if ( self::row_page_id( 1, 2 ) === $block_id ) {
+			// An original synced block and a copy of it on the same page.
+			return array(
+				'results'     => array(
+					array(
+						'id'           => 'shared',
+						'type'         => 'synced_block',
+						'has_children' => true,
+						'synced_block' => array( 'synced_from' => null ),
+					),
+					array(
+						'id'           => 'shared-copy',
+						'type'         => 'synced_block',
+						'has_children' => false,
+						'synced_block' => array( 'synced_from' => array( 'block_id' => 'shared' ) ),
+					),
+				),
+				'has_more'    => false,
+				'next_cursor' => null,
+			);
+		}
+		if ( 'shared' === $block_id ) {
+			return array(
+				'results'     => array(
+					array(
+						'id'           => 'shared-toggle',
+						'type'         => 'toggle',
+						'has_children' => true,
+						'toggle'       => array( 'rich_text' => array( array( 'plain_text' => 'Shared' ) ) ),
+					),
+				),
+				'has_more'    => false,
+				'next_cursor' => null,
+			);
+		}
+		if ( 'shared-toggle' === $block_id ) {
+			return array(
+				'results'     => array( $paragraph( 'p-deep', 'Deep' ) ),
+				'has_more'    => false,
+				'next_cursor' => null,
+			);
+		}
+		if ( 'synced-original' === $block_id ) {
+			return array(
+				'results'     => array( $paragraph( 'p-synced', 'Synced' ) ),
 				'has_more'    => false,
 				'next_cursor' => null,
 			);
@@ -432,11 +524,15 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		);
 	}
 
-	private static function expected_content(): string {
+	private function expected_content(): string {
+		$mentioned = $this->row_id( self::row_page_id( 1, 2 ) );
+
 		return '<!-- wp:paragraph --><p>Hello</p><!-- /wp:paragraph -->'
 			. '<!-- wp:details --><details class="wp-block-details"><summary>More</summary><!-- wp:paragraph --><p>Inside</p><!-- /wp:paragraph --></details><!-- /wp:details -->'
 			. '<!-- wp:paragraph --><p>Sub page</p><!-- /wp:paragraph -->'
-			. '<!-- wp:paragraph --><p>Bye</p><!-- /wp:paragraph -->';
+			. '<!-- wp:paragraph --><p>Bye</p><!-- /wp:paragraph -->'
+			. '<!-- wp:paragraph --><p>Synced</p><!-- /wp:paragraph -->'
+			. '<!-- wp:paragraph --><p><a class="cortext-mention" data-crtxt-mention="' . $mentioned . '" href="' . esc_url( (string) get_permalink( $mentioned ) ) . '">Row 1.2</a></p><!-- /wp:paragraph -->';
 	}
 
 	/**

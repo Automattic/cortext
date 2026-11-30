@@ -49,6 +49,13 @@ final class Importer {
 	public const META_ROW_PAGE_ID         = 'cortext_notion_page_id';
 
 	/**
+	 * Documents found by Notion id during this request.
+	 *
+	 * @var array<string,int>
+	 */
+	private array $imported_documents = array();
+
+	/**
 	 * Hook breadcrumb meta keys onto `init` so they're visible via REST. All
 	 * three subjects (collection, field, row) live on static post types now,
 	 * so every key registers here.
@@ -269,7 +276,7 @@ final class Importer {
 	 *                                    Notion type, or the save error.
 	 */
 	public function import_content( int $row_id, array $blocks ) {
-		$converter = new BlockConverter();
+		$converter = new BlockConverter( array( $this, 'find_imported_document' ) );
 		$markup    = $converter->to_markup( $blocks );
 		if ( '' === $markup ) {
 			return $converter->skipped();
@@ -287,6 +294,37 @@ final class Importer {
 		}
 
 		return $converter->skipped();
+	}
+
+	/**
+	 * The document a Notion page or database was imported as: a row for a
+	 * page, a collection for a database or data source. 0 when there's
+	 * none.
+	 *
+	 * @param string $notion_id Dashed lowercase Notion id.
+	 */
+	public function find_imported_document( string $notion_id ): int {
+		if ( ! array_key_exists( $notion_id, $this->imported_documents ) ) {
+			$this->imported_documents[ $notion_id ] = 0;
+			foreach ( array( self::META_ROW_PAGE_ID, self::META_COLLECTION_DB_ID, self::META_COLLECTION_DS_ID ) as $key ) {
+				$ids = get_posts(
+					array(
+						'post_type'      => Document::POST_TYPE,
+						'post_status'    => 'any',
+						'meta_key'       => $key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+						'meta_value'     => $notion_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+						'fields'         => 'ids',
+						'posts_per_page' => 1,
+						'no_found_rows'  => true,
+					)
+				);
+				if ( array() !== $ids ) {
+					$this->imported_documents[ $notion_id ] = (int) $ids[0];
+					break;
+				}
+			}
+		}
+		return $this->imported_documents[ $notion_id ];
 	}
 
 	// ---------------------------------------------------------------

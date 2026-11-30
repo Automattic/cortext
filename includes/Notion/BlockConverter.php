@@ -8,6 +8,9 @@
  * paragraph where they have any, and are tallied by Notion type so the
  * import can report them.
  *
+ * Mentions and links to other Notion pages point at the documents those
+ * pages were imported as, when there are any.
+ *
  * The markup has to match what each block's `save()` produces in the
  * editor, or the editor flags the block as invalid. That's why rich text is
  * serialized with the same format nesting the editor uses (see
@@ -42,6 +45,25 @@ final class BlockConverter {
 	 * @var array<string,int>
 	 */
 	private array $skipped = array();
+
+	/**
+	 * Finds the document a Notion page or database was imported as.
+	 *
+	 * @var callable(string):int
+	 */
+	private $find_document;
+
+	/**
+	 * Sets up a converter for one page.
+	 *
+	 * @param callable|null $find_document Given a Notion page or database id
+	 *                                     (dashed, lowercase), returns the
+	 *                                     id of the document it was
+	 *                                     imported as, or 0.
+	 */
+	public function __construct( ?callable $find_document = null ) {
+		$this->find_document = $find_document ?? static fn(): int => 0;
+	}
 
 	/**
 	 * Serializes a list of Notion blocks (with their `children`) as block
@@ -158,12 +180,80 @@ final class BlockConverter {
 					$this->block( 'core/math', array( 'latex' => $latex ), '<div class="wp-block-math"><math display="block"></math></div>' ),
 				);
 
+			case 'column_list':
+				return array( $this->columns( $children ) );
+
 			case 'column':
-			case 'table_row':
-				// Parts of a column layout or a table. The parent is what
-				// gets counted when it doesn't map; a column's content still
-				// comes across.
+			case 'synced_block':
+				// A column outside a column list, or a synced block, whose
+				// children are the synced content: only the content matters.
 				return $this->convert_list( $children );
+
+			case 'table':
+				return $this->table( $data, $children );
+
+			case 'image':
+				return $this->media(
+					$data,
+					static fn( string $url, string $caption ): array => array(
+						'core/image',
+						array(),
+						'<figure class="wp-block-image"><img src="' . esc_url( $url ) . '" alt=""/>' . $caption . '</figure>',
+					)
+				);
+
+			case 'video':
+				if ( 'external' === ( $data['type'] ?? '' ) ) {
+					// External videos are links to YouTube, Vimeo and the like.
+					return $this->embed( $this->file_url( $data ), $data );
+				}
+				return $this->media(
+					$data,
+					static fn( string $url, string $caption ): array => array(
+						'core/video',
+						array(),
+						'<figure class="wp-block-video"><video controls src="' . esc_url( $url ) . '"></video>' . $caption . '</figure>',
+					)
+				);
+
+			case 'audio':
+				return $this->media(
+					$data,
+					static fn( string $url, string $caption ): array => array(
+						'core/audio',
+						array(),
+						'<figure class="wp-block-audio"><audio controls src="' . esc_url( $url ) . '"></audio>' . $caption . '</figure>',
+					)
+				);
+
+			case 'file':
+			case 'pdf':
+				return $this->file( $data );
+
+			case 'embed':
+				return $this->embed( (string) ( $data['url'] ?? '' ), $data );
+
+			case 'bookmark':
+			case 'link_preview':
+				$url = esc_url( (string) ( $data['url'] ?? '' ) );
+				if ( '' === $url ) {
+					return array();
+				}
+				$label = $this->rich_text_html( (array) ( $data['caption'] ?? array() ) );
+				return array( $this->paragraph( '<a href="' . $url . '">' . ( '' === $label ? $this->escape( (string) $data['url'] ) : $label ) . '</a>' ) );
+
+			case 'link_to_page':
+				$target = (string) ( $data[ (string) ( $data['type'] ?? '' ) ] ?? '' );
+				$anchor = $this->mention_anchor( $target );
+				if ( null === $anchor ) {
+					$this->count_skipped( 'mention' );
+					return array();
+				}
+				return array( $this->paragraph( $anchor ) );
+
+			case 'table_row':
+				// Only reached outside a table, where it has nowhere to go.
+				return array();
 		}
 
 		return $this->unmapped( $type, $data, $children );
@@ -179,8 +269,7 @@ final class BlockConverter {
 	 * @return array[]
 	 */
 	private function unmapped( string $type, array $data, array $children ): array {
-		$key                   = '' === $type ? 'unsupported' : $type;
-		$this->skipped[ $key ] = ( $this->skipped[ $key ] ?? 0 ) + 1;
+		$this->count_skipped( '' === $type ? 'unsupported' : $type );
 
 		$text = $this->rich_text_html( (array) ( $data['rich_text'] ?? array() ) );
 		if ( '' === $text && isset( $data['title'] ) && is_string( $data['title'] ) ) {
@@ -305,6 +394,243 @@ final class BlockConverter {
 	}
 
 	/**
+	 * Builds a `core/columns` block. Notion's `width_ratio` becomes the
+	 * column's width; columns without one share the space evenly.
+	 *
+	 * @param array $columns Notion `column` blocks.
+	 */
+	private function columns( array $columns ): array {
+		$inner = array();
+		foreach ( $columns as $column ) {
+			if ( ! is_array( $column ) ) {
+				continue;
+			}
+			$ratio    = (float) ( $column['column']['width_ratio'] ?? 0 );
+			$children = is_array( $column['children'] ?? null ) ? $column['children'] : array();
+			if ( $ratio > 0 ) {
+				$width   = rtrim( rtrim( number_format( $ratio * 100, 2, '.', '' ), '0' ), '.' ) . '%';
+				$inner[] = $this->block( 'core/column', array( 'width' => $width ), '<div class="wp-block-column" style="flex-basis:' . $width . '">', '</div>', $this->convert_list( $children ) );
+			} else {
+				$inner[] = $this->block( 'core/column', array(), '<div class="wp-block-column">', '</div>', $this->convert_list( $children ) );
+			}
+		}
+
+		return $this->block( 'core/columns', array(), '<div class="wp-block-columns">', '</div>', $inner );
+	}
+
+	/**
+	 * Builds a `core/table` from a Notion table and its rows. A column
+	 * header becomes the table head; a row header makes each row's first
+	 * cell a header cell.
+	 *
+	 * @param array $data Notion `table` payload.
+	 * @param array $rows Notion `table_row` blocks.
+	 * @return array[]
+	 */
+	private function table( array $data, array $rows ): array {
+		$head        = '';
+		$body        = '';
+		$row_header  = ! empty( $data['has_row_header'] );
+		$is_first    = true;
+		$column_head = ! empty( $data['has_column_header'] );
+
+		foreach ( $rows as $row ) {
+			if ( ! is_array( $row ) || 'table_row' !== ( $row['type'] ?? '' ) ) {
+				continue;
+			}
+			$in_head = $column_head && $is_first;
+			$html    = '<tr>';
+			foreach ( (array) ( $row['table_row']['cells'] ?? array() ) as $index => $cell ) {
+				$tag   = $in_head || ( $row_header && 0 === $index ) ? 'th' : 'td';
+				$html .= "<{$tag}>" . $this->rich_text_html( (array) $cell ) . "</{$tag}>";
+			}
+			$html .= '</tr>';
+
+			if ( $in_head ) {
+				$head .= $html;
+			} else {
+				$body .= $html;
+			}
+			$is_first = false;
+		}
+
+		if ( '' === $head && '' === $body ) {
+			return array();
+		}
+
+		$table = '<figure class="wp-block-table"><table class="has-fixed-layout">'
+			. ( '' === $head ? '' : '<thead>' . $head . '</thead>' )
+			. ( '' === $body ? '' : '<tbody>' . $body . '</tbody>' )
+			. '</table></figure>';
+
+		return array( $this->block( 'core/table', array(), $table ) );
+	}
+
+	/**
+	 * Builds an image, video or audio block from a Notion file object.
+	 * Files Notion hosts keep their Notion address.
+	 *
+	 * @param array    $data  Notion file object with its caption.
+	 * @param callable $build Given the URL and caption markup, returns the
+	 *                        block name, attributes and HTML.
+	 * @return array[]
+	 */
+	private function media( array $data, callable $build ): array {
+		$url = $this->file_url( $data );
+		if ( '' === $url ) {
+			return array();
+		}
+
+		list( $name, $attrs, $html ) = $build( $url, $this->caption( $data ) );
+		return array( $this->block( $name, $attrs, $html ) );
+	}
+
+	/**
+	 * A `core/file` link named after the file, without the download
+	 * button.
+	 *
+	 * @param array $data Notion file object.
+	 * @return array[]
+	 */
+	private function file( array $data ): array {
+		$url = $this->file_url( $data );
+		if ( '' === $url ) {
+			return array();
+		}
+
+		$name = $this->rich_text_html( (array) ( $data['caption'] ?? array() ) );
+		if ( '' === $name ) {
+			$name = (string) ( $data['name'] ?? '' );
+			$name = $this->escape( '' === $name ? rawurldecode( wp_basename( (string) wp_parse_url( $url, PHP_URL_PATH ) ) ) : $name );
+		}
+
+		return array(
+			$this->block(
+				'core/file',
+				array(
+					'href'               => esc_url_raw( $url ),
+					'showDownloadButton' => false,
+				),
+				'<div class="wp-block-file"><a href="' . esc_url( $url ) . '">' . $name . '</a></div>'
+			),
+		);
+	}
+
+	/**
+	 * A `core/embed` for a link the editor turns into a preview when it
+	 * knows the site.
+	 *
+	 * @param string $url  Embedded URL.
+	 * @param array  $data Notion payload, for its caption.
+	 * @return array[]
+	 */
+	private function embed( string $url, array $data ): array {
+		$url = esc_url_raw( $url );
+		if ( '' === $url ) {
+			return array();
+		}
+
+		return array(
+			$this->block(
+				'core/embed',
+				array( 'url' => $url ),
+				'<figure class="wp-block-embed"><div class="wp-block-embed__wrapper">' . "\n" . $this->escape( $url ) . "\n" . '</div>' . $this->caption( $data ) . '</figure>'
+			),
+		);
+	}
+
+	/**
+	 * The address of a Notion file object, hosted by Notion or external.
+	 *
+	 * @param array $data Notion file object.
+	 */
+	private function file_url( array $data ): string {
+		$type = (string) ( $data['type'] ?? '' );
+		return (string) ( $data[ $type ]['url'] ?? '' );
+	}
+
+	/**
+	 * Figure caption markup for a Notion caption, or nothing.
+	 *
+	 * @param array $data Notion payload with a `caption`.
+	 */
+	private function caption( array $data ): string {
+		$caption = $this->rich_text_html( (array) ( $data['caption'] ?? array() ) );
+		return '' === $caption ? '' : '<figcaption class="wp-element-caption">' . $caption . '</figcaption>';
+	}
+
+	/**
+	 * A mention of the document a Notion page or database was imported as,
+	 * in the markup the editor's mentions use, or null when it wasn't
+	 * imported.
+	 *
+	 * @param string $notion_id Notion page or database id, any form.
+	 */
+	private function mention_anchor( string $notion_id ): ?string {
+		$document_id = $this->find( $notion_id );
+		if ( 0 === $document_id ) {
+			return null;
+		}
+
+		$title = (string) get_post_field( 'post_title', $document_id );
+		return sprintf(
+			'<a class="cortext-mention" data-crtxt-mention="%d" href="%s">%s</a>',
+			$document_id,
+			esc_url( (string) get_permalink( $document_id ) ),
+			// Titles are stored with their entities encoded already.
+			'' === $title ? esc_html__( '(untitled)', 'cortext' ) : esc_html( $title )
+		);
+	}
+
+	/**
+	 * The document imported from a Notion id, or 0.
+	 *
+	 * @param string $notion_id Notion id with or without dashes.
+	 */
+	private function find( string $notion_id ): int {
+		$id = self::normalize_id( $notion_id );
+		return null === $id ? 0 : (int) ( $this->find_document )( $id );
+	}
+
+	/**
+	 * Turns a Notion id, dashed or not, into the dashed lowercase form the
+	 * API returns. Null when it isn't one.
+	 *
+	 * @param string $notion_id Notion id.
+	 */
+	public static function normalize_id( string $notion_id ): ?string {
+		$hex = strtolower( str_replace( '-', '', $notion_id ) );
+		if ( ! preg_match( '/^[0-9a-f]{32}$/', $hex ) ) {
+			return null;
+		}
+		return substr( $hex, 0, 8 ) . '-' . substr( $hex, 8, 4 ) . '-' . substr( $hex, 12, 4 ) . '-' . substr( $hex, 16, 4 ) . '-' . substr( $hex, 20 );
+	}
+
+	/**
+	 * The Notion page id a link points at, or null for other links. Notion
+	 * writes links to its own pages as `/<id>` paths or full addresses
+	 * ending in the id, such as `https://app.notion.com/p/<id>`.
+	 *
+	 * @param string $href Link address.
+	 */
+	private static function linked_page_id( string $href ): ?string {
+		$is_notion = str_starts_with( $href, '/' )
+			|| (bool) preg_match( '#^https?://([a-z0-9-]+\.)?notion\.(so|site|com)/#i', $href );
+		if ( ! $is_notion ) {
+			return null;
+		}
+		$path = (string) wp_parse_url( $href, PHP_URL_PATH );
+		if ( ! preg_match( '/([0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i', $path, $matches ) ) {
+			return null;
+		}
+		return self::normalize_id( $matches[1] );
+	}
+
+	private function count_skipped( string $key ): void {
+		$this->skipped[ $key ] = ( $this->skipped[ $key ] ?? 0 ) + 1;
+	}
+
+	/**
 	 * Follows a block that can't hold children with its children as
 	 * siblings, so indented content isn't lost.
 	 *
@@ -389,6 +715,18 @@ final class BlockConverter {
 			if ( ! is_array( $fragment ) ) {
 				continue;
 			}
+			// Mentions carry the document's own title, so they show even
+			// when Notion sent no text for them.
+			$mention = $this->fragment_mention( $fragment );
+			if ( null !== $mention ) {
+				for ( $i = count( $open ) - 1; $i >= 0; $i-- ) {
+					$html .= $this->closing_tag( $open[ $i ] );
+				}
+				$open  = array();
+				$html .= $mention;
+				continue;
+			}
+
 			$text = (string) ( $fragment['plain_text'] ?? '' );
 			if ( '' === $text ) {
 				continue;
@@ -422,6 +760,30 @@ final class BlockConverter {
 	}
 
 	/**
+	 * Mention markup for a fragment that mentions an imported page or
+	 * database, or null for any other fragment. Mentions of pages that
+	 * weren't imported stay as links to Notion and are counted.
+	 *
+	 * @param array $fragment Notion rich-text fragment.
+	 */
+	private function fragment_mention( array $fragment ): ?string {
+		if ( 'mention' !== ( $fragment['type'] ?? '' ) ) {
+			return null;
+		}
+		$mention = (array) ( $fragment['mention'] ?? array() );
+		$type    = (string) ( $mention['type'] ?? '' );
+		if ( 'page' !== $type && 'database' !== $type ) {
+			return null;
+		}
+
+		$anchor = $this->mention_anchor( (string) ( $mention[ $type ]['id'] ?? '' ) );
+		if ( null === $anchor ) {
+			$this->count_skipped( 'mention' );
+		}
+		return $anchor;
+	}
+
+	/**
 	 * Opening tags for a rich-text fragment, outermost first.
 	 *
 	 * @param array $fragment Notion rich-text fragment.
@@ -432,6 +794,15 @@ final class BlockConverter {
 
 		$href = (string) ( $fragment['href'] ?? '' );
 		if ( '' !== $href ) {
+			// Links to imported Notion pages point at their documents;
+			// links to other Notion pages need Notion's full address.
+			$page_id     = self::linked_page_id( $href );
+			$document_id = null === $page_id ? 0 : $this->find( $page_id );
+			if ( $document_id > 0 ) {
+				$href = (string) get_permalink( $document_id );
+			} elseif ( str_starts_with( $href, '/' ) ) {
+				$href = 'https://www.notion.so' . $href;
+			}
 			$url = esc_url( $href );
 			if ( '' !== $url ) {
 				$formats[] = '<a href="' . $url . '">';

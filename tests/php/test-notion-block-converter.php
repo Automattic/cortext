@@ -227,12 +227,12 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 					),
 				),
 				array(
-					'type'  => 'image',
-					'image' => array( 'type' => 'external' ),
+					'type'       => 'breadcrumb',
+					'breadcrumb' => array(),
 				),
 				array(
-					'type'  => 'image',
-					'image' => array( 'type' => 'external' ),
+					'type'       => 'breadcrumb',
+					'breadcrumb' => array(),
 				),
 			)
 		);
@@ -240,18 +240,279 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 		$this->assertSame(
 			'<!-- wp:paragraph --><p>Heads up</p><!-- /wp:paragraph -->'
 			. '<!-- wp:paragraph --><p>Sub &amp; page</p><!-- /wp:paragraph -->'
-			. '<!-- wp:paragraph --><p>Left</p><!-- /wp:paragraph -->'
-			. '<!-- wp:paragraph --><p>Right</p><!-- /wp:paragraph -->',
+			. '<!-- wp:columns --><div class="wp-block-columns"><!-- wp:column --><div class="wp-block-column"><!-- wp:paragraph --><p>Left</p><!-- /wp:paragraph --></div><!-- /wp:column --><!-- wp:column --><div class="wp-block-column"><!-- wp:paragraph --><p>Right</p><!-- /wp:paragraph --></div><!-- /wp:column --></div><!-- /wp:columns -->',
 			$markup
 		);
 		$this->assertSame(
 			array(
-				'callout'     => 1,
-				'child_page'  => 1,
-				'column_list' => 1,
-				'image'       => 2,
+				'callout'    => 1,
+				'child_page' => 1,
+				'breadcrumb' => 2,
 			),
 			$converter->skipped()
+		);
+	}
+
+	public function test_columns_keep_their_widths(): void {
+		$markup = $this->convert(
+			array(
+				array(
+					'type'        => 'column_list',
+					'column_list' => array(),
+					'children'    => array(
+						$this->column( 0.25, 'Narrow' ),
+						$this->column( 0.75, 'Wide' ),
+					),
+				),
+				array(
+					'type'        => 'column_list',
+					'column_list' => array(),
+					'children'    => array( $this->column( null, 'Even' ) ),
+				),
+			)
+		);
+
+		$this->assertSame(
+			'<!-- wp:columns --><div class="wp-block-columns">'
+			. '<!-- wp:column {"width":"25%"} --><div class="wp-block-column" style="flex-basis:25%"><!-- wp:paragraph --><p>Narrow</p><!-- /wp:paragraph --></div><!-- /wp:column -->'
+			. '<!-- wp:column {"width":"75%"} --><div class="wp-block-column" style="flex-basis:75%"><!-- wp:paragraph --><p>Wide</p><!-- /wp:paragraph --></div><!-- /wp:column -->'
+			. '</div><!-- /wp:columns -->'
+			. '<!-- wp:columns --><div class="wp-block-columns"><!-- wp:column --><div class="wp-block-column"><!-- wp:paragraph --><p>Even</p><!-- /wp:paragraph --></div><!-- /wp:column --></div><!-- /wp:columns -->',
+			$markup
+		);
+	}
+
+	public function test_tables_keep_their_headers(): void {
+		$markup = $this->convert(
+			array(
+				array(
+					'type'     => 'table',
+					'table'    => array(
+						'has_column_header' => true,
+						'has_row_header'    => true,
+					),
+					'children' => array(
+						$this->table_row( array( '', 'Price' ) ),
+						$this->table_row( array( 'Tea', '2 €' ) ),
+					),
+				),
+			)
+		);
+
+		$this->assertSame(
+			'<!-- wp:table --><figure class="wp-block-table"><table class="has-fixed-layout">'
+			. '<thead><tr><th></th><th>Price</th></tr></thead>'
+			. '<tbody><tr><th>Tea</th><td>2 €</td></tr></tbody>'
+			. '</table></figure><!-- /wp:table -->',
+			$markup
+		);
+	}
+
+	public function test_media_embeds_and_bookmarks(): void {
+		$caption = array( $this->text( 'A cat' ) );
+		$markup  = $this->convert(
+			array(
+				array(
+					'type'  => 'image',
+					'image' => array(
+						'type'     => 'file',
+						'file'     => array( 'url' => 'https://files.notion.so/cat.png?X-Amz=1&b=2' ),
+						'caption'  => $caption,
+					),
+				),
+				array(
+					'type'  => 'video',
+					'video' => array(
+						'type'     => 'external',
+						'external' => array( 'url' => 'https://www.youtube.com/watch?v=abc' ),
+						'caption'  => array(),
+					),
+				),
+				array(
+					'type'  => 'video',
+					'video' => array(
+						'type' => 'file',
+						'file' => array( 'url' => 'https://files.notion.so/clip.mp4' ),
+					),
+				),
+				array(
+					'type'  => 'audio',
+					'audio' => array(
+						'type'     => 'external',
+						'external' => array( 'url' => 'https://example.com/song.mp3' ),
+					),
+				),
+				array(
+					'type' => 'file',
+					'file' => array(
+						'type' => 'file',
+						'file' => array( 'url' => 'https://files.notion.so/report.docx' ),
+						'name' => 'Q3 report.docx',
+					),
+				),
+				array(
+					'type' => 'pdf',
+					'pdf'  => array(
+						'type'     => 'external',
+						'external' => array( 'url' => 'https://example.com/a%20b.pdf' ),
+					),
+				),
+				array(
+					'type'  => 'embed',
+					'embed' => array( 'url' => 'https://codepen.io/x/pen/y' ),
+				),
+				array(
+					'type'     => 'bookmark',
+					'bookmark' => array( 'url' => 'https://example.com' ),
+				),
+				array(
+					'type'     => 'bookmark',
+					'bookmark' => array(
+						'url'     => 'https://example.com',
+						'caption' => array( $this->text( 'Example' ) ),
+					),
+				),
+			)
+		);
+
+		$this->assertSame(
+			'<!-- wp:image --><figure class="wp-block-image"><img src="https://files.notion.so/cat.png?X-Amz=1&#038;b=2" alt=""/><figcaption class="wp-element-caption">A cat</figcaption></figure><!-- /wp:image -->'
+			. '<!-- wp:embed {"url":"https://www.youtube.com/watch?v=abc"} --><figure class="wp-block-embed"><div class="wp-block-embed__wrapper">' . "\n" . 'https://www.youtube.com/watch?v=abc' . "\n" . '</div></figure><!-- /wp:embed -->'
+			. '<!-- wp:video --><figure class="wp-block-video"><video controls src="https://files.notion.so/clip.mp4"></video></figure><!-- /wp:video -->'
+			. '<!-- wp:audio --><figure class="wp-block-audio"><audio controls src="https://example.com/song.mp3"></audio></figure><!-- /wp:audio -->'
+			. '<!-- wp:file {"href":"https://files.notion.so/report.docx","showDownloadButton":false} --><div class="wp-block-file"><a href="https://files.notion.so/report.docx">Q3 report.docx</a></div><!-- /wp:file -->'
+			. '<!-- wp:file {"href":"https://example.com/a%20b.pdf","showDownloadButton":false} --><div class="wp-block-file"><a href="https://example.com/a%20b.pdf">a b.pdf</a></div><!-- /wp:file -->'
+			. '<!-- wp:embed {"url":"https://codepen.io/x/pen/y"} --><figure class="wp-block-embed"><div class="wp-block-embed__wrapper">' . "\n" . 'https://codepen.io/x/pen/y' . "\n" . '</div></figure><!-- /wp:embed -->'
+			. '<!-- wp:paragraph --><p><a href="https://example.com">https://example.com</a></p><!-- /wp:paragraph -->'
+			. '<!-- wp:paragraph --><p><a href="https://example.com">Example</a></p><!-- /wp:paragraph -->',
+			$markup
+		);
+	}
+
+	public function test_synced_blocks_bring_their_content(): void {
+		$markup = $this->convert(
+			array(
+				array(
+					'type'         => 'synced_block',
+					'synced_block' => array( 'synced_from' => array( 'block_id' => 'original' ) ),
+					'children'     => array( $this->block( 'paragraph', array( $this->text( 'Shared' ) ) ) ),
+				),
+			)
+		);
+
+		$this->assertSame( '<!-- wp:paragraph --><p>Shared</p><!-- /wp:paragraph -->', $markup );
+	}
+
+	public function test_mentions_and_links_point_at_imported_documents(): void {
+		$document_id = (int) wp_insert_post(
+			array(
+				'post_type'   => 'post',
+				'post_title'  => 'Tea & cake',
+				'post_status' => 'publish',
+			)
+		);
+		$imported    = '1a2b3c4d-1a2b-1a2b-1a2b-1a2b3c4d5e6f';
+		$converter   = new BlockConverter(
+			static fn( string $id ): int => $imported === $id ? $document_id : 0
+		);
+		$permalink   = esc_url( (string) get_permalink( $document_id ) );
+		$mention     = '<a class="cortext-mention" data-crtxt-mention="' . $document_id . '" href="' . $permalink . '">Tea &amp; cake</a>';
+
+		$markup = $converter->to_markup(
+			array(
+				$this->block(
+					'paragraph',
+					array(
+						$this->text( 'See ', array( 'bold' => true ) ),
+						$this->page_mention( $imported, 'Old title' ),
+						$this->text( ', ' ),
+						$this->page_mention( 'ffffffff-ffff-ffff-ffff-ffffffffffff', 'Elsewhere' ),
+						$this->text( ', ' ),
+						$this->text( 'this', array(), '/1a2b3c4d1a2b1a2b1a2b1a2b3c4d5e6f' ),
+						$this->text( ', ' ),
+						$this->text( 'here', array(), 'https://app.notion.com/p/1a2b3c4d1a2b1a2b1a2b1a2b3c4d5e6f' ),
+						$this->text( ' and ' ),
+						$this->text( 'that', array(), '/ffffffffffffffffffffffffffffffff' ),
+					)
+				),
+				array(
+					'type'         => 'link_to_page',
+					'link_to_page' => array(
+						'type'    => 'page_id',
+						'page_id' => $imported,
+					),
+				),
+				array(
+					'type'         => 'link_to_page',
+					'link_to_page' => array(
+						'type'    => 'page_id',
+						'page_id' => 'ffffffff-ffff-ffff-ffff-ffffffffffff',
+					),
+				),
+			)
+		);
+
+		$this->assertSame(
+			'<!-- wp:paragraph --><p><strong>See </strong>' . $mention
+			. ', <a href="https://www.notion.so/ffffffffffffffffffffffffffffffff">Elsewhere</a>'
+			. ', <a href="' . $permalink . '">this</a>'
+			. ', <a href="' . $permalink . '">here</a>'
+			. ' and <a href="https://www.notion.so/ffffffffffffffffffffffffffffffff">that</a></p><!-- /wp:paragraph -->'
+			. '<!-- wp:paragraph --><p>' . $mention . '</p><!-- /wp:paragraph -->',
+			$markup
+		);
+		$this->assertSame( array( 'mention' => 2 ), $converter->skipped() );
+	}
+
+	public function test_mentions_of_untitled_documents_still_show(): void {
+		$document_id = (int) wp_insert_post(
+			array(
+				'post_type'   => 'post',
+				'post_title'   => '',
+				// WordPress won't create a post with no title and no content.
+				'post_content' => 'Body',
+				'post_status'  => 'publish',
+			)
+		);
+		$imported    = '1a2b3c4d-1a2b-1a2b-1a2b-1a2b3c4d5e6f';
+		$converter   = new BlockConverter(
+			static fn( string $id ): int => $imported === $id ? $document_id : 0
+		);
+
+		$markup = $converter->to_markup(
+			array( $this->block( 'paragraph', array( $this->page_mention( $imported, '' ) ) ) )
+		);
+
+		$this->assertStringContainsString( '">(untitled)</a>', $markup );
+	}
+
+	private function column( ?float $ratio, string $text ): array {
+		return array(
+			'type'     => 'column',
+			'column'   => null === $ratio ? array() : array( 'width_ratio' => $ratio ),
+			'children' => array( $this->block( 'paragraph', array( $this->text( $text ) ) ) ),
+		);
+	}
+
+	private function table_row( array $cells ): array {
+		return array(
+			'type'      => 'table_row',
+			'table_row' => array(
+				'cells' => array_map( fn( string $cell ): array => '' === $cell ? array() : array( $this->text( $cell ) ), $cells ),
+			),
+		);
+	}
+
+	private function page_mention( string $id, string $title ): array {
+		return array(
+			'type'        => 'mention',
+			'plain_text'  => $title,
+			'href'        => 'https://www.notion.so/' . str_replace( '-', '', $id ),
+			'annotations' => array(),
+			'mention'     => array(
+				'type' => 'page',
+				'page' => array( 'id' => $id ),
+			),
 		);
 	}
 
