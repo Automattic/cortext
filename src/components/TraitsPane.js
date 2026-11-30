@@ -16,6 +16,7 @@ import { useNavigate } from '@tanstack/react-router';
 import './TraitsPane.scss';
 
 import { listIconForRecord } from '../documents';
+import { traitLabel } from '../documents/traits';
 import useTraits from '../hooks/useTraits';
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
@@ -26,8 +27,8 @@ import useDelayedFlag, {
 const TABLE_LAYOUT = {
 	density: 'compact',
 	styles: {
-		documents: { width: 120, align: 'end' },
 		properties: { width: 120, align: 'end' },
+		documents: { width: 120, align: 'end' },
 	},
 };
 
@@ -40,9 +41,9 @@ const DEFAULT_VIEW = {
 	perPage: 50,
 	page: 1,
 	search: '',
-	fields: [ 'documents', 'properties', 'shared', 'ancestors' ],
-	titleField: 'title',
-	sort: { field: 'documents', direction: 'desc' },
+	fields: [ 'properties', 'kindOf', 'related', 'documents' ],
+	titleField: 'name',
+	sort: { field: 'name', direction: 'asc' },
 	filters: [],
 	layout: TABLE_LAYOUT,
 };
@@ -56,61 +57,78 @@ function traitIcon( trait ) {
 	} );
 }
 
-// How many overlapping traits a row shows; the rest are counted.
-const SHARED_SHOWN = 2;
+// How many connected traits a cell shows; the rest are counted.
+const CHIPS_SHOWN = 2;
 
+// Names each trait the way a document carrying it does, and turns the ids in
+// `kind_of` and `related` into the traits they point at. The server only
+// lists ids of traits it also returns.
 function buildItems( traits ) {
-	const byId = new Map( traits.map( ( trait ) => [ trait.id, trait ] ) );
-	return traits.map( ( trait ) => ( {
-		...trait,
-		// The server only lists overlaps with traits it also returns.
-		shared: ( trait.shared ?? [] ).map( ( entry ) => ( {
-			...entry,
-			title: byId.get( entry.id ).title,
-			icon: byId.get( entry.id ).icon,
-			path: byId.get( entry.id ).path,
-		} ) ),
-		ancestors: trait.ancestors ?? [],
-	} ) );
-}
-
-// Filter options for the two list columns: every listed trait, and every page
-// that holds a collection.
-function filterElements( items ) {
-	const pages = new Map();
-	items.forEach( ( item ) =>
-		item.ancestors.forEach( ( page ) => pages.set( page.id, page.title ) )
+	const byId = new Map(
+		traits.map( ( trait ) => [
+			trait.id,
+			{ ...trait, name: traitLabel( trait.singular_name, trait.title ) },
+		] )
 	);
-	return {
-		traits: items.map( ( item ) => ( {
-			value: `${ item.id }`,
-			label: item.title,
+	return [ ...byId.values() ].map( ( trait ) => ( {
+		...trait,
+		kindOf: ( trait.kind_of ?? [] ).map( ( id ) => byId.get( id ) ),
+		related: ( trait.related ?? [] ).map( ( entry ) => ( {
+			...byId.get( entry.id ),
+			properties: entry.properties,
 		} ) ),
-		pages: [ ...pages ].map( ( [ id, title ] ) => ( {
-			value: `${ id }`,
-			label: title,
-		} ) ),
-		pageTitles: new Map(
-			[ ...pages ].map( ( [ id, title ] ) => [ `${ id }`, title ] )
-		),
-	};
-}
-
-function pathOf( pageIds, pageTitles ) {
-	return pageIds.map( ( id ) => pageTitles.get( id ) ).join( '/' );
+	} ) );
 }
 
 const LIST_FILTER = {
 	operators: [ 'isAny', 'isAll', 'isNone' ],
 };
 
-function compare( a, b, direction ) {
-	const order = a < b ? -1 : Number( a > b );
-	return direction === 'asc' ? order : -order;
+// The traits a cell connects to, each opening its collection. `labelFor`
+// gives a trait a longer label, shown as a tooltip.
+function TraitChips( { traits, openPath, labelFor } ) {
+	if ( ! traits.length ) {
+		return null;
+	}
+	const hidden = traits.length - CHIPS_SHOWN;
+	return (
+		<span className="cortext-traits-pane__chips">
+			{ traits.slice( 0, CHIPS_SHOWN ).map( ( trait ) => (
+				<Button
+					key={ trait.id }
+					className="cortext-traits-pane__link"
+					label={ labelFor?.( trait ) }
+					showTooltip={ !! labelFor }
+					onClick={ () => openPath( trait.path ) }
+				>
+					{ traitIcon( trait ) }
+					<span>{ trait.name }</span>
+				</Button>
+			) ) }
+			{ hidden > 0 && (
+				<span className="cortext-traits-pane__muted">
+					{ sprintf(
+						/* translators: %d: number of other traits. */
+						__( '+%d more', 'cortext' ),
+						hidden
+					) }
+				</span>
+			) }
+		</span>
+	);
 }
 
-// Every trait in the workspace, with how many documents carry it. Opening one
-// goes to its collection; the counts, overlaps and pages link too.
+function relatedLabel( trait ) {
+	return sprintf(
+		/* translators: 1: trait name, 2: names of the properties that link to it, each in quotes. */
+		__( '%1$s, linked by %2$s', 'cortext' ),
+		trait.name,
+		trait.properties.map( ( property ) => `“${ property }”` ).join( ', ' )
+	);
+}
+
+// Every trait in the workspace: what it brings to a document and the traits
+// it connects to. Opening one goes to its collection.
 export default function TraitsPane( { isActive } ) {
 	const [ view, setView ] = useState( DEFAULT_VIEW );
 	const navigate = useNavigate();
@@ -124,31 +142,86 @@ export default function TraitsPane( { isActive } ) {
 	);
 
 	const items = useMemo( () => buildItems( traits ), [ traits ] );
-	const elements = useMemo( () => filterElements( items ), [ items ] );
+	const traitElements = useMemo(
+		() =>
+			items.map( ( item ) => ( {
+				value: `${ item.id }`,
+				label: item.name,
+			} ) ),
+		[ items ]
+	);
 
 	const fields = useMemo(
 		() => [
 			{
-				id: 'title',
+				id: 'name',
 				label: __( 'Trait', 'cortext' ),
 				enableHiding: false,
 				enableGlobalSearch: true,
-				getValue: ( { item } ) => item.title,
+				// Both names, so a search finds the trait by either.
+				getValue: ( { item } ) =>
+					item.name === item.title
+						? item.name
+						: `${ item.name } ${ item.title }`,
 				render: ( { item } ) => (
-					<Button
-						className="cortext-traits-pane__title"
-						onClick={ () => openPath( item.path ) }
-					>
-						<span
-							className="cortext-traits-pane__title-icon"
-							aria-hidden="true"
+					<span className="cortext-traits-pane__name">
+						<Button
+							className="cortext-traits-pane__title"
+							onClick={ () => openPath( item.path ) }
 						>
-							{ traitIcon( item ) }
-						</span>
-						<span className="cortext-traits-pane__title-text">
-							{ item.title }
-						</span>
-					</Button>
+							<span
+								className="cortext-traits-pane__title-icon"
+								aria-hidden="true"
+							>
+								{ traitIcon( item ) }
+							</span>
+							<span className="cortext-traits-pane__title-text">
+								{ item.name }
+							</span>
+						</Button>
+						{ item.name !== item.title && (
+							<span className="cortext-traits-pane__muted">
+								{ item.title }
+							</span>
+						) }
+					</span>
+				),
+			},
+			{
+				id: 'properties',
+				label: __( 'Properties', 'cortext' ),
+				type: 'integer',
+				getValue: ( { item } ) => item.properties,
+			},
+			{
+				id: 'kindOf',
+				label: __( 'Kind of', 'cortext' ),
+				type: 'array',
+				elements: traitElements,
+				filterBy: LIST_FILTER,
+				getValue: ( { item } ) =>
+					item.kindOf.map( ( trait ) => `${ trait.id }` ),
+				// The ids it filters on carry no order worth offering.
+				enableSorting: false,
+				render: ( { item } ) => (
+					<TraitChips traits={ item.kindOf } openPath={ openPath } />
+				),
+			},
+			{
+				id: 'related',
+				label: __( 'Related to', 'cortext' ),
+				type: 'array',
+				elements: traitElements,
+				filterBy: LIST_FILTER,
+				getValue: ( { item } ) =>
+					item.related.map( ( trait ) => `${ trait.id }` ),
+				enableSorting: false,
+				render: ( { item } ) => (
+					<TraitChips
+						traits={ item.related }
+						openPath={ openPath }
+						labelFor={ relatedLabel }
+					/>
 				),
 			},
 			{
@@ -161,7 +234,7 @@ export default function TraitsPane( { isActive } ) {
 					<Button
 						className="cortext-traits-pane__link"
 						label={ sprintf(
-							/* translators: 1: number of documents, 2: trait name. */
+							/* translators: 1: number of documents, 2: collection title. */
 							_n(
 								'%1$d document in %2$s',
 								'%1$d documents in %2$s',
@@ -177,108 +250,8 @@ export default function TraitsPane( { isActive } ) {
 					</Button>
 				),
 			},
-			{
-				id: 'properties',
-				label: __( 'Properties', 'cortext' ),
-				type: 'integer',
-				getValue: ( { item } ) => item.properties,
-			},
-			{
-				id: 'shared',
-				label: __( 'Also in', 'cortext' ),
-				type: 'array',
-				elements: elements.traits,
-				filterBy: LIST_FILTER,
-				getValue: ( { item } ) =>
-					item.shared.map( ( entry ) => `${ entry.id }` ),
-				// The ids it filters on say nothing about how big each overlap
-				// is, so there's no order worth offering.
-				enableSorting: false,
-				render: ( { item } ) => {
-					if ( ! item.shared.length ) {
-						return null;
-					}
-					const hidden = item.shared.length - SHARED_SHOWN;
-					return (
-						<span className="cortext-traits-pane__shared">
-							{ item.shared
-								.slice( 0, SHARED_SHOWN )
-								.map( ( entry ) => (
-									<Button
-										key={ entry.id }
-										className="cortext-traits-pane__link"
-										label={ sprintf(
-											/* translators: 1: number of documents, 2: trait name. */
-											_n(
-												'%1$d document also carries %2$s',
-												'%1$d documents also carry %2$s',
-												entry.documents,
-												'cortext'
-											),
-											entry.documents,
-											entry.title
-										) }
-										showTooltip
-										onClick={ () => openPath( entry.path ) }
-									>
-										{ traitIcon( entry ) }
-										<span>{ entry.title }</span>
-									</Button>
-								) ) }
-							{ hidden > 0 && (
-								<span className="cortext-traits-pane__muted">
-									{ sprintf(
-										/* translators: %d: number of other traits. */
-										__( '+%d more', 'cortext' ),
-										hidden
-									) }
-								</span>
-							) }
-						</span>
-					);
-				},
-			},
-			{
-				id: 'ancestors',
-				label: __( 'Lives in', 'cortext' ),
-				type: 'array',
-				elements: elements.pages,
-				filterBy: LIST_FILTER,
-				getValue: ( { item } ) =>
-					item.ancestors.map( ( page ) => `${ page.id }` ),
-				// DataViews sorts on the ids `getValue` returns, so turn them back
-				// into the path of titles.
-				sort: ( a, b, direction ) =>
-					compare(
-						pathOf( a, elements.pageTitles ),
-						pathOf( b, elements.pageTitles ),
-						direction
-					),
-				render: ( { item } ) => (
-					<span className="cortext-traits-pane__path">
-						{ item.ancestors.map( ( page, index ) => (
-							<span key={ page.id }>
-								{ index > 0 && (
-									<span
-										className="cortext-traits-pane__muted"
-										aria-hidden="true"
-									>
-										{ ' › ' }
-									</span>
-								) }
-								<Button
-									className="cortext-traits-pane__link"
-									onClick={ () => openPath( page.path ) }
-								>
-									{ page.title }
-								</Button>
-							</span>
-						) ) }
-					</span>
-				),
-			},
 		],
-		[ elements, openPath ]
+		[ traitElements, openPath ]
 	);
 
 	const isAwaitingFirstLoad = ! hasResolved;
