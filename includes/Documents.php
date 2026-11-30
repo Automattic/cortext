@@ -22,6 +22,7 @@ namespace Cortext;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents\DocumentDuplicator;
+use Cortext\Documents\MembershipReconciler;
 use Cortext\Relations;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\PostType\ArchiveCascade;
@@ -29,6 +30,7 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\TrashCascade;
 use Cortext\Rest\RowsFilterQuery;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 use WP_Post;
@@ -197,26 +199,11 @@ final class Documents {
 		}
 
 		if ( array_key_exists( 'trait', $payload ) ) {
+			// Explicit `trait => 0/null` removes membership.
 			$trait_id = (int) $payload['trait'];
-			if ( $trait_id > 0 ) {
-				$term_id = TraitTaxonomy::term_id_for_trait( $trait_id );
-				if ( $term_id < 1 ) {
-					return new WP_Error(
-						'cortext_trait_not_found',
-						__( 'Trait mirror term not found.', 'cortext' ),
-						array(
-							'status'   => 404,
-							'trait_id' => $trait_id,
-						)
-					);
-				}
-				$set = wp_set_object_terms( $document_id, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
-				if ( $set instanceof WP_Error ) {
-					return $set;
-				}
-			} else {
-				// Explicit `trait => 0/null` removes membership.
-				wp_set_object_terms( $document_id, array(), TraitTaxonomy::TAXONOMY, false );
+			$set      = $this->change_memberships( $document_id, $trait_id > 0 ? array( $trait_id ) : array() );
+			if ( $set instanceof WP_Error ) {
+				return $set;
 			}
 		}
 
@@ -653,8 +640,9 @@ final class Documents {
 	}
 
 	/**
-	 * Returns every collection (trait) document a row is a member of. A row can
-	 * carry several `crtxt_trait` terms; `find_trait_for_document`
+	 * Returns every collection (trait) document a row is a member of, most
+	 * specific first: a collection comes after every one that is a kind of it.
+	 * A row can carry several `crtxt_trait` terms; `find_trait_for_document`
 	 * returns the first of these as the source collection. Terms whose mirror
 	 * document no longer exists or is no longer a collection are skipped.
 	 *
@@ -679,10 +667,17 @@ final class Documents {
 				&& Document::POST_TYPE === $candidate->post_type
 				&& Document::is_collection( $trait_id )
 			) {
-				$collections[] = $candidate;
+				$collections[ $trait_id ] = $candidate;
 			}
 		}
-		return $collections;
+		if ( count( $collections ) < 2 ) {
+			return array_values( $collections );
+		}
+
+		return array_map(
+			static fn( int $trait_id ): WP_Post => $collections[ $trait_id ],
+			TraitHierarchy::specific_first( array_keys( $collections ) )
+		);
 	}
 
 	/**
@@ -776,9 +771,14 @@ final class Documents {
 	 * set removes every membership (the document becomes a page); callers that
 	 * must keep at least one membership guard before calling this.
 	 *
+	 * The document also joins every collection the given ones are a kind of
+	 * (see `TraitHierarchy`), whatever state that collection is in: a
+	 * membership in an archived or trashed collection stays hidden until the
+	 * collection comes back.
+	 *
 	 * @param int   $document_id    Row document id.
 	 * @param int[] $collection_ids Collections the document should belong to.
-	 * @return int[]|WP_Error Resolved (deduplicated) collection ids on success.
+	 * @return int[]|WP_Error Collection ids the document ends up in, including the ones the given set brought along.
 	 */
 	public function set_memberships( int $document_id, array $collection_ids ): array|WP_Error {
 		$post = get_post( $document_id );
@@ -791,13 +791,13 @@ final class Documents {
 		}
 
 		$current_ids = $this->membership_ids( $document_id );
-		$resolved    = array();
+		$requested   = array_filter(
+			array_map( 'intval', $collection_ids ),
+			static fn( int $collection_id ): bool => $collection_id > 0
+		);
+		$resolved    = TraitHierarchy::closure( $requested );
 		$term_ids    = array();
-		foreach ( $collection_ids as $collection_id ) {
-			$collection_id = (int) $collection_id;
-			if ( $collection_id < 1 || isset( $resolved[ $collection_id ] ) ) {
-				continue;
-			}
+		foreach ( $resolved as $collection_id ) {
 			$collection = get_post( $collection_id );
 			$term_id    = TraitTaxonomy::term_id_for_trait( $collection_id );
 			if (
@@ -805,6 +805,7 @@ final class Documents {
 				|| (
 					! self::is_live_status( $collection->post_status )
 					&& ! in_array( $collection_id, $current_ids, true )
+					&& in_array( $collection_id, $requested, true )
 				)
 				|| $term_id < 1
 				|| ! Document::is_collection_post( $collection )
@@ -818,8 +819,7 @@ final class Documents {
 					)
 				);
 			}
-			$resolved[ $collection_id ] = true;
-			$term_ids[]                 = $term_id;
+			$term_ids[] = $term_id;
 		}
 
 		$set = wp_set_object_terms( $document_id, $term_ids, TraitTaxonomy::TAXONOMY, false );
@@ -828,7 +828,34 @@ final class Documents {
 		}
 
 		unset( $this->trait_cache[ $document_id ] );
-		return array_keys( $resolved );
+		return $resolved;
+	}
+
+	/**
+	 * Replaces a document's memberships like `set_memberships()`, then brings
+	 * its derived state in line for every collection it joined or left:
+	 * relation links on other documents, formulas and the field-value index.
+	 *
+	 * @param int   $document_id    Document id.
+	 * @param int[] $collection_ids Collections the document should belong to.
+	 * @return int[]|WP_Error Collection ids the document ends up in.
+	 */
+	public function change_memberships( int $document_id, array $collection_ids ): array|WP_Error {
+		$before = $this->membership_ids( $document_id );
+		$after  = $this->set_memberships( $document_id, $collection_ids );
+		if ( $after instanceof WP_Error ) {
+			return $after;
+		}
+
+		$reconciler = new MembershipReconciler();
+		foreach ( array_diff( $before, $after ) as $left_collection_id ) {
+			$reconciler->left( $document_id, (int) $left_collection_id, $after );
+		}
+		foreach ( array_diff( $after, $before ) as $joined_collection_id ) {
+			$reconciler->joined( $document_id, (int) $joined_collection_id );
+		}
+
+		return $after;
 	}
 
 	/**

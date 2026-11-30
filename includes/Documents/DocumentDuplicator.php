@@ -21,6 +21,7 @@ use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\Document;
 use Cortext\PostType\Field;
 use Cortext\Relations;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 use WP_Post;
@@ -253,19 +254,21 @@ final class DocumentDuplicator {
 
 	/**
 	 * Reuses the given trait terms so the duplicate joins the same
-	 * collections, then copies every distinct writable field once. Formula
-	 * values are recomputed after their inputs have been copied rather than
-	 * carrying over stale materialized output from the source.
+	 * collections, along with every collection those are a kind of, then
+	 * copies every distinct writable field once. Formula values are
+	 * recomputed after their inputs have been copied rather than carrying
+	 * over stale materialized output from the source.
 	 *
 	 * @param WP_Post $source         Source document.
 	 * @param int     $target_id      Newly created document id.
 	 * @param int[]   $collection_ids Collections the source belongs to.
 	 */
 	private function copy_memberships_and_values( WP_Post $source, int $target_id, array $collection_ids ): bool|WP_Error {
+		$collection_ids = TraitHierarchy::closure( $collection_ids );
 		$trait_term_ids = array();
 		$field_ids      = array();
 
-		foreach ( array_unique( array_map( 'intval', $collection_ids ) ) as $collection_id ) {
+		foreach ( $collection_ids as $collection_id ) {
 			$trait_term_id = Relations::trait_term_id_for_collection( $collection_id );
 			if ( $trait_term_id < 1 ) {
 				return new WP_Error(
@@ -324,7 +327,7 @@ final class DocumentDuplicator {
 			}
 		}
 
-		foreach ( array_unique( array_map( 'intval', $collection_ids ) ) as $collection_id ) {
+		foreach ( $collection_ids as $collection_id ) {
 			FormulaMaterializer::recompute_row( $collection_id, $target_id );
 		}
 

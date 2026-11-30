@@ -15,6 +15,7 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 
@@ -238,6 +239,105 @@ final class Test_Documents extends BaseTestCase {
 		$this->assertInstanceOf( \WP_Error::class, $result );
 		$this->assertSame( 'cortext_trait_not_found', $result->get_error_code() );
 		$this->assertSame( array( $active_collection ), $this->documents->membership_ids( $row_id ) );
+	}
+
+	public function test_set_memberships_brings_every_collection_the_given_one_is_a_kind_of(): void {
+		$people    = $this->create_collection( 'people', 'People' );
+		$authors   = $this->create_collection( 'authors', 'Authors' );
+		$novelists = $this->create_collection( 'novelists', 'Novelists' );
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		add_post_meta( $novelists, TraitHierarchy::META_KEY, $authors );
+		$row_id = $this->create_row( $this->create_collection( 'notes', 'Notes' ), 'Ursula' );
+
+		$result = $this->documents->set_memberships( $row_id, array( $novelists ) );
+
+		$this->assertSame( array( $novelists, $authors, $people ), $result );
+		$this->assertSame( array( $novelists, $authors, $people ), $this->documents->membership_ids( $row_id ) );
+	}
+
+	public function test_set_memberships_skips_a_link_to_something_that_is_no_longer_a_collection(): void {
+		$authors = $this->create_collection( 'authors', 'Authors' );
+		add_post_meta( $authors, TraitHierarchy::META_KEY, 999_999 );
+		$row_id = $this->create_row( $this->create_collection( 'notes', 'Notes' ), 'Ursula' );
+
+		$result = $this->documents->set_memberships( $row_id, array( $authors ) );
+
+		$this->assertSame( array( $authors ), $result );
+		$this->assertSame( array( $authors ), $this->documents->membership_ids( $row_id ) );
+	}
+
+	public function test_set_memberships_brings_an_archived_ancestor_and_keeps_it_hidden(): void {
+		$people  = $this->create_collection( 'people', 'People' );
+		$authors = $this->create_collection( 'authors', 'Authors' );
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		wp_update_post(
+			array(
+				'ID'          => $people,
+				'post_status' => Documents::STATUS_ARCHIVED,
+			)
+		);
+		$row_id = $this->create_row( $this->create_collection( 'notes', 'Notes' ), 'Ursula' );
+
+		$result = $this->documents->set_memberships( $row_id, array( $authors ) );
+
+		$this->assertSame( array( $authors, $people ), $result );
+		$this->assertSame(
+			array( $authors ),
+			array_map(
+				static fn( \WP_Post $collection ): int => (int) $collection->ID,
+				$this->documents->find_visible_traits_for_document( get_post( $row_id ) )
+			),
+			'The archived collection stays out of sight until it comes back.'
+		);
+	}
+
+	public function test_save_with_a_trait_brings_the_collections_it_is_a_kind_of(): void {
+		$people  = $this->create_collection( 'people', 'People' );
+		$authors = $this->create_collection( 'authors', 'Authors' );
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+
+		$row_id = $this->documents->save(
+			array(
+				'title' => 'Ursula K. Le Guin',
+				'trait' => $authors,
+			)
+		);
+
+		$this->assertSame( array( $authors, $people ), $this->documents->membership_ids( $row_id ) );
+	}
+
+	public function test_save_with_a_trait_fills_in_the_formulas_of_every_collection_it_joins(): void {
+		$people  = $this->create_collection( 'people', 'People' );
+		$authors = $this->create_collection( 'authors', 'Authors' );
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		$age      = $this->create_collection_field( $people, 'Age', 'number' );
+		$formula  = $this->create_collection_field( $people, 'Double age', 'formula' );
+		$compiled = ( new \Cortext\Formula\Compiler() )->compile( 'field("Age") * 2', $people, $formula );
+		update_post_meta( $formula, 'formula_ast', wp_json_encode( $compiled['ast'] ) );
+		update_post_meta( $formula, 'formula_dep_field_ids', wp_json_encode( $compiled['deps'] ) );
+		$row_id = $this->create_row( $this->create_collection( 'notes', 'Notes' ), 'Ursula' );
+		update_post_meta( $row_id, "field-{$age}", '40' );
+
+		$this->documents->save(
+			array(
+				'id'    => $row_id,
+				'trait' => $authors,
+			)
+		);
+
+		$this->assertSame( 80.0, (float) get_post_meta( $row_id, "field-{$formula}", true ) );
+	}
+
+	public function test_a_document_shows_under_its_most_specific_collection(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$people  = $this->create_collection( 'people', 'People' );
+		$authors = $this->create_collection( 'authors', 'Authors' );
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		$row_id = $this->create_row( $people, 'Ursula K. Le Guin' );
+		$this->documents->set_memberships( $row_id, array( $people, $authors ) );
+
+		$this->assertSame( array( $authors, $people ), $this->documents->membership_ids( $row_id ) );
+		$this->assertSame( $authors, $this->documents->find( $row_id )['collection']['id'] );
 	}
 
 	public function test_find_returns_full_page_collection_document(): void {

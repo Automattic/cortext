@@ -13,6 +13,7 @@ use Cortext\Documents;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_REST_Request;
@@ -701,6 +702,26 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
 		$this->assertGreaterThan( 0, $term_id );
 		$this->assertTrue( has_term( $term_id, TraitTaxonomy::TAXONOMY, $row_id ) );
+	}
+
+	public function test_assign_trait_from_request_brings_the_collections_the_trait_is_a_kind_of(): void {
+		$people  = $this->create_collection();
+		$authors = $this->create_collection();
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		$row_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'New author',
+			)
+		);
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_trait', $authors );
+
+		( new Document() )->assign_trait_from_request( get_post( $row_id ), $request, true );
+
+		$this->assertSame( array( $authors, $people ), ( new Documents() )->membership_ids( $row_id ) );
 	}
 
 	public function test_assign_trait_from_request_designates_collection_from_param(): void {

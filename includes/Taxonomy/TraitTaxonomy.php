@@ -289,7 +289,8 @@ final class TraitTaxonomy {
 
 	/**
 	 * Removes the mirror term when a collection document is permanently
-	 * deleted. Trash keeps the term so a later restore reattaches rows.
+	 * deleted, along with the links of the collections that were a kind of it.
+	 * Trash keeps the term so a later restore reattaches rows.
 	 *
 	 * @param int          $post_id Post id being deleted.
 	 * @param WP_Post|null $post    Post object, or null when WP cannot resolve it.
@@ -303,6 +304,7 @@ final class TraitTaxonomy {
 		}
 		$term = get_term_by( 'slug', self::term_slug_for_trait( $post_id ), self::TAXONOMY );
 		if ( $term && ! is_wp_error( $term ) ) {
+			TraitHierarchy::forget( $post_id );
 			wp_delete_term( (int) $term->term_id, self::TAXONOMY );
 		}
 	}

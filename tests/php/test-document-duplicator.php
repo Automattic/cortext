@@ -17,6 +17,7 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
 use Cortext\Relations;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_Error;
@@ -446,6 +447,29 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		);
 		$memberships = is_array( $memberships ) ? array_map( 'intval', $memberships ) : array();
 		$this->assertSame( array( $live_collection ), $memberships );
+	}
+
+	public function test_duplicate_row_keeps_an_archived_collection_its_trait_is_a_kind_of(): void {
+		$people   = $this->create_collection_with_fields( array() );
+		$authors  = $this->create_collection_with_fields( array() );
+		$email_id = $this->attach_field( $people, 'Email', 'text' );
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		$row_id = $this->create_row( $authors, 'Ursula' );
+		$this->add_membership( $row_id, $people );
+		update_post_meta( $row_id, Relations::meta_key( $email_id ), 'ursula@example.com' );
+		wp_update_post(
+			array(
+				'ID'          => $people,
+				'post_status' => Documents::STATUS_ARCHIVED,
+			)
+		);
+
+		$result = $this->duplicator->duplicate( get_post( $row_id ) );
+
+		$this->assertIsArray( $result );
+		$copy_id = (int) $result['document']->ID;
+		$this->assertSame( array( $authors, $people ), ( new Documents() )->membership_ids( $copy_id ) );
+		$this->assertSame( 'ursula@example.com', get_post_meta( $copy_id, Relations::meta_key( $email_id ), true ) );
 	}
 
 	public function test_duplicate_row_copies_a_field_shared_by_two_schemas_only_once(): void {
