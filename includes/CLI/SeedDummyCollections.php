@@ -5394,16 +5394,21 @@ final class SeedDummyCollections {
 			$this->log( "Created collection '{$spec['title']}' (ID {$collection_id})." );
 		}
 
-		// 2. Give the collection its icon and cover.
-		$icon_meta = empty( $spec['icon'] ) ? '' : $this->serialize_icon_meta( $spec['icon'] );
-		$cover_id  = empty( $spec['cover'] ) ? 0 : $this->ensure_attachment_from_path( $spec['cover'] );
-		if ( '' !== $icon_meta ) {
-			update_post_meta( (int) $collection_id, DocumentIdentity::META_KEY, $icon_meta );
+		// 2. Give the collection its icon and cover, keeping any it already has.
+		if ( ! empty( $spec['icon'] ) && ! metadata_exists( 'post', (int) $collection_id, DocumentIdentity::META_KEY ) ) {
+			$icon_meta = $this->serialize_icon_meta( $spec['icon'] );
+			if ( '' !== $icon_meta ) {
+				update_post_meta( (int) $collection_id, DocumentIdentity::META_KEY, $icon_meta );
+			}
 		}
-		if ( $cover_id > 0 ) {
-			update_post_meta( (int) $collection_id, '_thumbnail_id', $cover_id );
+		if ( ! empty( $spec['cover'] ) && ! has_post_thumbnail( (int) $collection_id ) ) {
+			$cover_id = $this->ensure_attachment_from_path( $spec['cover'] );
+			if ( $cover_id > 0 ) {
+				update_post_meta( (int) $collection_id, '_thumbnail_id', $cover_id );
+			}
 		}
-		$this->add_missing_identity_blocks( (int) $collection_id, '' !== $icon_meta, $cover_id > 0 );
+		$icon_value = (string) get_post_meta( (int) $collection_id, DocumentIdentity::META_KEY, true );
+		$this->add_missing_identity_blocks( (int) $collection_id, '' !== $icon_value, has_post_thumbnail( (int) $collection_id ) );
 
 		// In the universal-document model rows live in `crtxt_document`, which
 		// the plugin registers on init; no per-collection CPT registration is
@@ -5622,8 +5627,9 @@ final class SeedDummyCollections {
 	 * field-value index reads a row's traits to find which collection owns a
 	 * field, so values written before joining would not be indexed there.
 	 *
-	 * A row that already belongs to a collection keeps its values, so running
-	 * the seeder again changes nothing.
+	 * A row keeps any value it already has, so running the seeder again changes
+	 * nothing. That includes a row taken out of a collection and added back:
+	 * leaving a collection keeps the row's values for it.
 	 *
 	 * @param array<string,int> $collection_ids Collection IDs keyed by slug.
 	 */
@@ -5659,7 +5665,10 @@ final class SeedDummyCollections {
 					continue;
 				}
 
-				$field_ids   = $this->attached_fields_by_title( $collection_id );
+				$field_ids   = array_filter(
+					$this->attached_fields_by_title( $collection_id ),
+					static fn( int $field_id ): bool => ! metadata_exists( 'post', $entry_id, "field-{$field_id}" )
+				);
 				$field_types = array();
 				foreach ( $field_ids as $field_title => $field_id ) {
 					$field_types[ $field_title ] = (string) get_post_meta( $field_id, 'type', true );

@@ -396,6 +396,59 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		);
 	}
 
+	public function test_seed_shared_traits_keeps_the_values_of_a_row_that_rejoins(): void {
+		$collection_ids = $this->seed_musicians_and_authors();
+		$this->invoke_seeder_method( 'seed_shared_traits', $collection_ids );
+
+		$prince = $this->invoke_seeder_method( 'entry_id_by_title', 'musicians', 'Prince' );
+		$fields = $this->invoke_seeder_method( 'attached_fields_by_title', $collection_ids['authors'] );
+		update_post_meta( $prince, "field-{$fields['Born']}", '1957' );
+		( new Documents() )->set_memberships( $prince, array( $collection_ids['musicians'] ) );
+
+		$this->invoke_seeder_method( 'seed_shared_traits', $collection_ids );
+
+		$this->assertContains( $collection_ids['authors'], ( new Documents() )->membership_ids( $prince ) );
+		$this->assertSame( '1957', (string) get_post_meta( $prince, "field-{$fields['Born']}", true ) );
+		$this->assertSame( array( 'Memoir' ), get_post_meta( $prince, "field-{$fields['Genres']}", false ) );
+	}
+
+	public function test_seed_collection_keeps_an_icon_someone_changed(): void {
+		$collection_id = $this->seed_fixture_collection( 'iconed', array(), array() );
+		update_post_meta( $collection_id, DocumentIdentity::META_KEY, '{"type":"emoji","value":"🎻"}' );
+
+		$this->invoke_seeder_method(
+			'seed_collection',
+			array(
+				'slug'    => 'iconed',
+				'title'   => 'iconed',
+				'icon'    => '📚',
+				'fields'  => array(),
+				'entries' => array(),
+			)
+		);
+
+		$this->assertStringContainsString( '🎻', (string) get_post_meta( $collection_id, DocumentIdentity::META_KEY, true ) );
+	}
+
+	public function test_seed_collection_leaves_out_an_icon_someone_removed(): void {
+		$collection_id = $this->seed_fixture_collection( 'unset-icon', array(), array() );
+		update_post_meta( $collection_id, DocumentIdentity::META_KEY, '' );
+
+		$this->invoke_seeder_method(
+			'seed_collection',
+			array(
+				'slug'    => 'unset-icon',
+				'title'   => 'unset-icon',
+				'icon'    => '📚',
+				'fields'  => array(),
+				'entries' => array(),
+			)
+		);
+
+		$this->assertSame( '', get_post_meta( $collection_id, DocumentIdentity::META_KEY, true ) );
+		$this->assertFalse( has_block( 'cortext/document-icon', (string) get_post_field( 'post_content', $collection_id ) ) );
+	}
+
 	public function test_seed_shared_traits_leaves_an_archived_collection_alone(): void {
 		$collection_ids = $this->seed_musicians_and_authors();
 		$this->archive_cascade->archive( $collection_ids['authors'] );
