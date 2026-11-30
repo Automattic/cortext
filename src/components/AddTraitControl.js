@@ -54,14 +54,17 @@ function suggestionLabel( record ) {
 	);
 }
 
-// The "Add trait" button after a row's property groups. It opens a search over
-// the collections the row does not belong to yet and hands the pick to
-// `onAdd`; the caller owns the write.
+// The "Add trait" button after a document's property groups. It opens a search
+// over the collections the document does not belong to yet and hands the pick
+// to `onAdd`; the caller owns the write. `renderToggle` swaps the default
+// button for another one, which must forward `ref` so the search can anchor
+// to it.
 export default function AddTraitControl( {
 	currentIds,
 	error = null,
 	isSaving = false,
 	onAdd,
+	renderToggle,
 } ) {
 	const [ isOpen, setIsOpen ] = useState( false );
 	const [ search, setSearch ] = useState( '' );
@@ -82,8 +85,13 @@ export default function AddTraitControl( {
 	const {
 		records: collectionPage,
 		isResolving,
+		hasResolved,
 		totalPages = 1,
-	} = useEntityRecords( 'postType', DOCUMENT_POST_TYPE, collectionQuery );
+	} = useEntityRecords( 'postType', DOCUMENT_POST_TYPE, collectionQuery, {
+		// The control sits on every document that can take a trait, so it
+		// only asks for collections while its search is open.
+		enabled: isOpen,
+	} );
 
 	useEffect( () => {
 		if ( isResolving || ! Array.isArray( collectionPage ) ) {
@@ -125,6 +133,76 @@ export default function AddTraitControl( {
 		onAdd( record );
 	};
 
+	const onToggle = () => setIsOpen( ( current ) => ! current );
+
+	const picker = isOpen ? (
+		<Popover
+			className="cortext-add-trait__popover"
+			anchor={ buttonRef.current }
+			placement="bottom-start"
+			onClose={ closePicker }
+			focusOnMount
+		>
+			<SearchControl
+				__nextHasNoMarginBottom
+				value={ search }
+				onChange={ updateSearch }
+				placeholder={ __( 'Search traits', 'cortext' ) }
+			/>
+			<div className="cortext-add-trait__suggestions">
+				{ isResolving ? <Spinner /> : null }
+				{ suggestions.map( ( record ) => (
+					<Button
+						key={ record.id }
+						className="cortext-add-trait__suggestion"
+						onClick={ () => pick( record ) }
+					>
+						<DocumentIcon
+							icon={
+								record?.meta?.cortext_document_icon ||
+								COLLECTION_ICON
+							}
+							size={ 18 }
+						/>
+						<span>{ suggestionLabel( record ) }</span>
+					</Button>
+				) ) }
+				{ ! isResolving && canLoadMore ? (
+					<Button
+						className="cortext-add-trait__load-more"
+						variant="tertiary"
+						onClick={ () => setPage( ( current ) => current + 1 ) }
+					>
+						{ __( 'Load more traits', 'cortext' ) }
+					</Button>
+				) : null }
+				{ hasResolved &&
+				! isResolving &&
+				! canLoadMore &&
+				suggestions.length === 0 ? (
+					<p className="cortext-add-trait__empty">
+						{ __( 'No more traits.', 'cortext' ) }
+					</p>
+				) : null }
+			</div>
+		</Popover>
+	) : null;
+
+	// A custom toggle sits inline among other buttons, so it gets no wrapper.
+	if ( renderToggle ) {
+		return (
+			<>
+				{ renderToggle( {
+					ref: buttonRef,
+					isOpen,
+					onToggle,
+					disabled: isSaving,
+				} ) }
+				{ picker }
+			</>
+		);
+	}
+
 	return (
 		<div className="cortext-add-trait">
 			<div className="cortext-add-trait__row">
@@ -136,65 +214,13 @@ export default function AddTraitControl( {
 					variant="tertiary"
 					disabled={ isSaving }
 					aria-expanded={ isOpen }
-					onClick={ () => setIsOpen( ( current ) => ! current ) }
+					onClick={ onToggle }
 				>
 					{ __( 'Add trait', 'cortext' ) }
 				</Button>
 				{ isSaving ? <Spinner /> : null }
 			</div>
-			{ isOpen ? (
-				<Popover
-					className="cortext-add-trait__popover"
-					anchor={ buttonRef.current }
-					placement="bottom-start"
-					onClose={ closePicker }
-					focusOnMount
-				>
-					<SearchControl
-						__nextHasNoMarginBottom
-						value={ search }
-						onChange={ updateSearch }
-						placeholder={ __( 'Search traits', 'cortext' ) }
-					/>
-					<div className="cortext-add-trait__suggestions">
-						{ isResolving ? <Spinner /> : null }
-						{ suggestions.map( ( record ) => (
-							<Button
-								key={ record.id }
-								className="cortext-add-trait__suggestion"
-								onClick={ () => pick( record ) }
-							>
-								<DocumentIcon
-									icon={
-										record?.meta?.cortext_document_icon ||
-										COLLECTION_ICON
-									}
-									size={ 18 }
-								/>
-								<span>{ suggestionLabel( record ) }</span>
-							</Button>
-						) ) }
-						{ ! isResolving && canLoadMore ? (
-							<Button
-								className="cortext-add-trait__load-more"
-								variant="tertiary"
-								onClick={ () =>
-									setPage( ( current ) => current + 1 )
-								}
-							>
-								{ __( 'Load more traits', 'cortext' ) }
-							</Button>
-						) : null }
-						{ ! isResolving &&
-						! canLoadMore &&
-						suggestions.length === 0 ? (
-							<p className="cortext-add-trait__empty">
-								{ __( 'No more traits.', 'cortext' ) }
-							</p>
-						) : null }
-					</div>
-				</Popover>
-			) : null }
+			{ picker }
 			{ error ? (
 				<p className="cortext-add-trait__error" role="alert">
 					{ error }

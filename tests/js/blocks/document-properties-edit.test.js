@@ -12,6 +12,7 @@ let mockCanEditById;
 let mockIsSaving;
 let mockPostStatus;
 let mockPostFrozen;
+let mockDocumentRecord;
 let mockSaveEntityRecord;
 let mockRowPropertiesProps;
 let mockSystemPropertiesProps;
@@ -148,6 +149,7 @@ jest.mock( '@wordpress/data', () => ( {
 					cortext_frozen: mockPostFrozen,
 				} )[ key ],
 			getPreviousBlockClientId: () => mockPreviousClientId,
+			getEntityRecord: () => mockDocumentRecord,
 		} ) ),
 } ) );
 
@@ -376,6 +378,7 @@ beforeEach( () => {
 	mockIsSaving = false;
 	mockPostStatus = 'private';
 	mockPostFrozen = null;
+	mockDocumentRecord = { id: 123, cortext_in_tree: false };
 	mockSaveEntityRecord = jest.fn().mockResolvedValue( {} );
 	mockRowPropertiesProps = null;
 	mockSystemPropertiesProps = null;
@@ -436,6 +439,17 @@ describe( 'document-properties Customize properties mode', () => {
 		expect(
 			screen.queryByRole( 'button', { name: 'Actions for Projects' } )
 		).toBeNull();
+	} );
+
+	it( 'lets a page in the tree remove its only trait', () => {
+		mockDocumentRecord = { id: 123, cortext_in_tree: true };
+
+		render( <Edit /> );
+
+		expect( mockTraitArgs.isInTree ).toBe( true );
+		expect(
+			screen.getByRole( 'button', { name: 'Actions for Projects' } )
+		).toBeInTheDocument();
 	} );
 
 	it( 'makes the traits read-only on an archived row', () => {

@@ -9,18 +9,22 @@ import { fireEvent, render, screen } from '@testing-library/react';
 let mockAllCollections;
 let mockCollectionQuery;
 let mockTotalPages;
+let mockHasResolved;
+let mockQueryEnabled;
 
 jest.mock( '@wordpress/core-data', () => ( {
 	__esModule: true,
 	store: {},
-	useEntityRecords: ( kind, name, query ) => {
+	useEntityRecords: ( kind, name, query, options ) => {
 		mockCollectionQuery = query;
+		mockQueryEnabled = options?.enabled;
 		return {
 			records:
 				typeof mockAllCollections === 'function'
 					? mockAllCollections( query )
 					: mockAllCollections,
 			isResolving: false,
+			hasResolved: mockHasResolved,
 			totalPages: mockTotalPages,
 		};
 	},
@@ -64,6 +68,8 @@ beforeEach( () => {
 	mockAllCollections = [];
 	mockCollectionQuery = undefined;
 	mockTotalPages = 1;
+	mockQueryEnabled = undefined;
+	mockHasResolved = true;
 } );
 
 function renderControl( props = {} ) {
@@ -88,6 +94,45 @@ describe( 'AddTraitControl', () => {
 
 		expect( onAdd ).toHaveBeenCalledWith( mockAllCollections[ 0 ] );
 		expect( screen.queryByLabelText( 'Search traits' ) ).toBeNull();
+	} );
+
+	it( 'waits for the first answer before saying there are no more traits', () => {
+		mockHasResolved = false;
+		renderControl();
+
+		fireEvent.click( screen.getByText( 'Add trait' ) );
+
+		expect( screen.queryByText( 'No more traits.' ) ).toBeNull();
+	} );
+
+	it( 'says there are no more traits once the search has answered', () => {
+		renderControl();
+
+		fireEvent.click( screen.getByText( 'Add trait' ) );
+
+		expect( screen.getByText( 'No more traits.' ) ).toBeInTheDocument();
+	} );
+
+	it( 'opens the same picker from a custom toggle', () => {
+		mockAllCollections = [ { id: 3, title: { raw: 'Goals' }, meta: {} } ];
+		const onAdd = renderControl( {
+			renderToggle: ( { ref, isOpen, onToggle } ) => (
+				<button
+					ref={ ref }
+					type="button"
+					aria-expanded={ isOpen }
+					onClick={ onToggle }
+				>
+					Custom toggle
+				</button>
+			),
+		} );
+
+		expect( screen.queryByText( 'Add trait' ) ).toBeNull();
+		fireEvent.click( screen.getByText( 'Custom toggle' ) );
+		fireEvent.click( screen.getByText( 'Goals' ) );
+
+		expect( onAdd ).toHaveBeenCalledWith( mockAllCollections[ 0 ] );
 	} );
 
 	it( 'lists a collection by its singular name', () => {
@@ -154,6 +199,15 @@ describe( 'AddTraitControl', () => {
 
 		expect( screen.getByText( 'Goals' ) ).toBeInTheDocument();
 		expect( screen.queryByText( 'Projects' ) ).toBeNull();
+	} );
+
+	it( 'asks for collections only while the search is open', () => {
+		renderControl();
+
+		expect( mockQueryEnabled ).toBe( false );
+		fireEvent.click( screen.getByText( 'Add trait' ) );
+
+		expect( mockQueryEnabled ).toBe( true );
 	} );
 
 	it( 'disables the button while a write is in flight', () => {

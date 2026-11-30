@@ -16,6 +16,7 @@ import {
 	ToolbarGroup,
 } from '@wordpress/components';
 import { replace, trash } from '@wordpress/icons';
+import AddFirstTraitAction from '../../components/AddFirstTraitAction';
 import DocumentIdentityControls from '../../components/DocumentIdentityControls';
 
 // Renders the featured image as a full-width banner with hover-revealed
@@ -199,6 +200,27 @@ export default function Edit( { context, clientId } ) {
 							) }
 						/>
 					) }
+					<AddFirstTraitAction
+						postId={ postId }
+						postType={ postType }
+						renderToggle={ ( {
+							ref,
+							isOpen,
+							onToggle,
+							disabled,
+						} ) => (
+							<Button
+								ref={ ref }
+								variant="secondary"
+								size="small"
+								aria-expanded={ isOpen }
+								disabled={ disabled }
+								onClick={ onToggle }
+							>
+								{ __( 'Add trait', 'cortext' ) }
+							</Button>
+						) }
+					/>
 					<MediaUploadCheck>
 						<MediaPicker
 							allowedTypes={ [ 'image' ] }

@@ -30,6 +30,7 @@ import AdditionalCollectionProperties, {
 } from '../../components/AdditionalCollectionProperties';
 import AddTraitControl from '../../components/AddTraitControl';
 import { useDocumentPropertiesContext } from '../../components/DocumentPropertiesContext';
+import { isInTree } from '../../documents/capabilities';
 import { selectCurrentPostReadOnlyState } from '../../documents/readOnlyStore';
 import { visibleTraits, withInheritedFrom } from '../../documents/traits';
 import useDocumentTraits from '../../hooks/useDocumentTraits';
@@ -439,11 +440,24 @@ export default function Edit( { clientId, isSelected } ) {
 		( membershipsFirstLoad ||
 			( membershipsAreActionable && memberships.length > 0 ) );
 	const canRenderTraitShell = showTraits || ( rowId && membershipsError );
+	const isDocumentInTree = useSelect(
+		( select ) =>
+			Boolean( rowId ) &&
+			isInTree(
+				select( coreStore ).getEntityRecord(
+					'postType',
+					'crtxt_document',
+					rowId
+				)
+			),
+		[ rowId ]
+	);
 	const traitWrites = useTraitMemberships( {
 		documentId: rowId,
 		collections: memberships,
 		beforeRemoveCollection: prepareCollectionRemoval,
 		isReadOnly: isRowReadOnly || ! membershipsAreActionable,
+		isInTree: isDocumentInTree,
 	} );
 	const { isCollapsed: isTraitGroupCollapsed, toggleCollapsed } =
 		useCollapsedTraitGroups();
