@@ -710,16 +710,20 @@ final class Documents {
 	}
 
 	/**
-	 * Returns the collections whose properties a row shows. A row that still
-	 * lives somewhere shows only its live collections; a row retired together
-	 * with all of its collections keeps showing them, read-only.
+	 * Returns the collections whose properties a document shows. A document
+	 * that still lives somewhere shows only its live collections; a row retired
+	 * together with all of its collections keeps showing them, read-only. A
+	 * page in the tree lives there on its own, so it never shows a retired one.
 	 *
-	 * @param WP_Post $document Row document post.
+	 * @param WP_Post $document Document post.
 	 * @return WP_Post[]
 	 */
 	public function find_visible_traits_for_document( WP_Post $document ): array {
 		$live = $this->find_live_traits_for_document( $document );
-		return count( $live ) > 0 ? $live : $this->find_traits_for_document( $document );
+		if ( count( $live ) > 0 || DocumentPlacement::is_in_tree( (int) $document->ID ) ) {
+			return $live;
+		}
+		return $this->find_traits_for_document( $document );
 	}
 
 	/**

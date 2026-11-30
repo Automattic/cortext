@@ -300,6 +300,7 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$term_id       = $this->memo_insert_term( 'Books', (string) $collection_id, TraitTaxonomy::TAXONOMY );
 		$row_id        = $this->create_page( 'Book row' );
 		$this->memo_set_object_terms( $row_id, array( $term_id ) );
+		DocumentPlacement::place_outside_tree( $row_id );
 
 		$this->invoke_seeder_method( 'nest_collections_under_pages', array( 'books' => $collection_id ) );
 

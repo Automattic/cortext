@@ -679,6 +679,27 @@ final class Test_Documents extends BaseTestCase {
 		$this->assertSame( $page_id, $target['id'] );
 	}
 
+	public function test_tree_page_hides_a_retired_collection_it_still_carries(): void {
+		$archived_id = $this->create_collection( 'archived-projects', 'Archived projects' );
+		$page_id     = $this->documents->save( array( 'title' => 'Reading list' ) );
+		wp_set_object_terms( $page_id, array( TraitTaxonomy::term_id_for_trait( $archived_id ) ), TraitTaxonomy::TAXONOMY );
+		$row_id = $this->create_row( $archived_id, 'Retired with it' );
+		wp_update_post(
+			array(
+				'ID'          => $archived_id,
+				'post_status' => Documents::STATUS_ARCHIVED,
+			)
+		);
+
+		$this->assertSame( array(), $this->documents->find_visible_traits_for_document( get_post( $page_id ) ) );
+		$this->assertSame( array( $archived_id ), $this->documents->membership_ids( $page_id ), 'The page keeps the trait for a later unarchive.' );
+		$this->assertSame(
+			array( $archived_id ),
+			array_map( static fn( $collection ): int => (int) $collection->ID, $this->documents->find_visible_traits_for_document( get_post( $row_id ) ) ),
+			'A row retired with its collection still shows it.'
+		);
+	}
+
 	public function test_trait_flags_report_a_row_outside_the_tree(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_collection( 'books', 'Books' );

@@ -210,6 +210,24 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$this->assertSame( 'cortext_duplicate_archived_container', $result->get_error_code() );
 	}
 
+	public function test_duplicate_allows_a_tree_page_whose_collection_is_archived(): void {
+		$collection_id = $this->create_collection_with_fields( array() );
+		$page_id       = $this->create_page( 'Reading list' );
+		wp_set_object_terms( $page_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY );
+		wp_update_post(
+			array(
+				'ID'          => $collection_id,
+				'post_status' => Documents::STATUS_ARCHIVED,
+			)
+		);
+
+		$result = $this->duplicator->duplicate( get_post( $page_id ) );
+
+		$this->assertIsArray( $result );
+		$this->assertTrue( DocumentPlacement::is_in_tree( (int) $result['document']->ID ) );
+		$this->assertSame( array(), ( new Documents() )->membership_ids( (int) $result['document']->ID ) );
+	}
+
 	public function test_duplicate_allows_independently_archived_row_in_active_collection(): void {
 		$collection_id = $this->create_collection_with_fields( array() );
 		$row_id        = $this->create_row( $collection_id, 'Archived row' );

@@ -73,6 +73,18 @@ final class DocumentPlacement {
 	}
 
 	/**
+	 * `meta_query` clause that keeps only documents outside the page tree.
+	 *
+	 * @return array<string,string>
+	 */
+	public static function outside_tree_meta_clause(): array {
+		return array(
+			'key'     => self::OUTSIDE_TREE_META,
+			'compare' => 'EXISTS',
+		);
+	}
+
+	/**
 	 * Keeps documents outside the tree without a parent: a new row can't be
 	 * created under a page, and an existing one can't be moved under one.
 	 *

@@ -448,6 +448,50 @@ final class Test_Archive_Cascade extends BaseTestCase {
 		$this->assertNull( get_post( $active_row ) );
 	}
 
+	public function test_archiving_a_collection_leaves_tree_pages_that_carry_its_trait(): void {
+		$collection_id = $this->create_collection();
+		$row_id        = $this->create_row( $collection_id, 'private' );
+		$page_id       = $this->create_page_with_trait( $collection_id );
+		$child_id      = $this->create_page( array( 'post_parent' => $page_id ) );
+
+		$archived = $this->archive_cascade->archive( $collection_id );
+
+		$this->assertEqualsCanonicalizing( array( $collection_id, $row_id ), $archived );
+		$this->assertSame( 'publish', get_post_status( $page_id ) );
+		$this->assertSame( 'publish', get_post_status( $child_id ) );
+		$this->assertSame( array( $collection_id ), ( new Documents() )->membership_ids( $page_id ), 'The page keeps the trait for a later unarchive.' );
+		$this->assertNull( $this->archive_cascade->container_error_for_document( get_post( $page_id ) ), 'An archived collection does not hold a tree page back.' );
+
+		$this->archive_cascade->unarchive( $collection_id );
+
+		$this->assertSame( 'publish', get_post_status( $page_id ) );
+		$this->assertSame( 'private', get_post_status( $row_id ) );
+	}
+
+	public function test_trashing_a_collection_leaves_tree_pages_that_carry_its_trait(): void {
+		$collection_id = $this->create_collection();
+		$row_id        = $this->create_row( $collection_id, 'private' );
+		$page_id       = $this->create_page_with_trait( $collection_id );
+
+		wp_trash_post( $collection_id );
+
+		$this->assertSame( 'trash', get_post_status( $row_id ) );
+		$this->assertSame( 'publish', get_post_status( $page_id ) );
+		$this->assertSame( '', (string) get_post_meta( $page_id, TrashCascade::COLLECTION_MARKER_META, true ) );
+	}
+
+	public function test_force_deleting_a_collection_keeps_tree_pages_that_carry_its_trait(): void {
+		$collection_id = $this->create_collection();
+		$row_id        = $this->create_row( $collection_id, 'private' );
+		$page_id       = $this->create_page_with_trait( $collection_id );
+
+		wp_delete_post( $collection_id, true );
+
+		$this->assertNull( get_post( $row_id ) );
+		$this->assertSame( 'publish', get_post_status( $page_id ) );
+		$this->assertSame( array(), ( new Documents() )->membership_ids( $page_id ) );
+	}
+
 	public function test_relation_can_target_an_archived_row(): void {
 		$source_collection = $this->create_collection();
 		$target_collection = $this->create_collection();
@@ -483,6 +527,12 @@ final class Test_Archive_Cascade extends BaseTestCase {
 		$this->assertIsInt( $id );
 		$this->assertGreaterThan( 0, $id );
 		return (int) $id;
+	}
+
+	private function create_page_with_trait( int $collection_id ): int {
+		$page_id = $this->create_page();
+		wp_set_object_terms( $page_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY, false );
+		return $page_id;
 	}
 
 	private function create_collection(): int {
