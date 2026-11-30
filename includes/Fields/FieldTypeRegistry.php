@@ -86,6 +86,13 @@ final class FieldTypeRegistry {
 			'wp_meta_type' => 'string',
 			'operators'    => self::TEXT_OPERATORS,
 		),
+		'phone'       => array(
+			'sortable'     => true,
+			'filterable'   => true,
+			'text_like'    => true,
+			'wp_meta_type' => 'string',
+			'operators'    => self::TEXT_OPERATORS,
+		),
 		'url'         => array(
 			'sortable'     => true,
 			'filterable'   => true,

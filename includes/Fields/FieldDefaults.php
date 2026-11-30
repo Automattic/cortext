@@ -24,6 +24,7 @@ final class FieldDefaults {
 		'text',
 		'url',
 		'email',
+		'phone',
 		'number',
 		'date',
 		'datetime',
@@ -92,6 +93,7 @@ final class FieldDefaults {
 			case 'text':
 			case 'url':
 			case 'email':
+			case 'phone':
 				$value = TextValue::normalize( $value );
 				return '' === $value ? null : array(
 					'mode'  => 'value',

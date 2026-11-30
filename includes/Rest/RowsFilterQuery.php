@@ -490,7 +490,7 @@ final class RowsFilterQuery {
 		}
 
 		return match ( $type ) {
-			'text', 'email', 'url' => $this->text_filter_sql( $field_key, $operator, $value ),
+			'text', 'email', 'phone', 'url' => $this->text_filter_sql( $field_key, $operator, $value ),
 			'number' => $this->number_filter_sql( $field_key, $operator, $value ),
 			'date', 'datetime' => $this->date_filter_sql( $field_key, $type, $operator, $value ),
 			'select' => $this->select_filter_sql( $field_key, $operator, $value ),

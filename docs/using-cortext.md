@@ -10,7 +10,7 @@ This page covers the main pieces and what you can do with them. Cortext is in be
 
 **Collections** are the documents that share a trait, such as Books, People, or Tasks. A collection is a document too, and its page is where you set up that trait's properties and look at its documents.
 
-**Properties** are the typed slots a trait defines, such as Price or Status. When you add a property you pick its type: Text, Number, Select, Multi-select, Date, Date and time, Checkbox, URL, Email, Relation, Rollup, Formula, or ID. The type decides how you enter a value and how Cortext shows it. You can change a property's type later, except for the ones Cortext fills in. An ID numbers documents as they join the collection, like TASK-42, and never hands a number out twice. Created, Last edited, Created by and Last edited by are built in: add them from Add property to show them.
+**Properties** are the typed slots a trait defines, such as Price or Status. When you add a property you pick its type: Text, Number, Select, Multi-select, Date, Date and time, Checkbox, URL, Email, Phone, Relation, Rollup, Formula, or ID. The type decides how you enter a value and how Cortext shows it. You can change a property's type later, except for the ones Cortext fills in. An ID numbers documents as they join the collection, like TASK-42, and never hands a number out twice. Created, Last edited, Created by and Last edited by are built in: add them from Add property to show them.
 
 Each **document in a collection** has its own values for its trait's properties. It is a document like any other, so you can open it and write longer content below its properties.
 

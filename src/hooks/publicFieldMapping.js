@@ -14,6 +14,7 @@ import { formatDisplay } from '../utils/formatDisplay';
 const PUBLIC_SEARCHABLE_TYPES = new Set( [
 	'text',
 	'email',
+	'phone',
 	'url',
 	'select',
 	'multiselect',
@@ -23,6 +24,7 @@ const PUBLIC_SEARCHABLE_TYPES = new Set( [
 const PUBLIC_FILTER_OPERATORS = {
 	text: [ 'is', 'isNot', 'contains', 'notContains', 'startsWith' ],
 	email: [ 'is', 'isNot', 'contains', 'notContains', 'startsWith' ],
+	phone: [ 'is', 'isNot', 'contains', 'notContains', 'startsWith' ],
 	url: [ 'is', 'isNot', 'contains', 'notContains', 'startsWith' ],
 	number: [ 'is', 'greaterThan', 'lessThan', 'between' ],
 	date: [ 'on', 'before', 'after', 'between' ],
@@ -299,6 +301,11 @@ function mapPublicField( fieldDef ) {
 			return {
 				...base,
 				type: 'email',
+			};
+		case 'phone':
+			return {
+				...base,
+				type: 'telephone',
 			};
 		case 'url':
 			return {

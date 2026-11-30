@@ -36,6 +36,23 @@ describe( 'formatDisplay', () => {
 		} );
 	} );
 
+	describe( 'phone', () => {
+		it( 'links the number for dialing', () => {
+			const { container } = render(
+				<>{ formatDisplay( '+1 (555) 010-1234', 'phone' ) }</>
+			);
+			const link = container.querySelector( 'a' );
+			expect( link ).toHaveAttribute( 'href', 'tel:+15550101234' );
+			expect( link ).toHaveTextContent( '+1 (555) 010-1234' );
+		} );
+
+		it( 'shows text without digits as is', () => {
+			expect( formatDisplay( 'ask reception', 'phone' ) ).toBe(
+				'ask reception'
+			);
+		} );
+	} );
+
 	describe( 'unique_id', () => {
 		it( 'adds the prefix before the number', () => {
 			expect(

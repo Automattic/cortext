@@ -136,7 +136,7 @@ final class Compiler {
 
 	private function formula_result_type_for_reference( string $type ): string {
 		return match ( $type ) {
-			'email', 'url', 'select' => 'text',
+			'email', 'phone', 'url', 'select' => 'text',
 			default => $type,
 		};
 	}
