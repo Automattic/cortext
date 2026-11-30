@@ -21,9 +21,6 @@ import './initInserterMediaCategories';
 // Side-effect import: float Cortext blocks to the top of the slash inserter.
 import './prioritizeCortextInserterBlocks';
 
-// Side-effect import: links that can't be embedded become bookmark cards.
-import '../blocks/bookmark/embedFallback';
-
 // Register Cortext's inline mention format and @ completer.
 import './mention';
 

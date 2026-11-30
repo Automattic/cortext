@@ -1,3 +1,4 @@
+@use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 
 // Editor-only: the URL form in the empty block.
@@ -8,5 +9,32 @@
 
 	> :first-child {
 		flex: 1 1 auto;
+	}
+}
+
+// "Paste as" menu under a pasted link (PasteAsMenu.js).
+.cortext-paste-as__menu {
+	min-width: 200px;
+	padding: $grid-unit-05;
+}
+
+.cortext-paste-as__label {
+	padding: $grid-unit-05 $grid-unit-10;
+	color: $gray-700;
+	font-size: 12px;
+}
+
+.cortext-paste-as__option.components-button {
+	display: flex;
+	width: 100%;
+	height: auto;
+	padding: $grid-unit-05 $grid-unit-10;
+	border-radius: $radius-small;
+	font-size: 13px;
+	line-height: 1.8;
+	cursor: pointer;
+
+	&[aria-selected="true"] {
+		background-color: $gray-100;
 	}
 }

@@ -56,12 +56,14 @@ final class Bookmark {
 
 		$title       = (string) ( $attributes['title'] ?? '' );
 		$description = (string) ( $attributes['description'] ?? '' );
-		$site_name   = (string) ( $attributes['siteName'] ?? '' );
 		$image       = esc_url( (string) ( $attributes['image'] ?? '' ) );
 		$icon        = esc_url( (string) ( $attributes['icon'] ?? '' ) );
 		$raw_url     = (string) $attributes['url'];
 
-		$text = sprintf(
+		$text  = '' !== $icon
+			? sprintf( '<img class="cortext-bookmark__icon" src="%s" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />', $icon )
+			: '';
+		$text .= sprintf(
 			'<span class="cortext-bookmark__title">%s</span>',
 			esc_html( '' !== $title ? $title : $raw_url )
 		);
@@ -71,13 +73,7 @@ final class Bookmark {
 				esc_html( $description )
 			);
 		}
-		$text .= sprintf(
-			'<span class="cortext-bookmark__site">%s<span class="cortext-bookmark__site-name">%s</span></span>',
-			'' !== $icon
-				? sprintf( '<img class="cortext-bookmark__icon" src="%s" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />', $icon )
-				: '',
-			esc_html( '' !== $site_name ? $site_name : $raw_url )
-		);
+		$text .= sprintf( '<span class="cortext-bookmark__url">%s</span>', esc_html( $raw_url ) );
 
 		$image_html = '' !== $image
 			? sprintf(

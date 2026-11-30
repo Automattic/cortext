@@ -13,7 +13,6 @@ import { useState } from '@wordpress/element';
  * @param {string}   [props.description]
  * @param {string}   [props.image]
  * @param {string}   [props.icon]
- * @param {string}   [props.siteName]
  * @param {Function} [props.onClick]
  */
 export default function BookmarkCard( {
@@ -22,7 +21,6 @@ export default function BookmarkCard( {
 	description,
 	image,
 	icon,
-	siteName,
 	onClick,
 } ) {
 	const [ failed, setFailed ] = useState( {} );
@@ -38,6 +36,17 @@ export default function BookmarkCard( {
 			onClick={ onClick }
 		>
 			<span className="cortext-bookmark__text">
+				{ showIcon && (
+					<img
+						className="cortext-bookmark__icon"
+						src={ icon }
+						alt=""
+						referrerPolicy="no-referrer"
+						onError={ () =>
+							setFailed( ( prev ) => ( { ...prev, icon } ) )
+						}
+					/>
+				) }
 				<span className="cortext-bookmark__title">
 					{ title || url }
 				</span>
@@ -46,22 +55,7 @@ export default function BookmarkCard( {
 						{ description }
 					</span>
 				) }
-				<span className="cortext-bookmark__site">
-					{ showIcon && (
-						<img
-							className="cortext-bookmark__icon"
-							src={ icon }
-							alt=""
-							referrerPolicy="no-referrer"
-							onError={ () =>
-								setFailed( ( prev ) => ( { ...prev, icon } ) )
-							}
-						/>
-					) }
-					<span className="cortext-bookmark__site-name">
-						{ siteName || url }
-					</span>
-				</span>
+				<span className="cortext-bookmark__url">{ url }</span>
 			</span>
 			{ showImage && (
 				<span className="cortext-bookmark__image">

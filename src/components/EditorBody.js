@@ -62,6 +62,7 @@ import {
 } from '../documents/readOnly';
 import { selectCurrentPostReadOnlyState } from '../documents/readOnlyStore';
 import LifecycleNotice from './lifecycle/LifecycleNotice';
+import PasteAsMenu from '../blocks/bookmark/PasteAsMenu';
 import { ARCHIVED, TRASH } from './lifecycle/lifecycleStates';
 
 const DOCUMENT_ICON_BLOCK = 'cortext/document-icon';
@@ -2212,6 +2213,7 @@ export default function EditorBody( {
 				<BlockCanvas height="100%" styles={ styles }>
 					<BlockCanvasStyleProvider>
 						<CanvasMenuToolbarGuard />
+						{ ! isReadOnly && <PasteAsMenu /> }
 						<DocumentIdentityActions
 							isLocked={ isReadOnly }
 							postId={ postId }

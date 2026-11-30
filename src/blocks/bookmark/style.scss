@@ -14,9 +14,8 @@
 	display: flex;
 	align-items: stretch;
 	overflow: hidden;
-	min-height: 106px;
 	border: 1px solid $gray-200;
-	border-radius: $radius-medium;
+	border-radius: $radius-large;
 	color: $gray-900;
 	text-decoration: none;
 	transition: background-color 0.1s ease-out;
@@ -31,49 +30,43 @@
 		display: flex;
 		flex: 1 1 auto;
 		flex-direction: column;
+		align-items: flex-start;
 		gap: $grid-unit-05;
 		min-width: 0;
-		padding: $grid-unit-15 $grid-unit-20;
+		padding: $grid-unit-30;
 	}
 
-	&__title,
-	&__site-name {
-		overflow: hidden;
-		white-space: nowrap;
-		text-overflow: ellipsis;
+	&__icon {
+		width: 28px;
+		height: 28px;
+		margin-bottom: $grid-unit-10;
+		object-fit: contain;
 	}
 
 	&__title {
-		font-size: 14px;
-		font-weight: 500;
+		max-width: 100%;
+		font-size: 1.125rem;
+		font-weight: 600;
 		line-height: 1.4;
 	}
 
 	&__description {
 		display: -webkit-box;
 		overflow: hidden;
-		color: $gray-700;
-		font-size: 12px;
-		line-height: 1.5;
+		font-size: 0.9375rem;
+		line-height: 1.6;
 		-webkit-box-orient: vertical;
-		-webkit-line-clamp: 2;
+		-webkit-line-clamp: 3;
 	}
 
-	&__site {
-		display: flex;
-		align-items: center;
-		gap: $grid-unit-10;
-		margin-top: auto;
-		color: $gray-900;
-		font-size: 12px;
-		line-height: 1.5;
-	}
-
-	&__icon {
-		flex: 0 0 auto;
-		width: 16px;
-		height: 16px;
-		object-fit: contain;
+	&__url {
+		overflow: hidden;
+		max-width: 100%;
+		margin-top: $grid-unit-10;
+		color: $gray-700;
+		font-size: 0.875rem;
+		white-space: nowrap;
+		text-overflow: ellipsis;
 	}
 
 	&__image {

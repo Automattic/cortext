@@ -56,7 +56,7 @@ final class Test_Bookmark_Block extends BaseTestCase {
 		$this->assertStringContainsString( 'src="https://example.com/og.png"', $html );
 		$this->assertStringContainsString( 'class="cortext-bookmark__icon" src="https://example.com/favicon.ico"', $html );
 		$this->assertStringContainsString( 'referrerpolicy="no-referrer"', $html );
-		$this->assertStringContainsString( '<span class="cortext-bookmark__site-name">example.com</span>', $html );
+		$this->assertStringContainsString( '<span class="cortext-bookmark__url">https://example.com/post</span>', $html );
 	}
 
 	public function test_falls_back_to_the_url_without_details(): void {

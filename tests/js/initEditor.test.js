@@ -30,9 +30,6 @@ jest.mock( '../../src/components/initInserterMediaCategories', () => ( {} ) );
 // into this allowlist test.
 jest.mock( '../../src/components/mention', () => ( {} ) );
 
-// The embed-to-bookmark filter is covered in its own test.
-jest.mock( '../../src/blocks/bookmark/embedFallback', () => ( {} ) );
-
 import {
 	ALLOWED_BLOCK_TYPES,
 	COLLECTIONS_BLOCK_CATEGORY,

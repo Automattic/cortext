@@ -1,7 +1,7 @@
 /**
- * E2E coverage for the bookmark card: pasting a link that can't be embedded
- * turns it into a card with the page's details, and the published page shows
- * the stored card.
+ * E2E coverage for the bookmark card: pasting a link on an empty line opens
+ * a "Paste as" menu, Bookmark turns the link into a card with the page's
+ * details, and the published page shows the stored card.
  *
  * The oEmbed proxy and url-details endpoint are routed to fixtures, so the
  * test never reaches the network.
@@ -98,6 +98,26 @@ async function openDocumentAndPasteLink(
 	await pageUtils.pressKeys( 'primary+v' );
 }
 
+function pasteAsMenu( editor ) {
+	return editor.canvas.getByRole( 'listbox', { name: 'Paste as' } );
+}
+
+async function pasteAs( editor, option ) {
+	const menu = pasteAsMenu( editor );
+	await expect( menu ).toBeVisible();
+	await menu.getByRole( 'option', { name: option } ).click();
+}
+
+function readBodyParagraphs( page ) {
+	return page.evaluate( () =>
+		window.wp.data
+			.select( 'core/block-editor' )
+			.getBlocks()
+			.filter( ( block ) => block.name === 'core/paragraph' )
+			.map( ( block ) => String( block.attributes.content ) )
+	);
+}
+
 // Body blocks only: the document header blocks around the title are skipped.
 function readBodyBlockNames( page ) {
 	return page.evaluate( () => {
@@ -123,7 +143,7 @@ function readBookmarks( page ) {
 }
 
 test.describe( 'bookmark block', () => {
-	test( 'turns a pasted link that cannot be embedded into a card', async ( {
+	test( 'turns a pasted link into a card from the Paste as menu', async ( {
 		admin,
 		editor,
 		page,
@@ -146,6 +166,17 @@ test.describe( 'bookmark block', () => {
 				doc.id
 			);
 
+			// The link stays as a link until something is picked, and the
+			// menu starts on Bookmark.
+			const menu = pasteAsMenu( editor );
+			await expect(
+				menu.getByRole( 'option', { selected: true } )
+			).toHaveText( 'Bookmark' );
+			expect( await readBodyParagraphs( page ) ).toEqual( [
+				`<a href="${ ARTICLE_URL }">${ ARTICLE_URL }</a>`,
+			] );
+			await page.keyboard.press( 'Enter' );
+
 			await expect
 				.poll( () => readBookmarks( page ) )
 				.toEqual( [
@@ -160,9 +191,9 @@ test.describe( 'bookmark block', () => {
 			await expect(
 				card.locator( '.cortext-bookmark__title' )
 			).toHaveText( DETAILS.title );
-			await expect(
-				card.locator( '.cortext-bookmark__site-name' )
-			).toHaveText( 'example.com' );
+			await expect( card.locator( '.cortext-bookmark__url' ) ).toHaveText(
+				ARTICLE_URL
+			);
 			await expect(
 				card.locator( '.cortext-bookmark__image img' )
 			).toHaveAttribute( 'src', DETAILS.image );
@@ -197,7 +228,7 @@ test.describe( 'bookmark block', () => {
 		}
 	} );
 
-	test( 'undoes the pasted link in one step', async ( {
+	test( 'brings the link back when undoing the card', async ( {
 		admin,
 		editor,
 		page,
@@ -219,6 +250,7 @@ test.describe( 'bookmark block', () => {
 				{ admin, editor, page, pageUtils },
 				doc.id
 			);
+			await pasteAs( editor, 'Bookmark' );
 			await expect
 				.poll( () => readBodyBlockNames( page ) )
 				.toEqual( [ 'cortext/bookmark' ] );
@@ -233,8 +265,10 @@ test.describe( 'bookmark block', () => {
 			);
 
 			await expect
-				.poll( () => readBodyBlockNames( page ) )
-				.toEqual( [ 'core/paragraph' ] );
+				.poll( () => readBodyParagraphs( page ) )
+				.toEqual( [
+					`<a href="${ ARTICLE_URL }">${ ARTICLE_URL }</a>`,
+				] );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,
@@ -243,7 +277,7 @@ test.describe( 'bookmark block', () => {
 		}
 	} );
 
-	test( 'keeps the embed when WordPress cannot load the link details', async ( {
+	test( 'keeps the link with Escape', async ( {
 		admin,
 		editor,
 		page,
@@ -256,30 +290,64 @@ test.describe( 'bookmark block', () => {
 				method: 'POST',
 				path: '/wp/v2/crtxt_documents',
 				data: {
-					title: 'E2E Bookmark Offline Page',
+					title: 'E2E Bookmark Escape Page',
 					status: 'private',
 					content: '',
 				},
 			} );
-			const detailsRequest = page.waitForResponse( /url-details/ );
 			await openDocumentAndPasteLink(
 				{ admin, editor, page, pageUtils },
-				doc.id,
-				{
-					detailsError: {
-						status: 500,
-						code: 'internal_server_error',
-					},
-				}
+				doc.id
 			);
-			await detailsRequest;
+			await expect( pasteAsMenu( editor ) ).toBeVisible();
+
+			await page.keyboard.press( 'Escape' );
+
+			await expect( pasteAsMenu( editor ) ).toBeHidden();
+			expect( await readBodyBlockNames( page ) ).toEqual( [
+				'core/paragraph',
+			] );
+			expect( await readBodyParagraphs( page ) ).toEqual( [
+				`<a href="${ ARTICLE_URL }">${ ARTICLE_URL }</a>`,
+			] );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				doc && `/wp/v2/crtxt_documents/${ doc.id }`
+			);
+		}
+	} );
+
+	test( 'makes an embed when picked from the menu', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let doc;
+		try {
+			doc = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Bookmark Embed Page',
+					status: 'private',
+					content: '',
+				},
+			} );
+			await openDocumentAndPasteLink(
+				{ admin, editor, page, pageUtils },
+				doc.id
+			);
+			await expect( pasteAsMenu( editor ) ).toBeVisible();
+
+			await page.keyboard.press( 'ArrowDown' );
+			await page.keyboard.press( 'Enter' );
 
 			await expect
 				.poll( () => readBodyBlockNames( page ) )
 				.toEqual( [ 'core/embed' ] );
-			await expect(
-				editor.canvas.getByRole( 'button', { name: 'Try again' } )
-			).toBeVisible();
 		} finally {
 			await deleteIfCreated(
 				requestUtils,
@@ -413,6 +481,7 @@ test.describe( 'bookmark block', () => {
 				doc.id,
 				{ detailsError: { status: 404, code: 'no_response' } }
 			);
+			await pasteAs( editor, 'Bookmark' );
 
 			await expect
 				.poll( () => readBookmarks( page ) )
