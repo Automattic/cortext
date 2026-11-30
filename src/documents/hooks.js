@@ -261,9 +261,12 @@ export function useDocumentRecord( record ) {
  * @param {Object}   [options]
  * @param {Function} [options.onError] Called with a message (or `null`) when a
  *                                     toggle attempt fails or is retried.
+ * @return {Object} `isFavorite`, `disabled` and `toggle`, which resolves true
+ *                  once the change is saved.
  */
 export function useFavoriteToggle( { onError } = {} ) {
-	const { favorites, isResolving, isUpdating, setFavorites } = useFavorites();
+	const { favorites, isResolving, isUpdating, toggleFavorite } =
+		useFavorites();
 
 	const favoriteKeys = useMemo(
 		() =>
@@ -290,19 +293,10 @@ export function useFavoriteToggle( { onError } = {} ) {
 			if ( ! ident ) {
 				return;
 			}
-			const key = favoriteKey( ident );
 			onError?.( null );
 			try {
-				await setFavorites( ( current ) => {
-					const exists = current.some(
-						( favorite ) => favoriteKey( favorite ) === key
-					);
-					return exists
-						? current.filter(
-								( favorite ) => favoriteKey( favorite ) !== key
-						  )
-						: [ ...current, ident ];
-				} );
+				await toggleFavorite( ident.id );
+				return true;
 			} catch ( err ) {
 				onError?.(
 					err?.message ??
@@ -310,7 +304,7 @@ export function useFavoriteToggle( { onError } = {} ) {
 				);
 			}
 		},
-		[ disabled, onError, setFavorites ]
+		[ disabled, onError, toggleFavorite ]
 	);
 
 	return useMemo(

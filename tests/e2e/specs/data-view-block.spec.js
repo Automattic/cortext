@@ -4096,10 +4096,11 @@ test.describe( 'Collection view block', () => {
 				.click( { force: true } );
 			const duplicateResponsePromise = page.waitForResponse(
 				( response ) =>
-					response.request().method() === 'POST' &&
-					new URL( response.url() ).pathname.endsWith(
-						`/wp-json/cortext/v1/documents/${ fixture.entry.id }/duplicate`
-					)
+					decodeURIComponent( response.url() ).includes(
+						'/wp-abilities/v1/abilities/cortext/document-duplicate/run'
+					) &&
+					response.request().postDataJSON()?.input?.id ===
+						fixture.entry.id
 			);
 			await page
 				.locator(
