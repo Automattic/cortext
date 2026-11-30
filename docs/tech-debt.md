@@ -342,6 +342,26 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 **Solution.** A dynamic block-template registration that reads attributes from the current post at insert time. Either an option on `register_post_type` (`template_callback`) or a `block-templates`-style API that supports per-post resolved attributes. With that, the post-insert seed, backfill, and editor fallback go away.
 
+<a id="td-color-palette-per-property"></a>
+
+**Block color support has one palette for text and background.**
+
+**What.** A callout carries either a text color or a light background, and the two need different values: a dark readable hue for text, a see-through tint for the box. Core's color support offers one palette for every color property of a block. Cortext registers 18 entries for `cortext/callout` (nine text colors plus nine `-tint` backgrounds), so the sidebar's text picker also lists the tints (under "Default", next to the theme's colors) and its background picker lists the text colors. The tints can't use a `-background` suffix either, because core builds classes as `has-{slug}-background-color` and a `gray-background` slug would produce the same class as the background for `gray`. The toolbar menu splits the list back into Text and Background by the `-tint` suffix, and looks the current color up in every origin so a theme color picked in the sidebar still shows.
+
+**Where.** `Callout::add_palette()` in `includes/Block/Callout.php` and the `TINT_SUFFIX` split in `src/blocks/callout/edit.js`.
+
+**Solution.** Per-property palettes in theme.json and block supports (for example `settings.color.palette` for text and `settings.color.backgroundPalette` for backgrounds, falling back to the shared one), with the color panel reading the right list for each control. Cortext then registers nine text colors and nine backgrounds with plain slugs, and the toolbar reads each list directly instead of splitting by name.
+
+<a id="td-icon-registry-coverage"></a>
+
+**Library icons can't render on the server.**
+
+**What.** Document icons and callouts store icons from `@wordpress/icons` by name, chosen from the full JS set (341 glyphs in 15.4). PHP has no way to turn those names into SVG, so the public page gets an empty marker that `frontend.js` fills in, which means loading the icon library in the browser for one glyph. WordPress 7.0 added a server-side icon registry (`wp_get_icon()`, used by `core/icon`), but it registers 88 icons under `core/` names, so most saved names have no server-side match. Core also has no emoji in `core/icon` and no icon picker component, which is why the callout ships its own emoji and icon picker instead of embedding `core/icon`.
+
+**Where.** The `wp` branch of `DocumentIconBlock::icon_markup()` in `includes/Editor/DocumentIconBlock.php` (shared by `includes/Block/Callout.php`), the marker hydration in `src/frontend.js`, and `IconPicker` in `src/components/DocumentIdentityControls.js`.
+
+**Solution.** Register the full `@wordpress/icons` set in the server registry (or ship a generated PHP map with it), and add an icon picker component to `@wordpress/components` that `core/icon` and plugins share, ideally with an emoji tab. With the registry complete, Cortext renders glyphs with `wp_get_icon()` and drops the public hydration script for icons.
+
 ### Other libraries
 
 <a id="td-dnd-kit-inert"></a>
@@ -481,16 +501,6 @@ Relations and list-style rollups now keep sorting disabled. Scalar rollups can s
 **Where.** `src/blocks/document-cover/edit.scss`, `src/blocks/document-icon/edit.scss`, and `src/components/DocumentIcon.scss` versus `src/frontend.scss`, plus the PHP render callbacks in `includes/Editor/DocumentCoverBlock.php` and `includes/Editor/DocumentIconBlock.php`.
 
 **Solution.** Extract the persisted cover/icon markup rules into a shared partial that both admin/editor and frontend stylesheets `@use`. Keep editor-only chrome, such as hover replace/remove controls and picker popovers, in the block edit partials.
-
-<a id="td-wp-icon-public-blank"></a>
-
-**WP-icon variant renders blank on the public frontend.**
-
-**What.** `DocumentIconBlock::render` emits a marker span (`<span class="cortext-document-icon--wp" data-icon="…">`) for the `wp` icon variant and relies on a frontend hydration step to fill in the SVG. `frontend.js` is CSS-only, so nothing fills it and the icon disappears on the public page; the saved color is also dropped. Emoji and image variants render server-side and are fine.
-
-**Where.** Case `'wp'` in `includes/Editor/DocumentIconBlock.php`, paired with `src/frontend.js` (no hydration).
-
-**Solution.** Either ship the SVG inline server-side (a small build-time generator that reads `@wordpress/icons` and emits a name-to-markup PHP map, refreshed on install) or hydrate from `data-icon` markers in `frontend.js` (smaller PHP surface, adds a public script). The inline-color is a one-line fix in either path. Until then, surface the limitation in the picker copy or restrict the saved variant to emoji + image for public-rendered pages.
 
 <a id="td-row-properties-public-render"></a>
 

@@ -44,6 +44,8 @@ final class Callout {
 	 * Gives the callout its own palette through core's theme.json presets: a
 	 * text color and a light background for each named color. Presets set
 	 * this way sit under the theme's, so a theme can still restyle callouts.
+	 * Text and background share one list; see
+	 * tech-debt.md#td-color-palette-per-property.
 	 *
 	 * @param \WP_Theme_JSON_Data $theme_json Core default theme.json data.
 	 */

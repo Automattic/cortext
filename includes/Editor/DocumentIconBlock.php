@@ -121,7 +121,7 @@ final class DocumentIconBlock {
 
 			case 'wp':
 				// @wordpress/icons is JS-only, so the glyph isn't available in
-				// PHP. Emit a marker carrying the icon name (and color) and let
+				// PHP (tech-debt.md#td-icon-registry-coverage). Emit a marker carrying the icon name (and color) and let
 				// the frontend runtime hydrate the SVG into it. Enqueue that
 				// runtime here so it loads on pages that have no data-view block.
 				$name = isset( $decoded['name'] ) ? (string) $decoded['name'] : '';

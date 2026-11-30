@@ -23,7 +23,8 @@ const ICON_SIZE = 24;
 
 // The callout palette (registered in PHP) pairs each text color with a light
 // `-tint` background. Core shows one list for both, so the toolbar menu splits
-// them back into text and background groups.
+// them back into text and background groups. See
+// tech-debt.md#td-color-palette-per-property.
 const TINT_SUFFIX = '-tint';
 
 // The picker speaks the document icon's JSON string; the block stores the
