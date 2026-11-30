@@ -277,6 +277,29 @@ describe( 'AdditionalCollectionProperties', () => {
 		expect( onRemove ).toHaveBeenCalledWith( collection );
 	} );
 
+	it( 'says where an inherited trait comes from and offers no way to remove it', () => {
+		render(
+			<AdditionalCollectionProperties
+				collection={ {
+					id: 7,
+					title: 'People',
+					icon: '',
+					inheritedFrom: 'Authors',
+				} }
+				rowId={ 5 }
+				row={ {} }
+				onRemove={ jest.fn() }
+			/>
+		);
+
+		expect(
+			screen.getByText( 'inherited from Authors' )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'menuitem', { name: 'Remove trait' } )
+		).toBeNull();
+	} );
+
 	it( 'renders nothing while hidden for a membership refresh', () => {
 		const { container } = render(
 			<AdditionalCollectionProperties

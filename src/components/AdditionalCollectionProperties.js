@@ -26,8 +26,10 @@ import './CollectionPropertyGroup.scss';
 // Header of a trait's property group: the collection a row belongs to, with
 // the properties that trait brings listed under it. It folds the group when
 // `onToggle` is given, shows the property count while folded, and offers
-// "Remove trait" when `onRemove` is given. Without a collection (the row's
-// traits are still loading) it keeps its height so nothing below moves.
+// "Remove trait" when `onRemove` is given. A trait the row has because another
+// of its traits is a kind of it says where it comes from and can't be removed
+// on its own. Without a collection (the row's traits are still loading) it
+// keeps its height so nothing below moves.
 function CollectionGroupHeader( {
 	collection,
 	count = 0,
@@ -36,6 +38,7 @@ function CollectionGroupHeader( {
 	onRemove,
 	onToggle,
 } ) {
+	const isInherited = typeof collection?.inheritedFrom === 'string';
 	const label = collection ? (
 		<>
 			<DocumentIcon
@@ -45,6 +48,17 @@ function CollectionGroupHeader( {
 			<span className="cortext-property-group__title">
 				{ collection.title }
 			</span>
+			{ isInherited ? (
+				<span className="cortext-property-group__source">
+					{ collection.inheritedFrom
+						? sprintf(
+								/* translators: %s: title of the trait that brings this one. */
+								__( 'inherited from %s', 'cortext' ),
+								collection.inheritedFrom
+						  )
+						: __( 'inherited', 'cortext' ) }
+				</span>
+			) : null }
 			{ isCollapsed ? (
 				<span
 					className="cortext-property-group__count"
@@ -74,7 +88,7 @@ function CollectionGroupHeader( {
 			) : (
 				<span className="cortext-property-group__label">{ label }</span>
 			) }
-			{ onRemove && collection ? (
+			{ onRemove && collection && ! isInherited ? (
 				<Dropdown
 					className="cortext-property-group__actions"
 					popoverProps={ { placement: 'bottom-end' } }
