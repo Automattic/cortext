@@ -59,8 +59,8 @@ final class SeedDummyCollections {
 	 * hierarchy with embedded collection views.
 	 *
 	 * A few rows belong to several collections at once: bug tasks also sit in
-	 * Bugs, some books and albums in Recommendations, and two musicians in
-	 * Authors.
+	 * Bugs, some books and albums in Recommendations, two musicians in
+	 * Authors, and meeting notes in Meetings.
 	 *
 	 * Idempotent: skips anything that already exists, unless --reset is passed.
 	 *
@@ -322,6 +322,8 @@ final class SeedDummyCollections {
 			'people'          => 'Team Workspace',
 			'bugs'            => 'Team Workspace',
 			'recommendations' => 'Team Workspace',
+			'notes'           => 'Team notes',
+			'meetings'        => 'Team notes',
 			'books'           => 'Library',
 			'authors'         => 'Library',
 			'publishers'      => 'Library',
@@ -518,6 +520,14 @@ final class SeedDummyCollections {
 				'Review empty date displays',
 				'Refresh guide pages after edits',
 			),
+			'notes'      => array(
+				'Naming ideas for saved views',
+				'How we write UI copy',
+				'Sample data checklist',
+				'Public beta kickoff',
+				'Weekly sync, June 9',
+				'Relation polish retro',
+			),
 		);
 
 		// A shared row counts as a compact row of every collection it joins,
@@ -686,6 +696,36 @@ final class SeedDummyCollections {
 					'recommendations' => array(
 						'Why'      => 'Every track could have been the single.',
 						'Added on' => '2026-06-09',
+					),
+				),
+			),
+			array(
+				'slug'   => 'notes',
+				'title'  => 'Public beta kickoff',
+				'traits' => array(
+					'meetings' => array(
+						'Date' => '2026-06-02T10:00:00',
+						'Type' => 'Planning',
+					),
+				),
+			),
+			array(
+				'slug'   => 'notes',
+				'title'  => 'Weekly sync, June 9',
+				'traits' => array(
+					'meetings' => array(
+						'Date' => '2026-06-09T09:30:00',
+						'Type' => 'Weekly sync',
+					),
+				),
+			),
+			array(
+				'slug'   => 'notes',
+				'title'  => 'Relation polish retro',
+				'traits' => array(
+					'meetings' => array(
+						'Date' => '2026-06-19T16:00:00',
+						'Type' => 'Retro',
 					),
 				),
 			),
@@ -3773,6 +3813,173 @@ final class SeedDummyCollections {
 				),
 				'entries' => array(),
 			),
+			array(
+				'title'   => 'Notes',
+				'slug'    => 'notes',
+				'icon'    => '📝',
+				'fields'  => array(
+					'Tags'    => $this->multiselect_field(
+						array(
+							'Idea'      => 'purple',
+							'Reference' => 'blue',
+							'Decision'  => 'green',
+							'Draft'     => 'gray',
+						)
+					),
+					'Pinned?' => 'checkbox',
+				),
+				'entries' => $this->note_entries(),
+			),
+			// Meetings has no rows of its own: every meeting is a note that
+			// also wears it, see `shared_trait_rows()`.
+			array(
+				'title'   => 'Meetings',
+				'slug'    => 'meetings',
+				'icon'    => '📅',
+				'fields'  => array(
+					'Date' => 'datetime',
+					'Type' => $this->select_field(
+						array(
+							'Planning'    => 'blue',
+							'Weekly sync' => 'green',
+							'Retro'       => 'purple',
+						)
+					),
+				),
+				'entries' => array(),
+			),
+		);
+	}
+
+	/**
+	 * Returns the Notes rows. Notes carry their own body instead of the
+	 * generated summary, since the body is the point of a note.
+	 *
+	 * @return array<int,array<string,mixed>>
+	 */
+	private function note_entries(): array {
+		return array(
+			array(
+				'title'   => 'Naming ideas for saved views',
+				'Tags'    => array( 'Idea', 'Draft' ),
+				'Pinned?' => false,
+				'body'    => array(
+					$this->paragraph( 'Saved views need a name people get without a tooltip. A few options from the last discussion:' ),
+					$this->list_block(
+						array(
+							'Views: short, but it clashes with the layout switcher.',
+							'Saved filters: accurate, but a view also keeps sorting and columns.',
+							'Bookmarks: friendly, though it sounds like a browser feature.',
+						)
+					),
+					$this->paragraph( 'Leaning towards Views and renaming the layout switcher to Layout.' ),
+				),
+			),
+			array(
+				'title'   => 'How we write UI copy',
+				'Tags'    => array( 'Reference' ),
+				'Pinned?' => true,
+				'body'    => array(
+					$this->paragraph( 'A short reference for buttons, notices, and empty states.' ),
+					$this->list_block(
+						array(
+							'Say what happens, not what the system does.',
+							'Prefer friendly words when they are just as clear.',
+							'Errors explain what to try next.',
+							'Sentence case everywhere, including buttons.',
+						)
+					),
+				),
+			),
+			array(
+				'title'   => 'Sample data checklist',
+				'Tags'    => array( 'Reference' ),
+				'Pinned?' => false,
+				'body'    => array(
+					$this->paragraph( 'Things the sample workspace should show without anyone setting them up:' ),
+					$this->list_block(
+						array(
+							'Relations in both directions, with rollups.',
+							'Rows that belong to more than one collection.',
+							'Covers and icons that load offline.',
+							'Pages with collection views inside them.',
+						)
+					),
+				),
+			),
+			array(
+				'title'   => 'Public beta kickoff',
+				'Tags'    => array( 'Decision' ),
+				'Pinned?' => true,
+				'body'    => array(
+					$this->heading( 'Agenda', 2 ),
+					$this->list_block(
+						array(
+							'What the public beta has to show on day one.',
+							'Who owns the sample workspace.',
+							'Dates for the first review.',
+						)
+					),
+					$this->heading( 'Decisions', 2 ),
+					$this->list_block(
+						array(
+							'The sample workspace ships with connected catalogs, not flat tables.',
+							'Miguel owns the beta plan; Hector owns relation polish.',
+						)
+					),
+					$this->heading( 'Action items', 2 ),
+					$this->list_block(
+						array(
+							'Hector: connect the catalog records.',
+							'Nora: rewrite the welcome page.',
+						)
+					),
+				),
+			),
+			array(
+				'title'   => 'Weekly sync, June 9',
+				'Tags'    => array(),
+				'Pinned?' => false,
+				'body'    => array(
+					$this->heading( 'Updates', 2 ),
+					$this->list_block(
+						array(
+							'Author and album rollups are in review.',
+							'The welcome page copy is close; one more pass on the intro.',
+						)
+					),
+					$this->heading( 'Blockers', 2 ),
+					$this->paragraph( 'Relation fields in row detail are blocked on the new peek layout.' ),
+					$this->heading( 'Action items', 2 ),
+					$this->list_block(
+						array(
+							'Hector: unblock row detail once the peek lands.',
+							'Nora: add guide pages to the tour.',
+						)
+					),
+				),
+			),
+			array(
+				'title'   => 'Relation polish retro',
+				'Tags'    => array( 'Decision' ),
+				'Pinned?' => false,
+				'body'    => array(
+					$this->heading( 'What went well', 2 ),
+					$this->list_block(
+						array(
+							'Relation chips read well in dense tables.',
+							'Rollups caught two broken links in the sample data.',
+						)
+					),
+					$this->heading( 'What to change', 2 ),
+					$this->list_block(
+						array(
+							'Test with dozens of related rows earlier.',
+							'Review empty states before polishing the full ones.',
+						)
+					),
+				),
+			),
 		);
 	}
 
@@ -3936,6 +4143,18 @@ final class SeedDummyCollections {
 											true
 										),
 										$this->data_view_block( $collection_ids['projects'] ?? 0 ),
+									)
+								),
+							),
+							array(
+								'title'   => 'Team notes',
+								'icon'    => '🗒️',
+								'content' => $this->page_content(
+									array(
+										$this->paragraph( 'Notes the team keeps between meetings. Some of them are meeting notes: they also belong to Meetings, which adds the date, the type, and who was there.' ),
+										$this->data_view_block( $collection_ids['notes'] ?? 0 ),
+										$this->heading( 'Meetings', 2 ),
+										$this->data_view_block( $collection_ids['meetings'] ?? 0 ),
 									)
 								),
 							),
@@ -4798,6 +5017,10 @@ final class SeedDummyCollections {
 	 * @param array<string,mixed> $entry Row values.
 	 */
 	private function entry_content( array $spec, array $entry ): string {
+		if ( isset( $entry['body'] ) ) {
+			return $this->page_content( $entry['body'] );
+		}
+
 		$slug  = (string) ( $spec['slug'] ?? '' );
 		$title = (string) ( $entry['title'] ?? 'Untitled' );
 		$notes = isset( $entry['Notes'] ) ? trim( (string) $entry['Notes'] ) : '';
@@ -5539,6 +5762,7 @@ final class SeedDummyCollections {
 		$this->seed_music_relationships( $collection_ids );
 		$this->seed_work_relationships( $collection_ids );
 		$this->seed_recommendation_relationships( $collection_ids );
+		$this->seed_meeting_relationships( $collection_ids );
 	}
 
 	/**
@@ -5731,6 +5955,31 @@ final class SeedDummyCollections {
 		);
 
 		$this->set_relations_from_title_map( 'recommendations', $recommender_relation['source_id'], $this->recommendation_recommender_relations() );
+	}
+
+	/**
+	 * Seeds who attended each meeting.
+	 *
+	 * @param array<string,int> $collection_ids Collection IDs keyed by slug.
+	 */
+	private function seed_meeting_relationships( array $collection_ids ): void {
+		$meetings_id = $collection_ids['meetings'] ?? 0;
+		$people_id   = $collection_ids['people'] ?? 0;
+
+		if ( $meetings_id < 1 || $people_id < 1 ) {
+			return;
+		}
+
+		$attendee_relation = $this->ensure_relation_pair(
+			$meetings_id,
+			'Attendees',
+			$people_id,
+			'Meetings',
+			true,
+			true
+		);
+
+		$this->set_relations_from_title_map( 'meetings', $attendee_relation['source_id'], $this->meeting_attendee_relations() );
 	}
 
 	/**
@@ -6222,6 +6471,19 @@ final class SeedDummyCollections {
 	}
 
 	/**
+	 * Returns seeded Meeting -> People relations.
+	 *
+	 * @return array<string,string[]>
+	 */
+	private function meeting_attendee_relations(): array {
+		return array(
+			'Public beta kickoff'   => array( 'Miguel Fonseca', 'Hector Prieto', 'Nora Singh' ),
+			'Weekly sync, June 9'   => array( 'Hector Prieto', 'Nora Singh' ),
+			'Relation polish retro' => array( 'Hector Prieto', 'Miguel Fonseca' ),
+		);
+	}
+
+	/**
 	 * Ensures a bidirectional relation field pair exists.
 	 *
 	 * @param int    $source_collection_id Source collection ID.
@@ -6538,6 +6800,7 @@ final class SeedDummyCollections {
 				'Assigned tasks',
 				'Assigned task count',
 				'Recommendations',
+				'Meetings',
 				'Email',
 				'Location',
 				'Notes',
@@ -6577,6 +6840,11 @@ final class SeedDummyCollections {
 				'Recommended by',
 				'Why',
 				'Added on',
+			),
+			'meetings'        => array(
+				'Date',
+				'Type',
+				'Attendees',
 			),
 		);
 	}
