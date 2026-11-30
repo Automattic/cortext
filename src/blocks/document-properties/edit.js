@@ -21,7 +21,6 @@ import {
 } from '@wordpress/element';
 import { store as coreStore } from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
-import { store as editorStore } from '@wordpress/editor';
 import { pencil, seen, unseen } from '@wordpress/icons';
 
 import DocumentPropertiesActions from '../../components/DocumentPropertiesActions';
@@ -32,6 +31,7 @@ import AdditionalCollectionProperties, {
 import TraitControl from '../../components/TraitControl';
 import { CollectionFieldsSnapshotProvider } from '../../components/CollectionFieldsContext';
 import { useDocumentPropertiesContext } from '../../components/DocumentPropertiesContext';
+import { selectCurrentPostReadOnlyState } from '../../documents/readOnlyStore';
 import { visibleTraits } from '../../documents/traits';
 import useDocumentTraits from '../../hooks/useDocumentTraits';
 import useDetailLayoutEditing from '../../hooks/useDetailLayoutEditing';
@@ -70,12 +70,9 @@ export default function Edit( { clientId, isSelected } ) {
 	} = useDocumentTraits( rowId );
 	const membershipsAreActionable =
 		! membershipsResolving && ! membershipsUnknown;
-	// Archived and trashed rows are read-only, their traits included.
-	const isRowRetired = useSelect(
-		( select ) =>
-			[ 'trash', 'crtxt_archived' ].includes(
-				select( editorStore ).getCurrentPostAttribute( 'status' )
-			),
+	// Archived, trashed and locked rows are read-only, their traits included.
+	const isRowReadOnly = useSelect(
+		( select ) => selectCurrentPostReadOnlyState( select ) !== null,
 		[]
 	);
 	// Only the visible memberships render property groups. `memberships` keeps
@@ -666,7 +663,7 @@ export default function Edit( { clientId, isSelected } ) {
 							beforeRemoveCollection={ prepareCollectionRemoval }
 							documentId={ rowId }
 							collections={ memberships }
-							isReadOnly={ isRowRetired || membershipsFirstLoad }
+							isReadOnly={ isRowReadOnly || membershipsFirstLoad }
 							onChange={ refreshTraits }
 						/>
 					) : null }

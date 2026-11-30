@@ -486,20 +486,68 @@ final class Test_Rest_Documents_Controller extends BaseTestCase {
 		);
 	}
 
-	public function test_put_traits_changes_collections_on_a_locked_row(): void {
+	/**
+	 * A locked row is read-only, its traits included.
+	 *
+	 * @dataProvider locked_row_trait_changes
+	 *
+	 * @param bool $keeps_b Whether the request keeps the row's second collection.
+	 * @param bool $adds_c  Whether the request adds a third collection.
+	 */
+	public function test_put_traits_rejects_changes_on_a_locked_row( bool $keeps_b, bool $adds_c ): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_a = $this->create_collection( 'locked-a', 'A' );
 		$collection_b = $this->create_collection( 'locked-b', 'B' );
+		$collection_c = $this->create_collection( 'locked-c', 'C' );
 		$row_id       = $this->create_row( $collection_a, 'Ada' );
+		$this->add_membership( $row_id, $collection_b );
 		DocumentFreeze::freeze( $row_id );
 
-		$response = $this->request_traits( $row_id, array( $collection_a, $collection_b ) );
+		$requested = array_merge(
+			array( $collection_a ),
+			$keeps_b ? array( $collection_b ) : array(),
+			$adds_c ? array( $collection_c ) : array()
+		);
+		$response  = $this->request_traits( $row_id, $requested );
 
-		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'cortext_document_frozen', $response->get_data()['code'] );
 		$this->assertEqualsCanonicalizing(
 			array( $collection_a, $collection_b ),
 			( new \Cortext\Documents() )->membership_ids( $row_id )
 		);
+	}
+
+	public static function locked_row_trait_changes(): array {
+		return array(
+			'adding a trait'   => array( true, true ),
+			'removing a trait' => array( false, false ),
+		);
+	}
+
+	/**
+	 * The lock belongs to the document whose traits change, so a locked
+	 * collection still lets rows join and leave it.
+	 */
+	public function test_put_traits_lets_rows_join_and_leave_a_locked_collection(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_a = $this->create_collection( 'open-a', 'A' );
+		$collection_b = $this->create_collection( 'locked-b', 'B' );
+		$row_id       = $this->create_row( $collection_a, 'Ada' );
+		DocumentFreeze::freeze( $collection_b );
+
+		$joined = $this->request_traits( $row_id, array( $collection_a, $collection_b ) );
+
+		$this->assertSame( 200, $joined->get_status() );
+		$this->assertEqualsCanonicalizing(
+			array( $collection_a, $collection_b ),
+			( new \Cortext\Documents() )->membership_ids( $row_id )
+		);
+
+		$left = $this->request_traits( $row_id, array( $collection_a ) );
+
+		$this->assertSame( 200, $left->get_status() );
+		$this->assertSame( array( $collection_a ), ( new \Cortext\Documents() )->membership_ids( $row_id ) );
 	}
 
 	public function test_get_traits_marks_trashed_memberships_inactive(): void {

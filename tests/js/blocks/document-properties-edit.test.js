@@ -11,6 +11,7 @@ let mockCanEdit;
 let mockCanEditById;
 let mockIsSaving;
 let mockPostStatus;
+let mockPostFrozen;
 let mockSaveEntityRecord;
 let mockRowPropertiesProps;
 let mockTraitControlProps;
@@ -105,7 +106,10 @@ jest.mock( '@wordpress/data', () => ( {
 				mockCanEditById?.[ resource?.id ] ?? mockCanEdit,
 			isSavingEntityRecord: () => mockIsSaving,
 			getCurrentPostAttribute: ( key ) =>
-				key === 'status' ? mockPostStatus : undefined,
+				( {
+					status: mockPostStatus,
+					cortext_frozen: mockPostFrozen,
+				} )[ key ],
 			getPreviousBlockClientId: () => mockPreviousClientId,
 		} ) ),
 } ) );
@@ -290,6 +294,7 @@ beforeEach( () => {
 	mockCanEditById = null;
 	mockIsSaving = false;
 	mockPostStatus = 'private';
+	mockPostFrozen = null;
 	mockSaveEntityRecord = jest.fn().mockResolvedValue( {} );
 	mockRowPropertiesProps = null;
 	mockTraitControlProps = null;
@@ -339,6 +344,14 @@ describe( 'document-properties Customize properties mode', () => {
 
 	it( 'makes the trait control read-only on an archived row', () => {
 		mockPostStatus = 'crtxt_archived';
+
+		render( <Edit /> );
+
+		expect( mockTraitControlProps.isReadOnly ).toBe( true );
+	} );
+
+	it( 'makes the trait control read-only on a locked row', () => {
+		mockPostFrozen = { frozen_at: '2026-11-30T10:00:00', frozen_by: 1 };
 
 		render( <Edit /> );
 
