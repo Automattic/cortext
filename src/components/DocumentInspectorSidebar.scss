@@ -32,6 +32,12 @@
 	text-transform: uppercase;
 }
 
+.cortext-document-inspector__help {
+	margin: 0;
+	color: var(--cortext-text-muted);
+	font-size: $helptext-font-size;
+}
+
 .cortext-document-inspector__control-row {
 	display: flex;
 	align-items: center;

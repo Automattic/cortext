@@ -4,15 +4,18 @@ import { useState } from '@wordpress/element';
 
 import useCollectionSearch from '../../hooks/useCollectionSearch';
 
-export default function CollectionPicker( { selectedId = '', onSelect } ) {
+export default function CollectionPicker( {
+	selectedId = '',
+	excludeId = null,
+	onSelect,
+} ) {
 	// Every document that defines a schema, searched on the server so
 	// collections past the first page stay reachable.
 	const [ query, setQuery ] = useState( '' );
-	const {
-		records: matches,
-		isResolving,
-		hasResolved,
-	} = useCollectionSearch( query );
+	const { records, isResolving, hasResolved } = useCollectionSearch( query );
+	const matches = records?.filter(
+		( collection ) => collection.id !== excludeId
+	);
 
 	const collectionTitle = ( collection ) =>
 		collection.title?.rendered ||
