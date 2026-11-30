@@ -1,5 +1,6 @@
 import { store as coreStore } from '@wordpress/core-data';
-import { useDispatch } from '@wordpress/data';
+import { store as blockEditorStore } from '@wordpress/block-editor';
+import { useDispatch, useRegistry } from '@wordpress/data';
 import { useEffect, useState } from '@wordpress/element';
 import { addFilter } from '@wordpress/hooks';
 import { __, sprintf } from '@wordpress/i18n';
@@ -11,6 +12,7 @@ import useDocumentTraits from '../../hooks/useDocumentTraits';
 import { useDocumentPropertiesContext } from '../DocumentPropertiesContext';
 import { fetchCortextLinkSuggestions } from '../fetchCortextLinkSuggestions';
 import { getMentionCompletion, getMentionOptionLabel } from './completer';
+import { removeMentionFromBlock } from './removeMention';
 
 export const TRAIT_COMPLETER_NAME = 'cortext/trait';
 
@@ -39,6 +41,7 @@ function useTraitOptions( search ) {
 	const rowId = useDocumentPropertiesContext()?.rowId ?? null;
 	const documentId = search ? rowId : null;
 	const { collections, hasResolved } = useDocumentTraits( documentId );
+	const registry = useRegistry();
 	const { invalidateResolution } = useDispatch( coreStore );
 	const { createErrorNotice, createSuccessNotice } =
 		useDispatch( noticesStore );
@@ -67,8 +70,15 @@ function useTraitOptions( search ) {
 				writeDocumentTraits( documentId, ids, invalidateResolution );
 			// A stray Enter can pick an option, and undoing the text keeps the
 			// trait, so every add says what happened and offers its own undo.
-			const apply = ( collection ) =>
-				write( [ ...currentIds, collection.id ] ).then(
+			// The undo, or a failed add, also takes out the link to the
+			// collection, so the text never names a trait the row lacks.
+			const apply = ( collection ) => {
+				const clientId = registry
+					.select( blockEditorStore )
+					.getSelectedBlockClientId();
+				const removeLink = () =>
+					removeMentionFromBlock( registry, clientId, collection.id );
+				return write( [ ...currentIds, collection.id ] ).then(
 					() =>
 						createSuccessNotice(
 							sprintf(
@@ -81,17 +91,21 @@ function useTraitOptions( search ) {
 								type: 'snackbar',
 								actions: undoAction(
 									{ createErrorNotice },
-									() => write( currentIds ),
+									() =>
+										write( currentIds ).then( removeLink ),
 									NOTICE_ID
 								),
 							}
 						),
-					() =>
+					() => {
+						removeLink();
 						createErrorNotice(
 							__( "Couldn't add the trait.", 'cortext' ),
 							{ id: NOTICE_ID, type: 'snackbar' }
-						)
+						);
+					}
 				);
+			};
 			setOptions(
 				results
 					.filter( ( result ) => ! currentIds.includes( result.id ) )
@@ -113,6 +127,7 @@ function useTraitOptions( search ) {
 		createSuccessNotice,
 		documentId,
 		invalidateResolution,
+		registry,
 		search,
 	] );
 
