@@ -37,10 +37,10 @@ final class Test_Callout_Block extends BaseTestCase {
 		$this->assertIsCallable( $block->render_callback );
 	}
 
-	public function test_default_callout_is_gray_with_the_bulb(): void {
+	public function test_default_callout_shows_the_bulb_and_its_content(): void {
 		$html = do_blocks( $this->callout( array() ) );
 
-		$this->assertStringContainsString( '<div class="has-callout-color-gray wp-block-cortext-callout">', $html );
+		$this->assertStringContainsString( '<div class="wp-block-cortext-callout">', $html );
 		$this->assertStringContainsString( 'cortext-document-icon--emoji', $html );
 		$this->assertStringContainsString( '💡', $html );
 		$this->assertStringContainsString( '<div class="wp-block-cortext-callout__content">', $html );
@@ -55,21 +55,32 @@ final class Test_Callout_Block extends BaseTestCase {
 						'type' => 'wp',
 						'name' => 'info',
 					),
-					'color' => 'blue',
 				)
 			)
 		);
 
-		$this->assertStringContainsString( 'has-callout-color-blue', $html );
 		$this->assertStringContainsString( 'cortext-document-icon--wp" data-icon="info"', $html );
 		$this->assertTrue( wp_script_is( 'cortext-frontend', 'enqueued' ) );
 	}
 
-	public function test_unknown_color_falls_back_to_gray(): void {
-		$html = do_blocks( $this->callout( array( 'color' => 'chartreuse" onclick="x' ) ) );
+	public function test_core_color_classes_reach_the_box(): void {
+		$tinted = do_blocks( $this->callout( array( 'backgroundColor' => 'blue-tint' ) ) );
+		$text   = do_blocks( $this->callout( array( 'textColor' => 'red' ) ) );
 
-		$this->assertStringContainsString( 'has-callout-color-gray', $html );
-		$this->assertStringNotContainsString( 'chartreuse', $html );
+		$this->assertStringContainsString( 'has-blue-tint-background-color', $tinted );
+		$this->assertStringContainsString( 'has-background', $tinted );
+		$this->assertStringContainsString( 'has-red-color', $text );
+	}
+
+	public function test_palette_pairs_each_text_color_with_a_tint(): void {
+		$data    = ( new Callout() )->add_palette( new \WP_Theme_JSON_Data( array( 'version' => 3 ), 'default' ) );
+		$palette = $data->get_data()['settings']['blocks'][ Callout::BLOCK_NAME ]['color']['palette']['default'];
+		$slugs   = wp_list_pluck( $palette, 'slug' );
+
+		$this->assertCount( 18, $palette );
+		$this->assertContains( 'gray', $slugs );
+		$this->assertContains( 'gray-tint', $slugs );
+		$this->assertContains( 'red-tint', $slugs );
 	}
 
 	public function test_no_icon_drops_the_icon_column(): void {

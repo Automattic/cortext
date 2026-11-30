@@ -12,7 +12,7 @@ export const CALLOUT_TRANSFORMS = {
 			__experimentalConvert( blocks ) {
 				return createBlock(
 					'cortext/callout',
-					{},
+					{ backgroundColor: 'gray-tint' },
 					blocks.map( ( block ) => cloneSanitizedBlock( block ) )
 				);
 			},

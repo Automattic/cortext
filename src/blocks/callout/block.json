@@ -10,7 +10,15 @@
 	"textdomain": "cortext",
 	"supports": {
 		"html": false,
-		"anchor": true
+		"anchor": true,
+		"color": {
+			"text": true,
+			"background": true,
+			"__experimentalDefaultControls": {
+				"text": true,
+				"background": true
+			}
+		}
 	},
 	"attributes": {
 		"icon": {
@@ -19,10 +27,6 @@
 				"type": "emoji",
 				"value": "💡"
 			}
-		},
-		"color": {
-			"type": "string",
-			"default": "gray"
 		}
 	}
 }

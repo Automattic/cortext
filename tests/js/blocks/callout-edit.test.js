@@ -3,11 +3,18 @@ import { fireEvent, render, screen } from '@testing-library/react';
 jest.mock( '@wordpress/block-editor', () => ( {
 	__esModule: true,
 	BlockControls: ( { children } ) => <div role="toolbar">{ children }</div>,
-	useBlockProps: ( props ) => ( {
-		...props,
-		className: `wp-block-cortext-callout ${ props.className }`,
-	} ),
+	useBlockProps: () => ( { className: 'wp-block-cortext-callout' } ),
 	useInnerBlocksProps: ( props ) => props,
+	useSettings: () => [
+		[],
+		[],
+		[
+			{ slug: 'gray', name: 'Gray', color: '#5a5a5a' },
+			{ slug: 'gray-tint', name: 'Gray background', color: '#9ca3af29' },
+			{ slug: 'red', name: 'Red', color: '#98403d' },
+			{ slug: 'red-tint', name: 'Red background', color: '#ef444429' },
+		],
+	],
 } ) );
 
 jest.mock( '@wordpress/components', () => ( {
@@ -17,7 +24,11 @@ jest.mock( '@wordpress/components', () => ( {
 			{ children }
 		</button>
 	),
-	MenuGroup: ( { children } ) => <div role="menu">{ children }</div>,
+	MenuGroup: ( { children, label } ) => (
+		<div role="group" aria-label={ label }>
+			{ children }
+		</div>
+	),
 	MenuItem: ( { children, onClick, isSelected } ) => (
 		<button
 			type="button"
@@ -71,7 +82,6 @@ function renderEdit( attributes ) {
 		<Edit
 			attributes={ {
 				icon: { type: 'emoji', value: '💡' },
-				color: 'gray',
 				...attributes,
 			} }
 			setAttributes={ setAttributes }
@@ -81,31 +91,44 @@ function renderEdit( attributes ) {
 }
 
 describe( 'callout edit', () => {
-	it( 'tints the box with the chosen color', () => {
-		const { container } = renderEdit( { color: 'blue' } );
+	it( 'splits the palette into text and background colors', () => {
+		renderEdit();
 
 		expect(
-			container.querySelector( '.wp-block-cortext-callout' )
-		).toHaveClass( 'has-callout-color-blue' );
+			screen
+				.getAllByRole( 'menuitemradio' )
+				.map( ( item ) => item.textContent )
+		).toEqual( [
+			'Default',
+			'AGray',
+			'ARed',
+			'Gray background',
+			'Red background',
+		] );
 	} );
 
-	it( 'falls back to gray for an unknown color', () => {
-		const { container } = renderEdit( { color: 'chartreuse' } );
+	it( 'keeps one color at a time', () => {
+		const { setAttributes } = renderEdit( {
+			backgroundColor: 'gray-tint',
+		} );
 
 		expect(
-			container.querySelector( '.wp-block-cortext-callout' )
-		).toHaveClass( 'has-callout-color-gray' );
-	} );
-
-	it( 'sets the color from the toolbar menu', () => {
-		const { setAttributes } = renderEdit();
+			screen.getByRole( 'menuitemradio', { name: 'Gray background' } )
+		).toHaveAttribute( 'aria-checked', 'true' );
 
 		fireEvent.click( screen.getByRole( 'menuitemradio', { name: 'Red' } ) );
+		expect( setAttributes ).toHaveBeenLastCalledWith( {
+			textColor: 'red',
+			backgroundColor: undefined,
+		} );
 
-		expect( setAttributes ).toHaveBeenCalledWith( { color: 'red' } );
-		expect(
-			screen.getByRole( 'menuitemradio', { name: 'Gray' } )
-		).toHaveAttribute( 'aria-checked', 'true' );
+		fireEvent.click(
+			screen.getByRole( 'menuitemradio', { name: 'Default' } )
+		);
+		expect( setAttributes ).toHaveBeenLastCalledWith( {
+			textColor: undefined,
+			backgroundColor: undefined,
+		} );
 	} );
 
 	it( 'stores picked icons as objects and removal as null', () => {

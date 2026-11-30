@@ -1,35 +1,11 @@
 // Shared by the editor canvas (via index.scss) and the public page (via
 // frontend.scss), so both render the same box from the same rules.
 
-// Each color is a translucent tint of the icon palette hue, so the box reads
-// on a light canvas and on a dark active theme alike. Text color is left to
-// the theme.
-
-$callout-colors: (
-	"gray": #9ca3af,
-	"brown": #92400e,
-	"orange": #f97316,
-	"yellow": #eab308,
-	"green": #22c55e,
-	"blue": #3b82f6,
-	"purple": #a855f7,
-	"pink": #ec4899,
-	"red": #ef4444,
-);
+// Colors come from core's color support and the callout palette registered
+// in PHP. Without a background, the box keeps a thin border so it still reads
+// as a box.
 
 $callout-icon-size: 24px;
-
-@each $name, $hue in $callout-colors {
-
-	.has-callout-color-#{$name} {
-		--cortext-callout-hue: #{$hue};
-	}
-}
-
-.wp-block-cortext-callout,
-.cortext-callout-swatch {
-	background-color: color-mix(in srgb, var(--cortext-callout-hue, #9ca3af) 16%, transparent);
-}
 
 .wp-block-cortext-callout {
 	display: flex;
@@ -38,6 +14,10 @@ $callout-icon-size: 24px;
 	box-sizing: border-box;
 	padding: 1em 1.25em;
 	border-radius: 4px;
+
+	&:not(.has-background) {
+		box-shadow: inset 0 0 0 1px color-mix(in srgb, currentcolor 16%, transparent);
+	}
 
 	&__icon {
 		display: flex;
@@ -70,30 +50,4 @@ $callout-icon-size: 24px;
 			margin-block-end: 0;
 		}
 	}
-}
-
-.cortext-callout-swatch {
-	display: inline-block;
-	width: 16px;
-	height: 16px;
-	border-radius: 3px;
-	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cortext-callout-hue, #9ca3af) 40%, transparent);
-	vertical-align: middle;
-}
-
-// Editor only: the icon is a picker trigger, framed like the document icon.
-.wp-block-cortext-callout__icon-button.components-button {
-	width: $callout-icon-size;
-	min-width: 0;
-	height: $callout-icon-size;
-	padding: 0;
-	border-radius: 4px;
-
-	&:hover:not(:disabled) {
-		background: var(--cortext-button-hover-surface, rgba(0, 0, 0, 0.06));
-	}
-}
-
-.components-menu-item__item .cortext-callout-swatch {
-	margin-inline-end: 8px;
 }

@@ -88,6 +88,9 @@ test.describe( 'Callout block', () => {
 			await expect(
 				editor.canvas.locator( '.wp-block-cortext-callout' )
 			).toContainText( 'Inside the callout' );
+			await expect(
+				editor.canvas.locator( '.wp-block-cortext-callout' )
+			).toHaveClass( /has-gray-tint-background-color/ );
 
 			await editor.selectBlocks(
 				editor.canvas.locator( '.wp-block-cortext-callout' )
@@ -97,15 +100,17 @@ test.describe( 'Callout block', () => {
 				.getByRole( 'toolbar', { name: 'Block tools' } )
 				.getByRole( 'button', { name: 'Color', exact: true } )
 				.click();
-			await page.getByRole( 'menuitemradio', { name: 'Blue' } ).click();
+			await page
+				.getByRole( 'menuitemradio', { name: 'Blue background' } )
+				.click();
 
 			await expect(
 				editor.canvas.locator( '.wp-block-cortext-callout' )
-			).toHaveClass( /has-callout-color-blue/ );
+			).toHaveClass( /has-blue-tint-background-color/ );
 
 			const [ callout ] = await calloutBlocks( page );
 			expect( callout.attributes ).toMatchObject( {
-				color: 'blue',
+				backgroundColor: 'blue-tint',
 				icon: { type: 'emoji', value: '💡' },
 			} );
 			expect( callout.inner ).toEqual( [ 'core/paragraph' ] );
@@ -132,7 +137,7 @@ test.describe( 'Callout block', () => {
 						.slice( -4 ) }`,
 					status: 'publish',
 					content: [
-						'<!-- wp:cortext/callout {"icon":{"type":"wp","name":"info"},"color":"green"} -->',
+						'<!-- wp:cortext/callout {"icon":{"type":"wp","name":"info"},"backgroundColor":"green-tint"} -->',
 						'<!-- wp:list --><ul class="wp-block-list"><!-- wp:list-item --><li>First</li><!-- /wp:list-item --><!-- wp:list-item --><li>Second</li><!-- /wp:list-item --></ul><!-- /wp:list -->',
 						'<!-- /wp:cortext/callout -->',
 					].join( '\n' ),
@@ -143,7 +148,9 @@ test.describe( 'Callout block', () => {
 			await page.goto( `/cortext/${ createdPage.slug }/` );
 
 			const callout = page.locator( '.wp-block-cortext-callout' );
-			await expect( callout ).toHaveClass( /has-callout-color-green/ );
+			await expect( callout ).toHaveClass(
+				/has-green-tint-background-color/
+			);
 			await expect(
 				callout.locator( '.wp-block-cortext-callout__icon svg' )
 			).toBeVisible();
