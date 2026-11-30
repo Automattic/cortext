@@ -35,6 +35,13 @@ final class Document {
 	public const POST_TYPE = 'crtxt_document';
 
 	/**
+	 * Meta key for what one document of a collection is called ("Author" for
+	 * a collection titled "Authors"). Empty means the collection's title is
+	 * used.
+	 */
+	public const SINGULAR_NAME_META = 'cortext_singular_name';
+
+	/**
 	 * Relation updates prepared in `rest_pre_insert_crtxt_document` and
 	 * consumed in `rest_after_insert_crtxt_document`. Keyed by [row_id][field_id].
 	 *
@@ -198,11 +205,12 @@ final class Document {
 	}
 
 	/**
-	 * Registers the schema meta keys a `crtxt_document` collection can carry:
+	 * Registers the meta keys a `crtxt_document` collection can carry:
 	 * `cortext_fields` (schema definition), `cortext_detail_layout`
-	 * (row-detail layout settings) and `cortext_kind_of` (the collections it is
+	 * (row-detail layout settings), `cortext_kind_of` (the collections it is
 	 * a kind of, kept out of REST so the link only changes where it is
-	 * validated).
+	 * validated) and `cortext_singular_name` (what one of its documents is
+	 * called).
 	 */
 	public function register_collection_meta(): void {
 		register_post_meta(
@@ -264,6 +272,17 @@ final class Document {
 				'auth_callback' => static function () {
 					return false;
 				},
+			)
+		);
+
+		register_post_meta(
+			self::POST_TYPE,
+			self::SINGULAR_NAME_META,
+			array(
+				'type'              => 'string',
+				'single'            => true,
+				'show_in_rest'      => true,
+				'sanitize_callback' => 'sanitize_text_field',
 			)
 		);
 	}

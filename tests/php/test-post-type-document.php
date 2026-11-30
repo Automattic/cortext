@@ -197,6 +197,25 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		);
 	}
 
+	public function test_register_collection_meta_registers_singular_name(): void {
+		( new Document() )->register_collection_meta();
+
+		$registered = get_registered_meta_keys( 'post', Document::POST_TYPE );
+		$this->assertArrayHasKey( Document::SINGULAR_NAME_META, $registered );
+		$this->assertSame( 'string', $registered[ Document::SINGULAR_NAME_META ]['type'] );
+		$this->assertTrue( $registered[ Document::SINGULAR_NAME_META ]['single'] );
+		$this->assertTrue( $registered[ Document::SINGULAR_NAME_META ]['show_in_rest'] );
+	}
+
+	public function test_singular_name_is_saved_as_plain_text(): void {
+		( new Document() )->register_collection_meta();
+		$collection_id = $this->create_collection();
+
+		update_post_meta( $collection_id, Document::SINGULAR_NAME_META, "  <b>Author</b>\n" );
+
+		$this->assertSame( 'Author', get_post_meta( $collection_id, Document::SINGULAR_NAME_META, true ) );
+	}
+
 	public function test_defines_trait_rest_field_reports_collection_state(): void {
 		( new Document() )->register_rest_fields();
 

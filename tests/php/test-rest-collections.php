@@ -49,7 +49,7 @@ final class Test_Rest_Collections extends BaseTestCase {
 		add_action( 'deleted_post_meta', array( $trait_taxonomy, 'sync_term_on_meta_change' ), 10, 4 );
 		add_action( 'before_delete_post', array( $trait_taxonomy, 'sync_term_on_delete' ), 10, 2 );
 		( new Field() )->register_post_type();
-		// `register_collection_meta` exposes `cortext_detail_layout` to REST.
+		// `register_collection_meta` exposes the collection meta to REST.
 		( new Document() )->register_collection_meta();
 
 		$this->install_in_memory_term_store();
@@ -175,6 +175,43 @@ final class Test_Rest_Collections extends BaseTestCase {
 
 		$this->assertSame( 403, $response->get_status() );
 		$this->assertSame( '', get_post_meta( $collection_id, 'cortext_detail_layout', true ) );
+	}
+
+	public function test_updates_singular_name_meta_through_rest(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'authors', 'Authors' );
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents/' . $collection_id );
+		$request->set_body_params(
+			array(
+				'meta' => array( Document::SINGULAR_NAME_META => ' <em>Author</em> ' ),
+			)
+		);
+
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'Author', $response->get_data()['meta'][ Document::SINGULAR_NAME_META ] );
+		$this->assertSame( 'Author', get_post_meta( $collection_id, Document::SINGULAR_NAME_META, true ) );
+	}
+
+	public function test_singular_name_meta_requires_collection_edit_permission(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'private-authors', 'Authors' );
+
+		wp_set_current_user( $this->create_user( 'subscriber' ) );
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents/' . $collection_id );
+		$request->set_body_params(
+			array(
+				'meta' => array( Document::SINGULAR_NAME_META => 'Author' ),
+			)
+		);
+
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertSame( '', get_post_meta( $collection_id, Document::SINGULAR_NAME_META, true ) );
 	}
 
 	public function test_duplicate_clones_schema_and_owner(): void {

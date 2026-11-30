@@ -315,6 +315,26 @@ final class Test_Rest_Documents_Controller extends BaseTestCase {
 		$this->assertSame( $expected, $ids );
 	}
 
+	public function test_get_traits_returns_the_singular_name_of_collections_that_have_one(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$authors   = $this->create_collection( 'authors', 'Authors' );
+		$musicians = $this->create_collection( 'musicians', 'Musicians' );
+		$row_id    = $this->create_row( $authors, 'Prince' );
+		update_post_meta( $authors, Document::SINGULAR_NAME_META, 'Author' );
+
+		$put = new WP_REST_Request( 'PUT', '/cortext/v1/documents/' . $row_id . '/traits' );
+		$put->set_param( 'collection_ids', array( $authors, $musicians ) );
+		$this->assertSame( 200, rest_do_request( $put )->get_status() );
+
+		$response = rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/documents/' . $row_id . '/traits' ) );
+		$this->assertSame( 200, $response->get_status() );
+
+		$by_id = array_column( $response->get_data()['collections'], null, 'id' );
+		$this->assertSame( 'Author', $by_id[ $authors ]['singular_name'] );
+		$this->assertSame( 'Authors', $by_id[ $authors ]['title'] );
+		$this->assertArrayNotHasKey( 'singular_name', $by_id[ $musicians ] );
+	}
+
 	public function test_put_traits_rejects_an_empty_set_for_a_row(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_a = $this->create_collection( 'projects', 'Projects' );

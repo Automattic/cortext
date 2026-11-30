@@ -112,6 +112,25 @@ final class Test_Documents extends BaseTestCase {
 		$this->assertArrayNotHasKey( 'icon', $document );
 	}
 
+	public function test_collection_summary_carries_the_singular_name(): void {
+		$collection_id = $this->create_collection( 'authors', 'Authors' );
+		update_post_meta( $collection_id, Document::SINGULAR_NAME_META, 'Author' );
+
+		$summary = $this->documents->format_collection_summary( get_post( $collection_id ) );
+
+		$this->assertSame( 'Authors', $summary['title'] );
+		$this->assertSame( 'Author', $summary['singular_name'] );
+	}
+
+	public function test_collection_summary_leaves_out_a_missing_singular_name(): void {
+		$collection_id = $this->create_collection( 'musicians', 'Musicians' );
+
+		$summary = $this->documents->format_collection_summary( get_post( $collection_id ) );
+
+		$this->assertSame( 'Musicians', $summary['title'] );
+		$this->assertArrayNotHasKey( 'singular_name', $summary );
+	}
+
 	public function test_find_returns_row_icon_when_set(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$icon          = wp_json_encode(
