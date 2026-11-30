@@ -35,7 +35,7 @@ export async function fetchCortextLinkSuggestions(
 			context: 'edit',
 			status: [ 'draft', 'private', 'publish' ],
 			_fields:
-				'id,link,slug,title,meta,cortext_defines_trait,crtxt_trait',
+				'id,link,slug,title,meta,cortext_defines_trait,cortext_in_tree',
 			...( collectionsOnly
 				? {
 						cortext_collections: 1,
@@ -52,7 +52,7 @@ export async function fetchCortextLinkSuggestions(
 			path: computeDocumentUri( record ),
 			icon: record.meta?.cortext_document_icon ?? '',
 			cortext_defines_trait: record.cortext_defines_trait,
-			crtxt_trait: record.crtxt_trait,
+			cortext_in_tree: record.cortext_in_tree,
 			title: record.title?.raw || __( '(untitled)', 'cortext' ),
 			type: DOCUMENT_POST_TYPE,
 			kind: 'post-type',

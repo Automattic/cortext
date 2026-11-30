@@ -7,10 +7,10 @@ import { useDocumentLocatorInvalidation } from '../hooks/documentLocatorInvalida
 // don't break existing links and fresh drafts stay addressable as a bare id.
 //
 // Two REST round trips:
-//   1. `/cortext/v1/documents/<id>` returns the post type, rest_base, and
-//      trait ids the document belongs to. A non-empty `trait_ids` means the
-//      document is a row of those collections. Returned as a list so future
-//      multi-trait UX can use the whole set; single-trait callers read `[0]`.
+//   1. `/cortext/v1/documents/<id>` returns the post type, rest_base, the
+//      collections the document belongs to (`trait_ids`) and whether it
+//      lives in the page tree (`in_tree`). A row lives only in its
+//      collections; a page keeps its place in the tree with or without them.
 //   2. `/wp/v2/<rest_base>/<id>` returns the record (slug, parent, meta).
 
 // Pulls the trailing `<digits>`, optionally preceded by `-`, out of a URI.
@@ -35,6 +35,7 @@ export function useResolveDocument( uri ) {
 	const [ state, setState ] = useState( {
 		entity: null,
 		traitIds: [],
+		inTree: true,
 		isResolving: true,
 		notFound: false,
 		id,
@@ -72,6 +73,7 @@ export function useResolveDocument( uri ) {
 			setState( {
 				entity: null,
 				traitIds: [],
+				inTree: true,
 				isResolving: false,
 				notFound: Boolean( uri ),
 				id: null,
@@ -93,6 +95,7 @@ export function useResolveDocument( uri ) {
 					: {
 							entity: null,
 							traitIds: [],
+							inTree: true,
 							isResolving: false,
 							notFound: true,
 							id,
@@ -105,6 +108,7 @@ export function useResolveDocument( uri ) {
 				: {
 						entity: null,
 						traitIds: [],
+						inTree: true,
 						isResolving: true,
 						notFound: false,
 						id,
@@ -122,6 +126,7 @@ export function useResolveDocument( uri ) {
 					return;
 				}
 				const traitIds = normalizeTraitIds( locator?.trait_ids );
+				const inTree = locator?.in_tree !== false;
 				try {
 					const entity = await apiFetch( {
 						path: `/wp/v2/${ restBase }/${ id }?context=edit&_fields=id,slug,parent,type,created_at,created_by,modified_at,modified_by,cortext_hydrated_meta`,
@@ -130,6 +135,7 @@ export function useResolveDocument( uri ) {
 						setState( {
 							entity,
 							traitIds,
+							inTree,
 							isResolving: false,
 							notFound: false,
 							id,

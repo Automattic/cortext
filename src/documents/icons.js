@@ -1,7 +1,7 @@
 import { Icon, customPostType } from '@wordpress/icons';
 
 import DocumentIcon from '../components/DocumentIcon';
-import { definesTrait, hasTrait } from './capabilities';
+import { definesTrait, isInTree } from './capabilities';
 
 // A collection with no custom icon shows the collection glyph, rendered through
 // DocumentIcon (as a named glyph) so it inherits the same 1.4x glyph scale and
@@ -30,7 +30,7 @@ export function iconForRecord( record, size = 16 ) {
 	if ( ! iconMeta && definesTrait( record ) ) {
 		return <DocumentIcon icon={ COLLECTION_ICON } size={ size } />;
 	}
-	if ( ! hasTrait( record ) ) {
+	if ( isInTree( record ) ) {
 		return <DocumentIcon icon={ iconMeta } size={ size } />;
 	}
 	return <Icon icon={ customPostType } size={ size } />;
@@ -52,7 +52,7 @@ export function listIconForRecord( record, size = 16 ) {
 	if ( definesTrait( record ) ) {
 		return <DocumentIcon icon={ COLLECTION_ICON } size={ size } />;
 	}
-	if ( hasTrait( record ) ) {
+	if ( ! isInTree( record ) ) {
 		return <DocumentIcon icon={ ROW_ICON } size={ size } />;
 	}
 	return <DocumentIcon icon="" size={ size } />;

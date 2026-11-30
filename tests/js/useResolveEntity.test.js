@@ -74,6 +74,7 @@ describe( 'useResolveDocument', () => {
 		expect( result.current ).toEqual( {
 			entity: null,
 			traitIds: [],
+			inTree: true,
 			isResolving: false,
 			notFound: false,
 			id: null,
@@ -91,11 +92,39 @@ describe( 'useResolveDocument', () => {
 		expect( result.current ).toEqual( {
 			entity: null,
 			traitIds: [],
+			inTree: true,
 			isResolving: false,
 			notFound: true,
 			id: null,
 		} );
 		expect( apiFetch ).not.toHaveBeenCalled();
+	} );
+
+	it( 'reports a row as outside the page tree', async () => {
+		apiFetch
+			.mockResolvedValueOnce( {
+				id: 43,
+				type: 'crtxt_document',
+				rest_base: 'crtxt_documents',
+				slug: 'dune',
+				trait_ids: [ 12 ],
+				in_tree: false,
+			} )
+			.mockResolvedValueOnce( {
+				id: 43,
+				slug: 'dune',
+				parent: 0,
+				type: 'crtxt_document',
+			} );
+
+		const { result } = renderHook( () => useResolveDocument( 'dune-43' ) );
+
+		await waitFor( () =>
+			expect( result.current.isResolving ).toBe( false )
+		);
+
+		expect( result.current.traitIds ).toEqual( [ 12 ] );
+		expect( result.current.inTree ).toBe( false );
 	} );
 
 	it( 'discovers rest_base via locator and fetches the record', async () => {
@@ -137,6 +166,7 @@ describe( 'useResolveDocument', () => {
 				type: 'crtxt_document',
 			},
 			traitIds: [],
+			inTree: true,
 			isResolving: false,
 			notFound: false,
 			id: 42,

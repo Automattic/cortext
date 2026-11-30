@@ -27,7 +27,13 @@ import useBreadcrumbSegments from '../../../src/hooks/useBreadcrumbSegments';
 
 const page = { id: 4, parent: 0, title: { raw: 'Workspace' } };
 const collection = { id: 10, parent: 4, title: { raw: 'Invoices' } };
-const row = { id: 50, parent: 0, crtxt_trait: [ 7 ], title: { raw: 'INV-1' } };
+const row = {
+	id: 50,
+	parent: 0,
+	crtxt_trait: [ 7 ],
+	cortext_in_tree: false,
+	title: { raw: 'INV-1' },
+};
 const term = { id: 7, slug: '10' };
 
 const projects = { id: 1, parent: 0, title: { raw: 'Projects' } };
@@ -129,6 +135,7 @@ describe( 'useBreadcrumbSegments', () => {
 				id: 100,
 				title: { raw: 'Ada' },
 				crtxt_trait: [ 11 ],
+				cortext_in_tree: false,
 				parent: 0,
 			} );
 
@@ -149,6 +156,7 @@ describe( 'useBreadcrumbSegments', () => {
 				id: 100,
 				title: { raw: 'Ada' },
 				crtxt_trait: [ 99, 22 ],
+				cortext_in_tree: false,
 				parent: 0,
 			} );
 
@@ -172,6 +180,7 @@ describe( 'useBreadcrumbSegments', () => {
 				id: 100,
 				title: { raw: 'Ada' },
 				crtxt_trait: [ 33, 22 ],
+				cortext_in_tree: false,
 				parent: 0,
 			} );
 
@@ -195,6 +204,7 @@ describe( 'useBreadcrumbSegments', () => {
 				id: 100,
 				title: { raw: 'Ada' },
 				crtxt_trait: [ 55, 11, 22 ],
+				cortext_in_tree: false,
 				parent: 0,
 			} );
 
@@ -218,6 +228,7 @@ describe( 'useBreadcrumbSegments', () => {
 				id: 100,
 				title: { raw: 'Ada' },
 				crtxt_trait: [ 33 ],
+				cortext_in_tree: false,
 				parent: 0,
 			} );
 
@@ -232,6 +243,7 @@ describe( 'useBreadcrumbSegments', () => {
 			id: 100,
 			title: { raw: 'Ada' },
 			crtxt_trait: [ 11, 22 ],
+			cortext_in_tree: false,
 			parent: 0,
 		};
 
@@ -283,6 +295,38 @@ describe( 'useBreadcrumbSegments', () => {
 				collection: 1,
 				collectionRow: 100,
 			} );
+		} );
+
+		it( 'climbs a tree page with traits through its parent pages, with no collection menu', () => {
+			lists.pages = [ page ];
+			const result = render( {
+				id: 101,
+				title: { raw: 'Reading list' },
+				crtxt_trait: [ 11, 22 ],
+				cortext_in_tree: true,
+				parent: 4,
+			} );
+
+			expect( labelsOf( result.segments ) ).toEqual( [
+				'Workspace',
+				'Reading list',
+			] );
+			expect( result.collections ).toEqual( [] );
+		} );
+
+		it( 'keeps the parent pages of a tree page with a single trait', () => {
+			const result = render( {
+				id: 102,
+				title: { raw: 'Reading list' },
+				crtxt_trait: [ 11 ],
+				cortext_in_tree: true,
+				parent: 4,
+			} );
+
+			expect( labelsOf( result.segments ) ).toEqual( [
+				'Workspace',
+				'Reading list',
+			] );
 		} );
 
 		it( 'returns no segments or collections without a document', () => {

@@ -82,6 +82,10 @@ jest.mock( '../../../src/hooks/backlinksInvalidation', () => ( {
 } ) );
 jest.mock( '../../../src/documents/capabilities', () => ( {
 	definesTrait: jest.fn(),
+	hasTrait: jest.requireActual( '../../../src/documents/capabilities' )
+		.hasTrait,
+	isInTree: jest.requireActual( '../../../src/documents/capabilities' )
+		.isInTree,
 } ) );
 jest.mock( '../../../src/components/page-queries', () => ( {
 	POST_TYPE: 'crtxt_document',
