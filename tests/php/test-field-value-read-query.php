@@ -262,6 +262,22 @@ final class Test_Field_Value_Read_Query extends BaseTestCase {
 		$this->assertSame( array( 'Cafe', 191 ), $predicate['args'] );
 	}
 
+	public function test_datetime_filters_use_the_site_clock(): void {
+		update_option( 'timezone_string', 'Europe/Madrid' );
+		$query  = new FieldValueReadQuery();
+		$method = new \ReflectionMethod( $query, 'date_filter_predicate' );
+		$method->setAccessible( true );
+
+		$datetime_on = $method->invoke( $query, 'datetime', 'on', '2026-06-02' );
+		$date_on     = $method->invoke( $query, 'date', 'on', '2026-06-02' );
+		$after       = $method->invoke( $query, 'datetime', 'after', '2026-06-02T11:00:00' );
+		delete_option( 'timezone_string' );
+
+		$this->assertSame( array( '2026-06-01 22:00:00', '2026-06-02 22:00:00' ), $datetime_on['args'] );
+		$this->assertSame( array( '2026-06-02 00:00:00', '2026-06-03 00:00:00' ), $date_on['args'] );
+		$this->assertSame( array( '2026-06-02 09:00:00' ), $after['args'] );
+	}
+
 	public function test_title_only_queries_stay_on_postmeta_path_but_can_combine_with_indexed_sort(): void {
 		$query  = new FieldValueReadQuery();
 		$schema = $this->field_schema();

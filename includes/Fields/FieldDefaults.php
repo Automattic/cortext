@@ -11,6 +11,7 @@ namespace Cortext\Fields;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\FieldValues\DateTimeValue;
 use Cortext\FieldValues\FieldValueStore;
 use Cortext\Relations;
 
@@ -119,14 +120,10 @@ final class FieldDefaults {
 					: null;
 
 			case 'datetime':
-				$value = trim( sanitize_text_field( (string) $value ) );
-				if ( '' === $value ) {
-					return null;
-				}
-				$timestamp = strtotime( $value );
-				return false === $timestamp ? null : array(
+				$value = DateTimeValue::normalize( sanitize_text_field( (string) $value ) );
+				return null === $value ? null : array(
 					'mode'  => 'value',
-					'value' => gmdate( DATE_RFC3339, $timestamp ),
+					'value' => $value,
 				);
 
 			case 'checkbox':

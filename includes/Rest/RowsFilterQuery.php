@@ -12,6 +12,7 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\FieldValues\DateTimeValue;
 use WP_Error;
 
 final class RowsFilterQuery {
@@ -566,6 +567,17 @@ final class RowsFilterQuery {
 			}
 			return $this->meta_clause( $key, 'BETWEEN', $range );
 		}
+		if ( ( 'on' === $operator || 'is' === $operator ) && 'datetime' === $type ) {
+			$bounds = $this->site_day_bounds( $value, $operator );
+			if ( is_wp_error( $bounds ) ) {
+				return $bounds;
+			}
+			return array(
+				'relation' => 'AND',
+				$this->meta_clause( $key, '>=', $bounds[0] ),
+				$this->meta_clause( $key, '<', $bounds[1] ),
+			);
+		}
 		if ( 'on' === $operator || 'is' === $operator ) {
 			$day = $this->date_day_value( $value, $operator );
 			if ( is_wp_error( $day ) ) {
@@ -868,11 +880,27 @@ final class RowsFilterQuery {
 		if ( is_wp_error( $text ) ) {
 			return $text;
 		}
-		$timestamp = strtotime( $text );
-		if ( false === $timestamp ) {
+		return DateTimeValue::normalize( $text ) ?? $this->invalid_filter( __( 'Datetime filter value must be parseable.', 'cortext' ) );
+	}
+
+	/**
+	 * Returns the stored values where the site's day of a datetime filter
+	 * value starts and the next day starts.
+	 *
+	 * @param mixed  $value    Filter value.
+	 * @param string $operator Filter operator.
+	 * @return array{0:string,1:string}|WP_Error
+	 */
+	private function site_day_bounds( mixed $value, string $operator ): array|WP_Error {
+		$text = $this->string_value( $value, $operator );
+		if ( is_wp_error( $text ) ) {
+			return $text;
+		}
+		$bounds = DateTimeValue::site_day_bounds( $text );
+		if ( null === $bounds ) {
 			return $this->invalid_filter( __( 'Datetime filter value must be parseable.', 'cortext' ) );
 		}
-		return gmdate( DATE_RFC3339, $timestamp );
+		return array( $bounds[0]->format( DATE_RFC3339 ), $bounds[1]->format( DATE_RFC3339 ) );
 	}
 
 	private function invalid_filter( string $message ): WP_Error {

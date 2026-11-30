@@ -1369,13 +1369,11 @@ final class FieldValueIndex {
 			return null;
 		}
 
-		$timestamp = strtotime( $text );
-		if ( false === $timestamp ) {
-			return null;
+		if ( 'datetime' === $field_type ) {
+			return DateTimeValue::moment( $text )?->format( 'Y-m-d H:i:s' );
 		}
 
-		return 'date' === $field_type
-			? gmdate( 'Y-m-d 00:00:00', $timestamp )
-			: gmdate( 'Y-m-d H:i:s', $timestamp );
+		$timestamp = strtotime( $text );
+		return false === $timestamp ? null : gmdate( 'Y-m-d 00:00:00', $timestamp );
 	}
 }

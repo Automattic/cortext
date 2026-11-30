@@ -10,7 +10,7 @@ import {
 	__experimentalNumberControl as NumberControl,
 	TextControl,
 } from '@wordpress/components';
-import { getSettings } from '@wordpress/date';
+import { getDate, getSettings } from '@wordpress/date';
 import {
 	createContext,
 	useContext,
@@ -70,6 +70,7 @@ export const RowMutationContext = createContext( {
 
 const TEXT_INPUT_TYPES = new Set( [ 'text', 'email', 'url', 'number' ] );
 const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const HOUR_IN_MS = 60 * 60 * 1000;
 const DATE_PREFIX_PATTERN = /^(\d{4}-\d{2}-\d{2})(?:T|$)/;
 
 export function dateOnlyValue( value ) {
@@ -188,15 +189,26 @@ export function formatDateValue( value, type, format ) {
 		}
 	}
 
-	const date = new Date( value );
-	if ( Number.isNaN( date.getTime() ) ) {
+	// Datetimes are moments shown on the site's clock, like WordPress
+	// post dates. `getDate` reads text without an offset in the site's
+	// time zone.
+	const moment = getDate( String( value ) );
+	if ( Number.isNaN( moment.getTime() ) ) {
 		return String( value );
 	}
 
+	// Sites set to a plain UTC offset have no zone name. Shift the moment
+	// by the offset and format it as UTC, since not every browser accepts
+	// an offset as an `Intl` time zone.
+	const { timezone } = getSettings();
+	const date = timezone.string
+		? moment
+		: new Date( moment.getTime() + ( timezone.offset * HOUR_IN_MS || 0 ) );
 	const options = {
 		year: 'numeric',
 		month: '2-digit',
 		day: '2-digit',
+		timeZone: timezone.string || 'UTC',
 	};
 	if ( showTime ) {
 		options.hour = '2-digit';

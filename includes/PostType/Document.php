@@ -22,6 +22,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\FieldValues\DateTimeValue;
 use Cortext\FieldValues\FieldValueIndex;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Relations;
@@ -641,7 +642,9 @@ final class Document {
 				'single'       => ! $is_multi,
 				'show_in_rest' => 'formula' !== $type,
 			);
-			if ( 'string' === $wp_meta ) {
+			if ( 'datetime' === $type ) {
+				$config['sanitize_callback'] = static fn( mixed $value ): string => DateTimeValue::normalize( (string) $value ) ?? sanitize_text_field( (string) $value );
+			} elseif ( 'string' === $wp_meta ) {
 				$config['sanitize_callback'] = 'sanitize_text_field';
 			}
 			register_post_meta( self::POST_TYPE, 'field-' . (int) $field_id, $config );

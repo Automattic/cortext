@@ -81,6 +81,36 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		}
 	}
 
+	public function test_datetime_filters_use_the_site_clock(): void {
+		update_option( 'timezone_string', 'Europe/Madrid' );
+		$collection_id = $this->create_collection_with_slug( 'Clock', 'rows-clock' );
+		$datetime_key  = 'field-' . $this->create_collection_field( $collection_id, 'Due', 'datetime' );
+		$date_key      = 'field-' . $this->create_collection_field( $collection_id, 'Day', 'date' );
+		$query         = new RowsFilterQuery();
+		$field_schema  = $query->field_schema_for( $collection_id );
+		$compile       = static fn( string $key, string $operator, string $value ) => $query->compile_filters(
+			array(
+				array(
+					'field'    => $key,
+					'operator' => $operator,
+					'value'    => $value,
+				),
+			),
+			$field_schema,
+			$collection_id
+		);
+
+		$datetime_on = $compile( $datetime_key, 'on', '2026-06-02' );
+		$date_on     = $compile( $date_key, 'on', '2026-06-02' );
+		$after       = $compile( $datetime_key, 'after', '2026-06-02T11:00:00' );
+		delete_option( 'timezone_string' );
+
+		$this->assertStringContainsString( "'2026-06-01T22:00:00+00:00'", $datetime_on['where'] );
+		$this->assertStringContainsString( "'2026-06-02T22:00:00+00:00'", $datetime_on['where'] );
+		$this->assertStringContainsString( "meta_value = '2026-06-02'", $date_on['where'] );
+		$this->assertStringContainsString( "'2026-06-02T09:00:00+00:00'", $after['where'] );
+	}
+
 	public function test_rejects_unsupported_filter_operator(): void {
 		$collection_id = $this->create_collection_with_slug( 'Bad op', 'rows-bad-op' );
 		$field_id      = $this->create_collection_field( $collection_id, 'Number', 'number' );

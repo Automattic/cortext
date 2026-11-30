@@ -59,6 +59,18 @@ final class Test_Field_Value_Index extends BaseTestCase {
 		$this->assertSame( 220, $text[0]['value_text_length'] );
 	}
 
+	public function test_indexes_datetimes_as_utc_moments(): void {
+		update_option( 'timezone_string', 'Europe/Madrid' );
+		$index = new FieldValueIndex();
+
+		$site_time = $index->normalized_value_rows( 10, 'datetime', '2026-06-02T11:00:00' );
+		$moment    = $index->normalized_value_rows( 11, 'datetime', '2026-06-02T09:00:00+00:00' );
+		delete_option( 'timezone_string' );
+
+		$this->assertSame( '2026-06-02 09:00:00', $site_time[0]['value_date'] );
+		$this->assertSame( '2026-06-02 09:00:00', $moment[0]['value_date'] );
+	}
+
 	public function test_formula_values_are_indexed_by_result_type(): void {
 		$index = new FieldValueIndex();
 
