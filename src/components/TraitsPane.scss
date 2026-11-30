@@ -5,15 +5,36 @@
 
 	@include list-pane.pane;
 
+	// Counts, overlaps and pages open what they name, so they read as text
+	// until hovered, like the title.
+	&__link.components-button {
+		height: auto;
+		min-height: 0;
+		padding: 0;
+		gap: $grid-unit-05;
+		color: inherit;
+		font-weight: inherit;
+
+		&:hover,
+		&:focus-visible {
+			color: var(--wp-components-color-accent);
+			text-decoration: underline;
+		}
+	}
+
+	&__muted {
+		color: var(--cortext-list-pane-text-muted);
+	}
+
 	&__shared {
 		display: inline-flex;
 		flex-wrap: wrap;
+		align-items: center;
 		gap: $grid-unit-05 $grid-unit-15;
 	}
 
-	&__shared-item {
-		display: inline-flex;
-		align-items: center;
-		gap: $grid-unit-05;
+	&__path {
+		display: inline;
+		color: var(--cortext-list-pane-text-muted);
 	}
 }

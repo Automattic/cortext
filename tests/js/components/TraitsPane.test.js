@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 jest.mock( '@wordpress/i18n', () => ( {
 	__: ( value ) => value,
@@ -81,6 +81,7 @@ jest.mock( '../../../src/components/DocumentIcon', () => ( {
 } ) );
 
 import apiFetch from '@wordpress/api-fetch';
+import { DataViews } from '@wordpress/dataviews/wp';
 import { useNavigate } from '@tanstack/react-router';
 
 import TraitsPane from '../../../src/components/TraitsPane';
@@ -94,8 +95,15 @@ const TRAITS = [
 		path: 'tasks-12',
 		documents: 123,
 		properties: 8,
-		shared: [ { id: 11, documents: 18 } ],
-		ancestors: [ 'Work', 'Projects board' ],
+		shared: [
+			{ id: 11, documents: 18 },
+			{ id: 13, documents: 6 },
+			{ id: 14, documents: 2 },
+		],
+		ancestors: [
+			{ id: 3, title: 'Work', path: 'work-3' },
+			{ id: 5, title: 'Projects board', path: 'projects-board-5' },
+		],
 	},
 	{
 		id: 11,
@@ -105,6 +113,24 @@ const TRAITS = [
 		documents: 45,
 		properties: 6,
 		shared: [ { id: 12, documents: 18 } ],
+		ancestors: [ { id: 3, title: 'Work', path: 'work-3' } ],
+	},
+	{
+		id: 13,
+		title: 'Bugs',
+		path: 'bugs-13',
+		documents: 6,
+		properties: 0,
+		shared: [ { id: 12, documents: 6 } ],
+		ancestors: [],
+	},
+	{
+		id: 14,
+		title: 'Ideas',
+		path: 'ideas-14',
+		documents: 2,
+		properties: 0,
+		shared: [ { id: 12, documents: 2 } ],
 		ancestors: [],
 	},
 ];
@@ -147,18 +173,88 @@ describe( 'TraitsPane', () => {
 		);
 	} );
 
-	it( 'names the traits it shares documents with', async () => {
+	it( 'shows the two biggest overlaps and counts the rest', async () => {
 		await renderPane();
 
 		const shared = screen.getByTestId( '12-shared' );
 		expect( shared ).toHaveTextContent( 'Projects' );
-		expect( shared ).toHaveTextContent( '18' );
+		expect( shared ).toHaveTextContent( 'Bugs' );
+		expect( shared ).not.toHaveTextContent( 'Ideas' );
+		expect( shared ).toHaveTextContent( '+%d more' );
+	} );
+
+	it.each( [
+		[ 'the document count', '12-documents', '123', 'tasks-12' ],
+		[ 'an overlapping trait', '12-shared', 'Projects', 'projects-11' ],
+		[
+			'a page above it',
+			'12-ancestors',
+			'Projects board',
+			'projects-board-5',
+		],
+	] )( 'opens what %s names', async ( _, cell, text, path ) => {
+		await renderPane();
+
+		fireEvent.click(
+			within( screen.getByTestId( cell ) ).getByRole( 'button', {
+				name: new RegExp( text ),
+			} )
+		);
+
+		expect( navigate ).toHaveBeenCalledWith( {
+			to: '/$',
+			params: { _splat: path },
+		} );
+	} );
+
+	it( 'sorts Lives in by the path of titles, from the ids DataViews passes', async () => {
+		await renderPane();
+
+		const { fields } = DataViews.mock.calls.at( -1 )[ 0 ];
+		const byId = Object.fromEntries(
+			fields.map( ( field ) => [ field.id, field ] )
+		);
+		// "Work" before "Work/Projects board".
+		expect( byId.ancestors.sort( [ '3' ], [ '3', '5' ], 'asc' ) ).toBe(
+			-1
+		);
+		expect( byId.ancestors.sort( [ '3' ], [ '3', '5' ], 'desc' ) ).toBe(
+			1
+		);
+		expect( byId.ancestors.sort( [], [ '3' ], 'asc' ) ).toBe( -1 );
+		expect( byId.shared.enableSorting ).toBe( false );
+	} );
+
+	it( 'offers every trait and every page as filter options', async () => {
+		await renderPane();
+
+		const { fields } = DataViews.mock.calls.at( -1 )[ 0 ];
+		const byId = Object.fromEntries(
+			fields.map( ( field ) => [ field.id, field ] )
+		);
+		expect( byId.shared.elements.map( ( e ) => e.label ) ).toEqual( [
+			'Tasks',
+			'Projects',
+			'Bugs',
+			'Ideas',
+		] );
+		expect( byId.ancestors.elements ).toEqual( [
+			{ value: '3', label: 'Work' },
+			{ value: '5', label: 'Projects board' },
+		] );
+		expect(
+			byId.ancestors.getValue( {
+				item: { ancestors: TRAITS[ 0 ].ancestors },
+			} )
+		).toEqual( [ '3', '5' ] );
 	} );
 
 	it( 'opens the collection when a trait is clicked', async () => {
 		await renderPane();
 
-		fireEvent.click( screen.getByRole( 'button', { name: /Tasks/ } ) );
+		fireEvent.click(
+			within( screen.getByTestId( '12-title' ) ).getByRole( 'button' )
+		);
 
 		expect( navigate ).toHaveBeenCalledWith( {
 			to: '/$',

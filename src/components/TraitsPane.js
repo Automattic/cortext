@@ -56,6 +56,9 @@ function traitIcon( trait ) {
 	} );
 }
 
+// How many overlapping traits a row shows; the rest are counted.
+const SHARED_SHOWN = 2;
+
 function buildItems( traits ) {
 	const byId = new Map( traits.map( ( trait ) => [ trait.id, trait ] ) );
 	return traits.map( ( trait ) => ( {
@@ -65,25 +68,63 @@ function buildItems( traits ) {
 			...entry,
 			title: byId.get( entry.id ).title,
 			icon: byId.get( entry.id ).icon,
+			path: byId.get( entry.id ).path,
 		} ) ),
+		ancestors: trait.ancestors ?? [],
 	} ) );
 }
 
+// Filter options for the two list columns: every listed trait, and every page
+// that holds a collection.
+function filterElements( items ) {
+	const pages = new Map();
+	items.forEach( ( item ) =>
+		item.ancestors.forEach( ( page ) => pages.set( page.id, page.title ) )
+	);
+	return {
+		traits: items.map( ( item ) => ( {
+			value: `${ item.id }`,
+			label: item.title,
+		} ) ),
+		pages: [ ...pages ].map( ( [ id, title ] ) => ( {
+			value: `${ id }`,
+			label: title,
+		} ) ),
+		pageTitles: new Map(
+			[ ...pages ].map( ( [ id, title ] ) => [ `${ id }`, title ] )
+		),
+	};
+}
+
+function pathOf( pageIds, pageTitles ) {
+	return pageIds.map( ( id ) => pageTitles.get( id ) ).join( '/' );
+}
+
+const LIST_FILTER = {
+	operators: [ 'isAny', 'isAll', 'isNone' ],
+};
+
+function compare( a, b, direction ) {
+	const order = a < b ? -1 : Number( a > b );
+	return direction === 'asc' ? order : -order;
+}
+
 // Every trait in the workspace, with how many documents carry it. Opening one
-// goes to its collection.
+// goes to its collection; the counts, overlaps and pages link too.
 export default function TraitsPane( { isActive } ) {
 	const [ view, setView ] = useState( DEFAULT_VIEW );
 	const navigate = useNavigate();
 	const { traits, hasResolved, error } = useTraits( { enabled: isActive } );
 
-	const openTrait = useCallback(
-		( item ) => {
-			navigate( { to: '/$', params: { _splat: item.path } } );
+	const openPath = useCallback(
+		( path ) => {
+			navigate( { to: '/$', params: { _splat: path } } );
 		},
 		[ navigate ]
 	);
 
 	const items = useMemo( () => buildItems( traits ), [ traits ] );
+	const elements = useMemo( () => filterElements( items ), [ items ] );
 
 	const fields = useMemo(
 		() => [
@@ -96,7 +137,7 @@ export default function TraitsPane( { isActive } ) {
 				render: ( { item } ) => (
 					<Button
 						className="cortext-traits-pane__title"
-						onClick={ () => openTrait( item ) }
+						onClick={ () => openPath( item.path ) }
 					>
 						<span
 							className="cortext-traits-pane__title-icon"
@@ -116,6 +157,25 @@ export default function TraitsPane( { isActive } ) {
 				type: 'integer',
 				enableHiding: false,
 				getValue: ( { item } ) => item.documents,
+				render: ( { item } ) => (
+					<Button
+						className="cortext-traits-pane__link"
+						label={ sprintf(
+							/* translators: 1: number of documents, 2: trait name. */
+							_n(
+								'%1$d document in %2$s',
+								'%1$d documents in %2$s',
+								item.documents,
+								'cortext'
+							),
+							item.documents,
+							item.title
+						) }
+						onClick={ () => openPath( item.path ) }
+					>
+						{ item.documents }
+					</Button>
+				),
 			},
 			{
 				id: 'properties',
@@ -125,39 +185,55 @@ export default function TraitsPane( { isActive } ) {
 			},
 			{
 				id: 'shared',
-				label: __( 'Most shared with', 'cortext' ),
-				enableSorting: false,
+				label: __( 'Also in', 'cortext' ),
+				type: 'array',
+				elements: elements.traits,
+				filterBy: LIST_FILTER,
 				getValue: ( { item } ) =>
-					item.shared.map( ( entry ) => entry.title ).join( ', ' ),
+					item.shared.map( ( entry ) => `${ entry.id }` ),
+				// The ids it filters on say nothing about how big each overlap
+				// is, so there's no order worth offering.
+				enableSorting: false,
 				render: ( { item } ) => {
 					if ( ! item.shared.length ) {
 						return null;
 					}
+					const hidden = item.shared.length - SHARED_SHOWN;
 					return (
 						<span className="cortext-traits-pane__shared">
-							{ item.shared.map( ( entry ) => (
-								<span
-									key={ entry.id }
-									className="cortext-traits-pane__shared-item"
-									title={ sprintf(
-										/* translators: 1: number of documents, 2: trait name. */
-										_n(
-											'%1$d document also carries %2$s',
-											'%1$d documents also carry %2$s',
+							{ item.shared
+								.slice( 0, SHARED_SHOWN )
+								.map( ( entry ) => (
+									<Button
+										key={ entry.id }
+										className="cortext-traits-pane__link"
+										label={ sprintf(
+											/* translators: 1: number of documents, 2: trait name. */
+											_n(
+												'%1$d document also carries %2$s',
+												'%1$d documents also carry %2$s',
+												entry.documents,
+												'cortext'
+											),
 											entry.documents,
-											'cortext'
-										),
-										entry.documents,
-										entry.title
+											entry.title
+										) }
+										showTooltip
+										onClick={ () => openPath( entry.path ) }
+									>
+										{ traitIcon( entry ) }
+										<span>{ entry.title }</span>
+									</Button>
+								) ) }
+							{ hidden > 0 && (
+								<span className="cortext-traits-pane__muted">
+									{ sprintf(
+										/* translators: %d: number of other traits. */
+										__( '+%d more', 'cortext' ),
+										hidden
 									) }
-								>
-									{ traitIcon( entry ) }
-									<span>{ entry.title }</span>
-									<Text variant="muted">
-										{ entry.documents }
-									</Text>
 								</span>
-							) ) }
+							) }
 						</span>
 					);
 				},
@@ -165,16 +241,44 @@ export default function TraitsPane( { isActive } ) {
 			{
 				id: 'ancestors',
 				label: __( 'Lives in', 'cortext' ),
-				getValue: ( { item } ) => item.ancestors.join( ' › ' ),
-				render: ( { item } ) =>
-					item.ancestors.length ? (
-						<Text variant="muted">
-							{ item.ancestors.join( ' › ' ) }
-						</Text>
-					) : null,
+				type: 'array',
+				elements: elements.pages,
+				filterBy: LIST_FILTER,
+				getValue: ( { item } ) =>
+					item.ancestors.map( ( page ) => `${ page.id }` ),
+				// DataViews sorts on the ids `getValue` returns, so turn them back
+				// into the path of titles.
+				sort: ( a, b, direction ) =>
+					compare(
+						pathOf( a, elements.pageTitles ),
+						pathOf( b, elements.pageTitles ),
+						direction
+					),
+				render: ( { item } ) => (
+					<span className="cortext-traits-pane__path">
+						{ item.ancestors.map( ( page, index ) => (
+							<span key={ page.id }>
+								{ index > 0 && (
+									<span
+										className="cortext-traits-pane__muted"
+										aria-hidden="true"
+									>
+										{ ' › ' }
+									</span>
+								) }
+								<Button
+									className="cortext-traits-pane__link"
+									onClick={ () => openPath( page.path ) }
+								>
+									{ page.title }
+								</Button>
+							</span>
+						) ) }
+					</span>
+				),
 			},
 		],
-		[ openTrait ]
+		[ elements, openPath ]
 	);
 
 	const isAwaitingFirstLoad = ! hasResolved;

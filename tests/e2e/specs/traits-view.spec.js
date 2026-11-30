@@ -93,14 +93,19 @@ test.describe( 'Traits view', () => {
 
 		const pane = page.locator( '.cortext-traits-pane' );
 		const tasksRow = pane.getByRole( 'row' ).filter( {
-			has: page.getByRole( 'button', { name: TASKS_TITLE } ),
+			has: page.getByRole( 'button', { name: TASKS_TITLE, exact: true } ),
 		} );
 		await expect(
-			tasksRow.getByRole( 'cell', { name: '2', exact: true } )
+			tasksRow.getByRole( 'button', {
+				name: `2 documents in ${ TASKS_TITLE }`,
+				exact: true,
+			} )
 		).toBeVisible();
 		await expect( tasksRow ).toContainText( PROJECTS_TITLE );
 
-		await tasksRow.getByRole( 'button', { name: TASKS_TITLE } ).click();
+		await tasksRow
+			.getByRole( 'button', { name: TASKS_TITLE, exact: true } )
+			.click();
 
 		await expect( page ).toHaveURL(
 			new RegExp( `p=%2F[^&]*-${ tasks.id }` )

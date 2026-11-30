@@ -20,8 +20,8 @@ use WP_REST_Response;
 
 /**
  * Backs the Traits view. Each trait is a live collection the user can read,
- * with its document count, its number of properties, the traits it shares
- * the most documents with, and the titles of the pages above it.
+ * with its document count, its number of properties, every trait it shares
+ * documents with (most shared first), and the pages above it.
  *
  * Counts come from the documents' term relationships rather than the term
  * `count` column, because core only counts published posts and rows are
@@ -30,9 +30,6 @@ use WP_REST_Response;
 final class TraitsController {
 
 	private const NAMESPACE = 'cortext/v1';
-
-	// How many overlapping traits each entry lists.
-	private const SHARED_LIMIT = 2;
 
 	private Documents $documents;
 
@@ -302,9 +299,9 @@ final class TraitsController {
 	 */
 	private function format_trait( WP_Post $collection, int $documents, array $shared ): array {
 		arsort( $shared );
-		$top = array();
-		foreach ( array_slice( $shared, 0, self::SHARED_LIMIT, true ) as $other_id => $count ) {
-			$top[] = array(
+		$overlaps = array();
+		foreach ( $shared as $other_id => $count ) {
+			$overlaps[] = array(
 				'id'        => (int) $other_id,
 				'documents' => (int) $count,
 			);
@@ -313,27 +310,28 @@ final class TraitsController {
 		return $this->documents->format_collection_summary( $collection ) + array(
 			'documents'  => $documents,
 			'properties' => count( Document::collection_field_ids( (int) $collection->ID ) ),
-			'shared'     => $top,
-			'ancestors'  => $this->ancestor_titles( $collection ),
+			'shared'     => $overlaps,
+			'ancestors'  => $this->ancestors( $collection ),
 		);
 	}
 
 	/**
-	 * Titles of the pages above the collection, outermost first. Pages the
-	 * user can't read are left out, as backlinks and memberships do.
+	 * The pages above the collection, outermost first, as `{id,title,path,icon}`
+	 * summaries so the view can link to them. Pages the user can't read are left
+	 * out, as backlinks and memberships do.
 	 *
 	 * @param WP_Post $collection Collection document.
-	 * @return string[]
+	 * @return array<int,array<string,mixed>>
 	 */
-	private function ancestor_titles( WP_Post $collection ): array {
-		$titles = array();
+	private function ancestors( WP_Post $collection ): array {
+		$ancestors = array();
 		foreach ( array_reverse( get_post_ancestors( $collection ) ) as $ancestor_id ) {
 			$ancestor = get_post( $ancestor_id );
 			if ( $ancestor instanceof WP_Post && current_user_can( 'read_post', $ancestor_id ) ) {
-				$titles[] = $this->documents->format_collection_summary( $ancestor )['title'];
+				$ancestors[] = $this->documents->format_collection_summary( $ancestor );
 			}
 		}
-		return $titles;
+		return $ancestors;
 	}
 
 	private static function is_wordbless_active(): bool {

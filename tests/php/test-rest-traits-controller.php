@@ -89,7 +89,7 @@ final class Test_Rest_Traits_Controller extends BaseTestCase {
 		$this->assertSame( array( $live ), $ids );
 	}
 
-	public function test_lists_the_traits_sharing_the_most_documents(): void {
+	public function test_lists_every_trait_it_shares_documents_with_most_first(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$tasks    = $this->create_collection( 'Tasks' );
 		$projects = $this->create_collection( 'Projects' );
@@ -115,6 +115,10 @@ final class Test_Rest_Traits_Controller extends BaseTestCase {
 					'id'        => $projects,
 					'documents' => 2,
 				),
+				array(
+					'id'        => $ideas,
+					'documents' => 2,
+				),
 			),
 			$trait['shared']
 		);
@@ -132,7 +136,9 @@ final class Test_Rest_Traits_Controller extends BaseTestCase {
 		$trait = $this->trait_by_id( $tasks );
 
 		$this->assertSame( 2, $trait['properties'] );
-		$this->assertSame( array( 'Work', 'Projects board' ), $trait['ancestors'] );
+		$this->assertSame( array( 'Work', 'Projects board' ), array_column( $trait['ancestors'], 'title' ) );
+		$this->assertSame( array( $work, $board ), array_column( $trait['ancestors'], 'id' ) );
+		$this->assertSame( "projects-board-{$board}", $trait['ancestors'][1]['path'] );
 		$this->assertSame( 0, $this->trait_by_id( $this->create_collection( 'Tag' ) )['properties'] );
 	}
 
