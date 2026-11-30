@@ -4449,6 +4449,18 @@ test.describe( 'Collection view block', () => {
 				)
 				.filter( { hasText: 'Tags' } );
 			await expect( tagsLabel ).toBeVisible();
+			// Who created and edited the row is behind a clock in the peek
+			// toolbar, not in the properties.
+			await expect(
+				page
+					.locator( '.cortext-row-detail__toolbar' )
+					.getByRole( 'button', { name: /^(Created|Edited) / } )
+			).toBeVisible();
+			await expect(
+				detailCanvas
+					.locator( '.cortext-row-detail__property-label' )
+					.filter( { hasText: /^(Created|Last edited)/ } )
+			).toHaveCount( 0 );
 			const tagsLabelButton = detailCanvas.getByRole( 'button', {
 				name: 'Configure Tags property',
 			} );

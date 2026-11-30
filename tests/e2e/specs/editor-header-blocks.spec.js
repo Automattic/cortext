@@ -566,6 +566,14 @@ test.describe( 'editor header blocks', () => {
 				`page=cortext&p=/${ createdPage.id }`
 			);
 			await waitForEditorPost( page, createdPage.id );
+			await page
+				.locator( '.cortext-document-actions' )
+				.getByRole( 'button', { name: /^(Created|Edited) / } )
+				.click();
+			await expect(
+				page.locator( '.cortext-document-edited__details' )
+			).toContainText( 'admin' );
+			await page.keyboard.press( 'Escape' );
 			await exerciseHeaderGuard( page );
 		} finally {
 			await deleteIfCreated(

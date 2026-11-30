@@ -21,6 +21,7 @@ import {
 } from '@wordpress/icons';
 
 import BacklinksToolbarButton from './BacklinksToolbarButton';
+import DocumentEditedInfo from './DocumentEditedInfo';
 import FrozenBadge from './FrozenBadge';
 
 import './RowDetailView.scss';
@@ -243,6 +244,10 @@ function DetailShell( {
 					) : null }
 					<BacklinksToolbarButton documentId={ documentId } />
 					<div className="cortext-row-detail__toolbar-group cortext-row-detail__toolbar-group--end">
+						<DocumentEditedInfo
+							postId={ documentId }
+							className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--icon"
+						/>
 						<FrozenBadge frozen={ frozen } showLabel />
 						<Button
 							className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--close"

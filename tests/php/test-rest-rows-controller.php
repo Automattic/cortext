@@ -803,6 +803,37 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertNotContains( '_thumbnail_id', $observed_keys );
 	}
 
+	public function test_wp_v2_record_says_who_created_and_edited_a_page(): void {
+		$author = $this->create_user( 'author' );
+		$editor = $this->create_user( 'editor' );
+		wp_set_current_user( $author );
+		$page_id = wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_title'  => 'Plain page',
+				'post_status' => 'publish',
+				'post_author' => $author,
+			)
+		);
+		update_post_meta( $page_id, DocumentLastEditor::META_KEY, $editor );
+
+		$record = $this->get_document_record( $page_id );
+
+		$this->assertSame( $author, $record['created_by_id'] );
+		$this->assertSame( get_userdata( $author )->display_name, $record['created_by'] );
+		$this->assertSame( $editor, $record['modified_by_id'] );
+		$this->assertSame( get_userdata( $editor )->display_name, $record['modified_by'] );
+		$this->assertNotSame( '', $record['created_at'] );
+		$this->assertNotSame( '', $record['modified_at'] );
+		$this->assertArrayNotHasKey( 'cover', $record );
+
+		$request  = new WP_REST_Request( 'GET', "/wp/v2/crtxt_documents/{$page_id}" );
+		$response = rest_do_request( $request );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertArrayNotHasKey( 'created_by', $response->get_data() );
+		$this->assertArrayNotHasKey( 'modified_at', $response->get_data() );
+	}
+
 	public function test_wp_v2_row_format_context_is_fresh_for_each_request(): void {
 		wp_set_current_user( $this->create_user( 'author' ) );
 		$fixture = $this->create_collection_fixture( 'wpv2-fresh-context', 'number' );
