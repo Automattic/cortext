@@ -1018,7 +1018,17 @@ final class Document {
 			// by id. An empty `post__in` in WP_Query matches everything, so
 			// stand in `array( 0 )` when there are no collections to force an
 			// empty result.
-			$ids              = TraitTaxonomy::all_trait_ids();
+			$ids = TraitTaxonomy::all_trait_ids();
+			// A search over collections looks at the title and the singular
+			// name. WP's search can't read meta, and by default it also reads
+			// the content, where every collection keeps the same block markup.
+			// So the match happens here, over the collection ids, and the
+			// search leaves the query.
+			$search = trim( (string) ( $args['s'] ?? '' ) );
+			if ( '' !== $search ) {
+				$ids = self::collections_matching_search( $ids, $search );
+				unset( $args['s'], $args['search_columns'] );
+			}
 			$args['post__in'] = array() === $ids ? array( 0 ) : $ids;
 		}
 		// `cortext_in_tree` only excludes rows. Screens that list pages on
@@ -1046,6 +1056,51 @@ final class Document {
 			unset( $args['order'] );
 		}
 		return $args;
+	}
+
+	/**
+	 * Keeps the collections whose title or singular name holds every word of
+	 * the search. Case and accents are ignored, as the database collation does
+	 * for a search on the title.
+	 *
+	 * @param int[]  $ids    Collection ids.
+	 * @param string $search Search text.
+	 * @return int[]
+	 */
+	private static function collections_matching_search( array $ids, string $search ): array {
+		$words = preg_split( '/\s+/', self::fold_for_search( $search ), -1, PREG_SPLIT_NO_EMPTY );
+		_prime_post_caches( $ids, false, true );
+
+		return array_values(
+			array_filter(
+				$ids,
+				static function ( int $id ) use ( $words ): bool {
+					$collection = get_post( $id );
+					if ( ! $collection instanceof WP_Post ) {
+						return false;
+					}
+					$names = self::fold_for_search(
+						$collection->post_title . ' ' . get_post_meta( $id, self::SINGULAR_NAME_META, true )
+					);
+					foreach ( $words as $word ) {
+						if ( ! str_contains( $names, $word ) ) {
+							return false;
+						}
+					}
+					return true;
+				}
+			)
+		);
+	}
+
+	/**
+	 * Lowercases text and strips its accents so two spellings of a word compare
+	 * equal.
+	 *
+	 * @param string $text Text to fold.
+	 */
+	private static function fold_for_search( string $text ): string {
+		return mb_strtolower( remove_accents( $text ) );
 	}
 
 	/**

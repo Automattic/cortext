@@ -1180,6 +1180,64 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertSame( array( 0 ), $args['post__in'] );
 	}
 
+	public function test_apply_trait_filters_searches_collections_by_title_or_singular_name(): void {
+		$people  = $this->create_collection( 'People' );
+		$authors = $this->create_collection( 'Authors' );
+		update_post_meta( $people, Document::SINGULAR_NAME_META, 'Person' );
+
+		$this->assertSame( array( $people ), $this->search_collections( 'person' ) );
+		$this->assertSame( array( $people ), $this->search_collections( 'Peop' ) );
+		$this->assertSame( array( $authors ), $this->search_collections( 'auth' ) );
+	}
+
+	public function test_apply_trait_filters_collection_search_ignores_case_and_accents(): void {
+		$songs = $this->create_collection( 'Canciones' );
+		update_post_meta( $songs, Document::SINGULAR_NAME_META, 'Canción' );
+
+		$this->assertSame( array( $songs ), $this->search_collections( 'CANCION' ) );
+	}
+
+	public function test_apply_trait_filters_collection_search_needs_every_word(): void {
+		$book_authors = $this->create_collection( 'Book authors' );
+		$this->create_collection( 'Authors' );
+
+		$this->assertSame( array( $book_authors ), $this->search_collections( 'authors  book' ) );
+	}
+
+	public function test_apply_trait_filters_collection_search_without_a_match_returns_nothing(): void {
+		$this->create_collection( 'Authors' );
+
+		$this->assertSame( array( 0 ), $this->search_collections( 'person' ) );
+	}
+
+	public function test_apply_trait_filters_takes_a_collection_search_out_of_the_query(): void {
+		$this->create_collection( 'Authors' );
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_collections', '1' );
+
+		$args = ( new Document() )->apply_trait_filters(
+			array(
+				's'              => 'auth',
+				'search_columns' => array( 'post_title' ),
+			),
+			$request
+		);
+
+		$this->assertArrayNotHasKey( 's', $args );
+		$this->assertArrayNotHasKey( 'search_columns', $args );
+	}
+
+	public function test_apply_trait_filters_leaves_other_searches_to_wordpress(): void {
+		$this->create_collection( 'Authors' );
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
+
+		$args = ( new Document() )->apply_trait_filters( array( 's' => 'auth' ), $request );
+
+		$this->assertSame( array( 's' => 'auth' ), $args );
+	}
+
 	public function test_apply_trait_filters_excludes_collections_for_no_collections(): void {
 		// `cortext_in_tree` only drops rows. A pages-only screen (the trash
 		// list, the published-documents screen) also drops collections, since a
@@ -1282,8 +1340,24 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		return (int) $id;
 	}
 
-	private function create_collection(): int {
-		$id       = $this->create_document( array( 'post_title' => 'Collection ' . wp_generate_uuid4() ) );
+	/**
+	 * Runs a collection search through the REST query filter and returns the
+	 * ids the query is limited to.
+	 *
+	 * @param string $search Search text.
+	 * @return int[]
+	 */
+	private function search_collections( string $search ): array {
+		$request = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_collections', '1' );
+
+		$args = ( new Document() )->apply_trait_filters( array( 's' => $search ), $request );
+
+		return $args['post__in'];
+	}
+
+	private function create_collection( string $title = '' ): int {
+		$id       = $this->create_document( array( 'post_title' => '' === $title ? 'Collection ' . wp_generate_uuid4() : $title ) );
 		$field_id = $this->create_field( 'text' );
 		add_post_meta( $id, 'cortext_fields', (string) $field_id );
 
