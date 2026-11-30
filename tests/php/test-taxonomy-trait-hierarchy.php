@@ -85,6 +85,18 @@ final class Test_Taxonomy_Trait_Hierarchy extends BaseTestCase {
 		);
 	}
 
+	public function test_implied_by_names_the_carried_traits_that_are_directly_a_kind_of_it(): void {
+		$people    = $this->create_collection();
+		$authors   = $this->create_collection( $people );
+		$novelists = $this->create_collection( $authors );
+		$editors   = $this->create_collection( $people );
+		$carried   = array( $novelists, $authors, $editors, $people );
+
+		$this->assertSame( array( $authors, $editors ), TraitHierarchy::implied_by( $people, $carried ) );
+		$this->assertSame( array( $novelists ), TraitHierarchy::implied_by( $authors, $carried ) );
+		$this->assertSame( array(), TraitHierarchy::implied_by( $novelists, $carried ) );
+	}
+
 	public function test_deleting_a_collection_for_good_drops_the_links_to_it(): void {
 		$people  = $this->create_collection();
 		$authors = $this->create_collection( $people );

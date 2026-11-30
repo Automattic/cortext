@@ -596,9 +596,10 @@ final class Test_Rest_Documents_Controller extends BaseTestCase {
 		$this->assertTrue( $by_id[ $own_collection ]['readable'] );
 		$this->assertSame(
 			array(
-				'id'       => $private_collection,
-				'active'   => true,
-				'readable' => false,
+				'id'         => $private_collection,
+				'active'     => true,
+				'readable'   => false,
+				'implied_by' => array(),
 			),
 			$by_id[ $private_collection ]
 		);
@@ -902,6 +903,47 @@ final class Test_Rest_Documents_Controller extends BaseTestCase {
 			(float) get_post_meta( $row_id, Relations::meta_key( $formula_field ), true ),
 			'The collection that came along is reconciled like one the request named.'
 		);
+	}
+
+	public function test_get_traits_says_which_trait_brings_an_inherited_one(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$notes     = $this->create_collection( 'notes', 'Notes' );
+		$people    = $this->create_collection( 'people', 'People' );
+		$authors   = $this->create_collection( 'authors', 'Authors' );
+		$novelists = $this->create_collection( 'novelists', 'Novelists' );
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		add_post_meta( $novelists, TraitHierarchy::META_KEY, $authors );
+		$row_id = $this->create_row( $notes, 'Ursula' );
+		$this->put_traits( $row_id, array( $notes, $novelists ) );
+
+		$response = rest_do_request(
+			new WP_REST_Request( 'GET', '/cortext/v1/documents/' . $row_id . '/traits' )
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame(
+			array(
+				$notes     => array(),
+				$novelists => array(),
+				$authors   => array( $novelists ),
+				$people    => array( $authors ),
+			),
+			array_column( $response->get_data()['collections'], 'implied_by', 'id' )
+		);
+	}
+
+	public function test_put_traits_removes_an_inherited_trait_together_with_its_source(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$notes   = $this->create_collection( 'notes', 'Notes' );
+		$people  = $this->create_collection( 'people', 'People' );
+		$authors = $this->create_collection( 'authors', 'Authors' );
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		$row_id = $this->create_row( $notes, 'Ursula' );
+		$this->put_traits( $row_id, array( $notes, $authors ) );
+
+		$this->put_traits( $row_id, array( $notes ) );
+
+		$this->assertSame( array( $notes ), ( new \Cortext\Documents() )->membership_ids( $row_id ) );
 	}
 
 	private function put_traits( int $row_id, array $collection_ids ): void {
