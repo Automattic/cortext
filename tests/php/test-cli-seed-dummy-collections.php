@@ -332,7 +332,7 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 
 		$this->assertSame( '', get_user_meta( $user_id, 'cortext_workspace_home', true ) );
 		$this->assertSame(
-			array( "page:{$music_id}", "page:{$team_id}" ),
+			array( $music_id, $team_id ),
 			get_user_meta( $user_id, 'cortext_favorites', true )
 		);
 	}
