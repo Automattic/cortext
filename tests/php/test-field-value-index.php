@@ -59,6 +59,47 @@ final class Test_Field_Value_Index extends BaseTestCase {
 		$this->assertSame( 220, $text[0]['value_text_length'] );
 	}
 
+	public function test_truncates_multibyte_text_to_whole_characters(): void {
+		$index = new FieldValueIndex();
+
+		$rows = $index->normalized_value_rows( 12, 'text', str_repeat( 'ñ', 200 ) );
+
+		$this->assertTrue( mb_check_encoding( $rows[0]['value_text'], 'UTF-8' ) );
+		$this->assertSame( 191, mb_strlen( $rows[0]['value_text'], 'UTF-8' ) );
+		$this->assertSame( 400, $rows[0]['value_text_length'] );
+	}
+
+	/**
+	 * @dataProvider provide_numbers_rounded_by_the_decimal_column
+	 */
+	public function test_verification_matches_numbers_at_the_column_scale( float $computed, string $stored ): void {
+		$index  = new FieldValueIndex();
+		$method = new \ReflectionMethod( $index, 'signature' );
+		$method->setAccessible( true );
+		$row = array(
+			'row_id'        => 1,
+			'collection_id' => 2,
+			'field_id'      => 3,
+			'value_seq'     => 0,
+			'value_text'    => (string) $computed,
+			'value_date'    => null,
+			'post_status'   => 'private',
+		);
+
+		$this->assertSame(
+			$method->invoke( $index, array( 'value_number' => $computed ) + $row ),
+			$method->invoke( $index, array( 'value_number' => $stored ) + $row )
+		);
+	}
+
+	public static function provide_numbers_rounded_by_the_decimal_column(): array {
+		return array(
+			'more than six decimals'        => array( 0.1234567, '0.123457' ),
+			'tiny negative rounds to zero' => array( -0.0000001, '0.000000' ),
+			'whole number'                  => array( 42.0, '42.000000' ),
+		);
+	}
+
 	public function test_indexes_datetimes_as_utc_moments(): void {
 		update_option( 'timezone_string', 'Europe/Madrid' );
 		$index = new FieldValueIndex();

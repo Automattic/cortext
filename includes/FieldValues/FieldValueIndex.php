@@ -991,7 +991,7 @@ final class FieldValueIndex {
 			$rows[] = array(
 				'field_id'          => $field_id,
 				'value_seq'         => $seq,
-				'value_text'        => substr( $text, 0, self::TEXT_INDEX_LENGTH ),
+				'value_text'        => mb_substr( $text, 0, self::TEXT_INDEX_LENGTH, 'UTF-8' ),
 				'value_text_length' => strlen( $text ),
 				'value_number'      => $number,
 				'value_date'        => $date,
@@ -1277,11 +1277,24 @@ final class FieldValueIndex {
 				(int) $row['field_id'],
 				(int) $row['value_seq'],
 				(string) ( $row['value_text'] ?? '' ),
-				null === ( $row['value_number'] ?? null ) ? '' : (string) (float) $row['value_number'],
+				null === ( $row['value_number'] ?? null ) ? '' : $this->number_signature( (float) $row['value_number'] ),
 				(string) ( $row['value_date'] ?? '' ),
 				(string) ( $row['post_status'] ?? '' ),
 			)
 		);
+	}
+
+	/**
+	 * Formats a number the way the decimal(20,6) column stores it.
+	 *
+	 * `%.6F` matches the rounding `$wpdb` applies to `%f` on write. The column
+	 * has no negative zero, so tiny negatives that round to zero compare as 0.
+	 *
+	 * @param float $number Number from postmeta or from the index table.
+	 */
+	private function number_signature( float $number ): string {
+		$formatted = sprintf( '%.6F', $number );
+		return '-0.000000' === $formatted ? '0.000000' : $formatted;
 	}
 
 	private function collection_id_for_row( int $row_id ): int {
