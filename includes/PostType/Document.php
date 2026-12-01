@@ -650,12 +650,15 @@ final class Document {
 			);
 		}
 
-		if ( ! current_user_can( 'edit_post', $collection_id ) ) {
-			return new WP_Error(
-				'cortext_membership_collection_forbidden',
-				__( 'You are not allowed to create a row in this collection.', 'cortext' ),
-				array( 'status' => rest_authorization_required_code() )
-			);
+		// The row also joins every collection this one is a kind of.
+		foreach ( TraitHierarchy::closure( array( $collection_id ) ) as $joined_id ) {
+			if ( ! current_user_can( 'edit_post', $joined_id ) ) {
+				return new WP_Error(
+					'cortext_membership_collection_forbidden',
+					__( 'You are not allowed to create a row in this collection.', 'cortext' ),
+					array( 'status' => rest_authorization_required_code() )
+				);
+			}
 		}
 
 		return $prepared_post;

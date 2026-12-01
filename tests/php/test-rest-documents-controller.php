@@ -1019,6 +1019,45 @@ final class Test_Rest_Documents_Controller extends BaseTestCase {
 		$this->assertSame( array( $notes ), ( new \Cortext\Documents() )->membership_ids( $row_id ) );
 	}
 
+	public function test_put_traits_requires_permission_on_the_collections_a_trait_brings(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$people = $this->create_collection( 'people', 'People' );
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$notes   = $this->create_collection( 'notes', 'Notes' );
+		$authors = $this->create_collection( 'authors', 'Authors' );
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		$row_id = $this->create_row( $notes, 'Ursula' );
+
+		$response = $this->request_traits( $row_id, array( $notes, $authors ) );
+
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertSame( 'cortext_membership_collection_forbidden', $response->get_data()['code'] );
+		$this->assertSame(
+			'Couldn\'t add the trait: it comes with another trait you\'re not allowed to change.',
+			$response->get_data()['message']
+		);
+		$this->assertSame( array( $notes ), ( new \Cortext\Documents() )->membership_ids( $row_id ) );
+	}
+
+	public function test_put_traits_leaving_out_an_inherited_trait_keeps_it_without_asking_for_permission(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$people = $this->create_collection( 'people', 'People' );
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$notes   = $this->create_collection( 'notes', 'Notes' );
+		$authors = $this->create_collection( 'authors', 'Authors' );
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		$row_id = $this->create_row( $notes, 'Ursula' );
+		( new \Cortext\Documents() )->set_memberships( $row_id, array( $notes, $authors ) );
+
+		$response = $this->request_traits( $row_id, array( $notes, $authors ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertEqualsCanonicalizing(
+			array( $notes, $authors, $people ),
+			( new \Cortext\Documents() )->membership_ids( $row_id )
+		);
+	}
+
 	public function test_patch_traits_changes_the_current_memberships_and_says_what_changed(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$tasks  = $this->create_collection( 'tasks', 'Tasks' );

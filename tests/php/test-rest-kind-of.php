@@ -230,6 +230,23 @@ final class Test_Rest_Kind_Of extends BaseTestCase {
 		$this->assertSame( array(), TraitHierarchy::parents( $own ) );
 	}
 
+	public function test_put_needs_permission_on_what_the_picked_collection_is_a_kind_of(): void {
+		$people = $this->create_collection( 'People' );
+
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$authors   = $this->create_collection( 'Authors' );
+		$novelists = $this->create_collection( 'Novelists' );
+		$row_id    = $this->create_row( $novelists, 'Ursula' );
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+
+		$response = $this->put_kind_of( $novelists, array( $authors ) );
+
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertSame( 'cortext_kind_of_forbidden', $response->get_data()['code'] );
+		$this->assertSame( array(), TraitHierarchy::parents( $novelists ) );
+		$this->assertSame( array( $novelists ), ( new Documents() )->membership_ids( $row_id ) );
+	}
+
 	public function test_someone_who_can_read_a_collection_can_see_what_it_is_a_kind_of(): void {
 		$people  = $this->create_collection( 'People' );
 		$authors = $this->create_collection( 'Authors' );

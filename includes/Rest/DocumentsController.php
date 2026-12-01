@@ -656,7 +656,8 @@ final class DocumentsController {
 
 	/**
 	 * Validates every requested membership before a write, then requires edit
-	 * permission for each collection whose membership would actually change.
+	 * permission for each collection whose membership would actually change,
+	 * counting the ones the requested collections are a kind of.
 	 * Unchanged memberships do not mutate their collection and need no extra
 	 * capability check.
 	 *
@@ -713,16 +714,26 @@ final class DocumentsController {
 			return Documents::membership_empty_error();
 		}
 
+		// The collections the requested ones are a kind of come along, so they
+		// change too and need the same permission.
+		$after   = TraitHierarchy::closure( $collection_ids );
 		$changed = array_values(
 			array_unique(
 				array_merge(
-					array_diff( $before, $collection_ids ),
-					array_diff( $collection_ids, $before )
+					array_diff( $before, $after ),
+					array_diff( $after, $before )
 				)
 			)
 		);
 		foreach ( $changed as $collection_id ) {
 			if ( ! current_user_can( 'edit_post', $collection_id ) ) {
+				if ( ! in_array( $collection_id, $collection_ids, true ) && ! in_array( $collection_id, $before, true ) ) {
+					return new WP_Error(
+						'cortext_membership_collection_forbidden',
+						__( 'Couldn\'t add the trait: it comes with another trait you\'re not allowed to change.', 'cortext' ),
+						array( 'status' => rest_authorization_required_code() )
+					);
+				}
 				return new WP_Error(
 					'cortext_membership_collection_forbidden',
 					__( 'You are not allowed to change membership for this collection.', 'cortext' ),
@@ -889,6 +900,17 @@ final class DocumentsController {
 				__( 'You are not allowed to change the collection you picked.', 'cortext' ),
 				array( 'status' => rest_authorization_required_code() )
 			);
+		}
+
+		// The documents also join every collection the picked one is a kind of.
+		foreach ( TraitHierarchy::ancestors( $parent_id ) as $ancestor_id ) {
+			if ( ! current_user_can( 'edit_post', $ancestor_id ) ) {
+				return new WP_Error(
+					'cortext_kind_of_forbidden',
+					__( 'Couldn\'t set what this is a kind of: the collection you picked is a kind of another one you\'re not allowed to change.', 'cortext' ),
+					array( 'status' => rest_authorization_required_code() )
+				);
+			}
 		}
 
 		if ( TraitHierarchy::would_cycle( $collection_id, $parent_id ) ) {

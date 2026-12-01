@@ -856,6 +856,22 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertSame( 403, $result->get_error_data()['status'] );
 	}
 
+	public function test_membership_guard_requires_permission_on_the_collections_a_trait_brings(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$people = $this->create_collection();
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$authors = $this->create_collection();
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_trait', $authors );
+
+		$result = ( new Document() )->validate_membership_update( new \stdClass(), $request );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_membership_collection_forbidden', $result->get_error_code() );
+		$this->assertSame( 403, $result->get_error_data()['status'] );
+	}
+
 	public function test_membership_guard_rejects_creating_collection_and_row_together(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_collection();
