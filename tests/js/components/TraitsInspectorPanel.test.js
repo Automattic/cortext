@@ -206,9 +206,35 @@ describe( 'TraitsInspectorPanel', () => {
 		).toBeInTheDocument();
 		expect(
 			screen.getByRole( 'note', { name: 'About Person' } )
-		).toHaveTextContent(
-			'Every Author is also a Person, so this trait comes with Author. To take it off, remove Author first, then remove Person.'
-		);
+		).toHaveTextContent( 'Comes with Author. Remove Author first.' );
+	} );
+
+	it( 'says nothing about removing an inherited trait on a read-only document', () => {
+		mockReadOnlyState = 'frozen';
+		mockTraits = {
+			hasResolved: true,
+			collections: [
+				{
+					id: 1,
+					title: 'Authors',
+					singular_name: 'Author',
+					implied_by: [],
+				},
+				{
+					id: 2,
+					title: 'People',
+					singular_name: 'Person',
+					implied_by: [ 1 ],
+				},
+			],
+		};
+
+		renderPanel();
+
+		expect(
+			screen.getByText( 'inherited from Author' )
+		).toBeInTheDocument();
+		expect( screen.queryByRole( 'note' ) ).toBeNull();
 	} );
 
 	it( 'says an inherited trait comes from one the user cannot read', () => {
@@ -228,9 +254,7 @@ describe( 'TraitsInspectorPanel', () => {
 		).toBeNull();
 		expect(
 			screen.getByRole( 'note', { name: 'About People' } )
-		).toHaveTextContent(
-			"This trait comes with another trait this document has, so it can't be removed on its own."
-		);
+		).toHaveTextContent( 'Comes with another trait on this document.' );
 	} );
 
 	it( 'offers to remove a trait that only archived traits bring', async () => {

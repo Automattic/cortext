@@ -9,15 +9,12 @@ import AddFirstTraitAction from './AddFirstTraitAction';
 import AddTraitControl from './AddTraitControl';
 import DocumentIcon from './DocumentIcon';
 import Infotip from './Infotip';
-import {
-	InheritedTraitInfotip,
-	InheritedTraitSource,
-	isInheritedTrait,
-} from './InheritedTrait';
+import { InheritedTraitSource, isInheritedTrait } from './InheritedTrait';
 import { COLLECTION_ICON } from '../documents';
 import { definesTrait, hasTrait, isInTree } from '../documents/capabilities';
 import { selectCurrentPostReadOnlyState } from '../documents/readOnlyStore';
 import {
+	inheritedTraitReason,
 	lastTraitReason,
 	liveTraits,
 	traitLabel,
@@ -58,6 +55,18 @@ function TraitList( { postId, isReadOnly, inTree } ) {
 	const [ removingId, setRemovingId ] = useState( null );
 	const shown = liveTraits( withInheritedFrom( collections ) );
 
+	// Why a trait has no remove button, where that's down to the trait. A
+	// read-only document has none at all, so it says nothing.
+	const removeReason = ( collection ) => {
+		if ( isReadOnly ) {
+			return null;
+		}
+		if ( isInheritedTrait( collection ) ) {
+			return inheritedTraitReason( collection );
+		}
+		return traitWrites.isLastTrait ? lastTraitReason() : null;
+	};
+
 	const removeTrait = async ( collection ) => {
 		setRemovingId( collection.id );
 		try {
@@ -92,16 +101,9 @@ function TraitList( { postId, isReadOnly, inTree } ) {
 								/>
 							) : null }
 						</span>
-						{ isInheritedTrait( collection ) ? (
-							<InheritedTraitInfotip
-								collection={ collection }
-								placement="bottom-end"
-							/>
-						) : null }
-						{ traitWrites.isLastTrait &&
-						! isInheritedTrait( collection ) ? (
+						{ removeReason( collection ) ? (
 							<Infotip
-								description={ lastTraitReason() }
+								description={ removeReason( collection ) }
 								label={ sprintf(
 									/* translators: %s: name of the trait. */
 									__( 'About %s', 'cortext' ),
