@@ -187,6 +187,11 @@ describe( 'TraitsInspectorPanel', () => {
 
 		expect( screen.getByTestId( 'add-first-trait' ) ).toBeInTheDocument();
 		expect( screen.queryByTestId( 'add-trait' ) ).toBeNull();
+		expect(
+			screen.getByText(
+				"Traits put this document in a collection and give it that collection's properties."
+			)
+		).toBeInTheDocument();
 	} );
 
 	it( 'offers no adding on a read-only document', () => {

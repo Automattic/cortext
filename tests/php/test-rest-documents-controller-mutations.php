@@ -199,6 +199,7 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 
 		$this->assertSame( 409, $response->get_status() );
 		$this->assertSame( 'cortext_document_archived', $response->get_data()['code'] );
+		$this->assertSame( 'Unarchive this document before editing it.', $response->get_data()['message'] );
 		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $post_id ) );
 		$this->assertSame( $before->post_title, get_post( $post_id )->post_title );
 		$this->assertSame( $before->post_content, get_post( $post_id )->post_content );

@@ -163,7 +163,7 @@ export default function TraitsInspectorPanel( { postId, postType } ) {
 					<>
 						<p className="cortext-document-inspector__help">
 							{ __(
-								'Traits add a collection’s properties to this page and list it in that collection.',
+								"Traits put this document in a collection and give it that collection's properties.",
 								'cortext'
 							) }
 						</p>

@@ -57,7 +57,7 @@ final class DocumentWriteGuard {
 		if ( Documents::STATUS_ARCHIVED === $post->post_status ) {
 			return new WP_Error(
 				'cortext_document_archived',
-				__( 'Restore this document before editing it.', 'cortext' ),
+				__( 'Unarchive this document before editing it.', 'cortext' ),
 				array( 'status' => 409 )
 			);
 		}

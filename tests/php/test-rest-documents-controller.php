@@ -460,6 +460,7 @@ final class Test_Rest_Documents_Controller extends BaseTestCase {
 
 		$this->assertSame( 409, $response->get_status() );
 		$this->assertSame( 'cortext_membership_collection_archived', $response->get_data()['code'] );
+		$this->assertSame( 'Unarchive this collection before adding documents to it.', $response->get_data()['message'] );
 		$this->assertSame( array( $live_collection ), ( new \Cortext\Documents() )->membership_ids( $row_id ) );
 	}
 
