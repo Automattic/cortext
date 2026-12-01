@@ -1,5 +1,6 @@
 import {
 	completeStep,
+	eligibleSteps,
 	normalizeTour,
 	pickStep,
 	previousIntroStep,
@@ -145,5 +146,34 @@ describe( 'the last step', () => {
 				( step ) => step.id !== 'import'
 			)?.id
 		).toBe( 'end' );
+	} );
+} );
+
+describe( 'eligibleSteps', () => {
+	it( 'lists only the steps that belong on this screen', () => {
+		const ids = ( tour, context ) =>
+			eligibleSteps( steps, tour, context ).map( ( step ) => step.id );
+
+		expect( ids( { off: false, done: [ 'welcome' ] }, here ) ).toEqual( [
+			'look',
+		] );
+		expect(
+			ids( { off: false, done: [ 'welcome', 'look' ] }, here )
+		).toEqual( [] );
+		expect(
+			ids(
+				{ off: false, done: [ 'welcome', 'look' ] },
+				{ ...here, screen: 'traits' }
+			)
+		).toEqual( [ 'traits' ] );
+	} );
+
+	it( 'has nothing while the tour is off or hidden on this screen', () => {
+		expect( eligibleSteps( steps, { off: true, done: [] }, here ) ).toEqual(
+			[]
+		);
+		expect(
+			eligibleSteps( steps, fresh, { ...here, hiddenAt: 0 } )
+		).toEqual( [] );
 	} );
 } );

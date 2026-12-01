@@ -24,23 +24,37 @@ export function normalizeTour( raw ) {
  * @return {Object|null} The step to show.
  */
 export function pickStep( steps, tour, context, isAvailable ) {
+	return (
+		eligibleSteps( steps, tour, context ).find( ( step ) =>
+			isAvailable( step )
+		) ?? null
+	);
+}
+
+/**
+ * The steps that could show on this screen, in order, before looking for
+ * their targets. With none, there's nothing to watch for here.
+ *
+ * @param {Array}  steps   Step registry.
+ * @param {Object} tour    Saved progress, `{ off, done }`.
+ * @param {Object} context Where the user is.
+ * @return {Array} Steps that belong here and aren't done.
+ */
+export function eligibleSteps( steps, tour, context ) {
 	if ( tour.off || context.hiddenAt === context.navigations ) {
-		return null;
+		return [];
 	}
 	const welcomed = tour.done.includes( steps[ 0 ].id );
 	const isPending = ( step ) => ! tour.done.includes( step.id );
 	const restDone = ! steps.some(
 		( step ) => ! step.last && ! step.optional && isPending( step )
 	);
-	return (
-		steps.find(
-			( step ) =>
-				isPending( step ) &&
-				( step.intro || welcomed ) &&
-				( ! step.last || restDone ) &&
-				step.when( context ) &&
-				isAvailable( step )
-		) ?? null
+	return steps.filter(
+		( step ) =>
+			isPending( step ) &&
+			( step.intro || welcomed ) &&
+			( ! step.last || restDone ) &&
+			step.when( context )
 	);
 }
 

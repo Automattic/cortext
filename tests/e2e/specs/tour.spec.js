@@ -351,4 +351,20 @@ test.describe( 'Guided tour', () => {
 			end.getByRole( 'link', { name: /Share feedback on GitHub/ } )
 		).toBeVisible();
 	} );
+
+	test( 'gets out of the way when you click into the document', async () => {
+		await openApp( page, String( seededPage.id ) );
+
+		const welcome = step( page, 'Welcome aboard!' );
+		await expect( welcome ).toBeVisible();
+
+		// The click lands in the editor canvas, inside its own iframe.
+		await page
+			.frameLocator( 'iframe[name="editor-canvas"]' )
+			.first()
+			.locator( '[data-type="core/post-title"]' )
+			.click();
+
+		await expect( welcome ).toBeHidden();
+	} );
 } );

@@ -97,14 +97,14 @@ const STEPS = [
 		title: () => __( 'What do you want to track?', 'cortext' ),
 		body: () =>
 			__(
-				'A date, a status, a 5-star rating? Add a property and every document here gets it, no copy-paste needed.',
+				'A date, a status, a price? Add a property and every document here gets it, no copy-paste needed.',
 				'cortext'
 			),
 	},
 	{
 		id: 'relation',
 		optional: true,
-		when: () => true,
+		when: ( context ) => isLiveDocument( context, true ),
 		anchor: [
 			{
 				selector:

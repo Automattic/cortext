@@ -27,7 +27,7 @@ import { resolveAnchor, sameRect } from './anchors';
 import STEPS from './steps';
 import TourCard, { TOUR_BODY_ID, TOUR_TITLE_ID } from './TourCard';
 import { useTour } from './TourContext';
-import { pickStep, previousIntroStep } from './tourState';
+import { eligibleSteps, pickStep, previousIntroStep } from './tourState';
 
 import './tour.scss';
 
@@ -126,10 +126,24 @@ function useShownStep( tour, context ) {
 	const shownRef = useRef( NOTHING );
 	const pendingRef = useRef( NOTHING );
 	const show = useCallback( ( next ) => {
-		if ( next !== shownRef.current ) {
-			shownRef.current = next;
-			setShown( next );
+		const current = shownRef.current;
+		if ( next === current ) {
+			return;
 		}
+		// Keep the same list of lit elements while only their place moves,
+		// so whatever depends on them doesn't redo its work.
+		if (
+			next.anchor &&
+			current.step === next.step &&
+			sameElements( current.anchor?.elements, next.anchor.elements )
+		) {
+			next = {
+				...next,
+				anchor: { ...next.anchor, elements: current.anchor.elements },
+			};
+		}
+		shownRef.current = next;
+		setShown( next );
 	}, [] );
 
 	useEffect( () => {
@@ -168,19 +182,26 @@ function useShownStep( tour, context ) {
 			}
 		};
 		check();
+		// Watch only where a pending step belongs. Most screens have none
+		// once the tour is through, and those cost nothing.
+		if ( eligibleSteps( STEPS, tour, context ).length === 0 ) {
+			return undefined;
+		}
 		const interval = window.setInterval( check, CHECK_INTERVAL );
 		return () => window.clearInterval( interval );
 	}, [ tour, context, show ] );
 
-	// Follow the target between checks while it scrolls or resizes.
+	// Follow the target between checks when something scrolls or resizes,
+	// at most once a frame.
 	const stepId = shown.step?.id;
-	const hasAnchor = shown.anchor !== null;
+	const litElements = shown.anchor?.elements;
 	useEffect( () => {
-		if ( ! stepId || ! hasAnchor ) {
+		if ( ! stepId || ! litElements?.length ) {
 			return undefined;
 		}
-		let frame;
+		let frame = null;
 		const follow = () => {
+			frame = null;
 			const current = shownRef.current;
 			const anchor =
 				current.step?.anchor && resolveAnchor( current.step.anchor );
@@ -191,11 +212,37 @@ function useShownStep( tour, context ) {
 			) {
 				show( { ...current, anchor } );
 			}
-			frame = window.requestAnimationFrame( follow );
 		};
-		frame = window.requestAnimationFrame( follow );
-		return () => window.cancelAnimationFrame( frame );
-	}, [ stepId, hasAnchor, show ] );
+		const schedule = () => {
+			if ( frame === null ) {
+				frame = window.requestAnimationFrame( follow );
+			}
+		};
+		const views = [
+			window,
+			...new Set(
+				litElements.map(
+					( element ) => element.ownerDocument.defaultView
+				)
+			),
+		].filter( ( view, index, all ) => all.indexOf( view ) === index );
+		views.forEach( ( view ) => {
+			view.addEventListener( 'scroll', schedule, true );
+			view.addEventListener( 'resize', schedule );
+		} );
+		const observer = new window.ResizeObserver( schedule );
+		litElements.forEach( ( element ) => observer.observe( element ) );
+		return () => {
+			views.forEach( ( view ) => {
+				view.removeEventListener( 'scroll', schedule, true );
+				view.removeEventListener( 'resize', schedule );
+			} );
+			observer.disconnect();
+			if ( frame !== null ) {
+				window.cancelAnimationFrame( frame );
+			}
+		};
+	}, [ stepId, litElements, show ] );
 
 	return shown;
 }
@@ -245,7 +292,7 @@ function ShownStep( { step, anchor, onHide } ) {
 		createNotice(
 			'info',
 			__(
-				'Tour skipped. It’s waiting in the command palette whenever you want it.',
+				'Tour skipped. Run “Take the tour” from the command palette whenever you want it back.',
 				'cortext'
 			),
 			{ type: 'snackbar', id: 'cortext-tour-skipped' }
@@ -288,17 +335,29 @@ function ShownStep( { step, anchor, onHide } ) {
 			}
 			onHide();
 		};
-		const documents = [
-			document,
-			anchorRef.current?.element.ownerDocument,
-		].filter( ( doc, index, all ) => doc && all.indexOf( doc ) === index );
-		documents.forEach( ( doc ) =>
-			doc.addEventListener( 'pointerdown', onPointerDown, true )
-		);
-		return () =>
-			documents.forEach( ( doc ) =>
+		// Clicks in an editor canvas stay in its iframe, so listen there too.
+		// Canvases come and go while the step shows, so look for new ones.
+		const listened = new Set();
+		const listen = ( doc ) => {
+			if ( doc && ! listened.has( doc ) ) {
+				listened.add( doc );
+				doc.addEventListener( 'pointerdown', onPointerDown, true );
+			}
+		};
+		const listenToCanvases = () =>
+			document
+				.querySelectorAll( 'iframe[name="editor-canvas"]' )
+				.forEach( ( frame ) => listen( frame.contentDocument ) );
+		listen( document );
+		listen( anchorRef.current?.element.ownerDocument );
+		listenToCanvases();
+		const interval = window.setInterval( listenToCanvases, CHECK_INTERVAL );
+		return () => {
+			window.clearInterval( interval );
+			listened.forEach( ( doc ) =>
 				doc.removeEventListener( 'pointerdown', onPointerDown, true )
 			);
+		};
 	}, [ step, complete, onHide, anchor?.element ] );
 
 	// Marks what the step points at, so controls that only show on hover can
@@ -387,6 +446,13 @@ function spotlightBox( rect ) {
 		width: rect.right - rect.left + 2 * SPOTLIGHT_PADDING,
 		height: rect.bottom - rect.top + 2 * SPOTLIGHT_PADDING,
 	};
+}
+
+function sameElements( first = [], second = [] ) {
+	return (
+		first.length === second.length &&
+		first.every( ( element, index ) => element === second[ index ] )
+	);
 }
 
 // The same place with nothing lit: a point in the middle of the box.
