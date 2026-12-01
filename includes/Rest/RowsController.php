@@ -1900,22 +1900,25 @@ final class RowsController {
 		$cover_id       = (int) get_post_thumbnail_id( $post );
 
 		return array(
-			'id'             => $post->ID,
-			'title'          => array(
+			'id'               => $post->ID,
+			'title'            => array(
 				'raw'      => $post->post_title,
 				'rendered' => $post->post_title,
 			),
-			'status'         => $post->post_status,
-			'cortext_frozen' => DocumentFreeze::details( (int) $post->ID ),
-			'created_at'     => $this->format_gmt_date( $post->post_date_gmt ),
-			'modified_at'    => $this->format_gmt_date( $post->post_modified_gmt ),
-			'created_by'     => $this->display_name_for( $created_by_id ),
-			'created_by_id'  => $created_by_id,
-			'modified_by'    => $this->display_name_for( $modified_by_id ),
-			'modified_by_id' => $modified_by_id,
-			'featured_media' => $cover_id,
-			'cover'          => $this->cover_data_for_post( $post ),
-			'meta'           => $meta,
+			'status'           => $post->post_status,
+			'cortext_frozen'   => DocumentFreeze::details( (int) $post->ID ),
+			// Someone else's row in a collection the user can read stays
+			// read-only for them.
+			'cortext_can_edit' => current_user_can( 'edit_post', $post->ID ),
+			'created_at'       => $this->format_gmt_date( $post->post_date_gmt ),
+			'modified_at'      => $this->format_gmt_date( $post->post_modified_gmt ),
+			'created_by'       => $this->display_name_for( $created_by_id ),
+			'created_by_id'    => $created_by_id,
+			'modified_by'      => $this->display_name_for( $modified_by_id ),
+			'modified_by_id'   => $modified_by_id,
+			'featured_media'   => $cover_id,
+			'cover'            => $this->cover_data_for_post( $post ),
+			'meta'             => $meta,
 		);
 	}
 

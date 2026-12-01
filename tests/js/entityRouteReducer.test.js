@@ -450,7 +450,27 @@ describe( 'EntityRoute reducer', () => {
 				type: 'DOCUMENT_NOT_FOUND',
 				id: 99,
 			} );
-			expect( state.active ).toEqual( { kind: 'document-not-found' } );
+			expect( state.active ).toEqual( {
+				kind: 'document-not-found',
+				forbidden: false,
+			} );
+		} );
+
+		it( 'remembers when the document exists but the user cannot open it', () => {
+			let state = init( documentTarget( 99 ) );
+			state = reducer( state, {
+				type: 'TARGET_CHANGED',
+				target: documentTarget( 99 ),
+			} );
+			state = reducer( state, {
+				type: 'DOCUMENT_NOT_FOUND',
+				id: 99,
+				forbidden: true,
+			} );
+			expect( state.active ).toEqual( {
+				kind: 'document-not-found',
+				forbidden: true,
+			} );
 		} );
 
 		it( 'is ignored when the not-found id does not match the current target', () => {

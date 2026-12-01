@@ -5,6 +5,9 @@ import {
 	useCallback,
 	useEffect,
 } from '@wordpress/element';
+import { useDispatch } from '@wordpress/data';
+import { __ } from '@wordpress/i18n';
+import { store as noticesStore } from '@wordpress/notices';
 import {
 	PointerSensor,
 	KeyboardSensor,
@@ -61,6 +64,7 @@ export default function useSidebarDnd( {
 		useSensor( KeyboardSensor )
 	);
 
+	const { createErrorNotice } = useDispatch( noticesStore );
 	const [ draggedId, setDraggedId ] = useState( null );
 	const [ activeDrop, setActiveDrop ] = useState( null );
 	const autoExpandTimerRef = useRef( null );
@@ -196,16 +200,28 @@ export default function useSidebarDnd( {
 
 			// A move can touch both post types, so save each record through
 			// the endpoint that owns it.
-			await Promise.all(
-				updates.map( ( u ) => {
-					const record = records.find( ( r ) => r.id === u.id );
-					return saveEntityRecord(
-						'postType',
-						record?.type ?? POST_TYPE,
-						u
-					);
-				} )
-			);
+			try {
+				await Promise.all(
+					updates.map( ( u ) => {
+						const record = records.find( ( r ) => r.id === u.id );
+						return saveEntityRecord(
+							'postType',
+							record?.type ?? POST_TYPE,
+							u,
+							{ throwOnError: true }
+						);
+					} )
+				);
+			} catch ( error ) {
+				createErrorNotice(
+					error?.message ??
+						__( "Couldn't move this document.", 'cortext' ),
+					{ id: 'cortext-document-move-error', type: 'snackbar' }
+				);
+				refreshBranch?.( Number( active.parent || 0 ) );
+				refreshBranch?.( destinationParent );
+				return;
+			}
 
 			if ( parsed.zone === 'inside' ) {
 				expand( parsed.targetId );
@@ -214,6 +230,7 @@ export default function useSidebarDnd( {
 			refreshBranch?.( destinationParent );
 		},
 		[
+			createErrorNotice,
 			draggedId,
 			saveEntityRecord,
 			expand,

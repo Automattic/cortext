@@ -93,6 +93,11 @@ export default function DocumentRow( {
 		useDocumentActions();
 	const isFrozen = Boolean( record.cortext_frozen );
 	const { createErrorNotice } = useDispatch( noticesStore );
+	const reportError = ( id, fallback ) => ( error ) =>
+		createErrorNotice( error?.message ?? fallback, {
+			id,
+			type: 'snackbar',
+		} );
 
 	const recordId = record.id;
 	const hasLoadedChildren = features.hierarchy && childNodes.length > 0;
@@ -158,7 +163,12 @@ export default function DocumentRow( {
 		const next = draftTitle.trim();
 		const previous = record.title?.raw ?? record.title?.rendered ?? '';
 		if ( next && next !== previous ) {
-			rename( record, next );
+			rename( record, next ).catch(
+				reportError(
+					'cortext-document-rename-error',
+					__( "Couldn't rename this document.", 'cortext' )
+				)
+			);
 		}
 		setIsRenaming( false );
 	}
@@ -470,7 +480,15 @@ export default function DocumentRow( {
 									<MenuItem
 										icon="admin-page"
 										onClick={ () => {
-											duplicate( record );
+											duplicate( record ).catch(
+												reportError(
+													'cortext-document-duplicate-error',
+													__(
+														"Couldn't duplicate this document.",
+														'cortext'
+													)
+												)
+											);
 											onClose();
 										} }
 									>
@@ -502,7 +520,15 @@ export default function DocumentRow( {
 										icon="trash"
 										isDestructive
 										onClick={ () => {
-											trash( record );
+											trash( record ).catch(
+												reportError(
+													'cortext-document-trash-error',
+													__(
+														"Couldn't move this document to Trash.",
+														'cortext'
+													)
+												)
+											);
 											onClose();
 										} }
 									>

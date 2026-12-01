@@ -2,6 +2,7 @@ import { Button } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 
 import useSeedSampleContent from '../hooks/useSeedSampleContent';
+import { canManageCortextSettings } from '../settings';
 
 // Two empty-state faces share one pane. With content present, this is the
 // "nothing selected" placeholder. On a fresh install with no documents at all,
@@ -15,6 +16,23 @@ export default function EmptyState( { isWorkspaceEmpty = false } ) {
 		return (
 			<div className="cortext-canvas__empty">
 				<p>{ __( 'Choose something to edit.', 'cortext' ) }</p>
+			</div>
+		);
+	}
+
+	// Sample content touches the whole site, so only administrators add it.
+	if ( ! canManageCortextSettings() ) {
+		return (
+			<div className="cortext-canvas__empty">
+				<h2 className="cortext-canvas__empty-title">
+					{ __( 'Your workspace is empty', 'cortext' ) }
+				</h2>
+				<p className="cortext-canvas__empty-text">
+					{ __(
+						'Create your first document or collection from the sidebar.',
+						'cortext'
+					) }
+				</p>
 			</div>
 		);
 	}

@@ -376,7 +376,8 @@ export async function renameDocument( record, title, ctx ) {
 	const updated = await ctx.saveEntityRecord(
 		'postType',
 		DOCUMENT_POST_TYPE,
-		payload
+		payload,
+		{ throwOnError: true }
 	);
 	notifySidebarTreeChanged( {
 		parentId: Number( updated?.parent ?? record.parent ?? 0 ),
