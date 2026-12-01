@@ -1,7 +1,7 @@
 /**
- * Tests for `src/hooks/useTraitMemberships.js`: every add or remove writes the
- * row's full set of traits through the traits endpoint, and the last live
- * trait the user can see cannot be removed.
+ * Tests for `src/hooks/useTraitMemberships.js`: every add or remove sends the
+ * change to the traits endpoint and says what happened with an Undo, and the
+ * last live trait the user can see cannot be removed.
  */
 
 import { act, renderHook, waitFor } from '@testing-library/react';
@@ -12,9 +12,20 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 } ) );
 
 const mockInvalidate = jest.fn();
+const mockCreateSuccessNotice = jest.fn();
+const mockCreateErrorNotice = jest.fn();
 jest.mock( '@wordpress/data', () => ( {
 	__esModule: true,
-	useDispatch: () => ( { invalidateResolution: mockInvalidate } ),
+	useDispatch: () => ( {
+		invalidateResolution: mockInvalidate,
+		createSuccessNotice: mockCreateSuccessNotice,
+		createErrorNotice: mockCreateErrorNotice,
+	} ),
+} ) );
+
+jest.mock( '@wordpress/notices', () => ( {
+	__esModule: true,
+	store: 'core/notices',
 } ) );
 
 jest.mock( '@wordpress/core-data', () => ( {
@@ -54,7 +65,15 @@ beforeEach( () => {
 	mockNotify.mockReset();
 	mockNotifyLocatorChanged.mockReset();
 	mockInvalidate.mockReset();
+	mockCreateSuccessNotice.mockReset();
+	mockCreateErrorNotice.mockReset();
 } );
+
+// Runs the Undo of the last snackbar.
+async function undoLastNotice() {
+	const [ , options ] = mockCreateSuccessNotice.mock.calls.at( -1 );
+	await act( async () => options.actions[ 0 ].onClick() );
+}
 
 describe( 'useTraitMemberships', () => {
 	it( 'does not offer to remove the last trait', () => {
@@ -68,7 +87,9 @@ describe( 'useTraitMemberships', () => {
 
 	it( 'lets a page in the tree remove its last trait', async () => {
 		apiFetch.mockResolvedValueOnce( {
-			collections: [ { id: 1, active: true } ],
+			collections: [],
+			added: [],
+			removed: [ 1 ],
 		} );
 		const { result } = renderTraits( {
 			collections: [ membership( 1, 'Projects', { active: true } ) ],
@@ -83,9 +104,13 @@ describe( 'useTraitMemberships', () => {
 
 		expect( apiFetch ).toHaveBeenCalledWith( {
 			path: '/cortext/v1/documents/5/traits',
-			method: 'PUT',
-			data: { collection_ids: [] },
+			method: 'PATCH',
+			data: { add: [], remove: [ 1 ] },
 		} );
+		expect( mockCreateSuccessNotice ).toHaveBeenCalledWith(
+			'Removed “Projects”. Its values are saved and come back if you add it again. It’s a regular page again.',
+			expect.objectContaining( { type: 'snackbar' } )
+		);
 	} );
 
 	it( 'never offers to remove the last live trait', () => {
@@ -123,16 +148,14 @@ describe( 'useTraitMemberships', () => {
 		expect( result.current.canRemove ).toBe( false );
 	} );
 
-	it( 'removes a trait and keeps hidden ones in the written set', async () => {
+	it( 'removes a trait, says its values stay, and undoes it', async () => {
 		apiFetch.mockResolvedValueOnce( {
 			collections: [
 				{ id: 1, active: true },
-				{ id: 2, active: true },
 				{ id: 3, active: false },
 			],
-		} );
-		apiFetch.mockResolvedValueOnce( {
-			collections: [ { id: 1, active: true } ],
+			added: [],
+			removed: [ 2 ],
 		} );
 		const { result } = renderTraits( {
 			collections: [
@@ -148,44 +171,59 @@ describe( 'useTraitMemberships', () => {
 
 		expect( apiFetch ).toHaveBeenCalledWith( {
 			path: '/cortext/v1/documents/5/traits',
-			method: 'PUT',
-			data: { collection_ids: [ 1, 3 ] },
+			method: 'PATCH',
+			data: { add: [], remove: [ 2 ] },
 		} );
 		expect( mockNotify ).toHaveBeenCalledWith();
 		expect( mockNotifyLocatorChanged ).toHaveBeenCalledWith( 5, [ 1 ] );
+		expect( mockCreateSuccessNotice ).toHaveBeenCalledWith(
+			'Removed “People”. Its values are saved and come back if you add it again.',
+			expect.objectContaining( { type: 'snackbar' } )
+		);
+
+		await undoLastNotice();
+
+		expect( apiFetch ).toHaveBeenLastCalledWith( {
+			path: '/cortext/v1/documents/5/traits',
+			method: 'PATCH',
+			data: { add: [ 2 ], remove: [] },
+		} );
 	} );
 
-	it( 'adds a trait and keeps an unreadable one in the written set', async () => {
+	it( 'adds a trait, names the one it comes with, and undoes both', async () => {
 		apiFetch.mockResolvedValueOnce( {
 			collections: [
-				{ id: 1, active: true },
-				{ id: 2, active: true },
+				{ id: 1, title: 'Books', active: true },
+				{
+					id: 3,
+					title: 'Authors',
+					singular_name: 'Author',
+					active: true,
+				},
+				{
+					id: 4,
+					title: 'People',
+					singular_name: 'Person',
+					active: true,
+				},
 			],
-		} );
-		apiFetch.mockResolvedValueOnce( {
-			collections: [
-				{ id: 1, active: true },
-				{ id: 2, active: true },
-				{ id: 3, active: true },
-			],
+			added: [ 3, 4 ],
+			removed: [],
 		} );
 		const { result } = renderTraits( {
-			collections: [
-				membership( 1, 'Projects' ),
-				{ id: 2, active: true, readable: false },
-			],
+			collections: [ membership( 1, 'Books' ) ],
 		} );
 
 		await act( async () => result.current.addCollection( { id: 3 } ) );
 
-		expect( apiFetch ).toHaveBeenCalledWith(
-			expect.objectContaining( {
-				data: { collection_ids: [ 1, 2, 3 ] },
-			} )
-		);
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/cortext/v1/documents/5/traits',
+			method: 'PATCH',
+			data: { add: [ 3 ], remove: [] },
+		} );
 		expect( mockNotifyLocatorChanged ).toHaveBeenCalledWith(
 			5,
-			[ 1, 2, 3 ]
+			[ 1, 3, 4 ]
 		);
 		// The breadcrumb reads memberships off the core-data record, so the
 		// write must invalidate it, not only the local traits hook.
@@ -194,6 +232,18 @@ describe( 'useTraitMemberships', () => {
 			'crtxt_document',
 			5,
 		] );
+		expect( mockCreateSuccessNotice ).toHaveBeenCalledWith(
+			'Added “Author”. It comes with “Person”, since Authors are a kind of People.',
+			expect.objectContaining( { type: 'snackbar' } )
+		);
+
+		await undoLastNotice();
+
+		expect( apiFetch ).toHaveBeenLastCalledWith( {
+			path: '/cortext/v1/documents/5/traits',
+			method: 'PATCH',
+			data: { add: [], remove: [ 3, 4 ] },
+		} );
 	} );
 
 	it( 'does not write when the current memberships have not loaded', async () => {
@@ -201,13 +251,11 @@ describe( 'useTraitMemberships', () => {
 
 		await act( async () => result.current.addCollection( { id: 3 } ) );
 
-		// An empty set would otherwise replace memberships with just the added
-		// id, dropping the row's existing collections.
 		expect( result.current.canAdd ).toBe( false );
 		expect( apiFetch ).not.toHaveBeenCalled();
 	} );
 
-	it( 'holds the collection lock from flush through the membership PUT', async () => {
+	it( 'holds the collection lock from flush through the membership write', async () => {
 		let finishFlush;
 		let finishPut;
 		const release = jest.fn();
@@ -244,13 +292,17 @@ describe( 'useTraitMemberships', () => {
 		expect( release ).not.toHaveBeenCalled();
 
 		await act( async () =>
-			finishPut( { collections: [ { id: 1, active: true } ] } )
+			finishPut( {
+				collections: [ { id: 1, active: true } ],
+				added: [],
+				removed: [ 2 ],
+			} )
 		);
 		expect( release ).toHaveBeenCalledTimes( 1 );
 		expect( result.current.isSaving ).toBe( false );
 	} );
 
-	it( 'releases the collection lock when the membership PUT fails', async () => {
+	it( 'releases the collection lock when the membership write fails', async () => {
 		const release = jest.fn();
 		apiFetch.mockRejectedValueOnce( new Error( 'Membership failed.' ) );
 		const { result } = renderTraits( {

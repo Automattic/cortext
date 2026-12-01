@@ -2,15 +2,15 @@ import { store as coreStore } from '@wordpress/core-data';
 import { useDispatch, useRegistry } from '@wordpress/data';
 import { useEffect, useState } from '@wordpress/element';
 import { addFilter } from '@wordpress/hooks';
-import { __, sprintf } from '@wordpress/i18n';
+import { __ } from '@wordpress/i18n';
 import { store as noticesStore } from '@wordpress/notices';
 
-import { undoAction } from '../../documents/actions';
-import { traitLabel } from '../../documents/traits';
 import {
-	addDocumentTrait,
-	removeDocumentTrait,
-} from '../../documents/writeTraits';
+	notifyTraitAdded,
+	TRAIT_NOTICE_ID,
+} from '../../documents/traitNotices';
+import { traitLabel } from '../../documents/traits';
+import { addDocumentTrait } from '../../documents/writeTraits';
 import useDocumentTraits from '../../hooks/useDocumentTraits';
 import { useDocumentPropertiesContext } from '../DocumentPropertiesContext';
 import { fetchCortextLinkSuggestions } from '../fetchCortextLinkSuggestions';
@@ -20,7 +20,6 @@ import { revertMentionInBlock, typedTrigger } from './revertMention';
 export const TRAIT_COMPLETER_NAME = 'cortext/trait';
 
 const SEARCH_DELAY_MS = 250;
-const NOTICE_ID = 'cortext-trait-added';
 const NO_OPTIONS = [];
 
 // `#2026` and `#123` are years and issue numbers, not traits.
@@ -44,8 +43,9 @@ function traitName( result ) {
 // knows how to apply itself, because `getOptionCompletion` runs outside React
 // and can't read the editor this completer is open in.
 function useTraitOptions( search ) {
-	// Only documents that already carry a trait offer `#` for now: the
-	// properties context names them, and is empty on a page without traits.
+	// Any document with at least one trait offers `#`, rows and pages alike:
+	// the properties context names it. A page without traits gets its first
+	// one from "Add trait" by its title.
 	const rowId = useDocumentPropertiesContext()?.rowId ?? null;
 	const documentId = search ? rowId : null;
 	const { collections, hasResolved } = useDocumentTraits( documentId );
@@ -88,33 +88,22 @@ function useTraitOptions( search ) {
 					collection.id,
 					invalidateResolution
 				).then(
-					() =>
-						createSuccessNotice(
-							sprintf(
-								/* translators: %s: name of the trait. */
-								__( 'Added “%s”.', 'cortext' ),
-								traitName( collection )
-							),
+					( response ) =>
+						notifyTraitAdded(
+							{ createErrorNotice, createSuccessNotice },
 							{
-								id: NOTICE_ID,
-								type: 'snackbar',
-								actions: undoAction(
-									{ createErrorNotice },
-									() =>
-										removeDocumentTrait(
-											documentId,
-											collection.id,
-											invalidateResolution
-										).then( putBackTyped ),
-									NOTICE_ID
-								),
+								documentId,
+								collection,
+								response,
+								invalidateResolution,
+								afterUndo: putBackTyped,
 							}
 						),
 					() => {
 						putBackTyped();
 						createErrorNotice(
 							__( "Couldn't add the trait.", 'cortext' ),
-							{ id: NOTICE_ID, type: 'snackbar' }
+							{ id: TRAIT_NOTICE_ID, type: 'snackbar' }
 						);
 					}
 				);

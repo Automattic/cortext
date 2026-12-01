@@ -2,7 +2,12 @@ import { __ } from '@wordpress/i18n';
 import { store as coreStore } from '@wordpress/core-data';
 import { useDispatch } from '@wordpress/data';
 import { useState } from '@wordpress/element';
+import { store as noticesStore } from '@wordpress/notices';
 
+import {
+	notifyTraitAdded,
+	notifyTraitRemoved,
+} from '../documents/traitNotices';
 import { visibleTraits } from '../documents/traits';
 import {
 	addDocumentTrait,
@@ -10,8 +15,9 @@ import {
 } from '../documents/writeTraits';
 
 // Adds and removes a document's traits (one per collection it belongs to).
-// Each change is made on the memberships the server has when it runs, hidden
-// traits included, so changes made elsewhere meanwhile stay. A row lives only
+// The server applies each change to the memberships it has when it runs,
+// hidden traits included, so changes made elsewhere meanwhile stay. Each one
+// says what happened in a snackbar with an Undo. A row lives only
 // in its collections, so its last live visible trait cannot be removed; a page
 // in the tree can drop all of them.
 export default function useTraitMemberships( {
@@ -25,6 +31,9 @@ export default function useTraitMemberships( {
 	const [ error, setError ] = useState( null );
 
 	const { invalidateResolution } = useDispatch( coreStore );
+	const { createErrorNotice, createSuccessNotice } =
+		useDispatch( noticesStore );
+	const noticeContext = { createErrorNotice, createSuccessNotice };
 
 	const runWrite = async ( write, beforeWrite = null ) => {
 		setIsSaving( true );
@@ -54,9 +63,19 @@ export default function useTraitMemberships( {
 		if ( ! canAdd ) {
 			return;
 		}
-		runWrite( () =>
-			addDocumentTrait( documentId, record.id, invalidateResolution )
-		);
+		runWrite( async () => {
+			const response = await addDocumentTrait(
+				documentId,
+				record.id,
+				invalidateResolution
+			);
+			notifyTraitAdded( noticeContext, {
+				documentId,
+				collection: record,
+				response,
+				invalidateResolution,
+			} );
+		} );
 	};
 
 	const minimumLiveTraits = isInTree ? 0 : 1;
@@ -71,12 +90,19 @@ export default function useTraitMemberships( {
 			return Promise.resolve();
 		}
 		return runWrite(
-			() =>
-				removeDocumentTrait(
+			async () => {
+				const response = await removeDocumentTrait(
 					documentId,
 					collection.id,
 					invalidateResolution
-				),
+				);
+				notifyTraitRemoved( noticeContext, {
+					documentId,
+					collection,
+					response,
+					invalidateResolution,
+				} );
+			},
 			() => beforeRemoveCollection?.( collection.id )
 		);
 	};

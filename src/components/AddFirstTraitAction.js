@@ -6,6 +6,7 @@ import { store as noticesStore } from '@wordpress/notices';
 
 import AddTraitControl from './AddTraitControl';
 import { definesTrait, hasTrait, isInTree } from '../documents/capabilities';
+import { notifyTraitAdded } from '../documents/traitNotices';
 import { addDocumentTrait } from '../documents/writeTraits';
 
 const NO_TRAITS = new Set();
@@ -15,13 +16,15 @@ const NO_TRAITS = new Set();
 // takes it away, instead of offering a first trait the page already has.
 function FirstTraitPicker( { postId, renderToggle } ) {
 	const { invalidateResolution } = useDispatch( coreStore );
-	const { createErrorNotice } = useDispatch( noticesStore );
+	const { createErrorNotice, createSuccessNotice } =
+		useDispatch( noticesStore );
 	const [ isSaving, setIsSaving ] = useState( false );
 
 	const addTrait = async ( collection ) => {
 		setIsSaving( true );
+		let response;
 		try {
-			await addDocumentTrait(
+			response = await addDocumentTrait(
 				postId,
 				collection.id,
 				invalidateResolution
@@ -32,7 +35,17 @@ function FirstTraitPicker( { postId, renderToggle } ) {
 				error?.message ?? __( "Couldn't add the trait.", 'cortext' ),
 				{ type: 'snackbar' }
 			);
+			return;
 		}
+		notifyTraitAdded(
+			{ createErrorNotice, createSuccessNotice },
+			{
+				documentId: postId,
+				collection,
+				response,
+				invalidateResolution,
+			}
+		);
 	};
 
 	return (
