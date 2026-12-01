@@ -179,9 +179,9 @@ final class RowsController {
 	/**
 	 * Permission gate for the rows endpoint.
 	 *
-	 * `context=edit` is the default editor path and requires `edit_posts`
-	 * plus read access to the collection. A collection's rows are readable by
-	 * whoever can read the collection.
+	 * `context=edit` is the default editor path and requires
+	 * `Document::CAPABILITY` plus read access to the collection. A
+	 * collection's rows are readable by whoever can read the collection.
 	 * `context=view` is the public opt-in: anyone may read rows from a
 	 * published collection.
 	 *
@@ -196,7 +196,7 @@ final class RowsController {
 		}
 
 		if ( 'edit' === $request['context'] ) {
-			if ( ! current_user_can( 'edit_posts' ) ) {
+			if ( ! current_user_can( Document::CAPABILITY ) ) {
 				return new WP_Error(
 					'rest_forbidden_context',
 					__( 'Sorry, you are not allowed to edit posts in this post type.', 'cortext' ),
@@ -1301,9 +1301,7 @@ final class RowsController {
 			'related_collection_id' => $target_collection_id,
 			// Chips and rollups show the target collection's rows, so they
 			// follow the same read rule as listing that collection.
-			// Logged-out visitors fail `read_post` even on published posts.
-			'readable'              => is_post_publicly_viewable( $target_collection_id )
-				|| current_user_can( 'read_post', $target_collection_id ),
+			'readable'              => Relations::can_read_collection( $target_collection_id ),
 		);
 		if ( null !== $ctx ) {
 			$ctx->relation_field_meta[ $field_id ] = $entry;
