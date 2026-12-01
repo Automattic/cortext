@@ -29,7 +29,7 @@ final class SeedDummyCollections {
 
 	private const WORKSPACE_HOME_META_KEY   = 'cortext_workspace_home';
 	private const FAVORITES_META_KEY        = 'cortext_favorites';
-	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-11-30-kind-of';
+	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-01-bookshelf';
 	private const ENTRY_CONTENT_VERSION     = 'public-beta-row-seed-2026-06-02-humanized';
 	private const SEED_LOOKUP_POST_STATUSES = array(
 		'draft',
@@ -49,7 +49,7 @@ final class SeedDummyCollections {
 		'labels'          => 'Label',
 		'albums'          => 'Album',
 		'tracks'          => 'Track',
-		'people'          => 'Person',
+		'people'          => 'Team member',
 		'projects'        => 'Project',
 		'tasks'           => 'Task',
 		'bugs'            => 'Bug',
@@ -359,9 +359,9 @@ final class SeedDummyCollections {
 			'recommendations' => 'Team Workspace',
 			'notes'           => 'Team notes',
 			'meetings'        => 'Team notes',
-			'books'           => 'Library',
-			'authors'         => 'Library',
-			'publishers'      => 'Library',
+			'books'           => 'Bookshelf',
+			'authors'         => 'Bookshelf',
+			'publishers'      => 'Bookshelf',
 			'albums'          => 'Music Catalog',
 			'tracks'          => 'Music Catalog',
 			'musicians'       => 'Music Catalog',
@@ -518,11 +518,28 @@ final class SeedDummyCollections {
 				'De Buenas Raíces',
 				'Kind of Blue',
 			),
-			// Compact mode skips tracks: the new compact musicians/albums
-			// (Beatles, Pink Floyd, Prince, Miles Davis) don't have track-level
-			// rows in this seed, so leaving the list empty keeps relations
-			// consistent. Use --full to seed tracks.
-			'tracks'     => array(),
+			'tracks'     => array(
+				'So What',
+				'Blue in Green',
+				'Come Together',
+				'Here Comes the Sun',
+				'Lucy in the Sky with Diamonds',
+				'A Day in the Life',
+				'Time',
+				'Money',
+				'Another Brick in the Wall, Part 2',
+				'Comfortably Numb',
+				'Let\'s Go Crazy',
+				'When Doves Cry',
+				'Dead on Arrival',
+				'Grand Theft Autumn/Where Is Your Boy',
+				'Dance, Dance',
+				'Sugar, We\'re Goin Down',
+				'The Take Over, the Breaks Over',
+				'This Ain\'t a Scene, It\'s an Arms Race',
+				'The Phoenix',
+				'My Songs Know What You Did in the Dark (Light Em Up)',
+			),
 			'people'     => array(
 				'Miguel Fonseca',
 				'Hector Prieto',
@@ -2693,6 +2710,150 @@ final class SeedDummyCollections {
 						'Notes'     => 'Small-space lyricism.',
 					),
 					array(
+						'title'     => 'Come Together',
+						'Track #'   => 1,
+						'Duration'  => 4,
+						'Mood'      => 'Nocturnal',
+						'Favorite?' => true,
+						'Notes'     => 'Bass line first, everything else after.',
+					),
+					array(
+						'title'     => 'Here Comes the Sun',
+						'Track #'   => 7,
+						'Duration'  => 3,
+						'Mood'      => 'Bright',
+						'Favorite?' => true,
+						'Notes'     => 'Spring in three minutes.',
+					),
+					array(
+						'title'     => 'Lucy in the Sky with Diamonds',
+						'Track #'   => 3,
+						'Duration'  => 3,
+						'Mood'      => 'Expansive',
+						'Favorite?' => false,
+						'Notes'     => 'Tape tricks and a floating chorus.',
+					),
+					array(
+						'title'     => 'A Day in the Life',
+						'Track #'   => 13,
+						'Duration'  => 5,
+						'Mood'      => 'Restless',
+						'Favorite?' => true,
+						'Notes'     => 'Two songs stitched by an orchestra.',
+					),
+					array(
+						'title'     => 'Time',
+						'Track #'   => 4,
+						'Duration'  => 7,
+						'Mood'      => 'Restless',
+						'Favorite?' => true,
+						'Notes'     => 'Clocks first, then the slow panic.',
+					),
+					array(
+						'title'     => 'Money',
+						'Track #'   => 6,
+						'Duration'  => 6,
+						'Mood'      => 'Bright',
+						'Favorite?' => false,
+						'Notes'     => 'Cash register loop in 7/4.',
+					),
+					array(
+						'title'     => 'Another Brick in the Wall, Part 2',
+						'Track #'   => 5,
+						'Duration'  => 4,
+						'Mood'      => 'Restless',
+						'Favorite?' => false,
+						'Notes'     => 'The school choir everyone remembers.',
+					),
+					array(
+						'title'     => 'Comfortably Numb',
+						'Track #'   => 19,
+						'Duration'  => 6,
+						'Mood'      => 'Nocturnal',
+						'Favorite?' => true,
+						'Notes'     => 'Two guitar solos, one long fade.',
+					),
+					array(
+						'title'     => 'Let\'s Go Crazy',
+						'Track #'   => 1,
+						'Duration'  => 5,
+						'Mood'      => 'Bright',
+						'Favorite?' => true,
+						'Notes'     => 'Sermon intro, then the guitar takes over.',
+					),
+					array(
+						'title'     => 'When Doves Cry',
+						'Track #'   => 6,
+						'Duration'  => 6,
+						'Mood'      => 'Nocturnal',
+						'Favorite?' => true,
+						'Notes'     => 'No bass line, and it still hits.',
+					),
+					array(
+						'title'     => 'Dead on Arrival',
+						'Track #'   => 2,
+						'Duration'  => 3,
+						'Mood'      => 'Restless',
+						'Favorite?' => false,
+						'Notes'     => 'Fast, short, and loud.',
+					),
+					array(
+						'title'     => 'Grand Theft Autumn/Where Is Your Boy',
+						'Track #'   => 3,
+						'Duration'  => 3,
+						'Mood'      => 'Restless',
+						'Favorite?' => true,
+						'Notes'     => 'The one that got them signed.',
+					),
+					array(
+						'title'     => 'Dance, Dance',
+						'Track #'   => 3,
+						'Duration'  => 3,
+						'Mood'      => 'Bright',
+						'Favorite?' => true,
+						'Notes'     => 'Bass-led and built for a crowd.',
+					),
+					array(
+						'title'     => 'Sugar, We\'re Goin Down',
+						'Track #'   => 4,
+						'Duration'  => 4,
+						'Mood'      => 'Restless',
+						'Favorite?' => true,
+						'Notes'     => 'The long title, the big chorus.',
+					),
+					array(
+						'title'     => 'The Take Over, the Breaks Over',
+						'Track #'   => 2,
+						'Duration'  => 4,
+						'Mood'      => 'Bright',
+						'Favorite?' => false,
+						'Notes'     => 'Piano stabs and a stadium chorus.',
+					),
+					array(
+						'title'     => 'This Ain\'t a Scene, It\'s an Arms Race',
+						'Track #'   => 3,
+						'Duration'  => 4,
+						'Mood'      => 'Restless',
+						'Favorite?' => true,
+						'Notes'     => 'Hand claps and a sneer.',
+					),
+					array(
+						'title'     => 'The Phoenix',
+						'Track #'   => 1,
+						'Duration'  => 4,
+						'Mood'      => 'Expansive',
+						'Favorite?' => true,
+						'Notes'     => 'Strings as a starting gun.',
+					),
+					array(
+						'title'     => 'My Songs Know What You Did in the Dark (Light Em Up)',
+						'Track #'   => 2,
+						'Duration'  => 3,
+						'Mood'      => 'Bright',
+						'Favorite?' => true,
+						'Notes'     => 'Stomp, chant, repeat.',
+					),
+					array(
 						'title'     => 'Pharaohs Dance',
 						'Track #'   => 1,
 						'Duration'  => 20,
@@ -3105,7 +3266,7 @@ final class SeedDummyCollections {
 	private function work_collections(): array {
 		return array(
 			array(
-				'title'   => 'People',
+				'title'   => 'Team members',
 				'slug'    => 'people',
 				'icon'    => '👤',
 				'fields'  => array(
@@ -3999,9 +4160,9 @@ final class SeedDummyCollections {
 						$this->heading( 'What to try first', 2 ),
 						$this->list_block(
 							array(
-								'Take the short tour in Getting started.',
-								'Open Team Workspace to see projects, tasks, and people together.',
-								'Browse Library and Music Catalog when you want denser examples.',
+								'Read Getting started for a quick walkthrough.',
+								'Open Team Workspace to see projects, tasks, and team members together.',
+								'Browse Library, books and music, when you want denser examples.',
 								'Open any row to see how a record can also read like a page.',
 							)
 						),
@@ -4013,14 +4174,14 @@ final class SeedDummyCollections {
 						'icon'     => '🧭',
 						'content'  => $this->page_content(
 							array(
-								$this->paragraph( 'Start here if you have a few minutes. The tour walks through the bits that make Cortext different: embedded tables, linked rows, row pages, and rollups.' ),
-								$this->heading( 'Tour', 2 ),
+								$this->paragraph( 'Start here if you have a few minutes. These steps walk through the bits that make Cortext different: embedded tables, linked rows, row pages, and rollups.' ),
+								$this->heading( 'First steps', 2 ),
 								$this->list_block(
 									array(
 										'Open Team Workspace and scan the project table.',
 										'Open a project row, then follow its linked tasks.',
-										'Open a person row and check the work connected to them.',
-										'Browse Library or Music Catalog once you want a denser example.',
+										'Open a team member and check the work connected to them.',
+										'Browse Library once you want a denser example.',
 										'Read Modeling guide for the thinking behind the structure.',
 									),
 									true
@@ -4040,7 +4201,7 @@ final class SeedDummyCollections {
 											array(
 												'Books and albums are concrete records with their own fields and page bodies.',
 												'Authors, publishers, artists, and labels are related records, not repeated text fields.',
-												'Projects, tasks, and people use the same model for day-to-day work.',
+												'Projects, tasks, and team members use the same model for day-to-day work.',
 												'Rollups keep summaries close to the record without copying the underlying rows.',
 											)
 										),
@@ -4102,7 +4263,7 @@ final class SeedDummyCollections {
 						'icon'     => '🎨',
 						'content'  => $this->page_content(
 							array(
-								$this->paragraph( 'This is a small team space. Projects have owners, tasks have assignees, and each person gathers the work connected to them. Bugs is a kind of Tasks: every bug is also a task, so it shows up in both tables and has the properties of both.' ),
+								$this->paragraph( 'This is a small team space. Projects have owners, tasks have assignees, and each team member gathers the work connected to them. Bugs is a kind of Tasks: every bug is also a task, so it shows up in both tables and has the properties of both.' ),
 								$this->heading( 'Work in progress', 2 ),
 								$this->data_view_block( $collection_ids['projects'] ?? 0 ),
 								$this->data_view_block( $collection_ids['tasks'] ?? 0 ),
@@ -4150,72 +4311,90 @@ final class SeedDummyCollections {
 				),
 			),
 			array(
-				'title'   => 'Library',
-				'icon'    => '📚',
-				'cover'   => CORTEXT_PATH . 'seed-assets/covers/library-interior.jpg',
-				'content' => $this->page_content(
+				'title'    => 'Library',
+				'icon'     => '📚',
+				'cover'    => CORTEXT_PATH . 'seed-assets/covers/library-interior.jpg',
+				'content'  => $this->page_content(
 					array(
-						$this->paragraph( 'Library keeps books connected to authors and publishers. There are enough records here for filters, search, relation chips, and rollups to feel useful.' ),
-						$this->heading( 'Catalog', 2 ),
-						$this->data_view_block( $collection_ids['books'] ?? 0 ),
-						$this->heading( 'People and imprints', 2 ),
-						$this->data_view_block( $collection_ids['authors'] ?? 0 ),
-						$this->data_view_block( $collection_ids['publishers'] ?? 0 ),
+						$this->paragraph( 'Two catalogs with enough records for filters, search, relation chips, and rollups to feel useful.' ),
+						$this->list_block(
+							array(
+								'Bookshelf keeps books connected to their authors and publishers.',
+								'Music Catalog does the same for albums, tracks, artists, and labels.',
+							)
+						),
+						$this->paragraph( 'Done exploring? Move Library to the trash and both catalogs go with it. Your own pages stay put.' ),
 					)
 				),
-			),
-			array(
-				'title'   => 'Music Catalog',
-				'icon'    => array(
-					'type'  => 'wp',
-					'name'  => 'audio',
-					'color' => 'pink',
-				),
-				'content' => $this->page_content(
+				'children' => array(
 					array(
-						$this->paragraph( 'Music Catalog has more links than Library. Albums belong to artists and labels, tracks belong to albums, and album rows summarize the songs attached to them.' ),
-						$this->heading( 'Albums and tracks', 2 ),
-						$this->data_view_block(
-							$collection_ids['albums'] ?? 0,
+						'title'   => 'Bookshelf',
+						'icon'    => '📖',
+						'content' => $this->page_content(
 							array(
-								'type'         => 'grid',
-								'perPage'      => 25,
-								'mediaField'   => 'cover',
-								'fieldsByType' => array(
-									'grid' => $this->data_view_field_ids_by_titles(
-										$collection_ids['albums'] ?? 0,
-										array( 'Artist', 'Year', 'Genre', 'Format' )
-									),
+								$this->paragraph( 'Books, the authors who wrote them, and the publishers who printed them. Each book links to one author and one publisher, and both sides count what they have.' ),
+								$this->heading( 'Catalog', 2 ),
+								$this->data_view_block( $collection_ids['books'] ?? 0 ),
+								$this->heading( 'Authors and imprints', 2 ),
+								$this->data_view_block( $collection_ids['authors'] ?? 0 ),
+								$this->data_view_block( $collection_ids['publishers'] ?? 0 ),
+							)
+						),
+					),
+					array(
+						'title'   => 'Music Catalog',
+						'icon'    => array(
+							'type'  => 'wp',
+							'name'  => 'audio',
+							'color' => 'pink',
+						),
+						'content' => $this->page_content(
+							array(
+								$this->paragraph( 'Music Catalog has more links than Bookshelf. Albums belong to artists and labels, tracks belong to albums, and album rows summarize the songs attached to them.' ),
+								$this->heading( 'Albums and tracks', 2 ),
+								$this->data_view_block(
+									$collection_ids['albums'] ?? 0,
+									array(
+										'type'         => 'grid',
+										'perPage'      => 25,
+										'mediaField'   => 'cover',
+										'fieldsByType' => array(
+											'grid' => $this->data_view_field_ids_by_titles(
+												$collection_ids['albums'] ?? 0,
+												array( 'Artist', 'Year', 'Genre', 'Format' )
+											),
+										),
+									)
+								),
+								$this->data_view_block( $collection_ids['tracks'] ?? 0 ),
+								$this->heading( 'Artists and labels', 2 ),
+								$this->data_view_block(
+									$collection_ids['musicians'] ?? 0,
+									array(
+										'type'         => 'list',
+										'fieldsByType' => array(
+											'list' => $this->data_view_field_ids_by_titles(
+												$collection_ids['musicians'] ?? 0,
+												array( 'Country', 'Genres', 'Album count' )
+											),
+										),
+									)
+								),
+								$this->data_view_block(
+									$collection_ids['labels'] ?? 0,
+									array(
+										'type'         => 'list',
+										'fieldsByType' => array(
+											'list' => $this->data_view_field_ids_by_titles(
+												$collection_ids['labels'] ?? 0,
+												array( 'Country', 'Focus', 'Release count' )
+											),
+										),
+									)
 								),
 							)
 						),
-						$this->data_view_block( $collection_ids['tracks'] ?? 0 ),
-						$this->heading( 'Artists and labels', 2 ),
-						$this->data_view_block(
-							$collection_ids['musicians'] ?? 0,
-							array(
-								'type'         => 'list',
-								'fieldsByType' => array(
-									'list' => $this->data_view_field_ids_by_titles(
-										$collection_ids['musicians'] ?? 0,
-										array( 'Country', 'Genres', 'Album count' )
-									),
-								),
-							)
-						),
-						$this->data_view_block(
-							$collection_ids['labels'] ?? 0,
-							array(
-								'type'         => 'list',
-								'fieldsByType' => array(
-									'list' => $this->data_view_field_ids_by_titles(
-										$collection_ids['labels'] ?? 0,
-										array( 'Country', 'Focus', 'Release count' )
-									),
-								),
-							)
-						),
-					)
+					),
 				),
 			),
 		);
@@ -4433,14 +4612,9 @@ final class SeedDummyCollections {
 		$candidates = array(
 			$workspace_page_id,
 			$this->find_seeded_page_id( 'Library' ),
-			$this->find_seeded_page_id( 'Music Catalog' ),
 			$this->find_seeded_page_id( 'Team Workspace' ),
 		);
-		$favorites  = array_slice(
-			array_values( array_unique( array_filter( $candidates, array( $this, 'active_preference_target_exists' ) ) ) ),
-			0,
-			3
-		);
+		$favorites  = array_values( array_unique( array_filter( $candidates, array( $this, 'active_preference_target_exists' ) ) ) );
 
 		if ( ! $favorites ) {
 			$this->warning( 'No valid favorites were found to seed.' );
@@ -6154,70 +6328,88 @@ final class SeedDummyCollections {
 	 */
 	private function track_album_relations(): array {
 		return array(
-			'Jóga'                          => 'Homogenic',
-			'Bachelorette'                  => 'Homogenic',
-			'Hidden Place'                  => 'Vespertine',
-			'Pagan Poetry'                  => 'Vespertine',
-			'Blackstar'                     => 'Blackstar',
-			'Lazarus'                       => 'Blackstar',
-			'Speed of Life'                 => 'Low',
-			'Warszawa'                      => 'Low',
-			'Carey'                         => 'Blue',
-			'A Case of You'                 => 'Blue',
-			'Coyote'                        => 'Hejira',
-			'Amelia'                        => 'Hejira',
-			'So What'                       => 'Kind of Blue',
-			'Blue in Green'                 => 'Kind of Blue',
-			'Pharaohs Dance'                => 'Bitches Brew',
-			'Spanish Key'                   => 'Bitches Brew',
-			'Sinnerman'                     => 'Pastel Blues',
-			'Strange Fruit'                 => 'Pastel Blues',
-			'Everything in Its Right Place' => 'Kid A',
-			'Idioteque'                     => 'Kid A',
-			'15 Step'                       => 'In Rainbows',
-			'Reckoner'                      => 'In Rainbows',
-			'Wesleys Theory'                => 'To Pimp a Butterfly',
-			'Alright'                       => 'To Pimp a Butterfly',
-			'DNA.'                          => 'DAMN.',
-			'DUCKWORTH.'                    => 'DAMN.',
-			'Running Up That Hill'          => 'Hounds of Love',
-			'Cloudbusting'                  => 'Hounds of Love',
-			'Suspended in Gaffa'            => 'The Dreaming',
-			'Sat in Your Lap'               => 'The Dreaming',
-			'1/1'                           => 'Ambient 1: Music for Airports',
-			'2/1'                           => 'Ambient 1: Music for Airports',
-			'St. Elmos Fire'                => 'Another Green World',
-			'The Big Ship'                  => 'Another Green World',
-			'Zombie'                        => 'Zombie',
-			'Mister Follow Follow'          => 'Zombie',
-			'Smooth Operator'               => 'Diamond Life',
-			'Your Love Is King'             => 'Diamond Life',
-			'No Ordinary Love'              => 'Love Deluxe',
-			'Cherish the Day'               => 'Love Deluxe',
-			'Xtal'                          => 'Selected Ambient Works 85-92',
-			'Ageispolis'                    => 'Selected Ambient Works 85-92',
-			'4'                             => 'Richard D. James Album',
-			'Girl/Boy Song'                 => 'Richard D. James Album',
-			'Doo Wop'                       => 'The Miseducation of Lauryn Hill',
-			'Ex-Factor'                     => 'The Miseducation of Lauryn Hill',
-			'Born Under Punches'            => 'Remain in Light',
-			'Once in a Lifetime'            => 'Remain in Light',
-			'Burning Down the House'        => 'Speaking in Tongues',
-			'This Must Be the Place'        => 'Speaking in Tongues',
-			'Buggin Out'                    => 'The Low End Theory',
-			'Scenario'                      => 'The Low End Theory',
-			'Electric Relaxation'           => 'Midnight Marauders',
-			'Award Tour'                    => 'Midnight Marauders',
-			'Mysterons'                     => 'Dummy',
-			'Glory Box'                     => 'Dummy',
-			'The Rip'                       => 'Third',
-			'Machine Gun'                   => 'Third',
-			'andata'                        => 'Async',
-			'fullmoon'                      => 'Async',
-			'Cranes in the Sky'             => 'A Seat at the Table',
-			'Dont Touch My Hair'            => 'A Seat at the Table',
-			'Things I Imagined'             => 'When I Get Home',
-			'Binz'                          => 'When I Get Home',
+			'Jóga'                                    => 'Homogenic',
+			'Bachelorette'                            => 'Homogenic',
+			'Hidden Place'                            => 'Vespertine',
+			'Pagan Poetry'                            => 'Vespertine',
+			'Blackstar'                               => 'Blackstar',
+			'Lazarus'                                 => 'Blackstar',
+			'Speed of Life'                           => 'Low',
+			'Warszawa'                                => 'Low',
+			'Carey'                                   => 'Blue',
+			'A Case of You'                           => 'Blue',
+			'Coyote'                                  => 'Hejira',
+			'Amelia'                                  => 'Hejira',
+			'So What'                                 => 'Kind of Blue',
+			'Blue in Green'                           => 'Kind of Blue',
+			'Come Together'                           => 'Abbey Road',
+			'Here Comes the Sun'                      => 'Abbey Road',
+			'Lucy in the Sky with Diamonds'           => 'Sgt. Peppers Lonely Hearts Club Band',
+			'A Day in the Life'                       => 'Sgt. Peppers Lonely Hearts Club Band',
+			'Time'                                    => 'The Dark Side of the Moon',
+			'Money'                                   => 'The Dark Side of the Moon',
+			'Another Brick in the Wall, Part 2'       => 'The Wall',
+			'Comfortably Numb'                        => 'The Wall',
+			'Let\'s Go Crazy'                         => 'Purple Rain',
+			'When Doves Cry'                          => 'Purple Rain',
+			'Dead on Arrival'                         => 'Take This to Your Grave',
+			'Grand Theft Autumn/Where Is Your Boy'    => 'Take This to Your Grave',
+			'Dance, Dance'                            => 'From Under the Cork Tree',
+			'Sugar, We\'re Goin Down'                 => 'From Under the Cork Tree',
+			'The Take Over, the Breaks Over'          => 'Infinity on High',
+			'This Ain\'t a Scene, It\'s an Arms Race' => 'Infinity on High',
+			'The Phoenix'                             => 'Save Rock and Roll',
+			'My Songs Know What You Did in the Dark (Light Em Up)' => 'Save Rock and Roll',
+			'Pharaohs Dance'                          => 'Bitches Brew',
+			'Spanish Key'                             => 'Bitches Brew',
+			'Sinnerman'                               => 'Pastel Blues',
+			'Strange Fruit'                           => 'Pastel Blues',
+			'Everything in Its Right Place'           => 'Kid A',
+			'Idioteque'                               => 'Kid A',
+			'15 Step'                                 => 'In Rainbows',
+			'Reckoner'                                => 'In Rainbows',
+			'Wesleys Theory'                          => 'To Pimp a Butterfly',
+			'Alright'                                 => 'To Pimp a Butterfly',
+			'DNA.'                                    => 'DAMN.',
+			'DUCKWORTH.'                              => 'DAMN.',
+			'Running Up That Hill'                    => 'Hounds of Love',
+			'Cloudbusting'                            => 'Hounds of Love',
+			'Suspended in Gaffa'                      => 'The Dreaming',
+			'Sat in Your Lap'                         => 'The Dreaming',
+			'1/1'                                     => 'Ambient 1: Music for Airports',
+			'2/1'                                     => 'Ambient 1: Music for Airports',
+			'St. Elmos Fire'                          => 'Another Green World',
+			'The Big Ship'                            => 'Another Green World',
+			'Zombie'                                  => 'Zombie',
+			'Mister Follow Follow'                    => 'Zombie',
+			'Smooth Operator'                         => 'Diamond Life',
+			'Your Love Is King'                       => 'Diamond Life',
+			'No Ordinary Love'                        => 'Love Deluxe',
+			'Cherish the Day'                         => 'Love Deluxe',
+			'Xtal'                                    => 'Selected Ambient Works 85-92',
+			'Ageispolis'                              => 'Selected Ambient Works 85-92',
+			'4'                                       => 'Richard D. James Album',
+			'Girl/Boy Song'                           => 'Richard D. James Album',
+			'Doo Wop'                                 => 'The Miseducation of Lauryn Hill',
+			'Ex-Factor'                               => 'The Miseducation of Lauryn Hill',
+			'Born Under Punches'                      => 'Remain in Light',
+			'Once in a Lifetime'                      => 'Remain in Light',
+			'Burning Down the House'                  => 'Speaking in Tongues',
+			'This Must Be the Place'                  => 'Speaking in Tongues',
+			'Buggin Out'                              => 'The Low End Theory',
+			'Scenario'                                => 'The Low End Theory',
+			'Electric Relaxation'                     => 'Midnight Marauders',
+			'Award Tour'                              => 'Midnight Marauders',
+			'Mysterons'                               => 'Dummy',
+			'Glory Box'                               => 'Dummy',
+			'The Rip'                                 => 'Third',
+			'Machine Gun'                             => 'Third',
+			'andata'                                  => 'Async',
+			'fullmoon'                                => 'Async',
+			'Cranes in the Sky'                       => 'A Seat at the Table',
+			'Dont Touch My Hair'                      => 'A Seat at the Table',
+			'Things I Imagined'                       => 'When I Get Home',
+			'Binz'                                    => 'When I Get Home',
 		);
 	}
 
@@ -6320,7 +6512,7 @@ final class SeedDummyCollections {
 	}
 
 	/**
-	 * Returns seeded Recommendation -> Person relations.
+	 * Returns seeded Recommendation -> Team member relations.
 	 *
 	 * @return array<string,string>
 	 */
