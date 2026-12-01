@@ -856,6 +856,22 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertSame( 403, $result->get_error_data()['status'] );
 	}
 
+	public function test_membership_guard_requires_permission_on_the_collections_a_trait_brings(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$people = $this->create_collection();
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$authors = $this->create_collection();
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_trait', $authors );
+
+		$result = ( new Document() )->validate_membership_update( new \stdClass(), $request );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_membership_collection_forbidden', $result->get_error_code() );
+		$this->assertSame( 403, $result->get_error_data()['status'] );
+	}
+
 	public function test_membership_guard_rejects_creating_collection_and_row_together(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_collection();
@@ -897,6 +913,68 @@ final class Test_Post_Type_Document extends BaseTestCase {
 			$this->assertInstanceOf( \WP_Error::class, $result );
 			$this->assertSame( 'cortext_membership_endpoint_required', $result->get_error_code() );
 		}
+	}
+
+	/**
+	 * Core REST can make a document a collection through `cortext_collection`
+	 * or by writing `cortext_fields`. Neither may turn a row or a page with
+	 * traits into one.
+	 *
+	 * @dataProvider collection_conversion_params
+	 *
+	 * @param array<string,mixed> $params Request params that make a collection.
+	 */
+	public function test_membership_guard_refuses_turning_a_document_with_traits_into_a_collection( array $params ): void {
+		$collection_id = $this->create_collection();
+		$row_id        = $this->create_row_in( $collection_id );
+		$page_id       = $this->create_document();
+		$this->add_membership( $page_id, $collection_id );
+
+		foreach ( array( $row_id, $page_id ) as $document_id ) {
+			$request = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $document_id );
+			$request->set_param( 'id', $document_id );
+			foreach ( $params as $key => $value ) {
+				$request->set_param( $key, $value );
+			}
+
+			$result = ( new Document() )->validate_membership_update( (object) array( 'ID' => $document_id ), $request );
+
+			$this->assertInstanceOf( \WP_Error::class, $result );
+			$this->assertSame( 'cortext_collection_unsupported', $result->get_error_code() );
+			$this->assertSame( 400, $result->get_error_data()['status'] );
+		}
+	}
+
+	/**
+	 * A page without traits and an existing collection still take a schema.
+	 *
+	 * @dataProvider collection_conversion_params
+	 *
+	 * @param array<string,mixed> $params Request params that make a collection.
+	 */
+	public function test_membership_guard_lets_a_page_without_traits_or_a_collection_take_a_schema( array $params ): void {
+		foreach ( array( $this->create_document(), $this->create_collection() ) as $document_id ) {
+			$prepared = (object) array( 'ID' => $document_id );
+			$request  = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $document_id );
+			$request->set_param( 'id', $document_id );
+			foreach ( $params as $key => $value ) {
+				$request->set_param( $key, $value );
+			}
+
+			$this->assertSame( $prepared, ( new Document() )->validate_membership_update( $prepared, $request ) );
+		}
+	}
+
+	/**
+	 * Request params that make a document a collection.
+	 *
+	 * @return array<string,array{array<string,mixed>}>
+	 */
+	public static function collection_conversion_params(): array {
+		return array(
+			'cortext_collection' => array( array( 'cortext_collection' => true ) ),
+			'cortext_fields'     => array( array( 'meta' => array( 'cortext_fields' => array( '12' ) ) ) ),
+		);
 	}
 
 	public function test_assign_trait_from_request_does_not_change_membership_on_update(): void {

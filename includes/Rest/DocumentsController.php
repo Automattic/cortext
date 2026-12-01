@@ -656,7 +656,8 @@ final class DocumentsController {
 
 	/**
 	 * Validates every requested membership before a write, then requires edit
-	 * permission for each collection whose membership would actually change.
+	 * permission for each collection whose membership would actually change,
+	 * counting the ones the requested collections are a kind of.
 	 * Unchanged memberships do not mutate their collection and need no extra
 	 * capability check.
 	 *
@@ -713,16 +714,26 @@ final class DocumentsController {
 			return Documents::membership_empty_error();
 		}
 
+		// The collections the requested ones are a kind of come along, so they
+		// change too and need the same permission.
+		$after   = TraitHierarchy::closure( $collection_ids );
 		$changed = array_values(
 			array_unique(
 				array_merge(
-					array_diff( $before, $collection_ids ),
-					array_diff( $collection_ids, $before )
+					array_diff( $before, $after ),
+					array_diff( $after, $before )
 				)
 			)
 		);
 		foreach ( $changed as $collection_id ) {
 			if ( ! current_user_can( 'edit_post', $collection_id ) ) {
+				if ( ! in_array( $collection_id, $collection_ids, true ) && ! in_array( $collection_id, $before, true ) ) {
+					return new WP_Error(
+						'cortext_membership_collection_forbidden',
+						__( 'Couldn\'t add the trait: it comes with another trait you\'re not allowed to change.', 'cortext' ),
+						array( 'status' => rest_authorization_required_code() )
+					);
+				}
 				return new WP_Error(
 					'cortext_membership_collection_forbidden',
 					__( 'You are not allowed to change membership for this collection.', 'cortext' ),
@@ -833,6 +844,15 @@ final class DocumentsController {
 			}
 
 			TraitHierarchy::set_parents( $id, $requested );
+
+			// Another request can link one of the new collections back to this
+			// one between the check above and the write. Once both links are
+			// stored, whichever request checks last sees the loop and takes
+			// its own link back.
+			if ( TraitHierarchy::in_cycle( $id ) ) {
+				TraitHierarchy::set_parents( $id, $current );
+				return $this->kind_of_cycle_error( array( 'status' => 409 ) );
+			}
 		}
 
 		$remaining = $this->documents->close_memberships( $id, Documents::KIND_OF_BATCH_SIZE );
@@ -882,10 +902,19 @@ final class DocumentsController {
 			);
 		}
 
+		// The documents also join every collection the picked one is a kind of.
+		foreach ( TraitHierarchy::ancestors( $parent_id ) as $ancestor_id ) {
+			if ( ! current_user_can( 'edit_post', $ancestor_id ) ) {
+				return new WP_Error(
+					'cortext_kind_of_forbidden',
+					__( 'Couldn\'t set what this is a kind of: the collection you picked is a kind of another one you\'re not allowed to change.', 'cortext' ),
+					array( 'status' => rest_authorization_required_code() )
+				);
+			}
+		}
+
 		if ( TraitHierarchy::would_cycle( $collection_id, $parent_id ) ) {
-			return new WP_Error(
-				'cortext_kind_of_cycle',
-				__( 'Couldn\'t set what this is a kind of: a collection can\'t be a kind of itself, directly or through another collection.', 'cortext' ),
+			return $this->kind_of_cycle_error(
 				array(
 					'status'        => 400,
 					'collection_id' => $parent_id,
@@ -894,6 +923,19 @@ final class DocumentsController {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Error for a kind-of link that would make a collection a kind of itself.
+	 *
+	 * @param array<string,mixed> $data Error data, with the HTTP status.
+	 */
+	private function kind_of_cycle_error( array $data ): WP_Error {
+		return new WP_Error(
+			'cortext_kind_of_cycle',
+			__( 'Couldn\'t set what this is a kind of: a collection can\'t be a kind of itself, directly or through another collection.', 'cortext' ),
+			$data
+		);
 	}
 
 	/**

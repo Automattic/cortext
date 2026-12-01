@@ -13,6 +13,7 @@ use Cortext\Documents;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Rest\FieldsController;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -455,6 +456,78 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 			array( (string) $field_id ),
 			array_map( 'strval', get_post_meta( $document_id, 'cortext_fields', false ) )
 		);
+	}
+
+	/**
+	 * A row lives outside the tree and a page with traits already belongs to
+	 * a collection: neither can become one.
+	 *
+	 * @dataProvider document_that_cannot_become_a_collection
+	 *
+	 * @param bool $in_tree Whether the document lives in the page tree.
+	 */
+	public function test_create_refuses_a_document_with_traits( bool $in_tree ): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$authors     = $this->create_collection_with_slug( 'Authors', 'authors' );
+		$document_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Ursula',
+			)
+		);
+		( new Documents() )->set_memberships( $document_id, array( $authors ) );
+		if ( ! $in_tree ) {
+			DocumentPlacement::place_outside_tree( $document_id );
+		}
+
+		$response = $this->create_field(
+			$document_id,
+			array(
+				'title' => 'Status',
+				'type'  => 'text',
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_collection_unsupported', $response->get_data()['code'] );
+		$this->assertFalse( Document::is_collection( $document_id ) );
+		$this->assertSame( array(), get_post_meta( $document_id, 'cortext_fields', false ) );
+	}
+
+	/**
+	 * Documents with traits, in and out of the tree.
+	 *
+	 * @return array<string,array{bool}>
+	 */
+	public static function document_that_cannot_become_a_collection(): array {
+		return array(
+			'row'              => array( false ),
+			'page with traits' => array( true ),
+		);
+	}
+
+	public function test_create_refuses_a_document_outside_the_tree_without_traits(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$document_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Loose',
+			)
+		);
+		DocumentPlacement::place_outside_tree( $document_id );
+
+		$response = $this->create_field(
+			$document_id,
+			array(
+				'title' => 'Status',
+				'type'  => 'text',
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertFalse( Document::is_collection( $document_id ) );
 	}
 
 	public function test_create_field_rejects_when_target_is_not_a_document(): void {

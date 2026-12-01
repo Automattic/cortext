@@ -135,6 +135,32 @@ final class TraitHierarchy {
 	}
 
 	/**
+	 * Whether a collection is, through its stored links, a kind of itself.
+	 * Reads every link from storage instead of this request's cache, so it
+	 * sees links another request wrote after this one read them.
+	 *
+	 * @param int $collection_id Collection document id.
+	 */
+	public static function in_cycle( int $collection_id ): bool {
+		$seen  = array();
+		$queue = array( $collection_id );
+		while ( array() !== $queue ) {
+			$id = array_shift( $queue );
+			wp_cache_delete( $id, 'post_meta' );
+			foreach ( self::parents( $id ) as $parent_id ) {
+				if ( $collection_id === $parent_id ) {
+					return true;
+				}
+				if ( ! isset( $seen[ $parent_id ] ) ) {
+					$seen[ $parent_id ] = true;
+					$queue[]            = $parent_id;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * Replaces the collections the given one is directly a kind of.
 	 *
 	 * @param int   $collection_id Collection document id.

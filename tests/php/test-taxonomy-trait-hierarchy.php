@@ -61,6 +61,19 @@ final class Test_Taxonomy_Trait_Hierarchy extends BaseTestCase {
 		$this->assertSame( array( $authors, $people ), TraitHierarchy::ancestors( $novelists ) );
 	}
 
+	public function test_in_cycle_finds_a_loop_through_another_collection(): void {
+		$people    = $this->create_collection();
+		$authors   = $this->create_collection( $people );
+		$novelists = $this->create_collection( $authors );
+
+		$this->assertFalse( TraitHierarchy::in_cycle( $novelists ) );
+
+		add_post_meta( $people, TraitHierarchy::META_KEY, $novelists );
+
+		$this->assertTrue( TraitHierarchy::in_cycle( $novelists ) );
+		$this->assertTrue( TraitHierarchy::in_cycle( $people ) );
+	}
+
 	public function test_closure_lists_a_shared_ancestor_once(): void {
 		$people  = $this->create_collection();
 		$authors = $this->create_collection( $people );
