@@ -203,4 +203,99 @@ test.describe( 'Command palette actions', () => {
 			await deletePage( requestUtils, document );
 		}
 	} );
+
+	test( 'duplicates, locks and favorites the open page', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		const title = `Palette more ${ suffix }`;
+		let document;
+		let copy;
+
+		const runAction = async ( search, option ) => {
+			await openPalette( page );
+			await page.getByPlaceholder( SEARCH_PLACEHOLDER ).fill( search );
+			await expect(
+				page.getByRole( 'option', { name: option } )
+			).toHaveAttribute( 'aria-selected', 'true' );
+			await page.keyboard.press( 'Enter' );
+		};
+
+		try {
+			document = await createPage( requestUtils, { title } );
+			await openDocument( admin, page, document );
+
+			await runAction( 'Lock', /^Lock/ );
+			await expect(
+				page.locator( '.components-snackbar', {
+					hasText: 'Document locked.',
+				} )
+			).toBeVisible();
+			await expect
+				.poll(
+					async () =>
+						( await getPage( requestUtils, document.id ) )
+							.cortext_frozen
+				)
+				.toBeTruthy();
+			await runAction( 'Unlock', /^Unlock/ );
+			await expect
+				.poll(
+					async () =>
+						( await getPage( requestUtils, document.id ) )
+							.cortext_frozen
+				)
+				.toBeFalsy();
+
+			await runAction( 'Add to favorites', /^Add to favorites/ );
+			await expect
+				.poll( async () =>
+					(
+						await requestUtils.rest( {
+							path: '/cortext/v1/favorites',
+						} )
+					).favorites.map( ( favorite ) => favorite.id )
+				)
+				.toContain( document.id );
+			await runAction(
+				'Remove from favorites',
+				/^Remove from favorites/
+			);
+			await expect
+				.poll( async () =>
+					(
+						await requestUtils.rest( {
+							path: '/cortext/v1/favorites',
+						} )
+					).favorites.map( ( favorite ) => favorite.id )
+				)
+				.not.toContain( document.id );
+
+			await runAction( 'Duplicate', /^Duplicate/ );
+			await expect
+				.poll( () =>
+					page.evaluate(
+						() =>
+							new URL( window.location.href ).searchParams.get(
+								'p'
+							) || ''
+					)
+				)
+				.not.toContain( `-${ document.id }` );
+			const copyId = Number(
+				(
+					await page.evaluate( () =>
+						new URL( window.location.href ).searchParams.get( 'p' )
+					)
+				).match( /(\d+)$/ )[ 1 ]
+			);
+			copy = await getPage( requestUtils, copyId );
+			expect( copy.parent ).toBe( document.parent );
+		} finally {
+			await deletePage( requestUtils, copy );
+			await deletePage( requestUtils, document );
+		}
+	} );
 } );

@@ -19,10 +19,15 @@ import {
 import { __, sprintf } from '@wordpress/i18n';
 import {
 	box as archiveIcon,
+	copy as duplicateIcon,
+	lock as lockIcon,
 	moveTo as moveIcon,
 	pencil as renameIcon,
 	plus as newIcon,
+	starEmpty,
+	starFilled,
 	trash as trashIcon,
+	unlock as unlockIcon,
 } from '@wordpress/icons';
 import { useNavigate, useParams } from '@tanstack/react-router';
 
@@ -33,6 +38,7 @@ import {
 	listIconForRecord,
 	useCreateDocument,
 	useDocumentActions,
+	useFavoriteToggle,
 } from '../documents';
 import { documentFeatures } from '../documents/capabilities';
 import useDebouncedValue from '../hooks/useDebouncedValue';
@@ -242,6 +248,12 @@ function useNewDocumentPrompt( run, openPrompt ) {
 
 function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 	const actions = useDocumentActions();
+	const { createErrorNotice } = useDispatch( 'core/notices' );
+	const favorites = useFavoriteToggle( {
+		onError: ( message ) =>
+			message && createErrorNotice( message, { type: 'snackbar' } ),
+	} );
+	const isFavorite = favorites.isFavorite( record );
 	const promptForNewDocument = useNewDocumentPrompt( run, openPrompt );
 	const title = documentTitle( record );
 	const features = documentFeatures( record );
@@ -330,6 +342,44 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 	} );
 
 	useCommand( {
+		name: 'cortext/action/duplicate',
+		label: __( 'Duplicate', 'cortext' ),
+		context: CONTEXT,
+		category: 'action',
+		icon: duplicateIcon,
+		disabled:
+			! permissions.canCreate || ! permissions.canUpdate || ! isActive,
+		callback: ( { close } ) =>
+			run( close, () => actions.duplicate( record ) ),
+	} );
+
+	useCommand( {
+		name: 'cortext/action/lock',
+		label: isLocked ? __( 'Unlock', 'cortext' ) : __( 'Lock', 'cortext' ),
+		context: CONTEXT,
+		category: 'action',
+		icon: isLocked ? unlockIcon : lockIcon,
+		disabled: ! permissions.canUpdate || ! isActive,
+		callback: ( { close } ) =>
+			run( close, () =>
+				isLocked ? actions.unfreeze( record ) : actions.freeze( record )
+			),
+	} );
+
+	useCommand( {
+		name: 'cortext/action/favorite',
+		label: isFavorite
+			? __( 'Remove from favorites', 'cortext' )
+			: __( 'Add to favorites', 'cortext' ),
+		context: CONTEXT,
+		category: 'action',
+		icon: isFavorite ? starFilled : starEmpty,
+		disabled: favorites.disabled || ! isActive,
+		callback: ( { close } ) =>
+			run( close, () => favorites.toggle( record ) ),
+	} );
+
+	useCommand( {
 		name: 'cortext/action/archive',
 		label: __( 'Archive', 'cortext' ),
 		context: CONTEXT,
@@ -391,11 +441,18 @@ export default function DocumentPaletteCommands( { focusCanvas, openPrompt } ) {
 		[]
 	);
 	const run = useRunFromPalette( focusCanvas );
+	const { createWarningNotice } = useDispatch( 'core/notices' );
+	const onDuplicateNotice = useCallback(
+		( message ) =>
+			message && createWarningNotice( message, { type: 'snackbar' } ),
+		[ createWarningNotice ]
+	);
 
 	// The palette has no sidebar to hand focus back to, so the actions run
-	// without the sidebar's callbacks, like the inspector's actions panel.
+	// without the sidebar's focus callbacks, like the inspector's actions
+	// panel. What the sidebar shows inline goes to a snackbar instead.
 	return (
-		<DocumentsProvider>
+		<DocumentsProvider onDuplicateNotice={ onDuplicateNotice }>
 			<NewDocumentCommand
 				canCreate={ Boolean( canCreate ) }
 				run={ run }

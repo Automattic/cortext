@@ -1,5 +1,6 @@
 import apiFetch from '@wordpress/api-fetch';
 
+import { runAbility } from '../abilities/runAbility';
 import { DOCUMENT_POST_TYPE } from '../collections';
 
 /**
@@ -38,17 +39,17 @@ export function fetchDocumentRecord( id ) {
 }
 
 /**
- * Duplicates a document and caches the canonical record from the response.
+ * Duplicates a document through its ability and caches the copy's record.
  *
  * @param {Object}   record               Document to duplicate.
  * @param {Function} receiveEntityRecords core-data dispatcher.
- * @return {Promise<Object>} Duplicate response.
+ * @return {Promise<Object>} The copy's record, with `skipped_fields`.
  */
 export async function duplicateDocumentRecord( record, receiveEntityRecords ) {
-	const response = await apiFetch( {
-		path: `/cortext/v1/documents/${ record.id }/duplicate`,
-		method: 'POST',
+	const copy = await runAbility( 'cortext/duplicate-document', {
+		id: record.id,
 	} );
-	receiveCanonicalDocumentRecord( response?.post, receiveEntityRecords );
-	return response;
+	const post = await fetchDocumentRecord( copy.id );
+	receiveCanonicalDocumentRecord( post, receiveEntityRecords );
+	return { ...post, skipped_fields: copy.skipped_fields };
 }
