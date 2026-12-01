@@ -479,8 +479,8 @@ function PendingTour() {
 
 // The guided tour: one step at a time, on the screen it belongs to.
 export default function Tour() {
-	const { tour } = useTour();
+	const { tour, round } = useTour();
 	const hasPendingSteps =
 		! tour.off && STEPS.some( ( step ) => ! tour.done.includes( step.id ) );
-	return hasPendingSteps ? <PendingTour /> : null;
+	return hasPendingSteps ? <PendingTour key={ round } /> : null;
 }

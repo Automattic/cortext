@@ -81,6 +81,7 @@ it( 'turns the tour off and starts it over', async () => {
 
 	act( () => result.current.restart() );
 	expect( result.current.tour ).toEqual( { off: false, done: [] } );
+	expect( result.current.round ).toBe( 1 );
 	await waitFor( () =>
 		expect( lastSaved().data ).toEqual( { off: false, done: [] } )
 	);

@@ -312,4 +312,19 @@ test.describe( 'Guided tour', () => {
 
 		await expect( welcome ).toBeVisible();
 	} );
+
+	test( 'starts over on the screen where a step was hidden', async () => {
+		await openApp( page, String( seededPage.id ) );
+
+		const welcome = step( page, 'Welcome to Cortext' );
+		await expect( welcome ).toBeVisible();
+
+		// Opening the palette from the sidebar is a click outside the step,
+		// which hides it for this screen.
+		await page.locator( '.cortext-sidebar__quick-action--search' ).click();
+		await expect( welcome ).toBeHidden();
+		await page.getByRole( 'option', { name: /Take the tour/ } ).click();
+
+		await expect( welcome ).toBeVisible();
+	} );
 } );

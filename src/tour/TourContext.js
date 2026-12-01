@@ -17,6 +17,7 @@ const noop = () => {};
 
 const TourContext = createContext( {
 	tour: { ...EMPTY_TOUR, off: true },
+	round: 0,
 	complete: noop,
 	reopen: noop,
 	skip: noop,
@@ -69,10 +70,13 @@ export function TourProvider( { children } ) {
 		() => update( ( current ) => ( { ...current, off: true } ) ),
 		[ update ]
 	);
-	const restart = useCallback(
-		() => update( () => ( { ...EMPTY_TOUR } ) ),
-		[ update ]
-	);
+	// Counts the times the tour starts over, so anything hidden for the
+	// current screen shows again too.
+	const [ round, setRound ] = useState( 0 );
+	const restart = useCallback( () => {
+		update( () => ( { ...EMPTY_TOUR } ) );
+		setRound( ( count ) => count + 1 );
+	}, [ update ] );
 
 	// Doing what a step points at finishes it, whether or not it is showing.
 	useEffect( () => {
@@ -94,8 +98,8 @@ export function TourProvider( { children } ) {
 	}, [ tour, complete ] );
 
 	const value = useMemo(
-		() => ( { tour, complete, reopen, skip, restart } ),
-		[ tour, complete, reopen, skip, restart ]
+		() => ( { tour, round, complete, reopen, skip, restart } ),
+		[ tour, round, complete, reopen, skip, restart ]
 	);
 
 	return (

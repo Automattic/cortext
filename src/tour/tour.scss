@@ -145,7 +145,6 @@
 }
 
 @keyframes cortext-tour-fade {
-
 	from {
 		opacity: 0;
 	}
@@ -170,7 +169,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-
 	.cortext-tour__spotlight,
 	.cortext-tour__spotlight.is-gliding {
 		transition: none;
