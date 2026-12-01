@@ -4614,11 +4614,7 @@ final class SeedDummyCollections {
 			$this->find_seeded_page_id( 'Library' ),
 			$this->find_seeded_page_id( 'Team Workspace' ),
 		);
-		$favorites  = array_slice(
-			array_values( array_unique( array_filter( $candidates, array( $this, 'active_preference_target_exists' ) ) ) ),
-			0,
-			3
-		);
+		$favorites  = array_values( array_unique( array_filter( $candidates, array( $this, 'active_preference_target_exists' ) ) ) );
 
 		if ( ! $favorites ) {
 			$this->warning( 'No valid favorites were found to seed.' );
