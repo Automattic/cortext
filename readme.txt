@@ -4,7 +4,7 @@ Tags: knowledge-base, collections, custom-post-types, block-editor, publishing
 Requires at least: 7.1
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.4.0
+Stable tag: 0.5.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -74,6 +74,84 @@ Notion's Terms of Service (https://www.notion.so/28ffdd083dc3473e9c2da6ec011b58a
 1. The Cortext workspace showing a seeded Library page with a catalog table and detail panel.
 
 == Changelog ==
+
+= 0.5.0 =
+Enhancements:
+
+**Canvas**
+
+* Show who created and last edited a document behind a clock in the top bar. ([#616](https://github.com/Automattic/cortext/pull/616))
+
+**Collections**
+
+* Show the collection a multi-trait row was opened from in the breadcrumb. ([#560](https://github.com/Automattic/cortext/pull/560))
+* Show rows that belong to several collections in the sample workspace. ([#569](https://github.com/Automattic/cortext/pull/569))
+* Let a page in the tree take traits through the traits endpoint. ([#577](https://github.com/Automattic/cortext/pull/577))
+* Let a collection be a kind of another collection. ([#584](https://github.com/Automattic/cortext/pull/584))
+* Report which trait brings each inherited trait on a document. ([#585](https://github.com/Automattic/cortext/pull/585))
+* Bring a collection's documents along when it becomes a kind of another. ([#586](https://github.com/Automattic/cortext/pull/586))
+* Treat a page with traits as a page in the editor and sidebar. ([#589](https://github.com/Automattic/cortext/pull/589))
+* Give collections a singular name for their documents. ([#596](https://github.com/Automattic/cortext/pull/596))
+* Filter and sort by Created, Last edited and who made them. ([#600](https://github.com/Automattic/cortext/pull/600))
+* Show Kind of in the sample workspace. ([#618](https://github.com/Automattic/cortext/pull/618))
+* Use one inspector for every document. ([#619](https://github.com/Automattic/cortext/pull/619))
+* Explain traits where they act. ([#640](https://github.com/Automattic/cortext/pull/640))
+* Keep sample books and music under Library. ([#650](https://github.com/Automattic/cortext/pull/650))
+* Show more of Cortext in the sample workspace. ([#652](https://github.com/Automattic/cortext/pull/652))
+
+**Shell**
+
+* Describe search, collections and rows as abilities. ([#550](https://github.com/Automattic/cortext/pull/550))
+* Create, edit, move, archive and trash documents through abilities. ([#554](https://github.com/Automattic/cortext/pull/554))
+* Replace the beta notice with a guided tour. ([#645](https://github.com/Automattic/cortext/pull/645))
+
+**Other**
+
+* Let a row belong to several collections through traits. ([#499](https://github.com/Automattic/cortext/pull/499))
+* Move the peek between side, center and full screen without reloading it. ([#535](https://github.com/Automattic/cortext/pull/535))
+* Show each trait as the header of its property group. ([#562](https://github.com/Automattic/cortext/pull/562))
+* Add a Traits view that lists every trait and opens its collection. ([#570](https://github.com/Automattic/cortext/pull/570))
+* Apply a trait by typing # in a row. ([#575](https://github.com/Automattic/cortext/pull/575))
+* Add Kind of to the collection settings. ([#587](https://github.com/Automattic/cortext/pull/587))
+* Show where an inherited trait comes from on a document. ([#591](https://github.com/Automattic/cortext/pull/591))
+* Show what each trait is a kind of and relates to in the Traits view. ([#613](https://github.com/Automattic/cortext/pull/613))
+* Add a trait to a page from its title. ([#617](https://github.com/Automattic/cortext/pull/617))
+* Remove one relation link instead of rewriting them all when a document is deleted. ([#623](https://github.com/Automattic/cortext/pull/623))
+
+Bug fixes:
+
+**Canvas**
+
+* Finish loading rows opened from a scrolled canvas. ([#654](https://github.com/Automattic/cortext/pull/654))
+
+**Collections**
+
+* Load traits only for rows. ([#559](https://github.com/Automattic/cortext/pull/559))
+* Keep the traits of a locked row read-only. ([#563](https://github.com/Automattic/cortext/pull/563))
+* Show picked times on the site's clock everywhere. ([#573](https://github.com/Automattic/cortext/pull/573))
+* Leave tracks out of the compact sample workspace. ([#574](https://github.com/Automattic/cortext/pull/574))
+* Line trait group headers up with the property columns. ([#595](https://github.com/Automattic/cortext/pull/595))
+* Keep accents, quotes and symbols in option names and formulas. ([#621](https://github.com/Automattic/cortext/pull/621))
+* Save text and links exactly as typed. ([#622](https://github.com/Automattic/cortext/pull/622))
+* Keep a collection's settings when duplicating it. ([#632](https://github.com/Automattic/cortext/pull/632))
+* Stop rows becoming collections, Kind of loops, and unchecked inherited traits. ([#633](https://github.com/Automattic/cortext/pull/633))
+* Finish a collection's Kind of link when the tab closes halfway. ([#634](https://github.com/Automattic/cortext/pull/634))
+* Hide archived traits on pages and let inherited ones go. ([#635](https://github.com/Automattic/cortext/pull/635))
+* Keep traits removed elsewhere from coming back, and undo the whole add. ([#636](https://github.com/Automattic/cortext/pull/636))
+* Keep backslashes when duplicating documents. ([#638](https://github.com/Automattic/cortext/pull/638))
+* Add a property to the trait you pick on a document. ([#639](https://github.com/Automattic/cortext/pull/639))
+* Say Unarchive or Restore in document reorder errors. ([#641](https://github.com/Automattic/cortext/pull/641))
+* Pick Kind of traits with the Add trait picker. ([#643](https://github.com/Automattic/cortext/pull/643))
+
+**Shell**
+
+* Line up the buttons in the delete permanently dialog. ([#637](https://github.com/Automattic/cortext/pull/637))
+
+**Other**
+
+* Show relation chips to logged-out visitors again. ([#551](https://github.com/Automattic/cortext/pull/551))
+* Show the icon and cover on sample documents nobody has opened. ([#556](https://github.com/Automattic/cortext/pull/556))
+* Keep accented text and long decimals from breaking the property index. ([#624](https://github.com/Automattic/cortext/pull/624))
 
 = 0.4.0 =
 Enhancements:
