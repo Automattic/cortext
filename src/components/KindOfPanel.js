@@ -26,7 +26,7 @@ export default function KindOfPanel( { collectionId } ) {
 			<div className="cortext-document-inspector__tools">
 				<p className="cortext-document-inspector__help">
 					{ __(
-						"Pick what this trait is a kind of: every Author is a Person, for example. Documents with this trait get that one too, with its properties, and can't drop it on their own. Clearing this later doesn't take it away.",
+						"Pick what this trait is a kind of: every Author is a Person, for example. Documents with this trait get that one too, with its properties, and can't drop it on their own. Clearing this later doesn't remove that trait from documents that already have it.",
 						'cortext'
 					) }
 				</p>
