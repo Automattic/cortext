@@ -39,8 +39,9 @@ jest.mock( '../../../src/documents/writeTraits', () => ( {
 
 jest.mock( '../../../src/components/AddTraitControl', () => ( {
 	__esModule: true,
-	default: ( { currentIds, isSaving, onAdd, renderToggle } ) => (
+	default: ( { currentIds, help, isSaving, onAdd, renderToggle } ) => (
 		<div>
+			<p>{ help }</p>
 			{ renderToggle( {
 				ref: null,
 				isOpen: false,
@@ -92,6 +93,9 @@ describe( 'AddFirstTraitAction', () => {
 
 		expect( screen.getByText( 'Add trait' ) ).toBeInTheDocument();
 		expect( screen.getByTestId( 'current' ) ).toHaveTextContent( '0' );
+		expect(
+			screen.getByText( /It stays where it is in the sidebar\./ )
+		).toBeInTheDocument();
 		fireEvent.click( screen.getByText( 'Pick Books' ) );
 
 		await waitFor( () =>

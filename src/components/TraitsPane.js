@@ -285,10 +285,12 @@ export default function TraitsPane( { isActive } ) {
 				getItemId={ ( item ) => `${ item.id }` }
 				empty={
 					<Text variant="muted">
-						{ __(
-							'No traits yet. Add a collection and its trait shows up here.',
-							'cortext'
-						) }
+						{ items.length > 0
+							? __( 'No traits match.', 'cortext' )
+							: __(
+									'No traits yet. Add a collection and its trait shows up here.',
+									'cortext'
+							  ) }
 					</Text>
 				}
 			/>
@@ -305,7 +307,7 @@ export default function TraitsPane( { isActive } ) {
 				<Heading level={ 2 }>{ __( 'Traits', 'cortext' ) }</Heading>
 				<Text className="cortext-traits-pane__description">
 					{ __(
-						'Every trait in the workspace. Open one to go to its collection.',
+						"A trait puts a document in a collection and gives it that collection's properties. A document can have several. Open one to go to its collection.",
 						'cortext'
 					) }
 				</Text>

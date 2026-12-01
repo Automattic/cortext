@@ -588,7 +588,7 @@ final class Documents {
 	public static function membership_empty_error(): WP_Error {
 		return new WP_Error(
 			'cortext_membership_empty',
-			__( 'A row must belong to at least one active collection.', 'cortext' ),
+			__( 'This document lives only in its collections, so it needs at least one trait.', 'cortext' ),
 			array( 'status' => 400 )
 		);
 	}

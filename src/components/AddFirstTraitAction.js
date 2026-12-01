@@ -51,6 +51,10 @@ function FirstTraitPicker( { postId, renderToggle } ) {
 	return (
 		<AddTraitControl
 			currentIds={ NO_TRAITS }
+			help={ __(
+				'Pick a collection. This document joins it and gets its properties. It stays where it is in the sidebar.',
+				'cortext'
+			) }
 			isSaving={ isSaving }
 			onAdd={ addTrait }
 			renderToggle={ renderToggle }

@@ -58,7 +58,7 @@ jest.mock( '@wordpress/components', () => ( {
 		</div>
 	),
 	MenuGroup: ( { children } ) => <div>{ children }</div>,
-	MenuItem: ( { children, disabled, onClick } ) => (
+	MenuItem: ( { children, disabled, info, onClick } ) => (
 		<button
 			type="button"
 			role="menuitem"
@@ -66,6 +66,7 @@ jest.mock( '@wordpress/components', () => ( {
 			onClick={ onClick }
 		>
 			{ children }
+			{ info ? <span>{ info }</span> : null }
 		</button>
 	),
 	Notice: ( { children } ) => <div role="alert">{ children }</div>,
@@ -287,6 +288,31 @@ describe( 'AdditionalCollectionProperties', () => {
 			screen.getByRole( 'menuitem', { name: 'Remove trait' } )
 		);
 		expect( onRemove ).toHaveBeenCalledWith( collection );
+	} );
+
+	it( 'keeps the last trait with "Remove trait" off and the reason', () => {
+		const onRemove = jest.fn();
+		render(
+			<AdditionalCollectionProperties
+				collection={ { id: 7, title: 'People', icon: '' } }
+				rowId={ 5 }
+				row={ {} }
+				onRemove={ onRemove }
+				isLastTrait
+			/>
+		);
+
+		const remove = screen.getByRole( 'menuitem', {
+			name: /Remove trait/,
+		} );
+		expect( remove ).toBeDisabled();
+		expect(
+			screen.getByText(
+				'This document lives only in its collections, so it keeps at least one trait.'
+			)
+		).toBeInTheDocument();
+		fireEvent.click( remove );
+		expect( onRemove ).not.toHaveBeenCalled();
 	} );
 
 	it( 'says where an inherited trait comes from and offers no way to remove it', () => {

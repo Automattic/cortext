@@ -31,9 +31,11 @@ Each **document in a collection** has its own values for the collection's proper
 - **Switch layout.** Toggle between table, grid, and list to see the same documents differently.
 - **Link documents.** Add a Relation property, pick the collection it points to, then connect documents from either side.
 - **Summarize with a rollup.** Add a Rollup property on top of a relation to count or total the related documents.
-- **Add a trait.** Open a document in a collection and choose "Add trait" to put it in another collection as well.
+- **Add a trait.** Open a document and choose "Add trait" to put it in a collection, or in one more. You can also type `#` in the text and pick a collection. That leaves a mention behind; deleting the mention keeps the trait.
+- **Remove a trait.** Open the menu on the trait's property group and choose "Remove trait". The document keeps its values for that trait's properties, and they come back if you add it again. A document that isn't in the sidebar lives only in its collections, so it always keeps at least one trait.
 - **Name one document.** Open a collection's settings and set "Singular name" under Identity, like "Author" for Authors. Documents use it in their property groups and in "Add trait".
-- **Make a collection a kind of another.** Open the collection, find "Kind of" in the settings sidebar, and pick the other collection. Its documents join that collection too, including the ones it already has.
+- **Make a collection a kind of another.** Open the collection, find "Kind of" in the settings sidebar, and pick the other collection. Its documents join that collection too, including the ones it already has. A trait that comes this way shows as "inherited from Author" and comes off only after the trait that brings it.
+- **See every trait.** Open the Traits view from the sidebar to list the traits in your workspace, with how many documents have each one. Open a trait to go to its collection.
 - **Embed a collection.** Inside a document, insert the "Collection view" block to show a collection's documents in place.
 - **Publish.** Publish a document to render it on your public site with the active WordPress theme.
 

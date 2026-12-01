@@ -1,5 +1,5 @@
 import { __, _n, sprintf } from '@wordpress/i18n';
-import { Dropdown, MenuGroup, MenuItem } from '@wordpress/components';
+import { Dropdown, MenuGroup, MenuItem, Tooltip } from '@wordpress/components';
 import { Fragment } from '@wordpress/element';
 import { Icon, check, chevronDown } from '@wordpress/icons';
 
@@ -130,6 +130,16 @@ export default function Breadcrumbs( {
 	const hasContextCollection = segments.some(
 		( segment ) => segment.isContextCollection
 	);
+	const otherCollectionsLabel = sprintf(
+		/* translators: %d: number of other collections. */
+		_n(
+			'Also in %d other collection',
+			'Also in %d other collections',
+			collections.length - 1,
+			'cortext'
+		),
+		collections.length - 1
+	);
 
 	return (
 		<nav
@@ -153,32 +163,27 @@ export default function Breadcrumbs( {
 								<CollectionMenu
 									collections={ collections }
 									renderToggle={ ( { isOpen, onToggle } ) => (
-										<button
-											type="button"
-											className="cortext-breadcrumbs__switch"
-											onClick={ onToggle }
-											aria-expanded={ isOpen }
-											aria-label={ sprintf(
-												/* translators: %d: number of other collections. */
-												_n(
-													'Also in %d other collection',
-													'Also in %d other collections',
-													collections.length - 1,
-													'cortext'
-												),
-												collections.length - 1
-											) }
-										>
-											<span className="cortext-breadcrumbs__count">
-												{ `+${
-													collections.length - 1
-												}` }
-											</span>
-											<Icon
-												icon={ chevronDown }
-												size={ 16 }
-											/>
-										</button>
+										<Tooltip text={ otherCollectionsLabel }>
+											<button
+												type="button"
+												className="cortext-breadcrumbs__switch"
+												onClick={ onToggle }
+												aria-expanded={ isOpen }
+												aria-label={
+													otherCollectionsLabel
+												}
+											>
+												<span className="cortext-breadcrumbs__count">
+													{ `+${
+														collections.length - 1
+													}` }
+												</span>
+												<Icon
+													icon={ chevronDown }
+													size={ 16 }
+												/>
+											</button>
+										</Tooltip>
 									) }
 								/>
 							) : null }

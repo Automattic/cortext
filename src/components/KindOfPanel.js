@@ -26,7 +26,7 @@ export default function KindOfPanel( { collectionId } ) {
 			<div className="cortext-document-inspector__tools">
 				<p className="cortext-document-inspector__help">
 					{ __(
-						'Documents in this collection also join the one you pick and get its properties. Clearing it later leaves them there.',
+						"Pick what this collection is a kind of: Author is a kind of Person, for example. Its documents join that collection too and get its properties, and they can't drop it on their own. Clearing this later leaves them there.",
 						'cortext'
 					) }
 				</p>

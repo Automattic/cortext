@@ -541,9 +541,11 @@ export default function Edit( { clientId, isSelected } ) {
 		}
 		onToggleVisible?.();
 	};
-	const removeTrait = traitWrites.canRemove
-		? traitWrites.removeCollection
-		: undefined;
+	// The last trait keeps its menu, with "Remove trait" off and the reason.
+	const removeTrait =
+		traitWrites.canRemove || traitWrites.isLastTrait
+			? traitWrites.removeCollection
+			: undefined;
 
 	// "Add trait" closes the trait groups.
 	const addTrait =
@@ -570,6 +572,7 @@ export default function Edit( { clientId, isSelected } ) {
 				onToggleCollapsed={ toggleTraitGroup }
 				onRemove={ removeTrait }
 				isRemoveDisabled={ traitWrites.isSaving }
+				isLastTrait={ traitWrites.isLastTrait }
 				isCollectionSaveLocked={ isCollectionSaveLocked }
 				isSaveLocked={ lockedCollectionIds.has(
 					Number( collection.id )
@@ -630,6 +633,7 @@ export default function Edit( { clientId, isSelected } ) {
 			onToggleCollapsed={ toggleTraitGroup }
 			onRemove={ removeTrait }
 			isRemoveDisabled={ traitWrites.isSaving }
+			isLastTrait={ traitWrites.isLastTrait }
 			isCollectionSaveLocked={ isCollectionSaveLocked }
 			isSaveLocked={ lockedCollectionIds.has( Number( collectionId ) ) }
 			registerPendingSaveFlusher={ registerPendingSaveFlusher }
@@ -658,7 +662,7 @@ export default function Edit( { clientId, isSelected } ) {
 						] }
 					>
 						{ __(
-							"Couldn't load the collections for this item.",
+							"Couldn't load this document's traits.",
 							'cortext'
 						) }
 					</Notice>
