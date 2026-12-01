@@ -107,9 +107,9 @@ final class DocumentDuplicator {
 			array(
 				'post_type'    => Document::POST_TYPE,
 				'post_status'  => in_array( $source->post_status, array( 'auto-draft', Documents::STATUS_ARCHIVED ), true ) ? 'private' : $source->post_status,
-				'post_title'   => $this->copy_title( $source ),
-				'post_content' => $source->post_content,
-				'post_excerpt' => $source->post_excerpt,
+				'post_title'   => wp_slash( $this->copy_title( $source ) ),
+				'post_content' => wp_slash( $source->post_content ),
+				'post_excerpt' => wp_slash( $source->post_excerpt ),
 				'post_parent'  => (int) $source->post_parent,
 			),
 			true
@@ -227,7 +227,7 @@ final class DocumentDuplicator {
 				array(
 					'post_type'   => Field::POST_TYPE,
 					'post_status' => 'private',
-					'post_title'  => $clone_title,
+					'post_title'  => wp_slash( $clone_title ),
 					'meta_input'  => $meta,
 				),
 				true
@@ -298,7 +298,7 @@ final class DocumentDuplicator {
 
 		$singular_name = (string) get_post_meta( (int) $source->ID, Document::SINGULAR_NAME_META, true );
 		if ( '' !== $singular_name ) {
-			update_post_meta( $target_id, Document::SINGULAR_NAME_META, $singular_name );
+			update_post_meta( $target_id, Document::SINGULAR_NAME_META, wp_slash( $singular_name ) );
 		}
 
 		$layout = get_post_meta( (int) $source->ID, 'cortext_detail_layout', true );
@@ -430,7 +430,7 @@ final class DocumentDuplicator {
 			if ( 'multiselect' === $field_type ) {
 				foreach ( get_post_meta( (int) $source->ID, $key, false ) as $value ) {
 					if ( '' !== $value && null !== $value ) {
-						add_post_meta( $target_id, $key, $value );
+						add_post_meta( $target_id, $key, wp_slash( $value ) );
 					}
 				}
 				continue;
@@ -438,7 +438,7 @@ final class DocumentDuplicator {
 
 			$value = get_post_meta( (int) $source->ID, $key, true );
 			if ( '' !== $value && null !== $value ) {
-				update_post_meta( $target_id, $key, $value );
+				update_post_meta( $target_id, $key, wp_slash( $value ) );
 			}
 		}
 
@@ -466,7 +466,7 @@ final class DocumentDuplicator {
 	private function copy_icon( WP_Post $source, int $target_id ): void {
 		$icon = (string) get_post_meta( (int) $source->ID, 'cortext_document_icon', true );
 		if ( '' !== $icon ) {
-			update_post_meta( $target_id, 'cortext_document_icon', $icon );
+			update_post_meta( $target_id, 'cortext_document_icon', wp_slash( $icon ) );
 		}
 	}
 

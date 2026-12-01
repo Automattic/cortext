@@ -21,6 +21,7 @@ use WP_REST_Request;
 
 final class Test_Post_Type_Document extends BaseTestCase {
 
+	use DatabaseSlashing;
 	use InMemoryPostsQuery;
 	use InMemoryTermStore;
 
@@ -42,6 +43,7 @@ final class Test_Post_Type_Document extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
+		$this->uninstall_database_slashing();
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 		wp_set_current_user( 0 );
@@ -498,6 +500,42 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		// the test reflects what the seed actually wrote.
 		$this->assertStringContainsString( '<!-- wp:cortext/data-view', (string) $collection->post_content );
 		$this->assertStringContainsString( '"collectionId":' . $collection_id, wp_unslash( (string) $collection->post_content ) );
+	}
+
+	public function test_seed_data_view_block_keeps_backslashes_in_existing_content(): void {
+		$this->install_database_slashing();
+		// Without `unfiltered_html`, kses rewrites the `&` in the markup.
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$url           = 'https://example.com/watch?v=1&t=2';
+		$collection_id = (int) wp_insert_post(
+			wp_slash(
+				array(
+					'post_type'    => Document::POST_TYPE,
+					'post_status'  => 'private',
+					'post_title'   => 'Becomes a collection',
+					'post_content' => serialize_block(
+						array(
+							'blockName'    => 'core/embed',
+							'attrs'        => array( 'url' => $url ),
+							'innerBlocks'  => array(),
+							'innerHTML'    => '',
+							'innerContent' => array(),
+						)
+					),
+				)
+			)
+		);
+		$before        = (string) get_post( $collection_id )->post_content;
+		$this->assertStringContainsString( '\u0026', $before );
+
+		Document::seed_data_view_block( $collection_id );
+
+		$after = (string) get_post( $collection_id )->post_content;
+		$this->assertStringStartsWith( $before, $after );
+		$blocks = array_column( parse_blocks( $after ), 'attrs', 'blockName' );
+		$this->assertSame( $url, $blocks['core/embed']['url'] );
+		$this->assertSame( $collection_id, $blocks['cortext/data-view']['collectionId'] );
 	}
 
 	public function test_data_view_owner_markup_locks_move_and_remove(): void {

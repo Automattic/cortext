@@ -22,12 +22,12 @@ use Cortext\Relations;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
-use WorDBless\Posts;
 use WP_Error;
 use WP_Post;
 
 final class Test_Document_Duplicator extends BaseTestCase {
 
+	use DatabaseSlashing;
 	use InMemoryPostsQuery;
 	use InMemoryTermStore;
 
@@ -58,10 +58,8 @@ final class Test_Document_Duplicator extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
-		remove_filter( 'wp_insert_post_data', array( $this, 'store_final_post_data' ), PHP_INT_MAX );
-		remove_filter( 'update_post_metadata', array( $this, 'add_new_meta_unslashed_once' ), 9 );
+		$this->uninstall_database_slashing();
 		remove_filter( 'wp_insert_post_data', array( $this->document_type, 'strip_foreign_root_data_views' ), 10 );
-		add_filter( 'wp_insert_post_data', array( Posts::init(), 'insert_post' ), 10, 3 );
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 		wp_set_current_user( 0 );
@@ -436,6 +434,25 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$this->assertSame( array( 'blue', 'red' ), $values );
 	}
 
+	public function test_duplicate_row_keeps_backslashes_in_field_values(): void {
+		$this->install_database_slashing();
+
+		$collection_id = $this->create_collection_with_fields( array( array( 'Path', 'text' ) ) );
+		$text_id       = Document::collection_field_ids( $collection_id )[0];
+		$tags_id       = $this->attach_field( $collection_id, 'Tags', 'multiselect' );
+		$row_id        = $this->create_row( $collection_id, 'Row' );
+		update_post_meta( $row_id, "field-{$text_id}", wp_slash( 'C:\Notes' ) );
+		add_post_meta( $row_id, "field-{$tags_id}", wp_slash( 'a\b' ) );
+		$this->assertSame( 'C:\Notes', get_post_meta( $row_id, "field-{$text_id}", true ) );
+
+		$result = $this->duplicator->duplicate( get_post( $row_id ) );
+
+		$this->assertIsArray( $result );
+		$new_row_id = (int) $result['document']->ID;
+		$this->assertSame( 'C:\Notes', get_post_meta( $new_row_id, "field-{$text_id}", true ) );
+		$this->assertSame( array( 'a\b' ), get_post_meta( $new_row_id, "field-{$tags_id}", false ) );
+	}
+
 	public function test_duplicate_row_preserves_all_memberships_and_each_collections_values(): void {
 		$collection_a = $this->create_collection_with_fields( array( array( 'Status', 'text' ) ) );
 		$collection_b = $this->create_collection_with_fields( array( array( 'Score', 'number' ) ) );
@@ -748,8 +765,44 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$this->assertSame( 'Person', get_post_meta( (int) $result['document']->ID, Document::SINGULAR_NAME_META, true ) );
 	}
 
+	public function test_duplicate_collection_keeps_backslashes_in_property_and_singular_names(): void {
+		$this->install_database_slashing();
+
+		$collection_id = $this->create_collection_with_fields( array( array( wp_slash( 'Ruta C:\\' ), 'text' ) ) );
+		update_post_meta( $collection_id, Document::SINGULAR_NAME_META, wp_slash( 'C:\\Persona' ) );
+		$this->assertSame( 'Ruta C:\\', get_post( Document::collection_field_ids( $collection_id )[0] )->post_title );
+
+		$result = $this->duplicator->duplicate( get_post( $collection_id ) );
+
+		$this->assertIsArray( $result );
+		$copy_id  = (int) $result['document']->ID;
+		$field_id = (int) $this->stored_collection_field_ids( $copy_id )[0];
+		$this->assertSame( 'Copy of Ruta C:\\', get_post( $field_id )->post_title );
+		$this->assertSame( 'C:\\Persona', get_post_meta( $copy_id, Document::SINGULAR_NAME_META, true ) );
+	}
+
+	public function test_duplicate_keeps_an_icon_with_escaped_characters(): void {
+		$this->install_database_slashing();
+
+		$source_id = $this->create_page( 'Quoted icon' );
+		$icon      = (string) wp_json_encode(
+			array(
+				'type'  => 'emoji',
+				'value' => '"\\',
+			),
+			JSON_UNESCAPED_UNICODE
+		);
+		update_post_meta( $source_id, DocumentIdentity::META_KEY, wp_slash( $icon ) );
+		$this->assertSame( $icon, get_post_meta( $source_id, DocumentIdentity::META_KEY, true ) );
+
+		$result = $this->duplicator->duplicate( get_post( $source_id ) );
+
+		$this->assertIsArray( $result );
+		$this->assertSame( $icon, get_post_meta( (int) $result['document']->ID, DocumentIdentity::META_KEY, true ) );
+	}
+
 	public function test_duplicate_collection_points_its_detail_layout_at_the_cloned_fields(): void {
-		$collection_id = $this->create_collection_with_fields(
+		$collection_id   = $this->create_collection_with_fields(
 			array(
 				array( 'Owner', 'text' ),
 				array( 'Due', 'date' ),
@@ -795,12 +848,8 @@ final class Test_Document_Duplicator extends BaseTestCase {
 	}
 
 	public function test_duplicate_collection_keeps_its_view_pointed_at_the_cloned_fields(): void {
-		// WorDBless saves posts from its own priority 10 `wp_insert_post_data`
-		// filter and keeps the content slashed, so block attributes don't
-		// parse back. Save the final data unslashed instead, as the database
-		// does, and drop foreign views from collection bodies like the plugin.
-		remove_filter( 'wp_insert_post_data', array( Posts::init(), 'insert_post' ), 10 );
-		add_filter( 'wp_insert_post_data', array( $this, 'store_final_post_data' ), PHP_INT_MAX, 3 );
+		// Drop foreign views from collection bodies like the plugin does.
+		$this->install_database_slashing();
 		add_filter( 'wp_insert_post_data', array( $this->document_type, 'strip_foreign_root_data_views' ), 10, 2 );
 
 		$collection_id = $this->create_collection_with_fields( array( array( 'Owner', 'text' ) ) );
@@ -871,9 +920,9 @@ final class Test_Document_Duplicator extends BaseTestCase {
 
 		$this->assertIsArray( $result );
 		$this->assertSame( array(), $result['skipped_fields'] );
-		$copy_id                          = (int) $result['document']->ID;
-		[ $score, $doubled, $plus_one ]   = array_map( 'intval', $this->stored_collection_field_ids( $copy_id ) );
-		$row_id                           = $this->create_row( $copy_id, 'Copied row' );
+		$copy_id                        = (int) $result['document']->ID;
+		[ $score, $doubled, $plus_one ] = array_map( 'intval', $this->stored_collection_field_ids( $copy_id ) );
+		$row_id                         = $this->create_row( $copy_id, 'Copied row' );
 		update_post_meta( $row_id, Relations::meta_key( $score ), '4' );
 		FormulaMaterializer::recompute_row( $copy_id, $row_id );
 
@@ -882,7 +931,7 @@ final class Test_Document_Duplicator extends BaseTestCase {
 	}
 
 	public function test_duplicate_collection_keeps_backslashes_in_formulas(): void {
-		add_filter( 'update_post_metadata', array( $this, 'add_new_meta_unslashed_once' ), 9, 4 );
+		$this->install_database_slashing();
 
 		$collection_id = $this->create_collection_with_fields( array( array( 'Name', 'text' ) ) );
 		$this->attach_formula_field( $collection_id, 'Greeting', 'concat("say \\"hi\\" ", field("Name"))' );
@@ -890,7 +939,7 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$result = $this->duplicator->duplicate( get_post( $collection_id ) );
 
 		$this->assertIsArray( $result );
-		$copy_id         = (int) $result['document']->ID;
+		$copy_id          = (int) $result['document']->ID;
 		[ $name, $greet ] = array_map( 'intval', $this->stored_collection_field_ids( $copy_id ) );
 		$this->assertSame( 'concat("say \\"hi\\" ", field("Name"))', get_post_meta( $greet, 'expression', true ) );
 		$row_id = $this->create_row( $copy_id, 'Copied row' );
@@ -900,34 +949,78 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$this->assertSame( 'say "hi" Ana', get_post_meta( $row_id, Relations::meta_key( $greet ), true ) );
 	}
 
-	/**
-	 * Adds a meta key that doesn't exist yet the way core does. WorDBless
-	 * passes the already unslashed value on to `add_metadata()`, which
-	 * unslashes it a second time and eats backslashes.
-	 *
-	 * @param mixed  $check      Short-circuit value.
-	 * @param int    $object_id  Post id.
-	 * @param string $meta_key   Meta key.
-	 * @param mixed  $meta_value Unslashed meta value.
-	 */
-	public function add_new_meta_unslashed_once( $check, int $object_id, string $meta_key, $meta_value ) {
-		if ( \WorDBless\PostMeta::init()->key_exists_for_object( $meta_key, $object_id ) ) {
-			return $check;
-		}
-		return (bool) add_metadata( 'post', $object_id, $meta_key, wp_slash( $meta_value ) );
-	}
+	public function test_duplicate_page_keeps_backslashes_in_title_content_and_excerpt(): void {
+		$this->install_database_slashing();
+		// Without `unfiltered_html`, kses rewrites the `&` in the markup.
+		wp_set_current_user(
+			(int) wp_insert_user(
+				array(
+					'user_login' => 'duplicator_admin',
+					'user_pass'  => 'password',
+					'role'       => 'administrator',
+				)
+			)
+		);
 
-	/**
-	 * Stores the final post data unslashed, as the database does.
-	 *
-	 * @param array $data                Slashed post data.
-	 * @param array $postarr             Sanitized post data.
-	 * @param array $unsanitized_postarr Original post data.
-	 */
-	public function store_final_post_data( array $data, array $postarr, array $unsanitized_postarr ): array {
-		$stored     = Posts::init()->insert_post( wp_unslash( $data ), $postarr, $unsanitized_postarr );
-		$data['ID'] = $stored['ID'];
-		return $data;
+		$url     = 'https://example.com/watch?v=1&t=2';
+		$value   = 'say "hi" <b>';
+		$content = serialize_block(
+			array(
+				'blockName'    => 'core/embed',
+				'attrs'        => array( 'url' => $url ),
+				'innerBlocks'  => array(),
+				'innerHTML'    => '',
+				'innerContent' => array(),
+			)
+		) . serialize_block(
+			array(
+				'blockName'    => 'cortext/data-view',
+				'attrs'        => array(
+					'collectionId' => 123,
+					'view'         => array(
+						'filters' => array(
+							array(
+								'field'    => 'title',
+								'operator' => 'is',
+								'value'    => $value,
+							),
+						),
+					),
+				),
+				'innerBlocks'  => array(),
+				'innerHTML'    => '',
+				'innerContent' => array(),
+			)
+		);
+		$this->assertStringContainsString( '\u0026', $content );
+		$this->assertStringContainsString( '\u0022', $content );
+
+		$source_id = (int) wp_insert_post(
+			wp_slash(
+				array(
+					'post_type'    => Document::POST_TYPE,
+					'post_status'  => 'private',
+					'post_title'   => 'C:\Notes',
+					'post_content' => $content,
+					'post_excerpt' => 'Back\slash',
+				)
+			)
+		);
+		$source    = get_post( $source_id );
+		$this->assertSame( 'C:\Notes', $source->post_title );
+		$this->assertStringEndsWith( $content, $source->post_content );
+
+		$result = $this->duplicator->duplicate( $source );
+
+		$this->assertIsArray( $result );
+		$copy = get_post( (int) $result['document']->ID );
+		$this->assertSame( 'Copy of C:\Notes', $copy->post_title );
+		$this->assertSame( $source->post_content, $copy->post_content );
+		$this->assertSame( 'Back\slash', $copy->post_excerpt );
+
+		$blocks = array_column( parse_blocks( $copy->post_content ), 'attrs', 'blockName' );
+		$this->assertSame( $url, $blocks['core/embed']['url'] );
+		$this->assertSame( $value, $blocks['cortext/data-view']['view']['filters'][0]['value'] );
 	}
 
 	private function create_page( string $title ): int {
