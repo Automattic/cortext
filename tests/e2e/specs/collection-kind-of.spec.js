@@ -84,7 +84,7 @@ test.describe( 'Collection kind of', () => {
 				.click();
 			await page.getByPlaceholder( 'Search traits' ).fill( PEOPLE_TITLE );
 			await page
-				.locator( '.cortext-collection-chooser' )
+				.locator( '.cortext-add-trait__popover' )
 				.getByRole( 'button', { name: PEOPLE_TITLE, exact: true } )
 				.click();
 

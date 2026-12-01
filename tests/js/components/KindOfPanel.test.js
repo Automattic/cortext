@@ -1,6 +1,6 @@
 /**
  * Tests for `src/components/KindOfPanel.js`: the collection inspector panel
- * that sets what a collection is a kind of. The hook and the picker are
+ * that sets what a collection is a kind of. The hook and the trait picker are
  * mocked, so each case controls the state the panel renders.
  */
 
@@ -10,14 +10,20 @@ jest.mock( '../../../src/hooks/useCollectionKindOf', () => ( {
 	__esModule: true,
 	default: jest.fn(),
 } ) );
-jest.mock( '../../../src/blocks/data-view/CollectionPicker', () => ( {
+jest.mock( '../../../src/components/AddTraitControl', () => ( {
 	__esModule: true,
-	default: ( { excludeId, onSelect, showSingularName } ) => (
-		<button onClick={ () => onSelect( 2 ) }>
-			{ `Pick${
-				showSingularName ? ' by singular name' : ''
-			}, without ${ excludeId }` }
-		</button>
+	default: ( { currentIds, help, isSaving, onAdd, renderToggle } ) => (
+		<>
+			{ renderToggle( {
+				ref: null,
+				isOpen: false,
+				onToggle: () => {},
+				disabled: isSaving,
+			} ) }
+			<button onClick={ () => onAdd( { id: 2 } ) }>
+				{ `${ help } Pick, without ${ [ ...currentIds ].join( ',' ) }` }
+			</button>
+		</>
 	),
 } ) );
 
@@ -63,16 +69,16 @@ describe( 'KindOfPanel', () => {
 		).toBeInTheDocument();
 	} );
 
-	it( 'lets you pick a collection, leaving this one out', () => {
+	it( 'lets you pick a trait, leaving this one out', () => {
 		const setKindOf = mockKindOf();
 		renderPanel();
 
-		fireEvent.click(
+		expect(
 			screen.getByRole( 'button', { name: 'Choose a trait' } )
-		);
+		).toBeInTheDocument();
 		fireEvent.click(
 			screen.getByRole( 'button', {
-				name: 'Pick by singular name, without 7',
+				name: 'Pick what this trait is a kind of. Pick, without 7',
 			} )
 		);
 
@@ -86,6 +92,11 @@ describe( 'KindOfPanel', () => {
 
 		expect(
 			screen.getByRole( 'button', { name: 'People' } )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', {
+				name: 'Pick what this trait is a kind of. Pick, without 7,2',
+			} )
 		).toBeInTheDocument();
 		fireEvent.click( screen.getByRole( 'button', { name: 'Clear' } ) );
 
@@ -106,6 +117,38 @@ describe( 'KindOfPanel', () => {
 		expect( screen.getByRole( 'status' ) ).toHaveTextContent(
 			'Adding documents to “People”… 12 left'
 		);
+	} );
+
+	it( 'shows the icon of the trait it is a kind of', () => {
+		mockKindOf( {
+			collections: [
+				{
+					...PEOPLE,
+					icon: JSON.stringify( { type: 'emoji', value: '🧑' } ),
+				},
+			],
+		} );
+		renderPanel();
+
+		const icon = screen
+			.getByRole( 'button', { name: 'People' } )
+			.querySelector( '.cortext-document-icon--emoji' );
+		expect( icon ).toHaveTextContent( '🧑' );
+		// The same size as in the picker, not the button's default.
+		expect( icon ).toHaveStyle( { width: '18px' } );
+	} );
+
+	it( 'leaves the icon out for a collection you cannot open', () => {
+		mockKindOf( { collections: [ { id: 2 } ] } );
+		renderPanel();
+
+		expect(
+			screen
+				.getByRole( 'button', {
+					name: "A collection you can't open",
+				} )
+				.querySelector( '.cortext-document-icon' )
+		).toBeNull();
 	} );
 
 	it( 'says how many documents are left while it brings them along', () => {

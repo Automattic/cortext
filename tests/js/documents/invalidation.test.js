@@ -8,6 +8,7 @@ import {
 import {
 	DOCUMENT_POST_TYPE,
 	collectionSearchQuery,
+	traitPickerQuery,
 } from '../../../src/collections';
 import {
 	afterDocumentTrash,
@@ -34,6 +35,10 @@ describe( 'afterDocumentTrash', () => {
 		expect( invalidateResolution ).toHaveBeenCalledWith(
 			'getEntityRecords',
 			[ 'postType', DOCUMENT_POST_TYPE, collectionSearchQuery( '' ) ]
+		);
+		expect( invalidateResolution ).toHaveBeenCalledWith(
+			'getEntityRecords',
+			[ 'postType', DOCUMENT_POST_TYPE, traitPickerQuery( 1, '' ) ]
 		);
 	} );
 } );

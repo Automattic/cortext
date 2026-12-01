@@ -28,23 +28,31 @@ export const FULL_PAGE_COLLECTION_QUERY = COLLECTION_QUERY;
 /**
  * Query for collection pickers. Searches on the server so collections past
  * the first page stay reachable, and asks only for `id` and `title`: `meta`
- * is what makes the shared collections list expensive to refetch. A picker
- * that names traits asks for `meta` too, for their singular names. The server
+ * is what makes the shared collections list expensive to refetch. The server
  * matches a collection search against the title and the singular name.
  *
- * @param {string}  search                   Search term; empty lists the first page.
- * @param {Object}  options                  Query options.
- * @param {boolean} options.withSingularName Include `meta` for singular names.
+ * @param {string} search Search term; empty lists the first page.
  * @return {Object} REST query for `getEntityRecords`.
  */
-export function collectionSearchQuery(
-	search,
-	{ withSingularName = false } = {}
-) {
-	const query = {
-		...COLLECTION_QUERY,
-		_fields: withSingularName ? 'id,title,meta' : 'id,title',
-	};
+export function collectionSearchQuery( search ) {
+	const query = { ...COLLECTION_QUERY, _fields: 'id,title' };
+	if ( search ) {
+		query.search = search;
+	}
+	return query;
+}
+
+/**
+ * Query for the trait picker ("Add trait", the Traits panel and Kind of). It
+ * names traits by their singular names and shows their icons, so it asks for
+ * `meta`, a page at a time.
+ *
+ * @param {number} page   Page to load, from 1.
+ * @param {string} search Search term; empty lists every trait.
+ * @return {Object} REST query for `getEntityRecords`.
+ */
+export function traitPickerQuery( page, search ) {
+	const query = { ...COLLECTION_QUERY, per_page: 20, page };
 	if ( search ) {
 		query.search = search;
 	}
