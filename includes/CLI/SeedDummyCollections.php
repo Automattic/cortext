@@ -29,7 +29,7 @@ final class SeedDummyCollections {
 
 	private const WORKSPACE_HOME_META_KEY   = 'cortext_workspace_home';
 	private const FAVORITES_META_KEY        = 'cortext_favorites';
-	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-01-team-members';
+	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-01-bookshelf';
 	private const ENTRY_CONTENT_VERSION     = 'public-beta-row-seed-2026-06-02-humanized';
 	private const SEED_LOOKUP_POST_STATUSES = array(
 		'draft',
@@ -359,9 +359,9 @@ final class SeedDummyCollections {
 			'recommendations' => 'Team Workspace',
 			'notes'           => 'Team notes',
 			'meetings'        => 'Team notes',
-			'books'           => 'Library',
-			'authors'         => 'Library',
-			'publishers'      => 'Library',
+			'books'           => 'Bookshelf',
+			'authors'         => 'Bookshelf',
+			'publishers'      => 'Bookshelf',
 			'albums'          => 'Music Catalog',
 			'tracks'          => 'Music Catalog',
 			'musicians'       => 'Music Catalog',
@@ -4316,16 +4316,31 @@ final class SeedDummyCollections {
 				'cover'    => CORTEXT_PATH . 'seed-assets/covers/library-interior.jpg',
 				'content'  => $this->page_content(
 					array(
-						$this->paragraph( 'Library keeps books connected to authors and publishers, and Music Catalog, just below it, does the same for records. There are enough of them for filters, search, relation chips, and rollups to feel useful.' ),
+						$this->paragraph( 'Two catalogs with enough records for filters, search, relation chips, and rollups to feel useful.' ),
+						$this->list_block(
+							array(
+								'Bookshelf keeps books connected to their authors and publishers.',
+								'Music Catalog does the same for albums, tracks, artists, and labels.',
+							)
+						),
 						$this->paragraph( 'Done exploring? Move Library to the trash and both catalogs go with it. Your own pages stay put.' ),
-						$this->heading( 'Catalog', 2 ),
-						$this->data_view_block( $collection_ids['books'] ?? 0 ),
-						$this->heading( 'People and imprints', 2 ),
-						$this->data_view_block( $collection_ids['authors'] ?? 0 ),
-						$this->data_view_block( $collection_ids['publishers'] ?? 0 ),
 					)
 				),
 				'children' => array(
+					array(
+						'title'   => 'Bookshelf',
+						'icon'    => '📖',
+						'content' => $this->page_content(
+							array(
+								$this->paragraph( 'Books, the authors who wrote them, and the publishers who printed them. Each book links to one author and one publisher, and both sides count what they have.' ),
+								$this->heading( 'Catalog', 2 ),
+								$this->data_view_block( $collection_ids['books'] ?? 0 ),
+								$this->heading( 'Authors and imprints', 2 ),
+								$this->data_view_block( $collection_ids['authors'] ?? 0 ),
+								$this->data_view_block( $collection_ids['publishers'] ?? 0 ),
+							)
+						),
+					),
 					array(
 						'title'   => 'Music Catalog',
 						'icon'    => array(
@@ -4335,7 +4350,7 @@ final class SeedDummyCollections {
 						),
 						'content' => $this->page_content(
 							array(
-								$this->paragraph( 'Music Catalog has more links than the books one level up. Albums belong to artists and labels, tracks belong to albums, and album rows summarize the songs attached to them.' ),
+								$this->paragraph( 'Music Catalog has more links than Bookshelf. Albums belong to artists and labels, tracks belong to albums, and album rows summarize the songs attached to them.' ),
 								$this->heading( 'Albums and tracks', 2 ),
 								$this->data_view_block(
 									$collection_ids['albums'] ?? 0,

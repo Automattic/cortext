@@ -295,7 +295,7 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 	}
 
 	public function test_nesting_collection_under_archived_page_archives_collection_and_rows(): void {
-		$page_id = $this->create_page( 'Library' );
+		$page_id = $this->create_page( 'Bookshelf' );
 		$this->archive_cascade->archive( $page_id );
 
 		$collection_id = $this->create_page( 'Books' );
