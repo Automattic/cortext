@@ -38,6 +38,9 @@ import useTraitMemberships from '../../hooks/useTraitMemberships';
 import { useTraitRemovalHandler } from '../../hooks/traitRemovalRequests';
 import useDetailLayoutEditing from '../../hooks/useDetailLayoutEditing';
 
+// While its traits refresh, the block offers no trait to add a property to.
+const NO_TRAITS = [];
+
 // Row documents show collection properties between the title and body. Canvas
 // and RowEditor provide the source collection's fields and the fallback row
 // record; a row's other collections resolve their own fields. Pages
@@ -525,7 +528,11 @@ export default function Edit( { clientId, isSelected } ) {
 	);
 	const inspectorControls = (
 		<InspectorControls>
-			<DocumentPropertiesActions />
+			<DocumentPropertiesActions
+				traits={
+					membershipsAreActionable ? visibleMemberships : NO_TRAITS
+				}
+			/>
 		</InspectorControls>
 	);
 

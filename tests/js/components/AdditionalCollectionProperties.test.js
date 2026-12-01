@@ -10,6 +10,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 let mockFields;
 let mockLayout;
 let mockRowPropertiesProps;
+let mockCanAdd;
+let mockAddFormProps;
 
 jest.mock( '../../../src/hooks/useCollectionFields', () => ( {
 	__esModule: true,
@@ -37,6 +39,15 @@ jest.mock( '../../../src/components/DocumentIcon', () => ( {
 jest.mock( '../../../src/components/CollectionFieldsContext', () => ( {
 	__esModule: true,
 	CollectionFieldsSnapshotProvider: ( { children } ) => <>{ children }</>,
+} ) );
+
+jest.mock( '../../../src/components/fields/AddPropertyForm', () => ( {
+	__esModule: true,
+	canAddPropertyTo: () => mockCanAdd,
+	default: ( props ) => {
+		mockAddFormProps = props;
+		return <p data-testid="add-property-form" />;
+	},
 } ) );
 
 jest.mock( '@wordpress/components', () => ( {
@@ -91,6 +102,8 @@ beforeEach( () => {
 		hasLayoutProperties: true,
 	};
 	mockRowPropertiesProps = undefined;
+	mockCanAdd = false;
+	mockAddFormProps = undefined;
 } );
 
 describe( 'AdditionalCollectionProperties', () => {
@@ -401,5 +414,67 @@ describe( 'AdditionalCollectionProperties', () => {
 		expect(
 			screen.queryByRole( 'button', { name: /^People/ } )
 		).toBeNull();
+	} );
+	describe( 'Add property', () => {
+		const author = {
+			id: 7,
+			title: 'Authors',
+			singular_name: 'Author',
+			icon: '',
+		};
+		const renderGroup = ( props = {} ) =>
+			render(
+				<AdditionalCollectionProperties
+					collection={ author }
+					rowId={ 5 }
+					row={ {} }
+					{ ...props }
+				/>
+			);
+
+		beforeEach( () => {
+			mockCanAdd = true;
+		} );
+
+		it( 'adds a property to the trait from its header menu', () => {
+			renderGroup( { onRemove: jest.fn() } );
+
+			fireEvent.click(
+				screen.getByRole( 'menuitem', { name: 'Add property' } )
+			);
+
+			expect( mockAddFormProps.collection ).toBe( author );
+		} );
+
+		it( 'offers it on an inherited trait, without "Remove trait"', () => {
+			renderGroup( {
+				collection: { ...author, inheritedFrom: 'Novelist' },
+				onRemove: jest.fn(),
+			} );
+
+			expect(
+				screen.getByRole( 'menuitem', { name: 'Add property' } )
+			).toBeInTheDocument();
+			expect(
+				screen.queryByRole( 'menuitem', { name: 'Remove trait' } )
+			).toBeNull();
+		} );
+
+		it( 'is not offered when the trait can’t take a property', () => {
+			mockCanAdd = false;
+			renderGroup( { onRemove: jest.fn() } );
+
+			expect(
+				screen.queryByRole( 'menuitem', { name: 'Add property' } )
+			).toBeNull();
+		} );
+
+		it( 'is not offered while customizing the layout', () => {
+			renderGroup( { isLayoutEditing: true } );
+
+			expect(
+				screen.queryByRole( 'menuitem', { name: 'Add property' } )
+			).toBeNull();
+		} );
 	} );
 } );

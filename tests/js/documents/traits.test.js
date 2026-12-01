@@ -1,4 +1,5 @@
 import {
+	newPropertyScope,
 	traitLabel,
 	visibleTraits,
 	withInheritedFrom,
@@ -80,5 +81,19 @@ describe( 'traitLabel', () => {
 
 	it( 'treats a blank singular name as missing', () => {
 		expect( traitLabel( '   ', 'Musicians' ) ).toBe( 'Musicians' );
+	} );
+} );
+
+describe( 'newPropertyScope', () => {
+	it( 'names the documents by the singular name', () => {
+		expect( newPropertyScope( 'Author', 'Authors' ) ).toBe(
+			'Every Author gets this property.'
+		);
+	} );
+
+	it( 'falls back to the collection title without a singular name', () => {
+		expect( newPropertyScope( ' ', 'Authors' ) ).toBe(
+			'Every document in Authors gets this property.'
+		);
 	} );
 } );
