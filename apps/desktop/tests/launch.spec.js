@@ -225,10 +225,13 @@ function requestWithoutRuntimeAuth( url ) {
 async function waitForCortextShell( app ) {
 	const window = await app.firstWindow();
 	// The window starts on `loading.html`, then moves to wp-admin once PHP is
-	// ready. Wait for that hop before reading the DOM.
-	await window.waitForURL( /admin\.php\?page=cortext/, {
-		timeout: 90 * 1000,
-	} );
+	// ready. Wait for that hop before reading the DOM. Poll the URL instead
+	// of using waitForURL, which gives up on any failed navigation along the
+	// way even when the window still lands on wp-admin. A real load failure
+	// ends on the error page and times out here.
+	await expect
+		.poll( () => window.url(), { timeout: 90 * 1000 } )
+		.toMatch( /admin\.php\?page=cortext/ );
 	await expect( window.locator( '#cortext-root' ) ).toBeVisible( {
 		timeout: 30 * 1000,
 	} );
