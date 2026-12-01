@@ -13,7 +13,9 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
 use Cortext\Fields\FieldDefaults;
+use Cortext\Fields\FieldOptions;
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\MetaJson;
 use WP_Error;
 use WP_Post;
 
@@ -140,7 +142,7 @@ final class Field {
 
 		if ( array_key_exists( 'options', $payload ) ) {
 			$opts            = $payload['options'];
-			$meta['options'] = is_array( $opts ) ? (string) wp_json_encode( $opts ) : (string) $opts;
+			$meta['options'] = is_array( $opts ) ? MetaJson::encode( $opts ) : (string) $opts;
 		}
 
 		if ( array_key_exists( 'default', $payload ) ) {
@@ -152,7 +154,8 @@ final class Field {
 		}
 
 		if ( count( $meta ) > 0 ) {
-			$postarr['meta_input'] = $meta;
+			// `meta_input` unslashes every value, JSON escapes included.
+			$postarr['meta_input'] = wp_slash( $meta );
 		}
 
 		$result = $is_update
@@ -613,6 +616,7 @@ final class Field {
 		}
 
 		foreach ( self::STRUCTURAL_STRING_META as $key ) {
+			$is_option_list = in_array( $key, array( 'options', 'rollup_target_options' ), true );
 			register_post_meta(
 				self::POST_TYPE,
 				$key,
@@ -620,7 +624,9 @@ final class Field {
 					'type'              => 'string',
 					'single'            => true,
 					'show_in_rest'      => true,
-					'sanitize_callback' => 'sanitize_text_field',
+					'sanitize_callback' => $is_option_list
+						? array( FieldOptions::class, 'sanitize_meta' )
+						: 'sanitize_text_field',
 					'auth_callback'     => '__return_false',
 				)
 			);

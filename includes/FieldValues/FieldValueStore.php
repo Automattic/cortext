@@ -40,7 +40,7 @@ final class FieldValueStore {
 			$entries = is_array( $value ) ? $value : array( $value );
 			$stored  = array();
 			foreach ( $entries as $entry ) {
-				$text = sanitize_text_field( (string) $entry );
+				$text = TextValue::normalize( $entry );
 				if ( '' !== $text ) {
 					$this->add_document_meta( $row_id, $key, $text );
 					$stored[] = $text;
@@ -77,17 +77,27 @@ final class FieldValueStore {
 			return $stored;
 		}
 
-		$stored = sanitize_text_field( (string) $value );
+		// Select values are compared with their options, so both follow the
+		// same rule.
+		$stored = 'select' === $field_type ? TextValue::normalize( $value ) : sanitize_text_field( (string) $value );
 		$this->update_document_meta( $row_id, $key, $stored );
 		return $stored;
 	}
 
+	/**
+	 * The meta functions unslash what they get, so backslashes the user typed
+	 * need slashing here, and in `add_document_meta()`.
+	 *
+	 * @param int    $document_id Document id.
+	 * @param string $key         Meta key.
+	 * @param mixed  $value       Value as typed.
+	 */
 	private function update_document_meta( int $document_id, string $key, mixed $value ): void {
-		update_metadata( 'post', $document_id, $key, $value );
+		update_metadata( 'post', $document_id, $key, wp_slash( $value ) );
 	}
 
 	private function add_document_meta( int $document_id, string $key, mixed $value ): void {
-		add_metadata( 'post', $document_id, $key, $value );
+		add_metadata( 'post', $document_id, $key, wp_slash( $value ) );
 	}
 
 	private function delete_document_meta( int $document_id, string $key ): void {

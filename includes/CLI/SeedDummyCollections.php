@@ -15,6 +15,7 @@ use Cortext\CLI\Dev\SeedImageFetcher;
 use Cortext\Documents;
 use Cortext\FieldValues\DateTimeValue;
 use Cortext\Media\CortextMedia;
+use Cortext\MetaJson;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
@@ -5475,12 +5476,12 @@ final class SeedDummyCollections {
 			if ( $found ) {
 				update_post_meta( $found, 'type', $type );
 				if ( null !== $options ) {
-					update_post_meta( $found, 'options', wp_json_encode( $options ) );
+					update_post_meta( $found, 'options', wp_slash( MetaJson::encode( $options ) ) );
 				} else {
 					delete_post_meta( $found, 'options' );
 				}
 				if ( null !== $number_format ) {
-					update_post_meta( $found, 'number_format', wp_json_encode( $number_format ) );
+					update_post_meta( $found, 'number_format', wp_slash( MetaJson::encode( $number_format ) ) );
 				} else {
 					delete_post_meta( $found, 'number_format' );
 				}
@@ -5504,10 +5505,10 @@ final class SeedDummyCollections {
 
 			update_post_meta( $field_id, 'type', $type );
 			if ( null !== $options ) {
-				update_post_meta( $field_id, 'options', wp_json_encode( $options ) );
+				update_post_meta( $field_id, 'options', wp_slash( MetaJson::encode( $options ) ) );
 			}
 			if ( null !== $number_format ) {
-				update_post_meta( $field_id, 'number_format', wp_json_encode( $number_format ) );
+				update_post_meta( $field_id, 'number_format', wp_slash( MetaJson::encode( $number_format ) ) );
 			}
 			add_post_meta( $collection_id, 'cortext_fields', $field_id );
 			$field_ids[ $title ] = $field_id;
@@ -6677,7 +6678,7 @@ final class SeedDummyCollections {
 		if ( $target_field_id > 0 ) {
 			update_post_meta( $field_id, 'rollup_target_field_id', (string) $target_field_id );
 			foreach ( $this->rollup_target_meta( $target_field_id ) as $key => $value ) {
-				update_post_meta( $field_id, $key, $value );
+				update_post_meta( $field_id, $key, wp_slash( $value ) );
 			}
 		} else {
 			delete_post_meta( $field_id, 'rollup_target_field_id' );
