@@ -12,6 +12,7 @@ namespace Cortext\Tests;
 use Cortext\Documents;
 use Cortext\Documents\DocumentDuplicator;
 use Cortext\Formula\Compiler as FormulaCompiler;
+use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
@@ -21,6 +22,7 @@ use Cortext\Relations;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
+use WorDBless\Posts;
 use WP_Error;
 use WP_Post;
 
@@ -31,11 +33,13 @@ final class Test_Document_Duplicator extends BaseTestCase {
 
 	private Documents $documents;
 	private DocumentDuplicator $duplicator;
+	private Document $document_type;
 
 	public function set_up(): void {
 		parent::set_up();
 
-		( new Document() )->register_post_type();
+		$this->document_type = new Document();
+		$this->document_type->register_post_type();
 		( new ArchiveCascade() )->register_status();
 		( new DocumentIdentity() )->register();
 		$trait_taxonomy = new TraitTaxonomy();
@@ -54,6 +58,10 @@ final class Test_Document_Duplicator extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
+		remove_filter( 'wp_insert_post_data', array( $this, 'store_final_post_data' ), PHP_INT_MAX );
+		remove_filter( 'update_post_metadata', array( $this, 'add_new_meta_unslashed_once' ), 9 );
+		remove_filter( 'wp_insert_post_data', array( $this->document_type, 'strip_foreign_root_data_views' ), 10 );
+		add_filter( 'wp_insert_post_data', array( Posts::init(), 'insert_post' ), 10, 3 );
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 		wp_set_current_user( 0 );
@@ -713,6 +721,215 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$this->assertStringContainsString( 'pending', (string) get_post_meta( $cloned_field_id, 'default_value', true ) );
 	}
 
+	public function test_duplicate_collection_keeps_what_it_is_a_kind_of(): void {
+		$people  = $this->create_collection_with_fields( array( array( 'Email', 'email' ) ) );
+		$authors = $this->create_collection_with_fields( array( array( 'Pen name', 'text' ) ) );
+		TraitHierarchy::set_parents( $authors, array( $people ) );
+
+		$result = $this->duplicator->duplicate( get_post( $authors ) );
+
+		$this->assertIsArray( $result );
+		$copy_id = (int) $result['document']->ID;
+		$this->assertSame( array( $people ), TraitHierarchy::parents( $copy_id ) );
+
+		$document_id = $this->create_page( 'Ursula' );
+		$joined      = $this->documents->set_memberships( $document_id, array( $copy_id ) );
+		$this->assertIsArray( $joined );
+		$this->assertEqualsCanonicalizing( array( $copy_id, $people ), $joined );
+	}
+
+	public function test_duplicate_collection_keeps_its_singular_name(): void {
+		$collection_id = $this->create_collection_with_fields( array( array( 'Email', 'email' ) ) );
+		update_post_meta( $collection_id, Document::SINGULAR_NAME_META, 'Person' );
+
+		$result = $this->duplicator->duplicate( get_post( $collection_id ) );
+
+		$this->assertIsArray( $result );
+		$this->assertSame( 'Person', get_post_meta( (int) $result['document']->ID, Document::SINGULAR_NAME_META, true ) );
+	}
+
+	public function test_duplicate_collection_points_its_detail_layout_at_the_cloned_fields(): void {
+		$collection_id = $this->create_collection_with_fields(
+			array(
+				array( 'Owner', 'text' ),
+				array( 'Due', 'date' ),
+			)
+		);
+		[ $owner, $due ] = Document::collection_field_ids( $collection_id );
+		update_post_meta(
+			$collection_id,
+			'cortext_detail_layout',
+			array(
+				'fields' => array(
+					array(
+						'field'   => 'field-' . $due,
+						'visible' => true,
+					),
+					array(
+						'field'   => 'field-' . $owner,
+						'visible' => false,
+					),
+				),
+			)
+		);
+
+		$result = $this->duplicator->duplicate( get_post( $collection_id ) );
+
+		$this->assertIsArray( $result );
+		[ $new_owner, $new_due ] = array_map( 'intval', $this->stored_collection_field_ids( (int) $result['document']->ID ) );
+		$this->assertSame(
+			array(
+				'fields' => array(
+					array(
+						'field'   => 'field-' . $new_due,
+						'visible' => true,
+					),
+					array(
+						'field'   => 'field-' . $new_owner,
+						'visible' => false,
+					),
+				),
+			),
+			get_post_meta( (int) $result['document']->ID, 'cortext_detail_layout', true )
+		);
+	}
+
+	public function test_duplicate_collection_keeps_its_view_pointed_at_the_cloned_fields(): void {
+		// WorDBless saves posts from its own priority 10 `wp_insert_post_data`
+		// filter and keeps the content slashed, so block attributes don't
+		// parse back. Save the final data unslashed instead, as the database
+		// does, and drop foreign views from collection bodies like the plugin.
+		remove_filter( 'wp_insert_post_data', array( Posts::init(), 'insert_post' ), 10 );
+		add_filter( 'wp_insert_post_data', array( $this, 'store_final_post_data' ), PHP_INT_MAX, 3 );
+		add_filter( 'wp_insert_post_data', array( $this->document_type, 'strip_foreign_root_data_views' ), 10, 2 );
+
+		$collection_id = $this->create_collection_with_fields( array( array( 'Owner', 'text' ) ) );
+		$owner         = Document::collection_field_ids( $collection_id )[0];
+		$owner_key     = 'field-' . $owner;
+		wp_update_post(
+			array(
+				'ID'           => $collection_id,
+				'post_content' => '<!-- wp:paragraph --><p>Intro</p><!-- /wp:paragraph -->' . serialize_block(
+					array(
+						'blockName'    => 'cortext/data-view',
+						'attrs'        => array(
+							'collectionId' => $collection_id,
+							'view'         => array(
+								'type'         => 'grid',
+								'fields'       => array( 'title', $owner_key ),
+								'sort'         => array(
+									'field'     => $owner_key,
+									'direction' => 'desc',
+								),
+								'filters'      => array(
+									array(
+										'field'    => $owner_key,
+										'operator' => 'is',
+										'value'    => 'Ana',
+									),
+								),
+								'calculations' => array( $owner_key => 'count' ),
+							),
+						),
+						'innerBlocks'  => array(),
+						'innerHTML'    => '',
+						'innerContent' => array(),
+					)
+				) . '<!-- wp:cortext/data-view {"collectionId":' . $collection_id . ',"view":{"type":"list","fields":["title","' . $owner_key . '"]}} /-->',
+			)
+		);
+
+		$result = $this->duplicator->duplicate( get_post( $collection_id ) );
+
+		$this->assertIsArray( $result );
+		$copy_id    = (int) $result['document']->ID;
+		$new_key    = 'field-' . (int) $this->stored_collection_field_ids( $copy_id )[0];
+		$data_views = array_values(
+			array_filter(
+				parse_blocks( (string) get_post( $copy_id )->post_content ),
+				static fn( array $block ): bool => 'cortext/data-view' === $block['blockName']
+			)
+		);
+		$this->assertCount( 2, $data_views );
+		$this->assertSame( $copy_id, $data_views[0]['attrs']['collectionId'] );
+		$this->assertSame( $copy_id, $data_views[1]['attrs']['collectionId'] );
+		$this->assertSame( array( 'title', $new_key ), $data_views[1]['attrs']['view']['fields'] );
+		$view = $data_views[0]['attrs']['view'];
+		$this->assertSame( 'grid', $view['type'] );
+		$this->assertSame( array( 'title', $new_key ), $view['fields'] );
+		$this->assertSame( $new_key, $view['sort']['field'] );
+		$this->assertSame( $new_key, $view['filters'][0]['field'] );
+		$this->assertSame( array( $new_key => 'count' ), $view['calculations'] );
+	}
+
+	public function test_duplicate_collection_keeps_its_formulas_working(): void {
+		$collection_id = $this->create_collection_with_fields( array( array( 'Score', 'number' ) ) );
+		$this->attach_formula_field( $collection_id, 'Double score', 'field("Score") * 2' );
+		$this->attach_formula_field( $collection_id, 'Plus one', 'field("Double score") + 1' );
+
+		$result = $this->duplicator->duplicate( get_post( $collection_id ) );
+
+		$this->assertIsArray( $result );
+		$this->assertSame( array(), $result['skipped_fields'] );
+		$copy_id                          = (int) $result['document']->ID;
+		[ $score, $doubled, $plus_one ]   = array_map( 'intval', $this->stored_collection_field_ids( $copy_id ) );
+		$row_id                           = $this->create_row( $copy_id, 'Copied row' );
+		update_post_meta( $row_id, Relations::meta_key( $score ), '4' );
+		FormulaMaterializer::recompute_row( $copy_id, $row_id );
+
+		$this->assertSame( 8.0, (float) get_post_meta( $row_id, Relations::meta_key( $doubled ), true ) );
+		$this->assertSame( 9.0, (float) get_post_meta( $row_id, Relations::meta_key( $plus_one ), true ) );
+	}
+
+	public function test_duplicate_collection_keeps_backslashes_in_formulas(): void {
+		add_filter( 'update_post_metadata', array( $this, 'add_new_meta_unslashed_once' ), 9, 4 );
+
+		$collection_id = $this->create_collection_with_fields( array( array( 'Name', 'text' ) ) );
+		$this->attach_formula_field( $collection_id, 'Greeting', 'concat("say \\"hi\\" ", field("Name"))' );
+
+		$result = $this->duplicator->duplicate( get_post( $collection_id ) );
+
+		$this->assertIsArray( $result );
+		$copy_id         = (int) $result['document']->ID;
+		[ $name, $greet ] = array_map( 'intval', $this->stored_collection_field_ids( $copy_id ) );
+		$this->assertSame( 'concat("say \\"hi\\" ", field("Name"))', get_post_meta( $greet, 'expression', true ) );
+		$row_id = $this->create_row( $copy_id, 'Copied row' );
+		update_post_meta( $row_id, Relations::meta_key( $name ), 'Ana' );
+		FormulaMaterializer::recompute_row( $copy_id, $row_id );
+
+		$this->assertSame( 'say "hi" Ana', get_post_meta( $row_id, Relations::meta_key( $greet ), true ) );
+	}
+
+	/**
+	 * Adds a meta key that doesn't exist yet the way core does. WorDBless
+	 * passes the already unslashed value on to `add_metadata()`, which
+	 * unslashes it a second time and eats backslashes.
+	 *
+	 * @param mixed  $check      Short-circuit value.
+	 * @param int    $object_id  Post id.
+	 * @param string $meta_key   Meta key.
+	 * @param mixed  $meta_value Unslashed meta value.
+	 */
+	public function add_new_meta_unslashed_once( $check, int $object_id, string $meta_key, $meta_value ) {
+		if ( \WorDBless\PostMeta::init()->key_exists_for_object( $meta_key, $object_id ) ) {
+			return $check;
+		}
+		return (bool) add_metadata( 'post', $object_id, $meta_key, wp_slash( $meta_value ) );
+	}
+
+	/**
+	 * Stores the final post data unslashed, as the database does.
+	 *
+	 * @param array $data                Slashed post data.
+	 * @param array $postarr             Sanitized post data.
+	 * @param array $unsanitized_postarr Original post data.
+	 */
+	public function store_final_post_data( array $data, array $postarr, array $unsanitized_postarr ): array {
+		$stored     = Posts::init()->insert_post( wp_unslash( $data ), $postarr, $unsanitized_postarr );
+		$data['ID'] = $stored['ID'];
+		return $data;
+	}
+
 	private function create_page( string $title ): int {
 		$id = (int) wp_insert_post(
 			array(
@@ -774,11 +991,7 @@ final class Test_Document_Duplicator extends BaseTestCase {
 	 */
 	private function attach_formula_field( int $collection_id, string $title, string $expression ): int {
 		$field_id = $this->attach_field( $collection_id, $title, 'formula' );
-		$compiled = ( new FormulaCompiler() )->compile( $expression, $collection_id, $field_id );
-		update_post_meta( $field_id, 'expression', $expression );
-		update_post_meta( $field_id, 'formula_result_type', $compiled['result_type'] );
-		update_post_meta( $field_id, 'formula_ast', wp_json_encode( $compiled['ast'] ) );
-		update_post_meta( $field_id, 'formula_dep_field_ids', wp_json_encode( $compiled['deps'] ) );
+		FormulaCompiler::persist( $field_id, $expression, ( new FormulaCompiler() )->compile( $expression, $collection_id, $field_id ) );
 		return $field_id;
 	}
 
