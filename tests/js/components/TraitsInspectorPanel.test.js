@@ -189,7 +189,7 @@ describe( 'TraitsInspectorPanel', () => {
 		expect( screen.queryByTestId( 'add-trait' ) ).toBeNull();
 		expect(
 			screen.getByText(
-				"Traits put this document in a collection and give it that collection's properties."
+				'A trait gives this document properties. Documents with the same trait make up a collection.'
 			)
 		).toBeInTheDocument();
 	} );

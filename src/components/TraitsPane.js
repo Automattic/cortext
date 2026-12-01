@@ -307,7 +307,7 @@ export default function TraitsPane( { isActive } ) {
 				<Heading level={ 2 }>{ __( 'Traits', 'cortext' ) }</Heading>
 				<Text className="cortext-traits-pane__description">
 					{ __(
-						"A trait puts a document in a collection and gives it that collection's properties. A document can have several. Open one to go to its collection.",
+						'A trait gives documents their properties. The documents that share one make up its collection. Open a trait to go there.',
 						'cortext'
 					) }
 				</Text>

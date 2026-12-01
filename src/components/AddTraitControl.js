@@ -162,7 +162,7 @@ export default function AddTraitControl( {
 			<p className="cortext-add-trait__help">
 				{ help ??
 					__(
-						'Pick a collection. This document joins it and gets its properties.',
+						'Pick a trait to give this document its properties.',
 						'cortext'
 					) }
 			</p>

@@ -298,7 +298,7 @@ describe( 'AddTraitControl', () => {
 
 		expect(
 			screen.getByText(
-				'Pick a collection. This document joins it and gets its properties.'
+				'Pick a trait to give this document its properties.'
 			)
 		).toBeInTheDocument();
 	} );
