@@ -633,6 +633,18 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertSame( array( $collection_ids['bugs'] ), ( new Documents() )->membership_ids( $bug ) );
 	}
 
+	public function test_seed_kind_of_links_leaves_out_a_link_that_would_loop(): void {
+		$collection_ids = $this->seed_tasks_and_bugs();
+		TraitHierarchy::set_parents( $collection_ids['tasks'], array( $collection_ids['bugs'] ) );
+
+		$this->invoke_seeder_method( 'seed_kind_of_links', $collection_ids );
+
+		$bug = $this->invoke_seeder_method( 'entry_id_by_title', 'bugs', 'Sidebar overlap' );
+
+		$this->assertSame( array(), TraitHierarchy::parents( $collection_ids['bugs'] ) );
+		$this->assertSame( array( $collection_ids['bugs'] ), ( new Documents() )->membership_ids( $bug ) );
+	}
+
 	/**
 	 * Seeds an empty Tasks collection and a Bugs collection holding one row
 	 * that is not a task yet.

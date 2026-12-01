@@ -66,12 +66,6 @@ final class SeedDummyCollections {
 		'meetings' => 'notes',
 	);
 
-	/**
-	 * How many documents each pass brings into the collection their own is a
-	 * kind of, the same batch the "Kind of" setting uses.
-	 */
-	private const KIND_OF_BATCH_SIZE = 100;
-
 	private bool $seed_full_dataset = false;
 	private bool $fetch_real_images = false;
 	private array $messages         = array();
@@ -5738,8 +5732,8 @@ final class SeedDummyCollections {
 	 * Makes each sample collection in `KIND_OF` a kind of the other one, then
 	 * brings its documents into that collection the way the "Kind of" setting
 	 * does, in batches. A collection someone already linked keeps its link,
-	 * and no link is made to an archived or trashed collection or one that
-	 * would loop back. Running again picks up any documents still missing.
+	 * and no link is made to an archived collection or one that would loop
+	 * back. Running again picks up any documents still missing.
 	 *
 	 * @param array<string,int> $collection_ids Collection IDs keyed by slug.
 	 */
@@ -5755,7 +5749,7 @@ final class SeedDummyCollections {
 
 			if ( ! metadata_exists( 'post', $collection_id, TraitHierarchy::META_KEY ) ) {
 				if ( ! Documents::is_live_status( (string) get_post_status( $parent_id ) ) ) {
-					$this->warning( "Could not make '{$slug}' a kind of '{$parent_slug}': '{$parent_slug}' is archived or in Trash." );
+					$this->warning( "Could not make '{$slug}' a kind of '{$parent_slug}': '{$parent_slug}' is archived." );
 					continue;
 				}
 				if ( TraitHierarchy::would_cycle( $collection_id, $parent_id ) ) {
@@ -5767,7 +5761,7 @@ final class SeedDummyCollections {
 			}
 
 			do {
-				$remaining = $documents->close_memberships( $collection_id, self::KIND_OF_BATCH_SIZE );
+				$remaining = $documents->close_memberships( $collection_id, Documents::KIND_OF_BATCH_SIZE );
 			} while ( is_int( $remaining ) && $remaining > 0 );
 
 			if ( is_wp_error( $remaining ) ) {
