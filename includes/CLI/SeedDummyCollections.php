@@ -34,7 +34,7 @@ final class SeedDummyCollections {
 
 	private const WORKSPACE_HOME_META_KEY   = 'cortext_workspace_home';
 	private const FAVORITES_META_KEY        = 'cortext_favorites';
-	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-01-showcase';
+	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-01-showcase-bookshelf';
 	private const ENTRY_CONTENT_VERSION     = 'public-beta-row-seed-2026-06-02-humanized';
 	private const SEED_LOOKUP_POST_STATUSES = array(
 		'draft',
@@ -65,11 +65,10 @@ final class SeedDummyCollections {
 
 	/**
 	 * Which sample collection each one is a kind of, by seed slug: every bug
-	 * is a task, and every meeting is a note.
+	 * is a task.
 	 */
 	private const KIND_OF = array(
-		'bugs'     => 'tasks',
-		'meetings' => 'notes',
+		'bugs' => 'tasks',
 	);
 
 	private bool $seed_full_dataset = false;
@@ -98,8 +97,8 @@ final class SeedDummyCollections {
 	 *
 	 * A few rows belong to several collections at once: bug tasks also sit in
 	 * Bugs, some books and albums in Recommendations, two musicians in
-	 * Authors, and meeting notes in Meetings. Bugs is a kind of Tasks and
-	 * Meetings a kind of Notes, so those two always bring the other along.
+	 * Authors, and meeting notes in Meetings. Bugs is a kind of Tasks, so
+	 * every bug is also a task.
 	 *
 	 * Idempotent: skips anything that already exists, unless --reset is passed.
 	 *
@@ -4018,9 +4017,8 @@ final class SeedDummyCollections {
 				),
 				'entries' => $this->note_entries(),
 			),
-			// Meetings has no rows of its own: every meeting is a note that
-			// also wears it, see `shared_trait_rows()`. Meetings is a kind of
-			// Notes, see `KIND_OF`.
+			// Meetings has no rows of its own: each one is a note that also
+			// wears it, see `shared_trait_rows()`.
 			array(
 				'title'   => 'Meetings',
 				'slug'    => 'meetings',
@@ -4381,7 +4379,7 @@ final class SeedDummyCollections {
 								'icon'    => '🗒️',
 								'content' => $this->page_content(
 									array(
-										$this->paragraph( 'Notes the team keeps between meetings. Meetings is a kind of Notes: every meeting is also a note, so it shows up in both tables. Meetings adds the date, the type, and who was there.' ),
+										$this->paragraph( 'Notes the team keeps. A few of them are also meetings: they keep their note and add the date, the type, and who was there.' ),
 										$this->mention_paragraph(
 											'Pages can have traits too: Modeling guide lives in Getting started and is also a pinned note. %s is locked, so nobody changes it by accident.',
 											array( array( 'notes', 'How we write UI copy' ) )
