@@ -73,6 +73,12 @@ final class TemplatesController {
 			'/templates/(?P<id>\d+)',
 			array(
 				array(
+					'methods'             => 'GET',
+					'callback'            => array( $this, 'get_template' ),
+					'permission_callback' => array( $this, 'can_edit_template' ),
+					'args'                => $id_arg,
+				),
+				array(
 					'methods'             => 'POST',
 					'callback'            => array( $this, 'update_template' ),
 					'permission_callback' => array( $this, 'can_edit_template' ),
@@ -153,6 +159,14 @@ final class TemplatesController {
 			),
 			200
 		);
+	}
+
+	public function get_template( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$template = $this->templates->get( (int) $request->get_param( 'id' ) );
+		if ( $template instanceof WP_Error ) {
+			return $template;
+		}
+		return new WP_REST_Response( array( 'template' => $template ), 200 );
 	}
 
 	public function create_template( WP_REST_Request $request ): WP_REST_Response|WP_Error {

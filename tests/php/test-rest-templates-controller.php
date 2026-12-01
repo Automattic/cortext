@@ -559,6 +559,28 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		);
 	}
 
+	public function test_get_returns_the_saved_defaults(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Tasks' );
+		$key           = 'field-' . $this->attach_field( $collection_id, 'Status', 'text' );
+		$template_id   = $this->create_template(
+			array(
+				'kind'          => Templates::KIND_ROW,
+				'collection_id' => $collection_id,
+				'title'         => 'Task starter',
+			)
+		);
+		$this->request( 'POST', '/cortext/v1/templates/' . $template_id, array( 'field_values' => array( $key => 'hello' ) ) );
+
+		$response = $this->request( 'GET', '/cortext/v1/templates/' . $template_id );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( $key => 'hello' ), $response->get_data()['template']['field_values'] );
+
+		wp_set_current_user( $this->create_user( 'subscriber' ) );
+		$this->assertSame( 403, $this->request( 'GET', '/cortext/v1/templates/' . $template_id )->get_status() );
+	}
+
 	public function test_delete_removes_the_template_for_good(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$template_id = $this->create_template(

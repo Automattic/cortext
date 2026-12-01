@@ -7,6 +7,8 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 
 import {
 	createTemplate,
+	deleteTemplate,
+	duplicateTemplate,
 	fetchTemplates,
 	instantiateTemplate,
 	updateTemplate,
@@ -63,6 +65,24 @@ describe( 'template REST actions', () => {
 			path: '/cortext/v1/templates/2/instantiate',
 			method: 'POST',
 			data: { parent: 9 },
+		} );
+	} );
+
+	it( 'duplicates and deletes templates', async () => {
+		apiFetch
+			.mockResolvedValueOnce( { template: { id: 9 } } )
+			.mockResolvedValueOnce( { deleted: true, id: 2 } );
+
+		await expect( duplicateTemplate( 2 ) ).resolves.toEqual( { id: 9 } );
+		await deleteTemplate( 2 );
+
+		expect( apiFetch ).toHaveBeenNthCalledWith( 1, {
+			path: '/cortext/v1/templates/2/duplicate',
+			method: 'POST',
+		} );
+		expect( apiFetch ).toHaveBeenNthCalledWith( 2, {
+			path: '/cortext/v1/templates/2',
+			method: 'DELETE',
 		} );
 	} );
 } );

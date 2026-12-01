@@ -203,6 +203,11 @@ final class Templates {
 		return $post instanceof WP_Post ? $this->format_template( $post ) : $this->template_not_found_error();
 	}
 
+	public function get( int $id ) {
+		$template = $this->get_template_post( $id );
+		return $template instanceof WP_Error ? $template : $this->format_template( $template );
+	}
+
 	/**
 	 * Deletes a template for good. Templates don't use the trash, and the
 	 * documents created from one keep their own copy, so nothing else changes.
