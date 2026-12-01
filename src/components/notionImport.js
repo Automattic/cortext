@@ -15,6 +15,16 @@ const MAX_STALLED_TICKS = 2;
 // Notion should never emit a value close to this.
 const MAX_RETRY_AFTER_SECS = 60;
 
+// Failures worth another try: Notion or the network having a bad moment,
+// or this site timing out. A missing status means the request never got an
+// answer. Tick state is saved on the server, so a retried tick carries on
+// where the failed one stopped.
+const TRANSIENT_STATUSES = [ undefined, 500, 502, 503, 504 ];
+
+// Consecutive failed ticks tolerated before giving up, waiting 2, 4, 8, 16
+// and 32 seconds in between.
+const MAX_TRANSIENT_RETRIES = 5;
+
 const sleep = ( ms ) => new Promise( ( r ) => setTimeout( r, ms ) );
 
 /**
@@ -65,8 +75,8 @@ function finishImport( key, jobId ) {
 
 /**
  * Run an import end-to-end: start, then tick until done. `onProgress`
- * is invoked after every tick with the latest `{ processed, status,
- * has_more, collection_id }`. Resolves with the final state, or
+ * is invoked after every tick with the latest `{ processed, phase,
+ * content_done, skipped, status, has_more, collection_id }`. Resolves with the final state, or
  * rejects with the first error encountered (the partial collection
  * stays behind in Cortext — per the v1 "always new copy" decision the
  * user can re-run from scratch).
@@ -82,20 +92,31 @@ export async function runImport( key, dataSourceId, onProgress ) {
 
 	let state = started;
 	let stalledTicks = 0;
+	let failedTicks = 0;
 	while ( state.has_more ) {
 		let next;
 		try {
 			next = await tickImport( key, state.job_id );
+			failedTicks = 0;
 		} catch ( err ) {
-			if ( err?.data?.status !== 429 ) {
+			const status = err?.data?.status;
+			let wait;
+			if ( status === 429 ) {
+				// HTTP 429 (Too Many Requests)
+				wait = Math.min(
+					MAX_RETRY_AFTER_SECS,
+					Math.max( 1, Number( err.data.retry_after ) || 1 )
+				);
+			} else if (
+				TRANSIENT_STATUSES.includes( status ) &&
+				failedTicks < MAX_TRANSIENT_RETRIES
+			) {
+				failedTicks += 1;
+				wait = 2 ** failedTicks;
+			} else {
 				throw err;
 			}
 
-			// HTTP 429 (Too Many Requests)
-			const wait = Math.min(
-				MAX_RETRY_AFTER_SECS,
-				Math.max( 1, Number( err.data.retry_after ) || 1 )
-			);
 			onProgress?.( { ...state, retryAfter: wait } );
 			await sleep( wait * 1000 );
 			onProgress?.( { ...state, retryAfter: 0 } );
@@ -109,12 +130,17 @@ export async function runImport( key, dataSourceId, onProgress ) {
 			throw new Error( next.message );
 		}
 
-		// A tick that left `processed` unchanged while still claiming
+		// A rows tick that left `processed` unchanged while still claiming
 		// `has_more` is a stall signal: either the server didn't fetch
 		// new rows from Notion, or `import_rows` inserted zero. One
 		// such page can happen; consecutive stalls almost certainly
-		// mean a runaway loop, so we bail.
-		if ( next.has_more && next.processed === state.processed ) {
+		// mean a runaway loop, so we bail. Content ticks can spend
+		// several ticks on one long page, so they don't count.
+		if (
+			next.phase === 'rows' &&
+			next.has_more &&
+			next.processed === state.processed
+		) {
 			stalledTicks += 1;
 			if ( stalledTicks >= MAX_STALLED_TICKS ) {
 				throw new Error(

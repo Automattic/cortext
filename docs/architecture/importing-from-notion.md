@@ -22,6 +22,19 @@ Throughout this process, the client doesn't see any actual Notion data. It's mer
 
 Meanwhile, the server relies on the three endpoints to 1) create, 2) update, then 3) delete a WordPress option — `cortext_notion_import_{$uuid}` — that represents the ongoing import job. This option contains all the necessary data for each new tick to query the Notion API with the right _cursor_ data.
 
+### Page content
+
+A job runs in two phases, reported as `phase` in every tick response:
+
+1. **`rows`**: each tick imports one page of rows, as described above. Every new row id goes into a queue.
+2. **`content`**: once the last row exists, ticks fill in the rows' bodies, one row after another. Doing this after all rows exist means links between rows can find their target.
+
+A row's content is its Notion block tree. The server fetches it with [Retrieve block children](https://developers.notion.com/reference/get-block-children) (100 blocks per request) and fetches again for every block that has children of its own, except child pages and databases, which are separate documents. A long page can take many requests, and the API allows about 3 per second, so a content tick keeps fetching only for a few seconds (`cortext_notion_content_tick_seconds`, 8 by default) and then returns. The queue and the fetches still pending for the current page live in a second option, `cortext_notion_import_{$uuid}_content`, saved after every row and at the end of every tick, including one that fails. A tick that runs out of time, or that Notion rate-limits, therefore picks up exactly where it stopped. `content_done` counts rows whose content is in.
+
+The client retries a tick that fails with a server error or without an answer, waiting 2, 4, 8, 16 and 32 seconds, and gives up after five failures in a row; rate limits wait for Notion's `Retry-After` as before. A page or block Notion answers with a 403 or 404, for example a row deleted in Notion after the rows came in, is counted as skipped and the import carries on. Writing a row's content saves its first revision, so the content as imported can always be restored. Only one tick of a job runs at a time: a tick that arrives while another holds the job's lock gets a 429 and tries again shortly, and each row's progress is saved as soon as it's written, so a retry never writes a row twice.
+
+When a page's tree is complete, `Cortext\Notion\BlockConverter` turns it into block markup, and the importer appends that markup after the row's header blocks. The markup has to match what each block's `save()` produces, or the editor shows the block as invalid. Rich text is serialized with the same format nesting the editor uses for that reason. Blocks with no Cortext counterpart keep their text as a paragraph when they have any, and are counted by Notion type in the job's `skipped` map, which the Import screen shows when the import finishes.
+
 ## Notes on importing content from Notion
 
 This is a rolling document containing findings and recommendations related to the problem of importing data from Notion to Cortext. It centers on the structure of the external data and our own internal data models (WordPress posts, fields, and meta).

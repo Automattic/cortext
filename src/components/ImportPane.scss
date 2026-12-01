@@ -130,6 +130,11 @@
 		margin-inline-start: auto;
 	}
 
+	&__card-skipped {
+		display: block;
+		margin-block-start: $grid-unit-15;
+	}
+
 	&__card-error {
 		display: block;
 		margin-block-start: $grid-unit-15;

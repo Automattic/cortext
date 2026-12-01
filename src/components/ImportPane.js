@@ -22,6 +22,7 @@ import { useNavigate } from '@tanstack/react-router';
 
 import './ImportPane.scss';
 import { extractCollections, runImport } from './notionImport';
+import { skippedSummary } from './notionSkippedSummary';
 import { DOCUMENT_POST_TYPE, FULL_PAGE_COLLECTION_QUERY } from '../collections';
 import { ACTIVE_PAGES_QUERY } from './page-queries';
 import { computeDocumentUri } from '../router/useResolveEntity';
@@ -118,6 +119,9 @@ export default function ImportPane() {
 						...( prev[ collection.id ] ?? {} ),
 						status: progress.status === 'done' ? 'done' : 'running',
 						processed: progress.processed ?? 0,
+						phase: progress.phase,
+						contentDone: progress.content_done ?? 0,
+						skipped: progress.skipped,
 						retryAfter: progress.retryAfter ?? 0,
 						collection_id:
 							progress.collection_id ??
@@ -309,7 +313,10 @@ function CollectionCard( { collection, job, onImport } ) {
 
 	const status = job?.status ?? 'idle';
 	const processed = job?.processed ?? 0;
+	const contentDone = job?.contentDone ?? 0;
 	const retryAfter = job?.retryAfter ?? 0;
+	const skippedLine =
+		status === 'done' ? skippedSummary( job?.skipped ) : null;
 
 	useEffect( () => {
 		if ( ! retryAfter ) {
@@ -355,6 +362,18 @@ function CollectionCard( { collection, job, onImport } ) {
 							__( 'Waiting for Notion: %d s…', 'cortext' ),
 							timeUntilRetry
 					  );
+			} else if ( job?.phase === 'content' ) {
+				statusLine = sprintf(
+					/* translators: 1: documents whose content is in, 2: documents imported */
+					_n(
+						'Bringing in content: %1$d of %2$d document…',
+						'Bringing in content: %1$d of %2$d documents…',
+						processed,
+						'cortext'
+					),
+					contentDone,
+					processed
+				);
 			} else if ( processed ) {
 				statusLine = sprintf(
 					/* translators: %d: documents processed */
@@ -467,6 +486,14 @@ function CollectionCard( { collection, job, onImport } ) {
 							</HStack>
 						</HStack>
 					</div>
+					{ skippedLine && (
+						<Text
+							variant="muted"
+							className="cortext-import-collections__card-skipped"
+						>
+							{ skippedLine }
+						</Text>
+					) }
 					{ status === 'error' && job?.message && (
 						<Text
 							variant="muted"
