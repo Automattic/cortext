@@ -368,6 +368,16 @@ function spotlightBox( rect ) {
 	};
 }
 
+// The same place with nothing lit: a point in the middle of the box.
+function closedBox( box ) {
+	return {
+		left: box.left + box.width / 2,
+		top: box.top + box.height / 2,
+		width: 0,
+		height: 0,
+	};
+}
+
 // One dimmed layer for the whole tour. It stays put from one step to the
 // next and glides to the new target, instead of going dark and coming back.
 function TourSpotlight( { stepId, rect } ) {
@@ -390,21 +400,30 @@ function TourSpotlight( { stepId, rect } ) {
 	}, [ stepId ] );
 
 	// The new place and the glide land in the same update, so the browser
-	// animates from the old place instead of jumping.
+	// animates from the old place instead of jumping. With no step showing,
+	// the lit area closes where it was while the dimming waits.
 	const glideTimerRef = useRef();
+	const glide = () => {
+		setIsGliding( true );
+		window.clearTimeout( glideTimerRef.current );
+		glideTimerRef.current = window.setTimeout(
+			() => setIsGliding( false ),
+			350
+		);
+	};
 	useLayoutEffect( () => {
 		if ( ! stepId ) {
+			shownIdRef.current = null;
+			if ( isVisibleRef.current ) {
+				glide();
+				setBox( ( current ) => current && closedBox( current ) );
+			}
 			return;
 		}
-		const previousId = shownIdRef.current;
+		const isNewStep = shownIdRef.current !== stepId;
 		shownIdRef.current = stepId;
-		if ( previousId && previousId !== stepId && isVisibleRef.current ) {
-			setIsGliding( true );
-			window.clearTimeout( glideTimerRef.current );
-			glideTimerRef.current = window.setTimeout(
-				() => setIsGliding( false ),
-				350
-			);
+		if ( isNewStep && isVisibleRef.current ) {
+			glide();
 		}
 		setBox( spotlightBox( rect ) );
 	}, [ stepId, rect ] );
