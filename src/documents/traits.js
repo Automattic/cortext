@@ -182,3 +182,20 @@ export function lastTraitReason() {
 		'cortext'
 	);
 }
+
+/**
+ * Why an inherited trait can't be removed on its own.
+ *
+ * @param {Object} collection Trait summary marked by `withInheritedFrom`.
+ * @return {string} The reason, for the disabled remove action.
+ */
+export function inheritedTraitReason( collection ) {
+	if ( ! collection.inheritedFrom ) {
+		return __( 'Comes with another trait on this document.', 'cortext' );
+	}
+	return sprintf(
+		/* translators: 1: name of the trait that brings this one. */
+		__( 'Comes with %1$s. Remove %1$s first.', 'cortext' ),
+		collection.inheritedFrom
+	);
+}

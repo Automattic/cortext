@@ -304,6 +304,15 @@ test.describe( 'Traits on a page in the tree', () => {
 				requestUtils,
 				child && `/wp/v2/crtxt_documents/${ child.id }`
 			);
+			// An archived document can't be deleted for good until it comes back.
+			if ( books ) {
+				await requestUtils
+					.rest( {
+						method: 'POST',
+						path: `/cortext/v1/documents/${ books.id }/unarchive`,
+					} )
+					.catch( () => {} );
+			}
 			for ( const created of [ field, director ] ) {
 				await deleteIfCreated(
 					requestUtils,

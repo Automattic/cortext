@@ -198,6 +198,11 @@ jest.mock( '../../../src/hooks/useTraitMemberships', () => {
 	};
 } );
 
+jest.mock( '@tanstack/react-router', () => ( {
+	__esModule: true,
+	useNavigate: () => jest.fn(),
+} ) );
+
 jest.mock( '../../../src/components/DocumentIcon', () => ( {
 	__esModule: true,
 	default: () => null,

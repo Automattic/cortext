@@ -1,6 +1,8 @@
 /**
  * E2E coverage for a row's traits in its properties: each trait heads its own
  * property group, folds from that header, and is added or removed from there.
+ * Every header's menu opens its trait's collection; an inherited one's says
+ * why it can't be removed.
  */
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
@@ -653,6 +655,119 @@ test.describe( 'Trait headers', () => {
 				}
 			}
 			for ( const fixture of [ books, reading ] ) {
+				await deleteIfCreated(
+					requestUtils,
+					fixture?.field &&
+						`/wp/v2/crtxt_fields/${ fixture.field.id }`
+				);
+				await deleteIfCreated(
+					requestUtils,
+					fixture?.collection &&
+						`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+				);
+			}
+		}
+	} );
+
+	test( 'keeps an inherited trait and opens its collection', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		const notesTitle = `E2E Notes ${ suffix }`;
+		const meetingsTitle = `E2E Meetings ${ suffix }`;
+		const note = `E2E Note ${ suffix }`;
+		const meeting = `E2E Meeting ${ suffix }`;
+		let notes;
+		let meetings;
+		let doc;
+
+		try {
+			notes = await createCollection(
+				requestUtils,
+				notesTitle,
+				'Summary'
+			);
+			meetings = await createCollection(
+				requestUtils,
+				meetingsTitle,
+				'Date'
+			);
+			for ( const [ fixture, singular ] of [
+				[ notes, note ],
+				[ meetings, meeting ],
+			] ) {
+				await requestUtils.rest( {
+					method: 'POST',
+					path: `/wp/v2/crtxt_documents/${ fixture.collection.id }`,
+					data: { meta: { cortext_singular_name: singular } },
+				} );
+			}
+			await requestUtils.rest( {
+				method: 'PUT',
+				path: `/cortext/v1/documents/${ meetings.collection.id }/kind-of`,
+				data: { collection_ids: [ notes.collection.id ] },
+			} );
+			doc = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `E2E Weekly sync ${ suffix }`,
+					status: 'private',
+				},
+			} );
+			await requestUtils.rest( {
+				method: 'PATCH',
+				path: `/cortext/v1/documents/${ doc.id }/traits`,
+				data: { add: [ meetings.collection.id ] },
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ doc.id }`
+			);
+			await waitForEditorPost( page, doc.id );
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			const noteHeader = canvas.getByRole( 'button', {
+				name: new RegExp( `^${ note }` ),
+			} );
+			await expect( noteHeader ).toContainText(
+				`inherited from ${ meeting }`,
+				{ timeout: 15_000 }
+			);
+
+			// The inherited header has the same menu as the others.
+			await noteHeader.hover();
+			await canvas
+				.getByRole( 'button', { name: `Actions for ${ note }` } )
+				.click();
+			const remove = await inEditor( page, canvas, ( root ) =>
+				root.getByRole( 'menuitem', { name: /Remove trait/ } )
+			);
+			await expect( remove ).toBeDisabled();
+			await expect( remove ).toContainText(
+				`Comes with ${ meeting }. Remove ${ meeting } first.`
+			);
+			// The menu acts on its own trait: it opens that collection only.
+			const openNotes = await inEditor( page, canvas, ( root ) =>
+				root.getByRole( 'menuitem', { name: `Open ${ notesTitle }` } )
+			);
+			for ( const root of [ canvas, page ] ) {
+				await expect(
+					root.getByRole( 'menuitem', {
+						name: `Open ${ meetingsTitle }`,
+					} )
+				).toHaveCount( 0 );
+			}
+			await openNotes.click();
+			await waitForEditorPost( page, notes.collection.id );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				doc && `/wp/v2/crtxt_documents/${ doc.id }`
+			);
+			for ( const fixture of [ meetings, notes ] ) {
 				await deleteIfCreated(
 					requestUtils,
 					fixture?.field &&

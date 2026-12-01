@@ -89,14 +89,6 @@
 	margin-inline-start: auto;
 }
 
-// An inherited trait's infotip sits where the actions button would, centered
-// in the same 24px box.
-.cortext-property-group__actions .cortext-infotip__trigger {
-	width: 24px;
-	height: 24px;
-	color: var(--cortext-row-detail-muted, #757575);
-}
-
 .cortext-property-group__menu.components-button.has-icon.is-small {
 	color: var(--cortext-row-detail-muted, #757575);
 	opacity: 0;

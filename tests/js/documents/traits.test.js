@@ -1,4 +1,5 @@
 import {
+	inheritedTraitReason,
 	liveTraits,
 	newPropertyScope,
 	retiredCarrierIds,
@@ -108,7 +109,10 @@ describe( 'withInheritedFrom', () => {
 
 		expect(
 			withInheritedFrom( [ authors, editors, people ] )[ 2 ]
-		).toEqual( { ...people, inheritedFrom: 'Editor' } );
+		).toEqual( {
+			...people,
+			inheritedFrom: 'Editor',
+		} );
 	} );
 
 	it( 'names a live trait further up through an archived one', () => {
@@ -128,7 +132,10 @@ describe( 'withInheritedFrom', () => {
 
 		expect(
 			withInheritedFrom( [ novelists, authors, people ] )[ 2 ]
-		).toEqual( { ...people, inheritedFrom: 'Novelist' } );
+		).toEqual( {
+			...people,
+			inheritedFrom: 'Novelist',
+		} );
 	} );
 
 	it( 'keeps marking the traits of a row retired with all of them', () => {
@@ -231,6 +238,20 @@ describe( 'newPropertyScope', () => {
 	it( 'falls back to the collection title without a singular name', () => {
 		expect( newPropertyScope( ' ', 'Authors' ) ).toBe(
 			'Every document in Authors gets this property.'
+		);
+	} );
+} );
+
+describe( 'inheritedTraitReason', () => {
+	it( 'names the trait to remove first', () => {
+		expect( inheritedTraitReason( { inheritedFrom: 'Meeting' } ) ).toBe(
+			'Comes with Meeting. Remove Meeting first.'
+		);
+	} );
+
+	it( 'says no more when the user cannot read that trait', () => {
+		expect( inheritedTraitReason( { inheritedFrom: '' } ) ).toBe(
+			'Comes with another trait on this document.'
 		);
 	} );
 } );

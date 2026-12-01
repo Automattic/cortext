@@ -50,13 +50,10 @@ jest.mock( '../../../src/components/fields/AddPropertyForm', () => ( {
 	},
 } ) );
 
-jest.mock( '../../../src/components/Infotip', () => ( {
+const mockNavigate = jest.fn();
+jest.mock( '@tanstack/react-router', () => ( {
 	__esModule: true,
-	default: ( { label, description } ) => (
-		<div role="note" aria-label={ label }>
-			{ description }
-		</div>
-	),
+	useNavigate: () => mockNavigate,
 } ) );
 
 jest.mock( '@wordpress/components', () => ( {
@@ -113,6 +110,7 @@ beforeEach( () => {
 	mockRowPropertiesProps = undefined;
 	mockCanAdd = false;
 	mockAddFormProps = undefined;
+	mockNavigate.mockReset();
 } );
 
 describe( 'AdditionalCollectionProperties', () => {
@@ -337,84 +335,97 @@ describe( 'AdditionalCollectionProperties', () => {
 		expect( onRemove ).not.toHaveBeenCalled();
 	} );
 
-	it( 'says where an inherited trait comes from and offers no way to remove it', () => {
+	it( 'opens the collection of its trait', () => {
 		render(
 			<AdditionalCollectionProperties
 				collection={ {
 					id: 7,
-					title: 'People',
+					title: 'Notes',
+					singular_name: 'Note',
+					path: 'notes-7',
 					icon: '',
-					inheritedFrom: 'Authors',
 				} }
 				rowId={ 5 }
 				row={ {} }
-				onRemove={ jest.fn() }
 			/>
 		);
 
+		// Without a way to remove it, the menu still opens the collection.
 		expect(
-			screen.getByText( 'inherited from Authors' )
-		).toBeInTheDocument();
-		expect(
-			screen.queryByRole( 'menuitem', { name: 'Remove trait' } )
+			screen.queryByRole( 'menuitem', { name: /Remove trait/ } )
 		).toBeNull();
+		fireEvent.click(
+			screen.getByRole( 'menuitem', { name: 'Open Notes' } )
+		);
+		expect( mockNavigate ).toHaveBeenCalledWith( {
+			to: '/$',
+			params: { _splat: 'notes-7' },
+		} );
 	} );
 
-	it( 'explains how to take an inherited trait off', () => {
+	it( 'keeps an inherited trait with "Remove trait" off and the trait to remove first', () => {
+		const onRemove = jest.fn();
 		render(
 			<AdditionalCollectionProperties
 				collection={ {
 					id: 7,
-					title: 'People',
-					singular_name: 'Person',
+					title: 'Notes',
+					singular_name: 'Note',
+					path: 'notes-7',
 					icon: '',
-					inheritedFrom: 'Author',
+					inheritedFrom: 'Meeting',
 				} }
 				rowId={ 5 }
 				row={ {} }
-				onRemove={ jest.fn() }
+				onRemove={ onRemove }
 			/>
 		);
 
 		expect(
-			screen.getByRole( 'note', { name: 'About Person' } )
-		).toHaveTextContent(
-			'Every Author is also a Person, so this trait comes with Author. To take it off, remove Author first, then remove Person.'
+			screen.getByText( 'inherited from Meeting' )
+		).toBeInTheDocument();
+		const remove = screen.getByRole( 'menuitem', {
+			name: /Remove trait/,
+		} );
+		expect( remove ).toBeDisabled();
+		expect(
+			screen.getByText( 'Comes with Meeting. Remove Meeting first.' )
+		).toBeInTheDocument();
+		fireEvent.click( remove );
+		expect( onRemove ).not.toHaveBeenCalled();
+
+		// The menu acts on its own trait only.
+		expect(
+			screen.getAllByRole( 'menuitem', { name: /^Open / } )
+		).toHaveLength( 1 );
+		fireEvent.click(
+			screen.getByRole( 'menuitem', { name: 'Open Notes' } )
 		);
+		expect( mockNavigate ).toHaveBeenCalledWith( {
+			to: '/$',
+			params: { _splat: 'notes-7' },
+		} );
 	} );
 
-	it( 'explains an inherited trait whose source the user cannot read', () => {
+	it( 'says an inherited trait comes with one the user cannot read', () => {
 		render(
 			<AdditionalCollectionProperties
 				collection={ {
 					id: 7,
-					title: 'People',
+					title: 'Notes',
+					path: 'notes-7',
 					icon: '',
 					inheritedFrom: '',
 				} }
 				rowId={ 5 }
 				row={ {} }
-			/>
-		);
-
-		expect(
-			screen.getByRole( 'note', { name: 'About People' } )
-		).toHaveTextContent(
-			"This trait comes with another trait this document has, so it can't be removed on its own."
-		);
-	} );
-
-	it( 'has no infotip on a trait of its own', () => {
-		render(
-			<AdditionalCollectionProperties
-				collection={ { id: 7, title: 'People', icon: '' } }
-				rowId={ 5 }
-				row={ {} }
 				onRemove={ jest.fn() }
 			/>
 		);
 
-		expect( screen.queryByRole( 'note' ) ).toBeNull();
+		expect(
+			screen.getByText( 'Comes with another trait on this document.' )
+		).toBeInTheDocument();
 	} );
 
 	it( 'renders nothing while hidden for a membership refresh', () => {
