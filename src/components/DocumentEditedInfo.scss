@@ -1,0 +1,23 @@
+// Who created the document and who edited it last, in the clock button's
+// popover. Popovers render outside the shell, so the colors carry fallbacks.
+.cortext-document-edited__details {
+	min-width: 220px;
+	margin: 0;
+	padding: 4px;
+	font-size: 13px;
+	line-height: 1.5;
+
+	dt {
+		color: var(--cortext-text-muted, #757575);
+		font-size: 12px;
+	}
+
+	dd {
+		margin: 0 0 8px;
+		color: var(--cortext-text, #1e1e1e);
+
+		&:last-child {
+			margin-bottom: 0;
+		}
+	}
+}

@@ -95,7 +95,6 @@ export default function useDetailLayoutEditing( {
 	detailLayoutEntries,
 	rowId,
 	isLayoutEditing,
-	excludedFieldIds,
 } ) {
 	const [ optimisticEntries, setOptimisticEntries ] = useState( null );
 	const [ saveError, setSaveError ] = useState( null );
@@ -132,30 +131,19 @@ export default function useDetailLayoutEditing( {
 		() => ( Array.isArray( allFields ) ? allFields : visibleFields ),
 		[ allFields, visibleFields ]
 	);
-	const isExcludedField = useCallback(
-		( field ) => excludedFieldIds?.has?.( field?.id ) === true,
-		[ excludedFieldIds ]
-	);
-	const allLayoutPropertyFields = useMemo(
+	const layoutPropertyFields = useMemo(
 		() => layoutFields.filter( ( field ) => field.id !== TITLE_FIELD_ID ),
 		[ layoutFields ]
-	);
-	const layoutPropertyFields = useMemo(
-		() =>
-			allLayoutPropertyFields.filter(
-				( field ) => ! isExcludedField( field )
-			),
-		[ allLayoutPropertyFields, isExcludedField ]
 	);
 	const currentEntries = useMemo(
 		() =>
 			Array.isArray( detailLayoutEntries )
 				? detailLayoutEntries
-				: allLayoutPropertyFields.map( ( field ) => ( {
+				: layoutPropertyFields.map( ( field ) => ( {
 						field: field.id,
 						visible: true,
 				  } ) ),
-		[ allLayoutPropertyFields, detailLayoutEntries ]
+		[ layoutPropertyFields, detailLayoutEntries ]
 	);
 
 	useEffect( () => {
@@ -232,17 +220,10 @@ export default function useDetailLayoutEditing( {
 		[ currentEntries, optimisticEntries ]
 	);
 	const inlineLayoutFields = useMemo( () => {
-		const nextFields = optimisticEntries
+		return optimisticEntries
 			? detailFieldsFromEntries( layoutFields, layoutEntries )
 			: visibleFields;
-		return nextFields.filter( ( field ) => ! isExcludedField( field ) );
-	}, [
-		isExcludedField,
-		layoutEntries,
-		layoutFields,
-		optimisticEntries,
-		visibleFields,
-	] );
+	}, [ layoutEntries, layoutFields, optimisticEntries, visibleFields ] );
 	const layoutEditingFields = useMemo( () => {
 		const fieldsById = new Map(
 			layoutFields.map( ( field ) => [ field.id, field ] )
@@ -257,10 +238,8 @@ export default function useDetailLayoutEditing( {
 					  }
 					: null;
 			} )
-			.filter(
-				( field ) => Boolean( field ) && ! isExcludedField( field )
-			);
-	}, [ isExcludedField, layoutEntries, layoutFields ] );
+			.filter( Boolean );
+	}, [ layoutEntries, layoutFields ] );
 	const handleLayoutEditReorder = useCallback(
 		( activeField, overField ) => {
 			if ( ! canEditLayout ) {

@@ -84,7 +84,7 @@ final class Test_Rest_Collections extends BaseTestCase {
 								'visible' => false,
 							),
 							array(
-								'field'   => 'created_at',
+								'field'   => 'field-13',
 								'visible' => true,
 							),
 							// Duplicate `field-12` is collapsed to the first
@@ -116,7 +116,7 @@ final class Test_Rest_Collections extends BaseTestCase {
 						'visible' => false,
 					),
 					array(
-						'field'   => 'created_at',
+						'field'   => 'field-13',
 						'visible' => true,
 					),
 				),

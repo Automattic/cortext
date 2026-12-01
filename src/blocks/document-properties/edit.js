@@ -25,7 +25,6 @@ import { pencil, seen, unseen } from '@wordpress/icons';
 
 import DocumentPropertiesActions from '../../components/DocumentPropertiesActions';
 import AdditionalCollectionProperties, {
-	SystemProperties,
 	TraitPropertyGroup,
 } from '../../components/AdditionalCollectionProperties';
 import AddTraitControl from '../../components/AddTraitControl';
@@ -131,14 +130,6 @@ export default function Edit( { clientId, isSelected } ) {
 	const showSourceGroup =
 		membershipsFirstLoad ||
 		( membershipsAreActionable && ! sourceInactive );
-	// System properties describe the row rather than a collection. The source
-	// group normally owns them; when it does not render, exactly one surviving
-	// group takes ownership so they neither disappear nor repeat. That group
-	// renders them after itself, so the last one takes them and the groups keep
-	// their order.
-	const systemFieldsOwnerId = sourceInactive
-		? additionalCollections[ additionalCollections.length - 1 ]?.id ?? null
-		: null;
 
 	const [ isEditingLayout, setIsEditingLayout ] = useState( false );
 	const [ layoutEditorMinHeight, setLayoutEditorMinHeight ] =
@@ -532,7 +523,7 @@ export default function Edit( { clientId, isSelected } ) {
 		? traitWrites.removeCollection
 		: undefined;
 
-	// "Add trait" closes the trait groups, before the system properties.
+	// "Add trait" closes the trait groups.
 	const addTrait =
 		showTraits && traitWrites.canAdd && ! isEditingLayout ? (
 			<AddTraitControl
@@ -557,15 +548,12 @@ export default function Edit( { clientId, isSelected } ) {
 				onToggleCollapsed={ toggleTraitGroup }
 				onRemove={ removeTrait }
 				isRemoveDisabled={ traitWrites.isSaving }
-				includeSystemFields={ collection.id === systemFieldsOwnerId }
 				isCollectionSaveLocked={ isCollectionSaveLocked }
 				isSaveLocked={ lockedCollectionIds.has(
 					Number( collection.id )
 				) }
 				registerPendingSaveFlusher={ registerPendingSaveFlusher }
-			>
-				{ collection.id === systemFieldsOwnerId ? addTrait : null }
-			</AdditionalCollectionProperties>
+			/>
 		)
 	);
 
@@ -626,19 +614,6 @@ export default function Edit( { clientId, isSelected } ) {
 			showSaveError={ false }
 		/>
 	) : null;
-	const sourceSystemProperties = showSourceGroup ? (
-		<SystemProperties
-			collectionId={ collectionId }
-			layout={ source }
-			snapshotFields={ sourceSnapshotFields }
-			rowId={ rowId }
-			row={ fallbackRecord }
-			isBlockCollapsed={ ! isVisible }
-			isCollectionSaveLocked={ isCollectionSaveLocked }
-			isSaveLocked={ lockedCollectionIds.has( Number( collectionId ) ) }
-		/>
-	) : null;
-
 	// The layout editor keeps the height the properties had when customizing
 	// started, so the body below does not jump while fields move. A collapsed
 	// block shows only headers and drops that height.
@@ -686,8 +661,7 @@ export default function Edit( { clientId, isSelected } ) {
 				>
 					{ sourceGroup }
 					{ additionalPropertyGroups }
-					{ systemFieldsOwnerId ? null : addTrait }
-					{ sourceSystemProperties }
+					{ addTrait }
 				</div>
 			</div>
 		</>

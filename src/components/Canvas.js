@@ -50,6 +50,7 @@ import EditorBody from './EditorBody';
 import { PostLockFailureNotice, PostLockModal } from './PostLockControls';
 import { CanvasProgressBar } from './Skeleton';
 import { TopBarActionsFill } from './WorkspaceTopBar';
+import DocumentEditedInfo from './DocumentEditedInfo';
 import DocumentInspectorSidebar, {
 	INSPECTOR_SCOPE,
 	InspectorSidebarSlot,
@@ -128,6 +129,7 @@ function DocumentActions( {
 	return (
 		<TopBarActionsFill>
 			<div className="cortext-document-actions">
+				<DocumentEditedInfo postId={ postId } size="compact" />
 				{ /* Adding blocks, publishing, and the properties layout don't
 				apply to a trashed or archived document, so only Settings stays.
 				A locked document keeps Publish to show whether it's public, but

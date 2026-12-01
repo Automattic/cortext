@@ -294,7 +294,7 @@ final class Test_Post_Type_Document extends BaseTestCase {
 						'visible' => false,
 					),
 					array(
-						'field'   => 'created_at',
+						'field'   => 'field-13',
 						'visible' => true,
 					),
 				),
@@ -309,7 +309,7 @@ final class Test_Post_Type_Document extends BaseTestCase {
 						'visible' => false,
 					),
 					array(
-						'field'   => 'created_at',
+						'field'   => 'field-13',
 						'visible' => true,
 					),
 				),
@@ -376,10 +376,6 @@ final class Test_Post_Type_Document extends BaseTestCase {
 				array(
 					'field'   => 'field-3',
 					'visible' => true,
-				),
-				array(
-					'field'   => 'modified_by',
-					'visible' => false,
 				),
 			),
 			$sanitized['fields']

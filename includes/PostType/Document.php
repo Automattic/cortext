@@ -326,14 +326,7 @@ final class Document {
 	}
 
 	private static function is_detail_layout_field_id( string $field ): bool {
-		if ( 1 === preg_match( '/^field-[1-9][0-9]*$/', $field ) ) {
-			return true;
-		}
-		return in_array(
-			$field,
-			array( 'created_at', 'created_by', 'modified_at', 'modified_by' ),
-			true
-		);
+		return 1 === preg_match( '/^field-[1-9][0-9]*$/', $field );
 	}
 
 	/**

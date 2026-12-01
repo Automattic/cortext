@@ -8,6 +8,7 @@ import { useSelect } from '@wordpress/data';
 
 import { mapField, systemFields } from './fieldMapping';
 import { normalizeDetailLayout } from './detailLayout';
+import { SYSTEM_FIELD_ICON_IDS } from '../components/fields/systemFieldIconIds';
 
 // Shared field-list query shape. Exported so mutation hooks can invalidate
 // the exact resolver used here without copy-pasting the parameters and
@@ -83,7 +84,8 @@ export default function useCollectionFields( collectionId ) {
 		// System fields (created/modified timestamps + authors) sit at
 		// the bottom of the column visibility menu, default-hidden via
 		// `editable: false`. The REST controller injects their values
-		// into each row payload in `format_row`.
+		// into each row payload in `format_row`. They are table columns
+		// only: a document shows them behind the clock in its top bar.
 		return [ ...custom, ...systemFields( people ) ];
 	}, [ fieldRecords, people ] );
 
@@ -144,7 +146,9 @@ export default function useCollectionFields( collectionId ) {
 	const detailLayout = useMemo(
 		() =>
 			normalizeDetailLayout(
-				fields,
+				fields.filter(
+					( field ) => ! SYSTEM_FIELD_ICON_IDS.has( field.id )
+				),
 				collection?.meta?.cortext_detail_layout
 			),
 		[ fields, collection?.meta?.cortext_detail_layout ]

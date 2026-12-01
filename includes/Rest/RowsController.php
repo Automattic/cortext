@@ -1748,15 +1748,19 @@ final class RowsController {
 				)
 			)
 		);
-		if ( count( $collections ) === 0 ) {
+		$is_row      = count( $collections ) > 0;
+		// Every document shows who created and last edited it to the people who
+		// can edit it. Pages and collections have no fields to gate that on, so
+		// they only get the values in the `edit` context.
+		if ( ! $is_row && 'edit' !== $context ) {
 			return $response;
 		}
 
 		$data = $response->get_data();
 
 		// Match `format_row` for system fields too. The normal WP response
-		// exposes `author` / `date_gmt`, which the row field getters do not
-		// read, so detail views would otherwise show "Empty".
+		// exposes `date_gmt` but no author, and the row field getters read
+		// neither.
 		if ( $include_created_at ) {
 			$data['created_at'] = $this->format_gmt_date( $post->post_date_gmt );
 		}
@@ -1770,6 +1774,10 @@ final class RowsController {
 		if ( $include_modified_by ) {
 			$data['modified_by_id'] = DocumentLastEditor::user_id( $post );
 			$data['modified_by']    = $this->display_name_for( $data['modified_by_id'] );
+		}
+		if ( ! $is_row ) {
+			$response->set_data( $data );
+			return $response;
 		}
 		if ( $include_cover ) {
 			$data['cover'] = $this->cover_data_for_post( $post );

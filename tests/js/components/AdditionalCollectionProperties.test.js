@@ -9,7 +9,6 @@ import { fireEvent, render, screen } from '@testing-library/react';
 
 let mockFields;
 let mockLayout;
-let mockLayoutArgs;
 let mockRowPropertiesProps;
 
 jest.mock( '../../../src/hooks/useCollectionFields', () => ( {
@@ -19,10 +18,7 @@ jest.mock( '../../../src/hooks/useCollectionFields', () => ( {
 
 jest.mock( '../../../src/hooks/useDetailLayoutEditing', () => ( {
 	__esModule: true,
-	default: ( args ) => {
-		mockLayoutArgs = args;
-		return mockLayout;
-	},
+	default: () => mockLayout,
 } ) );
 
 jest.mock( '../../../src/components/RowProperties', () => ( {
@@ -94,7 +90,6 @@ beforeEach( () => {
 		hasLayoutProperties: true,
 	};
 	mockRowPropertiesProps = undefined;
-	mockLayoutArgs = undefined;
 } );
 
 describe( 'AdditionalCollectionProperties', () => {
@@ -232,33 +227,6 @@ describe( 'AdditionalCollectionProperties', () => {
 		);
 	} );
 
-	it( 'renders the system properties after itself when it owns them', () => {
-		mockLayout = {
-			...mockLayout,
-			propertyFieldsForDisplay: [
-				{ id: 'field-1', label: 'A' },
-				{ id: 'created_at', label: 'Created' },
-			],
-		};
-		const { container } = render(
-			<AdditionalCollectionProperties
-				collection={ { id: 7, title: 'People', icon: '' } }
-				rowId={ 5 }
-				row={ {} }
-				includeSystemFields
-			/>
-		);
-
-		const lists = screen.getAllByTestId( 'row-properties' );
-		expect( lists ).toHaveLength( 2 );
-		expect(
-			container.querySelector( '.cortext-property-group--system' )
-		).toContainElement( lists[ 1 ] );
-		expect(
-			mockRowPropertiesProps.fields.map( ( field ) => field.id )
-		).toEqual( [ 'created_at' ] );
-	} );
-
 	it( 'names the trait by the singular name of its collection', () => {
 		render(
 			<AdditionalCollectionProperties
@@ -379,41 +347,6 @@ describe( 'AdditionalCollectionProperties', () => {
 		);
 
 		expect( screen.getByTestId( 'row-properties' ) ).toBeInTheDocument();
-	} );
-
-	it( 'excludes document-level system fields from secondary groups', () => {
-		render(
-			<AdditionalCollectionProperties
-				collection={ { id: 7, title: 'People', icon: '' } }
-				rowId={ 5 }
-				row={ {} }
-			/>
-		);
-
-		expect( mockLayoutArgs.excludedFieldIds ).toEqual(
-			expect.objectContaining( {
-				has: expect.any( Function ),
-			} )
-		);
-		expect( mockLayoutArgs.excludedFieldIds.has( 'created_at' ) ).toBe(
-			true
-		);
-		expect( mockLayoutArgs.excludedFieldIds.has( 'modified_by' ) ).toBe(
-			true
-		);
-	} );
-
-	it( 'includes system fields when designated as their sole owner', () => {
-		render(
-			<AdditionalCollectionProperties
-				collection={ { id: 7, title: 'People', icon: '' } }
-				rowId={ 5 }
-				row={ {} }
-				includeSystemFields
-			/>
-		);
-
-		expect( mockLayoutArgs.excludedFieldIds ).toBeUndefined();
 	} );
 
 	it( 'keeps only its header when the collection has no properties of its own', () => {

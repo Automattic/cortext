@@ -10,7 +10,7 @@ import {
 	__experimentalNumberControl as NumberControl,
 	TextControl,
 } from '@wordpress/components';
-import { getDate, getSettings } from '@wordpress/date';
+import { getDate } from '@wordpress/date';
 import {
 	createContext,
 	useContext,
@@ -28,20 +28,8 @@ import { resolveFormatColor } from './fields/formatColors';
 import { toRecordId } from '../hooks/fieldIds';
 import RelationEditor from './relations/RelationEditor';
 import { getReadOnlyState } from '../documents/readOnly';
+import { formatInSiteTimeZone, siteLocale } from '../utils/siteDate';
 import RelationReferences from './relations/RelationReferences';
-
-// Resolves the WordPress site locale into a BCP 47 tag for Intl. WP
-// stores locales as `en_US` / `de_DE`; Intl expects `en-US` / `de-DE`.
-// All cell-level number and date formatting routes through this so a
-// single site renders identically for every viewer (matching how WP
-// formats dates server-side via `dateI18n`).
-function siteLocale() {
-	const wpLocale = getSettings()?.l10n?.locale;
-	if ( ! wpLocale ) {
-		return undefined;
-	}
-	return wpLocale.replace( '_', '-' );
-}
 
 // tech-debt.md#td-dataviews-inline-editing: DataViews 18 has no inline cell editing in any layout,
 // so we mount this component from `field.render` (a display renderer in
@@ -70,7 +58,6 @@ export const RowMutationContext = createContext( {
 
 const TEXT_INPUT_TYPES = new Set( [ 'text', 'email', 'url', 'number' ] );
 const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
-const HOUR_IN_MS = 60 * 60 * 1000;
 const DATE_PREFIX_PATTERN = /^(\d{4}-\d{2}-\d{2})(?:T|$)/;
 
 export function dateOnlyValue( value ) {
@@ -197,25 +184,17 @@ export function formatDateValue( value, type, format ) {
 		return String( value );
 	}
 
-	// Sites set to a plain UTC offset have no zone name. Shift the moment
-	// by the offset and format it as UTC, since not every browser accepts
-	// an offset as an `Intl` time zone.
-	const { timezone } = getSettings();
-	const date = timezone.string
-		? moment
-		: new Date( moment.getTime() + ( timezone.offset * HOUR_IN_MS || 0 ) );
 	const options = {
 		year: 'numeric',
 		month: '2-digit',
 		day: '2-digit',
-		timeZone: timezone.string || 'UTC',
 	};
 	if ( showTime ) {
 		options.hour = '2-digit';
 		options.minute = '2-digit';
 		options.hour12 = hour12;
 	}
-	return new Intl.DateTimeFormat( locale, options ).format( date );
+	return formatInSiteTimeZone( moment, options, locale );
 }
 
 // Maps a numeric value to a 0..1 fill ratio for the bar/ring visuals.
