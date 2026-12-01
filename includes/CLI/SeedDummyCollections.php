@@ -21,9 +21,11 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
+use Cortext\PostType\Template;
 use Cortext\Relations;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
+use Cortext\Templates;
 
 final class SeedDummyCollections {
 
@@ -233,6 +235,7 @@ final class SeedDummyCollections {
 
 		$workspace_page_id = $this->seed_pages( $collection_ids );
 		$this->nest_collections_under_pages( $collection_ids );
+		$this->seed_templates( $collection_ids );
 		$this->seed_workspace_home( $seed_user_id, $workspace_page_id );
 		$this->seed_favorites( $seed_user_id, $workspace_page_id );
 
@@ -7067,6 +7070,194 @@ final class SeedDummyCollections {
 		return $entries ? (int) $entries[0] : 0;
 	}
 
+	/**
+	 * Page and row templates for the Templates experiment. They're seeded
+	 * whether or not it's on, so turning it on shows them right away.
+	 *
+	 * @return array<int,array<string,mixed>>
+	 */
+	private function template_specs(): array {
+		return array(
+			array(
+				'kind'    => Templates::KIND_ROW,
+				'slug'    => 'tasks',
+				'title'   => 'Bug report',
+				'values'  => array(
+					'Type'   => 'Bug',
+					'Status' => 'Todo',
+				),
+				'content' => array(
+					$this->heading( 'Steps to reproduce' ),
+					$this->list_block( array( 'Open the page', 'Click the button', 'See the error' ), true ),
+					$this->heading( 'Expected' ),
+					$this->paragraph( 'What should happen.' ),
+					$this->heading( 'Actual' ),
+					$this->paragraph( 'What happens instead.' ),
+				),
+			),
+			array(
+				'kind'    => Templates::KIND_ROW,
+				'slug'    => 'tasks',
+				'title'   => 'Feature request',
+				'values'  => array(
+					'Type'   => 'Feature',
+					'Status' => 'Todo',
+				),
+				'content' => array(
+					$this->heading( 'Goal' ),
+					$this->paragraph( 'Who needs this, and what it lets them do.' ),
+					$this->heading( 'Done when' ),
+					$this->list_block( array( 'It works for the people in the goal', 'The docs explain it' ) ),
+				),
+			),
+			array(
+				'kind'    => Templates::KIND_ROW,
+				'slug'    => 'meetings',
+				'title'   => 'Weekly sync',
+				'values'  => array( 'Type' => 'Weekly sync' ),
+				'content' => array(
+					$this->heading( 'Agenda' ),
+					$this->list_block( array( 'What shipped', 'What is blocked', 'What is next' ) ),
+					$this->heading( 'Decisions' ),
+					$this->paragraph( 'Write down anything the team agreed on.' ),
+					$this->heading( 'Action items' ),
+					$this->list_block( array( 'Who does what, by when' ) ),
+				),
+			),
+			array(
+				'kind'    => Templates::KIND_ROW,
+				'slug'    => 'authors',
+				'title'   => 'Author profile',
+				'values'  => array(),
+				'content' => array(
+					$this->heading( 'Bio' ),
+					$this->paragraph( 'Where they grew up and what they write about.' ),
+					$this->heading( 'Best known for' ),
+					$this->list_block( array( 'Their most read book' ) ),
+				),
+			),
+			array(
+				'kind'    => Templates::KIND_PAGE,
+				'title'   => 'Project brief',
+				'content' => array(
+					$this->heading( 'Goal' ),
+					$this->paragraph( 'The problem this project solves, in one or two sentences.' ),
+					$this->heading( 'Scope' ),
+					$this->list_block( array( 'In', 'Out' ) ),
+					$this->heading( 'Timeline' ),
+					$this->paragraph( 'Key dates and who owns each one.' ),
+				),
+			),
+			array(
+				'kind'    => Templates::KIND_PAGE,
+				'title'   => 'Decision record',
+				'content' => array(
+					$this->heading( 'Context' ),
+					$this->paragraph( 'What made this decision necessary.' ),
+					$this->heading( 'Decision' ),
+					$this->paragraph( 'What we chose, and the options we left out.' ),
+					$this->heading( 'Consequences' ),
+					$this->paragraph( 'What changes because of it.' ),
+				),
+			),
+		);
+	}
+
+	/**
+	 * Seeds the templates in `template_specs()`. Skips a template that already
+	 * exists, matched by kind, collection and title.
+	 *
+	 * @param array<string,int> $collection_ids Seeded collections by slug.
+	 */
+	private function seed_templates( array $collection_ids ): void {
+		$created = 0;
+		foreach ( $this->template_specs() as $spec ) {
+			$collection_id = 0;
+			if ( Templates::KIND_ROW === $spec['kind'] ) {
+				$collection_id = (int) ( $collection_ids[ $spec['slug'] ] ?? 0 );
+				if ( $collection_id < 1 ) {
+					continue;
+				}
+			}
+			if ( $this->find_template( $spec['kind'], $collection_id, $spec['title'] ) > 0 ) {
+				continue;
+			}
+
+			$template_id = wp_insert_post(
+				wp_slash(
+					array(
+						'post_type'    => Template::POST_TYPE,
+						'post_status'  => 'private',
+						'post_title'   => $spec['title'],
+						'post_content' => $this->page_content( $spec['content'] ),
+						'meta_input'   => array(
+							Template::META_KIND          => $spec['kind'],
+							Template::META_COLLECTION_ID => $collection_id,
+							Template::META_FIELD_VALUES  => $this->template_field_values( $collection_id, $spec['values'] ?? array() ),
+						),
+					)
+				),
+				true
+			);
+			if ( is_wp_error( $template_id ) ) {
+				$this->warning( "Could not seed the '{$spec['title']}' template: " . $template_id->get_error_message() );
+				continue;
+			}
+			++$created;
+		}
+
+		if ( $created > 0 ) {
+			$this->log( sprintf( 'Seeded %d templates.', $created ) );
+		}
+	}
+
+	private function find_template( string $kind, int $collection_id, string $title ): int {
+		$templates = get_posts(
+			array(
+				'post_type'   => Template::POST_TYPE,
+				'post_status' => 'any',
+				'numberposts' => -1,
+				'fields'      => 'ids',
+			)
+		);
+		foreach ( $templates as $template_id ) {
+			$template_id = (int) $template_id;
+			if (
+				get_post_field( 'post_title', $template_id ) === $title
+				&& (string) get_post_meta( $template_id, Template::META_KIND, true ) === $kind
+				&& (int) get_post_meta( $template_id, Template::META_COLLECTION_ID, true ) === $collection_id
+			) {
+				return $template_id;
+			}
+		}
+		return 0;
+	}
+
+	/**
+	 * Turns property titles into the `field-<id>` keys a template stores.
+	 * Titles the collection doesn't have are left out.
+	 *
+	 * @param int                 $collection_id Collection the template is for.
+	 * @param array<string,mixed> $values        Values by property title.
+	 * @return array<string,mixed>
+	 */
+	private function template_field_values( int $collection_id, array $values ): array {
+		if ( $collection_id < 1 || array() === $values ) {
+			return array();
+		}
+		$ids_by_title = array();
+		foreach ( Document::collection_field_ids( $collection_id ) as $field_id ) {
+			$ids_by_title[ (string) get_post_field( 'post_title', (int) $field_id ) ] = (int) $field_id;
+		}
+		$field_values = array();
+		foreach ( $values as $title => $value ) {
+			if ( isset( $ids_by_title[ $title ] ) ) {
+				$field_values[ 'field-' . $ids_by_title[ $title ] ] = $value;
+			}
+		}
+		return $field_values;
+	}
+
 	private function register_collection_entries( int $collection_id ): void {
 		// No-op in the universal-document model. The single `crtxt_document`
 		// CPT is registered on `init`; rows are assigned to a collection via
@@ -7160,6 +7351,24 @@ final class SeedDummyCollections {
 
 		if ( $pages ) {
 			$this->log( sprintf( 'Deleted %d pages.', count( $pages ) ) );
+		}
+
+		// 5. Delete all templates.
+		$templates = get_posts(
+			array(
+				'post_type'   => Template::POST_TYPE,
+				'post_status' => 'any',
+				'numberposts' => -1,
+				'fields'      => 'ids',
+			)
+		);
+
+		foreach ( $templates as $template_id ) {
+			wp_delete_post( (int) $template_id, true );
+		}
+
+		if ( $templates ) {
+			$this->log( sprintf( 'Deleted %d templates.', count( $templates ) ) );
 		}
 
 		if ( delete_metadata( 'user', 0, self::WORKSPACE_HOME_META_KEY, '', true ) ) {
