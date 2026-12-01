@@ -36,56 +36,6 @@ function label( type, count ) {
 			/* translators: %d: number of callouts */
 			format = _n( '%d callout', '%d callouts', count, 'cortext' );
 			break;
-		case 'table':
-			/* translators: %d: number of tables */
-			format = _n( '%d table', '%d tables', count, 'cortext' );
-			break;
-		case 'column_list':
-			/* translators: %d: number of column layouts */
-			format = _n(
-				'%d column layout',
-				'%d column layouts',
-				count,
-				'cortext'
-			);
-			break;
-		case 'image':
-			/* translators: %d: number of images */
-			format = _n( '%d image', '%d images', count, 'cortext' );
-			break;
-		case 'video':
-			/* translators: %d: number of videos */
-			format = _n( '%d video', '%d videos', count, 'cortext' );
-			break;
-		case 'audio':
-			/* translators: %d: number of audio files */
-			format = _n( '%d audio file', '%d audio files', count, 'cortext' );
-			break;
-		case 'file':
-			/* translators: %d: number of files */
-			format = _n( '%d file', '%d files', count, 'cortext' );
-			break;
-		case 'pdf':
-			/* translators: %d: number of PDFs */
-			format = _n( '%d PDF', '%d PDFs', count, 'cortext' );
-			break;
-		case 'bookmark':
-			/* translators: %d: number of bookmarks */
-			format = _n( '%d bookmark', '%d bookmarks', count, 'cortext' );
-			break;
-		case 'link_preview':
-			/* translators: %d: number of link previews */
-			format = _n(
-				'%d link preview',
-				'%d link previews',
-				count,
-				'cortext'
-			);
-			break;
-		case 'embed':
-			/* translators: %d: number of embeds */
-			format = _n( '%d embed', '%d embeds', count, 'cortext' );
-			break;
 		case 'table_of_contents':
 			/* translators: %d: number of tables of contents */
 			format = _n(
@@ -100,6 +50,15 @@ function label( type, count ) {
 			format = _n(
 				'%d synced block',
 				'%d synced blocks',
+				count,
+				'cortext'
+			);
+			break;
+		case 'mention':
+			/* translators: %d: number of links to Notion pages that weren't imported */
+			format = _n(
+				'%d link to a page that wasn’t imported',
+				'%d links to pages that weren’t imported',
 				count,
 				'cortext'
 			);
