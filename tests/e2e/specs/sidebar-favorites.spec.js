@@ -420,7 +420,7 @@ test.describe( 'Sidebar favorites', () => {
 			);
 			await expectStoredFavorites( requestUtils, [ collectionKey ] );
 
-			await favoriteFromInspector( row, '.cortext-row-inspector' );
+			await favoriteFromInspector( row, '.cortext-document-inspector' );
 			await expectStoredFavorites( requestUtils, [
 				collectionKey,
 				rowKey,
@@ -433,7 +433,7 @@ test.describe( 'Sidebar favorites', () => {
 
 			// Actions stay usable on a locked row, so it can be unlocked here.
 			const rowActions = page.locator(
-				'.cortext-row-inspector .cortext-document-inspector__actions'
+				'.cortext-document-inspector .cortext-document-inspector__actions'
 			);
 			await rowActions.getByRole( 'button', { name: 'Lock' } ).click();
 			await expect(

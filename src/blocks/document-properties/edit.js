@@ -35,6 +35,7 @@ import { visibleTraits, withInheritedFrom } from '../../documents/traits';
 import useDocumentTraits from '../../hooks/useDocumentTraits';
 import useCollapsedTraitGroups from '../../hooks/useCollapsedTraitGroups';
 import useTraitMemberships from '../../hooks/useTraitMemberships';
+import { useTraitRemovalHandler } from '../../hooks/traitRemovalRequests';
 import useDetailLayoutEditing from '../../hooks/useDetailLayoutEditing';
 
 // Row documents show collection properties between the title and body. Canvas
@@ -450,6 +451,9 @@ export default function Edit( { clientId, isSelected } ) {
 		isReadOnly: isRowReadOnly || ! membershipsAreActionable,
 		isInTree: isDocumentInTree,
 	} );
+	// Removals asked for elsewhere, like the inspector, go through here too,
+	// so pending property edits for the trait are saved first.
+	useTraitRemovalHandler( rowId, traitWrites.removeCollection );
 	const { isCollapsed: isTraitGroupCollapsed, toggleCollapsed } =
 		useCollapsedTraitGroups();
 	const membershipIds = useMemo(

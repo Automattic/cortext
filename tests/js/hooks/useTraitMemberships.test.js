@@ -67,6 +67,9 @@ describe( 'useTraitMemberships', () => {
 	} );
 
 	it( 'lets a page in the tree remove its last trait', async () => {
+		apiFetch.mockResolvedValueOnce( {
+			collections: [ { id: 1, active: true } ],
+		} );
 		const { result } = renderTraits( {
 			collections: [ membership( 1, 'Projects', { active: true } ) ],
 			isInTree: true,
@@ -122,6 +125,13 @@ describe( 'useTraitMemberships', () => {
 
 	it( 'removes a trait and keeps hidden ones in the written set', async () => {
 		apiFetch.mockResolvedValueOnce( {
+			collections: [
+				{ id: 1, active: true },
+				{ id: 2, active: true },
+				{ id: 3, active: false },
+			],
+		} );
+		apiFetch.mockResolvedValueOnce( {
 			collections: [ { id: 1, active: true } ],
 		} );
 		const { result } = renderTraits( {
@@ -146,6 +156,12 @@ describe( 'useTraitMemberships', () => {
 	} );
 
 	it( 'adds a trait and keeps an unreadable one in the written set', async () => {
+		apiFetch.mockResolvedValueOnce( {
+			collections: [
+				{ id: 1, active: true },
+				{ id: 2, active: true },
+			],
+		} );
 		apiFetch.mockResolvedValueOnce( {
 			collections: [
 				{ id: 1, active: true },

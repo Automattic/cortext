@@ -8,8 +8,8 @@ import { store as noticesStore } from '@wordpress/notices';
 import { undoAction } from '../../documents/actions';
 import { traitLabel } from '../../documents/traits';
 import {
+	addDocumentTrait,
 	removeDocumentTrait,
-	writeDocumentTraits,
 } from '../../documents/writeTraits';
 import useDocumentTraits from '../../hooks/useDocumentTraits';
 import { useDocumentPropertiesContext } from '../DocumentPropertiesContext';
@@ -44,9 +44,8 @@ function traitName( result ) {
 // knows how to apply itself, because `getOptionCompletion` runs outside React
 // and can't read the editor this completer is open in.
 function useTraitOptions( search ) {
-	// Only rows carry traits for now: a page's first trait would turn it into
-	// a row and take it out of the page tree. The properties context names the
-	// row, and is empty on pages.
+	// Only documents that already carry a trait offer `#` for now: the
+	// properties context names them, and is empty on a page without traits.
 	const rowId = useDocumentPropertiesContext()?.rowId ?? null;
 	const documentId = search ? rowId : null;
 	const { collections, hasResolved } = useDocumentTraits( documentId );
@@ -84,9 +83,9 @@ function useTraitOptions( search ) {
 				const typed = typedTrigger( registry );
 				const putBackTyped = () =>
 					revertMentionInBlock( registry, typed, collection.id );
-				return writeDocumentTraits(
+				return addDocumentTrait(
 					documentId,
-					[ ...currentIds, collection.id ],
+					collection.id,
 					invalidateResolution
 				).then(
 					() =>

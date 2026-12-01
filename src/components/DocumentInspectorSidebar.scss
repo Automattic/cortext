@@ -38,6 +38,30 @@
 	font-size: $helptext-font-size;
 }
 
+.cortext-document-inspector__traits {
+	display: flex;
+	flex-direction: column;
+	gap: $grid-unit-10;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.cortext-document-inspector__trait {
+	display: flex;
+	align-items: center;
+	gap: $grid-unit-10;
+	margin: 0;
+}
+
+.cortext-document-inspector__trait-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .cortext-document-inspector__control-row {
 	display: flex;
 	align-items: center;

@@ -60,14 +60,14 @@ jest.mock( '../../../src/components/mention/revertMention', () => ( {
 } ) );
 
 jest.mock( '../../../src/documents/writeTraits', () => ( {
-	writeDocumentTraits: jest.fn(),
+	addDocumentTrait: jest.fn(),
 	removeDocumentTrait: jest.fn(),
 } ) );
 
 import { fetchCortextLinkSuggestions } from '../../../src/components/fetchCortextLinkSuggestions';
 import {
+	addDocumentTrait,
 	removeDocumentTrait,
-	writeDocumentTraits,
 } from '../../../src/documents/writeTraits';
 import { revertMentionInBlock } from '../../../src/components/mention/revertMention';
 import {
@@ -94,8 +94,8 @@ beforeEach( () => {
 	mockUseDocumentTraits.mockClear();
 	fetchCortextLinkSuggestions.mockReset();
 	fetchCortextLinkSuggestions.mockResolvedValue( [ books, tasks ] );
-	writeDocumentTraits.mockReset();
-	writeDocumentTraits.mockResolvedValue( {} );
+	addDocumentTrait.mockReset();
+	addDocumentTrait.mockResolvedValue( {} );
 	removeDocumentTrait.mockReset();
 	removeDocumentTrait.mockResolvedValue( {} );
 	mockCreateErrorNotice.mockReset();
@@ -161,7 +161,7 @@ describe( 'trait completer', () => {
 		expect( result.current[ 0 ] ).toEqual( [] );
 	} );
 
-	it( 'applies the trait with every current membership', async () => {
+	it( 'applies the trait on top of the current memberships', async () => {
 		const { result } = renderItems( 'Bo' );
 		await waitFor( () => expect( result.current[ 0 ] ).toHaveLength( 1 ) );
 
@@ -169,11 +169,7 @@ describe( 'trait completer', () => {
 			getTraitCompletion( result.current[ 0 ][ 0 ].value )
 		);
 
-		expect( writeDocumentTraits ).toHaveBeenCalledWith(
-			7,
-			[ 4, 3 ],
-			mockInvalidate
-		);
+		expect( addDocumentTrait ).toHaveBeenCalledWith( 7, 3, mockInvalidate );
 		expect( html ).toContain( 'data-crtxt-mention="3"' );
 		expect( html ).toContain( '>Books</a>' );
 	} );
@@ -208,7 +204,7 @@ describe( 'trait completer', () => {
 	} );
 
 	it( 'shows a notice when the trait could not be added', async () => {
-		writeDocumentTraits.mockRejectedValue( new Error( 'nope' ) );
+		addDocumentTrait.mockRejectedValue( new Error( 'nope' ) );
 		const { result } = renderItems( 'Bo' );
 		await waitFor( () => expect( result.current[ 0 ] ).toHaveLength( 1 ) );
 

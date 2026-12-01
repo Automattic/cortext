@@ -32,7 +32,8 @@ export default function DocumentPropertiesActions() {
 		return null;
 	}
 	const hasFields = Array.isArray( fields ) && fields.length > 0;
-	if ( ! collectionId && ! hasFields && ! onToggleVisible ) {
+	// A document without a collection has no properties to show or add.
+	if ( ! collectionId && ! hasFields ) {
 		return null;
 	}
 	return (

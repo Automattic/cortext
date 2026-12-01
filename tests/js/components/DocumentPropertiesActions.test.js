@@ -54,6 +54,20 @@ describe( 'DocumentPropertiesActions', () => {
 		expect( onRequestLayoutEdit ).toHaveBeenCalledTimes( 1 );
 	} );
 
+	it( 'shows nothing for a document without a collection', () => {
+		const { container } = render(
+			<DocumentPropertiesProvider
+				isVisible
+				onRequestLayoutEdit={ jest.fn() }
+				onToggleVisible={ jest.fn() }
+			>
+				<DocumentPropertiesActions />
+			</DocumentPropertiesProvider>
+		);
+
+		expect( container ).toBeEmptyDOMElement();
+	} );
+
 	it( 'marks the edit action pressed while properties are being edited', () => {
 		render(
 			<DocumentPropertiesProvider
