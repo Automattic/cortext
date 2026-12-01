@@ -7,7 +7,14 @@ import {
 } from '@wordpress/compose';
 import { store as coreStore } from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
-import { useEffect, useMemo, useRef, useState } from '@wordpress/element';
+import {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { store as noticesStore } from '@wordpress/notices';
 
@@ -26,6 +33,8 @@ import './tour.scss';
 
 const CHECK_INTERVAL = 250;
 const SPOTLIGHT_PADDING = 4;
+const LINGER = 800;
+const SETTLE = 1500;
 const OPEN_DIALOG = '.components-modal__screen-overlay';
 const NOTHING = { step: null, anchor: null };
 
@@ -40,8 +49,9 @@ const dialogLabels = {
 // elsewhere hides it.
 const keepOpen = () => {};
 
-// Where the user is: the screen, whether the open document is a collection
-// and how many times they have moved since the page loaded.
+// Where the user is: the screen, whether the open document is a collection,
+// how many times they have moved since the page loaded and whether they have
+// stayed put for a moment.
 function useTourContext() {
 	const splat = useParams( { strict: false } )._splat ?? '';
 	const target = useMemo(
@@ -66,16 +76,32 @@ function useTourContext() {
 		[ documentId ]
 	);
 
-	const [ navigations, setNavigations ] = useState( 0 );
-	const lastSplatRef = useRef( splat );
+	// Moving to another screen bumps the count and unsettles it in the same
+	// render, so no step sees the new screen as settled. A screen counts as
+	// settled once the user has stayed on it for a moment, which keeps a step
+	// that fits any screen from slipping in while one is loading.
+	const [ visit, setVisit ] = useState( {
+		splat,
+		navigations: 0,
+		settled: false,
+	} );
+	if ( visit.splat !== splat ) {
+		setVisit( {
+			splat,
+			navigations: visit.navigations + 1,
+			settled: false,
+		} );
+	}
+	const { navigations, settled } = visit;
 	useEffect( () => {
-		if ( lastSplatRef.current !== splat ) {
-			lastSplatRef.current = splat;
-			setNavigations( ( count ) => count + 1 );
-		}
-	}, [ splat ] );
+		const timer = window.setTimeout(
+			() => setVisit( ( current ) => ( { ...current, settled: true } ) ),
+			SETTLE
+		);
+		return () => window.clearTimeout( timer );
+	}, [ navigations ] );
 
-	return { screen: target.kind, isCollection, navigations };
+	return { screen: target.kind, isCollection, navigations, settled };
 }
 
 // Keeps the step to show, and where its target is, in step with the page.
@@ -83,6 +109,14 @@ function useTourContext() {
 // folds, the editor swaps its iframe), so it looks again a few times a second.
 function useShownStep( tour, context ) {
 	const [ shown, setShown ] = useState( NOTHING );
+	const shownRef = useRef( NOTHING );
+	const pendingRef = useRef( NOTHING );
+	const show = useCallback( ( next ) => {
+		if ( next !== shownRef.current ) {
+			shownRef.current = next;
+			setShown( next );
+		}
+	}, [] );
 
 	useEffect( () => {
 		const check = () => {
@@ -95,18 +129,34 @@ function useShownStep( tour, context ) {
 							: null;
 						return ! candidate.anchor || anchor !== null;
 				  } );
-			setShown( ( current ) =>
-				current.step === step &&
-				current.anchor?.element === anchor?.element &&
-				sameRect( current.anchor?.rect, anchor?.rect )
-					? current
-					: { step, anchor: step ? anchor : null }
-			);
+			const current = shownRef.current;
+			const sameAs = ( other ) =>
+				other.step === step &&
+				other.anchor?.element === anchor?.element &&
+				sameRect( other.anchor?.rect, anchor?.rect );
+
+			if ( ! step ) {
+				pendingRef.current = NOTHING;
+				show( NOTHING );
+			} else if ( current.step === step ) {
+				pendingRef.current = NOTHING;
+				if ( ! sameAs( current ) ) {
+					show( { step, anchor } );
+				}
+			} else if ( sameAs( pendingRef.current ) ) {
+				// A new step waits until its target stays put for two checks,
+				// so it doesn't show over a page that is still loading.
+				pendingRef.current = NOTHING;
+				show( { step, anchor } );
+			} else {
+				pendingRef.current = { step, anchor };
+				show( NOTHING );
+			}
 		};
 		check();
 		const interval = window.setInterval( check, CHECK_INTERVAL );
 		return () => window.clearInterval( interval );
-	}, [ tour, context ] );
+	}, [ tour, context, show ] );
 
 	// Follow the target between checks while it scrolls or resizes.
 	const stepId = shown.step?.id;
@@ -117,21 +167,21 @@ function useShownStep( tour, context ) {
 		}
 		let frame;
 		const follow = () => {
-			setShown( ( current ) => {
-				const anchor =
-					current.step?.anchor &&
-					resolveAnchor( current.step.anchor );
-				return ! anchor ||
-					( current.anchor?.element === anchor.element &&
-						sameRect( current.anchor?.rect, anchor.rect ) )
-					? current
-					: { ...current, anchor };
-			} );
+			const current = shownRef.current;
+			const anchor =
+				current.step?.anchor && resolveAnchor( current.step.anchor );
+			if (
+				anchor &&
+				( current.anchor?.element !== anchor.element ||
+					! sameRect( current.anchor?.rect, anchor.rect ) )
+			) {
+				show( { ...current, anchor } );
+			}
 			frame = window.requestAnimationFrame( follow );
 		};
 		frame = window.requestAnimationFrame( follow );
 		return () => window.cancelAnimationFrame( frame );
-	}, [ stepId, hasAnchor ] );
+	}, [ stepId, hasAnchor, show ] );
 
 	return shown;
 }
@@ -193,7 +243,10 @@ function ShownStep( { step, anchor, onHide } ) {
 	useEffect( () => {
 		const onKeyDown = ( event ) => {
 			const dialog = cardRef.current?.closest( '[role="dialog"]' );
-			if ( ! dialog?.contains( event.target ) ) {
+			if (
+				! dialog?.contains( event.target ) ||
+				event.target.closest( '[role="radiogroup"], input, textarea' )
+			) {
 				return;
 			}
 			if ( event.key === 'ArrowRight' ) {
@@ -270,53 +323,119 @@ function ShownStep( { step, anchor, onHide } ) {
 
 	if ( ! rect ) {
 		return (
-			<>
-				<div className="cortext-tour__dim" />
-				<CenteredStep takeFocus={ takeFocus } onClose={ onNext }>
-					{ card }
-				</CenteredStep>
-			</>
+			<CenteredStep takeFocus={ takeFocus } onClose={ onNext }>
+				{ card }
+			</CenteredStep>
 		);
 	}
 
 	return (
-		<>
-			<div
-				className="cortext-tour__spotlight"
-				style={ {
-					left: rect.left - SPOTLIGHT_PADDING,
-					top: rect.top - SPOTLIGHT_PADDING,
-					width: rect.right - rect.left + 2 * SPOTLIGHT_PADDING,
-					height: rect.bottom - rect.top + 2 * SPOTLIGHT_PADDING,
-				} }
-			/>
-			<Popover
-				inline
-				className="cortext-tour__popover"
-				anchor={ popoverAnchor }
-				placement={ step.placement ?? 'bottom-start' }
-				offset={ 12 }
-				noArrow={ false }
-				resize={ false }
-				shift
-				focusOnMount={ takeFocus }
-				onClose={ onNext }
-				onFocusOutside={ keepOpen }
-				{ ...dialogLabels }
-			>
-				{ card }
-			</Popover>
-		</>
+		<Popover
+			inline
+			className="cortext-tour__popover"
+			anchor={ popoverAnchor }
+			placement={ step.placement ?? 'bottom-start' }
+			offset={ 12 }
+			noArrow={ false }
+			resize={ false }
+			shift
+			focusOnMount={ takeFocus }
+			onClose={ onNext }
+			onFocusOutside={ keepOpen }
+			{ ...dialogLabels }
+		>
+			{ card }
+		</Popover>
+	);
+}
+
+// Where the lit area goes: around the target, or a point in the middle of
+// the window, which dims everything, for a step that points at nothing.
+function spotlightBox( rect ) {
+	if ( ! rect ) {
+		return {
+			left: window.innerWidth / 2,
+			top: window.innerHeight / 2,
+			width: 0,
+			height: 0,
+		};
+	}
+	return {
+		left: rect.left - SPOTLIGHT_PADDING,
+		top: rect.top - SPOTLIGHT_PADDING,
+		width: rect.right - rect.left + 2 * SPOTLIGHT_PADDING,
+		height: rect.bottom - rect.top + 2 * SPOTLIGHT_PADDING,
+	};
+}
+
+// One dimmed layer for the whole tour. It stays put from one step to the
+// next and glides to the new target, instead of going dark and coming back.
+function TourSpotlight( { stepId, rect } ) {
+	const [ box, setBox ] = useState( null );
+	const [ isGliding, setIsGliding ] = useState( false );
+	const shownIdRef = useRef( null );
+	const isVisibleRef = useRef( false );
+
+	// With no step showing, the dimming waits a moment before it fades: a
+	// click that leads to another screen usually brings the next step in that
+	// time, and the lit area moves to it instead of going dark and back.
+	const [ isVisible, setIsVisible ] = useState( false );
+	useEffect( () => {
+		if ( stepId ) {
+			setIsVisible( true );
+			return undefined;
+		}
+		const timer = window.setTimeout( () => setIsVisible( false ), LINGER );
+		return () => window.clearTimeout( timer );
+	}, [ stepId ] );
+
+	// The new place and the glide land in the same update, so the browser
+	// animates from the old place instead of jumping.
+	const glideTimerRef = useRef();
+	useLayoutEffect( () => {
+		if ( ! stepId ) {
+			return;
+		}
+		const previousId = shownIdRef.current;
+		shownIdRef.current = stepId;
+		if ( previousId && previousId !== stepId && isVisibleRef.current ) {
+			setIsGliding( true );
+			window.clearTimeout( glideTimerRef.current );
+			glideTimerRef.current = window.setTimeout(
+				() => setIsGliding( false ),
+				350
+			);
+		}
+		setBox( spotlightBox( rect ) );
+	}, [ stepId, rect ] );
+	useEffect( () => () => window.clearTimeout( glideTimerRef.current ), [] );
+
+	isVisibleRef.current = isVisible;
+
+	if ( ! box ) {
+		return null;
+	}
+	return (
+		<div
+			className={ [
+				'cortext-tour__spotlight',
+				isVisible && 'is-visible',
+				isGliding && 'is-gliding',
+			]
+				.filter( Boolean )
+				.join( ' ' ) }
+			style={ box }
+		/>
 	);
 }
 
 function PendingTour() {
 	const { tour } = useTour();
 	const [ hiddenAt, setHiddenAt ] = useState( null );
-	const { screen, isCollection, navigations } = useTourContext();
+	const { screen, isCollection, navigations, settled } = useTourContext();
 	const context = useMemo(
-		() => ( { screen, isCollection, navigations, hiddenAt } ),
-		[ screen, isCollection, navigations, hiddenAt ]
+		() => ( { screen, isCollection, navigations, settled, hiddenAt } ),
+		[ screen, isCollection, navigations, settled, hiddenAt ]
 	);
 	const { step, anchor } = useShownStep( tour, context );
 	const hide = useMemo(
@@ -324,17 +443,17 @@ function PendingTour() {
 		[ navigations ]
 	);
 
-	if ( ! step ) {
-		return null;
-	}
 	return (
 		<div className="cortext-tour">
-			<ShownStep
-				key={ step.id }
-				step={ step }
-				anchor={ anchor }
-				onHide={ hide }
-			/>
+			<TourSpotlight stepId={ step?.id } rect={ anchor?.rect } />
+			{ step && (
+				<ShownStep
+					key={ step.id }
+					step={ step }
+					anchor={ anchor }
+					onHide={ hide }
+				/>
+			) }
 		</div>
 	);
 }

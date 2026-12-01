@@ -1,19 +1,14 @@
 // The tour sits over the whole shell but lets every click through: only the
-// step card takes pointer events.
+// step card takes pointer events. It has its own view-transition layer, see
+// below.
 .cortext-tour {
 	position: fixed;
 	inset: 0;
 	z-index: 100000;
 	pointer-events: none;
+	view-transition-name: cortext-tour;
 
 	--cortext-tour-dim: rgba(0, 0, 0, 0.45);
-}
-
-.cortext-tour__dim {
-	position: fixed;
-	inset: 0;
-	background: var(--cortext-tour-dim);
-	animation: cortext-tour-fade 0.2s ease-out;
 }
 
 // The lit area is a hole: its shadow is what darkens everything else.
@@ -21,7 +16,21 @@
 	position: fixed;
 	border-radius: 6px;
 	box-shadow: 0 0 0 100vmax var(--cortext-tour-dim);
-	animation: cortext-tour-fade 0.2s ease-out;
+	opacity: 0;
+	transition: opacity 0.25s ease-out;
+
+	&.is-visible {
+		opacity: 1;
+	}
+
+	&.is-gliding {
+		transition:
+			opacity 0.25s ease-out,
+			left 0.3s ease-in-out,
+			top 0.3s ease-in-out,
+			width 0.3s ease-in-out,
+			height 0.3s ease-in-out;
+	}
 }
 
 .cortext-tour__centered {
@@ -100,6 +109,10 @@
 	margin: 8px 0 0;
 }
 
+.cortext-tour__settings-wrapper {
+	margin-top: 16px;
+}
+
 .cortext-tour__actions {
 	display: flex;
 	align-items: center;
@@ -138,10 +151,31 @@
 	}
 }
 
+// Navigating swaps the page inside a view transition, and its snapshots are
+// painted above the whole document. Give the tour its own layer on top, shown
+// as it is in the new page without a cross-fade, so the dimming doesn't drop
+// out of the canvas for the length of the transition.
+::view-transition-group(cortext-tour) {
+	z-index: 10;
+}
+
+::view-transition-old(cortext-tour) {
+	animation: none;
+	opacity: 0;
+}
+
+::view-transition-new(cortext-tour) {
+	animation: none;
+	opacity: 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
 
-	.cortext-tour__dim,
 	.cortext-tour__spotlight,
+	.cortext-tour__spotlight.is-gliding {
+		transition: none;
+	}
+
 	.cortext-tour__centered {
 		animation: none;
 	}

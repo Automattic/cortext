@@ -8,13 +8,7 @@
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
-const INTRO = [
-	'welcome',
-	'demo-content',
-	'color-scheme',
-	'create-document',
-	'wrap-up',
-];
+const INTRO = [ 'welcome', 'demo-content', 'create-document', 'wrap-up' ];
 const CONTEXTUAL = [
 	'collection',
 	'properties',
@@ -116,7 +110,7 @@ test.describe( 'Guided tour', () => {
 		}
 	} );
 
-	test( 'welcomes a first visit and takes the keyboard', async () => {
+	test( 'welcomes a first visit with the settings to pick first', async () => {
 		await openApp( page, String( seededPage.id ) );
 
 		const welcome = step( page, 'Welcome to Cortext' );
@@ -131,18 +125,32 @@ test.describe( 'Guided tour', () => {
 			page.getByRole( 'button', { name: 'Got it' } )
 		).toHaveCount( 0 );
 
-		await page.keyboard.press( 'ArrowRight' );
-		const look = step( page, 'Pick your look' );
-		await expect( look ).toBeVisible();
+		await welcome.getByRole( 'radio', { name: 'Dark' } ).click();
+		await expect( page.locator( '#cortext-root' ) ).toHaveAttribute(
+			'data-theme',
+			'dark'
+		);
 
+		// The arrow keys pick a color scheme while it has the focus.
 		await page.keyboard.press( 'ArrowLeft' );
+		await expect(
+			welcome.getByRole( 'radio', { name: 'Light' } )
+		).toBeChecked();
 		await expect( welcome ).toBeVisible();
 
 		await welcome.getByRole( 'button', { name: 'Show me around' } ).click();
-		await expect( look ).toBeVisible();
+		const create = step( page, 'Create a document' );
+		await expect( create ).toBeVisible();
+
+		await page.keyboard.press( 'ArrowLeft' );
+		await expect( welcome ).toBeVisible();
+		await welcome.getByRole( 'button', { name: 'Close this tip' } ).focus();
+		await page.keyboard.press( 'ArrowRight' );
+		await expect( create ).toBeVisible();
+
 		await page.keyboard.press( 'Escape' );
-		await expect( look ).toBeHidden();
-		await expect( step( page, 'Create a document' ) ).toBeVisible();
+		await expect( create ).toBeHidden();
+		await expect( step( page, 'That’s the basics' ) ).toBeVisible();
 	} );
 
 	test( 'shows a step on its screen and brings it back on return', async () => {
@@ -175,25 +183,30 @@ test.describe( 'Guided tour', () => {
 		await openApp( page );
 		await saveTour( page, {
 			off: false,
-			done: [ 'welcome', 'demo-content', 'color-scheme' ],
+			done: [ 'welcome', 'demo-content' ],
 		} );
 		await openApp( page, String( seededPage.id ) );
 
 		const create = step( page, 'Create a document' );
 		await expect( create ).toBeVisible();
 
+		const saved = page.waitForResponse(
+			( response ) =>
+				response.url().includes( 'cortext/v1/tour' ) && response.ok()
+		);
 		await page
 			.getByRole( 'button', { name: 'New document', exact: true } )
 			.click();
 		await expect( create ).toBeHidden();
+		// The app rewrites the seeded page's URL to its slug on load, so wait
+		// for a different document id, not just a different URL.
+		const openId = ( url ) =>
+			Number( url.searchParams.get( 'p' )?.match( /(\d+)$/ )?.[ 1 ] );
 		await page.waitForURL(
-			( url ) =>
-				url.searchParams.get( 'p' ) !== `/${ seededPage.id }` &&
-				/\d+$/.test( url.searchParams.get( 'p' ) ?? '' )
+			( url ) => openId( url ) > 0 && openId( url ) !== seededPage.id
 		);
-		const createdId = new URL( page.url() ).searchParams
-			.get( 'p' )
-			.match( /(\d+)$/ )[ 1 ];
+		const createdId = openId( new URL( page.url() ) );
+		await saved;
 
 		try {
 			await page.reload();

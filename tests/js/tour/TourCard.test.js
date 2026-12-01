@@ -61,3 +61,10 @@ it( 'uses the step’s own label and link when it has them', () => {
 		'https://example.test'
 	);
 } );
+
+it( 'shows the settings a step asks for', () => {
+	const Settings = () => <p>Pick a color scheme</p>;
+	renderCard( { step: { ...step, settings: Settings } } );
+
+	expect( screen.getByText( 'Pick a color scheme' ) ).toBeVisible();
+} );

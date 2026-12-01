@@ -1,6 +1,7 @@
 import { __, sprintf } from '@wordpress/i18n';
 import { displayShortcut } from '@wordpress/keycodes';
 
+import TourSettings from './TourSettings';
 import { DOCUMENT_TRAITS_CHANGED_EVENT } from '../hooks/documentTraitsInvalidation';
 import {
 	COMMAND_PALETTE_OPENED_EVENT,
@@ -18,7 +19,8 @@ const feedbackLink = () => ( {
 // belongs (`when`), what it points at (`anchor`, a selector in the shell or
 // in the editor canvas; none centers the step) and which event finishes it
 // without pressing Next (`completeOn`). Intro steps run in order from the
-// first visit; the rest wait for their screen.
+// first visit; the rest wait for their screen. `settings` adds controls
+// worth picking before going further.
 const STEPS = [
 	{
 		id: 'welcome',
@@ -31,6 +33,7 @@ const STEPS = [
 				'cortext'
 			),
 		link: feedbackLink,
+		settings: TourSettings,
 		nextLabel: () => __( 'Show me around', 'cortext' ),
 	},
 	{
@@ -47,19 +50,6 @@ const STEPS = [
 				'cortext'
 			),
 		nextLabel: () => __( 'Start from scratch', 'cortext' ),
-	},
-	{
-		id: 'color-scheme',
-		intro: true,
-		when: () => true,
-		anchor: [ { selector: '.cortext-sidebar__theme-toggle' } ],
-		placement: 'top-start',
-		title: () => __( 'Pick your look', 'cortext' ),
-		body: () =>
-			__(
-				'Light, dark, or whatever your system uses. You can change it here anytime.',
-				'cortext'
-			),
 	},
 	{
 		id: 'create-document',
@@ -161,7 +151,7 @@ const STEPS = [
 	},
 	{
 		id: 'command-palette',
-		when: ( { navigations } ) => navigations >= 3,
+		when: ( { navigations, settled } ) => navigations >= 3 && settled,
 		anchor: [ { selector: '.cortext-sidebar__quick-action--search' } ],
 		placement: 'right-start',
 		completeOn: COMMAND_PALETTE_OPENED_EVENT,
