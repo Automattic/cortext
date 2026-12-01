@@ -17,11 +17,12 @@ describe( 'skippedSummary', () => {
 				child_page: 3,
 				page: 1,
 				mention: 1,
+				media: 2,
 				ai_block: 1,
 				breadcrumb: 1,
 			} )
 		).toBe(
-			'Not everything came across: 3 child pages, 1 page that couldn’t be read, 1 link to a page that wasn’t imported, 2 other blocks.'
+			'Not everything came across: 3 child pages, 1 page that couldn’t be read, 1 link to a page that wasn’t imported, 2 files that couldn’t be copied, 2 other blocks.'
 		);
 	} );
 

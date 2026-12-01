@@ -2,9 +2,10 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 
 /**
  * Wording for a Notion block type an import is likely to skip, or null for
- * types that get added up as "other blocks".
+ * types that get added up as "other blocks". `media` counts the files that
+ * couldn't be copied into the media library.
  *
- * @param {string} type  Notion block type.
+ * @param {string} type  Notion block type, or `media`.
  * @param {number} count How many were skipped.
  * @return {string|null} Label with the count filled in.
  */
@@ -67,6 +68,15 @@ function label( type, count ) {
 			format = _n(
 				'%d link to a page that wasn’t imported',
 				'%d links to pages that weren’t imported',
+				count,
+				'cortext'
+			);
+			break;
+		case 'media':
+			/* translators: %d: number of images and files that couldn't be copied from Notion */
+			format = _n(
+				'%d file that couldn’t be copied',
+				'%d files that couldn’t be copied',
 				count,
 				'cortext'
 			);
