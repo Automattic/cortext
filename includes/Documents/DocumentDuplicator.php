@@ -107,9 +107,9 @@ final class DocumentDuplicator {
 			array(
 				'post_type'    => Document::POST_TYPE,
 				'post_status'  => in_array( $source->post_status, array( 'auto-draft', Documents::STATUS_ARCHIVED ), true ) ? 'private' : $source->post_status,
-				'post_title'   => $this->copy_title( $source ),
-				'post_content' => $source->post_content,
-				'post_excerpt' => $source->post_excerpt,
+				'post_title'   => wp_slash( $this->copy_title( $source ) ),
+				'post_content' => wp_slash( $source->post_content ),
+				'post_excerpt' => wp_slash( $source->post_excerpt ),
 				'post_parent'  => (int) $source->post_parent,
 			),
 			true

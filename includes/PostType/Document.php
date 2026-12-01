@@ -349,7 +349,7 @@ final class Document {
 		wp_update_post(
 			array(
 				'ID'           => $document_id,
-				'post_content' => $post->post_content . self::build_data_view_block_markup( $document_id ),
+				'post_content' => wp_slash( $post->post_content . self::build_data_view_block_markup( $document_id ) ),
 			)
 		);
 	}

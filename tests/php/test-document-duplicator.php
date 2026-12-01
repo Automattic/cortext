@@ -917,6 +917,83 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		return (bool) add_metadata( 'post', $object_id, $meta_key, wp_slash( $meta_value ) );
 	}
 
+	public function test_duplicate_page_keeps_backslashes_in_title_content_and_excerpt(): void {
+		// Store posts unslashed, as the database does, so a missing `wp_slash`
+		// on the way in shows up as lost backslashes.
+		remove_filter( 'wp_insert_post_data', array( Posts::init(), 'insert_post' ), 10 );
+		add_filter( 'wp_insert_post_data', array( $this, 'store_final_post_data' ), PHP_INT_MAX, 3 );
+		// Without `unfiltered_html`, kses rewrites the `&` in the markup.
+		wp_set_current_user(
+			(int) wp_insert_user(
+				array(
+					'user_login' => 'duplicator_admin',
+					'user_pass'  => 'password',
+					'role'       => 'administrator',
+				)
+			)
+		);
+
+		$url     = 'https://example.com/watch?v=1&t=2';
+		$value   = 'say "hi" <b>';
+		$content = serialize_block(
+			array(
+				'blockName'    => 'core/embed',
+				'attrs'        => array( 'url' => $url ),
+				'innerBlocks'  => array(),
+				'innerHTML'    => '',
+				'innerContent' => array(),
+			)
+		) . serialize_block(
+			array(
+				'blockName'    => 'cortext/data-view',
+				'attrs'        => array(
+					'collectionId' => 123,
+					'view'         => array(
+						'filters' => array(
+							array(
+								'field'    => 'title',
+								'operator' => 'is',
+								'value'    => $value,
+							),
+						),
+					),
+				),
+				'innerBlocks'  => array(),
+				'innerHTML'    => '',
+				'innerContent' => array(),
+			)
+		);
+		$this->assertStringContainsString( '\u0026', $content );
+		$this->assertStringContainsString( '\u0022', $content );
+
+		$source_id = (int) wp_insert_post(
+			wp_slash(
+				array(
+					'post_type'    => Document::POST_TYPE,
+					'post_status'  => 'private',
+					'post_title'   => 'C:\Notes',
+					'post_content' => $content,
+					'post_excerpt' => 'Back\slash',
+				)
+			)
+		);
+		$source    = get_post( $source_id );
+		$this->assertSame( 'C:\Notes', $source->post_title );
+		$this->assertStringEndsWith( $content, $source->post_content );
+
+		$result = $this->duplicator->duplicate( $source );
+
+		$this->assertIsArray( $result );
+		$copy = get_post( (int) $result['document']->ID );
+		$this->assertSame( 'Copy of C:\Notes', $copy->post_title );
+		$this->assertSame( $source->post_content, $copy->post_content );
+		$this->assertSame( 'Back\slash', $copy->post_excerpt );
+
+		$blocks = array_column( parse_blocks( $copy->post_content ), 'attrs', 'blockName' );
+		$this->assertSame( $url, $blocks['core/embed']['url'] );
+		$this->assertSame( $value, $blocks['cortext/data-view']['view']['filters'][0]['value'] );
+	}
+
 	/**
 	 * Stores the final post data unslashed, as the database does.
 	 *
