@@ -41,6 +41,13 @@ final class Test_Admin_Screen_Client_Settings extends BaseTestCase {
 		$this->assertSame( array( 'fast_mode' => true ), $settings['experiments'] );
 		$this->assertTrue( $settings['capabilities']['manageOptions'] );
 		$this->assertSame( Screen::MENU_SLUG, $settings['menuSlug'] );
+		$this->assertSame(
+			array(
+				'off'  => false,
+				'done' => array(),
+			),
+			$settings['tour']
+		);
 	}
 
 	private function create_user( string $role ): int {
