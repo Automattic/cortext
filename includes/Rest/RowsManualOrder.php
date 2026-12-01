@@ -72,37 +72,34 @@ final class RowsManualOrder {
 			return $tt_id;
 		}
 
-		if ( $this->is_hidden( get_post( $collection_id ) ) ) {
-			return new WP_Error(
-				'cortext_reorder_collection_hidden',
-				__( 'Restore this collection before reordering its rows.', 'cortext' ),
-				array( 'status' => 409 )
-			);
+		$hidden_collection = $this->hidden_error(
+			get_post( $collection_id ),
+			'cortext_reorder_collection_hidden',
+			__( 'Unarchive this collection before reordering its documents.', 'cortext' ),
+			__( 'Restore this collection from Trash before reordering its documents.', 'cortext' )
+		);
+		if ( $hidden_collection instanceof WP_Error ) {
+			return $hidden_collection;
 		}
 
 		$row = $this->row_in_collection(
 			$row_id,
 			$collection_id,
-			new WP_Error(
-				'cortext_reorder_row_hidden',
-				__( 'Restore this row before moving it.', 'cortext' ),
-				array( 'status' => 409 )
-			)
+			'cortext_reorder_row_hidden',
+			__( 'Unarchive this document before moving it.', 'cortext' ),
+			__( 'Restore this document from Trash before moving it.', 'cortext' )
 		);
 		if ( is_wp_error( $row ) ) {
 			return $row;
 		}
 
-		$hidden_neighbor = new WP_Error(
-			'cortext_reorder_neighbor_hidden',
-			__( 'Restore the neighboring row before moving a row next to it.', 'cortext' ),
-			array( 'status' => 409 )
-		);
-		$before          = null === $before_id ? null : $this->row_in_collection( $before_id, $collection_id, $hidden_neighbor );
+		$neighbor_archived = __( 'Unarchive the neighboring document before moving another one next to it.', 'cortext' );
+		$neighbor_in_trash = __( 'Restore the neighboring document from Trash before moving another one next to it.', 'cortext' );
+		$before            = null === $before_id ? null : $this->row_in_collection( $before_id, $collection_id, 'cortext_reorder_neighbor_hidden', $neighbor_archived, $neighbor_in_trash );
 		if ( is_wp_error( $before ) ) {
 			return $before;
 		}
-		$after = null === $after_id ? null : $this->row_in_collection( $after_id, $collection_id, $hidden_neighbor );
+		$after = null === $after_id ? null : $this->row_in_collection( $after_id, $collection_id, 'cortext_reorder_neighbor_hidden', $neighbor_archived, $neighbor_in_trash );
 		if ( is_wp_error( $after ) ) {
 			return $after;
 		}
@@ -296,11 +293,19 @@ final class RowsManualOrder {
 	/**
 	 * Loads a row of the collection, rejecting archived and trashed rows.
 	 *
-	 * @param int      $row_id        Row post ID.
-	 * @param int      $collection_id Collection post ID.
-	 * @param WP_Error $hidden_error  Error returned when the row is archived or trashed.
+	 * @param int    $row_id           Row post ID.
+	 * @param int    $collection_id    Collection post ID.
+	 * @param string $hidden_code      Error code when the row is archived or trashed.
+	 * @param string $archived_message Error message when the row is archived.
+	 * @param string $trash_message    Error message when the row is in Trash.
 	 */
-	private function row_in_collection( int $row_id, int $collection_id, WP_Error $hidden_error ): WP_Post|WP_Error {
+	private function row_in_collection(
+		int $row_id,
+		int $collection_id,
+		string $hidden_code,
+		string $archived_message,
+		string $trash_message
+	): WP_Post|WP_Error {
 		$row = get_post( $row_id );
 		if (
 			! $row instanceof WP_Post
@@ -314,11 +319,7 @@ final class RowsManualOrder {
 			);
 		}
 
-		if ( $this->is_hidden( $row ) ) {
-			return $hidden_error;
-		}
-
-		return $row;
+		return $this->hidden_error( $row, $hidden_code, $archived_message, $trash_message ) ?? $row;
 	}
 
 	private function invalid_neighbors_error(): WP_Error {
@@ -329,9 +330,22 @@ final class RowsManualOrder {
 		);
 	}
 
-	private function is_hidden( ?WP_Post $post ): bool {
-		return $post instanceof WP_Post
-			&& in_array( $post->post_status, array( Documents::STATUS_ARCHIVED, Documents::STATUS_TRASH ), true );
+	/**
+	 * Returns a conflict error for an archived or trashed post, or null.
+	 *
+	 * @param WP_Post|null $post             Post to check.
+	 * @param string       $code             Error code.
+	 * @param string       $archived_message Message when the post is archived.
+	 * @param string       $trash_message    Message when the post is in Trash.
+	 */
+	private function hidden_error( ?WP_Post $post, string $code, string $archived_message, string $trash_message ): ?WP_Error {
+		$message = match ( $post?->post_status ) {
+			Documents::STATUS_ARCHIVED => $archived_message,
+			Documents::STATUS_TRASH    => $trash_message,
+			default                    => null,
+		};
+
+		return null === $message ? null : new WP_Error( $code, $message, array( 'status' => 409 ) );
 	}
 
 	/**
