@@ -32,7 +32,7 @@ function fetchTraits( documentId, fresh ) {
 //
 // Reads go through this one endpoint rather than the row's `crtxt_trait` term
 // ids so callers get collection ids and labels in a single round trip, and so a
-// PUT to the same endpoint can refresh the exact shape it just wrote.
+// write to the same endpoint can refresh the exact shape it just wrote.
 export default function useDocumentTraits( documentId ) {
 	const [ state, setState ] = useState( {
 		documentId: documentId ?? null,

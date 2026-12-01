@@ -5,32 +5,6 @@ import { notifyDocumentLocatorChanged } from '../hooks/documentLocatorInvalidati
 import { notifyDocumentTraitsChanged } from '../hooks/documentTraitsInvalidation';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
 
-/**
- * Replaces a document's traits through `PUT /cortext/v1/documents/<id>/traits`
- * and tells the rest of the app.
- *
- * The PUT replaces the whole set, so `collectionIds` must carry every current
- * membership, including the ones the user cannot see or that are retired.
- *
- * @param {number}   documentId           Document whose traits change.
- * @param {number[]} collectionIds        The complete new set.
- * @param {Function} invalidateResolution core-data's `invalidateResolution`.
- * @return {Promise<Object>} The endpoint response.
- */
-export async function writeDocumentTraits(
-	documentId,
-	collectionIds,
-	invalidateResolution
-) {
-	const response = await apiFetch( {
-		path: `/cortext/v1/documents/${ documentId }/traits`,
-		method: 'PUT',
-		data: { collection_ids: collectionIds },
-	} );
-	announceTraits( documentId, response, invalidateResolution );
-	return response;
-}
-
 // Tells everything showing a document's traits what they are now, from an
 // endpoint answer that lists them.
 function announceTraits( documentId, response, invalidateResolution ) {
@@ -58,38 +32,40 @@ function announceTraits( documentId, response, invalidateResolution ) {
 	] );
 }
 
-// Trait changes for one document run one after the other, each on top of the
-// memberships the server has when it starts. Two places changing traits at
-// once then both land instead of the later one undoing the earlier.
+// Trait changes for one document run one after the other, so an add and its
+// quick Undo reach the server in the order they were made.
 const pendingWrites = new Map();
 
-function changeDocumentTraits( documentId, nextIds, invalidateResolution ) {
+/**
+ * Adds and takes off traits through `PATCH /cortext/v1/documents/<id>/traits`
+ * and tells the rest of the app. The server applies the change to the traits
+ * the document has when it runs, so a trait changed in another tab or by
+ * someone else since this view loaded stays as it is.
+ *
+ * @param {number}   documentId           Document whose traits change.
+ * @param {Object}   change               What changes.
+ * @param {number[]} change.add           Collections to join.
+ * @param {number[]} change.remove        Collections to leave.
+ * @param {Function} invalidateResolution core-data's `invalidateResolution`.
+ * @return {Promise<Object>} The endpoint response: `collections`, and the
+ *                           `added` and `removed` ids, Kind of included.
+ */
+export function changeDocumentTraits(
+	documentId,
+	{ add = [], remove = [] },
+	invalidateResolution
+) {
 	const previous = pendingWrites.get( documentId ) ?? Promise.resolve();
 	const write = previous
 		.catch( () => {} )
 		.then( async () => {
-			const current = await apiFetch( {
+			const response = await apiFetch( {
 				path: `/cortext/v1/documents/${ documentId }/traits`,
+				method: 'PATCH',
+				data: { add, remove },
 			} );
-			const ids = ( current?.collections ?? [] ).map(
-				( collection ) => collection.id
-			);
-			const next = nextIds( ids );
-			// Nothing to write, but the server can differ from what this
-			// view shows when another tab or person changed it, so the views
-			// still catch up.
-			if (
-				next.length === ids.length &&
-				next.every( ( id ) => ids.includes( id ) )
-			) {
-				announceTraits( documentId, current, invalidateResolution );
-				return current;
-			}
-			return writeDocumentTraits(
-				documentId,
-				next,
-				invalidateResolution
-			);
+			announceTraits( documentId, response, invalidateResolution );
+			return response;
 		} );
 	pendingWrites.set( documentId, write );
 	const forget = () => {
@@ -102,8 +78,25 @@ function changeDocumentTraits( documentId, nextIds, invalidateResolution ) {
 }
 
 /**
- * Takes one trait off a document, keeping every other membership as the
- * server has it now, so changes made since the trait was added survive.
+ * Undoes a trait change from its response: what it added comes off and what
+ * it removed comes back, traits a Kind of link brought along included. Traits
+ * changed elsewhere since stay as they are.
+ *
+ * @param {number}   documentId           Document whose traits changed.
+ * @param {Object}   response             What `changeDocumentTraits` answered.
+ * @param {Function} invalidateResolution core-data's `invalidateResolution`.
+ * @return {Promise<Object>} The endpoint response.
+ */
+export function undoTraitChange( documentId, response, invalidateResolution ) {
+	return changeDocumentTraits(
+		documentId,
+		{ add: response?.removed ?? [], remove: response?.added ?? [] },
+		invalidateResolution
+	);
+}
+
+/**
+ * Takes one trait off a document.
  *
  * @param {number}   documentId           Document whose trait goes.
  * @param {number}   collectionId         Collection to leave.
@@ -117,14 +110,13 @@ export function removeDocumentTrait(
 ) {
 	return changeDocumentTraits(
 		documentId,
-		( ids ) => ids.filter( ( id ) => id !== collectionId ),
+		{ remove: [ collectionId ] },
 		invalidateResolution
 	);
 }
 
 /**
- * Adds one trait to a document, on top of every membership the server has for
- * it at that moment, so traits added elsewhere since this view loaded stay.
+ * Adds one trait to a document, and the ones it is a kind of.
  *
  * @param {number}   documentId           Document that gets the trait.
  * @param {number}   collectionId         Collection to join.
@@ -138,8 +130,7 @@ export function addDocumentTrait(
 ) {
 	return changeDocumentTraits(
 		documentId,
-		( ids ) =>
-			ids.includes( collectionId ) ? ids : [ ...ids, collectionId ],
+		{ add: [ collectionId ] },
 		invalidateResolution
 	);
 }
