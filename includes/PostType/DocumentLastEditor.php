@@ -35,7 +35,9 @@ final class DocumentLastEditor {
 	public const PEOPLE_REST_FIELD = 'cortext_people';
 
 	public function register(): void {
-		add_action( 'wp_after_insert_post', array( $this, 'record' ), 10, 2 );
+		// Inside the save, so formulas recomputed after a REST save, on
+		// `rest_after_insert_*`, already read the new editor.
+		add_action( 'save_post_' . Document::POST_TYPE, array( $this, 'record' ) );
 		add_action( 'rest_api_init', array( $this, 'register_rest_field' ) );
 	}
 
@@ -107,10 +109,7 @@ final class DocumentLastEditor {
 		);
 	}
 
-	public function record( int $post_id, WP_Post $post ): void {
-		if ( Document::POST_TYPE !== $post->post_type ) {
-			return;
-		}
+	public function record( int $post_id ): void {
 		$user_id = get_current_user_id();
 		if ( $user_id < 1 ) {
 			return;

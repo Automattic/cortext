@@ -26,7 +26,7 @@ final class Test_Document_Last_Editor extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
-		remove_action( 'wp_after_insert_post', array( $this->last_editor, 'record' ), 10 );
+		remove_action( 'save_post_' . Document::POST_TYPE, array( $this->last_editor, 'record' ) );
 		parent::tear_down();
 	}
 

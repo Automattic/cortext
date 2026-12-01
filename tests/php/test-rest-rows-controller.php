@@ -848,6 +848,41 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 20.0, (float) get_post_meta( $row_id, "field-{$formula_id}", true ) );
 	}
 
+	public function test_formula_reading_last_edited_by_follows_a_rest_save(): void {
+		$author = $this->create_user( 'author' );
+		$editor = $this->create_user( 'editor' );
+		wp_set_current_user( $author );
+		$fixture    = $this->create_collection_fixture( 'formula-last-editor', 'number' );
+		$row_id     = $this->create_row_for_collection( $fixture['collection_id'], 'Invoice A' );
+		$formula_id = $this->create_formula_field( $fixture['collection_id'], 'Editor', 'prop("Last edited by")' );
+
+		// The two hooks whose order matters: recording the editor, and the
+		// formula recompute that runs after a REST save.
+		$last_editor  = new DocumentLastEditor();
+		$document     = new Document();
+		$after_insert = 'rest_after_insert_' . Document::POST_TYPE;
+		$last_editor->register();
+		add_action( $after_insert, array( $document, 'apply_meta_updates' ), 20, 3 );
+
+		try {
+			wp_set_current_user( $editor );
+			$request = new WP_REST_Request( 'POST', "/wp/v2/crtxt_documents/{$row_id}" );
+			$request->set_body_params( array( 'meta' => array( "field-{$fixture['field_id']}" => '10' ) ) );
+			// A full response recomputes the formulas again while it is built.
+			$request->set_param( '_fields', 'id' );
+			$response = rest_do_request( $request );
+		} finally {
+			remove_action( 'save_post_' . Document::POST_TYPE, array( $last_editor, 'record' ) );
+			remove_action( $after_insert, array( $document, 'apply_meta_updates' ), 20 );
+		}
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame(
+			get_userdata( $editor )->display_name,
+			get_post_meta( $row_id, "field-{$formula_id}", true )
+		);
+	}
+
 	public function test_recompute_row_only_writes_changed_formula_values(): void {
 		$fixture    = $this->create_collection_fixture( 'formula-unchanged', 'number' );
 		$row_id     = $this->create_row_for_collection( $fixture['collection_id'], 'Invoice A' );
