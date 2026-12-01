@@ -98,6 +98,24 @@ final class Test_Text_Value extends BaseTestCase {
 		}
 	}
 
+	public function test_store_keeps_backslashes(): void {
+		$typed    = 'C:\\temp';
+		$store    = new FieldValueStore();
+		$select   = $this->create_field( 'select' );
+		$multi    = $this->create_field( 'multiselect' );
+		$row      = $this->create_row();
+		$select_k = 'field-' . $select;
+
+		$store->write_value( $row, $multi, 'multiselect', array( $typed ) );
+		// WorDBless strips slashes twice when it creates a key, so the select
+		// is checked on a second write, which updates the existing key.
+		$store->write_value( $row, $select, 'select', 'first' );
+		$store->write_value( $row, $select, 'select', $typed );
+
+		$this->assertSame( array( $typed ), get_post_meta( $row, 'field-' . $multi, false ) );
+		$this->assertSame( $typed, get_post_meta( $row, $select_k, true ) );
+	}
+
 	/**
 	 * @return array<string,array{string}>
 	 */
