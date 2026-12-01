@@ -1677,7 +1677,10 @@ function imageMatchesSource( image, expectedSource ) {
 }
 
 const COVER_IMAGE_SELECTOR = '.cortext-document-cover-block__image';
-const ICON_IMAGE_SELECTOR = '.cortext-document-icon--image';
+// Scoped to the header icon block, so a row icon in an embedded collection
+// can't stand in for it.
+const ICON_IMAGE_SELECTOR =
+	'.cortext-document-icon-block .cortext-document-icon--image';
 
 function findImageNode( ownerDocument, selector, expectedSource ) {
 	const images = [ ...ownerDocument.querySelectorAll( selector ) ];
