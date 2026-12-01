@@ -16,6 +16,7 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use ReflectionClassConstant;
 use ReflectionMethod;
@@ -572,6 +573,77 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 				}
 			}
 		}
+	}
+
+	public function test_seed_kind_of_links_brings_bugs_into_tasks(): void {
+		$collection_ids = $this->seed_tasks_and_bugs();
+
+		$this->invoke_seeder_method( 'seed_kind_of_links', $collection_ids );
+
+		$bug = $this->invoke_seeder_method( 'entry_id_by_title', 'bugs', 'Sidebar overlap' );
+
+		$this->assertSame( array( $collection_ids['tasks'] ), TraitHierarchy::parents( $collection_ids['bugs'] ) );
+		$this->assertEqualsCanonicalizing(
+			array_values( $collection_ids ),
+			( new Documents() )->membership_ids( $bug )
+		);
+		$this->assertSame(
+			array( $collection_ids['bugs'] ),
+			TraitHierarchy::implied_by( $collection_ids['tasks'], ( new Documents() )->membership_ids( $bug ) )
+		);
+	}
+
+	public function test_seed_kind_of_links_twice_keeps_one_link(): void {
+		$collection_ids = $this->seed_tasks_and_bugs();
+
+		$this->invoke_seeder_method( 'seed_kind_of_links', $collection_ids );
+		$this->invoke_seeder_method( 'seed_kind_of_links', $collection_ids );
+
+		$this->assertSame(
+			array( $collection_ids['tasks'] ),
+			array_map( 'intval', get_post_meta( $collection_ids['bugs'], TraitHierarchy::META_KEY, false ) )
+		);
+	}
+
+	public function test_seed_kind_of_links_keeps_a_link_someone_changed(): void {
+		$collection_ids = $this->seed_tasks_and_bugs();
+		$other_id       = $this->seed_fixture_collection( 'other', array(), array() );
+		TraitHierarchy::set_parents( $collection_ids['bugs'], array( $other_id ) );
+
+		$this->invoke_seeder_method( 'seed_kind_of_links', $collection_ids );
+
+		$bug = $this->invoke_seeder_method( 'entry_id_by_title', 'bugs', 'Sidebar overlap' );
+
+		$this->assertSame( array( $other_id ), TraitHierarchy::parents( $collection_ids['bugs'] ) );
+		$this->assertEqualsCanonicalizing(
+			array( $collection_ids['bugs'], $other_id ),
+			( new Documents() )->membership_ids( $bug )
+		);
+	}
+
+	public function test_seed_kind_of_links_leaves_out_an_archived_collection(): void {
+		$collection_ids = $this->seed_tasks_and_bugs();
+		$this->archive_cascade->archive( $collection_ids['tasks'] );
+
+		$this->invoke_seeder_method( 'seed_kind_of_links', $collection_ids );
+
+		$bug = $this->invoke_seeder_method( 'entry_id_by_title', 'bugs', 'Sidebar overlap' );
+
+		$this->assertSame( array(), TraitHierarchy::parents( $collection_ids['bugs'] ) );
+		$this->assertSame( array( $collection_ids['bugs'] ), ( new Documents() )->membership_ids( $bug ) );
+	}
+
+	/**
+	 * Seeds an empty Tasks collection and a Bugs collection holding one row
+	 * that is not a task yet.
+	 *
+	 * @return array<string,int> Collection IDs keyed by seed slug.
+	 */
+	private function seed_tasks_and_bugs(): array {
+		return array(
+			'tasks' => $this->seed_fixture_collection( 'tasks', array(), array() ),
+			'bugs'  => $this->seed_fixture_collection( 'bugs', array(), array( 'Sidebar overlap' ) ),
+		);
 	}
 
 	/**

@@ -21,13 +21,14 @@ use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Relations;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 
 final class SeedDummyCollections {
 
 	private const WORKSPACE_HOME_META_KEY   = 'cortext_workspace_home';
 	private const FAVORITES_META_KEY        = 'cortext_favorites';
-	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-11-30-shared-rows';
+	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-11-30-kind-of';
 	private const ENTRY_CONTENT_VERSION     = 'public-beta-row-seed-2026-06-02-humanized';
 	private const SEED_LOOKUP_POST_STATUSES = array(
 		'draft',
@@ -56,6 +57,21 @@ final class SeedDummyCollections {
 		'meetings'        => 'Meeting',
 	);
 
+	/**
+	 * Which sample collection each one is a kind of, by seed slug: every bug
+	 * is a task, and every meeting is a note.
+	 */
+	private const KIND_OF = array(
+		'bugs'     => 'tasks',
+		'meetings' => 'notes',
+	);
+
+	/**
+	 * How many documents each pass brings into the collection their own is a
+	 * kind of, the same batch the "Kind of" setting uses.
+	 */
+	private const KIND_OF_BATCH_SIZE = 100;
+
 	private bool $seed_full_dataset = false;
 	private bool $fetch_real_images = false;
 	private array $messages         = array();
@@ -82,7 +98,8 @@ final class SeedDummyCollections {
 	 *
 	 * A few rows belong to several collections at once: bug tasks also sit in
 	 * Bugs, some books and albums in Recommendations, two musicians in
-	 * Authors, and meeting notes in Meetings.
+	 * Authors, and meeting notes in Meetings. Bugs is a kind of Tasks and
+	 * Meetings a kind of Notes, so those two always bring the other along.
 	 *
 	 * Idempotent: skips anything that already exists, unless --reset is passed.
 	 *
@@ -208,6 +225,7 @@ final class SeedDummyCollections {
 		// Relation targets are looked up by trait, so shared rows join their
 		// other collections before any relation is seeded.
 		$this->seed_shared_traits( $collection_ids );
+		$this->seed_kind_of_links( $collection_ids );
 		$this->seed_relationship_examples( $collection_ids );
 
 		$column_orders = $this->canonical_column_orders();
@@ -3800,6 +3818,7 @@ final class SeedDummyCollections {
 			),
 			// Bugs and Recommendations have no rows of their own. Every row
 			// in them comes from another collection, see `shared_trait_rows()`.
+			// Bugs is a kind of Tasks, see `KIND_OF`.
 			array(
 				'title'   => 'Bugs',
 				'slug'    => 'bugs',
@@ -3853,7 +3872,8 @@ final class SeedDummyCollections {
 				'entries' => $this->note_entries(),
 			),
 			// Meetings has no rows of its own: every meeting is a note that
-			// also wears it, see `shared_trait_rows()`.
+			// also wears it, see `shared_trait_rows()`. Meetings is a kind of
+			// Notes, see `KIND_OF`.
 			array(
 				'title'   => 'Meetings',
 				'slug'    => 'meetings',
@@ -4136,7 +4156,7 @@ final class SeedDummyCollections {
 						'icon'          => '🎨',
 						'content'       => $this->page_content(
 							array(
-								$this->paragraph( 'This is a small team space. Projects have owners, tasks have assignees, and each person gathers the work connected to them. Tasks that are bugs also show up in Bugs, where they get their own properties.' ),
+								$this->paragraph( 'This is a small team space. Projects have owners, tasks have assignees, and each person gathers the work connected to them. Bugs is a kind of Tasks: every bug is also a task, so it shows up in both tables and has the properties of both.' ),
 								$this->heading( 'Work in progress', 2 ),
 								$this->data_view_block( $collection_ids['projects'] ?? 0 ),
 								$this->data_view_block( $collection_ids['tasks'] ?? 0 ),
@@ -4173,7 +4193,7 @@ final class SeedDummyCollections {
 								'icon'    => '🗒️',
 								'content' => $this->page_content(
 									array(
-										$this->paragraph( 'Notes the team keeps between meetings. Some of them are meeting notes: they also belong to Meetings, which adds the date, the type, and who was there.' ),
+										$this->paragraph( 'Notes the team keeps between meetings. Meetings is a kind of Notes: every meeting is also a note, so it shows up in both tables. Meetings adds the date, the type, and who was there.' ),
 										$this->data_view_block( $collection_ids['notes'] ?? 0 ),
 										$this->heading( 'Meetings', 2 ),
 										$this->data_view_block( $collection_ids['meetings'] ?? 0 ),
@@ -5710,6 +5730,48 @@ final class SeedDummyCollections {
 				$this->write_entry_field_values( $entry_id, $values, $field_ids, $field_types );
 
 				$this->log( "Added '{$row['title']}' to '{$trait_slug}'." );
+			}
+		}
+	}
+
+	/**
+	 * Makes each sample collection in `KIND_OF` a kind of the other one, then
+	 * brings its documents into that collection the way the "Kind of" setting
+	 * does, in batches. A collection someone already linked keeps its link,
+	 * and no link is made to an archived or trashed collection or one that
+	 * would loop back. Running again picks up any documents still missing.
+	 *
+	 * @param array<string,int> $collection_ids Collection IDs keyed by slug.
+	 */
+	private function seed_kind_of_links( array $collection_ids ): void {
+		$documents = new Documents();
+
+		foreach ( self::KIND_OF as $slug => $parent_slug ) {
+			$collection_id = (int) ( $collection_ids[ $slug ] ?? 0 );
+			$parent_id     = (int) ( $collection_ids[ $parent_slug ] ?? 0 );
+			if ( $collection_id < 1 || $parent_id < 1 ) {
+				continue;
+			}
+
+			if ( ! metadata_exists( 'post', $collection_id, TraitHierarchy::META_KEY ) ) {
+				if ( ! Documents::is_live_status( (string) get_post_status( $parent_id ) ) ) {
+					$this->warning( "Could not make '{$slug}' a kind of '{$parent_slug}': '{$parent_slug}' is archived or in Trash." );
+					continue;
+				}
+				if ( TraitHierarchy::would_cycle( $collection_id, $parent_id ) ) {
+					$this->warning( "Could not make '{$slug}' a kind of '{$parent_slug}': '{$parent_slug}' is already a kind of '{$slug}'." );
+					continue;
+				}
+				TraitHierarchy::set_parents( $collection_id, array( $parent_id ) );
+				$this->log( "Made '{$slug}' a kind of '{$parent_slug}'." );
+			}
+
+			do {
+				$remaining = $documents->close_memberships( $collection_id, self::KIND_OF_BATCH_SIZE );
+			} while ( is_int( $remaining ) && $remaining > 0 );
+
+			if ( is_wp_error( $remaining ) ) {
+				$this->warning( "Could not bring every '{$slug}' document into what it is a kind of: " . $remaining->get_error_message() );
 			}
 		}
 	}
