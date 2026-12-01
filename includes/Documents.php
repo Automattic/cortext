@@ -52,6 +52,14 @@ final class Documents {
 	private const MAX_PER_PAGE     = 100;
 
 	/**
+	 * Documents brought into the collections theirs is a kind of per call to
+	 * `close_memberships()`. A document costs more as those collections grow:
+	 * with 10000 documents a batch takes about half a second, and three at
+	 * worst.
+	 */
+	public const KIND_OF_BATCH_SIZE = 100;
+
+	/**
 	 * Caches `document_id -> trait_post` lookups for this service instance.
 	 *
 	 * @var array<int,?WP_Post>

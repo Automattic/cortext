@@ -38,13 +38,6 @@ final class DocumentsController {
 
 	private const NAMESPACE = 'cortext/v1';
 
-	/**
-	 * Documents brought into the collections theirs is a kind of per request.
-	 * A document costs more as those collections grow: with 10000 documents a
-	 * request takes about half a second, and three at worst.
-	 */
-	private const KIND_OF_BATCH_SIZE = 100;
-
 	private Documents $documents;
 
 	private TrashCascade $cascade;
@@ -771,7 +764,7 @@ final class DocumentsController {
 			TraitHierarchy::set_parents( $id, $requested );
 		}
 
-		return $this->kind_of_response( $id, $this->documents->close_memberships( $id, self::KIND_OF_BATCH_SIZE ) );
+		return $this->kind_of_response( $id, $this->documents->close_memberships( $id, Documents::KIND_OF_BATCH_SIZE ) );
 	}
 
 	/**
