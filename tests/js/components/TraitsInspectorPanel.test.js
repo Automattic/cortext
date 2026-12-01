@@ -54,6 +54,15 @@ jest.mock( '../../../src/components/DocumentIcon', () => ( {
 	default: () => null,
 } ) );
 
+jest.mock( '../../../src/components/Infotip', () => ( {
+	__esModule: true,
+	default: ( { label, description } ) => (
+		<div role="note" aria-label={ label }>
+			{ description }
+		</div>
+	),
+} ) );
+
 jest.mock( '../../../src/hooks/useDocumentTraits', () => ( {
 	__esModule: true,
 	default: () => mockTraits,
@@ -86,13 +95,6 @@ jest.mock( '../../../src/components/AddTraitControl', () => ( {
 	__esModule: true,
 	default: ( { currentIds } ) => (
 		<span data-testid="add-trait">{ [ ...currentIds ].join( ',' ) }</span>
-	),
-} ) );
-
-jest.mock( '../../../src/components/Infotip', () => ( {
-	__esModule: true,
-	default: ( { description, label } ) => (
-		<span aria-label={ label }>{ description }</span>
 	),
 } ) );
 
@@ -168,6 +170,125 @@ describe( 'TraitsInspectorPanel', () => {
 		await waitFor( () =>
 			expect( mockRemoveCollection ).toHaveBeenCalledWith(
 				expect.objectContaining( { id: 1 } )
+			)
+		);
+	} );
+
+	it( 'explains an inherited trait instead of offering to remove it', () => {
+		mockTraits = {
+			hasResolved: true,
+			collections: [
+				{
+					id: 1,
+					title: 'Authors',
+					singular_name: 'Author',
+					implied_by: [],
+				},
+				{
+					id: 2,
+					title: 'People',
+					singular_name: 'Person',
+					implied_by: [ 1 ],
+				},
+			],
+		};
+
+		renderPanel();
+
+		expect(
+			screen.getByRole( 'button', { name: 'Remove Author' } )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Remove Person' } )
+		).toBeNull();
+		expect(
+			screen.getByText( 'inherited from Author' )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'note', { name: 'About Person' } )
+		).toHaveTextContent( 'Inherited from Author. Remove Author first.' );
+	} );
+
+	it( 'says nothing about removing an inherited trait on a read-only document', () => {
+		mockReadOnlyState = 'frozen';
+		mockTraits = {
+			hasResolved: true,
+			collections: [
+				{
+					id: 1,
+					title: 'Authors',
+					singular_name: 'Author',
+					implied_by: [],
+				},
+				{
+					id: 2,
+					title: 'People',
+					singular_name: 'Person',
+					implied_by: [ 1 ],
+				},
+			],
+		};
+
+		renderPanel();
+
+		expect(
+			screen.getByText( 'inherited from Author' )
+		).toBeInTheDocument();
+		expect( screen.queryByRole( 'note' ) ).toBeNull();
+	} );
+
+	it( 'says an inherited trait comes from one the user cannot read', () => {
+		mockTraits = {
+			hasResolved: true,
+			collections: [
+				{ id: 1, readable: false, implied_by: [] },
+				{ id: 2, title: 'People', implied_by: [ 1 ] },
+			],
+		};
+
+		renderPanel();
+
+		expect( screen.getByText( 'inherited' ) ).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Remove People' } )
+		).toBeNull();
+		expect(
+			screen.getByRole( 'note', { name: 'About People' } )
+		).toHaveTextContent( 'Inherited from another trait on this document.' );
+	} );
+
+	it( 'offers to remove a trait that only archived traits bring', async () => {
+		mockRequestTraitRemoval.mockReturnValue( null );
+		mockRemoveCollection.mockResolvedValue();
+		mockTraits = {
+			hasResolved: true,
+			collections: [
+				{
+					id: 1,
+					title: 'Authors',
+					singular_name: 'Author',
+					active: false,
+					implied_by: [],
+				},
+				{
+					id: 2,
+					title: 'People',
+					singular_name: 'Person',
+					implied_by: [ 1 ],
+				},
+			],
+		};
+
+		renderPanel();
+
+		expect( screen.queryByText( /inherited/ ) ).toBeNull();
+		expect( screen.queryByRole( 'note' ) ).toBeNull();
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Remove Person' } )
+		);
+		await waitFor( () =>
+			expect( mockRemoveCollection ).toHaveBeenCalledWith(
+				expect.objectContaining( { id: 2 } )
 			)
 		);
 	} );

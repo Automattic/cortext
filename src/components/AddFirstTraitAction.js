@@ -7,7 +7,9 @@ import { store as noticesStore } from '@wordpress/notices';
 import AddTraitControl from './AddTraitControl';
 import { definesTrait, hasTrait, isInTree } from '../documents/capabilities';
 import { notifyTraitAdded } from '../documents/traitNotices';
+import { liveTraits } from '../documents/traits';
 import { addDocumentTrait } from '../documents/writeTraits';
+import useDocumentTraits from '../hooks/useDocumentTraits';
 
 const NO_TRAITS = new Set();
 
@@ -62,10 +64,11 @@ function FirstTraitPicker( { postId, renderToggle } ) {
 	);
 }
 
-// "Add trait" for a page in the tree that has no traits yet. Once it has one,
-// the properties block takes over with its own "Add trait" after the last
-// property group, so this one goes away. Rows always have a trait, and
-// collections can't carry one.
+// "Add trait" for a page in the tree that has no traits yet, or only archived
+// and trashed ones, which a page doesn't show. Once it has one it shows, the
+// properties block takes over with its own "Add trait" after the last property
+// group, so this one goes away. Rows always have a trait, and collections
+// can't carry one.
 export default function AddFirstTraitAction( {
 	postId,
 	postType,
@@ -76,13 +79,15 @@ export default function AddFirstTraitAction( {
 			select( coreStore ).getEntityRecord( 'postType', postType, postId ),
 		[ postId, postType ]
 	);
+	const isPage =
+		Boolean( record ) && ! definesTrait( record ) && isInTree( record );
+	// `crtxt_trait` lists retired traits too, so a page that has some asks
+	// which ones still show.
+	const { collections, hasResolved } = useDocumentTraits(
+		isPage && hasTrait( record ) ? postId : null
+	);
 
-	if (
-		! record ||
-		definesTrait( record ) ||
-		! isInTree( record ) ||
-		hasTrait( record )
-	) {
+	if ( ! isPage || ! hasResolved || liveTraits( collections ).length > 0 ) {
 		return null;
 	}
 

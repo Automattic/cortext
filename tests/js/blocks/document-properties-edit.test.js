@@ -198,6 +198,11 @@ jest.mock( '../../../src/hooks/useTraitMemberships', () => {
 	};
 } );
 
+jest.mock( '@tanstack/react-router', () => ( {
+	__esModule: true,
+	useNavigate: () => jest.fn(),
+} ) );
+
 jest.mock( '../../../src/components/DocumentIcon', () => ( {
 	__esModule: true,
 	default: () => null,
@@ -1731,6 +1736,53 @@ describe( 'document-properties Customize properties mode', () => {
 
 		expect( screen.getByTestId( 'row-properties' ) ).toBeInTheDocument();
 		expect( mockAdditionalProps[ 88 ] ).toBeDefined();
+	} );
+
+	it( 'shows nothing for a page whose traits are all archived or trashed', () => {
+		mockDocumentRecord = { id: 123, cortext_in_tree: true };
+		// The server leaves retired traits out of a page's source.
+		mockContext = {
+			...mockContext,
+			collectionId: null,
+			fields: [],
+			allFields: [],
+			detailLayoutEntries: [],
+		};
+		mockTraits = {
+			collections: [
+				{ id: 77, title: 'Projects', icon: '', active: false },
+				{ id: 88, title: 'People', icon: '', active: false },
+			],
+			isResolving: false,
+			isUnknown: false,
+			refresh: jest.fn(),
+		};
+
+		const { container } = render( <Edit /> );
+
+		expect( mockAdditionalProps[ 77 ] ).toBeUndefined();
+		expect( mockAdditionalProps[ 88 ] ).toBeUndefined();
+		expect( screen.queryByTestId( 'add-trait' ) ).toBeNull();
+		expect( container ).toBeEmptyDOMElement();
+	} );
+
+	it( 'shows only the live traits of a page that has some', () => {
+		mockDocumentRecord = { id: 123, cortext_in_tree: true };
+		mockTraits = {
+			collections: [
+				{ id: 77, title: 'Projects', icon: '', active: true },
+				{ id: 88, title: 'People', icon: '', active: false },
+			],
+			isResolving: false,
+			isUnknown: false,
+			refresh: jest.fn(),
+		};
+
+		render( <Edit /> );
+
+		expect( screen.getByTestId( 'row-properties' ) ).toBeInTheDocument();
+		expect( mockAdditionalProps[ 88 ] ).toBeUndefined();
+		expect( screen.getByTestId( 'add-trait' ) ).toBeInTheDocument();
 	} );
 
 	it( 'offers a retry when the traits request fails', () => {
