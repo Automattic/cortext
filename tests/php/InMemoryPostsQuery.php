@@ -121,11 +121,14 @@ trait InMemoryPostsQuery {
 		}
 
 		if ( $wants_meta_filter ) {
+			// Like WP_Query, a key without a value only asks that the key exists.
 			$key        = (string) $vars['meta_key'];
 			$value      = (string) ( $vars['meta_value'] ?? '' );
 			$candidates = array_filter(
 				$candidates,
-				static fn( WP_Post $post ): bool => (string) get_post_meta( (int) $post->ID, $key, true ) === $value
+				static fn( WP_Post $post ): bool => '' === $value
+					? metadata_exists( 'post', (int) $post->ID, $key )
+					: (string) get_post_meta( (int) $post->ID, $key, true ) === $value
 			);
 		}
 
