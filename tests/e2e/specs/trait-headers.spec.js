@@ -224,6 +224,180 @@ test.describe( 'Trait headers', () => {
 		}
 	} );
 
+	test( 'keeps a trait removed in one tab from coming back when another tab adds one', async ( {
+		context,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		const booksTitle = `E2E Books ${ suffix }`;
+		const readingTitle = `E2E Reading ${ suffix }`;
+		const notesTitle = `E2E Notes ${ suffix }`;
+		let books;
+		let reading;
+		let notes;
+		let row;
+		let otherTab;
+
+		try {
+			books = await createCollection(
+				requestUtils,
+				booksTitle,
+				'Author'
+			);
+			reading = await createCollection(
+				requestUtils,
+				readingTitle,
+				'Priority'
+			);
+			notes = await createCollection( requestUtils, notesTitle, 'Note' );
+			row = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'The Dispossessed',
+					status: 'private',
+					cortext_trait: books.collection.id,
+				},
+			} );
+			await requestUtils.rest( {
+				method: 'PUT',
+				path: `/cortext/v1/documents/${ row.id }/traits`,
+				data: {
+					collection_ids: [
+						books.collection.id,
+						reading.collection.id,
+					],
+				},
+			} );
+
+			const openRow = async ( tab ) => {
+				await tab.goto(
+					`/wp-admin/admin.php?page=cortext&p=/${ row.id }`
+				);
+				await waitForEditorPost( tab, row.id );
+			};
+			const header = ( tab, title ) =>
+				tab
+					.frameLocator( '[name="editor-canvas"]' )
+					.getByRole( 'button', {
+						name: new RegExp( `^${ title }` ),
+					} );
+
+			// Both tabs show the row with Books and Reading.
+			otherTab = await context.newPage();
+			await openRow( otherTab );
+			await expect( header( otherTab, readingTitle ) ).toBeVisible( {
+				timeout: 15_000,
+			} );
+			await openRow( page );
+			await expect( header( page, readingTitle ) ).toBeVisible( {
+				timeout: 15_000,
+			} );
+
+			// The other tab adds Notes, and its write is held back until
+			// this tab has removed Reading.
+			let releaseWrite;
+			const writeHeld = new Promise( ( resolve ) => {
+				releaseWrite = resolve;
+			} );
+			let markWriteSent;
+			const writeSent = new Promise( ( resolve ) => {
+				markWriteSent = resolve;
+			} );
+			await otherTab.route(
+				( url ) =>
+					decodeURIComponent( url.href ).includes(
+						`/documents/${ row.id }/traits`
+					),
+				async ( route ) => {
+					if ( route.request().method() !== 'GET' ) {
+						markWriteSent();
+						await writeHeld;
+					}
+					await route.continue();
+				}
+			);
+			const otherCanvas = otherTab.frameLocator(
+				'[name="editor-canvas"]'
+			);
+			await otherTab.bringToFront();
+			await otherCanvas
+				.getByRole( 'button', { name: 'Add trait' } )
+				.click();
+			const search = await inEditor( otherTab, otherCanvas, ( root ) =>
+				root.getByPlaceholder( 'Search traits' )
+			);
+			await search.fill( notesTitle );
+			const suggestion = await inEditor(
+				otherTab,
+				otherCanvas,
+				( root ) =>
+					root.locator( '.cortext-add-trait__suggestion', {
+						hasText: notesTitle,
+					} )
+			);
+			await suggestion.click();
+			await writeSent;
+
+			await page.bringToFront();
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			await header( page, readingTitle ).hover();
+			await canvas
+				.getByRole( 'button', {
+					name: `Actions for ${ readingTitle }`,
+				} )
+				.click();
+			const remove = await inEditor( page, canvas, ( root ) =>
+				root.getByRole( 'menuitem', { name: 'Remove trait' } )
+			);
+			await remove.click();
+			await expect( header( page, readingTitle ) ).toHaveCount( 0, {
+				timeout: 15_000,
+			} );
+			await expect( page.getByTestId( 'snackbar' ) ).toContainText(
+				`Removed “${ readingTitle }”. Its values are saved and come back if you add it again.`
+			);
+
+			releaseWrite();
+			await expect( header( otherTab, notesTitle ) ).toBeVisible( {
+				timeout: 15_000,
+			} );
+			await expect( header( otherTab, readingTitle ) ).toHaveCount( 0 );
+
+			const traits = await requestUtils.rest( {
+				path: `/cortext/v1/documents/${ row.id }/traits`,
+			} );
+			expect(
+				traits.collections
+					.map( ( collection ) => collection.id )
+					.sort( ( a, b ) => a - b )
+			).toEqual(
+				[ books.collection.id, notes.collection.id ].sort(
+					( a, b ) => a - b
+				)
+			);
+		} finally {
+			await otherTab?.close().catch( () => {} );
+			await deleteIfCreated(
+				requestUtils,
+				row && `/wp/v2/crtxt_documents/${ row.id }`
+			);
+			for ( const fixture of [ books, reading, notes ] ) {
+				await deleteIfCreated(
+					requestUtils,
+					fixture?.field &&
+						`/wp/v2/crtxt_fields/${ fixture.field.id }`
+				);
+				await deleteIfCreated(
+					requestUtils,
+					fixture?.collection &&
+						`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+				);
+			}
+		}
+	} );
+
 	test( 'names a trait by the singular name of its collection', async ( {
 		admin,
 		page,

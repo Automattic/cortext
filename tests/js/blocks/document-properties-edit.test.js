@@ -152,6 +152,11 @@ jest.mock( '@wordpress/data', () => ( {
 		} ) ),
 } ) );
 
+jest.mock( '@wordpress/notices', () => ( {
+	__esModule: true,
+	store: 'core/notices',
+} ) );
+
 jest.mock( '@wordpress/editor', () => ( {
 	__esModule: true,
 	store: 'core/editor',

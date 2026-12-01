@@ -230,6 +230,27 @@ final class DocumentsController {
 						),
 					),
 				),
+				array(
+					'methods'             => 'PATCH',
+					'callback'            => array( $this, 'change_traits' ),
+					'permission_callback' => array( $this, 'check_document_membership' ),
+					'args'                => array(
+						'id'     => array(
+							'type'     => 'integer',
+							'required' => true,
+						),
+						'add'    => array(
+							'type'    => 'array',
+							'default' => array(),
+							'items'   => array( 'type' => 'integer' ),
+						),
+						'remove' => array(
+							'type'    => 'array',
+							'default' => array(),
+							'items'   => array( 'type' => 'integer' ),
+						),
+					),
+				),
 			)
 		);
 
@@ -530,6 +551,43 @@ final class DocumentsController {
 	 * with `collection_ids`. A page in the tree can send an empty set to drop
 	 * every trait; a row is refused one, since it lives only in collections.
 	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 */
+	public function update_traits( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$collection_ids = self::collection_ids_param( $request->get_param( 'collection_ids' ) );
+
+		return $this->write_traits(
+			(int) $request->get_param( 'id' ),
+			static fn(): array => $collection_ids
+		);
+	}
+
+	/**
+	 * PATCH /documents/<id>/traits: adds the `add` collections and takes off
+	 * the `remove` ones, on the memberships the document has when the request
+	 * runs. Clients send what the user changed rather than a whole set, so a
+	 * trait changed elsewhere since their copy loaded stays as it is now.
+	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 */
+	public function change_traits( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$add    = self::collection_ids_param( $request->get_param( 'add' ) );
+		$remove = self::collection_ids_param( $request->get_param( 'remove' ) );
+
+		return $this->write_traits(
+			(int) $request->get_param( 'id' ),
+			static fn( array $before ): array => array_values(
+				array_diff( array_unique( array_merge( $before, $add ) ), $remove )
+			)
+		);
+	}
+
+	/**
+	 * Writes a document's memberships from the set `$next` builds out of the
+	 * current one, then answers with the memberships and what changed:
+	 * `added` and `removed` include the collections a Kind of link brought
+	 * along or took away, so sending them back the other way undoes the write.
+	 *
 	 * After the write it reconciles derived state for the collections that
 	 * actually changed:
 	 *   - Left collections: detach relation reverse pointers their fields hold on
@@ -541,12 +599,10 @@ final class DocumentsController {
 	 *     and related rows reflect the membership immediately instead of waiting
 	 *     for a field edit or a full rebuild.
 	 *
-	 * @param WP_REST_Request $request Incoming REST request.
+	 * @param int      $id   Document id.
+	 * @param callable $next Gets the current collection ids, returns the new set.
 	 */
-	public function update_traits( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		$id  = (int) $request->get_param( 'id' );
-		$raw = $request->get_param( 'collection_ids' );
-
+	private function write_traits( int $id, callable $next ): WP_REST_Response|WP_Error {
 		// Archived, trashed and locked documents are read-only, their traits
 		// included.
 		$read_only_error = DocumentWriteGuard::read_only_error( get_post( $id ) );
@@ -554,7 +610,38 @@ final class DocumentsController {
 			return $read_only_error;
 		}
 
-		$collection_ids = is_array( $raw )
+		// A page in the tree keeps its place with or without traits, so it can
+		// drop them all. A row lives only in its collections and keeps a live one.
+		$before         = $this->documents->membership_ids( $id );
+		$collection_ids = $next( $before );
+		$allowed        = $this->authorize_membership_changes( $before, $collection_ids, ! DocumentPlacement::is_in_tree( $id ) );
+		if ( $allowed instanceof WP_Error ) {
+			return $allowed;
+		}
+
+		$after = $this->documents->change_memberships( $id, $collection_ids );
+		if ( $after instanceof WP_Error ) {
+			return $after;
+		}
+
+		return new WP_REST_Response(
+			array(
+				'collections' => $this->documents->get_memberships( $id ),
+				'added'       => array_values( array_diff( $after, $before ) ),
+				'removed'     => array_values( array_diff( $before, $after ) ),
+			),
+			200
+		);
+	}
+
+	/**
+	 * Positive, unique collection ids from a request parameter.
+	 *
+	 * @param mixed $raw Parameter value.
+	 * @return int[]
+	 */
+	private static function collection_ids_param( mixed $raw ): array {
+		return is_array( $raw )
 			? array_values(
 				array_unique(
 					array_filter(
@@ -564,24 +651,6 @@ final class DocumentsController {
 				)
 			)
 			: array();
-
-		// A page in the tree keeps its place with or without traits, so it can
-		// drop them all. A row lives only in its collections and keeps a live one.
-		$before  = $this->documents->membership_ids( $id );
-		$allowed = $this->authorize_membership_changes( $before, $collection_ids, ! DocumentPlacement::is_in_tree( $id ) );
-		if ( $allowed instanceof WP_Error ) {
-			return $allowed;
-		}
-
-		$result = $this->documents->change_memberships( $id, $collection_ids );
-		if ( $result instanceof WP_Error ) {
-			return $result;
-		}
-
-		return new WP_REST_Response(
-			array( 'collections' => $this->documents->get_memberships( $id ) ),
-			200
-		);
 	}
 
 	/**

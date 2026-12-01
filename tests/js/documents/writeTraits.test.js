@@ -1,6 +1,6 @@
 /**
- * Tests for `src/documents/writeTraits.js`: taking one trait off keeps every
- * other membership the server has now.
+ * Tests for `src/documents/writeTraits.js`: trait writes send what changed,
+ * one after the other, and an Undo sends the change back the other way.
  */
 
 jest.mock( '@wordpress/api-fetch', () => ( {
@@ -12,26 +12,27 @@ import apiFetch from '@wordpress/api-fetch';
 import {
 	addDocumentTrait,
 	removeDocumentTrait,
+	undoTraitChange,
 } from '../../../src/documents/writeTraits';
 
+beforeEach( () => apiFetch.mockReset() );
+
 describe( 'removeDocumentTrait', () => {
-	it( 'writes the current memberships without the removed trait', async () => {
-		apiFetch
-			.mockResolvedValueOnce( {
-				collections: [ { id: 1 }, { id: 3 }, { id: 5 } ],
-			} )
-			.mockResolvedValueOnce( { collections: [ { id: 1 }, { id: 5 } ] } );
+	it( 'asks the server to take the trait off, without reading the set first', async () => {
+		apiFetch.mockResolvedValueOnce( {
+			collections: [ { id: 1 }, { id: 5 } ],
+			added: [],
+			removed: [ 3 ],
+		} );
 		const invalidate = jest.fn();
 
 		await removeDocumentTrait( 7, 3, invalidate );
 
-		expect( apiFetch ).toHaveBeenNthCalledWith( 1, {
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+		expect( apiFetch ).toHaveBeenCalledWith( {
 			path: '/cortext/v1/documents/7/traits',
-		} );
-		expect( apiFetch ).toHaveBeenNthCalledWith( 2, {
-			path: '/cortext/v1/documents/7/traits',
-			method: 'PUT',
-			data: { collection_ids: [ 1, 5 ] },
+			method: 'PATCH',
+			data: { add: [], remove: [ 3 ] },
 		} );
 		expect( invalidate ).toHaveBeenCalledWith( 'getEntityRecord', [
 			'postType',
@@ -42,67 +43,60 @@ describe( 'removeDocumentTrait', () => {
 } );
 
 describe( 'addDocumentTrait', () => {
-	beforeEach( () => apiFetch.mockReset() );
-
-	it( 'adds the trait to the memberships the server has now', async () => {
-		apiFetch
-			.mockResolvedValueOnce( { collections: [ { id: 1 }, { id: 4 } ] } )
-			.mockResolvedValueOnce( { collections: [] } );
+	it( 'asks the server to add the trait', async () => {
+		apiFetch.mockResolvedValueOnce( { collections: [] } );
 
 		await addDocumentTrait( 7, 3, jest.fn() );
 
-		expect( apiFetch ).toHaveBeenNthCalledWith( 2, {
+		expect( apiFetch ).toHaveBeenCalledWith( {
 			path: '/cortext/v1/documents/7/traits',
-			method: 'PUT',
-			data: { collection_ids: [ 1, 4, 3 ] },
+			method: 'PATCH',
+			data: { add: [ 3 ], remove: [] },
 		} );
 	} );
 
-	it( 'keeps two adds made at once on the same document', async () => {
-		let serverIds = [];
-		apiFetch.mockImplementation( async ( { method, data } ) => {
-			if ( method === 'PUT' ) {
-				serverIds = data.collection_ids;
+	it( 'sends two changes on the same document in the order they were made', async () => {
+		const sent = [];
+		let finishFirst;
+		apiFetch.mockImplementation( ( { data } ) => {
+			sent.push( data );
+			if ( sent.length === 1 ) {
+				return new Promise( ( resolve ) => {
+					finishFirst = () => resolve( { collections: [] } );
+				} );
 			}
-			return { collections: serverIds.map( ( id ) => ( { id } ) ) };
+			return Promise.resolve( { collections: [] } );
 		} );
 
-		await Promise.all( [
-			addDocumentTrait( 7, 3, jest.fn() ),
-			addDocumentTrait( 7, 5, jest.fn() ),
+		const first = addDocumentTrait( 7, 3, jest.fn() );
+		const second = removeDocumentTrait( 7, 3, jest.fn() );
+		await Promise.resolve();
+		await Promise.resolve();
+		expect( sent ).toHaveLength( 1 );
+		finishFirst();
+		await Promise.all( [ first, second ] );
+
+		expect( sent ).toEqual( [
+			{ add: [ 3 ], remove: [] },
+			{ add: [], remove: [ 3 ] },
 		] );
-
-		expect( serverIds ).toEqual( [ 3, 5 ] );
 	} );
+} );
 
-	it( 'keeps an add and a removal made at once', async () => {
-		let serverIds = [ 1, 2 ];
-		apiFetch.mockImplementation( async ( { method, data } ) => {
-			if ( method === 'PUT' ) {
-				serverIds = data.collection_ids;
-			}
-			return { collections: serverIds.map( ( id ) => ( { id } ) ) };
-		} );
+describe( 'undoTraitChange', () => {
+	it( 'takes off everything the change added and brings back what it removed', async () => {
+		apiFetch.mockResolvedValueOnce( { collections: [] } );
 
-		await Promise.all( [
-			addDocumentTrait( 7, 3, jest.fn() ),
-			removeDocumentTrait( 7, 1, jest.fn() ),
-		] );
-
-		expect( serverIds ).toEqual( [ 2, 3 ] );
-	} );
-
-	it( 'writes nothing when the document already has the trait, but refreshes what shows it', async () => {
-		apiFetch.mockResolvedValueOnce( { collections: [ { id: 3 } ] } );
-		const invalidate = jest.fn();
-
-		await addDocumentTrait( 7, 3, invalidate );
-
-		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
-		expect( invalidate ).toHaveBeenCalledWith( 'getEntityRecord', [
-			'postType',
-			'crtxt_document',
+		await undoTraitChange(
 			7,
-		] );
+			{ collections: [], added: [ 3, 4 ], removed: [ 9 ] },
+			jest.fn()
+		);
+
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/cortext/v1/documents/7/traits',
+			method: 'PATCH',
+			data: { add: [ 9 ], remove: [ 3, 4 ] },
+		} );
 	} );
 } );

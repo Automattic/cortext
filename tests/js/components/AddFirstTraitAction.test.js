@@ -8,6 +8,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 let mockRecord;
 const mockInvalidate = jest.fn();
 const mockCreateErrorNotice = jest.fn();
+const mockCreateSuccessNotice = jest.fn();
 
 jest.mock( '@wordpress/core-data', () => ( {
 	__esModule: true,
@@ -21,6 +22,7 @@ jest.mock( '@wordpress/data', () => ( {
 	useDispatch: () => ( {
 		invalidateResolution: mockInvalidate,
 		createErrorNotice: mockCreateErrorNotice,
+		createSuccessNotice: mockCreateSuccessNotice,
 	} ),
 } ) );
 
@@ -75,8 +77,13 @@ function renderAction() {
 
 beforeEach( () => {
 	mockRecord = { id: 5, cortext_in_tree: true, crtxt_trait: [] };
-	mockWriteDocumentTraits.mockReset().mockResolvedValue( {} );
+	mockWriteDocumentTraits.mockReset().mockResolvedValue( {
+		collections: [ { id: 9, title: 'Books', singular_name: 'Book' } ],
+		added: [ 9 ],
+		removed: [],
+	} );
 	mockCreateErrorNotice.mockReset();
+	mockCreateSuccessNotice.mockReset();
 } );
 
 describe( 'AddFirstTraitAction', () => {
@@ -92,6 +99,12 @@ describe( 'AddFirstTraitAction', () => {
 				5,
 				9,
 				mockInvalidate
+			)
+		);
+		await waitFor( () =>
+			expect( mockCreateSuccessNotice ).toHaveBeenCalledWith(
+				'Added “Book”.',
+				expect.objectContaining( { type: 'snackbar' } )
 			)
 		);
 	} );

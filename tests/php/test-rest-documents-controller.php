@@ -1019,6 +1019,142 @@ final class Test_Rest_Documents_Controller extends BaseTestCase {
 		$this->assertSame( array( $notes ), ( new \Cortext\Documents() )->membership_ids( $row_id ) );
 	}
 
+	public function test_patch_traits_changes_the_current_memberships_and_says_what_changed(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$tasks  = $this->create_collection( 'tasks', 'Tasks' );
+		$people = $this->create_collection( 'people', 'People' );
+		$notes  = $this->create_collection( 'notes', 'Notes' );
+		$row_id = $this->create_row( $tasks, 'Ada' );
+		$this->add_membership( $row_id, $people );
+
+		$response = $this->patch_traits( $row_id, array( $notes ), array( $people ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertEqualsCanonicalizing( array( $tasks, $notes ), array_column( $response->get_data()['collections'], 'id' ) );
+		$this->assertSame( array( $notes ), $response->get_data()['added'] );
+		$this->assertSame( array( $people ), $response->get_data()['removed'] );
+	}
+
+	public function test_patch_traits_from_two_stale_views_keeps_both_changes(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$tasks   = $this->create_collection( 'tasks', 'Tasks' );
+		$people  = $this->create_collection( 'people', 'People' );
+		$notes   = $this->create_collection( 'notes', 'Notes' );
+		$source  = $this->attach_relation_field( $people, $tasks );
+		$reverse = $this->attach_relation_field( $tasks, $people );
+		update_post_meta( $source, 'relation_reverse_field_id', (string) $reverse );
+		update_post_meta( $reverse, 'relation_reverse_field_id', (string) $source );
+		$row = $this->create_row( $tasks, 'Ada' );
+		$this->add_membership( $row, $people );
+		$task = $this->create_row( $tasks, 'Ship it' );
+		add_post_meta( $row, Relations::meta_key( $source ), (string) $task );
+		add_post_meta( $task, Relations::meta_key( $reverse ), (string) $row );
+
+		// Both views loaded Tasks + People. One removes People, then the
+		// other, still showing People, adds Notes.
+		$this->assertSame( 200, $this->patch_traits( $row, array(), array( $people ) )->get_status() );
+		$response = $this->patch_traits( $row, array( $notes ), array() );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertEqualsCanonicalizing( array( $tasks, $notes ), ( new \Cortext\Documents() )->membership_ids( $row ) );
+		$this->assertSame( array( $notes ), $response->get_data()['added'] );
+		$this->assertSame(
+			array(),
+			get_post_meta( $task, Relations::meta_key( $reverse ), false ),
+			'The removed trait does not come back, and neither do its relation links.'
+		);
+	}
+
+	public function test_patch_traits_undoing_an_add_takes_off_what_its_kind_of_brought(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$books   = $this->create_collection( 'books', 'Books' );
+		$people  = $this->create_collection( 'people', 'People' );
+		$authors = $this->create_collection( 'authors', 'Authors' );
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		$row_id = $this->create_row( $books, 'Ursula' );
+
+		$added = $this->patch_traits( $row_id, array( $authors ), array() )->get_data();
+		$this->assertEqualsCanonicalizing( array( $authors, $people ), $added['added'] );
+		$this->assertSame( array(), $added['removed'] );
+
+		$undone = $this->patch_traits( $row_id, $added['removed'], $added['added'] );
+
+		$this->assertSame( 200, $undone->get_status() );
+		$this->assertSame( array( $books ), ( new \Cortext\Documents() )->membership_ids( $row_id ) );
+	}
+
+	public function test_patch_traits_undoing_an_add_keeps_a_kind_of_trait_the_document_already_had(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$books   = $this->create_collection( 'books', 'Books' );
+		$people  = $this->create_collection( 'people', 'People' );
+		$authors = $this->create_collection( 'authors', 'Authors' );
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		$row_id = $this->create_row( $books, 'Ursula' );
+		$this->add_membership( $row_id, $people );
+
+		$added = $this->patch_traits( $row_id, array( $authors ), array() )->get_data();
+		$this->assertSame( array( $authors ), $added['added'] );
+
+		$this->patch_traits( $row_id, $added['removed'], $added['added'] );
+
+		$this->assertEqualsCanonicalizing( array( $books, $people ), ( new \Cortext\Documents() )->membership_ids( $row_id ) );
+	}
+
+	public function test_patch_traits_undoing_a_remove_brings_the_trait_back(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$books   = $this->create_collection( 'books', 'Books' );
+		$people  = $this->create_collection( 'people', 'People' );
+		$authors = $this->create_collection( 'authors', 'Authors' );
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		$row_id = $this->create_row( $books, 'Ursula' );
+		$this->put_traits( $row_id, array( $books, $authors ) );
+
+		$removed = $this->patch_traits( $row_id, array(), array( $authors ) )->get_data();
+		$this->assertSame( array( $authors ), $removed['removed'] );
+		$this->assertEqualsCanonicalizing( array( $books, $people ), array_column( $removed['collections'], 'id' ) );
+
+		$this->patch_traits( $row_id, $removed['removed'], $removed['added'] );
+
+		$this->assertEqualsCanonicalizing( array( $books, $people, $authors ), ( new \Cortext\Documents() )->membership_ids( $row_id ) );
+	}
+
+	public function test_patch_traits_keeps_a_row_in_one_collection(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$tasks  = $this->create_collection( 'tasks', 'Tasks' );
+		$row_id = $this->create_row( $tasks, 'Ada' );
+
+		$response = $this->patch_traits( $row_id, array(), array( $tasks ) );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_membership_empty', $response->get_data()['code'] );
+		$this->assertSame( array( $tasks ), ( new \Cortext\Documents() )->membership_ids( $row_id ) );
+	}
+
+	public function test_patch_traits_needs_edit_on_the_collection_it_changes(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$protected_collection = $this->create_collection( 'protected', 'Protected' );
+
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$own_collection = $this->create_collection( 'mine', 'Mine' );
+		$row_id         = $this->create_row( $own_collection, 'Ada' );
+
+		$response = $this->patch_traits( $row_id, array( $protected_collection ), array() );
+
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertSame( 'cortext_membership_collection_forbidden', $response->get_data()['code'] );
+		$this->assertSame( array( $own_collection ), ( new \Cortext\Documents() )->membership_ids( $row_id ) );
+	}
+
+	private function patch_traits( int $row_id, array $add, array $remove ): \WP_REST_Response {
+		$request = new WP_REST_Request(
+			'PATCH',
+			'/cortext/v1/documents/' . $row_id . '/traits'
+		);
+		$request->set_param( 'add', $add );
+		$request->set_param( 'remove', $remove );
+		return rest_do_request( $request );
+	}
+
 	private function put_traits( int $row_id, array $collection_ids ): void {
 		$response = $this->request_traits( $row_id, $collection_ids );
 		$this->assertSame( 200, $response->get_status() );
