@@ -197,6 +197,192 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertArrayNotHasKey( 'color', $options[1] );
 	}
 
+	public function test_create_keeps_accents_and_emoji_in_option_names(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Accents', 'accents-c' );
+
+		$response = $this->create_field(
+			$collection_id,
+			array(
+				'title'   => 'Mood',
+				'type'    => 'select',
+				'options' => array(
+					array(
+						'value' => 'Café',
+						'label' => 'Café',
+					),
+					array(
+						'value' => 'Diseño 🔥',
+						'label' => 'Diseño 🔥',
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 201, $response->get_status() );
+		$field_id = (int) $response->get_data()['id'];
+
+		$this->assertSame(
+			array( 'Café', 'Diseño 🔥' ),
+			array_column( json_decode( get_post_meta( $field_id, 'options', true ), true ), 'label' )
+		);
+	}
+
+	public function test_update_options_keeps_quotes_symbols_and_backslashes(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Symbols', 'symbols-u' );
+		$field_id      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'   => 'Size',
+				'type'    => 'select',
+				'options' => array(
+					array(
+						'value' => 'small',
+						'label' => 'Small',
+					),
+				),
+			)
+		)->get_data()['id'];
+
+		$names    = array( '5" disk', '<10', 'a\\b', '50%20 off', '<b>bold</b>', 'Café' );
+		$options  = array_map(
+			static fn( string $name ): array => array(
+				'value' => $name,
+				'label' => $name,
+			),
+			$names
+		);
+		$response = $this->update_options( $field_id, array( 'options' => $options ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( $options, $response->get_data()['options'] );
+		$this->assertSame( $options, json_decode( get_post_meta( $field_id, 'options', true ), true ) );
+	}
+
+	public function test_option_names_drop_control_characters_and_surrounding_spaces(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Control', 'control-u' );
+		$field_id      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'   => 'Tag',
+				'type'    => 'select',
+				'options' => array(
+					array(
+						'value' => "  two\nlines\t ",
+						'label' => "tab\there\0",
+					),
+				),
+			)
+		)->get_data()['id'];
+
+		$this->assertSame(
+			array(
+				array(
+					'value' => 'two lines',
+					'label' => 'tab here',
+				),
+			),
+			json_decode( get_post_meta( $field_id, 'options', true ), true )
+		);
+	}
+
+	public function test_select_default_keeps_accents_and_quotes(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Accent defaults', 'accdef-u' );
+		$field_id      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'   => 'Size',
+				'type'    => 'select',
+				'options' => array(
+					array(
+						'value' => 'small',
+						'label' => 'Small',
+					),
+				),
+			)
+		)->get_data()['id'];
+		update_post_meta( $field_id, 'default_value', '{"mode":"value","value":"small"}' );
+
+		$response = $this->update_options(
+			$field_id,
+			array(
+				'options'    => array(
+					array(
+						'value' => '5" Café',
+						'label' => '5" Café',
+					),
+				),
+				'migrations' => array(
+					array(
+						'from'   => 'small',
+						'action' => 'replace',
+						'to'     => '5" Café',
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame(
+			array(
+				'mode'  => 'value',
+				'value' => '5" Café',
+			),
+			json_decode( get_post_meta( $field_id, 'default_value', true ), true )
+		);
+	}
+
+	public function test_rollup_snapshot_keeps_option_names_with_quotes(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$source_collection_id = $this->create_collection_with_slug( 'Projects', 'projects-quotes' );
+		$target_collection_id = $this->create_collection_with_slug( 'Invoices', 'invoices-quotes' );
+
+		$relation_id = (int) $this->create_field(
+			$source_collection_id,
+			array(
+				'title'                 => 'Invoices',
+				'type'                  => 'relation',
+				'related_collection_id' => $target_collection_id,
+			)
+		)->get_data()['id'];
+		$size_id     = (int) $this->create_field(
+			$target_collection_id,
+			array(
+				'title'   => 'Size',
+				'type'    => 'select',
+				'options' => array(
+					array(
+						'value' => 'small',
+						'label' => 'Small',
+					),
+				),
+			)
+		)->get_data()['id'];
+		$rollup_id   = (int) $this->create_field(
+			$source_collection_id,
+			array(
+				'title'                    => 'Sizes',
+				'type'                     => 'rollup',
+				'rollup_relation_field_id' => $relation_id,
+				'rollup_target_field_id'   => $size_id,
+				'rollup_aggregator'        => 'show_original',
+			)
+		)->get_data()['id'];
+
+		$options = array(
+			array(
+				'value' => '5" disk',
+				'label' => '5" disk',
+			),
+		);
+		$this->assertSame( 200, $this->update_options( $size_id, array( 'options' => $options ) )->get_status() );
+
+		$this->assertSame( $options, json_decode( get_post_meta( $rollup_id, 'rollup_target_options', true ), true ) );
+	}
+
 	public function test_create_rejects_invalid_type(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$collection_id = $this->create_collection_with_slug( 'Items', 'items' );
@@ -1662,6 +1848,50 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( 'field("A") <= field("B")', get_post_meta( $formula_id, 'expression', true ) );
 		$this->assertSame( 'checkbox', get_post_meta( $formula_id, 'formula_result_type', true ) );
+	}
+
+	public function test_formula_keeps_accents_quotes_and_backslashes_in_text_literals(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Literals', 'fliterals' );
+
+		$done_id = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title' => 'Done',
+				'type'  => 'checkbox',
+			)
+		)->get_data()['id'];
+
+		$row_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => 'Task A',
+			)
+		);
+		wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY, false );
+		update_post_meta( $row_id, "field-{$done_id}", '1' );
+
+		$response = $this->create_field(
+			$collection_id,
+			array(
+				'title'      => 'Answer',
+				'type'       => 'formula',
+				'expression' => 'if(prop("Done"), "Sí", "No")',
+			)
+		);
+
+		$this->assertSame( 201, $response->get_status() );
+		$formula_id = (int) $response->get_data()['id'];
+		$this->assertSame( 'Sí', get_post_meta( $row_id, "field-{$formula_id}", true ) );
+
+		$expression = 'if(prop("Done"), "say \"hi\" a\\\\b", "No")';
+		$response   = $this->update_formula( $formula_id, array( 'expression' => $expression ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( $expression, get_post_meta( $formula_id, 'expression', true ) );
+		$this->assertIsArray( json_decode( get_post_meta( $formula_id, 'formula_ast', true ), true ) );
+		$this->assertSame( 'say "hi" a\\b', get_post_meta( $row_id, "field-{$formula_id}", true ) );
 	}
 
 	public function test_formula_update_recompiles_dependent_formulas(): void {

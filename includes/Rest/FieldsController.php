@@ -13,12 +13,13 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
 use Cortext\Fields\FieldDefaults;
+use Cortext\Fields\FieldOptions;
 use Cortext\Fields\FieldTypeConverter;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
 use Cortext\Formula\Materializer as FormulaMaterializer;
-use Cortext\OptionPalette;
+use Cortext\MetaJson;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\Field;
@@ -498,7 +499,7 @@ final class FieldsController {
 
 		$meta = array( 'type' => $type );
 		if ( $this->type_supports_options( $type ) && is_array( $options ) ) {
-			$meta['options'] = wp_json_encode( $this->normalize_options( $options ) );
+			$meta['options'] = MetaJson::encode( FieldOptions::normalize( $options ) );
 		}
 
 		return $this->insert_and_attach( $collection_id, $title, $meta );
@@ -734,7 +735,7 @@ final class FieldsController {
 		if ( ! is_array( $options ) ) {
 			$options = array();
 		}
-		$normalized = $this->normalize_options( $options );
+		$normalized = FieldOptions::normalize( $options );
 
 		$migrations = $request->get_param( 'migrations' );
 		$migrated   = array();
@@ -759,7 +760,7 @@ final class FieldsController {
 			}
 		}
 
-		update_post_meta( $field_id, 'options', wp_json_encode( $normalized ) );
+		update_post_meta( $field_id, 'options', MetaJson::encode( $normalized ) );
 		$this->reconcile_option_default( $field_id, $type, $normalized, is_array( $migrations ) ? $migrations : array() );
 		$this->refresh_rollup_snapshots_for_target( $field_id );
 
@@ -845,7 +846,7 @@ final class FieldsController {
 				}
 				if ( count( $additions ) > 0 ) {
 					$merged = array_merge( $existing, $additions );
-					update_post_meta( $field_id, 'options', wp_json_encode( $merged ) );
+					update_post_meta( $field_id, 'options', MetaJson::encode( $merged ) );
 				}
 			}
 		}
@@ -1073,7 +1074,7 @@ final class FieldsController {
 		if ( ! is_array( $decoded ) ) {
 			return array();
 		}
-		return $this->normalize_options( $decoded );
+		return FieldOptions::normalize( $decoded );
 	}
 
 	/**
@@ -1139,7 +1140,7 @@ final class FieldsController {
 			'mode'  => 'value',
 			'value' => 'multiselect' === $type ? $values : $values[0],
 		);
-		update_post_meta( $field_id, FieldDefaults::META_KEY, FieldDefaults::encode( $next_config ) );
+		update_post_meta( $field_id, FieldDefaults::META_KEY, wp_slash( FieldDefaults::encode( $next_config ) ) );
 	}
 
 	/**
@@ -1550,11 +1551,11 @@ final class FieldsController {
 	 * @param array  $compiled   Compiled formula.
 	 */
 	private function persist_formula( int $field_id, string $expression, array $compiled ): void {
-		update_post_meta( $field_id, 'expression', $expression );
+		update_post_meta( $field_id, 'expression', wp_slash( $expression ) );
 		update_post_meta( $field_id, 'formula_result_type', $compiled['result_type'] );
-		update_post_meta( $field_id, 'formula_ast', wp_json_encode( $compiled['ast'] ) );
-		update_post_meta( $field_id, 'formula_dep_field_ids', wp_json_encode( $compiled['deps'] ) );
-		update_post_meta( $field_id, 'formula_resolved_refs', wp_json_encode( $compiled['refs'] ) );
+		update_post_meta( $field_id, 'formula_ast', MetaJson::encode( $compiled['ast'] ) );
+		update_post_meta( $field_id, 'formula_dep_field_ids', MetaJson::encode( $compiled['deps'] ) );
+		update_post_meta( $field_id, 'formula_resolved_refs', MetaJson::encode( $compiled['refs'] ) );
 		update_post_meta( $field_id, 'formula_is_volatile', ! empty( $compiled['volatile'] ) ? '1' : '0' );
 	}
 
@@ -1651,7 +1652,7 @@ final class FieldsController {
 		);
 		foreach ( $snapshot_keys as $key ) {
 			if ( isset( $fresh[ $key ] ) ) {
-				update_post_meta( $rollup_id, $key, $fresh[ $key ] );
+				update_post_meta( $rollup_id, $key, wp_slash( $fresh[ $key ] ) );
 				continue;
 			}
 			delete_post_meta( $rollup_id, $key );
@@ -1934,41 +1935,5 @@ final class FieldsController {
 
 	private function type_supports_options( string $type ): bool {
 		return 'select' === $type || 'multiselect' === $type;
-	}
-
-	/**
-	 * Trims and rejects empty entries; preserves order. Keeps an optional
-	 * `color` when it names a palette entry, drops it otherwise.
-	 *
-	 * @param array<int,array<string,mixed>> $options Raw option records.
-	 * @return array<int,array{value:string,label:string,color?:string}>
-	 */
-	private function normalize_options( array $options ): array {
-		$normalized = array();
-		foreach ( $options as $option ) {
-			$value = isset( $option['value'] ) ? trim( (string) $option['value'] ) : '';
-			$label = isset( $option['label'] ) ? trim( (string) $option['label'] ) : '';
-			if ( '' === $value && '' === $label ) {
-				continue;
-			}
-			if ( '' === $value ) {
-				$value = $label;
-			}
-			if ( '' === $label ) {
-				$label = $value;
-			}
-			$record = array(
-				'value' => $value,
-				'label' => $label,
-			);
-			if ( isset( $option['color'] ) ) {
-				$color = trim( (string) $option['color'] );
-				if ( '' !== $color && OptionPalette::is_valid( $color ) ) {
-					$record['color'] = $color;
-				}
-			}
-			$normalized[] = $record;
-		}
-		return $normalized;
 	}
 }
