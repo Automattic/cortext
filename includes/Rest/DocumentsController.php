@@ -19,6 +19,7 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Documents\KindOfBackfill;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
@@ -796,7 +797,8 @@ final class DocumentsController {
 	 * PUT /documents/<id>/kind-of: makes the collection a kind of the ones in
 	 * `collection_ids` (an empty list clears it), then brings a batch of its
 	 * documents into them. `remaining` says how many are left, and sending the
-	 * same request again carries on from there.
+	 * same request again carries on from there. Left alone, the heartbeat
+	 * finishes them (see `KindOfBackfill`).
 	 *
 	 * Clearing or changing the link takes nothing away from documents that
 	 * already joined.
@@ -833,7 +835,12 @@ final class DocumentsController {
 			TraitHierarchy::set_parents( $id, $requested );
 		}
 
-		return $this->kind_of_response( $id, $this->documents->close_memberships( $id, Documents::KIND_OF_BATCH_SIZE ) );
+		$remaining = $this->documents->close_memberships( $id, Documents::KIND_OF_BATCH_SIZE );
+		if ( is_int( $remaining ) ) {
+			KindOfBackfill::track( $id, $remaining );
+		}
+
+		return $this->kind_of_response( $id, $remaining );
 	}
 
 	/**
