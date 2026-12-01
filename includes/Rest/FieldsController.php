@@ -466,11 +466,15 @@ final class FieldsController {
 	public function create( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		$collection_id = (int) $request->get_param( 'collection_id' );
 
-		// Loose check: the document only needs to exist; adding the first
-		// field is what promotes it to a collection.
+		// Loose check: adding the first field is what promotes a page to a
+		// collection, so a page that can become one is enough.
 		$collection_or_error = $this->require_collection_document( $collection_id );
 		if ( is_wp_error( $collection_or_error ) ) {
 			return $collection_or_error;
+		}
+		$conversion_error = Document::collection_conversion_error( $collection_id );
+		if ( $conversion_error instanceof WP_Error ) {
+			return $conversion_error;
 		}
 
 		$title = trim( sanitize_text_field( (string) $request->get_param( 'title' ) ) );

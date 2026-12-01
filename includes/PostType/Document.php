@@ -493,6 +493,32 @@ final class Document {
 	}
 
 	/**
+	 * Returns why a document can't become a collection, or null when it can.
+	 * Only a page in the tree with no traits can: a collection has no traits
+	 * of its own, and a document outside the tree would have no place in the
+	 * sidebar.
+	 *
+	 * @param int $document_id Document post id.
+	 */
+	public static function collection_conversion_error( int $document_id ): ?WP_Error {
+		if (
+			self::is_collection( $document_id )
+			|| (
+				DocumentPlacement::is_in_tree( $document_id )
+				&& array() === ( new Documents() )->membership_ids( $document_id )
+			)
+		) {
+			return null;
+		}
+
+		return new WP_Error(
+			'cortext_collection_unsupported',
+			__( 'Couldn\'t make this a collection: only a page in the sidebar with no traits can become one.', 'cortext' ),
+			array( 'status' => 400 )
+		);
+	}
+
+	/**
 	 * Returns the field ids (`crtxt_field` post ids) that make up a
 	 * collection's schema. Empty array for non-collection documents.
 	 *
@@ -570,6 +596,22 @@ final class Document {
 				__( 'Update collection memberships through the document traits endpoint.', 'cortext' ),
 				array( 'status' => 400 )
 			);
+		}
+
+		// `cortext_collection` and a non-empty `cortext_fields` both make the
+		// document a collection.
+		$meta = $request->get_param( 'meta' );
+		if (
+			$post_id > 0
+			&& (
+				$request->get_param( 'cortext_collection' )
+				|| ( is_array( $meta ) && ! empty( $meta['cortext_fields'] ) )
+			)
+		) {
+			$conversion_error = self::collection_conversion_error( $post_id );
+			if ( $conversion_error instanceof WP_Error ) {
+				return $conversion_error;
+			}
 		}
 
 		if ( ! $request->has_param( 'cortext_trait' ) ) {
