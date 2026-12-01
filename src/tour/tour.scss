@@ -79,6 +79,15 @@
 	font-size: 13px;
 	line-height: 1.5;
 
+	// Core controls in the card, like the color scheme choice, take the
+	// shell's colors so they follow light and dark.
+	--wp-components-color-background: var(--cortext-shell-surface);
+	--wp-components-color-foreground: var(--cortext-text-strong);
+	--wp-components-color-gray-100: var(--cortext-state-selected);
+	--wp-components-color-gray-300: var(--cortext-chrome-border);
+	--wp-components-color-gray-400: var(--cortext-text-muted);
+	--wp-components-color-gray-700: var(--cortext-text-muted);
+
 	.cortext-tour__centered & {
 		width: min(400px, calc(100vw - 32px));
 	}
@@ -93,7 +102,6 @@
 
 .cortext-tour__close.components-button {
 	flex-shrink: 0;
-	color: var(--cortext-text);
 }
 
 .cortext-tour__title {
@@ -126,7 +134,7 @@
 	gap: 8px;
 }
 
-.cortext-tour__skip.components-button {
+.cortext-tour__card .cortext-tour__skip.components-button {
 	flex-shrink: 0;
 	color: var(--cortext-text-muted);
 	white-space: nowrap;
@@ -145,6 +153,7 @@
 }
 
 @keyframes cortext-tour-fade {
+
 	from {
 		opacity: 0;
 	}
@@ -169,6 +178,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+
 	.cortext-tour__spotlight,
 	.cortext-tour__spotlight.is-gliding {
 		transition: none;
