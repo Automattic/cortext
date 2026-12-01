@@ -15,6 +15,11 @@ import {
 } from '@wordpress/icons';
 
 import DocumentIcon from './DocumentIcon';
+import {
+	InheritedTraitInfotip,
+	InheritedTraitSource,
+	isInheritedTrait,
+} from './InheritedTrait';
 import { COLLECTION_ICON } from '../documents';
 import { lastTraitReason, traitLabel } from '../documents/traits';
 import RowProperties from './RowProperties';
@@ -33,8 +38,9 @@ import './CollectionPropertyGroup.scss';
 // collection when `canAddProperty` is set, and "Remove trait" when `onRemove`
 // is given, disabled with the reason when it is the document's last trait. A
 // trait the row has because another of its traits is a kind of it says where
-// it comes from and can't be removed on its own. Without a collection (the
-// row's traits are still loading) it keeps its height so nothing below moves.
+// it comes from and can't be removed on its own; its infotip says why and how
+// to take it off. Without a collection (the row's traits are still loading)
+// it keeps its height so nothing below moves.
 function CollectionGroupHeader( {
 	canAddProperty = false,
 	collection,
@@ -46,7 +52,7 @@ function CollectionGroupHeader( {
 	onToggle,
 } ) {
 	const [ isAddingProperty, setIsAddingProperty ] = useState( false );
-	const isInherited = typeof collection?.inheritedFrom === 'string';
+	const isInherited = isInheritedTrait( collection );
 	const canRemove = Boolean( onRemove ) && ! isInherited;
 	const name = traitLabel( collection?.singular_name, collection?.title );
 	const label = collection ? (
@@ -57,15 +63,10 @@ function CollectionGroupHeader( {
 			/>
 			<span className="cortext-property-group__title">{ name }</span>
 			{ isInherited ? (
-				<span className="cortext-property-group__source">
-					{ collection.inheritedFrom
-						? sprintf(
-								/* translators: %s: name of the trait that brings this one. */
-								__( 'inherited from %s', 'cortext' ),
-								collection.inheritedFrom
-						  )
-						: __( 'inherited', 'cortext' ) }
-				</span>
+				<InheritedTraitSource
+					className="cortext-property-group__source"
+					collection={ collection }
+				/>
 			) : null }
 			{ isCollapsed ? (
 				<span
@@ -96,6 +97,14 @@ function CollectionGroupHeader( {
 			) : (
 				<span className="cortext-property-group__label">{ label }</span>
 			) }
+			{ collection && isInherited ? (
+				<span className="cortext-property-group__actions">
+					<InheritedTraitInfotip
+						collection={ collection }
+						placement="bottom-end"
+					/>
+				</span>
+			) : null }
 			{ collection && ( canRemove || canAddProperty ) ? (
 				<Dropdown
 					className="cortext-property-group__actions"

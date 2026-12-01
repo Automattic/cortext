@@ -80,11 +80,24 @@ export default function Edit( { clientId, isSelected } ) {
 		( select ) => selectCurrentPostReadOnlyState( select ) !== null,
 		[]
 	);
+	const isDocumentInTree = useSelect(
+		( select ) =>
+			Boolean( rowId ) &&
+			isInTree(
+				select( coreStore ).getEntityRecord(
+					'postType',
+					'crtxt_document',
+					rowId
+				)
+			),
+		[ rowId ]
+	);
 	// Only the visible memberships render property groups. `memberships` keeps
 	// the rest so a PUT does not drop them.
 	const visibleMemberships = useMemo(
-		() => visibleTraits( withInheritedFrom( memberships ) ),
-		[ memberships ]
+		() =>
+			visibleTraits( withInheritedFrom( memberships ), isDocumentInTree ),
+		[ memberships, isDocumentInTree ]
 	);
 	const currentMembershipIds = useMemo(
 		() =>
@@ -429,24 +442,15 @@ export default function Edit( { clientId, isSelected } ) {
 
 	// Every property group of a row carries its trait header. During the first
 	// load the source header keeps its place without a title or controls, so
-	// the properties below do not move when the traits arrive.
+	// the properties below do not move when the traits arrive. A page whose
+	// traits are all archived or trashed shows none, and its title offers
+	// "Add trait" instead.
+	const shownTraits = isDocumentInTree ? visibleMemberships : memberships;
 	const showTraits =
 		Boolean( rowId ) &&
 		( membershipsFirstLoad ||
-			( membershipsAreActionable && memberships.length > 0 ) );
+			( membershipsAreActionable && shownTraits.length > 0 ) );
 	const canRenderTraitShell = showTraits || ( rowId && membershipsError );
-	const isDocumentInTree = useSelect(
-		( select ) =>
-			Boolean( rowId ) &&
-			isInTree(
-				select( coreStore ).getEntityRecord(
-					'postType',
-					'crtxt_document',
-					rowId
-				)
-			),
-		[ rowId ]
-	);
 	const traitWrites = useTraitMemberships( {
 		documentId: rowId,
 		collections: memberships,

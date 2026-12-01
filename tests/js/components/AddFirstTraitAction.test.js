@@ -1,6 +1,7 @@
 /**
  * Tests for `src/components/AddFirstTraitAction.js`: the "Add trait" offered
- * next to the title of a page in the tree that has no traits yet.
+ * next to the title of a page in the tree that has no traits yet, or only
+ * archived and trashed ones.
  */
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -35,6 +36,16 @@ const mockWriteDocumentTraits = jest.fn();
 jest.mock( '../../../src/documents/writeTraits', () => ( {
 	__esModule: true,
 	addDocumentTrait: ( ...args ) => mockWriteDocumentTraits( ...args ),
+} ) );
+
+let mockTraits;
+const mockUseDocumentTraits = jest.fn();
+jest.mock( '../../../src/hooks/useDocumentTraits', () => ( {
+	__esModule: true,
+	default: ( documentId ) => {
+		mockUseDocumentTraits( documentId );
+		return documentId ? mockTraits : { collections: [], hasResolved: true };
+	},
 } ) );
 
 jest.mock( '../../../src/components/AddTraitControl', () => ( {
@@ -78,6 +89,11 @@ function renderAction() {
 
 beforeEach( () => {
 	mockRecord = { id: 5, cortext_in_tree: true, crtxt_trait: [] };
+	mockTraits = {
+		collections: [ { id: 3, title: 'Books', active: true } ],
+		hasResolved: true,
+	};
+	mockUseDocumentTraits.mockReset();
 	mockWriteDocumentTraits.mockReset().mockResolvedValue( {
 		collections: [ { id: 9, title: 'Books', singular_name: 'Book' } ],
 		added: [ 9 ],
@@ -119,6 +135,41 @@ describe( 'AddFirstTraitAction', () => {
 		[ 'a collection', { cortext_defines_trait: true } ],
 	] )( 'is not offered on %s', ( _label, overrides ) => {
 		mockRecord = { ...mockRecord, ...overrides };
+
+		const { container } = renderAction();
+
+		expect( container ).toBeEmptyDOMElement();
+	} );
+
+	it( 'does not ask for the traits of a page without any', () => {
+		renderAction();
+
+		expect( mockUseDocumentTraits ).toHaveBeenCalledWith( null );
+	} );
+
+	it.each( [
+		[ 'archived', { active: false } ],
+		[ 'in the trash', { active: false } ],
+		[ 'unreadable', { readable: false } ],
+	] )(
+		'is offered on a page whose only trait is %s',
+		( _label, overrides ) => {
+			mockRecord = { ...mockRecord, crtxt_trait: [ 3 ] };
+			mockTraits = {
+				collections: [ { id: 3, title: 'Books', ...overrides } ],
+				hasResolved: true,
+			};
+
+			renderAction();
+
+			expect( mockUseDocumentTraits ).toHaveBeenCalledWith( 5 );
+			expect( screen.getByText( 'Add trait' ) ).toBeInTheDocument();
+		}
+	);
+
+	it( 'waits for the traits of a page that has some', () => {
+		mockRecord = { ...mockRecord, crtxt_trait: [ 3 ] };
+		mockTraits = { collections: [], hasResolved: false };
 
 		const { container } = renderAction();
 

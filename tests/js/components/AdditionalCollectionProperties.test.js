@@ -50,6 +50,15 @@ jest.mock( '../../../src/components/fields/AddPropertyForm', () => ( {
 	},
 } ) );
 
+jest.mock( '../../../src/components/Infotip', () => ( {
+	__esModule: true,
+	default: ( { label, description } ) => (
+		<div role="note" aria-label={ label }>
+			{ description }
+		</div>
+	),
+} ) );
+
 jest.mock( '@wordpress/components', () => ( {
 	__esModule: true,
 	Button: ( { children, label, onClick, 'aria-expanded': expanded } ) => (
@@ -349,6 +358,63 @@ describe( 'AdditionalCollectionProperties', () => {
 		expect(
 			screen.queryByRole( 'menuitem', { name: 'Remove trait' } )
 		).toBeNull();
+	} );
+
+	it( 'explains how to take an inherited trait off', () => {
+		render(
+			<AdditionalCollectionProperties
+				collection={ {
+					id: 7,
+					title: 'People',
+					singular_name: 'Person',
+					icon: '',
+					inheritedFrom: 'Author',
+				} }
+				rowId={ 5 }
+				row={ {} }
+				onRemove={ jest.fn() }
+			/>
+		);
+
+		expect(
+			screen.getByRole( 'note', { name: 'About Person' } )
+		).toHaveTextContent(
+			'Every Author is also a Person, so this trait comes with Author. To take it off, remove Author first, then remove Person.'
+		);
+	} );
+
+	it( 'explains an inherited trait whose source the user cannot read', () => {
+		render(
+			<AdditionalCollectionProperties
+				collection={ {
+					id: 7,
+					title: 'People',
+					icon: '',
+					inheritedFrom: '',
+				} }
+				rowId={ 5 }
+				row={ {} }
+			/>
+		);
+
+		expect(
+			screen.getByRole( 'note', { name: 'About People' } )
+		).toHaveTextContent(
+			"This trait comes with another trait this document has, so it can't be removed on its own."
+		);
+	} );
+
+	it( 'has no infotip on a trait of its own', () => {
+		render(
+			<AdditionalCollectionProperties
+				collection={ { id: 7, title: 'People', icon: '' } }
+				rowId={ 5 }
+				row={ {} }
+				onRemove={ jest.fn() }
+			/>
+		);
+
+		expect( screen.queryByRole( 'note' ) ).toBeNull();
 	} );
 
 	it( 'renders nothing while hidden for a membership refresh', () => {

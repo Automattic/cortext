@@ -9,13 +9,19 @@ import AddFirstTraitAction from './AddFirstTraitAction';
 import AddTraitControl from './AddTraitControl';
 import DocumentIcon from './DocumentIcon';
 import Infotip from './Infotip';
+import {
+	InheritedTraitInfotip,
+	InheritedTraitSource,
+	isInheritedTrait,
+} from './InheritedTrait';
 import { COLLECTION_ICON } from '../documents';
 import { definesTrait, hasTrait, isInTree } from '../documents/capabilities';
 import { selectCurrentPostReadOnlyState } from '../documents/readOnlyStore';
 import {
 	lastTraitReason,
+	liveTraits,
 	traitLabel,
-	visibleTraits,
+	withInheritedFrom,
 } from '../documents/traits';
 import useDocumentTraits from '../hooks/useDocumentTraits';
 import { requestTraitRemoval } from '../hooks/traitRemovalRequests';
@@ -37,9 +43,10 @@ function renderAddButton( { ref, isOpen, onToggle, disabled } ) {
 }
 
 // The traits a document carries, with "Add trait" and a remove button on
-// each. A document's last trait says why it stays instead. A removal goes
-// through the property groups in the editor, which save the property edits
-// still pending for that trait first.
+// each one of its own; an inherited trait says where it comes from instead,
+// and a document's last trait says why it stays. A removal goes through the
+// property groups in the editor, which save the property edits still pending
+// for that trait first.
 function TraitList( { postId, isReadOnly, inTree } ) {
 	const { collections, hasResolved } = useDocumentTraits( postId );
 	const traitWrites = useTraitMemberships( {
@@ -49,9 +56,7 @@ function TraitList( { postId, isReadOnly, inTree } ) {
 		isInTree: inTree,
 	} );
 	const [ removingId, setRemovingId ] = useState( null );
-	const shown = visibleTraits( collections ).filter(
-		( collection ) => collection.active !== false
-	);
+	const shown = liveTraits( withInheritedFrom( collections ) );
 
 	const removeTrait = async ( collection ) => {
 		setRemovingId( collection.id );
@@ -80,8 +85,21 @@ function TraitList( { postId, isReadOnly, inTree } ) {
 								collection.singular_name,
 								collection.title
 							) }
+							{ isInheritedTrait( collection ) ? (
+								<InheritedTraitSource
+									className="cortext-document-inspector__trait-source"
+									collection={ collection }
+								/>
+							) : null }
 						</span>
-						{ traitWrites.isLastTrait ? (
+						{ isInheritedTrait( collection ) ? (
+							<InheritedTraitInfotip
+								collection={ collection }
+								placement="bottom-end"
+							/>
+						) : null }
+						{ traitWrites.isLastTrait &&
+						! isInheritedTrait( collection ) ? (
 							<Infotip
 								description={ lastTraitReason() }
 								label={ sprintf(
@@ -95,7 +113,8 @@ function TraitList( { postId, isReadOnly, inTree } ) {
 								placement="bottom"
 							/>
 						) : null }
-						{ traitWrites.canRemove ? (
+						{ traitWrites.canRemove &&
+						! isInheritedTrait( collection ) ? (
 							<Button
 								icon={ closeSmall }
 								size="small"
