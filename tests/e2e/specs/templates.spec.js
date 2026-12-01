@@ -171,4 +171,127 @@ test.describe( 'Templates', () => {
 			);
 		}
 	} );
+	test( 'keeps property defaults when a template is reopened', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		const templateTitle = `E2E Reopen Template ${ suffix }`;
+
+		try {
+			const collection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `E2E Reopen Rows ${ suffix }`,
+					status: 'private',
+				},
+			} );
+			fixture.collectionId = collection.id;
+			const statusField = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collectionId }/fields`,
+				data: { title: 'Status', type: 'text' },
+			} );
+			const ownerField = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collectionId }/fields`,
+				data: { title: 'Owner', type: 'text' },
+			} );
+			fixture.fieldIds = [ statusField.id, ownerField.id ];
+			const template = await requestUtils.rest( {
+				method: 'POST',
+				path: '/cortext/v1/templates',
+				data: {
+					kind: 'row',
+					collection_id: fixture.collectionId,
+					title: templateTitle,
+				},
+			} );
+			fixture.templateId = template.template.id;
+
+			const saved = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ fixture.collectionId }`,
+				params: { context: 'edit' },
+			} );
+			await page.goto(
+				`/wp-admin/admin.php?page=cortext&p=${ encodeURIComponent(
+					`/${ saved.slug }-${ fixture.collectionId }`
+				) }`
+			);
+			const canvas = page.frameLocator( 'iframe[name="editor-canvas"]' );
+			const menuToggle = canvas.getByRole( 'button', {
+				name: 'Choose how to create a document',
+			} );
+			const editor = page.locator( '.cortext-template-editor-modal' );
+			const editorCanvas = editor.frameLocator( 'iframe' ).first();
+			const valueOf = ( label ) =>
+				editorCanvas
+					.locator( '.cortext-row-detail__property', {
+						has: editorCanvas.locator(
+							'.cortext-row-detail__property-label-text',
+							{ hasText: new RegExp( `^${ label }$` ) }
+						),
+					} )
+					.locator( '.cortext-row-detail__property-value' );
+			const list = page.locator( '.cortext-templates-manager' );
+			const openTemplate = async () => {
+				if ( ! ( await list.isVisible() ) ) {
+					await menuToggle.click();
+					await page
+						.getByRole( 'menuitem', { name: 'Manage templates…' } )
+						.click();
+				}
+				await list
+					.getByRole( 'button', { name: templateTitle } )
+					.click();
+				await expect(
+					editorCanvas.locator( '.wp-block-post-title' )
+				).toHaveText( templateTitle );
+			};
+			const setValue = async ( label, value ) => {
+				await valueOf( label ).click();
+				await page.keyboard.type( value );
+				await page.keyboard.press( 'Enter' );
+				await expect( valueOf( label ) ).toContainText( value );
+			};
+
+			await openTemplate();
+			await setValue( 'Status', 'hello' );
+			await editor.getByRole( 'button', { name: 'Close' } ).click();
+			await expect( editor ).toBeHidden();
+
+			await openTemplate();
+			await expect( valueOf( 'Status' ) ).toContainText( 'hello' );
+			await setValue( 'Owner', 'ada' );
+			await editor.getByRole( 'button', { name: 'Close' } ).click();
+			await expect( editor ).toBeHidden();
+
+			const stored = await requestUtils.rest( {
+				path: `/cortext/v1/templates/${ fixture.templateId }`,
+			} );
+			expect( stored.template.field_values ).toEqual( {
+				[ `field-${ statusField.id }` ]: 'hello',
+				[ `field-${ ownerField.id }` ]: 'ada',
+			} );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.templateId &&
+					`/wp/v2/crtxt_templates/${ fixture.templateId }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collectionId &&
+					`/wp/v2/crtxt_documents/${ fixture.collectionId }`
+			);
+			for ( const fieldId of fixture.fieldIds ?? [] ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_fields/${ fieldId }`
+				);
+			}
+		}
+	} );
 } );
