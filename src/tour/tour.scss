@@ -9,6 +9,12 @@
 	view-transition-name: cortext-tour;
 
 	--cortext-tour-dim: rgba(0, 0, 0, 0.45);
+	--cortext-tour-link: var(--cortext-accent);
+}
+
+// The navy accent disappears on the dark card; the brand cyan reads there.
+.cortext-root[data-theme="dark"] .cortext-tour {
+	--cortext-tour-link: var(--cortext-accent-contrast);
 }
 
 // The lit area is a hole: its shadow is what darkens everything else.
@@ -115,6 +121,15 @@
 .cortext-tour__body,
 .cortext-tour__link {
 	margin: 8px 0 0;
+}
+
+.cortext-tour__link .components-external-link {
+	color: var(--cortext-tour-link);
+
+	&:hover,
+	&:focus {
+		color: var(--cortext-tour-link);
+	}
 }
 
 .cortext-tour__settings-wrapper {
