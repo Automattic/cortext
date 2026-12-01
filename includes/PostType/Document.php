@@ -21,6 +21,7 @@ use Cortext\Documents;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\FieldValues\DateTimeValue;
 use Cortext\FieldValues\FieldValueIndex;
+use Cortext\FieldValues\TextValue;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Relations;
 use Cortext\Rest\DocumentsPostsController;
@@ -669,6 +670,10 @@ final class Document {
 			);
 			if ( 'datetime' === $type ) {
 				$config['sanitize_callback'] = static fn( mixed $value ): string => DateTimeValue::normalize( (string) $value ) ?? sanitize_text_field( (string) $value );
+			} elseif ( in_array( $type, array( 'select', 'multiselect' ), true ) ) {
+				// Select values are compared with their options, so both follow
+				// the same rule.
+				$config['sanitize_callback'] = array( TextValue::class, 'normalize' );
 			} elseif ( 'string' === $wp_meta ) {
 				$config['sanitize_callback'] = 'sanitize_text_field';
 			}

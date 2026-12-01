@@ -2999,6 +2999,46 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( array( 'Open', 'In Progress', 'Done' ), $rendered );
 	}
 
+	public function test_convert_text_to_select_keeps_options_and_cells_for_typed_text(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$values                   = array( 'Temp < 5', 'https://x.com/a%20b', 'a  b' );
+		[ , $field_id, $row_ids ] = $this->fixture_text_field_with_rows( 'select-typed', $values );
+		update_post_meta(
+			$field_id,
+			'options',
+			wp_slash(
+				(string) wp_json_encode(
+					array(
+						array(
+							'value' => 'Keep',
+							'label' => 'Keep',
+						),
+					)
+				)
+			)
+		);
+
+		// Mirror the commit path: existing options plus one per new token.
+		$merged = json_decode( (string) get_post_meta( $field_id, 'options', true ), true );
+		foreach ( $this->collect_option_tokens( $field_id, 'select', $row_ids ) as $value ) {
+			$merged[] = array(
+				'value' => $value,
+				'label' => $value,
+			);
+		}
+		update_post_meta( $field_id, 'options', wp_slash( (string) wp_json_encode( $merged ) ) );
+		update_post_meta( $field_id, 'type', 'select' );
+
+		$saved = json_decode( (string) get_post_meta( $field_id, 'options', true ), true );
+		$this->assertSame( array_merge( array( 'Keep' ), $values ), array_column( (array) $saved, 'value' ) );
+
+		$rendered = array();
+		foreach ( $row_ids as $row_id ) {
+			$rendered[] = $this->invoke_format_typed_value( $row_id, $field_id, 'select', false );
+		}
+		$this->assertSame( $values, $rendered );
+	}
+
 	private function invoke_format_typed_value(
 		int $row_id,
 		int $field_id,

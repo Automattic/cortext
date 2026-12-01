@@ -40,7 +40,7 @@ final class FieldValueStore {
 			$entries = is_array( $value ) ? $value : array( $value );
 			$stored  = array();
 			foreach ( $entries as $entry ) {
-				$text = sanitize_text_field( (string) $entry );
+				$text = TextValue::normalize( $entry );
 				if ( '' !== $text ) {
 					$this->add_document_meta( $row_id, $key, $text );
 					$stored[] = $text;
@@ -77,7 +77,9 @@ final class FieldValueStore {
 			return $stored;
 		}
 
-		$stored = sanitize_text_field( (string) $value );
+		// Select values are compared with their options, so both follow the
+		// same rule.
+		$stored = 'select' === $field_type ? TextValue::normalize( $value ) : sanitize_text_field( (string) $value );
 		$this->update_document_meta( $row_id, $key, $stored );
 		return $stored;
 	}

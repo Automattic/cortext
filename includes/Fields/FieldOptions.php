@@ -11,31 +11,16 @@ namespace Cortext\Fields;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\FieldValues\TextValue;
 use Cortext\MetaJson;
 use Cortext\OptionPalette;
 
 final class FieldOptions {
 
 	/**
-	 * Cleans an option value or label.
-	 *
-	 * Option names are plain text the user typed, so quotes, `<`, and `%XX`
-	 * sequences stay as written. Removes invalid UTF-8 and control
-	 * characters, turns line breaks and tabs into spaces, and trims the ends.
-	 * A row's value is compared with its option's value, so this has to
-	 * match the rule for row values.
-	 *
-	 * @param mixed $text Raw value or label.
-	 */
-	public static function sanitize_text( mixed $text ): string {
-		$text = wp_check_invalid_utf8( (string) $text );
-		$text = (string) preg_replace( '/\r\n|[\r\n\t]/', ' ', $text );
-		$text = (string) preg_replace( '/\p{Cc}/u', '', $text );
-		return trim( $text );
-	}
-
-	/**
-	 * Cleans option records and drops empty ones, keeping their order. A
+	 * Cleans option records and drops empty ones, keeping their order. Values
+	 * and labels follow `TextValue::normalize()`, the rule for the row values
+	 * they are compared with. A
 	 * missing value or label falls back to the other one. Keeps an optional
 	 * `color` when it names a palette entry, drops it otherwise.
 	 *
@@ -48,8 +33,8 @@ final class FieldOptions {
 			if ( ! is_array( $option ) ) {
 				continue;
 			}
-			$value = self::sanitize_text( $option['value'] ?? '' );
-			$label = self::sanitize_text( $option['label'] ?? '' );
+			$value = TextValue::normalize( $option['value'] ?? '' );
+			$label = TextValue::normalize( $option['label'] ?? '' );
 			if ( '' === $value && '' === $label ) {
 				continue;
 			}
