@@ -514,6 +514,50 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$this->assertSame( $typed, get_post_meta( (int) $row->get_data()['document']['id'], $key, true ) );
 	}
 
+	public function test_instantiate_row_needs_edit_access_to_parent_collections(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$tasks_id = $this->create_collection( 'Tasks' );
+
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$bugs_id = $this->create_collection( 'Bugs' );
+		TraitHierarchy::set_parents( $bugs_id, array( $tasks_id ) );
+		$template_id = $this->create_template(
+			array(
+				'kind'          => Templates::KIND_ROW,
+				'collection_id' => $bugs_id,
+				'title'         => 'Bug report',
+			)
+		);
+		$before      = count(
+			get_posts(
+				array(
+					'post_type'      => Document::POST_TYPE,
+					'post_status'    => 'any',
+					'posts_per_page' => -1,
+					'fields'         => 'ids',
+				)
+			)
+		);
+
+		$response = $this->request( 'POST', '/cortext/v1/templates/' . $template_id . '/instantiate' );
+
+		$this->assertSame( 403, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$this->assertSame( 'cortext_membership_collection_forbidden', $response->get_data()['code'] );
+		$this->assertSame(
+			$before,
+			count(
+				get_posts(
+					array(
+						'post_type'      => Document::POST_TYPE,
+						'post_status'    => 'any',
+						'posts_per_page' => -1,
+						'fields'         => 'ids',
+					)
+				)
+			)
+		);
+	}
+
 	public function test_rejects_row_template_defaults_for_fields_outside_collection(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_collection( 'Tasks' );

@@ -19,6 +19,7 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Template as TemplatePostType;
 use Cortext\Runtime\Experiments;
+use Cortext\Taxonomy\TraitHierarchy;
 use WP_Error;
 use WP_Post;
 
@@ -328,6 +329,17 @@ final class Templates {
 		$collection    = $this->validate_collection( $collection_id );
 		if ( $collection instanceof WP_Error ) {
 			return $collection;
+		}
+		// The row also joins every collection this one is a kind of, so the
+		// user needs edit access to each, as when creating a row through REST.
+		foreach ( TraitHierarchy::closure( array( $collection_id ) ) as $joined_id ) {
+			if ( ! current_user_can( 'edit_post', $joined_id ) ) {
+				return new WP_Error(
+					'cortext_membership_collection_forbidden',
+					__( 'You are not allowed to create a row in this collection.', 'cortext' ),
+					array( 'status' => rest_authorization_required_code() )
+				);
+			}
 		}
 		$archived = ( new ArchiveCascade() )->archived_container_error( array( $collection_id ) );
 		if ( $archived instanceof WP_Error ) {
