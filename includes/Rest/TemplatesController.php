@@ -78,6 +78,25 @@ final class TemplatesController {
 					'permission_callback' => array( $this, 'can_edit_template' ),
 					'args'                => $id_arg,
 				),
+				array(
+					'methods'             => 'DELETE',
+					'callback'            => array( $this, 'delete_template' ),
+					'permission_callback' => array( $this, 'can_delete_template' ),
+					'args'                => $id_arg,
+				),
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/templates/(?P<id>\d+)/duplicate',
+			array(
+				array(
+					'methods'             => 'POST',
+					'callback'            => array( $this, 'duplicate_template' ),
+					'permission_callback' => array( $this, 'can_edit_template' ),
+					'args'                => $id_arg,
+				),
 			)
 		);
 
@@ -100,6 +119,14 @@ final class TemplatesController {
 	}
 
 	public function can_edit_template( WP_REST_Request $request ): bool|WP_Error {
+		return $this->can_on_template( $request, 'edit_post' );
+	}
+
+	public function can_delete_template( WP_REST_Request $request ): bool|WP_Error {
+		return $this->can_on_template( $request, 'delete_post' );
+	}
+
+	private function can_on_template( WP_REST_Request $request, string $capability ): bool|WP_Error {
 		$id   = (int) $request->get_param( 'id' );
 		$post = get_post( $id );
 
@@ -111,7 +138,7 @@ final class TemplatesController {
 			);
 		}
 
-		return current_user_can( 'edit_post', $id );
+		return current_user_can( $capability, $id );
 	}
 
 	public function list_templates( WP_REST_Request $request ): WP_REST_Response {
@@ -156,6 +183,29 @@ final class TemplatesController {
 			return $document;
 		}
 		return new WP_REST_Response( array( 'document' => $document ), 201 );
+	}
+
+	public function delete_template( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$id     = (int) $request->get_param( 'id' );
+		$result = $this->templates->delete( $id );
+		if ( $result instanceof WP_Error ) {
+			return $result;
+		}
+		return new WP_REST_Response(
+			array(
+				'deleted' => true,
+				'id'      => $id,
+			),
+			200
+		);
+	}
+
+	public function duplicate_template( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$template = $this->templates->duplicate( (int) $request->get_param( 'id' ) );
+		if ( $template instanceof WP_Error ) {
+			return $template;
+		}
+		return new WP_REST_Response( array( 'template' => $template ), 201 );
 	}
 
 	private function body_params( WP_REST_Request $request ): array {
