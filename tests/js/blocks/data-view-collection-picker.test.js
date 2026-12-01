@@ -122,4 +122,28 @@ describe( 'CollectionPicker', () => {
 
 		expect( screen.getByText( 'No collections yet.' ) ).toBeInTheDocument();
 	} );
+
+	it( 'talks about traits when it lists them', async () => {
+		mockSearchResults( {
+			'': [ { id: 1, title: { rendered: 'Clients' } } ],
+		} );
+		render( <CollectionPicker showSingularName onSelect={ jest.fn() } /> );
+
+		fireEvent.change( screen.getByPlaceholderText( 'Search traits' ), {
+			target: { value: 'Nope' },
+		} );
+
+		expect(
+			await screen.findByText( 'No traits match “Nope”.' )
+		).toBeInTheDocument();
+	} );
+
+	it( 'says when there are no other traits yet', () => {
+		mockSearchResults( {} );
+		render( <CollectionPicker showSingularName onSelect={ jest.fn() } /> );
+
+		expect(
+			screen.getByText( 'No other traits yet.' )
+		).toBeInTheDocument();
+	} );
 } );
