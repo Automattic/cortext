@@ -518,7 +518,7 @@ export function CollectionSingularNameControl( { postId, postType } ) {
 				value={ typed ?? meta?.cortext_singular_name ?? '' }
 				placeholder={ title }
 				help={ __(
-					'Used on each document, like “Author” for a collection called “Authors”.',
+					'The name of this collection’s trait, like “Author” for “Authors”.',
 					'cortext'
 				) }
 				onChange={ ( value ) => {
