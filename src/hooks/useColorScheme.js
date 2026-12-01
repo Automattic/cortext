@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from '@wordpress/element';
 
 const STORAGE_KEY = 'cortext.colorScheme';
 const VALUES = [ 'auto', 'light', 'dark' ];
+const CHANGED_EVENT = 'cortext:color-scheme-changed';
 
 function resolveScheme( preference ) {
 	if ( preference === 'light' || preference === 'dark' ) {
@@ -67,11 +68,22 @@ export default function useColorScheme() {
 		return () => mq.removeEventListener( 'change', onChange );
 	}, [ preference ] );
 
+	// Several pickers use this hook (the sidebar menu, the tour's welcome);
+	// a pick in one moves them all.
+	useEffect( () => {
+		const onChanged = ( event ) => setPreferenceState( event.detail );
+		window.addEventListener( CHANGED_EVENT, onChanged );
+		return () => window.removeEventListener( CHANGED_EVENT, onChanged );
+	}, [] );
+
 	const setPreference = useCallback( ( value ) => {
 		if ( ! VALUES.includes( value ) ) {
 			return;
 		}
 		setPreferenceState( value );
+		window.dispatchEvent(
+			new CustomEvent( CHANGED_EVENT, { detail: value } )
+		);
 		try {
 			window.localStorage.setItem( STORAGE_KEY, value );
 		} catch {
