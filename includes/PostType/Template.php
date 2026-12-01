@@ -20,6 +20,8 @@ final class Template {
 	public const META_KIND          = 'cortext_template_kind';
 	public const META_COLLECTION_ID = 'cortext_template_collection_id';
 	public const META_FIELD_VALUES  = 'cortext_template_field_values';
+	// Not registered, so only the templates endpoint reads or writes it.
+	public const META_IS_DEFAULT = '_cortext_template_default';
 
 	public function register(): void {
 		add_action( 'init', array( $this, 'register_post_type' ) );

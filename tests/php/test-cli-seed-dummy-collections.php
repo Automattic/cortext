@@ -877,6 +877,26 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertStringContainsString( 'Steps to reproduce', $bug->post_content );
 	}
 
+	public function test_seed_templates_makes_weekly_sync_the_meetings_default(): void {
+		$meetings_id = $this->seed_fixture_collection( 'meetings', array( 'Type' => 'text' ), array() );
+
+		$this->invoke_seeder_method( 'seed_templates', array( 'meetings' => $meetings_id ) );
+
+		$defaults = array();
+		foreach ( get_posts(
+			array(
+				'post_type'   => Template::POST_TYPE,
+				'post_status' => 'any',
+				'numberposts' => -1,
+			)
+		) as $template ) {
+			$defaults[ $template->post_title ] = '1' === get_post_meta( $template->ID, Template::META_IS_DEFAULT, true );
+		}
+		$this->assertTrue( $defaults['Weekly sync'] );
+		$this->assertFalse( $defaults['Project brief'] );
+		$this->assertFalse( $defaults['Decision record'] );
+	}
+
 	/**
 	 * Seeds a Musicians collection holding Prince and an empty Authors
 	 * collection, the two ends of one shared row.
