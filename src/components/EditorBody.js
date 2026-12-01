@@ -1636,7 +1636,7 @@ function coverSource( media ) {
 	);
 }
 
-function waitForImageReady( image ) {
+export function waitForImageReady( image ) {
 	const ownerWindow = image.ownerDocument?.defaultView ?? window;
 	const isLoaded = image.complete && image.naturalWidth > 0;
 	const waitForLoad = isLoaded
@@ -1656,7 +1656,13 @@ function waitForImageReady( image ) {
 				image.addEventListener( 'error', cleanup, { once: true } );
 		  } );
 
-	return waitForLoad.then( () => image.decode?.().catch( () => {} ) );
+	// decode() on an image that never loaded, like a deferred lazy one, stays
+	// pending, so only decode once the bytes are in.
+	return waitForLoad.then( () =>
+		image.complete && image.naturalWidth > 0
+			? image.decode?.().catch( () => {} )
+			: undefined
+	);
 }
 
 function imageMatchesSource( image, expectedSource ) {
@@ -2122,6 +2128,13 @@ export default function EditorBody( {
 		.filter( Boolean )
 		.join( ' ' );
 	const blockCanvasRef = useRef( null );
+	// The canvas iframe outlives a document switch, so without this the next
+	// document opens at the scroll position the previous one was left at.
+	useLayoutEffect( () => {
+		blockCanvasRef.current
+			?.querySelector( 'iframe' )
+			?.contentWindow?.scrollTo( 0, 0 );
+	}, [ postId ] );
 	const [ readyOwnerKey, setReadyOwnerKey ] = useState( null );
 	const readOnlyState = useSelect( selectCurrentPostReadOnlyState, [] );
 	const record = useDocumentRecord( postType, postId );

@@ -72,7 +72,7 @@ export function parseDocumentIcon( raw ) {
 	return null;
 }
 
-function ImageIcon( { id, size, alt, className } ) {
+function ImageIcon( { id, size, alt, className, loading } ) {
 	const { record } = useEntityRecord( 'root', 'media', id );
 	const src =
 		record?.media_details?.sizes?.thumbnail?.source_url ??
@@ -117,7 +117,7 @@ function ImageIcon( { id, size, alt, className } ) {
 					alt={ alt ?? '' }
 					width={ size }
 					height={ size }
-					loading="lazy"
+					loading={ loading }
 					decoding="async"
 					onLoad={ () => setHasImagePainted( true ) }
 					// Failed images should not leave the loading swatch running
@@ -135,6 +135,7 @@ export default function DocumentIcon( {
 	size = DEFAULT_DOCUMENT_ICON_SIZE,
 	alt,
 	className,
+	loading = 'lazy',
 } ) {
 	const parsed = useMemo( () => parseDocumentIcon( icon ), [ icon ] );
 	const classes = [ 'cortext-document-icon' ];
@@ -235,6 +236,7 @@ export default function DocumentIcon( {
 			size={ size }
 			alt={ alt }
 			className={ className }
+			loading={ loading }
 		/>
 	);
 }
