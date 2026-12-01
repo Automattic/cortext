@@ -377,11 +377,12 @@ final class Test_Rest_Rows_Reorder extends BaseTestCase {
 	}
 
 	/**
-	 * @dataProvider hidden_statuses
+	 * @dataProvider hidden_collection_cases
 	 *
-	 * @param string $status Hidden status to apply.
+	 * @param string $status  Hidden status to apply.
+	 * @param string $message Expected error message.
 	 */
-	public function test_reorder_rejects_rows_of_a_hidden_collection( string $status ): void {
+	public function test_reorder_rejects_rows_of_a_hidden_collection( string $status, string $message ): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$fixture = $this->create_collection_fixture( 'hidden-collection-' . $status );
 		$rows    = $this->create_ordered_rows( $fixture['collection_id'], 3 );
@@ -398,15 +399,17 @@ final class Test_Rest_Rows_Reorder extends BaseTestCase {
 
 		$this->assertSame( 409, $response->get_status() );
 		$this->assertSame( 'cortext_reorder_collection_hidden', $response->get_data()['code'] );
+		$this->assertSame( $message, $response->get_data()['message'] );
 		$this->assertSame( 300, $this->order_of( $fixture['collection_id'], $rows[2] ) );
 	}
 
 	/**
-	 * @dataProvider hidden_statuses
+	 * @dataProvider hidden_row_cases
 	 *
-	 * @param string $status Hidden status to apply.
+	 * @param string $status  Hidden status to apply.
+	 * @param string $message Expected error message.
 	 */
-	public function test_reorder_rejects_a_hidden_row( string $status ): void {
+	public function test_reorder_rejects_a_hidden_row( string $status, string $message ): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$fixture = $this->create_collection_fixture( 'hidden-row-' . $status );
 		$rows    = $this->create_ordered_rows( $fixture['collection_id'], 3 );
@@ -423,16 +426,18 @@ final class Test_Rest_Rows_Reorder extends BaseTestCase {
 
 		$this->assertSame( 409, $response->get_status() );
 		$this->assertSame( 'cortext_reorder_row_hidden', $response->get_data()['code'] );
+		$this->assertSame( $message, $response->get_data()['message'] );
 		$this->assertSame( 300, $this->order_of( $fixture['collection_id'], $rows[2] ) );
 	}
 
 	/**
 	 * @dataProvider hidden_anchor_cases
 	 *
-	 * @param string $status Hidden status to apply.
-	 * @param string $anchor Neighbor parameter that points at the hidden row.
+	 * @param string $status  Hidden status to apply.
+	 * @param string $anchor  Neighbor parameter that points at the hidden row.
+	 * @param string $message Expected error message.
 	 */
-	public function test_reorder_rejects_a_hidden_neighbor_before_writing( string $status, string $anchor ): void {
+	public function test_reorder_rejects_a_hidden_neighbor_before_writing( string $status, string $anchor, string $message ): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$fixture = $this->create_collection_fixture( 'hidden-anchor-' . $status . '-' . $anchor );
 		$rows    = $this->create_ordered_rows( $fixture['collection_id'], 3 );
@@ -453,6 +458,7 @@ final class Test_Rest_Rows_Reorder extends BaseTestCase {
 
 		$this->assertSame( 409, $response->get_status() );
 		$this->assertSame( 'cortext_reorder_neighbor_hidden', $response->get_data()['code'] );
+		$this->assertSame( $message, $response->get_data()['message'] );
 		$this->assertSame( '', get_post_meta( $fixture['collection_id'], '_cortext_manual_seeded', true ) );
 		$this->assertSame(
 			array( 300, 200, 100 ),
@@ -578,12 +584,29 @@ final class Test_Rest_Rows_Reorder extends BaseTestCase {
 		);
 	}
 
-	public static function hidden_anchor_cases(): array {
+	public static function hidden_collection_cases(): array {
 		return array(
-			'archived before_id' => array( 'crtxt_archived', 'before_id' ),
-			'archived after_id'  => array( 'crtxt_archived', 'after_id' ),
-			'trashed before_id'  => array( 'trash', 'before_id' ),
-			'trashed after_id'   => array( 'trash', 'after_id' ),
+			'archived' => array( 'crtxt_archived', 'Unarchive this collection before reordering its documents.' ),
+			'trashed'  => array( 'trash', 'Restore this collection from Trash before reordering its documents.' ),
+		);
+	}
+
+	public static function hidden_row_cases(): array {
+		return array(
+			'archived' => array( 'crtxt_archived', 'Unarchive this document before moving it.' ),
+			'trashed'  => array( 'trash', 'Restore this document from Trash before moving it.' ),
+		);
+	}
+
+	public static function hidden_anchor_cases(): array {
+		$archived = 'Unarchive the neighboring document before moving another one next to it.';
+		$in_trash = 'Restore the neighboring document from Trash before moving another one next to it.';
+
+		return array(
+			'archived before_id' => array( 'crtxt_archived', 'before_id', $archived ),
+			'archived after_id'  => array( 'crtxt_archived', 'after_id', $archived ),
+			'trashed before_id'  => array( 'trash', 'before_id', $in_trash ),
+			'trashed after_id'   => array( 'trash', 'after_id', $in_trash ),
 		);
 	}
 
