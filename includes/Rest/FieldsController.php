@@ -537,7 +537,7 @@ final class FieldsController {
 		if ( '' === trim( $expression ) ) {
 			return $this->formula_expression_required_error();
 		}
-		$compiled = $this->compile_formula_or_error( $expression, $collection_id, $field_id, $this->stored_formula_refs( $field_id ) );
+		$compiled = $this->compile_formula_or_error( $expression, $collection_id, $field_id, FormulaCompiler::stored_refs( $field_id ) );
 		if ( is_wp_error( $compiled ) ) {
 			return $compiled;
 		}
@@ -547,9 +547,9 @@ final class FieldsController {
 			return $dependent_compiled;
 		}
 
-		$this->persist_formula( $field_id, $expression, $compiled );
+		FormulaCompiler::persist( $field_id, $expression, $compiled );
 		foreach ( $dependent_compiled as $dependent_field_id => $dependent ) {
-			$this->persist_formula( (int) $dependent_field_id, $dependent['expression'], $dependent['compiled'] );
+			FormulaCompiler::persist( (int) $dependent_field_id, $dependent['expression'], $dependent['compiled'] );
 		}
 		FormulaMaterializer::recompute_collection( $collection_id );
 
@@ -1388,7 +1388,7 @@ final class FieldsController {
 			return $compiled;
 		}
 
-		$this->persist_formula( (int) $field_id, $expression, $compiled );
+		FormulaCompiler::persist( (int) $field_id, $expression, $compiled );
 		FormulaMaterializer::recompute_collection( $collection_id );
 
 		return $this->field_response( (int) $field_id, $title, 'formula' );
@@ -1448,7 +1448,7 @@ final class FieldsController {
 				$expression,
 				$collection_id,
 				$dependent_field_id,
-				$this->stored_formula_refs( $dependent_field_id ),
+				FormulaCompiler::stored_refs( $dependent_field_id ),
 				$compiled_by_id
 			);
 			if ( is_wp_error( $compiled ) ) {
@@ -1541,37 +1541,6 @@ final class FieldsController {
 		}
 
 		return $ordered;
-	}
-
-	/**
-	 * Stores the compiled formula metadata on a field post.
-	 *
-	 * @param int    $field_id   Formula field post ID.
-	 * @param string $expression Formula expression text.
-	 * @param array  $compiled   Compiled formula.
-	 */
-	private function persist_formula( int $field_id, string $expression, array $compiled ): void {
-		update_post_meta( $field_id, 'expression', wp_slash( $expression ) );
-		update_post_meta( $field_id, 'formula_result_type', $compiled['result_type'] );
-		update_post_meta( $field_id, 'formula_ast', wp_slash( MetaJson::encode( $compiled['ast'] ) ) );
-		update_post_meta( $field_id, 'formula_dep_field_ids', wp_slash( MetaJson::encode( $compiled['deps'] ) ) );
-		update_post_meta( $field_id, 'formula_resolved_refs', wp_slash( MetaJson::encode( $compiled['refs'] ) ) );
-		update_post_meta( $field_id, 'formula_is_volatile', ! empty( $compiled['volatile'] ) ? '1' : '0' );
-	}
-
-	/**
-	 * Reads previously resolved formula references for rename resilience.
-	 *
-	 * @param int $field_id Formula field post ID.
-	 * @return array<string,array<string,mixed>>
-	 */
-	private function stored_formula_refs( int $field_id ): array {
-		$raw = (string) get_post_meta( $field_id, 'formula_resolved_refs', true );
-		if ( '' === $raw ) {
-			return array();
-		}
-		$decoded = json_decode( $raw, true );
-		return is_array( $decoded ) ? $decoded : array();
 	}
 
 	/**
