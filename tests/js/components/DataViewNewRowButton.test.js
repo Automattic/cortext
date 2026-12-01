@@ -12,6 +12,7 @@ jest.mock( '@wordpress/i18n', () => ( {
 
 jest.mock( '@wordpress/icons', () => ( {
 	chevronDown: 'chevronDown',
+	cog: 'cog',
 	layout: 'layout',
 	page: 'page',
 	plus: 'plus',
@@ -76,6 +77,13 @@ jest.mock( '../../../src/templates', () => ( {
 	TEMPLATES_EXPERIMENT_ID: 'templates',
 	useTemplates: jest.fn(),
 } ) );
+
+jest.mock( '../../../src/components/TemplatesManagerModal', () => ( props ) => (
+	<div data-testid="templates-manager">
+		{ props.kind } { props.collectionId }
+		{ props.children }
+	</div>
+) );
 
 jest.mock( '../../../src/components/TemplateEditorModal', () => ( props ) => (
 	<div data-testid="template-editor-modal">{ props.templateId }</div>
@@ -380,5 +388,22 @@ describe( 'DataViewNewRowButton templates', () => {
 		expect(
 			await screen.findByTestId( 'template-editor-modal' )
 		).toHaveTextContent( '123' );
+	} );
+
+	it( 'opens the template list from Manage templates', () => {
+		renderButton();
+
+		fireEvent.click(
+			screen.getByRole( 'button', {
+				name: 'Choose how to create a document',
+			} )
+		);
+		fireEvent.click(
+			screen.getByRole( 'menuitem', { name: 'Manage templates…' } )
+		);
+
+		expect( screen.getByTestId( 'templates-manager' ) ).toHaveTextContent(
+			'row 7'
+		);
 	} );
 } );

@@ -128,6 +128,8 @@ import {
 import { useSurfaceFocusIntent } from './SurfaceFocusContext';
 import useLifecycleTabFocusIntent from './useLifecycleTabFocusIntent';
 
+import TemplatesManagerModal from './TemplatesManagerModal';
+
 const TemplateEditorModal = lazy( () =>
 	import( /* webpackChunkName: "editor" */ './TemplateEditorModal' )
 );
@@ -264,6 +266,7 @@ export default function Sidebar( {
 	const [ createError, setCreateError ] = useState( null );
 	const [ isCreatingTemplate, setIsCreatingTemplate ] = useState( false );
 	const [ editingTemplateId, setEditingTemplateId ] = useState( null );
+	const [ isManagingTemplates, setIsManagingTemplates ] = useState( false );
 	const [ settingsReturnUri, setSettingsReturnUri ] = useState( null );
 	const [ lifecycleReturnUri, setLifecycleReturnUri ] = useState( null );
 	const {
@@ -955,6 +958,22 @@ export default function Sidebar( {
 																			'cortext'
 																		) }
 																	</MenuItem>
+																	<MenuItem
+																		icon={
+																			cog
+																		}
+																		onClick={ () => {
+																			setIsManagingTemplates(
+																				true
+																			);
+																			onClose();
+																		} }
+																	>
+																		{ __(
+																			'Manage templates…',
+																			'cortext'
+																		) }
+																	</MenuItem>
 																</MenuGroup>
 																<MenuGroup>
 																	<MenuItem
@@ -1197,7 +1216,27 @@ export default function Sidebar( {
 					onToggleCollapsed={ onToggleCollapsed }
 				/>
 			) }
-			{ templatesEnabled && editingTemplateId ? (
+			{ templatesEnabled && isManagingTemplates ? (
+				<TemplatesManagerModal
+					kind={ TEMPLATE_KIND_PAGE }
+					onEdit={ setEditingTemplateId }
+					onCreate={ createPageTemplate }
+					onClose={ () => setIsManagingTemplates( false ) }
+				>
+					{ editingTemplateId ? (
+						<Suspense fallback={ null }>
+							<TemplateEditorModal
+								key={ editingTemplateId }
+								kind={ TEMPLATE_KIND_PAGE }
+								templateId={ editingTemplateId }
+								onClose={ () => setEditingTemplateId( null ) }
+								onOpenTemplate={ setEditingTemplateId }
+							/>
+						</Suspense>
+					) : null }
+				</TemplatesManagerModal>
+			) : null }
+			{ templatesEnabled && ! isManagingTemplates && editingTemplateId ? (
 				<Suspense fallback={ null }>
 					<TemplateEditorModal
 						key={ editingTemplateId }
