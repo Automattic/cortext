@@ -389,7 +389,7 @@ describe( 'AdditionalCollectionProperties', () => {
 		} );
 		expect( remove ).toBeDisabled();
 		expect(
-			screen.getByText( 'Comes with Meeting. Remove Meeting first.' )
+			screen.getByText( 'Inherited from Meeting. Remove Meeting first.' )
 		).toBeInTheDocument();
 		fireEvent.click( remove );
 		expect( onRemove ).not.toHaveBeenCalled();
@@ -424,7 +424,7 @@ describe( 'AdditionalCollectionProperties', () => {
 		);
 
 		expect(
-			screen.getByText( 'Comes with another trait on this document.' )
+			screen.getByText( 'Inherited from another trait on this document.' )
 		).toBeInTheDocument();
 	} );
 

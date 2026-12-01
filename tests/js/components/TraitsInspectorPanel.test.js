@@ -206,7 +206,7 @@ describe( 'TraitsInspectorPanel', () => {
 		).toBeInTheDocument();
 		expect(
 			screen.getByRole( 'note', { name: 'About Person' } )
-		).toHaveTextContent( 'Comes with Author. Remove Author first.' );
+		).toHaveTextContent( 'Inherited from Author. Remove Author first.' );
 	} );
 
 	it( 'says nothing about removing an inherited trait on a read-only document', () => {
@@ -254,7 +254,7 @@ describe( 'TraitsInspectorPanel', () => {
 		).toBeNull();
 		expect(
 			screen.getByRole( 'note', { name: 'About People' } )
-		).toHaveTextContent( 'Comes with another trait on this document.' );
+		).toHaveTextContent( 'Inherited from another trait on this document.' );
 	} );
 
 	it( 'offers to remove a trait that only archived traits bring', async () => {

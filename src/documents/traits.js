@@ -191,11 +191,14 @@ export function lastTraitReason() {
  */
 export function inheritedTraitReason( collection ) {
 	if ( ! collection.inheritedFrom ) {
-		return __( 'Comes with another trait on this document.', 'cortext' );
+		return __(
+			'Inherited from another trait on this document.',
+			'cortext'
+		);
 	}
 	return sprintf(
 		/* translators: 1: name of the trait that brings this one. */
-		__( 'Comes with %1$s. Remove %1$s first.', 'cortext' ),
+		__( 'Inherited from %1$s. Remove %1$s first.', 'cortext' ),
 		collection.inheritedFrom
 	);
 }

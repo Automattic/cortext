@@ -245,13 +245,13 @@ describe( 'newPropertyScope', () => {
 describe( 'inheritedTraitReason', () => {
 	it( 'names the trait to remove first', () => {
 		expect( inheritedTraitReason( { inheritedFrom: 'Meeting' } ) ).toBe(
-			'Comes with Meeting. Remove Meeting first.'
+			'Inherited from Meeting. Remove Meeting first.'
 		);
 	} );
 
 	it( 'says no more when the user cannot read that trait', () => {
 		expect( inheritedTraitReason( { inheritedFrom: '' } ) ).toBe(
-			'Comes with another trait on this document.'
+			'Inherited from another trait on this document.'
 		);
 	} );
 } );

@@ -747,7 +747,7 @@ test.describe( 'Trait headers', () => {
 			);
 			await expect( remove ).toBeDisabled();
 			await expect( remove ).toContainText(
-				`Comes with ${ meeting }. Remove ${ meeting } first.`
+				`Inherited from ${ meeting }. Remove ${ meeting } first.`
 			);
 			// The menu acts on its own trait: it opens that collection only.
 			const openNotes = await inEditor( page, canvas, ( root ) =>
