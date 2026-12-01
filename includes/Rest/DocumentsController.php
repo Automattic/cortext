@@ -833,6 +833,15 @@ final class DocumentsController {
 			}
 
 			TraitHierarchy::set_parents( $id, $requested );
+
+			// Another request can link one of the new collections back to this
+			// one between the check above and the write. Once both links are
+			// stored, whichever request checks last sees the loop and takes
+			// its own link back.
+			if ( TraitHierarchy::in_cycle( $id ) ) {
+				TraitHierarchy::set_parents( $id, $current );
+				return $this->kind_of_cycle_error( array( 'status' => 409 ) );
+			}
 		}
 
 		$remaining = $this->documents->close_memberships( $id, Documents::KIND_OF_BATCH_SIZE );
@@ -883,9 +892,7 @@ final class DocumentsController {
 		}
 
 		if ( TraitHierarchy::would_cycle( $collection_id, $parent_id ) ) {
-			return new WP_Error(
-				'cortext_kind_of_cycle',
-				__( 'Couldn\'t set what this is a kind of: a collection can\'t be a kind of itself, directly or through another collection.', 'cortext' ),
+			return $this->kind_of_cycle_error(
 				array(
 					'status'        => 400,
 					'collection_id' => $parent_id,
@@ -894,6 +901,19 @@ final class DocumentsController {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Error for a kind-of link that would make a collection a kind of itself.
+	 *
+	 * @param array<string,mixed> $data Error data, with the HTTP status.
+	 */
+	private function kind_of_cycle_error( array $data ): WP_Error {
+		return new WP_Error(
+			'cortext_kind_of_cycle',
+			__( 'Couldn\'t set what this is a kind of: a collection can\'t be a kind of itself, directly or through another collection.', 'cortext' ),
+			$data
+		);
 	}
 
 	/**

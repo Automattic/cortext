@@ -141,6 +141,33 @@ final class Test_Rest_Kind_Of extends BaseTestCase {
 		$this->assertSame( array(), TraitHierarchy::parents( $people ) );
 	}
 
+	public function test_two_saves_at_once_cannot_close_a_loop(): void {
+		$people  = $this->create_collection( 'People' );
+		$authors = $this->create_collection( 'Authors' );
+		$row_id  = $this->create_row( $authors, 'Ursula' );
+
+		// The second save runs to the end after the first one passed its check
+		// and before it stores its link, like two requests arriving together.
+		$second  = null;
+		$overlap = function ( $check, $object_id, $meta_key ) use ( &$overlap, &$second, $authors, $people ) {
+			if ( $authors === (int) $object_id && TraitHierarchy::META_KEY === $meta_key ) {
+				remove_filter( 'add_post_metadata', $overlap, 5 );
+				$second = $this->put_kind_of( $people, array( $authors ) );
+			}
+			return $check;
+		};
+		add_filter( 'add_post_metadata', $overlap, 5, 3 );
+
+		$first = $this->put_kind_of( $authors, array( $people ) );
+
+		$this->assertSame( 200, $second->get_status() );
+		$this->assertSame( 409, $first->get_status() );
+		$this->assertSame( 'cortext_kind_of_cycle', $first->get_data()['code'] );
+		$this->assertSame( array(), TraitHierarchy::parents( $authors ) );
+		$this->assertSame( array( $authors ), TraitHierarchy::parents( $people ) );
+		$this->assertSame( array( $authors ), ( new Documents() )->membership_ids( $row_id ) );
+	}
+
 	public function test_put_refuses_a_collection_that_is_archived_or_in_trash(): void {
 		$archived = $this->create_collection( 'Archived' );
 		$trashed  = $this->create_collection( 'Trashed' );
