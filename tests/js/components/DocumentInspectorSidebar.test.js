@@ -44,7 +44,9 @@ jest.mock( '@wordpress/components', () => {
 		),
 		Disabled: ( { children } ) => <>{ children }</>,
 		Notice: ( { children } ) => <>{ children }</>,
-		PanelBody: ( { children } ) => <>{ children }</>,
+		PanelBody: ( { title, children } ) => (
+			<section aria-label={ title }>{ children }</section>
+		),
 		TextControl: ( { label, onBlur, onChange, placeholder, value } ) => (
 			<input
 				aria-label={ label }
@@ -84,6 +86,8 @@ jest.mock( '@wordpress/data', () => ( {
 			return {
 				getActiveComplementaryArea: () => mockActiveArea,
 				getEntityRecord: () => null,
+				getBlocks: () => [],
+				getSettings: () => ( {} ),
 			};
 		} ),
 } ) );
@@ -111,17 +115,25 @@ jest.mock( '@wordpress/interface', () => {
 } );
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 
-jest.mock( '../../../src/components/CanvasOwnerInspector', () => ( {
-	__esModule: true,
-	default: () => null,
-	useIsCanvasOwnerSelected: () => false,
-} ) );
-jest.mock(
-	'../../../src/components/DocumentPropertiesActions',
-	() => () => null
-);
+jest.mock( '../../../src/components/CanvasOwnerInspector', () => {
+	const CanvasOwnerInspector = () => null;
+	CanvasOwnerInspector.Slot = () => null;
+	return {
+		__esModule: true,
+		default: CanvasOwnerInspector,
+		useIsCanvasOwnerSelected: () => false,
+	};
+} );
+jest.mock( '../../../src/components/DocumentPropertiesActions', () => () => (
+	<div data-testid="properties-panel" />
+) );
 jest.mock( '../../../src/components/BacklinksPanel', () => () => null );
-jest.mock( '../../../src/components/KindOfPanel', () => () => null );
+jest.mock( '../../../src/components/KindOfPanel', () => () => (
+	<div data-testid="kind-of-panel" />
+) );
+jest.mock( '../../../src/components/TraitsInspectorPanel', () => () => (
+	<div data-testid="traits-panel" />
+) );
 jest.mock( '../../../src/components/MediaPicker', () => ( {
 	__esModule: true,
 	default: () => null,
@@ -185,6 +197,7 @@ import apiFetch from '@wordpress/api-fetch';
 import {
 	CollectionSingularNameControl,
 	DOCUMENT_INSPECTOR,
+	DocumentInspectorContent,
 	InspectorComplementaryArea,
 	InspectorFrame,
 	PageActionsPanel,
@@ -445,5 +458,56 @@ describe( 'InspectorComplementaryArea', () => {
 		rerender( <InspectorComplementaryArea { ...defaultProps } /> );
 
 		expect( mockEnableComplementaryArea ).not.toHaveBeenCalled();
+	} );
+} );
+
+describe( 'DocumentInspectorContent', () => {
+	function renderContent( props = {} ) {
+		mockEntityProps = { title: 'Books', meta: {} };
+		return render(
+			<DocumentInspectorContent
+				postId={ 7 }
+				postType="crtxt_document"
+				isCollection={ false }
+				isLocked={ false }
+				areActionsLocked={ false }
+				isReadOnlyDocument={ false }
+				isDimmed={ false }
+				{ ...props }
+			/>
+		);
+	}
+
+	it( 'gives a page or a row identity, traits and property controls', () => {
+		renderContent();
+
+		expect(
+			screen.getByRole( 'region', { name: 'Identity' } )
+		).toBeInTheDocument();
+		expect( screen.getByTestId( 'traits-panel' ) ).toBeInTheDocument();
+		expect( screen.getByTestId( 'properties-panel' ) ).toBeInTheDocument();
+		expect( screen.queryByTestId( 'kind-of-panel' ) ).toBeNull();
+		expect( screen.queryByLabelText( 'Singular name' ) ).toBeNull();
+	} );
+
+	it( 'gives a collection its singular name and Kind of instead of traits', () => {
+		renderContent( { isCollection: true } );
+
+		expect(
+			screen.getByRole( 'region', { name: 'Identity' } )
+		).toBeInTheDocument();
+		expect( screen.getByLabelText( 'Singular name' ) ).toBeInTheDocument();
+		expect( screen.getByTestId( 'kind-of-panel' ) ).toBeInTheDocument();
+		expect( screen.queryByTestId( 'traits-panel' ) ).toBeNull();
+		expect( screen.queryByTestId( 'properties-panel' ) ).toBeNull();
+	} );
+
+	it( 'leaves identity out of a read-only document', () => {
+		renderContent( { isReadOnlyDocument: true } );
+
+		expect(
+			screen.queryByRole( 'region', { name: 'Identity' } )
+		).toBeNull();
+		expect( screen.getByTestId( 'traits-panel' ) ).toBeInTheDocument();
 	} );
 } );

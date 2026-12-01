@@ -687,7 +687,8 @@ export default function Canvas( {
 	const renderedRowContext = rowDocumentContextForEditorPost(
 		rowContextCacheRef.current,
 		renderedPost?.id,
-		incomingRowContext
+		incomingRowContext,
+		postId
 	);
 
 	useEffect( () => {

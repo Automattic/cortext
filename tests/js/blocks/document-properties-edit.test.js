@@ -363,6 +363,7 @@ jest.mock( '../../../src/components/DocumentPropertiesContext', () => ( {
 } ) );
 
 import Edit from '../../../src/blocks/document-properties/edit';
+import { requestTraitRemoval } from '../../../src/hooks/traitRemovalRequests';
 import apiFetch from '@wordpress/api-fetch';
 
 const fields = [
@@ -439,6 +440,14 @@ describe( 'document-properties Customize properties mode', () => {
 		expect(
 			screen.queryByRole( 'button', { name: 'Actions for Projects' } )
 		).toBeNull();
+	} );
+
+	it( 'takes removals asked for from outside the block', () => {
+		render( <Edit /> );
+
+		expect(
+			requestTraitRemoval( 123, { id: 77, title: 'Projects' } )
+		).not.toBeNull();
 	} );
 
 	it( 'lets a page in the tree remove its only trait', () => {

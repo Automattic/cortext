@@ -111,6 +111,13 @@ test.describe( 'Traits on a page in the tree', () => {
 				name: 'Identity actions',
 			} );
 
+			const propertiesPanel = page.getByRole( 'button', {
+				name: 'Properties',
+				exact: true,
+			} );
+			// Without traits there are no properties to manage.
+			await expect( propertiesPanel ).toHaveCount( 0 );
+
 			// A page without traits offers "Add trait" next to its title.
 			await canvas.locator( '[data-type="core/post-title"]' ).hover();
 			await titleActions
@@ -145,18 +152,22 @@ test.describe( 'Traits on a page in the tree', () => {
 			expect( await traitIds( requestUtils, child.id ) ).toEqual( [
 				books.id,
 			] );
+			await expect( propertiesPanel ).toBeVisible();
+			// The inspector lists it too.
+			await expect(
+				page.locator( '.cortext-document-inspector__trait', {
+					hasText: booksTitle,
+				} )
+			).toBeVisible();
 
-			// A page can drop its only trait and stays a page.
-			await header.hover();
-			await canvas
-				.getByRole( 'button', { name: `Actions for ${ booksTitle }` } )
+			// A page can drop its only trait, here from the inspector, and
+			// stays a page.
+			await page
+				.getByRole( 'button', { name: `Remove ${ booksTitle }` } )
 				.click();
-			const remove = await inEditor( page, canvas, ( root ) =>
-				root.getByRole( 'menuitem', { name: 'Remove trait' } )
-			);
-			await remove.click();
 			await expect( header ).toHaveCount( 0, { timeout: 15_000 } );
 			expect( await traitIds( requestUtils, child.id ) ).toEqual( [] );
+			await expect( propertiesPanel ).toHaveCount( 0 );
 			await expect(
 				sidebar.getByRole( 'button', { name: pageTitle, exact: true } )
 			).toBeVisible();

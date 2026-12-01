@@ -6,13 +6,13 @@ import { store as noticesStore } from '@wordpress/notices';
 
 import AddTraitControl from './AddTraitControl';
 import { definesTrait, hasTrait, isInTree } from '../documents/capabilities';
-import { writeDocumentTraits } from '../documents/writeTraits';
+import { addDocumentTrait } from '../documents/writeTraits';
 
 const NO_TRAITS = new Set();
 
 // The picker itself. It only stays mounted while the page has no traits, so a
 // write that worked leaves it saving until the page's record catches up and
-// takes it away. Picking again in between would replace the trait just added.
+// takes it away, instead of offering a first trait the page already has.
 function FirstTraitPicker( { postId, renderToggle } ) {
 	const { invalidateResolution } = useDispatch( coreStore );
 	const { createErrorNotice } = useDispatch( noticesStore );
@@ -21,9 +21,9 @@ function FirstTraitPicker( { postId, renderToggle } ) {
 	const addTrait = async ( collection ) => {
 		setIsSaving( true );
 		try {
-			await writeDocumentTraits(
+			await addDocumentTrait(
 				postId,
-				[ collection.id ],
+				collection.id,
 				invalidateResolution
 			);
 		} catch ( error ) {

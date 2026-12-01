@@ -4,12 +4,16 @@ import { useDispatch } from '@wordpress/data';
 import { useState } from '@wordpress/element';
 
 import { visibleTraits } from '../documents/traits';
-import { writeDocumentTraits } from '../documents/writeTraits';
+import {
+	addDocumentTrait,
+	removeDocumentTrait,
+} from '../documents/writeTraits';
 
 // Adds and removes a document's traits (one per collection it belongs to).
-// Every change writes the full set through `writeDocumentTraits`, hidden traits
-// included. A row lives only in its collections, so its last live visible
-// trait cannot be removed; a page in the tree can drop all of them.
+// Each change is made on the memberships the server has when it runs, hidden
+// traits included, so changes made elsewhere meanwhile stay. A row lives only
+// in its collections, so its last live visible trait cannot be removed; a page
+// in the tree can drop all of them.
 export default function useTraitMemberships( {
 	documentId,
 	collections,
@@ -22,7 +26,7 @@ export default function useTraitMemberships( {
 
 	const { invalidateResolution } = useDispatch( coreStore );
 
-	const writeMemberships = async ( nextIds, beforeWrite = null ) => {
+	const runWrite = async ( write, beforeWrite = null ) => {
 		setIsSaving( true );
 		setError( null );
 		let releaseWriteLock = null;
@@ -31,11 +35,7 @@ export default function useTraitMemberships( {
 			if ( typeof release === 'function' ) {
 				releaseWriteLock = release;
 			}
-			await writeDocumentTraits(
-				documentId,
-				nextIds,
-				invalidateResolution
-			);
+			await write();
 		} catch ( saveError ) {
 			setError(
 				saveError?.message ?? __( "Couldn't update traits.", 'cortext' )
@@ -49,15 +49,14 @@ export default function useTraitMemberships( {
 	const canAdd = ! isReadOnly && collections.length > 0;
 
 	const addCollection = ( record ) => {
-		// Guard against writing before the current memberships are known: an
-		// empty `collections` would replace the whole set with just this id.
+		// Only once the memberships have loaded, so the picker can leave out
+		// the traits the document already has.
 		if ( ! canAdd ) {
 			return;
 		}
-		writeMemberships( [
-			...collections.map( ( collection ) => collection.id ),
-			record.id,
-		] );
+		runWrite( () =>
+			addDocumentTrait( documentId, record.id, invalidateResolution )
+		);
 	};
 
 	const minimumLiveTraits = isInTree ? 0 : 1;
@@ -69,12 +68,15 @@ export default function useTraitMemberships( {
 
 	const removeCollection = ( collection ) => {
 		if ( ! canRemove ) {
-			return;
+			return Promise.resolve();
 		}
-		writeMemberships(
-			collections
-				.filter( ( current ) => current.id !== collection.id )
-				.map( ( current ) => current.id ),
+		return runWrite(
+			() =>
+				removeDocumentTrait(
+					documentId,
+					collection.id,
+					invalidateResolution
+				),
 			() => beforeRemoveCollection?.( collection.id )
 		);
 	};

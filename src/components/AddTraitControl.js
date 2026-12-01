@@ -188,6 +188,12 @@ export default function AddTraitControl( {
 		</Popover>
 	) : null;
 
+	const errorMessage = error ? (
+		<p className="cortext-add-trait__error" role="alert">
+			{ error }
+		</p>
+	) : null;
+
 	// A custom toggle sits inline among other buttons, so it gets no wrapper.
 	if ( renderToggle ) {
 		return (
@@ -199,6 +205,7 @@ export default function AddTraitControl( {
 					disabled: isSaving,
 				} ) }
 				{ picker }
+				{ errorMessage }
 			</>
 		);
 	}
@@ -221,11 +228,7 @@ export default function AddTraitControl( {
 				{ isSaving ? <Spinner /> : null }
 			</div>
 			{ picker }
-			{ error ? (
-				<p className="cortext-add-trait__error" role="alert">
-					{ error }
-				</p>
-			) : null }
+			{ errorMessage }
 		</div>
 	);
 }

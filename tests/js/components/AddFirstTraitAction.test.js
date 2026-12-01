@@ -32,7 +32,7 @@ jest.mock( '@wordpress/notices', () => ( {
 const mockWriteDocumentTraits = jest.fn();
 jest.mock( '../../../src/documents/writeTraits', () => ( {
 	__esModule: true,
-	writeDocumentTraits: ( ...args ) => mockWriteDocumentTraits( ...args ),
+	addDocumentTrait: ( ...args ) => mockWriteDocumentTraits( ...args ),
 } ) );
 
 jest.mock( '../../../src/components/AddTraitControl', () => ( {
@@ -90,7 +90,7 @@ describe( 'AddFirstTraitAction', () => {
 		await waitFor( () =>
 			expect( mockWriteDocumentTraits ).toHaveBeenCalledWith(
 				5,
-				[ 9 ],
+				9,
 				mockInvalidate
 			)
 		);

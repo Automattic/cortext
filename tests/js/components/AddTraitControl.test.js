@@ -113,6 +113,21 @@ describe( 'AddTraitControl', () => {
 		expect( screen.getByText( 'No more traits.' ) ).toBeInTheDocument();
 	} );
 
+	it( 'shows a failed add next to a custom toggle', () => {
+		renderControl( {
+			error: "Couldn't update traits.",
+			renderToggle: ( { ref } ) => (
+				<button ref={ ref } type="button">
+					Custom toggle
+				</button>
+			),
+		} );
+
+		expect( screen.getByRole( 'alert' ) ).toHaveTextContent(
+			"Couldn't update traits."
+		);
+	} );
+
 	it( 'opens the same picker from a custom toggle', () => {
 		mockAllCollections = [ { id: 3, title: { raw: 'Goals' }, meta: {} } ];
 		const onAdd = renderControl( {

@@ -48,6 +48,7 @@ import './DocumentInspectorSidebar.scss';
 
 import DocumentPropertiesActions from './DocumentPropertiesActions';
 import BacklinksPanel from './BacklinksPanel';
+import TraitsInspectorPanel from './TraitsInspectorPanel';
 import MediaPicker, { MediaUploadCheck } from './MediaPicker';
 import DocumentIcon from './DocumentIcon';
 import DocumentIdentityControls from './DocumentIdentityControls';
@@ -56,8 +57,7 @@ import { SkeletonBlock } from './Skeleton';
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../hooks/useDelayedFlag';
-import { POST_TYPE } from './page-queries';
-import { definesTrait, isInTree } from '../documents/capabilities';
+import { definesTrait } from '../documents/capabilities';
 import { READ_ONLY_FROZEN } from '../documents/readOnly';
 import {
 	selectCurrentPostReadOnlyState,
@@ -775,42 +775,16 @@ export function PageActionsPanel( { postId } ) {
 	);
 }
 
-// Actions stay usable on a locked page so it can be unlocked, archived or
-// trashed; the rest of the inspector is read-only with the page. Identity only
-// edits the page, so a read-only page leaves it out.
-function DocumentInspectorContent( {
-	postId,
-	isLocked,
-	areActionsLocked,
-	isReadOnlyDocument,
-	isDimmed,
-} ) {
-	return (
-		<div className="cortext-document-inspector">
-			{ ! isReadOnlyDocument && (
-				<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
-					<PageIdentityInspectorPanel
-						postId={ postId }
-						postType={ POST_TYPE }
-						title={ __( 'Identity', 'cortext' ) }
-					/>
-				</InspectorFrame>
-			) }
-			<InspectorFrame isLocked={ areActionsLocked } isDimmed={ isDimmed }>
-				<PageActionsPanel postId={ postId } />
-			</InspectorFrame>
-			<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
-				<BacklinksPanel documentId={ postId } />
-			</InspectorFrame>
-		</div>
-	);
-}
-
-// Collection inspector: identity and actions first, then the owner data-view
-// panels. Actions get their own frame for the same reason as on a page.
-function CollectionInspectorContent( {
+// One inspector for every document. Each section shows when it applies:
+// Identity for all (plus the singular name on a collection), Traits and the
+// property controls for anything that isn't a collection, Kind of and the
+// data view panels for collections. Actions stay usable on a locked document
+// so it can be unlocked, archived or trashed; the rest is read-only with it.
+// Identity only edits the document, so a read-only one leaves it out.
+export function DocumentInspectorContent( {
 	postId,
 	postType,
+	isCollection,
 	isLocked,
 	areActionsLocked,
 	isReadOnlyDocument,
@@ -825,38 +799,30 @@ function CollectionInspectorContent( {
 						postType={ postType }
 						title={ __( 'Identity', 'cortext' ) }
 					>
-						<CollectionSingularNameControl
-							postId={ postId }
-							postType={ postType }
-						/>
+						{ isCollection && (
+							<CollectionSingularNameControl
+								postId={ postId }
+								postType={ postType }
+							/>
+						) }
 					</PageIdentityInspectorPanel>
 				</InspectorFrame>
 			) }
-			<InspectorFrame isLocked={ areActionsLocked } isDimmed={ isDimmed }>
-				<PageActionsPanel postId={ postId } />
-			</InspectorFrame>
-			<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
-				<KindOfPanel collectionId={ postId } />
-				<CanvasOwnerInspector.Slot />
-				<BacklinksPanel documentId={ postId } />
-			</InspectorFrame>
-		</div>
-	);
-}
-
-// Row inspector: property actions, then document actions. Values stay in the
-// document block; the sidebar handles visibility and field creation.
-function RowInspectorContent( {
-	postId,
-	isLocked,
-	areActionsLocked,
-	isDimmed,
-} ) {
-	return (
-		<div className="cortext-row-inspector">
-			<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
-				<DocumentPropertiesActions />
-			</InspectorFrame>
+			{ ! isCollection && (
+				<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
+					<TraitsInspectorPanel
+						postId={ postId }
+						postType={ postType }
+					/>
+					<DocumentPropertiesActions />
+				</InspectorFrame>
+			) }
+			{ isCollection && (
+				<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
+					<KindOfPanel collectionId={ postId } />
+					<CanvasOwnerInspector.Slot />
+				</InspectorFrame>
+			) }
 			<InspectorFrame isLocked={ areActionsLocked } isDimmed={ isDimmed }>
 				<PageActionsPanel postId={ postId } />
 			</InspectorFrame>
@@ -903,7 +869,6 @@ export default function DocumentInspectorSidebar( {
 		postId || 0
 	);
 	const isCollection = definesTrait( currentRecord );
-	const isRow = ! isCollection && ! isInTree( currentRecord );
 	const documentTabLabel = __( 'Document', 'cortext' );
 	const readOnlyState = useSelect( selectCurrentPostReadOnlyState, [] );
 	const isStoreLocked = useSelect(
@@ -985,22 +950,12 @@ export default function DocumentInspectorSidebar( {
 				isActiveByDefault
 				tabs={ tabs }
 			>
-				{ isCollection && (
-					<CollectionInspectorContent
-						postId={ postId }
-						postType={ postType }
-						{ ...lockProps }
-					/>
-				) }
-				{ isRow && (
-					<RowInspectorContent postId={ postId } { ...lockProps } />
-				) }
-				{ ! isCollection && ! isRow && (
-					<DocumentInspectorContent
-						postId={ postId }
-						{ ...lockProps }
-					/>
-				) }
+				<DocumentInspectorContent
+					postId={ postId }
+					postType={ postType }
+					isCollection={ isCollection }
+					{ ...lockProps }
+				/>
 			</InspectorComplementaryArea>
 			{ showBlockTab && (
 				<InspectorComplementaryArea

@@ -105,4 +105,24 @@ describe( 'row document context cache', () => {
 			renderedRowContext
 		);
 	} );
+
+	it( 'drops the old context once the shown document has no collection left', () => {
+		const cache = new Map();
+		rememberRowDocumentContext(
+			cache,
+			makeRowDocumentContext( {
+				documentId: 20,
+				collectionId: 10,
+				fields: [ { id: 'title' } ],
+				row: { id: 20 },
+			} )
+		);
+
+		expect( rowDocumentContextForEditorPost( cache, 20, null, 20 ) ).toBe(
+			null
+		);
+		expect(
+			rowDocumentContextForEditorPost( cache, 20, null, 30 )
+		).not.toBeNull();
+	} );
 } );
