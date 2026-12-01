@@ -14,10 +14,15 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\CLI\Dev\SeedImageFetcher;
 use Cortext\Documents;
 use Cortext\FieldValues\DateTimeValue;
+use Cortext\Fields\FieldDefaults;
+use Cortext\Formula\Compiler as FormulaCompiler;
+use Cortext\Formula\FormulaError;
+use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Media\CortextMedia;
 use Cortext\MetaJson;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
@@ -29,7 +34,7 @@ final class SeedDummyCollections {
 
 	private const WORKSPACE_HOME_META_KEY   = 'cortext_workspace_home';
 	private const FAVORITES_META_KEY        = 'cortext_favorites';
-	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-01-bookshelf';
+	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-01-showcase';
 	private const ENTRY_CONTENT_VERSION     = 'public-beta-row-seed-2026-06-02-humanized';
 	private const SEED_LOOKUP_POST_STATUSES = array(
 		'draft',
@@ -222,6 +227,8 @@ final class SeedDummyCollections {
 		$this->seed_shared_traits( $collection_ids );
 		$this->seed_kind_of_links( $collection_ids );
 		$this->seed_relationship_examples( $collection_ids );
+		$this->seed_formula_examples( $collection_ids );
+		$this->seed_field_defaults( $collection_ids );
 
 		$column_orders = $this->canonical_column_orders();
 		foreach ( $collection_ids as $slug => $collection_id ) {
@@ -233,6 +240,8 @@ final class SeedDummyCollections {
 
 		$workspace_page_id = $this->seed_pages( $collection_ids );
 		$this->nest_collections_under_pages( $collection_ids );
+		$this->seed_page_traits( $collection_ids );
+		$this->seed_lifecycle_examples();
 		$this->seed_workspace_home( $seed_user_id, $workspace_page_id );
 		$this->seed_favorites( $seed_user_id, $workspace_page_id );
 
@@ -549,6 +558,7 @@ final class SeedDummyCollections {
 				'Prepare public beta workspace',
 				'Relation field polish',
 				'Row detail editing',
+				'Collection icon pass',
 			),
 			'tasks'      => array(
 				'Connect catalog records',
@@ -560,6 +570,7 @@ final class SeedDummyCollections {
 				'Check relation fields in row detail',
 				'Review empty date displays',
 				'Refresh guide pages after edits',
+				'Check collection icons in the sidebar',
 			),
 			'notes'      => array(
 				'Naming ideas for saved views',
@@ -1941,6 +1952,7 @@ final class SeedDummyCollections {
 			array(
 				'title'   => 'Labels',
 				'slug'    => 'labels',
+				'icon'    => '🏷️',
 				'fields'  => array(
 					'Country' => 'text',
 					'Founded' => 'number',
@@ -2580,6 +2592,7 @@ final class SeedDummyCollections {
 			array(
 				'title'   => 'Tracks',
 				'slug'    => 'tracks',
+				'icon'    => '🎵',
 				'fields'  => array(
 					'Track #'   => 'number',
 					'Duration'  => 'number',
@@ -3290,7 +3303,12 @@ final class SeedDummyCollections {
 					),
 					'Email'    => 'email',
 					'Location' => 'text',
-					'Capacity' => 'number',
+					'Capacity' => $this->number_field(
+						array(
+							'display'  => 'ring',
+							'divideBy' => 100,
+						)
+					),
 					'Notes'    => 'text',
 				),
 				'entries' => array(
@@ -3430,6 +3448,13 @@ final class SeedDummyCollections {
 						)
 					),
 					'Progress'    => $this->number_field( array( 'display' => 'bar' ) ),
+					'Budget'      => $this->number_field(
+						array(
+							'style'    => 'currency',
+							'currency' => 'EUR',
+							'decimals' => 0,
+						)
+					),
 					'Blocked?'    => 'checkbox',
 					'Project URL' => 'url',
 					'Notes'       => 'text',
@@ -3443,6 +3468,7 @@ final class SeedDummyCollections {
 						'Due'         => '2026-06-17',
 						'Tags'        => array( 'dev-env', 'data', 'documentation' ),
 						'Progress'    => 70,
+						'Budget'      => 12000,
 						'Blocked?'    => false,
 						'Project URL' => 'https://example.com/projects/public-beta-workspace',
 						'Notes'       => 'Make a fresh Cortext workspace feel clear from the first page.',
@@ -3455,6 +3481,7 @@ final class SeedDummyCollections {
 						'Due'         => '2026-06-20',
 						'Tags'        => array( 'data', 'editor' ),
 						'Progress'    => 60,
+						'Budget'      => 8000,
 						'Blocked?'    => false,
 						'Project URL' => 'https://example.com/projects/relation-polish',
 						'Notes'       => 'Make linked rows easy to read, open, and edit from a table.',
@@ -3467,18 +3494,20 @@ final class SeedDummyCollections {
 						'Due'         => '2026-07-03',
 						'Tags'        => array( 'editor', 'data' ),
 						'Progress'    => 25,
+						'Budget'      => 15000,
 						'Blocked?'    => false,
 						'Project URL' => '',
 						'Notes'       => 'Give collection rows enough room to read like documents.',
 					),
 					array(
 						'title'       => 'Collection icon pass',
-						'Status'      => 'In progress',
+						'Status'      => 'Shipped',
 						'Priority'    => 'Medium',
 						'Kickoff'     => '2026-06-05',
 						'Due'         => '2026-06-21',
 						'Tags'        => array( 'design', 'editor' ),
-						'Progress'    => 55,
+						'Progress'    => 100,
+						'Budget'      => 4000,
 						'Blocked?'    => false,
 						'Project URL' => 'https://example.com/projects/icons',
 						'Notes'       => 'Make collection rows easy to recognize in the sidebar and picker.',
@@ -3491,6 +3520,7 @@ final class SeedDummyCollections {
 						'Due'         => '2026-07-12',
 						'Tags'        => array( 'research', 'documentation' ),
 						'Progress'    => 10,
+						'Budget'      => 6000,
 						'Blocked?'    => false,
 						'Project URL' => '',
 						'Notes'       => 'Turn common workspace shapes into clear import examples.',
@@ -3503,6 +3533,7 @@ final class SeedDummyCollections {
 						'Due'         => '2026-07-18',
 						'Tags'        => array( 'data', 'editor' ),
 						'Progress'    => 15,
+						'Budget'      => 10000,
 						'Blocked?'    => true,
 						'Project URL' => 'https://example.com/projects/saved-views',
 						'Notes'       => 'Waiting on the storage shape for named views.',
@@ -3515,6 +3546,7 @@ final class SeedDummyCollections {
 						'Due'         => '',
 						'Tags'        => array( 'design', 'research' ),
 						'Progress'    => 0,
+						'Budget'      => 9000,
 						'Blocked?'    => false,
 						'Project URL' => 'https://example.com/projects/public-templates',
 						'Notes'       => 'Explore how collection views should read on published pages.',
@@ -3527,6 +3559,7 @@ final class SeedDummyCollections {
 						'Due'         => '2026-06-28',
 						'Tags'        => array( 'data', 'dev-env' ),
 						'Progress'    => 20,
+						'Budget'      => 5000,
 						'Blocked?'    => false,
 						'Project URL' => '',
 						'Notes'       => 'Use larger workspaces to watch loading, pagination, rollups, and relation previews.',
@@ -3587,13 +3620,13 @@ final class SeedDummyCollections {
 					),
 					array(
 						'title'    => 'Check collection icons in the sidebar',
-						'Status'   => 'Review',
+						'Status'   => 'Done',
 						'Type'     => 'Feature',
 						'Effort'   => 3,
 						'Due'      => '2026-06-08',
 						'Reminder' => '2026-06-07T15:00:00',
 						'Tags'     => array( 'ui' ),
-						'Done?'    => false,
+						'Done?'    => true,
 						'URL'      => '',
 						'Notes'    => 'Collection icons should sit comfortably next to page icons.',
 					),
@@ -4186,7 +4219,29 @@ final class SeedDummyCollections {
 									),
 									true
 								),
-								$this->data_view_block( $collection_ids['projects'] ?? 0 ),
+								$this->columns_block(
+									array(
+										$this->heading( 'Pages', 3 ) . $this->paragraph( 'Write freely and nest pages inside pages. Mention any document with @ and it lists the link back.' ),
+										$this->heading( 'Collections', 3 ) . $this->paragraph( 'Give documents traits and they gather in tables you can sort, filter, group, and total.' ),
+									)
+								),
+								$this->details_block(
+									'What is a trait?',
+									$this->paragraph( 'A trait says what a document is: a Book, a Task, a Note. Each trait brings its properties, and every document with it shows up in the same collection. A document can have more than one.' )
+								),
+								$this->heading( 'Projects at a glance', 2 ),
+								$this->data_view_block(
+									$collection_ids['projects'] ?? 0,
+									array(
+										'type'         => 'list',
+										'fieldsByType' => array(
+											'list' => $this->data_view_field_ids_by_titles(
+												$collection_ids['projects'] ?? 0,
+												array( 'Status', 'Owner', 'Progress' )
+											),
+										),
+									)
+								),
 							)
 						),
 						'children' => array(
@@ -4266,7 +4321,17 @@ final class SeedDummyCollections {
 								$this->paragraph( 'This is a small team space. Projects have owners, tasks have assignees, and each team member gathers the work connected to them. Bugs is a kind of Tasks: every bug is also a task, so it shows up in both tables and has the properties of both.' ),
 								$this->heading( 'Work in progress', 2 ),
 								$this->data_view_block( $collection_ids['projects'] ?? 0 ),
-								$this->data_view_block( $collection_ids['tasks'] ?? 0 ),
+								$this->paragraph( 'Collection icon pass shipped, so it went to the archive: it left the table, and the task that still links to it shows it greyed out.' ),
+								$this->data_view_block(
+									$collection_ids['tasks'] ?? 0,
+									$this->view_with(
+										$collection_ids['tasks'] ?? 0,
+										array(
+											'groupBy'      => 'Status',
+											'calculations' => array( 'Effort' => 'sum' ),
+										)
+									)
+								),
 								$this->data_view_block( $collection_ids['bugs'] ?? 0 ),
 								$this->data_view_block( $collection_ids['people'] ?? 0 ),
 								$this->heading( 'Team picks', 2 ),
@@ -4280,7 +4345,14 @@ final class SeedDummyCollections {
 								'icon'    => '🧩',
 								'content' => $this->page_content(
 									array(
-										$this->paragraph( 'Use this page like a lightweight project brief. The project view stays next to the notes, so the plan, tasks, and owners are in one place.' ),
+										$this->paragraph( 'Use this page like a lightweight project brief. The task view stays next to the notes, so the plan, tasks, and owners are in one place.' ),
+										$this->mention_paragraph(
+											'This brief is for %s, which %s owns. Open either one and this page shows up in its backlinks.',
+											array(
+												array( 'projects', 'Prepare public beta workspace' ),
+												array( 'people', 'Miguel Fonseca' ),
+											)
+										),
 										$this->heading( 'Review points', 2 ),
 										$this->list_block(
 											array(
@@ -4290,7 +4362,17 @@ final class SeedDummyCollections {
 											),
 											true
 										),
-										$this->data_view_block( $collection_ids['projects'] ?? 0 ),
+										$this->heading( 'Still open', 2 ),
+										$this->data_view_block(
+											$collection_ids['tasks'] ?? 0,
+											$this->view_with(
+												$collection_ids['tasks'] ?? 0,
+												array(
+													'filters' => array( 'Status' => array( 'isNone', array( 'Done' ) ) ),
+													'sort' => array( 'Due', 'asc' ),
+												)
+											)
+										),
 									)
 								),
 							),
@@ -4300,6 +4382,10 @@ final class SeedDummyCollections {
 								'content' => $this->page_content(
 									array(
 										$this->paragraph( 'Notes the team keeps between meetings. Meetings is a kind of Notes: every meeting is also a note, so it shows up in both tables. Meetings adds the date, the type, and who was there.' ),
+										$this->mention_paragraph(
+											'Pages can have traits too: Modeling guide lives in Getting started and is also a pinned note. %s is locked, so nobody changes it by accident.',
+											array( array( 'notes', 'How we write UI copy' ) )
+										),
 										$this->data_view_block( $collection_ids['notes'] ?? 0 ),
 										$this->heading( 'Meetings', 2 ),
 										$this->data_view_block( $collection_ids['meetings'] ?? 0 ),
@@ -4366,7 +4452,13 @@ final class SeedDummyCollections {
 										),
 									)
 								),
-								$this->data_view_block( $collection_ids['tracks'] ?? 0 ),
+								$this->data_view_block(
+									$collection_ids['tracks'] ?? 0,
+									$this->view_with(
+										$collection_ids['tracks'] ?? 0,
+										array( 'calculations' => array( 'Duration' => 'sum' ) )
+									)
+								),
 								$this->heading( 'Artists and labels', 2 ),
 								$this->data_view_block(
 									$collection_ids['musicians'] ?? 0,
@@ -5056,6 +5148,103 @@ final class SeedDummyCollections {
 		);
 	}
 
+	/**
+	 * Builds data-view overrides from property titles, so page specs can say
+	 * "group by Status" instead of carrying field IDs.
+	 *
+	 * @param int                 $collection_id Collection the view shows.
+	 * @param array<string,mixed> $spec          Any of `groupBy` (title),
+	 *                                           `sort` ([title, direction]),
+	 *                                           `filters` (title => [operator, value]),
+	 *                                           `calculations` (title => calculation).
+	 * @return array<string,mixed>
+	 */
+	private function view_with( int $collection_id, array $spec ): array {
+		$fields = $this->attached_fields_by_title( $collection_id );
+		$id     = static fn( string $title ): string => 'field-' . (int) ( $fields[ $title ] ?? 0 );
+		$view   = array();
+
+		if ( isset( $spec['groupBy'] ) ) {
+			$view['groupBy'] = array(
+				'field'     => $id( $spec['groupBy'] ),
+				'direction' => 'asc',
+			);
+		}
+		if ( isset( $spec['sort'] ) ) {
+			$view['sort'] = array(
+				'field'     => $id( $spec['sort'][0] ),
+				'direction' => $spec['sort'][1],
+			);
+		}
+		foreach ( $spec['filters'] ?? array() as $title => $filter ) {
+			$view['filters'][] = array(
+				'field'    => $id( $title ),
+				'operator' => $filter[0],
+				'value'    => $filter[1],
+			);
+		}
+		foreach ( $spec['calculations'] ?? array() as $title => $calculation ) {
+			$view['calculations'][ $id( $title ) ] = $calculation;
+		}
+
+		return $view;
+	}
+
+	/**
+	 * Builds a paragraph that links sample rows with `@` mentions. Each `%s`
+	 * in the text is replaced by the next mention.
+	 *
+	 * @param string                              $text    Text with one `%s` per mention.
+	 * @param array<int,array{0:string,1:string}> $targets Pairs of collection slug and row title.
+	 */
+	private function mention_paragraph( string $text, array $targets ): string {
+		$mentions = array();
+		foreach ( $targets as list( $slug, $title ) ) {
+			$id         = $this->entry_id_by_title( $slug, $title );
+			$mentions[] = $id > 0
+				? sprintf(
+					'<a class="cortext-mention" data-crtxt-mention="%d" href="%s">%s</a>',
+					$id,
+					esc_url( (string) get_permalink( $id ) ),
+					esc_html( $title )
+				)
+				: esc_html( $title );
+		}
+
+		return sprintf(
+			'<!-- wp:paragraph --><p>%s</p><!-- /wp:paragraph -->',
+			vsprintf( esc_html( $text ), $mentions )
+		);
+	}
+
+	/**
+	 * Builds a columns block with one column per item of inner block markup.
+	 *
+	 * @param string[] $columns Inner block markup for each column.
+	 */
+	private function columns_block( array $columns ): string {
+		$inner = '';
+		foreach ( $columns as $column ) {
+			$inner .= '<!-- wp:column --><div class="wp-block-column">' . $column . '</div><!-- /wp:column -->';
+		}
+
+		return '<!-- wp:columns --><div class="wp-block-columns">' . $inner . '</div><!-- /wp:columns -->';
+	}
+
+	/**
+	 * Builds a details block that opens to show its inner blocks.
+	 *
+	 * @param string $summary Text of the summary that stays visible.
+	 * @param string $inner   Inner block markup.
+	 */
+	private function details_block( string $summary, string $inner ): string {
+		return sprintf(
+			'<!-- wp:details --><details class="wp-block-details"><summary>%s</summary>%s</details><!-- /wp:details -->',
+			esc_html( $summary ),
+			$inner
+		);
+	}
+
 	private function separator_block(): string {
 		return '<!-- wp:separator --><hr class="wp-block-separator has-alpha-channel-opacity"/><!-- /wp:separator -->';
 	}
@@ -5296,7 +5485,7 @@ final class SeedDummyCollections {
 	 * Builds default table column widths for seeded data-view blocks.
 	 *
 	 * Heuristics use field title and type cues so sample collections paint with
-	 * comfortable widths out of the box (Title 260, Notes/Description 360,
+	 * comfortable widths out of the box (Title 260, Notes 360,
 	 * pluralized relations 280, rollups by aggregator family, etc). Lives in
 	 * the seeder because it is sample presentation, not part of the document
 	 * model.
@@ -5741,6 +5930,140 @@ final class SeedDummyCollections {
 			if ( is_wp_error( $remaining ) ) {
 				$this->warning( "Could not bring every '{$slug}' document into what it is a kind of: " . $remaining->get_error_message() );
 			}
+		}
+	}
+
+	/**
+	 * Adds a formula property to the sample Books that labels each book a
+	 * long or short read from its page count.
+	 *
+	 * @param array<string,int> $collection_ids Collection IDs keyed by slug.
+	 */
+	private function seed_formula_examples( array $collection_ids ): void {
+		$books_id = (int) ( $collection_ids['books'] ?? 0 );
+		if ( $books_id < 1 ) {
+			return;
+		}
+
+		$field_id = $this->ensure_field_post( $books_id, 'Reading time' );
+		if ( metadata_exists( 'post', $field_id, 'expression' ) ) {
+			return;
+		}
+
+		$expression = 'if(prop("Pages") > 350, "Long read", "Short read")';
+		update_post_meta( $field_id, 'type', 'formula' );
+		try {
+			$compiled = ( new FormulaCompiler() )->compile( $expression, $books_id, $field_id );
+		} catch ( FormulaError $error ) {
+			$this->warning( "Could not seed the 'Reading time' formula: " . $error->getMessage() );
+			return;
+		}
+		FormulaCompiler::persist( $field_id, $expression, $compiled );
+		FormulaMaterializer::recompute_collection( $books_id );
+		$this->log( "Seeded formula 'Reading time' (ID {$field_id})." );
+	}
+
+	/**
+	 * Gives a couple of sample properties a default value, so new tasks start
+	 * as Todo and new recommendations are dated today. A default someone
+	 * changed or removed is left alone.
+	 *
+	 * @param array<string,int> $collection_ids Collection IDs keyed by slug.
+	 */
+	private function seed_field_defaults( array $collection_ids ): void {
+		$defaults = array(
+			'tasks'           => array(
+				'Status' => array(
+					'mode'  => 'value',
+					'value' => 'Todo',
+				),
+			),
+			'recommendations' => array(
+				'Added on' => array( 'mode' => 'today' ),
+			),
+		);
+
+		foreach ( $defaults as $slug => $by_title ) {
+			$collection_id = (int) ( $collection_ids[ $slug ] ?? 0 );
+			if ( $collection_id < 1 ) {
+				continue;
+			}
+			$fields = $this->attached_fields_by_title( $collection_id );
+			foreach ( $by_title as $title => $config ) {
+				$field_id = (int) ( $fields[ $title ] ?? 0 );
+				if ( $field_id < 1 || get_post_meta( $field_id, '_cortext_seed_default_done', true ) ) {
+					continue;
+				}
+				if ( null === FieldDefaults::normalize_for_field( $field_id, $config ) ) {
+					$this->warning( "Could not seed a default for '{$title}'." );
+					continue;
+				}
+				update_post_meta( $field_id, FieldDefaults::META_KEY, wp_slash( FieldDefaults::sanitize_meta_value( $config ) ) );
+				update_post_meta( $field_id, '_cortext_seed_default_done', '1' );
+				$this->log( "Seeded a default value for '{$title}'." );
+			}
+		}
+	}
+
+	/**
+	 * Makes Modeling guide a Note too, so the sample workspace has a page that
+	 * also shows up in a collection.
+	 *
+	 * @param array<string,int> $collection_ids Collection IDs keyed by slug.
+	 */
+	private function seed_page_traits( array $collection_ids ): void {
+		$notes_id = (int) ( $collection_ids['notes'] ?? 0 );
+		$page_id  = $this->find_seeded_page_id( 'Modeling guide' );
+		if ( $notes_id < 1 || $page_id < 1 || get_post_meta( $page_id, '_cortext_seed_traits_done', true ) ) {
+			return;
+		}
+
+		$documents = new Documents();
+		$joined    = $documents->set_memberships(
+			$page_id,
+			array_merge( $documents->membership_ids( $page_id ), array( $notes_id ) )
+		);
+		if ( is_wp_error( $joined ) ) {
+			$this->warning( "Could not add 'Modeling guide' to 'notes': " . $joined->get_error_message() );
+			return;
+		}
+
+		$fields = $this->attached_fields_by_title( $notes_id );
+		$this->write_entry_field_values(
+			$page_id,
+			array(
+				'Tags'    => array( 'Reference' ),
+				'Pinned?' => true,
+			),
+			$fields,
+			array_map( static fn( int $field_id ): string => (string) get_post_meta( $field_id, 'type', true ), $fields )
+		);
+		update_post_meta( $page_id, '_cortext_seed_traits_done', '1' );
+		$this->log( "Added 'Modeling guide' to 'notes'." );
+	}
+
+	/**
+	 * Archives a shipped project and locks a note, once, so the sample
+	 * workspace shows both states. Someone who brings them back or unlocks
+	 * them keeps it that way on the next run.
+	 */
+	private function seed_lifecycle_examples(): void {
+		$project_id = $this->entry_id_by_title( 'projects', 'Collection icon pass' );
+		if ( $project_id > 0 && ! get_post_meta( $project_id, '_cortext_seed_lifecycle_done', true ) ) {
+			update_post_meta( $project_id, '_cortext_seed_lifecycle_done', '1' );
+			$archived = ( new ArchiveCascade() )->archive( $project_id );
+			if ( is_wp_error( $archived ) ) {
+				$this->warning( "Could not archive 'Collection icon pass': " . $archived->get_error_message() );
+			} else {
+				$this->log( "Archived 'Collection icon pass'." );
+			}
+		}
+
+		$note_id = $this->entry_id_by_title( 'notes', 'How we write UI copy' );
+		if ( $note_id > 0 && ! get_post_meta( $note_id, '_cortext_seed_lifecycle_done', true ) ) {
+			update_post_meta( $note_id, '_cortext_seed_lifecycle_done', '1' );
+			DocumentFreeze::freeze( $note_id );
+			$this->log( "Locked 'How we write UI copy'." );
 		}
 	}
 
@@ -6799,6 +7122,7 @@ final class SeedDummyCollections {
 				'Year',
 				'Genre',
 				'Pages',
+				'Reading time',
 				'Rating',
 				'Read?',
 				'Status',
@@ -6870,6 +7194,7 @@ final class SeedDummyCollections {
 				'Task count',
 				'Task effort',
 				'Progress',
+				'Budget',
 				'Kickoff',
 				'Due',
 				'Latest task due',

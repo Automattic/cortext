@@ -11,8 +11,10 @@ namespace Cortext\Tests;
 
 use Cortext\CLI\SeedDummyCollections;
 use Cortext\Documents;
+use Cortext\Fields\FieldDefaults;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
@@ -666,6 +668,108 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 			'tasks' => $this->seed_fixture_collection( 'tasks', array(), array() ),
 			'bugs'  => $this->seed_fixture_collection( 'bugs', array(), array( 'Sidebar overlap' ) ),
 		);
+	}
+
+	public function test_seed_lifecycle_examples_archive_and_lock_once(): void {
+		$this->seed_fixture_collection( 'projects', array(), array( 'Collection icon pass' ) );
+		$this->seed_fixture_collection( 'notes', array(), array( 'How we write UI copy' ) );
+		$project = $this->invoke_seeder_method( 'entry_id_by_title', 'projects', 'Collection icon pass' );
+		$note    = $this->invoke_seeder_method( 'entry_id_by_title', 'notes', 'How we write UI copy' );
+
+		$this->invoke_seeder_method( 'seed_lifecycle_examples' );
+
+		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $project ) );
+		$this->assertTrue( DocumentFreeze::is_frozen( $note ) );
+
+		$this->archive_cascade->unarchive( $project );
+		DocumentFreeze::unfreeze( $note );
+		$this->invoke_seeder_method( 'seed_lifecycle_examples' );
+
+		$this->assertNotSame( Documents::STATUS_ARCHIVED, get_post_status( $project ) );
+		$this->assertFalse( DocumentFreeze::is_frozen( $note ) );
+	}
+
+	public function test_seed_field_defaults_leaves_a_removed_default_alone(): void {
+		$tasks_id = $this->seed_fixture_collection(
+			'tasks',
+			array(
+				'Status' => array(
+					'type'    => 'select',
+					'options' => array(
+						array(
+							'value' => 'Todo',
+							'label' => 'Todo',
+						),
+					),
+				),
+			),
+			array()
+		);
+		$status   = $this->field_id_by_title( $tasks_id, 'Status' );
+
+		$this->invoke_seeder_method( 'seed_field_defaults', array( 'tasks' => $tasks_id ) );
+		$this->assertSame(
+			array(
+				'mode'  => 'value',
+				'value' => 'Todo',
+			),
+			FieldDefaults::normalize_for_field( $status )
+		);
+
+		delete_post_meta( $status, FieldDefaults::META_KEY );
+		$this->invoke_seeder_method( 'seed_field_defaults', array( 'tasks' => $tasks_id ) );
+
+		$this->assertSame( '', get_post_meta( $status, FieldDefaults::META_KEY, true ) );
+	}
+
+	public function test_view_with_turns_property_titles_into_field_ids(): void {
+		$tasks_id = $this->seed_fixture_collection(
+			'tasks',
+			array(
+				'Status' => 'text',
+				'Effort' => 'number',
+				'Due'    => 'date',
+			),
+			array()
+		);
+		$id       = fn( string $title ): string => 'field-' . $this->field_id_by_title( $tasks_id, $title );
+
+		$view = $this->invoke_seeder_method(
+			'view_with',
+			$tasks_id,
+			array(
+				'groupBy'      => 'Status',
+				'sort'         => array( 'Due', 'asc' ),
+				'filters'      => array( 'Status' => array( 'isNone', array( 'Done' ) ) ),
+				'calculations' => array( 'Effort' => 'sum' ),
+			)
+		);
+
+		$this->assertSame(
+			array(
+				'groupBy'      => array(
+					'field'     => $id( 'Status' ),
+					'direction' => 'asc',
+				),
+				'sort'         => array(
+					'field'     => $id( 'Due' ),
+					'direction' => 'asc',
+				),
+				'filters'      => array(
+					array(
+						'field'    => $id( 'Status' ),
+						'operator' => 'isNone',
+						'value'    => array( 'Done' ),
+					),
+				),
+				'calculations' => array( $id( 'Effort' ) => 'sum' ),
+			),
+			$view
+		);
+	}
+
+	private function field_id_by_title( int $collection_id, string $title ): int {
+		return (int) ( $this->invoke_seeder_method( 'attached_fields_by_title', $collection_id )[ $title ] ?? 0 );
 	}
 
 	/**
