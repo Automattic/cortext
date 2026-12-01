@@ -7326,8 +7326,7 @@ final class SeedDummyCollections {
 	}
 
 	/**
-	 * Page and row templates for the Templates experiment. They're seeded
-	 * whether or not it's on, so turning it on shows them right away.
+	 * Page and row templates to start documents from.
 	 *
 	 * @return array<int,array<string,mixed>>
 	 */
