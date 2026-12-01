@@ -80,7 +80,7 @@ test.describe( 'Collection kind of', () => {
 				.getByRole( 'button', { name: 'Kind of', exact: true } )
 				.click();
 			await inspector
-				.getByRole( 'button', { name: 'Choose a collection' } )
+				.getByRole( 'button', { name: 'Choose a trait' } )
 				.click();
 			await page
 				.getByPlaceholder( 'Search collections' )
