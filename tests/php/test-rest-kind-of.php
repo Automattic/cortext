@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Documents;
+use Cortext\Documents\KindOfBackfill;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
@@ -53,6 +54,7 @@ final class Test_Rest_Kind_Of extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
+		delete_option( KindOfBackfill::PENDING_OPTION );
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 		wp_set_current_user( 0 );
@@ -247,6 +249,24 @@ final class Test_Rest_Kind_Of extends BaseTestCase {
 
 		$this->assertSame( 2, $before );
 		$this->assertSame( 0, $after );
+	}
+
+	public function test_put_leaves_a_collection_with_documents_left_for_the_heartbeat(): void {
+		$people  = $this->create_collection( 'People' );
+		$authors = $this->create_collection( 'Authors' );
+		for ( $i = 0; $i <= Documents::KIND_OF_BATCH_SIZE; $i++ ) {
+			$this->create_row( $authors, 'Author ' . $i );
+		}
+
+		$first = $this->put_kind_of( $authors, array( $people ) );
+
+		$this->assertSame( 1, $first->get_data()['remaining'] );
+		$this->assertArrayHasKey( $authors, KindOfBackfill::pending() );
+
+		$second = $this->put_kind_of( $authors, array( $people ) );
+
+		$this->assertSame( 0, $second->get_data()['remaining'] );
+		$this->assertSame( array(), KindOfBackfill::pending() );
 	}
 
 	private function get_kind_of( int $collection_id ): WP_REST_Response {

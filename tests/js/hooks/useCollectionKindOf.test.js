@@ -1,7 +1,8 @@
 /**
  * Tests for `src/hooks/useCollectionKindOf.js`: reads what a collection is a
  * kind of and repeats the write while the server still has documents to bring
- * along. `@wordpress/api-fetch` is mocked so each case controls the responses.
+ * along. `@wordpress/api-fetch` is mocked so each case controls the responses,
+ * and `canUser` answers whether the current user can edit the collection.
  */
 
 import { act, renderHook, waitFor } from '@testing-library/react';
@@ -9,6 +10,17 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 jest.mock( '@wordpress/api-fetch', () => ( {
 	__esModule: true,
 	default: jest.fn(),
+} ) );
+jest.mock( '@wordpress/core-data', () => ( {
+	__esModule: true,
+	store: 'core',
+} ) );
+const mockCanEdit = { current: true };
+jest.mock( '@wordpress/data', () => ( {
+	useSelect: ( selector ) =>
+		selector( () => ( {
+			canUser: () => mockCanEdit.current,
+		} ) ),
 } ) );
 jest.mock( '../../../src/hooks/rowInvalidation', () => ( {
 	notifyCollectionRowsChanged: jest.fn(),
@@ -22,6 +34,7 @@ const PEOPLE = { id: 2, title: 'People' };
 const PATH = '/cortext/v1/documents/7/kind-of';
 
 beforeEach( () => {
+	mockCanEdit.current = true;
 	apiFetch.mockReset();
 	notifyCollectionRowsChanged.mockReset();
 } );
@@ -84,6 +97,24 @@ describe( 'useCollectionKindOf', () => {
 			data: { collection_ids: [ 2 ] },
 		} );
 		await waitFor( () => expect( result.current.remaining ).toBe( 0 ) );
+	} );
+
+	it( 'leaves documents left behind alone when the user can only read the collection', async () => {
+		mockCanEdit.current = false;
+		apiFetch
+			.mockResolvedValueOnce( { collections: [ PEOPLE ], remaining: 30 } )
+			.mockRejectedValueOnce( new Error( 'Forbidden' ) );
+
+		const { result } = renderHook( () => useCollectionKindOf( 7 ) );
+
+		await waitFor( () =>
+			expect( result.current.isResolving ).toBe( false )
+		);
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+		expect( apiFetch ).toHaveBeenCalledWith( { path: PATH } );
+		expect( result.current.remaining ).toBe( 30 );
+		expect( result.current.isSaving ).toBe( false );
+		expect( result.current.error ).toBeNull();
 	} );
 
 	it( 'refreshes the views when a later batch fails', async () => {
