@@ -90,6 +90,7 @@ const {
 	rectsOverlap,
 	scheduleDocumentSurfaceFocus,
 	useEditorBodyStyles,
+	waitForImageReady,
 } = require( '../../../src/components/EditorBody' );
 const projectIframeRectToParent =
 	require( '../../../src/components/projectIframeRectToParent' ).default;
@@ -516,6 +517,24 @@ describe( 'areCanvasReadyRequirementsMet', () => {
 				canRepairHeader: false,
 			} )
 		).toBe( false );
+	} );
+} );
+
+describe( 'waitForImageReady', () => {
+	afterEach( () => {
+		jest.useRealTimers();
+	} );
+
+	it( 'gives up on an image that never loads instead of decoding it', async () => {
+		jest.useFakeTimers();
+		const image = document.createElement( 'img' );
+		image.decode = jest.fn( () => new Promise( () => {} ) );
+
+		const ready = waitForImageReady( image );
+		jest.advanceTimersByTime( 8000 );
+
+		await expect( ready ).resolves.toBeUndefined();
+		expect( image.decode ).not.toHaveBeenCalled();
 	} );
 } );
 
