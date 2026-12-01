@@ -6,15 +6,16 @@ import { useState } from '@wordpress/element';
 import { visibleTraits } from '../documents/traits';
 import { writeDocumentTraits } from '../documents/writeTraits';
 
-// Adds and removes a row's traits (one per collection it belongs to). Every
-// change writes the full set through `writeDocumentTraits`,
-// hidden traits included, and the last live visible trait cannot be removed,
-// so a row always belongs to at least one collection.
+// Adds and removes a document's traits (one per collection it belongs to).
+// Every change writes the full set through `writeDocumentTraits`, hidden traits
+// included. A row lives only in its collections, so its last live visible
+// trait cannot be removed; a page in the tree can drop all of them.
 export default function useTraitMemberships( {
 	documentId,
 	collections,
 	beforeRemoveCollection,
 	isReadOnly = false,
+	isInTree = false,
 } ) {
 	const [ isSaving, setIsSaving ] = useState( false );
 	const [ error, setError ] = useState( null );
@@ -59,11 +60,12 @@ export default function useTraitMemberships( {
 		] );
 	};
 
+	const minimumLiveTraits = isInTree ? 0 : 1;
 	const canRemove =
 		! isReadOnly &&
 		visibleTraits( collections ).filter(
 			( collection ) => collection.active !== false
-		).length > 1;
+		).length > minimumLiveTraits;
 
 	const removeCollection = ( collection ) => {
 		if ( ! canRemove ) {

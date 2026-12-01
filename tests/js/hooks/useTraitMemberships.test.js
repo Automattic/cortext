@@ -66,6 +66,25 @@ describe( 'useTraitMemberships', () => {
 		expect( result.current.canAdd ).toBe( true );
 	} );
 
+	it( 'lets a page in the tree remove its last trait', async () => {
+		const { result } = renderTraits( {
+			collections: [ membership( 1, 'Projects', { active: true } ) ],
+			isInTree: true,
+		} );
+
+		expect( result.current.canRemove ).toBe( true );
+
+		await act( async () =>
+			result.current.removeCollection( membership( 1, 'Projects' ) )
+		);
+
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/cortext/v1/documents/5/traits',
+			method: 'PUT',
+			data: { collection_ids: [] },
+		} );
+	} );
+
 	it( 'never offers to remove the last live trait', () => {
 		const { result } = renderTraits( {
 			collections: [

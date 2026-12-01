@@ -1,0 +1,81 @@
+import { __ } from '@wordpress/i18n';
+import { store as coreStore } from '@wordpress/core-data';
+import { useDispatch, useSelect } from '@wordpress/data';
+import { useState } from '@wordpress/element';
+import { store as noticesStore } from '@wordpress/notices';
+
+import AddTraitControl from './AddTraitControl';
+import { definesTrait, hasTrait, isInTree } from '../documents/capabilities';
+import { writeDocumentTraits } from '../documents/writeTraits';
+
+const NO_TRAITS = new Set();
+
+// The picker itself. It only stays mounted while the page has no traits, so a
+// write that worked leaves it saving until the page's record catches up and
+// takes it away. Picking again in between would replace the trait just added.
+function FirstTraitPicker( { postId, renderToggle } ) {
+	const { invalidateResolution } = useDispatch( coreStore );
+	const { createErrorNotice } = useDispatch( noticesStore );
+	const [ isSaving, setIsSaving ] = useState( false );
+
+	const addTrait = async ( collection ) => {
+		setIsSaving( true );
+		try {
+			await writeDocumentTraits(
+				postId,
+				[ collection.id ],
+				invalidateResolution
+			);
+		} catch ( error ) {
+			setIsSaving( false );
+			createErrorNotice(
+				error?.message ?? __( "Couldn't add the trait.", 'cortext' ),
+				{ type: 'snackbar' }
+			);
+		}
+	};
+
+	return (
+		<AddTraitControl
+			currentIds={ NO_TRAITS }
+			isSaving={ isSaving }
+			onAdd={ addTrait }
+			renderToggle={ renderToggle }
+		/>
+	);
+}
+
+// "Add trait" for a page in the tree that has no traits yet. Once it has one,
+// the properties block takes over with its own "Add trait" after the last
+// property group, so this one goes away. Rows always have a trait, and
+// collections can't carry one.
+export default function AddFirstTraitAction( {
+	postId,
+	postType,
+	renderToggle,
+} ) {
+	const record = useSelect(
+		( select ) =>
+			select( coreStore ).getEntityRecord( 'postType', postType, postId ),
+		[ postId, postType ]
+	);
+
+	if (
+		! record ||
+		definesTrait( record ) ||
+		! isInTree( record ) ||
+		hasTrait( record )
+	) {
+		return null;
+	}
+
+	// The editor keeps this mounted from one document to the next, so a save
+	// still pending on the last page must not leave this one's button off.
+	return (
+		<FirstTraitPicker
+			key={ postId }
+			postId={ postId }
+			renderToggle={ renderToggle }
+		/>
+	);
+}

@@ -39,6 +39,7 @@ import {
 	useState,
 } from '@wordpress/element';
 
+import AddFirstTraitAction from './AddFirstTraitAction';
 import DocumentIdentityControls from './DocumentIdentityControls';
 import { CanvasReadyProvider } from './CanvasReadyContext';
 import { useDocumentPropertiesContext } from './DocumentPropertiesContext';
@@ -932,6 +933,22 @@ function DocumentIdentityActions( { isLocked = false, postId, postType } ) {
 					/>
 				</MediaUploadCheck>
 			) }
+			<AddFirstTraitAction
+				postId={ postId }
+				postType={ postType }
+				renderToggle={ ( { ref, isOpen, onToggle, disabled } ) => (
+					<Button
+						ref={ ref }
+						className="cortext-canvas__identity-action"
+						variant="tertiary"
+						aria-expanded={ isOpen }
+						disabled={ disabled }
+						onClick={ onToggle }
+					>
+						{ __( 'Add trait', 'cortext' ) }
+					</Button>
+				) }
+			/>
 		</div>
 	);
 }
