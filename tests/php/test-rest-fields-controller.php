@@ -3203,6 +3203,19 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( array( 'https://example.com', '', '' ), $rendered );
 	}
 
+	public function test_format_typed_value_shows_local_and_port_urls(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$urls                     = array( 'http://localhost:3000/docs', 'https://example.com:8443/x', 'http://192.168.1.20/wiki' );
+		[ , $field_id, $row_ids ] = $this->fixture_text_field_with_rows( 'url-local', $urls );
+		update_post_meta( $field_id, 'type', 'url' );
+
+		$rendered = array();
+		foreach ( $row_ids as $row_id ) {
+			$rendered[] = $this->invoke_format_typed_value( $row_id, $field_id, 'url', false );
+		}
+		$this->assertSame( $urls, $rendered );
+	}
+
 	public function test_convert_round_trip_preserves_stored_text(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		[ , $field_id, $row_ids ] = $this->fixture_text_field_with_rows(

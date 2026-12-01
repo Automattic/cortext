@@ -24,6 +24,7 @@ use Cortext\Fields\FieldDefaults;
 use Cortext\Fields\FieldTypeConverter;
 use Cortext\FieldValues\DateTimeValue;
 use Cortext\FieldValues\FieldValueReadQuery;
+use Cortext\FieldValues\TextValue;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
@@ -2077,7 +2078,7 @@ final class RowsController {
 			if ( '' === $value ) {
 				return '';
 			}
-			return false !== wp_http_validate_url( $value ) ? $value : '';
+			return TextValue::is_link( $value ) ? $value : '';
 		}
 
 		if ( 'text' === $field_type ) {

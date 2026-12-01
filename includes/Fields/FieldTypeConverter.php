@@ -16,6 +16,8 @@ namespace Cortext\Fields;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\FieldValues\TextValue;
+
 final class FieldTypeConverter {
 
 	public const STATUS_DISPLAYS = 'displays';
@@ -98,7 +100,7 @@ final class FieldTypeConverter {
 		}
 
 		if ( 'url' === $to ) {
-			return false !== wp_http_validate_url( $text ) ? self::STATUS_DISPLAYS : self::STATUS_HIDDEN;
+			return TextValue::is_link( $text ) ? self::STATUS_DISPLAYS : self::STATUS_HIDDEN;
 		}
 
 		// Text and select targets can show any non-empty value.

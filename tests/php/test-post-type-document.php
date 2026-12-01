@@ -173,6 +173,21 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertSame( 'cortext_field_not_in_collection', $result->get_error_code() );
 	}
 
+	public function test_registered_field_meta_keeps_text_and_links_as_typed(): void {
+		$url_field  = $this->create_field( 'url' );
+		$text_field = $this->create_field( 'text' );
+		$row_id     = $this->create_document();
+		( new Document() )->register_field_meta();
+
+		$url  = 'https://es.wikipedia.org/wiki/Espa%C3%B1a?q=a%20b';
+		$text = "Temp < 5 y 50%de descuento\n";
+		update_post_meta( $row_id, 'field-' . $url_field, $url );
+		update_post_meta( $row_id, 'field-' . $text_field, $text );
+
+		$this->assertSame( $url, get_post_meta( $row_id, 'field-' . $url_field, true ) );
+		$this->assertSame( 'Temp < 5 y 50%de descuento', get_post_meta( $row_id, 'field-' . $text_field, true ) );
+	}
+
 	public function test_register_collection_meta_registers_cortext_fields(): void {
 		( new Document() )->register_collection_meta();
 
