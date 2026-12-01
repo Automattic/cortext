@@ -10,6 +10,10 @@ import { notifyDocumentArchiveChanged } from '../hooks/documentArchiveInvalidati
 import { notifyDocumentTrashChanged } from '../hooks/documentTrashInvalidation';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
 import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
+import {
+	DOCUMENT_CREATED_EVENT,
+	notifyProductEvent,
+} from '../hooks/productEvents';
 import { cascadeFavorites } from './favorites';
 import { afterDocumentTrash, applyInvalidationPack } from './invalidation';
 import { duplicateDocumentRecord } from './mutations';
@@ -339,6 +343,7 @@ export async function createDocument( input, ctx ) {
 		notifySidebarTreeChanged( {
 			parentId: Number( created.parent ?? payload.parent ?? 0 ),
 		} );
+		notifyProductEvent( DOCUMENT_CREATED_EVENT );
 	}
 	return created;
 }

@@ -1,0 +1,148 @@
+// The tour sits over the whole shell but lets every click through: only the
+// step card takes pointer events.
+.cortext-tour {
+	position: fixed;
+	inset: 0;
+	z-index: 100000;
+	pointer-events: none;
+
+	--cortext-tour-dim: rgba(0, 0, 0, 0.45);
+}
+
+.cortext-tour__dim {
+	position: fixed;
+	inset: 0;
+	background: var(--cortext-tour-dim);
+	animation: cortext-tour-fade 0.2s ease-out;
+}
+
+// The lit area is a hole: its shadow is what darkens everything else.
+.cortext-tour__spotlight {
+	position: fixed;
+	border-radius: 6px;
+	box-shadow: 0 0 0 100vmax var(--cortext-tour-dim);
+	animation: cortext-tour-fade 0.2s ease-out;
+}
+
+.cortext-tour__centered {
+	position: fixed;
+	top: 50%;
+	left: 50%;
+	transform: translate(-50%, -50%);
+	pointer-events: auto;
+	background: var(--cortext-shell-surface);
+	border: 1px solid var(--cortext-chrome-border);
+	border-radius: 8px;
+	box-shadow: 0 8px 32px var(--cortext-shadow-color);
+	outline: none;
+	animation: cortext-tour-fade 0.2s ease-out;
+}
+
+.cortext-tour__popover {
+	pointer-events: auto;
+
+	.components-popover__content {
+		background: var(--cortext-shell-surface);
+		border-radius: 8px;
+		box-shadow: 0 8px 32px var(--cortext-shadow-color);
+		outline: 1px solid var(--cortext-chrome-border);
+	}
+
+	// Core paints a white patch where the arrow meets the content.
+	.components-popover__arrow::before {
+		background-color: var(--cortext-shell-surface);
+	}
+
+	.components-popover__triangle-bg {
+		fill: var(--cortext-shell-surface);
+	}
+
+	.components-popover__triangle-border {
+		stroke: var(--cortext-chrome-border);
+	}
+}
+
+.cortext-tour__card {
+	box-sizing: border-box;
+	width: min(340px, calc(100vw - 32px));
+	padding: 16px;
+	color: var(--cortext-text);
+	font-size: 13px;
+	line-height: 1.5;
+
+	.cortext-tour__centered & {
+		width: min(400px, calc(100vw - 32px));
+	}
+}
+
+.cortext-tour__header {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.cortext-tour__close.components-button {
+	flex-shrink: 0;
+	color: var(--cortext-text);
+}
+
+.cortext-tour__title {
+	margin: 0;
+	color: var(--cortext-text-strong);
+	font-size: 15px;
+	font-weight: 600;
+	line-height: 1.4;
+}
+
+.cortext-tour__body,
+.cortext-tour__link {
+	margin: 8px 0 0;
+}
+
+.cortext-tour__actions {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin-top: 16px;
+}
+
+.cortext-tour__nav {
+	display: flex;
+	gap: 8px;
+}
+
+.cortext-tour__skip.components-button {
+	flex-shrink: 0;
+	color: var(--cortext-text-muted);
+	white-space: nowrap;
+	text-decoration: none;
+
+	&:hover {
+		color: var(--cortext-text);
+		text-decoration: underline;
+	}
+}
+
+// The sidebar hides section actions until hover; keep the one being pointed
+// at on screen.
+.cortext-sidebar__section-action.components-button[data-cortext-tour-target] {
+	opacity: 1;
+}
+
+@keyframes cortext-tour-fade {
+
+	from {
+		opacity: 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+	.cortext-tour__dim,
+	.cortext-tour__spotlight,
+	.cortext-tour__centered {
+		animation: none;
+	}
+}

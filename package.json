@@ -62,6 +62,7 @@
 		"@emotion/cache": "^11.14.0",
 		"@emotion/react": "^11.14.0",
 		"@tanstack/react-router": "^1.170.46",
+		"@wordpress/a11y": "^4.53.0",
 		"@wordpress/api-fetch": "^7.53.0",
 		"@wordpress/base-styles": "^12.1.0",
 		"@wordpress/block-editor": "^16.2.0",

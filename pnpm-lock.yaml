@@ -43,6 +43,9 @@ importers:
       '@tanstack/react-router':
         specifier: ^1.170.46
         version: 1.170.46(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@wordpress/a11y':
+        specifier: ^4.53.0
+        version: 4.53.0
       '@wordpress/api-fetch':
         specifier: ^7.53.0
         version: 7.53.0
@@ -3062,7 +3065,7 @@ packages:
     engines: {node: 18 >=18.20 || 20 || >=22}
 
   '@wordpress/a11y@4.53.0':
-    resolution: {integrity: sha512-m6/45U8Fhr2LyQiBinHDBEF/iFnMSbSh3vdjb4GPjIjujvomktUKknjedoUWEvJFRsR6UVjIrnRIGcZAznjUhg==, tarball: https://registry.npmjs.org/@wordpress/a11y/-/a11y-4.53.0.tgz}
+    resolution: {integrity: sha512-m6/45U8Fhr2LyQiBinHDBEF/iFnMSbSh3vdjb4GPjIjujvomktUKknjedoUWEvJFRsR6UVjIrnRIGcZAznjUhg==}
     engines: {node: '>=18.12.0', npm: '>=8.19.2'}
 
   '@wordpress/admin-ui@2.8.0':
@@ -3228,7 +3231,7 @@ packages:
     engines: {node: '>=18.12.0'}
 
   '@wordpress/dom-ready@4.53.0':
-    resolution: {integrity: sha512-VsTqZZ3XTHDG7K+vbleB/aV2KiRmpBLpOrcs9UplS/q0v2LLBc5aCb1UyGeXLynzlIDszYwJFpBVAQIBFRu44A==, tarball: https://registry.npmjs.org/@wordpress/dom-ready/-/dom-ready-4.53.0.tgz}
+    resolution: {integrity: sha512-VsTqZZ3XTHDG7K+vbleB/aV2KiRmpBLpOrcs9UplS/q0v2LLBc5aCb1UyGeXLynzlIDszYwJFpBVAQIBFRu44A==}
     engines: {node: '>=18.12.0', npm: '>=8.19.2'}
 
   '@wordpress/dom@4.53.0':
@@ -12399,7 +12402,7 @@ snapshots:
   '@wordpress/a11y@4.53.0':
     dependencies:
       '@wordpress/dom-ready': 4.53.0
-      '@wordpress/i18n': 6.26.0
+      '@wordpress/i18n': 6.30.0
 
   '@wordpress/admin-ui@2.8.0(@date-fns/tz@1.5.0)(@emotion/is-prop-valid@1.4.0)(postcss@8.5.26)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(stylelint@16.26.1(typescript@6.0.3))':
     dependencies:

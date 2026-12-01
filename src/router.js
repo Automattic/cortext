@@ -12,7 +12,6 @@ import { SlotFillProvider } from '@wordpress/components';
 import Sidebar from './components/Sidebar';
 import EntityRoute from './router/EntityRoute';
 import CommandPalette from './components/CommandPalette';
-import BetaNoticeModal from './components/BetaNoticeModal';
 import { DocumentPeekProvider } from './components/DocumentPeekProvider';
 import DocumentPeekHost from './components/DocumentPeekHost';
 import { DocumentPeekLayer } from './components/DocumentPeekLayer';
@@ -20,10 +19,11 @@ import { SurfaceFocusProvider } from './components/SurfaceFocusContext';
 import { ActiveEditorProvider } from './components/ActiveEditorContext';
 import useSidebarLayout from './hooks/useSidebarLayout';
 import isEditableTarget from './hooks/isEditableTarget';
-import useBetaNotice from './hooks/useBetaNotice';
 import { FavoritesProvider } from './hooks/useFavorites';
 import { RecentsProvider } from './hooks/useRecents';
 import { WorkspaceHomeProvider } from './hooks/useWorkspaceHome';
+import Tour from './tour/Tour';
+import { TourProvider } from './tour/TourContext';
 import { unlock } from './lock-unlock';
 
 const {
@@ -39,7 +39,6 @@ const {
 // inside the editor iframe.
 function RootLayout() {
 	const { collapsed, width, toggleCollapsed, setWidth } = useSidebarLayout();
-	const betaNotice = useBetaNotice();
 	const canvasRef = useRef( null );
 
 	useEffect( () => {
@@ -86,14 +85,12 @@ function RootLayout() {
 										</main>
 										<DocumentPeekLayer />
 									</div>
-									<CommandPalette canvasRef={ canvasRef } />
-									{ betaNotice.isOpen && (
-										<BetaNoticeModal
-											onAcknowledge={
-												betaNotice.acknowledge
-											}
+									<TourProvider>
+										<CommandPalette
+											canvasRef={ canvasRef }
 										/>
-									) }
+										<Tour />
+									</TourProvider>
 								</DocumentPeekProvider>
 							</ActiveEditorProvider>
 						</RecentsProvider>

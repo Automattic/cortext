@@ -103,9 +103,6 @@ test.describe( 'Traits view', () => {
 			( await createRow( requestUtils, authors.id ) ).id
 		);
 
-		await page.addInitScript( () =>
-			window.localStorage.setItem( 'cortext.betaNoticeSeen', 'true' )
-		);
 		await admin.visitAdminPage( 'admin.php', 'page=cortext' );
 
 		await page
