@@ -471,11 +471,6 @@ final class SeedDummyCollections {
 				'Simon and Schuster',
 				'Spiegel and Grau',
 			),
-			// Compact mode favors classics whose covers exist on Wikimedia
-			// Commons (most modern covers are fair-use only and don't), so
-			// reseeded rows get real images instead of falling back to picsum.
-			// Discworld titles are included by request even though their
-			// covers aren't on Commons; they fall back to picsum.
 			'books'      => array(
 				'Mrs Dalloway',
 				'The Trial',
@@ -491,12 +486,6 @@ final class SeedDummyCollections {
 				'The Beautiful Ones',
 				'Miles: The Autobiography',
 			),
-			// Compact mode favors musicians and albums whose covers/portraits
-			// exist on Wikimedia Commons (most modern album art is fair-use
-			// only and doesn't), so reseeded rows get real images instead of
-			// falling back to picsum. Fall Out Boy and Los Ángeles Azules are
-			// included by request: their portraits work, but their album
-			// covers fall back to picsum.
 			'musicians'  => array(
 				'The Beatles',
 				'Pink Floyd',
@@ -3286,17 +3275,16 @@ final class SeedDummyCollections {
 				),
 				'entries' => array(
 					array(
-						'title'         => 'Prepare public beta workspace',
-						'legacy_titles' => array( 'Seed knowledge workspace' ),
-						'Status'        => 'In progress',
-						'Priority'      => 'Urgent',
-						'Kickoff'       => '2026-06-02',
-						'Due'           => '2026-06-17',
-						'Tags'          => array( 'dev-env', 'data', 'documentation' ),
-						'Progress'      => 70,
-						'Blocked?'      => false,
-						'Project URL'   => 'https://example.com/projects/public-beta-workspace',
-						'Notes'         => 'Make a fresh Cortext workspace feel clear from the first page.',
+						'title'       => 'Prepare public beta workspace',
+						'Status'      => 'In progress',
+						'Priority'    => 'Urgent',
+						'Kickoff'     => '2026-06-02',
+						'Due'         => '2026-06-17',
+						'Tags'        => array( 'dev-env', 'data', 'documentation' ),
+						'Progress'    => 70,
+						'Blocked?'    => false,
+						'Project URL' => 'https://example.com/projects/public-beta-workspace',
+						'Notes'       => 'Make a fresh Cortext workspace feel clear from the first page.',
 					),
 					array(
 						'title'       => 'Relation field polish',
@@ -3401,7 +3389,6 @@ final class SeedDummyCollections {
 					'Type'     => $this->select_field(
 						array(
 							'Feature'  => 'blue',
-							'Bug'      => 'red',
 							'Chore'    => 'gray',
 							'Docs'     => 'yellow',
 							'Research' => 'purple',
@@ -3426,82 +3413,76 @@ final class SeedDummyCollections {
 				),
 				'entries' => array(
 					array(
-						'title'         => 'Connect catalog records',
-						'legacy_titles' => array( 'Connect sample records', 'Replace flat seed tables with connected data' ),
-						'Status'        => 'Doing',
-						'Type'          => 'Feature',
-						'Effort'        => 8,
-						'Due'           => '2026-06-07',
-						'Reminder'      => '2026-06-06T10:00:00',
-						'Tags'          => array( 'content', 'api' ),
-						'Done?'         => false,
-						'URL'           => 'https://example.com/tasks/connect-catalog-records',
-						'Notes'         => 'Keep books, albums, projects, and people linked in a way someone can follow.',
+						'title'    => 'Connect catalog records',
+						'Status'   => 'Doing',
+						'Type'     => 'Feature',
+						'Effort'   => 8,
+						'Due'      => '2026-06-07',
+						'Reminder' => '2026-06-06T10:00:00',
+						'Tags'     => array( 'content', 'api' ),
+						'Done?'    => false,
+						'URL'      => 'https://example.com/tasks/connect-catalog-records',
+						'Notes'    => 'Keep books, albums, projects, and people linked in a way someone can follow.',
 					),
 					array(
-						'title'         => 'Check collection icons in the sidebar',
-						'legacy_titles' => array( 'Add collection icons to sidebar rows' ),
-						'Status'        => 'Review',
-						'Type'          => 'Feature',
-						'Effort'        => 3,
-						'Due'           => '2026-06-08',
-						'Reminder'      => '2026-06-07T15:00:00',
-						'Tags'          => array( 'ui' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'Collection icons should sit comfortably next to page icons.',
+						'title'    => 'Check collection icons in the sidebar',
+						'Status'   => 'Review',
+						'Type'     => 'Feature',
+						'Effort'   => 3,
+						'Due'      => '2026-06-08',
+						'Reminder' => '2026-06-07T15:00:00',
+						'Tags'     => array( 'ui' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'Collection icons should sit comfortably next to page icons.',
 					),
 					array(
-						'title'         => 'Review author rollups',
-						'legacy_titles' => array( 'Seed author rollups from related books' ),
-						'Status'        => 'Doing',
-						'Type'          => 'Feature',
-						'Effort'        => 5,
-						'Due'           => '2026-06-09',
-						'Reminder'      => '',
-						'Tags'          => array( 'api', 'testing' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'Book count, latest book, genres, and average rating should agree with the linked rows.',
+						'title'    => 'Review author rollups',
+						'Status'   => 'Doing',
+						'Type'     => 'Feature',
+						'Effort'   => 5,
+						'Due'      => '2026-06-09',
+						'Reminder' => '',
+						'Tags'     => array( 'api', 'testing' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'Book count, latest book, genres, and average rating should agree with the linked rows.',
 					),
 					array(
-						'title'         => 'Review album rollups',
-						'legacy_titles' => array( 'Create album track rollups' ),
-						'Status'        => 'Todo',
-						'Type'          => 'Feature',
-						'Effort'        => 5,
-						'Due'           => '2026-06-10',
-						'Reminder'      => '',
-						'Tags'          => array( 'api', 'content' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'Track count, runtime, and mood rollups make nested relations easy to inspect.',
+						'title'    => 'Review album rollups',
+						'Status'   => 'Todo',
+						'Type'     => 'Feature',
+						'Effort'   => 5,
+						'Due'      => '2026-06-10',
+						'Reminder' => '',
+						'Tags'     => array( 'api', 'content' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'Track count, runtime, and mood rollups make nested relations easy to inspect.',
 					),
 					array(
-						'title'         => 'Refresh welcome page copy',
-						'legacy_titles' => array( 'Rewrite workspace landing page content' ),
-						'Status'        => 'Doing',
-						'Type'          => 'Docs',
-						'Effort'        => 4,
-						'Due'           => '2026-06-11',
-						'Reminder'      => '2026-06-10T09:30:00',
-						'Tags'          => array( 'content', 'ui' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'The first page should sound like a useful welcome, not a release note.',
+						'title'    => 'Refresh welcome page copy',
+						'Status'   => 'Doing',
+						'Type'     => 'Docs',
+						'Effort'   => 4,
+						'Due'      => '2026-06-11',
+						'Reminder' => '2026-06-10T09:30:00',
+						'Tags'     => array( 'content', 'ui' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'The first page should sound like a useful welcome, not a release note.',
 					),
 					array(
-						'title'         => 'Add guide pages to the tour',
-						'legacy_titles' => array( 'Add guide page examples', 'Add richer research page blocks' ),
-						'Status'        => 'Todo',
-						'Type'          => 'Docs',
-						'Effort'        => 3,
-						'Due'           => '2026-06-12',
-						'Reminder'      => '',
-						'Tags'          => array( 'content' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'Add a few normal paragraphs around collection views so the pages feel written, not assembled.',
+						'title'    => 'Add guide pages to the tour',
+						'Status'   => 'Todo',
+						'Type'     => 'Docs',
+						'Effort'   => 3,
+						'Due'      => '2026-06-12',
+						'Reminder' => '',
+						'Tags'     => array( 'content' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'Add a few normal paragraphs around collection views so the pages feel written, not assembled.',
 					),
 					array(
 						'title'    => 'Check relation picker with dozens of rows',
@@ -3516,147 +3497,134 @@ final class SeedDummyCollections {
 						'Notes'    => 'Use books, albums, and tasks to test search behavior.',
 					),
 					array(
-						'title'         => 'Review option colors',
-						'legacy_titles' => array( 'Check option colors in sample data', 'Normalize seed option colors to palette names' ),
-						'Status'        => 'Review',
-						'Type'          => 'Chore',
-						'Effort'        => 2,
-						'Due'           => '2026-06-09',
-						'Reminder'      => '',
-						'Tags'          => array( 'cleanup' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'New rows should use the same named palette colors.',
+						'title'    => 'Review option colors',
+						'Status'   => 'Review',
+						'Type'     => 'Chore',
+						'Effort'   => 2,
+						'Due'      => '2026-06-09',
+						'Reminder' => '',
+						'Tags'     => array( 'cleanup' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'New rows should use the same named palette colors.',
 					),
 					array(
-						'title'         => 'Review ownership relations',
-						'legacy_titles' => array( 'Add people ownership relation' ),
-						'Status'        => 'Todo',
-						'Type'          => 'Feature',
-						'Effort'        => 3,
-						'Due'           => '2026-06-14',
-						'Reminder'      => '',
-						'Tags'          => array( 'api' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'Projects should point to owners, and tasks should point to assignees.',
+						'title'    => 'Review ownership relations',
+						'Status'   => 'Todo',
+						'Type'     => 'Feature',
+						'Effort'   => 3,
+						'Due'      => '2026-06-14',
+						'Reminder' => '',
+						'Tags'     => array( 'api' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'Projects should point to owners, and tasks should point to assignees.',
 					),
 					array(
-						'title'         => 'Review task relation examples',
-						'legacy_titles' => array( 'Backfill task relation examples' ),
-						'Status'        => 'Todo',
-						'Type'          => 'Chore',
-						'Effort'        => 4,
-						'Due'           => '2026-06-15',
-						'Reminder'      => '',
-						'Tags'          => array( 'content' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'Spread tasks across projects and people without making the table noisy.',
+						'title'    => 'Review task relation examples',
+						'Status'   => 'Todo',
+						'Type'     => 'Chore',
+						'Effort'   => 4,
+						'Due'      => '2026-06-15',
+						'Reminder' => '',
+						'Tags'     => array( 'content' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'Spread tasks across projects and people without making the table noisy.',
 					),
 					array(
-						'title'         => 'Refresh guide pages after edits',
-						'legacy_titles' => array( 'Check sample pages after a rerun', 'Verify seeded pages update on rerun' ),
-						'Status'        => 'Todo',
-						'Type'          => 'Bug',
-						'Effort'        => 2,
-						'Due'           => '2026-06-16',
-						'Reminder'      => '',
-						'Tags'          => array( 'testing' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'Guide pages should pick up the latest copy when the workspace is refreshed.',
+						'title'    => 'Refresh guide pages after edits',
+						'Status'   => 'Todo',
+						'Effort'   => 2,
+						'Due'      => '2026-06-16',
+						'Reminder' => '',
+						'Tags'     => array( 'testing' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'Guide pages should pick up the latest copy when the workspace is refreshed.',
 					),
 					array(
-						'title'         => 'Explain fresh workspace setup',
-						'legacy_titles' => array( 'Document sample reset behavior', 'Document reset command behavior' ),
-						'Status'        => 'Done',
-						'Type'          => 'Docs',
-						'Effort'        => 1,
-						'Due'           => '2026-06-01',
-						'Reminder'      => '',
-						'Tags'          => array( 'content' ),
-						'Done?'         => true,
-						'URL'           => '',
-						'Notes'         => 'Keep the reset path easy to find for anyone who wants to start over.',
+						'title'    => 'Explain fresh workspace setup',
+						'Status'   => 'Done',
+						'Type'     => 'Docs',
+						'Effort'   => 1,
+						'Due'      => '2026-06-01',
+						'Reminder' => '',
+						'Tags'     => array( 'content' ),
+						'Done?'    => true,
+						'URL'      => '',
+						'Notes'    => 'Keep the reset path easy to find for anyone who wants to start over.',
 					),
 					array(
-						'title'         => 'Check relation fields in row detail',
-						'legacy_titles' => array( 'Audit row detail read-only relation fields' ),
-						'Status'        => 'Blocked',
-						'Type'          => 'Research',
-						'Effort'        => 5,
-						'Due'           => '2026-06-21',
-						'Reminder'      => '',
-						'Tags'          => array( 'blocked', 'api' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'Relation fields should read clearly when a row opens as a page.',
+						'title'    => 'Check relation fields in row detail',
+						'Status'   => 'Blocked',
+						'Type'     => 'Research',
+						'Effort'   => 5,
+						'Due'      => '2026-06-21',
+						'Reminder' => '',
+						'Tags'     => array( 'blocked', 'api' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'Relation fields should read clearly when a row opens as a page.',
 					),
 					array(
-						'title'         => 'Review sidebar icon spacing',
-						'legacy_titles' => array( 'Tune sidebar icon spacing' ),
-						'Status'        => 'Review',
-						'Type'          => 'Bug',
-						'Effort'        => 2,
-						'Due'           => '2026-06-09',
-						'Reminder'      => '',
-						'Tags'          => array( 'ui' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'Collection title buttons need stable text truncation.',
+						'title'    => 'Review sidebar icon spacing',
+						'Status'   => 'Review',
+						'Effort'   => 2,
+						'Due'      => '2026-06-09',
+						'Reminder' => '',
+						'Tags'     => array( 'ui' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'Collection title buttons need stable text truncation.',
 					),
 					array(
-						'title'         => 'Review publisher catalog examples',
-						'legacy_titles' => array( 'Create publisher catalog examples' ),
-						'Status'        => 'Todo',
-						'Type'          => 'Feature',
-						'Effort'        => 4,
-						'Due'           => '2026-06-18',
-						'Reminder'      => '',
-						'Tags'          => array( 'content', 'api' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'Books should point to publishers, and publishers should roll up counts.',
+						'title'    => 'Review publisher catalog examples',
+						'Status'   => 'Todo',
+						'Type'     => 'Feature',
+						'Effort'   => 4,
+						'Due'      => '2026-06-18',
+						'Reminder' => '',
+						'Tags'     => array( 'content', 'api' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'Books should point to publishers, and publishers should roll up counts.',
 					),
 					array(
-						'title'         => 'Review label catalog examples',
-						'legacy_titles' => array( 'Create label catalog examples' ),
-						'Status'        => 'Todo',
-						'Type'          => 'Feature',
-						'Effort'        => 4,
-						'Due'           => '2026-06-19',
-						'Reminder'      => '',
-						'Tags'          => array( 'content', 'api' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'Albums should point to labels, and labels should roll up releases.',
+						'title'    => 'Review label catalog examples',
+						'Status'   => 'Todo',
+						'Type'     => 'Feature',
+						'Effort'   => 4,
+						'Due'      => '2026-06-19',
+						'Reminder' => '',
+						'Tags'     => array( 'content', 'api' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'Albums should point to labels, and labels should roll up releases.',
 					),
 					array(
-						'title'         => 'Check table horizontal scroll',
-						'legacy_titles' => array( 'Stress test table horizontal scroll' ),
-						'Status'        => 'Todo',
-						'Type'          => 'Research',
-						'Effort'        => 3,
-						'Due'           => '2026-06-22',
-						'Reminder'      => '',
-						'Tags'          => array( 'testing', 'ui' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'Larger field sets should make scroll behavior visible.',
+						'title'    => 'Check table horizontal scroll',
+						'Status'   => 'Todo',
+						'Type'     => 'Research',
+						'Effort'   => 3,
+						'Due'      => '2026-06-22',
+						'Reminder' => '',
+						'Tags'     => array( 'testing', 'ui' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'Larger field sets should make scroll behavior visible.',
 					),
 					array(
-						'title'         => 'Review task footer calculations',
-						'legacy_titles' => array( 'Add task footer calculation examples' ),
-						'Status'        => 'Todo',
-						'Type'          => 'Feature',
-						'Effort'        => 2,
-						'Due'           => '2026-06-22',
-						'Reminder'      => '',
-						'Tags'          => array( 'ui', 'testing' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'Effort and status fields are good calculation candidates.',
+						'title'    => 'Review task footer calculations',
+						'Status'   => 'Todo',
+						'Type'     => 'Feature',
+						'Effort'   => 2,
+						'Due'      => '2026-06-22',
+						'Reminder' => '',
+						'Tags'     => array( 'ui', 'testing' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'Effort and status fields are good calculation candidates.',
 					),
 					array(
 						'title'    => 'Review collection creation defaults',
@@ -3683,17 +3651,16 @@ final class SeedDummyCollections {
 						'Notes'    => 'Side, modal, and full-page modes need predictable transitions.',
 					),
 					array(
-						'title'         => 'Draft import notes',
-						'legacy_titles' => array( 'Add import fixture notes' ),
-						'Status'        => 'Todo',
-						'Type'          => 'Docs',
-						'Effort'        => 3,
-						'Due'           => '2026-06-26',
-						'Reminder'      => '',
-						'Tags'          => array( 'content' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'Describe how related records should arrive during an import.',
+						'title'    => 'Draft import notes',
+						'Status'   => 'Todo',
+						'Type'     => 'Docs',
+						'Effort'   => 3,
+						'Due'      => '2026-06-26',
+						'Reminder' => '',
+						'Tags'     => array( 'content' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'Describe how related records should arrive during an import.',
 					),
 					array(
 						'title'    => 'Profile rollup formatting',
@@ -3708,35 +3675,31 @@ final class SeedDummyCollections {
 						'Notes'    => 'Large workspaces make rollup timing easier to spot.',
 					),
 					array(
-						'title'         => 'Review empty date displays',
-						'legacy_titles' => array( 'Polish empty date displays' ),
-						'Status'        => 'Todo',
-						'Type'          => 'Bug',
-						'Effort'        => 2,
-						'Due'           => '2026-06-20',
-						'Reminder'      => '',
-						'Tags'          => array( 'ui' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'Backlog projects intentionally keep blank dates.',
+						'title'    => 'Review empty date displays',
+						'Status'   => 'Todo',
+						'Effort'   => 2,
+						'Due'      => '2026-06-20',
+						'Reminder' => '',
+						'Tags'     => array( 'ui' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'Backlog projects intentionally keep blank dates.',
 					),
 					array(
-						'title'         => 'Write quick tour checklist',
-						'legacy_titles' => array( 'Write manual checks page', 'Write manual QA checklist page' ),
-						'Status'        => 'Todo',
-						'Type'          => 'Docs',
-						'Effort'        => 3,
-						'Due'           => '2026-06-23',
-						'Reminder'      => '',
-						'Tags'          => array( 'content', 'testing' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'Keep the tour short enough for someone to finish in a few minutes.',
+						'title'    => 'Write quick tour checklist',
+						'Status'   => 'Todo',
+						'Type'     => 'Docs',
+						'Effort'   => 3,
+						'Due'      => '2026-06-23',
+						'Reminder' => '',
+						'Tags'     => array( 'content', 'testing' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'Keep the tour short enough for someone to finish in a few minutes.',
 					),
 					array(
 						'title'    => 'Check collection home preference with icons',
 						'Status'   => 'Todo',
-						'Type'     => 'Bug',
 						'Effort'   => 2,
 						'Due'      => '2026-06-24',
 						'Reminder' => '',
@@ -3746,30 +3709,28 @@ final class SeedDummyCollections {
 						'Notes'    => 'Collections can be homes too.',
 					),
 					array(
-						'title'         => 'Retire outdated content references',
-						'legacy_titles' => array( 'Remove outdated sample references', 'Clean up old paintings seed references' ),
-						'Status'        => 'Todo',
-						'Type'          => 'Chore',
-						'Effort'        => 2,
-						'Due'           => '2026-06-24',
-						'Reminder'      => '',
-						'Tags'          => array( 'cleanup' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'Old collection names should not leak into a fresh workspace.',
+						'title'    => 'Retire outdated content references',
+						'Status'   => 'Todo',
+						'Type'     => 'Chore',
+						'Effort'   => 2,
+						'Due'      => '2026-06-24',
+						'Reminder' => '',
+						'Tags'     => array( 'cleanup' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'Old collection names should not leak into a fresh workspace.',
 					),
 					array(
-						'title'         => 'Plan saved view examples',
-						'legacy_titles' => array( 'Add saved view fixture once model exists' ),
-						'Status'        => 'Blocked',
-						'Type'          => 'Feature',
-						'Effort'        => 5,
-						'Due'           => '2026-07-06',
-						'Reminder'      => '',
-						'Tags'          => array( 'blocked', 'api' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'Waiting for the named-view storage shape.',
+						'title'    => 'Plan saved view examples',
+						'Status'   => 'Blocked',
+						'Type'     => 'Feature',
+						'Effort'   => 5,
+						'Due'      => '2026-07-06',
+						'Reminder' => '',
+						'Tags'     => array( 'blocked', 'api' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'Waiting for the named-view storage shape.',
 					),
 					array(
 						'title'    => 'Review mobile table density',
@@ -3784,30 +3745,27 @@ final class SeedDummyCollections {
 						'Notes'    => 'Dense rows make cramped mobile states easier to see.',
 					),
 					array(
-						'title'         => 'Review cover image fallbacks',
-						'legacy_titles' => array( 'Add cover image fallback tests' ),
-						'Status'        => 'Todo',
-						'Type'          => 'Bug',
-						'Effort'        => 2,
-						'Due'           => '2026-07-01',
-						'Reminder'      => '',
-						'Tags'          => array( 'testing' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'Bundled cover assets should load without a network lookup.',
+						'title'    => 'Review cover image fallbacks',
+						'Status'   => 'Todo',
+						'Effort'   => 2,
+						'Due'      => '2026-07-01',
+						'Reminder' => '',
+						'Tags'     => array( 'testing' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'Bundled cover assets should load without a network lookup.',
 					),
 					array(
-						'title'         => 'Draft relation-chip tour',
-						'legacy_titles' => array( 'Prepare demo script for relation chips' ),
-						'Status'        => 'Todo',
-						'Type'          => 'Docs',
-						'Effort'        => 2,
-						'Due'           => '2026-07-02',
-						'Reminder'      => '',
-						'Tags'          => array( 'content' ),
-						'Done?'         => false,
-						'URL'           => '',
-						'Notes'         => 'Use books, albums, and tasks to show three different relation patterns.',
+						'title'    => 'Draft relation-chip tour',
+						'Status'   => 'Todo',
+						'Type'     => 'Docs',
+						'Effort'   => 2,
+						'Due'      => '2026-07-02',
+						'Reminder' => '',
+						'Tags'     => array( 'content' ),
+						'Done?'    => false,
+						'URL'      => '',
+						'Notes'    => 'Use books, albums, and tasks to show three different relation patterns.',
 					),
 				),
 			),
@@ -4031,7 +3989,6 @@ final class SeedDummyCollections {
 		$tree   = array(
 			array(
 				'title'          => 'Welcome to Cortext',
-				'legacy_titles'  => array( 'Workspace' ),
 				'workspace_home' => true,
 				'icon'           => '🏠',
 				'cover'          => $banner,
@@ -4052,10 +4009,9 @@ final class SeedDummyCollections {
 				),
 				'children'       => array(
 					array(
-						'title'         => 'Getting started',
-						'legacy_titles' => array( 'How to use this seed' ),
-						'icon'          => '🧭',
-						'content'       => $this->page_content(
+						'title'    => 'Getting started',
+						'icon'     => '🧭',
+						'content'  => $this->page_content(
 							array(
 								$this->paragraph( 'Start here if you have a few minutes. The tour walks through the bits that make Cortext different: embedded tables, linked rows, row pages, and rollups.' ),
 								$this->heading( 'Tour', 2 ),
@@ -4072,12 +4028,11 @@ final class SeedDummyCollections {
 								$this->data_view_block( $collection_ids['projects'] ?? 0 ),
 							)
 						),
-						'children'      => array(
+						'children' => array(
 							array(
-								'title'         => 'Modeling guide',
-								'legacy_titles' => array( 'Modeling notes' ),
-								'icon'          => '📐',
-								'content'       => $this->page_content(
+								'title'    => 'Modeling guide',
+								'icon'     => '📐',
+								'content'  => $this->page_content(
 									array(
 										$this->paragraph( 'The model is intentionally plain: make collections for things you would open, link records when one thing really belongs to another, and let rollups do the counting.' ),
 										$this->heading( 'How to read this', 2 ),
@@ -4091,12 +4046,11 @@ final class SeedDummyCollections {
 										),
 									)
 								),
-								'children'      => array(
+								'children' => array(
 									array(
-										'title'         => 'Relation examples',
-										'legacy_titles' => array( 'Relation shapes' ),
-										'icon'          => '🔗',
-										'content'       => $this->page_content(
+										'title'   => 'Relation examples',
+										'icon'    => '🔗',
+										'content' => $this->page_content(
 											array(
 												$this->paragraph( 'Most examples keep the edited side single-value and the reverse side multi-value. A book has one author; an author can have many books. Tables stay readable, and the reverse lookup still does useful work.' ),
 												$this->data_view_block( $collection_ids['books'] ?? 0 ),
@@ -4104,14 +4058,13 @@ final class SeedDummyCollections {
 										),
 									),
 									array(
-										'title'         => 'Rollup examples',
-										'legacy_titles' => array( 'Rollup shapes' ),
-										'icon'          => array(
+										'title'   => 'Rollup examples',
+										'icon'    => array(
 											'type'  => 'wp',
 											'name'  => 'chartBar',
 											'color' => 'purple',
 										),
-										'content'       => $this->page_content(
+										'content' => $this->page_content(
 											array(
 												$this->paragraph( 'Start here for rollups: counts, sums, unique option values, latest dates, and date ranges.' ),
 												$this->data_view_block( $collection_ids['authors'] ?? 0 ),
@@ -4121,14 +4074,13 @@ final class SeedDummyCollections {
 								),
 							),
 							array(
-								'title'         => 'Try these interactions',
-								'legacy_titles' => array( 'Manual checks', 'QA checklist' ),
-								'icon'          => array(
+								'title'   => 'Try these interactions',
+								'icon'    => array(
 									'type'  => 'wp',
 									'name'  => 'check',
 									'color' => 'green',
 								),
-								'content'       => $this->page_content(
+								'content' => $this->page_content(
 									array(
 										$this->paragraph( 'A few things are worth trying before you close the workspace.' ),
 										$this->heading( 'Quick pass', 2 ),
@@ -4146,10 +4098,9 @@ final class SeedDummyCollections {
 						),
 					),
 					array(
-						'title'         => 'Team Workspace',
-						'legacy_titles' => array( 'Operations' ),
-						'icon'          => '🎨',
-						'content'       => $this->page_content(
+						'title'    => 'Team Workspace',
+						'icon'     => '🎨',
+						'content'  => $this->page_content(
 							array(
 								$this->paragraph( 'This is a small team space. Projects have owners, tasks have assignees, and each person gathers the work connected to them. Bugs is a kind of Tasks: every bug is also a task, so it shows up in both tables and has the properties of both.' ),
 								$this->heading( 'Work in progress', 2 ),
@@ -4162,12 +4113,11 @@ final class SeedDummyCollections {
 								$this->data_view_block( $collection_ids['recommendations'] ?? 0 ),
 							)
 						),
-						'children'      => array(
+						'children' => array(
 							array(
-								'title'         => 'Public beta plan',
-								'legacy_titles' => array( 'Sprint review' ),
-								'icon'          => '🧩',
-								'content'       => $this->page_content(
+								'title'   => 'Public beta plan',
+								'icon'    => '🧩',
+								'content' => $this->page_content(
 									array(
 										$this->paragraph( 'Use this page like a lightweight project brief. The project view stays next to the notes, so the plan, tasks, and owners are in one place.' ),
 										$this->heading( 'Review points', 2 ),
@@ -4278,26 +4228,11 @@ final class SeedDummyCollections {
 			}
 		}
 
-		$this->trash_obsolete_seed_pages(
-			array(
-				'How to use this seed',
-				'Walkthrough',
-				'Demo script',
-				'About Cortext',
-				'Notes',
-				'Scratch Notes',
-			)
-		);
-
 		return $workspace_page_id;
 	}
 
 	private function seed_page_tree( array $node, int $parent_id ): int {
-		$candidate_titles = array_merge(
-			array( $node['title'] ),
-			$node['legacy_titles'] ?? array()
-		);
-		$page_id          = $this->find_seed_page_tree_candidate( $candidate_titles, $parent_id );
+		$page_id = $this->find_seed_page_tree_candidate( (string) $node['title'], $parent_id );
 
 		// Resolve the icon and cover first so the content can carry their
 		// blocks from the first write.
@@ -4380,77 +4315,45 @@ final class SeedDummyCollections {
 	}
 
 	/**
-	 * Finds a seeded page by its current/legacy title and preferred parent.
+	 * Finds a seeded page by title, preferring one under the intended parent
+	 * so a page that moved in the sample tree is updated in place.
 	 *
-	 * @param string[] $candidate_titles Page titles to match.
-	 * @param int      $parent_id        Intended parent page ID.
+	 * @param string $title     Page title to match.
+	 * @param int    $parent_id Intended parent page ID.
 	 */
-	private function find_seed_page_tree_candidate( array $candidate_titles, int $parent_id ): int {
-		foreach ( $candidate_titles as $candidate_title ) {
-			$ids = get_posts(
-				array(
-					'post_type'   => Document::POST_TYPE,
-					'post_status' => self::SEED_LOOKUP_POST_STATUSES,
-					'post_parent' => $parent_id,
-					'title'       => (string) $candidate_title,
-					'numberposts' => 1,
-					'fields'      => 'ids',
-				)
-			);
-			if ( $ids ) {
-				return (int) $ids[0];
-			}
+	private function find_seed_page_tree_candidate( string $title, int $parent_id ): int {
+		$ids = get_posts(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => self::SEED_LOOKUP_POST_STATUSES,
+				'post_parent' => $parent_id,
+				'title'       => $title,
+				'numberposts' => 1,
+				'fields'      => 'ids',
+			)
+		);
+		if ( $ids ) {
+			return (int) $ids[0];
 		}
 
-		foreach ( $candidate_titles as $candidate_title ) {
-			$ids = get_posts(
-				array(
-					'post_type'   => Document::POST_TYPE,
-					'post_status' => self::SEED_LOOKUP_POST_STATUSES,
-					'title'       => (string) $candidate_title,
-					'numberposts' => 1,
-					'fields'      => 'ids',
-					// phpcs:ignore WordPress.DB.SlowDBQuery
-					'meta_key'    => '_cortext_seed_content_version',
-				)
-			);
-			foreach ( $ids as $id ) {
-				if ( $this->is_seed_page( (int) $id ) ) {
-					return (int) $id;
-				}
+		$ids = get_posts(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => self::SEED_LOOKUP_POST_STATUSES,
+				'title'       => $title,
+				'numberposts' => 1,
+				'fields'      => 'ids',
+				// phpcs:ignore WordPress.DB.SlowDBQuery
+				'meta_key'    => '_cortext_seed_content_version',
+			)
+		);
+		foreach ( $ids as $id ) {
+			if ( $this->is_seed_page( (int) $id ) ) {
+				return (int) $id;
 			}
 		}
 
 		return 0;
-	}
-
-	/**
-	 * Moves old seeded guide pages out of the active sample tree.
-	 *
-	 * @param string[] $titles Page titles to trash.
-	 */
-	private function trash_obsolete_seed_pages( array $titles ): void {
-		foreach ( $titles as $title ) {
-			$ids = get_posts(
-				array(
-					'post_type'   => Document::POST_TYPE,
-					'post_status' => array( 'draft', 'private', 'publish' ),
-					'title'       => (string) $title,
-					'numberposts' => -1,
-					'fields'      => 'ids',
-					// phpcs:ignore WordPress.DB.SlowDBQuery
-					'meta_key'    => '_cortext_seed_content_version',
-				)
-			);
-			foreach ( $ids as $id ) {
-				$id = (int) $id;
-				if ( ! $this->is_seed_page( $id ) ) {
-					continue;
-				}
-				wp_trash_post( $id );
-				$this->log( "Moved obsolete sample page '{$title}' to trash (ID {$id})." );
-			}
-		}
 	}
 
 	private function is_seed_page( int $page_id ): bool {
@@ -4501,42 +4404,17 @@ final class SeedDummyCollections {
 
 	private function seed_workspace_home( int $user_id, int $page_id ): void {
 		$current = get_user_meta( $user_id, self::WORKSPACE_HOME_META_KEY, true );
-		if ( $this->workspace_home_exists( $current ) ) {
+		if ( $this->preference_target_exists( $current ) ) {
 			$this->log( 'Workspace home already exists. Skipping.' );
 			return;
 		}
-		if ( $page_id <= 0 || ! $this->active_seed_preference_target_exists( "page:{$page_id}" ) ) {
+		if ( ! $this->active_preference_target_exists( $page_id ) ) {
 			return;
 		}
 
-		update_user_meta( $user_id, self::WORKSPACE_HOME_META_KEY, "page:{$page_id}" );
+		update_user_meta( $user_id, self::WORKSPACE_HOME_META_KEY, $page_id );
 		$page_title = get_the_title( $page_id );
 		$this->log( "Set workspace home to page '{$page_title}' (ID {$page_id})." );
-	}
-
-	private function workspace_home_exists( mixed $raw ): bool {
-		$id = $this->stored_preference_target_id( $raw );
-		if ( $id <= 0 ) {
-			return false;
-		}
-
-		$post = get_post( $id );
-		if ( ! $post || 'trash' === $post->post_status ) {
-			return false;
-		}
-
-		if ( is_int( $raw ) || ( is_string( $raw ) && ctype_digit( $raw ) ) ) {
-			return Document::POST_TYPE === $post->post_type;
-		}
-
-		$parts = explode( ':', (string) $raw, 2 );
-		if ( 'page' === $parts[0] ) {
-			return Document::POST_TYPE === $post->post_type && ! Document::is_collection( $id );
-		}
-		if ( 'collection' === $parts[0] ) {
-			return Document::is_collection_post( $post );
-		}
-		return false;
 	}
 
 	/**
@@ -4547,34 +4425,22 @@ final class SeedDummyCollections {
 	 */
 	private function seed_favorites( int $user_id, int $workspace_page_id ): void {
 		$current = get_user_meta( $user_id, self::FAVORITES_META_KEY, true );
-		if ( $this->favorites_exist( $current ) ) {
+		if ( is_array( $current ) && array_filter( $current, array( $this, 'preference_target_exists' ) ) ) {
 			$this->log( 'Favorites already exist. Skipping.' );
 			return;
 		}
 
-		$favorites  = array();
-		$seen       = array();
 		$candidates = array(
-			array( 'page', $workspace_page_id ),
-			array( 'page', $this->find_seeded_page_id( 'Library' ) ),
-			array( 'page', $this->find_seeded_page_id( 'Music Catalog' ) ),
-			array( 'page', $this->find_seeded_page_id( 'Team Workspace' ) ),
+			$workspace_page_id,
+			$this->find_seeded_page_id( 'Library' ),
+			$this->find_seeded_page_id( 'Music Catalog' ),
+			$this->find_seeded_page_id( 'Team Workspace' ),
 		);
-
-		foreach ( $candidates as $candidate ) {
-			$kind = $candidate[0];
-			$id   = (int) $candidate[1];
-			$key  = "{$kind}:{$id}";
-			if ( $id < 1 || isset( $seen[ $key ] ) || ! $this->active_seed_preference_target_exists( $key ) ) {
-				continue;
-			}
-
-			$favorites[]  = $key;
-			$seen[ $key ] = true;
-			if ( 3 === count( $favorites ) ) {
-				break;
-			}
-		}
+		$favorites  = array_slice(
+			array_values( array_unique( array_filter( $candidates, array( $this, 'active_preference_target_exists' ) ) ) ),
+			0,
+			3
+		);
 
 		if ( ! $favorites ) {
 			$this->warning( 'No valid favorites were found to seed.' );
@@ -4586,56 +4452,29 @@ final class SeedDummyCollections {
 	}
 
 	/**
-	 * Returns true when stored favorites still point at valid targets.
+	 * Returns true when a stored home or favorite still points at a document
+	 * outside the trash. Archived targets count, so a value the user saved is
+	 * kept.
 	 *
-	 * @param mixed $raw Stored user meta value.
+	 * @param mixed $raw Stored document ID.
 	 */
-	private function favorites_exist( $raw ): bool {
-		if ( ! is_array( $raw ) ) {
+	private function preference_target_exists( mixed $raw ): bool {
+		$id = is_numeric( $raw ) ? (int) $raw : 0;
+		if ( $id <= 0 ) {
 			return false;
 		}
 
-		foreach ( $raw as $favorite ) {
-			if ( $this->workspace_home_exists( $favorite ) ) {
-				return true;
-			}
-		}
-
-		return false;
+		$post = get_post( $id );
+		return $post && Document::POST_TYPE === $post->post_type && 'trash' !== $post->post_status;
 	}
 
 	/**
-	 * Checks a new seeded preference without invalidating an archived value
-	 * the user already saved.
+	 * Checks a document the seeder is about to store as a home or favorite.
 	 *
-	 * @param string $raw Preference key in `kind:id` form.
+	 * @param int $id Document ID.
 	 */
-	private function active_seed_preference_target_exists( string $raw ): bool {
-		if ( ! $this->workspace_home_exists( $raw ) ) {
-			return false;
-		}
-
-		return Documents::STATUS_ARCHIVED !== get_post_status( $this->stored_preference_target_id( $raw ) );
-	}
-
-	/**
-	 * Reads canonical integer IDs and the old `kind:id` preference format.
-	 *
-	 * @param mixed $raw Stored preference value.
-	 */
-	private function stored_preference_target_id( mixed $raw ): int {
-		if ( is_int( $raw ) ) {
-			return $raw;
-		}
-		if ( ! is_string( $raw ) || '' === $raw ) {
-			return 0;
-		}
-		if ( ctype_digit( $raw ) ) {
-			return (int) $raw;
-		}
-
-		$parts = explode( ':', $raw, 2 );
-		return 2 === count( $parts ) ? (int) $parts[1] : 0;
+	private function active_preference_target_exists( int $id ): bool {
+		return $this->preference_target_exists( $id ) && Documents::STATUS_ARCHIVED !== get_post_status( $id );
 	}
 
 	private function find_seeded_page_id( string $title ): int {
@@ -5121,7 +4960,7 @@ final class SeedDummyCollections {
 	private function entry_summary_items( array $entry ): array {
 		$items = array();
 		foreach ( $entry as $field => $value ) {
-			if ( in_array( $field, array( 'title', 'legacy_titles', 'icon', 'Notes', 'Website', 'URL', 'Project URL' ), true ) ) {
+			if ( in_array( $field, array( 'title', 'icon', 'Notes', 'Website', 'URL', 'Project URL' ), true ) ) {
 				continue;
 			}
 
@@ -5341,10 +5180,7 @@ final class SeedDummyCollections {
 		if ( 'title' === $field_type ) {
 			return 260;
 		}
-		if ( 'icon' === $title ) {
-			return 56;
-		}
-		if ( str_contains( $title, 'notes' ) || str_contains( $title, 'description' ) ) {
+		if ( str_contains( $title, 'notes' ) ) {
 			return 360;
 		}
 		if ( str_contains( $title, 'website' ) || str_contains( $title, 'url' ) ) {
@@ -5377,18 +5213,8 @@ final class SeedDummyCollections {
 			'multiselect' => 220,
 			'email',
 			'url'         => 260,
-			default       => $this->data_view_text_column_width( $title ),
+			default       => 'country' === $title ? 152 : 200,
 		};
-	}
-
-	private function data_view_text_column_width( string $field_title ): int {
-		if ( in_array( $field_title, array( 'country', 'city', 'role' ), true ) ) {
-			return 152;
-		}
-		if ( in_array( $field_title, array( 'source', 'format', 'type' ), true ) ) {
-			return 144;
-		}
-		return 200;
 	}
 
 	private function seed_collection( array $spec ): int {
@@ -5451,15 +5277,8 @@ final class SeedDummyCollections {
 		$icon_value = (string) get_post_meta( (int) $collection_id, DocumentIdentity::META_KEY, true );
 		$this->add_missing_identity_blocks( (int) $collection_id, '' !== $icon_value, has_post_thumbnail( (int) $collection_id ) );
 
-		// In the universal-document model rows live in `crtxt_document`, which
-		// the plugin registers on init; no per-collection CPT registration is
-		// needed here.
-
 		// 3. Find or create fields, attach to collection.
-		$existing_field_ids = $this->remove_seeded_icon_field(
-			$collection_id,
-			get_post_meta( $collection_id, 'cortext_fields', false )
-		);
+		$existing_field_ids = get_post_meta( $collection_id, 'cortext_fields', false );
 		$field_ids          = array();
 		$field_types        = array();
 		$fields             = $spec['fields'];
@@ -5556,30 +5375,10 @@ final class SeedDummyCollections {
 
 		foreach ( $spec['entries'] as $entry ) {
 			$entry_title       = (string) $entry['title'];
-			$candidate_titles  = array_merge(
-				array( $entry_title ),
-				isset( $entry['legacy_titles'] ) && is_array( $entry['legacy_titles'] ) ? $entry['legacy_titles'] : array()
-			);
-			$existing_entry_id = 0;
-			foreach ( $candidate_titles as $candidate_title ) {
-				$candidate_title = (string) $candidate_title;
-				if ( isset( $existing_entries_by_title[ $candidate_title ] ) ) {
-					$existing_entry_id = (int) $existing_entries_by_title[ $candidate_title ];
-					break;
-				}
-			}
+			$existing_entry_id = (int) ( $existing_entries_by_title[ $entry_title ] ?? 0 );
 
 			$entry_content = $this->entry_content( $spec, $entry );
 			if ( $existing_entry_id > 0 ) {
-				$existing_entry = get_post( $existing_entry_id );
-				if ( $existing_entry && $entry_title !== (string) $existing_entry->post_title ) {
-					wp_update_post(
-						array(
-							'ID'         => $existing_entry_id,
-							'post_title' => $entry_title,
-						)
-					);
-				}
 				list( $has_icon, $has_cover ) = $this->apply_missing_row_identity( $existing_entry_id, $spec['slug'], $entry_title );
 				DocumentPlacement::place_outside_tree( $existing_entry_id );
 				$this->update_entry_content( $existing_entry_id, $entry_content, $has_icon, $has_cover );
@@ -5806,38 +5605,6 @@ final class SeedDummyCollections {
 	}
 
 	/**
-	 * Removes the old visible seeded Icon field from a collection.
-	 *
-	 * @param int   $collection_id Collection post ID.
-	 * @param array $field_ids     Attached field IDs.
-	 * @return array Remaining attached field IDs.
-	 */
-	private function remove_seeded_icon_field( int $collection_id, array $field_ids ): array {
-		$removed = 0;
-
-		foreach ( $field_ids as $field_id ) {
-			$field_id = (int) $field_id;
-			$field    = get_post( $field_id );
-			if ( ! $field || Field::POST_TYPE !== $field->post_type || 'Icon' !== $field->post_title ) {
-				continue;
-			}
-
-			delete_post_meta( $collection_id, 'cortext_fields', $field_id );
-			if ( post_type_exists( Document::POST_TYPE ) ) {
-				delete_post_meta_by_key( "field-{$field_id}" );
-			}
-			wp_delete_post( $field_id, true );
-			++$removed;
-		}
-
-		if ( $removed > 0 ) {
-			$this->log( sprintf( 'Removed %d seeded Icon field(s).', $removed ) );
-		}
-
-		return get_post_meta( $collection_id, 'cortext_fields', false );
-	}
-
-	/**
 	 * Rewrites a seeded row's content when its sample content version is
 	 * stale. Rows already on the current version keep their content and only
 	 * gain the icon or cover blocks they are missing.
@@ -5916,10 +5683,6 @@ final class SeedDummyCollections {
 		$this->ensure_rollup_field( $publishers_id, 'Catalog genres', $publisher_relation['reverse_id'], $book_fields['Genre'] ?? 0, 'show_unique' );
 		$this->ensure_rollup_field( $publishers_id, 'Latest publication', $publisher_relation['reverse_id'], $book_fields['Year'] ?? 0, 'max' );
 
-		$this->register_collection_entries( $books_id );
-		$this->register_collection_entries( $authors_id );
-		$this->register_collection_entries( $publishers_id );
-
 		$this->set_relations_from_title_map( 'books', $author_relation['source_id'], $this->book_author_relations() );
 		$this->set_relations_from_title_map( 'books', $publisher_relation['source_id'], $this->book_publisher_relations() );
 	}
@@ -5976,11 +5739,6 @@ final class SeedDummyCollections {
 		$this->ensure_rollup_field( $albums_id, 'Runtime', $track_relation['reverse_id'], $track_fields['Duration'] ?? 0, 'sum' );
 		$this->ensure_rollup_field( $albums_id, 'Track moods', $track_relation['reverse_id'], $track_fields['Mood'] ?? 0, 'show_unique' );
 
-		$this->register_collection_entries( $musicians_id );
-		$this->register_collection_entries( $albums_id );
-		$this->register_collection_entries( $labels_id );
-		$this->register_collection_entries( $tracks_id );
-
 		$this->set_relations_from_title_map( 'albums', $artist_relation['source_id'], $this->album_artist_relations() );
 		$this->set_relations_from_title_map( 'albums', $label_relation['source_id'], $this->album_label_relations() );
 		$this->set_relations_from_title_map( 'tracks', $track_relation['source_id'], $this->track_album_relations() );
@@ -6033,10 +5791,6 @@ final class SeedDummyCollections {
 		$this->ensure_rollup_field( $projects_id, 'Task due range', $task_project_relation['reverse_id'], $task_fields['Due'] ?? 0, 'date_range' );
 		$this->ensure_rollup_field( $people_id, 'Assigned task count', $task_assignee_relation['reverse_id'], 0, 'count' );
 		$this->ensure_rollup_field( $people_id, 'Owned project count', $project_owner_relation['reverse_id'], 0, 'count' );
-
-		$this->register_collection_entries( $projects_id );
-		$this->register_collection_entries( $tasks_id );
-		$this->register_collection_entries( $people_id );
 
 		$this->set_relations_from_title_map( 'tasks', $task_project_relation['source_id'], $this->task_project_relations() );
 		$this->set_relations_from_title_map( 'tasks', $task_assignee_relation['source_id'], $this->task_assignee_relations() );
@@ -7065,13 +6819,6 @@ final class SeedDummyCollections {
 		);
 
 		return $entries ? (int) $entries[0] : 0;
-	}
-
-	private function register_collection_entries( int $collection_id ): void {
-		// No-op in the universal-document model. The single `crtxt_document`
-		// CPT is registered on `init`; rows are assigned to a collection via
-		// the `crtxt_trait` taxonomy.
-		unset( $collection_id );
 	}
 
 	private function reset(): void {
