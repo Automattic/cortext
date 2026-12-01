@@ -16,6 +16,7 @@ const CONTEXTUAL = [
 	'traits',
 	'import',
 	'command-palette',
+	'wrap-up',
 ];
 
 const signedOut = { cookies: [], origins: [] };
@@ -150,7 +151,7 @@ test.describe( 'Guided tour', () => {
 
 		await page.keyboard.press( 'Escape' );
 		await expect( create ).toBeHidden();
-		await expect( step( page, 'That’s the basics' ) ).toBeVisible();
+		await expect( step( page, 'Give it a trait' ) ).toBeVisible();
 	} );
 
 	test( 'shows a step on its screen and brings it back on return', async () => {
@@ -210,7 +211,7 @@ test.describe( 'Guided tour', () => {
 
 		try {
 			await page.reload();
-			await expect( step( page, 'That’s the basics' ) ).toBeVisible( {
+			await expect( step( page, 'Give it a trait' ) ).toBeVisible( {
 				timeout: 15000,
 			} );
 			await expect( create ).toBeHidden();
@@ -326,5 +327,21 @@ test.describe( 'Guided tour', () => {
 		await page.getByRole( 'option', { name: /Take the tour/ } ).click();
 
 		await expect( welcome ).toBeVisible();
+	} );
+
+	test( 'ends with how to see it again once the rest are done', async () => {
+		await openApp( page );
+		await saveTour( page, {
+			off: false,
+			done: allBut( 'wrap-up', 'demo-content', 'import' ),
+		} );
+		await openApp( page, String( seededPage.id ) );
+
+		const end = step( page, 'That’s the tour' );
+		await expect( end ).toBeVisible();
+		await expect( end ).toContainText( 'Take the tour' );
+		await expect(
+			end.getByRole( 'link', { name: /Share feedback on GitHub/ } )
+		).toBeVisible();
 	} );
 } );

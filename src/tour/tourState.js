@@ -13,8 +13,9 @@ export function normalizeTour( raw ) {
  * Picks the step to show: the first one in registry order that isn't done,
  * belongs on the current screen and has its target on screen.
  *
- * Contextual steps wait for the welcome, and nothing shows while the tour is
- * off or was hidden on this screen.
+ * Contextual steps wait for the welcome, the last step waits for every step
+ * that isn't optional, and nothing shows while the tour is off or was hidden
+ * on this screen.
  *
  * @param {Array}    steps       Step registry.
  * @param {Object}   tour        Saved progress, `{ off, done }`.
@@ -27,11 +28,16 @@ export function pickStep( steps, tour, context, isAvailable ) {
 		return null;
 	}
 	const welcomed = tour.done.includes( steps[ 0 ].id );
+	const isPending = ( step ) => ! tour.done.includes( step.id );
+	const restDone = ! steps.some(
+		( step ) => ! step.last && ! step.optional && isPending( step )
+	);
 	return (
 		steps.find(
 			( step ) =>
-				! tour.done.includes( step.id ) &&
+				isPending( step ) &&
 				( step.intro || welcomed ) &&
+				( ! step.last || restDone ) &&
 				step.when( context ) &&
 				isAvailable( step )
 		) ?? null

@@ -20,7 +20,9 @@ const feedbackLink = () => ( {
 // in the editor canvas; none centers the step) and which event finishes it
 // without pressing Next (`completeOn`). Intro steps run in order from the
 // first visit; the rest wait for their screen. `settings` adds controls
-// worth picking before going further.
+// worth picking before going further. The `last` step waits until every step
+// that isn't `optional` is done: not everyone has an empty workspace or opens
+// Import.
 const STEPS = [
 	{
 		id: 'welcome',
@@ -38,6 +40,7 @@ const STEPS = [
 	},
 	{
 		id: 'demo-content',
+		optional: true,
 		intro: true,
 		when: ( { screen } ) => screen === 'empty',
 		anchor: [
@@ -64,19 +67,6 @@ const STEPS = [
 				'Everything in Cortext is a document. Hit + to add one, and find them all here in the sidebar.',
 				'cortext'
 			),
-	},
-	{
-		id: 'wrap-up',
-		intro: true,
-		when: () => true,
-		title: () => __( 'That’s the basics', 'cortext' ),
-		body: () =>
-			__(
-				'More tips will show up as you explore. To see them all again, open the command palette and run “Take the tour”.',
-				'cortext'
-			),
-		link: feedbackLink,
-		nextLabel: () => __( 'Done', 'cortext' ),
 	},
 	{
 		id: 'collection',
@@ -140,6 +130,7 @@ const STEPS = [
 	},
 	{
 		id: 'import',
+		optional: true,
 		when: ( { screen } ) => screen === 'import',
 		anchor: [ { selector: '.cortext-import-pane__form' } ],
 		title: () => __( 'Bring your Notion workspace', 'cortext' ),
@@ -165,6 +156,19 @@ const STEPS = [
 				),
 				displayShortcut.primary( 'k' )
 			),
+	},
+	{
+		id: 'wrap-up',
+		last: true,
+		when: () => true,
+		title: () => __( 'That’s the tour', 'cortext' ),
+		body: () =>
+			__(
+				'To see it again, open the command palette and run “Take the tour”. And tell us what you’d like Cortext to do next.',
+				'cortext'
+			),
+		link: feedbackLink,
+		nextLabel: () => __( 'Done', 'cortext' ),
 	},
 ];
 

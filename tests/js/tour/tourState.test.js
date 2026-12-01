@@ -118,3 +118,32 @@ describe( 'progress', () => {
 		} );
 	} );
 } );
+
+describe( 'the last step', () => {
+	const withEnd = [
+		...steps,
+		{ id: 'import', when: always, optional: true },
+		{ id: 'end', last: true, when: always },
+	];
+	const pickEnd = ( done ) =>
+		pickStep( withEnd, { off: false, done }, here, always )?.id ?? null;
+
+	it( 'waits for every step that is not optional', () => {
+		// Traits belongs to another screen, but it still holds the end back.
+		expect( pickEnd( [ 'welcome', 'demo', 'look', 'import' ] ) ).toBeNull();
+		expect(
+			pickEnd( [ 'welcome', 'demo', 'look', 'import', 'traits' ] )
+		).toBe( 'end' );
+	} );
+
+	it( 'shows without the optional steps', () => {
+		expect(
+			pickStep(
+				withEnd,
+				{ off: false, done: [ 'welcome', 'demo', 'look', 'traits' ] },
+				here,
+				( step ) => step.id !== 'import'
+			)?.id
+		).toBe( 'end' );
+	} );
+} );
