@@ -39,7 +39,7 @@ final class SeedDummyCollections {
 	 * trait, an archive, a lock), so someone who undoes it keeps it undone.
 	 */
 	private const SEEDED_ONCE_META          = '_cortext_seeded_once';
-	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-01-review';
+	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-01-bookshelf-picks-copy';
 	private const ENTRY_CONTENT_VERSION     = 'public-beta-row-seed-2026-06-02-humanized';
 	private const SEED_LOOKUP_POST_STATUSES = array(
 		'draft',
@@ -4338,7 +4338,7 @@ final class SeedDummyCollections {
 								$this->data_view_block( $collection_ids['bugs'] ?? 0 ),
 								$this->data_view_block( $collection_ids['people'] ?? 0 ),
 								$this->heading( 'Team picks', 2 ),
-								$this->paragraph( 'Books and albums the team recommends. Each one is the same row you find in Library or Music Catalog.' ),
+								$this->paragraph( 'Books and albums the team recommends. Each one is the same row you find in Bookshelf or Music Catalog.' ),
 								$this->data_view_block( $collection_ids['recommendations'] ?? 0 ),
 							)
 						),
@@ -4621,18 +4621,7 @@ final class SeedDummyCollections {
 				'meta_key'    => '_cortext_seed_content_version',
 			)
 		);
-		foreach ( $ids as $id ) {
-			if ( $this->is_seed_page( (int) $id ) ) {
-				return (int) $id;
-			}
-		}
-
-		return 0;
-	}
-
-	private function is_seed_page( int $page_id ): bool {
-		$page = get_post( $page_id );
-		return $page && Document::POST_TYPE === $page->post_type && ! Document::is_collection( $page_id );
+		return $ids ? (int) $ids[0] : 0;
 	}
 
 	private function remove_page_cover_block( int $page_id ): void {
