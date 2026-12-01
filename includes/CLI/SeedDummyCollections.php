@@ -5476,12 +5476,12 @@ final class SeedDummyCollections {
 			if ( $found ) {
 				update_post_meta( $found, 'type', $type );
 				if ( null !== $options ) {
-					update_post_meta( $found, 'options', MetaJson::encode( $options ) );
+					update_post_meta( $found, 'options', wp_slash( MetaJson::encode( $options ) ) );
 				} else {
 					delete_post_meta( $found, 'options' );
 				}
 				if ( null !== $number_format ) {
-					update_post_meta( $found, 'number_format', MetaJson::encode( $number_format ) );
+					update_post_meta( $found, 'number_format', wp_slash( MetaJson::encode( $number_format ) ) );
 				} else {
 					delete_post_meta( $found, 'number_format' );
 				}
@@ -5505,10 +5505,10 @@ final class SeedDummyCollections {
 
 			update_post_meta( $field_id, 'type', $type );
 			if ( null !== $options ) {
-				update_post_meta( $field_id, 'options', MetaJson::encode( $options ) );
+				update_post_meta( $field_id, 'options', wp_slash( MetaJson::encode( $options ) ) );
 			}
 			if ( null !== $number_format ) {
-				update_post_meta( $field_id, 'number_format', MetaJson::encode( $number_format ) );
+				update_post_meta( $field_id, 'number_format', wp_slash( MetaJson::encode( $number_format ) ) );
 			}
 			add_post_meta( $collection_id, 'cortext_fields', $field_id );
 			$field_ids[ $title ] = $field_id;

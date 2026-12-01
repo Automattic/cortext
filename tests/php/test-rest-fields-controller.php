@@ -3197,6 +3197,60 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 	 * @param int      $row_id   ID of the archived row.
 	 * @param callable $callback Assertions to run while the query shim is active.
 	 */
+	public function test_update_options_migrates_rows_to_a_value_with_a_backslash(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Backslash options', 'backslash-options' );
+		$field_id      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'   => 'Path',
+				'type'    => 'select',
+				'options' => array(
+					array(
+						'value' => 'parked',
+						'label' => 'Parked',
+					),
+				),
+			)
+		)->get_data()['id'];
+		$row_id        = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => Documents::STATUS_ARCHIVED,
+				'post_title'  => 'Archived row',
+				'meta_input'  => array( "field-{$field_id}" => 'parked' ),
+			)
+		);
+
+		$this->with_archived_row_query(
+			$row_id,
+			function () use ( $field_id ): void {
+				$response = $this->update_options(
+					$field_id,
+					array(
+						'options'    => array(
+							array(
+								'value' => 'C:\\docs',
+								'label' => 'C:\\docs',
+							),
+						),
+						'migrations' => array(
+							array(
+								'from'   => 'parked',
+								'action' => 'replace',
+								'to'     => 'C:\\docs',
+							),
+						),
+					)
+				);
+
+				$this->assertSame( 200, $response->get_status() );
+			}
+		);
+
+		$this->assertSame( 'C:\\docs', get_post_meta( $row_id, "field-{$field_id}", true ) );
+	}
+
 	private function with_archived_row_query( int $row_id, callable $callback ): void {
 		$filter = static function ( $posts, \WP_Query $query ) use ( $row_id ) {
 			$vars     = $query->query_vars;

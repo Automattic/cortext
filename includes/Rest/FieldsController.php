@@ -760,7 +760,7 @@ final class FieldsController {
 			}
 		}
 
-		update_post_meta( $field_id, 'options', MetaJson::encode( $normalized ) );
+		update_post_meta( $field_id, 'options', wp_slash( MetaJson::encode( $normalized ) ) );
 		$this->reconcile_option_default( $field_id, $type, $normalized, is_array( $migrations ) ? $migrations : array() );
 		$this->refresh_rollup_snapshots_for_target( $field_id );
 
@@ -846,7 +846,7 @@ final class FieldsController {
 				}
 				if ( count( $additions ) > 0 ) {
 					$merged = array_merge( $existing, $additions );
-					update_post_meta( $field_id, 'options', MetaJson::encode( $merged ) );
+					update_post_meta( $field_id, 'options', wp_slash( MetaJson::encode( $merged ) ) );
 				}
 			}
 		}
@@ -1185,7 +1185,7 @@ final class FieldsController {
 		foreach ( $row_ids as $row_id ) {
 			$row_id = (int) $row_id;
 			if ( 'clear' === $action ) {
-				if ( delete_post_meta( $row_id, $meta_key, $from ) ) {
+				if ( delete_post_meta( $row_id, $meta_key, wp_slash( $from ) ) ) {
 					++$touched;
 				}
 				continue;
@@ -1195,13 +1195,13 @@ final class FieldsController {
 			if ( $is_multivalue ) {
 				$existing = get_post_meta( $row_id, $meta_key, false );
 				$has_to   = is_array( $existing ) && in_array( $to, $existing, true );
-				if ( delete_post_meta( $row_id, $meta_key, $from ) ) {
+				if ( delete_post_meta( $row_id, $meta_key, wp_slash( $from ) ) ) {
 					++$touched;
 				}
 				if ( ! $has_to ) {
-					add_post_meta( $row_id, $meta_key, $to );
+					add_post_meta( $row_id, $meta_key, wp_slash( $to ) );
 				}
-			} elseif ( update_post_meta( $row_id, $meta_key, $to ) ) {
+			} elseif ( update_post_meta( $row_id, $meta_key, wp_slash( $to ) ) ) {
 					++$touched;
 			}
 		}
@@ -1553,9 +1553,9 @@ final class FieldsController {
 	private function persist_formula( int $field_id, string $expression, array $compiled ): void {
 		update_post_meta( $field_id, 'expression', wp_slash( $expression ) );
 		update_post_meta( $field_id, 'formula_result_type', $compiled['result_type'] );
-		update_post_meta( $field_id, 'formula_ast', MetaJson::encode( $compiled['ast'] ) );
-		update_post_meta( $field_id, 'formula_dep_field_ids', MetaJson::encode( $compiled['deps'] ) );
-		update_post_meta( $field_id, 'formula_resolved_refs', MetaJson::encode( $compiled['refs'] ) );
+		update_post_meta( $field_id, 'formula_ast', wp_slash( MetaJson::encode( $compiled['ast'] ) ) );
+		update_post_meta( $field_id, 'formula_dep_field_ids', wp_slash( MetaJson::encode( $compiled['deps'] ) ) );
+		update_post_meta( $field_id, 'formula_resolved_refs', wp_slash( MetaJson::encode( $compiled['refs'] ) ) );
 		update_post_meta( $field_id, 'formula_is_volatile', ! empty( $compiled['volatile'] ) ? '1' : '0' );
 	}
 
@@ -1815,7 +1815,8 @@ final class FieldsController {
 				'post_type'   => Field::POST_TYPE,
 				'post_status' => 'private',
 				'post_title'  => $title,
-				'meta_input'  => $meta,
+				// `meta_input` unslashes every value, JSON escapes included.
+				'meta_input'  => wp_slash( $meta ),
 			),
 			true
 		);

@@ -15,6 +15,7 @@ use Cortext\Documents;
 use Cortext\Fields\FieldDefaults;
 use Cortext\Fields\FieldOptions;
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\MetaJson;
 use WP_Error;
 use WP_Post;
 
@@ -141,7 +142,7 @@ final class Field {
 
 		if ( array_key_exists( 'options', $payload ) ) {
 			$opts            = $payload['options'];
-			$meta['options'] = is_array( $opts ) ? (string) wp_json_encode( $opts, JSON_UNESCAPED_UNICODE ) : (string) $opts;
+			$meta['options'] = is_array( $opts ) ? MetaJson::encode( $opts ) : (string) $opts;
 		}
 
 		if ( array_key_exists( 'default', $payload ) ) {

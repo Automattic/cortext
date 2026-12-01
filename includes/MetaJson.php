@@ -14,16 +14,16 @@ defined( 'ABSPATH' ) || exit;
 final class MetaJson {
 
 	/**
-	 * Encodes data as JSON ready to pass to `update_post_meta()` or
-	 * `meta_input`.
+	 * Encodes data as JSON for a meta value, keeping unicode as is.
 	 *
-	 * Both run `wp_unslash()` on the value, which eats the backslashes JSON
-	 * uses to escape quotes. Unicode stays literal so there are fewer of them
-	 * to protect, and the slashes added here are the ones core removes.
+	 * Meta writes run `wp_unslash()`, which eats the backslashes JSON uses
+	 * to escape quotes. Slash the result where it is written: wrap it in
+	 * `wp_slash()` for `update_post_meta()`, or slash the whole `meta_input`
+	 * array once.
 	 *
 	 * @param mixed $data Data to store.
 	 */
 	public static function encode( mixed $data ): string {
-		return wp_slash( (string) wp_json_encode( $data, JSON_UNESCAPED_UNICODE ) );
+		return (string) wp_json_encode( $data, JSON_UNESCAPED_UNICODE );
 	}
 }
