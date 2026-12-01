@@ -19,6 +19,7 @@ import { __ } from '@wordpress/i18n';
 import { closeSmall } from '@wordpress/icons';
 
 import './RowDetailView.scss';
+import './TemplateEditorModal.scss';
 
 import { getEditorSettings } from './initEditor';
 import { ActiveEditorProvider, useActiveEditor } from './ActiveEditorContext';
@@ -114,6 +115,28 @@ export default function TemplateEditorModal( {
 		templateId
 	);
 	const isRowTemplate = kind === TEMPLATE_KIND_ROW;
+	const { record: collection } = useEntityRecord(
+		'postType',
+		'crtxt_document',
+		collectionId,
+		{ enabled: isRowTemplate && Boolean( collectionId ) }
+	);
+	// A template isn't a stored document, so it has no traits to load. A row
+	// template shows its collection's properties; a page template shows none.
+	const traits = useMemo(
+		() =>
+			isRowTemplate && collection
+				? [
+						{
+							id: Number( collectionId ),
+							title: collection.title?.raw ?? '',
+							singular_name:
+								collection.meta?.cortext_singular_name ?? '',
+						},
+				  ]
+				: [],
+		[ collection, collectionId, isRowTemplate ]
+	);
 
 	useEffect( () => {
 		if ( record ) {
@@ -207,7 +230,7 @@ export default function TemplateEditorModal( {
 
 	return (
 		<Modal
-			className="cortext-row-detail-modal"
+			className="cortext-template-editor-modal"
 			title={ __( 'Document template', 'cortext' ) }
 			onRequestClose={ closeAfterSave }
 			__experimentalHideHeader
@@ -289,6 +312,7 @@ export default function TemplateEditorModal( {
 											<DocumentPropertiesProvider
 												collectionId={ collectionId }
 												rowId={ templateId }
+												traits={ traits }
 												fields={
 													isRowTemplate ? fields : []
 												}

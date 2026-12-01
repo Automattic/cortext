@@ -64,7 +64,11 @@ export default function Edit( { clientId, isSelected } ) {
 
 	// All the collections this row belongs to. `collectionId` from
 	// context is the source collection (the one the row was opened from); the
-	// rest render as additional groups below it.
+	// rest render as additional groups below it. A surface that knows them up
+	// front, like the template editor, passes them as `traits` and they stay
+	// fixed: nothing is fetched and none can be added or removed.
+	const fixedTraits = ctx?.traits ?? null;
+	const loadedTraits = useDocumentTraits( fixedTraits ? null : rowId );
 	const {
 		collections: memberships,
 		isResolving: membershipsResolving,
@@ -72,7 +76,9 @@ export default function Edit( { clientId, isSelected } ) {
 		isUnknown: membershipsUnknown = false,
 		error: membershipsError = null,
 		refresh: refreshTraits,
-	} = useDocumentTraits( rowId );
+	} = fixedTraits
+		? { ...loadedTraits, collections: fixedTraits, isResolving: false }
+		: loadedTraits;
 	const membershipsAreActionable =
 		! membershipsResolving && ! membershipsUnknown;
 	// Archived, trashed and locked rows are read-only, their traits included.
@@ -95,6 +101,7 @@ export default function Edit( { clientId, isSelected } ) {
 	);
 	const canEditAnyCurrentLayout = useSelect(
 		( select ) =>
+			! fixedTraits &&
 			membershipsAreActionable &&
 			currentMembershipIds.some(
 				( id ) =>
@@ -104,7 +111,7 @@ export default function Edit( { clientId, isSelected } ) {
 						id,
 					} ) === true
 			),
-		[ currentMembershipIds, membershipsAreActionable ]
+		[ currentMembershipIds, fixedTraits, membershipsAreActionable ]
 	);
 	const additionalCollections = useMemo(
 		() =>
@@ -438,6 +445,7 @@ export default function Edit( { clientId, isSelected } ) {
 	const isDocumentInTree = useSelect(
 		( select ) =>
 			Boolean( rowId ) &&
+			! fixedTraits &&
 			isInTree(
 				select( coreStore ).getEntityRecord(
 					'postType',
@@ -445,13 +453,16 @@ export default function Edit( { clientId, isSelected } ) {
 					rowId
 				)
 			),
-		[ rowId ]
+		[ fixedTraits, rowId ]
 	);
 	const traitWrites = useTraitMemberships( {
 		documentId: rowId,
 		collections: memberships,
 		beforeRemoveCollection: prepareCollectionRemoval,
-		isReadOnly: isRowReadOnly || ! membershipsAreActionable,
+		isReadOnly:
+			isRowReadOnly ||
+			! membershipsAreActionable ||
+			Boolean( fixedTraits ),
 		isInTree: isDocumentInTree,
 	} );
 	// Removals asked for elsewhere, like the inspector or an Undo, go through
