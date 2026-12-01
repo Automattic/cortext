@@ -20,7 +20,7 @@ Each **document in a collection** has its own values for its trait's properties.
 
 **Rollups** summarize what a relation points to. A Rollup property can pull a value from the related documents, such as counting them or adding up one of their number properties.
 
-**Traits** give documents their properties. The documents that share a trait make up its collection, so a document with several traits shows up in several collections and is still one document. A trait can also be a kind of another one. If Author is a kind of Person, every author is a person too.
+**Traits** give documents their properties. Every collection has one, named in singular (Author for Authors), and the documents that share it make up the collection. A document with several traits shows up in several collections and is still one document. A trait can also be a kind of another one. If Author is a kind of Person, every author is a person too.
 
 ## Doing things
 
