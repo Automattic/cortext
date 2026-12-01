@@ -644,6 +644,106 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$this->assertSame( array( $status_key => 'todo' ), $copy['field_values'] );
 	}
 
+	public function test_one_default_template_per_collection(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$tasks_id  = $this->create_collection( 'Tasks' );
+		$people_id = $this->create_collection( 'People' );
+		$first     = $this->create_template(
+			array(
+				'kind'          => Templates::KIND_ROW,
+				'collection_id' => $tasks_id,
+				'title'         => 'Bug',
+			)
+		);
+		$second    = $this->create_template(
+			array(
+				'kind'          => Templates::KIND_ROW,
+				'collection_id' => $tasks_id,
+				'title'         => 'Chore',
+			)
+		);
+		$person    = $this->create_template(
+			array(
+				'kind'          => Templates::KIND_ROW,
+				'collection_id' => $people_id,
+				'title'         => 'Person',
+			)
+		);
+		$page      = $this->create_template(
+			array(
+				'kind'  => Templates::KIND_PAGE,
+				'title' => 'Brief',
+			)
+		);
+		foreach ( array( $first, $person, $page ) as $id ) {
+			$this->request( 'POST', '/cortext/v1/templates/' . $id, array( 'is_default' => true ) );
+		}
+
+		$response = $this->request( 'POST', '/cortext/v1/templates/' . $second, array( 'is_default' => true ) );
+
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$this->assertTrue( $response->get_data()['template']['is_default'] );
+		$defaults = array();
+		foreach ( $this->request( 'GET', '/cortext/v1/templates' )->get_data()['templates'] as $template ) {
+			$defaults[ $template['title'] ] = $template['is_default'];
+		}
+		$this->assertSame(
+			array(
+				'Bug'    => false,
+				'Chore'  => true,
+				'Person' => true,
+				'Brief'  => true,
+			),
+			array_intersect_key( $defaults, array_flip( array( 'Bug', 'Chore', 'Person', 'Brief' ) ) )
+		);
+
+		$this->request( 'POST', '/cortext/v1/templates/' . $second, array( 'is_default' => false ) );
+		$this->assertSame( '', get_post_meta( $second, TemplatePostType::META_IS_DEFAULT, true ) );
+	}
+
+	public function test_only_editors_change_the_default(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$admin_template = $this->create_template(
+			array(
+				'kind'  => Templates::KIND_PAGE,
+				'title' => 'Brief',
+			)
+		);
+		$this->request( 'POST', '/cortext/v1/templates/' . $admin_template, array( 'is_default' => true ) );
+
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$author_template = $this->create_template(
+			array(
+				'kind'  => Templates::KIND_PAGE,
+				'title' => 'Notes',
+			)
+		);
+		$response        = $this->request( 'POST', '/cortext/v1/templates/' . $author_template, array( 'is_default' => true ) );
+
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertSame( 'cortext_template_default_forbidden', $response->get_data()['code'] );
+		$this->assertSame( '1', get_post_meta( $admin_template, TemplatePostType::META_IS_DEFAULT, true ) );
+		$this->assertSame( '', get_post_meta( $author_template, TemplatePostType::META_IS_DEFAULT, true ) );
+
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$this->assertSame( 200, $this->request( 'POST', '/cortext/v1/templates/' . $admin_template, array( 'is_default' => false ) )->get_status() );
+	}
+
+	public function test_duplicate_is_not_the_default(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$template_id = $this->create_template(
+			array(
+				'kind'  => Templates::KIND_PAGE,
+				'title' => 'Brief',
+			)
+		);
+		$this->request( 'POST', '/cortext/v1/templates/' . $template_id, array( 'is_default' => true ) );
+
+		$copy = $this->request( 'POST', '/cortext/v1/templates/' . $template_id . '/duplicate' )->get_data()['template'];
+
+		$this->assertFalse( $copy['is_default'] );
+	}
+
 	public function test_rejects_row_template_defaults_for_fields_outside_collection(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_collection( 'Tasks' );
