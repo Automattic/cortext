@@ -467,7 +467,7 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 	public function test_seed_collection_writes_its_singular_name(): void {
 		$collection_id = $this->seed_fixture_collection( 'people', array(), array() );
 
-		$this->assertSame( 'Person', get_post_meta( $collection_id, Document::SINGULAR_NAME_META, true ) );
+		$this->assertSame( 'Team member', get_post_meta( $collection_id, Document::SINGULAR_NAME_META, true ) );
 	}
 
 	public function test_seed_collection_keeps_a_singular_name_someone_changed(): void {

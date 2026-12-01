@@ -29,7 +29,7 @@ final class SeedDummyCollections {
 
 	private const WORKSPACE_HOME_META_KEY   = 'cortext_workspace_home';
 	private const FAVORITES_META_KEY        = 'cortext_favorites';
-	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-01-library-tree';
+	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-01-team-members';
 	private const ENTRY_CONTENT_VERSION     = 'public-beta-row-seed-2026-06-02-humanized';
 	private const SEED_LOOKUP_POST_STATUSES = array(
 		'draft',
@@ -49,7 +49,7 @@ final class SeedDummyCollections {
 		'labels'          => 'Label',
 		'albums'          => 'Album',
 		'tracks'          => 'Track',
-		'people'          => 'Person',
+		'people'          => 'Team member',
 		'projects'        => 'Project',
 		'tasks'           => 'Task',
 		'bugs'            => 'Bug',
@@ -3266,7 +3266,7 @@ final class SeedDummyCollections {
 	private function work_collections(): array {
 		return array(
 			array(
-				'title'   => 'People',
+				'title'   => 'Team members',
 				'slug'    => 'people',
 				'icon'    => '👤',
 				'fields'  => array(
@@ -4161,7 +4161,7 @@ final class SeedDummyCollections {
 						$this->list_block(
 							array(
 								'Read Getting started for a quick walkthrough.',
-								'Open Team Workspace to see projects, tasks, and people together.',
+								'Open Team Workspace to see projects, tasks, and team members together.',
 								'Browse Library, books and music, when you want denser examples.',
 								'Open any row to see how a record can also read like a page.',
 							)
@@ -4180,7 +4180,7 @@ final class SeedDummyCollections {
 									array(
 										'Open Team Workspace and scan the project table.',
 										'Open a project row, then follow its linked tasks.',
-										'Open a person row and check the work connected to them.',
+										'Open a team member and check the work connected to them.',
 										'Browse Library once you want a denser example.',
 										'Read Modeling guide for the thinking behind the structure.',
 									),
@@ -4201,7 +4201,7 @@ final class SeedDummyCollections {
 											array(
 												'Books and albums are concrete records with their own fields and page bodies.',
 												'Authors, publishers, artists, and labels are related records, not repeated text fields.',
-												'Projects, tasks, and people use the same model for day-to-day work.',
+												'Projects, tasks, and team members use the same model for day-to-day work.',
 												'Rollups keep summaries close to the record without copying the underlying rows.',
 											)
 										),
@@ -4263,7 +4263,7 @@ final class SeedDummyCollections {
 						'icon'     => '🎨',
 						'content'  => $this->page_content(
 							array(
-								$this->paragraph( 'This is a small team space. Projects have owners, tasks have assignees, and each person gathers the work connected to them. Bugs is a kind of Tasks: every bug is also a task, so it shows up in both tables and has the properties of both.' ),
+								$this->paragraph( 'This is a small team space. Projects have owners, tasks have assignees, and each team member gathers the work connected to them. Bugs is a kind of Tasks: every bug is also a task, so it shows up in both tables and has the properties of both.' ),
 								$this->heading( 'Work in progress', 2 ),
 								$this->data_view_block( $collection_ids['projects'] ?? 0 ),
 								$this->data_view_block( $collection_ids['tasks'] ?? 0 ),
@@ -6501,7 +6501,7 @@ final class SeedDummyCollections {
 	}
 
 	/**
-	 * Returns seeded Recommendation -> Person relations.
+	 * Returns seeded Recommendation -> Team member relations.
 	 *
 	 * @return array<string,string>
 	 */
