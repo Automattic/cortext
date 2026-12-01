@@ -17,11 +17,11 @@ use Cortext\PostType\Field;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
-use WorDBless\Posts;
 use WP_REST_Request;
 
 final class Test_Post_Type_Document extends BaseTestCase {
 
+	use DatabaseSlashing;
 	use InMemoryPostsQuery;
 	use InMemoryTermStore;
 
@@ -43,8 +43,7 @@ final class Test_Post_Type_Document extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
-		remove_filter( 'wp_insert_post_data', array( $this, 'store_final_post_data' ), PHP_INT_MAX );
-		add_filter( 'wp_insert_post_data', array( Posts::init(), 'insert_post' ), 10, 3 );
+		$this->uninstall_database_slashing();
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 		wp_set_current_user( 0 );
@@ -504,10 +503,7 @@ final class Test_Post_Type_Document extends BaseTestCase {
 	}
 
 	public function test_seed_data_view_block_keeps_backslashes_in_existing_content(): void {
-		// Store posts unslashed, as the database does, so a missing `wp_slash`
-		// on the way in shows up as lost backslashes.
-		remove_filter( 'wp_insert_post_data', array( Posts::init(), 'insert_post' ), 10 );
-		add_filter( 'wp_insert_post_data', array( $this, 'store_final_post_data' ), PHP_INT_MAX, 3 );
+		$this->install_database_slashing();
 		// Without `unfiltered_html`, kses rewrites the `&` in the markup.
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 
@@ -1455,19 +1451,6 @@ final class Test_Post_Type_Document extends BaseTestCase {
 			TraitTaxonomy::TAXONOMY,
 			false
 		);
-	}
-
-	/**
-	 * Stores the final post data unslashed, as the database does.
-	 *
-	 * @param array $data                Slashed post data.
-	 * @param array $postarr             Sanitized post data.
-	 * @param array $unsanitized_postarr Original post data.
-	 */
-	public function store_final_post_data( array $data, array $postarr, array $unsanitized_postarr ): array {
-		$stored     = Posts::init()->insert_post( wp_unslash( $data ), $postarr, $unsanitized_postarr );
-		$data['ID'] = $stored['ID'];
-		return $data;
 	}
 
 	private function create_user( string $role ): int {

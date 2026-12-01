@@ -430,7 +430,7 @@ final class DocumentDuplicator {
 			if ( 'multiselect' === $field_type ) {
 				foreach ( get_post_meta( (int) $source->ID, $key, false ) as $value ) {
 					if ( '' !== $value && null !== $value ) {
-						add_post_meta( $target_id, $key, $value );
+						add_post_meta( $target_id, $key, wp_slash( $value ) );
 					}
 				}
 				continue;
@@ -438,7 +438,7 @@ final class DocumentDuplicator {
 
 			$value = get_post_meta( (int) $source->ID, $key, true );
 			if ( '' !== $value && null !== $value ) {
-				update_post_meta( $target_id, $key, $value );
+				update_post_meta( $target_id, $key, wp_slash( $value ) );
 			}
 		}
 
