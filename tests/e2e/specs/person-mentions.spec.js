@@ -9,7 +9,7 @@
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
 const SUFFIX = Date.now().toString( 36 ).slice( -4 );
-// One word each: the `@` popover stops matching at a space.
+// Unique first names, so typing one finds exactly that person.
 const EDITOR_FIRST = `Mjane${ SUFFIX }`;
 const AUTHOR_FIRST = `Malex${ SUFFIX }`;
 

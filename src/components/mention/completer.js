@@ -10,7 +10,7 @@ import {
 	getMentionOptionKeywords,
 	getMentionOptionLabel,
 } from './options';
-import { PEOPLE_PER_PAGE, searchPeople } from './people';
+import { searchPeople } from './people';
 
 export const MENTION_COMPLETER_NAME = 'cortext/mention';
 
@@ -72,12 +72,13 @@ export async function fetchPersonOptions( search, documentId ) {
 }
 
 function withoutAccents( value ) {
-	return value.normalize( 'NFD' ).replace( /[̀-ͯ]/g, '' );
+	return value.normalize( 'NFD' ).replace( /[\u0300-\u036f]/g, '' );
 }
 
-// Document search also matches body text, so keep only options whose name
-// starts a word with what was typed, like Gutenberg's own filter does.
-export function filterMentionItems( filterValue, items, limit ) {
+// Document search also matches body text, so keep only documents whose title
+// has a word, or the whole title, starting with what was typed, like
+// Gutenberg's own filter does. The full title keeps `@Project Pl` matching.
+export function filterDocumentItems( filterValue, items ) {
 	const search = new RegExp(
 		'(?:\\b|\\s|^)' +
 			withoutAccents( filterValue ).replace(
@@ -88,16 +89,20 @@ export function filterMentionItems( filterValue, items, limit ) {
 	);
 	return items
 		.filter( ( item ) =>
-			getMentionOptionKeywords( item.value ).some( ( keyword ) =>
-				search.test( withoutAccents( keyword ) )
-			)
+			[
+				...getMentionOptionKeywords( item.value ),
+				getMentionOptionLabel( item.value ),
+			].some( ( keyword ) => search.test( withoutAccents( keyword ) ) )
 		)
-		.slice( 0, limit );
+		.slice( 0, DOCUMENTS_PER_PAGE );
 }
 
 // Gutenberg calls `options( search )` with nothing else, but people depend on
 // the document being edited. `useItems` runs inside that editor's tree, so it
 // reads the canvas or the peek document from the right registry.
+//
+// People already match on their name only, on the server, so they skip the
+// document filter. Each list shows as soon as it arrives; documents stay first.
 export function useMentionItems( filterValue ) {
 	const documentId = useSelect(
 		( select ) => select( editorStore ).getCurrentPostId(),
@@ -107,22 +112,22 @@ export function useMentionItems( filterValue ) {
 
 	useLayoutEffect( () => {
 		let canceled = false;
-		const timer = setTimeout( async () => {
-			const [ documents, people ] = await Promise.all( [
-				fetchMentionOptions( filterValue ),
-				fetchPersonOptions( filterValue, documentId ),
-			] );
-			if ( canceled ) {
-				return;
+		let documents = [];
+		let people = [];
+		const show = () => {
+			if ( ! canceled ) {
+				setItems( [ ...documents, ...people ] );
 			}
-			setItems( [
-				...filterMentionItems(
-					filterValue,
-					documents,
-					DOCUMENTS_PER_PAGE
-				),
-				...filterMentionItems( filterValue, people, PEOPLE_PER_PAGE ),
-			] );
+		};
+		const timer = setTimeout( () => {
+			fetchMentionOptions( filterValue ).then( ( options ) => {
+				documents = filterDocumentItems( filterValue, options );
+				show();
+			} );
+			fetchPersonOptions( filterValue, documentId ).then( ( options ) => {
+				people = options;
+				show();
+			} );
 		}, DEBOUNCE_MS );
 
 		return () => {

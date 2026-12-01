@@ -11,6 +11,9 @@ const PERSON_PATTERN = /data-crtxt-user=(["'])(\d+)\1/g;
 
 export const PEOPLE_PER_PAGE = 5;
 
+// The endpoint takes at most this many ids per lookup.
+const INCLUDE_CHUNK = 100;
+
 // One cache for the session, shared by the canvas and the peek, so a person
 // is fetched once however many editors show them.
 const people = new Map();
@@ -81,18 +84,26 @@ export async function loadPeople( ids ) {
 	if ( missing.length === 0 ) {
 		return;
 	}
-	missing.forEach( ( id ) => pendingIds.add( id ) );
-	try {
-		remember(
-			await apiFetch( {
-				path: addQueryArgs( PEOPLE_PATH, { include: missing } ),
-			} )
-		);
-	} catch {
-		// Keep the saved names; the next change retries.
-	} finally {
-		missing.forEach( ( id ) => pendingIds.delete( id ) );
+	const chunks = [];
+	for ( let i = 0; i < missing.length; i += INCLUDE_CHUNK ) {
+		chunks.push( missing.slice( i, i + INCLUDE_CHUNK ) );
 	}
+	await Promise.all(
+		chunks.map( async ( chunk ) => {
+			chunk.forEach( ( id ) => pendingIds.add( id ) );
+			try {
+				remember(
+					await apiFetch( {
+						path: addQueryArgs( PEOPLE_PATH, { include: chunk } ),
+					} )
+				);
+			} catch {
+				// Keep the saved names; the next change retries.
+			} finally {
+				chunk.forEach( ( id ) => pendingIds.delete( id ) );
+			}
+		} )
+	);
 }
 
 export function collectPersonIdsFromHTML( html ) {

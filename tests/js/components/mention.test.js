@@ -36,7 +36,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import {
 	fetchMentionOptions,
 	fetchPersonOptions,
-	filterMentionItems,
+	filterDocumentItems,
 	mentionCompleter,
 	useMentionItems,
 	withCortextMentionCompleter,
@@ -224,43 +224,76 @@ describe( 'person mentions', () => {
 		expect( apiFetch ).not.toHaveBeenCalled();
 	} );
 
-	it( 'lists documents first, then up to five people', async () => {
+	it( 'lists documents first, then the people the server found', async () => {
 		dispatch( editorStore ).setPostId( 42 );
 		fetchCortextLinkSuggestions.mockResolvedValue( [
 			{ id: 7, title: 'Jam session', url: '/jam-7' },
 			// Matched on body text only, so it is filtered out.
 			{ id: 8, title: 'Weekly notes', url: '/weekly-8' },
 		] );
-		apiFetch.mockResolvedValue(
-			[ 1, 2, 3, 4, 5, 6 ].map( ( n ) => ( {
-				id: 510 + n,
-				name: `Jane ${ n }`,
-				avatar: '',
-			} ) )
-		);
+		// The server matches anywhere in the name; the client keeps them all.
+		apiFetch.mockResolvedValue( [
+			{ id: 511, name: 'Emma Stone', avatar: '' },
+			{ id: 512, name: 'Jane Doe', avatar: '' },
+		] );
 
 		const { result } = renderHook( () => useMentionItems( 'ja' ) );
 
-		await waitFor( () => expect( result.current[ 0 ] ).toHaveLength( 6 ) );
+		await waitFor( () => expect( result.current[ 0 ] ).toHaveLength( 3 ) );
 		expect( result.current[ 0 ].map( ( item ) => item.key ) ).toEqual( [
 			'document-7',
 			'person-511',
 			'person-512',
-			'person-513',
-			'person-514',
-			'person-515',
 		] );
 	} );
 
-	it( 'matches names regardless of accents', () => {
+	it( 'shows documents without waiting for people', async () => {
+		dispatch( editorStore ).setPostId( 42 );
+		fetchCortextLinkSuggestions.mockResolvedValue( [
+			{ id: 7, title: 'Jam session', url: '/jam-7' },
+		] );
+		apiFetch.mockReturnValue( new Promise( () => {} ) );
+
+		const { result } = renderHook( () => useMentionItems( 'ja' ) );
+
+		await waitFor( () =>
+			expect( result.current[ 0 ].map( ( item ) => item.key ) ).toEqual( [
+				'document-7',
+			] )
+		);
+	} );
+
+	it( 'keeps matching documents when the search has several words', () => {
 		const items = [
-			{ key: 'person-1', value: { kind: 'person', name: 'José Ruiz' } },
-			{ key: 'person-2', value: { kind: 'person', name: 'Ana Gil' } },
+			{
+				key: 'document-1',
+				value: { kind: 'document', title: 'Project Plan' },
+			},
+			{
+				key: 'document-2',
+				value: { kind: 'document', title: 'Project Notes' },
+			},
 		];
 
 		expect(
-			filterMentionItems( 'jose', items, 5 ).map( ( item ) => item.key )
-		).toEqual( [ 'person-1' ] );
+			filterDocumentItems( 'Project Pl', items ).map(
+				( item ) => item.key
+			)
+		).toEqual( [ 'document-1' ] );
+	} );
+
+	it( 'matches document titles regardless of accents', () => {
+		const items = [
+			{
+				key: 'document-1',
+				value: { kind: 'document', title: 'Reunión' },
+			},
+			{ key: 'document-2', value: { kind: 'document', title: 'Notas' } },
+		];
+
+		expect(
+			filterDocumentItems( 'reunion', items ).map( ( item ) => item.key )
+		).toEqual( [ 'document-1' ] );
 	} );
 
 	it( 'saves a span with the user id and the name only', () => {
@@ -333,6 +366,30 @@ describe( 'person mentions', () => {
 		expect(
 			document.head.querySelector( 'style[data-cortext-person-avatars]' )
 		).toBeNull();
+	} );
+
+	it( 'looks people up in batches the endpoint accepts', async () => {
+		const ids = Array.from( { length: 150 }, ( _, i ) => 1000 + i );
+		apiFetch.mockImplementation( ( { path } ) => {
+			const include = [
+				...new URLSearchParams( path.split( '?' )[ 1 ] ).entries(),
+			]
+				.filter( ( [ key ] ) => key.startsWith( 'include[' ) )
+				.map( ( [ , id ] ) => Number( id ) );
+			return Promise.resolve(
+				include.map( ( id ) => ( {
+					id,
+					name: `P${ id }`,
+					avatar: '',
+				} ) )
+			);
+		} );
+
+		await loadPeople( ids );
+
+		expect( apiFetch ).toHaveBeenCalledTimes( 2 );
+		expect( getPerson( 1000 )?.name ).toBe( 'P1000' );
+		expect( getPerson( 1149 )?.name ).toBe( 'P1149' );
 	} );
 
 	it( 'does not refetch people it already knows', async () => {
