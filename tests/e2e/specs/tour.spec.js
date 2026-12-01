@@ -1,0 +1,302 @@
+/**
+ * E2E coverage for the guided tour.
+ *
+ * Tour progress is saved per user and the other specs share the admin, whose
+ * tour is off. Every test here signs in as a user of its own, so a first visit
+ * is a real first visit and nothing leaks into specs running in parallel.
+ */
+
+const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
+
+const INTRO = [
+	'welcome',
+	'demo-content',
+	'color-scheme',
+	'create-document',
+	'wrap-up',
+];
+const CONTEXTUAL = [
+	'collection',
+	'properties',
+	'add-trait',
+	'traits',
+	'import',
+	'command-palette',
+];
+
+const signedOut = { cookies: [], origins: [] };
+
+async function signIn( browser, baseURL, user ) {
+	const context = await browser.newContext( {
+		baseURL,
+		storageState: signedOut,
+	} );
+	const page = await context.newPage();
+	await page.goto( '/wp-login.php' );
+	await page.locator( '#user_login' ).fill( user.username );
+	await page.locator( '#user_pass' ).fill( user.password );
+	await page.locator( '#wp-submit' ).click();
+	await page.waitForURL( /wp-admin/ );
+	return { context, page };
+}
+
+async function openApp( page, appPath = '' ) {
+	const query = appPath ? `&p=/${ appPath }` : '';
+	await page.goto( `/wp-admin/admin.php?page=cortext${ query }` );
+	await expect( page.locator( '.cortext-root' ) ).toBeVisible( {
+		timeout: 15000,
+	} );
+}
+
+// Saves tour progress for the signed-in user, as the app would.
+async function saveTour( page, progress ) {
+	await page.evaluate(
+		( data ) =>
+			window.wp.apiFetch( {
+				path: '/cortext/v1/tour',
+				method: 'PUT',
+				data,
+			} ),
+		progress
+	);
+}
+
+function allBut( ...pending ) {
+	return [ ...INTRO, ...CONTEXTUAL ].filter(
+		( step ) => ! pending.includes( step )
+	);
+}
+
+function step( page, name ) {
+	return page.getByRole( 'dialog', { name } );
+}
+
+test.describe( 'Guided tour', () => {
+	let user;
+	let seededPage;
+	let context;
+	let page;
+
+	test.beforeEach( async ( { browser, baseURL, requestUtils } ) => {
+		const suffix = `${ Date.now().toString( 36 ) }${ Math.floor(
+			Math.random() * 1000
+		) }`;
+		const account = {
+			username: `tour-${ suffix }`,
+			email: `tour-${ suffix }@example.test`,
+			password: `tour-password-${ suffix }`,
+			roles: [ 'editor' ],
+		};
+		const created = await requestUtils.createUser( account );
+		user = { ...account, id: created.id };
+
+		// The workspace is never empty here, so the step that offers demo
+		// content stays out of the way.
+		seededPage = await requestUtils.rest( {
+			method: 'POST',
+			path: '/wp/v2/crtxt_documents',
+			data: { title: `Tour page ${ suffix }`, status: 'private' },
+		} );
+
+		( { context, page } = await signIn( browser, baseURL, user ) );
+	} );
+
+	test.afterEach( async ( { requestUtils } ) => {
+		await context?.close();
+		const cleanups = [
+			[ `/wp/v2/crtxt_documents/${ seededPage?.id }`, { force: true } ],
+			[ `/wp/v2/users/${ user?.id }`, { force: true, reassign: 1 } ],
+		];
+		for ( const [ path, params ] of cleanups ) {
+			try {
+				await requestUtils.rest( { method: 'DELETE', path, params } );
+			} catch {
+				// Cleanup is best effort.
+			}
+		}
+	} );
+
+	test( 'welcomes a first visit and takes the keyboard', async () => {
+		await openApp( page, String( seededPage.id ) );
+
+		const welcome = step( page, 'Welcome to Cortext' );
+		await expect( welcome ).toBeVisible();
+		await expect( welcome ).toContainText( 'still in beta' );
+		await expect( welcome ).toContainText( 'start with test content' );
+		await expect(
+			welcome.getByRole( 'link', { name: /Share feedback on GitHub/ } )
+		).toBeVisible();
+		await expect( welcome ).toBeFocused();
+		await expect(
+			page.getByRole( 'button', { name: 'Got it' } )
+		).toHaveCount( 0 );
+
+		await page.keyboard.press( 'ArrowRight' );
+		const look = step( page, 'Pick your look' );
+		await expect( look ).toBeVisible();
+
+		await page.keyboard.press( 'ArrowLeft' );
+		await expect( welcome ).toBeVisible();
+
+		await welcome.getByRole( 'button', { name: 'Show me around' } ).click();
+		await expect( look ).toBeVisible();
+		await page.keyboard.press( 'Escape' );
+		await expect( look ).toBeHidden();
+		await expect( step( page, 'Create a document' ) ).toBeVisible();
+	} );
+
+	test( 'shows a step on its screen and brings it back on return', async () => {
+		await openApp( page );
+		await saveTour( page, { off: false, done: allBut( 'traits' ) } );
+		await openApp( page, String( seededPage.id ) );
+
+		const traits = step( page, 'All your traits' );
+		await expect(
+			page.locator( 'iframe[name="editor-canvas"]' ).first()
+		).toBeVisible( { timeout: 15000 } );
+		await expect( traits ).toBeHidden();
+
+		await page
+			.locator( '.cortext-sidebar' )
+			.getByRole( 'button', { name: 'Traits', exact: true } )
+			.click();
+		await expect( traits ).toBeVisible();
+
+		await page.goBack();
+		await expect( traits ).toBeHidden();
+
+		await page.goForward();
+		await expect( traits ).toBeVisible();
+	} );
+
+	test( 'finishes a step when you do what it points at', async ( {
+		requestUtils,
+	} ) => {
+		await openApp( page );
+		await saveTour( page, {
+			off: false,
+			done: [ 'welcome', 'demo-content', 'color-scheme' ],
+		} );
+		await openApp( page, String( seededPage.id ) );
+
+		const create = step( page, 'Create a document' );
+		await expect( create ).toBeVisible();
+
+		await page
+			.getByRole( 'button', { name: 'New document', exact: true } )
+			.click();
+		await expect( create ).toBeHidden();
+		await page.waitForURL(
+			( url ) =>
+				url.searchParams.get( 'p' ) !== `/${ seededPage.id }` &&
+				/\d+$/.test( url.searchParams.get( 'p' ) ?? '' )
+		);
+		const createdId = new URL( page.url() ).searchParams
+			.get( 'p' )
+			.match( /(\d+)$/ )[ 1 ];
+
+		try {
+			await page.reload();
+			await expect( step( page, 'That’s the basics' ) ).toBeVisible( {
+				timeout: 15000,
+			} );
+			await expect( create ).toBeHidden();
+		} finally {
+			await requestUtils.rest( {
+				method: 'DELETE',
+				path: `/wp/v2/crtxt_documents/${ createdId }`,
+				params: { force: true },
+			} );
+		}
+	} );
+
+	test( 'keeps a closed step closed and stays out of the way', async () => {
+		await openApp( page );
+		await saveTour( page, {
+			off: false,
+			done: allBut( 'traits', 'import' ),
+		} );
+		await openApp( page, 'traits' );
+
+		const traits = step( page, 'All your traits' );
+		await expect( traits ).toBeVisible();
+
+		// A click elsewhere only hides the step until the next screen.
+		await page.locator( '.cortext-topbar' ).click();
+		await expect( traits ).toBeHidden();
+		await page.reload();
+		await expect( traits ).toBeVisible( { timeout: 15000 } );
+
+		const saved = page.waitForResponse(
+			( response ) =>
+				response.url().includes( 'cortext/v1/tour' ) && response.ok()
+		);
+		await traits.getByRole( 'button', { name: 'Close this tip' } ).click();
+		await expect( traits ).toBeHidden();
+		await saved;
+		await page.reload();
+		await expect( page.locator( '.cortext-traits-pane' ) ).toBeVisible( {
+			timeout: 15000,
+		} );
+		await expect( traits ).toBeHidden();
+	} );
+
+	test( 'skips the tour for good, in this browser and any other', async ( {
+		browser,
+		baseURL,
+	} ) => {
+		await openApp( page, String( seededPage.id ) );
+
+		const welcome = step( page, 'Welcome to Cortext' );
+		const saved = page.waitForResponse(
+			( response ) =>
+				response.url().includes( 'cortext/v1/tour' ) && response.ok()
+		);
+		await welcome.getByRole( 'button', { name: 'Skip the tour' } ).click();
+		await expect( welcome ).toBeHidden();
+		await saved;
+		await expect( page.getByTestId( 'snackbar' ) ).toContainText(
+			'Tour skipped'
+		);
+
+		await page.reload();
+		await expect( page.locator( '.cortext-sidebar' ) ).toBeVisible( {
+			timeout: 15000,
+		} );
+		await expect( welcome ).toBeHidden();
+
+		const other = await signIn( browser, baseURL, user );
+		try {
+			await openApp( other.page, String( seededPage.id ) );
+			await expect(
+				other.page.locator( '.cortext-sidebar' )
+			).toBeVisible( { timeout: 15000 } );
+			await expect(
+				step( other.page, 'Welcome to Cortext' )
+			).toBeHidden();
+		} finally {
+			await other.context.close();
+		}
+	} );
+
+	test( 'starts over from the command palette', async () => {
+		await openApp( page );
+		await saveTour( page, { off: true, done: [ 'welcome' ] } );
+		await openApp( page, String( seededPage.id ) );
+
+		const welcome = step( page, 'Welcome to Cortext' );
+		await expect( page.locator( '.cortext-sidebar' ) ).toBeVisible( {
+			timeout: 15000,
+		} );
+		await expect( welcome ).toBeHidden();
+
+		// The keyboard shortcut is flaky in headless Chromium, so open the
+		// palette through the bridge event it shares with the sidebar button.
+		await page.evaluate( () => {
+			window.dispatchEvent( new Event( 'cortext:open-command-palette' ) );
+		} );
+		await page.getByRole( 'option', { name: /Take the tour/ } ).click();
+
+		await expect( welcome ).toBeVisible();
+	} );
+} );
