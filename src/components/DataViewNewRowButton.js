@@ -13,7 +13,7 @@ import {
 	useState,
 } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
-import { chevronDown, page, plus } from '@wordpress/icons';
+import { chevronDown, layout, page, plus } from '@wordpress/icons';
 
 import {
 	createTemplate,
@@ -228,7 +228,7 @@ export default function DataViewNewRowButton( {
 					</MenuGroup>
 					<MenuGroup>
 						<MenuItem
-							icon={ page }
+							icon={ layout }
 							onClick={ () => {
 								createRowTemplate();
 								onClose();

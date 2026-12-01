@@ -12,6 +12,7 @@ jest.mock( '@wordpress/i18n', () => ( {
 
 jest.mock( '@wordpress/icons', () => ( {
 	chevronDown: 'chevronDown',
+	layout: 'layout',
 	page: 'page',
 	plus: 'plus',
 } ) );

@@ -24,6 +24,7 @@ import {
 	chevronDown,
 	cog,
 	home as homeIcon,
+	layout,
 	page,
 	plus,
 	search,
@@ -937,7 +938,7 @@ export default function Sidebar( {
 																	) }
 																	<MenuItem
 																		icon={
-																			page
+																			layout
 																		}
 																		disabled={
 																			isCreatingTemplate
