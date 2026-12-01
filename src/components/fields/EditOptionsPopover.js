@@ -91,6 +91,7 @@ function SortableOptionRow( {
 	onLabelChange,
 	onColorChange,
 	onGroupChange,
+	onIconChange,
 	onDelete,
 } ) {
 	const { attributes, listeners, setNodeRef, transform, transition } =
@@ -136,6 +137,7 @@ function SortableOptionRow( {
 						label={ option.label }
 						color={ displayColor }
 						group={ option.group }
+						statusIcon={ option.icon }
 					/>
 				</button>
 			) : (
@@ -144,6 +146,7 @@ function SortableOptionRow( {
 						label={ option.label }
 						color={ displayColor }
 						group={ option.group }
+						statusIcon={ option.icon }
 					/>
 				</span>
 			) }
@@ -171,6 +174,7 @@ function SortableOptionRow( {
 						option={ option }
 						groups={ groups }
 						onGroupChange={ onGroupChange }
+						onIconChange={ onIconChange }
 						onLabelChange={ onLabelChange }
 						onColorChange={ onColorChange }
 						onDelete={ onDelete }
@@ -371,10 +375,27 @@ export default function EditOptionsPopover( {
 		await commit( next );
 	};
 
+	// An option that changes group takes the new group's default icon.
+	const withGroup = ( option, group ) => {
+		if ( option.group === group ) {
+			return option;
+		}
+		const { icon: _icon, ...rest } = option;
+		return { ...rest, group };
+	};
+
 	const handleGroupChange = ( optionValue, group ) => {
 		commit(
 			options.map( ( o ) =>
-				o.value === optionValue ? { ...o, group } : o
+				o.value === optionValue ? withGroup( o, group ) : o
+			)
+		);
+	};
+
+	const handleIconChange = ( optionValue, icon ) => {
+		commit(
+			options.map( ( o ) =>
+				o.value === optionValue ? { ...o, icon } : o
 			)
 		);
 	};
@@ -432,7 +453,11 @@ export default function EditOptionsPopover( {
 				atEnd ? rank( o ) <= groupIndex : rank( o ) < groupIndex
 			);
 			const after = rest.filter( ( o ) => ! before.includes( o ) );
-			commit( [ ...before, { ...options[ from ], group }, ...after ] );
+			commit( [
+				...before,
+				withGroup( options[ from ], group ),
+				...after,
+			] );
 			return;
 		}
 		const to = options.findIndex( ( o ) => o.value === over.id );
@@ -442,7 +467,7 @@ export default function EditOptionsPopover( {
 		const moved = arrayMove( options, from, to );
 		// Dropping onto another group's option moves it into that group.
 		if ( groups.length > 0 ) {
-			moved[ to ] = { ...moved[ to ], group: options[ to ].group };
+			moved[ to ] = withGroup( moved[ to ], options[ to ].group );
 		}
 		commit( moved );
 	};
@@ -598,6 +623,7 @@ export default function EditOptionsPopover( {
 							label={ opt.label }
 							color={ opt.color }
 							group={ opt.group }
+							statusIcon={ opt.icon }
 							onRemove={ () => handleRemoveSelected( opt.value ) }
 						/>
 					) ) }
@@ -729,6 +755,12 @@ export default function EditOptionsPopover( {
 											handleGroupChange(
 												option.value,
 												group
+											)
+										}
+										onIconChange={ ( icon ) =>
+											handleIconChange(
+												option.value,
+												icon
 											)
 										}
 										onDelete={ () =>

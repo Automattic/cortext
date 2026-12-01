@@ -680,7 +680,8 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 				'todo'        => array( 'Todo' => 'gray' ),
 				'in_progress' => array( 'Doing' => 'yellow' ),
 				'done'        => array( 'Done' => 'green' ),
-			)
+			),
+			array( 'Doing' => 'paused' )
 		);
 		$collection_id = $this->seed_fixture_collection( 'tasks', array( 'Status' => $status ), array() );
 		$field_id      = $this->field_id_by_title( $collection_id, 'Status' );
@@ -689,6 +690,10 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertSame(
 			array( 'todo', 'in_progress', 'done' ),
 			array_column( json_decode( get_post_meta( $field_id, 'options', true ), true ), 'group' )
+		);
+		$this->assertSame(
+			array( 'Doing' => 'paused' ),
+			array_column( json_decode( get_post_meta( $field_id, 'options', true ), true ), 'icon', 'value' )
 		);
 	}
 

@@ -1,6 +1,6 @@
 // Parses stored option records into the DataViews `elements` shape.
 // Accepts a string shorthand (`'red'` becomes `{ value: 'red', label: 'red' }`)
-// or `{ value, label, color?, group? }`. `color` is an optional palette name (or
+// or `{ value, label, color?, group?, icon? }`. `color` is an optional palette name (or
 // legacy CSS color) the chip renderer reads -- tech-debt.md#td-dataviews-option-color: DataViews's
 // `Option` type doesn't declare `color`, but it tolerates extra keys on
 // element entries.
@@ -33,6 +33,9 @@ export function elementsFromOptions( raw ) {
 		}
 		if ( option.group ) {
 			element.group = option.group;
+		}
+		if ( option.icon ) {
+			element.icon = option.icon;
 		}
 		return element;
 	} );
