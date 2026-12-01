@@ -765,6 +765,42 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$this->assertSame( 'Person', get_post_meta( (int) $result['document']->ID, Document::SINGULAR_NAME_META, true ) );
 	}
 
+	public function test_duplicate_collection_keeps_backslashes_in_property_and_singular_names(): void {
+		$this->install_database_slashing();
+
+		$collection_id = $this->create_collection_with_fields( array( array( wp_slash( 'Ruta C:\\' ), 'text' ) ) );
+		update_post_meta( $collection_id, Document::SINGULAR_NAME_META, wp_slash( 'C:\\Persona' ) );
+		$this->assertSame( 'Ruta C:\\', get_post( Document::collection_field_ids( $collection_id )[0] )->post_title );
+
+		$result = $this->duplicator->duplicate( get_post( $collection_id ) );
+
+		$this->assertIsArray( $result );
+		$copy_id  = (int) $result['document']->ID;
+		$field_id = (int) $this->stored_collection_field_ids( $copy_id )[0];
+		$this->assertSame( 'Copy of Ruta C:\\', get_post( $field_id )->post_title );
+		$this->assertSame( 'C:\\Persona', get_post_meta( $copy_id, Document::SINGULAR_NAME_META, true ) );
+	}
+
+	public function test_duplicate_keeps_an_icon_with_escaped_characters(): void {
+		$this->install_database_slashing();
+
+		$source_id = $this->create_page( 'Quoted icon' );
+		$icon      = (string) wp_json_encode(
+			array(
+				'type'  => 'emoji',
+				'value' => '"\\',
+			),
+			JSON_UNESCAPED_UNICODE
+		);
+		update_post_meta( $source_id, DocumentIdentity::META_KEY, wp_slash( $icon ) );
+		$this->assertSame( $icon, get_post_meta( $source_id, DocumentIdentity::META_KEY, true ) );
+
+		$result = $this->duplicator->duplicate( get_post( $source_id ) );
+
+		$this->assertIsArray( $result );
+		$this->assertSame( $icon, get_post_meta( (int) $result['document']->ID, DocumentIdentity::META_KEY, true ) );
+	}
+
 	public function test_duplicate_collection_points_its_detail_layout_at_the_cloned_fields(): void {
 		$collection_id   = $this->create_collection_with_fields(
 			array(
