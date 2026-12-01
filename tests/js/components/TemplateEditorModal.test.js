@@ -7,6 +7,7 @@ import {
 } from '@testing-library/react';
 
 let mockSaveRowField;
+let mockPropertiesProps;
 let mockPendingSaves;
 let mockFlushNow;
 let mockAutosaveStatus;
@@ -77,7 +78,10 @@ jest.mock( '../../../src/components/initEditor', () => ( {
 } ) );
 
 jest.mock( '../../../src/components/DocumentPropertiesContext', () => ( {
-	DocumentPropertiesProvider: ( { children } ) => <>{ children }</>,
+	DocumentPropertiesProvider: ( { children, ...props } ) => {
+		mockPropertiesProps = props;
+		return <>{ children }</>;
+	},
 } ) );
 
 jest.mock( '../../../src/components/EditorSurfaceContext', () => ( {
@@ -351,5 +355,25 @@ describe( 'TemplateEditorModal', () => {
 				screen.queryByText( "Couldn't save the template." )
 			).not.toBeInTheDocument()
 		);
+	} );
+
+	it( 'only lists properties a template can fill in', async () => {
+		render(
+			<TemplateEditorModal
+				kind="row"
+				collectionId={ 7 }
+				templateId={ 123 }
+				fields={ [
+					{ id: 'field-1', editable: true },
+					{ id: 'created_at', editable: false },
+					{ id: 'field-2' },
+				] }
+			/>
+		);
+		await screen.findByTestId( 'editor-body' );
+
+		expect(
+			mockPropertiesProps.fields.map( ( field ) => field.id )
+		).toEqual( [ 'field-1', 'field-2' ] );
 	} );
 } );

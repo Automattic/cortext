@@ -115,6 +115,15 @@ export default function TemplateEditorModal( {
 		templateId
 	);
 	const isRowTemplate = kind === TEMPLATE_KIND_ROW;
+	// Only properties a template can fill in: system ones, rollups and
+	// formulas are read-only and would only list empty rows.
+	const templateFields = useMemo(
+		() =>
+			isRowTemplate
+				? fields.filter( ( field ) => field.editable !== false )
+				: [],
+		[ fields, isRowTemplate ]
+	);
 	const { record: collection } = useEntityRecord(
 		'postType',
 		'crtxt_document',
@@ -313,12 +322,8 @@ export default function TemplateEditorModal( {
 												collectionId={ collectionId }
 												rowId={ templateId }
 												traits={ traits }
-												fields={
-													isRowTemplate ? fields : []
-												}
-												allFields={
-													isRowTemplate ? fields : []
-												}
+												fields={ templateFields }
+												allFields={ templateFields }
 												detailLayoutEntries={ [] }
 												fallbackRecord={ templateRow }
 												isVisible
