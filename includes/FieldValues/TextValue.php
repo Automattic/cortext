@@ -35,4 +35,17 @@ final class TextValue {
 		$value = (string) preg_replace( '/\p{Cc}+/u', ' ', $value );
 		return trim( $value );
 	}
+
+	/**
+	 * Whether a value is an http or https URL with a host. Checks the syntax
+	 * only, so reading a link never waits on the network.
+	 *
+	 * @param string $value Stored link value.
+	 */
+	public static function is_link( string $value ): bool {
+		$parts = wp_parse_url( $value );
+		return is_array( $parts )
+			&& in_array( strtolower( $parts['scheme'] ?? '' ), array( 'http', 'https' ), true )
+			&& '' !== ( $parts['host'] ?? '' );
+	}
 }

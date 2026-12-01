@@ -227,7 +227,7 @@ final class Test_Document_Meta_Fields extends BaseTestCase {
 		$this->assertSame( 200, $picked->get_status() );
 		$this->assertSame( '2026-06-02T09:00:00+00:00', $picked->get_data()['meta'][ $key ] );
 		$this->assertSame( '2026-06-02T09:00:00+00:00', get_post_meta( $this->ids['row_a'], $key, true ) );
-		$this->assertSame( 'sometime soon', get_post_meta( $this->ids['row_a_empty'], $key, true ) );
+		$this->assertSame( 'sometime <b>soon</b>', get_post_meta( $this->ids['row_a_empty'], $key, true ) );
 		$this->assertSame( 200, $text->get_status() );
 	}
 

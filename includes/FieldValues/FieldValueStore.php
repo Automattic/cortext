@@ -77,9 +77,7 @@ final class FieldValueStore {
 			return $stored;
 		}
 
-		// Select values are compared with their options, so both follow the
-		// same rule.
-		$stored = 'select' === $field_type ? TextValue::normalize( $value ) : sanitize_text_field( (string) $value );
+		$stored = TextValue::normalize( $value );
 		$this->update_document_meta( $row_id, $key, $stored );
 		return $stored;
 	}
@@ -111,7 +109,7 @@ final class FieldValueStore {
 		}
 
 		if ( 'datetime' === $field_type ) {
-			return DateTimeValue::normalize( $text ) ?? sanitize_text_field( $text );
+			return DateTimeValue::normalize( $text ) ?? TextValue::normalize( $text );
 		}
 
 		if ( preg_match( '/^(\d{4}-\d{2}-\d{2})/', $text, $matches ) ) {
@@ -119,6 +117,6 @@ final class FieldValueStore {
 		}
 
 		$timestamp = strtotime( $text );
-		return false === $timestamp ? sanitize_text_field( $text ) : gmdate( 'Y-m-d', $timestamp );
+		return false === $timestamp ? TextValue::normalize( $text ) : gmdate( 'Y-m-d', $timestamp );
 	}
 }

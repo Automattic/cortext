@@ -662,13 +662,9 @@ final class Document {
 				'show_in_rest' => 'formula' !== $type,
 			);
 			if ( 'datetime' === $type ) {
-				$config['sanitize_callback'] = static fn( mixed $value ): string => DateTimeValue::normalize( (string) $value ) ?? sanitize_text_field( (string) $value );
-			} elseif ( in_array( $type, array( 'select', 'multiselect' ), true ) ) {
-				// Select values are compared with their options, so both follow
-				// the same rule.
-				$config['sanitize_callback'] = array( TextValue::class, 'normalize' );
+				$config['sanitize_callback'] = static fn( mixed $value ): string => DateTimeValue::normalize( (string) $value ) ?? TextValue::normalize( $value );
 			} elseif ( 'string' === $wp_meta ) {
-				$config['sanitize_callback'] = 'sanitize_text_field';
+				$config['sanitize_callback'] = array( TextValue::class, 'normalize' );
 			}
 			register_post_meta( self::POST_TYPE, 'field-' . (int) $field_id, $config );
 		}

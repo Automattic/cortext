@@ -61,6 +61,63 @@ final class Test_Text_Value extends BaseTestCase {
 	}
 
 	/**
+	 * @dataProvider link_provider
+	 */
+	public function test_is_link_checks_syntax_only( string $url, bool $expected ): void {
+		$this->assertSame( $expected, TextValue::is_link( $url ) );
+	}
+
+	/**
+	 * @return array<string,array{string,bool}>
+	 */
+	public static function link_provider(): array {
+		return array(
+			'public'       => array( 'https://wordpress.org/', true ),
+			'localhost'    => array( 'http://localhost:3000/docs', true ),
+			'port'         => array( 'https://example.com:8443/x', true ),
+			'private ip'   => array( 'http://192.168.1.20/wiki', true ),
+			'upper scheme' => array( 'HTTPS://example.com', true ),
+			'plain text'   => array( 'abc', false ),
+			'empty'        => array( '', false ),
+			'no scheme'    => array( 'example.com', false ),
+			'no host'      => array( 'https:///path', false ),
+			'mailto'       => array( 'mailto:user@example.com', false ),
+			'javascript'   => array( 'javascript:alert(1)', false ),
+		);
+	}
+
+	public function test_link_defaults_reach_rows_as_typed(): void {
+		$url    = 'https://es.wikipedia.org/wiki/Espa%C3%B1a?q=a%20b';
+		$config = FieldDefaults::normalize(
+			array(
+				'mode'  => 'value',
+				'value' => $url,
+			),
+			'url'
+		);
+		$this->assertSame( $url, $config['value'] ?? null );
+
+		$field_id = $this->create_field( 'url' );
+		$row_id   = $this->create_row();
+		( new FieldValueStore() )->write_value( $row_id, $field_id, 'url', $url );
+
+		$this->assertSame( $url, get_post_meta( $row_id, 'field-' . $field_id, true ) );
+	}
+
+	public function test_datetime_text_is_saved_the_same_on_every_path(): void {
+		$field_id = $this->create_field( 'datetime' );
+		( new Document() )->register_field_meta();
+		$by_meta  = $this->create_row();
+		$by_store = $this->create_row();
+
+		update_post_meta( $by_meta, 'field-' . $field_id, 'sometime <b>soon</b>' );
+		( new FieldValueStore() )->write_value( $by_store, $field_id, 'datetime', 'sometime <b>soon</b>' );
+
+		$this->assertSame( 'sometime <b>soon</b>', get_post_meta( $by_meta, 'field-' . $field_id, true ) );
+		$this->assertSame( 'sometime <b>soon</b>', get_post_meta( $by_store, 'field-' . $field_id, true ) );
+	}
+
+	/**
 	 * @dataProvider typed_option_provider
 	 */
 	public function test_select_values_match_their_options( string $typed ): void {

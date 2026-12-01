@@ -72,6 +72,9 @@ final class Test_Field_Type_Converter extends BaseTestCase {
 		$this->assertSame( FieldTypeConverter::STATUS_DISPLAYS, FieldTypeConverter::classify( 'text', 'url', 'https://example.com' ) );
 		$this->assertSame( FieldTypeConverter::STATUS_HIDDEN, FieldTypeConverter::classify( 'text', 'url', 'abc' ) );
 		$this->assertSame( FieldTypeConverter::STATUS_HIDDEN, FieldTypeConverter::classify( 'text', 'url', 'example.com' ) );
+		$this->assertSame( FieldTypeConverter::STATUS_DISPLAYS, FieldTypeConverter::classify( 'text', 'url', 'http://localhost:3000/docs' ) );
+		$this->assertSame( FieldTypeConverter::STATUS_DISPLAYS, FieldTypeConverter::classify( 'text', 'url', 'https://example.com:8443/x' ) );
+		$this->assertSame( FieldTypeConverter::STATUS_DISPLAYS, FieldTypeConverter::classify( 'text', 'url', 'http://192.168.1.20/wiki' ) );
 	}
 
 	public function test_classify_to_checkbox_always_displays(): void {

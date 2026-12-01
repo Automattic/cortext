@@ -92,7 +92,7 @@ final class FieldDefaults {
 			case 'text':
 			case 'url':
 			case 'email':
-				$value = sanitize_text_field( (string) $value );
+				$value = TextValue::normalize( $value );
 				return '' === $value ? null : array(
 					'mode'  => 'value',
 					'value' => $value,
