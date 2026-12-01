@@ -49,7 +49,8 @@ const dialogLabels = {
 // elsewhere hides it.
 const keepOpen = () => {};
 
-// Where the user is: the screen, whether the open document is a collection,
+// Where the user is: the screen, whether it belongs to Trash or Archived,
+// whether the open document is a collection,
 // how many times they have moved since the page loaded and whether they have
 // stayed put for a moment.
 function useTourContext() {
@@ -101,7 +102,20 @@ function useTourContext() {
 		return () => window.clearTimeout( timer );
 	}, [ navigations ] );
 
-	return { screen: target.kind, isCollection, navigations, settled };
+	// Trash and Archived show their documents too, at `trash/<id>`.
+	const lifecycle =
+		target.fromLifecycle ??
+		( [ 'trash', 'archived' ].includes( target.kind )
+			? target.kind
+			: null );
+
+	return {
+		screen: target.kind,
+		lifecycle,
+		isCollection,
+		navigations,
+		settled,
+	};
 }
 
 // Keeps the step to show, and where its target is, in step with the page.
@@ -259,15 +273,18 @@ function ShownStep( { step, anchor, onHide } ) {
 		return () => document.removeEventListener( 'keydown', onKeyDown );
 	}, [ step, previousId, complete, reopen ] );
 
-	// A click anywhere else hides the step until the next screen. Clicking
-	// what it points at counts as having done it.
+	// Clicking what the step points at counts as having done it, and the next
+	// step can follow on the same screen. A click anywhere else hides the
+	// tour until the next screen.
 	useEffect( () => {
 		const onPointerDown = ( event ) => {
 			if ( cardRef.current?.contains( event.target ) ) {
 				return;
 			}
-			if ( anchorRef.current?.element.contains( event.target ) ) {
+			const lit = anchorRef.current?.elements ?? [];
+			if ( lit.some( ( element ) => element.contains( event.target ) ) ) {
 				complete( step.id );
+				return;
 			}
 			onHide();
 		};
@@ -286,12 +303,16 @@ function ShownStep( { step, anchor, onHide } ) {
 
 	// Marks what the step points at, so controls that only show on hover can
 	// stay visible while they are lit.
-	const anchorElement = anchor?.element;
+	const anchorElements = anchor?.elements;
 	useEffect( () => {
-		anchorElement?.setAttribute( 'data-cortext-tour-target', '' );
+		anchorElements?.forEach( ( element ) =>
+			element.setAttribute( 'data-cortext-tour-target', '' )
+		);
 		return () =>
-			anchorElement?.removeAttribute( 'data-cortext-tour-target' );
-	}, [ anchorElement ] );
+			anchorElements?.forEach( ( element ) =>
+				element.removeAttribute( 'data-cortext-tour-target' )
+			);
+	}, [ anchorElements ] );
 
 	const rect = anchor?.rect;
 	const popoverAnchor = useMemo(
@@ -451,10 +472,18 @@ function TourSpotlight( { stepId, rect } ) {
 function PendingTour() {
 	const { tour } = useTour();
 	const [ hiddenAt, setHiddenAt ] = useState( null );
-	const { screen, isCollection, navigations, settled } = useTourContext();
+	const { screen, lifecycle, isCollection, navigations, settled } =
+		useTourContext();
 	const context = useMemo(
-		() => ( { screen, isCollection, navigations, settled, hiddenAt } ),
-		[ screen, isCollection, navigations, settled, hiddenAt ]
+		() => ( {
+			screen,
+			lifecycle,
+			isCollection,
+			navigations,
+			settled,
+			hiddenAt,
+		} ),
+		[ screen, lifecycle, isCollection, navigations, settled, hiddenAt ]
 	);
 	const { step, anchor } = useShownStep( tour, context );
 	const hide = useMemo(

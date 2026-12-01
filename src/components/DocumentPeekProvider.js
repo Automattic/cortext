@@ -16,6 +16,10 @@ import {
 	setPeekToFullStage,
 } from './rowDetailUtils';
 import { rowRoute } from './relations/relationUtils';
+import {
+	DOCUMENT_OPENED_EVENT,
+	notifyProductEvent,
+} from '../hooks/productEvents';
 import { useActiveEditor } from './ActiveEditorContext';
 import { rowSourceCollectionSearch } from '../router/rowSourceCollection';
 import {
@@ -263,6 +267,7 @@ export function DocumentPeekProvider( { children } ) {
 			if ( ! id ) {
 				return;
 			}
+			notifyProductEvent( DOCUMENT_OPENED_EVENT );
 			const current = peekRef.current;
 			const currentMode = current?.mode;
 			// If a side/modal peek is already open, reuse its mode. Caller

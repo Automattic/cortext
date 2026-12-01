@@ -6,6 +6,7 @@ import { DOCUMENT_TRAITS_CHANGED_EVENT } from '../hooks/documentTraitsInvalidati
 import {
 	COMMAND_PALETTE_OPENED_EVENT,
 	DOCUMENT_CREATED_EVENT,
+	DOCUMENT_OPENED_EVENT,
 } from '../hooks/productEvents';
 
 const FEEDBACK_URL = 'https://github.com/Automattic/cortext';
@@ -14,6 +15,11 @@ const feedbackLink = () => ( {
 	href: FEEDBACK_URL,
 	label: __( 'Share feedback on GitHub', 'cortext' ),
 } );
+
+// A document that is open to work on, not one in Trash or Archived.
+function isLiveDocument( { screen, lifecycle, isCollection }, collection ) {
+	return screen === 'document' && ! lifecycle && isCollection === collection;
+}
 
 // The tour, in the order steps take priority. Each step says where it
 // belongs (`when`), what it points at (`anchor`, a selector in the shell or
@@ -70,8 +76,7 @@ const STEPS = [
 	},
 	{
 		id: 'collection',
-		when: ( { screen, isCollection } ) =>
-			screen === 'document' && isCollection === true,
+		when: ( context ) => isLiveDocument( context, true ),
 		anchor: [ { selector: '.cortext-data-view', canvas: true } ],
 		title: () => __( 'This is a collection', 'cortext' ),
 		body: () =>
@@ -82,8 +87,7 @@ const STEPS = [
 	},
 	{
 		id: 'properties',
-		when: ( { screen, isCollection } ) =>
-			screen === 'document' && isCollection === true,
+		when: ( context ) => isLiveDocument( context, true ),
 		anchor: [
 			{
 				selector: '.cortext-column-header-actions--add',
@@ -98,9 +102,44 @@ const STEPS = [
 			),
 	},
 	{
+		id: 'relation',
+		optional: true,
+		when: () => true,
+		anchor: [
+			{
+				selector:
+					'.cortext-add-field-popover__type-button[data-field-type="relation"], .cortext-add-field-popover__type-button[data-field-type="rollup"]',
+				all: true,
+			},
+		],
+		placement: 'right-start',
+		title: () => __( 'Link documents together', 'cortext' ),
+		body: () =>
+			__(
+				'A Relation connects documents across collections, like each album and its label. A Rollup then counts or adds up what’s on the other side.',
+				'cortext'
+			),
+	},
+	{
+		id: 'peek',
+		when: ( context ) => isLiveDocument( context, true ),
+		anchor: [
+			{
+				selector: 'tbody tr:first-child .cortext-title-cell',
+				canvas: true,
+			},
+		],
+		completeOn: DOCUMENT_OPENED_EVENT,
+		title: () => __( 'Open any document', 'cortext' ),
+		body: () =>
+			__(
+				'Every row is a document of its own. Hover one and click “Open” to read and write in it.',
+				'cortext'
+			),
+	},
+	{
 		id: 'add-trait',
-		when: ( { screen, isCollection } ) =>
-			screen === 'document' && isCollection === false,
+		when: ( context ) => isLiveDocument( context, false ),
 		anchor: [
 			{
 				selector:
@@ -118,6 +157,26 @@ const STEPS = [
 			),
 	},
 	{
+		id: 'mentions',
+		when: ( context ) => isLiveDocument( context, false ),
+		anchor: [
+			{
+				selector: '.is-root-container > p.wp-block-paragraph',
+				canvas: true,
+			},
+			{
+				selector: '.block-editor-default-block-appender',
+				canvas: true,
+			},
+		],
+		title: () => __( 'Link as you write', 'cortext' ),
+		body: () =>
+			__(
+				'Type @ to link another document, or # to give this one a trait.',
+				'cortext'
+			),
+	},
+	{
 		id: 'traits',
 		when: ( { screen } ) => screen === 'traits',
 		anchor: [ { selector: '.cortext-traits-pane h2' } ],
@@ -125,6 +184,42 @@ const STEPS = [
 		body: () =>
 			__(
 				'Any document can have any of these traits. Open one to go to its collection.',
+				'cortext'
+			),
+	},
+	{
+		id: 'trash',
+		optional: true,
+		when: ( { lifecycle } ) => lifecycle === 'trash',
+		anchor: [
+			{
+				selector:
+					'.cortext-sidebar__lifecycle:has(.cortext-lifecycle__items) .cortext-lifecycle__header',
+			},
+		],
+		placement: 'right-start',
+		title: () => __( 'What’s in Trash', 'cortext' ),
+		body: () =>
+			__(
+				'Documents stay here for 30 days, then they’re deleted for good. Restore one to put it back where it was.',
+				'cortext'
+			),
+	},
+	{
+		id: 'archived',
+		optional: true,
+		when: ( { lifecycle } ) => lifecycle === 'archived',
+		anchor: [
+			{
+				selector:
+					'.cortext-sidebar__lifecycle:has(.cortext-lifecycle__items) .cortext-lifecycle__header',
+			},
+		],
+		placement: 'right-start',
+		title: () => __( 'Archived documents', 'cortext' ),
+		body: () =>
+			__(
+				'They’re read only and stay out of the sidebar and search. Unarchive one to bring it back.',
 				'cortext'
 			),
 	},

@@ -339,6 +339,7 @@ export default function AddFieldPopover( {
 								key={ option.value }
 								type="button"
 								className="cortext-add-field-popover__type-button"
+								data-field-type={ option.value }
 								onClick={ () => submit( option.value ) }
 								disabled={ isBusy }
 							>

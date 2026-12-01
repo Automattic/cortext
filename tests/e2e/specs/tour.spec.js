@@ -12,8 +12,13 @@ const INTRO = [ 'welcome', 'demo-content', 'create-document', 'wrap-up' ];
 const CONTEXTUAL = [
 	'collection',
 	'properties',
+	'relation',
+	'peek',
 	'add-trait',
+	'mentions',
 	'traits',
+	'trash',
+	'archived',
 	'import',
 	'command-palette',
 	'wrap-up',
