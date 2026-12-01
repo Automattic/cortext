@@ -1,4 +1,13 @@
-import { Button, Modal, TextControl } from '@wordpress/components';
+import {
+	Button,
+	Flex,
+	Modal,
+	TextControl,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalText as Text,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalVStack as VStack,
+} from '@wordpress/components';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
@@ -43,45 +52,63 @@ export default function TypeToConfirmDialog( {
 			} }
 			size="small"
 		>
-			<p>{ message }</p>
-			<div ref={ inputWrapperRef }>
-				<TextControl
-					__nextHasNoMarginBottom
-					label={ confirmPhrase }
-					hideLabelFromVision
-					placeholder={ confirmPhrase }
-					value={ value }
-					onChange={ setValue }
-					onKeyDown={ ( event ) => {
-						if ( event.key === 'Enter' && matches && ! isBusy ) {
-							event.preventDefault();
-							submit();
-						} else if ( event.key === 'Escape' && ! isBusy ) {
-							event.preventDefault();
-							onCancel();
-						}
-					} }
-					disabled={ isBusy }
-				/>
-			</div>
-			<div className="cortext-type-to-confirm__actions">
-				<Button
-					variant="tertiary"
-					onClick={ onCancel }
-					disabled={ isBusy }
+			<VStack spacing={ 8 }>
+				<VStack spacing={ 4 }>
+					<Text>{ message }</Text>
+					<div ref={ inputWrapperRef }>
+						<TextControl
+							__next40pxDefaultSize
+							__nextHasNoMarginBottom
+							label={ confirmPhrase }
+							hideLabelFromVision
+							placeholder={ confirmPhrase }
+							value={ value }
+							onChange={ setValue }
+							onKeyDown={ ( event ) => {
+								if (
+									event.key === 'Enter' &&
+									matches &&
+									! isBusy
+								) {
+									event.preventDefault();
+									submit();
+								} else if (
+									event.key === 'Escape' &&
+									! isBusy
+								) {
+									event.preventDefault();
+									onCancel();
+								}
+							} }
+							disabled={ isBusy }
+						/>
+					</div>
+				</VStack>
+				<Flex
+					className="cortext-type-to-confirm__actions"
+					direction="row"
+					justify="flex-end"
 				>
-					{ cancelLabel }
-				</Button>
-				<Button
-					variant="primary"
-					isDestructive
-					onClick={ submit }
-					disabled={ ! matches || isBusy }
-					isBusy={ isBusy }
-				>
-					{ confirmLabel }
-				</Button>
-			</div>
+					<Button
+						__next40pxDefaultSize
+						variant="tertiary"
+						onClick={ onCancel }
+						disabled={ isBusy }
+					>
+						{ cancelLabel }
+					</Button>
+					<Button
+						__next40pxDefaultSize
+						variant="primary"
+						isDestructive
+						onClick={ submit }
+						disabled={ ! matches || isBusy }
+						isBusy={ isBusy }
+					>
+						{ confirmLabel }
+					</Button>
+				</Flex>
+			</VStack>
 		</Modal>
 	);
 }
