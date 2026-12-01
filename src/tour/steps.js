@@ -34,15 +34,15 @@ const STEPS = [
 		id: 'welcome',
 		intro: true,
 		when: () => true,
-		title: () => __( 'Welcome to Cortext', 'cortext' ),
+		title: () => __( 'Welcome aboard!', 'cortext' ),
 		body: () =>
 			__(
-				'Your documents and collections, all in one place. Cortext is still in beta, so expect rough edges: start with test content, and tell us what breaks or feels off.',
+				'Everything you write and track, in one place. Fair warning, we’re still in beta: play with test content first, and shout when something feels off.',
 				'cortext'
 			),
 		link: feedbackLink,
 		settings: TourSettings,
-		nextLabel: () => __( 'Show me around', 'cortext' ),
+		nextLabel: () => __( 'Let’s go', 'cortext' ),
 	},
 	{
 		id: 'demo-content',
@@ -52,13 +52,13 @@ const STEPS = [
 		anchor: [
 			{ selector: '.cortext-canvas__empty-actions .components-button' },
 		],
-		title: () => __( 'Want something to play with?', 'cortext' ),
+		title: () => __( 'Empty in here!', 'cortext' ),
 		body: () =>
 			__(
-				'Add demo content to see how Cortext works with real documents, or start from scratch.',
+				'Fill it with demo content to see Cortext in action, or start fresh.',
 				'cortext'
 			),
-		nextLabel: () => __( 'Start from scratch', 'cortext' ),
+		nextLabel: () => __( 'Start fresh', 'cortext' ),
 	},
 	{
 		id: 'create-document',
@@ -67,10 +67,10 @@ const STEPS = [
 		anchor: [ { selector: '.cortext-sidebar__split-action-primary' } ],
 		placement: 'right-start',
 		completeOn: DOCUMENT_CREATED_EVENT,
-		title: () => __( 'Create a document', 'cortext' ),
+		title: () => __( 'Your first document', 'cortext' ),
 		body: () =>
 			__(
-				'Everything in Cortext is a document. Hit + to add one, and find them all here in the sidebar.',
+				'Notes, plans, recipes: they’re all documents here. Hit + and give it a go.',
 				'cortext'
 			),
 	},
@@ -78,10 +78,10 @@ const STEPS = [
 		id: 'collection',
 		when: ( context ) => isLiveDocument( context, true ),
 		anchor: [ { selector: '.cortext-data-view', canvas: true } ],
-		title: () => __( 'This is a collection', 'cortext' ),
+		title: () => __( 'A collection!', 'cortext' ),
 		body: () =>
 			__(
-				'It’s made of the documents that share its trait. This page is where you set up that trait’s properties and look at its documents.',
+				'Think of it as a home for documents that share a trait. Set it up here and watch them all line up.',
 				'cortext'
 			),
 	},
@@ -94,10 +94,10 @@ const STEPS = [
 				canvas: true,
 			},
 		],
-		title: () => __( 'Add properties', 'cortext' ),
+		title: () => __( 'What do you want to track?', 'cortext' ),
 		body: () =>
 			__(
-				'Every document with this trait gets its properties, like a date or a status. Add one here.',
+				'A date, a status, a 5-star rating? Add a property and every document here gets it, no copy-paste needed.',
 				'cortext'
 			),
 	},
@@ -113,10 +113,10 @@ const STEPS = [
 			},
 		],
 		placement: 'right-start',
-		title: () => __( 'Link documents together', 'cortext' ),
+		title: () => __( 'Things are better together', 'cortext' ),
 		body: () =>
 			__(
-				'A Relation connects documents across collections, like each album and its label. A Rollup then counts or adds up what’s on the other side.',
+				'Link an album to its label with a Relation, then let a Rollup do the math on the other side.',
 				'cortext'
 			),
 	},
@@ -130,10 +130,10 @@ const STEPS = [
 			},
 		],
 		completeOn: DOCUMENT_OPENED_EVENT,
-		title: () => __( 'Open any document', 'cortext' ),
+		title: () => __( 'Peek inside', 'cortext' ),
 		body: () =>
 			__(
-				'Every row is a document of its own. Hover one and click “Open” to read and write in it.',
+				'Each row hides a whole document. Hover and hit “Open” to see what’s in there.',
 				'cortext'
 			),
 	},
@@ -149,10 +149,10 @@ const STEPS = [
 			{ selector: '[data-type="core/post-title"]', canvas: true },
 		],
 		completeOn: DOCUMENT_TRAITS_CHANGED_EVENT,
-		title: () => __( 'Give it a trait', 'cortext' ),
+		title: () => __( 'Is this a Book? A Person? A Task?', 'cortext' ),
 		body: () =>
 			__(
-				'A trait gives this document properties, and it shows up in that trait’s collection too. Look for “Add trait” here.',
+				'Add a trait and this document picks up its properties and joins its collection.',
 				'cortext'
 			),
 	},
@@ -169,10 +169,10 @@ const STEPS = [
 				canvas: true,
 			},
 		],
-		title: () => __( 'Link as you write', 'cortext' ),
+		title: () => __( 'Two handy shortcuts', 'cortext' ),
 		body: () =>
 			__(
-				'Type @ to link another document, or # to give this one a trait.',
+				'@ links a document, # adds a trait. Try them while you type!',
 				'cortext'
 			),
 	},
@@ -180,10 +180,10 @@ const STEPS = [
 		id: 'traits',
 		when: ( { screen } ) => screen === 'traits',
 		anchor: [ { selector: '.cortext-traits-pane h2' } ],
-		title: () => __( 'All your traits', 'cortext' ),
+		title: () => __( 'Your traits, all lined up', 'cortext' ),
 		body: () =>
 			__(
-				'Any document can have any of these traits. Open one to go to its collection.',
+				'Mix and match them on any document. Click one to visit its collection.',
 				'cortext'
 			),
 	},
@@ -198,10 +198,10 @@ const STEPS = [
 			},
 		],
 		placement: 'right-start',
-		title: () => __( 'What’s in Trash', 'cortext' ),
+		title: () => __( 'Oops, didn’t mean to?', 'cortext' ),
 		body: () =>
 			__(
-				'Documents stay here for 30 days, then they’re deleted for good. Restore one to put it back where it was.',
+				'You’ve got 30 days to bring things back. Restore puts them right where they were.',
 				'cortext'
 			),
 	},
@@ -216,10 +216,10 @@ const STEPS = [
 			},
 		],
 		placement: 'right-start',
-		title: () => __( 'Archived documents', 'cortext' ),
+		title: () => __( 'Done, but worth keeping', 'cortext' ),
 		body: () =>
 			__(
-				'They’re read only and stay out of the sidebar and search. Unarchive one to bring it back.',
+				'They’re tucked away here, read only. Unarchive brings one back to life.',
 				'cortext'
 			),
 	},
@@ -228,10 +228,10 @@ const STEPS = [
 		optional: true,
 		when: ( { screen } ) => screen === 'import',
 		anchor: [ { selector: '.cortext-import-pane__form' } ],
-		title: () => __( 'Bring your Notion workspace', 'cortext' ),
+		title: () => __( 'Bring your stuff', 'cortext' ),
 		body: () =>
 			__(
-				'Connect Notion and your pages come over as documents and collections.',
+				'Connect Notion and we’ll carry your pages over as documents and collections.',
 				'cortext'
 			),
 	},
@@ -241,12 +241,12 @@ const STEPS = [
 		anchor: [ { selector: '.cortext-sidebar__quick-action--search' } ],
 		placement: 'right-start',
 		completeOn: COMMAND_PALETTE_OPENED_EVENT,
-		title: () => __( 'Jump anywhere', 'cortext' ),
+		title: () => __( 'Fast as a keystroke', 'cortext' ),
 		body: () =>
 			sprintf(
 				/* translators: %s: keyboard shortcut, e.g. ⌘K */
 				__(
-					'Search your documents or run a command from here. %s opens it from anywhere.',
+					'%s, type a few letters, and you’re there. Commands live here too.',
 					'cortext'
 				),
 				displayShortcut.primary( 'k' )
@@ -256,10 +256,10 @@ const STEPS = [
 		id: 'wrap-up',
 		last: true,
 		when: () => true,
-		title: () => __( 'That’s the tour', 'cortext' ),
+		title: () => __( 'You’re all set', 'cortext' ),
 		body: () =>
 			__(
-				'To see it again, open the command palette and run “Take the tour”. And tell us what you’d like Cortext to do next.',
+				'Run “Take the tour” from the command palette anytime. Ideas or bugs? We’re all ears.',
 				'cortext'
 			),
 		link: feedbackLink,

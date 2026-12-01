@@ -17,7 +17,7 @@ export default function TourSettings() {
 			className="cortext-tour__settings"
 			label={ __( 'Color scheme', 'cortext' ) }
 			help={ __(
-				'You can change it later from the sidebar.',
+				'Changed your mind? It lives in the sidebar too.',
 				'cortext'
 			) }
 			value={ preference }

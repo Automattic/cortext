@@ -119,10 +119,10 @@ test.describe( 'Guided tour', () => {
 	test( 'welcomes a first visit with the settings to pick first', async () => {
 		await openApp( page, String( seededPage.id ) );
 
-		const welcome = step( page, 'Welcome to Cortext' );
+		const welcome = step( page, 'Welcome aboard!' );
 		await expect( welcome ).toBeVisible();
 		await expect( welcome ).toContainText( 'still in beta' );
-		await expect( welcome ).toContainText( 'start with test content' );
+		await expect( welcome ).toContainText( 'play with test content first' );
 		await expect(
 			welcome.getByRole( 'link', { name: /Share feedback on GitHub/ } )
 		).toBeVisible();
@@ -144,8 +144,8 @@ test.describe( 'Guided tour', () => {
 		).toBeChecked();
 		await expect( welcome ).toBeVisible();
 
-		await welcome.getByRole( 'button', { name: 'Show me around' } ).click();
-		const create = step( page, 'Create a document' );
+		await welcome.getByRole( 'button', { name: 'Let’s go' } ).click();
+		const create = step( page, 'Your first document' );
 		await expect( create ).toBeVisible();
 
 		await page.keyboard.press( 'ArrowLeft' );
@@ -156,7 +156,9 @@ test.describe( 'Guided tour', () => {
 
 		await page.keyboard.press( 'Escape' );
 		await expect( create ).toBeHidden();
-		await expect( step( page, 'Give it a trait' ) ).toBeVisible();
+		await expect(
+			step( page, 'Is this a Book? A Person? A Task?' )
+		).toBeVisible();
 	} );
 
 	test( 'shows a step on its screen and brings it back on return', async () => {
@@ -164,7 +166,7 @@ test.describe( 'Guided tour', () => {
 		await saveTour( page, { off: false, done: allBut( 'traits' ) } );
 		await openApp( page, String( seededPage.id ) );
 
-		const traits = step( page, 'All your traits' );
+		const traits = step( page, 'Your traits, all lined up' );
 		await expect(
 			page.locator( 'iframe[name="editor-canvas"]' ).first()
 		).toBeVisible( { timeout: 15000 } );
@@ -193,7 +195,7 @@ test.describe( 'Guided tour', () => {
 		} );
 		await openApp( page, String( seededPage.id ) );
 
-		const create = step( page, 'Create a document' );
+		const create = step( page, 'Your first document' );
 		await expect( create ).toBeVisible();
 
 		const saved = page.waitForResponse(
@@ -216,7 +218,9 @@ test.describe( 'Guided tour', () => {
 
 		try {
 			await page.reload();
-			await expect( step( page, 'Give it a trait' ) ).toBeVisible( {
+			await expect(
+				step( page, 'Is this a Book? A Person? A Task?' )
+			).toBeVisible( {
 				timeout: 15000,
 			} );
 			await expect( create ).toBeHidden();
@@ -237,7 +241,7 @@ test.describe( 'Guided tour', () => {
 		} );
 		await openApp( page, 'traits' );
 
-		const traits = step( page, 'All your traits' );
+		const traits = step( page, 'Your traits, all lined up' );
 		await expect( traits ).toBeVisible();
 
 		// A click elsewhere only hides the step until the next screen.
@@ -266,7 +270,7 @@ test.describe( 'Guided tour', () => {
 	} ) => {
 		await openApp( page, String( seededPage.id ) );
 
-		const welcome = step( page, 'Welcome to Cortext' );
+		const welcome = step( page, 'Welcome aboard!' );
 		const saved = page.waitForResponse(
 			( response ) =>
 				response.url().includes( 'cortext/v1/tour' ) && response.ok()
@@ -290,9 +294,7 @@ test.describe( 'Guided tour', () => {
 			await expect(
 				other.page.locator( '.cortext-sidebar' )
 			).toBeVisible( { timeout: 15000 } );
-			await expect(
-				step( other.page, 'Welcome to Cortext' )
-			).toBeHidden();
+			await expect( step( other.page, 'Welcome aboard!' ) ).toBeHidden();
 		} finally {
 			await other.context.close();
 		}
@@ -303,7 +305,7 @@ test.describe( 'Guided tour', () => {
 		await saveTour( page, { off: true, done: [ 'welcome' ] } );
 		await openApp( page, String( seededPage.id ) );
 
-		const welcome = step( page, 'Welcome to Cortext' );
+		const welcome = step( page, 'Welcome aboard!' );
 		await expect( page.locator( '.cortext-sidebar' ) ).toBeVisible( {
 			timeout: 15000,
 		} );
@@ -322,7 +324,7 @@ test.describe( 'Guided tour', () => {
 	test( 'starts over on the screen where a step was hidden', async () => {
 		await openApp( page, String( seededPage.id ) );
 
-		const welcome = step( page, 'Welcome to Cortext' );
+		const welcome = step( page, 'Welcome aboard!' );
 		await expect( welcome ).toBeVisible();
 
 		// Opening the palette from the sidebar is a click outside the step,
@@ -342,7 +344,7 @@ test.describe( 'Guided tour', () => {
 		} );
 		await openApp( page, String( seededPage.id ) );
 
-		const end = step( page, 'That’s the tour' );
+		const end = step( page, 'You’re all set' );
 		await expect( end ).toBeVisible();
 		await expect( end ).toContainText( 'Take the tour' );
 		await expect(

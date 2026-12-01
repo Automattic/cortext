@@ -245,7 +245,7 @@ function ShownStep( { step, anchor, onHide } ) {
 		createNotice(
 			'info',
 			__(
-				'Tour skipped. To take it again, open the command palette and run “Take the tour”.',
+				'Tour skipped. It’s waiting in the command palette whenever you want it.',
 				'cortext'
 			),
 			{ type: 'snackbar', id: 'cortext-tour-skipped' }
