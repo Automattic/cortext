@@ -6,6 +6,7 @@ import {
 	MenuItem,
 	Notice,
 } from '@wordpress/components';
+import { useSelect } from '@wordpress/data';
 import { useState } from '@wordpress/element';
 import {
 	chevronDownSmall,
@@ -15,19 +16,10 @@ import {
 
 import DocumentIcon from './DocumentIcon';
 import { COLLECTION_ICON } from '../documents';
-import {
-	lastTraitReason,
-	newPropertyScope,
-	traitLabel,
-} from '../documents/traits';
-import { useIsDocumentFrozen } from '../documents/readOnlyStore';
+import { lastTraitReason, traitLabel } from '../documents/traits';
 import RowProperties from './RowProperties';
-import {
-	CollectionFieldsProvider,
-	CollectionFieldsSnapshotProvider,
-} from './CollectionFieldsContext';
-import AddFieldPopover from './fields/AddFieldPopover';
-import FocusOnMount from './FocusOnMount';
+import { CollectionFieldsSnapshotProvider } from './CollectionFieldsContext';
+import AddPropertyForm, { canAddPropertyTo } from './fields/AddPropertyForm';
 import { TITLE_FIELD_ID } from './dataViewColumns';
 import useCollectionFields from '../hooks/useCollectionFields';
 import useDetailLayoutEditing from '../hooks/useDetailLayoutEditing';
@@ -129,20 +121,10 @@ function CollectionGroupHeader( {
 					) }
 					renderContent={ ( { onClose } ) =>
 						isAddingProperty ? (
-							<FocusOnMount>
-								<CollectionFieldsProvider
-									collectionId={ collection.id }
-								>
-									<AddFieldPopover
-										collectionId={ collection.id }
-										scope={ newPropertyScope(
-											collection.singular_name,
-											collection.title
-										) }
-										onCreate={ onClose }
-									/>
-								</CollectionFieldsProvider>
-							</FocusOnMount>
+							<AddPropertyForm
+								collection={ collection }
+								onCreate={ onClose }
+							/>
 						) : (
 							<MenuGroup>
 								{ canAddProperty ? (
@@ -252,13 +234,13 @@ export function TraitPropertyGroup( {
 			field.id !== TITLE_FIELD_ID && field.cortextDetailVisible !== false
 	).length;
 	const showEmptyNotice = ! layout.isLayoutEditingEnabled && count === 0;
-	// A locked collection keeps its properties.
-	const isCollectionFrozen = useIsDocumentFrozen( collectionId );
+	// The header menu, and "Add property" with it, steps aside while
+	// customizing.
 	const canAddProperty =
-		layout.canEditLayout &&
-		! isCollectionFrozen &&
-		! isReadOnly &&
-		! isLayoutEditing;
+		useSelect(
+			( select ) => canAddPropertyTo( select, collectionId ),
+			[ collectionId ]
+		) && ! isLayoutEditing;
 
 	return (
 		<div className={ `cortext-property-group ${ className }`.trim() }>

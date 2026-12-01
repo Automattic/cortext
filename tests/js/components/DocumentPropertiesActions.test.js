@@ -1,9 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 
 let mockTraits;
-let mockEditable;
-let mockFrozenIds;
-let mockAddFieldProps;
+let mockAddable;
+let mockAddFormProps;
+let mockLoadedFor;
 
 import DocumentPropertiesActions from '../../../src/components/DocumentPropertiesActions';
 import { DocumentPropertiesProvider } from '../../../src/components/DocumentPropertiesContext';
@@ -43,29 +43,24 @@ jest.mock( '@wordpress/icons', () => ( {
 	unseen: 'unseen',
 } ) );
 
-jest.mock( '../../../src/components/fields/AddFieldPopover', () => ( {
+jest.mock( '../../../src/components/fields/AddPropertyForm', () => ( {
 	__esModule: true,
+	canAddPropertyTo: ( _select, id ) => mockAddable.includes( id ),
 	default: ( props ) => {
-		mockAddFieldProps = props;
-		return <p data-testid="add-field">{ props.scope }</p>;
+		mockAddFormProps = props;
+		return <p data-testid="add-field">{ props.collection.title }</p>;
 	},
 } ) );
 
-jest.mock( '@wordpress/core-data', () => ( { store: 'core' } ) );
 jest.mock( '@wordpress/data', () => ( {
-	useSelect: ( mapSelect ) =>
-		mapSelect( () => ( {
-			canUser: ( _action, { id } ) => mockEditable.includes( id ),
-			getEntityRecord: ( _kind, _name, id ) => ( {
-				cortext_frozen: mockFrozenIds.includes( id )
-					? { frozen_by: 1 }
-					: null,
-			} ),
-		} ) ),
+	useSelect: ( mapSelect ) => mapSelect( () => ( {} ) ),
 } ) );
 jest.mock( '../../../src/hooks/useDocumentTraits', () => ( {
 	__esModule: true,
-	default: () => ( { collections: mockTraits } ),
+	default: ( id ) => {
+		mockLoadedFor = id;
+		return { collections: id ? mockTraits : [] };
+	},
 } ) );
 jest.mock( '../../../src/components/DocumentIcon', () => ( {
 	__esModule: true,
@@ -78,21 +73,18 @@ jest.mock( '../../../src/documents', () => ( {
 jest.mock( '../../../src/documents/readOnlyStore', () => ( {
 	useIsDocumentFrozen: () => false,
 } ) );
-jest.mock( '../../../src/components/CollectionFieldsContext', () => ( {
-	CollectionFieldsProvider: ( { children } ) => <>{ children }</>,
-} ) );
 
 const BOOKS = { id: 3, title: 'Books', singular_name: 'Book' };
 const AUTHORS = { id: 7, title: 'Authors', singular_name: 'Author' };
 
 beforeEach( () => {
 	mockTraits = [];
-	mockEditable = [ 3, 7 ];
-	mockFrozenIds = [];
-	mockAddFieldProps = undefined;
+	mockAddable = [ 3, 7 ];
+	mockAddFormProps = undefined;
+	mockLoadedFor = undefined;
 } );
 
-function renderActions() {
+function renderActions( props = {} ) {
 	return render(
 		<DocumentPropertiesProvider
 			collectionId={ 3 }
@@ -101,7 +93,7 @@ function renderActions() {
 			isVisible
 			onToggleVisible={ jest.fn() }
 		>
-			<DocumentPropertiesActions />
+			<DocumentPropertiesActions { ...props } />
 		</DocumentPropertiesProvider>
 	);
 }
@@ -112,10 +104,7 @@ describe( 'DocumentPropertiesActions', () => {
 		renderActions();
 
 		expect( screen.queryByRole( 'group', { name: 'Add to' } ) ).toBeNull();
-		expect( mockAddFieldProps.collectionId ).toBe( 3 );
-		expect(
-			screen.getByText( 'Every Book gets this property.' )
-		).toBeInTheDocument();
+		expect( mockAddFormProps.collection ).toBe( BOOKS );
 	} );
 
 	it( 'asks which trait first when the document has several', () => {
@@ -132,28 +121,31 @@ describe( 'DocumentPropertiesActions', () => {
 
 		fireEvent.click( screen.getByRole( 'menuitem', { name: 'Author' } ) );
 
-		expect( mockAddFieldProps.collectionId ).toBe( 7 );
-		expect(
-			screen.getByText( 'Every Author gets this property.' )
-		).toBeInTheDocument();
+		expect( mockAddFormProps.collection ).toBe( AUTHORS );
 
 		fireEvent.click( screen.getByRole( 'button', { name: 'Back' } ) );
 		expect( screen.getByRole( 'group', { name: 'Add to' } ) ).toBeVisible();
 	} );
 
-	it( 'leaves out traits the user can’t edit or that are locked', () => {
-		mockTraits = [ BOOKS, AUTHORS, { id: 11, title: 'People' } ];
-		mockEditable = [ 3, 11 ];
-		mockFrozenIds = [ 11 ];
+	it( 'leaves out traits that can’t take a property', () => {
+		mockTraits = [ BOOKS, AUTHORS ];
+		mockAddable = [ 3 ];
 		renderActions();
 
 		expect( screen.queryByRole( 'menuitem' ) ).toBeNull();
-		expect( mockAddFieldProps.collectionId ).toBe( 3 );
+		expect( mockAddFormProps.collection ).toBe( BOOKS );
+	} );
+
+	it( 'uses the traits it is given instead of loading them', () => {
+		renderActions( { traits: [ AUTHORS ] } );
+
+		expect( mockLoadedFor ).toBeNull();
+		expect( mockAddFormProps.collection ).toBe( AUTHORS );
 	} );
 
 	it( 'offers no Add property when no trait can take one', () => {
 		mockTraits = [ BOOKS ];
-		mockEditable = [];
+		mockAddable = [];
 		renderActions();
 
 		expect(

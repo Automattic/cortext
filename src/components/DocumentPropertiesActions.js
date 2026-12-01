@@ -5,65 +5,51 @@ import {
 	MenuItem,
 	PanelBody,
 } from '@wordpress/components';
-import { store as coreStore } from '@wordpress/core-data';
 import { useSelect } from '@wordpress/data';
 import { useMemo, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { chevronLeftSmall, pencil, plus, seen, unseen } from '@wordpress/icons';
 
-import AddFieldPopover from './fields/AddFieldPopover';
+import AddPropertyForm, { canAddPropertyTo } from './fields/AddPropertyForm';
 import DocumentIcon from './DocumentIcon';
 import FocusOnMount from './FocusOnMount';
-import { CollectionFieldsProvider } from './CollectionFieldsContext';
 import { useDocumentPropertiesContext } from './DocumentPropertiesContext';
 import { COLLECTION_ICON } from '../documents';
 import { useIsDocumentFrozen } from '../documents/readOnlyStore';
 import {
-	newPropertyScope,
 	traitLabel,
 	visibleTraits,
 	withInheritedFrom,
 } from '../documents/traits';
-import { DOCUMENT_POST_TYPE } from '../collections';
 import useDocumentTraits from '../hooks/useDocumentTraits';
 
-// The traits of a document that can take a new property: the visible ones the
-// user can edit and that aren't locked, the source collection first.
-function usePropertyTargets( rowId, sourceId ) {
-	const { collections } = useDocumentTraits( rowId );
+import './DocumentPropertiesActions.scss';
+
+// The traits of a document that can take a new property, the source
+// collection first. The properties block passes the traits it already holds;
+// the document inspector loads them, sharing the first load with its Traits
+// panel.
+function usePropertyTargets( { rowId, sourceId, traits } ) {
+	const loaded = useDocumentTraits( traits ? null : rowId );
 	const visible = useMemo( () => {
-		const shown = visibleTraits( withInheritedFrom( collections ) );
-		const source = shown.filter( ( trait ) => trait.id === sourceId );
+		const shown =
+			traits ?? visibleTraits( withInheritedFrom( loaded.collections ) );
 		return [
-			...source,
+			...shown.filter( ( trait ) => trait.id === sourceId ),
 			...shown.filter( ( trait ) => trait.id !== sourceId ),
 		];
-	}, [ collections, sourceId ] );
+	}, [ traits, loaded.collections, sourceId ] );
 	return useSelect(
 		( select ) =>
-			visible.filter(
-				( trait ) =>
-					select( coreStore ).canUser( 'update', {
-						kind: 'postType',
-						name: DOCUMENT_POST_TYPE,
-						id: trait.id,
-					} ) === true &&
-					! select( coreStore ).getEntityRecord(
-						'postType',
-						DOCUMENT_POST_TYPE,
-						trait.id
-					)?.cortext_frozen
-			),
+			visible.filter( ( trait ) => canAddPropertyTo( select, trait.id ) ),
 		[ visible ]
 	);
 }
 
 // "Add property" for a document. With one trait it opens the new-property
-// form for that collection; with several it asks which trait first. The row
-// editor does not mount the collection field context, but AddFieldPopover
-// needs it for relation and rollup targets.
-function AddPropertyControl( { rowId, sourceId } ) {
-	const targets = usePropertyTargets( rowId, sourceId );
+// form for that collection; with several it asks which trait first.
+function AddPropertyControl( { rowId, sourceId, traits } ) {
+	const targets = usePropertyTargets( { rowId, sourceId, traits } );
 	const [ pickedId, setPickedId ] = useState( null );
 	if ( targets.length === 0 ) {
 		return null;
@@ -98,7 +84,6 @@ function AddPropertyControl( { rowId, sourceId } ) {
 					<>
 						{ targets.length > 1 ? (
 							<Button
-								className="cortext-document-properties-actions__back"
 								variant="tertiary"
 								size="small"
 								icon={ chevronLeftSmall }
@@ -107,20 +92,10 @@ function AddPropertyControl( { rowId, sourceId } ) {
 								{ __( 'Back', 'cortext' ) }
 							</Button>
 						) : null }
-						<FocusOnMount>
-							<CollectionFieldsProvider
-								collectionId={ target.id }
-							>
-								<AddFieldPopover
-									collectionId={ target.id }
-									scope={ newPropertyScope(
-										target.singular_name,
-										target.title
-									) }
-									onCreate={ onClose }
-								/>
-							</CollectionFieldsProvider>
-						</FocusOnMount>
+						<AddPropertyForm
+							collection={ target }
+							onCreate={ onClose }
+						/>
 					</>
 				) : (
 					<FocusOnMount>
@@ -153,12 +128,11 @@ function AddPropertyControl( { rowId, sourceId } ) {
 	);
 }
 
-import './DocumentPropertiesActions.scss';
-
 // Property actions shown in the document inspector and the block inspector.
 // Values are edited in the document block; this panel handles visibility and
-// adding properties.
-export default function DocumentPropertiesActions() {
+// adding properties. `traits` are the document's visible traits when the
+// caller already has them.
+export default function DocumentPropertiesActions( { traits } ) {
 	const ctx = useDocumentPropertiesContext();
 	// A frozen collection keeps its row layout.
 	const isSchemaFrozen = useIsDocumentFrozen( ctx?.collectionId );
@@ -213,7 +187,11 @@ export default function DocumentPropertiesActions() {
 							: __( 'Customize', 'cortext' ) }
 					</Button>
 				) }
-				<AddPropertyControl rowId={ rowId } sourceId={ collectionId } />
+				<AddPropertyControl
+					rowId={ rowId }
+					sourceId={ collectionId }
+					traits={ traits }
+				/>
 			</div>
 		</PanelBody>
 	);

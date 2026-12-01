@@ -10,8 +10,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 let mockFields;
 let mockLayout;
 let mockRowPropertiesProps;
-let mockFrozen;
-let mockAddFieldProps;
+let mockCanAdd;
+let mockAddFormProps;
 
 jest.mock( '../../../src/hooks/useCollectionFields', () => ( {
 	__esModule: true,
@@ -38,20 +38,16 @@ jest.mock( '../../../src/components/DocumentIcon', () => ( {
 
 jest.mock( '../../../src/components/CollectionFieldsContext', () => ( {
 	__esModule: true,
-	CollectionFieldsProvider: ( { children } ) => <>{ children }</>,
 	CollectionFieldsSnapshotProvider: ( { children } ) => <>{ children }</>,
 } ) );
 
-jest.mock( '../../../src/components/fields/AddFieldPopover', () => ( {
+jest.mock( '../../../src/components/fields/AddPropertyForm', () => ( {
 	__esModule: true,
+	canAddPropertyTo: () => mockCanAdd,
 	default: ( props ) => {
-		mockAddFieldProps = props;
-		return <p data-testid="add-field">{ props.scope }</p>;
+		mockAddFormProps = props;
+		return <p data-testid="add-property-form" />;
 	},
-} ) );
-
-jest.mock( '../../../src/documents/readOnlyStore', () => ( {
-	useIsDocumentFrozen: () => mockFrozen,
 } ) );
 
 jest.mock( '@wordpress/components', () => ( {
@@ -106,8 +102,8 @@ beforeEach( () => {
 		hasLayoutProperties: true,
 	};
 	mockRowPropertiesProps = undefined;
-	mockFrozen = false;
-	mockAddFieldProps = undefined;
+	mockCanAdd = false;
+	mockAddFormProps = undefined;
 } );
 
 describe( 'AdditionalCollectionProperties', () => {
@@ -437,7 +433,7 @@ describe( 'AdditionalCollectionProperties', () => {
 			);
 
 		beforeEach( () => {
-			mockLayout.canEditLayout = true;
+			mockCanAdd = true;
 		} );
 
 		it( 'adds a property to the trait from its header menu', () => {
@@ -447,10 +443,7 @@ describe( 'AdditionalCollectionProperties', () => {
 				screen.getByRole( 'menuitem', { name: 'Add property' } )
 			);
 
-			expect( mockAddFieldProps.collectionId ).toBe( 7 );
-			expect(
-				screen.getByText( 'Every Author gets this property.' )
-			).toBeInTheDocument();
+			expect( mockAddFormProps.collection ).toBe( author );
 		} );
 
 		it( 'offers it on an inherited trait, without "Remove trait"', () => {
@@ -467,26 +460,17 @@ describe( 'AdditionalCollectionProperties', () => {
 			).toBeNull();
 		} );
 
-		it.each( [
-			[
-				'the user can’t edit the collection',
-				() => {
-					mockLayout.canEditLayout = false;
-				},
-				{},
-			],
-			[
-				'the collection is locked',
-				() => {
-					mockFrozen = true;
-				},
-				{},
-			],
-			[ 'the document is read-only', () => {}, { isReadOnly: true } ],
-			[ 'customizing the layout', () => {}, { isLayoutEditing: true } ],
-		] )( 'is not offered when %s', ( _label, arrange, props ) => {
-			arrange();
-			renderGroup( props );
+		it( 'is not offered when the trait can’t take a property', () => {
+			mockCanAdd = false;
+			renderGroup( { onRemove: jest.fn() } );
+
+			expect(
+				screen.queryByRole( 'menuitem', { name: 'Add property' } )
+			).toBeNull();
+		} );
+
+		it( 'is not offered while customizing the layout', () => {
+			renderGroup( { isLayoutEditing: true } );
 
 			expect(
 				screen.queryByRole( 'menuitem', { name: 'Add property' } )
