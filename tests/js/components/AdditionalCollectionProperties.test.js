@@ -50,6 +50,12 @@ jest.mock( '../../../src/components/fields/AddPropertyForm', () => ( {
 	},
 } ) );
 
+const mockNavigate = jest.fn();
+jest.mock( '@tanstack/react-router', () => ( {
+	__esModule: true,
+	useNavigate: () => mockNavigate,
+} ) );
+
 jest.mock( '@wordpress/components', () => ( {
 	__esModule: true,
 	Button: ( { children, label, onClick, 'aria-expanded': expanded } ) => (
@@ -104,6 +110,7 @@ beforeEach( () => {
 	mockRowPropertiesProps = undefined;
 	mockCanAdd = false;
 	mockAddFormProps = undefined;
+	mockNavigate.mockReset();
 } );
 
 describe( 'AdditionalCollectionProperties', () => {
@@ -328,14 +335,87 @@ describe( 'AdditionalCollectionProperties', () => {
 		expect( onRemove ).not.toHaveBeenCalled();
 	} );
 
-	it( 'says where an inherited trait comes from and offers no way to remove it', () => {
+	it( 'opens the collection of its trait', () => {
 		render(
 			<AdditionalCollectionProperties
 				collection={ {
 					id: 7,
-					title: 'People',
+					title: 'Notes',
+					singular_name: 'Note',
+					path: 'notes-7',
 					icon: '',
-					inheritedFrom: 'Authors',
+				} }
+				rowId={ 5 }
+				row={ {} }
+			/>
+		);
+
+		// Without a way to remove it, the menu still opens the collection.
+		expect(
+			screen.queryByRole( 'menuitem', { name: /Remove trait/ } )
+		).toBeNull();
+		fireEvent.click(
+			screen.getByRole( 'menuitem', { name: 'Open Notes' } )
+		);
+		expect( mockNavigate ).toHaveBeenCalledWith( {
+			to: '/$',
+			params: { _splat: 'notes-7' },
+		} );
+	} );
+
+	it( 'keeps an inherited trait with "Remove trait" off and the trait to remove first', () => {
+		const onRemove = jest.fn();
+		render(
+			<AdditionalCollectionProperties
+				collection={ {
+					id: 7,
+					title: 'Notes',
+					singular_name: 'Note',
+					path: 'notes-7',
+					icon: '',
+					inheritedFrom: 'Meeting',
+				} }
+				rowId={ 5 }
+				row={ {} }
+				onRemove={ onRemove }
+			/>
+		);
+
+		expect(
+			screen.getByText( 'inherited from Meeting' )
+		).toBeInTheDocument();
+		const remove = screen.getByRole( 'menuitem', {
+			name: /Remove trait/,
+		} );
+		expect( remove ).toBeDisabled();
+		expect(
+			screen.getByText( 'Inherited from Meeting. Remove Meeting first.' )
+		).toBeInTheDocument();
+		fireEvent.click( remove );
+		expect( onRemove ).not.toHaveBeenCalled();
+
+		// The menu acts on its own trait only.
+		expect(
+			screen.getAllByRole( 'menuitem', { name: /^Open / } )
+		).toHaveLength( 1 );
+		fireEvent.click(
+			screen.getByRole( 'menuitem', { name: 'Open Notes' } )
+		);
+		expect( mockNavigate ).toHaveBeenCalledWith( {
+			to: '/$',
+			params: { _splat: 'notes-7' },
+		} );
+	} );
+
+	it( 'says an inherited trait comes with one the user cannot read', () => {
+		render(
+			<AdditionalCollectionProperties
+				collection={ {
+					id: 7,
+					title: 'Notes',
+					path: 'notes-7',
+					icon: '',
+					inheritedFrom: '',
 				} }
 				rowId={ 5 }
 				row={ {} }
@@ -344,11 +424,8 @@ describe( 'AdditionalCollectionProperties', () => {
 		);
 
 		expect(
-			screen.getByText( 'inherited from Authors' )
+			screen.getByText( 'Inherited from another trait on this document.' )
 		).toBeInTheDocument();
-		expect(
-			screen.queryByRole( 'menuitem', { name: 'Remove trait' } )
-		).toBeNull();
 	} );
 
 	it( 'renders nothing while hidden for a membership refresh', () => {

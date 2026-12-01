@@ -13,7 +13,7 @@ import {
 } from '@wordpress/data';
 import { useNavigate } from '@tanstack/react-router';
 import { __, sprintf } from '@wordpress/i18n';
-import { home as homeIcon, tag } from '@wordpress/icons';
+import { home as homeIcon, tag, tip } from '@wordpress/icons';
 import {
 	useCallback,
 	useEffect,
@@ -30,6 +30,11 @@ import useDebouncedValue from '../hooks/useDebouncedValue';
 import useDocuments from '../hooks/useDocuments';
 import { useRecents } from '../hooks/useRecents';
 import { useWorkspaceHomePath } from '../hooks/useWorkspaceHomePath';
+import {
+	COMMAND_PALETTE_OPENED_EVENT,
+	notifyProductEvent,
+} from '../hooks/productEvents';
+import { useTour } from '../tour/TourContext';
 import { collectionHint, listIconForRecord } from '../documents';
 import { TRAITS_URI } from '../router/useResolveEntity';
 
@@ -135,6 +140,27 @@ function TraitsCommandRegistration() {
 		context: DEFAULT_COMMAND_CONTEXT,
 		icon: tag,
 		callback: goToTraits,
+	} );
+	return null;
+}
+
+function TourCommandRegistration() {
+	const { restart } = useTour();
+	const takeTour = useCallback(
+		( { close } ) => {
+			restart();
+			close();
+		},
+		[ restart ]
+	);
+
+	useCommand( {
+		name: 'cortext/take-tour',
+		label: __( 'Take the tour', 'cortext' ),
+		keywords: [ __( 'help', 'cortext' ), __( 'onboarding', 'cortext' ) ],
+		context: DEFAULT_COMMAND_CONTEXT,
+		icon: tip,
+		callback: takeTour,
 	} );
 	return null;
 }
@@ -335,6 +361,12 @@ function CommandPaletteContents( {
 	const isDocumentSearchPending =
 		Boolean( search ) && ( isDebouncing || isFetchingDocuments );
 
+	useEffect( () => {
+		if ( isPaletteOpen ) {
+			notifyProductEvent( COMMAND_PALETTE_OPENED_EVENT );
+		}
+	}, [ isPaletteOpen ] );
+
 	// cmdk does not call `onValueChange` for its initial uncontrolled selection.
 	// Select the first recent explicitly on every open so its preview is
 	// available. Recents can be replaced while the palette is open, so keep a
@@ -415,6 +447,7 @@ function CommandPaletteContents( {
 				isResolvingHomePath={ isResolvingHomePath }
 			/>
 			<TraitsCommandRegistration />
+			<TourCommandRegistration />
 			{ recents.map( ( recent ) => (
 				<RecentCommandRegistration
 					key={ `recent:${ recent.id }` }

@@ -1,3 +1,5 @@
+import { normalizeTour } from './tour/tourState';
+
 const DEFAULT_FEATURES = {
 	publicWebAffordances: true,
 	wordpressAffordances: true,
@@ -42,4 +44,8 @@ export function isExperimentEnabled( id ) {
 
 export function canManageCortextSettings() {
 	return getSettings()?.capabilities?.manageOptions === true;
+}
+
+export function getTourProgress() {
+	return normalizeTour( getSettings()?.tour );
 }

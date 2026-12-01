@@ -17,6 +17,7 @@ namespace Cortext\Admin;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Rest\TourController;
 use Cortext\Runtime\Features;
 use Cortext\Runtime\Experiments;
 use Cortext\Theming\Preferences;
@@ -69,7 +70,7 @@ final class Screen {
 	/**
 	 * Returns the settings passed to the React shell at startup.
 	 *
-	 * @return array{adminUrl:string,capabilities:array{manageOptions:bool},experiments:array<string,bool>,features:array<string,bool>,iconUrl:string,menuSlug:string}
+	 * @return array{adminUrl:string,capabilities:array{manageOptions:bool},experiments:array<string,bool>,features:array<string,bool>,iconUrl:string,menuSlug:string,tour:array{off:bool,done:string[]}}
 	 */
 	public function client_settings(): array {
 		return array(
@@ -81,6 +82,7 @@ final class Screen {
 			'features'     => ( new Features() )->to_client_settings(),
 			'iconUrl'      => $this->icon_url(),
 			'menuSlug'     => self::MENU_SLUG,
+			'tour'         => ( new TourController() )->get_state( get_current_user_id() ),
 		);
 	}
 

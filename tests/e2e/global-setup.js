@@ -3,46 +3,26 @@ const path = require( 'path' );
 const { execFileSync } = require( 'child_process' );
 
 const baseGlobalSetup = require( '@wordpress/scripts/config/playwright/global-setup.js' );
-
-const BETA_NOTICE_STORAGE_KEY = 'cortext.betaNoticeSeen';
+const { RequestUtils } = require( '@wordpress/e2e-test-utils-playwright' );
 
 /**
+ * Turns the guided tour off for the admin user every spec shares, so its steps
+ * don't show up over the screens under test. The tour spec uses its own users.
+ *
  * @param {string} storageStatePath
- * @param {string} origin
+ * @param {string} baseURL
  */
-function markBetaNoticeSeen( storageStatePath, origin ) {
-	const storageState = JSON.parse(
-		fs.readFileSync( storageStatePath, 'utf8' )
-	);
-	const origins = storageState.origins || [];
-	let originState = origins.find( ( item ) => item.origin === origin );
-
-	if ( ! originState ) {
-		originState = { origin, localStorage: [] };
-		origins.push( originState );
-	}
-
-	const localStorage = originState.localStorage || [];
-	const existingEntry = localStorage.find(
-		( item ) => item.name === BETA_NOTICE_STORAGE_KEY
-	);
-
-	if ( existingEntry ) {
-		existingEntry.value = 'true';
-	} else {
-		localStorage.push( {
-			name: BETA_NOTICE_STORAGE_KEY,
-			value: 'true',
-		} );
-	}
-
-	originState.localStorage = localStorage;
-	storageState.origins = origins;
-
-	fs.writeFileSync(
+async function turnTourOff( storageStatePath, baseURL ) {
+	const requestUtils = await RequestUtils.setup( {
+		baseURL,
 		storageStatePath,
-		`${ JSON.stringify( storageState, null, 2 ) }\n`
-	);
+	} );
+	await requestUtils.rest( {
+		method: 'PUT',
+		path: '/cortext/v1/tour',
+		data: { off: true, done: [] },
+	} );
+	await requestUtils.request.dispose();
 }
 
 const projectRoot = path.resolve( __dirname, '../..' );
@@ -138,7 +118,7 @@ async function globalSetup( config ) {
 		return;
 	}
 
-	markBetaNoticeSeen( storageState, new URL( baseURL ).origin );
+	await turnTourOff( storageState, baseURL );
 }
 
 module.exports = globalSetup;

@@ -193,6 +193,62 @@ describe( 'useTraitMemberships', () => {
 		} );
 	} );
 
+	it.each( [
+		[ 'a page', { isInTree: true }, [] ],
+		[ 'a row', {}, [ 1 ] ],
+	] )(
+		'takes an inherited trait off %s with the archived traits that bring it',
+		async ( _label, props, kept ) => {
+			// Editors is a kind of Authors, a kind of People; both archived.
+			apiFetch.mockResolvedValueOnce( {
+				collections: kept.map( ( id ) => ( { id, active: true } ) ),
+				added: [],
+				removed: [ 2, 3, 4 ],
+			} );
+			const { result } = renderTraits( {
+				...props,
+				collections: [
+					...kept.map( ( id ) =>
+						membership( id, 'Books', { active: true } )
+					),
+					membership( 2, 'People', {
+						active: true,
+						implied_by: [ 3 ],
+					} ),
+					membership( 3, 'Authors', {
+						active: false,
+						implied_by: [ 4 ],
+					} ),
+					membership( 4, 'Editors', {
+						active: false,
+						implied_by: [],
+					} ),
+				],
+			} );
+
+			expect( result.current.canRemove ).toBe( true );
+			await act( async () =>
+				result.current.removeCollection( membership( 2, 'People' ) )
+			);
+
+			expect( apiFetch ).toHaveBeenCalledWith( {
+				path: '/cortext/v1/documents/5/traits',
+				method: 'PATCH',
+				data: { add: [], remove: [ 2, 3, 4 ] },
+			} );
+
+			// The archived traits can't be joined again, so the Undo brings
+			// back only People.
+			await undoLastNotice();
+
+			expect( apiFetch ).toHaveBeenLastCalledWith( {
+				path: '/cortext/v1/documents/5/traits',
+				method: 'PATCH',
+				data: { add: [ 2 ], remove: [] },
+			} );
+		}
+	);
+
 	it( 'adds a trait, names the one it comes with, and undoes both', async () => {
 		apiFetch.mockResolvedValueOnce( {
 			collections: [

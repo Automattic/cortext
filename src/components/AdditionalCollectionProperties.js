@@ -1,4 +1,5 @@
 import { __, _n, sprintf } from '@wordpress/i18n';
+import { useNavigate } from '@tanstack/react-router';
 import {
 	Button,
 	Dropdown,
@@ -15,8 +16,13 @@ import {
 } from '@wordpress/icons';
 
 import DocumentIcon from './DocumentIcon';
+import { InheritedTraitSource, isInheritedTrait } from './InheritedTrait';
 import { COLLECTION_ICON } from '../documents';
-import { lastTraitReason, traitLabel } from '../documents/traits';
+import {
+	inheritedTraitReason,
+	lastTraitReason,
+	traitLabel,
+} from '../documents/traits';
 import RowProperties from './RowProperties';
 import { CollectionFieldsSnapshotProvider } from './CollectionFieldsContext';
 import AddPropertyForm, { canAddPropertyTo } from './fields/AddPropertyForm';
@@ -29,12 +35,14 @@ import './CollectionPropertyGroup.scss';
 // Header of a trait's property group: the collection a row belongs to, under
 // the name one of its documents goes by, with the properties that trait brings
 // listed under it. It folds the group when `onToggle` is given and shows the
-// property count while folded. Its menu offers "Add property" to that trait's
-// collection when `canAddProperty` is set, and "Remove trait" when `onRemove`
-// is given, disabled with the reason when it is the document's last trait. A
-// trait the row has because another of its traits is a kind of it says where
-// it comes from and can't be removed on its own. Without a collection (the
-// row's traits are still loading) it keeps its height so nothing below moves.
+// property count while folded. Its menu opens that trait's collection, offers
+// "Add property" to it when `canAddProperty` is set, and "Remove trait" when
+// `onRemove` is given, disabled with the reason when it is the document's last
+// trait. A trait the row has because another of its traits is a kind of it
+// says where it comes from and can't be removed on its own; its menu says
+// which trait to remove first. The menu stays out while customizing and on a
+// read-only document, whose canvas is inert. Without a collection (the row's
+// traits are still loading) it keeps its height so nothing below moves.
 function CollectionGroupHeader( {
 	canAddProperty = false,
 	collection,
@@ -44,10 +52,17 @@ function CollectionGroupHeader( {
 	isRemoveDisabled = false,
 	onRemove,
 	onToggle,
+	showActions = true,
 } ) {
+	const navigate = useNavigate();
 	const [ isAddingProperty, setIsAddingProperty ] = useState( false );
-	const isInherited = typeof collection?.inheritedFrom === 'string';
-	const canRemove = Boolean( onRemove ) && ! isInherited;
+	const isInherited = isInheritedTrait( collection );
+	let removeReason;
+	if ( isInherited ) {
+		removeReason = inheritedTraitReason( collection );
+	} else if ( isLastTrait ) {
+		removeReason = lastTraitReason();
+	}
 	const name = traitLabel( collection?.singular_name, collection?.title );
 	const label = collection ? (
 		<>
@@ -57,15 +72,10 @@ function CollectionGroupHeader( {
 			/>
 			<span className="cortext-property-group__title">{ name }</span>
 			{ isInherited ? (
-				<span className="cortext-property-group__source">
-					{ collection.inheritedFrom
-						? sprintf(
-								/* translators: %s: name of the trait that brings this one. */
-								__( 'inherited from %s', 'cortext' ),
-								collection.inheritedFrom
-						  )
-						: __( 'inherited', 'cortext' ) }
-				</span>
+				<InheritedTraitSource
+					className="cortext-property-group__source"
+					collection={ collection }
+				/>
 			) : null }
 			{ isCollapsed ? (
 				<span
@@ -96,7 +106,7 @@ function CollectionGroupHeader( {
 			) : (
 				<span className="cortext-property-group__label">{ label }</span>
 			) }
-			{ collection && ( canRemove || canAddProperty ) ? (
+			{ collection && showActions ? (
 				<Dropdown
 					className="cortext-property-group__actions"
 					popoverProps={ { placement: 'bottom-end' } }
@@ -126,37 +136,55 @@ function CollectionGroupHeader( {
 								onCreate={ onClose }
 							/>
 						) : (
-							<MenuGroup>
-								{ canAddProperty ? (
+							<>
+								<MenuGroup>
 									<MenuItem
-										onClick={ () =>
-											setIsAddingProperty( true )
-										}
-									>
-										{ __( 'Add property', 'cortext' ) }
-									</MenuItem>
-								) : null }
-								{ canRemove ? (
-									<MenuItem
-										className="cortext-property-group__remove"
-										isDestructive
-										disabled={
-											isRemoveDisabled || isLastTrait
-										}
-										info={
-											isLastTrait
-												? lastTraitReason()
-												: undefined
-										}
 										onClick={ () => {
 											onClose();
-											onRemove( collection );
+											navigate( {
+												to: '/$',
+												params: {
+													_splat: collection.path,
+												},
+											} );
 										} }
 									>
-										{ __( 'Remove trait', 'cortext' ) }
+										{ sprintf(
+											/* translators: %s: title of a collection, plural. */
+											__( 'Open %s', 'cortext' ),
+											collection.title
+										) }
 									</MenuItem>
+									{ canAddProperty ? (
+										<MenuItem
+											onClick={ () =>
+												setIsAddingProperty( true )
+											}
+										>
+											{ __( 'Add property', 'cortext' ) }
+										</MenuItem>
+									) : null }
+								</MenuGroup>
+								{ onRemove ? (
+									<MenuGroup>
+										<MenuItem
+											className="cortext-property-group__remove"
+											isDestructive
+											disabled={
+												isRemoveDisabled ||
+												Boolean( removeReason )
+											}
+											info={ removeReason }
+											onClick={ () => {
+												onClose();
+												onRemove( collection );
+											} }
+										>
+											{ __( 'Remove trait', 'cortext' ) }
+										</MenuItem>
+									</MenuGroup>
 								) : null }
-							</MenuGroup>
+							</>
 						)
 					}
 				/>
@@ -251,7 +279,8 @@ export function TraitPropertyGroup( {
 				isCollapsed={ hasProperties && isFolded }
 				isLastTrait={ isLastTrait }
 				isRemoveDisabled={ isRemoveDisabled }
-				onRemove={ isLayoutEditing ? undefined : onRemove }
+				onRemove={ onRemove }
+				showActions={ ! isLayoutEditing && ! isReadOnly }
 				onToggle={
 					canToggle && onToggleCollapsed
 						? () => onToggleCollapsed( collectionId )

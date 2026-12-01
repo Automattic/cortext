@@ -1020,6 +1020,98 @@ final class Test_Rest_Documents_Controller extends BaseTestCase {
 		$this->assertSame( array( $notes ), ( new \Cortext\Documents() )->membership_ids( $row_id ) );
 	}
 
+	/**
+	 * A page or row whose inherited trait comes only with a retired one drops
+	 * both together; dropping the inherited one alone brings it right back.
+	 *
+	 * @dataProvider retired_carrier_cases
+	 *
+	 * @param string $status  Status the carrier is retired to.
+	 * @param bool   $is_page Whether the document is a page in the tree.
+	 */
+	public function test_patch_traits_drops_an_inherited_trait_with_its_retired_source( string $status, bool $is_page ): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$notes   = $this->create_collection( 'notes', 'Notes' );
+		$people  = $this->create_collection( 'people', 'People' );
+		$authors = $this->create_collection( 'authors', 'Authors' );
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		$document = $is_page ? $this->create_page() : $this->create_row( $notes, 'Ursula' );
+		$kept     = $is_page ? array() : array( $notes );
+		$this->put_traits( $document, array_merge( $kept, array( $authors ) ) );
+		wp_update_post(
+			array(
+				'ID'          => $authors,
+				'post_status' => $status,
+			)
+		);
+
+		$memberships = rest_do_request(
+			new WP_REST_Request( 'GET', '/cortext/v1/documents/' . $document . '/traits' )
+		)->get_data()['collections'];
+		$this->assertFalse( array_column( $memberships, 'active', 'id' )[ $authors ] );
+		$this->assertSame( array( $authors ), array_column( $memberships, 'implied_by', 'id' )[ $people ] );
+
+		$this->assertSame( 200, $this->patch_traits( $document, array(), array( $people ) )->get_status() );
+		$this->assertContains(
+			$people,
+			( new \Cortext\Documents() )->membership_ids( $document ),
+			'The retired source brings the inherited trait back.'
+		);
+
+		$response = $this->patch_traits( $document, array(), array( $people, $authors ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( $kept, ( new \Cortext\Documents() )->membership_ids( $document ) );
+		$this->assertEqualsCanonicalizing( array( $people, $authors ), $response->get_data()['removed'] );
+		$this->assertNotSame(
+			200,
+			$this->patch_traits( $document, array( $authors ), array() )->get_status(),
+			'A retired collection can\'t be joined again, so an Undo brings back only the live trait.'
+		);
+		$this->assertSame( 200, $this->patch_traits( $document, array( $people ), array() )->get_status() );
+		$this->assertEqualsCanonicalizing( array_merge( $kept, array( $people ) ), ( new \Cortext\Documents() )->membership_ids( $document ) );
+	}
+
+	public static function retired_carrier_cases(): array {
+		return array(
+			'page, archived source' => array( Documents::STATUS_ARCHIVED, true ),
+			'page, trashed source'  => array( 'trash', true ),
+			'row, archived source'  => array( Documents::STATUS_ARCHIVED, false ),
+			'row, trashed source'   => array( 'trash', false ),
+		);
+	}
+
+	/**
+	 * A page whose only trait is retired shows none of its properties.
+	 *
+	 * @dataProvider retired_trait_statuses
+	 *
+	 * @param string $status Status the collection is retired to.
+	 */
+	public function test_a_tree_page_shows_no_retired_trait( string $status ): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$projects = $this->create_collection( 'projects', 'Projects' );
+		$page     = $this->create_page();
+		$this->put_traits( $page, array( $projects ) );
+		wp_update_post(
+			array(
+				'ID'          => $projects,
+				'post_status' => $status,
+			)
+		);
+
+		$documents = new \Cortext\Documents();
+		$this->assertSame( array( $projects ), $documents->membership_ids( $page ) );
+		$this->assertSame( array(), $documents->find_visible_traits_for_document( get_post( $page ) ) );
+	}
+
+	public static function retired_trait_statuses(): array {
+		return array(
+			'archived' => array( Documents::STATUS_ARCHIVED ),
+			'trashed'  => array( 'trash' ),
+		);
+	}
+
 	public function test_put_traits_requires_permission_on_the_collections_a_trait_brings(): void {
 		wp_set_current_user( $this->create_user( 'author' ) );
 		$people = $this->create_collection( 'people', 'People' );

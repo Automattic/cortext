@@ -87,11 +87,12 @@ const {
 	collectDuplicateHeaderClientIds,
 	getDocumentSurfaceFocusClientId,
 	isEditorPostReadyForHeaderRepair,
-	projectIframeRectToParent,
 	rectsOverlap,
 	scheduleDocumentSurfaceFocus,
 	useEditorBodyStyles,
 } = require( '../../../src/components/EditorBody' );
+const projectIframeRectToParent =
+	require( '../../../src/components/projectIframeRectToParent' ).default;
 const { renderHook } = require( '@testing-library/react' );
 
 const COLLECTION_ID = 7;

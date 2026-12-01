@@ -579,11 +579,11 @@ test( 'opens Cortext and rejects untrusted runtime requests', async () => {
 			home: runtimeOrigin,
 			url: runtimeOrigin,
 		} );
-		const betaNoticeButton = window.getByRole( 'button', {
-			name: 'Got it',
+		const skipTourButton = window.getByRole( 'button', {
+			name: 'Skip the tour',
 		} );
-		if ( await betaNoticeButton.isVisible() ) {
-			await betaNoticeButton.click();
+		if ( await skipTourButton.isVisible() ) {
+			await skipTourButton.click();
 		}
 
 		const redirectedImageStatus = await window.evaluate( ( origin ) => {

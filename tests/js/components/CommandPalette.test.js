@@ -9,6 +9,10 @@ const mockUseDocuments = jest.fn();
 let mockRecents = [];
 let mockIsPaletteOpen = false;
 
+jest.mock( '../../../src/tour/TourContext', () => ( {
+	useTour: () => ( { restart: jest.fn() } ),
+} ) );
+
 jest.mock( '@wordpress/commands', () => ( {
 	store: { name: 'core/commands' },
 	useCommand: ( command ) => mockUseCommand( command ),
