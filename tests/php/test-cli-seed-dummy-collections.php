@@ -322,7 +322,6 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$user_id           = $this->create_user();
 		$workspace_page_id = $this->create_page( 'Welcome' );
 		$library_id        = $this->create_page( 'Library' );
-		$music_id          = $this->create_page( 'Music Catalog' );
 		$team_id           = $this->create_page( 'Team Workspace' );
 		$this->archive_cascade->archive( $workspace_page_id );
 		$this->archive_cascade->archive( $library_id );
@@ -332,7 +331,7 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 
 		$this->assertSame( '', get_user_meta( $user_id, 'cortext_workspace_home', true ) );
 		$this->assertSame(
-			array( $music_id, $team_id ),
+			array( $team_id ),
 			get_user_meta( $user_id, 'cortext_favorites', true )
 		);
 	}
@@ -352,13 +351,13 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertSame( array( $archived_id ), get_user_meta( $user_id, 'cortext_favorites', true ) );
 	}
 
-	public function test_compact_seed_leaves_out_collections_with_an_empty_list(): void {
+	public function test_compact_seed_keeps_only_the_listed_rows(): void {
 		$collections = $this->invoke_seeder_method(
 			'compact_collection_entries',
 			array(
 				array(
 					'slug'    => 'tracks',
-					'entries' => array( array( 'title' => 'So What' ) ),
+					'entries' => array( array( 'title' => 'So What' ), array( 'title' => 'Jóga' ) ),
 				),
 				array(
 					'slug'    => 'not-in-the-compact-list',
@@ -367,8 +366,19 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 			)
 		);
 
-		$this->assertSame( array(), $collections[0]['entries'] );
+		$this->assertSame( array( array( 'title' => 'So What' ) ), $collections[0]['entries'] );
 		$this->assertSame( array( array( 'title' => 'Kept' ) ), $collections[1]['entries'] );
+	}
+
+	public function test_compact_tracks_belong_to_compact_albums(): void {
+		$compact = $this->invoke_seeder_method( 'compact_seed_entry_titles' );
+		$albums  = $this->invoke_seeder_method( 'track_album_relations' );
+
+		$this->assertNotEmpty( $compact['tracks'] );
+		foreach ( $compact['tracks'] as $track ) {
+			$this->assertArrayHasKey( $track, $albums, "{$track} has no album." );
+			$this->assertContains( $albums[ $track ], $compact['albums'], "{$track} points at an album outside the compact set." );
+		}
 	}
 
 	public function test_seed_shared_traits_adds_the_row_to_its_other_collection_with_values(): void {
