@@ -54,7 +54,7 @@ final class RowsManualOrder {
 		if ( null === $before_id && null === $after_id ) {
 			return new WP_Error(
 				'cortext_reorder_neighbor_required',
-				__( 'Choose a position for the row.', 'cortext' ),
+				__( 'Choose a position for the document.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -62,7 +62,7 @@ final class RowsManualOrder {
 		if ( $before_id === $row_id || $after_id === $row_id ) {
 			return new WP_Error(
 				'cortext_reorder_invalid_neighbor',
-				__( 'A row can\'t be moved next to itself.', 'cortext' ),
+				__( 'A document can\'t be moved next to itself.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -314,7 +314,7 @@ final class RowsManualOrder {
 		) {
 			return new WP_Error(
 				'cortext_row_not_found',
-				__( 'Row not found.', 'cortext' ),
+				__( 'Document not found in this collection.', 'cortext' ),
 				array( 'status' => 404 )
 			);
 		}
@@ -325,7 +325,7 @@ final class RowsManualOrder {
 	private function invalid_neighbors_error(): WP_Error {
 		return new WP_Error(
 			'cortext_reorder_invalid_neighbors',
-			__( 'Those row positions are no longer valid.', 'cortext' ),
+			__( 'Those positions are no longer valid.', 'cortext' ),
 			array( 'status' => 400 )
 		);
 	}
@@ -361,7 +361,7 @@ final class RowsManualOrder {
 		if ( ! TraitTaxonomy::set_member_order( $row_id, $tt_id, $menu_order ) ) {
 			return new WP_Error(
 				'cortext_reorder_update_failed',
-				__( 'Couldn\'t save the row order.', 'cortext' ),
+				__( 'Couldn\'t save the new order.', 'cortext' ),
 				array( 'status' => 500 )
 			);
 		}

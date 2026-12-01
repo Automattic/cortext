@@ -1207,7 +1207,7 @@ final class DocumentsController {
 		if ( null === $before_id && null === $after_id ) {
 			return new WP_Error(
 				'cortext_reorder_neighbor_required',
-				__( 'Choose a position for the row.', 'cortext' ),
+				__( 'Choose a position for the document.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -1261,7 +1261,7 @@ final class DocumentsController {
 		if ( Document::is_collection_post( $row ) || count( $this->documents->find_traits_for_document( $row ) ) === 0 ) {
 			return new WP_Error(
 				'cortext_reorder_unsupported',
-				__( 'Reordering is only supported for rows.', 'cortext' ),
+				__( 'Only documents in a collection can be reordered.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -1279,7 +1279,7 @@ final class DocumentsController {
 		if ( ! $has_explicit_collection && ! $collection instanceof WP_Post ) {
 			return new WP_Error(
 				'cortext_reorder_unsupported',
-				__( 'Reordering is only supported for rows.', 'cortext' ),
+				__( 'Only documents in a collection can be reordered.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -1297,7 +1297,7 @@ final class DocumentsController {
 		if ( ! Relations::document_belongs_to_collection( $row_id, $collection_id ) ) {
 			return new WP_Error(
 				'cortext_row_not_found',
-				__( 'Row not found.', 'cortext' ),
+				__( 'Document not found in this collection.', 'cortext' ),
 				array( 'status' => 404 )
 			);
 		}
