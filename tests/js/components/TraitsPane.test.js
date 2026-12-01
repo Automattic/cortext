@@ -301,4 +301,19 @@ describe( 'TraitsPane', () => {
 			)
 		).toBeInTheDocument();
 	} );
+
+	it( 'says nothing matches when a search leaves no traits', async () => {
+		const { filterSortAndPaginate } = jest.requireMock(
+			'@wordpress/dataviews/wp'
+		);
+		filterSortAndPaginate.mockImplementation( () => ( {
+			data: [],
+			paginationInfo: { totalItems: 0, totalPages: 0 },
+		} ) );
+
+		await renderPane();
+
+		expect( screen.getByText( 'No traits match.' ) ).toBeInTheDocument();
+		expect( screen.queryByText( /No traits yet/ ) ).not.toBeInTheDocument();
+	} );
 } );

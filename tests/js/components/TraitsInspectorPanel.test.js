@@ -9,6 +9,7 @@ let mockRecord;
 let mockReadOnlyState;
 let mockTraits;
 let mockTraitArgs;
+let mockIsLastTrait;
 
 jest.mock( '@wordpress/components', () => ( {
 	__esModule: true,
@@ -64,7 +65,8 @@ jest.mock( '../../../src/hooks/useTraitMemberships', () => ( {
 		mockTraitArgs = args;
 		return {
 			canAdd: ! args.isReadOnly,
-			canRemove: ! args.isReadOnly,
+			canRemove: ! args.isReadOnly && ! mockIsLastTrait,
+			isLastTrait: ! args.isReadOnly && mockIsLastTrait,
 			addCollection: jest.fn(),
 			removeCollection: mockRemoveCollection,
 			isSaving: false,
@@ -87,6 +89,13 @@ jest.mock( '../../../src/components/AddTraitControl', () => ( {
 	),
 } ) );
 
+jest.mock( '../../../src/components/Infotip', () => ( {
+	__esModule: true,
+	default: ( { description, label } ) => (
+		<span aria-label={ label }>{ description }</span>
+	),
+} ) );
+
 jest.mock( '../../../src/components/AddFirstTraitAction', () => ( {
 	__esModule: true,
 	default: () => <span data-testid="add-first-trait" />,
@@ -104,6 +113,7 @@ beforeEach( () => {
 	mockRecord = { id: 5, cortext_in_tree: true, crtxt_trait: [ 11 ] };
 	mockReadOnlyState = null;
 	mockTraitArgs = null;
+	mockIsLastTrait = false;
 	mockRemoveCollection.mockReset();
 	mockRequestTraitRemoval.mockReset();
 	mockTraits = {
@@ -177,6 +187,11 @@ describe( 'TraitsInspectorPanel', () => {
 
 		expect( screen.getByTestId( 'add-first-trait' ) ).toBeInTheDocument();
 		expect( screen.queryByTestId( 'add-trait' ) ).toBeNull();
+		expect(
+			screen.getByText(
+				'A trait gives this document properties. Documents with the same trait make up a collection.'
+			)
+		).toBeInTheDocument();
 	} );
 
 	it( 'offers no adding on a read-only document', () => {
@@ -199,5 +214,17 @@ describe( 'TraitsInspectorPanel', () => {
 		const { container } = renderPanel();
 
 		expect( container ).toBeEmptyDOMElement();
+	} );
+
+	it( 'says why the last trait stays instead of offering to remove it', () => {
+		mockIsLastTrait = true;
+		renderPanel();
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Remove Person' } )
+		).toBeNull();
+		expect( screen.getByLabelText( 'About Person' ) ).toHaveTextContent(
+			'This document lives only in its collections, so it keeps at least one trait.'
+		);
 	} );
 } );

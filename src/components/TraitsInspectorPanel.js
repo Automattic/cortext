@@ -8,10 +8,15 @@ import { closeSmall } from '@wordpress/icons';
 import AddFirstTraitAction from './AddFirstTraitAction';
 import AddTraitControl from './AddTraitControl';
 import DocumentIcon from './DocumentIcon';
+import Infotip from './Infotip';
 import { COLLECTION_ICON } from '../documents';
 import { definesTrait, hasTrait, isInTree } from '../documents/capabilities';
 import { selectCurrentPostReadOnlyState } from '../documents/readOnlyStore';
-import { traitLabel, visibleTraits } from '../documents/traits';
+import {
+	lastTraitReason,
+	traitLabel,
+	visibleTraits,
+} from '../documents/traits';
 import useDocumentTraits from '../hooks/useDocumentTraits';
 import { requestTraitRemoval } from '../hooks/traitRemovalRequests';
 import useTraitMemberships from '../hooks/useTraitMemberships';
@@ -32,8 +37,9 @@ function renderAddButton( { ref, isOpen, onToggle, disabled } ) {
 }
 
 // The traits a document carries, with "Add trait" and a remove button on
-// each. A removal goes through the property groups in the editor, which save
-// the property edits still pending for that trait first.
+// each. A document's last trait says why it stays instead. A removal goes
+// through the property groups in the editor, which save the property edits
+// still pending for that trait first.
 function TraitList( { postId, isReadOnly, inTree } ) {
 	const { collections, hasResolved } = useDocumentTraits( postId );
 	const traitWrites = useTraitMemberships( {
@@ -75,6 +81,20 @@ function TraitList( { postId, isReadOnly, inTree } ) {
 								collection.title
 							) }
 						</span>
+						{ traitWrites.isLastTrait ? (
+							<Infotip
+								description={ lastTraitReason() }
+								label={ sprintf(
+									/* translators: %s: name of the trait. */
+									__( 'About %s', 'cortext' ),
+									traitLabel(
+										collection.singular_name,
+										collection.title
+									)
+								) }
+								placement="bottom"
+							/>
+						) : null }
 						{ traitWrites.canRemove ? (
 							<Button
 								icon={ closeSmall }
@@ -144,7 +164,7 @@ export default function TraitsInspectorPanel( { postId, postType } ) {
 					<>
 						<p className="cortext-document-inspector__help">
 							{ __(
-								'Traits add a collection’s properties to this page and list it in that collection.',
+								'A trait gives this document properties. Documents with the same trait make up a collection.',
 								'cortext'
 							) }
 						</p>

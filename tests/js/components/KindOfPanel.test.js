@@ -52,12 +52,23 @@ function errorNotice() {
 }
 
 describe( 'KindOfPanel', () => {
+	it( 'says clearing the link leaves the trait on documents', () => {
+		mockKindOf();
+		renderPanel();
+
+		expect(
+			screen.getByText(
+				/Clearing this later doesn't remove that trait from documents that already have it\./
+			)
+		).toBeInTheDocument();
+	} );
+
 	it( 'lets you pick a collection, leaving this one out', () => {
 		const setKindOf = mockKindOf();
 		renderPanel();
 
 		fireEvent.click(
-			screen.getByRole( 'button', { name: 'Choose a collection' } )
+			screen.getByRole( 'button', { name: 'Choose a trait' } )
 		);
 		fireEvent.click(
 			screen.getByRole( 'button', {

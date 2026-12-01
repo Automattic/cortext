@@ -1,4 +1,4 @@
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import { Button, Popover, SearchControl, Spinner } from '@wordpress/components';
 import { useEntityRecords } from '@wordpress/core-data';
 import { useEffect, useMemo, useRef, useState } from '@wordpress/element';
@@ -56,12 +56,14 @@ function suggestionLabel( record ) {
 
 // The "Add trait" button after a document's property groups. It opens a search
 // over the collections the document does not belong to yet and hands the pick
-// to `onAdd`; the caller owns the write. `renderToggle` swaps the default
+// to `onAdd`; the caller owns the write. A line at the top says what a trait
+// does, and `help` swaps it for the caller's. `renderToggle` swaps the default
 // button for another one, which must forward `ref` so the search can anchor
 // to it.
 export default function AddTraitControl( {
 	currentIds,
 	error = null,
+	help,
 	isSaving = false,
 	onAdd,
 	renderToggle,
@@ -135,6 +137,20 @@ export default function AddTraitControl( {
 
 	const onToggle = () => setIsOpen( ( current ) => ! current );
 
+	let emptyMessage = __( 'No more traits.', 'cortext' );
+	if ( loadedCollections.length === 0 ) {
+		emptyMessage = trimmedSearch
+			? sprintf(
+					/* translators: %s: what the user searched for. */
+					__( 'No traits match “%s”.', 'cortext' ),
+					trimmedSearch
+			  )
+			: __(
+					'No collections yet. Create one and you can add it here as a trait.',
+					'cortext'
+			  );
+	}
+
 	const picker = isOpen ? (
 		<Popover
 			className="cortext-add-trait__popover"
@@ -143,6 +159,13 @@ export default function AddTraitControl( {
 			onClose={ closePicker }
 			focusOnMount
 		>
+			<p className="cortext-add-trait__help">
+				{ help ??
+					__(
+						'Pick a trait to give this document its properties.',
+						'cortext'
+					) }
+			</p>
 			<SearchControl
 				__nextHasNoMarginBottom
 				value={ search }
@@ -180,9 +203,7 @@ export default function AddTraitControl( {
 				! isResolving &&
 				! canLoadMore &&
 				suggestions.length === 0 ? (
-					<p className="cortext-add-trait__empty">
-						{ __( 'No more traits.', 'cortext' ) }
-					</p>
+					<p className="cortext-add-trait__empty">{ emptyMessage }</p>
 				) : null }
 			</div>
 		</Popover>

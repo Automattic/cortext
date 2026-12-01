@@ -1,4 +1,4 @@
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import { Button, SearchControl, Spinner } from '@wordpress/components';
 import { useState } from '@wordpress/element';
 
@@ -13,7 +13,7 @@ export default function CollectionPicker( {
 } ) {
 	// Every document that defines a schema, searched on the server so
 	// collections past the first page stay reachable. A picker of traits
-	// names each one by its singular name.
+	// names each one by its singular name and talks about traits throughout.
 	const [ query, setQuery ] = useState( '' );
 	const { records, isResolving, hasResolved } = useCollectionSearch( query, {
 		withSingularName: showSingularName,
@@ -35,7 +35,9 @@ export default function CollectionPicker( {
 	if ( ! query && hasResolved && ! matches?.length ) {
 		return (
 			<p className="cortext-data-view-picker__empty">
-				{ __( 'No collections yet.', 'cortext' ) }
+				{ showSingularName
+					? __( 'No other traits yet.', 'cortext' )
+					: __( 'No collections yet.', 'cortext' ) }
 			</p>
 		);
 	}
@@ -46,7 +48,13 @@ export default function CollectionPicker( {
 			<Spinner />
 		) : (
 			<p className="cortext-data-view-picker__empty">
-				{ __( 'No collections match your search.', 'cortext' ) }
+				{ showSingularName
+					? sprintf(
+							/* translators: %s: what the user searched for. */
+							__( 'No traits match “%s”.', 'cortext' ),
+							query.trim()
+					  )
+					: __( 'No collections match your search.', 'cortext' ) }
 			</p>
 		);
 	} else {
@@ -75,7 +83,11 @@ export default function CollectionPicker( {
 				className="cortext-collection-chooser__search"
 				value={ query }
 				onChange={ setQuery }
-				placeholder={ __( 'Search collections', 'cortext' ) }
+				placeholder={
+					showSingularName
+						? __( 'Search traits', 'cortext' )
+						: __( 'Search collections', 'cortext' )
+				}
 			/>
 			{ results }
 		</div>

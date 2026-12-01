@@ -106,6 +106,7 @@ describe( 'AddTraitControl', () => {
 	} );
 
 	it( 'says there are no more traits once the search has answered', () => {
+		mockAllCollections = [ { id: 1, title: { raw: 'Goals' }, meta: {} } ];
 		renderControl();
 
 		fireEvent.click( screen.getByText( 'Add trait' ) );
@@ -288,5 +289,51 @@ describe( 'AddTraitControl', () => {
 		expect( await screen.findByText( 'Second page' ) ).toBeInTheDocument();
 		expect( screen.getByText( 'First page' ) ).toBeInTheDocument();
 		expect( mockCollectionQuery.page ).toBe( 2 );
+	} );
+
+	it( 'says what a trait does at the top of the picker', () => {
+		renderControl();
+
+		fireEvent.click( screen.getByText( 'Add trait' ) );
+
+		expect(
+			screen.getByText(
+				'Pick a trait to give this document its properties.'
+			)
+		).toBeInTheDocument();
+	} );
+
+	it( 'takes the help line from the caller', () => {
+		renderControl( { help: 'Custom help.' } );
+
+		fireEvent.click( screen.getByText( 'Add trait' ) );
+
+		expect( screen.getByText( 'Custom help.' ) ).toBeInTheDocument();
+	} );
+
+	it( 'says how to get a trait when there are no collections', () => {
+		renderControl();
+
+		fireEvent.click( screen.getByText( 'Add trait' ) );
+
+		expect(
+			screen.getByText(
+				'No collections yet. Create one and you can add it here as a trait.'
+			)
+		).toBeInTheDocument();
+		expect( screen.queryByText( 'No more traits.' ) ).toBeNull();
+	} );
+
+	it( 'says nothing matches a search with no results', () => {
+		renderControl();
+
+		fireEvent.click( screen.getByText( 'Add trait' ) );
+		fireEvent.change( screen.getByLabelText( 'Search traits' ), {
+			target: { value: ' Zebras ' },
+		} );
+
+		expect(
+			screen.getByText( 'No traits match “Zebras”.' )
+		).toBeInTheDocument();
 	} );
 } );

@@ -679,7 +679,7 @@ final class DocumentsController {
 			) {
 				return new WP_Error(
 					'cortext_membership_collection_archived',
-					__( 'Restore this collection from Archive before adding items to it.', 'cortext' ),
+					__( 'Unarchive this collection before adding documents to it.', 'cortext' ),
 					array(
 						'status'        => 409,
 						'collection_id' => $collection_id,

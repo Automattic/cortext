@@ -14,7 +14,7 @@ import {
 
 import DocumentIcon from './DocumentIcon';
 import { COLLECTION_ICON } from '../documents';
-import { traitLabel } from '../documents/traits';
+import { lastTraitReason, traitLabel } from '../documents/traits';
 import RowProperties from './RowProperties';
 import { CollectionFieldsSnapshotProvider } from './CollectionFieldsContext';
 import { TITLE_FIELD_ID } from './dataViewColumns';
@@ -27,14 +27,15 @@ import './CollectionPropertyGroup.scss';
 // the name one of its documents goes by, with the properties that trait brings
 // listed under it. It folds the group when `onToggle` is given, shows the
 // property count while folded, and offers "Remove trait" when `onRemove` is
-// given. A trait the row has because another of its traits is a kind of it
-// says where it comes from and can't be removed on its own. Without a
-// collection (the row's traits are still loading) it keeps its height so
-// nothing below moves.
+// given, disabled with the reason when it is the document's last trait. A
+// trait the row has because another of its traits is a kind of it says where
+// it comes from and can't be removed on its own. Without a collection (the
+// row's traits are still loading) it keeps its height so nothing below moves.
 function CollectionGroupHeader( {
 	collection,
 	count = 0,
 	isCollapsed = false,
+	isLastTrait = false,
 	isRemoveDisabled = false,
 	onRemove,
 	onToggle,
@@ -109,8 +110,12 @@ function CollectionGroupHeader( {
 					renderContent={ ( { onClose } ) => (
 						<MenuGroup>
 							<MenuItem
+								className="cortext-property-group__remove"
 								isDestructive
-								disabled={ isRemoveDisabled }
+								disabled={ isRemoveDisabled || isLastTrait }
+								info={
+									isLastTrait ? lastTraitReason() : undefined
+								}
 								onClick={ () => {
 									onClose();
 									onRemove( collection );
@@ -171,6 +176,7 @@ export function TraitPropertyGroup( {
 	onToggleCollapsed,
 	onRemove,
 	isRemoveDisabled = false,
+	isLastTrait = false,
 	isCollectionSaveLocked,
 	isSaveLocked = false,
 	registerPendingSaveFlusher,
@@ -201,6 +207,7 @@ export function TraitPropertyGroup( {
 				collection={ collection }
 				count={ count }
 				isCollapsed={ hasProperties && isFolded }
+				isLastTrait={ isLastTrait }
 				isRemoveDisabled={ isRemoveDisabled }
 				onRemove={ isLayoutEditing ? undefined : onRemove }
 				onToggle={
@@ -263,6 +270,7 @@ export default function AdditionalCollectionProperties( {
 	onToggleCollapsed,
 	onRemove,
 	isRemoveDisabled = false,
+	isLastTrait = false,
 	isCollectionSaveLocked,
 	isSaveLocked = false,
 	registerPendingSaveFlusher,
@@ -304,6 +312,7 @@ export default function AdditionalCollectionProperties( {
 			onToggleCollapsed={ onToggleCollapsed }
 			onRemove={ onRemove }
 			isRemoveDisabled={ isRemoveDisabled }
+			isLastTrait={ isLastTrait }
 			isCollectionSaveLocked={ isCollectionSaveLocked }
 			isSaveLocked={ isSaveLocked }
 			registerPendingSaveFlusher={ registerPendingSaveFlusher }

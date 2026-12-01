@@ -29,9 +29,11 @@ export function nestedDocumentCountLabel( counts ) {
 }
 
 /**
- * Confirmation copy for permanent delete. Collections take their rows down with
- * them and other documents their nested documents, so in both cases the dialog
- * asks the user to type the title.
+ * Confirmation copy for permanent delete. Collections take down the documents
+ * that live only in them, and other documents their nested documents, so in
+ * both cases the dialog asks the user to type the title. The cascade counts
+ * don't tell a collection's own documents from shared ones, so the collection
+ * message gives no number.
  *
  * @param {Object} record Document being deleted.
  * @param {Object} counts Cascade counts `{ total }`.
@@ -42,7 +44,7 @@ export function permanentDeleteDocumentConfirmation( record, counts ) {
 		return {
 			title: __( 'Delete this document permanently?', 'cortext' ),
 			message: __(
-				"Delete this collection and all documents in it? This can't be undone.",
+				"Delete this collection and the documents that are only in it? Documents that are also in another collection or in the sidebar aren't deleted. This can't be undone.",
 				'cortext'
 			),
 			requireTypeToConfirm: true,

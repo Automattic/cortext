@@ -409,10 +409,13 @@ describe( 'document-properties Customize properties mode', () => {
 		expect( screen.getByTestId( 'add-trait' ) ).toBeInTheDocument();
 		expect( mockTraitArgs.isReadOnly ).toBe( false );
 		expect( mockAddTraitProps.currentIds ).toEqual( new Set( [ 77 ] ) );
-		// The only trait cannot be removed.
+		// The only trait keeps its menu, with "Remove trait" off.
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Actions for Projects' } )
+		);
 		expect(
-			screen.queryByRole( 'button', { name: 'Actions for Projects' } )
-		).toBeNull();
+			screen.getByRole( 'menuitem', { name: 'Remove trait' } )
+		).toBeDisabled();
 	} );
 
 	it( 'takes removals asked for from outside the block', () => {
@@ -874,7 +877,7 @@ describe( 'document-properties Customize properties mode', () => {
 		render( <Edit /> );
 
 		expect( screen.getByRole( 'alert' ) ).toHaveTextContent(
-			"Couldn't load the collections for this item."
+			"Couldn't load this document's traits."
 		);
 		fireEvent.click( screen.getByRole( 'button', { name: 'Retry' } ) );
 		expect( refresh ).toHaveBeenCalled();
@@ -1744,7 +1747,7 @@ describe( 'document-properties Customize properties mode', () => {
 
 		expect( screen.queryByTestId( 'row-properties' ) ).toBeNull();
 		expect( screen.getByRole( 'alert' ) ).toHaveTextContent(
-			"Couldn't load the collections for this item."
+			"Couldn't load this document's traits."
 		);
 
 		fireEvent.click( screen.getByRole( 'button', { name: 'Retry' } ) );

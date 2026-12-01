@@ -99,6 +99,15 @@
 	}
 }
 
+// A compact menu item has a fixed height; the reason under a disabled
+// "Remove trait" needs to wrap.
+.cortext-property-group__remove.components-menu-item__button.is-compact {
+	height: auto;
+	max-width: 280px;
+	padding-block: $grid-unit-05;
+	text-align: start;
+}
+
 .cortext-property-group__header:hover .cortext-property-group__menu.components-button {
 	opacity: 1;
 }

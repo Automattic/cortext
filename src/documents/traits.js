@@ -1,3 +1,5 @@
+import { __ } from '@wordpress/i18n';
+
 /**
  * The collections a row shows as traits and as property groups.
  *
@@ -54,4 +56,16 @@ export function withInheritedFrom( collections ) {
  */
 export function traitLabel( singularName, title ) {
 	return singularName?.trim() || title;
+}
+
+/**
+ * Why a document outside the sidebar can't lose its last trait.
+ *
+ * @return {string} The reason, for the disabled remove action.
+ */
+export function lastTraitReason() {
+	return __(
+		'This document lives only in its collections, so it keeps at least one trait.',
+		'cortext'
+	);
 }

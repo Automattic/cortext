@@ -47,14 +47,24 @@ jest.mock( '@wordpress/components', () => {
 		PanelBody: ( { title, children } ) => (
 			<section aria-label={ title }>{ children }</section>
 		),
-		TextControl: ( { label, onBlur, onChange, placeholder, value } ) => (
-			<input
-				aria-label={ label }
-				placeholder={ placeholder }
-				value={ value }
-				onBlur={ onBlur }
-				onChange={ ( event ) => onChange( event.target.value ) }
-			/>
+		TextControl: ( {
+			help,
+			label,
+			onBlur,
+			onChange,
+			placeholder,
+			value,
+		} ) => (
+			<>
+				<input
+					aria-label={ label }
+					placeholder={ placeholder }
+					value={ value }
+					onBlur={ onBlur }
+					onChange={ ( event ) => onChange( event.target.value ) }
+				/>
+				{ help ? <p>{ help }</p> : null }
+			</>
 		),
 		privateApis: { Tabs },
 	};
@@ -327,6 +337,18 @@ describe( 'CollectionSingularNameControl', () => {
 		};
 
 		expect( renderControl() ).toHaveValue( 'Author' );
+	} );
+
+	it( 'says the singular name names the collection’s trait', () => {
+		mockEntityProps = { meta: {}, title: 'Authors' };
+
+		renderControl();
+
+		expect(
+			screen.getByText(
+				'The name of this collection’s trait, like “Author” for “Authors”.'
+			)
+		).toBeInTheDocument();
 	} );
 
 	it( 'offers the collection title while the name is empty', () => {

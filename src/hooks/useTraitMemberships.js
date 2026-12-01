@@ -17,9 +17,9 @@ import {
 // Adds and removes a document's traits (one per collection it belongs to).
 // The server applies each change to the memberships it has when it runs,
 // hidden traits included, so changes made elsewhere meanwhile stay. Each one
-// says what happened in a snackbar with an Undo. A row lives only
-// in its collections, so its last live visible trait cannot be removed; a page
-// in the tree can drop all of them.
+// says what happened in a snackbar with an Undo. A row lives only in its
+// collections, so its last live visible trait cannot be removed (`isLastTrait`
+// says when that is why); a page in the tree can drop all of them.
 export default function useTraitMemberships( {
 	documentId,
 	collections,
@@ -85,6 +85,8 @@ export default function useTraitMemberships( {
 			( collection ) => collection.active !== false
 		).length > minimumLiveTraits;
 
+	const isLastTrait = ! isReadOnly && ! isInTree && ! canRemove;
+
 	const removeCollection = ( collection ) => {
 		if ( ! canRemove ) {
 			return Promise.resolve();
@@ -112,6 +114,7 @@ export default function useTraitMemberships( {
 		removeCollection,
 		canAdd,
 		canRemove,
+		isLastTrait,
 		isSaving,
 		error,
 	};

@@ -82,6 +82,7 @@ describe( 'useTraitMemberships', () => {
 		} );
 
 		expect( result.current.canRemove ).toBe( false );
+		expect( result.current.isLastTrait ).toBe( true );
 		expect( result.current.canAdd ).toBe( true );
 	} );
 
@@ -97,6 +98,7 @@ describe( 'useTraitMemberships', () => {
 		} );
 
 		expect( result.current.canRemove ).toBe( true );
+		expect( result.current.isLastTrait ).toBe( false );
 
 		await act( async () =>
 			result.current.removeCollection( membership( 1, 'Projects' ) )
@@ -146,6 +148,7 @@ describe( 'useTraitMemberships', () => {
 
 		expect( result.current.canAdd ).toBe( false );
 		expect( result.current.canRemove ).toBe( false );
+		expect( result.current.isLastTrait ).toBe( false );
 	} );
 
 	it( 'removes a trait, says its values stay, and undoes it', async () => {

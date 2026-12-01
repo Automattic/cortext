@@ -113,6 +113,20 @@ test.describe( 'Trait headers', () => {
 					name: new RegExp( `^${ title }` ),
 				} );
 
+			// The last trait keeps its menu, with "Remove trait" off.
+			const expectLastTrait = async ( title ) => {
+				await header( title ).hover();
+				await canvas
+					.getByRole( 'button', { name: `Actions for ${ title }` } )
+					.click();
+				await expect(
+					await inEditor( page, canvas, ( root ) =>
+						root.getByRole( 'menuitem', { name: /Remove trait/ } )
+					)
+				).toBeDisabled();
+				await page.keyboard.press( 'Escape' );
+			};
+
 			// The only trait heads its group and cannot be removed.
 			await expect( header( booksTitle ) ).toHaveAttribute(
 				'aria-expanded',
@@ -122,11 +136,7 @@ test.describe( 'Trait headers', () => {
 			await expect(
 				canvas.getByRole( 'textbox', { name: 'Author', exact: true } )
 			).toBeVisible();
-			await expect(
-				canvas.getByRole( 'button', {
-					name: `Actions for ${ booksTitle }`,
-				} )
-			).toHaveCount( 0 );
+			await expectLastTrait( booksTitle );
 
 			// Adding a trait from the picker brings its own group.
 			await canvas.getByRole( 'button', { name: 'Add trait' } ).click();
@@ -187,11 +197,7 @@ test.describe( 'Trait headers', () => {
 				timeout: 15_000,
 			} );
 			await expect( header( booksTitle ) ).toBeVisible();
-			await expect(
-				canvas.getByRole( 'button', {
-					name: `Actions for ${ booksTitle }`,
-				} )
-			).toHaveCount( 0 );
+			await expectLastTrait( booksTitle );
 
 			const traits = await requestUtils.rest( {
 				path: `/cortext/v1/documents/${ row.id }/traits`,
