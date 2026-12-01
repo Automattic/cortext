@@ -19,6 +19,7 @@ import { DocumentPeekLayer } from './components/DocumentPeekLayer';
 import { SurfaceFocusProvider } from './components/SurfaceFocusContext';
 import { ActiveEditorProvider } from './components/ActiveEditorContext';
 import useSidebarLayout from './hooks/useSidebarLayout';
+import isEditableTarget from './hooks/isEditableTarget';
 import useBetaNotice from './hooks/useBetaNotice';
 import { FavoritesProvider } from './hooks/useFavorites';
 import { RecentsProvider } from './hooks/useRecents';
@@ -36,20 +37,6 @@ const {
 
 // Cmd/Ctrl+\ to toggle the sidebar. Cmd+B would clash with rich-text bold
 // inside the editor iframe.
-function isEditableTarget( target ) {
-	if ( ! target ) {
-		return false;
-	}
-	if ( target.tagName === 'IFRAME' ) {
-		return true;
-	}
-	const tag = target.tagName;
-	if ( tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' ) {
-		return true;
-	}
-	return target.isContentEditable === true;
-}
-
 function RootLayout() {
 	const { collapsed, width, toggleCollapsed, setWidth } = useSidebarLayout();
 	const betaNotice = useBetaNotice();
