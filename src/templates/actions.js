@@ -20,6 +20,13 @@ export async function fetchTemplates( { kind, collectionId } = {} ) {
 	return response?.templates ?? [];
 }
 
+export async function fetchTemplate( id ) {
+	const response = await apiFetch( {
+		path: `/cortext/v1/templates/${ id }`,
+	} );
+	return response?.template ?? null;
+}
+
 export async function createTemplate( data = {} ) {
 	const response = await apiFetch( {
 		path: '/cortext/v1/templates',
@@ -45,4 +52,19 @@ export async function instantiateTemplate( id, data = {} ) {
 		data,
 	} );
 	return response?.document ?? null;
+}
+
+export async function duplicateTemplate( id ) {
+	const response = await apiFetch( {
+		path: `/cortext/v1/templates/${ id }/duplicate`,
+		method: 'POST',
+	} );
+	return response?.template ?? null;
+}
+
+export async function deleteTemplate( id ) {
+	await apiFetch( {
+		path: `/cortext/v1/templates/${ id }`,
+		method: 'DELETE',
+	} );
 }

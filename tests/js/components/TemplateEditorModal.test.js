@@ -15,10 +15,21 @@ const mockClearEntityRecordEdits = jest.fn();
 
 jest.mock( '@wordpress/components', () => ( {
 	__esModule: true,
-	Button: ( { children, label, onClick } ) => (
-		<button type="button" onClick={ onClick }>
+	Button: ( { children, label, onClick, disabled } ) => (
+		<button type="button" onClick={ onClick } disabled={ disabled }>
 			{ children ?? label }
 		</button>
+	),
+	__experimentalConfirmDialog: ( { children, onConfirm, onCancel } ) => (
+		<div role="dialog">
+			{ children }
+			<button type="button" onClick={ onCancel }>
+				Cancel
+			</button>
+			<button type="button" onClick={ onConfirm }>
+				Confirm
+			</button>
+		</div>
 	),
 	Modal: ( { children } ) => <div>{ children }</div>,
 	Notice: ( { actions = [], children } ) => (
@@ -59,10 +70,13 @@ jest.mock( '@wordpress/editor', () => ( {
 
 jest.mock( '@wordpress/i18n', () => ( {
 	__: ( value ) => value,
+	sprintf: ( template, value ) => template.replace( '%s', value ),
 } ) );
 
 jest.mock( '@wordpress/icons', () => ( {
 	closeSmall: 'closeSmall',
+	copy: 'copy',
+	trash: 'trash',
 } ) );
 
 jest.mock( '../../../src/hooks/useAutosave', () => ( {
@@ -127,13 +141,22 @@ jest.mock( '../../../src/templates', () => ( {
 	__esModule: true,
 	TEMPLATE_KIND_ROW: 'row',
 	TEMPLATE_POST_TYPE: 'crtxt_template',
+	deleteTemplate: jest.fn(),
+	duplicateTemplate: jest.fn(),
+	fetchTemplate: jest.fn(),
 	notifyTemplatesChanged: jest.fn(),
 	updateTemplate: jest.fn(),
 } ) );
 
 import { useEntityRecord } from '@wordpress/core-data';
 import TemplateEditorModal from '../../../src/components/TemplateEditorModal';
-import { notifyTemplatesChanged, updateTemplate } from '../../../src/templates';
+import {
+	deleteTemplate,
+	duplicateTemplate,
+	fetchTemplate,
+	notifyTemplatesChanged,
+	updateTemplate,
+} from '../../../src/templates';
 
 describe( 'TemplateEditorModal', () => {
 	beforeEach( () => {
@@ -142,6 +165,10 @@ describe( 'TemplateEditorModal', () => {
 		mockFlushNow = jest.fn().mockResolvedValue( true );
 		mockAutosaveStatus = 'idle';
 		mockClearEntityRecordEdits.mockReset();
+		deleteTemplate.mockReset();
+		duplicateTemplate.mockReset();
+		fetchTemplate.mockReset();
+		fetchTemplate.mockResolvedValue( { id: 123, field_values: {} } );
 		updateTemplate.mockReset();
 		notifyTemplatesChanged.mockReset();
 		useEntityRecord.mockReturnValue( {
@@ -357,6 +384,102 @@ describe( 'TemplateEditorModal', () => {
 		);
 	} );
 
+	it( 'saves, duplicates and opens the copy', async () => {
+		duplicateTemplate.mockResolvedValueOnce( { id: 456 } );
+		const onOpenTemplate = jest.fn();
+		render(
+			<TemplateEditorModal
+				kind="row"
+				collectionId={ 7 }
+				templateId={ 123 }
+				onOpenTemplate={ onOpenTemplate }
+			/>
+		);
+		await screen.findByTestId( 'editor-body' );
+
+		await act( async () => {
+			fireEvent.click( screen.getByText( 'Duplicate template' ) );
+		} );
+
+		expect( mockFlushNow ).toHaveBeenCalled();
+		expect( duplicateTemplate ).toHaveBeenCalledWith( 123 );
+		expect( notifyTemplatesChanged ).toHaveBeenCalledWith( {
+			kind: 'row',
+			collectionId: 7,
+		} );
+		expect( onOpenTemplate ).toHaveBeenCalledWith( 456 );
+	} );
+
+	it( 'does not duplicate when saving fails', async () => {
+		mockFlushNow = jest.fn().mockResolvedValue( false );
+		render( <TemplateEditorModal kind="page" templateId={ 123 } /> );
+		await screen.findByTestId( 'editor-body' );
+
+		await act( async () => {
+			fireEvent.click( screen.getByText( 'Duplicate template' ) );
+		} );
+
+		expect( duplicateTemplate ).not.toHaveBeenCalled();
+		expect(
+			screen.getByText( "Couldn't save the template." )
+		).toBeInTheDocument();
+	} );
+
+	it( 'deletes after confirming, then drops the edits and closes', async () => {
+		deleteTemplate.mockResolvedValueOnce();
+		const onClose = jest.fn();
+		render(
+			<TemplateEditorModal
+				kind="page"
+				templateId={ 123 }
+				onClose={ onClose }
+			/>
+		);
+		await screen.findByTestId( 'editor-body' );
+
+		fireEvent.click( screen.getByText( 'Delete template' ) );
+		expect( screen.getByRole( 'dialog' ) ).toHaveTextContent(
+			'Delete “Template”?'
+		);
+		expect( deleteTemplate ).not.toHaveBeenCalled();
+
+		await act( async () => {
+			fireEvent.click( screen.getByText( 'Confirm' ) );
+		} );
+
+		expect( deleteTemplate ).toHaveBeenCalledWith( 123 );
+		expect( mockClearEntityRecordEdits ).toHaveBeenCalledWith(
+			'postType',
+			'crtxt_template',
+			123
+		);
+		expect( onClose ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'stays open with an error when deleting fails', async () => {
+		deleteTemplate.mockRejectedValueOnce( new Error( 'Nope' ) );
+		const onClose = jest.fn();
+		render(
+			<TemplateEditorModal
+				kind="page"
+				templateId={ 123 }
+				onClose={ onClose }
+			/>
+		);
+		await screen.findByTestId( 'editor-body' );
+
+		fireEvent.click( screen.getByText( 'Delete template' ) );
+		await act( async () => {
+			fireEvent.click( screen.getByText( 'Confirm' ) );
+		} );
+
+		expect(
+			screen.getByText( "Couldn't delete the template." )
+		).toBeInTheDocument();
+		expect( mockClearEntityRecordEdits ).not.toHaveBeenCalled();
+		expect( onClose ).not.toHaveBeenCalled();
+	} );
+
 	it( 'only lists properties a template can fill in', async () => {
 		render(
 			<TemplateEditorModal
@@ -375,5 +498,65 @@ describe( 'TemplateEditorModal', () => {
 		expect(
 			mockPropertiesProps.fields.map( ( field ) => field.id )
 		).toEqual( [ 'field-1', 'field-2' ] );
+	} );
+
+	it( 'reads the defaults from the templates endpoint, not the cached record', async () => {
+		useEntityRecord.mockReturnValue( {
+			hasResolved: true,
+			record: {
+				id: 123,
+				title: { raw: 'Template' },
+				meta: { cortext_template_field_values: { 'field-1': 'stale' } },
+			},
+		} );
+		fetchTemplate.mockResolvedValueOnce( {
+			id: 123,
+			field_values: { 'field-1': 'saved', 'field-2': 'also saved' },
+		} );
+
+		render(
+			<TemplateEditorModal
+				kind="row"
+				collectionId={ 7 }
+				templateId={ 123 }
+			/>
+		);
+		await screen.findByTestId( 'editor-body' );
+
+		expect( fetchTemplate ).toHaveBeenCalledWith( 123 );
+		expect( mockPropertiesProps.fallbackRecord.meta ).toEqual( {
+			'field-1': 'saved',
+			'field-2': 'also saved',
+		} );
+	} );
+
+	it( 'keeps the editor closed until the defaults arrive', async () => {
+		let resolveDefaults;
+		fetchTemplate.mockReturnValueOnce(
+			new Promise( ( resolve ) => {
+				resolveDefaults = resolve;
+			} )
+		);
+
+		render( <TemplateEditorModal kind="row" templateId={ 123 } /> );
+
+		expect( screen.getByText( 'Loading' ) ).toBeInTheDocument();
+		expect( screen.queryByTestId( 'editor-body' ) ).not.toBeInTheDocument();
+
+		await act( async () =>
+			resolveDefaults( { id: 123, field_values: {} } )
+		);
+		expect( screen.getByTestId( 'editor-body' ) ).toBeInTheDocument();
+	} );
+
+	it( 'shows an error when the defaults fail to load', async () => {
+		fetchTemplate.mockRejectedValueOnce( new Error( 'Nope' ) );
+
+		render( <TemplateEditorModal kind="row" templateId={ 123 } /> );
+
+		expect(
+			await screen.findByText( "Couldn't open the template." )
+		).toBeInTheDocument();
+		expect( screen.queryByTestId( 'editor-body' ) ).not.toBeInTheDocument();
 	} );
 } );

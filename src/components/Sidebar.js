@@ -1200,9 +1200,11 @@ export default function Sidebar( {
 			{ templatesEnabled && editingTemplateId ? (
 				<Suspense fallback={ null }>
 					<TemplateEditorModal
+						key={ editingTemplateId }
 						kind={ TEMPLATE_KIND_PAGE }
 						templateId={ editingTemplateId }
 						onClose={ () => setEditingTemplateId( null ) }
+						onOpenTemplate={ setEditingTemplateId }
 					/>
 				</Suspense>
 			) : null }
