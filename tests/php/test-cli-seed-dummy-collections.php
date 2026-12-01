@@ -18,6 +18,7 @@ use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
+use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use ReflectionClassConstant;
@@ -668,6 +669,69 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 			'tasks' => $this->seed_fixture_collection( 'tasks', array(), array() ),
 			'bugs'  => $this->seed_fixture_collection( 'bugs', array(), array( 'Sidebar overlap' ) ),
 		);
+	}
+
+	public function test_seed_page_traits_make_modeling_guide_a_note_once(): void {
+		$notes_id = $this->seed_fixture_collection(
+			'notes',
+			array(
+				'Tags'    => array( 'type' => 'multiselect' ),
+				'Pinned?' => 'checkbox',
+			),
+			array()
+		);
+		$page_id  = $this->create_page( 'Modeling guide' );
+
+		$this->invoke_seeder_method( 'seed_page_traits', array( 'notes' => $notes_id ) );
+
+		$documents = new Documents();
+		$this->assertContains( $notes_id, $documents->membership_ids( $page_id ) );
+		$this->assertTrue( (bool) get_post_meta( $page_id, 'field-' . $this->field_id_by_title( $notes_id, 'Pinned?' ), true ) );
+
+		$documents->set_memberships( $page_id, array() );
+		$this->invoke_seeder_method( 'seed_page_traits', array( 'notes' => $notes_id ) );
+
+		$this->assertSame( array(), $documents->membership_ids( $page_id ) );
+	}
+
+	public function test_seed_page_tree_finds_a_moved_seed_page_that_has_a_trait(): void {
+		$notes_id = $this->seed_fixture_collection( 'notes', array(), array() );
+		$page_id  = $this->create_page( 'Modeling guide' );
+		update_post_meta( $page_id, '_cortext_seed_content_version', 'any' );
+		( new Documents() )->set_memberships( $page_id, array( $notes_id ) );
+
+		$this->assertSame(
+			$page_id,
+			$this->invoke_seeder_method( 'find_seed_page_tree_candidate', 'Modeling guide', 12345 )
+		);
+	}
+
+	public function test_mention_paragraph_links_the_row_it_names(): void {
+		$this->seed_fixture_collection( 'notes', array(), array( 'How we write UI copy' ) );
+		$note_id = $this->invoke_seeder_method( 'entry_id_by_title', 'notes', 'How we write UI copy' );
+
+		$paragraph = $this->invoke_seeder_method(
+			'mention_paragraph',
+			'%s is locked.',
+			array( array( 'notes', 'How we write UI copy' ) )
+		);
+
+		$this->assertSame( array( $note_id ), MentionTaxonomy::extract_target_ids( $paragraph ) );
+		$this->assertStringContainsString( '>How we write UI copy</a> is locked.', $paragraph );
+	}
+
+	public function test_seed_formula_examples_label_books_by_length(): void {
+		$books_id = $this->seed_fixture_collection( 'books', array( 'Pages' => 'number' ), array( 'Beloved', 'Middlemarch' ) );
+		$pages    = $this->field_id_by_title( $books_id, 'Pages' );
+		update_post_meta( $this->invoke_seeder_method( 'entry_id_by_title', 'books', 'Beloved' ), "field-{$pages}", 324 );
+		update_post_meta( $this->invoke_seeder_method( 'entry_id_by_title', 'books', 'Middlemarch' ), "field-{$pages}", 880 );
+
+		$this->invoke_seeder_method( 'seed_formula_examples', array( 'books' => $books_id ) );
+
+		$formula = $this->field_id_by_title( $books_id, 'Reading time' );
+		$this->assertSame( 'formula', get_post_meta( $formula, 'type', true ) );
+		$this->assertSame( 'Short read', get_post_meta( $this->invoke_seeder_method( 'entry_id_by_title', 'books', 'Beloved' ), "field-{$formula}", true ) );
+		$this->assertSame( 'Long read', get_post_meta( $this->invoke_seeder_method( 'entry_id_by_title', 'books', 'Middlemarch' ), "field-{$formula}", true ) );
 	}
 
 	public function test_seed_lifecycle_examples_archive_and_lock_once(): void {

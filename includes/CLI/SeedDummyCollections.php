@@ -32,9 +32,14 @@ use Cortext\Taxonomy\TraitTaxonomy;
 
 final class SeedDummyCollections {
 
-	private const WORKSPACE_HOME_META_KEY   = 'cortext_workspace_home';
-	private const FAVORITES_META_KEY        = 'cortext_favorites';
-	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-01-showcase-bookshelf';
+	private const WORKSPACE_HOME_META_KEY = 'cortext_workspace_home';
+	private const FAVORITES_META_KEY      = 'cortext_favorites';
+	/**
+	 * Marks a sample example the seeder applies only once (a default, a
+	 * trait, an archive, a lock), so someone who undoes it keeps it undone.
+	 */
+	private const SEEDED_ONCE_META          = '_cortext_seeded_once';
+	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-01-review';
 	private const ENTRY_CONTENT_VERSION     = 'public-beta-row-seed-2026-06-02-humanized';
 	private const SEED_LOOKUP_POST_STATUSES = array(
 		'draft',
@@ -4319,7 +4324,7 @@ final class SeedDummyCollections {
 								$this->paragraph( 'This is a small team space. Projects have owners, tasks have assignees, and each team member gathers the work connected to them. Bugs is a kind of Tasks: every bug is also a task, so it shows up in both tables and has the properties of both.' ),
 								$this->heading( 'Work in progress', 2 ),
 								$this->data_view_block( $collection_ids['projects'] ?? 0 ),
-								$this->paragraph( 'Collection icon pass shipped, so it went to the archive: it left the table, and the task that still links to it shows it greyed out.' ),
+								$this->paragraph( 'Collection icon pass shipped, so it went to the archive: it left the table, and any task that still links to it shows it greyed out.' ),
 								$this->data_view_block(
 									$collection_ids['tasks'] ?? 0,
 									$this->view_with(
@@ -4627,16 +4632,7 @@ final class SeedDummyCollections {
 
 	private function is_seed_page( int $page_id ): bool {
 		$page = get_post( $page_id );
-		if ( ! $page || Document::POST_TYPE !== $page->post_type || Document::is_collection( $page_id ) ) {
-			return false;
-		}
-
-		$terms = wp_get_object_terms(
-			$page_id,
-			TraitTaxonomy::TAXONOMY,
-			array( 'fields' => 'ids' )
-		);
-		return ! is_wp_error( $terms ) && empty( $terms );
+		return $page && Document::POST_TYPE === $page->post_type && ! Document::is_collection( $page_id );
 	}
 
 	private function remove_page_cover_block( int $page_id ): void {
@@ -5989,15 +5985,16 @@ final class SeedDummyCollections {
 			$fields = $this->attached_fields_by_title( $collection_id );
 			foreach ( $by_title as $title => $config ) {
 				$field_id = (int) ( $fields[ $title ] ?? 0 );
-				if ( $field_id < 1 || get_post_meta( $field_id, '_cortext_seed_default_done', true ) ) {
+				if ( $field_id < 1 || get_post_meta( $field_id, self::SEEDED_ONCE_META, true ) ) {
 					continue;
 				}
-				if ( null === FieldDefaults::normalize_for_field( $field_id, $config ) ) {
+				$normalized = FieldDefaults::normalize_for_field( $field_id, $config );
+				if ( null === $normalized ) {
 					$this->warning( "Could not seed a default for '{$title}'." );
 					continue;
 				}
-				update_post_meta( $field_id, FieldDefaults::META_KEY, wp_slash( FieldDefaults::sanitize_meta_value( $config ) ) );
-				update_post_meta( $field_id, '_cortext_seed_default_done', '1' );
+				update_post_meta( $field_id, FieldDefaults::META_KEY, wp_slash( FieldDefaults::encode( $normalized ) ) );
+				update_post_meta( $field_id, self::SEEDED_ONCE_META, '1' );
 				$this->log( "Seeded a default value for '{$title}'." );
 			}
 		}
@@ -6012,7 +6009,7 @@ final class SeedDummyCollections {
 	private function seed_page_traits( array $collection_ids ): void {
 		$notes_id = (int) ( $collection_ids['notes'] ?? 0 );
 		$page_id  = $this->find_seeded_page_id( 'Modeling guide' );
-		if ( $notes_id < 1 || $page_id < 1 || get_post_meta( $page_id, '_cortext_seed_traits_done', true ) ) {
+		if ( $notes_id < 1 || $page_id < 1 || get_post_meta( $page_id, self::SEEDED_ONCE_META, true ) ) {
 			return;
 		}
 
@@ -6036,7 +6033,7 @@ final class SeedDummyCollections {
 			$fields,
 			array_map( static fn( int $field_id ): string => (string) get_post_meta( $field_id, 'type', true ), $fields )
 		);
-		update_post_meta( $page_id, '_cortext_seed_traits_done', '1' );
+		update_post_meta( $page_id, self::SEEDED_ONCE_META, '1' );
 		$this->log( "Added 'Modeling guide' to 'notes'." );
 	}
 
@@ -6047,20 +6044,20 @@ final class SeedDummyCollections {
 	 */
 	private function seed_lifecycle_examples(): void {
 		$project_id = $this->entry_id_by_title( 'projects', 'Collection icon pass' );
-		if ( $project_id > 0 && ! get_post_meta( $project_id, '_cortext_seed_lifecycle_done', true ) ) {
-			update_post_meta( $project_id, '_cortext_seed_lifecycle_done', '1' );
+		if ( $project_id > 0 && ! get_post_meta( $project_id, self::SEEDED_ONCE_META, true ) ) {
 			$archived = ( new ArchiveCascade() )->archive( $project_id );
 			if ( is_wp_error( $archived ) ) {
 				$this->warning( "Could not archive 'Collection icon pass': " . $archived->get_error_message() );
 			} else {
+				update_post_meta( $project_id, self::SEEDED_ONCE_META, '1' );
 				$this->log( "Archived 'Collection icon pass'." );
 			}
 		}
 
 		$note_id = $this->entry_id_by_title( 'notes', 'How we write UI copy' );
-		if ( $note_id > 0 && ! get_post_meta( $note_id, '_cortext_seed_lifecycle_done', true ) ) {
-			update_post_meta( $note_id, '_cortext_seed_lifecycle_done', '1' );
+		if ( $note_id > 0 && ! get_post_meta( $note_id, self::SEEDED_ONCE_META, true ) ) {
 			DocumentFreeze::freeze( $note_id );
+			update_post_meta( $note_id, self::SEEDED_ONCE_META, '1' );
 			$this->log( "Locked 'How we write UI copy'." );
 		}
 	}
