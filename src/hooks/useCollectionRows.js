@@ -112,7 +112,9 @@ function booleanFilterValue( value ) {
 function normalizeFilterForServer( filter, fieldInfo ) {
 	const info = filterInfo( filter, fieldInfo );
 	if (
-		( info?.type === 'select' || info?.type === 'multiselect' ) &&
+		( info?.type === 'select' ||
+			info?.type === 'multiselect' ||
+			info?.type === 'person' ) &&
 		( filter?.operator === 'isAny' || filter?.operator === 'isNone' ) &&
 		filter.value !== undefined &&
 		! Array.isArray( filter.value )
@@ -466,7 +468,9 @@ export function recordToRow( record ) {
 		created_at: record.created_at,
 		modified_at: record.modified_at,
 		created_by: record.created_by,
+		created_by_id: record.created_by_id,
 		modified_by: record.modified_by,
+		modified_by_id: record.modified_by_id,
 		featured_media: record.featured_media,
 		cover: record.cover,
 		meta: {

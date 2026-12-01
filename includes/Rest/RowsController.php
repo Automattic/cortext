@@ -27,6 +27,7 @@ use Cortext\FieldValues\FieldValueReadQuery;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
+use Cortext\PostType\DocumentLastEditor;
 use Cortext\Relations;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
@@ -774,8 +775,8 @@ final class RowsController {
 	}
 
 	/**
-	 * Adds system fields that can be visible in DataViews, but are not sortable
-	 * or filterable row-query fields.
+	 * Adds the cover, and counts the people properties by display name, for
+	 * calculations.
 	 *
 	 * @param array $field_schema Base query field schema.
 	 * @return array
@@ -983,8 +984,7 @@ final class RowsController {
 			return $this->display_name_for( (int) $post->post_author );
 		}
 		if ( 'modified_by' === $field_key ) {
-			$modified_by_id = (int) get_post_meta( $post->ID, '_modified_by', true );
-			return $this->display_name_for( $modified_by_id > 0 ? $modified_by_id : (int) $post->post_author );
+			return $this->display_name_for( DocumentLastEditor::user_id( $post ) );
 		}
 		if ( 'cover' === $field_key ) {
 			$cover = $this->cover_data_for_post( $post );
@@ -1728,8 +1728,8 @@ final class RowsController {
 			|| rest_is_field_included( $field, $requested_fields );
 		$include_created_at  = $include( 'created_at' );
 		$include_modified_at = $include( 'modified_at' );
-		$include_created_by  = $include( 'created_by' );
-		$include_modified_by = $include( 'modified_by' );
+		$include_created_by  = $include( 'created_by' ) || $include( 'created_by_id' );
+		$include_modified_by = $include( 'modified_by' ) || $include( 'modified_by_id' );
 		$include_cover       = $include( 'cover' );
 		$include_hydrated    = $include( 'cortext_hydrated_meta' );
 
@@ -1757,7 +1757,6 @@ final class RowsController {
 		// Match `format_row` for system fields too. The normal WP response
 		// exposes `author` / `date_gmt`, which the row field getters do not
 		// read, so detail views would otherwise show "Empty".
-		$created_by_id = (int) $post->post_author;
 		if ( $include_created_at ) {
 			$data['created_at'] = $this->format_gmt_date( $post->post_date_gmt );
 		}
@@ -1765,13 +1764,12 @@ final class RowsController {
 			$data['modified_at'] = $this->format_gmt_date( $post->post_modified_gmt );
 		}
 		if ( $include_created_by ) {
-			$data['created_by'] = $this->display_name_for( $created_by_id );
+			$data['created_by_id'] = (int) $post->post_author;
+			$data['created_by']    = $this->display_name_for( $data['created_by_id'] );
 		}
 		if ( $include_modified_by ) {
-			$modified_by_id      = (int) get_post_meta( $post->ID, '_modified_by', true );
-			$data['modified_by'] = $this->display_name_for(
-				$modified_by_id > 0 ? $modified_by_id : $created_by_id
-			);
+			$data['modified_by_id'] = DocumentLastEditor::user_id( $post );
+			$data['modified_by']    = $this->display_name_for( $data['modified_by_id'] );
 		}
 		if ( $include_cover ) {
 			$data['cover'] = $this->cover_data_for_post( $post );
@@ -1892,7 +1890,7 @@ final class RowsController {
 		$meta['cortext_document_icon'] = (string) get_post_meta( $post->ID, 'cortext_document_icon', true );
 
 		$created_by_id  = (int) $post->post_author;
-		$modified_by_id = (int) get_post_meta( $post->ID, '_modified_by', true );
+		$modified_by_id = DocumentLastEditor::user_id( $post );
 		$cover_id       = (int) get_post_thumbnail_id( $post );
 
 		return array(
@@ -1906,7 +1904,9 @@ final class RowsController {
 			'created_at'     => $this->format_gmt_date( $post->post_date_gmt ),
 			'modified_at'    => $this->format_gmt_date( $post->post_modified_gmt ),
 			'created_by'     => $this->display_name_for( $created_by_id ),
-			'modified_by'    => $this->display_name_for( $modified_by_id > 0 ? $modified_by_id : $created_by_id ),
+			'created_by_id'  => $created_by_id,
+			'modified_by'    => $this->display_name_for( $modified_by_id ),
+			'modified_by_id' => $modified_by_id,
 			'featured_media' => $cover_id,
 			'cover'          => $this->cover_data_for_post( $post ),
 			'meta'           => $meta,
@@ -2236,11 +2236,8 @@ final class RowsController {
 
 		$ids = array();
 		foreach ( $posts as $post ) {
-			$ids[]       = (int) $post->post_author;
-			$modified_by = (int) get_post_meta( $post->ID, '_modified_by', true );
-			if ( $modified_by > 0 ) {
-				$ids[] = $modified_by;
-			}
+			$ids[] = (int) $post->post_author;
+			$ids[] = DocumentLastEditor::user_id( $post );
 		}
 
 		$ids = array_values( array_unique( array_filter( $ids ) ) );

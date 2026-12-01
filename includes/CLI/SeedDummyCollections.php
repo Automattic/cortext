@@ -168,7 +168,7 @@ final class SeedDummyCollections {
 
 		// Run as an administrator so seeded entries get a real `post_author`
 		// (otherwise CLI's user-0 context produces empty Created by /
-		// Last edited by columns) and the save_post hook records
+		// Last edited by columns) and `DocumentLastEditor` records
 		// `_modified_by` against the same user.
 		$seed_user_id = $this->default_seed_user_id();
 		wp_set_current_user( $seed_user_id );

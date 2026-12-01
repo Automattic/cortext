@@ -287,3 +287,19 @@ describe( 'number property helpers', () => {
 		expect( parseNumberPropertyValue( '20a6' ).valid ).toBe( false );
 	} );
 } );
+
+describe( 'built-in person properties in the row detail', () => {
+	const field = {
+		id: 'modified_by',
+		type: 'integer',
+		cortextFieldType: 'person',
+		getValue: ( { item } ) => item.modified_by_id,
+		getValueFormatted: ( { item } ) => item.modified_by,
+	};
+
+	it( 'shows the name the row carries, as text', () => {
+		const data = { row: { modified_by: 'Ana Ruiz', modified_by_id: 3 } };
+		expect( valueForField( field, data ) ).toBe( 'Ana Ruiz' );
+		expect( rowDetailDisplayFieldType( field ) ).toBe( 'text' );
+	} );
+} );

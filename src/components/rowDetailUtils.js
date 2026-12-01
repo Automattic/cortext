@@ -114,6 +114,9 @@ export function isRowDetailFieldEditable( field, context = {} ) {
 
 export function rowDetailDisplayFieldType( field ) {
 	const type = rowDetailFieldType( field );
+	if ( type === 'person' ) {
+		return 'text';
+	}
 	if (
 		type === 'rollup' &&
 		( field.rollupAggregator ?? field.cortextFormat?.rollup_aggregator ) ===
@@ -148,6 +151,10 @@ export function valueForField( field, data ) {
 			return data.hydratedMeta[ field.id ] ?? null;
 		}
 		return data.meta?.[ field.id ] ?? null;
+	}
+	if ( rowDetailFieldType( field ) === 'person' ) {
+		// The row carries the name; the value is the user ID filters match on.
+		return field.getValueFormatted?.( { item: data.row } ) ?? null;
 	}
 	return field.getValue?.( { item: data.row } ) ?? null;
 }

@@ -129,7 +129,7 @@ export function useResolveDocument( uri ) {
 				const inTree = locator?.in_tree !== false;
 				try {
 					const entity = await apiFetch( {
-						path: `/wp/v2/${ restBase }/${ id }?context=edit&_fields=id,slug,parent,type,created_at,created_by,modified_at,modified_by,cortext_hydrated_meta`,
+						path: `/wp/v2/${ restBase }/${ id }?context=edit&_fields=id,slug,parent,type,created_at,created_by,created_by_id,modified_at,modified_by,modified_by_id,cortext_hydrated_meta`,
 					} );
 					if ( isCurrentRequest() ) {
 						setState( {

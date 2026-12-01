@@ -1385,6 +1385,39 @@ describe( 'CollectionDataViews with DataViews 18', () => {
 		);
 		expect( onFieldRevealed ).toHaveBeenCalledWith( 'created_at' );
 	} );
+
+	it( 'lets go of a revealed built-in property outside the table', () => {
+		useCollectionFieldsContext.mockReturnValue( {
+			...collectionFieldState,
+			fields: [
+				...collectionFieldState.fields,
+				{
+					id: 'created_at',
+					label: 'Created',
+					header: 'Created',
+					getValue: ( { item } ) => item.created_at,
+				},
+			],
+		} );
+		useCollectionRows.mockReturnValue( collectionRowsState() );
+		const onFieldRevealed = jest.fn();
+
+		render(
+			<CollectionDataViews
+				collectionId={ 7 }
+				view={ {
+					...tableView,
+					type: 'list',
+					fields: [ ...tableView.fields, 'created_at' ],
+				} }
+				revealFieldId="created_at"
+				onFieldRevealed={ onFieldRevealed }
+				onChangeView={ jest.fn() }
+			/>
+		);
+
+		expect( onFieldRevealed ).toHaveBeenCalledWith( 'created_at' );
+	} );
 } );
 
 describe( 'scrollToEndQuickly', () => {

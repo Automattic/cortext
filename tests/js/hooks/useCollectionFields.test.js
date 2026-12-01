@@ -1,9 +1,20 @@
 import { renderHook } from '@testing-library/react';
 
 jest.mock( '@wordpress/core-data', () => ( {
+	store: 'core',
 	useEntityRecord: jest.fn(),
 	useEntityRecords: jest.fn(),
 } ) );
+
+const mockCurrentUser = { current: { id: 1, name: 'Admin' } };
+jest.mock( '@wordpress/data', () => ( {
+	useSelect: ( selector ) =>
+		selector( () => ( {
+			getCurrentUser: () => mockCurrentUser.current,
+		} ) ),
+} ) );
+
+const mockSystemFieldsPeople = { current: null };
 
 jest.mock( '../../../src/hooks/fieldMapping', () => ( {
 	mapField: ( field ) => ( {
@@ -13,14 +24,17 @@ jest.mock( '../../../src/hooks/fieldMapping', () => ( {
 		cortextType: field.meta?.type ?? 'text',
 		editable: true,
 	} ),
-	systemFields: () => [
-		{
-			id: 'created_at',
-			label: 'Created',
-			cortextType: 'datetime',
-			editable: false,
-		},
-	],
+	systemFields: ( people ) => {
+		mockSystemFieldsPeople.current = people;
+		return [
+			{
+				id: 'created_at',
+				label: 'Created',
+				cortextType: 'datetime',
+				editable: false,
+			},
+		];
+	},
 } ) );
 
 import { useEntityRecord, useEntityRecords } from '@wordpress/core-data';
@@ -97,5 +111,27 @@ describe( 'useCollectionFields', () => {
 		const { result } = renderHook( () => useCollectionFields( 5 ) );
 
 		expect( result.current.isResolving ).toBe( true );
+	} );
+
+	it( 'offers the current user in the person filters', () => {
+		collectionState = {
+			...collectionState,
+			record: {
+				...collectionRecord,
+				cortext_people: [ { id: 2, name: 'Ana' } ],
+			},
+		};
+		renderHook( () => useCollectionFields( 5 ) );
+		expect( mockSystemFieldsPeople.current ).toEqual( [
+			{ id: 2, name: 'Ana' },
+			{ id: 1, name: 'Admin' },
+		] );
+
+		mockCurrentUser.current = { id: 2, name: 'Ana' };
+		renderHook( () => useCollectionFields( 5 ) );
+		expect( mockSystemFieldsPeople.current ).toEqual( [
+			{ id: 2, name: 'Ana' },
+		] );
+		mockCurrentUser.current = { id: 1, name: 'Admin' };
 	} );
 } );

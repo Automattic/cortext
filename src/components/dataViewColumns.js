@@ -271,6 +271,19 @@ export function withNewlyVisibleFields(
 			? explicitAppendFieldId
 			: null;
 
+	// Built-in properties are always known, so they only join the view when
+	// "Add property" asks for one.
+	if (
+		appendId &&
+		! next.includes( appendId ) &&
+		availableFields.some(
+			( field ) => field.id === appendId && ! field.recordId
+		)
+	) {
+		next.push( appendId );
+		inserted = true;
+	}
+
 	for ( let schemaIdx = 0; schemaIdx < availableFields.length; schemaIdx++ ) {
 		const field = availableFields[ schemaIdx ];
 		if (

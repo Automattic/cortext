@@ -308,7 +308,9 @@ final class Abilities {
 		$system_labels = array(
 			'title'       => __( 'Title', 'cortext' ),
 			'created_at'  => __( 'Created', 'cortext' ),
+			'created_by'  => __( 'Created by', 'cortext' ),
 			'modified_at' => __( 'Last edited', 'cortext' ),
+			'modified_by' => __( 'Last edited by', 'cortext' ),
 		);
 		$properties    = array();
 

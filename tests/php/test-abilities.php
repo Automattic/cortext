@@ -138,6 +138,8 @@ final class Test_Abilities extends BaseTestCase {
 		$properties = array_column( $collection['properties'], null, 'key' );
 		$this->assertArrayNotHasKey( 'manual', $properties );
 		$this->assertSame( 'Title', $properties['title']['label'] );
+		$this->assertSame( 'Created by', $properties['created_by']['label'] );
+		$this->assertSame( 'Last edited by', $properties['modified_by']['label'] );
 		$this->assertSame( 'Score', $properties[ "field-{$field_id}" ]['label'] );
 		$this->assertSame( 'number', $properties[ "field-{$field_id}" ]['type'] );
 		$this->assertTrue( $properties[ "field-{$field_id}" ]['filterable'] );

@@ -578,6 +578,33 @@ describe( 'withNewlyVisibleFields', () => {
 		] );
 	} );
 
+	it( 'appends a built-in property picked from Add property', () => {
+		const view = { fields: [ TITLE_FIELD_ID, 'field-1' ] };
+		const withBuiltIn = [
+			...fields,
+			{ id: 'created_at', editable: false },
+		];
+		const next = withNewlyVisibleFields(
+			view,
+			withBuiltIn,
+			new Set( withBuiltIn.map( ( field ) => field.id ) ),
+			'created_at'
+		);
+		expect( next.fields ).toEqual( [
+			TITLE_FIELD_ID,
+			'field-1',
+			'created_at',
+		] );
+		expect(
+			withNewlyVisibleFields(
+				next,
+				withBuiltIn,
+				new Set( withBuiltIn.map( ( field ) => field.id ) ),
+				'created_at'
+			)
+		).toBe( next );
+	} );
+
 	it( 'leaves first-render saved views alone', () => {
 		const view = { fields: [ TITLE_FIELD_ID, 'field-1', 'field-2' ] };
 		expect( withNewlyVisibleFields( view, fields, null, 'field-99' ) ).toBe(

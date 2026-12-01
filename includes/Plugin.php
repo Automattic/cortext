@@ -30,6 +30,7 @@ use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentLastEditor;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
@@ -69,6 +70,7 @@ final class Plugin {
 		( new Screen() )->register();
 		( new Document() )->register();
 		( new DocumentIdentity() )->register();
+		( new DocumentLastEditor() )->register();
 		( new TraitTaxonomy() )->register();
 		( new MentionTaxonomy() )->register();
 		( new Field() )->register();

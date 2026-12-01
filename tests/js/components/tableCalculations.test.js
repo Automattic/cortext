@@ -43,6 +43,18 @@ describe( 'calculationOptionsForField', () => {
 		] );
 	} );
 
+	it( 'counts values on the built-in person properties', () => {
+		expect(
+			calculationOptionsForField(
+				field( {
+					id: 'created_by',
+					type: 'integer',
+					cortextType: 'person',
+				} )
+			)
+		).toContain( 'countUnique' );
+	} );
+
 	it( 'allows numeric summary calculations for numbers', () => {
 		expect(
 			calculationOptionsForField(

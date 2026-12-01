@@ -517,6 +517,7 @@ function AddFieldTrigger( { collectionId, onFieldCreated, onRowsChanged } ) {
 					<div className="cortext-data-view-toolbar-popover__content">
 						<AddFieldPopover
 							collectionId={ collectionId }
+							showBuiltIns
 							onCreate={ ( created ) => {
 								onFieldCreated?.( created );
 								if (

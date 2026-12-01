@@ -594,29 +594,53 @@ describe( 'systemFields', () => {
 		fields.forEach( ( f ) => expect( f.editable ).toBe( false ) );
 	} );
 
-	it( 'enables sorting only on the timestamp fields', () => {
-		expect( byId( 'created_at' ).enableSorting ).toBe( true );
-		expect( byId( 'modified_at' ).enableSorting ).toBe( true );
-		expect( byId( 'created_by' ).enableSorting ).toBe( false );
-		expect( byId( 'modified_by' ).enableSorting ).toBe( false );
-	} );
-
-	it( 'marks only timestamp system fields as server-sortable', () => {
-		expect( byId( 'created_at' ).sortable ).toBe( true );
-		expect( byId( 'modified_at' ).sortable ).toBe( true );
-		expect( byId( 'created_by' ).sortable ).toBe( false );
-		expect( byId( 'modified_by' ).sortable ).toBe( false );
+	it( 'sorts and filters every built-in property on the server', () => {
 		fields.forEach( ( f ) => {
-			expect( f.filterable ).toBe( false );
-			expect( f.operators ).toEqual( [] );
+			expect( f.enableSorting ).toBe( true );
+			expect( f.sortable ).toBe( true );
+			expect( f.filterable ).toBe( true );
+		} );
+		expect( byId( 'created_at' ).operators ).toEqual( [
+			'is',
+			'on',
+			'before',
+			'after',
+			'between',
+		] );
+		expect( byId( 'created_at' ).filterBy ).toEqual( {
+			operators: [ 'on', 'before', 'after' ],
+		} );
+		expect( byId( 'created_by' ).operators ).toEqual( [
+			'is',
+			'isNot',
+			'isAny',
+			'isNone',
+		] );
+		expect( byId( 'created_by' ).filterBy ).toEqual( {
+			operators: [ 'isAny', 'isNone' ],
 		} );
 	} );
 
-	it( 'maps timestamps to DataViews datetime and names to text', () => {
+	it( 'maps timestamps to datetime and people to user IDs', () => {
 		expect( byId( 'created_at' ).type ).toBe( 'datetime' );
 		expect( byId( 'modified_at' ).type ).toBe( 'datetime' );
-		expect( byId( 'created_by' ).type ).toBe( 'text' );
-		expect( byId( 'modified_by' ).type ).toBe( 'text' );
+		expect( byId( 'created_by' ).type ).toBe( 'integer' );
+		expect( byId( 'modified_by' ).cortextQueryType ).toBe( 'person' );
+	} );
+
+	it( 'offers the collection people as filter choices', () => {
+		const withPeople = systemFields( [ { id: 3, name: 'Ada' } ] );
+		const createdBy = withPeople.find( ( f ) => f.id === 'created_by' );
+		expect( createdBy.elements ).toEqual( [ { value: 3, label: 'Ada' } ] );
+		expect( systemFields( null )[ 1 ].elements ).toEqual( [] );
+	} );
+
+	it( 'sorts people by name in the client', () => {
+		const { sort } = byId( 'created_by' );
+		const ada = { created_by: 'Ada', created_by_id: 9 };
+		const grace = { created_by: 'Grace', created_by_id: 1 };
+		expect( sort( ada, grace, 'asc' ) ).toBeLessThan( 0 );
+		expect( sort( ada, grace, 'desc' ) ).toBeGreaterThan( 0 );
 	} );
 
 	it( 'renders system icons in their table headers', () => {
@@ -634,7 +658,9 @@ describe( 'systemFields', () => {
 			created_at: '2026-04-30T09:48:54+00:00',
 			modified_at: '2026-04-30T10:00:00+00:00',
 			created_by: 'Ada Lovelace',
+			created_by_id: 3,
 			modified_by: 'Grace Hopper',
+			modified_by_id: 5,
 		};
 		expect( byId( 'created_at' ).getValue( { item } ) ).toBe(
 			'2026-04-30T09:48:54+00:00'
@@ -642,12 +668,8 @@ describe( 'systemFields', () => {
 		expect( byId( 'modified_at' ).getValue( { item } ) ).toBe(
 			'2026-04-30T10:00:00+00:00'
 		);
-		expect( byId( 'created_by' ).getValue( { item } ) ).toBe(
-			'Ada Lovelace'
-		);
-		expect( byId( 'modified_by' ).getValue( { item } ) ).toBe(
-			'Grace Hopper'
-		);
+		expect( byId( 'created_by' ).getValue( { item } ) ).toBe( 3 );
+		expect( byId( 'modified_by' ).getValue( { item } ) ).toBe( 5 );
 	} );
 
 	it( 'returns null when the row is missing the value', () => {
