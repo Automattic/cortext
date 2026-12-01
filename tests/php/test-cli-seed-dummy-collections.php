@@ -11,12 +11,15 @@ namespace Cortext\Tests;
 
 use Cortext\CLI\SeedDummyCollections;
 use Cortext\Documents;
+use Cortext\Fields\FieldDefaults;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\Template;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
+use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use ReflectionClassConstant;
@@ -296,7 +299,7 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 	}
 
 	public function test_nesting_collection_under_archived_page_archives_collection_and_rows(): void {
-		$page_id = $this->create_page( 'Library' );
+		$page_id = $this->create_page( 'Bookshelf' );
 		$this->archive_cascade->archive( $page_id );
 
 		$collection_id = $this->create_page( 'Books' );
@@ -323,7 +326,6 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$user_id           = $this->create_user();
 		$workspace_page_id = $this->create_page( 'Welcome' );
 		$library_id        = $this->create_page( 'Library' );
-		$music_id          = $this->create_page( 'Music Catalog' );
 		$team_id           = $this->create_page( 'Team Workspace' );
 		$this->archive_cascade->archive( $workspace_page_id );
 		$this->archive_cascade->archive( $library_id );
@@ -333,7 +335,7 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 
 		$this->assertSame( '', get_user_meta( $user_id, 'cortext_workspace_home', true ) );
 		$this->assertSame(
-			array( "page:{$music_id}", "page:{$team_id}" ),
+			array( $team_id ),
 			get_user_meta( $user_id, 'cortext_favorites', true )
 		);
 	}
@@ -353,13 +355,13 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertSame( array( $archived_id ), get_user_meta( $user_id, 'cortext_favorites', true ) );
 	}
 
-	public function test_compact_seed_leaves_out_collections_with_an_empty_list(): void {
+	public function test_compact_seed_keeps_only_the_listed_rows(): void {
 		$collections = $this->invoke_seeder_method(
 			'compact_collection_entries',
 			array(
 				array(
 					'slug'    => 'tracks',
-					'entries' => array( array( 'title' => 'So What' ) ),
+					'entries' => array( array( 'title' => 'So What' ), array( 'title' => 'Jóga' ) ),
 				),
 				array(
 					'slug'    => 'not-in-the-compact-list',
@@ -368,8 +370,19 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 			)
 		);
 
-		$this->assertSame( array(), $collections[0]['entries'] );
+		$this->assertSame( array( array( 'title' => 'So What' ) ), $collections[0]['entries'] );
 		$this->assertSame( array( array( 'title' => 'Kept' ) ), $collections[1]['entries'] );
+	}
+
+	public function test_compact_tracks_belong_to_compact_albums(): void {
+		$compact = $this->invoke_seeder_method( 'compact_seed_entry_titles' );
+		$albums  = $this->invoke_seeder_method( 'track_album_relations' );
+
+		$this->assertNotEmpty( $compact['tracks'] );
+		foreach ( $compact['tracks'] as $track ) {
+			$this->assertArrayHasKey( $track, $albums, "{$track} has no album." );
+			$this->assertContains( $albums[ $track ], $compact['albums'], "{$track} points at an album outside the compact set." );
+		}
 	}
 
 	public function test_seed_shared_traits_adds_the_row_to_its_other_collection_with_values(): void {
@@ -458,7 +471,7 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 	public function test_seed_collection_writes_its_singular_name(): void {
 		$collection_id = $this->seed_fixture_collection( 'people', array(), array() );
 
-		$this->assertSame( 'Person', get_post_meta( $collection_id, Document::SINGULAR_NAME_META, true ) );
+		$this->assertSame( 'Team member', get_post_meta( $collection_id, Document::SINGULAR_NAME_META, true ) );
 	}
 
 	public function test_seed_collection_keeps_a_singular_name_someone_changed(): void {
@@ -657,6 +670,171 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 			'tasks' => $this->seed_fixture_collection( 'tasks', array(), array() ),
 			'bugs'  => $this->seed_fixture_collection( 'bugs', array(), array( 'Sidebar overlap' ) ),
 		);
+	}
+
+	public function test_seed_page_traits_make_modeling_guide_a_note_once(): void {
+		$notes_id = $this->seed_fixture_collection(
+			'notes',
+			array(
+				'Tags'    => array( 'type' => 'multiselect' ),
+				'Pinned?' => 'checkbox',
+			),
+			array()
+		);
+		$page_id  = $this->create_page( 'Modeling guide' );
+
+		$this->invoke_seeder_method( 'seed_page_traits', array( 'notes' => $notes_id ) );
+
+		$documents = new Documents();
+		$this->assertContains( $notes_id, $documents->membership_ids( $page_id ) );
+		$this->assertTrue( (bool) get_post_meta( $page_id, 'field-' . $this->field_id_by_title( $notes_id, 'Pinned?' ), true ) );
+
+		$documents->set_memberships( $page_id, array() );
+		$this->invoke_seeder_method( 'seed_page_traits', array( 'notes' => $notes_id ) );
+
+		$this->assertSame( array(), $documents->membership_ids( $page_id ) );
+	}
+
+	public function test_seed_page_tree_finds_a_moved_seed_page_that_has_a_trait(): void {
+		$notes_id = $this->seed_fixture_collection( 'notes', array(), array() );
+		$page_id  = $this->create_page( 'Modeling guide' );
+		update_post_meta( $page_id, '_cortext_seed_content_version', 'any' );
+		( new Documents() )->set_memberships( $page_id, array( $notes_id ) );
+
+		$this->assertSame(
+			$page_id,
+			$this->invoke_seeder_method( 'find_seed_page_tree_candidate', 'Modeling guide', 12345 )
+		);
+	}
+
+	public function test_mention_paragraph_links_the_row_it_names(): void {
+		$this->seed_fixture_collection( 'notes', array(), array( 'How we write UI copy' ) );
+		$note_id = $this->invoke_seeder_method( 'entry_id_by_title', 'notes', 'How we write UI copy' );
+
+		$paragraph = $this->invoke_seeder_method(
+			'mention_paragraph',
+			'%s is locked.',
+			array( array( 'notes', 'How we write UI copy' ) )
+		);
+
+		$this->assertSame( array( $note_id ), MentionTaxonomy::extract_target_ids( $paragraph ) );
+		$this->assertStringContainsString( '>How we write UI copy</a> is locked.', $paragraph );
+	}
+
+	public function test_seed_formula_examples_label_books_by_length(): void {
+		$books_id = $this->seed_fixture_collection( 'books', array( 'Pages' => 'number' ), array( 'Beloved', 'Middlemarch' ) );
+		$pages    = $this->field_id_by_title( $books_id, 'Pages' );
+		update_post_meta( $this->invoke_seeder_method( 'entry_id_by_title', 'books', 'Beloved' ), "field-{$pages}", 324 );
+		update_post_meta( $this->invoke_seeder_method( 'entry_id_by_title', 'books', 'Middlemarch' ), "field-{$pages}", 880 );
+
+		$this->invoke_seeder_method( 'seed_formula_examples', array( 'books' => $books_id ) );
+
+		$formula = $this->field_id_by_title( $books_id, 'Reading time' );
+		$this->assertSame( 'formula', get_post_meta( $formula, 'type', true ) );
+		$this->assertSame( 'Short read', get_post_meta( $this->invoke_seeder_method( 'entry_id_by_title', 'books', 'Beloved' ), "field-{$formula}", true ) );
+		$this->assertSame( 'Long read', get_post_meta( $this->invoke_seeder_method( 'entry_id_by_title', 'books', 'Middlemarch' ), "field-{$formula}", true ) );
+	}
+
+	public function test_seed_lifecycle_examples_archive_and_lock_once(): void {
+		$this->seed_fixture_collection( 'projects', array(), array( 'Collection icon pass' ) );
+		$this->seed_fixture_collection( 'notes', array(), array( 'How we write UI copy' ) );
+		$project = $this->invoke_seeder_method( 'entry_id_by_title', 'projects', 'Collection icon pass' );
+		$note    = $this->invoke_seeder_method( 'entry_id_by_title', 'notes', 'How we write UI copy' );
+
+		$this->invoke_seeder_method( 'seed_lifecycle_examples' );
+
+		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $project ) );
+		$this->assertTrue( DocumentFreeze::is_frozen( $note ) );
+
+		$this->archive_cascade->unarchive( $project );
+		DocumentFreeze::unfreeze( $note );
+		$this->invoke_seeder_method( 'seed_lifecycle_examples' );
+
+		$this->assertNotSame( Documents::STATUS_ARCHIVED, get_post_status( $project ) );
+		$this->assertFalse( DocumentFreeze::is_frozen( $note ) );
+	}
+
+	public function test_seed_field_defaults_leaves_a_removed_default_alone(): void {
+		$tasks_id = $this->seed_fixture_collection(
+			'tasks',
+			array(
+				'Status' => array(
+					'type'    => 'select',
+					'options' => array(
+						array(
+							'value' => 'Todo',
+							'label' => 'Todo',
+						),
+					),
+				),
+			),
+			array()
+		);
+		$status   = $this->field_id_by_title( $tasks_id, 'Status' );
+
+		$this->invoke_seeder_method( 'seed_field_defaults', array( 'tasks' => $tasks_id ) );
+		$this->assertSame(
+			array(
+				'mode'  => 'value',
+				'value' => 'Todo',
+			),
+			FieldDefaults::normalize_for_field( $status )
+		);
+
+		delete_post_meta( $status, FieldDefaults::META_KEY );
+		$this->invoke_seeder_method( 'seed_field_defaults', array( 'tasks' => $tasks_id ) );
+
+		$this->assertSame( '', get_post_meta( $status, FieldDefaults::META_KEY, true ) );
+	}
+
+	public function test_view_with_turns_property_titles_into_field_ids(): void {
+		$tasks_id = $this->seed_fixture_collection(
+			'tasks',
+			array(
+				'Status' => 'text',
+				'Effort' => 'number',
+				'Due'    => 'date',
+			),
+			array()
+		);
+		$id       = fn( string $title ): string => 'field-' . $this->field_id_by_title( $tasks_id, $title );
+
+		$view = $this->invoke_seeder_method(
+			'view_with',
+			$tasks_id,
+			array(
+				'groupBy'      => 'Status',
+				'sort'         => array( 'Due', 'asc' ),
+				'filters'      => array( 'Status' => array( 'isNone', array( 'Done' ) ) ),
+				'calculations' => array( 'Effort' => 'sum' ),
+			)
+		);
+
+		$this->assertSame(
+			array(
+				'groupBy'      => array(
+					'field'     => $id( 'Status' ),
+					'direction' => 'asc',
+				),
+				'sort'         => array(
+					'field'     => $id( 'Due' ),
+					'direction' => 'asc',
+				),
+				'filters'      => array(
+					array(
+						'field'    => $id( 'Status' ),
+						'operator' => 'isNone',
+						'value'    => array( 'Done' ),
+					),
+				),
+				'calculations' => array( $id( 'Effort' ) => 'sum' ),
+			),
+			$view
+		);
+	}
+
+	private function field_id_by_title( int $collection_id, string $title ): int {
+		return (int) ( $this->invoke_seeder_method( 'attached_fields_by_title', $collection_id )[ $title ] ?? 0 );
 	}
 
 	public function test_seed_templates_fills_defaults_by_property_title_once(): void {
