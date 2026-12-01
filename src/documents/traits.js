@@ -1,4 +1,4 @@
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 
 /**
  * The collections a row shows as traits and as property groups.
@@ -56,6 +56,30 @@ export function withInheritedFrom( collections ) {
  */
 export function traitLabel( singularName, title ) {
 	return singularName?.trim() || title;
+}
+
+/**
+ * Says who gets a property added to a collection: every document carrying its
+ * trait, not only the one it was added from.
+ *
+ * @param {?string} singularName The collection's `cortext_singular_name`.
+ * @param {string}  title        The collection's title.
+ * @return {string} One sentence for the add-property popover.
+ */
+export function newPropertyScope( singularName, title ) {
+	const singular = singularName?.trim();
+	if ( singular ) {
+		return sprintf(
+			/* translators: %s: singular name of a collection's documents, like "Author". */
+			__( 'Every %s gets this property.', 'cortext' ),
+			singular
+		);
+	}
+	return sprintf(
+		/* translators: %s: collection title, like "Authors". */
+		__( 'Every document in %s gets this property.', 'cortext' ),
+		title
+	);
 }
 
 /**

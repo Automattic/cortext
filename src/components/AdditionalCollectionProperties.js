@@ -6,6 +6,7 @@ import {
 	MenuItem,
 	Notice,
 } from '@wordpress/components';
+import { useState } from '@wordpress/element';
 import {
 	chevronDownSmall,
 	chevronRightSmall,
@@ -14,9 +15,19 @@ import {
 
 import DocumentIcon from './DocumentIcon';
 import { COLLECTION_ICON } from '../documents';
-import { lastTraitReason, traitLabel } from '../documents/traits';
+import {
+	lastTraitReason,
+	newPropertyScope,
+	traitLabel,
+} from '../documents/traits';
+import { useIsDocumentFrozen } from '../documents/readOnlyStore';
 import RowProperties from './RowProperties';
-import { CollectionFieldsSnapshotProvider } from './CollectionFieldsContext';
+import {
+	CollectionFieldsProvider,
+	CollectionFieldsSnapshotProvider,
+} from './CollectionFieldsContext';
+import AddFieldPopover from './fields/AddFieldPopover';
+import FocusOnMount from './FocusOnMount';
 import { TITLE_FIELD_ID } from './dataViewColumns';
 import useCollectionFields from '../hooks/useCollectionFields';
 import useDetailLayoutEditing from '../hooks/useDetailLayoutEditing';
@@ -25,13 +36,15 @@ import './CollectionPropertyGroup.scss';
 
 // Header of a trait's property group: the collection a row belongs to, under
 // the name one of its documents goes by, with the properties that trait brings
-// listed under it. It folds the group when `onToggle` is given, shows the
-// property count while folded, and offers "Remove trait" when `onRemove` is
-// given, disabled with the reason when it is the document's last trait. A
+// listed under it. It folds the group when `onToggle` is given and shows the
+// property count while folded. Its menu offers "Add property" to that trait's
+// collection when `canAddProperty` is set, and "Remove trait" when `onRemove`
+// is given, disabled with the reason when it is the document's last trait. A
 // trait the row has because another of its traits is a kind of it says where
 // it comes from and can't be removed on its own. Without a collection (the
 // row's traits are still loading) it keeps its height so nothing below moves.
 function CollectionGroupHeader( {
+	canAddProperty = false,
 	collection,
 	count = 0,
 	isCollapsed = false,
@@ -40,7 +53,9 @@ function CollectionGroupHeader( {
 	onRemove,
 	onToggle,
 } ) {
+	const [ isAddingProperty, setIsAddingProperty ] = useState( false );
 	const isInherited = typeof collection?.inheritedFrom === 'string';
+	const canRemove = Boolean( onRemove ) && ! isInherited;
 	const name = traitLabel( collection?.singular_name, collection?.title );
 	const label = collection ? (
 		<>
@@ -89,10 +104,15 @@ function CollectionGroupHeader( {
 			) : (
 				<span className="cortext-property-group__label">{ label }</span>
 			) }
-			{ onRemove && collection && ! isInherited ? (
+			{ collection && ( canRemove || canAddProperty ) ? (
 				<Dropdown
 					className="cortext-property-group__actions"
 					popoverProps={ { placement: 'bottom-end' } }
+					onToggle={ ( isOpen ) => {
+						if ( ! isOpen ) {
+							setIsAddingProperty( false );
+						}
+					} }
 					renderToggle={ ( { isOpen, onToggle: toggleMenu } ) => (
 						<Button
 							className="cortext-property-group__menu"
@@ -107,24 +127,56 @@ function CollectionGroupHeader( {
 							onClick={ toggleMenu }
 						/>
 					) }
-					renderContent={ ( { onClose } ) => (
-						<MenuGroup>
-							<MenuItem
-								className="cortext-property-group__remove"
-								isDestructive
-								disabled={ isRemoveDisabled || isLastTrait }
-								info={
-									isLastTrait ? lastTraitReason() : undefined
-								}
-								onClick={ () => {
-									onClose();
-									onRemove( collection );
-								} }
-							>
-								{ __( 'Remove trait', 'cortext' ) }
-							</MenuItem>
-						</MenuGroup>
-					) }
+					renderContent={ ( { onClose } ) =>
+						isAddingProperty ? (
+							<FocusOnMount>
+								<CollectionFieldsProvider
+									collectionId={ collection.id }
+								>
+									<AddFieldPopover
+										collectionId={ collection.id }
+										scope={ newPropertyScope(
+											collection.singular_name,
+											collection.title
+										) }
+										onCreate={ onClose }
+									/>
+								</CollectionFieldsProvider>
+							</FocusOnMount>
+						) : (
+							<MenuGroup>
+								{ canAddProperty ? (
+									<MenuItem
+										onClick={ () =>
+											setIsAddingProperty( true )
+										}
+									>
+										{ __( 'Add property', 'cortext' ) }
+									</MenuItem>
+								) : null }
+								{ canRemove ? (
+									<MenuItem
+										className="cortext-property-group__remove"
+										isDestructive
+										disabled={
+											isRemoveDisabled || isLastTrait
+										}
+										info={
+											isLastTrait
+												? lastTraitReason()
+												: undefined
+										}
+										onClick={ () => {
+											onClose();
+											onRemove( collection );
+										} }
+									>
+										{ __( 'Remove trait', 'cortext' ) }
+									</MenuItem>
+								) : null }
+							</MenuGroup>
+						)
+					}
 				/>
 			) : null }
 		</div>
@@ -200,10 +252,18 @@ export function TraitPropertyGroup( {
 			field.id !== TITLE_FIELD_ID && field.cortextDetailVisible !== false
 	).length;
 	const showEmptyNotice = ! layout.isLayoutEditingEnabled && count === 0;
+	// A locked collection keeps its properties.
+	const isCollectionFrozen = useIsDocumentFrozen( collectionId );
+	const canAddProperty =
+		layout.canEditLayout &&
+		! isCollectionFrozen &&
+		! isReadOnly &&
+		! isLayoutEditing;
 
 	return (
 		<div className={ `cortext-property-group ${ className }`.trim() }>
 			<CollectionGroupHeader
+				canAddProperty={ canAddProperty }
 				collection={ collection }
 				count={ count }
 				isCollapsed={ hasProperties && isFolded }

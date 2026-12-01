@@ -175,10 +175,13 @@ function RelationConfig( {
 
 // `showBuiltIns` lists the built-in properties too. Picking one calls
 // `onCreate( { id } )` with its DataViews ID instead of creating a field,
-// so only views that can show the column pass it.
+// so only views that can show the column pass it. `scope` is a line that says
+// which documents get the new property, for places that open it away from the
+// collection's table.
 export default function AddFieldPopover( {
 	collectionId,
 	onCreate,
+	scope,
 	showBuiltIns = false,
 } ) {
 	const [ title, setTitle ] = useState( '' );
@@ -306,6 +309,9 @@ export default function AddFieldPopover( {
 
 	return (
 		<div className="cortext-add-field-popover">
+			{ scope ? (
+				<p className="cortext-add-field-popover__scope">{ scope }</p>
+			) : null }
 			{ errorMessage ? (
 				<Notice status="error" isDismissible={ false }>
 					{ errorMessage }

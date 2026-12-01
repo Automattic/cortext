@@ -532,4 +532,138 @@ test.describe( 'Trait headers', () => {
 			}
 		}
 	} );
+	test( 'adds a property to the trait whose header it comes from', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		const booksTitle = `E2E Books ${ suffix }`;
+		const readingTitle = `E2E Reading ${ suffix }`;
+		const propertyTitle = `Shelf ${ suffix }`;
+		let books;
+		let reading;
+		let row;
+
+		const fieldIdsOf = async ( collectionId ) => {
+			const saved = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ collectionId }`,
+				params: { context: 'edit' },
+			} );
+			return saved.meta.cortext_fields ?? [];
+		};
+
+		try {
+			books = await createCollection(
+				requestUtils,
+				booksTitle,
+				'Author'
+			);
+			reading = await createCollection(
+				requestUtils,
+				readingTitle,
+				'Priority'
+			);
+			row = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'The Left Hand of Darkness',
+					status: 'private',
+					cortext_trait: books.collection.id,
+				},
+			} );
+			await requestUtils.rest( {
+				method: 'PUT',
+				path: `/cortext/v1/documents/${ row.id }/traits`,
+				data: {
+					collection_ids: [
+						books.collection.id,
+						reading.collection.id,
+					],
+				},
+			} );
+			const booksFieldIds = await fieldIdsOf( books.collection.id );
+			const readingFieldIds = await fieldIdsOf( reading.collection.id );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ row.id }`
+			);
+			await waitForEditorPost( page, row.id );
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			await canvas
+				.getByRole( 'button', {
+					name: new RegExp( `^${ readingTitle }` ),
+				} )
+				.hover();
+			await canvas
+				.getByRole( 'button', {
+					name: `Actions for ${ readingTitle }`,
+				} )
+				.click();
+			const addProperty = await inEditor( page, canvas, ( root ) =>
+				root.getByRole( 'menuitem', { name: 'Add property' } )
+			);
+			await addProperty.click();
+
+			// The form says the whole collection gets the property.
+			await expect(
+				(
+					await inEditor( page, canvas, ( root ) =>
+						root.getByText(
+							`Every document in ${ readingTitle } gets this property.`
+						)
+					)
+				).first()
+			).toBeVisible();
+			const name = await inEditor( page, canvas, ( root ) =>
+				root.getByRole( 'textbox', { name: 'Name', exact: true } )
+			);
+			await name.fill( propertyTitle );
+			await name.press( 'Enter' );
+
+			await expect(
+				canvas.getByRole( 'textbox', {
+					name: propertyTitle,
+					exact: true,
+				} )
+			).toBeVisible( { timeout: 15_000 } );
+			await expect
+				.poll(
+					async () =>
+						( await fieldIdsOf( reading.collection.id ) ).length
+				)
+				.toBe( readingFieldIds.length + 1 );
+			expect( await fieldIdsOf( books.collection.id ) ).toEqual(
+				booksFieldIds
+			);
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				row && `/wp/v2/crtxt_documents/${ row.id }`
+			);
+			if ( reading?.collection ) {
+				for ( const id of await fieldIdsOf( reading.collection.id ) ) {
+					await deleteIfCreated(
+						requestUtils,
+						`/wp/v2/crtxt_fields/${ id }`
+					);
+				}
+			}
+			for ( const fixture of [ books, reading ] ) {
+				await deleteIfCreated(
+					requestUtils,
+					fixture?.field &&
+						`/wp/v2/crtxt_fields/${ fixture.field.id }`
+				);
+				await deleteIfCreated(
+					requestUtils,
+					fixture?.collection &&
+						`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+				);
+			}
+		}
+	} );
 } );

@@ -10,6 +10,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 let mockFields;
 let mockLayout;
 let mockRowPropertiesProps;
+let mockFrozen;
+let mockAddFieldProps;
 
 jest.mock( '../../../src/hooks/useCollectionFields', () => ( {
 	__esModule: true,
@@ -36,7 +38,20 @@ jest.mock( '../../../src/components/DocumentIcon', () => ( {
 
 jest.mock( '../../../src/components/CollectionFieldsContext', () => ( {
 	__esModule: true,
+	CollectionFieldsProvider: ( { children } ) => <>{ children }</>,
 	CollectionFieldsSnapshotProvider: ( { children } ) => <>{ children }</>,
+} ) );
+
+jest.mock( '../../../src/components/fields/AddFieldPopover', () => ( {
+	__esModule: true,
+	default: ( props ) => {
+		mockAddFieldProps = props;
+		return <p data-testid="add-field">{ props.scope }</p>;
+	},
+} ) );
+
+jest.mock( '../../../src/documents/readOnlyStore', () => ( {
+	useIsDocumentFrozen: () => mockFrozen,
 } ) );
 
 jest.mock( '@wordpress/components', () => ( {
@@ -91,6 +106,8 @@ beforeEach( () => {
 		hasLayoutProperties: true,
 	};
 	mockRowPropertiesProps = undefined;
+	mockFrozen = false;
+	mockAddFieldProps = undefined;
 } );
 
 describe( 'AdditionalCollectionProperties', () => {
@@ -401,5 +418,79 @@ describe( 'AdditionalCollectionProperties', () => {
 		expect(
 			screen.queryByRole( 'button', { name: /^People/ } )
 		).toBeNull();
+	} );
+	describe( 'Add property', () => {
+		const author = {
+			id: 7,
+			title: 'Authors',
+			singular_name: 'Author',
+			icon: '',
+		};
+		const renderGroup = ( props = {} ) =>
+			render(
+				<AdditionalCollectionProperties
+					collection={ author }
+					rowId={ 5 }
+					row={ {} }
+					{ ...props }
+				/>
+			);
+
+		beforeEach( () => {
+			mockLayout.canEditLayout = true;
+		} );
+
+		it( 'adds a property to the trait from its header menu', () => {
+			renderGroup( { onRemove: jest.fn() } );
+
+			fireEvent.click(
+				screen.getByRole( 'menuitem', { name: 'Add property' } )
+			);
+
+			expect( mockAddFieldProps.collectionId ).toBe( 7 );
+			expect(
+				screen.getByText( 'Every Author gets this property.' )
+			).toBeInTheDocument();
+		} );
+
+		it( 'offers it on an inherited trait, without "Remove trait"', () => {
+			renderGroup( {
+				collection: { ...author, inheritedFrom: 'Novelist' },
+				onRemove: jest.fn(),
+			} );
+
+			expect(
+				screen.getByRole( 'menuitem', { name: 'Add property' } )
+			).toBeInTheDocument();
+			expect(
+				screen.queryByRole( 'menuitem', { name: 'Remove trait' } )
+			).toBeNull();
+		} );
+
+		it.each( [
+			[
+				'the user can’t edit the collection',
+				() => {
+					mockLayout.canEditLayout = false;
+				},
+				{},
+			],
+			[
+				'the collection is locked',
+				() => {
+					mockFrozen = true;
+				},
+				{},
+			],
+			[ 'the document is read-only', () => {}, { isReadOnly: true } ],
+			[ 'customizing the layout', () => {}, { isLayoutEditing: true } ],
+		] )( 'is not offered when %s', ( _label, arrange, props ) => {
+			arrange();
+			renderGroup( props );
+
+			expect(
+				screen.queryByRole( 'menuitem', { name: 'Add property' } )
+			).toBeNull();
+		} );
 	} );
 } );

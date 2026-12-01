@@ -22,6 +22,12 @@
 	gap: $grid-unit-15;
 	width: min(100%, 320px);
 
+	&__scope {
+		color: $gray-700;
+		font-size: 12px;
+		margin: 0;
+	}
+
 	&__section-title {
 		font-size: 11px;
 		font-weight: 600;
