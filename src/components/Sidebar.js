@@ -1227,7 +1227,11 @@ export default function Sidebar( {
 								key={ editingTemplateId }
 								kind={ TEMPLATE_KIND_PAGE }
 								templateId={ editingTemplateId }
-								onClose={ () => setEditingTemplateId( null ) }
+								onBack={ () => setEditingTemplateId( null ) }
+								onClose={ () => {
+									setEditingTemplateId( null );
+									setIsManagingTemplates( false );
+								} }
 								onOpenTemplate={ setEditingTemplateId }
 							/>
 						</Suspense>

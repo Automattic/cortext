@@ -284,7 +284,15 @@ export default function DataViewNewRowButton( {
 					fields={ fields ?? [] }
 					kind={ TEMPLATE_KIND_ROW }
 					templateId={ editingTemplateId }
-					onClose={ () => setEditingTemplateId( null ) }
+					onBack={
+						isManagingTemplates
+							? () => setEditingTemplateId( null )
+							: undefined
+					}
+					onClose={ () => {
+						setEditingTemplateId( null );
+						setIsManagingTemplates( false );
+					} }
 					onOpenTemplate={ setEditingTemplateId }
 				/>
 			</Suspense>

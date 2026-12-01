@@ -50,6 +50,11 @@ jest.mock( '@wordpress/components', () => ( {
 	Spinner: () => <div>Loading</div>,
 } ) );
 
+jest.mock( '@wordpress/compose', () => ( {
+	__esModule: true,
+	useReducedMotion: () => false,
+} ) );
+
 jest.mock( '@wordpress/core-data', () => ( {
 	__esModule: true,
 	store: 'core',
@@ -70,10 +75,13 @@ jest.mock( '@wordpress/editor', () => ( {
 
 jest.mock( '@wordpress/i18n', () => ( {
 	__: ( value ) => value,
+	isRTL: () => false,
 	sprintf: ( template, value ) => template.replace( '%s', value ),
 } ) );
 
 jest.mock( '@wordpress/icons', () => ( {
+	chevronLeft: 'chevronLeft',
+	chevronRight: 'chevronRight',
 	closeSmall: 'closeSmall',
 	copy: 'copy',
 	trash: 'trash',
@@ -454,6 +462,85 @@ describe( 'TemplateEditorModal', () => {
 			123
 		);
 		expect( onClose ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'has no way back when it was not opened from the list', async () => {
+		render(
+			<TemplateEditorModal
+				kind="page"
+				templateId={ 123 }
+				onClose={ jest.fn() }
+			/>
+		);
+		await screen.findByTestId( 'editor-body' );
+
+		expect( screen.queryByText( 'Templates' ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'saves and goes back to the list', async () => {
+		const onBack = jest.fn();
+		const onClose = jest.fn();
+		render(
+			<TemplateEditorModal
+				kind="page"
+				templateId={ 123 }
+				onBack={ onBack }
+				onClose={ onClose }
+			/>
+		);
+		await screen.findByTestId( 'editor-body' );
+
+		await act( async () => {
+			fireEvent.click( screen.getByText( 'Templates' ) );
+		} );
+
+		expect( mockFlushNow ).toHaveBeenCalled();
+		await waitFor( () => expect( onBack ).toHaveBeenCalledTimes( 1 ) );
+		expect( onClose ).not.toHaveBeenCalled();
+	} );
+
+	it( 'closes the list too from an editor opened in it', async () => {
+		const onBack = jest.fn();
+		const onClose = jest.fn();
+		render(
+			<TemplateEditorModal
+				kind="page"
+				templateId={ 123 }
+				onBack={ onBack }
+				onClose={ onClose }
+			/>
+		);
+		await screen.findByTestId( 'editor-body' );
+
+		await act( async () => {
+			fireEvent.click( screen.getByText( 'Close' ) );
+		} );
+
+		expect( onClose ).toHaveBeenCalledTimes( 1 );
+		expect( onBack ).not.toHaveBeenCalled();
+	} );
+
+	it( 'goes back to the list after deleting a template opened in it', async () => {
+		deleteTemplate.mockResolvedValueOnce();
+		const onBack = jest.fn();
+		const onClose = jest.fn();
+		render(
+			<TemplateEditorModal
+				kind="page"
+				templateId={ 123 }
+				onBack={ onBack }
+				onClose={ onClose }
+			/>
+		);
+		await screen.findByTestId( 'editor-body' );
+
+		fireEvent.click( screen.getByText( 'Delete template' ) );
+		await act( async () => {
+			fireEvent.click( screen.getByText( 'Confirm' ) );
+		} );
+
+		await waitFor( () => expect( onBack ).toHaveBeenCalledTimes( 1 ) );
+		expect( onClose ).not.toHaveBeenCalled();
 	} );
 
 	it( 'stays open with an error when deleting fails', async () => {
