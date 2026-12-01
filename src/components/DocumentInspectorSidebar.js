@@ -31,6 +31,7 @@ import {
 	box as archiveIcon,
 	home as homeIcon,
 	lock as lockIcon,
+	people as peopleIcon,
 	starEmpty,
 	starFilled,
 	trash,
@@ -47,6 +48,7 @@ import CanvasOwnerInspector, {
 import './DocumentInspectorSidebar.scss';
 
 import DocumentPropertiesActions from './DocumentPropertiesActions';
+import DocumentVisibilityModal from './DocumentVisibilityModal';
 import BacklinksPanel from './BacklinksPanel';
 import MediaPicker, { MediaUploadCheck } from './MediaPicker';
 import DocumentIcon from './DocumentIcon';
@@ -570,6 +572,7 @@ export function PageActionsPanel( { postId } ) {
 	const [ isTrashing, setIsTrashing ] = useState( false );
 	const [ isArchiving, setIsArchiving ] = useState( false );
 	const [ isFreezing, setIsFreezing ] = useState( false );
+	const [ isVisibilityOpen, setIsVisibilityOpen ] = useState( false );
 	const [ error, setError ] = useState( null );
 	const isFrozen = useIsDocumentFrozen( postId );
 	const isHome = home?.id === postId;
@@ -752,6 +755,15 @@ export function PageActionsPanel( { postId } ) {
 				<Button
 					className="cortext-document-inspector__action-button"
 					variant="secondary"
+					icon={ peopleIcon }
+					label={ __( 'Who can see this document?', 'cortext' ) }
+					onClick={ () => setIsVisibilityOpen( true ) }
+					disabled={ ! postId }
+					size="compact"
+				/>
+				<Button
+					className="cortext-document-inspector__action-button"
+					variant="secondary"
 					icon={ archiveIcon }
 					label={ __( 'Archive', 'cortext' ) }
 					onClick={ archivePage }
@@ -771,6 +783,12 @@ export function PageActionsPanel( { postId } ) {
 					size="compact"
 				/>
 			</div>
+			{ isVisibilityOpen && (
+				<DocumentVisibilityModal
+					postId={ postId }
+					onClose={ () => setIsVisibilityOpen( false ) }
+				/>
+			) }
 		</PanelBody>
 	);
 }

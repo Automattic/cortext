@@ -14,6 +14,7 @@ import {
 	home as homeIcon,
 	lock,
 	moreVertical,
+	people as peopleIcon,
 	plus,
 	starEmpty,
 	starFilled,
@@ -24,6 +25,7 @@ import { useDraggable, useDroppable } from '@dnd-kit/core';
 
 import { collectionIcon } from '../cortextIcons';
 import FrozenBadge from '../FrozenBadge';
+import DocumentVisibilityModal from '../DocumentVisibilityModal';
 import { useDocumentActions, useDocumentRecord } from '../../documents';
 import { useSurfaceFocusIntent } from '../SurfaceFocusContext';
 
@@ -183,6 +185,7 @@ export default function DocumentRow( {
 	}
 
 	const [ isMenuOpen, setIsMenuOpen ] = useState( false );
+	const [ isVisibilityOpen, setIsVisibilityOpen ] = useState( false );
 	const [ menuAnchor, setMenuAnchor ] = useState( null );
 
 	// Right-click opens the actions menu at the cursor. The rename input
@@ -495,6 +498,18 @@ export default function DocumentRow( {
 										{ __( 'Duplicate', 'cortext' ) }
 									</MenuItem>
 									<MenuItem
+										icon={ peopleIcon }
+										onClick={ () => {
+											setIsVisibilityOpen( true );
+											onClose();
+										} }
+									>
+										{ __(
+											'Who can see this document?',
+											'cortext'
+										) }
+									</MenuItem>
+									<MenuItem
 										icon={ archiveIcon }
 										onClick={ () => {
 											archive( record ).catch(
@@ -538,7 +553,6 @@ export default function DocumentRow( {
 							</>
 						) }
 					/>
-
 					{ /* Drop zones overlay the row. pointer-events are off
 					     so they don't block clicks when idle. */ }
 					<div
@@ -646,6 +660,14 @@ export default function DocumentRow( {
 						) }
 					</ul>
 				</div>
+			) }
+			{ /* Outside the draggable row: React events bubble through the
+			     modal's portal, so a drag inside it would move the row. */ }
+			{ isVisibilityOpen && (
+				<DocumentVisibilityModal
+					postId={ recordId }
+					onClose={ () => setIsVisibilityOpen( false ) }
+				/>
 			) }
 		</li>
 	);
