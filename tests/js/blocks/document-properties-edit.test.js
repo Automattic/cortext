@@ -12,9 +12,9 @@ let mockCanEditById;
 let mockIsSaving;
 let mockPostStatus;
 let mockPostFrozen;
+let mockDocumentRecord;
 let mockSaveEntityRecord;
 let mockRowPropertiesProps;
-let mockSystemPropertiesProps;
 let mockAddTraitProps;
 let mockTraitArgs;
 let mockFieldSave;
@@ -148,7 +148,13 @@ jest.mock( '@wordpress/data', () => ( {
 					cortext_frozen: mockPostFrozen,
 				} )[ key ],
 			getPreviousBlockClientId: () => mockPreviousClientId,
+			getEntityRecord: () => mockDocumentRecord,
 		} ) ),
+} ) );
+
+jest.mock( '@wordpress/notices', () => ( {
+	__esModule: true,
+	store: 'core/notices',
 } ) );
 
 jest.mock( '@wordpress/editor', () => ( {
@@ -198,15 +204,13 @@ jest.mock( '../../../src/components/DocumentIcon', () => ( {
 } ) );
 
 jest.mock( '../../../src/components/AdditionalCollectionProperties', () => {
-	const { SystemProperties, TraitPropertyGroup } = jest.requireActual(
+	const { TraitPropertyGroup } = jest.requireActual(
 		'../../../src/components/AdditionalCollectionProperties'
 	);
 	return {
 		__esModule: true,
 		default: function MockAdditionalCollectionProperties( {
-			children,
 			collection,
-			includeSystemFields,
 			isBlockCollapsed,
 			isCollapsed,
 			isReadOnly,
@@ -216,7 +220,6 @@ jest.mock( '../../../src/components/AdditionalCollectionProperties', () => {
 			showGroup,
 		} ) {
 			mockAdditionalProps[ collection.id ] = {
-				includeSystemFields,
 				isBlockCollapsed,
 				isCollapsed,
 				isReadOnly,
@@ -225,14 +228,8 @@ jest.mock( '../../../src/components/AdditionalCollectionProperties', () => {
 				registerPendingSaveFlusher,
 				showGroup,
 			};
-			return showGroup ? (
-				<>
-					<div>{ collection.title }</div>
-					{ children }
-				</>
-			) : null;
+			return showGroup ? <div>{ collection.title }</div> : null;
 		},
-		SystemProperties,
 		TraitPropertyGroup,
 	};
 } );
@@ -240,27 +237,6 @@ jest.mock( '../../../src/components/AdditionalCollectionProperties', () => {
 jest.mock( '../../../src/components/RowProperties', () => ( {
 	__esModule: true,
 	default: ( props ) => {
-		// The system properties render as their own list after every group.
-		if (
-			props.fields.length > 0 &&
-			props.fields.every( ( field ) =>
-				[
-					'created_at',
-					'created_by',
-					'modified_at',
-					'modified_by',
-				].includes( field.id )
-			)
-		) {
-			mockSystemPropertiesProps = props;
-			return (
-				<div data-testid="system-properties">
-					{ props.fields.map( ( field ) => (
-						<span key={ field.id }>{ field.label }</span>
-					) ) }
-				</div>
-			);
-		}
 		mockRowPropertiesProps = props;
 		const {
 			fields,
@@ -293,10 +269,10 @@ jest.mock( '../../../src/components/RowProperties', () => ( {
 					<button
 						type="button"
 						onClick={ () =>
-							onLayoutReorder( 'created_at', 'field-10' )
+							onLayoutReorder( 'field-12', 'field-10' )
 						}
 					>
-						Drag Created before Author
+						Drag Notes before Author
 					</button>
 				) : null }
 				{ isLayoutEditing && onLayoutVisibilityToggle ? (
@@ -304,10 +280,10 @@ jest.mock( '../../../src/components/RowProperties', () => ( {
 						<button
 							type="button"
 							onClick={ () =>
-								onLayoutVisibilityToggle( 'created_at' )
+								onLayoutVisibilityToggle( 'field-12' )
 							}
 						>
-							Hide Created
+							Hide Notes
 						</button>
 						<button
 							type="button"
@@ -361,12 +337,13 @@ jest.mock( '../../../src/components/DocumentPropertiesContext', () => ( {
 } ) );
 
 import Edit from '../../../src/blocks/document-properties/edit';
+import { requestTraitRemoval } from '../../../src/hooks/traitRemovalRequests';
 import apiFetch from '@wordpress/api-fetch';
 
 const fields = [
 	{ id: 'title', label: 'Title' },
 	{ id: 'field-10', label: 'Author' },
-	{ id: 'created_at', label: 'Created' },
+	{ id: 'field-12', label: 'Notes' },
 ];
 const allFields = [ ...fields, { id: 'field-11', label: 'Hidden field' } ];
 
@@ -376,9 +353,9 @@ beforeEach( () => {
 	mockIsSaving = false;
 	mockPostStatus = 'private';
 	mockPostFrozen = null;
+	mockDocumentRecord = { id: 123, cortext_in_tree: false };
 	mockSaveEntityRecord = jest.fn().mockResolvedValue( {} );
 	mockRowPropertiesProps = null;
-	mockSystemPropertiesProps = null;
 	mockAddTraitProps = null;
 	mockTraitArgs = null;
 	window.localStorage.clear();
@@ -401,7 +378,7 @@ beforeEach( () => {
 		allFields,
 		detailLayoutEntries: [
 			{ field: 'field-10', visible: true },
-			{ field: 'created_at', visible: true },
+			{ field: 'field-12', visible: true },
 			{ field: 'field-11', visible: false },
 		],
 		fallbackRecord: { id: 123 },
@@ -432,10 +409,32 @@ describe( 'document-properties Customize properties mode', () => {
 		expect( screen.getByTestId( 'add-trait' ) ).toBeInTheDocument();
 		expect( mockTraitArgs.isReadOnly ).toBe( false );
 		expect( mockAddTraitProps.currentIds ).toEqual( new Set( [ 77 ] ) );
-		// The only trait cannot be removed.
+		// The only trait keeps its menu, with "Remove trait" off.
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Actions for Projects' } )
+		);
 		expect(
-			screen.queryByRole( 'button', { name: 'Actions for Projects' } )
-		).toBeNull();
+			screen.getByRole( 'menuitem', { name: 'Remove trait' } )
+		).toBeDisabled();
+	} );
+
+	it( 'takes removals asked for from outside the block', () => {
+		render( <Edit /> );
+
+		expect(
+			requestTraitRemoval( 123, { id: 77, title: 'Projects' } )
+		).not.toBeNull();
+	} );
+
+	it( 'lets a page in the tree remove its only trait', () => {
+		mockDocumentRecord = { id: 123, cortext_in_tree: true };
+
+		render( <Edit /> );
+
+		expect( mockTraitArgs.isInTree ).toBe( true );
+		expect(
+			screen.getByRole( 'button', { name: 'Actions for Projects' } )
+		).toBeInTheDocument();
 	} );
 
 	it( 'makes the traits read-only on an archived row', () => {
@@ -467,12 +466,8 @@ describe( 'document-properties Customize properties mode', () => {
 		expect(
 			screen.getByRole( 'button', { name: /^Projects/ } )
 		).toHaveAttribute( 'aria-expanded', 'false' );
-		// The count leaves out the system properties, which stay visible.
-		expect( screen.getByLabelText( '1 property' ) ).toHaveTextContent(
-			'1'
-		);
-		expect( screen.getByTestId( 'system-properties' ) ).toHaveTextContent(
-			'Created'
+		expect( screen.getByLabelText( '2 properties' ) ).toHaveTextContent(
+			'2'
 		);
 
 		unmount();
@@ -882,7 +877,7 @@ describe( 'document-properties Customize properties mode', () => {
 		render( <Edit /> );
 
 		expect( screen.getByRole( 'alert' ) ).toHaveTextContent(
-			"Couldn't load the collections for this item."
+			"Couldn't load this document's traits."
 		);
 		fireEvent.click( screen.getByRole( 'button', { name: 'Retry' } ) );
 		expect( refresh ).toHaveBeenCalled();
@@ -900,15 +895,13 @@ describe( 'document-properties Customize properties mode', () => {
 		);
 		fireEvent.click(
 			screen.getByRole( 'button', {
-				name: 'Drag Created before Author',
+				name: 'Drag Notes before Author',
 			} )
 		);
 		await waitFor( () =>
 			expect( mockSaveEntityRecord ).toHaveBeenCalledTimes( 1 )
 		);
-		fireEvent.click(
-			screen.getByRole( 'button', { name: 'Hide Created' } )
-		);
+		fireEvent.click( screen.getByRole( 'button', { name: 'Hide Notes' } ) );
 
 		await waitFor( () =>
 			expect( mockSaveEntityRecord ).toHaveBeenLastCalledWith(
@@ -919,7 +912,7 @@ describe( 'document-properties Customize properties mode', () => {
 					meta: {
 						cortext_detail_layout: {
 							fields: [
-								{ field: 'created_at', visible: false },
+								{ field: 'field-12', visible: false },
 								{ field: 'field-10', visible: true },
 								{ field: 'field-11', visible: false },
 							],
@@ -1041,10 +1034,7 @@ describe( 'document-properties Customize properties mode', () => {
 		);
 		expect(
 			mockRowPropertiesProps.fields.map( ( field ) => field.id )
-		).toEqual( [ 'field-10', 'field-11' ] );
-		expect(
-			mockSystemPropertiesProps.fields.map( ( field ) => field.id )
-		).toEqual( [ 'created_at' ] );
+		).toEqual( [ 'field-10', 'field-12', 'field-11' ] );
 	} );
 
 	it( 'hides fields dragged into the hidden group', async () => {
@@ -1066,7 +1056,7 @@ describe( 'document-properties Customize properties mode', () => {
 					meta: {
 						cortext_detail_layout: {
 							fields: [
-								{ field: 'created_at', visible: true },
+								{ field: 'field-12', visible: true },
 								{ field: 'field-11', visible: false },
 								{ field: 'field-10', visible: false },
 							],
@@ -1084,7 +1074,7 @@ describe( 'document-properties Customize properties mode', () => {
 			detailLayoutEntries: [
 				{ field: 'field-10', visible: true },
 				{ field: 'field-11', visible: false },
-				{ field: 'created_at', visible: true },
+				{ field: 'field-12', visible: true },
 			],
 		};
 		render( <Edit /> );
@@ -1094,10 +1084,7 @@ describe( 'document-properties Customize properties mode', () => {
 		);
 		expect(
 			mockRowPropertiesProps.fields.map( ( field ) => field.id )
-		).toEqual( [ 'field-10', 'field-11' ] );
-		expect(
-			mockSystemPropertiesProps.fields.map( ( field ) => field.id )
-		).toEqual( [ 'created_at' ] );
+		).toEqual( [ 'field-10', 'field-12', 'field-11' ] );
 
 		fireEvent.click(
 			screen.getByRole( 'button', { name: 'Drag Author to hidden' } )
@@ -1112,7 +1099,7 @@ describe( 'document-properties Customize properties mode', () => {
 					meta: {
 						cortext_detail_layout: {
 							fields: [
-								{ field: 'created_at', visible: true },
+								{ field: 'field-12', visible: true },
 								{ field: 'field-11', visible: false },
 								{ field: 'field-10', visible: false },
 							],
@@ -1145,7 +1132,7 @@ describe( 'document-properties Customize properties mode', () => {
 					meta: {
 						cortext_detail_layout: {
 							fields: [
-								{ field: 'created_at', visible: true },
+								{ field: 'field-12', visible: true },
 								{ field: 'field-10', visible: false },
 								{ field: 'field-11', visible: false },
 							],
@@ -1162,7 +1149,7 @@ describe( 'document-properties Customize properties mode', () => {
 			...mockContext,
 			detailLayoutEntries: [
 				{ field: 'field-10', visible: true },
-				{ field: 'created_at', visible: true },
+				{ field: 'field-12', visible: true },
 				{ field: 'field-11', visible: true },
 			],
 		};
@@ -1186,7 +1173,7 @@ describe( 'document-properties Customize properties mode', () => {
 					meta: {
 						cortext_detail_layout: {
 							fields: [
-								{ field: 'created_at', visible: true },
+								{ field: 'field-12', visible: true },
 								{ field: 'field-11', visible: true },
 								{ field: 'field-10', visible: false },
 							],
@@ -1219,7 +1206,7 @@ describe( 'document-properties Customize properties mode', () => {
 							fields: [
 								{ field: 'field-11', visible: true },
 								{ field: 'field-10', visible: true },
-								{ field: 'created_at', visible: true },
+								{ field: 'field-12', visible: true },
 							],
 						},
 					},
@@ -1251,7 +1238,7 @@ describe( 'document-properties Customize properties mode', () => {
 						cortext_detail_layout: {
 							fields: [
 								{ field: 'field-10', visible: true },
-								{ field: 'created_at', visible: true },
+								{ field: 'field-12', visible: true },
 								{ field: 'field-11', visible: true },
 							],
 						},
@@ -1268,9 +1255,7 @@ describe( 'document-properties Customize properties mode', () => {
 		fireEvent.click(
 			screen.getByRole( 'button', { name: 'Customize properties' } )
 		);
-		fireEvent.click(
-			screen.getByRole( 'button', { name: 'Hide Created' } )
-		);
+		fireEvent.click( screen.getByRole( 'button', { name: 'Hide Notes' } ) );
 		fireEvent.click(
 			screen.getByRole( 'button', { name: 'Done customizing' } )
 		);
@@ -1287,15 +1272,9 @@ describe( 'document-properties Customize properties mode', () => {
 	it( 'saves direct row drag reorder without entering layout editing', async () => {
 		render( <Edit /> );
 
-		// Created renders in the system list, after every trait group, while
-		// the drag still writes the one layout both lists share.
-		expect( screen.getByTestId( 'system-properties' ) ).toHaveTextContent(
-			'Created'
-		);
-
 		fireEvent.click(
 			screen.getByRole( 'button', {
-				name: 'Drag Created before Author',
+				name: 'Drag Notes before Author',
 			} )
 		);
 
@@ -1312,7 +1291,7 @@ describe( 'document-properties Customize properties mode', () => {
 					meta: {
 						cortext_detail_layout: {
 							fields: [
-								{ field: 'created_at', visible: true },
+								{ field: 'field-12', visible: true },
 								{ field: 'field-10', visible: true },
 								{ field: 'field-11', visible: false },
 							],
@@ -1330,13 +1309,13 @@ describe( 'document-properties Customize properties mode', () => {
 
 		expect(
 			screen.getByRole( 'button', {
-				name: 'Drag Created before Author',
+				name: 'Drag Notes before Author',
 			} )
 		).toBeInTheDocument();
 
 		fireEvent.click(
 			screen.getByRole( 'button', {
-				name: 'Drag Created before Author',
+				name: 'Drag Notes before Author',
 			} )
 		);
 
@@ -1351,7 +1330,7 @@ describe( 'document-properties Customize properties mode', () => {
 
 		fireEvent.click(
 			screen.getByRole( 'button', {
-				name: 'Drag Created before Author',
+				name: 'Drag Notes before Author',
 			} )
 		);
 
@@ -1361,9 +1340,6 @@ describe( 'document-properties Customize properties mode', () => {
 		expect( screen.getByTestId( 'row-properties' ) ).toHaveTextContent(
 			'Author'
 		);
-		expect( screen.getByTestId( 'system-properties' ) ).toHaveTextContent(
-			'Created'
-		);
 	} );
 
 	it( 'keeps new fields visible after an optimistic layout save', async () => {
@@ -1371,7 +1347,7 @@ describe( 'document-properties Customize properties mode', () => {
 
 		fireEvent.click(
 			screen.getByRole( 'button', {
-				name: 'Drag Created before Author',
+				name: 'Drag Notes before Author',
 			} )
 		);
 
@@ -1386,7 +1362,7 @@ describe( 'document-properties Customize properties mode', () => {
 			allFields: [ ...allFields, reviewerField ],
 			detailLayoutEntries: [
 				{ field: 'field-10', visible: true },
-				{ field: 'created_at', visible: true },
+				{ field: 'field-12', visible: true },
 				{ field: 'field-11', visible: false },
 				{ field: 'field-12', visible: true },
 			],
@@ -1407,9 +1383,7 @@ describe( 'document-properties Customize properties mode', () => {
 		fireEvent.click(
 			screen.getByRole( 'button', { name: 'Customize properties' } )
 		);
-		fireEvent.click(
-			screen.getByRole( 'button', { name: 'Hide Created' } )
-		);
+		fireEvent.click( screen.getByRole( 'button', { name: 'Hide Notes' } ) );
 
 		expect( await screen.findByRole( 'alert' ) ).toHaveTextContent(
 			'No permission to save.'
@@ -1439,7 +1413,7 @@ describe( 'document-properties Customize properties mode', () => {
 		render( <Edit /> );
 
 		expect( screen.queryByTestId( 'row-properties' ) ).toBeNull();
-		expect( screen.getByLabelText( '1 property' ) ).toBeInTheDocument();
+		expect( screen.getByLabelText( '2 properties' ) ).toBeInTheDocument();
 		expect( mockAdditionalProps[ 88 ].isBlockCollapsed ).toBe( true );
 		expect(
 			screen.queryByRole( 'button', { name: /properties collapsed/ } )
@@ -1456,55 +1430,7 @@ describe( 'document-properties Customize properties mode', () => {
 		).toEqual( [] );
 	} );
 
-	it( 'renders the system properties after every trait group', () => {
-		mockTraits = {
-			...mockTraits,
-			collections: [
-				{ id: 77, title: 'Projects', icon: '' },
-				{ id: 88, title: 'People', icon: '' },
-			],
-		};
-
-		render( <Edit /> );
-
-		const system = screen.getByTestId( 'system-properties' );
-		expect( system ).toHaveTextContent( 'Created' );
-		expect(
-			mockRowPropertiesProps.fields.map( ( field ) => field.id )
-		).not.toContain( 'created_at' );
-		expect( comesBefore( screen.getByText( 'People' ), system ) ).toBe(
-			true
-		);
-		expect( comesBefore( screen.getByTestId( 'add-trait' ), system ) ).toBe(
-			true
-		);
-		// Read-only fields have nothing to flush before a trait is removed.
-		expect(
-			mockSystemPropertiesProps.registerPendingSaveFlusher
-		).toBeUndefined();
-	} );
-
-	it( 'keeps the system properties when the source group folds', () => {
-		window.localStorage.setItem(
-			'cortext.collapsedTraitGroups',
-			JSON.stringify( [ 77 ] )
-		);
-
-		render( <Edit /> );
-
-		expect( screen.queryByTestId( 'row-properties' ) ).toBeNull();
-		expect( screen.getByTestId( 'system-properties' ) ).toBeInTheDocument();
-	} );
-
-	it( 'hides the system properties when the block collapses', () => {
-		mockContext = { ...mockContext, isVisible: false };
-
-		render( <Edit /> );
-
-		expect( screen.queryByTestId( 'system-properties' ) ).toBeNull();
-	} );
-
-	it( 'hands the system properties to the last group, keeping the order', () => {
+	it( 'keeps the remaining groups in order when the source group is gone', () => {
 		mockTraits = {
 			collections: [
 				{ id: 88, title: 'People', icon: '' },
@@ -1517,8 +1443,6 @@ describe( 'document-properties Customize properties mode', () => {
 
 		render( <Edit /> );
 
-		expect( mockAdditionalProps[ 88 ].includeSystemFields ).toBe( false );
-		expect( mockAdditionalProps[ 99 ].includeSystemFields ).toBe( true );
 		expect(
 			comesBefore(
 				screen.getByText( 'People' ),
@@ -1616,8 +1540,6 @@ describe( 'document-properties Customize properties mode', () => {
 		expect( screen.queryByTestId( 'row-properties' ) ).toBeNull();
 		expect( screen.getByText( 'People' ) ).toBeInTheDocument();
 		expect( screen.getByText( 'Goals' ) ).toBeInTheDocument();
-		expect( mockAdditionalProps[ 88 ].includeSystemFields ).toBe( false );
-		expect( mockAdditionalProps[ 99 ].includeSystemFields ).toBe( true );
 	} );
 
 	it( 'does not authorize layout editing from a removed editable source', () => {
@@ -1792,7 +1714,6 @@ describe( 'document-properties Customize properties mode', () => {
 
 		expect( screen.queryByTestId( 'row-properties' ) ).toBeNull();
 		expect( screen.getByText( 'People' ) ).toBeInTheDocument();
-		expect( mockAdditionalProps[ 88 ].includeSystemFields ).toBe( true );
 	} );
 
 	it( 'keeps showing the collections of a row retired together with them', () => {
@@ -1826,7 +1747,7 @@ describe( 'document-properties Customize properties mode', () => {
 
 		expect( screen.queryByTestId( 'row-properties' ) ).toBeNull();
 		expect( screen.getByRole( 'alert' ) ).toHaveTextContent(
-			"Couldn't load the collections for this item."
+			"Couldn't load this document's traits."
 		);
 
 		fireEvent.click( screen.getByRole( 'button', { name: 'Retry' } ) );

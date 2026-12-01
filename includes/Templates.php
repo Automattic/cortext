@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\FieldValues\FieldValueIndex;
 use Cortext\FieldValues\FieldValueStore;
+use Cortext\FieldValues\TextValue;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentPlacement;
@@ -77,7 +78,7 @@ final class Templates {
 		if ( is_bool( $value ) || is_int( $value ) || is_float( $value ) || null === $value ) {
 			return $value;
 		}
-		return sanitize_text_field( (string) $value );
+		return TextValue::normalize( $value );
 	}
 
 	public function list( array $args = array() ): array {

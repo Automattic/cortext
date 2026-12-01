@@ -32,8 +32,7 @@ jest.mock( '../../../src/components/dataViewColumns', () => ( {
 import useDetailLayoutEditing from '../../../src/hooks/useDetailLayoutEditing';
 
 const customField = { id: 'field-1', label: 'Status' };
-const createdField = { id: 'created_at', label: 'Created' };
-const systemFieldIds = new Set( [ 'created_at' ] );
+const ownerField = { id: 'field-2', label: 'Owner' };
 
 beforeEach( () => {
 	mockCanEdit = true;
@@ -42,29 +41,28 @@ beforeEach( () => {
 } );
 
 describe( 'useDetailLayoutEditing', () => {
-	it( 'hides excluded system fields but preserves them when saving', async () => {
+	it( 'saves a visibility toggle with the rest of the layout', async () => {
 		const { result } = renderHook( () =>
 			useDetailLayoutEditing( {
 				collectionId: 7,
-				fields: [ customField, createdField ],
-				allFields: [ customField, createdField ],
+				fields: [ customField, ownerField ],
+				allFields: [ customField, ownerField ],
 				detailLayoutEntries: [
 					{ field: 'field-1', visible: true },
-					{ field: 'created_at', visible: true },
+					{ field: 'field-2', visible: true },
 				],
 				rowId: 5,
 				isLayoutEditing: true,
-				excludedFieldIds: systemFieldIds,
 			} )
 		);
 
 		expect(
 			result.current.propertyFieldsForDisplay.map( ( field ) => field.id )
-		).toEqual( [ 'field-1' ] );
-		expect( result.current.visiblePropertyCount ).toBe( 1 );
+		).toEqual( [ 'field-1', 'field-2' ] );
+		expect( result.current.visiblePropertyCount ).toBe( 2 );
 
 		act( () => result.current.layoutVisibilityHandler( 'field-1' ) );
-		expect( result.current.visiblePropertyCount ).toBe( 0 );
+		expect( result.current.visiblePropertyCount ).toBe( 1 );
 		await waitFor( () =>
 			expect( mockSaveEntityRecord ).toHaveBeenCalledWith(
 				'postType',
@@ -75,7 +73,7 @@ describe( 'useDetailLayoutEditing', () => {
 						cortext_detail_layout: {
 							fields: [
 								{ field: 'field-1', visible: false },
-								{ field: 'created_at', visible: true },
+								{ field: 'field-2', visible: true },
 							],
 						},
 					},
@@ -87,7 +85,6 @@ describe( 'useDetailLayoutEditing', () => {
 
 	it( 'keeps accepting customize-mode edits while a layout save is in flight', async () => {
 		mockIsSaving = true;
-		const ownerField = { id: 'field-2', label: 'Owner' };
 		const { result } = renderHook( () =>
 			useDetailLayoutEditing( {
 				collectionId: 7,
@@ -131,30 +128,13 @@ describe( 'useDetailLayoutEditing', () => {
 		expect( mockSaveEntityRecord ).not.toHaveBeenCalled();
 	} );
 
-	it( 'does not count a group containing only document system fields', () => {
+	it( 'counts the properties the group shows', () => {
 		const { result } = renderHook( () =>
 			useDetailLayoutEditing( {
 				collectionId: 7,
-				fields: [ createdField ],
-				allFields: [ createdField ],
-				detailLayoutEntries: [ { field: 'created_at', visible: true } ],
-				rowId: 5,
-				isLayoutEditing: false,
-				excludedFieldIds: systemFieldIds,
-			} )
-		);
-
-		expect( result.current.visiblePropertyCount ).toBe( 0 );
-		expect( result.current.hasLayoutProperties ).toBe( false );
-	} );
-
-	it( 'counts system fields when the group owns document properties', () => {
-		const { result } = renderHook( () =>
-			useDetailLayoutEditing( {
-				collectionId: 7,
-				fields: [ createdField ],
-				allFields: [ createdField ],
-				detailLayoutEntries: [ { field: 'created_at', visible: true } ],
+				fields: [ customField ],
+				allFields: [ customField ],
+				detailLayoutEntries: [ { field: 'field-1', visible: true } ],
 				rowId: 5,
 				isLayoutEditing: false,
 			} )
@@ -163,7 +143,7 @@ describe( 'useDetailLayoutEditing', () => {
 		expect( result.current.visiblePropertyCount ).toBe( 1 );
 		expect( result.current.hasLayoutProperties ).toBe( true );
 		expect( result.current.propertyFieldsForDisplay ).toEqual( [
-			createdField,
+			customField,
 		] );
 	} );
 } );

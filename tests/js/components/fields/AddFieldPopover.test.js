@@ -308,3 +308,29 @@ describe( 'AddFieldPopover relation config', () => {
 		);
 	} );
 } );
+
+describe( 'AddFieldPopover built-in properties', () => {
+	it( 'hides them unless the view can show them', () => {
+		render( <AddFieldPopover collectionId={ 5 } /> );
+
+		expect( screen.queryByText( 'Built-in' ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'adds a built-in property without creating a field', () => {
+		const onCreate = jest.fn();
+		render(
+			<AddFieldPopover
+				collectionId={ 5 }
+				onCreate={ onCreate }
+				showBuiltIns
+			/>
+		);
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Last edited by' } )
+		);
+
+		expect( onCreate ).toHaveBeenCalledWith( { id: 'modified_by' } );
+		expect( run ).not.toHaveBeenCalled();
+	} );
+} );

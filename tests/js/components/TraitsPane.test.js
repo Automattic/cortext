@@ -91,47 +91,47 @@ const navigate = jest.fn();
 const TRAITS = [
 	{
 		id: 12,
-		title: 'Tasks',
-		path: 'tasks-12',
+		title: 'Authors',
+		singular_name: 'Author',
+		path: 'authors-12',
 		documents: 123,
 		properties: 8,
-		shared: [
-			{ id: 11, documents: 18 },
-			{ id: 13, documents: 6 },
-			{ id: 14, documents: 2 },
-		],
-		ancestors: [
-			{ id: 3, title: 'Work', path: 'work-3' },
-			{ id: 5, title: 'Projects board', path: 'projects-board-5' },
+		kind_of: [ 11 ],
+		related: [
+			{ id: 13, properties: [ 'Books', 'Translations' ] },
+			{ id: 14, properties: [ 'Agency' ] },
+			{ id: 11, properties: [ 'Editor' ] },
 		],
 	},
 	{
 		id: 11,
-		title: 'Projects',
-		path: 'projects-11',
+		title: 'People',
+		singular_name: 'Person',
+		path: 'people-11',
 		icon: 'rocket',
 		documents: 45,
 		properties: 6,
-		shared: [ { id: 12, documents: 18 } ],
-		ancestors: [ { id: 3, title: 'Work', path: 'work-3' } ],
+		kind_of: [],
+		related: [],
 	},
 	{
 		id: 13,
-		title: 'Bugs',
-		path: 'bugs-13',
+		title: 'Books',
+		singular_name: 'Book',
+		path: 'books-13',
 		documents: 6,
 		properties: 0,
-		shared: [ { id: 12, documents: 6 } ],
-		ancestors: [],
+		kind_of: [],
+		related: [ { id: 12, properties: [ 'Author' ] } ],
 	},
 	{
 		id: 14,
-		title: 'Ideas',
-		path: 'ideas-14',
+		title: 'Agencies',
+		path: 'agencies-14',
 		documents: 2,
 		properties: 0,
-		shared: [ { id: 12, documents: 2 } ],
-		ancestors: [],
+		kind_of: [],
+		related: [],
 	},
 ];
 
@@ -156,43 +156,78 @@ describe( 'TraitsPane', () => {
 		expect( apiFetch ).not.toHaveBeenCalled();
 	} );
 
-	it( 'lists every trait with its counts and where it lives', async () => {
+	it( 'lists every trait with its counts', async () => {
 		await renderPane();
 
 		expect( apiFetch ).toHaveBeenCalledWith( {
 			path: '/cortext/v1/traits',
 		} );
-		expect( screen.getByTestId( '12-documents' ) ).toHaveTextContent(
-			'123'
-		);
 		expect( screen.getByTestId( '12-properties' ) ).toHaveTextContent(
 			'8'
 		);
-		expect( screen.getByTestId( '12-ancestors' ) ).toHaveTextContent(
-			'Work › Projects board'
+		expect( screen.getByTestId( '12-documents' ) ).toHaveTextContent(
+			'123'
 		);
 	} );
 
-	it( 'shows the two biggest overlaps and counts the rest', async () => {
+	it( 'names a trait by its singular name, with the collection title beside it', async () => {
 		await renderPane();
 
-		const shared = screen.getByTestId( '12-shared' );
-		expect( shared ).toHaveTextContent( 'Projects' );
-		expect( shared ).toHaveTextContent( 'Bugs' );
-		expect( shared ).not.toHaveTextContent( 'Ideas' );
-		expect( shared ).toHaveTextContent( '+%d more' );
+		const name = screen.getByTestId( '12-name' );
+		expect( within( name ).getByRole( 'button' ) ).toHaveTextContent(
+			/Author$/
+		);
+		expect( within( name ).getByText( 'Authors' ) ).toBeInTheDocument();
+	} );
+
+	it( 'names a trait without a singular name by its title, once', async () => {
+		await renderPane();
+
+		expect(
+			within( screen.getByTestId( '14-name' ) ).getAllByText( 'Agencies' )
+		).toHaveLength( 1 );
+	} );
+
+	it( 'finds a trait by either name', async () => {
+		await renderPane();
+
+		const { fields } = DataViews.mock.calls.at( -1 )[ 0 ];
+		const name = fields.find( ( field ) => field.id === 'name' );
+		const items = DataViews.mock.calls.at( -1 )[ 0 ].data;
+		expect( name.getValue( { item: items[ 0 ] } ) ).toBe(
+			'Author Authors'
+		);
+		expect( name.getValue( { item: items[ 3 ] } ) ).toBe( 'Agencies' );
+	} );
+
+	it( 'shows what a trait is a kind of, by its singular name', async () => {
+		await renderPane();
+
+		expect( screen.getByTestId( '12-kindOf' ) ).toHaveTextContent(
+			'Person'
+		);
+		expect( screen.getByTestId( '12-kindOf' ) ).not.toHaveTextContent(
+			'People'
+		);
+		expect( screen.getByTestId( '11-kindOf' ) ).toBeEmptyDOMElement();
+	} );
+
+	it( 'shows the first two related traits and counts the rest', async () => {
+		await renderPane();
+
+		const related = screen.getByTestId( '12-related' );
+		expect( related ).toHaveTextContent( 'Book' );
+		expect( related ).toHaveTextContent( 'Agencies' );
+		expect( related ).not.toHaveTextContent( 'Person' );
+		expect( related ).toHaveTextContent( '+%d more' );
 	} );
 
 	it.each( [
-		[ 'the document count', '12-documents', '123', 'tasks-12' ],
-		[ 'an overlapping trait', '12-shared', 'Projects', 'projects-11' ],
-		[
-			'a page above it',
-			'12-ancestors',
-			'Projects board',
-			'projects-board-5',
-		],
-	] )( 'opens what %s names', async ( _, cell, text, path ) => {
+		[ 'the trait', '12-name', 'Author', 'authors-12' ],
+		[ 'the document count', '12-documents', '123', 'authors-12' ],
+		[ 'the trait it is a kind of', '12-kindOf', 'Person', 'people-11' ],
+		[ 'a related trait', '12-related', 'Book', 'books-13' ],
+	] )( 'opens the collection %s names', async ( _, cell, text, path ) => {
 		await renderPane();
 
 		fireEvent.click(
@@ -207,59 +242,29 @@ describe( 'TraitsPane', () => {
 		} );
 	} );
 
-	it( 'sorts Lives in by the path of titles, from the ids DataViews passes', async () => {
+	it( 'offers every trait as a filter option for the two lists', async () => {
 		await renderPane();
 
 		const { fields } = DataViews.mock.calls.at( -1 )[ 0 ];
 		const byId = Object.fromEntries(
 			fields.map( ( field ) => [ field.id, field ] )
 		);
-		// "Work" before "Work/Projects board".
-		expect( byId.ancestors.sort( [ '3' ], [ '3', '5' ], 'asc' ) ).toBe(
-			-1
+		const labels = [ 'Author', 'Person', 'Book', 'Agencies' ];
+		expect( byId.kindOf.elements.map( ( e ) => e.label ) ).toEqual(
+			labels
 		);
-		expect( byId.ancestors.sort( [ '3' ], [ '3', '5' ], 'desc' ) ).toBe(
-			1
+		expect( byId.related.elements.map( ( e ) => e.label ) ).toEqual(
+			labels
 		);
-		expect( byId.ancestors.sort( [], [ '3' ], 'asc' ) ).toBe( -1 );
-		expect( byId.shared.enableSorting ).toBe( false );
-	} );
-
-	it( 'offers every trait and every page as filter options', async () => {
-		await renderPane();
-
-		const { fields } = DataViews.mock.calls.at( -1 )[ 0 ];
-		const byId = Object.fromEntries(
-			fields.map( ( field ) => [ field.id, field ] )
-		);
-		expect( byId.shared.elements.map( ( e ) => e.label ) ).toEqual( [
-			'Tasks',
-			'Projects',
-			'Bugs',
-			'Ideas',
+		const items = DataViews.mock.calls.at( -1 )[ 0 ].data;
+		expect( byId.kindOf.getValue( { item: items[ 0 ] } ) ).toEqual( [
+			'11',
 		] );
-		expect( byId.ancestors.elements ).toEqual( [
-			{ value: '3', label: 'Work' },
-			{ value: '5', label: 'Projects board' },
+		expect( byId.related.getValue( { item: items[ 0 ] } ) ).toEqual( [
+			'13',
+			'14',
+			'11',
 		] );
-		expect(
-			byId.ancestors.getValue( {
-				item: { ancestors: TRAITS[ 0 ].ancestors },
-			} )
-		).toEqual( [ '3', '5' ] );
-	} );
-
-	it( 'opens the collection when a trait is clicked', async () => {
-		await renderPane();
-
-		fireEvent.click(
-			within( screen.getByTestId( '12-title' ) ).getByRole( 'button' )
-		);
-
-		expect( navigate ).toHaveBeenCalledWith( {
-			to: '/$',
-			params: { _splat: 'tasks-12' },
-		} );
 	} );
 
 	it( 'refetches each time the pane opens', async () => {
@@ -295,5 +300,20 @@ describe( 'TraitsPane', () => {
 				'No traits yet. Add a collection and its trait shows up here.'
 			)
 		).toBeInTheDocument();
+	} );
+
+	it( 'says nothing matches when a search leaves no traits', async () => {
+		const { filterSortAndPaginate } = jest.requireMock(
+			'@wordpress/dataviews/wp'
+		);
+		filterSortAndPaginate.mockImplementation( () => ( {
+			data: [],
+			paginationInfo: { totalItems: 0, totalPages: 0 },
+		} ) );
+
+		await renderPane();
+
+		expect( screen.getByText( 'No traits match.' ) ).toBeInTheDocument();
+		expect( screen.queryByText( /No traits yet/ ) ).not.toBeInTheDocument();
 	} );
 } );

@@ -5,7 +5,7 @@
 
 	@include list-pane.pane;
 
-	// Counts, overlaps and pages open what they name, so they read as text
+	// Counts and connected traits open what they name, so they read as text
 	// until hovered, like the title.
 	&__link.components-button {
 		height: auto;
@@ -26,15 +26,17 @@
 		color: var(--cortext-list-pane-text-muted);
 	}
 
-	&__shared {
+	// The trait's name with its collection title beside it.
+	&__name {
+		display: inline-flex;
+		align-items: center;
+		gap: $grid-unit-10;
+	}
+
+	&__chips {
 		display: inline-flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: $grid-unit-05 $grid-unit-15;
-	}
-
-	&__path {
-		display: inline;
-		color: var(--cortext-list-pane-text-muted);
 	}
 }

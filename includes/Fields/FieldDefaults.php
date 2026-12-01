@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\FieldValues\DateTimeValue;
 use Cortext\FieldValues\FieldValueStore;
+use Cortext\FieldValues\TextValue;
 use Cortext\Relations;
 
 final class FieldDefaults {
@@ -91,7 +92,7 @@ final class FieldDefaults {
 			case 'text':
 			case 'url':
 			case 'email':
-				$value = sanitize_text_field( (string) $value );
+				$value = TextValue::normalize( $value );
 				return '' === $value ? null : array(
 					'mode'  => 'value',
 					'value' => $value,
@@ -133,7 +134,7 @@ final class FieldDefaults {
 				);
 
 			case 'select':
-				$value = sanitize_text_field( (string) $value );
+				$value = TextValue::normalize( $value );
 				if ( '' === $value ) {
 					return null;
 				}
@@ -149,7 +150,7 @@ final class FieldDefaults {
 				$entries = is_array( $value ) ? $value : array( $value );
 				$values  = array();
 				foreach ( $entries as $entry ) {
-					$entry = sanitize_text_field( (string) $entry );
+					$entry = TextValue::normalize( $entry );
 					if ( '' === $entry || in_array( $entry, $values, true ) ) {
 						continue;
 					}
@@ -228,9 +229,9 @@ final class FieldDefaults {
 		$values = array();
 		foreach ( $decoded as $entry ) {
 			if ( is_string( $entry ) ) {
-				$value = sanitize_text_field( $entry );
+				$value = TextValue::normalize( $entry );
 			} elseif ( is_array( $entry ) && isset( $entry['value'] ) ) {
-				$value = sanitize_text_field( (string) $entry['value'] );
+				$value = TextValue::normalize( $entry['value'] );
 			} else {
 				continue;
 			}
@@ -311,14 +312,14 @@ final class FieldDefaults {
 				if ( is_array( $entry ) || is_object( $entry ) ) {
 					continue;
 				}
-				$values[] = sanitize_text_field( (string) $entry );
+				$values[] = TextValue::normalize( $entry );
 			}
 			return $values;
 		}
 		if ( is_bool( $value ) || is_int( $value ) || is_float( $value ) ) {
 			return $value;
 		}
-		return sanitize_text_field( (string) $value );
+		return TextValue::normalize( $value );
 	}
 
 	private static function boolean_value( mixed $value ): bool {

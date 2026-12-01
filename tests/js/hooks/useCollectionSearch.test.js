@@ -25,12 +25,13 @@ describe( 'collectionSearchQuery', () => {
 		).not.toContain( 'meta' );
 	} );
 
-	// Every collection's content holds block markup, so a content match would
-	// return them all for words like "view".
-	it( 'matches a search against titles only', () => {
-		expect( collectionSearchQuery( 'view' ).search_columns ).toEqual( [
-			'post_title',
-		] );
+	// The server decides what a collection search matches.
+	it( 'sends the search as typed', () => {
+		const query = collectionSearchQuery( 'person' );
+
+		expect( query.search ).toBe( 'person' );
+		expect( query.cortext_collections ).toBe( 1 );
+		expect( query ).not.toHaveProperty( 'search_columns' );
 	} );
 } );
 

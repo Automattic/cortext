@@ -13,12 +13,13 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
 use Cortext\Fields\FieldDefaults;
+use Cortext\Fields\FieldOptions;
 use Cortext\Fields\FieldTypeConverter;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
 use Cortext\Formula\Materializer as FormulaMaterializer;
-use Cortext\OptionPalette;
+use Cortext\MetaJson;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\Field;
@@ -465,11 +466,15 @@ final class FieldsController {
 	public function create( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		$collection_id = (int) $request->get_param( 'collection_id' );
 
-		// Loose check: the document only needs to exist; adding the first
-		// field is what promotes it to a collection.
+		// Loose check: adding the first field is what promotes a page to a
+		// collection, so a page that can become one is enough.
 		$collection_or_error = $this->require_collection_document( $collection_id );
 		if ( is_wp_error( $collection_or_error ) ) {
 			return $collection_or_error;
+		}
+		$conversion_error = Document::collection_conversion_error( $collection_id );
+		if ( $conversion_error instanceof WP_Error ) {
+			return $conversion_error;
 		}
 
 		$title = trim( sanitize_text_field( (string) $request->get_param( 'title' ) ) );
@@ -498,7 +503,7 @@ final class FieldsController {
 
 		$meta = array( 'type' => $type );
 		if ( $this->type_supports_options( $type ) && is_array( $options ) ) {
-			$meta['options'] = wp_json_encode( $this->normalize_options( $options ) );
+			$meta['options'] = MetaJson::encode( FieldOptions::normalize( $options ) );
 		}
 
 		return $this->insert_and_attach( $collection_id, $title, $meta );
@@ -536,7 +541,7 @@ final class FieldsController {
 		if ( '' === trim( $expression ) ) {
 			return $this->formula_expression_required_error();
 		}
-		$compiled = $this->compile_formula_or_error( $expression, $collection_id, $field_id, $this->stored_formula_refs( $field_id ) );
+		$compiled = $this->compile_formula_or_error( $expression, $collection_id, $field_id, FormulaCompiler::stored_refs( $field_id ) );
 		if ( is_wp_error( $compiled ) ) {
 			return $compiled;
 		}
@@ -546,9 +551,9 @@ final class FieldsController {
 			return $dependent_compiled;
 		}
 
-		$this->persist_formula( $field_id, $expression, $compiled );
+		FormulaCompiler::persist( $field_id, $expression, $compiled );
 		foreach ( $dependent_compiled as $dependent_field_id => $dependent ) {
-			$this->persist_formula( (int) $dependent_field_id, $dependent['expression'], $dependent['compiled'] );
+			FormulaCompiler::persist( (int) $dependent_field_id, $dependent['expression'], $dependent['compiled'] );
 		}
 		FormulaMaterializer::recompute_collection( $collection_id );
 
@@ -734,7 +739,7 @@ final class FieldsController {
 		if ( ! is_array( $options ) ) {
 			$options = array();
 		}
-		$normalized = $this->normalize_options( $options );
+		$normalized = FieldOptions::normalize( $options );
 
 		$migrations = $request->get_param( 'migrations' );
 		$migrated   = array();
@@ -759,7 +764,7 @@ final class FieldsController {
 			}
 		}
 
-		update_post_meta( $field_id, 'options', wp_json_encode( $normalized ) );
+		update_post_meta( $field_id, 'options', wp_slash( MetaJson::encode( $normalized ) ) );
 		$this->reconcile_option_default( $field_id, $type, $normalized, is_array( $migrations ) ? $migrations : array() );
 		$this->refresh_rollup_snapshots_for_target( $field_id );
 
@@ -845,7 +850,7 @@ final class FieldsController {
 				}
 				if ( count( $additions ) > 0 ) {
 					$merged = array_merge( $existing, $additions );
-					update_post_meta( $field_id, 'options', wp_json_encode( $merged ) );
+					update_post_meta( $field_id, 'options', wp_slash( MetaJson::encode( $merged ) ) );
 				}
 			}
 		}
@@ -1073,7 +1078,7 @@ final class FieldsController {
 		if ( ! is_array( $decoded ) ) {
 			return array();
 		}
-		return $this->normalize_options( $decoded );
+		return FieldOptions::normalize( $decoded );
 	}
 
 	/**
@@ -1139,7 +1144,7 @@ final class FieldsController {
 			'mode'  => 'value',
 			'value' => 'multiselect' === $type ? $values : $values[0],
 		);
-		update_post_meta( $field_id, FieldDefaults::META_KEY, FieldDefaults::encode( $next_config ) );
+		update_post_meta( $field_id, FieldDefaults::META_KEY, wp_slash( FieldDefaults::encode( $next_config ) ) );
 	}
 
 	/**
@@ -1184,7 +1189,7 @@ final class FieldsController {
 		foreach ( $row_ids as $row_id ) {
 			$row_id = (int) $row_id;
 			if ( 'clear' === $action ) {
-				if ( delete_post_meta( $row_id, $meta_key, $from ) ) {
+				if ( delete_post_meta( $row_id, $meta_key, wp_slash( $from ) ) ) {
 					++$touched;
 				}
 				continue;
@@ -1194,13 +1199,13 @@ final class FieldsController {
 			if ( $is_multivalue ) {
 				$existing = get_post_meta( $row_id, $meta_key, false );
 				$has_to   = is_array( $existing ) && in_array( $to, $existing, true );
-				if ( delete_post_meta( $row_id, $meta_key, $from ) ) {
+				if ( delete_post_meta( $row_id, $meta_key, wp_slash( $from ) ) ) {
 					++$touched;
 				}
 				if ( ! $has_to ) {
-					add_post_meta( $row_id, $meta_key, $to );
+					add_post_meta( $row_id, $meta_key, wp_slash( $to ) );
 				}
-			} elseif ( update_post_meta( $row_id, $meta_key, $to ) ) {
+			} elseif ( update_post_meta( $row_id, $meta_key, wp_slash( $to ) ) ) {
 					++$touched;
 			}
 		}
@@ -1387,7 +1392,7 @@ final class FieldsController {
 			return $compiled;
 		}
 
-		$this->persist_formula( (int) $field_id, $expression, $compiled );
+		FormulaCompiler::persist( (int) $field_id, $expression, $compiled );
 		FormulaMaterializer::recompute_collection( $collection_id );
 
 		return $this->field_response( (int) $field_id, $title, 'formula' );
@@ -1447,7 +1452,7 @@ final class FieldsController {
 				$expression,
 				$collection_id,
 				$dependent_field_id,
-				$this->stored_formula_refs( $dependent_field_id ),
+				FormulaCompiler::stored_refs( $dependent_field_id ),
 				$compiled_by_id
 			);
 			if ( is_wp_error( $compiled ) ) {
@@ -1543,37 +1548,6 @@ final class FieldsController {
 	}
 
 	/**
-	 * Stores the compiled formula metadata on a field post.
-	 *
-	 * @param int    $field_id   Formula field post ID.
-	 * @param string $expression Formula expression text.
-	 * @param array  $compiled   Compiled formula.
-	 */
-	private function persist_formula( int $field_id, string $expression, array $compiled ): void {
-		update_post_meta( $field_id, 'expression', $expression );
-		update_post_meta( $field_id, 'formula_result_type', $compiled['result_type'] );
-		update_post_meta( $field_id, 'formula_ast', wp_json_encode( $compiled['ast'] ) );
-		update_post_meta( $field_id, 'formula_dep_field_ids', wp_json_encode( $compiled['deps'] ) );
-		update_post_meta( $field_id, 'formula_resolved_refs', wp_json_encode( $compiled['refs'] ) );
-		update_post_meta( $field_id, 'formula_is_volatile', ! empty( $compiled['volatile'] ) ? '1' : '0' );
-	}
-
-	/**
-	 * Reads previously resolved formula references for rename resilience.
-	 *
-	 * @param int $field_id Formula field post ID.
-	 * @return array<string,array<string,mixed>>
-	 */
-	private function stored_formula_refs( int $field_id ): array {
-		$raw = (string) get_post_meta( $field_id, 'formula_resolved_refs', true );
-		if ( '' === $raw ) {
-			return array();
-		}
-		$decoded = json_decode( $raw, true );
-		return is_array( $decoded ) ? $decoded : array();
-	}
-
-	/**
 	 * Reads stored formula dependency field IDs.
 	 *
 	 * @param int $field_id Formula field post ID.
@@ -1651,7 +1625,7 @@ final class FieldsController {
 		);
 		foreach ( $snapshot_keys as $key ) {
 			if ( isset( $fresh[ $key ] ) ) {
-				update_post_meta( $rollup_id, $key, $fresh[ $key ] );
+				update_post_meta( $rollup_id, $key, wp_slash( $fresh[ $key ] ) );
 				continue;
 			}
 			delete_post_meta( $rollup_id, $key );
@@ -1814,7 +1788,8 @@ final class FieldsController {
 				'post_type'   => Field::POST_TYPE,
 				'post_status' => 'private',
 				'post_title'  => $title,
-				'meta_input'  => $meta,
+				// `meta_input` unslashes every value, JSON escapes included.
+				'meta_input'  => wp_slash( $meta ),
 			),
 			true
 		);
@@ -1934,41 +1909,5 @@ final class FieldsController {
 
 	private function type_supports_options( string $type ): bool {
 		return 'select' === $type || 'multiselect' === $type;
-	}
-
-	/**
-	 * Trims and rejects empty entries; preserves order. Keeps an optional
-	 * `color` when it names a palette entry, drops it otherwise.
-	 *
-	 * @param array<int,array<string,mixed>> $options Raw option records.
-	 * @return array<int,array{value:string,label:string,color?:string}>
-	 */
-	private function normalize_options( array $options ): array {
-		$normalized = array();
-		foreach ( $options as $option ) {
-			$value = isset( $option['value'] ) ? trim( (string) $option['value'] ) : '';
-			$label = isset( $option['label'] ) ? trim( (string) $option['label'] ) : '';
-			if ( '' === $value && '' === $label ) {
-				continue;
-			}
-			if ( '' === $value ) {
-				$value = $label;
-			}
-			if ( '' === $label ) {
-				$label = $value;
-			}
-			$record = array(
-				'value' => $value,
-				'label' => $label,
-			);
-			if ( isset( $option['color'] ) ) {
-				$color = trim( (string) $option['color'] );
-				if ( '' !== $color && OptionPalette::is_valid( $color ) ) {
-					$record['color'] = $color;
-				}
-			}
-			$normalized[] = $record;
-		}
-		return $normalized;
 	}
 }

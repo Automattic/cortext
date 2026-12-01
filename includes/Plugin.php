@@ -16,6 +16,7 @@ use Cortext\Abilities\WriteAbilities;
 use Cortext\Admin\Screen;
 use Cortext\Block\DataView;
 use Cortext\Compat\IndexedDefaultMetadata;
+use Cortext\Documents\KindOfBackfill;
 use Cortext\Editor\DocumentCoverBlock;
 use Cortext\Editor\DocumentIconBlock;
 use Cortext\Editor\DocumentPropertiesBlock;
@@ -30,6 +31,7 @@ use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentLastEditor;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
@@ -73,6 +75,7 @@ final class Plugin {
 		( new Screen() )->register();
 		( new Document() )->register();
 		( new DocumentIdentity() )->register();
+		( new DocumentLastEditor() )->register();
 		( new TraitTaxonomy() )->register();
 		( new MentionTaxonomy() )->register();
 		( new Field() )->register();
@@ -82,6 +85,7 @@ final class Plugin {
 		( new DocumentWriteGuard() )->register();
 		( new DocumentFreeze() )->register();
 		( new DocumentPlacement() )->register();
+		( new KindOfBackfill() )->register();
 
 		$archive_cascade = new ArchiveCascade();
 		$archive_cascade->register();

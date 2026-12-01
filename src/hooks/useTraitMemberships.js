@@ -2,26 +2,40 @@ import { __ } from '@wordpress/i18n';
 import { store as coreStore } from '@wordpress/core-data';
 import { useDispatch } from '@wordpress/data';
 import { useState } from '@wordpress/element';
+import { store as noticesStore } from '@wordpress/notices';
 
+import {
+	notifyTraitAdded,
+	notifyTraitRemoved,
+} from '../documents/traitNotices';
 import { visibleTraits } from '../documents/traits';
-import { writeDocumentTraits } from '../documents/writeTraits';
+import {
+	addDocumentTrait,
+	removeDocumentTrait,
+} from '../documents/writeTraits';
 
-// Adds and removes a row's traits (one per collection it belongs to). Every
-// change writes the full set through `writeDocumentTraits`,
-// hidden traits included, and the last live visible trait cannot be removed,
-// so a row always belongs to at least one collection.
+// Adds and removes a document's traits (one per collection it belongs to).
+// The server applies each change to the memberships it has when it runs,
+// hidden traits included, so changes made elsewhere meanwhile stay. Each one
+// says what happened in a snackbar with an Undo. A row lives only in its
+// collections, so its last live visible trait cannot be removed (`isLastTrait`
+// says when that is why); a page in the tree can drop all of them.
 export default function useTraitMemberships( {
 	documentId,
 	collections,
 	beforeRemoveCollection,
 	isReadOnly = false,
+	isInTree = false,
 } ) {
 	const [ isSaving, setIsSaving ] = useState( false );
 	const [ error, setError ] = useState( null );
 
 	const { invalidateResolution } = useDispatch( coreStore );
+	const { createErrorNotice, createSuccessNotice } =
+		useDispatch( noticesStore );
+	const noticeContext = { createErrorNotice, createSuccessNotice };
 
-	const writeMemberships = async ( nextIds, beforeWrite = null ) => {
+	const runWrite = async ( write, beforeWrite = null ) => {
 		setIsSaving( true );
 		setError( null );
 		let releaseWriteLock = null;
@@ -30,11 +44,7 @@ export default function useTraitMemberships( {
 			if ( typeof release === 'function' ) {
 				releaseWriteLock = release;
 			}
-			await writeDocumentTraits(
-				documentId,
-				nextIds,
-				invalidateResolution
-			);
+			await write();
 		} catch ( saveError ) {
 			setError(
 				saveError?.message ?? __( "Couldn't update traits.", 'cortext' )
@@ -48,31 +58,53 @@ export default function useTraitMemberships( {
 	const canAdd = ! isReadOnly && collections.length > 0;
 
 	const addCollection = ( record ) => {
-		// Guard against writing before the current memberships are known: an
-		// empty `collections` would replace the whole set with just this id.
+		// Only once the memberships have loaded, so the picker can leave out
+		// the traits the document already has.
 		if ( ! canAdd ) {
 			return;
 		}
-		writeMemberships( [
-			...collections.map( ( collection ) => collection.id ),
-			record.id,
-		] );
+		runWrite( async () => {
+			const response = await addDocumentTrait(
+				documentId,
+				record.id,
+				invalidateResolution
+			);
+			notifyTraitAdded( noticeContext, {
+				documentId,
+				collection: record,
+				response,
+				invalidateResolution,
+			} );
+		} );
 	};
 
+	const minimumLiveTraits = isInTree ? 0 : 1;
 	const canRemove =
 		! isReadOnly &&
 		visibleTraits( collections ).filter(
 			( collection ) => collection.active !== false
-		).length > 1;
+		).length > minimumLiveTraits;
+
+	const isLastTrait = ! isReadOnly && ! isInTree && ! canRemove;
 
 	const removeCollection = ( collection ) => {
 		if ( ! canRemove ) {
-			return;
+			return Promise.resolve();
 		}
-		writeMemberships(
-			collections
-				.filter( ( current ) => current.id !== collection.id )
-				.map( ( current ) => current.id ),
+		return runWrite(
+			async () => {
+				const response = await removeDocumentTrait(
+					documentId,
+					collection.id,
+					invalidateResolution
+				);
+				notifyTraitRemoved( noticeContext, {
+					documentId,
+					collection,
+					response,
+					invalidateResolution,
+				} );
+			},
 			() => beforeRemoveCollection?.( collection.id )
 		);
 	};
@@ -82,6 +114,7 @@ export default function useTraitMemberships( {
 		removeCollection,
 		canAdd,
 		canRemove,
+		isLastTrait,
 		isSaving,
 		error,
 	};

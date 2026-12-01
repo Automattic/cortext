@@ -18,10 +18,10 @@ use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
-use WorDBless\Posts;
 
 final class Test_Document_Properties_Block extends BaseTestCase {
 
+	use DatabaseSlashing;
 	use InMemoryPostsQuery;
 	use InMemoryTermStore;
 
@@ -43,11 +43,7 @@ final class Test_Document_Properties_Block extends BaseTestCase {
 		$this->install_in_memory_term_store();
 		$this->install_in_memory_posts_query();
 
-		// WorDBless saves posts from its own priority 10 `wp_insert_post_data`
-		// filter, before the filters under test run, and keeps the content
-		// slashed. Save the final data unslashed instead, as the database does.
-		remove_filter( 'wp_insert_post_data', array( Posts::init(), 'insert_post' ), 10 );
-		add_filter( 'wp_insert_post_data', array( $this, 'store_final_post_data' ), PHP_INT_MAX, 3 );
+		$this->install_database_slashing();
 
 		$trait_taxonomy = new TraitTaxonomy();
 		add_action( 'added_post_meta', array( $trait_taxonomy, 'sync_term_on_meta_change' ), 10, 4 );
@@ -63,8 +59,7 @@ final class Test_Document_Properties_Block extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
-		remove_filter( 'wp_insert_post_data', array( $this, 'store_final_post_data' ), PHP_INT_MAX );
-		add_filter( 'wp_insert_post_data', array( Posts::init(), 'insert_post' ), 10, 3 );
+		$this->uninstall_database_slashing();
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 		wp_set_current_user( 0 );
@@ -200,19 +195,6 @@ final class Test_Document_Properties_Block extends BaseTestCase {
 		$this->assertSame( 'trash', get_post_status( $trashed_row ) );
 		$this->assertSame( $archived, get_post_field( 'post_content', $archived_row, 'raw' ) );
 		$this->assertSame( $trashed, get_post_field( 'post_content', $trashed_row, 'raw' ) );
-	}
-
-	/**
-	 * Saves the post data every other filter produced, unslashed.
-	 *
-	 * @param array $data                Slashed post data.
-	 * @param array $postarr             Sanitized post data.
-	 * @param array $unsanitized_postarr Original post data.
-	 */
-	public function store_final_post_data( array $data, array $postarr, array $unsanitized_postarr ): array {
-		$stored     = Posts::init()->insert_post( wp_unslash( $data ), $postarr, $unsanitized_postarr );
-		$data['ID'] = $stored['ID'];
-		return $data;
 	}
 
 	/**

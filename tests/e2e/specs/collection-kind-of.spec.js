@@ -80,13 +80,11 @@ test.describe( 'Collection kind of', () => {
 				.getByRole( 'button', { name: 'Kind of', exact: true } )
 				.click();
 			await inspector
-				.getByRole( 'button', { name: 'Choose a collection' } )
+				.getByRole( 'button', { name: 'Choose a trait' } )
 				.click();
+			await page.getByPlaceholder( 'Search traits' ).fill( PEOPLE_TITLE );
 			await page
-				.getByPlaceholder( 'Search collections' )
-				.fill( PEOPLE_TITLE );
-			await page
-				.locator( '.cortext-collection-chooser' )
+				.locator( '.cortext-add-trait__popover' )
 				.getByRole( 'button', { name: PEOPLE_TITLE, exact: true } )
 				.click();
 

@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Documents;
+use Cortext\Documents\KindOfBackfill;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
@@ -53,6 +54,7 @@ final class Test_Rest_Kind_Of extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
+		delete_option( KindOfBackfill::PENDING_OPTION );
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 		wp_set_current_user( 0 );
@@ -139,6 +141,33 @@ final class Test_Rest_Kind_Of extends BaseTestCase {
 		$this->assertSame( array(), TraitHierarchy::parents( $people ) );
 	}
 
+	public function test_two_saves_at_once_cannot_close_a_loop(): void {
+		$people  = $this->create_collection( 'People' );
+		$authors = $this->create_collection( 'Authors' );
+		$row_id  = $this->create_row( $authors, 'Ursula' );
+
+		// The second save runs to the end after the first one passed its check
+		// and before it stores its link, like two requests arriving together.
+		$second  = null;
+		$overlap = function ( $check, $object_id, $meta_key ) use ( &$overlap, &$second, $authors, $people ) {
+			if ( $authors === (int) $object_id && TraitHierarchy::META_KEY === $meta_key ) {
+				remove_filter( 'add_post_metadata', $overlap, 5 );
+				$second = $this->put_kind_of( $people, array( $authors ) );
+			}
+			return $check;
+		};
+		add_filter( 'add_post_metadata', $overlap, 5, 3 );
+
+		$first = $this->put_kind_of( $authors, array( $people ) );
+
+		$this->assertSame( 200, $second->get_status() );
+		$this->assertSame( 409, $first->get_status() );
+		$this->assertSame( 'cortext_kind_of_cycle', $first->get_data()['code'] );
+		$this->assertSame( array(), TraitHierarchy::parents( $authors ) );
+		$this->assertSame( array( $authors ), TraitHierarchy::parents( $people ) );
+		$this->assertSame( array( $authors ), ( new Documents() )->membership_ids( $row_id ) );
+	}
+
 	public function test_put_refuses_a_collection_that_is_archived_or_in_trash(): void {
 		$archived = $this->create_collection( 'Archived' );
 		$trashed  = $this->create_collection( 'Trashed' );
@@ -201,6 +230,23 @@ final class Test_Rest_Kind_Of extends BaseTestCase {
 		$this->assertSame( array(), TraitHierarchy::parents( $own ) );
 	}
 
+	public function test_put_needs_permission_on_what_the_picked_collection_is_a_kind_of(): void {
+		$people = $this->create_collection( 'People' );
+
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$authors   = $this->create_collection( 'Authors' );
+		$novelists = $this->create_collection( 'Novelists' );
+		$row_id    = $this->create_row( $novelists, 'Ursula' );
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+
+		$response = $this->put_kind_of( $novelists, array( $authors ) );
+
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertSame( 'cortext_kind_of_forbidden', $response->get_data()['code'] );
+		$this->assertSame( array(), TraitHierarchy::parents( $novelists ) );
+		$this->assertSame( array( $novelists ), ( new Documents() )->membership_ids( $row_id ) );
+	}
+
 	public function test_someone_who_can_read_a_collection_can_see_what_it_is_a_kind_of(): void {
 		$people  = $this->create_collection( 'People' );
 		$authors = $this->create_collection( 'Authors' );
@@ -247,6 +293,24 @@ final class Test_Rest_Kind_Of extends BaseTestCase {
 
 		$this->assertSame( 2, $before );
 		$this->assertSame( 0, $after );
+	}
+
+	public function test_put_leaves_a_collection_with_documents_left_for_the_heartbeat(): void {
+		$people  = $this->create_collection( 'People' );
+		$authors = $this->create_collection( 'Authors' );
+		for ( $i = 0; $i <= Documents::KIND_OF_BATCH_SIZE; $i++ ) {
+			$this->create_row( $authors, 'Author ' . $i );
+		}
+
+		$first = $this->put_kind_of( $authors, array( $people ) );
+
+		$this->assertSame( 1, $first->get_data()['remaining'] );
+		$this->assertArrayHasKey( $authors, KindOfBackfill::pending() );
+
+		$second = $this->put_kind_of( $authors, array( $people ) );
+
+		$this->assertSame( 0, $second->get_data()['remaining'] );
+		$this->assertSame( array(), KindOfBackfill::pending() );
 	}
 
 	private function get_kind_of( int $collection_id ): WP_REST_Response {

@@ -42,6 +42,26 @@ const SYSTEM_FIELDS = [
 		referenceName: 'Last edited',
 		type: 'datetime',
 	},
+	{
+		description: BUILT_IN_FIELD_DESCRIPTION,
+		label: __(
+			/* translators: Display label only. Formula references keep the canonical name "Created by" in English. */
+			'Created by',
+			'cortext'
+		),
+		referenceName: 'Created by',
+		type: 'text',
+	},
+	{
+		description: BUILT_IN_FIELD_DESCRIPTION,
+		label: __(
+			/* translators: Display label only. Formula references keep the canonical name "Last edited by" in English. */
+			'Last edited by',
+			'cortext'
+		),
+		referenceName: 'Last edited by',
+		type: 'text',
+	},
 ];
 
 const FORMULA_TYPE_LABELS = {
@@ -772,8 +792,8 @@ function FormulaReference() {
 				<FormulaReferenceRow
 					code={ 'prop("Title")' }
 					text={ __(
-						/* translators: Title, Created, and Last edited are canonical formula property names and must remain in English. */
-						'Built-in properties: Title, Created, Last edited.',
+						/* translators: Title, Created, Last edited, Created by, and Last edited by are canonical formula property names and must remain in English. */
+						'Built-in properties: Title, Created, Last edited, Created by, Last edited by.',
 						'cortext'
 					) }
 				/>

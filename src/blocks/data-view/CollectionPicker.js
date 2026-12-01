@@ -4,25 +4,12 @@ import { useState } from '@wordpress/element';
 
 import useCollectionSearch from '../../hooks/useCollectionSearch';
 
-export default function CollectionPicker( {
-	selectedId = '',
-	excludeId = null,
-	onSelect,
-} ) {
+export default function CollectionPicker( { selectedId = '', onSelect } ) {
 	// Every document that defines a schema, searched on the server so
 	// collections past the first page stay reachable.
 	const [ query, setQuery ] = useState( '' );
 	const { records, isResolving, hasResolved } = useCollectionSearch( query );
-	const matches = records?.filter(
-		( collection ) => collection.id !== excludeId
-	);
-
-	const collectionTitle = ( collection ) =>
-		collection.title?.rendered ||
-		collection.title?.raw ||
-		`#${ collection.id }`;
-
-	if ( ! query && hasResolved && ! matches?.length ) {
+	if ( ! query && hasResolved && ! records?.length ) {
 		return (
 			<p className="cortext-data-view-picker__empty">
 				{ __( 'No collections yet.', 'cortext' ) }
@@ -31,7 +18,7 @@ export default function CollectionPicker( {
 	}
 
 	let results;
-	if ( ! matches?.length ) {
+	if ( ! records?.length ) {
 		results = isResolving ? (
 			<Spinner />
 		) : (
@@ -40,7 +27,7 @@ export default function CollectionPicker( {
 			</p>
 		);
 	} else {
-		results = matches.map( ( collection ) => {
+		results = records.map( ( collection ) => {
 			const isSelected =
 				selectedId && Number( selectedId ) === collection.id;
 
@@ -52,7 +39,9 @@ export default function CollectionPicker( {
 					isPressed={ isSelected }
 					onClick={ () => onSelect( collection.id ) }
 				>
-					{ collectionTitle( collection ) }
+					{ collection.title?.rendered ||
+						collection.title?.raw ||
+						`#${ collection.id }` }
 				</Button>
 			);
 		} );

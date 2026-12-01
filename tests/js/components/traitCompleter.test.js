@@ -60,14 +60,14 @@ jest.mock( '../../../src/components/mention/revertMention', () => ( {
 } ) );
 
 jest.mock( '../../../src/documents/writeTraits', () => ( {
-	writeDocumentTraits: jest.fn(),
-	removeDocumentTrait: jest.fn(),
+	addDocumentTrait: jest.fn(),
+	undoTraitChange: jest.fn(),
 } ) );
 
 import { fetchCortextLinkSuggestions } from '../../../src/components/fetchCortextLinkSuggestions';
 import {
-	removeDocumentTrait,
-	writeDocumentTraits,
+	addDocumentTrait,
+	undoTraitChange,
 } from '../../../src/documents/writeTraits';
 import { revertMentionInBlock } from '../../../src/components/mention/revertMention';
 import {
@@ -94,10 +94,14 @@ beforeEach( () => {
 	mockUseDocumentTraits.mockClear();
 	fetchCortextLinkSuggestions.mockReset();
 	fetchCortextLinkSuggestions.mockResolvedValue( [ books, tasks ] );
-	writeDocumentTraits.mockReset();
-	writeDocumentTraits.mockResolvedValue( {} );
-	removeDocumentTrait.mockReset();
-	removeDocumentTrait.mockResolvedValue( {} );
+	addDocumentTrait.mockReset();
+	addDocumentTrait.mockResolvedValue( {
+		collections: [ { id: 3, title: 'Books' } ],
+		added: [ 3 ],
+		removed: [],
+	} );
+	undoTraitChange.mockReset();
+	undoTraitChange.mockResolvedValue( {} );
 	mockCreateErrorNotice.mockReset();
 	mockCreateSuccessNotice.mockReset();
 	revertMentionInBlock.mockReset();
@@ -119,7 +123,32 @@ describe( 'trait completer', () => {
 		} );
 	} );
 
-	it( 'does nothing on pages', async () => {
+	it( 'names a trait by its singular name, leaving the title in the text', async () => {
+		fetchCortextLinkSuggestions.mockResolvedValue( [
+			{ ...books, singular_name: 'Book' },
+		] );
+		addDocumentTrait.mockResolvedValue( {
+			collections: [ { ...books, singular_name: 'Book' } ],
+			added: [ 3 ],
+			removed: [],
+		} );
+		const { result } = renderItems( 'Bo' );
+		await waitFor( () => expect( result.current[ 0 ] ).toHaveLength( 1 ) );
+
+		expect( result.current[ 0 ][ 0 ].label ).toBe( 'Book' );
+		const html = renderToString(
+			getTraitCompletion( result.current[ 0 ][ 0 ].value )
+		);
+		expect( html ).toContain( '>Books</a>' );
+		await waitFor( () =>
+			expect( mockCreateSuccessNotice ).toHaveBeenCalled()
+		);
+		expect( mockCreateSuccessNotice.mock.calls[ 0 ][ 0 ] ).toBe(
+			'Added “Book”.'
+		);
+	} );
+
+	it( 'does nothing on a page without traits', async () => {
 		mockRowId = null;
 		const { result, rerender } = renderItems( 'Bo' );
 		const first = result.current[ 0 ];
@@ -141,7 +170,7 @@ describe( 'trait completer', () => {
 		expect( result.current[ 0 ] ).toEqual( [] );
 	} );
 
-	it( 'applies the trait with every current membership', async () => {
+	it( 'applies the trait on top of the current memberships', async () => {
 		const { result } = renderItems( 'Bo' );
 		await waitFor( () => expect( result.current[ 0 ] ).toHaveLength( 1 ) );
 
@@ -149,16 +178,21 @@ describe( 'trait completer', () => {
 			getTraitCompletion( result.current[ 0 ][ 0 ].value )
 		);
 
-		expect( writeDocumentTraits ).toHaveBeenCalledWith(
-			7,
-			[ 4, 3 ],
-			mockInvalidate
-		);
+		expect( addDocumentTrait ).toHaveBeenCalledWith( 7, 3, mockInvalidate );
 		expect( html ).toContain( 'data-crtxt-mention="3"' );
 		expect( html ).toContain( '>Books</a>' );
 	} );
 
 	it( 'confirms the trait and undoes it with the previous set', async () => {
+		const response = {
+			collections: [
+				{ id: 3, title: 'Authors', singular_name: 'Author' },
+				{ id: 8, title: 'People', singular_name: 'Person' },
+			],
+			added: [ 3, 8 ],
+			removed: [],
+		};
+		addDocumentTrait.mockResolvedValue( response );
 		const { result } = renderItems( 'Bo' );
 		await waitFor( () => expect( result.current[ 0 ] ).toHaveLength( 1 ) );
 
@@ -167,16 +201,21 @@ describe( 'trait completer', () => {
 			expect( mockCreateSuccessNotice ).toHaveBeenCalled()
 		);
 		const [ message, notice ] = mockCreateSuccessNotice.mock.calls[ 0 ];
-		expect( message ).toBe( 'Added to Books.' );
+		expect( message ).toBe(
+			'Added “Author”. It comes with “Person”, since Authors are a kind of People.'
+		);
 		expect( notice.type ).toBe( 'snackbar' );
 
 		expect( revertMentionInBlock ).not.toHaveBeenCalled();
 
 		notice.actions[ 0 ].onClick();
-		expect( removeDocumentTrait ).toHaveBeenCalledWith(
-			7,
-			3,
-			mockInvalidate
+		// The Undo takes off People too, which came with Authors.
+		await waitFor( () =>
+			expect( undoTraitChange ).toHaveBeenCalledWith(
+				7,
+				response,
+				mockInvalidate
+			)
 		);
 		await waitFor( () =>
 			expect( revertMentionInBlock ).toHaveBeenCalledWith(
@@ -188,7 +227,7 @@ describe( 'trait completer', () => {
 	} );
 
 	it( 'shows a notice when the trait could not be added', async () => {
-		writeDocumentTraits.mockRejectedValue( new Error( 'nope' ) );
+		addDocumentTrait.mockRejectedValue( new Error( 'nope' ) );
 		const { result } = renderItems( 'Bo' );
 		await waitFor( () => expect( result.current[ 0 ] ).toHaveLength( 1 ) );
 

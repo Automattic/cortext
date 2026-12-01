@@ -3,15 +3,36 @@ import apiFetch from '@wordpress/api-fetch';
 
 import { useDocumentTraitsInvalidation } from './documentTraitsInvalidation';
 
+// First loads in flight by document, so the properties block and the inspector
+// opening the same document share one. A refresh always asks again.
+const inFlight = new Map();
+
+function fetchTraits( documentId, fresh ) {
+	if ( fresh ) {
+		return apiFetch( {
+			path: `/cortext/v1/documents/${ documentId }/traits`,
+		} );
+	}
+	if ( ! inFlight.has( documentId ) ) {
+		const request = apiFetch( {
+			path: `/cortext/v1/documents/${ documentId }/traits`,
+		} );
+		inFlight.set( documentId, request );
+		const forget = () => inFlight.delete( documentId );
+		request.then( forget, forget );
+	}
+	return inFlight.get( documentId );
+}
+
 // Loads the collections a document belongs to from
 // `GET /cortext/v1/documents/<id>/traits`. Returns the formatted
-// `{ id, title, path, icon }` summaries the trait headers and their property
-// groups render, plus `refresh` to re-pull on demand. Trait writes update it
-// with the memberships they return.
+// `{ id, title, path, icon, singular_name }` summaries the trait headers and
+// their property groups render, plus `refresh` to re-pull on demand. Trait
+// writes update it with the memberships they return.
 //
 // Reads go through this one endpoint rather than the row's `crtxt_trait` term
 // ids so callers get collection ids and labels in a single round trip, and so a
-// PUT to the same endpoint can refresh the exact shape it just wrote.
+// write to the same endpoint can refresh the exact shape it just wrote.
 export default function useDocumentTraits( documentId ) {
 	const [ state, setState ] = useState( {
 		documentId: documentId ?? null,
@@ -26,69 +47,71 @@ export default function useDocumentTraits( documentId ) {
 	// then a request is the first load, not a refresh.
 	const settledDocumentIdRef = useRef( null );
 
-	const load = useCallback( () => {
-		if ( ! documentId ) {
-			requestIdRef.current += 1;
-			setState( {
-				documentId: null,
-				collections: [],
-				isResolving: false,
-				isInitialLoad: false,
-				hasResolved: true,
-				error: null,
-			} );
-			return;
-		}
-		const requestId = ++requestIdRef.current;
-		// Memberships are actionable: keeping the previous response visible
-		// during a refresh lets a just-removed collection continue accepting
-		// edits. Clear them until this request establishes the current set.
-		setState( {
-			documentId,
-			collections: [],
-			isResolving: true,
-			isInitialLoad: settledDocumentIdRef.current !== documentId,
-			hasResolved: false,
-			error: null,
-		} );
-		apiFetch( {
-			path: `/cortext/v1/documents/${ documentId }/traits`,
-		} )
-			.then( ( data ) => {
-				if ( requestId !== requestIdRef.current ) {
-					return;
-				}
-				settledDocumentIdRef.current = documentId;
+	const load = useCallback(
+		( fresh = false ) => {
+			if ( ! documentId ) {
+				requestIdRef.current += 1;
 				setState( {
-					documentId,
-					collections: Array.isArray( data?.collections )
-						? data.collections
-						: [],
+					documentId: null,
+					collections: [],
 					isResolving: false,
 					isInitialLoad: false,
 					hasResolved: true,
 					error: null,
 				} );
-			} )
-			.catch( ( error ) => {
-				if ( requestId !== requestIdRef.current ) {
-					return;
-				}
-				settledDocumentIdRef.current = documentId;
-				setState( {
-					documentId,
-					collections: [],
-					isResolving: false,
-					isInitialLoad: false,
-					hasResolved: false,
-					error,
-				} );
+				return;
+			}
+			const requestId = ++requestIdRef.current;
+			// Memberships are actionable: keeping the previous response visible
+			// during a refresh lets a just-removed collection continue accepting
+			// edits. Clear them until this request establishes the current set.
+			setState( {
+				documentId,
+				collections: [],
+				isResolving: true,
+				isInitialLoad: settledDocumentIdRef.current !== documentId,
+				hasResolved: false,
+				error: null,
 			} );
-	}, [ documentId ] );
+			fetchTraits( documentId, fresh )
+				.then( ( data ) => {
+					if ( requestId !== requestIdRef.current ) {
+						return;
+					}
+					settledDocumentIdRef.current = documentId;
+					setState( {
+						documentId,
+						collections: Array.isArray( data?.collections )
+							? data.collections
+							: [],
+						isResolving: false,
+						isInitialLoad: false,
+						hasResolved: true,
+						error: null,
+					} );
+				} )
+				.catch( ( error ) => {
+					if ( requestId !== requestIdRef.current ) {
+						return;
+					}
+					settledDocumentIdRef.current = documentId;
+					setState( {
+						documentId,
+						collections: [],
+						isResolving: false,
+						isInitialLoad: false,
+						hasResolved: false,
+						error,
+					} );
+				} );
+		},
+		[ documentId ]
+	);
 
 	useEffect( () => {
 		load();
 	}, [ load ] );
+	const refreshTraits = useCallback( () => load( true ), [ load ] );
 
 	// A trait write answers with the new memberships: take them as they are,
 	// without clearing the current ones or asking the server again.
@@ -125,6 +148,6 @@ export default function useDocumentTraits( documentId ) {
 		hasResolved,
 		isUnknown: Boolean( documentId ) && ! hasResolved,
 		error: isCurrentDocument ? state.error : null,
-		refresh: load,
+		refresh: refreshTraits,
 	};
 }

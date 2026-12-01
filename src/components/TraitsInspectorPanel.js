@@ -1,0 +1,183 @@
+import { Button, PanelBody } from '@wordpress/components';
+import { store as coreStore } from '@wordpress/core-data';
+import { useSelect } from '@wordpress/data';
+import { useState } from '@wordpress/element';
+import { __, sprintf } from '@wordpress/i18n';
+import { closeSmall } from '@wordpress/icons';
+
+import AddFirstTraitAction from './AddFirstTraitAction';
+import AddTraitControl from './AddTraitControl';
+import DocumentIcon from './DocumentIcon';
+import Infotip from './Infotip';
+import { COLLECTION_ICON } from '../documents';
+import { definesTrait, hasTrait, isInTree } from '../documents/capabilities';
+import { selectCurrentPostReadOnlyState } from '../documents/readOnlyStore';
+import {
+	lastTraitReason,
+	traitLabel,
+	visibleTraits,
+} from '../documents/traits';
+import useDocumentTraits from '../hooks/useDocumentTraits';
+import { requestTraitRemoval } from '../hooks/traitRemovalRequests';
+import useTraitMemberships from '../hooks/useTraitMemberships';
+
+function renderAddButton( { ref, isOpen, onToggle, disabled } ) {
+	return (
+		<Button
+			ref={ ref }
+			variant="secondary"
+			aria-expanded={ isOpen }
+			disabled={ disabled }
+			onClick={ onToggle }
+			__next40pxDefaultSize
+		>
+			{ __( 'Add trait', 'cortext' ) }
+		</Button>
+	);
+}
+
+// The traits a document carries, with "Add trait" and a remove button on
+// each. A document's last trait says why it stays instead. A removal goes
+// through the property groups in the editor, which save the property edits
+// still pending for that trait first.
+function TraitList( { postId, isReadOnly, inTree } ) {
+	const { collections, hasResolved } = useDocumentTraits( postId );
+	const traitWrites = useTraitMemberships( {
+		documentId: postId,
+		collections,
+		isReadOnly: isReadOnly || ! hasResolved,
+		isInTree: inTree,
+	} );
+	const [ removingId, setRemovingId ] = useState( null );
+	const shown = visibleTraits( collections ).filter(
+		( collection ) => collection.active !== false
+	);
+
+	const removeTrait = async ( collection ) => {
+		setRemovingId( collection.id );
+		try {
+			await ( requestTraitRemoval( postId, collection ) ??
+				traitWrites.removeCollection( collection ) );
+		} finally {
+			setRemovingId( null );
+		}
+	};
+
+	return (
+		<>
+			<ul className="cortext-document-inspector__traits">
+				{ shown.map( ( collection ) => (
+					<li
+						key={ collection.id }
+						className="cortext-document-inspector__trait"
+					>
+						<DocumentIcon
+							icon={ collection.icon || COLLECTION_ICON }
+							size={ 18 }
+						/>
+						<span className="cortext-document-inspector__trait-name">
+							{ traitLabel(
+								collection.singular_name,
+								collection.title
+							) }
+						</span>
+						{ traitWrites.isLastTrait ? (
+							<Infotip
+								description={ lastTraitReason() }
+								label={ sprintf(
+									/* translators: %s: name of the trait. */
+									__( 'About %s', 'cortext' ),
+									traitLabel(
+										collection.singular_name,
+										collection.title
+									)
+								) }
+								placement="bottom"
+							/>
+						) : null }
+						{ traitWrites.canRemove ? (
+							<Button
+								icon={ closeSmall }
+								size="small"
+								label={ sprintf(
+									/* translators: %s: name of the trait. */
+									__( 'Remove %s', 'cortext' ),
+									traitLabel(
+										collection.singular_name,
+										collection.title
+									)
+								) }
+								disabled={
+									removingId !== null || traitWrites.isSaving
+								}
+								onClick={ () => removeTrait( collection ) }
+							/>
+						) : null }
+					</li>
+				) ) }
+			</ul>
+			{ traitWrites.canAdd ? (
+				<AddTraitControl
+					currentIds={
+						new Set( collections.map( ( { id } ) => id ) )
+					}
+					error={ traitWrites.error }
+					isSaving={ traitWrites.isSaving }
+					onAdd={ traitWrites.addCollection }
+					renderToggle={ renderAddButton }
+				/>
+			) : null }
+		</>
+	);
+}
+
+// Inspector panel with a document's traits. Collections can't carry traits,
+// so they don't get it.
+export default function TraitsInspectorPanel( { postId, postType } ) {
+	const { record, isReadOnly } = useSelect(
+		( select ) => ( {
+			record: select( coreStore ).getEntityRecord(
+				'postType',
+				postType,
+				postId
+			),
+			isReadOnly: selectCurrentPostReadOnlyState( select ) !== null,
+		} ),
+		[ postId, postType ]
+	);
+	if ( ! record || definesTrait( record ) ) {
+		return null;
+	}
+	const inTree = isInTree( record );
+
+	return (
+		<PanelBody title={ __( 'Traits', 'cortext' ) }>
+			<div className="cortext-document-inspector__tools">
+				{ hasTrait( record ) ? (
+					<TraitList
+						key={ postId }
+						postId={ postId }
+						isReadOnly={ isReadOnly }
+						inTree={ inTree }
+					/>
+				) : (
+					<>
+						<p className="cortext-document-inspector__help">
+							{ __(
+								'A trait gives this document properties. Documents with the same trait make up a collection.',
+								'cortext'
+							) }
+						</p>
+						{ isReadOnly ? null : (
+							<AddFirstTraitAction
+								postId={ postId }
+								postType={ postType }
+								renderToggle={ renderAddButton }
+							/>
+						) }
+					</>
+				) }
+			</div>
+		</PanelBody>
+	);
+}

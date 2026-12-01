@@ -534,10 +534,16 @@ export default function EntityRoute( { history } ) {
 		Number( surfaceFocusRequest.documentId ) === Number( editorPostId )
 			? surfaceFocusRequest
 			: null;
+	// Once the target document has resolved, its own context decides, even
+	// when it no longer has a collection.
+	const resolvedDocumentId = documentResolution.isResolving
+		? null
+		: documentResolution.entity?.id ?? null;
 	const editorRowContext = rowDocumentContextForEditorPost(
 		rowContextCacheRef.current,
 		editorPostId,
-		targetRowContext
+		targetRowContext,
+		resolvedDocumentId
 	);
 	const isRow = Boolean( editorRowContext );
 	// The painted row's own context, so the breadcrumb keeps the collection it
@@ -545,7 +551,8 @@ export default function EntityRoute( { history } ) {
 	const paintedRowContext = rowDocumentContextForEditorPost(
 		rowContextCacheRef.current,
 		paintedDocumentId,
-		targetRowContext
+		targetRowContext,
+		resolvedDocumentId
 	);
 
 	// The lifecycle actions synchronize entity records and invalidate every

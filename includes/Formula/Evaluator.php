@@ -14,6 +14,7 @@ namespace Cortext\Formula;
 // phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
 
 use Cortext\FieldValues\DateTimeValue;
+use Cortext\PostType\DocumentLastEditor;
 use Cortext\Relations;
 use WP_Post;
 
@@ -62,6 +63,8 @@ final class Evaluator {
 					'title' => $row->post_title,
 					'created_at' => $this->format_gmt_date( $row->post_date_gmt ),
 					'modified_at' => $this->format_gmt_date( $row->post_modified_gmt ),
+					'created_by' => $this->display_name( (int) $row->post_author ),
+					'modified_by' => $this->display_name( DocumentLastEditor::user_id( $row ) ),
 					default => null,
 				},
 				'type'  => $type,
@@ -242,6 +245,11 @@ final class Evaluator {
 			'datetime' => DateTimeValue::normalize( (string) $value ),
 			default => (string) $value,
 		};
+	}
+
+	private function display_name( int $user_id ): string {
+		$user = $user_id > 0 ? get_userdata( $user_id ) : false;
+		return $user ? (string) $user->display_name : '';
 	}
 
 	private function format_gmt_date( ?string $mysql_gmt ): string {

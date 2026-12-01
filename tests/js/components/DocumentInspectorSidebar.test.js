@@ -3,6 +3,8 @@ import { useEffect } from '@wordpress/element';
 
 let mockActiveArea;
 let mockIsSmall;
+let mockEntityProps = {};
+const mockEditEntityRecord = jest.fn();
 const mockEnableComplementaryArea = jest.fn();
 const mockDisableComplementaryArea = jest.fn();
 const mockFlushActiveEditor = jest.fn();
@@ -42,14 +44,38 @@ jest.mock( '@wordpress/components', () => {
 		),
 		Disabled: ( { children } ) => <>{ children }</>,
 		Notice: ( { children } ) => <>{ children }</>,
-		PanelBody: ( { children } ) => <>{ children }</>,
+		PanelBody: ( { title, children } ) => (
+			<section aria-label={ title }>{ children }</section>
+		),
+		TextControl: ( {
+			help,
+			label,
+			onBlur,
+			onChange,
+			placeholder,
+			value,
+		} ) => (
+			<>
+				<input
+					aria-label={ label }
+					placeholder={ placeholder }
+					value={ value }
+					onBlur={ onBlur }
+					onChange={ ( event ) => onChange( event.target.value ) }
+				/>
+				{ help ? <p>{ help }</p> : null }
+			</>
+		),
 		privateApis: { Tabs },
 	};
 } );
 
 jest.mock( '@wordpress/core-data', () => ( {
 	store: {},
-	useEntityProp: () => [ null, jest.fn() ],
+	useEntityProp: ( kind, name, prop ) => [
+		mockEntityProps[ prop ] ?? null,
+		jest.fn(),
+	],
 	useEntityRecord: () => ( { record: null } ),
 	useEntityRecords: () => ( { records: [] } ),
 } ) );
@@ -57,6 +83,7 @@ jest.mock( '@wordpress/core-data', () => ( {
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: () => ( {
 		disableComplementaryArea: mockDisableComplementaryArea,
+		editEntityRecord: mockEditEntityRecord,
 		enableComplementaryArea: mockEnableComplementaryArea,
 	} ),
 	useSelect: ( callback ) =>
@@ -69,6 +96,8 @@ jest.mock( '@wordpress/data', () => ( {
 			return {
 				getActiveComplementaryArea: () => mockActiveArea,
 				getEntityRecord: () => null,
+				getBlocks: () => [],
+				getSettings: () => ( {} ),
 			};
 		} ),
 } ) );
@@ -96,17 +125,25 @@ jest.mock( '@wordpress/interface', () => {
 } );
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 
-jest.mock( '../../../src/components/CanvasOwnerInspector', () => ( {
-	__esModule: true,
-	default: () => null,
-	useIsCanvasOwnerSelected: () => false,
-} ) );
-jest.mock(
-	'../../../src/components/DocumentPropertiesActions',
-	() => () => null
-);
+jest.mock( '../../../src/components/CanvasOwnerInspector', () => {
+	const CanvasOwnerInspector = () => null;
+	CanvasOwnerInspector.Slot = () => null;
+	return {
+		__esModule: true,
+		default: CanvasOwnerInspector,
+		useIsCanvasOwnerSelected: () => false,
+	};
+} );
+jest.mock( '../../../src/components/DocumentPropertiesActions', () => () => (
+	<div data-testid="properties-panel" />
+) );
 jest.mock( '../../../src/components/BacklinksPanel', () => () => null );
-jest.mock( '../../../src/components/KindOfPanel', () => () => null );
+jest.mock( '../../../src/components/KindOfPanel', () => () => (
+	<div data-testid="kind-of-panel" />
+) );
+jest.mock( '../../../src/components/TraitsInspectorPanel', () => () => (
+	<div data-testid="traits-panel" />
+) );
 jest.mock( '../../../src/components/MediaPicker', () => ( {
 	__esModule: true,
 	default: () => null,
@@ -134,6 +171,7 @@ jest.mock( '../../../src/collections', () => ( {
 	DOCUMENT_POST_TYPE: 'page',
 	FULL_PAGE_COLLECTION_QUERY: {},
 	collectionSearchQuery: () => ( {} ),
+	traitPickerQuery: () => ( {} ),
 } ) );
 jest.mock( '../../../src/documents/capabilities', () => ( {
 	definesTrait: () => false,
@@ -168,7 +206,9 @@ jest.mock( '../../../src/components/ActiveEditorContext', () => ( {
 
 import apiFetch from '@wordpress/api-fetch';
 import {
+	CollectionSingularNameControl,
 	DOCUMENT_INSPECTOR,
+	DocumentInspectorContent,
 	InspectorComplementaryArea,
 	InspectorFrame,
 	PageActionsPanel,
@@ -275,6 +315,95 @@ describe( 'PageActionsPanel', () => {
 	} );
 } );
 
+describe( 'CollectionSingularNameControl', () => {
+	function renderControl() {
+		render(
+			<CollectionSingularNameControl
+				postId={ 7 }
+				postType="crtxt_document"
+			/>
+		);
+		return screen.getByLabelText( 'Singular name' );
+	}
+
+	beforeEach( () => {
+		mockEntityProps = {};
+		mockEditEntityRecord.mockReset();
+	} );
+
+	it( 'shows the name the collection already has', () => {
+		mockEntityProps = {
+			meta: { cortext_singular_name: 'Author' },
+			title: 'Authors',
+		};
+
+		expect( renderControl() ).toHaveValue( 'Author' );
+	} );
+
+	it( 'says the singular name names the collection’s trait', () => {
+		mockEntityProps = { meta: {}, title: 'Authors' };
+
+		renderControl();
+
+		expect(
+			screen.getByText(
+				'The name of this collection’s trait, like “Author” for “Authors”.'
+			)
+		).toBeInTheDocument();
+	} );
+
+	it( 'offers the collection title while the name is empty', () => {
+		mockEntityProps = { meta: {}, title: 'Authors' };
+
+		const input = renderControl();
+
+		expect( input ).toHaveValue( '' );
+		expect( input ).toHaveAttribute( 'placeholder', 'Authors' );
+	} );
+
+	it( 'edits only the singular name on the collection', () => {
+		mockEntityProps = {
+			meta: { cortext_document_icon: 'emoji:1f4da' },
+			title: 'Authors',
+		};
+
+		fireEvent.change( renderControl(), { target: { value: 'Author' } } );
+
+		expect( mockEditEntityRecord ).toHaveBeenCalledWith(
+			'postType',
+			'crtxt_document',
+			7,
+			{ meta: { cortext_singular_name: 'Author' } }
+		);
+	} );
+} );
+
+describe( 'CollectionSingularNameControl while typing', () => {
+	it( 'keeps a trailing space the save trims until the field loses focus', () => {
+		mockEntityProps = { meta: {}, title: 'Posts' };
+		const control = (
+			<CollectionSingularNameControl
+				postId={ 7 }
+				postType="crtxt_document"
+			/>
+		);
+		const { rerender } = render( control );
+		const input = screen.getByLabelText( 'Singular name' );
+
+		fireEvent.change( input, { target: { value: 'Blog ' } } );
+		// The autosave answers with the trimmed value.
+		mockEntityProps = {
+			meta: { cortext_singular_name: 'Blog' },
+			title: 'Posts',
+		};
+		rerender( control );
+		expect( input ).toHaveValue( 'Blog ' );
+
+		fireEvent.blur( input );
+		expect( input ).toHaveValue( 'Blog' );
+	} );
+} );
+
 describe( 'InspectorFrame', () => {
 	it( 'keeps the panels mounted while a lifecycle request locks them', () => {
 		const mounts = jest.fn();
@@ -352,5 +481,56 @@ describe( 'InspectorComplementaryArea', () => {
 		rerender( <InspectorComplementaryArea { ...defaultProps } /> );
 
 		expect( mockEnableComplementaryArea ).not.toHaveBeenCalled();
+	} );
+} );
+
+describe( 'DocumentInspectorContent', () => {
+	function renderContent( props = {} ) {
+		mockEntityProps = { title: 'Books', meta: {} };
+		return render(
+			<DocumentInspectorContent
+				postId={ 7 }
+				postType="crtxt_document"
+				isCollection={ false }
+				isLocked={ false }
+				areActionsLocked={ false }
+				isReadOnlyDocument={ false }
+				isDimmed={ false }
+				{ ...props }
+			/>
+		);
+	}
+
+	it( 'gives a page or a row identity, traits and property controls', () => {
+		renderContent();
+
+		expect(
+			screen.getByRole( 'region', { name: 'Identity' } )
+		).toBeInTheDocument();
+		expect( screen.getByTestId( 'traits-panel' ) ).toBeInTheDocument();
+		expect( screen.getByTestId( 'properties-panel' ) ).toBeInTheDocument();
+		expect( screen.queryByTestId( 'kind-of-panel' ) ).toBeNull();
+		expect( screen.queryByLabelText( 'Singular name' ) ).toBeNull();
+	} );
+
+	it( 'gives a collection its singular name and Kind of instead of traits', () => {
+		renderContent( { isCollection: true } );
+
+		expect(
+			screen.getByRole( 'region', { name: 'Identity' } )
+		).toBeInTheDocument();
+		expect( screen.getByLabelText( 'Singular name' ) ).toBeInTheDocument();
+		expect( screen.getByTestId( 'kind-of-panel' ) ).toBeInTheDocument();
+		expect( screen.queryByTestId( 'traits-panel' ) ).toBeNull();
+		expect( screen.queryByTestId( 'properties-panel' ) ).toBeNull();
+	} );
+
+	it( 'leaves identity out of a read-only document', () => {
+		renderContent( { isReadOnlyDocument: true } );
+
+		expect(
+			screen.queryByRole( 'region', { name: 'Identity' } )
+		).toBeNull();
+		expect( screen.getByTestId( 'traits-panel' ) ).toBeInTheDocument();
 	} );
 } );

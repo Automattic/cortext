@@ -96,7 +96,7 @@ import {
 	toggleVisibleSelection,
 } from './dataViewSelection';
 import { useCollectionFieldsContext } from './CollectionFieldsContext';
-import { toDataViewId, toRecordId } from '../hooks/fieldIds';
+import { revealedFieldId, toRecordId } from '../hooks/fieldIds';
 import useCollectionRows from '../hooks/useCollectionRows';
 import { useRecents } from '../hooks/useRecents';
 import { filterFavoritesByDeletedIds, useFavoriteToggle } from '../documents';
@@ -270,7 +270,7 @@ export default function CollectionDataViews( {
 	const [ localRevealFieldId, setLocalRevealFieldId ] = useState( null );
 	const pendingRevealFieldId = revealFieldId ?? localRevealFieldId;
 	const requestRevealCreatedField = useCallback( ( created ) => {
-		const fieldId = toDataViewId( created?.id );
+		const fieldId = revealedFieldId( created );
 		if ( fieldId ) {
 			setLocalRevealFieldId( fieldId );
 		}
@@ -1694,6 +1694,30 @@ export default function CollectionDataViews( {
 		isResolving,
 		fieldsResolved,
 		pendingRevealFieldId,
+	] );
+
+	// Only the table scrolls to a new column, but every layout has to let go
+	// of the request once the field is in the view. A built-in property is
+	// always in the schema, so a request left pending would put it back each
+	// time the view syncs, even after it was hidden.
+	useEffect( () => {
+		if (
+			isTableLayout ||
+			! pendingRevealFieldId ||
+			! ( view?.fields ?? [] ).includes( pendingRevealFieldId )
+		) {
+			return;
+		}
+		if ( localRevealFieldId === pendingRevealFieldId ) {
+			setLocalRevealFieldId( null );
+		}
+		onFieldRevealed?.( pendingRevealFieldId );
+	}, [
+		isTableLayout,
+		pendingRevealFieldId,
+		localRevealFieldId,
+		onFieldRevealed,
+		view?.fields,
 	] );
 
 	useLayoutEffect( () => {

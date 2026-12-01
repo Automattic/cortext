@@ -40,7 +40,7 @@ final class FieldValueStore {
 			$entries = is_array( $value ) ? $value : array( $value );
 			$stored  = array();
 			foreach ( $entries as $entry ) {
-				$text = sanitize_text_field( (string) $entry );
+				$text = TextValue::normalize( $entry );
 				if ( '' !== $text ) {
 					$this->add_document_meta( $row_id, $key, $text );
 					$stored[] = $text;
@@ -77,18 +77,18 @@ final class FieldValueStore {
 			return $stored;
 		}
 
-		$stored = sanitize_text_field( (string) $value );
+		$stored = TextValue::normalize( $value );
 		$this->update_document_meta( $row_id, $key, $stored );
 		return $stored;
 	}
 
 	/**
-	 * The metadata API unslashes what it stores, so this slashes first to
-	 * keep backslashes in the value.
+	 * The meta functions unslash what they get, so backslashes the user typed
+	 * need slashing here, and in `add_document_meta()`.
 	 *
 	 * @param int    $document_id Document id.
 	 * @param string $key         Meta key.
-	 * @param mixed  $value       Value to store.
+	 * @param mixed  $value       Value as typed.
 	 */
 	private function update_document_meta( int $document_id, string $key, mixed $value ): void {
 		update_metadata( 'post', $document_id, $key, wp_slash( $value ) );
@@ -109,7 +109,7 @@ final class FieldValueStore {
 		}
 
 		if ( 'datetime' === $field_type ) {
-			return DateTimeValue::normalize( $text ) ?? sanitize_text_field( $text );
+			return DateTimeValue::normalize( $text ) ?? TextValue::normalize( $text );
 		}
 
 		if ( preg_match( '/^(\d{4}-\d{2}-\d{2})/', $text, $matches ) ) {
@@ -117,6 +117,6 @@ final class FieldValueStore {
 		}
 
 		$timestamp = strtotime( $text );
-		return false === $timestamp ? sanitize_text_field( $text ) : gmdate( 'Y-m-d', $timestamp );
+		return false === $timestamp ? TextValue::normalize( $text ) : gmdate( 'Y-m-d', $timestamp );
 	}
 }

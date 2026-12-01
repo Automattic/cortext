@@ -9,6 +9,7 @@ import {
 	DOCUMENT_POST_TYPE,
 	FULL_PAGE_COLLECTION_QUERY,
 	collectionSearchQuery,
+	traitPickerQuery,
 } from '../collections';
 
 const ACTIVE_PAGES = [
@@ -31,6 +32,11 @@ const COLLECTION_PICKER = [
 	[ 'postType', DOCUMENT_POST_TYPE, collectionSearchQuery( '' ) ],
 ];
 
+const TRAIT_PICKER = [
+	'getEntityRecords',
+	[ 'postType', DOCUMENT_POST_TYPE, traitPickerQuery( 1, '' ) ],
+];
+
 const HOME_FALLBACK = [
 	'getEntityRecords',
 	[ 'postType', PAGE_POST_TYPE, HOME_FALLBACK_QUERY ],
@@ -44,16 +50,17 @@ const PUBLISHED_DOCUMENTS = [
 /**
  * A lifecycle change on any document can affect the sidebar document tree (the
  * non-row query that holds pages and collections), the trashed-pages list, the
- * collections lookup that Favorites resolves titles from, the collection
- * pickers' unfiltered list, the Published pane's status-filtered membership,
- * and the first root document used as the home fallback. Refresh all six after
- * archive, trash, restore, permanent delete, and duplicate.
+ * collections lookup that Favorites resolves titles from, the first page of
+ * the collection and trait pickers, the Published pane's status-filtered
+ * membership, and the first root document used as the home fallback. Refresh
+ * them all after archive, trash, restore, permanent delete, and duplicate.
  */
 export const afterDocumentTrash = [
 	ACTIVE_PAGES,
 	TRASHED_PAGES,
 	FULL_PAGE_COLLECTIONS,
 	COLLECTION_PICKER,
+	TRAIT_PICKER,
 	PUBLISHED_DOCUMENTS,
 	HOME_FALLBACK,
 ];

@@ -1,7 +1,9 @@
 import { __ } from '@wordpress/i18n';
-import { dateI18n } from '@wordpress/date';
 
-import EditableCell, { formatNumberValue } from '../components/EditableCell';
+import EditableCell, {
+	formatDateValue,
+	formatNumberValue,
+} from '../components/EditableCell';
 import { SystemFieldIcon } from '../components/fields/fieldTypes';
 import { parseDefaultConfig } from './fieldDefaults';
 import { elementsFromOptions } from './optionElements';
@@ -65,16 +67,6 @@ const DATAVIEWS_NUMBER_FILTER_OPERATORS = [
 const DATAVIEWS_DATE_FILTER_OPERATORS = [ 'on', 'before', 'after', 'between' ];
 const DATAVIEWS_DATETIME_FILTER_OPERATORS = [ 'on', 'before', 'after' ];
 const DATAVIEWS_OPTION_FILTER_OPERATORS = [ 'isAny', 'isNone' ];
-const SERVER_SORT_ONLY = {
-	sortable: true,
-	filterable: false,
-	operators: [],
-};
-const NOT_SERVER_QUERYABLE = {
-	sortable: false,
-	filterable: false,
-	operators: [],
-};
 const ROLLUP_VALUE_AGGREGATORS = new Set( [ 'show_original', 'show_unique' ] );
 const ROLLUP_NUMERIC_AGGREGATORS = new Set( [
 	'count',
@@ -293,6 +285,7 @@ export function dataViewsFilterByForType( type, operators ) {
 			break;
 		case 'select':
 		case 'multiselect':
+		case 'person':
 			supported = supportedDataViewsOperators(
 				operators,
 				DATAVIEWS_OPTION_FILTER_OPERATORS
@@ -315,104 +308,93 @@ function checkboxFieldValue( item, id ) {
 	return parseBooleanMeta( fieldValue( item, id ), false );
 }
 
-// Returns the four read-only system fields surfaced alongside each
-// collection's custom fields: created at, last edited at, created by,
-// last edited by. The values come straight off the row payload (the
-// REST controller injects them in `format_row`); these definitions just
-// describe how they're rendered and which ones are sortable.
+// The server's operators for the built-in properties. See
+// `RowsSystemFields` in `includes/Rest/RowsSystemFields.php`.
+const SYSTEM_DATE_OPERATORS = [ 'is', 'on', 'before', 'after', 'between' ];
+const SYSTEM_PERSON_OPERATORS = [ 'is', 'isNot', 'isAny', 'isNone' ];
+
+function systemDateField( id, label ) {
+	return {
+		id,
+		label,
+		header: <SystemHeaderLabel fieldId={ id }>{ label }</SystemHeaderLabel>,
+		type: 'datetime',
+		cortextType: 'datetime',
+		cortextFieldType: 'datetime',
+		sortable: true,
+		filterable: true,
+		operators: SYSTEM_DATE_OPERATORS,
+		filterBy: dataViewsFilterByForType( 'datetime', SYSTEM_DATE_OPERATORS ),
+		editable: false,
+		enableSorting: true,
+		getValue: ( { item } ) => item?.[ id ] ?? null,
+		render: ( { item } ) => (
+			<span className="cortext-cell-readonly">
+				{ formatDateValue( item?.[ id ], 'datetime' ) }
+			</span>
+		),
+	};
+}
+
+// Person values are user IDs so filters can match them. The row also
+// carries the display name, which cells show and sorting compares.
+function systemPersonField( id, label, elements ) {
+	const nameOf = ( item ) => String( item?.[ id ] ?? '' );
+	return {
+		id,
+		label,
+		header: <SystemHeaderLabel fieldId={ id }>{ label }</SystemHeaderLabel>,
+		type: 'integer',
+		cortextType: 'person',
+		cortextQueryType: 'person',
+		cortextFieldType: 'person',
+		cortextElements: elements,
+		elements,
+		sortable: true,
+		filterable: true,
+		operators: SYSTEM_PERSON_OPERATORS,
+		filterBy: dataViewsFilterByForType( 'person', SYSTEM_PERSON_OPERATORS ),
+		editable: false,
+		enableSorting: true,
+		getValue: ( { item } ) => item?.[ `${ id }_id` ] ?? null,
+		getValueFormatted: ( { item } ) => nameOf( item ),
+		sort: ( a, b, direction ) => {
+			const diff = nameOf( a ).localeCompare( nameOf( b ) );
+			return direction === 'asc' ? diff : -diff;
+		},
+		render: ( { item } ) => (
+			<span className="cortext-cell-readonly">{ nameOf( item ) }</span>
+		),
+	};
+}
+
+// Returns the four read-only built-in properties shown alongside each
+// collection's own: created at, last edited at, created by, last edited
+// by. The values come straight off the row payload (`format_row` in the
+// REST controller). `people` are the choices for the person filters: the
+// collection's `cortext_people` plus the current user.
 //
 // `editable: false` and no `recordId` keeps them out of the default
-// `view.fields` seed, so they appear in the column visibility menu
-// default-hidden, addable like any other field. Sort is enabled only on
-// the timestamps — sort on display-value
-// properties (Person, Relation, Rollup) is an open architectural
-// decision shared with relations and rollups (tech-debt.md#td-display-value-sort).
-export function systemFields() {
-	const formatDate = ( value ) =>
-		value ? dateI18n( 'M j, Y g:i a', value ) : '';
-	const formatText = ( value ) => ( value ? String( value ) : '' );
-
+// `view.fields` seed, so they start hidden and can be added from the
+// column visibility menu or "Add property".
+export function systemFields( people ) {
+	const elements = ( people ?? [] ).map( ( person ) => ( {
+		value: person.id,
+		label: person.name,
+	} ) );
 	return [
-		{
-			id: 'created_at',
-			label: __( 'Created', 'cortext' ),
-			header: (
-				<SystemHeaderLabel fieldId="created_at">
-					{ __( 'Created', 'cortext' ) }
-				</SystemHeaderLabel>
-			),
-			type: 'datetime',
-			cortextType: 'datetime',
-			...SERVER_SORT_ONLY,
-			editable: false,
-			enableSorting: true,
-			getValue: ( { item } ) => item?.created_at ?? null,
-			render: ( { item } ) => (
-				<span className="cortext-cell-readonly">
-					{ formatDate( item?.created_at ) }
-				</span>
-			),
-		},
-		{
-			id: 'created_by',
-			label: __( 'Created by', 'cortext' ),
-			header: (
-				<SystemHeaderLabel fieldId="created_by">
-					{ __( 'Created by', 'cortext' ) }
-				</SystemHeaderLabel>
-			),
-			type: 'text',
-			cortextType: 'text',
-			...NOT_SERVER_QUERYABLE,
-			editable: false,
-			enableSorting: false,
-			getValue: ( { item } ) => item?.created_by ?? null,
-			render: ( { item } ) => (
-				<span className="cortext-cell-readonly">
-					{ formatText( item?.created_by ) }
-				</span>
-			),
-		},
-		{
-			id: 'modified_at',
-			label: __( 'Last edited', 'cortext' ),
-			header: (
-				<SystemHeaderLabel fieldId="modified_at">
-					{ __( 'Last edited', 'cortext' ) }
-				</SystemHeaderLabel>
-			),
-			type: 'datetime',
-			cortextType: 'datetime',
-			...SERVER_SORT_ONLY,
-			editable: false,
-			enableSorting: true,
-			getValue: ( { item } ) => item?.modified_at ?? null,
-			render: ( { item } ) => (
-				<span className="cortext-cell-readonly">
-					{ formatDate( item?.modified_at ) }
-				</span>
-			),
-		},
-		{
-			id: 'modified_by',
-			label: __( 'Last edited by', 'cortext' ),
-			header: (
-				<SystemHeaderLabel fieldId="modified_by">
-					{ __( 'Last edited by', 'cortext' ) }
-				</SystemHeaderLabel>
-			),
-			type: 'text',
-			cortextType: 'text',
-			...NOT_SERVER_QUERYABLE,
-			editable: false,
-			enableSorting: false,
-			getValue: ( { item } ) => item?.modified_by ?? null,
-			render: ( { item } ) => (
-				<span className="cortext-cell-readonly">
-					{ formatText( item?.modified_by ) }
-				</span>
-			),
-		},
+		systemDateField( 'created_at', __( 'Created', 'cortext' ) ),
+		systemPersonField(
+			'created_by',
+			__( 'Created by', 'cortext' ),
+			elements
+		),
+		systemDateField( 'modified_at', __( 'Last edited', 'cortext' ) ),
+		systemPersonField(
+			'modified_by',
+			__( 'Last edited by', 'cortext' ),
+			elements
+		),
 	];
 }
 

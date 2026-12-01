@@ -1,11 +1,13 @@
 <?php
 /**
  * Duplicates a document. The duplicate always inherits title, content,
- * excerpt, status, parent, icon, and thumbnail. If the source has
- * `cortext_fields` meta, its field posts are cloned and rollup references
- * remapped. If the source belongs to collections (carries trait terms), its
- * live memberships and their field values are copied so the duplicate lands
- * in every collection the source lives in.
+ * excerpt, status, parent, icon, and thumbnail. If the source is a
+ * collection, its field posts are cloned, and everything that points at them
+ * (rollups, formulas, the row-detail layout and its own view) is moved over
+ * to the clones. It also keeps what the source is a kind of and its singular
+ * name. If the source belongs to collections (carries trait terms), its live
+ * memberships and their field values are copied so the duplicate lands in
+ * every collection the source lives in.
  *
  * @package Cortext
  */
@@ -17,6 +19,8 @@ namespace Cortext\Documents;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Formula\Compiler as FormulaCompiler;
+use Cortext\Formula\FormulaError;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentPlacement;
@@ -42,6 +46,8 @@ final class DocumentDuplicator {
 		'number_format',
 		'date_format',
 		'expression',
+		'formula_result_type',
+		'formula_is_volatile',
 		'related_collection_id',
 		'relation_multiple',
 		'rollup_relation_field_id',
@@ -101,9 +107,9 @@ final class DocumentDuplicator {
 			array(
 				'post_type'    => Document::POST_TYPE,
 				'post_status'  => in_array( $source->post_status, array( 'auto-draft', Documents::STATUS_ARCHIVED ), true ) ? 'private' : $source->post_status,
-				'post_title'   => $this->copy_title( $source ),
-				'post_content' => $source->post_content,
-				'post_excerpt' => $source->post_excerpt,
+				'post_title'   => wp_slash( $this->copy_title( $source ) ),
+				'post_content' => wp_slash( $source->post_content ),
+				'post_excerpt' => wp_slash( $source->post_excerpt ),
 				'post_parent'  => (int) $source->post_parent,
 			),
 			true
@@ -118,13 +124,14 @@ final class DocumentDuplicator {
 
 		$skipped_fields = array();
 		if ( Document::is_collection_post( $source ) ) {
-			$skipped_fields = $this->clone_schema( (int) $source->ID, $new_id );
+			[ $skipped_fields, $field_id_map ] = $this->clone_schema( (int) $source->ID, $new_id );
+			$this->copy_collection_settings( $source, $new_id, $field_id_map );
 			// Designate the duplicate a collection through its own mirror term.
 			// Cloning fields creates the term as a side effect of the
 			// `cortext_fields` write, but an empty source (or one whose only
 			// fields are skipped relations) clones no field meta, so create it
-			// explicitly. This also seeds the self-referencing data-view body
-			// and drops the copied source one.
+			// explicitly. It also seeds a self-referencing data-view body when
+			// the source had none to carry over.
 			( new TraitTaxonomy() )->ensure_mirror_term( $new_id );
 		}
 
@@ -175,12 +182,12 @@ final class DocumentDuplicator {
 
 	/**
 	 * Clones the source's `cortext_fields` schema onto the target. Relations
-	 * are reported in `skipped_fields`; see tech-debt.md#54.
+	 * are reported as skipped; see tech-debt.md#54.
 	 *
 	 * @param int $source_id Source document id.
 	 * @param int $target_id Newly created document id.
 	 *
-	 * @return array<int, array{id: int, title: string, reason: string}>
+	 * @return array{0: array<int, array{id: int, title: string, reason: string}>, 1: array<string, int>} Skipped fields, and the clone of each source field id.
 	 */
 	private function clone_schema( int $source_id, int $target_id ): array {
 		$source_field_ids = Document::collection_field_ids( $source_id );
@@ -209,7 +216,7 @@ final class DocumentDuplicator {
 			foreach ( self::FIELD_META_WHITELIST as $key ) {
 				$value = get_post_meta( $source_field_id, $key, true );
 				if ( '' !== $value && null !== $value ) {
-					$meta[ $key ] = (string) $value;
+					$meta[ $key ] = wp_slash( (string) $value );
 				}
 			}
 
@@ -220,7 +227,7 @@ final class DocumentDuplicator {
 				array(
 					'post_type'   => Field::POST_TYPE,
 					'post_status' => 'private',
-					'post_title'  => $clone_title,
+					'post_title'  => wp_slash( $clone_title ),
 					'meta_input'  => $meta,
 				),
 				true
@@ -239,7 +246,111 @@ final class DocumentDuplicator {
 		}
 
 		$this->remap_rollup_references( $field_id_map );
-		return $skipped;
+		foreach ( $field_id_map as $source_field_id => $new_field_id ) {
+			$this->recompile_formula( (int) $source_field_id, $new_field_id, $target_id, $field_id_map );
+		}
+		return array( $skipped, $field_id_map );
+	}
+
+	/**
+	 * Compiles a cloned formula against the new collection. Its references
+	 * resolve through the source's, moved to the cloned fields, because the
+	 * clones carry new titles. A formula that doesn't compile on the source
+	 * stays uncompiled on the copy too.
+	 *
+	 * @param int               $source_field_id Source field id.
+	 * @param int               $new_field_id    Cloned field id.
+	 * @param int               $target_id       Newly created collection id.
+	 * @param array<string,int> $field_id_map    Clone of each source field id.
+	 */
+	private function recompile_formula( int $source_field_id, int $new_field_id, int $target_id, array $field_id_map ): void {
+		if ( 'formula' !== get_post_meta( $new_field_id, 'type', true ) ) {
+			return;
+		}
+
+		$refs = FormulaCompiler::stored_refs( $source_field_id );
+		foreach ( $refs as $name => $ref ) {
+			if ( isset( $ref['id'] ) && isset( $field_id_map[ (string) $ref['id'] ] ) ) {
+				$refs[ $name ]['id'] = $field_id_map[ (string) $ref['id'] ];
+			}
+		}
+
+		$expression = (string) get_post_meta( $new_field_id, 'expression', true );
+		try {
+			$compiled = ( new FormulaCompiler() )->compile( $expression, $target_id, $new_field_id, $refs );
+		} catch ( FormulaError ) {
+			return;
+		}
+		FormulaCompiler::persist( $new_field_id, $expression, $compiled );
+	}
+
+	/**
+	 * Copies what defines a collection beyond its fields: the collections it
+	 * is a kind of, its singular name, and its row-detail layout and own view
+	 * pointed at the cloned fields.
+	 *
+	 * @param WP_Post           $source       Source collection.
+	 * @param int               $target_id    Newly created collection id.
+	 * @param array<string,int> $field_id_map Clone of each source field id.
+	 */
+	private function copy_collection_settings( WP_Post $source, int $target_id, array $field_id_map ): void {
+		TraitHierarchy::set_parents( $target_id, TraitHierarchy::parents( (int) $source->ID ) );
+
+		$singular_name = (string) get_post_meta( (int) $source->ID, Document::SINGULAR_NAME_META, true );
+		if ( '' !== $singular_name ) {
+			update_post_meta( $target_id, Document::SINGULAR_NAME_META, wp_slash( $singular_name ) );
+		}
+
+		$layout = get_post_meta( (int) $source->ID, 'cortext_detail_layout', true );
+		if ( is_array( $layout ) && array() !== $layout ) {
+			update_post_meta( $target_id, 'cortext_detail_layout', $this->remap_field_keys( $layout, $field_id_map ) );
+		}
+
+		// Rebuild the body from the source's, whose own views point at the
+		// source and would be dropped from the copy as foreign.
+		$blocks   = parse_blocks( $source->post_content );
+		$has_view = false;
+		foreach ( $blocks as $index => $block ) {
+			if ( 'cortext/data-view' !== $block['blockName'] || (int) ( $block['attrs']['collectionId'] ?? 0 ) !== (int) $source->ID ) {
+				continue;
+			}
+			$has_view                                  = true;
+			$blocks[ $index ]['attrs']['collectionId'] = $target_id;
+			if ( isset( $block['attrs']['view'] ) && is_array( $block['attrs']['view'] ) ) {
+				$blocks[ $index ]['attrs']['view'] = $this->remap_field_keys( $block['attrs']['view'], $field_id_map );
+			}
+		}
+		if ( $has_view ) {
+			wp_update_post(
+				array(
+					'ID'           => $target_id,
+					'post_content' => wp_slash( serialize_blocks( $blocks ) ),
+				)
+			);
+		}
+	}
+
+	/**
+	 * Swaps every `field-<id>` key or value for the clone's. Fields that
+	 * weren't cloned keep their key; the editor drops properties a collection
+	 * doesn't have.
+	 *
+	 * @param array<mixed>      $value        Layout or view settings.
+	 * @param array<string,int> $field_id_map Clone of each source field id.
+	 * @return array<mixed>
+	 */
+	private function remap_field_keys( array $value, array $field_id_map ): array {
+		$remap  = static function ( mixed $item ) use ( $field_id_map ): mixed {
+			if ( ! is_string( $item ) || 1 !== preg_match( '/^field-(\d+)$/', $item, $matches ) || ! isset( $field_id_map[ $matches[1] ] ) ) {
+				return $item;
+			}
+			return 'field-' . $field_id_map[ $matches[1] ];
+		};
+		$result = array();
+		foreach ( $value as $key => $item ) {
+			$result[ $remap( $key ) ] = is_array( $item ) ? $this->remap_field_keys( $item, $field_id_map ) : $remap( $item );
+		}
+		return $result;
 	}
 
 	private function remap_rollup_references( array $field_id_map ): void {
@@ -318,7 +429,7 @@ final class DocumentDuplicator {
 			if ( 'multiselect' === $field_type ) {
 				foreach ( get_post_meta( (int) $source->ID, $key, false ) as $value ) {
 					if ( '' !== $value && null !== $value ) {
-						add_post_meta( $target_id, $key, $value );
+						add_post_meta( $target_id, $key, wp_slash( $value ) );
 					}
 				}
 				continue;
@@ -326,7 +437,7 @@ final class DocumentDuplicator {
 
 			$value = get_post_meta( (int) $source->ID, $key, true );
 			if ( '' !== $value && null !== $value ) {
-				update_post_meta( $target_id, $key, $value );
+				update_post_meta( $target_id, $key, wp_slash( $value ) );
 			}
 		}
 
@@ -354,7 +465,7 @@ final class DocumentDuplicator {
 	private function copy_icon( WP_Post $source, int $target_id ): void {
 		$icon = (string) get_post_meta( (int) $source->ID, 'cortext_document_icon', true );
 		if ( '' !== $icon ) {
-			update_post_meta( $target_id, 'cortext_document_icon', $icon );
+			update_post_meta( $target_id, 'cortext_document_icon', wp_slash( $icon ) );
 		}
 	}
 

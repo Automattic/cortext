@@ -38,7 +38,17 @@ jest.mock( '@wordpress/components', () => {
 			},
 			children
 		);
-	return { __esModule: true, Modal, TextControl, Button };
+	const Passthrough = ( { children } ) =>
+		ReactLib.createElement( 'div', null, children );
+	return {
+		__esModule: true,
+		Modal,
+		TextControl,
+		Button,
+		Flex: Passthrough,
+		__experimentalText: Passthrough,
+		__experimentalVStack: Passthrough,
+	};
 } );
 
 import TypeToConfirmDialog from '../../../src/components/TypeToConfirmDialog';

@@ -1,11 +1,16 @@
-import { Button, Dropdown, Notice, PanelBody } from '@wordpress/components';
+import { Button, Notice, PanelBody } from '@wordpress/components';
 import { __, _n, sprintf } from '@wordpress/i18n';
 
-import CollectionPicker from '../blocks/data-view/CollectionPicker';
+import { COLLECTION_ICON } from '../documents';
+import { traitLabel } from '../documents/traits';
 import useCollectionKindOf from '../hooks/useCollectionKindOf';
+import AddTraitControl from './AddTraitControl';
+import DocumentIcon from './DocumentIcon';
 
 // Inspector panel where a collection says it is a kind of another one:
-// Authors is a kind of People. Its documents then join that collection too.
+// Author is a kind of Person. Its documents then join that collection too.
+// The pick uses the same trait picker as "Add trait", named by its singular
+// name; the progress line names the collection the documents are joining.
 export default function KindOfPanel( { collectionId } ) {
 	const { collections, remaining, isResolving, isSaving, error, setKindOf } =
 		useCollectionKindOf( collectionId );
@@ -13,6 +18,9 @@ export default function KindOfPanel( { collectionId } ) {
 	// A collection the user can't read comes without its title.
 	const currentTitle =
 		current?.title ?? __( "A collection you can't open", 'cortext' );
+	const currentName = current?.title
+		? traitLabel( current.singular_name, current.title )
+		: currentTitle;
 	const isBusy = isResolving || isSaving;
 
 	return (
@@ -20,38 +28,51 @@ export default function KindOfPanel( { collectionId } ) {
 			<div className="cortext-document-inspector__tools">
 				<p className="cortext-document-inspector__help">
 					{ __(
-						'Documents in this collection also join the one you pick and get its properties. Clearing it later leaves them there.',
+						"Pick what this trait is a kind of: every Author is a Person, for example. Documents with this trait get that one too, with its properties, and can't drop it on their own. Clearing this later doesn't remove that trait from documents that already have it.",
 						'cortext'
 					) }
 				</p>
 				<div className="cortext-document-inspector__control-row">
-					<Dropdown
-						contentClassName="cortext-data-view-toolbar-popover"
-						popoverProps={ { placement: 'left-start' } }
-						renderToggle={ ( { isOpen, onToggle } ) => (
+					<AddTraitControl
+						currentIds={
+							new Set(
+								[ collectionId, current?.id ].filter( Boolean )
+							)
+						}
+						help={ __(
+							'Pick what this trait is a kind of.',
+							'cortext'
+						) }
+						isSaving={ isBusy }
+						onAdd={ ( record ) => setKindOf( [ record.id ] ) }
+						renderToggle={ ( {
+							ref,
+							isOpen,
+							onToggle,
+							disabled,
+						} ) => (
 							<Button
+								ref={ ref }
 								variant="secondary"
+								iconSize={ 18 }
+								icon={
+									current?.title ? (
+										<DocumentIcon
+											icon={
+												current.icon || COLLECTION_ICON
+											}
+										/>
+									) : undefined
+								}
 								onClick={ onToggle }
 								aria-expanded={ isOpen }
-								disabled={ isBusy }
+								disabled={ disabled }
 								__next40pxDefaultSize
 							>
 								{ current
-									? currentTitle
-									: __( 'Choose a collection', 'cortext' ) }
+									? currentName
+									: __( 'Choose a trait', 'cortext' ) }
 							</Button>
-						) }
-						renderContent={ ( { onClose } ) => (
-							<div className="cortext-data-view-toolbar-popover__content">
-								<CollectionPicker
-									selectedId={ current?.id }
-									excludeId={ collectionId }
-									onSelect={ ( id ) => {
-										setKindOf( [ id ] );
-										onClose();
-									} }
-								/>
-							</div>
 						) }
 					/>
 					{ current ? (

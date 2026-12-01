@@ -192,6 +192,21 @@ describe( 'useDocumentTraits', () => {
 		expect( result.current.isInitialLoad ).toBe( false );
 	} );
 
+	it( 'shares one request between two readers of the same document', async () => {
+		apiFetch.mockResolvedValueOnce( {
+			collections: [ { id: 1, title: 'Projects' } ],
+		} );
+
+		const first = renderHook( () => useDocumentTraits( 42 ) );
+		const second = renderHook( () => useDocumentTraits( 42 ) );
+
+		await waitFor( () =>
+			expect( second.result.current.collections ).toHaveLength( 1 )
+		);
+		expect( first.result.current.collections ).toHaveLength( 1 );
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+	} );
+
 	it( 'exposes an unknown state on a failed request', async () => {
 		apiFetch.mockRejectedValue( new Error( 'nope' ) );
 

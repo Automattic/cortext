@@ -21,6 +21,7 @@ use Cortext\Documents;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\FieldValues\DateTimeValue;
 use Cortext\FieldValues\FieldValueIndex;
+use Cortext\FieldValues\TextValue;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Relations;
 use Cortext\Rest\DocumentsPostsController;
@@ -33,6 +34,13 @@ use WP_REST_Request;
 final class Document {
 
 	public const POST_TYPE = 'crtxt_document';
+
+	/**
+	 * Meta key for what one document of a collection is called ("Author" for
+	 * a collection titled "Authors"). Empty means the collection's title is
+	 * used.
+	 */
+	public const SINGULAR_NAME_META = 'cortext_singular_name';
 
 	/**
 	 * Relation updates prepared in `rest_pre_insert_crtxt_document` and
@@ -198,11 +206,12 @@ final class Document {
 	}
 
 	/**
-	 * Registers the schema meta keys a `crtxt_document` collection can carry:
+	 * Registers the meta keys a `crtxt_document` collection can carry:
 	 * `cortext_fields` (schema definition), `cortext_detail_layout`
-	 * (row-detail layout settings) and `cortext_kind_of` (the collections it is
+	 * (row-detail layout settings), `cortext_kind_of` (the collections it is
 	 * a kind of, kept out of REST so the link only changes where it is
-	 * validated).
+	 * validated) and `cortext_singular_name` (what one of its documents is
+	 * called).
 	 */
 	public function register_collection_meta(): void {
 		register_post_meta(
@@ -266,6 +275,17 @@ final class Document {
 				},
 			)
 		);
+
+		register_post_meta(
+			self::POST_TYPE,
+			self::SINGULAR_NAME_META,
+			array(
+				'type'              => 'string',
+				'single'            => true,
+				'show_in_rest'      => true,
+				'sanitize_callback' => 'sanitize_text_field',
+			)
+		);
 	}
 
 	/**
@@ -307,14 +327,7 @@ final class Document {
 	}
 
 	private static function is_detail_layout_field_id( string $field ): bool {
-		if ( 1 === preg_match( '/^field-[1-9][0-9]*$/', $field ) ) {
-			return true;
-		}
-		return in_array(
-			$field,
-			array( 'created_at', 'created_by', 'modified_at', 'modified_by' ),
-			true
-		);
+		return 1 === preg_match( '/^field-[1-9][0-9]*$/', $field );
 	}
 
 	/**
@@ -336,7 +349,7 @@ final class Document {
 		wp_update_post(
 			array(
 				'ID'           => $document_id,
-				'post_content' => $post->post_content . self::build_data_view_block_markup( $document_id ),
+				'post_content' => wp_slash( $post->post_content . self::build_data_view_block_markup( $document_id ) ),
 			)
 		);
 	}
@@ -480,6 +493,32 @@ final class Document {
 	}
 
 	/**
+	 * Returns why a document can't become a collection, or null when it can.
+	 * Only a page in the tree with no traits can: a collection has no traits
+	 * of its own, and a document outside the tree would have no place in the
+	 * sidebar.
+	 *
+	 * @param int $document_id Document post id.
+	 */
+	public static function collection_conversion_error( int $document_id ): ?WP_Error {
+		if (
+			self::is_collection( $document_id )
+			|| (
+				DocumentPlacement::is_in_tree( $document_id )
+				&& array() === ( new Documents() )->membership_ids( $document_id )
+			)
+		) {
+			return null;
+		}
+
+		return new WP_Error(
+			'cortext_collection_unsupported',
+			__( 'Couldn\'t make this a collection: only a page in the sidebar with no traits can become one.', 'cortext' ),
+			array( 'status' => 400 )
+		);
+	}
+
+	/**
 	 * Returns the field ids (`crtxt_field` post ids) that make up a
 	 * collection's schema. Empty array for non-collection documents.
 	 *
@@ -559,6 +598,22 @@ final class Document {
 			);
 		}
 
+		// `cortext_collection` and a non-empty `cortext_fields` both make the
+		// document a collection.
+		$meta = $request->get_param( 'meta' );
+		if (
+			$post_id > 0
+			&& (
+				$request->get_param( 'cortext_collection' )
+				|| ( is_array( $meta ) && ! empty( $meta['cortext_fields'] ) )
+			)
+		) {
+			$conversion_error = self::collection_conversion_error( $post_id );
+			if ( $conversion_error instanceof WP_Error ) {
+				return $conversion_error;
+			}
+		}
+
 		if ( ! $request->has_param( 'cortext_trait' ) ) {
 			return $prepared_post;
 		}
@@ -595,12 +650,15 @@ final class Document {
 			);
 		}
 
-		if ( ! current_user_can( 'edit_post', $collection_id ) ) {
-			return new WP_Error(
-				'cortext_membership_collection_forbidden',
-				__( 'You are not allowed to create a row in this collection.', 'cortext' ),
-				array( 'status' => rest_authorization_required_code() )
-			);
+		// The row also joins every collection this one is a kind of.
+		foreach ( TraitHierarchy::closure( array( $collection_id ) ) as $joined_id ) {
+			if ( ! current_user_can( 'edit_post', $joined_id ) ) {
+				return new WP_Error(
+					'cortext_membership_collection_forbidden',
+					__( 'You are not allowed to create a row in this collection.', 'cortext' ),
+					array( 'status' => rest_authorization_required_code() )
+				);
+			}
 		}
 
 		return $prepared_post;
@@ -649,9 +707,9 @@ final class Document {
 				'show_in_rest' => 'formula' !== $type,
 			);
 			if ( 'datetime' === $type ) {
-				$config['sanitize_callback'] = static fn( mixed $value ): string => DateTimeValue::normalize( (string) $value ) ?? sanitize_text_field( (string) $value );
+				$config['sanitize_callback'] = static fn( mixed $value ): string => DateTimeValue::normalize( (string) $value ) ?? TextValue::normalize( $value );
 			} elseif ( 'string' === $wp_meta ) {
-				$config['sanitize_callback'] = 'sanitize_text_field';
+				$config['sanitize_callback'] = array( TextValue::class, 'normalize' );
 			}
 			register_post_meta( self::POST_TYPE, 'field-' . (int) $field_id, $config );
 		}
@@ -1011,7 +1069,17 @@ final class Document {
 			// by id. An empty `post__in` in WP_Query matches everything, so
 			// stand in `array( 0 )` when there are no collections to force an
 			// empty result.
-			$ids              = TraitTaxonomy::all_trait_ids();
+			$ids = TraitTaxonomy::all_trait_ids();
+			// A search over collections looks at the title and the singular
+			// name. WP's search can't read meta, and by default it also reads
+			// the content, where every collection keeps the same block markup.
+			// So the match happens here, over the collection ids, and the
+			// search leaves the query.
+			$search = trim( (string) ( $args['s'] ?? '' ) );
+			if ( '' !== $search ) {
+				$ids = self::collections_matching_search( $ids, $search );
+				unset( $args['s'], $args['search_columns'] );
+			}
 			$args['post__in'] = array() === $ids ? array( 0 ) : $ids;
 		}
 		// `cortext_in_tree` only excludes rows. Screens that list pages on
@@ -1039,6 +1107,54 @@ final class Document {
 			unset( $args['order'] );
 		}
 		return $args;
+	}
+
+	/**
+	 * Keeps the collections whose title or singular name holds every word of
+	 * the search. Case and accents are ignored, as the database collation does
+	 * for a search on the title.
+	 *
+	 * @param int[]  $ids    Collection ids.
+	 * @param string $search Search text.
+	 * @return int[]
+	 */
+	private static function collections_matching_search( array $ids, string $search ): array {
+		$words = preg_split( '/\s+/', self::fold_for_search( $search ), -1, PREG_SPLIT_NO_EMPTY );
+		_prime_post_caches( $ids, false, true );
+
+		return array_values(
+			array_filter(
+				$ids,
+				static function ( int $id ) use ( $words ): bool {
+					$collection = get_post( $id );
+					if ( ! $collection instanceof WP_Post ) {
+						return false;
+					}
+					$names = self::fold_for_search(
+						$collection->post_title . ' ' . get_post_meta( $id, self::SINGULAR_NAME_META, true )
+					);
+					foreach ( $words as $word ) {
+						if ( ! str_contains( $names, $word ) ) {
+							return false;
+						}
+					}
+					return true;
+				}
+			)
+		);
+	}
+
+	/**
+	 * Lowercases text and strips its accents so two spellings of a word compare
+	 * equal. Without mbstring, which WordPress doesn't require, only ASCII
+	 * letters are lowercased; `remove_accents()` has already turned most Latin
+	 * letters into ASCII by then.
+	 *
+	 * @param string $text Text to fold.
+	 */
+	private static function fold_for_search( string $text ): string {
+		$text = remove_accents( $text );
+		return function_exists( 'mb_strtolower' ) ? mb_strtolower( $text ) : strtolower( $text );
 	}
 
 	/**

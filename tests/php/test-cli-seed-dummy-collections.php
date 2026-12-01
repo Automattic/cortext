@@ -16,7 +16,9 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
+use ReflectionClassConstant;
 use ReflectionMethod;
 use WorDBless\BaseTestCase;
 
@@ -452,6 +454,42 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertFalse( has_block( 'cortext/document-icon', (string) get_post_field( 'post_content', $collection_id ) ) );
 	}
 
+	public function test_seed_collection_writes_its_singular_name(): void {
+		$collection_id = $this->seed_fixture_collection( 'people', array(), array() );
+
+		$this->assertSame( 'Person', get_post_meta( $collection_id, Document::SINGULAR_NAME_META, true ) );
+	}
+
+	public function test_seed_collection_keeps_a_singular_name_someone_changed(): void {
+		$collection_id = $this->seed_fixture_collection( 'people', array(), array() );
+		update_post_meta( $collection_id, Document::SINGULAR_NAME_META, 'Teammate' );
+
+		$this->seed_fixture_collection_again( 'people' );
+
+		$this->assertSame( 'Teammate', get_post_meta( $collection_id, Document::SINGULAR_NAME_META, true ) );
+	}
+
+	public function test_seed_collection_leaves_out_a_singular_name_someone_removed(): void {
+		$collection_id = $this->seed_fixture_collection( 'people', array(), array() );
+		update_post_meta( $collection_id, Document::SINGULAR_NAME_META, '' );
+
+		$this->seed_fixture_collection_again( 'people' );
+
+		$this->assertSame( '', get_post_meta( $collection_id, Document::SINGULAR_NAME_META, true ) );
+	}
+
+	public function test_every_sample_collection_has_a_singular_name(): void {
+		$names = ( new ReflectionClassConstant( SeedDummyCollections::class, 'SINGULAR_NAMES' ) )->getValue();
+		$slugs = array();
+		foreach ( array( 'literature_collections', 'music_collections', 'work_collections' ) as $method ) {
+			foreach ( $this->invoke_seeder_method( $method ) as $spec ) {
+				$slugs[] = $spec['slug'];
+			}
+		}
+
+		$this->assertEqualsCanonicalizing( $slugs, array_keys( $names ) );
+	}
+
 	public function test_seed_shared_traits_leaves_an_archived_collection_alone(): void {
 		$collection_ids = $this->seed_musicians_and_authors();
 		$this->archive_cascade->archive( $collection_ids['authors'] );
@@ -537,6 +575,89 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		}
 	}
 
+	public function test_seed_kind_of_links_brings_bugs_into_tasks(): void {
+		$collection_ids = $this->seed_tasks_and_bugs();
+
+		$this->invoke_seeder_method( 'seed_kind_of_links', $collection_ids );
+
+		$bug = $this->invoke_seeder_method( 'entry_id_by_title', 'bugs', 'Sidebar overlap' );
+
+		$this->assertSame( array( $collection_ids['tasks'] ), TraitHierarchy::parents( $collection_ids['bugs'] ) );
+		$this->assertEqualsCanonicalizing(
+			array_values( $collection_ids ),
+			( new Documents() )->membership_ids( $bug )
+		);
+		$this->assertSame(
+			array( $collection_ids['bugs'] ),
+			TraitHierarchy::implied_by( $collection_ids['tasks'], ( new Documents() )->membership_ids( $bug ) )
+		);
+	}
+
+	public function test_seed_kind_of_links_twice_keeps_one_link(): void {
+		$collection_ids = $this->seed_tasks_and_bugs();
+
+		$this->invoke_seeder_method( 'seed_kind_of_links', $collection_ids );
+		$this->invoke_seeder_method( 'seed_kind_of_links', $collection_ids );
+
+		$this->assertSame(
+			array( $collection_ids['tasks'] ),
+			array_map( 'intval', get_post_meta( $collection_ids['bugs'], TraitHierarchy::META_KEY, false ) )
+		);
+	}
+
+	public function test_seed_kind_of_links_keeps_a_link_someone_changed(): void {
+		$collection_ids = $this->seed_tasks_and_bugs();
+		$other_id       = $this->seed_fixture_collection( 'other', array(), array() );
+		TraitHierarchy::set_parents( $collection_ids['bugs'], array( $other_id ) );
+
+		$this->invoke_seeder_method( 'seed_kind_of_links', $collection_ids );
+
+		$bug = $this->invoke_seeder_method( 'entry_id_by_title', 'bugs', 'Sidebar overlap' );
+
+		$this->assertSame( array( $other_id ), TraitHierarchy::parents( $collection_ids['bugs'] ) );
+		$this->assertEqualsCanonicalizing(
+			array( $collection_ids['bugs'], $other_id ),
+			( new Documents() )->membership_ids( $bug )
+		);
+	}
+
+	public function test_seed_kind_of_links_leaves_out_an_archived_collection(): void {
+		$collection_ids = $this->seed_tasks_and_bugs();
+		$this->archive_cascade->archive( $collection_ids['tasks'] );
+
+		$this->invoke_seeder_method( 'seed_kind_of_links', $collection_ids );
+
+		$bug = $this->invoke_seeder_method( 'entry_id_by_title', 'bugs', 'Sidebar overlap' );
+
+		$this->assertSame( array(), TraitHierarchy::parents( $collection_ids['bugs'] ) );
+		$this->assertSame( array( $collection_ids['bugs'] ), ( new Documents() )->membership_ids( $bug ) );
+	}
+
+	public function test_seed_kind_of_links_leaves_out_a_link_that_would_loop(): void {
+		$collection_ids = $this->seed_tasks_and_bugs();
+		TraitHierarchy::set_parents( $collection_ids['tasks'], array( $collection_ids['bugs'] ) );
+
+		$this->invoke_seeder_method( 'seed_kind_of_links', $collection_ids );
+
+		$bug = $this->invoke_seeder_method( 'entry_id_by_title', 'bugs', 'Sidebar overlap' );
+
+		$this->assertSame( array(), TraitHierarchy::parents( $collection_ids['bugs'] ) );
+		$this->assertSame( array( $collection_ids['bugs'] ), ( new Documents() )->membership_ids( $bug ) );
+	}
+
+	/**
+	 * Seeds an empty Tasks collection and a Bugs collection holding one row
+	 * that is not a task yet.
+	 *
+	 * @return array<string,int> Collection IDs keyed by seed slug.
+	 */
+	private function seed_tasks_and_bugs(): array {
+		return array(
+			'tasks' => $this->seed_fixture_collection( 'tasks', array(), array() ),
+			'bugs'  => $this->seed_fixture_collection( 'bugs', array(), array( 'Sidebar overlap' ) ),
+		);
+	}
+
 	/**
 	 * Seeds a Musicians collection holding Prince and an empty Authors
 	 * collection, the two ends of one shared row.
@@ -590,6 +711,23 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		);
 
 		return $collection_id;
+	}
+
+	/**
+	 * Runs the seeder over a fixture collection that already exists.
+	 *
+	 * @param string $slug Seed slug of the collection.
+	 */
+	private function seed_fixture_collection_again( string $slug ): void {
+		$this->invoke_seeder_method(
+			'seed_collection',
+			array(
+				'slug'    => $slug,
+				'title'   => $slug,
+				'fields'  => array(),
+				'entries' => array(),
+			)
+		);
 	}
 
 	private function invoke_seeder_method( string $name, ...$arguments ) {

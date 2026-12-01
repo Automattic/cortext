@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\PostType\Document;
 use Cortext\Relations;
+use Cortext\Rest\RowsSystemFields;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Post;
 
@@ -343,6 +344,15 @@ final class FieldValueReadQuery {
 			return true;
 		}
 
+		if ( RowsSystemFields::is_system_field( $field_key ) ) {
+			$where = RowsSystemFields::where( $field_key, $operator, $filter['value'] ?? null, 'p' );
+			if ( is_wp_error( $where ) ) {
+				return false;
+			}
+			$plan['where'][] = $where;
+			return true;
+		}
+
 		if ( ! str_starts_with( $field_key, 'field-' ) ) {
 			return false;
 		}
@@ -610,6 +620,10 @@ final class FieldValueReadQuery {
 		}
 		if ( 'modified_at' === $field_key ) {
 			$plan['orderby'] = "p.post_modified {$direction}, p.ID ASC";
+			return true;
+		}
+		if ( RowsSystemFields::is_person_field( $field_key ) ) {
+			$plan['orderby'] = RowsSystemFields::person_orderby( $field_key, $direction, 'p' );
 			return true;
 		}
 

@@ -13,6 +13,7 @@ use Cortext\Documents;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Rest\FieldsController;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -197,6 +198,192 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertArrayNotHasKey( 'color', $options[1] );
 	}
 
+	public function test_create_keeps_accents_and_emoji_in_option_names(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Accents', 'accents-c' );
+
+		$response = $this->create_field(
+			$collection_id,
+			array(
+				'title'   => 'Mood',
+				'type'    => 'select',
+				'options' => array(
+					array(
+						'value' => 'Café',
+						'label' => 'Café',
+					),
+					array(
+						'value' => 'Diseño 🔥',
+						'label' => 'Diseño 🔥',
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 201, $response->get_status() );
+		$field_id = (int) $response->get_data()['id'];
+
+		$this->assertSame(
+			array( 'Café', 'Diseño 🔥' ),
+			array_column( json_decode( get_post_meta( $field_id, 'options', true ), true ), 'label' )
+		);
+	}
+
+	public function test_update_options_keeps_quotes_symbols_and_backslashes(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Symbols', 'symbols-u' );
+		$field_id      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'   => 'Size',
+				'type'    => 'select',
+				'options' => array(
+					array(
+						'value' => 'small',
+						'label' => 'Small',
+					),
+				),
+			)
+		)->get_data()['id'];
+
+		$names    = array( '5" disk', '<10', 'a\\b', '50%20 off', '<b>bold</b>', 'Café' );
+		$options  = array_map(
+			static fn( string $name ): array => array(
+				'value' => $name,
+				'label' => $name,
+			),
+			$names
+		);
+		$response = $this->update_options( $field_id, array( 'options' => $options ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( $options, $response->get_data()['options'] );
+		$this->assertSame( $options, json_decode( get_post_meta( $field_id, 'options', true ), true ) );
+	}
+
+	public function test_option_names_drop_control_characters_and_surrounding_spaces(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Control', 'control-u' );
+		$field_id      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'   => 'Tag',
+				'type'    => 'select',
+				'options' => array(
+					array(
+						'value' => "  two\nlines\t ",
+						'label' => "tab\there\0",
+					),
+				),
+			)
+		)->get_data()['id'];
+
+		$this->assertSame(
+			array(
+				array(
+					'value' => 'two lines',
+					'label' => 'tab here',
+				),
+			),
+			json_decode( get_post_meta( $field_id, 'options', true ), true )
+		);
+	}
+
+	public function test_select_default_keeps_accents_and_quotes(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Accent defaults', 'accdef-u' );
+		$field_id      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'   => 'Size',
+				'type'    => 'select',
+				'options' => array(
+					array(
+						'value' => 'small',
+						'label' => 'Small',
+					),
+				),
+			)
+		)->get_data()['id'];
+		update_post_meta( $field_id, 'default_value', '{"mode":"value","value":"small"}' );
+
+		$response = $this->update_options(
+			$field_id,
+			array(
+				'options'    => array(
+					array(
+						'value' => '5" Café',
+						'label' => '5" Café',
+					),
+				),
+				'migrations' => array(
+					array(
+						'from'   => 'small',
+						'action' => 'replace',
+						'to'     => '5" Café',
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame(
+			array(
+				'mode'  => 'value',
+				'value' => '5" Café',
+			),
+			json_decode( get_post_meta( $field_id, 'default_value', true ), true )
+		);
+	}
+
+	public function test_rollup_snapshot_keeps_option_names_with_quotes(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$source_collection_id = $this->create_collection_with_slug( 'Projects', 'projects-quotes' );
+		$target_collection_id = $this->create_collection_with_slug( 'Invoices', 'invoices-quotes' );
+
+		$relation_id = (int) $this->create_field(
+			$source_collection_id,
+			array(
+				'title'                 => 'Invoices',
+				'type'                  => 'relation',
+				'related_collection_id' => $target_collection_id,
+			)
+		)->get_data()['id'];
+		$size_id     = (int) $this->create_field(
+			$target_collection_id,
+			array(
+				'title'   => 'Size',
+				'type'    => 'select',
+				'options' => array(
+					array(
+						'value' => 'small',
+						'label' => 'Small',
+					),
+				),
+			)
+		)->get_data()['id'];
+		$rollup_id   = (int) $this->create_field(
+			$source_collection_id,
+			array(
+				'title'                    => 'Sizes',
+				'type'                     => 'rollup',
+				'rollup_relation_field_id' => $relation_id,
+				'rollup_target_field_id'   => $size_id,
+				'rollup_aggregator'        => 'show_original',
+			)
+		)->get_data()['id'];
+
+		$options = array(
+			array(
+				'value' => '5" disk',
+				'label' => '5" disk',
+			),
+		);
+		$this->assertSame( 200, $this->update_options( $size_id, array( 'options' => $options ) )->get_status() );
+
+		$this->assertSame( $options, json_decode( get_post_meta( $rollup_id, 'rollup_target_options', true ), true ) );
+	}
+
 	public function test_create_rejects_invalid_type(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$collection_id = $this->create_collection_with_slug( 'Items', 'items' );
@@ -269,6 +456,78 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 			array( (string) $field_id ),
 			array_map( 'strval', get_post_meta( $document_id, 'cortext_fields', false ) )
 		);
+	}
+
+	/**
+	 * A row lives outside the tree and a page with traits already belongs to
+	 * a collection: neither can become one.
+	 *
+	 * @dataProvider document_that_cannot_become_a_collection
+	 *
+	 * @param bool $in_tree Whether the document lives in the page tree.
+	 */
+	public function test_create_refuses_a_document_with_traits( bool $in_tree ): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$authors     = $this->create_collection_with_slug( 'Authors', 'authors' );
+		$document_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Ursula',
+			)
+		);
+		( new Documents() )->set_memberships( $document_id, array( $authors ) );
+		if ( ! $in_tree ) {
+			DocumentPlacement::place_outside_tree( $document_id );
+		}
+
+		$response = $this->create_field(
+			$document_id,
+			array(
+				'title' => 'Status',
+				'type'  => 'text',
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_collection_unsupported', $response->get_data()['code'] );
+		$this->assertFalse( Document::is_collection( $document_id ) );
+		$this->assertSame( array(), get_post_meta( $document_id, 'cortext_fields', false ) );
+	}
+
+	/**
+	 * Documents with traits, in and out of the tree.
+	 *
+	 * @return array<string,array{bool}>
+	 */
+	public static function document_that_cannot_become_a_collection(): array {
+		return array(
+			'row'              => array( false ),
+			'page with traits' => array( true ),
+		);
+	}
+
+	public function test_create_refuses_a_document_outside_the_tree_without_traits(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$document_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Loose',
+			)
+		);
+		DocumentPlacement::place_outside_tree( $document_id );
+
+		$response = $this->create_field(
+			$document_id,
+			array(
+				'title' => 'Status',
+				'type'  => 'text',
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertFalse( Document::is_collection( $document_id ) );
 	}
 
 	public function test_create_field_rejects_when_target_is_not_a_document(): void {
@@ -1664,6 +1923,50 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( 'checkbox', get_post_meta( $formula_id, 'formula_result_type', true ) );
 	}
 
+	public function test_formula_keeps_accents_quotes_and_backslashes_in_text_literals(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Literals', 'fliterals' );
+
+		$done_id = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title' => 'Done',
+				'type'  => 'checkbox',
+			)
+		)->get_data()['id'];
+
+		$row_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'publish',
+				'post_title'  => 'Task A',
+			)
+		);
+		wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY, false );
+		update_post_meta( $row_id, "field-{$done_id}", '1' );
+
+		$response = $this->create_field(
+			$collection_id,
+			array(
+				'title'      => 'Answer',
+				'type'       => 'formula',
+				'expression' => 'if(prop("Done"), "Sí", "No")',
+			)
+		);
+
+		$this->assertSame( 201, $response->get_status() );
+		$formula_id = (int) $response->get_data()['id'];
+		$this->assertSame( 'Sí', get_post_meta( $row_id, "field-{$formula_id}", true ) );
+
+		$expression = 'if(prop("Done"), "say \"hi\" a\\\\b", "No")';
+		$response   = $this->update_formula( $formula_id, array( 'expression' => $expression ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( $expression, get_post_meta( $formula_id, 'expression', true ) );
+		$this->assertIsArray( json_decode( get_post_meta( $formula_id, 'formula_ast', true ), true ) );
+		$this->assertSame( 'say "hi" a\\b', get_post_meta( $row_id, "field-{$formula_id}", true ) );
+	}
+
 	public function test_formula_update_recompiles_dependent_formulas(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$collection_id = $this->create_collection_with_slug( 'Dependents', 'fdeps' );
@@ -2769,6 +3072,46 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( array( 'Open', 'In Progress', 'Done' ), $rendered );
 	}
 
+	public function test_convert_text_to_select_keeps_options_and_cells_for_typed_text(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$values                   = array( 'Temp < 5', 'https://x.com/a%20b', 'a  b' );
+		[ , $field_id, $row_ids ] = $this->fixture_text_field_with_rows( 'select-typed', $values );
+		update_post_meta(
+			$field_id,
+			'options',
+			wp_slash(
+				(string) wp_json_encode(
+					array(
+						array(
+							'value' => 'Keep',
+							'label' => 'Keep',
+						),
+					)
+				)
+			)
+		);
+
+		// Mirror the commit path: existing options plus one per new token.
+		$merged = json_decode( (string) get_post_meta( $field_id, 'options', true ), true );
+		foreach ( $this->collect_option_tokens( $field_id, 'select', $row_ids ) as $value ) {
+			$merged[] = array(
+				'value' => $value,
+				'label' => $value,
+			);
+		}
+		update_post_meta( $field_id, 'options', wp_slash( (string) wp_json_encode( $merged ) ) );
+		update_post_meta( $field_id, 'type', 'select' );
+
+		$saved = json_decode( (string) get_post_meta( $field_id, 'options', true ), true );
+		$this->assertSame( array_merge( array( 'Keep' ), $values ), array_column( (array) $saved, 'value' ) );
+
+		$rendered = array();
+		foreach ( $row_ids as $row_id ) {
+			$rendered[] = $this->invoke_format_typed_value( $row_id, $field_id, 'select', false );
+		}
+		$this->assertSame( $values, $rendered );
+	}
+
 	private function invoke_format_typed_value(
 		int $row_id,
 		int $field_id,
@@ -2933,6 +3276,19 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( array( 'https://example.com', '', '' ), $rendered );
 	}
 
+	public function test_format_typed_value_shows_local_and_port_urls(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$urls                     = array( 'http://localhost:3000/docs', 'https://example.com:8443/x', 'http://192.168.1.20/wiki' );
+		[ , $field_id, $row_ids ] = $this->fixture_text_field_with_rows( 'url-local', $urls );
+		update_post_meta( $field_id, 'type', 'url' );
+
+		$rendered = array();
+		foreach ( $row_ids as $row_id ) {
+			$rendered[] = $this->invoke_format_typed_value( $row_id, $field_id, 'url', false );
+		}
+		$this->assertSame( $urls, $rendered );
+	}
+
 	public function test_convert_round_trip_preserves_stored_text(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		[ , $field_id, $row_ids ] = $this->fixture_text_field_with_rows(
@@ -2967,6 +3323,60 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 	 * @param int      $row_id   ID of the archived row.
 	 * @param callable $callback Assertions to run while the query shim is active.
 	 */
+	public function test_update_options_migrates_rows_to_a_value_with_a_backslash(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Backslash options', 'backslash-options' );
+		$field_id      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'   => 'Path',
+				'type'    => 'select',
+				'options' => array(
+					array(
+						'value' => 'parked',
+						'label' => 'Parked',
+					),
+				),
+			)
+		)->get_data()['id'];
+		$row_id        = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => Documents::STATUS_ARCHIVED,
+				'post_title'  => 'Archived row',
+				'meta_input'  => array( "field-{$field_id}" => 'parked' ),
+			)
+		);
+
+		$this->with_archived_row_query(
+			$row_id,
+			function () use ( $field_id ): void {
+				$response = $this->update_options(
+					$field_id,
+					array(
+						'options'    => array(
+							array(
+								'value' => 'C:\\docs',
+								'label' => 'C:\\docs',
+							),
+						),
+						'migrations' => array(
+							array(
+								'from'   => 'parked',
+								'action' => 'replace',
+								'to'     => 'C:\\docs',
+							),
+						),
+					)
+				);
+
+				$this->assertSame( 200, $response->get_status() );
+			}
+		);
+
+		$this->assertSame( 'C:\\docs', get_post_meta( $row_id, "field-{$field_id}", true ) );
+	}
+
 	private function with_archived_row_query( int $row_id, callable $callback ): void {
 		$filter = static function ( $posts, \WP_Query $query ) use ( $row_id ) {
 			$vars     = $query->query_vars;

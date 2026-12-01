@@ -149,7 +149,7 @@ final class Test_Post_Type_Field extends BaseTestCase {
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( "Use plain text.\nSecond line.", $data['meta']['description'] );
 		$this->assertSame(
-			'{"mode":"value","value":"Draft"}',
+			'{"mode":"value","value":"<b>Draft<\\/b>"}',
 			$data['meta']['default_value']
 		);
 	}

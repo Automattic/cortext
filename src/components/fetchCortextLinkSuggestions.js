@@ -17,7 +17,8 @@ import { computeDocumentUri } from '../router/useResolveEntity';
 // Same signature as `__experimentalFetchLinkSuggestions`. We ignore `type` and
 // `subtype` from `searchOptions` because the answer is always documents, and
 // link to each document's permalink. `collectionsOnly` narrows the answer to
-// collections whose title matches, for the `#` trait completer.
+// collections whose title or singular name matches, for the `#` trait
+// completer.
 export async function fetchCortextLinkSuggestions(
 	search,
 	searchOptions = {}
@@ -36,12 +37,7 @@ export async function fetchCortextLinkSuggestions(
 			status: [ 'draft', 'private', 'publish' ],
 			_fields:
 				'id,link,slug,title,meta,cortext_defines_trait,cortext_in_tree',
-			...( collectionsOnly
-				? {
-						cortext_collections: 1,
-						search_columns: [ 'post_title' ],
-				  }
-				: {} ),
+			...( collectionsOnly ? { cortext_collections: 1 } : {} ),
 		} ),
 	} ).catch( () => [] ); // Fail by returning no suggestions, like core.
 
@@ -54,6 +50,7 @@ export async function fetchCortextLinkSuggestions(
 			cortext_defines_trait: record.cortext_defines_trait,
 			cortext_in_tree: record.cortext_in_tree,
 			title: record.title?.raw || __( '(untitled)', 'cortext' ),
+			singular_name: record.meta?.cortext_singular_name ?? '',
 			type: DOCUMENT_POST_TYPE,
 			kind: 'post-type',
 		} ) )

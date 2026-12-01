@@ -5,28 +5,9 @@ import { notifyDocumentLocatorChanged } from '../hooks/documentLocatorInvalidati
 import { notifyDocumentTraitsChanged } from '../hooks/documentTraitsInvalidation';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
 
-/**
- * Replaces a document's traits through `PUT /cortext/v1/documents/<id>/traits`
- * and tells the rest of the app.
- *
- * The PUT replaces the whole set, so `collectionIds` must carry every current
- * membership, including the ones the user cannot see or that are retired.
- *
- * @param {number}   documentId           Document whose traits change.
- * @param {number[]} collectionIds        The complete new set.
- * @param {Function} invalidateResolution core-data's `invalidateResolution`.
- * @return {Promise<Object>} The endpoint response.
- */
-export async function writeDocumentTraits(
-	documentId,
-	collectionIds,
-	invalidateResolution
-) {
-	const response = await apiFetch( {
-		path: `/cortext/v1/documents/${ documentId }/traits`,
-		method: 'PUT',
-		data: { collection_ids: collectionIds },
-	} );
+// Tells everything showing a document's traits what they are now, from an
+// endpoint answer that lists them.
+function announceTraits( documentId, response, invalidateResolution ) {
 	const collections = Array.isArray( response?.collections )
 		? response.collections
 		: null;
@@ -49,31 +30,107 @@ export async function writeDocumentTraits(
 		DOCUMENT_POST_TYPE,
 		documentId,
 	] );
-	return response;
+}
+
+// Trait changes for one document run one after the other, so an add and its
+// quick Undo reach the server in the order they were made.
+const pendingWrites = new Map();
+
+/**
+ * Adds and takes off traits through `PATCH /cortext/v1/documents/<id>/traits`
+ * and tells the rest of the app. The server applies the change to the traits
+ * the document has when it runs, so a trait changed in another tab or by
+ * someone else since this view loaded stays as it is.
+ *
+ * @param {number}   documentId           Document whose traits change.
+ * @param {Object}   change               What changes.
+ * @param {number[]} change.add           Collections to join.
+ * @param {number[]} change.remove        Collections to leave.
+ * @param {Function} invalidateResolution core-data's `invalidateResolution`.
+ * @return {Promise<Object>} The endpoint response: `collections`, and the
+ *                           `added` and `removed` ids, Kind of included.
+ */
+export function changeDocumentTraits(
+	documentId,
+	{ add = [], remove = [] },
+	invalidateResolution
+) {
+	const previous = pendingWrites.get( documentId ) ?? Promise.resolve();
+	const write = previous
+		.catch( () => {} )
+		.then( async () => {
+			const response = await apiFetch( {
+				path: `/cortext/v1/documents/${ documentId }/traits`,
+				method: 'PATCH',
+				data: { add, remove },
+			} );
+			announceTraits( documentId, response, invalidateResolution );
+			return response;
+		} );
+	pendingWrites.set( documentId, write );
+	const forget = () => {
+		if ( pendingWrites.get( documentId ) === write ) {
+			pendingWrites.delete( documentId );
+		}
+	};
+	write.then( forget, forget );
+	return write;
 }
 
 /**
- * Takes one trait off a document, keeping every other membership as the
- * server has it now, so changes made since the trait was added survive.
+ * Undoes a trait change from its response: what it added comes off and what
+ * it removed comes back, traits a Kind of link brought along included. Traits
+ * changed elsewhere since stay as they are.
+ *
+ * @param {number}   documentId           Document whose traits changed.
+ * @param {Object}   response             What `changeDocumentTraits` answered.
+ * @param {Function} invalidateResolution core-data's `invalidateResolution`.
+ * @return {Promise<Object>} The endpoint response.
+ */
+export function undoTraitChange( documentId, response, invalidateResolution ) {
+	return changeDocumentTraits(
+		documentId,
+		{ add: response?.removed ?? [], remove: response?.added ?? [] },
+		invalidateResolution
+	);
+}
+
+/**
+ * Takes one trait off a document.
  *
  * @param {number}   documentId           Document whose trait goes.
  * @param {number}   collectionId         Collection to leave.
  * @param {Function} invalidateResolution core-data's `invalidateResolution`.
  * @return {Promise<Object>} The endpoint response.
  */
-export async function removeDocumentTrait(
+export function removeDocumentTrait(
 	documentId,
 	collectionId,
 	invalidateResolution
 ) {
-	const current = await apiFetch( {
-		path: `/cortext/v1/documents/${ documentId }/traits`,
-	} );
-	return writeDocumentTraits(
+	return changeDocumentTraits(
 		documentId,
-		( current?.collections ?? [] )
-			.map( ( collection ) => collection.id )
-			.filter( ( id ) => id !== collectionId ),
+		{ remove: [ collectionId ] },
+		invalidateResolution
+	);
+}
+
+/**
+ * Adds one trait to a document, and the ones it is a kind of.
+ *
+ * @param {number}   documentId           Document that gets the trait.
+ * @param {number}   collectionId         Collection to join.
+ * @param {Function} invalidateResolution core-data's `invalidateResolution`.
+ * @return {Promise<Object>} The endpoint response.
+ */
+export function addDocumentTrait(
+	documentId,
+	collectionId,
+	invalidateResolution
+) {
+	return changeDocumentTraits(
+		documentId,
+		{ add: [ collectionId ] },
 		invalidateResolution
 	);
 }

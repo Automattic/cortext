@@ -9,18 +9,22 @@ import { fireEvent, render, screen } from '@testing-library/react';
 let mockAllCollections;
 let mockCollectionQuery;
 let mockTotalPages;
+let mockHasResolved;
+let mockQueryEnabled;
 
 jest.mock( '@wordpress/core-data', () => ( {
 	__esModule: true,
 	store: {},
-	useEntityRecords: ( kind, name, query ) => {
+	useEntityRecords: ( kind, name, query, options ) => {
 		mockCollectionQuery = query;
+		mockQueryEnabled = options?.enabled;
 		return {
 			records:
 				typeof mockAllCollections === 'function'
 					? mockAllCollections( query )
 					: mockAllCollections,
 			isResolving: false,
+			hasResolved: mockHasResolved,
 			totalPages: mockTotalPages,
 		};
 	},
@@ -64,6 +68,8 @@ beforeEach( () => {
 	mockAllCollections = [];
 	mockCollectionQuery = undefined;
 	mockTotalPages = 1;
+	mockQueryEnabled = undefined;
+	mockHasResolved = true;
 } );
 
 function renderControl( props = {} ) {
@@ -88,6 +94,93 @@ describe( 'AddTraitControl', () => {
 
 		expect( onAdd ).toHaveBeenCalledWith( mockAllCollections[ 0 ] );
 		expect( screen.queryByLabelText( 'Search traits' ) ).toBeNull();
+	} );
+
+	it( 'waits for the first answer before saying there are no more traits', () => {
+		mockHasResolved = false;
+		renderControl();
+
+		fireEvent.click( screen.getByText( 'Add trait' ) );
+
+		expect( screen.queryByText( 'No more traits.' ) ).toBeNull();
+	} );
+
+	it( 'says there are no more traits once the search has answered', () => {
+		mockAllCollections = [ { id: 1, title: { raw: 'Goals' }, meta: {} } ];
+		renderControl();
+
+		fireEvent.click( screen.getByText( 'Add trait' ) );
+
+		expect( screen.getByText( 'No more traits.' ) ).toBeInTheDocument();
+	} );
+
+	it( 'shows a failed add next to a custom toggle', () => {
+		renderControl( {
+			error: "Couldn't update traits.",
+			renderToggle: ( { ref } ) => (
+				<button ref={ ref } type="button">
+					Custom toggle
+				</button>
+			),
+		} );
+
+		expect( screen.getByRole( 'alert' ) ).toHaveTextContent(
+			"Couldn't update traits."
+		);
+	} );
+
+	it( 'opens the same picker from a custom toggle', () => {
+		mockAllCollections = [ { id: 3, title: { raw: 'Goals' }, meta: {} } ];
+		const onAdd = renderControl( {
+			renderToggle: ( { ref, isOpen, onToggle } ) => (
+				<button
+					ref={ ref }
+					type="button"
+					aria-expanded={ isOpen }
+					onClick={ onToggle }
+				>
+					Custom toggle
+				</button>
+			),
+		} );
+
+		expect( screen.queryByText( 'Add trait' ) ).toBeNull();
+		fireEvent.click( screen.getByText( 'Custom toggle' ) );
+		fireEvent.click( screen.getByText( 'Goals' ) );
+
+		expect( onAdd ).toHaveBeenCalledWith( mockAllCollections[ 0 ] );
+	} );
+
+	it( 'lists a collection by its singular name', () => {
+		mockAllCollections = [
+			{
+				id: 3,
+				title: { raw: 'People' },
+				meta: { cortext_singular_name: 'Person' },
+			},
+		];
+		const onAdd = renderControl();
+
+		fireEvent.click( screen.getByText( 'Add trait' ) );
+
+		expect( screen.queryByText( 'People' ) ).toBeNull();
+		fireEvent.click( screen.getByText( 'Person' ) );
+		expect( onAdd ).toHaveBeenCalledWith( mockAllCollections[ 0 ] );
+	} );
+
+	it( 'lists a collection without a singular name by its title', () => {
+		mockAllCollections = [
+			{
+				id: 3,
+				title: { raw: 'Goals' },
+				meta: { cortext_singular_name: '' },
+			},
+		];
+		renderControl();
+
+		fireEvent.click( screen.getByText( 'Add trait' ) );
+
+		expect( screen.getByText( 'Goals' ) ).toBeInTheDocument();
 	} );
 
 	it( 'shows the collection glyph for a collection without an icon', () => {
@@ -122,6 +215,15 @@ describe( 'AddTraitControl', () => {
 
 		expect( screen.getByText( 'Goals' ) ).toBeInTheDocument();
 		expect( screen.queryByText( 'Projects' ) ).toBeNull();
+	} );
+
+	it( 'asks for collections only while the search is open', () => {
+		renderControl();
+
+		expect( mockQueryEnabled ).toBe( false );
+		fireEvent.click( screen.getByText( 'Add trait' ) );
+
+		expect( mockQueryEnabled ).toBe( true );
 	} );
 
 	it( 'disables the button while a write is in flight', () => {
@@ -187,5 +289,51 @@ describe( 'AddTraitControl', () => {
 		expect( await screen.findByText( 'Second page' ) ).toBeInTheDocument();
 		expect( screen.getByText( 'First page' ) ).toBeInTheDocument();
 		expect( mockCollectionQuery.page ).toBe( 2 );
+	} );
+
+	it( 'says what a trait does at the top of the picker', () => {
+		renderControl();
+
+		fireEvent.click( screen.getByText( 'Add trait' ) );
+
+		expect(
+			screen.getByText(
+				'Pick a trait to give this document its properties.'
+			)
+		).toBeInTheDocument();
+	} );
+
+	it( 'takes the help line from the caller', () => {
+		renderControl( { help: 'Custom help.' } );
+
+		fireEvent.click( screen.getByText( 'Add trait' ) );
+
+		expect( screen.getByText( 'Custom help.' ) ).toBeInTheDocument();
+	} );
+
+	it( 'says how to get a trait when there are no collections', () => {
+		renderControl();
+
+		fireEvent.click( screen.getByText( 'Add trait' ) );
+
+		expect(
+			screen.getByText(
+				'No collections yet. Create one and you can add it here as a trait.'
+			)
+		).toBeInTheDocument();
+		expect( screen.queryByText( 'No more traits.' ) ).toBeNull();
+	} );
+
+	it( 'says nothing matches a search with no results', () => {
+		renderControl();
+
+		fireEvent.click( screen.getByText( 'Add trait' ) );
+		fireEvent.change( screen.getByLabelText( 'Search traits' ), {
+			target: { value: ' Zebras ' },
+		} );
+
+		expect(
+			screen.getByText( 'No traits match “Zebras”.' )
+		).toBeInTheDocument();
 	} );
 } );

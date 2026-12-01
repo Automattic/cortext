@@ -98,7 +98,7 @@ final class Materializer {
 		) {
 			return;
 		}
-		update_post_meta( $row->ID, $key, $value );
+		update_post_meta( $row->ID, $key, wp_slash( $value ) );
 	}
 
 	/**

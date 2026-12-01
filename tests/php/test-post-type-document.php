@@ -21,6 +21,7 @@ use WP_REST_Request;
 
 final class Test_Post_Type_Document extends BaseTestCase {
 
+	use DatabaseSlashing;
 	use InMemoryPostsQuery;
 	use InMemoryTermStore;
 
@@ -42,6 +43,7 @@ final class Test_Post_Type_Document extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
+		$this->uninstall_database_slashing();
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 		wp_set_current_user( 0 );
@@ -173,6 +175,21 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertSame( 'cortext_field_not_in_collection', $result->get_error_code() );
 	}
 
+	public function test_registered_field_meta_keeps_text_and_links_as_typed(): void {
+		$url_field  = $this->create_field( 'url' );
+		$text_field = $this->create_field( 'text' );
+		$row_id     = $this->create_document();
+		( new Document() )->register_field_meta();
+
+		$url  = 'https://es.wikipedia.org/wiki/Espa%C3%B1a?q=a%20b';
+		$text = "Temp < 5 y 50%de descuento\n";
+		update_post_meta( $row_id, 'field-' . $url_field, $url );
+		update_post_meta( $row_id, 'field-' . $text_field, $text );
+
+		$this->assertSame( $url, get_post_meta( $row_id, 'field-' . $url_field, true ) );
+		$this->assertSame( 'Temp < 5 y 50%de descuento', get_post_meta( $row_id, 'field-' . $text_field, true ) );
+	}
+
 	public function test_register_collection_meta_registers_cortext_fields(): void {
 		( new Document() )->register_collection_meta();
 
@@ -195,6 +212,25 @@ final class Test_Post_Type_Document extends BaseTestCase {
 			array( Document::class, 'sanitize_detail_layout' ),
 			$registered['cortext_detail_layout']['sanitize_callback']
 		);
+	}
+
+	public function test_register_collection_meta_registers_singular_name(): void {
+		( new Document() )->register_collection_meta();
+
+		$registered = get_registered_meta_keys( 'post', Document::POST_TYPE );
+		$this->assertArrayHasKey( Document::SINGULAR_NAME_META, $registered );
+		$this->assertSame( 'string', $registered[ Document::SINGULAR_NAME_META ]['type'] );
+		$this->assertTrue( $registered[ Document::SINGULAR_NAME_META ]['single'] );
+		$this->assertTrue( $registered[ Document::SINGULAR_NAME_META ]['show_in_rest'] );
+	}
+
+	public function test_singular_name_is_saved_as_plain_text(): void {
+		( new Document() )->register_collection_meta();
+		$collection_id = $this->create_collection();
+
+		update_post_meta( $collection_id, Document::SINGULAR_NAME_META, "  <b>Author</b>\n" );
+
+		$this->assertSame( 'Author', get_post_meta( $collection_id, Document::SINGULAR_NAME_META, true ) );
 	}
 
 	public function test_defines_trait_rest_field_reports_collection_state(): void {
@@ -275,7 +311,7 @@ final class Test_Post_Type_Document extends BaseTestCase {
 						'visible' => false,
 					),
 					array(
-						'field'   => 'created_at',
+						'field'   => 'field-13',
 						'visible' => true,
 					),
 				),
@@ -290,7 +326,7 @@ final class Test_Post_Type_Document extends BaseTestCase {
 						'visible' => false,
 					),
 					array(
-						'field'   => 'created_at',
+						'field'   => 'field-13',
 						'visible' => true,
 					),
 				),
@@ -357,10 +393,6 @@ final class Test_Post_Type_Document extends BaseTestCase {
 				array(
 					'field'   => 'field-3',
 					'visible' => true,
-				),
-				array(
-					'field'   => 'modified_by',
-					'visible' => false,
 				),
 			),
 			$sanitized['fields']
@@ -468,6 +500,42 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		// the test reflects what the seed actually wrote.
 		$this->assertStringContainsString( '<!-- wp:cortext/data-view', (string) $collection->post_content );
 		$this->assertStringContainsString( '"collectionId":' . $collection_id, wp_unslash( (string) $collection->post_content ) );
+	}
+
+	public function test_seed_data_view_block_keeps_backslashes_in_existing_content(): void {
+		$this->install_database_slashing();
+		// Without `unfiltered_html`, kses rewrites the `&` in the markup.
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$url           = 'https://example.com/watch?v=1&t=2';
+		$collection_id = (int) wp_insert_post(
+			wp_slash(
+				array(
+					'post_type'    => Document::POST_TYPE,
+					'post_status'  => 'private',
+					'post_title'   => 'Becomes a collection',
+					'post_content' => serialize_block(
+						array(
+							'blockName'    => 'core/embed',
+							'attrs'        => array( 'url' => $url ),
+							'innerBlocks'  => array(),
+							'innerHTML'    => '',
+							'innerContent' => array(),
+						)
+					),
+				)
+			)
+		);
+		$before        = (string) get_post( $collection_id )->post_content;
+		$this->assertStringContainsString( '\u0026', $before );
+
+		Document::seed_data_view_block( $collection_id );
+
+		$after = (string) get_post( $collection_id )->post_content;
+		$this->assertStringStartsWith( $before, $after );
+		$blocks = array_column( parse_blocks( $after ), 'attrs', 'blockName' );
+		$this->assertSame( $url, $blocks['core/embed']['url'] );
+		$this->assertSame( $collection_id, $blocks['cortext/data-view']['collectionId'] );
 	}
 
 	public function test_data_view_owner_markup_locks_move_and_remove(): void {
@@ -826,6 +894,22 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertSame( 403, $result->get_error_data()['status'] );
 	}
 
+	public function test_membership_guard_requires_permission_on_the_collections_a_trait_brings(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$people = $this->create_collection();
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$authors = $this->create_collection();
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_trait', $authors );
+
+		$result = ( new Document() )->validate_membership_update( new \stdClass(), $request );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_membership_collection_forbidden', $result->get_error_code() );
+		$this->assertSame( 403, $result->get_error_data()['status'] );
+	}
+
 	public function test_membership_guard_rejects_creating_collection_and_row_together(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_collection();
@@ -867,6 +951,68 @@ final class Test_Post_Type_Document extends BaseTestCase {
 			$this->assertInstanceOf( \WP_Error::class, $result );
 			$this->assertSame( 'cortext_membership_endpoint_required', $result->get_error_code() );
 		}
+	}
+
+	/**
+	 * Core REST can make a document a collection through `cortext_collection`
+	 * or by writing `cortext_fields`. Neither may turn a row or a page with
+	 * traits into one.
+	 *
+	 * @dataProvider collection_conversion_params
+	 *
+	 * @param array<string,mixed> $params Request params that make a collection.
+	 */
+	public function test_membership_guard_refuses_turning_a_document_with_traits_into_a_collection( array $params ): void {
+		$collection_id = $this->create_collection();
+		$row_id        = $this->create_row_in( $collection_id );
+		$page_id       = $this->create_document();
+		$this->add_membership( $page_id, $collection_id );
+
+		foreach ( array( $row_id, $page_id ) as $document_id ) {
+			$request = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $document_id );
+			$request->set_param( 'id', $document_id );
+			foreach ( $params as $key => $value ) {
+				$request->set_param( $key, $value );
+			}
+
+			$result = ( new Document() )->validate_membership_update( (object) array( 'ID' => $document_id ), $request );
+
+			$this->assertInstanceOf( \WP_Error::class, $result );
+			$this->assertSame( 'cortext_collection_unsupported', $result->get_error_code() );
+			$this->assertSame( 400, $result->get_error_data()['status'] );
+		}
+	}
+
+	/**
+	 * A page without traits and an existing collection still take a schema.
+	 *
+	 * @dataProvider collection_conversion_params
+	 *
+	 * @param array<string,mixed> $params Request params that make a collection.
+	 */
+	public function test_membership_guard_lets_a_page_without_traits_or_a_collection_take_a_schema( array $params ): void {
+		foreach ( array( $this->create_document(), $this->create_collection() ) as $document_id ) {
+			$prepared = (object) array( 'ID' => $document_id );
+			$request  = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $document_id );
+			$request->set_param( 'id', $document_id );
+			foreach ( $params as $key => $value ) {
+				$request->set_param( $key, $value );
+			}
+
+			$this->assertSame( $prepared, ( new Document() )->validate_membership_update( $prepared, $request ) );
+		}
+	}
+
+	/**
+	 * Request params that make a document a collection.
+	 *
+	 * @return array<string,array{array<string,mixed>}>
+	 */
+	public static function collection_conversion_params(): array {
+		return array(
+			'cortext_collection' => array( array( 'cortext_collection' => true ) ),
+			'cortext_fields'     => array( array( 'meta' => array( 'cortext_fields' => array( '12' ) ) ) ),
+		);
 	}
 
 	public function test_assign_trait_from_request_does_not_change_membership_on_update(): void {
@@ -1161,6 +1307,64 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertSame( array( 0 ), $args['post__in'] );
 	}
 
+	public function test_apply_trait_filters_searches_collections_by_title_or_singular_name(): void {
+		$people  = $this->create_collection( 'People' );
+		$authors = $this->create_collection( 'Authors' );
+		update_post_meta( $people, Document::SINGULAR_NAME_META, 'Person' );
+
+		$this->assertSame( array( $people ), $this->search_collections( 'person' ) );
+		$this->assertSame( array( $people ), $this->search_collections( 'Peop' ) );
+		$this->assertSame( array( $authors ), $this->search_collections( 'auth' ) );
+	}
+
+	public function test_apply_trait_filters_collection_search_ignores_case_and_accents(): void {
+		$songs = $this->create_collection( 'Canciones' );
+		update_post_meta( $songs, Document::SINGULAR_NAME_META, 'Canción' );
+
+		$this->assertSame( array( $songs ), $this->search_collections( 'CANCION' ) );
+	}
+
+	public function test_apply_trait_filters_collection_search_needs_every_word(): void {
+		$book_authors = $this->create_collection( 'Book authors' );
+		$this->create_collection( 'Authors' );
+
+		$this->assertSame( array( $book_authors ), $this->search_collections( 'authors  book' ) );
+	}
+
+	public function test_apply_trait_filters_collection_search_without_a_match_returns_nothing(): void {
+		$this->create_collection( 'Authors' );
+
+		$this->assertSame( array( 0 ), $this->search_collections( 'person' ) );
+	}
+
+	public function test_apply_trait_filters_takes_a_collection_search_out_of_the_query(): void {
+		$this->create_collection( 'Authors' );
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_collections', '1' );
+
+		$args = ( new Document() )->apply_trait_filters(
+			array(
+				's'              => 'auth',
+				'search_columns' => array( 'post_title' ),
+			),
+			$request
+		);
+
+		$this->assertArrayNotHasKey( 's', $args );
+		$this->assertArrayNotHasKey( 'search_columns', $args );
+	}
+
+	public function test_apply_trait_filters_leaves_other_searches_to_wordpress(): void {
+		$this->create_collection( 'Authors' );
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
+
+		$args = ( new Document() )->apply_trait_filters( array( 's' => 'auth' ), $request );
+
+		$this->assertSame( array( 's' => 'auth' ), $args );
+	}
+
 	public function test_apply_trait_filters_excludes_collections_for_no_collections(): void {
 		// `cortext_in_tree` only drops rows. A pages-only screen (the trash
 		// list, the published-documents screen) also drops collections, since a
@@ -1263,8 +1467,24 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		return (int) $id;
 	}
 
-	private function create_collection(): int {
-		$id       = $this->create_document( array( 'post_title' => 'Collection ' . wp_generate_uuid4() ) );
+	/**
+	 * Runs a collection search through the REST query filter and returns the
+	 * ids the query is limited to.
+	 *
+	 * @param string $search Search text.
+	 * @return int[]
+	 */
+	private function search_collections( string $search ): array {
+		$request = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_collections', '1' );
+
+		$args = ( new Document() )->apply_trait_filters( array( 's' => $search ), $request );
+
+		return $args['post__in'];
+	}
+
+	private function create_collection( string $title = '' ): int {
+		$id       = $this->create_document( array( 'post_title' => '' === $title ? 'Collection ' . wp_generate_uuid4() : $title ) );
 		$field_id = $this->create_field( 'text' );
 		add_post_meta( $id, 'cortext_fields', (string) $field_id );
 

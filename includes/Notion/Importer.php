@@ -364,10 +364,9 @@ final class Importer {
 				continue;
 			}
 			$out[] = array(
-				'value'                    => $name,
-				'label'                    => $name,
-				'color'                    => (string) ( $opt['color'] ?? 'default' ),
-				'cortext_notion_option_id' => (string) ( $opt['id'] ?? '' ),
+				'value' => $name,
+				'label' => $name,
+				'color' => (string) ( $opt['color'] ?? 'default' ),
 			);
 		}
 		return $out;

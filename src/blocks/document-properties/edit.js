@@ -25,17 +25,21 @@ import { pencil, seen, unseen } from '@wordpress/icons';
 
 import DocumentPropertiesActions from '../../components/DocumentPropertiesActions';
 import AdditionalCollectionProperties, {
-	SystemProperties,
 	TraitPropertyGroup,
 } from '../../components/AdditionalCollectionProperties';
 import AddTraitControl from '../../components/AddTraitControl';
 import { useDocumentPropertiesContext } from '../../components/DocumentPropertiesContext';
+import { isInTree } from '../../documents/capabilities';
 import { selectCurrentPostReadOnlyState } from '../../documents/readOnlyStore';
 import { visibleTraits, withInheritedFrom } from '../../documents/traits';
 import useDocumentTraits from '../../hooks/useDocumentTraits';
 import useCollapsedTraitGroups from '../../hooks/useCollapsedTraitGroups';
 import useTraitMemberships from '../../hooks/useTraitMemberships';
+import { useTraitRemovalHandler } from '../../hooks/traitRemovalRequests';
 import useDetailLayoutEditing from '../../hooks/useDetailLayoutEditing';
+
+// While its traits refresh, the block offers no trait to add a property to.
+const NO_TRAITS = [];
 
 // Row documents show collection properties between the title and body. Canvas
 // and RowEditor provide the source collection's fields and the fallback row
@@ -131,14 +135,6 @@ export default function Edit( { clientId, isSelected } ) {
 	const showSourceGroup =
 		membershipsFirstLoad ||
 		( membershipsAreActionable && ! sourceInactive );
-	// System properties describe the row rather than a collection. The source
-	// group normally owns them; when it does not render, exactly one surviving
-	// group takes ownership so they neither disappear nor repeat. That group
-	// renders them after itself, so the last one takes them and the groups keep
-	// their order.
-	const systemFieldsOwnerId = sourceInactive
-		? additionalCollections[ additionalCollections.length - 1 ]?.id ?? null
-		: null;
 
 	const [ isEditingLayout, setIsEditingLayout ] = useState( false );
 	const [ layoutEditorMinHeight, setLayoutEditorMinHeight ] =
@@ -439,12 +435,32 @@ export default function Edit( { clientId, isSelected } ) {
 		( membershipsFirstLoad ||
 			( membershipsAreActionable && memberships.length > 0 ) );
 	const canRenderTraitShell = showTraits || ( rowId && membershipsError );
+	const isDocumentInTree = useSelect(
+		( select ) =>
+			Boolean( rowId ) &&
+			isInTree(
+				select( coreStore ).getEntityRecord(
+					'postType',
+					'crtxt_document',
+					rowId
+				)
+			),
+		[ rowId ]
+	);
 	const traitWrites = useTraitMemberships( {
 		documentId: rowId,
 		collections: memberships,
 		beforeRemoveCollection: prepareCollectionRemoval,
 		isReadOnly: isRowReadOnly || ! membershipsAreActionable,
+		isInTree: isDocumentInTree,
 	} );
+	// Removals asked for elsewhere, like the inspector or an Undo, go through
+	// here too, so pending property edits for the trait are saved first.
+	useTraitRemovalHandler(
+		rowId,
+		traitWrites.removeCollection,
+		prepareCollectionRemoval
+	);
 	const { isCollapsed: isTraitGroupCollapsed, toggleCollapsed } =
 		useCollapsedTraitGroups();
 	const membershipIds = useMemo(
@@ -512,7 +528,11 @@ export default function Edit( { clientId, isSelected } ) {
 	);
 	const inspectorControls = (
 		<InspectorControls>
-			<DocumentPropertiesActions />
+			<DocumentPropertiesActions
+				traits={
+					membershipsAreActionable ? visibleMemberships : NO_TRAITS
+				}
+			/>
 		</InspectorControls>
 	);
 
@@ -528,11 +548,13 @@ export default function Edit( { clientId, isSelected } ) {
 		}
 		onToggleVisible?.();
 	};
-	const removeTrait = traitWrites.canRemove
-		? traitWrites.removeCollection
-		: undefined;
+	// The last trait keeps its menu, with "Remove trait" off and the reason.
+	const removeTrait =
+		traitWrites.canRemove || traitWrites.isLastTrait
+			? traitWrites.removeCollection
+			: undefined;
 
-	// "Add trait" closes the trait groups, before the system properties.
+	// "Add trait" closes the trait groups.
 	const addTrait =
 		showTraits && traitWrites.canAdd && ! isEditingLayout ? (
 			<AddTraitControl
@@ -557,15 +579,13 @@ export default function Edit( { clientId, isSelected } ) {
 				onToggleCollapsed={ toggleTraitGroup }
 				onRemove={ removeTrait }
 				isRemoveDisabled={ traitWrites.isSaving }
-				includeSystemFields={ collection.id === systemFieldsOwnerId }
+				isLastTrait={ traitWrites.isLastTrait }
 				isCollectionSaveLocked={ isCollectionSaveLocked }
 				isSaveLocked={ lockedCollectionIds.has(
 					Number( collection.id )
 				) }
 				registerPendingSaveFlusher={ registerPendingSaveFlusher }
-			>
-				{ collection.id === systemFieldsOwnerId ? addTrait : null }
-			</AdditionalCollectionProperties>
+			/>
 		)
 	);
 
@@ -620,25 +640,13 @@ export default function Edit( { clientId, isSelected } ) {
 			onToggleCollapsed={ toggleTraitGroup }
 			onRemove={ removeTrait }
 			isRemoveDisabled={ traitWrites.isSaving }
+			isLastTrait={ traitWrites.isLastTrait }
 			isCollectionSaveLocked={ isCollectionSaveLocked }
 			isSaveLocked={ lockedCollectionIds.has( Number( collectionId ) ) }
 			registerPendingSaveFlusher={ registerPendingSaveFlusher }
 			showSaveError={ false }
 		/>
 	) : null;
-	const sourceSystemProperties = showSourceGroup ? (
-		<SystemProperties
-			collectionId={ collectionId }
-			layout={ source }
-			snapshotFields={ sourceSnapshotFields }
-			rowId={ rowId }
-			row={ fallbackRecord }
-			isBlockCollapsed={ ! isVisible }
-			isCollectionSaveLocked={ isCollectionSaveLocked }
-			isSaveLocked={ lockedCollectionIds.has( Number( collectionId ) ) }
-		/>
-	) : null;
-
 	// The layout editor keeps the height the properties had when customizing
 	// started, so the body below does not jump while fields move. A collapsed
 	// block shows only headers and drops that height.
@@ -661,7 +669,7 @@ export default function Edit( { clientId, isSelected } ) {
 						] }
 					>
 						{ __(
-							"Couldn't load the collections for this item.",
+							"Couldn't load this document's traits.",
 							'cortext'
 						) }
 					</Notice>
@@ -686,8 +694,7 @@ export default function Edit( { clientId, isSelected } ) {
 				>
 					{ sourceGroup }
 					{ additionalPropertyGroups }
-					{ systemFieldsOwnerId ? null : addTrait }
-					{ sourceSystemProperties }
+					{ addTrait }
 				</div>
 			</div>
 		</>

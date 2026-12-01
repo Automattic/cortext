@@ -25,8 +25,15 @@
 }
 
 .cortext-add-trait__popover .components-popover__content {
-	min-width: 240px;
+	width: 280px;
 	padding: 8px;
+}
+
+.cortext-add-trait__help {
+	margin: 0 4px 8px;
+	color: var(--wp--preset--color--contrast-2, #757575);
+	font-size: 12px;
+	line-height: 1.4;
 }
 
 .cortext-add-trait__suggestions {

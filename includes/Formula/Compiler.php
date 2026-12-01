@@ -14,6 +14,7 @@ namespace Cortext\Formula;
 // phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
 
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\MetaJson;
 use Cortext\PostType\Document;
 use Cortext\PostType\Field;
 use Cortext\Relations;
@@ -25,19 +26,59 @@ final class Compiler {
 	private const MAX_AST_NODES = 512;
 
 	private const SYSTEM_PROPS = array(
-		'Title'       => array(
+		'Title'          => array(
 			'key'  => 'title',
 			'type' => 'text',
 		),
-		'Created'     => array(
+		'Created'        => array(
 			'key'  => 'created_at',
 			'type' => 'datetime',
 		),
-		'Last edited' => array(
+		'Last edited'    => array(
 			'key'  => 'modified_at',
 			'type' => 'datetime',
 		),
+		'Created by'     => array(
+			'key'  => 'created_by',
+			'type' => 'text',
+		),
+		'Last edited by' => array(
+			'key'  => 'modified_by',
+			'type' => 'text',
+		),
 	);
+
+	/**
+	 * Stores the compiled formula metadata on a field post.
+	 *
+	 * @param int    $field_id   Formula field post ID.
+	 * @param string $expression Formula expression text.
+	 * @param array  $compiled   Compiled formula.
+	 */
+	public static function persist( int $field_id, string $expression, array $compiled ): void {
+		update_post_meta( $field_id, 'expression', wp_slash( $expression ) );
+		update_post_meta( $field_id, 'formula_result_type', $compiled['result_type'] );
+		update_post_meta( $field_id, 'formula_ast', wp_slash( MetaJson::encode( $compiled['ast'] ) ) );
+		update_post_meta( $field_id, 'formula_dep_field_ids', wp_slash( MetaJson::encode( $compiled['deps'] ) ) );
+		update_post_meta( $field_id, 'formula_resolved_refs', wp_slash( MetaJson::encode( $compiled['refs'] ) ) );
+		update_post_meta( $field_id, 'formula_is_volatile', ! empty( $compiled['volatile'] ) ? '1' : '0' );
+	}
+
+	/**
+	 * Reads the references a formula resolved last time it was compiled, so a
+	 * renamed property still resolves to the same field.
+	 *
+	 * @param int $field_id Formula field post ID.
+	 * @return array<string,array<string,mixed>>
+	 */
+	public static function stored_refs( int $field_id ): array {
+		$raw = (string) get_post_meta( $field_id, 'formula_resolved_refs', true );
+		if ( '' === $raw ) {
+			return array();
+		}
+		$decoded = json_decode( $raw, true );
+		return is_array( $decoded ) ? $decoded : array();
+	}
 
 	/**
 	 * @return array{ast:array<string,mixed>,deps:int[],result_type:string,volatile:bool,refs:array<string,array<string,mixed>>}

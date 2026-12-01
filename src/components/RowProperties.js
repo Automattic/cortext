@@ -54,8 +54,7 @@ import {
 import { TITLE_FIELD_ID } from './dataViewColumns';
 import FieldActionsMenu from './fields/FieldActionsMenu';
 import RollupInvalidHint from './fields/RollupInvalidHint';
-import { FieldTypeIcon, SystemFieldIcon } from './fields/fieldTypes';
-import { hasSystemFieldIcon } from './fields/systemFieldIconIds';
+import { FieldTypeIcon } from './fields/fieldTypes';
 import Infotip from './Infotip';
 import MultiselectEdit from './MultiselectEdit';
 import { toRecordId } from '../hooks/fieldIds';
@@ -196,13 +195,6 @@ function RowPropertyDragOverlay( {
 				className="cortext-row-detail__property-type-icon"
 			/>
 		);
-	} else if ( hasInternalFieldIcon( field ) ) {
-		propertyIcon = (
-			<SystemFieldIcon
-				fieldId={ field.id }
-				className="cortext-row-detail__property-type-icon"
-			/>
-		);
 	}
 	return (
 		<div
@@ -263,10 +255,6 @@ function isCollectionField( field ) {
 		field?.id?.startsWith?.( 'field-' ) &&
 		Boolean( field.cortextRecordId ?? field.recordId )
 	);
-}
-
-function hasInternalFieldIcon( field ) {
-	return hasSystemFieldIcon( field?.id );
 }
 
 function withoutKey( object, key ) {
@@ -888,13 +876,6 @@ function RowProperty( {
 		propertyIcon = (
 			<FieldTypeIcon
 				type={ type }
-				className="cortext-row-detail__property-type-icon"
-			/>
-		);
-	} else if ( hasInternalFieldIcon( field ) ) {
-		propertyIcon = (
-			<SystemFieldIcon
-				fieldId={ field.id }
 				className="cortext-row-detail__property-type-icon"
 			/>
 		);

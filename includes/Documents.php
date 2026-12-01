@@ -52,6 +52,14 @@ final class Documents {
 	private const MAX_PER_PAGE     = 100;
 
 	/**
+	 * Documents brought into the collections theirs is a kind of per call to
+	 * `close_memberships()`. A document costs more as those collections grow:
+	 * with 10000 documents a batch takes about half a second, and three at
+	 * worst.
+	 */
+	public const KIND_OF_BATCH_SIZE = 100;
+
+	/**
 	 * Caches `document_id -> trait_post` lookups for this service instance.
 	 *
 	 * @var array<int,?WP_Post>
@@ -580,7 +588,7 @@ final class Documents {
 	public static function membership_empty_error(): WP_Error {
 		return new WP_Error(
 			'cortext_membership_empty',
-			__( 'A row must belong to at least one active collection.', 'cortext' ),
+			__( 'This document lives only in its collections, so it needs at least one trait.', 'cortext' ),
 			array( 'status' => 400 )
 		);
 	}
@@ -746,12 +754,12 @@ final class Documents {
 	}
 
 	/**
-	 * Formatted `{id,title,path,icon,active,readable,implied_by}` summaries for
-	 * every collection a document belongs to. The traits REST endpoint and the
-	 * membership chips render this. `active` is false for memberships whose
-	 * collection is archived or in the trash: those stay in the set so restore
-	 * keeps working, but a row that lives elsewhere does not show or write
-	 * their fields. A collection the current user cannot read is listed with
+	 * Formatted `{id,title,path,icon,singular_name,active,readable,implied_by}`
+	 * summaries for every collection a document belongs to. The traits REST
+	 * endpoint and the membership chips render this. `active` is false for
+	 * memberships whose collection is archived or in the trash: those stay in
+	 * the set so restore keeps working, but a row that lives elsewhere does
+	 * not show or write their fields. A collection the current user cannot read is listed with
 	 * its id and flags only (`readable` false), so a write can keep the
 	 * membership without learning what the collection is. `implied_by` lists
 	 * the document's collections that are a kind of this one, which is why it
@@ -781,7 +789,7 @@ final class Documents {
 	}
 
 	/**
-	 * Formatted `{id,title,path,icon,active,readable}` summaries of the
+	 * Formatted `{id,title,path,icon,singular_name,active,readable}` summaries of the
 	 * collections the given one is directly a kind of.
 	 *
 	 * @param int $collection_id Collection document id.
@@ -971,8 +979,9 @@ final class Documents {
 	}
 
 	/**
-	 * Formats a document into the `{id,title,path,icon}` summary the shell
-	 * renders as breadcrumb segments, collection chips and the Traits view.
+	 * Formats a document into the `{id,title,path,icon,singular_name}` summary
+	 * the shell renders as breadcrumb segments, trait headers and the Traits
+	 * view. `icon` and `singular_name` are left out when the document has none.
 	 *
 	 * @param WP_Post $collection Document post, usually a collection.
 	 * @return array<string,mixed>
@@ -986,6 +995,10 @@ final class Documents {
 		$icon    = (string) get_post_meta( $collection->ID, DocumentIdentity::META_KEY, true );
 		if ( '' !== $icon ) {
 			$summary['icon'] = $icon;
+		}
+		$singular_name = (string) get_post_meta( $collection->ID, Document::SINGULAR_NAME_META, true );
+		if ( '' !== $singular_name ) {
+			$summary['singular_name'] = $singular_name;
 		}
 		return $summary;
 	}

@@ -9,8 +9,9 @@ import { fireEvent, render, screen } from '@testing-library/react';
 
 let mockFields;
 let mockLayout;
-let mockLayoutArgs;
 let mockRowPropertiesProps;
+let mockCanAdd;
+let mockAddFormProps;
 
 jest.mock( '../../../src/hooks/useCollectionFields', () => ( {
 	__esModule: true,
@@ -19,10 +20,7 @@ jest.mock( '../../../src/hooks/useCollectionFields', () => ( {
 
 jest.mock( '../../../src/hooks/useDetailLayoutEditing', () => ( {
 	__esModule: true,
-	default: ( args ) => {
-		mockLayoutArgs = args;
-		return mockLayout;
-	},
+	default: () => mockLayout,
 } ) );
 
 jest.mock( '../../../src/components/RowProperties', () => ( {
@@ -41,6 +39,15 @@ jest.mock( '../../../src/components/DocumentIcon', () => ( {
 jest.mock( '../../../src/components/CollectionFieldsContext', () => ( {
 	__esModule: true,
 	CollectionFieldsSnapshotProvider: ( { children } ) => <>{ children }</>,
+} ) );
+
+jest.mock( '../../../src/components/fields/AddPropertyForm', () => ( {
+	__esModule: true,
+	canAddPropertyTo: () => mockCanAdd,
+	default: ( props ) => {
+		mockAddFormProps = props;
+		return <p data-testid="add-property-form" />;
+	},
 } ) );
 
 jest.mock( '@wordpress/components', () => ( {
@@ -62,7 +69,7 @@ jest.mock( '@wordpress/components', () => ( {
 		</div>
 	),
 	MenuGroup: ( { children } ) => <div>{ children }</div>,
-	MenuItem: ( { children, disabled, onClick } ) => (
+	MenuItem: ( { children, disabled, info, onClick } ) => (
 		<button
 			type="button"
 			role="menuitem"
@@ -70,6 +77,7 @@ jest.mock( '@wordpress/components', () => ( {
 			onClick={ onClick }
 		>
 			{ children }
+			{ info ? <span>{ info }</span> : null }
 		</button>
 	),
 	Notice: ( { children } ) => <div role="alert">{ children }</div>,
@@ -94,7 +102,8 @@ beforeEach( () => {
 		hasLayoutProperties: true,
 	};
 	mockRowPropertiesProps = undefined;
-	mockLayoutArgs = undefined;
+	mockCanAdd = false;
+	mockAddFormProps = undefined;
 } );
 
 describe( 'AdditionalCollectionProperties', () => {
@@ -232,31 +241,48 @@ describe( 'AdditionalCollectionProperties', () => {
 		);
 	} );
 
-	it( 'renders the system properties after itself when it owns them', () => {
-		mockLayout = {
-			...mockLayout,
-			propertyFieldsForDisplay: [
-				{ id: 'field-1', label: 'A' },
-				{ id: 'created_at', label: 'Created' },
-			],
-		};
-		const { container } = render(
+	it( 'names the trait by the singular name of its collection', () => {
+		render(
+			<AdditionalCollectionProperties
+				collection={ {
+					id: 7,
+					title: 'People',
+					singular_name: 'Person',
+					icon: '',
+				} }
+				rowId={ 5 }
+				row={ {} }
+				onRemove={ jest.fn() }
+				onToggleCollapsed={ jest.fn() }
+			/>
+		);
+
+		expect(
+			screen.getByRole( 'button', { name: /^Person/ } )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', { name: 'Actions for Person' } )
+		).toBeInTheDocument();
+		expect( screen.queryByText( 'People' ) ).toBeNull();
+	} );
+
+	it( 'names the trait by the collection title without a singular name', () => {
+		render(
 			<AdditionalCollectionProperties
 				collection={ { id: 7, title: 'People', icon: '' } }
 				rowId={ 5 }
 				row={ {} }
-				includeSystemFields
+				onRemove={ jest.fn() }
+				onToggleCollapsed={ jest.fn() }
 			/>
 		);
 
-		const lists = screen.getAllByTestId( 'row-properties' );
-		expect( lists ).toHaveLength( 2 );
 		expect(
-			container.querySelector( '.cortext-property-group--system' )
-		).toContainElement( lists[ 1 ] );
+			screen.getByRole( 'button', { name: /^People/ } )
+		).toBeInTheDocument();
 		expect(
-			mockRowPropertiesProps.fields.map( ( field ) => field.id )
-		).toEqual( [ 'created_at' ] );
+			screen.getByRole( 'button', { name: 'Actions for People' } )
+		).toBeInTheDocument();
 	} );
 
 	it( 'removes its trait from the header menu', () => {
@@ -275,6 +301,31 @@ describe( 'AdditionalCollectionProperties', () => {
 			screen.getByRole( 'menuitem', { name: 'Remove trait' } )
 		);
 		expect( onRemove ).toHaveBeenCalledWith( collection );
+	} );
+
+	it( 'keeps the last trait with "Remove trait" off and the reason', () => {
+		const onRemove = jest.fn();
+		render(
+			<AdditionalCollectionProperties
+				collection={ { id: 7, title: 'People', icon: '' } }
+				rowId={ 5 }
+				row={ {} }
+				onRemove={ onRemove }
+				isLastTrait
+			/>
+		);
+
+		const remove = screen.getByRole( 'menuitem', {
+			name: /Remove trait/,
+		} );
+		expect( remove ).toBeDisabled();
+		expect(
+			screen.getByText(
+				'This document lives only in its collections, so it keeps at least one trait.'
+			)
+		).toBeInTheDocument();
+		fireEvent.click( remove );
+		expect( onRemove ).not.toHaveBeenCalled();
 	} );
 
 	it( 'says where an inherited trait comes from and offers no way to remove it', () => {
@@ -337,41 +388,6 @@ describe( 'AdditionalCollectionProperties', () => {
 		expect( screen.getByTestId( 'row-properties' ) ).toBeInTheDocument();
 	} );
 
-	it( 'excludes document-level system fields from secondary groups', () => {
-		render(
-			<AdditionalCollectionProperties
-				collection={ { id: 7, title: 'People', icon: '' } }
-				rowId={ 5 }
-				row={ {} }
-			/>
-		);
-
-		expect( mockLayoutArgs.excludedFieldIds ).toEqual(
-			expect.objectContaining( {
-				has: expect.any( Function ),
-			} )
-		);
-		expect( mockLayoutArgs.excludedFieldIds.has( 'created_at' ) ).toBe(
-			true
-		);
-		expect( mockLayoutArgs.excludedFieldIds.has( 'modified_by' ) ).toBe(
-			true
-		);
-	} );
-
-	it( 'includes system fields when designated as their sole owner', () => {
-		render(
-			<AdditionalCollectionProperties
-				collection={ { id: 7, title: 'People', icon: '' } }
-				rowId={ 5 }
-				row={ {} }
-				includeSystemFields
-			/>
-		);
-
-		expect( mockLayoutArgs.excludedFieldIds ).toBeUndefined();
-	} );
-
 	it( 'keeps only its header when the collection has no properties of its own', () => {
 		mockFields = {
 			...mockFields,
@@ -398,5 +414,67 @@ describe( 'AdditionalCollectionProperties', () => {
 		expect(
 			screen.queryByRole( 'button', { name: /^People/ } )
 		).toBeNull();
+	} );
+	describe( 'Add property', () => {
+		const author = {
+			id: 7,
+			title: 'Authors',
+			singular_name: 'Author',
+			icon: '',
+		};
+		const renderGroup = ( props = {} ) =>
+			render(
+				<AdditionalCollectionProperties
+					collection={ author }
+					rowId={ 5 }
+					row={ {} }
+					{ ...props }
+				/>
+			);
+
+		beforeEach( () => {
+			mockCanAdd = true;
+		} );
+
+		it( 'adds a property to the trait from its header menu', () => {
+			renderGroup( { onRemove: jest.fn() } );
+
+			fireEvent.click(
+				screen.getByRole( 'menuitem', { name: 'Add property' } )
+			);
+
+			expect( mockAddFormProps.collection ).toBe( author );
+		} );
+
+		it( 'offers it on an inherited trait, without "Remove trait"', () => {
+			renderGroup( {
+				collection: { ...author, inheritedFrom: 'Novelist' },
+				onRemove: jest.fn(),
+			} );
+
+			expect(
+				screen.getByRole( 'menuitem', { name: 'Add property' } )
+			).toBeInTheDocument();
+			expect(
+				screen.queryByRole( 'menuitem', { name: 'Remove trait' } )
+			).toBeNull();
+		} );
+
+		it( 'is not offered when the trait can’t take a property', () => {
+			mockCanAdd = false;
+			renderGroup( { onRemove: jest.fn() } );
+
+			expect(
+				screen.queryByRole( 'menuitem', { name: 'Add property' } )
+			).toBeNull();
+		} );
+
+		it( 'is not offered while customizing the layout', () => {
+			renderGroup( { isLayoutEditing: true } );
+
+			expect(
+				screen.queryByRole( 'menuitem', { name: 'Add property' } )
+			).toBeNull();
+		} );
 	} );
 } );

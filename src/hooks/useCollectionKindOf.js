@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import apiFetch from '@wordpress/api-fetch';
+import { store as coreStore } from '@wordpress/core-data';
+import { useSelect } from '@wordpress/data';
 
+import { DOCUMENT_POST_TYPE } from '../collections';
 import { notifyCollectionRowsChanged } from './rowInvalidation';
 
 // Reads and writes what a collection is a kind of through
@@ -9,7 +12,8 @@ import { notifyCollectionRowsChanged } from './rowInvalidation';
 // Making a collection a kind of another one brings its documents into that
 // other collection a batch per request, so a write repeats the PUT while the
 // server reports documents left. A link whose documents never finished (the
-// tab closed halfway) carries on as soon as it loads.
+// tab closed halfway) carries on as soon as someone who can edit the
+// collection loads it; otherwise the server's heartbeat finishes it.
 export default function useCollectionKindOf( collectionId ) {
 	const [ state, setState ] = useState( {
 		collections: [],
@@ -21,11 +25,23 @@ export default function useCollectionKindOf( collectionId ) {
 	// Bumped on every load and write, so a response that arrives after a
 	// newer one started (or after the collection changed) is dropped.
 	const runRef = useRef( 0 );
+	// Set when the load finds documents left behind, until they're picked up.
+	const shouldResumeRef = useRef( false );
+	const canEdit = useSelect(
+		( select ) =>
+			select( coreStore ).canUser( 'update', {
+				kind: 'postType',
+				name: DOCUMENT_POST_TYPE,
+				id: collectionId,
+			} ) === true,
+		[ collectionId ]
+	);
 	const path = `/cortext/v1/documents/${ collectionId }/kind-of`;
 
 	const setKindOf = useCallback(
 		async ( collectionIds ) => {
 			const run = ++runRef.current;
+			shouldResumeRef.current = false;
 			setState( ( current ) => ( {
 				...current,
 				isSaving: true,
@@ -77,6 +93,7 @@ export default function useCollectionKindOf( collectionId ) {
 
 	useEffect( () => {
 		const run = ++runRef.current;
+		shouldResumeRef.current = false;
 		setState( {
 			collections: [],
 			remaining: 0,
@@ -89,6 +106,7 @@ export default function useCollectionKindOf( collectionId ) {
 				if ( run !== runRef.current ) {
 					return;
 				}
+				shouldResumeRef.current = remaining > 0;
 				setState( {
 					collections,
 					remaining,
@@ -96,9 +114,6 @@ export default function useCollectionKindOf( collectionId ) {
 					isSaving: false,
 					error: null,
 				} );
-				if ( remaining > 0 ) {
-					setKindOf( collections.map( ( { id } ) => id ) );
-				}
 			} )
 			.catch( ( error ) => {
 				if ( run !== runRef.current ) {
@@ -114,7 +129,17 @@ export default function useCollectionKindOf( collectionId ) {
 		return () => {
 			runRef.current += 1;
 		};
-	}, [ path, setKindOf ] );
+	}, [ path ] );
+
+	// Someone who can only read the collection would get a 403 here.
+	const { collections, isResolving } = state;
+	useEffect( () => {
+		if ( ! canEdit || isResolving || ! shouldResumeRef.current ) {
+			return;
+		}
+		shouldResumeRef.current = false;
+		setKindOf( collections.map( ( { id } ) => id ) );
+	}, [ canEdit, isResolving, collections, setKindOf ] );
 
 	return { ...state, setKindOf };
 }
