@@ -86,7 +86,7 @@ const STEPS = [
 		title: () => __( 'This is a collection', 'cortext' ),
 		body: () =>
 			__(
-				'A collection keeps documents together and shows them as a table. Open any of them to write inside.',
+				'It’s made of the documents that share its trait. This page is where you set up that trait’s properties and look at its documents.',
 				'cortext'
 			),
 	},
@@ -103,7 +103,7 @@ const STEPS = [
 		title: () => __( 'Add properties', 'cortext' ),
 		body: () =>
 			__(
-				'Properties describe every document in the collection, like a date or a status. Add one from here.',
+				'Every document with this trait gets its properties, like a date or a status. Add one here.',
 				'cortext'
 			),
 	},
@@ -123,7 +123,7 @@ const STEPS = [
 		title: () => __( 'Give it a trait', 'cortext' ),
 		body: () =>
 			__(
-				'A trait gives this document the properties of a collection, and lists it there too. Look for “Add trait” here.',
+				'A trait gives this document properties, and it shows up in that trait’s collection too. Look for “Add trait” here.',
 				'cortext'
 			),
 	},
@@ -134,7 +134,7 @@ const STEPS = [
 		title: () => __( 'All your traits', 'cortext' ),
 		body: () =>
 			__(
-				'Every collection is also a trait you can add to any document. This is where you see them all.',
+				'Any document can have any of these traits. Open one to go to its collection.',
 				'cortext'
 			),
 	},
