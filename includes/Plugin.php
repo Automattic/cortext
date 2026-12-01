@@ -77,7 +77,6 @@ final class Plugin {
 	}
 
 	public function boot(): void {
-		add_filter( 'cortext_experiments', array( $this, 'register_experiments' ) );
 
 		( new IndexedDefaultMetadata() )->register();
 		( new Screen() )->register();
@@ -141,18 +140,6 @@ final class Plugin {
 		( new Preferences() )->register();
 		( new Abilities() )->register();
 		( new WriteAbilities() )->register();
-	}
-
-	public function register_experiments( array $experiments ): array {
-		$experiments[] = array(
-			'id'          => Templates::EXPERIMENT_ID,
-			'label'       => __( 'Templates', 'cortext' ),
-			'description' => __( 'Start documents from saved templates.', 'cortext' ),
-			'group'       => __( 'Content', 'cortext' ),
-			'default'     => false,
-		);
-
-		return $experiments;
 	}
 
 	private function __construct() {}
