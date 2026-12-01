@@ -406,4 +406,73 @@ describe( 'DataViewNewRowButton templates', () => {
 			'row 7'
 		);
 	} );
+
+	it( 'creates from the default template with New', async () => {
+		useTemplates.mockReturnValue( {
+			templates: [
+				{ id: 10, title: 'Alpha' },
+				{ id: 11, title: 'Beta', is_default: true },
+			],
+		} );
+		instantiateTemplate.mockResolvedValueOnce( { id: 100 } );
+
+		renderButton();
+		fireEvent.click( screen.getByRole( 'button', { name: 'New' } ) );
+
+		await waitFor( () =>
+			expect( instantiateTemplate ).toHaveBeenCalledWith( 11, {
+				field_values: {},
+			} )
+		);
+		expect( mockCreateRowDocument ).not.toHaveBeenCalled();
+	} );
+
+	it( 'starts blank when the default template was deleted elsewhere', async () => {
+		const onCreated = jest.fn();
+		useTemplates.mockReturnValue( {
+			templates: [ { id: 11, title: 'Beta', is_default: true } ],
+		} );
+		instantiateTemplate.mockRejectedValue( {
+			code: 'cortext_template_not_found',
+			message: "Couldn't find that template.",
+		} );
+		mockCreateRowDocument.mockResolvedValueOnce( { id: 102 } );
+
+		renderButton( { onCreated } );
+		fireEvent.click( screen.getByRole( 'button', { name: 'New' } ) );
+
+		await waitFor( () =>
+			expect( onCreated ).toHaveBeenCalledWith( { id: 102 } )
+		);
+		expect( notifyTemplatesChanged ).toHaveBeenCalledWith( {
+			kind: 'row',
+			collectionId: 7,
+		} );
+		expect( screen.queryByRole( 'alert' ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'reports a deleted template picked from the menu', async () => {
+		useTemplates.mockReturnValue( {
+			templates: [ { id: 11, title: 'Beta', is_default: true } ],
+		} );
+		instantiateTemplate.mockRejectedValue( {
+			code: 'cortext_template_not_found',
+			message: "Couldn't find that template.",
+		} );
+
+		renderButton();
+		fireEvent.click(
+			screen.getByRole( 'button', {
+				name: 'Choose how to create a document',
+			} )
+		);
+		fireEvent.click(
+			screen.getByRole( 'menuitem', { name: 'Create from “Beta”' } )
+		);
+
+		expect( await screen.findByRole( 'alert' ) ).toHaveTextContent(
+			"Couldn't find that template."
+		);
+		expect( mockCreateRowDocument ).not.toHaveBeenCalled();
+	} );
 } );
