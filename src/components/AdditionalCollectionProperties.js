@@ -27,10 +27,10 @@ import './CollectionPropertyGroup.scss';
 // the name one of its documents goes by, with the properties that trait brings
 // listed under it. It folds the group when `onToggle` is given, shows the
 // property count while folded, and offers "Remove trait" when `onRemove` is
-// given, disabled with the reason when it is the document's last trait. A trait the row has because another of its traits is a kind of it
-// says where it comes from and can't be removed on its own. Without a
-// collection (the row's traits are still loading) it keeps its height so
-// nothing below moves.
+// given, disabled with the reason when it is the document's last trait. A
+// trait the row has because another of its traits is a kind of it says where
+// it comes from and can't be removed on its own. Without a collection (the
+// row's traits are still loading) it keeps its height so nothing below moves.
 function CollectionGroupHeader( {
 	collection,
 	count = 0,

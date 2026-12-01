@@ -12,7 +12,7 @@ describe( 'permanentDeleteDocumentConfirmation', () => {
 		);
 
 		expect( dialog.message ).toBe(
-			"Delete this collection and the documents that are only in it? Documents that are also in another collection or in the sidebar stay. This can't be undone."
+			"Delete this collection and the documents that are only in it? Documents that are also in another collection or in the sidebar aren't deleted. This can't be undone."
 		);
 		expect( dialog.requireTypeToConfirm ).toBe( true );
 	} );

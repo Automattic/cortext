@@ -44,7 +44,7 @@ export function permanentDeleteDocumentConfirmation( record, counts ) {
 		return {
 			title: __( 'Delete this document permanently?', 'cortext' ),
 			message: __(
-				"Delete this collection and the documents that are only in it? Documents that are also in another collection or in the sidebar stay. This can't be undone.",
+				"Delete this collection and the documents that are only in it? Documents that are also in another collection or in the sidebar aren't deleted. This can't be undone.",
 				'cortext'
 			),
 			requireTypeToConfirm: true,

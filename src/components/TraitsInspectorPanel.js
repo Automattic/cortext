@@ -37,8 +37,9 @@ function renderAddButton( { ref, isOpen, onToggle, disabled } ) {
 }
 
 // The traits a document carries, with "Add trait" and a remove button on
-// each. A document's last trait says why it stays instead. A removal goes through the property groups in the editor, which save
-// the property edits still pending for that trait first.
+// each. A document's last trait says why it stays instead. A removal goes
+// through the property groups in the editor, which save the property edits
+// still pending for that trait first.
 function TraitList( { postId, isReadOnly, inTree } ) {
 	const { collections, hasResolved } = useDocumentTraits( postId );
 	const traitWrites = useTraitMemberships( {
