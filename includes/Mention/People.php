@@ -39,10 +39,11 @@ final class People {
 	 */
 	public function search( string $search, int $document_id, int $limit ): array {
 		$args = array(
-			'capability' => self::MEMBER_CAPABILITY,
-			'number'     => $limit * self::CANDIDATE_FACTOR,
-			'orderby'    => 'display_name',
-			'order'      => 'ASC',
+			'capability'  => self::MEMBER_CAPABILITY,
+			'number'      => $limit * self::CANDIDATE_FACTOR,
+			'orderby'     => 'display_name',
+			'order'       => 'ASC',
+			'count_total' => false,
 		);
 
 		$search = trim( $search );

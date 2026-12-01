@@ -64,6 +64,49 @@ function attributeHTML( value ) {
 		: value;
 }
 
+const NO_MENTIONS = { documents: [], people: [] };
+const mentionIdsByValue = new WeakMap();
+
+function mentionIdsInHTML( html ) {
+	const documents = collectMentionIdsFromHTML( html );
+	const people = collectPersonIdsFromHTML( html );
+	return documents.length || people.length
+		? { documents, people }
+		: NO_MENTIONS;
+}
+
+// The selectors below run on every editor change. An edited `RichTextData`
+// serializes again on each `toHTMLString()`, so remember the ids per value:
+// values never change, and blocks nobody touched keep theirs.
+function mentionIdsInValue( value ) {
+	if ( typeof value === 'string' ) {
+		return mentionIdsInHTML( value );
+	}
+	if ( typeof value?.toHTMLString !== 'function' ) {
+		return NO_MENTIONS;
+	}
+	let ids = mentionIdsByValue.get( value );
+	if ( ! ids ) {
+		ids = mentionIdsInHTML( value.toHTMLString() );
+		mentionIdsByValue.set( value, ids );
+	}
+	return ids;
+}
+
+function collectEditorMentionIds( blocks ) {
+	const documents = new Set();
+	const people = new Set();
+	blocks.forEach( ( block ) => {
+		Object.values( block.attributes ?? {} ).forEach( ( value ) => {
+			const ids = mentionIdsInValue( value );
+			ids.documents.forEach( ( id ) => documents.add( id ) );
+			ids.people.forEach( ( id ) => people.add( id ) );
+		} );
+	} );
+	const sorted = ( set ) => [ ...set ].sort( ( a, b ) => a - b );
+	return { documents: sorted( documents ), people: sorted( people ) };
+}
+
 function collectBlocks( blocks, out = [] ) {
 	blocks.forEach( ( block ) => {
 		out.push( block );
@@ -289,20 +332,9 @@ export function rewriteMentionSnapshots( html, targets ) {
 	};
 }
 
-function collectPersonIds( blocks ) {
-	const ids = new Set();
-	blocks.forEach( ( block ) => {
-		Object.values( block.attributes ?? {} ).forEach( ( value ) => {
-			collectPersonIdsFromHTML( attributeHTML( value ) ).forEach(
-				( id ) => ids.add( id )
-			);
-		} );
-	} );
-	return [ ...ids ].sort( ( a, b ) => a - b );
-}
-
 // Keeps person mentions showing each person's current name.
 function usePersonMentionRefresh( {
+	personIds,
 	registry,
 	updateBlockAttributes,
 	__unstableMarkNextChangeAsNotPersistent,
@@ -312,14 +344,6 @@ function usePersonMentionRefresh( {
 		0
 	);
 	useEffect( () => subscribeToPeople( bumpPeopleVersion ), [] );
-
-	const personIds = useSelect(
-		( select ) =>
-			collectPersonIds(
-				collectBlocks( select( blockEditorStore ).getBlocks() )
-			).join( ',' ),
-		[]
-	);
 
 	useEffect( () => {
 		if ( ! personIds ) {
@@ -338,6 +362,9 @@ function usePersonMentionRefresh( {
 			const nextAttributes = {};
 			Object.entries( block.attributes ?? {} ).forEach(
 				( [ key, value ] ) => {
+					if ( ! mentionIdsInValue( value ).people.length ) {
+						return;
+					}
 					const result = rewritePersonSnapshots(
 						attributeHTML( value ),
 						getPerson
@@ -375,43 +402,39 @@ export default function CortextMentions() {
 		);
 	}, [ navigate ] );
 
-	// Track the mention ids plus each target's title/link. The selector still
-	// runs on store changes, but this string only changes when the mention set
-	// changes or a target is renamed.
-	const signature = useSelect( ( select ) => {
-		const mentionedIds = new Set();
-		collectBlocks( select( blockEditorStore ).getBlocks() ).forEach(
-			( block ) => {
-				Object.values( block.attributes ?? {} ).forEach( ( value ) => {
-					collectMentionIdsFromHTML( attributeHTML( value ) ).forEach(
-						( id ) => mentionedIds.add( id )
-					);
-				} );
-			}
+	// Track the mention ids plus each document's title/link. The selector
+	// still runs on store changes, but these strings only change when the
+	// mentions change or a document is renamed.
+	const { signature, personIds } = useSelect( ( select ) => {
+		const ids = collectEditorMentionIds(
+			collectBlocks( select( blockEditorStore ).getBlocks() )
 		);
 		const core = select( coreStore );
-		return [ ...mentionedIds ]
-			.sort( ( a, b ) => a - b )
-			.map( ( id ) => {
-				const record = core.getEntityRecord(
-					'postType',
-					DOCUMENT_POST_TYPE,
-					id,
-					TARGET_QUERY
-				);
-				if ( ! record ) {
-					return `${ id }:`;
-				}
-				const link = record.link ?? '';
-				return `${ id }:${ documentTitle( record ) }:${ link }`;
-			} )
-			.join( '|' );
+		return {
+			signature: ids.documents
+				.map( ( id ) => {
+					const record = core.getEntityRecord(
+						'postType',
+						DOCUMENT_POST_TYPE,
+						id,
+						TARGET_QUERY
+					);
+					if ( ! record ) {
+						return `${ id }:`;
+					}
+					const link = record.link ?? '';
+					return `${ id }:${ documentTitle( record ) }:${ link }`;
+				} )
+				.join( '|' ),
+			personIds: ids.people.join( ',' ),
+		};
 	}, [] );
 
 	const { updateBlockAttributes, __unstableMarkNextChangeAsNotPersistent } =
 		useDispatch( blockEditorStore );
 
 	usePersonMentionRefresh( {
+		personIds,
 		registry,
 		updateBlockAttributes,
 		__unstableMarkNextChangeAsNotPersistent,
@@ -429,25 +452,23 @@ export default function CortextMentions() {
 		const targets = new Map();
 		blocks.forEach( ( block ) => {
 			Object.values( block.attributes ?? {} ).forEach( ( value ) => {
-				collectMentionIdsFromHTML( attributeHTML( value ) ).forEach(
-					( id ) => {
-						if ( targets.has( id ) ) {
-							return;
-						}
-						const record = core.getEntityRecord(
-							'postType',
-							DOCUMENT_POST_TYPE,
-							id,
-							TARGET_QUERY
-						);
-						if ( record ) {
-							targets.set( id, {
-								title: documentTitle( record ),
-								href: record.link,
-							} );
-						}
+				mentionIdsInValue( value ).documents.forEach( ( id ) => {
+					if ( targets.has( id ) ) {
+						return;
 					}
-				);
+					const record = core.getEntityRecord(
+						'postType',
+						DOCUMENT_POST_TYPE,
+						id,
+						TARGET_QUERY
+					);
+					if ( record ) {
+						targets.set( id, {
+							title: documentTitle( record ),
+							href: record.link,
+						} );
+					}
+				} );
 			} );
 		} );
 
@@ -459,6 +480,9 @@ export default function CortextMentions() {
 			const nextAttributes = {};
 			Object.entries( block.attributes ?? {} ).forEach(
 				( [ key, value ] ) => {
+					if ( ! mentionIdsInValue( value ).documents.length ) {
+						return;
+					}
 					const result = rewriteMentionSnapshots(
 						attributeHTML( value ),
 						targets
