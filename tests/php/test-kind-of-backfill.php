@@ -63,30 +63,19 @@ final class Test_Kind_Of_Backfill extends BaseTestCase {
 		parent::tear_down();
 	}
 
-	public function test_the_heartbeat_finishes_an_interrupted_link(): void {
-		KindOfBackfill::track( $this->authors, 5 );
-		$this->age_pending( $this->authors );
-		( new KindOfBackfill( null, 2, 60.0 ) )->register();
-
-		do_action( 'heartbeat_tick', array(), 'toplevel_page_cortext' );
-
-		$this->assertSame( 5, $this->rows_in( $this->people ) );
-		$this->assertSame( array(), KindOfBackfill::pending() );
-		$this->assertFalse( get_option( KindOfBackfill::LOCK_OPTION ) );
-	}
-
-	public function test_a_tick_stops_at_its_budget_and_the_next_one_carries_on(): void {
+	public function test_the_heartbeat_finishes_an_interrupted_link_a_batch_per_tick(): void {
 		KindOfBackfill::track( $this->authors, 5 );
 		$touched_at = $this->age_pending( $this->authors );
-		$backfill   = new KindOfBackfill( null, 2, 0.0 );
+		( new KindOfBackfill( 2 ) )->register();
 
-		$backfill->run();
+		$this->tick();
 
 		$this->assertSame( 2, $this->rows_in( $this->people ) );
 		$this->assertSame( array( $this->authors => $touched_at ), KindOfBackfill::pending() );
+		$this->assertFalse( get_option( KindOfBackfill::LOCK_OPTION ) );
 
-		$backfill->run();
-		$backfill->run();
+		$this->tick();
+		$this->tick();
 
 		$this->assertSame( 5, $this->rows_in( $this->people ) );
 		$this->assertSame( array(), KindOfBackfill::pending() );
@@ -95,10 +84,29 @@ final class Test_Kind_Of_Backfill extends BaseTestCase {
 	public function test_a_collection_still_being_linked_from_the_inspector_is_left_alone(): void {
 		KindOfBackfill::track( $this->authors, 5 );
 
-		( new KindOfBackfill( null, 2, 60.0 ) )->run();
+		( new KindOfBackfill( 10 ) )->run();
 
 		$this->assertSame( 0, $this->rows_in( $this->people ) );
 		$this->assertArrayHasKey( $this->authors, KindOfBackfill::pending() );
+	}
+
+	public function test_a_collection_whose_batch_fails_drops_off_the_list(): void {
+		KindOfBackfill::track( $this->authors, 5 );
+		$this->age_pending( $this->authors );
+		// People keeps its trait but is no longer a collection, so bringing
+		// documents into it fails.
+		wp_update_post(
+			array(
+				'ID'        => $this->people,
+				'post_type' => 'post',
+			)
+		);
+
+		( new KindOfBackfill( 10 ) )->run();
+
+		$this->assertSame( 0, $this->rows_in( $this->people ) );
+		$this->assertSame( array(), KindOfBackfill::pending() );
+		$this->assertFalse( get_option( KindOfBackfill::LOCK_OPTION ) );
 	}
 
 	public function test_a_tick_waits_while_another_one_holds_the_lock(): void {
@@ -106,7 +114,7 @@ final class Test_Kind_Of_Backfill extends BaseTestCase {
 		$this->age_pending( $this->authors );
 		add_option( KindOfBackfill::LOCK_OPTION, time() );
 
-		( new KindOfBackfill( null, 2, 60.0 ) )->run();
+		( new KindOfBackfill( 10 ) )->run();
 
 		$this->assertSame( 0, $this->rows_in( $this->people ) );
 	}
@@ -116,10 +124,14 @@ final class Test_Kind_Of_Backfill extends BaseTestCase {
 		$this->age_pending( $this->authors );
 		add_option( KindOfBackfill::LOCK_OPTION, time() - HOUR_IN_SECONDS );
 
-		( new KindOfBackfill( null, 2, 60.0 ) )->run();
+		( new KindOfBackfill( 10 ) )->run();
 
 		$this->assertSame( 5, $this->rows_in( $this->people ) );
 		$this->assertFalse( get_option( KindOfBackfill::LOCK_OPTION ) );
+	}
+
+	private function tick(): void {
+		do_action( 'heartbeat_tick', array(), 'toplevel_page_cortext' );
 	}
 
 	/**
