@@ -23,6 +23,7 @@ use WP_REST_Response;
 final class Test_Row_Trash_Cascade extends BaseTestCase {
 
 	use InMemoryPostsQuery;
+	use InMemoryReversePointerDelete;
 	use InMemoryTermStore;
 
 	public function set_up(): void {
@@ -43,6 +44,7 @@ final class Test_Row_Trash_Cascade extends BaseTestCase {
 
 		$this->install_in_memory_term_store();
 		$this->install_in_memory_posts_query();
+		$this->install_in_memory_reverse_pointer_delete();
 
 		( new TrashCascade() )->register();
 	}
@@ -52,6 +54,7 @@ final class Test_Row_Trash_Cascade extends BaseTestCase {
 		delete_option( 'cortext_field_values_index_status' );
 		delete_option( 'cortext_field_values_schema_version' );
 		remove_all_filters( 'wordbless_wpdb_delete' );
+		$this->uninstall_in_memory_reverse_pointer_delete();
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 		parent::tear_down();
@@ -423,6 +426,77 @@ final class Test_Row_Trash_Cascade extends BaseTestCase {
 			array( $shared_row ),
 			Relations::relation_values( $target_row, $reverse_field ),
 			'A shared relation field remains valid through the surviving collection.'
+		);
+	}
+
+	public function test_removing_row_references_drops_only_its_own_reverse_pointers(): void {
+		[ $source_collection, $row_ids ] = $this->create_collection_with_rows( 3 );
+		$target_collection               = $this->create_collection();
+		$target_row                      = $this->create_row_for_collection( $target_collection );
+		$other_target                    = $this->create_row_for_collection( $target_collection );
+
+		$forward_field = $this->create_relation_field( $source_collection, 'Related', $target_collection );
+		$reverse_field = $this->create_relation_field( $target_collection, 'Backlinks', $source_collection );
+		update_post_meta( $forward_field, 'relation_reverse_field_id', (string) $reverse_field );
+		update_post_meta( $reverse_field, 'relation_reverse_field_id', (string) $forward_field );
+
+		foreach ( $row_ids as $row_id ) {
+			add_post_meta( $row_id, Relations::meta_key( $forward_field ), (string) $target_row );
+			add_post_meta( $target_row, Relations::meta_key( $reverse_field ), (string) $row_id );
+		}
+		add_post_meta( $row_ids[1], Relations::meta_key( $forward_field ), (string) $other_target );
+		add_post_meta( $other_target, Relations::meta_key( $reverse_field ), (string) $row_ids[1] );
+		add_post_meta( $row_ids[2], Relations::meta_key( $forward_field ), (string) $other_target );
+		add_post_meta( $other_target, Relations::meta_key( $reverse_field ), (string) $row_ids[2] );
+
+		// WorDBless returns no meta for a key-less `get_post_meta()`, so pass
+		// the field ids the way the membership paths do.
+		Relations::remove_deleted_row_references( $row_ids[1], array( $forward_field ) );
+
+		$this->assertSame(
+			array( $row_ids[0], $row_ids[2] ),
+			Relations::relation_values( $target_row, $reverse_field ),
+			'The target drops the deleted row and keeps the others in order.'
+		);
+		$this->assertSame(
+			array( $row_ids[2] ),
+			Relations::relation_values( $other_target, $reverse_field ),
+			'Every target of the deleted row loses its pointer.'
+		);
+	}
+
+	public function test_removing_row_references_frees_a_single_valued_reverse_slot_it_holds(): void {
+		[ $source_collection, $row_ids ] = $this->create_collection_with_rows( 3 );
+		$target_collection               = $this->create_collection();
+		$claimed_target                  = $this->create_row_for_collection( $target_collection );
+		$held_target                     = $this->create_row_for_collection( $target_collection );
+
+		$forward_field = $this->create_relation_field( $source_collection, 'Related', $target_collection );
+		$reverse_field = $this->create_relation_field( $target_collection, 'Owner', $source_collection );
+		update_post_meta( $reverse_field, 'relation_multiple', '0' );
+		update_post_meta( $forward_field, 'relation_reverse_field_id', (string) $reverse_field );
+		update_post_meta( $reverse_field, 'relation_reverse_field_id', (string) $forward_field );
+
+		// The first row holds the claimed target's only slot; the second still
+		// points at it but lost the slot. The third holds the other target.
+		add_post_meta( $row_ids[0], Relations::meta_key( $forward_field ), (string) $claimed_target );
+		add_post_meta( $row_ids[1], Relations::meta_key( $forward_field ), (string) $claimed_target );
+		add_post_meta( $claimed_target, Relations::meta_key( $reverse_field ), (string) $row_ids[0] );
+		add_post_meta( $row_ids[2], Relations::meta_key( $forward_field ), (string) $held_target );
+		add_post_meta( $held_target, Relations::meta_key( $reverse_field ), (string) $row_ids[2] );
+
+		Relations::remove_deleted_row_references( $row_ids[1], array( $forward_field ) );
+		Relations::remove_deleted_row_references( $row_ids[2], array( $forward_field ) );
+
+		$this->assertSame(
+			array( $row_ids[0] ),
+			Relations::relation_values( $claimed_target, $reverse_field ),
+			'A row that does not hold the slot leaves it alone.'
+		);
+		$this->assertSame(
+			array(),
+			Relations::relation_values( $held_target, $reverse_field ),
+			'The row that held the slot frees it.'
 		);
 	}
 

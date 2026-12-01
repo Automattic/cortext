@@ -61,10 +61,11 @@ final class Relations {
 				$entry = $entry->id;
 			}
 			$id = (int) $entry;
-			if ( $id > 0 && ! in_array( $id, $ids, true ) ) {
-				$ids[] = $id;
+			if ( $id > 0 ) {
+				$ids[ $id ] = $id;
 			}
 		}
+		$ids = array_values( $ids );
 		if ( ! $multiple && count( $ids ) > 1 ) {
 			return array_slice( $ids, 0, 1 );
 		}
@@ -584,20 +585,15 @@ final class Relations {
 				continue;
 			}
 
-			$targets = array_map( 'intval', self::relation_values( $row_id, $field_id ) );
-			foreach ( $targets as $related_id ) {
-				$reverse_values = self::relation_values( $related_id, $reverse_id );
-				self::set_relation_values(
-					$related_id,
-					$reverse_id,
-					array_values( array_diff( $reverse_values, array( $row_id ) ) ),
-					self::relation_is_multiple( $reverse_id )
-				);
+			$targets = self::relation_values( $row_id, $field_id );
+			if ( count( $targets ) === 0 ) {
+				continue;
 			}
+			self::detach_reverse_pointers( $reverse_id, $row_id, $targets );
 
-			// `set_relation_values` only writes meta; the relation sidecar is
-			// maintained explicitly, so re-index each target's reverse field or
-			// the deleted row lingers in `cortext_field_values`.
+			// The direct DELETE skips the meta hooks that keep the relation
+			// sidecar in sync, so re-index each target's reverse field or the
+			// deleted row lingers in `cortext_field_values`.
 			self::reindex_targets( $targets, $reverse_id );
 		}
 	}

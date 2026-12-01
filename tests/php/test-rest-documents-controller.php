@@ -29,6 +29,7 @@ use WP_REST_Server;
 final class Test_Rest_Documents_Controller extends BaseTestCase {
 
 	use InMemoryPostsQuery;
+	use InMemoryReversePointerDelete;
 	use InMemoryTermStore;
 
 	public function set_up(): void {
@@ -46,6 +47,7 @@ final class Test_Rest_Documents_Controller extends BaseTestCase {
 
 		$this->install_in_memory_term_store();
 		$this->install_in_memory_posts_query();
+		$this->install_in_memory_reverse_pointer_delete();
 		$archive_cascade = new ArchiveCascade();
 		$archive_cascade->register_status();
 		$archive_cascade->register_meta();
@@ -56,6 +58,7 @@ final class Test_Rest_Documents_Controller extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
+		$this->uninstall_in_memory_reverse_pointer_delete();
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 		wp_set_current_user( 0 );
