@@ -26,7 +26,7 @@ export default function KindOfPanel( { collectionId } ) {
 			<div className="cortext-document-inspector__tools">
 				<p className="cortext-document-inspector__help">
 					{ __(
-						"Pick what this collection is a kind of: Author is a kind of Person, for example. Its documents join that collection too and get its properties, and they can't drop it on their own. Clearing this later leaves them there.",
+						"Pick what this trait is a kind of: every Author is a Person, for example. Documents with this trait get that one too, with its properties, and can't drop it on their own. Clearing this later doesn't take it away.",
 						'cortext'
 					) }
 				</p>
@@ -44,7 +44,7 @@ export default function KindOfPanel( { collectionId } ) {
 							>
 								{ current
 									? currentName
-									: __( 'Choose a collection', 'cortext' ) }
+									: __( 'Choose a trait', 'cortext' ) }
 							</Button>
 						) }
 						renderContent={ ( { onClose } ) => (

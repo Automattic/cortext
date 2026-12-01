@@ -8,11 +8,11 @@ This page covers the main pieces and what you can do with them. Cortext is in be
 
 **Documents** are the basic unit, and everything in Cortext is a document. You write a document in the WordPress block editor, and documents nest inside each other to form an outline. A quick note, a full public page, and a collection are all documents, and so is everything inside a collection.
 
-**Collections** are documents that hold other documents with the same properties. A collection describes a kind of thing you want to track, such as Books, People, or Tasks, and defines the properties every document in it shares.
+**Collections** are the documents that share a trait, such as Books, People, or Tasks. A collection is a document too, and its page is where you set up that trait's properties and look at its documents.
 
-**Properties** are the typed slots a collection defines, such as Price or Status. When you add a property you pick its type: Text, Number, Select, Multi-select, Date, Date and time, Checkbox, URL, Email, Relation, or Rollup. The type decides how you enter a value and how Cortext shows it. You can change a property's type later.
+**Properties** are the typed slots a trait defines, such as Price or Status. When you add a property you pick its type: Text, Number, Select, Multi-select, Date, Date and time, Checkbox, URL, Email, Relation, or Rollup. The type decides how you enter a value and how Cortext shows it. You can change a property's type later.
 
-Each **document in a collection** has its own values for the collection's properties. It is a document like any other, so you can open it and write longer content below its properties.
+Each **document in a collection** has its own values for its trait's properties. It is a document like any other, so you can open it and write longer content below its properties.
 
 **Layouts** are the ways to look at a collection. The same documents can show as a table, a grid of cards, or a list. Changing the layout or the sort order does not change the underlying data.
 
@@ -20,7 +20,7 @@ Each **document in a collection** has its own values for the collection's proper
 
 **Rollups** summarize what a relation points to. A Rollup property can pull a value from the related documents, such as counting them or adding up one of their number properties.
 
-**Traits** let a document belong to more than one collection. Add a trait to a document and it joins that collection too: it shows in its views and gets its properties, and there is still only one document. A collection can also be a kind of another one. If Author is a kind of Person, every author is a person too.
+**Traits** give documents their properties. The documents that share a trait make up its collection, so a document with several traits shows up in several collections and is still one document. A trait can also be a kind of another one. If Author is a kind of Person, every author is a person too.
 
 ## Doing things
 
@@ -31,10 +31,10 @@ Each **document in a collection** has its own values for the collection's proper
 - **Switch layout.** Toggle between table, grid, and list to see the same documents differently.
 - **Link documents.** Add a Relation property, pick the collection it points to, then connect documents from either side.
 - **Summarize with a rollup.** Add a Rollup property on top of a relation to count or total the related documents.
-- **Add a trait.** Open a document and choose "Add trait" to put it in a collection, or in one more. You can also type `#` in the text and pick a collection. That leaves a mention behind; deleting the mention keeps the trait.
+- **Add a trait.** Open a document and choose "Add trait" to give it that trait's properties; it shows up in the trait's collection too. You can also type `#` in the text and pick a trait. That leaves a mention behind; deleting the mention keeps the trait.
 - **Remove a trait.** Open the menu on the trait's property group and choose "Remove trait". The document keeps its values for that trait's properties, and they come back if you add it again. A document that isn't in the sidebar lives only in its collections, so it always keeps at least one trait.
 - **Name one document.** Open a collection's settings and set "Singular name" under Identity, like "Author" for Authors. Documents use it in their property groups and in "Add trait".
-- **Make a collection a kind of another.** Open the collection, find "Kind of" in the settings sidebar, and pick the other collection. Its documents join that collection too, including the ones it already has. A trait that comes this way shows as "inherited from Author" and comes off only after the trait that brings it.
+- **Make a trait a kind of another.** Open the collection, find "Kind of" in the settings sidebar, and pick the other trait. Every document with this trait gets that one too, including the ones that have it already. A trait that comes this way shows as "inherited from Author" and comes off only after the trait that brings it.
 - **See every trait.** Open the Traits view from the sidebar to list the traits in your workspace, with how many documents have each one. Open a trait to go to its collection.
 - **Embed a collection.** Inside a document, insert the "Collection view" block to show a collection's documents in place.
 - **Publish.** Publish a document to render it on your public site with the active WordPress theme.

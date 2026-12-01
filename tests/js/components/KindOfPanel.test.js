@@ -57,7 +57,7 @@ describe( 'KindOfPanel', () => {
 		renderPanel();
 
 		fireEvent.click(
-			screen.getByRole( 'button', { name: 'Choose a collection' } )
+			screen.getByRole( 'button', { name: 'Choose a trait' } )
 		);
 		fireEvent.click(
 			screen.getByRole( 'button', {
