@@ -6,12 +6,10 @@ import { plus } from '@wordpress/icons';
 
 import DocumentIcon from './DocumentIcon';
 import { COLLECTION_ICON } from '../documents';
-import { COLLECTION_QUERY, DOCUMENT_POST_TYPE } from '../collections';
+import { DOCUMENT_POST_TYPE, traitPickerQuery } from '../collections';
 import { traitLabel } from '../documents/traits';
 
 import './AddTraitControl.scss';
-
-const COLLECTIONS_PER_PAGE = 20;
 
 function mergeCollectionsById( previous, incoming ) {
 	const merged = new Map();
@@ -54,9 +52,9 @@ function suggestionLabel( record ) {
 	);
 }
 
-// The "Add trait" button after a document's property groups. It opens a search
-// over the collections the document does not belong to yet and hands the pick
-// to `onAdd`; the caller owns the write. A line at the top says what a trait
+// The "Add trait" button after a document's property groups, also used by the
+// Traits panel and Kind of. It opens a search over the traits not in
+// `currentIds` and hands the pick to `onAdd`; the caller owns the write. A line at the top says what a trait
 // does, and `help` swaps it for the caller's. `renderToggle` swaps the default
 // button for another one, which must forward `ref` so the search can anchor
 // to it.
@@ -76,12 +74,7 @@ export default function AddTraitControl( {
 
 	const trimmedSearch = search.trim();
 	const collectionQuery = useMemo(
-		() => ( {
-			...COLLECTION_QUERY,
-			per_page: COLLECTIONS_PER_PAGE,
-			page,
-			...( trimmedSearch ? { search: trimmedSearch } : {} ),
-		} ),
+		() => traitPickerQuery( page, trimmedSearch ),
 		[ page, trimmedSearch ]
 	);
 	const {

@@ -1,64 +1,33 @@
-import { __, sprintf } from '@wordpress/i18n';
+import { __ } from '@wordpress/i18n';
 import { Button, SearchControl, Spinner } from '@wordpress/components';
 import { useState } from '@wordpress/element';
 
-import { traitLabel } from '../../documents/traits';
 import useCollectionSearch from '../../hooks/useCollectionSearch';
 
-export default function CollectionPicker( {
-	selectedId = '',
-	excludeId = null,
-	showSingularName = false,
-	onSelect,
-} ) {
+export default function CollectionPicker( { selectedId = '', onSelect } ) {
 	// Every document that defines a schema, searched on the server so
-	// collections past the first page stay reachable. A picker of traits
-	// names each one by its singular name and talks about traits throughout.
+	// collections past the first page stay reachable.
 	const [ query, setQuery ] = useState( '' );
-	const { records, isResolving, hasResolved } = useCollectionSearch( query, {
-		withSingularName: showSingularName,
-	} );
-	const matches = records?.filter(
-		( collection ) => collection.id !== excludeId
-	);
-
-	const collectionTitle = ( collection ) => {
-		const title =
-			collection.title?.rendered ||
-			collection.title?.raw ||
-			`#${ collection.id }`;
-		return showSingularName
-			? traitLabel( collection.meta?.cortext_singular_name, title )
-			: title;
-	};
-
-	if ( ! query && hasResolved && ! matches?.length ) {
+	const { records, isResolving, hasResolved } = useCollectionSearch( query );
+	if ( ! query && hasResolved && ! records?.length ) {
 		return (
 			<p className="cortext-data-view-picker__empty">
-				{ showSingularName
-					? __( 'No other traits yet.', 'cortext' )
-					: __( 'No collections yet.', 'cortext' ) }
+				{ __( 'No collections yet.', 'cortext' ) }
 			</p>
 		);
 	}
 
 	let results;
-	if ( ! matches?.length ) {
+	if ( ! records?.length ) {
 		results = isResolving ? (
 			<Spinner />
 		) : (
 			<p className="cortext-data-view-picker__empty">
-				{ showSingularName
-					? sprintf(
-							/* translators: %s: what the user searched for. */
-							__( 'No traits match “%s”.', 'cortext' ),
-							query.trim()
-					  )
-					: __( 'No collections match your search.', 'cortext' ) }
+				{ __( 'No collections match your search.', 'cortext' ) }
 			</p>
 		);
 	} else {
-		results = matches.map( ( collection ) => {
+		results = records.map( ( collection ) => {
 			const isSelected =
 				selectedId && Number( selectedId ) === collection.id;
 
@@ -70,7 +39,9 @@ export default function CollectionPicker( {
 					isPressed={ isSelected }
 					onClick={ () => onSelect( collection.id ) }
 				>
-					{ collectionTitle( collection ) }
+					{ collection.title?.rendered ||
+						collection.title?.raw ||
+						`#${ collection.id }` }
 				</Button>
 			);
 		} );
@@ -83,11 +54,7 @@ export default function CollectionPicker( {
 				className="cortext-collection-chooser__search"
 				value={ query }
 				onChange={ setQuery }
-				placeholder={
-					showSingularName
-						? __( 'Search traits', 'cortext' )
-						: __( 'Search collections', 'cortext' )
-				}
+				placeholder={ __( 'Search collections', 'cortext' ) }
 			/>
 			{ results }
 		</div>

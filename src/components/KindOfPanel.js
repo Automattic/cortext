@@ -1,14 +1,16 @@
-import { Button, Dropdown, Notice, PanelBody } from '@wordpress/components';
+import { Button, Notice, PanelBody } from '@wordpress/components';
 import { __, _n, sprintf } from '@wordpress/i18n';
 
-import CollectionPicker from '../blocks/data-view/CollectionPicker';
+import { COLLECTION_ICON } from '../documents';
 import { traitLabel } from '../documents/traits';
 import useCollectionKindOf from '../hooks/useCollectionKindOf';
+import AddTraitControl from './AddTraitControl';
+import DocumentIcon from './DocumentIcon';
 
 // Inspector panel where a collection says it is a kind of another one:
 // Author is a kind of Person. Its documents then join that collection too.
-// The pick is named as a trait, by its singular name; the progress line names
-// the collection the documents are joining.
+// The pick uses the same trait picker as "Add trait", named by its singular
+// name; the progress line names the collection the documents are joining.
 export default function KindOfPanel( { collectionId } ) {
 	const { collections, remaining, isResolving, isSaving, error, setKindOf } =
 		useCollectionKindOf( collectionId );
@@ -31,34 +33,46 @@ export default function KindOfPanel( { collectionId } ) {
 					) }
 				</p>
 				<div className="cortext-document-inspector__control-row">
-					<Dropdown
-						contentClassName="cortext-data-view-toolbar-popover"
-						popoverProps={ { placement: 'left-start' } }
-						renderToggle={ ( { isOpen, onToggle } ) => (
+					<AddTraitControl
+						currentIds={
+							new Set(
+								[ collectionId, current?.id ].filter( Boolean )
+							)
+						}
+						help={ __(
+							'Pick what this trait is a kind of.',
+							'cortext'
+						) }
+						isSaving={ isBusy }
+						onAdd={ ( record ) => setKindOf( [ record.id ] ) }
+						renderToggle={ ( {
+							ref,
+							isOpen,
+							onToggle,
+							disabled,
+						} ) => (
 							<Button
+								ref={ ref }
 								variant="secondary"
+								iconSize={ 18 }
+								icon={
+									current?.title ? (
+										<DocumentIcon
+											icon={
+												current.icon || COLLECTION_ICON
+											}
+										/>
+									) : undefined
+								}
 								onClick={ onToggle }
 								aria-expanded={ isOpen }
-								disabled={ isBusy }
+								disabled={ disabled }
 								__next40pxDefaultSize
 							>
 								{ current
 									? currentName
 									: __( 'Choose a trait', 'cortext' ) }
 							</Button>
-						) }
-						renderContent={ ( { onClose } ) => (
-							<div className="cortext-data-view-toolbar-popover__content">
-								<CollectionPicker
-									selectedId={ current?.id }
-									excludeId={ collectionId }
-									showSingularName
-									onSelect={ ( id ) => {
-										setKindOf( [ id ] );
-										onClose();
-									} }
-								/>
-							</div>
 						) }
 					/>
 					{ current ? (
