@@ -82,6 +82,15 @@ export default function DataViewNewRowButton( {
 		enabled: templatesEnabled,
 	} );
 	const createRowDocument = useCreateRowDocument();
+	// New starts from the collection's default template, if it has one. The
+	// menu keeps a blank option next to the templates.
+	const defaultTemplate = useMemo(
+		() =>
+			templatesEnabled
+				? templates.find( ( template ) => template.is_default ) ?? null
+				: null,
+		[ templates, templatesEnabled ]
+	);
 
 	const prefillableFieldIds = useMemo(
 		() =>
@@ -97,7 +106,7 @@ export default function DataViewNewRowButton( {
 	);
 
 	const createRow = useCallback(
-		async ( template = null ) => {
+		async ( template = null, { fallbackToBlank = false } = {} ) => {
 			setIsCreating( true );
 			setError( null );
 			const meta = prefillFromFilters(
@@ -105,11 +114,28 @@ export default function DataViewNewRowButton( {
 				prefillableFieldIds
 			);
 			try {
-				const created = template?.id
-					? await instantiateTemplate( template.id, {
-							field_values: meta,
-					  } )
-					: await createRowDocument( { collectionId, meta } );
+				let created;
+				try {
+					created = template?.id
+						? await instantiateTemplate( template.id, {
+								field_values: meta,
+						  } )
+						: await createRowDocument( { collectionId, meta } );
+				} catch ( err ) {
+					if (
+						! fallbackToBlank ||
+						err?.code !== 'cortext_template_not_found'
+					) {
+						throw err;
+					}
+					// The default was deleted elsewhere. Refresh the menus and
+					// start this one blank, as New does without a default.
+					notifyTemplatesChanged( {
+						kind: TEMPLATE_KIND_ROW,
+						collectionId,
+					} );
+					created = await createRowDocument( { collectionId, meta } );
+				}
 				onCreated( created );
 			} catch ( err ) {
 				setError(
@@ -171,7 +197,9 @@ export default function DataViewNewRowButton( {
 			className={ primaryClassName }
 			variant="tertiary"
 			icon={ plus }
-			onClick={ () => createRow() }
+			onClick={ () =>
+				createRow( defaultTemplate, { fallbackToBlank: true } )
+			}
 			isBusy={ isCreating }
 			disabled={ disabled || isCreating || ! collectionId }
 		>

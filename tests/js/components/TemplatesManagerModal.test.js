@@ -66,19 +66,25 @@ jest.mock( '@wordpress/dataviews/wp', () => {
 										: field.getValue( { item } ) }
 								</span>
 							) ) }
-							{ actions.map( ( action ) => (
-								<button
-									key={ action.id }
-									type="button"
-									onClick={ () =>
-										action.RenderModal
-											? setModal( { action, item } )
-											: action.callback( [ item ] )
-									}
-								>
-									{ `${ action.label } ${ item.id }` }
-								</button>
-							) ) }
+							{ actions
+								.filter(
+									( action ) =>
+										! action.isEligible ||
+										action.isEligible( item )
+								)
+								.map( ( action ) => (
+									<button
+										key={ action.id }
+										type="button"
+										onClick={ () =>
+											action.RenderModal
+												? setModal( { action, item } )
+												: action.callback( [ item ] )
+										}
+									>
+										{ `${ action.label } ${ item.id }` }
+									</button>
+								) ) }
 						</div>
 					) ) }
 					{ modal ? (
@@ -99,6 +105,7 @@ jest.mock( '../../../src/templates', () => ( {
 	deleteTemplate: jest.fn(),
 	duplicateTemplate: jest.fn(),
 	notifyTemplatesChanged: jest.fn(),
+	setTemplateDefault: jest.fn(),
 	useTemplates: jest.fn(),
 } ) );
 
@@ -107,6 +114,7 @@ import {
 	deleteTemplate,
 	duplicateTemplate,
 	notifyTemplatesChanged,
+	setTemplateDefault,
 	useTemplates,
 } from '../../../src/templates';
 
@@ -121,7 +129,13 @@ const templates = [
 		},
 		modified: '2026-12-01 10:00:00',
 	},
-	{ id: 2, title: '', field_values: {}, modified: '2026-12-01 09:00:00' },
+	{
+		id: 2,
+		title: '',
+		field_values: {},
+		is_default: true,
+		modified: '2026-12-01 09:00:00',
+	},
 ];
 
 function renderModal( props = {} ) {
@@ -150,6 +164,7 @@ beforeEach( () => {
 	deleteTemplate.mockReset();
 	duplicateTemplate.mockReset();
 	notifyTemplatesChanged.mockReset();
+	setTemplateDefault.mockReset();
 	useTemplates.mockReturnValue( { templates, isResolving: false } );
 } );
 
@@ -248,5 +263,35 @@ describe( 'TemplatesManagerModal', () => {
 		expect(
 			screen.getByText( 'No templates yet. Start one with New template.' )
 		).toBeInTheDocument();
+	} );
+
+	it( 'marks the default template and offers to switch it', async () => {
+		setTemplateDefault.mockResolvedValue( {} );
+		renderModal();
+
+		expect( screen.getByTestId( 'row-2' ) ).toHaveTextContent( 'Default' );
+		expect( screen.getByTestId( 'row-1' ) ).not.toHaveTextContent(
+			'Default'
+		);
+		expect(
+			screen.queryByRole( 'button', { name: 'Use as default 2' } )
+		).not.toBeInTheDocument();
+
+		await act( async () => {
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Use as default 1' } )
+			);
+		} );
+		await act( async () => {
+			fireEvent.click(
+				screen.getByRole( 'button', {
+					name: 'Stop using as default 2',
+				} )
+			);
+		} );
+
+		expect( setTemplateDefault ).toHaveBeenNthCalledWith( 1, 1, true );
+		expect( setTemplateDefault ).toHaveBeenNthCalledWith( 2, 2, false );
+		expect( notifyTemplatesChanged ).toHaveBeenCalledTimes( 2 );
 	} );
 } );
