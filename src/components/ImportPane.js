@@ -32,7 +32,7 @@ import {
 	getConnection,
 	runImport,
 } from './notionImport';
-import { skippedSummary } from './notionSkippedSummary';
+import { notesSummary, skippedSummary } from './notionSkippedSummary';
 import { updateSummary } from './notionUpdateSummary';
 import { DOCUMENT_POST_TYPE, FULL_PAGE_COLLECTION_QUERY } from '../collections';
 import { ACTIVE_PAGES_QUERY } from './page-queries';
@@ -183,6 +183,7 @@ export default function ImportPane() {
 				contentTotal: progress.content_total ?? prev.contentTotal ?? 0,
 				contentDone: progress.content_done ?? prev.contentDone ?? 0,
 				skipped: progress.skipped ?? prev.skipped,
+				notes: progress.notes ?? prev.notes,
 				document_id: progress.document_id ?? prev.document_id,
 				document_slug: progress.document_slug ?? prev.document_slug,
 			} ) ),
@@ -197,6 +198,12 @@ export default function ImportPane() {
 					( c ) => c.data_source_id === id
 				);
 				return {
+					notes: own
+						? progress.notes?.filter(
+								( note ) =>
+									note.collection_id === own.document_id
+						  )
+						: prev.notes,
 					processed: own?.processed ?? prev.processed ?? 0,
 					updating: own?.updating ?? prev.updating,
 					created: own?.created ?? prev.created ?? 0,
@@ -324,6 +331,10 @@ function ImportBody( {
 	onImportCollections,
 	importJobs,
 } ) {
+	// Names the collections notes point to.
+	const titleOf = ( id ) =>
+		collectionsList.data?.find( ( c ) => c.id === id )?.title || undefined;
+
 	return (
 		<VStack spacing={ 6 }>
 			{ collectionsList.hasResolved && collectionsList.data && (
@@ -350,6 +361,7 @@ function ImportBody( {
 							collections={ collections }
 							onImport={ onImportCollections }
 							importJobs={ importJobs }
+							titleOf={ titleOf }
 						/>
 					) }
 				</NotionList>
@@ -362,6 +374,7 @@ function ImportBody( {
 							pages={ pages }
 							onImport={ onImportPage }
 							importJobs={ importJobs }
+							titleOf={ titleOf }
 						/>
 					) }
 				</NotionList>
@@ -398,7 +411,7 @@ function NotionList( { list, children } ) {
 	return children( list.data );
 }
 
-function CollectionsList( { collections, onImport, importJobs } ) {
+function CollectionsList( { collections, onImport, importJobs, titleOf } ) {
 	const [ selected, setSelected ] = useState( [] );
 
 	if ( collections.length === 0 ) {
@@ -458,6 +471,7 @@ function CollectionsList( { collections, onImport, importJobs } ) {
 						item={ { id: c.id, title: c.title } }
 						job={ importJobs?.[ c.id ] }
 						isSelected={ selected.includes( c.id ) }
+						titleOf={ titleOf }
 						onSelect={ ( isChecked ) => toggle( c.id, isChecked ) }
 					/>
 				) ) }
@@ -469,7 +483,7 @@ function CollectionsList( { collections, onImport, importJobs } ) {
 // Pages as a tree: the ones whose parent isn't in the list sit at the top,
 // and each opens to show its child pages, which can be imported on their
 // own too.
-function PagesList( { pages, onImport, importJobs } ) {
+function PagesList( { pages, onImport, importJobs, titleOf } ) {
 	const [ expanded, setExpanded ] = useState( {} );
 
 	if ( pages.length === 0 ) {
@@ -516,6 +530,8 @@ function PagesList( { pages, onImport, importJobs } ) {
 						} }
 						job={ importJobs?.[ page.id ] }
 						onImport={ onImport }
+						titleOf={ titleOf }
+						nameCollections
 						toggle={
 							hasChildren && (
 								<Button
@@ -561,6 +577,8 @@ function ImportCard( {
 	onImport,
 	isSelected,
 	onSelect,
+	titleOf,
+	nameCollections = false,
 	toggle,
 	children,
 } ) {
@@ -575,6 +593,10 @@ function ImportCard( {
 	const retryAfter = job?.retryAfter ?? 0;
 	const skippedLine =
 		status === 'done' ? skippedSummary( job?.skipped ) : null;
+	const noteLines =
+		status === 'done'
+			? notesSummary( job?.notes, titleOf, nameCollections )
+			: [];
 
 	useEffect( () => {
 		if ( ! retryAfter ) {
@@ -620,6 +642,8 @@ function ImportCard( {
 							__( 'Waiting for Notion: %d s…', 'cortext' ),
 							timeUntilRetry
 					  );
+			} else if ( job?.phase === 'relations' ) {
+				statusLine = __( 'Linking documents…', 'cortext' );
 			} else if ( job?.phase === 'content' ) {
 				statusLine = sprintf(
 					/* translators: 1: documents whose content is in, 2: documents whose content is being brought in */
@@ -769,6 +793,15 @@ function ImportCard( {
 							</HStack>
 						</HStack>
 					</div>
+					{ noteLines.map( ( line, index ) => (
+						<Text
+							key={ index }
+							variant="muted"
+							className="cortext-import-collections__card-skipped"
+						>
+							{ line }
+						</Text>
+					) ) }
 					{ skippedLine && (
 						<Text
 							variant="muted"

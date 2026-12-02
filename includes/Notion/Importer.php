@@ -9,11 +9,15 @@
  *     document and its per-property fields, or add the properties Notion
  *     gained since and refresh their options. Notion UUIDs are stored in
  *     postmeta so a later import can find what it brought in.
+ *   - `create_relations`: once every collection of an import exists,
+ *     creates the relation pairs between them.
  *   - `create_page`: creates a document in the page tree for a standalone
  *     Notion page, under the document its Notion parent became.
  *   - `import_rows`: takes a batch of Notion `/query` results and creates
  *     or updates the row documents tagged with the collection's trait term,
  *     with their property values mapped to `field-<id>` postmeta.
+ *   - `import_relation`: once every row exists, links a row to the rows
+ *     its Notion relation points to.
  *   - `import_content`: takes a page's or row's fetched Notion block tree
  *     and writes it as the document's body, after the header blocks, when
  *     it changed.
@@ -27,15 +31,15 @@
  * its mirror term in the `crtxt_trait` taxonomy (its schema lives in
  * `cortext_fields`), and a row is a document tagged with that term (its values
  * live in `field-<id>` meta). Creation routes through `Documents::save` and
- * `Field::save` so the importer never reimplements the document/field write
- * paths.
+ * `Field::save`, and relations through the fields endpoint, so the importer
+ * never reimplements the document/field write paths.
  *
- * Field mapping is intentionally conservative: relations, rollups,
- * files etc. are skipped at v1 and recorded in the import's `Report`, like
- * rows that fail to save, and people come across as their names.
- * Breadcrumbs on the collection (data-source id) and on each field (Notion
- * property id + original Notion type) let a future pass enrich the schema
- * without a re-import.
+ * Field mapping is intentionally conservative: rollups, files etc. are
+ * skipped at v1 and recorded in the import's `Report`, like rows that
+ * fail to save, and people come across as their names. Breadcrumbs on
+ * the collection (data-source id) and on each field (Notion property id +
+ * original Notion type) let a future pass enrich the schema without a
+ * re-import.
  *
  * @package Cortext
  */
@@ -57,6 +61,7 @@ use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
+use Cortext\Relations;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 
@@ -91,6 +96,12 @@ final class Importer {
 	public const META_ROW_CONTENT_HASH = '_cortext_source_content_hash';
 
 	/**
+	 * Notion property types created once every collection of an import
+	 * exists, since they read another collection.
+	 */
+	public const PROPERTIES_PHASE_TYPES = array( 'relation' );
+
+	/**
 	 * Documents found by Notion id during this request.
 	 *
 	 * @var array<string,int>
@@ -104,6 +115,13 @@ final class Importer {
 	 * @var int[]
 	 */
 	private array $rows_needing_identity = array();
+
+	/**
+	 * Links of the last batch of rows, waiting for every row to exist.
+	 *
+	 * @var array[]
+	 */
+	private array $pending_links = array();
 
 	/**
 	 * Build a Cortext collection from a Notion data-source object.
@@ -289,7 +307,8 @@ final class Importer {
 
 	/**
 	 * Records a Notion property that has no Cortext field type. The title
-	 * isn't one: it becomes the document's title.
+	 * isn't one: it becomes the document's title. Neither are the types
+	 * created once every collection exists, which may still come in.
 	 *
 	 * @param Report $report        The import's report.
 	 * @param int    $collection_id Collection the property belongs to.
@@ -298,7 +317,8 @@ final class Importer {
 	 */
 	private function report_unsupported_property( Report $report, int $collection_id, string $name, array $prop ): void {
 		$type = (string) ( $prop['type'] ?? '' );
-		if ( 'title' === $type ) {
+		// Properties created later report for themselves.
+		if ( 'title' === $type || in_array( $type, self::PROPERTIES_PHASE_TYPES, true ) ) {
 			return;
 		}
 		$report->add( Report::UNSUPPORTED_PROPERTY, $type, $collection_id, 1, $name );
@@ -336,6 +356,210 @@ final class Importer {
 				array(
 					'id'      => $field_id,
 					'options' => $merged,
+				)
+			);
+		}
+	}
+
+	/**
+	 * Creates the relation properties of every collection in an import.
+	 * Each Notion relation becomes a Cortext pair: a two-way relation
+	 * keeps both of its Notion names, and a one-way relation gets a reverse
+	 * property on the target named after the source collection. A relation
+	 * to a data source outside the import isn't created; the returned notes
+	 * say so.
+	 *
+	 * @param array<string,array{collection_id:int,schema:array}> $sources Imported
+	 *        collections and their Notion schemas, keyed by data source id.
+	 * @return array<string,array[]>|WP_Error Notes keyed by data source id,
+	 *         each `{ property, type, reason, target }`, or the first save
+	 *         error.
+	 */
+	public function create_relations( array $sources ) {
+		$notes = array_fill_keys( array_keys( $sources ), array() );
+
+		// A relation already in place, from a tick that stopped partway,
+		// isn't created again; both sides carry their Notion id.
+		$created = array();
+		foreach ( $sources as $data_source_id => $source ) {
+			foreach ( array_keys( $this->build_field_map( (int) $source['collection_id'] ) ) as $prop_id ) {
+				$created[ "{$data_source_id}:{$prop_id}" ] = true;
+			}
+		}
+
+		foreach ( $sources as $data_source_id => $source ) {
+			foreach ( (array) ( $source['schema']['properties'] ?? array() ) as $name => $prop ) {
+				if ( ! is_array( $prop ) || 'relation' !== ( $prop['type'] ?? '' ) ) {
+					continue;
+				}
+				$config    = (array) ( $prop['relation'] ?? array() );
+				$target_ds = (string) ( $config['data_source_id'] ?? '' );
+				$prop_id   = $this->decode_property_id( (string) ( $prop['id'] ?? '' ) );
+				if ( isset( $created[ "{$data_source_id}:{$prop_id}" ] ) ) {
+					continue;
+				}
+				if ( ! isset( $sources[ $target_ds ] ) ) {
+					$notes[ $data_source_id ][] = array(
+						'property' => (string) $name,
+						'type'     => 'relation',
+						'reason'   => 'relation_target_not_imported',
+						'target'   => $target_ds,
+					);
+					continue;
+				}
+
+				$reverse = null;
+				if ( 'dual_property' === ( $config['type'] ?? '' ) ) {
+					$synced_id = $this->decode_property_id( (string) ( $config['dual_property']['synced_property_id'] ?? '' ) );
+					$reverse   = $this->find_property( $sources[ $target_ds ]['schema'], $synced_id );
+				}
+
+				$field_id = $this->create_relation_pair(
+					(int) $source['collection_id'],
+					(string) $name,
+					$prop,
+					(int) $sources[ $target_ds ]['collection_id'],
+					$reverse
+				);
+				if ( $field_id instanceof WP_Error ) {
+					return $field_id;
+				}
+
+				$created[ "{$data_source_id}:{$prop_id}" ] = true;
+				if ( null !== $reverse ) {
+					$created[ "{$target_ds}:{$reverse['id']}" ] = true;
+				}
+			}
+		}
+
+		return $notes;
+	}
+
+	/**
+	 * Creates one relation pair through the fields endpoint, which links the
+	 * two properties, and marks each side with the Notion property it came
+	 * from.
+	 *
+	 * @param int        $collection_id        Source collection.
+	 * @param string     $name                 Source property name.
+	 * @param array      $prop                 Source Notion property.
+	 * @param int        $target_collection_id Target collection.
+	 * @param array|null $reverse              The other side of a two-way
+	 *                                         relation (`id`, `name`,
+	 *                                         `prop`), or null.
+	 * @return int|WP_Error Source field id, or the save error.
+	 */
+	private function create_relation_pair( int $collection_id, string $name, array $prop, int $target_collection_id, ?array $reverse ) {
+		$field_id = $this->create_through_endpoint(
+			$collection_id,
+			$prop,
+			array(
+				'title'                 => $name,
+				'type'                  => 'relation',
+				'related_collection_id' => $target_collection_id,
+				'relation_multiple'     => ! self::relation_is_single( $prop ),
+				'reverse_title'         => null === $reverse ? '' : $reverse['name'],
+				'reverse_multiple'      => null === $reverse || ! self::relation_is_single( $reverse['prop'] ),
+			)
+		);
+		if ( $field_id instanceof WP_Error ) {
+			return $field_id;
+		}
+
+		if ( null !== $reverse ) {
+			$reverse_id = (int) get_post_meta( $field_id, 'relation_reverse_field_id', true );
+			update_post_meta( $reverse_id, self::META_FIELD_PROPERTY_ID, $reverse['id'] );
+			update_post_meta( $reverse_id, self::META_FIELD_NOTION_TYPE, 'relation' );
+		}
+
+		return $field_id;
+	}
+
+	/**
+	 * Creates a field through the fields endpoint, which does the linking,
+	 * validation and caching the field type needs, and marks it with the
+	 * Notion property it came from.
+	 *
+	 * @param int   $collection_id Collection document ID.
+	 * @param array $prop          Notion property.
+	 * @param array $params        Endpoint body.
+	 * @return int|WP_Error Field id, or the endpoint's error.
+	 */
+	private function create_through_endpoint( int $collection_id, array $prop, array $params ) {
+		$request = new \WP_REST_Request( 'POST', "/cortext/v1/collections/{$collection_id}/fields" );
+		$request->set_body_params( $params );
+		$response = rest_do_request( $request );
+		if ( $response->is_error() ) {
+			return $response->as_error();
+		}
+
+		$field_id = (int) ( $response->get_data()['id'] ?? 0 );
+		update_post_meta( $field_id, self::META_FIELD_PROPERTY_ID, $this->decode_property_id( (string) ( $prop['id'] ?? '' ) ) );
+		update_post_meta( $field_id, self::META_FIELD_NOTION_TYPE, (string) ( $prop['type'] ?? '' ) );
+
+		return $field_id;
+	}
+
+	/**
+	 * Whether a Notion relation property holds at most one page.
+	 *
+	 * @param array $prop Notion relation property.
+	 */
+	private static function relation_is_single( array $prop ): bool {
+		return 1 === (int) ( $prop['relation']['limit'] ?? 0 );
+	}
+
+	/**
+	 * A property of a Notion schema by its decoded id, as `{ id, name,
+	 * prop }`, or null.
+	 *
+	 * @param array  $schema  Notion data source.
+	 * @param string $prop_id Decoded property id.
+	 */
+	private function find_property( array $schema, string $prop_id ): ?array {
+		foreach ( (array) ( $schema['properties'] ?? array() ) as $name => $prop ) {
+			if ( is_array( $prop ) && $this->decode_property_id( (string) ( $prop['id'] ?? '' ) ) === $prop_id ) {
+				return array(
+					'id'   => $prop_id,
+					'name' => (string) $name,
+					'prop' => $prop,
+				);
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Puts a collection's properties in the order of its Notion schema,
+	 * since properties that need other collections are created after the
+	 * rest. Properties Notion doesn't have, like the reverse side of a
+	 * one-way relation, go last.
+	 *
+	 * @param int   $collection_id Collection document ID.
+	 * @param array $schema        Its Notion data source.
+	 */
+	public function order_fields( int $collection_id, array $schema ): void {
+		$position = array();
+		foreach ( array_values( (array) ( $schema['properties'] ?? array() ) ) as $index => $prop ) {
+			if ( is_array( $prop ) ) {
+				$position[ $this->decode_property_id( (string) ( $prop['id'] ?? '' ) ) ] = $index;
+			}
+		}
+
+		$field_ids = Document::collection_field_ids( $collection_id );
+		$ordered   = $field_ids;
+		usort(
+			$ordered,
+			function ( int $a, int $b ) use ( $position ): int {
+				return ( $position[ (string) get_post_meta( $a, self::META_FIELD_PROPERTY_ID, true ) ] ?? PHP_INT_MAX )
+					<=> ( $position[ (string) get_post_meta( $b, self::META_FIELD_PROPERTY_ID, true ) ] ?? PHP_INT_MAX );
+			}
+		);
+		if ( $ordered !== $field_ids ) {
+			( new Documents() )->save(
+				array(
+					'id'     => $collection_id,
+					'fields' => $ordered,
 				)
 			);
 		}
@@ -618,6 +842,7 @@ final class Importer {
 		);
 
 		$this->rows_needing_identity = array();
+		$this->pending_links         = array();
 
 		foreach ( $rows as $row ) {
 			// Saving trims the title, so compare and write it trimmed.
@@ -625,6 +850,7 @@ final class Importer {
 			$page_id     = (string) ( $row['id'] ?? '' );
 			$edited_time = (string) ( $row['last_edited_time'] ?? '' );
 			$row_id      = $existing[ $page_id ] ?? 0;
+			$is_new      = 0 === $row_id;
 
 			if ( $row_id > 0 && ( ! Documents::is_live_status( (string) get_post_status( $row_id ) ) || DocumentFreeze::is_frozen( $row_id ) ) ) {
 				continue;
@@ -636,6 +862,7 @@ final class Importer {
 			$single_meta  = array();
 			$empty_keys   = array();
 			$multi_values = array();
+			$links        = array();
 			foreach ( ( $row['properties'] ?? array() ) as $prop ) {
 				if ( ! is_array( $prop ) ) {
 					continue;
@@ -645,8 +872,22 @@ final class Importer {
 					continue;
 				}
 				$mapping = $field_map[ $prop_id ];
-				$value   = $this->cell_value( $prop, $mapping['type'] );
-				$key     = "field-{$mapping['id']}";
+				if ( 'relation' === $mapping['type'] ) {
+					$page_ids = array_values( array_filter( array_map( 'strval', array_column( (array) ( $prop['relation'] ?? array() ), 'id' ) ) ) );
+					$more     = empty( $prop['has_more'] ) ? null : (string) $prop['id'];
+					// A row imported before writes its links even when Notion
+					// has none left, so the ones Notion dropped go too.
+					if ( $mapping['writes'] && ( array() !== $page_ids || null !== $more || $row_id > 0 ) ) {
+						$links[] = array(
+							'field_id' => $mapping['id'],
+							'page_ids' => $page_ids,
+							'more'     => $more,
+						);
+					}
+					continue;
+				}
+				$value = $this->cell_value( $prop, $mapping['type'] );
+				$key   = "field-{$mapping['id']}";
 
 				// The field's type can change in Cortext after the first
 				// import, so a list can meet a single-value field and the
@@ -756,6 +997,14 @@ final class Importer {
 			// and doesn't go to Trash.
 			update_post_meta( $row_id, self::META_ROW_SYNC_RUN, $run_id );
 			update_post_meta( $row_id, self::META_ROW_EDITED_TIME, $edited_time );
+			foreach ( $links as $link ) {
+				// A row created or updated already counts as such, so links
+				// that change only count for the others.
+				$this->pending_links[] = $link + array(
+					'row_id'  => $row_id,
+					'counted' => $is_new || $changed,
+				);
+			}
 			if ( $edited_in_notion ) {
 				$result['content'][] = $row_id;
 				// Any other icon or a cover is a download, brought in with the
@@ -896,6 +1145,51 @@ final class Importer {
 			}
 		}
 		return $rows;
+	}
+
+	/**
+	 * Links the rows of the last `import_rows` batch still have to write,
+	 * as `{ row_id, field_id, page_ids, more, counted }`, where `more` is the Notion
+	 * property id when Notion cut the list short. They can't be written
+	 * with the rows, since the rows they point to may not exist yet. When
+	 * both sides of a relation pair came from Notion, only one side's
+	 * links come back, since writing them fills in the other.
+	 *
+	 * @return array[]
+	 */
+	public function pending_links(): array {
+		return $this->pending_links;
+	}
+
+	/**
+	 * Writes a row's links to other imported rows, replacing the ones it
+	 * had. Notion page ids that don't match a row of the target collection,
+	 * like a page that wasn't shared with the integration, are left out.
+	 *
+	 * @param int      $row_id   Row document ID.
+	 * @param int      $field_id Relation field ID.
+	 * @param string[] $page_ids Linked Notion page ids, in order.
+	 * @return bool|WP_Error Whether the links changed, or the save error.
+	 */
+	public function import_relation( int $row_id, int $field_id, array $page_ids ) {
+		$rows    = $this->rows_by_page_id( (int) get_post_meta( $field_id, 'related_collection_id', true ), $page_ids );
+		$hidden  = get_post_stati( array( 'exclude_from_search' => true ) );
+		$ordered = array();
+		// Keep Notion's order. A row in Trash can't be linked to, so it's
+		// left out rather than failing the row's other links; Notion still
+		// has the link, so importing again after a restore brings it back.
+		foreach ( $page_ids as $page_id ) {
+			if ( isset( $rows[ $page_id ] ) && ! in_array( get_post_status( $rows[ $page_id ] ), $hidden, true ) ) {
+				$ordered[] = $rows[ $page_id ];
+			}
+		}
+
+		// Links that are already as Notion has them aren't written again.
+		if ( Relations::relation_values( $row_id, $field_id ) === Relations::normalize_row_ids( $ordered, Relations::relation_is_multiple( $field_id ) ) ) {
+			return false;
+		}
+		$synced = Relations::sync_relation_value( $row_id, $field_id, $ordered );
+		return $synced instanceof WP_Error ? $synced : true;
 	}
 
 	/**
@@ -1306,11 +1600,24 @@ final class Importer {
 				continue;
 			}
 			$map[ $prop_id ] = array(
-				'id'   => $field_id,
-				'type' => $type,
+				'id'     => $field_id,
+				'type'   => $type,
+				'writes' => 'relation' === $type && self::writes_relation( $field_id ),
 			);
 		}
 		return $map;
+	}
+
+	/**
+	 * Whether rows write their links through this relation field. When
+	 * both sides of a pair came from Notion, only the side created first
+	 * writes; the other side fills in from it.
+	 *
+	 * @param int $field_id Relation field ID.
+	 */
+	private static function writes_relation( int $field_id ): bool {
+		$reverse_id = (int) get_post_meta( $field_id, 'relation_reverse_field_id', true );
+		return $reverse_id > $field_id || '' === (string) get_post_meta( $reverse_id, self::META_FIELD_PROPERTY_ID, true );
 	}
 
 	/**

@@ -21,6 +21,7 @@ use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
+use Cortext\Rest\FieldsController;
 use Cortext\Rest\NotionController;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
@@ -128,6 +129,7 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		( new NotionController() )->register();
+		( new FieldsController() )->register();
 		do_action( 'rest_api_init' );
 
 		$admin_id = $this->create_admin();
@@ -210,6 +212,20 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		// A person Notion can't name is left out.
 		$this->assertSame( 'Ada, Grace', get_post_meta( $row, "field-{$people}", true ) );
 		$this->assertStringContainsString( '<p>Worth a read.</p>', $this->content( self::ROW_1 ) );
+	}
+
+	public function test_relations_between_databases_on_the_page_come_in_once_they_all_exist(): void {
+		$this->run_import();
+
+		$next = 0;
+		foreach ( Document::collection_field_ids( $this->collection() ) as $field_id ) {
+			if ( 'Next' === get_post_field( 'post_title', $field_id ) ) {
+				$next = $field_id;
+			}
+		}
+		$this->assertGreaterThan( 0, $next );
+		$this->assertSame( (string) $this->collection(), (string) get_post_meta( $next, 'related_collection_id', true ) );
+		$this->assertSame( array( $this->document( self::ROW_2 ) ), \Cortext\Relations::relation_values( $this->document( self::ROW_1 ), $next ) );
 	}
 
 	public function test_a_view_of_a_database_elsewhere_keeps_its_title_and_is_counted(): void {
@@ -326,7 +342,8 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 			),
 			$this->tree( 0 )
 		);
-		$this->assertCount( 2, Document::collection_field_ids( $this->collection() ) );
+		// Author, Owner, and Next with its reverse property.
+		$this->assertCount( 4, Document::collection_field_ids( $this->collection() ) );
 		$this->assertStringContainsString( $this->mention( $this->document( self::CODE_REVIEW ) ), $this->content( self::HANDBOOK ) );
 	}
 
@@ -750,6 +767,15 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 							'type'   => 'people',
 							'people' => array(),
 						),
+						'Next'   => array(
+							'id'       => 'nxt',
+							'type'     => 'relation',
+							'relation' => array(
+								'data_source_id'  => self::id( self::DATA_SOURCE ),
+								'type'            => 'single_property',
+								'single_property' => array(),
+							),
+						),
 					),
 				)
 			);
@@ -859,6 +885,12 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 						),
 					)
 					: array(),
+			);
+			$page['properties']['Next']  = array(
+				'id'       => 'nxt',
+				'type'     => 'relation',
+				'relation' => self::ROW_1 === $number ? array( array( 'id' => self::id( self::ROW_2 ) ) ) : array(),
+				'has_more' => false,
 			);
 		}
 

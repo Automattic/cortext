@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Documents;
 use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
 use Cortext\Media\CortextMedia;
@@ -20,6 +21,8 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
+use Cortext\Relations;
+use Cortext\Rest\FieldsController;
 use Cortext\Rest\NotionController;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
@@ -89,6 +92,14 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	 * @var array[]
 	 */
 	private array $extra_media_blocks = array();
+
+	/**
+	 * When set, Tasks and Projects link to each other and Projects to
+	 * itself.
+	 *
+	 * @var bool
+	 */
+	private bool $with_relations = false;
 
 	/**
 	 * Every Notion URL requested, in order.
@@ -173,6 +184,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->not_found                = '';
 		$this->with_media               = false;
 		$this->extra_media_blocks       = array();
+		$this->with_relations           = false;
 		$this->requests                 = array();
 		delete_option( ReportStore::OPTION );
 		$this->schema  = array();
@@ -191,6 +203,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		( new NotionController() )->register();
+		( new FieldsController() )->register();
 		do_action( 'rest_api_init' );
 
 		$admin_id = $this->create_admin();
@@ -343,11 +356,11 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			array(
 				Report::UNSUPPORTED_PROPERTY => array(
 					'count'     => 1,
-					'kinds'     => array( 'relation' => 1 ),
+					'kinds'     => array( 'files' => 1 ),
 					'documents' => array(
 						$started['document_id'] => array(
-							'kinds'  => array( 'relation' => 1 ),
-							'labels' => array( 'Projects' ),
+							'kinds'  => array( 'files' => 1 ),
+							'labels' => array( 'Attachments' ),
 						),
 					),
 				),
@@ -1405,6 +1418,223 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		);
 	}
 
+	public function test_relations_link_rows_of_the_imported_collections_both_ways(): void {
+		$this->with_relations = true;
+		$this->query_pages    = 1;
+		$started              = $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
+		$this->assertSame( 'properties', $started['phase'] );
+		$properties_done = $this->tick( $started['job_id'] );
+		$this->assertSame( 'rows', $properties_done['phase'] );
+		$this->assertSame( array(), $properties_done['notes'] );
+
+		$tasks         = $started['collections'][0]['document_id'];
+		$projects      = $started['collections'][1]['document_id'];
+		$project_field = $this->field_named( $tasks, 'Project' );
+		$tasks_field   = $this->field_named( $projects, 'Tasks' );
+		$this->assertSame( (string) $projects, (string) get_post_meta( $project_field, 'related_collection_id', true ) );
+		$this->assertSame( (string) $tasks_field, (string) get_post_meta( $project_field, 'relation_reverse_field_id', true ) );
+		$this->assertSame( 'Lb>]', get_post_meta( $tasks_field, Importer::META_FIELD_PROPERTY_ID, true ) );
+
+		$this->assertSame( 'done', $this->tick_until_done( $started['job_id'] )['status'] );
+
+		$task_1    = $this->row_id( self::row_page_id( 1, 1 ) );
+		$task_2    = $this->row_id( self::row_page_id( 1, 2 ) );
+		$project_1 = $this->row_id( 'project-1' );
+		$project_2 = $this->row_id( 'project-2' );
+		$this->assertSame( array( $project_1 ), Relations::relation_values( $task_1, $project_field ) );
+		$this->assertSame( array( $project_1, $project_2 ), Relations::relation_values( $task_2, $project_field ), 'A list Notion cut short comes across in full.' );
+		// Relations fills in the Projects side with one SQL insert, which
+		// WorDBless doesn't run, so only the side the import writes shows.
+		$this->assertSame( array(), Relations::relation_values( $project_1, $tasks_field ), 'The Projects side isn\'t written a second time.' );
+		$this->assertContains(
+			'https://api.notion.com/v1/pages/' . self::row_page_id( 1, 2 ) . '/properties/SB%5Bu?page_size=100&start_cursor=items-2',
+			$this->requests
+		);
+	}
+
+	public function test_a_properties_step_that_runs_again_creates_nothing_twice(): void {
+		$this->with_relations = true;
+		$this->query_pages    = 1;
+		$started              = $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
+		$this->tick( $started['job_id'] );
+		$fields = array_map( array( Document::class, 'collection_field_ids' ), array_column( $started['collections'], 'document_id' ) );
+
+		// As if the tick had stopped right before moving on.
+		$option       = "cortext_notion_import_{$started['job_id']}";
+		$job          = get_option( $option );
+		$job['phase'] = 'properties';
+		update_option( $option, $job, false );
+		$content            = json_decode( (string) get_option( "{$option}_content" ), true );
+		$content['schemas'] = array(
+			self::DATA_SOURCE_ID     => json_decode( $this->fake_notion( false, array(), 'https://api.notion.com/v1/data_sources/' . self::DATA_SOURCE_ID )['body'], true ),
+			self::PROJECTS_SOURCE_ID => json_decode( $this->fake_notion( false, array(), 'https://api.notion.com/v1/data_sources/' . self::PROJECTS_SOURCE_ID )['body'], true ),
+		);
+		update_option( "{$option}_content", (string) wp_json_encode( $content ), false );
+		$this->tick( $started['job_id'] );
+
+		$this->assertSame( $fields, array_map( array( Document::class, 'collection_field_ids' ), array_column( $started['collections'], 'document_id' ) ) );
+	}
+
+	public function test_a_one_way_relation_gets_a_reverse_property(): void {
+		$this->with_relations = true;
+		$this->query_pages    = 1;
+		$started              = $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
+		$this->tick( $started['job_id'] );
+		$projects = $started['collections'][1]['document_id'];
+
+		$parent  = $this->field_named( $projects, 'Parent' );
+		$related = $this->field_named( $projects, 'Related Projects' );
+		$this->assertSame( '', get_post_meta( $related, Importer::META_FIELD_PROPERTY_ID, true ) );
+		$this->assertSame( '0', get_post_meta( $parent, 'relation_multiple', true ) );
+		$this->assertSame( (string) $related, (string) get_post_meta( $parent, 'relation_reverse_field_id', true ) );
+		$this->assertSame(
+			array( 'Tasks', 'Parent', 'Related Projects' ),
+			array_map( static fn( int $id ): string => (string) get_post_field( 'post_title', $id ), Document::collection_field_ids( $projects ) ),
+			'Properties keep the Notion order, with the new reverse property last.'
+		);
+
+		$this->tick_until_done( $started['job_id'] );
+
+		$this->assertSame( array( $this->row_id( 'project-1' ) ), Relations::relation_values( $this->row_id( 'project-2' ), $parent ) );
+	}
+
+	public function test_a_relation_to_a_collection_left_out_is_noted_and_skipped(): void {
+		$this->with_relations = true;
+		$this->query_pages    = 1;
+		$started              = $this->start_import();
+
+		$properties_done = $this->tick( $started['job_id'] );
+
+		$this->assertSame(
+			array(
+				array(
+					'collection_id' => $started['document_id'],
+					'collection'    => 'Tasks',
+					'property'      => 'Project',
+					'type'          => 'relation',
+					'reason'        => 'relation_target_not_imported',
+					'target'        => self::PROJECTS_SOURCE_ID,
+				),
+			),
+			$properties_done['notes']
+		);
+		$this->assertSame(
+			array( 'Attachments', 'Project' ),
+			$this->job_report( $started['job_id'] )[ Report::UNSUPPORTED_PROPERTY ]['documents'][ $started['document_id'] ]['labels'],
+			'The recent imports list it with the properties left out.'
+		);
+		$this->assertSame(
+			array(
+				'files'    => 1,
+				'relation' => 1,
+			),
+			( (array) $properties_done['collections'][0]['skipped'] )[ Report::UNSUPPORTED_PROPERTY ]['kinds'],
+			'It counts for the collection too.'
+		);
+		$this->assertSame( array(), Document::collection_field_ids( $started['document_id'] ) );
+		$this->assertSame( 'content', $this->tick( $started['job_id'] )['phase'], 'No links to write.' );
+	}
+
+	public function test_links_spread_over_several_ticks_when_time_runs_out(): void {
+		add_filter( 'cortext_notion_content_tick_seconds', '__return_zero' );
+		$this->with_relations = true;
+		$this->query_pages    = 1;
+		$started              = $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
+
+		$relation_ticks = 0;
+		do {
+			$state           = $this->tick( $started['job_id'] );
+			$relation_ticks += 'relations' === $state['phase'] ? 1 : 0;
+		} while ( 'running' === $state['status'] && 'content' !== $state['phase'] );
+
+		$this->assertGreaterThan( 1, $relation_ticks, 'One link or request per tick on a zero budget.' );
+		$project_field = $this->field_named( $started['collections'][0]['document_id'], 'Project' );
+		$this->assertSame(
+			array( $this->row_id( 'project-1' ), $this->row_id( 'project-2' ) ),
+			Relations::relation_values( $this->row_id( self::row_page_id( 1, 2 ) ), $project_field )
+		);
+	}
+
+	public function test_importing_again_follows_notion_links_and_keeps_the_order(): void {
+		$this->with_relations = true;
+		$this->query_pages    = 1;
+		$first                = $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
+		$this->tick_until_done( $first['job_id'] );
+		$tasks         = $first['collections'][0]['document_id'];
+		$project_field = $this->field_named( $tasks, 'Project' );
+		$order         = array_reverse( Document::collection_field_ids( $tasks ) );
+		( new Documents() )->save(
+			array(
+				'id'     => $tasks,
+				'fields' => $order,
+			)
+		);
+
+		$this->values[ self::row_page_id( 1, 1 ) ] = array(
+			'Project' => array(
+				'id'       => 'SB%5Bu',
+				'type'     => 'relation',
+				'relation' => array(),
+				'has_more' => false,
+			),
+		);
+		$this->next_page = 0;
+		$again           = $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
+		$this->tick_until_done( $again['job_id'] );
+
+		$this->assertSame( $tasks, $again['collections'][0]['document_id'] );
+		$this->assertSame( array(), Relations::relation_values( $this->row_id( self::row_page_id( 1, 1 ) ), $project_field ), 'The link Notion dropped is gone.' );
+		$this->assertSame(
+			array( $this->row_id( 'project-1' ), $this->row_id( 'project-2' ) ),
+			Relations::relation_values( $this->row_id( self::row_page_id( 1, 2 ) ), $project_field ),
+			'The links Notion kept stay.'
+		);
+		$this->assertSame( $order, Document::collection_field_ids( $tasks ), 'The properties keep the order they have in Cortext.' );
+	}
+
+	public function test_a_row_whose_only_change_is_its_links_counts_as_updated(): void {
+		$this->with_relations = true;
+		$this->query_pages    = 1;
+		$this->tick_until_done( $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) )['job_id'] );
+
+		$this->next_page = 0;
+		$unchanged       = $this->tick_until_done( $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) )['job_id'] );
+		$this->assertSame( array( 0, 0 ), array_column( $unchanged['collections'], 'updated' ), 'Links that didn\'t change aren\'t an update.' );
+
+		$this->values[ self::row_page_id( 1, 1 ) ] = array(
+			'Project' => array(
+				'id'       => 'SB%5Bu',
+				'type'     => 'relation',
+				'relation' => array( array( 'id' => 'project-2' ) ),
+				'has_more' => false,
+			),
+		);
+		$this->next_page = 0;
+		$relinked        = $this->tick_until_done( $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) )['job_id'] );
+		$this->assertSame( array( 1, 0 ), array_column( $relinked['collections'], 'updated' ) );
+		$this->assertSame( 1, $relinked['updated'] );
+	}
+
+	public function test_a_linked_row_in_trash_doesnt_stop_the_other_links(): void {
+		$this->with_relations = true;
+		$this->query_pages    = 1;
+		$first                = $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
+		$this->tick_until_done( $first['job_id'] );
+		$project_field = $this->field_named( $first['collections'][0]['document_id'], 'Project' );
+		$this->assertNotFalse( wp_trash_post( $this->row_id( 'project-1' ) ) );
+
+		$this->next_page = 0;
+		$again           = $this->tick_until_done( $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) )['job_id'] );
+
+		$this->assertSame( 'done', $again['status'] );
+		$this->assertSame(
+			array( $this->row_id( 'project-2' ) ),
+			Relations::relation_values( $this->row_id( self::row_page_id( 1, 2 ) ), $project_field ),
+			'The link to the row in Trash is left out, the rest come in.'
+		);
+		$this->assertArrayNotHasKey( 'relation', (array) $again['skipped'] );
+	}
+
 	public static function hidden_statuses(): array {
 		return array(
 			'archived' => array( 'crtxt_archived', 'Tasks was archived, so the import stopped.' ),
@@ -1476,7 +1706,19 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 							'type'  => 'title',
 							'title' => array(),
 						),
-					),
+					) + ( $this->with_relations ? array(
+						'Tasks'  => self::relation_property( 'Lb%3E%5D', self::DATA_SOURCE_ID, 'SB%5Bu' ),
+						'Parent' => array(
+							'id'       => 'p%7Bnt',
+							'type'     => 'relation',
+							'relation' => array(
+								'data_source_id'  => self::PROJECTS_SOURCE_ID,
+								'type'            => 'single_property',
+								'limit'           => 1,
+								'single_property' => array(),
+							),
+						),
+					) : array() ),
 				)
 			);
 		}
@@ -1484,20 +1726,32 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		if ( str_ends_with( (string) $url, '/data_sources/' . self::PROJECTS_SOURCE_ID . '/query' ) ) {
 			return $this->json_response(
 				array(
-					'results'     => array(
-						array(
-							'id'         => 'project-1',
-							'properties' => array(
-								'Name' => array(
-									'id'    => 'title',
-									'type'  => 'title',
-									'title' => array( array( 'plain_text' => 'Apollo' ) ),
-								),
-							),
-						),
-					),
+					'results'     => $this->with_relations
+						? array(
+							self::project_row( 'project-1', 'Apollo', array( self::row_page_id( 1, 1 ), self::row_page_id( 1, 2 ) ), array() ),
+							self::project_row( 'project-2', 'Gemini', array( self::row_page_id( 1, 2 ) ), array( 'project-1' ) ),
+						)
+						: array( self::project_row( 'project-1', 'Apollo', null, null ) ),
 					'has_more'    => false,
 					'next_cursor' => null,
+				)
+			);
+		}
+
+		if ( preg_match( '#/pages/([^/]+)/properties/SB%5Bu\?(.*)$#', (string) $url, $matches ) ) {
+			parse_str( $matches[2], $query );
+			$first = empty( $query['start_cursor'] );
+			return $this->json_response(
+				array(
+					'results'     => array(
+						array(
+							'object'   => 'property_item',
+							'type'     => 'relation',
+							'relation' => array( 'id' => $first ? 'project-1' : 'project-2' ),
+						),
+					),
+					'has_more'    => $first,
+					'next_cursor' => $first ? 'items-2' : null,
 				)
 			);
 		}
@@ -1557,17 +1811,19 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 						: array(),
 					'title'      => array( array( 'plain_text' => 'Tasks' ) ),
 					'properties' => array(
-						'Name'     => array(
+						'Name'        => array(
 							'id'    => 'title',
 							'type'  => 'title',
 							'title' => array(),
 						),
-						'Projects' => array(
-							'id'       => 'rel',
-							'type'     => 'relation',
-							'relation' => array(),
+						'Attachments' => array(
+							'id'    => 'att',
+							'type'  => 'files',
+							'files' => array(),
 						),
-					) + $this->schema,
+					) + $this->schema + ( $this->with_relations ? array(
+						'Project' => self::relation_property( 'SB%5Bu', self::PROJECTS_SOURCE_ID, 'Lb%3E%5D' ),
+					) : array() ),
 				)
 			);
 		}
@@ -1591,7 +1847,16 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 							'type'  => 'title',
 							'title' => array( array( 'plain_text' => $this->titles[ $page_id ] ?? "Row {$this->next_page}.{$i}" ) ),
 						),
-					) + ( $this->values[ $page_id ] ?? array() ),
+					) + ( $this->values[ $page_id ] ?? array() ) + ( $this->with_relations ? array(
+						// The second row's list is cut short, so the import
+						// fetches the rest.
+						'Project' => array(
+							'id'       => 'SB%5Bu',
+							'type'     => 'relation',
+							'relation' => array( array( 'id' => 'project-1' ) ),
+							'has_more' => 2 === $i,
+						),
+					) : array() ),
 				);
 			}
 			$has_more = $this->next_page < $this->query_pages;
@@ -1939,6 +2204,81 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->fail( "No row imported from {$page_id}." );
 	}
 
+	/**
+	 * A two-way Notion relation property.
+	 *
+	 * @param string $id        Property id, encoded as Notion sends it.
+	 * @param string $target_ds Data source it points to.
+	 * @param string $synced_id The other side's property id.
+	 */
+	private static function relation_property( string $id, string $target_ds, string $synced_id ): array {
+		return array(
+			'id'       => $id,
+			'type'     => 'relation',
+			'relation' => array(
+				'data_source_id' => $target_ds,
+				'type'           => 'dual_property',
+				'limit'          => null,
+				'dual_property'  => array(
+					'synced_property_id'   => $synced_id,
+					'synced_property_name' => self::DATA_SOURCE_ID === $target_ds ? 'Project' : 'Tasks',
+				),
+			),
+		);
+	}
+
+	/**
+	 * A Projects row, with its relation values when given.
+	 *
+	 * @param string        $id      Page id.
+	 * @param string        $title   Row title.
+	 * @param string[]|null $tasks   Linked Tasks pages.
+	 * @param string[]|null $parents Linked parent project.
+	 */
+	private static function project_row( string $id, string $title, ?array $tasks, ?array $parents ): array {
+		$properties = array(
+			'Name' => array(
+				'id'    => 'title',
+				'type'  => 'title',
+				'title' => array( array( 'plain_text' => $title ) ),
+			),
+		);
+		if ( null !== $tasks ) {
+			$properties['Tasks']  = array(
+				'id'       => 'Lb%3E%5D',
+				'type'     => 'relation',
+				'relation' => array_map( static fn( string $page ): array => array( 'id' => $page ), $tasks ),
+				'has_more' => false,
+			);
+			$properties['Parent'] = array(
+				'id'       => 'p%7Bnt',
+				'type'     => 'relation',
+				'relation' => array_map( static fn( string $page ): array => array( 'id' => $page ), (array) $parents ),
+				'has_more' => false,
+			);
+		}
+
+		return array(
+			'id'         => $id,
+			'properties' => $properties,
+		);
+	}
+
+	/**
+	 * A collection's field by its title.
+	 *
+	 * @param int    $collection_id Collection document ID.
+	 * @param string $title         Field title.
+	 */
+	private function field_named( int $collection_id, string $title ): int {
+		foreach ( Document::collection_field_ids( $collection_id ) as $field_id ) {
+			if ( get_post_field( 'post_title', $field_id ) === $title ) {
+				return $field_id;
+			}
+		}
+		$this->fail( "No field named {$title}." );
+	}
+
 	private function json_response( array $body ): array {
 		return array(
 			'headers'  => array(),
@@ -1990,7 +2330,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	}
 
 	/**
-	 * A tick response's counts by reason and kind, without the relation
+	 * A tick response's counts by reason and kind, without the files
 	 * property every import of the fixture reports.
 	 *
 	 * @param array $job Tick response.
