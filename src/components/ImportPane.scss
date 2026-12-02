@@ -110,6 +110,12 @@
 	flex-direction: column;
 	gap: $grid-unit-20;
 
+	// A page's child pages, under its card.
+	&--nested {
+		margin-block-start: $grid-unit-20;
+		padding-inline-start: $grid-unit-40;
+	}
+
 	&__card-row {
 		display: flex;
 		align-items: center;

@@ -8,7 +8,7 @@ The client stores the Notion token in `localStorage`, but all request to the Not
 
 The REST controller, `Cortext\Rest\NotionController`, can be divided in two tasks:
 
-- Discovering available databases in Notion (`/notion/collections`), which consists of querying the Notion API repeatedly for `data_source` objects.
+- Discovering available databases in Notion (`/notion/collections`), which consists of querying the Notion API repeatedly for `data_source` objects, and standalone pages (`/notion/pages`), one batch of `page` search results per request, leaving out database rows. The client asks for the next batch until there's none and builds the page tree from each page's `parent_id`.
 
 - Importing a database by [fetching pages of a database](https://developers.notion.com/reference/query-a-data-source) in batches, creating Cortext rows with each new fetched batch. This is achieved using three endpoints (`notion/import/start`, `notion/import/tick`, `notion/import/finish`), explained below.
 
@@ -24,16 +24,30 @@ Meanwhile, the server relies on the three endpoints to 1) create, 2) update, the
 
 ### Page content
 
-A job runs in two phases, reported as `phase` in every tick response:
+A job runs in up to three phases, reported as `phase` in every tick response:
 
-1. **`rows`**: each tick imports one page of rows, as described above. Every new row id goes into a queue.
-2. **`content`**: once the last row exists, ticks fill in the rows' bodies, one row after another. Doing this after all rows exist means links between rows can find their target.
+1. **`pages`**, only when importing a page (see below).
+2. **`rows`**: each tick imports one page of rows, as described above, from each data source in turn. Every new row id goes into a queue.
+3. **`content`**: once the last document exists, ticks fill in the bodies, one document after another. Doing this after everything exists means links between pages and rows can find their target.
 
 A row's content is its Notion block tree. The server fetches it with [Retrieve block children](https://developers.notion.com/reference/get-block-children) (100 blocks per request) and fetches again for every block that has children of its own, except child pages and databases, which are separate documents. A long page can take many requests, and the API allows about 3 per second, so a content tick keeps fetching only for a few seconds (`cortext_notion_content_tick_seconds`, 8 by default) and then returns. The queue and the fetches still pending for the current page live in a second option, `cortext_notion_import_{$uuid}_content`, saved after every row and at the end of every tick, including one that fails. A tick that runs out of time, or that Notion rate-limits, therefore picks up exactly where it stopped. `content_done` counts rows whose content is in.
 
 The client retries a tick that fails with a server error or without an answer, waiting 2, 4, 8, 16 and 32 seconds, and gives up after five failures in a row; rate limits wait for Notion's `Retry-After` as before. A page or block Notion answers with a 403 or 404, for example a row deleted in Notion after the rows came in, is counted as skipped and the import carries on. Writing a row's content saves its first revision, so the content as imported can always be restored. Only one tick of a job runs at a time: a tick that arrives while another holds the job's lock gets a 429 and tries again shortly, and each row's progress is saved as soon as it's written, so a retry never writes a row twice.
 
 When a page's tree is complete, `Cortext\Notion\BlockConverter` turns it into block markup, and the importer appends that markup after the row's header blocks. The markup has to match what each block's `save()` produces, or the editor shows the block as invalid. Rich text is serialized with the same format nesting the editor uses for that reason. Mentions of other Notion pages, links to them and "link to page" blocks point at the documents those pages were imported as, found by the Notion id the importer stores on every row and collection. A copy of a synced block has no children of its own, so the server fetches the original's content and places it under the copy; if the integration can't see the original, the copy is counted as skipped and the rest of the page still comes across. Blocks with no Cortext counterpart keep their text as a paragraph when they have any, and are counted by Notion type in the job's `skipped` map, which the Import screen shows when the import finishes.
+
+### Standalone pages
+
+`start` with a `page_id` creates the page's document at the top of the page tree and queues the page for the `pages` phase. For the first page in line, ticks fetch the page itself (for its icon and cover), its whole block tree with the same resumable loop as the content phase, and every database on it (`GET /databases/{id}`, then the schema of each of its data sources). Once all of that is in, the tick creates, in the order they sit on the page:
+
+- a document under the page for each child page, queued for the `pages` phase;
+- a collection under the page for each data source of each database, queued for the `rows` phase.
+
+Child pages can only be found by walking a page's blocks, since they can sit inside toggles or columns, and content has to wait until every target exists. So the tick keeps the walked tree in an option of its own, `cortext_notion_import_{$uuid}_blocks_{$document_id}`, and queues the page for the `content` phase, which writes it from there without asking Notion again. The tree marks each child page and database block with what it became, so the content shows a mention of the child page, a collection view of an inline database and a mention of a full-page one. A database the integration can't open, such as a linked view of one elsewhere, keeps its title and is counted.
+
+Rows don't go through this step. A row's content is fetched in the content phase as in a database import, so a child page or database inside a row keeps only its title and is counted as skipped. Rows live outside the page tree and can't have child documents, so where their child pages should go is still open.
+
+Each import makes a new copy. Every page and row stores its Notion id, and links resolve to the newest document with that id, which is the copy being imported. Icons and covers are copied into the media library, since the cover is the featured image and Notion's file links expire after an hour; one that fails to download is counted as skipped. People properties come across as text with the names Notion shares.
 
 ## Notes on importing content from Notion
 

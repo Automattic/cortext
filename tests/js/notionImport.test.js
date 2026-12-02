@@ -9,12 +9,12 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 } ) );
 
 import apiFetch from '@wordpress/api-fetch';
-import { runImport } from '../../src/components/notionImport';
+import { extractPages, runImport } from '../../src/components/notionImport';
 
 function job( overrides ) {
 	return {
 		job_id: 'job-1',
-		collection_id: 7,
+		document_id: 7,
 		processed: 0,
 		phase: 'rows',
 		content_done: 0,
@@ -50,7 +50,9 @@ describe( 'runImport', () => {
 		} );
 		const onProgress = jest.fn();
 
-		await expect( runImport( 'key', 'ds-1', onProgress ) ).rejects.toThrow(
+		await expect(
+			runImport( 'key', { data_source_id: 'ds-1' }, onProgress )
+		).rejects.toThrow(
 			'The collection was archived, so the import stopped.'
 		);
 
@@ -73,7 +75,9 @@ describe( 'runImport', () => {
 			return Promise.resolve( { finished: true } );
 		} );
 
-		await expect( runImport( 'key', 'ds-1' ) ).resolves.toMatchObject( {
+		await expect(
+			runImport( 'key', { data_source_id: 'ds-1' } )
+		).resolves.toMatchObject( {
 			status: 'done',
 			processed: 3,
 		} );
@@ -102,7 +106,9 @@ describe( 'runImport', () => {
 			return Promise.resolve( { finished: true } );
 		} );
 
-		await expect( runImport( 'key', 'ds-1' ) ).resolves.toMatchObject( {
+		await expect(
+			runImport( 'key', { data_source_id: 'ds-1' } )
+		).resolves.toMatchObject( {
 			status: 'done',
 			content_done: 1,
 		} );
@@ -117,9 +123,9 @@ describe( 'runImport', () => {
 			return Promise.resolve( job() );
 		} );
 
-		await expect( runImport( 'key', 'ds-1' ) ).rejects.toThrow(
-			'Import stalled'
-		);
+		await expect(
+			runImport( 'key', { data_source_id: 'ds-1' } )
+		).rejects.toThrow( 'Import stalled' );
 	} );
 
 	describe( 'when a tick fails on the way', () => {
@@ -159,19 +165,25 @@ describe( 'runImport', () => {
 
 		it( 'retries server errors and dropped connections', async () => {
 			failTicks( 2, { code: 'fetch_error' } );
-			await expect( runImport( 'key', 'ds-1' ) ).resolves.toMatchObject( {
+			await expect(
+				runImport( 'key', { data_source_id: 'ds-1' } )
+			).resolves.toMatchObject( {
 				status: 'done',
 			} );
 
 			failTicks( 5, { data: { status: 503 } } );
-			await expect( runImport( 'key', 'ds-1' ) ).resolves.toMatchObject( {
+			await expect(
+				runImport( 'key', { data_source_id: 'ds-1' } )
+			).resolves.toMatchObject( {
 				status: 'done',
 			} );
 		} );
 
 		it( 'gives up after five failures in a row', async () => {
 			failTicks( 6, { data: { status: 502 }, message: 'Bad gateway' } );
-			await expect( runImport( 'key', 'ds-1' ) ).rejects.toMatchObject( {
+			await expect(
+				runImport( 'key', { data_source_id: 'ds-1' } )
+			).rejects.toMatchObject( {
 				message: 'Bad gateway',
 			} );
 		} );
@@ -181,9 +193,110 @@ describe( 'runImport', () => {
 				data: { status: 400 },
 				message: 'Missing Notion connection token.',
 			} );
-			await expect( runImport( 'key', 'ds-1' ) ).rejects.toMatchObject( {
+			await expect(
+				runImport( 'key', { data_source_id: 'ds-1' } )
+			).rejects.toMatchObject( {
 				message: 'Missing Notion connection token.',
 			} );
+		} );
+	} );
+} );
+
+describe( 'runImport for a page', () => {
+	it( 'starts with the page id and keeps ticking through the pages phase', async () => {
+		let ticks = 0;
+		let startBody;
+		apiFetch.mockImplementation( ( { path, data } ) => {
+			if ( path.endsWith( '/start' ) ) {
+				startBody = data;
+				return Promise.resolve(
+					job( { processed: 1, phase: 'pages' } )
+				);
+			}
+			if ( path.endsWith( '/tick' ) ) {
+				ticks += 1;
+				// The pages phase can spend several ticks on one page
+				// without creating anything new.
+				return Promise.resolve(
+					ticks < 4
+						? job( { processed: 1, phase: 'pages' } )
+						: job( {
+								processed: 4,
+								phase: 'content',
+								content_done: 4,
+								status: 'done',
+								has_more: false,
+						  } )
+				);
+			}
+			return Promise.resolve( { finished: true } );
+		} );
+
+		await expect(
+			runImport( 'key', { page_id: 'page-1' } )
+		).resolves.toMatchObject( { status: 'done', processed: 4 } );
+		expect( ticks ).toBe( 4 );
+		expect( startBody ).toEqual( { page_id: 'page-1' } );
+	} );
+} );
+
+describe( 'extractPages', () => {
+	it( 'asks for the next batch until there is none', async () => {
+		apiFetch.mockImplementation( ( { path } ) =>
+			Promise.resolve(
+				path.includes( 'cursor=c2' )
+					? { pages: [ { id: 'b' } ], next_cursor: null }
+					: { pages: [ { id: 'a' } ], next_cursor: 'c2' }
+			)
+		);
+
+		await expect( extractPages( 'key' ) ).resolves.toEqual( {
+			pages: [ { id: 'a' }, { id: 'b' } ],
+		} );
+		expect( apiFetch.mock.calls.map( ( [ { path } ] ) => path ) ).toEqual( [
+			'/cortext/v1/notion/pages',
+			'/cortext/v1/notion/pages?cursor=c2',
+		] );
+	} );
+
+	it( 'tries a failed batch again, also the first one', async () => {
+		jest.useFakeTimers();
+		let calls = 0;
+		apiFetch.mockImplementation( ( { path } ) => {
+			calls += 1;
+			if ( calls === 1 ) {
+				return Promise.reject( { data: { status: 502 } } );
+			}
+			if ( calls === 3 ) {
+				return Promise.reject( {
+					data: { status: 429, retry_after: 3 },
+				} );
+			}
+			return Promise.resolve(
+				path.includes( 'cursor=c2' )
+					? { pages: [ { id: 'b' } ], next_cursor: null }
+					: { pages: [ { id: 'a' } ], next_cursor: 'c2' }
+			);
+		} );
+
+		const result = extractPages( 'key' );
+		await jest.runAllTimersAsync();
+
+		await expect( result ).resolves.toEqual( {
+			pages: [ { id: 'a' }, { id: 'b' } ],
+		} );
+		expect( calls ).toBe( 4 );
+		jest.useRealTimers();
+	} );
+
+	it( 'gives up on errors that would fail again', async () => {
+		apiFetch.mockRejectedValue( {
+			data: { status: 401 },
+			message: 'API token is invalid.',
+		} );
+
+		await expect( extractPages( 'key' ) ).rejects.toMatchObject( {
+			message: 'API token is invalid.',
 		} );
 	} );
 } );
