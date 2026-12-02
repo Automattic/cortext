@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Documents;
+use Cortext\Fields\UniqueIdField;
 use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
 use Cortext\Media\CortextMedia;
@@ -95,7 +96,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	private array $extra_media_blocks = array();
 
 	/**
-	 * When set, Tasks has formulas, people and a status.
+	 * When set, Tasks has formulas, people, a status and an ID.
 	 *
 	 * @var bool
 	 */
@@ -1636,8 +1637,8 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				'has_more' => false,
 			),
 		);
-		$this->next_page = 0;
-		$again           = $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
+		$this->next_page                           = 0;
+		$again                                     = $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
 		$this->tick_until_done( $again['job_id'] );
 
 		$this->assertSame( $tasks, $again['collections'][0]['document_id'] );
@@ -1667,8 +1668,8 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				'has_more' => false,
 			),
 		);
-		$this->next_page = 0;
-		$relinked        = $this->tick_until_done( $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) )['job_id'] );
+		$this->next_page                           = 0;
+		$relinked                                  = $this->tick_until_done( $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) )['job_id'] );
 		$this->assertSame( array( 1, 0 ), array_column( $relinked['collections'], 'updated' ) );
 		$this->assertSame( 1, $relinked['updated'] );
 	}
@@ -1734,7 +1735,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		);
 		$this->assertSame( 'formula', get_post_meta( $this->field_named( $tasks, 'Late' ), 'type', true ), 'A formula reading one kept as values still comes in.' );
 		$this->assertSame(
-			array( 'Quadruple', 'Double', 'Label', 'Overdue', 'Late', 'Age', 'Hours', 'Owners', 'Stage' ),
+			array( 'Quadruple', 'Double', 'Label', 'Overdue', 'Late', 'Age', 'Hours', 'Owners', 'Stage', 'Key' ),
 			array_map( static fn( int $id ): string => (string) get_post_field( 'post_title', $id ), Document::collection_field_ids( $tasks ) )
 		);
 
@@ -1779,6 +1780,111 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->tick_until_done( $started['job_id'] );
 		$this->assertSame( 'Doing', get_post_meta( $this->row_id( self::row_page_id( 1, 1 ) ), "field-{$stage}", true ) );
+	}
+
+	public function test_notion_ids_keep_their_numbers_and_later_documents_follow_on(): void {
+		// Numbers documents as they join a collection.
+		$ids = new UniqueIdField();
+		$ids->register();
+		try {
+			$this->install_database_slashing();
+			$this->with_formulas = true;
+			$this->query_pages   = 1;
+			$started             = $this->start_import();
+			$this->tick_until_done( $started['job_id'] );
+			$key = $this->field_named( $started['document_id'], 'Key' );
+
+			$this->assertSame( UniqueIdField::TYPE, get_post_meta( $key, 'type', true ) );
+			$this->assertSame( 'TSK', get_post_meta( $key, UniqueIdField::PREFIX_META, true ) );
+			$this->assertSame( '11', get_post_meta( $this->row_id( self::row_page_id( 1, 1 ) ), "field-{$key}", true ) );
+			$this->assertSame( '12', get_post_meta( $this->row_id( self::row_page_id( 1, 2 ) ), "field-{$key}", true ) );
+
+			$added = ( new \Cortext\Documents() )->save(
+				array(
+					'title'  => 'Added later',
+					'status' => 'private',
+					'trait'  => $started['document_id'],
+				)
+			);
+			$this->assertSame( '13', get_post_meta( $added, "field-{$key}", true ) );
+		} finally {
+			remove_action( 'set_object_terms', array( $ids, 'number_new_members' ), 20 );
+		}
+	}
+
+	public function test_a_notion_id_another_document_has_takes_the_next_number(): void {
+		// Numbers documents as they join a collection.
+		$ids = new UniqueIdField();
+		$ids->register();
+		try {
+			$this->install_database_slashing();
+			$this->with_formulas = true;
+			$this->query_pages   = 1;
+			$started             = $this->start_import();
+			$this->tick_until_done( $started['job_id'] );
+			$key   = $this->field_named( $started['document_id'], 'Key' );
+			$added = ( new \Cortext\Documents() )->save(
+				array(
+					'title'  => 'Added later',
+					'status' => 'private',
+					'trait'  => $started['document_id'],
+				)
+			);
+			$this->assertSame( '13', get_post_meta( $added, "field-{$key}", true ) );
+
+			// Notion numbers two new rows 13 and 14; 13 is taken.
+			foreach ( array(
+				1 => 13,
+				2 => 14,
+			) as $i => $number ) {
+				$this->values[ self::row_page_id( 2, $i ) ] = array(
+					'Key' => array(
+						'id'        => 'ky',
+						'type'      => 'unique_id',
+						'unique_id' => array(
+							'prefix' => 'TSK',
+							'number' => $number,
+						),
+					),
+				);
+			}
+			$this->next_page   = 0;
+			$this->query_pages = 2;
+			$this->tick_until_done( $this->start_import()['job_id'] );
+
+			$numbers = array_map(
+				fn( string $page ): string => (string) get_post_meta( $this->row_id( $page ), "field-{$key}", true ),
+				array( self::row_page_id( 1, 1 ), self::row_page_id( 1, 2 ), self::row_page_id( 2, 1 ), self::row_page_id( 2, 2 ) )
+			);
+			$this->assertSame( '13', get_post_meta( $added, "field-{$key}", true ), 'The document added in Cortext keeps its number.' );
+			$this->assertSame( array( '11', '12' ), array_slice( $numbers, 0, 2 ) );
+			$this->assertSame( '14', $numbers[3], 'A free Notion number is kept.' );
+			$this->assertNotContains( $numbers[2], array( '', '11', '12', '13', '14' ), 'A taken one gets the next number.' );
+		} finally {
+			remove_action( 'set_object_terms', array( $ids, 'number_new_members' ), 20 );
+		}
+	}
+
+	public function test_documents_added_in_cortext_get_a_number_when_notion_adds_an_id(): void {
+		$this->install_database_slashing();
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+		$this->tick_until_done( $started['job_id'] );
+		$added = ( new \Cortext\Documents() )->save(
+			array(
+				'title'  => 'Added later',
+				'status' => 'private',
+				'trait'  => $started['document_id'],
+			)
+		);
+
+		$this->with_formulas = true;
+		$this->next_page     = 0;
+		$this->tick_until_done( $this->start_import()['job_id'] );
+		$key = $this->field_named( $started['document_id'], 'Key' );
+
+		$this->assertSame( '11', get_post_meta( $this->row_id( self::row_page_id( 1, 1 ) ), "field-{$key}", true ) );
+		$this->assertSame( '13', get_post_meta( $added, "field-{$key}", true ), 'Numbered after Notion\'s highest.' );
 	}
 
 	public static function hidden_statuses(): array {
@@ -2032,6 +2138,11 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 								),
 								'groups'  => array(),
 							),
+						),
+						'Key'       => array(
+							'id'        => 'ky',
+							'type'      => 'unique_id',
+							'unique_id' => array( 'prefix' => 'TSK' ),
 						),
 					) : array() ),
 				)
@@ -2574,6 +2685,14 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				'id'     => 'st',
 				'type'   => 'status',
 				'status' => array( 'name' => 'Doing' ),
+			),
+			'Key'     => array(
+				'id'        => 'ky',
+				'type'      => 'unique_id',
+				'unique_id' => array(
+					'prefix' => 'TSK',
+					'number' => 10 + $i,
+				),
 			),
 		);
 	}

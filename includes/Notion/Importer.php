@@ -40,7 +40,8 @@
  *
  * Field mapping is intentionally conservative: files etc. are skipped at
  * v1 and recorded in the import's `Report`, like rows that fail to save,
- * and people come across as their names. Breadcrumbs on the collection
+ * people come across as their names, and unique IDs as ID properties that
+ * keep Notion's numbers. Breadcrumbs on the collection
  * (data-source id) and on each field (Notion property id + original
  * Notion type) let a future pass enrich the schema without a re-import.
  *
@@ -58,6 +59,7 @@ use Cortext\Editor\DocumentCoverBlock;
 use Cortext\Editor\DocumentIconBlock;
 use Cortext\Editor\DocumentPropertiesBlock;
 use Cortext\Fields\DateValue;
+use Cortext\Fields\UniqueIdField;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Import\Report;
 use Cortext\PostType\Document;
@@ -1121,8 +1123,35 @@ final class Importer {
 		$documents    = new Documents();
 		$field_map    = $this->build_field_map( $collection_id );
 		$has_formulas = in_array( 'formula', array_column( $field_map, 'type' ), true );
-		$rows         = array_filter( $raw_rows, 'is_array' );
-		$existing     = $this->rows_by_page_id(
+		// Each ID property's counter moves past the numbers this batch
+		// brings before any row is saved, so the numbers it hands out (to
+		// rows whose Notion number is taken, and to documents added later)
+		// never meet one of them. Numbers up to the counter from before
+		// may be taken already, so who has them is read once for the batch.
+		$id_holders = array();
+		foreach ( $field_map as $prop_id => $mapping ) {
+			if ( UniqueIdField::TYPE !== $mapping['type'] ) {
+				continue;
+			}
+			$counter = (int) get_post_meta( $mapping['id'], UniqueIdField::LAST_META, true );
+			$numbers = array();
+			foreach ( $raw_rows as $row ) {
+				foreach ( (array) ( $row['properties'] ?? array() ) as $prop ) {
+					if ( is_array( $prop ) && (string) $prop_id === $this->decode_property_id( (string) ( $prop['id'] ?? '' ) ) ) {
+						$numbers[] = (int) ( $prop['unique_id']['number'] ?? 0 );
+					}
+				}
+			}
+			if ( array() !== $numbers && max( $numbers ) > $counter ) {
+				update_post_meta( $mapping['id'], UniqueIdField::LAST_META, (string) max( $numbers ) );
+			}
+			$id_holders[ $mapping['id'] ] = $this->id_holders(
+				(int) $mapping['id'],
+				array_filter( $numbers, static fn( int $number ): bool => $number > 0 && $number <= $counter )
+			);
+		}
+		$rows     = array_filter( $raw_rows, 'is_array' );
+		$existing = $this->rows_by_page_id(
 			$collection_id,
 			array_map( static fn( array $row ): string => (string) ( $row['id'] ?? '' ), $rows )
 		);
@@ -1178,6 +1207,14 @@ final class Importer {
 				}
 				$value = $this->cell_value( $prop, $mapping['type'] );
 				$key   = "field-{$mapping['id']}";
+
+				if ( UniqueIdField::TYPE === $mapping['type'] && null !== $value ) {
+					if ( array() !== array_diff( $id_holders[ $mapping['id'] ][ (int) $value ] ?? array(), array( (int) $row_id ) ) ) {
+						// Another document has this number, so the row
+						// keeps the one it has, or gets the next one.
+						continue;
+					}
+				}
 
 				// The field's type can change in Cortext after the first
 				// import, so a list can meet a single-value field and the
@@ -1312,6 +1349,61 @@ final class Importer {
 		}
 
 		return $result;
+	}
+
+	/**
+	 * The documents that have each of these numbers in an ID property,
+	 * in any status, keyed by number.
+	 *
+	 * @param int   $field_id ID property.
+	 * @param int[] $numbers  Numbers to look for.
+	 * @return array<int,int[]>
+	 */
+	private function id_holders( int $field_id, array $numbers ): array {
+		if ( array() === $numbers ) {
+			return array();
+		}
+
+		$key = "field-{$field_id}";
+		$ids = get_posts(
+			array(
+				'post_type'      => Document::POST_TYPE,
+				'post_status'    => array_keys( get_post_stati() ),
+				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+					array(
+						'key'     => $key,
+						'value'   => array_map( 'strval', array_values( $numbers ) ),
+						'compare' => 'IN',
+					),
+				),
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+				'no_found_rows'  => true,
+			)
+		);
+		update_meta_cache( 'post', $ids );
+
+		$holders = array();
+		foreach ( $ids as $id ) {
+			$holders[ (int) get_post_meta( (int) $id, $key, true ) ][] = (int) $id;
+		}
+		return $holders;
+	}
+
+	/**
+	 * Numbers the rows of a collection that have no number in one of its ID
+	 * properties: documents added in Cortext before Notion had the property,
+	 * and rows whose Notion number another document has. Runs once every
+	 * row of the collection is in, so the counter is past Notion's numbers.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 */
+	public function number_unnumbered_rows( int $collection_id ): void {
+		foreach ( $this->build_field_map( $collection_id ) as $mapping ) {
+			if ( UniqueIdField::TYPE === $mapping['type'] ) {
+				UniqueIdField::number_existing_rows( $collection_id, (int) $mapping['id'] );
+			}
+		}
 	}
 
 	/**
@@ -1790,6 +1882,8 @@ final class Importer {
 				return 'phone';
 			case 'people':
 				return 'text';
+			case 'unique_id':
+				return UniqueIdField::TYPE;
 			default:
 				// Formulas may read properties created after the rest, so
 				// `create_formulas` creates them.
@@ -1836,6 +1930,11 @@ final class Importer {
 			$payload['options'] = $this->map_options( (array) ( $source['options'] ?? array() ) );
 		} elseif ( 'multiselect' === $cortext_type ) {
 			$payload['options'] = $this->map_options( (array) ( $prop['multi_select']['options'] ?? array() ) );
+		} elseif ( UniqueIdField::TYPE === $cortext_type ) {
+			// The rows bring their Notion numbers, and the counter catches
+			// up with them as they come in.
+			$payload['meta'][ UniqueIdField::PREFIX_META ] = UniqueIdField::sanitize_prefix( $prop['unique_id']['prefix'] ?? '' );
+			$payload['meta'][ UniqueIdField::LAST_META ]   = '0';
 		} elseif ( 'number' === $cortext_type ) {
 			$format                   = (string) ( $prop['number']['format'] ?? 'number' );
 			$payload['number_format'] = (string) wp_json_encode( array( 'format' => $format ) );
@@ -1962,6 +2061,9 @@ final class Importer {
 				return $prop['email'] ?? null;
 			case 'phone_number':
 				return $prop['phone_number'] ?? null;
+			case 'unique_id':
+				$number = $prop['unique_id']['number'] ?? null;
+				return is_numeric( $number ) ? (string) (int) $number : null;
 			case 'people':
 				// Names only: people in Cortext aren't Notion users. Notion
 				// leaves the name out of users it can't share.
