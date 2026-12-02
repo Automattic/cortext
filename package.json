@@ -8,7 +8,7 @@
 	},
 	"private": true,
 	"license": "GPL-2.0-or-later",
-	"packageManager": "pnpm@11.0.8",
+	"packageManager": "pnpm@11.28.10",
 	"scripts": {
 		"start": "wp-env start && pnpm run dev",
 		"start:seed": "wp-env start && pnpm run env:seed && pnpm run dev",
