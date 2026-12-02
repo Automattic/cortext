@@ -48,9 +48,9 @@ describe( 'documentDetail', () => {
 	it( 'counts blocks by type', () => {
 		expect(
 			documentDetail( 'unsupported_block', {
-				kinds: { callout: 2, ai_block: 1 },
+				kinds: { child_page: 2, ai_block: 1 },
 			} )
-		).toBe( '2 callouts, 1 other block' );
+		).toBe( '2 child pages, 1 other block' );
 	} );
 
 	it( 'adds up links whatever their kind', () => {
@@ -78,7 +78,7 @@ describe( 'documentDetail', () => {
 
 describe( 'documentCount', () => {
 	it( 'adds up every kind', () => {
-		expect( documentCount( { kinds: { callout: 2, to_do: 3 } } ) ).toBe(
+		expect( documentCount( { kinds: { child_page: 2, to_do: 3 } } ) ).toBe(
 			5
 		);
 	} );

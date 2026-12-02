@@ -234,7 +234,7 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 		$converter = new BlockConverter();
 		$markup    = $converter->to_markup(
 			array(
-				$this->block( 'callout', array( $this->text( 'Heads up' ) ) ),
+				$this->block( 'template', array( $this->text( 'Heads up' ) ) ),
 				array(
 					'type'       => 'child_page',
 					'child_page' => array( 'title' => 'Sub & page' ),
@@ -275,7 +275,7 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 		$this->assertSame(
 			array(
 				Report::UNSUPPORTED_BLOCK => array(
-					'callout'    => 1,
+					'template'   => 1,
 					'child_page' => 1,
 					'breadcrumb' => 2,
 				),
@@ -289,7 +289,7 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 		$converter = new BlockConverter();
 		$converter->to_markup(
 			array(
-				$this->block( 'callout', array( $link ) ),
+				$this->block( 'template', array( $link ) ),
 				$this->block( 'code', array( $link ) ),
 			)
 		);
@@ -297,10 +297,86 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 		$this->assertSame(
 			array(
 				Report::LINK_NOT_IMPORTED => array( 'link' => 1 ),
-				Report::UNSUPPORTED_BLOCK => array( 'callout' => 1 ),
+				Report::UNSUPPORTED_BLOCK => array( 'template' => 1 ),
 			),
 			$converter->skipped()
 		);
+	}
+
+	public function test_callouts_keep_their_icon_color_and_content(): void {
+		$callout             = $this->block(
+			'callout',
+			array( $this->text( 'Heads up' ) ),
+			array( $this->block( 'paragraph', array( $this->text( 'Inside' ) ) ) )
+		);
+		$callout['callout'] += array(
+			'icon'  => array(
+				'type'  => 'emoji',
+				'emoji' => '⚠️',
+			),
+			'color' => 'orange_background',
+		);
+
+		$this->assertSame(
+			'<!-- wp:cortext/callout {"icon":{"type":"emoji","value":"⚠️"},"backgroundColor":"orange-tint"} -->'
+			. '<!-- wp:paragraph --><p>Heads up</p><!-- /wp:paragraph -->'
+			. '<!-- wp:paragraph --><p>Inside</p><!-- /wp:paragraph -->'
+			. '<!-- /wp:cortext/callout -->',
+			$this->convert( array( $callout ) )
+		);
+	}
+
+	public function test_callout_colors_map_to_the_callout_palette(): void {
+		$attrs = array();
+		foreach ( array( 'red', 'red_background', 'default', 'not_a_color' ) as $color ) {
+			$block            = $this->block( 'callout', array( $this->text( 'Note' ) ) );
+			$block['callout'] += array( 'color' => $color );
+			$attrs[ $color ]  = parse_blocks( $this->convert( array( $block ) ) )[0]['attrs'];
+		}
+
+		$this->assertSame(
+			array(
+				'red'            => array(
+					'icon'      => null,
+					'textColor' => 'red',
+				),
+				'red_background' => array(
+					'icon'            => null,
+					'backgroundColor' => 'red-tint',
+				),
+				'default'        => array( 'icon' => null ),
+				'not_a_color'    => array( 'icon' => null ),
+			),
+			$attrs
+		);
+	}
+
+	public function test_callout_icons_without_a_copy_are_left_out_and_counted(): void {
+		$converter = new BlockConverter();
+		$copied    = $this->block( 'callout', array( $this->text( 'Copied' ) ) );
+		$native    = $this->block( 'callout', array( $this->text( 'Native' ) ) );
+
+		$copied['callout']['icon'] = array(
+			'type'               => 'external',
+			'external'           => array( 'url' => 'https://images.test/icon.png' ),
+			'cortext_attachment' => 42,
+		);
+		$native['callout']['icon'] = array(
+			'type' => 'icon',
+			'icon' => array( 'name' => 'pizza' ),
+		);
+
+		$blocks = parse_blocks( $converter->to_markup( array( $copied, $native ) ) );
+
+		$this->assertSame(
+			array(
+				'type' => 'image',
+				'id'   => 42,
+			),
+			$blocks[0]['attrs']['icon']
+		);
+		$this->assertNull( $blocks[1]['attrs']['icon'] );
+		$this->assertSame( array( Report::FILE_NOT_COPIED => array( 'icon' => 1 ) ), $converter->skipped() );
 	}
 
 	public function test_columns_keep_their_widths(): void {

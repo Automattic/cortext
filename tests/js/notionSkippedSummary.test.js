@@ -59,8 +59,8 @@ describe( 'skippedSummary', () => {
 
 describe( 'kindLabels', () => {
 	it( 'labels block counts and leaves out zeros', () => {
-		expect( kindLabels( { callout: 2, to_do: 0, breadcrumb: 1 } ) ).toEqual(
-			[ '2 callouts', '1 other block' ]
-		);
+		expect(
+			kindLabels( { child_page: 2, to_do: 0, breadcrumb: 1 } )
+		).toEqual( [ '2 child pages', '1 other block' ] );
 	} );
 } );

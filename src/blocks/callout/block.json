@@ -8,6 +8,7 @@
 	"description": "Make a tip, note or warning stand out.",
 	"keywords": [ "note", "tip", "warning", "alert", "info", "aside" ],
 	"textdomain": "cortext",
+	"usesContext": [ "postId" ],
 	"supports": {
 		"html": false,
 		"anchor": true,

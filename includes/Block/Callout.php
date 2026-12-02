@@ -23,7 +23,7 @@ final class Callout {
 	 * chip foregrounds (`--cortext-option-*-fg`); backgrounds are the icon
 	 * palette hues at 16% opacity, so they tint whatever sits behind them.
 	 */
-	private const COLORS = array(
+	public const COLORS = array(
 		'gray'   => array( '#5a5a5a', '#9ca3af29' ),
 		'brown'  => array( '#774f3a', '#92400e29' ),
 		'orange' => array( '#a8642a', '#f9731629' ),
@@ -123,10 +123,10 @@ final class Callout {
 	public function render( array $attributes, string $content ): string {
 		$icon_markup = '';
 		if ( is_array( $attributes['icon'] ?? null ) ) {
-			// Reuse the document icon's validation, then keep the two kinds the
-			// callout picker offers.
+			// Reuse the document icon's validation: emoji, library icons and
+			// images from the media library.
 			$icon = json_decode( DocumentIdentity::sanitize( (string) wp_json_encode( $attributes['icon'], JSON_UNESCAPED_UNICODE ) ), true );
-			if ( is_array( $icon ) && in_array( $icon['type'], array( 'emoji', 'wp' ), true ) ) {
+			if ( is_array( $icon ) ) {
 				$icon_markup = DocumentIconBlock::icon_markup( $icon );
 			}
 		}

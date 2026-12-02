@@ -986,7 +986,7 @@ final class NotionController {
 		if ( null === $page['media'] ) {
 			$page['media'] = array();
 			foreach ( $page['blocks'] as $id => $block ) {
-				if ( in_array( $block['type'], self::FILE_BLOCK_TYPES, true ) && MediaLibrary::is_hosted( $block[ $block['type'] ] ?? null ) ) {
+				if ( array() !== self::file_path( $block ) ) {
 					$page['media'][] = (string) $id;
 				}
 			}
@@ -994,9 +994,13 @@ final class NotionController {
 
 		$library = new MediaLibrary();
 		while ( array() !== $page['media'] ) {
-			$id          = (string) $page['media'][0];
-			$type        = (string) $page['blocks'][ $id ]['type'];
-			$file        = (array) $page['blocks'][ $id ][ $type ];
+			$id   = (string) $page['media'][0];
+			$path = self::file_path( $page['blocks'][ $id ] );
+			$file = $page['blocks'][ $id ];
+			foreach ( $path as $key ) {
+				$file = $file[ $key ];
+			}
+			$file        = (array) $file;
 			$interrupted = $id === $page['trying'];
 
 			if ( $interrupted ) {
@@ -1012,9 +1016,16 @@ final class NotionController {
 			}
 
 			if ( is_int( $copied ) && $copied > 0 ) {
-				$page['blocks'][ $id ][ $type ]['cortext_attachment'] = $copied;
-			} else {
-				$this->add_skipped( $job, (int) $page['row_id'], array( Report::FILE_NOT_COPIED => array( $type => 1 ) ) );
+				$target = &$page['blocks'][ $id ];
+				foreach ( $path as $key ) {
+					$target = &$target[ $key ];
+				}
+				$target['cortext_attachment'] = $copied;
+				unset( $target );
+			} elseif ( 'callout' !== $path[0] ) {
+				// A callout icon that wasn't copied is counted as an icon
+				// when the callout is converted.
+				$this->add_skipped( $job, (int) $page['row_id'], array( Report::FILE_NOT_COPIED => array( $path[0] => 1 ) ) );
 			}
 			array_shift( $page['media'] );
 			$page['trying'] = null;
@@ -1022,6 +1033,27 @@ final class NotionController {
 			$this->save_job( $job_id, $job );
 		}
 		return true;
+	}
+
+	/**
+	 * Where a block keeps a file to copy into the media library: a file
+	 * Notion hosts in a media block, or an image icon on a callout, which
+	 * is copied wherever it lives since a callout can only show an icon
+	 * from the media library. Empty when there's nothing to copy.
+	 *
+	 * @param array $block Notion block object.
+	 * @return string[] Keys leading to the file object within the block.
+	 */
+	private static function file_path( array $block ): array {
+		$type = (string) ( $block['type'] ?? '' );
+		if ( in_array( $type, self::FILE_BLOCK_TYPES, true ) && MediaLibrary::is_hosted( $block[ $type ] ?? null ) ) {
+			return array( $type );
+		}
+		$icon = $block['callout']['icon'] ?? null;
+		if ( 'callout' === $type && is_array( $icon ) && '' !== MediaLibrary::file_url( $icon ) ) {
+			return array( 'callout', 'icon' );
+		}
+		return array();
 	}
 
 	/**

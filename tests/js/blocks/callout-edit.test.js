@@ -53,11 +53,14 @@ jest.mock( '../../../src/components/DocumentIcon', () => ( {
 	default: ( { icon } ) => <span data-testid="icon">{ icon }</span>,
 } ) );
 
+const mockPickerProps = [];
+
 // Stand-in picker: one button that removes the icon, one that picks a glyph.
 jest.mock( '../../../src/components/DocumentIdentityControls', () => ( {
 	__esModule: true,
-	IconPicker: ( { onChange, renderToggle } ) => (
+	IconPicker: ( { onChange, renderToggle, ...props } ) => (
 		<>
+			{ mockPickerProps.push( props ) && null }
 			{ renderToggle( { onToggle() {} } ) }
 			<button type="button" onClick={ () => onChange( '' ) }>
 				Pick none
@@ -85,6 +88,7 @@ function renderEdit( attributes ) {
 				...attributes,
 			} }
 			setAttributes={ setAttributes }
+			context={ { postId: 7 } }
 		/>
 	);
 	return { ...view, setAttributes };
@@ -145,6 +149,16 @@ describe( 'callout edit', () => {
 			icon: { type: 'wp', name: 'info' },
 		} );
 		expect( setAttributes ).toHaveBeenNthCalledWith( 2, { icon: null } );
+	} );
+
+	it( 'lets both pickers upload an image for the document', () => {
+		mockPickerProps.length = 0;
+		renderEdit();
+
+		expect( mockPickerProps ).toHaveLength( 2 );
+		mockPickerProps.forEach( ( props ) =>
+			expect( props ).toMatchObject( { showUpload: true, postId: 7 } )
+		);
 	} );
 
 	it( 'drops the icon column when there is no icon', () => {

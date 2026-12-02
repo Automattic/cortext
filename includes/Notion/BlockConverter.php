@@ -25,6 +25,7 @@ namespace Cortext\Notion;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Block\Callout;
 use Cortext\Import\Report;
 
 final class BlockConverter {
@@ -158,6 +159,11 @@ final class BlockConverter {
 					$this->block( 'core/quote', array(), '<blockquote class="wp-block-quote">', '</blockquote>', $inner ),
 				);
 
+			case 'callout':
+				$body  = $text();
+				$inner = array_merge( '' === $body ? array() : array( $this->paragraph( $body ) ), $this->convert_list( $children ) );
+				return array( $this->block( 'cortext/callout', $this->callout_attributes( $data ), '', '', $inner ) );
+
 			case 'divider':
 				return array(
 					$this->block( 'core/separator', array(), '<hr class="wp-block-separator has-alpha-channel-opacity"/>' ),
@@ -282,6 +288,48 @@ final class BlockConverter {
 		}
 
 		return $this->unmapped( $type, $text(), $data, $children );
+	}
+
+	/**
+	 * The callout's icon and color. An emoji comes across as it is, and an
+	 * image or custom emoji as the media library copy the import made of
+	 * it. Any other icon, such as one from Notion's own set, is left out and
+	 * counted. Notion gives a callout one color, either for its text
+	 * (`red`) or its background (`red_background`), which map to the
+	 * callout palette's `red` and `red-tint`.
+	 *
+	 * @param array $data The callout's Notion payload.
+	 */
+	private function callout_attributes( array $data ): array {
+		$icon  = is_array( $data['icon'] ?? null ) ? $data['icon'] : array();
+		$attrs = array( 'icon' => null );
+		if ( 'emoji' === ( $icon['type'] ?? '' ) && '' !== (string) ( $icon['emoji'] ?? '' ) ) {
+			$attrs['icon'] = array(
+				'type'  => 'emoji',
+				'value' => (string) $icon['emoji'],
+			);
+		} elseif ( (int) ( $icon['cortext_attachment'] ?? 0 ) > 0 ) {
+			$attrs['icon'] = array(
+				'type' => 'image',
+				'id'   => (int) $icon['cortext_attachment'],
+			);
+		} elseif ( array() !== $icon ) {
+			$this->count_skipped( Report::FILE_NOT_COPIED, 'icon' );
+		}
+
+		// `default` has no match in the palette and leaves the callout
+		// uncolored.
+		$color = (string) ( $data['color'] ?? 'default' );
+		$base  = preg_replace( '/_background$/', '', $color );
+		if ( isset( Callout::COLORS[ $base ] ) ) {
+			if ( $base === $color ) {
+				$attrs['textColor'] = $base;
+			} else {
+				$attrs['backgroundColor'] = $base . '-tint';
+			}
+		}
+
+		return $attrs;
 	}
 
 	/**
@@ -791,7 +839,9 @@ final class BlockConverter {
 			'attrs'        => $attrs,
 			'innerBlocks'  => $inner,
 			'innerHTML'    => $open . $close,
-			'innerContent' => '' === $open && '' === $close ? array() : $content,
+			// A block with no markup of its own, like a callout, is only
+			// its inner blocks.
+			'innerContent' => '' === $open && '' === $close ? array_fill( 0, count( $inner ), null ) : $content,
 		);
 	}
 
