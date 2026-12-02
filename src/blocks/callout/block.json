@@ -4,7 +4,7 @@
 	"name": "cortext/callout",
 	"title": "Callout",
 	"category": "text",
-	"icon": "lightbulb",
+	"icon": "admin-comments",
 	"description": "Make a tip, note or warning stand out.",
 	"keywords": [ "note", "tip", "warning", "alert", "info", "aside" ],
 	"textdomain": "cortext",
