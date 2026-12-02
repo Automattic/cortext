@@ -13,11 +13,12 @@ import {
 import { TO_DO_PREFIX, isToDo } from '../../../src/blocks/to-do-list';
 import {
 	itemAddedByEnter,
+	listChanges,
 	toggleListAttributes,
 } from '../../../src/blocks/to-do-list/edit';
 
 const LIST =
-	'<!-- wp:list -->\n<ul class="wp-block-list"><!-- wp:list-item {"checked":true} -->\n<li>Done</li>\n<!-- /wp:list-item -->\n\n<!-- wp:list-item {"checked":false} -->\n<li>Open</li>\n<!-- /wp:list-item -->\n\n<!-- wp:list-item -->\n<li>Bullet</li>\n<!-- /wp:list-item --></ul>\n<!-- /wp:list -->';
+	'<!-- wp:list {"toDo":true} -->\n<ul class="wp-block-list"><!-- wp:list-item {"checked":true} -->\n<li>Done</li>\n<!-- /wp:list-item -->\n\n<!-- wp:list-item {"checked":false} -->\n<li>Open</li>\n<!-- /wp:list-item -->\n\n<!-- wp:list-item -->\n<li>Bullet</li>\n<!-- /wp:list-item --></ul>\n<!-- /wp:list -->';
 
 beforeAll( () => {
 	registerCoreBlocks();
@@ -28,6 +29,7 @@ describe( 'to-do list items', () => {
 		const [ list ] = parse( LIST );
 
 		expect( list.isValid ).toBe( true );
+		expect( list.attributes.toDo ).toBe( true );
 		expect(
 			list.innerBlocks.map( ( item ) => item.attributes.checked )
 		).toEqual( [ true, false, undefined ] );
@@ -53,6 +55,7 @@ describe( 'the [] shortcut', () => {
 
 		expect( list.name ).toBe( 'core/list' );
 		expect( list.attributes.ordered ).toBe( false );
+		expect( list.attributes.toDo ).toBe( true );
 		expect( list.innerBlocks ).toHaveLength( 1 );
 		expect( list.innerBlocks[ 0 ].name ).toBe( 'core/list-item' );
 		const { content, checked } = list.innerBlocks[ 0 ].attributes;
@@ -77,6 +80,56 @@ describe( 'toggleListAttributes', () => {
 		expect( toggleListAttributes( items, false ) ).toEqual( {
 			a: { checked: undefined },
 		} );
+	} );
+} );
+
+describe( 'listChanges', () => {
+	const toDo = ( clientId ) => ( {
+		clientId,
+		attributes: { checked: false },
+	} );
+	const bullet = ( clientId ) => ( { clientId, attributes: {} } );
+
+	it( 'turns the items into to-dos when the list becomes a to-do list', () => {
+		expect(
+			listChanges( [ bullet( 'a' ), toDo( 'b' ) ], true, false )
+		).toEqual( {
+			items: { a: { checked: false } },
+		} );
+	} );
+
+	it( 'turns the items into bullets when the list becomes a plain list', () => {
+		expect(
+			listChanges( [ toDo( 'a' ), bullet( 'b' ) ], false, true )
+		).toEqual( {
+			items: { a: { checked: undefined } },
+		} );
+	} );
+
+	it( 'makes a bullet added to a to-do list a to-do', () => {
+		expect(
+			listChanges( [ toDo( 'a' ), bullet( 'new' ) ], true, true )
+		).toEqual( {
+			items: { new: { checked: false } },
+		} );
+	} );
+
+	it( 'makes a plain list of to-dos a to-do list', () => {
+		expect(
+			listChanges( [ toDo( 'a' ), toDo( 'b' ) ], false, false )
+		).toEqual( {
+			list: { toDo: true },
+		} );
+	} );
+
+	it( 'leaves lists that are in step alone', () => {
+		expect( listChanges( [ toDo( 'a' ) ], true, true ) ).toEqual( {
+			items: {},
+		} );
+		expect(
+			listChanges( [ bullet( 'a' ), toDo( 'b' ) ], false, false )
+		).toEqual( {} );
+		expect( listChanges( [], false, false ) ).toEqual( {} );
 	} );
 } );
 

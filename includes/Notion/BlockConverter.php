@@ -298,6 +298,7 @@ final class BlockConverter {
 		$list_items = array();
 		$start      = 1;
 		$number     = 1;
+		$to_do      = 'to_do' === ( $items[0]['type'] ?? '' );
 
 		foreach ( $items as $item ) {
 			$type     = (string) ( $item['type'] ?? '' );
@@ -316,7 +317,7 @@ final class BlockConverter {
 			++$number;
 
 			if ( array() !== $lifted ) {
-				$out[]      = $this->list( $list_items, $ordered, $start );
+				$out[]      = $this->list( $list_items, $ordered, $start, $to_do );
 				$list_items = array();
 				$start      = $number;
 				array_push( $out, ...$lifted );
@@ -324,7 +325,7 @@ final class BlockConverter {
 		}
 
 		if ( array() !== $list_items ) {
-			$out[] = $this->list( $list_items, $ordered, $start );
+			$out[] = $this->list( $list_items, $ordered, $start, $to_do );
 		}
 		return $out;
 	}
@@ -335,10 +336,11 @@ final class BlockConverter {
 	 * @param array[] $list_items `core/list-item` blocks.
 	 * @param bool    $ordered    Whether the list is numbered.
 	 * @param int     $start      Number of the first item.
+	 * @param bool    $to_do      Whether it's a to-do list.
 	 */
-	private function list( array $list_items, bool $ordered, int $start ): array {
+	private function list( array $list_items, bool $ordered, int $start, bool $to_do = false ): array {
 		if ( ! $ordered ) {
-			return $this->block( 'core/list', array(), '<ul class="wp-block-list">', '</ul>', $list_items );
+			return $this->block( 'core/list', $to_do ? array( 'toDo' => true ) : array(), '<ul class="wp-block-list">', '</ul>', $list_items );
 		}
 
 		$attrs = array( 'ordered' => true );

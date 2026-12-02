@@ -2,8 +2,9 @@
 //
 // The checkbox is drawn by CSS in the item's start gutter, so clicking there
 // ticks it; Mod+Enter ticks it from the keyboard, and the toolbar's Done
-// button is the accessible control. The list toolbar turns a whole list into
-// to-dos and back into bullets.
+// button is the accessible control. A list's "To-do list" toolbar button and
+// "Transform" menu switch it between a to-do list and a plain one, and every
+// list keeps its items in step with that (see `listChanges`).
 import { __ } from '@wordpress/i18n';
 import { createHigherOrderComponent } from '@wordpress/compose';
 import {
@@ -13,12 +14,13 @@ import {
 import { registerBlockVariation } from '@wordpress/blocks';
 import { ToolbarButton } from '@wordpress/components';
 import { useDispatch, useRegistry, useSelect } from '@wordpress/data';
+import { useEffect, useRef } from '@wordpress/element';
 import { addFilter } from '@wordpress/hooks';
-import { check } from '@wordpress/icons';
+import { check, list } from '@wordpress/icons';
 import { isKeyboardEvent } from '@wordpress/keycodes';
 
 import { isToDo } from '.';
-import { toDoListIcon } from '../../components/cortextIcons';
+import { toDoIcon, toDoListIcon } from '../../components/cortextIcons';
 
 /**
  * The list item Enter added next to a to-do. Depending on where the caret
@@ -58,6 +60,74 @@ export function toggleListAttributes( items, toToDos ) {
 				{ checked: toToDos ? false : undefined },
 			] )
 	);
+}
+
+/**
+ * What has to change to keep a list and its items in step.
+ *
+ * - When the list was just switched (toolbar, "Transform", undo), its items
+ *   follow: they become unticked to-dos, or bullets.
+ * - Otherwise, a to-do list turns any bullet that lands in it, from the
+ *   in-between inserter, a paste or a drop, into an unticked to-do.
+ * - A plain list whose items are all to-dos becomes a to-do list. That's the
+ *   nested list Tab creates under a to-do, which core makes without the list
+ *   attribute but with copies of the item's attributes.
+ *
+ * @param {Object[]} items   The list's `core/list-item` blocks.
+ * @param {boolean}  toDo    Whether the list is a to-do list now.
+ * @param {boolean}  wasToDo Whether it was at the last check.
+ * @return {{list?: Object, items?: Object}} Attributes for the list, and for
+ *                                           items keyed by client ID.
+ */
+export function listChanges( items, toDo, wasToDo ) {
+	if ( toDo !== wasToDo ) {
+		return { items: toggleListAttributes( items, toDo ) };
+	}
+	if ( toDo ) {
+		return { items: toggleListAttributes( items, true ) };
+	}
+	if (
+		items.length &&
+		items.every( ( item ) => isToDo( item.attributes ) )
+	) {
+		return { list: { toDo: true } };
+	}
+	return {};
+}
+
+function useListSync( clientId, toDo ) {
+	const registry = useRegistry();
+	const items = useSelect(
+		( select ) => select( blockEditorStore ).getBlocks( clientId ),
+		[ clientId ]
+	);
+	const wasToDo = useRef( toDo );
+
+	useEffect( () => {
+		const changes = listChanges( items, toDo, wasToDo.current );
+		wasToDo.current = toDo;
+		const itemIds = Object.keys( changes.items ?? {} );
+		if ( ! changes.list && ! itemIds.length ) {
+			return;
+		}
+		const {
+			__unstableMarkNextChangeAsNotPersistent,
+			updateBlockAttributes,
+		} = registry.dispatch( blockEditorStore );
+		__unstableMarkNextChangeAsNotPersistent();
+		if ( changes.list ) {
+			updateBlockAttributes( clientId, changes.list );
+		} else {
+			updateBlockAttributes( itemIds, changes.items, {
+				uniqueByBlock: true,
+			} );
+		}
+	}, [ registry, clientId, items, toDo ] );
+}
+
+function ListSync( { clientId, toDo } ) {
+	useListSync( clientId, toDo );
+	return null;
 }
 
 function useToggleChecked( clientId, checked ) {
@@ -185,28 +255,19 @@ function ToDoItemControls( { clientId, checked } ) {
 	);
 }
 
-function ToDoListControls( { clientId } ) {
-	const items = useSelect(
-		( select ) => select( blockEditorStore ).getBlocks( clientId ),
-		[ clientId ]
-	);
+function ToDoListControls( { clientId, toDo } ) {
 	const { updateBlockAttributes } = useDispatch( blockEditorStore );
-	const isToDoList =
-		items.length > 0 &&
-		items.every( ( item ) => isToDo( item.attributes ) );
-
 	return (
 		<BlockControls group="block">
 			<ToolbarButton
 				icon={ toDoListIcon }
 				label={ __( 'To-do list', 'cortext' ) }
-				isPressed={ isToDoList }
-				onClick={ () => {
-					const changes = toggleListAttributes( items, ! isToDoList );
-					updateBlockAttributes( Object.keys( changes ), changes, {
-						uniqueByBlock: true,
-					} );
-				} }
+				isPressed={ toDo }
+				onClick={ () =>
+					updateBlockAttributes( clientId, {
+						toDo: toDo ? undefined : true,
+					} )
+				}
 			/>
 		</BlockControls>
 	);
@@ -227,8 +288,17 @@ const withToDoControls = createHigherOrderComponent(
 								checked={ attributes.checked }
 							/>
 						) }
+					{ name === 'core/list' && (
+						<ListSync
+							clientId={ clientId }
+							toDo={ !! attributes.toDo }
+						/>
+					) }
 					{ isSelected && name === 'core/list' && (
-						<ToDoListControls clientId={ clientId } />
+						<ToDoListControls
+							clientId={ clientId }
+							toDo={ !! attributes.toDo }
+						/>
 					) }
 				</>
 			);
@@ -247,6 +317,18 @@ addFilter(
 	withToDoControls
 );
 
+// "List" and "To-do list" are the two sides of the "Transform" menu. Picking
+// one only sets the list attribute; the list's items follow (see
+// `listChanges`).
+registerBlockVariation( 'core/list', {
+	name: 'cortext-plain-list',
+	title: __( 'List', 'cortext' ),
+	icon: list,
+	scope: [ 'transform' ],
+	attributes: { toDo: undefined },
+	isActive: ( attributes ) => ! attributes.toDo,
+} );
+
 registerBlockVariation( 'core/list', {
 	name: 'cortext-to-do-list',
 	title: __( 'To-do list', 'cortext' ),
@@ -258,6 +340,17 @@ registerBlockVariation( 'core/list', {
 		__( 'checkbox', 'cortext' ),
 		__( 'task', 'cortext' ),
 	],
-	scope: [ 'inserter' ],
+	scope: [ 'inserter', 'transform' ],
+	attributes: { toDo: true },
 	innerBlocks: [ [ 'core/list-item', { checked: false } ] ],
+	isActive: ( attributes ) => !! attributes.toDo,
+} );
+
+// Gives to-dos their own icon and name in List View and the block toolbar.
+registerBlockVariation( 'core/list-item', {
+	name: 'cortext-to-do',
+	title: __( 'To-do', 'cortext' ),
+	icon: toDoIcon,
+	scope: [],
+	isActive: ( attributes ) => isToDo( attributes ),
 } );

@@ -282,7 +282,7 @@ test.describe( 'To-do list', () => {
 						.slice( -4 ) }`,
 					status: 'private',
 					content:
-						'<!-- wp:list --><ul class="wp-block-list">' +
+						'<!-- wp:list {"toDo":true} --><ul class="wp-block-list">' +
 						'<!-- wp:list-item {"checked":true} --><li>One</li><!-- /wp:list-item -->' +
 						'<!-- wp:list-item {"checked":false} --><li>Two</li><!-- /wp:list-item -->' +
 						'</ul><!-- /wp:list -->',
@@ -315,7 +315,11 @@ test.describe( 'To-do list', () => {
 					);
 			} );
 
-			const toggle = page.getByRole( 'button', { name: 'To-do list' } );
+			// The block switcher is named "To-do list" too; the toggle is the
+			// one with a pressed state.
+			const toggle = page.locator(
+				'button.components-toolbar-button[aria-label="To-do list"]'
+			);
 			await expect( toggle ).toHaveAttribute( 'aria-pressed', 'true' );
 			await toggle.click();
 			await expect
@@ -334,6 +338,88 @@ test.describe( 'To-do list', () => {
 					[
 						{ text: 'One', checked: false, children: [] },
 						{ text: 'Two', checked: false, children: [] },
+					],
+				] );
+		} finally {
+			await deleteIfCreated( requestUtils, doc?.id );
+		}
+	} );
+
+	test( 'an item added to a to-do list is a to-do, and Transform switches the list', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		let doc;
+
+		try {
+			doc = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `To-do transform ${ Date.now()
+						.toString( 36 )
+						.slice( -4 ) }`,
+					status: 'private',
+					content:
+						'<!-- wp:list {"toDo":true} --><ul class="wp-block-list">' +
+						'<!-- wp:list-item {"checked":true} --><li>One</li><!-- /wp:list-item -->' +
+						'<!-- wp:list-item {"checked":false} --><li>Two</li><!-- /wp:list-item -->' +
+						'</ul><!-- /wp:list -->',
+				},
+			} );
+			await openDocument( admin, page, doc.id );
+			await expect.poll( () => lists( page ) ).toHaveLength( 1 );
+
+			// What the in-between inserter adds: a bare list item.
+			await page.evaluate( () => {
+				const { getBlocks } =
+					window.wp.data.select( 'core/block-editor' );
+				const listBlock = getBlocks().find(
+					( block ) => block.name === 'core/list'
+				);
+				window.wp.data.dispatch( 'core/block-editor' ).insertBlock(
+					window.wp.blocks.createBlock( 'core/list-item', {
+						content: 'Inserted',
+					} ),
+					1,
+					listBlock.clientId
+				);
+			} );
+			await expect
+				.poll( () => lists( page ) )
+				.toEqual( [
+					[
+						{ text: 'One', checked: true, children: [] },
+						{ text: 'Inserted', checked: false, children: [] },
+						{ text: 'Two', checked: false, children: [] },
+					],
+				] );
+
+			await page.evaluate( () => {
+				const { getBlocks } =
+					window.wp.data.select( 'core/block-editor' );
+				window.wp.data
+					.dispatch( 'core/block-editor' )
+					.selectBlock(
+						getBlocks().find(
+							( block ) => block.name === 'core/list'
+						).clientId
+					);
+			} );
+			await page
+				.getByRole( 'toolbar', { name: 'Block tools' } )
+				.getByRole( 'button', { name: 'To-do list', exact: true } )
+				.first()
+				.click();
+			await page.getByRole( 'menuitem', { name: 'List' } ).click();
+			await expect
+				.poll( () => lists( page ) )
+				.toEqual( [
+					[
+						{ text: 'One', checked: undefined, children: [] },
+						{ text: 'Inserted', checked: undefined, children: [] },
+						{ text: 'Two', checked: undefined, children: [] },
 					],
 				] );
 		} finally {

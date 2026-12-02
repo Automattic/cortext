@@ -5125,7 +5125,8 @@ final class SeedDummyCollections {
 	}
 
 	/**
-	 * Builds a to-do list: list items with a `checked` attribute.
+	 * Builds a to-do list: a list with `toDo`, holding list items with a
+	 * `checked` attribute.
 	 *
 	 * @param array<string,bool> $items Whether each item is ticked, keyed by its text.
 	 */
@@ -5140,7 +5141,7 @@ final class SeedDummyCollections {
 			);
 		}
 
-		return '<!-- wp:list --><ul class="wp-block-list">' . $children . '</ul><!-- /wp:list -->';
+		return '<!-- wp:list {"toDo":true} --><ul class="wp-block-list">' . $children . '</ul><!-- /wp:list -->';
 	}
 
 	private function quote_block( string $text ): string {

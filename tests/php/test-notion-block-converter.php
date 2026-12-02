@@ -154,9 +154,9 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 		);
 
 		$this->assertSame(
-			'<!-- wp:list --><ul class="wp-block-list"><!-- wp:list-item {"checked":true} --><li>Write the plan</li><!-- /wp:list-item -->'
+			'<!-- wp:list {"toDo":true} --><ul class="wp-block-list"><!-- wp:list-item {"checked":true} --><li>Write the plan</li><!-- /wp:list-item -->'
 			. '<!-- wp:list-item {"checked":false} --><li>Ship it'
-			. '<!-- wp:list --><ul class="wp-block-list"><!-- wp:list-item {"checked":true} --><li>Tests</li><!-- /wp:list-item --></ul><!-- /wp:list -->'
+			. '<!-- wp:list {"toDo":true} --><ul class="wp-block-list"><!-- wp:list-item {"checked":true} --><li>Tests</li><!-- /wp:list-item --></ul><!-- /wp:list -->'
 			. '<!-- wp:list --><ul class="wp-block-list"><!-- wp:list-item --><li>Notes</li><!-- /wp:list-item --></ul><!-- /wp:list --></li><!-- /wp:list-item --></ul><!-- /wp:list -->'
 			. '<!-- wp:list --><ul class="wp-block-list"><!-- wp:list-item --><li>A bullet</li><!-- /wp:list-item --></ul><!-- /wp:list -->',
 			$markup
