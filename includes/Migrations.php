@@ -13,7 +13,9 @@
  *
  * A site without the option and without documents is a fresh install: it gets
  * the current version and runs nothing. A site without the option that has
- * documents was installed before Cortext 0.5.1 and runs every migration.
+ * documents runs every migration. That covers sites on 0.4 and earlier as
+ * well as sites on 0.5.0, whose data can differ from 0.4 data, so each
+ * migration has to be right for both.
  *
  * @package Cortext
  */
@@ -131,6 +133,10 @@ final class Migrations {
 	 * page, and taking it out would also hide its children from the sidebar.
 	 * A document with a trait and a parent was put in the tree on purpose and
 	 * stays there.
+	 *
+	 * On a site that ran 0.5.0, a top-level page that took a trait there and
+	 * has no children looks the same as an old row, and nothing stored tells
+	 * them apart, so it leaves the tree too. It stays in its collections.
 	 */
 	private function place_old_rows_outside_tree(): bool {
 		$query = new WP_Query(
@@ -139,12 +145,12 @@ final class Migrations {
 				'post_status'            => self::statuses(),
 				'post_parent'            => 0,
 				'post__not_in'           => $this->kept_in_tree(),
+				// Full posts rather than ids: adding meta looks each post up,
+				// and this loads the whole batch in one query.
 				'posts_per_page'         => $this->batch_size,
 				'orderby'                => 'ID',
 				'order'                  => 'ASC',
 				'no_found_rows'          => true,
-				// Full posts rather than ids: `add_post_meta()` below looks each
-				// post up, and this loads the whole batch in one query.
 				'update_post_meta_cache' => false,
 				'update_post_term_cache' => false,
 				'tax_query'              => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
@@ -159,16 +165,19 @@ final class Migrations {
 
 		// The query only returns documents without the mark, so adding it
 		// skips the lookup `DocumentPlacement::place_outside_tree()` makes
-		// first, which costs about a third of the time on a large site.
+		// first, which costs about a third of the time on a large site. Each
+		// post leaves the cache once marked, so memory holds one batch at most.
 		foreach ( $query->posts as $document ) {
 			add_post_meta( (int) $document->ID, DocumentPlacement::OUTSIDE_TREE_META, '1' );
+			wp_cache_delete( (int) $document->ID, 'posts' );
 		}
 
 		return count( $query->posts ) >= $this->batch_size;
 	}
 
 	/**
-	 * Collections and documents with documents under them.
+	 * Collections, and top-level documents with documents under them. Nested
+	 * parents are left out: the batch query only takes top-level documents.
 	 *
 	 * @return int[]
 	 */
@@ -187,13 +196,17 @@ final class Migrations {
 				)
 			);
 
+			$parents = array();
+			foreach ( $children->posts as $child ) {
+				$parents[ (int) $child->post_parent ] = true;
+			}
+			// A parent that is itself someone's child is nested.
+			foreach ( $children->posts as $child ) {
+				unset( $parents[ (int) $child->ID ] );
+			}
+
 			$this->kept_in_tree = array_values(
-				array_unique(
-					array_merge(
-						TraitTaxonomy::all_trait_ids(),
-						array_map( 'intval', wp_list_pluck( $children->posts, 'post_parent' ) )
-					)
-				)
+				array_unique( array_merge( TraitTaxonomy::all_trait_ids(), array_keys( $parents ) ) )
 			);
 		}
 
