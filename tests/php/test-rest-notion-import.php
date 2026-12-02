@@ -31,6 +31,7 @@ use WP_REST_Server;
 
 final class Test_Rest_Notion_Import extends BaseTestCase {
 
+	use DatabaseSlashing;
 	use InMemoryPostsQuery;
 	use InMemoryTermStore;
 	use FakeNotionFiles;
@@ -92,6 +93,13 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	 * @var array[]
 	 */
 	private array $extra_media_blocks = array();
+
+	/**
+	 * When set, Tasks has formulas, people and a status.
+	 *
+	 * @var bool
+	 */
+	private bool $with_formulas = false;
 
 	/**
 	 * When set, Tasks and Projects link to each other and Projects to
@@ -185,6 +193,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->with_media               = false;
 		$this->extra_media_blocks       = array();
 		$this->with_relations           = false;
+		$this->with_formulas            = false;
 		$this->requests                 = array();
 		delete_option( ReportStore::OPTION );
 		$this->schema  = array();
@@ -214,6 +223,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	public function tear_down(): void {
 		remove_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10 );
 		remove_all_filters( 'cortext_notion_content_tick_seconds' );
+		$this->uninstall_database_slashing();
 		remove_all_actions( 'add_attachment' );
 		$this->uninstall_fake_notion_files();
 		$this->uninstall_in_memory_posts_query();
@@ -1683,6 +1693,94 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertArrayNotHasKey( 'relation', (array) $again['skipped'] );
 	}
 
+	public function test_formulas_come_in_translated_or_as_their_values(): void {
+		// Every property added re-saves the collection's body, which
+		// WorDBless would slash once more each time.
+		$this->install_database_slashing();
+		$this->with_formulas = true;
+		$this->query_pages   = 1;
+		$started             = $this->start_import();
+		$tasks               = $started['document_id'];
+		$this->assertSame( 'properties', $started['phase'] );
+		$notes = $this->tick( $started['job_id'] )['notes'];
+
+		$label = $this->field_named( $tasks, 'Label' );
+		$this->assertSame( 'formula', get_post_meta( $label, 'type', true ) );
+		$this->assertSame( 'prop("Title") + "!"', get_post_meta( $label, 'expression', true ), 'The title is Title in Cortext.' );
+		$this->assertSame( 'formula', get_post_meta( $this->field_named( $tasks, 'Quadruple' ), 'type', true ), 'A formula reading a later one comes in too.' );
+
+		$overdue = $this->field_named( $tasks, 'Overdue' );
+		$this->assertSame( 'checkbox', get_post_meta( $overdue, 'type', true ), 'An expression Cortext can\'t run keeps the type of its values.' );
+		$this->assertSame(
+			array(
+				array(
+					'property' => 'Overdue',
+					'type'     => 'formula',
+					'reason'   => 'formula_static',
+				),
+				array(
+					'property' => 'Age',
+					'type'     => 'formula',
+					'reason'   => 'formula_static',
+				),
+			),
+			array_map( static fn( array $note ): array => array_diff_key( $note, array_flip( array( 'collection_id', 'collection' ) ) ), $notes ),
+			'An import doesn\'t keep when a page was made, so Age keeps its values.'
+		);
+		$this->assertNotContains(
+			'formula',
+			array_keys( $this->job_report( $started['job_id'] )[ Report::UNSUPPORTED_PROPERTY ]['kinds'] ?? array() ),
+			'A formula kept as values left nothing out.'
+		);
+		$this->assertSame( 'formula', get_post_meta( $this->field_named( $tasks, 'Late' ), 'type', true ), 'A formula reading one kept as values still comes in.' );
+		$this->assertSame(
+			array( 'Quadruple', 'Double', 'Label', 'Overdue', 'Late', 'Age', 'Hours', 'Owners', 'Stage' ),
+			array_map( static fn( int $id ): string => (string) get_post_field( 'post_title', $id ), Document::collection_field_ids( $tasks ) )
+		);
+
+		$this->tick( $started['job_id'] );
+
+		$row = $this->row_id( self::row_page_id( 1, 1 ) );
+		$this->assertEquals( 4, get_post_meta( $row, 'field-' . $this->field_named( $tasks, 'Double' ), true ) );
+		$this->assertEquals( 8, get_post_meta( $row, 'field-' . $this->field_named( $tasks, 'Quadruple' ), true ) );
+		$this->assertSame( 'Row 1.1!', get_post_meta( $row, "field-{$label}", true ) );
+		$this->assertTrue( (bool) get_post_meta( $row, "field-{$overdue}", true ) );
+		$this->assertFalse( (bool) get_post_meta( $this->row_id( self::row_page_id( 1, 2 ) ), "field-{$overdue}", true ) );
+		$this->assertSame( 'late', get_post_meta( $row, 'field-' . $this->field_named( $tasks, 'Late' ), true ) );
+		$this->assertSame( 'Ada, Grace', get_post_meta( $row, 'field-' . $this->field_named( $tasks, 'Owners' ), true ) );
+	}
+
+	public function test_a_status_comes_in_as_a_select_with_its_options_and_colors(): void {
+		$this->install_database_slashing();
+		$this->with_formulas = true;
+		$this->query_pages   = 1;
+		$started             = $this->start_import();
+		$stage               = $this->field_named( $started['document_id'], 'Stage' );
+
+		$this->assertSame( 'select', get_post_meta( $stage, 'type', true ) );
+		$this->assertSame(
+			array(
+				array(
+					'value' => 'To do',
+					'label' => 'To do',
+					'color' => 'gray',
+				),
+				array(
+					'value' => 'Doing',
+					'label' => 'Doing',
+					'color' => 'blue',
+				),
+			),
+			array_map(
+				static fn( array $option ): array => array_intersect_key( $option, array_flip( array( 'value', 'label', 'color' ) ) ),
+				json_decode( (string) get_post_meta( $stage, 'options', true ), true )
+			)
+		);
+
+		$this->tick_until_done( $started['job_id'] );
+		$this->assertSame( 'Doing', get_post_meta( $this->row_id( self::row_page_id( 1, 1 ) ), "field-{$stage}", true ) );
+	}
+
 	public static function hidden_statuses(): array {
 		return array(
 			'archived' => array( 'crtxt_archived', 'Tasks was archived, so the import stopped.' ),
@@ -1700,7 +1798,6 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	 * @return mixed
 	 */
 	public function fake_notion( $preempt, $args, $url ) {
-		unset( $args );
 		if ( ! str_starts_with( (string) $url, 'https://api.notion.com/' ) ) {
 			return $preempt;
 		}
@@ -1893,12 +1990,69 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 							'files' => array(),
 						),
 						'Project count' => self::rollup_property( 'pc', 'count', 'SB[u', 'Project', 'title', 'Name' ),
+					) : array() ) + ( $this->with_formulas ? array(
+						// Quadruple reads Double, which comes after it.
+						'Quadruple' => self::formula_property( 'qd', 'prop("Double") * 2' ),
+						'Double'    => self::formula_property( 'db', 'prop("Hours") * 2' ),
+						'Label'     => self::formula_property( 'lb', 'prop("Name") + "!"' ),
+						'Overdue'   => self::formula_property( 'ov', 'prop("Hours") > 2 and true' ),
+						// Reads Overdue, which only exists once it's kept as values.
+						'Late'      => self::formula_property( 'lt', 'if(prop("Overdue"), "late", "on time")' ),
+						'Age'       => self::formula_property( 'ag', 'dateBetween(now(), prop("Made"), "days")' ),
+						'Made'      => array(
+							'id'           => 'md',
+							'type'         => 'created_time',
+							'created_time' => array(),
+						),
+						'Hours'     => array(
+							'id'     => 'hr',
+							'type'   => 'number',
+							'number' => array( 'format' => 'number' ),
+						),
+						'Owners'    => array(
+							'id'     => 'ow',
+							'type'   => 'people',
+							'people' => array(),
+						),
+						'Stage'     => array(
+							'id'     => 'st',
+							'type'   => 'status',
+							'status' => array(
+								'options' => array(
+									array(
+										'id'    => 'o1',
+										'name'  => 'To do',
+										'color' => 'gray',
+									),
+									array(
+										'id'    => 'o2',
+										'name'  => 'Doing',
+										'color' => 'blue',
+									),
+								),
+								'groups'  => array(),
+							),
+						),
 					) : array() ),
 				)
 			);
 		}
 
 		if ( str_ends_with( (string) $url, '/data_sources/' . self::DATA_SOURCE_ID . '/query' ) ) {
+			// The rows read for formula types aren't part of paging.
+			$body = json_decode( (string) ( $args['body'] ?? '' ), true );
+			if ( 25 === (int) ( $body['page_size'] ?? 0 ) ) {
+				return $this->json_response(
+					array(
+						'results'     => array(
+							array( 'properties' => self::formula_row_properties( 1 ) ),
+							array( 'properties' => self::formula_row_properties( 2 ) ),
+						),
+						'has_more'    => false,
+						'next_cursor' => null,
+					)
+				);
+			}
 			++$this->next_page;
 			$results = array();
 			for ( $i = 1; $i <= 2; $i++ ) {
@@ -1917,7 +2071,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 							'type'  => 'title',
 							'title' => array( array( 'plain_text' => $this->titles[ $page_id ] ?? "Row {$this->next_page}.{$i}" ) ),
 						),
-					) + ( $this->values[ $page_id ] ?? array() ) + ( $this->with_relations ? array(
+					) + ( $this->values[ $page_id ] ?? array() ) + ( $this->with_formulas ? self::formula_row_properties( $i ) : array() ) + ( $this->with_relations ? array(
 						// The second row's list is cut short, so the import
 						// fetches the rest.
 						'Project' => array(
@@ -2371,6 +2525,57 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			}
 		}
 		$this->fail( "No field named {$title}." );
+	}
+
+	/**
+	 * A Notion formula property.
+	 *
+	 * @param string $id         Property id.
+	 * @param string $expression Formula expression.
+	 */
+	private static function formula_property( string $id, string $expression ): array {
+		return array(
+			'id'      => $id,
+			'type'    => 'formula',
+			'formula' => array( 'expression' => $expression ),
+		);
+	}
+
+
+	/**
+	 * A Tasks row's formula, people and status values.
+	 *
+	 * @param int $i Row on its page, from 1.
+	 */
+	private static function formula_row_properties( int $i ): array {
+		return array(
+			'Hours'   => array(
+				'id'     => 'hr',
+				'type'   => 'number',
+				'number' => $i + 1,
+			),
+			'Overdue' => array(
+				'id'      => 'ov',
+				'type'    => 'formula',
+				'formula' => array(
+					'type'    => 'boolean',
+					'boolean' => 1 === $i,
+				),
+			),
+			'Owners'  => array(
+				'id'     => 'ow',
+				'type'   => 'people',
+				'people' => array(
+					array( 'name' => 'Ada' ),
+					array( 'name' => 'Grace' ),
+				),
+			),
+			'Stage'   => array(
+				'id'     => 'st',
+				'type'   => 'status',
+				'status' => array( 'name' => 'Doing' ),
+			),
+		);
 	}
 
 	private function json_response( array $body ): array {
