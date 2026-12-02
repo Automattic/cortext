@@ -27,6 +27,7 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 
 	use InMemoryPostsQuery;
 	use InMemoryTermStore;
+	use FakeNotionFiles;
 
 	private const HANDBOOK    = 1;
 	private const ONBOARDING  = 2;
@@ -91,6 +92,7 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		$this->rate_limit_once = array();
 		$this->not_found       = array();
 		add_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10, 3 );
+		$this->install_fake_notion_files();
 
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		( new NotionController() )->register();
@@ -102,6 +104,7 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 	public function tear_down(): void {
 		remove_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10 );
 		remove_all_filters( 'cortext_notion_content_tick_seconds' );
+		$this->uninstall_fake_notion_files();
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 		wp_set_current_user( 0 );
@@ -213,6 +216,32 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		$this->assertSame( 'done', $job['status'] );
 		$this->assertSame( 1, $job['skipped']->cover ?? 0 );
 		$this->assertSame( 0, (int) get_post_thumbnail_id( $this->document( self::HANDBOOK ) ) );
+	}
+
+	public function test_files_on_a_page_are_copied_before_its_content_waits_for_the_rest(): void {
+		$this->run_import();
+
+		$policies = $this->document( self::POLICIES );
+		$image    = (int) get_posts(
+			array(
+				'post_type'   => 'attachment',
+				'post_status' => 'inherit',
+				'post_parent' => $policies,
+				'fields'      => 'ids',
+			)
+		)[0];
+		$this->assertStringContainsString( 'class="wp-image-' . $image . '"', $this->content( self::POLICIES ) );
+		$this->assertStringNotContainsString( 'files.notion.test', $this->content( self::POLICIES ) );
+		$this->assertSame( array( self::notion_file_url( 'policy.png' ) ), $this->file_downloads );
+	}
+
+	public function test_a_file_on_a_page_that_cant_be_copied_keeps_its_address_and_is_counted(): void {
+		$this->expired_files = array( 'policy.png' );
+
+		$job = $this->run_import();
+
+		$this->assertSame( 1, $job['skipped']->media ?? 0 );
+		$this->assertStringContainsString( esc_url( self::notion_file_url( 'policy.png' ) ), $this->content( self::POLICIES ) );
 	}
 
 	public function test_short_ticks_and_rate_limits_create_every_document_once(): void {
@@ -664,6 +693,15 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 				);
 			case self::ROW_1:
 				return array( $this->paragraph( array( $this->text( 'Worth a read.' ) ) ) );
+			case self::POLICIES:
+				return array(
+					array(
+						'id'           => 'image-1',
+						'type'         => 'image',
+						'has_children' => false,
+						'image'        => self::notion_file( 'policy.png' ),
+					),
+				);
 		}
 		return array();
 	}

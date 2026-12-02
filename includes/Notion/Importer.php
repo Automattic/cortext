@@ -52,16 +52,19 @@ final class Importer {
 	public const META_ROW_PAGE_ID         = 'cortext_notion_page_id';
 
 	/**
-	 * Seconds to wait for an icon or cover image to download.
-	 */
-	private const IMAGE_DOWNLOAD_TIMEOUT = 10;
-
-	/**
 	 * Documents found by Notion id during this request.
 	 *
 	 * @var array<string,int>
 	 */
 	private array $imported_documents = array();
+
+	/**
+	 * Rows from the last `import_rows` batch whose icon (other than an
+	 * emoji) or cover still has to be brought in.
+	 *
+	 * @var int[]
+	 */
+	private array $rows_needing_identity = array();
 
 	/**
 	 * Hook breadcrumb meta keys onto `init` so they're visible via REST. All
@@ -233,19 +236,13 @@ final class Importer {
 		$has_icon  = false;
 		$has_cover = false;
 
+		$library = new MediaLibrary();
+
 		if ( null !== $icon ) {
-			$value = '';
-			if ( 'emoji' === ( $icon['type'] ?? '' ) ) {
-				$value = (string) wp_json_encode(
-					array(
-						'type'  => 'emoji',
-						'value' => (string) ( $icon['emoji'] ?? '' ),
-					),
-					JSON_UNESCAPED_UNICODE
-				);
-			} else {
-				$image = $this->copy_image( $this->file_url( $icon ), $document_id );
-				if ( $image > 0 ) {
+			$value = self::emoji_icon( $icon );
+			if ( '' === $value ) {
+				$image = $library->copy( $icon, $document_id );
+				if ( is_int( $image ) ) {
 					$value = (string) wp_json_encode(
 						array(
 							'type' => 'image',
@@ -264,8 +261,8 @@ final class Importer {
 		}
 
 		if ( null !== $cover ) {
-			$image = $this->copy_image( $this->file_url( $cover ), $document_id );
-			if ( $image > 0 && set_post_thumbnail( $document_id, $image ) ) {
+			$image = $library->copy( $cover, $document_id );
+			if ( is_int( $image ) && set_post_thumbnail( $document_id, $image ) ) {
 				$has_cover = true;
 			} else {
 				$skipped['cover'] = 1;
@@ -286,66 +283,22 @@ final class Importer {
 	}
 
 	/**
-	 * Copies an image into the media library, attached to the document.
-	 * Returns the attachment ID, or 0 when the download or upload fails.
+	 * The stored form of a Notion emoji icon, or an empty string for any
+	 * other icon.
 	 *
-	 * @param string $url         Image address.
-	 * @param int    $document_id Document the image belongs to.
+	 * @param array $icon Notion `icon` object.
 	 */
-	private function copy_image( string $url, int $document_id ): int {
-		if ( '' === $url ) {
-			return 0;
-		}
-
-		require_once ABSPATH . 'wp-admin/includes/file.php';
-		require_once ABSPATH . 'wp-admin/includes/media.php';
-		require_once ABSPATH . 'wp-admin/includes/image.php';
-
-		$tmp = download_url( $url, self::IMAGE_DOWNLOAD_TIMEOUT );
-		if ( is_wp_error( $tmp ) ) {
-			return 0;
-		}
-
-		// Covers from image services often have no extension in their
-		// address; name the file after what was downloaded.
-		$name = sanitize_file_name( basename( (string) wp_parse_url( $url, PHP_URL_PATH ) ) );
-		if ( ! preg_match( '/\.(jpe?g|png|gif|webp|avif)$/i', $name ) ) {
-			$mime      = wp_get_image_mime( $tmp );
-			$extension = false === $mime ? false : wp_get_default_extension_for_mime_type( $mime );
-			if ( false === $extension ) {
-				wp_delete_file( $tmp );
-				return 0;
-			}
-			$name = ( '' === $name ? 'notion-image' : $name ) . '.' . $extension;
-		}
-
-		$attachment_id = media_handle_sideload(
-			array(
-				'name'     => $name,
-				'tmp_name' => $tmp,
-			),
-			$document_id
-		);
-		if ( is_wp_error( $attachment_id ) ) {
-			wp_delete_file( $tmp );
-			return 0;
-		}
-
-		return (int) $attachment_id;
-	}
-
-	/**
-	 * The address of a Notion file object: an uploaded file or an external
-	 * link. Other kinds, such as Notion's own icons, have none.
-	 *
-	 * @param array $file Notion file object.
-	 */
-	private function file_url( array $file ): string {
-		$type = (string) ( $file['type'] ?? '' );
-		if ( 'file' !== $type && 'external' !== $type ) {
+	private static function emoji_icon( array $icon ): string {
+		if ( 'emoji' !== ( $icon['type'] ?? '' ) ) {
 			return '';
 		}
-		return (string) ( $file[ $type ]['url'] ?? '' );
+		return (string) wp_json_encode(
+			array(
+				'type'  => 'emoji',
+				'value' => (string) ( $icon['emoji'] ?? '' ),
+			),
+			JSON_UNESCAPED_UNICODE
+		);
 	}
 
 	/**
@@ -362,6 +315,8 @@ final class Importer {
 
 		$documents = new Documents();
 		$field_map = $this->build_field_map( $collection_id );
+
+		$this->rows_needing_identity = array();
 
 		$row_ids = array();
 		foreach ( $raw_rows as $row ) {
@@ -399,14 +354,23 @@ final class Importer {
 				$single_meta[ $key ] = $value;
 			}
 
-			$row_id = $documents->save(
-				array(
-					'title'  => $title,
-					'status' => 'private',
-					'trait'  => $collection_id,
-					'meta'   => $single_meta,
-				)
+			// An emoji icon comes in with the row. Anything else, such as an
+			// image icon or a cover, is a download, left for the content
+			// phase so a batch of rows stays quick.
+			$payload = array(
+				'title'  => $title,
+				'status' => 'private',
+				'trait'  => $collection_id,
+				'meta'   => $single_meta,
 			);
+			$icon    = is_array( $row['icon'] ?? null ) ? $row['icon'] : null;
+			$emoji   = null === $icon ? '' : DocumentIdentity::sanitize( self::emoji_icon( $icon ) );
+			if ( '' !== $emoji ) {
+				$payload['meta'][ DocumentIdentity::META_KEY ] = $emoji;
+				$payload['content']                            = wp_slash( DocumentIdentity::with_identity_blocks( '', true, false ) );
+			}
+
+			$row_id = $documents->save( $payload );
 
 			if ( $row_id instanceof WP_Error || $row_id < 1 ) {
 				continue;
@@ -422,9 +386,24 @@ final class Importer {
 			}
 
 			$row_ids[] = (int) $row_id;
+			if ( ( null !== $icon && '' === $emoji ) || is_array( $row['cover'] ?? null ) ) {
+				$this->rows_needing_identity[] = (int) $row_id;
+			}
 		}
 
 		return $row_ids;
+	}
+
+	/**
+	 * Rows from the last `import_rows` batch whose icon (other than an
+	 * emoji) or cover still has to be brought in with `apply_identity`.
+	 * Notion's file links expire, so the content phase asks Notion for the
+	 * page again first.
+	 *
+	 * @return int[]
+	 */
+	public function rows_needing_identity(): array {
+		return $this->rows_needing_identity;
 	}
 
 	/**
