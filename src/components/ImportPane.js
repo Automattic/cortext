@@ -49,6 +49,9 @@ export default function ImportPane() {
 	const [ isChangingToken, setIsChangingToken ] = useState( false );
 
 	useEffect( () => {
+		// Cortext 0.5.1 and earlier kept the token in this browser; clear any
+		// copy left there so page scripts can't read it.
+		window.localStorage.removeItem( 'cortext.notionKey' );
 		getConnection()
 			.then( setConnection )
 			.catch( ( err ) => {

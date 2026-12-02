@@ -64,6 +64,20 @@ test.describe( 'Notion page import', () => {
 			'page=cortext&p=/settings/import'
 		);
 
+		// A token an older release left in the browser is cleared on load.
+		await page.evaluate( () =>
+			window.localStorage.setItem( 'cortext.notionKey', 'old-token' )
+		);
+		await page.reload();
+		await expect(
+			page.getByLabel( 'Notion connection token' )
+		).toBeVisible();
+		expect(
+			await page.evaluate( () =>
+				window.localStorage.getItem( 'cortext.notionKey' )
+			)
+		).toBeNull();
+
 		await page.getByLabel( 'Notion connection token' ).fill( FAKE_TOKEN );
 		await page.getByRole( 'button', { name: 'Connect to Notion' } ).click();
 		await expect(
