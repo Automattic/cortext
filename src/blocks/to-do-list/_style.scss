@@ -1,0 +1,74 @@
+// To-do list items, in the editor and on the public page. The editor draws
+// the checkbox with `::before` on the list item (see `./edit.js`); the public
+// page gets a disabled `<input>` from `ToDoListRenderer.php`. Both sit in the
+// item's start gutter, where the bullet would be.
+
+$check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
+
+@mixin checkbox {
+	position: absolute;
+	inset-inline-start: -1.5em;
+	top: calc((1lh - 1em) / 2);
+	box-sizing: border-box;
+	width: 1em;
+	height: 1em;
+	margin: 0;
+	border: 1.5px solid color-mix(in srgb, currentcolor 55%, transparent);
+	border-radius: 0.2em;
+	background: transparent;
+}
+
+@mixin checkbox-checked {
+	border-color: var(--cortext-accent);
+	background: var(--cortext-accent) $check center / 80% no-repeat;
+}
+
+@mixin done-text {
+	text-decoration: line-through;
+	opacity: 0.55;
+}
+
+li.cortext-to-do {
+	position: relative;
+	list-style: none;
+}
+
+// Editor.
+.block-editor-block-list__block.cortext-to-do {
+
+	&::before {
+
+		@include checkbox;
+		content: "";
+		cursor: pointer;
+	}
+
+	&.is-checked::before {
+
+		@include checkbox-checked;
+	}
+
+	&.is-checked > .rich-text {
+
+		@include done-text;
+	}
+}
+
+// Public page.
+.cortext-to-do__checkbox {
+
+	@include checkbox;
+	// Form controls don't inherit the font, and the box is sized in `em`.
+	font: inherit;
+	appearance: none;
+
+	&:checked {
+
+		@include checkbox-checked;
+	}
+}
+
+.cortext-to-do.is-checked > .cortext-to-do__text {
+
+	@include done-text;
+}

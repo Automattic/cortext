@@ -28,10 +28,6 @@ function label( type, count ) {
 			/* translators: %d: number of Notion inline collections */
 			format = _n( '%d collection', '%d collections', count, 'cortext' );
 			break;
-		case 'to_do':
-			/* translators: %d: number of to-do items */
-			format = _n( '%d to-do', '%d to-dos', count, 'cortext' );
-			break;
 		case 'callout':
 			/* translators: %d: number of callouts */
 			format = _n( '%d callout', '%d callouts', count, 'cortext' );

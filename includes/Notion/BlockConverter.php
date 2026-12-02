@@ -102,7 +102,7 @@ final class BlockConverter {
 			}
 			$type = (string) ( $block['type'] ?? '' );
 
-			if ( 'bulleted_list_item' === $type || 'numbered_list_item' === $type ) {
+			if ( self::is_list_item( $type ) ) {
 				$items = array();
 				while ( $i < $count && is_array( $blocks[ $i ] ) && ( $blocks[ $i ]['type'] ?? '' ) === $type ) {
 					$items[] = $blocks[ $i ];
@@ -308,7 +308,7 @@ final class BlockConverter {
 
 			$list_items[] = $this->block(
 				'core/list-item',
-				array(),
+				'to_do' === $type ? array( 'checked' => (bool) ( $data['checked'] ?? false ) ) : array(),
 				'<li>' . $this->rich_text_html( (array) ( $data['rich_text'] ?? array() ) ),
 				'</li>',
 				$nested
@@ -365,7 +365,7 @@ final class BlockConverter {
 				continue;
 			}
 			$type = (string) ( $child['type'] ?? '' );
-			if ( 'bulleted_list_item' === $type || 'numbered_list_item' === $type ) {
+			if ( self::is_list_item( $type ) ) {
 				$items[] = $child;
 			} elseif ( 'paragraph' === $type ) {
 				// Indented text reads best as a nested item.
@@ -391,6 +391,16 @@ final class BlockConverter {
 		}
 
 		return array( $nested, array_merge( $lifted, $this->convert_list( $others ) ) );
+	}
+
+	/**
+	 * Whether a Notion block type becomes a list item. To-dos are list items
+	 * with a `checked` attribute.
+	 *
+	 * @param string $type Notion block type.
+	 */
+	private static function is_list_item( string $type ): bool {
+		return in_array( $type, array( 'bulleted_list_item', 'numbered_list_item', 'to_do' ), true );
 	}
 
 	/**

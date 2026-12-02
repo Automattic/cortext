@@ -136,6 +136,34 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 		);
 	}
 
+	public function test_to_dos_become_list_items_that_keep_their_state(): void {
+		$converter = new BlockConverter();
+		$markup    = $converter->to_markup(
+			array(
+				$this->to_do( 'Write the plan', true ),
+				$this->to_do(
+					'Ship it',
+					false,
+					array(
+						$this->to_do( 'Tests', true ),
+						$this->block( 'bulleted_list_item', array( $this->text( 'Notes' ) ) ),
+					)
+				),
+				$this->block( 'bulleted_list_item', array( $this->text( 'A bullet' ) ) ),
+			)
+		);
+
+		$this->assertSame(
+			'<!-- wp:list --><ul class="wp-block-list"><!-- wp:list-item {"checked":true} --><li>Write the plan</li><!-- /wp:list-item -->'
+			. '<!-- wp:list-item {"checked":false} --><li>Ship it'
+			. '<!-- wp:list --><ul class="wp-block-list"><!-- wp:list-item {"checked":true} --><li>Tests</li><!-- /wp:list-item --></ul><!-- /wp:list -->'
+			. '<!-- wp:list --><ul class="wp-block-list"><!-- wp:list-item --><li>Notes</li><!-- /wp:list-item --></ul><!-- /wp:list --></li><!-- /wp:list-item --></ul><!-- /wp:list -->'
+			. '<!-- wp:list --><ul class="wp-block-list"><!-- wp:list-item --><li>A bullet</li><!-- /wp:list-item --></ul><!-- /wp:list -->',
+			$markup
+		);
+		$this->assertSame( array(), $converter->skipped() );
+	}
+
 	public function test_blocks_under_list_items_follow_the_list(): void {
 		$code = $this->block( 'code', array( $this->text( 'npm ci' ) ) );
 
@@ -524,6 +552,17 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 		return array(
 			'type'     => $type,
 			$type      => array( 'rich_text' => $rich_text ),
+			'children' => $children,
+		);
+	}
+
+	private function to_do( string $text, bool $checked, array $children = array() ): array {
+		return array(
+			'type'     => 'to_do',
+			'to_do'    => array(
+				'rich_text' => array( $this->text( $text ) ),
+				'checked'   => $checked,
+			),
 			'children' => $children,
 		);
 	}

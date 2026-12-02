@@ -10,6 +10,9 @@ import DocumentIconEdit from './document-icon/edit';
 import documentPropertiesMetadata from './document-properties/block.json';
 import DocumentPropertiesEdit from './document-properties/edit';
 
+// The to-do list extends core's list blocks instead of adding its own.
+import './to-do-list/edit';
+
 setBlockEdits( {
 	[ dataViewMetadata.name ]: DataViewEdit,
 	[ documentCoverMetadata.name ]: DocumentCoverEdit,

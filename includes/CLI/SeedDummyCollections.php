@@ -4089,12 +4089,12 @@ final class SeedDummyCollections {
 				'Pinned?' => false,
 				'body'    => array(
 					$this->paragraph( 'Things the sample workspace should show without anyone setting them up:' ),
-					$this->list_block(
+					$this->to_do_list(
 						array(
-							'Relations in both directions, with rollups.',
-							'Rows that belong to more than one collection.',
-							'Covers and icons that load offline.',
-							'Pages with collection views inside them.',
+							'Relations in both directions, with rollups.' => true,
+							'Rows that belong to more than one collection.' => true,
+							'Covers and icons that load offline.'         => false,
+							'Pages with collection views inside them.'    => false,
 						)
 					),
 				),
@@ -4120,10 +4120,10 @@ final class SeedDummyCollections {
 						)
 					),
 					$this->heading( 'Action items', 2 ),
-					$this->list_block(
+					$this->to_do_list(
 						array(
-							'Hector: connect the catalog records.',
-							'Nora: rewrite the welcome page.',
+							'Hector: connect the catalog records.' => true,
+							'Nora: rewrite the welcome page.'      => false,
 						)
 					),
 				),
@@ -5122,6 +5122,25 @@ final class SeedDummyCollections {
 			$tag,
 			$children
 		);
+	}
+
+	/**
+	 * Builds a to-do list: list items with a `checked` attribute.
+	 *
+	 * @param array<string,bool> $items Whether each item is ticked, keyed by its text.
+	 */
+	private function to_do_list( array $items ): string {
+		$children = '';
+
+		foreach ( $items as $text => $checked ) {
+			$children .= sprintf(
+				'<!-- wp:list-item {"checked":%1$s} --><li>%2$s</li><!-- /wp:list-item -->',
+				$checked ? 'true' : 'false',
+				esc_html( (string) $text )
+			);
+		}
+
+		return '<!-- wp:list --><ul class="wp-block-list">' . $children . '</ul><!-- /wp:list -->';
 	}
 
 	private function quote_block( string $text ): string {

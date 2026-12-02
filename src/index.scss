@@ -34,3 +34,7 @@
 // renders at its intrinsic height.
 @use "./blocks/document-cover/edit" as document-cover;
 @use "./blocks/document-icon/edit" as document-icon;
+
+// The to-do list checkbox lives in the canvas iframe, so it needs the same
+// path as the blocks above.
+@use "./blocks/to-do-list/style" as to-do-list;
