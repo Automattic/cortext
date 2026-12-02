@@ -1,0 +1,138 @@
+/**
+ * E2E test for importing a Notion page with the pages nested in it. Notion
+ * is the fake in `tests/e2e/plugins/cortext-e2e-fake-notion.php`, which
+ * answers requests made with the token below.
+ */
+
+const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
+
+const FAKE_TOKEN = 'cortext-e2e-fake-notion';
+
+function sidebarNodeByTitle( page, title ) {
+	return page
+		.locator( '.cortext-sidebar__node', {
+			has: page.getByRole( 'button', { name: title, exact: true } ),
+		} )
+		.first();
+}
+
+// Documents under `parentId`, oldest first.
+async function childIds( requestUtils, parentId ) {
+	const children = await requestUtils.rest( {
+		path: '/wp/v2/crtxt_documents',
+		params: {
+			parent: parentId,
+			status: 'private',
+			orderby: 'id',
+			order: 'asc',
+			context: 'edit',
+		},
+	} );
+	return children.map( ( child ) => child.id );
+}
+
+test.describe( 'Notion page import', () => {
+	const created = [];
+
+	test.afterAll( async ( { requestUtils } ) => {
+		// Deepest first, so no page outlives its parent.
+		for ( const id of created.reverse() ) {
+			try {
+				await requestUtils.rest( {
+					method: 'DELETE',
+					path: `/wp/v2/crtxt_documents/${ id }`,
+					params: { force: true },
+				} );
+			} catch {
+				// Best-effort cleanup; the record may already be gone.
+			}
+		}
+	} );
+
+	test( 'brings a page tree across and links between its pages', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		await admin.visitAdminPage(
+			'admin.php',
+			'page=cortext&p=/settings/import'
+		);
+		await page.evaluate( () =>
+			window.localStorage.removeItem( 'cortext.notionKey' )
+		);
+		await page.reload();
+
+		await page.getByLabel( 'Notion connection token' ).fill( FAKE_TOKEN );
+		await page.getByRole( 'button', { name: 'Connect to Notion' } ).click();
+
+		const pages = page.locator( '.cortext-import-pane__section', {
+			has: page.getByRole( 'heading', { name: 'Pages' } ),
+		} );
+		const handbook = pages
+			.locator( '.cortext-import-collections__item' )
+			.filter( { hasText: 'E2E handbook' } )
+			.first();
+		await expect( handbook ).toBeVisible();
+
+		// Nested pages wait behind their parent until it's opened.
+		await expect( pages.getByText( 'E2E onboarding' ) ).toBeHidden();
+		await handbook
+			.getByRole( 'button', { name: 'Show pages inside' } )
+			.click();
+		await expect( pages.getByText( 'E2E onboarding' ) ).toBeVisible();
+
+		await handbook
+			.getByRole( 'button', { name: 'Import', exact: true } )
+			.first()
+			.click();
+		await expect(
+			handbook.getByText( '4 documents imported.' )
+		).toBeVisible( { timeout: 30000 } );
+
+		await handbook
+			.getByRole( 'button', { name: 'Open', exact: true } )
+			.first()
+			.click();
+
+		const canvas = page.frameLocator( '[name="editor-canvas"]' );
+		await expect(
+			canvas.locator( '[data-type="core/post-title"]' )
+		).toHaveText( 'E2E handbook' );
+
+		const path = new URL( page.url() ).searchParams.get( 'p' ) ?? '';
+		const rootId = Number( path.match( /(\d+)$/ )?.[ 1 ] );
+		expect( rootId ).toBeGreaterThan( 0 );
+		created.push( rootId );
+		const [ onboardingId, engineeringId ] = await childIds(
+			requestUtils,
+			rootId
+		);
+		created.push( onboardingId, engineeringId );
+		created.push( ...( await childIds( requestUtils, onboardingId ) ) );
+		expect( created ).toHaveLength( 4 );
+
+		// The sidebar keeps Notion's order.
+		await sidebarNodeByTitle( page, 'E2E handbook' )
+			.locator( '.cortext-sidebar__chevron' )
+			.first()
+			.click();
+		const rootNode = sidebarNodeByTitle( page, 'E2E handbook' );
+		await expect(
+			rootNode.getByRole( 'button', {
+				name: /^E2E (onboarding|engineering)$/,
+			} )
+		).toHaveText( [ 'E2E onboarding', 'E2E engineering' ] );
+
+		// The mention of a page two levels down opens the imported page.
+		await canvas
+			.locator( 'a.cortext-mention', { hasText: 'E2E checklist' } )
+			.click();
+		await expect(
+			canvas.locator( '[data-type="core/post-title"]' )
+		).toHaveText( 'E2E checklist' );
+		await expect(
+			canvas.getByText( 'Everything is ready.' )
+		).toBeVisible();
+	} );
+} );
