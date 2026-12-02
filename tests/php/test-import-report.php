@@ -127,13 +127,13 @@ final class Test_Import_Report extends BaseTestCase {
 
 	private function import( string $id ): array {
 		return array(
-			'id'            => $id,
-			'source'        => 'notion',
-			'collection_id' => 1,
-			'status'        => 'done',
-			'message'       => null,
-			'processed'     => 0,
-			'skipped'       => array(),
+			'id'          => $id,
+			'source'      => 'notion',
+			'document_id' => 1,
+			'status'      => 'done',
+			'message'     => null,
+			'processed'   => 0,
+			'skipped'     => array(),
 		);
 	}
 }

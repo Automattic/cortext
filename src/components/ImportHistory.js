@@ -77,8 +77,6 @@ export default function ImportHistory( { refreshKey } ) {
 }
 
 function ImportItem( { item } ) {
-	const collectionId = item.collection?.id ?? 0;
-
 	let status = sprintf(
 		/* translators: %d: documents imported */
 		_n(
@@ -102,17 +100,16 @@ function ImportItem( { item } ) {
 			<Card size="small">
 				<CardBody>
 					<div className="cortext-import-history__header">
-						{ item.collection ? (
-							<DocumentLink
-								document={ item.collection }
-								collectionId={ collectionId }
-							/>
+						{ item.document ? (
+							<DocumentLink document={ item.document } />
 						) : (
 							<Text className="cortext-import-history__gone">
-								{ __(
-									'A collection that’s gone now',
-									'cortext'
-								) }
+								{ item.kind === 'page'
+									? __( 'A page that’s gone now', 'cortext' )
+									: __(
+											'A collection that’s gone now',
+											'cortext'
+									  ) }
 							</Text>
 						) }
 						{ item.finished_at && (
@@ -128,11 +125,7 @@ function ImportItem( { item } ) {
 						{ status }
 					</Text>
 					{ item.skipped.map( ( group ) => (
-						<ReasonGroup
-							key={ group.reason }
-							group={ group }
-							collectionId={ collectionId }
-						/>
+						<ReasonGroup key={ group.reason } group={ group } />
 					) ) }
 				</CardBody>
 			</Card>
@@ -140,7 +133,7 @@ function ImportItem( { item } ) {
 	);
 }
 
-function ReasonGroup( { group, collectionId } ) {
+function ReasonGroup( { group } ) {
 	const listed = group.documents.reduce(
 		( sum, document ) => sum + documentCount( document ),
 		0
@@ -157,10 +150,7 @@ function ReasonGroup( { group, collectionId } ) {
 					const detail = documentDetail( group.reason, document );
 					return (
 						<li key={ document.id }>
-							<DocumentLink
-								document={ document }
-								collectionId={ collectionId }
-							/>
+							<DocumentLink document={ document } />
 							{ detail && (
 								<Text
 									variant="muted"
@@ -196,13 +186,13 @@ function ReasonGroup( { group, collectionId } ) {
 	);
 }
 
-function DocumentLink( { document, collectionId } ) {
+function DocumentLink( { document } ) {
 	const navigate = useNavigate();
-	// Enough of a record for the list icon: the import's collection, a
-	// document in a collection, or a page.
+	// Enough of a record for the list icon: a collection, a document in a
+	// collection, or a page.
 	const record = {
 		icon: document.icon,
-		cortext_defines_trait: document.id === collectionId,
+		cortext_defines_trait: document.is_collection,
 		cortext_in_tree: ! document.collection,
 	};
 

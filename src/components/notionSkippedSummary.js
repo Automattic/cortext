@@ -55,6 +55,14 @@ function label( type, count ) {
 				'cortext'
 			);
 			break;
+		case 'icon':
+			/* translators: %d: number of page icons that couldn't be copied */
+			format = _n( '%d icon', '%d icons', count, 'cortext' );
+			break;
+		case 'cover':
+			/* translators: %d: number of page covers that couldn't be copied */
+			format = _n( '%d cover', '%d covers', count, 'cortext' );
+			break;
 		case 'link':
 			/* translators: %d: number of links to Notion pages that weren't imported */
 			format = _n(

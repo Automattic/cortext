@@ -130,7 +130,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$rows_before = $this->imported_row_ids();
 		$this->assertCount( 2, $rows_before );
 
-		$this->hide( $started['collection_id'], $status );
+		$this->hide( $started['document_id'], $status );
 		$stopped = $this->tick( $started['job_id'] );
 
 		$this->assertSame( 'error', $stopped['status'] );
@@ -164,7 +164,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertCount( 1, $reports );
 		$this->assertSame( $started['job_id'], $reports[0]['id'] );
 		$this->assertSame( 'notion', $reports[0]['source'] );
-		$this->assertSame( $started['collection_id'], $reports[0]['collection_id'] );
+		$this->assertSame( $started['document_id'], $reports[0]['document_id'] );
 		$this->assertSame( 'done', $reports[0]['status'] );
 		$this->assertSame( 2, $reports[0]['processed'] );
 		$this->assertSame( $this->job_report( $started['job_id'] ), $reports[0]['skipped'] );
@@ -191,7 +191,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				'count'     => 1,
 				'kinds'     => array( 'document' => 1 ),
 				'documents' => array(
-					$started['collection_id'] => array(
+					$started['document_id'] => array(
 						'kinds'  => array( 'document' => 1 ),
 						'labels' => array( 'Row 1.2' ),
 					),
@@ -243,7 +243,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 					'count'     => 1,
 					'kinds'     => array( 'relation' => 1 ),
 					'documents' => array(
-						$started['collection_id'] => array(
+						$started['document_id'] => array(
 							'kinds'  => array( 'relation' => 1 ),
 							'labels' => array( 'Projects' ),
 						),
@@ -380,7 +380,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$started           = $this->start_import();
 		$this->tick( $started['job_id'] );
 		$this->tick( $started['job_id'] );
-		$this->assertIsArray( get_option( "cortext_notion_import_{$started['job_id']}_content" ) );
+		$this->assertNotFalse( get_option( "cortext_notion_import_{$started['job_id']}_content" ) );
 
 		$request = new WP_REST_Request( 'POST', "/cortext/v1/notion/import/{$started['job_id']}/finish" );
 		$request->set_header( 'X-Notion-Key', 'secret' );
@@ -727,7 +727,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$response = rest_do_request( $request );
 		$this->assertSame( 200, $response->get_status() );
 		$data = $response->get_data();
-		$this->assertGreaterThan( 0, $data['collection_id'] );
+		$this->assertGreaterThan( 0, $data['document_id'] );
 
 		return $data;
 	}

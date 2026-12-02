@@ -4,6 +4,7 @@
 // import lifecycle here (start → tick → done).
 
 import apiFetch from '@wordpress/api-fetch';
+import { addQueryArgs } from '@wordpress/url';
 
 // Consecutive ticks during which `processed` stays flat while the
 // server still claims `has_more`. One such page is plausible (e.g. a
@@ -21,8 +22,8 @@ const MAX_RETRY_AFTER_SECS = 60;
 // where the failed one stopped.
 const TRANSIENT_STATUSES = [ undefined, 500, 502, 503, 504 ];
 
-// Consecutive failed ticks tolerated before giving up, waiting 2, 4, 8, 16
-// and 32 seconds in between.
+// Consecutive failed requests tolerated before giving up, waiting 2, 4, 8,
+// 16 and 32 seconds in between.
 const MAX_TRANSIENT_RETRIES = 5;
 
 // Tries at telling the server a failed job stopped, while a tick of it
@@ -30,6 +31,33 @@ const MAX_TRANSIENT_RETRIES = 5;
 const MAX_ABANDON_ATTEMPTS = 3;
 
 const sleep = ( ms ) => new Promise( ( r ) => setTimeout( r, ms ) );
+
+/**
+ * Seconds to wait before trying a failed request again, or null when it
+ * would fail again. Rate limits wait as long as the server asks.
+ *
+ * @param {Error}  err      What the request failed with.
+ * @param {number} failures Failures other than rate limits in a row
+ *                          before this one.
+ * @return {number|null} Seconds to wait.
+ */
+function retryWait( err, failures ) {
+	const status = err?.data?.status;
+	if ( status === 429 ) {
+		// HTTP 429 (Too Many Requests)
+		return Math.min(
+			MAX_RETRY_AFTER_SECS,
+			Math.max( 1, Number( err.data.retry_after ) || 1 )
+		);
+	}
+	if (
+		TRANSIENT_STATUSES.includes( status ) &&
+		failures < MAX_TRANSIENT_RETRIES
+	) {
+		return 2 ** ( failures + 1 );
+	}
+	return null;
+}
 
 /**
  * GET /cortext/v1/notion/collections — every data source reachable
@@ -46,13 +74,58 @@ export function extractCollections( key ) {
 	} );
 }
 
-// POST /cortext/v1/notion/import/start — creates the Cortext collection.
-function startImport( key, dataSourceId ) {
+/**
+ * Every standalone Notion page reachable with the given key, as
+ * `{ id, title, parent_id }`. The server answers in batches; this asks for
+ * the next one until there are none left, trying a failed batch again the
+ * way import ticks do.
+ *
+ * @param {string} key Notion integration key.
+ * @return {Promise<{pages: Array}>} The list of pages.
+ */
+export async function extractPages( key ) {
+	const pages = [];
+	let cursor = null;
+	let failures = 0;
+	// A retry goes round again with the same cursor, which can be null for
+	// the first batch, so the loop ends only once a batch says it's the last.
+	while ( true ) {
+		let batch;
+		try {
+			batch = await apiFetch( {
+				path: cursor
+					? addQueryArgs( '/cortext/v1/notion/pages', { cursor } )
+					: '/cortext/v1/notion/pages',
+				headers: { 'X-Notion-Key': key },
+			} );
+		} catch ( err ) {
+			const wait = retryWait( err, failures );
+			if ( wait === null ) {
+				throw err;
+			}
+			if ( err?.data?.status !== 429 ) {
+				failures += 1;
+			}
+			await sleep( wait * 1000 );
+			continue;
+		}
+		failures = 0;
+		pages.push( ...batch.pages );
+		cursor = batch.next_cursor;
+		if ( ! cursor ) {
+			return { pages };
+		}
+	}
+}
+
+// POST /cortext/v1/notion/import/start — creates the Cortext collection,
+// or the document for a page.
+function startImport( key, source ) {
 	return apiFetch( {
 		path: '/cortext/v1/notion/import/start',
 		method: 'POST',
 		headers: { 'X-Notion-Key': key },
-		data: { data_source_id: dataSourceId },
+		data: source,
 	} );
 }
 
@@ -102,18 +175,19 @@ async function abandonImport( key, jobId, message ) {
 /**
  * Run an import end-to-end: start, then tick until done. `onProgress`
  * is invoked after every tick with the latest `{ processed, phase,
- * content_done, skipped, status, has_more, collection_id }`. Resolves with the final state, or
- * rejects with the first error encountered (the partial collection
- * stays behind in Cortext — per the v1 "always new copy" decision the
- * user can re-run from scratch).
+ * content_done, skipped, status, has_more, document_id }`. Resolves with
+ * the final state, or rejects with the first error encountered (what came
+ * in so far stays behind in Cortext; per the v1 "always new copy" decision
+ * the user can re-run from scratch).
  *
- * @param {string}   key          Notion integration key.
- * @param {string}   dataSourceId The data source to import.
- * @param {Function} onProgress   Optional progress callback.
- * @return {Promise<Object>}      Terminal job state.
+ * @param {string}   key        Notion integration key.
+ * @param {Object}   source     What to import: `{ data_source_id }` or
+ *                              `{ page_id }`.
+ * @param {Function} onProgress Optional progress callback.
+ * @return {Promise<Object>}    Terminal job state.
  */
-export async function runImport( key, dataSourceId, onProgress ) {
-	const started = await startImport( key, dataSourceId );
+export async function runImport( key, source, onProgress ) {
+	const started = await startImport( key, source );
 	onProgress?.( started );
 
 	try {
@@ -135,22 +209,12 @@ async function tickUntilDone( key, started, onProgress ) {
 			next = await tickImport( key, state.job_id );
 			failedTicks = 0;
 		} catch ( err ) {
-			const status = err?.data?.status;
-			let wait;
-			if ( status === 429 ) {
-				// HTTP 429 (Too Many Requests)
-				wait = Math.min(
-					MAX_RETRY_AFTER_SECS,
-					Math.max( 1, Number( err.data.retry_after ) || 1 )
-				);
-			} else if (
-				TRANSIENT_STATUSES.includes( status ) &&
-				failedTicks < MAX_TRANSIENT_RETRIES
-			) {
-				failedTicks += 1;
-				wait = 2 ** failedTicks;
-			} else {
+			const wait = retryWait( err, failedTicks );
+			if ( wait === null ) {
 				throw err;
+			}
+			if ( err?.data?.status !== 429 ) {
+				failedTicks += 1;
 			}
 
 			onProgress?.( { ...state, retryAfter: wait } );

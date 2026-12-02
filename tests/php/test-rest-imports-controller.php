@@ -68,13 +68,14 @@ final class Test_Rest_Imports_Controller extends BaseTestCase {
 		$report->add( Report::UNSUPPORTED_BLOCK, 'callout', $row, 2 );
 		ReportStore::add(
 			array(
-				'id'            => 'job-1',
-				'source'        => 'notion',
-				'collection_id' => $collection,
-				'status'        => 'done',
-				'message'       => null,
-				'processed'     => 1,
-				'skipped'       => $report->to_array(),
+				'id'          => 'job-1',
+				'source'      => 'notion',
+				'document_id' => $collection,
+				'kind'        => 'database',
+				'status'      => 'done',
+				'message'     => null,
+				'processed'   => 1,
+				'skipped'     => $report->to_array(),
 			)
 		);
 
@@ -87,8 +88,8 @@ final class Test_Rest_Imports_Controller extends BaseTestCase {
 		$this->assertSame( 'notion', $imports[0]['source'] );
 		$this->assertSame( 'done', $imports[0]['status'] );
 		$this->assertSame( 1, $imports[0]['processed'] );
-		$this->assertSame( $collection, $imports[0]['collection']['id'] );
-		$this->assertSame( "projects-{$collection}", $imports[0]['collection']['path'] );
+		$this->assertSame( $collection, $imports[0]['document']['id'] );
+		$this->assertSame( "projects-{$collection}", $imports[0]['document']['path'] );
 
 		$this->assertSame(
 			array( Report::UNSUPPORTED_PROPERTY, Report::UNSUPPORTED_BLOCK ),
@@ -119,13 +120,14 @@ final class Test_Rest_Imports_Controller extends BaseTestCase {
 		$report->add( Report::UNREADABLE, 'page', $trashed );
 		ReportStore::add(
 			array(
-				'id'            => 'job-1',
-				'source'        => 'notion',
-				'collection_id' => $collection,
-				'status'        => 'done',
-				'message'       => null,
-				'processed'     => 2,
-				'skipped'       => $report->to_array(),
+				'id'          => 'job-1',
+				'source'      => 'notion',
+				'document_id' => $collection,
+				'kind'        => 'database',
+				'status'      => 'done',
+				'message'     => null,
+				'processed'   => 2,
+				'skipped'     => $report->to_array(),
 			)
 		);
 		wp_trash_post( $trashed );
@@ -141,20 +143,21 @@ final class Test_Rest_Imports_Controller extends BaseTestCase {
 		$collection = $this->create_collection( 'Projects' );
 		ReportStore::add(
 			array(
-				'id'            => 'job-1',
-				'source'        => 'notion',
-				'collection_id' => $collection,
-				'status'        => 'error',
-				'message'       => 'The collection was moved to Trash, so the import stopped.',
-				'processed'     => 0,
-				'skipped'       => array(),
+				'id'          => 'job-1',
+				'source'      => 'notion',
+				'document_id' => $collection,
+				'kind'        => 'database',
+				'status'      => 'error',
+				'message'     => 'The collection was moved to Trash, so the import stopped.',
+				'processed'   => 0,
+				'skipped'     => array(),
 			)
 		);
 		wp_trash_post( $collection );
 
 		$import = $this->get_imports()->get_data()['imports'][0];
 
-		$this->assertNull( $import['collection'] );
+		$this->assertNull( $import['document'] );
 		$this->assertSame( 'error', $import['status'] );
 		$this->assertSame( 'The collection was moved to Trash, so the import stopped.', $import['message'] );
 	}

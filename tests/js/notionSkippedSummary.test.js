@@ -35,6 +35,14 @@ describe( 'skippedSummary', () => {
 		);
 	} );
 
+	it( 'names icons and covers that could not be copied', () => {
+		expect(
+			skippedSummary( {
+				image_not_copied: entry( { icon: 2, cover: 1 } ),
+			} )
+		).toBe( 'Not everything came across: 2 icons, 1 cover.' );
+	} );
+
 	it( 'adds up links, properties and failed saves whatever their kind', () => {
 		expect(
 			skippedSummary( {

@@ -73,6 +73,15 @@ export function reasonLabel( reason, count ) {
 				'cortext'
 			);
 			break;
+		case 'image_not_copied':
+			/* translators: %d: number of page icons and covers that couldn't be copied */
+			format = _n(
+				'%d image that couldn’t be copied',
+				'%d images that couldn’t be copied',
+				count,
+				'cortext'
+			);
+			break;
 		default:
 			/* translators: %d: number of things an import couldn't bring across */
 			format = _n(
@@ -114,7 +123,11 @@ export function documentDetail( reason, document ) {
 			count
 		);
 	}
-	if ( reason === 'unsupported_block' || reason === 'unreadable' ) {
+	if (
+		reason === 'unsupported_block' ||
+		reason === 'unreadable' ||
+		reason === 'image_not_copied'
+	) {
 		return kindLabels( document.kinds ).join( ', ' );
 	}
 	return '';

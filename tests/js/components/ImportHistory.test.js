@@ -41,12 +41,18 @@ jest.mock( '@wordpress/components', () => ( {
 import apiFetch from '@wordpress/api-fetch';
 import ImportHistory from '../../../src/components/ImportHistory';
 
-const collection = { id: 10, title: 'Projects', path: 'projects-10' };
+const collection = {
+	id: 10,
+	title: 'Projects',
+	path: 'projects-10',
+	is_collection: true,
+};
 
 const importWith = ( overrides ) => ( {
 	id: 'job-1',
 	source: 'notion',
-	collection,
+	kind: 'database',
+	document: collection,
 	status: 'done',
 	message: null,
 	processed: 5,
@@ -161,7 +167,7 @@ describe( 'ImportHistory', () => {
 				importWith( { id: 'job-2' } ),
 				importWith( {
 					id: 'job-1',
-					collection: null,
+					document: null,
 					status: 'error',
 					processed: 2,
 					message:

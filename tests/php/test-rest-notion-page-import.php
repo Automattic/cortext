@@ -1,0 +1,880 @@
+<?php
+/**
+ * Tests for importing a standalone Notion page with everything nested in
+ * it: child pages, databases on the page, links between them, icons and
+ * covers.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\Tests;
+
+use Cortext\Import\Report;
+use Cortext\Import\ReportStore;
+use Cortext\Notion\Importer;
+use Cortext\PostType\ArchiveCascade;
+use Cortext\PostType\Document;
+use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\Field;
+use Cortext\PostType\TrashCascade;
+use Cortext\Rest\NotionController;
+use Cortext\Taxonomy\TraitTaxonomy;
+use WorDBless\BaseTestCase;
+use WP_REST_Request;
+use WP_REST_Server;
+
+final class Test_Rest_Notion_Page_Import extends BaseTestCase {
+
+	use InMemoryPostsQuery;
+	use InMemoryTermStore;
+
+	private const HANDBOOK    = 1;
+	private const ONBOARDING  = 2;
+	private const ENGINEERING = 3;
+	private const CODE_REVIEW = 4;
+	private const HOTFIX      = 5;
+	private const POLICIES    = 6;
+	private const POLICIES_2  = 7;
+	private const READING     = 20;
+	private const LINKED_VIEW = 21;
+	private const ROW_1       = 30;
+	private const ROW_2       = 31;
+	private const DATA_SOURCE = 40;
+
+	private const COVER_URL = 'https://images.example.test/photo-1234';
+
+	private ArchiveCascade $archive_cascade;
+
+	/**
+	 * Every Notion URL requested, in order.
+	 *
+	 * @var string[]
+	 */
+	private array $requests = array();
+
+	/**
+	 * Notion paths that answer 429 once, the next time they're requested.
+	 *
+	 * @var string[]
+	 */
+	private array $rate_limit_once = array();
+
+	/**
+	 * Notion paths that answer 404.
+	 *
+	 * @var string[]
+	 */
+	private array $not_found = array();
+
+	public function set_up(): void {
+		parent::set_up();
+		delete_option( ReportStore::OPTION );
+
+		( new Document() )->register_post_type();
+		( new TraitTaxonomy() )->register_taxonomy();
+		( new Field() )->register_post_type();
+
+		$this->install_in_memory_term_store();
+		$this->install_in_memory_posts_query();
+
+		$trait_taxonomy = new TraitTaxonomy();
+		add_action( 'added_post_meta', array( $trait_taxonomy, 'sync_term_on_meta_change' ), 10, 4 );
+		add_action( 'updated_post_meta', array( $trait_taxonomy, 'sync_term_on_meta_change' ), 10, 4 );
+		add_action( 'deleted_post_meta', array( $trait_taxonomy, 'sync_term_on_meta_change' ), 10, 4 );
+
+		$this->archive_cascade = new ArchiveCascade();
+		$this->archive_cascade->register_status();
+		$this->archive_cascade->register_meta();
+		$this->archive_cascade->register();
+		( new TrashCascade() )->register();
+
+		$this->requests        = array();
+		$this->rate_limit_once = array();
+		$this->not_found       = array();
+		add_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10, 3 );
+
+		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
+		( new NotionController() )->register();
+		do_action( 'rest_api_init' );
+
+		wp_set_current_user( $this->create_admin() );
+	}
+
+	public function tear_down(): void {
+		remove_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10 );
+		remove_all_filters( 'cortext_notion_content_tick_seconds' );
+		$this->uninstall_in_memory_posts_query();
+		$this->uninstall_in_memory_term_store();
+		wp_set_current_user( 0 );
+
+		parent::tear_down();
+	}
+
+	public function test_imports_a_four_level_tree_in_page_order(): void {
+		$job = $this->run_import();
+
+		$this->assertSame( 'done', $job['status'] );
+		$root = $this->document( self::HANDBOOK );
+		$this->assertSame( $root, $job['document_id'] );
+		$this->assertSame( 0, (int) get_post_field( 'post_parent', $root ) );
+		$this->assertTrue( Document::is_collection( $this->collection() ) );
+
+		$this->assertSame(
+			array(
+				'Team handbook' => array(
+					'Onboarding'   => array( 'Policies' => array() ),
+					'Engineering'  => array(
+						'Code review' => array( 'Hotfix checklist' => array() ),
+					),
+					'Reading list' => array(),
+					'Policies'     => array(),
+				),
+			),
+			$this->tree( 0 )
+		);
+		// Every page and row, each counted once.
+		$this->assertSame( 9, $job['processed'] );
+		$this->assertSame( 9, $job['content_done'] );
+	}
+
+	public function test_links_between_imported_pages_open_the_imported_documents(): void {
+		$this->run_import();
+
+		$root = $this->content( self::HANDBOOK );
+		$this->assertStringContainsString( '<p>Start with ' . $this->mention( $this->document( self::CODE_REVIEW ) ) . '.</p>', $root );
+		// Child pages sit where they were, as links.
+		$this->assertStringContainsString( '<!-- wp:paragraph --><p>' . $this->mention( $this->document( self::ONBOARDING ) ) . '</p><!-- /wp:paragraph -->', $root );
+		$this->assertStringContainsString( '<p>' . $this->mention( $this->document( self::ENGINEERING ) ) . '</p>', $root );
+		$this->assertStringContainsString( '<!-- wp:cortext/data-view {"collectionId":' . $this->collection() . '} /-->', $root );
+
+		$this->assertStringContainsString(
+			'<!-- wp:paragraph --><p>' . $this->mention( $this->document( self::HANDBOOK ) ) . '</p><!-- /wp:paragraph -->',
+			$this->content( self::HOTFIX )
+		);
+	}
+
+	public function test_a_database_on_a_page_becomes_a_child_collection_with_its_rows(): void {
+		$this->run_import();
+
+		$collection = $this->collection();
+		$this->assertSame( $this->document( self::HANDBOOK ), (int) get_post_field( 'post_parent', $collection ) );
+		$this->assertSame( '{"type":"emoji","value":"📚"}', get_post_meta( $collection, DocumentIdentity::META_KEY, true ) );
+
+		$people = 0;
+		foreach ( Document::collection_field_ids( $collection ) as $field_id ) {
+			if ( 'people' === get_post_meta( $field_id, Importer::META_FIELD_NOTION_TYPE, true ) ) {
+				$people = $field_id;
+			}
+		}
+		$this->assertGreaterThan( 0, $people );
+		$this->assertSame( 'text', get_post_meta( $people, 'type', true ) );
+
+		$row = $this->document( self::ROW_1 );
+		$this->assertContains( $collection, ( new \Cortext\Documents() )->membership_ids( $row ) );
+		// A person Notion can't name is left out.
+		$this->assertSame( 'Ada, Grace', get_post_meta( $row, "field-{$people}", true ) );
+		$this->assertStringContainsString( '<p>Worth a read.</p>', $this->content( self::ROW_1 ) );
+	}
+
+	public function test_a_view_of_a_database_elsewhere_keeps_its_title_and_is_counted(): void {
+		$job = $this->run_import();
+
+		$this->assertSame( 1, $job['skipped']->{ Report::UNSUPPORTED_BLOCK }['kinds']['child_database'] ?? 0 );
+		$this->assertStringContainsString( '<p>Shared list</p>', $this->content( self::HANDBOOK ) );
+	}
+
+	public function test_pages_with_the_same_title_get_their_own_address(): void {
+		$this->run_import();
+
+		$first  = $this->document( self::POLICIES );
+		$second = $this->document( self::POLICIES_2 );
+		$this->assertNotSame( $first, $second );
+		$this->assertSame( 'Policies', get_post_field( 'post_title', $second ) );
+		$this->assertNotSame( get_permalink( $first ), get_permalink( $second ) );
+	}
+
+	public function test_emoji_icons_and_covers_come_along(): void {
+		$this->run_import();
+
+		$root = $this->document( self::HANDBOOK );
+		$this->assertSame( '{"type":"emoji","value":"📘"}', get_post_meta( $root, DocumentIdentity::META_KEY, true ) );
+		$cover = (int) get_post_thumbnail_id( $root );
+		$this->assertGreaterThan( 0, $cover );
+		$this->assertSame( 'image/png', get_post_mime_type( $cover ) );
+
+		$names = array_column( parse_blocks( $this->content( self::HANDBOOK ) ), 'blockName' );
+		$this->assertSame( array( 'cortext/document-cover', 'cortext/document-icon', 'core/post-title' ), array_slice( $names, 0, 3 ) );
+	}
+
+	public function test_a_cover_that_wont_download_is_counted(): void {
+		$this->not_found[] = self::COVER_URL;
+
+		$job = $this->run_import();
+
+		$this->assertSame( 'done', $job['status'] );
+		$this->assertSame( 1, $job['skipped']->{ Report::IMAGE_NOT_COPIED }['kinds']['cover'] ?? 0 );
+		$this->assertSame(
+			array( $this->document( self::HANDBOOK ) ),
+			array_keys( ReportStore::all()[0]['skipped'][ Report::IMAGE_NOT_COPIED ]['documents'] )
+		);
+		$this->assertSame( 0, (int) get_post_thumbnail_id( $this->document( self::HANDBOOK ) ) );
+	}
+
+	public function test_short_ticks_and_rate_limits_create_every_document_once(): void {
+		add_filter( 'cortext_notion_content_tick_seconds', '__return_zero' );
+		$this->rate_limit_once = array(
+			'/blocks/' . self::id( self::ENGINEERING ) . '/children',
+			'/pages/' . self::id( self::CODE_REVIEW ),
+			'/databases/' . self::id( self::READING ),
+		);
+
+		$job = $this->run_import();
+
+		$this->assertSame( 'done', $job['status'] );
+		$this->assertSame( array(), $this->rate_limit_once );
+		$this->assertSame(
+			array(
+				'Team handbook' => array(
+					'Onboarding'   => array( 'Policies' => array() ),
+					'Engineering'  => array(
+						'Code review' => array( 'Hotfix checklist' => array() ),
+					),
+					'Reading list' => array(),
+					'Policies'     => array(),
+				),
+			),
+			$this->tree( 0 )
+		);
+		$this->assertCount( 2, Document::collection_field_ids( $this->collection() ) );
+		$this->assertStringContainsString( $this->mention( $this->document( self::CODE_REVIEW ) ), $this->content( self::HANDBOOK ) );
+	}
+
+	public function test_the_root_page_is_fetched_once(): void {
+		$this->run_import();
+
+		$root = 'https://api.notion.com/v1/pages/' . self::id( self::HANDBOOK );
+		$this->assertCount( 1, array_keys( $this->requests, $root, true ) );
+	}
+
+	public function test_once_time_runs_out_a_tick_writes_one_page_at_most(): void {
+		add_filter( 'cortext_notion_content_tick_seconds', '__return_zero' );
+		$job = $this->start();
+
+		while ( $job['has_more'] ) {
+			$before   = $job['content_done'];
+			$response = $this->tick_response( $job['job_id'] );
+			$this->assertSame( 200, $response->get_status() );
+			$job = $response->get_data();
+			$this->assertLessThanOrEqual( $before + 1, $job['content_done'] );
+		}
+
+		$this->assertSame( 9, $job['content_done'] );
+	}
+
+	public function test_a_child_page_gone_from_notion_is_counted_and_the_rest_come_across(): void {
+		$this->not_found[] = '/pages/' . self::id( self::POLICIES_2 );
+
+		$job = $this->run_import();
+
+		$this->assertSame( 'done', $job['status'] );
+		$this->assertSame( 1, $job['skipped']->{ Report::UNREADABLE }['kinds']['page'] ?? 0 );
+		$this->assertSame(
+			array( $this->document( self::POLICIES_2 ) ),
+			array_keys( ReportStore::all()[0]['skipped'][ Report::UNREADABLE ]['documents'] )
+		);
+		$this->assertStringContainsString( 'Fix it fast.', $this->content( self::HOTFIX ) );
+	}
+
+	public function test_a_second_import_makes_a_copy_that_links_to_itself(): void {
+		$first          = $this->run_import();
+		$this->requests = array();
+
+		$second = $this->run_import();
+
+		$this->assertNotSame( $first['document_id'], $second['document_id'] );
+		$copy = $this->documents( self::CODE_REVIEW );
+		$this->assertCount( 2, $copy );
+		$content = wp_unslash( (string) get_post_field( 'post_content', $second['document_id'] ) );
+		$this->assertStringContainsString( $this->mention( max( $copy ) ), $content );
+	}
+
+	public function test_the_import_stops_when_the_page_is_archived(): void {
+		$started = $this->start();
+		$this->assertIsArray( $this->archive_cascade->archive( $started['document_id'] ) );
+
+		$ticked = $this->tick( $started['job_id'] );
+
+		$this->assertSame( 'error', $ticked['status'] );
+		$this->assertSame( 'The page was archived, so the import stopped.', $ticked['message'] );
+	}
+
+	public function test_finish_drops_the_trees_of_pages_still_waiting_for_content(): void {
+		add_filter( 'cortext_notion_content_tick_seconds', '__return_zero' );
+		$started = $this->start();
+		$job_id  = $started['job_id'];
+		$root    = $started['document_id'];
+		// One request per tick: the root page, its tree, its databases.
+		for ( $i = 0; $i < 10 && false === get_option( "cortext_notion_import_{$job_id}_blocks_{$root}" ); $i++ ) {
+			$this->tick( $job_id );
+		}
+		$this->assertNotFalse( get_option( "cortext_notion_import_{$job_id}_blocks_{$root}" ) );
+
+		$this->assertIsArray( $this->archive_cascade->archive( $root ) );
+		$this->tick( $job_id );
+		$request = new WP_REST_Request( 'POST', "/cortext/v1/notion/import/{$job_id}/finish" );
+		$request->set_header( 'X-Notion-Key', 'secret' );
+		$request->set_param( 'job_id', $job_id );
+		$this->assertSame( 200, rest_do_request( $request )->get_status() );
+
+		$this->assertFalse( get_option( "cortext_notion_import_{$job_id}_blocks_{$root}" ) );
+	}
+
+	public function test_lists_standalone_pages_without_database_rows(): void {
+		$request = new WP_REST_Request( 'GET', '/cortext/v1/notion/pages' );
+		$request->set_header( 'X-Notion-Key', 'secret' );
+
+		$first = rest_do_request( $request )->get_data();
+
+		$this->assertSame(
+			array(
+				array(
+					'id'        => self::id( self::HANDBOOK ),
+					'title'     => 'Team handbook',
+					'parent_id' => '',
+				),
+				array(
+					'id'        => self::id( self::ONBOARDING ),
+					'title'     => 'Onboarding',
+					'parent_id' => self::id( self::HANDBOOK ),
+				),
+			),
+			$first['pages']
+		);
+		$this->assertSame( 'search-2', $first['next_cursor'] );
+
+		$request->set_param( 'cursor', 'search-2' );
+		$second = rest_do_request( $request )->get_data();
+
+		$this->assertSame( array( self::id( self::ENGINEERING ) ), array_column( $second['pages'], 'id' ) );
+		$this->assertNull( $second['next_cursor'] );
+	}
+
+	public function test_start_needs_a_page_or_a_data_source(): void {
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/import/start' );
+		$request->set_header( 'X-Notion-Key', 'secret' );
+
+		$this->assertSame( 400, rest_do_request( $request )->get_status() );
+	}
+
+	/**
+	 * Answers Notion API requests from the fixture below, and image
+	 * downloads with a tiny PNG.
+	 *
+	 * @param mixed  $preempt Earlier short-circuit value.
+	 * @param array  $args    Request arguments.
+	 * @param string $url     Request URL.
+	 * @return mixed
+	 */
+	public function fake_notion( $preempt, $args, $url ) {
+		$url = (string) $url;
+		if ( str_starts_with( $url, self::COVER_URL ) ) {
+			if ( in_array( self::COVER_URL, $this->not_found, true ) ) {
+				return $this->error_response( 404, 'object_not_found' );
+			}
+			// A 1×1 PNG, written where `download_url` streams to.
+			file_put_contents( $args['filename'], base64_decode( 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=' ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents, WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
+			return array(
+				'headers'  => array( 'content-type' => 'image/png' ),
+				'body'     => '',
+				'response' => array(
+					'code'    => 200,
+					'message' => 'OK',
+				),
+				'cookies'  => array(),
+				'filename' => $args['filename'],
+			);
+		}
+		if ( ! str_starts_with( $url, 'https://api.notion.com/v1' ) ) {
+			return $preempt;
+		}
+		$this->requests[] = $url;
+
+		$path = (string) wp_parse_url( substr( $url, strlen( 'https://api.notion.com/v1' ) ), PHP_URL_PATH );
+		$path = rawurldecode( $path );
+
+		$limited = array_search( $path, $this->rate_limit_once, true );
+		if ( false !== $limited ) {
+			unset( $this->rate_limit_once[ $limited ] );
+			$this->rate_limit_once = array_values( $this->rate_limit_once );
+			return $this->error_response( 429, 'rate_limited' );
+		}
+		if ( in_array( $path, $this->not_found, true ) ) {
+			return $this->error_response( 404, 'object_not_found' );
+		}
+
+		if ( '/search' === $path ) {
+			$body = json_decode( (string) $args['body'], true );
+			return 'search-2' === ( $body['start_cursor'] ?? null )
+				? $this->json_response(
+					array(
+						'results'     => array( $this->page_object( self::ENGINEERING ) ),
+						'has_more'    => false,
+						'next_cursor' => null,
+					)
+				)
+				: $this->json_response(
+					array(
+						'results'     => array(
+							$this->page_object( self::HANDBOOK ),
+							$this->page_object( self::ROW_1 ),
+							$this->page_object( self::ONBOARDING ),
+						),
+						'has_more'    => true,
+						'next_cursor' => 'search-2',
+					)
+				);
+		}
+
+		if ( preg_match( '#^/pages/(.+)$#', $path, $matches ) ) {
+			$number = $this->number( $matches[1] );
+			return null === $number ? $this->error_response( 404, 'object_not_found' ) : $this->json_response( $this->page_object( $number ) );
+		}
+
+		if ( preg_match( '#^/blocks/(.+)/children$#', $path, $matches ) ) {
+			return $this->json_response(
+				array(
+					'results'     => $this->children( $matches[1] ),
+					'has_more'    => false,
+					'next_cursor' => null,
+				)
+			);
+		}
+
+		if ( '/databases/' . self::id( self::READING ) === $path ) {
+			return $this->json_response(
+				array(
+					'object'       => 'database',
+					'id'           => self::id( self::READING ),
+					'is_inline'    => true,
+					'icon'         => array(
+						'type'  => 'emoji',
+						'emoji' => '📚',
+					),
+					'data_sources' => array(
+						array(
+							'id'   => self::id( self::DATA_SOURCE ),
+							'name' => 'Reading list',
+						),
+					),
+				)
+			);
+		}
+
+		if ( '/data_sources/' . self::id( self::DATA_SOURCE ) === $path ) {
+			return $this->json_response(
+				array(
+					'id'         => self::id( self::DATA_SOURCE ),
+					'title'      => array( array( 'plain_text' => 'Reading list' ) ),
+					'parent'     => array(
+						'type'        => 'database_id',
+						'database_id' => self::id( self::READING ),
+					),
+					'properties' => array(
+						'Name'   => array(
+							'id'    => 'title',
+							'type'  => 'title',
+							'title' => array(),
+						),
+						'Author' => array(
+							'id'   => 'abc',
+							'type' => 'rich_text',
+						),
+						'Owner'  => array(
+							'id'     => 'own',
+							'type'   => 'people',
+							'people' => array(),
+						),
+					),
+				)
+			);
+		}
+
+		if ( '/data_sources/' . self::id( self::DATA_SOURCE ) . '/query' === $path ) {
+			return $this->json_response(
+				array(
+					'results'     => array( $this->page_object( self::ROW_1 ), $this->page_object( self::ROW_2 ) ),
+					'has_more'    => false,
+					'next_cursor' => null,
+				)
+			);
+		}
+
+		return $this->error_response( 404, 'object_not_found' );
+	}
+
+	/**
+	 * The Notion page object for a fixture page or row.
+	 *
+	 * @param int $number Fixture number.
+	 */
+	private function page_object( int $number ): array {
+		$titles  = array(
+			self::HANDBOOK    => 'Team handbook',
+			self::ONBOARDING  => 'Onboarding',
+			self::ENGINEERING => 'Engineering',
+			self::CODE_REVIEW => 'Code review',
+			self::HOTFIX      => 'Hotfix checklist',
+			self::POLICIES    => 'Policies',
+			self::POLICIES_2  => 'Policies',
+			self::ROW_1       => 'Shape Up',
+			self::ROW_2       => 'Working in Public',
+		);
+		$parents = array(
+			self::ONBOARDING  => self::HANDBOOK,
+			self::ENGINEERING => self::HANDBOOK,
+			self::POLICIES    => self::HANDBOOK,
+			self::CODE_REVIEW => self::ENGINEERING,
+			self::HOTFIX      => self::CODE_REVIEW,
+			self::POLICIES_2  => self::ONBOARDING,
+		);
+
+		$page = array(
+			'object'     => 'page',
+			'id'         => self::id( $number ),
+			'parent'     => isset( $parents[ $number ] )
+				? array(
+					'type'    => 'page_id',
+					'page_id' => self::id( $parents[ $number ] ),
+				)
+				: array(
+					'type'      => 'workspace',
+					'workspace' => true,
+				),
+			'icon'       => null,
+			'cover'      => null,
+			'properties' => array(
+				'title' => array(
+					'id'    => 'title',
+					'type'  => 'title',
+					'title' => array( array( 'plain_text' => $titles[ $number ] ) ),
+				),
+			),
+		);
+
+		if ( self::HANDBOOK === $number ) {
+			$page['icon']  = array(
+				'type'  => 'emoji',
+				'emoji' => '📘',
+			);
+			$page['cover'] = array(
+				'type'     => 'external',
+				'external' => array( 'url' => self::COVER_URL . '?w=1200' ),
+			);
+		}
+
+		if ( self::ROW_1 === $number || self::ROW_2 === $number ) {
+			$page['parent']              = array(
+				'type'           => 'data_source_id',
+				'data_source_id' => self::id( self::DATA_SOURCE ),
+				'database_id'    => self::id( self::READING ),
+			);
+			$page['properties']['Owner'] = array(
+				'id'     => 'own',
+				'type'   => 'people',
+				'people' => self::ROW_1 === $number
+					? array(
+						array(
+							'object' => 'user',
+							'id'     => 'u1',
+							'name'   => 'Ada',
+						),
+						array(
+							'object' => 'user',
+							'id'     => 'u2',
+						),
+						array(
+							'object' => 'user',
+							'id'     => 'u3',
+							'name'   => 'Grace',
+						),
+					)
+					: array(),
+			);
+		}
+
+		return $page;
+	}
+
+	/**
+	 * Children of a fixture page or block.
+	 *
+	 * @param string $id Notion id.
+	 */
+	private function children( string $id ): array {
+		switch ( $this->number( $id ) ?? $id ) {
+			case self::HANDBOOK:
+				return array(
+					$this->paragraph(
+						array(
+							$this->text( 'Start with ' ),
+							array(
+								'type'       => 'mention',
+								'plain_text' => 'Code review',
+								'mention'    => array(
+									'type' => 'page',
+									'page' => array( 'id' => self::id( self::CODE_REVIEW ) ),
+								),
+							),
+							$this->text( '.' ),
+						)
+					),
+					$this->child_page( self::ONBOARDING, 'Onboarding' ),
+					// A child page inside a toggle is still a child page.
+					array(
+						'id'           => 'toggle-1',
+						'type'         => 'toggle',
+						'has_children' => true,
+						'toggle'       => array( 'rich_text' => array( $this->text( 'Teams' ) ) ),
+					),
+					array(
+						'id'             => self::id( self::READING ),
+						'type'           => 'child_database',
+						'has_children'   => false,
+						'child_database' => array( 'title' => 'Reading list' ),
+					),
+					$this->child_page( self::POLICIES, 'Policies' ),
+					array(
+						'id'             => self::id( self::LINKED_VIEW ),
+						'type'           => 'child_database',
+						'has_children'   => false,
+						'child_database' => array( 'title' => 'Shared list' ),
+					),
+				);
+			case 'toggle-1':
+				return array( $this->child_page( self::ENGINEERING, 'Engineering' ) );
+			case self::ONBOARDING:
+				return array( $this->child_page( self::POLICIES_2, 'Policies' ) );
+			case self::ENGINEERING:
+				return array( $this->child_page( self::CODE_REVIEW, 'Code review' ) );
+			case self::CODE_REVIEW:
+				return array( $this->child_page( self::HOTFIX, 'Hotfix checklist' ) );
+			case self::HOTFIX:
+				return array(
+					$this->paragraph( array( $this->text( 'Fix it fast.' ) ) ),
+					array(
+						'id'           => 'link-1',
+						'type'         => 'link_to_page',
+						'has_children' => false,
+						'link_to_page' => array(
+							'type'    => 'page_id',
+							'page_id' => self::id( self::HANDBOOK ),
+						),
+					),
+				);
+			case self::ROW_1:
+				return array( $this->paragraph( array( $this->text( 'Worth a read.' ) ) ) );
+		}
+		return array();
+	}
+
+	private function child_page( int $number, string $title ): array {
+		return array(
+			'id'           => self::id( $number ),
+			'type'         => 'child_page',
+			'has_children' => true,
+			'child_page'   => array( 'title' => $title ),
+		);
+	}
+
+	private function paragraph( array $rich_text ): array {
+		static $count = 0;
+		++$count;
+		return array(
+			'id'           => "paragraph-{$count}",
+			'type'         => 'paragraph',
+			'has_children' => false,
+			'paragraph'    => array( 'rich_text' => $rich_text ),
+		);
+	}
+
+	private function text( string $content ): array {
+		return array(
+			'type'       => 'text',
+			'plain_text' => $content,
+			'text'       => array( 'content' => $content ),
+		);
+	}
+
+	/**
+	 * A Notion-style id for a fixture number.
+	 *
+	 * @param int $number Fixture number.
+	 */
+	private static function id( int $number ): string {
+		return sprintf( '41eb53d3-f058-81a2-b8a5-%012d', $number );
+	}
+
+	private function number( string $id ): ?int {
+		return preg_match( '/^41eb53d3-f058-81a2-b8a5-(\d{12})$/', $id, $matches ) ? (int) $matches[1] : null;
+	}
+
+	/**
+	 * Starts a page import and ticks it to the end, waiting out busy and
+	 * rate-limited ticks the way the client does.
+	 */
+	private function run_import(): array {
+		$job = $this->start();
+		for ( $i = 0; $i < 200 && $job['has_more']; $i++ ) {
+			$response = $this->tick_response( $job['job_id'] );
+			if ( 429 === $response->get_status() ) {
+				continue;
+			}
+			$this->assertSame( 200, $response->get_status() );
+			$job = $response->get_data();
+		}
+		$this->assertFalse( $job['has_more'] );
+		return $job;
+	}
+
+	private function start(): array {
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/import/start' );
+		$request->set_header( 'X-Notion-Key', 'secret' );
+		$request->set_param( 'page_id', self::id( self::HANDBOOK ) );
+
+		$response = rest_do_request( $request );
+		$this->assertSame( 200, $response->get_status() );
+
+		return $response->get_data();
+	}
+
+	private function tick_response( string $job_id ): \WP_REST_Response {
+		$request = new WP_REST_Request( 'POST', "/cortext/v1/notion/import/{$job_id}/tick" );
+		$request->set_header( 'X-Notion-Key', 'secret' );
+		$request->set_param( 'job_id', $job_id );
+
+		return rest_do_request( $request );
+	}
+
+	private function tick( string $job_id ): array {
+		$response = $this->tick_response( $job_id );
+		$this->assertSame( 200, $response->get_status() );
+		return $response->get_data();
+	}
+
+	/**
+	 * Documents imported from a fixture page, oldest first.
+	 *
+	 * @param int $number Fixture number.
+	 * @return int[]
+	 */
+	private function documents( int $number ): array {
+		$ids = array();
+		foreach ( \WorDBless\Posts::init()->posts as $post ) {
+			if (
+				Document::POST_TYPE === $post->post_type
+				&& self::id( $number ) === get_post_meta( (int) $post->ID, Importer::META_ROW_PAGE_ID, true )
+			) {
+				$ids[] = (int) $post->ID;
+			}
+		}
+		sort( $ids );
+		return $ids;
+	}
+
+	private function document( int $number ): int {
+		$ids = $this->documents( $number );
+		$this->assertCount( 1, $ids, "Expected one document from fixture {$number}." );
+		return $ids[0];
+	}
+
+	private function collection(): int {
+		foreach ( \WorDBless\Posts::init()->posts as $post ) {
+			if ( self::id( self::DATA_SOURCE ) === get_post_meta( (int) $post->ID, Importer::META_COLLECTION_DS_ID, true ) ) {
+				return (int) $post->ID;
+			}
+		}
+		$this->fail( 'No collection imported.' );
+	}
+
+	/**
+	 * Titles of the documents in the page tree under `$parent`, nested, in
+	 * the order the tree shows them.
+	 *
+	 * @param int $parent Parent document.
+	 */
+	private function tree( int $parent ): array {
+		$children = array();
+		foreach ( \WorDBless\Posts::init()->posts as $post ) {
+			if (
+				Document::POST_TYPE === $post->post_type
+				&& $parent === (int) $post->post_parent
+				&& \Cortext\PostType\DocumentPlacement::is_in_tree( (int) $post->ID )
+			) {
+				$children[ (int) $post->ID ] = $post;
+			}
+		}
+		ksort( $children );
+
+		$tree = array();
+		foreach ( $children as $id => $post ) {
+			$tree[ $post->post_title ] = $this->tree( $id );
+		}
+		return $tree;
+	}
+
+	private function content( int $number ): string {
+		// WorDBless stores post data still slashed; the database would
+		// hold it unslashed.
+		return wp_unslash( (string) get_post_field( 'post_content', $this->document( $number ) ) );
+	}
+
+	private function mention( int $document_id ): string {
+		return sprintf(
+			'<a class="cortext-mention" data-crtxt-mention="%d" href="%s">%s</a>',
+			$document_id,
+			esc_url( (string) get_permalink( $document_id ) ),
+			esc_html( (string) get_post_field( 'post_title', $document_id ) )
+		);
+	}
+
+	private function json_response( array $body ): array {
+		return array(
+			'headers'  => array(),
+			'body'     => (string) wp_json_encode( $body ),
+			'response' => array(
+				'code'    => 200,
+				'message' => 'OK',
+			),
+			'cookies'  => array(),
+		);
+	}
+
+	private function error_response( int $status, string $code ): array {
+		return array(
+			'headers'  => array( 'retry-after' => '1' ),
+			'body'     => (string) wp_json_encode(
+				array(
+					'code'    => $code,
+					'message' => 'Fake Notion error.',
+				)
+			),
+			'response' => array(
+				'code'    => $status,
+				'message' => '',
+			),
+			'cookies'  => array(),
+		);
+	}
+
+	private function create_admin(): int {
+		return (int) wp_insert_user(
+			array(
+				'user_login' => uniqid( 'cortext_notion_', false ),
+				'user_pass'  => 'password',
+				'role'       => 'administrator',
+			)
+		);
+	}
+}

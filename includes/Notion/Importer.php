@@ -10,8 +10,10 @@
  *   - `import_rows`: takes a batch of Notion `/query` results and inserts
  *     them as row documents tagged with the collection's trait term, with
  *     their property values mapped to `field-<id>` postmeta.
- *   - `import_content`: takes a row's fetched Notion block tree and writes
- *     it as the row's body, after the header blocks.
+ *   - `create_page`: creates a document in the page tree for a standalone
+ *     Notion page, under the document its Notion parent became.
+ *   - `import_content`: takes a page's or row's fetched Notion block tree
+ *     and writes it as the document's body, after the header blocks.
  *
  * Everything is a `crtxt_document`: a collection is a document designated by
  * its mirror term in the `crtxt_trait` taxonomy (its schema lives in
@@ -20,12 +22,12 @@
  * `Field::save` so the importer never reimplements the document/field write
  * paths.
  *
- * Field mapping is intentionally conservative — relations, rollups,
- * people, files etc. are skipped at v1 and recorded in the import's
- * `Report`, like rows and content that fail to save. Breadcrumbs on the
- * collection (data-source id) and on each field (Notion property id +
- * original Notion type) let a future pass enrich the schema without a
- * re-import.
+ * Field mapping is intentionally conservative: relations, rollups,
+ * files etc. are skipped at v1 and recorded in the import's `Report`, like
+ * rows that fail to save, and people come across as their names.
+ * Breadcrumbs on the collection (data-source id) and on each field (Notion
+ * property id + original Notion type) let a future pass enrich the schema
+ * without a re-import.
  *
  * @package Cortext
  */
@@ -39,6 +41,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Documents;
 use Cortext\Import\Report;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
 use WP_Error;
 
@@ -50,6 +53,11 @@ final class Importer {
 	public const META_FIELD_PROPERTY_ID   = 'cortext_notion_property_id';
 	public const META_FIELD_NOTION_TYPE   = 'cortext_notion_type';
 	public const META_ROW_PAGE_ID         = 'cortext_notion_page_id';
+
+	/**
+	 * Seconds to wait for an icon or cover image to download.
+	 */
+	private const IMAGE_DOWNLOAD_TIMEOUT = 10;
 
 	/**
 	 * Documents found by Notion id during this request.
@@ -120,9 +128,11 @@ final class Importer {
 	 * @param array  $data_source The full `/data_sources/{id}` payload.
 	 * @param Report $report      Collects the properties that can't come
 	 *                            across.
+	 * @param int    $parent_id   Document to nest the collection under, 0
+	 *                            for the top of the page tree.
 	 * @return int|WP_Error       Collection document ID or error.
 	 */
-	public function create_collection( array $data_source, Report $report ) {
+	public function create_collection( array $data_source, Report $report, int $parent_id = 0 ) {
 		$title     = $this->data_source_title( $data_source );
 		$documents = new Documents();
 
@@ -130,6 +140,7 @@ final class Importer {
 			array(
 				'title'  => $title,
 				'status' => 'private',
+				'parent' => $parent_id,
 				'meta'   => array(
 					self::META_COLLECTION_DS_ID    => (string) ( $data_source['id'] ?? '' ),
 					self::META_COLLECTION_DB_ID    => (string) ( $data_source['parent']['database_id'] ?? '' ),
@@ -200,6 +211,159 @@ final class Importer {
 	}
 
 	/**
+	 * Creates the document a standalone Notion page becomes, in the page
+	 * tree under `$parent_id`. Its icon, cover and content come later.
+	 *
+	 * @param string $title     Page title.
+	 * @param string $notion_id Notion page id.
+	 * @param int    $parent_id Parent document, 0 for the top of the tree.
+	 * @return int|WP_Error Document ID or error.
+	 */
+	public function create_page( string $title, string $notion_id, int $parent_id = 0 ) {
+		return ( new Documents() )->save(
+			array(
+				'title'  => $title,
+				'status' => 'private',
+				'parent' => $parent_id,
+				'meta'   => array( self::META_ROW_PAGE_ID => $notion_id ),
+			)
+		);
+	}
+
+	/**
+	 * Gives a document the icon and cover of the Notion page or database it
+	 * came from. Emoji icons are stored as they are; image icons and covers
+	 * are copied into the media library, since the cover shows the featured
+	 * image and Notion's own file links expire.
+	 *
+	 * @param int        $document_id Document ID.
+	 * @param array|null $icon        Notion `icon` object.
+	 * @param array|null $cover       Notion `cover` object.
+	 * @return array<string,array<string,int>> What couldn't be brought in,
+	 *                                         by `Report` reason, then
+	 *                                         `icon` or `cover`.
+	 */
+	public function apply_identity( int $document_id, ?array $icon, ?array $cover ): array {
+		$skipped   = array();
+		$has_icon  = false;
+		$has_cover = false;
+
+		if ( null !== $icon ) {
+			$value = '';
+			if ( 'emoji' === ( $icon['type'] ?? '' ) ) {
+				$value = (string) wp_json_encode(
+					array(
+						'type'  => 'emoji',
+						'value' => (string) ( $icon['emoji'] ?? '' ),
+					),
+					JSON_UNESCAPED_UNICODE
+				);
+			} else {
+				$image = $this->copy_image( $this->file_url( $icon ), $document_id );
+				if ( $image > 0 ) {
+					$value = (string) wp_json_encode(
+						array(
+							'type' => 'image',
+							'id'   => $image,
+						)
+					);
+				}
+			}
+			$value = DocumentIdentity::sanitize( $value );
+			if ( '' === $value ) {
+				$skipped[ Report::IMAGE_NOT_COPIED ]['icon'] = 1;
+			} else {
+				update_post_meta( $document_id, DocumentIdentity::META_KEY, wp_slash( $value ) );
+				$has_icon = true;
+			}
+		}
+
+		if ( null !== $cover ) {
+			$image = $this->copy_image( $this->file_url( $cover ), $document_id );
+			if ( $image > 0 && set_post_thumbnail( $document_id, $image ) ) {
+				$has_cover = true;
+			} else {
+				$skipped[ Report::IMAGE_NOT_COPIED ]['cover'] = 1;
+			}
+		}
+
+		if ( $has_icon || $has_cover ) {
+			$content = (string) get_post_field( 'post_content', $document_id );
+			( new Documents() )->save(
+				array(
+					'id'      => $document_id,
+					'content' => wp_slash( DocumentIdentity::with_identity_blocks( $content, $has_icon, $has_cover ) ),
+				)
+			);
+		}
+
+		return $skipped;
+	}
+
+	/**
+	 * Copies an image into the media library, attached to the document.
+	 * Returns the attachment ID, or 0 when the download or upload fails.
+	 *
+	 * @param string $url         Image address.
+	 * @param int    $document_id Document the image belongs to.
+	 */
+	private function copy_image( string $url, int $document_id ): int {
+		if ( '' === $url ) {
+			return 0;
+		}
+
+		require_once ABSPATH . 'wp-admin/includes/file.php';
+		require_once ABSPATH . 'wp-admin/includes/media.php';
+		require_once ABSPATH . 'wp-admin/includes/image.php';
+
+		$tmp = download_url( $url, self::IMAGE_DOWNLOAD_TIMEOUT );
+		if ( is_wp_error( $tmp ) ) {
+			return 0;
+		}
+
+		// Covers from image services often have no extension in their
+		// address; name the file after what was downloaded.
+		$name = sanitize_file_name( basename( (string) wp_parse_url( $url, PHP_URL_PATH ) ) );
+		if ( ! preg_match( '/\.(jpe?g|png|gif|webp|avif)$/i', $name ) ) {
+			$mime      = wp_get_image_mime( $tmp );
+			$extension = false === $mime ? false : wp_get_default_extension_for_mime_type( $mime );
+			if ( false === $extension ) {
+				wp_delete_file( $tmp );
+				return 0;
+			}
+			$name = ( '' === $name ? 'notion-image' : $name ) . '.' . $extension;
+		}
+
+		$attachment_id = media_handle_sideload(
+			array(
+				'name'     => $name,
+				'tmp_name' => $tmp,
+			),
+			$document_id
+		);
+		if ( is_wp_error( $attachment_id ) ) {
+			wp_delete_file( $tmp );
+			return 0;
+		}
+
+		return (int) $attachment_id;
+	}
+
+	/**
+	 * The address of a Notion file object: an uploaded file or an external
+	 * link. Other kinds, such as Notion's own icons, have none.
+	 *
+	 * @param array $file Notion file object.
+	 */
+	private function file_url( array $file ): string {
+		$type = (string) ( $file['type'] ?? '' );
+		if ( 'file' !== $type && 'external' !== $type ) {
+			return '';
+		}
+		return (string) ( $file[ $type ]['url'] ?? '' );
+	}
+
+	/**
 	 * Insert a batch of Notion rows into a Cortext collection.
 	 *
 	 * @param int    $collection_id Cortext collection document ID.
@@ -221,7 +385,7 @@ final class Importer {
 				continue;
 			}
 
-			$title   = $this->row_title( $row );
+			$title   = $this->page_title( $row );
 			$page_id = (string) ( $row['id'] ?? '' );
 
 			// Single-valued cell meta rides along on the row create through
@@ -287,20 +451,23 @@ final class Importer {
 	}
 
 	/**
-	 * Writes a row's Notion content as its body, after the blocks the row
-	 * already has (the locked title and properties).
+	 * Writes a page's or row's Notion content as its body, after the blocks
+	 * the document already has (the locked header blocks).
 	 *
-	 * @param int    $row_id Row document ID.
-	 * @param array  $blocks The page's Notion blocks, each with its fetched
-	 *                       `children`.
-	 * @param Report $report Collects what didn't come across.
+	 * @param int   $row_id Document ID.
+	 * @param array $blocks The page's Notion blocks, each with its fetched
+	 *                      `children`.
+	 * @return array<string,array<string,int>>|WP_Error What didn't come
+	 *                                                  across, by `Report`
+	 *                                                  reason then Notion
+	 *                                                  type, or the save
+	 *                                                  error.
 	 */
-	public function import_content( int $row_id, array $blocks, Report $report ): void {
+	public function import_content( int $row_id, array $blocks ) {
 		$converter = new BlockConverter( array( $this, 'find_imported_document' ) );
 		$markup    = $converter->to_markup( $blocks );
 		if ( '' === $markup ) {
-			$report->add_counts( $row_id, $converter->skipped() );
-			return;
+			return $converter->skipped();
 		}
 
 		$saved = ( new Documents() )->save(
@@ -311,17 +478,17 @@ final class Importer {
 			)
 		);
 		if ( $saved instanceof WP_Error ) {
-			$report->add( Report::SAVE_FAILED, 'content', $row_id );
-			return;
+			return $saved;
 		}
 
-		$report->add_counts( $row_id, $converter->skipped() );
+		return $converter->skipped();
 	}
 
 	/**
-	 * The document a Notion page or database was imported as: a row for a
-	 * page, a collection for a database or data source. 0 when there's
-	 * none.
+	 * The document a Notion page or database was imported as: a page or
+	 * row for a page, a collection for a database or data source. When it
+	 * was imported more than once, the latest copy, which is the one an
+	 * import in progress is writing. 0 when there's none.
 	 *
 	 * @param string $notion_id Dashed lowercase Notion id.
 	 */
@@ -337,6 +504,8 @@ final class Importer {
 						'meta_value'     => $notion_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
 						'fields'         => 'ids',
 						'posts_per_page' => 1,
+						'orderby'        => 'ID',
+						'order'          => 'DESC',
 						'no_found_rows'  => true,
 					)
 				);
@@ -382,6 +551,7 @@ final class Importer {
 			case 'phone_number':
 				return 'text';
 			case 'formula':
+			case 'people':
 				return 'text';
 			default:
 				return null;
@@ -536,6 +706,16 @@ final class Importer {
 				return $prop['email'] ?? null;
 			case 'phone_number':
 				return $prop['phone_number'] ?? null;
+			case 'people':
+				// Names only: people in Cortext aren't Notion users. Notion
+				// leaves the name out of users it can't share.
+				$names = array();
+				foreach ( (array) ( $prop['people'] ?? array() ) as $person ) {
+					if ( is_array( $person ) && '' !== (string) ( $person['name'] ?? '' ) ) {
+						$names[] = (string) $person['name'];
+					}
+				}
+				return implode( ', ', $names );
 			case 'formula':
 				$formula = $prop['formula'] ?? array();
 				$inner   = (string) ( $formula['type'] ?? '' );
@@ -576,12 +756,13 @@ final class Importer {
 	}
 
 	/**
-	 * Pluck the title from a Notion row's properties.
+	 * Pluck the title from a Notion page's properties. Standalone pages and
+	 * rows both keep it in their one `title` property.
 	 *
-	 * @param array $row Notion page payload.
+	 * @param array $page Notion page payload.
 	 */
-	private function row_title( array $row ): string {
-		foreach ( ( $row['properties'] ?? array() ) as $prop ) {
+	public function page_title( array $page ): string {
+		foreach ( ( $page['properties'] ?? array() ) as $prop ) {
 			if ( is_array( $prop ) && 'title' === ( $prop['type'] ?? '' ) ) {
 				return $this->plain_text( $prop['title'] ?? array() );
 			}

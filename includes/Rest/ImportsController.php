@@ -18,6 +18,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
 use Cortext\Import\ReportStore;
+use Cortext\PostType\Document;
 use WP_REST_Response;
 
 final class ImportsController {
@@ -68,7 +69,7 @@ final class ImportsController {
 		// at a time while formatting them.
 		$ids = array();
 		foreach ( $stored as $import ) {
-			$ids[] = (int) ( $import['collection_id'] ?? 0 );
+			$ids[] = (int) ( $import['document_id'] ?? 0 );
 			foreach ( (array) ( $import['skipped'] ?? array() ) as $entry ) {
 				$ids = array_merge( $ids, array_map( 'intval', array_keys( (array) ( $entry['documents'] ?? array() ) ) ) );
 			}
@@ -93,18 +94,18 @@ final class ImportsController {
 	 * @return array<string,mixed>
 	 */
 	private function format_import( array $import ): array {
-		$collection = $this->target( (int) ( $import['collection_id'] ?? 0 ) );
+		$document = $this->target( (int) ( $import['document_id'] ?? 0 ) );
 
 		$skipped = array();
 		foreach ( (array) ( $import['skipped'] ?? array() ) as $reason => $entry ) {
 			$documents = array();
-			foreach ( (array) ( $entry['documents'] ?? array() ) as $id => $document ) {
+			foreach ( (array) ( $entry['documents'] ?? array() ) as $id => $losses ) {
 				$target = $this->target( (int) $id );
 				if ( null === $target ) {
 					continue;
 				}
-				$target['kinds']  = (object) ( $document['kinds'] ?? array() );
-				$target['labels'] = array_values( (array) ( $document['labels'] ?? array() ) );
+				$target['kinds']  = (object) ( $losses['kinds'] ?? array() );
+				$target['labels'] = array_values( (array) ( $losses['labels'] ?? array() ) );
 				$documents[]      = $target;
 			}
 
@@ -119,7 +120,8 @@ final class ImportsController {
 		return array(
 			'id'          => (string) ( $import['id'] ?? '' ),
 			'source'      => (string) ( $import['source'] ?? '' ),
-			'collection'  => $collection,
+			'kind'        => (string) ( $import['kind'] ?? '' ),
+			'document'    => $document,
 			'status'      => (string) ( $import['status'] ?? '' ),
 			'message'     => $import['message'] ?? null,
 			'processed'   => (int) ( $import['processed'] ?? 0 ),
@@ -129,14 +131,18 @@ final class ImportsController {
 	}
 
 	/**
-	 * Link data for a document the current user can open, or null.
+	 * Link data for a document the current user can open, or null. Says
+	 * whether it's a collection, for its icon.
 	 *
 	 * @param int $id Document id.
 	 * @return array<string,mixed>|null
 	 */
 	private function target( int $id ): ?array {
 		if ( ! array_key_exists( $id, $this->targets ) ) {
-			$target               = $this->documents->format_target( $id );
+			$target = $this->documents->format_target( $id );
+			if ( ! is_wp_error( $target ) ) {
+				$target['is_collection'] = Document::is_collection( $id );
+			}
 			$this->targets[ $id ] = is_wp_error( $target ) ? null : $target;
 		}
 		return $this->targets[ $id ];

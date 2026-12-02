@@ -9,12 +9,12 @@
 
 // tech-debt.md#td-command-palette-host-glue: wp-admin does not expose this
 // handle on our screen, so bundle the palette styles here.
-@use "../node_modules/@wordpress/commands/build-style/style.css" as commands;
+@use "@wordpress/commands/build-style/style.css" as commands;
 
 // Same deal for @wordpress/dataviews. Importing via JS would be tree-shaken
 // because the package declares `sideEffects: false`; pulling it through
 // sass-loader side-steps that.
-@use "../node_modules/@wordpress/dataviews/build-style/style.css" as dataviews;
+@use "@wordpress/dataviews/build-style/style.css" as dataviews;
 @use "./styles/global/shell-root";
 @use "./styles/global/scrollbar";
 @use "./styles/global/command-palette";

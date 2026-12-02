@@ -10,23 +10,31 @@
  *       Import screen's list. The server owns the Notion API contract;
  *       the client never speaks Notion's protocol directly.
  *
+ *   - GET  /cortext/v1/notion/pages
+ *       One batch of the standalone pages the integration can reach, as
+ *       `{ pages: [ { id, title, parent_id } ], next_cursor }`. The client
+ *       asks again with `cursor` until `next_cursor` is null.
+ *
  *   - POST /cortext/v1/notion/import/start
- *       Body:   `{ data_source_id }`. Creates the Cortext collection +
- *       fields up front and returns `{ job_id, collection_id, status }`.
+ *       Body: `{ data_source_id }` or `{ page_id }`. Creates the Cortext
+ *       collection and its fields, or the document for the page, and
+ *       returns `{ job_id, document_id, status }`.
  *
  *   - POST /cortext/v1/notion/import/{job_id}/tick
+ *       Pages phase, for a page: fetches one page at a time and creates
+ *       the documents and collections nested in it.
  *       Rows phase: pulls one page of rows from Notion and writes them.
- *       Content phase, once every row exists: fetches the rows' page
- *       content for a few seconds and writes each row's body as it
+ *       Content phase, once every document exists: fetches page content
+ *       for a few seconds and writes each document's body as it
  *       completes. Client loops until `has_more: false`.
  *
  * When a job stops, done or not, what it couldn't bring across is saved
  * in `ReportStore` for the Import screen's recent imports.
  *
  * No background queue: the client orchestrates the tick loop and shows
- * progress. If the tab closes mid-import the partial collection stays
- * in Cortext; re-running Import always produces a new copy (per v1
- * product decision).
+ * progress. If the tab closes mid-import what came in so far stays in
+ * Cortext; re-running Import always produces a new copy (per v1 product
+ * decision).
  *
  * @package Cortext
  */
@@ -53,9 +61,10 @@ final class NotionController {
 	private const JOB_OPTION_PREFIX = 'cortext_notion_import_';
 
 	/**
-	 * Seconds a content tick keeps fetching before it hands back to the
-	 * client. Well under PHP's usual 30 s limit even when the last request
-	 * takes the client's full 15 s timeout.
+	 * Seconds after which a tick stops starting new steps and hands back to
+	 * the client. The step under way still finishes, and the longest one is
+	 * a Notion request (15 s at most) or an icon and cover download (two of
+	 * 10 s at most), so a tick stays well under `TICK_LOCK_SECONDS`.
 	 */
 	private const CONTENT_TICK_SECONDS = 8;
 
@@ -95,6 +104,21 @@ final class NotionController {
 
 		register_rest_route(
 			self::NAMESPACE,
+			'/notion/pages',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( $this, 'list_pages' ),
+				'permission_callback' => array( $this, 'can_import' ),
+				'args'                => array(
+					'cursor' => array(
+						'type' => 'string',
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
 			'/notion/import/start',
 			array(
 				'methods'             => 'POST',
@@ -102,8 +126,10 @@ final class NotionController {
 				'permission_callback' => array( $this, 'can_import' ),
 				'args'                => array(
 					'data_source_id' => array(
-						'type'     => 'string',
-						'required' => true,
+						'type' => 'string',
+					),
+					'page_id'        => array(
+						'type' => 'string',
 					),
 				),
 			)
@@ -196,15 +222,77 @@ final class NotionController {
 	}
 
 	// -----------------------------------------------------------------
+	// /pages
+	// -----------------------------------------------------------------
+
+	/**
+	 * GET /cortext/v1/notion/pages
+	 *
+	 * One batch of Notion's `/search` filtered to pages, without the pages
+	 * that are rows of a database. A workspace can hold thousands of rows,
+	 * so the client pages through this instead of waiting on one long
+	 * request. `parent_id` is the parent page's id, or empty when the page
+	 * sits at the top of the workspace or inside a block.
+	 *
+	 * @param WP_REST_Request $request Incoming request.
+	 */
+	public function list_pages( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$client = $this->client( $request );
+		if ( is_wp_error( $client ) ) {
+			return $client;
+		}
+
+		$body   = array(
+			'filter'    => array(
+				'value'    => 'page',
+				'property' => 'object',
+			),
+			'page_size' => 100,
+		);
+		$cursor = (string) $request->get_param( 'cursor' );
+		if ( '' !== $cursor ) {
+			$body['start_cursor'] = $cursor;
+		}
+
+		$response = $client->post( '/search', $body );
+		if ( is_wp_error( $response ) ) {
+			return $response;
+		}
+
+		$importer = new Importer();
+		$pages    = array();
+		foreach ( (array) ( $response['results'] ?? array() ) as $page ) {
+			$parent = is_array( $page['parent'] ?? null ) ? $page['parent'] : array();
+			if ( ! isset( $page['id'] ) || in_array( $parent['type'] ?? '', array( 'data_source_id', 'database_id' ), true ) ) {
+				continue;
+			}
+			$pages[] = array(
+				'id'        => (string) $page['id'],
+				'title'     => $importer->page_title( $page ),
+				'parent_id' => (string) ( $parent['page_id'] ?? '' ),
+			);
+		}
+
+		return new WP_REST_Response(
+			array(
+				'pages'       => $pages,
+				'next_cursor' => empty( $response['has_more'] ) ? null : ( $response['next_cursor'] ?? null ),
+			),
+			200
+		);
+	}
+
+	// -----------------------------------------------------------------
 	// /import/start
 	// -----------------------------------------------------------------
 
 	/**
 	 * POST /cortext/v1/notion/import/start
 	 *
-	 * Fetches the data source schema, lets `Importer` create the
-	 * Cortext collection + fields, then stamps a job record so
-	 * subsequent ticks can resume the cursor.
+	 * For a data source, fetches its schema and lets `Importer` create the
+	 * Cortext collection and fields. For a page, creates the document it
+	 * becomes at the top of the page tree. Either way it stamps a job
+	 * record so the ticks that follow can carry on from it.
 	 *
 	 * @param WP_REST_Request $request Incoming request.
 	 */
@@ -215,28 +303,56 @@ final class NotionController {
 		}
 
 		$data_source_id = trim( (string) $request->get_param( 'data_source_id' ) );
-		if ( '' === $data_source_id ) {
+		$page_id        = trim( (string) $request->get_param( 'page_id' ) );
+		if ( '' === $data_source_id && '' === $page_id ) {
 			return new WP_Error(
 				'cortext_notion_missing_data_source',
-				/* translators: data_source_id is a Notion API property name and must remain unchanged. */
-				__( 'Missing data_source_id.', 'cortext' ),
+				/* translators: data_source_id and page_id are Notion API property names and must remain unchanged. */
+				__( 'Missing data_source_id or page_id.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
 
-		$schema = $client->get( '/data_sources/' . rawurlencode( $data_source_id ) );
-		if ( is_wp_error( $schema ) ) {
-			return $schema;
+		$importer = new Importer();
+		$report   = new Report();
+		$state    = self::empty_content_state();
+
+		if ( '' !== $page_id ) {
+			$page = $client->get( '/pages/' . rawurlencode( $page_id ) );
+			if ( is_wp_error( $page ) ) {
+				return $page;
+			}
+			$document_id = $importer->create_page( $importer->page_title( $page ), (string) ( $page['id'] ?? $page_id ) );
+			$kind        = 'page';
+			$sources     = array();
+			$phase       = 'pages';
+		} else {
+			$schema = $client->get( '/data_sources/' . rawurlencode( $data_source_id ) );
+			if ( is_wp_error( $schema ) ) {
+				return $schema;
+			}
+			$document_id = $importer->create_collection( $schema, $report );
+			$kind        = 'database';
+			$sources     = array( array( $data_source_id, (int) $document_id ) );
+			$phase       = 'rows';
 		}
 
-		$importer      = new Importer();
-		$report        = new Report();
-		$collection_id = $importer->create_collection( $schema, $report );
-		if ( is_wp_error( $collection_id ) ) {
+		if ( is_wp_error( $document_id ) ) {
 			return new WP_Error(
 				'cortext_notion_import_collection_failed',
-				$collection_id->get_error_message(),
+				$document_id->get_error_message(),
 				array( 'status' => 500 )
+			);
+		}
+
+		if ( 'page' === $kind ) {
+			// The page is in hand already, so the pages phase doesn't ask
+			// Notion for it again.
+			$state['pages'][] = array(
+				'page',
+				(string) ( $page['id'] ?? $page_id ),
+				$document_id,
+				self::identity_of( $page ),
 			);
 		}
 
@@ -244,20 +360,22 @@ final class NotionController {
 		$this->save_job(
 			$job_id,
 			array(
-				'collection_id'   => (int) $collection_id,
-				'collection_slug' => (string) get_post_field( 'post_name', (int) $collection_id ),
-				'data_source_id'  => $data_source_id,
-				'cursor'          => null,
-				'processed'       => 0,
-				'phase'           => 'rows',
-				'content_done'    => 0,
-				'skipped'         => $report->to_array(),
-				'status'          => 'running',
-				'message'         => null,
-				'started_at'      => time(),
+				'kind'          => $kind,
+				'document_id'   => (int) $document_id,
+				'document_slug' => (string) get_post_field( 'post_name', (int) $document_id ),
+				'sources'       => $sources,
+				'cursor'        => null,
+				// A page job counts its root page from the start.
+				'processed'     => 'page' === $kind ? 1 : 0,
+				'phase'         => $phase,
+				'content_done'  => 0,
+				'skipped'       => $report->to_array(),
+				'status'        => 'running',
+				'message'       => null,
+				'started_at'    => time(),
 			)
 		);
-		$this->save_content_state( $job_id, self::empty_content_state() );
+		$this->save_content_state( $job_id, $state );
 
 		return $this->job_response( $job_id, $this->load_job( $job_id ) );
 	}
@@ -329,30 +447,7 @@ final class NotionController {
 			return $this->job_response( $job_id, $job );
 		}
 
-		if ( 'content' === $job['phase'] ) {
-			return $this->tick_content( $client, $job_id, $job );
-		}
-
-		$body = array( 'page_size' => self::TICK_PAGE_SIZE );
-		if ( ! empty( $job['cursor'] ) ) {
-			$body['start_cursor'] = (string) $job['cursor'];
-		}
-
-		$response = $client->post(
-			'/data_sources/' . rawurlencode( (string) $job['data_source_id'] ) . '/query',
-			$body
-		);
-		if ( is_wp_error( $response ) ) {
-			// Leave status=running so the client can retry the same
-			// tick after backing off.
-			return $response;
-		}
-
-		$results  = is_array( $response['results'] ?? null ) ? $response['results'] : array();
-		$has_more = ! empty( $response['has_more'] );
-		$cursor   = $has_more ? ( $response['next_cursor'] ?? null ) : null;
-
-		$stopped_message = $this->hidden_collection_message( (int) $job['collection_id'] );
+		$stopped_message = $this->hidden_document_message( $job );
 		if ( null !== $stopped_message ) {
 			$job['status']  = 'error';
 			$job['message'] = $stopped_message;
@@ -361,22 +456,71 @@ final class NotionController {
 			return $this->job_response( $job_id, $job );
 		}
 
-		$importer       = new Importer();
-		$report         = new Report( $job['skipped'] );
-		$row_ids        = $importer->import_rows( (int) $job['collection_id'], $results, $report );
-		$job['skipped'] = $report->to_array();
+		if ( 'pages' === $job['phase'] ) {
+			return $this->tick_pages( $client, $job_id, $job );
+		}
+		if ( 'content' === $job['phase'] ) {
+			return $this->tick_content( $client, $job_id, $job );
+		}
+		return $this->tick_rows( $client, $job_id, $job );
+	}
 
-		$state          = $this->load_content_state( $job_id );
-		$state['queue'] = array_merge( $state['queue'], $row_ids );
-		$this->save_content_state( $job_id, $state );
+	/**
+	 * Rows phase of a tick: imports one page of rows of the first data
+	 * source still waiting. A source that turns out empty hands over to the
+	 * next one in the same tick, so a tick that writes nothing means the
+	 * import is stuck.
+	 *
+	 * @param Client $client Notion client.
+	 * @param string $job_id Job identifier.
+	 * @param array  $job    Job state.
+	 */
+	private function tick_rows( Client $client, string $job_id, array $job ): WP_REST_Response|WP_Error {
+		$deadline = $this->tick_deadline();
+		$importer = new Importer();
 
-		$job['processed'] += count( $row_ids );
-		$job['cursor']     = $cursor;
-		if ( ! $has_more ) {
+		while ( array() !== $job['sources'] ) {
+			list( $data_source_id, $collection_id ) = $job['sources'][0];
+
+			$body = array( 'page_size' => self::TICK_PAGE_SIZE );
+			if ( ! empty( $job['cursor'] ) ) {
+				$body['start_cursor'] = (string) $job['cursor'];
+			}
+
+			$response = $client->post( '/data_sources/' . rawurlencode( (string) $data_source_id ) . '/query', $body );
+			if ( is_wp_error( $response ) ) {
+				// Leave status=running so the client can retry the same
+				// tick after backing off.
+				$this->save_job( $job_id, $job );
+				return $response;
+			}
+
+			$results        = is_array( $response['results'] ?? null ) ? $response['results'] : array();
+			$has_more       = ! empty( $response['has_more'] ) && ! empty( $response['next_cursor'] );
+			$report         = new Report( $job['skipped'] );
+			$row_ids        = $importer->import_rows( (int) $collection_id, $results, $report );
+			$job['skipped'] = $report->to_array();
+
+			$state          = $this->load_content_state( $job_id );
+			$state['queue'] = array_merge( $state['queue'], $row_ids );
+			$this->save_content_state( $job_id, $state );
+
+			$job['processed'] += count( $row_ids );
+			$job['cursor']     = $has_more ? (string) $response['next_cursor'] : null;
+			if ( ! $has_more ) {
+				array_shift( $job['sources'] );
+			}
+
+			if ( $has_more || array() !== $row_ids || microtime( true ) >= $deadline ) {
+				break;
+			}
+		}
+
+		if ( array() === $job['sources'] ) {
 			// Every row exists now, so links between them can resolve
 			// while their content comes in.
 			$job['phase']  = 'content';
-			$job['status'] = array() === $state['queue'] ? 'done' : 'running';
+			$job['status'] = array() === $this->load_content_state( $job_id )['queue'] ? 'done' : 'running';
 		}
 		$this->save_job( $job_id, $job );
 
@@ -384,38 +528,255 @@ final class NotionController {
 	}
 
 	/**
-	 * Content phase of a tick: fetches the queued rows' Notion content
-	 * until the time budget runs out, writing each row's body once its
-	 * whole block tree is in. Progress through a page is saved when the
-	 * tick ends, also on an error, so a rate limit or a long page picks up
-	 * where it stopped on the next tick.
+	 * Pages phase of a tick, for a page import. Takes the pages waiting in
+	 * line one at a time: fetches the page, its icon and cover, and its
+	 * whole block tree, then looks up the databases on it. Once all that is
+	 * in, it creates a document for every child page and a collection for
+	 * every data source of those databases, in the order they sit on the
+	 * page, and queues them: child pages for this phase, collections for
+	 * the rows phase, and the page itself for the content phase, which
+	 * writes it from the tree kept until then in an option of the job. Like the content phase
+	 * it works until the time budget runs out and saves where it stopped.
+	 *
+	 * @param Client $client Notion client.
+	 * @param string $job_id Job identifier.
+	 * @param array  $job    Job state.
+	 */
+	private function tick_pages( Client $client, string $job_id, array $job ): WP_REST_Response|WP_Error {
+		$state    = $this->load_content_state( $job_id );
+		$deadline = $this->tick_deadline();
+		$worked   = false;
+		$importer = new Importer();
+
+		while ( true ) {
+			if ( null === $state['page'] ) {
+				if ( array() === $state['pages'] ) {
+					$job['phase'] = array() === $job['sources'] ? 'content' : 'rows';
+					break;
+				}
+
+				$item = $state['pages'][0];
+				if ( 'identity' === $item[0] ) {
+					// A collection's icon and cover, from its database.
+					if ( $worked && microtime( true ) >= $deadline ) {
+						break;
+					}
+					$this->add_skipped( $job, (int) $item[1], $importer->apply_identity( (int) $item[1], $item[2], $item[3] ) );
+					$worked = true;
+					array_shift( $state['pages'] );
+					$this->save_content_state( $job_id, $state );
+					$this->save_job( $job_id, $job );
+					continue;
+				}
+
+				$state['page']  = self::new_page_state( (int) $item[2], (string) $item[1] );
+				$state['page'] += array(
+					// The page's icon and cover, once known and until applied.
+					'identity' => $item[3] ?? null,
+					'info'     => isset( $item[3] ),
+					'lookups'  => null,
+					'found'    => array(),
+				);
+			}
+
+			$page = &$state['page'];
+
+			if ( ! $page['info'] ) {
+				if ( $worked && microtime( true ) >= $deadline ) {
+					break;
+				}
+				$response = $client->get( '/pages/' . rawurlencode( (string) $page['root'] ) );
+				$worked   = true;
+				if ( is_wp_error( $response ) ) {
+					if ( ! $this->is_unreachable( $response ) ) {
+						$this->save_content_state( $job_id, $state );
+						$this->save_job( $job_id, $job );
+						return $response;
+					}
+					// Gone or no longer shared: the document keeps its
+					// title and nothing more.
+					$this->add_skipped( $job, (int) $item[2], array( Report::UNREADABLE => array( 'page' => 1 ) ) );
+					unset( $page );
+					array_shift( $state['pages'] );
+					$state['page'] = null;
+					$this->save_content_state( $job_id, $state );
+					$this->save_job( $job_id, $job );
+					continue;
+				}
+				$page['identity'] = self::identity_of( $response );
+				$page['info']     = true;
+				$this->save_content_state( $job_id, $state );
+			}
+
+			if ( null !== $page['identity'] ) {
+				if ( $worked && microtime( true ) >= $deadline ) {
+					break;
+				}
+				$this->add_skipped( $job, (int) $page['row_id'], $importer->apply_identity( (int) $page['row_id'], $page['identity']['icon'], $page['identity']['cover'] ) );
+				$worked           = true;
+				$page['identity'] = null;
+				$this->save_content_state( $job_id, $state );
+				$this->save_job( $job_id, $job );
+			}
+
+			$fetched = $this->fetch_tree( $client, $page, $job, $deadline, $worked );
+			if ( is_wp_error( $fetched ) ) {
+				$this->save_content_state( $job_id, $state );
+				$this->save_job( $job_id, $job );
+				return $fetched;
+			}
+			if ( ! $fetched ) {
+				break;
+			}
+
+			if ( null === $page['lookups'] ) {
+				$page['lookups'] = array();
+				foreach ( $page['blocks'] as $block ) {
+					if ( 'child_database' === $block['type'] ) {
+						$page['lookups'][] = array( 'databases', (string) $block['id'] );
+					}
+				}
+			}
+
+			while ( array() !== $page['lookups'] ) {
+				if ( $worked && microtime( true ) >= $deadline ) {
+					break 2;
+				}
+				list( $kind, $id ) = $page['lookups'][0];
+				$response          = $client->get( '/' . $kind . '/' . rawurlencode( $id ) );
+				$worked            = true;
+				if ( is_wp_error( $response ) && ! $this->is_unreachable( $response ) ) {
+					$this->save_content_state( $job_id, $state );
+					$this->save_job( $job_id, $job );
+					return $response;
+				}
+				array_shift( $page['lookups'] );
+				// A database the integration can't open, such as a linked
+				// view of one elsewhere, keeps its title on the page.
+				if ( is_wp_error( $response ) ) {
+					continue;
+				}
+				if ( 'databases' === $kind ) {
+					$sources = array();
+					foreach ( (array) ( $response['data_sources'] ?? array() ) as $source ) {
+						if ( isset( $source['id'] ) ) {
+							$sources[]         = (string) $source['id'];
+							$page['lookups'][] = array( 'data_sources', (string) $source['id'] );
+						}
+					}
+					$page['found'][ $id ] = array(
+						'is_inline'    => ! empty( $response['is_inline'] ),
+						'data_sources' => $sources,
+						'icon'         => is_array( $response['icon'] ?? null ) ? $response['icon'] : null,
+						'cover'        => is_array( $response['cover'] ?? null ) ? $response['cover'] : null,
+					);
+				} else {
+					$page['found'][ $id ] = $response;
+				}
+			}
+
+			$tree = $this->block_tree( $page, (string) $page['root'] );
+			$this->place_children( $tree, $page, $state, $job, $importer );
+			$this->save_page_blocks( $job_id, (int) $page['row_id'], $tree );
+			$state['queue'][] = (int) $page['row_id'];
+
+			unset( $page );
+			array_shift( $state['pages'] );
+			$state['page'] = null;
+			// Save right away: a retried tick must not create the same
+			// documents twice.
+			$this->save_content_state( $job_id, $state );
+			$this->save_job( $job_id, $job );
+		}
+
+		unset( $page );
+		$this->save_content_state( $job_id, $state );
+		$this->save_job( $job_id, $job );
+
+		return $this->job_response( $job_id, $job );
+	}
+
+	/**
+	 * Creates the documents nested in a page, walking its block tree in
+	 * page order, and marks each child page and database block with what
+	 * it became, so the page's content can link to them.
+	 *
+	 * @param array    $blocks   Block tree, marked in place.
+	 * @param array    $page     Page state with the databases it found.
+	 * @param array    $state    Content state; queues new pages.
+	 * @param array    $job      Job state; queues new data sources.
+	 * @param Importer $importer Importer.
+	 */
+	private function place_children( array &$blocks, array $page, array &$state, array &$job, Importer $importer ): void {
+		$parent_id = (int) $page['row_id'];
+		foreach ( $blocks as &$block ) {
+			$type = (string) $block['type'];
+
+			if ( 'child_page' === $type ) {
+				$title       = (string) ( $block['child_page']['title'] ?? '' );
+				$document_id = $importer->create_page( $title, (string) $block['id'], $parent_id );
+				if ( is_wp_error( $document_id ) ) {
+					$this->add_save_failed( $job, $parent_id, $title );
+					continue;
+				}
+				$block['child_page']['cortext_document'] = $document_id;
+				$state['pages'][]                        = array( 'page', (string) $block['id'], $document_id );
+				++$job['processed'];
+				continue;
+			}
+
+			if ( 'child_database' === $type ) {
+				$database = $page['found'][ (string) $block['id'] ] ?? null;
+				if ( null === $database ) {
+					continue;
+				}
+				$collections = array();
+				foreach ( $database['data_sources'] as $data_source_id ) {
+					$schema = $page['found'][ $data_source_id ] ?? null;
+					if ( null === $schema ) {
+						continue;
+					}
+					$report         = new Report( $job['skipped'] );
+					$collection_id  = $importer->create_collection( $schema, $report, $parent_id );
+					$job['skipped'] = $report->to_array();
+					if ( is_wp_error( $collection_id ) ) {
+						$this->add_save_failed( $job, $parent_id, $this->data_source_title( $schema ) );
+						continue;
+					}
+					$collections[]    = $collection_id;
+					$job['sources'][] = array( $data_source_id, $collection_id );
+					if ( null !== $database['icon'] || null !== $database['cover'] ) {
+						$state['pages'][] = array( 'identity', $collection_id, $database['icon'], $database['cover'] );
+					}
+				}
+				$block['child_database']['cortext_collections'] = $collections;
+				$block['child_database']['cortext_inline']      = $database['is_inline'];
+				continue;
+			}
+
+			if ( array() !== $block['children'] ) {
+				$this->place_children( $block['children'], $page, $state, $job, $importer );
+			}
+		}
+	}
+
+	/**
+	 * Content phase of a tick: writes the queued documents' Notion content
+	 * until the time budget runs out. A page's tree was kept in the pages
+	 * phase; a row's is fetched here, and written
+	 * once all of it is in. Progress through a row is saved when the tick
+	 * ends, also on an error, so a rate limit or a long page picks up where
+	 * it stopped on the next tick.
 	 *
 	 * @param Client $client Notion client.
 	 * @param string $job_id Job identifier.
 	 * @param array  $job    Job state.
 	 */
 	private function tick_content( Client $client, string $job_id, array $job ): WP_REST_Response|WP_Error {
-		$stopped_message = $this->hidden_collection_message( (int) $job['collection_id'] );
-		if ( null !== $stopped_message ) {
-			$job['status']  = 'error';
-			$job['message'] = $stopped_message;
-			$this->save_job( $job_id, $job );
-
-			return $this->job_response( $job_id, $job );
-		}
-
-		$state = $this->load_content_state( $job_id );
-
-		/**
-		 * Filters how many seconds one content tick keeps fetching from
-		 * Notion. It always makes at least one request.
-		 *
-		 * @param int $seconds Time budget per tick.
-		 */
-		$deadline  = microtime( true ) + (float) apply_filters( 'cortext_notion_content_tick_seconds', self::CONTENT_TICK_SECONDS );
-		$requested = false;
-		$importer  = new Importer();
-		$report    = new Report( $job['skipped'] );
+		$state    = $this->load_content_state( $job_id );
+		$deadline = $this->tick_deadline();
+		$worked   = false;
+		$importer = new Importer();
 
 		while ( true ) {
 			if ( null === $state['page'] ) {
@@ -423,74 +784,184 @@ final class NotionController {
 					$job['status'] = 'done';
 					break;
 				}
-				$row_id        = (int) $state['queue'][0];
+				if ( $worked && microtime( true ) >= $deadline ) {
+					break;
+				}
+				$row_id = (int) $state['queue'][0];
+				$blocks = $this->load_page_blocks( $job_id, $row_id );
+				if ( null !== $blocks ) {
+					$this->finish_content( $job_id, $job, $state, $row_id, $importer->import_content( $row_id, $blocks ) );
+					delete_option( self::blocks_option( $job_id, $row_id ) );
+					$worked = true;
+					continue;
+				}
 				$page_id       = (string) get_post_meta( $row_id, Importer::META_ROW_PAGE_ID, true );
-				$state['page'] = array(
-					'row_id'   => $row_id,
-					'root'     => $page_id,
-					'pending'  => '' === $page_id ? array() : array( array( $page_id, null ) ),
-					'blocks'   => array(),
-					'children' => array(),
-				);
+				$state['page'] = self::new_page_state( $row_id, $page_id );
 			}
 
-			if ( array() === $state['page']['pending'] ) {
-				$importer->import_content(
-					(int) $state['page']['row_id'],
-					$this->block_tree( $state['page'], (string) $state['page']['root'] ),
-					$report
-				);
-				$job['skipped'] = $report->to_array();
-				array_shift( $state['queue'] );
-				$state['page'] = null;
-				++$job['content_done'];
-				// Save right away: if the tick dies later on, the row
-				// isn't written twice when the import tries again.
+			$fetched = $this->fetch_tree( $client, $state['page'], $job, $deadline, $worked );
+			if ( is_wp_error( $fetched ) ) {
 				$this->save_content_state( $job_id, $state );
 				$this->save_job( $job_id, $job );
-				continue;
+				return $fetched;
 			}
-
-			if ( $requested && microtime( true ) >= $deadline ) {
+			if ( ! $fetched ) {
 				break;
 			}
 
-			$fetch                     = array_pop( $state['page']['pending'] );
-			list( $block_id, $cursor ) = $fetch;
-			$parent_id                 = (string) ( $fetch[2] ?? $block_id );
-
-			$response  = $client->get_children( (string) $block_id, $cursor );
-			$requested = true;
-			if ( is_wp_error( $response ) ) {
-				if ( $this->is_unreachable( $response ) ) {
-					// Gone from Notion or no longer shared, like a row
-					// deleted after the rows came in or the original of a
-					// synced block on a page that isn't shared. Record it
-					// and carry on with the rest.
-					$report->add(
-						Report::UNREADABLE,
-						$parent_id === $state['page']['root']
-							? 'page'
-							: (string) ( $state['page']['blocks'][ $parent_id ]['type'] ?? 'unsupported' ),
-						(int) $state['page']['row_id']
-					);
-					$job['skipped'] = $report->to_array();
-					continue;
-				}
-				// Put the request back so the retried tick repeats it.
-				$state['page']['pending'][] = $fetch;
-				$this->save_content_state( $job_id, $state );
-				$this->save_job( $job_id, $job );
-				return $response;
-			}
-
-			$this->add_fetched_children( $state['page'], $parent_id, $response, (string) $block_id );
+			$row_id  = (int) $state['page']['row_id'];
+			$skipped = $importer->import_content(
+				$row_id,
+				$this->block_tree( $state['page'], (string) $state['page']['root'] )
+			);
+			$this->finish_content( $job_id, $job, $state, $row_id, $skipped );
 		}
 
 		$this->save_content_state( $job_id, $state );
 		$this->save_job( $job_id, $job );
 
 		return $this->job_response( $job_id, $job );
+	}
+
+	/**
+	 * Moves past the document whose content was just written, and saves
+	 * right away: if the tick dies later on, the document isn't written
+	 * twice when the import tries again.
+	 *
+	 * @param string         $job_id      Job identifier.
+	 * @param array          $job         Job state.
+	 * @param array          $state       Content state.
+	 * @param int            $document_id Document whose content was written.
+	 * @param array|WP_Error $skipped     What the content left out, or the
+	 *                                    save error.
+	 */
+	private function finish_content( string $job_id, array &$job, array &$state, int $document_id, $skipped ): void {
+		$this->add_skipped(
+			$job,
+			$document_id,
+			is_wp_error( $skipped ) ? array( Report::SAVE_FAILED => array( 'content' => 1 ) ) : $skipped
+		);
+		array_shift( $state['queue'] );
+		$state['page'] = null;
+		++$job['content_done'];
+		$this->save_content_state( $job_id, $state );
+		$this->save_job( $job_id, $job );
+	}
+
+	/**
+	 * Fetches the rest of a page's block tree, one request after another,
+	 * until it's complete or the time budget runs out. A block Notion no
+	 * longer shows, like a row deleted after the rows came in or the
+	 * original of a synced block on a page that isn't shared, is counted
+	 * and left out.
+	 *
+	 * @param Client $client    Notion client.
+	 * @param array  $page      In-progress page state, updated in place.
+	 * @param array  $job       Job state, for the skipped counts.
+	 * @param float  $deadline When to stop starting new requests.
+	 * @param bool   $worked   Whether this tick did a step already; it
+	 *                         always does at least one.
+	 * @return bool|WP_Error True once the tree is complete, false when time
+	 *                       ran out, or the error of a request to retry.
+	 */
+	private function fetch_tree( Client $client, array &$page, array &$job, float $deadline, bool &$worked ) {
+		while ( array() !== $page['pending'] ) {
+			if ( $worked && microtime( true ) >= $deadline ) {
+				return false;
+			}
+
+			$fetch                     = array_pop( $page['pending'] );
+			list( $block_id, $cursor ) = $fetch;
+			$parent_id                 = (string) ( $fetch[2] ?? $block_id );
+
+			$response = $client->get_children( (string) $block_id, $cursor );
+			$worked   = true;
+			if ( is_wp_error( $response ) ) {
+				if ( $this->is_unreachable( $response ) ) {
+					$type = $parent_id === $page['root']
+						? 'page'
+						: (string) ( $page['blocks'][ $parent_id ]['type'] ?? 'unsupported' );
+					$this->add_skipped( $job, (int) $page['row_id'], array( Report::UNREADABLE => array( $type => 1 ) ) );
+					continue;
+				}
+				// Put the request back so the retried tick repeats it.
+				$page['pending'][] = $fetch;
+				return $response;
+			}
+
+			$this->add_fetched_children( $page, $parent_id, $response, (string) $block_id );
+		}
+		return true;
+	}
+
+	/**
+	 * State for fetching one page's block tree.
+	 *
+	 * @param int    $document_id Document the page was imported as.
+	 * @param string $page_id     Notion page id, or empty when unknown.
+	 */
+	private static function new_page_state( int $document_id, string $page_id ): array {
+		return array(
+			'row_id'   => $document_id,
+			'root'     => $page_id,
+			'pending'  => '' === $page_id ? array() : array( array( $page_id, null ) ),
+			'blocks'   => array(),
+			'children' => array(),
+		);
+	}
+
+	/**
+	 * The icon and cover of a Notion page, as `apply_identity` takes them.
+	 *
+	 * @param array $page Notion page object.
+	 * @return array{icon:array|null,cover:array|null}
+	 */
+	private static function identity_of( array $page ): array {
+		return array(
+			'icon'  => is_array( $page['icon'] ?? null ) ? $page['icon'] : null,
+			'cover' => is_array( $page['cover'] ?? null ) ? $page['cover'] : null,
+		);
+	}
+
+	/**
+	 * Adds what didn't come across in one document to the job's report.
+	 *
+	 * @param array                           $job         Job state.
+	 * @param int                             $document_id Where it happened.
+	 * @param array<string,array<string,int>> $skipped     Counts by `Report`
+	 *                                                     reason, then kind.
+	 */
+	private function add_skipped( array &$job, int $document_id, array $skipped ): void {
+		$report = new Report( $job['skipped'] );
+		$report->add_counts( $document_id, $skipped );
+		$job['skipped'] = $report->to_array();
+	}
+
+	/**
+	 * Records a document nested in an imported page that couldn't be
+	 * created, under the page it belongs in.
+	 *
+	 * @param array  $job       Job state.
+	 * @param int    $parent_id Page the document belongs in.
+	 * @param string $title     Its title.
+	 */
+	private function add_save_failed( array &$job, int $parent_id, string $title ): void {
+		$report = new Report( $job['skipped'] );
+		$report->add( Report::SAVE_FAILED, 'document', $parent_id, 1, '' === $title ? __( '(untitled)', 'cortext' ) : $title );
+		$job['skipped'] = $report->to_array();
+	}
+
+	/**
+	 * When the current tick has to hand back to the client.
+	 */
+	private function tick_deadline(): float {
+		/**
+		 * Filters how many seconds one tick keeps fetching from Notion. It
+		 * always makes at least one request.
+		 *
+		 * @param int $seconds Time budget per tick.
+		 */
+		return microtime( true ) + (float) apply_filters( 'cortext_notion_content_tick_seconds', self::CONTENT_TICK_SECONDS );
 	}
 
 	/**
@@ -616,6 +1087,10 @@ final class NotionController {
 			$this->save_job( $job_id, $job );
 		}
 
+		// A job stopped halfway can leave pages whose content never came in.
+		foreach ( $this->load_content_state( $job_id )['queue'] as $document_id ) {
+			delete_option( self::blocks_option( $job_id, (int) $document_id ) );
+		}
 		delete_option( self::JOB_OPTION_PREFIX . $job_id );
 		delete_option( self::content_option( $job_id ) );
 		$this->unlock_job( $job_id );
@@ -664,16 +1139,16 @@ final class NotionController {
 	private function job_response( string $job_id, array $job ): WP_REST_Response {
 		return new WP_REST_Response(
 			array(
-				'job_id'          => $job_id,
-				'collection_id'   => (int) $job['collection_id'],
-				'collection_slug' => (string) ( $job['collection_slug'] ?? '' ),
-				'processed'       => (int) $job['processed'],
-				'phase'           => (string) $job['phase'],
-				'content_done'    => (int) $job['content_done'],
-				'skipped'         => (object) self::skipped_counts( $job['skipped'] ),
-				'status'          => (string) $job['status'],
-				'has_more'        => 'running' === $job['status'],
-				'message'         => $job['message'] ?? null,
+				'job_id'        => $job_id,
+				'document_id'   => (int) $job['document_id'],
+				'document_slug' => (string) $job['document_slug'],
+				'processed'     => (int) $job['processed'],
+				'phase'         => (string) $job['phase'],
+				'content_done'  => (int) $job['content_done'],
+				'skipped'       => (object) self::skipped_counts( $job['skipped'] ),
+				'status'        => (string) $job['status'],
+				'has_more'      => 'running' === $job['status'],
+				'message'       => $job['message'] ?? null,
 			),
 			200
 		);
@@ -698,18 +1173,23 @@ final class NotionController {
 	}
 
 	/**
-	 * Explains why an import stops when its collection is archived or
-	 * trashed, or returns null while the collection is active.
+	 * Explains why an import stops when the collection or page it writes
+	 * into is archived or trashed, or returns null while it's active.
 	 *
-	 * @param int $collection_id Collection the import writes into.
+	 * @param array $job Job state.
 	 */
-	private function hidden_collection_message( int $collection_id ): ?string {
-		$status = get_post_status( $collection_id );
+	private function hidden_document_message( array $job ): ?string {
+		$status  = get_post_status( (int) $job['document_id'] );
+		$is_page = 'page' === $job['kind'];
 		if ( Documents::STATUS_ARCHIVED === $status ) {
-			return __( 'The collection was archived, so the import stopped.', 'cortext' );
+			return $is_page
+				? __( 'The page was archived, so the import stopped.', 'cortext' )
+				: __( 'The collection was archived, so the import stopped.', 'cortext' );
 		}
 		if ( Documents::STATUS_TRASH === $status ) {
-			return __( 'The collection was moved to Trash, so the import stopped.', 'cortext' );
+			return $is_page
+				? __( 'The page was moved to Trash, so the import stopped.', 'cortext' )
+				: __( 'The collection was moved to Trash, so the import stopped.', 'cortext' );
 		}
 
 		return null;
@@ -735,13 +1215,14 @@ final class NotionController {
 		if ( 'running' !== $job['status'] && empty( $job['reported'] ) ) {
 			ReportStore::add(
 				array(
-					'id'            => $job_id,
-					'source'        => 'notion',
-					'collection_id' => (int) $job['collection_id'],
-					'status'        => (string) $job['status'],
-					'message'       => $job['message'] ?? null,
-					'processed'     => (int) $job['processed'],
-					'skipped'       => $job['skipped'],
+					'id'          => $job_id,
+					'source'      => 'notion',
+					'kind'        => (string) $job['kind'],
+					'document_id' => (int) $job['document_id'],
+					'status'      => (string) $job['status'],
+					'message'     => $job['message'] ?? null,
+					'processed'   => (int) $job['processed'],
+					'skipped'     => $job['skipped'],
 				)
 			);
 			$job['reported'] = true;
@@ -750,23 +1231,39 @@ final class NotionController {
 	}
 
 	/**
-	 * The content phase's working state, kept apart from the job record
-	 * because it holds fetched blocks and can grow large:
-	 *   - queue: row ids still waiting for content, current one first.
-	 *   - page:  the row being fetched (`row_id`, `root` page id, `pending`
-	 *            `[block_id, cursor, parent_id?]` fetches, where the parent
-	 *            differs only for synced copies, fetched `blocks` by id and
-	 *            `children` ids by parent), or null between rows.
+	 * The pages and content phases' working state, kept apart from the job
+	 * record because it holds fetched blocks and can grow large:
+	 *   - pages: what the pages phase still has to do, first one first:
+	 *            `['page', notion_id, document_id, identity?]` to fetch a
+	 *            page and create what's nested in it, with its icon and
+	 *            cover when they're known already, `['identity', document_id,
+	 *            icon, cover]` to give a collection its database's look.
+	 *   - queue: document ids still waiting for content, current one first.
+	 *   - page:  the page being fetched (`row_id` document, `root` page id,
+	 *            `pending` `[block_id, cursor, parent_id?]` fetches, where
+	 *            the parent differs only for synced copies, fetched `blocks`
+	 *            by id and `children` ids by parent; in the pages phase also
+	 *            whether its `info` is in, its `identity` still to apply,
+	 *            `lookups` still to make and what they `found`), or null
+	 *            between pages.
 	 *
 	 * @param string $job_id Job identifier.
 	 */
 	private function load_content_state( string $job_id ): array {
-		$value = get_option( self::content_option( $job_id ), null );
+		$value = json_decode( (string) get_option( self::content_option( $job_id ), '' ), true );
 		return is_array( $value ) ? $value : self::empty_content_state();
 	}
 
+	/**
+	 * Saves the working state as JSON, which escapes everything outside
+	 * ASCII, so emoji and other text from Notion come back intact whatever
+	 * the character set of the options table.
+	 *
+	 * @param string $job_id Job identifier.
+	 * @param array  $state  Working state.
+	 */
 	private function save_content_state( string $job_id, array $state ): void {
-		update_option( self::content_option( $job_id ), $state, false );
+		update_option( self::content_option( $job_id ), (string) wp_json_encode( $state ), false );
 	}
 
 	/**
@@ -814,8 +1311,41 @@ final class NotionController {
 		return self::JOB_OPTION_PREFIX . $job_id . '_lock';
 	}
 
+	/**
+	 * Keeps a page's block tree, fetched in the pages phase, until the
+	 * content phase writes it.
+	 *
+	 * @param string $job_id      Job identifier.
+	 * @param int    $document_id Document the page was imported as.
+	 * @param array  $blocks      Notion blocks with their `children`.
+	 */
+	private function save_page_blocks( string $job_id, int $document_id, array $blocks ): void {
+		update_option( self::blocks_option( $job_id, $document_id ), (string) wp_json_encode( $blocks ), false );
+	}
+
+	/**
+	 * The block tree kept for a page, or null for a row, whose content is
+	 * fetched in the content phase.
+	 *
+	 * @param string $job_id      Job identifier.
+	 * @param int    $document_id Document ID.
+	 */
+	private function load_page_blocks( string $job_id, int $document_id ): ?array {
+		$value = get_option( self::blocks_option( $job_id, $document_id ), null );
+		if ( null === $value ) {
+			return null;
+		}
+		$blocks = json_decode( (string) $value, true );
+		return is_array( $blocks ) ? $blocks : array();
+	}
+
+	private static function blocks_option( string $job_id, int $document_id ): string {
+		return self::JOB_OPTION_PREFIX . $job_id . '_blocks_' . $document_id;
+	}
+
 	private static function empty_content_state(): array {
 		return array(
+			'pages' => array(),
 			'queue' => array(),
 			'page'  => null,
 		);

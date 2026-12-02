@@ -337,9 +337,9 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 				array(
 					'type'  => 'image',
 					'image' => array(
-						'type'     => 'file',
-						'file'     => array( 'url' => 'https://files.notion.so/cat.png?X-Amz=1&b=2' ),
-						'caption'  => $caption,
+						'type'    => 'file',
+						'file'    => array( 'url' => 'https://files.notion.so/cat.png?X-Amz=1&b=2' ),
+						'caption' => $caption,
 					),
 				),
 				array(
@@ -495,10 +495,97 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 		);
 	}
 
+	public function test_child_pages_and_databases_sit_where_they_were(): void {
+		$page       = (int) wp_insert_post(
+			array(
+				'post_type'   => 'post',
+				'post_title'  => 'Onboarding',
+				'post_status' => 'publish',
+			)
+		);
+		$collection = (int) wp_insert_post(
+			array(
+				'post_type'   => 'post',
+				'post_title'  => 'Reading list',
+				'post_status' => 'publish',
+			)
+		);
+		$converter  = new BlockConverter();
+
+		$markup = $converter->to_markup(
+			array(
+				array(
+					'id'         => 'page-1',
+					'type'       => 'child_page',
+					'child_page' => array(
+						'title'            => 'Onboarding',
+						'cortext_document' => $page,
+					),
+				),
+				array(
+					'id'             => 'db-1',
+					'type'           => 'child_database',
+					'child_database' => array(
+						'title'               => 'Reading list',
+						'cortext_collections' => array( $collection ),
+						'cortext_inline'      => true,
+					),
+				),
+				array(
+					'id'             => 'db-2',
+					'type'           => 'child_database',
+					'child_database' => array(
+						'title'               => 'Reading list',
+						'cortext_collections' => array( $collection ),
+						'cortext_inline'      => false,
+					),
+				),
+				array(
+					'id'             => 'db-3',
+					'type'           => 'child_database',
+					'child_database' => array( 'title' => 'Not shared' ),
+				),
+			)
+		);
+
+		$mention = static fn( int $id, string $title ): string => '<a class="cortext-mention" data-crtxt-mention="' . $id . '" href="' . esc_url( (string) get_permalink( $id ) ) . '">' . $title . '</a>';
+		$this->assertSame(
+			'<!-- wp:paragraph --><p>' . $mention( $page, 'Onboarding' ) . '</p><!-- /wp:paragraph -->'
+			. '<!-- wp:cortext/data-view {"collectionId":' . $collection . '} /-->'
+			. '<!-- wp:paragraph --><p>' . $mention( $collection, 'Reading list' ) . '</p><!-- /wp:paragraph -->'
+			. '<!-- wp:paragraph --><p>Not shared</p><!-- /wp:paragraph -->',
+			$markup
+		);
+		$this->assertSame( array( Report::UNSUPPORTED_BLOCK => array( 'child_database' => 1 ) ), $converter->skipped() );
+	}
+
+	public function test_people_mentions_keep_their_name_as_text(): void {
+		$markup = $this->convert(
+			array(
+				$this->block(
+					'paragraph',
+					array(
+						$this->text( 'Ask ' ),
+						array(
+							'type'       => 'mention',
+							'plain_text' => '@Ada Lovelace',
+							'mention'    => array(
+								'type' => 'user',
+								'user' => array( 'id' => 'u1' ),
+							),
+						),
+					)
+				),
+			)
+		);
+
+		$this->assertSame( '<!-- wp:paragraph --><p>Ask @Ada Lovelace</p><!-- /wp:paragraph -->', $markup );
+	}
+
 	public function test_mentions_of_untitled_documents_still_show(): void {
 		$document_id = (int) wp_insert_post(
 			array(
-				'post_type'   => 'post',
+				'post_type'    => 'post',
 				'post_title'   => '',
 				// WordPress won't create a post with no title and no content.
 				'post_content' => 'Body',

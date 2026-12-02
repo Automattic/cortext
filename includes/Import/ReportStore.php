@@ -31,7 +31,8 @@ final class ReportStore {
 	 *
 	 *     @type string $id            Import id.
 	 *     @type string $source        Where it came from, like `notion`.
-	 *     @type int    $collection_id Document the import created.
+	 *     @type string $kind          What was imported: `database` or `page`.
+	 *     @type int    $document_id   Collection or page the import created.
 	 *     @type string $status        `done` or `error`.
 	 *     @type string $message       Why it stopped, when it did.
 	 *     @type int    $processed     Documents imported.
