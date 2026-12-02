@@ -1040,7 +1040,6 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->hide( $first['document_id'], 'crtxt_archived' );
 
 		$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/import/start' );
-		$request->set_header( 'X-Notion-Key', 'secret' );
 		$request->set_param( 'data_source_id', self::DATA_SOURCE_ID );
 		$response = rest_do_request( $request );
 
@@ -1151,18 +1150,11 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 	public function test_importing_again_needs_rights_to_edit_the_collection(): void {
 		$this->import_all();
-		wp_set_current_user(
-			(int) wp_insert_user(
-				array(
-					'user_login' => uniqid( 'cortext_author_', false ),
-					'user_pass'  => 'password',
-					'role'       => 'author',
-				)
-			)
-		);
+		$author_id = $this->create_user( 'author' );
+		( new Connection( $author_id ) )->save( 'secret', 'Workspace' );
+		wp_set_current_user( $author_id );
 
 		$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/import/start' );
-		$request->set_header( 'X-Notion-Key', 'secret' );
 		$request->set_param( 'data_source_id', self::DATA_SOURCE_ID );
 		$response = rest_do_request( $request );
 
