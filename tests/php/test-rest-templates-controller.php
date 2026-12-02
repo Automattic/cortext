@@ -118,6 +118,10 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 			array( 'kind' => Templates::KIND_PAGE )
 		);
 		$this->assertSame( array( $template['id'] ), array_column( $list->get_data()['templates'], 'id' ) );
+		$this->assertArrayNotHasKey( 'content', $list->get_data()['templates'][0] );
+
+		$read = $this->request( 'GET', '/cortext/v1/templates/' . $template['id'] );
+		$this->assertStringContainsString( 'Agenda', $read->get_data()['template']['content'] );
 
 		$update = $this->request(
 			'POST',

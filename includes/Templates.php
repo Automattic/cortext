@@ -107,12 +107,14 @@ final class Templates {
 			$query_args['meta_query'] = $meta_query; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
 		}
 
+		// The list feeds menus and counts, which never show a template's
+		// body. Reading one template returns it.
 		$posts = get_posts( $query_args );
 		return array_values(
 			array_filter(
 				array_map(
 					fn( WP_Post $post ): ?array => current_user_can( 'edit_post', $post->ID )
-						? $this->format_template( $post )
+						? array_diff_key( $this->format_template( $post ), array( 'content' => true ) )
 						: null,
 					$posts
 				)
