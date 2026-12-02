@@ -117,6 +117,17 @@ export default function TemplatesManagerModal( {
 	const isRow = kind === TEMPLATE_KIND_ROW;
 	const { templates, isResolving } = useTemplates( { kind, collectionId } );
 	const [ error, setError ] = useState( null );
+	const create = async () => {
+		setError( null );
+		try {
+			await onCreate();
+		} catch ( caught ) {
+			setError(
+				caught?.message ??
+					__( "Couldn't create the template.", 'cortext' )
+			);
+		}
+	};
 	const [ view, setView ] = useState( () => ( {
 		type: 'table',
 		perPage: 50,
@@ -290,7 +301,7 @@ export default function TemplatesManagerModal( {
 						icon={ plus }
 						variant="secondary"
 						size="compact"
-						onClick={ onCreate }
+						onClick={ create }
 					>
 						{ __( 'New template', 'cortext' ) }
 					</Button>

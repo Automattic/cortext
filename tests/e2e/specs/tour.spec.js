@@ -14,6 +14,7 @@ const CONTEXTUAL = [
 	'properties',
 	'relation',
 	'peek',
+	'templates',
 	'add-trait',
 	'mentions',
 	'traits',

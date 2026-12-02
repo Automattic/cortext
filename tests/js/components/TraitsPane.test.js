@@ -10,10 +10,10 @@ jest.mock( '@wordpress/components', () => {
 	const ReactLib = require( 'react' );
 	return {
 		__esModule: true,
-		Button: ( { children, onClick, className } ) =>
+		Button: ( { children, onClick, className, label } ) =>
 			ReactLib.createElement(
 				'button',
-				{ type: 'button', className, onClick },
+				{ type: 'button', className, onClick, title: label },
 				children
 			),
 		Spinner: () =>
@@ -80,10 +80,34 @@ jest.mock( '../../../src/components/DocumentIcon', () => ( {
 	default: ( { icon } ) => <span data-testid="document-icon">{ icon }</span>,
 } ) );
 
+jest.mock( '../../../src/templates', () => ( {
+	__esModule: true,
+	TEMPLATE_KIND_ROW: 'row',
+	useTemplates: jest.fn(),
+} ) );
+
+jest.mock( '../../../src/hooks/useCollectionFields', () => ( {
+	__esModule: true,
+	default: jest.fn( () => ( { fields: [ { id: 'field-1' } ] } ) ),
+} ) );
+
+jest.mock( '../../../src/components/RowTemplatesManager', () => ( {
+	__esModule: true,
+	default: ( { collectionId, fields, onClose } ) => (
+		<div data-testid="row-templates">
+			{ collectionId } { fields.length }
+			<button type="button" onClick={ onClose }>
+				Close templates
+			</button>
+		</div>
+	),
+} ) );
+
 import apiFetch from '@wordpress/api-fetch';
 import { DataViews } from '@wordpress/dataviews/wp';
 import { useNavigate } from '@tanstack/react-router';
 
+import { useTemplates } from '../../../src/templates';
 import TraitsPane from '../../../src/components/TraitsPane';
 
 const navigate = jest.fn();
@@ -147,6 +171,13 @@ beforeEach( () => {
 	jest.clearAllMocks();
 	useNavigate.mockReturnValue( navigate );
 	apiFetch.mockResolvedValue( { traits: TRAITS } );
+	useTemplates.mockReturnValue( {
+		templates: [
+			{ id: 1, title: 'Profile', collection_id: 12 },
+			{ id: 2, title: 'Interview', collection_id: 12, is_default: true },
+			{ id: 3, title: 'Review', collection_id: 13 },
+		],
+	} );
 } );
 
 describe( 'TraitsPane', () => {
@@ -168,6 +199,49 @@ describe( 'TraitsPane', () => {
 		expect( screen.getByTestId( '12-documents' ) ).toHaveTextContent(
 			'123'
 		);
+	} );
+
+	it( 'counts the row templates of each trait’s collection', async () => {
+		await renderPane();
+
+		expect( screen.getByTestId( '12-templates' ) ).toHaveTextContent( '2' );
+		expect( screen.getByTestId( '13-templates' ) ).toHaveTextContent( '1' );
+		expect( screen.getByTestId( '14-templates' ) ).toHaveTextContent( '0' );
+		expect( useTemplates ).toHaveBeenLastCalledWith( {
+			kind: 'row',
+			enabled: true,
+		} );
+	} );
+
+	it( 'names the template New starts from', async () => {
+		await renderPane();
+
+		expect(
+			within( screen.getByTestId( '12-templates' ) ).getByRole( 'button' )
+		).toHaveAttribute( 'title', '%1$s. New starts from “%2$s”.' );
+	} );
+
+	it( 'does not load templates while hidden', async () => {
+		await renderPane( { isActive: false } );
+
+		expect( useTemplates ).toHaveBeenLastCalledWith( {
+			kind: 'row',
+			enabled: false,
+		} );
+	} );
+
+	it( 'opens a collection’s templates from its count', async () => {
+		await renderPane();
+
+		fireEvent.click(
+			within( screen.getByTestId( '13-templates' ) ).getByRole( 'button' )
+		);
+		expect( screen.getByTestId( 'row-templates' ) ).toHaveTextContent(
+			'13 1'
+		);
+
+		fireEvent.click( screen.getByText( 'Close templates' ) );
+		expect( screen.queryByTestId( 'row-templates' ) ).toBeNull();
 	} );
 
 	it( 'names a trait by its singular name, with the collection title beside it', async () => {
