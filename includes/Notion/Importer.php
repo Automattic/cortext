@@ -21,9 +21,11 @@
  * paths.
  *
  * Field mapping is intentionally conservative — relations, rollups,
- * people, files etc. are skipped at v1. Breadcrumbs on the collection
- * (data-source id) and on each field (Notion property id + original
- * Notion type) let a future pass enrich the schema without a re-import.
+ * people, files etc. are skipped at v1 and recorded in the import's
+ * `Report`, like rows and content that fail to save. Breadcrumbs on the
+ * collection (data-source id) and on each field (Notion property id +
+ * original Notion type) let a future pass enrich the schema without a
+ * re-import.
  *
  * @package Cortext
  */
@@ -35,6 +37,7 @@ namespace Cortext\Notion;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Import\Report;
 use Cortext\PostType\Document;
 use Cortext\PostType\Field;
 use WP_Error;
@@ -114,10 +117,12 @@ final class Importer {
 	 * collection by attaching the field schema (which seeds the mirror trait
 	 * term and the locked data-view body).
 	 *
-	 * @param array $data_source The full `/data_sources/{id}` payload.
-	 * @return int|WP_Error      Collection document ID or error.
+	 * @param array  $data_source The full `/data_sources/{id}` payload.
+	 * @param Report $report      Collects the properties that can't come
+	 *                            across.
+	 * @return int|WP_Error       Collection document ID or error.
 	 */
-	public function create_collection( array $data_source ) {
+	public function create_collection( array $data_source, Report $report ) {
 		$title     = $this->data_source_title( $data_source );
 		$documents = new Documents();
 
@@ -151,6 +156,14 @@ final class Importer {
 			}
 			if ( $field_id > 0 ) {
 				$field_ids[] = $field_id;
+			} elseif ( 'title' !== ( $prop['type'] ?? '' ) ) {
+				$report->add(
+					Report::UNSUPPORTED_PROPERTY,
+					(string) ( $prop['type'] ?? '' ),
+					(int) $collection_id,
+					1,
+					(string) $name
+				);
 			}
 		}
 
@@ -189,11 +202,12 @@ final class Importer {
 	/**
 	 * Insert a batch of Notion rows into a Cortext collection.
 	 *
-	 * @param int   $collection_id Cortext collection document ID.
-	 * @param array $raw_rows      Notion `/query` results (page objects).
-	 * @return int[]               IDs of the rows inserted.
+	 * @param int    $collection_id Cortext collection document ID.
+	 * @param array  $raw_rows      Notion `/query` results (page objects).
+	 * @param Report $report        Collects the rows that fail to save.
+	 * @return int[]                IDs of the rows inserted.
 	 */
-	public function import_rows( int $collection_id, array $raw_rows ): array {
+	public function import_rows( int $collection_id, array $raw_rows, Report $report ): array {
 		if ( ! Document::is_collection( $collection_id ) ) {
 			return array();
 		}
@@ -247,6 +261,13 @@ final class Importer {
 			);
 
 			if ( $row_id instanceof WP_Error || $row_id < 1 ) {
+				$report->add(
+					Report::SAVE_FAILED,
+					'document',
+					$collection_id,
+					1,
+					'' === $title ? __( '(untitled)', 'cortext' ) : $title
+				);
 				continue;
 			}
 
@@ -269,17 +290,17 @@ final class Importer {
 	 * Writes a row's Notion content as its body, after the blocks the row
 	 * already has (the locked title and properties).
 	 *
-	 * @param int   $row_id Row document ID.
-	 * @param array $blocks The page's Notion blocks, each with its fetched
-	 *                      `children`.
-	 * @return array<string,int>|WP_Error Blocks that didn't map, keyed by
-	 *                                    Notion type, or the save error.
+	 * @param int    $row_id Row document ID.
+	 * @param array  $blocks The page's Notion blocks, each with its fetched
+	 *                       `children`.
+	 * @param Report $report Collects what didn't come across.
 	 */
-	public function import_content( int $row_id, array $blocks ) {
+	public function import_content( int $row_id, array $blocks, Report $report ): void {
 		$converter = new BlockConverter( array( $this, 'find_imported_document' ) );
 		$markup    = $converter->to_markup( $blocks );
 		if ( '' === $markup ) {
-			return $converter->skipped();
+			$report->add_counts( $row_id, $converter->skipped() );
+			return;
 		}
 
 		$saved = ( new Documents() )->save(
@@ -290,10 +311,11 @@ final class Importer {
 			)
 		);
 		if ( $saved instanceof WP_Error ) {
-			return $saved;
+			$report->add( Report::SAVE_FAILED, 'content', $row_id );
+			return;
 		}
 
-		return $converter->skipped();
+		$report->add_counts( $row_id, $converter->skipped() );
 	}
 
 	/**

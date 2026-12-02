@@ -9,6 +9,8 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Import\Report;
+use Cortext\Import\ReportStore;
 use Cortext\Notion\Importer;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
@@ -85,6 +87,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->rate_limit_next_children = false;
 		$this->not_found                = '';
 		$this->requests                 = array();
+		delete_option( ReportStore::OPTION );
 		add_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10, 3 );
 
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
@@ -140,6 +143,83 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( 'error', $again['status'] );
 		$this->assertFalse( $again['has_more'] );
 		$this->assertSame( $rows_before, $this->imported_row_ids() );
+
+		$reports = ReportStore::all();
+		$this->assertCount( 1, $reports, 'A stopped import is reported once.' );
+		$this->assertSame( 'error', $reports[0]['status'] );
+		$this->assertSame( $expected_message, $reports[0]['message'] );
+		$this->assertSame( 2, $reports[0]['processed'] );
+	}
+
+	public function test_a_finished_import_is_kept_in_recent_imports_without_finish(): void {
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+		$this->tick( $started['job_id'] );
+		$this->assertSame( array(), ReportStore::all(), 'A running import isn\'t reported yet.' );
+
+		$done = $this->tick( $started['job_id'] );
+		$this->tick( $started['job_id'] );
+
+		$reports = ReportStore::all();
+		$this->assertCount( 1, $reports );
+		$this->assertSame( $started['job_id'], $reports[0]['id'] );
+		$this->assertSame( 'notion', $reports[0]['source'] );
+		$this->assertSame( $started['collection_id'], $reports[0]['collection_id'] );
+		$this->assertSame( 'done', $reports[0]['status'] );
+		$this->assertSame( 2, $reports[0]['processed'] );
+		$this->assertSame( (array) $done['skipped'], $reports[0]['skipped'] );
+
+		$request = new WP_REST_Request( 'POST', "/cortext/v1/notion/import/{$started['job_id']}/finish" );
+		$request->set_header( 'X-Notion-Key', 'secret' );
+		$request->set_param( 'job_id', $started['job_id'] );
+		rest_do_request( $request );
+		$this->assertCount( 1, ReportStore::all(), 'Finishing the job keeps its report.' );
+	}
+
+	public function test_a_row_that_fails_to_save_is_reported_on_the_collection(): void {
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+		$fail_row          = static fn( bool $empty, array $postarr ): bool => $empty || 'Row 1.2' === ( $postarr['post_title'] ?? '' );
+		add_filter( 'wp_insert_post_empty_content', $fail_row, 10, 2 );
+
+		$ticked = $this->tick( $started['job_id'] );
+		remove_filter( 'wp_insert_post_empty_content', $fail_row, 10 );
+
+		$this->assertSame( 1, $ticked['processed'] );
+		$this->assertSame(
+			array(
+				'count'     => 1,
+				'kinds'     => array( 'document' => 1 ),
+				'documents' => array(
+					$started['collection_id'] => array(
+						'kinds'  => array( 'document' => 1 ),
+						'labels' => array( 'Row 1.2' ),
+					),
+				),
+			),
+			( (array) $ticked['skipped'] )[ Report::SAVE_FAILED ]
+		);
+	}
+
+	public function test_content_that_fails_to_save_is_reported_on_its_document(): void {
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+		$this->tick( $started['job_id'] );
+		add_filter( 'wp_insert_post_empty_content', '__return_true' );
+
+		$done = $this->tick( $started['job_id'] );
+		remove_filter( 'wp_insert_post_empty_content', '__return_true' );
+
+		$this->assertSame( 'done', $done['status'] );
+		$this->assertSame(
+			array( 'content' => 2 ),
+			( (array) $done['skipped'] )[ Report::SAVE_FAILED ]['kinds']
+		);
+		$this->assertSame(
+			$this->imported_row_ids(),
+			array_keys( ( (array) $done['skipped'] )[ Report::SAVE_FAILED ]['documents'] )
+		);
+		$this->assertArrayNotHasKey( Report::UNSUPPORTED_BLOCK, (array) $done['skipped'], 'Content that wasn\'t saved has nothing else to report.' );
 	}
 
 	public function test_content_phase_writes_each_rows_page_content(): void {
@@ -156,10 +236,29 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( 'done', $done['status'] );
 		$this->assertFalse( $done['has_more'] );
 		$this->assertSame( 2, $done['content_done'] );
+		$row = $this->row_id( self::row_page_id( 1, 1 ) );
 		$this->assertSame(
 			array(
-				'synced_block' => 1,
-				'child_page'   => 1,
+				Report::UNSUPPORTED_PROPERTY => array(
+					'count'     => 1,
+					'kinds'     => array( 'relation' => 1 ),
+					'documents' => array(
+						$started['collection_id'] => array(
+							'kinds'  => array( 'relation' => 1 ),
+							'labels' => array( 'Projects' ),
+						),
+					),
+				),
+				Report::UNREADABLE           => array(
+					'count'     => 1,
+					'kinds'     => array( 'synced_block' => 1 ),
+					'documents' => array( $row => array( 'kinds' => array( 'synced_block' => 1 ) ) ),
+				),
+				Report::UNSUPPORTED_BLOCK    => array(
+					'count'     => 1,
+					'kinds'     => array( 'child_page' => 1 ),
+					'documents' => array( $row => array( 'kinds' => array( 'child_page' => 1 ) ) ),
+				),
 			),
 			(array) $done['skipped']
 		);
@@ -219,7 +318,14 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->assertSame( 'done', $done['status'] );
 		$this->assertSame( 2, $done['content_done'] );
-		$this->assertSame( array( 'page' => 1 ), (array) $done['skipped'] );
+		$this->assertSame(
+			array( 'page' => 1 ),
+			( (array) $done['skipped'] )[ Report::UNREADABLE ]['kinds']
+		);
+		$this->assertSame(
+			array( $this->row_id( self::row_page_id( 1, 1 ) ) ),
+			array_keys( ( (array) $done['skipped'] )[ Report::UNREADABLE ]['documents'] )
+		);
 		$this->assertSame( '', $this->row_content( self::row_page_id( 1, 1 ) ) );
 	}
 
@@ -347,10 +453,15 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 					'id'         => self::DATA_SOURCE_ID,
 					'title'      => array( array( 'plain_text' => 'Tasks' ) ),
 					'properties' => array(
-						'Name' => array(
+						'Name'     => array(
 							'id'    => 'title',
 							'type'  => 'title',
 							'title' => array(),
+						),
+						'Projects' => array(
+							'id'       => 'rel',
+							'type'     => 'relation',
+							'relation' => array(),
 						),
 					),
 				)

@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Import\Report;
 use Cortext\Notion\BlockConverter;
 use WorDBless\BaseTestCase;
 
@@ -245,9 +246,11 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 		);
 		$this->assertSame(
 			array(
-				'callout'    => 1,
-				'child_page' => 1,
-				'breadcrumb' => 2,
+				Report::UNSUPPORTED_BLOCK => array(
+					'callout'    => 1,
+					'child_page' => 1,
+					'breadcrumb' => 2,
+				),
 			),
 			$converter->skipped()
 		);
@@ -461,7 +464,16 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 			. '<!-- wp:paragraph --><p>' . $mention . '</p><!-- /wp:paragraph -->',
 			$markup
 		);
-		$this->assertSame( array( 'mention' => 2 ), $converter->skipped() );
+		$this->assertSame(
+			array(
+				Report::LINK_NOT_IMPORTED => array(
+					'mention'      => 1,
+					'link'         => 1,
+					'link_to_page' => 1,
+				),
+			),
+			$converter->skipped()
+		);
 	}
 
 	public function test_mentions_of_untitled_documents_still_show(): void {

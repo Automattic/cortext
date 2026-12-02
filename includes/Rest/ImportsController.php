@@ -1,0 +1,117 @@
+<?php
+/**
+ * REST endpoint for the site's recent imports.
+ *
+ * GET /cortext/v1/imports returns the imports `ReportStore` keeps, newest
+ * first, with the documents each one names resolved into links. A document
+ * the user can't open (in Trash, archived, or not theirs to edit) isn't
+ * listed; its losses still count toward the reason's total.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\Rest;
+
+defined( 'ABSPATH' ) || exit;
+
+use Cortext\Documents;
+use Cortext\Import\ReportStore;
+use WP_REST_Response;
+
+final class ImportsController {
+
+	private const NAMESPACE = 'cortext/v1';
+
+	private Documents $documents;
+
+	public function __construct( ?Documents $documents = null ) {
+		$this->documents = $documents ?? new Documents();
+	}
+
+	public function register(): void {
+		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
+	}
+
+	public function register_routes(): void {
+		register_rest_route(
+			self::NAMESPACE,
+			'/imports',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( $this, 'get_imports' ),
+				'permission_callback' => array( $this, 'can_read' ),
+			)
+		);
+	}
+
+	/**
+	 * Same capability as running an import.
+	 */
+	public function can_read(): bool {
+		return current_user_can( 'edit_posts' );
+	}
+
+	public function get_imports(): WP_REST_Response {
+		$imports = array();
+		foreach ( ReportStore::all() as $import ) {
+			$imports[] = $this->format_import( $import );
+		}
+
+		return new WP_REST_Response( array( 'imports' => $imports ), 200 );
+	}
+
+	/**
+	 * One saved import in the shape the Import screen renders.
+	 *
+	 * @param array $import Import saved by `ReportStore::add()`.
+	 * @return array<string,mixed>
+	 */
+	private function format_import( array $import ): array {
+		$collection = $this->target( (int) ( $import['collection_id'] ?? 0 ) );
+
+		$skipped = array();
+		foreach ( (array) ( $import['skipped'] ?? array() ) as $reason => $entry ) {
+			$documents = array();
+			foreach ( (array) ( $entry['documents'] ?? array() ) as $id => $document ) {
+				$target = $this->target( (int) $id );
+				if ( null === $target ) {
+					continue;
+				}
+				$target['kinds']  = (object) ( $document['kinds'] ?? array() );
+				$target['labels'] = array_values( (array) ( $document['labels'] ?? array() ) );
+				$documents[]      = $target;
+			}
+
+			$skipped[] = array(
+				'reason'    => (string) $reason,
+				'count'     => (int) ( $entry['count'] ?? 0 ),
+				'kinds'     => (object) ( $entry['kinds'] ?? array() ),
+				'documents' => $documents,
+			);
+		}
+
+		return array(
+			'id'          => (string) ( $import['id'] ?? '' ),
+			'source'      => (string) ( $import['source'] ?? '' ),
+			'collection'  => $collection,
+			'status'      => (string) ( $import['status'] ?? '' ),
+			'message'     => $import['message'] ?? null,
+			'processed'   => (int) ( $import['processed'] ?? 0 ),
+			'finished_at' => (string) ( $import['finished_at'] ?? '' ),
+			'skipped'     => $skipped,
+		);
+	}
+
+	/**
+	 * Link data for a document the current user can open, or null.
+	 *
+	 * @param int $id Document id.
+	 * @return array<string,mixed>|null
+	 */
+	private function target( int $id ): ?array {
+		$target = $this->documents->format_target( $id );
+		return is_wp_error( $target ) ? null : $target;
+	}
+}

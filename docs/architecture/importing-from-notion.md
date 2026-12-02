@@ -8,9 +8,9 @@ The client stores the Notion token in `localStorage`, but all request to the Not
 
 The REST controller, `Cortext\Rest\NotionController`, can be divided in two tasks:
 
-- Discovering available databases in Notion (`/notion/collections`), which consists of querying the Notion API repeatedly for `data_source` objects.
+-   Discovering available databases in Notion (`/notion/collections`), which consists of querying the Notion API repeatedly for `data_source` objects.
 
-- Importing a database by [fetching pages of a database](https://developers.notion.com/reference/query-a-data-source) in batches, creating Cortext rows with each new fetched batch. This is achieved using three endpoints (`notion/import/start`, `notion/import/tick`, `notion/import/finish`), explained below.
+-   Importing a database by [fetching pages of a database](https://developers.notion.com/reference/query-a-data-source) in batches, creating Cortext rows with each new fetched batch. This is achieved using three endpoints (`notion/import/start`, `notion/import/tick`, `notion/import/finish`), explained below.
 
 ### Batching architecture
 
@@ -31,9 +31,25 @@ A job runs in two phases, reported as `phase` in every tick response:
 
 A row's content is its Notion block tree. The server fetches it with [Retrieve block children](https://developers.notion.com/reference/get-block-children) (100 blocks per request) and fetches again for every block that has children of its own, except child pages and databases, which are separate documents. A long page can take many requests, and the API allows about 3 per second, so a content tick keeps fetching only for a few seconds (`cortext_notion_content_tick_seconds`, 8 by default) and then returns. The queue and the fetches still pending for the current page live in a second option, `cortext_notion_import_{$uuid}_content`, saved after every row and at the end of every tick, including one that fails. A tick that runs out of time, or that Notion rate-limits, therefore picks up exactly where it stopped. `content_done` counts rows whose content is in.
 
-The client retries a tick that fails with a server error or without an answer, waiting 2, 4, 8, 16 and 32 seconds, and gives up after five failures in a row; rate limits wait for Notion's `Retry-After` as before. A page or block Notion answers with a 403 or 404, for example a row deleted in Notion after the rows came in, is counted as skipped and the import carries on. Writing a row's content saves its first revision, so the content as imported can always be restored. Only one tick of a job runs at a time: a tick that arrives while another holds the job's lock gets a 429 and tries again shortly, and each row's progress is saved as soon as it's written, so a retry never writes a row twice.
+The client retries a tick that fails with a server error or without an answer, waiting 2, 4, 8, 16 and 32 seconds, and gives up after five failures in a row; rate limits wait for Notion's `Retry-After` as before. A page or block Notion answers with a 403 or 404, for example a row deleted in Notion after the rows came in, is recorded as skipped and the import carries on. Writing a row's content saves its first revision, so the content as imported can always be restored. Only one tick of a job runs at a time: a tick that arrives while another holds the job's lock gets a 429 and tries again shortly, and each row's progress is saved as soon as it's written, so a retry never writes a row twice.
 
-When a page's tree is complete, `Cortext\Notion\BlockConverter` turns it into block markup, and the importer appends that markup after the row's header blocks. The markup has to match what each block's `save()` produces, or the editor shows the block as invalid. Rich text is serialized with the same format nesting the editor uses for that reason. Mentions of other Notion pages, links to them and "link to page" blocks point at the documents those pages were imported as, found by the Notion id the importer stores on every row and collection. A copy of a synced block has no children of its own, so the server fetches the original's content and places it under the copy; if the integration can't see the original, the copy is counted as skipped and the rest of the page still comes across. Blocks with no Cortext counterpart keep their text as a paragraph when they have any, and are counted by Notion type in the job's `skipped` map, which the Import screen shows when the import finishes.
+When a page's tree is complete, `Cortext\Notion\BlockConverter` turns it into block markup, and the importer appends that markup after the row's header blocks. The markup has to match what each block's `save()` produces, or the editor shows the block as invalid. Rich text is serialized with the same format nesting the editor uses for that reason. Mentions of other Notion pages, links to them and "link to page" blocks point at the documents those pages were imported as, found by the Notion id the importer stores on every row and collection. A copy of a synced block has no children of its own, so the server fetches the original's content and places it under the copy; if the integration can't see the original, the copy is counted as skipped and the rest of the page still comes across. Blocks with no Cortext counterpart keep their text as a paragraph when they have any, and are counted as skipped.
+
+### What an import skipped
+
+Everything that doesn't come across goes into the job's `skipped` report, a `Cortext\Import\Report`. It groups losses by reason, then by kind (the Notion block or property type), and lists the documents where each happened, so they can be fixed by hand:
+
+| Reason                 | What                                                                                                          | Document listed            |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `unsupported_block`    | a block with no Cortext counterpart                                                                           | the document it was in     |
+| `unreadable`           | a page or block Notion answered with a 403 or 404                                                             | the document it was in     |
+| `link_not_imported`    | a mention, link or "link to page" pointing at a page that wasn't imported; it stays a link to Notion          | the document it was in     |
+| `unsupported_property` | a property type Cortext doesn't have yet, like relations and rollups; the property name is kept as a label    | the collection             |
+| `save_failed`          | a row (kind `document`, its title kept as a label) or a row's content (kind `content`) that couldn't be saved | the collection, or the row |
+
+Counts stay exact; each reason lists up to 50 documents. The report has no Notion-specific fields, so other sources and later Notion work add a reason and its wording in `src/components/importReport.js` rather than a new format.
+
+The first time a job is saved stopped, done or with an error, it's added to `Cortext\Import\ReportStore`, an option (`cortext_import_reports`) that keeps the site's last 10 imports. It doesn't wait for `finish`, which deletes the job and which the client may never send. `GET /cortext/v1/imports` returns them with every document resolved into a link for the current user; documents in Trash, archived or not theirs to edit are left out of the list but still counted. The Import screen shows them under Recent imports, so the report is there after closing the pane or reloading.
 
 ## Notes on importing content from Notion
 
@@ -45,9 +61,9 @@ Tip: appending `.md` to any of the Notion reference URLs below returns a plain-t
 
 ### Data sources and databases
 
-- https://developers.notion.com/reference/retrieve-a-data-source
-- https://developers.notion.com/reference/query-a-data-source
-- https://developers.notion.com/reference/retrieve-database
+-   https://developers.notion.com/reference/retrieve-a-data-source
+-   https://developers.notion.com/reference/query-a-data-source
+-   https://developers.notion.com/reference/retrieve-database
 
 Note: Notion's endpoint "supports paginating through up to 10,000 results per query. If a data source contains more matching entries than this limit, pagination will stop at the 10,000th result." ([source](https://developers.notion.com/reference/query-a-data-source#pagination-limit))
 
@@ -79,7 +95,7 @@ dataSourceObjectResponse = {
 
 Effectively, a collection's schema. Read the full reference for type-specific objects (e.g. `relation`, `multi_select`, etc.).
 
-- https://developers.notion.com/reference/property-object#data-source-properties
+-   https://developers.notion.com/reference/property-object#data-source-properties
 
 #### A note on property IDs
 

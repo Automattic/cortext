@@ -25,6 +25,8 @@ namespace Cortext\Notion;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Import\Report;
+
 final class BlockConverter {
 
 	/**
@@ -40,9 +42,10 @@ final class BlockConverter {
 	);
 
 	/**
-	 * Count of blocks that didn't map, keyed by Notion block type.
+	 * What didn't come across, counted by `Report` reason, then Notion
+	 * block type.
 	 *
-	 * @var array<string,int>
+	 * @var array<string,array<string,int>>
 	 */
 	private array $skipped = array();
 
@@ -76,10 +79,10 @@ final class BlockConverter {
 	}
 
 	/**
-	 * Blocks that didn't map since this converter was created, keyed by
-	 * Notion block type.
+	 * What didn't come across since this converter was created, counted by
+	 * `Report` reason, then Notion block type.
 	 *
-	 * @return array<string,int>
+	 * @return array<string,array<string,int>>
 	 */
 	public function skipped(): array {
 		return $this->skipped;
@@ -246,7 +249,7 @@ final class BlockConverter {
 				$target = (string) ( $data[ (string) ( $data['type'] ?? '' ) ] ?? '' );
 				$anchor = $this->mention_anchor( $target );
 				if ( null === $anchor ) {
-					$this->count_skipped( 'mention' );
+					$this->count_skipped( Report::LINK_NOT_IMPORTED, 'link_to_page' );
 					return array();
 				}
 				return array( $this->paragraph( $anchor ) );
@@ -269,7 +272,7 @@ final class BlockConverter {
 	 * @return array[]
 	 */
 	private function unmapped( string $type, array $data, array $children ): array {
-		$this->count_skipped( '' === $type ? 'unsupported' : $type );
+		$this->count_skipped( Report::UNSUPPORTED_BLOCK, '' === $type ? 'unsupported' : $type );
 
 		$text = $this->rich_text_html( (array) ( $data['rich_text'] ?? array() ) );
 		if ( '' === $text && isset( $data['title'] ) && is_string( $data['title'] ) ) {
@@ -626,8 +629,8 @@ final class BlockConverter {
 		return self::normalize_id( $matches[1] );
 	}
 
-	private function count_skipped( string $key ): void {
-		$this->skipped[ $key ] = ( $this->skipped[ $key ] ?? 0 ) + 1;
+	private function count_skipped( string $reason, string $kind ): void {
+		$this->skipped[ $reason ][ $kind ] = ( $this->skipped[ $reason ][ $kind ] ?? 0 ) + 1;
 	}
 
 	/**
@@ -778,7 +781,7 @@ final class BlockConverter {
 
 		$anchor = $this->mention_anchor( (string) ( $mention[ $type ]['id'] ?? '' ) );
 		if ( null === $anchor ) {
-			$this->count_skipped( 'mention' );
+			$this->count_skipped( Report::LINK_NOT_IMPORTED, 'mention' );
 		}
 		return $anchor;
 	}
@@ -795,13 +798,19 @@ final class BlockConverter {
 		$href = (string) ( $fragment['href'] ?? '' );
 		if ( '' !== $href ) {
 			// Links to imported Notion pages point at their documents;
-			// links to other Notion pages need Notion's full address.
+			// links to other Notion pages need Notion's full address and
+			// are counted, unless they're mentions, counted already.
 			$page_id     = self::linked_page_id( $href );
 			$document_id = null === $page_id ? 0 : $this->find( $page_id );
 			if ( $document_id > 0 ) {
 				$href = (string) get_permalink( $document_id );
-			} elseif ( str_starts_with( $href, '/' ) ) {
-				$href = 'https://www.notion.so' . $href;
+			} else {
+				if ( null !== $page_id && 'mention' !== ( $fragment['type'] ?? '' ) ) {
+					$this->count_skipped( Report::LINK_NOT_IMPORTED, 'link' );
+				}
+				if ( str_starts_with( $href, '/' ) ) {
+					$href = 'https://www.notion.so' . $href;
+				}
 			}
 			$url = esc_url( $href );
 			if ( '' !== $url ) {

@@ -20,6 +20,9 @@
  *       content for a few seconds and writes each row's body as it
  *       completes. Client loops until `has_more: false`.
  *
+ * When a job stops, done or not, what it couldn't bring across is saved
+ * in `ReportStore` for the Import screen's recent imports.
+ *
  * No background queue: the client orchestrates the tick loop and shows
  * progress. If the tab closes mid-import the partial collection stays
  * in Cortext; re-running Import always produces a new copy (per v1
@@ -35,6 +38,8 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Import\Report;
+use Cortext\Import\ReportStore;
 use Cortext\Notion\Client;
 use Cortext\Notion\Importer;
 use WP_Error;
@@ -221,7 +226,8 @@ final class NotionController {
 		}
 
 		$importer      = new Importer();
-		$collection_id = $importer->create_collection( $schema );
+		$report        = new Report();
+		$collection_id = $importer->create_collection( $schema, $report );
 		if ( is_wp_error( $collection_id ) ) {
 			return new WP_Error(
 				'cortext_notion_import_collection_failed',
@@ -241,7 +247,7 @@ final class NotionController {
 				'processed'       => 0,
 				'phase'           => 'rows',
 				'content_done'    => 0,
-				'skipped'         => array(),
+				'skipped'         => $report->to_array(),
 				'status'          => 'running',
 				'message'         => null,
 				'started_at'      => time(),
@@ -351,8 +357,10 @@ final class NotionController {
 			return $this->job_response( $job_id, $job );
 		}
 
-		$importer = new Importer();
-		$row_ids  = $importer->import_rows( (int) $job['collection_id'], $results );
+		$importer       = new Importer();
+		$report         = new Report( $job['skipped'] );
+		$row_ids        = $importer->import_rows( (int) $job['collection_id'], $results, $report );
+		$job['skipped'] = $report->to_array();
 
 		$state          = $this->load_content_state( $job_id );
 		$state['queue'] = array_merge( $state['queue'], $row_ids );
@@ -403,6 +411,7 @@ final class NotionController {
 		$deadline  = microtime( true ) + (float) apply_filters( 'cortext_notion_content_tick_seconds', self::CONTENT_TICK_SECONDS );
 		$requested = false;
 		$importer  = new Importer();
+		$report    = new Report( $job['skipped'] );
 
 		while ( true ) {
 			if ( null === $state['page'] ) {
@@ -422,15 +431,12 @@ final class NotionController {
 			}
 
 			if ( array() === $state['page']['pending'] ) {
-				$skipped = $importer->import_content(
+				$importer->import_content(
 					(int) $state['page']['row_id'],
-					$this->block_tree( $state['page'], (string) $state['page']['root'] )
+					$this->block_tree( $state['page'], (string) $state['page']['root'] ),
+					$report
 				);
-				if ( is_array( $skipped ) ) {
-					foreach ( $skipped as $type => $count ) {
-						$job['skipped'][ $type ] = ( $job['skipped'][ $type ] ?? 0 ) + $count;
-					}
-				}
+				$job['skipped'] = $report->to_array();
 				array_shift( $state['queue'] );
 				$state['page'] = null;
 				++$job['content_done'];
@@ -455,12 +461,16 @@ final class NotionController {
 				if ( $this->is_unreachable( $response ) ) {
 					// Gone from Notion or no longer shared, like a row
 					// deleted after the rows came in or the original of a
-					// synced block on a page that isn't shared. Count it
+					// synced block on a page that isn't shared. Record it
 					// and carry on with the rest.
-					$type                    = $parent_id === $state['page']['root']
-						? 'page'
-						: (string) ( $state['page']['blocks'][ $parent_id ]['type'] ?? 'unsupported' );
-					$job['skipped'][ $type ] = ( $job['skipped'][ $type ] ?? 0 ) + 1;
+					$report->add(
+						Report::UNREADABLE,
+						$parent_id === $state['page']['root']
+							? 'page'
+							: (string) ( $state['page']['blocks'][ $parent_id ]['type'] ?? 'unsupported' ),
+						(int) $state['page']['row_id']
+					);
+					$job['skipped'] = $report->to_array();
 					continue;
 				}
 				// Put the request back so the retried tick repeats it.
@@ -678,7 +688,29 @@ final class NotionController {
 		return $value;
 	}
 
+	/**
+	 * Saves the job, and the first time it's saved stopped, adds it to the
+	 * recent imports. The job's own option goes away on `/finish`, which the
+	 * client may never send, so the report can't wait for it.
+	 *
+	 * @param string $job_id Job identifier.
+	 * @param array  $job    Job state.
+	 */
 	private function save_job( string $job_id, array $job ): void {
+		if ( 'running' !== $job['status'] && empty( $job['reported'] ) ) {
+			ReportStore::add(
+				array(
+					'id'            => $job_id,
+					'source'        => 'notion',
+					'collection_id' => (int) $job['collection_id'],
+					'status'        => (string) $job['status'],
+					'message'       => $job['message'] ?? null,
+					'processed'     => (int) $job['processed'],
+					'skipped'       => $job['skipped'],
+				)
+			);
+			$job['reported'] = true;
+		}
 		update_option( self::JOB_OPTION_PREFIX . $job_id, $job, false );
 	}
 
