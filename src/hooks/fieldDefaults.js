@@ -1,6 +1,7 @@
 export const DEFAULT_SUPPORTED_TYPES = new Set( [
 	'text',
 	'url',
+	'phone',
 	'email',
 	'number',
 	'date',
@@ -98,7 +99,8 @@ export function parseDefaultConfig( raw, type, elements ) {
 	switch ( type ) {
 		case 'text':
 		case 'url':
-		case 'email': {
+		case 'email':
+		case 'phone': {
 			const value = normalizeString( config.value );
 			return value ? { mode: 'value', value } : null;
 		}

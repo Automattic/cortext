@@ -502,7 +502,7 @@ final class Importer {
 			case 'email':
 				return 'email';
 			case 'phone_number':
-				return 'text';
+				return 'phone';
 			case 'formula':
 			case 'people':
 				return 'text';

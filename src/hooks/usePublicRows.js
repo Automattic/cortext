@@ -8,6 +8,7 @@ const SYSTEM_SORT_FIELDS = new Set( [ 'title', 'created_at', 'modified_at' ] );
 const SORTABLE_FIELD_TYPES = new Set( [
 	'text',
 	'email',
+	'phone',
 	'url',
 	'number',
 	'date',

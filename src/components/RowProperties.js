@@ -269,7 +269,7 @@ function saveErrorMessage( error ) {
 
 function shouldDebouncePropertySave( field ) {
 	const type = fieldType( field );
-	return [ 'text', 'email', 'url', 'number' ].includes( type );
+	return [ 'text', 'email', 'phone', 'url', 'number' ].includes( type );
 }
 
 function savedMetaValue( updated, fieldId, fallback ) {
@@ -685,6 +685,8 @@ function PropertyControl( {
 		textInputMode = 'email';
 	} else if ( type === 'url' ) {
 		textInputMode = 'url';
+	} else if ( type === 'phone' ) {
+		textInputMode = 'tel';
 	}
 
 	return (

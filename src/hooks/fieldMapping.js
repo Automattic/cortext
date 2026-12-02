@@ -42,6 +42,7 @@ export const EDITABLE_TYPES = new Set( [
 	'text',
 	'number',
 	'email',
+	'phone',
 	'url',
 	'select',
 	'multiselect',
@@ -51,7 +52,7 @@ export const EDITABLE_TYPES = new Set( [
 	'relation',
 ] );
 
-const SEARCHABLE_TYPES = new Set( [ 'text', 'email', 'url' ] );
+const SEARCHABLE_TYPES = new Set( [ 'text', 'email', 'phone', 'url' ] );
 const DATAVIEWS_TEXT_FILTER_OPERATORS = [
 	'is',
 	'isNot',
@@ -260,6 +261,7 @@ export function dataViewsFilterByForType( type, operators ) {
 	switch ( type ) {
 		case 'text':
 		case 'email':
+		case 'phone':
 		case 'url':
 			supported = supportedDataViewsOperators(
 				operators,
@@ -541,6 +543,8 @@ export function mapField( field ) {
 			};
 		case 'email':
 			return { ...base, type: 'email' };
+		case 'phone':
+			return { ...base, type: 'telephone' };
 		case 'url':
 			return { ...base, type: 'url', Edit: 'text' };
 		case 'select':

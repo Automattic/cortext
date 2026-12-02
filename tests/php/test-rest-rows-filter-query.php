@@ -44,6 +44,7 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		$field_ids     = array(
 			'text'        => $this->create_collection_field( $collection_id, 'Text', 'text' ),
 			'email'       => $this->create_collection_field( $collection_id, 'Email', 'email' ),
+			'phone'       => $this->create_collection_field( $collection_id, 'Phone', 'phone' ),
 			'url'         => $this->create_collection_field( $collection_id, 'URL', 'url' ),
 			'number'      => $this->create_collection_field( $collection_id, 'Number', 'number' ),
 			'date'        => $this->create_collection_field( $collection_id, 'Date', 'date' ),

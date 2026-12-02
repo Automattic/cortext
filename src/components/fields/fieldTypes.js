@@ -10,6 +10,7 @@ import {
 	globe,
 	key,
 	link,
+	mobile,
 	pencil,
 	postAuthor,
 	tag,
@@ -86,6 +87,7 @@ export const FIELD_TYPES = [
 	{ value: 'formula', label: __( 'Formula', 'cortext' ), icon: code },
 	{ value: 'url', label: __( 'URL', 'cortext' ), icon: globe },
 	{ value: 'email', label: __( 'Email', 'cortext' ), icon: atSymbol },
+	{ value: 'phone', label: __( 'Phone', 'cortext' ), icon: mobile },
 	{ value: 'unique_id', label: __( 'ID', 'cortext' ), icon: key },
 ];
 

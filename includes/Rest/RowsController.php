@@ -67,6 +67,7 @@ final class RowsController {
 		'title',
 		'text',
 		'email',
+		'phone',
 		'url',
 		'select',
 		'number',

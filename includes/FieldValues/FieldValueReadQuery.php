@@ -398,7 +398,7 @@ final class FieldValueReadQuery {
 		}
 
 		$predicate = match ( $type ) {
-			'text', 'email', 'url' => $this->text_filter_predicate( $operator, $value ),
+			'text', 'email', 'phone', 'url' => $this->text_filter_predicate( $operator, $value ),
 			'number' => $this->number_filter_predicate( $operator, $value ),
 			'date', 'datetime' => $this->date_filter_predicate( $type, $operator, $value ),
 			'select' => $this->select_filter_predicate( $operator, $value ),

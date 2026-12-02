@@ -26,7 +26,7 @@ final class FieldTypeConverter {
 
 	private const UNSUPPORTED = array( 'relation', 'rollup', 'formula', UniqueIdField::TYPE );
 
-	private const TEXT_LIKE_SOURCES = array( 'text', 'number', 'email', 'url' );
+	private const TEXT_LIKE_SOURCES = array( 'text', 'number', 'email', 'phone', 'url' );
 
 	/**
 	 * Whether a field can move from one type to another.

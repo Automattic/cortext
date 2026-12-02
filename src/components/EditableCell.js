@@ -56,7 +56,13 @@ export const RowMutationContext = createContext( {
 	refreshRows: () => {},
 } );
 
-const TEXT_INPUT_TYPES = new Set( [ 'text', 'email', 'url', 'number' ] );
+const TEXT_INPUT_TYPES = new Set( [
+	'text',
+	'email',
+	'phone',
+	'url',
+	'number',
+] );
 const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DATE_PREFIX_PATTERN = /^(\d{4}-\d{2}-\d{2})(?:T|$)/;
 
@@ -342,6 +348,23 @@ export function formatDisplay( value, type, options = {} ) {
 		return <Icon icon={ check } className="cortext-cell-check" />;
 	}
 
+	if ( type === 'phone' ) {
+		const text = String( value ).trim();
+		const dialable = text.replace( /[^\d+]/g, '' );
+		if ( ! /\d/.test( dialable ) ) {
+			return text;
+		}
+		return (
+			<a
+				href={ `tel:${ dialable }` }
+				className="cortext-cell-link"
+				onClick={ ( event ) => event.stopPropagation() }
+			>
+				{ text }
+			</a>
+		);
+	}
+
 	if ( type === 'url' ) {
 		const text = String( value ).trim();
 		if ( ! URL_PATTERN.test( text ) ) {
@@ -569,6 +592,9 @@ function inputTypeFor( type ) {
 	}
 	if ( type === 'url' ) {
 		return 'url';
+	}
+	if ( type === 'phone' ) {
+		return 'tel';
 	}
 	return 'text';
 }

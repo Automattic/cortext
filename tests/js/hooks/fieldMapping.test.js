@@ -530,6 +530,18 @@ describe( 'mapField', () => {
 		).toBe( 'TASK-42' );
 	} );
 
+	it( "maps phone to DataViews 'telephone' with text filters", () => {
+		const mapped = mapField(
+			baseField( {
+				type: 'phone',
+			} )
+		);
+
+		expect( mapped.type ).toBe( 'telephone' );
+		expect( mapped.editable ).toBe( true );
+		expect( mapped.enableGlobalSearch ).toBe( true );
+	} );
+
 	it( "maps email to DataViews 'email'", () => {
 		expect( mapField( baseField( { type: 'email' } ) ).type ).toBe(
 			'email'
