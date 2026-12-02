@@ -5,7 +5,9 @@ import { __, _n, sprintf } from '@wordpress/i18n';
  * types that get added up as "other blocks". `media` counts the files that
  * couldn't be copied into the media library.
  *
- * @param {string} type  Notion block type, or `media`.
+ * @param {string} type  Notion block type, or `link`, `property`,
+ *                       `save_failed` and `media` for what's counted as a
+ *                       whole.
  * @param {number} count How many were skipped.
  * @return {string|null} Label with the count filled in.
  */
@@ -59,11 +61,24 @@ function label( type, count ) {
 			/* translators: %d: number of page covers that couldn't be copied */
 			format = _n( '%d cover', '%d covers', count, 'cortext' );
 			break;
-		case 'mention':
+		case 'link':
 			/* translators: %d: number of links to Notion pages that weren't imported */
 			format = _n(
 				'%d link to a page that wasn’t imported',
 				'%d links to pages that weren’t imported',
+				count,
+				'cortext'
+			);
+			break;
+		case 'property':
+			/* translators: %d: number of Notion properties with no match in Cortext */
+			format = _n( '%d property', '%d properties', count, 'cortext' );
+			break;
+		case 'save_failed':
+			/* translators: %d: number of documents that couldn't be saved, whole or their content */
+			format = _n(
+				'%d document that couldn’t be saved',
+				'%d documents that couldn’t be saved',
 				count,
 				'cortext'
 			);
@@ -84,16 +99,60 @@ function label( type, count ) {
 }
 
 /**
- * One line saying what an import couldn't bring across from Notion, or
- * null when everything did.
+ * Counts from an import report, keyed the way `label()` names them: links,
+ * properties, failed saves and copied files add up whatever their kind,
+ * other reasons count by block type.
  *
- * @param {Object<string,number>} skipped Counts keyed by Notion block type.
- * @return {string|null} The summary line.
+ * @param {Object} skipped Report from the server, keyed by reason.
+ * @return {Map<string,number>} Counts in the order they first appear.
  */
-export function skippedSummary( skipped ) {
+function countsByLabel( skipped ) {
+	const counts = new Map();
+	const add = ( key, count ) =>
+		counts.set( key, ( counts.get( key ) ?? 0 ) + count );
+
+	for ( const [ reason, entry ] of Object.entries( skipped ?? {} ) ) {
+		if ( reason === 'link_not_imported' ) {
+			add( 'link', entry.count ?? 0 );
+		} else if ( reason === 'unsupported_property' ) {
+			add( 'property', entry.count ?? 0 );
+		} else if ( reason === 'save_failed' ) {
+			add( 'save_failed', entry.count ?? 0 );
+		} else if ( reason === 'file_not_copied' ) {
+			// Icons and covers keep their names; files in the content
+			// add up whatever their block type.
+			for ( const [ kind, count ] of Object.entries(
+				entry.kinds ?? {}
+			) ) {
+				add(
+					kind === 'icon' || kind === 'cover' ? kind : 'media',
+					count
+				);
+			}
+		} else {
+			for ( const [ kind, count ] of Object.entries(
+				entry.kinds ?? {}
+			) ) {
+				add( kind, count );
+			}
+		}
+	}
+	return counts;
+}
+
+/**
+ * Block counts as a list of labels, like "2 callouts", with types that have
+ * no label added up as "N other blocks" at the end.
+ *
+ * @param {Object<string,number>} kinds Counts keyed by Notion block type.
+ * @return {string[]} Labels.
+ */
+export function kindLabels( kinds ) {
 	const parts = [];
 	let other = 0;
-	for ( const [ type, count ] of Object.entries( skipped ?? {} ) ) {
+	for ( const [ type, count ] of kinds instanceof Map
+		? kinds
+		: Object.entries( kinds ?? {} ) ) {
 		if ( ! count ) {
 			continue;
 		}
@@ -113,7 +172,18 @@ export function skippedSummary( skipped ) {
 			)
 		);
 	}
+	return parts;
+}
 
+/**
+ * One line saying what an import couldn't bring across from Notion, or
+ * null when everything did.
+ *
+ * @param {Object} skipped Report from the server, keyed by reason.
+ * @return {string|null} The summary line.
+ */
+export function skippedSummary( skipped ) {
+	const parts = kindLabels( countsByLabel( skipped ) );
 	if ( ! parts.length ) {
 		return null;
 	}

@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Import\Report;
 use Cortext\Notion\BlockConverter;
 use WorDBless\BaseTestCase;
 
@@ -273,9 +274,30 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 		);
 		$this->assertSame(
 			array(
-				'callout'    => 1,
-				'child_page' => 1,
-				'breadcrumb' => 2,
+				Report::UNSUPPORTED_BLOCK => array(
+					'callout'    => 1,
+					'child_page' => 1,
+					'breadcrumb' => 2,
+				),
+			),
+			$converter->skipped()
+		);
+	}
+
+	public function test_links_are_counted_once_in_unmapped_blocks_and_not_in_code(): void {
+		$link      = $this->text( 'elsewhere', array(), '/ffffffffffffffffffffffffffffffff' );
+		$converter = new BlockConverter();
+		$converter->to_markup(
+			array(
+				$this->block( 'callout', array( $link ) ),
+				$this->block( 'code', array( $link ) ),
+			)
+		);
+
+		$this->assertSame(
+			array(
+				Report::LINK_NOT_IMPORTED => array( 'link' => 1 ),
+				Report::UNSUPPORTED_BLOCK => array( 'callout' => 1 ),
 			),
 			$converter->skipped()
 		);
@@ -538,7 +560,16 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 			. '<!-- wp:paragraph --><p>' . $mention . '</p><!-- /wp:paragraph -->',
 			$markup
 		);
-		$this->assertSame( array( 'mention' => 2 ), $converter->skipped() );
+		$this->assertSame(
+			array(
+				Report::LINK_NOT_IMPORTED => array(
+					'mention'      => 1,
+					'link'         => 1,
+					'link_to_page' => 1,
+				),
+			),
+			$converter->skipped()
+		);
 	}
 
 	public function test_child_pages_and_databases_sit_where_they_were(): void {
@@ -602,7 +633,7 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 			. '<!-- wp:paragraph --><p>Not shared</p><!-- /wp:paragraph -->',
 			$markup
 		);
-		$this->assertSame( array( 'child_database' => 1 ), $converter->skipped() );
+		$this->assertSame( array( Report::UNSUPPORTED_BLOCK => array( 'child_database' => 1 ) ), $converter->skipped() );
 	}
 
 	public function test_people_mentions_keep_their_name_as_text(): void {

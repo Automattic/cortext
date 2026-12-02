@@ -44,6 +44,7 @@ use Cortext\Rest\DocumentsController;
 use Cortext\Rest\ExperimentsController;
 use Cortext\Rest\FavoritesController;
 use Cortext\Rest\FieldsController;
+use Cortext\Rest\ImportsController;
 use Cortext\Notion\Importer as NotionImporter;
 use Cortext\Rest\NotionController;
 use Cortext\Rest\PostLocksController;
@@ -101,6 +102,7 @@ final class Plugin {
 		( new DocumentPropertiesBlock() )->register();
 		( new FavoritesController() )->register();
 		( new FieldsController() )->register();
+		( new ImportsController() )->register();
 		( new BacklinksController() )->register();
 		( new DocumentLocatorController() )->register();
 		( new DocumentsController( null, $trash_cascade, $archive_cascade ) )->register();

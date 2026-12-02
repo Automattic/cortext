@@ -150,3 +150,67 @@
 		word-break: break-word;
 	}
 }
+
+.cortext-import-history {
+
+	&__list,
+	&__documents {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+
+	&__list {
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-20;
+	}
+
+	&__header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: $grid-unit-20;
+	}
+
+	&__gone {
+		font-weight: 500;
+	}
+
+	&__status {
+		display: block;
+		margin-block-start: $grid-unit-05;
+	}
+
+	&__reason {
+		margin-block-start: $grid-unit-20;
+	}
+
+	&__reason-label {
+		display: block;
+		font-weight: 500;
+		margin-block-end: $grid-unit-05;
+	}
+
+	&__documents > li {
+		display: flex;
+		align-items: baseline;
+		flex-wrap: wrap;
+		column-gap: $grid-unit-10;
+	}
+
+	&__link.components-button {
+		gap: $grid-unit-10;
+		padding-inline: 0;
+		font-weight: 500;
+	}
+
+	&__icon {
+		display: inline-flex;
+	}
+
+	&__detail,
+	&__rest {
+		min-width: 0;
+	}
+}

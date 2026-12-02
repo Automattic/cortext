@@ -28,6 +28,9 @@
  *       for a few seconds and writes each document's body as it
  *       completes. Client loops until `has_more: false`.
  *
+ * When a job stops, done or not, what it couldn't bring across is saved
+ * in `ReportStore` for the Import screen's recent imports.
+ *
  * No background queue: the client orchestrates the tick loop and shows
  * progress. If the tab closes mid-import what came in so far stays in
  * Cortext; re-running Import always produces a new copy (per v1 product
@@ -43,6 +46,8 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Import\Report;
+use Cortext\Import\ReportStore;
 use Cortext\Notion\Client;
 use Cortext\Notion\Importer;
 use Cortext\Notion\MediaLibrary;
@@ -160,9 +165,13 @@ final class NotionController {
 				'callback'            => array( $this, 'finish' ),
 				'permission_callback' => array( $this, 'can_import' ),
 				'args'                => array(
-					'job_id' => array(
+					'job_id'  => array(
 						'type'     => 'string',
 						'required' => true,
+					),
+					'message' => array(
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_text_field',
 					),
 				),
 			)
@@ -311,6 +320,7 @@ final class NotionController {
 		}
 
 		$importer = new Importer();
+		$report   = new Report();
 		$state    = self::empty_content_state();
 
 		if ( '' !== $page_id ) {
@@ -340,7 +350,7 @@ final class NotionController {
 					$identity = self::identity_of( $database );
 				}
 			}
-			$document_id = $importer->create_collection( $schema );
+			$document_id = $importer->create_collection( $schema, $report );
 			$kind        = 'database';
 			$sources     = array( array( $data_source_id, (int) $document_id ) );
 			$phase       = 'rows';
@@ -383,7 +393,7 @@ final class NotionController {
 				'processed'     => 'page' === $kind ? 1 : 0,
 				'phase'         => $phase,
 				'content_done'  => 0,
-				'skipped'       => array(),
+				'skipped'       => $report->to_array(),
 				'status'        => 'running',
 				'message'       => null,
 				'started_at'    => time(),
@@ -509,9 +519,11 @@ final class NotionController {
 				return $response;
 			}
 
-			$results  = is_array( $response['results'] ?? null ) ? $response['results'] : array();
-			$has_more = ! empty( $response['has_more'] ) && ! empty( $response['next_cursor'] );
-			$row_ids  = $importer->import_rows( (int) $collection_id, $results );
+			$results        = is_array( $response['results'] ?? null ) ? $response['results'] : array();
+			$has_more       = ! empty( $response['has_more'] ) && ! empty( $response['next_cursor'] );
+			$report         = new Report( $job['skipped'] );
+			$row_ids        = $importer->import_rows( (int) $collection_id, $results, $report );
+			$job['skipped'] = $report->to_array();
 
 			$state             = $this->load_content_state( $job_id );
 			$state['queue']    = array_merge( $state['queue'], $row_ids );
@@ -574,7 +586,7 @@ final class NotionController {
 					if ( $worked && microtime( true ) >= $deadline ) {
 						break;
 					}
-					$this->add_skipped( $job, $importer->apply_identity( (int) $item[1], $item[2], $item[3] ) );
+					$this->add_skipped( $job, (int) $item[1], $importer->apply_identity( (int) $item[1], $item[2], $item[3] ) );
 					$worked = true;
 					array_shift( $state['pages'] );
 					$this->save_content_state( $job_id, $state );
@@ -608,7 +620,7 @@ final class NotionController {
 					}
 					// Gone or no longer shared: the document keeps its
 					// title and nothing more.
-					$this->add_skipped( $job, array( 'page' => 1 ) );
+					$this->add_skipped( $job, (int) $item[2], array( Report::UNREADABLE => array( 'page' => 1 ) ) );
 					unset( $page );
 					array_shift( $state['pages'] );
 					$state['page'] = null;
@@ -625,7 +637,7 @@ final class NotionController {
 				if ( $worked && microtime( true ) >= $deadline ) {
 					break;
 				}
-				$this->add_skipped( $job, $importer->apply_identity( (int) $page['row_id'], $page['identity']['icon'], $page['identity']['cover'] ) );
+				$this->add_skipped( $job, (int) $page['row_id'], $importer->apply_identity( (int) $page['row_id'], $page['identity']['icon'], $page['identity']['cover'] ) );
 				$worked           = true;
 				$page['identity'] = null;
 				$this->save_content_state( $job_id, $state );
@@ -732,8 +744,10 @@ final class NotionController {
 			$type = (string) $block['type'];
 
 			if ( 'child_page' === $type ) {
-				$document_id = $importer->create_page( (string) ( $block['child_page']['title'] ?? '' ), (string) $block['id'], $parent_id );
+				$title       = (string) ( $block['child_page']['title'] ?? '' );
+				$document_id = $importer->create_page( $title, (string) $block['id'], $parent_id );
 				if ( is_wp_error( $document_id ) ) {
+					$this->add_save_failed( $job, $parent_id, $title );
 					continue;
 				}
 				$block['child_page']['cortext_document'] = $document_id;
@@ -753,10 +767,15 @@ final class NotionController {
 					if ( null === $schema ) {
 						continue;
 					}
-					$collection_id = $importer->create_collection( $schema, $parent_id );
+					$report        = new Report( $job['skipped'] );
+					$collection_id = $importer->create_collection( $schema, $report, $parent_id );
 					if ( is_wp_error( $collection_id ) ) {
+						// The half-built collection is gone, so its
+						// properties aren't reported, only that it failed.
+						$this->add_save_failed( $job, $parent_id, $this->data_source_title( $schema ) );
 						continue;
 					}
+					$job['skipped']   = $report->to_array();
 					$collections[]    = $collection_id;
 					$job['sources'][] = array( $data_source_id, $collection_id );
 					if ( null !== $database['icon'] || null !== $database['cover'] ) {
@@ -804,7 +823,7 @@ final class NotionController {
 				$row_id = (int) $state['queue'][0];
 				$blocks = $this->load_page_blocks( $job_id, $row_id );
 				if ( null !== $blocks ) {
-					$this->finish_content( $job_id, $job, $state, $importer->import_content( $row_id, $blocks ) );
+					$this->finish_content( $job_id, $job, $state, $row_id, $importer->import_content( $row_id, $blocks ) );
 					delete_option( self::blocks_option( $job_id, $row_id ) );
 					$worked = true;
 					continue;
@@ -833,7 +852,7 @@ final class NotionController {
 					$identity = self::identity_of( $response );
 					// An emoji icon came in with the row.
 					$icon = 'emoji' === ( $identity['icon']['type'] ?? '' ) ? null : $identity['icon'];
-					$this->add_skipped( $job, $importer->apply_identity( (int) $state['page']['row_id'], $icon, $identity['cover'] ) );
+					$this->add_skipped( $job, (int) $state['page']['row_id'], $importer->apply_identity( (int) $state['page']['row_id'], $icon, $identity['cover'] ) );
 				}
 				$state['page']['refetch'] = false;
 				$state['identity']        = array_values( array_diff( $state['identity'], array( (int) $state['page']['row_id'] ) ) );
@@ -855,11 +874,12 @@ final class NotionController {
 				break;
 			}
 
+			$row_id  = (int) $state['page']['row_id'];
 			$skipped = $importer->import_content(
-				(int) $state['page']['row_id'],
+				$row_id,
 				$this->block_tree( $state['page'], (string) $state['page']['root'] )
 			);
-			$this->finish_content( $job_id, $job, $state, $skipped );
+			$this->finish_content( $job_id, $job, $state, $row_id, $skipped );
 		}
 
 		$this->save_content_state( $job_id, $state );
@@ -873,16 +893,19 @@ final class NotionController {
 	 * right away: if the tick dies later on, the document isn't written
 	 * twice when the import tries again.
 	 *
-	 * @param string         $job_id  Job identifier.
-	 * @param array          $job     Job state.
-	 * @param array          $state   Content state.
-	 * @param array|WP_Error $skipped What the content left out, or the
-	 *                                save error.
+	 * @param string         $job_id      Job identifier.
+	 * @param array          $job         Job state.
+	 * @param array          $state       Content state.
+	 * @param int            $document_id Document whose content was written.
+	 * @param array|WP_Error $skipped     What the content left out, or the
+	 *                                    save error.
 	 */
-	private function finish_content( string $job_id, array &$job, array &$state, $skipped ): void {
-		if ( is_array( $skipped ) ) {
-			$this->add_skipped( $job, $skipped );
-		}
+	private function finish_content( string $job_id, array &$job, array &$state, int $document_id, $skipped ): void {
+		$this->add_skipped(
+			$job,
+			$document_id,
+			is_wp_error( $skipped ) ? array( Report::SAVE_FAILED => array( 'content' => 1 ) ) : $skipped
+		);
 		array_shift( $state['queue'] );
 		$state['page'] = null;
 		++$job['content_done'];
@@ -923,7 +946,7 @@ final class NotionController {
 					$type = $parent_id === $page['root']
 						? 'page'
 						: (string) ( $page['blocks'][ $parent_id ]['type'] ?? 'unsupported' );
-					$this->add_skipped( $job, array( $type => 1 ) );
+					$this->add_skipped( $job, (int) $page['row_id'], array( Report::UNREADABLE => array( $type => 1 ) ) );
 					continue;
 				}
 				// Put the request back so the retried tick repeats it.
@@ -991,7 +1014,7 @@ final class NotionController {
 			if ( is_int( $copied ) && $copied > 0 ) {
 				$page['blocks'][ $id ][ $type ]['cortext_attachment'] = $copied;
 			} else {
-				$this->add_skipped( $job, array( 'media' => 1 ) );
+				$this->add_skipped( $job, (int) $page['row_id'], array( Report::FILE_NOT_COPIED => array( $type => 1 ) ) );
 			}
 			array_shift( $page['media'] );
 			$page['trying'] = null;
@@ -1033,15 +1056,31 @@ final class NotionController {
 	}
 
 	/**
-	 * Adds counts of what didn't come across to the job.
+	 * Adds what didn't come across in one document to the job's report.
 	 *
-	 * @param array             $job     Job state.
-	 * @param array<string,int> $skipped Counts by kind.
+	 * @param array                           $job         Job state.
+	 * @param int                             $document_id Where it happened.
+	 * @param array<string,array<string,int>> $skipped     Counts by `Report`
+	 *                                                     reason, then kind.
 	 */
-	private function add_skipped( array &$job, array $skipped ): void {
-		foreach ( $skipped as $type => $count ) {
-			$job['skipped'][ $type ] = ( $job['skipped'][ $type ] ?? 0 ) + $count;
-		}
+	private function add_skipped( array &$job, int $document_id, array $skipped ): void {
+		$report = new Report( $job['skipped'] );
+		$report->add_counts( $document_id, $skipped );
+		$job['skipped'] = $report->to_array();
+	}
+
+	/**
+	 * Records a document nested in an imported page that couldn't be
+	 * created, under the page it belongs in.
+	 *
+	 * @param array  $job       Job state.
+	 * @param int    $parent_id Page the document belongs in.
+	 * @param string $title     Its title.
+	 */
+	private function add_save_failed( array &$job, int $parent_id, string $title ): void {
+		$report = new Report( $job['skipped'] );
+		$report->add( Report::SAVE_FAILED, 'document', $parent_id, 1, '' === $title ? __( '(untitled)', 'cortext' ) : $title );
+		$job['skipped'] = $report->to_array();
 	}
 
 	/**
@@ -1141,17 +1180,18 @@ final class NotionController {
 	/**
 	 * POST /cortext/v1/notion/import/{job_id}/finish
 	 *
-	 * Best-effort cleanup: deletes the job record once the client has
-	 * observed the terminal state. Only allowed on non-running jobs to
-	 * avoid discarding mid-flight cursor state. A 404 means the job is
-	 * already gone, which the client should treat as success.
+	 * Best-effort cleanup: deletes the job record once the client is done
+	 * with it. A job still running is one the client gave up on, after an
+	 * error it couldn't get past: it's stopped as an `error` with the
+	 * client's `message`, so it shows in the recent imports with what it
+	 * skipped so far. A 404 means the job is already gone, which the
+	 * client should treat as success.
 	 *
 	 * @param WP_REST_Request $request Incoming request.
 	 */
 	public function finish( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		$job_id = (string) $request->get_param( 'job_id' );
-		$job    = $this->load_job( $job_id );
-		if ( null === $job ) {
+		if ( null === $this->load_job( $job_id ) ) {
 			return new WP_Error(
 				'cortext_notion_import_job_not_found',
 				__( 'Import job not found.', 'cortext' ),
@@ -1159,12 +1199,24 @@ final class NotionController {
 			);
 		}
 
-		if ( 'running' === $job['status'] ) {
+		// A tick still running would save the job again after it's gone.
+		if ( ! $this->lock_job( $job_id ) ) {
 			return new WP_Error(
-				'cortext_notion_import_job_running',
-				__( 'Cannot finish a running import.', 'cortext' ),
-				array( 'status' => 409 )
+				'cortext_notion_import_busy',
+				__( 'The import is still working on the previous step.', 'cortext' ),
+				array(
+					'status'      => 429,
+					'retry_after' => self::BUSY_RETRY_SECONDS,
+				)
 			);
+		}
+
+		$job = (array) $this->load_job( $job_id );
+		if ( 'running' === $job['status'] ) {
+			$message        = trim( (string) $request->get_param( 'message' ) );
+			$job['status']  = 'error';
+			$job['message'] = '' === $message ? __( 'The import stopped before it finished.', 'cortext' ) : $message;
+			$this->save_job( $job_id, $job );
 		}
 
 		// A job stopped halfway can leave pages whose content never came in.
@@ -1225,13 +1277,31 @@ final class NotionController {
 				'processed'     => (int) $job['processed'],
 				'phase'         => (string) $job['phase'],
 				'content_done'  => (int) $job['content_done'],
-				'skipped'       => (object) $job['skipped'],
+				'skipped'       => (object) self::skipped_counts( $job['skipped'] ),
 				'status'        => (string) $job['status'],
 				'has_more'      => 'running' === $job['status'],
 				'message'       => $job['message'] ?? null,
 			),
 			200
 		);
+	}
+
+	/**
+	 * A job's report without its documents, which only the recent imports
+	 * list needs, so tick responses stay small.
+	 *
+	 * @param array $skipped `Report::to_array()`.
+	 * @return array<string,array{count:int,kinds:array<string,int>}>
+	 */
+	private static function skipped_counts( array $skipped ): array {
+		$counts = array();
+		foreach ( $skipped as $reason => $entry ) {
+			$counts[ $reason ] = array(
+				'count' => $entry['count'],
+				'kinds' => $entry['kinds'],
+			);
+		}
+		return $counts;
 	}
 
 	/**
@@ -1265,7 +1335,30 @@ final class NotionController {
 		return $value;
 	}
 
+	/**
+	 * Saves the job, and the first time it's saved stopped, adds it to the
+	 * recent imports. The job's own option goes away on `/finish`, which the
+	 * client may never send, so the report can't wait for it.
+	 *
+	 * @param string $job_id Job identifier.
+	 * @param array  $job    Job state.
+	 */
 	private function save_job( string $job_id, array $job ): void {
+		if ( 'running' !== $job['status'] && empty( $job['reported'] ) ) {
+			ReportStore::add(
+				array(
+					'id'          => $job_id,
+					'source'      => 'notion',
+					'kind'        => (string) $job['kind'],
+					'document_id' => (int) $job['document_id'],
+					'status'      => (string) $job['status'],
+					'message'     => $job['message'] ?? null,
+					'processed'   => (int) $job['processed'],
+					'skipped'     => $job['skipped'],
+				)
+			);
+			$job['reported'] = true;
+		}
 		update_option( self::JOB_OPTION_PREFIX . $job_id, $job, false );
 	}
 

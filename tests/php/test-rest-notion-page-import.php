@@ -11,6 +11,8 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Import\Report;
+use Cortext\Import\ReportStore;
 use Cortext\Notion\Importer;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
@@ -69,6 +71,7 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 
 	public function set_up(): void {
 		parent::set_up();
+		delete_option( ReportStore::OPTION );
 
 		( new Document() )->register_post_type();
 		( new TraitTaxonomy() )->register_taxonomy();
@@ -181,7 +184,7 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 	public function test_a_view_of_a_database_elsewhere_keeps_its_title_and_is_counted(): void {
 		$job = $this->run_import();
 
-		$this->assertSame( 1, $job['skipped']->child_database ?? 0 );
+		$this->assertSame( 1, $job['skipped']->{ Report::UNSUPPORTED_BLOCK }['kinds']['child_database'] ?? 0 );
 		$this->assertStringContainsString( '<p>Shared list</p>', $this->content( self::HANDBOOK ) );
 	}
 
@@ -208,13 +211,32 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		$this->assertSame( array( 'cortext/document-cover', 'cortext/document-icon', 'core/post-title' ), array_slice( $names, 0, 3 ) );
 	}
 
+	public function test_a_nested_collection_that_fails_is_reported_without_its_properties(): void {
+		$fail_owner = static fn( bool $empty, array $postarr ): bool => $empty || ( Field::POST_TYPE === ( $postarr['post_type'] ?? '' ) && 'Owner' === ( $postarr['post_title'] ?? '' ) );
+		add_filter( 'wp_insert_post_empty_content', $fail_owner, 10, 2 );
+
+		$this->run_import();
+		remove_filter( 'wp_insert_post_empty_content', $fail_owner, 10 );
+
+		$skipped = ReportStore::all()[0]['skipped'];
+		$this->assertArrayNotHasKey( Report::UNSUPPORTED_PROPERTY, $skipped, 'The deleted collection\'s properties aren\'t reported.' );
+		$this->assertSame(
+			array( 'Reading list' ),
+			array_merge( ...array_column( $skipped[ Report::SAVE_FAILED ]['documents'], 'labels' ) )
+		);
+	}
+
 	public function test_a_cover_that_wont_download_is_counted(): void {
 		$this->not_found[] = self::COVER_URL;
 
 		$job = $this->run_import();
 
 		$this->assertSame( 'done', $job['status'] );
-		$this->assertSame( 1, $job['skipped']->cover ?? 0 );
+		$this->assertSame( 1, $job['skipped']->{ Report::FILE_NOT_COPIED }['kinds']['cover'] ?? 0 );
+		$this->assertSame(
+			array( $this->document( self::HANDBOOK ) ),
+			array_keys( ReportStore::all()[0]['skipped'][ Report::FILE_NOT_COPIED ]['documents'] )
+		);
 		$this->assertSame( 0, (int) get_post_thumbnail_id( $this->document( self::HANDBOOK ) ) );
 	}
 
@@ -240,7 +262,11 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 
 		$job = $this->run_import();
 
-		$this->assertSame( 1, $job['skipped']->media ?? 0 );
+		$this->assertSame( array( 'image' => 1 ), $job['skipped']->{ Report::FILE_NOT_COPIED }['kinds'] ?? array() );
+		$this->assertSame(
+			array( $this->document( self::POLICIES ) ),
+			array_keys( ReportStore::all()[0]['skipped'][ Report::FILE_NOT_COPIED ]['documents'] )
+		);
 		$this->assertStringContainsString( esc_url( self::notion_file_url( 'policy.png' ) ), $this->content( self::POLICIES ) );
 	}
 
@@ -301,7 +327,11 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		$job = $this->run_import();
 
 		$this->assertSame( 'done', $job['status'] );
-		$this->assertSame( 1, $job['skipped']->page ?? 0 );
+		$this->assertSame( 1, $job['skipped']->{ Report::UNREADABLE }['kinds']['page'] ?? 0 );
+		$this->assertSame(
+			array( $this->document( self::POLICIES_2 ) ),
+			array_keys( ReportStore::all()[0]['skipped'][ Report::UNREADABLE ]['documents'] )
+		);
 		$this->assertStringContainsString( 'Fix it fast.', $this->content( self::HOTFIX ) );
 	}
 
@@ -500,16 +530,21 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 						'database_id' => self::id( self::READING ),
 					),
 					'properties' => array(
-						'Name'   => array(
+						'Name'    => array(
 							'id'    => 'title',
 							'type'  => 'title',
 							'title' => array(),
 						),
-						'Author' => array(
+						'Author'  => array(
 							'id'   => 'abc',
 							'type' => 'rich_text',
 						),
-						'Owner'  => array(
+						'Related' => array(
+							'id'       => 'rel',
+							'type'     => 'relation',
+							'relation' => array(),
+						),
+						'Owner'   => array(
 							'id'     => 'own',
 							'type'   => 'people',
 							'people' => array(),

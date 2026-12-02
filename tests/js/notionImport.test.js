@@ -141,6 +141,14 @@ describe( 'runImport', () => {
 			global.setTimeout.mockRestore();
 		} );
 
+		// The abandon request runs after the rejection, so let it finish.
+		async function waitForCall( fn ) {
+			for ( let i = 0; i < 200 && ! fn.mock.calls.length; i++ ) {
+				await Promise.resolve();
+			}
+			expect( fn ).toHaveBeenCalled();
+		}
+
 		function failTicks( times, error ) {
 			let ticks = 0;
 			apiFetch.mockImplementation( ( { path } ) => {
@@ -186,6 +194,60 @@ describe( 'runImport', () => {
 			).rejects.toMatchObject( {
 				message: 'Bad gateway',
 			} );
+		} );
+
+		it( 'tells the server it gave up, with why, and says when it has it', async () => {
+			failTicks( 6, { data: { status: 502 }, message: 'Bad gateway' } );
+			const onStopped = jest.fn();
+			await expect(
+				runImport(
+					'key',
+					{ data_source_id: 'ds-1' },
+					undefined,
+					onStopped
+				)
+			).rejects.toMatchObject( { message: 'Bad gateway' } );
+
+			await waitForCall( onStopped );
+			expect( apiFetch.mock.calls.at( -1 )[ 0 ] ).toMatchObject( {
+				path: '/cortext/v1/notion/import/job-1/finish',
+				data: { message: 'Bad gateway' },
+			} );
+		} );
+
+		it( 'waits out the lock of a tick that died before telling the server', async () => {
+			let finishes = 0;
+			apiFetch.mockImplementation( ( { path } ) => {
+				if ( path.endsWith( '/start' ) ) {
+					return Promise.resolve( job() );
+				}
+				if ( path.endsWith( '/tick' ) ) {
+					return Promise.reject( {
+						data: { status: 400 },
+						message: 'Notion said no.',
+					} );
+				}
+				finishes += 1;
+				// The lock holds for 60 s, answered every 2 s.
+				return finishes <= 30
+					? Promise.reject( {
+							data: { status: 429, retry_after: 2 },
+					  } )
+					: Promise.resolve( { finished: true } );
+			} );
+			const onStopped = jest.fn();
+
+			await expect(
+				runImport(
+					'key',
+					{ data_source_id: 'ds-1' },
+					undefined,
+					onStopped
+				)
+			).rejects.toMatchObject( { message: 'Notion said no.' } );
+
+			await waitForCall( onStopped );
+			expect( finishes ).toBe( 31 );
 		} );
 
 		it( 'does not retry errors that would fail again', async () => {

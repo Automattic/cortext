@@ -9,6 +9,8 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Import\Report;
+use Cortext\Import\ReportStore;
 use Cortext\Media\CortextMedia;
 use Cortext\Notion\Importer;
 use Cortext\Notion\MediaLibrary;
@@ -98,6 +100,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->not_found                = '';
 		$this->with_media               = false;
 		$this->requests                 = array();
+		delete_option( ReportStore::OPTION );
 		add_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10, 3 );
 		$this->install_fake_notion_files();
 
@@ -160,6 +163,83 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( 'error', $again['status'] );
 		$this->assertFalse( $again['has_more'] );
 		$this->assertSame( $rows_before, $this->imported_row_ids() );
+
+		$reports = ReportStore::all();
+		$this->assertCount( 1, $reports, 'A stopped import is reported once.' );
+		$this->assertSame( 'error', $reports[0]['status'] );
+		$this->assertSame( $expected_message, $reports[0]['message'] );
+		$this->assertSame( 2, $reports[0]['processed'] );
+	}
+
+	public function test_a_finished_import_is_kept_in_recent_imports_without_finish(): void {
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+		$this->tick( $started['job_id'] );
+		$this->assertSame( array(), ReportStore::all(), 'A running import isn\'t reported yet.' );
+
+		$done = $this->tick( $started['job_id'] );
+		$this->tick( $started['job_id'] );
+
+		$reports = ReportStore::all();
+		$this->assertCount( 1, $reports );
+		$this->assertSame( $started['job_id'], $reports[0]['id'] );
+		$this->assertSame( 'notion', $reports[0]['source'] );
+		$this->assertSame( $started['document_id'], $reports[0]['document_id'] );
+		$this->assertSame( 'done', $reports[0]['status'] );
+		$this->assertSame( 2, $reports[0]['processed'] );
+		$this->assertSame( $this->job_report( $started['job_id'] ), $reports[0]['skipped'] );
+
+		$request = new WP_REST_Request( 'POST', "/cortext/v1/notion/import/{$started['job_id']}/finish" );
+		$request->set_header( 'X-Notion-Key', 'secret' );
+		$request->set_param( 'job_id', $started['job_id'] );
+		rest_do_request( $request );
+		$this->assertCount( 1, ReportStore::all(), 'Finishing the job keeps its report.' );
+	}
+
+	public function test_a_row_that_fails_to_save_is_reported_on_the_collection(): void {
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+		$fail_row          = static fn( bool $empty, array $postarr ): bool => $empty || 'Row 1.2' === ( $postarr['post_title'] ?? '' );
+		add_filter( 'wp_insert_post_empty_content', $fail_row, 10, 2 );
+
+		$ticked = $this->tick( $started['job_id'] );
+		remove_filter( 'wp_insert_post_empty_content', $fail_row, 10 );
+
+		$this->assertSame( 1, $ticked['processed'] );
+		$this->assertSame(
+			array(
+				'count'     => 1,
+				'kinds'     => array( 'document' => 1 ),
+				'documents' => array(
+					$started['document_id'] => array(
+						'kinds'  => array( 'document' => 1 ),
+						'labels' => array( 'Row 1.2' ),
+					),
+				),
+			),
+			$this->job_report( $started['job_id'] )[ Report::SAVE_FAILED ]
+		);
+	}
+
+	public function test_content_that_fails_to_save_is_reported_on_its_document(): void {
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+		$this->tick( $started['job_id'] );
+		add_filter( 'wp_insert_post_empty_content', '__return_true' );
+
+		$done = $this->tick( $started['job_id'] );
+		remove_filter( 'wp_insert_post_empty_content', '__return_true' );
+
+		$this->assertSame( 'done', $done['status'] );
+		$this->assertSame(
+			array( 'content' => 2 ),
+			$this->job_report( $started['job_id'] )[ Report::SAVE_FAILED ]['kinds']
+		);
+		$this->assertSame(
+			$this->imported_row_ids(),
+			array_keys( $this->job_report( $started['job_id'] )[ Report::SAVE_FAILED ]['documents'] )
+		);
+		$this->assertArrayNotHasKey( Report::UNSUPPORTED_BLOCK, $this->job_report( $started['job_id'] ), 'Content that wasn\'t saved has nothing else to report.' );
 	}
 
 	public function test_content_phase_writes_each_rows_page_content(): void {
@@ -176,12 +256,39 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( 'done', $done['status'] );
 		$this->assertFalse( $done['has_more'] );
 		$this->assertSame( 2, $done['content_done'] );
+		$row = $this->row_id( self::row_page_id( 1, 1 ) );
 		$this->assertSame(
 			array(
-				'synced_block' => 1,
-				'child_page'   => 1,
+				Report::UNSUPPORTED_PROPERTY => array(
+					'count'     => 1,
+					'kinds'     => array( 'relation' => 1 ),
+					'documents' => array(
+						$started['document_id'] => array(
+							'kinds'  => array( 'relation' => 1 ),
+							'labels' => array( 'Projects' ),
+						),
+					),
+				),
+				Report::UNREADABLE           => array(
+					'count'     => 1,
+					'kinds'     => array( 'synced_block' => 1 ),
+					'documents' => array( $row => array( 'kinds' => array( 'synced_block' => 1 ) ) ),
+				),
+				Report::UNSUPPORTED_BLOCK    => array(
+					'count'     => 1,
+					'kinds'     => array( 'child_page' => 1 ),
+					'documents' => array( $row => array( 'kinds' => array( 'child_page' => 1 ) ) ),
+				),
 			),
-			(array) $done['skipped']
+			$this->job_report( $started['job_id'] )
+		);
+		$this->assertSame(
+			array(
+				'count' => 1,
+				'kinds' => array( 'child_page' => 1 ),
+			),
+			( (array) $done['skipped'] )[ Report::UNSUPPORTED_BLOCK ],
+			'Tick responses carry counts only; the documents are listed in the recent imports.'
 		);
 		$this->assertSame( $this->expected_content(), $this->row_content( self::row_page_id( 1, 1 ) ) );
 		$shared_toggle = '<!-- wp:details --><details class="wp-block-details"><summary>Shared</summary><!-- wp:paragraph --><p>Deep</p><!-- /wp:paragraph --></details><!-- /wp:details -->';
@@ -239,7 +346,14 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->assertSame( 'done', $done['status'] );
 		$this->assertSame( 2, $done['content_done'] );
-		$this->assertSame( array( 'page' => 1 ), (array) $done['skipped'] );
+		$this->assertSame(
+			array( 'page' => 1 ),
+			$this->job_report( $started['job_id'] )[ Report::UNREADABLE ]['kinds']
+		);
+		$this->assertSame(
+			array( $this->row_id( self::row_page_id( 1, 1 ) ) ),
+			array_keys( $this->job_report( $started['job_id'] )[ Report::UNREADABLE ]['documents'] )
+		);
 		$this->assertSame( '', $this->row_content( self::row_page_id( 1, 1 ) ) );
 	}
 
@@ -296,10 +410,38 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertFalse( get_option( "cortext_notion_import_{$started['job_id']}_content" ) );
 	}
 
+	public function test_finishing_an_import_the_client_gave_up_on_reports_it(): void {
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+		$this->tick( $started['job_id'] );
+
+		$response = $this->finish( $started['job_id'], 'Notion said no.' );
+
+		$this->assertSame( 200, $response->get_status() );
+		$reports = ReportStore::all();
+		$this->assertCount( 1, $reports );
+		$this->assertSame( 'error', $reports[0]['status'] );
+		$this->assertSame( 'Notion said no.', $reports[0]['message'] );
+		$this->assertSame( 2, $reports[0]['processed'] );
+		$this->assertArrayHasKey( Report::UNSUPPORTED_PROPERTY, $reports[0]['skipped'] );
+		$this->assertFalse( get_option( "cortext_notion_import_{$started['job_id']}" ), 'The job is gone.' );
+	}
+
+	public function test_finishing_waits_while_a_tick_of_the_job_runs(): void {
+		$started = $this->start_import();
+		update_option( "cortext_notion_import_{$started['job_id']}_lock", (string) ( time() + 30 ), false );
+
+		$response = $this->finish( $started['job_id'], 'Gave up.' );
+
+		$this->assertSame( 429, $response->get_status() );
+		$this->assertSame( array(), ReportStore::all() );
+		$this->assertIsArray( get_option( "cortext_notion_import_{$started['job_id']}" ), 'The job is left for the running tick.' );
+	}
+
 	public function test_files_notion_hosts_are_copied_into_the_media_library(): void {
 		$started = $this->import_with_media();
 
-		$this->assertSame( array(), (array) $started['skipped'] );
+		$this->assertSame( array(), self::losses( $started ) );
 
 		$row_id  = $this->row_id( self::row_page_id( 1, 1 ) );
 		$content = $this->row_content( self::row_page_id( 1, 1 ) );
@@ -384,11 +526,14 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->assertSame(
 			array(
-				'icon'  => 2,
-				'cover' => 2,
-				'media' => 2,
+				Report::FILE_NOT_COPIED => array(
+					'icon'  => 2,
+					'cover' => 2,
+					'image' => 1,
+					'file'  => 1,
+				),
 			),
-			(array) $done['skipped']
+			self::losses( $done )
 		);
 		$this->assertSame( array(), $this->attachment_ids() );
 		$this->assertSame( array(), $this->file_downloads );
@@ -402,10 +547,17 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->assertSame(
 			array(
-				'cover' => 1,
-				'media' => 1,
+				Report::FILE_NOT_COPIED => array(
+					'cover' => 1,
+					'image' => 1,
+				),
 			),
-			(array) $done['skipped']
+			self::losses( $done )
+		);
+		$this->assertSame(
+			array( $this->row_id( self::row_page_id( 1, 1 ) ) ),
+			array_keys( ReportStore::all()[0]['skipped'][ Report::FILE_NOT_COPIED ]['documents'] ),
+			'Both are on the first row.'
 		);
 		$content = $this->row_content( self::row_page_id( 1, 1 ) );
 		$this->assertStringContainsString(
@@ -423,7 +575,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$done = $this->import_with_media();
 
-		$this->assertSame( array(), (array) $done['skipped'] );
+		$this->assertSame( array(), self::losses( $done ) );
 		$names = array_map( static fn( string $url ): string => wp_basename( (string) strtok( $url, '?' ) ), $this->file_downloads );
 		sort( $names );
 		$this->assertSame(
@@ -460,7 +612,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$done = $this->run_to_the_end( $started['job_id'] );
 
 		$this->assertSame( 'done', $done['status'] );
-		$this->assertSame( array( 'media' => 1 ), (array) $done['skipped'] );
+		$this->assertSame( array( Report::FILE_NOT_COPIED => array( 'image' => 1 ) ), self::losses( $done ) );
 		$this->assertNotContains( $stuck_url, array_diff( $this->file_downloads, $downloads_before ) );
 		$this->assertStringContainsString( 'uploads/report.pdf', $this->row_content( self::row_page_id( 1, 1 ) ) );
 	}
@@ -584,10 +736,15 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 						: array(),
 					'title'      => array( array( 'plain_text' => 'Tasks' ) ),
 					'properties' => array(
-						'Name' => array(
+						'Name'     => array(
 							'id'    => 'title',
 							'type'  => 'title',
 							'title' => array(),
+						),
+						'Projects' => array(
+							'id'       => 'rel',
+							'type'     => 'relation',
+							'relation' => array(),
 						),
 					),
 				)
@@ -946,6 +1103,43 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertGreaterThan( 0, $data['document_id'] );
 
 		return $data;
+	}
+
+	private function finish( string $job_id, string $message = '' ): \WP_REST_Response {
+		$request = new WP_REST_Request( 'POST', "/cortext/v1/notion/import/{$job_id}/finish" );
+		$request->set_header( 'X-Notion-Key', 'secret' );
+		$request->set_param( 'job_id', $job_id );
+		if ( '' !== $message ) {
+			$request->set_param( 'message', $message );
+		}
+
+		return rest_do_request( $request );
+	}
+
+	/**
+	 * A tick response's counts by reason and kind, without the relation
+	 * property every import of the fixture reports.
+	 *
+	 * @param array $job Tick response.
+	 * @return array<string,array<string,int>>
+	 */
+	private static function losses( array $job ): array {
+		$losses = array();
+		foreach ( (array) $job['skipped'] as $reason => $entry ) {
+			if ( Report::UNSUPPORTED_PROPERTY !== $reason ) {
+				$losses[ $reason ] = $entry['kinds'];
+			}
+		}
+		return $losses;
+	}
+
+	/**
+	 * The whole report the job keeps, with its documents.
+	 *
+	 * @param string $job_id Job identifier.
+	 */
+	private function job_report( string $job_id ): array {
+		return (array) ( get_option( "cortext_notion_import_{$job_id}" )['skipped'] ?? array() );
 	}
 
 	private function tick_response( string $job_id ): \WP_REST_Response {

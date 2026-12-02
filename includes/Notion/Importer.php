@@ -23,9 +23,11 @@
  * paths.
  *
  * Field mapping is intentionally conservative: relations, rollups,
- * files etc. are skipped at v1, and people come across as their names. Breadcrumbs on the collection
- * (data-source id) and on each field (Notion property id + original
- * Notion type) let a future pass enrich the schema without a re-import.
+ * files etc. are skipped at v1 and recorded in the import's `Report`, like
+ * rows that fail to save, and people come across as their names.
+ * Breadcrumbs on the collection (data-source id) and on each field (Notion
+ * property id + original Notion type) let a future pass enrich the schema
+ * without a re-import.
  *
  * @package Cortext
  */
@@ -37,6 +39,7 @@ namespace Cortext\Notion;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Import\Report;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
@@ -125,12 +128,14 @@ final class Importer {
 	 * collection by attaching the field schema (which seeds the mirror trait
 	 * term and the locked data-view body).
 	 *
-	 * @param array $data_source The full `/data_sources/{id}` payload.
-	 * @param int   $parent_id   Document to nest the collection under, 0 for
-	 *                           the top of the page tree.
-	 * @return int|WP_Error      Collection document ID or error.
+	 * @param array  $data_source The full `/data_sources/{id}` payload.
+	 * @param Report $report      Collects the properties that can't come
+	 *                            across.
+	 * @param int    $parent_id   Document to nest the collection under, 0
+	 *                            for the top of the page tree.
+	 * @return int|WP_Error       Collection document ID or error.
 	 */
-	public function create_collection( array $data_source, int $parent_id = 0 ) {
+	public function create_collection( array $data_source, Report $report, int $parent_id = 0 ) {
 		$title     = $this->data_source_title( $data_source );
 		$documents = new Documents();
 
@@ -165,6 +170,14 @@ final class Importer {
 			}
 			if ( $field_id > 0 ) {
 				$field_ids[] = $field_id;
+			} elseif ( 'title' !== ( $prop['type'] ?? '' ) ) {
+				$report->add(
+					Report::UNSUPPORTED_PROPERTY,
+					(string) ( $prop['type'] ?? '' ),
+					(int) $collection_id,
+					1,
+					(string) $name
+				);
 			}
 		}
 
@@ -229,7 +242,9 @@ final class Importer {
 	 * @param int        $document_id Document ID.
 	 * @param array|null $icon        Notion `icon` object.
 	 * @param array|null $cover       Notion `cover` object.
-	 * @return array<string,int> What couldn't be brought in: `icon`, `cover`.
+	 * @return array<string,array<string,int>> What couldn't be brought in,
+	 *                                         by `Report` reason, then
+	 *                                         `icon` or `cover`.
 	 */
 	public function apply_identity( int $document_id, ?array $icon, ?array $cover ): array {
 		$skipped   = array();
@@ -253,7 +268,7 @@ final class Importer {
 			}
 			$value = DocumentIdentity::sanitize( $value );
 			if ( '' === $value ) {
-				$skipped['icon'] = 1;
+				$skipped[ Report::FILE_NOT_COPIED ]['icon'] = 1;
 			} else {
 				update_post_meta( $document_id, DocumentIdentity::META_KEY, wp_slash( $value ) );
 				$has_icon = true;
@@ -265,7 +280,7 @@ final class Importer {
 			if ( is_int( $image ) && set_post_thumbnail( $document_id, $image ) ) {
 				$has_cover = true;
 			} else {
-				$skipped['cover'] = 1;
+				$skipped[ Report::FILE_NOT_COPIED ]['cover'] = 1;
 			}
 		}
 
@@ -304,11 +319,12 @@ final class Importer {
 	/**
 	 * Insert a batch of Notion rows into a Cortext collection.
 	 *
-	 * @param int   $collection_id Cortext collection document ID.
-	 * @param array $raw_rows      Notion `/query` results (page objects).
-	 * @return int[]               IDs of the rows inserted.
+	 * @param int    $collection_id Cortext collection document ID.
+	 * @param array  $raw_rows      Notion `/query` results (page objects).
+	 * @param Report $report        Collects the rows that fail to save.
+	 * @return int[]                IDs of the rows inserted.
 	 */
-	public function import_rows( int $collection_id, array $raw_rows ): array {
+	public function import_rows( int $collection_id, array $raw_rows, Report $report ): array {
 		if ( ! Document::is_collection( $collection_id ) ) {
 			return array();
 		}
@@ -373,6 +389,13 @@ final class Importer {
 			$row_id = $documents->save( $payload );
 
 			if ( $row_id instanceof WP_Error || $row_id < 1 ) {
+				$report->add(
+					Report::SAVE_FAILED,
+					'document',
+					$collection_id,
+					1,
+					'' === $title ? __( '(untitled)', 'cortext' ) : $title
+				);
 				continue;
 			}
 
@@ -413,8 +436,11 @@ final class Importer {
 	 * @param int   $row_id Document ID.
 	 * @param array $blocks The page's Notion blocks, each with its fetched
 	 *                      `children`.
-	 * @return array<string,int>|WP_Error Blocks that didn't map, keyed by
-	 *                                    Notion type, or the save error.
+	 * @return array<string,array<string,int>>|WP_Error What didn't come
+	 *                                                  across, by `Report`
+	 *                                                  reason then Notion
+	 *                                                  type, or the save
+	 *                                                  error.
 	 */
 	public function import_content( int $row_id, array $blocks ) {
 		$converter = new BlockConverter( array( $this, 'find_imported_document' ) );

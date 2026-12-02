@@ -22,6 +22,7 @@ import { chevronDown, chevronRight } from '@wordpress/icons';
 import { useNavigate } from '@tanstack/react-router';
 
 import './ImportPane.scss';
+import ImportHistory from './ImportHistory';
 import { extractCollections, extractPages, runImport } from './notionImport';
 import { skippedSummary } from './notionSkippedSummary';
 import { DOCUMENT_POST_TYPE, FULL_PAGE_COLLECTION_QUERY } from '../collections';
@@ -64,6 +65,9 @@ export default function ImportPane() {
 	const [ importJobs, setImportJobs ] = useState( {} );
 	const { invalidateResolution } = useDispatch( 'core' );
 
+	// Bumped when an import stops, so the recent imports load again.
+	const [ historyKey, setHistoryKey ] = useState( 0 );
+
 	// Run the server-side import for one collection or page. The client
 	// orchestrates the start → tick loop and surfaces progress per Notion
 	// id. Several imports can run in parallel; the per-card button state
@@ -103,33 +107,44 @@ export default function ImportPane() {
 				notifySidebarTreeChanged();
 			};
 			let started = false;
+			const refreshHistory = () => setHistoryKey( ( key ) => key + 1 );
 
-			runImport( notionApiKey, item.source, ( progress ) => {
-				if ( ! started && progress.document_id ) {
-					started = true;
+			runImport(
+				notionApiKey,
+				item.source,
+				( progress ) => {
+					if ( ! started && progress.document_id ) {
+						started = true;
+						refreshSidebar();
+					}
+					setImportJobs( ( prev ) => ( {
+						...prev,
+						[ item.id ]: {
+							...( prev[ item.id ] ?? {} ),
+							status:
+								progress.status === 'done' ? 'done' : 'running',
+							processed: progress.processed ?? 0,
+							phase: progress.phase,
+							contentDone: progress.content_done ?? 0,
+							skipped: progress.skipped,
+							retryAfter: progress.retryAfter ?? 0,
+							document_id:
+								progress.document_id ??
+								prev[ item.id ]?.document_id,
+							document_slug:
+								progress.document_slug ??
+								prev[ item.id ]?.document_slug,
+							message: null,
+						},
+					} ) );
+				},
+				// A failed import is listed once the server has it.
+				refreshHistory
+			)
+				.then( () => {
 					refreshSidebar();
-				}
-				setImportJobs( ( prev ) => ( {
-					...prev,
-					[ item.id ]: {
-						...( prev[ item.id ] ?? {} ),
-						status: progress.status === 'done' ? 'done' : 'running',
-						processed: progress.processed ?? 0,
-						phase: progress.phase,
-						contentDone: progress.content_done ?? 0,
-						skipped: progress.skipped,
-						retryAfter: progress.retryAfter ?? 0,
-						document_id:
-							progress.document_id ??
-							prev[ item.id ]?.document_id,
-						document_slug:
-							progress.document_slug ??
-							prev[ item.id ]?.document_slug,
-						message: null,
-					},
-				} ) );
-			} )
-				.then( refreshSidebar )
+					refreshHistory();
+				} )
 				.catch( ( err ) => {
 					setImportJobs( ( prev ) => ( {
 						...prev,
@@ -209,6 +224,7 @@ export default function ImportPane() {
 					/>
 				</>
 			) }
+			<ImportHistory refreshKey={ historyKey } />
 		</div>
 	);
 }

@@ -26,6 +26,11 @@ const TRANSIENT_STATUSES = [ undefined, 500, 502, 503, 504 ];
 // 16 and 32 seconds in between.
 const MAX_TRANSIENT_RETRIES = 5;
 
+// How long to keep telling the server a failed job stopped while a tick
+// still holds it: just past the server's 60 s tick lock, which is how long
+// a tick that died without letting go keeps the job.
+const MAX_ABANDON_WAIT_SECS = 70;
+
 const sleep = ( ms ) => new Promise( ( r ) => setTimeout( r, ms ) );
 
 /**
@@ -135,15 +140,38 @@ function tickImport( key, jobId ) {
 }
 
 // POST /cortext/v1/notion/import/{jobId}/finish — drops the persisted
-// job record once the client has observed the terminal state.
-function finishImport( key, jobId ) {
+// job record once the client is done with it. With a `message`, a job the
+// server still runs is stopped as an error first, so it shows in the
+// recent imports.
+function finishImport( key, jobId, message ) {
 	return apiFetch( {
 		path: `/cortext/v1/notion/import/${ encodeURIComponent(
 			jobId
 		) }/finish`,
 		method: 'POST',
 		headers: { 'X-Notion-Key': key },
+		data: message ? { message } : undefined,
 	} );
+}
+
+// Tells the server the client gave up on a job, waiting out a tick that
+// still holds it, even one that died. Best effort: the import has failed
+// either way.
+async function abandonImport( key, jobId, message ) {
+	let waited = 0;
+	while ( waited <= MAX_ABANDON_WAIT_SECS ) {
+		try {
+			await finishImport( key, jobId, message );
+			return;
+		} catch ( err ) {
+			if ( err?.data?.status !== 429 ) {
+				return;
+			}
+			const wait = Math.max( 1, Number( err.data.retry_after ) || 1 );
+			waited += wait;
+			await sleep( wait * 1000 );
+		}
+	}
 }
 
 /**
@@ -154,16 +182,33 @@ function finishImport( key, jobId ) {
  * in so far stays behind in Cortext; per the v1 "always new copy" decision
  * the user can re-run from scratch).
  *
+ * When it rejects after the job started, it also tells the server the job
+ * stopped, so it's listed in the recent imports. That can take up to a
+ * minute while a tick still holds the job, so it doesn't hold the rejection
+ * back; `onStopped` is called once the server has it.
+ *
  * @param {string}   key        Notion integration key.
  * @param {Object}   source     What to import: `{ data_source_id }` or
  *                              `{ page_id }`.
  * @param {Function} onProgress Optional progress callback.
+ * @param {Function} onStopped  Optional callback for when a failed job is
+ *                              recorded as stopped.
  * @return {Promise<Object>}    Terminal job state.
  */
-export async function runImport( key, source, onProgress ) {
+export async function runImport( key, source, onProgress, onStopped ) {
 	const started = await startImport( key, source );
 	onProgress?.( started );
 
+	try {
+		return await tickUntilDone( key, started, onProgress );
+	} catch ( err ) {
+		abandonImport( key, started.job_id, err?.message ).then( onStopped );
+		throw err;
+	}
+}
+
+// The tick loop of `runImport`, from the started job to its last state.
+async function tickUntilDone( key, started, onProgress ) {
 	let state = started;
 	let stalledTicks = 0;
 	let failedTicks = 0;
@@ -190,7 +235,6 @@ export async function runImport( key, source, onProgress ) {
 		// The server stops a job with `status: 'error'` and a message, for
 		// example when its collection is archived or trashed mid-import.
 		if ( next.status === 'error' ) {
-			finishImport( key, next.job_id ).catch( () => {} );
 			throw new Error( next.message );
 		}
 
