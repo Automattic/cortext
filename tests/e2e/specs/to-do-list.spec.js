@@ -410,4 +410,74 @@ test.describe( 'To-do list', () => {
 			await deleteIfCreated( requestUtils, doc?.id );
 		}
 	} );
+
+	test( 'Ordered numbers a to-do list and keeps its checkboxes', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		let doc;
+
+		try {
+			doc = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `Numbered to-dos ${ Date.now()
+						.toString( 36 )
+						.slice( -4 ) }`,
+					status: 'private',
+					content:
+						'<!-- wp:list {"toDo":true} --><ul class="wp-block-list">' +
+						'<!-- wp:list-item {"checked":true} --><li>One</li><!-- /wp:list-item -->' +
+						'<!-- wp:list-item {"checked":false} --><li>Two</li><!-- /wp:list-item -->' +
+						'</ul><!-- /wp:list -->',
+				},
+			} );
+			await openDocument( admin, page, doc.id );
+
+			const item = page
+				.frameLocator( '[name="editor-canvas"]' )
+				.locator( '[data-type="core/list-item"]' )
+				.first();
+			await expect( item ).toBeVisible();
+			await page.evaluate( () => {
+				const { getBlocks } =
+					window.wp.data.select( 'core/block-editor' );
+				window.wp.data
+					.dispatch( 'core/block-editor' )
+					.selectBlock(
+						getBlocks().find(
+							( block ) => block.name === 'core/list'
+						).clientId
+					);
+			} );
+			await page
+				.getByRole( 'toolbar', { name: 'Block tools' } )
+				.getByRole( 'button', { name: 'Ordered', exact: true } )
+				.click();
+
+			await expect
+				.poll( () =>
+					item.evaluate(
+						( element ) =>
+							element.ownerDocument.defaultView.getComputedStyle(
+								element
+							).listStyleType
+					)
+				)
+				.toBe( 'decimal' );
+			await expect( item ).toHaveClass( /is-checked/ );
+			await expect
+				.poll( () => lists( page ) )
+				.toEqual( [
+					[
+						{ text: 'One', checked: true, children: [] },
+						{ text: 'Two', checked: false, children: [] },
+					],
+				] );
+		} finally {
+			await deleteIfCreated( requestUtils, doc?.id );
+		}
+	} );
 } );
