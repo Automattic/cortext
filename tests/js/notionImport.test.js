@@ -176,6 +176,44 @@ describe( 'runImport', () => {
 			} );
 		} );
 
+		it( 'tells the server it gave up, with why, before rejecting', async () => {
+			failTicks( 6, { data: { status: 502 }, message: 'Bad gateway' } );
+			await expect( runImport( 'key', 'ds-1' ) ).rejects.toMatchObject( {
+				message: 'Bad gateway',
+			} );
+
+			expect( apiFetch.mock.calls.at( -1 )[ 0 ] ).toMatchObject( {
+				path: '/cortext/v1/notion/import/job-1/finish',
+				data: { message: 'Bad gateway' },
+			} );
+		} );
+
+		it( 'waits for a tick the server is still running before giving up', async () => {
+			let finishes = 0;
+			apiFetch.mockImplementation( ( { path } ) => {
+				if ( path.endsWith( '/start' ) ) {
+					return Promise.resolve( job() );
+				}
+				if ( path.endsWith( '/tick' ) ) {
+					return Promise.reject( {
+						data: { status: 400 },
+						message: 'Notion said no.',
+					} );
+				}
+				finishes += 1;
+				return finishes === 1
+					? Promise.reject( {
+							data: { status: 429, retry_after: 2 },
+					  } )
+					: Promise.resolve( { finished: true } );
+			} );
+
+			await expect( runImport( 'key', 'ds-1' ) ).rejects.toMatchObject( {
+				message: 'Notion said no.',
+			} );
+			expect( finishes ).toBe( 2 );
+		} );
+
 		it( 'does not retry errors that would fail again', async () => {
 			failTicks( 1, {
 				data: { status: 400 },

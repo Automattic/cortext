@@ -26,6 +26,14 @@ final class ImportsController {
 
 	private Documents $documents;
 
+	/**
+	 * Documents resolved during this request, by id, or null when the user
+	 * can't open them.
+	 *
+	 * @var array<int,array<string,mixed>|null>
+	 */
+	private array $targets = array();
+
 	public function __construct( ?Documents $documents = null ) {
 		$this->documents = $documents ?? new Documents();
 	}
@@ -54,8 +62,24 @@ final class ImportsController {
 	}
 
 	public function get_imports(): WP_REST_Response {
+		$stored = ReportStore::all();
+
+		// Load every document the imports name in one go, instead of one
+		// at a time while formatting them.
+		$ids = array();
+		foreach ( $stored as $import ) {
+			$ids[] = (int) ( $import['collection_id'] ?? 0 );
+			foreach ( (array) ( $import['skipped'] ?? array() ) as $entry ) {
+				$ids = array_merge( $ids, array_map( 'intval', array_keys( (array) ( $entry['documents'] ?? array() ) ) ) );
+			}
+		}
+		$ids = array_values( array_unique( array_filter( $ids ) ) );
+		if ( array() !== $ids ) {
+			_prime_post_caches( $ids, true, true );
+		}
+
 		$imports = array();
-		foreach ( ReportStore::all() as $import ) {
+		foreach ( $stored as $import ) {
 			$imports[] = $this->format_import( $import );
 		}
 
@@ -111,7 +135,10 @@ final class ImportsController {
 	 * @return array<string,mixed>|null
 	 */
 	private function target( int $id ): ?array {
-		$target = $this->documents->format_target( $id );
-		return is_wp_error( $target ) ? null : $target;
+		if ( ! array_key_exists( $id, $this->targets ) ) {
+			$target               = $this->documents->format_target( $id );
+			$this->targets[ $id ] = is_wp_error( $target ) ? null : $target;
+		}
+		return $this->targets[ $id ];
 	}
 }

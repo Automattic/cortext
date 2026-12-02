@@ -132,28 +132,28 @@ final class BlockConverter {
 		$type     = (string) ( $block['type'] ?? '' );
 		$data     = is_array( $block[ $type ] ?? null ) ? $block[ $type ] : array();
 		$children = is_array( $block['children'] ?? null ) ? $block['children'] : array();
-		$text     = $this->rich_text_html( (array) ( $data['rich_text'] ?? array() ) );
+		$text     = fn(): string => $this->rich_text_html( (array) ( $data['rich_text'] ?? array() ) );
 
 		switch ( $type ) {
 			case 'paragraph':
-				return $this->with_children( $this->paragraph( $text ), $children );
+				return $this->with_children( $this->paragraph( $text() ), $children );
 
 			case 'heading_1':
 			case 'heading_2':
 			case 'heading_3':
 				if ( ! empty( $data['is_toggleable'] ) ) {
-					return array( $this->details( $text, $children ) );
+					return array( $this->details( $text(), $children ) );
 				}
 				// The document title is the page's only h1, so Notion's
 				// headings shift down one level.
 				$level = (int) substr( $type, -1 ) + 1;
-				return $this->with_children( $this->heading( $text, $level ), $children );
+				return $this->with_children( $this->heading( $text(), $level ), $children );
 
 			case 'toggle':
-				return array( $this->details( $text, $children ) );
+				return array( $this->details( $text(), $children ) );
 
 			case 'quote':
-				$inner = array_merge( array( $this->paragraph( $text ) ), $this->convert_list( $children ) );
+				$inner = array_merge( array( $this->paragraph( $text() ) ), $this->convert_list( $children ) );
 				return array(
 					$this->block( 'core/quote', array(), '<blockquote class="wp-block-quote">', '</blockquote>', $inner ),
 				);
@@ -259,7 +259,7 @@ final class BlockConverter {
 				return array();
 		}
 
-		return $this->unmapped( $type, $data, $children );
+		return $this->unmapped( $type, $text(), $data, $children );
 	}
 
 	/**
@@ -267,14 +267,14 @@ final class BlockConverter {
 	 * it as skipped.
 	 *
 	 * @param string $type     Notion block type.
+	 * @param string $text     The block's rich text as HTML.
 	 * @param array  $data     The block's type-specific payload.
 	 * @param array  $children Fetched children.
 	 * @return array[]
 	 */
-	private function unmapped( string $type, array $data, array $children ): array {
+	private function unmapped( string $type, string $text, array $data, array $children ): array {
 		$this->count_skipped( Report::UNSUPPORTED_BLOCK, '' === $type ? 'unsupported' : $type );
 
-		$text = $this->rich_text_html( (array) ( $data['rich_text'] ?? array() ) );
 		if ( '' === $text && isset( $data['title'] ) && is_string( $data['title'] ) ) {
 			// Child pages and databases only carry a title.
 			$text = $this->escape( $data['title'] );

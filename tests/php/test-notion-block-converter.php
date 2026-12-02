@@ -256,6 +256,25 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 		);
 	}
 
+	public function test_links_are_counted_once_in_unmapped_blocks_and_not_in_code(): void {
+		$link      = $this->text( 'elsewhere', array(), '/ffffffffffffffffffffffffffffffff' );
+		$converter = new BlockConverter();
+		$converter->to_markup(
+			array(
+				$this->block( 'callout', array( $link ) ),
+				$this->block( 'code', array( $link ) ),
+			)
+		);
+
+		$this->assertSame(
+			array(
+				Report::LINK_NOT_IMPORTED => array( 'link' => 1 ),
+				Report::UNSUPPORTED_BLOCK => array( 'callout' => 1 ),
+			),
+			$converter->skipped()
+		);
+	}
+
 	public function test_columns_keep_their_widths(): void {
 		$markup = $this->convert(
 			array(

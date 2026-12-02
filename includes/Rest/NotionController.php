@@ -133,9 +133,13 @@ final class NotionController {
 				'callback'            => array( $this, 'finish' ),
 				'permission_callback' => array( $this, 'can_import' ),
 				'args'                => array(
-					'job_id' => array(
+					'job_id'  => array(
 						'type'     => 'string',
 						'required' => true,
+					),
+					'message' => array(
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_text_field',
 					),
 				),
 			)
@@ -573,17 +577,18 @@ final class NotionController {
 	/**
 	 * POST /cortext/v1/notion/import/{job_id}/finish
 	 *
-	 * Best-effort cleanup: deletes the job record once the client has
-	 * observed the terminal state. Only allowed on non-running jobs to
-	 * avoid discarding mid-flight cursor state. A 404 means the job is
-	 * already gone, which the client should treat as success.
+	 * Best-effort cleanup: deletes the job record once the client is done
+	 * with it. A job still running is one the client gave up on, after an
+	 * error it couldn't get past: it's stopped as an `error` with the
+	 * client's `message`, so it shows in the recent imports with what it
+	 * skipped so far. A 404 means the job is already gone, which the
+	 * client should treat as success.
 	 *
 	 * @param WP_REST_Request $request Incoming request.
 	 */
 	public function finish( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		$job_id = (string) $request->get_param( 'job_id' );
-		$job    = $this->load_job( $job_id );
-		if ( null === $job ) {
+		if ( null === $this->load_job( $job_id ) ) {
 			return new WP_Error(
 				'cortext_notion_import_job_not_found',
 				__( 'Import job not found.', 'cortext' ),
@@ -591,12 +596,24 @@ final class NotionController {
 			);
 		}
 
-		if ( 'running' === $job['status'] ) {
+		// A tick still running would save the job again after it's gone.
+		if ( ! $this->lock_job( $job_id ) ) {
 			return new WP_Error(
-				'cortext_notion_import_job_running',
-				__( 'Cannot finish a running import.', 'cortext' ),
-				array( 'status' => 409 )
+				'cortext_notion_import_busy',
+				__( 'The import is still working on the previous step.', 'cortext' ),
+				array(
+					'status'      => 429,
+					'retry_after' => self::BUSY_RETRY_SECONDS,
+				)
 			);
+		}
+
+		$job = (array) $this->load_job( $job_id );
+		if ( 'running' === $job['status'] ) {
+			$message        = trim( (string) $request->get_param( 'message' ) );
+			$job['status']  = 'error';
+			$job['message'] = '' === $message ? __( 'The import stopped before it finished.', 'cortext' ) : $message;
+			$this->save_job( $job_id, $job );
 		}
 
 		delete_option( self::JOB_OPTION_PREFIX . $job_id );
@@ -653,13 +670,31 @@ final class NotionController {
 				'processed'       => (int) $job['processed'],
 				'phase'           => (string) $job['phase'],
 				'content_done'    => (int) $job['content_done'],
-				'skipped'         => (object) $job['skipped'],
+				'skipped'         => (object) self::skipped_counts( $job['skipped'] ),
 				'status'          => (string) $job['status'],
 				'has_more'        => 'running' === $job['status'],
 				'message'         => $job['message'] ?? null,
 			),
 			200
 		);
+	}
+
+	/**
+	 * A job's report without its documents, which only the recent imports
+	 * list needs, so tick responses stay small.
+	 *
+	 * @param array $skipped `Report::to_array()`.
+	 * @return array<string,array{count:int,kinds:array<string,int>}>
+	 */
+	private static function skipped_counts( array $skipped ): array {
+		$counts = array();
+		foreach ( $skipped as $reason => $entry ) {
+			$counts[ $reason ] = array(
+				'count' => $entry['count'],
+				'kinds' => $entry['kinds'],
+			);
+		}
+		return $counts;
 	}
 
 	/**
