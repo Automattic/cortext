@@ -51,7 +51,8 @@ trait InMemoryPostsQuery {
 	/**
 	 * Short-circuits `WP_Query` for queries WorDBless cannot serve from its
 	 * `wpdb` mock. Handles the filter shapes used across the Cortext test
-	 * suite: post_type, post_status (including `trash`), post_parent,
+	 * suite: post_type, post_status (including `trash`), post_parent (0 for
+	 * top level), post__not_in, post_parent__not_in,
 	 * meta_key+meta_value, `s` search, and pagination.
 	 *
 	 * @param mixed    $pre   Existing filter return; passed through when null.
@@ -66,7 +67,8 @@ trait InMemoryPostsQuery {
 
 		$vars = $query->query_vars;
 
-		$wants_parent_filter   = ! empty( $vars['post_parent'] );
+		$wants_parent_filter   = is_numeric( $vars['post_parent'] ?? '' );
+		$wants_not_in          = ! empty( $vars['post__not_in'] ) || ! empty( $vars['post_parent__not_in'] );
 		$wants_meta_filter     = ! empty( $vars['meta_key'] );
 		$wants_meta_query      = ! empty( $vars['meta_query'] ) && is_array( $vars['meta_query'] );
 		$wants_tax_query       = ! empty( $vars['tax_query'] ) && is_array( $vars['tax_query'] );
@@ -82,6 +84,7 @@ trait InMemoryPostsQuery {
 
 		if (
 			! $wants_parent_filter &&
+			! $wants_not_in &&
 			! $wants_meta_filter &&
 			! $wants_meta_query &&
 			! $wants_tax_query &&
@@ -108,6 +111,16 @@ trait InMemoryPostsQuery {
 			$candidates = array_filter(
 				$candidates,
 				static fn( WP_Post $post ): bool => (int) $post->post_parent === $parent
+			);
+		}
+
+		if ( $wants_not_in ) {
+			$excluded_ids     = array_map( 'intval', (array) ( $vars['post__not_in'] ?? array() ) );
+			$excluded_parents = array_map( 'intval', (array) ( $vars['post_parent__not_in'] ?? array() ) );
+			$candidates       = array_filter(
+				$candidates,
+				static fn( WP_Post $post ): bool => ! in_array( (int) $post->ID, $excluded_ids, true )
+					&& ! in_array( (int) $post->post_parent, $excluded_parents, true )
 			);
 		}
 
@@ -234,6 +247,16 @@ trait InMemoryPostsQuery {
 		$query->max_num_pages = $per_page > 0 ? (int) ceil( $total / $per_page ) : 0;
 		if ( $per_page > 0 ) {
 			$candidates = array_slice( $candidates, ( $page - 1 ) * $per_page, $per_page );
+		}
+
+		if ( 'id=>parent' === ( $vars['fields'] ?? '' ) ) {
+			return array_map(
+				static fn( WP_Post $post ): object => (object) array(
+					'ID'          => (int) $post->ID,
+					'post_parent' => (int) $post->post_parent,
+				),
+				$candidates
+			);
 		}
 
 		if ( 'ids' === ( $vars['fields'] ?? '' ) ) {
