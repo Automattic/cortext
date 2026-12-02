@@ -11,6 +11,7 @@ let mockPropertiesProps;
 let mockPendingSaves;
 let mockFlushNow;
 let mockAutosaveStatus;
+let mockCanvasPaints;
 const mockClearEntityRecordEdits = jest.fn();
 
 jest.mock( '@wordpress/components', () => ( {
@@ -128,7 +129,12 @@ jest.mock( '../../../src/components/EditorBody', () => {
 
 	return {
 		__esModule: true,
-		default: function MockEditorBody() {
+		default: function MockEditorBody( { onReady } ) {
+			React.useEffect( () => {
+				if ( mockCanvasPaints ) {
+					onReady?.();
+				}
+			}, [ onReady ] );
 			mockSaveRowField =
 				React.useContext( RowMutationContext ).saveRowField;
 			const { registerPendingSaves } =
@@ -172,6 +178,7 @@ describe( 'TemplateEditorModal', () => {
 		mockPendingSaves = null;
 		mockFlushNow = jest.fn().mockResolvedValue( true );
 		mockAutosaveStatus = 'idle';
+		mockCanvasPaints = true;
 		mockClearEntityRecordEdits.mockReset();
 		deleteTemplate.mockReset();
 		duplicateTemplate.mockReset();
@@ -269,6 +276,31 @@ describe( 'TemplateEditorModal', () => {
 
 		expect( screen.getByText( 'Loading' ) ).toBeInTheDocument();
 		expect( screen.queryByRole( 'alert' ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'keeps the spinner up until the canvas has painted', async () => {
+		mockCanvasPaints = false;
+		const { container } = render(
+			<TemplateEditorModal kind="page" templateId={ 123 } />
+		);
+		await screen.findByTestId( 'editor-body' );
+
+		expect( screen.getByText( 'Loading' ) ).toBeInTheDocument();
+		expect(
+			container.querySelector( '[data-state="preparing"]' )
+		).toContainElement( screen.getByTestId( 'editor-body' ) );
+	} );
+
+	it( 'fades the canvas in once it has painted', async () => {
+		const { container } = render(
+			<TemplateEditorModal kind="page" templateId={ 123 } />
+		);
+		await screen.findByTestId( 'editor-body' );
+
+		expect( screen.queryByText( 'Loading' ) ).not.toBeInTheDocument();
+		expect(
+			container.querySelector( '[data-state="entering"]' )
+		).toContainElement( screen.getByTestId( 'editor-body' ) );
 	} );
 
 	it( 'shows an error instead of spinning when the template does not load', () => {

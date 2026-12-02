@@ -196,6 +196,10 @@ export default function TemplateEditorModal( {
 		};
 	}, [ isRowTemplate, templateId ] );
 	const isReady = Boolean( record ) && fieldValues !== null;
+	// The canvas stays hidden behind the spinner until it has painted, then
+	// fades in the way a peek's document does.
+	const [ paneState, setPaneState ] = useState( 'preparing' );
+	const showCanvas = useCallback( () => setPaneState( 'entering' ), [] );
 	const didLoadFail = ( ! record && hasResolved ) || didDefaultsFail;
 
 	const saveEverything = useCallback( async () => {
@@ -472,62 +476,93 @@ export default function TemplateEditorModal( {
 							{ __( "Couldn't open the template.", 'cortext' ) }
 						</Notice>
 					) : null }
-					{ ! isReady && ! didLoadFail ? (
-						<div className="cortext-row-detail__pane cortext-row-detail__pane--loading">
-							<Spinner />
-						</div>
-					) : null }
-					{ isReady && ! didLoadFail ? (
-						<ActiveEditorProvider>
-							<EditorProvider
-								post={ record }
-								settings={ getEditorSettings() }
-								useSubRegistry
-							>
-								<CortextLinkSuggestions />
-								<SlotFillProvider>
-									<EditorSurfaceProvider
-										hasBlockInspector={ false }
-									>
-										<RowMutationContext.Provider
-											value={ mutationContext }
+					{ ! didLoadFail ? (
+						<div className="cortext-row-detail__pane-stack">
+							{ paneState === 'preparing' ? (
+								<div className="cortext-row-detail__pane cortext-row-detail__pane--loading">
+									<Spinner />
+								</div>
+							) : null }
+							{ isReady ? (
+								<div
+									className="cortext-row-detail__pane"
+									data-state={ paneState }
+								>
+									<ActiveEditorProvider>
+										<EditorProvider
+											post={ record }
+											settings={ getEditorSettings() }
+											useSubRegistry
 										>
-											<DocumentPropertiesProvider
-												collectionId={ collectionId }
-												rowId={ templateId }
-												traits={ traits }
-												fields={ templateFields }
-												allFields={ templateFields }
-												detailLayoutEntries={ [] }
-												fallbackRecord={ templateRow }
-												isVisible
-											>
-												<TemplateAutosaveBridge
-													templateId={ templateId }
-													onApi={ ( api ) => {
-														apiRef.current = api;
-													} }
-													onSaved={ handleSaved }
-												/>
-												<EditorBody
-													isActive
-													showIdentityActions={
-														false
-													}
-													postId={ templateId }
-													postType={
-														TEMPLATE_POST_TYPE
-													}
-													extraStyles={
-														TEMPLATE_EXTRA_STYLES
-													}
-												/>
-											</DocumentPropertiesProvider>
-										</RowMutationContext.Provider>
-									</EditorSurfaceProvider>
-								</SlotFillProvider>
-							</EditorProvider>
-						</ActiveEditorProvider>
+											<CortextLinkSuggestions />
+											<SlotFillProvider>
+												<EditorSurfaceProvider
+													hasBlockInspector={ false }
+												>
+													<RowMutationContext.Provider
+														value={
+															mutationContext
+														}
+													>
+														<DocumentPropertiesProvider
+															collectionId={
+																collectionId
+															}
+															rowId={ templateId }
+															traits={ traits }
+															fields={
+																templateFields
+															}
+															allFields={
+																templateFields
+															}
+															detailLayoutEntries={ [] }
+															fallbackRecord={
+																templateRow
+															}
+															isVisible
+														>
+															<TemplateAutosaveBridge
+																templateId={
+																	templateId
+																}
+																onApi={ (
+																	api
+																) => {
+																	apiRef.current =
+																		api;
+																} }
+																onSaved={
+																	handleSaved
+																}
+															/>
+															<EditorBody
+																isActive
+																onReady={
+																	showCanvas
+																}
+																showIdentityActions={
+																	false
+																}
+																postId={
+																	templateId
+																}
+																postType={
+																	TEMPLATE_POST_TYPE
+																}
+																extraStyles={
+																	TEMPLATE_EXTRA_STYLES
+																}
+															/>
+														</DocumentPropertiesProvider>
+													</RowMutationContext.Provider>
+												</EditorSurfaceProvider>
+											</SlotFillProvider>
+										</EditorProvider>
+									</ActiveEditorProvider>
+								</div>
+							) : null }
+						</div>
 					) : null }
 				</div>
 			</div>
