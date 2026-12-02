@@ -2,9 +2,9 @@
 //
 // The checkbox is drawn by CSS in the item's start gutter, so clicking there
 // ticks it; Mod+Enter ticks it from the keyboard, and the toolbar's Done
-// button is the accessible control. A list's "To-do list" toolbar button and
-// "Transform" menu switch it between a to-do list and a plain one, and every
-// list keeps its items in step with that (see `listChanges`).
+// button is the accessible control. "Transform" switches a list between a
+// to-do list and a plain one, and every list keeps its items in step with
+// that (see `listChanges`).
 import { __ } from '@wordpress/i18n';
 import { createHigherOrderComponent } from '@wordpress/compose';
 import {
@@ -65,7 +65,7 @@ export function toggleListAttributes( items, toToDos ) {
 /**
  * What has to change to keep a list and its items in step.
  *
- * - When the list was just switched (toolbar, "Transform", undo), its items
+ * - When the list was just switched ("Transform", undo), its items
  *   follow: they become unticked to-dos, or bullets.
  * - Otherwise, a to-do list turns any bullet that lands in it, from the
  *   in-between inserter, a paste or a drop, into an unticked to-do.
@@ -255,24 +255,6 @@ function ToDoItemControls( { clientId, checked } ) {
 	);
 }
 
-function ToDoListControls( { clientId, toDo } ) {
-	const { updateBlockAttributes } = useDispatch( blockEditorStore );
-	return (
-		<BlockControls group="block">
-			<ToolbarButton
-				icon={ toDoListIcon }
-				label={ __( 'To-do list', 'cortext' ) }
-				isPressed={ toDo }
-				onClick={ () =>
-					updateBlockAttributes( clientId, {
-						toDo: toDo ? undefined : true,
-					} )
-				}
-			/>
-		</BlockControls>
-	);
-}
-
 const withToDoControls = createHigherOrderComponent(
 	( BlockEdit ) =>
 		function ToDoControls( props ) {
@@ -290,12 +272,6 @@ const withToDoControls = createHigherOrderComponent(
 						) }
 					{ name === 'core/list' && (
 						<ListSync
-							clientId={ clientId }
-							toDo={ !! attributes.toDo }
-						/>
-					) }
-					{ isSelected && name === 'core/list' && (
-						<ToDoListControls
 							clientId={ clientId }
 							toDo={ !! attributes.toDo }
 						/>

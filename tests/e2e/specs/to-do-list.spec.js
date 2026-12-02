@@ -265,7 +265,7 @@ test.describe( 'To-do list', () => {
 		}
 	} );
 
-	test( 'the list toolbar turns a to-do list into a plain list and back', async ( {
+	test( 'Transform turns a to-do list into a plain list and back', async ( {
 		admin,
 		page,
 		requestUtils,
@@ -315,13 +315,15 @@ test.describe( 'To-do list', () => {
 					);
 			} );
 
-			// The block switcher is named "To-do list" too; the toggle is the
-			// one with a pressed state.
-			const toggle = page.locator(
-				'button.components-toolbar-button[aria-label="To-do list"]'
-			);
-			await expect( toggle ).toHaveAttribute( 'aria-pressed', 'true' );
-			await toggle.click();
+			const switcher = ( name ) =>
+				page
+					.getByRole( 'toolbar', { name: 'Block tools' } )
+					.getByRole( 'button', { name, exact: true } );
+
+			await switcher( 'To-do list' ).click();
+			await page
+				.getByRole( 'menuitem', { name: 'List', exact: true } )
+				.click();
 			await expect
 				.poll( () => lists( page ) )
 				.toEqual( [
@@ -331,7 +333,10 @@ test.describe( 'To-do list', () => {
 					],
 				] );
 
-			await toggle.click();
+			await switcher( 'List' ).click();
+			await page
+				.getByRole( 'menuitem', { name: 'To-do list', exact: true } )
+				.click();
 			await expect
 				.poll( () => lists( page ) )
 				.toEqual( [
@@ -345,7 +350,7 @@ test.describe( 'To-do list', () => {
 		}
 	} );
 
-	test( 'an item added to a to-do list is a to-do, and Transform switches the list', async ( {
+	test( 'an item added to a to-do list is a to-do', async ( {
 		admin,
 		page,
 		requestUtils,
@@ -357,7 +362,7 @@ test.describe( 'To-do list', () => {
 				method: 'POST',
 				path: '/wp/v2/crtxt_documents',
 				data: {
-					title: `To-do transform ${ Date.now()
+					title: `To-do insert ${ Date.now()
 						.toString( 36 )
 						.slice( -4 ) }`,
 					status: 'private',
@@ -369,7 +374,13 @@ test.describe( 'To-do list', () => {
 				},
 			} );
 			await openDocument( admin, page, doc.id );
-			await expect.poll( () => lists( page ) ).toHaveLength( 1 );
+			// Wait for the canvas, so the insert lands in the loaded document.
+			await expect(
+				page
+					.frameLocator( '[name="editor-canvas"]' )
+					.locator( '[data-type="core/list-item"]' )
+					.first()
+			).toBeVisible();
 
 			// What the in-between inserter adds: a bare list item.
 			await page.evaluate( () => {
@@ -393,33 +404,6 @@ test.describe( 'To-do list', () => {
 						{ text: 'One', checked: true, children: [] },
 						{ text: 'Inserted', checked: false, children: [] },
 						{ text: 'Two', checked: false, children: [] },
-					],
-				] );
-
-			await page.evaluate( () => {
-				const { getBlocks } =
-					window.wp.data.select( 'core/block-editor' );
-				window.wp.data
-					.dispatch( 'core/block-editor' )
-					.selectBlock(
-						getBlocks().find(
-							( block ) => block.name === 'core/list'
-						).clientId
-					);
-			} );
-			await page
-				.getByRole( 'toolbar', { name: 'Block tools' } )
-				.getByRole( 'button', { name: 'To-do list', exact: true } )
-				.first()
-				.click();
-			await page.getByRole( 'menuitem', { name: 'List' } ).click();
-			await expect
-				.poll( () => lists( page ) )
-				.toEqual( [
-					[
-						{ text: 'One', checked: undefined, children: [] },
-						{ text: 'Inserted', checked: undefined, children: [] },
-						{ text: 'Two', checked: undefined, children: [] },
 					],
 				] );
 		} finally {
