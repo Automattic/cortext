@@ -73,6 +73,55 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	 */
 	private array $requests = array();
 
+	/**
+	 * Properties the data source has besides its title, by name.
+	 *
+	 * @var array<string,array>
+	 */
+	private array $schema = array();
+
+	/**
+	 * Property values per row page id, by property name.
+	 *
+	 * @var array<string,array<string,array>>
+	 */
+	private array $values = array();
+
+	/**
+	 * Row titles per page id, when they differ from "Row {page}.{index}".
+	 *
+	 * @var array<string,string>
+	 */
+	private array $titles = array();
+
+	/**
+	 * Rows `/query` leaves out, as if deleted in Notion.
+	 *
+	 * @var string[]
+	 */
+	private array $deleted = array();
+
+	/**
+	 * `last_edited_time` per row page id.
+	 *
+	 * @var array<string,string>
+	 */
+	private array $edited = array();
+
+	/**
+	 * Emoji icon every row has, when set.
+	 *
+	 * @var string|null
+	 */
+	private ?string $emoji = null;
+
+	/**
+	 * Children served for a page instead of the default ones.
+	 *
+	 * @var array<string,array[]>
+	 */
+	private array $bodies = array();
+
 	public function set_up(): void {
 		parent::set_up();
 
@@ -101,6 +150,13 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->with_media               = false;
 		$this->requests                 = array();
 		delete_option( ReportStore::OPTION );
+		$this->schema  = array();
+		$this->values  = array();
+		$this->titles  = array();
+		$this->deleted = array();
+		$this->edited  = array();
+		$this->bodies  = array();
+		$this->emoji   = null;
 		add_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10, 3 );
 		$this->install_fake_notion_files();
 
@@ -623,7 +679,9 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$downloads   = count( $this->file_downloads );
 		$this->assertCount( 6, $attachments );
 
-		$this->next_page = 0;
+		// Edited in Notion, so its content, icon and cover come in again.
+		$this->edited[ self::row_page_id( 1, 1 ) ] = '2026-12-01T11:00:00.000Z';
+		$this->next_page                           = 0;
 		$this->import_with_media();
 
 		$this->assertSame( $attachments, $this->attachment_ids() );
@@ -634,8 +692,524 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				static fn( int $row_id ): bool => get_post_meta( $row_id, Importer::META_ROW_PAGE_ID, true ) === self::row_page_id( 1, 1 )
 			)
 		);
-		$this->assertCount( 2, $copies );
-		$this->assertStringContainsString( 'uploads/photo.png', wp_unslash( (string) get_post_field( 'post_content', $copies[1] ) ) );
+		$this->assertCount( 1, $copies, 'The row is updated, not copied.' );
+		$this->assertStringContainsString( 'uploads/photo.png', $this->row_content( self::row_page_id( 1, 1 ) ) );
+	}
+
+	public function test_importing_again_updates_the_collection_instead_of_copying_it(): void {
+		$first = $this->import_all();
+		$this->assertFalse( $first['updating'] );
+		$this->assertSame( 4, $first['created'] );
+
+		$this->titles[ self::row_page_id( 2, 1 ) ] = 'Renamed in Notion';
+		$second                                    = $this->import_all();
+
+		$this->assertTrue( $second['updating'] );
+		$this->assertSame( $first['document_id'], $second['document_id'] );
+		$this->assertSame( 4, $second['processed'] );
+		$this->assertSame( 0, $second['created'] );
+		$this->assertSame( 1, $second['updated'] );
+		$this->assertSame( 0, $second['trashed'] );
+		$this->assertCount( 4, $this->imported_row_ids() );
+		$this->assertSame( 'Renamed in Notion', get_post_field( 'post_title', $this->row_id( self::row_page_id( 2, 1 ) ) ) );
+		$recent = ReportStore::all()[0];
+		$this->assertTrue( $recent['updating'], 'Recent imports tells an update from a first import.' );
+		$this->assertSame( array( 0, 1, 0 ), array( $recent['created'], $recent['updated'], $recent['trashed'] ) );
+		$this->assertCount(
+			1,
+			get_posts(
+				array(
+					'post_type'   => Document::POST_TYPE,
+					'post_status' => 'any',
+					'meta_key'    => Importer::META_COLLECTION_DS_ID, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+					'meta_value'  => self::DATA_SOURCE_ID, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+					'fields'      => 'ids',
+				)
+			),
+			'One collection per data source.'
+		);
+	}
+
+	public function test_notion_values_follow_notion_and_what_cortext_added_stays(): void {
+		$this->query_pages = 1;
+		$this->schema      = array(
+			'Points' => array(
+				'id'     => 'pts',
+				'type'   => 'number',
+				'number' => array( 'format' => 'number' ),
+			),
+			'Stage'  => array(
+				'id'     => 'stg',
+				'type'   => 'select',
+				'select' => array(
+					'options' => array(
+						array(
+							'id'    => 'o-todo',
+							'name'  => 'Todo',
+							'color' => 'gray',
+						),
+						array(
+							'id'    => 'o-doing',
+							'name'  => 'Doing',
+							'color' => 'yellow',
+						),
+					),
+				),
+			),
+		);
+		$row               = self::row_page_id( 1, 1 );
+		$this->values      = array(
+			$row => array(
+				'Points' => array(
+					'id'     => 'pts',
+					'type'   => 'number',
+					'number' => 3,
+				),
+				'Stage'  => array(
+					'id'     => 'stg',
+					'type'   => 'select',
+					'select' => array( 'name' => 'Todo' ),
+				),
+			),
+		);
+		$first             = $this->import_all();
+		$collection_id     = $first['document_id'];
+		$points            = $this->field_for( $collection_id, 'pts' );
+		$stage             = $this->field_for( $collection_id, 'stg' );
+		$this->assertSame( '3', (string) get_post_meta( $this->row_id( $row ), "field-{$points}", true ) );
+
+		// Added in Cortext: a property with a value, an option and a row.
+		$mine = (int) Field::save(
+			array(
+				'title' => 'Mine',
+				'type'  => 'text',
+			)
+		);
+		( new \Cortext\Documents() )->save(
+			array(
+				'id'     => $collection_id,
+				'fields' => array_merge( Document::collection_field_ids( $collection_id ), array( $mine ) ),
+			)
+		);
+		update_post_meta( $this->row_id( $row ), "field-{$mine}", 'kept' );
+		$options   = json_decode( (string) get_post_meta( $stage, 'options', true ), true );
+		$options[] = array(
+			'value' => 'Mine',
+			'label' => 'Mine',
+			'color' => 'blue',
+		);
+		Field::save(
+			array(
+				'id'      => $stage,
+				'options' => $options,
+			)
+		);
+		$own_row = (int) ( new \Cortext\Documents() )->save(
+			array(
+				'title'  => 'Written in Cortext',
+				'status' => 'private',
+				'trait'  => $collection_id,
+			)
+		);
+
+		// Changed in Notion: a value emptied, options renamed, recolored
+		// and added, and a new property. The renamed option comes in as a new
+		// one, since rows store the option's text.
+		$this->schema['Stage']['select']['options'] = array(
+			array(
+				'id'    => 'o-todo',
+				'name'  => 'To do',
+				'color' => 'red',
+			),
+			array(
+				'id'    => 'o-doing',
+				'name'  => 'Doing',
+				'color' => 'orange',
+			),
+			array(
+				'id'    => 'o-done',
+				'name'  => 'Done',
+				'color' => 'green',
+			),
+		);
+		$this->schema['Owner']                      = array(
+			'id'        => 'own',
+			'type'      => 'rich_text',
+			'rich_text' => array(),
+		);
+		$this->values[ $row ]['Points']['number']   = null;
+		$this->values[ $row ]['Stage']['select']    = array( 'name' => 'To do' );
+		$this->values[ $row ]['Owner']              = array(
+			'id'        => 'own',
+			'type'      => 'rich_text',
+			'rich_text' => array( array( 'plain_text' => 'Ana' ) ),
+		);
+		$second                                     = $this->import_all();
+
+		$this->assertSame( $collection_id, $second['document_id'] );
+		$row_id = $this->row_id( $row );
+		$this->assertFalse( metadata_exists( 'post', $row_id, "field-{$points}" ), 'A value emptied in Notion is cleared.' );
+		$this->assertSame( 'To do', get_post_meta( $row_id, "field-{$stage}", true ) );
+		$owner = $this->field_for( $collection_id, 'own' );
+		$this->assertSame( 'Ana', get_post_meta( $row_id, "field-{$owner}", true ) );
+		$this->assertSame( 'kept', get_post_meta( $row_id, "field-{$mine}", true ) );
+		$this->assertSame( array( $points, $stage, $mine, $owner ), Document::collection_field_ids( $collection_id ), 'New properties come after the ones the collection has.' );
+		$this->assertSame(
+			array(
+				array( 'Todo', 'gray' ),
+				array( 'Doing', 'orange' ),
+				array( 'Mine', 'blue' ),
+				array( 'To do', 'red' ),
+				array( 'Done', 'green' ),
+			),
+			array_map(
+				static fn( array $option ): array => array( $option['label'], $option['color'] ),
+				json_decode( (string) get_post_meta( $stage, 'options', true ), true )
+			)
+		);
+		$this->assertSame( 'private', get_post_status( $own_row ) );
+	}
+
+	public function test_rows_deleted_in_notion_go_to_trash_and_rows_trashed_in_cortext_stay_there(): void {
+		$this->import_all();
+		$trashed_here = $this->row_id( self::row_page_id( 1, 1 ) );
+		wp_trash_post( $trashed_here );
+
+		$this->deleted                             = array( self::row_page_id( 2, 2 ) );
+		$this->titles[ self::row_page_id( 1, 1 ) ] = 'Renamed in Notion';
+		$second                                    = $this->import_all();
+
+		$this->assertSame( 1, $second['trashed'] );
+		$this->assertSame( 0, $second['created'] );
+		$this->assertSame( 'trash', get_post_status( $this->row_id( self::row_page_id( 2, 2 ) ) ) );
+		$this->assertSame( 'trash', get_post_status( $trashed_here ) );
+		$this->assertSame( 'Row 1.1', get_post_field( 'post_title', $trashed_here ) );
+		$this->assertCount( 4, $this->imported_row_ids() );
+	}
+
+	public function test_a_run_that_did_not_see_every_row_trashes_none(): void {
+		$first         = $this->import_all();
+		$this->deleted = array( self::row_page_id( 1, 2 ) );
+
+		// Stops after the first page of rows.
+		$this->next_page = 0;
+		$started         = $this->start_import();
+		$this->tick( $started['job_id'] );
+
+		// Reaches Notion's query limit.
+		$this->next_page = 0;
+		$started         = $this->start_import();
+		$job             = get_option( "cortext_notion_import_{$started['job_id']}" );
+		$job['queried']  = 9999;
+		update_option( "cortext_notion_import_{$started['job_id']}", $job, false );
+		$done = $this->tick_until_done( $started['job_id'] );
+
+		$this->assertSame( 0, $done['trashed'] );
+		$this->assertSame( $first['document_id'], $done['document_id'] );
+		$this->assertSame( 'private', get_post_status( $this->row_id( self::row_page_id( 1, 2 ) ) ) );
+	}
+
+	public function test_a_body_is_replaced_only_when_it_changed_in_notion(): void {
+		add_action( 'post_updated', 'wp_save_post_revision', 10, 1 );
+		$this->query_pages = 1;
+		$this->import_all();
+		$page   = self::row_page_id( 1, 2 );
+		$row_id = $this->row_id( $page );
+		$mine   = $this->row_content( $page ) . '<!-- wp:paragraph --><p>Mine</p><!-- /wp:paragraph -->';
+		wp_update_post(
+			array(
+				'ID'           => $row_id,
+				'post_content' => wp_slash( $mine ),
+			)
+		);
+
+		// Not edited in Notion: its content isn't even fetched.
+		$this->requests = array();
+		$this->import_all();
+		$this->assertNotContains( "https://api.notion.com/v1/blocks/{$page}/children?page_size=100", $this->requests );
+		$this->assertSame( $mine, $this->row_content( $page ) );
+
+		// Edited in Notion, same body: the Cortext edit stays.
+		$this->edited[ $page ] = '2026-12-01T11:00:00.000Z';
+		$this->requests        = array();
+		$this->import_all();
+		$this->assertContains( "https://api.notion.com/v1/blocks/{$page}/children?page_size=100", $this->requests );
+		$this->assertSame( $mine, $this->row_content( $page ) );
+
+		// New body in Notion: Notion wins, and the Cortext edit is a revision.
+		$this->edited[ $page ] = '2026-12-01T12:00:00.000Z';
+		$this->bodies[ $page ] = array(
+			array(
+				'id'           => 'p-new',
+				'type'         => 'paragraph',
+				'has_children' => false,
+				'paragraph'    => array( 'rich_text' => array( array( 'plain_text' => 'New in Notion' ) ) ),
+			),
+		);
+		$this->import_all();
+		$this->assertSame( '<!-- wp:paragraph --><p>New in Notion</p><!-- /wp:paragraph -->', $this->row_content( $page ) );
+		$this->assertTrue(
+			(bool) array_filter(
+				wp_get_post_revisions( $row_id ),
+				static fn( \WP_Post $revision ): bool => str_contains( $revision->post_content, '<p>Mine</p>' )
+			)
+		);
+	}
+
+	public function test_a_row_notion_cannot_reach_keeps_its_body(): void {
+		$this->query_pages = 1;
+		$this->import_all();
+		$page = self::row_page_id( 1, 1 );
+		$body = $this->row_content( $page );
+
+		$this->edited[ $page ] = '2026-12-01T11:00:00.000Z';
+		$this->not_found       = $page;
+		$this->import_all();
+
+		$this->assertSame( $body, $this->row_content( $page ) );
+	}
+
+	public function test_an_archived_collection_has_to_be_unarchived_to_import_again(): void {
+		$first = $this->import_all();
+		$this->hide( $first['document_id'], 'crtxt_archived' );
+
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/import/start' );
+		$request->set_header( 'X-Notion-Key', 'secret' );
+		$request->set_param( 'data_source_id', self::DATA_SOURCE_ID );
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'This collection was imported before and is archived. Unarchive it to import it again.', $response->get_data()['message'] );
+	}
+
+	public function test_a_collection_in_trash_is_imported_anew(): void {
+		$first = $this->import_all();
+		$this->hide( $first['document_id'], 'trash' );
+
+		$second = $this->import_all();
+
+		$this->assertFalse( $second['updating'] );
+		$this->assertNotSame( $first['document_id'], $second['document_id'] );
+		$this->assertSame( 4, $second['created'] );
+	}
+
+	public function test_an_unchanged_row_is_not_counted_as_updated_when_saving_cleans_its_text(): void {
+		$this->query_pages = 1;
+		$this->schema      = array(
+			'Notes' => array(
+				'id'        => 'nts',
+				'type'      => 'rich_text',
+				'rich_text' => array(),
+			),
+		);
+		$page              = self::row_page_id( 1, 1 );
+		$this->titles      = array( $page => 'Row 1.1 ' );
+		$this->values      = array(
+			$page => array(
+				'Notes' => array(
+					'id'        => 'nts',
+					'type'      => 'rich_text',
+					'rich_text' => array( array( 'plain_text' => "Two\nlines " ) ),
+				),
+			),
+		);
+
+		// Rows come in on requests after the one that created the fields,
+		// so the field values are registered by then.
+		$this->next_page = 0;
+		$started         = $this->start_import();
+		( new Document() )->register_field_meta();
+		$this->tick_until_done( $started['job_id'] );
+		$notes = $this->field_for( $started['document_id'], 'nts' );
+		$this->assertSame( 'Two lines', get_post_meta( $this->row_id( $page ), "field-{$notes}", true ) );
+
+		$again = $this->import_all();
+
+		$this->assertSame( 0, $again['updated'] );
+	}
+
+	public function test_values_follow_a_type_changed_in_cortext(): void {
+		$this->query_pages = 1;
+		$this->schema      = array(
+			'Stage' => array(
+				'id'     => 'stg',
+				'type'   => 'select',
+				'select' => array( 'options' => array( array( 'name' => 'Todo' ) ) ),
+			),
+			'Tags'  => array(
+				'id'           => 'tgs',
+				'type'         => 'multi_select',
+				'multi_select' => array( 'options' => array( array( 'name' => 'a' ), array( 'name' => 'b' ) ) ),
+			),
+		);
+		$page              = self::row_page_id( 1, 1 );
+		$this->values      = array(
+			$page => array(
+				'Stage' => array(
+					'id'     => 'stg',
+					'type'   => 'select',
+					'select' => array( 'name' => 'Todo' ),
+				),
+				'Tags'  => array(
+					'id'           => 'tgs',
+					'type'         => 'multi_select',
+					'multi_select' => array( array( 'name' => 'a' ), array( 'name' => 'b' ) ),
+				),
+			),
+		);
+		$first             = $this->import_all();
+		$stage             = $this->field_for( $first['document_id'], 'stg' );
+		$tags              = $this->field_for( $first['document_id'], 'tgs' );
+		update_post_meta( $stage, 'type', 'multiselect' );
+		update_post_meta( $tags, 'type', 'select' );
+
+		$this->import_all();
+
+		$row_id = $this->row_id( $page );
+		$this->assertSame( array( 'Todo' ), get_post_meta( $row_id, "field-{$stage}", false ) );
+		$this->assertSame( 'a', get_post_meta( $row_id, "field-{$tags}", true ) );
+	}
+
+	public function test_archived_rows_are_left_as_they_are(): void {
+		$this->import_all();
+		$row_id = $this->row_id( self::row_page_id( 1, 1 ) );
+		$this->assertIsArray( $this->archive_cascade->archive( $row_id ) );
+
+		$this->titles[ self::row_page_id( 1, 1 ) ] = 'Renamed in Notion';
+		$again                                     = $this->import_all();
+
+		$this->assertSame( 0, $again['updated'] );
+		$this->assertSame( 'Row 1.1', get_post_field( 'post_title', $row_id ) );
+		$this->assertSame( 'crtxt_archived', get_post_status( $row_id ) );
+	}
+
+	public function test_importing_again_needs_rights_to_edit_the_collection(): void {
+		$this->import_all();
+		wp_set_current_user(
+			(int) wp_insert_user(
+				array(
+					'user_login' => uniqid( 'cortext_author_', false ),
+					'user_pass'  => 'password',
+					'role'       => 'author',
+				)
+			)
+		);
+
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/import/start' );
+		$request->set_header( 'X-Notion-Key', 'secret' );
+		$request->set_param( 'data_source_id', self::DATA_SOURCE_ID );
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertSame( 'cortext_notion_import_forbidden', $response->get_data()['code'] );
+	}
+
+	public function test_an_import_overtaken_by_a_newer_one_stops(): void {
+		$this->import_all();
+		$this->deleted = array( self::row_page_id( 2, 2 ) );
+
+		$older = $this->start_import();
+		$newer = $this->start_import();
+
+		$stopped = $this->tick( $older['job_id'] );
+		$this->assertSame( 'error', $stopped['status'] );
+		$this->assertSame( 'A newer import of this collection started, so this one stopped.', $stopped['message'] );
+		$this->assertSame( 0, $stopped['processed'], 'It stamps no rows after the newer run started.' );
+
+		$this->next_page = 0;
+		$newer_done      = $this->tick_until_done( $newer['job_id'] );
+		$this->assertSame( 1, $newer_done['trashed'] );
+		$this->assertSame( 'private', get_post_status( $this->row_id( self::row_page_id( 1, 1 ) ) ) );
+	}
+
+	public function test_backslashes_come_across_and_do_not_count_as_changes(): void {
+		$this->query_pages = 1;
+		$this->schema      = array(
+			'Path' => array(
+				'id'        => 'pth',
+				'type'      => 'rich_text',
+				'rich_text' => array(),
+			),
+		);
+		$page              = self::row_page_id( 1, 1 );
+		$value             = static fn( string $text ): array => array(
+			'Path' => array(
+				'id'        => 'pth',
+				'type'      => 'rich_text',
+				'rich_text' => array( array( 'plain_text' => $text ) ),
+			),
+		);
+		$this->values      = array( $page => $value( 'C:/temp' ) );
+		$first             = $this->import_all();
+		$path              = $this->field_for( $first['document_id'], 'pth' );
+
+		// Only updates: WorDBless unslashes new posts' meta and titles one
+		// time too many, which WordPress doesn't.
+		$this->values[ $page ] = $value( 'C:\\temp' );
+		$changed               = $this->import_all();
+		$again                 = $this->import_all();
+
+		$this->assertSame( 1, $changed['updated'] );
+		$this->assertSame( 'C:\\temp', get_post_meta( $this->row_id( $page ), "field-{$path}", true ) );
+		$this->assertSame( 0, $again['updated'] );
+	}
+
+	public function test_an_emoji_icon_changed_in_notion_comes_across(): void {
+		$this->query_pages = 1;
+		$this->import_all();
+		$page   = self::row_page_id( 1, 1 );
+		$row_id = $this->row_id( $page );
+
+		// A new icon edits the page in Notion.
+		$edit = function ( string $time ): void {
+			$this->edited[ self::row_page_id( 1, 1 ) ] = $time;
+			$this->edited[ self::row_page_id( 1, 2 ) ] = $time;
+		};
+
+		$this->emoji = '🚀';
+		$edit( '2026-12-01T11:00:00.000Z' );
+		$added       = $this->import_all();
+		$this->emoji = '📘';
+		$edit( '2026-12-01T12:00:00.000Z' );
+		$changed = $this->import_all();
+		$again   = $this->import_all();
+
+		$this->assertSame( 2, $added['updated'] );
+		$this->assertSame( 2, $changed['updated'] );
+		$this->assertSame( 0, $again['updated'] );
+		$this->assertSame(
+			array(
+				'type'  => 'emoji',
+				'value' => '📘',
+			),
+			json_decode( (string) get_post_meta( $row_id, DocumentIdentity::META_KEY, true ), true )
+		);
+		$this->assertTrue( has_block( 'cortext/document-icon', $this->row_content( $page ) ) );
+	}
+
+	public function test_an_icon_or_cover_removed_in_notion_goes_away(): void {
+		$this->import_with_media();
+		$with_image = $this->row_id( self::row_page_id( 1, 1 ) );
+		$with_emoji = $this->row_id( self::row_page_id( 1, 2 ) );
+		$this->assertGreaterThan( 0, (int) get_post_thumbnail_id( $with_image ) );
+
+		// Not edited in Notion since: nothing to follow.
+		$this->with_media = false;
+		$untouched        = $this->import_all();
+		$this->assertSame( 0, $untouched['updated'] );
+		$this->assertTrue( metadata_exists( 'post', $with_emoji, DocumentIdentity::META_KEY ) );
+
+		$this->edited[ self::row_page_id( 1, 1 ) ] = '2026-12-01T11:00:00.000Z';
+		$this->edited[ self::row_page_id( 1, 2 ) ] = '2026-12-01T11:00:00.000Z';
+		$removed                                   = $this->import_all();
+
+		$this->assertSame( 2, $removed['updated'] );
+		foreach ( array( $with_image, $with_emoji ) as $row_id ) {
+			$this->assertFalse( metadata_exists( 'post', $row_id, DocumentIdentity::META_KEY ) );
+			$this->assertFalse( has_block( 'cortext/document-icon', wp_unslash( (string) get_post_field( 'post_content', $row_id ) ) ) );
+		}
+		$this->assertSame( 0, (int) get_post_thumbnail_id( $with_image ) );
+		$this->assertFalse( has_block( 'cortext/document-cover', wp_unslash( (string) get_post_field( 'post_content', $with_image ) ) ) );
 	}
 
 	public static function hidden_statuses(): array {
@@ -746,7 +1320,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 							'type'     => 'relation',
 							'relation' => array(),
 						),
-					),
+					) + $this->schema,
 				)
 			);
 		}
@@ -755,17 +1329,22 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			++$this->next_page;
 			$results = array();
 			for ( $i = 1; $i <= 2; $i++ ) {
+				$page_id = self::row_page_id( $this->next_page, $i );
+				if ( in_array( $page_id, $this->deleted, true ) ) {
+					continue;
+				}
 				$results[] = array(
-					'id'         => self::row_page_id( $this->next_page, $i ),
-					'icon'       => $this->row_icon( $i ),
-					'cover'      => $this->with_media && 1 === $i ? self::hosted_file( 'cover.png', 'stale' ) : null,
-					'properties' => array(
+					'id'               => $page_id,
+					'last_edited_time' => $this->edited[ $page_id ] ?? '2026-12-01T10:00:00.000Z',
+					'icon'             => $this->row_icon( $i ),
+					'cover'            => $this->with_media && 1 === $i ? self::hosted_file( 'cover.png', 'stale' ) : null,
+					'properties'       => array(
 						'Name' => array(
 							'id'    => 'title',
 							'type'  => 'title',
-							'title' => array( array( 'plain_text' => "Row {$this->next_page}.{$i}" ) ),
+							'title' => array( array( 'plain_text' => $this->titles[ $page_id ] ?? "Row {$this->next_page}.{$i}" ) ),
 						),
-					),
+					) + ( $this->values[ $page_id ] ?? array() ),
 				);
 			}
 			$has_more = $this->next_page < $this->query_pages;
@@ -797,6 +1376,13 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			'paragraph'    => array( 'rich_text' => array( array( 'plain_text' => $text ) ) ),
 		);
 
+		if ( isset( $this->bodies[ $block_id ] ) ) {
+			return array(
+				'results'     => $this->bodies[ $block_id ],
+				'has_more'    => false,
+				'next_cursor' => null,
+			);
+		}
 		if ( $this->with_media ) {
 			return array(
 				'results'     => self::row_page_id( 1, 1 ) === $block_id ? $this->media_blocks() : array(),
@@ -981,6 +1567,12 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	 * @param int $index Row on the page, from 1.
 	 */
 	private function row_icon( int $index ): ?array {
+		if ( null !== $this->emoji ) {
+			return array(
+				'type'  => 'emoji',
+				'emoji' => $this->emoji,
+			);
+		}
 		if ( ! $this->with_media ) {
 			return null;
 		}
@@ -1140,6 +1732,42 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	 */
 	private function job_report( string $job_id ): array {
 		return (array) ( get_option( "cortext_notion_import_{$job_id}" )['skipped'] ?? array() );
+	}
+
+	/**
+	 * Runs a whole import of the data source, as the Import screen does.
+	 */
+	private function import_all(): array {
+		$this->next_page = 0;
+		$started         = $this->start_import();
+
+		return $this->tick_until_done( $started['job_id'] );
+	}
+
+	private function tick_until_done( string $job_id ): array {
+		for ( $i = 0; $i < 20; $i++ ) {
+			$state = $this->tick( $job_id );
+			if ( ! $state['has_more'] ) {
+				$this->assertSame( 'done', $state['status'] );
+				return $state;
+			}
+		}
+		$this->fail( 'The import never finished.' );
+	}
+
+	/**
+	 * The field a collection has for a Notion property.
+	 *
+	 * @param int    $collection_id Collection document ID.
+	 * @param string $property_id   Notion property id.
+	 */
+	private function field_for( int $collection_id, string $property_id ): int {
+		foreach ( Document::collection_field_ids( $collection_id ) as $field_id ) {
+			if ( get_post_meta( $field_id, Importer::META_FIELD_PROPERTY_ID, true ) === $property_id ) {
+				return $field_id;
+			}
+		}
+		$this->fail( "No field for {$property_id}." );
 	}
 
 	private function tick_response( string $job_id ): \WP_REST_Response {

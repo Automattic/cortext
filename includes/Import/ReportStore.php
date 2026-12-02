@@ -36,6 +36,10 @@ final class ReportStore {
 	 *     @type string $status        `done` or `error`.
 	 *     @type string $message       Why it stopped, when it did.
 	 *     @type int    $processed     Documents imported.
+	 *     @type bool   $updating      Whether it updated an earlier import.
+	 *     @type int    $created       Documents it added.
+	 *     @type int    $updated       Documents it changed.
+	 *     @type int    $trashed       Documents it moved to Trash.
 	 *     @type array  $skipped       `Report::to_array()`.
 	 * }
 	 */

@@ -64,7 +64,7 @@ Child pages can only be found by walking a page's blocks, since they can sit ins
 
 Rows don't go through this step. A row's content is fetched in the content phase as in a database import, so a child page or database inside a row keeps only its title and is counted as skipped. Rows live outside the page tree and can't have child documents, so where their child pages should go is still open.
 
-Each import makes a new copy. Every page and row stores its Notion id, and links resolve to the newest document with that id, which is the copy being imported. Icons, covers and files are copied into the media library, as described below. People properties come across as text with the names Notion shares.
+Each import of a page makes a new copy, databases inside it included. Every page and row stores its Notion id, and links resolve to the newest document with that id, which is the copy being imported. Icons, covers and files are copied into the media library, as described below. People properties come across as text with the names Notion shares.
 
 ### Images and files
 
@@ -79,6 +79,21 @@ A block file that can't be copied (an expired address, a type or size the site d
 Notion gives hosted files no id, only an address whose signature changes with every fetch. Each attachment stores that address without its query string in `cortext_notion_file` (the whole address for a file hosted elsewhere, whose query can tell one image from another), and a file already in the media library under the same key is reused instead of downloaded, so importing again doesn't duplicate media.
 
 Not covered: values of file properties, and files larger than one request can bring.
+
+### Importing again
+
+Importing a database that was imported before updates what's there instead of making a copy. When it was imported more than once, for example inside a page imported twice, the newest copy is the one updated, the same one links point to. Everything is matched by its Notion id: the collection by data source id (`cortext_notion_data_source_id`), a property by property id (`cortext_notion_property_id` on the field) and a row by page id (`cortext_notion_page_id`). Properties and rows added in Cortext have no Notion id, so an import never touches them.
+
+What came from Notion follows Notion:
+
+- A property Notion gained becomes a new field after the existing ones. Select options Notion gained are added and the ones it has take its color; options are matched by their text, which is what rows store, so an option renamed in Notion comes in as a new one. A field keeps the name and type it has in Cortext, and a property deleted in Notion keeps its field and values. A property deleted in Cortext comes back on the next import with its values, since nothing tells it apart from one Notion just gained; importing again is also how to get one back after deleting it by mistake.
+- A row's title and Notion values are written again on every import, and a value emptied in Notion is cleared. Formulas and rollups change without the row being edited, so there's no edit time to go by. The import counts a row as updated only when something changed.
+- A row's body is fetched only when Notion's `last_edited_time` differs from the one its body was fetched at, and replaced only when the converted markup differs from what the last import brought in (`_cortext_source_content_hash`; the signed query strings of files Notion hosts are left out of the hash, since they change on every request). When it does, Notion wins: the body as it is in Cortext is saved as a revision first, then everything after the header blocks is replaced. A page Notion answers with a 403 or 404 keeps its body. Files are copied again only when their page changed, and a file already in the media library is reused, so the body comes out the same. A row's icon and cover follow the same rule as its body: when the page was edited in Notion, an emoji icon is set with the row, an image icon or a cover is copied again in the content phase, and an icon or cover the page no longer has is taken away with its header block. That also replaces an icon or cover set in Cortext.
+- Every row a run sees is stamped with the run's id (`_cortext_sync_run`). Once the last page of rows is in, rows of the collection with a page id and another stamp are the ones Notion no longer has, and they go to Trash. A run that stopped early never gets there, and one that reached Notion's 10000-row query limit skips this step, since rows past the limit would look deleted. Starting an import makes it the collection's current run (`_cortext_sync_current_run`), and an older run of the same collection stops at its next tick: otherwise it could stamp rows after the newer one and make the newer one take them for deleted, or sweep away rows the newer one already stamped.
+- Rows in Trash stay there, and locked or archived rows are left as they are. A collection in Trash is ignored, so importing again creates a new one. An archived or locked collection has to be unarchived or unlocked first, and importing into an existing collection needs the right to edit it.
+- Values are compared the way saving stores them (text cleaned up, titles trimmed), so a row only counts as updated when something really changed. When a field's type changed in Cortext, a single Notion value becomes a one-item list, and a list becomes its first item for a select or the items joined for text.
+
+The run stamps, edit times and body hashes are stored under keys that don't name Notion (`_cortext_sync_*`, `_cortext_source_*`), since another source would keep the same records; only the ids that tie a document, field or collection to Notion are Notion's. Live collections (#520) can reuse the same steps: a sync is a run that stamps what it sees and sweeps the rest, and `cortext_notion_imported_at` says when the collection was last brought up to date.
 
 ## Notes on importing content from Notion
 

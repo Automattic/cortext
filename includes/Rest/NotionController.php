@@ -17,8 +17,9 @@
  *
  *   - POST /cortext/v1/notion/import/start
  *       Body: `{ data_source_id }` or `{ page_id }`. Creates the Cortext
- *       collection and its fields, or the document for the page, and
- *       returns `{ job_id, document_id, status }`.
+ *       collection and its fields, or updates the one an earlier import of
+ *       the same data source created, or creates the document for the
+ *       page, and returns `{ job_id, document_id, status }`.
  *
  *   - POST /cortext/v1/notion/import/{job_id}/tick
  *       Pages phase, for a page: fetches one page at a time and creates
@@ -33,8 +34,10 @@
  *
  * No background queue: the client orchestrates the tick loop and shows
  * progress. If the tab closes mid-import what came in so far stays in
- * Cortext; re-running Import always produces a new copy (per v1 product
- * decision).
+ * Cortext. Importing a data source again updates its collection: rows
+ * already there are updated, and only a run that saw every row moves the
+ * ones Notion no longer has to Trash. Importing a page again makes a new
+ * copy.
  *
  * @package Cortext
  */
@@ -51,6 +54,7 @@ use Cortext\Import\ReportStore;
 use Cortext\Notion\Client;
 use Cortext\Notion\Importer;
 use Cortext\Notion\MediaLibrary;
+use Cortext\PostType\DocumentFreeze;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -92,6 +96,12 @@ final class NotionController {
 	 * the same job is still running.
 	 */
 	private const BUSY_RETRY_SECONDS = 2;
+
+	/**
+	 * Rows Notion returns for one data source query at most. A run that
+	 * reached it may not have seen every row, so it trashes none.
+	 */
+	private const NOTION_QUERY_LIMIT = 10000;
 
 	public function register(): void {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
@@ -322,6 +332,7 @@ final class NotionController {
 		$importer = new Importer();
 		$report   = new Report();
 		$state    = self::empty_content_state();
+		$existing = 0;
 
 		if ( '' !== $page_id ) {
 			$page = $client->get( '/pages/' . rawurlencode( $page_id ) );
@@ -350,10 +361,26 @@ final class NotionController {
 					$identity = self::identity_of( $database );
 				}
 			}
-			$document_id = $importer->create_collection( $schema, $report );
-			$kind        = 'database';
-			$sources     = array( array( $data_source_id, (int) $document_id ) );
-			$phase       = 'rows';
+			$existing = $importer->find_collection( $data_source_id );
+			if ( $existing > 0 ) {
+				if ( ! current_user_can( 'edit_post', $existing ) ) {
+					return new WP_Error(
+						'cortext_notion_import_forbidden',
+						__( 'This collection was imported before, and you can’t edit it.', 'cortext' ),
+						array( 'status' => rest_authorization_required_code() )
+					);
+				}
+				$blocked = $this->blocked_update_message( $existing );
+				if ( null !== $blocked ) {
+					return new WP_Error( 'cortext_notion_import_collection_blocked', $blocked, array( 'status' => 409 ) );
+				}
+				$document_id = $importer->update_collection( $existing, $schema, $report );
+			} else {
+				$document_id = $importer->create_collection( $schema, $report );
+			}
+			$kind    = 'database';
+			$sources = array( array( $data_source_id, (int) $document_id ) );
+			$phase   = 'rows';
 		}
 
 		if ( is_wp_error( $document_id ) ) {
@@ -381,6 +408,9 @@ final class NotionController {
 		}
 
 		$job_id = wp_generate_uuid4();
+		if ( 'database' === $kind ) {
+			$importer->begin_run( (int) $document_id, $job_id );
+		}
 		$this->save_job(
 			$job_id,
 			array(
@@ -388,10 +418,18 @@ final class NotionController {
 				'document_id'   => (int) $document_id,
 				'document_slug' => (string) get_post_field( 'post_name', (int) $document_id ),
 				'sources'       => $sources,
+				'updating'      => $existing > 0,
 				'cursor'        => null,
 				// A page job counts its root page from the start.
 				'processed'     => 'page' === $kind ? 1 : 0,
+				// Rows Notion returned, which tells when its query limit was
+				// reached.
+				'queried'       => 0,
+				'created'       => 0,
+				'updated'       => 0,
+				'trashed'       => 0,
 				'phase'         => $phase,
+				'content_total' => 0,
 				'content_done'  => 0,
 				'skipped'       => $report->to_array(),
 				'status'        => 'running',
@@ -471,7 +509,7 @@ final class NotionController {
 			return $this->job_response( $job_id, $job );
 		}
 
-		$stopped_message = $this->hidden_document_message( $job );
+		$stopped_message = $this->hidden_document_message( $job ) ?? $this->overtaken_message( $job_id, $job );
 		if ( null !== $stopped_message ) {
 			$job['status']  = 'error';
 			$job['message'] = $stopped_message;
@@ -522,21 +560,30 @@ final class NotionController {
 			$results        = is_array( $response['results'] ?? null ) ? $response['results'] : array();
 			$has_more       = ! empty( $response['has_more'] ) && ! empty( $response['next_cursor'] );
 			$report         = new Report( $job['skipped'] );
-			$row_ids        = $importer->import_rows( (int) $collection_id, $results, $report );
+			$rows           = $importer->import_rows( (int) $collection_id, $results, $report, $job_id );
 			$job['skipped'] = $report->to_array();
 
 			$state             = $this->load_content_state( $job_id );
-			$state['queue']    = array_merge( $state['queue'], $row_ids );
+			$state['queue']    = array_merge( $state['queue'], $rows['content'] );
 			$state['identity'] = array_merge( $state['identity'], $importer->rows_needing_identity() );
 			$this->save_content_state( $job_id, $state );
 
-			$job['processed'] += count( $row_ids );
-			$job['cursor']     = $has_more ? (string) $response['next_cursor'] : null;
+			$job['processed']     += count( $rows['seen'] );
+			$job['queried']       += count( $results );
+			$job['created']       += count( $rows['created'] );
+			$job['updated']       += count( $rows['updated'] );
+			$job['content_total'] += count( $rows['content'] );
+			$job['cursor']         = $has_more ? (string) $response['next_cursor'] : null;
 			if ( ! $has_more ) {
 				array_shift( $job['sources'] );
+				// Only a collection imported before has rows Notion may have
+				// dropped since.
+				if ( $job['updating'] && $job['queried'] < self::NOTION_QUERY_LIMIT ) {
+					$job['trashed'] = $importer->trash_missing_rows( (int) $collection_id, $job_id );
+				}
 			}
 
-			if ( $has_more || array() !== $row_ids || microtime( true ) >= $deadline ) {
+			if ( $has_more || array() !== $results || microtime( true ) >= $deadline ) {
 				break;
 			}
 		}
@@ -710,6 +757,7 @@ final class NotionController {
 			$this->place_children( $tree, $page, $state, $job, $importer );
 			$this->save_page_blocks( $job_id, (int) $page['row_id'], $tree );
 			$state['queue'][] = (int) $page['row_id'];
+			++$job['content_total'];
 
 			unset( $page );
 			array_shift( $state['pages'] );
@@ -874,11 +922,14 @@ final class NotionController {
 				break;
 			}
 
-			$row_id  = (int) $state['page']['row_id'];
-			$skipped = $importer->import_content(
-				$row_id,
-				$this->block_tree( $state['page'], (string) $state['page']['root'] )
-			);
+			$row_id = (int) $state['page']['row_id'];
+			// A page Notion didn't answer for keeps the body it has.
+			$skipped = empty( $state['page']['unreachable'] )
+				? $importer->import_content(
+					$row_id,
+					$this->block_tree( $state['page'], (string) $state['page']['root'] )
+				)
+				: array();
 			$this->finish_content( $job_id, $job, $state, $row_id, $skipped );
 		}
 
@@ -943,6 +994,9 @@ final class NotionController {
 			$worked   = true;
 			if ( is_wp_error( $response ) ) {
 				if ( $this->is_unreachable( $response ) ) {
+					if ( $parent_id === $page['root'] ) {
+						$page['unreachable'] = true;
+					}
 					$type = $parent_id === $page['root']
 						? 'page'
 						: (string) ( $page['blocks'][ $parent_id ]['type'] ?? 'unsupported' );
@@ -1274,8 +1328,13 @@ final class NotionController {
 				'job_id'        => $job_id,
 				'document_id'   => (int) $job['document_id'],
 				'document_slug' => (string) $job['document_slug'],
+				'updating'      => (bool) $job['updating'],
 				'processed'     => (int) $job['processed'],
+				'created'       => (int) $job['created'],
+				'updated'       => (int) $job['updated'],
+				'trashed'       => (int) $job['trashed'],
 				'phase'         => (string) $job['phase'],
+				'content_total' => (int) $job['content_total'],
 				'content_done'  => (int) $job['content_done'],
 				'skipped'       => (object) self::skipped_counts( $job['skipped'] ),
 				'status'        => (string) $job['status'],
@@ -1327,6 +1386,40 @@ final class NotionController {
 		return null;
 	}
 
+	/**
+	 * Explains why a database import stops when a newer import of the same
+	 * collection has started, or returns null while it's the current one.
+	 * Stopping keeps it from stamping rows after the newer run did, which
+	 * would make the newer run take them for deleted.
+	 *
+	 * @param string $job_id Job identifier.
+	 * @param array  $job    Job state.
+	 */
+	private function overtaken_message( string $job_id, array $job ): ?string {
+		if ( 'database' !== $job['kind'] || get_post_meta( (int) $job['document_id'], Importer::META_COLLECTION_RUN, true ) === $job_id ) {
+			return null;
+		}
+
+		return __( 'A newer import of this collection started, so this one stopped.', 'cortext' );
+	}
+
+	/**
+	 * Explains why an earlier import's collection can't be updated, or
+	 * returns null when it can.
+	 *
+	 * @param int $collection_id Collection an earlier import created.
+	 */
+	private function blocked_update_message( int $collection_id ): ?string {
+		if ( Documents::STATUS_ARCHIVED === get_post_status( $collection_id ) ) {
+			return __( 'This collection was imported before and is archived. Unarchive it to import it again.', 'cortext' );
+		}
+		if ( DocumentFreeze::is_frozen( $collection_id ) ) {
+			return __( 'This collection was imported before and is locked. Unlock it to import it again.', 'cortext' );
+		}
+
+		return null;
+	}
+
 	private function load_job( string $job_id ): ?array {
 		$value = get_option( self::JOB_OPTION_PREFIX . $job_id, null );
 		if ( ! is_array( $value ) ) {
@@ -1354,6 +1447,10 @@ final class NotionController {
 					'status'      => (string) $job['status'],
 					'message'     => $job['message'] ?? null,
 					'processed'   => (int) $job['processed'],
+					'updating'    => (bool) $job['updating'],
+					'created'     => (int) $job['created'],
+					'updated'     => (int) $job['updated'],
+					'trashed'     => (int) $job['trashed'],
 					'skipped'     => $job['skipped'],
 				)
 			);
@@ -1376,14 +1473,14 @@ final class NotionController {
 	 *   - page:  the page being fetched (`row_id` document, `root` page id,
 	 *            `pending` `[block_id, cursor, parent_id?]` fetches, where
 	 *            the parent differs only for synced copies, fetched `blocks`
-	 *            by id and `children` ids by parent, the block ids whose
-	 *            files are still to copy in `media` (null until the tree is
-	 *            complete) and the one in flight in `trying`; for a row in
-	 *            the content phase also whether it needs a `refetch` for its
-	 *            icon and cover; in the pages phase also
-	 *            whether its `info` is in, its `identity` still to apply,
-	 *            `lookups` still to make and what they `found`), or null
-	 *            between pages.
+	 *            by id, `children` ids by parent, `unreachable` once Notion
+	 *            answered the page itself with a 403 or 404, the block ids
+	 *            whose files are still to copy in `media` (null until the
+	 *            tree is complete) and the one in flight in `trying`; for a
+	 *            row in the content phase also whether it needs a `refetch`
+	 *            for its icon and cover; in the pages phase also whether its
+	 *            `info` is in, its `identity` still to apply, `lookups` still
+	 *            to make and what they `found`), or null between pages.
 	 *
 	 * @param string $job_id Job identifier.
 	 */
