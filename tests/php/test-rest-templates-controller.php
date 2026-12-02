@@ -88,12 +88,12 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 	public function test_requires_edit_posts_capability(): void {
 		wp_set_current_user( $this->create_user( 'subscriber' ) );
 
-		$response = $this->request( 'GET', '/cortext/v1/templates' );
+		$response = $this->request( 'POST', '/cortext/v1/templates', array( 'title' => 'Nope' ) );
 
 		$this->assertSame( 403, $response->get_status() );
 	}
 
-	public function test_create_list_and_update_page_templates(): void {
+	public function test_create_and_update_page_templates(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 
 		$create = $this->request(
@@ -111,17 +111,6 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$this->assertSame( 'Meeting notes', $template['title'] );
 		$this->assertSame( Templates::KIND_PAGE, $template['kind'] );
 		$this->assertNull( $template['collection_id'] );
-
-		$list = $this->request(
-			'GET',
-			'/cortext/v1/templates',
-			array( 'kind' => Templates::KIND_PAGE )
-		);
-		$this->assertSame( array( $template['id'] ), array_column( $list->get_data()['templates'], 'id' ) );
-		$this->assertArrayNotHasKey( 'content', $list->get_data()['templates'][0] );
-
-		$read = $this->request( 'GET', '/cortext/v1/templates/' . $template['id'] );
-		$this->assertStringContainsString( 'Agenda', $read->get_data()['template']['content'] );
 
 		$update = $this->request(
 			'POST',
@@ -544,7 +533,7 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		);
 	}
 
-	public function test_get_returns_the_saved_defaults(): void {
+	public function test_update_saves_the_defaults(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_collection( 'Tasks' );
 		$key           = 'field-' . $this->attach_field( $collection_id, 'Status', 'text' );
@@ -555,18 +544,17 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 				'title'         => 'Task starter',
 			)
 		);
-		$this->request( 'POST', '/cortext/v1/templates/' . $template_id, array( 'field_values' => array( $key => 'hello' ) ) );
-
-		$response = $this->request( 'GET', '/cortext/v1/templates/' . $template_id );
+		$response      = $this->request( 'POST', '/cortext/v1/templates/' . $template_id, array( 'field_values' => array( $key => 'hello' ) ) );
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( array( $key => 'hello' ), $response->get_data()['template']['field_values'] );
+		$this->assertSame( array( $key => 'hello' ), get_post_meta( $template_id, TemplatePostType::META_FIELD_VALUES, true ) );
 
 		wp_set_current_user( $this->create_user( 'subscriber' ) );
-		$this->assertSame( 403, $this->request( 'GET', '/cortext/v1/templates/' . $template_id )->get_status() );
+		$this->assertSame( 403, $this->request( 'POST', '/cortext/v1/templates/' . $template_id, array( 'title' => 'Nope' ) )->get_status() );
 	}
 
-	public function test_delete_removes_the_template_for_good(): void {
+	public function test_wp_v2_deletes_the_template_for_good(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$template_id = $this->create_template(
 			array(
@@ -575,14 +563,13 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 			)
 		);
 
-		$response = $this->request( 'DELETE', '/cortext/v1/templates/' . $template_id );
+		$response = $this->request( 'DELETE', '/wp/v2/crtxt_templates/' . $template_id, array( 'force' => true ) );
 
 		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
 		$this->assertNull( get_post( $template_id ) );
-		$this->assertSame( 404, $this->request( 'DELETE', '/cortext/v1/templates/' . $template_id )->get_status() );
 	}
 
-	public function test_delete_requires_permission_to_delete_the_template(): void {
+	public function test_wp_v2_delete_requires_permission_to_delete_the_template(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$template_id = $this->create_template(
 			array(
@@ -592,7 +579,7 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		);
 		wp_set_current_user( $this->create_user( 'author' ) );
 
-		$response = $this->request( 'DELETE', '/cortext/v1/templates/' . $template_id );
+		$response = $this->request( 'DELETE', '/wp/v2/crtxt_templates/' . $template_id, array( 'force' => true ) );
 
 		$this->assertSame( 403, $response->get_status() );
 		$this->assertInstanceOf( \WP_Post::class, get_post( $template_id ) );
@@ -669,8 +656,8 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
 		$this->assertTrue( $response->get_data()['template']['is_default'] );
 		$defaults = array();
-		foreach ( $this->request( 'GET', '/cortext/v1/templates' )->get_data()['templates'] as $template ) {
-			$defaults[ $template['title'] ] = $template['is_default'];
+		foreach ( array( $first, $second, $person, $page ) as $id ) {
+			$defaults[ get_post_field( 'post_title', $id ) ] = '1' === get_post_meta( $id, TemplatePostType::META_IS_DEFAULT, true );
 		}
 		$this->assertSame(
 			array(
@@ -679,7 +666,7 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 				'Person' => true,
 				'Brief'  => true,
 			),
-			array_intersect_key( $defaults, array_flip( array( 'Bug', 'Chore', 'Person', 'Brief' ) ) )
+			$defaults
 		);
 
 		$this->request( 'POST', '/cortext/v1/templates/' . $second, array( 'is_default' => false ) );

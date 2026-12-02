@@ -76,52 +76,6 @@ final class Templates {
 		return TextValue::normalize( $value );
 	}
 
-	public function list( array $args = array() ): array {
-		$kind          = isset( $args['kind'] ) ? self::sanitize_kind( $args['kind'] ) : null;
-		$collection_id = isset( $args['collection_id'] ) ? max( 0, (int) $args['collection_id'] ) : 0;
-
-		$query_args = array(
-			'post_type'           => TemplatePostType::POST_TYPE,
-			'post_status'         => array( 'private', 'draft', 'publish' ),
-			'posts_per_page'      => -1,
-			'orderby'             => 'modified',
-			'order'               => 'DESC',
-			'ignore_sticky_posts' => true,
-			'no_found_rows'       => true,
-		);
-
-		$meta_query = array();
-		if ( null !== $kind ) {
-			$meta_query[] = array(
-				'key'   => TemplatePostType::META_KIND,
-				'value' => $kind,
-			);
-		}
-		if ( $collection_id > 0 ) {
-			$meta_query[] = array(
-				'key'   => TemplatePostType::META_COLLECTION_ID,
-				'value' => (string) $collection_id,
-			);
-		}
-		if ( count( $meta_query ) > 0 ) {
-			$query_args['meta_query'] = $meta_query; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-		}
-
-		// The list feeds menus and counts, which never show a template's
-		// body. Reading one template returns it.
-		$posts = get_posts( $query_args );
-		return array_values(
-			array_filter(
-				array_map(
-					fn( WP_Post $post ): ?array => current_user_can( 'edit_post', $post->ID )
-						? array_diff_key( $this->format_template( $post ), array( 'content' => true ) )
-						: null,
-					$posts
-				)
-			)
-		);
-	}
-
 	public function create( array $payload ) {
 		$normalized = $this->normalize_template_payload( $payload, true );
 		if ( $normalized instanceof WP_Error ) {
@@ -234,33 +188,6 @@ final class Templates {
 			array( 'ID' => $id )
 		);
 		clean_post_cache( $id );
-	}
-
-	public function get( int $id ) {
-		$template = $this->get_template_post( $id );
-		return $template instanceof WP_Error ? $template : $this->format_template( $template );
-	}
-
-	/**
-	 * Deletes a template for good. Templates don't use the trash, and the
-	 * documents created from one keep their own copy, so nothing else changes.
-	 *
-	 * @param int $id Template id.
-	 * @return true|WP_Error
-	 */
-	public function delete( int $id ) {
-		$template = $this->get_template_post( $id );
-		if ( $template instanceof WP_Error ) {
-			return $template;
-		}
-		if ( ! wp_delete_post( $id, true ) ) {
-			return new WP_Error(
-				'cortext_template_delete_failed',
-				__( "Couldn't delete the template.", 'cortext' ),
-				array( 'status' => 500 )
-			);
-		}
-		return true;
 	}
 
 	/**
