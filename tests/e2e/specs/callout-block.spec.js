@@ -122,6 +122,90 @@ test.describe( 'Callout block', () => {
 		}
 	} );
 
+	test( 'turns blocks into a callout without nesting containers, and ungroups back', async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		let createdPage;
+		try {
+			createdPage = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Callout Transforms',
+					status: 'private',
+					content: [
+						'<!-- wp:quote --><blockquote class="wp-block-quote"><!-- wp:paragraph --><p>Quoted</p><!-- /wp:paragraph --><cite>Someone</cite></blockquote><!-- /wp:quote -->',
+						'<!-- wp:cortext/callout {"backgroundColor":"gray-tint"} --><!-- wp:paragraph --><p>Already a callout</p><!-- /wp:paragraph --><!-- /wp:cortext/callout -->',
+					].join( '' ),
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ createdPage.id }`
+			);
+			await waitForEditorPost( page, createdPage.id );
+
+			await expect(
+				editor.canvas.locator( '.wp-block-cortext-callout' )
+			).toBeVisible();
+
+			// A callout can't be wrapped in another callout; its presets stay.
+			const calloutTargets = await page.evaluate( () => {
+				const { getBlocks } =
+					window.wp.data.select( 'core/block-editor' );
+				const callout = getBlocks().find(
+					( block ) => block.name === 'cortext/callout'
+				);
+				return window.wp.blocks
+					.getPossibleBlockTransformations( [ callout ] )
+					.map( ( blockType ) => blockType.name );
+			} );
+			expect( calloutTargets ).not.toContain( CALLOUT_BLOCK );
+
+			// A quote hands over its paragraphs and citation.
+			await editor.selectBlocks(
+				editor.canvas.locator( '.wp-block-quote' )
+			);
+			await editor.transformBlockTo( CALLOUT_BLOCK );
+			const [ fromQuote ] = await calloutBlocks( page );
+			expect( fromQuote.inner ).toEqual( [
+				'core/paragraph',
+				'core/paragraph',
+			] );
+
+			// Ungroup leaves the content and removes the box.
+			await editor.selectBlocks(
+				editor.canvas.locator( '.wp-block-cortext-callout' ).first()
+			);
+			await editor.showBlockToolbar();
+			await page
+				.getByRole( 'toolbar', { name: 'Block tools' } )
+				.getByRole( 'button', { name: 'Options' } )
+				.click();
+			await page.getByRole( 'menuitem', { name: 'Ungroup' } ).click();
+
+			const names = await page.evaluate( () =>
+				window.wp.data
+					.select( 'core/block-editor' )
+					.getBlocks()
+					.map( ( block ) => block.name )
+			);
+			expect(
+				names.filter( ( name ) => name === CALLOUT_BLOCK )
+			).toHaveLength( 1 );
+			expect( names ).not.toContain( 'core/quote' );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				createdPage && `/wp/v2/crtxt_documents/${ createdPage.id }`
+			);
+		}
+	} );
+
 	test( 'renders the box, icon and inner blocks on the public page', async ( {
 		page,
 		requestUtils,
