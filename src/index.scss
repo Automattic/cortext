@@ -38,3 +38,5 @@
 // The to-do list checkbox lives in the canvas iframe, so it needs the same
 // path as the blocks above.
 @use "./blocks/to-do-list/style" as to-do-list;
+@use "./blocks/callout/style" as callout;
+@use "./blocks/callout/edit" as callout-edit;

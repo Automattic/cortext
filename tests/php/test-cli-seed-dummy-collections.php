@@ -141,6 +141,32 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertGreaterThan( 0, (int) get_post_meta( $page_id, '_thumbnail_id', true ) );
 	}
 
+	public function test_callout_block_parses_with_its_icon_color_and_content(): void {
+		$markup = $this->invoke_seeder_method(
+			'callout_block',
+			'<!-- wp:paragraph --><p>Inside</p><!-- /wp:paragraph -->',
+			array(
+				'type'  => 'emoji',
+				'value' => '💡',
+			),
+			'gray-tint'
+		);
+
+		$blocks = parse_blocks( $markup );
+		$this->assertSame( 'cortext/callout', $blocks[0]['blockName'] );
+		$this->assertSame(
+			array(
+				'icon'            => array(
+					'type'  => 'emoji',
+					'value' => '💡',
+				),
+				'backgroundColor' => 'gray-tint',
+			),
+			$blocks[0]['attrs']
+		);
+		$this->assertSame( 'core/paragraph', $blocks[0]['innerBlocks'][0]['blockName'] );
+	}
+
 	public function test_seed_collection_writes_its_icon_and_cover(): void {
 		$collection_id = $this->seed_fixture_collection( 'covered', array(), array() );
 		$this->invoke_seeder_method(

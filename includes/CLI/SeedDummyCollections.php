@@ -4214,6 +4214,14 @@ final class SeedDummyCollections {
 								'Open any row to see how a record can also read like a page.',
 							)
 						),
+						$this->callout_block(
+							$this->paragraph( 'Type / anywhere to add a block, like a callout such as this one.' ),
+							array(
+								'type'  => 'emoji',
+								'value' => '💡',
+							),
+							'gray-tint'
+						),
 					)
 				),
 				'children'       => array(
@@ -4233,6 +4241,14 @@ final class SeedDummyCollections {
 										'Read Modeling guide for the thinking behind the structure.',
 									),
 									true
+								),
+								$this->callout_block(
+									$this->paragraph( 'Every document in a collection is also a page. Open one and keep writing below its properties.' ),
+									array(
+										'type' => 'wp',
+										'name' => 'info',
+									),
+									'blue-tint'
 								),
 								$this->columns_block(
 									array(
@@ -5256,6 +5272,28 @@ final class SeedDummyCollections {
 		return sprintf(
 			'<!-- wp:details --><details class="wp-block-details"><summary>%s</summary>%s</details><!-- /wp:details -->',
 			esc_html( $summary ),
+			$inner
+		);
+	}
+
+	/**
+	 * Builds a callout block. The PHP render adds the box and icon, so the
+	 * saved markup is only the inner blocks.
+	 *
+	 * @param string $inner      Inner block markup.
+	 * @param array  $icon       Icon value, as the callout's `icon` attribute.
+	 * @param string $background Background color slug from the callout palette.
+	 */
+	private function callout_block( string $inner, array $icon, string $background ): string {
+		return sprintf(
+			'<!-- wp:cortext/callout %1$s -->%2$s<!-- /wp:cortext/callout -->',
+			wp_json_encode(
+				array(
+					'icon'            => $icon,
+					'backgroundColor' => $background,
+				),
+				JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+			),
 			$inner
 		);
 	}

@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Abilities\Abilities;
 use Cortext\Abilities\WriteAbilities;
 use Cortext\Admin\Screen;
+use Cortext\Block\Callout;
 use Cortext\Block\DataView;
 use Cortext\Compat\IndexedDefaultMetadata;
 use Cortext\Documents\KindOfBackfill;
@@ -123,6 +124,7 @@ final class Plugin {
 		( new Template() )->register();
 		( new Assets() )->register();
 		( new DataView() )->register();
+		( new Callout() )->register();
 		( new CortextMedia() )->register();
 		( new Preferences() )->register();
 		( new Abilities() )->register();

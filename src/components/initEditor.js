@@ -110,6 +110,7 @@ export const ALLOWED_BLOCK_TYPES = [
 	'core/block',
 
 	// Cortext-native
+	'cortext/callout',
 	'cortext/data-view',
 	'cortext/document-icon',
 	'cortext/document-cover',

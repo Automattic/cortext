@@ -1,0 +1,35 @@
+// Editor-only pieces of the callout: the toolbar color swatches and the
+// icon button. Loaded from index.scss only, so frontend.css doesn't carry them.
+
+$callout-icon-size: 24px;
+
+.cortext-callout-swatch {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	width: 18px;
+	height: 18px;
+	border-radius: 3px;
+	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 1;
+}
+
+// The icon is a picker trigger, framed like the document icon.
+.wp-block-cortext-callout__icon-button.components-button {
+	width: $callout-icon-size;
+	min-width: 0;
+	height: $callout-icon-size;
+	padding: 0;
+	border-radius: 4px;
+
+	&:hover:not(:disabled) {
+		background: var(--cortext-button-hover-surface, rgba(0, 0, 0, 0.06));
+	}
+}
+
+.components-menu-item__item .cortext-callout-swatch {
+	margin-inline-end: 8px;
+}
