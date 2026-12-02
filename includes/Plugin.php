@@ -26,6 +26,7 @@ use Cortext\Frontend\AdminBar;
 use Cortext\Frontend\Assets;
 use Cortext\Frontend\MentionRenderer;
 use Cortext\Frontend\Template;
+use Cortext\Frontend\ToDoListRenderer;
 use Cortext\Media\CortextMedia;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
@@ -114,6 +115,7 @@ final class Plugin {
 		( new NotionImporter() )->register();
 		( new AdminBar() )->register();
 		( new MentionRenderer() )->register();
+		( new ToDoListRenderer() )->register();
 		( new Template() )->register();
 		( new Assets() )->register();
 		( new DataView() )->register();

@@ -36,6 +36,7 @@ Each **document in a collection** has its own values for its trait's properties.
 - **Name one document.** Open a collection's settings and set "Singular name" under Identity, like "Author" for Authors. Documents use it in their property groups and in "Add trait".
 - **Make a trait a kind of another.** Open the collection, find "Kind of" in the settings sidebar, and pick the other trait. Every document with this trait gets that one too, including the ones that have it already. A trait that comes this way shows as "inherited from Author" and comes off only after the trait that brings it.
 - **See every trait.** Open the Traits view from the sidebar to list the traits in your workspace, with how many documents have each one. Open a trait to go to its collection.
+- **Make a to-do list.** Type `[]` and a space at the start of a line, or insert "To-do list". Click a checkbox or press Cmd+Enter (Ctrl+Enter on Windows) to tick it. Press Tab to nest an item. "Transform" in the list's block menu turns it back into a plain list. Published pages show which items are ticked.
 - **Embed a collection.** Inside a document, insert the "Collection view" block to show a collection's documents in place.
 - **Publish.** Publish a document to render it on your public site with the active WordPress theme.
 
