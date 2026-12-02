@@ -1,11 +1,7 @@
 import { lazy, Suspense, useCallback, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
-import {
-	createTemplate,
-	notifyTemplatesChanged,
-	TEMPLATE_KIND_ROW,
-} from '../templates';
+import { createTemplate, TEMPLATE_KIND_ROW } from '../templates';
 import TemplatesManagerModal from './TemplatesManagerModal';
 
 const TemplateEditorModal = lazy( () =>
@@ -34,7 +30,6 @@ export default function RowTemplatesManager( {
 			collection_id: collectionId,
 			title: __( 'Untitled template', 'cortext' ),
 		} );
-		notifyTemplatesChanged( { kind: TEMPLATE_KIND_ROW, collectionId } );
 		if ( template?.id ) {
 			setEditingTemplateId( template.id );
 		}

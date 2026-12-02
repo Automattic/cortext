@@ -7,7 +7,6 @@ jest.mock( '@wordpress/i18n', () => ( {
 jest.mock( '../../../src/templates', () => ( {
 	__esModule: true,
 	createTemplate: jest.fn(),
-	notifyTemplatesChanged: jest.fn(),
 	TEMPLATE_KIND_ROW: 'row',
 } ) );
 
@@ -45,7 +44,7 @@ jest.mock( '../../../src/components/TemplateEditorModal', () => ( {
 } ) );
 
 import RowTemplatesManager from '../../../src/components/RowTemplatesManager';
-import { createTemplate, notifyTemplatesChanged } from '../../../src/templates';
+import { createTemplate } from '../../../src/templates';
 
 function renderManager() {
 	const onClose = jest.fn();
@@ -61,7 +60,6 @@ function renderManager() {
 
 beforeEach( () => {
 	createTemplate.mockReset();
-	notifyTemplatesChanged.mockReset();
 } );
 
 describe( 'RowTemplatesManager', () => {
@@ -99,10 +97,6 @@ describe( 'RowTemplatesManager', () => {
 			kind: 'row',
 			collection_id: 7,
 			title: 'Untitled template',
-		} );
-		expect( notifyTemplatesChanged ).toHaveBeenCalledWith( {
-			kind: 'row',
-			collectionId: 7,
 		} );
 		expect( await screen.findByTestId( 'editor' ) ).toHaveTextContent(
 			'9'

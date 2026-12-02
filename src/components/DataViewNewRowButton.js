@@ -18,7 +18,7 @@ import { chevronDown, cog, layout, page, plus } from '@wordpress/icons';
 import {
 	createTemplate,
 	instantiateTemplate,
-	notifyTemplatesChanged,
+	refreshTemplateLists,
 	TEMPLATE_KIND_ROW,
 	useTemplates,
 } from '../templates';
@@ -126,10 +126,7 @@ export default function DataViewNewRowButton( {
 					}
 					// The default was deleted elsewhere. Refresh the menus and
 					// start this one blank, as New does without a default.
-					notifyTemplatesChanged( {
-						kind: TEMPLATE_KIND_ROW,
-						collectionId,
-					} );
+					refreshTemplateLists();
 					created = await createRowDocument( { collectionId, meta } );
 				}
 				onCreated( created );
@@ -163,10 +160,6 @@ export default function DataViewNewRowButton( {
 				kind: TEMPLATE_KIND_ROW,
 				collection_id: collectionId,
 				title: __( 'Untitled template', 'cortext' ),
-			} );
-			notifyTemplatesChanged( {
-				kind: TEMPLATE_KIND_ROW,
-				collectionId,
 			} );
 			if ( template?.id ) {
 				setEditingTemplateId( template.id );

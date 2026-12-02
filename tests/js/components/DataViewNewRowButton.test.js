@@ -72,7 +72,7 @@ jest.mock( '../../../src/templates', () => ( {
 	__esModule: true,
 	createTemplate: jest.fn(),
 	instantiateTemplate: jest.fn(),
-	notifyTemplatesChanged: jest.fn(),
+	refreshTemplateLists: jest.fn(),
 	TEMPLATE_KIND_ROW: 'row',
 	useTemplates: jest.fn(),
 } ) );
@@ -92,7 +92,7 @@ import DataViewNewRowButton from '../../../src/components/DataViewNewRowButton';
 import {
 	createTemplate,
 	instantiateTemplate,
-	notifyTemplatesChanged,
+	refreshTemplateLists,
 	useTemplates,
 } from '../../../src/templates';
 
@@ -107,7 +107,7 @@ beforeEach( () => {
 	mockCreateRowDocument.mockReset();
 	createTemplate.mockReset();
 	instantiateTemplate.mockReset();
-	notifyTemplatesChanged.mockReset();
+	refreshTemplateLists.mockReset();
 	useTemplates.mockReset();
 	useTemplates.mockReturnValue( { templates: [] } );
 } );
@@ -341,10 +341,6 @@ describe( 'DataViewNewRowButton templates', () => {
 				title: 'Untitled template',
 			} )
 		);
-		expect( notifyTemplatesChanged ).toHaveBeenCalledWith( {
-			kind: 'row',
-			collectionId: 7,
-		} );
 		expect(
 			await screen.findByTestId( 'template-editor-modal' )
 		).toHaveTextContent( '123' );
@@ -404,10 +400,7 @@ describe( 'DataViewNewRowButton templates', () => {
 		await waitFor( () =>
 			expect( onCreated ).toHaveBeenCalledWith( { id: 102 } )
 		);
-		expect( notifyTemplatesChanged ).toHaveBeenCalledWith( {
-			kind: 'row',
-			collectionId: 7,
-		} );
+		expect( refreshTemplateLists ).toHaveBeenCalled();
 		expect( screen.queryByRole( 'alert' ) ).not.toBeInTheDocument();
 	} );
 
