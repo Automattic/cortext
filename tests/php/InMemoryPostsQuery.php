@@ -207,6 +207,13 @@ trait InMemoryPostsQuery {
 					return 'ASC' === $direction ? -$cmp : $cmp;
 				}
 			);
+		} elseif ( 'ID' === $orderby ) {
+			$direction  = strtoupper( (string) ( $vars['order'] ?? 'DESC' ) );
+			$candidates = array_values( $candidates );
+			usort(
+				$candidates,
+				static fn( WP_Post $a, WP_Post $b ): int => 'ASC' === $direction ? $a->ID - $b->ID : $b->ID - $a->ID
+			);
 		} elseif ( $wants_search && '' === $orderby ) {
 			// Mirror the `posts_search_orderby` filter `Documents::list()`
 			// installs: title prefix wins over title contains, which wins

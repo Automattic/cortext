@@ -3,5 +3,8 @@
 	"phpVersion": "8.1",
 	"port": 8889,
 	"testsEnvironment": false,
-	"plugins": [ "." ]
+	"plugins": [ "." ],
+	"mappings": {
+		"wp-content/mu-plugins": "./tests/e2e/plugins"
+	}
 }

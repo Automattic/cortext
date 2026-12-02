@@ -24,4 +24,10 @@ describe( 'skippedSummary', () => {
 			'Not everything came across: 3 child pages, 1 page that couldn’t be read, 1 link to a page that wasn’t imported, 2 other blocks.'
 		);
 	} );
+
+	it( 'names icons and covers that could not be copied', () => {
+		expect( skippedSummary( { icon: 2, cover: 1 } ) ).toBe(
+			'Not everything came across: 2 icons, 1 cover.'
+		);
+	} );
 } );

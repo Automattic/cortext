@@ -251,6 +251,19 @@ final class BlockConverter {
 				}
 				return array( $this->paragraph( $anchor ) );
 
+			case 'child_page':
+				$document_id = (int) ( $data['cortext_document'] ?? 0 );
+				if ( 0 === $document_id ) {
+					$document_id = $this->find( (string) ( $block['id'] ?? '' ) );
+				}
+				if ( 0 === $document_id ) {
+					break;
+				}
+				return array( $this->paragraph( $this->document_mention( $document_id ) ) );
+
+			case 'child_database':
+				return $this->child_database( $block, $data, $children );
+
 			case 'table_row':
 				// Only reached outside a table, where it has nowhere to go.
 				return array();
@@ -560,6 +573,41 @@ final class BlockConverter {
 	}
 
 	/**
+	 * Where a Notion database sat on a page. An inline one shows its
+	 * collections right there, as collection views; one that opened as its
+	 * own page leaves a mention of each. A database that wasn't imported
+	 * keeps its title and is counted.
+	 *
+	 * The import marks the block with the collections it created
+	 * (`cortext_collections`) and whether the database was inline
+	 * (`cortext_inline`). Without those marks, a database imported earlier
+	 * is mentioned.
+	 *
+	 * @param array $block    Notion block.
+	 * @param array $data     The block's `child_database` payload.
+	 * @param array $children Fetched children.
+	 * @return array[]
+	 */
+	private function child_database( array $block, array $data, array $children ): array {
+		$collections = array_map( 'intval', (array) ( $data['cortext_collections'] ?? array() ) );
+		if ( array() === $collections ) {
+			$found       = $this->find( (string) ( $block['id'] ?? '' ) );
+			$collections = 0 === $found ? array() : array( $found );
+		}
+		if ( array() === $collections ) {
+			return $this->unmapped( 'child_database', $data, $children );
+		}
+
+		$out = array();
+		foreach ( $collections as $collection_id ) {
+			$out[] = empty( $data['cortext_inline'] )
+				? $this->paragraph( $this->document_mention( $collection_id ) )
+				: $this->block( 'cortext/data-view', array( 'collectionId' => $collection_id ) );
+		}
+		return $out;
+	}
+
+	/**
 	 * A mention of the document a Notion page or database was imported as,
 	 * in the markup the editor's mentions use, or null when it wasn't
 	 * imported.
@@ -568,10 +616,15 @@ final class BlockConverter {
 	 */
 	private function mention_anchor( string $notion_id ): ?string {
 		$document_id = $this->find( $notion_id );
-		if ( 0 === $document_id ) {
-			return null;
-		}
+		return 0 === $document_id ? null : $this->document_mention( $document_id );
+	}
 
+	/**
+	 * A mention of a document, in the markup the editor's mentions use.
+	 *
+	 * @param int $document_id Document ID.
+	 */
+	private function document_mention( int $document_id ): string {
 		$title = (string) get_post_field( 'post_title', $document_id );
 		return sprintf(
 			'<a class="cortext-mention" data-crtxt-mention="%d" href="%s">%s</a>',
