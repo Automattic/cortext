@@ -11,6 +11,7 @@ namespace Cortext\Tests;
 
 use Cortext\Documents;
 use Cortext\Documents\DocumentDuplicator;
+use Cortext\Fields\UniqueIdField;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\ArchiveCascade;
@@ -671,6 +672,30 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$new_row_id = (int) $result['document']->ID;
 		$this->assertSame( '5', (string) get_post_meta( $new_row_id, "field-{$target_id}", true ) );
 		$this->assertSame( '', (string) get_post_meta( $new_row_id, "field-{$rollup_id}", true ) );
+	}
+
+	public function test_duplicate_row_gets_its_own_id(): void {
+		$numbering     = new UniqueIdField();
+		$collection_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Tickets',
+			)
+		);
+		$field_id      = $this->attach_field( $collection_id, 'ID', UniqueIdField::TYPE );
+		$numbering->register();
+
+		try {
+			$row_id = $this->create_row( $collection_id, 'A ticket' );
+			$result = $this->duplicator->duplicate( get_post( $row_id ) );
+		} finally {
+			remove_action( 'set_object_terms', array( $numbering, 'number_new_members' ), 20 );
+		}
+
+		$this->assertIsArray( $result );
+		$this->assertSame( '1', (string) get_post_meta( $row_id, "field-{$field_id}", true ) );
+		$this->assertSame( '2', (string) get_post_meta( (int) $result['document']->ID, "field-{$field_id}", true ) );
 	}
 
 	public function test_duplicate_hybrid_document_clones_schema_and_keeps_membership(): void {

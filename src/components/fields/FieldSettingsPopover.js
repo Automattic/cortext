@@ -461,6 +461,8 @@ export default function FieldSettingsPopover( {
 	const { saveEntityRecord } = useDispatch( 'core' );
 	const [ description, setDescription ] = useState( '' );
 	const [ savedDescription, setSavedDescription ] = useState( '' );
+	const [ prefix, setPrefix ] = useState( '' );
+	const [ savedPrefix, setSavedPrefix ] = useState( '' );
 	const [ defaultMode, setDefaultMode ] = useState( 'none' );
 	const [ defaultValue, setDefaultValue ] = useState( '' );
 	const [ localElements, setLocalElements ] = useState( [] );
@@ -489,6 +491,9 @@ export default function FieldSettingsPopover( {
 		const initialElements = field.cortextElements ?? [];
 		setDescription( initialDescription );
 		setSavedDescription( initialDescription );
+		const initialPrefix = field.cortextFormat?.id_prefix ?? '';
+		setPrefix( initialPrefix );
+		setSavedPrefix( initialPrefix );
 		setDefaultMode( defaultModeFor( field.cortextDefaultConfig, type ) );
 		setDefaultValue(
 			fieldDefaultInitialValue( field.cortextDefaultConfig, type )
@@ -541,6 +546,17 @@ export default function FieldSettingsPopover( {
 			setSavedDescription( next );
 		}
 	}, [ description, persistMeta, savedDescription ] );
+
+	const persistPrefix = useCallback( async () => {
+		const next = prefix.trim();
+		if ( next === savedPrefix ) {
+			setPrefix( next );
+			return;
+		}
+		if ( await persistMeta( { id_prefix: next } ) ) {
+			setSavedPrefix( next );
+		}
+	}, [ persistMeta, prefix, savedPrefix ] );
 
 	const setDraftDefault = useCallback( ( nextMode, nextValue ) => {
 		setDefaultMode( nextMode );
@@ -625,6 +641,20 @@ export default function FieldSettingsPopover( {
 					rows={ 3 }
 					__nextHasNoMarginBottom
 				/>
+				{ type === 'unique_id' ? (
+					<TextControl
+						label={ __( 'Prefix', 'cortext' ) }
+						help={ __(
+							'Shown before the number, like TASK-42.',
+							'cortext'
+						) }
+						value={ prefix }
+						onChange={ setPrefix }
+						onBlur={ persistPrefix }
+						__next40pxDefaultSize
+						__nextHasNoMarginBottom
+					/>
+				) : null }
 				{ supportsDefault ? (
 					<DefaultControl
 						field={ field }

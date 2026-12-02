@@ -22,6 +22,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Documents;
 use Cortext\Fields\FieldDefaults;
 use Cortext\Fields\FieldTypeConverter;
+use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\DateTimeValue;
 use Cortext\FieldValues\FieldValueReadQuery;
 use Cortext\FieldValues\TextValue;
@@ -2047,7 +2048,7 @@ final class RowsController {
 			return '';
 		}
 
-		if ( 'number' === $field_type ) {
+		if ( 'number' === $field_type || UniqueIdField::TYPE === $field_type ) {
 			if ( is_array( $stored ) || null === $stored || '' === $stored ) {
 				return null;
 			}
@@ -2296,6 +2297,7 @@ final class RowsController {
 				'description'       => (string) get_post_meta( $field_id, 'description', true ),
 				'options'           => empty( $options ) ? null : $options,
 				'formulaResultType' => 'formula' === $type ? $this->formula_result_type_for( $field_id ) : null,
+				'idPrefix'          => UniqueIdField::TYPE === $type ? (string) get_post_meta( $field_id, UniqueIdField::PREFIX_META, true ) : null,
 			);
 		}
 		return $definitions;

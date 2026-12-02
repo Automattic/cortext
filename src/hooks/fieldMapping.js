@@ -2,6 +2,7 @@ import { __ } from '@wordpress/i18n';
 
 import EditableCell, {
 	formatDateValue,
+	formatDisplay,
 	formatNumberValue,
 } from '../components/EditableCell';
 import { SystemFieldIcon } from '../components/fields/fieldTypes';
@@ -415,7 +416,13 @@ export function mapField( field ) {
 			? rawFormulaResultType
 			: 'text';
 	}
-	const queryType = type === 'formula' ? formulaResultType : type;
+	let queryType = type;
+	if ( type === 'formula' ) {
+		queryType = formulaResultType;
+	} else if ( type === 'unique_id' ) {
+		// IDs are stored and queried as plain numbers.
+		queryType = 'number';
+	}
 	const rollupTargetType = field.meta?.rollup_target_type;
 	const elements = elementsFromOptions(
 		type === 'rollup'
@@ -431,6 +438,8 @@ export function mapField( field ) {
 	let format;
 	if ( type === 'number' ) {
 		format = parseFormat( field.meta?.number_format );
+	} else if ( type === 'unique_id' ) {
+		format = { id_prefix: field.meta?.id_prefix ?? '' };
 	} else if ( type === 'date' || type === 'datetime' ) {
 		format = parseFormat( field.meta?.date_format );
 	} else if ( type === 'rollup' ) {
@@ -521,6 +530,14 @@ export function mapField( field ) {
 				format: dataViewsNumberFormat( format ),
 				getValueFormatted: getNumberValueFormatted( format ),
 				sort: sortNumberValues,
+			};
+		case 'unique_id':
+			return {
+				...base,
+				type: 'integer',
+				editable: false,
+				getValueFormatted: ( { item } ) =>
+					formatDisplay( fieldValue( item, id ), type, { format } ),
 			};
 		case 'email':
 			return { ...base, type: 'email' };

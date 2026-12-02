@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Documents;
+use Cortext\Fields\UniqueIdField;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
@@ -3289,6 +3290,99 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( $urls, $rendered );
 	}
 
+	public function test_id_property_numbers_existing_rows_oldest_first(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'id-backfill' );
+		$newer         = $this->create_member_row( $collection_id, 'Newer', '2026-11-20 10:00:00' );
+		$older         = $this->create_member_row( $collection_id, 'Older', '2026-11-01 10:00:00' );
+
+		$response = $this->create_field(
+			$collection_id,
+			array(
+				'title'     => 'ID',
+				'type'      => UniqueIdField::TYPE,
+				'id_prefix' => ' TASK- ',
+			)
+		);
+
+		$this->assertSame( 201, $response->get_status() );
+		$field_id = (int) $response->get_data()['id'];
+		$this->assertSame( 'TASK', get_post_meta( $field_id, UniqueIdField::PREFIX_META, true ) );
+		$this->assertSame( '1', get_post_meta( $older, "field-{$field_id}", true ) );
+		$this->assertSame( '2', get_post_meta( $newer, "field-{$field_id}", true ) );
+	}
+
+	public function test_id_property_numbers_archived_and_trashed_rows(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection_with_slug( 'Archive IDs', 'id-archived' );
+		$archived      = $this->create_member_row( $collection_id, 'Archived', '2026-11-01 10:00:00' );
+		$trashed       = $this->create_member_row( $collection_id, 'Trashed', '2026-11-02 10:00:00' );
+		wp_update_post(
+			array(
+				'ID'          => $archived,
+				'post_status' => Documents::STATUS_ARCHIVED,
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $trashed,
+				'post_status' => Documents::STATUS_TRASH,
+			)
+		);
+
+		$field_id = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title' => 'ID',
+				'type'  => UniqueIdField::TYPE,
+			)
+		)->get_data()['id'];
+
+		$this->assertSame( '1', get_post_meta( $archived, "field-{$field_id}", true ) );
+		$this->assertSame( '2', get_post_meta( $trashed, "field-{$field_id}", true ) );
+		$this->assertSame( '2', get_post_meta( $field_id, UniqueIdField::LAST_META, true ) );
+	}
+
+	public function test_id_property_never_reuses_numbers(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$numbering = new UniqueIdField();
+		$numbering->register();
+		$collection_id = $this->create_collection_with_slug( 'Bugs', 'id-no-reuse' );
+		$this->create_member_row( $collection_id, 'First', '2026-11-01 10:00:00' );
+		$field_id = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title' => 'ID',
+				'type'  => UniqueIdField::TYPE,
+			)
+		)->get_data()['id'];
+
+		$second = $this->create_member_row( $collection_id, 'Second', '2026-11-02 10:00:00' );
+		$this->assertSame( '2', get_post_meta( $second, "field-{$field_id}", true ) );
+
+		wp_delete_post( $second, true );
+		$third = $this->create_member_row( $collection_id, 'Third', '2026-11-03 10:00:00' );
+		remove_action( 'set_object_terms', array( $numbering, 'number_new_members' ), 20 );
+
+		$this->assertSame( '3', get_post_meta( $third, "field-{$field_id}", true ) );
+	}
+
+	public function test_id_property_cannot_change_type(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection_with_slug( 'Locked IDs', 'id-convert' );
+		$field_id      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title' => 'ID',
+				'type'  => UniqueIdField::TYPE,
+			)
+		)->get_data()['id'];
+
+		$response = $this->convert_field( $field_id, 'text' );
+
+		$this->assertSame( 400, $response->get_status() );
+	}
+
 	public function test_convert_round_trip_preserves_stored_text(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		[ , $field_id, $row_ids ] = $this->fixture_text_field_with_rows(
@@ -3535,6 +3629,20 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 			$request->set_param( $key, $value );
 		}
 		return rest_do_request( $request );
+	}
+
+	private function create_member_row( int $collection_id, string $title, string $date ): int {
+		$row_id = (int) wp_insert_post(
+			array(
+				'post_type'     => Document::POST_TYPE,
+				'post_status'   => 'private',
+				'post_title'    => $title,
+				'post_date'     => $date,
+				'post_date_gmt' => $date,
+			)
+		);
+		wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY, false );
+		return $row_id;
 	}
 
 	private function create_field( int $collection_id, array $body ) {

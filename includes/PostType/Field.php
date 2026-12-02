@@ -15,6 +15,7 @@ use Cortext\Documents;
 use Cortext\Fields\FieldDefaults;
 use Cortext\Fields\FieldOptions;
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\Fields\UniqueIdField;
 use Cortext\MetaJson;
 use WP_Error;
 use WP_Post;
@@ -614,6 +615,17 @@ final class Field {
 				)
 			);
 		}
+
+		register_post_meta(
+			self::POST_TYPE,
+			UniqueIdField::PREFIX_META,
+			array(
+				'type'              => 'string',
+				'single'            => true,
+				'show_in_rest'      => true,
+				'sanitize_callback' => array( UniqueIdField::class, 'sanitize_prefix' ),
+			)
+		);
 
 		foreach ( self::STRUCTURAL_STRING_META as $key ) {
 			$is_option_list = in_array( $key, array( 'options', 'rollup_target_options' ), true );

@@ -143,6 +143,7 @@ final class FieldTypeRegistry {
 			'operators'    => array(),
 		),
 		'rollup'      => array(
+			'computed'     => true,
 			'sortable'     => false,
 			'filterable'   => false,
 			'text_like'    => false,
@@ -150,11 +151,20 @@ final class FieldTypeRegistry {
 			'operators'    => array(),
 		),
 		'formula'     => array(
+			'computed'     => true,
 			'sortable'     => false,
 			'filterable'   => false,
 			'text_like'    => false,
 			'wp_meta_type' => 'string',
 			'operators'    => array(),
+		),
+		'unique_id'   => array(
+			'computed'     => true,
+			'sortable'     => true,
+			'filterable'   => true,
+			'text_like'    => false,
+			'wp_meta_type' => 'number',
+			'operators'    => self::NUMBER_OPERATORS,
 		),
 	);
 
@@ -162,7 +172,7 @@ final class FieldTypeRegistry {
 	 * Per-type policy. `wp_meta_type` matches the values accepted by
 	 * `register_post_meta`'s `type` option ('string'|'number'|'boolean').
 	 *
-	 * @return array<string,array{sortable:bool,filterable:bool,text_like:bool,wp_meta_type:string,operators:string[]}>
+	 * @return array<string,array{computed?:bool,sortable:bool,filterable:bool,text_like:bool,wp_meta_type:string,operators:string[]}>
 	 */
 	public static function all(): array {
 		return self::TYPES;
@@ -187,6 +197,16 @@ final class FieldTypeRegistry {
 
 	public static function is_filterable( string $type ): bool {
 		return self::all()[ $type ]['filterable'] ?? false;
+	}
+
+	/**
+	 * Whether Cortext fills the value in and people can't edit it: rollups,
+	 * formulas and IDs.
+	 *
+	 * @param string $type Cortext field type.
+	 */
+	public static function is_computed( string $type ): bool {
+		return self::all()[ $type ]['computed'] ?? false;
 	}
 
 	public static function is_text_like( string $type ): bool {
@@ -223,6 +243,10 @@ final class FieldTypeRegistry {
 
 	public static function effective_type_for_field( int $field_id, string $type = '' ): string {
 		$field_type = '' !== $type ? $type : (string) get_post_meta( $field_id, 'type', true );
+		if ( UniqueIdField::TYPE === $field_type ) {
+			// Stored, queried and used in formulas as a plain number.
+			return 'number';
+		}
 		if ( 'formula' !== $field_type ) {
 			return $field_type;
 		}

@@ -516,6 +516,20 @@ describe( 'mapField', () => {
 		expect( container.textContent ).toContain( '05/01/2026 - 05/03/2026' );
 	} );
 
+	it( 'maps IDs to read-only numbers shown with their prefix', () => {
+		const mapped = mapField(
+			baseField( { type: 'unique_id', id_prefix: 'TASK' } )
+		);
+
+		expect( mapped.type ).toBe( 'integer' );
+		expect( mapped.editable ).toBe( false );
+		expect( mapped.cortextQueryType ).toBe( 'number' );
+		expect( mapped.cortextFormat ).toEqual( { id_prefix: 'TASK' } );
+		expect(
+			mapped.getValueFormatted( { item: { meta: { 'field-5': 42 } } } )
+		).toBe( 'TASK-42' );
+	} );
+
 	it( "maps email to DataViews 'email'", () => {
 		expect( mapField( baseField( { type: 'email' } ) ).type ).toBe(
 			'email'

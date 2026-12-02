@@ -24,7 +24,7 @@ final class FieldTypeConverter {
 	public const STATUS_HIDDEN   = 'hidden';
 	public const STATUS_EMPTY    = 'empty';
 
-	private const UNSUPPORTED = array( 'relation', 'rollup', 'formula' );
+	private const UNSUPPORTED = array( 'relation', 'rollup', 'formula', UniqueIdField::TYPE );
 
 	private const TEXT_LIKE_SOURCES = array( 'text', 'number', 'email', 'url' );
 

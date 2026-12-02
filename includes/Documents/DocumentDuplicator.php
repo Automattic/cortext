@@ -19,6 +19,7 @@ namespace Cortext\Documents;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -60,6 +61,7 @@ final class DocumentDuplicator {
 		'rollup_target_related_collection_id',
 		'rollup_target_relation_multiple',
 		'rollup_invalid',
+		'id_prefix',
 	);
 
 	public function __construct( private Documents $documents ) {}
@@ -406,7 +408,7 @@ final class DocumentDuplicator {
 		foreach ( array_keys( $field_ids ) as $field_id ) {
 			$field_type = (string) get_post_meta( $field_id, 'type', true );
 
-			if ( in_array( $field_type, array( 'formula', 'rollup' ), true ) ) {
+			if ( FieldTypeRegistry::is_computed( $field_type ) ) {
 				continue;
 			}
 

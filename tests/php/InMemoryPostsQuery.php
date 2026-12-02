@@ -191,13 +191,17 @@ trait InMemoryPostsQuery {
 		}
 
 		$orderby = $vars['orderby'] ?? '';
-		// `WP_Query` accepts arrays like `[ 'menu_order' => 'ASC', 'ID' => 'ASC' ]`.
-		// We don't try to mirror multi-key ordering here; only the simple
-		// string forms get applied, anything else falls through to the
-		// insertion order.
+		$order   = $vars['order'] ?? 'DESC';
+		// `WP_Query` accepts arrays like `[ 'date' => 'ASC', 'ID' => 'ASC' ]`.
+		// Only the first key is applied here; ties keep insertion order,
+		// which matches ID order for posts created in the test.
+		if ( is_array( $orderby ) && count( $orderby ) > 0 ) {
+			$order   = reset( $orderby );
+			$orderby = (string) key( $orderby );
+		}
 		$orderby = is_string( $orderby ) ? $orderby : '';
 		if ( in_array( $orderby, array( 'modified', 'date' ), true ) ) {
-			$direction  = strtoupper( (string) ( $vars['order'] ?? 'DESC' ) );
+			$direction  = strtoupper( (string) $order );
 			$field      = 'modified' === $orderby ? 'post_modified_gmt' : 'post_date_gmt';
 			$candidates = array_values( $candidates );
 			usort(
@@ -208,7 +212,7 @@ trait InMemoryPostsQuery {
 				}
 			);
 		} elseif ( 'ID' === $orderby ) {
-			$direction  = strtoupper( (string) ( $vars['order'] ?? 'DESC' ) );
+			$direction  = strtoupper( (string) $order );
 			$candidates = array_values( $candidates );
 			usort(
 				$candidates,

@@ -36,6 +36,22 @@ describe( 'formatDisplay', () => {
 		} );
 	} );
 
+	describe( 'unique_id', () => {
+		it( 'adds the prefix before the number', () => {
+			expect(
+				formatDisplay( 42, 'unique_id', {
+					format: { id_prefix: 'TASK' },
+				} )
+			).toBe( 'TASK-42' );
+		} );
+
+		it( 'shows the bare number without a prefix', () => {
+			expect( formatDisplay( 7, 'unique_id', { format: {} } ) ).toBe(
+				'7'
+			);
+		} );
+	} );
+
 	describe( 'date / datetime', () => {
 		it( 'formats date-only values per the chosen locale', () => {
 			expect(

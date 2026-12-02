@@ -21,6 +21,7 @@ use Cortext\Editor\DocumentCoverBlock;
 use Cortext\Editor\DocumentIconBlock;
 use Cortext\Editor\DocumentPropertiesBlock;
 use Cortext\Editor\RevisionThrottle;
+use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\FieldValueIndex;
 use Cortext\Frontend\AdminBar;
 use Cortext\Frontend\Assets;
@@ -75,6 +76,7 @@ final class Plugin {
 		( new DocumentIdentity() )->register();
 		( new DocumentLastEditor() )->register();
 		( new TraitTaxonomy() )->register();
+		( new UniqueIdField() )->register();
 		( new MentionTaxonomy() )->register();
 		( new Field() )->register();
 		( new FieldValueIndex() )->register();

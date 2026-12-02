@@ -7,9 +7,14 @@ import './ChangeFieldTypePopover.scss';
 import { FIELD_TYPES, FieldTypeIcon } from './fieldTypes';
 import { useChangeFieldType } from '../../hooks/useFieldMutations';
 
-// These types depend on other fields or collections, so we do not offer them
-// as conversion targets.
-const UNCONVERTIBLE = new Set( [ 'relation', 'rollup', 'formula' ] );
+// These types depend on other fields or collections, or fill themselves in,
+// so we do not offer them as conversion targets.
+const UNCONVERTIBLE = new Set( [
+	'relation',
+	'rollup',
+	'formula',
+	'unique_id',
+] );
 
 function pickTargetTypes( currentType ) {
 	return FIELD_TYPES.filter(

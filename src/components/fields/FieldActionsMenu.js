@@ -46,6 +46,7 @@ const UNCONVERTIBLE_SOURCE_TYPES = new Set( [
 	'relation',
 	'rollup',
 	'formula',
+	'unique_id',
 ] );
 
 export default function FieldActionsMenu( {
