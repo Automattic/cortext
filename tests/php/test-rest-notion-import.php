@@ -1425,7 +1425,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( 'properties', $started['phase'] );
 		$properties_done = $this->tick( $started['job_id'] );
 		$this->assertSame( 'rows', $properties_done['phase'] );
-		$this->assertSame( array(), $properties_done['notes'] );
+		$this->assertSame( array(), array_values( array_filter( $properties_done['notes'], static fn( array $note ): bool => 'Tasks' === $note['collection'] ) ) );
 
 		$tasks         = $started['collections'][0]['document_id'];
 		$projects      = $started['collections'][1]['document_id'];
@@ -1450,6 +1450,42 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			'https://api.notion.com/v1/pages/' . self::row_page_id( 1, 2 ) . '/properties/SB%5Bu?page_size=100&start_cursor=items-2',
 			$this->requests
 		);
+	}
+
+	public function test_rollups_come_in_when_cortext_can_calculate_them(): void {
+		$this->with_relations = true;
+		$this->query_pages    = 1;
+		$started              = $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
+		$notes                = $this->tick( $started['job_id'] )['notes'];
+		$tasks                = $started['collections'][0]['document_id'];
+		$projects             = $started['collections'][1]['document_id'];
+
+		$count = $this->field_named( $projects, 'Task count' );
+		$this->assertSame( 'rollup', get_post_meta( $count, 'type', true ) );
+		$this->assertSame( 'count', get_post_meta( $count, 'rollup_aggregator', true ) );
+		$this->assertSame( (string) $this->field_named( $projects, 'Tasks' ), (string) get_post_meta( $count, 'rollup_relation_field_id', true ) );
+		$this->assertSame( '', (string) get_post_meta( $count, 'rollup_target_field_id', true ), 'A count of titles needs no property to read.' );
+
+		$sum = $this->field_named( $projects, 'Total estimate' );
+		$this->assertSame( 'sum', get_post_meta( $sum, 'rollup_aggregator', true ) );
+		$this->assertSame( (string) $this->field_named( $tasks, 'Estimate' ), (string) get_post_meta( $sum, 'rollup_target_field_id', true ) );
+		$this->assertSame( 'number', get_post_meta( $sum, 'rollup_target_type', true ) );
+		$this->assertSame( 'count', get_post_meta( $this->field_named( $tasks, 'Project count' ), 'rollup_aggregator', true ) );
+
+		$this->assertSame(
+			array(
+				array( 'Done', 'rollup_unsupported', 'percent_checked' ),
+				array( 'Files', 'rollup_target_not_imported', 'Attachments' ),
+				array( 'Task names', 'rollup_reads_title', 'Name' ),
+				array( 'Notes total', 'rollup_target_type', 'Notes' ),
+			),
+			array_map(
+				static fn( array $note ): array => array( $note['property'], $note['reason'], $note['detail'] ),
+				array_values( array_filter( $notes, static fn( array $note ): bool => 'Projects' === $note['collection'] ) )
+			)
+		);
+
+		$this->assertSame( 'done', $this->tick_until_done( $started['job_id'] )['status'] );
 	}
 
 	public function test_a_properties_step_that_runs_again_creates_nothing_twice(): void {
@@ -1488,7 +1524,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( '0', get_post_meta( $parent, 'relation_multiple', true ) );
 		$this->assertSame( (string) $related, (string) get_post_meta( $parent, 'relation_reverse_field_id', true ) );
 		$this->assertSame(
-			array( 'Tasks', 'Parent', 'Related Projects' ),
+			array( 'Tasks', 'Task count', 'Total estimate', 'Parent', 'Related Projects' ),
 			array_map( static fn( int $id ): string => (string) get_post_field( 'post_title', $id ), Document::collection_field_ids( $projects ) ),
 			'Properties keep the Notion order, with the new reverse property last.'
 		);
@@ -1515,23 +1551,35 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 					'reason'        => 'relation_target_not_imported',
 					'target'        => self::PROJECTS_SOURCE_ID,
 				),
+				array(
+					'collection_id' => $started['document_id'],
+					'collection'    => 'Tasks',
+					'property'      => 'Project count',
+					'type'          => 'rollup',
+					'reason'        => 'rollup_relation_skipped',
+					'detail'        => 'Project',
+				),
 			),
 			$properties_done['notes']
 		);
 		$this->assertSame(
-			array( 'Attachments', 'Project' ),
+			array( 'Attachments', 'Project', 'Project count' ),
 			$this->job_report( $started['job_id'] )[ Report::UNSUPPORTED_PROPERTY ]['documents'][ $started['document_id'] ]['labels'],
-			'The recent imports list it with the properties left out.'
+			'The recent imports list them with the properties left out.'
 		);
 		$this->assertSame(
 			array(
 				'files'    => 1,
 				'relation' => 1,
+				'rollup'   => 1,
 			),
 			( (array) $properties_done['collections'][0]['skipped'] )[ Report::UNSUPPORTED_PROPERTY ]['kinds'],
-			'It counts for the collection too.'
+			'They count for the collection too.'
 		);
-		$this->assertSame( array(), Document::collection_field_ids( $started['document_id'] ) );
+		$this->assertSame(
+			array( 'Estimate', 'Notes' ),
+			array_map( static fn( int $id ): string => (string) get_post_field( 'post_title', $id ), Document::collection_field_ids( $started['document_id'] ) )
+		);
 		$this->assertSame( 'content', $this->tick( $started['job_id'] )['phase'], 'No links to write.' );
 	}
 
@@ -1707,8 +1755,14 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 							'title' => array(),
 						),
 					) + ( $this->with_relations ? array(
-						'Tasks'  => self::relation_property( 'Lb%3E%5D', self::DATA_SOURCE_ID, 'SB%5Bu' ),
-						'Parent' => array(
+						'Tasks'          => self::relation_property( 'Lb%3E%5D', self::DATA_SOURCE_ID, 'SB%5Bu' ),
+						'Task count'     => self::rollup_property( 'Zi%7DF', 'count', 'Lb>]', 'Tasks', 'title', 'Task' ),
+						'Total estimate' => self::rollup_property( 'qZ%5Bg', 'sum', 'Lb>]', 'Tasks', 'y]kq', 'Estimate' ),
+						'Done'           => self::rollup_property( 'dn%3Fx', 'percent_checked', 'Lb>]', 'Tasks', 'ck', 'Done' ),
+						'Files'          => self::rollup_property( 'as%3Ag', 'show_original', 'Lb>]', 'Tasks', 'w[OI', 'Attachments' ),
+						'Task names'     => self::rollup_property( 'tn', 'show_original', 'Lb>]', 'Tasks', 'title', 'Name' ),
+						'Notes total'    => self::rollup_property( 'nt', 'sum', 'Lb>]', 'Tasks', 'nts', 'Notes' ),
+						'Parent'         => array(
 							'id'       => 'p%7Bnt',
 							'type'     => 'relation',
 							'relation' => array(
@@ -1822,7 +1876,23 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 							'files' => array(),
 						),
 					) + $this->schema + ( $this->with_relations ? array(
-						'Project' => self::relation_property( 'SB%5Bu', self::PROJECTS_SOURCE_ID, 'Lb%3E%5D' ),
+						'Project'       => self::relation_property( 'SB%5Bu', self::PROJECTS_SOURCE_ID, 'Lb%3E%5D' ),
+						'Estimate'      => array(
+							'id'     => 'y%5Dkq',
+							'type'   => 'number',
+							'number' => array( 'format' => 'number' ),
+						),
+						'Notes'         => array(
+							'id'        => 'nts',
+							'type'      => 'rich_text',
+							'rich_text' => array(),
+						),
+						'Attachments'   => array(
+							'id'    => 'w%5BOI',
+							'type'  => 'files',
+							'files' => array(),
+						),
+						'Project count' => self::rollup_property( 'pc', 'count', 'SB[u', 'Project', 'title', 'Name' ),
 					) : array() ),
 				)
 			);
@@ -2223,6 +2293,30 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 					'synced_property_id'   => $synced_id,
 					'synced_property_name' => self::DATA_SOURCE_ID === $target_ds ? 'Project' : 'Tasks',
 				),
+			),
+		);
+	}
+
+	/**
+	 * A Notion rollup property.
+	 *
+	 * @param string $id            Property id, encoded as Notion sends it.
+	 * @param string $calculation   Notion rollup function.
+	 * @param string $relation_id   Relation property id, decoded.
+	 * @param string $relation_name Relation property name.
+	 * @param string $target_id     Rolled up property id, decoded.
+	 * @param string $target_name   Rolled up property name.
+	 */
+	private static function rollup_property( string $id, string $calculation, string $relation_id, string $relation_name, string $target_id, string $target_name ): array {
+		return array(
+			'id'     => $id,
+			'type'   => 'rollup',
+			'rollup' => array(
+				'function'               => $calculation,
+				'relation_property_id'   => $relation_id,
+				'relation_property_name' => $relation_name,
+				'rollup_property_id'     => $target_id,
+				'rollup_property_name'   => $target_name,
 			),
 		);
 	}

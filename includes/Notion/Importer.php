@@ -11,6 +11,8 @@
  *     postmeta so a later import can find what it brought in.
  *   - `create_relations`: once every collection of an import exists,
  *     creates the relation pairs between them.
+ *   - `create_rollups`: then creates the rollups that read through those
+ *     relations.
  *   - `create_page`: creates a document in the page tree for a standalone
  *     Notion page, under the document its Notion parent became.
  *   - `import_rows`: takes a batch of Notion `/query` results and creates
@@ -34,12 +36,11 @@
  * `Field::save`, and relations through the fields endpoint, so the importer
  * never reimplements the document/field write paths.
  *
- * Field mapping is intentionally conservative: rollups, files etc. are
- * skipped at v1 and recorded in the import's `Report`, like rows that
- * fail to save, and people come across as their names. Breadcrumbs on
- * the collection (data-source id) and on each field (Notion property id +
- * original Notion type) let a future pass enrich the schema without a
- * re-import.
+ * Field mapping is intentionally conservative: files etc. are skipped at
+ * v1 and recorded in the import's `Report`, like rows that fail to save,
+ * and people come across as their names. Breadcrumbs on the collection
+ * (data-source id) and on each field (Notion property id + original
+ * Notion type) let a future pass enrich the schema without a re-import.
  *
  * @package Cortext
  */
@@ -99,7 +100,33 @@ final class Importer {
 	 * Notion property types created once every collection of an import
 	 * exists, since they read another collection.
 	 */
-	public const PROPERTIES_PHASE_TYPES = array( 'relation' );
+	public const PROPERTIES_PHASE_TYPES = array( 'relation', 'rollup' );
+
+	/**
+	 * Cortext rollup aggregator for each Notion rollup function Cortext
+	 * can calculate. The rest, like `checked` or `count_per_group`, aren't
+	 * imported.
+	 */
+	private const ROLLUP_AGGREGATORS = array(
+		'count'             => 'count',
+		'count_values'      => 'count_values',
+		'unique'            => 'count_unique',
+		'show_unique'       => 'show_unique',
+		'show_original'     => 'show_original',
+		'empty'             => 'empty',
+		'not_empty'         => 'not_empty',
+		'percent_empty'     => 'percent_empty',
+		'percent_not_empty' => 'percent_not_empty',
+		'sum'               => 'sum',
+		'average'           => 'avg',
+		'median'            => 'median',
+		'min'               => 'min',
+		'max'               => 'max',
+		'range'             => 'range',
+		'earliest_date'     => 'earliest',
+		'latest_date'       => 'latest',
+		'date_range'        => 'date_range',
+	);
 
 	/**
 	 * Documents found by Notion id during this request.
@@ -498,6 +525,128 @@ final class Importer {
 		update_post_meta( $field_id, self::META_FIELD_NOTION_TYPE, (string) ( $prop['type'] ?? '' ) );
 
 		return $field_id;
+	}
+
+	/**
+	 * Creates the rollup properties of every collection in an import, once
+	 * its relations exist. A rollup comes in when Cortext can calculate
+	 * it; otherwise the returned notes say why it didn't: its relation or
+	 * the property it reads wasn't imported, or Cortext has no matching
+	 * calculation.
+	 *
+	 * @param array<string,array{collection_id:int,schema:array}> $sources Imported
+	 *        collections and their Notion schemas, keyed by data source id.
+	 * @return array<string,array[]> Notes keyed by data source id, each
+	 *         `{ property, type, reason, detail }`.
+	 */
+	public function create_rollups( array $sources ): array {
+		$notes  = array_fill_keys( array_keys( $sources ), array() );
+		$fields = array();
+		foreach ( $sources as $data_source_id => $source ) {
+			$fields[ $data_source_id ] = $this->build_field_map( (int) $source['collection_id'] );
+		}
+
+		foreach ( $sources as $data_source_id => $source ) {
+			foreach ( (array) ( $source['schema']['properties'] ?? array() ) as $name => $prop ) {
+				if ( ! is_array( $prop ) || 'rollup' !== ( $prop['type'] ?? '' ) ) {
+					continue;
+				}
+				// Already in place, from a tick that stopped partway.
+				if ( isset( $fields[ $data_source_id ][ $this->decode_property_id( (string) ( $prop['id'] ?? '' ) ) ] ) ) {
+					continue;
+				}
+				$note = $this->create_rollup( $sources, $fields, (string) $data_source_id, (string) $name, $prop );
+				if ( null !== $note ) {
+					$notes[ $data_source_id ][] = array(
+						'property' => (string) $name,
+						'type'     => 'rollup',
+					) + $note;
+				}
+			}
+		}
+
+		return $notes;
+	}
+
+	/**
+	 * Creates one rollup, or explains why it can't.
+	 *
+	 * @param array  $sources        Imported collections and schemas.
+	 * @param array  $fields         Each collection's field map, keyed by
+	 *                               data source id.
+	 * @param string $data_source_id The rollup's data source.
+	 * @param string $name           Rollup property name.
+	 * @param array  $prop           Notion rollup property.
+	 * @return array|null `{ reason, detail }` when it wasn't created.
+	 */
+	private function create_rollup( array $sources, array $fields, string $data_source_id, string $name, array $prop ): ?array {
+		$config      = (array) ( $prop['rollup'] ?? array() );
+		$function    = (string) ( $config['function'] ?? '' );
+		$relation_id = $this->decode_property_id( (string) ( $config['relation_property_id'] ?? '' ) );
+		$relation    = $fields[ $data_source_id ][ $relation_id ] ?? null;
+		if ( null === $relation || 'relation' !== $relation['type'] ) {
+			return array(
+				'reason' => 'rollup_relation_skipped',
+				'detail' => (string) ( $config['relation_property_name'] ?? '' ),
+			);
+		}
+
+		$aggregator = self::ROLLUP_AGGREGATORS[ $function ] ?? null;
+		if ( null === $aggregator ) {
+			return array(
+				'reason' => 'rollup_unsupported',
+				'detail' => $function,
+			);
+		}
+
+		$params = array(
+			'title'                    => $name,
+			'type'                     => 'rollup',
+			'rollup_relation_field_id' => $relation['id'],
+			'rollup_aggregator'        => $aggregator,
+		);
+
+		// Counting the related rows needs no property to read, which also
+		// covers a count of their titles. Anything else reads a field.
+		if ( 'count' !== $aggregator ) {
+			$target_collection = (int) get_post_meta( $relation['id'], 'related_collection_id', true );
+			$target_ds         = '';
+			foreach ( $sources as $id => $source ) {
+				if ( (int) $source['collection_id'] === $target_collection ) {
+					$target_ds = (string) $id;
+					break;
+				}
+			}
+			$target_id = $this->decode_property_id( (string) ( $config['rollup_property_id'] ?? '' ) );
+			if ( 'title' === $target_id ) {
+				// Titles aren't properties in Cortext, so only a count of
+				// them can come in.
+				return array(
+					'reason' => 'rollup_reads_title',
+					'detail' => (string) ( $config['rollup_property_name'] ?? '' ),
+				);
+			}
+			$target = $fields[ $target_ds ][ $target_id ] ?? null;
+			if ( null === $target ) {
+				return array(
+					'reason' => 'rollup_target_not_imported',
+					'detail' => (string) ( $config['rollup_property_name'] ?? '' ),
+				);
+			}
+			$params['rollup_target_field_id'] = $target['id'];
+		}
+
+		// The endpoint turns down calculations that don't fit the property
+		// they read, like a sum of text.
+		$field_id = $this->create_through_endpoint( (int) $sources[ $data_source_id ]['collection_id'], $prop, $params );
+		if ( $field_id instanceof WP_Error ) {
+			return array(
+				'reason' => 'rollup_target_type',
+				'detail' => (string) ( $config['rollup_property_name'] ?? '' ),
+			);
+		}
+
+		return null;
 	}
 
 	/**
