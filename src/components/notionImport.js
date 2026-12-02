@@ -26,9 +26,10 @@ const TRANSIENT_STATUSES = [ undefined, 500, 502, 503, 504 ];
 // 16 and 32 seconds in between.
 const MAX_TRANSIENT_RETRIES = 5;
 
-// Tries at telling the server a failed job stopped, while a tick of it
-// still holds the job.
-const MAX_ABANDON_ATTEMPTS = 3;
+// How long to keep telling the server a failed job stopped while a tick
+// still holds it: just past the server's 60 s tick lock, which is how long
+// a tick that died without letting go keeps the job.
+const MAX_ABANDON_WAIT_SECS = 70;
 
 const sleep = ( ms ) => new Promise( ( r ) => setTimeout( r, ms ) );
 
@@ -153,11 +154,12 @@ function finishImport( key, jobId, message ) {
 	} );
 }
 
-// Tells the server the client gave up on a job, waiting out a tick that's
-// still running on the server. Best effort: the import has failed either
-// way.
+// Tells the server the client gave up on a job, waiting out a tick that
+// still holds it, even one that died. Best effort: the import has failed
+// either way.
 async function abandonImport( key, jobId, message ) {
-	for ( let attempt = 0; attempt < MAX_ABANDON_ATTEMPTS; attempt++ ) {
+	let waited = 0;
+	while ( waited <= MAX_ABANDON_WAIT_SECS ) {
 		try {
 			await finishImport( key, jobId, message );
 			return;
@@ -165,9 +167,9 @@ async function abandonImport( key, jobId, message ) {
 			if ( err?.data?.status !== 429 ) {
 				return;
 			}
-			await sleep(
-				Math.max( 1, Number( err.data.retry_after ) || 1 ) * 1000
-			);
+			const wait = Math.max( 1, Number( err.data.retry_after ) || 1 );
+			waited += wait;
+			await sleep( wait * 1000 );
 		}
 	}
 }
@@ -180,20 +182,27 @@ async function abandonImport( key, jobId, message ) {
  * in so far stays behind in Cortext; per the v1 "always new copy" decision
  * the user can re-run from scratch).
  *
+ * When it rejects after the job started, it also tells the server the job
+ * stopped, so it's listed in the recent imports. That can take up to a
+ * minute while a tick still holds the job, so it doesn't hold the rejection
+ * back; `onStopped` is called once the server has it.
+ *
  * @param {string}   key        Notion integration key.
  * @param {Object}   source     What to import: `{ data_source_id }` or
  *                              `{ page_id }`.
  * @param {Function} onProgress Optional progress callback.
+ * @param {Function} onStopped  Optional callback for when a failed job is
+ *                              recorded as stopped.
  * @return {Promise<Object>}    Terminal job state.
  */
-export async function runImport( key, source, onProgress ) {
+export async function runImport( key, source, onProgress, onStopped ) {
 	const started = await startImport( key, source );
 	onProgress?.( started );
 
 	try {
 		return await tickUntilDone( key, started, onProgress );
 	} catch ( err ) {
-		await abandonImport( key, started.job_id, err?.message );
+		abandonImport( key, started.job_id, err?.message ).then( onStopped );
 		throw err;
 	}
 }

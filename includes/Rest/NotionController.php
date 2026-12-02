@@ -736,13 +736,15 @@ final class NotionController {
 					if ( null === $schema ) {
 						continue;
 					}
-					$report         = new Report( $job['skipped'] );
-					$collection_id  = $importer->create_collection( $schema, $report, $parent_id );
-					$job['skipped'] = $report->to_array();
+					$report        = new Report( $job['skipped'] );
+					$collection_id = $importer->create_collection( $schema, $report, $parent_id );
 					if ( is_wp_error( $collection_id ) ) {
+						// The half-built collection is gone, so its
+						// properties aren't reported, only that it failed.
 						$this->add_save_failed( $job, $parent_id, $this->data_source_title( $schema ) );
 						continue;
 					}
+					$job['skipped']   = $report->to_array();
 					$collections[]    = $collection_id;
 					$job['sources'][] = array( $data_source_id, $collection_id );
 					if ( null !== $database['icon'] || null !== $database['cover'] ) {

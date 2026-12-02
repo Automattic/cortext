@@ -107,38 +107,45 @@ export default function ImportPane() {
 				notifySidebarTreeChanged();
 			};
 			let started = false;
+			const refreshHistory = () => setHistoryKey( ( key ) => key + 1 );
 
-			runImport( notionApiKey, item.source, ( progress ) => {
-				if ( ! started && progress.document_id ) {
-					started = true;
-					refreshSidebar();
-				}
-				setImportJobs( ( prev ) => ( {
-					...prev,
-					[ item.id ]: {
-						...( prev[ item.id ] ?? {} ),
-						status: progress.status === 'done' ? 'done' : 'running',
-						processed: progress.processed ?? 0,
-						phase: progress.phase,
-						contentDone: progress.content_done ?? 0,
-						skipped: progress.skipped,
-						retryAfter: progress.retryAfter ?? 0,
-						document_id:
-							progress.document_id ??
-							prev[ item.id ]?.document_id,
-						document_slug:
-							progress.document_slug ??
-							prev[ item.id ]?.document_slug,
-						message: null,
-					},
-				} ) );
-			} )
+			runImport(
+				notionApiKey,
+				item.source,
+				( progress ) => {
+					if ( ! started && progress.document_id ) {
+						started = true;
+						refreshSidebar();
+					}
+					setImportJobs( ( prev ) => ( {
+						...prev,
+						[ item.id ]: {
+							...( prev[ item.id ] ?? {} ),
+							status:
+								progress.status === 'done' ? 'done' : 'running',
+							processed: progress.processed ?? 0,
+							phase: progress.phase,
+							contentDone: progress.content_done ?? 0,
+							skipped: progress.skipped,
+							retryAfter: progress.retryAfter ?? 0,
+							document_id:
+								progress.document_id ??
+								prev[ item.id ]?.document_id,
+							document_slug:
+								progress.document_slug ??
+								prev[ item.id ]?.document_slug,
+							message: null,
+						},
+					} ) );
+				},
+				// A failed import is listed once the server has it.
+				refreshHistory
+			)
 				.then( () => {
 					refreshSidebar();
-					setHistoryKey( ( key ) => key + 1 );
+					refreshHistory();
 				} )
 				.catch( ( err ) => {
-					setHistoryKey( ( key ) => key + 1 );
 					setImportJobs( ( prev ) => ( {
 						...prev,
 						[ item.id ]: {

@@ -141,6 +141,14 @@ describe( 'runImport', () => {
 			global.setTimeout.mockRestore();
 		} );
 
+		// The abandon request runs after the rejection, so let it finish.
+		async function waitForCall( fn ) {
+			for ( let i = 0; i < 200 && ! fn.mock.calls.length; i++ ) {
+				await Promise.resolve();
+			}
+			expect( fn ).toHaveBeenCalled();
+		}
+
 		function failTicks( times, error ) {
 			let ticks = 0;
 			apiFetch.mockImplementation( ( { path } ) => {
@@ -188,19 +196,26 @@ describe( 'runImport', () => {
 			} );
 		} );
 
-		it( 'tells the server it gave up, with why, before rejecting', async () => {
+		it( 'tells the server it gave up, with why, and says when it has it', async () => {
 			failTicks( 6, { data: { status: 502 }, message: 'Bad gateway' } );
-			await expect( runImport( 'key', 'ds-1' ) ).rejects.toMatchObject( {
-				message: 'Bad gateway',
-			} );
+			const onStopped = jest.fn();
+			await expect(
+				runImport(
+					'key',
+					{ data_source_id: 'ds-1' },
+					undefined,
+					onStopped
+				)
+			).rejects.toMatchObject( { message: 'Bad gateway' } );
 
+			await waitForCall( onStopped );
 			expect( apiFetch.mock.calls.at( -1 )[ 0 ] ).toMatchObject( {
 				path: '/cortext/v1/notion/import/job-1/finish',
 				data: { message: 'Bad gateway' },
 			} );
 		} );
 
-		it( 'waits for a tick the server is still running before giving up', async () => {
+		it( 'waits out the lock of a tick that died before telling the server', async () => {
 			let finishes = 0;
 			apiFetch.mockImplementation( ( { path } ) => {
 				if ( path.endsWith( '/start' ) ) {
@@ -213,17 +228,26 @@ describe( 'runImport', () => {
 					} );
 				}
 				finishes += 1;
-				return finishes === 1
+				// The lock holds for 60 s, answered every 2 s.
+				return finishes <= 30
 					? Promise.reject( {
 							data: { status: 429, retry_after: 2 },
 					  } )
 					: Promise.resolve( { finished: true } );
 			} );
+			const onStopped = jest.fn();
 
-			await expect( runImport( 'key', 'ds-1' ) ).rejects.toMatchObject( {
-				message: 'Notion said no.',
-			} );
-			expect( finishes ).toBe( 2 );
+			await expect(
+				runImport(
+					'key',
+					{ data_source_id: 'ds-1' },
+					undefined,
+					onStopped
+				)
+			).rejects.toMatchObject( { message: 'Notion said no.' } );
+
+			await waitForCall( onStopped );
+			expect( finishes ).toBe( 31 );
 		} );
 
 		it( 'does not retry errors that would fail again', async () => {

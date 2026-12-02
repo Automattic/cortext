@@ -208,6 +208,21 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		$this->assertSame( array( 'cortext/document-cover', 'cortext/document-icon', 'core/post-title' ), array_slice( $names, 0, 3 ) );
 	}
 
+	public function test_a_nested_collection_that_fails_is_reported_without_its_properties(): void {
+		$fail_owner = static fn( bool $empty, array $postarr ): bool => $empty || ( Field::POST_TYPE === ( $postarr['post_type'] ?? '' ) && 'Owner' === ( $postarr['post_title'] ?? '' ) );
+		add_filter( 'wp_insert_post_empty_content', $fail_owner, 10, 2 );
+
+		$this->run_import();
+		remove_filter( 'wp_insert_post_empty_content', $fail_owner, 10 );
+
+		$skipped = ReportStore::all()[0]['skipped'];
+		$this->assertArrayNotHasKey( Report::UNSUPPORTED_PROPERTY, $skipped, 'The deleted collection\'s properties aren\'t reported.' );
+		$this->assertSame(
+			array( 'Reading list' ),
+			array_merge( ...array_column( $skipped[ Report::SAVE_FAILED ]['documents'], 'labels' ) )
+		);
+	}
+
 	public function test_a_cover_that_wont_download_is_counted(): void {
 		$this->not_found[] = self::COVER_URL;
 
@@ -482,16 +497,21 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 						'database_id' => self::id( self::READING ),
 					),
 					'properties' => array(
-						'Name'   => array(
+						'Name'    => array(
 							'id'    => 'title',
 							'type'  => 'title',
 							'title' => array(),
 						),
-						'Author' => array(
+						'Author'  => array(
 							'id'   => 'abc',
 							'type' => 'rich_text',
 						),
-						'Owner'  => array(
+						'Related' => array(
+							'id'       => 'rel',
+							'type'     => 'relation',
+							'relation' => array(),
+						),
+						'Owner'   => array(
 							'id'     => 'own',
 							'type'   => 'people',
 							'people' => array(),
