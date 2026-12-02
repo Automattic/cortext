@@ -82,6 +82,7 @@ final class Plugin {
 		( new DocumentFreeze() )->register();
 		( new DocumentPlacement() )->register();
 		( new KindOfBackfill() )->register();
+		( new Migrations() )->register();
 
 		$archive_cascade = new ArchiveCascade();
 		$archive_cascade->register();
