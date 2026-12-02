@@ -33,6 +33,18 @@
 	}
 }
 
+// Opened on its own, the editor opens like the center peek it looks like,
+// with the peek's keyframes from RowDetailView.scss.
+.components-modal__frame.cortext-template-editor-modal:not(.is-stacked) {
+	animation-name: cortext-row-detail-center-open;
+	animation-timing-function: cubic-bezier(0.6, 0, 0.4, 1);
+
+	.components-modal__screen-overlay.is-animating-out & {
+		animation-name: cortext-row-detail-center-close;
+		animation-timing-function: cubic-bezier(0.6, 0, 0.4, 1);
+	}
+}
+
 // Opened from the templates list, the editor slides in over it and back out,
 // so it reads as one level deeper rather than a second window.
 .cortext-template-editor-modal.is-stacked {
