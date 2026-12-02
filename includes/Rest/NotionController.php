@@ -50,6 +50,7 @@ use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
 use Cortext\Notion\Client;
 use Cortext\Notion\Importer;
+use Cortext\Notion\MediaLibrary;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -73,6 +74,11 @@ final class NotionController {
 	 * page's content.
 	 */
 	private const SEPARATE_PAGE_TYPES = array( 'child_page', 'child_database' );
+
+	/**
+	 * Notion blocks that show a file, which Notion may host.
+	 */
+	private const FILE_BLOCK_TYPES = array( 'image', 'video', 'audio', 'file', 'pdf' );
 
 	/**
 	 * Seconds a tick's lock on its job holds before another tick may take
@@ -331,6 +337,19 @@ final class NotionController {
 			if ( is_wp_error( $schema ) ) {
 				return $schema;
 			}
+			// The collection takes the look of the database that holds the
+			// data source, as one nested in a page does.
+			$identity    = self::identity_of( $schema );
+			$database_id = (string) ( $schema['parent']['database_id'] ?? '' );
+			if ( '' !== $database_id ) {
+				$database = $client->get( '/databases/' . rawurlencode( $database_id ) );
+				if ( is_wp_error( $database ) && ! $this->is_unreachable( $database ) ) {
+					return $database;
+				}
+				if ( ! is_wp_error( $database ) ) {
+					$identity = self::identity_of( $database );
+				}
+			}
 			$document_id = $importer->create_collection( $schema, $report );
 			$kind        = 'database';
 			$sources     = array( array( $data_source_id, (int) $document_id ) );
@@ -354,6 +373,11 @@ final class NotionController {
 				$document_id,
 				self::identity_of( $page ),
 			);
+		} elseif ( null !== $identity['icon'] || null !== $identity['cover'] ) {
+			// Copied on the first tick, before the rows phase can outlast
+			// Notion's file links.
+			$state['pages'][] = array( 'identity', $document_id, $identity['icon'], $identity['cover'] );
+			$phase            = 'pages';
 		}
 
 		$job_id = wp_generate_uuid4();
@@ -501,8 +525,9 @@ final class NotionController {
 			$row_ids        = $importer->import_rows( (int) $collection_id, $results, $report );
 			$job['skipped'] = $report->to_array();
 
-			$state          = $this->load_content_state( $job_id );
-			$state['queue'] = array_merge( $state['queue'], $row_ids );
+			$state             = $this->load_content_state( $job_id );
+			$state['queue']    = array_merge( $state['queue'], $row_ids );
+			$state['identity'] = array_merge( $state['identity'], $importer->rows_needing_identity() );
 			$this->save_content_state( $job_id, $state );
 
 			$job['processed'] += count( $row_ids );
@@ -626,6 +651,12 @@ final class NotionController {
 				return $fetched;
 			}
 			if ( ! $fetched ) {
+				break;
+			}
+
+			// The tree waits for the content phase, so its files are copied
+			// now, while their links still work.
+			if ( ! $this->copy_page_files( $job_id, $state, $page, $job, $deadline, $worked ) ) {
 				break;
 			}
 
@@ -798,7 +829,35 @@ final class NotionController {
 					continue;
 				}
 				$page_id       = (string) get_post_meta( $row_id, Importer::META_ROW_PAGE_ID, true );
-				$state['page'] = self::new_page_state( $row_id, $page_id );
+				$state['page'] = self::new_page_state( $row_id, $page_id ) + array(
+					'refetch' => '' !== $page_id && in_array( $row_id, $state['identity'], true ),
+				);
+			}
+
+			if ( ! empty( $state['page']['refetch'] ) ) {
+				if ( $worked && microtime( true ) >= $deadline ) {
+					break;
+				}
+				// The row's icon or cover is a download, and the link that
+				// came with the row may have expired by now.
+				$response = $client->get( '/pages/' . rawurlencode( (string) $state['page']['root'] ) );
+				$worked   = true;
+				if ( is_wp_error( $response ) && ! $this->is_unreachable( $response ) ) {
+					$this->save_content_state( $job_id, $state );
+					$this->save_job( $job_id, $job );
+					return $response;
+				}
+				// A page that's gone is counted when its content is fetched.
+				if ( ! is_wp_error( $response ) ) {
+					$identity = self::identity_of( $response );
+					// An emoji icon came in with the row.
+					$icon = 'emoji' === ( $identity['icon']['type'] ?? '' ) ? null : $identity['icon'];
+					$this->add_skipped( $job, (int) $state['page']['row_id'], $importer->apply_identity( (int) $state['page']['row_id'], $icon, $identity['cover'] ) );
+				}
+				$state['page']['refetch'] = false;
+				$state['identity']        = array_values( array_diff( $state['identity'], array( (int) $state['page']['row_id'] ) ) );
+				$this->save_content_state( $job_id, $state );
+				$this->save_job( $job_id, $job );
 			}
 
 			$fetched = $this->fetch_tree( $client, $state['page'], $job, $deadline, $worked );
@@ -808,6 +867,10 @@ final class NotionController {
 				return $fetched;
 			}
 			if ( ! $fetched ) {
+				break;
+			}
+
+			if ( ! $this->copy_page_files( $job_id, $state, $state['page'], $job, $deadline, $worked ) ) {
 				break;
 			}
 
@@ -897,6 +960,71 @@ final class NotionController {
 	}
 
 	/**
+	 * Copies the files Notion hosts in a page's fetched blocks into the
+	 * media library, one at a time until the time budget runs out, and
+	 * marks each block with its copy (`cortext_attachment`). A file that
+	 * can't be copied is counted as `media` and its block keeps Notion's
+	 * address.
+	 *
+	 * The file is marked as in flight and saved before the download. A
+	 * tick that finds that mark was preceded by one that died halfway, for
+	 * instance on a file too big to handle in one request. It takes the
+	 * copy if that tick got to make it and counts the file as not copied
+	 * otherwise, instead of trying again without end.
+	 *
+	 * @param string $job_id   Job identifier.
+	 * @param array  $state    Content state, saved as the copies advance.
+	 * @param array  $page     The page's state within `$state`, updated in
+	 *                         place.
+	 * @param array  $job      Job state, for the skipped counts.
+	 * @param float  $deadline When to stop starting new downloads.
+	 * @param bool   $worked   Whether this tick did a step already; it
+	 *                         always does at least one.
+	 * @return bool True once every file is done, false when time ran out.
+	 */
+	private function copy_page_files( string $job_id, array &$state, array &$page, array &$job, float $deadline, bool &$worked ): bool {
+		if ( null === $page['media'] ) {
+			$page['media'] = array();
+			foreach ( $page['blocks'] as $id => $block ) {
+				if ( in_array( $block['type'], self::FILE_BLOCK_TYPES, true ) && MediaLibrary::is_hosted( $block[ $block['type'] ] ?? null ) ) {
+					$page['media'][] = (string) $id;
+				}
+			}
+		}
+
+		$library = new MediaLibrary();
+		while ( array() !== $page['media'] ) {
+			$id          = (string) $page['media'][0];
+			$type        = (string) $page['blocks'][ $id ]['type'];
+			$file        = (array) $page['blocks'][ $id ][ $type ];
+			$interrupted = $id === $page['trying'];
+
+			if ( $interrupted ) {
+				$copied = $library->find( $file );
+			} else {
+				if ( $worked && microtime( true ) >= $deadline ) {
+					return false;
+				}
+				$page['trying'] = $id;
+				$this->save_content_state( $job_id, $state );
+				$copied = $library->copy( $file, (int) $page['row_id'] );
+				$worked = true;
+			}
+
+			if ( is_int( $copied ) && $copied > 0 ) {
+				$page['blocks'][ $id ][ $type ]['cortext_attachment'] = $copied;
+			} else {
+				$this->add_skipped( $job, (int) $page['row_id'], array( Report::FILE_NOT_COPIED => array( $type => 1 ) ) );
+			}
+			array_shift( $page['media'] );
+			$page['trying'] = null;
+			$this->save_content_state( $job_id, $state );
+			$this->save_job( $job_id, $job );
+		}
+		return true;
+	}
+
+	/**
 	 * State for fetching one page's block tree.
 	 *
 	 * @param int    $document_id Document the page was imported as.
@@ -909,6 +1037,8 @@ final class NotionController {
 			'pending'  => '' === $page_id ? array() : array( array( $page_id, null ) ),
 			'blocks'   => array(),
 			'children' => array(),
+			'media'    => null,
+			'trying'   => null,
 		);
 	}
 
@@ -1241,10 +1371,16 @@ final class NotionController {
 	 *            cover when they're known already, `['identity', document_id,
 	 *            icon, cover]` to give a collection its database's look.
 	 *   - queue: document ids still waiting for content, current one first.
+	 *   - identity: rows whose icon or cover the content phase still has to
+	 *            bring in, asking Notion for the page again first.
 	 *   - page:  the page being fetched (`row_id` document, `root` page id,
 	 *            `pending` `[block_id, cursor, parent_id?]` fetches, where
 	 *            the parent differs only for synced copies, fetched `blocks`
-	 *            by id and `children` ids by parent; in the pages phase also
+	 *            by id and `children` ids by parent, the block ids whose
+	 *            files are still to copy in `media` (null until the tree is
+	 *            complete) and the one in flight in `trying`; for a row in
+	 *            the content phase also whether it needs a `refetch` for its
+	 *            icon and cover; in the pages phase also
 	 *            whether its `info` is in, its `identity` still to apply,
 	 *            `lookups` still to make and what they `found`), or null
 	 *            between pages.
@@ -1347,9 +1483,10 @@ final class NotionController {
 
 	private static function empty_content_state(): array {
 		return array(
-			'pages' => array(),
-			'queue' => array(),
-			'page'  => null,
+			'pages'    => array(),
+			'queue'    => array(),
+			'identity' => array(),
+			'page'     => null,
 		);
 	}
 

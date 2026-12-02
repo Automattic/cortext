@@ -61,6 +61,14 @@ describe( 'documentDetail', () => {
 		).toBe( '2 links' );
 	} );
 
+	it( 'names icons and covers and adds up files that weren’t copied', () => {
+		expect(
+			documentDetail( 'file_not_copied', {
+				kinds: { cover: 1, image: 2, pdf: 1 },
+			} )
+		).toBe( '1 cover, 3 files that couldn’t be copied' );
+	} );
+
 	it( 'has nothing to add for a document whose content wasn’t saved', () => {
 		expect(
 			documentDetail( 'save_failed', { kinds: { content: 1 } } )

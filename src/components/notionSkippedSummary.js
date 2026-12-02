@@ -2,10 +2,12 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 
 /**
  * Wording for a Notion block type an import is likely to skip, or null for
- * types that get added up as "other blocks".
+ * types that get added up as "other blocks". `media` counts the files that
+ * couldn't be copied into the media library.
  *
- * @param {string} type  Notion block type, or `link`, `property` and
- *                       `save_failed` for the reasons counted as a whole.
+ * @param {string} type  Notion block type, or `link`, `property`,
+ *                       `save_failed` and `media` for what's counted as a
+ *                       whole.
  * @param {number} count How many were skipped.
  * @return {string|null} Label with the count filled in.
  */
@@ -85,6 +87,15 @@ function label( type, count ) {
 				'cortext'
 			);
 			break;
+		case 'media':
+			/* translators: %d: number of images and files that couldn't be copied from Notion */
+			format = _n(
+				'%d file that couldn’t be copied',
+				'%d files that couldn’t be copied',
+				count,
+				'cortext'
+			);
+			break;
 		default:
 			return null;
 	}
@@ -92,9 +103,9 @@ function label( type, count ) {
 }
 
 /**
- * Counts from an import report, keyed the way `label()` names them: links
- * and properties add up whatever their kind, other reasons count by block
- * type.
+ * Counts from an import report, keyed the way `label()` names them: links,
+ * properties, failed saves and copied files add up whatever their kind,
+ * other reasons count by block type.
  *
  * @param {Object} skipped Report from the server, keyed by reason.
  * @return {Map<string,number>} Counts in the order they first appear.
@@ -111,6 +122,17 @@ function countsByLabel( skipped ) {
 			add( 'property', entry.count ?? 0 );
 		} else if ( reason === 'save_failed' ) {
 			add( 'save_failed', entry.count ?? 0 );
+		} else if ( reason === 'file_not_copied' ) {
+			// Icons and covers keep their names; files in the content
+			// add up whatever their block type.
+			for ( const [ kind, count ] of Object.entries(
+				entry.kinds ?? {}
+			) ) {
+				add(
+					kind === 'icon' || kind === 'cover' ? kind : 'media',
+					count
+				);
+			}
 		} else {
 			for ( const [ kind, count ] of Object.entries(
 				entry.kinds ?? {}

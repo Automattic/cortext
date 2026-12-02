@@ -29,16 +29,17 @@ describe( 'skippedSummary', () => {
 				} ),
 				unreadable: entry( { page: 1, toggle: 1 } ),
 				link_not_imported: entry( { mention: 1 } ),
+				file_not_copied: entry( { image: 1, pdf: 1 } ),
 			} )
 		).toBe(
-			'Not everything came across: 3 child pages, 1 page that couldn’t be read, 1 link to a page that wasn’t imported, 2 other blocks.'
+			'Not everything came across: 3 child pages, 1 page that couldn’t be read, 1 link to a page that wasn’t imported, 2 files that couldn’t be copied, 2 other blocks.'
 		);
 	} );
 
 	it( 'names icons and covers that could not be copied', () => {
 		expect(
 			skippedSummary( {
-				image_not_copied: entry( { icon: 2, cover: 1 } ),
+				file_not_copied: entry( { icon: 2, cover: 1 } ),
 			} )
 		).toBe( 'Not everything came across: 2 icons, 1 cover.' );
 	} );

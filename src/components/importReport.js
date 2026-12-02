@@ -73,11 +73,11 @@ export function reasonLabel( reason, count ) {
 				'cortext'
 			);
 			break;
-		case 'image_not_copied':
-			/* translators: %d: number of page icons and covers that couldn't be copied */
+		case 'file_not_copied':
+			/* translators: %d: number of icons, covers and files that couldn't be copied from Notion */
 			format = _n(
-				'%d image that couldn’t be copied',
-				'%d images that couldn’t be copied',
+				'%d file that couldn’t be copied',
+				'%d files that couldn’t be copied',
 				count,
 				'cortext'
 			);
@@ -123,11 +123,18 @@ export function documentDetail( reason, document ) {
 			count
 		);
 	}
-	if (
-		reason === 'unsupported_block' ||
-		reason === 'unreadable' ||
-		reason === 'image_not_copied'
-	) {
+	if ( reason === 'file_not_copied' ) {
+		// Icons and covers by name, files in the content added up.
+		const kinds = {};
+		for ( const [ kind, count ] of Object.entries(
+			document.kinds ?? {}
+		) ) {
+			const key = kind === 'icon' || kind === 'cover' ? kind : 'media';
+			kinds[ key ] = ( kinds[ key ] ?? 0 ) + count;
+		}
+		return kindLabels( kinds ).join( ', ' );
+	}
+	if ( reason === 'unsupported_block' || reason === 'unreadable' ) {
 		return kindLabels( document.kinds ).join( ', ' );
 	}
 	return '';

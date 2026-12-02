@@ -1,0 +1,195 @@
+<?php
+/**
+ * Copies files from Notion into the media library.
+ *
+ * Notion serves uploaded files from addresses that stop working about an
+ * hour after the API hands them out, so imported content points at a copy
+ * in the media library instead. Icons and covers hosted elsewhere are
+ * copied too, since a cover is a featured image. Each copy remembers which
+ * file it came from, and a file that was copied before is reused.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\Notion;
+
+defined( 'ABSPATH' ) || exit;
+
+use WP_Error;
+
+final class MediaLibrary {
+
+	/**
+	 * Attachment meta holding the Notion file a copy came from.
+	 */
+	public const META_FILE = 'cortext_notion_file';
+
+	/**
+	 * Seconds one download may take. A tick already spends a few seconds
+	 * fetching, and PHP often stops a request at 30.
+	 */
+	private const TIMEOUT_SECS = 15;
+
+	/**
+	 * Whether a Notion file object is a file Notion hosts, as opposed to
+	 * an external link, an emoji or anything else.
+	 *
+	 * @param mixed $file Notion file object.
+	 */
+	public static function is_hosted( $file ): bool {
+		return is_array( $file )
+			&& 'file' === ( $file['type'] ?? '' )
+			&& '' !== (string) ( $file['file']['url'] ?? '' );
+	}
+
+	/**
+	 * The address of a Notion file object, uploaded or external. Other
+	 * kinds, such as emoji or Notion's own icons, have none.
+	 *
+	 * @param array $file Notion file object.
+	 */
+	public static function file_url( array $file ): string {
+		$type = (string) ( $file['type'] ?? '' );
+		if ( 'file' !== $type && 'external' !== $type ) {
+			return '';
+		}
+		return (string) ( $file[ $type ]['url'] ?? '' );
+	}
+
+	/**
+	 * What identifies a file between imports. For a file Notion hosts,
+	 * its address without the signature, which is the only part that
+	 * changes between fetches. For any other, the whole address, since its
+	 * query can tell one image from another.
+	 *
+	 * @param array $file Notion file object.
+	 */
+	public static function file_key( array $file ): string {
+		$url = self::file_url( $file );
+		return self::is_hosted( $file ) ? (string) strtok( $url, '?#' ) : $url;
+	}
+
+	/**
+	 * The attachment a file was copied to before, or 0.
+	 *
+	 * @param array $file Notion file object.
+	 */
+	public function find( array $file ): int {
+		$ids = get_posts(
+			array(
+				'post_type'      => 'attachment',
+				'post_status'    => 'inherit',
+				'meta_key'       => self::META_FILE, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_value'     => self::file_key( $file ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+				'fields'         => 'ids',
+				'posts_per_page' => 1,
+				'no_found_rows'  => true,
+			)
+		);
+
+		return array() === $ids ? 0 : (int) $ids[0];
+	}
+
+	/**
+	 * Copies a file into the media library, attached to the document that
+	 * uses it, or returns the copy made earlier. Only users who can upload
+	 * files get new copies.
+	 *
+	 * @param array $file        Notion file object.
+	 * @param int   $document_id Document the file belongs to.
+	 * @return int|WP_Error Attachment ID, or why the file wasn't copied.
+	 */
+	public function copy( array $file, int $document_id ) {
+		$url = self::file_url( $file );
+		if ( '' === $url ) {
+			return new WP_Error( 'cortext_notion_media_no_file', __( 'There is no file to copy.', 'cortext' ) );
+		}
+
+		$existing = $this->find( $file );
+		if ( $existing > 0 ) {
+			return $existing;
+		}
+
+		// An import mustn't add files for someone who can't upload them.
+		if ( ! current_user_can( 'upload_files' ) ) {
+			return new WP_Error( 'cortext_notion_media_not_allowed', __( 'You are not allowed to upload files.', 'cortext' ) );
+		}
+
+		require_once ABSPATH . 'wp-admin/includes/file.php';
+		require_once ABSPATH . 'wp-admin/includes/media.php';
+		require_once ABSPATH . 'wp-admin/includes/image.php';
+
+		$name = rawurldecode( wp_basename( (string) wp_parse_url( $url, PHP_URL_PATH ) ) );
+		$temp = wp_tempnam( $name );
+		if ( ! $temp ) {
+			return new WP_Error( 'cortext_notion_media_no_temp_file', __( 'Could not create a temporary file.', 'cortext' ) );
+		}
+
+		$max_bytes = wp_max_upload_size();
+
+		/**
+		 * Filters how many seconds the import waits for one Notion file
+		 * to download before counting it as not copied.
+		 *
+		 * @param int $seconds Time allowed per file.
+		 */
+		$timeout  = (int) apply_filters( 'cortext_notion_media_timeout_seconds', self::TIMEOUT_SECS );
+		$response = wp_safe_remote_get(
+			$url,
+			array(
+				'timeout'             => $timeout,
+				'stream'              => true,
+				'filename'            => $temp,
+				// One byte over the limit tells a file that fits exactly
+				// from one that was cut short.
+				'limit_response_size' => $max_bytes + 1,
+			)
+		);
+
+		$error = null;
+		if ( is_wp_error( $response ) ) {
+			$error = $response;
+		} elseif ( 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+			$error = new WP_Error( 'cortext_notion_media_unavailable', __( 'The file could not be downloaded.', 'cortext' ) );
+		} elseif ( (int) filesize( $temp ) > $max_bytes ) {
+			$error = new WP_Error( 'cortext_notion_media_too_large', __( 'The file is larger than this site accepts.', 'cortext' ) );
+		}
+
+		if ( null === $error && ! wp_check_filetype( $name )['ext'] ) {
+			// Images from image services often have no extension in their
+			// address; name the file after what was downloaded.
+			$mime      = wp_get_image_mime( $temp );
+			$extension = false === $mime ? false : wp_get_default_extension_for_mime_type( $mime );
+			if ( false === $extension ) {
+				$error = new WP_Error( 'cortext_notion_media_unknown_type', __( 'The file type could not be told.', 'cortext' ) );
+			} else {
+				$name = ( '' === $name ? 'notion-image' : $name ) . '.' . $extension;
+			}
+		}
+
+		if ( null === $error ) {
+			$attachment_id = media_handle_sideload(
+				array(
+					'name'     => $name,
+					'tmp_name' => $temp,
+				),
+				$document_id
+			);
+			if ( ! is_wp_error( $attachment_id ) ) {
+				update_post_meta( (int) $attachment_id, self::META_FILE, self::file_key( $file ) );
+				return (int) $attachment_id;
+			}
+			$error = $attachment_id;
+		}
+
+		// A sideload that worked moved the file away; anything else leaves
+		// it behind.
+		if ( file_exists( $temp ) ) {
+			wp_delete_file( $temp );
+		}
+
+		return $error;
+	}
+}

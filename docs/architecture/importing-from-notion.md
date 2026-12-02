@@ -47,7 +47,7 @@ Everything that doesn't come across goes into the job's `skipped` report, a `Cor
 | `link_not_imported` | a mention, link or "link to page" pointing at a page that wasn't imported; it stays a link to Notion | the document it was in |
 | `unsupported_property` | a property type Cortext doesn't have yet, like relations and rollups; the property name is kept as a label | the collection |
 | `save_failed` | a row or a nested page or collection (kind `document`, its title kept as a label), or a document's content (kind `content`), that couldn't be saved | where it belonged: the collection or the page, or the document itself |
-| `image_not_copied` | an icon or cover that couldn't be copied into the media library | the page or collection |
+| `file_not_copied` | an icon, cover or file in the content (kind `icon`, `cover` or the block type) that couldn't be copied into the media library | the document it belongs to |
 
 Counts stay exact; each reason lists up to 50 documents. The report has no Notion-specific fields, so other sources and later Notion work add a reason and its wording in `src/components/importReport.js` rather than a new format.
 
@@ -64,7 +64,21 @@ Child pages can only be found by walking a page's blocks, since they can sit ins
 
 Rows don't go through this step. A row's content is fetched in the content phase as in a database import, so a child page or database inside a row keeps only its title and is counted as skipped. Rows live outside the page tree and can't have child documents, so where their child pages should go is still open.
 
-Each import makes a new copy. Every page and row stores its Notion id, and links resolve to the newest document with that id, which is the copy being imported. Icons and covers are copied into the media library, since the cover is the featured image and Notion's file links expire after an hour; one that fails to download is counted as skipped. People properties come across as text with the names Notion shares.
+Each import makes a new copy. Every page and row stores its Notion id, and links resolve to the newest document with that id, which is the copy being imported. Icons, covers and files are copied into the media library, as described below. People properties come across as text with the names Notion shares.
+
+### Images and files
+
+Notion serves uploaded files from addresses that stop working about an hour after the API returns them, so the import copies them into the media library and points the content at the copies. That covers image, video, audio, file and PDF blocks, and the icon and cover of every page, row and collection. Icons and covers hosted elsewhere are copied too, since the cover is the featured image; other files hosted elsewhere, embeds and bookmarks keep their address. Emoji icons are stored as they are. `Cortext\Notion\MediaLibrary` downloads each file with a 15 second limit (`cortext_notion_media_timeout_seconds`) and up to the site's upload size limit, attaches it to its document, which also marks it as Cortext media, and only makes new copies for users who can upload files.
+
+A block's files are copied as soon as its page's tree is complete: in the pages phase for a page, whose tree then waits for the content phase, and in the content phase for a row. They go one at a time under the tick's time budget, and each copy is marked on its block (`cortext_attachment`), which is what the converter reads. The tick saves which file it's about to download before it starts. A tick that finds that mark follows one that died in the middle of the download: it takes the copy if there is one and counts the file as not copied otherwise, so a file PHP can't handle doesn't stall the import.
+
+A row's icon and cover arrive with the row, long before the content phase reaches a late one. An emoji icon is stored right away; for anything else the rows phase only notes the row, and the content phase fetches the page again with [Retrieve a page](https://developers.notion.com/reference/retrieve-a-page) for a fresh address before copying. A collection imported on its own takes the icon and cover of the database that holds it, fetched with [Retrieve a database](https://developers.notion.com/reference/retrieve-a-database) when the import starts and copied on the first tick, the way a collection nested in a page gets them.
+
+A block file that can't be copied (an expired address, a type or size the site doesn't accept, a download that runs out of time, or a user who can't upload files) is counted as `media` in the job's `skipped` map and keeps its Notion address; an icon or cover is counted as `icon` or `cover`.
+
+Notion gives hosted files no id, only an address whose signature changes with every fetch. Each attachment stores that address without its query string in `cortext_notion_file` (the whole address for a file hosted elsewhere, whose query can tell one image from another), and a file already in the media library under the same key is reused instead of downloaded, so importing again doesn't duplicate media.
+
+Not covered: values of file properties, and files larger than one request can bring.
 
 ## Notes on importing content from Notion
 

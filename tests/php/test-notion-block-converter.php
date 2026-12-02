@@ -411,6 +411,55 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 		);
 	}
 
+	public function test_files_copied_to_the_media_library_point_at_the_copy(): void {
+		$copied = array();
+		$urls   = array();
+		foreach ( array( 'image' => 'photo.png', 'video' => 'clip.mp4', 'audio' => 'song.mp3', 'file' => 'notes.txt', 'pdf' => 'paper.pdf' ) as $type => $file ) {
+			$copied[ "block-{$type}" ] = (int) wp_insert_attachment( array( 'post_title' => $file ), $file );
+			$urls[ $type ]             = (string) wp_get_attachment_url( $copied[ "block-{$type}" ] );
+		}
+		$hosted = static fn( string $type, string $file ): array => array(
+			'id'   => "block-{$type}",
+			'type' => $type,
+			$type  => array(
+				'type'               => 'file',
+				'file'               => array( 'url' => "https://files.notion.so/{$file}?signature=1" ),
+				'name'               => $file,
+				'cortext_attachment' => $copied[ "block-{$type}" ] ?? 0,
+			),
+		);
+
+		$converter = new BlockConverter();
+		$markup    = $converter->to_markup(
+			array(
+				$hosted( 'image', 'photo.png' ),
+				$hosted( 'video', 'clip.mp4' ),
+				$hosted( 'audio', 'song.mp3' ),
+				$hosted( 'file', 'notes.txt' ),
+				$hosted( 'pdf', 'paper.pdf' ),
+				// Not copied: keeps the address Notion gave.
+				array(
+					'id'    => 'block-other',
+					'type'  => 'image',
+					'image' => array(
+						'type' => 'file',
+						'file' => array( 'url' => 'https://files.notion.so/other.png?signature=1' ),
+					),
+				),
+			)
+		);
+
+		$this->assertSame(
+			'<!-- wp:image {"id":' . $copied['block-image'] . ',"sizeSlug":"full"} --><figure class="wp-block-image size-full"><img src="' . $urls['image'] . '" alt="" class="wp-image-' . $copied['block-image'] . '"/></figure><!-- /wp:image -->'
+			. '<!-- wp:video {"id":' . $copied['block-video'] . '} --><figure class="wp-block-video"><video controls src="' . $urls['video'] . '"></video></figure><!-- /wp:video -->'
+			. '<!-- wp:audio {"id":' . $copied['block-audio'] . '} --><figure class="wp-block-audio"><audio controls src="' . $urls['audio'] . '"></audio></figure><!-- /wp:audio -->'
+			. '<!-- wp:file {"id":' . $copied['block-file'] . ',"href":"' . $urls['file'] . '","showDownloadButton":false} --><div class="wp-block-file"><a href="' . $urls['file'] . '">notes.txt</a></div><!-- /wp:file -->'
+			. '<!-- wp:file {"id":' . $copied['block-pdf'] . ',"href":"' . $urls['pdf'] . '","showDownloadButton":false} --><div class="wp-block-file"><a href="' . $urls['pdf'] . '">paper.pdf</a></div><!-- /wp:file -->'
+			. '<!-- wp:image --><figure class="wp-block-image"><img src="https://files.notion.so/other.png?signature=1" alt=""/></figure><!-- /wp:image -->',
+			$markup
+		);
+	}
+
 	public function test_synced_blocks_bring_their_content(): void {
 		$markup = $this->convert(
 			array(

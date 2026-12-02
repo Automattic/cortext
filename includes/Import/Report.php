@@ -16,7 +16,7 @@
  *
  * The reason says why something was lost (`unsupported_block`,
  * `unreadable`, `link_not_imported`, `unsupported_property`,
- * `save_failed`, `image_not_copied`) and the kind says what it was, in the source's own terms
+ * `save_failed`, `file_not_copied`) and the kind says what it was, in the source's own terms
  * (a block or property type). The document is where to go to fix it by
  * hand: the document that lost content, or the collection when the loss
  * belongs to it. Counts stay exact; only the list of documents is capped,
@@ -38,7 +38,7 @@ final class Report {
 	public const LINK_NOT_IMPORTED    = 'link_not_imported';
 	public const UNSUPPORTED_PROPERTY = 'unsupported_property';
 	public const SAVE_FAILED          = 'save_failed';
-	public const IMAGE_NOT_COPIED     = 'image_not_copied';
+	public const FILE_NOT_COPIED      = 'file_not_copied';
 
 	/**
 	 * Documents listed per reason. Bigger imports still count everything.

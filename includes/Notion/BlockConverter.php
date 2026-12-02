@@ -198,11 +198,20 @@ final class BlockConverter {
 			case 'image':
 				return $this->media(
 					$data,
-					static fn( string $url, string $caption ): array => array(
-						'core/image',
-						array(),
-						'<figure class="wp-block-image"><img src="' . esc_url( $url ) . '" alt=""/>' . $caption . '</figure>',
-					)
+					static fn( string $url, string $caption, int $id ): array => 0 === $id
+						? array(
+							'core/image',
+							array(),
+							'<figure class="wp-block-image"><img src="' . esc_url( $url ) . '" alt=""/>' . $caption . '</figure>',
+						)
+						: array(
+							'core/image',
+							array(
+								'id'       => $id,
+								'sizeSlug' => 'full',
+							),
+							'<figure class="wp-block-image size-full"><img src="' . esc_url( $url ) . '" alt="" class="wp-image-' . $id . '"/>' . $caption . '</figure>',
+						)
 				);
 
 			case 'video':
@@ -212,9 +221,9 @@ final class BlockConverter {
 				}
 				return $this->media(
 					$data,
-					static fn( string $url, string $caption ): array => array(
+					static fn( string $url, string $caption, int $id ): array => array(
 						'core/video',
-						array(),
+						0 === $id ? array() : array( 'id' => $id ),
 						'<figure class="wp-block-video"><video controls src="' . esc_url( $url ) . '"></video>' . $caption . '</figure>',
 					)
 				);
@@ -222,9 +231,9 @@ final class BlockConverter {
 			case 'audio':
 				return $this->media(
 					$data,
-					static fn( string $url, string $caption ): array => array(
+					static fn( string $url, string $caption, int $id ): array => array(
 						'core/audio',
-						array(),
+						0 === $id ? array() : array( 'id' => $id ),
 						'<figure class="wp-block-audio"><audio controls src="' . esc_url( $url ) . '"></audio>' . $caption . '</figure>',
 					)
 				);
@@ -484,20 +493,21 @@ final class BlockConverter {
 
 	/**
 	 * Builds an image, video or audio block from a Notion file object.
-	 * Files Notion hosts keep their Notion address.
 	 *
 	 * @param array    $data  Notion file object with its caption.
-	 * @param callable $build Given the URL and caption markup, returns the
-	 *                        block name, attributes and HTML.
+	 * @param callable $build Given the URL, the caption markup and the
+	 *                        attachment id (0 for a file that isn't in the
+	 *                        media library), returns the block name,
+	 *                        attributes and HTML.
 	 * @return array[]
 	 */
 	private function media( array $data, callable $build ): array {
-		$url = $this->file_url( $data );
+		list( $url, $id ) = $this->file_source( $data );
 		if ( '' === $url ) {
 			return array();
 		}
 
-		list( $name, $attrs, $html ) = $build( $url, $this->caption( $data ) );
+		list( $name, $attrs, $html ) = $build( $url, $this->caption( $data ), $id );
 		return array( $this->block( $name, $attrs, $html ) );
 	}
 
@@ -509,7 +519,7 @@ final class BlockConverter {
 	 * @return array[]
 	 */
 	private function file( array $data ): array {
-		$url = $this->file_url( $data );
+		list( $url, $id ) = $this->file_source( $data );
 		if ( '' === $url ) {
 			return array();
 		}
@@ -523,7 +533,7 @@ final class BlockConverter {
 		return array(
 			$this->block(
 				'core/file',
-				array(
+				( 0 === $id ? array() : array( 'id' => $id ) ) + array(
 					'href'               => esc_url_raw( $url ),
 					'showDownloadButton' => false,
 				),
@@ -553,6 +563,26 @@ final class BlockConverter {
 				'<figure class="wp-block-embed"><div class="wp-block-embed__wrapper">' . "\n" . $this->escape( $url ) . "\n" . '</div>' . $this->caption( $data ) . '</figure>'
 			),
 		);
+	}
+
+	/**
+	 * Where a block's file lives: the media library copy when the import
+	 * made one and marked the block with it (`cortext_attachment`), the
+	 * address Notion gave otherwise.
+	 *
+	 * @param array $data Notion file object.
+	 * @return array{0:string,1:int} The URL, and the attachment id or 0.
+	 */
+	private function file_source( array $data ): array {
+		$id = (int) ( $data['cortext_attachment'] ?? 0 );
+		if ( $id > 0 ) {
+			$url = wp_get_attachment_url( $id );
+			if ( false !== $url ) {
+				return array( $url, $id );
+			}
+		}
+
+		return array( $this->file_url( $data ), 0 );
 	}
 
 	/**

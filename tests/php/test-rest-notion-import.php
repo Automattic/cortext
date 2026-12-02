@@ -11,9 +11,12 @@ namespace Cortext\Tests;
 
 use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
+use Cortext\Media\CortextMedia;
 use Cortext\Notion\Importer;
+use Cortext\Notion\MediaLibrary;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
 use Cortext\Rest\NotionController;
@@ -26,6 +29,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 	use InMemoryPostsQuery;
 	use InMemoryTermStore;
+	use FakeNotionFiles;
 
 	private const DATA_SOURCE_ID = 'ds-1';
 
@@ -53,6 +57,14 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	 * @var string
 	 */
 	private string $not_found = '';
+
+	/**
+	 * Whether Notion serves the collection and its first row with icons,
+	 * a cover and blocks that show files.
+	 *
+	 * @var bool
+	 */
+	private bool $with_media = false;
 
 	/**
 	 * Every Notion URL requested, in order.
@@ -86,9 +98,15 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->query_pages              = 2;
 		$this->rate_limit_next_children = false;
 		$this->not_found                = '';
+		$this->with_media               = false;
 		$this->requests                 = array();
 		delete_option( ReportStore::OPTION );
 		add_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10, 3 );
+		$this->install_fake_notion_files();
+
+		$media = new CortextMedia();
+		$media->register_taxonomy();
+		add_action( 'add_attachment', array( $media, 'tag_if_from_cortext' ) );
 
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		( new NotionController() )->register();
@@ -100,6 +118,8 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	public function tear_down(): void {
 		remove_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10 );
 		remove_all_filters( 'cortext_notion_content_tick_seconds' );
+		remove_all_actions( 'add_attachment' );
+		$this->uninstall_fake_notion_files();
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 		wp_set_current_user( 0 );
@@ -418,6 +438,206 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertIsArray( get_option( "cortext_notion_import_{$started['job_id']}" ), 'The job is left for the running tick.' );
 	}
 
+	public function test_files_notion_hosts_are_copied_into_the_media_library(): void {
+		$started = $this->import_with_media();
+
+		$this->assertSame( array(), self::losses( $started ) );
+
+		$row_id  = $this->row_id( self::row_page_id( 1, 1 ) );
+		$content = $this->row_content( self::row_page_id( 1, 1 ) );
+		$photo   = $this->attachment_named( 'photo' );
+		$report  = $this->attachment_named( 'report' );
+
+		$this->assertStringContainsString(
+			'<!-- wp:image {"id":' . $photo . ',"sizeSlug":"full"} --><figure class="wp-block-image size-full"><img src="http://example.org/wp-content/uploads/photo.png" alt="" class="wp-image-' . $photo . '"/><figcaption class="wp-element-caption">A photo</figcaption></figure><!-- /wp:image -->',
+			$content
+		);
+		$this->assertStringContainsString(
+			'<!-- wp:file {"id":' . $report . ',"href":"http://example.org/wp-content/uploads/report.pdf","showDownloadButton":false} --><div class="wp-block-file"><a href="http://example.org/wp-content/uploads/report.pdf">Report</a></div><!-- /wp:file -->',
+			$content
+		);
+		$this->assertStringContainsString(
+			'<!-- wp:image --><figure class="wp-block-image"><img src="https://example.com/elsewhere.png" alt=""/></figure><!-- /wp:image -->',
+			$content,
+			'An image hosted elsewhere keeps its address.'
+		);
+		$this->assertStringNotContainsString( 'files.notion.test', $content );
+		$this->assertSame( $row_id, (int) get_post_field( 'post_parent', $photo ) );
+
+		$icon = $this->attachment_named( 'icon' );
+		$this->assertSame(
+			array(
+				'type' => 'image',
+				'id'   => $icon,
+			),
+			json_decode( (string) get_post_meta( $row_id, DocumentIdentity::META_KEY, true ), true )
+		);
+		$this->assertSame( $this->attachment_named( 'cover' ), (int) get_post_thumbnail_id( $row_id ) );
+		$this->assertTrue( has_block( 'cortext/document-icon', $content ) );
+		$this->assertTrue( has_block( 'cortext/document-cover', $content ) );
+		$this->assertContains(
+			self::notion_file_url( 'icon.png', 'fresh' ),
+			$this->file_downloads,
+			'The icon comes from the address Notion gave during the content phase, not the one that came with the row.'
+		);
+
+		$this->assertSame(
+			array(
+				'type'  => 'emoji',
+				'value' => '📘',
+			),
+			json_decode( (string) get_post_meta( $this->row_id( self::row_page_id( 1, 2 ) ), DocumentIdentity::META_KEY, true ), true )
+		);
+		$this->assertTrue( has_block( 'cortext/document-icon', $this->row_content( self::row_page_id( 1, 2 ) ) ) );
+
+		$this->assertSame(
+			array(
+				'type' => 'image',
+				'id'   => $this->attachment_named( 'collection-icon' ),
+			),
+			json_decode( (string) get_post_meta( $started['document_id'], DocumentIdentity::META_KEY, true ), true )
+		);
+		$this->assertSame( $this->attachment_named( 'collection-cover' ), (int) get_post_thumbnail_id( $started['document_id'] ), 'The cover comes from the database that holds the data source.' );
+		$this->assertTrue( has_block( 'cortext/document-cover', wp_unslash( (string) get_post_field( 'post_content', $started['document_id'] ) ) ) );
+	}
+
+	public function test_the_collections_icon_and_cover_are_copied_on_the_first_tick(): void {
+		$this->with_media = true;
+		$started          = $this->start_import();
+
+		$first = $this->tick( $started['job_id'] );
+
+		$this->assertSame( 'rows', $first['phase'], 'The rows come next.' );
+		$this->assertSame( 0, $first['processed'] );
+		$this->assertSame(
+			array(
+				'type' => 'image',
+				'id'   => $this->attachment_named( 'collection-icon' ),
+			),
+			json_decode( (string) get_post_meta( $started['document_id'], DocumentIdentity::META_KEY, true ), true )
+		);
+		$this->assertSame( $this->attachment_named( 'collection-cover' ), (int) get_post_thumbnail_id( $started['document_id'] ) );
+	}
+
+	public function test_files_are_not_copied_for_someone_who_cannot_upload_them(): void {
+		wp_set_current_user( $this->create_user( 'contributor' ) );
+
+		$done = $this->import_with_media();
+
+		$this->assertSame(
+			array(
+				Report::FILE_NOT_COPIED => array(
+					'icon'  => 2,
+					'cover' => 2,
+					'image' => 1,
+					'file'  => 1,
+				),
+			),
+			self::losses( $done )
+		);
+		$this->assertSame( array(), $this->attachment_ids() );
+		$this->assertSame( array(), $this->file_downloads );
+		$this->assertStringContainsString( 'files.notion.test/workspace/photo.png', $this->row_content( self::row_page_id( 1, 1 ) ) );
+	}
+
+	public function test_a_file_that_cannot_be_copied_keeps_its_notion_address_and_is_counted(): void {
+		$this->expired_files = array( 'photo.png', 'cover.png' );
+
+		$done = $this->import_with_media();
+
+		$this->assertSame(
+			array(
+				Report::FILE_NOT_COPIED => array(
+					'cover' => 1,
+					'image' => 1,
+				),
+			),
+			self::losses( $done )
+		);
+		$this->assertSame(
+			array( $this->row_id( self::row_page_id( 1, 1 ) ) ),
+			array_keys( ReportStore::all()[0]['skipped'][ Report::FILE_NOT_COPIED ]['documents'] ),
+			'Both are on the first row.'
+		);
+		$content = $this->row_content( self::row_page_id( 1, 1 ) );
+		$this->assertStringContainsString(
+			'<!-- wp:image --><figure class="wp-block-image"><img src="' . esc_url( self::notion_file_url( 'photo.png' ) ) . '" alt=""/><figcaption class="wp-element-caption">A photo</figcaption></figure><!-- /wp:image -->',
+			$content
+		);
+		$this->assertStringContainsString( 'uploads/report.pdf', $content, 'The files after the failed one still come across.' );
+		$this->assertSame( 0, (int) get_post_thumbnail_id( $this->row_id( self::row_page_id( 1, 1 ) ) ) );
+		$this->assertFalse( has_block( 'cortext/document-cover', $content ) );
+	}
+
+	public function test_file_copies_carry_on_where_the_last_tick_stopped(): void {
+		// One request or download per tick.
+		add_filter( 'cortext_notion_content_tick_seconds', '__return_zero' );
+
+		$done = $this->import_with_media();
+
+		$this->assertSame( array(), self::losses( $done ) );
+		$names = array_map( static fn( string $url ): string => wp_basename( (string) strtok( $url, '?' ) ), $this->file_downloads );
+		sort( $names );
+		$this->assertSame(
+			array( 'collection-cover.png', 'collection-icon.png', 'cover.png', 'icon.png', 'photo.png', 'report.pdf' ),
+			$names,
+			'Every file is downloaded once.'
+		);
+		$this->assertStringContainsString( 'uploads/photo.png', $this->row_content( self::row_page_id( 1, 1 ) ) );
+		$this->assertStringContainsString( 'uploads/report.pdf', $this->row_content( self::row_page_id( 1, 1 ) ) );
+	}
+
+	public function test_a_download_that_took_its_tick_down_is_not_tried_again(): void {
+		add_filter( 'cortext_notion_content_tick_seconds', '__return_zero' );
+		$this->with_media  = true;
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+		$option            = "cortext_notion_import_{$started['job_id']}_content";
+
+		// Tick until the first row's files are next, then leave the state
+		// as a tick that died inside the first download would.
+		for ( $i = 0; $i < 20; $i++ ) {
+			$this->tick( $started['job_id'] );
+			$state = json_decode( (string) get_option( $option ), true );
+			if ( null !== $state['page'] && array() === $state['page']['pending'] && empty( $state['page']['refetch'] ) ) {
+				break;
+			}
+		}
+		$stuck                   = $state['page']['media'][0];
+		$stuck_url               = $state['page']['blocks'][ $stuck ]['image']['file']['url'];
+		$state['page']['trying'] = $stuck;
+		update_option( $option, (string) wp_json_encode( $state ), false );
+		$downloads_before = $this->file_downloads;
+
+		$done = $this->run_to_the_end( $started['job_id'] );
+
+		$this->assertSame( 'done', $done['status'] );
+		$this->assertSame( array( Report::FILE_NOT_COPIED => array( 'image' => 1 ) ), self::losses( $done ) );
+		$this->assertNotContains( $stuck_url, array_diff( $this->file_downloads, $downloads_before ) );
+		$this->assertStringContainsString( 'uploads/report.pdf', $this->row_content( self::row_page_id( 1, 1 ) ) );
+	}
+
+	public function test_importing_again_reuses_the_files_already_copied(): void {
+		$this->import_with_media();
+		$attachments = $this->attachment_ids();
+		$downloads   = count( $this->file_downloads );
+		$this->assertCount( 6, $attachments );
+
+		$this->next_page = 0;
+		$this->import_with_media();
+
+		$this->assertSame( $attachments, $this->attachment_ids() );
+		$this->assertCount( $downloads, $this->file_downloads );
+		$copies = array_values(
+			array_filter(
+				$this->imported_row_ids(),
+				static fn( int $row_id ): bool => get_post_meta( $row_id, Importer::META_ROW_PAGE_ID, true ) === self::row_page_id( 1, 1 )
+			)
+		);
+		$this->assertCount( 2, $copies );
+		$this->assertStringContainsString( 'uploads/photo.png', wp_unslash( (string) get_post_field( 'post_content', $copies[1] ) ) );
+	}
+
 	public static function hidden_statuses(): array {
 		return array(
 			'archived' => array( 'crtxt_archived', 'The collection was archived, so the import stopped.' ),
@@ -461,6 +681,16 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			);
 		}
 
+		if ( str_ends_with( (string) $url, '/pages/' . self::row_page_id( 1, 1 ) ) ) {
+			return $this->json_response(
+				array(
+					'id'    => self::row_page_id( 1, 1 ),
+					'icon'  => self::hosted_file( 'icon.png', 'fresh' ),
+					'cover' => self::hosted_file( 'cover.png', 'fresh' ),
+				)
+			);
+		}
+
 		if ( preg_match( '#/blocks/([^/]+)/children\?(.*)$#', (string) $url, $matches ) ) {
 			if ( $this->rate_limit_next_children ) {
 				$this->rate_limit_next_children = false;
@@ -483,10 +713,27 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			return $this->json_response( $this->children_page( $matches[1], $query['start_cursor'] ?? null ) );
 		}
 
+		if ( str_ends_with( (string) $url, '/databases/db-1' ) ) {
+			return $this->json_response(
+				array(
+					'id'    => 'db-1',
+					'icon'  => self::hosted_file( 'collection-icon.png' ),
+					'cover' => self::hosted_file( 'collection-cover.png' ),
+				)
+			);
+		}
+
 		if ( str_ends_with( (string) $url, '/data_sources/' . self::DATA_SOURCE_ID ) ) {
 			return $this->json_response(
 				array(
 					'id'         => self::DATA_SOURCE_ID,
+					'icon'       => $this->with_media ? self::hosted_file( 'collection-icon.png' ) : null,
+					'parent'     => $this->with_media
+						? array(
+							'type'        => 'database_id',
+							'database_id' => 'db-1',
+						)
+						: array(),
 					'title'      => array( array( 'plain_text' => 'Tasks' ) ),
 					'properties' => array(
 						'Name'     => array(
@@ -510,6 +757,8 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			for ( $i = 1; $i <= 2; $i++ ) {
 				$results[] = array(
 					'id'         => self::row_page_id( $this->next_page, $i ),
+					'icon'       => $this->row_icon( $i ),
+					'cover'      => $this->with_media && 1 === $i ? self::hosted_file( 'cover.png', 'stale' ) : null,
 					'properties' => array(
 						'Name' => array(
 							'id'    => 'title',
@@ -547,6 +796,14 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			'has_children' => false,
 			'paragraph'    => array( 'rich_text' => array( array( 'plain_text' => $text ) ) ),
 		);
+
+		if ( $this->with_media ) {
+			return array(
+				'results'     => self::row_page_id( 1, 1 ) === $block_id ? $this->media_blocks() : array(),
+				'has_more'    => false,
+				'next_cursor' => null,
+			);
+		}
 
 		if ( self::row_page_id( 1, 1 ) === $block_id && null === $cursor ) {
 			return array(
@@ -671,6 +928,122 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		);
 	}
 
+	/**
+	 * Blocks of the first row when it comes with media: an image and a
+	 * file Notion hosts, and an image hosted elsewhere.
+	 */
+	private function media_blocks(): array {
+		return array(
+			array(
+				'id'           => 'block-photo',
+				'type'         => 'image',
+				'has_children' => false,
+				'image'        => self::hosted_file( 'photo.png' ) + array( 'caption' => array( array( 'plain_text' => 'A photo' ) ) ),
+			),
+			array(
+				'id'           => 'block-external',
+				'type'         => 'image',
+				'has_children' => false,
+				'image'        => array(
+					'type'     => 'external',
+					'external' => array( 'url' => 'https://example.com/elsewhere.png' ),
+				),
+			),
+			array(
+				'id'           => 'block-report',
+				'type'         => 'file',
+				'has_children' => false,
+				'file'         => self::hosted_file( 'report.pdf' ) + array( 'name' => 'Report' ),
+			),
+		);
+	}
+
+	/**
+	 * A Notion file object for a file Notion hosts.
+	 *
+	 * @param string $name      File name.
+	 * @param string $signature Signature of the address.
+	 */
+	private static function hosted_file( string $name, string $signature = 'first' ): array {
+		return array(
+			'type' => 'file',
+			'file' => array(
+				'url'         => self::notion_file_url( $name, $signature ),
+				'expiry_time' => '2026-12-01T13:00:00.000Z',
+			),
+		);
+	}
+
+	/**
+	 * Icon of the `$index`th row of a query page when rows come with
+	 * media: an uploaded image on the first, an emoji on the second.
+	 *
+	 * @param int $index Row on the page, from 1.
+	 */
+	private function row_icon( int $index ): ?array {
+		if ( ! $this->with_media ) {
+			return null;
+		}
+		return 1 === $index
+			? self::hosted_file( 'icon.png', 'stale' )
+			: array(
+				'type'  => 'emoji',
+				'emoji' => '📘',
+			);
+	}
+
+	/**
+	 * Imports the data source with media from start to end.
+	 *
+	 * @return array The final job state.
+	 */
+	private function import_with_media(): array {
+		$this->with_media  = true;
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+
+		return $this->run_to_the_end( $started['job_id'] );
+	}
+
+	private function run_to_the_end( string $job_id ): array {
+		$state = array();
+		for ( $i = 0; $i < 40; $i++ ) {
+			$state = $this->tick( $job_id );
+			if ( ! $state['has_more'] ) {
+				break;
+			}
+		}
+		$this->assertSame( 'done', $state['status'] );
+
+		return $state;
+	}
+
+	/**
+	 * Ids of every attachment in the media library.
+	 *
+	 * @return int[]
+	 */
+	private function attachment_ids(): array {
+		$ids = array();
+		foreach ( \WorDBless\Posts::init()->posts as $post ) {
+			if ( 'attachment' === $post->post_type ) {
+				$ids[] = (int) $post->ID;
+			}
+		}
+		sort( $ids );
+
+		return $ids;
+	}
+
+	private function attachment_named( string $title ): int {
+		foreach ( $this->attachment_ids() as $attachment_id ) {
+			if ( get_the_title( $attachment_id ) === $title ) {
+				return $attachment_id;
+			}
+		}
+		$this->fail( "No attachment called {$title}." );
+	}
+
 	private function expected_content(): string {
 		$mentioned = $this->row_id( self::row_page_id( 1, 2 ) );
 
@@ -744,6 +1117,23 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	}
 
 	/**
+	 * A tick response's counts by reason and kind, without the relation
+	 * property every import of the fixture reports.
+	 *
+	 * @param array $job Tick response.
+	 * @return array<string,array<string,int>>
+	 */
+	private static function losses( array $job ): array {
+		$losses = array();
+		foreach ( (array) $job['skipped'] as $reason => $entry ) {
+			if ( Report::UNSUPPORTED_PROPERTY !== $reason ) {
+				$losses[ $reason ] = $entry['kinds'];
+			}
+		}
+		return $losses;
+	}
+
+	/**
 	 * The whole report the job keeps, with its documents.
 	 *
 	 * @param string $job_id Job identifier.
@@ -801,11 +1191,15 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	}
 
 	private function create_admin(): int {
+		return $this->create_user( 'administrator' );
+	}
+
+	private function create_user( string $role ): int {
 		return (int) wp_insert_user(
 			array(
 				'user_login' => uniqid( 'cortext_notion_', false ),
 				'user_pass'  => 'password',
-				'role'       => 'administrator',
+				'role'       => $role,
 			)
 		);
 	}
