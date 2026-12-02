@@ -23,7 +23,14 @@ import { useNavigate } from '@tanstack/react-router';
 
 import './ImportPane.scss';
 import ImportHistory from './ImportHistory';
-import { extractCollections, extractPages, runImport } from './notionImport';
+import {
+	connect,
+	disconnect,
+	extractCollections,
+	extractPages,
+	getConnection,
+	runImport,
+} from './notionImport';
 import { skippedSummary } from './notionSkippedSummary';
 import { updateSummary } from './notionUpdateSummary';
 import { DOCUMENT_POST_TYPE, FULL_PAGE_COLLECTION_QUERY } from '../collections';
@@ -31,35 +38,48 @@ import { ACTIVE_PAGES_QUERY } from './page-queries';
 import { computeDocumentUri } from '../router/useResolveEntity';
 import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
 
-const NOTION_KEY_STORAGE = 'cortext.notionKey';
-
 export default function ImportPane() {
 	/*
-	 * Notion API key management
+	 * Notion connection, saved per user on the server
 	 */
 
-	const [ notionApiKey, setNotionApiKey ] = useState( () =>
-		window.localStorage.getItem( NOTION_KEY_STORAGE )
-	);
+	// `null` until the first GET resolves, then the server's
+	// `{ connected, workspace_name, connected_at }`.
+	const [ connection, setConnection ] = useState( null );
+	const [ connectionError, setConnectionError ] = useState( null );
+	const [ isChangingToken, setIsChangingToken ] = useState( false );
 
-	const [ isChangingNotionApiKey, setIsChangingNotionApiKey ] =
-		useState( false );
+	useEffect( () => {
+		// Cortext 0.5.1 and earlier kept the token in this browser; clear any
+		// copy left there so page scripts can't read it.
+		window.localStorage.removeItem( 'cortext.notionKey' );
+		getConnection()
+			.then( setConnection )
+			.catch( ( err ) => {
+				setConnection( { connected: false } );
+				setConnectionError( err?.message ?? String( err ) );
+			} );
+	}, [] );
 
-	// Drop stale per-card import progress whenever the key changes.
+	// Changes every time a token is saved, so the lists and per-card
+	// progress start over after a reconnect.
+	const connectedAt = connection?.connected ? connection.connected_at : null;
+
+	// Drop stale per-card import progress whenever the connection changes.
 	useEffect( () => {
 		setImportJobs( {} );
-	}, [ notionApiKey ] );
+	}, [ connectedAt ] );
 
 	/*
 	 * Extract the Notion collections and pages available to import
 	 */
 
 	const collectionsList = useNotionList(
-		notionApiKey,
+		connectedAt,
 		extractCollections,
 		'collections'
 	);
-	const pagesList = useNotionList( notionApiKey, extractPages, 'pages' );
+	const pagesList = useNotionList( connectedAt, extractPages, 'pages' );
 
 	// Per-item import progress, keyed by Notion data-source or page id:
 	// { status: 'idle'|'running'|'done'|'error', processed: 0, message?, document_id? }
@@ -75,7 +95,7 @@ export default function ImportPane() {
 	// (Importing… / Open / Try again) is the lock against re-entry.
 	const importItem = useCallback(
 		( item ) => {
-			if ( ! notionApiKey || ! item?.id ) {
+			if ( ! connectedAt || ! item?.id ) {
 				return;
 			}
 
@@ -111,7 +131,6 @@ export default function ImportPane() {
 			const refreshHistory = () => setHistoryKey( ( key ) => key + 1 );
 
 			runImport(
-				notionApiKey,
 				item.source,
 				( progress ) => {
 					if ( ! started && progress.document_id ) {
@@ -162,23 +181,32 @@ export default function ImportPane() {
 					} ) );
 				} );
 		},
-		[ notionApiKey, invalidateResolution ]
+		[ connectedAt, invalidateResolution ]
 	);
 
-	const handleSaveKey = ( nextKey ) => {
-		window.localStorage.setItem( NOTION_KEY_STORAGE, nextKey );
-		setIsChangingNotionApiKey( false );
-		setNotionApiKey( nextKey );
-	};
-	const handleChangeKey = () => setIsChangingNotionApiKey( true );
-	const handleCancelChangeKey = () => setIsChangingNotionApiKey( false );
-	const handleForgetKey = () => {
-		window.localStorage.removeItem( NOTION_KEY_STORAGE );
-		setIsChangingNotionApiKey( false );
-		setNotionApiKey( null );
+	// Rejects with the server's error so the form can show it.
+	const handleSaveToken = ( token ) =>
+		connect( token ).then( ( next ) => {
+			setConnectionError( null );
+			setIsChangingToken( false );
+			setConnection( next );
+		} );
+	const handleChangeToken = () => setIsChangingToken( true );
+	const handleCancelChangeToken = () => setIsChangingToken( false );
+	const handleDisconnect = () => {
+		disconnect()
+			.then( ( next ) => {
+				setConnectionError( null );
+				setIsChangingToken( false );
+				setConnection( next );
+			} )
+			.catch( ( err ) =>
+				setConnectionError( err?.message ?? String( err ) )
+			);
 	};
 
-	const showForm = ! notionApiKey || isChangingNotionApiKey;
+	const isConnected = !! connection?.connected;
+	const showForm = ! isConnected || isChangingToken;
 
 	return (
 		<div className="cortext-import-pane">
@@ -201,25 +229,48 @@ export default function ImportPane() {
 				) }
 			</Notice>
 			<Heading level={ 3 }>{ __( 'Notion', 'cortext' ) }</Heading>
-			{ showForm ? (
+			{ connectionError && (
+				<Notice status="error" isDismissible={ false }>
+					{ connectionError }
+				</Notice>
+			) }
+			{ connection === null && (
+				<HStack justify="flex-start" expanded={ false }>
+					<Spinner />
+				</HStack>
+			) }
+			{ connection !== null && showForm && (
 				<NoKeyForm
-					onSave={ handleSaveKey }
+					onSave={ handleSaveToken }
 					onCancel={
-						notionApiKey ? handleCancelChangeKey : undefined
+						isConnected ? handleCancelChangeToken : undefined
 					}
 				/>
-			) : (
+			) }
+			{ connection !== null && ! showForm && (
 				<>
+					<Text>
+						{ connection.workspace_name
+							? sprintf(
+									/* translators: %s: Notion workspace name */
+									__( 'Connected to %s', 'cortext' ),
+									connection.workspace_name
+							  )
+							: __( 'Connected to Notion', 'cortext' ) }
+					</Text>
 					<HStack justify="flex-start">
-						<Button variant="secondary" onClick={ handleChangeKey }>
+						<Button
+							variant="secondary"
+							onClick={ handleChangeToken }
+						>
 							{ __( 'Change Notion token', 'cortext' ) }
 						</Button>
 						<Button
 							variant="secondary"
 							isDestructive={ true }
-							onClick={ handleForgetKey }
+							onClick={ handleDisconnect }
 						>
-							{ __( 'Forget token', 'cortext' ) }
+							{ __( 'Disconnect', 'cortext' ) }
 						</Button>
 					</HStack>
 					<ImportBody
@@ -316,7 +367,10 @@ function CollectionsList( { collections, onImport, importJobs } ) {
 	if ( collections.length === 0 ) {
 		return (
 			<Text variant="muted">
-				{ __( 'No collections accessible with this key.', 'cortext' ) }
+				{ __(
+					"Your Notion connection can't see any collections yet.",
+					'cortext'
+				) }
 			</Text>
 		);
 	}
@@ -347,7 +401,10 @@ function PagesList( { pages, onImport, importJobs } ) {
 	if ( pages.length === 0 ) {
 		return (
 			<Text variant="muted">
-				{ __( 'No pages accessible with this key.', 'cortext' ) }
+				{ __(
+					"Your Notion connection can't see any pages yet.",
+					'cortext'
+				) }
 			</Text>
 		);
 	}
@@ -638,19 +695,29 @@ function ImportCard( { item, job, onImport, toggle, children } ) {
 
 function NoKeyForm( { onSave, onCancel } ) {
 	const [ value, setValue ] = useState( '' );
+	const [ isSaving, setIsSaving ] = useState( false );
+	const [ error, setError ] = useState( null );
 	const trimmed = value.trim();
 	const handleSubmit = ( event ) => {
 		event.preventDefault();
-		if ( trimmed ) {
-			onSave( trimmed );
+		if ( ! trimmed || isSaving ) {
+			return;
 		}
+		setIsSaving( true );
+		setError( null );
+		// On success the pane swaps this form out, so only the failure
+		// path needs to reset local state.
+		onSave( trimmed ).catch( ( err ) => {
+			setIsSaving( false );
+			setError( err?.message ?? String( err ) );
+		} );
 	};
 	return (
 		<form className="cortext-import-pane__form" onSubmit={ handleSubmit }>
 			<VStack spacing={ 4 } alignment="left">
 				<Text>
 					{ __(
-						'Paste your Notion connection token to begin. The token is stored in this browser only.',
+						'Paste your Notion connection token to begin. Cortext keeps it on your site, just for you, and never shows it again.',
 						'cortext'
 					) }
 				</Text>
@@ -663,12 +730,18 @@ function NoKeyForm( { onSave, onCancel } ) {
 					autoComplete="off"
 					spellCheck={ false }
 				/>
+				{ error && (
+					<Notice status="error" isDismissible={ false }>
+						{ error }
+					</Notice>
+				) }
 				<HStack justify="flex-start">
 					<Button
 						__next40pxDefaultSize
 						variant="primary"
 						type="submit"
-						disabled={ ! trimmed }
+						disabled={ ! trimmed || isSaving }
+						isBusy={ isSaving }
 					>
 						{ __( 'Connect to Notion', 'cortext' ) }
 					</Button>
@@ -687,22 +760,23 @@ function NoKeyForm( { onSave, onCancel } ) {
 	);
 }
 
-// Resolves a list of Notion items reachable with `key`, such as the
-// collections or the pages. `fetch( key )` resolves with an object holding
-// the list under `field`. Shape echoes `useQuerySelect`: `data` is the
+// Resolves a list of Notion items the saved connection can reach, such as
+// the collections or the pages, and fetches again whenever `connectedAt`
+// changes. `fetch()` resolves with an object holding the list under
+// `field`. Shape echoes `useQuerySelect`: `data` is the
 // list once resolved, and `(hasResolved && error)` indicates a terminal
 // failure.
-function useNotionList( key, fetch, field ) {
+function useNotionList( connectedAt, fetch, field ) {
 	const [ retryToken, setRetryToken ] = useState( 0 );
 	const [ resolution, setResolution ] = useState( () => ( {
-		isResolving: !! key,
+		isResolving: !! connectedAt,
 		hasResolved: false,
 		data: null,
 		error: null,
 	} ) );
 
 	useEffect( () => {
-		if ( ! key ) {
+		if ( ! connectedAt ) {
 			setResolution( {
 				isResolving: false,
 				hasResolved: false,
@@ -720,7 +794,7 @@ function useNotionList( key, fetch, field ) {
 			error: null,
 		} );
 
-		fetch( key )
+		fetch()
 			.then( ( response ) => {
 				if ( ! cancelled ) {
 					setResolution( {
@@ -745,7 +819,7 @@ function useNotionList( key, fetch, field ) {
 		return () => {
 			cancelled = true;
 		};
-	}, [ key, fetch, field, retryToken ] );
+	}, [ connectedAt, fetch, field, retryToken ] );
 
 	const retry = useCallback( () => {
 		setRetryToken( ( n ) => n + 1 );

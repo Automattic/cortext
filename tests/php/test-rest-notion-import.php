@@ -12,6 +12,7 @@ namespace Cortext\Tests;
 use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
 use Cortext\Media\CortextMedia;
+use Cortext\Notion\Connection;
 use Cortext\Notion\Importer;
 use Cortext\Notion\MediaLibrary;
 use Cortext\PostType\ArchiveCascade;
@@ -168,7 +169,9 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		( new NotionController() )->register();
 		do_action( 'rest_api_init' );
 
-		wp_set_current_user( $this->create_admin() );
+		$admin_id = $this->create_admin();
+		( new Connection( $admin_id ) )->save( 'secret', 'Workspace' );
+		wp_set_current_user( $admin_id );
 	}
 
 	public function tear_down(): void {
@@ -246,7 +249,6 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( $this->job_report( $started['job_id'] ), $reports[0]['skipped'] );
 
 		$request = new WP_REST_Request( 'POST', "/cortext/v1/notion/import/{$started['job_id']}/finish" );
-		$request->set_header( 'X-Notion-Key', 'secret' );
 		$request->set_param( 'job_id', $started['job_id'] );
 		rest_do_request( $request );
 		$this->assertCount( 1, ReportStore::all(), 'Finishing the job keeps its report.' );
@@ -373,7 +375,6 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->rate_limit_next_children = true;
 		$request                        = new WP_REST_Request( 'POST', "/cortext/v1/notion/import/{$started['job_id']}/tick" );
-		$request->set_header( 'X-Notion-Key', 'secret' );
 		$request->set_param( 'job_id', $started['job_id'] );
 		$limited = rest_do_request( $request );
 		$this->assertSame( 429, $limited->get_status() );
@@ -459,7 +460,6 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertNotFalse( get_option( "cortext_notion_import_{$started['job_id']}_content" ) );
 
 		$request = new WP_REST_Request( 'POST', "/cortext/v1/notion/import/{$started['job_id']}/finish" );
-		$request->set_header( 'X-Notion-Key', 'secret' );
 		$request->set_param( 'job_id', $started['job_id'] );
 		$this->assertSame( 200, rest_do_request( $request )->get_status() );
 
@@ -576,7 +576,9 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	}
 
 	public function test_files_are_not_copied_for_someone_who_cannot_upload_them(): void {
-		wp_set_current_user( $this->create_user( 'contributor' ) );
+		$contributor_id = $this->create_user( 'contributor' );
+		( new Connection( $contributor_id ) )->save( 'secret', 'Workspace' );
+		wp_set_current_user( $contributor_id );
 
 		$done = $this->import_with_media();
 
@@ -1686,7 +1688,6 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 	private function start_import(): array {
 		$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/import/start' );
-		$request->set_header( 'X-Notion-Key', 'secret' );
 		$request->set_param( 'data_source_id', self::DATA_SOURCE_ID );
 
 		$response = rest_do_request( $request );
@@ -1699,7 +1700,6 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 	private function finish( string $job_id, string $message = '' ): \WP_REST_Response {
 		$request = new WP_REST_Request( 'POST', "/cortext/v1/notion/import/{$job_id}/finish" );
-		$request->set_header( 'X-Notion-Key', 'secret' );
 		$request->set_param( 'job_id', $job_id );
 		if ( '' !== $message ) {
 			$request->set_param( 'message', $message );
@@ -1772,7 +1772,6 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 	private function tick_response( string $job_id ): \WP_REST_Response {
 		$request = new WP_REST_Request( 'POST', "/cortext/v1/notion/import/{$job_id}/tick" );
-		$request->set_header( 'X-Notion-Key', 'secret' );
 		$request->set_param( 'job_id', $job_id );
 
 		return rest_do_request( $request );
@@ -1780,7 +1779,6 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 	private function tick( string $job_id ): array {
 		$request = new WP_REST_Request( 'POST', "/cortext/v1/notion/import/{$job_id}/tick" );
-		$request->set_header( 'X-Notion-Key', 'secret' );
 		$request->set_param( 'job_id', $job_id );
 
 		$response = rest_do_request( $request );

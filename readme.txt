@@ -65,7 +65,7 @@ Cortext is in beta and feedback helps. Open an issue at https://github.com/Autom
 
 Cortext runs inside your WordPress install. The only external service it can reach is the optional Notion import.
 
-The import reads content from a Notion workspace into Cortext. It runs only when you start an import and supply a Notion integration token; nothing leaves your site otherwise. When you run it, Cortext sends that token and the IDs of the collections you picked to the Notion API at api.notion.com, which returns the content to store in WordPress.
+The import reads content from a Notion workspace into Cortext. It runs only when you connect Notion with an integration token and start an import; nothing leaves your site otherwise. The token is saved on your site for the user who added it, and deleted when they disconnect. When you connect or run an import, Cortext sends that token and the IDs of the collections you picked to the Notion API at api.notion.com, which returns the content to store in WordPress.
 
 Notion's Terms of Service (https://www.notion.so/28ffdd083dc3473e9c2da6ec011b58ac) and Privacy Policy (https://www.notion.com/trust/privacy-policy) cover that traffic.
 

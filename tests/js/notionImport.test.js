@@ -51,7 +51,7 @@ describe( 'runImport', () => {
 		const onProgress = jest.fn();
 
 		await expect(
-			runImport( 'key', { data_source_id: 'ds-1' }, onProgress )
+			runImport( { data_source_id: 'ds-1' }, onProgress )
 		).rejects.toThrow(
 			'The collection was archived, so the import stopped.'
 		);
@@ -76,7 +76,7 @@ describe( 'runImport', () => {
 		} );
 
 		await expect(
-			runImport( 'key', { data_source_id: 'ds-1' } )
+			runImport( { data_source_id: 'ds-1' } )
 		).resolves.toMatchObject( {
 			status: 'done',
 			processed: 3,
@@ -107,7 +107,7 @@ describe( 'runImport', () => {
 		} );
 
 		await expect(
-			runImport( 'key', { data_source_id: 'ds-1' } )
+			runImport( { data_source_id: 'ds-1' } )
 		).resolves.toMatchObject( {
 			status: 'done',
 			content_done: 1,
@@ -123,9 +123,9 @@ describe( 'runImport', () => {
 			return Promise.resolve( job() );
 		} );
 
-		await expect(
-			runImport( 'key', { data_source_id: 'ds-1' } )
-		).rejects.toThrow( 'Import stalled' );
+		await expect( runImport( { data_source_id: 'ds-1' } ) ).rejects.toThrow(
+			'Import stalled'
+		);
 	} );
 
 	describe( 'when a tick fails on the way', () => {
@@ -174,14 +174,14 @@ describe( 'runImport', () => {
 		it( 'retries server errors and dropped connections', async () => {
 			failTicks( 2, { code: 'fetch_error' } );
 			await expect(
-				runImport( 'key', { data_source_id: 'ds-1' } )
+				runImport( { data_source_id: 'ds-1' } )
 			).resolves.toMatchObject( {
 				status: 'done',
 			} );
 
 			failTicks( 5, { data: { status: 503 } } );
 			await expect(
-				runImport( 'key', { data_source_id: 'ds-1' } )
+				runImport( { data_source_id: 'ds-1' } )
 			).resolves.toMatchObject( {
 				status: 'done',
 			} );
@@ -190,7 +190,7 @@ describe( 'runImport', () => {
 		it( 'gives up after five failures in a row', async () => {
 			failTicks( 6, { data: { status: 502 }, message: 'Bad gateway' } );
 			await expect(
-				runImport( 'key', { data_source_id: 'ds-1' } )
+				runImport( { data_source_id: 'ds-1' } )
 			).rejects.toMatchObject( {
 				message: 'Bad gateway',
 			} );
@@ -200,12 +200,7 @@ describe( 'runImport', () => {
 			failTicks( 6, { data: { status: 502 }, message: 'Bad gateway' } );
 			const onStopped = jest.fn();
 			await expect(
-				runImport(
-					'key',
-					{ data_source_id: 'ds-1' },
-					undefined,
-					onStopped
-				)
+				runImport( { data_source_id: 'ds-1' }, undefined, onStopped )
 			).rejects.toMatchObject( { message: 'Bad gateway' } );
 
 			await waitForCall( onStopped );
@@ -238,12 +233,7 @@ describe( 'runImport', () => {
 			const onStopped = jest.fn();
 
 			await expect(
-				runImport(
-					'key',
-					{ data_source_id: 'ds-1' },
-					undefined,
-					onStopped
-				)
+				runImport( { data_source_id: 'ds-1' }, undefined, onStopped )
 			).rejects.toMatchObject( { message: 'Notion said no.' } );
 
 			await waitForCall( onStopped );
@@ -256,7 +246,7 @@ describe( 'runImport', () => {
 				message: 'Missing Notion connection token.',
 			} );
 			await expect(
-				runImport( 'key', { data_source_id: 'ds-1' } )
+				runImport( { data_source_id: 'ds-1' } )
 			).rejects.toMatchObject( {
 				message: 'Missing Notion connection token.',
 			} );
@@ -295,7 +285,7 @@ describe( 'runImport for a page', () => {
 		} );
 
 		await expect(
-			runImport( 'key', { page_id: 'page-1' } )
+			runImport( { page_id: 'page-1' } )
 		).resolves.toMatchObject( { status: 'done', processed: 4 } );
 		expect( ticks ).toBe( 4 );
 		expect( startBody ).toEqual( { page_id: 'page-1' } );
@@ -312,7 +302,7 @@ describe( 'extractPages', () => {
 			)
 		);
 
-		await expect( extractPages( 'key' ) ).resolves.toEqual( {
+		await expect( extractPages() ).resolves.toEqual( {
 			pages: [ { id: 'a' }, { id: 'b' } ],
 		} );
 		expect( apiFetch.mock.calls.map( ( [ { path } ] ) => path ) ).toEqual( [
@@ -341,7 +331,7 @@ describe( 'extractPages', () => {
 			);
 		} );
 
-		const result = extractPages( 'key' );
+		const result = extractPages();
 		await jest.runAllTimersAsync();
 
 		await expect( result ).resolves.toEqual( {
@@ -357,7 +347,7 @@ describe( 'extractPages', () => {
 			message: 'API token is invalid.',
 		} );
 
-		await expect( extractPages( 'key' ) ).rejects.toMatchObject( {
+		await expect( extractPages() ).rejects.toMatchObject( {
 			message: 'API token is invalid.',
 		} );
 	} );

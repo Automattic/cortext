@@ -60,31 +60,47 @@ function retryWait( err, failures ) {
 	return null;
 }
 
-/**
- * GET /cortext/v1/notion/collections — every data source reachable
- * with the given key, as `{ id, title }`. Used to populate the Import
- * screen's list.
- *
- * @param {string} key Notion integration key.
- * @return {Promise<{collections: Array}>} The list of collections.
- */
-export function extractCollections( key ) {
+// The Notion token is saved per user on the server. These calls read,
+// save and remove it; responses report `{ connected, workspace_name,
+// connected_at }` and never carry the token back.
+const CONNECTION_PATH = '/cortext/v1/notion/connection';
+
+export function getConnection() {
+	return apiFetch( { path: CONNECTION_PATH } );
+}
+
+export function connect( token ) {
 	return apiFetch( {
-		path: '/cortext/v1/notion/collections',
-		headers: { 'X-Notion-Key': key },
+		path: CONNECTION_PATH,
+		method: 'PUT',
+		data: { token },
 	} );
 }
 
+export function disconnect() {
+	return apiFetch( { path: CONNECTION_PATH, method: 'DELETE' } );
+}
+
 /**
- * Every standalone Notion page reachable with the given key, as
+ * GET /cortext/v1/notion/collections — every data source the saved
+ * connection can reach, as `{ id, title }`. Used to populate the Import
+ * screen's list.
+ *
+ * @return {Promise<{collections: Array}>} The list of collections.
+ */
+export function extractCollections() {
+	return apiFetch( { path: '/cortext/v1/notion/collections' } );
+}
+
+/**
+ * Every standalone Notion page the saved connection can reach, as
  * `{ id, title, parent_id }`. The server answers in batches; this asks for
  * the next one until there are none left, trying a failed batch again the
  * way import ticks do.
  *
- * @param {string} key Notion integration key.
  * @return {Promise<{pages: Array}>} The list of pages.
  */
-export async function extractPages( key ) {
+export async function extractPages() {
 	const pages = [];
 	let cursor = null;
 	let failures = 0;
@@ -97,7 +113,6 @@ export async function extractPages( key ) {
 				path: cursor
 					? addQueryArgs( '/cortext/v1/notion/pages', { cursor } )
 					: '/cortext/v1/notion/pages',
-				headers: { 'X-Notion-Key': key },
 			} );
 		} catch ( err ) {
 			const wait = retryWait( err, failures );
@@ -121,21 +136,19 @@ export async function extractPages( key ) {
 
 // POST /cortext/v1/notion/import/start — creates the Cortext collection,
 // or the document for a page.
-function startImport( key, source ) {
+function startImport( source ) {
 	return apiFetch( {
 		path: '/cortext/v1/notion/import/start',
 		method: 'POST',
-		headers: { 'X-Notion-Key': key },
 		data: source,
 	} );
 }
 
 // POST /cortext/v1/notion/import/{jobId}/tick — writes one batch of rows.
-function tickImport( key, jobId ) {
+function tickImport( jobId ) {
 	return apiFetch( {
 		path: `/cortext/v1/notion/import/${ encodeURIComponent( jobId ) }/tick`,
 		method: 'POST',
-		headers: { 'X-Notion-Key': key },
 	} );
 }
 
@@ -143,13 +156,12 @@ function tickImport( key, jobId ) {
 // job record once the client is done with it. With a `message`, a job the
 // server still runs is stopped as an error first, so it shows in the
 // recent imports.
-function finishImport( key, jobId, message ) {
+function finishImport( jobId, message ) {
 	return apiFetch( {
 		path: `/cortext/v1/notion/import/${ encodeURIComponent(
 			jobId
 		) }/finish`,
 		method: 'POST',
-		headers: { 'X-Notion-Key': key },
 		data: message ? { message } : undefined,
 	} );
 }
@@ -157,11 +169,11 @@ function finishImport( key, jobId, message ) {
 // Tells the server the client gave up on a job, waiting out a tick that
 // still holds it, even one that died. Best effort: the import has failed
 // either way.
-async function abandonImport( key, jobId, message ) {
+async function abandonImport( jobId, message ) {
 	let waited = 0;
 	while ( waited <= MAX_ABANDON_WAIT_SECS ) {
 		try {
-			await finishImport( key, jobId, message );
+			await finishImport( jobId, message );
 			return;
 		} catch ( err ) {
 			if ( err?.data?.status !== 429 ) {
@@ -188,7 +200,6 @@ async function abandonImport( key, jobId, message ) {
  * minute while a tick still holds the job, so it doesn't hold the rejection
  * back; `onStopped` is called once the server has it.
  *
- * @param {string}   key        Notion integration key.
  * @param {Object}   source     What to import: `{ data_source_id }` or
  *                              `{ page_id }`.
  * @param {Function} onProgress Optional progress callback.
@@ -196,27 +207,27 @@ async function abandonImport( key, jobId, message ) {
  *                              recorded as stopped.
  * @return {Promise<Object>}    Terminal job state.
  */
-export async function runImport( key, source, onProgress, onStopped ) {
-	const started = await startImport( key, source );
+export async function runImport( source, onProgress, onStopped ) {
+	const started = await startImport( source );
 	onProgress?.( started );
 
 	try {
-		return await tickUntilDone( key, started, onProgress );
+		return await tickUntilDone( started, onProgress );
 	} catch ( err ) {
-		abandonImport( key, started.job_id, err?.message ).then( onStopped );
+		abandonImport( started.job_id, err?.message ).then( onStopped );
 		throw err;
 	}
 }
 
 // The tick loop of `runImport`, from the started job to its last state.
-async function tickUntilDone( key, started, onProgress ) {
+async function tickUntilDone( started, onProgress ) {
 	let state = started;
 	let stalledTicks = 0;
 	let failedTicks = 0;
 	while ( state.has_more ) {
 		let next;
 		try {
-			next = await tickImport( key, state.job_id );
+			next = await tickImport( state.job_id );
 			failedTicks = 0;
 		} catch ( err ) {
 			const wait = retryWait( err, failedTicks );
@@ -268,7 +279,7 @@ async function tickUntilDone( key, started, onProgress ) {
 
 	// Best-effort cleanup: failure here doesn't change the import
 	// outcome — we still resolve with the terminal state.
-	finishImport( key, state.job_id ).catch( () => {} );
+	finishImport( state.job_id ).catch( () => {} );
 
 	return state;
 }
