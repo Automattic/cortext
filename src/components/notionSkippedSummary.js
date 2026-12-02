@@ -31,10 +31,6 @@ function label( type, count ) {
 			/* translators: %d: number of Notion inline collections */
 			format = _n( '%d collection', '%d collections', count, 'cortext' );
 			break;
-		case 'callout':
-			/* translators: %d: number of callouts */
-			format = _n( '%d callout', '%d callouts', count, 'cortext' );
-			break;
 		case 'table_of_contents':
 			/* translators: %d: number of tables of contents */
 			format = _n(
@@ -54,7 +50,7 @@ function label( type, count ) {
 			);
 			break;
 		case 'icon':
-			/* translators: %d: number of page icons that couldn't be copied */
+			/* translators: %d: number of page and callout icons that couldn't be brought over */
 			format = _n( '%d icon', '%d icons', count, 'cortext' );
 			break;
 		case 'cover':
@@ -141,7 +137,7 @@ function countsByLabel( skipped ) {
 }
 
 /**
- * Block counts as a list of labels, like "2 callouts", with types that have
+ * Block counts as a list of labels, like "2 child pages", with types that have
  * no label added up as "N other blocks" at the end.
  *
  * @param {Object<string,number>} kinds Counts keyed by Notion block type.

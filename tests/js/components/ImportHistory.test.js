@@ -96,14 +96,14 @@ describe( 'ImportHistory', () => {
 						{
 							reason: 'unsupported_block',
 							count: 5,
-							kinds: { callout: 5 },
+							kinds: { child_page: 5 },
 							documents: [
 								{
 									id: 11,
 									title: 'Launch',
 									path: 'launch-11',
 									collection: { id: 10 },
-									kinds: { callout: 2 },
+									kinds: { child_page: 2 },
 									labels: [],
 								},
 							],
@@ -124,7 +124,7 @@ describe( 'ImportHistory', () => {
 		expect(
 			screen.getByText( '5 blocks Cortext doesn’t have yet' )
 		).toBeVisible();
-		expect( screen.getByText( '2 callouts' ) ).toBeVisible();
+		expect( screen.getByText( '2 child pages' ) ).toBeVisible();
 		expect(
 			screen.getByText( 'And 3 more not listed here.' )
 		).toBeVisible();

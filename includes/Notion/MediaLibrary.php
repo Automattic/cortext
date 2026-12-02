@@ -45,14 +45,15 @@ final class MediaLibrary {
 	}
 
 	/**
-	 * The address of a Notion file object, uploaded or external. Other
-	 * kinds, such as emoji or Notion's own icons, have none.
+	 * The address of a Notion file object, uploaded or external, or of a
+	 * workspace's custom emoji, which is an image too. Other kinds, such as
+	 * emoji or Notion's own icons, have none.
 	 *
 	 * @param array $file Notion file object.
 	 */
 	public static function file_url( array $file ): string {
 		$type = (string) ( $file['type'] ?? '' );
-		if ( 'file' !== $type && 'external' !== $type ) {
+		if ( ! in_array( $type, array( 'file', 'external', 'custom_emoji' ), true ) ) {
 			return '';
 		}
 		return (string) ( $file[ $type ]['url'] ?? '' );

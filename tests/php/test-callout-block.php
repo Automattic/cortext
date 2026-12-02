@@ -90,8 +90,8 @@ final class Test_Callout_Block extends BaseTestCase {
 		$this->assertStringContainsString( '>Inside</p>', $html );
 	}
 
-	public function test_invalid_or_image_icons_are_dropped(): void {
-		$invalid = do_blocks(
+	public function test_invalid_icons_are_dropped(): void {
+		$html = do_blocks(
 			$this->callout(
 				array(
 					'icon' => array(
@@ -101,19 +101,41 @@ final class Test_Callout_Block extends BaseTestCase {
 				)
 			)
 		);
-		$image   = do_blocks(
+
+		$this->assertStringNotContainsString( 'wp-block-cortext-callout__icon', $html );
+	}
+
+	public function test_image_icons_render_from_the_media_library(): void {
+		$attachment_id = wp_insert_attachment(
+			array(
+				'post_title'     => 'icon',
+				'post_mime_type' => 'image/png',
+			),
+			'icon.png'
+		);
+		$html          = do_blocks(
 			$this->callout(
 				array(
 					'icon' => array(
 						'type' => 'image',
-						'id'   => 12,
+						'id'   => $attachment_id,
+					),
+				)
+			)
+		);
+		$missing       = do_blocks(
+			$this->callout(
+				array(
+					'icon' => array(
+						'type' => 'image',
+						'id'   => $attachment_id + 1000,
 					),
 				)
 			)
 		);
 
-		$this->assertStringNotContainsString( 'wp-block-cortext-callout__icon', $invalid );
-		$this->assertStringNotContainsString( 'wp-block-cortext-callout__icon', $image );
+		$this->assertStringContainsString( 'cortext-document-icon--image', $html );
+		$this->assertStringNotContainsString( 'wp-block-cortext-callout__icon', $missing );
 	}
 
 	private function callout( array $attributes ): string {

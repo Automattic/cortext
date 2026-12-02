@@ -68,7 +68,7 @@ function ColorItem( { label, isSelected, onClick, children } ) {
 	);
 }
 
-export default function Edit( { attributes, setAttributes } ) {
+export default function Edit( { attributes, setAttributes, context } ) {
 	const { icon, textColor, backgroundColor } = attributes;
 	const value = encodeIcon( icon );
 	const onIconChange = ( next ) =>
@@ -118,6 +118,8 @@ export default function Edit( { attributes, setAttributes } ) {
 					<IconPicker
 						value={ value }
 						onChange={ onIconChange }
+						showUpload
+						postId={ context?.postId }
 						renderToggle={ ( { onToggle } ) => (
 							<ToolbarButton
 								icon={
@@ -221,6 +223,8 @@ export default function Edit( { attributes, setAttributes } ) {
 						<IconPicker
 							value={ value }
 							onChange={ onIconChange }
+							showUpload
+							postId={ context?.postId }
 							renderToggle={ ( { onToggle } ) => (
 								<Button
 									className="wp-block-cortext-callout__icon-button"

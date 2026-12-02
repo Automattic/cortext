@@ -68,6 +68,13 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	private bool $with_media = false;
 
 	/**
+	 * Extra blocks for the first row when it comes with media.
+	 *
+	 * @var array[]
+	 */
+	private array $extra_media_blocks = array();
+
+	/**
 	 * Every Notion URL requested, in order.
 	 *
 	 * @var string[]
@@ -149,6 +156,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->rate_limit_next_children = false;
 		$this->not_found                = '';
 		$this->with_media               = false;
+		$this->extra_media_blocks       = array();
 		$this->requests                 = array();
 		delete_option( ReportStore::OPTION );
 		$this->schema  = array();
@@ -555,6 +563,62 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		);
 		$this->assertSame( $this->attachment_named( 'collection-cover' ), (int) get_post_thumbnail_id( $started['document_id'] ), 'The cover comes from the database that holds the data source.' );
 		$this->assertTrue( has_block( 'cortext/document-cover', wp_unslash( (string) get_post_field( 'post_content', $started['document_id'] ) ) ) );
+	}
+
+	public function test_callout_icons_are_copied_into_the_media_library(): void {
+		$this->extra_media_blocks = array(
+			self::callout( 'hosted', self::hosted_file( 'callout-icon.png' ) ),
+			self::callout(
+				'custom',
+				array(
+					'type'         => 'custom_emoji',
+					'custom_emoji' => array(
+						'id'   => 'emoji-1',
+						'name' => 'party',
+						'url'  => 'https://images.test/party.png',
+					),
+				)
+			),
+			self::callout(
+				'native',
+				array(
+					'type' => 'icon',
+					'icon' => array(
+						'name'  => 'pizza',
+						'color' => 'blue',
+					),
+				)
+			),
+			self::callout( 'expired', self::hosted_file( 'gone.png' ) ),
+		);
+		$this->expired_files      = array( 'gone.png' );
+
+		$done    = $this->import_with_media();
+		$content = $this->row_content( self::row_page_id( 1, 1 ) );
+		$blocks  = array_values(
+			array_filter(
+				parse_blocks( $content ),
+				static fn( array $block ): bool => 'cortext/callout' === $block['blockName']
+			)
+		);
+
+		$this->assertSame( array( Report::FILE_NOT_COPIED => array( 'icon' => 2 ) ), self::losses( $done ), 'The Notion icon and the expired one are counted as icons, not as files.' );
+		$this->assertSame(
+			array(
+				array(
+					'type' => 'image',
+					'id'   => $this->attachment_named( 'callout-icon' ),
+				),
+				array(
+					'type' => 'image',
+					'id'   => $this->attachment_named( 'party' ),
+				),
+				null,
+				null,
+			),
+			array_map( static fn( array $block ) => $block['attrs']['icon'], $blocks )
+		);
+		$this->assertSame( 'blue-tint', $blocks[0]['attrs']['backgroundColor'] );
 	}
 
 	public function test_the_collections_icon_and_cover_are_copied_on_the_first_tick(): void {
@@ -1542,6 +1606,26 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				'type'         => 'file',
 				'has_children' => false,
 				'file'         => self::hosted_file( 'report.pdf' ) + array( 'name' => 'Report' ),
+			),
+			...$this->extra_media_blocks,
+		);
+	}
+
+	/**
+	 * A Notion callout block with one line of text.
+	 *
+	 * @param string $id   Block id.
+	 * @param array  $icon Notion icon object.
+	 */
+	private static function callout( string $id, array $icon ): array {
+		return array(
+			'id'           => $id,
+			'type'         => 'callout',
+			'has_children' => false,
+			'callout'      => array(
+				'rich_text' => array( array( 'plain_text' => $id ) ),
+				'icon'      => $icon,
+				'color'     => 'blue_background',
 			),
 		);
 	}
