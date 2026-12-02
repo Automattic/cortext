@@ -51,7 +51,7 @@ describe( 'runImport', () => {
 		const onProgress = jest.fn();
 
 		await expect(
-			runImport( { data_source_id: 'ds-1' }, onProgress )
+			runImport( { data_source_ids: [ 'ds-1' ] }, onProgress )
 		).rejects.toThrow(
 			'The collection was archived, so the import stopped.'
 		);
@@ -76,7 +76,7 @@ describe( 'runImport', () => {
 		} );
 
 		await expect(
-			runImport( { data_source_id: 'ds-1' } )
+			runImport( { data_source_ids: [ 'ds-1' ] } )
 		).resolves.toMatchObject( {
 			status: 'done',
 			processed: 3,
@@ -107,7 +107,7 @@ describe( 'runImport', () => {
 		} );
 
 		await expect(
-			runImport( { data_source_id: 'ds-1' } )
+			runImport( { data_source_ids: [ 'ds-1' ] } )
 		).resolves.toMatchObject( {
 			status: 'done',
 			content_done: 1,
@@ -123,9 +123,9 @@ describe( 'runImport', () => {
 			return Promise.resolve( job() );
 		} );
 
-		await expect( runImport( { data_source_id: 'ds-1' } ) ).rejects.toThrow(
-			'Import stalled'
-		);
+		await expect(
+			runImport( { data_source_ids: [ 'ds-1' ] } )
+		).rejects.toThrow( 'Import stalled' );
 	} );
 
 	describe( 'when a tick fails on the way', () => {
@@ -171,17 +171,44 @@ describe( 'runImport', () => {
 			} );
 		}
 
+		it( 'retries a start Notion rate-limits', async () => {
+			let starts = 0;
+			apiFetch.mockImplementation( ( { path } ) => {
+				if ( path.endsWith( '/start' ) ) {
+					starts += 1;
+					return starts === 1
+						? Promise.reject( {
+								data: { status: 429, retry_after: 3 },
+						  } )
+						: Promise.resolve(
+								job( { status: 'done', has_more: false } )
+						  );
+				}
+				return Promise.resolve( { finished: true } );
+			} );
+			const onProgress = jest.fn();
+
+			await expect(
+				runImport( { data_source_ids: [ 'ds-1', 'ds-2' ] }, onProgress )
+			).resolves.toMatchObject( { status: 'done' } );
+			expect( starts ).toBe( 2 );
+			expect( onProgress ).toHaveBeenCalledWith( { retryAfter: 3 } );
+			expect( apiFetch.mock.calls[ 0 ][ 0 ].data ).toEqual( {
+				data_source_ids: [ 'ds-1', 'ds-2' ],
+			} );
+		} );
+
 		it( 'retries server errors and dropped connections', async () => {
 			failTicks( 2, { code: 'fetch_error' } );
 			await expect(
-				runImport( { data_source_id: 'ds-1' } )
+				runImport( { data_source_ids: [ 'ds-1' ] } )
 			).resolves.toMatchObject( {
 				status: 'done',
 			} );
 
 			failTicks( 5, { data: { status: 503 } } );
 			await expect(
-				runImport( { data_source_id: 'ds-1' } )
+				runImport( { data_source_ids: [ 'ds-1' ] } )
 			).resolves.toMatchObject( {
 				status: 'done',
 			} );
@@ -190,7 +217,7 @@ describe( 'runImport', () => {
 		it( 'gives up after five failures in a row', async () => {
 			failTicks( 6, { data: { status: 502 }, message: 'Bad gateway' } );
 			await expect(
-				runImport( { data_source_id: 'ds-1' } )
+				runImport( { data_source_ids: [ 'ds-1' ] } )
 			).rejects.toMatchObject( {
 				message: 'Bad gateway',
 			} );
@@ -246,7 +273,7 @@ describe( 'runImport', () => {
 				message: 'Missing Notion connection token.',
 			} );
 			await expect(
-				runImport( { data_source_id: 'ds-1' } )
+				runImport( { data_source_ids: [ 'ds-1' ] } )
 			).rejects.toMatchObject( {
 				message: 'Missing Notion connection token.',
 			} );

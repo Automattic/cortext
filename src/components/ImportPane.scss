@@ -91,8 +91,8 @@
 			color: var(--cortext-pane-text-muted);
 		}
 
-		&:hover:not(:disabled),
-		&:focus:not(:disabled) {
+		&:hover:not(:disabled, [aria-disabled="true"]),
+		&:focus:not(:disabled, [aria-disabled="true"]) {
 			background: var(--cortext-pane-primary-hover-surface);
 			box-shadow:
 				inset 0 0 0 $border-width
@@ -122,7 +122,8 @@
 		gap: $grid-unit-20;
 	}
 
-	&__card-title {
+	&__card-title,
+	&__card-title .components-checkbox-control__label {
 		font-size: 16px;
 		font-weight: 500;
 	}

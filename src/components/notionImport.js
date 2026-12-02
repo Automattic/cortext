@@ -199,7 +199,8 @@ async function abandonImport( jobId, message ) {
  * minute while a tick still holds the job, so it doesn't hold the rejection
  * back; `onStopped` is called once the server has it.
  *
- * @param {Object}   source     What to import: `{ data_source_id }` or
+ * @param {Object}   source     What to import: `{ data_source_ids }`,
+ *                              several collections in one job, or
  *                              `{ page_id }`.
  * @param {Function} onProgress Optional progress callback.
  * @param {Function} onStopped  Optional callback for when a failed job is
@@ -207,7 +208,23 @@ async function abandonImport( jobId, message ) {
  * @return {Promise<Object>}    Terminal job state.
  */
 export async function runImport( source, onProgress, onStopped ) {
-	const started = await startImport( source );
+	// A start Notion rate-limits stops before writing anything, so it's
+	// tried again after the wait Notion asks for. Other failures may come
+	// after collections were made, so they aren't.
+	let started;
+	while ( ! started ) {
+		try {
+			started = await startImport( source );
+		} catch ( err ) {
+			if ( err?.data?.status !== 429 ) {
+				throw err;
+			}
+			const wait = retryWait( err, 0 );
+			onProgress?.( { retryAfter: wait } );
+			await sleep( wait * 1000 );
+			onProgress?.( { retryAfter: 0 } );
+		}
+	}
 	onProgress?.( started );
 
 	try {

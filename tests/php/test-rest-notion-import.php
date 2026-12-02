@@ -34,6 +34,22 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 	private const DATA_SOURCE_ID = 'ds-1';
 
+	/**
+	 * A second data source with a single row, for imports that pick
+	 * several at once.
+	 */
+	private const PROJECTS_SOURCE_ID = 'ds-2';
+
+	/**
+	 * A data source Notion doesn't know.
+	 */
+	private const MISSING_SOURCE_ID = 'ds-missing';
+
+	/**
+	 * Prefix of data sources with no rows; any id with it works.
+	 */
+	private const EMPTY_SOURCE_PREFIX = 'ds-empty-';
+
 	private ArchiveCascade $archive_cascade;
 
 	private int $next_page = 0;
@@ -1039,12 +1055,10 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$first = $this->import_all();
 		$this->hide( $first['document_id'], 'crtxt_archived' );
 
-		$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/import/start' );
-		$request->set_param( 'data_source_id', self::DATA_SOURCE_ID );
-		$response = rest_do_request( $request );
+		$response = $this->start_response( array( self::DATA_SOURCE_ID ) );
 
 		$this->assertSame( 409, $response->get_status() );
-		$this->assertSame( 'This collection was imported before and is archived. Unarchive it to import it again.', $response->get_data()['message'] );
+		$this->assertSame( 'Tasks was imported before and is archived. Unarchive it to import it again.', $response->get_data()['message'] );
 	}
 
 	public function test_a_collection_in_trash_is_imported_anew(): void {
@@ -1154,9 +1168,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		( new Connection( $author_id ) )->save( 'secret', 'Workspace' );
 		wp_set_current_user( $author_id );
 
-		$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/import/start' );
-		$request->set_param( 'data_source_id', self::DATA_SOURCE_ID );
-		$response = rest_do_request( $request );
+		$response = $this->start_response( array( self::DATA_SOURCE_ID ) );
 
 		$this->assertSame( 403, $response->get_status() );
 		$this->assertSame( 'cortext_notion_import_forbidden', $response->get_data()['code'] );
@@ -1171,7 +1183,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$stopped = $this->tick( $older['job_id'] );
 		$this->assertSame( 'error', $stopped['status'] );
-		$this->assertSame( 'A newer import of this collection started, so this one stopped.', $stopped['message'] );
+		$this->assertSame( 'A newer import of Tasks started, so this one stopped.', $stopped['message'] );
 		$this->assertSame( 0, $stopped['processed'], 'It stamps no rows after the newer run started.' );
 
 		$this->next_page = 0;
@@ -1288,10 +1300,115 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertNull( $method->invoke( $importer, $date( null, null ), 'date' ) );
 	}
 
+	public function test_one_job_imports_several_collections_and_counts_each(): void {
+		$this->query_pages = 1;
+		$started           = $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
+
+		$this->assertSame(
+			array( 'Tasks', 'Projects' ),
+			array_map( static fn( array $c ): string => (string) get_post_field( 'post_title', $c['document_id'] ), $started['collections'] )
+		);
+		$this->assertSame( $started['collections'][0]['document_id'], $started['document_id'] );
+
+		$done = $this->tick_until_done( $started['job_id'] );
+
+		$this->assertSame( 'done', $done['status'] );
+		$this->assertSame( array( 2, 1 ), array_column( $done['collections'], 'processed' ) );
+		$this->assertSame( array( 2, 1 ), array_column( $done['collections'], 'content_done' ) );
+		$this->assertSame( 3, $done['processed'] );
+		$this->assertSame( (array) $done['skipped'], (array) $done['collections'][0]['skipped'], 'What Tasks left out counts for Tasks.' );
+		$this->assertSame( array(), (array) $done['collections'][1]['skipped'] );
+	}
+
+	public function test_a_job_saved_without_the_newer_keys_carries_on(): void {
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+		$option            = "cortext_notion_import_{$started['job_id']}";
+		$job               = get_option( $option );
+		unset( $job['collections'] );
+		update_option( $option, $job, false );
+		update_option( "{$option}_content", (string) wp_json_encode( array( 'queue' => array() ) ), false );
+
+		$this->assertSame( 'done', $this->tick_until_done( $started['job_id'] )['status'] );
+	}
+
+	public function test_empty_collections_dont_take_a_tick_of_their_own(): void {
+		$this->query_pages = 1;
+		$started           = $this->start_import( array( self::EMPTY_SOURCE_PREFIX . '1', self::EMPTY_SOURCE_PREFIX . '2', self::DATA_SOURCE_ID ) );
+
+		$ticked = $this->tick( $started['job_id'] );
+
+		$this->assertSame( array( 0, 0, 2 ), array_column( $ticked['collections'], 'processed' ) );
+	}
+
+	public function test_start_writes_nothing_when_a_data_source_cant_be_read(): void {
+		$response = $this->start_response( array( self::DATA_SOURCE_ID, self::MISSING_SOURCE_ID ) );
+
+		$this->assertSame( 404, $response->get_status() );
+		$this->assertSame( array(), $this->documents_and_fields() );
+	}
+
+	public function test_start_removes_the_collections_it_made_when_a_later_one_fails(): void {
+		$fail_projects = static fn( bool $maybe_empty, array $postarr ): bool => $maybe_empty || 'Projects' === ( $postarr['post_title'] ?? '' );
+		add_filter( 'wp_insert_post_empty_content', $fail_projects, 10, 2 );
+
+		$response = $this->start_response( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
+
+		remove_filter( 'wp_insert_post_empty_content', $fail_projects, 10 );
+		$this->assertSame( 500, $response->get_status() );
+		$this->assertSame( array(), $this->documents_and_fields(), 'The Tasks collection created first is gone too.' );
+	}
+
+	public function test_start_keeps_a_collection_it_updated_when_a_later_one_fails(): void {
+		$this->query_pages = 1;
+		$tasks             = $this->import_all()['document_id'];
+		$fail_projects     = static fn( bool $maybe_empty, array $postarr ): bool => $maybe_empty || 'Projects' === ( $postarr['post_title'] ?? '' );
+		add_filter( 'wp_insert_post_empty_content', $fail_projects, 10, 2 );
+
+		$response = $this->start_response( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
+
+		remove_filter( 'wp_insert_post_empty_content', $fail_projects, 10 );
+		$this->assertSame( 500, $response->get_status() );
+		$this->assertTrue( Document::is_collection( $tasks ), 'Tasks was there before, so it stays.' );
+		$this->assertCount( 2, $this->imported_row_ids() );
+	}
+
+	public function test_one_job_updates_a_collection_and_creates_another(): void {
+		$this->query_pages = 1;
+		$tasks             = $this->import_all()['document_id'];
+		$this->deleted     = array( self::row_page_id( 1, 2 ) );
+		$this->next_page   = 0;
+
+		$started = $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
+		$this->assertSame( $tasks, $started['collections'][0]['document_id'] );
+		$this->assertSame( array( true, false ), array_column( $started['collections'], 'updating' ) );
+
+		$done = $this->tick_until_done( $started['job_id'] );
+
+		$this->assertTrue( $done['updating'] );
+		$this->assertSame( array( 1, 0 ), array_column( $done['collections'], 'trashed' ), 'Only Tasks had rows from before.' );
+		$this->assertSame( array( 0, 1 ), array_column( $done['collections'], 'created' ) );
+		$this->assertSame( 1, $done['trashed'] );
+	}
+
+	/**
+	 * Documents and fields in the store.
+	 *
+	 * @return \WP_Post[]
+	 */
+	private function documents_and_fields(): array {
+		return array_values(
+			array_filter(
+				\WorDBless\Posts::init()->posts,
+				static fn( $post ): bool => in_array( $post->post_type, array( Document::POST_TYPE, Field::POST_TYPE ), true )
+			)
+		);
+	}
+
 	public static function hidden_statuses(): array {
 		return array(
-			'archived' => array( 'crtxt_archived', 'The collection was archived, so the import stopped.' ),
-			'trashed'  => array( 'trash', 'The collection was moved to Trash, so the import stopped.' ),
+			'archived' => array( 'crtxt_archived', 'Tasks was archived, so the import stopped.' ),
+			'trashed'  => array( 'trash', 'Tasks was moved to Trash, so the import stopped.' ),
 		);
 	}
 
@@ -1314,6 +1431,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		if (
 			str_contains( (string) $url, '/blocks/not-shared/' )
 			|| ( '' !== $this->not_found && str_contains( (string) $url, "/blocks/{$this->not_found}/" ) )
+			|| str_contains( (string) $url, '/data_sources/' . self::MISSING_SOURCE_ID )
 		) {
 			return array(
 				'headers'  => array(),
@@ -1328,6 +1446,59 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 					'message' => 'Not Found',
 				),
 				'cookies'  => array(),
+			);
+		}
+
+		if ( preg_match( '#/data_sources/(' . self::EMPTY_SOURCE_PREFIX . '\d+)(/query)?$#', (string) $url, $matches ) ) {
+			return $this->json_response(
+				empty( $matches[2] )
+					? array(
+						'id'         => $matches[1],
+						'title'      => array( array( 'plain_text' => 'Empty' ) ),
+						'properties' => array(),
+					)
+					: array(
+						'results'     => array(),
+						'has_more'    => false,
+						'next_cursor' => null,
+					)
+			);
+		}
+
+		if ( str_ends_with( (string) $url, '/data_sources/' . self::PROJECTS_SOURCE_ID ) ) {
+			return $this->json_response(
+				array(
+					'id'         => self::PROJECTS_SOURCE_ID,
+					'title'      => array( array( 'plain_text' => 'Projects' ) ),
+					'properties' => array(
+						'Name' => array(
+							'id'    => 'title',
+							'type'  => 'title',
+							'title' => array(),
+						),
+					),
+				)
+			);
+		}
+
+		if ( str_ends_with( (string) $url, '/data_sources/' . self::PROJECTS_SOURCE_ID . '/query' ) ) {
+			return $this->json_response(
+				array(
+					'results'     => array(
+						array(
+							'id'         => 'project-1',
+							'properties' => array(
+								'Name' => array(
+									'id'    => 'title',
+									'type'  => 'title',
+									'title' => array( array( 'plain_text' => 'Apollo' ) ),
+								),
+							),
+						),
+					),
+					'has_more'    => false,
+					'next_cursor' => null,
+				)
 			);
 		}
 
@@ -1780,16 +1951,32 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		);
 	}
 
-	private function start_import(): array {
-		$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/import/start' );
-		$request->set_param( 'data_source_id', self::DATA_SOURCE_ID );
-
-		$response = rest_do_request( $request );
+	/**
+	 * Starts an import of the given data sources and returns the job
+	 * state.
+	 *
+	 * @param string[] $data_source_ids Data sources to import.
+	 */
+	private function start_import( array $data_source_ids = array( self::DATA_SOURCE_ID ) ): array {
+		$response = $this->start_response( $data_source_ids );
 		$this->assertSame( 200, $response->get_status() );
 		$data = $response->get_data();
 		$this->assertGreaterThan( 0, $data['document_id'] );
+		$this->assertCount( count( $data_source_ids ), $data['collections'] );
 
 		return $data;
+	}
+
+	/**
+	 * Sends the start request for the given data sources.
+	 *
+	 * @param string[] $data_source_ids Data sources to import.
+	 */
+	private function start_response( array $data_source_ids ): \WP_REST_Response {
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/import/start' );
+		$request->set_param( 'data_source_ids', $data_source_ids );
+
+		return rest_do_request( $request );
 	}
 
 	private function finish( string $job_id, string $message = '' ): \WP_REST_Response {
@@ -1838,6 +2025,11 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		return $this->tick_until_done( $started['job_id'] );
 	}
 
+	/**
+	 * Ticks a job until it finishes.
+	 *
+	 * @param string $job_id Job identifier.
+	 */
 	private function tick_until_done( string $job_id ): array {
 		for ( $i = 0; $i < 20; $i++ ) {
 			$state = $this->tick( $job_id );
