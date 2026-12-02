@@ -256,7 +256,9 @@ export default function TemplatesManagerModal( {
 					</Notice>
 				) : null }
 				{ isResolving && ! templates.length ? (
-					<Spinner />
+					<div className="cortext-templates-manager__loading">
+						<Spinner />
+					</div>
 				) : (
 					<DataViews
 						data={ data }
