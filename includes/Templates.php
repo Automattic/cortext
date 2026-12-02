@@ -230,6 +230,51 @@ final class Templates {
 		);
 	}
 
+	/**
+	 * Checks a template's meta written outside the templates endpoint, merged
+	 * over what the template already has, and returns the meta to save.
+	 *
+	 * @param array        $meta     Meta from the request, by meta key.
+	 * @param WP_Post|null $existing The template being updated, or null.
+	 * @return array|WP_Error Meta to save, by meta key.
+	 */
+	public function normalize_meta( array $meta, ?WP_Post $existing ) {
+		$current = $existing instanceof WP_Post
+			? $this->template_meta( $existing )
+			: array(
+				'kind'          => self::KIND_PAGE,
+				'collection_id' => 0,
+				'field_values'  => array(),
+			);
+
+		$normalized = $this->normalize_template_payload(
+			array(
+				'kind'          => $meta[ TemplatePostType::META_KIND ] ?? $current['kind'],
+				'collection_id' => $meta[ TemplatePostType::META_COLLECTION_ID ] ?? $current['collection_id'],
+				'field_values'  => $meta[ TemplatePostType::META_FIELD_VALUES ] ?? $current['field_values'],
+			),
+			! $existing instanceof WP_Post
+		);
+		if ( $normalized instanceof WP_Error ) {
+			return $normalized;
+		}
+
+		// Only what the request sent or what the checks changed, so unchanged
+		// meta isn't written again.
+		$keys = array(
+			'kind'          => TemplatePostType::META_KIND,
+			'collection_id' => TemplatePostType::META_COLLECTION_ID,
+			'field_values'  => TemplatePostType::META_FIELD_VALUES,
+		);
+		$out  = array();
+		foreach ( $keys as $name => $key ) {
+			if ( array_key_exists( $key, $meta ) || $normalized[ $name ] !== $current[ $name ] ) {
+				$out[ $key ] = $normalized[ $name ];
+			}
+		}
+		return $out;
+	}
+
 	private function normalize_template_payload( array $payload, bool $creating ) {
 		$kind = self::sanitize_kind( $payload['kind'] ?? self::KIND_PAGE );
 

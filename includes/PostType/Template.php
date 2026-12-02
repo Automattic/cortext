@@ -24,6 +24,7 @@ final class Template {
 	public function register(): void {
 		add_action( 'init', array( $this, 'register_post_type' ) );
 		add_action( 'init', array( $this, 'register_meta' ), 11 );
+		add_filter( 'rest_pre_insert_' . self::POST_TYPE, array( $this, 'check_rest_write' ), 10, 2 );
 	}
 
 	public function register_post_type(): void {
@@ -58,6 +59,32 @@ final class Template {
 				'delete_with_user'      => false,
 			)
 		);
+	}
+
+	/**
+	 * Holds a template saved through `wp/v2` to the same rules as the
+	 * templates endpoint, and saves its meta the way that endpoint would.
+	 *
+	 * @param \stdClass        $prepared_post Post about to be saved.
+	 * @param \WP_REST_Request $request       The request saving it.
+	 * @return \stdClass|\WP_Error The post, or why it can't be saved.
+	 */
+	public function check_rest_write( $prepared_post, $request ) {
+		$meta = $request->get_param( 'meta' );
+		$meta = is_array( $meta ) ? $meta : array();
+		$id   = (int) ( $prepared_post->ID ?? 0 );
+
+		// Title and content saves don't touch what the template is for.
+		if ( $id > 0 && array() === array_intersect_key( $meta, array_flip( array( self::META_KIND, self::META_COLLECTION_ID, self::META_FIELD_VALUES ) ) ) ) {
+			return $prepared_post;
+		}
+
+		$normalized = ( new Templates() )->normalize_meta( $meta, $id > 0 ? get_post( $id ) : null );
+		if ( $normalized instanceof \WP_Error ) {
+			return $normalized;
+		}
+		$request->set_param( 'meta', $normalized + $meta );
+		return $prepared_post;
 	}
 
 	public function register_meta(): void {

@@ -52,6 +52,7 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$this->template_post_type = new TemplatePostType();
 		$this->template_post_type->register_post_type();
 		$this->template_post_type->register_meta();
+		add_filter( 'rest_pre_insert_' . TemplatePostType::POST_TYPE, array( $this->template_post_type, 'check_rest_write' ), 10, 2 );
 
 		$this->install_in_memory_posts_query();
 		$this->install_in_memory_term_store();
@@ -577,6 +578,102 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 
 		$this->assertSame( 400, $response->get_status() );
 		$this->assertSame( 'cortext_template_field_invalid', $response->get_data()['code'] );
+	}
+
+	public function test_wp_v2_rejects_a_row_template_without_a_collection(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$response = $this->request(
+			'POST',
+			'/wp/v2/crtxt_templates',
+			array(
+				'title'  => 'Loose row template',
+				'status' => 'private',
+				'meta'   => array(
+					TemplatePostType::META_KIND          => Templates::KIND_ROW,
+					TemplatePostType::META_COLLECTION_ID => 999999,
+				),
+			)
+		);
+
+		$this->assertSame( 404, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$this->assertSame( 'cortext_template_collection_not_found', $response->get_data()['code'] );
+	}
+
+	public function test_wp_v2_rejects_defaults_for_fields_outside_the_collection(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Tasks' );
+
+		$response = $this->request(
+			'POST',
+			'/wp/v2/crtxt_templates',
+			array(
+				'title'  => 'Invalid row template',
+				'status' => 'private',
+				'meta'   => array(
+					TemplatePostType::META_KIND          => Templates::KIND_ROW,
+					TemplatePostType::META_COLLECTION_ID => $collection_id,
+					TemplatePostType::META_FIELD_VALUES  => array( 'field-99999' => 'outside' ),
+				),
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$this->assertSame( 'cortext_template_field_invalid', $response->get_data()['code'] );
+	}
+
+	public function test_wp_v2_saves_defaults_cleaned_like_the_templates_endpoint(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Tasks' );
+		$status_id     = $this->attach_field( $collection_id, 'Status', 'text' );
+		$template_id   = $this->create_template(
+			array(
+				'kind'          => Templates::KIND_ROW,
+				'collection_id' => $collection_id,
+				'title'         => 'Task starter',
+			)
+		);
+		delete_post_meta( $collection_id, 'cortext_fields', (string) $status_id );
+		$priority_id = $this->attach_field( $collection_id, 'Priority', 'text' );
+
+		$response = $this->request(
+			'POST',
+			'/wp/v2/crtxt_templates/' . $template_id,
+			array(
+				'meta' => array(
+					TemplatePostType::META_FIELD_VALUES => array(
+						'field-' . $status_id   => 'todo',
+						'field-' . $priority_id => 'high',
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$this->assertSame(
+			array( 'field-' . $priority_id => 'high' ),
+			get_post_meta( $template_id, TemplatePostType::META_FIELD_VALUES, true )
+		);
+	}
+
+	public function test_wp_v2_leaves_template_meta_alone_when_only_the_title_changes(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$template_id = $this->create_template(
+			array(
+				'kind'  => Templates::KIND_PAGE,
+				'title' => 'Project brief',
+			)
+		);
+
+		$response = $this->request(
+			'POST',
+			'/wp/v2/crtxt_templates/' . $template_id,
+			array( 'title' => 'Renamed brief' )
+		);
+
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$this->assertSame( 'Renamed brief', get_post_field( 'post_title', $template_id ) );
+		$this->assertSame( Templates::KIND_PAGE, get_post_meta( $template_id, TemplatePostType::META_KIND, true ) );
 	}
 
 	public function test_update_drops_defaults_for_fields_removed_from_collection(): void {
