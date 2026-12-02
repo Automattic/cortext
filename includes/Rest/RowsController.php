@@ -20,10 +20,11 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Fields\DateValue;
 use Cortext\Fields\FieldDefaults;
 use Cortext\Fields\FieldTypeConverter;
+use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\UniqueIdField;
-use Cortext\FieldValues\DateTimeValue;
 use Cortext\FieldValues\FieldValueReadQuery;
 use Cortext\FieldValues\TextValue;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -1114,6 +1115,11 @@ final class RowsController {
 		$type = (string) ( $field['type'] ?? 'text' );
 		$best = null;
 		foreach ( $values as $value ) {
+			// The earliest date is a start and the latest is an end, so a
+			// range counts at both of its edges.
+			if ( in_array( $type, self::DATE_TYPES, true ) ) {
+				$value = 'min' === $direction ? DateValue::start( $value, $type ) : DateValue::end( $value, $type );
+			}
 			$comparable = $this->comparable_calculation_value( $value, $type );
 			if ( null === $comparable ) {
 				continue;
@@ -1142,7 +1148,7 @@ final class RowsController {
 			return is_numeric( $value ) ? (float) $value : null;
 		}
 		if ( in_array( $type, self::DATE_TYPES, true ) ) {
-			$timestamp = strtotime( (string) $value );
+			$timestamp = is_scalar( $value ) ? strtotime( (string) $value ) : false;
 			return false === $timestamp ? null : $timestamp;
 		}
 		return null;
@@ -1603,10 +1609,14 @@ final class RowsController {
 	 */
 	private function date_extrema_rollup_value( array $row_ids, int $target_field_id, string $direction ): ?string {
 		$key       = Relations::meta_key( $target_field_id );
+		$type      = FieldTypeRegistry::effective_type_for_field( $target_field_id );
 		$best_time = null;
 		$best      = null;
 		foreach ( $row_ids as $row_id ) {
-			$value = (string) get_post_meta( $row_id, $key, true );
+			// Earliest looks at starts and latest at ends, so a range target
+			// widens the result on both sides.
+			$stored = get_post_meta( $row_id, $key, true );
+			$value  = 'min' === $direction ? DateValue::start( $stored, $type ) : DateValue::end( $stored, $type );
 			if ( '' === $value ) {
 				continue;
 			}
@@ -2057,15 +2067,8 @@ final class RowsController {
 		}
 
 		if ( 'date' === $field_type || 'datetime' === $field_type ) {
-			$text = is_array( $stored ) ? '' : trim( (string) $stored );
-			if ( '' === $text ) {
-				return '';
-			}
-			if ( 'datetime' === $field_type ) {
-				return DateTimeValue::normalize( $text ) ?? '';
-			}
-			$timestamp = strtotime( $text );
-			return false === $timestamp ? '' : gmdate( 'Y-m-d', $timestamp );
+			$parts = DateValue::parse( $stored, $field_type );
+			return null === $parts ? '' : DateValue::join( $parts['start'], $parts['end'] );
 		}
 
 		if ( 'checkbox' === $field_type ) {
@@ -2101,12 +2104,21 @@ final class RowsController {
 			}
 			$prior_format = (string) get_post_meta( $field_id, 'prior_date_format', true );
 			if ( '' !== $prior_format && '' !== trim( $text ) ) {
-				$timestamp = strtotime( trim( $text ) );
-				if ( false !== $timestamp ) {
-					$format = in_array( $prior_format, array( 'date', 'datetime' ), true )
-						? ( 'date' === $prior_format ? 'Y-m-d' : DATE_RFC3339 )
-						: $prior_format;
-					return wp_date( $format, $timestamp );
+				$format = in_array( $prior_format, array( 'date', 'datetime' ), true )
+					? ( 'date' === $prior_format ? 'Y-m-d' : DATE_RFC3339 )
+					: $prior_format;
+				// Plain dates are calendar days, so they're formatted in UTC
+				// to keep the day. Datetimes show on the site's clock.
+				$is_datetime = str_contains( $text, 'T' );
+				$zone        = $is_datetime ? null : new \DateTimeZone( 'UTC' );
+				$format_one  = static fn( string $value ): string => (string) wp_date( $format, (int) strtotime( $value ), $zone );
+				// A former date range keeps both ends, formatted the same way.
+				$parts = DateValue::parse( trim( $text ), $is_datetime ? 'datetime' : 'date' );
+				if ( null !== $parts && null !== $parts['end'] ) {
+					return $format_one( $parts['start'] ) . ' - ' . $format_one( $parts['end'] );
+				}
+				if ( false !== strtotime( trim( $text ) ) ) {
+					return $format_one( trim( $text ) );
 				}
 			}
 			return $text;

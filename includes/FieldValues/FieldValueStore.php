@@ -11,6 +11,7 @@ namespace Cortext\FieldValues;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Fields\DateValue;
 use Cortext\Relations;
 
 final class FieldValueStore {
@@ -72,7 +73,7 @@ final class FieldValueStore {
 		}
 
 		if ( 'date' === $field_type || 'datetime' === $field_type ) {
-			$stored = $this->normalize_date_field_value( $value, $field_type );
+			$stored = DateValue::normalize( $value, $field_type );
 			$this->update_document_meta( $row_id, $key, $stored );
 			return $stored;
 		}
@@ -100,23 +101,5 @@ final class FieldValueStore {
 
 	private function delete_document_meta( int $document_id, string $key ): void {
 		delete_metadata( 'post', $document_id, $key );
-	}
-
-	private function normalize_date_field_value( mixed $value, string $field_type ): string {
-		$text = trim( (string) $value );
-		if ( '' === $text ) {
-			return '';
-		}
-
-		if ( 'datetime' === $field_type ) {
-			return DateTimeValue::normalize( $text ) ?? TextValue::normalize( $text );
-		}
-
-		if ( preg_match( '/^(\d{4}-\d{2}-\d{2})/', $text, $matches ) ) {
-			return $matches[1];
-		}
-
-		$timestamp = strtotime( $text );
-		return false === $timestamp ? TextValue::normalize( $text ) : gmdate( 'Y-m-d', $timestamp );
 	}
 }

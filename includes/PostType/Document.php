@@ -18,8 +18,8 @@ namespace Cortext\PostType;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Fields\DateValue;
 use Cortext\Fields\FieldTypeRegistry;
-use Cortext\FieldValues\DateTimeValue;
 use Cortext\FieldValues\FieldValueIndex;
 use Cortext\FieldValues\TextValue;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -706,8 +706,8 @@ final class Document {
 				'single'       => ! $is_multi,
 				'show_in_rest' => 'formula' !== $type,
 			);
-			if ( 'datetime' === $type ) {
-				$config['sanitize_callback'] = static fn( mixed $value ): string => DateTimeValue::normalize( (string) $value ) ?? TextValue::normalize( $value );
+			if ( 'date' === $type || 'datetime' === $type ) {
+				$config['sanitize_callback'] = static fn( $value ) => DateValue::normalize( $value, $type );
 			} elseif ( 'string' === $wp_meta ) {
 				$config['sanitize_callback'] = array( TextValue::class, 'normalize' );
 			}
