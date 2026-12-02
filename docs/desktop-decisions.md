@@ -49,8 +49,7 @@ port.
 
 **Decision.** New desktop profiles take the first free loopback port in the
 9403-9498 band and save it in that profile's settings. Later launches reuse it
-so browser-backed preferences and the local Notion key remain under a stable
-Chromium origin. If the saved port is occupied, Cortext scans the band again and
+so browser-backed preferences remain under a stable Chromium origin. If the saved port is occupied, Cortext scans the band again and
 saves the new choice. Profiles upgraded from the fixed-port build try their
 legacy port first to preserve the same origin-scoped data.
 
@@ -68,8 +67,7 @@ SQLite database.
 
 **Why the port is stable per profile, not per launch.** Chromium partitions
 local storage by the complete origin, including the port. Rotating it on every
-launch would make theme and layout preferences disappear and strand the local
-Notion key under old origins. The per-launch authentication token remains the
+launch would make theme and layout preferences disappear. The per-launch authentication token remains the
 security credential; the port is collision avoidance and origin scoping, not a
 secret.
 
@@ -84,7 +82,7 @@ Cortext still falls back to port 0, trading origin stability for starting at all
 
 **Collision trade-off.** If another process takes the saved port, moving the
 profile to a new origin strands browser-only preferences under the old origin.
-The user may need to re-enter those preferences and the local Notion key.
+The user may need to re-enter those preferences.
 WordPress settings and uploads are unaffected, but documents are only partly so:
 blocks that embed uploaded media keep the previous origin in their markup and
 nothing rewrites them, at save or at render, so those images need re-inserting.
