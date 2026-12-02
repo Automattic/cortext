@@ -28,8 +28,10 @@ function matchesTemplateChange( detail, kind, collectionId ) {
 	if ( detail?.kind && detail.kind !== kind ) {
 		return false;
 	}
+	// A list without a collection holds every collection's templates.
 	if (
 		detail?.collectionId &&
+		collectionId &&
 		Number( detail.collectionId ) !== Number( collectionId )
 	) {
 		return false;
@@ -37,7 +39,9 @@ function matchesTemplateChange( detail, kind, collectionId ) {
 	return true;
 }
 
-export function useTemplates( { kind, collectionId } = {} ) {
+// `enabled: false` holds off loading and refreshing, for screens kept
+// mounted while hidden.
+export function useTemplates( { kind, collectionId, enabled = true } = {} ) {
 	const [ templates, setTemplates ] = useState( [] );
 	const [ isResolving, setIsResolving ] = useState( true );
 	const [ error, setError ] = useState( null );
@@ -67,14 +71,17 @@ export function useTemplates( { kind, collectionId } = {} ) {
 	}, [ kind, collectionId ] );
 
 	useEffect( () => {
+		if ( ! enabled ) {
+			return undefined;
+		}
 		refresh();
 		return () => {
 			latestRequestRef.current += 1;
 		};
-	}, [ refresh ] );
+	}, [ enabled, refresh ] );
 
 	useEffect( () => {
-		if ( typeof window === 'undefined' ) {
+		if ( ! enabled || typeof window === 'undefined' ) {
 			return undefined;
 		}
 		const onTemplatesChanged = ( event ) => {
@@ -88,7 +95,7 @@ export function useTemplates( { kind, collectionId } = {} ) {
 				TEMPLATES_CHANGED_EVENT,
 				onTemplatesChanged
 			);
-	}, [ collectionId, kind, refresh ] );
+	}, [ collectionId, enabled, kind, refresh ] );
 
 	return useMemo(
 		() => ( { templates, isResolving, error, refresh } ),
