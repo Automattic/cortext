@@ -24,6 +24,7 @@ namespace Cortext\Documents;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\OptionLock;
 
 final class KindOfBackfill {
 
@@ -112,7 +113,7 @@ final class KindOfBackfill {
 			self::pending(),
 			static fn( int $touched_at ): bool => $touched_at <= $idle_since
 		);
-		if ( array() === $idle || ! $this->claim_lock() ) {
+		if ( array() === $idle || ! OptionLock::claim( self::LOCK_OPTION, self::LOCK_TTL ) ) {
 			return;
 		}
 
@@ -125,25 +126,7 @@ final class KindOfBackfill {
 				self::track( $collection_id, 0 );
 			}
 		} finally {
-			delete_option( self::LOCK_OPTION );
+			OptionLock::release( self::LOCK_OPTION );
 		}
-	}
-
-	/**
-	 * Takes the lock so two ticks (two tabs, two people) don't work on the
-	 * same documents at once. `add_option()` returns false when the option
-	 * already exists, so a tick that finds a live lock backs off.
-	 */
-	private function claim_lock(): bool {
-		if ( add_option( self::LOCK_OPTION, time(), '', false ) ) {
-			return true;
-		}
-
-		if ( (int) get_option( self::LOCK_OPTION, 0 ) > time() - self::LOCK_TTL ) {
-			return false;
-		}
-
-		delete_option( self::LOCK_OPTION );
-		return add_option( self::LOCK_OPTION, time(), '', false );
 	}
 }
