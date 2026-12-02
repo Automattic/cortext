@@ -19,6 +19,7 @@ import {
 	fetchImports,
 	reasonLabel,
 } from './importReport';
+import { updateSummary } from './notionUpdateSummary';
 import { documentTitle, listIconForRecord } from '../documents';
 
 /**
@@ -77,16 +78,18 @@ export default function ImportHistory( { refreshKey } ) {
 }
 
 function ImportItem( { item } ) {
-	let status = sprintf(
-		/* translators: %d: documents imported */
-		_n(
-			'%d document imported.',
-			'%d documents imported.',
-			item.processed,
-			'cortext'
-		),
-		item.processed
-	);
+	let status = item.updating
+		? updateSummary( item )
+		: sprintf(
+				/* translators: %d: documents imported */
+				_n(
+					'%d document imported.',
+					'%d documents imported.',
+					item.processed,
+					'cortext'
+				),
+				item.processed
+		  );
 	if ( item.status === 'error' ) {
 		status +=
 			' ' +

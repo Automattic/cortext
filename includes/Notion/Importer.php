@@ -2,18 +2,26 @@
 /**
  * Server-side Notion → Cortext importer.
  *
- * Lives in two halves the controller drives separately:
- *   - `create_collection`: takes a Notion data-source payload and creates
- *     the Cortext collection document + per-property fields, then designates
- *     the document a collection (its mirror trait term), and stores Notion
- *     UUIDs in postmeta as breadcrumbs for v2 work.
- *   - `import_rows`: takes a batch of Notion `/query` results and inserts
- *     them as row documents tagged with the collection's trait term, with
- *     their property values mapped to `field-<id>` postmeta.
+ * The controller drives it in steps:
+ *   - `find_collection`: the collection an earlier import of the same data
+ *     source created, if any.
+ *   - `create_collection` / `update_collection`: create the collection
+ *     document and its per-property fields, or add the properties Notion
+ *     gained since and refresh their options. Notion UUIDs are stored in
+ *     postmeta so a later import can find what it brought in.
  *   - `create_page`: creates a document in the page tree for a standalone
  *     Notion page, under the document its Notion parent became.
+ *   - `import_rows`: takes a batch of Notion `/query` results and creates
+ *     or updates the row documents tagged with the collection's trait term,
+ *     with their property values mapped to `field-<id>` postmeta.
  *   - `import_content`: takes a page's or row's fetched Notion block tree
- *     and writes it as the document's body, after the header blocks.
+ *     and writes it as the document's body, after the header blocks, when
+ *     it changed.
+ *   - `trash_missing_rows`: moves rows Notion no longer has to Trash.
+ *
+ * When a database is imported again, what came from Notion follows Notion:
+ * its titles, values and bodies are written again. Properties and rows
+ * added in Cortext have no Notion id, so no import touches them.
  *
  * Everything is a `crtxt_document`: a collection is a document designated by
  * its mirror term in the `crtxt_trait` taxonomy (its schema lives in
@@ -39,10 +47,15 @@ namespace Cortext\Notion;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Editor\DocumentCoverBlock;
+use Cortext\Editor\DocumentIconBlock;
+use Cortext\Editor\DocumentPropertiesBlock;
 use Cortext\Import\Report;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
+use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 
 final class Importer {
@@ -53,6 +66,27 @@ final class Importer {
 	public const META_FIELD_PROPERTY_ID   = 'cortext_notion_property_id';
 	public const META_FIELD_NOTION_TYPE   = 'cortext_notion_type';
 	public const META_ROW_PAGE_ID         = 'cortext_notion_page_id';
+
+	/*
+	 * Bookkeeping for importing again. Nothing in it is particular to
+	 * Notion, so the keys aren't either and any other source can keep the
+	 * same records.
+	 */
+
+	/** Import run the collection was last started with. */
+	public const META_COLLECTION_RUN = '_cortext_sync_current_run';
+
+	/** Import run that last saw the row in its source. */
+	public const META_ROW_SYNC_RUN = '_cortext_sync_run';
+
+	/** When the row was last edited in its source, as of the last import. */
+	public const META_ROW_EDITED_TIME = '_cortext_source_edited_time';
+
+	/** The source's edit time the row's body was fetched at. */
+	public const META_ROW_CONTENT_TIME = '_cortext_source_content_time';
+
+	/** Hash of the body last brought in from the source. */
+	public const META_ROW_CONTENT_HASH = '_cortext_source_content_hash';
 
 	/**
 	 * Documents found by Notion id during this request.
@@ -68,58 +102,6 @@ final class Importer {
 	 * @var int[]
 	 */
 	private array $rows_needing_identity = array();
-
-	/**
-	 * Hook breadcrumb meta keys onto `init` so they're visible via REST. All
-	 * three subjects (collection, field, row) live on static post types now,
-	 * so every key registers here.
-	 */
-	public function register(): void {
-		add_action( 'init', array( $this, 'register_breadcrumb_meta' ) );
-	}
-
-	/**
-	 * Register the breadcrumb meta keys so REST consumers can read them.
-	 * Collection and row breadcrumbs both live on `crtxt_document`; field
-	 * breadcrumbs live on `crtxt_field`.
-	 */
-	public function register_breadcrumb_meta(): void {
-		foreach (
-			array(
-				self::META_COLLECTION_DS_ID,
-				self::META_COLLECTION_DB_ID,
-				self::META_COLLECTION_IMPORTED,
-				self::META_ROW_PAGE_ID,
-			) as $key
-		) {
-			register_post_meta(
-				Document::POST_TYPE,
-				$key,
-				array(
-					'type'         => 'string',
-					'single'       => true,
-					'show_in_rest' => true,
-				)
-			);
-		}
-
-		foreach (
-			array(
-				self::META_FIELD_PROPERTY_ID,
-				self::META_FIELD_NOTION_TYPE,
-			) as $key
-		) {
-			register_post_meta(
-				Field::POST_TYPE,
-				$key,
-				array(
-					'type'         => 'string',
-					'single'       => true,
-					'show_in_rest' => true,
-				)
-			);
-		}
-	}
 
 	/**
 	 * Build a Cortext collection from a Notion data-source object.
@@ -170,14 +152,8 @@ final class Importer {
 			}
 			if ( $field_id > 0 ) {
 				$field_ids[] = $field_id;
-			} elseif ( 'title' !== ( $prop['type'] ?? '' ) ) {
-				$report->add(
-					Report::UNSUPPORTED_PROPERTY,
-					(string) ( $prop['type'] ?? '' ),
-					(int) $collection_id,
-					1,
-					(string) $name
-				);
+			} else {
+				$this->report_unsupported_property( $report, (int) $collection_id, (string) $name, $prop );
 			}
 		}
 
@@ -199,6 +175,152 @@ final class Importer {
 	}
 
 	/**
+	 * The collection an earlier import of this data source created, or 0.
+	 * When there are several, for example from importing a page that holds
+	 * the database more than once, the newest, which is the one links to
+	 * the database point to. Collections in Trash don't count, so importing
+	 * again starts over.
+	 *
+	 * @param string $data_source_id Notion data source id.
+	 */
+	public function find_collection( string $data_source_id ): int {
+		$ids = get_posts(
+			array(
+				'post_type'      => Document::POST_TYPE,
+				'post_status'    => 'any',
+				'meta_key'       => self::META_COLLECTION_DS_ID, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_value'     => $data_source_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+				'fields'         => 'ids',
+				'orderby'        => 'ID',
+				'order'          => 'DESC',
+				'posts_per_page' => 1,
+				'no_found_rows'  => true,
+			)
+		);
+		return array() === $ids ? 0 : (int) $ids[0];
+	}
+
+	/**
+	 * Brings an imported collection's schema up to date with Notion: a
+	 * property Notion gained becomes a new field after the existing ones,
+	 * and select options are refreshed. Fields keep the name and type they
+	 * have in Cortext, and a property gone from Notion keeps its field and
+	 * values.
+	 *
+	 * @param int    $collection_id Collection document ID.
+	 * @param array  $data_source   The full `/data_sources/{id}` payload.
+	 * @param Report $report        Collects the properties that can't come
+	 *                              across.
+	 * @return int|WP_Error Collection document ID or error.
+	 */
+	public function update_collection( int $collection_id, array $data_source, Report $report ) {
+		$field_map = $this->build_field_map( $collection_id );
+		$added     = array();
+		foreach ( ( $data_source['properties'] ?? array() ) as $name => $prop ) {
+			if ( ! is_array( $prop ) ) {
+				continue;
+			}
+			$prop_id = $this->decode_property_id( (string) ( $prop['id'] ?? '' ) );
+			if ( isset( $field_map[ $prop_id ] ) ) {
+				$this->refresh_options( $field_map[ $prop_id ]['id'], $prop );
+				continue;
+			}
+			$field_id = $this->create_field( (string) $name, $prop );
+			if ( $field_id instanceof WP_Error ) {
+				$this->discard_fields( $added );
+				return $field_id;
+			}
+			if ( $field_id > 0 ) {
+				$added[] = $field_id;
+			} else {
+				$this->report_unsupported_property( $report, $collection_id, (string) $name, $prop );
+			}
+		}
+
+		if ( array() !== $added ) {
+			$saved = ( new Documents() )->save(
+				array(
+					'id'     => $collection_id,
+					'fields' => array_merge( Document::collection_field_ids( $collection_id ), $added ),
+				)
+			);
+			if ( $saved instanceof WP_Error ) {
+				$this->discard_fields( $added );
+				return $saved;
+			}
+		}
+
+		update_post_meta( $collection_id, self::META_COLLECTION_IMPORTED, gmdate( 'c' ) );
+
+		return $collection_id;
+	}
+
+	/**
+	 * Records a Notion property that has no Cortext field type. The title
+	 * isn't one: it becomes the document's title.
+	 *
+	 * @param Report $report        The import's report.
+	 * @param int    $collection_id Collection the property belongs to.
+	 * @param string $name          Property name.
+	 * @param array  $prop          Notion property schema.
+	 */
+	private function report_unsupported_property( Report $report, int $collection_id, string $name, array $prop ): void {
+		$type = (string) ( $prop['type'] ?? '' );
+		if ( 'title' === $type ) {
+			return;
+		}
+		$report->add( Report::UNSUPPORTED_PROPERTY, $type, $collection_id, 1, $name );
+	}
+
+	/**
+	 * Adds the options a select property gained in Notion and takes the
+	 * color of the ones it already has. Options are matched by value, the
+	 * text rows store, so one renamed in Notion comes in as a new option and
+	 * options added in Cortext stay.
+	 *
+	 * @param int   $field_id Field ID.
+	 * @param array $prop     Notion property schema.
+	 */
+	private function refresh_options( int $field_id, array $prop ): void {
+		$type = (string) ( $prop['type'] ?? '' );
+		if ( ! in_array( $type, array( 'select', 'status', 'multi_select' ), true ) ) {
+			return;
+		}
+
+		$current = json_decode( (string) get_post_meta( $field_id, 'options', true ), true );
+		$current = is_array( $current ) ? $current : array();
+		$merged  = $current;
+		foreach ( $this->map_options( (array) ( $prop[ $type ]['options'] ?? array() ) ) as $option ) {
+			$index = array_search( $option['value'], array_column( $merged, 'value' ), true );
+			if ( false === $index ) {
+				$merged[] = $option;
+			} else {
+				$merged[ $index ]['color'] = $option['color'];
+			}
+		}
+
+		if ( $merged !== $current ) {
+			Field::save(
+				array(
+					'id'      => $field_id,
+					'options' => $merged,
+				)
+			);
+		}
+	}
+
+	/**
+	 * Deletes fields created for an update that failed.
+	 *
+	 * @param int[] $field_ids Field documents to delete.
+	 */
+	private function discard_fields( array $field_ids ): void {
+		foreach ( $field_ids as $field_id ) {
+			wp_delete_post( (int) $field_id, true );
+		}
+	}
+
+	/**
 	 * Removes a half-built collection and the fields created for it, so a
 	 * failed import leaves nothing behind. Field creation can fail midway, and
 	 * designation can fail after every field exists; both paths unwind here.
@@ -207,9 +329,7 @@ final class Importer {
 	 * @param int[] $field_ids     Field documents created before the failure.
 	 */
 	private function discard_partial_collection( int $collection_id, array $field_ids ): void {
-		foreach ( $field_ids as $field_id ) {
-			wp_delete_post( (int) $field_id, true );
-		}
+		$this->discard_fields( $field_ids );
 		wp_delete_post( $collection_id, true );
 	}
 
@@ -317,36 +437,60 @@ final class Importer {
 	}
 
 	/**
-	 * Insert a batch of Notion rows into a Cortext collection.
+	 * Creates or updates a batch of Notion rows in a Cortext collection. A
+	 * row imported before is found by its Notion page id and updated: its
+	 * title and Notion property values follow Notion, and values Notion
+	 * emptied are cleared. Rows in Trash, archived or locked are left as
+	 * they are.
+	 * Each row the batch writes is stamped with `$run_id`, which is how
+	 * `trash_missing_rows` tells which rows Notion no longer has.
 	 *
 	 * @param int    $collection_id Cortext collection document ID.
 	 * @param array  $raw_rows      Notion `/query` results (page objects).
 	 * @param Report $report        Collects the rows that fail to save.
-	 * @return int[]                IDs of the rows inserted.
+	 * @param string $run_id        Id of this import run.
+	 * @return array{seen:int[],created:int[],updated:int[],content:int[]}
+	 *         Rows that are in Cortext as Notion has them now, rows created,
+	 *         rows whose title or values changed, and rows whose body has to
+	 *         be fetched (new ones and ones edited in Notion since).
 	 */
-	public function import_rows( int $collection_id, array $raw_rows, Report $report ): array {
+	public function import_rows( int $collection_id, array $raw_rows, Report $report, string $run_id ): array {
+		$result = array(
+			'seen'    => array(),
+			'created' => array(),
+			'updated' => array(),
+			'content' => array(),
+		);
 		if ( ! Document::is_collection( $collection_id ) ) {
-			return array();
+			return $result;
 		}
 
 		$documents = new Documents();
 		$field_map = $this->build_field_map( $collection_id );
+		$rows      = array_filter( $raw_rows, 'is_array' );
+		$existing  = $this->rows_by_page_id(
+			$collection_id,
+			array_map( static fn( array $row ): string => (string) ( $row['id'] ?? '' ), $rows )
+		);
 
 		$this->rows_needing_identity = array();
 
-		$row_ids = array();
-		foreach ( $raw_rows as $row ) {
-			if ( ! is_array( $row ) ) {
+		foreach ( $rows as $row ) {
+			// Saving trims the title, so compare and write it trimmed.
+			$title       = trim( $this->page_title( $row ) );
+			$page_id     = (string) ( $row['id'] ?? '' );
+			$edited_time = (string) ( $row['last_edited_time'] ?? '' );
+			$row_id      = $existing[ $page_id ] ?? 0;
+
+			if ( $row_id > 0 && ( ! Documents::is_live_status( (string) get_post_status( $row_id ) ) || DocumentFreeze::is_frozen( $row_id ) ) ) {
 				continue;
 			}
 
-			$title   = $this->page_title( $row );
-			$page_id = (string) ( $row['id'] ?? '' );
-
-			// Single-valued cell meta rides along on the row create through
+			// Single-valued cell meta rides along on the row save through
 			// `meta`; multiselect needs one meta row per value, so collect
 			// those and write them after the document exists.
-			$single_meta  = array( self::META_ROW_PAGE_ID => $page_id );
+			$single_meta  = array();
+			$empty_keys   = array();
 			$multi_values = array();
 			foreach ( ( $row['properties'] ?? array() ) as $prop ) {
 				if ( ! is_array( $prop ) ) {
@@ -360,11 +504,30 @@ final class Importer {
 				$value   = $this->cell_value( $prop, $mapping['type'] );
 				$key     = "field-{$mapping['id']}";
 
+				// The field's type can change in Cortext after the first
+				// import, so a list can meet a single-value field and the
+				// other way round. Values are compared as saving stores them.
 				if ( 'multiselect' === $mapping['type'] ) {
-					$multi_values[ $key ] = is_array( $value ) ? $value : array();
+					$items = array();
+					foreach ( is_array( $value ) ? $value : array( $value ) as $item ) {
+						$item = (string) sanitize_meta( $key, $item, 'post', Document::POST_TYPE );
+						if ( '' !== $item ) {
+							$items[] = $item;
+						}
+					}
+					$multi_values[ $key ] = $items;
 					continue;
 				}
+				if ( is_array( $value ) ) {
+					$value = 'select' === $mapping['type']
+						? ( $value[0] ?? null )
+						: implode( ', ', array_map( 'strval', $value ) );
+				}
+				if ( null !== $value ) {
+					$value = sanitize_meta( $key, $value, 'post', Document::POST_TYPE );
+				}
 				if ( null === $value || '' === $value ) {
+					$empty_keys[] = $key;
 					continue;
 				}
 				$single_meta[ $key ] = $value;
@@ -373,48 +536,93 @@ final class Importer {
 			// An emoji icon comes in with the row. Anything else, such as an
 			// image icon or a cover, is a download, left for the content
 			// phase so a batch of rows stays quick.
-			$payload = array(
-				'title'  => $title,
-				'status' => 'private',
-				'trait'  => $collection_id,
-				'meta'   => $single_meta,
-			);
-			$icon    = is_array( $row['icon'] ?? null ) ? $row['icon'] : null;
-			$emoji   = null === $icon ? '' : DocumentIdentity::sanitize( self::emoji_icon( $icon ) );
-			if ( '' !== $emoji ) {
-				$payload['meta'][ DocumentIdentity::META_KEY ] = $emoji;
-				$payload['content']                            = wp_slash( DocumentIdentity::with_identity_blocks( '', true, false ) );
-			}
+			$icon  = is_array( $row['icon'] ?? null ) ? $row['icon'] : null;
+			$emoji = null === $icon ? '' : DocumentIdentity::sanitize( self::emoji_icon( $icon ) );
+			$cover = is_array( $row['cover'] ?? null ) ? $row['cover'] : null;
 
-			$row_id = $documents->save( $payload );
+			// Like the body, a row's icon and cover follow Notion when its
+			// page was edited there since the last import.
+			$edited_in_notion = '' === $edited_time || get_post_meta( (int) $row_id, self::META_ROW_CONTENT_TIME, true ) !== $edited_time;
 
-			if ( $row_id instanceof WP_Error || $row_id < 1 ) {
-				$report->add(
-					Report::SAVE_FAILED,
-					'document',
-					$collection_id,
-					1,
-					'' === $title ? __( '(untitled)', 'cortext' ) : $title
+			// Saving unslashes the title and values, so they go in slashed
+			// and backslashes survive.
+			$changed = true;
+			$failed  = false;
+			if ( 0 === $row_id ) {
+				$payload = array(
+					'title'  => wp_slash( $title ),
+					'status' => 'private',
+					'trait'  => $collection_id,
+					'meta'   => wp_slash( array( self::META_ROW_PAGE_ID => $page_id ) + $single_meta ),
 				);
-				continue;
+				if ( '' !== $emoji ) {
+					$payload['meta'][ DocumentIdentity::META_KEY ] = wp_slash( $emoji );
+					$payload['content']                            = wp_slash( DocumentIdentity::with_identity_blocks( '', true, false ) );
+				}
+				$row_id = $documents->save( $payload );
+				if ( $row_id instanceof WP_Error || $row_id < 1 ) {
+					$this->report_save_failed( $report, $collection_id, $title );
+					continue;
+				}
+				$result['created'][] = (int) $row_id;
+			} else {
+				$changed = $this->row_differs( $row_id, $title, $single_meta, $empty_keys, $multi_values );
+				if ( $changed ) {
+					// A failed save still counts as seen below, so the row
+					// isn't taken for one Notion deleted.
+					$changed = ! ( $documents->save(
+						array(
+							'id'    => $row_id,
+							'title' => wp_slash( $title ),
+							'meta'  => wp_slash( $single_meta ),
+						)
+					) instanceof WP_Error );
+					if ( ! $changed ) {
+						$this->report_save_failed( $report, $collection_id, $title );
+						$failed = true;
+					}
+				}
+				if ( $changed ) {
+					foreach ( $empty_keys as $key ) {
+						delete_post_meta( $row_id, $key );
+					}
+				}
+				if ( $edited_in_notion && $this->follow_notion_identity( $row_id, $emoji, null === $icon, null === $cover ) ) {
+					$changed = true;
+				}
+				if ( $changed ) {
+					$result['updated'][] = $row_id;
+				}
 			}
+			$row_id = (int) $row_id;
 
-			foreach ( $multi_values as $key => $items ) {
-				delete_post_meta( (int) $row_id, $key );
-				foreach ( $items as $item ) {
-					if ( null !== $item && '' !== $item ) {
-						add_post_meta( (int) $row_id, $key, (string) $item );
+			if ( $changed ) {
+				foreach ( $multi_values as $key => $items ) {
+					delete_post_meta( $row_id, $key );
+					foreach ( $items as $item ) {
+						add_post_meta( $row_id, $key, wp_slash( $item ) );
 					}
 				}
 			}
 
-			$row_ids[] = (int) $row_id;
-			if ( ( null !== $icon && '' === $emoji ) || is_array( $row['cover'] ?? null ) ) {
-				$this->rows_needing_identity[] = (int) $row_id;
+			if ( ! $failed ) {
+				$result['seen'][] = $row_id;
+			}
+			// A row that failed to save is still in Notion, so it's stamped
+			// and doesn't go to Trash.
+			update_post_meta( $row_id, self::META_ROW_SYNC_RUN, $run_id );
+			update_post_meta( $row_id, self::META_ROW_EDITED_TIME, $edited_time );
+			if ( $edited_in_notion ) {
+				$result['content'][] = $row_id;
+				// Any other icon or a cover is a download, brought in with the
+				// content.
+				if ( ( null !== $icon && '' === $emoji ) || null !== $cover ) {
+					$this->rows_needing_identity[] = $row_id;
+				}
 			}
 		}
 
-		return $row_ids;
+		return $result;
 	}
 
 	/**
@@ -430,8 +638,243 @@ final class Importer {
 	}
 
 	/**
-	 * Writes a page's or row's Notion content as its body, after the blocks
-	 * the document already has (the locked header blocks).
+	 * Records a row that couldn't be saved.
+	 *
+	 * @param Report $report        The import's report.
+	 * @param int    $collection_id Collection the row belongs to.
+	 * @param string $title         Row title.
+	 */
+	private function report_save_failed( Report $report, int $collection_id, string $title ): void {
+		$report->add(
+			Report::SAVE_FAILED,
+			'document',
+			$collection_id,
+			1,
+			'' === $title ? __( '(untitled)', 'cortext' ) : $title
+		);
+	}
+
+	/**
+	 * Brings an imported row's icon and cover in line with its Notion page,
+	 * except for an image icon or a cover Notion has, which the content
+	 * phase copies: sets the emoji icon the page has now, and takes away
+	 * the icon or cover the page no longer has, with their header blocks.
+	 *
+	 * @param int    $row_id   Row document ID.
+	 * @param string $emoji    Stored form of the page's emoji icon, or empty.
+	 * @param bool   $no_icon  Whether the page has no icon.
+	 * @param bool   $no_cover Whether the page has no cover.
+	 * @return bool Whether anything changed.
+	 */
+	private function follow_notion_identity( int $row_id, string $emoji, bool $no_icon, bool $no_cover ): bool {
+		$content = (string) get_post_field( 'post_content', $row_id );
+		$next    = $content;
+		$changed = false;
+
+		if ( '' !== $emoji && get_post_meta( $row_id, DocumentIdentity::META_KEY, true ) !== $emoji ) {
+			update_post_meta( $row_id, DocumentIdentity::META_KEY, wp_slash( $emoji ) );
+			$next    = DocumentIdentity::with_identity_blocks( $next, true, false );
+			$changed = true;
+		}
+		if ( $no_icon && metadata_exists( 'post', $row_id, DocumentIdentity::META_KEY ) ) {
+			delete_post_meta( $row_id, DocumentIdentity::META_KEY );
+			$next    = self::without_block( $next, DocumentIconBlock::BLOCK_NAME );
+			$changed = true;
+		}
+		if ( $no_cover && has_post_thumbnail( $row_id ) ) {
+			delete_post_thumbnail( $row_id );
+			$next    = self::without_block( $next, DocumentCoverBlock::BLOCK_NAME );
+			$changed = true;
+		}
+
+		if ( $next !== $content ) {
+			( new Documents() )->save(
+				array(
+					'id'      => $row_id,
+					'content' => wp_slash( $next ),
+				)
+			);
+		}
+		return $changed;
+	}
+
+	/**
+	 * Content without the first locked header block of a kind, which the
+	 * serializer always writes as a self-closing comment.
+	 *
+	 * @param string $content    Post content.
+	 * @param string $block_name Block to take out.
+	 */
+	private static function without_block( string $content, string $block_name ): string {
+		return (string) preg_replace( '#<!--\s+wp:' . preg_quote( $block_name, '#' ) . '(?=[\s/]).*?/-->#s', '', $content, 1 );
+	}
+
+	/**
+	 * Rows of the collection imported from these Notion pages, in any
+	 * status, keyed by page id.
+	 *
+	 * @param int      $collection_id Collection document ID.
+	 * @param string[] $page_ids      Notion page ids.
+	 * @return array<string,int>
+	 */
+	private function rows_by_page_id( int $collection_id, array $page_ids ): array {
+		$page_ids = array_values( array_filter( $page_ids ) );
+		if ( array() === $page_ids ) {
+			return array();
+		}
+
+		$ids = get_posts(
+			array(
+				'post_type'      => Document::POST_TYPE,
+				'post_status'    => array_keys( get_post_stati() ),
+				'tax_query'      => $this->collection_tax_query( $collection_id ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+					array(
+						'key'     => self::META_ROW_PAGE_ID,
+						'value'   => $page_ids,
+						'compare' => 'IN',
+					),
+				),
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+				'no_found_rows'  => true,
+			)
+		);
+		update_meta_cache( 'post', $ids );
+
+		$rows = array();
+		foreach ( $ids as $id ) {
+			$page_id = (string) get_post_meta( (int) $id, self::META_ROW_PAGE_ID, true );
+			// The oldest row wins if a page came in twice.
+			if ( ! isset( $rows[ $page_id ] ) || $rows[ $page_id ] > (int) $id ) {
+				$rows[ $page_id ] = (int) $id;
+			}
+		}
+		return $rows;
+	}
+
+	/**
+	 * Whether a row's title or Notion values differ from what Notion has.
+	 *
+	 * @param int                    $row_id       Row document ID.
+	 * @param string                 $title        Title in Notion.
+	 * @param array<string,mixed>    $single_meta  Values in Notion.
+	 * @param string[]               $empty_keys   Values Notion has empty.
+	 * @param array<string,string[]> $multi_values Multiselect values in Notion.
+	 */
+	private function row_differs( int $row_id, string $title, array $single_meta, array $empty_keys, array $multi_values ): bool {
+		if ( get_post_field( 'post_title', $row_id ) !== $title ) {
+			return true;
+		}
+		foreach ( $single_meta as $key => $value ) {
+			if ( ! metadata_exists( 'post', $row_id, $key ) || (string) get_post_meta( $row_id, $key, true ) !== (string) $value ) {
+				return true;
+			}
+		}
+		foreach ( $empty_keys as $key ) {
+			if ( metadata_exists( 'post', $row_id, $key ) ) {
+				return true;
+			}
+		}
+		foreach ( $multi_values as $key => $items ) {
+			if ( array_map( 'strval', get_post_meta( $row_id, $key, false ) ) !== $items ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Makes `$run_id` the collection's current import run. Only the current
+	 * run moves rows to Trash, so when two imports of the same collection
+	 * overlap, the older one doesn't take the rows the newer one has seen
+	 * for deleted.
+	 *
+	 * @param int    $collection_id Collection document ID.
+	 * @param string $run_id        Id of the run that starts.
+	 */
+	public function begin_run( int $collection_id, string $run_id ): void {
+		update_post_meta( $collection_id, self::META_COLLECTION_RUN, $run_id );
+	}
+
+	/**
+	 * Rows of the collection that came from Notion and weren't seen by run
+	 * `$run_id` go to Trash. Archived and locked rows stay where they are,
+	 * and nothing moves when a newer run of the collection has started.
+	 * Call it only after a run went through every row Notion has.
+	 *
+	 * @param int    $collection_id Collection document ID.
+	 * @param string $run_id        Id of the run that just finished.
+	 * @return int Rows moved to Trash.
+	 */
+	public function trash_missing_rows( int $collection_id, string $run_id ): int {
+		if ( get_post_meta( $collection_id, self::META_COLLECTION_RUN, true ) !== $run_id ) {
+			return 0;
+		}
+
+		$ids = get_posts(
+			array(
+				'post_type'      => Document::POST_TYPE,
+				'post_status'    => 'any',
+				'tax_query'      => $this->collection_tax_query( $collection_id ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+					'relation' => 'AND',
+					array(
+						'key'     => self::META_ROW_PAGE_ID,
+						'compare' => 'EXISTS',
+					),
+					array(
+						'relation' => 'OR',
+						array(
+							'key'     => self::META_ROW_SYNC_RUN,
+							'value'   => $run_id,
+							'compare' => '!=',
+						),
+						array(
+							'key'     => self::META_ROW_SYNC_RUN,
+							'compare' => 'NOT EXISTS',
+						),
+					),
+				),
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+				'no_found_rows'  => true,
+			)
+		);
+
+		$trashed = 0;
+		foreach ( $ids as $id ) {
+			$id = (int) $id;
+			if ( Documents::STATUS_ARCHIVED === get_post_status( $id ) || DocumentFreeze::is_frozen( $id ) ) {
+				continue;
+			}
+			if ( wp_trash_post( $id ) ) {
+				++$trashed;
+			}
+		}
+		return $trashed;
+	}
+
+	/**
+	 * `tax_query` for the rows of a collection.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 */
+	private function collection_tax_query( int $collection_id ): array {
+		return array(
+			array(
+				'taxonomy' => TraitTaxonomy::TAXONOMY,
+				'field'    => 'term_id',
+				'terms'    => array( TraitTaxonomy::term_id_for_trait( $collection_id ) ),
+			),
+		);
+	}
+
+	/**
+	 * Writes a page's or row's Notion content as its body, after its header
+	 * blocks (cover, icon, title and properties), when it differs from what
+	 * the last import brought in. Notion wins: a body edited in Cortext is
+	 * replaced, after it's saved as a revision so it can be restored.
 	 *
 	 * @param int   $row_id Document ID.
 	 * @param array $blocks The page's Notion blocks, each with its fetched
@@ -445,22 +888,53 @@ final class Importer {
 	public function import_content( int $row_id, array $blocks ) {
 		$converter = new BlockConverter( array( $this, 'find_imported_document' ) );
 		$markup    = $converter->to_markup( $blocks );
-		if ( '' === $markup ) {
-			return $converter->skipped();
+		$hash      = '' === $markup ? '' : md5( self::without_signed_urls( $markup ) );
+
+		if ( (string) get_post_meta( $row_id, self::META_ROW_CONTENT_HASH, true ) !== $hash ) {
+			$content = (string) get_post_field( 'post_content', $row_id );
+			$header  = self::header_blocks( $content );
+			if ( $header !== $content ) {
+				_wp_put_post_revision( get_post( $row_id ) );
+			}
+			$saved = ( new Documents() )->save(
+				array(
+					'id'      => $row_id,
+					// `wp_update_post` expects slashed content.
+					'content' => wp_slash( $header . $markup ),
+				)
+			);
+			if ( $saved instanceof WP_Error ) {
+				return $saved;
+			}
+			update_post_meta( $row_id, self::META_ROW_CONTENT_HASH, $hash );
 		}
 
-		$saved = ( new Documents() )->save(
-			array(
-				'id'      => $row_id,
-				// `wp_update_post` expects slashed content.
-				'content' => wp_slash( (string) get_post_field( 'post_content', $row_id ) . $markup ),
-			)
-		);
-		if ( $saved instanceof WP_Error ) {
-			return $saved;
-		}
+		update_post_meta( $row_id, self::META_ROW_CONTENT_TIME, get_post_meta( $row_id, self::META_ROW_EDITED_TIME, true ) );
 
 		return $converter->skipped();
+	}
+
+	/**
+	 * The header blocks a document's content opens with: everything up to
+	 * the end of its properties block, or nothing when it has none.
+	 *
+	 * @param string $content Post content.
+	 */
+	private static function header_blocks( string $content ): string {
+		if ( ! preg_match( '#<!--\s+wp:' . preg_quote( DocumentPropertiesBlock::BLOCK_NAME, '#' ) . '(?=[\s/]).*?/-->#s', $content, $match, PREG_OFFSET_CAPTURE ) ) {
+			return '';
+		}
+		return substr( $content, 0, $match[0][1] + strlen( $match[0][0] ) );
+	}
+
+	/**
+	 * Markup without the query strings of files Notion hosts, which carry
+	 * a signature that changes on every request.
+	 *
+	 * @param string $markup Converted markup.
+	 */
+	private static function without_signed_urls( string $markup ): string {
+		return (string) preg_replace( '#(https://[^"\s?]*\.amazonaws\.com/[^"\s?]*)\?[^"\s<]*#', '$1', $markup );
 	}
 
 	/**

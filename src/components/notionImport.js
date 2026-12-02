@@ -176,11 +176,12 @@ async function abandonImport( key, jobId, message ) {
 
 /**
  * Run an import end-to-end: start, then tick until done. `onProgress`
- * is invoked after every tick with the latest `{ processed, phase,
- * content_done, skipped, status, has_more, document_id }`. Resolves with
- * the final state, or rejects with the first error encountered (what came
- * in so far stays behind in Cortext; per the v1 "always new copy" decision
- * the user can re-run from scratch).
+ * is invoked after every tick with the latest `{ processed, updating,
+ * created, updated, trashed, phase, content_total, content_done, skipped,
+ * status, has_more, document_id }`. Resolves with the final state, or
+ * rejects with the first error encountered. What came in so far stays in
+ * Cortext; importing the database again updates it, and importing the page
+ * again makes a new copy.
  *
  * When it rejects after the job started, it also tells the server the job
  * stopped, so it's listed in the recent imports. That can take up to a

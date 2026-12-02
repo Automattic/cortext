@@ -364,50 +364,66 @@ trait InMemoryPostsQuery {
 
 	/**
 	 * Evaluates a subset of `meta_query` clauses against an in-memory post.
-	 * Supports `EXISTS`, `NOT EXISTS`, and `=` comparisons; ignores nested
-	 * arrays. Used by `Documents::list()` and the cascade strategies.
+	 * Supports `EXISTS`, `NOT EXISTS`, `=`, `!=` and `IN` comparisons, the
+	 * `AND` and `OR` relations, and nested groups. Used by
+	 * `Documents::list()`, the cascade strategies and the Notion importer.
 	 *
 	 * @param WP_Post $post        Candidate.
 	 * @param array   $meta_query  meta_query clauses.
 	 */
 	private function matches_meta_query( WP_Post $post, array $meta_query ): bool {
+		$any_of  = 'OR' === strtoupper( (string) ( $meta_query['relation'] ?? 'AND' ) );
+		$results = array();
 		foreach ( $meta_query as $key => $clause ) {
 			if ( 'relation' === $key || ! is_array( $clause ) ) {
 				continue;
 			}
-			$meta_key = (string) ( $clause['key'] ?? '' );
+			if ( ! isset( $clause['key'] ) ) {
+				$results[] = $this->matches_meta_query( $post, $clause );
+				continue;
+			}
+			$meta_key = (string) $clause['key'];
 			if ( '' === $meta_key ) {
 				continue;
 			}
-			$compare = strtoupper( (string) ( $clause['compare'] ?? '=' ) );
-			$values  = get_post_meta( (int) $post->ID, $meta_key, false );
-			$has_any = is_array( $values ) && count( $values ) > 0;
+			$results[] = $this->matches_meta_clause( $post, $meta_key, $clause );
+		}
+		if ( array() === $results ) {
+			return true;
+		}
+		return $any_of ? in_array( true, $results, true ) : ! in_array( false, $results, true );
+	}
 
-			if ( 'EXISTS' === $compare ) {
-				if ( ! $has_any ) {
-					return false;
-				}
-				continue;
-			}
-			if ( 'NOT EXISTS' === $compare ) {
-				if ( $has_any ) {
-					return false;
-				}
-				continue;
-			}
-			$expected = (string) ( $clause['value'] ?? '' );
-			$matched  = false;
-			foreach ( (array) $values as $value ) {
-				if ( (string) $value === $expected ) {
-					$matched = true;
-					break;
-				}
-			}
-			if ( ! $matched ) {
-				return false;
+	/**
+	 * Evaluates one `meta_query` clause against an in-memory post.
+	 *
+	 * @param WP_Post $post     Candidate.
+	 * @param string  $meta_key Meta key the clause reads.
+	 * @param array   $clause   The clause.
+	 */
+	private function matches_meta_clause( WP_Post $post, string $meta_key, array $clause ): bool {
+		$compare = strtoupper( (string) ( $clause['compare'] ?? '=' ) );
+		$values  = get_post_meta( (int) $post->ID, $meta_key, false );
+		$has_any = is_array( $values ) && count( $values ) > 0;
+
+		if ( 'EXISTS' === $compare ) {
+			return $has_any;
+		}
+		if ( 'NOT EXISTS' === $compare ) {
+			return ! $has_any;
+		}
+		$expected = 'IN' === $compare
+			? array_map( 'strval', (array) ( $clause['value'] ?? array() ) )
+			: array( (string) ( $clause['value'] ?? '' ) );
+		$matched  = false;
+		foreach ( (array) $values as $value ) {
+			if ( in_array( (string) $value, $expected, true ) ) {
+				$matched = true;
+				break;
 			}
 		}
-		return true;
+		// Like the SQL join, `!=` only matches posts that have the key.
+		return '!=' === $compare ? $has_any && ! $matched : $matched;
 	}
 
 	/**

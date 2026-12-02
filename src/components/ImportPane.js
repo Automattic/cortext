@@ -25,6 +25,7 @@ import './ImportPane.scss';
 import ImportHistory from './ImportHistory';
 import { extractCollections, extractPages, runImport } from './notionImport';
 import { skippedSummary } from './notionSkippedSummary';
+import { updateSummary } from './notionUpdateSummary';
 import { DOCUMENT_POST_TYPE, FULL_PAGE_COLLECTION_QUERY } from '../collections';
 import { ACTIVE_PAGES_QUERY } from './page-queries';
 import { computeDocumentUri } from '../router/useResolveEntity';
@@ -124,7 +125,12 @@ export default function ImportPane() {
 							status:
 								progress.status === 'done' ? 'done' : 'running',
 							processed: progress.processed ?? 0,
+							updating: progress.updating,
+							created: progress.created ?? 0,
+							updated: progress.updated ?? 0,
+							trashed: progress.trashed ?? 0,
 							phase: progress.phase,
+							contentTotal: progress.content_total ?? 0,
 							contentDone: progress.content_done ?? 0,
 							skipped: progress.skipped,
 							retryAfter: progress.retryAfter ?? 0,
@@ -424,6 +430,7 @@ function ImportCard( { item, job, onImport, toggle, children } ) {
 
 	const status = job?.status ?? 'idle';
 	const processed = job?.processed ?? 0;
+	const contentTotal = job?.contentTotal ?? 0;
 	const contentDone = job?.contentDone ?? 0;
 	const retryAfter = job?.retryAfter ?? 0;
 	const skippedLine =
@@ -475,15 +482,15 @@ function ImportCard( { item, job, onImport, toggle, children } ) {
 					  );
 			} else if ( job?.phase === 'content' ) {
 				statusLine = sprintf(
-					/* translators: 1: documents whose content is in, 2: documents imported */
+					/* translators: 1: documents whose content is in, 2: documents whose content is being brought in */
 					_n(
 						'Bringing in content: %1$d of %2$d document…',
 						'Bringing in content: %1$d of %2$d documents…',
-						processed,
+						contentTotal,
 						'cortext'
 					),
 					contentDone,
-					processed
+					contentTotal
 				);
 			} else if ( processed ) {
 				statusLine = sprintf(
@@ -500,7 +507,9 @@ function ImportCard( { item, job, onImport, toggle, children } ) {
 			break;
 
 		case 'done':
-			if ( processed ) {
+			if ( job?.updating ) {
+				statusLine = updateSummary( job );
+			} else if ( processed ) {
 				statusLine = sprintf(
 					/* translators: %d: documents processed */
 					_n(

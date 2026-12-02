@@ -125,6 +125,10 @@ final class ImportsController {
 			'status'      => (string) ( $import['status'] ?? '' ),
 			'message'     => $import['message'] ?? null,
 			'processed'   => (int) ( $import['processed'] ?? 0 ),
+			'updating'    => (bool) ( $import['updating'] ?? false ),
+			'created'     => (int) ( $import['created'] ?? 0 ),
+			'updated'     => (int) ( $import['updated'] ?? 0 ),
+			'trashed'     => (int) ( $import['trashed'] ?? 0 ),
 			'finished_at' => (string) ( $import['finished_at'] ?? '' ),
 			'skipped'     => $skipped,
 		);
