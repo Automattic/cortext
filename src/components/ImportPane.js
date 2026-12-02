@@ -21,6 +21,7 @@ import {
 import { useNavigate } from '@tanstack/react-router';
 
 import './ImportPane.scss';
+import ImportHistory from './ImportHistory';
 import { extractCollections, runImport } from './notionImport';
 import { skippedSummary } from './notionSkippedSummary';
 import { DOCUMENT_POST_TYPE, FULL_PAGE_COLLECTION_QUERY } from '../collections';
@@ -63,6 +64,9 @@ export default function ImportPane() {
 	// { status: 'idle'|'running'|'done'|'error', processed: 0, message?, collection_id? }
 	const [ importJobs, setImportJobs ] = useState( {} );
 	const { invalidateResolution } = useDispatch( 'core' );
+
+	// Bumped when an import stops, so the recent imports load again.
+	const [ historyKey, setHistoryKey ] = useState( 0 );
 
 	// Run the server-side import for one collection. The client orchestrates
 	// the start → tick loop and surfaces progress per Notion data-source id.
@@ -113,6 +117,9 @@ export default function ImportPane() {
 
 			runImport( notionApiKey, collection.id, ( progress ) => {
 				refreshSidebarOnce( progress );
+				if ( progress.status === 'done' ) {
+					setHistoryKey( ( key ) => key + 1 );
+				}
 				setImportJobs( ( prev ) => ( {
 					...prev,
 					[ collection.id ]: {
@@ -133,6 +140,7 @@ export default function ImportPane() {
 					},
 				} ) );
 			} ).catch( ( err ) => {
+				setHistoryKey( ( key ) => key + 1 );
 				setImportJobs( ( prev ) => ( {
 					...prev,
 					[ collection.id ]: {
@@ -218,6 +226,7 @@ export default function ImportPane() {
 					/>
 				</>
 			) }
+			<ImportHistory refreshKey={ historyKey } />
 		</div>
 	);
 }
