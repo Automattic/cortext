@@ -104,7 +104,6 @@ jest.mock( '../../../src/templates', () => ( {
 	TEMPLATE_KIND_ROW: 'row',
 	deleteTemplate: jest.fn(),
 	duplicateTemplate: jest.fn(),
-	notifyTemplatesChanged: jest.fn(),
 	setTemplateDefault: jest.fn(),
 	useTemplates: jest.fn(),
 } ) );
@@ -113,7 +112,6 @@ import TemplatesManagerModal from '../../../src/components/TemplatesManagerModal
 import {
 	deleteTemplate,
 	duplicateTemplate,
-	notifyTemplatesChanged,
 	setTemplateDefault,
 	useTemplates,
 } from '../../../src/templates';
@@ -163,7 +161,6 @@ function renderModal( props = {} ) {
 beforeEach( () => {
 	deleteTemplate.mockReset();
 	duplicateTemplate.mockReset();
-	notifyTemplatesChanged.mockReset();
 	setTemplateDefault.mockReset();
 	useTemplates.mockReturnValue( { templates, isResolving: false } );
 } );
@@ -208,7 +205,7 @@ describe( 'TemplatesManagerModal', () => {
 		expect( onCreate ).toHaveBeenCalled();
 	} );
 
-	it( 'duplicates a template and refreshes the lists', async () => {
+	it( 'duplicates a template', async () => {
 		duplicateTemplate.mockResolvedValueOnce( { id: 3 } );
 		renderModal();
 
@@ -219,10 +216,6 @@ describe( 'TemplatesManagerModal', () => {
 		} );
 
 		expect( duplicateTemplate ).toHaveBeenCalledWith( 1 );
-		expect( notifyTemplatesChanged ).toHaveBeenCalledWith( {
-			kind: 'row',
-			collectionId: 7,
-		} );
 	} );
 
 	it( 'deletes a template only after confirming', async () => {
@@ -238,7 +231,6 @@ describe( 'TemplatesManagerModal', () => {
 		} );
 
 		expect( deleteTemplate ).toHaveBeenCalledWith( 1 );
-		expect( notifyTemplatesChanged ).toHaveBeenCalled();
 	} );
 
 	it( 'shows an error when a new template cannot be created', async () => {
@@ -267,7 +259,6 @@ describe( 'TemplatesManagerModal', () => {
 		expect( screen.getByRole( 'alert' ) ).toHaveTextContent(
 			"Couldn't delete the template."
 		);
-		expect( notifyTemplatesChanged ).not.toHaveBeenCalled();
 	} );
 
 	it( 'says when there are no templates yet', () => {
@@ -306,6 +297,5 @@ describe( 'TemplatesManagerModal', () => {
 
 		expect( setTemplateDefault ).toHaveBeenNthCalledWith( 1, 1, true );
 		expect( setTemplateDefault ).toHaveBeenNthCalledWith( 2, 2, false );
-		expect( notifyTemplatesChanged ).toHaveBeenCalledTimes( 2 );
 	} );
 } );

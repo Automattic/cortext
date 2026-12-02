@@ -47,7 +47,7 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$this->template_post_type = new TemplatePostType();
 		$this->template_post_type->register_post_type();
 		$this->template_post_type->register_meta();
-		add_filter( 'rest_pre_insert_' . TemplatePostType::POST_TYPE, array( $this->template_post_type, 'check_rest_write' ), 10, 2 );
+		$this->template_post_type->register();
 
 		$this->install_in_memory_posts_query();
 		$this->install_in_memory_term_store();
@@ -844,6 +844,45 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
 		$this->assertSame( 'Renamed brief', get_post_field( 'post_title', $template_id ) );
 		$this->assertSame( Templates::KIND_PAGE, get_post_meta( $template_id, TemplatePostType::META_KIND, true ) );
+	}
+
+	public function test_wp_v2_lists_templates_of_a_kind_and_collection(): void {
+		$request = new WP_REST_Request( 'GET', '/wp/v2/crtxt_templates' );
+		$request->set_param( 'cortext_kind', Templates::KIND_ROW );
+		$request->set_param( 'cortext_collection', 42 );
+
+		$args = $this->template_post_type->apply_query_filters( array(), $request );
+
+		$this->assertSame(
+			array(
+				array(
+					'key'   => TemplatePostType::META_KIND,
+					'value' => Templates::KIND_ROW,
+				),
+				array(
+					'key'   => TemplatePostType::META_COLLECTION_ID,
+					'value' => '42',
+				),
+			),
+			$args['meta_query']
+		);
+		$this->assertArrayNotHasKey( 'meta_query', $this->template_post_type->apply_query_filters( array(), new WP_REST_Request( 'GET', '/wp/v2/crtxt_templates' ) ) );
+	}
+
+	public function test_wp_v2_shows_which_template_is_the_default(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$template_id = $this->create_template(
+			array(
+				'kind'  => Templates::KIND_PAGE,
+				'title' => 'Project brief',
+			)
+		);
+		$this->request( 'POST', '/cortext/v1/templates/' . $template_id, array( 'is_default' => true ) );
+
+		$response = $this->request( 'GET', '/wp/v2/crtxt_templates/' . $template_id, array( 'context' => 'edit' ) );
+
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$this->assertTrue( $response->get_data()[ TemplatePostType::IS_DEFAULT_REST_FIELD ] );
 	}
 
 	public function test_update_drops_defaults_for_fields_removed_from_collection(): void {

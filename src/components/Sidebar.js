@@ -110,7 +110,7 @@ import {
 } from '../documents';
 import {
 	createTemplate,
-	notifyTemplatesChanged,
+	refreshTemplateLists,
 	TEMPLATE_KIND_PAGE,
 	useInstantiateTemplate,
 	useTemplates,
@@ -616,7 +616,7 @@ export default function Sidebar( {
 						}
 						// The default was deleted elsewhere. Refresh the menus
 						// and start this one blank.
-						notifyTemplatesChanged( { kind: TEMPLATE_KIND_PAGE } );
+						refreshTemplateLists();
 						return create( nextInput );
 					}
 				},
@@ -652,7 +652,6 @@ export default function Sidebar( {
 				kind: TEMPLATE_KIND_PAGE,
 				title: __( 'Untitled template', 'cortext' ),
 			} );
-			notifyTemplatesChanged( { kind: TEMPLATE_KIND_PAGE } );
 			if ( template?.id ) {
 				setEditingTemplateId( template.id );
 			}

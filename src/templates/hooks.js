@@ -1,105 +1,82 @@
-import {
-	useCallback,
-	useEffect,
-	useMemo,
-	useRef,
-	useState,
-} from '@wordpress/element';
+import { useCallback, useMemo } from '@wordpress/element';
+import { useEntityRecords } from '@wordpress/core-data';
 import { useDispatch } from '@wordpress/data';
 
-import { fetchTemplates, instantiateTemplate } from './actions';
+import {
+	instantiateTemplate,
+	TEMPLATE_META_COLLECTION_ID,
+	TEMPLATE_META_FIELD_VALUES,
+	TEMPLATE_META_KIND,
+	TEMPLATE_POST_TYPE,
+} from './actions';
 import {
 	afterDocumentTrash,
 	applyInvalidationPack,
 } from '../documents/invalidation';
 
-const TEMPLATES_CHANGED_EVENT = 'cortext:templates-changed';
+const EMPTY = [];
 
-export function notifyTemplatesChanged( detail = {} ) {
-	if ( typeof window === 'undefined' ) {
-		return;
-	}
-	window.dispatchEvent(
-		new window.CustomEvent( TEMPLATES_CHANGED_EVENT, { detail } )
-	);
+// What menus, lists and counts read. The body stays out: opening a template
+// loads it in full.
+const LIST_FIELDS = [
+	'id',
+	'title',
+	'meta',
+	'modified_gmt',
+	'cortext_is_default',
+];
+
+function toTemplate( record ) {
+	const meta = record.meta ?? {};
+	return {
+		id: record.id,
+		title: record.title?.raw ?? '',
+		kind: meta[ TEMPLATE_META_KIND ],
+		collection_id: Number( meta[ TEMPLATE_META_COLLECTION_ID ] ) || null,
+		field_values: meta[ TEMPLATE_META_FIELD_VALUES ] ?? {},
+		is_default: Boolean( record.cortext_is_default ),
+		modified: record.modified_gmt,
+	};
 }
 
-function matchesTemplateChange( detail, kind, collectionId ) {
-	if ( detail?.kind && detail.kind !== kind ) {
-		return false;
-	}
-	// A list without a collection holds every collection's templates.
-	if (
-		detail?.collectionId &&
-		collectionId &&
-		Number( detail.collectionId ) !== Number( collectionId )
-	) {
-		return false;
-	}
-	return true;
-}
-
-// `enabled: false` holds off loading and refreshing, for screens kept
-// mounted while hidden.
+/**
+ * Templates of a kind and, for rows, of a collection, newest edit first.
+ *
+ * @param {Object}  options
+ * @param {string}  options.kind         Template kind, page or row.
+ * @param {?number} options.collectionId Collection, for row templates.
+ * @param {boolean} options.enabled      False holds off loading, for screens
+ *                                       kept mounted while hidden.
+ * @return {{templates: Array, isResolving: boolean}} The templates.
+ */
 export function useTemplates( { kind, collectionId, enabled = true } = {} ) {
-	const [ templates, setTemplates ] = useState( [] );
-	const [ isResolving, setIsResolving ] = useState( true );
-	const [ error, setError ] = useState( null );
-
-	// Only the latest request may update state, so a slow response for a
-	// previous kind or collection cannot replace the current list.
-	const latestRequestRef = useRef( 0 );
-
-	const refresh = useCallback( async () => {
-		latestRequestRef.current += 1;
-		const request = latestRequestRef.current;
-		setIsResolving( true );
-		setError( null );
-		let next = [];
-		let nextError = null;
-		try {
-			next = await fetchTemplates( { kind, collectionId } );
-		} catch ( caught ) {
-			nextError = caught;
-		}
-		if ( request === latestRequestRef.current ) {
-			setTemplates( next );
-			setError( nextError );
-			setIsResolving( false );
-		}
-		return next;
-	}, [ kind, collectionId ] );
-
-	useEffect( () => {
-		if ( ! enabled ) {
-			return undefined;
-		}
-		refresh();
-		return () => {
-			latestRequestRef.current += 1;
-		};
-	}, [ enabled, refresh ] );
-
-	useEffect( () => {
-		if ( ! enabled || typeof window === 'undefined' ) {
-			return undefined;
-		}
-		const onTemplatesChanged = ( event ) => {
-			if ( matchesTemplateChange( event.detail, kind, collectionId ) ) {
-				refresh();
-			}
-		};
-		window.addEventListener( TEMPLATES_CHANGED_EVENT, onTemplatesChanged );
-		return () =>
-			window.removeEventListener(
-				TEMPLATES_CHANGED_EVENT,
-				onTemplatesChanged
-			);
-	}, [ collectionId, enabled, kind, refresh ] );
-
+	const query = useMemo(
+		// No `context` here: core-data already asks for `edit`, and leaving it
+		// out stores the list with the records the editor opens.
+		() => ( {
+			status: [ 'private', 'draft', 'publish' ],
+			per_page: -1,
+			orderby: 'modified',
+			order: 'desc',
+			_fields: LIST_FIELDS,
+			...( kind ? { cortext_kind: kind } : {} ),
+			...( collectionId ? { cortext_collection: collectionId } : {} ),
+		} ),
+		[ kind, collectionId ]
+	);
+	const { records, hasResolved } = useEntityRecords(
+		'postType',
+		TEMPLATE_POST_TYPE,
+		query,
+		{ enabled }
+	);
+	const templates = useMemo(
+		() => ( records ? records.map( toTemplate ) : EMPTY ),
+		[ records ]
+	);
 	return useMemo(
-		() => ( { templates, isResolving, error, refresh } ),
-		[ templates, isResolving, error, refresh ]
+		() => ( { templates, isResolving: ! hasResolved && ! records } ),
+		[ templates, hasResolved, records ]
 	);
 }
 
