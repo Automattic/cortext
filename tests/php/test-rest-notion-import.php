@@ -119,6 +119,14 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	private bool $with_relations = false;
 
 	/**
+	 * Block the Projects database sits in, if any. Only `column-1` can be
+	 * read, and it sits on `page-1`.
+	 *
+	 * @var string
+	 */
+	private string $projects_block = '';
+
+	/**
 	 * Every Notion URL requested, in order.
 	 *
 	 * @var string[]
@@ -1775,6 +1783,22 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertArrayNotHasKey( 'document_id', $after[1] );
 	}
 
+	public function test_lists_a_collection_in_a_block_under_the_page_holding_the_block(): void {
+		$this->projects_block = 'column-1';
+
+		$collections = rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/notion/collections' ) )->get_data()['collections'];
+
+		$this->assertSame( 'page-1', $collections[1]['parent_id'] );
+	}
+
+	public function test_a_collection_in_a_block_notion_cant_find_is_listed_at_the_top(): void {
+		$this->projects_block = 'gone-1';
+
+		$collections = rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/notion/collections' ) )->get_data()['collections'];
+
+		$this->assertSame( '', $collections[1]['parent_id'] );
+	}
+
 	public function test_a_collection_in_trash_isnt_listed_as_imported(): void {
 		$collection_id = $this->start_import()['document_id'];
 		wp_update_post(
@@ -2783,12 +2807,40 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 								'page_id' => 'page-1',
 							),
 						) + $source( self::DATA_SOURCE_ID ),
-						$source( self::PROJECTS_SOURCE_ID ),
+						( '' === $this->projects_block ? array() : array(
+							'database_parent' => array(
+								'type'     => 'block_id',
+								'block_id' => $this->projects_block,
+							),
+						) ) + $source( self::PROJECTS_SOURCE_ID ),
 					),
 					'has_more'    => false,
 					'next_cursor' => null,
 				)
 			);
+		}
+
+		if ( preg_match( '#/v1/blocks/([^/]+)$#', (string) $url, $matches ) ) {
+			return 'column-1' === $matches[1]
+				? $this->json_response(
+					array(
+						'object' => 'block',
+						'id'     => 'column-1',
+						'parent' => array(
+							'type'    => 'page_id',
+							'page_id' => 'page-1',
+						),
+					)
+				)
+				: array(
+					'headers'  => array(),
+					'body'     => (string) wp_json_encode( array( 'code' => 'object_not_found' ) ),
+					'response' => array(
+						'code'    => 404,
+						'message' => 'Not Found',
+					),
+					'cookies'  => array(),
+				);
 		}
 
 		if ( preg_match( '#/data_sources/(' . self::EMPTY_SOURCE_PREFIX . '\d+)(/query)?$#', (string) $url, $matches ) ) {
