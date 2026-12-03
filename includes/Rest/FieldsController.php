@@ -18,6 +18,7 @@ use Cortext\Fields\FieldTypeConverter;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -937,6 +938,10 @@ final class FieldsController {
 
 		delete_post_meta( $field_id, FieldDefaults::META_KEY );
 		update_post_meta( $field_id, 'type', $target_type );
+		if ( PlaceValue::TYPE === $source_type ) {
+			// Only a place has coordinates; the text stays as the value.
+			delete_post_meta_by_key( PlaceValue::coords_key( $field_id ) );
+		}
 		$this->refresh_rollup_snapshots_for_target( $field_id );
 
 		$response = array(

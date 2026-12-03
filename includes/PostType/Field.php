@@ -17,6 +17,7 @@ use Cortext\Fields\FieldOptions;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\MetaJson;
 use WP_Error;
 use WP_Post;
@@ -226,6 +227,7 @@ final class Field {
 		// `crtxt_field`, so any `field-<id>` postmeta row belongs to a Cortext
 		// row by construction.
 		delete_post_meta_by_key( "field-{$post_id}" );
+		delete_post_meta_by_key( PlaceValue::coords_key( (int) $post_id ) );
 
 		// Detach the field's string ID from any collection's `cortext_fields`
 		// schema list, preserving the order of the remaining IDs.

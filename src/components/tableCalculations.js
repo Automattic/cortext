@@ -55,6 +55,7 @@ const SCALAR_COUNT_TYPES = new Set( [
 	'email',
 	'phone',
 	'url',
+	'place',
 	'select',
 	'person',
 	...NUMBER_TYPES,

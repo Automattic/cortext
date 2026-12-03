@@ -11,6 +11,7 @@ import { __ } from '@wordpress/i18n';
 import { dataViewsFilterByForType, elementsFromOptions } from './fieldMapping';
 import { sortByDateRangeStart } from '../utils/dateRange';
 import { formatDisplay } from '../utils/formatDisplay';
+import { placeCoordsKey } from '../utils/place';
 import {
 	filesFromValue,
 	filesPreviewField,
@@ -21,6 +22,7 @@ const PUBLIC_SEARCHABLE_TYPES = new Set( [
 	'email',
 	'phone',
 	'url',
+	'place',
 	'select',
 	'multiselect',
 	'relation',
@@ -31,6 +33,7 @@ const PUBLIC_FILTER_OPERATORS = {
 	email: [ 'is', 'isNot', 'contains', 'notContains', 'startsWith' ],
 	phone: [ 'is', 'isNot', 'contains', 'notContains', 'startsWith' ],
 	url: [ 'is', 'isNot', 'contains', 'notContains', 'startsWith' ],
+	place: [ 'is', 'isNot', 'contains', 'notContains', 'startsWith' ],
 	number: [ 'is', 'greaterThan', 'lessThan', 'between' ],
 	date: [ 'on', 'before', 'after', 'between' ],
 	datetime: [ 'on', 'before', 'after' ],
@@ -166,7 +169,7 @@ function formatPublicRelation( value ) {
 	return refs.map( relationTitle ).filter( Boolean ).join( ', ' );
 }
 
-function formatPublicDisplay( value, type, elements, format ) {
+function formatPublicDisplay( value, type, elements, format, coords ) {
 	if ( type === 'relation' ) {
 		return formatPublicRelation( value );
 	}
@@ -189,7 +192,7 @@ function formatPublicDisplay( value, type, elements, format ) {
 		// their titles instead.
 		return textValue( value );
 	}
-	return formatDisplay( value, type, { elements, format } );
+	return formatDisplay( value, type, { elements, format, coords } );
 }
 
 function textValue( value ) {
@@ -296,7 +299,10 @@ function mapPublicField( fieldDef ) {
 				item?.meta?.[ id ] ?? null,
 				displayType,
 				elements,
-				format
+				format,
+				displayType === 'place'
+					? item?.meta?.[ placeCoordsKey( id ) ]
+					: undefined
 			),
 	};
 

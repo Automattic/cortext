@@ -21,6 +21,7 @@ namespace Cortext\Tests;
 
 use Cortext\Documents;
 use Cortext\FieldValues\FieldValueIndex;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\Functions as FormulaFunctions;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -206,6 +207,29 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 			array( 'Draft row', 'Private row', 'Visible row' ),
 			$titles
 		);
+	}
+
+	public function test_place_rows_carry_their_coordinates(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$fixture  = $this->create_collection_fixture( 'offices', PlaceValue::TYPE );
+		$field_id = $fixture['field_id'];
+		$this->create_row_fixture(
+			$fixture['collection_id'],
+			'Madrid office',
+			'private',
+			array(
+				"field-{$field_id}"                 => 'Puerta del Sol',
+				PlaceValue::coords_key( $field_id ) => '40.4168,-3.7038',
+			)
+		);
+		$this->create_row_fixture( $fixture['collection_id'], 'Remote', 'private' );
+
+		$response = $this->query_rows( array( 'trait' => $fixture['collection_id'] ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$meta = array_column( array_column( $response->get_data()['rows'], 'meta' ), null, "field-{$field_id}" );
+		$this->assertSame( '40.4168,-3.7038', $meta['Puerta del Sol'][ PlaceValue::coords_key( $field_id ) ] );
+		$this->assertSame( '', $meta[''][ PlaceValue::coords_key( $field_id ) ] );
 	}
 
 	public function test_default_context_uses_editor_row_statuses(): void {

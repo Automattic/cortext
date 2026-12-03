@@ -12,6 +12,7 @@ import {
 	key,
 	link,
 	media,
+	mapMarker,
 	mobile,
 	pencil,
 	postAuthor,
@@ -92,6 +93,7 @@ export const FIELD_TYPES = [
 	{ value: 'url', label: __( 'URL', 'cortext' ), icon: globe },
 	{ value: 'email', label: __( 'Email', 'cortext' ), icon: atSymbol },
 	{ value: 'phone', label: __( 'Phone', 'cortext' ), icon: mobile },
+	{ value: 'place', label: __( 'Place', 'cortext' ), icon: mapMarker },
 	{ value: 'unique_id', label: __( 'ID', 'cortext' ), icon: key },
 ];
 

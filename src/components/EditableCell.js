@@ -35,6 +35,7 @@ import { getReadOnlyState } from '../documents/readOnly';
 import { formatInSiteTimeZone, siteLocale } from '../utils/siteDate';
 import RelationReferences from './relations/RelationReferences';
 import { joinDateRange, parseDateRange } from '../utils/dateRange';
+import { placeCoordsKey, placeMapUrl } from '../utils/place';
 
 // tech-debt.md#td-dataviews-inline-editing: DataViews 18 has no inline cell editing in any layout,
 // so we mount this component from `field.render` (a display renderer in
@@ -66,6 +67,7 @@ const TEXT_INPUT_TYPES = new Set( [
 	'email',
 	'phone',
 	'url',
+	'place',
 	'number',
 ] );
 const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -345,10 +347,9 @@ function splitTokens( value ) {
 //
 // Third arg is a bag of optional rendering hints: `elements` for select
 // chips, `format` for number / date config, `linkFiles` to make files open
-// in a new tab. All are field-level and constant across rows, so callers
-// pass them once via the render prop.
+// in a new tab, `coords` for the row's place coordinates.
 export function formatDisplay( value, type, options = {} ) {
-	const { elements, format, linkFiles = false } = options;
+	const { elements, format, linkFiles = false, coords } = options;
 	if ( value === null || value === undefined || value === '' ) {
 		return '';
 	}
@@ -403,6 +404,21 @@ export function formatDisplay( value, type, options = {} ) {
 		return (
 			<a
 				href={ text }
+				target="_blank"
+				rel="noopener noreferrer"
+				className="cortext-cell-link"
+				onClick={ ( event ) => event.stopPropagation() }
+			>
+				{ text }
+			</a>
+		);
+	}
+
+	if ( type === 'place' ) {
+		const text = String( value ).trim();
+		return (
+			<a
+				href={ placeMapUrl( text, coords ) }
 				target="_blank"
 				rel="noopener noreferrer"
 				className="cortext-cell-link"
@@ -1160,6 +1176,10 @@ export default function EditableCell( {
 		elements: effectiveElements,
 		format: effectiveFormat,
 		relation,
+		coords:
+			fieldType === 'place'
+				? item?.meta?.[ placeCoordsKey( fieldId ) ]
+				: undefined,
 	} );
 	const isListLayout = layoutType === 'list';
 

@@ -16,6 +16,7 @@ namespace Cortext\Fields;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\TextValue;
 
 final class FieldTypeConverter {
@@ -26,7 +27,7 @@ final class FieldTypeConverter {
 
 	private const UNSUPPORTED = array( 'relation', 'rollup', 'formula', UniqueIdField::TYPE, 'files' );
 
-	private const TEXT_LIKE_SOURCES = array( 'text', 'number', 'email', 'phone', 'url' );
+	private const TEXT_LIKE_SOURCES = array( 'text', 'number', 'email', 'phone', 'url', PlaceValue::TYPE );
 
 	/**
 	 * Whether a field can move from one type to another.

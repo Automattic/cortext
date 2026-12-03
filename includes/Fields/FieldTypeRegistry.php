@@ -18,6 +18,8 @@ namespace Cortext\Fields;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\FieldValues\PlaceValue;
+
 final class FieldTypeRegistry {
 
 	private const TEXT_OPERATORS = array(
@@ -94,6 +96,13 @@ final class FieldTypeRegistry {
 			'operators'    => self::TEXT_OPERATORS,
 		),
 		'url'         => array(
+			'sortable'     => true,
+			'filterable'   => true,
+			'text_like'    => true,
+			'wp_meta_type' => 'string',
+			'operators'    => self::TEXT_OPERATORS,
+		),
+		'place'       => array(
 			'sortable'     => true,
 			'filterable'   => true,
 			'text_like'    => true,
@@ -260,6 +269,10 @@ final class FieldTypeRegistry {
 		if ( UniqueIdField::TYPE === $field_type ) {
 			// Stored, queried and used in formulas as a plain number.
 			return 'number';
+		}
+		if ( PlaceValue::TYPE === $field_type ) {
+			// The place text is the value; coordinates live in their own key.
+			return 'text';
 		}
 		if ( 'formula' !== $field_type ) {
 			return $field_type;

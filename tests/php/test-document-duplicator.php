@@ -12,6 +12,7 @@ namespace Cortext\Tests;
 use Cortext\Documents;
 use Cortext\Documents\DocumentDuplicator;
 use Cortext\Fields\UniqueIdField;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\ArchiveCascade;
@@ -411,6 +412,22 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
 		$this->assertGreaterThan( 0, $term_id );
 		$this->assertTrue( has_term( $term_id, TraitTaxonomy::TAXONOMY, $new_row_id ) );
+	}
+
+	public function test_duplicate_row_copies_a_places_coordinates(): void {
+		$collection_id = $this->create_collection_with_fields(
+			array( array( 'Office', PlaceValue::TYPE ) )
+		);
+		$field_id      = Document::collection_field_ids( $collection_id )[0];
+		$row_id        = $this->create_row( $collection_id, 'First' );
+		update_post_meta( $row_id, "field-{$field_id}", 'Madrid' );
+		update_post_meta( $row_id, PlaceValue::coords_key( $field_id ), '40.4168,-3.7038' );
+
+		$result = $this->duplicator->duplicate( get_post( $row_id ) );
+
+		$new_row_id = (int) $result['document']->ID;
+		$this->assertSame( 'Madrid', get_post_meta( $new_row_id, "field-{$field_id}", true ) );
+		$this->assertSame( '40.4168,-3.7038', get_post_meta( $new_row_id, PlaceValue::coords_key( $field_id ), true ) );
 	}
 
 	public function test_duplicate_row_copies_multiselect_values_as_multi_meta(): void {

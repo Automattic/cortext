@@ -11,6 +11,7 @@ namespace Cortext\Tests;
 
 use Cortext\Documents;
 use Cortext\Fields\UniqueIdField;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
 use Cortext\Media\CortextMedia;
@@ -2063,6 +2064,133 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->tick_until_done( $started['job_id'] );
 		$this->assertSame( 'Doing', get_post_meta( $this->row_id( self::row_page_id( 1, 1 ) ), "field-{$stage}", true ) );
+	}
+
+	public function test_places_bring_their_text_and_coordinates(): void {
+		$place  = static fn( ?array $value ): array => array(
+			'id'    => 'plce',
+			'type'  => 'place',
+			'place' => $value,
+		);
+		$named  = self::row_page_id( 1, 1 );
+		$street = self::row_page_id( 1, 2 );
+		$bare   = self::row_page_id( 2, 1 );
+		$empty  = self::row_page_id( 2, 2 );
+
+		$this->schema['Office']            = array(
+			'id'    => 'plce',
+			'type'  => 'place',
+			'place' => array(),
+		);
+		$this->values[ $named ]['Office']  = $place(
+			array(
+				'lat'             => 37.7749,
+				'lon'             => -122.4194,
+				'name'            => 'San Francisco',
+				'address'         => null,
+				'google_place_id' => null,
+			)
+		);
+		$this->values[ $street ]['Office'] = $place(
+			array(
+				'lat'     => 40.4168,
+				'lon'     => -3.7038,
+				'name'    => null,
+				'address' => 'Puerta del Sol, Madrid',
+			)
+		);
+		$this->values[ $bare ]['Office']   = $place(
+			array(
+				'lat' => 48.8566,
+				'lon' => 2.3522,
+			)
+		);
+		$this->values[ $empty ]['Office']  = $place( null );
+
+		$done   = $this->import_all();
+		$office = $this->field_for( $done['document_id'], 'plce' );
+		$coords = PlaceValue::coords_key( $office );
+
+		$this->assertSame( PlaceValue::TYPE, get_post_meta( $office, 'type', true ) );
+		$this->assertArrayNotHasKey( 'place', (array) ( ( (array) $done['skipped'] )[ Report::UNSUPPORTED_PROPERTY ]['kinds'] ?? array() ) );
+		$expected = array(
+			$named  => array( 'San Francisco', '37.7749,-122.4194' ),
+			$street => array( 'Puerta del Sol, Madrid', '40.4168,-3.7038' ),
+			$bare   => array( '48.8566, 2.3522', '48.8566,2.3522' ),
+			$empty  => array( '', '' ),
+		);
+		foreach ( $expected as $page => [ $text, $point ] ) {
+			$row_id = $this->row_id( $page );
+			$this->assertSame( $text, get_post_meta( $row_id, "field-{$office}", true ), $page );
+			$this->assertSame( $point, get_post_meta( $row_id, $coords, true ), $page );
+		}
+
+		// Moved in Notion: the coordinates follow on the next import.
+		$this->values[ $named ]['Office']['place']['lat'] = 37.8;
+		$this->import_all();
+		$this->assertSame( '37.8,-122.4194', get_post_meta( $this->row_id( $named ), $coords, true ) );
+	}
+
+	public function test_a_property_made_a_place_in_cortext_keeps_its_coordinates_until_its_text_changes(): void {
+		$text = static fn( string $value ): array => array(
+			'id'        => 'offc',
+			'type'      => 'rich_text',
+			'rich_text' => array( array( 'plain_text' => $value ) ),
+		);
+		$page = self::row_page_id( 1, 1 );
+
+		$this->schema['Office']         = array(
+			'id'        => 'offc',
+			'type'      => 'rich_text',
+			'rich_text' => array(),
+		);
+		$this->values[ $page ]['Office'] = $text( 'Madrid' );
+		$done                            = $this->import_all();
+		$office                          = $this->field_for( $done['document_id'], 'offc' );
+		$coords                          = PlaceValue::coords_key( $office );
+		update_post_meta( $office, 'type', PlaceValue::TYPE );
+		update_post_meta( $this->row_id( $page ), $coords, '40.4168,-3.7038' );
+
+		$this->import_all();
+		$this->assertSame( '40.4168,-3.7038', get_post_meta( $this->row_id( $page ), $coords, true ) );
+
+		$this->values[ $page ]['Office'] = $text( 'Porto' );
+		$this->import_all();
+		$this->assertSame( 'Porto', get_post_meta( $this->row_id( $page ), "field-{$office}", true ) );
+		$this->assertSame( array(), get_post_meta( $this->row_id( $page ), $coords, false ) );
+	}
+
+	public function test_a_list_made_a_place_in_cortext_keeps_its_coordinates_on_reimport(): void {
+		$page = self::row_page_id( 1, 1 );
+
+		$this->schema['Offices']          = array(
+			'id'           => 'offs',
+			'type'         => 'multi_select',
+			'multi_select' => array(
+				'options' => array(
+					array( 'name' => 'Madrid' ),
+					array( 'name' => 'Porto' ),
+				),
+			),
+		);
+		$this->values[ $page ]['Offices'] = array(
+			'id'           => 'offs',
+			'type'         => 'multi_select',
+			'multi_select' => array( array( 'name' => 'Madrid' ), array( 'name' => 'Porto' ) ),
+		);
+		$done    = $this->import_all();
+		$offices = $this->field_for( $done['document_id'], 'offs' );
+		$coords  = PlaceValue::coords_key( $offices );
+		$row_id  = $this->row_id( $page );
+		update_post_meta( $offices, 'type', PlaceValue::TYPE );
+		delete_post_meta( $row_id, "field-{$offices}" );
+		update_post_meta( $row_id, "field-{$offices}", 'Madrid, Porto' );
+		update_post_meta( $row_id, $coords, '40.4168,-3.7038' );
+
+		$this->import_all();
+
+		$this->assertSame( 'Madrid, Porto', get_post_meta( $row_id, "field-{$offices}", true ) );
+		$this->assertSame( '40.4168,-3.7038', get_post_meta( $row_id, $coords, true ) );
 	}
 
 	public function test_notion_ids_keep_their_numbers_and_later_documents_follow_on(): void {

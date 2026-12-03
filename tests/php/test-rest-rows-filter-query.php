@@ -47,6 +47,7 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 			'email'       => $this->create_collection_field( $collection_id, 'Email', 'email' ),
 			'phone'       => $this->create_collection_field( $collection_id, 'Phone', 'phone' ),
 			'url'         => $this->create_collection_field( $collection_id, 'URL', 'url' ),
+			'place'       => $this->create_collection_field( $collection_id, 'Place', 'place' ),
 			'number'      => $this->create_collection_field( $collection_id, 'Number', 'number' ),
 			'date'        => $this->create_collection_field( $collection_id, 'Date', 'date' ),
 			'datetime'    => $this->create_collection_field( $collection_id, 'Datetime', 'datetime' ),
@@ -340,6 +341,7 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 	public function test_search_splits_terms_with_and_semantics_and_includes_text_meta(): void {
 		$collection_id = $this->create_collection_with_slug( 'Search', 'rows-search' );
 		$field_id      = $this->create_collection_field( $collection_id, 'Notes', 'text' );
+		$place_id      = $this->create_collection_field( $collection_id, 'Office', 'place' );
 		$query         = new RowsFilterQuery();
 
 		$sql = $query->compile_search( 'alpha beta', $query->field_schema_for( $collection_id ) );
@@ -347,6 +349,7 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		$this->assertSame( 2, substr_count( $sql, 'post_title LIKE' ) );
 		$this->assertStringContainsString( ' AND ', $sql );
 		$this->assertStringContainsString( "field-{$field_id}", $sql );
+		$this->assertStringContainsString( "field-{$place_id}", $sql );
 	}
 
 	public function test_filter_join_clauses_group_by_post_id_to_avoid_duplicate_rows(): void {

@@ -26,6 +26,7 @@ use Cortext\Fields\FieldTypeConverter;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\FieldValueReadQuery;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\TextValue;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\Document;
@@ -1921,6 +1922,11 @@ final class RowsController {
 					$field_type,
 					isset( $multi_field_ids[ $field_id ] )
 				);
+			}
+
+			if ( PlaceValue::TYPE === $field_type ) {
+				$coords_key          = PlaceValue::coords_key( $field_id );
+				$meta[ $coords_key ] = (string) get_post_meta( $post->ID, $coords_key, true );
 			}
 		}
 
