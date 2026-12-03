@@ -24,7 +24,7 @@ import {
 } from '../templates';
 import { useCreateRowDocument } from './rowDocumentCreation';
 
-import TemplatesManagerModal from './TemplatesManagerModal';
+import RowTemplatesManager from './RowTemplatesManager';
 
 const TemplateEditorModal = lazy( () =>
 	import( /* webpackChunkName: "editor" */ './TemplateEditorModal' )
@@ -302,30 +302,17 @@ export default function DataViewNewRowButton( {
 				fields={ fields ?? [] }
 				kind={ TEMPLATE_KIND_ROW }
 				templateId={ editingTemplateId }
-				onBack={
-					isManagingTemplates
-						? () => setEditingTemplateId( null )
-						: undefined
-				}
-				onClose={ () => {
-					setEditingTemplateId( null );
-					setIsManagingTemplates( false );
-				} }
+				onClose={ () => setEditingTemplateId( null ) }
 				onOpenTemplate={ setEditingTemplateId }
 			/>
 		</Suspense>
 	) : null;
 	const templatesManager = isManagingTemplates ? (
-		<TemplatesManagerModal
-			kind={ TEMPLATE_KIND_ROW }
+		<RowTemplatesManager
 			collectionId={ collectionId }
 			fields={ fields ?? [] }
-			onEdit={ setEditingTemplateId }
-			onCreate={ createRowTemplate }
 			onClose={ () => setIsManagingTemplates( false ) }
-		>
-			{ templateEditor }
-		</TemplatesManagerModal>
+		/>
 	) : null;
 
 	if ( presentation === 'grid-card' ) {

@@ -241,6 +241,20 @@ describe( 'TemplatesManagerModal', () => {
 		expect( notifyTemplatesChanged ).toHaveBeenCalled();
 	} );
 
+	it( 'shows an error when a new template cannot be created', async () => {
+		renderModal( {
+			onCreate: jest.fn().mockRejectedValue( new Error( 'Nope' ) ),
+		} );
+
+		await act( async () => {
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'New template' } )
+			);
+		} );
+
+		expect( screen.getByRole( 'alert' ) ).toHaveTextContent( 'Nope' );
+	} );
+
 	it( 'shows an error when deleting fails', async () => {
 		deleteTemplate.mockRejectedValueOnce( new Error( 'Nope' ) );
 		renderModal();

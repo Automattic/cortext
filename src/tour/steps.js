@@ -138,6 +138,23 @@ const STEPS = [
 			),
 	},
 	{
+		id: 'templates',
+		optional: true,
+		when: ( context ) => isLiveDocument( context, true ),
+		anchor: [
+			{
+				selector: '.cortext-data-view__new-row-template-menu',
+				canvas: true,
+			},
+		],
+		title: () => __( 'Writing the same thing again?', 'cortext' ),
+		body: () =>
+			__(
+				'Save it as a template and start new documents from it. They all live in this menu.',
+				'cortext'
+			),
+	},
+	{
 		id: 'add-trait',
 		when: ( context ) => isLiveDocument( context, false ),
 		anchor: [
