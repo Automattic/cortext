@@ -74,7 +74,6 @@ jest.mock( '../../../src/templates', () => ( {
 	instantiateTemplate: jest.fn(),
 	notifyTemplatesChanged: jest.fn(),
 	TEMPLATE_KIND_ROW: 'row',
-	TEMPLATES_EXPERIMENT_ID: 'templates',
 	useTemplates: jest.fn(),
 } ) );
 
@@ -105,19 +104,12 @@ const fields = [
 ];
 
 beforeEach( () => {
-	window.cortextSettings = {
-		experiments: { templates: true },
-	};
 	mockCreateRowDocument.mockReset();
 	createTemplate.mockReset();
 	instantiateTemplate.mockReset();
 	notifyTemplatesChanged.mockReset();
 	useTemplates.mockReset();
 	useTemplates.mockReturnValue( { templates: [] } );
-} );
-
-afterEach( () => {
-	delete window.cortextSettings;
 } );
 
 function renderButton( props = {} ) {
@@ -133,10 +125,6 @@ function renderButton( props = {} ) {
 }
 
 describe( 'DataViewNewRowButton', () => {
-	beforeEach( () => {
-		window.cortextSettings.experiments.templates = false;
-	} );
-
 	it( 'passes eligible filter values when creating a row', async () => {
 		const created = { id: 44, title: { raw: '' } };
 		const onCreated = jest.fn();
@@ -223,34 +211,6 @@ describe( 'DataViewNewRowButton templates', () => {
 		expect( optionsButton ).toBeDisabled();
 
 		fireEvent.click( primaryButton );
-
-		await waitFor( () =>
-			expect( mockCreateRowDocument ).toHaveBeenCalledTimes( 1 )
-		);
-		expect( instantiateTemplate ).not.toHaveBeenCalled();
-	} );
-
-	it( 'creates a blank row without template controls when the experiment is disabled', async () => {
-		window.cortextSettings.experiments.templates = false;
-		mockCreateRowDocument.mockResolvedValueOnce( { id: 103 } );
-
-		const { container } = renderButton();
-
-		expect( useTemplates ).toHaveBeenCalledWith( {
-			kind: 'row',
-			collectionId: 7,
-			enabled: false,
-		} );
-		expect(
-			screen.queryByRole( 'button', {
-				name: 'Choose how to create a document',
-			} )
-		).toBeNull();
-		expect(
-			container.querySelector( '.cortext-data-view__new-row-controls' )
-		).toBeNull();
-
-		fireEvent.click( screen.getByRole( 'button', { name: 'New' } ) );
 
 		await waitFor( () =>
 			expect( mockCreateRowDocument ).toHaveBeenCalledTimes( 1 )

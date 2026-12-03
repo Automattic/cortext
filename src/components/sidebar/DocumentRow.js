@@ -129,7 +129,7 @@ export default function DocumentRow( {
 		typeof isHome === 'function' ? isHome( record ) : !! isHome;
 	const isBeingDragged = draggedId === recordId;
 	const isDropTarget = activeDrop && activeDrop.targetId === recordId;
-	const templatesEnabled = typeof onCreateBlankChild === 'function';
+	const hasTemplateActions = typeof onCreateBlankChild === 'function';
 
 	const [ isRenaming, setIsRenaming ] = useState( false );
 	const [ draftTitle, setDraftTitle ] = useState( '' );
@@ -388,7 +388,7 @@ export default function DocumentRow( {
 							<>
 								{ features.canCreateChild && (
 									<MenuGroup>
-										{ templatesEnabled ? (
+										{ hasTemplateActions ? (
 											<>
 												<MenuItem
 													icon="admin-page"

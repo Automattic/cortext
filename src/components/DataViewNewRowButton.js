@@ -20,10 +20,8 @@ import {
 	instantiateTemplate,
 	notifyTemplatesChanged,
 	TEMPLATE_KIND_ROW,
-	TEMPLATES_EXPERIMENT_ID,
 	useTemplates,
 } from '../templates';
-import { isExperimentEnabled } from '../settings';
 import { useCreateRowDocument } from './rowDocumentCreation';
 
 import TemplatesManagerModal from './TemplatesManagerModal';
@@ -70,7 +68,6 @@ export default function DataViewNewRowButton( {
 	disabled,
 	presentation = 'footer',
 } ) {
-	const templatesEnabled = isExperimentEnabled( TEMPLATES_EXPERIMENT_ID );
 	const [ isCreating, setIsCreating ] = useState( false );
 	const [ isCreatingTemplate, setIsCreatingTemplate ] = useState( false );
 	const [ editingTemplateId, setEditingTemplateId ] = useState( null );
@@ -79,17 +76,13 @@ export default function DataViewNewRowButton( {
 	const { templates, isResolving: areTemplatesResolving } = useTemplates( {
 		kind: TEMPLATE_KIND_ROW,
 		collectionId,
-		enabled: templatesEnabled,
 	} );
 	const createRowDocument = useCreateRowDocument();
 	// New starts from the collection's default template, if it has one. The
 	// menu keeps a blank option next to the templates.
 	const defaultTemplate = useMemo(
-		() =>
-			templatesEnabled
-				? templates.find( ( template ) => template.is_default ) ?? null
-				: null,
-		[ templates, templatesEnabled ]
+		() => templates.find( ( template ) => template.is_default ) ?? null,
+		[ templates ]
 	);
 
 	const prefillableFieldIds = useMemo(
@@ -206,7 +199,7 @@ export default function DataViewNewRowButton( {
 			{ __( 'New', 'cortext' ) }
 		</Button>
 	);
-	const optionsMenu = templatesEnabled ? (
+	const optionsMenu = (
 		<Dropdown
 			popoverProps={ { placement: 'bottom-start' } }
 			renderToggle={ ( { isOpen, onToggle } ) => (
@@ -280,19 +273,17 @@ export default function DataViewNewRowButton( {
 				</>
 			) }
 		/>
-	) : null;
+	);
 	const controlsClassName =
 		'cortext-data-view__new-row-controls' +
 		( presentation === 'footer'
 			? ' cortext-data-view__new-row-controls--footer'
 			: '' );
-	const controls = templatesEnabled ? (
+	const controls = (
 		<div className={ controlsClassName }>
 			{ primaryButton }
 			{ optionsMenu }
 		</div>
-	) : (
-		primaryButton
 	);
 	const notice = error ? (
 		<Notice
@@ -303,41 +294,39 @@ export default function DataViewNewRowButton( {
 			{ error }
 		</Notice>
 	) : null;
-	const templateEditor =
-		templatesEnabled && editingTemplateId ? (
-			<Suspense fallback={ null }>
-				<TemplateEditorModal
-					key={ editingTemplateId }
-					collectionId={ collectionId }
-					fields={ fields ?? [] }
-					kind={ TEMPLATE_KIND_ROW }
-					templateId={ editingTemplateId }
-					onBack={
-						isManagingTemplates
-							? () => setEditingTemplateId( null )
-							: undefined
-					}
-					onClose={ () => {
-						setEditingTemplateId( null );
-						setIsManagingTemplates( false );
-					} }
-					onOpenTemplate={ setEditingTemplateId }
-				/>
-			</Suspense>
-		) : null;
-	const templatesManager =
-		templatesEnabled && isManagingTemplates ? (
-			<TemplatesManagerModal
-				kind={ TEMPLATE_KIND_ROW }
+	const templateEditor = editingTemplateId ? (
+		<Suspense fallback={ null }>
+			<TemplateEditorModal
+				key={ editingTemplateId }
 				collectionId={ collectionId }
 				fields={ fields ?? [] }
-				onEdit={ setEditingTemplateId }
-				onCreate={ createRowTemplate }
-				onClose={ () => setIsManagingTemplates( false ) }
-			>
-				{ templateEditor }
-			</TemplatesManagerModal>
-		) : null;
+				kind={ TEMPLATE_KIND_ROW }
+				templateId={ editingTemplateId }
+				onBack={
+					isManagingTemplates
+						? () => setEditingTemplateId( null )
+						: undefined
+				}
+				onClose={ () => {
+					setEditingTemplateId( null );
+					setIsManagingTemplates( false );
+				} }
+				onOpenTemplate={ setEditingTemplateId }
+			/>
+		</Suspense>
+	) : null;
+	const templatesManager = isManagingTemplates ? (
+		<TemplatesManagerModal
+			kind={ TEMPLATE_KIND_ROW }
+			collectionId={ collectionId }
+			fields={ fields ?? [] }
+			onEdit={ setEditingTemplateId }
+			onCreate={ createRowTemplate }
+			onClose={ () => setIsManagingTemplates( false ) }
+		>
+			{ templateEditor }
+		</TemplatesManagerModal>
+	) : null;
 
 	if ( presentation === 'grid-card' ) {
 		return (
