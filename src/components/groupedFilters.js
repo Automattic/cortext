@@ -1,7 +1,11 @@
 import { getDate } from '@wordpress/date';
 import { filterSortAndPaginate } from '@wordpress/dataviews/wp';
 
+import { dateRangeStart, parseDateRange } from '../utils/dateRange';
+
 const MANUAL_SORT_ID = 'manual';
+const DATE_FIELD_TYPES = new Set( [ 'date', 'datetime' ] );
+const OVERLAP_OPERATORS = new Set( [ 'between', 'on', 'notOn' ] );
 
 function isGroupFilter( filter ) {
 	return Boolean( filter?.relation || filter?.filters );
@@ -31,9 +35,65 @@ function isEmptyValue( value ) {
 	);
 }
 
+// `getDate` reads an empty value as now, so an empty date would match
+// "after" any past day.
 function dateOrNull( value ) {
+	if ( isEmptyValue( value ) ) {
+		return null;
+	}
 	const date = getDate( value );
 	return Number.isNaN( date.getTime() ) ? null : date;
+}
+
+// Date and datetime values can be a `start/end` range, which DataViews'
+// own operators can't read, so every date filter is matched here.
+// `between`, `on` and `notOn` look for any overlap with the requested days,
+// like the server does; the other operators compare the start.
+function isDateFilter( filter, fieldMap ) {
+	return (
+		! isGroupFilter( filter ) &&
+		DATE_FIELD_TYPES.has( fieldMap.get( filter?.field )?.type )
+	);
+}
+
+const DAY_PREFIX_PATTERN = /^\d{4}-\d{2}-\d{2}/;
+
+// The first and last moment of a filter value's day, on the site's clock.
+function dayBounds( value ) {
+	const day = DAY_PREFIX_PATTERN.exec( String( value ) )?.[ 0 ];
+	if ( ! day ) {
+		const date = dateOrNull( value );
+		return [ date, date ];
+	}
+	return [
+		dateOrNull( `${ day }T00:00:00` ),
+		dateOrNull( `${ day }T23:59:59` ),
+	];
+}
+
+function matchesDateOverlap( fieldValue, operator, filterValue ) {
+	const bounds =
+		operator === 'between' ? filterValue : [ filterValue, filterValue ];
+	if (
+		! Array.isArray( bounds ) ||
+		bounds.length !== 2 ||
+		bounds.some( ( bound ) => bound === undefined || bound === '' )
+	) {
+		return true;
+	}
+	const range = parseDateRange( fieldValue );
+	const start = range && dateOrNull( range.start );
+	const end = range && dateOrNull( range.end ?? range.start );
+	const [ firstDay, lastDay ] = bounds.map( dayBounds );
+	const [ low, high ] =
+		firstDay[ 0 ] <= lastDay[ 0 ]
+			? [ firstDay[ 0 ], lastDay[ 1 ] ]
+			: [ lastDay[ 0 ], firstDay[ 1 ] ];
+	if ( ! start || ! end || ! low || ! high ) {
+		return operator === 'notOn';
+	}
+	const overlaps = start <= high && end >= low;
+	return operator === 'notOn' ? ! overlaps : overlaps;
 }
 
 function relativeDate( value, unit ) {
@@ -67,9 +127,22 @@ function matchesLeaf( item, filter, fieldMap ) {
 		return true;
 	}
 
-	const fieldValue = field.getValue( { item } );
+	let fieldValue = field.getValue( { item } );
 	const filterValue = filter.value;
 	const filterValues = Array.isArray( filterValue ) ? filterValue : [];
+
+	if ( isDateFilter( filter, fieldMap ) ) {
+		if ( OVERLAP_OPERATORS.has( filter.operator ) ) {
+			return filterValue === undefined
+				? true
+				: matchesDateOverlap(
+						fieldValue,
+						filter.operator,
+						filterValue
+				  );
+		}
+		fieldValue = dateRangeStart( fieldValue );
+	}
 
 	switch ( filter.operator ) {
 		case 'isAny':
@@ -281,18 +354,30 @@ export function filterSortAndPaginateWithGroups( data, view, fields ) {
 			? { ...( view ?? {} ), sort: null }
 			: view;
 
-	if ( ! hasGroupFilters( view?.filters ) ) {
+	const fieldMap = new Map( fields.map( ( field ) => [ field.id, field ] ) );
+	const filters = Array.isArray( view?.filters ) ? view.filters : [];
+	// Group filters take every filter; otherwise only date filters are
+	// matched here and the rest stay with DataViews.
+	const ownFilters = hasGroupFilters( filters )
+		? filters
+		: filters.filter( ( filter ) => isDateFilter( filter, fieldMap ) );
+
+	if ( ownFilters.length === 0 ) {
 		return filterSortAndPaginate( data, queryView, fields );
 	}
 
-	const fieldMap = new Map( fields.map( ( field ) => [ field.id, field ] ) );
 	const filteredData = ( Array.isArray( data ) ? data : [] ).filter(
-		( item ) => matchesFilters( item, view?.filters, fieldMap )
+		( item ) => matchesFilters( item, ownFilters, fieldMap )
 	);
 
 	return filterSortAndPaginate(
 		filteredData,
-		{ ...( queryView ?? {} ), filters: [] },
+		{
+			...( queryView ?? {} ),
+			filters: filters.filter(
+				( filter ) => ! ownFilters.includes( filter )
+			),
+		},
 		fields
 	);
 }

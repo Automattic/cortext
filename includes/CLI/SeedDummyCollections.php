@@ -6005,33 +6005,40 @@ final class SeedDummyCollections {
 	}
 
 	/**
-	 * Adds a formula property to the sample Books that labels each book a
-	 * long or short read from its page count.
+	 * Adds formula properties to the samples: Books label each book a long or
+	 * short read from its page count, and Meetings show how long each one
+	 * runs from the start and end of its date.
 	 *
 	 * @param array<string,int> $collection_ids Collection IDs keyed by slug.
 	 */
 	private function seed_formula_examples( array $collection_ids ): void {
-		$books_id = (int) ( $collection_ids['books'] ?? 0 );
-		if ( $books_id < 1 ) {
-			return;
-		}
+		$formulas = array(
+			array( 'books', 'Reading time', 'if(prop("Pages") > 350, "Long read", "Short read")' ),
+			array( 'meetings', 'Length (minutes)', 'dateBetween(dateEnd(prop("Date")), dateStart(prop("Date")), "minutes")' ),
+		);
 
-		$field_id = $this->ensure_field_post( $books_id, 'Reading time' );
-		if ( metadata_exists( 'post', $field_id, 'expression' ) ) {
-			return;
-		}
+		foreach ( $formulas as list( $slug, $title, $expression ) ) {
+			$collection_id = (int) ( $collection_ids[ $slug ] ?? 0 );
+			if ( $collection_id < 1 ) {
+				continue;
+			}
 
-		$expression = 'if(prop("Pages") > 350, "Long read", "Short read")';
-		update_post_meta( $field_id, 'type', 'formula' );
-		try {
-			$compiled = ( new FormulaCompiler() )->compile( $expression, $books_id, $field_id );
-		} catch ( FormulaError $error ) {
-			$this->warning( "Could not seed the 'Reading time' formula: " . $error->getMessage() );
-			return;
+			$field_id = $this->ensure_field_post( $collection_id, $title );
+			if ( metadata_exists( 'post', $field_id, 'expression' ) ) {
+				continue;
+			}
+
+			update_post_meta( $field_id, 'type', 'formula' );
+			try {
+				$compiled = ( new FormulaCompiler() )->compile( $expression, $collection_id, $field_id );
+			} catch ( FormulaError $error ) {
+				$this->warning( "Could not seed the '{$title}' formula: " . $error->getMessage() );
+				continue;
+			}
+			FormulaCompiler::persist( $field_id, $expression, $compiled );
+			FormulaMaterializer::recompute_collection( $collection_id );
+			$this->log( "Seeded formula '{$title}' (ID {$field_id})." );
 		}
-		FormulaCompiler::persist( $field_id, $expression, $compiled );
-		FormulaMaterializer::recompute_collection( $books_id );
-		$this->log( "Seeded formula 'Reading time' (ID {$field_id})." );
 	}
 
 	/**
@@ -7341,6 +7348,7 @@ final class SeedDummyCollections {
 			),
 			'meetings'        => array(
 				'Date',
+				'Length (minutes)',
 				'Type',
 				'Attendees',
 			),
