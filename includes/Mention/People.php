@@ -99,6 +99,19 @@ final class People {
 	}
 
 	/**
+	 * Whether someone can be on a document: a workspace member who can open
+	 * it. While a document is being created there is nothing to open yet,
+	 * so membership is enough.
+	 *
+	 * @param WP_User $user        User.
+	 * @param int     $document_id Document, or 0 while it's being created.
+	 */
+	public static function can_open( WP_User $user, int $document_id ): bool {
+		return user_can( $user, self::MEMBER_CAPABILITY )
+			&& ( $document_id < 1 || user_can( $user, 'read_post', $document_id ) );
+	}
+
+	/**
 	 * The fields a mention shows.
 	 *
 	 * @param WP_User $user User to show.

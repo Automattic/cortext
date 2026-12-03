@@ -20,7 +20,7 @@ Each **document in a collection** has its own values for its trait's properties.
 
 **Files & media** properties hold attachments from the media library. Each document can have several files, shown as thumbnails for images and PDFs with a preview, and as file names for everything else. Drag them to change the order.
 
-**Person** properties hold people from your workspace, shown with their avatars. Search by name to add someone; only people who can open the document show up. A Person property takes several people unless you limit it to one in its settings. Filter by who is on a document, or sort by name.
+**Person** properties hold people from your workspace, shown with their avatars. Search by name to add someone; only people who can open the document show up. Someone without an account on the site can go in too: type their name and pick "Add". They show with their initials. People imported with an email become that person once they have an account here. A Person property takes several people unless you limit it to one in its settings. Filter by who is on a document, or sort by name.
 
 **Rollups** summarize what a relation points to. A Rollup property can pull a value from the related documents, such as counting them or adding up one of their number properties.
 
