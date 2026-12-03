@@ -144,6 +144,71 @@ final class Test_Field_Value_Read_Query extends BaseTestCase {
 		);
 	}
 
+	public function test_group_orders_before_the_sort(): void {
+		$plan = $this->plan(
+			array(
+				'field'     => 'field-103',
+				'direction' => 'desc',
+			),
+			array(
+				'field'     => 'field-102',
+				'direction' => 'asc',
+			)
+		);
+
+		$this->assertIsArray( $plan );
+		$this->assertStringContainsString( 'AS fv_group_2', implode( ' ', $plan['joins'] ) );
+		$this->assertStringStartsWith(
+			"CASE WHEN fv_group_2.row_id IS NULL OR fv_group_2.value_text = '' THEN 1 ELSE 0 END ASC, fv_group_2.value_text ASC, ",
+			$plan['orderby']
+		);
+		$this->assertStringEndsWith( 'fv_sort_1.value_date DESC, p.ID ASC', $plan['orderby'] );
+	}
+
+	public function test_group_without_sort_keeps_the_default_order_as_the_tie_break(): void {
+		$plan = $this->plan(
+			null,
+			array(
+				'field'     => 'field-106',
+				'direction' => 'desc',
+			)
+		);
+
+		$this->assertIsArray( $plan );
+		// The plan has no collection term here, so the default order is by ID.
+		$this->assertSame(
+			'CASE WHEN fv_group_1.value_number = 1 THEN 1 ELSE 0 END DESC, p.ID ASC',
+			$plan['orderby']
+		);
+	}
+
+	public function test_groups_the_index_cannot_order_stay_on_postmeta_path(): void {
+		$query  = new FieldValueReadQuery();
+		$schema = $this->field_schema();
+		$sort   = array(
+			'field'     => 'field-101',
+			'direction' => 'asc',
+		);
+
+		foreach ( array( 'field-104', 'field-105' ) as $field ) {
+			$this->assertFalse(
+				$query->supports_query( $schema, array(), $sort, '', false, array( 'field' => $field ) ),
+				"Expected a {$field} group to stay on the postmeta path."
+			);
+		}
+		$this->assertTrue(
+			$query->supports_query( $schema, array(), $sort, '', false, array( 'field' => 'title' ) )
+		);
+	}
+
+	private function plan( ?array $sort, array $group ): ?array {
+		$query  = new FieldValueReadQuery();
+		$method = new \ReflectionMethod( $query, 'build_plan' );
+		$method->setAccessible( true );
+
+		return $method->invoke( $query, 7, 11, $this->field_schema(), array(), $sort, '', false, array( 'publish' ), $group );
+	}
+
 	public function test_rejects_custom_text_sorts_that_need_full_values(): void {
 		$query  = new FieldValueReadQuery();
 		$schema = $this->field_schema();

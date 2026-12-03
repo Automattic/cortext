@@ -1,10 +1,11 @@
 <?php
 /**
- * Sorts a Status by the order of its options.
+ * Sorts a select by the order of its options.
  *
- * A Status sorts by workflow (To-do, then In progress, then Done) rather
- * than alphabetically. `OptionGroups::assign()` keeps the options grouped,
- * so option order is group order first. Plain selects still sort by value.
+ * Selects sort and group in the order people gave their options, not
+ * alphabetically. For a Status that means by workflow (To-do, then In
+ * progress, then Done): `OptionGroups::assign()` keeps its options grouped,
+ * so option order is group order first.
  *
  * @package Cortext
  */
@@ -26,14 +27,16 @@ final class OptionOrder {
 	 * @param int    $prefix_length Compare only this many leading characters, for
 	 *                              columns that store a truncated value. 0
 	 *                              compares the full value.
+	 * @return string|null Null when the field has no options, since there is
+	 *                     no order to follow.
 	 */
-	public static function rank_sql( string $column, int $field_id, int $prefix_length = 0 ): string {
+	public static function rank_sql( string $column, int $field_id, int $prefix_length = 0 ): ?string {
 		global $wpdb;
 
 		$decoded = json_decode( (string) get_post_meta( $field_id, 'options', true ), true );
 		$values  = is_array( $decoded ) ? array_column( $decoded, 'value' ) : array();
 		if ( count( $values ) === 0 ) {
-			return '0';
+			return null;
 		}
 
 		$whens = array();

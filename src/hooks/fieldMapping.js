@@ -251,8 +251,8 @@ function compareEmptyLast( aValue, bValue ) {
 	return null;
 }
 
-// A Status sorts by the order of its options, which keeps its groups
-// together, when DataViews sorts the rows itself.
+// A select sorts by the order of its options, like the server does, when
+// DataViews sorts the rows itself. For a Status that keeps its groups together.
 function sortByOptionOrder( elements ) {
 	const rank = new Map(
 		( elements ?? [] ).map( ( element, index ) => [ element.value, index ] )
@@ -262,8 +262,11 @@ function sortByOptionOrder( elements ) {
 		if ( emptyCompare !== null ) {
 			return emptyCompare;
 		}
+		// Values outside the options tie on rank and fall back to the stored
+		// value, like the server does.
 		const diff =
-			( rank.get( av ) ?? rank.size ) - ( rank.get( bv ) ?? rank.size );
+			( rank.get( av ) ?? rank.size ) - ( rank.get( bv ) ?? rank.size ) ||
+			String( av ).localeCompare( String( bv ) );
 		return direction === 'asc' ? diff : -diff;
 	};
 }
@@ -586,14 +589,12 @@ export function mapField( field ) {
 		case 'url':
 			return { ...base, type: 'url', Edit: 'text' };
 		case 'select':
-			return optionGroups.length > 0
-				? {
-						...base,
-						type: 'text',
-						elements,
-						sort: sortByOptionOrder( elements ),
-				  }
-				: { ...base, type: 'text', elements };
+			return {
+				...base,
+				type: 'text',
+				elements,
+				sort: sortByOptionOrder( elements ),
+			};
 		case 'multiselect':
 			return { ...base, type: 'array', elements };
 		case 'checkbox':
