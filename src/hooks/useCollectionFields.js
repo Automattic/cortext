@@ -11,10 +11,6 @@ import { mapField, systemFields } from './fieldMapping';
 import { normalizeDetailLayout } from './detailLayout';
 import { SYSTEM_FIELD_ICON_IDS } from '../components/fields/systemFieldIconIds';
 
-// The field-list query lives with the other collection queries; mutation
-// hooks still import it from here.
-export { FIELD_LIST_QUERY_BASE, buildFieldListQuery } from '../collections';
-
 // Reads a collection's fields from `meta.cortext_fields`: an array of
 // `crtxt_field` post IDs in display order. Fetch those records, then
 // map each to a DataViews field. Row meta keys are `field-<post_id>`.

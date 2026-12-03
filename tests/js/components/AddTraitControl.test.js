@@ -34,17 +34,27 @@ jest.mock( '@wordpress/components', () => {
 	const { forwardRef } = require( 'react' );
 	return {
 		__esModule: true,
-		Button: forwardRef( ( { children, label, onClick, disabled }, ref ) => (
-			<button
-				ref={ ref }
-				type="button"
-				aria-label={ label }
-				disabled={ disabled }
-				onClick={ onClick }
-			>
-				{ children ?? label }
-			</button>
-		) ),
+		// Like the real one, a button that stays focusable while disabled
+		// only says so and ignores clicks.
+		Button: forwardRef(
+			(
+				{ children, label, onClick, disabled, accessibleWhenDisabled },
+				ref
+			) => (
+				<button
+					ref={ ref }
+					type="button"
+					aria-label={ label }
+					disabled={ disabled && ! accessibleWhenDisabled }
+					aria-disabled={
+						disabled && accessibleWhenDisabled ? true : undefined
+					}
+					onClick={ disabled ? undefined : onClick }
+				>
+					{ children ?? label }
+				</button>
+			)
+		),
 		Popover: ( { children } ) => <div>{ children }</div>,
 		SearchControl: ( { value, onChange, placeholder } ) => (
 			<input
@@ -114,9 +124,12 @@ describe( 'AddTraitControl', () => {
 		expect(
 			screen.getByText( 'Goals' ).closest( 'button' )
 		).toHaveTextContent( 'loading' );
-		expect(
-			screen.getByText( 'Notes' ).closest( 'button' )
-		).toBeDisabled();
+		// The pick keeps its focus, and the other traits can't be picked.
+		const notes = screen.getByText( 'Notes' ).closest( 'button' );
+		expect( notes ).toBeEnabled();
+		expect( notes ).toHaveAttribute( 'aria-disabled', 'true' );
+		fireEvent.click( notes );
+		expect( onAdd ).toHaveBeenCalledTimes( 1 );
 
 		await act( async () => finish() );
 

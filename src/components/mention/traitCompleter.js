@@ -45,9 +45,8 @@ function traitName( result ) {
 // knows how to apply itself, because `getOptionCompletion` runs outside React
 // and can't read the editor this completer is open in.
 function useTraitOptions( search ) {
-	// Any document with at least one trait offers `#`, rows and pages alike:
-	// the properties context names it. A page without traits gets its first
-	// one from "Add trait" by its title.
+	// Any document with at least one trait offers `#`, rows and pages alike.
+	// A page without traits gets its first one from "Add trait" by its title.
 	const rowId = useDocumentPropertiesContext()?.rowId ?? null;
 	const hasTraits = useSelect(
 		( select ) =>

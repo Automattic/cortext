@@ -180,6 +180,7 @@ export default function AddTraitControl( {
 						key={ record.id }
 						className="cortext-add-trait__suggestion"
 						disabled={ addingId !== null }
+						accessibleWhenDisabled
 						aria-busy={ addingId === record.id || undefined }
 						onClick={ () => pick( record ) }
 					>
