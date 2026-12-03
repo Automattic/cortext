@@ -17,9 +17,10 @@ import useCollectionSearch from '../../hooks/useCollectionSearch';
 import { useCreateField } from '../../hooks/useFieldMutations';
 import { systemFields } from '../../hooks/fieldMapping';
 import {
-	FIELD_TYPES,
+	ADD_FIELD_TYPES,
 	FieldTypeIcon,
 	SystemFieldIcon,
+	defaultStatusConfig,
 	fieldTypeLabel,
 } from './fieldTypes';
 import FormulaConfig from './FormulaConfig';
@@ -246,18 +247,19 @@ export default function AddFieldPopover( {
 		// title defaults to the type label ("Text", "Number", …) and
 		// the user can rename later via the column header dropdown.
 		const trimmed = title.trim();
-		const fallback =
-			FIELD_TYPES.find( ( t ) => t.value === chosenType )?.label ||
-			chosenType;
+		const fallback = fieldTypeLabel( chosenType ) || chosenType;
 		try {
-			// Select / multi-select fields are created without
-			// pre-defined options. Options can be edited via wp-admin
-			// today; a future field-edit dialog will bring it inline
-			// (tech-debt.md#td-field-management-panel).
-			const created = await run( {
-				title: trimmed || fallback,
-				type: chosenType,
-			} );
+			// Select / multi-select fields start without options; Status
+			// is a select that starts with its workflow groups.
+			const created = await run(
+				chosenType === 'status'
+					? {
+							title: trimmed || fallback,
+							type: 'select',
+							...defaultStatusConfig(),
+					  }
+					: { title: trimmed || fallback, type: chosenType }
+			);
 			onCreate?.( created );
 		} catch ( apiError ) {
 			setSubmitError(
@@ -268,12 +270,8 @@ export default function AddFieldPopover( {
 	};
 
 	const errorMessage = submitError || error?.message;
-	const configuredType = FIELD_TYPES.find(
-		( fieldType ) => fieldType.value === configType
-	);
-	const fallbackTitle = configuredType
-		? configuredType.label
-		: fieldTypeLabel( 'text' );
+	const fallbackTitle =
+		fieldTypeLabel( configType ) || fieldTypeLabel( 'text' );
 	let nameLabel = __( 'Name', 'cortext' );
 	let namePlaceholder = __( 'Type property name…', 'cortext' );
 	if ( configType === 'relation' ) {
@@ -406,7 +404,7 @@ export default function AddFieldPopover( {
 						{ __( 'Type', 'cortext' ) }
 					</span>
 					<div className="cortext-add-field-popover__type-grid">
-						{ FIELD_TYPES.map( ( option ) => (
+						{ ADD_FIELD_TYPES.map( ( option ) => (
 							<button
 								key={ option.value }
 								type="button"

@@ -11,6 +11,8 @@ namespace Cortext\FieldValues;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Fields\OptionGroups;
+use Cortext\Fields\OptionOrder;
 use Cortext\PostType\Document;
 use Cortext\Relations;
 use Cortext\Rest\RowsSystemFields;
@@ -677,7 +679,10 @@ final class FieldValueReadQuery {
 		} elseif ( 'number' === $type ) {
 			$plan['orderby'] = "CASE WHEN {$alias}.row_id IS NULL OR {$alias}.value_number IS NULL THEN 1 ELSE 0 END ASC, {$alias}.value_number {$direction}, p.ID ASC";
 		} elseif ( 'select' === $type ) {
-			$plan['orderby'] = "CASE WHEN {$alias}.row_id IS NULL OR {$alias}.value_text = '' THEN 1 ELSE 0 END ASC, {$alias}.value_text {$direction}, p.ID ASC";
+			$rank            = OptionGroups::is_status( $field_id )
+				? OptionOrder::rank_sql( "{$alias}.value_text", $field_id, FieldValueIndex::TEXT_INDEX_LENGTH ) . " {$direction}, "
+				: '';
+			$plan['orderby'] = "CASE WHEN {$alias}.row_id IS NULL OR {$alias}.value_text = '' THEN 1 ELSE 0 END ASC, {$rank}{$alias}.value_text {$direction}, p.ID ASC";
 		} else {
 			$plan['orderby'] = "CASE WHEN {$alias}.row_id IS NULL OR {$alias}.value_date IS NULL THEN 1 ELSE 0 END ASC, {$alias}.value_date {$direction}, p.ID ASC";
 		}

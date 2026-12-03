@@ -40,7 +40,7 @@ final class FieldValueIndex {
 	private const INSTALL_ATTEMPT_OPTION = 'cortext_field_values_install_attempted_version';
 	private const AUTO_REBUILD_HOOK      = 'cortext_field_values_auto_rebuild';
 	private const AUTO_REBUILD_LOCK      = 'cortext_field_values_auto_rebuild_lock';
-	private const TEXT_INDEX_LENGTH      = 191;
+	public const TEXT_INDEX_LENGTH       = 191;
 	private const PAGE_SIZE              = 500;
 
 	private static int $sync_suspensions             = 0;

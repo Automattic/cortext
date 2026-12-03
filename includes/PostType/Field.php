@@ -15,6 +15,7 @@ use Cortext\Documents;
 use Cortext\Fields\FieldDefaults;
 use Cortext\Fields\FieldOptions;
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
 use Cortext\MetaJson;
 use WP_Error;
@@ -47,6 +48,7 @@ final class Field {
 		'expression',
 		'related_collection_id',
 		'relation_multiple',
+		OptionGroups::META_KEY,
 		'relation_reverse_field_id',
 		'rollup_aggregator',
 		'rollup_target_type',
@@ -735,6 +737,17 @@ final class Field {
 		register_post_meta(
 			self::POST_TYPE,
 			'relation_multiple',
+			array(
+				'type'          => 'boolean',
+				'single'        => true,
+				'show_in_rest'  => true,
+				'auth_callback' => '__return_false',
+			)
+		);
+
+		register_post_meta(
+			self::POST_TYPE,
+			OptionGroups::META_KEY,
 			array(
 				'type'          => 'boolean',
 				'single'        => true,

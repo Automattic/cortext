@@ -16,6 +16,7 @@ use Cortext\Fields\FieldDefaults;
 use Cortext\Fields\FieldOptions;
 use Cortext\Fields\FieldTypeConverter;
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
@@ -150,8 +151,13 @@ final class FieldsController {
 									'value' => array( 'type' => 'string' ),
 									'label' => array( 'type' => 'string' ),
 									'color' => array( 'type' => 'string' ),
+									'group' => array( 'type' => 'string' ),
 								),
 							),
+						),
+						'status_groups'            => array(
+							'type'     => 'boolean',
+							'required' => false,
 						),
 						'related_collection_id'    => array(
 							'type'     => 'integer',
@@ -294,6 +300,7 @@ final class FieldsController {
 									'value' => array( 'type' => 'string' ),
 									'label' => array( 'type' => 'string' ),
 									'color' => array( 'type' => 'string' ),
+									'group' => array( 'type' => 'string' ),
 								),
 							),
 						),
@@ -506,9 +513,18 @@ final class FieldsController {
 			return $this->create_formula( $request, $collection_id, $title );
 		}
 
-		$meta = array( 'type' => $type );
+		$meta      = array( 'type' => $type );
+		$is_status = 'select' === $type && true === $request->get_param( 'status_groups' );
+		if ( $is_status ) {
+			$meta[ OptionGroups::META_KEY ] = '1';
+		}
 		if ( $this->type_supports_options( $type ) && is_array( $options ) ) {
-			$meta['options'] = MetaJson::encode( FieldOptions::normalize( $options ) );
+			$options = OptionGroups::assign( FieldOptions::normalize( $options ), $is_status );
+
+			$meta['options'] = MetaJson::encode( $options );
+			if ( $is_status && count( $options ) > 0 ) {
+				$meta[ FieldDefaults::META_KEY ] = OptionGroups::default_meta( $options );
+			}
 		}
 		if ( UniqueIdField::TYPE === $type ) {
 			$meta[ UniqueIdField::PREFIX_META ] = UniqueIdField::sanitize_prefix( $request->get_param( 'id_prefix' ) );
@@ -639,6 +655,7 @@ final class FieldsController {
 				'description',
 				FieldDefaults::META_KEY,
 				'options',
+				OptionGroups::META_KEY,
 				'number_format',
 				'date_format',
 				'expression',
@@ -756,7 +773,10 @@ final class FieldsController {
 		if ( ! is_array( $options ) ) {
 			$options = array();
 		}
-		$normalized = FieldOptions::normalize( $options );
+		$normalized = OptionGroups::assign(
+			FieldOptions::normalize( $options ),
+			OptionGroups::is_status( $field_id )
+		);
 
 		$migrations = $request->get_param( 'migrations' );
 		$migrated   = array();
@@ -819,8 +839,9 @@ final class FieldsController {
 
 	/**
 	 * Changes a field's type without touching row meta. Text-like values can
-	 * add options when moving to select or multiselect, and date fields keep
-	 * their old display format when moving to text.
+	 * add options when moving to select or multiselect, date fields keep
+	 * their old display format when moving to text, and a Status stops being
+	 * one since no other type takes its groups.
 	 *
 	 * @param WP_REST_Request $request Request carrying `field_id` and target `type`.
 	 */
@@ -879,6 +900,11 @@ final class FieldsController {
 				'prior_date_format',
 				'' !== $prior_format ? $prior_format : $source_type
 			);
+		}
+
+		if ( OptionGroups::is_status( $field_id ) ) {
+			delete_post_meta( $field_id, OptionGroups::META_KEY );
+			update_post_meta( $field_id, 'options', wp_slash( MetaJson::encode( OptionGroups::assign( $this->existing_options( $field_id ), false ) ) ) );
 		}
 
 		delete_post_meta( $field_id, FieldDefaults::META_KEY );

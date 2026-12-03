@@ -120,6 +120,43 @@ describe( 'mapField', () => {
 		).toBe( '1234.5' );
 	} );
 
+	it( 'gives a Status select the three fixed groups', () => {
+		const status = mapField(
+			baseField( {
+				type: 'select',
+				status_groups: true,
+				options: '[{"value":"a","label":"A","group":"done"}]',
+			} )
+		);
+		const plain = mapField( baseField( { type: 'select' } ) );
+
+		expect( status.cortextIconType ).toBe( 'status' );
+		expect( status.cortextOptionGroups.map( ( g ) => g.id ) ).toEqual( [
+			'todo',
+			'in_progress',
+			'done',
+		] );
+		expect( status.cortextElements ).toEqual( [
+			{ value: 'a', label: 'A', group: 'done' },
+		] );
+		expect( plain.cortextIconType ).toBe( 'select' );
+		expect( plain.cortextOptionGroups ).toEqual( [] );
+	} );
+
+	it( 'sorts a Status by option order and a plain select by DataViews default', () => {
+		const options =
+			'[{"value":"b","label":"B","group":"todo"},{"value":"a","label":"A","group":"done"}]';
+		const status = mapField(
+			baseField( { type: 'select', status_groups: true, options } )
+		);
+		const plain = mapField( baseField( { type: 'select', options } ) );
+
+		expect( status.sort( 'b', 'a', 'asc' ) ).toBeLessThan( 0 );
+		expect( status.sort( 'b', 'a', 'desc' ) ).toBeGreaterThan( 0 );
+		expect( status.sort( '', 'a', 'asc' ) ).toBeGreaterThan( 0 );
+		expect( plain.sort ).toBeUndefined();
+	} );
+
 	it( 'carries server query capabilities from the REST field record', () => {
 		const mapped = mapField( {
 			...baseField( { type: 'select' } ),

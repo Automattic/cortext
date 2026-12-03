@@ -836,6 +836,70 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		);
 	}
 
+	public function test_importing_again_puts_new_status_options_in_their_group(): void {
+		$this->query_pages = 1;
+		$status            = array(
+			'options' => array(
+				array(
+					'id'    => 'o-new',
+					'name'  => 'Not started',
+					'color' => 'default',
+				),
+				array(
+					'id'    => 'o-done',
+					'name'  => 'Done',
+					'color' => 'green',
+				),
+			),
+			'groups'  => array(
+				array(
+					'id'         => 'g-todo',
+					'name'       => 'To-do',
+					'option_ids' => array( 'o-new' ),
+				),
+				array(
+					'id'         => 'g-doing',
+					'name'       => 'In progress',
+					'option_ids' => array(),
+				),
+				array(
+					'id'         => 'g-done',
+					'name'       => 'Complete',
+					'option_ids' => array( 'o-done' ),
+				),
+			),
+		);
+		$this->schema      = array(
+			'Phase' => array(
+				'id'     => 'phs',
+				'type'   => 'status',
+				'status' => $status,
+			),
+		);
+		$first             = $this->import_all();
+		$phase             = $this->field_for( $first['document_id'], 'phs' );
+
+		$status['options'][]                 = array(
+			'id'    => 'o-cancelled',
+			'name'  => 'Cancelled',
+			'color' => 'red',
+		);
+		$status['groups'][2]['option_ids'][] = 'o-cancelled';
+		$this->schema['Phase']['status']     = $status;
+		$this->import_all();
+
+		$options = json_decode( (string) get_post_meta( $phase, 'options', true ), true );
+		$this->assertSame(
+			array(
+				'Not started' => 'todo',
+				'Done'        => 'done',
+				'Cancelled'   => 'done',
+			),
+			array_column( $options, 'group', 'value' )
+		);
+		$this->assertSame( array( 'Not started', 'Done', 'Cancelled' ), array_column( $options, 'value' ) );
+	}
+
 	public function test_notion_values_follow_notion_and_what_cortext_added_stays(): void {
 		$this->query_pages = 1;
 		$this->schema      = array(
@@ -1892,6 +1956,62 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			'archived' => array( 'crtxt_archived', 'Tasks was archived, so the import stopped.' ),
 			'trashed'  => array( 'trash', 'Tasks was moved to Trash, so the import stopped.' ),
 		);
+	}
+
+	public function test_start_imports_status_groups(): void {
+		$this->schema = array(
+			'Stage' => array(
+				'id'     => 'stage',
+				'type'   => 'status',
+				'status' => array(
+					'options' => array(
+						array(
+							'id'    => 'opt-done',
+							'name'  => 'Done',
+							'color' => 'green',
+						),
+						array(
+							'id'    => 'opt-new',
+							'name'  => 'Not started',
+							'color' => 'default',
+						),
+						array(
+							'id'   => 'opt-orphan',
+							'name' => 'Orphan',
+						),
+					),
+					'groups'  => array(
+						array(
+							'id'         => 'grp-todo',
+							'name'       => 'To-do',
+							'color'      => 'gray',
+							'option_ids' => array( 'opt-new' ),
+						),
+						array(
+							'id'         => 'grp-doing',
+							'name'       => 'In progress',
+							'color'      => 'blue',
+							'option_ids' => array(),
+						),
+						array(
+							'id'         => 'grp-done',
+							'name'       => 'Complete',
+							'color'      => 'green',
+							'option_ids' => array( 'opt-done' ),
+						),
+					),
+				),
+			),
+		);
+		$started      = $this->start_import();
+		$field_id     = (int) ( Document::collection_field_ids( $started['document_id'] )[0] ?? 0 );
+
+		$this->assertSame( 'select', get_post_meta( $field_id, 'type', true ) );
+		$this->assertSame( '1', get_post_meta( $field_id, 'status_groups', true ) );
+		$options = json_decode( (string) get_post_meta( $field_id, 'options', true ), true );
+		$this->assertSame( array( 'Not started', 'Orphan', 'Done' ), array_column( $options, 'value' ) );
+		$this->assertSame( array( 'todo', 'todo', 'done' ), array_column( $options, 'group' ) );
+		$this->assertSame( '{"mode":"value","value":"Not started"}', get_post_meta( $field_id, 'default_value', true ) );
 	}
 
 	/**

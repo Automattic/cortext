@@ -446,7 +446,9 @@ function FieldActions( {
 				triggerContent={
 					<span className="cortext-column-header-content">
 						<FieldTypeIcon
-							type={ fieldType }
+							type={
+								effectiveField?.cortextIconType ?? fieldType
+							}
 							className="cortext-column-header-type-icon"
 						/>
 						<span className="cortext-column-header-label">

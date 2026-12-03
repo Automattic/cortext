@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\Fields\OptionOrder;
 use Cortext\PostType\Document;
 use Cortext\PostType\Field;
 use Cortext\Rest\RowsFilterQuery;
@@ -418,6 +419,88 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 			$clauses,
 			$query->apply_search_order_clauses( $clauses, null, '   ' )
 		);
+	}
+
+	public function test_status_sort_follows_option_order(): void {
+		global $wpdb;
+		$collection_id = $this->create_collection_with_slug( 'Option order', 'rows-option-order' );
+		$field_id      = $this->create_select_with_options( $collection_id );
+		update_post_meta( $field_id, 'status_groups', '1' );
+
+		$this->assertStringContainsString(
+			"CASE WHEN cortext_sort_meta.meta_value = 'zeta' THEN 0 WHEN cortext_sort_meta.meta_value = 'alpha' THEN 1 ELSE 2 END DESC, cortext_sort_meta.meta_value DESC, {$wpdb->posts}.ID ASC",
+			$this->sort_desc_orderby( $collection_id, $field_id )
+		);
+	}
+
+	public function test_status_rank_cuts_long_values_by_characters_like_the_index(): void {
+		$collection_id = $this->create_collection_with_slug( 'Long values', 'rows-long-values' );
+		$field_id      = $this->create_collection_field( $collection_id, 'Stage', 'select' );
+		$long          = str_repeat( 'é', 150 );
+		update_post_meta(
+			$field_id,
+			'options',
+			wp_slash(
+				(string) wp_json_encode(
+					array(
+						array(
+							'value' => $long,
+							'label' => 'Long',
+						),
+					),
+					JSON_UNESCAPED_UNICODE
+				)
+			)
+		);
+
+		$this->assertStringContainsString( "'" . str_repeat( 'é', 100 ) . "'", OptionOrder::rank_sql( 'v', $field_id, 100 ) );
+	}
+
+	public function test_plain_select_sort_stays_alphabetical(): void {
+		global $wpdb;
+		$collection_id = $this->create_collection_with_slug( 'Plain order', 'rows-plain-order' );
+		$field_id      = $this->create_select_with_options( $collection_id );
+
+		$orderby = $this->sort_desc_orderby( $collection_id, $field_id );
+
+		$this->assertStringNotContainsString( 'THEN 0 WHEN', $orderby );
+		$this->assertStringEndsWith( "cortext_sort_meta.meta_value DESC, {$wpdb->posts}.ID ASC", $orderby );
+	}
+
+	private function create_select_with_options( int $collection_id ): int {
+		$field_id = $this->create_collection_field( $collection_id, 'Stage', 'select' );
+		update_post_meta(
+			$field_id,
+			'options',
+			(string) wp_json_encode(
+				array(
+					array(
+						'value' => 'zeta',
+						'label' => 'Zeta',
+					),
+					array(
+						'value' => 'alpha',
+						'label' => 'Alpha',
+					),
+				)
+			)
+		);
+		return $field_id;
+	}
+
+	private function sort_desc_orderby( int $collection_id, int $field_id ): string {
+		$query = new RowsFilterQuery();
+		return $query->apply_sort_clauses(
+			array(
+				'join'    => '',
+				'orderby' => '',
+			),
+			array(
+				'field'     => "field-{$field_id}",
+				'direction' => 'desc',
+			),
+			$query->field_schema_for( $collection_id )
+		)['orderby'];
 	}
 
 	public function test_search_order_is_a_no_op_when_explicit_sort_is_present(): void {

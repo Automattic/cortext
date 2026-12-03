@@ -2793,6 +2793,178 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertArrayNotHasKey( 'color', $stored[0] );
 	}
 
+	public function test_create_status_files_options_into_groups_and_defaults_to_the_first(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-create' );
+		$field_id      = (int) $this->create_status_field( $collection_id )->get_data()['id'];
+
+		$this->assertSame( '1', get_post_meta( $field_id, 'status_groups', true ) );
+		$this->assertSame(
+			array(
+				array(
+					'value' => 'not-started',
+					'label' => 'Not started',
+					'group' => 'todo',
+				),
+				array(
+					'value' => 'idea',
+					'label' => 'Idea',
+					'group' => 'todo',
+				),
+				array(
+					'value' => 'in-progress',
+					'label' => 'In progress',
+					'group' => 'in_progress',
+				),
+				array(
+					'value' => 'shipped',
+					'label' => 'Shipped',
+					'group' => 'done',
+				),
+			),
+			json_decode( get_post_meta( $field_id, 'options', true ), true )
+		);
+		$this->assertSame(
+			'{"mode":"value","value":"not-started"}',
+			get_post_meta( $field_id, 'default_value', true )
+		);
+	}
+
+	public function test_create_status_without_options_is_still_a_status(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-empty' );
+		$field_id      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'         => 'Stage',
+				'type'          => 'select',
+				'status_groups' => true,
+			)
+		)->get_data()['id'];
+
+		$this->assertSame( '1', get_post_meta( $field_id, 'status_groups', true ) );
+		$this->assertSame( '', get_post_meta( $field_id, 'default_value', true ) );
+	}
+
+	public function test_create_ignores_status_groups_on_a_multiselect(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tags', 'status-multi' );
+		$field_id      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'         => 'Tags',
+				'type'          => 'multiselect',
+				'status_groups' => true,
+				'options'       => array(
+					array(
+						'value' => 'a',
+						'label' => 'A',
+						'group' => 'done',
+					),
+				),
+			)
+		)->get_data()['id'];
+
+		$this->assertSame( '', get_post_meta( $field_id, 'status_groups', true ) );
+		$this->assertSame(
+			array(
+				array(
+					'value' => 'a',
+					'label' => 'A',
+				),
+			),
+			json_decode( get_post_meta( $field_id, 'options', true ), true )
+		);
+	}
+
+	public function test_update_options_orders_status_options_by_group(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-order' );
+		$field_id      = (int) $this->create_status_field( $collection_id )->get_data()['id'];
+
+		$response = $this->update_options(
+			$field_id,
+			array(
+				'options' => array(
+					array(
+						'value' => 'duplicate',
+						'label' => 'Duplicate',
+						'group' => 'done',
+					),
+					array(
+						'value' => 'blocked',
+						'label' => 'Blocked',
+						'group' => 'in_progress',
+					),
+					array(
+						'value' => 'new',
+						'label' => 'New',
+					),
+					array(
+						'value' => 'not-started',
+						'label' => 'Not started',
+						'group' => 'nope',
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$stored = json_decode( get_post_meta( $field_id, 'options', true ), true );
+		$this->assertSame( array( 'new', 'not-started', 'blocked', 'duplicate' ), array_column( $stored, 'value' ) );
+		$this->assertSame( array( 'todo', 'todo', 'in_progress', 'done' ), array_column( $stored, 'group' ) );
+	}
+
+	public function test_update_options_drops_groups_on_a_plain_select(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-plain' );
+		$field_id      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title' => 'Stage',
+				'type'  => 'select',
+			)
+		)->get_data()['id'];
+
+		$this->update_options(
+			$field_id,
+			array(
+				'options' => array(
+					array(
+						'value' => 'a',
+						'label' => 'A',
+						'group' => 'done',
+					),
+				),
+			)
+		);
+
+		$this->assertArrayNotHasKey( 'group', json_decode( get_post_meta( $field_id, 'options', true ), true )[0] );
+	}
+
+	public function test_convert_turns_a_status_into_a_plain_type(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-convert' );
+		$field_id      = (int) $this->create_status_field( $collection_id )->get_data()['id'];
+
+		$this->assertSame( 200, $this->convert_field( $field_id, 'multiselect' )->get_status() );
+
+		$this->assertSame( '', get_post_meta( $field_id, 'status_groups', true ) );
+		foreach ( json_decode( get_post_meta( $field_id, 'options', true ), true ) as $option ) {
+			$this->assertArrayNotHasKey( 'group', $option );
+		}
+	}
+
+	public function test_duplicate_keeps_a_status_a_status(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-dup' );
+		$field_id      = (int) $this->create_status_field( $collection_id )->get_data()['id'];
+
+		$copy_id = (int) $this->duplicate_field( $collection_id, $field_id )->get_data()['id'];
+
+		$this->assertSame( '1', get_post_meta( $copy_id, 'status_groups', true ) );
+	}
+
 	public function test_update_options_rejects_non_select_field(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$collection_id = $this->create_collection_with_slug( 'Wrong', 'wrong-t' );
@@ -3590,6 +3762,39 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		}
 
 		return array( $collection_id, $field_id, $row_ids );
+	}
+
+	private function create_status_field( int $collection_id ) {
+		return $this->create_field(
+			$collection_id,
+			array(
+				'title'         => 'Status',
+				'type'          => 'select',
+				'status_groups' => true,
+				'options'       => array(
+					array(
+						'value' => 'shipped',
+						'label' => 'Shipped',
+						'group' => 'done',
+					),
+					array(
+						'value' => 'not-started',
+						'label' => 'Not started',
+						'group' => 'todo',
+					),
+					array(
+						'value' => 'in-progress',
+						'label' => 'In progress',
+						'group' => 'in_progress',
+					),
+					array(
+						'value' => 'idea',
+						'label' => 'Idea',
+						'group' => 'made-up',
+					),
+				),
+			)
+		);
 	}
 
 	private function update_options( int $field_id, array $body ) {

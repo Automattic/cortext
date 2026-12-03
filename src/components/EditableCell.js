@@ -436,6 +436,7 @@ export function formatDisplay( value, type, options = {} ) {
 			<Chip
 				label={ element?.label ?? String( single ) }
 				color={ element?.color }
+				group={ element?.group }
 			/>
 		);
 	}
@@ -792,6 +793,7 @@ export function SelectEditor( {
 		<Chip
 			label={ currentChip?.label ?? labelFor( value ) }
 			color={ currentChip?.color }
+			group={ currentChip?.group }
 		/>
 	) : (
 		<span className="cortext-select-edit__placeholder">

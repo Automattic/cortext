@@ -6,6 +6,7 @@ import {
 	calendar,
 	check,
 	code,
+	drafts,
 	formatListBullets,
 	globe,
 	key,
@@ -21,6 +22,7 @@ import {
 import './fieldTypes.scss';
 
 import { hasSystemFieldIcon } from './systemFieldIconIds';
+import { STATUS_GROUPS } from '../../hooks/statusGroups';
 
 // Inline SVG for the "number" type. `@wordpress/icons` doesn't ship a
 // numeric glyph that reads as "single number" (formatListNumbered looks
@@ -93,8 +95,45 @@ export const FIELD_TYPES = [
 	{ value: 'unique_id', label: __( 'ID', 'cortext' ), icon: key },
 ];
 
+// A select whose options sit in the three fixed workflow groups. Not a
+// stored type: the field saves as `select` with `status_groups`, so it only
+// shows up in the add menu and as the icon of such a select.
+export const STATUS_FIELD_TYPE = {
+	value: 'status',
+	label: __( 'Status', 'cortext' ),
+	icon: drafts,
+};
+
+// The add-property menu: every stored type, with Status after Select.
+export const ADD_FIELD_TYPES = FIELD_TYPES.flatMap( ( fieldType ) =>
+	fieldType.value === 'select'
+		? [ fieldType, STATUS_FIELD_TYPE ]
+		: [ fieldType ]
+);
+
 export function fieldTypeDefinition( type ) {
-	return FIELD_TYPES.find( ( fieldType ) => fieldType.value === type );
+	return ADD_FIELD_TYPES.find( ( fieldType ) => fieldType.value === type );
+}
+
+// Starting options for a new Status property, one per group. The first option
+// is also its default value.
+export function defaultStatusConfig() {
+	const options = {
+		todo: { value: 'not-started', label: __( 'Not started', 'cortext' ) },
+		in_progress: {
+			value: 'in-progress',
+			label: __( 'In progress', 'cortext' ),
+		},
+		done: { value: 'done', label: __( 'Done', 'cortext' ) },
+	};
+	return {
+		status_groups: true,
+		options: STATUS_GROUPS.map( ( group ) => ( {
+			...options[ group.id ],
+			color: group.color,
+			group: group.id,
+		} ) ),
+	};
 }
 
 export function fieldTypeLabel( type ) {

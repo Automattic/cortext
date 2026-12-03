@@ -763,6 +763,18 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$this->assertStringContainsString( 'pending', (string) get_post_meta( $cloned_field_id, 'default_value', true ) );
 	}
 
+	public function test_duplicate_collection_keeps_a_status_a_status(): void {
+		$collection_id = $this->create_collection_with_fields( array( array( 'Stage', 'select' ) ) );
+		$field_id      = Document::collection_field_ids( $collection_id )[0];
+		update_post_meta( $field_id, 'status_groups', '1' );
+
+		$result = $this->duplicator->duplicate( get_post( $collection_id ) );
+
+		$this->assertIsArray( $result );
+		$cloned_field_id = (int) $this->stored_collection_field_ids( (int) $result['document']->ID )[0];
+		$this->assertSame( '1', get_post_meta( $cloned_field_id, 'status_groups', true ) );
+	}
+
 	public function test_duplicate_collection_keeps_what_it_is_a_kind_of(): void {
 		$people  = $this->create_collection_with_fields( array( array( 'Email', 'email' ) ) );
 		$authors = $this->create_collection_with_fields( array( array( 'Pen name', 'text' ) ) );
