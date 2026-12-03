@@ -3830,6 +3830,95 @@ test.describe( 'Collection view block', () => {
 		}
 	} );
 
+	test( 'leaves edit mode when a relation cell closes from its own trigger', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+
+		try {
+			Object.assign(
+				fixture,
+				await createCollectionFixture( requestUtils )
+			);
+			fixture.relatedCollection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: { title: 'E2E Publishers', status: 'private' },
+			} );
+			fixture.relatedField = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.relatedCollection.id }/fields`,
+				data: { title: 'Name', type: 'text' },
+			} );
+			fixture.relationField = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+				data: {
+					title: 'Publisher',
+					type: 'relation',
+					related_collection_id: fixture.relatedCollection.id,
+				},
+			} );
+			const relationFieldRecord = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_fields/${ fixture.relationField.id }?context=edit`,
+			} );
+			fixture.reverseRelationFieldId =
+				relationFieldRecord?.meta?.relation_reverse_field_id;
+
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Relation cell toggle',
+					status: 'private',
+					content: createDataViewBlockMarkup( fixture.collection.id, {
+						fields: [
+							'title',
+							`field-${ fixture.relationField.id }`,
+						],
+					} ),
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			const editing = canvas.locator( '.cortext-editable-cell--editing' );
+			await canvas
+				.getByRole( 'cell' )
+				.getByRole( 'button', { name: 'Publisher', exact: true } )
+				.click();
+			await expect( editing ).toHaveCount( 1 );
+
+			await canvas.locator( '.cortext-relation-edit__toggle' ).click();
+
+			await expect( editing ).toHaveCount( 0 );
+		} finally {
+			for ( const path of [
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`,
+				fixture.reverseRelationFieldId &&
+					`/wp/v2/crtxt_fields/${ fixture.reverseRelationFieldId }`,
+				fixture.relationField &&
+					`/wp/v2/crtxt_fields/${ fixture.relationField.id }`,
+				fixture.field && `/wp/v2/crtxt_fields/${ fixture.field.id }`,
+				fixture.relatedField &&
+					`/wp/v2/crtxt_fields/${ fixture.relatedField.id }`,
+				fixture.relatedCollection &&
+					`/wp/v2/crtxt_documents/${ fixture.relatedCollection.id }`,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`,
+			] ) {
+				await deleteIfCreated( requestUtils, path );
+			}
+		}
+	} );
+
 	test( 'queues inline saves while row details are open and shows save errors', async ( {
 		admin,
 		page,

@@ -898,7 +898,7 @@ export function DateEditor( {
 	return (
 		<Dropdown
 			defaultOpen={ defaultOpen }
-			onClose={ onCancel }
+			onToggle={ ( willOpen ) => ! willOpen && onCancel?.() }
 			renderToggle={ ( { isOpen, onToggle } ) => (
 				<Button
 					variant="tertiary"

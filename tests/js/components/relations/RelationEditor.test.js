@@ -453,4 +453,40 @@ describe( 'RelationEditor', () => {
 		expect( refreshTargetRows ).not.toHaveBeenCalled();
 		await flushPopoverEffects();
 	} );
+
+	it( 'cancels once when its own trigger closes it', async () => {
+		const onCancel = jest.fn();
+		render(
+			<RelationEditor
+				value={ [] }
+				relation={ { targetCollectionId: 9, multiple: true } }
+				onSave={ jest.fn() }
+				onCancel={ onCancel }
+				label="Assignee"
+			/>
+		);
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Assignee' } ) );
+
+		expect( onCancel ).toHaveBeenCalledTimes( 1 );
+		await flushPopoverEffects();
+	} );
+
+	it( 'cancels once when Escape closes it', async () => {
+		const onCancel = jest.fn();
+		render(
+			<RelationEditor
+				value={ [] }
+				relation={ { targetCollectionId: 9, multiple: true } }
+				onSave={ jest.fn() }
+				onCancel={ onCancel }
+				label="Assignee"
+			/>
+		);
+
+		fireEvent.keyDown( screen.getByRole( 'searchbox' ), { key: 'Escape' } );
+
+		expect( onCancel ).toHaveBeenCalledTimes( 1 );
+		await flushPopoverEffects();
+	} );
 } );
