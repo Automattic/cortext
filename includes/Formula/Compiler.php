@@ -178,7 +178,7 @@ final class Compiler {
 				$field->post_title,
 				$type,
 				$result_type,
-				in_array( $type, array( 'multiselect', 'files' ), true )
+				in_array( $type, array( 'multiselect', 'files', 'person' ), true )
 					|| ( 'relation' === $type && Relations::relation_is_multiple( $field_id ) ),
 				$volatile
 			);
@@ -460,7 +460,7 @@ final class Compiler {
 		if ( $field['multiple'] || in_array( $field['type'], array( 'relation', 'rollup' ), true ) ) {
 			throw new FormulaParseError(
 				'cortext_formula_unsupported_target_type',
-				__( 'For now, formulas can only use single-value properties. Multi-select, relation, rollup, and files properties aren\'t available yet.', 'cortext' )
+				__( 'For now, formulas can only use single-value properties. Multi-select, relation, rollup, files, and person properties aren\'t available yet.', 'cortext' )
 			);
 		}
 

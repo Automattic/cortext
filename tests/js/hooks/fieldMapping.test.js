@@ -383,6 +383,54 @@ describe( 'mapField', () => {
 		expect( mapped.isMultiple ).toBeUndefined();
 	} );
 
+	it( 'maps person to user ID values with the collection people as choices', () => {
+		const people = [
+			{ id: 3, name: 'Bo' },
+			{ id: 7, name: 'Ana' },
+		];
+		const mapped = mapField(
+			{ ...baseField( { type: 'person', person_single: true } ) },
+			people
+		);
+		const item = {
+			meta: {
+				'field-5': [
+					{ id: 3, name: 'Bo', avatar: '' },
+					{ id: 7, name: 'Ana', avatar: '' },
+				],
+			},
+		};
+
+		expect( mapped.type ).toBe( 'array' );
+		expect( mapped.editable ).toBe( true );
+		expect( mapped.cortextFormat ).toEqual( { person_single: true } );
+		expect( mapped.elements ).toEqual( [
+			{ value: 3, label: 'Bo' },
+			{ value: 7, label: 'Ana' },
+		] );
+		expect( mapped.getValue( { item } ) ).toEqual( [ 3, 7 ] );
+		expect( mapped.getValueFormatted( { item } ) ).toBe( 'Bo, Ana' );
+	} );
+
+	it( 'sorts person rows by their alphabetically first name', () => {
+		const mapped = mapField( baseField( { type: 'person' } ) );
+		const row = ( ...names ) => ( {
+			meta: {
+				'field-5': names.map( ( name, index ) => ( {
+					id: index + 1,
+					name,
+				} ) ),
+			},
+		} );
+
+		expect( mapped.sort( row( 'Zoe', 'Ana' ), row( 'Bo' ), 'asc' ) ).toBe(
+			-1
+		);
+		expect( mapped.sort( row( 'Zoe', 'Ana' ), row( 'Bo' ), 'desc' ) ).toBe(
+			1
+		);
+	} );
+
 	it( "maps files to an editable, non-sortable DataViews 'array'", () => {
 		const mapped = mapField( baseField( { type: 'files' } ) );
 		expect( mapped.type ).toBe( 'array' );

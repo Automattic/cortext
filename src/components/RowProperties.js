@@ -58,6 +58,7 @@ import { FieldTypeIcon } from './fields/fieldTypes';
 import Infotip from './Infotip';
 import MultiselectEdit from './MultiselectEdit';
 import FilesEdit from './fields/FilesEdit';
+import PersonEdit from './fields/PersonEdit';
 import PlaceEditor from './fields/PlaceEditor';
 import { toRecordId } from '../hooks/fieldIds';
 import { elementsFromOptions } from '../hooks/optionElements';
@@ -731,6 +732,20 @@ function PropertyControl( {
 				label={ label }
 				defaultOpen={ false }
 				triggerClassName="cortext-row-detail__property-trigger cortext-files-edit__toggle"
+			/>
+		);
+	}
+
+	if ( type === 'person' ) {
+		return (
+			<PersonEdit
+				rowId={ rowId }
+				value={ value }
+				single={ field.cortextFormat?.person_single === true }
+				onSave={ onHydratedChange }
+				label={ label }
+				defaultOpen={ false }
+				triggerClassName="cortext-row-detail__property-trigger cortext-person-edit__toggle"
 			/>
 		);
 	}

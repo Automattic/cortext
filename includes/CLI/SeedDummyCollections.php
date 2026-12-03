@@ -3759,6 +3759,7 @@ final class SeedDummyCollections {
 						)
 					),
 					'Done?'    => 'checkbox',
+					'Reviewer' => 'person',
 					'URL'      => 'url',
 					'Notes'    => 'text',
 				),
@@ -3772,6 +3773,7 @@ final class SeedDummyCollections {
 						'Reminder' => '2026-06-06T10:00:00',
 						'Tags'     => array( 'content', 'api' ),
 						'Done?'    => false,
+						'Reviewer' => $this->default_seed_user_id(),
 						'URL'      => 'https://example.com/tasks/connect-catalog-records',
 						'Notes'    => 'Keep books, albums, projects, and people linked in a way someone can follow.',
 					),
@@ -3784,6 +3786,7 @@ final class SeedDummyCollections {
 						'Reminder' => '2026-06-07T15:00:00',
 						'Tags'     => array( 'ui' ),
 						'Done?'    => true,
+						'Reviewer' => $this->default_seed_user_id(),
 						'URL'      => '',
 						'Notes'    => 'Collection icons should sit comfortably next to page icons.',
 					),
@@ -3796,6 +3799,7 @@ final class SeedDummyCollections {
 						'Reminder' => '',
 						'Tags'     => array( 'api', 'testing' ),
 						'Done?'    => false,
+						'Reviewer' => $this->default_seed_user_id(),
 						'URL'      => '',
 						'Notes'    => 'Book count, latest book, genres, and average rating should agree with the linked rows.',
 					),
@@ -5907,6 +5911,7 @@ final class SeedDummyCollections {
 			'select'      => 152,
 			'multiselect' => 220,
 			'files'       => 152,
+			'person'      => 180,
 			'email',
 			'phone',
 			'url'         => 260,
@@ -6047,7 +6052,7 @@ final class SeedDummyCollections {
 				"field-{$field_id}",
 				array(
 					'type'         => \Cortext\Fields\FieldTypeRegistry::wp_meta_type( $type ),
-					'single'       => ! in_array( $type, array( 'multiselect', 'files' ), true ),
+					'single'       => ! in_array( $type, array( 'multiselect', 'files', 'person' ), true ),
 					'show_in_rest' => true,
 				)
 			);

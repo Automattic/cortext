@@ -57,7 +57,11 @@ export function subscribeToPeople( listener ) {
 
 // Members who can read `documentId` and match `search`. Without a document
 // there is nobody to scope to, so there are no suggestions.
-export async function searchPeople( search, documentId ) {
+export async function searchPeople(
+	search,
+	documentId,
+	perPage = PEOPLE_PER_PAGE
+) {
 	if ( ! documentId ) {
 		return [];
 	}
@@ -65,7 +69,7 @@ export async function searchPeople( search, documentId ) {
 		path: addQueryArgs( PEOPLE_PATH, {
 			search,
 			document: documentId,
-			per_page: PEOPLE_PER_PAGE,
+			per_page: perPage,
 		} ),
 	} ).catch( () => [] ); // No suggestions on failure, like documents.
 	remember( results );

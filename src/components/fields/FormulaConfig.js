@@ -79,6 +79,7 @@ const UNSUPPORTED_FIELD_REF_TYPES = new Set( [
 	'relation',
 	'rollup',
 	'files',
+	'person',
 ] );
 
 const OPERATORS = [ '+', '-', '*', '/', '=', '!=', '>', '<', '>=', '<=' ];
@@ -818,7 +819,7 @@ function FormulaReference() {
 				/>
 				<p>
 					{ __(
-						"Use single-value properties, formulas, and built-in properties. Multi-select, relation, rollup, and files properties aren't available in v0.",
+						"Use single-value properties, formulas, and built-in properties. Multi-select, relation, rollup, files, and person properties aren't available in v0.",
 						'cortext'
 					) }
 				</p>
