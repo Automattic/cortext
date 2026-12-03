@@ -89,8 +89,12 @@ describe( 'NotionPicker', () => {
 		expect( screen.queryByText( 'Imported' ) ).not.toBeInTheDocument();
 	} );
 
-	it( 'warns without an Add button when the target comes in with a picked page', () => {
+	it( 'warns without an Add button when the target comes in with a page imported later', () => {
 		renderPicker( {
+			pages: [
+				...pages,
+				{ id: 'archive', title: 'Archive', parent_id: '' },
+			],
 			collections: [
 				{
 					id: 'tasks',
@@ -101,23 +105,86 @@ describe( 'NotionPicker', () => {
 				{
 					id: 'notes',
 					title: 'Notes',
-					parent_id: '',
+					parent_id: 'archive',
 					relation_targets: [ 'tasks' ],
 				},
 			],
 		} );
 
+		fireEvent.click( screen.getByRole( 'checkbox', { name: 'Archive' } ) );
 		fireEvent.click( screen.getByRole( 'checkbox', { name: 'Handbook' } ) );
-		fireEvent.click( screen.getByRole( 'checkbox', { name: 'Notes' } ) );
 
 		expect(
 			screen.getByText(
-				'“Notes” links to “Tasks”, which comes in with “Handbook” in an import of its own, so those links won’t come across.'
+				'“Notes” comes in with “Archive” and links to “Tasks”, which is imported after it, so those links won’t come across. Import “Tasks” first to keep them.'
 			)
 		).toBeVisible();
 		expect(
 			screen.queryByRole( 'button', { name: /^Add/ } )
 		).not.toBeInTheDocument();
+	} );
+
+	it.each( [
+		[ 'itself', { projects: { status: 'running' } } ],
+		[ 'with the page that holds it', { handbook: { status: 'done' } } ],
+	] )(
+		'says nothing about a target imported in this session %s',
+		( _, importJobs ) => {
+			renderPicker( {
+				collections: [
+					{
+						id: 'tasks',
+						title: 'Tasks',
+						parent_id: '',
+						relation_targets: [ 'projects' ],
+					},
+					{
+						id: 'projects',
+						title: 'Projects',
+						parent_id: 'handbook',
+						relation_targets: [],
+					},
+				],
+				importJobs,
+			} );
+
+			fireEvent.click(
+				screen.getByRole( 'checkbox', { name: 'Tasks' } )
+			);
+
+			expect( screen.queryByText( /links to/ ) ).not.toBeInTheDocument();
+		}
+	);
+
+	it( 'still warns when the target’s import failed', () => {
+		renderPicker( {
+			collections: [
+				{
+					id: 'tasks',
+					title: 'Tasks',
+					parent_id: '',
+					relation_targets: [ 'projects' ],
+				},
+				{
+					id: 'projects',
+					title: 'Projects',
+					parent_id: '',
+					relation_targets: [],
+				},
+			],
+			importJobs: { projects: { status: 'error' } },
+		} );
+
+		fireEvent.click( screen.getByRole( 'checkbox', { name: 'Tasks' } ) );
+
+		expect(
+			screen.getByText(
+				'“Tasks” links to “Projects”. Add “Projects” too so those links come across.'
+			)
+		).toBeVisible();
+		expect(
+			screen.getByRole( 'button', { name: /^Add/ } )
+		).toBeInTheDocument();
 	} );
 
 	it( 'says so when a search matches nothing', () => {
