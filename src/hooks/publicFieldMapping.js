@@ -9,6 +9,7 @@
 import { __ } from '@wordpress/i18n';
 
 import { dataViewsFilterByForType, elementsFromOptions } from './fieldMapping';
+import { STATUS_GROUPS } from './statusGroups';
 import { sortByDateRangeStart } from '../utils/dateRange';
 import { formatDisplay } from '../utils/formatDisplay';
 import { placeCoordsKey } from '../utils/place';
@@ -289,6 +290,10 @@ function mapPublicField( fieldDef ) {
 	const base = {
 		id,
 		label,
+		// The board groups cards by these, like `mapField` in the app.
+		cortextFieldType: type,
+		cortextOptionGroups:
+			type === 'select' && fieldDef.statusGroups ? STATUS_GROUPS : [],
 		enableSorting: false,
 		enableGlobalSearch: isPublicSearchable( displayType ),
 		filterBy: publicFilterByForType( displayType ),

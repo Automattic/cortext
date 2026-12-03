@@ -156,8 +156,13 @@ describe( 'normalizePublicView', () => {
 			table: { density: 'compact' },
 			grid: { previewSize: DEFAULT_GRID_PREVIEW_SIZE },
 			list: {},
+			board: { previewSize: DEFAULT_GRID_PREVIEW_SIZE },
 		} );
-		expect( view.fieldsByType ).toEqual( { grid: [], list: [] } );
+		expect( view.fieldsByType ).toEqual( {
+			grid: [],
+			list: [],
+			board: [],
+		} );
 	} );
 
 	it( 'preserves public grid layout settings', () => {
@@ -249,6 +254,70 @@ describe( 'PublicDataView', () => {
 		expect(
 			screen.getByTestId( 'dataviews-pagination' )
 		).toBeInTheDocument();
+	} );
+
+	it( 'renders a saved board as read-only columns', () => {
+		usePublicRows.mockReturnValue( {
+			data: [
+				{
+					id: 1,
+					title: { rendered: 'Write spec' },
+					meta: { 'field-12': 'Doing' },
+				},
+				{
+					id: 2,
+					title: { rendered: 'Ship it' },
+					meta: { 'field-12': 'Done' },
+				},
+			],
+			fields: [
+				{
+					id: 12,
+					label: 'Status',
+					type: 'select',
+					statusGroups: true,
+					options: JSON.stringify( [
+						{ value: 'Todo', label: 'Todo', group: 'todo' },
+						{
+							value: 'Doing',
+							label: 'Doing',
+							group: 'in_progress',
+						},
+						{ value: 'Done', label: 'Done', group: 'done' },
+					] ),
+				},
+			],
+			isLoading: false,
+		} );
+
+		renderPublicDataView( {
+			type: 'board',
+			layout: { groupField: 'field-12', statusColumns: 'groups' },
+		} );
+
+		expect( mockDataViews ).not.toHaveBeenCalled();
+		expect(
+			screen
+				.getAllByRole( 'region' )
+				.map( ( region ) => region.getAttribute( 'aria-label' ) )
+		).toEqual( [ 'To-do', 'In progress', 'Done' ] );
+		expect(
+			screen.getByRole( 'region', { name: 'In progress' } )
+		).toHaveTextContent( 'Write spec' );
+		expect( screen.queryByRole( 'button' ) ).toBeNull();
+	} );
+
+	it( 'shows a board with nothing to group by as a grid', () => {
+		renderPublicDataView( {
+			type: 'board',
+			layout: { groupField: 'field-99' },
+		} );
+
+		expect( screen.queryByRole( 'region' ) ).toBeNull();
+		expect( mockDataViews.mock.calls.at( -1 )[ 0 ].view.type ).toBe(
+			'grid'
+		);
+		expect( screen.getByText( 'Alpha Manual' ) ).toBeInTheDocument();
 	} );
 
 	it( 'passes nested layout defaults to DataViews 18', () => {

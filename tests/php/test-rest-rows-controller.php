@@ -22,6 +22,7 @@ namespace Cortext\Tests;
 use Cortext\Documents;
 use Cortext\FieldValues\FieldValueIndex;
 use Cortext\FieldValues\PlaceValue;
+use Cortext\Fields\OptionGroups;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\Functions as FormulaFunctions;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -899,6 +900,25 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$by_id = array_column( $fields, null, 'id' );
 		$this->assertArrayHasKey( $fixture['field_id'], $by_id );
 		$this->assertSame( 'number', $by_id[ $fixture['field_id'] ]['type'] );
+	}
+
+	public function test_field_definitions_tell_a_status_from_a_select(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$fixture   = $this->create_collection_fixture( 'statusdef', 'select' );
+		$status_id = $this->add_field_to_collection(
+			$fixture['collection_id'],
+			'select',
+			array( OptionGroups::META_KEY => '1' )
+		);
+
+		$by_id = array_column(
+			$this->query_rows( array( 'trait' => $fixture['collection_id'] ) )->get_data()['fields'],
+			null,
+			'id'
+		);
+
+		$this->assertTrue( $by_id[ $status_id ]['statusGroups'] );
+		$this->assertFalse( $by_id[ $fixture['field_id'] ]['statusGroups'] );
 	}
 
 	public function test_query_rows_materializes_formula_values(): void {

@@ -74,12 +74,15 @@
 		border: $border-width solid $gray-200;
 		border-radius: 6px;
 		background: $white;
-		cursor: pointer;
 		transition:
 			border-color 120ms ease,
 			box-shadow 120ms ease;
 
-		&:hover,
+		&--openable {
+			cursor: pointer;
+		}
+
+		&--openable:hover,
 		&:focus-within {
 			border-color: $gray-400;
 			box-shadow:
@@ -113,6 +116,10 @@
 	&__card-header {
 		display: flex;
 		align-items: flex-start;
+
+		&:last-child {
+			padding-bottom: $grid-unit-10;
+		}
 	}
 
 	&__card-handle {
@@ -181,10 +188,9 @@
 		font: inherit;
 		font-weight: 500;
 		text-align: start;
-		cursor: pointer;
 
-		&:last-child {
-			padding-bottom: $grid-unit-15;
+		&:is(button) {
+			cursor: pointer;
 		}
 
 		// Titles wrap on a card, where the table cuts them to one line.

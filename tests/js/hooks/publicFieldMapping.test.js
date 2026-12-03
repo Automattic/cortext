@@ -30,6 +30,19 @@ describe( 'buildPublicFields', () => {
 		expect( files.getValue( { item } ) ).toEqual( [ 'a.pdf' ] );
 	} );
 
+	it( 'tells a Status from a select for the board', () => {
+		const [ status, select ] = buildPublicFields( [
+			{ id: 1, label: 'Status', type: 'select', statusGroups: true },
+			{ id: 2, label: 'Priority', type: 'select', statusGroups: false },
+		] ).filter( ( field ) =>
+			[ 'field-1', 'field-2' ].includes( field.id )
+		);
+
+		expect( status.cortextFieldType ).toBe( 'select' );
+		expect( status.cortextOptionGroups ).toHaveLength( 3 );
+		expect( select.cortextOptionGroups ).toEqual( [] );
+	} );
+
 	it( 'adds a card preview field for each files property', () => {
 		const fields = buildPublicFields( [
 			{ id: 44, label: 'Attachments', type: 'files', options: null },
