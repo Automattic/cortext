@@ -1190,6 +1190,29 @@ tr:has(.cortext-title-cell--is-opening)
 			max-width: 100%;
 		}
 
+		// Links fill the value, so the pencil is the visible way to edit.
+		// Its background matches the hover fill to mask text it overlaps.
+		.cortext-editable-cell__edit-indicator {
+			position: absolute;
+			top: 50%;
+			right: $grid-unit-05;
+			display: block;
+			border-radius: 2px;
+			background: $gray-100;
+			color: $gray-700;
+			opacity: 0;
+			transform: translateY(-50%);
+			transition:
+				color 120ms ease,
+				opacity 120ms ease;
+		}
+
+		.cortext-editable-cell__shell:hover .cortext-editable-cell__edit-indicator,
+		.cortext-editable-cell__shell:focus-visible .cortext-editable-cell__edit-indicator {
+			color: $gray-900;
+			opacity: 1;
+		}
+
 		tfoot.cortext-table-calculations {
 			/* stylelint-disable-next-line no-descending-specificity */
 			td {

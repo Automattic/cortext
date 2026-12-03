@@ -12,8 +12,25 @@ import {
 	RowMutationContext,
 } from '../../../src/components/EditableCell';
 
+const mockOpenDocument = jest.fn();
+jest.mock( '../../../src/components/DocumentPeekProvider', () => ( {
+	...jest.requireActual( '../../../src/components/DocumentPeekProvider' ),
+	useDocumentPeekActions: () => ( {
+		openDocument: mockOpenDocument,
+		closeDocument: jest.fn(),
+		requestMode: jest.fn(),
+	} ),
+} ) );
+
+// The real editor needs the data stores; these tests only check whether
+// the cell opens it.
+jest.mock( '../../../src/components/relations/RelationEditor', () => () => (
+	<div data-testid="relation-editor" />
+) );
+
 beforeEach( () => {
 	delete window.cortextRouter;
+	mockOpenDocument.mockReset();
 } );
 
 function renderDisplay( value, type, options ) {
@@ -660,8 +677,8 @@ describe( 'EditableCell option overrides', () => {
 		expect( screen.getByText( 'High' ) ).toHaveClass( 'cortext-chip--red' );
 	} );
 
-	it( 'starts editing when a displayed link is clicked', () => {
-		render(
+	function renderUrlCell() {
+		return render(
 			<RowMutationContext.Provider
 				value={ {
 					saveRowField: jest.fn(),
@@ -679,16 +696,83 @@ describe( 'EditableCell option overrides', () => {
 				/>
 			</RowMutationContext.Provider>
 		);
+	}
 
-		fireEvent.click(
-			screen.getByRole( 'link', {
-				name: 'https://example.com/path',
-			} )
-		);
+	it( 'follows a displayed link instead of editing', () => {
+		renderUrlCell();
+
+		const link = screen.getByRole( 'link', {
+			name: 'https://example.com/path',
+		} );
+		// fireEvent returns false when a handler called preventDefault.
+		expect( fireEvent.click( link ) ).toBe( true );
+		expect( fireEvent.keyDown( link, { key: 'Enter' } ) ).toBe( true );
+
+		expect(
+			screen.queryByRole( 'textbox', { name: 'Website' } )
+		).toBeNull();
+	} );
+
+	it.each( [
+		[ 'click', ( shell ) => fireEvent.click( shell ) ],
+		[ 'Enter', ( shell ) => fireEvent.keyDown( shell, { key: 'Enter' } ) ],
+	] )( 'starts editing on %s outside the link', ( _, activate ) => {
+		renderUrlCell();
+
+		activate( screen.getByRole( 'button', { name: 'Website' } ) );
 
 		expect(
 			screen.getByRole( 'textbox', { name: 'Website' } )
 		).toHaveValue( 'https://example.com/path' );
+	} );
+
+	function renderRelationCell( refs ) {
+		return render(
+			<RowMutationContext.Provider
+				value={ {
+					saveRowField: jest.fn(),
+					canEditCells: true,
+				} }
+			>
+				<EditableCell
+					item={ { id: 1, meta: { author: refs } } }
+					fieldId="author"
+					fieldType="relation"
+					label="Author"
+				/>
+			</RowMutationContext.Provider>
+		);
+	}
+
+	const ref = ( id, title ) => ( {
+		id,
+		slug: title.toLowerCase().replace( / /g, '-' ),
+		title: { raw: title },
+		collectionId: 7,
+	} );
+
+	it( 'opens a related document from its chip instead of editing', () => {
+		renderRelationCell( [ ref( 12, 'Ada Lovelace' ) ] );
+
+		fireEvent.click( screen.getByRole( 'link', { name: 'Ada Lovelace' } ) );
+
+		expect( mockOpenDocument ).toHaveBeenCalledWith(
+			expect.objectContaining( { id: 12, collectionId: 7 } )
+		);
+		expect( screen.queryByTestId( 'relation-editor' ) ).toBeNull();
+	} );
+
+	it( 'starts editing from the hidden relations counter', () => {
+		renderRelationCell( [
+			ref( 12, 'Ada Lovelace' ),
+			ref( 13, 'Grace Hopper' ),
+			ref( 14, 'Alan Turing' ),
+		] );
+
+		fireEvent.click( screen.getByLabelText( '1 more relation' ) );
+
+		expect( mockOpenDocument ).not.toHaveBeenCalled();
+		expect( screen.getByTestId( 'relation-editor' ) ).toBeInTheDocument();
 	} );
 } );
 

@@ -5106,6 +5106,184 @@ test.describe( 'Collection view block', () => {
 		}
 	} );
 
+	test( 'follows links in editable cells instead of editing them', async ( {
+		admin,
+		context,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = { fieldIds: [] };
+
+		try {
+			const suffix = Date.now().toString( 36 ).slice( -4 );
+			const createCollection = ( title ) =>
+				requestUtils.rest( {
+					method: 'POST',
+					path: '/wp/v2/crtxt_documents',
+					data: { title, status: 'private' },
+				} );
+			fixture.collection = await createCollection(
+				`Cell links ${ suffix }`
+			);
+			fixture.relatedCollection = await createCollection(
+				`Cell link targets ${ suffix }`
+			);
+
+			const urlField = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+				data: { title: 'Homepage', type: 'url' },
+			} );
+			fixture.fieldIds.push( urlField.id );
+			// A document becomes a relation target once it has a property.
+			const relatedField = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.relatedCollection.id }/fields`,
+				data: { title: 'Name', type: 'text' },
+			} );
+			fixture.fieldIds.push( relatedField.id );
+			const relationField = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+				data: {
+					title: 'Mentor',
+					type: 'relation',
+					related_collection_id: fixture.relatedCollection.id,
+					relation_multiple: true,
+				},
+			} );
+			fixture.fieldIds.push( relationField.id );
+			const relationFieldRecord = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_fields/${ relationField.id }?context=edit`,
+			} );
+			if ( relationFieldRecord?.meta?.relation_reverse_field_id ) {
+				fixture.fieldIds.push(
+					relationFieldRecord.meta.relation_reverse_field_id
+				);
+			}
+
+			fixture.relatedRow = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Ada Lovelace',
+					status: 'private',
+					cortext_trait: fixture.relatedCollection.id,
+				},
+			} );
+			fixture.entry = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Linked row',
+					status: 'private',
+					cortext_trait: fixture.collection.id,
+					meta: {
+						[ `field-${ urlField.id }` ]:
+							'https://example.com/welcome',
+						[ `field-${ relationField.id }` ]: [
+							fixture.relatedRow.id,
+						],
+					},
+				},
+			} );
+
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Cell links page',
+					status: 'private',
+					content: createDataViewBlockMarkup( fixture.collection.id, {
+						fields: [
+							'title',
+							`field-${ urlField.id }`,
+							`field-${ relationField.id }`,
+						],
+					} ),
+				},
+			} );
+
+			await context.route( 'https://example.com/**', ( route ) =>
+				route.fulfill( { status: 200, body: 'external' } )
+			);
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+
+			// The peek mounts a second editor canvas.
+			const canvas = page
+				.frameLocator( '[name="editor-canvas"]' )
+				.first();
+			await expect( canvas.getByText( 'Linked row' ) ).toBeVisible();
+			const editingCell = canvas.locator(
+				'.cortext-editable-cell--editing'
+			);
+
+			const popupPromise = context.waitForEvent( 'page' );
+			await canvas
+				.getByRole( 'link', { name: 'https://example.com/welcome' } )
+				.click();
+			const popup = await popupPromise;
+			expect( popup.url() ).toBe( 'https://example.com/welcome' );
+			await popup.close();
+			await expect( editingCell ).toHaveCount( 0 );
+
+			const chip = canvas.getByRole( 'link', { name: 'Ada Lovelace' } );
+			const tabPromise = context.waitForEvent( 'page' );
+			await chip.click( { modifiers: [ 'ControlOrMeta' ] } );
+			const tab = await tabPromise;
+			await expect
+				.poll( () =>
+					new URL( tab.url() ).searchParams.get( 'collectionRow' )
+				)
+				.toBe( String( fixture.relatedRow.id ) );
+			await tab.close();
+			await expect( editingCell ).toHaveCount( 0 );
+
+			await chip.click();
+			const detail = page.getByRole( 'dialog', { name: 'Detail' } );
+			await expect( detail ).toBeVisible();
+			await expect(
+				detail
+					.frameLocator( '[name="editor-canvas"]' )
+					.getByText( 'Ada Lovelace', { exact: true } )
+			).toBeVisible();
+			await expect( editingCell ).toHaveCount( 0 );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.relatedRow &&
+					`/wp/v2/crtxt_documents/${ fixture.relatedRow.id }`
+			);
+			for ( const fieldId of fixture.fieldIds ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_fields/${ fieldId }`
+				);
+			}
+			for ( const collection of [
+				fixture.collection,
+				fixture.relatedCollection,
+			] ) {
+				await deleteIfCreated(
+					requestUtils,
+					collection && `/wp/v2/crtxt_documents/${ collection.id }`
+				);
+			}
+		}
+	} );
+
 	test( 'opens, removes and reorders files in a files cell', async ( {
 		admin,
 		page,
