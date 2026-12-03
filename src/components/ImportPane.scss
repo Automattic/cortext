@@ -68,6 +68,10 @@
 		line-height: 20px;
 	}
 
+	&__badge.is-done {
+		background: color-mix(in srgb, #{$alert-green} 18%, transparent);
+	}
+
 	&__note {
 		font-size: $helptext-font-size;
 	}
@@ -207,49 +211,100 @@
 	}
 }
 
-.cortext-import-collections {
-	list-style: none;
-	margin: 0;
-	padding: 0;
+.cortext-import-picker {
 	display: flex;
 	flex-direction: column;
 	gap: $grid-unit-20;
 
-	// A page's child pages, under its card.
-	&--nested {
-		margin-block-start: $grid-unit-20;
-		padding-inline-start: $grid-unit-40;
+	&__hint {
+		box-sizing: border-box;
+		padding: $grid-unit-15 $grid-unit-20;
+		border-inline-start: 3px solid var(--cortext-pane-primary-surface);
+		border-radius: 0 $radius-medium $radius-medium 0;
+		background: var(--cortext-pane-surface);
+
+		.components-button {
+			flex: none;
+		}
 	}
 
-	&__card-row {
+	// Stays in view at the bottom of the pane while the list scrolls.
+	&__bar {
+		position: sticky;
+		bottom: calc(-1 * #{$grid-unit-40});
+		padding-block: $grid-unit-15 $grid-unit-40;
+		border-block-start: $border-width solid var(--cortext-pane-border);
+		background: var(--cortext-pane-background);
+	}
+}
+
+.cortext-import-tree {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+
+	// wp-admin spaces list items out.
+	&__item {
+		margin: 0;
+	}
+
+	// Rows look like the sidebar's: compact, indented by depth, painted on
+	// hover.
+	&__row {
 		display: flex;
 		align-items: center;
-		gap: $grid-unit-20;
+		gap: $grid-unit-05;
+		min-height: $grid-unit-40;
+		padding-inline: calc(var(--cortext-import-depth, 0) * #{$grid-unit-20}) $grid-unit-10;
+		border-radius: var(--cortext-shell-radius);
+
+		&:hover,
+		&:focus-within {
+			background: var(--cortext-pane-surface);
+		}
 	}
 
-	&__card-title,
-	&__card-title .components-checkbox-control__label {
-		font-size: 16px;
-		font-weight: 500;
+	&__spacer {
+		flex: none;
+		width: $button-size-small;
 	}
 
-	&__card-status {
+	&__check {
 		flex: 1 1 auto;
 		min-width: 0;
 	}
 
-	&__card-action {
-		margin-inline-start: auto;
+	&__title {
+		display: inline-flex;
+		align-items: center;
+		gap: $grid-unit-10;
 	}
 
-	&__card-skipped {
-		display: block;
-		margin-block-start: $grid-unit-15;
+	&__row[data-included] &__title {
+		color: var(--cortext-pane-text-muted);
 	}
 
-	&__card-error {
-		display: block;
-		margin-block-start: $grid-unit-15;
+	&__icon {
+		display: inline-flex;
+		color: var(--cortext-pane-text-muted);
+	}
+
+	&__meta {
+		flex: none;
+	}
+
+	&__details:not(:empty) {
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-05;
+		padding-block-end: $grid-unit-15;
+		padding-inline: calc(#{$grid-unit-50} + var(--cortext-import-depth, 0) * #{$grid-unit-20}) $grid-unit-10;
+	}
+}
+
+.cortext-import-job {
+
+	&__error {
 		color: var(--cortext-pane-error, #{$alert-red});
 		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 		font-size: 12px;

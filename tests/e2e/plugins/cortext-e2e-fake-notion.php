@@ -60,6 +60,33 @@ add_filter(
 			);
 		};
 
+		// Listed for picking only: no spec imports them.
+		$data_sources       = array(
+			11 => array( 'E2E tasks', 12 ),
+			12 => array( 'E2E projects', 0 ),
+		);
+		$data_source_object = static function ( int $number ) use ( $data_sources, $id ): array {
+			list( $title, $links_to ) = $data_sources[ $number ];
+			return array(
+				'object'          => 'data_source',
+				'id'              => $id( $number ),
+				'title'           => array( array( 'plain_text' => $title ) ),
+				'database_parent' => array(
+					'type'    => 'page_id',
+					'page_id' => $id( 4 ),
+				),
+				'properties'      => $links_to
+					? array(
+						'Project' => array(
+							'id'       => 'rel',
+							'type'     => 'relation',
+							'relation' => array( 'data_source_id' => $id( $links_to ) ),
+						),
+					)
+					: array(),
+			);
+		};
+
 		$text      = static fn( string $content ): array => array(
 			'type'       => 'text',
 			'plain_text' => $content,
@@ -116,7 +143,7 @@ add_filter(
 		} elseif ( '/search' === $path ) {
 			$filter = json_decode( (string) ( $args['body'] ?? '' ), true )['filter']['value'] ?? '';
 			$body   = array(
-				'results'     => 'page' === $filter ? array_map( $page_object, array_keys( $pages ) ) : array(),
+				'results'     => 'page' === $filter ? array_map( $page_object, array_keys( $pages ) ) : array_map( $data_source_object, array_keys( $data_sources ) ),
 				'has_more'    => false,
 				'next_cursor' => null,
 			);

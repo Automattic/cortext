@@ -329,9 +329,15 @@ describe( 'extractPages', () => {
 			)
 		);
 
-		await expect( extractPages() ).resolves.toEqual( {
+		const onBatch = jest.fn();
+
+		await expect( extractPages( onBatch ) ).resolves.toEqual( {
 			pages: [ { id: 'a' }, { id: 'b' } ],
 		} );
+		// Every batch but the last shows what's in so far.
+		expect( onBatch.mock.calls ).toEqual( [
+			[ { pages: [ { id: 'a' } ] } ],
+		] );
 		expect( apiFetch.mock.calls.map( ( [ { path } ] ) => path ) ).toEqual( [
 			'/cortext/v1/notion/pages',
 			'/cortext/v1/notion/pages?cursor=c2',

@@ -628,6 +628,18 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		$this->assertNull( $second['next_cursor'] );
 	}
 
+	public function test_lists_the_pages_an_earlier_import_brought_in(): void {
+		$this->run_import();
+		$request = new WP_REST_Request( 'GET', '/cortext/v1/notion/pages' );
+
+		$pages = array_column( rest_do_request( $request )->get_data()['pages'], null, 'id' );
+
+		$handbook = $this->document( self::HANDBOOK );
+		$this->assertSame( $handbook, $pages[ self::id( self::HANDBOOK ) ]['document_id'] );
+		$this->assertSame( get_post_field( 'post_name', $handbook ), $pages[ self::id( self::HANDBOOK ) ]['document_slug'] );
+		$this->assertSame( $this->document( self::ONBOARDING ), $pages[ self::id( self::ONBOARDING ) ]['document_id'] );
+	}
+
 	public function test_start_needs_a_page_or_a_data_source(): void {
 		$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/import/start' );
 
