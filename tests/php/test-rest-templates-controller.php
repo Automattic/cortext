@@ -559,6 +559,91 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		);
 	}
 
+	public function test_get_returns_the_saved_defaults(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Tasks' );
+		$key           = 'field-' . $this->attach_field( $collection_id, 'Status', 'text' );
+		$template_id   = $this->create_template(
+			array(
+				'kind'          => Templates::KIND_ROW,
+				'collection_id' => $collection_id,
+				'title'         => 'Task starter',
+			)
+		);
+		$this->request( 'POST', '/cortext/v1/templates/' . $template_id, array( 'field_values' => array( $key => 'hello' ) ) );
+
+		$response = $this->request( 'GET', '/cortext/v1/templates/' . $template_id );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( $key => 'hello' ), $response->get_data()['template']['field_values'] );
+
+		wp_set_current_user( $this->create_user( 'subscriber' ) );
+		$this->assertSame( 403, $this->request( 'GET', '/cortext/v1/templates/' . $template_id )->get_status() );
+	}
+
+	public function test_delete_removes_the_template_for_good(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$template_id = $this->create_template(
+			array(
+				'kind'  => Templates::KIND_PAGE,
+				'title' => 'Project brief',
+			)
+		);
+
+		$response = $this->request( 'DELETE', '/cortext/v1/templates/' . $template_id );
+
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$this->assertNull( get_post( $template_id ) );
+		$this->assertSame( 404, $this->request( 'DELETE', '/cortext/v1/templates/' . $template_id )->get_status() );
+	}
+
+	public function test_delete_requires_permission_to_delete_the_template(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$template_id = $this->create_template(
+			array(
+				'kind'  => Templates::KIND_PAGE,
+				'title' => 'Project brief',
+			)
+		);
+		wp_set_current_user( $this->create_user( 'author' ) );
+
+		$response = $this->request( 'DELETE', '/cortext/v1/templates/' . $template_id );
+
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertInstanceOf( \WP_Post::class, get_post( $template_id ) );
+	}
+
+	public function test_duplicate_copies_title_content_and_current_defaults(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Tasks' );
+		$status_key    = 'field-' . $this->attach_field( $collection_id, 'Status', 'text' );
+		$gone_id       = $this->attach_field( $collection_id, 'Gone', 'text' );
+		$template_id   = $this->create_template(
+			array(
+				'kind'          => Templates::KIND_ROW,
+				'collection_id' => $collection_id,
+				'title'         => 'Task starter',
+				'content'       => '<!-- wp:paragraph --><p>Steps</p><!-- /wp:paragraph -->',
+				'field_values'  => array(
+					$status_key         => 'todo',
+					'field-' . $gone_id => 'stale',
+				),
+			)
+		);
+		delete_post_meta( $collection_id, 'cortext_fields', (string) $gone_id );
+
+		$response = $this->request( 'POST', '/cortext/v1/templates/' . $template_id . '/duplicate' );
+
+		$this->assertSame( 201, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$copy = $response->get_data()['template'];
+		$this->assertNotSame( $template_id, $copy['id'] );
+		$this->assertSame( 'Copy of Task starter', $copy['title'] );
+		$this->assertStringContainsString( 'Steps', $copy['content'] );
+		$this->assertSame( Templates::KIND_ROW, $copy['kind'] );
+		$this->assertSame( $collection_id, $copy['collection_id'] );
+		$this->assertSame( array( $status_key => 'todo' ), $copy['field_values'] );
+	}
+
 	public function test_rejects_row_template_defaults_for_fields_outside_collection(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_collection( 'Tasks' );

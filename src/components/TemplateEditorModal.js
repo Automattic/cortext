@@ -4,6 +4,8 @@ import {
 	Notice,
 	SlotFillProvider,
 	Spinner,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalConfirmDialog as ConfirmDialog,
 } from '@wordpress/components';
 import { store as coreDataStore, useEntityRecord } from '@wordpress/core-data';
 import { useDispatch } from '@wordpress/data';
@@ -15,8 +17,8 @@ import {
 	useRef,
 	useState,
 } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
-import { closeSmall } from '@wordpress/icons';
+import { __, sprintf } from '@wordpress/i18n';
+import { closeSmall, copy, trash } from '@wordpress/icons';
 
 import './RowDetailView.scss';
 import './TemplateEditorModal.scss';
@@ -32,6 +34,9 @@ import useAutosave from '../hooks/useAutosave';
 import {
 	TEMPLATE_KIND_ROW,
 	TEMPLATE_POST_TYPE,
+	deleteTemplate,
+	duplicateTemplate,
+	fetchTemplate,
 	notifyTemplatesChanged,
 	updateTemplate,
 } from '../templates';
@@ -91,23 +96,26 @@ function TemplateAutosaveBridge( { onApi, onSaved, templateId } ) {
 	return null;
 }
 
-function fieldValuesFromRecord( record ) {
-	return record?.meta?.cortext_template_field_values ?? {};
-}
-
 export default function TemplateEditorModal( {
 	collectionId = null,
 	fields = [],
 	kind,
 	onClose,
+	onOpenTemplate,
 	templateId,
 } ) {
 	const apiRef = useRef( null );
 	const [ error, setError ] = useState( null );
-	const [ fieldValues, setFieldValues ] = useState( {} );
+	const [ actionError, setActionError ] = useState( null );
+	const [ isConfirmingDelete, setIsConfirmingDelete ] = useState( false );
+	const [ isBusy, setIsBusy ] = useState( false );
+	// The defaults come from the templates endpoint, which is also where they
+	// are saved. The editor's cached record doesn't see those saves.
+	const [ fieldValues, setFieldValues ] = useState( null );
+	const [ didDefaultsFail, setDidDefaultsFail ] = useState( false );
 	// The API replaces the entire map, so overlapping saves must run in order
 	// or a slower response can overwrite a newer field value.
-	const fieldValuesRef = useRef( fieldValues );
+	const fieldValuesRef = useRef( {} );
 	const fieldSaveChainRef = useRef( Promise.resolve() );
 	const { record, hasResolved } = useEntityRecord(
 		'postType',
@@ -148,25 +156,87 @@ export default function TemplateEditorModal( {
 	);
 
 	useEffect( () => {
-		if ( record ) {
-			const next = fieldValuesFromRecord( record );
-			fieldValuesRef.current = next;
-			setFieldValues( next );
+		if ( ! isRowTemplate ) {
+			setFieldValues( {} );
+			return undefined;
 		}
-	}, [ record ] );
+		let isCurrent = true;
+		fetchTemplate( templateId )
+			.then( ( template ) => {
+				if ( isCurrent ) {
+					const next = template?.field_values ?? {};
+					fieldValuesRef.current = next;
+					setFieldValues( next );
+				}
+			} )
+			.catch( () => {
+				if ( isCurrent ) {
+					setDidDefaultsFail( true );
+				}
+			} );
+		return () => {
+			isCurrent = false;
+		};
+	}, [ isRowTemplate, templateId ] );
+	const isReady = Boolean( record ) && fieldValues !== null;
+	const didLoadFail = ( ! record && hasResolved ) || didDefaultsFail;
+
+	const saveEverything = useCallback( async () => {
+		const api = apiRef.current;
+		return (
+			( await api?.flushNow?.() ) !== false &&
+			( await api?.flushPropertySaves?.() ) !== false
+		);
+	}, [] );
 
 	const closeAfterSave = useCallback( async () => {
 		setError( null );
-		const api = apiRef.current;
-		const didSave =
-			( await api?.flushNow?.() ) !== false &&
-			( await api?.flushPropertySaves?.() ) !== false;
-		if ( ! didSave ) {
+		if ( ! ( await saveEverything() ) ) {
 			setError( __( "Couldn't save the template.", 'cortext' ) );
 			return;
 		}
 		onClose?.();
-	}, [ onClose ] );
+	}, [ onClose, saveEverything ] );
+
+	// Saves first, so the copy has what the user sees, then opens the copy.
+	const duplicate = useCallback( async () => {
+		setActionError( null );
+		setIsBusy( true );
+		try {
+			if ( ! ( await saveEverything() ) ) {
+				setError( __( "Couldn't save the template.", 'cortext' ) );
+				return;
+			}
+			const copied = await duplicateTemplate( templateId );
+			notifyTemplatesChanged( { kind, collectionId } );
+			if ( copied?.id ) {
+				onOpenTemplate?.( copied.id );
+			}
+		} catch {
+			setActionError(
+				__( "Couldn't duplicate the template.", 'cortext' )
+			);
+		} finally {
+			setIsBusy( false );
+		}
+	}, [ collectionId, kind, onOpenTemplate, saveEverything, templateId ] );
+
+	const deleteAndClose = useCallback( async () => {
+		setIsConfirmingDelete( false );
+		setActionError( null );
+		setIsBusy( true );
+		try {
+			await deleteTemplate( templateId );
+		} catch {
+			setActionError( __( "Couldn't delete the template.", 'cortext' ) );
+			setIsBusy( false );
+			return;
+		}
+		// Nothing left to save once the template is gone.
+		apiRef.current?.discard?.();
+		notifyTemplatesChanged( { kind, collectionId } );
+		onClose?.();
+	}, [ collectionId, kind, onClose, templateId ] );
 
 	// The way out when the title or content keeps failing to save.
 	const discardAndClose = useCallback( () => {
@@ -224,7 +294,7 @@ export default function TemplateEditorModal( {
 						...record,
 						id: templateId,
 						title: record.title,
-						meta: fieldValues,
+						meta: fieldValues ?? {},
 						cortext_hydrated_meta: {},
 				  }
 				: null,
@@ -259,6 +329,33 @@ export default function TemplateEditorModal( {
 							) }
 						>
 							<div className="cortext-row-detail__toolbar-group cortext-row-detail__toolbar-group--end">
+								{ isReady ? (
+									<>
+										<Button
+											className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--icon"
+											icon={ copy }
+											label={ __(
+												'Duplicate template',
+												'cortext'
+											) }
+											onClick={ duplicate }
+											disabled={ isBusy }
+										/>
+										<Button
+											className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--icon"
+											icon={ trash }
+											label={ __(
+												'Delete template',
+												'cortext'
+											) }
+											onClick={ () =>
+												setIsConfirmingDelete( true )
+											}
+											disabled={ isBusy }
+											isDestructive
+										/>
+									</>
+								) : null }
 								<Button
 									className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--close"
 									icon={ closeSmall }
@@ -289,7 +386,16 @@ export default function TemplateEditorModal( {
 							{ error }
 						</Notice>
 					) : null }
-					{ ! record && hasResolved ? (
+					{ actionError ? (
+						<Notice
+							className="cortext-row-detail__notice"
+							status="error"
+							onRemove={ () => setActionError( null ) }
+						>
+							{ actionError }
+						</Notice>
+					) : null }
+					{ didLoadFail ? (
 						<Notice
 							className="cortext-row-detail__notice"
 							status="error"
@@ -298,12 +404,12 @@ export default function TemplateEditorModal( {
 							{ __( "Couldn't open the template.", 'cortext' ) }
 						</Notice>
 					) : null }
-					{ ! record && ! hasResolved ? (
+					{ ! isReady && ! didLoadFail ? (
 						<div className="cortext-row-detail__pane cortext-row-detail__pane--loading">
 							<Spinner />
 						</div>
 					) : null }
-					{ record ? (
+					{ isReady && ! didLoadFail ? (
 						<ActiveEditorProvider>
 							<EditorProvider
 								post={ record }
@@ -357,6 +463,24 @@ export default function TemplateEditorModal( {
 					) : null }
 				</div>
 			</div>
+			{ isConfirmingDelete ? (
+				<ConfirmDialog
+					size="small"
+					onConfirm={ deleteAndClose }
+					onCancel={ () => setIsConfirmingDelete( false ) }
+					confirmButtonText={ __( 'Delete', 'cortext' ) }
+				>
+					{ sprintf(
+						/* translators: %s: template title */
+						__(
+							'Delete “%s”? It disappears from every New menu, and documents created from it keep their content. This can’t be undone.',
+							'cortext'
+						),
+						record?.title?.raw ||
+							__( 'Untitled template', 'cortext' )
+					) }
+				</ConfirmDialog>
+			) : null }
 		</Modal>
 	);
 }
