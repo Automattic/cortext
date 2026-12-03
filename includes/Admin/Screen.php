@@ -142,6 +142,12 @@ final class Screen {
 		 */
 		$asset = require $asset_path;
 
+		// Core's inline formats (bold, link, text color, underline, inline
+		// math and the rest) come from this script, which core's own
+		// editor screens load themselves.
+		wp_enqueue_script( 'wp-format-library' );
+		wp_enqueue_style( 'wp-format-library' );
+
 		wp_enqueue_script(
 			self::SCRIPT_HANDLE,
 			CORTEXT_URL . 'build/index.js',
