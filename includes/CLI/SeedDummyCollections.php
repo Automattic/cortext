@@ -4275,6 +4275,26 @@ final class SeedDummyCollections {
 										),
 									)
 								),
+								$this->heading( 'Learn more', 2 ),
+								$this->paragraph( 'Paste a link on an empty line and pick Bookmark to show it as a card like these.' ),
+								$this->bookmark_block(
+									'https://wordpress.org/documentation/',
+									array(
+										'title'       => 'Documentation | WordPress.org',
+										'description' => "We've got a variety of resources to help you get the most out of WordPress.",
+										'image'       => 'https://wordpress.org/files/2022/08/embed-image.png',
+										'icon'        => 'https://s.w.org/favicon.ico?2',
+									)
+								),
+								$this->bookmark_block(
+									'https://developer.wordpress.org/block-editor/',
+									array(
+										'title'       => 'Block Editor Handbook | Developer.WordPress.org',
+										'description' => 'Welcome to the Block Editor Handbook.',
+										'image'       => 'https://developer.wordpress.org/wp-content/themes/wporg-developer-2023/images/opengraph-image.png',
+										'icon'        => 'https://s.w.org/favicon.ico?2',
+									)
+								),
 							)
 						),
 						'children' => array(
@@ -5298,6 +5318,30 @@ final class SeedDummyCollections {
 				JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
 			),
 			$inner
+		);
+	}
+
+	/**
+	 * A bookmark card with its details already stored, as the editor saves
+	 * them after loading the page. The site name follows the editor's rule:
+	 * the hostname without `www.`.
+	 *
+	 * @param string               $url     Link the card points to.
+	 * @param array<string,string> $details Title, description, image and icon.
+	 */
+	private function bookmark_block( string $url, array $details ): string {
+		$host = (string) wp_parse_url( $url, PHP_URL_HOST );
+
+		return sprintf(
+			'<!-- wp:cortext/bookmark %s /-->',
+			wp_json_encode(
+				array_merge(
+					array( 'url' => $url ),
+					$details,
+					array( 'siteName' => preg_replace( '/^www\./', '', $host ) )
+				),
+				JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+			)
 		);
 	}
 
