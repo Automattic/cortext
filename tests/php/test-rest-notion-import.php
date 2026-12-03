@@ -1443,6 +1443,56 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( 0, $again['updated'] );
 	}
 
+	public function test_meeting_notes_fetch_their_sections(): void {
+		$this->query_pages = 1;
+		$page              = self::row_page_id( 1, 1 );
+		$paragraph         = static fn( string $id, string $text ): array => array(
+			'id'           => $id,
+			'type'         => 'paragraph',
+			'has_children' => false,
+			'paragraph'    => array( 'rich_text' => array( array( 'plain_text' => $text ) ) ),
+		);
+		$this->bodies      = array(
+			$page            => array(
+				array(
+					'id'            => 'meeting',
+					'type'          => 'meeting_notes',
+					'has_children'  => true,
+					'meeting_notes' => array(
+						'title'    => array( array( 'plain_text' => 'Sync' ) ),
+						'children' => array(
+							'summary_block_id'    => 'summary-block',
+							'notes_block_id'      => 'notes-block',
+							'transcript_block_id' => 'hidden-block',
+						),
+					),
+				),
+			),
+			'summary-block' => array( $paragraph( 'p-summary', 'Done' ) ),
+			'notes-block'   => array( $paragraph( 'p-notes', 'Next' ) ),
+		);
+		$this->not_found    = 'hidden-block';
+
+		$started = $this->start_import();
+		$this->tick_until_done( $started['job_id'] );
+
+		$this->assertSame(
+			'<!-- wp:heading --><h2 class="wp-block-heading">Sync</h2><!-- /wp:heading -->'
+			. '<!-- wp:details --><details class="wp-block-details"><summary>Summary</summary><!-- wp:paragraph --><p>Done</p><!-- /wp:paragraph --></details><!-- /wp:details -->'
+			. '<!-- wp:details --><details class="wp-block-details"><summary>Notes</summary><!-- wp:paragraph --><p>Next</p><!-- /wp:paragraph --></details><!-- /wp:details -->',
+			$this->row_content( $page )
+		);
+		$this->assertNotContains(
+			'https://api.notion.com/v1/blocks/meeting/children?page_size=100',
+			$this->requests,
+			'The sections are fetched by their own ids.'
+		);
+		$this->assertSame(
+			array( 'meeting_notes' => 1 ),
+			$this->job_report( $started['job_id'] )[ Report::UNREADABLE ]['kinds']
+		);
+	}
+
 	public function test_values_follow_a_type_changed_in_cortext(): void {
 		$this->query_pages = 1;
 		$this->schema      = array(

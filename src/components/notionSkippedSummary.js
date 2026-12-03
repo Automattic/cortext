@@ -30,15 +30,6 @@ function label( type, count ) {
 			/* translators: %d: number of Notion inline collections */
 			format = _n( '%d collection', '%d collections', count, 'cortext' );
 			break;
-		case 'table_of_contents':
-			/* translators: %d: number of tables of contents */
-			format = _n(
-				'%d table of contents',
-				'%d tables of contents',
-				count,
-				'cortext'
-			);
-			break;
 		case 'synced_block':
 			/* translators: %d: number of synced blocks */
 			format = _n(
@@ -49,7 +40,7 @@ function label( type, count ) {
 			);
 			break;
 		case 'icon':
-			/* translators: %d: number of page and callout icons that couldn't be brought over */
+			/* translators: %d: number of page, callout and tab icons that couldn't be brought over */
 			format = _n( '%d icon', '%d icons', count, 'cortext' );
 			break;
 		case 'cover':

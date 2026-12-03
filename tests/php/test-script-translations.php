@@ -60,6 +60,13 @@ final class Test_Script_Translations extends BaseTestCase {
 		$this->assertScriptUsesWordPressLanguagePacks( 'cortext-shell' );
 	}
 
+	public function test_admin_shell_loads_cores_inline_formats(): void {
+		( new Screen() )->enqueue_assets( Screen::HOOK_SUFFIX );
+
+		$this->assertTrue( wp_script_is( 'wp-format-library', 'enqueued' ) );
+		$this->assertTrue( wp_style_is( 'wp-format-library', 'enqueued' ) );
+	}
+
 	public function test_frontend_runtime_uses_cortext_translations_without_a_custom_path(): void {
 		Assets::enqueue_frontend_runtime();
 
