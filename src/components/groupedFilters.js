@@ -2,6 +2,7 @@ import { getDate } from '@wordpress/date';
 import { filterSortAndPaginate } from '@wordpress/dataviews/wp';
 
 import { dateRangeStart, parseDateRange } from '../utils/dateRange';
+import { expandStatusGroupValues } from '../hooks/statusGroups';
 
 const MANUAL_SORT_ID = 'manual';
 const DATE_FIELD_TYPES = new Set( [ 'date', 'datetime' ] );
@@ -348,6 +349,32 @@ function matchesFilters( item, filters, fieldMap ) {
 	);
 }
 
+// Swaps the group values of a Status filter (`group:done`) for the options
+// in that group, the way the server does.
+function expandStatusGroups( filter, fieldMap ) {
+	if ( isGroupFilter( filter ) ) {
+		return {
+			...filter,
+			filters: ( filter.filters ?? [] ).map( ( child ) =>
+				expandStatusGroups( child, fieldMap )
+			),
+		};
+	}
+	// Only Status options carry a group; plain selects lose it on save.
+	const options = fieldMap.get( filter?.field )?.cortextElements;
+	if (
+		! options?.some( ( option ) => option.group ) ||
+		! [ 'isAny', 'isNone' ].includes( filter.operator ) ||
+		! Array.isArray( filter.value )
+	) {
+		return filter;
+	}
+	return {
+		...filter,
+		value: expandStatusGroupValues( filter.value, options ),
+	};
+}
+
 export function filterSortAndPaginateWithGroups( data, view, fields ) {
 	const queryView =
 		view?.sort?.field === MANUAL_SORT_ID
@@ -355,7 +382,9 @@ export function filterSortAndPaginateWithGroups( data, view, fields ) {
 			: view;
 
 	const fieldMap = new Map( fields.map( ( field ) => [ field.id, field ] ) );
-	const filters = Array.isArray( view?.filters ) ? view.filters : [];
+	const filters = ( Array.isArray( view?.filters ) ? view.filters : [] ).map(
+		( filter ) => expandStatusGroups( filter, fieldMap )
+	);
 	// Group filters take every filter; otherwise only date filters are
 	// matched here and the rest stay with DataViews.
 	const ownFilters = hasGroupFilters( filters )
@@ -363,7 +392,11 @@ export function filterSortAndPaginateWithGroups( data, view, fields ) {
 		: filters.filter( ( filter ) => isDateFilter( filter, fieldMap ) );
 
 	if ( ownFilters.length === 0 ) {
-		return filterSortAndPaginate( data, queryView, fields );
+		return filterSortAndPaginate(
+			data,
+			{ ...( queryView ?? {} ), filters },
+			fields
+		);
 	}
 
 	const filteredData = ( Array.isArray( data ) ? data : [] ).filter(

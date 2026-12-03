@@ -9,6 +9,47 @@ export const STATUS_GROUPS = [
 	{ id: 'done', label: __( 'Done', 'cortext' ), color: 'green' },
 ];
 
+// A filter value that stands for a whole group, as in `group:done`. The
+// server resolves it to the group's current options, so a saved filter keeps
+// matching when options move between groups. Matches
+// `Cortext\Fields\OptionGroups::FILTER_PREFIX`.
+const GROUP_FILTER_PREFIX = 'group:';
+
+// The filter entries for the three groups, listed before a Status's options.
+// Each matches every option in its group.
+export const STATUS_GROUP_FILTER_ELEMENTS = [
+	{
+		value: `${ GROUP_FILTER_PREFIX }todo`,
+		label: __( 'To-do group', 'cortext' ),
+	},
+	{
+		value: `${ GROUP_FILTER_PREFIX }in_progress`,
+		label: __( 'In progress group', 'cortext' ),
+	},
+	{
+		value: `${ GROUP_FILTER_PREFIX }done`,
+		label: __( 'Done group', 'cortext' ),
+	},
+];
+
+// Adds the options of every group named in a filter, as the server does.
+export function expandStatusGroupValues( values, options ) {
+	const groups = values
+		.filter(
+			( value ) =>
+				typeof value === 'string' &&
+				value.startsWith( GROUP_FILTER_PREFIX )
+		)
+		.map( ( value ) => value.slice( GROUP_FILTER_PREFIX.length ) );
+	if ( groups.length === 0 ) {
+		return values;
+	}
+	const added = options
+		.filter( ( option ) => groups.includes( option.group ) )
+		.map( ( option ) => option.value );
+	return [ ...new Set( [ ...values, ...added ] ) ];
+}
+
 // The icons a Status option can pick within its group, in display order.
 // The ids match `Cortext\Fields\OptionGroups::ICONS` on the server.
 export const STATUS_ICONS = {

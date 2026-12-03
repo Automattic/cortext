@@ -144,6 +144,23 @@ describe( 'mapField', () => {
 		expect( plain.cortextOptionGroups ).toEqual( [] );
 	} );
 
+	it( 'lists the Status groups before its options in the filter', () => {
+		const options = '[{"value":"a","label":"A","group":"done"}]';
+		const status = mapField(
+			baseField( { type: 'select', status_groups: true, options } )
+		);
+		const plain = mapField( baseField( { type: 'select', options } ) );
+
+		expect( status.elements.map( ( e ) => e.value ) ).toEqual( [
+			'group:todo',
+			'group:in_progress',
+			'group:done',
+			'a',
+		] );
+		expect( status.sort( 'a', '', 'asc' ) ).toBeLessThan( 0 );
+		expect( plain.elements.map( ( e ) => e.value ) ).toEqual( [ 'a' ] );
+	} );
+
 	it( 'sorts a Status and a plain select by option order', () => {
 		const options =
 			'[{"value":"b","label":"B","group":"todo"},{"value":"a","label":"A","group":"done"}]';

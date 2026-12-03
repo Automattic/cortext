@@ -349,8 +349,9 @@ final class RowsController {
 			return $group_validation;
 		}
 
+		$filters    = $row_query->expand_status_groups( $request->get_param( 'filters' ), $field_schema );
 		$filter_sql = $row_query->compile_filters(
-			$request->get_param( 'filters' ),
+			$filters,
 			$field_schema,
 			$collection_id
 		);
@@ -374,7 +375,7 @@ final class RowsController {
 			$ids_result = ( new FieldValueReadQuery() )->query_row_ids(
 				$collection_id,
 				$field_schema,
-				$request->get_param( 'filters' ),
+				$filters,
 				$request->get_param( 'sort' ),
 				$search,
 				array_key_exists( 'include', $query_params ),
@@ -439,7 +440,7 @@ final class RowsController {
 		$sidecar_result = ( new FieldValueReadQuery() )->query_rows(
 			$collection_id,
 			$field_schema,
-			$request->get_param( 'filters' ),
+			$filters,
 			$request->get_param( 'sort' ),
 			$search,
 			array_key_exists( 'include', $query_params ),

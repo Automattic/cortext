@@ -4470,7 +4470,7 @@ final class SeedDummyCollections {
 											$this->view_with(
 												$collection_ids['tasks'] ?? 0,
 												array(
-													'filters' => array( 'Status' => array( 'isNone', array( 'Done' ) ) ),
+													'filters' => array( 'Status' => array( 'isNone', array( 'group:done' ) ) ),
 													'sort' => array( 'Due', 'asc' ),
 												)
 											)

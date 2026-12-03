@@ -95,6 +95,44 @@ final class OptionGroups {
 	}
 
 	/**
+	 * Prefix of a filter value that stands for a whole group, as in
+	 * `group:done`.
+	 */
+	public const FILTER_PREFIX = 'group:';
+
+	/**
+	 * Adds the current options of every group named in a Status filter.
+	 *
+	 * A saved filter names the group rather than its options, so it keeps
+	 * matching when an option moves to another group or a new one is added.
+	 * The group values stay in the list. A row never stores one, and they
+	 * keep the list from going empty when a group has no options.
+	 *
+	 * @param int              $field_id Status field post ID.
+	 * @param array<int,mixed> $values   Filter values.
+	 * @return array<int,mixed>
+	 */
+	public static function expand_filter_values( int $field_id, array $values ): array {
+		$groups = array();
+		foreach ( $values as $value ) {
+			if ( is_string( $value ) && str_starts_with( $value, self::FILTER_PREFIX ) ) {
+				$groups[] = substr( $value, strlen( self::FILTER_PREFIX ) );
+			}
+		}
+		if ( count( $groups ) === 0 ) {
+			return $values;
+		}
+
+		$options = json_decode( (string) get_post_meta( $field_id, 'options', true ), true );
+		foreach ( is_array( $options ) ? $options : array() as $option ) {
+			if ( isset( $option['group'], $option['value'] ) && in_array( $option['group'], $groups, true ) ) {
+				$values[] = (string) $option['value'];
+			}
+		}
+		return $values;
+	}
+
+	/**
 	 * Whether a field is a Status.
 	 *
 	 * @param int $field_id Field post ID.
