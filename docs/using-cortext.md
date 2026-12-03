@@ -42,6 +42,7 @@ Each **document in a collection** has its own values for its trait's properties.
 - **Make a to-do list.** Type `[]` and a space at the start of a line, or insert "To-do list". Click a checkbox or press Cmd+Enter (Ctrl+Enter on Windows) to tick it. Press Tab to nest an item. "Transform" in the list's block menu turns it back into a plain list. Published pages show which items are ticked.
 - **Embed a collection.** Inside a document, insert the "Collection view" block to show a collection's documents in place.
 - **Make something stand out.** Type `/callout` (or pick Note, Tip, or Warning) to add a tinted box with an icon. Change the icon and color from the toolbar, and put any blocks inside it.
+- **Bookmark a link.** Paste a link on an empty line and pick Bookmark in the "Paste as" menu to show it as a card with the page's title, description and image. You can also insert the "Bookmark" block and paste the link there.
 - **Publish.** Publish a document to render it on your public site with the active WordPress theme.
 
 ## Where your data lives

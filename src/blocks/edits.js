@@ -1,6 +1,8 @@
 // Editor-chunk half of the Cortext blocks: hands each block type its edit
 // component. See `./deferredEdit` for why registration and edit are split.
 import { setBlockEdits } from './deferredEdit';
+import bookmarkMetadata from './bookmark/block.json';
+import BookmarkEdit from './bookmark/edit';
 import calloutMetadata from './callout/block.json';
 import CalloutEdit from './callout/edit';
 import dataViewMetadata from './data-view/block.json';
@@ -16,6 +18,7 @@ import DocumentPropertiesEdit from './document-properties/edit';
 import './to-do-list/edit';
 
 setBlockEdits( {
+	[ bookmarkMetadata.name ]: BookmarkEdit,
 	[ calloutMetadata.name ]: CalloutEdit,
 	[ dataViewMetadata.name ]: DataViewEdit,
 	[ documentCoverMetadata.name ]: DocumentCoverEdit,

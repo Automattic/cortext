@@ -1,0 +1,36 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "cortext/bookmark",
+	"title": "Bookmark",
+	"category": "embed",
+	"icon": "admin-links",
+	"description": "Show a link as a card with its title, description and image.",
+	"keywords": [ "link", "card", "preview", "url" ],
+	"textdomain": "cortext",
+	"supports": {
+		"html": false,
+		"align": [ "wide" ]
+	},
+	"attributes": {
+		"url": {
+			"type": "string",
+			"role": "content"
+		},
+		"title": {
+			"type": "string"
+		},
+		"description": {
+			"type": "string"
+		},
+		"icon": {
+			"type": "string"
+		},
+		"image": {
+			"type": "string"
+		},
+		"siteName": {
+			"type": "string"
+		}
+	}
+}

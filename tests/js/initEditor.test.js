@@ -118,6 +118,7 @@ describe( 'ALLOWED_BLOCK_TYPES', () => {
 				'cortext/document-icon',
 				'cortext/document-cover',
 				'cortext/document-properties',
+				'cortext/bookmark',
 			] )
 		);
 	} );

@@ -115,6 +115,7 @@ export const ALLOWED_BLOCK_TYPES = [
 	'cortext/document-icon',
 	'cortext/document-cover',
 	'cortext/document-properties',
+	'cortext/bookmark',
 ];
 
 // EditorProvider treats a new settings object as a settings change and
