@@ -40,10 +40,10 @@
  *
  * No background queue: the client orchestrates the tick loop and shows
  * progress. If the tab closes mid-import what came in so far stays in
- * Cortext. Importing a data source again updates its collection: rows
- * already there are updated, and only a run that saw every row moves the
- * ones Notion no longer has to Trash. Importing a page again makes a new
- * copy.
+ * Cortext, and importing again picks it up: importing a data source again
+ * updates its collection, and importing a page again updates its tree.
+ * What's there already is updated, and only a run that saw everything
+ * moves what Notion no longer has to Trash.
  *
  * @package Cortext
  */
@@ -417,16 +417,27 @@ final class NotionController {
 		$report   = new Report();
 		$state    = self::empty_content_state();
 		$existing = 0;
+		$renamed  = false;
 
 		if ( '' !== $page_id ) {
 			$page = $client->get( '/pages/' . rawurlencode( $page_id ) );
 			if ( is_wp_error( $page ) ) {
 				return $page;
 			}
-			$document_id = $importer->create_page( $importer->page_title( $page ), (string) ( $page['id'] ?? $page_id ) );
-			$kind        = 'page';
-			$sources     = array();
-			$phase       = 'pages';
+			$existing = $importer->find_page( (string) ( $page['id'] ?? $page_id ) );
+			if ( $existing > 0 ) {
+				$refused = $this->refuse_update( $existing, true );
+				if ( null !== $refused ) {
+					return $refused;
+				}
+				$renamed     = $importer->update_page( $existing, $importer->page_title( $page ), (int) get_post_field( 'post_parent', $existing ) );
+				$document_id = $existing;
+			} else {
+				$document_id = $importer->create_page( $importer->page_title( $page ), (string) ( $page['id'] ?? $page_id ) );
+			}
+			$kind    = 'page';
+			$sources = array();
+			$phase   = 'pages';
 		} else {
 			$schema = $client->get( '/data_sources/' . rawurlencode( $data_source_id ) );
 			if ( is_wp_error( $schema ) ) {
@@ -447,23 +458,16 @@ final class NotionController {
 			}
 			$existing = $importer->find_collection( $data_source_id );
 			if ( $existing > 0 ) {
-				if ( ! current_user_can( 'edit_post', $existing ) ) {
-					return new WP_Error(
-						'cortext_notion_import_forbidden',
-						__( 'This collection was imported before, and you can’t edit it.', 'cortext' ),
-						array( 'status' => rest_authorization_required_code() )
-					);
-				}
-				$blocked = $this->blocked_update_message( $existing );
-				if ( null !== $blocked ) {
-					return new WP_Error( 'cortext_notion_import_collection_blocked', $blocked, array( 'status' => 409 ) );
+				$refused = $this->refuse_update( $existing, false );
+				if ( null !== $refused ) {
+					return $refused;
 				}
 				$document_id = $importer->update_collection( $existing, $schema, $report );
 			} else {
 				$document_id = $importer->create_collection( $schema, $report );
 			}
 			$kind    = 'database';
-			$sources = array( array( $data_source_id, (int) $document_id ) );
+			$sources = array( array( $data_source_id, (int) $document_id, $existing > 0 ) );
 			$phase   = 'rows';
 		}
 
@@ -483,6 +487,7 @@ final class NotionController {
 				(string) ( $page['id'] ?? $page_id ),
 				$document_id,
 				self::identity_of( $page ),
+				(string) ( $page['last_edited_time'] ?? '' ),
 			);
 		} elseif ( null !== $identity['icon'] || null !== $identity['cover'] ) {
 			// Copied on the first tick, before the rows phase can outlast
@@ -492,9 +497,7 @@ final class NotionController {
 		}
 
 		$job_id = wp_generate_uuid4();
-		if ( 'database' === $kind ) {
-			$importer->begin_run( (int) $document_id, $job_id );
-		}
+		$importer->begin_run( (int) $document_id, $job_id );
 		$this->save_job(
 			$job_id,
 			array(
@@ -510,8 +513,14 @@ final class NotionController {
 				// reached.
 				'queried'       => 0,
 				'created'       => 0,
-				'updated'       => 0,
+				'updated'       => $renamed ? 1 : 0,
+				// Pages and collections counted as updated, so each counts
+				// once.
+				'touched'       => $renamed ? array( (int) $document_id ) : array(),
 				'trashed'       => 0,
+				// Whether a page import has seen its whole tree, which it
+				// needs before it can tell what Notion deleted.
+				'complete'      => true,
 				'phase'         => $phase,
 				'content_total' => 0,
 				'content_done'  => 0,
@@ -626,7 +635,16 @@ final class NotionController {
 		$importer = new Importer();
 
 		while ( array() !== $job['sources'] ) {
-			list( $data_source_id, $collection_id ) = $job['sources'][0];
+			list( $data_source_id, $collection_id, $updating ) = $job['sources'][0];
+
+			// A newer import of this collection took it over, and the rows
+			// are its to stamp now.
+			if ( get_post_meta( (int) $collection_id, Importer::META_COLLECTION_RUN, true ) !== $job_id ) {
+				array_shift( $job['sources'] );
+				$job['cursor']  = null;
+				$job['queried'] = 0;
+				continue;
+			}
 
 			$body = array( 'page_size' => self::TICK_PAGE_SIZE );
 			if ( ! empty( $job['cursor'] ) ) {
@@ -662,9 +680,10 @@ final class NotionController {
 				array_shift( $job['sources'] );
 				// Only a collection imported before has rows Notion may have
 				// dropped since.
-				if ( $job['updating'] && $job['queried'] < self::NOTION_QUERY_LIMIT ) {
-					$job['trashed'] = $importer->trash_missing_rows( (int) $collection_id, $job_id );
+				if ( $updating && $job['queried'] < self::NOTION_QUERY_LIMIT ) {
+					$job['trashed'] += $importer->trash_missing_rows( (int) $collection_id, $job_id );
 				}
+				$job['queried'] = 0;
 			}
 
 			if ( $has_more || array() !== $results || microtime( true ) >= $deadline ) {
@@ -707,6 +726,9 @@ final class NotionController {
 		while ( true ) {
 			if ( null === $state['page'] ) {
 				if ( array() === $state['pages'] ) {
+					if ( 'page' === $job['kind'] && $job['updating'] && $job['complete'] ) {
+						$job['trashed'] += $importer->trash_missing_pages( (int) $job['document_id'], $job_id );
+					}
 					$job['phase'] = array() === $job['sources'] ? 'content' : 'rows';
 					break;
 				}
@@ -729,6 +751,7 @@ final class NotionController {
 				$state['page'] += array(
 					// The page's icon and cover, once known and until applied.
 					'identity' => $item[3] ?? null,
+					'edited'   => (string) ( $item[4] ?? '' ),
 					'info'     => isset( $item[3] ),
 					'lookups'  => null,
 					'found'    => array(),
@@ -750,8 +773,10 @@ final class NotionController {
 						return $response;
 					}
 					// Gone or no longer shared: the document keeps its
-					// title and nothing more.
+					// title and nothing more, and what's under it can't
+					// be told apart from what Notion deleted.
 					$this->add_skipped( $job, (int) $item[2], array( Report::UNREADABLE => array( 'page' => 1 ) ) );
+					$job['complete'] = false;
 					unset( $page );
 					array_shift( $state['pages'] );
 					$state['page'] = null;
@@ -760,6 +785,7 @@ final class NotionController {
 					continue;
 				}
 				$page['identity'] = self::identity_of( $response );
+				$page['edited']   = (string) ( $response['last_edited_time'] ?? '' );
 				$page['info']     = true;
 				$this->save_content_state( $job_id, $state );
 			}
@@ -768,7 +794,19 @@ final class NotionController {
 				if ( $worked && microtime( true ) >= $deadline ) {
 					break;
 				}
-				$this->add_skipped( $job, (int) $page['row_id'], $importer->apply_identity( (int) $page['row_id'], $page['identity']['icon'], $page['identity']['cover'] ) );
+				// Like a row's, a page's icon and cover follow Notion once
+				// the page was edited there.
+				$document_id = (int) $page['row_id'];
+				if ( $importer->note_edited_time( $document_id, $page['edited'] ) ) {
+					$icon  = $page['identity']['icon'];
+					$cover = $page['identity']['cover'];
+					if ( $importer->follow_notion_identity( $document_id, '', null === $icon, null === $cover ) && $job['updating'] ) {
+						self::count_update( $job, $document_id );
+					}
+					if ( null !== $icon || null !== $cover ) {
+						$this->add_skipped( $job, $document_id, $importer->apply_identity( $document_id, $icon, $cover ) );
+					}
+				}
 				$worked           = true;
 				$page['identity'] = null;
 				$this->save_content_state( $job_id, $state );
@@ -838,7 +876,7 @@ final class NotionController {
 			}
 
 			$tree = $this->block_tree( $page, (string) $page['root'] );
-			$this->place_children( $tree, $page, $state, $job, $importer );
+			$this->place_children( $tree, $page, $state, $job, $importer, $job_id );
 			$this->save_page_blocks( $job_id, (int) $page['row_id'], $tree );
 			$state['queue'][] = (int) $page['row_id'];
 			++$job['content_total'];
@@ -862,28 +900,47 @@ final class NotionController {
 	/**
 	 * Creates the documents nested in a page, walking its block tree in
 	 * page order, and marks each child page and database block with what
-	 * it became, so the page's content can link to them.
+	 * it became, so the page's content can link to them. When the page was
+	 * imported before, a child page or database that came in then is
+	 * updated and moved here instead, unless it's in Trash, archived or
+	 * locked, and each one that's there is stamped with the run, so the run
+	 * can tell at the end what Notion deleted.
 	 *
 	 * @param array    $blocks   Block tree, marked in place.
 	 * @param array    $page     Page state with the databases it found.
 	 * @param array    $state    Content state; queues new pages.
 	 * @param array    $job      Job state; queues new data sources.
 	 * @param Importer $importer Importer.
+	 * @param string   $run_id   Id of the run.
 	 */
-	private function place_children( array &$blocks, array $page, array &$state, array &$job, Importer $importer ): void {
+	private function place_children( array &$blocks, array $page, array &$state, array &$job, Importer $importer, string $run_id ): void {
 		$parent_id = (int) $page['row_id'];
 		foreach ( $blocks as &$block ) {
 			$type = (string) $block['type'];
 
 			if ( 'child_page' === $type ) {
 				$title       = (string) ( $block['child_page']['title'] ?? '' );
-				$document_id = $importer->create_page( $title, (string) $block['id'], $parent_id );
-				if ( is_wp_error( $document_id ) ) {
-					$this->add_save_failed( $job, $parent_id, $title );
-					continue;
+				$document_id = $job['updating'] ? $importer->find_page( (string) $block['id'], (int) $job['document_id'] ) : 0;
+				if ( $document_id > 0 ) {
+					$block['child_page']['cortext_document'] = $document_id;
+					if ( ! $this->can_follow_notion( $document_id ) ) {
+						// Left as it is, with what's under it.
+						continue;
+					}
+					if ( $importer->update_page( $document_id, $title, $parent_id ) ) {
+						self::count_update( $job, $document_id );
+					}
+				} else {
+					$document_id = $importer->create_page( $title, (string) $block['id'], $parent_id );
+					if ( is_wp_error( $document_id ) ) {
+						$this->add_save_failed( $job, $parent_id, $title );
+						continue;
+					}
+					$block['child_page']['cortext_document'] = $document_id;
+					++$job['created'];
 				}
-				$block['child_page']['cortext_document'] = $document_id;
-				$state['pages'][]                        = array( 'page', (string) $block['id'], $document_id );
+				$importer->stamp( $document_id, $run_id );
+				$state['pages'][] = array( 'page', (string) $block['id'], $document_id );
 				++$job['processed'];
 				continue;
 			}
@@ -899,17 +956,31 @@ final class NotionController {
 					if ( null === $schema ) {
 						continue;
 					}
+					$existing = $job['updating'] ? $importer->find_collection( $data_source_id, (int) $job['document_id'] ) : 0;
+					if ( $existing > 0 && ! $this->can_follow_notion( $existing ) ) {
+						$collections[] = $existing;
+						continue;
+					}
 					$report        = new Report( $job['skipped'] );
-					$collection_id = $importer->create_collection( $schema, $report, $parent_id );
+					$collection_id = $existing > 0
+						? $importer->update_collection( $existing, $schema, $report )
+						: $importer->create_collection( $schema, $report, $parent_id );
 					if ( is_wp_error( $collection_id ) ) {
 						// The half-built collection is gone, so its
 						// properties aren't reported, only that it failed.
 						$this->add_save_failed( $job, $parent_id, $this->data_source_title( $schema ) );
 						continue;
 					}
+					if ( $existing > 0 && $importer->move_under( $collection_id, $parent_id ) ) {
+						self::count_update( $job, $collection_id );
+					}
+					// This run writes its rows; a newer import of the
+					// collection takes them over.
+					$importer->begin_run( $collection_id, $run_id );
+					$importer->stamp( $collection_id, $run_id );
 					$job['skipped']   = $report->to_array();
 					$collections[]    = $collection_id;
-					$job['sources'][] = array( $data_source_id, $collection_id );
+					$job['sources'][] = array( $data_source_id, $collection_id, $existing > 0 );
 					if ( null !== $database['icon'] || null !== $database['cover'] ) {
 						$state['pages'][] = array( 'identity', $collection_id, $database['icon'], $database['cover'] );
 					}
@@ -920,9 +991,35 @@ final class NotionController {
 			}
 
 			if ( array() !== $block['children'] ) {
-				$this->place_children( $block['children'], $page, $state, $job, $importer );
+				$this->place_children( $block['children'], $page, $state, $job, $importer, $run_id );
 			}
 		}
+	}
+
+	/**
+	 * Counts a page or collection as updated, once however many of its parts
+	 * changed.
+	 *
+	 * @param array $job         Job state.
+	 * @param int   $document_id Page or collection.
+	 */
+	private static function count_update( array &$job, int $document_id ): void {
+		if ( ! in_array( $document_id, $job['touched'], true ) ) {
+			$job['touched'][] = $document_id;
+			++$job['updated'];
+		}
+	}
+
+	/**
+	 * Whether an import may update a page or collection an earlier import
+	 * made: it isn't in Trash, archived or locked, and the user can edit it.
+	 *
+	 * @param int $document_id Page or collection.
+	 */
+	private function can_follow_notion( int $document_id ): bool {
+		return Documents::is_live_status( (string) get_post_status( $document_id ) )
+			&& ! DocumentFreeze::is_frozen( $document_id )
+			&& current_user_can( 'edit_post', $document_id );
 	}
 
 	/**
@@ -1080,6 +1177,11 @@ final class NotionController {
 				if ( $this->is_unreachable( $response ) ) {
 					if ( $parent_id === $page['root'] ) {
 						$page['unreachable'] = true;
+					}
+					if ( 'pages' === $job['phase'] ) {
+						// A child page under this block can't be seen, so
+						// it can't be told apart from one Notion deleted.
+						$job['complete'] = false;
 					}
 					$type = $parent_id === $page['root']
 						? 'page'
@@ -1509,37 +1611,55 @@ final class NotionController {
 	}
 
 	/**
-	 * Explains why a database import stops when a newer import of the same
+	 * Explains why an import stops when a newer import of the same page or
 	 * collection has started, or returns null while it's the current one.
-	 * Stopping keeps it from stamping rows after the newer run did, which
-	 * would make the newer run take them for deleted.
+	 * Stopping keeps it from stamping documents after the newer run did,
+	 * which would make the newer run take them for deleted.
 	 *
 	 * @param string $job_id Job identifier.
 	 * @param array  $job    Job state.
 	 */
 	private function overtaken_message( string $job_id, array $job ): ?string {
-		if ( 'database' !== $job['kind'] || get_post_meta( (int) $job['document_id'], Importer::META_COLLECTION_RUN, true ) === $job_id ) {
+		if ( get_post_meta( (int) $job['document_id'], Importer::META_COLLECTION_RUN, true ) === $job_id ) {
 			return null;
 		}
 
-		return __( 'A newer import of this collection started, so this one stopped.', 'cortext' );
+		return 'page' === $job['kind']
+			? __( 'A newer import of this page started, so this one stopped.', 'cortext' )
+			: __( 'A newer import of this collection started, so this one stopped.', 'cortext' );
 	}
 
 	/**
-	 * Explains why an earlier import's collection can't be updated, or
-	 * returns null when it can.
+	 * The error that stops an import from updating what an earlier import
+	 * of the same page or collection made, or null when it can: the user
+	 * has to be able to edit it, and it can't be archived or locked.
 	 *
-	 * @param int $collection_id Collection an earlier import created.
+	 * @param int  $document_id Page or collection an earlier import made.
+	 * @param bool $is_page     Whether it's a page.
 	 */
-	private function blocked_update_message( int $collection_id ): ?string {
-		if ( Documents::STATUS_ARCHIVED === get_post_status( $collection_id ) ) {
-			return __( 'This collection was imported before and is archived. Unarchive it to import it again.', 'cortext' );
-		}
-		if ( DocumentFreeze::is_frozen( $collection_id ) ) {
-			return __( 'This collection was imported before and is locked. Unlock it to import it again.', 'cortext' );
+	private function refuse_update( int $document_id, bool $is_page ): ?WP_Error {
+		if ( ! current_user_can( 'edit_post', $document_id ) ) {
+			return new WP_Error(
+				'cortext_notion_import_forbidden',
+				$is_page
+					? __( 'This page was imported before, and you can’t edit it.', 'cortext' )
+					: __( 'This collection was imported before, and you can’t edit it.', 'cortext' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
 		}
 
-		return null;
+		$message = null;
+		if ( Documents::STATUS_ARCHIVED === get_post_status( $document_id ) ) {
+			$message = $is_page
+				? __( 'This page was imported before and is archived. Unarchive it to import it again.', 'cortext' )
+				: __( 'This collection was imported before and is archived. Unarchive it to import it again.', 'cortext' );
+		} elseif ( DocumentFreeze::is_frozen( $document_id ) ) {
+			$message = $is_page
+				? __( 'This page was imported before and is locked. Unlock it to import it again.', 'cortext' )
+				: __( 'This collection was imported before and is locked. Unlock it to import it again.', 'cortext' );
+		}
+
+		return null === $message ? null : new WP_Error( 'cortext_notion_import_collection_blocked', $message, array( 'status' => 409 ) );
 	}
 
 	private function load_job( string $job_id ): ?array {

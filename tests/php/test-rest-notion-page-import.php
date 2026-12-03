@@ -17,6 +17,7 @@ use Cortext\Notion\Connection;
 use Cortext\Notion\Importer;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
@@ -39,6 +40,7 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 	private const HOTFIX      = 5;
 	private const POLICIES    = 6;
 	private const POLICIES_2  = 7;
+	private const NEW_PAGE    = 8;
 	private const READING     = 20;
 	private const LINKED_VIEW = 21;
 	private const ROW_1       = 30;
@@ -70,6 +72,29 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 	 */
 	private array $not_found = array();
 
+	/**
+	 * Page titles changed in Notion, by fixture number.
+	 *
+	 * @var array<int,string>
+	 */
+	private array $renamed = array();
+
+	/**
+	 * Pages whose icon and cover were taken away in Notion, with when that
+	 * edit happened, by fixture number.
+	 *
+	 * @var array<int,string>
+	 */
+	private array $plain = array();
+
+	/**
+	 * Child pages each page has in Notion instead of the default ones, by
+	 * fixture number.
+	 *
+	 * @var array<int,int[]>
+	 */
+	private array $child_pages = array();
+
 	public function set_up(): void {
 		parent::set_up();
 		delete_option( ReportStore::OPTION );
@@ -95,6 +120,9 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		$this->requests        = array();
 		$this->rate_limit_once = array();
 		$this->not_found       = array();
+		$this->renamed         = array();
+		$this->child_pages     = array();
+		$this->plain           = array();
 		add_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10, 3 );
 		$this->install_fake_notion_files();
 
@@ -338,17 +366,190 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		$this->assertStringContainsString( 'Fix it fast.', $this->content( self::HOTFIX ) );
 	}
 
-	public function test_a_second_import_makes_a_copy_that_links_to_itself(): void {
-		$first          = $this->run_import();
-		$this->requests = array();
-
+	public function test_importing_a_page_again_updates_its_tree_instead_of_copying_it(): void {
+		$first  = $this->run_import();
 		$second = $this->run_import();
 
-		$this->assertNotSame( $first['document_id'], $second['document_id'] );
-		$copy = $this->documents( self::CODE_REVIEW );
-		$this->assertCount( 2, $copy );
-		$content = wp_unslash( (string) get_post_field( 'post_content', $second['document_id'] ) );
-		$this->assertStringContainsString( $this->mention( max( $copy ) ), $content );
+		$this->assertSame( $first['document_id'], $second['document_id'] );
+		$this->assertTrue( $second['updating'] );
+		$this->assertSame( 0, $second['created'] );
+		$this->assertSame( 0, $second['trashed'] );
+		// One document per page and row, and one collection.
+		foreach ( array( self::HANDBOOK, self::ONBOARDING, self::ENGINEERING, self::CODE_REVIEW, self::HOTFIX, self::POLICIES, self::POLICIES_2, self::ROW_1, self::ROW_2 ) as $number ) {
+			$this->document( $number );
+		}
+		$collections = array_filter(
+			\WorDBless\Posts::init()->posts,
+			fn( $post ): bool => self::id( self::DATA_SOURCE ) === get_post_meta( (int) $post->ID, Importer::META_COLLECTION_DS_ID, true )
+		);
+		$this->assertCount( 1, $collections );
+		$this->assertStringContainsString( '<p>Start with ' . $this->mention( $this->document( self::CODE_REVIEW ) ) . '.</p>', $this->content( self::HANDBOOK ) );
+	}
+
+	public function test_renamed_moved_new_and_deleted_pages_follow_notion(): void {
+		$this->run_import();
+		$engineering = $this->document( self::ENGINEERING );
+		$mine        = (int) ( new \Cortext\Documents() )->save(
+			array(
+				'title'  => 'Written in Cortext',
+				'status' => 'private',
+				'parent' => $engineering,
+			)
+		);
+
+		$this->renamed[ self::ONBOARDING ]      = 'Welcome';
+		$this->child_pages[ self::ONBOARDING ]  = array( self::POLICIES_2, self::HOTFIX );
+		$this->child_pages[ self::CODE_REVIEW ] = array();
+		$this->child_pages[ self::HANDBOOK ]    = array( self::ONBOARDING, self::NEW_PAGE );
+		$job                                    = $this->run_import();
+
+		$this->assertSame( 1, $job['created'] );
+		$this->assertSame( 1, $job['trashed'], 'Policies, gone from Notion.' );
+		$this->assertSame( 'trash', get_post_status( $this->document( self::POLICIES ) ) );
+		$this->assertSame( 'private', get_post_status( $mine ), 'A page written in Cortext stays.' );
+		$this->assertSame(
+			array(
+				'Team handbook' => array(
+					'Welcome'       => array(
+						'Policies'         => array(),
+						'Hotfix checklist' => array(),
+					),
+					'Engineering'   => array(
+						'Code review'        => array(),
+						'Written in Cortext' => array(),
+					),
+					'Reading list'  => array(),
+					'New in Notion' => array(),
+				),
+			),
+			$this->tree( 0 )
+		);
+	}
+
+	public function test_an_icon_and_cover_taken_away_in_notion_go_away(): void {
+		$this->run_import();
+		$root = $this->document( self::HANDBOOK );
+		$this->assertGreaterThan( 0, (int) get_post_thumbnail_id( $root ) );
+
+		$this->plain[ self::HANDBOOK ] = '2026-12-01T11:00:00.000Z';
+		$this->run_import();
+
+		$this->assertFalse( metadata_exists( 'post', $root, DocumentIdentity::META_KEY ) );
+		$this->assertSame( 0, (int) get_post_thumbnail_id( $root ) );
+		$content = $this->content( self::HANDBOOK );
+		$this->assertFalse( has_block( 'cortext/document-icon', $content ) );
+		$this->assertFalse( has_block( 'cortext/document-cover', $content ) );
+	}
+
+	public function test_a_page_trashed_in_cortext_stays_there(): void {
+		$this->run_import();
+		$code_review = $this->document( self::CODE_REVIEW );
+		wp_trash_post( $code_review );
+
+		$this->run_import();
+
+		$this->assertSame( array( $code_review ), $this->documents( self::CODE_REVIEW ) );
+		$this->assertSame( 'trash', get_post_status( $code_review ) );
+		$this->assertSame( 'trash', get_post_status( $this->document( self::HOTFIX ) ) );
+	}
+
+	public function test_nothing_goes_to_trash_when_part_of_the_tree_cant_be_read(): void {
+		$this->run_import();
+		$this->child_pages[ self::HANDBOOK ] = array( self::ONBOARDING );
+		$this->not_found[]                   = '/pages/' . self::id( self::ONBOARDING );
+
+		$job = $this->run_import();
+
+		$this->assertSame( 0, $job['trashed'] );
+		$this->assertSame( 'private', get_post_status( $this->document( self::POLICIES ) ) );
+	}
+
+	public function test_an_import_of_the_page_overtaken_by_a_newer_one_stops(): void {
+		$this->run_import();
+		$older = $this->start();
+		$this->start();
+
+		$stopped = $this->tick( $older['job_id'] );
+
+		$this->assertSame( 'error', $stopped['status'] );
+		$this->assertSame( 'A newer import of this page started, so this one stopped.', $stopped['message'] );
+	}
+
+	public function test_pages_the_import_leaves_alone_stay_with_what_is_under_them(): void {
+		$this->run_import();
+		$onboarding  = $this->document( self::ONBOARDING );
+		$policies    = $this->document( self::POLICIES_2 );
+		$engineering = $this->document( self::ENGINEERING );
+		$code_review = $this->document( self::CODE_REVIEW );
+		update_post_meta( $onboarding, DocumentFreeze::FROZEN_AT_META, time() );
+		$deny = static function ( array $caps, string $cap, int $user_id, array $args ) use ( $engineering ): array {
+			unset( $user_id );
+			return 'edit_post' === $cap && $engineering === (int) ( $args[0] ?? 0 ) ? array( 'do_not_allow' ) : $caps;
+		};
+		add_filter( 'map_meta_cap', $deny, 10, 4 );
+
+		$job = $this->run_import();
+		remove_filter( 'map_meta_cap', $deny, 10 );
+
+		$this->assertSame( 0, $job['trashed'] );
+		foreach ( array( $onboarding, $policies, $engineering, $code_review ) as $id ) {
+			$this->assertSame( 'private', get_post_status( $id ) );
+		}
+	}
+
+	public function test_an_older_copy_outside_trash_is_the_one_updated(): void {
+		$first = $this->run_import();
+		$newer = ( new Importer() )->create_page( 'Team handbook', self::id( self::HANDBOOK ) );
+		wp_trash_post( $newer );
+
+		$again = $this->run_import();
+
+		$this->assertSame( $first['document_id'], $again['document_id'] );
+		$this->assertCount( 2, $this->documents( self::HANDBOOK ) );
+	}
+
+	public function test_a_copy_in_the_tree_wins_over_a_newer_one_elsewhere(): void {
+		$this->run_import();
+		$in_tree   = $this->document( self::CODE_REVIEW );
+		$elsewhere = ( new Importer() )->create_page( 'Code review', self::id( self::CODE_REVIEW ) );
+
+		$job = $this->run_import();
+
+		$this->assertSame( 0, $job['trashed'] );
+		$this->assertSame( 'private', get_post_status( $in_tree ) );
+		$this->assertSame( $this->document( self::ENGINEERING ), (int) get_post_field( 'post_parent', $in_tree ) );
+		$this->assertSame( 0, (int) get_post_field( 'post_parent', $elsewhere ), 'The other copy stays where it is.' );
+	}
+
+	public function test_a_page_import_leaves_the_rows_of_a_collection_a_newer_import_took_over(): void {
+		$this->run_import();
+		$page = $this->start();
+		for ( $i = 0; $i < 50 && 'rows' !== $page['phase']; $i++ ) {
+			$page = $this->tick( $page['job_id'] );
+		}
+		$this->assertSame( 'rows', $page['phase'] );
+
+		$database = $this->start( 'data_source_id', self::DATA_SOURCE );
+		for ( $i = 0; $i < 50 && $page['has_more']; $i++ ) {
+			$page = $this->tick( $page['job_id'] );
+		}
+
+		$this->assertNotSame( $page['job_id'], get_post_meta( $this->document( self::ROW_1 ), Importer::META_ROW_SYNC_RUN, true ) );
+		unset( $database );
+	}
+
+	public function test_a_page_counts_as_updated_once(): void {
+		$this->run_import();
+
+		$this->renamed[ self::HANDBOOK ] = 'Handbook';
+		$renamed                         = $this->run_import();
+
+		$this->renamed[ self::HANDBOOK ] = 'Our handbook';
+		$this->plain[ self::HANDBOOK ]   = '2026-12-01T11:00:00.000Z';
+		$renamed_and_plain               = $this->run_import();
+
+		$this->assertSame( 1, $renamed['updated'], 'A renamed page the import started from counts.' );
+		$this->assertSame( 1, $renamed_and_plain['updated'], 'A page renamed that lost its icon counts once.' );
 	}
 
 	public function test_the_import_stops_when_the_page_is_archived(): void {
@@ -581,6 +782,7 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 			self::HOTFIX      => 'Hotfix checklist',
 			self::POLICIES    => 'Policies',
 			self::POLICIES_2  => 'Policies',
+			self::NEW_PAGE    => 'New in Notion',
 			self::ROW_1       => 'Shape Up',
 			self::ROW_2       => 'Working in Public',
 		);
@@ -594,9 +796,9 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		);
 
 		$page = array(
-			'object'     => 'page',
-			'id'         => self::id( $number ),
-			'parent'     => isset( $parents[ $number ] )
+			'object'           => 'page',
+			'id'               => self::id( $number ),
+			'parent'           => isset( $parents[ $number ] )
 				? array(
 					'type'    => 'page_id',
 					'page_id' => self::id( $parents[ $number ] ),
@@ -605,18 +807,21 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 					'type'      => 'workspace',
 					'workspace' => true,
 				),
-			'icon'       => null,
-			'cover'      => null,
-			'properties' => array(
+			'icon'             => null,
+			'cover'            => null,
+			'last_edited_time' => '2026-12-01T10:00:00.000Z',
+			'properties'       => array(
 				'title' => array(
 					'id'    => 'title',
 					'type'  => 'title',
-					'title' => array( array( 'plain_text' => $titles[ $number ] ) ),
+					'title' => array( array( 'plain_text' => $this->renamed[ $number ] ?? $titles[ $number ] ) ),
 				),
 			),
 		);
 
-		if ( self::HANDBOOK === $number ) {
+		if ( isset( $this->plain[ $number ] ) ) {
+			$page['last_edited_time'] = $this->plain[ $number ];
+		} elseif ( self::HANDBOOK === $number ) {
 			$page['icon']  = array(
 				'type'  => 'emoji',
 				'emoji' => '📘',
@@ -666,6 +871,31 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 	 * @param string $id Notion id.
 	 */
 	private function children( string $id ): array {
+		$number   = $this->number( $id );
+		$children = $this->default_children( $id );
+		if ( null === $number || ! isset( $this->child_pages[ $number ] ) ) {
+			return $children;
+		}
+		// Swap the page's child pages for the ones it has now, keeping
+		// everything else where it is.
+		$children = array_values(
+			array_filter(
+				$children,
+				static fn( array $block ): bool => 'child_page' !== $block['type']
+			)
+		);
+		foreach ( $this->child_pages[ $number ] as $child ) {
+			$children[] = $this->child_page( $child, $this->page_object( $child )['properties']['title']['title'][0]['plain_text'] );
+		}
+		return $children;
+	}
+
+	/**
+	 * Children of a fixture page or block as first imported.
+	 *
+	 * @param string $id Notion id.
+	 */
+	private function default_children( string $id ): array {
 		switch ( $this->number( $id ) ?? $id ) {
 			case self::HANDBOOK:
 				return array(
@@ -800,9 +1030,9 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		return $job;
 	}
 
-	private function start(): array {
+	private function start( string $param = 'page_id', int $number = self::HANDBOOK ): array {
 		$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/import/start' );
-		$request->set_param( 'page_id', self::id( self::HANDBOOK ) );
+		$request->set_param( $param, self::id( $number ) );
 
 		$response = rest_do_request( $request );
 		$this->assertSame( 200, $response->get_status() );
@@ -870,6 +1100,7 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 			if (
 				Document::POST_TYPE === $post->post_type
 				&& $parent === (int) $post->post_parent
+				&& 'trash' !== $post->post_status
 				&& \Cortext\PostType\DocumentPlacement::is_in_tree( (int) $post->ID )
 			) {
 				$children[ (int) $post->ID ] = $post;

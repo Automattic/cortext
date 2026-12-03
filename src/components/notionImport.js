@@ -192,8 +192,7 @@ async function abandonImport( jobId, message ) {
  * created, updated, trashed, phase, content_total, content_done, skipped,
  * status, has_more, document_id }`. Resolves with the final state, or
  * rejects with the first error encountered. What came in so far stays in
- * Cortext; importing the database again updates it, and importing the page
- * again makes a new copy.
+ * Cortext, and importing the database or the page again updates it.
  *
  * When it rejects after the job started, it also tells the server the job
  * stopped, so it's listed in the recent imports. That can take up to a

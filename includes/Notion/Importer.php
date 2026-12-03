@@ -19,9 +19,9 @@
  *     it changed.
  *   - `trash_missing_rows`: moves rows Notion no longer has to Trash.
  *
- * When a database is imported again, what came from Notion follows Notion:
- * its titles, values and bodies are written again. Properties and rows
- * added in Cortext have no Notion id, so no import touches them.
+ * When a database or page is imported again, what came from Notion follows
+ * Notion: its titles, values and bodies are written again. Properties, rows
+ * and pages added in Cortext have no Notion id, so no import touches them.
  *
  * Everything is a `crtxt_document`: a collection is a document designated by
  * its mirror term in the `crtxt_trait` taxonomy (its schema lives in
@@ -53,6 +53,7 @@ use Cortext\Editor\DocumentPropertiesBlock;
 use Cortext\Import\Report;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -73,10 +74,10 @@ final class Importer {
 	 * same records.
 	 */
 
-	/** Import run the collection was last started with. */
+	/** Import run the collection or imported page was last started with. */
 	public const META_COLLECTION_RUN = '_cortext_sync_current_run';
 
-	/** Import run that last saw the row in its source. */
+	/** Import run that last saw the row, page or collection in its source. */
 	public const META_ROW_SYNC_RUN = '_cortext_sync_run';
 
 	/** When the row was last edited in its source, as of the last import. */
@@ -176,28 +177,58 @@ final class Importer {
 
 	/**
 	 * The collection an earlier import of this data source created, or 0.
+	 * See `pick_copy` for which one when there are several.
 	 * When there are several, for example from importing a page that holds
 	 * the database more than once, the newest, which is the one links to
 	 * the database point to. Collections in Trash don't count, so importing
 	 * again starts over.
 	 *
 	 * @param string $data_source_id Notion data source id.
+	 * @param int    $root_id        Page a page import started from, or 0.
 	 */
-	public function find_collection( string $data_source_id ): int {
-		$ids = get_posts(
-			array(
-				'post_type'      => Document::POST_TYPE,
-				'post_status'    => 'any',
-				'meta_key'       => self::META_COLLECTION_DS_ID, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-				'meta_value'     => $data_source_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-				'fields'         => 'ids',
-				'orderby'        => 'ID',
-				'order'          => 'DESC',
-				'posts_per_page' => 1,
-				'no_found_rows'  => true,
-			)
+	public function find_collection( string $data_source_id, int $root_id = 0 ): int {
+		return $this->pick_copy(
+			get_posts(
+				array(
+					'post_type'      => Document::POST_TYPE,
+					'post_status'    => array_keys( get_post_stati() ),
+					'meta_key'       => self::META_COLLECTION_DS_ID, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+					'meta_value'     => $data_source_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+					'fields'         => 'ids',
+					'orderby'        => 'ID',
+					'order'          => 'DESC',
+					'posts_per_page' => -1,
+					'no_found_rows'  => true,
+				)
+			),
+			$root_id
 		);
-		return array() === $ids ? 0 : (int) $ids[0];
+	}
+
+	/**
+	 * Which of the copies earlier imports made of one Notion item an import
+	 * works with. Under `$root_id`, the page a page import started from, a
+	 * copy already in that tree comes first, even in Trash, where it stays;
+	 * otherwise a copy that isn't in Trash; the newest of each, which is the
+	 * one links point to. Without a root, a copy in Trash never counts, so
+	 * importing again starts over.
+	 *
+	 * @param int[] $ids     Copies, newest first.
+	 * @param int   $root_id Page the import started from, or 0.
+	 * @return int The copy, or 0.
+	 */
+	private function pick_copy( array $ids, int $root_id ): int {
+		$live = array();
+		foreach ( array_map( 'intval', $ids ) as $id ) {
+			$in_trash = Documents::STATUS_TRASH === get_post_status( $id );
+			if ( $root_id > 0 && in_array( $root_id, get_post_ancestors( $id ), true ) ) {
+				return $id;
+			}
+			if ( ! $in_trash ) {
+				$live[] = $id;
+			}
+		}
+		return $live[0] ?? 0;
 	}
 
 	/**
@@ -345,12 +376,113 @@ final class Importer {
 	public function create_page( string $title, string $notion_id, int $parent_id = 0 ) {
 		return ( new Documents() )->save(
 			array(
-				'title'  => $title,
+				// Saving unslashes the title.
+				'title'  => wp_slash( trim( $title ) ),
 				'status' => 'private',
 				'parent' => $parent_id,
 				'meta'   => array( self::META_ROW_PAGE_ID => $notion_id ),
 			)
 		);
+	}
+
+	/**
+	 * The page tree document an earlier import made of a Notion page, or 0.
+	 * See `pick_copy` for which one when there are several.
+	 *
+	 * @param string $notion_id Notion page id.
+	 * @param int    $root_id   Page the import started from, or 0.
+	 */
+	public function find_page( string $notion_id, int $root_id = 0 ): int {
+		return $this->pick_copy(
+			get_posts(
+				array(
+					'post_type'      => Document::POST_TYPE,
+					'post_status'    => array_keys( get_post_stati() ),
+					'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+						array(
+							'key'   => self::META_ROW_PAGE_ID,
+							'value' => $notion_id,
+						),
+						DocumentPlacement::in_tree_meta_clause(),
+					),
+					'fields'         => 'ids',
+					'orderby'        => 'ID',
+					'order'          => 'DESC',
+					'posts_per_page' => -1,
+					'no_found_rows'  => true,
+				)
+			),
+			$root_id
+		);
+	}
+
+	/**
+	 * Gives an imported page the title its Notion page has now and moves it
+	 * under `$parent_id`, where Notion has it.
+	 *
+	 * @param int    $document_id Page document ID.
+	 * @param string $title       Title in Notion.
+	 * @param int    $parent_id   Parent document.
+	 * @return bool Whether anything changed.
+	 */
+	public function update_page( int $document_id, string $title, int $parent_id ): bool {
+		$title = trim( $title );
+		if ( get_post_field( 'post_title', $document_id ) === $title ) {
+			return $this->move_under( $document_id, $parent_id );
+		}
+		$payload = array(
+			'id'    => $document_id,
+			// Saving unslashes the title.
+			'title' => wp_slash( $title ),
+		);
+		if ( (int) get_post_field( 'post_parent', $document_id ) !== $parent_id ) {
+			$payload['parent'] = $parent_id;
+		}
+		return ! ( ( new Documents() )->save( $payload ) instanceof WP_Error );
+	}
+
+	/**
+	 * Moves an imported page or collection under `$parent_id` when it's
+	 * somewhere else.
+	 *
+	 * @param int $document_id Document ID.
+	 * @param int $parent_id   Parent document.
+	 * @return bool Whether it moved.
+	 */
+	public function move_under( int $document_id, int $parent_id ): bool {
+		if ( (int) get_post_field( 'post_parent', $document_id ) === $parent_id ) {
+			return false;
+		}
+		return ! ( ( new Documents() )->save(
+			array(
+				'id'     => $document_id,
+				'parent' => $parent_id,
+			)
+		) instanceof WP_Error );
+	}
+
+	/**
+	 * Marks a document as seen by import run `$run_id`.
+	 *
+	 * @param int    $document_id Document ID.
+	 * @param string $run_id      Id of the run.
+	 */
+	public function stamp( int $document_id, string $run_id ): void {
+		update_post_meta( $document_id, self::META_ROW_SYNC_RUN, $run_id );
+	}
+
+	/**
+	 * Records when a page was last edited in Notion, so its content and look
+	 * are only brought in again once it changes.
+	 *
+	 * @param int    $document_id Page document ID.
+	 * @param string $edited_time Notion's `last_edited_time`.
+	 * @return bool Whether the page changed in Notion since its content was
+	 *              last brought in.
+	 */
+	public function note_edited_time( int $document_id, string $edited_time ): bool {
+		update_post_meta( $document_id, self::META_ROW_EDITED_TIME, $edited_time );
+		return '' === $edited_time || get_post_meta( $document_id, self::META_ROW_CONTENT_TIME, true ) !== $edited_time;
 	}
 
 	/**
@@ -655,18 +787,19 @@ final class Importer {
 	}
 
 	/**
-	 * Brings an imported row's icon and cover in line with its Notion page,
-	 * except for an image icon or a cover Notion has, which the content
-	 * phase copies: sets the emoji icon the page has now, and takes away
-	 * the icon or cover the page no longer has, with their header blocks.
+	 * Brings an imported row's or page's icon and cover in line with its
+	 * Notion page, except for an image icon or a cover Notion has, which
+	 * `apply_identity` copies: sets the emoji icon the page has now, and
+	 * takes away the icon or cover the page no longer has, with their
+	 * header blocks.
 	 *
-	 * @param int    $row_id   Row document ID.
+	 * @param int    $row_id   Row or page document ID.
 	 * @param string $emoji    Stored form of the page's emoji icon, or empty.
 	 * @param bool   $no_icon  Whether the page has no icon.
 	 * @param bool   $no_cover Whether the page has no cover.
 	 * @return bool Whether anything changed.
 	 */
-	private function follow_notion_identity( int $row_id, string $emoji, bool $no_icon, bool $no_cover ): bool {
+	public function follow_notion_identity( int $row_id, string $emoji, bool $no_icon, bool $no_cover ): bool {
 		$content = (string) get_post_field( 'post_content', $row_id );
 		$next    = $content;
 		$changed = false;
@@ -850,6 +983,56 @@ final class Importer {
 			}
 			if ( wp_trash_post( $id ) ) {
 				++$trashed;
+			}
+		}
+		return $trashed;
+	}
+
+	/**
+	 * Pages and collections under an imported page that came from Notion and
+	 * weren't seen by run `$run_id` go to Trash, with what's nested under
+	 * them. It follows the run's walk of the tree: what the run left alone
+	 * (archived, locked, or that the user can't edit) stays, and so does
+	 * everything under it, and nothing moves when a newer import of the page
+	 * has started. Call it only after a run went through the whole tree.
+	 *
+	 * @param int    $root_id Page the import started from.
+	 * @param string $run_id  Id of the run that just finished.
+	 * @return int Pages and collections moved to Trash.
+	 */
+	public function trash_missing_pages( int $root_id, string $run_id ): int {
+		if ( get_post_meta( $root_id, self::META_COLLECTION_RUN, true ) !== $run_id ) {
+			return 0;
+		}
+
+		$trashed = 0;
+		$parents = array( $root_id );
+		while ( array() !== $parents ) {
+			// Whole posts, so their status and meta come with them.
+			$children = get_posts(
+				array(
+					'post_type'      => Document::POST_TYPE,
+					'post_status'    => 'any',
+					'post_parent'    => array_shift( $parents ),
+					'posts_per_page' => -1,
+					'no_found_rows'  => true,
+				)
+			);
+			foreach ( $children as $child ) {
+				$id          = (int) $child->ID;
+				$from_notion = metadata_exists( 'post', $id, self::META_ROW_PAGE_ID ) || metadata_exists( 'post', $id, self::META_COLLECTION_DS_ID );
+				if ( ! $from_notion || get_post_meta( $id, self::META_ROW_SYNC_RUN, true ) === $run_id ) {
+					$parents[] = $id;
+					continue;
+				}
+				if (
+					Documents::is_live_status( $child->post_status )
+					&& ! DocumentFreeze::is_frozen( $id )
+					&& current_user_can( 'edit_post', $id )
+					&& wp_trash_post( $id )
+				) {
+					++$trashed;
+				}
 			}
 		}
 		return $trashed;
