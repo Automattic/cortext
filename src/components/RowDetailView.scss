@@ -1157,6 +1157,17 @@
 		line-height: 1.4;
 	}
 
+	&__place {
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-05;
+
+		> .components-dropdown {
+			flex: 1 1 auto;
+			min-width: 0;
+		}
+	}
+
 	&__property-trigger.components-button {
 		align-items: center;
 		justify-content: flex-start;

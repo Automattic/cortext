@@ -11,6 +11,29 @@ export function placeCoordsKey( fieldId ) {
 	return `place-coords-${ toRecordId( fieldId ) }`;
 }
 
+// A place picked in the editor carries its text and coordinates together
+// until it's saved, so both are written in one request.
+export function isPlaceValue( value ) {
+	return (
+		value !== null &&
+		typeof value === 'object' &&
+		! Array.isArray( value ) &&
+		'text' in value &&
+		'coords' in value
+	);
+}
+
+export function placeText( value ) {
+	return isPlaceValue( value ) ? value.text : value ?? '';
+}
+
+export function placeMeta( fieldId, value ) {
+	return {
+		[ fieldId ]: value.text,
+		[ placeCoordsKey( fieldId ) ]: value.coords,
+	};
+}
+
 export function parsePlaceCoords( coords ) {
 	const [ lat, lon ] = String( coords ?? '' )
 		.split( ',' )
