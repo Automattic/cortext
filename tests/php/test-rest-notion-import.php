@@ -74,6 +74,13 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	private bool $rate_limit_next_children = false;
 
 	/**
+	 * When set, the next request for a row's page answers 429.
+	 *
+	 * @var bool
+	 */
+	private bool $rate_limit_next_page = false;
+
+	/**
 	 * Page or block whose children Notion answers with a 404.
 	 *
 	 * @var string
@@ -130,6 +137,15 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	 * @var array<string,array<string,array>>
 	 */
 	private array $values = array();
+
+	/**
+	 * Property values Notion answers for a row page fetched on its own,
+	 * by page id, then property name. A page without them answers with the
+	 * ones that come with the query.
+	 *
+	 * @var array<string,array<string,array>>
+	 */
+	private array $page_values = array();
 
 	/**
 	 * Row titles per page id, when they differ from "Row {page}.{index}".
@@ -190,6 +206,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->next_page                = 0;
 		$this->query_pages              = 2;
 		$this->rate_limit_next_children = false;
+		$this->rate_limit_next_page     = false;
 		$this->not_found                = '';
 		$this->with_media               = false;
 		$this->extra_media_blocks       = array();
@@ -197,13 +214,14 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->with_formulas            = false;
 		$this->requests                 = array();
 		delete_option( ReportStore::OPTION );
-		$this->schema  = array();
-		$this->values  = array();
-		$this->titles  = array();
-		$this->deleted = array();
-		$this->edited  = array();
-		$this->bodies  = array();
-		$this->emoji   = null;
+		$this->schema      = array();
+		$this->values      = array();
+		$this->page_values = array();
+		$this->titles      = array();
+		$this->deleted     = array();
+		$this->edited      = array();
+		$this->bodies      = array();
+		$this->emoji       = null;
 		add_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10, 3 );
 		$this->install_fake_notion_files();
 
@@ -367,11 +385,11 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			array(
 				Report::UNSUPPORTED_PROPERTY => array(
 					'count'     => 1,
-					'kinds'     => array( 'files' => 1 ),
+					'kinds'     => array( 'verification' => 1 ),
 					'documents' => array(
 						$started['document_id'] => array(
-							'kinds'  => array( 'files' => 1 ),
-							'labels' => array( 'Attachments' ),
+							'kinds'  => array( 'verification' => 1 ),
+							'labels' => array( 'Signed off' ),
 						),
 					),
 				),
@@ -800,6 +818,207 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		);
 		$this->assertCount( 1, $copies, 'The row is updated, not copied.' );
 		$this->assertStringContainsString( 'uploads/photo.png', $this->row_content( self::row_page_id( 1, 1 ) ) );
+	}
+
+	public function test_a_files_property_brings_its_files_into_the_media_library(): void {
+		$this->with_files( self::row_page_id( 1, 1 ), array( self::hosted_file( 'contract.pdf' ), self::external_file( 'https://images.test/diagram.png' ) ) );
+
+		$done = $this->import_files();
+
+		$this->assertSame( array(), self::files_not_copied( $done ) );
+		$this->assertSame( array( 'Signed off' ), $this->job_report( $done['job_id'] )[ Report::UNSUPPORTED_PROPERTY ]['documents'][ $done['collections'][0]['document_id'] ]['labels'], 'Only the property Cortext has no match for is left out.' );
+		$row = $this->row_id( self::row_page_id( 1, 1 ) );
+		$this->assertSame( 'files', get_post_meta( $this->files_field( $done ), 'type', true ) );
+		$this->assertSame(
+			array( $this->attachment_named( 'contract' ), $this->attachment_named( 'diagram' ) ),
+			$this->stored_files( $done, $row ),
+			'Both files are in the property, in Notion\'s order.'
+		);
+		$this->assertSame( $row, (int) get_post_field( 'post_parent', $this->attachment_named( 'contract' ) ) );
+		$this->assertContains( self::notion_file_url( 'contract.pdf', 'fresh' ), $this->file_downloads, 'The file comes from the address Notion gives in the content phase.' );
+		$this->assertNotContains( self::notion_file_url( 'contract.pdf' ), $this->file_downloads );
+		$this->assertSame( array(), $this->stored_files( $done, $this->row_id( self::row_page_id( 1, 2 ) ) ) );
+	}
+
+	public function test_a_file_of_a_files_property_that_cannot_be_copied_is_counted_with_the_property(): void {
+		$this->expired_files = array( 'contract.pdf' );
+		$this->with_files( self::row_page_id( 1, 1 ), array( self::hosted_file( 'contract.pdf' ), self::external_file( 'https://images.test/diagram.png' ) ) );
+
+		$done = $this->import_files();
+
+		$row = $this->row_id( self::row_page_id( 1, 1 ) );
+		$this->assertSame( array( 'files' => 1 ), self::files_not_copied( $done ) );
+		$this->assertSame(
+			array(
+				'kinds'  => array( 'files' => 1 ),
+				'labels' => array( 'Files' ),
+			),
+			$this->job_report( $done['job_id'] )[ Report::FILE_NOT_COPIED ]['documents'][ $row ]
+		);
+		$this->assertSame(
+			array( 'files' => 1 ),
+			( (array) $done['collections'][0]['skipped'] )[ Report::FILE_NOT_COPIED ]['kinds'],
+			'It counts for the collection too.'
+		);
+		$this->assertSame( array( $this->attachment_named( 'diagram' ) ), $this->stored_files( $done, $row ), 'The file that did copy is kept.' );
+	}
+
+	public function test_files_are_not_copied_into_a_files_property_for_someone_who_cannot_upload_them(): void {
+		$contributor_id = $this->create_user( 'contributor' );
+		( new Connection( $contributor_id ) )->save( 'secret', 'Workspace' );
+		wp_set_current_user( $contributor_id );
+		$this->with_files( self::row_page_id( 1, 1 ), array( self::hosted_file( 'contract.pdf' ), self::external_file( 'https://images.test/diagram.png' ) ) );
+
+		$done = $this->import_files();
+
+		$this->assertSame( array( 'files' => 2 ), self::files_not_copied( $done ) );
+		$this->assertSame(
+			array( 'Files' ),
+			$this->job_report( $done['job_id'] )[ Report::FILE_NOT_COPIED ]['documents'][ $this->row_id( self::row_page_id( 1, 1 ) ) ]['labels'],
+			'The property is named once.'
+		);
+		$this->assertSame( array(), $this->attachment_ids() );
+		$this->assertSame( array(), $this->file_downloads );
+	}
+
+	public function test_a_rows_files_properties_come_from_one_request_for_its_page(): void {
+		$page_id = self::row_page_id( 1, 1 );
+		$this->with_files( $page_id, array( self::hosted_file( 'contract.pdf' ) ) );
+		$this->with_files( $page_id, array( self::hosted_file( 'sketch.png' ) ), 'Drafts', 'dr' );
+
+		$done = $this->import_files();
+
+		$row = $this->row_id( $page_id );
+		$this->assertSame( array( $this->attachment_named( 'contract' ) ), $this->stored_files( $done, $row ) );
+		$this->assertSame(
+			array( $this->attachment_named( 'sketch' ) ),
+			array_map( 'intval', get_post_meta( $row, 'field-' . $this->field_named( $done['collections'][0]['document_id'], 'Drafts' ), false ) )
+		);
+		$this->assertCount( 1, preg_grep( '#/pages/' . preg_quote( $page_id, '#' ) . '$#', $this->requests ) );
+	}
+
+	public function test_a_row_whose_page_notion_no_longer_answers_for_keeps_its_files(): void {
+		$page_id = self::row_page_id( 1, 1 );
+		$this->with_files( $page_id, array( self::hosted_file( 'contract.pdf' ) ) );
+		$first     = $this->import_files();
+		$stored    = $this->stored_files( $first, $this->row_id( $page_id ) );
+		$downloads = $this->file_downloads;
+
+		$this->with_files( $page_id, array( self::hosted_file( 'contract.pdf', 'second' ), self::hosted_file( 'sketch.png', 'second' ) ) );
+		$this->not_found = $page_id;
+		$again           = $this->import_files();
+
+		$this->assertSame( $stored, $this->stored_files( $again, $this->row_id( $page_id ) ) );
+		$this->assertSame( $downloads, $this->file_downloads );
+		$this->assertSame( array(), self::files_not_copied( $again ) );
+	}
+
+	public function test_files_property_copies_pick_up_after_notion_asks_to_slow_down(): void {
+		$this->with_files( self::row_page_id( 1, 1 ), array( self::hosted_file( 'contract.pdf' ), self::external_file( 'https://images.test/diagram.png' ) ) );
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+		$this->assertSame( 'content', $this->tick( $started['job_id'] )['phase'] );
+
+		$this->rate_limit_next_page = true;
+		$request                    = new WP_REST_Request( 'POST', "/cortext/v1/notion/import/{$started['job_id']}/tick" );
+		$request->set_param( 'job_id', $started['job_id'] );
+		$this->assertSame( 429, rest_do_request( $request )->get_status() );
+		$this->assertSame( array(), $this->file_downloads );
+
+		$done = $this->run_to_the_end( $started['job_id'] ) + array( 'job_id' => $started['job_id'] );
+
+		$this->assertCount( 2, $this->file_downloads, 'Every file is downloaded once.' );
+		$this->assertSame(
+			array( $this->attachment_named( 'contract' ), $this->attachment_named( 'diagram' ) ),
+			$this->stored_files( $done, $this->row_id( self::row_page_id( 1, 1 ) ) )
+		);
+	}
+
+	public function test_importing_a_files_property_again_reuses_the_copies(): void {
+		$page_id = self::row_page_id( 1, 1 );
+		$this->with_files( $page_id, array( self::hosted_file( 'contract.pdf' ), self::external_file( 'https://images.test/diagram.png' ) ) );
+		$first       = $this->import_files();
+		$attachments = $this->attachment_ids();
+		$downloads   = $this->file_downloads;
+
+		// Notion signs its files anew on every request.
+		$this->with_files( $page_id, array( self::hosted_file( 'contract.pdf', 'second' ), self::external_file( 'https://images.test/diagram.png' ) ) );
+		$this->edited[ $page_id ] = '2026-12-01T11:00:00.000Z';
+		$this->requests           = array();
+		$again                    = $this->import_files();
+
+		$this->assertSame( $attachments, $this->attachment_ids() );
+		$this->assertSame( $downloads, $this->file_downloads );
+		$this->assertSame( $this->stored_files( $first, $this->row_id( $page_id ) ), $this->stored_files( $again, $this->row_id( $page_id ) ) );
+		$this->assertSame( 0, $again['updated'] );
+	}
+
+	public function test_a_files_property_follows_notion_when_imported_again(): void {
+		$page_id = self::row_page_id( 1, 1 );
+		$this->with_files( $page_id, array( self::hosted_file( 'contract.pdf' ), self::external_file( 'https://images.test/diagram.png' ) ) );
+		$this->import_files();
+		$contract  = $this->attachment_named( 'contract' );
+		$downloads = count( $this->file_downloads );
+
+		// Notion doesn't report the row as edited, so its body stays as it
+		// is.
+		$this->with_files( $page_id, array( self::hosted_file( 'sketch.png', 'second' ), self::hosted_file( 'contract.pdf', 'second' ) ) );
+		$this->requests = array();
+		$added          = $this->import_files();
+
+		$this->assertSame( array( $this->attachment_named( 'sketch' ), $contract ), $this->stored_files( $added, $this->row_id( $page_id ) ) );
+		$this->assertSame( array( self::notion_file_url( 'sketch.png', 'fresh' ) ), array_slice( $this->file_downloads, $downloads ), 'Only the new file is downloaded.' );
+		$this->assertSame( 1, $added['updated'] );
+		$this->assertSame( array(), preg_grep( '#/blocks/' . preg_quote( $page_id, '#' ) . '/children#', $this->requests ), 'The body isn\'t imported again.' );
+
+		$this->with_files( $page_id, array() );
+		$this->requests = array();
+		$emptied        = $this->import_files();
+
+		$this->assertSame( array(), $this->stored_files( $emptied, $this->row_id( $page_id ) ) );
+		$this->assertSame( 1, $emptied['updated'] );
+		$this->assertSame( array(), preg_grep( '#/pages/#', $this->requests ), 'Nothing has to be copied.' );
+	}
+
+	public function test_files_property_copies_carry_on_where_the_last_tick_stopped(): void {
+		// One request or download per tick.
+		add_filter( 'cortext_notion_content_tick_seconds', '__return_zero' );
+		$this->with_files( self::row_page_id( 1, 1 ), array( self::hosted_file( 'contract.pdf' ), self::external_file( 'https://images.test/diagram.png' ) ) );
+
+		$done = $this->import_files();
+
+		$this->assertSame( array(), self::files_not_copied( $done ) );
+		$this->assertCount( 2, $this->file_downloads, 'Every file is downloaded once.' );
+		$this->assertSame(
+			array( $this->attachment_named( 'contract' ), $this->attachment_named( 'diagram' ) ),
+			$this->stored_files( $done, $this->row_id( self::row_page_id( 1, 1 ) ) )
+		);
+	}
+
+	public function test_a_files_property_download_that_took_its_tick_down_is_not_tried_again(): void {
+		add_filter( 'cortext_notion_content_tick_seconds', '__return_zero' );
+		$this->with_files( self::row_page_id( 1, 1 ), array( self::hosted_file( 'contract.pdf' ), self::external_file( 'https://images.test/diagram.png' ) ) );
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+		$option            = "cortext_notion_import_{$started['job_id']}_content";
+
+		// Tick until the row's files are known, then leave the state as a
+		// tick that died inside the first download would.
+		for ( $i = 0; $i < 20; $i++ ) {
+			$this->tick( $started['job_id'] );
+			$state = json_decode( (string) get_option( $option ), true );
+			if ( null !== ( $state['files'][0]['files'] ?? null ) ) {
+				break;
+			}
+		}
+		$state['files'][0]['trying'] = true;
+		update_option( $option, (string) wp_json_encode( $state ), false );
+
+		$done = $this->run_to_the_end( $started['job_id'] );
+
+		$this->assertSame( array( 'files' => 1 ), self::files_not_copied( $done ) );
+		$this->assertSame( array( 'https://images.test/diagram.png' ), $this->file_downloads );
+		$this->assertSame( array( $this->attachment_named( 'diagram' ) ), $this->stored_files( $done, $this->row_id( self::row_page_id( 1, 1 ) ) ) );
 	}
 
 	public function test_importing_again_updates_the_collection_instead_of_copying_it(): void {
@@ -1638,15 +1857,15 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			$properties_done['notes']
 		);
 		$this->assertSame(
-			array( 'Attachments', 'Project', 'Project count' ),
+			array( 'Signed off', 'Project', 'Project count' ),
 			$this->job_report( $started['job_id'] )[ Report::UNSUPPORTED_PROPERTY ]['documents'][ $started['document_id'] ]['labels'],
 			'The recent imports list them with the properties left out.'
 		);
 		$this->assertSame(
 			array(
-				'files'    => 1,
-				'relation' => 1,
-				'rollup'   => 1,
+				'verification' => 1,
+				'relation'     => 1,
+				'rollup'       => 1,
 			),
 			( (array) $properties_done['collections'][0]['skipped'] )[ Report::UNSUPPORTED_PROPERTY ]['kinds'],
 			'They count for the collection too.'
@@ -2032,6 +2251,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		if (
 			str_contains( (string) $url, '/blocks/not-shared/' )
 			|| ( '' !== $this->not_found && str_contains( (string) $url, "/blocks/{$this->not_found}/" ) )
+			|| ( '' !== $this->not_found && str_ends_with( (string) $url, "/pages/{$this->not_found}" ) )
 			|| str_contains( (string) $url, '/data_sources/' . self::MISSING_SOURCE_ID )
 		) {
 			return array(
@@ -2133,33 +2353,26 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			);
 		}
 
-		if ( str_ends_with( (string) $url, '/pages/' . self::row_page_id( 1, 1 ) ) ) {
-			return $this->json_response(
-				array(
-					'id'    => self::row_page_id( 1, 1 ),
-					'icon'  => self::hosted_file( 'icon.png', 'fresh' ),
-					'cover' => self::hosted_file( 'cover.png', 'fresh' ),
-				)
+		if ( preg_match( '#/pages/([0-9a-f-]{36})$#', (string) $url, $matches ) ) {
+			if ( $this->rate_limit_next_page ) {
+				$this->rate_limit_next_page = false;
+				return self::rate_limited();
+			}
+			$page = array(
+				'id'         => $matches[1],
+				'properties' => $this->page_values[ $matches[1] ] ?? $this->values[ $matches[1] ] ?? array(),
 			);
+			if ( self::row_page_id( 1, 1 ) === $matches[1] ) {
+				$page['icon']  = self::hosted_file( 'icon.png', 'fresh' );
+				$page['cover'] = self::hosted_file( 'cover.png', 'fresh' );
+			}
+			return $this->json_response( $page );
 		}
 
 		if ( preg_match( '#/blocks/([^/]+)/children\?(.*)$#', (string) $url, $matches ) ) {
 			if ( $this->rate_limit_next_children ) {
 				$this->rate_limit_next_children = false;
-				return array(
-					'headers'  => array( 'retry-after' => '3' ),
-					'body'     => (string) wp_json_encode(
-						array(
-							'code'    => 'rate_limited',
-							'message' => 'Slow down.',
-						)
-					),
-					'response' => array(
-						'code'    => 429,
-						'message' => 'Too Many Requests',
-					),
-					'cookies'  => array(),
-				);
+				return self::rate_limited();
 			}
 			parse_str( $matches[2], $query );
 			return $this->json_response( $this->children_page( $matches[1], $query['start_cursor'] ?? null ) );
@@ -2188,15 +2401,15 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 						: array(),
 					'title'      => array( array( 'plain_text' => 'Tasks' ) ),
 					'properties' => array(
-						'Name'        => array(
+						'Name'       => array(
 							'id'    => 'title',
 							'type'  => 'title',
 							'title' => array(),
 						),
-						'Attachments' => array(
-							'id'    => 'att',
-							'type'  => 'files',
-							'files' => array(),
+						'Signed off' => array(
+							'id'           => 'so',
+							'type'         => 'verification',
+							'verification' => array(),
 						),
 					) + $this->schema + ( $this->with_relations ? array(
 						'Project'       => self::relation_property( 'SB%5Bu', self::PROJECTS_SOURCE_ID, 'Lb%3E%5D' ),
@@ -2209,11 +2422,6 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 							'id'        => 'nts',
 							'type'      => 'rich_text',
 							'rich_text' => array(),
-						),
-						'Attachments'   => array(
-							'id'    => 'w%5BOI',
-							'type'  => 'files',
-							'files' => array(),
 						),
 						'Project count' => self::rollup_property( 'pc', 'count', 'SB[u', 'Project', 'title', 'Name' ),
 					) : array() ) + ( $this->with_formulas ? array(
@@ -2584,6 +2792,90 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		return $this->run_to_the_end( $started['job_id'] );
 	}
 
+	/**
+	 * Notion's answer when it's asked too much too quickly.
+	 */
+	private static function rate_limited(): array {
+		return array(
+			'headers'  => array( 'retry-after' => '3' ),
+			'body'     => (string) wp_json_encode(
+				array(
+					'code'    => 'rate_limited',
+					'message' => 'Slow down.',
+				)
+			),
+			'response' => array(
+				'code'    => 429,
+				'message' => 'Too Many Requests',
+			),
+			'cookies'  => array(),
+		);
+	}
+
+	/**
+	 * Gives the data source a Files property and a row these files in it.
+	 * Fetched on its own, the row's page signs Notion's files anew.
+	 *
+	 * @param string  $page_id Row page id.
+	 * @param array[] $files   Notion file objects.
+	 * @param string  $name    Property name.
+	 * @param string  $id      Property id.
+	 */
+	private function with_files( string $page_id, array $files, string $name = 'Files', string $id = 'fl' ): void {
+		$this->schema[ $name ]             = array(
+			'id'    => $id,
+			'type'  => 'files',
+			'files' => array(),
+		);
+		$property                          = array(
+			'id'   => $id,
+			'type' => 'files',
+		);
+		$this->values[ $page_id ][ $name ] = $property + array( 'files' => $files );
+
+		$fresh = array();
+		foreach ( $files as $file ) {
+			if ( 'file' === $file['type'] ) {
+				$file = self::hosted_file( wp_basename( (string) strtok( $file['file']['url'], '?' ) ), 'fresh' );
+			}
+			$fresh[] = $file;
+		}
+		$this->page_values[ $page_id ][ $name ] = $property + array( 'files' => $fresh );
+	}
+
+	/**
+	 * Imports the data source's first page of rows from start to end.
+	 *
+	 * @return array The final job state, with its id.
+	 */
+	private function import_files(): array {
+		$this->query_pages = 1;
+		$this->next_page   = 0;
+		$started           = $this->start_import();
+
+		return $this->run_to_the_end( $started['job_id'] ) + array( 'job_id' => $started['job_id'] );
+	}
+
+	/**
+	 * The Files field of the collection an import made.
+	 *
+	 * @param array $job Final job state.
+	 */
+	private function files_field( array $job ): int {
+		return $this->field_named( $job['collections'][0]['document_id'], 'Files' );
+	}
+
+	/**
+	 * Attachment ids in a row's Files value, in order.
+	 *
+	 * @param array $job    Final job state.
+	 * @param int   $row_id Row document ID.
+	 * @return int[]
+	 */
+	private function stored_files( array $job, int $row_id ): array {
+		return array_map( 'intval', get_post_meta( $row_id, 'field-' . $this->files_field( $job ), false ) );
+	}
+
 	private function run_to_the_end( string $job_id ): array {
 		$state = array();
 		for ( $i = 0; $i < 40; $i++ ) {
@@ -2882,6 +3174,16 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			}
 		}
 		return $losses;
+	}
+
+	/**
+	 * Files a job couldn't copy, by kind.
+	 *
+	 * @param array $job Job state.
+	 * @return array<string,int>
+	 */
+	private static function files_not_copied( array $job ): array {
+		return self::losses( $job )[ Report::FILE_NOT_COPIED ] ?? array();
 	}
 
 	/**

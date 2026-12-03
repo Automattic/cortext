@@ -38,12 +38,13 @@
  * `Field::save`, and relations through the fields endpoint, so the importer
  * never reimplements the document/field write paths.
  *
- * Field mapping is intentionally conservative: files etc. are skipped at
- * v1 and recorded in the import's `Report`, like rows that fail to save,
- * people come across as their names, and unique IDs as ID properties that
- * keep Notion's numbers. Breadcrumbs on the collection
- * (data-source id) and on each field (Notion property id + original
- * Notion type) let a future pass enrich the schema without a re-import.
+ * Field mapping is intentionally conservative: properties with no match
+ * are skipped and recorded in the import's `Report`, like rows that fail to
+ * save, people come across as their names, unique IDs as ID properties that
+ * keep Notion's numbers, and files as copies in the media library.
+ * Breadcrumbs on the collection (data-source id) and on each field (Notion
+ * property id + original Notion type) let a future pass enrich the schema
+ * without a re-import.
  *
  * @package Cortext
  */
@@ -58,6 +59,7 @@ use Cortext\Documents;
 use Cortext\Editor\DocumentCoverBlock;
 use Cortext\Editor\DocumentIconBlock;
 use Cortext\Editor\DocumentPropertiesBlock;
+use Cortext\FieldValues\FieldValueStore;
 use Cortext\Fields\DateValue;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
@@ -156,6 +158,14 @@ final class Importer {
 	 * @var array[]
 	 */
 	private array $pending_links = array();
+
+	/**
+	 * Files values of the last batch of rows with files not yet in the
+	 * media library.
+	 *
+	 * @var array[]
+	 */
+	private array $pending_files = array();
 
 	/**
 	 * Build a Cortext collection from a Notion data-source object.
@@ -1174,6 +1184,7 @@ final class Importer {
 
 		$this->rows_needing_identity = array();
 		$this->pending_links         = array();
+		$this->pending_files         = array();
 
 		foreach ( $rows as $row ) {
 			// Saving trims the title, so compare and write it trimmed.
@@ -1194,6 +1205,7 @@ final class Importer {
 			$empty_keys   = array();
 			$multi_values = array();
 			$links        = array();
+			$files        = array();
 			foreach ( ( $row['properties'] ?? array() ) as $prop ) {
 				if ( ! is_array( $prop ) ) {
 					continue;
@@ -1219,6 +1231,14 @@ final class Importer {
 				}
 				if ( 'formula' === $mapping['type'] ) {
 					// Cortext calculates these itself.
+					continue;
+				}
+				if ( 'files' === $mapping['type'] ) {
+					$files[] = array(
+						'field_id' => $mapping['id'],
+						'prop_id'  => (string) $prop['id'],
+						'ids'      => $this->copied_files( self::property_files( $prop ) ),
+					);
 					continue;
 				}
 				$value = $this->cell_value( $prop, $mapping['type'] );
@@ -1293,6 +1313,7 @@ final class Importer {
 					continue;
 				}
 				$result['created'][] = (int) $row_id;
+				$this->write_copied_files( (int) $row_id, $files );
 			} else {
 				$changed = $this->row_differs( $row_id, $title, $single_meta, $empty_keys, $multi_values );
 				if ( $changed ) {
@@ -1314,6 +1335,9 @@ final class Importer {
 					foreach ( $empty_keys as $key ) {
 						delete_post_meta( $row_id, $key );
 					}
+				}
+				if ( $this->write_copied_files( (int) $row_id, $files ) ) {
+					$changed = true;
 				}
 				if ( $edited_in_notion && $this->follow_notion_identity( $row_id, $emoji, null === $icon, null === $cover ) ) {
 					$changed = true;
@@ -1346,6 +1370,17 @@ final class Importer {
 			// and doesn't go to Trash.
 			update_post_meta( $row_id, self::META_ROW_SYNC_RUN, $run_id );
 			update_post_meta( $row_id, self::META_ROW_EDITED_TIME, $edited_time );
+			foreach ( $files as $value ) {
+				if ( null === $value['ids'] ) {
+					$this->pending_files[] = array(
+						'row_id'   => $row_id,
+						'field_id' => $value['field_id'],
+						'prop_id'  => $value['prop_id'],
+						'label'    => (string) get_post_field( 'post_title', $value['field_id'] ),
+						'counted'  => $is_new || $changed,
+					);
+				}
+			}
 			foreach ( $links as $link ) {
 				// A row created or updated already counts as such, so links
 				// that change only count for the others.
@@ -1549,6 +1584,91 @@ final class Importer {
 			}
 		}
 		return $rows;
+	}
+
+	/**
+	 * Files values of the last `import_rows` batch with a file that isn't in
+	 * the media library yet, as `{ row_id, field_id, prop_id, label,
+	 * counted }`. Copying is a download, so it waits for the content phase,
+	 * which asks Notion for the page again since the file links that came
+	 * with the row may have expired by then.
+	 *
+	 * @return array[]
+	 */
+	public function pending_files(): array {
+		return $this->pending_files;
+	}
+
+	/**
+	 * The files of a Notion `files` property value, leaving out any entry
+	 * without an address.
+	 *
+	 * @param array $prop Notion property object on a page.
+	 * @return array[] Notion file objects.
+	 */
+	public static function property_files( array $prop ): array {
+		return array_values(
+			array_filter(
+				(array) ( $prop['files'] ?? array() ),
+				static fn( $file ): bool => is_array( $file ) && '' !== MediaLibrary::file_url( $file )
+			)
+		);
+	}
+
+	/**
+	 * The media library copies of these files, in order, or null when one
+	 * of them hasn't been copied yet.
+	 *
+	 * @param array[] $files Notion file objects.
+	 * @return int[]|null
+	 */
+	private function copied_files( array $files ): ?array {
+		$library = new MediaLibrary();
+		$ids     = array();
+		foreach ( $files as $file ) {
+			$id = $library->find( $file );
+			if ( $id < 1 ) {
+				return null;
+			}
+			$ids[] = $id;
+		}
+		return $ids;
+	}
+
+	/**
+	 * Writes the files values whose files are all in the media library.
+	 *
+	 * @param int     $row_id Row document ID.
+	 * @param array[] $files  Files values, as `import_rows` collects them.
+	 * @return bool Whether any value changed.
+	 */
+	private function write_copied_files( int $row_id, array $files ): bool {
+		$changed = false;
+		foreach ( $files as $value ) {
+			if ( null !== $value['ids'] && $this->write_files( $row_id, (int) $value['field_id'], $value['ids'] ) ) {
+				$changed = true;
+			}
+		}
+		return $changed;
+	}
+
+	/**
+	 * Sets a row's files value to these attachments, in order, unless it
+	 * already has them.
+	 *
+	 * @param int   $row_id   Row document ID.
+	 * @param int   $field_id Files field ID.
+	 * @param int[] $ids      Attachment IDs.
+	 * @return bool Whether the value changed.
+	 */
+	public function write_files( int $row_id, int $field_id, array $ids ): bool {
+		$ids    = array_values( array_unique( array_map( 'intval', $ids ) ) );
+		$stored = array_map( 'intval', get_post_meta( $row_id, "field-{$field_id}", false ) );
+		if ( $stored === $ids ) {
+			return false;
+		}
+		( new FieldValueStore() )->write_value( $row_id, $field_id, 'files', $ids, null, (string) get_post_status( $row_id ) );
+		return true;
 	}
 
 	/**
@@ -1900,6 +2020,8 @@ final class Importer {
 				return 'text';
 			case 'unique_id':
 				return UniqueIdField::TYPE;
+			case 'files':
+				return 'files';
 			default:
 				// Formulas may read properties created after the rest, so
 				// `create_formulas` creates them.

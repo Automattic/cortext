@@ -104,16 +104,26 @@ export function reasonLabel( reason, count ) {
  * @return {string} Detail line, or an empty string.
  */
 export function documentDetail( reason, document ) {
+	if ( reason === 'file_not_copied' ) {
+		// Icons and covers by name, files in the content added up, and files
+		// in properties by the property's name.
+		const kinds = {};
+		for ( const [ kind, count ] of Object.entries(
+			document.kinds ?? {}
+		) ) {
+			if ( kind === 'files' ) {
+				continue;
+			}
+			const key = kind === 'icon' || kind === 'cover' ? kind : 'media';
+			kinds[ key ] = ( kinds[ key ] ?? 0 ) + count;
+		}
+		return [
+			...kindLabels( kinds ),
+			...quoted( document.labels ?? [] ),
+		].join( ', ' );
+	}
 	if ( document.labels?.length ) {
-		return document.labels
-			.map( ( name ) =>
-				sprintf(
-					/* translators: %s: a property name or document title */
-					__( '“%s”', 'cortext' ),
-					name
-				)
-			)
-			.join( ', ' );
+		return quoted( document.labels ).join( ', ' );
 	}
 	if ( reason === 'link_not_imported' ) {
 		const count = documentCount( document );
@@ -123,21 +133,26 @@ export function documentDetail( reason, document ) {
 			count
 		);
 	}
-	if ( reason === 'file_not_copied' ) {
-		// Icons and covers by name, files in the content added up.
-		const kinds = {};
-		for ( const [ kind, count ] of Object.entries(
-			document.kinds ?? {}
-		) ) {
-			const key = kind === 'icon' || kind === 'cover' ? kind : 'media';
-			kinds[ key ] = ( kinds[ key ] ?? 0 ) + count;
-		}
-		return kindLabels( kinds ).join( ', ' );
-	}
 	if ( reason === 'unsupported_block' || reason === 'unreadable' ) {
 		return kindLabels( document.kinds ).join( ', ' );
 	}
 	return '';
+}
+
+/**
+ * Names in quotes, like property names or document titles.
+ *
+ * @param {string[]} names Names.
+ * @return {string[]} Quoted names.
+ */
+function quoted( names ) {
+	return names.map( ( name ) =>
+		sprintf(
+			/* translators: %s: a property name or document title */
+			__( '“%s”', 'cortext' ),
+			name
+		)
+	);
 }
 
 /**
