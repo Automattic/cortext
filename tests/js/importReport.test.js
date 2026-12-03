@@ -69,6 +69,15 @@ describe( 'documentDetail', () => {
 		).toBe( '1 cover, 3 files that couldn’t be copied' );
 	} );
 
+	it( 'names the properties whose files weren’t copied next to the rest', () => {
+		expect(
+			documentDetail( 'file_not_copied', {
+				kinds: { cover: 1, image: 1, files: 2 },
+				labels: [ 'Attachments' ],
+			} )
+		).toBe( '1 cover, 1 file that couldn’t be copied, “Attachments”' );
+	} );
+
 	it( 'has nothing to add for a document whose content wasn’t saved', () => {
 		expect(
 			documentDetail( 'save_failed', { kinds: { content: 1 } } )

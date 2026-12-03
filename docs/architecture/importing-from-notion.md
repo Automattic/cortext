@@ -47,9 +47,9 @@ Everything that doesn't come across goes into the job's `skipped` report, a `Cor
 | `unsupported_block` | a block with no Cortext counterpart | the document it was in |
 | `unreadable` | a page or block Notion answered with a 403 or 404 | the document it was in |
 | `link_not_imported` | a mention, link or "link to page" pointing at a page that wasn't imported; it stays a link to Notion | the document it was in |
-| `unsupported_property` | a property type Cortext doesn't have yet, like files, or a relation or rollup the import couldn't create (see [Relations](#relations) and [Rollups](#rollups)); the property name is kept as a label | the collection |
+| `unsupported_property` | a property type Cortext doesn't have yet, like verification, or a relation or rollup the import couldn't create (see [Relations](#relations) and [Rollups](#rollups)); the property name is kept as a label | the collection |
 | `save_failed` | a row or a nested page or collection (kind `document`, its title kept as a label), or a document's content (kind `content`), that couldn't be saved | where it belonged: the collection or the page, or the document itself |
-| `file_not_copied` | an icon, cover or file in the content (kind `icon`, `cover` or the block type) that couldn't be copied into the media library; a callout's icon counts as `icon` | the document it belongs to |
+| `file_not_copied` | an icon, cover or file in the content (kind `icon`, `cover` or the block type), or a file in a files property (kind `files`, the property name kept as a label), that couldn't be copied into the media library; a callout's icon counts as `icon` | the document it belongs to |
 
 Counts stay exact; each reason lists up to 50 documents. The report has no Notion-specific fields, so other sources and later Notion work add a reason and its wording in `src/components/importReport.js` rather than a new format.
 
@@ -80,7 +80,9 @@ A block file that can't be copied (an expired address, a type or size the site d
 
 Notion gives hosted files no id, only an address whose signature changes with every fetch. Each attachment stores that address without its query string in `cortext_notion_file` (the whole address for a file hosted elsewhere, whose query can tell one image from another), and a file already in the media library under the same key is reused instead of downloaded, so importing again doesn't duplicate media.
 
-Not covered: values of file properties, and files larger than one request can bring.
+A files property becomes a files property in Cortext, which holds attachments, so every file in it is copied, hosted elsewhere or not. The rows phase looks each file up by its key; when all of a row's files are in the media library already, which includes an empty value, it writes the value right away, in Notion's order. Otherwise it notes the value in the content state (`files`), and the content phase, before the documents in its queue, fetches the row's page again for fresh addresses, one request for all of the row's files properties, and copies the missing files one at a time under the same time budget and the same mark against a download that took its tick down. The value then holds the files that were copied; one that couldn't be is counted as `files` with the property's name. A row whose page Notion no longer answers for keeps the files it has. Importing again follows Notion: files removed there leave the value, and a row Notion doesn't report as edited still gets its files, and counts as updated when they change, without its content being fetched again.
+
+Not covered: files larger than one request can bring.
 
 ### Relations
 

@@ -760,6 +760,14 @@ final class NotionController {
 					'cursor' => null,
 				);
 			}
+			foreach ( $importer->pending_files() as $value ) {
+				$state['files'][] = $value + array(
+					'owner'  => $index,
+					'files'  => null,
+					'ids'    => array(),
+					'trying' => false,
+				);
+			}
 			if ( null !== $index ) {
 				// Lets the content phase count each row for its collection.
 				foreach ( $rows['content'] as $row_id ) {
@@ -811,7 +819,7 @@ final class NotionController {
 				$job['phase'] = 'relations';
 			} else {
 				$job['phase']  = 'content';
-				$job['status'] = array() === $state['queue'] ? 'done' : 'running';
+				$job['status'] = array() === $state['queue'] && array() === $state['files'] ? 'done' : 'running';
 			}
 		}
 		$this->save_job( $job_id, $job );
@@ -1013,7 +1021,7 @@ final class NotionController {
 
 		if ( array() === $state['links'] ) {
 			$job['phase']  = 'content';
-			$job['status'] = array() === $state['queue'] ? 'done' : 'running';
+			$job['status'] = array() === $state['queue'] && array() === $state['files'] ? 'done' : 'running';
 		}
 		$this->save_content_state( $job_id, $state );
 		$this->save_job( $job_id, $job );
@@ -1345,8 +1353,9 @@ final class NotionController {
 	}
 
 	/**
-	 * Content phase of a tick: writes the queued documents' Notion content
-	 * until the time budget runs out. A page's tree was kept in the pages
+	 * Content phase of a tick: copies the files rows' files values still
+	 * need, then writes the queued documents' Notion content, until the
+	 * time budget runs out. A page's tree was kept in the pages
 	 * phase; a row's is fetched here, and written
 	 * once all of it is in. Progress through a row is saved when the tick
 	 * ends, also on an error, so a rate limit or a long page picks up where
@@ -1362,7 +1371,12 @@ final class NotionController {
 		$worked   = false;
 		$importer = new Importer();
 
-		while ( true ) {
+		$copied = $this->copy_files_values( $client, $job_id, $job, $state, $importer, $deadline, $worked );
+		if ( is_wp_error( $copied ) ) {
+			return $copied;
+		}
+
+		while ( $copied ) {
 			// What the document being written leaves out also counts for
 			// the collection it belongs to, if the import picked it.
 			$this->owner = $state['owners'][ (int) ( $state['queue'][0] ?? 0 ) ] ?? null;
@@ -1443,6 +1457,143 @@ final class NotionController {
 		$this->save_job( $job_id, $job );
 
 		return $this->job_response( $job_id, $job );
+	}
+
+	/**
+	 * Copies the files of the rows' files values that weren't in the media
+	 * library when the rows came in, and writes those values. Notion is asked
+	 * for each row's page again, since the file links that came with the row
+	 * may have expired. Like `copy_page_files`, it saves before each download
+	 * so a tick that dies mid-copy doesn't copy the file twice.
+	 *
+	 * @param Client   $client   Notion client.
+	 * @param string   $job_id   Job identifier.
+	 * @param array    $job      Job state.
+	 * @param array    $state    Content state.
+	 * @param Importer $importer Importer.
+	 * @param float    $deadline When the tick's time budget runs out.
+	 * @param bool     $worked   Whether the tick did anything yet.
+	 * @return bool|WP_Error Whether every value is in, or the error that
+	 *                       stopped the tick.
+	 */
+	private function copy_files_values( Client $client, string $job_id, array &$job, array &$state, Importer $importer, float $deadline, bool &$worked ): bool|WP_Error {
+		$library = new MediaLibrary();
+
+		while ( array() !== $state['files'] ) {
+			$value       = $state['files'][0];
+			$row_id      = (int) $value['row_id'];
+			$this->owner = $value['owner'];
+
+			if ( null === $value['files'] ) {
+				if ( $worked && microtime( true ) >= $deadline ) {
+					return false;
+				}
+				$response = $client->get( '/pages/' . rawurlencode( (string) get_post_meta( $row_id, Importer::META_ROW_PAGE_ID, true ) ) );
+				$worked   = true;
+				if ( is_wp_error( $response ) ) {
+					if ( ! $this->is_unreachable( $response ) ) {
+						$this->owner = null;
+						$this->save_content_state( $job_id, $state );
+						$this->save_job( $job_id, $job );
+						return $response;
+					}
+					// A page Notion no longer answers for keeps the files
+					// it has.
+					$state['files'] = array_values(
+						array_filter( $state['files'], static fn( array $other ): bool => (int) $other['row_id'] !== $row_id )
+					);
+					$this->save_content_state( $job_id, $state );
+					continue;
+				}
+				// One answer has the files of every property of the row.
+				foreach ( $state['files'] as $i => $other ) {
+					if ( (int) $other['row_id'] === $row_id && null === $other['files'] ) {
+						$state['files'][ $i ]['files'] = self::page_property_files( $response, (string) $other['prop_id'] );
+					}
+				}
+				$this->save_content_state( $job_id, $state );
+				continue;
+			}
+
+			if ( array() !== $value['files'] ) {
+				$file = (array) $value['files'][0];
+				if ( $value['trying'] ) {
+					$copied = $library->find( $file );
+				} else {
+					if ( $worked && microtime( true ) >= $deadline ) {
+						return false;
+					}
+					$state['files'][0]['trying'] = true;
+					$this->save_content_state( $job_id, $state );
+					$copied = $library->copy( $file, $row_id );
+					$worked = true;
+				}
+
+				if ( is_int( $copied ) && $copied > 0 ) {
+					$state['files'][0]['ids'][] = $copied;
+				} else {
+					$this->add_file_not_copied( $job, $row_id, (string) $value['label'] );
+				}
+				array_shift( $state['files'][0]['files'] );
+				$state['files'][0]['trying'] = false;
+				$this->save_content_state( $job_id, $state );
+				$this->save_job( $job_id, $job );
+				continue;
+			}
+
+			$changed = $importer->write_files( $row_id, (int) $value['field_id'], $value['ids'] );
+			if ( $changed && empty( $value['counted'] ) && ! in_array( $row_id, $state['relinked'], true ) ) {
+				// A row whose only change in Notion is its files counts as
+				// updated, once.
+				$state['relinked'][] = $row_id;
+				++$job['updated'];
+				if ( null !== $value['owner'] ) {
+					++$job['collections'][ $value['owner'] ]['updated'];
+				}
+			}
+			array_shift( $state['files'] );
+			$this->save_content_state( $job_id, $state );
+			$this->save_job( $job_id, $job );
+		}
+
+		$this->owner = null;
+		return true;
+	}
+
+	/**
+	 * The files of one property of a Notion page.
+	 *
+	 * @param array  $page    Notion page object.
+	 * @param string $prop_id Property id, as Notion sends it.
+	 * @return array[] Notion file objects.
+	 */
+	private static function page_property_files( array $page, string $prop_id ): array {
+		foreach ( (array) ( $page['properties'] ?? array() ) as $prop ) {
+			if ( is_array( $prop ) && (string) ( $prop['id'] ?? '' ) === $prop_id ) {
+				return Importer::property_files( $prop );
+			}
+		}
+		return array();
+	}
+
+	/**
+	 * Records a file of a files value that couldn't be copied, with the
+	 * property's name, so the report says where it was missed.
+	 *
+	 * @param array  $job    Job state.
+	 * @param int    $row_id Row the file belongs to.
+	 * @param string $label  Property name.
+	 */
+	private function add_file_not_copied( array &$job, int $row_id, string $label ): void {
+		// The property is named once per row, however many of its files
+		// weren't copied.
+		$listed = (array) ( $job['skipped'][ Report::FILE_NOT_COPIED ]['documents'][ $row_id ]['labels'] ?? array() );
+		$report = new Report( $job['skipped'] );
+		$report->add( Report::FILE_NOT_COPIED, 'files', $row_id, 1, in_array( $label, $listed, true ) ? '' : $label );
+		$job['skipped'] = $report->to_array();
+		if ( null !== $this->owner ) {
+			$job['collections'][ $this->owner ]['skipped'] = self::add_counts( $job['collections'][ $this->owner ]['skipped'], array( Report::FILE_NOT_COPIED => array( 'files' => 1 ) ) );
+		}
 	}
 
 	/**
@@ -2159,8 +2310,14 @@ final class NotionController {
 	 *            links that didn't come with the row, and `owner` the
 	 *            picked collection the row belongs to, and `counted` whether
 	 *            the row already counts as created or updated.
-	 *   - relinked: rows counted as updated because only their links
-	 *            changed.
+	 *   - relinked: rows counted as updated because only their links or
+	 *            files changed.
+	 *   - files: rows' files values with files still to copy, as `{ row_id,
+	 *            field_id, prop_id, label, counted, owner, files, ids,
+	 *            trying }`, where `files` is null until the page is fetched
+	 *            again and then holds the Notion file objects still to copy,
+	 *            `ids` the copies made so far and `trying` whether the first
+	 *            file's download is in flight.
 	 *   - identity: rows whose icon or cover the content phase still has to
 	 *            bring in, asking Notion for the page again first.
 	 *   - page:  the page being fetched (`row_id` document, `root` page id,
@@ -2283,6 +2440,7 @@ final class NotionController {
 			'samples'  => array(),
 			'links'    => array(),
 			'relinked' => array(),
+			'files'    => array(),
 		);
 	}
 
