@@ -71,13 +71,12 @@ describe( 'missingRelations', () => {
 		const suggestions = missingRelations( nodes, items );
 
 		expect(
-			suggestions.map( ( { from, to, via, within } ) => [
+			suggestions.map( ( { from, to, within } ) => [
 				from.id,
 				to.id,
-				via,
 				within,
 			] )
-		).toEqual( [ [ 'tasks', 'projects', null, null ] ] );
+		).toEqual( [ [ 'tasks', 'projects', null ] ] );
 	} );
 
 	it( 'says nothing once the target is picked, or when it isn’t shared', () => {
@@ -91,7 +90,28 @@ describe( 'missingRelations', () => {
 		).toEqual( [] );
 	} );
 
-	it( 'warns when the target comes in with a picked page, in another job', () => {
+	it( 'says nothing when the target was imported before and isn’t picked', () => {
+		const { nodes } = buildTree(
+			pages,
+			collections.map( ( collection ) =>
+				collection.id === 'projects'
+					? { ...collection, document_id: 12 }
+					: collection
+			)
+		);
+
+		expect(
+			missingRelations( nodes, toImport( nodes, new Set( [ 'tasks' ] ) ) )
+		).toEqual( [] );
+		expect(
+			missingRelations(
+				nodes,
+				toImport( nodes, new Set( [ 'handbook', 'projects' ] ) )
+			)
+		).toEqual( [] );
+	} );
+
+	it( 'says nothing when the target comes in with a page imported first', () => {
 		const { nodes } = buildTree( pages, [
 			...collections,
 			{
@@ -106,16 +126,78 @@ describe( 'missingRelations', () => {
 		const suggestions = missingRelations( nodes, items );
 
 		expect(
-			suggestions.map( ( { from, to, via, within } ) => [
+			suggestions.map( ( { from, to, within } ) => [
 				from.id,
 				to.id,
-				via?.id,
-				within?.id,
+				within.id,
 			] )
-		).toEqual( [
-			[ 'tasks', 'projects', undefined, 'handbook' ],
-			[ 'notes', 'tasks', 'handbook', undefined ],
-		] );
+		).toEqual( [ [ 'tasks', 'projects', 'handbook' ] ] );
+	} );
+
+	it( 'warns when a one-way target comes in with a page imported later', () => {
+		const { nodes } = buildTree(
+			[ ...pages, { id: 'archive', title: 'Archive', parent_id: '' } ],
+			[
+				{
+					id: 'tasks',
+					title: 'Tasks',
+					parent_id: 'handbook',
+					relation_targets: [],
+				},
+				{
+					id: 'notes',
+					title: 'Notes',
+					parent_id: 'archive',
+					relation_targets: [ 'tasks' ],
+				},
+			]
+		);
+
+		const later = missingRelations(
+			nodes,
+			toImport( nodes, new Set( [ 'archive', 'handbook' ] ) )
+		);
+		const earlier = missingRelations(
+			nodes,
+			toImport( nodes, new Set( [ 'handbook', 'archive' ] ) )
+		);
+
+		expect(
+			later.map( ( { from, to, within, later: afterwards } ) => [
+				from.id,
+				to.id,
+				within.id,
+				afterwards,
+			] )
+		).toEqual( [ [ 'notes', 'tasks', 'archive', true ] ] );
+		expect( earlier ).toEqual( [] );
+	} );
+
+	it( 'says nothing when a two-way target comes in later', () => {
+		const { nodes } = buildTree(
+			pages,
+			collections.map( ( collection ) =>
+				collection.id === 'projects'
+					? { ...collection, relation_targets: [ 'tasks' ] }
+					: collection
+			)
+		);
+
+		expect(
+			missingRelations(
+				nodes,
+				toImport( nodes, new Set( [ 'handbook', 'projects' ] ) )
+			)
+		).toEqual( [] );
+	} );
+
+	it( 'says nothing when the target is imported or queued in this session', () => {
+		const { nodes } = buildTree( pages, collections );
+		const items = toImport( nodes, new Set( [ 'handbook' ] ) );
+
+		expect(
+			missingRelations( nodes, items, ( id ) => id === 'projects' )
+		).toEqual( [] );
 	} );
 
 	it( 'warns when a collection in a picked page links outside it', () => {
@@ -125,12 +207,11 @@ describe( 'missingRelations', () => {
 		const suggestions = missingRelations( nodes, items );
 
 		expect(
-			suggestions.map( ( { from, to, via, within } ) => [
+			suggestions.map( ( { from, to, within } ) => [
 				from.id,
 				to.id,
-				via,
 				within.id,
 			] )
-		).toEqual( [ [ 'tasks', 'projects', null, 'handbook' ] ] );
+		).toEqual( [ [ 'tasks', 'projects', 'handbook' ] ] );
 	} );
 } );

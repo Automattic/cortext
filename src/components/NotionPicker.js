@@ -78,19 +78,34 @@ export function toImport( nodes, picked ) {
 }
 
 /**
- * Links between collections that won't import in the same job, so they'd be
- * lost. Collections picked on their own share one job, and each picked page
- * imports with everything inside it in a job of its own. Each entry says
- * where `to` comes in (`via`, the picked page that brings it, or null when
- * it isn't picked) and where `from` does (`within`, likewise, or null when
- * it was picked on its own). One entry per target collection.
+ * Links between collections that the import would lose. A link forms within
+ * a job, or with a collection that exists by the time the linking one
+ * imports, so a target imported before, imported or queued since, or
+ * brought by a job that runs first is fine. Jobs run one after another: each
+ * picked page, with everything inside it, in the order picked, then the
+ * collections picked on their own. A two-way relation also forms from the
+ * target's own import when that comes later. Each entry says where `from`
+ * comes in (`within`, the picked page that brings it, or null when it was
+ * picked on its own, in which case `to` isn't imported at all), and
+ * whether `to` is imported, only later (`later`). One entry per target
+ * collection.
  *
- * @param {Map}   nodes Items by id.
- * @param {Array} items What the pick imports.
- * @return {Array<{from: Object, to: Object, via: ?Object, within: ?Object}>} Suggestions.
+ * @param {Map}      nodes    Items by id.
+ * @param {Array}    items    What the pick imports.
+ * @param {Function} imported Whether a collection id exists, or will before
+ *                            this pick imports. Defaults to the lists'
+ *                            `document_id`.
+ * @return {Array<{from: Object, to: Object, within: ?Object, later: boolean}>} Suggestions.
  */
-export function missingRelations( nodes, items ) {
+export function missingRelations(
+	nodes,
+	items,
+	imported = ( id ) => Boolean( nodes.get( id )?.document_id )
+) {
 	const picked = new Set( items.map( ( item ) => item.id ) );
+	const pageJobs = items
+		.filter( ( item ) => item.kind === 'page' )
+		.map( ( item ) => item.id );
 	// The picked page an item comes in with, '' for a collection picked on
 	// its own, or null when it isn't imported.
 	const jobOf = ( id ) => {
@@ -103,6 +118,9 @@ export function missingRelations( nodes, items ) {
 			) ?? null
 		);
 	};
+	// When a job runs: the collections picked on their own go last.
+	const turnOf = ( job ) =>
+		job === '' ? pageJobs.length : pageJobs.indexOf( job );
 
 	const suggestions = new Map();
 	for ( const from of nodes.values() ) {
@@ -112,18 +130,23 @@ export function missingRelations( nodes, items ) {
 		}
 		for ( const target of from.relation_targets ?? [] ) {
 			const to = nodes.get( target );
-			if ( ! to || suggestions.has( target ) ) {
+			if ( ! to || suggestions.has( target ) || imported( target ) ) {
 				continue;
 			}
 			const other = jobOf( target );
-			if ( other === job ) {
+			if (
+				other === job ||
+				( other !== null &&
+					( turnOf( other ) < turnOf( job ) ||
+						to.relation_targets?.includes( from.id ) ) )
+			) {
 				continue;
 			}
 			suggestions.set( target, {
 				from,
 				to,
-				via: other ? nodes.get( other ) : null,
 				within: job ? nodes.get( job ) : null,
+				later: other !== null,
 			} );
 		}
 	}
@@ -176,7 +199,19 @@ export default function NotionPicker( {
 			ancestorsOf( nodes, id ).some( ( parent ) => picked.has( parent ) )
 		)
 	);
-	const suggestions = missingRelations( nodes, items );
+	// Jobs run one after another, so a collection imported or queued here,
+	// or inside a page that was, comes in before this pick.
+	const suggestions = missingRelations(
+		nodes,
+		items,
+		( id ) =>
+			Boolean( nodes.get( id )?.document_id ) ||
+			[ id, ...ancestorsOf( nodes, id ) ].some(
+				( item ) =>
+					!! importJobs?.[ item ] &&
+					importJobs[ item ].status !== 'error'
+			)
+	);
 
 	// While searching, the matches show with the pages that hold them.
 	const needle = query.trim().toLowerCase();
@@ -304,14 +339,14 @@ export default function NotionPicker( {
 				onChange={ setQuery }
 				placeholder={ __( 'Search pages and collections', 'cortext' ) }
 			/>
-			{ suggestions.map( ( { from, to, via, within } ) => (
+			{ suggestions.map( ( { from, to, within, later } ) => (
 				<HStack
 					key={ to.id }
 					className="cortext-import-picker__hint"
 					spacing={ 3 }
 				>
-					<Text>{ relationHint( from, to, via, within ) }</Text>
-					{ ! via && ! within && (
+					<Text>{ relationHint( from, to, within, later ) }</Text>
+					{ ! within && (
 						<Button
 							variant="secondary"
 							size="compact"
@@ -340,7 +375,19 @@ export default function NotionPicker( {
 }
 
 // What a link that won't come across says, for each way it can happen.
-function relationHint( from, to, via, within ) {
+function relationHint( from, to, within, later ) {
+	if ( later ) {
+		return sprintf(
+			/* translators: 1: collection, 2: collection it links to, 3: picked page that brings the first one */
+			__(
+				'“%1$s” comes in with “%3$s” and links to “%2$s”, which is imported after it, so those links won’t come across. Import “%2$s” first to keep them.',
+				'cortext'
+			),
+			titleOrUntitled( from ),
+			titleOrUntitled( to ),
+			titleOrUntitled( within )
+		);
+	}
 	if ( within ) {
 		return sprintf(
 			/* translators: 1: collection, 2: collection it links to, 3: picked page that brings the first one */
@@ -351,18 +398,6 @@ function relationHint( from, to, via, within ) {
 			titleOrUntitled( from ),
 			titleOrUntitled( to ),
 			titleOrUntitled( within )
-		);
-	}
-	if ( via ) {
-		return sprintf(
-			/* translators: 1: collection picked for import, 2: collection it links to, 3: picked page that holds it */
-			__(
-				'“%1$s” links to “%2$s”, which comes in with “%3$s” in an import of its own, so those links won’t come across.',
-				'cortext'
-			),
-			titleOrUntitled( from ),
-			titleOrUntitled( to ),
-			titleOrUntitled( via )
 		);
 	}
 	return sprintf(
