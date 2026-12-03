@@ -1,11 +1,13 @@
+import {
+	DATA_VIEW_FIELD_LAYOUT_TYPES as DISPLAY_FIELD_LAYOUT_TYPES,
+	DATA_VIEW_LAYOUT_TYPES as LAYOUT_TYPES,
+} from './dataViewLayouts';
+
 export const DISPLAY_FIELD_KEYS = [
 	'titleField',
 	'mediaField',
 	'descriptionField',
 ];
-
-const LAYOUT_TYPES = [ 'table', 'grid', 'list' ];
-const DISPLAY_FIELD_LAYOUT_TYPES = [ 'grid', 'list' ];
 
 // normalizeView uses this only when reading saved widths. It rejects negative
 // or extreme numbers from hand-edited block attributes, while preserving CSS
@@ -101,9 +103,17 @@ export function sanitizeLayoutForFields(
 		delete nextLayout.badgeFields;
 	}
 
+	// A board grouped by a deleted property falls back to its default
+	// grouping.
+	const groupFieldChanged =
+		layout.groupField !== undefined && ! validSet.has( layout.groupField );
+	if ( groupFieldChanged ) {
+		delete nextLayout.groupField;
+	}
+
 	return {
 		layout: nextLayout,
-		changed: stylesChanged || badgeFieldsChanged,
+		changed: stylesChanged || badgeFieldsChanged || groupFieldChanged,
 	};
 }
 

@@ -19,7 +19,7 @@ Cortext is a beta knowledge base workspace for WordPress. It gives you documents
 = What you can try =
 
 * Write nested documents in the WordPress block editor.
-* Create typed collections and switch between table, grid, and list views.
+* Create typed collections and switch between table, grid, list, and board views.
 * Connect entries with relation fields and rollups.
 * Embed collection views in documents.
 * Publish Cortext pages with your active WordPress theme.

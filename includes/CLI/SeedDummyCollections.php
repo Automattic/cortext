@@ -4436,6 +4436,32 @@ final class SeedDummyCollections {
 								),
 								$this->data_view_block( $collection_ids['bugs'] ?? 0 ),
 								$this->data_view_block( $collection_ids['people'] ?? 0 ),
+								$this->heading( 'Boards', 2 ),
+								$this->paragraph( 'The same tasks and projects as boards, with a column for each status.' ),
+								$this->data_view_block(
+									$collection_ids['tasks'] ?? 0,
+									$this->view_with(
+										$collection_ids['tasks'] ?? 0,
+										array(
+											'board' => array(
+												'groupBy' => 'Status',
+												'cards'   => array( 'Type', 'Due' ),
+											),
+										)
+									)
+								),
+								$this->data_view_block(
+									$collection_ids['projects'] ?? 0,
+									$this->view_with(
+										$collection_ids['projects'] ?? 0,
+										array(
+											'board' => array(
+												'groupBy' => 'Status',
+												'cards'   => array( 'Priority' ),
+											),
+										)
+									)
+								),
 								$this->heading( 'Team picks', 2 ),
 								$this->paragraph( 'Books and albums the team recommends. Each one is the same row you find in Bookshelf or Music Catalog.' ),
 								$this->data_view_block( $collection_ids['recommendations'] ?? 0 ),
@@ -5259,13 +5285,27 @@ final class SeedDummyCollections {
 	 * @param array<string,mixed> $spec          Any of `groupBy` (title),
 	 *                                           `sort` ([title, direction]),
 	 *                                           `filters` (title => [operator, value]),
-	 *                                           `calculations` (title => calculation).
+	 *                                           `calculations` (title => calculation),
+	 *                                           `board` (`groupBy` title, optional
+	 *                                           `statusColumns` and `cards` titles).
 	 * @return array<string,mixed>
 	 */
 	private function view_with( int $collection_id, array $spec ): array {
 		$fields = $this->attached_fields_by_title( $collection_id );
 		$id     = static fn( string $title ): string => 'field-' . (int) ( $fields[ $title ] ?? 0 );
 		$view   = array();
+
+		if ( isset( $spec['board'] ) ) {
+			$board = array( 'groupField' => $id( $spec['board']['groupBy'] ) );
+			if ( isset( $spec['board']['statusColumns'] ) ) {
+				$board['statusColumns'] = $spec['board']['statusColumns'];
+			}
+			$view['type']         = 'board';
+			$view['layoutByType'] = array( 'board' => $board );
+			$view['fieldsByType'] = array(
+				'board' => array_map( $id, $spec['board']['cards'] ?? array() ),
+			);
+		}
 
 		if ( isset( $spec['groupBy'] ) ) {
 			$view['groupBy'] = array(
@@ -5548,10 +5588,12 @@ final class SeedDummyCollections {
 				),
 				'grid'  => array(),
 				'list'  => array(),
+				'board' => array(),
 			),
 			'fieldsByType'  => array(
-				'grid' => array(),
-				'list' => array(),
+				'grid'  => array(),
+				'list'  => array(),
+				'board' => array(),
 			),
 			'rowDetailMode' => 'side',
 		);
@@ -5580,7 +5622,7 @@ final class SeedDummyCollections {
 		}
 
 		$type = 'table';
-		if ( isset( $view['type'] ) && in_array( $view['type'], array( 'table', 'grid', 'list' ), true ) ) {
+		if ( isset( $view['type'] ) && in_array( $view['type'], array( 'table', 'grid', 'list', 'board' ), true ) ) {
 			$type = $view['type'];
 		}
 
@@ -5591,7 +5633,7 @@ final class SeedDummyCollections {
 		}
 		$view['layout'] = $view['layoutByType'][ $type ];
 
-		if ( 'grid' === $type && empty( $view['mediaField'] ) ) {
+		if ( in_array( $type, array( 'grid', 'board' ), true ) && empty( $view['mediaField'] ) ) {
 			$view['mediaField'] = 'cover';
 		}
 

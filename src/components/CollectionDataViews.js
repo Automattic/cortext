@@ -24,6 +24,7 @@ import {
 import './CollectionDataViews.scss';
 import './CollectionDataViews.grid.scss';
 import './CollectionDataViews.list.scss';
+import './board/board.scss';
 
 import DataViewColumnInteractions from './DataViewColumnInteractions';
 import {
@@ -41,6 +42,14 @@ import {
 import { CurrentViewModeProvider } from './CurrentViewModeContext';
 import { NESTED_LINK_SELECTOR, RowMutationContext } from './EditableCell';
 import CardPreviewPicker from './CardPreviewPicker';
+import BoardLayout from './board/BoardLayout';
+import BoardSettings from './board/BoardSettings';
+import LayoutSwitcher from './board/LayoutSwitcher';
+import {
+	isBoardGroupField,
+	resolveBoardGroupField,
+} from './board/boardColumns';
+import { BOARD_LAYOUT_TYPE, dataViewsLayoutType } from './dataViewLayouts';
 import { filesPreviewField } from './fields/FilesPreview';
 import {
 	COVER_FIELD,
@@ -59,6 +68,7 @@ import allSettledWithConcurrency from './allSettledWithConcurrency';
 import {
 	DEFAULT_LAYOUTS,
 	adaptViewForDataViews,
+	changeLayoutType,
 	mergeDataViewsChange,
 } from './dataViewAdapter';
 import { nextViewAfterRowCreated } from './dataViewCreation';
@@ -132,6 +142,8 @@ import {
 	isSurfaceFocusOriginCurrent,
 } from './collectionSurfaceFocus';
 
+// A board has no pages, so its view options leave out the page size.
+const BOARD_DATA_VIEWS_CONFIG = { perPageSizes: [] };
 const BULK_LIFECYCLE_CONCURRENCY = 4;
 // Cell saves patch their row from the save response, then the page is read
 // again once edits pause, so totals, order, formulas and other rows catch up.
@@ -195,6 +207,17 @@ export default function CollectionDataViews( {
 			mergeDataViewsChange( viewRef.current, nextView )
 		);
 	}, [] );
+	const onChangeLayoutType = useCallback( ( type ) => {
+		onChangeViewRef.current( changeLayoutType( viewRef.current, type ) );
+	}, [] );
+	const onChangeBoardSettings = useCallback(
+		( settings ) =>
+			onDataViewsChange( {
+				...dataViewsView,
+				layout: { ...dataViewsView.layout, ...settings },
+			} ),
+		[ dataViewsView, onDataViewsChange ]
+	);
 
 	// Compute a reconciled view synchronously so that useCollectionRows
 	// never fetches with stale/deleted field references. While fields are
@@ -245,14 +268,18 @@ export default function CollectionDataViews( {
 	} = useCollectionRows(
 		isResolving ? null : collectionId,
 		reconciledView,
-		availableFields
+		availableFields,
+		// The board shows every row, so it loads them all and filters and
+		// sorts them here.
+		{ forceClient: view?.type === BOARD_LAYOUT_TYPE }
 	);
 
 	const isTableLayout = view?.type === 'table';
 	const isGridLayout = view?.type === 'grid';
 	const isListLayout = view?.type === 'list';
+	const isBoardLayout = view?.type === BOARD_LAYOUT_TYPE;
 	let skeletonLayout = 'table';
-	if ( isGridLayout ) {
+	if ( isGridLayout || isBoardLayout ) {
 		skeletonLayout = 'grid';
 	} else if ( isListLayout ) {
 		skeletonLayout = 'list';
@@ -701,17 +728,12 @@ export default function CollectionDataViews( {
 		]
 	);
 
-	let dataViewLayoutType = 'table';
-	if ( isGridLayout ) {
-		dataViewLayoutType = 'grid';
-	}
-	if ( isListLayout ) {
-		dataViewLayoutType = 'list';
-	}
+	const dataViewLayoutType = dataViewsLayoutType( view?.type );
 	const mutationContext = useMemo(
 		() => ( {
 			saveRowField,
-			canEditCells: isTableLayout || isGridLayout || isListLayout,
+			canEditCells:
+				isTableLayout || isGridLayout || isListLayout || isBoardLayout,
 			layoutType: dataViewLayoutType,
 			editRequest,
 			clearEditRequest,
@@ -725,6 +747,7 @@ export default function CollectionDataViews( {
 		[
 			saveRowField,
 			dataViewLayoutType,
+			isBoardLayout,
 			isGridLayout,
 			isListLayout,
 			isTableLayout,
@@ -849,13 +872,15 @@ export default function CollectionDataViews( {
 
 	const openRowActionContext = useMemo(
 		() => ( {
-			enabled: isTableLayout || isGridLayout || isListLayout,
+			enabled:
+				isTableLayout || isGridLayout || isListLayout || isBoardLayout,
 			icon: ROW_DETAIL_MODE_ICONS[ savedRowDetailMode ],
 			openRowId,
 			requestOpenRow,
 			showInlineOpen: isTableLayout,
 		} ),
 		[
+			isBoardLayout,
 			isGridLayout,
 			isListLayout,
 			isTableLayout,
@@ -2177,27 +2202,83 @@ export default function CollectionDataViews( {
 										isLoading={ showDataViewsLoading }
 										empty={ empty }
 										actions={ dataViewActions }
+										config={
+											isBoardLayout
+												? BOARD_DATA_VIEWS_CONFIG
+												: undefined
+										}
 										{ ...dataViewsSelectionProps }
 									>
 										<DataViewsChrome
 											footer={ dataViewsFooter }
-											viewControls={
-												isGridLayout ? (
-													<CardPreviewPicker
-														fields={ fields }
-														mediaField={
-															dataViewsView.mediaField
+											layoutSwitcher={
+												<LayoutSwitcher
+													type={ view?.type }
+													canUseBoard={ availableFields.some(
+														isBoardGroupField
+													) }
+													onChange={
+														onChangeLayoutType
+													}
+												/>
+											}
+											layout={
+												isBoardLayout ? (
+													<BoardLayout
+														view={ dataViewsView }
+														layout={ view?.layout }
+														fields={
+															availableFields
 														}
-														onChange={ (
-															mediaField
-														) =>
-															onChangeView( {
-																...view,
-																mediaField,
-															} )
+														rows={ dataFiltered }
+														optionOverrides={
+															optionOverrides
 														}
+														onOpenRow={
+															requestOpenRow
+														}
+														empty={ empty }
 													/>
-												) : null
+												) : undefined
+											}
+											viewControls={
+												<>
+													{ isBoardLayout ? (
+														<BoardSettings
+															fields={
+																availableFields
+															}
+															groupField={ resolveBoardGroupField(
+																availableFields,
+																view?.layout
+																	?.groupField
+															) }
+															layout={
+																view?.layout
+															}
+															onChange={
+																onChangeBoardSettings
+															}
+														/>
+													) : null }
+													{ isGridLayout ||
+													isBoardLayout ? (
+														<CardPreviewPicker
+															fields={ fields }
+															mediaField={
+																dataViewsView.mediaField
+															}
+															onChange={ (
+																mediaField
+															) =>
+																onChangeView( {
+																	...view,
+																	mediaField,
+																} )
+															}
+														/>
+													) : null }
+												</>
 											}
 										/>
 									</DataViews>
@@ -2211,18 +2292,21 @@ export default function CollectionDataViews( {
 											hasRows={ dataFiltered.length > 0 }
 										/>
 									) }
-									{ ! dataViewsView?.groupBy?.field && (
-										<DataViewRowReorder
-											wrapperRef={ tableWrapperRef }
-											view={ view }
-											onChangeView={ onChangeView }
-											collectionId={ collectionId }
-											rows={ dataFilteredInRenderOrder }
-											data={ data }
-											mutateRows={ mutateRows }
-											onReordered={ refresh }
-										/>
-									) }
+									{ ! isBoardLayout &&
+										! dataViewsView?.groupBy?.field && (
+											<DataViewRowReorder
+												wrapperRef={ tableWrapperRef }
+												view={ view }
+												onChangeView={ onChangeView }
+												collectionId={ collectionId }
+												rows={
+													dataFilteredInRenderOrder
+												}
+												data={ data }
+												mutateRows={ mutateRows }
+												onReordered={ refresh }
+											/>
+										) }
 									{ isTableLayout && (
 										<TableCalculationsFooter
 											wrapperRef={ tableWrapperRef }

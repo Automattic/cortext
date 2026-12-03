@@ -31,7 +31,7 @@ Each **document in a collection** has its own values for its trait's properties.
 - **Add properties.** Open the collection, add a property, and choose its type.
 - **Add documents to a collection.** Add one from the table and fill in its properties inline, or open it to edit it in full.
 - **Give a date an end.** Turn on "End date" in the date picker to set a start and an end, like a trip or a project. Filters for a day or a stretch of days match any range that overlaps them.
-- **Switch layout.** Toggle between table, grid, and list to see the same documents differently.
+- **Switch layout.** Toggle between table, grid, list, and board to see the same documents differently. A board puts each document in a column by its Status, Select, or Multi-select value.
 - **Link documents.** Add a Relation property, pick the collection it points to, then connect documents from either side.
 - **Summarize with a rollup.** Add a Rollup property on top of a relation to count or total the related documents.
 - **Add a trait.** Open a document and choose "Add trait" to give it that trait's properties; it shows up in the trait's collection too. You can also type `#` in the text and pick a trait. That leaves a mention behind; deleting the mention keeps the trait.

@@ -1,0 +1,110 @@
+/**
+ * Tests for `src/components/board/BoardLayout.js`.
+ */
+import { fireEvent, render, screen, within } from '@testing-library/react';
+
+import BoardLayout from '../../../../src/components/board/BoardLayout';
+
+const titleField = {
+	id: 'title',
+	label: 'Title',
+	getValue: ( { item } ) => item.title,
+	render: ( { item } ) => <span>{ item.title }</span>,
+};
+const statusField = {
+	id: 'field-1',
+	label: 'Status',
+	cortextFieldType: 'select',
+	cortextOptionGroups: [ { id: 'todo' } ],
+	getValue: ( { item } ) => item.meta[ 'field-1' ] ?? null,
+	render: ( { item } ) => <span>{ item.meta[ 'field-1' ] }</span>,
+	elements: [
+		{ value: 'Todo', label: 'Todo', group: 'todo' },
+		{ value: 'Done', label: 'Done', group: 'done' },
+	],
+};
+const notesField = {
+	id: 'field-2',
+	label: 'Notes',
+	cortextFieldType: 'text',
+	getValue: ( { item } ) => item.meta[ 'field-2' ] ?? null,
+	render: ( { item } ) => <em>{ item.meta[ 'field-2' ] }</em>,
+};
+const fields = [ titleField, statusField, notesField ];
+const rows = [
+	{
+		id: 1,
+		title: 'Write spec',
+		meta: { 'field-1': 'Todo', 'field-2': 'Draft' },
+	},
+	{ id: 2, title: 'Ship it', meta: { 'field-1': 'Done' } },
+];
+
+function renderBoard( props = {} ) {
+	const onOpenRow = jest.fn();
+	render(
+		<BoardLayout
+			view={ { fields: [ 'field-2' ], layout: {} } }
+			layout={ {} }
+			fields={ fields }
+			rows={ rows }
+			onOpenRow={ onOpenRow }
+			{ ...props }
+		/>
+	);
+	return onOpenRow;
+}
+
+describe( 'BoardLayout', () => {
+	it( 'shows a column per option with its cards and count', () => {
+		renderBoard();
+
+		const todo = screen.getByRole( 'region', { name: 'Todo' } );
+		expect( within( todo ).getByText( 'Write spec' ) ).toBeInTheDocument();
+		expect(
+			within( todo ).getByLabelText( '1 document' )
+		).toBeInTheDocument();
+		const done = screen.getByRole( 'region', { name: 'Done' } );
+		expect( within( done ).getByText( 'Ship it' ) ).toBeInTheDocument();
+	} );
+
+	it( 'shows the chosen fields on cards and leaves empty ones off', () => {
+		renderBoard();
+
+		expect( screen.getByText( 'Draft' ) ).toBeInTheDocument();
+		const done = screen.getByRole( 'region', { name: 'Done' } );
+		expect( done.querySelector( '.cortext-board__card-field' ) ).toBeNull();
+	} );
+
+	it( 'opens a row from its title or a click on the card', () => {
+		const onOpenRow = renderBoard();
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Write spec' } ) );
+		expect( onOpenRow ).toHaveBeenCalledTimes( 1 );
+		expect( onOpenRow ).toHaveBeenLastCalledWith( rows[ 0 ] );
+
+		fireEvent.click( screen.getByText( 'Draft' ) );
+		expect( onOpenRow ).toHaveBeenCalledTimes( 2 );
+	} );
+
+	it( 'follows the Status groups when the board asks for them', () => {
+		renderBoard( { layout: { statusColumns: 'groups' } } );
+
+		expect(
+			screen
+				.getAllByRole( 'region' )
+				.map( ( region ) => region.getAttribute( 'aria-label' ) )
+		).toEqual( [ 'To-do', 'In progress', 'Done' ] );
+	} );
+
+	it( 'asks for a property to group by when the collection has none', () => {
+		renderBoard( { fields: [ titleField, notesField ] } );
+
+		expect(
+			screen.getByText(
+				'Add a Status, Select or Multi-select property to sort cards into columns.'
+			)
+		).toBeInTheDocument();
+		expect( screen.queryByRole( 'region' ) ).toBeNull();
+	} );
+} );

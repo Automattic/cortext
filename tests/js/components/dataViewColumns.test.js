@@ -14,6 +14,10 @@ import {
 	withColumnWidth,
 	withNewlyVisibleFields,
 } from '../../../src/components/dataViewColumns';
+import {
+	adaptViewForDataViews,
+	mergeDataViewsChange,
+} from '../../../src/components/dataViewAdapter';
 
 describe( 'getMinWidth', () => {
 	it( 'returns the per-type floor for types that need extra room', () => {
@@ -183,6 +187,17 @@ describe( 'pruneFiltersForFields', () => {
 	} );
 } );
 
+// The keys `Importer::view_hash` reads.
+const IMPORTED_VIEW_KEYS = [
+	'type',
+	'fields',
+	'fieldsByType',
+	'sort',
+	'filters',
+	'groupBy',
+	'mediaField',
+];
+
 describe( 'normalizeView', () => {
 	const baseView = () => ( {
 		type: 'table',
@@ -222,7 +237,7 @@ describe( 'normalizeView', () => {
 					grid: { previewSize: 230 },
 					list: {},
 				},
-				fieldsByType: { grid: [], list: [] },
+				fieldsByType: { grid: [], list: [], board: [] },
 			},
 		],
 		[
@@ -237,7 +252,7 @@ describe( 'normalizeView', () => {
 					grid: { previewSize: 230 },
 					list: {},
 				},
-				fieldsByType: { grid: [ 'field-2' ], list: [] },
+				fieldsByType: { grid: [ 'field-2' ], list: [], board: [] },
 			},
 		],
 		[
@@ -252,7 +267,7 @@ describe( 'normalizeView', () => {
 					grid: { previewSize: 230 },
 					list: {},
 				},
-				fieldsByType: { grid: [ 'field-1' ], list: [] },
+				fieldsByType: { grid: [ 'field-1' ], list: [], board: [] },
 			},
 		],
 	] )(
@@ -288,6 +303,17 @@ describe( 'normalizeView', () => {
 				}
 			);
 			expect( next ).toBe( view );
+
+			// Nor may a change from the toolbar that leaves these settings
+			// alone, like the page size.
+			const saved = mergeDataViewsChange(
+				view,
+				adaptViewForDataViews( view )
+			);
+			for ( const key of IMPORTED_VIEW_KEYS ) {
+				expect( saved[ key ] ).toEqual( view[ key ] );
+			}
+			expect( saved.layout.styles ).toEqual( view.layout.styles );
 		}
 	);
 
@@ -570,6 +596,23 @@ describe( 'normalizeView', () => {
 				badgeFields: [ 'field-1' ],
 			},
 			list: {},
+		} );
+	} );
+
+	it( 'drops a board grouping by a removed property', () => {
+		const view = {
+			...baseView(),
+			layoutByType: {
+				board: { groupField: 'field-removed', statusColumns: 'groups' },
+			},
+		};
+		const next = normalizeView(
+			view,
+			new Set( [ TITLE_FIELD_ID, 'field-1' ] )
+		);
+
+		expect( next.layoutByType ).toEqual( {
+			board: { statusColumns: 'groups' },
 		} );
 	} );
 
