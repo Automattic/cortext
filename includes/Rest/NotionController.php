@@ -71,6 +71,7 @@ use Cortext\Notion\Connection;
 use Cortext\Notion\Importer;
 use Cortext\Notion\MediaLibrary;
 use Cortext\Notion\NativeIcons;
+use Cortext\Notion\Source;
 use Cortext\PostType\DocumentFreeze;
 use WP_Error;
 use WP_REST_Request;
@@ -570,9 +571,9 @@ final class NotionController {
 	 * @param WP_REST_Request $request Incoming request.
 	 */
 	private function start_import( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		$client = $this->client();
-		if ( is_wp_error( $client ) ) {
-			return $client;
+		$notion = $this->client();
+		if ( is_wp_error( $notion ) ) {
+			return $notion;
 		}
 
 		$data_source_ids = array_values(
@@ -595,7 +596,7 @@ final class NotionController {
 		$renamed  = false;
 
 		if ( '' !== $page_id ) {
-			$page = $client->get( '/pages/' . rawurlencode( $page_id ) );
+			$page = $notion->page( $page_id );
 			if ( is_wp_error( $page ) ) {
 				return $page;
 			}
@@ -627,7 +628,7 @@ final class NotionController {
 			// nothing behind.
 			$schemas = array();
 			foreach ( $data_source_ids as $data_source_id ) {
-				$schema = $client->get( '/data_sources/' . rawurlencode( $data_source_id ) );
+				$schema = $notion->data_source( $data_source_id );
 				if ( is_wp_error( $schema ) ) {
 					return $schema;
 				}
@@ -636,7 +637,7 @@ final class NotionController {
 				$identity    = self::identity_of( $schema );
 				$database_id = (string) ( $schema['parent']['database_id'] ?? '' );
 				if ( '' !== $database_id ) {
-					$database = $client->get( '/databases/' . rawurlencode( $database_id ) );
+					$database = $notion->database( $database_id );
 					if ( is_wp_error( $database ) && ! $this->is_unreachable( $database ) ) {
 						return $database;
 					}
@@ -790,9 +791,9 @@ final class NotionController {
 	 * @param WP_REST_Request $request Incoming request.
 	 */
 	public function tick( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		$client = $this->client();
-		if ( is_wp_error( $client ) ) {
-			return $client;
+		$notion = $this->client();
+		if ( is_wp_error( $notion ) ) {
+			return $notion;
 		}
 
 		$job_id = (string) $request->get_param( 'job_id' );
@@ -823,7 +824,7 @@ final class NotionController {
 		try {
 			// Read the job once holding the lock, so it includes whatever
 			// the previous tick saved.
-			return $this->run_tick( $client, $job_id, (array) $this->load_job( $job_id ) );
+			return $this->run_tick( $notion, $job_id, (array) $this->load_job( $job_id ) );
 		} finally {
 			Importer::stop_following_notion_edit_times();
 			$this->unlock_job( $job_id );
@@ -833,11 +834,11 @@ final class NotionController {
 	/**
 	 * Runs one tick of a job while holding its lock.
 	 *
-	 * @param Client $client Notion client.
+	 * @param Source $notion Where the content comes from.
 	 * @param string $job_id Job identifier.
 	 * @param array  $job    Job state.
 	 */
-	private function run_tick( Client $client, string $job_id, array $job ): WP_REST_Response|WP_Error {
+	private function run_tick( Source $notion, string $job_id, array $job ): WP_REST_Response|WP_Error {
 		// Idempotency: ticking a finished job returns its terminal state.
 		if ( 'running' !== $job['status'] ) {
 			return $this->job_response( $job_id, $job );
@@ -853,21 +854,21 @@ final class NotionController {
 		}
 
 		if ( 'pages' === $job['phase'] ) {
-			return $this->tick_pages( $client, $job_id, $job );
+			return $this->tick_pages( $notion, $job_id, $job );
 		}
 		if ( 'properties' === $job['phase'] ) {
-			return $this->tick_properties( $client, $job_id, $job );
+			return $this->tick_properties( $notion, $job_id, $job );
 		}
 		if ( 'views' === $job['phase'] ) {
-			return $this->tick_views( $client, $job_id, $job );
+			return $this->tick_views( $notion, $job_id, $job );
 		}
 		if ( 'relations' === $job['phase'] ) {
-			return $this->tick_relations( $client, $job_id, $job );
+			return $this->tick_relations( $notion, $job_id, $job );
 		}
 		if ( 'content' === $job['phase'] ) {
-			return $this->tick_content( $client, $job_id, $job );
+			return $this->tick_content( $notion, $job_id, $job );
 		}
-		return $this->tick_rows( $client, $job_id, $job );
+		return $this->tick_rows( $notion, $job_id, $job );
 	}
 
 	/**
@@ -876,11 +877,11 @@ final class NotionController {
 	 * next one in the same tick, so a tick that writes nothing means the
 	 * import is stuck.
 	 *
-	 * @param Client $client Notion client.
+	 * @param Source $notion Where the content comes from.
 	 * @param string $job_id Job identifier.
 	 * @param array  $job    Job state.
 	 */
-	private function tick_rows( Client $client, string $job_id, array $job ): WP_REST_Response|WP_Error {
+	private function tick_rows( Source $notion, string $job_id, array $job ): WP_REST_Response|WP_Error {
 		$deadline = $this->tick_deadline();
 		$importer = new Importer();
 
@@ -896,12 +897,7 @@ final class NotionController {
 				continue;
 			}
 
-			$body = array( 'page_size' => self::TICK_PAGE_SIZE );
-			if ( ! empty( $job['cursor'] ) ) {
-				$body['start_cursor'] = (string) $job['cursor'];
-			}
-
-			$response = $client->post( '/data_sources/' . rawurlencode( (string) $data_source_id ) . '/query', $body );
+			$response = $notion->query( (string) $data_source_id, self::TICK_PAGE_SIZE, empty( $job['cursor'] ) ? null : (string) $job['cursor'] );
 			if ( is_wp_error( $response ) ) {
 				// Leave status=running so the client can retry the same
 				// tick after backing off.
@@ -1006,11 +1002,11 @@ final class NotionController {
 	 * come in as their values, so it first reads some rows of each data
 	 * source with formulas, within the time budget.
 	 *
-	 * @param Client $client Notion client.
+	 * @param Source $notion Where the content comes from.
 	 * @param string $job_id Job identifier.
 	 * @param array  $job    Job state.
 	 */
-	private function tick_properties( Client $client, string $job_id, array $job ): WP_REST_Response|WP_Error {
+	private function tick_properties( Source $notion, string $job_id, array $job ): WP_REST_Response|WP_Error {
 		$state    = $this->load_content_state( $job_id );
 		$importer = new Importer();
 		$deadline = $this->tick_deadline();
@@ -1024,7 +1020,7 @@ final class NotionController {
 				$this->save_content_state( $job_id, $state );
 				return $this->job_response( $job_id, $job );
 			}
-			$sample = $client->post( '/data_sources/' . rawurlencode( (string) $data_source_id ) . '/query', array( 'page_size' => self::FORMULA_SAMPLE_SIZE ) );
+			$sample = $notion->query( (string) $data_source_id, self::FORMULA_SAMPLE_SIZE );
 			$worked = true;
 			if ( is_wp_error( $sample ) && ! $this->is_unreachable( $sample ) ) {
 				$this->save_content_state( $job_id, $state );
@@ -1139,11 +1135,11 @@ final class NotionController {
 	 * budget; the views of a data source this import doesn't bring in are
 	 * passed over.
 	 *
-	 * @param Client $client Notion client.
+	 * @param Source $notion Where the content comes from.
 	 * @param string $job_id Job identifier.
 	 * @param array  $job    Job state.
 	 */
-	private function tick_views( Client $client, string $job_id, array $job ): WP_REST_Response|WP_Error {
+	private function tick_views( Source $notion, string $job_id, array $job ): WP_REST_Response|WP_Error {
 		$state    = $this->load_content_state( $job_id );
 		$importer = new Importer();
 		$deadline = $this->tick_deadline();
@@ -1169,16 +1165,9 @@ final class NotionController {
 					return $this->job_response( $job_id, $job );
 				}
 
-				$query = array(
-					'database_id' => $database_id,
-					'page_size'   => 100,
-				);
-				if ( null !== $progress['cursor'] ) {
-					$query['start_cursor'] = $progress['cursor'];
-				}
 				$response = $progress['listed']
-					? $client->get( '/views/' . rawurlencode( (string) $progress['ids'][0] ) )
-					: $client->get( add_query_arg( rawurlencode_deep( $query ), '/views' ) );
+					? $notion->view( (string) $progress['ids'][0] )
+					: $notion->views( $database_id, $progress['cursor'] );
 				$worked   = true;
 				if ( is_wp_error( $response ) && self::is_transient( $response ) ) {
 					// Kept running, so the client retries this step.
@@ -1261,11 +1250,11 @@ final class NotionController {
 	 * requests and several ticks. Writing links shares the time budget with
 	 * the requests.
 	 *
-	 * @param Client $client Notion client.
+	 * @param Source $notion Where the content comes from.
 	 * @param string $job_id Job identifier.
 	 * @param array  $job    Job state.
 	 */
-	private function tick_relations( Client $client, string $job_id, array $job ): WP_REST_Response|WP_Error {
+	private function tick_relations( Source $notion, string $job_id, array $job ): WP_REST_Response|WP_Error {
 		$state    = $this->load_content_state( $job_id );
 		$deadline = $this->tick_deadline();
 		$worked   = false;
@@ -1304,7 +1293,7 @@ final class NotionController {
 				continue;
 			}
 
-			$response = $client->get_property_items(
+			$response = $notion->property_items(
 				(string) get_post_meta( (int) $link['row_id'], Importer::META_ROW_PAGE_ID, true ),
 				(string) $link['more'],
 				$link['cursor']
@@ -1357,11 +1346,11 @@ final class NotionController {
 	 * writes it from the tree kept until then in an option of the job. Like the content phase
 	 * it works until the time budget runs out and saves where it stopped.
 	 *
-	 * @param Client $client Notion client.
+	 * @param Source $notion Where the content comes from.
 	 * @param string $job_id Job identifier.
 	 * @param array  $job    Job state.
 	 */
-	private function tick_pages( Client $client, string $job_id, array $job ): WP_REST_Response|WP_Error {
+	private function tick_pages( Source $notion, string $job_id, array $job ): WP_REST_Response|WP_Error {
 		$state    = $this->load_content_state( $job_id );
 		$deadline = $this->tick_deadline();
 		$worked   = false;
@@ -1410,7 +1399,7 @@ final class NotionController {
 				if ( $worked && microtime( true ) >= $deadline ) {
 					break;
 				}
-				$response = $client->get( '/pages/' . rawurlencode( (string) $page['root'] ) );
+				$response = $notion->page( (string) $page['root'] );
 				$worked   = true;
 				if ( is_wp_error( $response ) ) {
 					if ( ! $this->is_unreachable( $response ) ) {
@@ -1459,7 +1448,7 @@ final class NotionController {
 				$this->save_job( $job_id, $job );
 			}
 
-			$fetched = $this->fetch_tree( $client, $page, $job, $deadline, $worked );
+			$fetched = $this->fetch_tree( $notion, $page, $job, $deadline, $worked );
 			if ( is_wp_error( $fetched ) ) {
 				$this->save_content_state( $job_id, $state );
 				$this->save_job( $job_id, $job );
@@ -1489,7 +1478,7 @@ final class NotionController {
 					break 2;
 				}
 				list( $kind, $id ) = $page['lookups'][0];
-				$response          = $client->get( self::lookup_path( $kind, $id ) );
+				$response          = self::look_up( $notion, $kind, $id );
 				$worked            = true;
 				$is_view           = in_array( $kind, array( 'view_list', 'views' ), true );
 				// A view is never worth stopping the page for: only a
@@ -1687,25 +1676,25 @@ final class NotionController {
 	}
 
 	/**
-	 * Notion path of a page's lookup: a database, a data source, a view, or
-	 * the views of a database (`view_list`), first one first.
+	 * Reads what a page's lookup names: a database, a data source, the first
+	 * of a database's views, or one view.
 	 *
-	 * @param string $kind Lookup kind.
-	 * @param string $id   Notion id.
+	 * @param Source $notion Where the content comes from.
+	 * @param string $kind   `databases`, `data_sources`, `view_list` or `views`.
+	 * @param string $id     What to read.
+	 * @return array|WP_Error
 	 */
-	private static function lookup_path( string $kind, string $id ): string {
-		if ( 'view_list' === $kind ) {
-			return add_query_arg(
-				rawurlencode_deep(
-					array(
-						'database_id' => $id,
-						'page_size'   => 1,
-					)
-				),
-				'/views'
-			);
+	private static function look_up( Source $notion, string $kind, string $id ) {
+		switch ( $kind ) {
+			case 'databases':
+				return $notion->database( $id );
+			case 'data_sources':
+				return $notion->data_source( $id );
+			case 'view_list':
+				return $notion->views( $id, null, 1 );
+			default:
+				return $notion->view( $id );
 		}
-		return '/' . $kind . '/' . rawurlencode( $id );
 	}
 
 	/**
@@ -1757,17 +1746,17 @@ final class NotionController {
 	 * ends, also on an error, so a rate limit or a long page picks up where
 	 * it stopped on the next tick.
 	 *
-	 * @param Client $client Notion client.
+	 * @param Source $notion Where the content comes from.
 	 * @param string $job_id Job identifier.
 	 * @param array  $job    Job state.
 	 */
-	private function tick_content( Client $client, string $job_id, array $job ): WP_REST_Response|WP_Error {
+	private function tick_content( Source $notion, string $job_id, array $job ): WP_REST_Response|WP_Error {
 		$state    = $this->load_content_state( $job_id );
 		$deadline = $this->tick_deadline();
 		$worked   = false;
 		$importer = new Importer();
 
-		$copied = $this->copy_files_values( $client, $job_id, $job, $state, $importer, $deadline, $worked );
+		$copied = $this->copy_files_values( $notion, $job_id, $job, $state, $importer, $deadline, $worked );
 		if ( is_wp_error( $copied ) ) {
 			return $copied;
 		}
@@ -1809,7 +1798,7 @@ final class NotionController {
 				}
 				// The row's icon or cover is a download, and the link that
 				// came with the row may have expired by now.
-				$response = $client->get( '/pages/' . rawurlencode( (string) $state['page']['root'] ) );
+				$response = $notion->page( (string) $state['page']['root'] );
 				$worked   = true;
 				if ( is_wp_error( $response ) && ! $this->is_unreachable( $response ) ) {
 					$this->save_content_state( $job_id, $state );
@@ -1829,7 +1818,7 @@ final class NotionController {
 				$this->save_job( $job_id, $job );
 			}
 
-			$fetched = $this->fetch_tree( $client, $state['page'], $job, $deadline, $worked );
+			$fetched = $this->fetch_tree( $notion, $state['page'], $job, $deadline, $worked );
 			if ( is_wp_error( $fetched ) ) {
 				$this->save_content_state( $job_id, $state );
 				$this->save_job( $job_id, $job );
@@ -1867,7 +1856,7 @@ final class NotionController {
 	 * may have expired. Like `copy_page_files`, it saves before each download
 	 * so a tick that dies mid-copy doesn't copy the file twice.
 	 *
-	 * @param Client   $client   Notion client.
+	 * @param Source   $notion   Where the content comes from.
 	 * @param string   $job_id   Job identifier.
 	 * @param array    $job      Job state.
 	 * @param array    $state    Content state.
@@ -1877,7 +1866,7 @@ final class NotionController {
 	 * @return bool|WP_Error Whether every value is in, or the error that
 	 *                       stopped the tick.
 	 */
-	private function copy_files_values( Client $client, string $job_id, array &$job, array &$state, Importer $importer, float $deadline, bool &$worked ): bool|WP_Error {
+	private function copy_files_values( Source $notion, string $job_id, array &$job, array &$state, Importer $importer, float $deadline, bool &$worked ): bool|WP_Error {
 		$library = new MediaLibrary();
 
 		while ( array() !== $state['files'] ) {
@@ -1889,7 +1878,7 @@ final class NotionController {
 				if ( $worked && microtime( true ) >= $deadline ) {
 					return false;
 				}
-				$response = $client->get( '/pages/' . rawurlencode( (string) get_post_meta( $row_id, Importer::META_ROW_PAGE_ID, true ) ) );
+				$response = $notion->page( (string) get_post_meta( $row_id, Importer::META_ROW_PAGE_ID, true ) );
 				$worked   = true;
 				if ( is_wp_error( $response ) ) {
 					if ( ! $this->is_unreachable( $response ) ) {
@@ -2033,7 +2022,7 @@ final class NotionController {
 	 * original of a synced block on a page that isn't shared, is counted
 	 * and left out.
 	 *
-	 * @param Client $client    Notion client.
+	 * @param Source $notion    Where the content comes from.
 	 * @param array  $page      In-progress page state, updated in place.
 	 * @param array  $job       Job state, for the skipped counts.
 	 * @param float  $deadline When to stop starting new requests.
@@ -2042,7 +2031,7 @@ final class NotionController {
 	 * @return bool|WP_Error True once the tree is complete, false when time
 	 *                       ran out, or the error of a request to retry.
 	 */
-	private function fetch_tree( Client $client, array &$page, array &$job, float $deadline, bool &$worked ) {
+	private function fetch_tree( Source $notion, array &$page, array &$job, float $deadline, bool &$worked ) {
 		while ( array() !== $page['pending'] ) {
 			if ( $worked && microtime( true ) >= $deadline ) {
 				return false;
@@ -2052,7 +2041,7 @@ final class NotionController {
 			list( $block_id, $cursor ) = $fetch;
 			$parent_id                 = (string) ( $fetch[2] ?? $block_id );
 
-			$response = $client->get_children( (string) $block_id, $cursor );
+			$response = $notion->children( (string) $block_id, $cursor );
 			$worked   = true;
 			if ( is_wp_error( $response ) ) {
 				if ( $this->is_unreachable( $response ) ) {
