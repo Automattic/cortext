@@ -1,12 +1,10 @@
 @use "@wordpress/base-styles/colors" as *;
 
-// Shared by the editor and the public page. The avatar comes from
-// `--cortext-mention-avatar`, set by a stylesheet in the editor and inline by
-// the public renderer; without one the circle stays plain gray.
+// Shared by the editor and the public page.
 .cortext-person-mention {
 	display: inline;
 	position: relative;
-	padding: 0 0.18em 0 1.35em;
+	padding: 0 0.18em;
 	border-radius: 3px;
 	color: inherit;
 	font: inherit;
@@ -16,6 +14,18 @@
 	white-space: nowrap;
 	box-decoration-break: clone;
 	-webkit-box-decoration-break: clone;
+
+	&--missing {
+		color: $gray-700;
+		font-weight: inherit;
+	}
+}
+
+// The avatar circle before the name. It comes from `--cortext-mention-avatar`
+// and stays plain gray until that is set. The editor always keeps room for it;
+// the public page only when the renderer adds an avatar.
+@mixin avatar {
+	padding-left: 1.35em;
 
 	&::before {
 		content: "";
@@ -27,10 +37,5 @@
 		border-radius: 50%;
 		background: var(--cortext-mention-avatar, none) center / cover no-repeat, $gray-300;
 		transform: translateY(-50%);
-	}
-
-	&--missing {
-		color: $gray-700;
-		font-weight: inherit;
 	}
 }

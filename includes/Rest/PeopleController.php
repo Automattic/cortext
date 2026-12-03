@@ -25,6 +25,8 @@ use WP_REST_Response;
  * Two modes:
  * - `document` + `search`: members who can read that document, for `@`.
  * - `include`: members by id, so the editor can refresh renamed mentions.
+ *   It isn't tied to a document: any member can see another member's name
+ *   and avatar, which is all this endpoint returns.
  */
 final class PeopleController {
 
