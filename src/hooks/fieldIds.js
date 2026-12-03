@@ -11,8 +11,6 @@
 // duplicate / delete — non-custom columns return null and the UI hides the
 // schema action affordance for them.
 
-import { hasSystemFieldIcon } from '../components/fields/systemFieldIconIds';
-
 const FIELD_PREFIX = 'field-';
 
 export function toRecordId( dataViewId ) {
@@ -27,15 +25,6 @@ export function toRecordId( dataViewId ) {
 		return null;
 	}
 	return Number( tail );
-}
-
-// The DataViews ID to reveal after "Add property": a new field's
-// `field-<id>`, or a built-in property's own ID.
-export function revealedFieldId( added ) {
-	if ( hasSystemFieldIcon( added?.id ) ) {
-		return added.id;
-	}
-	return toDataViewId( added?.id );
 }
 
 export function toDataViewId( recordId ) {

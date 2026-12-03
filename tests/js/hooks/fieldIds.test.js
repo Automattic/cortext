@@ -1,5 +1,4 @@
 import {
-	revealedFieldId,
 	toRecordId,
 	toDataViewId,
 	toMetaFieldsString,
@@ -82,22 +81,5 @@ describe( 'round-trip', () => {
 		const recordId = 456;
 		const metaString = toMetaFieldsString( recordId );
 		expect( Number( metaString ) ).toBe( recordId );
-	} );
-} );
-
-describe( 'revealedFieldId', () => {
-	it( 'maps a created field to its DataViews ID', () => {
-		expect( revealedFieldId( { id: 12 } ) ).toBe( 'field-12' );
-	} );
-
-	it( 'keeps a built-in property ID', () => {
-		expect( revealedFieldId( { id: 'modified_by' } ) ).toBe(
-			'modified_by'
-		);
-	} );
-
-	it( 'returns null for anything else', () => {
-		expect( revealedFieldId( { id: 'title' } ) ).toBeNull();
-		expect( revealedFieldId( null ) ).toBeNull();
 	} );
 } );

@@ -413,8 +413,8 @@ function systemPersonField( id, label, elements ) {
 // collection's `cortext_people` plus the current user.
 //
 // `editable: false` and no `recordId` keeps them out of the default
-// `view.fields` seed, so they start hidden and can be added from the
-// column visibility menu or "Add property".
+// `view.fields` seed, so they start hidden and can be shown from the
+// view options' Properties list.
 export function systemFields( people ) {
 	const elements = ( people ?? [] ).map( ( person ) => ( {
 		value: person.id,
