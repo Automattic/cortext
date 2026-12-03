@@ -62,8 +62,8 @@ import {
 	rowDocumentContextForEditorPost,
 } from './rowContextCache';
 import {
-	activeRowSourceCollectionId,
 	rowSourceCollectionHint,
+	useRowSourceCollectionId,
 } from './rowSourceCollection';
 
 function LoadingPane( { active } ) {
@@ -296,7 +296,8 @@ export default function EntityRoute( { history } ) {
 	// so peek -> full navigation and reloads keep the same field/layout context,
 	// but only while the locator still reports it as an active membership.
 	const rowSourceHint = rowSourceCollectionHint( search, target.id );
-	const rowParentCollectionId = activeRowSourceCollectionId(
+	const rowParentCollectionId = useRowSourceCollectionId(
+		target.id,
 		documentResolution.traitIds,
 		rowSourceHint
 	);
