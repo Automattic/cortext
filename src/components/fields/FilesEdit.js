@@ -1,6 +1,7 @@
 import { __, sprintf } from '@wordpress/i18n';
 import { Button, Popover } from '@wordpress/components';
 import { useEffect, useRef, useState } from '@wordpress/element';
+import { Icon, external } from '@wordpress/icons';
 import {
 	DndContext,
 	KeyboardSensor,
@@ -57,6 +58,19 @@ function SortableFile( { file, onRemove } ) {
 			>
 				<FileTile file={ file } />
 			</button>
+			<a
+				className="cortext-files-edit__open"
+				href={ file.url }
+				target="_blank"
+				rel="noreferrer"
+				aria-label={ sprintf(
+					/* translators: %s: file name */
+					__( 'Open %s', 'cortext' ),
+					file.filename
+				) }
+			>
+				<Icon icon={ external } size={ 12 } />
+			</a>
 			<button
 				type="button"
 				className="cortext-files-edit__remove"

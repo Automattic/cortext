@@ -53,9 +53,9 @@
 	}
 }
 
-.cortext-files-edit__remove {
+.cortext-files-edit__remove,
+.cortext-files-edit__open {
 	position: absolute;
-	top: -$grid-unit-05;
 	right: -$grid-unit-05;
 	display: flex;
 	align-items: center;
@@ -70,4 +70,22 @@
 	font-size: 12px;
 	line-height: 1;
 	cursor: pointer;
+}
+
+.cortext-files-edit__remove {
+	top: -$grid-unit-05;
+}
+
+.cortext-files-edit__open {
+	bottom: -$grid-unit-05;
+	text-decoration: none;
+
+	svg {
+		fill: currentcolor;
+	}
+
+	&:focus-visible {
+		outline: var(--wp-admin-border-width-focus) solid var(--wp-admin-theme-color);
+		outline-offset: 1px;
+	}
 }
