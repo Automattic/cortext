@@ -7441,6 +7441,8 @@ final class SeedDummyCollections {
 				'kind'    => Templates::KIND_ROW,
 				'slug'    => 'meetings',
 				'title'   => 'Weekly sync',
+				// New in Meetings starts from the agenda.
+				'default' => true,
 				'values'  => array( 'Type' => 'Weekly sync' ),
 				'content' => array(
 					$this->heading( 'Agenda' ),
@@ -7521,7 +7523,7 @@ final class SeedDummyCollections {
 							Template::META_KIND          => $spec['kind'],
 							Template::META_COLLECTION_ID => $collection_id,
 							Template::META_FIELD_VALUES  => $this->template_field_values( $collection_id, $spec['values'] ?? array() ),
-						),
+						) + ( empty( $spec['default'] ) ? array() : array( Template::META_IS_DEFAULT => '1' ) ),
 					)
 				),
 				true

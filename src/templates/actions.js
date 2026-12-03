@@ -68,3 +68,7 @@ export async function deleteTemplate( id ) {
 		method: 'DELETE',
 	} );
 }
+
+export function setTemplateDefault( id, isDefault ) {
+	return updateTemplate( id, { is_default: isDefault } );
+}

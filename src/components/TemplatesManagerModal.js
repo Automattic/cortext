@@ -25,6 +25,7 @@ import {
 	deleteTemplate,
 	duplicateTemplate,
 	notifyTemplatesChanged,
+	setTemplateDefault,
 	useTemplates,
 } from '../templates';
 
@@ -142,13 +143,20 @@ export default function TemplatesManagerModal( {
 				enableGlobalSearch: true,
 				getValue: ( { item } ) => templateTitle( item ),
 				render: ( { item } ) => (
-					<Button
-						className="cortext-templates-manager__title"
-						variant="link"
-						onClick={ () => onEdit( item.id ) }
-					>
-						{ templateTitle( item ) }
-					</Button>
+					<span className="cortext-templates-manager__name">
+						<Button
+							className="cortext-templates-manager__title"
+							variant="link"
+							onClick={ () => onEdit( item.id ) }
+						>
+							{ templateTitle( item ) }
+						</Button>
+						{ item.is_default ? (
+							<span className="cortext-templates-manager__default">
+								{ __( 'Default', 'cortext' ) }
+							</span>
+						) : null }
+					</span>
 				),
 			},
 			{
@@ -181,6 +189,44 @@ export default function TemplatesManagerModal( {
 				label: __( 'Edit', 'cortext' ),
 				icon: pencil,
 				callback: ( [ item ] ) => onEdit( item.id ),
+			},
+			{
+				id: 'set-default',
+				label: __( 'Use as default', 'cortext' ),
+				isEligible: ( item ) => ! item.is_default,
+				callback: async ( [ item ] ) => {
+					setError( null );
+					try {
+						await setTemplateDefault( item.id, true );
+						refresh();
+					} catch {
+						setError(
+							__(
+								"Couldn't change the default template.",
+								'cortext'
+							)
+						);
+					}
+				},
+			},
+			{
+				id: 'unset-default',
+				label: __( 'Stop using as default', 'cortext' ),
+				isEligible: ( item ) => Boolean( item.is_default ),
+				callback: async ( [ item ] ) => {
+					setError( null );
+					try {
+						await setTemplateDefault( item.id, false );
+						refresh();
+					} catch {
+						setError(
+							__(
+								"Couldn't change the default template.",
+								'cortext'
+							)
+						);
+					}
+				},
 			},
 			{
 				id: 'duplicate',
