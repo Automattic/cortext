@@ -55,6 +55,32 @@ describe( 'formatDisplay', () => {
 		} );
 	} );
 
+	describe( 'place', () => {
+		it( 'links to the spot on OpenStreetMap', () => {
+			const { container } = renderDisplay( 'Puerta del Sol', 'place', {
+				coords: '40.4168,-3.7038',
+			} );
+			const link = container.querySelector( 'a' );
+			expect( link ).toHaveAttribute(
+				'href',
+				'https://www.openstreetmap.org/?mlat=40.4168&mlon=-3.7038#map=16/40.4168/-3.7038'
+			);
+			expect( link ).toHaveAttribute( 'target', '_blank' );
+			expect( link ).toHaveTextContent( 'Puerta del Sol' );
+		} );
+
+		it( 'searches OpenStreetMap for a place without coordinates', () => {
+			const { container } = renderDisplay(
+				'Calle Mayor 3, Madrid',
+				'place'
+			);
+			expect( container.querySelector( 'a' ) ).toHaveAttribute(
+				'href',
+				'https://www.openstreetmap.org/search?query=Calle%20Mayor%203%2C%20Madrid'
+			);
+		} );
+	} );
+
 	describe( 'unique_id', () => {
 		it( 'adds the prefix before the number', () => {
 			expect(

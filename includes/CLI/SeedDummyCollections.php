@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\CLI\Dev\SeedImageFetcher;
 use Cortext\Documents;
 use Cortext\FieldValues\FieldValueStore;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\Fields\DateValue;
 use Cortext\Fields\FieldDefaults;
 use Cortext\Fields\OptionGroups;
@@ -863,6 +864,22 @@ final class SeedDummyCollections {
 		return array(
 			'type'          => 'number',
 			'number_format' => $format,
+		);
+	}
+
+	/**
+	 * Builds a place value: the text a place property shows and the
+	 * coordinates its map link points at.
+	 *
+	 * @param string $name Place name.
+	 * @param float  $lat  Latitude.
+	 * @param float  $lon  Longitude.
+	 * @return array{name:string,coords:string}
+	 */
+	private function place( string $name, float $lat, float $lon ): array {
+		return array(
+			'name'   => $name,
+			'coords' => PlaceValue::format_coords( $lat, $lon ),
 		);
 	}
 
@@ -3335,7 +3352,7 @@ final class SeedDummyCollections {
 					),
 					'Email'    => 'email',
 					'Phone'    => 'phone',
-					'Location' => 'text',
+					'Location' => 'place',
 					'Capacity' => $this->number_field(
 						array(
 							'display'  => 'ring',
@@ -3351,7 +3368,7 @@ final class SeedDummyCollections {
 						'Team'     => 'Product',
 						'Email'    => 'miguel@example.com',
 						'Phone'    => '+1 555-0101',
-						'Location' => 'Lisbon',
+						'Location' => $this->place( 'Lisbon', 38.7223, -9.1393 ),
 						'Capacity' => 80,
 						'Notes'    => 'Product direction and the first-run experience.',
 					),
@@ -3361,7 +3378,7 @@ final class SeedDummyCollections {
 						'Team'     => 'Platform',
 						'Email'    => 'hector@example.com',
 						'Phone'    => '+1 555-0102',
-						'Location' => 'Madrid',
+						'Location' => $this->place( 'Madrid', 40.4168, -3.7038 ),
 						'Capacity' => 70,
 						'Notes'    => 'Core shell, editor, and relation work.',
 					),
@@ -3371,7 +3388,7 @@ final class SeedDummyCollections {
 						'Team'     => 'Design',
 						'Email'    => 'ava@example.com',
 						'Phone'    => '+1 555-0103',
-						'Location' => 'Toronto',
+						'Location' => $this->place( 'Toronto', 43.6532, -79.3832 ),
 						'Capacity' => 60,
 						'Notes'    => 'Interaction design and polish passes.',
 					),
@@ -3381,7 +3398,7 @@ final class SeedDummyCollections {
 						'Team'     => 'Research',
 						'Email'    => 'sam@example.com',
 						'Phone'    => '+1 555-0104',
-						'Location' => 'Chicago',
+						'Location' => $this->place( 'Chicago', 41.8781, -87.6298 ),
 						'Capacity' => 50,
 						'Notes'    => 'Competitive research and user notes.',
 					),
@@ -3391,7 +3408,7 @@ final class SeedDummyCollections {
 						'Team'     => 'Docs',
 						'Email'    => 'nora@example.com',
 						'Phone'    => '+1 555-0105',
-						'Location' => 'London',
+						'Location' => $this->place( 'London', 51.5072, -0.1276 ),
 						'Capacity' => 65,
 						'Notes'    => 'Guides, release notes, and first-run copy.',
 					),
@@ -3401,7 +3418,7 @@ final class SeedDummyCollections {
 						'Team'     => 'Product',
 						'Email'    => 'leo@example.com',
 						'Phone'    => '+1 555-0106',
-						'Location' => 'Paris',
+						'Location' => $this->place( 'Paris', 48.8566, 2.3522 ),
 						'Capacity' => 55,
 						'Notes'    => 'DataViews workflows and inline editing.',
 					),
@@ -3411,7 +3428,7 @@ final class SeedDummyCollections {
 						'Team'     => 'Design',
 						'Email'    => 'mina@example.com',
 						'Phone'    => '+1 555-0107',
-						'Location' => 'Seoul',
+						'Location' => $this->place( 'Seoul', 37.5665, 126.978 ),
 						'Capacity' => 45,
 						'Notes'    => 'Visual systems and accessibility checks.',
 					),
@@ -3421,7 +3438,7 @@ final class SeedDummyCollections {
 						'Team'     => 'Research',
 						'Email'    => 'owen@example.com',
 						'Phone'    => '+1 555-0108',
-						'Location' => 'Dublin',
+						'Location' => $this->place( 'Dublin', 53.3498, -6.2603 ),
 						'Capacity' => 40,
 						'Notes'    => 'Content modeling examples and import notes.',
 					),
@@ -3431,7 +3448,7 @@ final class SeedDummyCollections {
 						'Team'     => 'Platform',
 						'Email'    => 'priya@example.com',
 						'Phone'    => '+1 555-0109',
-						'Location' => 'Mumbai',
+						'Location' => $this->place( 'Mumbai', 19.076, 72.8777 ),
 						'Capacity' => 70,
 						'Notes'    => 'Technical planning and release triage.',
 					),
@@ -3441,7 +3458,7 @@ final class SeedDummyCollections {
 						'Team'     => 'Docs',
 						'Email'    => 'eli@example.com',
 						'Phone'    => '+1 555-0110',
-						'Location' => 'Prague',
+						'Location' => $this->place( 'Prague', 50.0755, 14.4378 ),
 						'Capacity' => 50,
 						'Notes'    => 'Field guides and short walkthroughs.',
 					),
@@ -3451,7 +3468,7 @@ final class SeedDummyCollections {
 						'Team'     => 'Platform',
 						'Email'    => 'rae@example.com',
 						'Phone'    => '+1 555-0111',
-						'Location' => 'Vancouver',
+						'Location' => $this->place( 'Vancouver', 49.2827, -123.1207 ),
 						'Capacity' => 60,
 						'Notes'    => 'Performance, pagination, and state cleanup.',
 					),
@@ -5975,6 +5992,11 @@ final class SeedDummyCollections {
 					add_post_meta( $entry_id, "field-{$field_id}", $item );
 				}
 				continue;
+			}
+
+			if ( PlaceValue::TYPE === $field_types[ $field_name ] ) {
+				update_post_meta( $entry_id, PlaceValue::coords_key( $field_id ), $value['coords'] );
+				$value = $value['name'];
 			}
 
 			// Fields created in this run have no registered meta yet, so the

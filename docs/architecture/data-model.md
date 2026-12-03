@@ -11,6 +11,7 @@ Cortext stores its main data in WordPress posts and post meta:
 -   `cortext_kind_of` post meta on a collection holds the id of the collection it is a kind of. A document that carries a trait also carries the `crtxt_trait` term of every collection that trait is a kind of.
 -   `crtxt_field` stores field definitions.
 -   Row values are stored as field-keyed post meta (`field-<id>`) on the row document.
+-   A place keeps its text (name or address) in `field-<id>`, like text, and its coordinates as `lat,lon` in `place-coords-<id>`. That key has no `field-` prefix, so code that walks `field-*` keys never mistakes it for a value.
 -   Date and date and time values are ISO strings (`2026-03-01`, or RFC 3339 in UTC). A value with an end date joins both with a slash (`2026-03-01/2026-06-30`). The start comes first, so sorting the raw string still sorts by start.
 
 This keeps the data inspectable with normal WordPress tools while the product surface can stay focused on knowledge base workflows.

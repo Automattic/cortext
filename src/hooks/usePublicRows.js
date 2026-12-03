@@ -10,6 +10,7 @@ const SORTABLE_FIELD_TYPES = new Set( [
 	'email',
 	'phone',
 	'url',
+	'place',
 	'number',
 	'date',
 	'datetime',

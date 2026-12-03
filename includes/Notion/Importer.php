@@ -61,6 +61,7 @@ use Cortext\Editor\DocumentPropertiesBlock;
 use Cortext\Fields\DateValue;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Import\Report;
 use Cortext\PostType\Document;
@@ -1254,6 +1255,19 @@ final class Importer {
 				if ( null !== $value ) {
 					$value = sanitize_meta( $key, $value, 'post', Document::POST_TYPE );
 				}
+				if ( PlaceValue::TYPE === $mapping['type'] ) {
+					$coords_key = PlaceValue::coords_key( (int) $mapping['id'] );
+					$coords     = self::place_coords( $prop );
+					if ( '' !== $coords ) {
+						$single_meta[ $coords_key ] = $coords;
+					} elseif ( 'place' === ( $prop['type'] ?? '' )
+						|| (string) get_post_meta( (int) $row_id, $key, true ) !== (string) $value ) {
+						// A property made a place in Cortext keeps the
+						// coordinates looked up for its text until the
+						// text changes in Notion.
+						$empty_keys[] = $coords_key;
+					}
+				}
 				if ( null === $value || '' === $value ) {
 					$empty_keys[] = $key;
 					continue;
@@ -1896,6 +1910,8 @@ final class Importer {
 				return 'email';
 			case 'phone_number':
 				return 'phone';
+			case 'place':
+				return PlaceValue::TYPE;
 			case 'people':
 				return 'text';
 			case 'unique_id':
@@ -2091,6 +2107,16 @@ final class Importer {
 	}
 
 	/**
+	 * Stored `"lat,lon"` of a Notion place value, or '' when it has none.
+	 *
+	 * @param array $prop Notion property value.
+	 */
+	private static function place_coords( array $prop ): string {
+		$place = is_array( $prop['place'] ?? null ) ? $prop['place'] : array();
+		return PlaceValue::format_coords( $place['lat'] ?? null, $place['lon'] ?? null );
+	}
+
+	/**
 	 * Convert a Notion property payload to its Cortext-shaped value.
 	 *
 	 * @param array  $prop         Notion property object on a row.
@@ -2133,6 +2159,16 @@ final class Importer {
 				return $prop['email'] ?? null;
 			case 'phone_number':
 				return $prop['phone_number'] ?? null;
+			case 'place':
+				// The coordinates are read apart, by `place_coords`.
+				$place = is_array( $prop['place'] ?? null ) ? $prop['place'] : array();
+				foreach ( array( $place['name'] ?? '', $place['address'] ?? '' ) as $text ) {
+					if ( '' !== trim( (string) $text ) ) {
+						return (string) $text;
+					}
+				}
+				$coords = self::place_coords( $prop );
+				return '' === $coords ? null : str_replace( ',', ', ', $coords );
 			case 'unique_id':
 				$number = $prop['unique_id']['number'] ?? null;
 				return is_numeric( $number ) ? (string) (int) $number : null;

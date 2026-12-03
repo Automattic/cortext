@@ -11,6 +11,7 @@ namespace Cortext\Rest;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\FieldValues\PlaceValue;
 use Cortext\PostType\Document;
 use WP_Post;
 use WP_REST_Post_Meta_Fields;
@@ -42,7 +43,8 @@ final class DocumentMetaFields extends WP_REST_Post_Meta_Fields {
 	private array $fields = array();
 
 	/**
-	 * Fields that are not `field-<id>` keys, in registry order.
+	 * Fields that are not property keys (`field-<id>`, `place-coords-<id>`),
+	 * in registry order.
 	 *
 	 * @var array<string, array<string, mixed>>
 	 */
@@ -137,7 +139,7 @@ final class DocumentMetaFields extends WP_REST_Post_Meta_Fields {
 		$position          = 0;
 		foreach ( $this->fields as $key => $args ) {
 			$this->positions[ $key ] = $position++;
-			if ( ! str_starts_with( (string) $key, 'field-' ) ) {
+			if ( ! str_starts_with( (string) $key, 'field-' ) && 0 === PlaceValue::field_id_for_coords_key( (string) $key ) ) {
 				$this->base_fields[ $key ] = $args;
 			}
 		}

@@ -21,6 +21,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Documents;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -440,9 +441,14 @@ final class DocumentDuplicator {
 				continue;
 			}
 
-			$value = get_post_meta( (int) $source->ID, $key, true );
-			if ( '' !== $value && null !== $value ) {
-				update_post_meta( $target_id, $key, wp_slash( $value ) );
+			$keys = PlaceValue::TYPE === $field_type
+				? array( $key, PlaceValue::coords_key( $field_id ) )
+				: array( $key );
+			foreach ( $keys as $copy_key ) {
+				$value = get_post_meta( (int) $source->ID, $copy_key, true );
+				if ( '' !== $value && null !== $value ) {
+					update_post_meta( $target_id, $copy_key, wp_slash( $value ) );
+				}
 			}
 		}
 

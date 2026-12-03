@@ -46,6 +46,7 @@ export const EDITABLE_TYPES = new Set( [
 	'email',
 	'phone',
 	'url',
+	'place',
 	'select',
 	'multiselect',
 	'date',
@@ -55,7 +56,13 @@ export const EDITABLE_TYPES = new Set( [
 	'files',
 ] );
 
-const SEARCHABLE_TYPES = new Set( [ 'text', 'email', 'phone', 'url' ] );
+const SEARCHABLE_TYPES = new Set( [
+	'text',
+	'email',
+	'phone',
+	'url',
+	'place',
+] );
 const DATAVIEWS_TEXT_FILTER_OPERATORS = [
 	'is',
 	'isNot',
@@ -116,7 +123,11 @@ function rollupDisplayType( meta ) {
 	}
 	if ( ROLLUP_VALUE_AGGREGATORS.has( aggregator ) ) {
 		const targetType = meta?.rollup_target_type ?? 'text';
-		return targetType === 'select' ? 'multiselect' : targetType;
+		if ( targetType === 'select' ) {
+			return 'multiselect';
+		}
+		// A list of places reads as text: one map link can't hold them all.
+		return targetType === 'place' ? 'text' : targetType;
 	}
 	if ( ! ROLLUP_SCALAR_DATE_AGGREGATORS.has( aggregator ) ) {
 		return 'number';
@@ -283,6 +294,7 @@ export function dataViewsFilterByForType( type, operators ) {
 		case 'email':
 		case 'phone':
 		case 'url':
+		case 'place':
 			supported = supportedDataViewsOperators(
 				operators,
 				DATAVIEWS_TEXT_FILTER_OPERATORS

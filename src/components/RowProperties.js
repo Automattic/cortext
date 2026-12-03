@@ -271,7 +271,9 @@ function saveErrorMessage( error ) {
 
 function shouldDebouncePropertySave( field ) {
 	const type = fieldType( field );
-	return [ 'text', 'email', 'phone', 'url', 'number' ].includes( type );
+	return [ 'text', 'email', 'phone', 'url', 'place', 'number' ].includes(
+		type
+	);
 }
 
 function savedMetaValue( updated, fieldId, fallback ) {

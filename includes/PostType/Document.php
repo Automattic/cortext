@@ -22,6 +22,7 @@ use Cortext\Fields\DateValue;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\FieldValues\FieldValueIndex;
 use Cortext\FieldValues\FieldValueStore;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\TextValue;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Relations;
@@ -167,7 +168,8 @@ final class Document {
 	}
 
 	/**
-	 * Returns the `field-<id>` meta keys a document carries in REST `meta`.
+	 * Returns the `field-<id>` meta keys a document carries in REST `meta`,
+	 * plus `place-coords-<id>` for its places.
 	 * `field-<id>` is registered on every `crtxt_document`, so without this the
 	 * response would carry every collection's fields on every document. A row
 	 * keeps the writable fields of every collection it shows that
@@ -191,6 +193,9 @@ final class Document {
 					continue;
 				}
 				$keys[ 'field-' . $field_id ] = true;
+				if ( PlaceValue::TYPE === $field_type ) {
+					$keys[ PlaceValue::coords_key( (int) $field_id ) ] = true;
+				}
 			}
 		}
 		return array_keys( $keys );
@@ -721,30 +726,56 @@ final class Document {
 				$config['sanitize_callback'] = array( TextValue::class, 'normalize' );
 			}
 			register_post_meta( self::POST_TYPE, 'field-' . (int) $field_id, $config );
+			if ( PlaceValue::TYPE === $type ) {
+				register_post_meta(
+					self::POST_TYPE,
+					PlaceValue::coords_key( (int) $field_id ),
+					array(
+						'type'              => 'string',
+						'single'            => true,
+						'show_in_rest'      => true,
+						'sanitize_callback' => array( PlaceValue::class, 'normalize_coords' ),
+					)
+				);
+			}
 		}
 	}
 
 	/**
-	 * Returns a `WP_Error` when `$meta` carries `field-<id>` keys for fields
-	 * that do not belong to the document's collection, otherwise null. Page
-	 * documents (no trait) and collection documents (no parent collection)
-	 * reject any field meta; rows only accept meta for fields attached to
-	 * their collection.
+	 * Field ID => meta key for every property key in a `meta` payload: each
+	 * `field-<id>` value and each place's `place-coords-<id>`.
+	 *
+	 * @param array<string,mixed> $meta Meta payload from the REST request.
+	 * @return array<int,string>
+	 */
+	private static function field_keys_in_meta( array $meta ): array {
+		$field_keys = array();
+		foreach ( $meta as $key => $_ ) {
+			if ( ! is_string( $key ) ) {
+				continue;
+			}
+			$field_id = str_starts_with( $key, 'field-' )
+				? (int) substr( $key, 6 )
+				: PlaceValue::field_id_for_coords_key( $key );
+			if ( $field_id > 0 ) {
+				$field_keys[ $field_id ] = $key;
+			}
+		}
+		return $field_keys;
+	}
+
+	/**
+	 * Returns a `WP_Error` when `$meta` carries property keys (`field-<id>`,
+	 * `place-coords-<id>`) for fields that do not belong to the document's
+	 * collection, otherwise null. Page documents (no trait) and collection
+	 * documents (no parent collection) reject any field meta; rows only accept
+	 * meta for fields attached to their collection.
 	 *
 	 * @param int                 $post_id Document id being updated.
 	 * @param array<string,mixed> $meta    Meta payload from the REST request.
 	 */
 	private function reject_foreign_field_meta( int $post_id, array $meta ): ?WP_Error {
-		$field_keys = array();
-		foreach ( $meta as $key => $_ ) {
-			if ( ! is_string( $key ) || ! str_starts_with( $key, 'field-' ) ) {
-				continue;
-			}
-			$field_id = (int) substr( $key, 6 );
-			if ( $field_id > 0 ) {
-				$field_keys[ $field_id ] = $key;
-			}
-		}
+		$field_keys = self::field_keys_in_meta( $meta );
 		if ( count( $field_keys ) === 0 ) {
 			return null;
 		}
@@ -772,16 +803,7 @@ final class Document {
 	 * @param array<string,mixed> $meta        Meta payload from the REST request.
 	 */
 	private function reject_field_meta_for_collections( array $collections, array $meta ): ?WP_Error {
-		$field_keys = array();
-		foreach ( $meta as $key => $_ ) {
-			if ( ! is_string( $key ) || ! str_starts_with( $key, 'field-' ) ) {
-				continue;
-			}
-			$field_id = (int) substr( $key, 6 );
-			if ( $field_id > 0 ) {
-				$field_keys[ $field_id ] = $key;
-			}
-		}
+		$field_keys = self::field_keys_in_meta( $meta );
 		if ( count( $field_keys ) === 0 ) {
 			return null;
 		}
@@ -959,6 +981,28 @@ final class Document {
 			return $reject;
 		}
 		$meta = array_diff_key( $meta, $files_values );
+
+		// Coordinates belong to the place text they were found for. A new
+		// text without new coordinates clears the old ones.
+		$cleared_coords = false;
+		foreach ( $meta as $key => $value ) {
+			if ( ! is_string( $key ) || ! str_starts_with( $key, 'field-' ) ) {
+				continue;
+			}
+			$field_id   = (int) substr( $key, 6 );
+			$coords_key = PlaceValue::coords_key( $field_id );
+			if ( $field_id < 1
+				|| array_key_exists( $coords_key, $meta )
+				|| PlaceValue::TYPE !== (string) get_post_meta( $field_id, 'type', true )
+				|| TextValue::normalize( $value ) === (string) get_post_meta( $post_id, $key, true ) ) {
+				continue;
+			}
+			$meta[ $coords_key ] = null;
+			$cleared_coords      = true;
+		}
+		if ( $cleared_coords ) {
+			$request->set_param( 'meta', $meta );
+		}
 
 		$relation_keys_consumed = array();
 		foreach ( $meta as $key => $value ) {

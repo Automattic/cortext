@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { DataForm, filterSortAndPaginate } from '@wordpress/dataviews/wp';
 
 import {
+	dataViewsFilterByForType,
 	elementsFromOptions,
 	mapField,
 	parseFormat,
@@ -536,6 +537,24 @@ describe( 'mapField', () => {
 		expect( mapped.filterBy ).toBe( false );
 	} );
 
+	it( 'renders a rollup of places as a list, not one map link', () => {
+		const mapped = mapField(
+			baseField( {
+				type: 'rollup',
+				rollup_aggregator: 'show_original',
+				rollup_target_type: 'place',
+			} )
+		);
+		const { container } = render(
+			mapped.render( {
+				item: { meta: { 'field-5': [ 'Lisbon', 'Madrid' ] } },
+			} )
+		);
+
+		expect( container.textContent ).toBe( 'Lisbon, Madrid' );
+		expect( container.querySelector( 'a' ) ).toBeNull();
+	} );
+
 	it( 'renders date range rollups as start and end text', () => {
 		const mapped = mapField(
 			baseField( {
@@ -585,6 +604,21 @@ describe( 'mapField', () => {
 		expect( mapped.type ).toBe( 'telephone' );
 		expect( mapped.editable ).toBe( true );
 		expect( mapped.enableGlobalSearch ).toBe( true );
+	} );
+
+	it( 'maps places to editable, searchable text with text filters', () => {
+		const mapped = mapField( baseField( { type: 'place' } ) );
+
+		expect( mapped.type ).toBe( 'text' );
+		expect( mapped.editable ).toBe( true );
+		expect( mapped.enableGlobalSearch ).toBe( true );
+		expect(
+			dataViewsFilterByForType( 'place', [
+				'is',
+				'contains',
+				'endsWith',
+			] )
+		).toEqual( { operators: [ 'is', 'contains' ] } );
 	} );
 
 	it( "maps email to DataViews 'email'", () => {

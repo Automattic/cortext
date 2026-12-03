@@ -11,6 +11,7 @@ namespace Cortext\Tests;
 
 use Cortext\Documents;
 use Cortext\Fields\UniqueIdField;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
@@ -3291,6 +3292,23 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( 'text', $data['from'] );
 		$this->assertSame( array(), $data['new_options'] );
 		$this->assertSame( 'number', get_post_meta( $field_id, 'type', true ) );
+	}
+
+	public function test_convert_place_to_text_keeps_the_text_and_drops_the_coordinates(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		[ , $field_id, $row_ids ] = $this->fixture_text_field_with_rows( 'offices', array( 'Madrid' ) );
+		update_post_meta( $field_id, 'type', PlaceValue::TYPE );
+		update_post_meta( $row_ids[0], PlaceValue::coords_key( $field_id ), '40.4168,-3.7038' );
+
+		$response = $this->convert_field( $field_id, 'text' );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'Madrid', get_post_meta( $row_ids[0], "field-{$field_id}", true ) );
+		$this->assertSame( array(), get_post_meta( $row_ids[0], PlaceValue::coords_key( $field_id ), false ) );
+
+		$back = $this->convert_field( $field_id, PlaceValue::TYPE );
+		$this->assertSame( 200, $back->get_status() );
+		$this->assertSame( PlaceValue::TYPE, get_post_meta( $field_id, 'type', true ) );
 	}
 
 	public function test_convert_rejects_unsupported_pair(): void {
