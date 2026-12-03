@@ -48,6 +48,7 @@ const UNCONVERTIBLE_SOURCE_TYPES = new Set( [
 	'formula',
 	'unique_id',
 	'files',
+	'person',
 ] );
 
 export default function FieldActionsMenu( {

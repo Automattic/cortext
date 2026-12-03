@@ -28,6 +28,8 @@ import Chip from './fields/Chip';
 import EditOptionsPopover from './fields/EditOptionsPopover';
 import FilesEdit from './fields/FilesEdit';
 import FilesPreview, { filesFromValue } from './fields/FilesPreview';
+import PersonEdit from './fields/PersonEdit';
+import PersonChips, { peopleFromValue } from './fields/PersonChips';
 import { resolveFormatColor } from './fields/formatColors';
 import { toRecordId } from '../hooks/fieldIds';
 import RelationEditor from './relations/RelationEditor';
@@ -527,6 +529,11 @@ export function formatDisplay( value, type, options = {} ) {
 		) : (
 			''
 		);
+	}
+
+	if ( type === 'person' ) {
+		const people = peopleFromValue( value );
+		return people.length > 0 ? <PersonChips people={ people } /> : '';
 	}
 
 	if ( type === 'relation' ) {
@@ -1449,6 +1456,19 @@ export default function EditableCell( {
 				<FilesEdit
 					rowId={ rowId }
 					value={ value }
+					onSave={ ( nextIds ) =>
+						saveRowField?.( rowId, fieldId, nextIds )
+					}
+					onCancel={ closeEditor }
+					label={ label }
+				/>
+			);
+		} else if ( fieldType === 'person' ) {
+			editor = (
+				<PersonEdit
+					rowId={ rowId }
+					value={ value }
+					single={ format?.person_single === true }
 					onSave={ ( nextIds ) =>
 						saveRowField?.( rowId, fieldId, nextIds )
 					}

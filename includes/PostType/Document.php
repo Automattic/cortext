@@ -25,6 +25,7 @@ use Cortext\FieldValues\FieldValueStore;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\TextValue;
 use Cortext\Formula\Materializer as FormulaMaterializer;
+use Cortext\Mention\People;
 use Cortext\Relations;
 use Cortext\Rest\DocumentsPostsController;
 use Cortext\Taxonomy\TraitHierarchy;
@@ -53,12 +54,13 @@ final class Document {
 	private static array $relation_prepared = array();
 
 	/**
-	 * Files values validated in `rest_pre_insert_crtxt_document` and written
-	 * in `rest_after_insert_crtxt_document`. Keyed by request, then meta key.
+	 * Files and person values validated in `rest_pre_insert_crtxt_document`
+	 * and written in `rest_after_insert_crtxt_document`. Keyed by request,
+	 * then meta key.
 	 *
-	 * @var \WeakMap<WP_REST_Request, array<string, int[]>>|null
+	 * @var \WeakMap<WP_REST_Request, array<string, array{type:string,ids:int[]}>>|null
 	 */
-	private static ?\WeakMap $files_prepared = null;
+	private static ?\WeakMap $ids_prepared = null;
 
 	public function register(): void {
 		add_action( 'init', array( $this, 'register_post_type' ) );
@@ -747,7 +749,7 @@ final class Document {
 			$wp_meta  = FieldTypeRegistry::exists( $type )
 				? FieldTypeRegistry::wp_meta_type_for_field( (int) $field_id, $type )
 				: 'string';
-			$is_multi = in_array( $type, array( 'multiselect', 'relation', 'files' ), true );
+			$is_multi = in_array( $type, array( 'multiselect', 'relation', 'files', 'person' ), true );
 			// Relation values are row IDs. Storing them as numeric strings in
 			// postmeta is fine (WP normalises scalars to strings on write),
 			// but the REST schema should declare integer so the API accepts
@@ -895,47 +897,96 @@ final class Document {
 	}
 
 	/**
-	 * Normalizes every files value in a `meta` payload to an ordered list of
-	 * unique attachment IDs the current user can read.
+	 * Normalizes every files and person value in a `meta` payload to an
+	 * ordered list of unique IDs. Files must be attachments the current user
+	 * can read. People must be workspace members who can read the row; people
+	 * already on the row stay even if they no longer qualify.
 	 *
-	 * @param array<string,mixed> $meta Meta payload from the REST request.
-	 * @return array<string,int[]>|WP_Error Meta key => attachment IDs.
+	 * @param array<string,mixed> $meta   Meta payload from the REST request.
+	 * @param int                 $row_id Row being saved, or 0 when creating.
+	 * @return array<string,array{type:string,ids:int[]}>|WP_Error Meta key => type and IDs.
 	 */
-	private function prepare_files_values( array $meta ) {
+	private function prepare_id_values( array $meta, int $row_id ) {
 		$prepared = array();
 		foreach ( $meta as $key => $value ) {
 			if ( ! is_string( $key ) || ! str_starts_with( $key, 'field-' ) ) {
 				continue;
 			}
 			$field_id = (int) substr( $key, 6 );
-			if ( $field_id < 1 || 'files' !== (string) get_post_meta( $field_id, 'type', true ) ) {
+			$type     = $field_id > 0 ? (string) get_post_meta( $field_id, 'type', true ) : '';
+			if ( 'files' !== $type && 'person' !== $type ) {
 				continue;
 			}
 
-			$ids = array();
+			$current = $row_id > 0 ? array_map( 'intval', get_post_meta( $row_id, $key, false ) ) : array();
+			$ids     = array();
 			foreach ( is_array( $value ) ? $value : array( $value ) as $entry ) {
 				if ( null === $entry || '' === $entry ) {
 					continue;
 				}
-				$attachment_id = is_numeric( $entry ) ? (int) $entry : 0;
-				if ( $attachment_id < 1
-					|| 'attachment' !== get_post_type( $attachment_id )
-					|| ! current_user_can( 'read_post', $attachment_id ) ) {
+				$id = is_numeric( $entry ) ? (int) $entry : 0;
+				if ( 'files' === $type ? ! self::is_readable_attachment( $id ) : ! self::can_add_person( $id, $row_id, $current ) ) {
 					return new WP_Error(
-						'cortext_invalid_attachment',
-						/* translators: %s: meta key being rejected. */
-						sprintf( __( 'Field meta "%s" only accepts media library attachments.', 'cortext' ), $key ),
+						'files' === $type ? 'cortext_invalid_attachment' : 'cortext_invalid_person',
+						'files' === $type
+							/* translators: %s: meta key being rejected. */
+							? sprintf( __( 'Field meta "%s" only accepts media library attachments.', 'cortext' ), $key )
+							/* translators: %s: meta key being rejected. */
+							: sprintf( __( 'Field meta "%s" only accepts people who can open this document.', 'cortext' ), $key ),
 						array(
 							'status' => 400,
 							'key'    => $key,
 						)
 					);
 				}
-				$ids[ $attachment_id ] = $attachment_id;
+				$ids[ $id ] = $id;
 			}
-			$prepared[ $key ] = array_values( $ids );
+			$ids = array_values( $ids );
+
+			// A field limited to one person keeps the people it had before
+			// the limit. Removing some of them is fine; adding someone isn't.
+			if ( 'person' === $type && count( $ids ) > 1 && Field::person_is_single( $field_id ) && count( array_diff( $ids, $current ) ) > 0 ) {
+				return new WP_Error(
+					'cortext_too_many_people',
+					/* translators: %s: meta key being rejected. */
+					sprintf( __( 'Field meta "%s" takes one person.', 'cortext' ), $key ),
+					array(
+						'status' => 400,
+						'key'    => $key,
+					)
+				);
+			}
+
+			$prepared[ $key ] = array(
+				'type' => $type,
+				'ids'  => $ids,
+			);
 		}
 		return $prepared;
+	}
+
+	private static function is_readable_attachment( int $id ): bool {
+		return $id > 0
+			&& 'attachment' === get_post_type( $id )
+			&& current_user_can( 'read_post', $id );
+	}
+
+	/**
+	 * Whether a person can be put on a row: a workspace member who can read
+	 * it, or someone already there.
+	 *
+	 * @param int   $user_id User being added.
+	 * @param int   $row_id  Row being saved, or 0 when creating.
+	 * @param int[] $current People already on the row.
+	 */
+	private static function can_add_person( int $user_id, int $row_id, array $current ): bool {
+		if ( in_array( $user_id, $current, true ) ) {
+			return true;
+		}
+		$user = $user_id > 0 ? get_userdata( $user_id ) : false;
+		return $user instanceof \WP_User
+			&& user_can( $user, People::MEMBER_CAPABILITY )
+			&& ( $row_id < 1 || user_can( $user, 'read_post', $row_id ) );
 	}
 
 	/**
@@ -978,22 +1029,22 @@ final class Document {
 			return $prepared_post;
 		}
 
-		// Core REST diffs multi-value meta, so a reorder would be a no-op.
-		// Files values are validated here and written in order by
-		// `apply_meta_updates`; the foreign-field check below still sees them.
-		$files_values = $this->prepare_files_values( $meta );
-		if ( $files_values instanceof WP_Error ) {
-			return $files_values;
-		}
-		if ( count( $files_values ) > 0 ) {
-			self::$files_prepared           ??= new \WeakMap();
-			self::$files_prepared[ $request ] = $files_values;
-			$request->set_param( 'meta', array_diff_key( $meta, $files_values ) );
-		}
-
 		$post_id = (int) ( $prepared_post->ID ?? 0 );
 		if ( $post_id < 1 ) {
 			$post_id = (int) $request->get_param( 'id' );
+		}
+
+		// Core REST diffs multi-value meta, so a reorder would be a no-op.
+		// Files and person values are validated here and written in order by
+		// `apply_meta_updates`; the foreign-field check below still sees them.
+		$id_values = $this->prepare_id_values( $meta, max( 0, $post_id ) );
+		if ( $id_values instanceof WP_Error ) {
+			return $id_values;
+		}
+		if ( count( $id_values ) > 0 ) {
+			self::$ids_prepared           ??= new \WeakMap();
+			self::$ids_prepared[ $request ] = $id_values;
+			$request->set_param( 'meta', array_diff_key( $meta, $id_values ) );
 		}
 		if ( $post_id < 1 ) {
 			// Validate create-time field ownership against the requested
@@ -1017,7 +1068,7 @@ final class Document {
 		if ( $reject instanceof WP_Error ) {
 			return $reject;
 		}
-		$meta = array_diff_key( $meta, $files_values );
+		$meta = array_diff_key( $meta, $id_values );
 
 		// Coordinates belong to the place text they were found for. A new
 		// text without new coordinates clears the old ones.
@@ -1107,12 +1158,12 @@ final class Document {
 		}
 		$index = new FieldValueIndex();
 
-		if ( null !== self::$files_prepared && isset( self::$files_prepared[ $request ] ) ) {
+		if ( null !== self::$ids_prepared && isset( self::$ids_prepared[ $request ] ) ) {
 			$store = new FieldValueStore( $index );
-			foreach ( self::$files_prepared[ $request ] as $key => $ids ) {
-				$store->write_value( $row_id, (int) substr( $key, 6 ), 'files', $ids, null, $post->post_status );
+			foreach ( self::$ids_prepared[ $request ] as $key => $prepared ) {
+				$store->write_value( $row_id, (int) substr( $key, 6 ), $prepared['type'], $prepared['ids'], null, $post->post_status );
 			}
-			unset( self::$files_prepared[ $request ] );
+			unset( self::$ids_prepared[ $request ] );
 		}
 
 		// On create, `prepare_meta_updates` ran before the row's id existed, so

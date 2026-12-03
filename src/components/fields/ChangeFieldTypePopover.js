@@ -15,6 +15,7 @@ const UNCONVERTIBLE = new Set( [
 	'formula',
 	'unique_id',
 	'files',
+	'person',
 ] );
 
 // `currentType` is `status` for a Status, so a Status can go back to Select
