@@ -1,4 +1,4 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import apiFetch from '@wordpress/api-fetch';
 
 jest.mock( '@wordpress/api-fetch', () => ( {
@@ -6,15 +6,22 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 	default: jest.fn(),
 } ) );
 
+jest.mock( '@wordpress/core-data', () => ( {
+	__esModule: true,
+	store: 'core',
+	useEntityRecords: jest.fn(),
+} ) );
+
 jest.mock( '@wordpress/data', () => ( {
 	__esModule: true,
+	dispatch: jest.fn(),
 	useDispatch: jest.fn(),
 } ) );
 
+import { useEntityRecords } from '@wordpress/core-data';
 import { useDispatch } from '@wordpress/data';
 import { afterDocumentTrash } from '../../../src/documents/invalidation';
 import {
-	notifyTemplatesChanged,
 	useInstantiateTemplate,
 	useTemplates,
 } from '../../../src/templates/hooks';
@@ -22,140 +29,91 @@ import {
 beforeEach( () => {
 	apiFetch.mockReset();
 	useDispatch.mockReset();
+	useEntityRecords.mockReset();
+	useEntityRecords.mockReturnValue( { records: null, hasResolved: false } );
 } );
 
-describe( 'template hooks', () => {
-	it( 'loads and refreshes templates for a kind and collection', async () => {
-		apiFetch
-			.mockResolvedValueOnce( { templates: [ { id: 1 } ] } )
-			.mockResolvedValueOnce( { templates: [ { id: 2 } ] } );
+describe( 'useTemplates', () => {
+	it( 'asks core-data for a collection’s templates without their bodies', () => {
+		renderHook( () => useTemplates( { kind: 'row', collectionId: 7 } ) );
+
+		expect( useEntityRecords ).toHaveBeenCalledWith(
+			'postType',
+			'crtxt_template',
+			expect.objectContaining( {
+				cortext_kind: 'row',
+				cortext_collection: 7,
+				per_page: -1,
+				_fields: [
+					'id',
+					'title',
+					'meta',
+					'modified_gmt',
+					'cortext_is_default',
+				],
+			} ),
+			{ enabled: true }
+		);
+	} );
+
+	it( 'leaves the collection out to list every collection’s templates', () => {
+		renderHook( () => useTemplates( { kind: 'row', enabled: false } ) );
+
+		const [ , , query, options ] = useEntityRecords.mock.calls[ 0 ];
+		expect( query ).not.toHaveProperty( 'cortext_collection' );
+		expect( query ).not.toHaveProperty( 'context' );
+		expect( options ).toEqual( { enabled: false } );
+	} );
+
+	it( 'gives each template its title, defaults and default flag', () => {
+		useEntityRecords.mockReturnValue( {
+			hasResolved: true,
+			records: [
+				{
+					id: 5,
+					title: { raw: 'Weekly sync' },
+					modified_gmt: '2026-12-01T10:00:00',
+					cortext_is_default: true,
+					meta: {
+						cortext_template_kind: 'row',
+						cortext_template_collection_id: 7,
+						cortext_template_field_values: { 'field-1': 'Open' },
+					},
+				},
+			],
+		} );
 
 		const { result } = renderHook( () =>
 			useTemplates( { kind: 'row', collectionId: 7 } )
 		);
 
-		await waitFor( () =>
-			expect( result.current.isResolving ).toBe( false )
-		);
-		expect( result.current.templates ).toEqual( [ { id: 1 } ] );
-
-		let refreshed;
-		await act( async () => {
-			refreshed = await result.current.refresh();
-		} );
-
-		expect( refreshed ).toEqual( [ { id: 2 } ] );
-		expect( result.current.templates ).toEqual( [ { id: 2 } ] );
-		expect( apiFetch ).toHaveBeenNthCalledWith( 1, {
-			path: '/cortext/v1/templates?kind=row&collection_id=7',
-		} );
-		expect( apiFetch ).toHaveBeenNthCalledWith( 2, {
-			path: '/cortext/v1/templates?kind=row&collection_id=7',
+		expect( result.current ).toEqual( {
+			isResolving: false,
+			templates: [
+				{
+					id: 5,
+					title: 'Weekly sync',
+					kind: 'row',
+					collection_id: 7,
+					field_values: { 'field-1': 'Open' },
+					is_default: true,
+					modified: '2026-12-01T10:00:00',
+				},
+			],
 		} );
 	} );
 
-	it( 'refreshes matching template queries after a template change event', async () => {
-		apiFetch
-			.mockResolvedValueOnce( { templates: [ { id: 1 } ] } )
-			.mockResolvedValueOnce( { templates: [ { id: 2 } ] } );
+	it( 'is resolving until the first list arrives', () => {
+		const { result } = renderHook( () => useTemplates( { kind: 'page' } ) );
 
-		const { result } = renderHook( () =>
-			useTemplates( { kind: 'row', collectionId: 7 } )
-		);
-
-		await waitFor( () =>
-			expect( result.current.isResolving ).toBe( false )
-		);
-
-		await act( async () => {
-			notifyTemplatesChanged( { kind: 'row', collectionId: 7 } );
-		} );
-
-		await waitFor( () =>
-			expect( result.current.templates ).toEqual( [ { id: 2 } ] )
-		);
-		expect( apiFetch ).toHaveBeenCalledTimes( 2 );
-	} );
-
-	it( 'waits to load until enabled', async () => {
-		apiFetch.mockResolvedValue( { templates: [ { id: 1 } ] } );
-
-		const { result, rerender } = renderHook(
-			( { enabled } ) => useTemplates( { kind: 'row', enabled } ),
-			{ initialProps: { enabled: false } }
-		);
-
-		await act( async () => {
-			notifyTemplatesChanged( { kind: 'row', collectionId: 7 } );
-		} );
-		expect( apiFetch ).not.toHaveBeenCalled();
-
-		rerender( { enabled: true } );
-
-		await waitFor( () =>
-			expect( result.current.templates ).toEqual( [ { id: 1 } ] )
-		);
-		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/cortext/v1/templates?kind=row',
+		expect( result.current ).toEqual( {
+			isResolving: true,
+			templates: [],
 		} );
 	} );
+} );
 
-	it( 'refreshes a list of every collection after any collection changes', async () => {
-		apiFetch
-			.mockResolvedValueOnce( { templates: [ { id: 1 } ] } )
-			.mockResolvedValueOnce( { templates: [ { id: 2 } ] } );
-
-		const { result } = renderHook( () => useTemplates( { kind: 'row' } ) );
-
-		await waitFor( () =>
-			expect( result.current.isResolving ).toBe( false )
-		);
-
-		await act( async () => {
-			notifyTemplatesChanged( { kind: 'row', collectionId: 7 } );
-		} );
-
-		await waitFor( () =>
-			expect( result.current.templates ).toEqual( [ { id: 2 } ] )
-		);
-	} );
-
-	it( 'ignores a response for a collection the hook has moved away from', async () => {
-		let resolveStale;
-		apiFetch
-			.mockResolvedValueOnce( { templates: [ { id: 1 } ] } )
-			.mockReturnValueOnce(
-				new Promise( ( resolve ) => {
-					resolveStale = resolve;
-				} )
-			)
-			.mockResolvedValueOnce( { templates: [ { id: 3 } ] } );
-
-		const { result, rerender } = renderHook(
-			( { collectionId } ) =>
-				useTemplates( { kind: 'row', collectionId } ),
-			{ initialProps: { collectionId: 7 } }
-		);
-		await waitFor( () =>
-			expect( result.current.isResolving ).toBe( false )
-		);
-
-		act( () => {
-			notifyTemplatesChanged( { kind: 'row', collectionId: 7 } );
-		} );
-		rerender( { collectionId: 8 } );
-		await waitFor( () =>
-			expect( result.current.templates ).toEqual( [ { id: 3 } ] )
-		);
-
-		await act( async () => {
-			resolveStale( { templates: [ { id: 2 } ] } );
-		} );
-
-		expect( result.current.templates ).toEqual( [ { id: 3 } ] );
-		expect( result.current.isResolving ).toBe( false );
-	} );
-
+describe( 'useInstantiateTemplate', () => {
 	it( 'invalidates document lists after instantiating a template', async () => {
 		const invalidateResolution = jest.fn();
 		useDispatch.mockReturnValue( { invalidateResolution } );

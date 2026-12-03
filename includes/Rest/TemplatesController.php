@@ -36,24 +36,9 @@ final class TemplatesController {
 			'/templates',
 			array(
 				array(
-					'methods'             => 'GET',
-					'callback'            => array( $this, 'list_templates' ),
-					'permission_callback' => array( $this, 'can_read' ),
-					'args'                => array(
-						'kind'          => array(
-							'type' => 'string',
-							'enum' => array( Templates::KIND_PAGE, Templates::KIND_ROW ),
-						),
-						'collection_id' => array(
-							'type'    => 'integer',
-							'minimum' => 1,
-						),
-					),
-				),
-				array(
 					'methods'             => 'POST',
 					'callback'            => array( $this, 'create_template' ),
-					'permission_callback' => array( $this, 'can_read' ),
+					'permission_callback' => array( $this, 'can_create' ),
 				),
 			)
 		);
@@ -70,21 +55,9 @@ final class TemplatesController {
 			'/templates/(?P<id>\d+)',
 			array(
 				array(
-					'methods'             => 'GET',
-					'callback'            => array( $this, 'get_template' ),
-					'permission_callback' => array( $this, 'can_edit_template' ),
-					'args'                => $id_arg,
-				),
-				array(
 					'methods'             => 'POST',
 					'callback'            => array( $this, 'update_template' ),
 					'permission_callback' => array( $this, 'can_edit_template' ),
-					'args'                => $id_arg,
-				),
-				array(
-					'methods'             => 'DELETE',
-					'callback'            => array( $this, 'delete_template' ),
-					'permission_callback' => array( $this, 'can_delete_template' ),
 					'args'                => $id_arg,
 				),
 			)
@@ -117,19 +90,11 @@ final class TemplatesController {
 		);
 	}
 
-	public function can_read(): bool {
+	public function can_create(): bool {
 		return current_user_can( 'edit_posts' );
 	}
 
 	public function can_edit_template( WP_REST_Request $request ): bool|WP_Error {
-		return $this->can_on_template( $request, 'edit_post' );
-	}
-
-	public function can_delete_template( WP_REST_Request $request ): bool|WP_Error {
-		return $this->can_on_template( $request, 'delete_post' );
-	}
-
-	private function can_on_template( WP_REST_Request $request, string $capability ): bool|WP_Error {
 		$id   = (int) $request->get_param( 'id' );
 		$post = get_post( $id );
 
@@ -141,29 +106,7 @@ final class TemplatesController {
 			);
 		}
 
-		return current_user_can( $capability, $id );
-	}
-
-	public function list_templates( WP_REST_Request $request ): WP_REST_Response {
-		return new WP_REST_Response(
-			array(
-				'templates' => $this->templates->list(
-					array(
-						'kind'          => $request->get_param( 'kind' ),
-						'collection_id' => $request->get_param( 'collection_id' ),
-					)
-				),
-			),
-			200
-		);
-	}
-
-	public function get_template( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		$template = $this->templates->get( (int) $request->get_param( 'id' ) );
-		if ( $template instanceof WP_Error ) {
-			return $template;
-		}
-		return new WP_REST_Response( array( 'template' => $template ), 200 );
+		return current_user_can( 'edit_post', $id );
 	}
 
 	public function create_template( WP_REST_Request $request ): WP_REST_Response|WP_Error {
@@ -194,21 +137,6 @@ final class TemplatesController {
 			return $document;
 		}
 		return new WP_REST_Response( array( 'document' => $document ), 201 );
-	}
-
-	public function delete_template( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		$id     = (int) $request->get_param( 'id' );
-		$result = $this->templates->delete( $id );
-		if ( $result instanceof WP_Error ) {
-			return $result;
-		}
-		return new WP_REST_Response(
-			array(
-				'deleted' => true,
-				'id'      => $id,
-			),
-			200
-		);
 	}
 
 	public function duplicate_template( WP_REST_Request $request ): WP_REST_Response|WP_Error {

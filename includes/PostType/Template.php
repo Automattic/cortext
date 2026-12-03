@@ -20,13 +20,78 @@ final class Template {
 	public const META_KIND          = 'cortext_template_kind';
 	public const META_COLLECTION_ID = 'cortext_template_collection_id';
 	public const META_FIELD_VALUES  = 'cortext_template_field_values';
-	// Not registered, so only the templates endpoint reads or writes it.
+	// Not registered, so only the templates endpoint writes it. REST reads it
+	// through the read-only `cortext_is_default` field.
 	public const META_IS_DEFAULT = '_cortext_template_default';
+
+	public const IS_DEFAULT_REST_FIELD = 'cortext_is_default';
 
 	public function register(): void {
 		add_action( 'init', array( $this, 'register_post_type' ) );
 		add_action( 'init', array( $this, 'register_meta' ), 11 );
 		add_filter( 'rest_pre_insert_' . self::POST_TYPE, array( $this, 'check_rest_write' ), 10, 2 );
+		add_filter( 'rest_' . self::POST_TYPE . '_query', array( $this, 'apply_query_filters' ), 10, 2 );
+		add_filter( 'rest_' . self::POST_TYPE . '_collection_params', array( $this, 'expose_query_params' ) );
+		add_action( 'rest_api_init', array( $this, 'register_rest_fields' ) );
+	}
+
+	public function register_rest_fields(): void {
+		register_rest_field(
+			self::POST_TYPE,
+			self::IS_DEFAULT_REST_FIELD,
+			array(
+				'get_callback' => static fn( array $record ): bool => '1' === (string) get_post_meta( (int) $record['id'], self::META_IS_DEFAULT, true ),
+				'schema'       => array(
+					'description' => __( 'Whether New starts from this template.', 'cortext' ),
+					'type'        => 'boolean',
+					'context'     => array( 'view', 'edit' ),
+					'readonly'    => true,
+				),
+			)
+		);
+	}
+
+	/**
+	 * Lists only the templates of a kind and, for rows, of a collection.
+	 *
+	 * @param array            $args    Query arguments.
+	 * @param \WP_REST_Request $request The list request.
+	 * @return array Query arguments.
+	 */
+	public function apply_query_filters( array $args, \WP_REST_Request $request ): array {
+		$meta_query = $args['meta_query'] ?? array();
+		$kind       = $request->get_param( 'cortext_kind' );
+		$collection = (int) $request->get_param( 'cortext_collection' );
+		if ( null !== $kind && '' !== (string) $kind ) {
+			$meta_query[] = array(
+				'key'   => self::META_KIND,
+				'value' => Templates::sanitize_kind( $kind ),
+			);
+		}
+		if ( $collection > 0 ) {
+			$meta_query[] = array(
+				'key'   => self::META_COLLECTION_ID,
+				'value' => (string) $collection,
+			);
+		}
+		if ( array() !== $meta_query ) {
+			$args['meta_query'] = $meta_query; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+		}
+		return $args;
+	}
+
+	public function expose_query_params( array $params ): array {
+		$params['cortext_kind']       = array(
+			'description' => __( 'Limit to templates of this kind.', 'cortext' ),
+			'type'        => 'string',
+			'enum'        => array( Templates::KIND_PAGE, Templates::KIND_ROW ),
+		);
+		$params['cortext_collection'] = array(
+			'description' => __( 'Limit to row templates of this collection.', 'cortext' ),
+			'type'        => 'integer',
+			'minimum'     => 1,
+		);
+		return $params;
 	}
 
 	public function register_post_type(): void {

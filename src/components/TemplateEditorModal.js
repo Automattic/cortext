@@ -43,10 +43,11 @@ import {
 	TEMPLATE_POST_TYPE,
 	deleteTemplate,
 	duplicateTemplate,
-	fetchTemplate,
-	notifyTemplatesChanged,
-	updateTemplate,
+	saveTemplateFieldValues,
+	TEMPLATE_META_FIELD_VALUES,
 } from '../templates';
+
+const EMPTY_VALUES = {};
 
 const TEMPLATE_EDITOR_CSS = `
 	body {
@@ -126,13 +127,9 @@ export default function TemplateEditorModal( {
 	const [ actionError, setActionError ] = useState( null );
 	const [ isConfirmingDelete, setIsConfirmingDelete ] = useState( false );
 	const [ isBusy, setIsBusy ] = useState( false );
-	// The defaults come from the templates endpoint, which is also where they
-	// are saved. The editor's cached record doesn't see those saves.
-	const [ fieldValues, setFieldValues ] = useState( null );
-	const [ didDefaultsFail, setDidDefaultsFail ] = useState( false );
-	// The API replaces the entire map, so overlapping saves must run in order
-	// or a slower response can overwrite a newer field value.
-	const fieldValuesRef = useRef( {} );
+	// A property being saved shows its new value until the save lands in the
+	// record.
+	const [ pendingValues, setPendingValues ] = useState( null );
 	const fieldSaveChainRef = useRef( Promise.resolve() );
 	const { record, hasResolved } = useEntityRecord(
 		'postType',
@@ -140,6 +137,14 @@ export default function TemplateEditorModal( {
 		templateId
 	);
 	const isRowTemplate = kind === TEMPLATE_KIND_ROW;
+	const savedValues = isRowTemplate
+		? record?.meta?.[ TEMPLATE_META_FIELD_VALUES ] ?? EMPTY_VALUES
+		: EMPTY_VALUES;
+	const fieldValues = pendingValues ?? savedValues;
+	// A save replaces the whole map, so saves run in order and each builds on
+	// the values the one before it left.
+	const fieldValuesRef = useRef( fieldValues );
+	fieldValuesRef.current = fieldValues;
 	// Only properties a template can fill in: system ones, rollups and
 	// formulas are read-only and would only list empty rows.
 	const templateFields = useMemo(
@@ -172,35 +177,12 @@ export default function TemplateEditorModal( {
 		[ collection, collectionId, isRowTemplate ]
 	);
 
-	useEffect( () => {
-		if ( ! isRowTemplate ) {
-			setFieldValues( {} );
-			return undefined;
-		}
-		let isCurrent = true;
-		fetchTemplate( templateId )
-			.then( ( template ) => {
-				if ( isCurrent ) {
-					const next = template?.field_values ?? {};
-					fieldValuesRef.current = next;
-					setFieldValues( next );
-				}
-			} )
-			.catch( () => {
-				if ( isCurrent ) {
-					setDidDefaultsFail( true );
-				}
-			} );
-		return () => {
-			isCurrent = false;
-		};
-	}, [ isRowTemplate, templateId ] );
-	const isReady = Boolean( record ) && fieldValues !== null;
+	const isReady = Boolean( record );
 	// The canvas stays hidden behind the spinner until it has painted, then
 	// fades in the way a peek's document does.
 	const [ paneState, setPaneState ] = useState( 'preparing' );
 	const showCanvas = useCallback( () => setPaneState( 'entering' ), [] );
-	const didLoadFail = ( ! record && hasResolved ) || didDefaultsFail;
+	const didLoadFail = ! record && hasResolved;
 
 	const saveEverything = useCallback( async () => {
 		const api = apiRef.current;
@@ -251,7 +233,6 @@ export default function TemplateEditorModal( {
 				return;
 			}
 			const copied = await duplicateTemplate( templateId );
-			notifyTemplatesChanged( { kind, collectionId } );
 			if ( copied?.id ) {
 				onOpenTemplate?.( copied.id );
 			}
@@ -262,7 +243,7 @@ export default function TemplateEditorModal( {
 		} finally {
 			setIsBusy( false );
 		}
-	}, [ collectionId, kind, onOpenTemplate, saveEverything, templateId ] );
+	}, [ onOpenTemplate, saveEverything, templateId ] );
 
 	const deleteAndClose = useCallback( async () => {
 		setIsConfirmingDelete( false );
@@ -277,9 +258,8 @@ export default function TemplateEditorModal( {
 		}
 		// Nothing left to save once the template is gone.
 		apiRef.current?.discard?.();
-		notifyTemplatesChanged( { kind, collectionId } );
 		exitTo( canGoBack ? 'back' : 'close' );
-	}, [ canGoBack, collectionId, exitTo, kind, templateId ] );
+	}, [ canGoBack, exitTo, templateId ] );
 
 	// The way out when the title or content keeps failing to save.
 	const discardAndExit = useCallback( () => {
@@ -287,34 +267,29 @@ export default function TemplateEditorModal( {
 		exitTo( exitTarget );
 	}, [ exitTarget, exitTo ] );
 
-	const saveTemplateField = useCallback(
-		( rowId, fieldId, value ) => {
-			const save = async () => {
-				const nextValues = {
-					...fieldValuesRef.current,
-					[ fieldId ]: value,
-				};
-				fieldValuesRef.current = nextValues;
-				setFieldValues( nextValues );
-				const template = await updateTemplate( rowId, {
-					field_values: nextValues,
-				} );
-				const savedValues = template?.field_values ?? nextValues;
-				fieldValuesRef.current = savedValues;
-				setFieldValues( savedValues );
-				notifyTemplatesChanged( { kind, collectionId } );
-				return {
-					id: rowId,
-					meta: savedValues,
-					cortext_hydrated_meta: {},
-				};
+	const saveTemplateField = useCallback( ( rowId, fieldId, value ) => {
+		const save = async () => {
+			const nextValues = {
+				...fieldValuesRef.current,
+				[ fieldId ]: value,
 			};
-			const request = fieldSaveChainRef.current.then( save, save );
-			fieldSaveChainRef.current = request.catch( () => {} );
-			return request;
-		},
-		[ collectionId, kind ]
-	);
+			fieldValuesRef.current = nextValues;
+			setPendingValues( nextValues );
+			const saved = await saveTemplateFieldValues( rowId, nextValues );
+			// A newer change is still on its way; it clears this.
+			if ( fieldValuesRef.current === nextValues ) {
+				setPendingValues( null );
+			}
+			return {
+				id: rowId,
+				meta: saved,
+				cortext_hydrated_meta: {},
+			};
+		};
+		const request = fieldSaveChainRef.current.then( save, save );
+		fieldSaveChainRef.current = request.catch( () => {} );
+		return request;
+	}, [] );
 
 	const mutationContext = useMemo(
 		() => ( {
@@ -347,8 +322,7 @@ export default function TemplateEditorModal( {
 	const handleSaved = useCallback( () => {
 		// A later save went through, so the earlier failure no longer applies.
 		setError( null );
-		notifyTemplatesChanged( { kind, collectionId } );
-	}, [ collectionId, kind ] );
+	}, [] );
 
 	return (
 		<Modal

@@ -155,11 +155,10 @@ jest.mock( '../../../src/templates', () => ( {
 	__esModule: true,
 	TEMPLATE_KIND_ROW: 'row',
 	TEMPLATE_POST_TYPE: 'crtxt_template',
+	TEMPLATE_META_FIELD_VALUES: 'cortext_template_field_values',
 	deleteTemplate: jest.fn(),
 	duplicateTemplate: jest.fn(),
-	fetchTemplate: jest.fn(),
-	notifyTemplatesChanged: jest.fn(),
-	updateTemplate: jest.fn(),
+	saveTemplateFieldValues: jest.fn(),
 } ) );
 
 import { useEntityRecord } from '@wordpress/core-data';
@@ -167,9 +166,7 @@ import TemplateEditorModal from '../../../src/components/TemplateEditorModal';
 import {
 	deleteTemplate,
 	duplicateTemplate,
-	fetchTemplate,
-	notifyTemplatesChanged,
-	updateTemplate,
+	saveTemplateFieldValues,
 } from '../../../src/templates';
 
 describe( 'TemplateEditorModal', () => {
@@ -182,10 +179,7 @@ describe( 'TemplateEditorModal', () => {
 		mockClearEntityRecordEdits.mockReset();
 		deleteTemplate.mockReset();
 		duplicateTemplate.mockReset();
-		fetchTemplate.mockReset();
-		fetchTemplate.mockResolvedValue( { id: 123, field_values: {} } );
-		updateTemplate.mockReset();
-		notifyTemplatesChanged.mockReset();
+		saveTemplateFieldValues.mockReset();
 		useEntityRecord.mockReturnValue( {
 			hasResolved: true,
 			record: {
@@ -199,7 +193,7 @@ describe( 'TemplateEditorModal', () => {
 	it( 'serializes row template field saves against the latest field value map', async () => {
 		let resolveFirst;
 		let resolveSecond;
-		updateTemplate
+		saveTemplateFieldValues
 			.mockImplementationOnce(
 				() =>
 					new Promise( ( resolve ) => {
@@ -234,35 +228,27 @@ describe( 'TemplateEditorModal', () => {
 			await Promise.resolve();
 		} );
 
-		expect( updateTemplate ).toHaveBeenCalledTimes( 1 );
-		expect( updateTemplate ).toHaveBeenNthCalledWith( 1, 123, {
-			field_values: { 'field-1': 'Open' },
+		expect( saveTemplateFieldValues ).toHaveBeenCalledTimes( 1 );
+		expect( saveTemplateFieldValues ).toHaveBeenNthCalledWith( 1, 123, {
+			'field-1': 'Open',
 		} );
 
 		await act( async () => {
-			resolveFirst( {
-				field_values: { 'field-1': 'Open' },
-			} );
+			resolveFirst( { 'field-1': 'Open' } );
 			await firstSave;
 		} );
 
 		await waitFor( () =>
-			expect( updateTemplate ).toHaveBeenCalledTimes( 2 )
+			expect( saveTemplateFieldValues ).toHaveBeenCalledTimes( 2 )
 		);
-		expect( updateTemplate ).toHaveBeenNthCalledWith( 2, 123, {
-			field_values: { 'field-1': 'Open', 'field-2': 'High' },
+		expect( saveTemplateFieldValues ).toHaveBeenNthCalledWith( 2, 123, {
+			'field-1': 'Open',
+			'field-2': 'High',
 		} );
 
 		await act( async () => {
-			resolveSecond( {
-				field_values: { 'field-1': 'Open', 'field-2': 'High' },
-			} );
+			resolveSecond( { 'field-1': 'Open', 'field-2': 'High' } );
 			await secondSave;
-		} );
-
-		expect( notifyTemplatesChanged ).toHaveBeenCalledWith( {
-			kind: 'row',
-			collectionId: 7,
 		} );
 	} );
 
@@ -443,10 +429,6 @@ describe( 'TemplateEditorModal', () => {
 
 		expect( mockFlushNow ).toHaveBeenCalled();
 		expect( duplicateTemplate ).toHaveBeenCalledWith( 123 );
-		expect( notifyTemplatesChanged ).toHaveBeenCalledWith( {
-			kind: 'row',
-			collectionId: 7,
-		} );
 		expect( onOpenTemplate ).toHaveBeenCalledWith( 456 );
 	} );
 
@@ -619,18 +601,16 @@ describe( 'TemplateEditorModal', () => {
 		).toEqual( [ 'field-1', 'field-2' ] );
 	} );
 
-	it( 'reads the defaults from the templates endpoint, not the cached record', async () => {
+	it( 'reads the defaults from the template record', async () => {
 		useEntityRecord.mockReturnValue( {
 			hasResolved: true,
 			record: {
 				id: 123,
 				title: { raw: 'Template' },
-				meta: { cortext_template_field_values: { 'field-1': 'stale' } },
+				meta: {
+					cortext_template_field_values: { 'field-1': 'saved' },
+				},
 			},
-		} );
-		fetchTemplate.mockResolvedValueOnce( {
-			id: 123,
-			field_values: { 'field-1': 'saved', 'field-2': 'also saved' },
 		} );
 
 		render(
@@ -642,40 +622,48 @@ describe( 'TemplateEditorModal', () => {
 		);
 		await screen.findByTestId( 'editor-body' );
 
-		expect( fetchTemplate ).toHaveBeenCalledWith( 123 );
 		expect( mockPropertiesProps.fallbackRecord.meta ).toEqual( {
 			'field-1': 'saved',
-			'field-2': 'also saved',
 		} );
 	} );
 
-	it( 'keeps the editor closed until the defaults arrive', async () => {
-		let resolveDefaults;
-		fetchTemplate.mockReturnValueOnce(
-			new Promise( ( resolve ) => {
-				resolveDefaults = resolve;
-			} )
+	it( 'shows a property being saved before the save lands', async () => {
+		saveTemplateFieldValues.mockReturnValue( new Promise( () => {} ) );
+		render(
+			<TemplateEditorModal
+				kind="row"
+				collectionId={ 7 }
+				templateId={ 123 }
+			/>
+		);
+		await waitFor( () =>
+			expect( mockSaveRowField ).toEqual( expect.any( Function ) )
 		);
 
-		render( <TemplateEditorModal kind="row" templateId={ 123 } /> );
+		await act( async () => {
+			mockSaveRowField( 123, 'field-1', 'Open' );
+		} );
 
-		expect( screen.getByText( 'Loading' ) ).toBeInTheDocument();
-		expect( screen.queryByTestId( 'editor-body' ) ).not.toBeInTheDocument();
-
-		await act( async () =>
-			resolveDefaults( { id: 123, field_values: {} } )
-		);
-		expect( screen.getByTestId( 'editor-body' ) ).toBeInTheDocument();
+		expect( mockPropertiesProps.fallbackRecord.meta ).toEqual( {
+			'field-1': 'Open',
+		} );
 	} );
 
-	it( 'shows an error when the defaults fail to load', async () => {
-		fetchTemplate.mockRejectedValueOnce( new Error( 'Nope' ) );
+	it( 'gives a page template no defaults', async () => {
+		useEntityRecord.mockReturnValue( {
+			hasResolved: true,
+			record: {
+				id: 123,
+				title: { raw: 'Template' },
+				meta: {
+					cortext_template_field_values: { 'field-1': 'saved' },
+				},
+			},
+		} );
 
-		render( <TemplateEditorModal kind="row" templateId={ 123 } /> );
+		render( <TemplateEditorModal kind="page" templateId={ 123 } /> );
+		await screen.findByTestId( 'editor-body' );
 
-		expect(
-			await screen.findByText( "Couldn't open the template." )
-		).toBeInTheDocument();
-		expect( screen.queryByTestId( 'editor-body' ) ).not.toBeInTheDocument();
+		expect( mockPropertiesProps.fallbackRecord.meta ).toEqual( {} );
 	} );
 } );

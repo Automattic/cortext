@@ -24,7 +24,6 @@ import {
 	TEMPLATE_KIND_ROW,
 	deleteTemplate,
 	duplicateTemplate,
-	notifyTemplatesChanged,
 	setTemplateDefault,
 	useTemplates,
 } from '../templates';
@@ -193,7 +192,6 @@ export default function TemplatesManagerModal( {
 	);
 
 	const actions = useMemo( () => {
-		const refresh = () => notifyTemplatesChanged( { kind, collectionId } );
 		return [
 			{
 				id: 'edit',
@@ -209,7 +207,6 @@ export default function TemplatesManagerModal( {
 					setError( null );
 					try {
 						await setTemplateDefault( item.id, true );
-						refresh();
 					} catch {
 						setError(
 							__(
@@ -228,7 +225,6 @@ export default function TemplatesManagerModal( {
 					setError( null );
 					try {
 						await setTemplateDefault( item.id, false );
-						refresh();
 					} catch {
 						setError(
 							__(
@@ -247,7 +243,6 @@ export default function TemplatesManagerModal( {
 					setError( null );
 					try {
 						await duplicateTemplate( item.id );
-						refresh();
 					} catch {
 						setError(
 							__( "Couldn't duplicate the template.", 'cortext' )
@@ -268,7 +263,6 @@ export default function TemplatesManagerModal( {
 							setError( null );
 							try {
 								await deleteTemplate( item.id );
-								refresh();
 							} catch {
 								setError(
 									__(
@@ -282,7 +276,7 @@ export default function TemplatesManagerModal( {
 				),
 			},
 		];
-	}, [ collectionId, kind, onEdit ] );
+	}, [ onEdit ] );
 
 	const { data, paginationInfo } = useMemo(
 		() => filterSortAndPaginate( templates, view, viewFields ),

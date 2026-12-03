@@ -253,9 +253,10 @@ test.describe( 'Templates', () => {
 			await expect( editor ).toBeHidden();
 
 			const stored = await requestUtils.rest( {
-				path: `/cortext/v1/templates/${ fixture.templateId }`,
+				path: `/wp/v2/crtxt_templates/${ fixture.templateId }`,
+				params: { context: 'edit' },
 			} );
-			expect( stored.template.field_values ).toEqual( {
+			expect( stored.meta.cortext_template_field_values ).toEqual( {
 				[ `field-${ statusField.id }` ]: 'hello',
 				[ `field-${ ownerField.id }` ]: 'ada',
 			} );
