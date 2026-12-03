@@ -1,6 +1,8 @@
 import {
 	canDropInColumn,
+	neighborsForDrop,
 	nextValueForMove,
+	placeRow,
 } from '../../../../src/components/board/boardMoves';
 
 const getValue =
@@ -158,6 +160,73 @@ describe( 'canDropInColumn', () => {
 		expect( canDropInColumn( column( 'unknown', 'Gone' ) ) ).toBe( false );
 		expect( canDropInColumn( column( 'group', 'done' ), [] ) ).toBe(
 			false
+		);
+	} );
+} );
+
+describe( 'neighborsForDrop', () => {
+	const rows = [ { id: 1 }, { id: 2 }, { id: 3 } ];
+
+	it( 'places a card from another column between the cards around the drop', () => {
+		expect( neighborsForDrop( rows, 9, 0 ) ).toEqual( {
+			after_id: null,
+			before_id: 1,
+		} );
+		expect( neighborsForDrop( rows, 9, 2 ) ).toEqual( {
+			after_id: 2,
+			before_id: 3,
+		} );
+		expect( neighborsForDrop( rows, 9, 3 ) ).toEqual( {
+			after_id: 3,
+			before_id: null,
+		} );
+	} );
+
+	it( 'moves a card within its own column', () => {
+		expect( neighborsForDrop( rows, 1, 3 ) ).toEqual( {
+			after_id: 3,
+			before_id: null,
+		} );
+		expect( neighborsForDrop( rows, 3, 0 ) ).toEqual( {
+			after_id: null,
+			before_id: 1,
+		} );
+		expect( neighborsForDrop( rows, 1, 2 ) ).toEqual( {
+			after_id: 2,
+			before_id: 3,
+		} );
+	} );
+
+	it( 'leaves a card dropped where it already is', () => {
+		expect( neighborsForDrop( rows, 2, 1 ) ).toBeNull();
+		expect( neighborsForDrop( rows, 2, 2 ) ).toBeNull();
+	} );
+
+	it( 'has no neighbors in an otherwise empty column', () => {
+		expect( neighborsForDrop( [], 9, 0 ) ).toBeNull();
+		expect( neighborsForDrop( [ { id: 9 } ], 9, 1 ) ).toBeNull();
+	} );
+} );
+
+describe( 'placeRow', () => {
+	const rows = [ { id: 1 }, { id: 2 }, { id: 3 }, { id: 4 } ];
+	const ids = ( list ) => list.map( ( row ) => row.id );
+
+	it( 'puts the row right before its next neighbor', () => {
+		expect(
+			ids( placeRow( rows, 4, { before_id: 2, after_id: 1 } ) )
+		).toEqual( [ 1, 4, 2, 3 ] );
+	} );
+
+	it( 'puts the row right after its previous neighbor when it goes last', () => {
+		expect(
+			ids( placeRow( rows, 1, { before_id: null, after_id: 3 } ) )
+		).toEqual( [ 2, 3, 1, 4 ] );
+	} );
+
+	it( 'leaves the rows alone when the row is not among them', () => {
+		expect( placeRow( rows, 9, { before_id: 1, after_id: null } ) ).toBe(
+			rows
 		);
 	} );
 } );

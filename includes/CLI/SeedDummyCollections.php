@@ -4437,7 +4437,7 @@ final class SeedDummyCollections {
 								$this->data_view_block( $collection_ids['bugs'] ?? 0 ),
 								$this->data_view_block( $collection_ids['people'] ?? 0 ),
 								$this->heading( 'Boards', 2 ),
-								$this->paragraph( 'The same tasks and projects as boards, with a column for each status. Drag a card to another column to change its status.' ),
+								$this->paragraph( 'The same tasks and projects as boards, with a column for each status. Drag a card to another column to change its status, or up and down to change its place.' ),
 								$this->data_view_block(
 									$collection_ids['tasks'] ?? 0,
 									$this->view_with(

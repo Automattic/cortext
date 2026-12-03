@@ -49,6 +49,8 @@ import {
 	isBoardGroupField,
 	resolveBoardGroupField,
 } from './board/boardColumns';
+import { placeRow } from './board/boardMoves';
+import { postRowReorder } from './rowsManualOrder';
 import { BOARD_LAYOUT_TYPE, dataViewsLayoutType } from './dataViewLayouts';
 import { filesPreviewField } from './fields/FilesPreview';
 import {
@@ -651,6 +653,8 @@ export default function CollectionDataViews( {
 	// every archive or trash waits for them instead of racing them to the
 	// server, including one started from the sidebar on this collection.
 	const pendingRowFieldSaves = useRef( new Set() );
+	// Board drops save one at a time on this chain, which never rejects.
+	const boardMovesRef = useRef( Promise.resolve() );
 	const {
 		flushActiveEditor,
 		lockEditors,
@@ -660,6 +664,7 @@ export default function CollectionDataViews( {
 	useEffect(
 		() =>
 			registerPendingSaves( async () => {
+				await boardMovesRef.current;
 				const results = await Promise.allSettled( [
 					...pendingRowFieldSaves.current,
 				] );
@@ -670,12 +675,20 @@ export default function CollectionDataViews( {
 		[ registerPendingSaves ]
 	);
 	const rowSaveRefreshTimer = useRef( null );
+	// Board drops still waiting to save. A refresh before they're done would
+	// show their cards back in their old columns. A read already under way
+	// when a drop lands can still do that for a moment; the refresh after the
+	// last drop puts the card back.
+	const pendingBoardMoves = useRef( 0 );
 	const scheduleRowSaveRefresh = useCallback( () => {
 		clearTimeout( rowSaveRefreshTimer.current );
 		rowSaveRefreshTimer.current = setTimeout( () => {
 			rowSaveRefreshTimer.current = null;
 			// The last save to settle schedules the refresh again.
-			if ( pendingRowFieldSaves.current.size > 0 ) {
+			if (
+				pendingRowFieldSaves.current.size > 0 ||
+				pendingBoardMoves.current > 0
+			) {
 				return;
 			}
 			refresh();
@@ -729,32 +742,97 @@ export default function CollectionDataViews( {
 		]
 	);
 
-	// A card dropped in another board column takes that column's value. The
-	// card moves before the save returns and goes back if the save fails.
+	// Cards keep the place they're dropped at while the view has no sort of
+	// its own.
+	const canPlaceBoardCards =
+		! view?.sort?.field || view.sort.field === MANUAL_SORT_ID;
+	const rowsDataRef = useRef( data );
+	rowsDataRef.current = data;
+	// A card dropped on the board takes its column's value and, when the
+	// view is ordered by hand, the place it was dropped at. The card moves at
+	// once; the saves go out one drop at a time, so each drop's neighbors
+	// already hold the places the drops before it gave them, and the board
+	// reads the rows again only once the last drop is saved. When the value
+	// can't be saved the card goes back; when only the place can't, the card
+	// stays in its new column and that read puts it where the server has it.
 	const moveBoardRow = useCallback(
-		async ( row, fieldId, value ) => {
-			const withValue = ( nextValue ) => ( rows ) =>
-				rows.map( ( item ) =>
+		( row, fieldId, value, position ) => {
+			let nextData = rowsDataRef.current;
+			if ( value !== undefined ) {
+				nextData = nextData.map( ( item ) =>
 					item.id === row.id
 						? {
 								...item,
-								meta: { ...item.meta, [ fieldId ]: nextValue },
+								meta: { ...item.meta, [ fieldId ]: value },
 						  }
 						: item
 				);
-			const previous = row.meta?.[ fieldId ] ?? null;
-			mutateRows( withValue( value ) );
-			try {
-				await saveRowField( row.id, fieldId, value );
-			} catch {
-				mutateRows( withValue( previous ) );
-				createErrorNotice( __( "Couldn't move the card.", 'cortext' ), {
-					id: BOARD_MOVE_NOTICE_ID,
-					type: 'snackbar',
-				} );
 			}
+			if ( position ) {
+				nextData = placeRow( nextData, row.id, position );
+			}
+			mutateRows( nextData );
+			pendingBoardMoves.current += 1;
+
+			const save = async () => {
+				try {
+					if ( value !== undefined ) {
+						await saveRowField( row.id, fieldId, value );
+					}
+				} catch {
+					const previousValue = row.meta?.[ fieldId ] ?? null;
+					mutateRows( ( rows ) =>
+						rows.map( ( item ) =>
+							item.id === row.id
+								? {
+										...item,
+										meta: {
+											...item.meta,
+											[ fieldId ]: previousValue,
+										},
+								  }
+								: item
+						)
+					);
+					createErrorNotice(
+						__( "Couldn't move the card.", 'cortext' ),
+						{ id: BOARD_MOVE_NOTICE_ID, type: 'snackbar' }
+					);
+					return;
+				}
+				if ( ! position ) {
+					return;
+				}
+				try {
+					await postRowReorder(
+						collectionId,
+						row.id,
+						position,
+						viewRef.current?.sort ?? null
+					);
+				} catch {
+					createErrorNotice(
+						__( "Couldn't keep the card's place.", 'cortext' ),
+						{ id: BOARD_MOVE_NOTICE_ID, type: 'snackbar' }
+					);
+				}
+			};
+			const settle = () => {
+				pendingBoardMoves.current -= 1;
+				scheduleRowSaveRefresh();
+			};
+			boardMovesRef.current = boardMovesRef.current
+				.then( save )
+				.then( settle );
+			return boardMovesRef.current;
 		},
-		[ createErrorNotice, mutateRows, saveRowField ]
+		[
+			collectionId,
+			createErrorNotice,
+			mutateRows,
+			saveRowField,
+			scheduleRowSaveRefresh,
+		]
 	);
 
 	const dataViewLayoutType = dataViewsLayoutType( view?.type );
@@ -2268,6 +2346,9 @@ export default function CollectionDataViews( {
 														}
 														onMoveRow={
 															moveBoardRow
+														}
+														canPlaceByHand={
+															canPlaceBoardCards
 														}
 														empty={ empty }
 													/>
