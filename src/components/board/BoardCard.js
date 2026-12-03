@@ -1,6 +1,12 @@
-import { useCallback } from '@wordpress/element';
+import { forwardRef, useCallback } from '@wordpress/element';
+import { __, sprintf } from '@wordpress/i18n';
+import { dragHandle } from '@wordpress/icons';
+import { Icon } from '@wordpress/components';
 
 import { INTERACTIVE_DATA_VIEW_ITEM_IGNORE_SELECTOR } from '../dataViewItemLookup';
+
+const HANDLE_SELECTOR = '.cortext-board__card-handle';
+const GRAB_CONTROLS_SELECTOR = `.cortext-board__card-title, ${ HANDLE_SELECTOR }`;
 
 function hasValue( field, item ) {
 	const value = field.getValue
@@ -12,15 +18,33 @@ function hasValue( field, item ) {
 	return value !== null && value !== undefined && value !== '';
 }
 
+// The title and the handle are buttons but still places to grab the card;
+// other controls on the card keep their own clicks.
+function isCardGrabTarget( target ) {
+	const interactive = target?.closest?.(
+		INTERACTIVE_DATA_VIEW_ITEM_IGNORE_SELECTOR
+	);
+	return ! interactive || interactive.matches( GRAB_CONTROLS_SELECTOR );
+}
+
 // One row on the board. The title opens the row, and so does a click anywhere
 // on the card outside its editable values. Empty values are left off the card.
-export default function BoardCard( {
-	item,
-	titleField,
-	mediaField,
-	cardFields,
-	onOpen,
-} ) {
+//
+// A movable card is dragged from anywhere on it with a mouse, and from its
+// handle with a finger, a pen or the keyboard, so a swipe on the card scrolls.
+const BoardCard = forwardRef( function Card(
+	{
+		item,
+		titleField,
+		mediaField,
+		cardFields,
+		onOpen,
+		drag,
+		isDragging = false,
+		isOverlay = false,
+	},
+	ref
+) {
 	const open = useCallback( () => onOpen?.( item ), [ item, onOpen ] );
 	const onCardClick = useCallback(
 		( event ) => {
@@ -36,36 +60,81 @@ export default function BoardCard( {
 		},
 		[ open ]
 	);
+	const onPointerDown = useCallback(
+		( event ) => {
+			const fromHandle = event.target.closest?.( HANDLE_SELECTOR );
+			if (
+				isCardGrabTarget( event.target ) &&
+				( event.pointerType === 'mouse' || fromHandle )
+			) {
+				drag?.listeners?.onPointerDown?.( event );
+			}
+		},
+		[ drag ]
+	);
 	const MediaRender =
 		mediaField && hasValue( mediaField, item ) ? mediaField.render : null;
 	const TitleRender = titleField?.render;
 	const shownFields = cardFields.filter(
 		( field ) => field.render && hasValue( field, item )
 	);
+	const savedTitle = titleField?.getValue?.( { item } )?.trim?.();
+	const title = savedTitle || __( '(untitled)', 'cortext' );
+
+	let className = 'cortext-board__card';
+	if ( isDragging ) {
+		className += ' is-dragging';
+	}
+	if ( isOverlay ) {
+		className += ' is-overlay';
+	}
 
 	return (
 		// The title button is the keyboard path to the row; the card click
 		// is a larger pointer target for the same action.
-		// eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+		// eslint-disable-next-line jsx-a11y/click-events-have-key-events
 		<div
-			className="cortext-board__card"
+			ref={ ref }
+			className={ className }
 			data-row-id={ item.id }
-			onClick={ onCardClick }
+			onClick={ isOverlay ? undefined : onCardClick }
+			onPointerDown={ drag ? onPointerDown : undefined }
 		>
 			{ MediaRender ? (
 				<div className="cortext-board__card-media">
 					<MediaRender item={ item } field={ mediaField } />
 				</div>
 			) : null }
-			<button
-				type="button"
-				className="cortext-board__card-title"
-				onClick={ open }
-			>
-				{ TitleRender ? (
-					<TitleRender item={ item } field={ titleField } />
+			<div className="cortext-board__card-header">
+				<button
+					type="button"
+					className="cortext-board__card-title"
+					onClick={ open }
+					tabIndex={ isOverlay ? -1 : undefined }
+				>
+					{ TitleRender && savedTitle ? (
+						<TitleRender item={ item } field={ titleField } />
+					) : (
+						title
+					) }
+				</button>
+				{ drag ? (
+					<button
+						type="button"
+						ref={ drag.setActivatorNodeRef }
+						className="cortext-board__card-handle"
+						{ ...drag.attributes }
+						aria-label={ sprintf(
+							/* translators: %s: row title */
+							__( 'Move: %s', 'cortext' ),
+							title
+						) }
+						onKeyDown={ drag.listeners?.onKeyDown }
+					>
+						<Icon icon={ dragHandle } size={ 16 } />
+					</button>
 				) : null }
-			</button>
+			</div>
 			{ shownFields.length > 0 ? (
 				<div className="cortext-board__card-fields">
 					{ shownFields.map( ( field ) => {
@@ -86,4 +155,6 @@ export default function BoardCard( {
 			) : null }
 		</div>
 	);
-}
+} );
+
+export default BoardCard;

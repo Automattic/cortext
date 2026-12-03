@@ -44,9 +44,10 @@ function rowValues( row, field ) {
 	);
 }
 
-function optionColumn( option ) {
+function optionColumn( option, kind = 'option' ) {
 	return {
-		id: `option:${ option.value }`,
+		id: `${ kind }:${ option.value }`,
+		kind,
 		value: option.value,
 		label: option.label || option.value,
 		color: option.color,
@@ -61,6 +62,7 @@ function optionColumn( option ) {
 function groupColumn( group ) {
 	return {
 		id: `group:${ group.id }`,
+		kind: 'group',
 		value: group.id,
 		label: group.label,
 		color: group.color,
@@ -93,7 +95,7 @@ export function boardColumns(
 	const byGroup = statusColumns === 'groups' && isStatusField( field );
 	const columns = byGroup
 		? STATUS_GROUPS.map( groupColumn )
-		: elements.map( optionColumn );
+		: elements.map( ( option ) => optionColumn( option ) );
 	const columnByValue = new Map();
 	if ( byGroup ) {
 		const groupColumns = new Map(
@@ -113,6 +115,7 @@ export function boardColumns(
 
 	const noValue = {
 		id: NO_VALUE_COLUMN_ID,
+		kind: 'none',
 		value: null,
 		label: sprintf(
 			/* translators: %s: property name, for example "Status". */
@@ -133,7 +136,7 @@ export function boardColumns(
 		for ( const value of values ) {
 			let column = columnByValue.get( value );
 			if ( ! column ) {
-				column = optionColumn( { value: String( value ) } );
+				column = optionColumn( { value: String( value ) }, 'unknown' );
 				columnByValue.set( value, column );
 				unknownColumns.push( column );
 			}
