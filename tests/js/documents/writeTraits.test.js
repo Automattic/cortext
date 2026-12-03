@@ -1,6 +1,7 @@
 /**
  * Tests for `src/documents/writeTraits.js`: trait writes send what changed,
- * one after the other, and an Undo sends the change back the other way.
+ * one after the other, an added trait's fields load before the app hears of
+ * it, and an Undo sends the change back the other way.
  */
 
 jest.mock( '@wordpress/api-fetch', () => ( {
@@ -8,14 +9,24 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 	default: jest.fn(),
 } ) );
 
+jest.mock( '../../../src/documents/preloadTraitFields', () => ( {
+	__esModule: true,
+	default: jest.fn( () => Promise.resolve() ),
+} ) );
+
 import apiFetch from '@wordpress/api-fetch';
+import preloadTraitFields from '../../../src/documents/preloadTraitFields';
+import { DOCUMENT_TRAITS_CHANGED_EVENT } from '../../../src/hooks/documentTraitsInvalidation';
 import {
 	addDocumentTrait,
 	removeDocumentTrait,
 	undoTraitChange,
 } from '../../../src/documents/writeTraits';
 
-beforeEach( () => apiFetch.mockReset() );
+beforeEach( () => {
+	apiFetch.mockReset();
+	preloadTraitFields.mockReset().mockResolvedValue();
+} );
 
 describe( 'removeDocumentTrait', () => {
 	it( 'asks the server to take the trait off, without reading the set first', async () => {
@@ -53,6 +64,53 @@ describe( 'addDocumentTrait', () => {
 			method: 'PATCH',
 			data: { add: [ 3 ], remove: [] },
 		} );
+	} );
+
+	it( 'loads the fields alongside the write and announces the trait once they are in', async () => {
+		let finishPatch;
+		apiFetch.mockReturnValueOnce(
+			new Promise( ( resolve ) => ( finishPatch = resolve ) )
+		);
+		let finishFields;
+		preloadTraitFields.mockImplementation(
+			( id ) =>
+				new Promise( ( resolve ) => {
+					if ( id === 3 ) {
+						finishFields = resolve;
+					} else {
+						resolve();
+					}
+				} )
+		);
+		const announced = jest.fn();
+		window.addEventListener( DOCUMENT_TRAITS_CHANGED_EVENT, announced );
+
+		const write = addDocumentTrait( 7, 3, jest.fn(), [ 11, 12 ] );
+
+		expect( preloadTraitFields ).toHaveBeenCalledWith( 3, [ 11, 12 ] );
+		finishPatch( {
+			collections: [ { id: 3 }, { id: 4 } ],
+			added: [ 3, 4 ],
+			removed: [],
+		} );
+		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+		// The trait a Kind of link brought along loads too.
+		expect( preloadTraitFields ).toHaveBeenCalledWith( 4 );
+		expect( announced ).not.toHaveBeenCalled();
+
+		finishFields();
+		await write;
+
+		expect( announced ).toHaveBeenCalledTimes( 1 );
+		window.removeEventListener( DOCUMENT_TRAITS_CHANGED_EVENT, announced );
+	} );
+
+	it( 'loads nothing for a removal', async () => {
+		apiFetch.mockResolvedValueOnce( { collections: [], removed: [ 3 ] } );
+
+		await removeDocumentTrait( 7, 3, jest.fn() );
+
+		expect( preloadTraitFields ).not.toHaveBeenCalled();
 	} );
 
 	it( 'sends two changes on the same document in the order they were made', async () => {

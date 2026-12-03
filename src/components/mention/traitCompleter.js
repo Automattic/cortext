@@ -1,10 +1,12 @@
 import { store as coreStore } from '@wordpress/core-data';
-import { useDispatch, useRegistry } from '@wordpress/data';
+import { useDispatch, useRegistry, useSelect } from '@wordpress/data';
 import { useEffect, useState } from '@wordpress/element';
 import { addFilter } from '@wordpress/hooks';
 import { __ } from '@wordpress/i18n';
 import { store as noticesStore } from '@wordpress/notices';
 
+import { DOCUMENT_POST_TYPE } from '../../collections';
+import { hasTrait } from '../../documents/capabilities';
 import {
 	notifyTraitAdded,
 	TRAIT_NOTICE_ID,
@@ -47,7 +49,19 @@ function useTraitOptions( search ) {
 	// the properties context names it. A page without traits gets its first
 	// one from "Add trait" by its title.
 	const rowId = useDocumentPropertiesContext()?.rowId ?? null;
-	const documentId = search ? rowId : null;
+	const hasTraits = useSelect(
+		( select ) =>
+			Boolean( rowId ) &&
+			hasTrait(
+				select( coreStore ).getEntityRecord(
+					'postType',
+					DOCUMENT_POST_TYPE,
+					rowId
+				)
+			),
+		[ rowId ]
+	);
+	const documentId = search && hasTraits ? rowId : null;
 	const { collections, hasResolved } = useDocumentTraits( documentId );
 	const registry = useRegistry();
 	const { invalidateResolution } = useDispatch( coreStore );

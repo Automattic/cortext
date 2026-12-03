@@ -33,7 +33,7 @@ import useMediaQuery from '../hooks/useMediaQuery';
 import usePostLock from '../hooks/usePostLock';
 import { withViewTransition } from '../hooks/viewTransition';
 import { notifyBacklinksChanged } from '../hooks/backlinksInvalidation';
-import { definesTrait, hasTrait, isInTree } from '../documents/capabilities';
+import { definesTrait, isInTree } from '../documents/capabilities';
 import {
 	READ_ONLY_ARCHIVED,
 	READ_ONLY_FROZEN,
@@ -533,9 +533,9 @@ export function CanvasEditor( {
 	return (
 		<DocumentPropertiesProvider
 			collectionId={ collectionId }
-			rowId={
-				hasTrait( post ) && ! isCollection ? row?.id ?? post.id : null
-			}
+			// A page without traits gets one too, so the properties block
+			// takes its first trait as soon as the write answers.
+			rowId={ isCollection ? null : row?.id ?? post.id }
 			fields={ fields }
 			allFields={ allFields }
 			detailLayoutEntries={ detailLayoutEntries }

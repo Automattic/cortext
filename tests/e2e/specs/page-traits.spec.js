@@ -2,7 +2,8 @@
  * E2E coverage for traits on a page in the tree: the page takes its first
  * trait from the actions next to its title, keeps its place in the sidebar,
  * and can drop its last trait again. A page whose only trait is archived shows
- * none and offers "Add trait" again.
+ * none and offers "Add trait" again. A trait shows up with its properties in
+ * one step, on a page and on a row, however long the write takes.
  */
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
@@ -54,6 +55,83 @@ async function traitIds( requestUtils, id ) {
 		path: `/cortext/v1/documents/${ id }/traits`,
 	} );
 	return traits.collections.map( ( collection ) => collection.id );
+}
+
+// Holds the trait write and the field lists back, so the steps between the
+// pick and the answer stay on screen long enough to be seen.
+async function slowTraitWrites( page, delay = 1000 ) {
+	await page.route(
+		( url ) =>
+			url.pathname.includes( '/traits' ) ||
+			url.searchParams.get( 'rest_route' )?.includes( '/traits' ) ||
+			url.pathname.includes( '/crtxt_fields' ) ||
+			url.searchParams.get( 'rest_route' )?.includes( '/crtxt_fields' ),
+		async ( route ) => {
+			const request = route.request();
+			if (
+				request.method() === 'PATCH' ||
+				( request.method() === 'POST' &&
+					request.headers()[ 'x-http-method-override' ] ===
+						'PATCH' ) ||
+				request.url().includes( 'crtxt_fields' )
+			) {
+				await new Promise( ( resolve ) =>
+					setTimeout( resolve, delay )
+				);
+			}
+			await route.continue();
+		}
+	);
+}
+
+// Notes what the page shows on every change from now on: whether the trait
+// search is open, whether the title offers "Add trait", and each property
+// group with its trait name and how many properties it shows.
+async function recordScreen( page ) {
+	await page.evaluate( () => {
+		const canvas = document.querySelector(
+			'iframe[name="editor-canvas"]'
+		).contentDocument;
+		window.__screens = [];
+		const note = () => {
+			const actions = canvas.querySelector(
+				'.cortext-canvas__identity-actions'
+			);
+			window.__screens.push( {
+				isSearchOpen: Boolean(
+					document.querySelector( '.cortext-add-trait__popover' ) ||
+						canvas.querySelector( '.cortext-add-trait__popover' )
+				),
+				titleOffersTrait: Boolean(
+					actions &&
+						[ ...actions.querySelectorAll( 'button' ) ].some(
+							( button ) => button.textContent === 'Add trait'
+						)
+				),
+				groups: [
+					...canvas.querySelectorAll( '.cortext-property-group' ),
+				].map( ( group ) => ( {
+					name:
+						group.querySelector( '.cortext-property-group__title' )
+							?.textContent ?? '',
+					properties: group.querySelectorAll(
+						'.cortext-row-detail__property-label-text'
+					).length,
+				} ) ),
+			} );
+		};
+		for ( const root of [ document.body, canvas.body ] ) {
+			new window.MutationObserver( note ).observe( root, {
+				childList: true,
+				subtree: true,
+			} );
+		}
+		note();
+	} );
+}
+
+async function recordedScreens( page ) {
+	return page.evaluate( () => window.__screens );
 }
 
 test.describe( 'Traits on a page in the tree', () => {
@@ -323,6 +401,229 @@ test.describe( 'Traits on a page in the tree', () => {
 				await deleteIfCreated(
 					requestUtils,
 					collection && `/wp/v2/crtxt_documents/${ collection.id }`
+				);
+			}
+		}
+	} );
+	test( 'shows the first trait with its properties in one step, and undoes it', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		const booksTitle = `E2E Step Books ${ suffix }`;
+		const pageTitle = `E2E Step page ${ suffix }`;
+		let books;
+		let field;
+		let child;
+
+		try {
+			books = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: { title: booksTitle, status: 'private' },
+			} );
+			field = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ books.id }/fields`,
+				data: { title: 'Author', type: 'text' },
+			} );
+			child = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: { title: pageTitle, status: 'private' },
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ child.id }`
+			);
+			await waitForEditorPost( page, child.id );
+			await slowTraitWrites( page );
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			const titleActions = canvas.getByRole( 'group', {
+				name: 'Identity actions',
+			} );
+			const header = canvas.getByRole( 'button', {
+				name: new RegExp( `^${ booksTitle }` ),
+			} );
+
+			await canvas.locator( '[data-type="core/post-title"]' ).hover();
+			await titleActions
+				.getByRole( 'button', { name: 'Add trait' } )
+				.click();
+			const search = await inEditor( page, canvas, ( root ) =>
+				root.getByPlaceholder( 'Search traits' )
+			);
+			await search.fill( booksTitle );
+			const suggestion = await inEditor( page, canvas, ( root ) =>
+				root.locator( '.cortext-add-trait__suggestion', {
+					hasText: booksTitle,
+				} )
+			);
+			await recordScreen( page );
+			await suggestion.click();
+
+			// The search waits on the pick while the write runs.
+			await expect( suggestion ).toBeDisabled();
+			await expect( header ).toBeVisible( { timeout: 15_000 } );
+			await expect(
+				canvas.getByRole( 'textbox', { name: 'Author', exact: true } )
+			).toBeVisible();
+
+			const screens = await recordedScreens( page );
+			// Never a closed search over a page without the group.
+			expect(
+				screens.filter(
+					( screen ) =>
+						! screen.isSearchOpen && screen.groups.length === 0
+				)
+			).toEqual( [] );
+			// The group comes with its property, and the title stops
+			// offering a trait in the same step.
+			const withGroup = screens.filter(
+				( screen ) => screen.groups.length > 0
+			);
+			expect( withGroup.length ).toBeGreaterThan( 0 );
+			for ( const screen of withGroup ) {
+				expect( screen.groups ).toEqual( [
+					{ name: booksTitle, properties: 1 },
+				] );
+				expect( screen.titleOffersTrait ).toBe( false );
+			}
+
+			// Undo takes the trait off again.
+			await page
+				.locator( '.components-snackbar' )
+				.filter( { hasText: 'Added' } )
+				.getByRole( 'button', { name: 'Undo' } )
+				.click();
+			await expect( header ).toHaveCount( 0, { timeout: 15_000 } );
+			expect( await traitIds( requestUtils, child.id ) ).toEqual( [] );
+			await canvas.locator( '[data-type="core/post-title"]' ).hover();
+			await expect(
+				titleActions.getByRole( 'button', { name: 'Add trait' } )
+			).toBeVisible();
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				child && `/wp/v2/crtxt_documents/${ child.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				field && `/wp/v2/crtxt_fields/${ field.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				books && `/wp/v2/crtxt_documents/${ books.id }`
+			);
+		}
+	} );
+
+	test( 'keeps the properties of a row in place when it takes a trait that comes first', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		// Agendas sorts ahead of Zines and is created first.
+		const agendasTitle = `E2E Agendas ${ suffix }`;
+		const zinesTitle = `E2E Zines ${ suffix }`;
+		const created = [];
+		const fields = [];
+
+		try {
+			const agendas = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: { title: agendasTitle, status: 'private' },
+			} );
+			created.push( agendas );
+			fields.push(
+				await requestUtils.rest( {
+					method: 'POST',
+					path: `/cortext/v1/collections/${ agendas.id }/fields`,
+					data: { title: 'Topic', type: 'text' },
+				} )
+			);
+			const zines = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: { title: zinesTitle, status: 'private' },
+			} );
+			created.push( zines );
+			fields.push(
+				await requestUtils.rest( {
+					method: 'POST',
+					path: `/cortext/v1/collections/${ zines.id }/fields`,
+					data: { title: 'Issue', type: 'text' },
+				} )
+			);
+			const row = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `E2E Zine row ${ suffix }`,
+					status: 'private',
+					cortext_trait: zines.id,
+				},
+			} );
+			created.unshift( row );
+
+			// Opened by its address alone, without the collection it
+			// belongs to.
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ row.id }`
+			);
+			await waitForEditorPost( page, row.id );
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			await expect(
+				canvas.getByRole( 'textbox', { name: 'Issue', exact: true } )
+			).toBeVisible( { timeout: 15_000 } );
+			await slowTraitWrites( page );
+
+			await canvas.locator( '.cortext-add-trait__button' ).click();
+			const search = await inEditor( page, canvas, ( root ) =>
+				root.getByPlaceholder( 'Search traits' )
+			);
+			await search.fill( agendasTitle );
+			const suggestion = await inEditor( page, canvas, ( root ) =>
+				root.locator( '.cortext-add-trait__suggestion', {
+					hasText: agendasTitle,
+				} )
+			);
+			await recordScreen( page );
+			await suggestion.click();
+
+			await expect(
+				canvas.getByRole( 'textbox', { name: 'Topic', exact: true } )
+			).toBeVisible( { timeout: 15_000 } );
+
+			const screens = await recordedScreens( page );
+			for ( const screen of screens ) {
+				// The row's own group never leaves.
+				expect( screen.groups ).toContainEqual( {
+					name: zinesTitle,
+					properties: 1,
+				} );
+				// The new one comes with its property.
+				for ( const group of screen.groups ) {
+					expect( group.properties ).toBe( 1 );
+				}
+			}
+		} finally {
+			for ( const document of created ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_documents/${ document.id }`
+				);
+			}
+			for ( const field of fields ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_fields/${ field.id }`
 				);
 			}
 		}

@@ -303,6 +303,7 @@ describe( 'TraitsInspectorPanel', () => {
 
 	it( 'offers the first trait on a page without any', () => {
 		mockRecord = { ...mockRecord, crtxt_trait: [] };
+		mockTraits = { collections: [], hasResolved: true };
 
 		renderPanel();
 
@@ -313,6 +314,15 @@ describe( 'TraitsInspectorPanel', () => {
 				'A trait gives this document properties. Documents with the same trait make up a collection.'
 			)
 		).toBeInTheDocument();
+	} );
+
+	it( 'lists the first trait of a page before its record has it', () => {
+		mockRecord = { ...mockRecord, crtxt_trait: [] };
+
+		renderPanel();
+
+		expect( screen.getByText( 'Person' ) ).toBeInTheDocument();
+		expect( screen.queryByTestId( 'add-first-trait' ) ).toBeNull();
 	} );
 
 	it( 'offers no adding on a read-only document', () => {

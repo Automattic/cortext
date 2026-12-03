@@ -44,8 +44,7 @@ function renderAddButton( { ref, isOpen, onToggle, disabled } ) {
 // and a document's last trait says why it stays. A removal goes through the
 // property groups in the editor, which save the property edits still pending
 // for that trait first.
-function TraitList( { postId, isReadOnly, inTree } ) {
-	const { collections, hasResolved } = useDocumentTraits( postId );
+function TraitList( { postId, collections, hasResolved, isReadOnly, inTree } ) {
 	const traitWrites = useTraitMemberships( {
 		documentId: postId,
 		collections,
@@ -166,7 +165,13 @@ export default function TraitsInspectorPanel( { postId, postType } ) {
 		} ),
 		[ postId, postType ]
 	);
-	if ( ! record || definesTrait( record ) ) {
+	const takesTraits = Boolean( record ) && ! definesTrait( record );
+	// Read here rather than in the list, so a page's first trait shows as
+	// soon as the write answers, before its record says it has one.
+	const { collections, hasResolved } = useDocumentTraits(
+		takesTraits ? postId : null
+	);
+	if ( ! takesTraits ) {
 		return null;
 	}
 	const inTree = isInTree( record );
@@ -174,10 +179,12 @@ export default function TraitsInspectorPanel( { postId, postType } ) {
 	return (
 		<PanelBody title={ __( 'Traits', 'cortext' ) }>
 			<div className="cortext-document-inspector__tools">
-				{ hasTrait( record ) ? (
+				{ hasTrait( record ) || liveTraits( collections ).length > 0 ? (
 					<TraitList
 						key={ postId }
 						postId={ postId }
+						collections={ collections }
+						hasResolved={ hasResolved }
 						isReadOnly={ isReadOnly }
 						inTree={ inTree }
 					/>

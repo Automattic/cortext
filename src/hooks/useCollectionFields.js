@@ -6,25 +6,14 @@ import {
 } from '@wordpress/core-data';
 import { useSelect } from '@wordpress/data';
 
+import { buildFieldListQuery, collectionFieldIds } from '../collections';
 import { mapField, systemFields } from './fieldMapping';
 import { normalizeDetailLayout } from './detailLayout';
 import { SYSTEM_FIELD_ICON_IDS } from '../components/fields/systemFieldIconIds';
 
-// Shared field-list query shape. Exported so mutation hooks can invalidate
-// the exact resolver used here without copy-pasting the parameters and
-// drifting out of sync. Does not include `include`, which is per-collection.
-export const FIELD_LIST_QUERY_BASE = {
-	per_page: 100,
-	orderby: 'include',
-	// `crtxt_field` posts are stored as `private`; without an explicit
-	// `status` REST defaults to `publish` and returns zero rows.
-	status: [ 'draft', 'private', 'publish' ],
-	context: 'edit',
-};
-
-export function buildFieldListQuery( fieldIds ) {
-	return { include: fieldIds, ...FIELD_LIST_QUERY_BASE };
-}
+// The field-list query lives with the other collection queries; mutation
+// hooks still import it from here.
+export { FIELD_LIST_QUERY_BASE, buildFieldListQuery } from '../collections';
 
 // Reads a collection's fields from `meta.cortext_fields`: an array of
 // `crtxt_field` post IDs in display order. Fetch those records, then
@@ -36,13 +25,10 @@ export default function useCollectionFields( collectionId ) {
 		hasResolved: collectionHasResolved,
 	} = useEntityRecord( 'postType', 'crtxt_document', collectionId ?? 0 );
 
-	const fieldIds = useMemo( () => {
-		const raw = collection?.meta?.cortext_fields;
-		if ( ! Array.isArray( raw ) ) {
-			return [];
-		}
-		return raw.map( ( id ) => Number( id ) ).filter( Boolean );
-	}, [ collection ] );
+	const fieldIds = useMemo(
+		() => collectionFieldIds( collection ),
+		[ collection ]
+	);
 
 	const {
 		records: fieldRecords,

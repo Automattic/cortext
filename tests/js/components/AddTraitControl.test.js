@@ -1,10 +1,10 @@
 /**
  * Tests for `src/components/AddTraitControl.js`: the "Add trait" picker after a
  * row's property groups. It searches collections on the server and hands the
- * pick to its caller, which owns the write.
+ * pick to its caller, which owns the write, staying open until it's done.
  */
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 let mockAllCollections;
 let mockCollectionQuery;
@@ -85,14 +85,41 @@ function renderControl( props = {} ) {
 }
 
 describe( 'AddTraitControl', () => {
-	it( 'hands the picked collection to the caller and closes', () => {
+	it( 'hands the picked collection to the caller and closes', async () => {
 		mockAllCollections = [ { id: 3, title: { raw: 'Goals' }, meta: {} } ];
 		const onAdd = renderControl();
 
 		fireEvent.click( screen.getByText( 'Add trait' ) );
-		fireEvent.click( screen.getByText( 'Goals' ) );
+		await act( async () => fireEvent.click( screen.getByText( 'Goals' ) ) );
 
 		expect( onAdd ).toHaveBeenCalledWith( mockAllCollections[ 0 ] );
+		expect( screen.queryByLabelText( 'Search traits' ) ).toBeNull();
+	} );
+
+	it( 'stays open on the pick until the caller is done with it', async () => {
+		mockAllCollections = [
+			{ id: 3, title: { raw: 'Goals' }, meta: {} },
+			{ id: 4, title: { raw: 'Notes' }, meta: {} },
+		];
+		let finish;
+		const onAdd = jest.fn(
+			() => new Promise( ( resolve ) => ( finish = resolve ) )
+		);
+		renderControl( { onAdd } );
+
+		fireEvent.click( screen.getByText( 'Add trait' ) );
+		fireEvent.click( screen.getByText( 'Goals' ) );
+
+		expect( screen.getByLabelText( 'Search traits' ) ).toBeInTheDocument();
+		expect(
+			screen.getByText( 'Goals' ).closest( 'button' )
+		).toHaveTextContent( 'loading' );
+		expect(
+			screen.getByText( 'Notes' ).closest( 'button' )
+		).toBeDisabled();
+
+		await act( async () => finish() );
+
 		expect( screen.queryByLabelText( 'Search traits' ) ).toBeNull();
 	} );
 
@@ -129,7 +156,7 @@ describe( 'AddTraitControl', () => {
 		);
 	} );
 
-	it( 'opens the same picker from a custom toggle', () => {
+	it( 'opens the same picker from a custom toggle', async () => {
 		mockAllCollections = [ { id: 3, title: { raw: 'Goals' }, meta: {} } ];
 		const onAdd = renderControl( {
 			renderToggle: ( { ref, isOpen, onToggle } ) => (
@@ -146,12 +173,12 @@ describe( 'AddTraitControl', () => {
 
 		expect( screen.queryByText( 'Add trait' ) ).toBeNull();
 		fireEvent.click( screen.getByText( 'Custom toggle' ) );
-		fireEvent.click( screen.getByText( 'Goals' ) );
+		await act( async () => fireEvent.click( screen.getByText( 'Goals' ) ) );
 
 		expect( onAdd ).toHaveBeenCalledWith( mockAllCollections[ 0 ] );
 	} );
 
-	it( 'lists a collection by its singular name', () => {
+	it( 'lists a collection by its singular name', async () => {
 		mockAllCollections = [
 			{
 				id: 3,
@@ -164,7 +191,9 @@ describe( 'AddTraitControl', () => {
 		fireEvent.click( screen.getByText( 'Add trait' ) );
 
 		expect( screen.queryByText( 'People' ) ).toBeNull();
-		fireEvent.click( screen.getByText( 'Person' ) );
+		await act( async () =>
+			fireEvent.click( screen.getByText( 'Person' ) )
+		);
 		expect( onAdd ).toHaveBeenCalledWith( mockAllCollections[ 0 ] );
 	} );
 

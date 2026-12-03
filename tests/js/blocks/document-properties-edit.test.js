@@ -1785,6 +1785,72 @@ describe( 'document-properties Customize properties mode', () => {
 		expect( screen.getByTestId( 'add-trait' ) ).toBeInTheDocument();
 	} );
 
+	describe( 'on a page without traits', () => {
+		beforeEach( () => {
+			mockDocumentRecord = {
+				id: 123,
+				cortext_in_tree: true,
+				crtxt_trait: [],
+			};
+			mockContext = {
+				...mockContext,
+				collectionId: null,
+				fields: [],
+				allFields: [],
+				detailLayoutEntries: [],
+			};
+		} );
+
+		it( 'shows nothing while its traits load', () => {
+			mockTraits = {
+				collections: [],
+				isResolving: true,
+				isInitialLoad: true,
+				isUnknown: true,
+				refresh: jest.fn(),
+			};
+
+			const { container } = render( <Edit /> );
+
+			expect( container ).toBeEmptyDOMElement();
+		} );
+
+		it( 'says nothing when its traits fail to load', () => {
+			mockTraits = {
+				collections: [],
+				isResolving: false,
+				isUnknown: true,
+				error: new Error( 'load failed' ),
+				refresh: jest.fn(),
+			};
+
+			const { container } = render( <Edit /> );
+
+			expect( container ).toBeEmptyDOMElement();
+		} );
+
+		it( 'shows its first trait as soon as the traits list it', () => {
+			mockTraits = {
+				collections: [],
+				isResolving: false,
+				isUnknown: false,
+				refresh: jest.fn(),
+			};
+			const { rerender } = render( <Edit /> );
+
+			mockTraits = {
+				...mockTraits,
+				collections: [
+					{ id: 77, title: 'Meetings', icon: '', active: true },
+				],
+			};
+			rerender( <Edit /> );
+
+			expect( mockAdditionalProps[ 77 ] ).toBeDefined();
+			expect( screen.getByTestId( 'add-trait' ) ).toBeInTheDocument();
+		} );
+	} );
+
 	it( 'offers a retry when the traits request fails', () => {
 		const refresh = jest.fn();
 		mockTraits = {

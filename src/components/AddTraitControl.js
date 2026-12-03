@@ -54,8 +54,10 @@ function suggestionLabel( record ) {
 
 // The "Add trait" button after a document's property groups, also used by the
 // Traits panel and Kind of. It opens a search over the traits not in
-// `currentIds` and hands the pick to `onAdd`; the caller owns the write. A line at the top says what a trait
-// does, and `help` swaps it for the caller's. `renderToggle` swaps the default
+// `currentIds` and hands the pick to `onAdd`; the caller owns the write. When
+// `onAdd` returns a promise, the search stays open with a spinner on the pick
+// until it settles, so it closes as the trait shows up. A line at the top says
+// what a trait does, and `help` swaps it for the caller's. `renderToggle` swaps the default
 // button for another one, which must forward `ref` so the search can anchor
 // to it.
 export default function AddTraitControl( {
@@ -70,6 +72,7 @@ export default function AddTraitControl( {
 	const [ search, setSearch ] = useState( '' );
 	const [ page, setPage ] = useState( 1 );
 	const [ loadedCollections, setLoadedCollections ] = useState( [] );
+	const [ addingId, setAddingId ] = useState( null );
 	const buttonRef = useRef( null );
 
 	const trimmedSearch = search.trim();
@@ -121,11 +124,16 @@ export default function AddTraitControl( {
 		setSearch( '' );
 		setPage( 1 );
 		setLoadedCollections( [] );
+		setAddingId( null );
 	};
 
-	const pick = ( record ) => {
-		closePicker();
-		onAdd( record );
+	const pick = async ( record ) => {
+		setAddingId( record.id );
+		try {
+			await onAdd( record );
+		} finally {
+			closePicker();
+		}
 	};
 
 	const onToggle = () => setIsOpen( ( current ) => ! current );
@@ -171,6 +179,8 @@ export default function AddTraitControl( {
 					<Button
 						key={ record.id }
 						className="cortext-add-trait__suggestion"
+						disabled={ addingId !== null }
+						aria-busy={ addingId === record.id || undefined }
 						onClick={ () => pick( record ) }
 					>
 						<DocumentIcon
@@ -181,6 +191,7 @@ export default function AddTraitControl( {
 							size={ 18 }
 						/>
 						<span>{ suggestionLabel( record ) }</span>
+						{ addingId === record.id ? <Spinner /> : null }
 					</Button>
 				) ) }
 				{ ! isResolving && canLoadMore ? (
