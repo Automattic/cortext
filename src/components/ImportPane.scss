@@ -68,6 +68,11 @@
 		line-height: 20px;
 	}
 
+	&__badge.is-error {
+		background: color-mix(in srgb, var(--cortext-pane-error) 15%, transparent);
+		color: var(--cortext-pane-error);
+	}
+
 	&__badge.is-done {
 		background: color-mix(in srgb, #{$alert-green} 18%, transparent);
 	}
@@ -292,24 +297,6 @@
 	&__meta {
 		flex: none;
 	}
-
-	&__details:not(:empty) {
-		display: flex;
-		flex-direction: column;
-		gap: $grid-unit-05;
-		padding-block-end: $grid-unit-15;
-		padding-inline: calc(#{$grid-unit-50} + var(--cortext-import-depth, 0) * #{$grid-unit-20}) $grid-unit-10;
-	}
-}
-
-.cortext-import-job {
-
-	&__error {
-		color: var(--cortext-pane-error, #{$alert-red});
-		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-		font-size: 12px;
-		word-break: break-word;
-	}
 }
 
 .cortext-import-history {
@@ -334,8 +321,20 @@
 		gap: $grid-unit-20;
 	}
 
-	&__gone {
+	&__gone,
+	&__title {
 		font-weight: 500;
+	}
+
+	&__progress {
+		width: 100%;
+		max-width: none;
+		margin-block-start: $grid-unit-15;
+	}
+
+	&__toggle.components-button {
+		margin-block-start: $grid-unit-10;
+		padding-inline-start: 0;
 	}
 
 	&__status {

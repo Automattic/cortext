@@ -326,6 +326,61 @@ test( 'updater closes the window, then waits for the runtime before quitting', a
 	assert.equal( removeRuntimeAuthHeaderCalls, 1 );
 } );
 
+test( 'a page asking to stay can’t keep Cortext from quitting', async () => {
+	const windows = [];
+
+	class FakeWindow extends EventEmitter {
+		constructor( options ) {
+			super();
+			this.webContents = new EventEmitter();
+			Object.assign( this.webContents, {
+				openDevTools: () => {},
+				session: options.webPreferences.session,
+				setWindowOpenHandler: () => {},
+			} );
+			windows.push( this );
+		}
+
+		loadFile() {
+			return Promise.resolve();
+		}
+
+		loadURL() {
+			return Promise.resolve();
+		}
+
+		setTitle() {}
+	}
+
+	const app = new EventEmitter();
+	Object.assign( app, {
+		isPackaged: false,
+		name: 'Cortext',
+		getPath: ( name ) => `/tmp/cortext-${ name }`,
+		getVersion: () => '1.0.0',
+		quit: () => {},
+		whenReady: () => Promise.resolve(),
+	} );
+
+	loadMain( app, async () => {}, undefined, {
+		BrowserWindow: FakeWindow,
+		ensureSiteFromSnapshot: () => new Promise( () => {} ),
+		Menu: { setApplicationMenu: () => {} },
+	} );
+
+	for ( let attempt = 0; attempt < 5 && windows.length === 0; attempt++ ) {
+		await new Promise( ( resolve ) => setImmediate( resolve ) );
+	}
+	const reload = quitEvent();
+	windows[ 0 ].webContents.emit( 'will-prevent-unload', reload );
+	assert.equal( reload.preventDefaultCalled, false );
+
+	windows[ 0 ].emit( 'close', quitEvent() );
+	const quit = quitEvent();
+	windows[ 0 ].webContents.emit( 'will-prevent-unload', quit );
+	assert.equal( quit.preventDefaultCalled, true );
+} );
+
 test( 'closing during site preparation never starts the runtime', async () => {
 	let finishExtraction;
 	let quitCalls = 0;
