@@ -206,6 +206,24 @@ export function skippedSummary( skipped ) {
 }
 
 /**
+ * Name of a Notion rollup calculation Cortext can't do.
+ *
+ * @param {string} name Notion rollup function.
+ * @return {string} Its name in Notion's menu, or the function id.
+ */
+function rollupLabel( name ) {
+	const labels = {
+		checked: __( 'Checked', 'cortext' ),
+		unchecked: __( 'Unchecked', 'cortext' ),
+		percent_checked: __( 'Percent checked', 'cortext' ),
+		percent_unchecked: __( 'Percent unchecked', 'cortext' ),
+		count_per_group: __( 'Count per group', 'cortext' ),
+		percent_per_group: __( 'Percent per group', 'cortext' ),
+	};
+	return labels[ name ] ?? name;
+}
+
+/**
  * One line per Notion property an import couldn't bring across, saying why.
  *
  * @param {Array<Object>} notes           Notes from the import, each
@@ -220,7 +238,7 @@ export function skippedSummary( skipped ) {
  */
 export function notesSummary( notes, titleOf, nameCollections = false ) {
 	return ( notes ?? [] ).map(
-		( { property, collection, reason, target } ) => {
+		( { property, collection, reason, target, detail } ) => {
 			const name =
 				nameCollections && collection
 					? sprintf(
@@ -251,6 +269,55 @@ export function notesSummary( notes, titleOf, nameCollections = false ) {
 								),
 								name
 						  );
+				case 'rollup_relation_skipped':
+					return sprintf(
+						/* translators: 1: rollup property name, 2: relation property name */
+						__(
+							'%1$s wasn’t imported: it rolls up %2$s, which wasn’t imported.',
+							'cortext'
+						),
+						name,
+						detail
+					);
+				case 'rollup_target_not_imported':
+					return sprintf(
+						/* translators: 1: rollup property name, 2: name of the property it reads */
+						__(
+							'%1$s wasn’t imported: it reads %2$s, which wasn’t imported.',
+							'cortext'
+						),
+						name,
+						detail
+					);
+				case 'rollup_reads_title':
+					return sprintf(
+						/* translators: %s: rollup property name */
+						__(
+							'%s wasn’t imported: Cortext can only count titles in a rollup for now.',
+							'cortext'
+						),
+						name
+					);
+				case 'rollup_target_type':
+					return sprintf(
+						/* translators: 1: rollup property name, 2: name of the property it reads */
+						__(
+							'%1$s wasn’t imported: Cortext can’t calculate it on %2$s.',
+							'cortext'
+						),
+						name,
+						detail
+					);
+				case 'rollup_unsupported':
+					return sprintf(
+						/* translators: 1: rollup property name, 2: calculation name, like "Percent checked" */
+						__(
+							'%1$s wasn’t imported: Cortext can’t calculate “%2$s” yet.',
+							'cortext'
+						),
+						name,
+						rollupLabel( detail )
+					);
 				default:
 					return sprintf(
 						/* translators: %s: property name */

@@ -813,9 +813,9 @@ final class NotionController {
 
 	/**
 	 * Properties phase of a tick: once every collection of the job exists,
-	 * creates the properties that read another collection, like relations,
-	 * and puts each collection's properties in Notion's order. What can't
-	 * come in goes to the job's `notes`.
+	 * creates the properties that read another collection, relations and
+	 * then rollups, and puts each collection's properties in Notion's
+	 * order. What can't come in goes to the job's `notes`.
 	 *
 	 * @param string $job_id Job identifier.
 	 * @param array  $job    Job state.
@@ -832,10 +832,12 @@ final class NotionController {
 			);
 		}
 
+		// Rollups read through relations, so they come last.
 		$notes = $importer->create_relations( $sources );
 		if ( is_wp_error( $notes ) ) {
 			return $notes;
 		}
+		$notes = array_merge_recursive( $notes, $importer->create_rollups( $sources ) );
 
 		$report = new Report( $job['skipped'] );
 		foreach ( $sources as $data_source_id => $source ) {

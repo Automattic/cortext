@@ -120,4 +120,39 @@ describe( 'notesSummary', () => {
 			'Project in Tasks wasn’t imported: it links to Projects, which wasn’t part of this import.',
 		] );
 	} );
+
+	it( 'says why a rollup was left out', () => {
+		expect(
+			notesSummary(
+				[
+					{
+						property: 'Project budget',
+						reason: 'rollup_relation_skipped',
+						detail: 'Project',
+					},
+					{
+						property: 'Files',
+						reason: 'rollup_target_not_imported',
+						detail: 'Attachments',
+					},
+					{
+						property: 'Done',
+						reason: 'rollup_unsupported',
+						detail: 'percent_checked',
+					},
+					{
+						property: 'Task names',
+						reason: 'rollup_reads_title',
+						detail: 'Name',
+					},
+				],
+				titleOf
+			)
+		).toEqual( [
+			'Project budget wasn’t imported: it rolls up Project, which wasn’t imported.',
+			'Files wasn’t imported: it reads Attachments, which wasn’t imported.',
+			'Done wasn’t imported: Cortext can’t calculate “Percent checked” yet.',
+			'Task names wasn’t imported: Cortext can only count titles in a rollup for now.',
+		] );
+	} );
 } );

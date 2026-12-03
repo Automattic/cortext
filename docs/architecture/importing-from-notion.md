@@ -27,7 +27,7 @@ Meanwhile, the server relies on the three endpoints to 1) create, 2) update, the
 A job runs in up to five phases, reported as `phase` in every tick response:
 
 1. **`pages`**, only when importing a page (see below).
-2. **`properties`**, only when a collection has properties that read another one; see [Relations](#relations) below.
+2. **`properties`**, only when a collection has properties that read another one; see [Relations](#relations) and [Rollups](#rollups) below.
 3. **`rows`**: each tick imports one page of rows, as described above, from each data source in turn. Every new row id goes into a queue.
 4. **`relations`**, only when rows link to other rows.
 5. **`content`**: once the last document exists, ticks fill in the bodies, one document after another. Doing this after everything exists means links between pages and rows can find their target.
@@ -47,7 +47,7 @@ Everything that doesn't come across goes into the job's `skipped` report, a `Cor
 | `unsupported_block` | a block with no Cortext counterpart | the document it was in |
 | `unreadable` | a page or block Notion answered with a 403 or 404 | the document it was in |
 | `link_not_imported` | a mention, link or "link to page" pointing at a page that wasn't imported; it stays a link to Notion | the document it was in |
-| `unsupported_property` | a property type Cortext doesn't have yet, like rollups, or a relation the import couldn't create (see [Relations](#relations)); the property name is kept as a label | the collection |
+| `unsupported_property` | a property type Cortext doesn't have yet, like files, or a relation or rollup the import couldn't create (see [Relations](#relations) and [Rollups](#rollups)); the property name is kept as a label | the collection |
 | `save_failed` | a row or a nested page or collection (kind `document`, its title kept as a label), or a document's content (kind `content`), that couldn't be saved | where it belonged: the collection or the page, or the document itself |
 | `file_not_copied` | an icon, cover or file in the content (kind `icon`, `cover` or the block type) that couldn't be copied into the media library; a callout's icon counts as `icon` | the document it belongs to |
 
@@ -105,6 +105,10 @@ What came from Notion follows Notion:
 Importing a page again works the same way through its tree. The page is found by its Notion id (`cortext_notion_page_id` on a document in the page tree), and so is every child page and database the walk of its blocks finds: each is updated in place, takes the title Notion has, moves under the page it sits on in Notion, and is stamped with the run. A page that's new in Notion is created where it sits. Once the pages phase has gone through the whole tree, pages and collections under the page that came from Notion and weren't stamped go to Trash, with what's under them. If any page or block in the tree couldn't be read, nothing goes to Trash, since a page under it would look deleted. A page's content, icon and cover follow its Notion page by the rules above for rows. Pages and collections in Trash, archived, locked or that you can't edit are left as they are, with what's under them, and the sweep leaves them too; pages added in Cortext are never touched. When a page or database was imported more than once, the copy already in this tree is the one updated, even in Trash, where it stays; otherwise the newest copy that isn't in Trash. A collection inside the page is also stamped with the page import's run, so a newer import of that collection takes its rows over and the page import stops writing them. A page in Trash is imported anew, and an archived or locked one has to be unarchived or unlocked first. Order isn't synced: a child page that moved among its siblings in Notion keeps its place in Cortext, and a new one is placed like any new page, which is after its siblings unless they were reordered in Cortext.
 
 The run stamps, edit times and body hashes are stored under keys that don't name Notion (`_cortext_sync_*`, `_cortext_source_*`), since another source would keep the same records; only the ids that tie a document, field or collection to Notion are Notion's. Live collections (#520) can reuse the same steps: a sync is a run that stamps what it sees and sweeps the rest, and `cortext_notion_imported_at` says when the collection was last brought up to date.
+
+### Rollups
+
+Rollups are created in the `properties` phase after relations, through the fields endpoint too, which validates them and caches what they read. Notion's rollup functions map onto Cortext's aggregators (`average` is `avg`, `unique` is `count_unique`, `latest_date` is `latest`, and so on), and a count of the related rows' titles becomes a plain `count`, since the title isn't a Cortext property. A rollup isn't created, and gets a note and a place in the report, as a relation does, when its relation wasn't (`rollup_relation_skipped`), when the property it reads didn't come in (`rollup_target_not_imported`), when it does more than count the related titles (`rollup_reads_title`), when Cortext has no matching calculation, like `percent_checked` or `count_per_group` (`rollup_unsupported`), or when the endpoint turns it down for the type it reads (`rollup_target_type`). Values are calculated by Cortext when rows are read, so nothing is written for them.
 
 ## Notes on importing content from Notion
 
