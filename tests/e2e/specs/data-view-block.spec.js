@@ -5017,7 +5017,7 @@ test.describe( 'Collection view block', () => {
 		}
 	} );
 
-	test( 'removes and reorders files in a files cell', async ( {
+	test( 'opens, removes and reorders files in a files cell', async ( {
 		admin,
 		page,
 		requestUtils,
@@ -5107,6 +5107,17 @@ test.describe( 'Collection view block', () => {
 
 			await cell.getByRole( 'button', { name: 'Scans' } ).click();
 			const editor = page.locator( '.cortext-files-edit' );
+			await expect( editor ).toBeVisible();
+
+			const opened = page.waitForEvent( 'popup' );
+			await editor
+				.getByRole( 'link', {
+					name: `Open files-first-${ suffix }.png`,
+				} )
+				.click();
+			const tab = await opened;
+			await expect( tab ).toHaveURL( first.source_url );
+			await tab.close();
 			await expect( editor ).toBeVisible();
 
 			await editor

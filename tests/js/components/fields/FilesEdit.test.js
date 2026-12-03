@@ -106,6 +106,18 @@ describe( 'FilesEdit', () => {
 		);
 	} );
 
+	it( 'opens each file in a new tab without saving', () => {
+		const onSave = renderEditor( [ photo, contract ] );
+
+		const open = screen.getByRole( 'link', { name: 'Open contract.pdf' } );
+		expect( open ).toHaveAttribute( 'href', contract.url );
+		expect( open ).toHaveAttribute( 'target', '_blank' );
+		expect( open ).toHaveAttribute( 'rel', 'noreferrer' );
+
+		fireEvent.click( open );
+		expect( onSave ).not.toHaveBeenCalled();
+	} );
+
 	it( 'saves the remaining IDs when a file is removed', () => {
 		const onSave = renderEditor( [ photo, contract ] );
 
