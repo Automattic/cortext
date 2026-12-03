@@ -45,6 +45,13 @@ jest.mock( '../../../src/components/notionImport', () => ( {
 	runImport: ( ...args ) => mockRunImport( ...args ),
 } ) );
 
+const mockUploadExport = jest.fn();
+const mockRemoveExport = jest.fn();
+jest.mock( '../../../src/components/notionExport', () => ( {
+	uploadExport: ( ...args ) => mockUploadExport( ...args ),
+	removeExport: ( ...args ) => mockRemoveExport( ...args ),
+} ) );
+
 jest.mock( '@tanstack/react-router', () => ( {
 	useNavigate: () => jest.fn(),
 } ) );
@@ -66,6 +73,8 @@ describe( 'ImportPane', () => {
 		mockExtractPages.mockReset();
 		mockConnect.mockReset();
 		mockExtractCollections.mockReset();
+		mockUploadExport.mockReset();
+		mockRemoveExport.mockReset();
 		mockExtractCollections.mockResolvedValue( { collections: [] } );
 		mockExtractPages.mockResolvedValue( { pages: PAGES } );
 	} );
@@ -83,6 +92,59 @@ describe( 'ImportPane', () => {
 		expect( await screen.findByText( 'Connected to Acme' ) ).toBeVisible();
 		expect( screen.getByText( 'Imports list' ) ).toBeVisible();
 		expect( mockMounts ).toBe( 1 );
+	} );
+
+	it( 'imports every page at the top of an uploaded export, then deletes it', async () => {
+		mockUploadExport.mockResolvedValue( {
+			id: 'export-1',
+			summary: {
+				format: 'html',
+				roots: [
+					{ id: 'handbook', title: 'Handbook', kind: 'page' },
+					{ id: 'wiki', title: 'Wiki', kind: 'page' },
+				],
+				pages: 5,
+				databases: 0,
+				rows: 0,
+			},
+		} );
+		mockRemoveExport.mockResolvedValue();
+		mockRunImport.mockResolvedValue( { status: 'done' } );
+		const { container } = render( <ImportPane /> );
+
+		fireEvent.click(
+			await screen.findByRole( 'button', { name: 'Import' } )
+		);
+		fireEvent.click(
+			await screen.findByRole( 'button', { name: 'Upload' } )
+		);
+		const zip = new window.File( [ 'zip' ], 'Export.zip' );
+		fireEvent.change( container.querySelector( 'input[type="file"]' ), {
+			target: { files: [ zip ] },
+		} );
+
+		expect(
+			await screen.findByText( 'Ready to bring over' )
+		).toBeVisible();
+		expect(
+			screen.getByText(
+				'This export holds 5 pages, 0 collections and 0 rows.'
+			)
+		).toBeVisible();
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Import everything' } )
+		);
+
+		await waitFor( () =>
+			expect( mockRemoveExport ).toHaveBeenCalledWith( 'export-1' )
+		);
+		expect( mockRunImport.mock.calls.map( ( call ) => call[ 0 ] ) ).toEqual(
+			[
+				{ export_id: 'export-1', page_id: 'handbook' },
+				{ export_id: 'export-1', page_id: 'wiki' },
+			]
+		);
+		expect( mockUploadExport.mock.calls[ 0 ][ 0 ] ).toBe( zip );
 	} );
 
 	it( 'runs the picked imports one after another', async () => {

@@ -64,10 +64,13 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Import\Lock;
 use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
 use Cortext\Notion\Client;
 use Cortext\Notion\Connection;
+use Cortext\Notion\Export\Export;
+use Cortext\Notion\Export\ExportSource;
 use Cortext\Notion\Importer;
 use Cortext\Notion\MediaLibrary;
 use Cortext\Notion\NativeIcons;
@@ -82,6 +85,13 @@ final class NotionController {
 	private const NAMESPACE         = 'cortext/v1';
 	private const TICK_PAGE_SIZE    = 50;
 	private const JOB_OPTION_PREFIX = 'cortext_notion_import_';
+
+	/**
+	 * Where a job reads from, as the recent imports name it: Notion's API,
+	 * or an export file someone uploaded.
+	 */
+	private const SOURCE_API    = 'notion';
+	private const SOURCE_EXPORT = 'notion-export';
 
 	/**
 	 * Seconds after which a tick stops starting new steps and hands back to
@@ -213,6 +223,9 @@ final class NotionController {
 						'items' => array( 'type' => 'string' ),
 					),
 					'page_id'         => array(
+						'type' => 'string',
+					),
+					'export_id'       => array(
 						'type' => 'string',
 					),
 				),
@@ -571,7 +584,8 @@ final class NotionController {
 	 * @param WP_REST_Request $request Incoming request.
 	 */
 	private function start_import( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		$notion = $this->client();
+		$export_id = trim( (string) $request->get_param( 'export_id' ) );
+		$notion    = $this->source( $export_id );
 		if ( is_wp_error( $notion ) ) {
 			return $notion;
 		}
@@ -736,6 +750,8 @@ final class NotionController {
 			$job_id,
 			array(
 				'kind'          => $kind,
+				'source'        => '' === $export_id ? self::SOURCE_API : self::SOURCE_EXPORT,
+				'export_id'     => $export_id,
 				'document_id'   => (int) $document_id,
 				'document_slug' => (string) get_post_field( 'post_name', (int) $document_id ),
 				'sources'       => $sources,
@@ -791,18 +807,19 @@ final class NotionController {
 	 * @param WP_REST_Request $request Incoming request.
 	 */
 	public function tick( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		$notion = $this->client();
-		if ( is_wp_error( $notion ) ) {
-			return $notion;
-		}
-
 		$job_id = (string) $request->get_param( 'job_id' );
-		if ( null === $this->load_job( $job_id ) ) {
+		$job    = $this->load_job( $job_id );
+		if ( null === $job ) {
 			return new WP_Error(
 				'cortext_notion_import_job_not_found',
 				__( 'Import job not found.', 'cortext' ),
 				array( 'status' => 404 )
 			);
+		}
+
+		$notion = $this->source( (string) ( $job['export_id'] ?? '' ) );
+		if ( is_wp_error( $notion ) ) {
+			return $notion;
 		}
 
 		// A retried tick can arrive while the one it replaces is still
@@ -2529,6 +2546,29 @@ final class NotionController {
 	}
 
 	/**
+	 * Where an import reads from: an export the current user uploaded, or
+	 * Notion through their connection.
+	 *
+	 * @param string $export_id Uploaded export, or empty for Notion's API.
+	 * @return Source|WP_Error
+	 */
+	private function source( string $export_id ) {
+		if ( '' === $export_id ) {
+			return $this->client();
+		}
+		$export = Export::load( $export_id );
+		if ( null === $export || 'ready' !== $export->status() ) {
+			return new WP_Error(
+				'cortext_notion_export_not_found',
+				__( 'The uploaded export is gone. Upload it again to import it.', 'cortext' ),
+				array( 'status' => 404 )
+			);
+		}
+		$export->touch();
+		return new ExportSource( $export );
+	}
+
+	/**
 	 * Serialise a job record into the wire shape the client renders.
 	 *
 	 * @param string $job_id Job identifier.
@@ -2719,7 +2759,7 @@ final class NotionController {
 			ReportStore::add(
 				array(
 					'id'          => $job_id,
-					'source'      => 'notion',
+					'source'      => (string) ( $job['source'] ?? self::SOURCE_API ),
 					'kind'        => (string) $job['kind'],
 					'document_id' => (int) $job['document_id'],
 					'status'      => (string) $job['status'],
@@ -2809,43 +2849,16 @@ final class NotionController {
 
 	/**
 	 * Takes the job's tick lock, or returns false while another tick holds
-	 * it. A lock older than `TICK_LOCK_SECONDS` belonged to a tick that
-	 * died, so it's taken over. The lock row is inserted with `INSERT
-	 * IGNORE`, the way WordPress locks core updates, so only one of two
-	 * ticks arriving together gets it.
+	 * it.
 	 *
 	 * @param string $job_id Job identifier.
 	 */
 	private function lock_job( string $job_id ): bool {
-		global $wpdb;
-
-		$name    = self::lock_option( $job_id );
-		$expires = (int) get_option( $name, 0 );
-		if ( $expires > time() ) {
-			return false;
-		}
-		if ( $expires > 0 ) {
-			delete_option( $name );
-		}
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$locked = (bool) $wpdb->query(
-			$wpdb->prepare(
-				"INSERT IGNORE INTO `$wpdb->options` ( `option_name`, `option_value`, `autoload` ) VALUES ( %s, %s, 'off' )",
-				$name,
-				(string) ( time() + self::TICK_LOCK_SECONDS )
-			)
-		);
-		// The row went in behind the options cache; drop what it might
-		// remember so the next request reads the lock from the database.
-		wp_cache_delete( $name, 'options' );
-		wp_cache_delete( 'notoptions', 'options' );
-
-		return $locked;
+		return Lock::take( self::lock_option( $job_id ), self::TICK_LOCK_SECONDS );
 	}
 
 	private function unlock_job( string $job_id ): void {
-		delete_option( self::lock_option( $job_id ) );
+		Lock::release( self::lock_option( $job_id ) );
 	}
 
 	private static function lock_option( string $job_id ): string {

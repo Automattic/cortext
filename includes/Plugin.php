@@ -49,6 +49,7 @@ use Cortext\Rest\FavoritesController;
 use Cortext\Rest\FieldsController;
 use Cortext\Rest\ImportsController;
 use Cortext\Rest\NotionController;
+use Cortext\Rest\NotionExportController;
 use Cortext\Rest\PostLocksController;
 use Cortext\Rest\RecentsController;
 use Cortext\Rest\RowsController;
@@ -118,6 +119,7 @@ final class Plugin {
 		( new TraitsController() )->register();
 		( new WorkspaceHomeController() )->register();
 		( new NotionController() )->register();
+		( new NotionExportController() )->register();
 		( new AdminBar() )->register();
 		( new MentionRenderer() )->register();
 		( new ToDoListRenderer() )->register();

@@ -15,11 +15,12 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
-import { chevronLeft, plugins } from '@wordpress/icons';
+import { chevronLeft, plugins, upload } from '@wordpress/icons';
 
 import './ImportPane.scss';
 import ImportHistory from './ImportHistory';
 import NotionPicker from './NotionPicker';
+import NotionExportUpload from './NotionExportUpload';
 import useImportActivity from './useImportActivity';
 import { notesSummary } from './notionSkippedSummary';
 import { NotionConnectForm, NotionConnection } from './NotionConnect';
@@ -31,6 +32,7 @@ import {
 	getConnection,
 	runImport,
 } from './notionImport';
+import { removeExport } from './notionExport';
 import { DOCUMENT_POST_TYPE, FULL_PAGE_COLLECTION_QUERY } from '../collections';
 import { ACTIVE_PAGES_QUERY } from './page-queries';
 import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
@@ -93,12 +95,13 @@ export default function ImportPane() {
 	const queue = useRef( Promise.resolve() );
 
 	// Queue one server-side import: a page, or the collections picked
-	// together. The client orchestrates the start → tick loop, shows the
-	// job under Imports and marks each item in the tree. An item that's
-	// importing or waiting its turn can't start another one.
+	// together, from Notion or from an uploaded export. The client
+	// orchestrates the start → tick loop, shows the job under Imports and
+	// marks each item in the tree. An item that's importing or waiting its
+	// turn can't start another one.
 	const runJob = useCallback(
 		( ids, source, job, documentOf ) => {
-			if ( ! connectedAt || ! ids.length ) {
+			if ( ( ! connectedAt && ! source.export_id ) || ! ids.length ) {
 				return;
 			}
 
@@ -113,7 +116,11 @@ export default function ImportPane() {
 			updateItems( () => ( { status: 'queued' } ) );
 
 			const key = `${ Date.now() }-${ ids.join( ',' ) }`;
-			track( key, { ...job, source: 'notion', status: 'queued' } );
+			track( key, {
+				...job,
+				source: source.export_id ? 'notion-export' : 'notion',
+				status: 'queued',
+			} );
 
 			// The collections or the page the import starts from are
 			// `crtxt_document`s, so they show in the sidebar tree (the
@@ -210,6 +217,24 @@ export default function ImportPane() {
 				}
 			),
 		[ runJob ]
+	);
+
+	// Everything at the top of an uploaded export imports, page by page,
+	// and the export is deleted once the last one is done.
+	const importExport = useCallback(
+		( { id, summary } ) => {
+			for ( const root of summary.roots ) {
+				if ( root.kind === 'page' ) {
+					importPage( {
+						id: root.id,
+						title: root.title,
+						source: { export_id: id, page_id: root.id },
+					} );
+				}
+			}
+			queue.current = queue.current.then( () => removeExport( id ) );
+		},
+		[ importPage ]
 	);
 
 	// Notes name the collections a relation or rollup points to.
@@ -319,6 +344,9 @@ export default function ImportPane() {
 					}
 				/>
 			) }
+			{ view === 'notion-export' && (
+				<NotionExportUpload onImport={ importExport } />
+			) }
 			{ view === 'notion' && ! showForm && (
 				<ImportBody
 					collectionsList={ collectionsList }
@@ -382,6 +410,18 @@ const SOURCES = [
 			isConnected
 				? __( 'Pick what to import', 'cortext' )
 				: __( 'Connect', 'cortext' ),
+	},
+	{
+		key: 'notion-export',
+		icon: upload,
+		title: () => __( 'Upload a Notion export', 'cortext' ),
+		description: () =>
+			__(
+				'Export from Notion as HTML and drop the file here. No integration needed, and everything in it comes along.',
+				'cortext'
+			),
+		meta: () => __( 'Any size, a page or the whole workspace', 'cortext' ),
+		action: () => __( 'Upload', 'cortext' ),
 	},
 ];
 
