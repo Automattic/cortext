@@ -245,6 +245,7 @@ final class Test_Frontend_Mention_Renderer extends BaseTestCase {
 
 		$this->assertStringContainsString( 'data-crtxt-user="' . $person . '"', $rendered );
 		$this->assertStringContainsString( '>Jane Renamed</span>', $rendered );
+		$this->assertStringContainsString( 'cortext-person-mention--with-avatar', $rendered );
 		$this->assertStringContainsString( '--cortext-mention-avatar: url(', $rendered );
 		$this->assertStringNotContainsString( 'Jane Old', $rendered );
 	}
@@ -256,6 +257,7 @@ final class Test_Frontend_Mention_Renderer extends BaseTestCase {
 		$rendered = $this->renderer->refresh_mentions( $this->person_markup( $person, 'Jane' ) );
 
 		$this->assertStringNotContainsString( '--cortext-mention-avatar', $rendered );
+		$this->assertStringNotContainsString( '--with-avatar', $rendered );
 		$this->assertStringContainsString( '>Jane</span>', $rendered );
 	}
 
@@ -267,6 +269,7 @@ final class Test_Frontend_Mention_Renderer extends BaseTestCase {
 		$rendered = $this->renderer->refresh_mentions( $this->person_markup( $person, 'Jane Old' ) );
 
 		$this->assertStringNotContainsString( '--cortext-mention-avatar', $rendered );
+		$this->assertStringNotContainsString( '--with-avatar', $rendered );
 		$this->assertStringContainsString( '>Jane Renamed</span>', $rendered );
 	}
 
@@ -308,6 +311,7 @@ final class Test_Frontend_Mention_Renderer extends BaseTestCase {
 	}
 
 	public function test_person_mention_with_a_nested_format_keeps_the_markup_balanced(): void {
+		update_option( 'show_avatars', 0 );
 		$person = $this->create_user( 'editor', 'Jane' );
 		$html   = sprintf(
 			'<p><span class="note"><span class="cortext-person-mention" data-crtxt-user="%d"><span style="text-decoration:underline">J</span></span> after</span></p>',
@@ -321,7 +325,7 @@ final class Test_Frontend_Mention_Renderer extends BaseTestCase {
 				'<p><span class="note"><span class="cortext-person-mention" data-crtxt-user="%d">Jane</span> after</span></p>',
 				$person
 			),
-			preg_replace( '# style="[^"]*"#', '', $rendered )
+			$rendered
 		);
 	}
 

@@ -24,12 +24,6 @@ use WP_User;
 
 final class MentionRenderer {
 
-	private Features $features;
-
-	public function __construct( ?Features $features = null ) {
-		$this->features = $features ?? new Features();
-	}
-
 	public function register(): void {
 		add_filter( 'the_content', array( $this, 'refresh_mentions' ), 12 );
 	}
@@ -69,7 +63,7 @@ final class MentionRenderer {
 			return $content;
 		}
 
-		$mode = $this->features->public_person_mentions();
+		$mode = ( new Features() )->public_person_mentions();
 		if ( Features::PERSON_MENTIONS_TEXT === $mode ) {
 			return $content;
 		}
@@ -112,13 +106,16 @@ final class MentionRenderer {
 		}
 
 		$avatar = $with_avatar ? People::avatar_url( $id ) : '';
-		$style  = '' === $avatar
-			? ''
-			: sprintf( ' style="--cortext-mention-avatar: url(\'%s\');"', esc_url( $avatar ) );
+		$class  = Mention::PERSON_CLASS;
+		$style  = '';
+		if ( '' !== $avatar ) {
+			$class .= ' ' . Mention::PERSON_CLASS . '--with-avatar';
+			$style  = sprintf( ' style="--cortext-mention-avatar: url(\'%s\');"', esc_url( $avatar ) );
+		}
 
 		return sprintf(
 			'<span class="%1$s" %2$s="%3$d"%4$s>%5$s</span>',
-			Mention::PERSON_CLASS,
+			$class,
 			Mention::PERSON_ATTRIBUTE,
 			$id,
 			$style,

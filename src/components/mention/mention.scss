@@ -106,3 +106,8 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 		background: $gray-300;
 	}
 }
+
+.cortext-person-mention {
+
+	@include person-mention.avatar;
+}

@@ -69,6 +69,11 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	}
 }
 
+.cortext-person-mention--with-avatar {
+
+	@include person-mention.avatar;
+}
+
 .cortext-mention {
 	display: inline;
 	position: relative;

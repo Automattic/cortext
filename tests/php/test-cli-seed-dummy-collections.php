@@ -58,6 +58,27 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		parent::tear_down();
 	}
 
+	public function test_person_mention_paragraph_mentions_the_user_by_name(): void {
+		$user_id = $this->create_user();
+		wp_update_user(
+			array(
+				'ID'           => $user_id,
+				'display_name' => 'Ada Admin',
+			)
+		);
+
+		$html = $this->invoke_seeder_method( 'person_mention_paragraph', 'Ask %s.', $user_id );
+
+		$this->assertStringContainsString(
+			sprintf( '<span class="cortext-person-mention" data-crtxt-user="%d">Ada Admin</span>', $user_id ),
+			$html
+		);
+		$this->assertStringContainsString(
+			'Ask the team.',
+			$this->invoke_seeder_method( 'person_mention_paragraph', 'Ask %s.', 987654 )
+		);
+	}
+
 	public function test_seed_page_tree_reuses_archived_page(): void {
 		$page_id = wp_insert_post(
 			array(
