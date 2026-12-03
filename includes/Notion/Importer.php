@@ -11,6 +11,8 @@
  *     postmeta so a later import can find what it brought in.
  *   - `create_relations`: once every collection of an import exists,
  *     creates the relation pairs between them.
+ *   - `create_formulas`: creates the formulas, translated when Cortext can
+ *     run them and as their calculated values otherwise.
  *   - `create_rollups`: then creates the rollups that read through those
  *     relations.
  *   - `create_page`: creates a document in the page tree for a standalone
@@ -56,6 +58,7 @@ use Cortext\Editor\DocumentCoverBlock;
 use Cortext\Editor\DocumentIconBlock;
 use Cortext\Editor\DocumentPropertiesBlock;
 use Cortext\Fields\DateValue;
+use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Import\Report;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
@@ -98,9 +101,10 @@ final class Importer {
 
 	/**
 	 * Notion property types created once every collection of an import
-	 * exists, since they read another collection.
+	 * exists, since they read another collection or another property
+	 * created then.
 	 */
-	public const PROPERTIES_PHASE_TYPES = array( 'relation', 'rollup' );
+	public const PROPERTIES_PHASE_TYPES = array( 'relation', 'rollup', 'formula' );
 
 	/**
 	 * Cortext rollup aggregator for each Notion rollup function Cortext
@@ -525,6 +529,138 @@ final class Importer {
 		update_post_meta( $field_id, self::META_FIELD_NOTION_TYPE, (string) ( $prop['type'] ?? '' ) );
 
 		return $field_id;
+	}
+
+	/**
+	 * Creates the formula properties of every collection in an import. A
+	 * formula whose expression Cortext can run comes in as a formula;
+	 * otherwise it comes in as a property of the type it returns, holding
+	 * the values Notion calculated, and the returned notes say so.
+	 *
+	 * A formula can read another one, so it may only compile once that one
+	 * exists: each round creates what it can, and when a round adds
+	 * nothing, the formulas that failed for another reason than a missing
+	 * property become values, which lets the rest try again.
+	 *
+	 * @param array<string,array{collection_id:int,schema:array}> $sources Imported
+	 *        collections and their Notion schemas, keyed by data source id.
+	 * @param array<string,array>                                 $samples Some rows
+	 *        of each data source with formulas, to read the type each formula
+	 *        returns.
+	 * @return array<string,array[]>|WP_Error Notes keyed by data source id,
+	 *         each `{ property, type, reason }`, or the first save error.
+	 */
+	public function create_formulas( array $sources, array $samples ) {
+		$notes = array_fill_keys( array_keys( $sources ), array() );
+
+		foreach ( $sources as $data_source_id => $source ) {
+			$collection_id = (int) $source['collection_id'];
+			$translator    = new FormulaTranslator( $source['schema'] );
+			$existing      = $this->build_field_map( $collection_id );
+			$pending       = array();
+			foreach ( (array) ( $source['schema']['properties'] ?? array() ) as $name => $prop ) {
+				// A formula already in place, from a tick that stopped
+				// partway, isn't created again.
+				if ( is_array( $prop ) && 'formula' === ( $prop['type'] ?? '' ) && ! isset( $existing[ $this->decode_property_id( (string) ( $prop['id'] ?? '' ) ) ] ) ) {
+					$pending[ (string) $name ] = array(
+						'prop'       => $prop,
+						'expression' => $translator->translate( (string) ( $prop['formula']['expression'] ?? '' ) ),
+						'waiting'    => false,
+					);
+				}
+			}
+
+			while ( array() !== $pending ) {
+				foreach ( $pending as $name => $formula ) {
+					if ( null === $formula['expression'] ) {
+						continue;
+					}
+					$field_id = $this->create_through_endpoint(
+						$collection_id,
+						$formula['prop'],
+						array(
+							'title'      => (string) $name,
+							'type'       => 'formula',
+							'expression' => $formula['expression'],
+						)
+					);
+					if ( $field_id instanceof WP_Error ) {
+						$pending[ $name ]['waiting'] = 'cortext_formula_unknown_prop' === $field_id->get_error_code();
+						continue;
+					}
+					unset( $pending[ $name ] );
+					continue 2;
+				}
+
+				// Nothing compiled this round. Formulas still waiting for a
+				// property get another try once the others are values; when
+				// every one left is waiting, none of them will compile.
+				$giving_up = array_filter( $pending, static fn( array $formula ): bool => ! $formula['waiting'] );
+				if ( array() === $giving_up ) {
+					$giving_up = $pending;
+				}
+
+				$static_ids = array();
+				foreach ( $giving_up as $name => $formula ) {
+					$field_id = $this->create_field( (string) $name, $formula['prop'], self::formula_result_type( $formula['prop'], $samples[ $data_source_id ] ?? array() ) );
+					if ( $field_id instanceof WP_Error ) {
+						return $field_id;
+					}
+					$static_ids[]               = $field_id;
+					$notes[ $data_source_id ][] = array(
+						'property' => (string) $name,
+						'type'     => 'formula',
+						'reason'   => 'formula_static',
+					);
+					unset( $pending[ $name ] );
+				}
+				$saved = ( new Documents() )->save(
+					array(
+						'id'     => $collection_id,
+						'fields' => array_merge( Document::collection_field_ids( $collection_id ), $static_ids ),
+					)
+				);
+				if ( $saved instanceof WP_Error ) {
+					return $saved;
+				}
+			}
+		}
+
+		return $notes;
+	}
+
+	/**
+	 * Cortext type for the values a Notion formula returns, read from rows
+	 * since Notion's schema doesn't say. A date becomes a date and time
+	 * when any row has a time. Text when no row has a value to read.
+	 *
+	 * @param array   $prop    Notion formula property.
+	 * @param array[] $samples Rows of its data source.
+	 */
+	private static function formula_result_type( array $prop, array $samples ): string {
+		$type     = '';
+		$has_time = false;
+		foreach ( $samples as $sample ) {
+			foreach ( (array) ( $sample['properties'] ?? array() ) as $row_prop ) {
+				if ( ! is_array( $row_prop ) || ( $row_prop['id'] ?? null ) !== ( $prop['id'] ?? '' ) ) {
+					continue;
+				}
+				$value    = (array) ( $row_prop['formula'] ?? array() );
+				$type     = (string) ( $value['type'] ?? $type );
+				$has_time = $has_time || strlen( (string) ( $value['date']['start'] ?? '' ) ) > 10;
+			}
+		}
+
+		switch ( $type ) {
+			case 'number':
+				return 'number';
+			case 'boolean':
+				return 'checkbox';
+			case 'date':
+				return $has_time ? 'datetime' : 'date';
+			default:
+				return 'text';
+		}
 	}
 
 	/**
@@ -982,10 +1118,11 @@ final class Importer {
 			return $result;
 		}
 
-		$documents = new Documents();
-		$field_map = $this->build_field_map( $collection_id );
-		$rows      = array_filter( $raw_rows, 'is_array' );
-		$existing  = $this->rows_by_page_id(
+		$documents    = new Documents();
+		$field_map    = $this->build_field_map( $collection_id );
+		$has_formulas = in_array( 'formula', array_column( $field_map, 'type' ), true );
+		$rows         = array_filter( $raw_rows, 'is_array' );
+		$existing     = $this->rows_by_page_id(
 			$collection_id,
 			array_map( static fn( array $row ): string => (string) ( $row['id'] ?? '' ), $rows )
 		);
@@ -1033,6 +1170,10 @@ final class Importer {
 							'more'     => $more,
 						);
 					}
+					continue;
+				}
+				if ( 'formula' === $mapping['type'] ) {
+					// Cortext calculates these itself.
 					continue;
 				}
 				$value = $this->cell_value( $prop, $mapping['type'] );
@@ -1137,6 +1278,12 @@ final class Importer {
 						add_post_meta( $row_id, $key, wp_slash( $item ) );
 					}
 				}
+			}
+
+			// Translated formulas aren't in Notion's values; Cortext
+			// calculates them from the row's.
+			if ( $has_formulas && $changed ) {
+				FormulaMaterializer::recompute_row( $collection_id, $row_id );
 			}
 
 			if ( ! $failed ) {
@@ -1641,10 +1788,11 @@ final class Importer {
 				return 'email';
 			case 'phone_number':
 				return 'phone';
-			case 'formula':
 			case 'people':
 				return 'text';
 			default:
+				// Formulas may read properties created after the rest, so
+				// `create_formulas` creates them.
 				return null;
 		}
 	}
@@ -1655,17 +1803,19 @@ final class Importer {
 	 * actual save failure. The caller attaches the returned id to the
 	 * collection schema.
 	 *
-	 * @param string $name Property display name.
-	 * @param array  $prop Notion property schema.
+	 * @param string      $name         Property display name.
+	 * @param array       $prop         Notion property schema.
+	 * @param string|null $cortext_type Cortext type, when it doesn't follow
+	 *                                  from the Notion type.
 	 * @return int|WP_Error Field id, 0 on skip, WP_Error on hard failure.
 	 */
-	private function create_field( string $name, array $prop ) {
+	private function create_field( string $name, array $prop, ?string $cortext_type = null ) {
 		$notion_type = (string) ( $prop['type'] ?? '' );
 		if ( '' === $notion_type || 'title' === $notion_type ) {
 			return 0;
 		}
 
-		$cortext_type = $this->cortext_type_for( $notion_type );
+		$cortext_type = $cortext_type ?? $this->cortext_type_for( $notion_type );
 		if ( null === $cortext_type ) {
 			return 0;
 		}
@@ -1829,6 +1979,15 @@ final class Importer {
 					return null;
 				}
 				$value = $formula[ $inner ];
+				switch ( $cortext_type ) {
+					case 'number':
+						return is_numeric( $value ) ? (float) $value : null;
+					case 'checkbox':
+						return (bool) $value;
+					case 'date':
+					case 'datetime':
+						return $value['start'] ?? null;
+				}
 				if ( is_array( $value ) ) {
 					return wp_json_encode( $value );
 				}

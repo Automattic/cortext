@@ -318,6 +318,15 @@ export function notesSummary( notes, titleOf, nameCollections = false ) {
 						name,
 						rollupLabel( detail )
 					);
+				case 'formula_static':
+					return sprintf(
+						/* translators: %s: formula property name */
+						__(
+							'%s came in as the values Notion calculated: Cortext can’t run its formula yet.',
+							'cortext'
+						),
+						name
+					);
 				default:
 					return sprintf(
 						/* translators: %s: property name */

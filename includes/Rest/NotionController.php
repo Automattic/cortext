@@ -87,6 +87,11 @@ final class NotionController {
 	private const CONTENT_TICK_SECONDS = 8;
 
 	/**
+	 * Rows read to find out what each formula returns.
+	 */
+	private const FORMULA_SAMPLE_SIZE = 25;
+
+	/**
 	 * Notion blocks whose children are separate pages, not part of this
 	 * page's content.
 	 */
@@ -688,7 +693,7 @@ final class NotionController {
 			return $this->tick_pages( $client, $job_id, $job );
 		}
 		if ( 'properties' === $job['phase'] ) {
-			return $this->tick_properties( $job_id, $job );
+			return $this->tick_properties( $client, $job_id, $job );
 		}
 		if ( 'relations' === $job['phase'] ) {
 			return $this->tick_relations( $client, $job_id, $job );
@@ -813,16 +818,43 @@ final class NotionController {
 
 	/**
 	 * Properties phase of a tick: once every collection of the job exists,
-	 * creates the properties that read another collection, relations and
-	 * then rollups, and puts each collection's properties in Notion's
-	 * order. What can't come in goes to the job's `notes`.
+	 * creates the properties that read another collection or another of
+	 * these properties: relations, formulas, then rollups, which can read
+	 * both. Then puts each collection's properties in Notion's order. What
+	 * can't come in goes to the job's `notes`.
 	 *
+	 * Notion's schema doesn't say what a formula returns, and some can only
+	 * come in as their values, so it first reads some rows of each data
+	 * source with formulas, within the time budget.
+	 *
+	 * @param Client $client Notion client.
 	 * @param string $job_id Job identifier.
 	 * @param array  $job    Job state.
 	 */
-	private function tick_properties( string $job_id, array $job ): WP_REST_Response|WP_Error {
+	private function tick_properties( Client $client, string $job_id, array $job ): WP_REST_Response|WP_Error {
 		$state    = $this->load_content_state( $job_id );
 		$importer = new Importer();
+		$deadline = $this->tick_deadline();
+		$worked   = false;
+
+		foreach ( $state['schemas'] as $data_source_id => $schema ) {
+			if ( isset( $state['samples'][ $data_source_id ] ) || ! in_array( 'formula', array_column( (array) ( $schema['properties'] ?? array() ), 'type' ), true ) ) {
+				continue;
+			}
+			if ( $worked && microtime( true ) >= $deadline ) {
+				$this->save_content_state( $job_id, $state );
+				return $this->job_response( $job_id, $job );
+			}
+			$sample = $client->post( '/data_sources/' . rawurlencode( (string) $data_source_id ) . '/query', array( 'page_size' => self::FORMULA_SAMPLE_SIZE ) );
+			$worked = true;
+			if ( is_wp_error( $sample ) && ! $this->is_unreachable( $sample ) ) {
+				$this->save_content_state( $job_id, $state );
+				return $sample;
+			}
+			$state['samples'][ $data_source_id ] = is_wp_error( $sample ) ? array() : (array) ( $sample['results'] ?? array() );
+		}
+		// Kept, so a retry after a failure below doesn't read them again.
+		$this->save_content_state( $job_id, $state );
 
 		$sources = array();
 		foreach ( $job['sources'] as list( $data_source_id, $collection_id ) ) {
@@ -832,12 +864,17 @@ final class NotionController {
 			);
 		}
 
-		// Rollups read through relations, so they come last.
+		// Formulas can read each other, and rollups read through relations
+		// and may read formulas, so they come last.
 		$notes = $importer->create_relations( $sources );
 		if ( is_wp_error( $notes ) ) {
 			return $notes;
 		}
-		$notes = array_merge_recursive( $notes, $importer->create_rollups( $sources ) );
+		$formula_notes = $importer->create_formulas( $sources, $state['samples'] ?? array() );
+		if ( is_wp_error( $formula_notes ) ) {
+			return $formula_notes;
+		}
+		$notes = array_merge_recursive( $notes, $formula_notes, $importer->create_rollups( $sources ) );
 
 		$report = new Report( $job['skipped'] );
 		foreach ( $sources as $data_source_id => $source ) {
@@ -852,6 +889,10 @@ final class NotionController {
 					'collection_id' => $source['collection_id'],
 					'collection'    => (string) get_post_field( 'post_title', $source['collection_id'] ),
 				) + $note;
+				if ( 'formula_static' === $note['reason'] ) {
+					// Its values came in, so nothing was left out.
+					continue;
+				}
 				// Listed with the rest of what the import left out, so the
 				// recent imports keep it once the notes are gone.
 				$report->add( Report::UNSUPPORTED_PROPERTY, $note['type'], $source['collection_id'], 1, $note['property'] );
@@ -865,8 +906,9 @@ final class NotionController {
 		}
 		$job['skipped'] = $report->to_array();
 
-		// The schemas aren't needed any more.
+		// The schemas and rows read aren't needed any more.
 		$state['schemas'] = array();
+		$state['samples'] = array();
 		$this->save_content_state( $job_id, $state );
 		$job['phase'] = 'rows';
 		$this->save_job( $job_id, $job );
@@ -2105,6 +2147,9 @@ final class NotionController {
 	 *            phase does counts for that collection too.
 	 *   - schemas: the Notion schema of each data source, by id, until the
 	 *            properties phase is done with them.
+	 *   - samples: rows of each data source with formulas, by id, read in
+	 *            the properties phase to find out what each formula
+	 *            returns.
 	 *   - links: rows' relation values waiting to be written, as
 	 *            `{ row_id, field_id, page_ids, more, cursor, owner }`, where
 	 *            `more` is the Notion property id while Notion still has
@@ -2232,6 +2277,7 @@ final class NotionController {
 			'page'     => null,
 			'owners'   => array(),
 			'schemas'  => array(),
+			'samples'  => array(),
 			'links'    => array(),
 			'relinked' => array(),
 		);

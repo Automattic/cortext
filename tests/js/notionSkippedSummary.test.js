@@ -155,4 +155,15 @@ describe( 'notesSummary', () => {
 			'Task names wasn’t imported: Cortext can only count titles in a rollup for now.',
 		] );
 	} );
+
+	it( 'says which formulas came in as values', () => {
+		expect(
+			notesSummary(
+				[ { property: 'Overdue', reason: 'formula_static' } ],
+				titleOf
+			)
+		).toEqual( [
+			'Overdue came in as the values Notion calculated: Cortext can’t run its formula yet.',
+		] );
+	} );
 } );
