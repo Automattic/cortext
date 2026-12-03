@@ -2,12 +2,13 @@
 /**
  * Turns a Notion database view into the settings of a Cortext data view.
  *
- * Only what a Cortext view can already show comes across: a table, list or
- * grid, the properties it shows with their order and widths, one grouping,
- * one sort and the filters the filter bar can show and edit. A board comes in
- * as a table grouped by its property, and layouts Cortext doesn't have as a
- * table. A filter comes across whole or not at all, since a filter that only
- * partly matches Notion's would hide rows Notion shows.
+ * Only what a Cortext view can already show comes across: a table, list,
+ * grid or board, the properties it shows with their order and widths, one
+ * grouping, one sort and the filters the filter bar can show and edit. A
+ * board grouped by a property Cortext's board can't sort cards by comes in
+ * as a table grouped by it, and layouts Cortext doesn't have as a table. A
+ * filter comes across whole or not at all, since a filter that only partly
+ * matches Notion's would hide rows Notion shows.
  *
  * @package Cortext
  */
@@ -29,7 +30,7 @@ final class ViewTranslator {
 	 */
 	private const LAYOUTS = array(
 		'table'   => 'table',
-		'board'   => 'table',
+		'board'   => 'board',
 		'list'    => 'list',
 		'gallery' => 'grid',
 	);
@@ -39,6 +40,12 @@ final class ViewTranslator {
 	 * list any properties; a table shows them all.
 	 */
 	private const TITLE_ONLY_TYPES = array( 'board', 'list', 'gallery' );
+
+	/**
+	 * Cortext field types a board can sort cards into columns by, as
+	 * `GROUP_FIELD_TYPES` in `src/components/board/boardColumns.js`.
+	 */
+	private const BOARD_FIELD_TYPES = array( 'select', 'multiselect' );
 
 	/**
 	 * Notion groupings a data view can do, by Notion property type: the
@@ -140,7 +147,8 @@ final class ViewTranslator {
 	 *                         views that don't say which to show.
 	 * @return array{view:array,notes:array[]} The settings, with `groupBy`
 	 *                                         and `mediaField` null when the
-	 *                                         view has none, and what didn't
+	 *                                         view has none and `board` set
+	 *                                         for a board, and what didn't
 	 *                                         come across, as import notes.
 	 */
 	public static function translate( array $view, array $schema, array $fields, array $field_ids ): array {
@@ -149,6 +157,10 @@ final class ViewTranslator {
 		$config = is_array( $view['configuration'] ?? null ) ? $view['configuration'] : array();
 		$layout = self::LAYOUTS[ $type ] ?? 'table';
 		$notes  = array();
+		$board  = 'board' === $layout ? self::board( $config, $schema, $fields ) : null;
+		if ( 'board' === $layout && null === $board ) {
+			$layout = 'table';
+		}
 
 		$note = static function ( string $reason, string $detail = '' ) use ( &$notes, $name, $type ): void {
 			$notes[] = array(
@@ -197,14 +209,18 @@ final class ViewTranslator {
 			'sort'       => null,
 			'filters'    => array(),
 			'groupBy'    => null,
-			'mediaField' => 'grid' === $layout ? self::COVER_FIELD : null,
+			'mediaField' => in_array( $layout, array( 'grid', 'board' ), true ) ? self::COVER_FIELD : null,
 			'styles'     => $styles,
 		);
+		if ( null !== $board ) {
+			$result['board'] = $board;
+		}
 		if ( 'table' !== $layout ) {
 			$result['fieldsByType'] = array( $layout => $visible ?? $all );
 		}
 
-		$group_by = is_array( $config['group_by'] ?? null ) ? $config['group_by'] : null;
+		// A board's grouping is its columns.
+		$group_by = null === $board && is_array( $config['group_by'] ?? null ) ? $config['group_by'] : null;
 		if ( null !== $group_by ) {
 			$field = $resolve( $group_by['property_id'] ?? '' );
 			$ways  = null === $field ? null : ( self::GROUPINGS[ $field['notion_type'] ] ?? null );
@@ -217,12 +233,19 @@ final class ViewTranslator {
 				$note( 'view_group' );
 			}
 		}
-		if ( is_array( $config['sub_group_by'] ?? null ) && null !== $result['groupBy'] ) {
+		if ( null !== $board && 'descending' === ( $config['group_by']['sort']['type'] ?? '' ) ) {
+			// Cortext's columns follow the order of the property's options.
+			$note( 'view_column_order' );
+		}
+		if ( is_array( $config['sub_group_by'] ?? null ) && ( null !== $result['groupBy'] || null !== $board ) ) {
 			$note( 'view_subgroup' );
 		}
 
 		$cover = (string) ( $config['cover']['type'] ?? 'page_cover' );
-		if ( 'grid' === $layout && 'page_cover' !== $cover ) {
+		// Notion's board cards often show no image; a Cortext board's cards
+		// show the cover, with nothing lost where there's none.
+		$board_without_image = 'board' === $layout && 'none' === $cover;
+		if ( in_array( $layout, array( 'grid', 'board' ), true ) && 'page_cover' !== $cover && ! $board_without_image ) {
 			$field = 'property' === $cover ? $resolve( $config['cover']['property_id'] ?? '' ) : null;
 			if ( null !== $field && 'files' === $field['type'] ) {
 				// The card shows the first image of the files property.
@@ -266,6 +289,29 @@ final class ViewTranslator {
 			'view'  => $result,
 			'notes' => $notes,
 		);
+	}
+
+	/**
+	 * The board settings for a Notion board, or null when it groups by a
+	 * property Cortext's board can't sort cards by. A Status grouped by its
+	 * workflow groups gets one column per group.
+	 *
+	 * @param array $config Notion view configuration.
+	 * @param array $schema The data source the view shows.
+	 * @param array $fields Cortext fields by decoded Notion property id.
+	 * @return array{groupField:string,statusColumns?:string}|null
+	 */
+	private static function board( array $config, array $schema, array $fields ): ?array {
+		$group_by = is_array( $config['group_by'] ?? null ) ? $config['group_by'] : array();
+		$field    = self::field( (string) ( $group_by['property_id'] ?? '' ), $schema, $fields );
+		if ( null === $field || ! in_array( $field['type'], self::BOARD_FIELD_TYPES, true ) ) {
+			return null;
+		}
+		$board = array( 'groupField' => $field['id'] );
+		if ( 'status' === $field['notion_type'] ) {
+			$board['statusColumns'] = 'group' === ( $group_by['group_by'] ?? '' ) ? 'groups' : 'options';
+		}
+		return $board;
 	}
 
 	/**

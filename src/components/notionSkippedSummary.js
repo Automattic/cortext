@@ -160,6 +160,15 @@ function viewNoteLine( reason, name, detail ) {
 				),
 				name
 			);
+		case 'view_column_order':
+			return sprintf(
+				/* translators: %s: view name */
+				__(
+					'%s came in with its columns in the order of the property’s options.',
+					'cortext'
+				),
+				name
+			);
 		case 'view_subgroup':
 			return sprintf(
 				/* translators: %s: view name */

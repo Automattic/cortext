@@ -2748,7 +2748,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		);
 		$page = self::row_page_id( 1, 1 );
 
-		$this->schema['Office']         = array(
+		$this->schema['Office']          = array(
 			'id'        => 'offc',
 			'type'      => 'rich_text',
 			'rich_text' => array(),
@@ -2787,10 +2787,10 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			'type'         => 'multi_select',
 			'multi_select' => array( array( 'name' => 'Madrid' ), array( 'name' => 'Porto' ) ),
 		);
-		$done    = $this->import_all();
-		$offices = $this->field_for( $done['document_id'], 'offs' );
-		$coords  = PlaceValue::coords_key( $offices );
-		$row_id  = $this->row_id( $page );
+		$done                             = $this->import_all();
+		$offices                          = $this->field_for( $done['document_id'], 'offs' );
+		$coords                           = PlaceValue::coords_key( $offices );
+		$row_id                           = $this->row_id( $page );
 		update_post_meta( $offices, 'type', PlaceValue::TYPE );
 		delete_post_meta( $row_id, "field-{$offices}" );
 		update_post_meta( $row_id, "field-{$offices}", 'Madrid, Porto' );
@@ -3105,7 +3105,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( array(), $done['notes'] );
 
 		$this->import_all();
-		$this->assertSame( 'field-' . $this->field_named( $tasks, 'Priority' ), self::stored_view( $tasks )['groupBy']['field'] );
+		$this->assertSame( 'field-' . $this->field_named( $tasks, 'Priority' ), self::stored_view( $tasks )['layoutByType']['board']['groupField'] );
 	}
 
 	public function test_a_rate_limited_view_request_is_tried_again(): void {
@@ -3123,7 +3123,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->tick_until_done( $started['job_id'] );
 		$view = self::stored_view( $started['document_id'] );
-		$this->assertSame( 'field-' . $this->field_named( $started['document_id'], 'Priority' ), $view['groupBy']['field'] );
+		$this->assertSame( 'field-' . $this->field_named( $started['document_id'], 'Priority' ), $view['layoutByType']['board']['groupField'] );
 	}
 
 	public function test_a_reimport_follows_the_notion_view_until_it_changes_in_cortext(): void {
@@ -3133,7 +3133,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->views       = array( self::board_view() );
 		$tasks             = $this->import_all()['document_id'];
 		$hours             = 'field-' . $this->field_named( $tasks, 'Hours' );
-		$this->assertSame( 'field-' . $this->field_named( $tasks, 'Priority' ), self::stored_view( $tasks )['groupBy']['field'] );
+		$this->assertSame( 'field-' . $this->field_named( $tasks, 'Priority' ), self::stored_view( $tasks )['layoutByType']['board']['groupField'] );
 
 		// A setting the import doesn't bring in doesn't count as a change.
 		self::store_view( $tasks, array( 'perPage' => 50 ) + self::stored_view( $tasks ) );
@@ -3162,6 +3162,27 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->views[0]['type'] = 'table';
 		$this->import_all();
 		$this->assertSame( $view, self::stored_view( $tasks ), 'A view changed in Cortext stays as it is.' );
+	}
+
+	public function test_a_board_comes_in_as_a_board_and_keeps_a_grouping_changed_in_cortext(): void {
+		$this->install_database_slashing();
+		$this->query_pages = 1;
+		$this->schema      = self::task_properties();
+		$this->views       = array( self::board_view() );
+		$tasks             = $this->import_all()['document_id'];
+		$priority          = 'field-' . $this->field_named( $tasks, 'Priority' );
+
+		$view = self::stored_view( $tasks );
+		$this->assertSame( 'board', $view['type'] );
+		$this->assertArrayNotHasKey( 'groupBy', $view );
+		$this->assertSame( $priority, $view['layout']['groupField'] );
+		$this->assertSame( $view['layout'], $view['layoutByType']['board'] );
+
+		$view['layout']['groupField']                = 'field-0';
+		$view['layoutByType']['board']['groupField'] = 'field-0';
+		self::store_view( $tasks, $view );
+		$this->import_all();
+		$this->assertSame( 'field-0', self::stored_view( $tasks )['layoutByType']['board']['groupField'], 'A board regrouped in Cortext stays as it is.' );
 	}
 
 	public function test_a_reimport_leaves_the_view_of_a_collection_imported_before_views_came_in(): void {
@@ -3201,7 +3222,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$done  = $this->import_all();
 		$tasks = $done['document_id'];
 
-		$this->assertSame( 'field-' . $this->field_named( $tasks, 'Priority' ), self::stored_view( $tasks )['groupBy']['field'] );
+		$this->assertSame( 'field-' . $this->field_named( $tasks, 'Priority' ), self::stored_view( $tasks )['layoutByType']['board']['groupField'] );
 		$this->assertSame(
 			array(
 				array( 'Overview', 'view_not_imported' ),
@@ -3224,7 +3245,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	}
 
 	/**
-	 * A board of Tasks grouped by Priority.
+	 * A board of Tasks grouped by Priority, which comes in as a board.
 	 */
 	private static function board_view(): array {
 		return array(

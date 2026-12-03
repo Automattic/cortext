@@ -1083,6 +1083,10 @@ final class Importer {
 		if ( array() !== $settings['styles'] ) {
 			$layout['styles'] = $settings['styles'];
 		}
+		if ( isset( $settings['board'] ) ) {
+			unset( $layout['groupField'], $layout['statusColumns'] );
+			$layout = array_merge( $layout, $settings['board'] );
+		}
 		$buckets[ $type ]     = $layout;
 		$view['layoutByType'] = $buckets;
 		$view['layout']       = $layout;
@@ -1119,6 +1123,9 @@ final class Importer {
 	private static function view_hash( array $view ): string {
 		$settings           = array_intersect_key( $view, array_flip( self::IMPORTED_VIEW_KEYS ) );
 		$settings['styles'] = $view['layout']['styles'] ?? array();
+		if ( 'board' === ( $view['type'] ?? '' ) ) {
+			$settings['board'] = array_intersect_key( (array) ( $view['layoutByType']['board'] ?? array() ), array_flip( array( 'groupField', 'statusColumns' ) ) );
+		}
 		return md5( (string) wp_json_encode( self::sorted_keys( $settings ) ) );
 	}
 
