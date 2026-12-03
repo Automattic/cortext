@@ -459,15 +459,107 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		$this->assertStringContainsString( "'" . str_repeat( 'é', 100 ) . "'", OptionOrder::rank_sql( 'v', $field_id, 100 ) );
 	}
 
-	public function test_plain_select_sort_stays_alphabetical(): void {
+	public function test_plain_select_sort_follows_option_order(): void {
 		global $wpdb;
 		$collection_id = $this->create_collection_with_slug( 'Plain order', 'rows-plain-order' );
 		$field_id      = $this->create_select_with_options( $collection_id );
 
-		$orderby = $this->sort_desc_orderby( $collection_id, $field_id );
+		$this->assertStringEndsWith(
+			"CASE WHEN cortext_sort_meta.meta_value = 'zeta' THEN 0 WHEN cortext_sort_meta.meta_value = 'alpha' THEN 1 ELSE 2 END DESC, cortext_sort_meta.meta_value DESC, {$wpdb->posts}.ID ASC",
+			$this->sort_desc_orderby( $collection_id, $field_id )
+		);
+	}
 
-		$this->assertStringNotContainsString( 'THEN 0 WHEN', $orderby );
-		$this->assertStringEndsWith( "cortext_sort_meta.meta_value DESC, {$wpdb->posts}.ID ASC", $orderby );
+	public function test_select_without_options_sorts_by_stored_value(): void {
+		global $wpdb;
+		$collection_id = $this->create_collection_with_slug( 'No options', 'rows-no-options' );
+		$field_id      = $this->create_collection_field( $collection_id, 'Phase', 'select' );
+
+		$this->assertSame( null, OptionOrder::rank_sql( 'v', $field_id ) );
+		$this->assertStringEndsWith(
+			"END ASC, cortext_sort_meta.meta_value DESC, {$wpdb->posts}.ID ASC",
+			$this->sort_desc_orderby( $collection_id, $field_id )
+		);
+	}
+
+	public function test_group_orders_by_option_order_before_the_sort(): void {
+		global $wpdb;
+		$collection_id = $this->create_collection_with_slug( 'Grouped', 'rows-grouped' );
+		$select_id     = $this->create_select_with_options( $collection_id );
+		$date_id       = $this->create_collection_field( $collection_id, 'Due', 'date' );
+		$query         = new RowsFilterQuery();
+		$schema        = $query->field_schema_for( $collection_id );
+
+		$clauses = $query->apply_sort_clauses(
+			array(
+				'join'    => '',
+				'orderby' => '',
+			),
+			array(
+				'field'     => "field-{$date_id}",
+				'direction' => 'asc',
+			),
+			$schema
+		);
+		$clauses = $query->apply_group_clauses(
+			$clauses,
+			array(
+				'field'     => "field-{$select_id}",
+				'direction' => 'asc',
+			),
+			$schema
+		);
+
+		$this->assertStringContainsString( 'AS cortext_sort_meta', $clauses['join'] );
+		$this->assertStringContainsString( 'AS cortext_group_meta', $clauses['join'] );
+		$this->assertStringStartsWith(
+			"CASE WHEN cortext_group_meta.meta_id IS NULL OR cortext_group_meta.meta_value = '' THEN 1 ELSE 0 END ASC, CASE WHEN cortext_group_meta.meta_value = 'zeta' THEN 0 WHEN cortext_group_meta.meta_value = 'alpha' THEN 1 ELSE 2 END ASC, cortext_group_meta.meta_value ASC, ",
+			$clauses['orderby']
+		);
+		$this->assertStringEndsWith(
+			"cortext_sort_meta.meta_value ASC, {$wpdb->posts}.ID ASC",
+			$clauses['orderby']
+		);
+	}
+
+	public function test_group_keeps_manual_order_as_the_tie_break(): void {
+		$query = new RowsFilterQuery();
+
+		$clauses = $query->apply_group_clauses(
+			array(
+				'join'    => '',
+				'orderby' => 'cortext_order.term_order ASC, wp_posts.ID ASC',
+			),
+			array(
+				'field'     => 'title',
+				'direction' => 'desc',
+			),
+			array()
+		);
+
+		$this->assertSame( 'wp_posts.post_title DESC, cortext_order.term_order ASC, wp_posts.ID ASC', $clauses['orderby'] );
+	}
+
+	public function test_group_without_other_order_ties_on_id(): void {
+		$query = new RowsFilterQuery();
+
+		$clauses = $query->apply_group_clauses(
+			array(
+				'join'    => '',
+				'orderby' => '',
+			),
+			array( 'field' => 'created_at' ),
+			array()
+		);
+
+		$this->assertSame( 'wp_posts.post_date ASC, wp_posts.ID ASC', $clauses['orderby'] );
+	}
+
+	public function test_group_is_a_no_op_without_a_field(): void {
+		$query   = new RowsFilterQuery();
+		$clauses = array( 'orderby' => 'wp_posts.ID ASC' );
+
+		$this->assertSame( $clauses, $query->apply_group_clauses( $clauses, null, array() ) );
 	}
 
 	private function create_select_with_options( int $collection_id ): int {

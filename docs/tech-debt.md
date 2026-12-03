@@ -456,7 +456,7 @@ Cross-document views such as Trash can stay behind `/cortext/v1/documents/*` end
 
 **Sorting support is split between REST and client mode.**
 
-**What.** Server sort supports scalar collection fields: title, timestamps, text-like fields, number, date/datetime, select, checkbox, email, and URL. With no explicit sort, REST uses oldest-first ordering so new rows land at the bottom of the table.
+**What.** Server sort supports scalar collection fields: title, timestamps, text-like fields, number, date/datetime, select (in option order), checkbox, email, and URL. A grouped view also sends its grouped field, which REST orders by before the sort. With no explicit sort, REST uses oldest-first ordering so new rows land at the bottom of the table.
 
 The debt is the split brain. The client has an allow-list for server-safe sorts, and `FieldTypeRegistry` / `RowsFilterQuery` own the PHP version of the same story (see [td-dataviews-query-capability-contract](#td-dataviews-query-capability-contract)). Unsupported display-value sorts fall back to client mode: fetch all pages, then let DataViews sort locally. That keeps the result honest, but it is not where sorting should live long-term.
 
@@ -489,26 +489,6 @@ Relations and list-style rollups now keep sorting disabled. Scalar rollups can s
 **Where.** `validate_sort_field` and `build_query_args` in `includes/Rest/RowsController.php`; `enableSorting: false` for display-value fields in `mapField` (`src/hooks/fieldMapping.js`).
 
 **Solution.** Pick one model for display-value sorting: JOIN-and-sort in `build_query_args`, denormalize sortable display values into row meta, or keep fetching all rows and sort in memory. The answer should cover Relations, Rollups, and Files at the same time.
-
-<a id="td-select-server-sort-stored"></a>
-
-**Select server sort uses stored values, not option order.**
-
-**What.** Server-side row sorting treats select fields as scalar stored values. That keeps `GET /cortext/v1/rows` sortable without joining or decoding option metadata, but it differs from curated option ordering.
-
-**Where.** `RowsFilterQuery::apply_sort_clauses()` in `includes/Rest/RowsFilterQuery.php`.
-
-**Solution.** If users expect select order to follow the field's configured options, compile select sorts into an option-order `CASE` expression generated from the field schema. Until then, document stored-value sorting as the v1 behavior.
-
-<a id="td-group-by-server-order"></a>
-
-**Grouped views aren't sorted by group on the server.**
-
-**What.** DataViews draws a group each time it meets a new value, in the order the rows arrive. On the client it sorts rows by the grouped field first, but `GET /cortext/v1/rows` only applies `view.sort`, so a grouped view in server mode shows its groups in the order their first row comes up (a board of tasks sorted by due date starts with whichever status has the earliest task), not in the field's option order, and a group can start on one page and continue on the next. Views imported from Notion boards are grouped, so most of them hit this.
-
-**Where.** `buildServerQueryArgs` in `src/hooks/useCollectionRows.js`, which sends `view.sort` but not `view.groupBy`, and `RowsFilterQuery::apply_sort_clauses()` in `includes/Rest/RowsFilterQuery.php`.
-
-**Solution.** Send the grouped field and direction to the rows endpoint and sort by it before `view.sort`, in option order for selects (the same `CASE` as [td-select-server-sort-stored](#td-select-server-sort-stored)).
 
 ### Public document rendering
 
@@ -769,7 +749,7 @@ WorDBless still cannot run the SQL that Cortext assembles outside `WP_Query`'s n
 
 **Formula values materialize synchronously.**
 
-**What.** Formula output is stored in the same `field-<id>` row meta as normal fields. That keeps rows, exports, filters, sorts, and the field-value index reading one canonical value, but it means Cortext has to keep that stored value fresh. In v0, it does that synchronously: all formulas on a row after row writes, visible rows after list reads, and every row in the collection after a formula is created or edited. Volatile formulas such as `now()` get one extra refresh only when a request sorts or filters by that volatile formula, because SQL and the sidecar index read the materialized meta.
+**What.** Formula output is stored in the same `field-<id>` row meta as normal fields. That keeps rows, exports, filters, sorts, and the field-value index reading one canonical value, but it means Cortext has to keep that stored value fresh. In v0, it does that synchronously: all formulas on a row after row writes, visible rows after list reads, and every row in the collection after a formula is created or edited. Volatile formulas such as `now()` get one extra refresh only when a request sorts, groups or filters by that volatile formula, because SQL and the sidecar index read the materialized meta.
 
 This is fine while collections are small and formulas are few. It becomes the wrong shape for large tables with several dependent formulas, or for sorting thousands of rows by something like `dateBetween(now(), field("Created"), "days")`. The code stores dependency ids already, but it does not yet use them as a dirty graph or background job plan.
 

@@ -39,18 +39,20 @@ export function isPublicSortSupported( sort, fields = [] ) {
 	return SORTABLE_FIELD_TYPES.has( field?.type );
 }
 
-function sortForServer( sort, fields = [] ) {
+// Shapes a saved sort or groupBy for the rows endpoint, or null when the
+// server can't order by that field.
+function orderForServer( order, fields = [] ) {
 	if (
-		! sort?.field ||
-		sort.field === MANUAL_SORT_ID ||
-		! isPublicSortSupported( sort, fields )
+		! order?.field ||
+		order.field === MANUAL_SORT_ID ||
+		! isPublicSortSupported( order, fields )
 	) {
 		return null;
 	}
 
 	return {
-		field: sort.field,
-		direction: sort.direction === 'desc' ? 'desc' : 'asc',
+		field: order.field,
+		direction: order.direction === 'desc' ? 'desc' : 'asc',
 	};
 }
 
@@ -62,10 +64,18 @@ export function buildQueryArgs( collectionId, view, fields = [], page = 1 ) {
 		per_page: PUBLIC_PER_PAGE,
 	};
 
-	const sort = sortForServer( view?.sort, fields );
+	const sort = orderForServer( view?.sort, fields );
 	if ( sort ) {
 		args[ 'sort[field]' ] = sort.field;
 		args[ 'sort[direction]' ] = sort.direction;
+	}
+
+	// Public fields don't sort in the browser, so the rows have to come
+	// grouped from the server for each group to show up in one run.
+	const group = orderForServer( view?.groupBy, fields );
+	if ( group ) {
+		args[ 'group[field]' ] = group.field;
+		args[ 'group[direction]' ] = group.direction;
 	}
 
 	return args;

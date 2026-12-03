@@ -15,7 +15,12 @@ function hasQueryConstraints( view = {} ) {
 }
 
 export function nextViewAfterRowCreated( view = {}, paginationInfo = {} ) {
-	if ( view?.sort?.field || hasQueryConstraints( view ) ) {
+	// A sorted or grouped view places the new row by its values, not at the end.
+	if (
+		view?.sort?.field ||
+		view?.groupBy?.field ||
+		hasQueryConstraints( view )
+	) {
 		return view;
 	}
 

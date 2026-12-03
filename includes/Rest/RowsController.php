@@ -149,6 +149,18 @@ final class RowsController {
 								),
 							),
 						),
+						// Grouped views order rows by the grouped field before the sort.
+						'group'        => array(
+							'type'       => 'object',
+							'default'    => null,
+							'properties' => array(
+								'field'     => array( 'type' => 'string' ),
+								'direction' => array(
+									'type' => 'string',
+									'enum' => array( 'asc', 'desc' ),
+								),
+							),
+						),
 						'filters'      => array(
 							'type'    => 'array',
 							'default' => array(),
@@ -328,6 +340,15 @@ final class RowsController {
 			return $sort_validation;
 		}
 
+		$group_validation = $row_query->validate_sort(
+			$request->get_param( 'group' ),
+			$field_schema,
+			$collection_id
+		);
+		if ( is_wp_error( $group_validation ) ) {
+			return $group_validation;
+		}
+
 		$filter_sql = $row_query->compile_filters(
 			$request->get_param( 'filters' ),
 			$field_schema,
@@ -359,7 +380,8 @@ final class RowsController {
 				array_key_exists( 'include', $query_params ),
 				(int) $request->get_param( 'page' ),
 				(int) $request->get_param( 'per_page' ),
-				$row_statuses
+				$row_statuses,
+				$request->get_param( 'group' )
 			);
 
 			if ( null !== $ids_result ) {
@@ -423,7 +445,8 @@ final class RowsController {
 			array_key_exists( 'include', $query_params ),
 			(int) $request->get_param( 'page' ),
 			(int) $request->get_param( 'per_page' ),
-			$row_statuses
+			$row_statuses,
+			$request->get_param( 'group' )
 		);
 
 		if ( null !== $sidecar_result ) {
@@ -655,7 +678,8 @@ final class RowsController {
 			$filter_sql['join'],
 			$request->get_param( 'sort' ),
 			$search,
-			TraitTaxonomy::term_taxonomy_id_for_trait( $collection_id )
+			TraitTaxonomy::term_taxonomy_id_for_trait( $collection_id ),
+			$request->get_param( 'group' )
 		);
 
 		return $scope->run( $query_args );
@@ -2218,9 +2242,11 @@ final class RowsController {
 			return false;
 		}
 
-		$sort = $request->get_param( 'sort' );
-		if ( is_array( $sort ) && $this->field_key_is_volatile_formula( (string) ( $sort['field'] ?? '' ) ) ) {
-			return true;
+		foreach ( array( 'sort', 'group' ) as $param ) {
+			$order = $request->get_param( $param );
+			if ( is_array( $order ) && $this->field_key_is_volatile_formula( (string) ( $order['field'] ?? '' ) ) ) {
+				return true;
+			}
 		}
 
 		return $this->filters_include_volatile_formula( $request->get_param( 'filters' ) );

@@ -12,7 +12,6 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Fields\FieldTypeRegistry;
-use Cortext\Fields\OptionGroups;
 use Cortext\Fields\OptionOrder;
 use Cortext\FieldValues\DateTimeValue;
 use WP_Error;
@@ -191,43 +190,120 @@ final class RowsFilterQuery {
 			return $clauses;
 		}
 
-		global $wpdb;
-
 		$field_key = (string) $sort['field'];
-		$direction = ( $sort['direction'] ?? 'asc' ) === 'desc' ? 'DESC' : 'ASC';
-		if ( RowsSystemFields::is_person_field( $field_key ) ) {
-			$clauses['orderby'] = RowsSystemFields::person_orderby( $field_key, $direction, $wpdb->posts );
+		// WP_Query orders by these post columns itself (see build_query_args).
+		if ( isset( RowsSystemFields::ORDER_COLUMNS[ $field_key ] ) ) {
 			return $clauses;
 		}
-		if ( ! str_starts_with( $field_key, 'field-' ) || empty( $field_schema[ $field_key ] ) ) {
+
+		$order = $this->field_order_sql( $field_key, $this->direction( $sort ), $field_schema, 'cortext_sort_meta' );
+		if ( null === $order ) {
 			return $clauses;
+		}
+
+		global $wpdb;
+
+		$clauses['join']    = (string) ( $clauses['join'] ?? '' ) . $order['join'];
+		$clauses['orderby'] = "{$order['orderby']}, {$wpdb->posts}.ID ASC";
+		return $clauses;
+	}
+
+	/**
+	 * Puts the grouped field ahead of every other ORDER BY term, so each group
+	 * comes out in one run and pages continue it instead of starting over.
+	 * Runs after the sort, manual and search steps, which it keeps as tie-breaks.
+	 *
+	 * @param array $clauses      WP_Query SQL clauses.
+	 * @param mixed $group        Group request value, shaped like a sort.
+	 * @param array $field_schema Field schema from field_schema_for().
+	 * @return array
+	 */
+	public function apply_group_clauses( array $clauses, mixed $group, array $field_schema ): array {
+		if ( ! is_array( $group ) || empty( $group['field'] ) ) {
+			return $clauses;
+		}
+
+		$order = $this->field_order_sql( (string) $group['field'], $this->direction( $group ), $field_schema, 'cortext_group_meta' );
+		if ( null === $order ) {
+			return $clauses;
+		}
+
+		global $wpdb;
+
+		$rest               = trim( (string) ( $clauses['orderby'] ?? '' ) );
+		$clauses['join']    = (string) ( $clauses['join'] ?? '' ) . $order['join'];
+		$clauses['orderby'] = $order['orderby'] . ', ' . ( '' === $rest ? "{$wpdb->posts}.ID ASC" : $rest );
+		return $clauses;
+	}
+
+	/**
+	 * ORDER BY terms for one field, without a tie-break. Empty values go last
+	 * in both directions, and selects follow their option order.
+	 *
+	 * @param string $field_key    Field key.
+	 * @param string $direction    `ASC` or `DESC`.
+	 * @param array  $field_schema Field schema from field_schema_for().
+	 * @param string $alias        Alias for the joined postmeta row.
+	 * @return array{join:string,orderby:string}|null Null for fields this can't order by.
+	 */
+	private function field_order_sql( string $field_key, string $direction, array $field_schema, string $alias ): ?array {
+		global $wpdb;
+
+		$column = RowsSystemFields::ORDER_COLUMNS[ $field_key ] ?? null;
+		if ( null !== $column ) {
+			return array(
+				'join'    => '',
+				'orderby' => "{$wpdb->posts}.{$column} {$direction}",
+			);
+		}
+		if ( RowsSystemFields::is_person_field( $field_key ) ) {
+			return array(
+				'join'    => '',
+				'orderby' => RowsSystemFields::person_orderby( $field_key, $direction, $wpdb->posts ),
+			);
+		}
+		if ( ! str_starts_with( $field_key, 'field-' ) || empty( $field_schema[ $field_key ] ) ) {
+			return null;
 		}
 
 		$field = $field_schema[ $field_key ];
-		$alias = 'cortext_sort_meta';
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$clauses['join'] .= $wpdb->prepare(
+		$join = $wpdb->prepare(
 			" LEFT JOIN {$wpdb->postmeta} AS {$alias} ON ({$alias}.post_id = {$wpdb->posts}.ID AND {$alias}.meta_key = %s)",
 			$field_key
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		if ( 'checkbox' === $field['type'] ) {
-			$clauses['orderby'] = "CASE WHEN {$alias}.meta_value = '1' THEN 1 ELSE 0 END {$direction}, {$wpdb->posts}.ID ASC";
-			return $clauses;
+			return array(
+				'join'    => $join,
+				'orderby' => "CASE WHEN {$alias}.meta_value = '1' THEN 1 ELSE 0 END {$direction}",
+			);
 		}
 
 		$empty_order = "CASE WHEN {$alias}.meta_id IS NULL OR {$alias}.meta_value = '' THEN 1 ELSE 0 END ASC";
 		$value_expr  = 'number' === $field['type']
 			? "CAST({$alias}.meta_value AS DECIMAL(20,6))"
 			: "{$alias}.meta_value";
-		if ( 'select' === $field['type'] && OptionGroups::is_status( (int) $field['id'] ) ) {
-			$value_expr = OptionOrder::rank_sql( "{$alias}.meta_value", (int) $field['id'] ) . " {$direction}, {$value_expr}";
+		$rank        = 'select' === $field['type'] ? OptionOrder::rank_sql( "{$alias}.meta_value", (int) $field['id'] ) : null;
+		if ( null !== $rank ) {
+			$value_expr = "{$rank} {$direction}, {$value_expr}";
 		}
 
-		$clauses['orderby'] = "{$empty_order}, {$value_expr} {$direction}, {$wpdb->posts}.ID ASC";
-		return $clauses;
+		return array(
+			'join'    => $join,
+			'orderby' => "{$empty_order}, {$value_expr} {$direction}",
+		);
+	}
+
+	/**
+	 * SQL direction of a sort or group request.
+	 *
+	 * @param array $order Sort or group request value.
+	 */
+	private function direction( array $order ): string {
+		return ( $order['direction'] ?? 'asc' ) === 'desc' ? 'DESC' : 'ASC';
 	}
 
 	/**

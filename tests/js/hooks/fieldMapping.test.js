@@ -144,7 +144,7 @@ describe( 'mapField', () => {
 		expect( plain.cortextOptionGroups ).toEqual( [] );
 	} );
 
-	it( 'sorts a Status by option order and a plain select by DataViews default', () => {
+	it( 'sorts a Status and a plain select by option order', () => {
 		const options =
 			'[{"value":"b","label":"B","group":"todo"},{"value":"a","label":"A","group":"done"}]';
 		const status = mapField(
@@ -155,7 +155,16 @@ describe( 'mapField', () => {
 		expect( status.sort( 'b', 'a', 'asc' ) ).toBeLessThan( 0 );
 		expect( status.sort( 'b', 'a', 'desc' ) ).toBeGreaterThan( 0 );
 		expect( status.sort( '', 'a', 'asc' ) ).toBeGreaterThan( 0 );
-		expect( plain.sort ).toBeUndefined();
+		expect( plain.sort( 'b', 'a', 'asc' ) ).toBeLessThan( 0 );
+		expect( plain.sort( 'b', 'a', 'desc' ) ).toBeGreaterThan( 0 );
+		expect( plain.sort( 'a', '', 'desc' ) ).toBeLessThan( 0 );
+		// Values outside the options fall back to the stored value.
+		expect( plain.sort( 'b', 'zz', 'asc' ) ).toBeLessThan( 0 );
+		expect( plain.sort( 'yy', 'zz', 'asc' ) ).toBeLessThan( 0 );
+		expect( plain.sort( 'yy', 'zz', 'desc' ) ).toBeGreaterThan( 0 );
+
+		const noOptions = mapField( baseField( { type: 'select' } ) );
+		expect( noOptions.sort( 'beta', 'alpha', 'asc' ) ).toBeGreaterThan( 0 );
 	} );
 
 	it( 'carries server query capabilities from the REST field record', () => {

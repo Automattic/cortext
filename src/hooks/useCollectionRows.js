@@ -59,6 +59,15 @@ function isServerSupportedSort( sort, fieldInfo ) {
 	return info?.sortable === true;
 }
 
+// A grouped view needs its rows ordered by the grouped field first, or
+// DataViews opens a group each time a new value shows up in the page.
+function isServerSupportedGroup( groupBy, fieldInfo ) {
+	if ( ! groupBy?.field ) {
+		return true;
+	}
+	return fieldInfo.get( groupBy.field )?.sortable === true;
+}
+
 function viewForServer( view ) {
 	if ( view?.sort?.field !== MANUAL_SORT_ID ) {
 		return view;
@@ -280,9 +289,13 @@ function buildClientQueryArgs( collectionId ) {
 
 export function buildQueryArgs( collectionId, view, fields = [] ) {
 	const fieldInfo = fieldInfoMap( fields );
-	const serverView = isServerSupportedSort( view?.sort, fieldInfo )
-		? view
-		: { ...( view ?? {} ), sort: null };
+	const serverView = { ...( view ?? {} ) };
+	if ( ! isServerSupportedSort( view?.sort, fieldInfo ) ) {
+		serverView.sort = null;
+	}
+	if ( ! isServerSupportedGroup( view?.groupBy, fieldInfo ) ) {
+		serverView.groupBy = null;
+	}
 	return buildServerQueryArgs(
 		collectionId,
 		viewForServer( serverView ),
@@ -345,6 +358,12 @@ function buildServerQueryArgs( collectionId, view, filters = [], fields = [] ) {
 		args[ 'sort[field]' ] = view.sort.field;
 		args[ 'sort[direction]' ] =
 			view.sort.direction === 'desc' ? 'desc' : 'asc';
+	}
+
+	if ( view?.groupBy?.field ) {
+		args[ 'group[field]' ] = view.groupBy.field;
+		args[ 'group[direction]' ] =
+			view.groupBy.direction === 'desc' ? 'desc' : 'asc';
 	}
 
 	filters.forEach( ( filter, i ) => {
@@ -446,6 +465,7 @@ export function buildQueryPlan(
 	const canUseServer =
 		! options.forceClient &&
 		isServerSupportedSort( view?.sort, fieldInfo ) &&
+		isServerSupportedGroup( view?.groupBy, fieldInfo ) &&
 		! filterResult.hasUnsupported;
 
 	if ( ! canUseServer ) {

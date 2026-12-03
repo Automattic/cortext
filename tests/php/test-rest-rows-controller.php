@@ -673,6 +673,21 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 400, $response->get_status() );
 	}
 
+	public function test_rejects_group_by_a_field_the_server_cannot_order(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$fixture = $this->create_collection_fixture( 'group-multiselect', 'multiselect' );
+
+		$response = $this->query_rows(
+			array(
+				'trait' => $fixture['collection_id'],
+				'group' => array( 'field' => 'field-' . $fixture['field_id'] ),
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_invalid_sort_field', $response->get_data()['code'] );
+	}
+
 	public function test_ids_shape_allows_larger_pages_than_full_rows(): void {
 		wp_set_current_user( $this->create_user( 'author' ) );
 		$fixture = $this->create_collection_fixture( 'ids-large-page' );
@@ -1276,6 +1291,10 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 			)
 		);
 		$this->assertTrue( $method->invoke( $controller, $fixture['collection_id'], $sort_request ) );
+
+		$group_request = new WP_REST_Request( 'GET', '/cortext/v1/rows' );
+		$group_request->set_param( 'group', array( 'field' => "field-{$formula_id}" ) );
+		$this->assertTrue( $method->invoke( $controller, $fixture['collection_id'], $group_request ) );
 	}
 
 	public function test_formulas_read_created_by_and_last_edited_by(): void {

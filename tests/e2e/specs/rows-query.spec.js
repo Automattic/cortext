@@ -41,13 +41,20 @@ function rowIds( response ) {
 	return response.rows.map( ( row ) => row.id );
 }
 
-async function createField( requestUtils, collectionId, title, type ) {
+async function createField(
+	requestUtils,
+	collectionId,
+	title,
+	type,
+	extra = {}
+) {
 	return requestUtils.rest( {
 		method: 'POST',
 		path: `/cortext/v1/collections/${ collectionId }/fields`,
 		data: {
 			title,
 			type,
+			...extra,
 		},
 	} );
 }
@@ -86,11 +93,19 @@ async function createRowsQueryFixture( requestUtils ) {
 			'number'
 		),
 		due: await createField( requestUtils, collection.id, 'Due', 'date' ),
+		// Options out of alphabetical order, so option order is visible.
 		phase: await createField(
 			requestUtils,
 			collection.id,
 			'Phase',
-			'select'
+			'select',
+			{
+				options: [
+					{ value: 'gamma', label: 'Gamma' },
+					{ value: 'alpha', label: 'Alpha' },
+					{ value: 'beta', label: 'Beta' },
+				],
+			}
 		),
 	};
 
@@ -215,9 +230,33 @@ test.describe( 'rows endpoint server query', () => {
 				'sort[direction]': 'asc',
 			} );
 			expect( rowIds( selectSort ) ).toEqual( [
+				rows.bravo.id,
 				rows.charlie.id,
 				rows.alpha.id,
+			] );
+
+			const selectGroup = await queryRows( requestUtils, collection.id, {
+				'group[field]': `field-${ fields.phase.id }`,
+				'group[direction]': 'desc',
+				'sort[field]': 'title',
+				'sort[direction]': 'asc',
+			} );
+			expect( rowIds( selectGroup ) ).toEqual( [
+				rows.alpha.id,
+				rows.charlie.id,
 				rows.bravo.id,
+			] );
+
+			const textGroup = await queryRows( requestUtils, collection.id, {
+				'group[field]': `field-${ fields.status.id }`,
+				'group[direction]': 'asc',
+				'sort[field]': `field-${ fields.score.id }`,
+				'sort[direction]': 'desc',
+			} );
+			expect( rowIds( textGroup ) ).toEqual( [
+				rows.bravo.id,
+				rows.charlie.id,
+				rows.alpha.id,
 			] );
 		} finally {
 			if ( fixture ) {
