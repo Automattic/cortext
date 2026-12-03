@@ -299,6 +299,14 @@ function createWindow( runtimeSession ) {
 		event.preventDefault();
 		void quitAfterRuntimeStops();
 	} );
+	// On quit, PHP stops before the window closes, so a page asking to stay
+	// can't be answered: Stay would leave a window with no site behind it.
+	// Let that unload through, as a browser tab's Leave would.
+	win.webContents.on( 'will-prevent-unload', ( event ) => {
+		if ( quitting ) {
+			event.preventDefault();
+		}
+	} );
 
 	return win;
 }

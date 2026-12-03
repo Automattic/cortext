@@ -12,7 +12,6 @@ import {
 import { chevronDown, chevronRight } from '@wordpress/icons';
 import { useNavigate } from '@tanstack/react-router';
 
-import { ImportJobDetails, ImportJobLine } from './ImportJobStatus';
 import { listIconForRecord } from '../documents';
 import { computeDocumentUri } from '../router/useResolveEntity';
 
@@ -160,7 +159,18 @@ export default function NotionPicker( {
 	const [ expanded, setExpanded ] = useState( {} );
 	const [ query, setQuery ] = useState( '' );
 
-	const items = toImport( nodes, picked );
+	// An item imported here since the lists loaded opens what it became.
+	const current = ( node ) => {
+		const job = importJobs?.[ node.id ];
+		return job?.document_id
+			? {
+					...node,
+					document_id: job.document_id,
+					document_slug: job.document_slug,
+			  }
+			: node;
+	};
+	const items = toImport( nodes, picked ).map( current );
 	const included = new Set(
 		[ ...nodes.keys() ].filter( ( id ) =>
 			ancestorsOf( nodes, id ).some( ( parent ) => picked.has( parent ) )
@@ -200,15 +210,22 @@ export default function NotionPicker( {
 			.filter( ( item ) => item.kind === 'collection' )
 			.map( ( item ) => item.id );
 		pagesToImport.forEach( ( page ) =>
-			onImportPages( { id: page.id, source: { page_id: page.id } } )
+			onImportPages( {
+				id: page.id,
+				title: titleOrUntitled( page ),
+				source: { page_id: page.id },
+			} )
 		);
 		if ( collectionIds.length ) {
-			onImportCollections( collectionIds );
+			onImportCollections(
+				collectionIds,
+				collectionIds
+					.map( ( id ) => titleOrUntitled( nodes.get( id ) ) )
+					.join( ', ' )
+			);
 		}
 		setPicked( new Set() );
 	};
-
-	const titleOf = ( id ) => nodes.get( id )?.title || undefined;
 
 	const renderLevel = ( parentId, depth ) => {
 		const ids = ( childrenOf.get( parentId ) ?? [] ).filter(
@@ -228,13 +245,12 @@ export default function NotionPicker( {
 					return (
 						<PickerRow
 							key={ id }
-							node={ nodes.get( id ) }
+							node={ current( nodes.get( id ) ) }
 							depth={ depth }
 							job={ importJobs?.[ id ] }
 							isPicked={ picked.has( id ) }
 							isIncluded={ included.has( id ) }
 							onPick={ ( isPicked ) => setPick( id, isPicked ) }
-							titleOf={ titleOf }
 							toggle={
 								hasChildren ? (
 									<Button
@@ -367,17 +383,14 @@ function PickerRow( {
 	isPicked,
 	isIncluded,
 	onPick,
-	titleOf,
 	toggle,
 	children,
 } ) {
 	const navigate = useNavigate();
 	// Importing, or waiting for the imports before it.
 	const isRunning = job?.status === 'running' || job?.status === 'queued';
-	const documentId = job?.document_id ?? node.document_id;
-	const documentSlug = job?.document_id
-		? job.document_slug
-		: node.document_slug;
+	const isFailed = job?.status === 'error';
+	const documentId = node.document_id;
 
 	return (
 		<li className="cortext-import-tree__item">
@@ -419,8 +432,21 @@ function PickerRow( {
 							{ __( 'Included', 'cortext' ) }
 						</Text>
 					) }
-					{ job && <ImportJobLine job={ job } /> }
-					{ ! job && node.document_id && (
+					{ isRunning && (
+						<span className="cortext-import-pane__badge">
+							{ job.status === 'queued'
+								? __( 'Waiting…', 'cortext' )
+								: __( 'Importing…', 'cortext' ) }
+						</span>
+					) }
+					{ isFailed && (
+						<span className="cortext-import-pane__badge is-error">
+							{ documentId
+								? __( 'Couldn’t update', 'cortext' )
+								: __( 'Couldn’t import', 'cortext' ) }
+						</span>
+					) }
+					{ ! isRunning && ! isFailed && documentId && (
 						<span className="cortext-import-pane__badge is-done">
 							{ __( 'Imported', 'cortext' ) }
 						</span>
@@ -435,7 +461,7 @@ function PickerRow( {
 									params: {
 										_splat: computeDocumentUri( {
 											id: documentId,
-											slug: documentSlug,
+											slug: node.document_slug,
 										} ),
 									},
 								} )
@@ -446,15 +472,6 @@ function PickerRow( {
 					) }
 				</HStack>
 			</div>
-			{ job && (
-				<div className="cortext-import-tree__details">
-					<ImportJobDetails
-						job={ job }
-						titleOf={ titleOf }
-						nameCollections={ node.kind === 'page' }
-					/>
-				</div>
-			) }
 			{ children }
 		</li>
 	);
