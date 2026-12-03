@@ -49,11 +49,13 @@ import {
 } from '../../../src/components/mention/options';
 import {
 	collectPersonIdsFromHTML,
-	getPerson,
-	loadPeople,
 	retainPersonAvatarStyles,
 	rewritePersonSnapshots,
 } from '../../../src/components/mention/people';
+import {
+	getPerson,
+	loadPeople,
+} from '../../../src/components/mention/peopleDirectory';
 import {
 	collectMentionIdsFromHTML,
 	collectEditorMentionIds,
