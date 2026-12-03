@@ -27,6 +27,7 @@ use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\FieldValueIndex;
 use Cortext\Frontend\AdminBar;
 use Cortext\Frontend\Assets;
+use Cortext\Frontend\DesktopDocumentLinks;
 use Cortext\Frontend\MentionRenderer;
 use Cortext\Frontend\Template;
 use Cortext\Frontend\ToDoListRenderer;
@@ -121,6 +122,7 @@ final class Plugin {
 		( new MentionRenderer() )->register();
 		( new ToDoListRenderer() )->register();
 		( new Template() )->register();
+		( new DesktopDocumentLinks() )->register();
 		( new Assets() )->register();
 		( new Bookmark() )->register();
 		( new DataView() )->register();

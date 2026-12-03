@@ -45,8 +45,12 @@ function loadMain(
 		refreshSiteIfOutdated = async () => {},
 		runtimeSession = {
 			clearStorageData: async () => {},
+			on: () => {},
 		},
 		scheduleUpdateCheck = () => {},
+		shell = {
+			openExternal: async () => {},
+		},
 		startRuntime = runtimeHandle,
 	} = {}
 ) {
@@ -64,9 +68,7 @@ function loadMain(
 			session: {
 				fromPartition: () => runtimeSession,
 			},
-			shell: {
-				openExternal: async () => {},
-			},
+			shell,
 		},
 		'./lib/runtime': {
 			LEGACY_PORT: 9402,
@@ -500,4 +502,83 @@ test( 'closing while runtime storage is cleared never finishes startup', async (
 	await new Promise( ( resolve ) => setImmediate( resolve ) );
 	assert.equal( installHeaderCalls, 0 );
 	assert.equal( runtimeLoadCalls, 0 );
+} );
+
+test( 'local links stay in the main window and never open another', async () => {
+	let openWindowHandler = null;
+	const loadedUrls = [];
+	const downloadedUrls = [];
+	const externalUrls = [];
+	const windows = [];
+
+	class FakeWindow extends EventEmitter {
+		constructor( options ) {
+			super();
+			this.webContents = new EventEmitter();
+			Object.assign( this.webContents, {
+				downloadURL: ( url ) => downloadedUrls.push( url ),
+				openDevTools: () => {},
+				session: options.webPreferences.session,
+				setWindowOpenHandler: ( handler ) => {
+					openWindowHandler = handler;
+				},
+			} );
+			windows.push( this );
+		}
+
+		loadURL( url ) {
+			loadedUrls.push( url );
+			return Promise.resolve();
+		}
+
+		setTitle() {}
+	}
+
+	const app = new EventEmitter();
+	Object.assign( app, {
+		isPackaged: false,
+		name: 'Cortext',
+		getPath: ( name ) => `/tmp/cortext-${ name }`,
+		getVersion: () => '1.0.0',
+		quit: () => {},
+		whenReady: () => Promise.resolve(),
+	} );
+
+	loadMain( app, () => Promise.resolve(), undefined, {
+		BrowserWindow: FakeWindow,
+		Menu: { setApplicationMenu: () => {} },
+		shell: {
+			openExternal: async ( url ) => externalUrls.push( url ),
+		},
+		startRuntime: runtimeHandle,
+	} );
+
+	for ( let attempt = 0; attempt < 5 && ! openWindowHandler; attempt++ ) {
+		await new Promise( ( resolve ) => setImmediate( resolve ) );
+	}
+	assert.ok( openWindowHandler );
+	loadedUrls.length = 0;
+
+	const origin = 'http://127.0.0.1:9403';
+	const opens = [
+		'https://example.com/page',
+		`${ origin }/wp-content/uploads/2026/12/report.pdf`,
+		`${ origin }/?crtxt_document=library/music-catalog`,
+		`${ origin }/wp-json/`,
+	];
+	for ( const url of opens ) {
+		assert.deepEqual( openWindowHandler( { url } ), { action: 'deny' } );
+	}
+	await new Promise( ( resolve ) => setImmediate( resolve ) );
+
+	assert.equal( windows.length, 1 );
+	assert.deepEqual( externalUrls, [ 'https://example.com/page' ] );
+	assert.deepEqual( downloadedUrls, [
+		`${ origin }/wp-content/uploads/2026/12/report.pdf`,
+	] );
+	// Other local pages stay closed: the handler can't tell an embed's
+	// window.open from the app's own links.
+	assert.deepEqual( loadedUrls, [
+		`${ origin }/?crtxt_document=library/music-catalog`,
+	] );
 } );
