@@ -1025,7 +1025,7 @@ final class NotionController {
 					continue;
 				}
 				$existing = $importer->find_collection( $target_ds );
-				if ( $existing > 0 && $this->can_follow_notion( $existing ) && ! $this->rows_pending_elsewhere( $existing, $job_id ) ) {
+				if ( $existing > 0 && $this->can_follow_notion( $existing ) && ! $this->rows_pending_elsewhere( $existing ) ) {
 					$linkable[ $target_ds ] = $existing;
 				}
 			}
@@ -1645,15 +1645,10 @@ final class NotionController {
 	 * may not all exist yet: every row is in once it writes links or
 	 * content. Linking waits for the next import then.
 	 *
-	 * @param int    $collection_id Collection document ID.
-	 * @param string $job_id        This job's id.
+	 * @param int $collection_id Collection document ID.
 	 */
-	private function rows_pending_elsewhere( int $collection_id, string $job_id ): bool {
-		$run = (string) get_post_meta( $collection_id, Importer::META_COLLECTION_RUN, true );
-		if ( '' === $run || $job_id === $run ) {
-			return false;
-		}
-		$other = $this->load_job( $run );
+	private function rows_pending_elsewhere( int $collection_id ): bool {
+		$other = $this->load_job( (string) get_post_meta( $collection_id, Importer::META_COLLECTION_RUN, true ) );
 		return null !== $other
 			&& 'running' === $other['status']
 			&& ! in_array( $other['phase'], array( 'relations', 'content' ), true );

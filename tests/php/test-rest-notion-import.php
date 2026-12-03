@@ -2091,27 +2091,88 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		);
 	}
 
-	public function test_a_relation_waits_for_the_rows_another_import_is_bringing_in(): void {
+	/**
+	 * A relation waits while another import may still be bringing in the
+	 * target's rows, and pairs once that import writes links or content.
+	 *
+	 * @dataProvider other_import_phases
+	 *
+	 * @param string $phase    The other import's phase.
+	 * @param bool   $all_rows Whether every row of the target is in by then.
+	 */
+	public function test_a_relation_waits_for_the_rows_another_import_is_bringing_in( string $phase, bool $all_rows ): void {
 		$this->with_relations = true;
 		$this->query_pages    = 1;
 		$projects_job         = $this->start_import( array( self::PROJECTS_SOURCE_ID ) );
-
-		$first = $this->start_import();
-		$this->assertSame( 'relation_target_not_imported', $this->tick( $first['job_id'] )['notes'][0]['reason'], 'Projects has no rows yet.' );
-		$this->tick_until_done( $first['job_id'] );
-
-		// Projects' rows are in once its job writes links or content.
 		$this->tick_until_done( $projects_job['job_id'] );
-		$option          = "cortext_notion_import_{$projects_job['job_id']}";
-		$job             = get_option( $option );
-		$job['phase']    = 'content';
-		$job['status']   = 'running';
-		$this->next_page = 0;
+		$option        = "cortext_notion_import_{$projects_job['job_id']}";
+		$job           = get_option( $option );
+		$job['status'] = 'running';
+		$job['phase']  = $phase;
 		update_option( $option, $job, false );
 
-		$again = $this->start_import();
-		$this->assertSame( array(), $this->tick( $again['job_id'] )['notes'] );
-		$this->assertSame( (string) $projects_job['document_id'], (string) get_post_meta( $this->field_named( $first['document_id'], 'Project' ), 'related_collection_id', true ) );
+		$started = $this->start_import();
+		$notes   = $this->tick( $started['job_id'] )['notes'];
+
+		if ( $all_rows ) {
+			$this->assertSame( array(), $notes );
+			$this->assertSame( (string) $projects_job['document_id'], (string) get_post_meta( $this->field_named( $started['document_id'], 'Project' ), 'related_collection_id', true ) );
+		} else {
+			$this->assertSame( 'relation_target_not_imported', $notes[0]['reason'] );
+		}
+	}
+
+	public static function other_import_phases(): array {
+		return array(
+			'pages'      => array( 'pages', false ),
+			'properties' => array( 'properties', false ),
+			'views'      => array( 'views', false ),
+			'rows'       => array( 'rows', false ),
+			'relations'  => array( 'relations', true ),
+			'content'    => array( 'content', true ),
+		);
+	}
+
+	public function test_a_relation_to_a_collection_paired_with_another_copy_is_noted(): void {
+		$this->with_relations = true;
+		$this->query_pages    = 1;
+		$both                 = $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
+		$this->tick_until_done( $both['job_id'] );
+		$projects = $both['collections'][1]['document_id'];
+		$fields   = Document::collection_field_ids( $projects );
+		$this->hide( $both['collections'][0]['document_id'], 'trash' );
+
+		$this->next_page = 0;
+		$started         = $this->start_import();
+		$notes           = $this->tick( $started['job_id'] )['notes'];
+
+		$this->assertSame( array( 'Project', 'relation_target_not_imported' ), array( $notes[0]['property'], $notes[0]['reason'] ) );
+		$this->assertSame( $fields, Document::collection_field_ids( $projects ), 'Projects keeps its one Tasks property.' );
+	}
+
+	public function test_a_one_way_relation_to_a_collection_imported_before_gets_a_reverse_property(): void {
+		$projects_job = $this->start_import( array( self::PROJECTS_SOURCE_ID ) );
+		$this->tick_until_done( $projects_job['job_id'] );
+		$projects     = $projects_job['document_id'];
+		$this->schema = array(
+			'Sprint' => array(
+				'id'       => 'spr',
+				'type'     => 'relation',
+				'relation' => array(
+					'data_source_id'  => self::PROJECTS_SOURCE_ID,
+					'type'            => 'single_property',
+					'single_property' => array(),
+				),
+			),
+		);
+
+		$started = $this->start_import();
+		$this->assertSame( array(), $this->tick( $started['job_id'] )['notes'] );
+
+		$sprint  = $this->field_named( $started['document_id'], 'Sprint' );
+		$reverse = $this->field_named( $projects, 'Related Tasks' );
+		$this->assertSame( (string) $reverse, (string) get_post_meta( $sprint, 'relation_reverse_field_id', true ) );
+		$this->assertSame( '', get_post_meta( $reverse, Importer::META_FIELD_PROPERTY_ID, true ) );
 	}
 
 	public function test_links_into_a_collection_that_cant_follow_notion_stay_as_they_are(): void {
