@@ -78,10 +78,11 @@ final class MentionRenderer {
 			cache_users( array_values( array_unique( array_map( 'intval', $matches[2] ) ) ) );
 		}
 
-		// Person mentions are flat spans with text inside, so the lazy match
-		// ends at their own closing tag.
-		$pattern = '#<span\b(?=[^>]*\b' . Mention::PERSON_ATTRIBUTE . '=(["\'])(?P<id>\d+)\1)[^>]*>(?P<inner>.*?)</span>#is';
-		$next    = preg_replace_callback(
+		// Rich text can nest span formats (underline) inside a mention, so
+		// match balanced spans up to the mention's own closing tag.
+		$balanced = '(?P<nested><span\b[^>]*>(?:[^<]++|<(?!/?span\b)|(?&nested))*</span>)';
+		$pattern  = '#<span\b(?=[^>]*\b' . Mention::PERSON_ATTRIBUTE . '=(["\'])(?P<id>\d+)\1)[^>]*>(?P<inner>(?:[^<]++|<(?!/?span\b)|' . $balanced . ')*)</span>#is';
+		$next     = preg_replace_callback(
 			$pattern,
 			fn( array $matches ): string => $this->replace_person( $matches, Features::PERSON_MENTIONS_AVATAR === $mode ),
 			$content

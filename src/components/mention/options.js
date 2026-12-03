@@ -42,9 +42,6 @@ export function getMentionCompletion( option ) {
 }
 
 export function getMentionOptionLabel( option ) {
-	if ( option?.kind === 'person' ) {
-		return option.name;
-	}
 	return option?.title || __( '(untitled)', 'cortext' );
 }
 

@@ -33,6 +33,7 @@ import { store as editorStore } from '@wordpress/editor';
 import { fetchCortextLinkSuggestions } from '../../../src/components/fetchCortextLinkSuggestions';
 import { renderToString } from '@wordpress/element';
 import { renderHook, waitFor } from '@testing-library/react';
+import { RichTextData } from '@wordpress/rich-text';
 import {
 	fetchMentionOptions,
 	fetchPersonOptions,
@@ -55,7 +56,9 @@ import {
 } from '../../../src/components/mention/people';
 import {
 	collectMentionIdsFromHTML,
+	collectEditorMentionIds,
 	retainMentionIconHydratorsForEditorDocument,
+	rewriteBlockMentions,
 	rewriteMentionSnapshots,
 } from '../../../src/components/mention/CortextMentions';
 import {
@@ -157,7 +160,7 @@ describe( 'mention completer', () => {
 		expect( html ).not.toContain( 'data:image/svg+xml' );
 	} );
 
-	it( 'provides labels and keywords for Gutenberg autocomplete items', () => {
+	it( 'provides labels and keywords for document options', () => {
 		const option = {
 			kind: 'document',
 			title: 'Project Brief',
@@ -168,10 +171,6 @@ describe( 'mention completer', () => {
 			'Project',
 			'Brief',
 		] );
-		expect( mentionCompleter.getOptionLabel ).toBe( getMentionOptionLabel );
-		expect( mentionCompleter.getOptionKeywords ).toBe(
-			getMentionOptionKeywords
-		);
 	} );
 
 	it( 'replaces the default user @ completer with Cortext mentions', () => {
@@ -738,6 +737,73 @@ describe( 'mention icons', () => {
 		updateMentionSelectionState( document );
 		expect( anchor ).not.toHaveClass( 'is-cortext-mention-selected' );
 		paragraph.remove();
+	} );
+} );
+
+describe( 'mentions in block attributes', () => {
+	const documentMention =
+		'<a class="cortext-mention" data-crtxt-mention="9" href="/old-9">Old title</a>';
+	const personMention =
+		'<span class="cortext-person-mention" data-crtxt-user="3">Old Name</span>';
+	const paragraph = {
+		clientId: 'p',
+		attributes: {
+			content: RichTextData.fromHTMLString( `See ${ documentMention }` ),
+		},
+	};
+	const table = {
+		clientId: 't',
+		attributes: {
+			body: [
+				{
+					cells: [
+						{
+							tag: 'td',
+							content: RichTextData.fromHTMLString(
+								`Ask ${ personMention }`
+							),
+						},
+					],
+				},
+			],
+		},
+	};
+
+	it( 'finds mentions in rich text values and in table cells', () => {
+		expect( collectEditorMentionIds( [ paragraph, table ] ) ).toEqual( {
+			documents: [ 9 ],
+			people: [ 3 ],
+		} );
+	} );
+
+	it( 'refreshes a renamed document inside a paragraph', () => {
+		const targets = new Map( [
+			[ 9, { title: 'New title', href: '/new-title-9' } ],
+		] );
+
+		const updates = rewriteBlockMentions(
+			[ paragraph, table ],
+			'documents',
+			( html ) => rewriteMentionSnapshots( html, targets )
+		);
+
+		expect( updates ).toHaveLength( 1 );
+		expect( updates[ 0 ].clientId ).toBe( 'p' );
+		expect( updates[ 0 ].attributes.content ).toContain( '>New title</a>' );
+	} );
+
+	it( 'refreshes a renamed person inside a table cell and keeps the rest', () => {
+		const updates = rewriteBlockMentions(
+			[ paragraph, table ],
+			'people',
+			( html ) =>
+				rewritePersonSnapshots( html, () => ( { name: 'New Name' } ) )
+		);
+
+		expect( updates ).toHaveLength( 1 );
+		const cell = updates[ 0 ].attributes.body[ 0 ].cells[ 0 ];
+		expect( cell.tag ).toBe( 'td' );
+		expect( cell.content ).toContain( '>New Name</span>' );
 	} );
 } );
 

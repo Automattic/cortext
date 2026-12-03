@@ -143,8 +143,6 @@ export const mentionCompleter = {
 	name: MENTION_COMPLETER_NAME,
 	triggerPrefix: '@',
 	useItems: useMentionItems,
-	getOptionLabel: getMentionOptionLabel,
-	getOptionKeywords: getMentionOptionKeywords,
 	getOptionCompletion: getMentionCompletion,
 };
 
