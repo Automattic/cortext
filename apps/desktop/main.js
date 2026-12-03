@@ -89,7 +89,6 @@ function preferredRuntimePort( storedPort, hadExistingSite ) {
 }
 
 function stopRuntimeBeforeQuit() {
-	quitting = true;
 	if ( ! runtimeStopPromise ) {
 		runtimeStopPromise = Promise.resolve()
 			.then( () => stopRuntime( runtimeHandle ) )
@@ -109,32 +108,75 @@ function stopRuntimeBeforeQuit() {
 	return runtimeStopPromise;
 }
 
+// Navigating the main window off the site runs the page's beforeunload while
+// PHP still answers, so a page that asks to stay gets asked (see
+// will-prevent-unload) and Stay keeps a working site. Resolves
+// with `stayed` when the user kept the page, and with the URL it left so a
+// failed quit can bring it back.
+async function leaveSitePage() {
+	quitting = true;
+	const win = mainWindow;
+	const origin = runtimeHandle?.origin;
+	const url = win && ! win.isDestroyed() ? win.webContents.getURL() : '';
+	if ( ! origin || ! hasOrigin( url, origin ) ) {
+		return { stayed: false, leftUrl: null };
+	}
+	try {
+		await win.loadURL( 'about:blank' );
+		return { stayed: false, leftUrl: url };
+	} catch ( error ) {
+		if ( error?.code !== 'ERR_ABORTED' ) {
+			return { stayed: false, leftUrl: null };
+		}
+		quitting = false;
+		return { stayed: true, leftUrl: null };
+	}
+}
+
+// The runtime only accepts requests from its own pages and the shell pages,
+// so the way back from about:blank goes through the loading page.
+function restoreSitePage( win, url ) {
+	void win
+		.loadURL( LOADING_URL )
+		.then( () => win.loadURL( url ) )
+		.catch( () => win.loadURL( ERROR_URL ) );
+}
+
 function quitAfterRuntimeStops() {
 	if ( appQuitPromise ) {
 		return appQuitPromise;
 	}
-	appQuitPromise = stopRuntimeBeforeQuit()
-		.then( () => {
-			allowQuit = true;
-			app.quit();
-			return true;
-		} )
-		.catch( ( err ) => {
-			console.error(
-				'[cortext-desktop] failed to stop PHP before quitting:',
-				err
-			);
-			runtimeStopPromise = null;
+	appQuitPromise = leaveSitePage().then( ( { stayed, leftUrl } ) => {
+		if ( stayed ) {
 			appQuitPromise = null;
-			quitting = false;
-			dialog.showErrorBox(
-				"Cortext couldn't quit",
-				`The local PHP process is still running. Try quitting Cortext again.\n\n${ String(
-					err?.message || err
-				) }`
-			);
 			return false;
-		} );
+		}
+		return stopRuntimeBeforeQuit()
+			.then( () => {
+				allowQuit = true;
+				app.quit();
+				return true;
+			} )
+			.catch( ( err ) => {
+				console.error(
+					'[cortext-desktop] failed to stop PHP before quitting:',
+					err
+				);
+				runtimeStopPromise = null;
+				appQuitPromise = null;
+				quitting = false;
+				if ( leftUrl && mainWindow && ! mainWindow.isDestroyed() ) {
+					restoreSitePage( mainWindow, leftUrl );
+				}
+				dialog.showErrorBox(
+					"Cortext couldn't quit",
+					`The local PHP process is still running. Try quitting Cortext again.\n\n${ String(
+						err?.message || err
+					) }`
+				);
+				return false;
+			} );
+	} );
 	return appQuitPromise;
 }
 
@@ -333,11 +375,22 @@ function createWindow( runtimeSession ) {
 		event.preventDefault();
 		void quitAfterRuntimeStops();
 	} );
-	// On quit, PHP stops before the window closes, so a page asking to stay
-	// can't be answered: Stay would leave a window with no site behind it.
-	// Let that unload through, as a browser tab's Leave would.
+	// The page asks to stay while an import runs or a failed save is
+	// pending. Quitting reaches this from leaveSitePage, before PHP stops,
+	// so Stay keeps a working site.
 	win.webContents.on( 'will-prevent-unload', ( event ) => {
-		if ( quitting ) {
+		const action = quitting ? 'Quit' : 'Reload';
+		const choice = dialog.showMessageBoxSync( win, {
+			type: 'warning',
+			message: `${ action } Cortext?`,
+			detail: `An import is still running or a change hasn't saved. ${
+				quitting ? 'Quitting' : 'Reloading'
+			} stops it.`,
+			buttons: [ action, 'Stay' ],
+			defaultId: 1,
+			cancelId: 1,
+		} );
+		if ( choice === 0 ) {
 			event.preventDefault();
 		}
 	} );
@@ -356,9 +409,13 @@ async function loadSite( win, runtimeOrigin ) {
 		scheduleUpdateCheck( {
 			window: win,
 			onState: refreshMenu,
-			prepareQuit: () => {
+			prepareQuit: async () => {
+				const { stayed } = await leaveSitePage();
+				if ( stayed ) {
+					return false;
+				}
 				updaterQuitRequested = true;
-				quitting = true;
+				return true;
 			},
 			autoDownload: settings.get( 'autoInstallUpdates' ),
 		} );
@@ -442,6 +499,8 @@ async function startDesktop() {
 			),
 			onUnexpectedExit: () => {
 				if ( ! quitting ) {
+					// No site is left to stay on, so the quit doesn't ask.
+					runtimeHandle = null;
 					app.quit();
 				}
 			},

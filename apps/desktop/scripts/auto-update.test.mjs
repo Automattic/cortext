@@ -60,7 +60,7 @@ test( 'E2E mode skips both update checkers', () => {
 } );
 
 function loadUpdater( version ) {
-	const calls = { legacy: 0, checks: 0, dialogs: [] };
+	const calls = { legacy: 0, checks: 0, dialogs: [], installs: 0 };
 	const mocks = {
 		electron: {
 			app: { isPackaged: true, getVersion: () => version },
@@ -83,6 +83,9 @@ function loadUpdater( version ) {
 					calls.checks += 1;
 					return Promise.resolve();
 				},
+				quitAndInstall: () => {
+					calls.installs += 1;
+				},
 			},
 		},
 	};
@@ -93,10 +96,12 @@ function loadUpdater( version ) {
 	return {
 		calls,
 		autoUpdater: mocks[ 'electron-updater' ].autoUpdater,
-		scheduleUpdateCheck: () =>
-			withMocks( mocks, updater.scheduleUpdateCheck ),
+		scheduleUpdateCheck: ( options ) =>
+			withMocks( mocks, () => updater.scheduleUpdateCheck( options ) ),
 		checkForUpdatesInteractive: () =>
 			withMocks( mocks, updater.checkForUpdatesInteractive ),
+		getUpdaterState: updater.getUpdaterState,
+		quitAndInstall: updater.quitAndInstall,
 	};
 }
 
@@ -118,6 +123,22 @@ test( 'a release build starts electron-updater', () => {
 
 	assert.equal( calls.legacy, 0 );
 	assert.equal( calls.checks, 1 );
+} );
+
+test( 'a page that asks to stay keeps the update for later', async () => {
+	const { scheduleUpdateCheck, quitAndInstall, getUpdaterState, calls } =
+		loadUpdater( '0.2.0' );
+	let stay = true;
+	scheduleUpdateCheck( { prepareQuit: async () => ! stay } );
+
+	await quitAndInstall();
+	assert.equal( calls.installs, 0 );
+	assert.equal( getUpdaterState(), 'downloaded' );
+
+	stay = false;
+	await quitAndInstall();
+	assert.equal( calls.installs, 1 );
+	assert.equal( getUpdaterState(), 'restart' );
 } );
 
 // With allowPrerelease on, electron-updater follows the newest tag, and a
