@@ -343,10 +343,14 @@ export function useChangeFieldType( collectionId ) {
 			setIsBusy( true );
 			setError( null );
 			try {
+				// Status is a select with groups, not a type of its own.
 				const result = await apiFetch( {
 					path: `/cortext/v1/fields/${ recordId }/convert`,
 					method: 'POST',
-					data: { type: targetType },
+					data:
+						targetType === 'status'
+							? { type: 'select', status_groups: true }
+							: { type: targetType },
 				} );
 				await flush( recordId );
 				invalidate( collectionId );

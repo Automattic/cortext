@@ -335,14 +335,19 @@ final class FieldsController {
 					'callback'            => array( $this, 'convert' ),
 					'permission_callback' => array( $this, 'can_edit_field' ),
 					'args'                => array(
-						'field_id' => array(
+						'field_id'      => array(
 							'type'     => 'integer',
 							'required' => true,
 						),
-						'type'     => array(
+						'type'          => array(
 							'type'     => 'string',
 							'required' => true,
 							'enum'     => FieldTypeRegistry::types(),
+						),
+						'status_groups' => array(
+							'type'     => 'boolean',
+							'required' => false,
+							'default'  => false,
 						),
 					),
 				),
@@ -841,11 +846,13 @@ final class FieldsController {
 
 	/**
 	 * Changes a field's type without touching row meta. Text-like values can
-	 * add options when moving to select or multiselect, date fields keep
-	 * their old display format when moving to text, and a Status stops being
-	 * one since no other type takes its groups.
+	 * add options when moving to select or multiselect, and date fields keep
+	 * their old display format when moving to text. With `status_groups` a
+	 * select target becomes a Status, its options all in To-do; any other
+	 * target leaves a Status a plain property. Between select and Status only
+	 * the groups change.
 	 *
-	 * @param WP_REST_Request $request Request carrying `field_id` and target `type`.
+	 * @param WP_REST_Request $request Request carrying `field_id`, target `type` and `status_groups`.
 	 */
 	public function convert( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		$field_id    = (int) $request->get_param( 'field_id' );
@@ -857,6 +864,26 @@ final class FieldsController {
 				'cortext_field_type_missing',
 				__( 'Field type could not be determined.', 'cortext' ),
 				array( 'status' => 400 )
+			);
+		}
+
+		$to_status   = 'select' === $target_type && true === $request->get_param( 'status_groups' );
+		$from_status = OptionGroups::is_status( $field_id );
+
+		// A select becomes a Status, or a Status a plain select, without
+		// changing its type: rows, options and default all stay.
+		if ( 'select' === $source_type && 'select' === $target_type && $to_status !== $from_status ) {
+			$this->set_status_groups( $field_id, $to_status );
+			$this->refresh_rollup_snapshots_for_target( $field_id );
+			return new WP_REST_Response(
+				array(
+					'id'          => $field_id,
+					'type'        => $target_type,
+					'from'        => $source_type,
+					'new_options' => array(),
+					'options'     => $this->existing_options( $field_id ),
+				),
+				200
 			);
 		}
 
@@ -904,23 +931,45 @@ final class FieldsController {
 			);
 		}
 
-		if ( OptionGroups::is_status( $field_id ) ) {
-			delete_post_meta( $field_id, OptionGroups::META_KEY );
-			update_post_meta( $field_id, 'options', wp_slash( MetaJson::encode( OptionGroups::assign( $this->existing_options( $field_id ), false ) ) ) );
+		if ( $from_status || $to_status ) {
+			$this->set_status_groups( $field_id, $to_status );
 		}
 
 		delete_post_meta( $field_id, FieldDefaults::META_KEY );
 		update_post_meta( $field_id, 'type', $target_type );
 		$this->refresh_rollup_snapshots_for_target( $field_id );
 
-		return new WP_REST_Response(
-			array(
-				'id'          => $field_id,
-				'type'        => $target_type,
-				'from'        => $source_type,
-				'new_options' => $new_options,
-			),
-			200
+		$response = array(
+			'id'          => $field_id,
+			'type'        => $target_type,
+			'from'        => $source_type,
+			'new_options' => $new_options,
+		);
+		// Hosts that keep a copy of the options swap it for the stored list.
+		if ( $this->type_supports_options( $target_type ) ) {
+			$response['options'] = $this->existing_options( $field_id );
+		}
+
+		return new WP_REST_Response( $response, 200 );
+	}
+
+	/**
+	 * Turns a field into a Status, with every option in To-do until someone
+	 * moves it, or back into a plain property without groups or icons.
+	 *
+	 * @param int  $field_id  Field post ID.
+	 * @param bool $is_status Whether the field becomes a Status.
+	 */
+	private function set_status_groups( int $field_id, bool $is_status ): void {
+		if ( $is_status ) {
+			update_post_meta( $field_id, OptionGroups::META_KEY, '1' );
+		} else {
+			delete_post_meta( $field_id, OptionGroups::META_KEY );
+		}
+		update_post_meta(
+			$field_id,
+			'options',
+			wp_slash( MetaJson::encode( OptionGroups::assign( $this->existing_options( $field_id ), $is_status ) ) )
 		);
 	}
 

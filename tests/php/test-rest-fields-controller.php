@@ -3009,6 +3009,80 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		}
 	}
 
+	public function test_convert_turns_a_select_into_a_status_with_options_in_todo(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-from-select' );
+		$field_id      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'   => 'Stage',
+				'type'    => 'select',
+				'options' => array(
+					array(
+						'value' => 'doing',
+						'label' => 'Doing',
+					),
+					array(
+						'value' => 'done',
+						'label' => 'Done',
+					),
+				),
+			)
+		)->get_data()['id'];
+		update_post_meta( $field_id, 'default_value', '{"mode":"value","value":"doing"}' );
+
+		$response = $this->convert_field( $field_id, 'select', true );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( 'todo', 'todo' ), array_column( $response->get_data()['options'], 'group' ) );
+		$this->assertSame( '1', get_post_meta( $field_id, 'status_groups', true ) );
+		$this->assertSame( 'select', get_post_meta( $field_id, 'type', true ) );
+		$this->assertSame(
+			array( 'todo', 'todo' ),
+			array_column( json_decode( get_post_meta( $field_id, 'options', true ), true ), 'group' )
+		);
+		$this->assertSame( '{"mode":"value","value":"doing"}', get_post_meta( $field_id, 'default_value', true ) );
+	}
+
+	public function test_convert_turns_a_status_back_into_a_select(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-to-select' );
+		$field_id      = (int) $this->create_status_field( $collection_id )->get_data()['id'];
+
+		$this->assertSame( 200, $this->convert_field( $field_id, 'select' )->get_status() );
+
+		$this->assertSame( '', get_post_meta( $field_id, 'status_groups', true ) );
+		$this->assertNotSame( '', get_post_meta( $field_id, 'default_value', true ) );
+		foreach ( json_decode( get_post_meta( $field_id, 'options', true ), true ) as $option ) {
+			$this->assertArrayNotHasKey( 'group', $option );
+		}
+	}
+
+	public function test_convert_turns_text_into_a_status(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-from-text' );
+		$field_id      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title' => 'Notes',
+				'type'  => 'text',
+			)
+		)->get_data()['id'];
+
+		$this->assertSame( 200, $this->convert_field( $field_id, 'select', true )->get_status() );
+
+		$this->assertSame( 'select', get_post_meta( $field_id, 'type', true ) );
+		$this->assertSame( '1', get_post_meta( $field_id, 'status_groups', true ) );
+	}
+
+	public function test_convert_rejects_a_select_to_itself(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-same' );
+		$field_id      = (int) $this->create_status_field( $collection_id )->get_data()['id'];
+
+		$this->assertSame( 400, $this->convert_field( $field_id, 'select', true )->get_status() );
+	}
+
 	public function test_duplicate_keeps_a_status_a_status(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-dup' );
@@ -3770,10 +3844,11 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		}
 	}
 
-	private function convert_field( int $field_id, string $target_type ) {
+	private function convert_field( int $field_id, string $target_type, bool $status_groups = false ) {
 		$request = new WP_REST_Request( 'POST', "/cortext/v1/fields/{$field_id}/convert" );
 		$request->set_param( 'field_id', $field_id );
 		$request->set_param( 'type', $target_type );
+		$request->set_param( 'status_groups', $status_groups );
 		return rest_do_request( $request );
 	}
 

@@ -4,7 +4,7 @@ import { useMemo, useState } from '@wordpress/element';
 
 import './ChangeFieldTypePopover.scss';
 
-import { FIELD_TYPES, FieldTypeIcon } from './fieldTypes';
+import { ADD_FIELD_TYPES, FieldTypeIcon } from './fieldTypes';
 import { useChangeFieldType } from '../../hooks/useFieldMutations';
 
 // These types depend on other fields or collections, or fill themselves in,
@@ -17,8 +17,10 @@ const UNCONVERTIBLE = new Set( [
 	'files',
 ] );
 
+// `currentType` is `status` for a Status, so a Status can go back to Select
+// and a select can become a Status.
 function pickTargetTypes( currentType ) {
-	return FIELD_TYPES.filter(
+	return ADD_FIELD_TYPES.filter(
 		( option ) =>
 			option.value !== currentType && ! UNCONVERTIBLE.has( option.value )
 	);
@@ -31,6 +33,7 @@ export default function ChangeFieldTypePopover( {
 	currentType,
 	onClose,
 	onTypeChanged,
+	onOptionsSaved,
 } ) {
 	const [ pending, setPending ] = useState( null );
 	const commit = useChangeFieldType( collectionId );
@@ -46,7 +49,12 @@ export default function ChangeFieldTypePopover( {
 		}
 		setPending( targetType );
 		try {
-			await commit.run( recordId, targetType );
+			const result = await commit.run( recordId, targetType );
+			// The options may have gained or lost their groups, so copies of
+			// them kept by the table or the row detail need the new list.
+			if ( Array.isArray( result?.options ) ) {
+				onOptionsSaved?.( result.options );
+			}
 			onTypeChanged?.( targetType );
 			onClose?.();
 		} catch {

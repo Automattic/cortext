@@ -39,6 +39,7 @@ import {
 	useCreateFieldOption,
 	useFlushFieldRecord,
 	useUpdateRollup,
+	useChangeFieldType,
 } from '../../../src/hooks/useFieldMutations';
 
 beforeEach( () => {
@@ -540,5 +541,28 @@ describe( 'useOptionUsage', () => {
 			count = await result.current.run( 42, 'x' );
 		} );
 		expect( count ).toBe( 0 );
+	} );
+} );
+
+describe( 'useChangeFieldType', () => {
+	it( 'sends a Status as a select with groups', async () => {
+		apiFetch.mockResolvedValue( { id: 7 } );
+		const { result } = renderHook( () => useChangeFieldType( 5 ) );
+
+		await act( async () => {
+			await result.current.run( 7, 'status' );
+			await result.current.run( 7, 'number' );
+		} );
+
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/cortext/v1/fields/7/convert',
+			method: 'POST',
+			data: { type: 'select', status_groups: true },
+		} );
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/cortext/v1/fields/7/convert',
+			method: 'POST',
+			data: { type: 'number' },
+		} );
 	} );
 } );

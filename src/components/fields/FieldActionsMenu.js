@@ -635,7 +635,10 @@ export default function FieldActionsMenu( {
 					anchor={ optionsAnchorRef.current }
 					collectionId={ collectionId }
 					recordId={ recordId }
-					currentType={ fieldType }
+					currentType={ activeField?.cortextIconType ?? fieldType }
+					onOptionsSaved={ ( nextOptions ) =>
+						onFieldOptionsSaved?.( recordId, nextOptions )
+					}
 					onClose={ () => {
 						setIsChangingType( false );
 						onRowsChanged?.();

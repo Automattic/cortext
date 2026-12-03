@@ -54,6 +54,59 @@ describe( 'ChangeFieldTypePopover', () => {
 		);
 	} );
 
+	it( 'offers Status for a select and Select for a Status', () => {
+		const { rerender } = render(
+			<ChangeFieldTypePopover
+				collectionId={ 5 }
+				recordId={ 77 }
+				currentType="select"
+			/>
+		);
+
+		expect(
+			screen.getByRole( 'button', { name: 'Status' } )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Select' } )
+		).not.toBeInTheDocument();
+
+		rerender(
+			<ChangeFieldTypePopover
+				collectionId={ 5 }
+				recordId={ 77 }
+				currentType="status"
+			/>
+		);
+
+		expect(
+			screen.getByRole( 'button', { name: 'Select' } )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Status' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'hands the stored options to the host after a conversion', async () => {
+		const options = [ { value: 'a', label: 'A', group: 'todo' } ];
+		mockRun.mockResolvedValue( { id: 77, type: 'select', options } );
+		const onOptionsSaved = jest.fn();
+
+		render(
+			<ChangeFieldTypePopover
+				collectionId={ 5 }
+				recordId={ 77 }
+				currentType="select"
+				onOptionsSaved={ onOptionsSaved }
+			/>
+		);
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Status' } ) );
+
+		await waitFor( () =>
+			expect( onOptionsSaved ).toHaveBeenCalledWith( options )
+		);
+	} );
+
 	it( 'notifies after a successful type conversion', async () => {
 		const onClose = jest.fn();
 		const onTypeChanged = jest.fn();
