@@ -26,8 +26,10 @@ final class People {
 	private const AVATAR_SIZE = 48;
 
 	// Some members can't read the document, so look at more candidates than
-	// the page needs before filtering.
-	private const CANDIDATE_FACTOR = 4;
+	// the page needs before filtering, and page through them when a whole
+	// page gets filtered out. The page cap bounds the work per keystroke.
+	private const CANDIDATE_FACTOR    = 4;
+	private const MAX_CANDIDATE_PAGES = 5;
 
 	/**
 	 * Members whose name matches `$search` and who can read `$document_id`.
@@ -41,8 +43,11 @@ final class People {
 		$args = array(
 			'capability'  => self::MEMBER_CAPABILITY,
 			'number'      => $limit * self::CANDIDATE_FACTOR,
-			'orderby'     => 'display_name',
-			'order'       => 'ASC',
+			// ID breaks ties so pages never skip or repeat people.
+			'orderby'     => array(
+				'display_name' => 'ASC',
+				'ID'           => 'ASC',
+			),
 			'count_total' => false,
 		);
 
@@ -53,12 +58,19 @@ final class People {
 		}
 
 		$people = array();
-		foreach ( ( new WP_User_Query( $args ) )->get_results() as $user ) {
-			if ( ! $user instanceof WP_User || ! user_can( $user, 'read_post', $document_id ) ) {
-				continue;
+		for ( $page = 1; $page <= self::MAX_CANDIDATE_PAGES; $page++ ) {
+			$args['paged'] = $page;
+			$candidates    = ( new WP_User_Query( $args ) )->get_results();
+			foreach ( $candidates as $user ) {
+				if ( ! $user instanceof WP_User || ! user_can( $user, 'read_post', $document_id ) ) {
+					continue;
+				}
+				$people[] = self::format( $user );
+				if ( count( $people ) >= $limit ) {
+					return $people;
+				}
 			}
-			$people[] = self::format( $user );
-			if ( count( $people ) >= $limit ) {
+			if ( count( $candidates ) < $args['number'] ) {
 				break;
 			}
 		}

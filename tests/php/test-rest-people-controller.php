@@ -27,6 +27,8 @@ final class Test_Rest_People_Controller extends BaseTestCase {
 	 */
 	private array $last_query_vars = array();
 
+	private int $user_queries = 0;
+
 	public function set_up(): void {
 		parent::set_up();
 
@@ -98,6 +100,59 @@ final class Test_Rest_People_Controller extends BaseTestCase {
 
 		$this->assertEqualsCanonicalizing( array( $admin, $editor ), array_column( $response->get_data(), 'id' ) );
 		$this->assertArrayNotHasKey( 'search_columns', $this->last_query_vars );
+	}
+
+	public function test_search_pages_past_members_who_cannot_read_the_document(): void {
+		$admin = $this->create_user( 'administrator', 'Admin' );
+		// Authors can't read the admin's private document. With per_page 1 a
+		// page holds four candidates, so these fill the first two pages.
+		for ( $i = 0; $i < 8; $i++ ) {
+			$this->create_user( 'author', "Aaron {$i}" );
+		}
+		$editor = $this->create_user( 'editor', 'Abby Editor' );
+		wp_set_current_user( $admin );
+		$document = $this->create_document( $admin, 'private' );
+
+		$response = $this->get_people(
+			array(
+				'search'   => 'a',
+				'document' => $document,
+				'per_page' => 1,
+			)
+		);
+
+		$this->assertSame( array( $editor ), array_column( $response->get_data(), 'id' ) );
+		// Members can share a name, so the ID keeps the pages in step.
+		$this->assertSame(
+			array(
+				'display_name' => 'ASC',
+				'ID'           => 'ASC',
+			),
+			$this->last_query_vars['orderby']
+		);
+	}
+
+	public function test_search_stops_after_five_pages_of_unreadable_members(): void {
+		$admin = $this->create_user( 'administrator', 'Admin' );
+		// Four candidates per page at per_page 1: 24 Authors fill six pages.
+		for ( $i = 0; $i < 24; $i++ ) {
+			$this->create_user( 'author', "Aaron {$i}" );
+		}
+		$this->create_user( 'editor', 'Abby Editor' );
+		wp_set_current_user( $admin );
+		$document           = $this->create_document( $admin, 'private' );
+		$this->user_queries = 0;
+
+		$response = $this->get_people(
+			array(
+				'search'   => 'a',
+				'document' => $document,
+				'per_page' => 1,
+			)
+		);
+
+		$this->assertSame( array(), $response->get_data() );
+		$this->assertSame( 5, $this->user_queries );
 	}
 
 	public function test_search_caps_results_at_per_page(): void {
@@ -193,11 +248,13 @@ final class Test_Rest_People_Controller extends BaseTestCase {
 	 * @return int[] User ids, the shape the query reads for `fields => all`.
 	 */
 	public function answer_user_query( $results, WP_User_Query $query ): array {
+		++$this->user_queries;
 		$vars                  = $query->query_vars;
 		$this->last_query_vars = array_filter(
 			array(
 				'capability'     => $vars['capability'] ?? null,
 				'search_columns' => $vars['search_columns'] ?? array(),
+				'orderby'        => $vars['orderby'] ?? null,
 			)
 		);
 
@@ -225,7 +282,7 @@ final class Test_Rest_People_Controller extends BaseTestCase {
 
 		return array_map(
 			static fn( WP_User $user ): int => (int) $user->ID,
-			array_slice( $users, 0, (int) $vars['number'] )
+			array_slice( $users, ( max( 1, (int) ( $vars['paged'] ?? 1 ) ) - 1 ) * (int) $vars['number'], (int) $vars['number'] )
 		);
 	}
 

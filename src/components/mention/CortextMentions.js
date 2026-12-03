@@ -75,36 +75,118 @@ function mentionIdsInHTML( html ) {
 		: NO_MENTIONS;
 }
 
+function isPlainObject( value ) {
+	return Object.getPrototypeOf( value ) === Object.prototype;
+}
+
+function mergeMentionIds( list ) {
+	const documents = new Set();
+	const people = new Set();
+	list.forEach( ( ids ) => {
+		ids.documents.forEach( ( id ) => documents.add( id ) );
+		ids.people.forEach( ( id ) => people.add( id ) );
+	} );
+	return documents.size || people.size
+		? { documents: [ ...documents ], people: [ ...people ] }
+		: NO_MENTIONS;
+}
+
+// Rich text can also sit deeper in an attribute, like table cells
+// (`body[].cells[].content`), so arrays and plain objects are walked too.
+//
 // The selectors below run on every editor change. An edited `RichTextData`
 // serializes again on each `toHTMLString()`, so remember the ids per value:
-// values never change, and blocks nobody touched keep theirs.
+// attribute values are never changed in place, and blocks nobody touched keep
+// theirs.
 function mentionIdsInValue( value ) {
 	if ( typeof value === 'string' ) {
 		return mentionIdsInHTML( value );
 	}
-	if ( typeof value?.toHTMLString !== 'function' ) {
+	if ( ! value || typeof value !== 'object' ) {
 		return NO_MENTIONS;
 	}
 	let ids = mentionIdsByValue.get( value );
-	if ( ! ids ) {
-		ids = mentionIdsInHTML( value.toHTMLString() );
-		mentionIdsByValue.set( value, ids );
+	if ( ids ) {
+		return ids;
 	}
+	if ( typeof value.toHTMLString === 'function' ) {
+		ids = mentionIdsInHTML( value.toHTMLString() );
+	} else if ( Array.isArray( value ) ) {
+		ids = mergeMentionIds( value.map( mentionIdsInValue ) );
+	} else if ( isPlainObject( value ) ) {
+		ids = mergeMentionIds(
+			Object.values( value ).map( mentionIdsInValue )
+		);
+	} else {
+		ids = NO_MENTIONS;
+	}
+	mentionIdsByValue.set( value, ids );
 	return ids;
 }
 
-function collectEditorMentionIds( blocks ) {
-	const documents = new Set();
-	const people = new Set();
-	blocks.forEach( ( block ) => {
-		Object.values( block.attributes ?? {} ).forEach( ( value ) => {
-			const ids = mentionIdsInValue( value );
-			ids.documents.forEach( ( id ) => documents.add( id ) );
-			ids.people.forEach( ( id ) => people.add( id ) );
-		} );
-	} );
-	const sorted = ( set ) => [ ...set ].sort( ( a, b ) => a - b );
-	return { documents: sorted( documents ), people: sorted( people ) };
+// Rewrites the rich text inside `value` that holds a mention of `kind`, and
+// returns the value untouched when nothing changed.
+function rewriteMentionValue( value, kind, rewriteHTML ) {
+	if ( ! mentionIdsInValue( value )[ kind ].length ) {
+		return { value, changed: false };
+	}
+	if (
+		typeof value === 'string' ||
+		typeof value.toHTMLString === 'function'
+	) {
+		const result = rewriteHTML( attributeHTML( value ) );
+		return result.changed
+			? { value: result.html, changed: true }
+			: { value, changed: false };
+	}
+	const entries = Object.entries( value ).map( ( [ key, child ] ) => [
+		key,
+		rewriteMentionValue( child, kind, rewriteHTML ),
+	] );
+	if ( ! entries.some( ( [ , result ] ) => result.changed ) ) {
+		return { value, changed: false };
+	}
+	if ( Array.isArray( value ) ) {
+		return {
+			value: entries.map( ( [ , result ] ) => result.value ),
+			changed: true,
+		};
+	}
+	return {
+		value: Object.fromEntries(
+			entries.map( ( [ key, result ] ) => [ key, result.value ] )
+		),
+		changed: true,
+	};
+}
+
+export function rewriteBlockMentions( blocks, kind, rewriteHTML ) {
+	return blocks
+		.map( ( block ) => {
+			const attributes = {};
+			Object.entries( block.attributes ?? {} ).forEach(
+				( [ key, value ] ) => {
+					const result = rewriteMentionValue(
+						value,
+						kind,
+						rewriteHTML
+					);
+					if ( result.changed ) {
+						attributes[ key ] = result.value;
+					}
+				}
+			);
+			return { clientId: block.clientId, attributes };
+		} )
+		.filter( ( { attributes } ) => Object.keys( attributes ).length > 0 );
+}
+
+export function collectEditorMentionIds( blocks ) {
+	const ids = mergeMentionIds(
+		blocks.map( ( block ) => mentionIdsInValue( block.attributes ?? {} ) )
+	);
+	const sorted = ( list ) => [ ...list ].sort( ( a, b ) => a - b );
+	return { documents: sorted( ids.documents ), people: sorted( ids.people ) };
 }
 
 function collectBlocks( blocks, out = [] ) {
@@ -356,28 +438,13 @@ function usePersonMentionRefresh( {
 		if ( ! personIds ) {
 			return;
 		}
-		collectBlocks(
-			registry.select( blockEditorStore ).getBlocks()
-		).forEach( ( block ) => {
-			const nextAttributes = {};
-			Object.entries( block.attributes ?? {} ).forEach(
-				( [ key, value ] ) => {
-					if ( ! mentionIdsInValue( value ).people.length ) {
-						return;
-					}
-					const result = rewritePersonSnapshots(
-						attributeHTML( value ),
-						getPerson
-					);
-					if ( result.changed ) {
-						nextAttributes[ key ] = result.html;
-					}
-				}
-			);
-			if ( Object.keys( nextAttributes ).length > 0 ) {
-				__unstableMarkNextChangeAsNotPersistent();
-				updateBlockAttributes( block.clientId, nextAttributes );
-			}
+		rewriteBlockMentions(
+			collectBlocks( registry.select( blockEditorStore ).getBlocks() ),
+			'people',
+			( html ) => rewritePersonSnapshots( html, getPerson )
+		).forEach( ( { clientId, attributes } ) => {
+			__unstableMarkNextChangeAsNotPersistent();
+			updateBlockAttributes( clientId, attributes );
 		} );
 	}, [
 		personIds,
@@ -450,53 +517,30 @@ export default function CortextMentions() {
 			registry.select( blockEditorStore ).getBlocks()
 		);
 		const targets = new Map();
-		blocks.forEach( ( block ) => {
-			Object.values( block.attributes ?? {} ).forEach( ( value ) => {
-				mentionIdsInValue( value ).documents.forEach( ( id ) => {
-					if ( targets.has( id ) ) {
-						return;
-					}
-					const record = core.getEntityRecord(
-						'postType',
-						DOCUMENT_POST_TYPE,
-						id,
-						TARGET_QUERY
-					);
-					if ( record ) {
-						targets.set( id, {
-							title: documentTitle( record ),
-							href: record.link,
-						} );
-					}
+		collectEditorMentionIds( blocks ).documents.forEach( ( id ) => {
+			const record = core.getEntityRecord(
+				'postType',
+				DOCUMENT_POST_TYPE,
+				id,
+				TARGET_QUERY
+			);
+			if ( record ) {
+				targets.set( id, {
+					title: documentTitle( record ),
+					href: record.link,
 				} );
-			} );
+			}
 		} );
 
 		if ( targets.size === 0 ) {
 			return;
 		}
 
-		blocks.forEach( ( block ) => {
-			const nextAttributes = {};
-			Object.entries( block.attributes ?? {} ).forEach(
-				( [ key, value ] ) => {
-					if ( ! mentionIdsInValue( value ).documents.length ) {
-						return;
-					}
-					const result = rewriteMentionSnapshots(
-						attributeHTML( value ),
-						targets
-					);
-					if ( result.changed ) {
-						nextAttributes[ key ] = result.html;
-					}
-				}
-			);
-
-			if ( Object.keys( nextAttributes ).length > 0 ) {
-				__unstableMarkNextChangeAsNotPersistent();
-				updateBlockAttributes( block.clientId, nextAttributes );
-			}
+		rewriteBlockMentions( blocks, 'documents', ( html ) =>
+			rewriteMentionSnapshots( html, targets )
+		).forEach( ( { clientId, attributes } ) => {
+			__unstableMarkNextChangeAsNotPersistent();
+			updateBlockAttributes( clientId, attributes );
 		} );
 	}, [
 		signature,

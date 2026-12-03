@@ -307,6 +307,24 @@ final class Test_Frontend_Mention_Renderer extends BaseTestCase {
 		$this->assertStringNotContainsString( 'Former Member', $rendered );
 	}
 
+	public function test_person_mention_with_a_nested_format_keeps_the_markup_balanced(): void {
+		$person = $this->create_user( 'editor', 'Jane' );
+		$html   = sprintf(
+			'<p><span class="note"><span class="cortext-person-mention" data-crtxt-user="%d"><span style="text-decoration:underline">J</span></span> after</span></p>',
+			$person
+		);
+
+		$rendered = $this->renderer->refresh_mentions( $html );
+
+		$this->assertSame(
+			sprintf(
+				'<p><span class="note"><span class="cortext-person-mention" data-crtxt-user="%d">Jane</span> after</span></p>',
+				$person
+			),
+			preg_replace( '# style="[^"]*"#', '', $rendered )
+		);
+	}
+
 	public function test_person_and_document_mentions_render_side_by_side(): void {
 		$person = $this->create_user( 'editor', 'Jane' );
 		$target = $this->create_document( 'Plan' );
