@@ -69,6 +69,19 @@ describe( 'formatDisplay', () => {
 			expect( link ).toHaveTextContent( 'Puerta del Sol' );
 		} );
 
+		it( 'links a place picked but not saved yet to its own spot', () => {
+			const { container } = renderDisplay(
+				{ text: 'Porto', coords: '41.1579,-8.6291' },
+				'place',
+				{ coords: '40.4168,-3.7038' }
+			);
+			const link = container.querySelector( 'a' );
+			expect( link ).toHaveTextContent( 'Porto' );
+			expect( link.getAttribute( 'href' ) ).toContain(
+				'mlat=41.1579&mlon=-8.6291'
+			);
+		} );
+
 		it( 'searches OpenStreetMap for a place without coordinates', () => {
 			const { container } = renderDisplay(
 				'Calle Mayor 3, Madrid',

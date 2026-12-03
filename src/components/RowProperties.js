@@ -26,7 +26,7 @@ import {
 	useState,
 } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
-import { dragHandle, seen, unseen } from '@wordpress/icons';
+import { dragHandle, external, seen, unseen } from '@wordpress/icons';
 import {
 	DndContext,
 	DragOverlay,
@@ -58,6 +58,7 @@ import { FieldTypeIcon } from './fields/fieldTypes';
 import Infotip from './Infotip';
 import MultiselectEdit from './MultiselectEdit';
 import FilesEdit from './fields/FilesEdit';
+import PlaceEditor from './fields/PlaceEditor';
 import { toRecordId } from '../hooks/fieldIds';
 import { elementsFromOptions } from '../hooks/optionElements';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
@@ -77,6 +78,12 @@ import {
 } from './rowDetailUtils';
 import RelationEditor from './relations/RelationEditor';
 import { withRelationTargetStatuses } from './relations/relationUtils';
+import {
+	isPlaceValue,
+	placeCoordsKey,
+	placeMapUrl,
+	placeText,
+} from '../utils/place';
 
 export const HIDDEN_PROPERTIES_DROP_TARGET =
 	'cortext-row-properties-hidden-drop-target';
@@ -100,6 +107,7 @@ function emptyLabel() {
 
 function ReadOnlyProperty( {
 	value,
+	coords,
 	type,
 	elements,
 	format,
@@ -121,7 +129,7 @@ function ReadOnlyProperty( {
 			</div>
 		);
 	}
-	const display = formatDisplay( value, type, { elements, format } );
+	const display = formatDisplay( value, type, { elements, format, coords } );
 	return (
 		<div className="cortext-row-detail__readonly">
 			{ display === '' ? emptyLabel() : display }
@@ -271,9 +279,7 @@ function saveErrorMessage( error ) {
 
 function shouldDebouncePropertySave( field ) {
 	const type = fieldType( field );
-	return [ 'text', 'email', 'phone', 'url', 'place', 'number' ].includes(
-		type
-	);
+	return [ 'text', 'email', 'phone', 'url', 'number' ].includes( type );
 }
 
 function savedMetaValue( updated, fieldId, fallback ) {
@@ -583,6 +589,7 @@ function PropertyControl( {
 	field,
 	rowId,
 	value,
+	coords,
 	elements,
 	relation,
 	onChange,
@@ -669,6 +676,36 @@ function PropertyControl( {
 				contentClassName="cortext-row-detail__date-popover"
 				closeOnCommit={ false }
 			/>
+		);
+	}
+
+	if ( type === 'place' ) {
+		const text = placeText( value );
+		return (
+			<div className="cortext-row-detail__place">
+				<PlaceEditor
+					value={ value }
+					coords={ coords }
+					onCommit={ onChange }
+					label={ label }
+					defaultOpen={ false }
+					triggerClassName="cortext-row-detail__property-trigger cortext-place-edit__toggle"
+					emptyLabel={ __( 'Empty', 'cortext' ) }
+				/>
+				{ text ? (
+					<Button
+						icon={ external }
+						size="small"
+						href={ placeMapUrl(
+							text,
+							isPlaceValue( value ) ? value.coords : coords
+						) }
+						target="_blank"
+						rel="noopener noreferrer"
+						label={ __( 'Open in OpenStreetMap', 'cortext' ) }
+					/>
+				) : null }
+			</div>
 		);
 	}
 
@@ -903,6 +940,7 @@ function RowProperty( {
 	let propertyValue = (
 		<ReadOnlyProperty
 			value={ value }
+			coords={ data.meta?.[ placeCoordsKey( field.id ) ] }
 			type={ displayType }
 			elements={ elements }
 			format={ format }
@@ -917,6 +955,7 @@ function RowProperty( {
 				field={ displayField }
 				rowId={ rowId }
 				value={ value }
+				coords={ data.meta?.[ placeCoordsKey( field.id ) ] }
 				elements={ elements }
 				relation={ relation }
 				onChange={ ( next ) =>
@@ -1239,9 +1278,15 @@ export default function RowProperties( {
 				return;
 			}
 
+			// A place's save also returns its coordinates.
+			const coordsKey = placeCoordsKey( fieldId );
 			setCommittedMeta( ( current ) => ( {
 				...current,
 				[ fieldId ]: savedMetaValue( updated, fieldId, entry.value ),
+				...( updated?.meta &&
+				Object.prototype.hasOwnProperty.call( updated.meta, coordsKey )
+					? { [ coordsKey ]: updated.meta[ coordsKey ] }
+					: {} ),
 			} ) );
 			if ( entry.hasHydratedValue ) {
 				setCommittedHydratedMeta( ( current ) => ( {

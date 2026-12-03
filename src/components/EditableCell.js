@@ -35,7 +35,13 @@ import { getReadOnlyState } from '../documents/readOnly';
 import { formatInSiteTimeZone, siteLocale } from '../utils/siteDate';
 import RelationReferences from './relations/RelationReferences';
 import { joinDateRange, parseDateRange } from '../utils/dateRange';
-import { placeCoordsKey, placeMapUrl } from '../utils/place';
+import PlaceEditor from './fields/PlaceEditor';
+import {
+	isPlaceValue,
+	placeCoordsKey,
+	placeMapUrl,
+	placeText,
+} from '../utils/place';
 
 // tech-debt.md#td-dataviews-inline-editing: DataViews 18 has no inline cell editing in any layout,
 // so we mount this component from `field.render` (a display renderer in
@@ -67,7 +73,6 @@ const TEXT_INPUT_TYPES = new Set( [
 	'email',
 	'phone',
 	'url',
-	'place',
 	'number',
 ] );
 const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -415,10 +420,16 @@ export function formatDisplay( value, type, options = {} ) {
 	}
 
 	if ( type === 'place' ) {
-		const text = String( value ).trim();
+		const text = String( placeText( value ) ).trim();
+		if ( text === '' ) {
+			return '';
+		}
 		return (
 			<a
-				href={ placeMapUrl( text, coords ) }
+				href={ placeMapUrl(
+					text,
+					isPlaceValue( value ) ? value.coords : coords
+				) }
 				target="_blank"
 				rel="noopener noreferrer"
 				className="cortext-cell-link"
@@ -1403,6 +1414,16 @@ export default function EditableCell( {
 					value={ value }
 					type={ fieldType }
 					format={ effectiveFormat }
+					onCommit={ commit }
+					onCancel={ closeEditor }
+					label={ label }
+				/>
+			);
+		} else if ( fieldType === 'place' ) {
+			editor = (
+				<PlaceEditor
+					value={ value }
+					coords={ item?.meta?.[ placeCoordsKey( fieldId ) ] }
 					onCommit={ commit }
 					onCancel={ closeEditor }
 					label={ label }

@@ -878,6 +878,81 @@ describe( 'RowProperties', () => {
 		}
 	} );
 
+	it( 'saves a place with its coordinates and links to where it is', async () => {
+		let resolveSave;
+		mockSaveEntityRecord.mockReturnValue(
+			new Promise( ( resolve ) => {
+				resolveSave = resolve;
+			} )
+		);
+		const fields = [
+			{
+				id: 'field-8',
+				label: 'Office',
+				cortextFieldType: 'place',
+				editable: true,
+			},
+		];
+		render(
+			<RowProperties
+				fields={ fields }
+				row={ {
+					id: 99,
+					meta: {
+						'field-8': 'Madrid',
+						'place-coords-8': '40.4168,-3.7038',
+					},
+				} }
+			/>
+		);
+		// The components mock renders the link button as a button.
+		const mapLink = () =>
+			screen.getByRole( 'button', { name: 'Open in OpenStreetMap' } );
+		expect( mapLink() ).toHaveAttribute(
+			'href',
+			expect.stringContaining( 'mlat=40.4168&mlon=-3.7038' )
+		);
+
+		fireEvent.change(
+			screen.getByRole( 'searchbox', { name: 'Search for a place' } ),
+			{ target: { value: 'Porto' } }
+		);
+		await act( async () => {
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Use “Porto”' } )
+			);
+		} );
+
+		expect( mockSaveEntityRecord ).toHaveBeenCalledWith(
+			'postType',
+			expect.any( String ),
+			{ id: 99, meta: { 'field-8': 'Porto', 'place-coords-8': '' } },
+			{ throwOnError: true }
+		);
+		// While it saves, the link already follows the new place.
+		expect( mapLink() ).toHaveAttribute(
+			'href',
+			'https://www.openstreetmap.org/search?query=Porto'
+		);
+
+		await act( async () => {
+			resolveSave( {
+				id: 99,
+				meta: {
+					'field-8': 'Porto',
+					'place-coords-8': '41.1579,-8.6291',
+				},
+			} );
+		} );
+
+		await waitFor( () =>
+			expect( mapLink() ).toHaveAttribute(
+				'href',
+				expect.stringContaining( 'mlat=41.1579&mlon=-8.6291' )
+			)
+		);
+	} );
+
 	it( 'keeps field save responses from overwriting other edited fields', async () => {
 		jest.useFakeTimers();
 		const resolvers = [];

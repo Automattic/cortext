@@ -47,7 +47,7 @@ Not yet. Cortext is ready to try, but still early. Use it somewhere low-stakes b
 
 = Does Cortext connect to external services? =
 
-Only when you ask it to. Everyday use stays inside WordPress with no external calls. The one exception is the optional Notion import; the External services section below covers what it sends and when.
+Only when you ask it to. Everyday use stays inside WordPress with no external calls. The exceptions are the optional Notion import and looking up a place on OpenStreetMap; the External services section below covers what each sends and when.
 
 = Where is the source for the built JavaScript and CSS? =
 
@@ -63,11 +63,15 @@ Cortext is in beta and feedback helps. Open an issue at https://github.com/Autom
 
 == External services ==
 
-Cortext runs inside your WordPress install. The only external service it can reach is the optional Notion import.
+Cortext runs inside your WordPress install. It reaches two external services, each only when you ask: the optional Notion import, and OpenStreetMap's place search.
 
 The import reads content from a Notion workspace into Cortext. It runs only when you connect Notion with an integration token and start an import; nothing leaves your site otherwise. The token is saved on your site for the user who added it, and deleted when they disconnect. When you connect or run an import, Cortext sends that token and the IDs of the collections you picked to the Notion API at api.notion.com, which returns the content to store in WordPress.
 
 Notion's Terms of Service (https://www.notion.so/28ffdd083dc3473e9c2da6ec011b58ac) and Privacy Policy (https://www.notion.com/trust/privacy-policy) cover that traffic.
+
+Place search finds where a place is for a Place property. It runs only when you type a place in a Place property and press Enter. Your browser then sends the text you typed and your site's language to OpenStreetMap's Nominatim service at nominatim.openstreetmap.org, which returns matching places. Like any request from a browser, it also shows Nominatim your IP address and your site's address. The name and coordinates of the one you pick are saved on your site. Links on places open openstreetmap.org.
+
+OpenStreetMap's Nominatim usage policy (https://operations.osmfoundation.org/policies/nominatim/) and the OpenStreetMap Foundation's Privacy Policy (https://osmfoundation.org/wiki/Privacy_Policy) cover that traffic.
 
 == Screenshots ==
 
