@@ -39,7 +39,7 @@ import {
 	useOpenDocumentId,
 } from './DocumentPeekProvider';
 import { CurrentViewModeProvider } from './CurrentViewModeContext';
-import { RowMutationContext } from './EditableCell';
+import { NESTED_LINK_SELECTOR, RowMutationContext } from './EditableCell';
 import CardPreviewPicker from './CardPreviewPicker';
 import { filesPreviewField } from './fields/FilesPreview';
 import {
@@ -140,6 +140,7 @@ const ROW_SAVE_REFRESH_DELAY_MS = 400;
 // uses blank-row clicks and keyboard activation to open the row instead.
 const EMPTY_DATA_VIEW_SELECTION = [];
 const LIST_ROW_EMPTY_CLICK_TARGET_SELECTOR = '.dataviews-view-list__item';
+const CELL_LINK_SELECTOR = `.cortext-editable-cell ${ NESTED_LINK_SELECTOR }`;
 const ignoreDataViewsSelectionChange = () => {};
 
 export default function CollectionDataViews( {
@@ -1031,6 +1032,16 @@ export default function CollectionDataViews( {
 	);
 	const handleDataViewClickCapture = useCallback(
 		( event ) => {
+			// DataViews turns modifier clicks anywhere in a row into row
+			// selection. On a link inside a cell, they open the link the
+			// browser's way instead (new tab or window).
+			if (
+				( event.metaKey || event.ctrlKey || event.shiftKey ) &&
+				event.target?.closest?.( CELL_LINK_SELECTOR )
+			) {
+				event.stopPropagation();
+				return;
+			}
 			captureSelectionIntent( event );
 			handleDataViewClick( event );
 		},

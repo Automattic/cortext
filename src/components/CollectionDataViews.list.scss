@@ -363,6 +363,8 @@ $list-row-open-background: #f3f3f3;
 	.dataviews-view-list__field-value .cortext-editable-cell > :first-child {
 		position: relative;
 		display: inline-flex;
+		flex-direction: row;
+		align-items: center;
 		max-width: 100%;
 		vertical-align: top;
 		min-height: $grid-unit-30;
@@ -386,8 +388,27 @@ $list-row-open-background: #f3f3f3;
 		outline: none;
 	}
 
+	// Links fill the whole value, so the pencil is the way to edit them.
+	// It keeps its space while hidden so values don't shift on hover.
 	.dataviews-view-list__field-value .cortext-editable-cell__edit-indicator {
-		display: none;
+		display: block;
+		flex-shrink: 0;
+		margin-inline-start: $grid-unit-05;
+		color: $gray-700;
+		opacity: 0;
+		transition:
+			color 120ms ease,
+			opacity 120ms ease;
+	}
+
+	.dataviews-view-list__field-value
+	.cortext-editable-cell__shell:hover
+	.cortext-editable-cell__edit-indicator,
+	.dataviews-view-list__field-value
+	.cortext-editable-cell__shell:focus-visible
+	.cortext-editable-cell__edit-indicator {
+		color: $gray-900;
+		opacity: 1;
 	}
 
 	.dataviews-view-list__field-value .cortext-editable-cell__display {

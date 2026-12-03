@@ -108,6 +108,9 @@ function FieldError( { message } ) {
 const URL_PATTERN = /^https?:\/\//i;
 const NESTED_DISPLAY_INTERACTIVE_SELECTOR =
 	'a, button, input, textarea, select, [contenteditable="true"], [role="button"]';
+// Links inside a cell (URL, phone, relation chips) handle their own clicks
+// and Enter, so they navigate instead of opening the editor.
+export const NESTED_LINK_SELECTOR = 'a[href]';
 
 // Clamp decimals to a sane range; Intl.NumberFormat throws above 100.
 function clampDecimals( decimals ) {
@@ -588,9 +591,18 @@ function CellContent( { children } ) {
 	);
 }
 
+function isNestedLink( event ) {
+	const link = event.target?.closest?.( NESTED_LINK_SELECTOR );
+	return (
+		!! link &&
+		link !== event.currentTarget &&
+		event.currentTarget.contains( link )
+	);
+}
+
 function CellShell( { children, onActivate, ariaLabel, className, disabled } ) {
 	const activateFromNestedInteractive = ( event ) => {
-		if ( disabled ) {
+		if ( disabled || isNestedLink( event ) ) {
 			return;
 		}
 		const target = event.target;
@@ -628,6 +640,12 @@ function CellShell( { children, onActivate, ariaLabel, className, disabled } ) {
 				disabled
 					? undefined
 					: ( event ) => {
+							if (
+								event.key === 'Enter' &&
+								isNestedLink( event )
+							) {
+								return;
+							}
 							if ( event.key === 'Enter' || event.key === ' ' ) {
 								event.preventDefault();
 								onActivate();
