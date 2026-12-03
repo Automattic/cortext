@@ -462,6 +462,38 @@ describe( 'document-properties Customize properties mode', () => {
 		expect( mockAdditionalProps[ 88 ].onRemove ).toBeUndefined();
 	} );
 
+	it( 'shows fixed traits without loading or changing them', () => {
+		mockTraits = {
+			collections: [],
+			isResolving: false,
+			isUnknown: false,
+			refresh: jest.fn(),
+		};
+		mockContext = {
+			...mockContext,
+			traits: [ { id: 77, title: 'Projects' } ],
+		};
+
+		render( <Edit /> );
+
+		expect( mockTraitsDocumentId ).toBeNull();
+		expect(
+			screen.getByRole( 'button', { name: 'Projects' } )
+		).toBeInTheDocument();
+		expect( mockTraitArgs.isReadOnly ).toBe( true );
+		expect( screen.queryByTestId( 'add-trait' ) ).toBeNull();
+		// The group menu may still offer "Add property" to the collection.
+		const menu = screen.queryByRole( 'button', {
+			name: 'Actions for Projects',
+		} );
+		if ( menu ) {
+			fireEvent.click( menu );
+		}
+		expect(
+			screen.queryByRole( 'menuitem', { name: 'Remove trait' } )
+		).toBeNull();
+	} );
+
 	it( 'folds a trait group and remembers it for the collection', () => {
 		const { unmount } = render( <Edit /> );
 

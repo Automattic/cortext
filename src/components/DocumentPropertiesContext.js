@@ -5,6 +5,8 @@ import { createContext, useContext, useMemo } from '@wordpress/element';
 //
 // Canvas sets this up for full-page rows; RowEditor sets it up for detail
 // panes. Pages and rows without fields have no provider, so consumers get null.
+// `traits` fixes the collections the properties block shows, for documents
+// that aren't stored ones, like a template.
 const DocumentPropertiesContext = createContext( null );
 
 export function DocumentPropertiesProvider( {
@@ -22,6 +24,7 @@ export function DocumentPropertiesProvider( {
 	onLayoutEditingChange,
 	onRequestLayoutEdit,
 	onToggleVisible,
+	traits,
 	children,
 } ) {
 	const value = useMemo(
@@ -40,6 +43,7 @@ export function DocumentPropertiesProvider( {
 			onLayoutEditingChange,
 			onRequestLayoutEdit,
 			onToggleVisible,
+			traits,
 		} ),
 		[
 			collectionId,
@@ -56,6 +60,7 @@ export function DocumentPropertiesProvider( {
 			onLayoutEditingChange,
 			onRequestLayoutEdit,
 			onToggleVisible,
+			traits,
 		]
 	);
 	return (
