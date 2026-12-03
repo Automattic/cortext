@@ -1,11 +1,8 @@
-import { __, _n, sprintf } from '@wordpress/i18n';
+import { __ } from '@wordpress/i18n';
 import { useDispatch } from '@wordpress/data';
-import { useCallback, useEffect, useState } from '@wordpress/element';
+import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import {
 	Button,
-	Card,
-	CheckboxControl,
-	CardBody,
 	Icon,
 	Notice,
 	Spinner,
@@ -18,17 +15,11 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
-import {
-	chevronDown,
-	chevronLeft,
-	chevronRight,
-	plugins,
-} from '@wordpress/icons';
-
-import { useNavigate } from '@tanstack/react-router';
+import { chevronLeft, plugins } from '@wordpress/icons';
 
 import './ImportPane.scss';
 import ImportHistory from './ImportHistory';
+import NotionPicker from './NotionPicker';
 import { NotionConnectForm, NotionConnection } from './NotionConnect';
 import {
 	connect,
@@ -38,11 +29,8 @@ import {
 	getConnection,
 	runImport,
 } from './notionImport';
-import { notesSummary, skippedSummary } from './notionSkippedSummary';
-import { updateSummary } from './notionUpdateSummary';
 import { DOCUMENT_POST_TYPE, FULL_PAGE_COLLECTION_QUERY } from '../collections';
 import { ACTIVE_PAGES_QUERY } from './page-queries';
-import { computeDocumentUri } from '../router/useResolveEntity';
 import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
 
 export default function ImportPane() {
@@ -96,10 +84,14 @@ export default function ImportPane() {
 	// Bumped when an import stops, so the recent imports load again.
 	const [ historyKey, setHistoryKey ] = useState( 0 );
 
-	// Run one server-side import: a page, or the collections picked
+	// Imports run one after another, so they don't compete for Notion's
+	// rate limit.
+	const queue = useRef( Promise.resolve() );
+
+	// Queue one server-side import: a page, or the collections picked
 	// together. The client orchestrates the start → tick loop and shows the
-	// progress on each card, keyed by Notion id. Several imports can run in
-	// parallel; a card that's importing can't start another one.
+	// progress on each item, keyed by Notion id. An item that's importing or
+	// waiting its turn can't start another one.
 	const runJob = useCallback(
 		( ids, source, cardProgress ) => {
 			if ( ! connectedAt || ! ids.length ) {
@@ -116,7 +108,7 @@ export default function ImportPane() {
 				} );
 
 			updateCards( () => ( {
-				status: 'running',
+				status: 'queued',
 				processed: 0,
 				message: null,
 			} ) );
@@ -143,36 +135,41 @@ export default function ImportPane() {
 			let started = false;
 			const refreshHistory = () => setHistoryKey( ( key ) => key + 1 );
 
-			runImport(
-				source,
-				( progress ) => {
-					if ( ! started && progress.document_id ) {
-						started = true;
+			const run = () => {
+				updateCards( ( prev ) => ( { ...prev, status: 'running' } ) );
+				return runImport(
+					source,
+					( progress ) => {
+						if ( ! started && progress.document_id ) {
+							started = true;
+							refreshSidebar();
+						}
+						updateCards( ( prev, id ) => ( {
+							...prev,
+							status:
+								progress.status === 'done' ? 'done' : 'running',
+							phase: progress.phase,
+							retryAfter: progress.retryAfter ?? 0,
+							message: null,
+							...cardProgress( progress, id, prev ),
+						} ) );
+					},
+					// A failed import is listed once the server has it.
+					refreshHistory
+				)
+					.then( () => {
 						refreshSidebar();
-					}
-					updateCards( ( prev, id ) => ( {
-						...prev,
-						status: progress.status === 'done' ? 'done' : 'running',
-						phase: progress.phase,
-						retryAfter: progress.retryAfter ?? 0,
-						message: null,
-						...cardProgress( progress, id, prev ),
-					} ) );
-				},
-				// A failed import is listed once the server has it.
-				refreshHistory
-			)
-				.then( () => {
-					refreshSidebar();
-					refreshHistory();
-				} )
-				.catch( ( err ) => {
-					updateCards( ( prev ) => ( {
-						status: 'error',
-						processed: prev.processed ?? 0,
-						message: err?.message ?? String( err ),
-					} ) );
-				} );
+						refreshHistory();
+					} )
+					.catch( ( err ) => {
+						updateCards( ( prev ) => ( {
+							status: 'error',
+							processed: prev.processed ?? 0,
+							message: err?.message ?? String( err ),
+						} ) );
+					} );
+			};
+			queue.current = queue.current.then( run );
 		},
 		[ connectedAt, invalidateResolution ]
 	);
@@ -388,7 +385,8 @@ function ImportSources( { onPick } ) {
 }
 
 // The collections and pages come from separate requests, and the pages can
-// take many, so each section loads, fails and retries on its own.
+// take many batches; the picker shows once the collections and the first
+// batch are in, and a failed list can be tried again.
 function ImportBody( {
 	collectionsList,
 	pagesList,
@@ -396,56 +394,77 @@ function ImportBody( {
 	onImportCollections,
 	importJobs,
 } ) {
-	// Names the collections notes point to.
-	const titleOf = ( id ) =>
-		collectionsList.data?.find( ( c ) => c.id === id )?.title || undefined;
-
-	const isEmpty = ( list ) =>
-		list.hasResolved && ! list.error && ! list.data.length;
-	if ( isEmpty( collectionsList ) && isEmpty( pagesList ) ) {
+	const lists = [ collectionsList, pagesList ];
+	const failed = lists.find( ( list ) => list.hasResolved && list.error );
+	const failure = failed && (
+		<VStack spacing={ 3 } alignment="left">
+			<Notice status="error" isDismissible={ false }>
+				{ failed.error }
+			</Notice>
+			<Button variant="primary" onClick={ failed.retry }>
+				{ __( 'Retry', 'cortext' ) }
+			</Button>
+		</VStack>
+	);
+	// The tree shows once the collections are in and the first pages have
+	// come; the rest of the pages join it as they arrive. A list that fails
+	// later keeps what came, so the tree and what's picked in it stay.
+	// Looking again after Notion shared nothing starts from the spinner.
+	const searching =
+		lists.every( ( list ) => ! list.data?.length ) &&
+		lists.some( ( list ) => ! list.hasResolved );
+	if ( ! collectionsList.data || ! pagesList.data || searching ) {
+		return (
+			failure || (
+				<HStack justify="flex-start" expanded={ false }>
+					<Spinner />
+					<Text variant="muted">
+						{ __( 'Searching Notion…', 'cortext' ) }
+					</Text>
+				</HStack>
+			)
+		);
+	}
+	if (
+		! failed &&
+		lists.every( ( list ) => list.hasResolved && ! list.data.length )
+	) {
 		return (
 			<NothingShared
-				onRetry={ () => {
-					collectionsList.retry();
-					pagesList.retry();
-				} }
+				onRetry={ () => lists.forEach( ( list ) => list.retry() ) }
 			/>
 		);
 	}
 
 	return (
-		<VStack spacing={ 6 }>
-			<Heading level={ 2 }>
-				{ __( 'What should we bring over?', 'cortext' ) }
-			</Heading>
-			<section className="cortext-import-pane__section">
-				<Heading level={ 4 }>
-					{ __( 'Collections', 'cortext' ) }
+		<VStack spacing={ 4 }>
+			<VStack spacing={ 2 }>
+				<Heading level={ 2 }>
+					{ __( 'What should we bring over?', 'cortext' ) }
 				</Heading>
-				<NotionList list={ collectionsList }>
-					{ ( collections ) => (
-						<CollectionsList
-							collections={ collections }
-							onImport={ onImportCollections }
-							importJobs={ importJobs }
-							titleOf={ titleOf }
-						/>
+				<Text variant="muted">
+					{ __(
+						'Picking a page brings everything inside it.',
+						'cortext'
 					) }
-				</NotionList>
-			</section>
-			<section className="cortext-import-pane__section">
-				<Heading level={ 4 }>{ __( 'Pages', 'cortext' ) }</Heading>
-				<NotionList list={ pagesList }>
-					{ ( pages ) => (
-						<PagesList
-							pages={ pages }
-							onImport={ onImportPage }
-							importJobs={ importJobs }
-							titleOf={ titleOf }
-						/>
-					) }
-				</NotionList>
-			</section>
+				</Text>
+			</VStack>
+			{ failure }
+			<NotionPicker
+				pages={ pagesList.data }
+				collections={ collectionsList.data }
+				importJobs={ importJobs }
+				onImportPages={ onImportPage }
+				onImportCollections={ onImportCollections }
+			/>
+			{ ! pagesList.hasResolved && (
+				<HStack justify="flex-start" expanded={ false }>
+					<Spinner />
+					<Text variant="muted">
+						{ __( 'Still finding pages…', 'cortext' ) }
+					</Text>
+				</HStack>
+			) }
 		</VStack>
 	);
 }
@@ -478,454 +497,16 @@ function NothingShared( { onRetry } ) {
 	);
 }
 
-// One section's list once it's in, or its spinner, or its error with a way
-// to try again.
-function NotionList( { list, children } ) {
-	if ( list.hasResolved && list.error ) {
-		return (
-			<VStack spacing={ 3 } alignment="left">
-				<Notice status="error" isDismissible={ false }>
-					{ list.error }
-				</Notice>
-				<Button variant="primary" onClick={ list.retry }>
-					{ __( 'Retry', 'cortext' ) }
-				</Button>
-			</VStack>
-		);
-	}
-	if ( ! list.hasResolved ) {
-		return (
-			<HStack justify="flex-start" expanded={ false }>
-				<Spinner />
-				<Text variant="muted">
-					{ __( 'Searching Notion…', 'cortext' ) }
-				</Text>
-			</HStack>
-		);
-	}
-	return children( list.data );
-}
-
-function CollectionsList( { collections, onImport, importJobs, titleOf } ) {
-	const [ selected, setSelected ] = useState( [] );
-
-	if ( collections.length === 0 ) {
-		return (
-			<Text variant="muted">
-				{ __( 'No collections shared with Cortext yet.', 'cortext' ) }
-			</Text>
-		);
-	}
-
-	const toggle = ( id, isChecked ) =>
-		setSelected( ( prev ) =>
-			isChecked ? [ ...prev, id ] : prev.filter( ( s ) => s !== id )
-		);
-	const handleImport = () => {
-		onImport( selected );
-		setSelected( [] );
-	};
-
-	return (
-		<VStack spacing={ 4 }>
-			<HStack justify="flex-start">
-				<Button
-					variant="primary"
-					size="compact"
-					disabled={ ! selected.length }
-					accessibleWhenDisabled
-					onClick={ handleImport }
-				>
-					{ selected.length
-						? sprintf(
-								/* translators: %d: number of collections picked for import */
-								_n(
-									'Import %d collection',
-									'Import %d collections',
-									selected.length,
-									'cortext'
-								),
-								selected.length
-						  )
-						: __( 'Import', 'cortext' ) }
-				</Button>
-				<Text variant="muted">
-					{ __(
-						'Pick related collections together to keep the links between them.',
-						'cortext'
-					) }
-				</Text>
-			</HStack>
-			<ul className="cortext-import-collections">
-				{ collections.map( ( c ) => (
-					<ImportCard
-						key={ c.id }
-						item={ { id: c.id, title: c.title } }
-						job={ importJobs?.[ c.id ] }
-						isSelected={ selected.includes( c.id ) }
-						titleOf={ titleOf }
-						onSelect={ ( isChecked ) => toggle( c.id, isChecked ) }
-					/>
-				) ) }
-			</ul>
-		</VStack>
-	);
-}
-
-// Pages as a tree: the ones whose parent isn't in the list sit at the top,
-// and each opens to show its child pages, which can be imported on their
-// own too.
-function PagesList( { pages, onImport, importJobs, titleOf } ) {
-	const [ expanded, setExpanded ] = useState( {} );
-
-	if ( pages.length === 0 ) {
-		return (
-			<Text variant="muted">
-				{ __( 'No pages shared with Cortext yet.', 'cortext' ) }
-			</Text>
-		);
-	}
-
-	const ids = new Set( pages.map( ( p ) => p.id ) );
-	const childrenOf = new Map();
-	for ( const page of pages ) {
-		const parent = ids.has( page.parent_id ) ? page.parent_id : '';
-		childrenOf.set( parent, [
-			...( childrenOf.get( parent ) ?? [] ),
-			page,
-		] );
-	}
-	const toggle = ( id ) =>
-		setExpanded( ( prev ) => ( { ...prev, [ id ]: ! prev[ id ] } ) );
-
-	const renderLevel = ( parentId ) => (
-		<ul
-			className={
-				parentId
-					? 'cortext-import-collections cortext-import-collections--nested'
-					: 'cortext-import-collections'
-			}
-		>
-			{ childrenOf.get( parentId ).map( ( page ) => {
-				const hasChildren = childrenOf.has( page.id );
-				const isExpanded = !! expanded[ page.id ];
-				return (
-					<ImportCard
-						key={ page.id }
-						item={ {
-							id: page.id,
-							title: page.title,
-							source: { page_id: page.id },
-						} }
-						job={ importJobs?.[ page.id ] }
-						onImport={ onImport }
-						titleOf={ titleOf }
-						nameCollections
-						toggle={
-							hasChildren && (
-								<Button
-									size="small"
-									icon={
-										isExpanded ? chevronDown : chevronRight
-									}
-									label={
-										isExpanded
-											? __(
-													'Hide pages inside',
-													'cortext'
-											  )
-											: __(
-													'Show pages inside',
-													'cortext'
-											  )
-									}
-									aria-expanded={ isExpanded }
-									onClick={ () => toggle( page.id ) }
-								/>
-							)
-						}
-					>
-						{ hasChildren && isExpanded && renderLevel( page.id ) }
-					</ImportCard>
-				);
-			} ) }
-		</ul>
-	);
-
-	return renderLevel( '' );
-}
-
-// One row in the collections or pages list: title, status and action.
-// Renders as a card; error state adds an extra line below for the message.
-// `toggle` sits before the title, and `children` (a page's nested list)
-// after the card. A card with `onSelect` is picked with a checkbox and
-// imported from the list's button, so its only action is Open.
-function ImportCard( {
-	item,
-	job,
-	onImport,
-	isSelected,
-	onSelect,
-	titleOf,
-	nameCollections = false,
-	toggle,
-	children,
-} ) {
-	const navigate = useNavigate();
-
-	const [ timeUntilRetry, setTimeUntilRetry ] = useState( null );
-
-	const status = job?.status ?? 'idle';
-	const processed = job?.processed ?? 0;
-	const contentTotal = job?.contentTotal ?? 0;
-	const contentDone = job?.contentDone ?? 0;
-	const retryAfter = job?.retryAfter ?? 0;
-	const skippedLine =
-		status === 'done' ? skippedSummary( job?.skipped ) : null;
-	const noteLines =
-		status === 'done'
-			? notesSummary( job?.notes, titleOf, nameCollections )
-			: [];
-
-	useEffect( () => {
-		if ( ! retryAfter ) {
-			setTimeUntilRetry( null );
-			return undefined;
-		}
-
-		setTimeUntilRetry( retryAfter );
-		const intervalId = window.setInterval( () => {
-			setTimeUntilRetry( ( t ) => {
-				if ( t === null || t <= 1 ) {
-					window.clearInterval( intervalId );
-					return null;
-				}
-				return t - 1;
-			} );
-		}, 1000 );
-		return () => window.clearInterval( intervalId );
-	}, [ retryAfter ] );
-
-	let statusLine = null;
-	switch ( status ) {
-		case 'error':
-			statusLine = __( 'Import failed.', 'cortext' );
-			break;
-
-		case 'running':
-			if ( timeUntilRetry !== null ) {
-				statusLine = processed
-					? sprintf(
-							/* translators: 1: documents processed so far, 2: seconds remaining before retry */
-							_n(
-								'Imported %1$d document. Waiting for Notion: %2$d s…',
-								'Imported %1$d documents. Waiting for Notion: %2$d s…',
-								processed,
-								'cortext'
-							),
-							processed,
-							timeUntilRetry
-					  )
-					: sprintf(
-							/* translators: %d: seconds remaining before retry */
-							__( 'Waiting for Notion: %d s…', 'cortext' ),
-							timeUntilRetry
-					  );
-			} else if ( job?.phase === 'relations' ) {
-				statusLine = __( 'Linking documents…', 'cortext' );
-			} else if ( job?.phase === 'content' ) {
-				statusLine = sprintf(
-					/* translators: 1: documents whose content is in, 2: documents whose content is being brought in */
-					_n(
-						'Bringing in content: %1$d of %2$d document…',
-						'Bringing in content: %1$d of %2$d documents…',
-						contentTotal,
-						'cortext'
-					),
-					contentDone,
-					contentTotal
-				);
-			} else if ( processed ) {
-				statusLine = sprintf(
-					/* translators: %d: documents processed */
-					_n(
-						'Importing %d document…',
-						'Importing %d documents…',
-						processed,
-						'cortext'
-					),
-					processed
-				);
-			} else {
-				statusLine = __( 'Importing…', 'cortext' );
-			}
-			break;
-
-		case 'done':
-			if ( job?.updating ) {
-				statusLine = updateSummary( job );
-			} else if ( processed ) {
-				statusLine = sprintf(
-					/* translators: %d: documents processed */
-					_n(
-						'%d document imported.',
-						'%d documents imported.',
-						processed,
-						'cortext'
-					),
-					processed
-				);
-			}
-
-			break;
-	}
-
-	const openTo = job?.document_id
-		? computeDocumentUri( {
-				id: job.document_id,
-				slug: job.document_slug,
-		  } )
-		: null;
-
-	// Pick the one button that fits the current state.
-	let actionButton = null;
-	if ( onSelect && status !== 'done' ) {
-		// Picked with the checkbox instead.
-	} else if ( status === 'running' ) {
-		actionButton = (
-			<Button variant="secondary" size="compact" disabled aria-busy>
-				{ __( 'Importing…', 'cortext' ) }
-			</Button>
-		);
-	} else if ( status === 'done' ) {
-		actionButton = (
-			<Button
-				variant="primary"
-				size="compact"
-				disabled={ ! openTo }
-				onClick={
-					openTo
-						? () =>
-								navigate( {
-									to: '/$',
-									params: { _splat: openTo },
-								} )
-						: undefined
-				}
-			>
-				{ __( 'Open', 'cortext' ) }
-			</Button>
-		);
-	} else if ( status === 'error' ) {
-		actionButton = (
-			<Button
-				variant="primary"
-				size="compact"
-				onClick={ () => onImport( item ) }
-			>
-				{ __( 'Try again', 'cortext' ) }
-			</Button>
-		);
-	} else {
-		actionButton = (
-			<Button
-				variant="secondary"
-				size="compact"
-				onClick={ () => onImport( item ) }
-			>
-				{ __( 'Import', 'cortext' ) }
-			</Button>
-		);
-	}
-
-	return (
-		<li className="cortext-import-collections__item" data-status={ status }>
-			<Card size="small">
-				<CardBody>
-					<div className="cortext-import-collections__card-row">
-						<HStack>
-							<HStack justify="flex-start" expanded={ false }>
-								{ toggle }
-								{ onSelect ? (
-									<CheckboxControl
-										__nextHasNoMarginBottom
-										className="cortext-import-collections__card-title"
-										label={
-											item.title ||
-											__( '(untitled)', 'cortext' )
-										}
-										checked={ isSelected }
-										disabled={ status === 'running' }
-										onChange={ onSelect }
-									/>
-								) : (
-									<Text className="cortext-import-collections__card-title">
-										{ item.title ||
-											__( '(untitled)', 'cortext' ) }
-									</Text>
-								) }
-							</HStack>
-							<HStack expanded={ false }>
-								{ statusLine && (
-									<Text
-										variant="muted"
-										className="cortext-import-collections__card-status"
-									>
-										{ statusLine }
-									</Text>
-								) }
-								{ actionButton && (
-									<div className="cortext-import-collections__card-action">
-										{ actionButton }
-									</div>
-								) }
-							</HStack>
-						</HStack>
-					</div>
-					{ noteLines.map( ( line, index ) => (
-						<Text
-							key={ index }
-							variant="muted"
-							className="cortext-import-collections__card-skipped"
-						>
-							{ line }
-						</Text>
-					) ) }
-					{ skippedLine && (
-						<Text
-							variant="muted"
-							className="cortext-import-collections__card-skipped"
-						>
-							{ skippedLine }
-						</Text>
-					) }
-					{ status === 'error' && job?.message && (
-						<Text
-							variant="muted"
-							className="cortext-import-collections__card-error"
-						>
-							{ sprintf(
-								/* translators: %s: upstream error message */
-								__( 'Error: %s', 'cortext' ),
-								job.message
-							) }
-						</Text>
-					) }
-				</CardBody>
-			</Card>
-			{ children }
-		</li>
-	);
-}
-
 // Resolves a list of Notion items the saved connection can reach, such as
 // the collections or the pages, and fetches again whenever `connectedAt`
-// changes. `fetch()` resolves with an object holding the list under
-// `field`. Shape echoes `useQuerySelect`: `data` is the
-// list once resolved, and `(hasResolved && error)` indicates a terminal
-// failure.
+// changes. `fetch( onPartial )` resolves with an object holding the list under
+// `field`, and can call `onPartial` with what it has so far, which `data`
+// holds while `hasResolved` is still false. Shape echoes `useQuerySelect`:
+// `(hasResolved && error)` indicates a terminal failure, and `data` keeps
+// what came before it.
 function useNotionList( connectedAt, fetch, field ) {
 	const [ retryToken, setRetryToken ] = useState( 0 );
+	const loadedFor = useRef( connectedAt );
 	const [ resolution, setResolution ] = useState( () => ( {
 		isResolving: !! connectedAt,
 		hasResolved: false,
@@ -945,14 +526,29 @@ function useNotionList( connectedAt, fetch, field ) {
 		}
 
 		let cancelled = false;
-		setResolution( {
+		// Trying again keeps what came before until the first batch replaces
+		// it; another connection starts empty.
+		const sameConnection = loadedFor.current === connectedAt;
+		loadedFor.current = connectedAt;
+		setResolution( ( prev ) => ( {
 			isResolving: true,
 			hasResolved: false,
-			data: null,
+			data: sameConnection ? prev.data : null,
 			error: null,
-		} );
+		} ) );
 
-		fetch()
+		// A list that comes in batches shows each one as it arrives.
+		const onPartial = ( response ) => {
+			if ( ! cancelled ) {
+				setResolution( {
+					isResolving: true,
+					hasResolved: false,
+					data: response[ field ],
+					error: null,
+				} );
+			}
+		};
+		fetch( onPartial )
 			.then( ( response ) => {
 				if ( ! cancelled ) {
 					setResolution( {
@@ -965,12 +561,12 @@ function useNotionList( connectedAt, fetch, field ) {
 			} )
 			.catch( ( err ) => {
 				if ( ! cancelled ) {
-					setResolution( {
+					setResolution( ( prev ) => ( {
 						isResolving: false,
 						hasResolved: true,
-						data: null,
+						data: prev.data,
 						error: err?.message ?? String( err ),
-					} );
+					} ) );
 				}
 			} );
 

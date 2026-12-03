@@ -1489,6 +1489,17 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( 'crtxt_archived', get_post_status( $row_id ) );
 	}
 
+	public function test_a_collection_someone_cant_open_isnt_listed_as_imported(): void {
+		$this->import_all();
+		$author_id = $this->create_user( 'author' );
+		( new Connection( $author_id ) )->save( 'secret', 'Workspace' );
+		wp_set_current_user( $author_id );
+
+		$collections = rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/notion/collections' ) )->get_data()['collections'];
+
+		$this->assertArrayNotHasKey( 'document_id', $collections[0] );
+	}
+
 	public function test_importing_again_needs_rights_to_edit_the_collection(): void {
 		$this->import_all();
 		$author_id = $this->create_user( 'author' );
@@ -1730,6 +1741,52 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				static fn( $post ): bool => in_array( $post->post_type, array( Document::POST_TYPE, Field::POST_TYPE ), true )
 			)
 		);
+	}
+
+	public function test_lists_collections_with_their_page_relations_and_earlier_import(): void {
+		$this->with_relations = true;
+		$request              = new WP_REST_Request( 'GET', '/cortext/v1/notion/collections' );
+
+		$before = rest_do_request( $request )->get_data()['collections'];
+
+		$this->assertSame(
+			array(
+				array(
+					'id'               => self::DATA_SOURCE_ID,
+					'title'            => 'Tasks',
+					'parent_id'        => 'page-1',
+					'relation_targets' => array( self::PROJECTS_SOURCE_ID ),
+				),
+				array(
+					'id'               => self::PROJECTS_SOURCE_ID,
+					'title'            => 'Projects',
+					'parent_id'        => '',
+					'relation_targets' => array( self::DATA_SOURCE_ID ),
+				),
+			),
+			$before
+		);
+
+		$collection_id = $this->start_import()['document_id'];
+		$after         = rest_do_request( $request )->get_data()['collections'];
+
+		$this->assertSame( $collection_id, $after[0]['document_id'] );
+		$this->assertSame( get_post_field( 'post_name', $collection_id ), $after[0]['document_slug'] );
+		$this->assertArrayNotHasKey( 'document_id', $after[1] );
+	}
+
+	public function test_a_collection_in_trash_isnt_listed_as_imported(): void {
+		$collection_id = $this->start_import()['document_id'];
+		wp_update_post(
+			array(
+				'ID'          => $collection_id,
+				'post_status' => 'trash',
+			)
+		);
+
+		$collections = rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/notion/collections' ) )->get_data()['collections'];
+
+		$this->assertArrayNotHasKey( 'document_id', $collections[0] );
 	}
 
 	public function test_relations_link_rows_of_the_imported_collections_both_ways(): void {
@@ -2712,6 +2769,25 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 					'message' => 'Not Found',
 				),
 				'cookies'  => array(),
+			);
+		}
+
+		if ( str_ends_with( (string) $url, '/v1/search' ) ) {
+			$source = fn( string $id ): array => json_decode( $this->fake_notion( false, array(), 'https://api.notion.com/v1/data_sources/' . $id )['body'], true );
+			return $this->json_response(
+				array(
+					'results'     => array(
+						array(
+							'database_parent' => array(
+								'type'    => 'page_id',
+								'page_id' => 'page-1',
+							),
+						) + $source( self::DATA_SOURCE_ID ),
+						$source( self::PROJECTS_SOURCE_ID ),
+					),
+					'has_more'    => false,
+					'next_cursor' => null,
+				)
 			);
 		}
 
