@@ -44,7 +44,32 @@
 	}
 
 	&__form {
-		max-width: 480px;
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-30;
+	}
+
+	&__bar {
+		min-height: $button-size-compact;
+	}
+
+	&__back.components-button {
+		padding-inline-start: 0;
+		color: var(--cortext-pane-text-muted);
+	}
+
+	&__badge {
+		padding: 0 $grid-unit-10;
+		border-radius: $radius-full;
+		background: var(--cortext-pane-surface);
+		color: var(--cortext-pane-text);
+		font-size: $helptext-font-size;
+		font-weight: 500;
+		line-height: 20px;
+	}
+
+	&__note {
+		font-size: $helptext-font-size;
 	}
 
 	&__section {
@@ -99,6 +124,86 @@
 				var(--cortext-pane-primary-hover-surface);
 			color: var(--cortext-pane-primary-text);
 		}
+	}
+}
+
+.cortext-import-sources {
+	list-style: none;
+	margin: $grid-unit-20 0 0;
+	padding: 0;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+	gap: $grid-unit-20;
+
+	&__card {
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-15;
+		padding: $grid-unit-30;
+		border: $border-width solid var(--cortext-pane-border);
+		border-radius: $radius-large;
+	}
+
+	&__icon {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: $grid-unit-50;
+		height: $grid-unit-50;
+		border-radius: $radius-medium;
+		background: var(--cortext-pane-surface);
+
+		svg {
+			fill: currentcolor;
+		}
+	}
+}
+
+.cortext-import-connect {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: $grid-unit-30;
+
+	&__step {
+		display: flex;
+		align-items: flex-start;
+		gap: $grid-unit-20;
+	}
+
+	&__number {
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		width: $grid-unit-30;
+		height: $grid-unit-30;
+		border-radius: 50%;
+		background: var(--cortext-pane-primary-surface);
+		color: var(--cortext-pane-primary-text);
+		font-size: $helptext-font-size;
+		font-weight: 600;
+	}
+
+	&__link {
+		margin-block-start: $grid-unit-05;
+	}
+
+	&__field {
+		flex: 1 1 auto;
+		max-width: 440px;
+	}
+}
+
+.cortext-import-connection {
+
+	&__dot {
+		width: $grid-unit-10;
+		height: $grid-unit-10;
+		border-radius: 50%;
+		background: $alert-green;
 	}
 }
 

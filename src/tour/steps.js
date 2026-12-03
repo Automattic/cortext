@@ -49,13 +49,11 @@ const STEPS = [
 		optional: true,
 		intro: true,
 		when: ( { screen } ) => screen === 'empty',
-		anchor: [
-			{ selector: '.cortext-canvas__empty-actions .components-button' },
-		],
+		anchor: [ { selector: '.cortext-canvas__empty-actions' } ],
 		title: () => __( 'Empty in here!', 'cortext' ),
 		body: () =>
 			__(
-				'Fill it with demo content to see Cortext in action, or start fresh.',
+				'Fill it with demo content to see Cortext in action, bring your stuff from Notion, or start fresh.',
 				'cortext'
 			),
 		nextLabel: () => __( 'Start fresh', 'cortext' ),
@@ -227,7 +225,10 @@ const STEPS = [
 		id: 'import',
 		optional: true,
 		when: ( { screen } ) => screen === 'import',
-		anchor: [ { selector: '.cortext-import-pane__form' } ],
+		anchor: [
+			{ selector: '.cortext-import-sources' },
+			{ selector: '.cortext-import-pane__form' },
+		],
 		title: () => __( 'Bring your stuff', 'cortext' ),
 		body: () =>
 			__(

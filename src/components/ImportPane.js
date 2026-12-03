@@ -6,9 +6,9 @@ import {
 	Card,
 	CheckboxControl,
 	CardBody,
+	Icon,
 	Notice,
 	Spinner,
-	TextControl,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalHeading as Heading,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
@@ -18,12 +18,18 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
-import { chevronDown, chevronRight } from '@wordpress/icons';
+import {
+	chevronDown,
+	chevronLeft,
+	chevronRight,
+	plugins,
+} from '@wordpress/icons';
 
 import { useNavigate } from '@tanstack/react-router';
 
 import './ImportPane.scss';
 import ImportHistory from './ImportHistory';
+import { NotionConnectForm, NotionConnection } from './NotionConnect';
 import {
 	connect,
 	disconnect,
@@ -243,82 +249,141 @@ export default function ImportPane() {
 	const isConnected = !! connection?.connected;
 	const showForm = ! isConnected || isChangingToken;
 
+	// Where the pane is: the ways to import, or one of them. Until someone
+	// picks, a saved connection goes straight to Notion.
+	const [ picked, setPicked ] = useState( null );
+	let view = 'loading';
+	if ( connection !== null ) {
+		view = picked ?? ( isConnected ? 'notion' : 'start' );
+	}
+
 	return (
 		<div className="cortext-import-pane">
-			<VStack spacing={ 2 }>
-				<Heading level={ 2 }>{ __( 'Import', 'cortext' ) }</Heading>
-				<Text
-					className="cortext-import-pane__description"
-					variant="muted"
-				>
-					{ __(
-						'Bring content from other tools into Cortext.',
-						'cortext'
+			{ view === 'start' || view === 'loading' ? (
+				<VStack spacing={ 2 }>
+					<Heading level={ 2 }>{ __( 'Import', 'cortext' ) }</Heading>
+					<Text
+						className="cortext-import-pane__description"
+						variant="muted"
+					>
+						{ __( 'Bring your stuff into Cortext.', 'cortext' ) }
+					</Text>
+				</VStack>
+			) : (
+				<HStack className="cortext-import-pane__bar">
+					<Button
+						className="cortext-import-pane__back"
+						variant="tertiary"
+						size="compact"
+						icon={ chevronLeft }
+						onClick={ () => setPicked( 'start' ) }
+					>
+						{ __( 'Import', 'cortext' ) }
+					</Button>
+					{ view === 'notion' && ! showForm && (
+						<NotionConnection
+							workspaceName={ connection.workspace_name }
+							onChangeToken={ handleChangeToken }
+							onDisconnect={ handleDisconnect }
+						/>
 					) }
-				</Text>
-			</VStack>
-			<Notice status="warning" isDismissible={ false }>
-				{ __(
-					'Import is still early. Notion is the only source for now, and some content may not come across cleanly. More sources are coming later.',
-					'cortext'
-				) }
-			</Notice>
-			<Heading level={ 3 }>{ __( 'Notion', 'cortext' ) }</Heading>
+				</HStack>
+			) }
 			{ connectionError && (
 				<Notice status="error" isDismissible={ false }>
 					{ connectionError }
 				</Notice>
 			) }
-			{ connection === null && (
+			{ view === 'loading' && (
 				<HStack justify="flex-start" expanded={ false }>
 					<Spinner />
 				</HStack>
 			) }
-			{ connection !== null && showForm && (
-				<NoKeyForm
+			{ view === 'start' && (
+				<ImportSources onPick={ ( source ) => setPicked( source ) } />
+			) }
+			{ view === 'notion' && showForm && (
+				<NotionConnectForm
 					onSave={ handleSaveToken }
 					onCancel={
 						isConnected ? handleCancelChangeToken : undefined
 					}
 				/>
 			) }
-			{ connection !== null && ! showForm && (
-				<>
-					<Text>
-						{ connection.workspace_name
-							? sprintf(
-									/* translators: %s: Notion workspace name */
-									__( 'Connected to %s', 'cortext' ),
-									connection.workspace_name
-							  )
-							: __( 'Connected to Notion', 'cortext' ) }
-					</Text>
-					<HStack justify="flex-start">
-						<Button
-							variant="secondary"
-							onClick={ handleChangeToken }
-						>
-							{ __( 'Change Notion token', 'cortext' ) }
-						</Button>
-						<Button
-							variant="secondary"
-							isDestructive={ true }
-							onClick={ handleDisconnect }
-						>
-							{ __( 'Disconnect', 'cortext' ) }
-						</Button>
-					</HStack>
-					<ImportBody
-						collectionsList={ collectionsList }
-						pagesList={ pagesList }
-						onImportPage={ importPage }
-						onImportCollections={ importCollections }
-						importJobs={ importJobs }
-					/>
-				</>
+			{ view === 'notion' && ! showForm && (
+				<ImportBody
+					collectionsList={ collectionsList }
+					pagesList={ pagesList }
+					onImportPage={ importPage }
+					onImportCollections={ importCollections }
+					importJobs={ importJobs }
+				/>
 			) }
 			<ImportHistory refreshKey={ historyKey } />
+			<Text className="cortext-import-pane__note" variant="muted">
+				{ __(
+					'Import is still in beta, so some things may not come across cleanly. Anything that doesn’t is listed under Recent imports, with links to fix it by hand.',
+					'cortext'
+				) }
+			</Text>
 		</div>
+	);
+}
+
+// The ways to bring content in, each opening its own flow.
+const SOURCES = [
+	{
+		key: 'notion',
+		icon: plugins,
+		title: () => __( 'Connect Notion', 'cortext' ),
+		description: () =>
+			__(
+				'Pick the pages and collections you want. Import again any time to pick up what changed.',
+				'cortext'
+			),
+		meta: () => __( 'About 2 minutes to set up', 'cortext' ),
+		action: () => __( 'Connect', 'cortext' ),
+	},
+];
+
+function ImportSources( { onPick } ) {
+	return (
+		<section className="cortext-import-pane__section">
+			<HStack justify="flex-start" expanded={ false } spacing={ 2 }>
+				<Heading level={ 3 }>{ __( 'Notion', 'cortext' ) }</Heading>
+				<span className="cortext-import-pane__badge">
+					{ __( 'Beta', 'cortext' ) }
+				</span>
+			</HStack>
+			<ul className="cortext-import-sources">
+				{ SOURCES.map( ( source ) => (
+					<li
+						key={ source.key }
+						className="cortext-import-sources__card"
+					>
+						<span
+							className="cortext-import-sources__icon"
+							aria-hidden="true"
+						>
+							<Icon icon={ source.icon } size={ 20 } />
+						</span>
+						<Heading level={ 4 }>{ source.title() }</Heading>
+						<Text variant="muted">{ source.description() }</Text>
+						<Text variant="muted" size="small">
+							{ source.meta() }
+						</Text>
+						<div>
+							<Button
+								variant="secondary"
+								onClick={ () => onPick( source.key ) }
+							>
+								{ source.action() }
+							</Button>
+						</div>
+					</li>
+				) ) }
+			</ul>
+		</section>
 	);
 }
 
@@ -335,22 +400,24 @@ function ImportBody( {
 	const titleOf = ( id ) =>
 		collectionsList.data?.find( ( c ) => c.id === id )?.title || undefined;
 
+	const isEmpty = ( list ) =>
+		list.hasResolved && ! list.error && ! list.data.length;
+	if ( isEmpty( collectionsList ) && isEmpty( pagesList ) ) {
+		return (
+			<NothingShared
+				onRetry={ () => {
+					collectionsList.retry();
+					pagesList.retry();
+				} }
+			/>
+		);
+	}
+
 	return (
 		<VStack spacing={ 6 }>
-			{ collectionsList.hasResolved && collectionsList.data && (
-				<Text variant="muted">
-					{ sprintf(
-						/* translators: %d: number of Notion collections found */
-						_n(
-							'%d collection',
-							'%d collections',
-							collectionsList.data.length,
-							'cortext'
-						),
-						collectionsList.data.length
-					) }
-				</Text>
-			) }
+			<Heading level={ 2 }>
+				{ __( 'What should we bring over?', 'cortext' ) }
+			</Heading>
 			<section className="cortext-import-pane__section">
 				<Heading level={ 4 }>
 					{ __( 'Collections', 'cortext' ) }
@@ -379,6 +446,34 @@ function ImportBody( {
 					) }
 				</NotionList>
 			</section>
+		</VStack>
+	);
+}
+
+// Shown when the integration can see nothing at all, which almost always
+// means no page was shared with it yet.
+function NothingShared( { onRetry } ) {
+	return (
+		<VStack
+			className="cortext-import-pane__empty"
+			spacing={ 3 }
+			alignment="left"
+		>
+			<Heading level={ 2 }>
+				{ __(
+					'Notion isn’t sharing anything with Cortext yet',
+					'cortext'
+				) }
+			</Heading>
+			<Text variant="muted">
+				{ __(
+					'In Notion, open each top-level page you want to bring, then ••• → Connections and pick your integration. Come back here once that’s done.',
+					'cortext'
+				) }
+			</Text>
+			<Button variant="primary" onClick={ onRetry }>
+				{ __( 'Look again', 'cortext' ) }
+			</Button>
 		</VStack>
 	);
 }
@@ -417,10 +512,7 @@ function CollectionsList( { collections, onImport, importJobs, titleOf } ) {
 	if ( collections.length === 0 ) {
 		return (
 			<Text variant="muted">
-				{ __(
-					"Your Notion connection can't see any collections yet.",
-					'cortext'
-				) }
+				{ __( 'No collections shared with Cortext yet.', 'cortext' ) }
 			</Text>
 		);
 	}
@@ -489,10 +581,7 @@ function PagesList( { pages, onImport, importJobs, titleOf } ) {
 	if ( pages.length === 0 ) {
 		return (
 			<Text variant="muted">
-				{ __(
-					"Your Notion connection can't see any pages yet.",
-					'cortext'
-				) }
+				{ __( 'No pages shared with Cortext yet.', 'cortext' ) }
 			</Text>
 		);
 	}
@@ -826,73 +915,6 @@ function ImportCard( {
 			</Card>
 			{ children }
 		</li>
-	);
-}
-
-function NoKeyForm( { onSave, onCancel } ) {
-	const [ value, setValue ] = useState( '' );
-	const [ isSaving, setIsSaving ] = useState( false );
-	const [ error, setError ] = useState( null );
-	const trimmed = value.trim();
-	const handleSubmit = ( event ) => {
-		event.preventDefault();
-		if ( ! trimmed || isSaving ) {
-			return;
-		}
-		setIsSaving( true );
-		setError( null );
-		// On success the pane swaps this form out, so only the failure
-		// path needs to reset local state.
-		onSave( trimmed ).catch( ( err ) => {
-			setIsSaving( false );
-			setError( err?.message ?? String( err ) );
-		} );
-	};
-	return (
-		<form className="cortext-import-pane__form" onSubmit={ handleSubmit }>
-			<VStack spacing={ 4 } alignment="left">
-				<Text>
-					{ __(
-						'Paste your Notion connection token to begin. Cortext keeps it on your site, just for you, and never shows it again.',
-						'cortext'
-					) }
-				</Text>
-				<TextControl
-					__nextHasNoMarginBottom
-					label={ __( 'Notion connection token', 'cortext' ) }
-					type="password"
-					value={ value }
-					onChange={ setValue }
-					autoComplete="off"
-					spellCheck={ false }
-				/>
-				{ error && (
-					<Notice status="error" isDismissible={ false }>
-						{ error }
-					</Notice>
-				) }
-				<HStack justify="flex-start">
-					<Button
-						__next40pxDefaultSize
-						variant="primary"
-						type="submit"
-						disabled={ ! trimmed || isSaving }
-						isBusy={ isSaving }
-					>
-						{ __( 'Connect to Notion', 'cortext' ) }
-					</Button>
-					{ onCancel && (
-						<Button
-							__next40pxDefaultSize
-							variant="tertiary"
-							onClick={ onCancel }
-						>
-							{ __( 'Cancel', 'cortext' ) }
-						</Button>
-					) }
-				</HStack>
-			</VStack>
-		</form>
 	);
 }
 
