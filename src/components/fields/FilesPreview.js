@@ -3,6 +3,11 @@ import { Icon, file as fileIcon } from '@wordpress/icons';
 
 import './FilesPreview.scss';
 
+import {
+	filesFieldIdFromPreview,
+	filesPreviewFieldId,
+} from './filesPreviewIds';
+
 const DEFAULT_MAX_VISIBLE = 3;
 
 // Drops entries that aren't hydrated attachments, so callers can pass a
@@ -27,9 +32,55 @@ export function fileFromAttachment( attachment ) {
 		id: attachment.id,
 		url: attachment.url ?? '',
 		thumbnail: sizes?.thumbnail?.url ?? sizes?.full?.url ?? fallback,
+		preview:
+			attachment?.type === 'image'
+				? sizes?.large?.url ?? attachment.url ?? ''
+				: '',
 		filename: attachment.filename ?? attachment.title ?? '',
 		mime: attachment.mime ?? '',
 		alt: attachment.alt ?? '',
+	};
+}
+
+// DataViews drops custom field props, so the render reads the files
+// property back from the preview field's own id.
+function FilesCardPreview( { item, field } ) {
+	const filesFieldId = filesFieldIdFromPreview( field.id );
+	// PDFs can have a thumbnail too, but the card shows images only.
+	const image = filesFromValue( item?.meta?.[ filesFieldId ] ).find(
+		( file ) => file.mime?.startsWith( 'image/' )
+	);
+	if ( ! image ) {
+		return null;
+	}
+	return (
+		<img
+			className="cortext-data-view__cover-image"
+			src={ image.preview || image.url }
+			alt={ image.alt ?? '' }
+			loading="lazy"
+			decoding="async"
+		/>
+	);
+}
+
+// A gallery card preview that shows the first image of a files property.
+// Its label differs from the property's, because the view options list the
+// preview and the property as separate rows.
+export function filesPreviewField( { id, label } ) {
+	return {
+		id: filesPreviewFieldId( id ),
+		type: 'media',
+		label: sprintf(
+			/* translators: %s: files property name. */
+			__( '%s preview', 'cortext' ),
+			label
+		),
+		enableSorting: false,
+		enableGlobalSearch: false,
+		editable: false,
+		filterBy: false,
+		render: FilesCardPreview,
 	};
 }
 

@@ -9,7 +9,7 @@ import { useMemo } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { box as archiveIcon, closeSmall, trash } from '@wordpress/icons';
 
-export function DataViewsChrome( { footer } ) {
+export function DataViewsChrome( { footer, viewControls = null } ) {
 	return (
 		<>
 			<HStack
@@ -33,6 +33,7 @@ export function DataViewsChrome( { footer } ) {
 					style={ { flexShrink: 0 } }
 					data-cortext-focus-region="view-controls"
 				>
+					{ viewControls }
 					<DataViews.LayoutSwitcher />
 					<DataViews.ViewConfig />
 				</HStack>

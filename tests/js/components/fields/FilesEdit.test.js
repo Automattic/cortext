@@ -193,3 +193,60 @@ describe( 'fileFromAttachment', () => {
 		expect( file.thumbnail ).toBe( '' );
 	} );
 } );
+
+describe( 'filesPreviewField', () => {
+	const { filesPreviewField } = jest.requireActual(
+		'../../../../src/components/fields/FilesPreview'
+	);
+	const field = filesPreviewField( { id: 'field-7', label: 'Scans' } );
+	const Render = field.render;
+
+	it( 'is a media field named after the files property', () => {
+		expect( field ).toEqual(
+			expect.objectContaining( {
+				id: 'preview-field-7',
+				type: 'media',
+				label: 'Scans preview',
+			} )
+		);
+	} );
+
+	it( 'shows the first image, skipping other files', () => {
+		const { container } = render(
+			<Render
+				field={ field }
+				item={ {
+					meta: {
+						'field-7': [
+							{
+								...contract,
+								thumbnail:
+									'https://example.test/contract-pdf-116x150.jpg',
+							},
+							{
+								...photo,
+								preview: 'https://example.test/photo-1024.jpg',
+							},
+						],
+					},
+				} }
+			/>
+		);
+
+		expect( container.querySelector( 'img' ) ).toHaveAttribute(
+			'src',
+			'https://example.test/photo-1024.jpg'
+		);
+	} );
+
+	it( 'renders nothing without an image', () => {
+		const { container } = render(
+			<Render
+				field={ field }
+				item={ { meta: { 'field-7': [ contract ] } } }
+			/>
+		);
+
+		expect( container ).toBeEmptyDOMElement();
+	} );
+} );

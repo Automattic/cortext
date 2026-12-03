@@ -5175,6 +5175,118 @@ test.describe( 'Collection view block', () => {
 			}
 		}
 	} );
+
+	test( "uses a files property's first image as the card preview", async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = { fieldIds: [], media: [] };
+
+		try {
+			const suffix = Date.now().toString( 36 ).slice( -4 );
+			const scan = await uploadCoverMedia(
+				requestUtils,
+				`card-scan-${ suffix }.png`,
+				WIDE_COVER_PNG
+			);
+			fixture.media.push( scan );
+
+			fixture.collection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: { title: `Card preview ${ suffix }`, status: 'private' },
+			} );
+			const filesField = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+				data: { title: 'Scans', type: 'files' },
+			} );
+			fixture.fieldIds.push( filesField.id );
+
+			fixture.entry = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Card row',
+					status: 'private',
+					cortext_trait: fixture.collection.id,
+					meta: { [ `field-${ filesField.id }` ]: [ scan.id ] },
+				},
+			} );
+
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Card preview page',
+					status: 'private',
+					content: createDataViewBlockMarkup( fixture.collection.id, {
+						type: 'grid',
+						mediaField: 'cover',
+						fields: [ 'title' ],
+					} ),
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+			await page.waitForFunction(
+				( postId ) =>
+					window.wp?.data
+						?.select( 'core/editor' )
+						?.getCurrentPostId?.() === postId,
+				fixture.page.id,
+				{ timeout: 15_000 }
+			);
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			const card = canvas
+				.locator( '.dataviews-view-grid__card' )
+				.filter( { hasText: 'Card row' } );
+			await expect( card ).toBeVisible();
+			await expect(
+				card.locator( '.dataviews-view-grid__media img' )
+			).toHaveCount( 0 );
+
+			await canvas
+				.getByRole( 'button', { name: 'Card preview' } )
+				.click();
+			await page.getByRole( 'menuitemradio', { name: 'Scans' } ).click();
+
+			await expect(
+				card.locator( '.dataviews-view-grid__media img' )
+			).toHaveAttribute( 'src', /card-scan-/ );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			for ( const fieldId of fixture.fieldIds ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_fields/${ fieldId }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+			for ( const media of fixture.media ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/media/${ media.id }`
+				);
+			}
+		}
+	} );
 	test( 'navigates the field format panel from the column menu with keyboard', async ( {
 		admin,
 		page,

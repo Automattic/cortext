@@ -40,6 +40,8 @@ import {
 } from './DocumentPeekProvider';
 import { CurrentViewModeProvider } from './CurrentViewModeContext';
 import { RowMutationContext } from './EditableCell';
+import CardPreviewPicker from './CardPreviewPicker';
+import { filesPreviewField } from './fields/FilesPreview';
 import {
 	COVER_FIELD,
 	OpenRowActionContext,
@@ -169,7 +171,14 @@ export default function CollectionDataViews( {
 	const knownFieldIdsRef = useRef( null );
 
 	const availableFields = useMemo(
-		() => [ TITLE_FIELD, COVER_FIELD, ...withRollupInvalidCells( fields ) ],
+		() => [
+			TITLE_FIELD,
+			COVER_FIELD,
+			...fields
+				.filter( ( field ) => field.cortextFieldType === 'files' )
+				.map( filesPreviewField ),
+			...withRollupInvalidCells( fields ),
+		],
 		[ fields ]
 	);
 	const dataViewsView = useMemo(
@@ -2162,6 +2171,24 @@ export default function CollectionDataViews( {
 									>
 										<DataViewsChrome
 											footer={ dataViewsFooter }
+											viewControls={
+												isGridLayout ? (
+													<CardPreviewPicker
+														fields={ fields }
+														mediaField={
+															dataViewsView.mediaField
+														}
+														onChange={ (
+															mediaField
+														) =>
+															onChangeView( {
+																...view,
+																mediaField,
+															} )
+														}
+													/>
+												) : null
+											}
 										/>
 									</DataViews>
 									{ isGridLayout && (

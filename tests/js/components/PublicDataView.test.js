@@ -218,6 +218,26 @@ describe( 'PublicDataView', () => {
 		expect( Array.isArray( rowRequestView.filters ) ).toBe( true );
 	} );
 
+	it( 'leaves card previews out of the columns of a view without saved fields', () => {
+		usePublicRows.mockReturnValue( {
+			data: rows,
+			fields: [
+				...fieldDefs,
+				{ id: 12, label: 'Scans', type: 'files', options: null },
+			],
+			isLoading: false,
+		} );
+
+		renderPublicDataView( { type: 'table', fields: [], sort: null } );
+
+		const columns = mockDataViews.mock.calls.at( -1 )[ 0 ].view.fields;
+		expect( columns ).toEqual(
+			expect.arrayContaining( [ 'field-11', 'field-12' ] )
+		);
+		expect( columns ).not.toContain( 'cover' );
+		expect( columns ).not.toContain( 'preview-field-12' );
+	} );
+
 	it( 'renders only the read-only layout and pagination', () => {
 		renderPublicDataView( {
 			type: 'table',
