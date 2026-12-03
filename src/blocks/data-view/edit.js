@@ -36,7 +36,7 @@ import AddFieldPopover from '../../components/fields/AddFieldPopover';
 import CollectionPicker from './CollectionPicker';
 import { useEditorSurface } from '../../components/EditorSurfaceContext';
 import { useCreateCollectionDocument } from '../../documents';
-import { revealedFieldId } from '../../hooks/fieldIds';
+import { toDataViewId } from '../../hooks/fieldIds';
 import { useIsDocumentFrozen } from '../../documents/readOnlyStore';
 import {
 	CollectionFieldsProvider,
@@ -221,7 +221,6 @@ function CollectionToolbarControl( {
 						<div className="cortext-data-view-toolbar-popover__content">
 							<AddFieldPopover
 								collectionId={ collectionId }
-								showBuiltIns
 								onCreate={ ( created ) => {
 									onFieldCreated?.( created );
 									onClose();
@@ -397,7 +396,6 @@ function CollectionInspectorControls( {
 									<div className="cortext-data-view-toolbar-popover__content">
 										<AddFieldPopover
 											collectionId={ collectionId }
-											showBuiltIns
 											onCreate={ ( created ) => {
 												onFieldCreated?.( created );
 												onClose();
@@ -591,7 +589,7 @@ export default function Edit( {
 	};
 
 	const onFieldCreated = useCallback( ( created ) => {
-		const fieldId = revealedFieldId( created );
+		const fieldId = toDataViewId( created?.id );
 		if ( fieldId ) {
 			setRevealFieldId( fieldId );
 		}

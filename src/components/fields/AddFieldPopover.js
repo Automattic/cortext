@@ -15,11 +15,9 @@ import './AddFieldPopover.scss';
 import { DOCUMENT_POST_TYPE } from '../../collections';
 import useCollectionSearch from '../../hooks/useCollectionSearch';
 import { useCreateField } from '../../hooks/useFieldMutations';
-import { systemFields } from '../../hooks/fieldMapping';
 import {
 	ADD_FIELD_TYPES,
 	FieldTypeIcon,
-	SystemFieldIcon,
 	defaultStatusConfig,
 	fieldTypeLabel,
 } from './fieldTypes';
@@ -212,17 +210,9 @@ function IdConfig( { isBusy, onBack, onSubmit } ) {
 	);
 }
 
-// `showBuiltIns` lists the built-in properties too. Picking one calls
-// `onCreate( { id } )` with its DataViews ID instead of creating a field,
-// so only views that can show the column pass it. `scope` is a line that says
-// which documents get the new property, for places that open it away from the
-// collection's table.
-export default function AddFieldPopover( {
-	collectionId,
-	onCreate,
-	scope,
-	showBuiltIns = false,
-} ) {
+// `scope` is a line that says which documents get the new property, for
+// places that open it away from the collection's table.
+export default function AddFieldPopover( { collectionId, onCreate, scope } ) {
 	const [ title, setTitle ] = useState( '' );
 	const [ submitError, setSubmitError ] = useState( '' );
 	const [ configType, setConfigType ] = useState( null );
@@ -423,32 +413,6 @@ export default function AddFieldPopover( {
 					</div>
 				</div>
 			) }
-			{ showBuiltIns && ! configuration ? (
-				<div className="cortext-add-field-popover__type-section">
-					<span className="cortext-add-field-popover__section-title">
-						{ __( 'Built-in', 'cortext' ) }
-					</span>
-					<div className="cortext-add-field-popover__type-grid">
-						{ systemFields().map( ( builtIn ) => (
-							<button
-								key={ builtIn.id }
-								type="button"
-								className="cortext-add-field-popover__type-button"
-								onClick={ () =>
-									onCreate?.( { id: builtIn.id } )
-								}
-								disabled={ isBusy }
-							>
-								<SystemFieldIcon
-									fieldId={ builtIn.id }
-									className="cortext-add-field-popover__type-icon"
-								/>
-								<span>{ builtIn.label }</span>
-							</button>
-						) ) }
-					</div>
-				</div>
-			) : null }
 		</div>
 	);
 }

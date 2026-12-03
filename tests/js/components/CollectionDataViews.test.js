@@ -1386,37 +1386,22 @@ describe( 'CollectionDataViews with DataViews 18', () => {
 		expect( onFieldRevealed ).toHaveBeenCalledWith( 'created_at' );
 	} );
 
-	it( 'lets go of a revealed built-in property outside the table', () => {
-		useCollectionFieldsContext.mockReturnValue( {
-			...collectionFieldState,
-			fields: [
-				...collectionFieldState.fields,
-				{
-					id: 'created_at',
-					label: 'Created',
-					header: 'Created',
-					getValue: ( { item } ) => item.created_at,
-				},
-			],
-		} );
+	it( 'lets go of a new field outside the table without scrolling', () => {
 		useCollectionRows.mockReturnValue( collectionRowsState() );
 		const onFieldRevealed = jest.fn();
 
 		render(
 			<CollectionDataViews
 				collectionId={ 7 }
-				view={ {
-					...tableView,
-					type: 'list',
-					fields: [ ...tableView.fields, 'created_at' ],
-				} }
-				revealFieldId="created_at"
+				view={ { ...tableView, type: 'list' } }
+				revealFieldId="field-11"
 				onFieldRevealed={ onFieldRevealed }
 				onChangeView={ jest.fn() }
 			/>
 		);
 
-		expect( onFieldRevealed ).toHaveBeenCalledWith( 'created_at' );
+		expect( onFieldRevealed ).toHaveBeenCalledWith( 'field-11' );
+		expect( scrollToEndQuickly ).not.toHaveBeenCalled();
 	} );
 } );
 
