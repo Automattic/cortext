@@ -255,14 +255,6 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 						),
 					),
 				),
-				array(
-					'type'       => 'breadcrumb',
-					'breadcrumb' => array(),
-				),
-				array(
-					'type'       => 'breadcrumb',
-					'breadcrumb' => array(),
-				),
 			)
 		);
 
@@ -277,7 +269,6 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 				Report::UNSUPPORTED_BLOCK => array(
 					'template'   => 1,
 					'child_page' => 1,
-					'breadcrumb' => 2,
 				),
 			),
 			$converter->skipped()
@@ -784,6 +775,236 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 				'type' => 'page',
 				'page' => array( 'id' => $id ),
 			),
+		);
+	}
+
+	public function test_heading_4_shifts_down_and_toggles_like_the_others(): void {
+		$toggle                               = $this->block( 'heading_4', array( $this->text( 'Open' ) ), array( $this->block( 'paragraph', array( $this->text( 'Hidden' ) ) ) ) );
+		$toggle['heading_4']['is_toggleable'] = true;
+
+		$markup = $this->convert(
+			array(
+				$this->block( 'heading_4', array( $this->text( 'Four' ) ) ),
+				$toggle,
+			)
+		);
+
+		$this->assertSame(
+			'<!-- wp:heading {"level":5} --><h5 class="wp-block-heading">Four</h5><!-- /wp:heading -->'
+			. '<!-- wp:details --><details class="wp-block-details"><summary>Open</summary><!-- wp:paragraph --><p>Hidden</p><!-- /wp:paragraph --></details><!-- /wp:details -->',
+			$markup
+		);
+	}
+
+	public function test_tabs_become_one_toggle_each(): void {
+		$with_emoji                      = $this->block( 'paragraph', array( $this->text( 'Plan' ) ), array( $this->block( 'paragraph', array( $this->text( 'Step one' ) ) ) ) );
+		$with_emoji['paragraph']['icon'] = array(
+			'type'  => 'emoji',
+			'emoji' => '📋',
+		);
+		$with_icon                       = $this->block( 'paragraph', array( $this->text( 'Notes' ) ) );
+		$with_icon['paragraph']['icon']  = array(
+			'type' => 'icon',
+			'icon' => array( 'name' => 'pizza' ),
+		);
+
+		$converter = new BlockConverter();
+		$markup    = $converter->to_markup(
+			array(
+				array(
+					'type'     => 'tab',
+					'tab'      => array(),
+					'children' => array( $with_emoji, $this->block( 'heading_2', array( $this->text( 'Not a tab' ) ) ), $with_icon ),
+				),
+			)
+		);
+
+		$this->assertSame(
+			'<!-- wp:details --><details class="wp-block-details"><summary>📋 Plan</summary><!-- wp:paragraph --><p>Step one</p><!-- /wp:paragraph --></details><!-- /wp:details -->'
+			. '<!-- wp:details --><details class="wp-block-details"><summary>Notes</summary></details><!-- /wp:details -->',
+			$markup
+		);
+		$this->assertSame( array( Report::FILE_NOT_COPIED => array( 'icon' => 1 ) ), $converter->skipped() );
+	}
+
+	public function test_meeting_notes_keep_title_date_and_sections(): void {
+		update_option( 'date_format', 'Y-m-d' );
+		update_option( 'time_format', 'H:i' );
+		update_option( 'timezone_string', 'Europe/Madrid' );
+
+		$section = static fn( string $name, array $children ): array => array(
+			'type'                  => 'meeting_notes_section',
+			'meeting_notes_section' => array( 'section' => $name ),
+			'children'              => $children,
+		);
+
+		$converter = new BlockConverter();
+		$markup    = $converter->to_markup(
+			array(
+				array(
+					'type'          => 'meeting_notes',
+					'meeting_notes' => array(
+						'title'          => array( $this->text( 'Weekly sync' ) ),
+						'calendar_event' => array( 'start_time' => '2026-12-03T09:30:00.000Z' ),
+					),
+					'children'      => array(
+						$section( 'summary', array( $this->block( 'paragraph', array( $this->text( 'Shipped it' ) ) ) ) ),
+						$section( 'notes', array() ),
+						$section( 'transcript', array( $this->block( 'paragraph', array( $this->text( 'Hi all' ) ) ) ) ),
+					),
+				),
+				array(
+					'type'          => 'meeting_notes',
+					'meeting_notes' => array( 'is_full_page' => false ),
+				),
+			)
+		);
+
+		delete_option( 'date_format' );
+		delete_option( 'time_format' );
+		delete_option( 'timezone_string' );
+
+		$this->assertSame(
+			'<!-- wp:heading --><h2 class="wp-block-heading">Weekly sync</h2><!-- /wp:heading -->'
+			. '<!-- wp:paragraph --><p>2026-12-03 10:30</p><!-- /wp:paragraph -->'
+			. '<!-- wp:details --><details class="wp-block-details"><summary>Summary</summary><!-- wp:paragraph --><p>Shipped it</p><!-- /wp:paragraph --></details><!-- /wp:details -->'
+			. '<!-- wp:details --><details class="wp-block-details"><summary>Transcript</summary><!-- wp:paragraph --><p>Hi all</p><!-- /wp:paragraph --></details><!-- /wp:details -->',
+			$markup
+		);
+		$this->assertSame( array(), $converter->skipped() );
+	}
+
+	public function test_tables_of_contents_and_breadcrumbs_are_left_out_quietly(): void {
+		$converter = new BlockConverter();
+		$markup    = $converter->to_markup(
+			array(
+				array(
+					'type'              => 'table_of_contents',
+					'table_of_contents' => array( 'color' => 'default' ),
+				),
+				array(
+					'type'       => 'breadcrumb',
+					'breadcrumb' => array(),
+				),
+			)
+		);
+
+		$this->assertSame( '', $markup );
+		$this->assertSame( array(), $converter->skipped() );
+	}
+
+	public function test_block_colors_are_written_out_from_the_callout_colors(): void {
+		$colored = function ( string $type, string $color, array $children = array() ): array {
+			$block                   = $this->block( $type, array( $this->text( ucfirst( $type ) ) ), $children );
+			$block[ $type ]['color'] = $color;
+			return $block;
+		};
+
+		$markup = $this->convert(
+			array(
+				$colored( 'paragraph', 'red' ),
+				$colored( 'paragraph', 'blue_background' ),
+				$colored( 'paragraph', 'default' ),
+				$colored( 'heading_2', 'green' ),
+				$colored( 'quote', 'gray_background' ),
+				$colored( 'toggle', 'purple' ),
+				$colored( 'bulleted_list_item', 'orange' ),
+				$this->block( 'bulleted_list_item', array( $this->text( 'Plain' ) ), array( $colored( 'paragraph', 'red' ) ) ),
+				$colored( 'to_do', 'pink_background' ),
+			)
+		);
+
+		$this->assertSame(
+			'<!-- wp:paragraph {"style":{"color":{"text":"#98403d"}}} --><p class="has-text-color" style="color:#98403d">Paragraph</p><!-- /wp:paragraph -->'
+			. '<!-- wp:paragraph {"style":{"color":{"background":"#3b82f629"}}} --><p class="has-background" style="background-color:#3b82f629">Paragraph</p><!-- /wp:paragraph -->'
+			. '<!-- wp:paragraph --><p>Paragraph</p><!-- /wp:paragraph -->'
+			. '<!-- wp:heading {"level":3,"style":{"color":{"text":"#2a6b5b"}}} --><h3 class="wp-block-heading has-text-color" style="color:#2a6b5b">Heading_2</h3><!-- /wp:heading -->'
+			. '<!-- wp:quote {"style":{"color":{"background":"#9ca3af29"}}} --><blockquote class="wp-block-quote has-background" style="background-color:#9ca3af29"><!-- wp:paragraph --><p>Quote</p><!-- /wp:paragraph --></blockquote><!-- /wp:quote -->'
+			. '<!-- wp:details {"style":{"color":{"text":"#5e4691"}}} --><details class="wp-block-details has-text-color" style="color:#5e4691"><summary>Toggle</summary></details><!-- /wp:details -->'
+			. '<!-- wp:list --><ul class="wp-block-list"><!-- wp:list-item {"style":{"color":{"text":"#a8642a"}}} --><li class="has-text-color" style="color:#a8642a">Bulleted_list_item</li><!-- /wp:list-item --><!-- wp:list-item --><li>Plain<!-- wp:list --><ul class="wp-block-list"><!-- wp:list-item {"style":{"color":{"text":"#98403d"}}} --><li class="has-text-color" style="color:#98403d">Paragraph</li><!-- /wp:list-item --></ul><!-- /wp:list --></li><!-- /wp:list-item --></ul><!-- /wp:list -->'
+			. '<!-- wp:list {"toDo":true} --><ul class="wp-block-list"><!-- wp:list-item {"checked":false,"style":{"color":{"background":"#ec489929"}}} --><li class="has-background" style="background-color:#ec489929">To_do</li><!-- /wp:list-item --></ul><!-- /wp:list -->',
+			$markup
+		);
+	}
+
+	public function test_numbered_lists_keep_their_start_and_format(): void {
+		$first                                           = $this->block( 'numbered_list_item', array( $this->text( 'Three' ) ), array( $this->block( 'code', array( $this->text( 'x' ) ) ) ) );
+		$first['numbered_list_item']['list_start_index'] = 3;
+		$first['numbered_list_item']['list_format']      = 'letters';
+		$roman                                           = $this->block( 'numbered_list_item', array( $this->text( 'One' ) ) );
+		$roman['numbered_list_item']['list_format']      = 'roman';
+		$numbers                                         = $this->block( 'numbered_list_item', array( $this->text( 'Uno' ) ) );
+		$numbers['numbered_list_item']['list_format']    = 'numbers';
+
+		$markup = $this->convert(
+			array(
+				$first,
+				$this->block( 'numbered_list_item', array( $this->text( 'Four' ) ) ),
+				$this->block( 'paragraph', array( $this->text( 'Between' ) ) ),
+				$roman,
+				$this->block( 'paragraph', array( $this->text( 'Between' ) ) ),
+				$numbers,
+			)
+		);
+
+		$this->assertSame(
+			'<!-- wp:list {"ordered":true,"type":"lower-alpha","start":3} --><ol start="3" style="list-style-type:lower-alpha" class="wp-block-list"><!-- wp:list-item --><li>Three</li><!-- /wp:list-item --></ol><!-- /wp:list -->'
+			. '<!-- wp:code --><pre class="wp-block-code"><code>x</code></pre><!-- /wp:code -->'
+			. '<!-- wp:list {"ordered":true,"type":"lower-alpha","start":4} --><ol start="4" style="list-style-type:lower-alpha" class="wp-block-list"><!-- wp:list-item --><li>Four</li><!-- /wp:list-item --></ol><!-- /wp:list -->'
+			. '<!-- wp:paragraph --><p>Between</p><!-- /wp:paragraph -->'
+			. '<!-- wp:list {"ordered":true,"type":"lower-roman"} --><ol style="list-style-type:lower-roman" class="wp-block-list"><!-- wp:list-item --><li>One</li><!-- /wp:list-item --></ol><!-- /wp:list -->'
+			. '<!-- wp:paragraph --><p>Between</p><!-- /wp:paragraph -->'
+			. '<!-- wp:list {"ordered":true} --><ol class="wp-block-list"><!-- wp:list-item --><li>Uno</li><!-- /wp:list-item --></ol><!-- /wp:list -->',
+			$markup
+		);
+	}
+
+	public function test_inline_colors_underline_and_equations(): void {
+		$markup = $this->convert(
+			array(
+				$this->block(
+					'paragraph',
+					array(
+						$this->text( 'red ', array( 'color' => 'red' ) ),
+						$this->text(
+							'bold red',
+							array(
+								'color' => 'red',
+								'bold'  => true,
+							),
+							'https://example.com'
+						),
+						$this->text( ' tinted', array( 'color' => 'yellow_background' ) ),
+						$this->text( ' under', array( 'underline' => true ) ),
+						$this->text(
+							' both',
+							array(
+								'underline' => true,
+								'italic'    => true,
+							)
+						),
+						$this->text( ' ', array( 'color' => 'default' ) ),
+						array(
+							'type'        => 'equation',
+							'equation'    => array( 'expression' => 'a<b' ),
+							'plain_text'  => 'a<b',
+							'annotations' => array(),
+						),
+					)
+				),
+			)
+		);
+
+		$this->assertSame(
+			'<!-- wp:paragraph --><p>'
+			. '<mark style="background-color:rgba(0, 0, 0, 0);color:#98403d" class="has-inline-color">red </mark>'
+			. '<a href="https://example.com"><mark style="background-color:rgba(0, 0, 0, 0);color:#98403d" class="has-inline-color"><strong>bold red</strong></mark></a>'
+			. '<mark style="background-color:#eab30829" class="has-inline-color"> tinted</mark>'
+			. '<span style="text-decoration: underline;"> under</span>'
+			. '<em><span style="text-decoration: underline;"> both</span></em> '
+			. '<math data-latex="a&lt;b"><mtext>a&lt;b</mtext></math>'
+			. '</p><!-- /wp:paragraph -->',
+			$markup
 		);
 	}
 

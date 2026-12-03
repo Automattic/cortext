@@ -1930,6 +1930,9 @@ final class NotionController {
 					$type = $parent_id === $page['root']
 						? 'page'
 						: (string) ( $page['blocks'][ $parent_id ]['type'] ?? 'unsupported' );
+					if ( 'meeting_notes_section' === $type ) {
+						$type = 'meeting_notes';
+					}
 					$this->add_skipped( $job, (int) $page['row_id'], array( Report::UNREADABLE => array( $type => 1 ) ) );
 					continue;
 				}
@@ -2209,6 +2212,10 @@ final class NotionController {
 			if ( 'synced_block' === $type && '' !== $synced_from ) {
 				// A copy of a synced block shows the original's content.
 				$page['pending'][] = array( $synced_from, null, $id );
+			} elseif ( 'meeting_notes' === $type ) {
+				if ( ! $seen ) {
+					self::add_meeting_sections( $page, $id, (array) ( $block['meeting_notes']['children'] ?? array() ) );
+				}
 			} elseif ( ! $seen && ! empty( $block['has_children'] ) && ! in_array( $type, self::SEPARATE_PAGE_TYPES, true ) ) {
 				$page['pending'][] = array( $id, null );
 			}
@@ -2216,6 +2223,33 @@ final class NotionController {
 
 		if ( ! empty( $response['has_more'] ) && ! empty( $response['next_cursor'] ) ) {
 			$page['pending'][] = array( $fetch_id, (string) $response['next_cursor'], $parent_id );
+		}
+	}
+
+	/**
+	 * Nests a meeting note's sections under it, each as a
+	 * `meeting_notes_section` block holding the content of the block
+	 * Notion names for it, fetched like any other children.
+	 *
+	 * @param array  $page     Page state, updated in place.
+	 * @param string $id       The `meeting_notes` block id.
+	 * @param array  $sections The block's `children`, with
+	 *                         `summary_block_id` and the like.
+	 */
+	private static function add_meeting_sections( array &$page, string $id, array $sections ): void {
+		foreach ( array( 'summary', 'notes', 'transcript' ) as $section ) {
+			$source = (string) ( $sections[ $section . '_block_id' ] ?? '' );
+			if ( '' === $source ) {
+				continue;
+			}
+			$section_id                    = $id . ':' . $section;
+			$page['blocks'][ $section_id ] = array(
+				'id'                    => $section_id,
+				'type'                  => 'meeting_notes_section',
+				'meeting_notes_section' => array( 'section' => $section ),
+			);
+			$page['children'][ $id ][]     = $section_id;
+			$page['pending'][]             = array( $source, null, $section_id );
 		}
 	}
 

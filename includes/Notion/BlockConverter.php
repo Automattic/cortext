@@ -36,10 +36,20 @@ final class BlockConverter {
 	 * gives markup that survives a round trip.
 	 */
 	private const ANNOTATION_TAGS = array(
-		'bold'          => 'strong',
-		'italic'        => 'em',
-		'strikethrough' => 's',
-		'code'          => 'code',
+		'bold'          => '<strong>',
+		'italic'        => '<em>',
+		'strikethrough' => '<s>',
+		'underline'     => '<span style="text-decoration: underline;">',
+		'code'          => '<code>',
+	);
+
+	/**
+	 * Notion's numbered list formats, as `core/list` types. Plain numbers
+	 * are the list's default.
+	 */
+	private const LIST_TYPES = array(
+		'letters' => 'lower-alpha',
+		'roman'   => 'lower-roman',
 	);
 
 	/**
@@ -137,26 +147,39 @@ final class BlockConverter {
 
 		switch ( $type ) {
 			case 'paragraph':
-				return $this->with_children( $this->paragraph( $text() ), $children );
+				return $this->with_children( $this->paragraph( $text(), $this->color_attributes( $data ) ), $children );
 
 			case 'heading_1':
 			case 'heading_2':
 			case 'heading_3':
+			case 'heading_4':
 				if ( ! empty( $data['is_toggleable'] ) ) {
-					return array( $this->details( $text(), $children ) );
+					return array( $this->details( $text(), $children, $this->color_attributes( $data ) ) );
 				}
 				// The document title is the page's only h1, so Notion's
 				// headings shift down one level.
 				$level = (int) substr( $type, -1 ) + 1;
-				return $this->with_children( $this->heading( $text(), $level ), $children );
+				return $this->with_children( $this->heading( $text(), $level, $this->color_attributes( $data ) ), $children );
 
 			case 'toggle':
-				return array( $this->details( $text(), $children ) );
+				return array( $this->details( $text(), $children, $this->color_attributes( $data ) ) );
+
+			case 'tab':
+				return $this->tabs( $children );
+
+			case 'meeting_notes':
+				return $this->meeting_notes( $data, $children );
+
+			case 'table_of_contents':
+			case 'breadcrumb':
+				// Notion builds these from the page; they hold nothing.
+				return array();
 
 			case 'quote':
+				$attrs = $this->color_attributes( $data );
 				$inner = array_merge( array( $this->paragraph( $text() ) ), $this->convert_list( $children ) );
 				return array(
-					$this->block( 'core/quote', array(), '<blockquote class="wp-block-quote">', '</blockquote>', $inner ),
+					$this->block( 'core/quote', $attrs, '<blockquote' . $this->tag_attributes( 'wp-block-quote', $attrs ) . '>', '</blockquote>', $inner ),
 				);
 
 			case 'callout':
@@ -294,9 +317,8 @@ final class BlockConverter {
 	 * The callout's icon and color. An emoji comes across as it is, and an
 	 * image or custom emoji as the media library copy the import made of
 	 * it. Any other icon, such as one from Notion's own set, is left out and
-	 * counted. Notion gives a callout one color, either for its text
-	 * (`red`) or its background (`red_background`), which map to the
-	 * callout palette's `red` and `red-tint`.
+	 * counted. The color maps to the callout palette: `red` to the `red`
+	 * text color, `red_background` to the `red-tint` background.
 	 *
 	 * @param array $data The callout's Notion payload.
 	 */
@@ -317,19 +339,134 @@ final class BlockConverter {
 			$this->count_skipped( Report::FILE_NOT_COPIED, 'icon' );
 		}
 
-		// `default` has no match in the palette and leaves the callout
-		// uncolored.
+		// The callout has its own palette, named after Notion's colors.
+		$color = $this->notion_color( $data );
+		if ( null !== $color ) {
+			$attrs += $color[1]
+				? array( 'backgroundColor' => $color[0] . '-tint' )
+				: array( 'textColor' => $color[0] );
+		}
+		return $attrs;
+	}
+
+	/**
+	 * Notion gives a block, or a run of text, one color: either for its
+	 * text (`red`) or its background (`red_background`). This returns the
+	 * color's name in `Callout::COLORS` and whether it's the background,
+	 * or null for `default` and anything unknown.
+	 *
+	 * @param array $data Payload with a `color`.
+	 * @return array{0:string,1:bool}|null
+	 */
+	private function notion_color( array $data ): ?array {
 		$color = (string) ( $data['color'] ?? 'default' );
-		$base  = preg_replace( '/_background$/', '', $color );
-		if ( isset( Callout::COLORS[ $base ] ) ) {
-			if ( $base === $color ) {
-				$attrs['textColor'] = $base;
-			} else {
-				$attrs['backgroundColor'] = $base . '-tint';
+		$base  = (string) preg_replace( '/_background$/', '', $color );
+		return isset( Callout::COLORS[ $base ] ) ? array( $base, $base !== $color ) : null;
+	}
+
+	/**
+	 * A block's Notion color as a custom color, the callout's value
+	 * written out. Core blocks don't get the callout palette: core prints
+	 * a block's presets on every block of its type across the site, and
+	 * they would crowd the color picker everywhere.
+	 *
+	 * @param array $data The block's Notion payload.
+	 */
+	private function color_attributes( array $data ): array {
+		$color = $this->notion_color( $data );
+		if ( null === $color ) {
+			return array();
+		}
+		list( $base, $is_background ) = $color;
+		list( $text, $background )    = Callout::COLORS[ $base ];
+		return array( 'style' => array( 'color' => $is_background ? array( 'background' => $background ) : array( 'text' => $text ) ) );
+	}
+
+	/**
+	 * A tag's class and style attributes: the given classes, plus the
+	 * class and style core's color support saves for a custom color.
+	 *
+	 * @param string $classes Classes the block always has, or ''.
+	 * @param array  $attrs   Block attributes with any color.
+	 */
+	private function tag_attributes( string $classes, array $attrs ): string {
+		$all   = '' === $classes ? array() : array( $classes );
+		$color = (array) ( $attrs['style']['color'] ?? array() );
+		$style = '';
+		if ( isset( $color['text'] ) ) {
+			$all[] = 'has-text-color';
+			$style = 'color:' . $color['text'];
+		} elseif ( isset( $color['background'] ) ) {
+			$all[] = 'has-background';
+			$style = 'background-color:' . $color['background'];
+		}
+		return ( array() === $all ? '' : ' class="' . implode( ' ', $all ) . '"' )
+			. ( '' === $style ? '' : ' style="' . $style . '"' );
+	}
+
+	/**
+	 * Notion tabs as one toggle each. The `tab` block's children are
+	 * paragraphs: the text is the tab's label, the icon (an emoji, when it
+	 * comes across) goes before it, and the paragraph's own children are
+	 * the tab's content.
+	 *
+	 * @param array $tabs The `tab` block's children.
+	 * @return array[]
+	 */
+	private function tabs( array $tabs ): array {
+		$out = array();
+		foreach ( $tabs as $tab ) {
+			if ( ! is_array( $tab ) || 'paragraph' !== ( $tab['type'] ?? '' ) ) {
+				continue;
 			}
+			$data  = is_array( $tab['paragraph'] ?? null ) ? $tab['paragraph'] : array();
+			$label = $this->rich_text_html( (array) ( $data['rich_text'] ?? array() ) );
+			$icon  = is_array( $data['icon'] ?? null ) ? $data['icon'] : array();
+			if ( 'emoji' === ( $icon['type'] ?? '' ) && '' !== (string) ( $icon['emoji'] ?? '' ) ) {
+				$label = $this->escape( (string) $icon['emoji'] ) . ( '' === $label ? '' : ' ' . $label );
+			} elseif ( array() !== $icon ) {
+				$this->count_skipped( Report::FILE_NOT_COPIED, 'icon' );
+			}
+			$out[] = $this->details( $label, is_array( $tab['children'] ?? null ) ? $tab['children'] : array() );
+		}
+		return $out;
+	}
+
+	/**
+	 * A Notion meeting note: its title as a heading, when the meeting was
+	 * on the calendar its start under it, then a toggle for each section
+	 * with content. The import fetches the sections and nests them under
+	 * the block as `meeting_notes_section` blocks.
+	 *
+	 * @param array $data     The block's `meeting_notes` payload.
+	 * @param array $sections Its fetched sections.
+	 * @return array[]
+	 */
+	private function meeting_notes( array $data, array $sections ): array {
+		$out   = array();
+		$title = $this->rich_text_html( (array) ( $data['title'] ?? array() ) );
+		if ( '' !== $title ) {
+			$out[] = $this->heading( $title, 2 );
 		}
 
-		return $attrs;
+		$start = strtotime( (string) ( $data['calendar_event']['start_time'] ?? '' ) );
+		if ( false !== $start ) {
+			$out[] = $this->paragraph( $this->escape( (string) wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $start ) ) );
+		}
+
+		$labels = array(
+			'summary'    => __( 'Summary', 'cortext' ),
+			'notes'      => __( 'Notes', 'cortext' ),
+			'transcript' => __( 'Transcript', 'cortext' ),
+		);
+		foreach ( $sections as $section ) {
+			$name    = (string) ( $section['meeting_notes_section']['section'] ?? '' );
+			$content = is_array( $section['children'] ?? null ) ? $section['children'] : array();
+			if ( isset( $labels[ $name ] ) && array() !== $content ) {
+				$out[] = $this->details( $this->escape( $labels[ $name ] ), $content );
+			}
+		}
+		return $out;
 	}
 
 	/**
@@ -369,9 +506,13 @@ final class BlockConverter {
 	private function list_blocks( array $items, bool $ordered ): array {
 		$out        = array();
 		$list_items = array();
-		$start      = 1;
-		$number     = 1;
-		$to_do      = 'to_do' === ( $items[0]['type'] ?? '' );
+		$first      = (array) ( $items[0][ (string) ( $items[0]['type'] ?? '' ) ] ?? array() );
+		// Notion sets where the numbering starts and its format on the
+		// first item only.
+		$start  = max( 1, (int) ( $first['list_start_index'] ?? 1 ) );
+		$number = $start;
+		$format = self::LIST_TYPES[ (string) ( $first['list_format'] ?? '' ) ] ?? '';
+		$to_do  = 'to_do' === ( $items[0]['type'] ?? '' );
 
 		foreach ( $items as $item ) {
 			$type     = (string) ( $item['type'] ?? '' );
@@ -380,17 +521,19 @@ final class BlockConverter {
 
 			list( $nested, $lifted ) = $this->list_item_children( $children );
 
+			$attrs        = ( 'to_do' === $type ? array( 'checked' => (bool) ( $data['checked'] ?? false ) ) : array() )
+				+ $this->color_attributes( $data );
 			$list_items[] = $this->block(
 				'core/list-item',
-				'to_do' === $type ? array( 'checked' => (bool) ( $data['checked'] ?? false ) ) : array(),
-				'<li>' . $this->rich_text_html( (array) ( $data['rich_text'] ?? array() ) ),
+				$attrs,
+				'<li' . $this->tag_attributes( '', $attrs ) . '>' . $this->rich_text_html( (array) ( $data['rich_text'] ?? array() ) ),
 				'</li>',
 				$nested
 			);
 			++$number;
 
 			if ( array() !== $lifted ) {
-				$out[]      = $this->list( $list_items, $ordered, $start, $to_do );
+				$out[]      = $this->list( $list_items, $ordered, $start, $format, $to_do );
 				$list_items = array();
 				$start      = $number;
 				array_push( $out, ...$lifted );
@@ -398,7 +541,7 @@ final class BlockConverter {
 		}
 
 		if ( array() !== $list_items ) {
-			$out[] = $this->list( $list_items, $ordered, $start, $to_do );
+			$out[] = $this->list( $list_items, $ordered, $start, $format, $to_do );
 		}
 		return $out;
 	}
@@ -409,20 +552,28 @@ final class BlockConverter {
 	 * @param array[] $list_items `core/list-item` blocks.
 	 * @param bool    $ordered    Whether the list is numbered.
 	 * @param int     $start      Number of the first item.
+	 * @param string  $type       List style type, like `lower-alpha`, or ''
+	 *                            for numbers.
 	 * @param bool    $to_do      Whether it's a to-do list.
 	 */
-	private function list( array $list_items, bool $ordered, int $start, bool $to_do = false ): array {
+	private function list( array $list_items, bool $ordered, int $start, string $type, bool $to_do ): array {
 		if ( ! $ordered ) {
 			return $this->block( 'core/list', $to_do ? array( 'toDo' => true ) : array(), '<ul class="wp-block-list">', '</ul>', $list_items );
 		}
 
 		$attrs = array( 'ordered' => true );
-		$open  = '<ol class="wp-block-list">';
+		$open  = '<ol';
+		if ( '' !== $type ) {
+			$attrs['type'] = $type;
+		}
 		if ( $start > 1 ) {
 			$attrs['start'] = $start;
-			$open           = '<ol start="' . $start . '" class="wp-block-list">';
+			$open          .= ' start="' . $start . '"';
 		}
-		return $this->block( 'core/list', $attrs, $open, '</ol>', $list_items );
+		if ( '' !== $type ) {
+			$open .= ' style="list-style-type:' . $type . '"';
+		}
+		return $this->block( 'core/list', $attrs, $open . ' class="wp-block-list">', '</ol>', $list_items );
 	}
 
 	/**
@@ -446,7 +597,10 @@ final class BlockConverter {
 				// Indented text reads best as a nested item.
 				$items[] = array(
 					'type'               => 'bulleted_list_item',
-					'bulleted_list_item' => array( 'rich_text' => (array) ( $child['paragraph']['rich_text'] ?? array() ) ),
+					'bulleted_list_item' => array(
+						'rich_text' => (array) ( $child['paragraph']['rich_text'] ?? array() ),
+						'color'     => $child['paragraph']['color'] ?? 'default',
+					),
 					'children'           => $child['children'] ?? array(),
 				);
 			} else {
@@ -788,15 +942,15 @@ final class BlockConverter {
 		return array_merge( array( $block ), $this->convert_list( $children ) );
 	}
 
-	private function paragraph( string $html ): array {
-		return $this->block( 'core/paragraph', array(), '<p>' . $html . '</p>' );
+	private function paragraph( string $html, array $attrs = array() ): array {
+		return $this->block( 'core/paragraph', $attrs, '<p' . $this->tag_attributes( '', $attrs ) . '>' . $html . '</p>' );
 	}
 
-	private function heading( string $html, int $level ): array {
+	private function heading( string $html, int $level, array $attrs = array() ): array {
 		return $this->block(
 			'core/heading',
-			2 === $level ? array() : array( 'level' => $level ),
-			"<h{$level} class=\"wp-block-heading\">{$html}</h{$level}>"
+			( 2 === $level ? array() : array( 'level' => $level ) ) + $attrs,
+			"<h{$level}" . $this->tag_attributes( 'wp-block-heading', $attrs ) . ">{$html}</h{$level}>"
 		);
 	}
 
@@ -806,13 +960,14 @@ final class BlockConverter {
 	 *
 	 * @param string $summary  Summary HTML.
 	 * @param array  $children Notion children shown when open.
+	 * @param array  $attrs    Color attributes.
 	 */
-	private function details( string $summary, array $children ): array {
+	private function details( string $summary, array $children, array $attrs = array() ): array {
 		$summary = '' === $summary ? 'Details' : $summary;
 		return $this->block(
 			'core/details',
-			array(),
-			'<details class="wp-block-details"><summary>' . $summary . '</summary>',
+			$attrs,
+			'<details' . $this->tag_attributes( 'wp-block-details', $attrs ) . '><summary>' . $summary . '</summary>',
 			'</details>',
 			$this->convert_list( $children )
 		);
@@ -849,9 +1004,9 @@ final class BlockConverter {
 	 * Serializes Notion rich text the way the editor serializes its own: a
 	 * format stays open across fragments that share it, so bold text with
 	 * an italic word inside comes out as one `<strong>` holding an `<em>`.
-	 * Formats are nested link first, then bold, italic, strikethrough and
-	 * code. Colors and underline have no format in Cortext and are dropped;
-	 * the text stays.
+	 * Formats are nested link first, then color, bold, italic,
+	 * strikethrough, underline and code. Inline equations become the
+	 * editor's inline math.
 	 *
 	 * @param array $fragments Notion `rich_text` array.
 	 */
@@ -863,15 +1018,18 @@ final class BlockConverter {
 			if ( ! is_array( $fragment ) ) {
 				continue;
 			}
-			// Mentions carry the document's own title, so they show even
-			// when Notion sent no text for them.
-			$mention = $this->fragment_mention( $fragment );
-			if ( null !== $mention ) {
+			// Mentions and inline math stand on their own, outside any
+			// format. Mentions carry the document's own title, so they show
+			// even when Notion sent no text for them.
+			$standalone = 'equation' === ( $fragment['type'] ?? '' )
+				? $this->inline_math( (string) ( $fragment['equation']['expression'] ?? $fragment['plain_text'] ?? '' ) )
+				: $this->fragment_mention( $fragment );
+			if ( null !== $standalone ) {
 				for ( $i = count( $open ) - 1; $i >= 0; $i-- ) {
 					$html .= $this->closing_tag( $open[ $i ] );
 				}
 				$open  = array();
-				$html .= $mention;
+				$html .= $standalone;
 				continue;
 			}
 
@@ -905,6 +1063,21 @@ final class BlockConverter {
 		}
 
 		return $html;
+	}
+
+	/**
+	 * The editor's inline math for a LaTeX expression, or null when it's
+	 * empty. The MathML is only the LaTeX as text: PHP can't render it, and
+	 * the editor drops inline math with nothing inside. Editing the
+	 * expression in the editor renders it.
+	 *
+	 * @param string $latex LaTeX expression.
+	 */
+	private function inline_math( string $latex ): ?string {
+		if ( '' === $latex ) {
+			return null;
+		}
+		return '<math data-latex="' . $this->escape( $latex ) . '"><mtext>' . $this->escape( $latex ) . '</mtext></math>';
 	}
 
 	/**
@@ -964,13 +1137,38 @@ final class BlockConverter {
 		}
 
 		$annotations = (array) ( $fragment['annotations'] ?? array() );
+		$color       = $this->inline_color( (string) ( $annotations['color'] ?? 'default' ) );
+		if ( '' !== $color ) {
+			$formats[] = $color;
+		}
 		foreach ( self::ANNOTATION_TAGS as $annotation => $tag ) {
 			if ( ! empty( $annotations[ $annotation ] ) ) {
-				$formats[] = "<{$tag}>";
+				$formats[] = $tag;
 			}
 		}
 
 		return $formats;
+	}
+
+	/**
+	 * The text color format for a Notion text color, or '' for `default`.
+	 * The color is written out, as the editor does for colors outside the
+	 * palette: palette classes only reach the block itself, not text in
+	 * it. A text color keeps the mark's background transparent, like the
+	 * editor's.
+	 *
+	 * @param string $color Notion color, like `red` or `red_background`.
+	 */
+	private function inline_color( string $color ): string {
+		$notion = $this->notion_color( array( 'color' => $color ) );
+		if ( null === $notion ) {
+			return '';
+		}
+		list( $text, $background ) = Callout::COLORS[ $notion[0] ];
+		$style                     = $notion[1]
+			? 'background-color:' . $background
+			: 'background-color:rgba(0, 0, 0, 0);color:' . $text;
+		return '<mark style="' . $style . '" class="has-inline-color">';
 	}
 
 	private function closing_tag( string $opening ): string {
