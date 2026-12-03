@@ -910,6 +910,44 @@ describe( 'DateEditor', () => {
 		);
 	} );
 
+	it( 'cancels once when its own trigger closes it', async () => {
+		const onCancel = jest.fn();
+		render(
+			<DateEditor
+				value="2026-05-01"
+				type="date"
+				onCommit={ jest.fn() }
+				onCancel={ onCancel }
+				label="When"
+			/>
+		);
+
+		await click( screen.getByRole( 'button', { name: 'When' } ) );
+
+		expect( onCancel ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'cancels once when Escape closes it', async () => {
+		const onCancel = jest.fn();
+		render(
+			<DateEditor
+				value="2026-05-01"
+				type="date"
+				onCommit={ jest.fn() }
+				onCancel={ onCancel }
+				label="When"
+			/>
+		);
+
+		await act( async () => {
+			fireEvent.keyDown( day( /May 1, 2026, selected/ ), {
+				key: 'Escape',
+			} );
+		} );
+
+		expect( onCancel ).toHaveBeenCalledTimes( 1 );
+	} );
+
 	it( 'saves datetimes on the site clock and keeps their time', async () => {
 		const onCommit = renderEditor(
 			'2026-05-01T09:30:00+00:00',

@@ -192,4 +192,27 @@ describe( 'PlaceEditor', () => {
 			"Couldn't reach OpenStreetMap"
 		);
 	} );
+
+	it( 'cancels once when its own trigger closes it', async () => {
+		const { onCancel } = renderEditor();
+
+		await act( async () => {
+			fireEvent.click( screen.getByRole( 'button', { name: 'Office' } ) );
+		} );
+
+		expect( onCancel ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'cancels once when Escape closes it', async () => {
+		const { onCancel } = renderEditor();
+
+		await act( async () => {
+			fireEvent.keyDown(
+				screen.getByRole( 'searchbox', { name: 'Search for a place' } ),
+				{ key: 'Escape' }
+			);
+		} );
+
+		expect( onCancel ).toHaveBeenCalledTimes( 1 );
+	} );
 } );
