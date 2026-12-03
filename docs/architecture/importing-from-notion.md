@@ -116,6 +116,10 @@ A formula Cortext can't run comes in as the values Notion calculated, in a prope
 
 Rollups are created in the `properties` phase after relations, through the fields endpoint too, which validates them and caches what they read. Notion's rollup functions map onto Cortext's aggregators (`average` is `avg`, `unique` is `count_unique`, `latest_date` is `latest`, and so on), and a count of the related rows' titles becomes a plain `count`, since the title isn't a Cortext property. A rollup isn't created, and gets a note and a place in the report, as a relation does, when its relation wasn't (`rollup_relation_skipped`), when the property it reads didn't come in (`rollup_target_not_imported`), when it does more than count the related titles (`rollup_reads_title`), when Cortext has no matching calculation, like `percent_checked` or `count_per_group` (`rollup_unsupported`), or when the endpoint turns it down for the type it reads (`rollup_target_type`). Values are calculated by Cortext when rows are read, so nothing is written for them.
 
+### IDs
+
+A Notion unique ID comes in as an ID property with the same prefix, and each row keeps its Notion number. Before a batch of rows is saved, the property's counter moves past the highest number in the batch, so the numbers it hands out never meet one of Notion's. When updating a collection, a Notion number another document has already (one added in Cortext between imports took it) isn't used twice: a row that has a number keeps it, and a new one gets the next. Once a collection's rows are in, rows still without a number, like documents added in Cortext before Notion had the property, are numbered after the highest one.
+
 ## Notes on importing content from Notion
 
 This is a rolling document containing findings and recommendations related to the problem of importing data from Notion to Cortext. It centers on the structure of the external data and our own internal data models (WordPress posts, fields, and meta).

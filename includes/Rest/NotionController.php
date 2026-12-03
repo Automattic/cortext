@@ -783,6 +783,9 @@ final class NotionController {
 			$job['cursor']         = $has_more ? (string) $response['next_cursor'] : null;
 			if ( ! $has_more ) {
 				array_shift( $job['sources'] );
+				// With every row in, the rows still without an ID take the
+				// next numbers.
+				$importer->number_unnumbered_rows( (int) $collection_id );
 				// Only a collection imported before has rows Notion may have
 				// dropped since.
 				if ( $updating && $job['queried'] < self::NOTION_QUERY_LIMIT ) {
