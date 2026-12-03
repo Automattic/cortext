@@ -308,10 +308,13 @@ final class NotionController {
 	/**
 	 * GET /cortext/v1/notion/collections
 	 *
-	 * Paginates Notion's `/search` filtered to data sources and
-	 * returns the minimal shape the Import screen needs: id + title.
-	 * No schema is shipped; the create-collection step fetches schemas
-	 * fresh when the user actually imports.
+	 * Paginates Notion's `/search` filtered to data sources and returns
+	 * what the Import screen needs to place and pick each one: its title,
+	 * the page its database sits on (`parent_id`, empty when it's
+	 * elsewhere), the data sources its relations point to
+	 * (`relation_targets`) and, when it was imported before, the collection
+	 * importing again would update (`document_id`, `document_slug`). The
+	 * schema itself isn't shipped; `start` fetches it fresh.
 	 */
 	public function list_collections(): WP_REST_Response|WP_Error {
 		$client = $this->client();
@@ -335,13 +338,47 @@ final class NotionController {
 
 		$collections = array();
 		foreach ( $raw as $data_source ) {
+			$id      = (string) ( $data_source['id'] ?? '' );
+			$parent  = (array) ( $data_source['database_parent'] ?? array() );
+			$targets = array();
+			foreach ( (array) ( $data_source['properties'] ?? array() ) as $prop ) {
+				$target = (string) ( $prop['relation']['data_source_id'] ?? '' );
+				if ( 'relation' === ( $prop['type'] ?? '' ) && '' !== $target && $id !== $target ) {
+					$targets[] = $target;
+				}
+			}
 			$collections[] = array(
-				'id'    => (string) ( $data_source['id'] ?? '' ),
-				'title' => $this->data_source_title( $data_source ),
+				'id'               => $id,
+				'title'            => $this->data_source_title( $data_source ),
+				'parent_id'        => 'page_id' === ( $parent['type'] ?? '' ) ? (string) ( $parent['page_id'] ?? '' ) : '',
+				'relation_targets' => array_values( array_unique( $targets ) ),
 			);
 		}
 
-		return new WP_REST_Response( array( 'collections' => $collections ), 200 );
+		return new WP_REST_Response( array( 'collections' => $this->with_imported( $collections, false ) ), 200 );
+	}
+
+	/**
+	 * Adds `document_id` and `document_slug` to the items an earlier import
+	 * brought in, for the document importing again would update, when the
+	 * current user can open it.
+	 *
+	 * @param array $items Items with a Notion `id`.
+	 * @param bool  $pages Whether the items are pages, rather than data
+	 *                     sources.
+	 * @return array The items.
+	 */
+	private function with_imported( array $items, bool $pages ): array {
+		$found = ( new Importer() )->find_imported( array_column( $items, 'id' ), $pages );
+		foreach ( $items as &$item ) {
+			$document_id = $found[ $item['id'] ] ?? 0;
+			if ( $document_id && current_user_can( 'read_post', $document_id ) ) {
+				$item['document_id']   = $document_id;
+				$item['document_slug'] = (string) get_post_field( 'post_name', $document_id );
+			}
+		}
+		unset( $item );
+		return $items;
 	}
 
 	// -----------------------------------------------------------------
@@ -355,7 +392,9 @@ final class NotionController {
 	 * that are rows of a database. A workspace can hold thousands of rows,
 	 * so the client pages through this instead of waiting on one long
 	 * request. `parent_id` is the parent page's id, or empty when the page
-	 * sits at the top of the workspace or inside a block.
+	 * sits at the top of the workspace or inside a block. `document_id` and
+	 * `document_slug` name the document importing the page again would
+	 * update.
 	 *
 	 * @param WP_REST_Request $request Incoming request.
 	 */
@@ -395,6 +434,7 @@ final class NotionController {
 				'parent_id' => (string) ( $parent['page_id'] ?? '' ),
 			);
 		}
+		$pages = $this->with_imported( $pages, true );
 
 		return new WP_REST_Response(
 			array(

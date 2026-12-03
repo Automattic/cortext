@@ -286,6 +286,54 @@ final class Importer {
 	}
 
 	/**
+	 * The documents importing these Notion pages or data sources again
+	 * would update, keyed by Notion id, in one query: the newest copy that
+	 * isn't in Trash, as `find_page` and `find_collection` pick without a
+	 * root. Ids never imported are left out.
+	 *
+	 * @param string[] $notion_ids Notion page or data source ids.
+	 * @param bool     $pages      Whether the ids are pages in the page tree,
+	 *                             rather than data sources.
+	 * @return array<string,int> Document ID by Notion id.
+	 */
+	public function find_imported( array $notion_ids, bool $pages ): array {
+		if ( array() === $notion_ids ) {
+			return array();
+		}
+		$key        = $pages ? self::META_ROW_PAGE_ID : self::META_COLLECTION_DS_ID;
+		$meta_query = array(
+			array(
+				'key'     => $key,
+				'value'   => array_values( $notion_ids ),
+				'compare' => 'IN',
+			),
+		);
+		if ( $pages ) {
+			$meta_query[] = DocumentPlacement::in_tree_meta_clause();
+		}
+		$posts = get_posts(
+			array(
+				'post_type'      => Document::POST_TYPE,
+				'post_status'    => array_values( array_diff( array_keys( get_post_stati() ), array( Documents::STATUS_TRASH ) ) ),
+				'meta_query'     => $meta_query, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+				'orderby'        => 'ID',
+				'order'          => 'DESC',
+				'posts_per_page' => -1,
+				'no_found_rows'  => true,
+			)
+		);
+
+		$found = array();
+		foreach ( $posts as $post ) {
+			$notion_id = (string) get_post_meta( $post->ID, $key, true );
+			if ( ! isset( $found[ $notion_id ] ) ) {
+				$found[ $notion_id ] = (int) $post->ID;
+			}
+		}
+		return $found;
+	}
+
+	/**
 	 * Which of the copies earlier imports made of one Notion item an import
 	 * works with. Under `$root_id`, the page a page import started from, a
 	 * copy already in that tree comes first, even in Trash, where it stays;

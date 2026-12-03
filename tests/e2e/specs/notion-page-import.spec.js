@@ -85,33 +85,47 @@ test.describe( 'Notion page import', () => {
 			page.getByText( 'Connected to E2E workspace' )
 		).toBeVisible();
 
-		const pages = page.locator( '.cortext-import-pane__section', {
-			has: page.getByRole( 'heading', { name: 'Pages' } ),
-		} );
-		const handbook = pages
-			.locator( '.cortext-import-collections__item' )
-			.filter( { hasText: 'E2E handbook' } )
-			.first();
+		const picker = page.locator( '.cortext-import-picker' );
+		const row = ( title ) =>
+			picker
+				.locator( '.cortext-import-tree__row' )
+				.filter( {
+					has: page.getByRole( 'checkbox', {
+						name: title,
+						exact: true,
+					} ),
+				} )
+				.first();
+		const handbook = row( 'E2E handbook' );
 		await expect( handbook ).toBeVisible();
 
-		// Nested pages wait behind their parent until it's opened.
-		await expect( pages.getByText( 'E2E onboarding' ) ).toBeHidden();
+		// What's inside a page waits behind it until it's opened.
+		await expect( picker.getByText( 'E2E onboarding' ) ).toBeHidden();
 		await handbook
-			.getByRole( 'button', { name: 'Show pages inside' } )
+			.getByRole( 'button', { name: 'Show what’s inside' } )
 			.click();
-		await expect( pages.getByText( 'E2E onboarding' ) ).toBeVisible();
+		await expect( picker.getByText( 'E2E onboarding' ) ).toBeVisible();
 
-		await handbook
-			.getByRole( 'button', { name: 'Import', exact: true } )
-			.first()
+		// A collection picked without the one it links to gets a nudge.
+		await row( 'E2E engineering' )
+			.getByRole( 'button', { name: 'Show what’s inside' } )
 			.click();
+		await picker.getByRole( 'checkbox', { name: 'E2E tasks' } ).check();
+		await expect(
+			picker.getByRole( 'button', { name: 'Add “E2E projects”' } )
+		).toBeVisible();
+		await picker.getByRole( 'checkbox', { name: 'E2E tasks' } ).uncheck();
+
+		// Picking a page brings everything inside it.
+		await picker.getByRole( 'checkbox', { name: 'E2E handbook' } ).check();
+		await expect( row( 'E2E onboarding' ) ).toContainText( 'Included' );
+		await page.getByRole( 'button', { name: 'Import 1' } ).click();
 		await expect(
 			handbook.getByText( '4 documents imported.' )
 		).toBeVisible( { timeout: 30000 } );
 
 		await handbook
 			.getByRole( 'button', { name: 'Open', exact: true } )
-			.first()
 			.click();
 
 		const canvas = page.frameLocator( '[name="editor-canvas"]' );
@@ -153,5 +167,12 @@ test.describe( 'Notion page import', () => {
 		await expect(
 			canvas.getByText( 'Everything is ready.' )
 		).toBeVisible();
+
+		// Back on Import, the page shows as imported before.
+		await admin.visitAdminPage(
+			'admin.php',
+			'page=cortext&p=/settings/import'
+		);
+		await expect( row( 'E2E handbook' ) ).toContainText( 'Imported' );
 	} );
 } );

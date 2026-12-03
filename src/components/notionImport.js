@@ -82,9 +82,9 @@ export function disconnect() {
 }
 
 /**
- * GET /cortext/v1/notion/collections — every data source the saved
- * connection can reach, as `{ id, title }`. Used to populate the Import
- * screen's list.
+ * GET /cortext/v1/notion/collections: every data source the saved
+ * connection can reach, as `{ id, title, parent_id, relation_targets }`,
+ * plus `document_id` and `document_slug` when it was imported before.
  *
  * @return {Promise<{collections: Array}>} The list of collections.
  */
@@ -94,13 +94,16 @@ export function extractCollections() {
 
 /**
  * Every standalone Notion page the saved connection can reach, as
- * `{ id, title, parent_id }`. The server answers in batches; this asks for
+ * `{ id, title, parent_id }`, plus `document_id` and `document_slug` when
+ * it was imported before. The server answers in batches; this asks for
  * the next one until there are none left, trying a failed batch again the
  * way import ticks do.
  *
+ * @param {Function=} onBatch Called with `{ pages }` found so far after
+ *                            every batch but the last.
  * @return {Promise<{pages: Array}>} The list of pages.
  */
-export async function extractPages() {
+export async function extractPages( onBatch ) {
 	const pages = [];
 	let cursor = null;
 	let failures = 0;
@@ -131,6 +134,7 @@ export async function extractPages() {
 		if ( ! cursor ) {
 			return { pages };
 		}
+		onBatch?.( { pages: [ ...pages ] } );
 	}
 }
 
