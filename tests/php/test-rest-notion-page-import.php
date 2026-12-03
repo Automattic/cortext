@@ -529,7 +529,7 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		}
 		$this->assertSame( 'rows', $page['phase'] );
 
-		$database = $this->start( 'data_source_id', self::DATA_SOURCE );
+		$database = $this->start( 'data_source_ids', self::DATA_SOURCE );
 		for ( $i = 0; $i < 50 && $page['has_more']; $i++ ) {
 			$page = $this->tick( $page['job_id'] );
 		}
@@ -1032,7 +1032,8 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 
 	private function start( string $param = 'page_id', int $number = self::HANDBOOK ): array {
 		$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/import/start' );
-		$request->set_param( $param, self::id( $number ) );
+		// Collections go in as a list, so several can import together.
+		$request->set_param( $param, 'data_source_ids' === $param ? array( self::id( $number ) ) : self::id( $number ) );
 
 		$response = rest_do_request( $request );
 		$this->assertSame( 200, $response->get_status() );

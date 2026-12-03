@@ -353,6 +353,17 @@ final class Importer {
 	}
 
 	/**
+	 * Removes an imported collection that has no rows yet, along with its
+	 * fields. Used when a later collection of the same import fails to
+	 * save.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 */
+	public function discard_collection( int $collection_id ): void {
+		$this->discard_partial_collection( $collection_id, Document::collection_field_ids( $collection_id ) );
+	}
+
+	/**
 	 * Removes a half-built collection and the fields created for it, so a
 	 * failed import leaves nothing behind. Field creation can fail midway, and
 	 * designation can fail after every field exists; both paths unwind here.

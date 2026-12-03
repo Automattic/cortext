@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from '@wordpress/element';
 import {
 	Button,
 	Card,
+	CheckboxControl,
 	CardBody,
 	Notice,
 	Spinner,
@@ -89,29 +90,35 @@ export default function ImportPane() {
 	// Bumped when an import stops, so the recent imports load again.
 	const [ historyKey, setHistoryKey ] = useState( 0 );
 
-	// Run the server-side import for one collection or page. The client
-	// orchestrates the start → tick loop and surfaces progress per Notion
-	// id. Several imports can run in parallel; the per-card button state
-	// (Importing… / Open / Try again) is the lock against re-entry.
-	const importItem = useCallback(
-		( item ) => {
-			if ( ! connectedAt || ! item?.id ) {
+	// Run one server-side import: a page, or the collections picked
+	// together. The client orchestrates the start → tick loop and shows the
+	// progress on each card, keyed by Notion id. Several imports can run in
+	// parallel; a card that's importing can't start another one.
+	const runJob = useCallback(
+		( ids, source, cardProgress ) => {
+			if ( ! connectedAt || ! ids.length ) {
 				return;
 			}
 
-			setImportJobs( ( prev ) => ( {
-				...prev,
-				[ item.id ]: {
-					status: 'running',
-					processed: 0,
-					message: null,
-				},
+			const updateCards = ( update ) =>
+				setImportJobs( ( prev ) => {
+					const next = { ...prev };
+					for ( const id of ids ) {
+						next[ id ] = update( prev[ id ] ?? {}, id );
+					}
+					return next;
+				} );
+
+			updateCards( () => ( {
+				status: 'running',
+				processed: 0,
+				message: null,
 			} ) );
 
-			// The collection or page the import starts from is a
-			// `crtxt_document`, so it shows in the sidebar tree (the
+			// The collections or the page the import starts from are
+			// `crtxt_document`s, so they show in the sidebar tree (the
 			// non-row document query) and in the collections lookup
-			// Favorites resolves titles from. Refresh both once it exists,
+			// Favorites resolves titles from. Refresh both once they exist,
 			// right after `/import/start` returns, and again at the end for
 			// the pages and collections a page import nests under it.
 			const refreshSidebar = () => {
@@ -131,36 +138,19 @@ export default function ImportPane() {
 			const refreshHistory = () => setHistoryKey( ( key ) => key + 1 );
 
 			runImport(
-				item.source,
+				source,
 				( progress ) => {
 					if ( ! started && progress.document_id ) {
 						started = true;
 						refreshSidebar();
 					}
-					setImportJobs( ( prev ) => ( {
+					updateCards( ( prev, id ) => ( {
 						...prev,
-						[ item.id ]: {
-							...( prev[ item.id ] ?? {} ),
-							status:
-								progress.status === 'done' ? 'done' : 'running',
-							processed: progress.processed ?? 0,
-							updating: progress.updating,
-							created: progress.created ?? 0,
-							updated: progress.updated ?? 0,
-							trashed: progress.trashed ?? 0,
-							phase: progress.phase,
-							contentTotal: progress.content_total ?? 0,
-							contentDone: progress.content_done ?? 0,
-							skipped: progress.skipped,
-							retryAfter: progress.retryAfter ?? 0,
-							document_id:
-								progress.document_id ??
-								prev[ item.id ]?.document_id,
-							document_slug:
-								progress.document_slug ??
-								prev[ item.id ]?.document_slug,
-							message: null,
-						},
+						status: progress.status === 'done' ? 'done' : 'running',
+						phase: progress.phase,
+						retryAfter: progress.retryAfter ?? 0,
+						message: null,
+						...cardProgress( progress, id, prev ),
 					} ) );
 				},
 				// A failed import is listed once the server has it.
@@ -171,17 +161,55 @@ export default function ImportPane() {
 					refreshHistory();
 				} )
 				.catch( ( err ) => {
-					setImportJobs( ( prev ) => ( {
-						...prev,
-						[ item.id ]: {
-							status: 'error',
-							processed: prev[ item.id ]?.processed ?? 0,
-							message: err?.message ?? String( err ),
-						},
+					updateCards( ( prev ) => ( {
+						status: 'error',
+						processed: prev.processed ?? 0,
+						message: err?.message ?? String( err ),
 					} ) );
 				} );
 		},
 		[ connectedAt, invalidateResolution ]
+	);
+
+	// A page's card shows the whole job.
+	const importPage = useCallback(
+		( item ) =>
+			runJob( [ item.id ], item.source, ( progress, id, prev ) => ( {
+				processed: progress.processed ?? prev.processed ?? 0,
+				updating: progress.updating ?? prev.updating,
+				created: progress.created ?? prev.created ?? 0,
+				updated: progress.updated ?? prev.updated ?? 0,
+				trashed: progress.trashed ?? prev.trashed ?? 0,
+				contentTotal: progress.content_total ?? prev.contentTotal ?? 0,
+				contentDone: progress.content_done ?? prev.contentDone ?? 0,
+				skipped: progress.skipped ?? prev.skipped,
+				document_id: progress.document_id ?? prev.document_id,
+				document_slug: progress.document_slug ?? prev.document_slug,
+			} ) ),
+		[ runJob ]
+	);
+
+	// Each picked collection's card shows its own part of the job.
+	const importCollections = useCallback(
+		( ids ) =>
+			runJob( ids, { data_source_ids: ids }, ( progress, id, prev ) => {
+				const own = progress.collections?.find(
+					( c ) => c.data_source_id === id
+				);
+				return {
+					processed: own?.processed ?? prev.processed ?? 0,
+					updating: own?.updating ?? prev.updating,
+					created: own?.created ?? prev.created ?? 0,
+					updated: own?.updated ?? prev.updated ?? 0,
+					trashed: own?.trashed ?? prev.trashed ?? 0,
+					contentTotal: own?.content_total ?? prev.contentTotal ?? 0,
+					contentDone: own?.content_done ?? prev.contentDone ?? 0,
+					skipped: own?.skipped ?? prev.skipped,
+					document_id: own?.document_id ?? prev.document_id,
+					document_slug: own?.document_slug ?? prev.document_slug,
+				};
+			} ),
+		[ runJob ]
 	);
 
 	// Rejects with the server's error so the form can show it.
@@ -276,7 +304,8 @@ export default function ImportPane() {
 					<ImportBody
 						collectionsList={ collectionsList }
 						pagesList={ pagesList }
-						onImport={ importItem }
+						onImportPage={ importPage }
+						onImportCollections={ importCollections }
 						importJobs={ importJobs }
 					/>
 				</>
@@ -288,7 +317,13 @@ export default function ImportPane() {
 
 // The collections and pages come from separate requests, and the pages can
 // take many, so each section loads, fails and retries on its own.
-function ImportBody( { collectionsList, pagesList, onImport, importJobs } ) {
+function ImportBody( {
+	collectionsList,
+	pagesList,
+	onImportPage,
+	onImportCollections,
+	importJobs,
+} ) {
 	return (
 		<VStack spacing={ 6 }>
 			{ collectionsList.hasResolved && collectionsList.data && (
@@ -313,7 +348,7 @@ function ImportBody( { collectionsList, pagesList, onImport, importJobs } ) {
 					{ ( collections ) => (
 						<CollectionsList
 							collections={ collections }
-							onImport={ onImport }
+							onImport={ onImportCollections }
 							importJobs={ importJobs }
 						/>
 					) }
@@ -325,7 +360,7 @@ function ImportBody( { collectionsList, pagesList, onImport, importJobs } ) {
 					{ ( pages ) => (
 						<PagesList
 							pages={ pages }
-							onImport={ onImport }
+							onImport={ onImportPage }
 							importJobs={ importJobs }
 						/>
 					) }
@@ -364,6 +399,8 @@ function NotionList( { list, children } ) {
 }
 
 function CollectionsList( { collections, onImport, importJobs } ) {
+	const [ selected, setSelected ] = useState( [] );
+
 	if ( collections.length === 0 ) {
 		return (
 			<Text variant="muted">
@@ -374,21 +411,58 @@ function CollectionsList( { collections, onImport, importJobs } ) {
 			</Text>
 		);
 	}
+
+	const toggle = ( id, isChecked ) =>
+		setSelected( ( prev ) =>
+			isChecked ? [ ...prev, id ] : prev.filter( ( s ) => s !== id )
+		);
+	const handleImport = () => {
+		onImport( selected );
+		setSelected( [] );
+	};
+
 	return (
-		<ul className="cortext-import-collections">
-			{ collections.map( ( c ) => (
-				<ImportCard
-					key={ c.id }
-					item={ {
-						id: c.id,
-						title: c.title,
-						source: { data_source_id: c.id },
-					} }
-					job={ importJobs?.[ c.id ] }
-					onImport={ onImport }
-				/>
-			) ) }
-		</ul>
+		<VStack spacing={ 4 }>
+			<HStack justify="flex-start">
+				<Button
+					variant="primary"
+					size="compact"
+					disabled={ ! selected.length }
+					accessibleWhenDisabled
+					onClick={ handleImport }
+				>
+					{ selected.length
+						? sprintf(
+								/* translators: %d: number of collections picked for import */
+								_n(
+									'Import %d collection',
+									'Import %d collections',
+									selected.length,
+									'cortext'
+								),
+								selected.length
+						  )
+						: __( 'Import', 'cortext' ) }
+				</Button>
+				<Text variant="muted">
+					{ __(
+						'Pick related collections together to keep the links between them.',
+						'cortext'
+					) }
+				</Text>
+			</HStack>
+			<ul className="cortext-import-collections">
+				{ collections.map( ( c ) => (
+					<ImportCard
+						key={ c.id }
+						item={ { id: c.id, title: c.title } }
+						job={ importJobs?.[ c.id ] }
+						isSelected={ selected.includes( c.id ) }
+						onSelect={ ( isChecked ) => toggle( c.id, isChecked ) }
+					/>
+				) ) }
+			</ul>
+		</VStack>
 	);
 }
 
@@ -479,8 +553,17 @@ function PagesList( { pages, onImport, importJobs } ) {
 // One row in the collections or pages list: title, status and action.
 // Renders as a card; error state adds an extra line below for the message.
 // `toggle` sits before the title, and `children` (a page's nested list)
-// after the card.
-function ImportCard( { item, job, onImport, toggle, children } ) {
+// after the card. A card with `onSelect` is picked with a checkbox and
+// imported from the list's button, so its only action is Open.
+function ImportCard( {
+	item,
+	job,
+	onImport,
+	isSelected,
+	onSelect,
+	toggle,
+	children,
+} ) {
 	const navigate = useNavigate();
 
 	const [ timeUntilRetry, setTimeUntilRetry ] = useState( null );
@@ -560,6 +643,8 @@ function ImportCard( { item, job, onImport, toggle, children } ) {
 					),
 					processed
 				);
+			} else {
+				statusLine = __( 'Importing…', 'cortext' );
 			}
 			break;
 
@@ -590,8 +675,10 @@ function ImportCard( { item, job, onImport, toggle, children } ) {
 		: null;
 
 	// Pick the one button that fits the current state.
-	let actionButton;
-	if ( status === 'running' ) {
+	let actionButton = null;
+	if ( onSelect && status !== 'done' ) {
+		// Picked with the checkbox instead.
+	} else if ( status === 'running' ) {
 		actionButton = (
 			<Button variant="secondary" size="compact" disabled aria-busy>
 				{ __( 'Importing…', 'cortext' ) }
@@ -646,10 +733,24 @@ function ImportCard( { item, job, onImport, toggle, children } ) {
 						<HStack>
 							<HStack justify="flex-start" expanded={ false }>
 								{ toggle }
-								<Text className="cortext-import-collections__card-title">
-									{ item.title ||
-										__( '(untitled)', 'cortext' ) }
-								</Text>
+								{ onSelect ? (
+									<CheckboxControl
+										__nextHasNoMarginBottom
+										className="cortext-import-collections__card-title"
+										label={
+											item.title ||
+											__( '(untitled)', 'cortext' )
+										}
+										checked={ isSelected }
+										disabled={ status === 'running' }
+										onChange={ onSelect }
+									/>
+								) : (
+									<Text className="cortext-import-collections__card-title">
+										{ item.title ||
+											__( '(untitled)', 'cortext' ) }
+									</Text>
+								) }
 							</HStack>
 							<HStack expanded={ false }>
 								{ statusLine && (
@@ -660,9 +761,11 @@ function ImportCard( { item, job, onImport, toggle, children } ) {
 										{ statusLine }
 									</Text>
 								) }
-								<div className="cortext-import-collections__card-action">
-									{ actionButton }
-								</div>
+								{ actionButton && (
+									<div className="cortext-import-collections__card-action">
+										{ actionButton }
+									</div>
+								) }
 							</HStack>
 						</HStack>
 					</div>
