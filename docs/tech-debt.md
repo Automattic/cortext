@@ -158,7 +158,7 @@ That makes row reorder sensitive to DataViews DOM changes: density classes, bulk
 
 **What.** DataViews emits one active `view` shape: one `type`, one `fields` array, and one `layout` object. Cortext needs layout switches to preserve table columns, grid/list display fields, density, card media settings, and query state without one layout overwriting another. The adapter stores Cortext-owned buckets (`layoutByType` and `fieldsByType`) beside the DataViews view, hydrates the active layout before render, and merges DataViews changes back into the canonical view after each change. Block attributes and public DataViews state now carry keys upstream does not know about. When a new layout setting is added, the adapter, normalizer, and public renderer all need to move together.
 
-**Where.** `src/components/dataViewAdapter.js`, `src/components/dataViewViewState.js`, `normalizeView` in `src/components/dataViewColumns.js`, the DataViews mounts in `src/components/CollectionDataViews.js` and `src/components/PublicDataView.js`, and the data-view block attributes in `src/blocks/data-view/block.json`.
+**Where.** `src/components/dataViewAdapter.js`, `src/components/dataViewViewState.js`, `normalizeView` in `src/components/dataViewColumns.js`, the DataViews mounts in `src/components/CollectionDataViews.js` and `src/components/PublicDataView.js`, and the data-view block attributes in `src/blocks/data-view/block.json`. The Notion importer writes the same shape from PHP (`Importer::with_view_settings` in `includes/Notion/Importer.php`) and hashes it to tell later whether the view changed in Cortext, so it has to match what the normalizer keeps; a test in `tests/js/components/dataViewColumns.test.js` guards that.
 
 **Solution.** Native per-layout settings on DataViews would let Cortext map to upstream's shape instead of carrying separate buckets. One cleanup does not need to wait for upstream: move the shared `infiniteScrollEnabled` and `startPosition` key list into `dataViewViewState.js`. Cortext strips both keys in the adapter, the saved-view normalizer, and the public renderer because its data loaders use page-based pagination. Those checks protect different boundaries, but they should not carry separate copies of the contract.
 
@@ -191,6 +191,26 @@ That makes row reorder sensitive to DataViews DOM changes: density classes, bulk
 **Where.** List open/focus handling in `src/components/CollectionDataViews.js`, list row lookup in `src/components/dataViewItemLookup.js`, list reorder decoration in `src/components/DataViewRowReorder.js`, `DataViewNewRowButton`'s `list-row` presentation, and the list rules in `src/components/CollectionDataViews.list.scss`.
 
 **Solution.** Row activation/focus hooks, a way to disable selected-row state without losing focus, a compact metadata list variant, and an append-row/item slot. If the native list never grows that shape, write a small Cortext list layout instead of piling more CSS on DataViews internals.
+
+<a id="td-dataviews-group-by-buckets"></a>
+
+**DataViews groups rows by exact value only.**
+
+**What.** DataViews v18 groups rows by whatever the field's `getValue` returns (`getDataByGroup`), one group per distinct value, and `view.groupBy` only carries `field`, `direction` and `showLabel`. There is no way to put several values in one group, so dates can't group by week, month or year, numbers by range, or text by first letter, and a Status can't group by its Not started / In progress / Done groups, which Cortext already stores on each option. There is no second level of grouping either. A Notion board or table grouped one of those ways therefore comes in without its grouping, with a note in the import.
+
+**Where.** `ViewTranslator::GROUPINGS` in `includes/Notion/ViewTranslator.php`, and the `view_group` and `view_subgroup` notes in `src/components/notionSkippedSummary.js`.
+
+**Solution.** A group key per field that can differ from its value (for example a `getGroupValue` and group label on the field, or a `granularity` on `view.groupBy` for date and number fields), group order taken from the field's `elements` when it has them, and an optional `subGroupBy`. Cortext would then map Notion's date, number, text and status groupings and drop most of `GROUPINGS`, and could offer grouping a Status by its groups in its own views.
+
+<a id="td-dataviews-board-calendar-layouts"></a>
+
+**DataViews has no board, calendar or timeline layout.**
+
+**What.** DataViews v18 lays out records as a table, grid, list or activity feed. Cortext uses the first three. Notion views are often boards, calendars or timelines, so an import brings a board in as a table grouped by its property, and a calendar, timeline, chart, map or form as a plain table, with a note saying so. Cortext's own collections can't show those layouts either.
+
+**Where.** `ViewTranslator::LAYOUTS` in `includes/Notion/ViewTranslator.php` and the `view_layout` note in `src/components/notionSkippedSummary.js`.
+
+**Solution.** Board (grouped columns with drag between groups), calendar and timeline layouts in DataViews, driven by `view.groupBy` and by a date or date-range field. Cortext would add them to its layout switcher and map Notion's boards, calendars and timelines onto them instead of onto tables.
 
 ### WordPress components
 
@@ -479,6 +499,16 @@ Relations and list-style rollups now keep sorting disabled. Scalar rollups can s
 **Where.** `RowsFilterQuery::apply_sort_clauses()` in `includes/Rest/RowsFilterQuery.php`.
 
 **Solution.** If users expect select order to follow the field's configured options, compile select sorts into an option-order `CASE` expression generated from the field schema. Until then, document stored-value sorting as the v1 behavior.
+
+<a id="td-group-by-server-order"></a>
+
+**Grouped views aren't sorted by group on the server.**
+
+**What.** DataViews draws a group each time it meets a new value, in the order the rows arrive. On the client it sorts rows by the grouped field first, but `GET /cortext/v1/rows` only applies `view.sort`, so a grouped view in server mode shows its groups in the order their first row comes up (a board of tasks sorted by due date starts with whichever status has the earliest task), not in the field's option order, and a group can start on one page and continue on the next. Views imported from Notion boards are grouped, so most of them hit this.
+
+**Where.** `buildServerQueryArgs` in `src/hooks/useCollectionRows.js`, which sends `view.sort` but not `view.groupBy`, and `RowsFilterQuery::apply_sort_clauses()` in `includes/Rest/RowsFilterQuery.php`.
+
+**Solution.** Send the grouped field and direction to the rows endpoint and sort by it before `view.sort`, in option order for selects (the same `CASE` as [td-select-server-sort-stored](#td-select-server-sort-stored)).
 
 ### Public document rendering
 

@@ -182,6 +182,22 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	 */
 	private array $bodies = array();
 
+	/**
+	 * Views of the Tasks database, in Notion's order. With any, Tasks
+	 * belongs to a database.
+	 *
+	 * @var array[]
+	 */
+	private array $views = array();
+
+	/**
+	 * Status the next request for the list of views answers with, when
+	 * not 200.
+	 *
+	 * @var int
+	 */
+	private int $views_status = 200;
+
 	public function set_up(): void {
 		parent::set_up();
 
@@ -222,6 +238,9 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->edited      = array();
 		$this->bodies      = array();
 		$this->emoji       = null;
+		$this->views       = array();
+
+		$this->views_status = 200;
 		add_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10, 3 );
 		$this->install_fake_notion_files();
 
@@ -685,7 +704,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$first = $this->tick( $started['job_id'] );
 
-		$this->assertSame( 'rows', $first['phase'], 'The rows come next.' );
+		$this->assertSame( 'views', $first['phase'], 'The database\'s views come next.' );
 		$this->assertSame( 0, $first['processed'] );
 		$this->assertSame(
 			array(
@@ -2233,6 +2252,297 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( '{"mode":"value","value":"Not started"}', get_post_meta( $field_id, 'default_value', true ) );
 	}
 
+	public function test_the_first_view_of_the_database_shapes_the_collection(): void {
+		$this->install_database_slashing();
+		$this->with_formulas = true;
+		$this->query_pages   = 1;
+		$this->views         = array(
+			// A view of a data source this import doesn't bring in.
+			array(
+				'id'             => 'v-elsewhere',
+				'name'           => 'Elsewhere',
+				'type'           => 'table',
+				'data_source_id' => 'ds-elsewhere',
+			),
+			array(
+				'id'             => 'v-main',
+				'name'           => 'Main',
+				'type'           => 'table',
+				'data_source_id' => self::DATA_SOURCE_ID,
+				'sorts'          => array(
+					array(
+						'property'  => 'hr',
+						'direction' => 'descending',
+					),
+				),
+				'filter'         => array(
+					'and' => array(
+						array(
+							'property' => 'Hours',
+							'number'   => array( 'greater_than' => 1 ),
+						),
+					),
+				),
+				'configuration'  => array(
+					'type'       => 'table',
+					'properties' => array(
+						array(
+							'property_id' => 'title',
+							'visible'     => true,
+							'width'       => 250,
+						),
+						// A formula, which exists once the properties phase
+						// is done.
+						array(
+							'property_id' => 'db',
+							'visible'     => true,
+						),
+						array(
+							'property_id' => 'hr',
+							'visible'     => true,
+							'width'       => 120,
+						),
+						array(
+							'property_id' => 'ow',
+							'visible'     => false,
+						),
+					),
+				),
+			),
+			array(
+				'id'             => 'v-board',
+				'name'           => 'Board',
+				'type'           => 'board',
+				'data_source_id' => self::DATA_SOURCE_ID,
+			),
+		);
+
+		$started = $this->start_import();
+		$this->assertSame( 'properties', $started['phase'] );
+		$this->assertSame( 'views', $this->tick( $started['job_id'] )['phase'] );
+		$done = $this->tick_until_done( $started['job_id'] );
+
+		$tasks  = $started['collections'][0]['document_id'];
+		$double = 'field-' . $this->field_named( $tasks, 'Double' );
+		$hours  = 'field-' . $this->field_named( $tasks, 'Hours' );
+		$view   = self::stored_view( $tasks );
+		$this->assertSame( 'table', $view['type'] );
+		$this->assertSame( array( 'title', $double, $hours ), $view['fields'] );
+		$this->assertSame(
+			array(
+				'title' => array( 'width' => 250 ),
+				$hours  => array( 'width' => 120 ),
+			),
+			$view['layout']['styles']
+		);
+		$this->assertSame( $view['layout'], $view['layoutByType']['table'] );
+		$this->assertSame( 'compact', $view['layout']['density'], 'The rest of the view keeps its defaults.' );
+		$this->assertSame(
+			array(
+				'field'     => $hours,
+				'direction' => 'desc',
+			),
+			$view['sort']
+		);
+		$this->assertSame(
+			array(
+				array(
+					'field'    => $hours,
+					'operator' => 'greaterThan',
+					'value'    => 1,
+				),
+			),
+			$view['filters']
+		);
+		$this->assertSame( 25, $view['perPage'] );
+
+		$view_notes = array_values( array_filter( $done['notes'], static fn( array $note ): bool => str_starts_with( $note['reason'], 'view_' ) ) );
+		$this->assertSame(
+			array(
+				array(
+					'collection_id' => $tasks,
+					'collection'    => 'Tasks',
+					'property'      => 'Board',
+					'type'          => 'board',
+					'reason'        => 'view_not_imported',
+				),
+			),
+			$view_notes
+		);
+		$this->assertContains( 'https://api.notion.com/v1/views?database_id=db-views&page_size=100&start_cursor=2', $this->requests );
+		$this->assertStringNotContainsString( 'Board', (string) wp_json_encode( $this->job_report( $started['job_id'] ) ), 'Views aren\'t counted as properties left out.' );
+	}
+
+	public function test_a_database_whose_views_cant_be_read_keeps_the_default_view_until_they_can(): void {
+		$this->install_database_slashing();
+		$this->query_pages  = 1;
+		$this->schema       = self::task_properties();
+		$this->views        = array( self::board_view() );
+		$this->views_status = 404;
+
+		$done  = $this->import_all();
+		$tasks = $done['document_id'];
+
+		$this->assertNull( self::stored_view( $tasks ) );
+		$this->assertSame( array(), $done['notes'] );
+
+		$this->import_all();
+		$this->assertSame( 'field-' . $this->field_named( $tasks, 'Priority' ), self::stored_view( $tasks )['groupBy']['field'] );
+	}
+
+	public function test_a_rate_limited_view_request_is_tried_again(): void {
+		$this->install_database_slashing();
+		$this->query_pages  = 1;
+		$this->schema       = self::task_properties();
+		$this->views        = array( self::board_view() );
+		$this->views_status = 429;
+		$started            = $this->start_import();
+		$this->assertSame( 'views', $started['phase'] );
+
+		$limited = $this->tick_response( $started['job_id'] );
+		$this->assertSame( 429, $limited->get_status() );
+		$this->assertSame( 2, $limited->get_data()['data']['retry_after'] );
+
+		$this->tick_until_done( $started['job_id'] );
+		$view = self::stored_view( $started['document_id'] );
+		$this->assertSame( 'field-' . $this->field_named( $started['document_id'], 'Priority' ), $view['groupBy']['field'] );
+	}
+
+	public function test_a_reimport_follows_the_notion_view_until_it_changes_in_cortext(): void {
+		$this->install_database_slashing();
+		$this->query_pages = 1;
+		$this->schema      = self::task_properties();
+		$this->views       = array( self::board_view() );
+		$tasks             = $this->import_all()['document_id'];
+		$hours             = 'field-' . $this->field_named( $tasks, 'Hours' );
+		$this->assertSame( 'field-' . $this->field_named( $tasks, 'Priority' ), self::stored_view( $tasks )['groupBy']['field'] );
+
+		// A setting the import doesn't bring in doesn't count as a change.
+		self::store_view( $tasks, array( 'perPage' => 50 ) + self::stored_view( $tasks ) );
+		$this->views[0]['type']  = 'gallery';
+		$this->views[0]['sorts'] = array(
+			array(
+				'property'  => 'Hours',
+				'direction' => 'ascending',
+			),
+		);
+		$this->import_all();
+		$view = self::stored_view( $tasks );
+		$this->assertSame( 'grid', $view['type'] );
+		$this->assertSame( 'cover', $view['mediaField'] );
+		$this->assertSame( 50, $view['perPage'] );
+		$this->assertSame(
+			array(
+				'field'     => $hours,
+				'direction' => 'asc',
+			),
+			$view['sort']
+		);
+
+		$view['sort'] = null;
+		self::store_view( $tasks, $view );
+		$this->views[0]['type'] = 'table';
+		$this->import_all();
+		$this->assertSame( $view, self::stored_view( $tasks ), 'A view changed in Cortext stays as it is.' );
+	}
+
+	public function test_a_reimport_leaves_the_view_of_a_collection_imported_before_views_came_in(): void {
+		$this->install_database_slashing();
+		$this->query_pages = 1;
+		$this->schema      = self::task_properties();
+		$tasks             = $this->import_all()['document_id'];
+		// Collections imported before views came in have no record of the
+		// view an import wrote.
+		delete_post_meta( $tasks, Importer::META_COLLECTION_VIEW_HASH );
+
+		$this->views = array( self::board_view() );
+		$this->import_all();
+
+		$this->assertNull( self::stored_view( $tasks ) );
+	}
+
+	public function test_views_cortext_cant_bring_in_are_noted(): void {
+		$this->install_database_slashing();
+		$this->query_pages = 1;
+		$this->schema      = self::task_properties();
+		$this->views       = array(
+			// Comes first in Notion, but shows no data source of its own.
+			array(
+				'id'             => 'v-dashboard',
+				'name'           => 'Overview',
+				'type'           => 'dashboard',
+				'data_source_id' => null,
+			),
+			array(
+				'id'     => 'v-private',
+				'status' => 403,
+			),
+			self::board_view(),
+		);
+
+		$done  = $this->import_all();
+		$tasks = $done['document_id'];
+
+		$this->assertSame( 'field-' . $this->field_named( $tasks, 'Priority' ), self::stored_view( $tasks )['groupBy']['field'] );
+		$this->assertSame(
+			array(
+				array( 'Overview', 'view_not_imported' ),
+				array( '', 'view_unreadable' ),
+			),
+			array_map( static fn( array $note ): array => array( $note['property'], $note['reason'] ), $done['notes'] )
+		);
+	}
+
+	public function test_a_view_request_notion_turns_down_doesnt_stop_the_import(): void {
+		$this->install_database_slashing();
+		$this->query_pages  = 1;
+		$this->views        = array( self::board_view() );
+		$this->views_status = 400;
+
+		$done = $this->import_all();
+
+		$this->assertSame( 2, $done['processed'] );
+		$this->assertNull( self::stored_view( $done['document_id'] ) );
+	}
+
+	/**
+	 * A board of Tasks grouped by Priority.
+	 */
+	private static function board_view(): array {
+		return array(
+			'id'             => 'v-board',
+			'name'           => 'Board',
+			'type'           => 'board',
+			'data_source_id' => self::DATA_SOURCE_ID,
+			'configuration'  => array(
+				'type'     => 'board',
+				'group_by' => array(
+					'type'        => 'select',
+					'property_id' => 'pr',
+					'sort'        => array( 'type' => 'manual' ),
+				),
+			),
+		);
+	}
+
+	/**
+	 * Properties for `$schema`: a number and a select.
+	 */
+	private static function task_properties(): array {
+		return array(
+			'Hours'    => array(
+				'id'     => 'hr',
+				'type'   => 'number',
+				'number' => array( 'format' => 'number' ),
+			),
+			'Priority' => array(
+				'id'     => 'pr',
+				'type'   => 'select',
+				'select' => array( 'options' => array() ),
+			),
+		);
+	}
+
 	/**
 	 * Serves the Notion endpoints the import calls. Every `/query` page
 	 * returns two rows and reports more pages.
@@ -2247,6 +2557,13 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			return $preempt;
 		}
 		$this->requests[] = (string) $url;
+
+		if ( preg_match( '#/v1/views(?:/([^/?]+))?(?:\?(.*))?$#', (string) $url, $matches ) ) {
+			return $this->views_response( $matches[1] ?? '', $matches[2] ?? '' );
+		}
+		if ( preg_match( '#/databases/db-views$#', (string) $url ) ) {
+			return self::error_response( 404, 'object_not_found' );
+		}
 
 		if (
 			str_contains( (string) $url, '/blocks/not-shared/' )
@@ -2393,10 +2710,10 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				array(
 					'id'         => self::DATA_SOURCE_ID,
 					'icon'       => $this->with_media ? self::hosted_file( 'collection-icon.png' ) : null,
-					'parent'     => $this->with_media
+					'parent'     => $this->with_media || array() !== $this->views
 						? array(
 							'type'        => 'database_id',
-							'database_id' => 'db-1',
+							'database_id' => $this->with_media ? 'db-1' : 'db-views',
 						)
 						: array(),
 					'title'      => array( array( 'plain_text' => 'Tasks' ) ),
@@ -3106,6 +3423,109 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 					'number' => 10 + $i,
 				),
 			),
+		);
+	}
+
+	/**
+	 * What Notion answers for the Tasks database's views: the list, two
+	 * at a time, or one of them.
+	 *
+	 * @param string $view_id View asked for, or '' for the list.
+	 * @param string $query   Query string of the request.
+	 */
+	private function views_response( string $view_id, string $query ): array {
+		if ( '' !== $view_id ) {
+			foreach ( $this->views as $view ) {
+				if ( $view['id'] === $view_id ) {
+					return isset( $view['status'] )
+						? self::error_response( $view['status'], 'restricted_resource' )
+						: $this->json_response( $view + array( 'object' => 'view' ) );
+				}
+			}
+			return self::error_response( 404, 'object_not_found' );
+		}
+
+		if ( 200 !== $this->views_status ) {
+			$status             = $this->views_status;
+			$this->views_status = 200;
+			return self::error_response( $status, 429 === $status ? 'rate_limited' : 'object_not_found' );
+		}
+
+		parse_str( $query, $args );
+		$offset = (int) ( $args['start_cursor'] ?? 0 );
+		$ids    = array_column( $this->views, 'id' );
+		$more   = count( $ids ) > $offset + 2;
+		return $this->json_response(
+			array(
+				'object'      => 'list',
+				'results'     => array_map(
+					static fn( string $id ): array => array(
+						'object' => 'view',
+						'id'     => $id,
+					),
+					array_slice( $ids, $offset, 2 )
+				),
+				'has_more'    => $more,
+				'next_cursor' => $more ? (string) ( $offset + 2 ) : null,
+			)
+		);
+	}
+
+	/**
+	 * A Notion error answer.
+	 *
+	 * @param int    $status HTTP status.
+	 * @param string $code   Notion error code.
+	 */
+	private static function error_response( int $status, string $code ): array {
+		return array(
+			'headers'  => 429 === $status ? array( 'retry-after' => '2' ) : array(),
+			'body'     => (string) wp_json_encode(
+				array(
+					'code'    => $code,
+					'message' => 'Fake error.',
+				)
+			),
+			'response' => array(
+				'code'    => $status,
+				'message' => 'Error',
+			),
+			'cookies'  => array(),
+		);
+	}
+
+	/**
+	 * The view a collection's data view block stores, or null.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 */
+	private static function stored_view( int $collection_id ): ?array {
+		foreach ( parse_blocks( (string) get_post_field( 'post_content', $collection_id ) ) as $block ) {
+			if ( 'cortext/data-view' === $block['blockName'] && (int) ( $block['attrs']['collectionId'] ?? 0 ) === $collection_id ) {
+				return $block['attrs']['view'] ?? null;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Saves a view on a collection's data view block, as the editor does.
+	 *
+	 * @param int   $collection_id Collection document ID.
+	 * @param array $view          View.
+	 */
+	private static function store_view( int $collection_id, array $view ): void {
+		$blocks = parse_blocks( (string) get_post_field( 'post_content', $collection_id ) );
+		foreach ( $blocks as $i => $block ) {
+			if ( 'cortext/data-view' === $block['blockName'] ) {
+				$blocks[ $i ]['attrs']['view'] = $view;
+			}
+		}
+		wp_update_post(
+			array(
+				'ID'           => $collection_id,
+				'post_content' => wp_slash( serialize_blocks( $blocks ) ),
+			)
 		);
 	}
 

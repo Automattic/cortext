@@ -166,4 +166,63 @@ describe( 'notesSummary', () => {
 			'Overdue came in as the values Notion calculated: Cortext can’t run its formula yet.',
 		] );
 	} );
+
+	it( 'says what a Notion view lost on the way in', () => {
+		expect(
+			notesSummary(
+				[
+					{
+						property: 'Calendar',
+						reason: 'view_layout',
+						detail: 'calendar',
+					},
+					{ property: 'Board', reason: 'view_group' },
+					{ property: 'Board', reason: 'view_subgroup' },
+					{ property: 'Gallery', reason: 'view_cover' },
+					{
+						property: 'All tasks',
+						reason: 'view_sort',
+						detail: 'Owners, Created time',
+					},
+					{ property: 'All tasks', reason: 'view_filter' },
+					{ property: 'Timeline', reason: 'view_not_imported' },
+					{ property: '', reason: 'view_unreadable' },
+				],
+				titleOf
+			)
+		).toEqual( [
+			'“Calendar” is a calendar, which Cortext doesn’t have yet, so it came in as a table.',
+			'“Board” came in without its groups: Cortext can’t group by that property.',
+			'“Board” came in without its subgroups: Cortext groups by one property.',
+			'“Gallery” shows each row’s cover on its cards, instead of the image Notion shows.',
+			'“All tasks” came in without sorting by Owners, Created time.',
+			'“All tasks” came in without its filter, so it shows every row: Cortext can’t filter the same way yet.',
+			'“Timeline” wasn’t imported: Cortext brings in the first view of each database.',
+			'A view wasn’t imported: Notion didn’t let Cortext read it.',
+		] );
+	} );
+
+	it( 'names the collection of a view when an import brought in several', () => {
+		expect(
+			notesSummary(
+				[
+					{
+						property: 'Timeline',
+						collection: 'Tasks',
+						reason: 'view_not_imported',
+					},
+					{
+						property: '',
+						collection: 'Tasks',
+						reason: 'view_unreadable',
+					},
+				],
+				titleOf,
+				true
+			)
+		).toEqual( [
+			'“Timeline” in Tasks wasn’t imported: Cortext brings in the first view of each database.',
+			'A view of Tasks wasn’t imported: Notion didn’t let Cortext read it.',
+		] );
+	} );
 } );
