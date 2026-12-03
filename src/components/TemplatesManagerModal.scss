@@ -1,0 +1,27 @@
+// The list keeps one size from the spinner to the loaded table, so it
+// doesn't grow and jump once the templates arrive. It opens like the center
+// peek, with the peek's keyframes from RowDetailView.scss.
+.components-modal__frame.cortext-templates-manager {
+	height: min(600px, calc(100vh - 48px));
+	animation-name: cortext-row-detail-center-open;
+	animation-timing-function: cubic-bezier(0.6, 0, 0.4, 1);
+
+	.components-modal__screen-overlay.is-animating-out & {
+		animation-name: cortext-row-detail-center-close;
+		animation-timing-function: cubic-bezier(0.6, 0, 0.4, 1);
+	}
+
+	.components-modal__content {
+		padding-top: 0;
+	}
+
+	.cortext-templates-manager__loading {
+		display: flex;
+		justify-content: center;
+	}
+
+	.cortext-templates-manager__title {
+		text-decoration: none;
+		font-weight: 500;
+	}
+}

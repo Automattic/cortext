@@ -8,6 +8,7 @@ import {
 	__experimentalConfirmDialog as ConfirmDialog,
 } from '@wordpress/components';
 import { store as coreDataStore, useEntityRecord } from '@wordpress/core-data';
+import { useReducedMotion } from '@wordpress/compose';
 import { useDispatch } from '@wordpress/data';
 import { EditorProvider } from '@wordpress/editor';
 import {
@@ -17,8 +18,14 @@ import {
 	useRef,
 	useState,
 } from '@wordpress/element';
-import { __, sprintf } from '@wordpress/i18n';
-import { closeSmall, copy, trash } from '@wordpress/icons';
+import { __, isRTL, sprintf } from '@wordpress/i18n';
+import {
+	chevronLeft,
+	chevronRight,
+	closeSmall,
+	copy,
+	trash,
+} from '@wordpress/icons';
 
 import './RowDetailView.scss';
 import './TemplateEditorModal.scss';
@@ -64,6 +71,9 @@ const TEMPLATE_EDITOR_CSS = `
 
 const TEMPLATE_EXTRA_STYLES = [ { css: TEMPLATE_EDITOR_CSS } ];
 
+// Matches the slide-out in TemplateEditorModal.scss.
+const BACK_ANIMATION_MS = 200;
+
 function TemplateAutosaveBridge( { onApi, onSaved, templateId } ) {
 	const { flushNow, status } = useAutosave();
 	// Property saves register with the modal's own provider, so this waits
@@ -100,11 +110,18 @@ export default function TemplateEditorModal( {
 	collectionId = null,
 	fields = [],
 	kind,
+	onBack,
 	onClose,
 	onOpenTemplate,
 	templateId,
 } ) {
 	const apiRef = useRef( null );
+	// Opened from the templates list, the editor can go back to it.
+	const canGoBack = typeof onBack === 'function';
+	const isReducedMotion = useReducedMotion();
+	const [ isLeaving, setIsLeaving ] = useState( false );
+	// Where Retry and Discard go after a failed save: back or closed.
+	const [ exitTarget, setExitTarget ] = useState( 'close' );
 	const [ error, setError ] = useState( null );
 	const [ actionError, setActionError ] = useState( null );
 	const [ isConfirmingDelete, setIsConfirmingDelete ] = useState( false );
@@ -179,6 +196,10 @@ export default function TemplateEditorModal( {
 		};
 	}, [ isRowTemplate, templateId ] );
 	const isReady = Boolean( record ) && fieldValues !== null;
+	// The canvas stays hidden behind the spinner until it has painted, then
+	// fades in the way a peek's document does.
+	const [ paneState, setPaneState ] = useState( 'preparing' );
+	const showCanvas = useCallback( () => setPaneState( 'entering' ), [] );
 	const didLoadFail = ( ! record && hasResolved ) || didDefaultsFail;
 
 	const saveEverything = useCallback( async () => {
@@ -189,14 +210,36 @@ export default function TemplateEditorModal( {
 		);
 	}, [] );
 
-	const closeAfterSave = useCallback( async () => {
-		setError( null );
-		if ( ! ( await saveEverything() ) ) {
-			setError( __( "Couldn't save the template.", 'cortext' ) );
-			return;
-		}
-		onClose?.();
-	}, [ onClose, saveEverything ] );
+	// The Modal already animates out on Escape or an outside click, so those
+	// exits skip the slide.
+	const exitTo = useCallback(
+		( target, { animate = true } = {} ) => {
+			if ( target !== 'back' ) {
+				onClose?.();
+				return;
+			}
+			if ( ! animate || isReducedMotion ) {
+				onBack();
+				return;
+			}
+			setIsLeaving( true );
+			window.setTimeout( onBack, BACK_ANIMATION_MS );
+		},
+		[ isReducedMotion, onBack, onClose ]
+	);
+
+	const saveAndExit = useCallback(
+		async ( target, options ) => {
+			setExitTarget( target );
+			setError( null );
+			if ( ! ( await saveEverything() ) ) {
+				setError( __( "Couldn't save the template.", 'cortext' ) );
+				return;
+			}
+			exitTo( target, options );
+		},
+		[ exitTo, saveEverything ]
+	);
 
 	// Saves first, so the copy has what the user sees, then opens the copy.
 	const duplicate = useCallback( async () => {
@@ -235,14 +278,14 @@ export default function TemplateEditorModal( {
 		// Nothing left to save once the template is gone.
 		apiRef.current?.discard?.();
 		notifyTemplatesChanged( { kind, collectionId } );
-		onClose?.();
-	}, [ collectionId, kind, onClose, templateId ] );
+		exitTo( canGoBack ? 'back' : 'close' );
+	}, [ canGoBack, collectionId, exitTo, kind, templateId ] );
 
 	// The way out when the title or content keeps failing to save.
-	const discardAndClose = useCallback( () => {
+	const discardAndExit = useCallback( () => {
 		apiRef.current?.discard?.();
-		onClose?.();
-	}, [ onClose ] );
+		exitTo( exitTarget );
+	}, [ exitTarget, exitTo ] );
 
 	const saveTemplateField = useCallback(
 		( rowId, fieldId, value ) => {
@@ -309,9 +352,24 @@ export default function TemplateEditorModal( {
 
 	return (
 		<Modal
-			className="cortext-template-editor-modal"
+			className={ [
+				'cortext-template-editor-modal',
+				canGoBack && 'is-stacked',
+				isLeaving && 'is-leaving',
+			]
+				.filter( Boolean )
+				.join( ' ' ) }
+			overlayClassName={
+				isLeaving
+					? 'cortext-template-editor-overlay is-leaving'
+					: 'cortext-template-editor-overlay'
+			}
 			title={ __( 'Document template', 'cortext' ) }
-			onRequestClose={ closeAfterSave }
+			onRequestClose={ () =>
+				saveAndExit( canGoBack ? 'back' : 'close', {
+					animate: false,
+				} )
+			}
 			__experimentalHideHeader
 		>
 			<div className="cortext-row-detail cortext-row-detail--modal">
@@ -328,6 +386,20 @@ export default function TemplateEditorModal( {
 								'cortext'
 							) }
 						>
+							{ canGoBack ? (
+								<div className="cortext-row-detail__toolbar-group">
+									<Button
+										className="cortext-row-detail__toolbar-button"
+										icon={
+											isRTL() ? chevronRight : chevronLeft
+										}
+										onClick={ () => saveAndExit( 'back' ) }
+										disabled={ isLeaving }
+									>
+										{ __( 'Templates', 'cortext' ) }
+									</Button>
+								</div>
+							) : null }
 							<div className="cortext-row-detail__toolbar-group cortext-row-detail__toolbar-group--end">
 								{ isReady ? (
 									<>
@@ -360,7 +432,7 @@ export default function TemplateEditorModal( {
 									className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--close"
 									icon={ closeSmall }
 									label={ __( 'Close', 'cortext' ) }
-									onClick={ closeAfterSave }
+									onClick={ () => saveAndExit( 'close' ) }
 								/>
 							</div>
 						</div>
@@ -373,12 +445,12 @@ export default function TemplateEditorModal( {
 							actions={ [
 								{
 									label: __( 'Retry', 'cortext' ),
-									onClick: closeAfterSave,
+									onClick: () => saveAndExit( exitTarget ),
 									variant: 'primary',
 								},
 								{
 									label: __( 'Discard', 'cortext' ),
-									onClick: discardAndClose,
+									onClick: discardAndExit,
 									variant: 'tertiary',
 								},
 							] }
@@ -404,62 +476,93 @@ export default function TemplateEditorModal( {
 							{ __( "Couldn't open the template.", 'cortext' ) }
 						</Notice>
 					) : null }
-					{ ! isReady && ! didLoadFail ? (
-						<div className="cortext-row-detail__pane cortext-row-detail__pane--loading">
-							<Spinner />
-						</div>
-					) : null }
-					{ isReady && ! didLoadFail ? (
-						<ActiveEditorProvider>
-							<EditorProvider
-								post={ record }
-								settings={ getEditorSettings() }
-								useSubRegistry
-							>
-								<CortextLinkSuggestions />
-								<SlotFillProvider>
-									<EditorSurfaceProvider
-										hasBlockInspector={ false }
-									>
-										<RowMutationContext.Provider
-											value={ mutationContext }
+					{ ! didLoadFail ? (
+						<div className="cortext-row-detail__pane-stack">
+							{ paneState === 'preparing' ? (
+								<div className="cortext-row-detail__pane cortext-row-detail__pane--loading">
+									<Spinner />
+								</div>
+							) : null }
+							{ isReady ? (
+								<div
+									className="cortext-row-detail__pane"
+									data-state={ paneState }
+								>
+									<ActiveEditorProvider>
+										<EditorProvider
+											post={ record }
+											settings={ getEditorSettings() }
+											useSubRegistry
 										>
-											<DocumentPropertiesProvider
-												collectionId={ collectionId }
-												rowId={ templateId }
-												traits={ traits }
-												fields={ templateFields }
-												allFields={ templateFields }
-												detailLayoutEntries={ [] }
-												fallbackRecord={ templateRow }
-												isVisible
-											>
-												<TemplateAutosaveBridge
-													templateId={ templateId }
-													onApi={ ( api ) => {
-														apiRef.current = api;
-													} }
-													onSaved={ handleSaved }
-												/>
-												<EditorBody
-													isActive
-													showIdentityActions={
-														false
-													}
-													postId={ templateId }
-													postType={
-														TEMPLATE_POST_TYPE
-													}
-													extraStyles={
-														TEMPLATE_EXTRA_STYLES
-													}
-												/>
-											</DocumentPropertiesProvider>
-										</RowMutationContext.Provider>
-									</EditorSurfaceProvider>
-								</SlotFillProvider>
-							</EditorProvider>
-						</ActiveEditorProvider>
+											<CortextLinkSuggestions />
+											<SlotFillProvider>
+												<EditorSurfaceProvider
+													hasBlockInspector={ false }
+												>
+													<RowMutationContext.Provider
+														value={
+															mutationContext
+														}
+													>
+														<DocumentPropertiesProvider
+															collectionId={
+																collectionId
+															}
+															rowId={ templateId }
+															traits={ traits }
+															fields={
+																templateFields
+															}
+															allFields={
+																templateFields
+															}
+															detailLayoutEntries={ [] }
+															fallbackRecord={
+																templateRow
+															}
+															isVisible
+														>
+															<TemplateAutosaveBridge
+																templateId={
+																	templateId
+																}
+																onApi={ (
+																	api
+																) => {
+																	apiRef.current =
+																		api;
+																} }
+																onSaved={
+																	handleSaved
+																}
+															/>
+															<EditorBody
+																isActive
+																onReady={
+																	showCanvas
+																}
+																showIdentityActions={
+																	false
+																}
+																postId={
+																	templateId
+																}
+																postType={
+																	TEMPLATE_POST_TYPE
+																}
+																extraStyles={
+																	TEMPLATE_EXTRA_STYLES
+																}
+															/>
+														</DocumentPropertiesProvider>
+													</RowMutationContext.Provider>
+												</EditorSurfaceProvider>
+											</SlotFillProvider>
+										</EditorProvider>
+									</ActiveEditorProvider>
+								</div>
+							) : null }
+						</div>
 					) : null }
 				</div>
 			</div>
