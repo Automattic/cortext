@@ -118,6 +118,80 @@ describe( 'BoardLayout', () => {
 		).toBeInTheDocument();
 	} );
 
+	it( 'renders each column’s New with the column’s value', () => {
+		const renderNewRow = jest.fn( ( meta ) => (
+			<button type="button">{ `New ${ JSON.stringify( meta ) }` }</button>
+		) );
+		renderBoard( { renderNewRow } );
+
+		const done = screen.getByRole( 'region', { name: 'Done' } );
+		expect(
+			within( done ).getByRole( 'button', {
+				name: 'New {"field-1":"Done"}',
+			} )
+		).toBeInTheDocument();
+	} );
+
+	it( 'leaves New off the columns the filters hide', () => {
+		renderBoard( {
+			renderNewRow: ( meta ) => (
+				<button type="button">{ `New ${ JSON.stringify(
+					meta
+				) }` }</button>
+			),
+			filters: [
+				{ field: 'field-1', operator: 'isAny', value: [ 'Todo' ] },
+			],
+		} );
+
+		expect(
+			within( screen.getByRole( 'region', { name: 'Todo' } ) ).getByRole(
+				'button',
+				{ name: /^New/ }
+			)
+		).toBeInTheDocument();
+		expect(
+			within(
+				screen.getByRole( 'region', { name: 'Done' } )
+			).queryByRole( 'button', { name: /^New/ } )
+		).toBeNull();
+	} );
+
+	it( 'starts a group column’s New on the first option the filters allow', () => {
+		const renderNewRow = jest.fn( () => null );
+		renderBoard( {
+			fields: [
+				titleField,
+				{
+					...statusField,
+					elements: [
+						{ value: 'Todo', label: 'Todo', group: 'todo' },
+						{
+							value: 'Doing',
+							label: 'Doing',
+							group: 'in_progress',
+						},
+						{
+							value: 'Review',
+							label: 'Review',
+							group: 'in_progress',
+						},
+						{ value: 'Done', label: 'Done', group: 'done' },
+					],
+				},
+			],
+			layout: { statusColumns: 'groups' },
+			renderNewRow,
+			filters: [
+				{ field: 'field-1', operator: 'isAny', value: [ 'Review' ] },
+			],
+		} );
+
+		expect( renderNewRow.mock.calls.map( ( [ meta ] ) => meta ) ).toEqual( [
+			{ 'field-1': 'Review' },
+		] );
+	} );
+
 	it( 'asks for a property to group by when the collection has none', () => {
 		renderBoard( { fields: [ titleField, notesField ] } );
 

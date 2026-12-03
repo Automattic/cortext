@@ -3,6 +3,7 @@ import {
 	neighborsForDrop,
 	nextValueForMove,
 	placeRow,
+	valueForNewRow,
 } from '../../../../src/components/board/boardMoves';
 
 const getValue =
@@ -228,5 +229,35 @@ describe( 'placeRow', () => {
 		expect( placeRow( rows, 9, { before_id: 1, after_id: null } ) ).toBe(
 			rows
 		);
+	} );
+} );
+
+describe( 'valueForNewRow', () => {
+	it( 'starts a row with the value of the column it is created in', () => {
+		expect(
+			valueForNewRow( {
+				field: select,
+				column: column( 'option', 'Done' ),
+			} )
+		).toBe( 'Done' );
+		expect(
+			valueForNewRow( { field: tags, column: column( 'option', 'ui' ) } )
+		).toEqual( [ 'ui' ] );
+		expect(
+			valueForNewRow( {
+				field: select,
+				elements: statusOptions,
+				column: column( 'group', 'in_progress' ),
+			} )
+		).toBe( 'Doing' );
+	} );
+
+	it( 'gives no value in the "No" column', () => {
+		expect(
+			valueForNewRow( { field: select, column: noValue } )
+		).toBeUndefined();
+		expect(
+			valueForNewRow( { field: tags, column: noValue } )
+		).toBeUndefined();
 	} );
 } );

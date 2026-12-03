@@ -24,6 +24,30 @@ beforeEach( () => {
 } );
 
 describe( 'DataViewNewRowButton', () => {
+	it( 'sets preset values over the filter prefill', async () => {
+		mockCreateRowDocument.mockResolvedValue( { id: 45 } );
+
+		renderButton( {
+			view: {
+				filters: [
+					{ field: 'status', operator: 'is', value: 'Todo' },
+					{ field: 'priority', operator: 'is', value: 'High' },
+				],
+			},
+			fields: [ { id: 'status' }, { id: 'priority' } ],
+			presetMeta: { status: 'Done' },
+		} );
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'New' } ) );
+
+		await waitFor( () =>
+			expect( mockCreateRowDocument ).toHaveBeenCalledWith( {
+				collectionId: 9,
+				meta: { status: 'Done', priority: 'High' },
+			} )
+		);
+	} );
+
 	it( 'passes eligible filter values when creating a row', async () => {
 		const created = { id: 44, title: { raw: '' } };
 		const onCreated = jest.fn();

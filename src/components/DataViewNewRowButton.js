@@ -37,12 +37,15 @@ function prefillFromFilters( filters, fieldIds ) {
 	return prefill;
 }
 
+// `presetMeta` sets values on the new row ahead of the filter prefill, like
+// the value of the board column the row is created in.
 export default function DataViewNewRowButton( {
 	collectionId,
 	view,
 	fields,
 	onCreated,
 	disabled,
+	presetMeta,
 	presentation = 'footer',
 } ) {
 	const [ isCreating, setIsCreating ] = useState( false );
@@ -65,7 +68,10 @@ export default function DataViewNewRowButton( {
 	const onClick = useCallback( async () => {
 		setIsCreating( true );
 		setError( null );
-		const meta = prefillFromFilters( view?.filters, prefillableFieldIds );
+		const meta = {
+			...prefillFromFilters( view?.filters, prefillableFieldIds ),
+			...presetMeta,
+		};
 		try {
 			const created = await createRowDocument( {
 				collectionId,
@@ -83,6 +89,7 @@ export default function DataViewNewRowButton( {
 		collectionId,
 		view,
 		prefillableFieldIds,
+		presetMeta,
 		onCreated,
 		createRowDocument,
 	] );
@@ -96,6 +103,9 @@ export default function DataViewNewRowButton( {
 					: '' ) +
 				( presentation === 'list-row'
 					? ' cortext-data-view__new-row-list'
+					: '' ) +
+				( presentation === 'board-column'
+					? ' cortext-board__new-row'
 					: '' )
 			}
 			variant="tertiary"

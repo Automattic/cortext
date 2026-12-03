@@ -1,4 +1,7 @@
-import { filterSortAndPaginateWithGroups } from '../../../src/components/groupedFilters';
+import {
+	filterSortAndPaginateWithGroups,
+	valueMatchesFilters,
+} from '../../../src/components/groupedFilters';
 import { sortByDateRangeStart } from '../../../src/utils/dateRange';
 
 const fields = [
@@ -310,5 +313,73 @@ describe( 'filterSortAndPaginateWithGroups', () => {
 		);
 
 		expect( result.data.map( ( row ) => row.id ) ).toEqual( [ 2 ] );
+	} );
+} );
+
+describe( 'valueMatchesFilters', () => {
+	const status = {
+		id: 'field-1',
+		getValue: ( { item } ) => item.meta[ 'field-1' ],
+	};
+	const tags = {
+		id: 'field-2',
+		getValue: ( { item } ) => item.meta[ 'field-2' ],
+	};
+
+	it( 'checks a value against the filters on its field', () => {
+		const filters = [
+			{ field: 'field-1', operator: 'isAny', value: [ 'Todo', 'Doing' ] },
+		];
+
+		expect( valueMatchesFilters( status, 'Todo', filters ) ).toBe( true );
+		expect( valueMatchesFilters( status, 'Done', filters ) ).toBe( false );
+	} );
+
+	it( 'leaves out filters on other fields', () => {
+		expect(
+			valueMatchesFilters( status, 'Done', [
+				{ field: 'field-9', operator: 'isAny', value: [ 'x' ] },
+			] )
+		).toBe( true );
+	} );
+
+	it( 'follows filter groups', () => {
+		const filters = [
+			{
+				relation: 'OR',
+				filters: [
+					{ field: 'field-1', operator: 'isAny', value: [ 'Todo' ] },
+					{ field: 'field-1', operator: 'isAny', value: [ 'Done' ] },
+				],
+			},
+		];
+
+		expect( valueMatchesFilters( status, 'Done', filters ) ).toBe( true );
+		expect( valueMatchesFilters( status, 'Doing', filters ) ).toBe( false );
+	} );
+
+	it( 'reads a Status filter by group', () => {
+		const grouped = {
+			...status,
+			cortextElements: [
+				{ value: 'Todo', group: 'todo' },
+				{ value: 'Done', group: 'done' },
+			],
+		};
+		const filters = [
+			{ field: 'field-1', operator: 'isAny', value: [ 'group:todo' ] },
+		];
+
+		expect( valueMatchesFilters( grouped, 'Todo', filters ) ).toBe( true );
+		expect( valueMatchesFilters( grouped, 'Done', filters ) ).toBe( false );
+	} );
+
+	it( 'reads a multi-select value as a list', () => {
+		const filters = [
+			{ field: 'field-2', operator: 'isNone', value: [ 'ui' ] },
+		];
+
+		expect( valueMatchesFilters( tags, [ 'api' ], filters ) ).toBe( true );
+		expect( valueMatchesFilters( tags, [ 'ui' ], filters ) ).toBe( false );
 	} );
 } );

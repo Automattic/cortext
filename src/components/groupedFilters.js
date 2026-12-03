@@ -375,6 +375,20 @@ function expandStatusGroups( filter, fieldMap ) {
 	};
 }
 
+// Whether a row holding `value` in `field` would pass the view's filters on
+// that field. Filters on other fields count as passing, so an OR group that
+// mixes in another field always passes.
+export function valueMatchesFilters( field, value, filters ) {
+	const fieldMap = new Map( [ [ field.id, field ] ] );
+	return matchesFilters(
+		{ meta: { [ field.id ]: value } },
+		( filters ?? [] ).map( ( filter ) =>
+			expandStatusGroups( filter, fieldMap )
+		),
+		fieldMap
+	);
+}
+
 export function filterSortAndPaginateWithGroups( data, view, fields ) {
 	const queryView =
 		view?.sort?.field === MANUAL_SORT_ID

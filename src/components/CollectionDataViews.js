@@ -876,11 +876,10 @@ export default function CollectionDataViews( {
 			// sorts make that guess unsafe; refresh in place instead.
 			//
 			// tech-debt.md#td-rows-not-in-core-data: lastPage arithmetic is optimistic against
-			// possibly stale paginationInfo.
-			const nextView = nextViewAfterRowCreated(
-				view,
-				activePaginationInfo
-			);
+			// possibly stale paginationInfo. A board has no pages.
+			const nextView = isBoardLayout
+				? view
+				: nextViewAfterRowCreated( view, activePaginationInfo );
 			if ( nextView !== view ) {
 				onChangeView( nextView );
 			} else {
@@ -899,10 +898,28 @@ export default function CollectionDataViews( {
 			refresh,
 			view,
 			activePaginationInfo,
+			isBoardLayout,
 			onChangeView,
 			touchRecent,
 			collectionId,
 		]
+	);
+
+	// The board's columns each create rows with their own value, in place of
+	// the footer's New. A card has no title field to type in, so the new row
+	// opens.
+	const renderBoardNewRow = ( presetMeta ) => (
+		<DataViewNewRowButton
+			collectionId={ collectionId }
+			view={ view }
+			fields={ fields }
+			onCreated={ ( created ) => {
+				onCreated( created );
+				requestOpenRow( created );
+			} }
+			presetMeta={ presetMeta }
+			presentation="board-column"
+		/>
 	);
 
 	const previousVisibleFieldsRef = useRef( null );
@@ -2350,6 +2367,12 @@ export default function CollectionDataViews( {
 														canPlaceByHand={
 															canPlaceBoardCards
 														}
+														renderNewRow={
+															renderBoardNewRow
+														}
+														filters={
+															view?.filters
+														}
 														empty={ empty }
 													/>
 												) : undefined
@@ -2465,7 +2488,7 @@ export default function CollectionDataViews( {
 									{ /* tech-debt.md#td-dataviews-layout-slots: table/list render New just
 									   outside DataViews because there is no append
 									   slot in the layout chrome. */ }
-									{ ! isGridLayout && (
+									{ ! isGridLayout && ! isBoardLayout && (
 										<div
 											className={
 												'cortext-data-view__footer' +
