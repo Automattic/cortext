@@ -120,9 +120,12 @@ test.describe( 'Notion page import', () => {
 		await picker.getByRole( 'checkbox', { name: 'E2E handbook' } ).check();
 		await expect( row( 'E2E onboarding' ) ).toContainText( 'Included' );
 		await page.getByRole( 'button', { name: 'Import 1' } ).click();
+		const imports = page.locator( '.cortext-import-history' );
+		// The newest import comes first; the site may list earlier ones.
 		await expect(
-			handbook.getByText( '4 documents imported.' )
+			imports.getByText( '4 documents imported.' ).first()
 		).toBeVisible( { timeout: 30000 } );
+		await expect( handbook ).toContainText( 'Imported' );
 
 		await handbook
 			.getByRole( 'button', { name: 'Open', exact: true } )

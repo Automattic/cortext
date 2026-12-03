@@ -20,6 +20,8 @@ import { chevronLeft, plugins } from '@wordpress/icons';
 import './ImportPane.scss';
 import ImportHistory from './ImportHistory';
 import NotionPicker from './NotionPicker';
+import useImportActivity from './useImportActivity';
+import { notesSummary } from './notionSkippedSummary';
 import { NotionConnectForm, NotionConnection } from './NotionConnect';
 import {
 	connect,
@@ -56,11 +58,11 @@ export default function ImportPane() {
 			} );
 	}, [] );
 
-	// Changes every time a token is saved, so the lists and per-card
-	// progress start over after a reconnect.
+	// Changes every time a token is saved, so the lists and what the tree
+	// marks as importing start over after a reconnect.
 	const connectedAt = connection?.connected ? connection.connected_at : null;
 
-	// Drop stale per-card import progress whenever the connection changes.
+	// Drop what the tree marks whenever the connection changes.
 	useEffect( () => {
 		setImportJobs( {} );
 	}, [ connectedAt ] );
@@ -76,10 +78,12 @@ export default function ImportPane() {
 	);
 	const pagesList = useNotionList( connectedAt, extractPages, 'pages' );
 
-	// Per-item import progress, keyed by Notion data-source or page id:
-	// { status: 'idle'|'running'|'done'|'error', processed: 0, message?, document_id? }
+	// Where each picked item's import is, keyed by Notion data source or
+	// page id, for the tree: `{ status, document_id?, document_slug? }`.
 	const [ importJobs, setImportJobs ] = useState( {} );
 	const { invalidateResolution } = useDispatch( 'core' );
+	const activity = useImportActivity();
+	const { track, update } = activity;
 
 	// Bumped when an import stops, so the recent imports load again.
 	const [ historyKey, setHistoryKey ] = useState( 0 );
@@ -89,29 +93,27 @@ export default function ImportPane() {
 	const queue = useRef( Promise.resolve() );
 
 	// Queue one server-side import: a page, or the collections picked
-	// together. The client orchestrates the start → tick loop and shows the
-	// progress on each item, keyed by Notion id. An item that's importing or
-	// waiting its turn can't start another one.
+	// together. The client orchestrates the start → tick loop, shows the
+	// job under Imports and marks each item in the tree. An item that's
+	// importing or waiting its turn can't start another one.
 	const runJob = useCallback(
-		( ids, source, cardProgress ) => {
+		( ids, source, job, documentOf ) => {
 			if ( ! connectedAt || ! ids.length ) {
 				return;
 			}
 
-			const updateCards = ( update ) =>
+			const updateItems = ( change ) =>
 				setImportJobs( ( prev ) => {
 					const next = { ...prev };
 					for ( const id of ids ) {
-						next[ id ] = update( prev[ id ] ?? {}, id );
+						next[ id ] = { ...prev[ id ], ...change( id ) };
 					}
 					return next;
 				} );
+			updateItems( () => ( { status: 'queued' } ) );
 
-			updateCards( () => ( {
-				status: 'queued',
-				processed: 0,
-				message: null,
-			} ) );
+			const key = `${ Date.now() }-${ ids.join( ',' ) }`;
+			track( key, { ...job, source: 'notion', status: 'queued' } );
 
 			// The collections or the page the import starts from are
 			// `crtxt_document`s, so they show in the sidebar tree (the
@@ -133,10 +135,11 @@ export default function ImportPane() {
 				notifySidebarTreeChanged();
 			};
 			let started = false;
-			const refreshHistory = () => setHistoryKey( ( key ) => key + 1 );
+			const refreshHistory = () => setHistoryKey( ( n ) => n + 1 );
 
 			const run = () => {
-				updateCards( ( prev ) => ( { ...prev, status: 'running' } ) );
+				updateItems( () => ( { status: 'running' } ) );
+				update( key, { status: 'running' } );
 				return runImport(
 					source,
 					( progress ) => {
@@ -144,83 +147,78 @@ export default function ImportPane() {
 							started = true;
 							refreshSidebar();
 						}
-						updateCards( ( prev, id ) => ( {
-							...prev,
-							status:
-								progress.status === 'done' ? 'done' : 'running',
-							phase: progress.phase,
-							retryAfter: progress.retryAfter ?? 0,
-							message: null,
-							...cardProgress( progress, id, prev ),
-						} ) );
+						update( key, progressOf( progress ) );
 					},
 					// A failed import is listed once the server has it.
 					refreshHistory
 				)
-					.then( () => {
+					.then( ( final ) => {
+						updateItems( ( id ) => ( {
+							status: 'done',
+							...documentOf( final, id ),
+						} ) );
 						refreshSidebar();
 						refreshHistory();
 					} )
 					.catch( ( err ) => {
-						updateCards( ( prev ) => ( {
+						updateItems( () => ( { status: 'error' } ) );
+						update( key, {
 							status: 'error',
-							processed: prev.processed ?? 0,
 							message: err?.message ?? String( err ),
-						} ) );
+						} );
 					} );
 			};
 			queue.current = queue.current.then( run );
 		},
-		[ connectedAt, invalidateResolution ]
+		[ connectedAt, invalidateResolution, track, update ]
 	);
 
-	// A page's card shows the whole job.
 	const importPage = useCallback(
 		( item ) =>
-			runJob( [ item.id ], item.source, ( progress, id, prev ) => ( {
-				processed: progress.processed ?? prev.processed ?? 0,
-				updating: progress.updating ?? prev.updating,
-				created: progress.created ?? prev.created ?? 0,
-				updated: progress.updated ?? prev.updated ?? 0,
-				trashed: progress.trashed ?? prev.trashed ?? 0,
-				contentTotal: progress.content_total ?? prev.contentTotal ?? 0,
-				contentDone: progress.content_done ?? prev.contentDone ?? 0,
-				skipped: progress.skipped ?? prev.skipped,
-				notes: progress.notes ?? prev.notes,
-				document_id: progress.document_id ?? prev.document_id,
-				document_slug: progress.document_slug ?? prev.document_slug,
-			} ) ),
+			runJob(
+				[ item.id ],
+				item.source,
+				{ title: item.title, kind: 'page', namesCollections: true },
+				( final ) => ( {
+					document_id: final.document_id,
+					document_slug: final.document_slug,
+				} )
+			),
 		[ runJob ]
 	);
 
-	// Each picked collection's card shows its own part of the job.
+	// Collections picked together import as one job; each item in the tree
+	// opens its own collection.
 	const importCollections = useCallback(
-		( ids ) =>
-			runJob( ids, { data_source_ids: ids }, ( progress, id, prev ) => {
-				const own = progress.collections?.find(
-					( c ) => c.data_source_id === id
-				);
-				return {
-					notes: own
-						? progress.notes?.filter(
-								( note ) =>
-									note.collection_id === own.document_id
-						  )
-						: prev.notes,
-					processed: own?.processed ?? prev.processed ?? 0,
-					updating: own?.updating ?? prev.updating,
-					created: own?.created ?? prev.created ?? 0,
-					updated: own?.updated ?? prev.updated ?? 0,
-					trashed: own?.trashed ?? prev.trashed ?? 0,
-					contentTotal: own?.content_total ?? prev.contentTotal ?? 0,
-					contentDone: own?.content_done ?? prev.contentDone ?? 0,
-					skipped: own?.skipped ?? prev.skipped,
-					document_id: own?.document_id ?? prev.document_id,
-					document_slug: own?.document_slug ?? prev.document_slug,
-				};
-			} ),
+		( ids, title ) =>
+			runJob(
+				ids,
+				{ data_source_ids: ids },
+				{
+					title,
+					kind: 'collection',
+					namesCollections: ids.length > 1,
+				},
+				( final, id ) => {
+					const own = final.collections?.find(
+						( c ) => c.data_source_id === id
+					);
+					return {
+						document_id: own?.document_id,
+						document_slug: own?.document_slug,
+					};
+				}
+			),
 		[ runJob ]
 	);
+
+	// Notes name the collections a relation or rollup points to.
+	const titleOf = ( id ) =>
+		collectionsList.data?.find( ( c ) => c.id === id )?.title || undefined;
+	const jobs = activity.jobs.map( ( job ) => ( {
+		...job,
+		noteLines: notesSummary( job.notes, titleOf, job.namesCollections ),
+	} ) );
 
 	// Rejects with the server's error so the form can show it.
 	const handleSaveToken = ( token ) =>
@@ -253,6 +251,10 @@ export default function ImportPane() {
 	if ( connection !== null ) {
 		view = picked ?? ( isConnected ? 'notion' : 'start' );
 	}
+
+	const history = (
+		<ImportHistory key="history" refreshKey={ historyKey } jobs={ jobs } />
+	);
 
 	return (
 		<div className="cortext-import-pane">
@@ -296,9 +298,19 @@ export default function ImportPane() {
 					<Spinner />
 				</HStack>
 			) }
-			{ view === 'start' && (
-				<ImportSources onPick={ ( source ) => setPicked( source ) } />
-			) }
+			{ /* On the start screen it follows the ways to import; in a flow it
+			   comes first, since what's running matters more than what to pick
+			   next. Keyed in one list, so it keeps its state across screens. */ }
+			{ view === 'start'
+				? [
+						<ImportSources
+							key="sources"
+							isConnected={ isConnected }
+							onPick={ ( source ) => setPicked( source ) }
+						/>,
+						history,
+				  ]
+				: [ history ] }
 			{ view === 'notion' && showForm && (
 				<NotionConnectForm
 					onSave={ handleSaveToken }
@@ -316,15 +328,41 @@ export default function ImportPane() {
 					importJobs={ importJobs }
 				/>
 			) }
-			<ImportHistory refreshKey={ historyKey } />
 			<Text className="cortext-import-pane__note" variant="muted">
 				{ __(
-					'Import is still in beta, so some things may not come across cleanly. Anything that doesn’t is listed under Recent imports, with links to fix it by hand.',
+					'Import is still in beta, so some things may not come across cleanly. Anything that doesn’t is listed under Imports, with links to fix it by hand.',
 					'cortext'
 				) }
 			</Text>
 		</div>
 	);
+}
+
+// The part of a tick response the Imports list shows. Retries report only
+// the wait, so fields a response leaves out keep their last value.
+function progressOf( progress ) {
+	const fields = {
+		job_id: progress.job_id,
+		phase: progress.phase,
+		retryAfter: progress.retryAfter,
+		processed: progress.processed,
+		updating: progress.updating,
+		created: progress.created,
+		updated: progress.updated,
+		trashed: progress.trashed,
+		contentTotal: progress.content_total,
+		contentDone: progress.content_done,
+		notes: progress.notes,
+	};
+	const change = Object.fromEntries(
+		Object.entries( fields ).filter(
+			( [ , value ] ) => value !== undefined
+		)
+	);
+	if ( progress.status === 'done' ) {
+		change.status = 'done';
+	}
+	return change;
 }
 
 // The ways to bring content in, each opening its own flow.
@@ -339,11 +377,14 @@ const SOURCES = [
 				'cortext'
 			),
 		meta: () => __( 'About 2 minutes to set up', 'cortext' ),
-		action: () => __( 'Connect', 'cortext' ),
+		action: ( { isConnected } ) =>
+			isConnected
+				? __( 'Pick what to import', 'cortext' )
+				: __( 'Connect', 'cortext' ),
 	},
 ];
 
-function ImportSources( { onPick } ) {
+function ImportSources( { isConnected, onPick } ) {
 	return (
 		<section className="cortext-import-pane__section">
 			<HStack justify="flex-start" expanded={ false } spacing={ 2 }>
@@ -374,7 +415,7 @@ function ImportSources( { onPick } ) {
 								variant="secondary"
 								onClick={ () => onPick( source.key ) }
 							>
-								{ source.action() }
+								{ source.action( { isConnected } ) }
 							</Button>
 						</div>
 					</li>
