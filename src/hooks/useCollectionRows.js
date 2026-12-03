@@ -305,6 +305,10 @@ function projectedFields( view, fields ) {
 	if ( Array.isArray( activeLayoutFields ) ) {
 		activeLayoutFields.forEach( ( id ) => requested.add( id ) );
 	}
+	// Rows are grouped by their value even when that column is hidden.
+	if ( view?.groupBy?.field ) {
+		requested.add( view.groupBy.field );
+	}
 	// A card preview reads its files property even when that column is hidden.
 	const previewFilesFieldId =
 		view?.type !== 'table'

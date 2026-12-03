@@ -34,6 +34,8 @@
  *       Properties phase, once every collection of the job exists:
  *       creates the properties that read other collections, like
  *       relations.
+ *       Views phase, once every property exists: shows each collection
+ *       the way the first view of its Notion database does.
  *       Rows phase: pulls one page of rows from Notion and writes them.
  *       Relations phase, once every row exists: links rows to the rows
  *       their Notion relations point to.
@@ -695,6 +697,9 @@ final class NotionController {
 		if ( 'properties' === $job['phase'] ) {
 			return $this->tick_properties( $client, $job_id, $job );
 		}
+		if ( 'views' === $job['phase'] ) {
+			return $this->tick_views( $client, $job_id, $job );
+		}
 		if ( 'relations' === $job['phase'] ) {
 			return $this->tick_relations( $client, $job_id, $job );
 		}
@@ -917,9 +922,134 @@ final class NotionController {
 		}
 		$job['skipped'] = $report->to_array();
 
-		// The schemas and rows read aren't needed any more.
-		$state['schemas'] = array();
+		// The rows read aren't needed any more, and the schemas only by the
+		// views phase.
+		$job['phase']     = self::after_properties( $state );
 		$state['samples'] = array();
+		if ( 'rows' === $job['phase'] ) {
+			$state['schemas'] = array();
+		}
+		$this->save_content_state( $job_id, $state );
+		$this->save_job( $job_id, $job );
+
+		return $this->job_response( $job_id, $job );
+	}
+
+	/**
+	 * The phase that follows once every property of the job exists: the
+	 * views phase when a data source belongs to a database, which is where
+	 * Notion keeps views, the rows phase otherwise.
+	 *
+	 * @param array $state Content state, with the schemas.
+	 */
+	private static function after_properties( array $state ): string {
+		foreach ( $state['schemas'] as $schema ) {
+			if ( '' !== (string) ( $schema['parent']['database_id'] ?? '' ) ) {
+				return 'views';
+			}
+		}
+		return 'rows';
+	}
+
+	/**
+	 * Views phase of a tick: shows each collection the way the first view
+	 * of its Notion database does, now that every property exists, and
+	 * notes the database's other views, which don't come in. Asks Notion
+	 * for the database's views, then for each of them, within the time
+	 * budget; the views of a data source this import doesn't bring in are
+	 * passed over.
+	 *
+	 * @param Client $client Notion client.
+	 * @param string $job_id Job identifier.
+	 * @param array  $job    Job state.
+	 */
+	private function tick_views( Client $client, string $job_id, array $job ): WP_REST_Response|WP_Error {
+		$state    = $this->load_content_state( $job_id );
+		$importer = new Importer();
+		$deadline = $this->tick_deadline();
+		$worked   = false;
+
+		foreach ( $job['sources'] as list( $data_source_id, $collection_id, $updating ) ) {
+			$data_source_id = (string) $data_source_id;
+			$schema         = (array) ( $state['schemas'][ $data_source_id ] ?? array() );
+			$database_id    = (string) ( $schema['parent']['database_id'] ?? '' );
+			$progress       = $state['views'][ (string) $collection_id ] ?? array(
+				'ids'     => array(),
+				'listed'  => false,
+				'cursor'  => null,
+				'applied' => false,
+				'done'    => '' === $database_id,
+			);
+
+			while ( ! $progress['done'] ) {
+				if ( $worked && microtime( true ) >= $deadline ) {
+					$state['views'][ (string) $collection_id ] = $progress;
+					$this->save_content_state( $job_id, $state );
+					$this->save_job( $job_id, $job );
+					return $this->job_response( $job_id, $job );
+				}
+
+				$query = array(
+					'database_id' => $database_id,
+					'page_size'   => 100,
+				);
+				if ( null !== $progress['cursor'] ) {
+					$query['start_cursor'] = $progress['cursor'];
+				}
+				$response = $progress['listed']
+					? $client->get( '/views/' . rawurlencode( (string) $progress['ids'][0] ) )
+					: $client->get( add_query_arg( rawurlencode_deep( $query ), '/views' ) );
+				$worked   = true;
+				if ( is_wp_error( $response ) && self::is_transient( $response ) ) {
+					// Kept running, so the client retries this step.
+					$state['views'][ (string) $collection_id ] = $progress;
+					$this->save_content_state( $job_id, $state );
+					$this->save_job( $job_id, $job );
+					return $response;
+				}
+
+				// Any other error keeps the default view, or leaves the view
+				// out: a view is never worth stopping the rows for.
+				if ( ! $progress['listed'] ) {
+					$results            = is_wp_error( $response ) ? array() : (array) ( $response['results'] ?? array() );
+					$progress['ids']    = array_merge( $progress['ids'], array_column( $results, 'id' ) );
+					$progress['cursor'] = ! is_wp_error( $response ) && ! empty( $response['has_more'] ) ? ( $response['next_cursor'] ?? null ) : null;
+					$progress['listed'] = null === $progress['cursor'];
+				} else {
+					array_shift( $progress['ids'] );
+					$notes = array();
+					if ( is_wp_error( $response ) ) {
+						$notes[] = array(
+							'property' => '',
+							'type'     => '',
+							'reason'   => 'view_unreadable',
+						);
+					} elseif ( ! $progress['applied'] && (string) ( $response['data_source_id'] ?? '' ) === $data_source_id ) {
+						$notes               = $importer->apply_view( (int) $collection_id, $response, $schema, (bool) $updating );
+						$progress['applied'] = true;
+					} elseif ( in_array( (string) ( $response['data_source_id'] ?? '' ), array( '', $data_source_id ), true ) ) {
+						// A dashboard shows no data source of its own.
+						$notes[] = array(
+							'property' => (string) ( $response['name'] ?? '' ),
+							'type'     => (string) ( $response['type'] ?? '' ),
+							'reason'   => 'view_not_imported',
+						);
+					}
+					foreach ( $notes as $note ) {
+						$job['notes'][] = array(
+							'collection_id' => (int) $collection_id,
+							'collection'    => (string) get_post_field( 'post_title', (int) $collection_id ),
+						) + $note;
+					}
+				}
+				$progress['done'] = $progress['listed'] && array() === $progress['ids'];
+			}
+			$state['views'][ (string) $collection_id ] = $progress;
+		}
+
+		// The schemas and the views' progress aren't needed any more.
+		$state['schemas'] = array();
+		$state['views']   = array();
 		$this->save_content_state( $job_id, $state );
 		$job['phase'] = 'rows';
 		$this->save_job( $job_id, $job );
@@ -930,7 +1060,7 @@ final class NotionController {
 	/**
 	 * The phase that follows once every collection of the job exists: the
 	 * properties phase when a schema has properties that read another
-	 * collection, the rows phase otherwise.
+	 * collection, what follows the properties phase otherwise.
 	 *
 	 * @param array $state Content state, with the schemas.
 	 */
@@ -941,7 +1071,7 @@ final class NotionController {
 				return 'properties';
 			}
 		}
-		return 'rows';
+		return self::after_properties( $state );
 	}
 
 	/**
@@ -1968,6 +2098,17 @@ final class NotionController {
 	}
 
 	/**
+	 * Whether a client error may go away when the request is tried again:
+	 * a rate limit, or one of the server errors the client retries
+	 * (`TRANSIENT_STATUSES` in `src/components/notionImport.js`).
+	 *
+	 * @param WP_Error $error Client error.
+	 */
+	private static function is_transient( WP_Error $error ): bool {
+		return in_array( (int) ( $error->get_error_data()['status'] ?? 0 ), array( 429, 500, 502, 503, 504 ), true );
+	}
+
+	/**
 	 * Nests a page's fetched blocks under their parents, starting at
 	 * `$parent_id`.
 	 *
@@ -2300,10 +2441,14 @@ final class NotionController {
 	 *            in the job's `collections`, by row id, so what the content
 	 *            phase does counts for that collection too.
 	 *   - schemas: the Notion schema of each data source, by id, until the
-	 *            properties phase is done with them.
+	 *            properties and views phases are done with them.
 	 *   - samples: rows of each data source with formulas, by id, read in
 	 *            the properties phase to find out what each formula
 	 *            returns.
+	 *   - views: for each collection the views phase started on, by id,
+	 *            the view `ids` still to fetch, whether they're all
+	 *            `listed` or the `cursor` to list the rest from, whether a
+	 *            view was `applied` and whether the source is `done`.
 	 *   - links: rows' relation values waiting to be written, as
 	 *            `{ row_id, field_id, page_ids, more, cursor, owner }`, where
 	 *            `more` is the Notion property id while Notion still has
@@ -2438,6 +2583,7 @@ final class NotionController {
 			'owners'   => array(),
 			'schemas'  => array(),
 			'samples'  => array(),
+			'views'    => array(),
 			'links'    => array(),
 			'relinked' => array(),
 			'files'    => array(),

@@ -201,6 +201,96 @@ describe( 'normalizeView', () => {
 		expect( next ).toBe( view );
 	} );
 
+	// `Importer::apply_view` hashes the view it writes to tell later whether
+	// it changed in Cortext, so opening the collection mustn't rewrite it.
+	it.each( [
+		[
+			'table',
+			{
+				type: 'table',
+				fields: [ TITLE_FIELD_ID, 'field-1', 'field-2' ],
+				groupBy: { field: 'field-1', direction: 'asc' },
+				layout: {
+					density: 'compact',
+					styles: { 'field-2': { width: 120 } },
+				},
+				layoutByType: {
+					table: {
+						density: 'compact',
+						styles: { 'field-2': { width: 120 } },
+					},
+					grid: { previewSize: 230 },
+					list: {},
+				},
+				fieldsByType: { grid: [], list: [] },
+			},
+		],
+		[
+			'grid',
+			{
+				type: 'grid',
+				fields: [ TITLE_FIELD_ID, 'field-1', 'field-2' ],
+				mediaField: 'cover',
+				layout: { previewSize: 230 },
+				layoutByType: {
+					table: { density: 'compact' },
+					grid: { previewSize: 230 },
+					list: {},
+				},
+				fieldsByType: { grid: [ 'field-2' ], list: [] },
+			},
+		],
+		[
+			'grid with a files preview',
+			{
+				type: 'grid',
+				fields: [ TITLE_FIELD_ID, 'field-1', 'field-2' ],
+				mediaField: 'preview-field-2',
+				layout: { previewSize: 230 },
+				layoutByType: {
+					table: { density: 'compact' },
+					grid: { previewSize: 230 },
+					list: {},
+				},
+				fieldsByType: { grid: [ 'field-1' ], list: [] },
+			},
+		],
+	] )(
+		'keeps the %s view a Notion import writes as it is',
+		( _type, settings ) => {
+			const view = {
+				sort: { field: 'field-2', direction: 'desc' },
+				filters: [
+					{ field: 'field-1', operator: 'isAny', value: [ 'Done' ] },
+				],
+				calculations: {},
+				perPage: 25,
+				page: 1,
+				search: '',
+				rowDetailMode: 'side',
+				...settings,
+			};
+			const next = normalizeView(
+				view,
+				new Set( [
+					TITLE_FIELD_ID,
+					'cover',
+					'field-1',
+					'field-2',
+					'preview-field-2',
+				] ),
+				{
+					fields: [
+						{ id: TITLE_FIELD_ID, cortextType: 'title' },
+						{ id: 'field-1', cortextType: 'select' },
+						{ id: 'field-2', cortextType: 'number' },
+					],
+				}
+			);
+			expect( next ).toBe( view );
+		}
+	);
+
 	it( 'drops fields whose ids are no longer in the schema', () => {
 		const view = baseView();
 		const next = normalizeView(

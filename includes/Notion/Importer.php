@@ -55,6 +55,7 @@ namespace Cortext\Notion;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Block\DataView;
 use Cortext\Documents;
 use Cortext\Editor\DocumentCoverBlock;
 use Cortext\Editor\DocumentIconBlock;
@@ -104,6 +105,17 @@ final class Importer {
 
 	/** Hash of the body last brought in from the source. */
 	public const META_ROW_CONTENT_HASH = '_cortext_source_content_hash';
+
+	/**
+	 * Hash of the view settings an import last wrote on a collection, to
+	 * tell whether they were changed in Cortext since.
+	 */
+	public const META_COLLECTION_VIEW_HASH = '_cortext_source_view_hash';
+
+	/**
+	 * Keys of a data view an import of a Notion view sets.
+	 */
+	private const IMPORTED_VIEW_KEYS = array( 'type', 'fields', 'fieldsByType', 'sort', 'filters', 'groupBy', 'mediaField' );
 
 	/**
 	 * Notion property types created once every collection of an import
@@ -235,6 +247,10 @@ final class Importer {
 			$this->discard_partial_collection( (int) $collection_id, $field_ids );
 			return $designated;
 		}
+		// The default view counts as one the import wrote, so an import
+		// that stops before the views phase still brings the view in next
+		// time.
+		update_post_meta( (int) $collection_id, self::META_COLLECTION_VIEW_HASH, self::view_hash( DataView::default_view() ) );
 
 		return (int) $collection_id;
 	}
@@ -877,6 +893,140 @@ final class Importer {
 				)
 			);
 		}
+	}
+
+	/**
+	 * Shows a collection the way its Notion view does, as far as a data
+	 * view can (see `ViewTranslator`). An import of a collection imported
+	 * before only does so when its view still has the settings an import
+	 * wrote; a view changed in Cortext, or a collection imported before
+	 * imports brought views in, is left as it is.
+	 *
+	 * @param int   $collection_id Collection document ID.
+	 * @param array $view          Full `/views/{id}` payload.
+	 * @param array $schema        The collection's Notion data source.
+	 * @param bool  $updating      Whether an earlier import made the
+	 *                             collection.
+	 * @return array[] What didn't come across, as import notes.
+	 */
+	public function apply_view( int $collection_id, array $view, array $schema, bool $updating ): array {
+		$blocks = parse_blocks( (string) get_post_field( 'post_content', $collection_id ) );
+		$index  = null;
+		foreach ( $blocks as $i => $block ) {
+			if ( DataView::BLOCK_NAME === $block['blockName'] && (int) ( $block['attrs']['collectionId'] ?? 0 ) === $collection_id ) {
+				$index = $i;
+				break;
+			}
+		}
+		if ( null === $index ) {
+			return array();
+		}
+
+		$current = is_array( $blocks[ $index ]['attrs']['view'] ?? null ) ? $blocks[ $index ]['attrs']['view'] : DataView::default_view();
+		if ( $updating && get_post_meta( $collection_id, self::META_COLLECTION_VIEW_HASH, true ) !== self::view_hash( $current ) ) {
+			return array();
+		}
+
+		$translated = ViewTranslator::translate( $view, $schema, $this->build_field_map( $collection_id ), Document::collection_field_ids( $collection_id ) );
+		$next       = self::with_view_settings( $current, $translated['view'] );
+		if ( $next !== $current ) {
+			$blocks[ $index ]['attrs']['view'] = self::view_for_json( $next );
+			$saved                             = ( new Documents() )->save(
+				array(
+					'id'      => $collection_id,
+					// `wp_update_post` expects slashed content.
+					'content' => wp_slash( serialize_blocks( $blocks ) ),
+				)
+			);
+			if ( $saved instanceof WP_Error ) {
+				return array();
+			}
+		}
+		update_post_meta( $collection_id, self::META_COLLECTION_VIEW_HASH, self::view_hash( $next ) );
+
+		return $translated['notes'];
+	}
+
+	/**
+	 * A data view with the settings a Notion view translated to. Its other
+	 * settings, like the page size, stay.
+	 *
+	 * @param array $view     Data view.
+	 * @param array $settings `ViewTranslator::translate()['view']`.
+	 */
+	private static function with_view_settings( array $view, array $settings ): array {
+		$type = $settings['type'];
+		foreach ( self::IMPORTED_VIEW_KEYS as $key ) {
+			if ( 'fieldsByType' === $key ) {
+				$view[ $key ] = array_merge( (array) ( $view[ $key ] ?? array() ), $settings[ $key ] ?? array() );
+			} elseif ( null === ( $settings[ $key ] ?? null ) && in_array( $key, array( 'groupBy', 'mediaField' ), true ) ) {
+				unset( $view[ $key ] );
+			} else {
+				$view[ $key ] = $settings[ $key ];
+			}
+		}
+
+		// The data view keeps each layout's settings apart and shows the
+		// active one's as `layout`; see tech-debt.md#td-dataviews-view-state-shape.
+		$buckets = (array) ( $view['layoutByType'] ?? array() );
+		$layout  = (array) ( $buckets[ $type ] ?? array() );
+		unset( $layout['styles'] );
+		if ( array() !== $settings['styles'] ) {
+			$layout['styles'] = $settings['styles'];
+		}
+		$buckets[ $type ]     = $layout;
+		$view['layoutByType'] = $buckets;
+		$view['layout']       = $layout;
+		$view['page']         = 1;
+
+		return $view;
+	}
+
+	/**
+	 * A data view with its empty settings objects as objects, which an
+	 * array would turn into an empty list in the block's JSON.
+	 *
+	 * @param array $view Data view.
+	 */
+	private static function view_for_json( array $view ): array {
+		foreach ( array( 'layout', 'calculations' ) as $key ) {
+			if ( array() === ( $view[ $key ] ?? null ) ) {
+				$view[ $key ] = new \stdClass();
+			}
+		}
+		foreach ( (array) ( $view['layoutByType'] ?? array() ) as $type => $layout ) {
+			if ( array() === $layout ) {
+				$view['layoutByType'][ $type ] = new \stdClass();
+			}
+		}
+		return $view;
+	}
+
+	/**
+	 * Hash of the settings of a data view an import of a Notion view sets.
+	 *
+	 * @param array $view Data view.
+	 */
+	private static function view_hash( array $view ): string {
+		$settings           = array_intersect_key( $view, array_flip( self::IMPORTED_VIEW_KEYS ) );
+		$settings['styles'] = $view['layout']['styles'] ?? array();
+		return md5( (string) wp_json_encode( self::sorted_keys( $settings ) ) );
+	}
+
+	/**
+	 * A value with its keys sorted at every level, so the same settings
+	 * hash the same whatever order they were saved in.
+	 *
+	 * @param mixed $value Value.
+	 * @return mixed
+	 */
+	private static function sorted_keys( $value ) {
+		if ( ! is_array( $value ) ) {
+			return $value;
+		}
+		$value = array_map( array( self::class, 'sorted_keys' ), $value );
+		ksort( $value );
+		return $value;
 	}
 
 	/**

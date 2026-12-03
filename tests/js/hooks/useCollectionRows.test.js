@@ -1069,6 +1069,20 @@ describe( 'useCollectionRows', () => {
 		expect( tableArgs[ 'fields[1]' ] ).toBeUndefined();
 	} );
 
+	it( 'requests the property rows are grouped by when its column is hidden', () => {
+		const args = buildQueryArgs(
+			7,
+			{
+				fields: [ 'title' ],
+				groupBy: { field: 'field-20', direction: 'asc' },
+			},
+			baseFields
+		);
+
+		expect( args[ 'fields[0]' ] ).toBe( 'field-20' );
+		expect( args[ 'fields[1]' ] ).toBe( 'title' );
+	} );
+
 	it( 'includes active layout fields in the server projection', () => {
 		const args = buildQueryArgs(
 			7,

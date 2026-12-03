@@ -23,17 +23,29 @@ final class DataView {
 	}
 
 	public function register_block(): void {
-		$block_path = CORTEXT_PATH . 'build/blocks/data-view';
-		if ( ! is_readable( $block_path . '/block.json' ) ) {
-			$block_path = CORTEXT_PATH . 'src/blocks/data-view';
-		}
-
 		register_block_type(
-			$block_path,
+			self::block_path(),
 			array(
 				'render_callback' => array( $this, 'render' ),
 			)
 		);
+	}
+
+	/**
+	 * The view a data-view block shows when it doesn't store one.
+	 */
+	public static function default_view(): array {
+		$metadata = wp_json_file_decode( self::block_path() . '/block.json', array( 'associative' => true ) );
+		return (array) ( $metadata['attributes']['view']['default'] ?? array() );
+	}
+
+	/**
+	 * Directory of the block's `block.json`: the build, or the source when
+	 * there's no build.
+	 */
+	private static function block_path(): string {
+		$block_path = CORTEXT_PATH . 'build/blocks/data-view';
+		return is_readable( $block_path . '/block.json' ) ? $block_path : CORTEXT_PATH . 'src/blocks/data-view';
 	}
 
 	/**

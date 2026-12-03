@@ -224,7 +224,101 @@ function rollupLabel( name ) {
 }
 
 /**
- * One line per Notion property an import couldn't bring across, saying why.
+ * Name of a kind of Notion view Cortext doesn't have.
+ *
+ * @param {string} type Notion view type.
+ * @return {string} Its name, or the type.
+ */
+function viewTypeLabel( type ) {
+	const labels = {
+		calendar: __( 'calendar', 'cortext' ),
+		timeline: __( 'timeline', 'cortext' ),
+		chart: __( 'chart', 'cortext' ),
+		map: __( 'map', 'cortext' ),
+		form: __( 'form', 'cortext' ),
+		dashboard: __( 'dashboard', 'cortext' ),
+	};
+	return labels[ type ] ?? type;
+}
+
+/**
+ * One line for a note about a Notion view.
+ *
+ * @param {string} reason Why the note was made.
+ * @param {string} name   The view, as the line names it.
+ * @param {string} detail What the reason refers to.
+ * @return {string} The line.
+ */
+function viewNoteLine( reason, name, detail ) {
+	switch ( reason ) {
+		case 'view_layout':
+			return sprintf(
+				/* translators: 1: view name, 2: kind of view, like "calendar" */
+				__(
+					'%1$s is a %2$s, which Cortext doesn’t have yet, so it came in as a table.',
+					'cortext'
+				),
+				name,
+				viewTypeLabel( detail )
+			);
+		case 'view_group':
+			return sprintf(
+				/* translators: %s: view name */
+				__(
+					'%s came in without its groups: Cortext can’t group by that property.',
+					'cortext'
+				),
+				name
+			);
+		case 'view_subgroup':
+			return sprintf(
+				/* translators: %s: view name */
+				__(
+					'%s came in without its subgroups: Cortext groups by one property.',
+					'cortext'
+				),
+				name
+			);
+		case 'view_cover':
+			return sprintf(
+				/* translators: %s: view name */
+				__(
+					'%s shows each row’s cover on its cards, instead of the image Notion shows.',
+					'cortext'
+				),
+				name
+			);
+		case 'view_sort':
+			return sprintf(
+				/* translators: 1: view name, 2: comma-separated property names */
+				__( '%1$s came in without sorting by %2$s.', 'cortext' ),
+				name,
+				detail
+			);
+		case 'view_filter':
+			return sprintf(
+				/* translators: %s: view name */
+				__(
+					'%s came in without its filter, so it shows every row: Cortext can’t filter the same way yet.',
+					'cortext'
+				),
+				name
+			);
+		default:
+			return sprintf(
+				/* translators: %s: view name */
+				__(
+					'%s wasn’t imported: Cortext brings in the first view of each database.',
+					'cortext'
+				),
+				name
+			);
+	}
+}
+
+/**
+ * One line per Notion property or view an import couldn't bring across,
+ * saying why.
  *
  * @param {Array<Object>} notes           Notes from the import, each
  *                                        `{ property, collection?, reason,
@@ -239,6 +333,40 @@ function rollupLabel( name ) {
 export function notesSummary( notes, titleOf, nameCollections = false ) {
 	return ( notes ?? [] ).map(
 		( { property, collection, reason, target, detail } ) => {
+			if ( reason === 'view_unreadable' ) {
+				return nameCollections && collection
+					? sprintf(
+							/* translators: %s: collection name */
+							__(
+								'A view of %s wasn’t imported: Notion didn’t let Cortext read it.',
+								'cortext'
+							),
+							collection
+					  )
+					: __(
+							'A view wasn’t imported: Notion didn’t let Cortext read it.',
+							'cortext'
+					  );
+			}
+			if ( reason?.startsWith( 'view_' ) ) {
+				const view = sprintf(
+					/* translators: %s: view name */
+					__( '“%s”', 'cortext' ),
+					property
+				);
+				return viewNoteLine(
+					reason,
+					nameCollections && collection
+						? sprintf(
+								/* translators: 1: quoted view name, 2: collection name */
+								__( '%1$s in %2$s', 'cortext' ),
+								view,
+								collection
+						  )
+						: view,
+					detail
+				);
+			}
 			const name =
 				nameCollections && collection
 					? sprintf(
