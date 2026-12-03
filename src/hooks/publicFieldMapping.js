@@ -10,6 +10,7 @@ import { __ } from '@wordpress/i18n';
 
 import { dataViewsFilterByForType, elementsFromOptions } from './fieldMapping';
 import { formatDisplay } from '../utils/formatDisplay';
+import { filesFromValue } from '../components/fields/FilesPreview';
 
 const PUBLIC_SEARCHABLE_TYPES = new Set( [
 	'text',
@@ -165,6 +166,9 @@ function formatPublicDisplay( value, type, elements, format ) {
 	if ( type === 'relation' ) {
 		return formatPublicRelation( value );
 	}
+	if ( type === 'files' ) {
+		return formatDisplay( value, type, { linkFiles: true } );
+	}
 	if ( type === 'rollup' ) {
 		// Date-range rollups arrive as a { start, end } object.
 		if (
@@ -226,6 +230,8 @@ function publicValue( value, type ) {
 			return formatPublicRelation( value );
 		case 'multiselect':
 			return arrayValue( value );
+		case 'files':
+			return filesFromValue( value ).map( ( file ) => file.filename );
 		case 'checkbox':
 			return value === true;
 		case 'number':
@@ -339,6 +345,12 @@ function mapPublicField( fieldDef ) {
 			return {
 				...base,
 				type: 'text',
+				filterBy: false,
+			};
+		case 'files':
+			return {
+				...base,
+				type: 'array',
 				filterBy: false,
 			};
 		case 'rollup':

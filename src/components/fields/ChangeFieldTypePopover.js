@@ -14,6 +14,7 @@ const UNCONVERTIBLE = new Set( [
 	'rollup',
 	'formula',
 	'unique_id',
+	'files',
 ] );
 
 function pickTargetTypes( currentType ) {

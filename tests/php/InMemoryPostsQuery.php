@@ -53,7 +53,7 @@ trait InMemoryPostsQuery {
 	 * `wpdb` mock. Handles the filter shapes used across the Cortext test
 	 * suite: post_type, post_status (including `trash`), post_parent (0 for
 	 * top level), post__not_in, post_parent__not_in,
-	 * meta_key+meta_value, `s` search, and pagination.
+	 * meta_key+meta_value, `s` search, `title`, `name`, and pagination.
 	 *
 	 * @param mixed    $pre   Existing filter return; passed through when null.
 	 * @param WP_Query $query The query being short-circuited.
@@ -75,6 +75,7 @@ trait InMemoryPostsQuery {
 		$wants_post_type_query = ! empty( $vars['post_type'] ) && 'any' !== $vars['post_type'];
 		$wants_search          = isset( $vars['s'] ) && '' !== (string) $vars['s'];
 		$wants_title           = isset( $vars['title'] ) && '' !== (string) $vars['title'];
+		$wants_name            = isset( $vars['name'] ) && '' !== (string) $vars['name'];
 		$statuses              = (array) ( $vars['post_status'] ?? array() );
 		$any_status            = in_array( 'any', $statuses, true );
 		$excluded_statuses     = $any_status
@@ -91,6 +92,7 @@ trait InMemoryPostsQuery {
 			! $wants_post_type_query &&
 			! $wants_search &&
 			! $wants_title &&
+			! $wants_name &&
 			! $wants_trash_query
 		) {
 			return $pre;
@@ -187,6 +189,14 @@ trait InMemoryPostsQuery {
 			$candidates = array_filter(
 				$candidates,
 				static fn( WP_Post $post ): bool => (string) $post->post_title === $title
+			);
+		}
+
+		if ( $wants_name ) {
+			$name       = (string) $vars['name'];
+			$candidates = array_filter(
+				$candidates,
+				static fn( WP_Post $post ): bool => (string) $post->post_name === $name
 			);
 		}
 

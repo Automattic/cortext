@@ -1739,6 +1739,13 @@ final class FieldsController {
 				array( 'status' => 400 )
 			);
 		}
+		if ( 'files' === $target_type ) {
+			return new WP_Error(
+				'cortext_rollup_of_files_unsupported',
+				__( 'Rollups cannot target files properties.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
 
 		if ( in_array( $aggregator, self::ROLLUP_NUMERIC_AGGREGATORS, true ) && 'number' !== $target_type ) {
 			return new WP_Error(

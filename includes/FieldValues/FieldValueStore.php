@@ -50,6 +50,20 @@ final class FieldValueStore {
 			return $stored;
 		}
 
+		if ( 'files' === $field_type ) {
+			$this->delete_document_meta( $row_id, $key );
+			$entries = is_array( $value ) ? $value : array( $value );
+			$stored  = array();
+			foreach ( $entries as $entry ) {
+				$attachment_id = (int) $entry;
+				if ( $attachment_id > 0 && ! in_array( $attachment_id, $stored, true ) ) {
+					$this->add_document_meta( $row_id, $key, $attachment_id );
+					$stored[] = $attachment_id;
+				}
+			}
+			return $stored;
+		}
+
 		if ( null === $value || '' === $value ) {
 			$this->delete_document_meta( $row_id, $key );
 			return null;

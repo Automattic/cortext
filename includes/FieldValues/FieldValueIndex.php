@@ -1246,7 +1246,7 @@ final class FieldValueIndex {
 
 		$field_type  = FieldTypeRegistry::effective_type_for_field( $field_id, $raw_field_type );
 		$key         = Relations::meta_key( $field_id );
-		$is_multiple = 'multiselect' === $raw_field_type || ( 'relation' === $raw_field_type && Relations::relation_is_multiple( $field_id ) );
+		$is_multiple = $this->known_type_can_have_multiple_values( $field_id, $raw_field_type );
 		$stored      = get_post_meta( $row_id, $key, ! $is_multiple );
 		$post_status = (string) get_post_status( $row_id );
 		$rows        = array();
@@ -1275,7 +1275,8 @@ final class FieldValueIndex {
 	}
 
 	private function known_type_can_have_multiple_values( int $field_id, string $field_type ): bool {
-		return 'multiselect' === $field_type || ( 'relation' === $field_type && Relations::relation_is_multiple( $field_id ) );
+		return in_array( $field_type, array( 'multiselect', 'files' ), true )
+			|| ( 'relation' === $field_type && Relations::relation_is_multiple( $field_id ) );
 	}
 
 	private function indexed_rows_for_collection( int $collection_id ): array {

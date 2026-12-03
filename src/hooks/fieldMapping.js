@@ -50,6 +50,7 @@ export const EDITABLE_TYPES = new Set( [
 	'datetime',
 	'checkbox',
 	'relation',
+	'files',
 ] );
 
 const SEARCHABLE_TYPES = new Set( [ 'text', 'email', 'phone', 'url' ] );
@@ -558,6 +559,7 @@ export function mapField( field ) {
 				getValue: ( { item } ) => checkboxFieldValue( item, id ),
 			};
 		case 'relation':
+		case 'files':
 			return {
 				...base,
 				type: 'array',

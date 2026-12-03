@@ -1206,6 +1206,42 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( 'date', get_post_meta( $rollup_id, 'rollup_target_type', true ) );
 	}
 
+	public function test_create_rollup_rejects_files_target(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$source_collection_id = $this->create_collection_with_slug( 'Projects', 'projects-rof' );
+		$target_collection_id = $this->create_collection_with_slug( 'Invoices', 'invoices-rof' );
+
+		$relation_id = (int) $this->create_field(
+			$source_collection_id,
+			array(
+				'title'                 => 'Invoices',
+				'type'                  => 'relation',
+				'related_collection_id' => $target_collection_id,
+			)
+		)->get_data()['id'];
+		$files_id    = (int) $this->create_field(
+			$target_collection_id,
+			array(
+				'title' => 'Scans',
+				'type'  => 'files',
+			)
+		)->get_data()['id'];
+
+		$response = $this->create_field(
+			$source_collection_id,
+			array(
+				'title'                    => 'All scans',
+				'type'                     => 'rollup',
+				'rollup_relation_field_id' => $relation_id,
+				'rollup_target_field_id'   => $files_id,
+				'rollup_aggregator'        => 'count',
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_rollup_of_files_unsupported', $response->as_error()->get_error_code() );
+	}
+
 	public function test_create_rollup_rejects_rollup_of_rollup(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$source_collection_id = $this->create_collection_with_slug( 'Projects', 'projects-ror' );

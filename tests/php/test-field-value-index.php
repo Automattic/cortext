@@ -176,6 +176,19 @@ final class Test_Field_Value_Index extends BaseTestCase {
 		$this->assertSame( 'beta', $rows[1]['value_text'] );
 	}
 
+	public function test_field_value_store_writes_files_in_order_without_duplicates(): void {
+		$row_id   = 124;
+		$field_id = 457;
+		$key      = Relations::meta_key( $field_id );
+		$store    = new FieldValueStore();
+
+		$store->write_value( $row_id, $field_id, 'files', array( 9, '7', 9, 0 ) );
+		$this->assertSame( array( 9, 7 ), array_map( 'intval', get_post_meta( $row_id, $key, false ) ) );
+
+		$store->write_value( $row_id, $field_id, 'files', array( 7, 9 ) );
+		$this->assertSame( array( 7, 9 ), array_map( 'intval', get_post_meta( $row_id, $key, false ) ) );
+	}
+
 	public function test_field_value_store_keeps_postmeta_as_source_of_truth(): void {
 		$row_id   = 123;
 		$field_id = 456;

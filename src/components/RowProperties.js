@@ -57,6 +57,7 @@ import RollupInvalidHint from './fields/RollupInvalidHint';
 import { FieldTypeIcon } from './fields/fieldTypes';
 import Infotip from './Infotip';
 import MultiselectEdit from './MultiselectEdit';
+import FilesEdit from './fields/FilesEdit';
 import { toRecordId } from '../hooks/fieldIds';
 import { elementsFromOptions } from '../hooks/optionElements';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
@@ -71,6 +72,7 @@ import {
 	rowDetailDisplayFieldType as displayFieldType,
 	rowDetailFieldType as fieldType,
 	splitPropertyPatch,
+	usesHydratedValue,
 	valueForField,
 } from './rowDetailUtils';
 import RelationEditor from './relations/RelationEditor';
@@ -577,11 +579,12 @@ function EditableNumberPropertyText( { label, value, format, onChange } ) {
 
 function PropertyControl( {
 	field,
+	rowId,
 	value,
 	elements,
 	relation,
 	onChange,
-	onRelationChange,
+	onHydratedChange,
 	onOptionsSaved,
 	onRowsChanged,
 } ) {
@@ -672,10 +675,23 @@ function PropertyControl( {
 			<RelationEditor
 				value={ Array.isArray( value ) ? value : [] }
 				relation={ relation }
-				onSave={ onRelationChange }
+				onSave={ onHydratedChange }
 				onCancel={ () => {} }
 				label={ label }
 				defaultOpen={ false }
+			/>
+		);
+	}
+
+	if ( type === 'files' ) {
+		return (
+			<FilesEdit
+				rowId={ rowId }
+				value={ value }
+				onSave={ onHydratedChange }
+				label={ label }
+				defaultOpen={ false }
+				triggerClassName="cortext-row-detail__property-trigger cortext-files-edit__toggle"
 			/>
 		);
 	}
@@ -833,7 +849,7 @@ function RowProperty( {
 	rowStyle,
 	saveError,
 	update,
-	updateRelation,
+	updateHydratedField,
 } ) {
 	const relation = relationConfigForField( field );
 	const editContext = { collectionId, rowId };
@@ -897,13 +913,16 @@ function RowProperty( {
 		propertyValue = (
 			<PropertyControl
 				field={ displayField }
+				rowId={ rowId }
 				value={ value }
 				elements={ elements }
 				relation={ relation }
 				onChange={ ( next ) =>
 					update( { [ field.id ]: next }, { field } )
 				}
-				onRelationChange={ ( next ) => updateRelation( field, next ) }
+				onHydratedChange={ ( next ) =>
+					updateHydratedField( field, next )
+				}
 				onOptionsSaved={ ( nextOptions ) =>
 					handleFieldOptionsSaved(
 						field.cortextRecordId ?? toRecordId( field.id ),
@@ -1222,7 +1241,7 @@ export default function RowProperties( {
 				...current,
 				[ fieldId ]: savedMetaValue( updated, fieldId, entry.value ),
 			} ) );
-			if ( entry.isRelationField ) {
+			if ( entry.hasHydratedValue ) {
 				setCommittedHydratedMeta( ( current ) => ( {
 					...current,
 					[ fieldId ]: savedHydratedMetaValue(
@@ -1344,8 +1363,7 @@ export default function RowProperties( {
 				rowId,
 				value,
 				version,
-				isRelationField:
-					fieldType( field ?? { id: fieldId } ) === 'relation',
+				hasHydratedValue: usesHydratedValue( field ?? { id: fieldId } ),
 			} );
 			clearSaveTimer( fieldId );
 
@@ -1742,7 +1760,7 @@ export default function RowProperties( {
 		blurActiveLayoutChip( propertiesRef.current );
 	}, [] );
 
-	const updateRelation = useCallback(
+	const updateHydratedField = useCallback(
 		async ( field, next ) => {
 			if ( ! collectionId || ! rowId ) {
 				return null;
@@ -1811,7 +1829,7 @@ export default function RowProperties( {
 					suppressedDropAnimationFieldId === field.id
 				}
 				update={ update }
-				updateRelation={ updateRelation }
+				updateHydratedField={ updateHydratedField }
 			/>
 		) : (
 			<RowProperty
@@ -1835,7 +1853,7 @@ export default function RowProperties( {
 				rowId={ rowId }
 				saveError={ fieldErrors[ field.id ] }
 				update={ update }
-				updateRelation={ updateRelation }
+				updateHydratedField={ updateHydratedField }
 			/>
 		);
 

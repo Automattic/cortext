@@ -1007,6 +1007,9 @@ final class RowsController {
 		if ( 'rollup' === $field_type ) {
 			return $this->compute_rollup_value( $post->ID, $field_id, $ctx );
 		}
+		if ( 'files' === $field_type ) {
+			return $this->format_files_value( $post->ID, $field_id );
+		}
 		return $this->format_typed_value(
 			$post->ID,
 			$field_id,
@@ -1665,7 +1668,8 @@ final class RowsController {
 	private function multi_value_field_ids_from( array $field_types ): array {
 		$multi = array();
 		foreach ( $field_types as $field_id => $field_type ) {
-			if ( 'multiselect' === $field_type || ( 'relation' === $field_type && Relations::relation_is_multiple( $field_id ) ) ) {
+			if ( in_array( $field_type, array( 'multiselect', 'files' ), true )
+				|| ( 'relation' === $field_type && Relations::relation_is_multiple( $field_id ) ) ) {
 				$multi[ $field_id ] = true;
 			}
 		}
@@ -1673,12 +1677,12 @@ final class RowsController {
 	}
 
 	/**
-	 * Collects raw related row IDs for the current page.
+	 * Collects raw related row and attachment IDs for the current page.
 	 *
 	 * @param WP_Post[]        $posts      Posts in the current page.
 	 * @param int[]            $field_ids  Collection field IDs.
 	 * @param RowFormatContext $ctx        Formatting context to reuse later.
-	 * @return int[] Deduplicated list of related row IDs.
+	 * @return int[] Deduplicated list of related row and attachment IDs.
 	 */
 	private function collect_related_row_ids( array $posts, array $field_ids, RowFormatContext $ctx ): array {
 		if ( count( $posts ) === 0 ) {
@@ -1686,8 +1690,13 @@ final class RowsController {
 		}
 
 		$relation_field_ids = array();
+		$files_field_ids    = array();
 		foreach ( $field_ids as $field_id ) {
 			$type = $ctx->field_types[ $field_id ] ?? '';
+			if ( 'files' === $type ) {
+				$files_field_ids[] = $field_id;
+				continue;
+			}
 			if ( 'relation' === $type ) {
 				$relation_field_ids[ $field_id ] = true;
 				// The formatter needs this config later, so load it now.
@@ -1702,7 +1711,7 @@ final class RowsController {
 			}
 		}
 
-		if ( count( $relation_field_ids ) === 0 ) {
+		if ( count( $relation_field_ids ) === 0 && count( $files_field_ids ) === 0 ) {
 			return array();
 		}
 
@@ -1711,6 +1720,11 @@ final class RowsController {
 			foreach ( array_keys( $relation_field_ids ) as $relation_field_id ) {
 				foreach ( Relations::relation_values( $post->ID, $relation_field_id ) as $target_id ) {
 					$ids[ $target_id ] = true;
+				}
+			}
+			foreach ( $files_field_ids as $files_field_id ) {
+				foreach ( $this->stored_attachment_ids( $post->ID, $files_field_id ) as $attachment_id ) {
+					$ids[ $attachment_id ] = true;
 				}
 			}
 		}
@@ -1829,6 +1843,8 @@ final class RowsController {
 					$hydrated[ $key ] = $this->format_relation_value( $post->ID, $field_id, $ctx );
 				} elseif ( 'rollup' === $field_type ) {
 					$hydrated[ $key ] = $this->compute_rollup_value( $post->ID, $field_id, $ctx );
+				} elseif ( 'files' === $field_type ) {
+					$hydrated[ $key ] = $this->format_files_value( $post->ID, $field_id );
 				} elseif ( 'formula' === $field_type ) {
 					$hydrated[ $key ] = $this->format_typed_value(
 						$post->ID,
@@ -1889,6 +1905,8 @@ final class RowsController {
 				$meta[ $key ] = $this->format_relation_value( $post->ID, $field_id, $ctx );
 			} elseif ( 'rollup' === $field_type ) {
 				$meta[ $key ] = $this->compute_rollup_value( $post->ID, $field_id, $ctx );
+			} elseif ( 'files' === $field_type ) {
+				$meta[ $key ] = $this->format_files_value( $post->ID, $field_id );
 			} elseif ( 'formula' === $field_type ) {
 				$meta[ $key ] = $this->format_typed_value(
 					$post->ID,
@@ -1959,6 +1977,60 @@ final class RowsController {
 			'url' => $cover_src[0],
 			'alt' => (string) get_post_meta( $cover_id, '_wp_attachment_image_alt', true ),
 		);
+	}
+
+	/**
+	 * Reads the attachment IDs stored in a files field, in their saved order.
+	 *
+	 * @param int $row_id   Row post ID.
+	 * @param int $field_id Files field post ID.
+	 * @return int[]
+	 */
+	private function stored_attachment_ids( int $row_id, int $field_id ): array {
+		return array_values(
+			array_filter(
+				array_map( 'intval', get_post_meta( $row_id, Relations::meta_key( $field_id ), false ) ),
+				static fn( int $id ): bool => $id > 0
+			)
+		);
+	}
+
+	/**
+	 * Returns display data for the attachments in a files field. Attachments
+	 * that are gone or trashed are left out. Files follow the row, like its
+	 * cover: anyone who can see the row sees them. Who may attach a file is
+	 * checked when the field is saved.
+	 *
+	 * @param int $row_id   Row post ID.
+	 * @param int $field_id Files field post ID.
+	 * @return array<int,array{id:int,url:string,thumbnail:string,filename:string,mime:string,alt:string}>
+	 */
+	private function format_files_value( int $row_id, int $field_id ): array {
+		$files = array();
+		foreach ( $this->stored_attachment_ids( $row_id, $field_id ) as $attachment_id ) {
+			$attachment = get_post( $attachment_id );
+			if ( ! $attachment instanceof WP_Post
+				|| 'attachment' !== $attachment->post_type
+				|| 'trash' === $attachment->post_status ) {
+				continue;
+			}
+			$url = wp_get_attachment_url( $attachment_id );
+			if ( ! is_string( $url ) || '' === $url ) {
+				continue;
+			}
+			// Images and files with a generated preview (PDFs) both have one.
+			$thumbnail = wp_get_attachment_image_url( $attachment_id, 'thumbnail' );
+			$file      = get_attached_file( $attachment_id );
+			$files[]   = array(
+				'id'        => $attachment_id,
+				'url'       => $url,
+				'thumbnail' => is_string( $thumbnail ) ? $thumbnail : '',
+				'filename'  => is_string( $file ) && '' !== $file ? wp_basename( $file ) : $attachment->post_title,
+				'mime'      => (string) $attachment->post_mime_type,
+				'alt'       => (string) get_post_meta( $attachment_id, '_wp_attachment_image_alt', true ),
+			);
+		}
+		return $files;
 	}
 
 	/**

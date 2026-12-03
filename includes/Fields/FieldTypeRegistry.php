@@ -69,7 +69,7 @@ final class FieldTypeRegistry {
 
 	/**
 	 * Per-type policy. `wp_meta_type` matches the values accepted by
-	 * `register_post_meta`'s `type` option ('string'|'number'|'boolean').
+	 * `register_post_meta`'s `type` option ('string'|'number'|'integer'|'boolean').
 	 */
 	private const TYPES = array(
 		'text'        => array(
@@ -149,6 +149,13 @@ final class FieldTypeRegistry {
 			'wp_meta_type' => 'string',
 			'operators'    => array(),
 		),
+		'files'       => array(
+			'sortable'     => false,
+			'filterable'   => false,
+			'text_like'    => false,
+			'wp_meta_type' => 'integer',
+			'operators'    => array(),
+		),
 		'rollup'      => array(
 			'computed'     => true,
 			'sortable'     => false,
@@ -177,7 +184,7 @@ final class FieldTypeRegistry {
 
 	/**
 	 * Per-type policy. `wp_meta_type` matches the values accepted by
-	 * `register_post_meta`'s `type` option ('string'|'number'|'boolean').
+	 * `register_post_meta`'s `type` option ('string'|'number'|'integer'|'boolean').
 	 *
 	 * @return array<string,array{computed?:bool,sortable:bool,filterable:bool,text_like:bool,wp_meta_type:string,operators:string[]}>
 	 */

@@ -15,6 +15,7 @@ import {
 	BlockCanvas,
 	BlockList,
 	Inserter,
+	MediaUploadCheck,
 	store as blockEditorStore,
 	useSettings,
 } from '@wordpress/block-editor';
@@ -49,7 +50,7 @@ import {
 	getCanvasOwnerBlockNameForRecord,
 	getCanvasOwnerInitialAttributesForRecord,
 } from './CanvasOwnerInspector';
-import MediaPicker, { MediaUploadCheck } from './MediaPicker';
+import MediaPicker from './MediaPicker';
 import { parseDocumentIcon } from './DocumentIcon';
 import { isSurfaceFocusOriginCurrent } from './collectionSurfaceFocus';
 import afterNextPaint from '../hooks/afterNextPaint';
