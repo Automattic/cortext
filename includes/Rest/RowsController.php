@@ -27,6 +27,7 @@ use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\FieldValueReadQuery;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\TextValue;
 use Cortext\Mention\People;
@@ -440,6 +441,7 @@ final class RowsController {
 		$ctx                 = new RowFormatContext();
 		$ctx->field_types    = $this->field_types_map( $formatted_field_ids );
 		$ctx->person_avatars = $this->person_avatars_for( $request );
+		$ctx->guest_emails   = 'edit' === (string) $request->get_param( 'context' );
 		$multi_field_ids     = $this->multi_value_field_ids_from( $ctx->field_types );
 
 		$sidecar_result = ( new FieldValueReadQuery() )->query_rows(
@@ -1040,6 +1042,11 @@ final class RowsController {
 		}
 		if ( 'files' === $field_type ) {
 			return $this->format_files_value( $post->ID, $field_id );
+		}
+		if ( 'person' === $field_type ) {
+			// The people the cell shows, guests included and deleted users
+			// left out, like the person field's `getCalculationValue` in JS.
+			return $this->format_person_value( $post->ID, $field_id, $ctx );
 		}
 		return $this->format_typed_value(
 			$post->ID,
@@ -2077,13 +2084,14 @@ final class RowsController {
 	}
 
 	/**
-	 * Formats a person value as the people it names, in stored order. Users
-	 * that no longer exist are left out.
+	 * Formats a person value as the people it names: users in stored order,
+	 * then guests (people without an account), with `id` 0 and `guest`
+	 * true. Users that no longer exist are left out.
 	 *
 	 * @param int                   $row_id   Row post ID.
 	 * @param int                   $field_id Person field post ID.
 	 * @param RowFormatContext|null $ctx      Formatting context, which says whether avatars show.
-	 * @return array<int,array{id:int,name:string,avatar:string}>
+	 * @return array<int,array{id:int,name:string,avatar:string,guest?:bool,email?:string}>
 	 */
 	private function format_person_value( int $row_id, int $field_id, ?RowFormatContext $ctx = null ): array {
 		$avatars = $ctx?->person_avatars ?? true;
@@ -2097,6 +2105,18 @@ final class RowsController {
 				}
 				$people[] = $person;
 			}
+		}
+		foreach ( PersonGuests::read( $row_id, $field_id ) as $guest ) {
+			$person = array(
+				'id'     => 0,
+				'guest'  => true,
+				'name'   => $guest['name'],
+				'avatar' => '',
+			);
+			if ( ( $ctx?->guest_emails ?? false ) && isset( $guest['email'] ) ) {
+				$person['email'] = $guest['email'];
+			}
+			$people[] = $person;
 		}
 		return $people;
 	}
@@ -2131,6 +2151,7 @@ final class RowsController {
 		$ctx      = $contexts[ $collection_id ] ?? new RowFormatContext();
 
 		$ctx->person_avatars = $this->person_avatars_for( $request );
+		$ctx->guest_emails   = null !== $request && 'edit' === (string) $request->get_param( 'context' );
 		foreach ( $field_ids as $field_id ) {
 			if ( ! isset( $ctx->field_types[ $field_id ] ) ) {
 				$ctx->field_types[ $field_id ] = (string) get_post_meta( $field_id, 'type', true );

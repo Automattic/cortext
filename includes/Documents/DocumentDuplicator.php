@@ -21,6 +21,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Documents;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
@@ -437,6 +438,10 @@ final class DocumentDuplicator {
 					if ( '' !== $value && null !== $value ) {
 						add_post_meta( $target_id, $key, wp_slash( $value ) );
 					}
+				}
+				$guests = 'person' === $field_type ? (string) get_post_meta( (int) $source->ID, PersonGuests::key( $field_id ), true ) : '';
+				if ( '' !== $guests ) {
+					update_post_meta( $target_id, PersonGuests::key( $field_id ), wp_slash( $guests ) );
 				}
 				continue;
 			}

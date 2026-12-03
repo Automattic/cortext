@@ -21,6 +21,7 @@ namespace Cortext\Tests;
 
 use Cortext\Documents;
 use Cortext\FieldValues\FieldValueIndex;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\Fields\OptionGroups;
 use Cortext\Formula\Compiler as FormulaCompiler;
@@ -547,6 +548,28 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 2, $data['calculations'][ "field-{$status_id}" ]['value'] );
 		$this->assertEqualsWithDelta( 2 / 3, $data['calculations'][ "field-{$notes_id}" ]['value'], 0.00001 );
 		$this->assertSame( '2026-01-01', $data['calculations'][ "field-{$due_id}" ]['value'] );
+	}
+
+	public function test_person_calculations_count_guests_like_the_cell(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture   = $this->create_collection_fixture( 'person-calc', 'text' );
+		$person_id = $this->add_field_to_collection( $fixture['collection_id'], 'person' );
+		$guest_row = $this->create_row_for_collection( $fixture['collection_id'], 'Guest only' );
+		$gone_row  = $this->create_row_for_collection( $fixture['collection_id'], 'Deleted user only' );
+		$this->create_row_for_collection( $fixture['collection_id'], 'Nobody' );
+		update_post_meta( $guest_row, PersonGuests::key( $person_id ), '[{"name":"Rosa"}]' );
+		add_post_meta( $gone_row, "field-{$person_id}", 999999 );
+
+		$response = $this->query_rows(
+			array(
+				'trait'        => $fixture['collection_id'],
+				'per_page'     => 1,
+				'calculations' => array( "field-{$person_id}" => 'notEmpty' ),
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 1, $response->get_data()['calculations'][ "field-{$person_id}" ]['value'] );
 	}
 
 	public function test_query_rows_rejects_invalid_calculation_for_field_type(): void {
@@ -1614,6 +1637,176 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 201, $response->get_status() );
 		$row_id = (int) $response->get_data()['id'];
 		$this->assertSame( array( $bo, $ana ), array_map( 'intval', get_post_meta( $row_id, "field-{$person_id}", false ) ) );
+	}
+
+	public function test_person_field_keeps_guests_after_its_users(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture   = $this->create_collection_fixture( 'person-guests', 'text' );
+		$person_id = $this->add_field_to_collection( $fixture['collection_id'], 'person' );
+		$row_id    = $this->create_row_for_collection( $fixture['collection_id'], 'Launch' );
+		$ana       = $this->create_user( 'editor' );
+		$this->register_row_meta_hooks();
+
+		$response = $this->update_row_meta(
+			$row_id,
+			array(
+				"field-{$person_id}"            => array( $ana ),
+				PersonGuests::key( $person_id ) => wp_json_encode(
+					array(
+						array(
+							'name'  => 'Rosa Ortega',
+							'email' => 'rosa@example.org',
+						),
+						array( 'name' => '  ' ),
+						array(
+							'name'  => 'Bo',
+							'email' => 'not an email',
+						),
+					)
+				),
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame(
+			array(
+				array(
+					'name'  => 'Rosa Ortega',
+					'email' => 'rosa@example.org',
+				),
+				array( 'name' => 'Bo' ),
+			),
+			PersonGuests::read( $row_id, $person_id )
+		);
+
+		$rows   = array_column(
+			$this->query_rows(
+				array(
+					'trait'   => $fixture['collection_id'],
+					'context' => 'edit',
+				)
+			)->get_data()['rows'],
+			null,
+			'id'
+		);
+		$people = $rows[ $row_id ]['meta'][ "field-{$person_id}" ];
+		$this->assertSame( array( $ana, 0, 0 ), array_column( $people, 'id' ) );
+		$this->assertSame( array( 'Rosa Ortega', 'Bo' ), array_column( array_slice( $people, 1 ), 'name' ) );
+		$this->assertTrue( $people[1]['guest'] );
+		$this->assertSame( '', $people[1]['avatar'] );
+		$this->assertSame( 'rosa@example.org', $people[1]['email'] );
+	}
+
+	public function test_public_rows_leave_guest_emails_out(): void {
+		$fixture   = $this->create_collection_fixture( 'person-guests-public', 'text', 'publish' );
+		$person_id = $this->add_field_to_collection( $fixture['collection_id'], 'person' );
+		$row_id    = $this->create_row_fixture( $fixture['collection_id'], 'Launch', 'publish' );
+		update_post_meta(
+			$row_id,
+			PersonGuests::key( $person_id ),
+			wp_slash(
+				PersonGuests::normalize(
+					array(
+						array(
+							'name'  => 'Rosa Ortega',
+							'email' => 'rosa@example.org',
+						),
+					)
+				)
+			)
+		);
+		wp_set_current_user( 0 );
+
+		$rows  = array_column(
+			$this->query_rows(
+				array(
+					'trait'   => $fixture['collection_id'],
+					'context' => 'view',
+				)
+			)->get_data()['rows'],
+			null,
+			'id'
+		);
+		$guest = $rows[ $row_id ]['meta'][ "field-{$person_id}" ][0];
+
+		$this->assertSame( 'Rosa Ortega', $guest['name'] );
+		$this->assertArrayNotHasKey( 'email', $guest );
+	}
+
+	public function test_person_field_limited_to_one_counts_guests(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture   = $this->create_collection_fixture( 'person-guests-single', 'text' );
+		$person_id = $this->add_field_to_collection( $fixture['collection_id'], 'person', array( Field::PERSON_SINGLE_META => '1' ) );
+		$row_id    = $this->create_row_for_collection( $fixture['collection_id'], 'Launch' );
+		$ana       = $this->create_user( 'editor' );
+		$guest     = wp_json_encode( array( array( 'name' => 'Rosa Ortega' ) ) );
+		$this->register_row_meta_hooks();
+
+		$response = $this->update_row_meta(
+			$row_id,
+			array(
+				"field-{$person_id}"            => array( $ana ),
+				PersonGuests::key( $person_id ) => $guest,
+			)
+		);
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_too_many_people', $response->as_error()->get_error_code() );
+
+		// A guest on its own is one person.
+		$this->assertSame( 200, $this->update_row_meta( $row_id, array( PersonGuests::key( $person_id ) => $guest ) )->get_status() );
+
+		// Adding a user next to that guest is a second one.
+		$response = $this->update_row_meta( $row_id, array( "field-{$person_id}" => array( $ana ) ) );
+		$this->assertSame( 400, $response->get_status() );
+	}
+
+	public function test_saving_a_row_turns_a_guest_into_the_member_with_their_email(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture   = $this->create_collection_fixture( 'person-guests-promote', 'text' );
+		$person_id = $this->add_field_to_collection( $fixture['collection_id'], 'person' );
+		$row_id    = $this->create_row_for_collection( $fixture['collection_id'], 'Launch' );
+		$ana       = $this->create_user( 'editor' );
+		$rosa      = (int) wp_insert_user(
+			array(
+				'user_login' => uniqid( 'rosa_', false ),
+				'user_pass'  => 'password',
+				'user_email' => 'rosa@example.org',
+				'role'       => 'editor',
+			)
+		);
+		add_post_meta( $row_id, "field-{$person_id}", $ana );
+		update_post_meta(
+			$row_id,
+			PersonGuests::key( $person_id ),
+			wp_slash(
+				PersonGuests::normalize(
+					array(
+						array(
+							'name'  => 'Rosa',
+							'email' => 'rosa@example.org',
+						),
+						array(
+							'name'  => 'Cy',
+							'email' => 'cy@example.org',
+						),
+					)
+				)
+			)
+		);
+		$this->register_row_meta_hooks();
+
+		$this->assertSame( 200, $this->update_row_meta( $row_id, array( "field-{$fixture['field_id']}" => 'Notes' ) )->get_status() );
+
+		$this->assertSame( array( $ana, $rosa ), array_map( 'intval', get_post_meta( $row_id, "field-{$person_id}", false ) ) );
+		$this->assertSame(
+			array(
+				array(
+					'name'  => 'Cy',
+					'email' => 'cy@example.org',
+				),
+			),
+			PersonGuests::read( $row_id, $person_id )
+		);
 	}
 
 	public function test_rows_hydrate_people_and_skip_deleted_users(): void {

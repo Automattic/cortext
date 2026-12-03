@@ -17,6 +17,7 @@ use Cortext\Fields\FieldOptions;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\MetaJson;
 use WP_Error;
@@ -244,6 +245,7 @@ final class Field {
 		// row by construction.
 		delete_post_meta_by_key( "field-{$post_id}" );
 		delete_post_meta_by_key( PlaceValue::coords_key( (int) $post_id ) );
+		delete_post_meta_by_key( PersonGuests::key( (int) $post_id ) );
 
 		// Detach the field's string ID from any collection's `cortext_fields`
 		// schema list, preserving the order of the remaining IDs.
