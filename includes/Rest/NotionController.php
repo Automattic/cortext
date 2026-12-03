@@ -1014,9 +1014,26 @@ final class NotionController {
 			);
 		}
 
+		// A relation to a data source outside the job pairs with the
+		// collection an earlier import made of it, when it can follow Notion
+		// and its rows are in.
+		$linkable = array();
+		foreach ( $sources as $source ) {
+			foreach ( (array) ( $source['schema']['properties'] ?? array() ) as $prop ) {
+				$target_ds = (string) ( $prop['relation']['data_source_id'] ?? '' );
+				if ( '' === $target_ds || isset( $sources[ $target_ds ] ) || isset( $linkable[ $target_ds ] ) ) {
+					continue;
+				}
+				$existing = $importer->find_collection( $target_ds );
+				if ( $existing > 0 && $this->can_follow_notion( $existing ) && ! $this->rows_pending_elsewhere( $existing ) ) {
+					$linkable[ $target_ds ] = $existing;
+				}
+			}
+		}
+
 		// Formulas can read each other, and rollups read through relations
 		// and may read formulas, so they come last.
-		$notes = $importer->create_relations( $sources );
+		$notes = $importer->create_relations( $sources, $linkable );
 		if ( is_wp_error( $notes ) ) {
 			return $notes;
 		}
@@ -1231,6 +1248,13 @@ final class NotionController {
 			}
 			$worked = true;
 			$link   = $state['links'][0];
+
+			// Writing a link fills in the other side too, so a collection
+			// that can't follow Notion keeps its links as they are.
+			if ( ! $this->can_follow_notion( (int) get_post_meta( (int) $link['field_id'], 'related_collection_id', true ) ) ) {
+				array_shift( $state['links'] );
+				continue;
+			}
 
 			if ( null === $link['more'] ) {
 				$changed = $importer->import_relation( (int) $link['row_id'], (int) $link['field_id'], $link['page_ids'] );
@@ -1614,6 +1638,20 @@ final class NotionController {
 		return Documents::is_live_status( (string) get_post_status( $document_id ) )
 			&& ! DocumentFreeze::is_frozen( $document_id )
 			&& current_user_can( 'edit_post', $document_id );
+	}
+
+	/**
+	 * Whether another import is bringing in the collection's rows, so they
+	 * may not all exist yet: every row is in once it writes links or
+	 * content. Linking waits for the next import then.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 */
+	private function rows_pending_elsewhere( int $collection_id ): bool {
+		$other = $this->load_job( (string) get_post_meta( $collection_id, Importer::META_COLLECTION_RUN, true ) );
+		return null !== $other
+			&& 'running' === $other['status']
+			&& ! in_array( $other['phase'], array( 'relations', 'content' ), true );
 	}
 
 	/**

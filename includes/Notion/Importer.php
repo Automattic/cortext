@@ -10,7 +10,8 @@
  *     gained since and refresh their options. Notion UUIDs are stored in
  *     postmeta so a later import can find what it brought in.
  *   - `create_relations`: once every collection of an import exists,
- *     creates the relation pairs between them.
+ *     creates the relation pairs between them, and with collections earlier
+ *     imports made of the data sources they point to.
  *   - `create_formulas`: creates the formulas, translated when Cortext can
  *     run them and as their calculated values otherwise.
  *   - `create_rollups`: then creates the rollups that read through those
@@ -490,16 +491,20 @@ final class Importer {
 	 * Each Notion relation becomes a Cortext pair: a two-way relation
 	 * keeps both of its Notion names, and a one-way relation gets a reverse
 	 * property on the target named after the source collection. A relation
-	 * to a data source outside the import isn't created; the returned notes
-	 * say so.
+	 * to a data source outside the import pairs with the collection an
+	 * earlier import made of it, when `$linkable` has one; otherwise it isn't
+	 * created, and the returned notes say so.
 	 *
-	 * @param array<string,array{collection_id:int,schema:array}> $sources Imported
+	 * @param array<string,array{collection_id:int,schema:array}> $sources  Imported
 	 *        collections and their Notion schemas, keyed by data source id.
+	 * @param array<string,int>                                   $linkable Collections
+	 *        earlier imports made of data sources outside this one, keyed by
+	 *        data source id.
 	 * @return array<string,array[]>|WP_Error Notes keyed by data source id,
 	 *         each `{ property, type, reason, target }`, or the first save
 	 *         error.
 	 */
-	public function create_relations( array $sources ) {
+	public function create_relations( array $sources, array $linkable = array() ) {
 		$notes = array_fill_keys( array_keys( $sources ), array() );
 
 		// A relation already in place, from a tick that stopped partway,
@@ -522,7 +527,29 @@ final class Importer {
 				if ( isset( $created[ "{$data_source_id}:{$prop_id}" ] ) ) {
 					continue;
 				}
-				if ( ! isset( $sources[ $target_ds ] ) ) {
+				$in_job    = isset( $sources[ $target_ds ] );
+				$target_id = $in_job ? (int) $sources[ $target_ds ]['collection_id'] : (int) ( $linkable[ $target_ds ] ?? 0 );
+
+				$reverse = null;
+				if ( $target_id > 0 && 'dual_property' === ( $config['type'] ?? '' ) ) {
+					$synced_id = $this->decode_property_id( (string) ( $config['dual_property']['synced_property_id'] ?? '' ) );
+					if ( $in_job ) {
+						$reverse = $this->find_property( $sources[ $target_ds ]['schema'], $synced_id );
+					} elseif ( isset( $this->build_field_map( $target_id )[ $synced_id ] ) ) {
+						// Paired already, with another copy of this collection.
+						$target_id = 0;
+					} else {
+						// The target's schema isn't in the import, so its
+						// side allows several links.
+						$reverse = array(
+							'id'   => $synced_id,
+							'name' => (string) ( $config['dual_property']['synced_property_name'] ?? '' ),
+							'prop' => array(),
+						);
+					}
+				}
+
+				if ( 0 === $target_id ) {
 					$notes[ $data_source_id ][] = array(
 						'property' => (string) $name,
 						'type'     => 'relation',
@@ -532,17 +559,11 @@ final class Importer {
 					continue;
 				}
 
-				$reverse = null;
-				if ( 'dual_property' === ( $config['type'] ?? '' ) ) {
-					$synced_id = $this->decode_property_id( (string) ( $config['dual_property']['synced_property_id'] ?? '' ) );
-					$reverse   = $this->find_property( $sources[ $target_ds ]['schema'], $synced_id );
-				}
-
 				$field_id = $this->create_relation_pair(
 					(int) $source['collection_id'],
 					(string) $name,
 					$prop,
-					(int) $sources[ $target_ds ]['collection_id'],
+					$target_id,
 					$reverse
 				);
 				if ( $field_id instanceof WP_Error ) {
@@ -855,7 +876,9 @@ final class Importer {
 					'detail' => (string) ( $config['rollup_property_name'] ?? '' ),
 				);
 			}
-			$target = $fields[ $target_ds ][ $target_id ] ?? null;
+			// A relation to a collection imported before reads its fields.
+			$target_fields = '' === $target_ds ? $this->build_field_map( $target_collection ) : $fields[ $target_ds ];
+			$target        = $target_fields[ $target_id ] ?? null;
 			if ( null === $target ) {
 				return array(
 					'reason' => 'rollup_target_not_imported',
@@ -1419,7 +1442,7 @@ final class Importer {
 					$more     = empty( $prop['has_more'] ) ? null : (string) $prop['id'];
 					// A row imported before writes its links even when Notion
 					// has none left, so the ones Notion dropped go too.
-					if ( $mapping['writes'] && ( array() !== $page_ids || null !== $more || $row_id > 0 ) ) {
+					if ( ( $mapping['writes'] || self::other_side_outside_run( $mapping['id'], $run_id ) ) && ( array() !== $page_ids || null !== $more || $row_id > 0 ) ) {
 						$links[] = array(
 							'field_id' => $mapping['id'],
 							'page_ids' => $page_ids,
@@ -1888,8 +1911,9 @@ final class Importer {
 	 * as `{ row_id, field_id, page_ids, more, counted }`, where `more` is the Notion
 	 * property id when Notion cut the list short. They can't be written
 	 * with the rows, since the rows they point to may not exist yet. When
-	 * both sides of a relation pair came from Notion, only one side's
-	 * links come back, since writing them fills in the other.
+	 * both sides of a relation pair came from Notion and are in the run,
+	 * only one side's links come back, since writing them fills in the
+	 * other.
 	 *
 	 * @return array[]
 	 */
@@ -2434,6 +2458,20 @@ final class Importer {
 	private static function place_coords( array $prop ): string {
 		$place = is_array( $prop['place'] ?? null ) ? $prop['place'] : array();
 		return PlaceValue::format_coords( $place['lat'] ?? null, $place['lon'] ?? null );
+	}
+
+	/**
+	 * Whether the collection on the other side of a relation isn't being
+	 * imported by this run, so this side writes the links even when the
+	 * other side was created first: a two-way Notion relation holds the
+	 * same links on both sides.
+	 *
+	 * @param int    $field_id Relation field ID.
+	 * @param string $run_id   Id of the import run.
+	 */
+	private static function other_side_outside_run( int $field_id, string $run_id ): bool {
+		$target = (int) get_post_meta( $field_id, 'related_collection_id', true );
+		return get_post_meta( $target, self::META_COLLECTION_RUN, true ) !== $run_id;
 	}
 
 	/**
