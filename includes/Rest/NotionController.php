@@ -124,6 +124,13 @@ final class NotionController {
 	private const NOTION_QUERY_LIMIT = 10000;
 
 	/**
+	 * Transient, followed by the user id, that keeps the parents of the
+	 * Notion blocks the lists read, and how long after the last block read.
+	 */
+	private const BLOCK_PARENTS_TRANSIENT = 'cortext_notion_block_parents_';
+	private const BLOCK_PARENTS_SECONDS   = 10 * MINUTE_IN_SECONDS;
+
+	/**
 	 * Position in the job's `collections` of the picked collection whose
 	 * document the current step writes, so what it leaves out counts for
 	 * that collection too; null otherwise.
@@ -287,6 +294,7 @@ final class NotionController {
 
 		$connection = $this->connection();
 		$connection->save( $token, (string) ( $me['bot']['workspace_name'] ?? '' ) );
+		$this->forget_block_parents();
 
 		return new WP_REST_Response( $connection->to_response(), 200 );
 	}
@@ -297,6 +305,7 @@ final class NotionController {
 	public function disconnect(): WP_REST_Response {
 		$connection = $this->connection();
 		$connection->delete();
+		$this->forget_block_parents();
 
 		return new WP_REST_Response( $connection->to_response(), 200 );
 	}
@@ -310,11 +319,12 @@ final class NotionController {
 	 *
 	 * Paginates Notion's `/search` filtered to data sources and returns
 	 * what the Import screen needs to place and pick each one: its title,
-	 * the page its database sits on (`parent_id`, empty when it's
-	 * elsewhere), the data sources its relations point to
-	 * (`relation_targets`) and, when it was imported before, the collection
-	 * importing again would update (`document_id`, `document_slug`). The
-	 * schema itself isn't shipped; `start` fetches it fresh.
+	 * the page its database sits on, also through blocks like columns
+	 * (`parent_id`, empty when it's elsewhere), the data sources its
+	 * relations point to (`relation_targets`) and, when it was imported
+	 * before, the collection importing again would update (`document_id`,
+	 * `document_slug`). The schema itself isn't shipped; `start` fetches it
+	 * fresh.
 	 */
 	public function list_collections(): WP_REST_Response|WP_Error {
 		$client = $this->client();
@@ -337,9 +347,13 @@ final class NotionController {
 		}
 
 		$collections = array();
+		$parents     = $this->block_parents();
 		foreach ( $raw as $data_source ) {
-			$id      = (string) ( $data_source['id'] ?? '' );
-			$parent  = (array) ( $data_source['database_parent'] ?? array() );
+			$id        = (string) ( $data_source['id'] ?? '' );
+			$parent_id = $this->parent_page( $client, (array) ( $data_source['database_parent'] ?? array() ), $parents );
+			if ( is_wp_error( $parent_id ) ) {
+				return $parent_id;
+			}
 			$targets = array();
 			foreach ( (array) ( $data_source['properties'] ?? array() ) as $prop ) {
 				$target = (string) ( $prop['relation']['data_source_id'] ?? '' );
@@ -350,7 +364,7 @@ final class NotionController {
 			$collections[] = array(
 				'id'               => $id,
 				'title'            => $this->data_source_title( $data_source ),
-				'parent_id'        => 'page_id' === ( $parent['type'] ?? '' ) ? (string) ( $parent['page_id'] ?? '' ) : '',
+				'parent_id'        => $parent_id,
 				'relation_targets' => array_values( array_unique( $targets ) ),
 			);
 		}
@@ -381,6 +395,78 @@ final class NotionController {
 		return $items;
 	}
 
+	/**
+	 * The page an item sits on, from its Notion `parent`. An item in a
+	 * column, toggle or synced block has the block as its parent, so this
+	 * walks up the blocks to the page that holds them, one request per
+	 * block it doesn't know yet.
+	 *
+	 * @param Client $client        Notion client.
+	 * @param array  $notion_parent Notion `parent` (or `database_parent`).
+	 * @param array  $parents       Parent of each block known so far, empty
+	 *                              when it can't be read. Gains the blocks
+	 *                              this reads.
+	 * @return string|WP_Error Page id, empty when the item sits elsewhere,
+	 *                         or the error a block failed with other than a
+	 *                         403 or 404.
+	 */
+	private function parent_page( Client $client, array $notion_parent, array &$parents ): string|WP_Error {
+		$parent = $notion_parent;
+		while ( 'block_id' === ( $parent['type'] ?? '' ) ) {
+			$block_id = (string) ( $parent['block_id'] ?? '' );
+			if ( ! isset( $parents[ $block_id ] ) ) {
+				$block = $client->get( '/blocks/' . rawurlencode( $block_id ) );
+				if ( is_wp_error( $block ) ) {
+					if ( ! $this->is_unreachable( $block ) ) {
+						return $block;
+					}
+					// Asked again next time, since sharing it in Notion
+					// makes it readable.
+					$parents[ $block_id ] = array();
+				} else {
+					$parents[ $block_id ] = array_intersect_key(
+						(array) ( $block['parent'] ?? array() ),
+						array_flip( array( 'type', 'block_id', 'page_id' ) )
+					);
+					$this->save_block_parents( $parents );
+				}
+			}
+			$parent = $parents[ $block_id ];
+		}
+		return 'page_id' === ( $parent['type'] ?? '' ) ? (string) ( $parent['page_id'] ?? '' ) : '';
+	}
+
+	/**
+	 * Parent of each Notion block the current user's lists read lately, so
+	 * a list that stops partway, whether Notion rate-limits it or the
+	 * request runs out of time, picks up where it stopped when the client
+	 * tries again.
+	 *
+	 * @return array Parents by block id.
+	 */
+	private function block_parents(): array {
+		$parents = get_transient( self::BLOCK_PARENTS_TRANSIENT . get_current_user_id() );
+		return is_array( $parents ) ? $parents : array();
+	}
+
+	/**
+	 * Saves the parents `block_parents()` returns, leaving out the blocks
+	 * that couldn't be read, as soon as a block is read.
+	 *
+	 * @param array $parents Parents by block id.
+	 */
+	private function save_block_parents( array $parents ): void {
+		set_transient( self::BLOCK_PARENTS_TRANSIENT . get_current_user_id(), array_filter( $parents ), self::BLOCK_PARENTS_SECONDS );
+	}
+
+	/**
+	 * Drops the block parents kept for the current user, for when the token
+	 * changes and another integration may see other blocks.
+	 */
+	private function forget_block_parents(): void {
+		delete_transient( self::BLOCK_PARENTS_TRANSIENT . get_current_user_id() );
+	}
+
 	// -----------------------------------------------------------------
 	// /pages
 	// -----------------------------------------------------------------
@@ -391,8 +477,11 @@ final class NotionController {
 	 * One batch of Notion's `/search` filtered to pages, without the pages
 	 * that are rows of a database. A workspace can hold thousands of rows,
 	 * so the client pages through this instead of waiting on one long
-	 * request. `parent_id` is the parent page's id, or empty when the page
-	 * sits at the top of the workspace or inside a block. `document_id` and
+	 * request. `parent_id` is the page that holds the page, also through
+	 * blocks like columns or toggles, or empty when the page sits at the top
+	 * of the workspace or in a block the integration can't read. Only pages
+	 * in a block cost requests of their own, and only for blocks no list
+	 * read in the last ten minutes. `document_id` and
 	 * `document_slug` name the document importing the page again would
 	 * update.
 	 *
@@ -423,15 +512,20 @@ final class NotionController {
 
 		$importer = new Importer();
 		$pages    = array();
+		$parents  = $this->block_parents();
 		foreach ( (array) ( $response['results'] ?? array() ) as $page ) {
 			$parent = is_array( $page['parent'] ?? null ) ? $page['parent'] : array();
 			if ( ! isset( $page['id'] ) || in_array( $parent['type'] ?? '', array( 'data_source_id', 'database_id' ), true ) ) {
 				continue;
 			}
+			$parent_id = $this->parent_page( $client, $parent, $parents );
+			if ( is_wp_error( $parent_id ) ) {
+				return $parent_id;
+			}
 			$pages[] = array(
 				'id'        => (string) $page['id'],
 				'title'     => $importer->page_title( $page ),
-				'parent_id' => (string) ( $parent['page_id'] ?? '' ),
+				'parent_id' => $parent_id,
 			);
 		}
 		$pages = $this->with_imported( $pages, true );

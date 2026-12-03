@@ -9,7 +9,11 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 } ) );
 
 import apiFetch from '@wordpress/api-fetch';
-import { extractPages, runImport } from '../../src/components/notionImport';
+import {
+	extractCollections,
+	extractPages,
+	runImport,
+} from '../../src/components/notionImport';
 
 function job( overrides ) {
 	return {
@@ -383,5 +387,23 @@ describe( 'extractPages', () => {
 		await expect( extractPages() ).rejects.toMatchObject( {
 			message: 'API token is invalid.',
 		} );
+	} );
+} );
+
+describe( 'extractCollections', () => {
+	it( 'tries again when Notion rate-limits the list', async () => {
+		jest.useFakeTimers();
+		apiFetch
+			.mockRejectedValueOnce( { data: { status: 429, retry_after: 2 } } )
+			.mockResolvedValueOnce( { collections: [ { id: 'tasks' } ] } );
+
+		const result = extractCollections();
+		await jest.runAllTimersAsync();
+
+		await expect( result ).resolves.toEqual( {
+			collections: [ { id: 'tasks' } ],
+		} );
+		expect( apiFetch ).toHaveBeenCalledTimes( 2 );
+		jest.useRealTimers();
 	} );
 } );

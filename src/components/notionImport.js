@@ -82,41 +82,18 @@ export function disconnect() {
 }
 
 /**
- * GET /cortext/v1/notion/collections: every data source the saved
- * connection can reach, as `{ id, title, parent_id, relation_targets }`,
- * plus `document_id` and `document_slug` when it was imported before.
+ * GET `path`, trying again the way import ticks do when it fails with a
+ * rate limit or a server error. Listing can fail either way: it walks up
+ * Notion's blocks to place items that sit in a column or a toggle.
  *
- * @return {Promise<{collections: Array}>} The list of collections.
+ * @param {string} path REST path.
+ * @return {Promise<Object>} The response.
  */
-export function extractCollections() {
-	return apiFetch( { path: '/cortext/v1/notion/collections' } );
-}
-
-/**
- * Every standalone Notion page the saved connection can reach, as
- * `{ id, title, parent_id }`, plus `document_id` and `document_slug` when
- * it was imported before. The server answers in batches; this asks for
- * the next one until there are none left, trying a failed batch again the
- * way import ticks do.
- *
- * @param {Function=} onBatch Called with `{ pages }` found so far after
- *                            every batch but the last.
- * @return {Promise<{pages: Array}>} The list of pages.
- */
-export async function extractPages( onBatch ) {
-	const pages = [];
-	let cursor = null;
+async function getRetrying( path ) {
 	let failures = 0;
-	// A retry goes round again with the same cursor, which can be null for
-	// the first batch, so the loop ends only once a batch says it's the last.
 	while ( true ) {
-		let batch;
 		try {
-			batch = await apiFetch( {
-				path: cursor
-					? addQueryArgs( '/cortext/v1/notion/pages', { cursor } )
-					: '/cortext/v1/notion/pages',
-			} );
+			return await apiFetch( { path } );
 		} catch ( err ) {
 			const wait = retryWait( err, failures );
 			if ( wait === null ) {
@@ -126,9 +103,40 @@ export async function extractPages( onBatch ) {
 				failures += 1;
 			}
 			await sleep( wait * 1000 );
-			continue;
 		}
-		failures = 0;
+	}
+}
+
+/**
+ * GET /cortext/v1/notion/collections: every data source the saved
+ * connection can reach, as `{ id, title, parent_id, relation_targets }`,
+ * plus `document_id` and `document_slug` when it was imported before.
+ *
+ * @return {Promise<{collections: Array}>} The list of collections.
+ */
+export function extractCollections() {
+	return getRetrying( '/cortext/v1/notion/collections' );
+}
+
+/**
+ * Every standalone Notion page the saved connection can reach, as
+ * `{ id, title, parent_id }`, plus `document_id` and `document_slug` when
+ * it was imported before. The server answers in batches; this asks for
+ * the next one until there are none left.
+ *
+ * @param {Function=} onBatch Called with `{ pages }` found so far after
+ *                            every batch but the last.
+ * @return {Promise<{pages: Array}>} The list of pages.
+ */
+export async function extractPages( onBatch ) {
+	const pages = [];
+	let cursor = null;
+	while ( true ) {
+		const batch = await getRetrying(
+			cursor
+				? addQueryArgs( '/cortext/v1/notion/pages', { cursor } )
+				: '/cortext/v1/notion/pages'
+		);
 		pages.push( ...batch.pages );
 		cursor = batch.next_cursor;
 		if ( ! cursor ) {

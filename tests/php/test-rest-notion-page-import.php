@@ -96,6 +96,21 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 	 */
 	private array $child_pages = array();
 
+	/**
+	 * Block each page sits in, like a column or a toggle, by fixture
+	 * number. Pages not listed sit on their parent page.
+	 *
+	 * @var array<int,string>
+	 */
+	private array $in_block = array();
+
+	/**
+	 * Pages the first search batch also finds, by fixture number.
+	 *
+	 * @var int[]
+	 */
+	private array $also_found = array();
+
 	public function set_up(): void {
 		parent::set_up();
 		delete_option( ReportStore::OPTION );
@@ -626,6 +641,102 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 
 		$this->assertSame( array( self::id( self::ENGINEERING ) ), array_column( $second['pages'], 'id' ) );
 		$this->assertNull( $second['next_cursor'] );
+		$this->assertSame( array(), preg_grep( '#/v1/blocks/#', $this->requests ) );
+	}
+
+	public function test_lists_a_page_in_a_block_under_the_page_holding_the_block(): void {
+		$this->in_block   = array(
+			self::ONBOARDING  => 'toggle-1',
+			self::POLICIES    => 'column-1',
+			self::CODE_REVIEW => 'gone-1',
+		);
+		$this->also_found = array( self::POLICIES, self::CODE_REVIEW );
+
+		$pages = rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/notion/pages' ) )->get_data()['pages'];
+
+		$this->assertSame(
+			array(
+				self::id( self::HANDBOOK )    => '',
+				self::id( self::ONBOARDING )  => self::id( self::HANDBOOK ),
+				self::id( self::POLICIES )    => self::id( self::HANDBOOK ),
+				self::id( self::CODE_REVIEW ) => '',
+			),
+			array_column( $pages, 'parent_id', 'id' )
+		);
+		// Each block is asked for once, and the one Notion can't find
+		// leaves its page at the top.
+		$this->assertSame(
+			array(
+				'https://api.notion.com/v1/blocks/toggle-1',
+				'https://api.notion.com/v1/blocks/column-1',
+				'https://api.notion.com/v1/blocks/gone-1',
+			),
+			array_values( preg_grep( '#/v1/blocks/#', $this->requests ) )
+		);
+
+		// Listing again only asks for the block it couldn't read, which
+		// sharing it in Notion would make readable.
+		$this->requests = array();
+		rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/notion/pages' ) );
+		$this->assertSame(
+			array( 'https://api.notion.com/v1/blocks/gone-1' ),
+			array_values( preg_grep( '#/v1/blocks/#', $this->requests ) )
+		);
+	}
+
+	public function test_changing_the_token_forgets_the_blocks_the_lists_read(): void {
+		$this->in_block = array( self::ONBOARDING => 'toggle-1' );
+		$request        = new WP_REST_Request( 'GET', '/cortext/v1/notion/pages' );
+		rest_do_request( $request );
+
+		$connect = new WP_REST_Request( 'PUT', '/cortext/v1/notion/connection' );
+		$connect->set_param( 'token', 'another-secret' );
+		$this->assertSame( 200, rest_do_request( $connect )->get_status() );
+		$this->requests = array();
+		rest_do_request( $request );
+
+		$this->assertSame(
+			array(
+				'https://api.notion.com/v1/blocks/toggle-1',
+				'https://api.notion.com/v1/blocks/column-1',
+			),
+			array_values( preg_grep( '#/v1/blocks/#', $this->requests ) )
+		);
+	}
+
+	public function test_disconnecting_forgets_the_blocks_the_lists_read(): void {
+		$this->in_block = array( self::ONBOARDING => 'toggle-1' );
+		$request        = new WP_REST_Request( 'GET', '/cortext/v1/notion/pages' );
+		rest_do_request( $request );
+
+		rest_do_request( new WP_REST_Request( 'DELETE', '/cortext/v1/notion/connection' ) );
+		( new Connection( get_current_user_id() ) )->save( 'secret', 'Workspace' );
+		$this->requests = array();
+		rest_do_request( $request );
+
+		$this->assertSame(
+			array(
+				'https://api.notion.com/v1/blocks/toggle-1',
+				'https://api.notion.com/v1/blocks/column-1',
+			),
+			array_values( preg_grep( '#/v1/blocks/#', $this->requests ) )
+		);
+	}
+
+	public function test_listing_pages_again_after_a_rate_limit_picks_up_where_it_stopped(): void {
+		$this->in_block        = array( self::ONBOARDING => 'toggle-1' );
+		$this->rate_limit_once = array( '/blocks/column-1' );
+		$request               = new WP_REST_Request( 'GET', '/cortext/v1/notion/pages' );
+
+		$this->assertSame( 429, rest_do_request( $request )->get_status() );
+		$this->requests = array();
+		$pages          = rest_do_request( $request )->get_data()['pages'];
+
+		$this->assertSame( self::id( self::HANDBOOK ), array_column( $pages, 'parent_id', 'id' )[ self::id( self::ONBOARDING ) ] );
+		$this->assertSame(
+			array( 'https://api.notion.com/v1/blocks/column-1' ),
+			array_values( preg_grep( '#/v1/blocks/#', $this->requests ) )
+		);
 	}
 
 	public function test_lists_the_pages_an_earlier_import_brought_in(): void {
@@ -692,6 +803,16 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 			return $this->error_response( 404, 'object_not_found' );
 		}
 
+		if ( '/users/me' === $path ) {
+			return $this->json_response(
+				array(
+					'object' => 'user',
+					'type'   => 'bot',
+					'bot'    => array( 'workspace_name' => 'Workspace' ),
+				)
+			);
+		}
+
 		if ( '/search' === $path ) {
 			$body = json_decode( (string) $args['body'], true );
 			return 'search-2' === ( $body['start_cursor'] ?? null )
@@ -704,10 +825,13 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 				)
 				: $this->json_response(
 					array(
-						'results'     => array(
-							$this->page_object( self::HANDBOOK ),
-							$this->page_object( self::ROW_1 ),
-							$this->page_object( self::ONBOARDING ),
+						'results'     => array_merge(
+							array(
+								$this->page_object( self::HANDBOOK ),
+								$this->page_object( self::ROW_1 ),
+								$this->page_object( self::ONBOARDING ),
+							),
+							array_map( array( $this, 'page_object' ), $this->also_found )
 						),
 						'has_more'    => true,
 						'next_cursor' => 'search-2',
@@ -718,6 +842,27 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		if ( preg_match( '#^/pages/(.+)$#', $path, $matches ) ) {
 			$number = $this->number( $matches[1] );
 			return null === $number ? $this->error_response( 404, 'object_not_found' ) : $this->json_response( $this->page_object( $number ) );
+		}
+
+		// A toggle inside a column on the handbook page.
+		$blocks = array(
+			'column-1' => array(
+				'type'    => 'page_id',
+				'page_id' => self::id( self::HANDBOOK ),
+			),
+			'toggle-1' => array(
+				'type'     => 'block_id',
+				'block_id' => 'column-1',
+			),
+		);
+		if ( preg_match( '#^/blocks/([^/]+)$#', $path, $matches ) && isset( $blocks[ $matches[1] ] ) ) {
+			return $this->json_response(
+				array(
+					'object' => 'block',
+					'id'     => $matches[1],
+					'parent' => $blocks[ $matches[1] ],
+				)
+			);
 		}
 
 		if ( preg_match( '#^/blocks/(.+)/children$#', $path, $matches ) ) {
@@ -833,18 +978,27 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 			self::POLICIES_2  => self::ONBOARDING,
 		);
 
+		if ( isset( $this->in_block[ $number ] ) ) {
+			$parent = array(
+				'type'     => 'block_id',
+				'block_id' => $this->in_block[ $number ],
+			);
+		} elseif ( isset( $parents[ $number ] ) ) {
+			$parent = array(
+				'type'    => 'page_id',
+				'page_id' => self::id( $parents[ $number ] ),
+			);
+		} else {
+			$parent = array(
+				'type'      => 'workspace',
+				'workspace' => true,
+			);
+		}
+
 		$page = array(
 			'object'           => 'page',
 			'id'               => self::id( $number ),
-			'parent'           => isset( $parents[ $number ] )
-				? array(
-					'type'    => 'page_id',
-					'page_id' => self::id( $parents[ $number ] ),
-				)
-				: array(
-					'type'      => 'workspace',
-					'workspace' => true,
-				),
+			'parent'           => $parent,
 			'icon'             => null,
 			'cover'            => null,
 			'last_edited_time' => '2026-12-01T10:00:00.000Z',
