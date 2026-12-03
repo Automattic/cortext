@@ -28,7 +28,10 @@ const mockTyped = {
 	attributeKey: 'content',
 	text: '#Bo',
 };
+let mockRecord;
 jest.mock( '@wordpress/data', () => ( {
+	useSelect: ( callback ) =>
+		callback( () => ( { getEntityRecord: () => mockRecord } ) ),
 	useRegistry: () => mockRegistry,
 	useDispatch: () => ( {
 		invalidateResolution: mockInvalidate,
@@ -87,6 +90,7 @@ function renderItems( filterValue ) {
 
 beforeEach( () => {
 	mockRowId = 7;
+	mockRecord = { id: 7, crtxt_trait: [ 4 ] };
 	mockTraits = {
 		collections: [ { id: 4, title: 'Tasks' } ],
 		hasResolved: true,
@@ -148,8 +152,12 @@ describe( 'trait completer', () => {
 		);
 	} );
 
-	it( 'does nothing on a page without traits', async () => {
-		mockRowId = null;
+	it.each( [
+		[ 'outside a document', null, undefined ],
+		[ 'on a page without traits', 7, { id: 7, crtxt_trait: [] } ],
+	] )( 'does nothing %s', async ( _label, rowId, record ) => {
+		mockRowId = rowId;
+		mockRecord = record;
 		const { result, rerender } = renderItems( 'Bo' );
 		const first = result.current[ 0 ];
 

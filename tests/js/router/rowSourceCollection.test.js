@@ -1,7 +1,10 @@
+import { renderHook } from '@testing-library/react';
+
 import {
 	activeRowSourceCollectionId,
 	rowSourceCollectionHint,
 	rowSourceCollectionSearch,
+	useRowSourceCollectionId,
 } from '../../../src/router/rowSourceCollection';
 
 describe( 'row source collection routing', () => {
@@ -44,5 +47,80 @@ describe( 'row source collection routing', () => {
 				collectionRow: 42,
 			} )
 		).toEqual( { filter: 'open' } );
+	} );
+
+	describe( 'useRowSourceCollectionId', () => {
+		function renderSource( initialProps ) {
+			return renderHook(
+				( { documentId, activeIds, requestedId } ) =>
+					useRowSourceCollectionId(
+						documentId,
+						activeIds,
+						requestedId
+					),
+				{ initialProps }
+			);
+		}
+
+		it( 'keeps the collection a row fell back to when a trait is added ahead of it', () => {
+			const { result, rerender } = renderSource( {
+				documentId: 42,
+				activeIds: [ 8 ],
+				requestedId: null,
+			} );
+			expect( result.current ).toBe( 8 );
+
+			rerender( {
+				documentId: 42,
+				activeIds: [ 7, 8 ],
+				requestedId: null,
+			} );
+
+			expect( result.current ).toBe( 8 );
+		} );
+
+		it( 'falls back again once that collection is gone', () => {
+			const { result, rerender } = renderSource( {
+				documentId: 42,
+				activeIds: [ 8, 9 ],
+				requestedId: null,
+			} );
+
+			rerender( {
+				documentId: 42,
+				activeIds: [ 7, 9 ],
+				requestedId: null,
+			} );
+
+			expect( result.current ).toBe( 7 );
+		} );
+
+		it( 'starts over on another row', () => {
+			const { result, rerender } = renderSource( {
+				documentId: 42,
+				activeIds: [ 8 ],
+				requestedId: null,
+			} );
+
+			rerender( {
+				documentId: 43,
+				activeIds: [ 7, 8 ],
+				requestedId: null,
+			} );
+
+			expect( result.current ).toBe( 7 );
+		} );
+
+		it( 'follows the hint over the kept collection', () => {
+			const { result, rerender } = renderSource( {
+				documentId: 42,
+				activeIds: [ 7, 8 ],
+				requestedId: null,
+			} );
+
+			rerender( { documentId: 42, activeIds: [ 7, 8 ], requestedId: 8 } );
+
+			expect( result.current ).toBe( 8 );
+		} );
 	} );
 } );

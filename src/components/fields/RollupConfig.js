@@ -3,7 +3,7 @@ import { Button, Notice, SelectControl } from '@wordpress/components';
 import { useEntityRecord, useEntityRecords } from '@wordpress/core-data';
 import { useEffect, useMemo, useState } from '@wordpress/element';
 
-import { buildFieldListQuery } from '../../hooks/useCollectionFields';
+import { buildFieldListQuery } from '../../collections';
 import { useCollectionFieldsContext } from '../CollectionFieldsContext';
 
 const ROLLUP_AGGREGATORS = [

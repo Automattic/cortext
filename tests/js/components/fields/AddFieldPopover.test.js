@@ -5,8 +5,8 @@ jest.mock( '@wordpress/core-data', () => ( {
 	useEntityRecords: jest.fn(),
 } ) );
 
-jest.mock( '../../../../src/hooks/useCollectionFields', () => ( {
-	__esModule: true,
+jest.mock( '../../../../src/collections', () => ( {
+	...jest.requireActual( '../../../../src/collections' ),
 	buildFieldListQuery: jest.fn( ( ids ) => ( { include: ids } ) ),
 } ) );
 

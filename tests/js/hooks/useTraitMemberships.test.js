@@ -33,6 +33,11 @@ jest.mock( '@wordpress/core-data', () => ( {
 	store: {},
 } ) );
 
+jest.mock( '../../../src/documents/preloadTraitFields', () => ( {
+	__esModule: true,
+	default: jest.fn( () => Promise.resolve() ),
+} ) );
+
 const mockNotify = jest.fn();
 jest.mock( '../../../src/hooks/rowInvalidation', () => ( {
 	__esModule: true,
@@ -47,6 +52,7 @@ jest.mock( '../../../src/hooks/documentLocatorInvalidation', () => ( {
 } ) );
 
 import apiFetch from '@wordpress/api-fetch';
+import preloadTraitFields from '../../../src/documents/preloadTraitFields';
 import useTraitMemberships from '../../../src/hooks/useTraitMemberships';
 
 function membership( id, title, extra = {} ) {
@@ -62,6 +68,7 @@ function renderTraits( props ) {
 beforeEach( () => {
 	apiFetch.mockReset();
 	apiFetch.mockResolvedValue( { collections: [] } );
+	preloadTraitFields.mockClear();
 	mockNotify.mockReset();
 	mockNotifyLocatorChanged.mockReset();
 	mockInvalidate.mockReset();
@@ -303,6 +310,34 @@ describe( 'useTraitMemberships', () => {
 			method: 'PATCH',
 			data: { add: [], remove: [ 3, 4 ] },
 		} );
+	} );
+
+	it( 'loads the picked trait fields with the write and settles after it', async () => {
+		let finishWrite;
+		apiFetch.mockReturnValueOnce(
+			new Promise( ( resolve ) => ( finishWrite = resolve ) )
+		);
+		const { result } = renderTraits( {
+			collections: [ membership( 1, 'Books' ) ],
+		} );
+
+		let settled = false;
+		let adding;
+		act( () => {
+			adding = result.current
+				.addCollection( { id: 3, meta: { cortext_fields: [ 11 ] } } )
+				.then( () => ( settled = true ) );
+		} );
+
+		await act( async () => {} );
+		expect( preloadTraitFields ).toHaveBeenCalledWith( 3, [ 11 ] );
+		expect( settled ).toBe( false );
+
+		await act( async () => {
+			finishWrite( { collections: [], added: [ 3 ], removed: [] } );
+			await adding;
+		} );
+		expect( settled ).toBe( true );
 	} );
 
 	it( 'does not write when the current memberships have not loaded', async () => {

@@ -55,6 +55,11 @@
 	text-align: left;
 }
 
+// The trait being added keeps its spinner at the end of its row.
+.cortext-add-trait__suggestion .components-spinner {
+	margin: 0 0 0 auto;
+}
+
 .cortext-add-trait__load-more.components-button {
 	justify-content: center;
 	width: 100%;

@@ -5,6 +5,7 @@ import { useState } from '@wordpress/element';
 import { store as noticesStore } from '@wordpress/notices';
 
 import AddTraitControl from './AddTraitControl';
+import { collectionFieldIds } from '../collections';
 import { definesTrait, hasTrait, isInTree } from '../documents/capabilities';
 import { notifyTraitAdded } from '../documents/traitNotices';
 import { liveTraits } from '../documents/traits';
@@ -14,8 +15,8 @@ import useDocumentTraits from '../hooks/useDocumentTraits';
 const NO_TRAITS = new Set();
 
 // The picker itself. It only stays mounted while the page has no traits, so a
-// write that worked leaves it saving until the page's record catches up and
-// takes it away, instead of offering a first trait the page already has.
+// write that worked leaves it saving until the page's traits catch up and
+// take it away, instead of offering a first trait the page already has.
 function FirstTraitPicker( { postId, renderToggle } ) {
 	const { invalidateResolution } = useDispatch( coreStore );
 	const { createErrorNotice, createSuccessNotice } =
@@ -29,7 +30,8 @@ function FirstTraitPicker( { postId, renderToggle } ) {
 			response = await addDocumentTrait(
 				postId,
 				collection.id,
-				invalidateResolution
+				invalidateResolution,
+				collectionFieldIds( collection )
 			);
 		} catch ( error ) {
 			setIsSaving( false );
@@ -81,13 +83,18 @@ export default function AddFirstTraitAction( {
 	);
 	const isPage =
 		Boolean( record ) && ! definesTrait( record ) && isInTree( record );
-	// `crtxt_trait` lists retired traits too, so a page that has some asks
-	// which ones still show.
+	// Every page listens for its traits, so this goes away with the write
+	// that gives it its first one. `crtxt_trait` lists retired traits too,
+	// so a page that has some waits to hear which ones still show.
 	const { collections, hasResolved } = useDocumentTraits(
-		isPage && hasTrait( record ) ? postId : null
+		isPage ? postId : null
 	);
 
-	if ( ! isPage || ! hasResolved || liveTraits( collections ).length > 0 ) {
+	if (
+		! isPage ||
+		( hasTrait( record ) && ! hasResolved ) ||
+		liveTraits( collections ).length > 0
+	) {
 		return null;
 	}
 

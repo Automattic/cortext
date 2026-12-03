@@ -29,7 +29,7 @@ import AdditionalCollectionProperties, {
 } from '../../components/AdditionalCollectionProperties';
 import AddTraitControl from '../../components/AddTraitControl';
 import { useDocumentPropertiesContext } from '../../components/DocumentPropertiesContext';
-import { isInTree } from '../../documents/capabilities';
+import { hasTrait, isInTree } from '../../documents/capabilities';
 import { selectCurrentPostReadOnlyState } from '../../documents/readOnlyStore';
 import { visibleTraits, withInheritedFrom } from '../../documents/traits';
 import useDocumentTraits from '../../hooks/useDocumentTraits';
@@ -80,18 +80,22 @@ export default function Edit( { clientId, isSelected } ) {
 		( select ) => selectCurrentPostReadOnlyState( select ) !== null,
 		[]
 	);
-	const isDocumentInTree = useSelect(
+	const record = useSelect(
 		( select ) =>
-			Boolean( rowId ) &&
-			isInTree(
-				select( coreStore ).getEntityRecord(
-					'postType',
-					'crtxt_document',
-					rowId
-				)
-			),
+			rowId
+				? select( coreStore ).getEntityRecord(
+						'postType',
+						'crtxt_document',
+						rowId
+				  )
+				: null,
 		[ rowId ]
 	);
+	const isDocumentInTree = Boolean( rowId ) && isInTree( record );
+	// A page without traits shows nothing while its traits load, and keeps
+	// listening for the first one it gets.
+	const expectsTraits = Boolean( collectionId ) || hasTrait( record );
+	const traitsFirstLoad = membershipsFirstLoad && expectsTraits;
 	// Only the visible memberships render property groups. `memberships` keeps
 	// the rest so a PUT does not drop them.
 	const visibleMemberships = useMemo(
@@ -146,8 +150,7 @@ export default function Edit( { clientId, isSelected } ) {
 			( collection ) => collection.id === collectionId
 		);
 	const showSourceGroup =
-		membershipsFirstLoad ||
-		( membershipsAreActionable && ! sourceInactive );
+		traitsFirstLoad || ( membershipsAreActionable && ! sourceInactive );
 
 	const [ isEditingLayout, setIsEditingLayout ] = useState( false );
 	const [ layoutEditorMinHeight, setLayoutEditorMinHeight ] =
@@ -448,9 +451,10 @@ export default function Edit( { clientId, isSelected } ) {
 	const shownTraits = isDocumentInTree ? visibleMemberships : memberships;
 	const showTraits =
 		Boolean( rowId ) &&
-		( membershipsFirstLoad ||
+		( traitsFirstLoad ||
 			( membershipsAreActionable && shownTraits.length > 0 ) );
-	const canRenderTraitShell = showTraits || ( rowId && membershipsError );
+	const showTraitsError = Boolean( membershipsError ) && expectsTraits;
+	const canRenderTraitShell = showTraits || ( rowId && showTraitsError );
 	const traitWrites = useTraitMemberships( {
 		documentId: rowId,
 		collections: memberships,
@@ -661,7 +665,7 @@ export default function Edit( { clientId, isSelected } ) {
 			{ blockControls }
 			{ inspectorControls }
 			<div { ...blockProps }>
-				{ membershipsError ? (
+				{ showTraitsError ? (
 					<Notice
 						status="error"
 						isDismissible={ false }
