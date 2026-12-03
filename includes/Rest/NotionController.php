@@ -31,7 +31,12 @@
  *   - POST /cortext/v1/notion/import/{job_id}/tick
  *       Pages phase, for a page: fetches one page at a time and creates
  *       the documents and collections nested in it.
+ *       Properties phase, once every collection of the job exists:
+ *       creates the properties that read other collections, like
+ *       relations.
  *       Rows phase: pulls one page of rows from Notion and writes them.
+ *       Relations phase, once every row exists: links rows to the rows
+ *       their Notion relations point to.
  *       Content phase, once every document exists: fetches page content
  *       for a few seconds and writes each document's body as it
  *       completes. Client loops until `has_more: false`.
@@ -505,8 +510,9 @@ final class NotionController {
 					}
 					break;
 				}
-				$sources[]     = array( (string) $data_source_id, (int) $document_id, $existing > 0 );
-				$collections[] = array(
+				$sources[]                                    = array( (string) $data_source_id, (int) $document_id, $existing > 0 );
+				$state['schemas'][ (string) $data_source_id ] = $schema;
+				$collections[]                                = array(
 					'data_source_id' => (string) $data_source_id,
 					'document_id'    => (int) $document_id,
 					'document_slug'  => (string) get_post_field( 'post_name', (int) $document_id ),
@@ -528,6 +534,9 @@ final class NotionController {
 			}
 			if ( ! is_wp_error( $document_id ) ) {
 				$document_id = $sources[0][1];
+				if ( 'rows' === $phase ) {
+					$phase = self::next_after_collections( $state );
+				}
 			}
 		}
 
@@ -588,6 +597,7 @@ final class NotionController {
 				'content_total' => 0,
 				'content_done'  => 0,
 				'skipped'       => $report->to_array(),
+				'notes'         => array(),
 				'status'        => 'running',
 				'message'       => null,
 				'started_at'    => time(),
@@ -677,6 +687,12 @@ final class NotionController {
 		if ( 'pages' === $job['phase'] ) {
 			return $this->tick_pages( $client, $job_id, $job );
 		}
+		if ( 'properties' === $job['phase'] ) {
+			return $this->tick_properties( $job_id, $job );
+		}
+		if ( 'relations' === $job['phase'] ) {
+			return $this->tick_relations( $client, $job_id, $job );
+		}
 		if ( 'content' === $job['phase'] ) {
 			return $this->tick_content( $client, $job_id, $job );
 		}
@@ -733,6 +749,12 @@ final class NotionController {
 			$state['queue']    = array_merge( $state['queue'], $rows['content'] );
 			$state['identity'] = array_merge( $state['identity'], $importer->rows_needing_identity() );
 			$index             = self::collection_index( $job, (int) $collection_id );
+			foreach ( $importer->pending_links() as $link ) {
+				$state['links'][] = $link + array(
+					'owner'  => $index,
+					'cursor' => null,
+				);
+			}
 			if ( null !== $index ) {
 				// Lets the content phase count each row for its collection.
 				foreach ( $rows['content'] as $row_id ) {
@@ -775,11 +797,178 @@ final class NotionController {
 		}
 
 		if ( array() === $job['sources'] ) {
-			// Every row exists now, so links between them can resolve
-			// while their content comes in.
-			$job['phase']  = 'content';
-			$job['status'] = array() === $this->load_content_state( $job_id )['queue'] ? 'done' : 'running';
+			// Every row exists now, so links between them can resolve.
+			$state = $this->load_content_state( $job_id );
+			if ( array() !== $state['links'] ) {
+				$job['phase'] = 'relations';
+			} else {
+				$job['phase']  = 'content';
+				$job['status'] = array() === $state['queue'] ? 'done' : 'running';
+			}
 		}
+		$this->save_job( $job_id, $job );
+
+		return $this->job_response( $job_id, $job );
+	}
+
+	/**
+	 * Properties phase of a tick: once every collection of the job exists,
+	 * creates the properties that read another collection, like relations,
+	 * and puts each collection's properties in Notion's order. What can't
+	 * come in goes to the job's `notes`.
+	 *
+	 * @param string $job_id Job identifier.
+	 * @param array  $job    Job state.
+	 */
+	private function tick_properties( string $job_id, array $job ): WP_REST_Response|WP_Error {
+		$state    = $this->load_content_state( $job_id );
+		$importer = new Importer();
+
+		$sources = array();
+		foreach ( $job['sources'] as list( $data_source_id, $collection_id ) ) {
+			$sources[ (string) $data_source_id ] = array(
+				'collection_id' => (int) $collection_id,
+				'schema'        => (array) ( $state['schemas'][ $data_source_id ] ?? array() ),
+			);
+		}
+
+		$notes = $importer->create_relations( $sources );
+		if ( is_wp_error( $notes ) ) {
+			return $notes;
+		}
+
+		$report = new Report( $job['skipped'] );
+		foreach ( $sources as $data_source_id => $source ) {
+			$index = self::collection_index( $job, $source['collection_id'] );
+			// A collection imported before keeps the order it has in
+			// Cortext, with what Notion gained since at the end.
+			if ( null === $index || ! $job['collections'][ $index ]['updating'] ) {
+				$importer->order_fields( $source['collection_id'], $source['schema'] );
+			}
+			foreach ( $notes[ $data_source_id ] as $note ) {
+				$job['notes'][] = array(
+					'collection_id' => $source['collection_id'],
+					'collection'    => (string) get_post_field( 'post_title', $source['collection_id'] ),
+				) + $note;
+				// Listed with the rest of what the import left out, so the
+				// recent imports keep it once the notes are gone.
+				$report->add( Report::UNSUPPORTED_PROPERTY, $note['type'], $source['collection_id'], 1, $note['property'] );
+				if ( null !== $index ) {
+					$job['collections'][ $index ]['skipped'] = self::add_counts(
+						$job['collections'][ $index ]['skipped'],
+						array( Report::UNSUPPORTED_PROPERTY => array( $note['type'] => 1 ) )
+					);
+				}
+			}
+		}
+		$job['skipped'] = $report->to_array();
+
+		// The schemas aren't needed any more.
+		$state['schemas'] = array();
+		$this->save_content_state( $job_id, $state );
+		$job['phase'] = 'rows';
+		$this->save_job( $job_id, $job );
+
+		return $this->job_response( $job_id, $job );
+	}
+
+	/**
+	 * The phase that follows once every collection of the job exists: the
+	 * properties phase when a schema has properties that read another
+	 * collection, the rows phase otherwise.
+	 *
+	 * @param array $state Content state, with the schemas.
+	 */
+	private static function next_after_collections( array $state ): string {
+		foreach ( $state['schemas'] as $schema ) {
+			$types = array_column( (array) ( $schema['properties'] ?? array() ), 'type' );
+			if ( array_intersect( $types, Importer::PROPERTIES_PHASE_TYPES ) ) {
+				return 'properties';
+			}
+		}
+		return 'rows';
+	}
+
+	/**
+	 * Relations phase of a tick: links each row to the rows its Notion
+	 * relations point to, now that every row of the import exists. A list
+	 * Notion cut short is fetched in full first, which can take several
+	 * requests and several ticks. Writing links shares the time budget with
+	 * the requests.
+	 *
+	 * @param Client $client Notion client.
+	 * @param string $job_id Job identifier.
+	 * @param array  $job    Job state.
+	 */
+	private function tick_relations( Client $client, string $job_id, array $job ): WP_REST_Response|WP_Error {
+		$state    = $this->load_content_state( $job_id );
+		$deadline = $this->tick_deadline();
+		$worked   = false;
+		$importer = new Importer();
+
+		while ( array() !== $state['links'] ) {
+			if ( $worked && microtime( true ) >= $deadline ) {
+				break;
+			}
+			$worked = true;
+			$link   = $state['links'][0];
+
+			if ( null === $link['more'] ) {
+				$changed = $importer->import_relation( (int) $link['row_id'], (int) $link['field_id'], $link['page_ids'] );
+				if ( is_wp_error( $changed ) ) {
+					$this->owner = $link['owner'];
+					$this->add_skipped( $job, (int) $link['row_id'], array( Report::SAVE_FAILED => array( 'relation' => 1 ) ) );
+					$this->owner = null;
+				} elseif ( $changed && empty( $link['counted'] ) && ! in_array( (int) $link['row_id'], $state['relinked'], true ) ) {
+					// A row whose only change in Notion is its links counts
+					// as updated, once.
+					$state['relinked'][] = (int) $link['row_id'];
+					++$job['updated'];
+					if ( null !== $link['owner'] ) {
+						++$job['collections'][ $link['owner'] ]['updated'];
+					}
+				}
+				array_shift( $state['links'] );
+				continue;
+			}
+
+			$response = $client->get_property_items(
+				(string) get_post_meta( (int) $link['row_id'], Importer::META_ROW_PAGE_ID, true ),
+				(string) $link['more'],
+				$link['cursor']
+			);
+			if ( is_wp_error( $response ) ) {
+				if ( ! $this->is_unreachable( $response ) ) {
+					$this->save_content_state( $job_id, $state );
+					$this->save_job( $job_id, $job );
+					return $response;
+				}
+				// Keep the links that came with the row.
+				$state['links'][0]['more'] = null;
+				continue;
+			}
+
+			$page_ids = array();
+			foreach ( (array) ( $response['results'] ?? array() ) as $item ) {
+				if ( isset( $item['relation']['id'] ) ) {
+					$page_ids[] = (string) $item['relation']['id'];
+				}
+			}
+			// The first page starts the list over, since it repeats the
+			// links the row came with.
+			$state['links'][0]['page_ids'] = null === $link['cursor'] ? $page_ids : array_merge( $link['page_ids'], $page_ids );
+			if ( ! empty( $response['has_more'] ) && ! empty( $response['next_cursor'] ) ) {
+				$state['links'][0]['cursor'] = (string) $response['next_cursor'];
+			} else {
+				$state['links'][0]['more'] = null;
+			}
+		}
+
+		if ( array() === $state['links'] ) {
+			$job['phase']  = 'content';
+			$job['status'] = array() === $state['queue'] ? 'done' : 'running';
+		}
+		$this->save_content_state( $job_id, $state );
 		$this->save_job( $job_id, $job );
 
 		return $this->job_response( $job_id, $job );
@@ -812,7 +1001,7 @@ final class NotionController {
 					if ( 'page' === $job['kind'] && $job['updating'] && $job['complete'] ) {
 						$job['trashed'] += $importer->trash_missing_pages( (int) $job['document_id'], $job_id );
 					}
-					$job['phase'] = array() === $job['sources'] ? 'content' : 'rows';
+					$job['phase'] = array() === $job['sources'] ? 'content' : self::next_after_collections( $state );
 					break;
 				}
 
@@ -1063,9 +1252,10 @@ final class NotionController {
 					// collection takes them over.
 					$importer->begin_run( $collection_id, $run_id );
 					$importer->stamp( $collection_id, $run_id );
-					$job['skipped']   = $report->to_array();
-					$collections[]    = $collection_id;
-					$job['sources'][] = array( $data_source_id, $collection_id, $existing > 0 );
+					$job['skipped']                      = $report->to_array();
+					$collections[]                       = $collection_id;
+					$job['sources'][]                    = array( $data_source_id, $collection_id, $existing > 0 );
+					$state['schemas'][ $data_source_id ] = $schema;
 					if ( null !== $database['icon'] || null !== $database['cover'] ) {
 						$state['pages'][] = array( 'identity', $collection_id, $database['icon'], $database['cover'] );
 					}
@@ -1713,6 +1903,7 @@ final class NotionController {
 				'content_total' => (int) $job['content_total'],
 				'content_done'  => (int) $job['content_done'],
 				'skipped'       => (object) self::skipped_counts( $job['skipped'] ),
+				'notes'         => array_values( $job['notes'] ?? array() ),
 				'collections'   => array_map(
 					static fn( array $collection ): array => array(
 						'data_source_id' => (string) $collection['data_source_id'],
@@ -1910,6 +2101,16 @@ final class NotionController {
 	 *   - owners: for rows of picked collections, the collection's position
 	 *            in the job's `collections`, by row id, so what the content
 	 *            phase does counts for that collection too.
+	 *   - schemas: the Notion schema of each data source, by id, until the
+	 *            properties phase is done with them.
+	 *   - links: rows' relation values waiting to be written, as
+	 *            `{ row_id, field_id, page_ids, more, cursor, owner }`, where
+	 *            `more` is the Notion property id while Notion still has
+	 *            links that didn't come with the row, and `owner` the
+	 *            picked collection the row belongs to, and `counted` whether
+	 *            the row already counts as created or updated.
+	 *   - relinked: rows counted as updated because only their links
+	 *            changed.
 	 *   - identity: rows whose icon or cover the content phase still has to
 	 *            bring in, asking Notion for the page again first.
 	 *   - page:  the page being fetched (`row_id` document, `root` page id,
@@ -2028,6 +2229,9 @@ final class NotionController {
 			'identity' => array(),
 			'page'     => null,
 			'owners'   => array(),
+			'schemas'  => array(),
+			'links'    => array(),
+			'relinked' => array(),
 		);
 	}
 

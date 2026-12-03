@@ -5,6 +5,7 @@
 
 import {
 	kindLabels,
+	notesSummary,
 	skippedSummary,
 } from '../../src/components/notionSkippedSummary';
 
@@ -55,6 +56,16 @@ describe( 'skippedSummary', () => {
 			'Not everything came across: 3 properties, 2 links to pages that weren’t imported, 2 documents that couldn’t be saved.'
 		);
 	} );
+
+	it( 'says apart links between documents that could not be saved', () => {
+		expect(
+			skippedSummary( {
+				save_failed: entry( { document: 1, relation: 2 } ),
+			} )
+		).toBe(
+			'Not everything came across: 1 document that couldn’t be saved, 2 documents’ links.'
+		);
+	} );
 } );
 
 describe( 'kindLabels', () => {
@@ -62,5 +73,51 @@ describe( 'kindLabels', () => {
 		expect(
 			kindLabels( { child_page: 2, to_do: 0, breadcrumb: 1 } )
 		).toEqual( [ '2 child pages', '1 other block' ] );
+	} );
+} );
+
+describe( 'notesSummary', () => {
+	const titleOf = ( id ) => ( { 'ds-2': 'Projects' } )[ id ];
+
+	it( 'says which relation was left out and where it links', () => {
+		expect(
+			notesSummary(
+				[
+					{
+						property: 'Project',
+						reason: 'relation_target_not_imported',
+						target: 'ds-2',
+					},
+					{
+						property: 'Sprint',
+						reason: 'relation_target_not_imported',
+						target: 'ds-9',
+					},
+				],
+				titleOf
+			)
+		).toEqual( [
+			'Project wasn’t imported: it links to Projects, which wasn’t part of this import.',
+			'Sprint wasn’t imported: it links to a collection that wasn’t part of this import.',
+		] );
+	} );
+
+	it( 'names the collection when an import brought in several', () => {
+		expect(
+			notesSummary(
+				[
+					{
+						property: 'Project',
+						collection: 'Tasks',
+						reason: 'relation_target_not_imported',
+						target: 'ds-2',
+					},
+				],
+				titleOf,
+				true
+			)
+		).toEqual( [
+			'Project in Tasks wasn’t imported: it links to Projects, which wasn’t part of this import.',
+		] );
 	} );
 } );

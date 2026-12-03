@@ -23,6 +23,15 @@ function label( type, count ) {
 				'cortext'
 			);
 			break;
+		case 'relation':
+			/* translators: %d: number of documents whose links to other documents couldn't be saved */
+			format = _n(
+				'%d document’s links',
+				'%d documents’ links',
+				count,
+				'cortext'
+			);
+			break;
 		case 'child_page':
 			/* translators: %d: number of Notion child pages */
 			format = _n( '%d child page', '%d child pages', count, 'cortext' );
@@ -113,7 +122,12 @@ function countsByLabel( skipped ) {
 		} else if ( reason === 'unsupported_property' ) {
 			add( 'property', entry.count ?? 0 );
 		} else if ( reason === 'save_failed' ) {
-			add( 'save_failed', entry.count ?? 0 );
+			// Links that couldn't be written keep their own label.
+			for ( const [ kind, count ] of Object.entries(
+				entry.kinds ?? {}
+			) ) {
+				add( kind === 'relation' ? 'relation' : 'save_failed', count );
+			}
 		} else if ( reason === 'file_not_copied' ) {
 			// Icons and covers keep their names; files in the content
 			// add up whatever their block type.
@@ -188,5 +202,62 @@ export function skippedSummary( skipped ) {
 		/* translators: %s: comma-separated list such as "3 child pages, 1 table" */
 		__( 'Not everything came across: %s.', 'cortext' ),
 		parts.join( ', ' )
+	);
+}
+
+/**
+ * One line per Notion property an import couldn't bring across, saying why.
+ *
+ * @param {Array<Object>} notes           Notes from the import, each
+ *                                        `{ property, collection?, reason,
+ *                                        target?, detail? }`.
+ * @param {Function}      titleOf         Returns a Notion data source's title,
+ *                                        or undefined when it isn't known.
+ * @param {boolean}       nameCollections Whether to say which collection each
+ *                                        property belongs to, for an import
+ *                                        that brought in several.
+ * @return {string[]} The lines, in the order of the notes.
+ */
+export function notesSummary( notes, titleOf, nameCollections = false ) {
+	return ( notes ?? [] ).map(
+		( { property, collection, reason, target } ) => {
+			const name =
+				nameCollections && collection
+					? sprintf(
+							/* translators: 1: property name, 2: collection name */
+							__( '%1$s in %2$s', 'cortext' ),
+							property,
+							collection
+					  )
+					: property;
+			const targetTitle = target ? titleOf( target ) : undefined;
+			switch ( reason ) {
+				case 'relation_target_not_imported':
+					return targetTitle
+						? sprintf(
+								/* translators: 1: property name, 2: collection name */
+								__(
+									'%1$s wasn’t imported: it links to %2$s, which wasn’t part of this import.',
+									'cortext'
+								),
+								name,
+								targetTitle
+						  )
+						: sprintf(
+								/* translators: %s: property name */
+								__(
+									'%s wasn’t imported: it links to a collection that wasn’t part of this import.',
+									'cortext'
+								),
+								name
+						  );
+				default:
+					return sprintf(
+						/* translators: %s: property name */
+						__( '%s wasn’t imported.', 'cortext' ),
+						name
+					);
+			}
+		}
 	);
 }

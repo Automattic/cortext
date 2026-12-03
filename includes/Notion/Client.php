@@ -62,6 +62,29 @@ final class Client {
 	}
 
 	/**
+	 * One page of a page property's items. Rows list at most 25 relation
+	 * targets; this endpoint pages through the rest.
+	 *
+	 * @param string      $page_id     Page id.
+	 * @param string      $property_id Property id, as Notion sends it.
+	 * @param string|null $cursor      `next_cursor` from the previous page.
+	 * @return array|WP_Error Decoded response array, or WP_Error on failure.
+	 */
+	public function get_property_items( string $page_id, string $property_id, ?string $cursor = null ) {
+		$query = array( 'page_size' => 100 );
+		if ( null !== $cursor ) {
+			$query['start_cursor'] = $cursor;
+		}
+
+		return $this->get(
+			add_query_arg(
+				rawurlencode_deep( $query ),
+				'/pages/' . rawurlencode( $page_id ) . '/properties/' . rawurlencode( rawurldecode( $property_id ) )
+			)
+		);
+	}
+
+	/**
 	 * POST `$path` with the given JSON body.
 	 *
 	 * @param string $path Path under `/v1` (must start with `/`).

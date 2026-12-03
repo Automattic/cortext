@@ -69,6 +69,7 @@ trait InMemoryPostsQuery {
 
 		$wants_parent_filter   = is_numeric( $vars['post_parent'] ?? '' );
 		$wants_not_in          = ! empty( $vars['post__not_in'] ) || ! empty( $vars['post_parent__not_in'] );
+		$wants_in              = ! empty( $vars['post__in'] );
 		$wants_meta_filter     = ! empty( $vars['meta_key'] );
 		$wants_meta_query      = ! empty( $vars['meta_query'] ) && is_array( $vars['meta_query'] );
 		$wants_tax_query       = ! empty( $vars['tax_query'] ) && is_array( $vars['tax_query'] );
@@ -86,6 +87,7 @@ trait InMemoryPostsQuery {
 		if (
 			! $wants_parent_filter &&
 			! $wants_not_in &&
+			! $wants_in &&
 			! $wants_meta_filter &&
 			! $wants_meta_query &&
 			! $wants_tax_query &&
@@ -123,6 +125,14 @@ trait InMemoryPostsQuery {
 				$candidates,
 				static fn( WP_Post $post ): bool => ! in_array( (int) $post->ID, $excluded_ids, true )
 					&& ! in_array( (int) $post->post_parent, $excluded_parents, true )
+			);
+		}
+
+		if ( $wants_in ) {
+			$included_ids = array_map( 'intval', (array) $vars['post__in'] );
+			$candidates   = array_filter(
+				$candidates,
+				static fn( WP_Post $post ): bool => in_array( (int) $post->ID, $included_ids, true )
 			);
 		}
 

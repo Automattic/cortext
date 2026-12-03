@@ -24,11 +24,13 @@ Meanwhile, the server relies on the three endpoints to 1) create, 2) update, the
 
 ### Page content
 
-A job runs in up to three phases, reported as `phase` in every tick response:
+A job runs in up to five phases, reported as `phase` in every tick response:
 
 1. **`pages`**, only when importing a page (see below).
-2. **`rows`**: each tick imports one page of rows, as described above, from each data source in turn. Every new row id goes into a queue.
-3. **`content`**: once the last document exists, ticks fill in the bodies, one document after another. Doing this after everything exists means links between pages and rows can find their target.
+2. **`properties`**, only when a collection has properties that read another one; see [Relations](#relations) below.
+3. **`rows`**: each tick imports one page of rows, as described above, from each data source in turn. Every new row id goes into a queue.
+4. **`relations`**, only when rows link to other rows.
+5. **`content`**: once the last document exists, ticks fill in the bodies, one document after another. Doing this after everything exists means links between pages and rows can find their target.
 
 A row's content is its Notion block tree. The server fetches it with [Retrieve block children](https://developers.notion.com/reference/get-block-children) (100 blocks per request) and fetches again for every block that has children of its own, except child pages and databases, which are separate documents. A long page can take many requests, and the API allows about 3 per second, so a content tick keeps fetching only for a few seconds (`cortext_notion_content_tick_seconds`, 8 by default) and then returns. The queue and the fetches still pending for the current page live in a second option, `cortext_notion_import_{$uuid}_content`, saved after every row and at the end of every tick, including one that fails. A tick that runs out of time, or that Notion rate-limits, therefore picks up exactly where it stopped. `content_done` counts rows whose content is in.
 
@@ -45,7 +47,7 @@ Everything that doesn't come across goes into the job's `skipped` report, a `Cor
 | `unsupported_block` | a block with no Cortext counterpart | the document it was in |
 | `unreadable` | a page or block Notion answered with a 403 or 404 | the document it was in |
 | `link_not_imported` | a mention, link or "link to page" pointing at a page that wasn't imported; it stays a link to Notion | the document it was in |
-| `unsupported_property` | a property type Cortext doesn't have yet, like relations and rollups; the property name is kept as a label | the collection |
+| `unsupported_property` | a property type Cortext doesn't have yet, like rollups, or a relation the import couldn't create (see [Relations](#relations)); the property name is kept as a label | the collection |
 | `save_failed` | a row or a nested page or collection (kind `document`, its title kept as a label), or a document's content (kind `content`), that couldn't be saved | where it belonged: the collection or the page, or the document itself |
 | `file_not_copied` | an icon, cover or file in the content (kind `icon`, `cover` or the block type) that couldn't be copied into the media library; a callout's icon counts as `icon` | the document it belongs to |
 
@@ -79,6 +81,12 @@ A block file that can't be copied (an expired address, a type or size the site d
 Notion gives hosted files no id, only an address whose signature changes with every fetch. Each attachment stores that address without its query string in `cortext_notion_file` (the whole address for a file hosted elsewhere, whose query can tell one image from another), and a file already in the media library under the same key is reused instead of downloaded, so importing again doesn't duplicate media.
 
 Not covered: values of file properties, and files larger than one request can bring.
+
+### Relations
+
+Relations are created in the `properties` phase, once every collection of the job exists: right after `start` for picked collections, and after the `pages` phase for a page, whose databases only exist by then. The phase reads the schemas kept in the content state since the collections were created, and creates the pairs through the same fields endpoint the editor uses, so pairing works as it does in Cortext. A Notion relation becomes a Cortext pair: a two-way relation keeps both of its Notion names, and a one-way relation gets a reverse property on its target, named after the source collection, since Cortext relations always have two sides. A relation to a data source outside the job isn't created: the job's `notes` say which data source it pointed to, for the card, and the report lists it with the properties left out (`unsupported_property`), for the recent imports. `create_collection` doesn't report these types itself (`Importer::PROPERTIES_PHASE_TYPES`), since the phase may still create them. The phase also puts each collection's properties back in Notion's order, since these came last.
+
+Rows store relation values as Notion page ids, and the target row may not exist yet, so `rows` ticks keep each row's links in the content state (`links`) instead of writing them. The `relations` phase then resolves the page ids to rows of the target collection, by the Notion page id on each row, and writes them with `Relations::sync_relation_value`, which fills in the reverse side. Links already as Notion has them aren't written again, and a row whose only change in Notion is its links counts as updated. A row in Trash can't be linked to, so it's left out of the list rather than failing the row's other links. When both sides of a pair came from Notion, only the side created first is written. A row lists at most 25 links per relation; when Notion says there are more, the phase pages through [Retrieve a page property item](https://developers.notion.com/reference/retrieve-a-page-property) first. Writing links shares the time budget with those requests, and a link that can't be written is counted as `relation`. When an import updates a collection, a row imported before writes its links again even when Notion has none left, so links Notion dropped go away, and the collection keeps the order its properties have in Cortext instead of taking Notion's; what the phase adds goes at the end.
 
 ### Importing again
 
@@ -149,7 +157,3 @@ Effectively, a collection's schema. Read the full reference for type-specific ob
 Notion property IDs are short opaque tokens, not friendly names. Real-world examples: `pQqa`, `D{}j`, `=Ha=`, `>PdC`, `title`. The `title`-type property is conventionally `"title"` in every database; the rest are generated by Notion and stable across renames.
 
 Property IDs may contain characters that need URL-encoding (`>`, `=`, `{`, `}`, `[`, `]`, `@`, `;`, …). The extractor normalises every property ID to its **decoded** form so callers can cross-reference `fields[].id` and `entries[].values` keys without per-site encoding logic.
-
-#### Relations
-
-Relations store **entry IDs**, not resolved objects. The importer resolves them by looking up the target entry in the extracted payload, so there is no need for a separate lookup pass.
