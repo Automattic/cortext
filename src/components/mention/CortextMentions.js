@@ -12,12 +12,10 @@ import { retainMentionIconHydrator } from './icon';
 import { handleMentionNavigationEvent } from './navigation';
 import {
 	collectPersonIdsFromHTML,
-	getPerson,
-	loadPeople,
 	retainPersonAvatarStyles,
 	rewritePersonSnapshots,
-	subscribeToPeople,
 } from './people';
+import { getPerson, loadPeople, subscribeToPeople } from './peopleDirectory';
 
 const MENTION_PATTERN = /data-crtxt-mention=(["'])(\d+)\1/g;
 const TARGET_QUERY = {
