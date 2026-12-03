@@ -1,5 +1,14 @@
 import { __ } from '@wordpress/i18n';
-import { Icon, MenuGroup, MenuItem, TextControl } from '@wordpress/components';
+import {
+	Icon,
+	MenuGroup,
+	MenuItem,
+	TextControl,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalToggleGroupControl as ToggleGroupControl,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalToggleGroupControlOptionIcon as ToggleGroupControlOptionIcon,
+} from '@wordpress/components';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { check, trash } from '@wordpress/icons';
 
@@ -10,6 +19,8 @@ import {
 	optionColorVars,
 	resolveDisplayColor,
 } from './optionPalette';
+import StatusGroupIcon from './StatusGroupIcon';
+import { STATUS_ICONS, statusIconFor } from '../../hooks/statusGroups';
 
 const DEFAULT_COLOR = 'default';
 
@@ -113,6 +124,7 @@ export default function OptionMenu( {
 	option,
 	groups = [],
 	onGroupChange,
+	onIconChange,
 	onLabelChange,
 	onColorChange,
 	onDelete,
@@ -186,6 +198,32 @@ export default function OptionMenu( {
 					{ __( 'Delete', 'cortext' ) }
 				</MenuItem>
 			</MenuGroup>
+			{ groups.length > 0 && STATUS_ICONS[ option.group ]?.length > 1 ? (
+				<div className="cortext-option-menu__icons">
+					<ToggleGroupControl
+						label={ __( 'Icon', 'cortext' ) }
+						value={ statusIconFor( option.group, option.icon ) }
+						onChange={ onIconChange }
+						__next40pxDefaultSize
+						__nextHasNoMarginBottom
+					>
+						{ STATUS_ICONS[ option.group ].map( ( entry ) => (
+							<ToggleGroupControlOptionIcon
+								key={ entry.id }
+								value={ entry.id }
+								label={ entry.label }
+								icon={
+									<StatusGroupIcon
+										group={ option.group }
+										icon={ entry.id }
+										size={ 16 }
+									/>
+								}
+							/>
+						) ) }
+					</ToggleGroupControl>
+				</div>
+			) : null }
 			{ groups.length > 0 ? (
 				<RadioList
 					label={ __( 'Group', 'cortext' ) }

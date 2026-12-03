@@ -31,9 +31,23 @@ final class OptionGroups {
 	public const IDS = array( 'todo', 'in_progress', 'done' );
 
 	/**
+	 * The icons each group offers, in display order. The shape tells the
+	 * group (dashed ring, filling ring, filled circle) and the detail tells
+	 * the nuance, so a Status reads at a glance whatever its options are
+	 * called.
+	 */
+	public const ICONS = array(
+		'todo'        => array( 'not_started' ),
+		'in_progress' => array( 'started', 'in_progress', 'in_review', 'paused' ),
+		'done'        => array( 'done', 'cancelled', 'duplicate', 'archived' ),
+	);
+
+	/**
 	 * Puts every option of a Status in a group and orders the list by group,
 	 * keeping the relative order inside each group. Options without a known
-	 * group land in `todo`. For a plain select, any `group` key is dropped.
+	 * group land in `todo`, and an icon that its group doesn't offer is
+	 * dropped so the option shows the group's default. For a plain select,
+	 * any `group` and `icon` keys are dropped.
 	 *
 	 * @param array<int,array<string,string>> $options   Normalized options.
 	 * @param bool                            $is_status Whether the field is a Status.
@@ -43,7 +57,7 @@ final class OptionGroups {
 		if ( ! $is_status ) {
 			return array_map(
 				static function ( array $option ): array {
-					unset( $option['group'] );
+					unset( $option['group'], $option['icon'] );
 					return $option;
 				},
 				$options
@@ -56,7 +70,10 @@ final class OptionGroups {
 			if ( ! isset( $buckets[ $group ] ) ) {
 				$group = self::IDS[0];
 			}
-			$option['group']     = $group;
+			$option['group'] = $group;
+			if ( isset( $option['icon'] ) && ! in_array( $option['icon'], self::ICONS[ $group ], true ) ) {
+				unset( $option['icon'] );
+			}
 			$buckets[ $group ][] = $option;
 		}
 		return array_merge( ...array_values( $buckets ) );

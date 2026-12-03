@@ -821,16 +821,20 @@ final class SeedDummyCollections {
 
 	/**
 	 * Builds a Status field spec: a select whose options sit in the fixed
-	 * workflow groups.
+	 * workflow groups, some with an icon of their group.
 	 *
 	 * @param array<string,array<string,string>> $groups Group id => label => color.
+	 * @param array<string,string>               $icons  Label => icon id.
 	 */
-	private function status_field( array $groups ): array {
+	private function status_field( array $groups, array $icons = array() ): array {
 		$options = array();
 		foreach ( $groups as $group => $group_options ) {
 			foreach ( $this->field_options( $group_options ) as $option ) {
 				$option['group'] = $group;
-				$options[]       = $option;
+				if ( isset( $icons[ $option['label'] ] ) ) {
+					$option['icon'] = $icons[ $option['label'] ];
+				}
+				$options[] = $option;
 			}
 		}
 		return array(
@@ -3620,6 +3624,10 @@ final class SeedDummyCollections {
 								'Blocked' => 'red',
 							),
 							'done'        => array( 'Done' => 'green' ),
+						),
+						array(
+							'Review'  => 'in_review',
+							'Blocked' => 'paused',
 						)
 					),
 					'Type'     => $this->select_field(

@@ -2915,6 +2915,57 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( array( 'todo', 'todo', 'in_progress', 'done' ), array_column( $stored, 'group' ) );
 	}
 
+	public function test_update_options_keeps_only_icons_the_group_offers(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-icons' );
+		$field_id      = (int) $this->create_status_field( $collection_id )->get_data()['id'];
+
+		$this->update_options(
+			$field_id,
+			array(
+				'options' => array(
+					array(
+						'value' => 'review',
+						'label' => 'Review',
+						'group' => 'in_progress',
+						'icon'  => 'in_review',
+					),
+					array(
+						'value' => 'cancelled',
+						'label' => 'Cancelled',
+						'group' => 'done',
+						'icon'  => 'cancelled',
+					),
+					array(
+						'value' => 'idea',
+						'label' => 'Idea',
+						'group' => 'todo',
+						'icon'  => 'cancelled',
+					),
+				),
+			)
+		);
+
+		$this->assertSame(
+			array(
+				'idea'      => null,
+				'review'    => 'in_review',
+				'cancelled' => 'cancelled',
+			),
+			array_column(
+				array_map(
+					static fn( array $option ): array => array(
+						'value' => $option['value'],
+						'icon'  => $option['icon'] ?? null,
+					),
+					json_decode( get_post_meta( $field_id, 'options', true ), true )
+				),
+				'icon',
+				'value'
+			)
+		);
+	}
+
 	public function test_update_options_drops_groups_on_a_plain_select(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-plain' );
@@ -2934,12 +2985,15 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 						'value' => 'a',
 						'label' => 'A',
 						'group' => 'done',
+						'icon'  => 'cancelled',
 					),
 				),
 			)
 		);
 
-		$this->assertArrayNotHasKey( 'group', json_decode( get_post_meta( $field_id, 'options', true ), true )[0] );
+		$stored = json_decode( get_post_meta( $field_id, 'options', true ), true )[0];
+		$this->assertArrayNotHasKey( 'group', $stored );
+		$this->assertArrayNotHasKey( 'icon', $stored );
 	}
 
 	public function test_convert_turns_a_status_into_a_plain_type(): void {

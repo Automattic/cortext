@@ -114,11 +114,14 @@ jest.mock( '@wordpress/components', () => {
 			)
 		);
 	const ToggleGroupControlOption = () => null;
+	const ToggleGroupControlOptionIcon = () => null;
 
 	return {
 		__esModule: true,
 		__experimentalToggleGroupControl: ToggleGroupControl,
 		__experimentalToggleGroupControlOption: ToggleGroupControlOption,
+		__experimentalToggleGroupControlOptionIcon:
+			ToggleGroupControlOptionIcon,
 		Button,
 		Icon,
 		MenuGroup,
@@ -719,6 +722,69 @@ describe( 'EditOptionsPopover', () => {
 				undefined
 			)
 		);
+	} );
+
+	it( 'picks an icon from the option group', async () => {
+		renderStatus();
+
+		fireEvent.click(
+			screen.getAllByRole( 'button', { name: 'Edit option' } )[ 1 ]
+		);
+		fireEvent.click( screen.getByRole( 'radio', { name: 'In review' } ) );
+
+		await waitFor( () =>
+			expect( mockUpdateRun ).toHaveBeenCalledWith(
+				7,
+				[
+					STATUS_OPTIONS[ 0 ],
+					{ ...STATUS_OPTIONS[ 1 ], icon: 'in_review' },
+				],
+				undefined
+			)
+		);
+	} );
+
+	it( 'resets the icon when an option changes group', async () => {
+		renderStatus( {
+			initialOptions: [
+				STATUS_OPTIONS[ 0 ],
+				{ ...STATUS_OPTIONS[ 1 ], icon: 'paused' },
+			],
+		} );
+
+		fireEvent.click(
+			screen.getAllByRole( 'button', { name: 'Edit option' } )[ 1 ]
+		);
+		fireEvent.click(
+			screen.getByRole( 'menuitemradio', { name: 'Done' } )
+		);
+
+		await waitFor( () =>
+			expect( mockUpdateRun ).toHaveBeenCalledWith(
+				7,
+				[
+					STATUS_OPTIONS[ 0 ],
+					{ value: 'wip', label: 'Working', group: 'done' },
+				],
+				undefined
+			)
+		);
+	} );
+
+	it( 'shows the option icon on its chip, or its group default', () => {
+		const { container } = renderStatus( {
+			initialOptions: [
+				STATUS_OPTIONS[ 0 ],
+				{ ...STATUS_OPTIONS[ 1 ], icon: 'paused' },
+				{ value: 'x', label: 'X', group: 'done', icon: 'paused' },
+			],
+		} );
+
+		expect(
+			[
+				...container.querySelectorAll( '[data-cortext-status-icon]' ),
+			].map( ( node ) => node.dataset.cortextStatusIcon )
+		).toEqual( [ 'not_started', 'paused', 'done' ] );
 	} );
 
 	it( 'offers no way to add or edit groups', () => {

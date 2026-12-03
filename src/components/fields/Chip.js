@@ -66,9 +66,11 @@ function RemoveButton( { onRemove, foreground } ) {
 // is rendered inside the pill so dismiss controls live with the chip
 // background instead of as an external sibling, so chip labels and controls
 // stay together in the multiselect picker. A Status option passes its
-// `group`, which adds the group glyph before the label.
-export default function Chip( { label, color, group, onRemove } ) {
-	const icon = group ? <StatusGroupIcon group={ group } /> : null;
+// `group` and `statusIcon`, which add its glyph before the label.
+export default function Chip( { label, color, group, statusIcon, onRemove } ) {
+	const icon = group ? (
+		<StatusGroupIcon group={ group } icon={ statusIcon } />
+	) : null;
 	const effective = resolveDisplayColor( color, label );
 
 	if ( effective === 'default' ) {
