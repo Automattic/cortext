@@ -69,16 +69,17 @@ test.describe( 'Notion page import', () => {
 			window.localStorage.setItem( 'cortext.notionKey', 'old-token' )
 		);
 		await page.reload();
-		await expect(
-			page.getByLabel( 'Notion connection token' )
-		).toBeVisible();
+		await page
+			.getByRole( 'button', { name: 'Connect', exact: true } )
+			.click();
+		await expect( page.getByLabel( 'Integration secret' ) ).toBeVisible();
 		expect(
 			await page.evaluate( () =>
 				window.localStorage.getItem( 'cortext.notionKey' )
 			)
 		).toBeNull();
 
-		await page.getByLabel( 'Notion connection token' ).fill( FAKE_TOKEN );
+		await page.getByLabel( 'Integration secret' ).fill( FAKE_TOKEN );
 		await page.getByRole( 'button', { name: 'Connect to Notion' } ).click();
 		await expect(
 			page.getByText( 'Connected to E2E workspace' )

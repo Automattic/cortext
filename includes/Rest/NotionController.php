@@ -275,7 +275,7 @@ final class NotionController {
 		if ( '' === $token ) {
 			return new WP_Error(
 				'cortext_notion_missing_token',
-				__( 'Paste a Notion connection token first.', 'cortext' ),
+				__( 'Paste a Notion integration secret first.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
