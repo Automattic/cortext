@@ -180,6 +180,89 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 		);
 	}
 
+	public function test_created_and_last_edited_times_show_as_the_built_ins_a_view_lists(): void {
+		$result = ViewTranslator::translate(
+			array(
+				'type'          => 'table',
+				'configuration' => array(
+					'type'       => 'table',
+					'properties' => array(
+						array( 'property_id' => 'title' ),
+						array(
+							'property_id' => 'ct',
+							'width'       => 120,
+						),
+						array( 'property_id' => 'hr' ),
+						array( 'property_id' => 'et' ),
+					),
+				),
+			),
+			self::schema_with_times(),
+			self::FIELDS,
+			self::FIELD_IDS
+		);
+
+		$this->assertSame( array( 'title', 'created_at', 'field-14', 'modified_at' ), $result['view']['fields'] );
+		$this->assertSame( array( 'created_at' => array( 'width' => 120 ) ), $result['view']['styles'] );
+	}
+
+	public function test_a_view_that_lists_no_properties_shows_the_built_ins_where_notion_has_them(): void {
+		$result = ViewTranslator::translate( array( 'type' => 'table' ), self::schema_with_times(), self::FIELDS, self::FIELD_IDS );
+
+		$this->assertSame(
+			array( 'title', 'field-11', 'field-12', 'field-13', 'created_at', 'field-14', 'field-15', 'field-16', 'field-17', 'field-18', 'field-19', 'modified_at' ),
+			$result['view']['fields']
+		);
+	}
+
+	/**
+	 * Sorts by a created or edited time, by timestamp or by property.
+	 *
+	 * @dataProvider sorts_by_times
+	 *
+	 * @param array $sort     Notion sort.
+	 * @param array $expected Data view sort.
+	 */
+	public function test_a_sort_by_a_created_or_edited_time_sorts_by_the_built_in( array $sort, array $expected ): void {
+		$result = ViewTranslator::translate(
+			array(
+				'type'  => 'table',
+				'sorts' => array( $sort ),
+			),
+			self::schema_with_times(),
+			self::FIELDS,
+			self::FIELD_IDS
+		);
+
+		$this->assertSame( $expected, $result['view']['sort'] );
+		$this->assertSame( array(), $result['notes'] );
+	}
+
+	public static function sorts_by_times(): array {
+		return array(
+			'last edited, by timestamp' => array(
+				array(
+					'timestamp' => 'last_edited_time',
+					'direction' => 'descending',
+				),
+				array(
+					'field'     => 'modified_at',
+					'direction' => 'desc',
+				),
+			),
+			'created, by property'      => array(
+				array(
+					'property'  => 'ct',
+					'direction' => 'ascending',
+				),
+				array(
+					'field'     => 'created_at',
+					'direction' => 'asc',
+				),
+			),
+		);
+	}
+
 	public function test_a_board_is_a_table_grouped_by_its_property(): void {
 		$result = $this->translate(
 			array(
@@ -511,15 +594,16 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 			)
 		);
 
+		// Created time sorts by the built-in Created.
 		$this->assertSame(
 			array(
-				'field'     => 'field-14',
-				'direction' => 'desc',
+				'field'     => 'created_at',
+				'direction' => 'asc',
 			),
 			$result['view']['sort']
 		);
 		$this->assertSame( 'view_sort', $result['notes'][0]['reason'] );
-		$this->assertSame( 'Created time, Tags, Name', $result['notes'][0]['detail'] );
+		$this->assertSame( 'Tags, Hours, Name', $result['notes'][0]['detail'] );
 	}
 
 	/**
@@ -769,6 +853,27 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 				),
 			),
 		);
+	}
+
+	/**
+	 * `SCHEMA` with a Created time after Done and a Last edited time last.
+	 */
+	private static function schema_with_times(): array {
+		$properties = array();
+		foreach ( self::SCHEMA['properties'] as $name => $prop ) {
+			$properties[ $name ] = $prop;
+			if ( 'Done' === $name ) {
+				$properties['Created'] = array(
+					'id'   => 'ct',
+					'type' => 'created_time',
+				);
+			}
+		}
+		$properties['Edited'] = array(
+			'id'   => 'et',
+			'type' => 'last_edited_time',
+		);
+		return array( 'properties' => $properties );
 	}
 
 	private function translate( array $view ): array {

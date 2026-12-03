@@ -49,6 +49,16 @@ final class Compiler {
 	);
 
 	/**
+	 * Whether formulas read `$name` as a built-in property, which a property
+	 * of that name can't be read past.
+	 *
+	 * @param string $name Property name.
+	 */
+	public static function is_system_prop( string $name ): bool {
+		return isset( self::SYSTEM_PROPS[ $name ] );
+	}
+
+	/**
 	 * Stores the compiled formula metadata on a field post.
 	 *
 	 * @param int    $field_id   Formula field post ID.

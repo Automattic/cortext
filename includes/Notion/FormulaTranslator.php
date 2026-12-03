@@ -22,17 +22,16 @@ namespace Cortext\Notion;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Formula\Compiler;
+
 final class FormulaTranslator {
 
 	/**
-	 * Notion property types whose values an import doesn't keep.
+	 * Notion property types a Cortext formula can't read as Notion's do:
+	 * the dates live on the built-in Created and Last edited, which have
+	 * other names, and the people come in as text.
 	 */
 	private const UNKEPT_TYPES = array( 'created_time', 'last_edited_time', 'created_by', 'last_edited_by' );
-
-	/**
-	 * Names Cortext formulas read as built-in properties.
-	 */
-	private const BUILT_IN_NAMES = array( 'Title', 'Created', 'Last edited', 'Created by', 'Last edited by' );
 
 	/**
 	 * `dateBetween` units Notion has and Cortext doesn't.
@@ -64,7 +63,7 @@ final class FormulaTranslator {
 			$type = is_array( $prop ) ? (string) ( $prop['type'] ?? '' ) : '';
 			if ( 'title' === $type ) {
 				$this->title = (string) $name;
-			} elseif ( in_array( $type, self::UNKEPT_TYPES, true ) || in_array( (string) $name, self::BUILT_IN_NAMES, true ) ) {
+			} elseif ( in_array( $type, self::UNKEPT_TYPES, true ) || Compiler::is_system_prop( (string) $name ) ) {
 				$this->unreadable[] = (string) $name;
 			}
 		}

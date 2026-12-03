@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Documents;
+use Cortext\Editor\RevisionThrottle;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\Import\Report;
@@ -179,6 +180,13 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	private array $edited = array();
 
 	/**
+	 * `created_time` per row page id.
+	 *
+	 * @var array<string,string>
+	 */
+	private array $created = array();
+
+	/**
 	 * Emoji icon every row has, when set.
 	 *
 	 * @var string|null
@@ -246,6 +254,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->titles      = array();
 		$this->deleted     = array();
 		$this->edited      = array();
+		$this->created     = array();
 		$this->bodies      = array();
 		$this->emoji       = null;
 		$this->views       = array();
@@ -522,6 +531,62 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		// the exact markup.
 		$this->assertStringContainsString( '<p>Inside</p>', reset( $revisions )->post_content );
 		$this->assertStringContainsString( '<p>Bye</p>', reset( $revisions )->post_content );
+	}
+
+	public function test_revisions_made_while_importing_are_dated_now(): void {
+		$this->install_final_post_storage();
+		$throttle = new RevisionThrottle();
+		$throttle->register();
+		add_action( 'post_updated', 'wp_save_post_revision', 10, 1 );
+		$this->import_with_media();
+		remove_action( 'post_updated', 'wp_save_post_revision', 10 );
+		remove_filter( 'wp_save_post_revision_post_has_changed', array( $throttle, 'throttle_revision' ), 10 );
+		remove_filter( 'wp_revisions_to_keep', array( $throttle, 'cap_revisions' ), 10 );
+
+		// The icon and then the body change the row in one import.
+		$revisions = wp_get_post_revisions( $this->row_id( self::row_page_id( 1, 1 ) ) );
+		$this->assertCount( 1, $revisions, 'Saves close together make one revision.' );
+		$this->assertGreaterThan( time() - MINUTE_IN_SECONDS, strtotime( reset( $revisions )->post_modified_gmt . ' UTC' ) );
+	}
+
+	public function test_the_body_a_later_import_replaces_keeps_its_date_in_the_revision(): void {
+		$this->install_final_post_storage();
+		add_action( 'post_updated', 'wp_save_post_revision', 10, 1 );
+		$this->query_pages = 1;
+		$this->import_all();
+		$page   = self::row_page_id( 1, 2 );
+		$row_id = $this->row_id( $page );
+		$before = wp_list_pluck( wp_get_post_revisions( $row_id ), 'ID' );
+
+		$this->edited[ $page ] = '2026-12-02T12:00:00.000Z';
+		$this->bodies[ $page ] = array(
+			array(
+				'id'           => 'p-new',
+				'type'         => 'paragraph',
+				'has_children' => false,
+				'paragraph'    => array( 'rich_text' => array( array( 'plain_text' => 'New in Notion' ) ) ),
+			),
+		);
+		$this->import_all();
+		remove_action( 'post_updated', 'wp_save_post_revision', 10 );
+
+		// Dated when that body was written, so the throttle doesn't take the
+		// new body's revision for one made a moment ago.
+		$kept = array_filter(
+			wp_get_post_revisions( $row_id ),
+			static fn( \WP_Post $revision ): bool => ! in_array( $revision->ID, $before, true ) && ! str_contains( $revision->post_content, 'New in Notion' )
+		);
+		$this->assertCount( 1, $kept );
+		$this->assertSame( '2026-12-01 10:00:00', reset( $kept )->post_modified_gmt );
+	}
+
+	public function test_a_row_without_a_notion_creation_time_is_created_now(): void {
+		$this->install_final_post_storage();
+		$this->query_pages = 1;
+		$this->created[ self::row_page_id( 1, 1 ) ] = '';
+		$this->import_all();
+
+		$this->assertGreaterThan( time() - MINUTE_IN_SECONDS, strtotime( get_post_field( 'post_date_gmt', $this->row_id( self::row_page_id( 1, 1 ) ) ) . ' UTC' ) );
 	}
 
 	public function test_a_tick_waits_while_another_tick_of_the_job_runs(): void {
@@ -1289,6 +1354,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	}
 
 	public function test_rows_deleted_in_notion_go_to_trash_and_rows_trashed_in_cortext_stay_there(): void {
+		$this->install_final_post_storage();
 		$this->import_all();
 		$trashed_here = $this->row_id( self::row_page_id( 1, 1 ) );
 		wp_trash_post( $trashed_here );
@@ -1300,6 +1366,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( 1, $second['trashed'] );
 		$this->assertSame( 0, $second['created'] );
 		$this->assertSame( 'trash', get_post_status( $this->row_id( self::row_page_id( 2, 2 ) ) ) );
+		$this->assertNotSame( '2026-12-01 10:00:00', get_post_field( 'post_modified_gmt', $this->row_id( self::row_page_id( 2, 2 ) ) ), 'It goes to the top of Trash.' );
 		$this->assertSame( 'trash', get_post_status( $trashed_here ) );
 		$this->assertSame( 'Row 1.1', get_post_field( 'post_title', $trashed_here ) );
 		$this->assertCount( 4, $this->imported_row_ids() );
@@ -1677,6 +1744,178 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		}
 		$this->assertSame( 0, (int) get_post_thumbnail_id( $with_image ) );
 		$this->assertFalse( has_block( 'cortext/document-cover', wp_unslash( (string) get_post_field( 'post_content', $with_image ) ) ) );
+	}
+
+	public function test_a_row_whose_only_change_is_its_icon_is_last_edited_when_notion_says(): void {
+		$this->install_final_post_storage();
+		$this->query_pages = 1;
+		$this->emoji       = '🚀';
+		$this->import_all();
+		$page = self::row_page_id( 1, 1 );
+
+		$this->emoji           = null;
+		$this->edited[ $page ] = '2026-12-01T11:00:00.000Z';
+		$this->import_all();
+
+		$row_id = $this->row_id( $page );
+		$this->assertFalse( metadata_exists( 'post', $row_id, DocumentIdentity::META_KEY ) );
+		$this->assertSame( '2026-12-01 11:00:00', get_post_field( 'post_modified_gmt', $row_id ) );
+	}
+
+	public function test_rows_keep_when_and_by_whom_they_were_created_and_edited_in_notion(): void {
+		$this->install_database_slashing();
+		update_option( 'timezone_string', 'Europe/Madrid' );
+		$row          = self::row_page_id( 1, 1 );
+		$person       = static fn( string $id, string $type, string $name ): array => array(
+			'id'   => $id,
+			'type' => $type,
+			$type  => array(
+				'object' => 'user',
+				'id'     => 'user-' . $name,
+				'name'   => $name,
+			),
+		);
+		$this->schema = array(
+			'Created'    => array(
+				'id'           => 'ct',
+				'type'         => 'created_time',
+				'created_time' => array(),
+			),
+			'Notes'      => array(
+				'id'        => 'nt',
+				'type'      => 'rich_text',
+				'rich_text' => array(),
+			),
+			'Edited'     => array(
+				'id'               => 'et',
+				'type'             => 'last_edited_time',
+				'last_edited_time' => array(),
+			),
+			// Notion's own name, which a built-in has too.
+			'Created by' => array(
+				'id'         => 'cb',
+				'type'       => 'created_by',
+				'created_by' => array(),
+			),
+			'Editor'     => array(
+				'id'             => 'eb',
+				'type'           => 'last_edited_by',
+				'last_edited_by' => array(),
+			),
+		);
+		$this->values[ $row ] = array(
+			'Created by' => $person( 'cb', 'created_by', 'Ana' ),
+			'Editor'     => $person( 'eb', 'last_edited_by', 'Luis' ),
+		);
+		// A view nobody configured, which shows every property.
+		$this->views = array(
+			array(
+				'id'             => 'v-all',
+				'name'           => 'All',
+				'type'           => 'table',
+				'data_source_id' => self::DATA_SOURCE_ID,
+			),
+		);
+
+		$job = $this->import_all();
+
+		$collection_id = (int) $job['document_id'];
+		$row_id        = $this->row_id( $row );
+		$this->assertSame( '2026-11-01 08:15:00', get_post_field( 'post_date_gmt', $row_id ) );
+		$this->assertSame( '2026-11-01 09:15:00', get_post_field( 'post_date', $row_id ), 'Shown on the site\'s clock.' );
+		$this->assertSame( '2026-12-01 10:00:00', get_post_field( 'post_modified_gmt', $row_id ) );
+		$this->assertSame( '2026-12-01 11:00:00', get_post_field( 'post_modified', $row_id ) );
+
+		$notes  = $this->field_for( $collection_id, 'nt' );
+		$author = $this->field_for( $collection_id, 'cb' );
+		$editor = $this->field_for( $collection_id, 'eb' );
+		$this->assertSame( array( $notes, $author, $editor ), Document::collection_field_ids( $collection_id ), 'Created and Last edited make no property.' );
+		$this->assertSame( 'Ana', get_post_meta( $row_id, "field-{$author}", true ) );
+		$this->assertSame( 'Created by (Notion)', get_post_field( 'post_title', $author ), 'A name a built-in has gets a suffix.' );
+		$this->assertSame( 'Editor', get_post_field( 'post_title', $editor ) );
+		$this->assertSame( 'Luis', get_post_meta( $row_id, "field-{$editor}", true ) );
+		$this->assertArrayNotHasKey( 'created_time', $this->job_report( $job['job_id'] )[ Report::UNSUPPORTED_PROPERTY ]['kinds'] ?? array() );
+		$this->assertArrayNotHasKey( 'last_edited_time', $this->job_report( $job['job_id'] )[ Report::UNSUPPORTED_PROPERTY ]['kinds'] ?? array() );
+
+		$this->assertSame(
+			array( 'title', 'created_at', "field-{$notes}", 'modified_at', "field-{$author}", "field-{$editor}" ),
+			$this->view( $collection_id )['fields'],
+			'Created and Last edited show where Notion had them.'
+		);
+
+		// Editing it in Cortext afterwards makes it last edited now.
+		wp_update_post(
+			array(
+				'ID'         => $row_id,
+				'post_title' => 'Edited here',
+			)
+		);
+		$this->assertNotSame( '2026-12-01 10:00:00', get_post_field( 'post_modified_gmt', $row_id ) );
+	}
+
+	public function test_importing_again_keeps_the_creation_date_and_follows_the_edit_time(): void {
+		$this->install_database_slashing();
+		$row = self::row_page_id( 1, 1 );
+		$this->import_all();
+		$row_id = $this->row_id( $row );
+
+		$this->created[ $row ] = '2026-11-20T00:00:00.000Z';
+		$this->edited[ $row ]  = '2026-12-02T12:00:00.000Z';
+		$this->titles[ $row ]  = 'Renamed in Notion';
+		$this->import_all();
+
+		$this->assertSame( 'Renamed in Notion', get_post_field( 'post_title', $row_id ) );
+		$this->assertSame( '2026-11-01 08:15:00', get_post_field( 'post_date_gmt', $row_id ) );
+		$this->assertSame( '2026-12-02 12:00:00', get_post_field( 'post_modified_gmt', $row_id ) );
+		$this->assertSame( '2026-12-01 10:00:00', get_post_field( 'post_modified_gmt', $this->row_id( self::row_page_id( 1, 2 ) ) ), 'A row that did not change keeps its time.' );
+	}
+
+	public function test_a_formula_named_like_a_built_in_gets_a_suffix(): void {
+		$this->install_database_slashing();
+		$this->with_formulas = true;
+		$this->schema        = array( 'Created' => self::formula_property( 'cr', 'prop("Hours") * 3' ) );
+		$job                 = $this->import_all();
+
+		$this->assertSame( 'Created (Notion)', get_post_field( 'post_title', $this->field_for( (int) $job['document_id'], 'cr' ) ) );
+	}
+
+	public function test_a_notion_view_shows_created_where_it_lists_it_and_sorts_by_it(): void {
+		$this->install_database_slashing();
+		$this->with_formulas = true;
+		$this->views         = array(
+			array(
+				'id'             => 'v-main',
+				'name'           => 'Main',
+				'type'           => 'table',
+				'data_source_id' => self::DATA_SOURCE_ID,
+				'sorts'          => array(
+					array(
+						'timestamp' => 'created_time',
+						'direction' => 'descending',
+					),
+				),
+				'configuration'  => array(
+					'type'       => 'table',
+					'properties' => array(
+						array( 'property_id' => 'title' ),
+						array( 'property_id' => 'md' ),
+						array( 'property_id' => 'hr' ),
+					),
+				),
+			),
+		);
+		$job                 = $this->import_all();
+
+		$collection_id = (int) $job['document_id'];
+		$view          = $this->view( $collection_id );
+		$this->assertSame( array( 'title', 'created_at', 'field-' . $this->field_for( $collection_id, 'hr' ) ), $view['fields'], 'Made, a Created time, shows as Created.' );
+		$this->assertSame(
+			array(
+				'field'     => 'created_at',
+				'direction' => 'desc',
+			),
+			$view['sort']
+		);
 	}
 
 	public function test_date_values_keep_their_end(): void {
@@ -3344,6 +3583,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				}
 				$results[] = array(
 					'id'               => $page_id,
+					'created_time'     => $this->created[ $page_id ] ?? '2026-11-01T08:15:00.000Z',
 					'last_edited_time' => $this->edited[ $page_id ] ?? '2026-12-01T10:00:00.000Z',
 					'icon'             => $this->row_icon( $i ),
 					'cover'            => $this->with_media && 1 === $i ? self::hosted_file( 'cover.png', 'stale' ) : null,
@@ -4180,6 +4420,20 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			}
 		}
 		$this->fail( "No field for {$property_id}." );
+	}
+
+	/**
+	 * The collection's own view.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 */
+	private function view( int $collection_id ): array {
+		foreach ( parse_blocks( (string) get_post_field( 'post_content', $collection_id ) ) as $block ) {
+			if ( 'cortext/data-view' === $block['blockName'] ) {
+				return (array) ( $block['attrs']['view'] ?? array() );
+			}
+		}
+		$this->fail( 'The collection has no view.' );
 	}
 
 	private function tick_response( string $job_id ): \WP_REST_Response {

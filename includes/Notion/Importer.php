@@ -42,10 +42,12 @@
  * Field mapping is intentionally conservative: properties with no match
  * are skipped and recorded in the import's `Report`, like rows that fail to
  * save, people come across as their names, unique IDs as ID properties that
- * keep Notion's numbers, and files as copies in the media library.
- * Breadcrumbs on the collection (data-source id) and on each field (Notion
- * property id + original Notion type) let a future pass enrich the schema
- * without a re-import.
+ * keep Notion's numbers, and files as copies in the media library. The
+ * times a page was created and last edited in Notion become the document's
+ * own dates, which Created and Last edited show. Breadcrumbs on the
+ * collection (data-source id) and on each field (Notion property id +
+ * original Notion type) let a future pass enrich the schema without a
+ * re-import.
  *
  * @package Cortext
  */
@@ -61,11 +63,13 @@ use Cortext\Documents;
 use Cortext\Editor\DocumentCoverBlock;
 use Cortext\Editor\DocumentIconBlock;
 use Cortext\Editor\DocumentPropertiesBlock;
+use Cortext\FieldValues\DateTimeValue;
 use Cortext\FieldValues\FieldValueStore;
 use Cortext\Fields\DateValue;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\PlaceValue;
+use Cortext\Formula\Compiler;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Import\Report;
 use Cortext\PostType\Document;
@@ -418,7 +422,8 @@ final class Importer {
 	/**
 	 * Records a Notion property that has no Cortext field type. The title
 	 * isn't one: it becomes the document's title. Neither are the types
-	 * created once every collection exists, which may still come in.
+	 * created once every collection exists, which may still come in, nor
+	 * the ones a built-in property shows.
 	 *
 	 * @param Report $report        The import's report.
 	 * @param int    $collection_id Collection the property belongs to.
@@ -428,7 +433,7 @@ final class Importer {
 	private function report_unsupported_property( Report $report, int $collection_id, string $name, array $prop ): void {
 		$type = (string) ( $prop['type'] ?? '' );
 		// Properties created later report for themselves.
-		if ( 'title' === $type || in_array( $type, self::PROPERTIES_PHASE_TYPES, true ) ) {
+		if ( 'title' === $type || in_array( $type, self::PROPERTIES_PHASE_TYPES, true ) || isset( ViewTranslator::BUILT_IN_COLUMNS[ $type ] ) ) {
 			return;
 		}
 		$report->add( Report::UNSUPPORTED_PROPERTY, $type, $collection_id, 1, $name );
@@ -599,11 +604,11 @@ final class Importer {
 			$collection_id,
 			$prop,
 			array(
-				'title'                 => $name,
+				'title'                 => self::property_title( $name ),
 				'type'                  => 'relation',
 				'related_collection_id' => $target_collection_id,
 				'relation_multiple'     => ! self::relation_is_single( $prop ),
-				'reverse_title'         => null === $reverse ? '' : $reverse['name'],
+				'reverse_title'         => null === $reverse ? '' : self::property_title( $reverse['name'] ),
 				'reverse_multiple'      => null === $reverse || ! self::relation_is_single( $reverse['prop'] ),
 			)
 		);
@@ -693,7 +698,7 @@ final class Importer {
 						$collection_id,
 						$formula['prop'],
 						array(
-							'title'      => (string) $name,
+							'title'      => self::property_title( (string) $name ),
 							'type'       => 'formula',
 							'expression' => $formula['expression'],
 						)
@@ -850,7 +855,7 @@ final class Importer {
 		}
 
 		$params = array(
-			'title'                    => $name,
+			'title'                    => self::property_title( $name ),
 			'type'                     => 'rollup',
 			'rollup_relation_field_id' => $relation['id'],
 			'rollup_aggregator'        => $aggregator,
@@ -1139,19 +1144,25 @@ final class Importer {
 	 * Creates the document a standalone Notion page becomes, in the page
 	 * tree under `$parent_id`. Its icon, cover and content come later.
 	 *
-	 * @param string $title     Page title.
-	 * @param string $notion_id Notion page id.
-	 * @param int    $parent_id Parent document, 0 for the top of the tree.
+	 * @param string $title        Page title.
+	 * @param string $notion_id    Notion page id.
+	 * @param int    $parent_id    Parent document, 0 for the top of the tree.
+	 * @param string $created_time Notion's `created_time`.
+	 * @param string $edited_time  Notion's `last_edited_time`.
 	 * @return int|WP_Error Document ID or error.
 	 */
-	public function create_page( string $title, string $notion_id, int $parent_id = 0 ) {
+	public function create_page( string $title, string $notion_id, int $parent_id, string $created_time, string $edited_time ) {
 		return ( new Documents() )->save(
 			array(
 				// Saving unslashes the title.
-				'title'  => wp_slash( trim( $title ) ),
-				'status' => 'private',
-				'parent' => $parent_id,
-				'meta'   => array( self::META_ROW_PAGE_ID => $notion_id ),
+				'title'    => wp_slash( trim( $title ) ),
+				'status'   => 'private',
+				'parent'   => $parent_id,
+				'date_gmt' => self::gmt( $created_time ),
+				'meta'     => array(
+					self::META_ROW_PAGE_ID     => $notion_id,
+					self::META_ROW_EDITED_TIME => $edited_time,
+				),
 			)
 		);
 	}
@@ -1194,9 +1205,12 @@ final class Importer {
 	 * @param int    $document_id Page document ID.
 	 * @param string $title       Title in Notion.
 	 * @param int    $parent_id   Parent document.
+	 * @param string $edited_time Notion's `last_edited_time`.
 	 * @return bool Whether anything changed.
 	 */
-	public function update_page( int $document_id, string $title, int $parent_id ): bool {
+	public function update_page( int $document_id, string $title, int $parent_id, string $edited_time ): bool {
+		// Stored first, so the saves below make it the page's Last edited.
+		update_post_meta( $document_id, self::META_ROW_EDITED_TIME, $edited_time );
 		$title = trim( $title );
 		if ( get_post_field( 'post_title', $document_id ) === $title ) {
 			return $this->move_under( $document_id, $parent_id );
@@ -1230,6 +1244,66 @@ final class Importer {
 				'parent' => $parent_id,
 			)
 		) instanceof WP_Error );
+	}
+
+	/**
+	 * Gives the rows and pages an import writes the time they were last
+	 * edited in Notion as their Last edited, instead of the time of the
+	 * write, until `stop_following_notion_edit_times`. Only while an import
+	 * runs, so editing them in Cortext afterwards works as usual.
+	 */
+	public static function follow_notion_edit_times(): void {
+		add_filter( 'wp_insert_post_data', array( self::class, 'notion_edit_time' ), 20, 2 );
+	}
+
+	/**
+	 * Stops `follow_notion_edit_times`.
+	 */
+	public static function stop_following_notion_edit_times(): void {
+		remove_filter( 'wp_insert_post_data', array( self::class, 'notion_edit_time' ), 20 );
+	}
+
+	/**
+	 * Sets a document's modified date to the Notion edit time it's saved
+	 * with, or has from an earlier save. Not when it goes to Trash, which
+	 * lists documents by when they were last modified. A revision of a
+	 * document, which WordPress dates with the document's modified date,
+	 * is dated now instead, so revisions stay in the order they were made
+	 * and saves close together still make one.
+	 *
+	 * @param array $data    Slashed post data about to be written.
+	 * @param array $postarr Sanitized post data passed to `wp_insert_post`.
+	 * @return array
+	 */
+	public static function notion_edit_time( array $data, array $postarr ): array {
+		if ( 'revision' === ( $data['post_type'] ?? '' ) && Document::POST_TYPE === get_post_type( (int) ( $data['post_parent'] ?? 0 ) ) ) {
+			$data['post_date_gmt']     = current_time( 'mysql', true );
+			$data['post_date']         = current_time( 'mysql' );
+			$data['post_modified_gmt'] = $data['post_date_gmt'];
+			$data['post_modified']     = $data['post_date'];
+			return $data;
+		}
+		if ( Document::POST_TYPE !== ( $data['post_type'] ?? '' ) || Documents::STATUS_TRASH === ( $data['post_status'] ?? '' ) ) {
+			return $data;
+		}
+		$edited = (string) ( $postarr['meta_input'][ self::META_ROW_EDITED_TIME ]
+			?? ( empty( $postarr['ID'] ) ? '' : get_post_meta( (int) $postarr['ID'], self::META_ROW_EDITED_TIME, true ) ) );
+		$gmt    = self::gmt( $edited );
+		if ( '' !== $gmt ) {
+			$data['post_modified_gmt'] = $gmt;
+			$data['post_modified']     = get_date_from_gmt( $gmt );
+		}
+		return $data;
+	}
+
+	/**
+	 * The UTC `Y-m-d H:i:s` form of a Notion timestamp, or an empty string
+	 * when there's none.
+	 *
+	 * @param string $time Notion timestamp, such as `2024-05-01T09:30:00.000Z`.
+	 */
+	private static function gmt( string $time ): string {
+		return (string) DateTimeValue::moment( $time )?->format( 'Y-m-d H:i:s' );
 	}
 
 	/**
@@ -1533,10 +1607,16 @@ final class Importer {
 			$failed  = false;
 			if ( 0 === $row_id ) {
 				$payload = array(
-					'title'  => wp_slash( $title ),
-					'status' => 'private',
-					'trait'  => $collection_id,
-					'meta'   => wp_slash( array( self::META_ROW_PAGE_ID => $page_id ) + $single_meta ),
+					'title'    => wp_slash( $title ),
+					'status'   => 'private',
+					'trait'    => $collection_id,
+					'date_gmt' => self::gmt( (string) ( $row['created_time'] ?? '' ) ),
+					'meta'     => wp_slash(
+						array(
+							self::META_ROW_PAGE_ID     => $page_id,
+							self::META_ROW_EDITED_TIME => $edited_time,
+						) + $single_meta
+					),
 				);
 				if ( '' !== $emoji ) {
 					$payload['meta'][ DocumentIdentity::META_KEY ] = wp_slash( $emoji );
@@ -1550,6 +1630,9 @@ final class Importer {
 				$result['created'][] = (int) $row_id;
 				$this->write_copied_files( (int) $row_id, $files );
 			} else {
+				// Stored first, so whatever the import saves below makes it
+				// the row's Last edited. The creation date stays.
+				update_post_meta( $row_id, self::META_ROW_EDITED_TIME, $edited_time );
 				$changed = $this->row_differs( $row_id, $title, $single_meta, $empty_keys, $multi_values );
 				if ( $changed ) {
 					// A failed save still counts as seen below, so the row
@@ -1604,7 +1687,6 @@ final class Importer {
 			// A row that failed to save is still in Notion, so it's stamped
 			// and doesn't go to Trash.
 			update_post_meta( $row_id, self::META_ROW_SYNC_RUN, $run_id );
-			update_post_meta( $row_id, self::META_ROW_EDITED_TIME, $edited_time );
 			foreach ( $files as $value ) {
 				if ( null === $value['ids'] ) {
 					$this->pending_files[] = array(
@@ -2143,13 +2225,19 @@ final class Importer {
 			$content = (string) get_post_field( 'post_content', $row_id );
 			$header  = self::header_blocks( $content );
 			if ( $header !== $content ) {
+				// Dated when the body it keeps was written, so the new body
+				// right after still gets a revision of its own.
+				$following = remove_filter( 'wp_insert_post_data', array( self::class, 'notion_edit_time' ), 20 );
 				_wp_put_post_revision( get_post( $row_id ) );
+				if ( $following ) {
+					self::follow_notion_edit_times();
+				}
 			}
 			$saved = ( new Documents() )->save(
 				array(
 					'id'      => $row_id,
 					// `wp_update_post` expects slashed content.
-					'content' => wp_slash( $header . $markup ),
+					'content' => wp_slash( $header . self::with_collection_views( $markup ) ),
 				)
 			);
 			if ( $saved instanceof WP_Error ) {
@@ -2161,6 +2249,35 @@ final class Importer {
 		update_post_meta( $row_id, self::META_ROW_CONTENT_TIME, get_post_meta( $row_id, self::META_ROW_EDITED_TIME, true ) );
 
 		return $converter->skipped();
+	}
+
+	/**
+	 * Markup with each collection view a Notion page shows, which comes in
+	 * bare, showing the columns of the collection's own view, such as
+	 * Created where Notion had it. Added after the body's hash, so a view
+	 * changed in Cortext doesn't count as a change in Notion.
+	 *
+	 * @param string $markup Converted body.
+	 */
+	private static function with_collection_views( string $markup ): string {
+		return (string) preg_replace_callback(
+			'#<!-- wp:cortext/data-view \{"collectionId":(\d+)\} /-->#',
+			static function ( array $found ): string {
+				$collection_id = (int) $found[1];
+				foreach ( parse_blocks( (string) get_post_field( 'post_content', $collection_id ) ) as $block ) {
+					if ( DataView::BLOCK_NAME === $block['blockName'] && (int) ( $block['attrs']['collectionId'] ?? 0 ) === $collection_id && isset( $block['attrs']['view'] ) ) {
+						return '<!-- wp:cortext/data-view ' . serialize_block_attributes(
+							array(
+								'collectionId' => $collection_id,
+								'view'         => self::view_for_json( $block['attrs']['view'] ),
+							)
+						) . ' /-->';
+					}
+				}
+				return $found[0];
+			},
+			$markup
+		);
 	}
 
 	/**
@@ -2255,6 +2372,8 @@ final class Importer {
 			case 'place':
 				return PlaceValue::TYPE;
 			case 'people':
+			case 'created_by':
+			case 'last_edited_by':
 				return 'text';
 			case 'unique_id':
 				return UniqueIdField::TYPE;
@@ -2291,7 +2410,7 @@ final class Importer {
 		}
 
 		$payload = array(
-			'title'  => $name,
+			'title'  => self::property_title( $name ),
 			'status' => 'private',
 			'type'   => $cortext_type,
 			'meta'   => array(
@@ -2531,15 +2650,10 @@ final class Importer {
 				$number = $prop['unique_id']['number'] ?? null;
 				return is_numeric( $number ) ? (string) (int) $number : null;
 			case 'people':
-				// Names only: people in Cortext aren't Notion users. Notion
-				// leaves the name out of users it can't share.
-				$names = array();
-				foreach ( (array) ( $prop['people'] ?? array() ) as $person ) {
-					if ( is_array( $person ) && '' !== (string) ( $person['name'] ?? '' ) ) {
-						$names[] = (string) $person['name'];
-					}
-				}
-				return implode( ', ', $names );
+				return self::person_names( (array) ( $prop['people'] ?? array() ) );
+			case 'created_by':
+			case 'last_edited_by':
+				return self::person_names( array( $prop[ $type ] ?? null ) );
 			case 'formula':
 				$formula = $prop['formula'] ?? array();
 				$inner   = (string) ( $formula['type'] ?? '' );
@@ -2574,6 +2688,38 @@ final class Importer {
 	// ---------------------------------------------------------------
 	// Small string helpers
 	// ---------------------------------------------------------------
+
+	/**
+	 * The name a Notion property takes in Cortext. One named like a
+	 * built-in property, such as Notion's own Created by, gets a suffix,
+	 * since formulas read that name as the built-in and the property list
+	 * would show it twice.
+	 *
+	 * @param string $name Property name in Notion.
+	 */
+	private static function property_title( string $name ): string {
+		return Compiler::is_system_prop( $name )
+			/* translators: %s: name of a property imported from Notion, such as "Created by". */
+			? sprintf( __( '%s (Notion)', 'cortext' ), $name )
+			: $name;
+	}
+
+	/**
+	 * Names of Notion users, comma-separated. Names only: people in Cortext
+	 * aren't Notion users. Notion leaves the name out of users it can't
+	 * share.
+	 *
+	 * @param array $users Notion user objects.
+	 */
+	private static function person_names( array $users ): string {
+		$names = array();
+		foreach ( $users as $person ) {
+			if ( is_array( $person ) && '' !== (string) ( $person['name'] ?? '' ) ) {
+				$names[] = (string) $person['name'];
+			}
+		}
+		return implode( ', ', $names );
+	}
 
 	/**
 	 * Best-effort title for a Notion data source.
