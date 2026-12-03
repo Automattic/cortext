@@ -142,6 +142,63 @@ describe( 'date range filters', () => {
 } );
 
 describe( 'filterSortAndPaginateWithGroups', () => {
+	it( 'matches a Status by the options its group holds', () => {
+		const status = {
+			id: 'status',
+			type: 'text',
+			label: 'Status',
+			getValue: ( { item } ) => item.status,
+			cortextElements: [
+				{ value: 'backlog', label: 'Backlog', group: 'todo' },
+				{ value: 'shipped', label: 'Shipped', group: 'done' },
+				{ value: 'cancelled', label: 'Cancelled', group: 'done' },
+			],
+		};
+		const rows = [
+			{ id: 1, status: 'backlog' },
+			{ id: 2, status: 'shipped' },
+			{ id: 3, status: 'cancelled' },
+		];
+		const filterBy = ( operator ) =>
+			filterSortAndPaginateWithGroups(
+				rows,
+				{
+					filters: [
+						{ field: 'status', operator, value: [ 'group:done' ] },
+					],
+				},
+				[ status ]
+			).data.map( ( row ) => row.id );
+
+		expect( filterBy( 'isAny' ) ).toEqual( [ 2, 3 ] );
+		expect( filterBy( 'isNone' ) ).toEqual( [ 1 ] );
+		expect(
+			filterSortAndPaginateWithGroups(
+				rows,
+				{
+					filters: [
+						{
+							relation: 'OR',
+							filters: [
+								{
+									field: 'status',
+									operator: 'isAny',
+									value: [ 'group:todo' ],
+								},
+								{
+									field: 'status',
+									operator: 'isAny',
+									value: [ 'cancelled' ],
+								},
+							],
+						},
+					],
+				},
+				[ status ]
+			).data.map( ( row ) => row.id )
+		).toEqual( [ 1, 3 ] );
+	} );
+
 	it( 'applies OR groups in client mode instead of letting DataViews ignore them', () => {
 		const result = filterSortAndPaginateWithGroups(
 			[

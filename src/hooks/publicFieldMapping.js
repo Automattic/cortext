@@ -333,6 +333,8 @@ function mapPublicField( fieldDef ) {
 				...base,
 				type: 'text',
 				elements,
+				// Lets a saved Status filter match by group.
+				cortextElements: elements,
 			};
 		case 'multiselect':
 			return {

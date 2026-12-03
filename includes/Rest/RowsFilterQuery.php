@@ -12,6 +12,7 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\Fields\OptionGroups;
 use Cortext\Fields\OptionOrder;
 use Cortext\FieldValues\DateTimeValue;
 use WP_Error;
@@ -141,6 +142,40 @@ final class RowsFilterQuery {
 		}
 
 		return $this->meta_query_sql( $query );
+	}
+
+	/**
+	 * Resolves the group values of Status filters (`group:done`) to the
+	 * options each group holds now. Run it before compiling, so every read
+	 * path sees plain option values. Anything malformed passes through for
+	 * compile_filters() to reject.
+	 *
+	 * @param mixed $filters      Filter list from the request.
+	 * @param array $field_schema Field schema from field_schema_for().
+	 * @return mixed
+	 */
+	public function expand_status_groups( mixed $filters, array $field_schema ): mixed {
+		if ( ! is_array( $filters ) ) {
+			return $filters;
+		}
+		if ( isset( $filters['filters'] ) ) {
+			$filters['filters'] = $this->expand_status_groups( $filters['filters'], $field_schema );
+			return $filters;
+		}
+		if ( isset( $filters['field'] ) ) {
+			$field = $field_schema[ (string) $filters['field'] ] ?? null;
+			if (
+				null !== $field
+				&& 'select' === $field['type']
+				&& in_array( $filters['operator'] ?? '', array( 'isAny', 'isNone' ), true )
+				&& ( is_array( $filters['value'] ?? null ) || is_string( $filters['value'] ?? null ) )
+				&& OptionGroups::is_status( (int) $field['id'] )
+			) {
+				$filters['value'] = OptionGroups::expand_filter_values( (int) $field['id'], (array) $filters['value'] );
+			}
+			return $filters;
+		}
+		return array_map( fn( $filter ) => $this->expand_status_groups( $filter, $field_schema ), $filters );
 	}
 
 	/**

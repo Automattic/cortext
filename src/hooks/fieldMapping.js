@@ -9,7 +9,7 @@ import { SystemFieldIcon } from '../components/fields/fieldTypes';
 import { parseDefaultConfig } from './fieldDefaults';
 import { elementsFromOptions } from './optionElements';
 import { sortByDateRangeStart } from '../utils/dateRange';
-import { STATUS_GROUPS } from './statusGroups';
+import { STATUS_GROUP_FILTER_ELEMENTS, STATUS_GROUPS } from './statusGroups';
 
 // Re-export for existing call sites. The implementation lives in
 // `optionElements` (a leaf module with no React/component imports) so
@@ -592,7 +592,14 @@ export function mapField( field ) {
 			return {
 				...base,
 				type: 'text',
-				elements,
+				// A Status lists its groups before its options in the filter.
+				elements:
+					optionGroups.length > 0
+						? [
+								...STATUS_GROUP_FILTER_ELEMENTS,
+								...( elements ?? [] ),
+						  ]
+						: elements,
 				sort: sortByOptionOrder( elements ),
 			};
 		case 'multiselect':

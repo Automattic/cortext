@@ -562,6 +562,124 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		$this->assertSame( $clauses, $query->apply_group_clauses( $clauses, null, array() ) );
 	}
 
+	public function test_status_group_filter_adds_the_options_in_that_group(): void {
+		$collection_id = $this->create_collection_with_slug( 'Status groups', 'rows-status-groups' );
+		$field_id      = $this->create_status_field( $collection_id );
+		$query         = new RowsFilterQuery();
+		$key           = "field-{$field_id}";
+
+		$expanded = $query->expand_status_groups(
+			array(
+				array(
+					'field'    => $key,
+					'operator' => 'isNone',
+					'value'    => array( 'group:done', 'blocked' ),
+				),
+				array(
+					'relation' => 'OR',
+					'filters'  => array(
+						array(
+							'field'    => $key,
+							'operator' => 'isAny',
+							'value'    => 'group:todo',
+						),
+					),
+				),
+			),
+			$query->field_schema_for( $collection_id )
+		);
+
+		$this->assertSame( array( 'group:done', 'blocked', 'shipped', 'cancelled' ), $expanded[0]['value'] );
+		$this->assertSame( array( 'group:todo', 'backlog' ), $expanded[1]['filters'][0]['value'] );
+	}
+
+	public function test_status_group_filter_follows_options_that_move(): void {
+		$collection_id = $this->create_collection_with_slug( 'Moving options', 'rows-status-moves' );
+		$field_id      = $this->create_status_field( $collection_id );
+		$query         = new RowsFilterQuery();
+		$filters       = array(
+			array(
+				'field'    => "field-{$field_id}",
+				'operator' => 'isAny',
+				'value'    => array( 'group:done' ),
+			),
+		);
+
+		$options             = json_decode( (string) get_post_meta( $field_id, 'options', true ), true );
+		$options[1]['group'] = 'done';
+		update_post_meta( $field_id, 'options', (string) wp_json_encode( $options ) );
+
+		$expanded = $query->expand_status_groups( $filters, $query->field_schema_for( $collection_id ) );
+		$this->assertContains( 'blocked', $expanded[0]['value'] );
+	}
+
+	public function test_empty_status_group_keeps_the_group_value_in_the_compiled_filter(): void {
+		$collection_id = $this->create_collection_with_slug( 'Empty group', 'rows-status-empty' );
+		$field_id      = $this->create_status_field( $collection_id );
+		$options       = json_decode( (string) get_post_meta( $field_id, 'options', true ), true );
+		update_post_meta(
+			$field_id,
+			'options',
+			(string) wp_json_encode( array_values( array_filter( $options, static fn( $option ) => 'in_progress' !== $option['group'] ) ) )
+		);
+		$query        = new RowsFilterQuery();
+		$field_schema = $query->field_schema_for( $collection_id );
+		$filters      = $query->expand_status_groups(
+			array(
+				array(
+					'field'    => "field-{$field_id}",
+					'operator' => 'isAny',
+					'value'    => array( 'group:in_progress' ),
+				),
+			),
+			$field_schema
+		);
+
+		$sql = $query->compile_filters( $filters, $field_schema, $collection_id );
+
+		$this->assertSame( array( 'group:in_progress' ), $filters[0]['value'] );
+		$this->assertIsArray( $sql );
+		$this->assertStringContainsString( "'group:in_progress'", $sql['where'] );
+	}
+
+	public function test_plain_select_keeps_group_values_as_they_are(): void {
+		$collection_id = $this->create_collection_with_slug( 'Plain group', 'rows-plain-group' );
+		$field_id      = $this->create_status_field( $collection_id );
+		delete_post_meta( $field_id, 'status_groups' );
+		$query   = new RowsFilterQuery();
+		$filters = array(
+			array(
+				'field'    => "field-{$field_id}",
+				'operator' => 'isAny',
+				'value'    => array( 'group:done' ),
+			),
+		);
+
+		$this->assertSame( $filters, $query->expand_status_groups( $filters, $query->field_schema_for( $collection_id ) ) );
+	}
+
+	private function create_status_field( int $collection_id ): int {
+		$field_id = $this->create_collection_field( $collection_id, 'Status', 'select' );
+		update_post_meta( $field_id, 'status_groups', '1' );
+		$options = array();
+		foreach (
+			array(
+				'backlog'   => 'todo',
+				'blocked'   => 'in_progress',
+				'shipped'   => 'done',
+				'cancelled' => 'done',
+			) as $value => $group
+		) {
+			$options[] = array(
+				'value' => $value,
+				'label' => ucfirst( $value ),
+				'group' => $group,
+			);
+		}
+		update_post_meta( $field_id, 'options', (string) wp_json_encode( $options ) );
+		return $field_id;
+	}
+
 	private function create_select_with_options( int $collection_id ): int {
 		$field_id = $this->create_collection_field( $collection_id, 'Stage', 'select' );
 		update_post_meta(

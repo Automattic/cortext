@@ -1,5 +1,6 @@
 import { filterSortAndPaginate } from '@wordpress/dataviews/wp';
 
+import { filterSortAndPaginateWithGroups } from '../../../src/components/groupedFilters';
 import { buildPublicFields } from '../../../src/hooks/publicFieldMapping';
 
 describe( 'buildPublicFields', () => {
@@ -172,6 +173,38 @@ describe( 'buildPublicFields', () => {
 		expect( fields.find( ( field ) => field.id === 'field-44' ).type ).toBe(
 			'url'
 		);
+	} );
+
+	it( 'filters a published Status by group', () => {
+		const fields = buildPublicFields( [
+			{
+				id: 55,
+				label: 'Status',
+				type: 'select',
+				options: JSON.stringify( [
+					{ value: 'todo', label: 'Todo', group: 'todo' },
+					{ value: 'shipped', label: 'Shipped', group: 'done' },
+				] ),
+			},
+		] );
+		const result = filterSortAndPaginateWithGroups(
+			[
+				{ id: 1, meta: { 'field-55': 'todo' } },
+				{ id: 2, meta: { 'field-55': 'shipped' } },
+			],
+			{
+				filters: [
+					{
+						field: 'field-55',
+						operator: 'isNone',
+						value: [ 'group:done' ],
+					},
+				],
+			},
+			fields
+		);
+
+		expect( result.data.map( ( row ) => row.id ) ).toEqual( [ 1 ] );
 	} );
 
 	it( 'renders public select values with their saved label and color', () => {
