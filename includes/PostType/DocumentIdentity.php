@@ -1,8 +1,9 @@
 <?php
 /**
- * Per-document icon (emoji or uploaded image) for any post type that opts into
- * the `cortext-document` capability, plus the server-seeded header blocks:
- * every document is created with the locked title and properties blocks.
+ * Per-document icon (emoji, uploaded image, library glyph or SVG drawing)
+ * for any post type that opts into the `cortext-document` capability, plus
+ * the server-seeded header blocks: every document is created with the
+ * locked title and properties blocks.
  *
  * `Document::register_post_type()` calls `register_for_post_type()` right after
  * `register_post_type()` so the `crtxt_document` type opts in. The helper stays
@@ -33,10 +34,12 @@ final class DocumentIdentity {
 	);
 
 	/**
-	 * Stored as a JSON string. Three shapes:
+	 * Stored as a JSON string. Four shapes:
 	 *   - emoji: {"type":"emoji","value":"📘"}
 	 *   - image: {"type":"image","id":123}
 	 *   - wp: {"type":"wp","name":"home","color":"blue"}
+	 *   - svg: {"type":"svg","viewBox":"0 0 20 20","paths":[{"d":"…"}],"color":"blue"},
+	 *     see `SvgIcon`
 	 * Empty string means no icon (each surface picks its own fallback).
 	 *
 	 * Single key keeps the registration simple and lets the React shell
@@ -44,6 +47,23 @@ final class DocumentIdentity {
 	 * meta fields.
 	 */
 	public const META_KEY = 'cortext_document_icon';
+
+	/**
+	 * Named colors a library glyph or an SVG drawing can take, the palette
+	 * the React picker exposes (`src/components/iconColors.js`), with the
+	 * CSS each one paints. No color means the text color.
+	 */
+	public const ICON_COLORS = array(
+		'gray'   => '#9ca3af',
+		'brown'  => '#92400e',
+		'orange' => '#f97316',
+		'yellow' => '#eab308',
+		'green'  => '#22c55e',
+		'blue'   => '#3b82f6',
+		'purple' => '#a855f7',
+		'pink'   => '#ec4899',
+		'red'    => '#ef4444',
+	);
 
 	public function register(): void {
 		// Add the locked title and properties blocks on create so the first
@@ -306,24 +326,17 @@ final class DocumentIdentity {
 					'type' => 'wp',
 					'name' => $name,
 				);
-				// Optional color, restricted to the named palette the
-				// React picker exposes. `default` is treated as absent.
-				$allowed_colors = array(
-					'gray',
-					'brown',
-					'orange',
-					'yellow',
-					'green',
-					'blue',
-					'purple',
-					'pink',
-					'red',
-				);
-				$color          = isset( $decoded['color'] ) ? (string) $decoded['color'] : '';
-				if ( '' !== $color && in_array( $color, $allowed_colors, true ) ) {
+				// Optional color from the named palette. `default` is
+				// treated as absent.
+				$color = isset( $decoded['color'] ) ? (string) $decoded['color'] : '';
+				if ( isset( self::ICON_COLORS[ $color ] ) ) {
 					$payload['color'] = $color;
 				}
 				return wp_json_encode( $payload );
+
+			case 'svg':
+				$svg = SvgIcon::clean( $decoded );
+				return null === $svg ? '' : (string) wp_json_encode( $svg );
 		}
 
 		return '';

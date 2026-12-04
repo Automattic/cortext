@@ -6,6 +6,7 @@ import { Icon } from '@wordpress/icons';
 import { isInTree } from '../../documents/capabilities';
 import { CORTEXT_GLYPHS } from '../cortextIcons';
 import { ICON_COLOR_BY_NAME } from '../iconColors';
+import { parseSvgIcon, svgIconDataUrl } from '../svgIcon';
 import { MENTION_ATTRIBUTE } from './constants';
 
 const COLLECTION_ICON = JSON.stringify( { type: 'wp', name: 'collection' } );
@@ -137,6 +138,9 @@ export function parseMentionIcon( icon ) {
 					? parsed.color
 					: null;
 			return { type: 'wp', name: parsed.name, color };
+		}
+		if ( parsed?.type === 'svg' ) {
+			return parseSvgIcon( parsed );
 		}
 	} catch {
 		return null;
@@ -430,6 +434,18 @@ export function mentionIconSnapshotAttributes( icon, imageUrl = '' ) {
 	if ( parsed?.type === 'image' && imageUrl ) {
 		attributes[ 'data-crtxt-icon-image' ] = 'true';
 		style[ '--cortext-mention-icon-image' ] = cssUrl( imageUrl );
+		return { attributes, style };
+	}
+	// An SVG drawing is the mask, like a library glyph, painted in its
+	// color or the text's.
+	if ( parsed?.type === 'svg' ) {
+		style[ '--cortext-mention-icon-mask' ] = cssUrl(
+			svgIconDataUrl( parsed )
+		);
+		if ( parsed.color ) {
+			style[ '--cortext-mention-icon-color' ] =
+				ICON_COLOR_BY_NAME[ parsed.color ];
+		}
 		return { attributes, style };
 	}
 	if ( parsed?.type === 'wp' ) {

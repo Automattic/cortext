@@ -33,6 +33,20 @@ final class MediaLibrary {
 	private const TIMEOUT_SECS = 15;
 
 	/**
+	 * Seconds the import waits for one file from Notion, a copy or one of
+	 * Notion's own icons, before counting it as not brought in.
+	 */
+	public static function timeout(): int {
+		/**
+		 * Filters how many seconds the import waits for one Notion file
+		 * to download before counting it as not copied.
+		 *
+		 * @param int $seconds Time allowed per file.
+		 */
+		return (int) apply_filters( 'cortext_notion_media_timeout_seconds', self::TIMEOUT_SECS );
+	}
+
+	/**
 	 * Whether a Notion file object is a file Notion hosts, as opposed to
 	 * an external link, an emoji or anything else.
 	 *
@@ -130,17 +144,10 @@ final class MediaLibrary {
 
 		$max_bytes = wp_max_upload_size();
 
-		/**
-		 * Filters how many seconds the import waits for one Notion file
-		 * to download before counting it as not copied.
-		 *
-		 * @param int $seconds Time allowed per file.
-		 */
-		$timeout  = (int) apply_filters( 'cortext_notion_media_timeout_seconds', self::TIMEOUT_SECS );
 		$response = wp_safe_remote_get(
 			$url,
 			array(
-				'timeout'             => $timeout,
+				'timeout'             => self::timeout(),
 				'stream'              => true,
 				'filename'            => $temp,
 				// One byte over the limit tells a file that fits exactly

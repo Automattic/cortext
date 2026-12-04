@@ -90,6 +90,13 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 	private array $plain = array();
 
 	/**
+	 * Icons pages have in Notion instead of none, by fixture number.
+	 *
+	 * @var array<int,array>
+	 */
+	private array $icons = array();
+
+	/**
 	 * Child pages each page has in Notion instead of the default ones, by
 	 * fixture number.
 	 *
@@ -171,6 +178,7 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		$this->views              = array();
 		$this->linked             = false;
 		$this->extra_blocks       = array();
+		$this->icons              = array();
 		add_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10, 3 );
 		$this->install_fake_notion_files();
 
@@ -589,6 +597,22 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 
 		$names = array_column( parse_blocks( $this->content( self::HANDBOOK ) ), 'blockName' );
 		$this->assertSame( array( 'cortext/document-cover', 'cortext/document-icon', 'core/post-title' ), array_slice( $names, 0, 3 ) );
+	}
+
+	public function test_notion_icons_on_pages_come_across_as_their_drawing(): void {
+		$this->icons         = array(
+			self::ONBOARDING  => self::native_icon( 'rocket', 'green' ),
+			self::ENGINEERING => self::native_icon( 'gone', 'gray' ),
+		);
+		$this->missing_icons = array( 'gone_gray' );
+
+		$job = $this->run_import();
+
+		$onboarding = $this->document( self::ONBOARDING );
+		$this->assertSame( self::stored_native_icon( 'green' ), json_decode( (string) get_post_meta( $onboarding, DocumentIdentity::META_KEY, true ), true ) );
+		$this->assertSame( array( 'cortext/document-icon', 'core/post-title' ), array_slice( array_column( parse_blocks( $this->content( self::ONBOARDING ) ), 'blockName' ), 0, 2 ) );
+		$this->assertFalse( metadata_exists( 'post', $this->document( self::ENGINEERING ), DocumentIdentity::META_KEY ) );
+		$this->assertSame( 1, $job['skipped']->{ Report::FILE_NOT_COPIED }['kinds']['icon'] ?? 0 );
 	}
 
 	public function test_a_nested_collection_that_fails_is_reported_without_its_properties(): void {
@@ -1422,6 +1446,10 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 				'type'     => 'external',
 				'external' => array( 'url' => self::COVER_URL . '?w=1200' ),
 			);
+		}
+
+		if ( isset( $this->icons[ $number ] ) ) {
+			$page['icon'] = $this->icons[ $number ];
 		}
 
 		if ( self::ROW_1 === $number || self::ROW_2 === $number ) {

@@ -10,6 +10,8 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Notion\NativeIcons;
+
 trait FakeNotionFiles {
 
 	/**
@@ -36,17 +38,38 @@ trait FakeNotionFiles {
 
 	private string $uploads_dir = '';
 
+	/**
+	 * Every Notion icon address downloaded, in order.
+	 *
+	 * @var string[]
+	 */
+	private array $icon_downloads = array();
+
+	/**
+	 * Notion icons, as `name_color`, that Notion answers with a 404.
+	 *
+	 * @var string[]
+	 */
+	private array $missing_icons = array();
+
 	private function install_fake_notion_files(): void {
 		$this->file_downloads   = array();
 		$this->expired_files    = array();
 		$this->download_targets = array();
+		$this->icon_downloads   = array();
+		$this->missing_icons    = array();
 		$this->uploads_dir      = trailingslashit( get_temp_dir() ) . uniqid( 'cortext-notion-uploads-', false );
 
+		// Each test is its own import, with nothing fetched yet.
+		( new \ReflectionProperty( NativeIcons::class, 'fetched' ) )->setValue( null, array() );
+
+		add_filter( 'pre_http_request', array( $this, 'fake_notion_icon' ), 10, 3 );
 		add_filter( 'pre_http_request', array( $this, 'fake_notion_file' ), 10, 3 );
 		add_filter( 'upload_dir', array( $this, 'throwaway_upload_dir' ) );
 	}
 
 	private function uninstall_fake_notion_files(): void {
+		remove_filter( 'pre_http_request', array( $this, 'fake_notion_icon' ), 10 );
 		remove_filter( 'pre_http_request', array( $this, 'fake_notion_file' ), 10 );
 		remove_filter( 'upload_dir', array( $this, 'throwaway_upload_dir' ) );
 
@@ -144,6 +167,65 @@ trait FakeNotionFiles {
 			'response' => array(
 				'code'    => 200,
 				'message' => 'OK',
+			),
+			'cookies'  => array(),
+		);
+	}
+
+	/**
+	 * One of Notion's own icons, as the API gives it.
+	 *
+	 * @param string $name  Icon name.
+	 * @param string $color Icon color.
+	 */
+	private static function native_icon( string $name, string $color = 'blue' ): array {
+		return array(
+			'type' => 'icon',
+			'icon' => array(
+				'name'  => $name,
+				'color' => $color,
+			),
+		);
+	}
+
+	/**
+	 * The icon `fake_notion_icon` serves, as it's stored.
+	 *
+	 * @param string|null $color Palette color it's stored with, if any.
+	 */
+	private static function stored_native_icon( ?string $color = 'blue' ): array {
+		$icon = array(
+			'type'    => 'svg',
+			'viewBox' => '0 0 20 20',
+			'paths'   => array( array( 'd' => 'M2 2h16v16H2z' ) ),
+		);
+		return null === $color ? $icon : $icon + array( 'color' => $color );
+	}
+
+	/**
+	 * Answers Notion's icon address the way Notion does: an SVG with a
+	 * filled path, or a 404 for icons in `$missing_icons`.
+	 *
+	 * @param mixed  $preempt Earlier short-circuit value.
+	 * @param array  $args    Request arguments.
+	 * @param string $url     Request URL.
+	 * @return mixed
+	 */
+	public function fake_notion_icon( $preempt, $args, $url ) {
+		if ( ! preg_match( '#^https://www\.notion\.so/icons/([^/]+)\.svg$#', (string) $url, $matches ) ) {
+			return $preempt;
+		}
+		$this->icon_downloads[] = (string) $url;
+		$missing                = in_array( $matches[1], $this->missing_icons, true );
+
+		return array(
+			'headers'  => array(),
+			'body'     => $missing
+				? '{"isNotionError":true,"name":"NotFoundError"}'
+				: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="#337ea9"><path d="M2 2h16v16H2z" fill="#337ea9"></path></svg>',
+			'response' => array(
+				'code'    => $missing ? 404 : 200,
+				'message' => $missing ? 'Not Found' : 'OK',
 			),
 			'cookies'  => array(),
 		);
