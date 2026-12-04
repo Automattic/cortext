@@ -335,13 +335,12 @@ final class Test_Documents extends BaseTestCase {
 		$compiled = ( new \Cortext\Formula\Compiler() )->compile( 'field("Age") * 2', $people, $formula );
 		update_post_meta( $formula, 'formula_ast', wp_json_encode( $compiled['ast'] ) );
 		update_post_meta( $formula, 'formula_dep_field_ids', wp_json_encode( $compiled['deps'] ) );
-		$row_id = $this->create_row( $this->create_collection( 'notes', 'Notes' ), 'Ursula' );
-		update_post_meta( $row_id, "field-{$age}", '40' );
 
-		$this->documents->save(
+		$row_id = $this->documents->save(
 			array(
-				'id'    => $row_id,
+				'title' => 'Ursula',
 				'trait' => $authors,
+				'meta'  => array( "field-{$age}" => '40' ),
 			)
 		);
 
@@ -1221,40 +1220,44 @@ final class Test_Documents extends BaseTestCase {
 		unset( $first_field );
 	}
 
-	public function test_save_removes_a_tree_pages_trait_when_trait_zero(): void {
+	public function test_save_rejects_a_trait_on_update_and_keeps_every_membership(): void {
+		$books  = $this->create_collection( 'books', 'Books' );
+		$novels = $this->create_collection( 'novels', 'Novels' );
+		$row_id = $this->create_row( $books, 'The Dispossessed' );
+		$this->documents->set_memberships( $row_id, array( $books, $novels ) );
+		$before = $this->documents->membership_ids( $row_id );
+
+		$result = $this->documents->save(
+			array(
+				'id'    => $row_id,
+				'title' => 'Renamed',
+				'trait' => $novels,
+			)
+		);
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_trait_on_update', $result->get_error_code() );
+		$this->assertSame( 'The Dispossessed', get_post( $row_id )->post_title );
+		$this->assertCount( 2, $before );
+		$this->assertSame( $before, ( new Documents() )->membership_ids( $row_id ) );
+	}
+
+	public function test_save_rejects_a_trait_on_update_for_a_tree_page(): void {
 		$collection_id = $this->create_collection( 'books', 'Books' );
 		$page_id       = $this->documents->save( array( 'title' => 'Reading list' ) );
-		wp_set_object_terms( $page_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY );
+		$this->documents->set_memberships( $page_id, array( $collection_id ) );
 
-		$this->documents->save(
+		$result = $this->documents->save(
 			array(
 				'id'    => $page_id,
 				'trait' => 0,
 			)
 		);
 
-		$this->assertNull( ( new Documents() )->find_trait_for_document( get_post( $page_id ) ) );
-		$this->assertTrue( DocumentPlacement::is_in_tree( $page_id ) );
-	}
-
-	public function test_save_keeps_a_rows_last_trait_when_trait_zero(): void {
-		$collection_id = $this->create_collection( 'books', 'Books' );
-		$row_id        = $this->create_row( $collection_id, 'Stays as row' );
-
-		$result = $this->documents->save(
-			array(
-				'id'    => $row_id,
-				'title' => 'Renamed',
-				'trait' => 0,
-			)
-		);
-
 		$this->assertInstanceOf( \WP_Error::class, $result );
-		$this->assertSame( 'cortext_membership_empty', $result->get_error_code() );
-		$this->assertSame( 'Stays as row', get_post( $row_id )->post_title );
-		// Fresh service avoids the `trait_cache` populated during the row
-		// creation path; we want the assertion to read live taxonomy state.
-		$this->assertSame( $collection_id, ( new Documents() )->find_trait_for_document( get_post( $row_id ) )->ID );
+		$this->assertSame( 'cortext_trait_on_update', $result->get_error_code() );
+		$this->assertSame( array( $collection_id ), ( new Documents() )->membership_ids( $page_id ) );
+		$this->assertTrue( DocumentPlacement::is_in_tree( $page_id ) );
 	}
 
 	public function test_save_creates_a_row_outside_the_tree(): void {

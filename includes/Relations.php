@@ -563,7 +563,7 @@ final class Relations {
 	 * Removes reverse pointers for every relation field on a deleted row.
 	 *
 	 * @param int   $row_id    Deleted row post ID.
-	 * @param int[] $field_ids Relation candidate fields on the row's collection.
+	 * @param int[] $field_ids Relation candidate fields on the row's collections.
 	 */
 	public static function remove_deleted_row_references( int $row_id, array $field_ids = array() ): void {
 		if ( count( $field_ids ) === 0 ) {

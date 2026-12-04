@@ -452,8 +452,8 @@ export default function EntityRoute( { history } ) {
 				type: 'DOCUMENT_RESOLVED',
 				id: entity.id,
 			} );
-			// Rows touch recents in the row-specific effect below, which has
-			// the parent collection id ready as breadcrumb context. Everything
+			// Rows touch recents in the row-specific effect below, which also
+			// passes the collection the row's properties come from. Everything
 			// in the page tree (pages, collections) just records the open
 			// document by id, whatever traits it carries. Browsing Trash or
 			// Archived opens documents that don't belong in Recents.

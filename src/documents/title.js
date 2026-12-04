@@ -35,7 +35,7 @@ export function collectionHint( doc ) {
 		return '';
 	}
 	return sprintf(
-		/* translators: %s: parent collection title */
+		/* translators: %s: collection title */
 		__( 'in %s', 'cortext' ),
 		collectionTitle
 	);

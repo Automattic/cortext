@@ -112,9 +112,9 @@ final class Documents {
 	 * payload, never declared:
 	 *   - `fields` present -> writes the `cortext_fields` schema
 	 *                          (collection in UI terms).
-	 *   - `trait`  present -> assigns the `crtxt_trait` mirror term. On
-	 *                          create, the document is a row: it lives
-	 *                          outside the page tree and takes no parent.
+	 *   - `trait`  present -> create only. The new document is a row: it
+	 *                          joins that collection, lives outside the
+	 *                          page tree and takes no parent.
 	 *   - neither          -> page.
 	 *
 	 * The same call shape covers create (no `id`) and update (with `id`).
@@ -132,10 +132,11 @@ final class Documents {
 	 *                               from it.
 	 *   - fields  (int[]|string[])  Schema field ids. Rewrites all
 	 *                               cortext_fields meta rows.
-	 *   - trait   (int|null)        Owning collection/trait document id.
-	 *                               Sets the mirror term; pass 0/null to
-	 *                               remove membership (not allowed for a
-	 *                               row, which keeps at least one).
+	 *   - trait   (int)             Collection document id the new
+	 *                               document joins, on create only. An
+	 *                               update with this key is rejected;
+	 *                               traits change through
+	 *                               `/documents/<id>/traits`.
 	 *   - meta    (array)           Extra meta_input merged in
 	 *                               (`field-<id>` values, breadcrumbs,
 	 *                               `cortext_document_icon`, ...).
@@ -146,16 +147,21 @@ final class Documents {
 	 */
 	public function save( array $payload ): int|WP_Error {
 		$is_update = isset( $payload['id'] ) && (int) $payload['id'] > 0;
-		$has_trait = array_key_exists( 'trait', $payload ) && (int) $payload['trait'] > 0;
-		$is_row    = $is_update
+		if ( $is_update && array_key_exists( 'trait', $payload ) ) {
+			return new WP_Error(
+				'cortext_trait_on_update',
+				__( 'A document\'s traits change through its traits endpoint, not on save.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$trait_id = (int) ( $payload['trait'] ?? 0 );
+		$is_row   = $is_update
 			? ! DocumentPlacement::is_in_tree( (int) $payload['id'] )
-			: $has_trait;
+			: $trait_id > 0;
 
 		if ( $is_row && (int) ( $payload['parent'] ?? 0 ) > 0 ) {
 			return DocumentPlacement::parent_error();
-		}
-		if ( $is_row && $is_update && array_key_exists( 'trait', $payload ) && ! $has_trait ) {
-			return self::membership_empty_error();
 		}
 
 		$postarr = array( 'post_type' => Document::POST_TYPE );
@@ -227,16 +233,12 @@ final class Documents {
 			}
 		}
 
-		if ( array_key_exists( 'trait', $payload ) ) {
-			// Explicit `trait => 0/null` removes membership.
-			$trait_id = (int) $payload['trait'];
-			$set      = $this->change_memberships( $document_id, $trait_id > 0 ? array( $trait_id ) : array() );
+		if ( $trait_id > 0 ) {
+			$set = $this->change_memberships( $document_id, array( $trait_id ) );
 			if ( $set instanceof WP_Error ) {
 				return $set;
 			}
-			if ( $trait_id > 0 && ! $is_update ) {
-				DocumentPlacement::place_outside_tree( $document_id );
-			}
+			DocumentPlacement::place_outside_tree( $document_id );
 		}
 
 		return $document_id;
@@ -425,8 +427,8 @@ final class Documents {
 
 	/**
 	 * Formats one document for the shared response shape. Row documents
-	 * include the parent collection summary so callers can render breadcrumbs
-	 * without a second lookup. Returns null when the post is not a Cortext
+	 * include the summary of their most specific live collection so callers
+	 * can render breadcrumbs without a second lookup. Returns null when the post is not a Cortext
 	 * document.
 	 *
 	 * @param WP_Post            $post Document post.
@@ -439,7 +441,7 @@ final class Documents {
 			return null;
 		}
 
-		// A row needs at least one live parent collection to be openable.
+		// A row needs at least one live collection to be openable.
 		$source_collection = null;
 		if ( self::KIND_ROW === $kind ) {
 			$live_collections  = $this->find_live_traits_for_document( $post );
@@ -633,16 +635,10 @@ final class Documents {
 	}
 
 	/**
-	 * Returns the first active trait (collection) document that a row document is a
-	 * member of. Reads the document's `crtxt_trait` term, extracts the trait
-	 * document id from the deterministic term slug, and loads the document.
-	 *
-	 * In the universal model, traits are just `crtxt_document` posts with a
-	 * `cortext_fields` meta. A row can belong to multiple traits (multi-trait
-	 * membership), but most legacy callers expect a singular "owning trait" —
-	 * this helper returns the first live one found. Callers that need all
-	 * traits, including retired memberships kept for restore, should use
-	 * `find_traits_for_document`.
+	 * Returns the most specific live collection a document belongs to, for
+	 * callers that need a single one. Callers that need every collection use
+	 * `find_live_traits_for_document`, or `find_traits_for_document` to
+	 * include retired memberships kept for restore.
 	 *
 	 * @param WP_Post $document Row document post.
 	 */
@@ -1072,18 +1068,19 @@ final class Documents {
 	}
 
 	/**
-	 * Resolves a row's parent trait and runs the permission check. The row's
-	 * `crtxt_trait` term names the trait, so callers do not pass a
-	 * separate trait id; the lookup is cached for the service instance.
+	 * Checks that a row can be a Favorites, Recents or Home target. The row
+	 * needs a live collection to be reachable. With `$require_edit`, the user
+	 * must be able to edit the row and at least one of its live collections.
 	 *
 	 * @param WP_Post $row          Row document post.
-	 * @param bool    $require_edit Enforce `edit_post` on both row and trait.
+	 * @param bool    $require_edit Enforce `edit_post` on the row and on one of
+	 *                              its live collections.
 	 */
 	private function validate_row_target( WP_Post $row, bool $require_edit ): ?WP_Error {
 		// A shared row stays reachable through any live collection. Without one,
 		// an archived collection hides it and a trashed one makes it unreachable.
-		$trait = $this->find_live_traits_for_document( $row )[0] ?? null;
-		if ( ! $trait instanceof WP_Post ) {
+		$live_collections = $this->find_live_traits_for_document( $row );
+		if ( count( $live_collections ) === 0 ) {
 			foreach ( $this->find_traits_for_document( $row ) as $collection ) {
 				if ( self::STATUS_ARCHIVED === $collection->post_status ) {
 					return $this->target_hidden_error();
@@ -1092,14 +1089,19 @@ final class Documents {
 			return $this->target_not_found_error();
 		}
 
-		if ( $require_edit
-			&& ( ! current_user_can( 'edit_post', $trait->ID )
-				|| ! current_user_can( 'edit_post', $row->ID ) )
-		) {
+		if ( ! $require_edit ) {
+			return null;
+		}
+		if ( ! current_user_can( 'edit_post', $row->ID ) ) {
 			return $this->target_forbidden_error();
 		}
+		foreach ( $live_collections as $collection ) {
+			if ( current_user_can( 'edit_post', $collection->ID ) ) {
+				return null;
+			}
+		}
 
-		return null;
+		return $this->target_forbidden_error();
 	}
 
 	private function invalid_target_error(): WP_Error {
