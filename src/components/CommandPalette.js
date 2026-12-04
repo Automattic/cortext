@@ -199,10 +199,10 @@ function RecentCommandRegistration( { canvasRef, recent } ) {
 }
 
 function documentDescription( doc ) {
-	// Rows ship their most specific collection on `doc.collection` so
-	// identical row titles in the search results stay disambiguated. Pages
-	// and collections have none on the wire and fall back to the search
-	// excerpt.
+	// Rows ship their most specific readable collection on `doc.collection`
+	// so identical row titles in the search results stay disambiguated.
+	// Pages, collections and rows with no readable collection have none on
+	// the wire and fall back to the search excerpt.
 	return collectionHint( doc ) || doc?.excerpt?.trim?.() || '';
 }
 
