@@ -139,7 +139,7 @@ Each collection shows the way the first view of its Notion database does, as far
 
 - A table, list or gallery becomes a table, list or grid; a gallery's cards show each row's cover, or the first image of the files property Notion shows on them. A board becomes a table grouped by the board's property. Calendars, timelines, charts, maps and forms become tables.
 - A grouping comes in when it puts each value in a group of its own: a select, a checkbox, a status by option, text by value or a date by day. Dates by week or month, numbers by range, text by first letter, statuses by group, and people or multi-select properties don't.
-- The properties a view shows, in its order and with its column widths, become the data view's fields. A view that lists none, like a database's untouched first view, shows them all. Created time and Last edited time show as the built-in Created and Last edited, which a sort by either can use too.
+- The properties a view shows, in its order and with its column widths, become the data view's fields. A view that lists none, like a database's untouched first view, shows them all when it's a table, and only the title when it's a list, board or gallery, as Notion does. Created time and Last edited time show as the built-in Created and Last edited, which a sort by either can use too.
 - The first sort Cortext can do is kept.
 - A filter comes in when it's one condition, or an `and` of conditions, that all have an operator the filter bar offers for that property. Otherwise none of it does, since a filter that only partly matches Notion's would hide rows Notion shows. Relative dates like `today`, dates with a time, people, and created or edited times don't come in.
 
