@@ -140,7 +140,7 @@ export default function useBreadcrumbSegments(
 		COLLECTION_QUERY
 	);
 	// Pull the mirror terms separately so we can resolve a row's
-	// `crtxt_trait` term IDs back to their owning collection. The taxonomy
+	// `crtxt_trait` term IDs back to the collections they mirror. The taxonomy
 	// uses the collection's post ID as the term slug, so the join is
 	// deterministic: term.slug parses back to collection.id.
 	const { records: traitTerms } = useEntityRecords(

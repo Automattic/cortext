@@ -8,7 +8,7 @@ import {
 import apiFetch from '@wordpress/api-fetch';
 
 /**
- * Parent collection summary attached to row documents.
+ * Summary of a row's most specific live collection.
  *
  * @typedef {Object} CortextDocumentCollection
  * @property {number} id    Collection post id.
@@ -26,7 +26,7 @@ import apiFetch from '@wordpress/api-fetch';
  * @property {string}                    path         Splat path for navigation.
  * @property {string}                    [excerpt]    Short plain-text excerpt.
  * @property {string}                    [icon]       Icon JSON blob (pages only).
- * @property {CortextDocumentCollection} [collection] Parent collection summary (rows only).
+ * @property {CortextDocumentCollection} [collection] Most specific live collection (rows only).
  */
 
 const DEFAULT_PER_PAGE = 20;

@@ -1098,7 +1098,7 @@ function SortableRowProperty( props ) {
  * tech-debt.md#td-row-properties-public-render for the frontend rendering work.
  *
  * @param {Object}   props
- * @param {number}   props.collectionId The row's parent collection ID.
+ * @param {number}   props.collectionId Collection whose properties this group shows.
  * @param {Array}    props.fields       Fields shown for this row.
  * @param {boolean}  props.isLayoutEditing Whether the user is arranging properties.
  * @param {boolean}  [props.isSaveLocked] Whether membership removal has locked field saves.

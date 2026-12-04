@@ -766,10 +766,10 @@ final class Document {
 
 	/**
 	 * Returns a `WP_Error` when `$meta` carries property keys (`field-<id>`,
-	 * `place-coords-<id>`) for fields that do not belong to the document's
-	 * collection, otherwise null. Page documents (no trait) and collection
-	 * documents (no parent collection) reject any field meta; rows only accept
-	 * meta for fields attached to their collection.
+	 * `place-coords-<id>`) for fields that do not belong to a collection the
+	 * document shows, otherwise null. Documents without traits reject any
+	 * field meta; the others only accept meta for fields attached to one of
+	 * the collections they show.
 	 *
 	 * @param int                 $post_id Document id being updated.
 	 * @param array<string,mixed> $meta    Meta payload from the REST request.
@@ -797,7 +797,7 @@ final class Document {
 	/**
 	 * Rejects field writes outside the supplied schemas or inside a collection
 	 * the current user cannot edit. Shared field definitions remain writable
-	 * when at least one owning collection the row shows is editable.
+	 * when at least one collection the row shows that carries them is editable.
 	 *
 	 * @param WP_Post[]           $collections Collections the row shows.
 	 * @param array<string,mixed> $meta        Meta payload from the REST request.

@@ -100,9 +100,8 @@ final class DocumentLocatorController {
 	}
 
 	/**
-	 * Returns the collection document ids the post belongs to. Empty array
-	 * when none. The shape is plural so multi-trait consumers don't break the
-	 * API later; single-trait callers just read `[0]`.
+	 * Returns the ids of the collections whose properties the post shows,
+	 * most specific first. Empty array when none.
 	 *
 	 * @param WP_Post $post Document to inspect.
 	 * @return int[]
