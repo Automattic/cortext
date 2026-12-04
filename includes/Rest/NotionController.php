@@ -1482,16 +1482,19 @@ final class NotionController {
 					break 2;
 				}
 				list( $kind, $id ) = $page['lookups'][0];
-				$response          = $client->get( '/' . $kind . '/' . rawurlencode( $id ) );
+				$response          = $client->get( self::lookup_path( $kind, $id ) );
 				$worked            = true;
-				if ( is_wp_error( $response ) && ! $this->is_unreachable( $response ) ) {
+				$is_view           = in_array( $kind, array( 'view_list', 'views' ), true );
+				// A view is never worth stopping the page for: only a
+				// transient error is retried.
+				if ( is_wp_error( $response ) && ( $is_view ? self::is_transient( $response ) : ! $this->is_unreachable( $response ) ) ) {
 					$this->save_content_state( $job_id, $state );
 					$this->save_job( $job_id, $job );
 					return $response;
 				}
 				array_shift( $page['lookups'] );
 				// A database the integration can't open, such as a linked
-				// view of one elsewhere, keeps its title on the page.
+				// view of one it can't see, keeps its title on the page.
 				if ( is_wp_error( $response ) ) {
 					continue;
 				}
@@ -1508,9 +1511,28 @@ final class NotionController {
 						'data_sources' => $sources,
 						'icon'         => is_array( $response['icon'] ?? null ) ? $response['icon'] : null,
 						'cover'        => is_array( $response['cover'] ?? null ) ? $response['cover'] : null,
+						'view'         => null,
 					);
+				} elseif ( 'view_list' === $kind ) {
+					$first = (string) ( $response['results'][0]['id'] ?? '' );
+					if ( '' !== $first ) {
+						$page['lookups'][] = array( 'views', $first );
+					}
+				} elseif ( 'views' === $kind ) {
+					$database_id = (string) ( $response['parent']['database_id'] ?? '' );
+					if ( isset( $page['found'][ $database_id ] ) ) {
+						$page['found'][ $database_id ]['view'] = array_intersect_key( $response, array_flip( array( 'name', 'type', 'data_source_id', 'filter', 'sorts', 'configuration' ) ) );
+					}
 				} else {
 					$page['found'][ $id ] = $response;
+					// A database linked inline shows a data source another
+					// database keeps, through a view of its own: its first.
+					$owner = (string) ( $response['parent']['database_id'] ?? '' );
+					foreach ( $page['found'] as $database_id => $database ) {
+						if ( ! empty( $database['is_inline'] ) && $database_id !== $owner && in_array( $id, (array) ( $database['data_sources'] ?? array() ), true ) ) {
+							$page['lookups'][] = array( 'view_list', (string) $database_id );
+						}
+					}
 				}
 			}
 
@@ -1595,6 +1617,13 @@ final class NotionController {
 					if ( null === $schema ) {
 						continue;
 					}
+					// A database linked on the page shows a data source
+					// another database keeps: it brings in no collection of
+					// its own.
+					if ( (string) ( $schema['parent']['database_id'] ?? '' ) !== (string) $block['id'] ) {
+						$block['child_database']['cortext_data_source'] = $data_source_id;
+						continue;
+					}
 					$existing = $job['updating'] ? $importer->find_collection( $data_source_id, (int) $job['document_id'] ) : 0;
 					if ( $existing > 0 && ! $this->can_follow_notion( $existing ) ) {
 						$collections[] = $existing;
@@ -1627,6 +1656,20 @@ final class NotionController {
 				}
 				$block['child_database']['cortext_collections'] = $collections;
 				$block['child_database']['cortext_inline']      = $database['is_inline'];
+
+				// A database of its own shows its collection's view.
+				$view = $database['view'] ?? null;
+				if ( null !== $view && isset( $block['child_database']['cortext_data_source'] ) ) {
+					$block['child_database']['cortext_view'] = $view;
+					// What the view needs to name its properties.
+					$block['child_database']['cortext_properties'] = array_map(
+						static fn( $prop ): array => array(
+							'id'   => (string) ( $prop['id'] ?? '' ),
+							'type' => (string) ( $prop['type'] ?? '' ),
+						),
+						(array) ( $page['found'][ $block['child_database']['cortext_data_source'] ]['properties'] ?? array() )
+					);
+				}
 				continue;
 			}
 
@@ -1634,6 +1677,28 @@ final class NotionController {
 				$this->place_children( $block['children'], $page, $state, $job, $importer, $run_id );
 			}
 		}
+	}
+
+	/**
+	 * Notion path of a page's lookup: a database, a data source, a view, or
+	 * the views of a database (`view_list`), first one first.
+	 *
+	 * @param string $kind Lookup kind.
+	 * @param string $id   Notion id.
+	 */
+	private static function lookup_path( string $kind, string $id ): string {
+		if ( 'view_list' === $kind ) {
+			return add_query_arg(
+				rawurlencode_deep(
+					array(
+						'database_id' => $id,
+						'page_size'   => 1,
+					)
+				),
+				'/views'
+			);
+		}
+		return '/' . $kind . '/' . rawurlencode( $id );
 	}
 
 	/**
@@ -1715,7 +1780,12 @@ final class NotionController {
 				$row_id = (int) $state['queue'][0];
 				$blocks = $this->load_page_blocks( $job_id, $row_id );
 				if ( null !== $blocks ) {
-					$this->finish_content( $job_id, $job, $state, $row_id, $importer->import_content( $row_id, $blocks ) );
+					$notes   = array();
+					$skipped = $importer->import_content( $row_id, $blocks, $notes );
+					foreach ( $notes as $note ) {
+						$job['notes'][] = array( 'collection' => (string) get_post_field( 'post_title', (int) $note['collection_id'] ) ) + $note;
+					}
+					$this->finish_content( $job_id, $job, $state, $row_id, $skipped );
 					delete_option( self::blocks_option( $job_id, $row_id ) );
 					$worked = true;
 					continue;

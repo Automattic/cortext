@@ -68,15 +68,38 @@ final class BlockConverter {
 	private $find_document;
 
 	/**
+	 * Turns a Notion view into the view of a collection view block.
+	 *
+	 * @var callable(int,array,array):array{view:array,notes:array[]}
+	 */
+	private $view_for;
+
+	/**
+	 * What didn't come across from the views of databases linked on the
+	 * page, as import notes.
+	 *
+	 * @var array[]
+	 */
+	private array $notes = array();
+
+	/**
 	 * Sets up a converter for one page.
 	 *
 	 * @param callable|null $find_document Given a Notion page or database id
 	 *                                     (dashed, lowercase), returns the
 	 *                                     id of the document it was
 	 *                                     imported as, or 0.
+	 * @param callable|null $view_for      Given a collection, a Notion view
+	 *                                     of it and the properties of the
+	 *                                     view's data source, returns the
+	 *                                     view a collection view block
+	 *                                     shows and the import notes, as
+	 *                                     `Importer::block_view()`. Without
+	 *                                     one, blocks show their default.
 	 */
-	public function __construct( ?callable $find_document = null ) {
+	public function __construct( ?callable $find_document = null, ?callable $view_for = null ) {
 		$this->find_document = $find_document ?? static fn(): int => 0;
+		$this->view_for      = $view_for;
 	}
 
 	/**
@@ -86,7 +109,31 @@ final class BlockConverter {
 	 * @param array $blocks Notion block objects, in page order.
 	 */
 	public function to_markup( array $blocks ): string {
-		return serialize_blocks( $this->convert_list( $blocks ) );
+		return $this->markups( $blocks )[0];
+	}
+
+	/**
+	 * The markup of a list of Notion blocks, and the same markup with each
+	 * collection view's settings as Notion has them instead of the
+	 * translated ones. The second tells what changed in Notion: the
+	 * translation also follows the collection's fields in Cortext.
+	 *
+	 * @param array $blocks Notion block objects, in page order.
+	 * @return array{0:string,1:string}
+	 */
+	public function markups( array $blocks ): array {
+		$converted = $this->convert_list( $blocks );
+		return array( serialize_blocks( $converted ), serialize_blocks( self::with_source_views( $converted ) ) );
+	}
+
+	/**
+	 * What didn't come across from the views of databases linked on the
+	 * page, as import notes with the collection they show.
+	 *
+	 * @return array[]
+	 */
+	public function notes(): array {
+		return $this->notes;
 	}
 
 	/**
@@ -97,6 +144,23 @@ final class BlockConverter {
 	 */
 	public function skipped(): array {
 		return $this->skipped;
+	}
+
+	/**
+	 * Converted blocks with each collection view's `view` swapped for the
+	 * Notion view it came from.
+	 *
+	 * @param array[] $blocks Parsed-block arrays.
+	 * @return array[]
+	 */
+	private static function with_source_views( array $blocks ): array {
+		foreach ( $blocks as &$block ) {
+			if ( isset( $block['sourceView'] ) ) {
+				$block['attrs']['view'] = $block['sourceView'];
+			}
+			$block['innerBlocks'] = self::with_source_views( $block['innerBlocks'] );
+		}
+		return $blocks;
 	}
 
 	/**
@@ -827,8 +891,16 @@ final class BlockConverter {
 	 *
 	 * The import marks the block with the collections it created
 	 * (`cortext_collections`) and whether the database was inline
-	 * (`cortext_inline`). Without those marks, a database imported earlier
-	 * is mentioned.
+	 * (`cortext_inline`). A database linked on the page, a view of one kept
+	 * elsewhere, is marked with the data source it shows
+	 * (`cortext_data_source`) and shows that data source's collection, when
+	 * it was imported. Without those marks, a database imported earlier is
+	 * mentioned.
+	 *
+	 * A linked database also carries its first Notion view (`cortext_view`)
+	 * with its data source's properties (`cortext_properties`), which its
+	 * collection view shows. A database of its own comes in bare and shows
+	 * its collection's view (see `Importer::import_content()`).
 	 *
 	 * @param array $block    Notion block.
 	 * @param array $data     The block's `child_database` payload.
@@ -836,8 +908,12 @@ final class BlockConverter {
 	 * @return array[]
 	 */
 	private function child_database( array $block, array $data, array $children ): array {
+		$linked      = (string) ( $data['cortext_data_source'] ?? '' );
 		$collections = array_map( 'intval', (array) ( $data['cortext_collections'] ?? array() ) );
-		if ( array() === $collections ) {
+		if ( '' !== $linked ) {
+			$found       = $this->find( $linked );
+			$collections = 0 === $found ? array() : array( $found );
+		} elseif ( array() === $collections ) {
 			$found       = $this->find( (string) ( $block['id'] ?? '' ) );
 			$collections = 0 === $found ? array() : array( $found );
 		}
@@ -845,11 +921,26 @@ final class BlockConverter {
 			return $this->unmapped( 'child_database', '', $data, $children );
 		}
 
-		$out = array();
+		$view = is_array( $data['cortext_view'] ?? null ) ? $data['cortext_view'] : null;
+		$out  = array();
 		foreach ( $collections as $collection_id ) {
-			$out[] = empty( $data['cortext_inline'] )
-				? $this->paragraph( $this->document_mention( $collection_id ) )
-				: $this->block( 'cortext/data-view', array( 'collectionId' => $collection_id ) );
+			if ( empty( $data['cortext_inline'] ) ) {
+				$out[] = $this->paragraph( $this->document_mention( $collection_id ) );
+				continue;
+			}
+			$attrs = array( 'collectionId' => $collection_id );
+			if ( null === $view || null === $this->view_for ) {
+				$out[] = $this->block( 'cortext/data-view', $attrs );
+				continue;
+			}
+			$translated              = ( $this->view_for )( $collection_id, $view, (array) ( $data['cortext_properties'] ?? array() ) );
+			$attrs['view']           = $translated['view'];
+			$converted               = $this->block( 'cortext/data-view', $attrs );
+			$converted['sourceView'] = $view;
+			$out[]                   = $converted;
+			foreach ( $translated['notes'] as $note ) {
+				$this->notes[] = array( 'collection_id' => $collection_id ) + $note;
+			}
 		}
 		return $out;
 	}

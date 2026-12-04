@@ -320,9 +320,9 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 	public function test_callout_colors_map_to_the_callout_palette(): void {
 		$attrs = array();
 		foreach ( array( 'red', 'red_background', 'default', 'not_a_color' ) as $color ) {
-			$block            = $this->block( 'callout', array( $this->text( 'Note' ) ) );
+			$block             = $this->block( 'callout', array( $this->text( 'Note' ) ) );
 			$block['callout'] += array( 'color' => $color );
-			$attrs[ $color ]  = parse_blocks( $this->convert( array( $block ) ) )[0]['attrs'];
+			$attrs[ $color ]   = parse_blocks( $this->convert( array( $block ) ) )[0]['attrs'];
 		}
 
 		$this->assertSame(
@@ -509,7 +509,13 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 	public function test_files_copied_to_the_media_library_point_at_the_copy(): void {
 		$copied = array();
 		$urls   = array();
-		foreach ( array( 'image' => 'photo.png', 'video' => 'clip.mp4', 'audio' => 'song.mp3', 'file' => 'notes.txt', 'pdf' => 'paper.pdf' ) as $type => $file ) {
+		foreach ( array(
+			'image' => 'photo.png',
+			'video' => 'clip.mp4',
+			'audio' => 'song.mp3',
+			'file'  => 'notes.txt',
+			'pdf'   => 'paper.pdf',
+		) as $type => $file ) {
 			$copied[ "block-{$type}" ] = (int) wp_insert_attachment( array( 'post_title' => $file ), $file );
 			$urls[ $type ]             = (string) wp_get_attachment_url( $copied[ "block-{$type}" ] );
 		}
@@ -699,6 +705,52 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 			. '<!-- wp:paragraph --><p>' . $mention( $collection, 'Reading list' ) . '</p><!-- /wp:paragraph -->'
 			. '<!-- wp:paragraph --><p>Not shared</p><!-- /wp:paragraph -->',
 			$markup
+		);
+		$this->assertSame( array( Report::UNSUPPORTED_BLOCK => array( 'child_database' => 1 ) ), $converter->skipped() );
+	}
+
+	public function test_a_linked_database_shows_its_data_source_collection_when_it_was_imported(): void {
+		$converter = new BlockConverter(
+			static fn( string $notion_id ): int => '41eb53d3-f058-81eb-a8a0-000bbd806043' === $notion_id ? 12 : 0,
+			static fn(): array => array(
+				'view'  => array( 'type' => 'table' ),
+				'notes' => array( array( 'reason' => 'view_filter' ) ),
+			)
+		);
+		$linked    = static fn( string $data_source ): array => array(
+			'id'             => '42bb53d3-f058-818f-95f5-deced6d1ea34',
+			'type'           => 'child_database',
+			'child_database' => array(
+				'title'               => 'Untitled',
+				'cortext_collections' => array(),
+				'cortext_inline'      => true,
+				'cortext_data_source' => $data_source,
+				'cortext_view'        => array( 'type' => 'list' ),
+				'cortext_properties'  => array(),
+			),
+		);
+
+		list( $markup, $source ) = $converter->markups( array( $linked( '41eb53d3-f058-81eb-a8a0-000bbd806043' ), $linked( '41eb53d3-f058-812b-98c5-000b19cdf5d0' ) ) );
+
+		$this->assertSame(
+			'<!-- wp:cortext/data-view {"collectionId":12,"view":{"type":"table"}} /-->'
+			. '<!-- wp:paragraph --><p>Untitled</p><!-- /wp:paragraph -->',
+			$markup
+		);
+		// The body's hash takes the view as Notion has it.
+		$this->assertSame(
+			'<!-- wp:cortext/data-view {"collectionId":12,"view":{"type":"list"}} /-->'
+			. '<!-- wp:paragraph --><p>Untitled</p><!-- /wp:paragraph -->',
+			$source
+		);
+		$this->assertSame(
+			array(
+				array(
+					'collection_id' => 12,
+					'reason'        => 'view_filter',
+				),
+			),
+			$converter->notes()
 		);
 		$this->assertSame( array( Report::UNSUPPORTED_BLOCK => array( 'child_database' => 1 ) ), $converter->skipped() );
 	}
@@ -928,13 +980,13 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 	}
 
 	public function test_numbered_lists_keep_their_start_and_format(): void {
-		$first                                           = $this->block( 'numbered_list_item', array( $this->text( 'Three' ) ), array( $this->block( 'code', array( $this->text( 'x' ) ) ) ) );
+		$first = $this->block( 'numbered_list_item', array( $this->text( 'Three' ) ), array( $this->block( 'code', array( $this->text( 'x' ) ) ) ) );
 		$first['numbered_list_item']['list_start_index'] = 3;
 		$first['numbered_list_item']['list_format']      = 'letters';
-		$roman                                           = $this->block( 'numbered_list_item', array( $this->text( 'One' ) ) );
-		$roman['numbered_list_item']['list_format']      = 'roman';
-		$numbers                                         = $this->block( 'numbered_list_item', array( $this->text( 'Uno' ) ) );
-		$numbers['numbered_list_item']['list_format']    = 'numbers';
+		$roman                                        = $this->block( 'numbered_list_item', array( $this->text( 'One' ) ) );
+		$roman['numbered_list_item']['list_format']   = 'roman';
+		$numbers                                      = $this->block( 'numbered_list_item', array( $this->text( 'Uno' ) ) );
+		$numbers['numbered_list_item']['list_format'] = 'numbers';
 
 		$markup = $this->convert(
 			array(
