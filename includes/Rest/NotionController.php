@@ -1098,7 +1098,7 @@ final class NotionController {
 					'collection_id' => $source['collection_id'],
 					'collection'    => (string) get_post_field( 'post_title', $source['collection_id'] ),
 				) + $note;
-				if ( 'formula_static' === $note['reason'] ) {
+				if ( in_array( $note['reason'], array( 'formula_static', 'values_only' ), true ) ) {
 					// Its values came in, so nothing was left out.
 					continue;
 				}

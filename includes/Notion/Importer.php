@@ -92,6 +92,14 @@ final class Importer {
 	public const META_FIELD_NOTION_TYPE   = 'cortext_notion_type';
 	public const META_ROW_PAGE_ID         = 'cortext_notion_page_id';
 
+	/**
+	 * How the ids a source makes up for rows it can't name start; no Notion
+	 * id looks like one. Such a row is found again by its title, which its
+	 * id comes from, and it's never taken for one Notion deleted, since the
+	 * source can't tell.
+	 */
+	public const MADE_UP_ID_PREFIX = 'made-up-';
+
 	/*
 	 * Bookkeeping for importing again. Nothing in it is particular to
 	 * Notion, so the keys aren't either and any other source can keep the
@@ -740,7 +748,9 @@ final class Importer {
 					$notes[ $data_source_id ][] = array(
 						'property' => (string) $name,
 						'type'     => 'formula',
-						'reason'   => 'formula_static',
+						// An export gives a formula's or a rollup's values
+						// without how it calculates them.
+						'reason'   => empty( $formula['prop']['formula']['values_only'] ) ? 'formula_static' : 'values_only',
 					);
 					unset( $pending[ $name ] );
 				}
@@ -1449,7 +1459,8 @@ final class Importer {
 
 		if ( null !== $cover ) {
 			$image = $library->copy( $cover, $document_id );
-			if ( is_int( $image ) && set_post_thumbnail( $document_id, $image ) ) {
+			// Setting the cover it has already reports a failure.
+			if ( is_int( $image ) && ( (int) get_post_thumbnail_id( $document_id ) === $image || set_post_thumbnail( $document_id, $image ) ) ) {
 				$has_cover = true;
 			} else {
 				$skipped[ Report::FILE_NOT_COPIED ]['cover'] = 1;
@@ -1553,6 +1564,7 @@ final class Importer {
 		$existing  = $this->rows_by_page_id( $collection_id, $page_ids );
 		$returning = $this->rows_that_left( $collection_id, array_diff( $page_ids, array_keys( $existing ) ) );
 		$existing += $returning;
+		$this->adopt_made_up_rows( $collection_id, $rows, $existing, $returning );
 
 		$this->rows_needing_identity = array();
 		$this->pending_links         = array();
@@ -1940,6 +1952,44 @@ final class Importer {
 	}
 
 	/**
+	 * Finds rows a source once had to make up an id for, now that it gives
+	 * them their own: the source names the made-up id along
+	 * (`cortext_made_up_id`). The row takes its own id from then on, so it
+	 * isn't imported a second time. A row that left the collection is found
+	 * too, and joins back like any row that left.
+	 *
+	 * @param int     $collection_id Collection document ID.
+	 * @param array[] $rows          Rows the source gave.
+	 * @param int[]   $existing      Row ids by page id, gaining the rows
+	 *                               found this way.
+	 * @param int[]   $returning     Row ids that left, by page id, gaining
+	 *                               the ones found this way.
+	 */
+	private function adopt_made_up_rows( int $collection_id, array $rows, array &$existing, array &$returning ): void {
+		$made_up = array();
+		foreach ( $rows as $row ) {
+			$page_id = (string) ( $row['id'] ?? '' );
+			$old_id  = (string) ( $row['cortext_made_up_id'] ?? '' );
+			if ( '' !== $old_id && $old_id !== $page_id && ! isset( $existing[ $page_id ] ) ) {
+				$made_up[ $old_id ] = $page_id;
+			}
+		}
+		if ( array() === $made_up ) {
+			return;
+		}
+		$found = $this->rows_by_page_id( $collection_id, array_keys( $made_up ) );
+		$left  = $this->rows_that_left( $collection_id, array_keys( array_diff_key( $made_up, $found ) ) );
+		foreach ( $found + $left as $old_id => $row_id ) {
+			$page_id              = $made_up[ $old_id ];
+			$existing[ $page_id ] = $row_id;
+			if ( isset( $left[ $old_id ] ) ) {
+				$returning[ $page_id ] = $row_id;
+			}
+			update_post_meta( $row_id, self::META_ROW_PAGE_ID, $page_id );
+		}
+	}
+
+	/**
 	 * Rows of the collection imported from these Notion pages, in any
 	 * status, keyed by page id.
 	 *
@@ -2214,9 +2264,10 @@ final class Importer {
 	 * leaves stays this collection's, so it comes back if Notion has it
 	 * again. Rows imported before their collection was recorded count as
 	 * this one's. Documents that got the trait in Cortext, pages in the tree
-	 * included, are left alone, and so are archived and locked rows. Nothing
-	 * moves when a newer run of the collection has started. Call it only
-	 * after a run went through every row Notion has.
+	 * included, are left alone, and so are archived and locked rows and rows
+	 * with a made-up id (`MADE_UP_ID_PREFIX`). Nothing moves when a newer
+	 * run of the collection has started. Call it only after a run went
+	 * through every row Notion has.
 	 *
 	 * @param int    $collection_id Collection document ID.
 	 * @param string $run_id        Id of the run that just finished.
@@ -2278,6 +2329,9 @@ final class Importer {
 		foreach ( $ids as $id ) {
 			$id = (int) $id;
 			if ( Documents::STATUS_ARCHIVED === get_post_status( $id ) || DocumentFreeze::is_frozen( $id ) ) {
+				continue;
+			}
+			if ( str_starts_with( (string) get_post_meta( $id, self::META_ROW_PAGE_ID, true ), self::MADE_UP_ID_PREFIX ) ) {
 				continue;
 			}
 			$others = array_values( array_diff( $documents->membership_ids( $id ), array( $collection_id ) ) );

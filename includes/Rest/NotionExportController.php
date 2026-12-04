@@ -23,6 +23,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Import\Lock;
 use Cortext\Notion\Export\Export;
+use Cortext\Notion\Export\ExportFiles;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -273,11 +274,16 @@ final class NotionExportController {
 
 		$roots = array();
 		foreach ( $index['roots'] as $id ) {
-			$roots[] = array(
+			$root = array(
 				'id'    => (string) $id,
 				'title' => (string) $index['items'][ $id ]['title'],
 				'kind'  => (string) $index['items'][ $id ]['kind'],
 			);
+			if ( 'database' === $root['kind'] ) {
+				// What `notion/import/start` takes to import it.
+				$root['data_source_id'] = ExportFiles::data_source_id( $root['id'] );
+			}
+			$roots[] = $root;
 		}
 
 		return array(

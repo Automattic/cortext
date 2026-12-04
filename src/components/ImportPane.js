@@ -219,12 +219,26 @@ export default function ImportPane() {
 		[ runJob ]
 	);
 
-	// Everything at the top of an uploaded export imports, page by page,
-	// and the export is deleted once the last one is done.
+	// Everything at the top of an uploaded export imports, one page or
+	// collection at a time, and the export is deleted once the last one is
+	// done.
 	const importExport = useCallback(
 		( { id, summary } ) => {
 			for ( const root of summary.roots ) {
-				if ( root.kind === 'page' ) {
+				if ( root.kind === 'database' ) {
+					runJob(
+						[ root.id ],
+						{
+							export_id: id,
+							data_source_ids: [ root.data_source_id ],
+						},
+						{ title: root.title, kind: 'collection' },
+						( final ) => ( {
+							document_id: final.document_id,
+							document_slug: final.document_slug,
+						} )
+					);
+				} else {
 					importPage( {
 						id: root.id,
 						title: root.title,
@@ -234,7 +248,7 @@ export default function ImportPane() {
 			}
 			queue.current = queue.current.then( () => removeExport( id ) );
 		},
-		[ importPage ]
+		[ importPage, runJob ]
 	);
 
 	// Notes name the collections a relation or rollup points to.

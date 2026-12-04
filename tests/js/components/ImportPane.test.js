@@ -94,14 +94,19 @@ describe( 'ImportPane', () => {
 		expect( mockMounts ).toBe( 1 );
 	} );
 
-	it( 'imports every page at the top of an uploaded export, then deletes it', async () => {
+	it( 'imports every page and collection at the top of an uploaded export, then deletes it', async () => {
 		mockUploadExport.mockResolvedValue( {
 			id: 'export-1',
 			summary: {
 				format: 'html',
 				roots: [
 					{ id: 'handbook', title: 'Handbook', kind: 'page' },
-					{ id: 'wiki', title: 'Wiki', kind: 'page' },
+					{
+						id: 'books',
+						title: 'Books',
+						kind: 'database',
+						data_source_id: 'export-ds-books',
+					},
 				],
 				pages: 5,
 				databases: 0,
@@ -141,7 +146,10 @@ describe( 'ImportPane', () => {
 		expect( mockRunImport.mock.calls.map( ( call ) => call[ 0 ] ) ).toEqual(
 			[
 				{ export_id: 'export-1', page_id: 'handbook' },
-				{ export_id: 'export-1', page_id: 'wiki' },
+				{
+					export_id: 'export-1',
+					data_source_ids: [ 'export-ds-books' ],
+				},
 			]
 		);
 		expect( mockUploadExport.mock.calls[ 0 ][ 0 ] ).toBe( zip );

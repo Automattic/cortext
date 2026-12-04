@@ -406,6 +406,15 @@ export function notesSummary( notes, titleOf, nameCollections = false ) {
 						),
 						name
 					);
+				case 'values_only':
+					return sprintf(
+						/* translators: %s: formula or rollup property name */
+						__(
+							'%s came in as the values Notion calculated: the export doesn’t say how to work them out.',
+							'cortext'
+						),
+						name
+					);
 				default:
 					return sprintf(
 						/* translators: %s: property name */

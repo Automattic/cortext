@@ -18,7 +18,7 @@ namespace Cortext\Notion;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Notion\Export\Export;
-use Cortext\Notion\Export\ExportSource;
+use Cortext\Notion\Export\ExportFiles;
 use WP_Error;
 
 final class MediaLibrary {
@@ -98,7 +98,7 @@ final class MediaLibrary {
 	private static function local_path( array $file ): string {
 		$path = (string) ( $file['file']['path'] ?? '' );
 		return self::is_hosted( $file )
-			&& str_starts_with( self::file_url( $file ), ExportSource::FILE_SCHEME )
+			&& str_starts_with( self::file_url( $file ), ExportFiles::FILE_SCHEME )
 			&& '' !== $path
 			&& Export::holds( $path ) ? $path : '';
 	}
