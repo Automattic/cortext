@@ -7,6 +7,7 @@ import {
 	Popover,
 	TextControl,
 	TextareaControl,
+	ToggleControl,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalNumberControl as NumberControl,
 } from '@wordpress/components';
@@ -463,6 +464,7 @@ export default function FieldSettingsPopover( {
 	const [ savedDescription, setSavedDescription ] = useState( '' );
 	const [ prefix, setPrefix ] = useState( '' );
 	const [ savedPrefix, setSavedPrefix ] = useState( '' );
+	const [ personSingle, setPersonSingle ] = useState( false );
 	const [ defaultMode, setDefaultMode ] = useState( 'none' );
 	const [ defaultValue, setDefaultValue ] = useState( '' );
 	const [ localElements, setLocalElements ] = useState( [] );
@@ -494,6 +496,7 @@ export default function FieldSettingsPopover( {
 		const initialPrefix = field.cortextFormat?.id_prefix ?? '';
 		setPrefix( initialPrefix );
 		setSavedPrefix( initialPrefix );
+		setPersonSingle( field.cortextFormat?.person_single === true );
 		setDefaultMode( defaultModeFor( field.cortextDefaultConfig, type ) );
 		setDefaultValue(
 			fieldDefaultInitialValue( field.cortextDefaultConfig, type )
@@ -557,6 +560,16 @@ export default function FieldSettingsPopover( {
 			setSavedPrefix( next );
 		}
 	}, [ persistMeta, prefix, savedPrefix ] );
+
+	const persistPersonSingle = useCallback(
+		async ( next ) => {
+			setPersonSingle( next );
+			if ( ! ( await persistMeta( { person_single: next } ) ) ) {
+				setPersonSingle( ! next );
+			}
+		},
+		[ persistMeta ]
+	);
 
 	const setDraftDefault = useCallback( ( nextMode, nextValue ) => {
 		setDefaultMode( nextMode );
@@ -652,6 +665,18 @@ export default function FieldSettingsPopover( {
 						onChange={ setPrefix }
 						onBlur={ persistPrefix }
 						__next40pxDefaultSize
+						__nextHasNoMarginBottom
+					/>
+				) : null }
+				{ type === 'person' ? (
+					<ToggleControl
+						label={ __( 'Limit to one person', 'cortext' ) }
+						help={ __(
+							'Rows that already have several people keep them.',
+							'cortext'
+						) }
+						checked={ personSingle }
+						onChange={ persistPersonSingle }
 						__nextHasNoMarginBottom
 					/>
 				) : null }

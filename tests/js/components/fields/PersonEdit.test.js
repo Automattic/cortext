@@ -1,0 +1,135 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+
+import PersonEdit from '../../../../src/components/fields/PersonEdit';
+import { searchPeople } from '../../../../src/components/mention/peopleDirectory';
+
+jest.mock( '@wordpress/components', () => {
+	const { createElement, forwardRef } = require( '@wordpress/element' );
+
+	const Button = forwardRef( ( props, ref ) => {
+		const { children, label, onClick, variant, size, ...rest } = props;
+		return createElement(
+			'button',
+			{ ref, type: 'button', onClick, 'aria-label': label, ...rest },
+			children ?? label
+		);
+	} );
+	Button.displayName = 'Button';
+
+	const SearchControl = forwardRef( ( { label, value, onChange }, ref ) =>
+		createElement( 'input', {
+			ref,
+			'aria-label': label,
+			value,
+			onChange: ( event ) => onChange( event.target.value ),
+		} )
+	);
+	SearchControl.displayName = 'SearchControl';
+
+	const Popover = ( { children } ) => createElement( 'div', null, children );
+
+	return { __esModule: true, Button, Popover, SearchControl };
+} );
+
+jest.mock( '../../../../src/components/mention/peopleDirectory', () => ( {
+	PEOPLE_PER_PAGE: 5,
+	searchPeople: jest.fn(),
+} ) );
+
+const ana = { id: 1, name: 'Ana', avatar: '' };
+const bo = { id: 2, name: 'Bo', avatar: '' };
+
+async function click( name ) {
+	await act( async () => {
+		fireEvent.click( screen.getByRole( 'button', { name } ) );
+	} );
+}
+
+// Lets the search debounce run out and its answer land.
+async function settle() {
+	await act( async () => {
+		jest.advanceTimersByTime( 250 );
+	} );
+}
+
+async function renderEdit( props ) {
+	const onSave = jest.fn();
+	await act( async () => {
+		render(
+			<PersonEdit
+				rowId={ 9 }
+				value={ [] }
+				onSave={ onSave }
+				label="Owner"
+				{ ...props }
+			/>
+		);
+	} );
+	await settle();
+	return onSave;
+}
+
+describe( 'PersonEdit', () => {
+	beforeEach( () => {
+		jest.useFakeTimers();
+		// A new array each time, like the real search.
+		searchPeople.mockReset();
+		searchPeople.mockImplementation( async () => [ ana, bo ] );
+	} );
+
+	afterEach( () => {
+		jest.useRealTimers();
+	} );
+
+	it( 'searches once per term among the people who can open the row', async () => {
+		await renderEdit();
+		await settle();
+		expect( searchPeople ).toHaveBeenCalledTimes( 1 );
+		expect( searchPeople ).toHaveBeenCalledWith( '', 9, 5 );
+
+		await act( async () => {
+			fireEvent.change( screen.getByLabelText( 'Search people' ), {
+				target: { value: 'an' },
+			} );
+		} );
+		await settle();
+		await settle();
+		expect( searchPeople ).toHaveBeenCalledTimes( 2 );
+		expect( searchPeople ).toHaveBeenLastCalledWith( 'an', 9, 5 );
+	} );
+
+	it( 'asks for more people when some are already chosen', async () => {
+		await renderEdit( { value: [ ana ] } );
+		expect( searchPeople ).toHaveBeenCalledWith( '', 9, 6 );
+	} );
+
+	it( 'waits for the first answer before saying nobody matched', async () => {
+		searchPeople.mockImplementation( () => new Promise( () => {} ) );
+		await renderEdit();
+		expect(
+			screen.queryByText( 'No people found.' )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'adds people and leaves chosen ones out of the results', async () => {
+		const onSave = await renderEdit( { value: [ ana ] } );
+		expect(
+			screen.queryByRole( 'button', { name: /^Ana$/ } )
+		).not.toBeInTheDocument();
+
+		await click( 'Bo' );
+		expect( onSave ).toHaveBeenLastCalledWith( [ 1, 2 ] );
+	} );
+
+	it( 'swaps the person when limited to one', async () => {
+		const onSave = await renderEdit( { value: [ ana ], single: true } );
+		await click( 'Bo' );
+		expect( onSave ).toHaveBeenLastCalledWith( [ 2 ] );
+	} );
+
+	it( 'removes a person', async () => {
+		const onSave = await renderEdit( { value: [ ana, bo ] } );
+		await click( 'Remove Ana' );
+		expect( onSave ).toHaveBeenLastCalledWith( [ 2 ] );
+	} );
+} );

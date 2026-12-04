@@ -540,6 +540,32 @@ describe( 'formatDisplay', () => {
 		} );
 	} );
 
+	describe( 'person', () => {
+		it( 'shows each person with their avatar', () => {
+			renderDisplay(
+				[
+					{
+						id: 1,
+						name: 'Ana Ruiz',
+						avatar: 'https://example.test/a.png',
+					},
+					{ id: 2, name: 'Bo Chen', avatar: '' },
+				],
+				'person'
+			);
+			expect( screen.getByText( 'Ana Ruiz' ) ).toBeInTheDocument();
+			expect( screen.getByText( 'Bo Chen' ) ).toBeInTheDocument();
+			expect(
+				document.querySelector( 'img.cortext-person-chip__avatar' )
+			).toHaveAttribute( 'src', 'https://example.test/a.png' );
+		} );
+
+		it( 'returns the empty string for nobody or raw IDs', () => {
+			expect( formatDisplay( [], 'person' ) ).toBe( '' );
+			expect( formatDisplay( [ 1, 2 ], 'person' ) ).toBe( '' );
+		} );
+	} );
+
 	describe( 'files', () => {
 		const files = [
 			{

@@ -32,6 +32,11 @@ final class Test_Field_Type_Converter extends BaseTestCase {
 		$this->assertFalse( FieldTypeConverter::supports( 'formula', 'text' ) );
 	}
 
+	public function test_supports_rejects_person(): void {
+		$this->assertFalse( FieldTypeConverter::supports( 'text', 'person' ) );
+		$this->assertFalse( FieldTypeConverter::supports( 'person', 'text' ) );
+	}
+
 	public function test_supports_rejects_files(): void {
 		$this->assertFalse( FieldTypeConverter::supports( 'text', 'files' ) );
 		$this->assertFalse( FieldTypeConverter::supports( 'files', 'text' ) );

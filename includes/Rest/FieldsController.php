@@ -200,6 +200,10 @@ final class FieldsController {
 							'type'     => 'string',
 							'required' => false,
 						),
+						'person_single'            => array(
+							'type'     => 'boolean',
+							'required' => false,
+						),
 					),
 				),
 			)
@@ -538,6 +542,9 @@ final class FieldsController {
 			$meta[ UniqueIdField::PREFIX_META ] = UniqueIdField::sanitize_prefix( $request->get_param( 'id_prefix' ) );
 			$meta[ UniqueIdField::LAST_META ]   = '0';
 		}
+		if ( 'person' === $type && true === $request->get_param( 'person_single' ) ) {
+			$meta[ Field::PERSON_SINGLE_META ] = '1';
+		}
 
 		$response = $this->insert_and_attach( $collection_id, $title, $meta );
 		if ( ! is_wp_error( $response ) && UniqueIdField::TYPE === $type ) {
@@ -685,6 +692,7 @@ final class FieldsController {
 				'rollup_target_relation_multiple',
 				'rollup_invalid',
 				UniqueIdField::PREFIX_META,
+				Field::PERSON_SINGLE_META,
 			) as $key
 		) {
 			$value = get_post_meta( $field_id, $key, true );
@@ -1825,6 +1833,13 @@ final class FieldsController {
 			return new WP_Error(
 				'cortext_rollup_of_files_unsupported',
 				__( 'Rollups cannot target files properties.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+		if ( 'person' === $target_type ) {
+			return new WP_Error(
+				'cortext_rollup_of_person_unsupported',
+				__( 'Rollups cannot target person properties.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}

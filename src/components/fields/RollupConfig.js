@@ -126,7 +126,9 @@ export default function RollupConfig( {
 			...( targetFields ?? [] )
 				.filter(
 					( field ) =>
-						! [ 'rollup', 'files' ].includes( field.meta?.type )
+						! [ 'rollup', 'files', 'person' ].includes(
+							field.meta?.type
+						)
 				)
 				.map( ( field ) => ( {
 					value: String( field.id ),

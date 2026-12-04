@@ -10,7 +10,7 @@ import {
 	getMentionOptionKeywords,
 	getMentionOptionLabel,
 } from './options';
-import { searchPeople } from './people';
+import { searchPeople } from './peopleDirectory';
 
 export const MENTION_COMPLETER_NAME = 'cortext/mention';
 

@@ -1275,7 +1275,7 @@ final class FieldValueIndex {
 	}
 
 	private function known_type_can_have_multiple_values( int $field_id, string $field_type ): bool {
-		return in_array( $field_type, array( 'multiselect', 'files' ), true )
+		return in_array( $field_type, array( 'multiselect', 'files', 'person' ), true )
 			|| ( 'relation' === $field_type && Relations::relation_is_multiple( $field_id ) );
 	}
 

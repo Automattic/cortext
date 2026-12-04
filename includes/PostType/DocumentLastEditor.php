@@ -66,7 +66,8 @@ final class DocumentLastEditor {
 	}
 
 	/**
-	 * Everyone who created or last edited a row of the collection, by name.
+	 * Everyone who created or last edited a row of the collection, or is in
+	 * one of its person properties, by name.
 	 *
 	 * @param int $collection_id Collection document ID.
 	 * @return array<int,array{id:int,name:string}>
@@ -77,9 +78,17 @@ final class DocumentLastEditor {
 			return array();
 		}
 
+		$meta_keys = array( self::META_KEY );
+		foreach ( Document::collection_field_ids( $collection_id ) as $field_id ) {
+			if ( 'person' === (string) get_post_meta( (int) $field_id, 'type', true ) ) {
+				$meta_keys[] = 'field-' . (int) $field_id;
+			}
+		}
+		$placeholders = implode( ', ', array_fill( 0, count( $meta_keys ), '%s' ) );
+
 		global $wpdb;
 
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One DISTINCT read over the collection's membership rows.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- One DISTINCT read over the collection's membership rows; the placeholders match the meta keys.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT u.ID AS id, u.display_name AS name FROM {$wpdb->users} AS u WHERE u.ID IN (
@@ -89,16 +98,13 @@ final class DocumentLastEditor {
 					UNION
 					SELECT CAST(pm.meta_value AS UNSIGNED) FROM {$wpdb->postmeta} AS pm
 						INNER JOIN {$wpdb->term_relationships} AS tr ON tr.object_id = pm.post_id
-						WHERE tr.term_taxonomy_id = %d AND pm.meta_key = %s
+						WHERE tr.term_taxonomy_id = %d AND pm.meta_key IN ({$placeholders})
 				) ORDER BY u.display_name ASC",
-				$tt_id,
-				Document::POST_TYPE,
-				$tt_id,
-				self::META_KEY
+				array_merge( array( $tt_id, Document::POST_TYPE, $tt_id ), $meta_keys )
 			),
 			ARRAY_A
 		);
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 
 		return array_map(
 			static fn( array $row ): array => array(

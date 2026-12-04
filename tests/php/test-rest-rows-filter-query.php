@@ -54,6 +54,7 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 			'select'      => $this->create_collection_field( $collection_id, 'Select', 'select' ),
 			'multiselect' => $this->create_collection_field( $collection_id, 'Multi', 'multiselect' ),
 			'checkbox'    => $this->create_collection_field( $collection_id, 'Done', 'checkbox' ),
+			'person'      => $this->create_collection_field( $collection_id, 'Owner', 'person' ),
 		);
 		$query         = new RowsFilterQuery();
 		$field_schema  = $query->field_schema_for( $collection_id );
@@ -678,6 +679,19 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		}
 		update_post_meta( $field_id, 'options', (string) wp_json_encode( $options ) );
 		return $field_id;
+	}
+
+	public function test_person_sort_uses_each_rows_first_name_once(): void {
+		global $wpdb;
+		$collection_id = $this->create_collection_with_slug( 'Person order', 'rows-person-order' );
+		$field_id      = $this->create_collection_field( $collection_id, 'Owner', 'person' );
+
+		$orderby = $this->sort_desc_orderby( $collection_id, $field_id );
+
+		$this->assertStringContainsString( 'MIN(cortext_sort_user.display_name)', $orderby );
+		$this->assertStringContainsString( "meta_key = 'field-{$field_id}'", $orderby );
+		$this->assertStringContainsString( 'IS NULL THEN 1 ELSE 0 END ASC', $orderby );
+		$this->assertStringEndsWith( "DESC, {$wpdb->posts}.ID ASC", $orderby );
 	}
 
 	private function create_select_with_options( int $collection_id ): int {
