@@ -30,6 +30,7 @@ use WP_REST_Server;
 
 final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 
+	use DatabaseSlashing;
 	use InMemoryPostsQuery;
 	use InMemoryTermStore;
 	use FakeNotionFiles;
@@ -111,6 +112,13 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 	 */
 	private array $also_found = array();
 
+	/**
+	 * Properties the Reading list has besides the default ones, by name.
+	 *
+	 * @var array<string,array>
+	 */
+	private array $reading_properties = array();
+
 	public function set_up(): void {
 		parent::set_up();
 		delete_option( ReportStore::OPTION );
@@ -139,6 +147,7 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		$this->renamed         = array();
 		$this->child_pages     = array();
 		$this->plain           = array();
+		$this->reading_properties = array();
 		add_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10, 3 );
 		$this->install_fake_notion_files();
 
@@ -155,6 +164,7 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 	public function tear_down(): void {
 		remove_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10 );
 		remove_all_filters( 'cortext_notion_content_tick_seconds' );
+		$this->uninstall_database_slashing();
 		$this->uninstall_fake_notion_files();
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
@@ -188,6 +198,92 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		// Every page and row, each counted once.
 		$this->assertSame( 9, $job['processed'] );
 		$this->assertSame( 9, $job['content_done'] );
+	}
+
+	public function test_pages_keep_when_they_were_created_and_last_edited_in_notion(): void {
+		$this->install_final_post_storage();
+		$this->run_import();
+
+		foreach ( array( self::HANDBOOK, self::ENGINEERING, self::HOTFIX ) as $number ) {
+			$document = $this->document( $number );
+			$this->assertSame( gmdate( 'Y-m-d H:i:s', strtotime( self::created_time( $number ) ) ), get_post_field( 'post_date_gmt', $document ) );
+			$this->assertSame( '2026-12-01 10:00:00', get_post_field( 'post_modified_gmt', $document ) );
+		}
+	}
+
+	public function test_a_page_renamed_in_notion_takes_its_new_edit_time_and_keeps_its_creation_date(): void {
+		$this->install_final_post_storage();
+		$this->run_import();
+		$policies = $this->document( self::POLICIES );
+
+		$this->renamed[ self::POLICIES ]     = 'Rules';
+		$this->plain[ self::POLICIES ]       = '2026-12-02T09:00:00.000Z';
+		$this->child_pages[ self::HANDBOOK ] = array( self::ONBOARDING, self::POLICIES );
+		$this->run_import();
+
+		$this->assertSame( 'Rules', get_post_field( 'post_title', $policies ) );
+		$this->assertSame( gmdate( 'Y-m-d H:i:s', strtotime( self::created_time( self::POLICIES ) ) ), get_post_field( 'post_date_gmt', $policies ) );
+		$this->assertSame( '2026-12-02 09:00:00', get_post_field( 'post_modified_gmt', $policies ) );
+	}
+
+	public function test_a_collection_view_on_a_page_shows_created_where_notion_had_it(): void {
+		$this->install_final_post_storage();
+		$this->reading_properties = array(
+			'Added' => array(
+				'id'           => 'add',
+				'type'         => 'created_time',
+				'created_time' => array(),
+			),
+		);
+		$this->run_import();
+
+		foreach ( parse_blocks( $this->content( self::HANDBOOK ) ) as $block ) {
+			if ( 'cortext/data-view' === $block['blockName'] ) {
+				$this->assertContains( 'created_at', $block['attrs']['view']['fields'] ?? array() );
+				return;
+			}
+		}
+		$this->fail( 'The page has no collection view.' );
+	}
+
+	public function test_a_collection_view_changed_in_cortext_doesnt_count_as_a_change_to_the_page(): void {
+		$this->install_final_post_storage();
+		$this->reading_properties = array(
+			'Added' => array(
+				'id'           => 'add',
+				'type'         => 'created_time',
+				'created_time' => array(),
+			),
+		);
+		$this->run_import();
+
+		$collection = $this->collection();
+		$blocks     = parse_blocks( (string) get_post_field( 'post_content', $collection ) );
+		foreach ( $blocks as &$block ) {
+			if ( 'cortext/data-view' === $block['blockName'] ) {
+				$block['attrs']['view']['fields'] = array( 'title' );
+			}
+		}
+		unset( $block );
+		wp_update_post(
+			array(
+				'ID'           => $collection,
+				'post_content' => wp_slash( serialize_blocks( $blocks ) ),
+			)
+		);
+		$mine = $this->content( self::HANDBOOK ) . '<!-- wp:paragraph --><p>Mine</p><!-- /wp:paragraph -->';
+		wp_update_post(
+			array(
+				'ID'           => $this->document( self::HANDBOOK ),
+				'post_content' => wp_slash( $mine ),
+			)
+		);
+
+		// Edited in Notion, same body.
+		$this->plain[ self::HANDBOOK ] = '2026-12-01T11:00:00.000Z';
+		$this->run_import();
+
+		$this->assertStringContainsString( '<p>Mine</p>', $this->content( self::HANDBOOK ) );
 	}
 
 	public function test_links_between_imported_pages_open_the_imported_documents(): void {
@@ -531,7 +627,7 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 
 	public function test_an_older_copy_outside_trash_is_the_one_updated(): void {
 		$first = $this->run_import();
-		$newer = ( new Importer() )->create_page( 'Team handbook', self::id( self::HANDBOOK ) );
+		$newer = ( new Importer() )->create_page( 'Team handbook', self::id( self::HANDBOOK ), 0, self::created_time( self::HANDBOOK ), '2026-12-01T10:00:00.000Z' );
 		wp_trash_post( $newer );
 
 		$again = $this->run_import();
@@ -543,7 +639,7 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 	public function test_a_copy_in_the_tree_wins_over_a_newer_one_elsewhere(): void {
 		$this->run_import();
 		$in_tree   = $this->document( self::CODE_REVIEW );
-		$elsewhere = ( new Importer() )->create_page( 'Code review', self::id( self::CODE_REVIEW ) );
+		$elsewhere = ( new Importer() )->create_page( 'Code review', self::id( self::CODE_REVIEW ), 0, self::created_time( self::CODE_REVIEW ), '2026-12-01T10:00:00.000Z' );
 
 		$job = $this->run_import();
 
@@ -803,6 +899,34 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 			return $this->error_response( 404, 'object_not_found' );
 		}
 
+		// The Reading list's views, when it has properties of its own.
+		if ( array() !== $this->reading_properties && '/views' === $path ) {
+			return $this->json_response(
+				array(
+					'object'      => 'list',
+					'results'     => array(
+						array(
+							'object' => 'view',
+							'id'     => 'v-reading',
+						),
+					),
+					'has_more'    => false,
+					'next_cursor' => null,
+				)
+			);
+		}
+		if ( array() !== $this->reading_properties && '/views/v-reading' === $path ) {
+			return $this->json_response(
+				array(
+					'object'         => 'view',
+					'id'             => 'v-reading',
+					'name'           => 'All',
+					'type'           => 'table',
+					'data_source_id' => self::id( self::DATA_SOURCE ),
+				)
+			);
+		}
+
 		if ( '/users/me' === $path ) {
 			return $this->json_response(
 				array(
@@ -933,7 +1057,7 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 								'single_property' => array(),
 							),
 						),
-					),
+					) + $this->reading_properties,
 				)
 			);
 		}
@@ -1001,6 +1125,7 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 			'parent'           => $parent,
 			'icon'             => null,
 			'cover'            => null,
+			'created_time'     => self::created_time( $number ),
 			'last_edited_time' => '2026-12-01T10:00:00.000Z',
 			'properties'       => array(
 				'title' => array(
@@ -1171,11 +1296,22 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 
 	private function child_page( int $number, string $title ): array {
 		return array(
-			'id'           => self::id( $number ),
-			'type'         => 'child_page',
-			'has_children' => true,
-			'child_page'   => array( 'title' => $title ),
+			'id'               => self::id( $number ),
+			'type'             => 'child_page',
+			'created_time'     => self::created_time( $number ),
+			'last_edited_time' => $this->page_object( $number )['last_edited_time'],
+			'has_children'     => true,
+			'child_page'       => array( 'title' => $title ),
 		);
+	}
+
+	/**
+	 * When a page was created in Notion: an hour apart for each page.
+	 *
+	 * @param int $number Page number.
+	 */
+	private static function created_time( int $number ): string {
+		return gmdate( 'Y-m-d\\TH:i:s.000\\Z', strtotime( '2026-11-01T00:00:00Z' ) + $number * HOUR_IN_SECONDS );
 	}
 
 	private function paragraph( array $rich_text ): array {

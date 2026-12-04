@@ -554,6 +554,20 @@ final class NotionController {
 	 * @param WP_REST_Request $request Incoming request.
 	 */
 	public function start( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		Importer::follow_notion_edit_times();
+		try {
+			return $this->start_import( $request );
+		} finally {
+			Importer::stop_following_notion_edit_times();
+		}
+	}
+
+	/**
+	 * Does the work of `start`.
+	 *
+	 * @param WP_REST_Request $request Incoming request.
+	 */
+	private function start_import( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		$client = $this->client();
 		if ( is_wp_error( $client ) ) {
 			return $client;
@@ -589,10 +603,16 @@ final class NotionController {
 				if ( null !== $refused ) {
 					return $refused;
 				}
-				$renamed     = $importer->update_page( $existing, $importer->page_title( $page ), (int) get_post_field( 'post_parent', $existing ) );
+				$renamed     = $importer->update_page( $existing, $importer->page_title( $page ), (int) get_post_field( 'post_parent', $existing ), (string) ( $page['last_edited_time'] ?? '' ) );
 				$document_id = $existing;
 			} else {
-				$document_id = $importer->create_page( $importer->page_title( $page ), (string) ( $page['id'] ?? $page_id ) );
+				$document_id = $importer->create_page(
+					$importer->page_title( $page ),
+					(string) ( $page['id'] ?? $page_id ),
+					0,
+					(string) ( $page['created_time'] ?? '' ),
+					(string) ( $page['last_edited_time'] ?? '' )
+				);
 			}
 			$kind        = 'page';
 			$sources     = array();
@@ -794,11 +814,13 @@ final class NotionController {
 			);
 		}
 
+		Importer::follow_notion_edit_times();
 		try {
 			// Read the job once holding the lock, so it includes whatever
 			// the previous tick saved.
 			return $this->run_tick( $client, $job_id, (array) $this->load_job( $job_id ) );
 		} finally {
+			Importer::stop_following_notion_edit_times();
 			$this->unlock_job( $job_id );
 		}
 	}
@@ -1544,11 +1566,11 @@ final class NotionController {
 						// Left as it is, with what's under it.
 						continue;
 					}
-					if ( $importer->update_page( $document_id, $title, $parent_id ) ) {
+					if ( $importer->update_page( $document_id, $title, $parent_id, $block['last_edited_time'] ?? '' ) ) {
 						self::count_update( $job, $document_id );
 					}
 				} else {
-					$document_id = $importer->create_page( $title, (string) $block['id'], $parent_id );
+					$document_id = $importer->create_page( $title, (string) $block['id'], $parent_id, $block['created_time'] ?? '', $block['last_edited_time'] ?? '' );
 					if ( is_wp_error( $document_id ) ) {
 						$this->add_save_failed( $job, $parent_id, $title );
 						continue;
@@ -2239,11 +2261,18 @@ final class NotionController {
 
 			// Keep only what conversion reads; the state is stored between
 			// ticks.
-			$page['blocks'][ $id ]            = array(
+			$page['blocks'][ $id ] = array(
 				'id'   => $id,
 				'type' => $type,
 				$type  => $block[ $type ] ?? array(),
 			);
+			if ( 'child_page' === $type ) {
+				// The page it becomes takes its dates.
+				$page['blocks'][ $id ] += array(
+					'created_time'     => (string) ( $block['created_time'] ?? '' ),
+					'last_edited_time' => (string) ( $block['last_edited_time'] ?? '' ),
+				);
+			}
 			$page['children'][ $parent_id ][] = $id;
 
 			$synced_from = (string) ( $block['synced_block']['synced_from']['block_id'] ?? '' );

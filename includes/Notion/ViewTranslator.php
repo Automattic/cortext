@@ -71,6 +71,15 @@ final class ViewTranslator {
 	private const TITLE_FIELD = 'title';
 
 	/**
+	 * Notion property types Cortext's built-in properties stand for, with
+	 * the data view field each shows as.
+	 */
+	public const BUILT_IN_COLUMNS = array(
+		'created_time'     => 'created_at',
+		'last_edited_time' => 'modified_at',
+	);
+
+	/**
 	 * Prefix of the data view field that shows a files property's first
 	 * image on cards, as in `src/components/fields/filesPreviewIds.js`.
 	 */
@@ -151,7 +160,7 @@ final class ViewTranslator {
 
 		$resolve = static fn( $reference ): ?array => self::field( (string) $reference, $schema, $fields );
 
-		$all     = array_map( static fn( int $id ): string => 'field-' . $id, $field_ids );
+		$all     = self::columns( $schema, $fields, $field_ids );
 		$visible = null;
 		$styles  = array();
 		// A view nobody configured, like a database's first one, lists no
@@ -215,7 +224,12 @@ final class ViewTranslator {
 
 		$skipped_sorts = array();
 		foreach ( (array) ( $view['sorts'] ?? array() ) as $sort ) {
-			$field = is_array( $sort ) && isset( $sort['property'] ) ? $resolve( $sort['property'] ) : null;
+			$field = null;
+			if ( is_array( $sort ) && isset( $sort['property'] ) ) {
+				$field = $resolve( $sort['property'] );
+			} elseif ( is_array( $sort ) && isset( self::BUILT_IN_COLUMNS[ $sort['timestamp'] ?? '' ] ) ) {
+				$field = self::built_in_field( (string) $sort['timestamp'] );
+			}
 			if ( null === $result['sort'] && null !== $field && ( self::TITLE_FIELD === $field['id'] || FieldTypeRegistry::is_sortable( $field['type'] ) ) ) {
 				$result['sort'] = array(
 					'field'     => $field['id'],
@@ -405,12 +419,64 @@ final class ViewTranslator {
 				'notion_type' => 'title',
 			);
 		}
+		if ( isset( self::BUILT_IN_COLUMNS[ $prop['type'] ?? '' ] ) ) {
+			return self::built_in_field( (string) $prop['type'] );
+		}
 		$field = $fields[ rawurldecode( (string) ( $prop['id'] ?? '' ) ) ] ?? null;
 		return null === $field ? null : array(
 			'id'          => 'field-' . $field['id'],
 			'type'        => (string) $field['type'],
 			'notion_type' => (string) ( $prop['type'] ?? '' ),
 		);
+	}
+
+	/**
+	 * The built-in data view field a Notion created or edited time shows as.
+	 *
+	 * @param string $notion_type `created_time` or `last_edited_time`.
+	 * @return array{id:string,type:string,notion_type:string}
+	 */
+	private static function built_in_field( string $notion_type ): array {
+		return array(
+			'id'          => self::BUILT_IN_COLUMNS[ $notion_type ],
+			'type'        => 'datetime',
+			'notion_type' => $notion_type,
+		);
+	}
+
+	/**
+	 * The columns of a view that doesn't list its properties: every
+	 * property of the collection, in its order, with Created and Last
+	 * edited before the first property that comes after theirs in Notion.
+	 *
+	 * @param array $schema    The data source.
+	 * @param array $fields    Cortext fields by decoded property id.
+	 * @param int[] $field_ids Every field of the collection, in order.
+	 * @return string[]
+	 */
+	private static function columns( array $schema, array $fields, array $field_ids ): array {
+		$columns  = array_map( static fn( int $id ): string => 'field-' . $id, $field_ids );
+		$position = array();
+		foreach ( array_values( (array) ( $schema['properties'] ?? array() ) ) as $index => $prop ) {
+			$field = is_array( $prop ) ? self::field( (string) ( $prop['id'] ?? '' ), $schema, $fields ) : null;
+			if ( null !== $field ) {
+				$position[ $field['id'] ] ??= $index;
+			}
+		}
+		foreach ( self::BUILT_IN_COLUMNS as $built_in ) {
+			if ( ! isset( $position[ $built_in ] ) ) {
+				continue;
+			}
+			$at = count( $columns );
+			foreach ( $columns as $index => $column ) {
+				if ( ( $position[ $column ] ?? PHP_INT_MAX ) > $position[ $built_in ] ) {
+					$at = $index;
+					break;
+				}
+			}
+			array_splice( $columns, $at, 0, array( $built_in ) );
+		}
+		return $columns;
 	}
 
 	/**

@@ -126,6 +126,10 @@ final class Documents {
 	 *   - parent  (int)             post_parent.
 	 *   - content (string)          post_content.
 	 *   - author  (int)             post_author.
+	 *   - date_gmt (string)         post_date_gmt, UTC `Y-m-d H:i:s`, on
+	 *                               create only. WordPress derives
+	 *                               post_date in the site's time zone
+	 *                               from it.
 	 *   - fields  (int[]|string[])  Schema field ids. Rewrites all
 	 *                               cortext_fields meta rows.
 	 *   - trait   (int|null)        Owning collection/trait document id.
@@ -187,6 +191,9 @@ final class Documents {
 		}
 		if ( array_key_exists( 'author', $payload ) ) {
 			$postarr['post_author'] = (int) $payload['author'];
+		}
+		if ( ! $is_update && array_key_exists( 'date_gmt', $payload ) ) {
+			$postarr['post_date_gmt'] = (string) $payload['date_gmt'];
 		}
 
 		// Single-row meta goes through `meta_input`. `cortext_fields` is
