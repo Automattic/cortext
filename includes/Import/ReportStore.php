@@ -40,6 +40,8 @@ final class ReportStore {
 	 *     @type int    $created       Documents it added.
 	 *     @type int    $updated       Documents it changed.
 	 *     @type int    $trashed       Documents it moved to Trash.
+	 *     @type int    $left          Documents that left a collection and
+	 *                                 live on in another.
 	 *     @type array  $skipped       `Report::to_array()`.
 	 * }
 	 */

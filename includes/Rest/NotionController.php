@@ -51,7 +51,8 @@
  * Cortext, and importing again picks it up: importing a data source again
  * updates its collection, and importing a page again updates its tree.
  * What's there already is updated, and only a run that saw everything
- * moves what Notion no longer has to Trash.
+ * takes out what Notion no longer has: to Trash, or out of the collection
+ * when a row lives on in another.
  *
  * @package Cortext
  */
@@ -683,6 +684,7 @@ final class NotionController {
 					'created'        => 0,
 					'updated'        => 0,
 					'trashed'        => 0,
+					'left'           => 0,
 					'content_total'  => 0,
 					'content_done'   => 0,
 					'skipped'        => self::add_counts( array(), self::report_gain( $before, $report->to_array() ) ),
@@ -752,6 +754,8 @@ final class NotionController {
 				// once.
 				'touched'       => $renamed ? array( (int) $document_id ) : array(),
 				'trashed'       => 0,
+				// Rows that left a collection and live on in another.
+				'left'          => 0,
 				// Whether a page import has seen its whole tree, which it
 				// needs before it can tell what Notion deleted.
 				'complete'      => true,
@@ -959,10 +963,12 @@ final class NotionController {
 				// Only a collection imported before has rows Notion may have
 				// dropped since.
 				if ( $updating && $job['queried'] < self::NOTION_QUERY_LIMIT ) {
-					$trashed         = $importer->trash_missing_rows( (int) $collection_id, $job_id );
-					$job['trashed'] += $trashed;
+					$retired         = $importer->retire_missing_rows( (int) $collection_id, $job_id );
+					$job['trashed'] += $retired['trashed'];
+					$job['left']    += $retired['left'];
 					if ( null !== $index ) {
-						$job['collections'][ $index ]['trashed'] += $trashed;
+						$job['collections'][ $index ]['trashed'] += $retired['trashed'];
+						$job['collections'][ $index ]['left']    += $retired['left'];
 					}
 				}
 				// The next data source counts its own rows against the limit.
@@ -2550,6 +2556,7 @@ final class NotionController {
 				'created'       => (int) $job['created'],
 				'updated'       => (int) $job['updated'],
 				'trashed'       => (int) $job['trashed'],
+				'left'          => (int) $job['left'],
 				'phase'         => (string) $job['phase'],
 				'content_total' => (int) $job['content_total'],
 				'content_done'  => (int) $job['content_done'],
@@ -2565,6 +2572,7 @@ final class NotionController {
 						'created'        => (int) $collection['created'],
 						'updated'        => (int) $collection['updated'],
 						'trashed'        => (int) $collection['trashed'],
+						'left'           => (int) $collection['left'],
 						'content_total'  => (int) $collection['content_total'],
 						'content_done'   => (int) $collection['content_done'],
 						'skipped'        => (object) $collection['skipped'],
@@ -2732,6 +2740,7 @@ final class NotionController {
 					'created'     => (int) $job['created'],
 					'updated'     => (int) $job['updated'],
 					'trashed'     => (int) $job['trashed'],
+					'left'        => (int) $job['left'],
 					'skipped'     => $job['skipped'],
 				)
 			);

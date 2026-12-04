@@ -26,7 +26,8 @@
  *   - `import_content`: takes a page's or row's fetched Notion block tree
  *     and writes it as the document's body, after the header blocks, when
  *     it changed.
- *   - `trash_missing_rows`: moves rows Notion no longer has to Trash.
+ *   - `retire_missing_rows`: takes the rows Notion no longer has out of the
+ *     collection, to Trash when they live nowhere else.
  *
  * When a database or page is imported again, what came from Notion follows
  * Notion: its titles, values and bodies are written again. Properties, rows
@@ -78,6 +79,7 @@ use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
 use Cortext\Relations;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 
@@ -101,6 +103,12 @@ final class Importer {
 
 	/** Import run that last saw the row, page or collection in its source. */
 	public const META_ROW_SYNC_RUN = '_cortext_sync_run';
+
+	/**
+	 * Collection whose import brought the row in. A row can carry other
+	 * collections' traits too, and only this one's import takes it out.
+	 */
+	public const META_SYNC_OWNER = '_cortext_sync_owner';
 
 	/** When the row was last edited in its source, as of the last import. */
 	public const META_ROW_EDITED_TIME = '_cortext_source_edited_time';
@@ -1463,8 +1471,9 @@ final class Importer {
 	 * title and Notion property values follow Notion, and values Notion
 	 * emptied are cleared. Rows in Trash, archived or locked are left as
 	 * they are.
-	 * Each row the batch writes is stamped with `$run_id`, which is how
-	 * `trash_missing_rows` tells which rows Notion no longer has.
+	 * Each row the batch writes is stamped with `$run_id` and the collection,
+	 * which is how `retire_missing_rows` tells which rows Notion no longer
+	 * has.
 	 *
 	 * @param int    $collection_id Cortext collection document ID.
 	 * @param array  $raw_rows      Notion `/query` results (page objects).
@@ -1516,11 +1525,11 @@ final class Importer {
 				array_filter( $numbers, static fn( int $number ): bool => $number > 0 && $number <= $counter )
 			);
 		}
-		$rows     = array_filter( $raw_rows, 'is_array' );
-		$existing = $this->rows_by_page_id(
-			$collection_id,
-			array_map( static fn( array $row ): string => (string) ( $row['id'] ?? '' ), $rows )
-		);
+		$rows      = array_filter( $raw_rows, 'is_array' );
+		$page_ids  = array_map( static fn( array $row ): string => (string) ( $row['id'] ?? '' ), $rows );
+		$existing  = $this->rows_by_page_id( $collection_id, $page_ids );
+		$returning = $this->rows_that_left( $collection_id, array_diff( $page_ids, array_keys( $existing ) ) );
+		$existing += $returning;
 
 		$this->rows_needing_identity = array();
 		$this->pending_links         = array();
@@ -1537,6 +1546,9 @@ final class Importer {
 			if ( $row_id > 0 && ( ! Documents::is_live_status( (string) get_post_status( $row_id ) ) || DocumentFreeze::is_frozen( $row_id ) ) ) {
 				continue;
 			}
+			// Notion has a row again that left the collection: it joins back.
+			$rejoined = isset( $returning[ $page_id ] )
+				&& is_array( $documents->change_memberships( $row_id, array_merge( $documents->membership_ids( $row_id ), array( $collection_id ) ) ) );
 
 			// Single-valued cell meta rides along on the row save through
 			// `meta`; multiselect needs one meta row per value, so collect
@@ -1704,7 +1716,7 @@ final class Importer {
 				if ( $edited_in_notion && $this->follow_notion_identity( $row_id, $emoji, null === $icon, null === $cover ) ) {
 					$changed = true;
 				}
-				if ( $changed ) {
+				if ( $changed || $rejoined ) {
 					$result['updated'][] = $row_id;
 				}
 			}
@@ -1731,6 +1743,7 @@ final class Importer {
 			// A row that failed to save is still in Notion, so it's stamped
 			// and doesn't go to Trash.
 			update_post_meta( $row_id, self::META_ROW_SYNC_RUN, $run_id );
+			update_post_meta( $row_id, self::META_SYNC_OWNER, (string) $collection_id );
 			foreach ( $files as $value ) {
 				if ( null === $value['ids'] ) {
 					$this->pending_files[] = array(
@@ -1738,7 +1751,7 @@ final class Importer {
 						'field_id' => $value['field_id'],
 						'prop_id'  => $value['prop_id'],
 						'label'    => (string) get_post_field( 'post_title', $value['field_id'] ),
-						'counted'  => $is_new || $changed,
+						'counted'  => $is_new || $changed || $rejoined,
 					);
 				}
 			}
@@ -1747,7 +1760,7 @@ final class Importer {
 				// that change only count for the others.
 				$this->pending_links[] = $link + array(
 					'row_id'  => $row_id,
-					'counted' => $is_new || $changed,
+					'counted' => $is_new || $changed || $rejoined,
 				);
 			}
 			if ( $edited_in_notion ) {
@@ -1948,6 +1961,52 @@ final class Importer {
 	}
 
 	/**
+	 * Rows this collection imported from these Notion pages that no longer
+	 * have its trait, in any status, keyed by page id: rows an import took
+	 * out when Notion dropped them (see `retire_missing_rows`), and rows
+	 * whose trait was taken off in Cortext.
+	 *
+	 * @param int      $collection_id Collection document ID.
+	 * @param string[] $page_ids      Notion page ids.
+	 * @return array<string,int>
+	 */
+	private function rows_that_left( int $collection_id, array $page_ids ): array {
+		$page_ids = array_values( array_filter( $page_ids ) );
+		if ( array() === $page_ids ) {
+			return array();
+		}
+
+		$ids = get_posts(
+			array(
+				'post_type'      => Document::POST_TYPE,
+				'post_status'    => array_keys( get_post_stati() ),
+				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+					array(
+						'key'   => self::META_SYNC_OWNER,
+						'value' => (string) $collection_id,
+					),
+					array(
+						'key'     => self::META_ROW_PAGE_ID,
+						'value'   => $page_ids,
+						'compare' => 'IN',
+					),
+				),
+				'fields'         => 'ids',
+				'orderby'        => 'ID',
+				'order'          => 'ASC',
+				'posts_per_page' => -1,
+				'no_found_rows'  => true,
+			)
+		);
+
+		$rows = array();
+		foreach ( $ids as $id ) {
+			$rows[ (string) get_post_meta( (int) $id, self::META_ROW_PAGE_ID, true ) ] ??= (int) $id;
+		}
+		return $rows;
+	}
+
+	/**
 	 * Files values of the last `import_rows` batch with a file that isn't in
 	 * the media library yet, as `{ row_id, field_id, prop_id, label,
 	 * counted }`. Copying is a download, so it waits for the content phase,
@@ -2123,18 +2182,31 @@ final class Importer {
 	}
 
 	/**
-	 * Rows of the collection that came from Notion and weren't seen by run
-	 * `$run_id` go to Trash. Archived and locked rows stay where they are,
-	 * and nothing moves when a newer run of the collection has started.
-	 * Call it only after a run went through every row Notion has.
+	 * Rows this collection's import brought in that run `$run_id` didn't
+	 * see, because Notion no longer has them, leave the collection: a row
+	 * that still lives in another collection loses only this one's trait,
+	 * the way removing the trait by hand does, and any other row goes to
+	 * Trash. A collection this one is a kind of doesn't count as another
+	 * place, since the row is only in it for being in this one. A row that
+	 * leaves stays this collection's, so it comes back if Notion has it
+	 * again. Rows imported before their collection was recorded count as
+	 * this one's. Documents that got the trait in Cortext, pages in the tree
+	 * included, are left alone, and so are archived and locked rows. Nothing
+	 * moves when a newer run of the collection has started. Call it only
+	 * after a run went through every row Notion has.
 	 *
 	 * @param int    $collection_id Collection document ID.
 	 * @param string $run_id        Id of the run that just finished.
-	 * @return int Rows moved to Trash.
+	 * @return array{trashed:int,left:int} Rows moved to Trash, and rows that
+	 *                                     only left the collection.
 	 */
-	public function trash_missing_rows( int $collection_id, string $run_id ): int {
+	public function retire_missing_rows( int $collection_id, string $run_id ): array {
+		$retired = array(
+			'trashed' => 0,
+			'left'    => 0,
+		);
 		if ( get_post_meta( $collection_id, self::META_COLLECTION_RUN, true ) !== $run_id ) {
-			return 0;
+			return $retired;
 		}
 
 		$ids = get_posts(
@@ -2147,6 +2219,18 @@ final class Importer {
 					array(
 						'key'     => self::META_ROW_PAGE_ID,
 						'compare' => 'EXISTS',
+					),
+					DocumentPlacement::outside_tree_meta_clause(),
+					array(
+						'relation' => 'OR',
+						array(
+							'key'   => self::META_SYNC_OWNER,
+							'value' => (string) $collection_id,
+						),
+						array(
+							'key'     => self::META_SYNC_OWNER,
+							'compare' => 'NOT EXISTS',
+						),
 					),
 					array(
 						'relation' => 'OR',
@@ -2167,17 +2251,45 @@ final class Importer {
 			)
 		);
 
-		$trashed = 0;
+		$documents = new Documents();
 		foreach ( $ids as $id ) {
 			$id = (int) $id;
 			if ( Documents::STATUS_ARCHIVED === get_post_status( $id ) || DocumentFreeze::is_frozen( $id ) ) {
 				continue;
 			}
+			$others = array_values( array_diff( $documents->membership_ids( $id ), array( $collection_id ) ) );
+			if ( self::lives_elsewhere( $others, $collection_id ) ) {
+				$after = $documents->change_memberships( $id, $others );
+				// A collection that's a kind of this one keeps it on the row.
+				if ( is_array( $after ) && ! in_array( $collection_id, $after, true ) ) {
+					update_post_meta( $id, self::META_SYNC_OWNER, (string) $collection_id );
+					++$retired['left'];
+				}
+				continue;
+			}
 			if ( wp_trash_post( $id ) ) {
-				++$trashed;
+				++$retired['trashed'];
 			}
 		}
-		return $trashed;
+		return $retired;
+	}
+
+	/**
+	 * Whether a row's other collections give it a live place besides
+	 * `$collection_id`. The collections `$collection_id` is a kind of don't,
+	 * unless another of them brings them too.
+	 *
+	 * @param int[] $others        The row's other collections.
+	 * @param int   $collection_id Collection the row leaves.
+	 */
+	private static function lives_elsewhere( array $others, int $collection_id ): bool {
+		$own = TraitHierarchy::closure( array_diff( $others, TraitHierarchy::ancestors( $collection_id ) ) );
+		foreach ( $own as $other_id ) {
+			if ( $other_id !== $collection_id && Documents::is_live_status( (string) get_post_status( $other_id ) ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
