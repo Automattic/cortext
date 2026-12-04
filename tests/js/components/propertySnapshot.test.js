@@ -17,13 +17,39 @@ describe( 'propertySnapshot', () => {
 			propertySnapshot( notes, {
 				meta: { 'field-237': 'x &lt; y &amp; z' },
 			} )
-		).toEqual( { text: 'x < y & z', empty: false } );
+		).toEqual( {
+			text: 'x < y & z',
+			html: 'x &lt; y &amp; z',
+			empty: false,
+		} );
 	} );
 
 	it( 'falls back to the property name when the value is empty', () => {
 		expect( propertySnapshot( notes, { meta: {} } ) ).toEqual( {
 			text: 'Notes',
+			html: 'Notes',
 			empty: true,
+		} );
+	} );
+
+	it( 'draws an option as a chip with its color', () => {
+		const mood = mapField( {
+			id: 240,
+			title: { raw: 'Mood' },
+			meta: {
+				type: 'select',
+				options: JSON.stringify( [
+					{ value: 'night', label: 'Nocturnal', color: 'purple' },
+				] ),
+			},
+		} );
+
+		expect(
+			propertySnapshot( mood, { meta: { 'field-240': 'night' } } )
+		).toEqual( {
+			text: 'Nocturnal',
+			html: '<span class="cortext-chip cortext-chip--purple">Nocturnal</span>',
+			empty: false,
 		} );
 	} );
 } );

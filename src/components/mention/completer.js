@@ -136,9 +136,19 @@ function usePropertyItems( search ) {
 						labelProps: {
 							icon: propertyIcon( field ),
 							label: propertyName( field ),
-							value: snapshot.empty
-								? __( 'Empty', 'cortext' )
-								: snapshot.text,
+							// The value the way it'll look in the text: chips,
+							// the check, a link.
+							value: snapshot.empty ? (
+								__( 'Empty', 'cortext' )
+							) : (
+								<span
+									className={ PROPERTY_CLASS }
+									// Markup built by `propertyMarkup`, which escapes values.
+									dangerouslySetInnerHTML={ {
+										__html: snapshot.html,
+									} }
+								/>
+							),
 							kind: __( 'Property:', 'cortext' ),
 						},
 					};
@@ -295,9 +305,9 @@ export function getMentionCompletion( option ) {
 							? { [ PROPERTY_EMPTY_ATTRIBUTE ]: 'true' }
 							: {} ),
 					} }
-				>
-					{ option.text }
-				</span>{ ' ' }
+					// Markup built by `propertyMarkup`, which escapes values.
+					dangerouslySetInnerHTML={ { __html: option.html } }
+				/>{ ' ' }
 			</>
 		);
 	}
