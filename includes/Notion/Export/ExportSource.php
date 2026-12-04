@@ -4,10 +4,12 @@
  * API.
  *
  * Each read answers in the shape the API gives, from the export's files, so
- * the import runs the same phases on both. Pages carry the ids Notion gave
- * them, so a page imported from an export and from the API is the same
- * page to Cortext. What the export doesn't hold answers as the API answers
- * a page it can't see (404), which the import reports and steps over.
+ * the import runs the same phases on both. Pages and rows carry the ids
+ * Notion gave them, so importing an export again updates what came in
+ * before. A database's id stands for its data source too: the export only
+ * knows the database. What the export doesn't hold answers as the API
+ * answers a page it can't see (404), which the import reports and steps
+ * over.
  *
  * @package Cortext
  */
@@ -24,12 +26,6 @@ use WP_Error;
 final class ExportSource implements Source {
 
 	/**
-	 * Scheme of the address given to a file in the export, which stays the
-	 * same from one export to the next so the media library reuses copies.
-	 */
-	public const FILE_SCHEME = 'notion-export:';
-
-	/**
 	 * The export read.
 	 *
 	 * @var Export
@@ -37,11 +33,18 @@ final class ExportSource implements Source {
 	private Export $export;
 
 	/**
-	 * The export's index, once read.
+	 * Finds and reads the export's files.
 	 *
-	 * @var array|null
+	 * @var ExportFiles
 	 */
-	private ?array $index = null;
+	private ExportFiles $files;
+
+	/**
+	 * The page each block with children sits in, once read.
+	 *
+	 * @var array<string,string>|null
+	 */
+	private ?array $block_pages = null;
 
 	/**
 	 * Each page's blocks, once read in this request, by page id.
@@ -52,97 +55,158 @@ final class ExportSource implements Source {
 
 	public function __construct( Export $export ) {
 		$this->export = $export;
+		$this->files  = new ExportFiles( $export );
 	}
 
+	/**
+	 * A page, or a row with its properties. A row without a page of its own
+	 * is found in its database.
+	 *
+	 * @param string $page_id Page id.
+	 */
 	public function page( string $page_id ) {
-		$item = $this->item( $page_id );
-		if ( null === $item || '' === $item['file'] ) {
+		$item = $this->files->item( $page_id );
+		if ( null !== $item && 'row' === $item['kind'] ) {
+			return $this->files->database( $item['in'] )->row_by_id( $page_id ) ?? self::missing();
+		}
+		if ( null === $item || 'page' !== $item['kind'] ) {
+			foreach ( $this->files->databases() as $database_id ) {
+				$row = $this->files->database( $database_id )->row_by_id( $page_id );
+				if ( null !== $row ) {
+					return $row;
+				}
+			}
 			return self::missing();
 		}
-		$document = $this->document( $item['file'] );
-		if ( null === $document ) {
-			return self::missing();
-		}
 
-		$header = HtmlTree::find( $document, static fn( array $node ): bool => 'header' === $node['tag'] ) ?? array( 'children' => array() );
-		$title  = HtmlTree::find( $header, static fn( array $node ): bool => HtmlTree::has_class( $node, 'page-title' ) );
-		$emoji  = HtmlTree::find( $header, static fn( array $node ): bool => HtmlTree::has_class( $node, 'icon' ) && '' !== HtmlTree::attribute( $node, 'data-emoji' ) );
-		$image  = HtmlTree::find( $header, static fn( array $node ): bool => 'img' === $node['tag'] && HtmlTree::has_class( $node, 'icon' ) );
-		$cover  = HtmlTree::find( $header, static fn( array $node ): bool => 'img' === $node['tag'] && HtmlTree::has_class( $node, 'page-cover-image' ) );
-
-		$icon = null;
-		if ( null !== $emoji ) {
-			$icon = array(
-				'type'  => 'emoji',
-				'emoji' => HtmlTree::attribute( $emoji, 'data-emoji' ),
-			);
-		} elseif ( null !== $image ) {
-			$src  = HtmlTree::attribute( $image, 'src' );
-			$icon = HtmlBlocks::native_icon( $src ) ?? $this->file( $item['file'], $src );
-		}
-
-		$name = null === $title ? $item['title'] : trim( HtmlTree::text( $title ) );
+		$identity = $this->files->identity( $item['file'] );
+		$title    = $identity['title'] ?? $item['title'];
 		return array(
 			'object'           => 'page',
 			'id'               => $page_id,
 			'last_edited_time' => '',
-			'icon'             => $icon,
-			'cover'            => null === $cover ? null : $this->file( $item['file'], HtmlTree::attribute( $cover, 'src' ) ),
+			'icon'             => $identity['icon'],
+			'cover'            => $identity['cover'],
 			'properties'       => array(
 				'title' => array(
 					'id'    => 'title',
 					'type'  => 'title',
-					'title' => array(
-						array(
-							'type'       => 'text',
-							'text'       => array( 'content' => $name ),
-							'plain_text' => $name,
-						),
-					),
+					'title' => array( ExportFiles::text( $title ) ),
 				),
 			),
 		);
 	}
 
+	/**
+	 * A database's data source.
+	 *
+	 * @param string $data_source_id Data source id.
+	 */
 	public function data_source( string $data_source_id ) {
-		return self::missing();
+		$database_id = $this->files->database_of_source( $data_source_id );
+		return '' === $database_id ? self::missing() : $this->files->database( $database_id )->data_source();
 	}
 
 	public function database( string $database_id ) {
-		return self::missing();
+		if ( ! $this->is_database( $database_id ) ) {
+			return self::missing();
+		}
+		$item     = (array) $this->files->item( $database_id );
+		$identity = '' === $item['file'] ? array(
+			'icon'  => null,
+			'cover' => null,
+		) : $this->files->identity( $item['file'] );
+
+		return array(
+			'object'       => 'database',
+			'id'           => $database_id,
+			'title'        => array( ExportFiles::text( $item['title'] ) ),
+			// A database with no page of its own sits right in its page.
+			'is_inline'    => '' === $item['file'],
+			'icon'         => $identity['icon'],
+			'cover'        => $identity['cover'],
+			'data_sources' => array(
+				array(
+					'id'   => ExportFiles::data_source_id( $database_id ),
+					'name' => $item['title'],
+				),
+			),
+		);
 	}
 
+	/**
+	 * One page of a data source's rows. The cursor is the next row's
+	 * position.
+	 *
+	 * @param string      $data_source_id Data source id.
+	 * @param int         $page_size      Rows at most.
+	 * @param string|null $cursor         Position to start from.
+	 */
 	public function query( string $data_source_id, int $page_size, ?string $cursor = null ) {
-		return self::missing();
+		$database_id = $this->files->database_of_source( $data_source_id );
+		if ( '' === $database_id ) {
+			return self::missing();
+		}
+		$database = $this->files->database( $database_id );
+		$offset   = max( 0, (int) $cursor );
+		$next     = $offset + $page_size;
+		$more     = $next < $database->count();
+		return array(
+			'object'      => 'list',
+			'results'     => $database->rows( $offset, $page_size ),
+			'has_more'    => $more,
+			'next_cursor' => $more ? (string) $next : null,
+		);
 	}
 
 	/**
 	 * A page's blocks, or a block's, all at once. The import asks for a
 	 * nested block's children by the block's id alone, so the page each
-	 * block with children sits in is noted as the page is read.
+	 * block with children sits in is noted as the page is read. A row
+	 * without a page of its own has no blocks.
 	 *
 	 * @param string      $block_id Block or page id.
 	 * @param string|null $cursor   Unused: everything comes in one answer.
 	 */
 	public function children( string $block_id, ?string $cursor = null ) {
-		$item = $this->item( $block_id );
+		$item = $this->files->item( $block_id );
 		if ( null !== $item ) {
-			$blocks = $this->blocks( $block_id );
+			$blocks = 'database' === $item['kind'] ? null : $this->blocks( $block_id );
 			return null === $blocks ? self::missing() : self::listed( $blocks );
 		}
 
 		$page_id = (string) ( $this->block_pages()[ $block_id ] ?? '' );
-		$blocks  = '' === $page_id ? null : $this->blocks( $page_id );
-		$block   = null === $blocks ? null : self::find_block( $blocks, $block_id );
-		return null === $block ? self::missing() : self::listed( $block['children'] );
+		$blocks  = '' === $page_id ? array() : (array) $this->blocks( $page_id );
+		$block   = self::find_block( $blocks, $block_id );
+		return self::listed( null === $block ? array() : $block['children'] );
 	}
 
+	/**
+	 * A row's relations come whole, so this is never asked for.
+	 *
+	 * @param string      $page_id     Page id.
+	 * @param string      $property_id Property id.
+	 * @param string|null $cursor      Cursor.
+	 */
 	public function property_items( string $page_id, string $property_id, ?string $cursor = null ) {
 		return self::missing();
 	}
 
+	/**
+	 * The export doesn't say how a database's views are set up, so it has
+	 * none to bring in.
+	 *
+	 * @param string      $database_id Database id.
+	 * @param string|null $cursor      Cursor.
+	 * @param int         $page_size   Views at most.
+	 */
 	public function views( string $database_id, ?string $cursor = null, int $page_size = 100 ) {
-		return self::missing();
+		return array(
+			'object'      => 'list',
+			'results'     => array(),
+			'has_more'    => false,
+			'next_cursor' => null,
+		);
 	}
 
 	public function view( string $view_id ) {
@@ -161,18 +225,18 @@ final class ExportSource implements Source {
 		if ( isset( $this->pages[ $page_id ] ) ) {
 			return $this->pages[ $page_id ];
 		}
-		$item     = $this->item( $page_id );
-		$document = null === $item || '' === $item['file'] ? null : $this->document( $item['file'] );
+		$item     = $this->files->item( $page_id );
+		$document = null === $item ? null : $this->files->document( $item['file'] );
 		if ( null === $document ) {
 			return null;
 		}
 
-		$index  = $this->index();
+		$files  = $this->files;
 		$reader = new HtmlBlocks(
 			$page_id,
-			fn( string $href ): array => $this->file( $item['file'], $href ),
-			static function ( string $id ) use ( $index, $page_id ): string {
-				$nested = $index['items'][ $id ] ?? null;
+			fn( string $href ): array => $this->files->file( $item['file'], $href ),
+			static function ( string $id ) use ( $files, $page_id ): string {
+				$nested = $files->item( $id );
 				if ( null === $nested || $nested['in'] !== $page_id ) {
 					return '';
 				}
@@ -185,56 +249,16 @@ final class ExportSource implements Source {
 		$known   = count( $parents );
 		self::note_parents( $blocks, $page_id, $parents );
 		if ( count( $parents ) !== $known ) {
-			$this->save_block_pages( $parents );
+			$this->block_pages = $parents;
+			$this->export->write( 'blocks.json', (string) wp_json_encode( $parents ) );
 		}
 
 		$this->pages[ $page_id ] = $blocks;
 		return $blocks;
 	}
 
-	/**
-	 * A Notion file object for an address a page writes: a file in the
-	 * export, or one elsewhere. A file in the export is named with an
-	 * address that leaves out where the export sits, and its full path goes
-	 * along so the media library can copy it.
-	 *
-	 * @param string $page_file The page's file in the export.
-	 * @param string $href      Address as the page writes it.
-	 */
-	private function file( string $page_file, string $href ): array {
-		if ( preg_match( '#^[a-z][a-z0-9+.-]*:#i', $href ) ) {
-			return array(
-				'type'     => 'external',
-				'external' => array( 'url' => $href ),
-			);
-		}
-
-		$folder   = dirname( $page_file );
-		$relative = ( '.' === $folder ? '' : $folder . '/' ) . rawurldecode( (string) strtok( $href, '?#' ) );
-		$path     = $this->export->path( $relative );
-		$file     = array( 'url' => self::FILE_SCHEME . implode( '/', array_map( 'rawurlencode', explode( '/', $relative ) ) ) );
-		if ( null !== $path ) {
-			$file['path'] = $path;
-		}
-		return array(
-			'type' => 'file',
-			'file' => $file,
-		);
-	}
-
-	private function item( string $id ): ?array {
-		$item = $this->index()['items'][ $id ] ?? null;
-		return is_array( $item ) && 'database' !== $item['kind'] ? $item : null;
-	}
-
-	private function index(): array {
-		$this->index ??= $this->export->index();
-		return $this->index;
-	}
-
-	private function document( string $file ): ?array {
-		$path = $this->export->path( $file );
-		return null === $path ? null : HtmlTree::parse( (string) file_get_contents( $path ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+	private function is_database( string $id ): bool {
+		return 'database' === ( $this->files->item( $id )['kind'] ?? '' );
 	}
 
 	/**
@@ -244,12 +268,11 @@ final class ExportSource implements Source {
 	 * @return array<string,string>
 	 */
 	private function block_pages(): array {
-		$pages = json_decode( $this->export->read( 'blocks.json' ), true );
-		return is_array( $pages ) ? $pages : array();
-	}
-
-	private function save_block_pages( array $pages ): void {
-		$this->export->write( 'blocks.json', (string) wp_json_encode( $pages ) );
+		if ( null === $this->block_pages ) {
+			$pages             = json_decode( $this->export->read( 'blocks.json' ), true );
+			$this->block_pages = is_array( $pages ) ? $pages : array();
+		}
+		return $this->block_pages;
 	}
 
 	private static function note_parents( array $blocks, string $page_id, array &$parents ): void {

@@ -107,6 +107,17 @@ describe( 'notesSummary', () => {
 		] );
 	} );
 
+	it( 'says which formulas and rollups an export brought as values', () => {
+		expect(
+			notesSummary(
+				[ { property: 'Task count', reason: 'values_only' } ],
+				titleOf
+			)
+		).toEqual( [
+			'Task count came in as the values Notion calculated: the export doesn’t say how to work them out.',
+		] );
+	} );
+
 	it( 'says what a Notion view lost on the way in', () => {
 		expect(
 			notesSummary(

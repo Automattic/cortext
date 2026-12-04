@@ -11,6 +11,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Documents;
 use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
 use Cortext\Notion\Export\Export;
@@ -33,25 +34,26 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 	use InMemoryPostsQuery;
 	use InMemoryTermStore;
 	use FakeNotionFiles;
+	use DatabaseSlashing;
 
 	private const HANDBOOK    = 'a1000000-0000-4000-8000-000000000001';
 	private const ONBOARDING  = 'a1000000-0000-4000-8000-000000000002';
 	private const ENGINEERING = 'a1000000-0000-4000-8000-000000000003';
 	private const RELEASE     = 'a1000000-0000-4000-8000-000000000004';
 	private const ELSEWHERE   = 'a1000000-0000-4000-8000-000000000099';
+	private const WORKSPACE   = 'a2000000-0000-4000-8000-000000000001';
+	private const PROJECTS    = 'a2000000-0000-4000-8000-000000000002';
+	private const TASKS       = 'a2000000-0000-4000-8000-000000000003';
+	private const ALPHA       = 'a2000000-0000-4000-8000-000000000011';
+	private const BETA        = 'a2000000-0000-4000-8000-000000000012';
+	private const WRITE_DOCS  = 'a2000000-0000-4000-8000-000000000021';
+	private const REVIEW      = 'a2000000-0000-4000-8000-000000000022';
 
 	/**
 	 * Chunk size the upload is asked to use, small so the fixtures come in
 	 * several chunks.
 	 */
 	private const CHUNK = 1024;
-
-	/**
-	 * Files the fixtures add to the export, by path.
-	 *
-	 * @var array<string,string>
-	 */
-	private array $extra = array();
 
 	/**
 	 * Archives the tests wrote, removed afterwards.
@@ -71,7 +73,11 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 		$this->install_in_memory_term_store();
 		$this->install_in_memory_posts_query();
 		$this->install_fake_notion_files();
-		$this->extra = array();
+
+		$trait_taxonomy = new TraitTaxonomy();
+		add_action( 'added_post_meta', array( $trait_taxonomy, 'sync_term_on_meta_change' ), 10, 4 );
+		add_action( 'updated_post_meta', array( $trait_taxonomy, 'sync_term_on_meta_change' ), 10, 4 );
+		add_action( 'deleted_post_meta', array( $trait_taxonomy, 'sync_term_on_meta_change' ), 10, 4 );
 
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		( new NotionController() )->register();
@@ -87,6 +93,7 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 			wp_delete_file( $archive );
 		}
 		$this->remove_tree( $this->uploads_dir . '/cortext-imports' );
+		$this->uninstall_database_slashing();
 		$this->uninstall_fake_notion_files();
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
@@ -164,7 +171,7 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 		$content = $this->content( self::ONBOARDING );
 		$this->assertMatchesRegularExpression( '/<!-- wp:image \{"id":(\d+),"sizeSlug":"full"\} -->/', $content );
 		preg_match( '/"id":(\d+)/', $content, $matches );
-		$this->assertSame( 'notion-export:Handbook/Onboarding/chart.png', get_post_meta( (int) $matches[1], MediaLibrary::META_FILE, true ) );
+		$this->assertMatchesRegularExpression( '#^notion-export:[0-9a-f]{32}/Handbook/Onboarding/chart\.png$#', (string) get_post_meta( (int) $matches[1], MediaLibrary::META_FILE, true ) );
 		$this->assertSame( array(), $this->file_downloads );
 	}
 
@@ -311,6 +318,24 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 		$this->assertSame( array(), glob( $this->uploads_dir . '/cortext-imports/*', GLOB_ONLYDIR ), 'A turned-down export leaves nothing behind.' );
 	}
 
+	public function test_a_split_export_with_a_part_too_big_stops_before_writing_it(): void {
+		$limit = static fn(): int => 2048;
+		add_filter( 'cortext_notion_export_max_bytes', $limit );
+		// A part stored without compression inflates the small upload.
+		$path             = wp_tempnam( 'part' );
+		$this->archives[] = $path;
+		$zip              = new ZipArchive();
+		$zip->open( $path, ZipArchive::CREATE | ZipArchive::OVERWRITE );
+		$zip->addFromString( 'Big a1000000000040008000000000000001.html', str_repeat( 'a', 8000 ) );
+		$zip->setCompressionName( 'Big a1000000000040008000000000000001.html', ZipArchive::CM_STORE );
+		$zip->close();
+		$response = $this->upload_response( $this->archive( array( 'Export-Part-1.zip' => (string) file_get_contents( $path ) ) ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		remove_filter( 'cortext_notion_export_max_bytes', $limit );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertStringContainsString( 'too big', $response->get_data()['message'] );
+	}
+
 	public function test_an_unpack_already_running_is_waited_for(): void {
 		$export = $this->create_export( 10 );
 		update_option( 'cortext_notion_export_' . $export['id'] . '_lock', (string) ( time() + 60 ), false );
@@ -400,6 +425,259 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 		$this->assertDirectoryDoesNotExist( $this->uploads_dir . '/cortext-imports/' . $upload['id'] );
 	}
 
+	public function test_the_summary_counts_databases_and_their_row_pages(): void {
+		$upload = $this->upload( $this->archive( $this->workspace() ) );
+
+		$this->assertSame( array( 1, 2, 2 ), array( $upload['summary']['pages'], $upload['summary']['databases'], $upload['summary']['rows'] ) );
+	}
+
+	public function test_databases_become_collections_with_every_row_of_their_csv(): void {
+		$job = $this->import( $this->upload( $this->archive( $this->workspace() ) ) );
+
+		$this->assertSame( 'done', $job['status'] );
+		$this->assertSame( array( 'Alpha', 'Beta', 'Gamma' ), $this->row_titles( $this->collection( 'Projects' ) ) );
+		$this->assertSame( array( 'Write docs', 'Review' ), $this->row_titles( $this->collection( 'Tasks' ) ) );
+		$this->assertSame( 'Draft the guide.', wp_strip_all_tags( $this->content( self::WRITE_DOCS ) ) );
+	}
+
+	public function test_a_database_on_its_own_page_is_mentioned_and_one_in_the_page_shows_there(): void {
+		$this->import( $this->upload( $this->archive( $this->workspace() ) ) );
+
+		$content = $this->content( self::WORKSPACE );
+		$this->assertStringContainsString( $this->mention( $this->collection( 'Projects' ) ), $content );
+		$this->assertStringContainsString( '<!-- wp:cortext/data-view {"collectionId":' . $this->collection( 'Tasks' ) . '} /-->', $content );
+	}
+
+	public function test_rows_keep_their_notion_ids_or_the_one_a_link_gives_them(): void {
+		$this->import( $this->upload( $this->archive( $this->workspace() ) ) );
+
+		$this->assertCount( 1, $this->documents( self::ALPHA ) );
+		$this->assertCount( 1, $this->documents( self::BETA ), 'Beta has no page, but a task links to it.' );
+		$this->assertCount( 1, $this->documents( self::REVIEW ), 'Neither has Review.' );
+		$gamma = $this->row( $this->collection( 'Projects' ), 'Gamma' );
+		$this->assertStringStartsWith( Importer::MADE_UP_ID_PREFIX, (string) get_post_meta( $gamma, Importer::META_ROW_PAGE_ID, true ) );
+	}
+
+	public function test_property_types_come_from_the_row_pages_the_table_and_the_values(): void {
+		$this->import( $this->upload( $this->archive( $this->workspace() ) ) );
+
+		$this->assertSame(
+			array(
+				'Status' => 'select',
+				'Budget' => 'number',
+				'Tasks'  => 'relation',
+				'Owner'  => 'text',
+			),
+			$this->field_types( $this->collection( 'Projects' ) )
+		);
+		$this->assertSame(
+			array(
+				'Project'  => 'relation',
+				'Done'     => 'checkbox',
+				'Estimate' => 'number',
+				'Due'      => 'date',
+			),
+			$this->field_types( $this->collection( 'Tasks' ) )
+		);
+		$budget = $this->field( $this->collection( 'Projects' ), 'Budget' );
+		$this->assertStringContainsString( 'dollar', (string) get_post_meta( $budget, 'number_format', true ) );
+		$status = $this->field( $this->collection( 'Projects' ), 'Status' );
+		$this->assertStringContainsString( 'blue', (string) get_post_meta( $status, 'options', true ) );
+	}
+
+	public function test_row_values_come_from_the_csv(): void {
+		$this->import( $this->upload( $this->archive( $this->workspace() ) ) );
+
+		$projects = $this->collection( 'Projects' );
+		$alpha    = $this->row( $projects, 'Alpha' );
+		$this->assertSame( 'Doing', get_post_meta( $alpha, 'field-' . $this->field( $projects, 'Status' ), true ) );
+		$this->assertEquals( 1000, get_post_meta( $alpha, 'field-' . $this->field( $projects, 'Budget' ), true ) );
+
+		$tasks  = $this->collection( 'Tasks' );
+		$review = $this->row( $tasks, 'Review' );
+		$this->assertSame( '2026-11-01', get_post_meta( $review, 'field-' . $this->field( $tasks, 'Due' ), true ) );
+		$this->assertEquals( 1, get_post_meta( $review, 'field-' . $this->field( $tasks, 'Estimate' ), true ) );
+	}
+
+	public function test_a_rows_created_date_comes_from_its_created_property(): void {
+		$this->install_database_slashing();
+		$notes = 'a4000000-0000-4000-8000-000000000002';
+		$files = array(
+			'Workspace ' . self::hex( self::WORKSPACE ) . '.html' => self::page(
+				self::WORKSPACE,
+				'Workspace',
+				'',
+				'<div id="' . $notes . '" class="collection-content" dir="ltr"><h4 class="collection-title">Notes</h4><div class="collection-content-wrapper"><table class="collection-content"><thead><tr>'
+				. self::header_cell( 'font', 'Name' ) . self::header_cell( 'clock', 'Created' )
+				. '</tr></thead><tbody></tbody></table></div></div>'
+			),
+			'Workspace/Notes ' . self::hex( $notes ) . '.csv'      => "Name,Created\nKickoff,\"November 20, 2026 12:40 PM\"\n",
+		);
+		$this->import( $this->upload( $this->archive( $files ) ) );
+
+		$row = $this->row( $this->collection( 'Notes' ), 'Kickoff' );
+		$this->assertSame( '2026-11-20 12:40:00', get_post_field( 'post_date_gmt', $row ) );
+		// With no edited property, the row counts as edited on every import,
+		// so its content follows the export.
+		$this->assertSame( '', get_post_meta( $row, Importer::META_ROW_EDITED_TIME, true ) );
+	}
+
+	public function test_a_rows_created_date_is_the_earliest_of_its_clock_columns(): void {
+		$this->install_database_slashing();
+		$notes = 'a4000000-0000-4000-8000-000000000003';
+		$files = array(
+			'Workspace ' . self::hex( self::WORKSPACE ) . '.html' => self::page(
+				self::WORKSPACE,
+				'Workspace',
+				'',
+				'<div id="' . $notes . '" class="collection-content" dir="ltr"><h4 class="collection-title">Notes</h4><div class="collection-content-wrapper"><table class="collection-content"><thead><tr>'
+				. self::header_cell( 'font', 'Name' ) . self::header_cell( 'clock', 'Created' ) . self::header_cell( 'clock', 'Edited' )
+				. '</tr></thead><tbody></tbody></table></div></div>'
+			),
+			'Workspace/Notes ' . self::hex( $notes ) . '.csv'      => "Name,Created,Edited\nKickoff,\"November 20, 2026 12:40 PM\",\"December 3, 2026 1:17 PM\"\n",
+		);
+		$this->import( $this->upload( $this->archive( $files ) ) );
+
+		$row = $this->row( $this->collection( 'Notes' ), 'Kickoff' );
+		$this->assertSame( '2026-11-20 12:40:00', get_post_field( 'post_date_gmt', $row ) );
+		$this->assertSame( '2026-12-03T13:17:00', get_post_meta( $row, Importer::META_ROW_EDITED_TIME, true ) );
+	}
+
+	public function test_formulas_come_in_as_their_values_with_a_note(): void {
+		$job = $this->import( $this->upload( $this->archive( $this->workspace() ) ) );
+
+		$this->assertContains(
+			array(
+				'property' => 'Estimate',
+				'reason'   => 'values_only',
+			),
+			array_map(
+				static fn( array $note ): array => array(
+					'property' => $note['property'],
+					'reason'   => $note['reason'],
+				),
+				$job['notes']
+			)
+		);
+		$this->assertArrayNotHasKey( Report::UNSUPPORTED_PROPERTY, (array) $job['skipped'] );
+	}
+
+	public function test_relations_pair_up_and_link_the_rows(): void {
+		$this->import( $this->upload( $this->archive( $this->workspace() ) ) );
+
+		$projects = $this->collection( 'Projects' );
+		$tasks    = $this->collection( 'Tasks' );
+		$this->assertSame( $tasks, (int) get_post_meta( $this->field( $projects, 'Tasks' ), 'related_collection_id', true ) );
+		$this->assertSame( $this->field( $tasks, 'Project' ), (int) get_post_meta( $this->field( $projects, 'Tasks' ), 'relation_reverse_field_id', true ), 'The two relations are one pair.' );
+		$this->assertSame( array( $this->row( $tasks, 'Write docs' ) ), $this->links( $this->row( $projects, 'Alpha' ), $this->field( $projects, 'Tasks' ) ) );
+		$this->assertSame( array( $this->row( $tasks, 'Review' ) ), $this->links( $this->row( $projects, 'Beta' ), $this->field( $projects, 'Tasks' ) ) );
+	}
+
+	public function test_importing_again_finds_every_row_including_the_ones_named_by_title(): void {
+		$this->import( $this->upload( $this->archive( $this->workspace() ) ) );
+		$job = $this->import( $this->upload( $this->archive( $this->workspace() ) ) );
+
+		$this->assertSame( 0, $job['created'] );
+		$this->assertSame( array( 'Alpha', 'Beta', 'Gamma' ), $this->row_titles( $this->collection( 'Projects' ) ) );
+		$this->assertSame( array( 'Write docs', 'Review' ), $this->row_titles( $this->collection( 'Tasks' ) ) );
+	}
+
+	public function test_a_row_takes_the_page_with_its_own_title_before_one_that_starts_it(): void {
+		$plan     = 'a3000000-0000-4000-8000-000000000001';
+		$planning = 'a3000000-0000-4000-8000-000000000002';
+		$files    = $this->workspace();
+		$csv      = 'Workspace/Projects ' . self::hex( self::PROJECTS ) . '.csv';
+
+		$files[ $csv ] .= "Planning,,,,\nPlan,,,,\n";
+		$files[ 'Workspace/Projects/Plan ' . self::hex( $plan ) . '.html' ]         = self::row_page( $plan, 'Plan', '', '' );
+		$files[ 'Workspace/Projects/Planning ' . self::hex( $planning ) . '.html' ] = self::row_page( $planning, 'Planning', '', '' );
+		$this->import( $this->upload( $this->archive( $files ) ) );
+
+		$this->assertSame( 'Plan', get_post_field( 'post_title', $this->document( $plan ) ) );
+		$this->assertSame( 'Planning', get_post_field( 'post_title', $this->document( $planning ) ) );
+	}
+
+	public function test_a_row_without_a_title_takes_its_untitled_page(): void {
+		$untitled = 'a3000000-0000-4000-8000-000000000003';
+		$files    = $this->workspace();
+		$csv      = 'Workspace/Projects ' . self::hex( self::PROJECTS ) . '.csv';
+
+		$files[ $csv ] .= ",,,,\n";
+		$files[ 'Workspace/Projects/Untitled ' . self::hex( $untitled ) . '.html' ] = self::row_page( $untitled, '', '', '<p id="b5000000-0000-4000-8000-000000000001" class="" dir="auto">No title here.</p>' );
+		$this->import( $this->upload( $this->archive( $files ) ) );
+
+		$this->assertSame( 'No title here.', wp_strip_all_tags( $this->content( $untitled ) ) );
+	}
+
+	public function test_rows_without_a_title_take_the_page_that_shows_their_values(): void {
+		$amy   = 'a3000000-0000-4000-8000-000000000005';
+		$zed   = 'a3000000-0000-4000-8000-000000000006';
+		$files = $this->workspace();
+		$csv   = 'Workspace/Projects ' . self::hex( self::PROJECTS ) . '.csv';
+		$owner = static fn( string $name ): string => '<tr class="property-row property-row-text"><th>Owner</th><td>' . $name . '</td></tr>';
+
+		// The CSV lists Zed's row first; the file names sort Amy's first.
+		$files[ $csv ] .= ",,,,Zed\n,,,,Amy\n";
+		$files[ 'Workspace/Projects/Untitled ' . self::hex( $amy ) . '.html' ] = self::row_page( $amy, '', $owner( 'Amy' ), '<p id="b6000000-0000-4000-8000-000000000001" class="" dir="auto">Amy notes.</p>' );
+		$files[ 'Workspace/Projects/Untitled ' . self::hex( $zed ) . '.html' ] = self::row_page( $zed, '', $owner( 'Zed' ), '<p id="b6000000-0000-4000-8000-000000000002" class="" dir="auto">Zed notes.</p>' );
+		$this->import( $this->upload( $this->archive( $files ) ) );
+
+		$field = 'field-' . $this->field( $this->collection( 'Projects' ), 'Owner' );
+		$this->assertSame( 'Zed', get_post_meta( $this->document( $zed ), $field, true ) );
+		$this->assertSame( 'Zed notes.', wp_strip_all_tags( $this->content( $zed ) ) );
+		$this->assertSame( 'Amy', get_post_meta( $this->document( $amy ), $field, true ) );
+	}
+
+	public function test_a_row_that_gets_a_page_keeps_the_row_its_made_up_id_named(): void {
+		$this->import( $this->upload( $this->archive( $this->workspace() ) ) );
+		$gamma = $this->row( $this->collection( 'Projects' ), 'Gamma' );
+
+		$id    = 'a3000000-0000-4000-8000-000000000004';
+		$files = $this->workspace();
+		$files[ 'Workspace/Projects/Gamma ' . self::hex( $id ) . '.html' ] = self::row_page( $id, 'Gamma', '', '' );
+		$this->import( $this->upload( $this->archive( $files ) ) );
+
+		$this->assertSame( array( 'Alpha', 'Beta', 'Gamma' ), $this->row_titles( $this->collection( 'Projects' ) ) );
+		$this->assertSame( $gamma, $this->document( $id ) );
+	}
+
+	public function test_a_row_with_a_made_up_id_taken_out_in_cortext_joins_back_when_it_gets_a_page(): void {
+		$this->import( $this->upload( $this->archive( $this->workspace() ) ) );
+		$projects = $this->collection( 'Projects' );
+		$gamma    = $this->row( $projects, 'Gamma' );
+		( new Documents() )->change_memberships( $gamma, array( $this->collection( 'Tasks' ) ) );
+
+		$id    = 'a3000000-0000-4000-8000-000000000004';
+		$files = $this->workspace();
+		$files[ 'Workspace/Projects/Gamma ' . self::hex( $id ) . '.html' ] = self::row_page( $id, 'Gamma', '', '' );
+		$this->import( $this->upload( $this->archive( $files ) ) );
+
+		$this->assertSame( $gamma, $this->document( $id ), 'No second Gamma comes in.' );
+		$this->assertContains( $projects, ( new Documents() )->membership_ids( $gamma ), 'It joins Projects back, as a row that left does.' );
+	}
+
+	public function test_a_file_changed_in_notion_is_copied_again(): void {
+		$this->import( $this->upload( $this->archive( $this->handbook() ) ) );
+		$first = $this->content( self::ONBOARDING );
+
+		$files                                   = $this->handbook();
+		$files['Handbook/Onboarding/chart.png'] .= "\0";
+		$this->import( $this->upload( $this->archive( $files ) ) );
+
+		$this->assertNotSame( $first, $this->content( self::ONBOARDING ) );
+	}
+
+	public function test_a_row_gone_from_the_export_goes_to_trash_unless_its_id_was_made_up(): void {
+		$this->import( $this->upload( $this->archive( $this->workspace() ) ) );
+		$this->import( $this->upload( $this->archive( $this->workspace( false ) ) ) );
+
+		$this->assertSame( array( 'Alpha', 'Gamma' ), $this->row_titles( $this->collection( 'Projects' ) ) );
+		// Review has no link left to name it, so it's a new row with a
+		// made-up id now, and the row with its Notion id goes.
+		$this->assertSame( array( 'Write docs', 'Review' ), $this->row_titles( $this->collection( 'Tasks' ) ) );
+		$this->assertStringStartsWith( Importer::MADE_UP_ID_PREFIX, (string) get_post_meta( $this->row( $this->collection( 'Tasks' ), 'Review' ), Importer::META_ROW_PAGE_ID, true ) );
+	}
+
 	/**
 	 * A small exported page tree: a page with two child pages, one of them
 	 * with its own child page, written the way Notion's HTML export writes
@@ -448,6 +726,73 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 			$files['Handbook/Onboarding/chart.png'] = (string) base64_decode( 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==' );
 		}
 		return $files;
+	}
+
+	/**
+	 * A page with two databases, the way Notion's HTML export writes them:
+	 * Projects opens as its own page, Tasks sits in the page. Alpha and
+	 * Write docs have pages of their own; Beta and Review only show up in
+	 * the links between them, and Gamma nowhere but its CSV line.
+	 *
+	 * @param bool $with_beta Whether Beta and Gamma are still in Projects.
+	 * @return array<string,string> File contents by path.
+	 */
+	private function workspace( bool $with_beta = true ): array {
+		$hex = static fn( string $id ): string => self::hex( $id );
+
+		$projects_csv = "\xEF\xBB\xBFName,Status,Budget,Tasks,Owner\n"
+			. 'Alpha,Doing,"$1,000.00",Write docs (Tasks/Write%20docs%20' . $hex( self::WRITE_DOCS ) . ".html),Ada\n";
+		$tasks_csv    = "\xEF\xBB\xBFName,Project,Done,Estimate,Due\n"
+			. 'Write docs,Alpha (Projects/Alpha%20' . $hex( self::ALPHA ) . ".html),Yes,2,\n";
+		if ( $with_beta ) {
+			$projects_csv .= 'Beta,Done,$50.00,Review (Tasks/Review%20' . $hex( self::REVIEW ) . ".html),\n";
+			$tasks_csv    .= 'Review,Beta (Projects/Beta%20' . $hex( self::BETA ) . '.html),No,1,"November 1, 2026"' . "\n";
+		} else {
+			$tasks_csv .= 'Review,,No,1,"November 1, 2026"' . "\n";
+		}
+		$projects_csv .= "Gamma,,,,\n";
+
+		return array(
+			'Workspace ' . $hex( self::WORKSPACE ) . '.html'                          => self::page(
+				self::WORKSPACE,
+				'Workspace',
+				'',
+				self::page_link( self::PROJECTS, 'Workspace/Projects', 'Projects' )
+				. '<div id="' . self::TASKS . '" class="collection-content" dir="ltr"><h4 class="collection-title">Tasks</h4><div class="collection-content-wrapper"><table class="collection-content"><thead><tr>'
+				. self::header_cell( 'font', 'Name' ) . self::header_cell( 'arrow-northeast', 'Project' ) . self::header_cell( 'checkmark-square', 'Done' )
+				. '</tr></thead><tbody><tr id="' . self::WRITE_DOCS . '"><td class="cell-title"><a href="Workspace/Tasks/Write%20docs%20' . $hex( self::WRITE_DOCS ) . '.html">Write docs</a></td><td class="cell-pr1"></td><td class="cell-dn1"><input type="checkbox" class="checkbox checkbox-on" disabled="" checked=""/></td></tr></tbody></table></div></div>'
+			),
+			'Workspace/Projects ' . $hex( self::PROJECTS ) . '.html'                  => '<html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"/></head><body><article id="' . self::PROJECTS . '" class="page sans"><header><h1 class="page-title">Projects</h1></header><div class="page-body"><table class="collection-content"><thead><tr>'
+				. self::header_cell( 'font', 'Name' ) . self::header_cell( 'burst', 'Status' ) . self::header_cell( 'hashtag', 'Budget' )
+				. '</tr></thead><tbody><tr id="' . self::ALPHA . '"><td class="cell-title"><a href="Projects/Alpha%20' . $hex( self::ALPHA ) . '.html">Alpha</a></td><td class="cell-st1"><span class="status-value select-value-color-blue"><div class="status-dot status-dot-color-blue"></div>Doing</span></td><td class="cell-bu1">$1,000.00</td></tr></tbody></table></div></article></body></html>',
+			'Workspace/Projects ' . $hex( self::PROJECTS ) . '.csv'                   => $projects_csv,
+			'Workspace/Projects/Alpha ' . $hex( self::ALPHA ) . '.html'               => self::row_page(
+				self::ALPHA,
+				'Alpha',
+				'<tr class="property-row property-row-status"><th>Status</th><td><span class="status-value select-value-color-blue"><div class="status-dot status-dot-color-blue"></div>Doing</span></td></tr>'
+				. '<tr class="property-row property-row-number"><th>Budget</th><td>$1,000.00</td></tr>'
+				. '<tr class="property-row property-row-relation"><th>Tasks</th><td><a href="../Tasks/Write%20docs%20' . $hex( self::WRITE_DOCS ) . '.html" data-notion-page-id="' . self::WRITE_DOCS . '">Write docs</a></td></tr>',
+				''
+			),
+			'Workspace/Tasks ' . $hex( self::TASKS ) . '.csv'                         => $tasks_csv,
+			'Workspace/Tasks/Write docs ' . $hex( self::WRITE_DOCS ) . '.html' => self::row_page(
+				self::WRITE_DOCS,
+				'Write docs',
+				'<tr class="property-row property-row-relation"><th>Project</th><td><a href="../Projects/Alpha%20' . $hex( self::ALPHA ) . '.html" data-notion-page-id="' . self::ALPHA . '">Alpha</a></td></tr>'
+				. '<tr class="property-row property-row-checkbox"><th>Done</th><td><input type="checkbox" class="checkbox checkbox-on" disabled="" checked=""/></td></tr>'
+				. '<tr class="property-row property-row-formula"><th>Estimate</th><td>2</td></tr>',
+				'<p id="b4000000-0000-4000-8000-000000000001" class="" dir="auto">Draft the guide.</p>'
+			),
+		);
+	}
+
+	private static function row_page( string $id, string $title, string $properties, string $body ): string {
+		return '<html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"/></head><body><article id="' . $id . '" class="page sans"><header><h1 class="page-title">' . $title . '</h1><table class="properties"><tbody>' . $properties . '</tbody></table></header>'
+			. '<div class="page-body">' . $body . '</div></article></body></html>';
+	}
+
+	private static function header_cell( string $icon, string $name ): string {
+		return '<th><span class="icon property-icon"><img src="https://app.notion.com/icons/' . $icon . '_gray.svg"/></span>' . $name . '</th>';
 	}
 
 	private static function page( string $id, string $title, string $emoji, string $body ): string {
@@ -658,6 +1003,95 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 			}
 		}
 		rmdir( $folder ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+	}
+
+	/**
+	 * The newest collection with a title.
+	 *
+	 * @param string $title Collection title.
+	 */
+	private function collection( string $title ): int {
+		$found = 0;
+		foreach ( \WorDBless\Posts::init()->posts as $post ) {
+			if ( Document::POST_TYPE === $post->post_type && $title === $post->post_title && Document::is_collection( (int) $post->ID ) && 'trash' !== $post->post_status ) {
+				$found = max( $found, (int) $post->ID );
+			}
+		}
+		$this->assertGreaterThan( 0, $found, "No collection {$title}." );
+		return $found;
+	}
+
+	/**
+	 * Titles of a collection's rows not in Trash, oldest first.
+	 *
+	 * @param int $collection_id Collection.
+	 * @return string[]
+	 */
+	private function row_titles( int $collection_id ): array {
+		$titles = array();
+		foreach ( \WorDBless\Posts::init()->posts as $post ) {
+			if (
+				Document::POST_TYPE === $post->post_type
+				&& 'trash' !== $post->post_status
+				&& $this->in_collection( (int) $post->ID, $collection_id )
+				&& ! Document::is_collection( (int) $post->ID )
+			) {
+				$titles[ (int) $post->ID ] = $post->post_title;
+			}
+		}
+		ksort( $titles );
+		return array_values( $titles );
+	}
+
+	private function in_collection( int $post_id, int $collection_id ): bool {
+		return has_term( TraitTaxonomy::term_slug_for_trait( $collection_id ), TraitTaxonomy::TAXONOMY, $post_id );
+	}
+
+	private function row( int $collection_id, string $title ): int {
+		foreach ( \WorDBless\Posts::init()->posts as $post ) {
+			if ( Document::POST_TYPE === $post->post_type && $title === $post->post_title && 'trash' !== $post->post_status && $this->in_collection( (int) $post->ID, $collection_id ) ) {
+				return (int) $post->ID;
+			}
+		}
+		$this->fail( "No row {$title}." );
+	}
+
+	/**
+	 * Each property's Cortext type, by title, without the ones Cortext
+	 * adds itself.
+	 *
+	 * @param int $collection_id Collection.
+	 */
+	private function field_types( int $collection_id ): array {
+		$types = array();
+		foreach ( Document::collection_field_ids( $collection_id ) as $field_id ) {
+			if ( '' !== (string) get_post_meta( $field_id, Importer::META_FIELD_PROPERTY_ID, true ) ) {
+				$types[ (string) get_post_field( 'post_title', $field_id ) ] = (string) get_post_meta( $field_id, 'type', true );
+			}
+		}
+		return $types;
+	}
+
+	private function field( int $collection_id, string $title ): int {
+		foreach ( Document::collection_field_ids( $collection_id ) as $field_id ) {
+			if ( (string) get_post_field( 'post_title', $field_id ) === $title ) {
+				return (int) $field_id;
+			}
+		}
+		$this->fail( "No property {$title}." );
+	}
+
+	/**
+	 * The rows a relation links a row to.
+	 *
+	 * @param int $row_id   Row.
+	 * @param int $field_id Relation.
+	 * @return int[]
+	 */
+	private function links( int $row_id, int $field_id ): array {
+		$ids = \Cortext\Relations::relation_values( $row_id, $field_id );
+		sort( $ids );
+		return $ids;
 	}
 
 	private function create_admin(): int {
