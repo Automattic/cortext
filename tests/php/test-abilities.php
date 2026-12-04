@@ -11,11 +11,13 @@ namespace Cortext\Tests;
 
 use Cortext\Abilities\Abilities;
 use Cortext\Documents;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Rest\RowsController;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_Abilities_Registry;
@@ -144,6 +146,19 @@ final class Test_Abilities extends BaseTestCase {
 		$this->assertSame( 'number', $properties[ "field-{$field_id}" ]['type'] );
 		$this->assertTrue( $properties[ "field-{$field_id}" ]['filterable'] );
 		$this->assertNotEmpty( $properties[ "field-{$field_id}" ]['operators'] );
+		$this->assertArrayNotHasKey( 'coords_key', $properties[ "field-{$field_id}" ] );
+	}
+
+	public function test_list_collections_gives_a_place_the_key_of_its_coordinates(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Trips' );
+		$place_id      = $this->add_field( $collection_id, 'Where', PlaceValue::TYPE );
+
+		$result = wp_get_ability( 'cortext/list-collections' )->execute();
+
+		$properties = array_column( $this->find_by_id( $result['collections'], $collection_id )['properties'], null, 'key' );
+		$this->assertSame( 'text', $properties[ "field-{$place_id}" ]['type'] );
+		$this->assertSame( PlaceValue::coords_key( $place_id ), $properties[ "field-{$place_id}" ]['coords_key'] );
 	}
 
 	public function test_list_collections_leaves_out_collections_the_user_cannot_edit(): void {
@@ -157,6 +172,52 @@ final class Test_Abilities extends BaseTestCase {
 		$ids = array_column( $result['collections'], 'id' );
 		$this->assertContains( $own, $ids );
 		$this->assertNotContains( $other, $ids );
+	}
+
+	public function test_list_collections_lists_the_collections_each_one_is_a_kind_of(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$work  = $this->create_collection( 'Work' );
+		$tasks = $this->create_collection( 'Tasks' );
+		$bugs  = $this->create_collection( 'Bugs' );
+		TraitHierarchy::set_parents( $tasks, array( $work ) );
+		TraitHierarchy::set_parents( $bugs, array( $tasks ) );
+
+		$result = wp_get_ability( 'cortext/list-collections' )->execute();
+
+		$this->assertSame( array( $tasks, $work ), $this->find_by_id( $result['collections'], $bugs )['kind_of'] );
+		$this->assertSame( array( $work ), $this->find_by_id( $result['collections'], $tasks )['kind_of'] );
+		$this->assertSame( array(), $this->find_by_id( $result['collections'], $work )['kind_of'] );
+	}
+
+	public function test_list_collections_leaves_out_kind_of_collections_the_user_cannot_edit(): void {
+		$author = $this->create_user( 'author' );
+		$tasks  = $this->create_collection( 'Tasks', $this->create_user( 'editor' ) );
+		$bugs   = $this->create_collection( 'Bugs', $author );
+		TraitHierarchy::set_parents( $bugs, array( $tasks ) );
+		wp_set_current_user( $author );
+
+		$result = wp_get_ability( 'cortext/list-collections' )->execute();
+
+		$this->assertSame( array(), $this->find_by_id( $result['collections'], $bugs )['kind_of'] );
+	}
+
+	public function test_list_collections_leaves_out_archived_kind_of_collections(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$work  = $this->create_collection( 'Work' );
+		$tasks = $this->create_collection( 'Tasks' );
+		$bugs  = $this->create_collection( 'Bugs' );
+		TraitHierarchy::set_parents( $tasks, array( $work ) );
+		TraitHierarchy::set_parents( $bugs, array( $tasks ) );
+		wp_update_post(
+			array(
+				'ID'          => $tasks,
+				'post_status' => Documents::STATUS_ARCHIVED,
+			)
+		);
+
+		$result = wp_get_ability( 'cortext/list-collections' )->execute();
+
+		$this->assertSame( array( $work ), $this->find_by_id( $result['collections'], $bugs )['kind_of'] );
 	}
 
 	public function test_list_collections_leaves_out_archived_and_trashed_collections(): void {

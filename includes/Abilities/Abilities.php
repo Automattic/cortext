@@ -14,8 +14,10 @@ declare( strict_types=1 );
 namespace Cortext\Abilities;
 
 use Cortext\Documents;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\PostType\Document;
 use Cortext\Rest\RowsFilterQuery;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 use WP_Post;
@@ -98,7 +100,7 @@ final class Abilities {
 			'cortext/list-collections',
 			array(
 				'label'               => __( 'List collections', 'cortext' ),
-				'description'         => __( 'Lists every collection with its properties. Each property says how it can be sorted and which filter operators it takes, so you can query the documents in it.', 'cortext' ),
+				'description'         => __( 'Lists every collection with its properties. Each property says how it can be sorted and which filter operators it takes, so you can query the documents in it. A collection also lists the ones it is a kind of: its documents belong to those too and take their properties.', 'cortext' ),
 				'category'            => self::CATEGORY,
 				'output_schema'       => array(
 					'type'       => 'object',
@@ -110,6 +112,10 @@ final class Abilities {
 								'properties' => array(
 									'id'         => array( 'type' => 'integer' ),
 									'title'      => array( 'type' => 'string' ),
+									'kind_of'    => array(
+										'type'  => 'array',
+										'items' => array( 'type' => 'integer' ),
+									),
 									'properties' => array(
 										'type'  => 'array',
 										'items' => array( 'type' => 'object' ),
@@ -209,8 +215,9 @@ final class Abilities {
 	}
 
 	/**
-	 * Lists the collections the user can edit, with their properties. Archived
-	 * and trashed collections are left out, as in search.
+	 * Lists the collections the user can edit, with their properties and the
+	 * listed collections each one is a kind of. Archived and trashed
+	 * collections are left out, as in search.
 	 *
 	 * @return array{collections: array<int,array<string,mixed>>}
 	 */
@@ -238,6 +245,7 @@ final class Abilities {
 
 		$documents   = new Documents();
 		$rows_query  = new RowsFilterQuery();
+		$listed_ids  = wp_list_pluck( $posts, 'ID' );
 		$collections = array();
 
 		foreach ( $posts as $post ) {
@@ -247,6 +255,7 @@ final class Abilities {
 				continue;
 			}
 
+			$collection['kind_of']    = array_values( array_intersect( TraitHierarchy::ancestors( $collection_id ), $listed_ids ) );
 			$collection['properties'] = $this->properties_for( $rows_query, $collection_id );
 			$collections[]            = $collection;
 		}
@@ -298,7 +307,7 @@ final class Abilities {
 	/**
 	 * The keys `query-rows` takes in `filters` and `sort`, with the operators
 	 * each one accepts. Manual order is left out: it only means something in
-	 * the table.
+	 * the table. A place also gives the key its coordinates are saved under.
 	 *
 	 * @param RowsFilterQuery $rows_query    Shared query, so field schemas are read once.
 	 * @param int             $collection_id Collection post ID.
@@ -327,6 +336,9 @@ final class Abilities {
 				'filterable' => $field['filterable'],
 				'operators'  => $field['operators'],
 			);
+			if ( PlaceValue::TYPE === get_post_meta( $field['id'], 'type', true ) ) {
+				$properties[ array_key_last( $properties ) ]['coords_key'] = PlaceValue::coords_key( $field['id'] );
+			}
 		}
 
 		return $properties;
