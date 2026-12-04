@@ -28,6 +28,7 @@ use Cortext\PostType\TrashCascade;
 use Cortext\Relations;
 use Cortext\Rest\FieldsController;
 use Cortext\Rest\NotionController;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_REST_Request;
@@ -2152,6 +2153,44 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( 0, $again['trashed'] );
 		$this->assertSame( 1, $again['left'] );
 		$this->assertSame( array( $projects ), ( new Documents() )->membership_ids( $shared ) );
+	}
+
+	public function test_a_row_gone_from_notion_whose_other_collection_is_archived_goes_to_trash(): void {
+		$both     = $this->import_tasks_and_projects();
+		$tasks    = $both['collections'][0]['document_id'];
+		$projects = $both['collections'][1]['document_id'];
+		$shared   = $this->row_id( self::row_page_id( 1, 2 ) );
+		( new Documents() )->change_memberships( $shared, array( $tasks, $projects ) );
+		$this->hide( $projects, Documents::STATUS_ARCHIVED );
+		$this->deleted = array( self::row_page_id( 1, 2 ) );
+
+		$again = $this->import_all();
+
+		$this->assertSame( 1, $again['trashed'] );
+		$this->assertSame( 0, $again['left'] );
+		$this->assertSame( 'trash', get_post_status( $shared ) );
+	}
+
+	public function test_a_row_gone_from_notion_keeps_the_trait_a_kind_of_collection_brings(): void {
+		$this->query_pages = 1;
+		$tasks             = $this->import_all()['document_id'];
+		$bugs              = ( new Documents() )->save(
+			array(
+				'title'  => 'Bugs',
+				'status' => 'private',
+				'fields' => array(),
+			)
+		);
+		TraitHierarchy::set_parents( $bugs, array( $tasks ) );
+		$bug = $this->row_id( self::row_page_id( 1, 2 ) );
+		( new Documents() )->change_memberships( $bug, array( $bugs ) );
+		$this->deleted = array( self::row_page_id( 1, 2 ) );
+
+		$again = $this->import_all();
+
+		$this->assertSame( 0, $again['trashed'] );
+		$this->assertSame( 0, $again['left'], 'A bug is a task, so it stays one.' );
+		$this->assertEqualsCanonicalizing( array( $bugs, $tasks ), ( new Documents() )->membership_ids( $bug ) );
 	}
 
 	/**

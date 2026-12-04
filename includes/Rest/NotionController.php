@@ -51,7 +51,8 @@
  * Cortext, and importing again picks it up: importing a data source again
  * updates its collection, and importing a page again updates its tree.
  * What's there already is updated, and only a run that saw everything
- * moves what Notion no longer has to Trash.
+ * takes out what Notion no longer has: to Trash, or out of the collection
+ * when a row lives on in another.
  *
  * @package Cortext
  */
