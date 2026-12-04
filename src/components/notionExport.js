@@ -40,7 +40,8 @@ async function retrying( request ) {
  *                              total }` after each chunk, then with
  *                              `{ phase: 'unpacking' }`.
  * @return {Promise<{id: string, summary: Object}>} The export's id and what
- *         it holds: `{ format, roots, pages, databases, rows }`.
+ *         it holds: `{ pages, collections, rows }`, the lists in the shapes
+ *         Notion's lists come in.
  */
 export async function uploadExport( file, onProgress ) {
 	const { id, chunk_size: chunkSize } = await apiFetch( {
@@ -79,18 +80,4 @@ export async function uploadExport( file, onProgress ) {
 			return { id, summary: response.summary };
 		}
 	}
-}
-
-/**
- * Deletes an uploaded export once its imports are done. Best effort: the
- * server deletes exports nobody used for a day anyway.
- *
- * @param {string} id Export id.
- * @return {Promise} Settles once the server answered.
- */
-export function removeExport( id ) {
-	return apiFetch( {
-		path: `${ EXPORTS_PATH }/${ id }`,
-		method: 'DELETE',
-	} ).catch( () => {} );
 }

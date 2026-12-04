@@ -307,18 +307,14 @@ final class Export {
 	}
 
 	/**
-	 * What was found in the export: its format, the pages and databases in
-	 * it, and the ones at the top, which each import as one job.
+	 * The pages, databases and rows in the export, by id, each with its
+	 * title, file, kind and the page or database it's in.
 	 *
-	 * @return array{format:string,items:array,roots:string[]}
+	 * @return array{items:array}
 	 */
 	public function index(): array {
 		$index = json_decode( $this->read( 'index.json' ), true );
-		return is_array( $index ) ? $index : array(
-			'format' => '',
-			'items'  => array(),
-			'roots'  => array(),
-		);
+		return is_array( $index ) ? $index : array( 'items' => array() );
 	}
 
 	/**
@@ -376,13 +372,6 @@ final class Export {
 			$this->state['touched'] = time();
 			$this->save();
 		}
-	}
-
-	/**
-	 * Deletes the export and its files.
-	 */
-	public function delete(): void {
-		self::remove( $this->id );
 	}
 
 	/**
@@ -490,24 +479,16 @@ final class Export {
 			);
 			$folders[ self::folder_of( $file, $title ) ] = $id;
 		}
-		$roots = array();
-		foreach ( $items as $id => &$item ) {
+		foreach ( $items as &$item ) {
 			$parent     = $folders[ dirname( '' === $item['file'] ? $item['csv'] : $item['file'] ) ] ?? '';
 			$item['in'] = $parent;
 			if ( '' !== $parent && 'database' === $items[ $parent ]['kind'] ) {
 				$item['kind'] = 'row';
 			}
-			if ( '' === $parent ) {
-				$roots[] = $id;
-			}
 		}
 		unset( $item );
 
-		$index = array(
-			'format' => 'html',
-			'items'  => $items,
-			'roots'  => $roots,
-		);
+		$index = array( 'items' => $items );
 		if ( ! $this->write( 'index.json', (string) wp_json_encode( $index ) ) ) {
 			return new WP_Error( 'cortext_notion_export_unwritable', __( 'Couldn\'t save the export.', 'cortext' ) );
 		}

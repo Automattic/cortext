@@ -18,17 +18,28 @@ import {
 } from '@wordpress/components';
 
 import { Step } from './NotionConnect';
+import NotionPicker from './NotionPicker';
 import { uploadExport } from './notionExport';
 
 /**
  * How to export from Notion, then a place to drop the file. Once the file
- * is up and unpacked, it says what's in it and imports everything at once.
+ * is up and unpacked, its pages and collections show in the same tree as
+ * Notion's, to pick what to import, and to pick more from while the screen
+ * stays open. The site deletes an export a day after it was last used.
  *
  * @param {Object}   props
- * @param {Function} props.onImport Called with `{ id, summary }` to import
- *                                  everything in the export.
+ * @param {Object}   props.importJobs          Progress by item id.
+ * @param {Function} props.onImportPages       Called with the export's id
+ *                                             and a picked page.
+ * @param {Function} props.onImportCollections Called with the export's id,
+ *                                             the picked collection ids and
+ *                                             their titles.
  */
-export default function NotionExportUpload( { onImport } ) {
+export default function NotionExportUpload( {
+	importJobs,
+	onImportPages,
+	onImportCollections,
+} ) {
 	// `{ phase: 'idle' | 'uploading' | 'unpacking' | 'ready' | 'error',
 	// sent?, total?, upload?, error? }`
 	const [ state, setState ] = useState( { phase: 'idle' } );
@@ -82,13 +93,15 @@ export default function NotionExportUpload( { onImport } ) {
 	}
 
 	if ( state.phase === 'ready' ) {
+		const { id, summary } = state.upload;
 		return (
-			<ExportSummary
-				summary={ state.upload.summary }
-				onImport={ () => {
-					onImport( state.upload );
-					reset();
-				} }
+			<ExportPicker
+				summary={ summary }
+				importJobs={ importJobs }
+				onImportPages={ ( item ) => onImportPages( id, item ) }
+				onImportCollections={ ( ids, title ) =>
+					onImportCollections( id, ids, title )
+				}
 				onCancel={ reset }
 			/>
 		);
@@ -169,60 +182,73 @@ export default function NotionExportUpload( { onImport } ) {
 	);
 }
 
-function ExportSummary( { summary, onImport, onCancel } ) {
-	const counts = [
-		sprintf(
-			/* translators: %d: number of pages */
-			_n( '%d page', '%d pages', summary.pages, 'cortext' ),
-			summary.pages
-		),
-		sprintf(
-			/* translators: %d: number of collections */
-			_n(
-				'%d collection',
-				'%d collections',
-				summary.databases,
-				'cortext'
-			),
-			summary.databases
-		),
-		sprintf(
-			/* translators: %d: number of rows */
-			_n( '%d row', '%d rows', summary.rows, 'cortext' ),
-			summary.rows
-		),
-	];
-
+// The export's pages and collections in the same tree as Notion's, to pick
+// what to bring.
+function ExportPicker( {
+	summary,
+	importJobs,
+	onImportPages,
+	onImportCollections,
+	onCancel,
+} ) {
 	return (
-		<VStack spacing={ 4 } alignment="left">
+		<VStack spacing={ 4 }>
 			<VStack spacing={ 2 } alignment="left">
 				<Heading level={ 2 }>
-					{ __( 'Ready to bring over', 'cortext' ) }
+					{ __( 'What should we bring over?', 'cortext' ) }
 				</Heading>
 				<Text variant="muted">
 					{ sprintf(
-						/* translators: 1: pages, 2: collections, 3: rows, each with its count */
+						/* translators: 1: pages, 2: collections, 3: documents in the collections, each with its count */
 						__(
-							'This export holds %1$s, %2$s and %3$s.',
+							'The export holds %1$s and %2$s with %3$s. Picking a page brings everything inside it.',
 							'cortext'
 						),
-						...counts
+						sprintf(
+							/* translators: %d: number of pages */
+							_n(
+								'%d page',
+								'%d pages',
+								summary.pages.length,
+								'cortext'
+							),
+							summary.pages.length
+						),
+						sprintf(
+							/* translators: %d: number of collections */
+							_n(
+								'%d collection',
+								'%d collections',
+								summary.collections.length,
+								'cortext'
+							),
+							summary.collections.length
+						),
+						sprintf(
+							/* translators: %d: number of documents in the collections */
+							_n(
+								'%d document',
+								'%d documents',
+								summary.rows,
+								'cortext'
+							),
+							summary.rows
+						)
 					) }
 				</Text>
 			</VStack>
-			<ul className="cortext-import-export__roots">
-				{ summary.roots.map( ( root ) => (
-					<li key={ root.id }>{ root.title }</li>
-				) ) }
-			</ul>
-			<HStack justify="flex-start">
-				<Button variant="primary" onClick={ onImport }>
-					{ __( 'Import everything', 'cortext' ) }
-				</Button>
+			<NotionPicker
+				pages={ summary.pages }
+				collections={ summary.collections }
+				importJobs={ importJobs }
+				onImportPages={ onImportPages }
+				onImportCollections={ onImportCollections }
+			/>
+			<div>
 				<Button variant="tertiary" onClick={ onCancel }>
 					{ __( 'Choose another file', 'cortext' ) }
 				</Button>
-			</HStack>
+			</div>
 		</VStack>
 	);
 }

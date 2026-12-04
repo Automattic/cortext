@@ -385,7 +385,7 @@ final class NotionController {
 			);
 		}
 
-		return new WP_REST_Response( array( 'collections' => $this->with_imported( $collections, false ) ), 200 );
+		return new WP_REST_Response( array( 'collections' => self::with_imported( $collections, false ) ), 200 );
 	}
 
 	/**
@@ -398,7 +398,7 @@ final class NotionController {
 	 *                     sources.
 	 * @return array The items.
 	 */
-	private function with_imported( array $items, bool $pages ): array {
+	public static function with_imported( array $items, bool $pages ): array {
 		$found = ( new Importer() )->find_imported( array_column( $items, 'id' ), $pages );
 		foreach ( $items as &$item ) {
 			$document_id = $found[ $item['id'] ] ?? 0;
@@ -544,7 +544,7 @@ final class NotionController {
 				'parent_id' => $parent_id,
 			);
 		}
-		$pages = $this->with_imported( $pages, true );
+		$pages = self::with_imported( $pages, true );
 
 		return new WP_REST_Response(
 			array(

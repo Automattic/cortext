@@ -5,12 +5,12 @@
  *   POST   /cortext/v1/notion/exports               { size } → { id, chunk_size }
  *   POST   /cortext/v1/notion/exports/{id}/chunks   multipart `chunk`, `offset` → { received }
  *   POST   /cortext/v1/notion/exports/{id}/unpack   → { status, summary? }
- *   DELETE /cortext/v1/notion/exports/{id}
  *
  * The file comes in chunks no bigger than the site takes in one upload, and
  * is unpacked a few seconds per request: the client calls `unpack` until it
- * answers `ready`, with what the export holds. Each page at the top of the
- * export then imports through `notion/import/start` with the export's id.
+ * answers `ready`, with the pages and collections the export holds, in the
+ * shapes Notion's lists come in. The ones picked then import through
+ * `notion/import/start` with the export's id.
  *
  * @package Cortext
  */
@@ -102,16 +102,6 @@ final class NotionExportController {
 			array(
 				'methods'             => 'POST',
 				'callback'            => array( $this, 'unpack' ),
-				'permission_callback' => array( $this, 'can_upload' ),
-			)
-		);
-
-		register_rest_route(
-			self::NAMESPACE,
-			'/notion/exports/' . $id,
-			array(
-				'methods'             => 'DELETE',
-				'callback'            => array( $this, 'delete' ),
 				'permission_callback' => array( $this, 'can_upload' ),
 			)
 		);
@@ -224,24 +214,10 @@ final class NotionExportController {
 		return new WP_REST_Response(
 			array(
 				'status'  => 'ready',
-				'summary' => self::summary( $export->index() ),
+				'summary' => self::summary( $export ),
 			),
 			200
 		);
-	}
-
-	/**
-	 * DELETE /cortext/v1/notion/exports/{id}
-	 *
-	 * @param WP_REST_Request $request Incoming request.
-	 */
-	public function delete( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		$export = $this->export( $request );
-		if ( is_wp_error( $export ) ) {
-			return $export;
-		}
-		$export->delete();
-		return new WP_REST_Response( null, 204 );
 	}
 
 	/**
@@ -256,42 +232,51 @@ final class NotionExportController {
 	}
 
 	/**
-	 * What an export holds, for the screen to show before importing it:
-	 * the pages and databases at its top, which import one by one, and how
-	 * many pages, databases and rows there are in all.
+	 * What an export holds, for the screen to pick from before importing,
+	 * in the shapes Notion's lists come in: the pages, each under the page
+	 * that holds it, and the collections, each under its page with the
+	 * collections its relations point to, and how many rows there are.
+	 * Rows aren't listed, and so aren't pages inside a row. Titles come
+	 * from the file names and relations from the CSV files, so listing
+	 * reads no page. Everything an earlier import brought in carries the
+	 * document importing it again would update.
 	 *
-	 * @param array $index The export's index.
+	 * @param Export $export The export.
 	 */
-	private static function summary( array $index ): array {
-		$counts = array(
-			'page'     => 0,
-			'database' => 0,
-			'row'      => 0,
-		);
-		foreach ( $index['items'] as $item ) {
-			++$counts[ $item['kind'] ];
-		}
-
-		$roots = array();
-		foreach ( $index['roots'] as $id ) {
-			$root = array(
-				'id'    => (string) $id,
-				'title' => (string) $index['items'][ $id ]['title'],
-				'kind'  => (string) $index['items'][ $id ]['kind'],
-			);
-			if ( 'database' === $root['kind'] ) {
-				// What `notion/import/start` takes to import it.
-				$root['data_source_id'] = ExportFiles::data_source_id( $root['id'] );
+	private static function summary( Export $export ): array {
+		$files       = new ExportFiles( $export );
+		$pages       = array();
+		$collections = array();
+		$rows        = 0;
+		foreach ( $export->index()['items'] as $id => $item ) {
+			$id     = (string) $id;
+			$parent = $files->item( $item['in'] );
+			// An item on a page sits under it; one in a row or at the top
+			// shows at the top.
+			$parent_id = null !== $parent && 'page' === $parent['kind'] ? $item['in'] : '';
+			$in_row    = null !== $parent && 'page' !== $parent['kind'];
+			if ( 'database' === $item['kind'] ) {
+				$database      = $files->database( $id );
+				$rows         += $database->count();
+				$collections[] = array(
+					'id'               => ExportFiles::data_source_id( $id ),
+					'title'            => (string) $item['title'],
+					'parent_id'        => $parent_id,
+					'relation_targets' => array_map( array( ExportFiles::class, 'data_source_id' ), $database->linked_databases() ),
+				);
+			} elseif ( 'page' === $item['kind'] && ! $in_row ) {
+				$pages[] = array(
+					'id'        => $id,
+					'title'     => (string) $item['title'],
+					'parent_id' => $parent_id,
+				);
 			}
-			$roots[] = $root;
 		}
 
 		return array(
-			'format'    => (string) $index['format'],
-			'roots'     => $roots,
-			'pages'     => $counts['page'],
-			'databases' => $counts['database'],
-			'rows'      => $counts['row'],
+			'pages'       => NotionController::with_imported( $pages, true ),
+			'collections' => NotionController::with_imported( $collections, false ),
+			'rows'        => $rows,
 		);
 	}
 }
