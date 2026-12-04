@@ -73,7 +73,7 @@ final class WriteAbilities {
 		);
 		$properties = array(
 			'type'        => 'object',
-			'description' => __( 'Property values keyed by property key (field-<id>), as listed by cortext/list-collections.', 'cortext' ),
+			'description' => __( 'Property values keyed by property key (field-<id>), as listed by cortext/list-collections for each collection the document is in and the ones those are a kind of. A place also takes its coordinates as "lat,lon" under the coords_key cortext/list-collections gives it; changing the place without them clears the old ones.', 'cortext' ),
 		);
 		$parent     = array(
 			'type'        => 'integer',
