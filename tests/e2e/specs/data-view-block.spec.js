@@ -4246,8 +4246,11 @@ test.describe( 'Collection view block', () => {
 			await failingInput.press( 'Enter' );
 			await failedSaveRequest;
 
+			// The error floats in a popover outside the editor canvas.
 			await expect(
-				canvas.getByText( failureMessage, { exact: true } )
+				page
+					.locator( '.cortext-editable-cell__error-popover' )
+					.getByText( failureMessage, { exact: true } )
 			).toBeVisible();
 			await expect( failingInput ).toHaveValue( failedStatus );
 			await page.evaluate(
@@ -4267,6 +4270,12 @@ test.describe( 'Collection view block', () => {
 					)
 			);
 			expect( hasAutosaveErrorNotice ).toBe( false );
+
+			// Leaving the editor takes its error with it.
+			await failingInput.press( 'Escape' );
+			await expect(
+				page.locator( '.cortext-editable-cell__error-popover' )
+			).toHaveCount( 0 );
 
 			const persistedAfterFailure = await requestUtils.rest( {
 				path: `/wp/v2/crtxt_documents/${ fixture.rows[ 0 ].id }`,

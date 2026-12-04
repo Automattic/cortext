@@ -507,10 +507,16 @@ tbody > tr > td:not(:first-child) {
 	}
 
 	&__error {
+		margin: 0;
 		color: var(--cortext-danger);
 		font-size: 12px;
-		margin-top: $grid-unit-05;
 	}
+}
+
+// The popover is as wide as its message, up to a comfortable line length.
+.cortext-editable-cell__error-popover .components-popover__content {
+	width: max-content;
+	max-width: 320px;
 }
 
 .cortext-title-cell {
