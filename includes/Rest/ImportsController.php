@@ -129,6 +129,7 @@ final class ImportsController {
 			'created'     => (int) ( $import['created'] ?? 0 ),
 			'updated'     => (int) ( $import['updated'] ?? 0 ),
 			'trashed'     => (int) ( $import['trashed'] ?? 0 ),
+			'left'        => (int) ( $import['left'] ?? 0 ),
 			'finished_at' => (string) ( $import['finished_at'] ?? '' ),
 			'skipped'     => $skipped,
 		);

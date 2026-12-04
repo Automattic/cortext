@@ -2080,6 +2080,91 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( 1, $done['trashed'] );
 	}
 
+	public function test_a_row_of_another_collection_given_the_trait_stays_with_it(): void {
+		$both     = $this->import_tasks_and_projects();
+		$tasks    = $both['collections'][0]['document_id'];
+		$projects = $both['collections'][1]['document_id'];
+		$project  = $this->row_id( 'project-1' );
+		( new Documents() )->change_memberships( $project, array( $projects, $tasks ) );
+
+		$again = $this->import_all();
+
+		$this->assertSame( 0, $again['trashed'] );
+		$this->assertSame( 0, $again['left'] );
+		$this->assertSame( 'private', get_post_status( $project ) );
+		$this->assertEqualsCanonicalizing( array( $projects, $tasks ), ( new Documents() )->membership_ids( $project ) );
+	}
+
+	public function test_a_row_gone_from_notion_that_lives_in_another_collection_only_leaves_this_one(): void {
+		$this->schema = array(
+			'Points' => array(
+				'id'     => 'pts',
+				'type'   => 'number',
+				'number' => array( 'format' => 'number' ),
+			),
+		);
+		$this->values = array(
+			self::row_page_id( 1, 2 ) => array(
+				'Points' => array(
+					'id'     => 'pts',
+					'type'   => 'number',
+					'number' => 3,
+				),
+			),
+		);
+		$both     = $this->import_tasks_and_projects();
+		$tasks    = $both['collections'][0]['document_id'];
+		$projects = $both['collections'][1]['document_id'];
+		$shared   = $this->row_id( self::row_page_id( 1, 2 ) );
+		$points   = $this->field_for( $tasks, 'pts' );
+		( new Documents() )->change_memberships( $shared, array( $tasks, $projects ) );
+		$this->deleted = array( self::row_page_id( 1, 2 ) );
+
+		$again = $this->import_all();
+
+		$this->assertSame( 0, $again['trashed'] );
+		$this->assertSame( 1, $again['left'] );
+		$this->assertSame( array( 1 ), array_column( $again['collections'], 'left' ) );
+		$this->assertSame( 'private', get_post_status( $shared ) );
+		$this->assertSame( array( $projects ), ( new Documents() )->membership_ids( $shared ) );
+		$this->assertSame( '3', (string) get_post_meta( $shared, "field-{$points}", true ), 'Its values stay, for when it joins again.' );
+		$this->assertSame( 'private', get_post_status( $this->row_id( self::row_page_id( 1, 1 ) ) ) );
+
+		$once_more = $this->import_all();
+
+		$this->assertSame( 0, $once_more['trashed'] );
+		$this->assertSame( 0, $once_more['left'] );
+		$this->assertSame( 'private', get_post_status( $shared ) );
+		$this->assertSame( array( $projects ), ( new Documents() )->membership_ids( $shared ) );
+	}
+
+	public function test_a_row_imported_before_its_collection_was_recorded_only_leaves_this_one(): void {
+		$both     = $this->import_tasks_and_projects();
+		$tasks    = $both['collections'][0]['document_id'];
+		$projects = $both['collections'][1]['document_id'];
+		$shared   = $this->row_id( self::row_page_id( 1, 2 ) );
+		( new Documents() )->change_memberships( $shared, array( $tasks, $projects ) );
+		delete_post_meta( $shared, Importer::META_SYNC_OWNER );
+		$this->deleted = array( self::row_page_id( 1, 2 ) );
+
+		$again = $this->import_all();
+
+		$this->assertSame( 0, $again['trashed'] );
+		$this->assertSame( 1, $again['left'] );
+		$this->assertSame( array( $projects ), ( new Documents() )->membership_ids( $shared ) );
+	}
+
+	/**
+	 * Imports Tasks and Projects in one job, one page of Tasks rows.
+	 */
+	private function import_tasks_and_projects(): array {
+		$this->query_pages = 1;
+		$this->next_page   = 0;
+		$started           = $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
+
+		return $this->tick_until_done( $started['job_id'] );
+	}
+
 	/**
 	 * Documents and fields in the store.
 	 *

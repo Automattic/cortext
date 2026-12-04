@@ -2,15 +2,23 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 
 /**
  * The line an import of a collection imported before ends with: what it
- * added, updated and moved to Trash.
+ * added, updated, moved to Trash, and took out of a collection while it
+ * lives on in another.
  *
  * @param {Object} counts         Counts from the finished job.
  * @param {number} counts.created Documents added.
  * @param {number} counts.updated Documents whose title or properties changed.
  * @param {number} counts.trashed Documents moved to Trash.
+ * @param {number} counts.left    Documents that left a collection and live
+ *                                on in another.
  * @return {string} The summary line.
  */
-export function updateSummary( { created = 0, updated = 0, trashed = 0 } ) {
+export function updateSummary( {
+	created = 0,
+	updated = 0,
+	trashed = 0,
+	left = 0,
+} ) {
 	const parts = [];
 	if ( created ) {
 		parts.push(
@@ -41,6 +49,20 @@ export function updateSummary( { created = 0, updated = 0, trashed = 0 } ) {
 					'cortext'
 				),
 				trashed
+			)
+		);
+	}
+	if ( left ) {
+		parts.push(
+			sprintf(
+				/* translators: %d: number of documents that left a collection and are still in another */
+				_n(
+					'%d left its collection',
+					'%d left their collection',
+					left,
+					'cortext'
+				),
+				left
 			)
 		);
 	}

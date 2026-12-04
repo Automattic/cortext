@@ -350,6 +350,7 @@ function progressOf( progress ) {
 		created: progress.created,
 		updated: progress.updated,
 		trashed: progress.trashed,
+		left: progress.left,
 		contentTotal: progress.content_total,
 		contentDone: progress.content_done,
 		notes: progress.notes,

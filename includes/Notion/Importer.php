@@ -26,7 +26,8 @@
  *   - `import_content`: takes a page's or row's fetched Notion block tree
  *     and writes it as the document's body, after the header blocks, when
  *     it changed.
- *   - `trash_missing_rows`: moves rows Notion no longer has to Trash.
+ *   - `retire_missing_rows`: takes the rows Notion no longer has out of the
+ *     collection, to Trash when they live nowhere else.
  *
  * When a database or page is imported again, what came from Notion follows
  * Notion: its titles, values and bodies are written again. Properties, rows
@@ -73,6 +74,7 @@ use Cortext\Formula\Compiler;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Import\Report;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentCascade;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\DocumentIdentity;
@@ -101,6 +103,12 @@ final class Importer {
 
 	/** Import run that last saw the row, page or collection in its source. */
 	public const META_ROW_SYNC_RUN = '_cortext_sync_run';
+
+	/**
+	 * Collection whose import brought the row in. A row can carry other
+	 * collections' traits too, and only this one's import takes it out.
+	 */
+	public const META_SYNC_OWNER = '_cortext_sync_owner';
 
 	/** When the row was last edited in its source, as of the last import. */
 	public const META_ROW_EDITED_TIME = '_cortext_source_edited_time';
@@ -1463,8 +1471,9 @@ final class Importer {
 	 * title and Notion property values follow Notion, and values Notion
 	 * emptied are cleared. Rows in Trash, archived or locked are left as
 	 * they are.
-	 * Each row the batch writes is stamped with `$run_id`, which is how
-	 * `trash_missing_rows` tells which rows Notion no longer has.
+	 * Each row the batch writes is stamped with `$run_id` and the collection,
+	 * which is how `retire_missing_rows` tells which rows Notion no longer
+	 * has.
 	 *
 	 * @param int    $collection_id Cortext collection document ID.
 	 * @param array  $raw_rows      Notion `/query` results (page objects).
@@ -1731,6 +1740,7 @@ final class Importer {
 			// A row that failed to save is still in Notion, so it's stamped
 			// and doesn't go to Trash.
 			update_post_meta( $row_id, self::META_ROW_SYNC_RUN, $run_id );
+			update_post_meta( $row_id, self::META_SYNC_OWNER, (string) $collection_id );
 			foreach ( $files as $value ) {
 				if ( null === $value['ids'] ) {
 					$this->pending_files[] = array(
@@ -2123,18 +2133,28 @@ final class Importer {
 	}
 
 	/**
-	 * Rows of the collection that came from Notion and weren't seen by run
-	 * `$run_id` go to Trash. Archived and locked rows stay where they are,
-	 * and nothing moves when a newer run of the collection has started.
-	 * Call it only after a run went through every row Notion has.
+	 * Rows this collection's import brought in that run `$run_id` didn't
+	 * see, because Notion no longer has them, leave the collection: a row
+	 * that still lives in another collection loses only this one's trait,
+	 * the way removing the trait by hand does, and any other row goes to
+	 * Trash. Rows imported before their collection was recorded count as
+	 * this one's. Documents that got the trait in Cortext, pages in the tree
+	 * included, are left alone, and so are archived and locked rows. Nothing
+	 * moves when a newer run of the collection has started. Call it only
+	 * after a run went through every row Notion has.
 	 *
 	 * @param int    $collection_id Collection document ID.
 	 * @param string $run_id        Id of the run that just finished.
-	 * @return int Rows moved to Trash.
+	 * @return array{trashed:int,left:int} Rows moved to Trash, and rows that
+	 *                                     only left the collection.
 	 */
-	public function trash_missing_rows( int $collection_id, string $run_id ): int {
+	public function retire_missing_rows( int $collection_id, string $run_id ): array {
+		$retired = array(
+			'trashed' => 0,
+			'left'    => 0,
+		);
 		if ( get_post_meta( $collection_id, self::META_COLLECTION_RUN, true ) !== $run_id ) {
-			return 0;
+			return $retired;
 		}
 
 		$ids = get_posts(
@@ -2147,6 +2167,18 @@ final class Importer {
 					array(
 						'key'     => self::META_ROW_PAGE_ID,
 						'compare' => 'EXISTS',
+					),
+					DocumentPlacement::outside_tree_meta_clause(),
+					array(
+						'relation' => 'OR',
+						array(
+							'key'   => self::META_SYNC_OWNER,
+							'value' => (string) $collection_id,
+						),
+						array(
+							'key'     => self::META_SYNC_OWNER,
+							'compare' => 'NOT EXISTS',
+						),
 					),
 					array(
 						'relation' => 'OR',
@@ -2167,17 +2199,28 @@ final class Importer {
 			)
 		);
 
-		$trashed = 0;
+		$documents = new Documents();
 		foreach ( $ids as $id ) {
 			$id = (int) $id;
 			if ( Documents::STATUS_ARCHIVED === get_post_status( $id ) || DocumentFreeze::is_frozen( $id ) ) {
 				continue;
 			}
+			if ( DocumentCascade::has_other_live_membership( $id, $collection_id ) ) {
+				$after = $documents->change_memberships(
+					$id,
+					array_values( array_diff( $documents->membership_ids( $id ), array( $collection_id ) ) )
+				);
+				// A collection that's a kind of this one keeps it on the row.
+				if ( is_array( $after ) && ! in_array( $collection_id, $after, true ) ) {
+					++$retired['left'];
+				}
+				continue;
+			}
 			if ( wp_trash_post( $id ) ) {
-				++$trashed;
+				++$retired['trashed'];
 			}
 		}
-		return $trashed;
+		return $retired;
 	}
 
 	/**

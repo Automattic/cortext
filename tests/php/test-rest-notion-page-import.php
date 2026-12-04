@@ -11,6 +11,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Documents;
 use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
 use Cortext\Notion\Connection;
@@ -910,6 +911,24 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 
 		$this->assertNotSame( $page['job_id'], get_post_meta( $this->document( self::ROW_1 ), Importer::META_ROW_SYNC_RUN, true ) );
 		unset( $database );
+	}
+
+	public function test_a_page_given_a_collections_trait_stays_when_the_collection_is_imported_again(): void {
+		$this->run_import();
+		$collection  = $this->collection();
+		$code_review = $this->document( self::CODE_REVIEW );
+		( new Documents() )->change_memberships( $code_review, array( $collection ) );
+
+		$job = $this->start( 'data_source_ids', self::DATA_SOURCE );
+		for ( $i = 0; $i < 50 && $job['has_more']; $i++ ) {
+			$job = $this->tick( $job['job_id'] );
+		}
+
+		$this->assertSame( 0, $job['trashed'] );
+		$this->assertSame( 0, $job['left'] );
+		$this->assertSame( 'private', get_post_status( $code_review ) );
+		$this->assertSame( 'private', get_post_status( $this->document( self::HOTFIX ) ) );
+		$this->assertSame( array( $collection ), ( new Documents() )->membership_ids( $code_review ) );
 	}
 
 	public function test_a_page_counts_as_updated_once(): void {
