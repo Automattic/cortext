@@ -427,9 +427,10 @@ final class Documents {
 
 	/**
 	 * Formats one document for the shared response shape. Row documents
-	 * include the summary of their most specific live collection so callers
-	 * can render breadcrumbs without a second lookup. Returns null when the post is not a Cortext
-	 * document.
+	 * include the summary of their most specific live collection the current
+	 * user can read, so callers can render breadcrumbs without a second
+	 * lookup. A row with no readable collection comes back without one.
+	 * Returns null when the post is not a Cortext document.
 	 *
 	 * @param WP_Post            $post Document post.
 	 * @param array<string,bool> $opts Formatting flags.
@@ -442,22 +443,30 @@ final class Documents {
 		}
 
 		// A row needs at least one live collection to be openable.
-		$source_collection = null;
+		$label_collection = null;
 		if ( self::KIND_ROW === $kind ) {
-			$live_collections  = $this->find_live_traits_for_document( $post );
-			$source_collection = $live_collections[0] ?? null;
+			$collections = $this->find_live_traits_for_document( $post );
 
 			// Trash and Archive listings still need their collection shape when the
 			// collection was retired with the row. Normal live targets must have a
-			// live source or Favorites/Recents would retain an orphaned row.
+			// live collection or Favorites/Recents would retain an orphaned row.
 			if (
-				! $source_collection instanceof WP_Post
+				count( $collections ) === 0
 				&& ( ! empty( $opts['include_trash_meta'] ) || ! empty( $opts['include_archive_meta'] ) )
 			) {
-				$source_collection = $this->find_traits_for_document( $post )[0] ?? null;
+				$collections = $this->find_traits_for_document( $post );
 			}
-			if ( ! $source_collection instanceof WP_Post ) {
+			if ( count( $collections ) === 0 ) {
 				return null;
+			}
+
+			// The label names the most specific collection the user can read,
+			// so it never gives away one they can't.
+			foreach ( $collections as $collection ) {
+				if ( current_user_can( 'read_post', $collection->ID ) ) {
+					$label_collection = $collection;
+					break;
+				}
 			}
 		}
 
@@ -477,8 +486,8 @@ final class Documents {
 			$document['icon'] = $icon;
 		}
 
-		if ( $source_collection instanceof WP_Post ) {
-			$document['collection'] = $this->format_collection_summary( $source_collection );
+		if ( $label_collection instanceof WP_Post ) {
+			$document['collection'] = $this->format_collection_summary( $label_collection );
 		}
 
 		$include_trash_meta     = ! empty( $opts['include_trash_meta'] );
