@@ -752,4 +752,60 @@ test.describe( 'Board view', () => {
 			)
 			.toEqual( [ 'Review the copy', 'Ship it' ] );
 	} );
+
+	test( 'creates a row from a column with the column’s value and opens it', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		// A page size smaller than the collection: the board has no pages, so
+		// the new row still shows up.
+		const canvas = await visitBoard(
+			admin,
+			page,
+			requestUtils,
+			{ groupField: fixture.statusKey },
+			{ perPage: 2 }
+		);
+		await expect(
+			canvas.locator( '.cortext-data-view__footer' )
+		).toHaveCount( 0 );
+
+		await canvas
+			.getByRole( 'region', { name: 'Doing' } )
+			.getByRole( 'button', { name: 'New' } )
+			.click();
+
+		const createdRows = async () => {
+			const response = await requestUtils.rest( {
+				path: `/cortext/v1/rows`,
+				params: { trait: fixture.collection.id, per_page: 100 },
+			} );
+			return response.rows.filter(
+				( row ) =>
+					! fixture.rows.some( ( seeded ) => seeded.id === row.id )
+			);
+		};
+		await expect
+			.poll( async () =>
+				( await createdRows() ).map(
+					( row ) => row.meta?.[ fixture.statusKey ]
+				)
+			)
+			.toEqual( [ 'Doing' ] );
+		fixture.rows.push( ...( await createdRows() ) );
+		// The opened row brings a second editor canvas; the board sits in the
+		// page's, the first one.
+		await expect(
+			page
+				.locator( 'iframe[name="editor-canvas"]' )
+				.first()
+				.contentFrame()
+				.getByRole( 'region', { name: 'Doing' } )
+				.locator( '.cortext-board__card' )
+		).toHaveCount( 2 );
+		await expect(
+			page.locator( '.cortext-row-detail__pane[data-interactive="true"]' )
+		).toBeVisible();
+	} );
 } );

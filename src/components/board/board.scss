@@ -209,6 +209,12 @@
 		min-width: 0;
 	}
 
+	// The column is already the hover gray of the footer New, so the
+	// column's New darkens a step instead.
+	&__new-row.components-button:hover:not(:disabled) {
+		background: rgba(0, 0, 0, 0.05);
+	}
+
 	&__empty {
 		align-self: center;
 		padding: $grid-unit-20;

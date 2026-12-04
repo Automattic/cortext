@@ -26,10 +26,12 @@ import { getReadOnlyState } from '../../documents/readOnly';
 import BoardCard from './BoardCard';
 import { boardColumns, resolveBoardGroupField } from './boardColumns';
 import { boardKeyboardCoordinates } from './boardKeyboard';
+import { valueMatchesFilters } from '../groupedFilters';
 import {
 	canDropInColumn,
 	neighborsForDrop,
 	nextValueForMove,
+	valueForNewRow,
 } from './boardMoves';
 
 const DRAG_ACTIVATION_DISTANCE = 5;
@@ -108,7 +110,7 @@ function DraggableCard( {
 	);
 }
 
-function BoardColumn( { column, canDrop, isDropTarget, children } ) {
+function BoardColumn( { column, canDrop, isDropTarget, footer, children } ) {
 	const { setNodeRef } = useDroppable( {
 		id: column.id,
 		data: { column, index: column.rows.length },
@@ -143,6 +145,7 @@ function BoardColumn( { column, canDrop, isDropTarget, children } ) {
 				</span>
 			</header>
 			<div className="cortext-board__cards">{ children }</div>
+			{ footer }
 		</section>
 	);
 }
@@ -200,12 +203,37 @@ function dropTarget( active, over ) {
 	return { column: target.column, index };
 }
 
+// The values a row created in a column starts with, or null when the
+// column offers no "New": a column that takes no cards, or one whose value
+// the view's filters would hide the new row for. A workflow group column
+// starts the row on the first of its options the filters let through.
+function newRowMeta( field, elements, column, filters ) {
+	if ( ! canDropInColumn( column, elements ) ) {
+		return null;
+	}
+	const value = valueForNewRow( { field, elements, column } );
+	if ( value === undefined ) {
+		return {};
+	}
+	const candidates =
+		column.kind === 'group'
+			? elements
+					.filter( ( option ) => option.group === column.value )
+					.map( ( option ) => option.value )
+			: [ value ];
+	const passing = candidates.find( ( candidate ) =>
+		valueMatchesFilters( field, candidate, filters )
+	);
+	return passing === undefined ? null : { [ field.id ]: passing };
+}
+
 // Cortext's board layout: one column per option of a Status, select or
 // multiselect property, with a card per row. `view` is the DataViews view the
 // toolbar edits (card fields, cover, card size); `layout` holds the board's
 // own settings. With `onMoveRow`, cards move between columns and take the
 // column's value. With `canPlaceByHand`, a card also keeps the place it is
-// dropped at.
+// dropped at. `renderNewRow` renders a column's "New" button from the values
+// a row created there starts with, unless `filters` would hide that row.
 export default function BoardLayout( {
 	view,
 	layout,
@@ -215,6 +243,8 @@ export default function BoardLayout( {
 	onOpenRow,
 	onMoveRow,
 	canPlaceByHand = false,
+	renderNewRow,
+	filters,
 	empty,
 } ) {
 	const groupField = resolveBoardGroupField( fields, layout?.groupField );
@@ -316,6 +346,12 @@ export default function BoardLayout( {
 		);
 	}
 
+	const newRowFooter = ( column ) => {
+		const meta = renderNewRow
+			? newRowMeta( groupField, elements, column, filters )
+			: null;
+		return meta ? renderNewRow( meta ) : null;
+	};
 	const canMoveCards = Boolean( onMoveRow );
 	const cardProps = {
 		titleField: fieldsById.get( TITLE_FIELD_ID ),
@@ -376,6 +412,7 @@ export default function BoardLayout( {
 								landing?.column.id === column.id &&
 								landing.column.id !== activeCard?.column.id
 							}
+							footer={ newRowFooter( column ) }
 						>
 							{ column.rows.map( ( row, index ) => (
 								<Fragment key={ row.id }>

@@ -99,3 +99,19 @@ export function placeRow(
 	}
 	return [ ...others.slice( 0, index ), row, ...others.slice( index ) ];
 }
+
+// The value a row created in a column starts with, or `undefined` when the
+// column gives it none.
+export function valueForNewRow( { field, elements, column } ) {
+	const value = nextValueForMove( {
+		field,
+		elements,
+		row: {},
+		from: null,
+		to: column,
+	} );
+	if ( value === null || ( Array.isArray( value ) && value.length === 0 ) ) {
+		return undefined;
+	}
+	return value;
+}
