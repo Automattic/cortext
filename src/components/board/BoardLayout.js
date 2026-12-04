@@ -5,7 +5,7 @@ import {
 	useRef,
 	useState,
 } from '@wordpress/element';
-import { __, _n, sprintf } from '@wordpress/i18n';
+import { __ } from '@wordpress/i18n';
 import {
 	DndContext,
 	DragOverlay,
@@ -20,10 +20,13 @@ import {
 	useSensors,
 } from '@dnd-kit/core';
 
-import Chip from '../fields/Chip';
 import { TITLE_FIELD_ID } from '../dataViewColumns';
 import { getReadOnlyState } from '../../documents/readOnly';
+
+import './board.scss';
 import BoardCard from './BoardCard';
+import BoardColumnHeader from './BoardColumnHeader';
+import { boardContainerProps } from './boardContainer';
 import { boardColumns, resolveBoardGroupField } from './boardColumns';
 import { boardKeyboardCoordinates } from './boardKeyboard';
 import { valueMatchesFilters } from '../groupedFilters';
@@ -35,24 +38,6 @@ import {
 } from './boardMoves';
 
 const DRAG_ACTIVATION_DISTANCE = 5;
-
-function ColumnHeading( { column } ) {
-	if ( column.value === null ) {
-		return (
-			<span className="cortext-board__column-label">
-				{ column.label }
-			</span>
-		);
-	}
-	return (
-		<Chip
-			label={ column.label }
-			color={ column.color }
-			group={ column.group }
-			statusIcon={ column.statusIcon }
-		/>
-	);
-}
 
 // A card is dragged by its row and the column it sits in: a multi-select
 // row shows up in several columns, and each copy moves on its own.
@@ -126,24 +111,7 @@ function BoardColumn( { column, canDrop, isDropTarget, footer, children } ) {
 			}
 			aria-label={ column.label }
 		>
-			<header className="cortext-board__column-header">
-				<ColumnHeading column={ column } />
-				<span
-					className="cortext-board__column-count"
-					aria-label={ sprintf(
-						/* translators: %d: number of documents in a board column. */
-						_n(
-							'%d document',
-							'%d documents',
-							column.rows.length,
-							'cortext'
-						),
-						column.rows.length
-					) }
-				>
-					{ column.rows.length }
-				</span>
-			</header>
+			<BoardColumnHeader column={ column } />
 			<div className="cortext-board__cards">{ children }</div>
 			{ footer }
 		</section>
@@ -359,7 +327,6 @@ export default function BoardLayout( {
 		cardFields,
 		onOpen: onOpenRow,
 	};
-	const density = view?.layout?.density;
 
 	return (
 		<DndContext
@@ -371,17 +338,7 @@ export default function BoardLayout( {
 			onDragCancel={ onDragCancel }
 			onDragEnd={ onDragEnd }
 		>
-			<div
-				className={
-					'cortext-board' +
-					( density ? ` cortext-board--${ density }` : '' )
-				}
-				style={ {
-					'--cortext-board-column-width': `${
-						view?.layout?.previewSize ?? 230
-					}px`,
-				} }
-			>
+			<div { ...boardContainerProps( view ) }>
 				{ columns.map( ( column ) => {
 					const canDrop =
 						canMoveCards && canDropInColumn( column, elements );

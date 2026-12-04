@@ -27,8 +27,9 @@ function isCardGrabTarget( target ) {
 	return ! interactive || interactive.matches( GRAB_CONTROLS_SELECTOR );
 }
 
-// One row on the board. The title opens the row, and so does a click anywhere
-// on the card outside its editable values. Empty values are left off the card.
+// One row on the board. With `onOpen`, the title opens the row, and so does a
+// click anywhere on the card outside its editable values. Empty values are
+// left off the card.
 //
 // A movable card is dragged from anywhere on it with a mouse, and from its
 // handle with a finger, a pen or the keyboard, so a swipe on the card scrolls.
@@ -81,7 +82,11 @@ const BoardCard = forwardRef( function Card(
 	const savedTitle = titleField?.getValue?.( { item } )?.trim?.();
 	const title = savedTitle || __( '(untitled)', 'cortext' );
 
+	const canOpen = Boolean( onOpen ) && ! isOverlay;
 	let className = 'cortext-board__card';
+	if ( canOpen ) {
+		className += ' cortext-board__card--openable';
+	}
 	if ( isDragging ) {
 		className += ' is-dragging';
 	}
@@ -92,12 +97,12 @@ const BoardCard = forwardRef( function Card(
 	return (
 		// The title button is the keyboard path to the row; the card click
 		// is a larger pointer target for the same action.
-		// eslint-disable-next-line jsx-a11y/click-events-have-key-events
+		// eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
 		<div
 			ref={ ref }
 			className={ className }
 			data-row-id={ item.id }
-			onClick={ isOverlay ? undefined : onCardClick }
+			onClick={ canOpen ? onCardClick : undefined }
 			onPointerDown={ drag ? onPointerDown : undefined }
 		>
 			{ MediaRender ? (
@@ -106,18 +111,27 @@ const BoardCard = forwardRef( function Card(
 				</div>
 			) : null }
 			<div className="cortext-board__card-header">
-				<button
-					type="button"
-					className="cortext-board__card-title"
-					onClick={ open }
-					tabIndex={ isOverlay ? -1 : undefined }
-				>
-					{ TitleRender && savedTitle ? (
-						<TitleRender item={ item } field={ titleField } />
-					) : (
-						title
-					) }
-				</button>
+				{ canOpen ? (
+					<button
+						type="button"
+						className="cortext-board__card-title"
+						onClick={ open }
+					>
+						{ TitleRender && savedTitle ? (
+							<TitleRender item={ item } field={ titleField } />
+						) : (
+							title
+						) }
+					</button>
+				) : (
+					<div className="cortext-board__card-title">
+						{ TitleRender && savedTitle ? (
+							<TitleRender item={ item } field={ titleField } />
+						) : (
+							title
+						) }
+					</div>
+				) }
 				{ drag ? (
 					<button
 						type="button"

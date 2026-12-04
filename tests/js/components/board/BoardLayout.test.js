@@ -192,6 +192,20 @@ describe( 'BoardLayout', () => {
 		] );
 	} );
 
+	it( 'names a card without a title “(untitled)”', () => {
+		renderBoard( {
+			onMoveRow: jest.fn(),
+			rows: [ { id: 3, title: '', meta: { 'field-1': 'Todo' } } ],
+		} );
+
+		expect(
+			screen.getByRole( 'button', { name: '(untitled)' } )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', { name: 'Move: (untitled)' } )
+		).toBeInTheDocument();
+	} );
+
 	it( 'asks for a property to group by when the collection has none', () => {
 		renderBoard( { fields: [ titleField, notesField ] } );
 

@@ -24,6 +24,7 @@ use Cortext\Fields\DateValue;
 use Cortext\Fields\FieldDefaults;
 use Cortext\Fields\FieldTypeConverter;
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\FieldValueReadQuery;
 use Cortext\FieldValues\PlaceValue;
@@ -2399,7 +2400,7 @@ final class RowsController {
 	 * Builds lightweight field definitions for the response.
 	 *
 	 * @param int[] $field_ids Field post IDs.
-	 * @return array<int, array{id: int, label: string, type: string, description: string, options: string|null, formulaResultType: ?string}>
+	 * @return array<int, array{id: int, label: string, type: string, description: string, options: string|null, formulaResultType: ?string, idPrefix: ?string, statusGroups: bool}>
 	 */
 	private function field_definitions( array $field_ids ): array {
 		$definitions = array();
@@ -2419,6 +2420,7 @@ final class RowsController {
 				'options'           => empty( $options ) ? null : $options,
 				'formulaResultType' => 'formula' === $type ? $this->formula_result_type_for( $field_id ) : null,
 				'idPrefix'          => UniqueIdField::TYPE === $type ? (string) get_post_meta( $field_id, UniqueIdField::PREFIX_META, true ) : null,
+				'statusGroups'      => 'select' === $type && OptionGroups::is_status( $field_id ),
 			);
 		}
 		return $definitions;

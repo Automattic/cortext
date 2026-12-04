@@ -50,6 +50,7 @@ import {
 	ROW_DETAIL_MODE_LABELS,
 } from '../../components/rowDetailUtils';
 import { DEFAULT_GRID_PREVIEW_SIZE } from '../../components/dataViewAdapter';
+import { BOARD_LAYOUT_TYPE } from '../../components/dataViewLayouts';
 
 const DENSITY_OPTIONS = [
 	{ value: 'compact', label: __( 'Compact', 'cortext' ) },
@@ -277,7 +278,9 @@ function CollectionInspectorControls( {
 	};
 	const defaultDensity =
 		activeLayoutType === 'table' ? 'compact' : 'balanced';
-	const showDensityControl = [ 'table', 'grid' ].includes( activeLayoutType );
+	const showDensityControl = [ 'table', 'grid', BOARD_LAYOUT_TYPE ].includes(
+		activeLayoutType
+	);
 
 	// Checked fields follow the table order. Unchecked fields keep schema order.
 	const visibleFieldsInOrder = visibleFieldIds
@@ -477,19 +480,21 @@ function CollectionInspectorControls( {
 								__nextHasNoMarginBottom
 							/>
 						) }
-						<SelectControl
-							label={ __( 'Per page', 'cortext' ) }
-							value={ String( view?.perPage ?? 25 ) }
-							options={ PER_PAGE_OPTIONS }
-							onChange={ ( perPage ) =>
-								onChangeView( {
-									...view,
-									perPage: Number( perPage ),
-									page: 1,
-								} )
-							}
-							__nextHasNoMarginBottom
-						/>
+						{ activeLayoutType !== BOARD_LAYOUT_TYPE && (
+							<SelectControl
+								label={ __( 'Per page', 'cortext' ) }
+								value={ String( view?.perPage ?? 25 ) }
+								options={ PER_PAGE_OPTIONS }
+								onChange={ ( perPage ) =>
+									onChangeView( {
+										...view,
+										perPage: Number( perPage ),
+										page: 1,
+									} )
+								}
+								__nextHasNoMarginBottom
+							/>
+						) }
 						<ToggleGroupControl
 							label={ __( 'Open documents in', 'cortext' ) }
 							value={

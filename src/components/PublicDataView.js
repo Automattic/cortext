@@ -13,10 +13,12 @@ import {
 } from './dataViewAdapter';
 import {
 	BOARD_LAYOUT_TYPE,
-	DATA_VIEW_FIELD_LAYOUT_TYPES,
-	DATA_VIEW_LAYOUT_TYPES,
-	dataViewsLayoutType,
+	DATA_VIEW_FIELD_LAYOUT_TYPES as DISPLAY_FIELD_LAYOUT_TYPES,
+	DATA_VIEW_LAYOUT_TYPES as PUBLIC_LAYOUT_TYPES,
+	normalizeLayoutType,
 } from './dataViewLayouts';
+import PublicBoard from './board/PublicBoard';
+import { resolveBoardGroupField } from './board/boardColumns';
 import { filterSortAndPaginateWithGroups } from './groupedFilters';
 
 const DEFAULT_PUBLIC_VIEW = {
@@ -38,14 +40,6 @@ const DEFAULT_PUBLIC_VIEW = {
 		list: [],
 	},
 };
-
-// The public page renders DataViews layouts only, so a board shows as a grid.
-const PUBLIC_LAYOUT_TYPES = DATA_VIEW_LAYOUT_TYPES.filter(
-	( type ) => type !== BOARD_LAYOUT_TYPE
-);
-const DISPLAY_FIELD_LAYOUT_TYPES = DATA_VIEW_FIELD_LAYOUT_TYPES.filter(
-	( type ) => type !== BOARD_LAYOUT_TYPE
-);
 
 function isObject( value ) {
 	return Boolean(
@@ -150,7 +144,7 @@ function positiveInteger( value, fallback ) {
 
 export function normalizePublicView( view ) {
 	const source = isObject( view ) ? view : {};
-	const type = dataViewsLayoutType( source.type ?? DEFAULT_PUBLIC_VIEW.type );
+	const type = normalizeLayoutType( source.type ?? DEFAULT_PUBLIC_VIEW.type );
 	const layoutByType = normalizeLayoutByType( source.layoutByType );
 
 	const normalized = {
@@ -280,6 +274,22 @@ export default function PublicDataView( { collectionId, view: initialView } ) {
 			),
 		[ data, dataViewsView, fields ]
 	);
+
+	// A board whose grouping property is gone shows its cards as the grid
+	// DataViews already has for it.
+	if (
+		reconciledView.type === BOARD_LAYOUT_TYPE &&
+		resolveBoardGroupField( fields, reconciledView.layout?.groupField )
+	) {
+		return (
+			<PublicBoard
+				view={ dataViewsView }
+				layout={ reconciledView.layout }
+				fields={ fields }
+				rows={ dataFiltered }
+			/>
+		);
+	}
 
 	// Read-only: the public page shows the saved view, not an editable
 	// explorer. Render just the layout and pagination and skip the search,

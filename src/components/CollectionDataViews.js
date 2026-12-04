@@ -24,7 +24,6 @@ import {
 import './CollectionDataViews.scss';
 import './CollectionDataViews.grid.scss';
 import './CollectionDataViews.list.scss';
-import './board/board.scss';
 
 import DataViewColumnInteractions from './DataViewColumnInteractions';
 import {
