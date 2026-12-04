@@ -86,9 +86,10 @@ final class BlockConverter {
 	 * Sets up a converter for one page.
 	 *
 	 * @param callable|null $find_document Given a Notion page or database id
-	 *                                     (dashed, lowercase), returns the
-	 *                                     id of the document it was
-	 *                                     imported as, or 0.
+	 *                                     (dashed, lowercase) or a data
+	 *                                     source id as the import stored
+	 *                                     it, returns the id of the
+	 *                                     document it was imported as, or 0.
 	 * @param callable|null $view_for      Given a collection, a Notion view
 	 *                                     of it and the properties of the
 	 *                                     view's data source, returns the
@@ -913,7 +914,9 @@ final class BlockConverter {
 		$linked      = (string) ( $data['cortext_data_source'] ?? '' );
 		$collections = array_map( 'intval', (array) ( $data['cortext_collections'] ?? array() ) );
 		if ( '' !== $linked ) {
-			$found       = $this->find( $linked );
+			// A data source id comes from the import, in the form it was
+			// stored; an export's isn't a Notion id.
+			$found       = (int) ( $this->find_document )( $linked );
 			$collections = 0 === $found ? array() : array( $found );
 		} elseif ( array() === $collections ) {
 			$found       = $this->find( (string) ( $block['id'] ?? '' ) );

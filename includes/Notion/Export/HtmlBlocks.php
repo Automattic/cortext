@@ -49,6 +49,14 @@ final class HtmlBlocks {
 	private $nested;
 
 	/**
+	 * Given a row's id and the path of the file the page links it at, the
+	 * database the row belongs to, or an empty string.
+	 *
+	 * @var callable(string,string):string
+	 */
+	private $row_database;
+
+	/**
 	 * Notion id of the page, for the ids of blocks the export doesn't name.
 	 *
 	 * @var string
@@ -71,11 +79,16 @@ final class HtmlBlocks {
 	 * @param callable $nested  Given a Notion id, returns `page` or
 	 *                          `database` when it's nested in this page, an
 	 *                          empty string otherwise.
+	 * @param callable $row_database Given a row's id and the path of the
+	 *                               file the page links it at, returns the
+	 *                               database the row belongs to, or an
+	 *                               empty string.
 	 */
-	public function __construct( string $page_id, callable $file, callable $nested ) {
-		$this->page_id = $page_id;
-		$this->file    = $file;
-		$this->nested  = $nested;
+	public function __construct( string $page_id, callable $file, callable $nested, callable $row_database ) {
+		$this->page_id      = $page_id;
+		$this->file         = $file;
+		$this->nested       = $nested;
+		$this->row_database = $row_database;
 	}
 
 	/**
@@ -572,17 +585,20 @@ final class HtmlBlocks {
 			return array( $this->block( $node, 'tab', array(), $tabs ) );
 		}
 
-		if ( HtmlTree::has_class( $node, 'collection-content' ) && null !== BlockConverter::normalize_id( HtmlTree::attribute( $node, 'id' ) ) ) {
+		$id = BlockConverter::normalize_id( HtmlTree::attribute( $node, 'id' ) );
+		if ( HtmlTree::has_class( $node, 'collection-content' ) && null !== $id ) {
 			$title = HtmlTree::find( $node, static fn( array $child ): bool => HtmlTree::has_class( $child, 'collection-title' ) );
-			return array(
-				array(
-					'id'             => (string) BlockConverter::normalize_id( HtmlTree::attribute( $node, 'id' ) ),
-					'type'           => 'child_database',
-					'child_database' => array( 'title' => null === $title ? '' : trim( HtmlTree::text( $title ) ) ),
-					'has_children'   => false,
-					'children'       => array(),
-				),
+			$block = array(
+				'id'             => $id,
+				'type'           => 'child_database',
+				'child_database' => array( 'title' => null === $title ? '' : trim( HtmlTree::text( $title ) ) ),
+				'has_children'   => false,
+				'children'       => array(),
 			);
+			if ( 'database' !== ( $this->nested )( $id ) ) {
+				$block['shows'] = $this->shown_database( $node );
+			}
+			return array( $block );
 		}
 
 		return $this->block_list( $node );
@@ -814,6 +830,30 @@ final class HtmlBlocks {
 				'color' => $matches[2],
 			),
 		);
+	}
+
+	/**
+	 * The database a linked database shows, found from the rows its table
+	 * links to by title, or an empty string when none of them says. The
+	 * export doesn't name it otherwise.
+	 *
+	 * @param array $node `div.collection-content` element.
+	 */
+	private function shown_database( array $node ): string {
+		$database = '';
+		HtmlTree::find(
+			$node,
+			function ( array $cell ) use ( &$database ): bool {
+				if ( ! HtmlTree::has_class( $cell, 'cell-title' ) ) {
+					return false;
+				}
+				$link     = HtmlTree::find( $cell, static fn( array $child ): bool => 'a' === $child['tag'] );
+				$id       = null === $link ? null : self::page_id( $link );
+				$database = null === $id ? '' : ( $this->row_database )( $id, rawurldecode( (string) strtok( HtmlTree::attribute( $link, 'href' ), '?#' ) ) );
+				return '' !== $database;
+			}
+		);
+		return $database;
 	}
 
 	/**

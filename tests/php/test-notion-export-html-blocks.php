@@ -20,6 +20,7 @@ final class Test_Notion_Export_Html_Blocks extends BaseTestCase {
 	private const PAGE  = 'c1000000-0000-4000-8000-000000000001';
 	private const CHILD = 'c1000000-0000-4000-8000-000000000002';
 	private const TABLE = 'c1000000-0000-4000-8000-000000000003';
+	private const ROW   = 'c1000000-0000-4000-8000-000000000004';
 
 	public function test_headings_and_paragraphs_keep_their_ids_and_colors(): void {
 		$blocks = $this->blocks(
@@ -216,6 +217,24 @@ final class Test_Notion_Export_Html_Blocks extends BaseTestCase {
 		$this->assertSame( 'c1000000-0000-4000-8000-000000000009', $blocks[1]['link_to_page']['page_id'] );
 		$this->assertSame( self::TABLE, $blocks[2]['id'] );
 		$this->assertSame( 'Reading list', $blocks[2]['child_database']['title'] );
+		$this->assertArrayNotHasKey( 'shows', $blocks[2], 'A database of the page shows itself.' );
+	}
+
+	public function test_a_linked_database_shows_the_database_of_the_rows_it_lists_by_title(): void {
+		$row = static fn( string $id, string $cells ): string => '<tr id="' . $id . '">' . $cells . '</tr>';
+
+		$blocks = $this->blocks(
+			'<div id="c1000000-0000-4000-8000-000000000010" class="collection-content" dir="ltr"><h4 class="collection-title">Tasks</h4><div class="collection-content-wrapper"><table class="collection-content"><tbody>'
+			// A relation names a row of another database first.
+			. $row( 'c1000000-0000-4000-8000-000000000011', '<td class="cell-title">No page</td><td class="cell-rel"><a href="Other/Linked%20c1000000000040008000000000000012.html" data-notion-page-id="c1000000-0000-4000-8000-000000000012">Linked</a></td>' )
+			. $row( self::ROW, '<td class="cell-title"><a href="Team%20tasks/Row%20c1000000000040008000000000000004.html" data-notion-page-id="' . self::ROW . '">Row</a></td>' )
+			. '</tbody></table></div></div>'
+			. '<div id="c1000000-0000-4000-8000-000000000020" class="collection-content" dir="ltr"><h4 class="collection-title">Unknown</h4><div class="collection-content-wrapper"><table class="collection-content"></table></div></div>'
+		);
+
+		$this->assertSame( array( 'Tasks', 'Unknown' ), array_column( array_column( $blocks, 'child_database' ), 'title' ) );
+		$this->assertSame( 'tasks-database', $blocks[0]['shows'] );
+		$this->assertSame( '', $blocks[1]['shows'] );
 	}
 
 	public function test_blocks_without_an_id_get_one_that_stays_the_same(): void {
@@ -271,7 +290,8 @@ final class Test_Notion_Export_Html_Blocks extends BaseTestCase {
 			static fn( string $id ): string => array(
 				self::CHILD => 'page',
 				self::TABLE => 'database',
-			)[ $id ] ?? ''
+			)[ $id ] ?? '',
+			static fn( string $id, string $path ): string => self::ROW === $id && 'Team tasks/Row c1000000000040008000000000000004.html' === $path ? 'tasks-database' : ''
 		);
 		return $reader->blocks( $document );
 	}

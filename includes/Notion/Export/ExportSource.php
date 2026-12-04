@@ -40,7 +40,8 @@ final class ExportSource implements Source {
 	private ExportFiles $files;
 
 	/**
-	 * The page each block with children sits in, once read.
+	 * The page each block with children, or each linked database, sits
+	 * in, once read.
 	 *
 	 * @var array<string,string>|null
 	 */
@@ -107,9 +108,16 @@ final class ExportSource implements Source {
 		return '' === $database_id ? self::missing() : $this->files->database( $database_id )->data_source();
 	}
 
+	/**
+	 * A database, or a database linked on a page: a view of one the export
+	 * holds, which answers with that database's data source, as Notion's
+	 * API does.
+	 *
+	 * @param string $database_id Database id, or the linked database's block id.
+	 */
 	public function database( string $database_id ) {
 		if ( ! $this->is_database( $database_id ) ) {
-			return self::missing();
+			return $this->linked_database( $database_id );
 		}
 		$item     = (array) $this->files->item( $database_id );
 		$identity = '' === $item['file'] ? array(
@@ -214,6 +222,36 @@ final class ExportSource implements Source {
 	}
 
 	/**
+	 * A database linked on a page, when the database it shows is in the
+	 * export. It's inline: it sits right in its page.
+	 *
+	 * @param string $block_id The linked database's block id.
+	 */
+	private function linked_database( string $block_id ) {
+		$page_id = (string) ( $this->block_pages()[ $block_id ] ?? '' );
+		$block   = '' === $page_id ? null : self::find_block( (array) $this->blocks( $page_id ), $block_id );
+		$shows   = (string) ( $block['shows'] ?? '' );
+		if ( '' === $shows || ! $this->is_database( $shows ) ) {
+			return self::missing();
+		}
+
+		return array(
+			'object'       => 'database',
+			'id'           => $block_id,
+			'title'        => array( ExportFiles::text( $block['child_database']['title'] ) ),
+			'is_inline'    => true,
+			'icon'         => null,
+			'cover'        => null,
+			'data_sources' => array(
+				array(
+					'id'   => ExportFiles::data_source_id( $shows ),
+					'name' => $block['child_database']['title'],
+				),
+			),
+		);
+	}
+
+	/**
 	 * A page's blocks, read once per request, noting where each block with
 	 * children sits.
 	 *
@@ -241,7 +279,8 @@ final class ExportSource implements Source {
 					return '';
 				}
 				return 'database' === $nested['kind'] ? 'database' : 'page';
-			}
+			},
+			fn( string $id, string $path ): string => $this->files->database_of( $item['file'], $path, $id )
 		);
 		$blocks = $reader->blocks( $document );
 
@@ -262,8 +301,8 @@ final class ExportSource implements Source {
 	}
 
 	/**
-	 * The page each block with children sits in, kept in the export's
-	 * folder between requests.
+	 * The page each block with children, or each linked database, sits in,
+	 * kept in the export's folder between requests.
 	 *
 	 * @return array<string,string>
 	 */
@@ -277,6 +316,10 @@ final class ExportSource implements Source {
 
 	private static function note_parents( array $blocks, string $page_id, array &$parents ): void {
 		foreach ( $blocks as $block ) {
+			// A linked database is looked up by its block id later on.
+			if ( isset( $block['shows'] ) ) {
+				$parents[ $block['id'] ] = $page_id;
+			}
 			if ( $block['has_children'] ) {
 				$parents[ $block['id'] ] = $page_id;
 				self::note_parents( $block['children'], $page_id, $parents );
@@ -308,7 +351,7 @@ final class ExportSource implements Source {
 			'object'      => 'list',
 			'results'     => array_map(
 				static function ( array $block ): array {
-					unset( $block['children'] );
+					unset( $block['children'], $block['shows'] );
 					return $block;
 				},
 				$blocks
