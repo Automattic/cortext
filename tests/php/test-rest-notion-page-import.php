@@ -119,6 +119,26 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 	 */
 	private array $reading_properties = array();
 
+	/**
+	 * Notion views of each database, first tab first, by fixture number.
+	 *
+	 * @var array<int,array[]>
+	 */
+	private array $views = array();
+
+	/**
+	 * Whether the "Shared list" on the handbook is a linked view of the
+	 * Reading list the integration can open, rather than one it can't.
+	 */
+	private bool $linked = false;
+
+	/**
+	 * Blocks each page has after its default ones, by fixture number.
+	 *
+	 * @var array<int,array[]>
+	 */
+	private array $extra_blocks = array();
+
 	public function set_up(): void {
 		parent::set_up();
 		delete_option( ReportStore::OPTION );
@@ -141,13 +161,16 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		$this->archive_cascade->register();
 		( new TrashCascade() )->register();
 
-		$this->requests        = array();
-		$this->rate_limit_once = array();
-		$this->not_found       = array();
-		$this->renamed         = array();
-		$this->child_pages     = array();
-		$this->plain           = array();
+		$this->requests           = array();
+		$this->rate_limit_once    = array();
+		$this->not_found          = array();
+		$this->renamed            = array();
+		$this->child_pages        = array();
+		$this->plain              = array();
 		$this->reading_properties = array();
+		$this->views              = array();
+		$this->linked             = false;
+		$this->extra_blocks       = array();
 		add_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10, 3 );
 		$this->install_fake_notion_files();
 
@@ -344,6 +367,205 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 
 		$this->assertSame( 1, $job['skipped']->{ Report::UNSUPPORTED_BLOCK }['kinds']['child_database'] ?? 0 );
 		$this->assertStringContainsString( '<p>Shared list</p>', $this->content( self::HANDBOOK ) );
+	}
+
+	public function test_an_inline_database_shows_its_first_notion_view(): void {
+		$this->install_final_post_storage();
+		$this->views[ self::READING ] = array(
+			array(
+				'id'     => 'view-reading-1',
+				'name'   => 'By author',
+				'type'   => 'table',
+				'filter' => array(
+					'property'  => 'abc',
+					'rich_text' => array( 'contains' => 'Ada' ),
+				),
+				'sorts'  => array(
+					array(
+						'property'  => 'abc',
+						'direction' => 'descending',
+					),
+				),
+			),
+			array(
+				'id'   => 'view-reading-2',
+				'name' => 'Second tab',
+				'type' => 'list',
+			),
+		);
+
+		$job = $this->run_import();
+
+		$author = 'field-' . $this->field( 'Author' );
+		$views  = $this->data_views( self::HANDBOOK );
+		$this->assertSame( $this->collection(), $views[0]['collectionId'] );
+		$this->assertSame( 'table', $views[0]['view']['type'] );
+		$this->assertSame(
+			array(
+				'field'     => $author,
+				'direction' => 'desc',
+			),
+			$views[0]['view']['sort']
+		);
+		$this->assertSame( $author, $views[0]['view']['filters'][0]['field'] );
+		$this->assertSame( 'Ada', $views[0]['view']['filters'][0]['value'] );
+		// The database's view is reported with its collection's, once.
+		$this->assertSame( array(), array_values( array_filter( $job['notes'], static fn( array $note ): bool => 'By author' === $note['property'] ) ) );
+	}
+
+	public function test_a_database_without_views_keeps_the_default_view(): void {
+		$this->run_import();
+
+		$this->assertSame( array( 'collectionId' => $this->collection() ), $this->data_views( self::HANDBOOK )[0] );
+	}
+
+	public function test_a_linked_database_shows_the_collection_with_its_own_view_and_makes_no_copy(): void {
+		$this->linked                     = true;
+		$this->views[ self::LINKED_VIEW ] = array(
+			array(
+				'id'     => 'view-linked-1',
+				'name'   => 'Ada only',
+				'type'   => 'list',
+				'filter' => array(
+					'property'  => 'abc',
+					'rich_text' => array( 'equals' => 'Ada' ),
+				),
+			),
+		);
+
+		$job = $this->run_import();
+
+		$collections = array_filter(
+			\WorDBless\Posts::init()->posts,
+			fn( $post ): bool => self::id( self::DATA_SOURCE ) === get_post_meta( (int) $post->ID, Importer::META_COLLECTION_DS_ID, true )
+		);
+		$this->assertCount( 1, $collections );
+		$this->assertArrayNotHasKey( Report::UNSUPPORTED_BLOCK, (array) $job['skipped'] );
+
+		$views = $this->data_views( self::HANDBOOK );
+		$this->assertCount( 2, $views );
+		$this->assertSame( $this->collection(), $views[1]['collectionId'] );
+		$this->assertSame( 'list', $views[1]['view']['type'] );
+		$this->assertSame( 'field-' . $this->field( 'Author' ), $views[1]['view']['filters'][0]['field'] );
+		$this->assertStringNotContainsString( '<p>Shared list</p>', $this->content( self::HANDBOOK ) );
+	}
+
+	public function test_a_linked_database_of_a_collection_imported_before_points_to_it(): void {
+		$this->run_import();
+		$collection                           = $this->collection();
+		$this->linked                         = true;
+		$this->extra_blocks[ self::NEW_PAGE ] = array(
+			array(
+				'id'             => self::id( self::LINKED_VIEW ),
+				'type'           => 'child_database',
+				'has_children'   => false,
+				'child_database' => array( 'title' => 'Untitled' ),
+			),
+		);
+		$this->views[ self::LINKED_VIEW ]     = array(
+			array(
+				'id'    => 'view-linked-1',
+				'name'  => 'By title',
+				'type'  => 'table',
+				'sorts' => array(
+					array(
+						'property'  => 'title',
+						'direction' => 'ascending',
+					),
+				),
+			),
+		);
+
+		$this->run_import( self::NEW_PAGE );
+
+		$views = $this->data_views( self::NEW_PAGE );
+		$this->assertCount( 1, $views );
+		$this->assertSame( $collection, $views[0]['collectionId'] );
+		$this->assertSame(
+			array(
+				'field'     => 'title',
+				'direction' => 'asc',
+			),
+			$views[0]['view']['sort']
+		);
+		$this->assertSame( $collection, $this->collection() );
+	}
+
+	public function test_what_a_linked_view_cant_bring_is_noted_and_a_filter_comes_whole_or_not_at_all(): void {
+		$this->linked                     = true;
+		$this->views[ self::LINKED_VIEW ] = array(
+			array(
+				'id'     => 'view-linked-1',
+				'name'   => 'Either',
+				'type'   => 'table',
+				'filter' => array(
+					'or' => array(
+						array(
+							'property'  => 'abc',
+							'rich_text' => array( 'equals' => 'Ada' ),
+						),
+						array(
+							'property'  => 'title',
+							'rich_text' => array( 'equals' => 'Dune' ),
+						),
+					),
+				),
+			),
+		);
+
+		$job = $this->run_import();
+
+		$this->assertSame( array(), $this->data_views( self::HANDBOOK )[1]['view']['filters'] );
+		$notes = array_values( array_filter( $job['notes'], static fn( array $note ): bool => 'Either' === $note['property'] ) );
+		$this->assertSame(
+			array(
+				array(
+					'collection'    => 'Reading list',
+					'collection_id' => $this->collection(),
+					'property'      => 'Either',
+					'type'          => 'table',
+					'reason'        => 'view_filter',
+				),
+			),
+			$notes
+		);
+	}
+
+	public function test_a_linked_view_follows_notion_only_when_it_or_the_page_changed_there(): void {
+		$this->linked                     = true;
+		$this->views[ self::LINKED_VIEW ] = array(
+			array(
+				'id'   => 'view-linked-1',
+				'name' => 'Table',
+				'type' => 'table',
+			),
+		);
+		$this->run_import();
+
+		// Changed in Cortext, and a property added there: Notion didn't
+		// change, so the page stays.
+		$content = str_replace( '"type":"table"', '"type":"grid"', $this->content( self::HANDBOOK ) );
+		wp_update_post(
+			array(
+				'ID'           => $this->document( self::HANDBOOK ),
+				'post_content' => wp_slash( $content ),
+			)
+		);
+		$added = wp_insert_post(
+			array(
+				'post_type'   => Field::POST_TYPE,
+				'post_title'  => 'Rating',
+				'post_status' => 'publish',
+			)
+		);
+		add_post_meta( $this->collection(), 'cortext_fields', $added );
+		$this->run_import();
+		$this->assertSame( 'grid', $this->data_views( self::HANDBOOK )[1]['view']['type'] );
+
+		// Changed in Notion: the block follows.
+		$this->views[ self::LINKED_VIEW ][0]['type'] = 'list';
+		$this->run_import();
+		$this->assertSame( 'list', $this->data_views( self::HANDBOOK )[1]['view']['type'] );
 	}
 
 	public function test_pages_with_the_same_title_get_their_own_address(): void {
@@ -1019,6 +1241,59 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 			);
 		}
 
+		if ( $this->linked && '/databases/' . self::id( self::LINKED_VIEW ) === $path ) {
+			// A view of the Reading list placed on the page: a database of
+			// its own over another database's data source.
+			return $this->json_response(
+				array(
+					'object'       => 'database',
+					'id'           => self::id( self::LINKED_VIEW ),
+					'is_inline'    => true,
+					'data_sources' => array(
+						array(
+							'id'   => self::id( self::DATA_SOURCE ),
+							'name' => 'Reading list',
+						),
+					),
+				)
+			);
+		}
+
+		if ( '/views' === $path ) {
+			parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $query );
+			$number = $this->number( (string) ( $query['database_id'] ?? '' ) );
+			$views  = $this->views[ $number ] ?? array();
+			return $this->json_response(
+				array(
+					'results'     => array_slice( array_map( static fn( array $view ): array => array( 'id' => $view['id'] ), $views ), 0, (int) ( $query['page_size'] ?? 100 ) ),
+					'has_more'    => false,
+					'next_cursor' => null,
+				)
+			);
+		}
+
+		if ( preg_match( '#^/views/(.+)$#', $path, $matches ) ) {
+			foreach ( $this->views as $number => $views ) {
+				foreach ( $views as $view ) {
+					if ( $view['id'] === $matches[1] ) {
+						return $this->json_response(
+							$view + array(
+								'object'         => 'view',
+								'parent'         => array(
+									'type'        => 'database_id',
+									'database_id' => self::id( $number ),
+								),
+								'data_source_id' => self::id( self::DATA_SOURCE ),
+								'filter'         => null,
+								'sorts'          => null,
+								'configuration'  => null,
+							)
+						);
+					}
+				}
+			}
+		}
+
 		if ( '/data_sources/' . self::id( self::DATA_SOURCE ) === $path ) {
 			return $this->json_response(
 				array(
@@ -1048,7 +1323,7 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 							'type'   => 'people',
 							'people' => array(),
 						),
-						'Next'   => array(
+						'Next'    => array(
 							'id'       => 'nxt',
 							'type'     => 'relation',
 							'relation' => array(
@@ -1195,7 +1470,7 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 	 */
 	private function children( string $id ): array {
 		$number   = $this->number( $id );
-		$children = $this->default_children( $id );
+		$children = array_merge( $this->default_children( $id ), $this->extra_blocks[ $number ] ?? array() );
 		if ( null === $number || ! isset( $this->child_pages[ $number ] ) ) {
 			return $children;
 		}
@@ -1350,8 +1625,8 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 	 * Starts a page import and ticks it to the end, waiting out busy and
 	 * rate-limited ticks the way the client does.
 	 */
-	private function run_import(): array {
-		$job = $this->start();
+	private function run_import( int $number = self::HANDBOOK ): array {
+		$job = $this->start( 'page_id', $number );
 		for ( $i = 0; $i < 200 && $job['has_more']; $i++ ) {
 			$response = $this->tick_response( $job['job_id'] );
 			if ( 429 === $response->get_status() ) {
@@ -1448,6 +1723,36 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 			$tree[ $post->post_title ] = $this->tree( $id );
 		}
 		return $tree;
+	}
+
+	/**
+	 * Attributes of the collection view blocks on a fixture page, in order.
+	 *
+	 * @param int $number Fixture number.
+	 * @return array[]
+	 */
+	private function data_views( int $number ): array {
+		$views = array();
+		foreach ( parse_blocks( $this->content( $number ) ) as $block ) {
+			if ( 'cortext/data-view' === $block['blockName'] ) {
+				$views[] = $block['attrs'];
+			}
+		}
+		return $views;
+	}
+
+	/**
+	 * The Reading list field with a title.
+	 *
+	 * @param string $title Field title.
+	 */
+	private function field( string $title ): int {
+		foreach ( Document::collection_field_ids( $this->collection() ) as $field_id ) {
+			if ( get_post_field( 'post_title', $field_id ) === $title ) {
+				return $field_id;
+			}
+		}
+		$this->fail( "No field {$title}." );
 	}
 
 	private function content( int $number ): string {

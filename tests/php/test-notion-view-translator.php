@@ -263,6 +263,37 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 		);
 	}
 
+	/**
+	 * Each Notion layout that shows only the title until it's configured.
+	 *
+	 * @dataProvider title_only_layouts
+	 *
+	 * @param string $type   Notion view type.
+	 * @param string $layout Data view layout it comes in as.
+	 */
+	public function test_a_list_board_or_gallery_that_doesnt_say_which_properties_it_shows_shows_the_title( string $type, string $layout ): void {
+		$view = $this->translate(
+			array(
+				'type'          => $type,
+				'configuration' => array( 'type' => $type ),
+			)
+		)['view'];
+
+		if ( 'table' === $layout ) {
+			$this->assertSame( array( 'title' ), $view['fields'] );
+		} else {
+			$this->assertSame( array( $layout => array() ), $view['fieldsByType'] );
+		}
+	}
+
+	public static function title_only_layouts(): array {
+		return array(
+			'list'    => array( 'list', 'list' ),
+			'board'   => array( 'board', 'table' ),
+			'gallery' => array( 'gallery', 'grid' ),
+		);
+	}
+
 	public function test_a_board_is_a_table_grouped_by_its_property(): void {
 		$result = $this->translate(
 			array(

@@ -35,6 +35,12 @@ final class ViewTranslator {
 	);
 
 	/**
+	 * Notion view types that show only the title when their settings don't
+	 * list any properties; a table shows them all.
+	 */
+	private const TITLE_ONLY_TYPES = array( 'board', 'list', 'gallery' );
+
+	/**
 	 * Notion groupings a data view can do, by Notion property type: the
 	 * ways of grouping that put each value in a group of its own. An empty
 	 * list takes any; Notion's other ways, like dates by month or numbers
@@ -163,8 +169,12 @@ final class ViewTranslator {
 		$all     = self::columns( $schema, $fields, $field_ids );
 		$visible = null;
 		$styles  = array();
-		// A view nobody configured, like a database's first one, lists no
-		// properties and shows them all.
+		// A view nobody configured lists no properties: a table, like a
+		// database's first view, shows them all, and a list, board or
+		// gallery only the title.
+		if ( in_array( $type, self::TITLE_ONLY_TYPES, true ) ) {
+			$visible = array();
+		}
 		if ( is_array( $config['properties'] ?? null ) && array() !== $config['properties'] ) {
 			$visible = array();
 			foreach ( $config['properties'] as $entry ) {

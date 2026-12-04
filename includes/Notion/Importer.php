@@ -1003,7 +1003,7 @@ final class Importer {
 			return array();
 		}
 
-		$translated = ViewTranslator::translate( $view, $schema, $this->build_field_map( $collection_id ), Document::collection_field_ids( $collection_id ) );
+		$translated = $this->translate_view( $collection_id, $view, $schema );
 		$next       = self::with_view_settings( $current, $translated['view'] );
 		if ( $next !== $current ) {
 			$blocks[ $index ]['attrs']['view'] = self::view_for_json( $next );
@@ -1021,6 +1021,39 @@ final class Importer {
 		update_post_meta( $collection_id, self::META_COLLECTION_VIEW_HASH, self::view_hash( $next ) );
 
 		return $translated['notes'];
+	}
+
+	/**
+	 * The view a collection view block on a page shows for a Notion view of
+	 * its collection: the block's default view with the settings the Notion
+	 * view translated to.
+	 *
+	 * @param int   $collection_id Collection document ID.
+	 * @param array $view          Full `/views/{id}` payload.
+	 * @param array $properties    Properties of the data source the view
+	 *                             shows, as Notion lists them.
+	 * @return array{view:array,notes:array[]} The block's view, and what
+	 *                                         didn't come across, as
+	 *                                         import notes.
+	 */
+	public function block_view( int $collection_id, array $view, array $properties ): array {
+		$translated = $this->translate_view( $collection_id, $view, array( 'properties' => $properties ) );
+		return array(
+			'view'  => self::view_for_json( self::with_view_settings( DataView::default_view(), $translated['view'] ) ),
+			'notes' => $translated['notes'],
+		);
+	}
+
+	/**
+	 * `ViewTranslator::translate()` for a collection's fields.
+	 *
+	 * @param int   $collection_id Collection document ID.
+	 * @param array $view          Full `/views/{id}` payload.
+	 * @param array $schema        The Notion data source the view shows.
+	 * @return array{view:array,notes:array[]}
+	 */
+	private function translate_view( int $collection_id, array $view, array $schema ): array {
+		return ViewTranslator::translate( $view, $schema, $this->build_field_map( $collection_id ), Document::collection_field_ids( $collection_id ) );
 	}
 
 	/**
@@ -2207,19 +2240,26 @@ final class Importer {
 	 * the last import brought in. Notion wins: a body edited in Cortext is
 	 * replaced, after it's saved as a revision so it can be restored.
 	 *
-	 * @param int   $row_id Document ID.
-	 * @param array $blocks The page's Notion blocks, each with its fetched
-	 *                      `children`.
+	 * The body counts as changed when a view of a database on it changed in
+	 * Notion, not when its collection's fields changed in Cortext.
+	 *
+	 * @param int        $row_id Document ID.
+	 * @param array      $blocks The page's Notion blocks, each with its
+	 *                           fetched `children`.
+	 * @param array|null $notes  Set to what didn't come across from the
+	 *                           views of databases linked on the page, as
+	 *                           import notes with the collection they show.
 	 * @return array<string,array<string,int>>|WP_Error What didn't come
 	 *                                                  across, by `Report`
 	 *                                                  reason then Notion
 	 *                                                  type, or the save
 	 *                                                  error.
 	 */
-	public function import_content( int $row_id, array $blocks ) {
-		$converter = new BlockConverter( array( $this, 'find_imported_document' ) );
-		$markup    = $converter->to_markup( $blocks );
-		$hash      = '' === $markup ? '' : md5( self::without_signed_urls( $markup ) );
+	public function import_content( int $row_id, array $blocks, ?array &$notes = null ) {
+		$converter               = new BlockConverter( array( $this, 'find_imported_document' ), array( $this, 'block_view' ) );
+		list( $markup, $source ) = $converter->markups( $blocks );
+		$notes                   = $converter->notes();
+		$hash                    = '' === $markup ? '' : md5( self::without_signed_urls( $source ) );
 
 		if ( (string) get_post_meta( $row_id, self::META_ROW_CONTENT_HASH, true ) !== $hash ) {
 			$content = (string) get_post_field( 'post_content', $row_id );
