@@ -31,7 +31,7 @@ const MAX_TRANSIENT_RETRIES = 5;
 // a tick that died without letting go keeps the job.
 const MAX_ABANDON_WAIT_SECS = 70;
 
-const sleep = ( ms ) => new Promise( ( r ) => setTimeout( r, ms ) );
+export const sleep = ( ms ) => new Promise( ( r ) => setTimeout( r, ms ) );
 
 /**
  * Seconds to wait before trying a failed request again, or null when it
@@ -42,7 +42,7 @@ const sleep = ( ms ) => new Promise( ( r ) => setTimeout( r, ms ) );
  *                          before this one.
  * @return {number|null} Seconds to wait.
  */
-function retryWait( err, failures ) {
+export function retryWait( err, failures ) {
 	const status = err?.data?.status;
 	if ( status === 429 ) {
 		// HTTP 429 (Too Many Requests)

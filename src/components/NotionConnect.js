@@ -20,7 +20,15 @@ import { moreHorizontal } from '@wordpress/icons';
 
 const INTEGRATIONS_URL = 'https://www.notion.so/profile/integrations';
 
-function Step( { number, title, children } ) {
+/**
+ * One numbered step of a guided flow.
+ *
+ * @param {Object}  props
+ * @param {number}  props.number   Step number.
+ * @param {string}  props.title    What to do.
+ * @param {Object=} props.children How to do it.
+ */
+export function Step( { number, title, children } ) {
 	return (
 		<li className="cortext-import-connect__step">
 			<span className="cortext-import-connect__number" aria-hidden="true">

@@ -17,6 +17,8 @@ namespace Cortext\Notion;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Notion\Export\Export;
+use Cortext\Notion\Export\ExportSource;
 use WP_Error;
 
 final class MediaLibrary {
@@ -87,6 +89,21 @@ final class MediaLibrary {
 	}
 
 	/**
+	 * Where a file from an uploaded Notion export sits on disk, or an empty
+	 * string for any other file. The path only counts when it leads to a
+	 * file inside an export.
+	 *
+	 * @param array $file Notion file object.
+	 */
+	private static function local_path( array $file ): string {
+		$path = (string) ( $file['file']['path'] ?? '' );
+		return self::is_hosted( $file )
+			&& str_starts_with( self::file_url( $file ), ExportSource::FILE_SCHEME )
+			&& '' !== $path
+			&& Export::holds( $path ) ? $path : '';
+	}
+
+	/**
 	 * The attachment a file was copied to before, or 0.
 	 *
 	 * @param array $file Notion file object.
@@ -144,24 +161,34 @@ final class MediaLibrary {
 
 		$max_bytes = wp_max_upload_size();
 
-		$response = wp_safe_remote_get(
-			$url,
-			array(
-				'timeout'             => self::timeout(),
-				'stream'              => true,
-				'filename'            => $temp,
-				// One byte over the limit tells a file that fits exactly
-				// from one that was cut short.
-				'limit_response_size' => $max_bytes + 1,
-			)
-		);
-
 		$error = null;
-		if ( is_wp_error( $response ) ) {
-			$error = $response;
-		} elseif ( 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
-			$error = new WP_Error( 'cortext_notion_media_unavailable', __( 'The file could not be downloaded.', 'cortext' ) );
-		} elseif ( (int) filesize( $temp ) > $max_bytes ) {
+		$local = self::local_path( $file );
+		if ( '' !== $local ) {
+			if ( ! copy( $local, $temp ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_copy
+				$error = new WP_Error( 'cortext_notion_media_unavailable', __( 'Couldn\'t copy the file.', 'cortext' ) );
+			}
+		} else {
+			$response = wp_safe_remote_get(
+				$url,
+				array(
+					'timeout'             => self::timeout(),
+					'stream'              => true,
+					'filename'            => $temp,
+					// One byte over the limit tells a file that fits exactly
+					// from one that was cut short.
+					'limit_response_size' => $max_bytes + 1,
+				)
+			);
+			if ( is_wp_error( $response ) ) {
+				$error = $response;
+			} elseif ( 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+				$error = new WP_Error( 'cortext_notion_media_unavailable', __( 'The file could not be downloaded.', 'cortext' ) );
+			}
+		}
+
+		// A file from an export is on the site already, so the upload limit
+		// doesn't apply to it.
+		if ( null === $error && '' === $local && (int) filesize( $temp ) > $max_bytes ) {
 			$error = new WP_Error( 'cortext_notion_media_too_large', __( 'The file is larger than this site accepts.', 'cortext' ) );
 		}
 

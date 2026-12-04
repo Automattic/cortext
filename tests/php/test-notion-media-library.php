@@ -80,6 +80,26 @@ final class Test_Notion_Media_Library extends BaseTestCase {
 		$this->assertFileDoesNotExist( $this->download_targets[0] );
 	}
 
+	public function test_a_file_in_an_export_is_never_read_from_outside_the_export(): void {
+		$outside = wp_tempnam( 'outside.png' );
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents, WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
+		file_put_contents( $outside, base64_decode( 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==' ) );
+
+		$copied = $this->library->copy(
+			array(
+				'type' => 'file',
+				'file' => array(
+					'url'  => 'notion-export:Page/outside.png',
+					'path' => $outside,
+				),
+			),
+			$this->document_id
+		);
+		wp_delete_file( $outside );
+
+		$this->assertInstanceOf( \WP_Error::class, $copied );
+	}
+
 	public function test_a_file_copied_before_is_reused_when_notion_signs_it_again(): void {
 		$first = $this->library->copy( self::notion_file( 'photo.png', 'first' ), $this->document_id );
 

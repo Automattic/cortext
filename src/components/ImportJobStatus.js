@@ -61,7 +61,14 @@ export function ImportJobLine( { job } ) {
 			break;
 
 		case 'running':
-			if ( timeUntilRetry !== null ) {
+			if ( timeUntilRetry !== null && job.source === 'notion-export' ) {
+				// An export waits on this site, never on Notion.
+				line = sprintf(
+					/* translators: %d: seconds remaining before retry */
+					__( 'Trying again in %d s…', 'cortext' ),
+					timeUntilRetry
+				);
+			} else if ( timeUntilRetry !== null ) {
 				line = processed
 					? sprintf(
 							/* translators: 1: documents processed so far, 2: seconds remaining before retry */
