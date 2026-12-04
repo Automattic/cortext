@@ -22,6 +22,7 @@ use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Media\CortextMedia;
+use Cortext\Mention\Mention;
 use Cortext\MetaJson;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
@@ -4392,7 +4393,7 @@ final class SeedDummyCollections {
 								),
 								$this->columns_block(
 									array(
-										$this->heading( 'Pages', 3 ) . $this->paragraph( 'Write freely and nest pages inside pages. Mention any document with @ and it lists the link back.' ),
+										$this->heading( 'Pages', 3 ) . $this->paragraph( 'Write freely and nest pages inside pages. Mention a document or a teammate with @. A mentioned document lists the link back.' ),
 										$this->heading( 'Collections', 3 ) . $this->paragraph( 'Give documents traits and they gather in tables you can sort, filter, group, and total.' ),
 									)
 								),
@@ -4575,6 +4576,7 @@ final class SeedDummyCollections {
 												array( 'people', 'Miguel Fonseca' ),
 											)
 										),
+										$this->person_mention_paragraph( 'Questions about the plan? Ask %s.', get_current_user_id() ),
 										$this->heading( 'Review points', 2 ),
 										$this->list_block(
 											array(
@@ -5459,6 +5461,31 @@ final class SeedDummyCollections {
 		return sprintf(
 			'<!-- wp:paragraph --><p>%s</p><!-- /wp:paragraph -->',
 			vsprintf( esc_html( $text ), $mentions )
+		);
+	}
+
+	/**
+	 * Builds a paragraph with an `@` mention of a person in place of its `%s`,
+	 * or "the team" when there is no such user.
+	 *
+	 * @param string $text    Text with one `%s` for the mention.
+	 * @param int    $user_id User to mention.
+	 */
+	private function person_mention_paragraph( string $text, int $user_id ): string {
+		$user    = get_userdata( $user_id );
+		$mention = $user
+			? sprintf(
+				'<span class="%1$s" %2$s="%3$d">%4$s</span>',
+				Mention::PERSON_CLASS,
+				Mention::PERSON_ATTRIBUTE,
+				$user_id,
+				esc_html( $user->display_name )
+			)
+			: 'the team';
+
+		return sprintf(
+			'<!-- wp:paragraph --><p>%s</p><!-- /wp:paragraph -->',
+			sprintf( esc_html( $text ), $mention )
 		);
 	}
 
