@@ -86,19 +86,29 @@ export function dateOnlyValue( value ) {
 	return DATE_PREFIX_PATTERN.exec( text )?.[ 1 ] ?? text;
 }
 
-function FieldError( { message } ) {
+// A save error floats above its cell, so a row or column that clips its
+// content never cuts the message off, and editors that open a dropdown
+// below the cell stay uncovered.
+function FieldError( { message, anchor } ) {
 	if ( ! message ) {
 		return null;
 	}
 
 	return (
-		<Notice
-			className="cortext-editable-cell__error"
-			status="error"
-			isDismissible={ false }
+		<Popover
+			anchor={ anchor }
+			placement="top"
+			focusOnMount={ false }
+			className="cortext-editable-cell__error-popover"
 		>
-			{ message }
-		</Notice>
+			<Notice
+				className="cortext-editable-cell__error"
+				status="error"
+				isDismissible={ false }
+			>
+				{ message }
+			</Notice>
+		</Popover>
 	);
 }
 
@@ -1188,6 +1198,49 @@ export default function EditableCell( {
 	const [ isSaving, setIsSaving ] = useState( false );
 	const [ error, setError ] = useState( null );
 	const checkboxRef = useRef( null );
+	const cellRef = useRef( null );
+
+	// A checkbox has no editor to close, so its save error goes away on a
+	// click outside the checkbox and its message, or on Escape.
+	useEffect( () => {
+		const wrapper = checkboxRef.current;
+		if ( ! error || ! wrapper ) {
+			return;
+		}
+		// In the editor canvas, the rest of the screen is the parent document.
+		const docs = [
+			wrapper.ownerDocument,
+			wrapper.ownerDocument.defaultView?.frameElement?.ownerDocument,
+		].filter( Boolean );
+		const dismissOnOutsidePointer = ( event ) => {
+			if (
+				! wrapper.contains( event.target ) &&
+				! event.target.closest?.(
+					'.cortext-editable-cell__error-popover'
+				)
+			) {
+				setError( null );
+			}
+		};
+		const dismissOnEscape = ( event ) => {
+			if ( event.key === 'Escape' ) {
+				setError( null );
+			}
+		};
+		docs.forEach( ( doc ) => {
+			doc.addEventListener( 'pointerdown', dismissOnOutsidePointer );
+			doc.addEventListener( 'keydown', dismissOnEscape );
+		} );
+		return () => {
+			docs.forEach( ( doc ) => {
+				doc.removeEventListener(
+					'pointerdown',
+					dismissOnOutsidePointer
+				);
+				doc.removeEventListener( 'keydown', dismissOnEscape );
+			} );
+		};
+	}, [ error ] );
 
 	// Locked, archived and trashed rows render their values read-only.
 	const isRowReadOnly = getReadOnlyState( item ) !== null;
@@ -1346,7 +1399,7 @@ export default function EditableCell( {
 					aria-label={ label }
 					__nextHasNoMarginBottom
 				/>
-				<FieldError message={ error } />
+				<FieldError message={ error } anchor={ checkboxRef.current } />
 			</div>
 		);
 	}
@@ -1477,6 +1530,7 @@ export default function EditableCell( {
 
 	return (
 		<div
+			ref={ cellRef }
 			className={
 				'cortext-editable-cell' +
 				( isEditing ? ' cortext-editable-cell--editing' : '' )
@@ -1493,7 +1547,7 @@ export default function EditableCell( {
 			{ isEditing && editor && (
 				<div className="cortext-editable-cell__overlay">
 					{ editor }
-					<FieldError message={ error } />
+					<FieldError message={ error } anchor={ cellRef.current } />
 				</div>
 			) }
 		</div>

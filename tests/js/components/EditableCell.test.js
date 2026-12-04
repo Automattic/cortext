@@ -1045,3 +1045,97 @@ describe( 'DateEditor', () => {
 		} );
 	} );
 } );
+
+describe( 'EditableCell checkbox save error', () => {
+	async function renderFailingCheckbox( renderOptions ) {
+		const saveRowField = jest
+			.fn()
+			.mockRejectedValue( new Error( 'Could not save.' ) );
+		const view = render(
+			<RowMutationContext.Provider
+				value={ { saveRowField, canEditCells: true } }
+			>
+				<EditableCell
+					item={ { id: 1, meta: { done: false } } }
+					fieldId="done"
+					fieldType="checkbox"
+					label="Done"
+				/>
+			</RowMutationContext.Provider>,
+			renderOptions
+		);
+		const checkbox = within( view.container ).getByRole( 'checkbox', {
+			name: 'Done',
+		} );
+		await act( async () => {
+			fireEvent.click( checkbox );
+		} );
+		await screen.findByText( 'Could not save.', {
+			selector: '.components-notice__content',
+		} );
+		return checkbox;
+	}
+
+	const errorText = () =>
+		screen.queryByText( 'Could not save.', {
+			selector: '.components-notice__content',
+		} );
+
+	it( 'keeps the error while the pointer stays on the checkbox', async () => {
+		const checkbox = await renderFailingCheckbox();
+
+		fireEvent.pointerDown( checkbox );
+
+		expect( errorText() ).not.toBeNull();
+	} );
+
+	it( 'clears the error on a pointer down outside the checkbox', async () => {
+		await renderFailingCheckbox();
+
+		act( () => {
+			fireEvent.pointerDown( document.body );
+		} );
+
+		expect( errorText() ).toBeNull();
+	} );
+
+	it( 'keeps the error when its message is clicked', async () => {
+		await renderFailingCheckbox();
+
+		fireEvent.pointerDown(
+			screen.getByText( 'Could not save.', {
+				selector: '.components-notice__content',
+			} )
+		);
+
+		expect( errorText() ).not.toBeNull();
+	} );
+
+	it( 'clears the error on a click outside the editor canvas', async () => {
+		// The canvas is an iframe; the rest of the screen is its parent.
+		const iframe = document.createElement( 'iframe' );
+		document.body.appendChild( iframe );
+		try {
+			const container = iframe.contentDocument.body.appendChild(
+				iframe.contentDocument.createElement( 'div' )
+			);
+			await renderFailingCheckbox( { container } );
+
+			fireEvent.pointerDown( document.body );
+
+			expect( errorText() ).toBeNull();
+		} finally {
+			iframe.remove();
+		}
+	} );
+
+	it( 'clears the error on Escape', async () => {
+		await renderFailingCheckbox();
+
+		act( () => {
+			fireEvent.keyDown( document, { key: 'Escape' } );
+		} );
+
+		expect( errorText() ).toBeNull();
+	} );
+} );

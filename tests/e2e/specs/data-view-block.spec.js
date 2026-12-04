@@ -2076,6 +2076,140 @@ test.describe( 'Collection view block', () => {
 		}
 	} );
 
+	test( 'keeps list rows on one line when many properties are visible', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+
+		try {
+			Object.assign(
+				fixture,
+				await createCollectionFixture( requestUtils )
+			);
+			const fieldKeys = [ `field-${ fixture.field.id }` ];
+			const meta = { [ fieldKeys[ 0 ] ]: 'Ursula K. Le Guin' };
+			for ( let index = 1; index <= 10; index++ ) {
+				const field = await requestUtils.rest( {
+					method: 'POST',
+					path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+					data: { title: `Note ${ index }`, type: 'text' },
+				} );
+				const key = `field-${ field.id }`;
+				fieldKeys.push( key );
+				meta[ key ] = `A fairly long note number ${ index }`;
+			}
+			await requestUtils.rest( {
+				method: 'POST',
+				path: `/wp/v2/crtxt_documents/${ fixture.entry.id }`,
+				data: { meta },
+			} );
+
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'DataView list with many properties',
+					status: 'private',
+					content: createDataViewBlockMarkup( fixture.collection.id, {
+						type: 'list',
+						fields: [ 'title', ...fieldKeys ],
+						fieldsByType: { list: fieldKeys },
+					} ),
+				},
+			} );
+
+			await page.setViewportSize( { width: 1440, height: 900 } );
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			const row = canvas
+				.locator( '.dataviews-view-list > [role="row"]' )
+				.filter( { hasText: 'The Left Hand of Darkness' } )
+				.first();
+			await expect( row ).toBeVisible();
+
+			const layout = await row.evaluate( ( element ) => {
+				const wrapper = element.querySelector(
+					'.dataviews-view-list__field-wrapper'
+				);
+				const fields = element.querySelector(
+					'.dataviews-view-list__fields'
+				);
+				return {
+					rowHeight: wrapper.getBoundingClientRect().height,
+					overflows: fields.scrollWidth > fields.clientWidth,
+					tallestField: Math.max(
+						...Array.from(
+							fields.querySelectorAll(
+								'.dataviews-view-list__field'
+							),
+							( field ) => field.getBoundingClientRect().height
+						)
+					),
+				};
+			} );
+			expect( layout.overflows ).toBe( true );
+			expect( layout.rowHeight ).toBeLessThanOrEqual( 32 );
+			expect( layout.tallestField ).toBeLessThanOrEqual( 32 );
+
+			// The last property is cut off; opening it brings its editor
+			// into view. A DOM click skips Playwright's own scrolling.
+			const lastShell = row.getByRole( 'button', {
+				name: 'Note 10',
+				exact: true,
+			} );
+			const shellCutOff = await lastShell.evaluate( ( element ) => {
+				const fields = element
+					.closest( '.dataviews-view-list__fields' )
+					.getBoundingClientRect();
+				return element.getBoundingClientRect().left >= fields.right;
+			} );
+			expect( shellCutOff ).toBe( true );
+			await lastShell.evaluate( ( element ) => element.click() );
+			const input = canvas.getByRole( 'textbox', {
+				name: 'Note 10',
+				exact: true,
+			} );
+			await expect( input ).toBeFocused();
+			const inputInView = await input.evaluate( ( element ) => {
+				const fields = element
+					.closest( '.dataviews-view-list__fields' )
+					.getBoundingClientRect();
+				const rect = element.getBoundingClientRect();
+				// One pixel of slack for subpixel rounding.
+				return (
+					rect.left >= fields.left - 1 &&
+					rect.right <= fields.right + 1
+				);
+			} );
+			expect( inputInView ).toBe( true );
+			await input.press( 'Escape' );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			await deleteCollectionFields(
+				requestUtils,
+				fixture.collection?.id
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
 	for ( const layout of [ 'table', 'list', 'grid' ] ) {
 		test( `manually reorders rows in ${ layout } layout`, async ( {
 			admin,
@@ -4112,8 +4246,11 @@ test.describe( 'Collection view block', () => {
 			await failingInput.press( 'Enter' );
 			await failedSaveRequest;
 
+			// The error floats in a popover outside the editor canvas.
 			await expect(
-				canvas.getByText( failureMessage, { exact: true } )
+				page
+					.locator( '.cortext-editable-cell__error-popover' )
+					.getByText( failureMessage, { exact: true } )
 			).toBeVisible();
 			await expect( failingInput ).toHaveValue( failedStatus );
 			await page.evaluate(
@@ -4133,6 +4270,12 @@ test.describe( 'Collection view block', () => {
 					)
 			);
 			expect( hasAutosaveErrorNotice ).toBe( false );
+
+			// Leaving the editor takes its error with it.
+			await failingInput.press( 'Escape' );
+			await expect(
+				page.locator( '.cortext-editable-cell__error-popover' )
+			).toHaveCount( 0 );
 
 			const persistedAfterFailure = await requestUtils.rest( {
 				path: `/wp/v2/crtxt_documents/${ fixture.rows[ 0 ].id }`,
