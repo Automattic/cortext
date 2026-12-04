@@ -653,7 +653,7 @@ final class Document {
 		if (
 			$collection_id < 1
 			|| ! $collection instanceof WP_Post
-			|| Documents::STATUS_TRASH === $collection->post_status
+			|| ! Documents::is_live_status( $collection->post_status )
 			|| ! self::is_collection_post( $collection )
 			|| TraitTaxonomy::term_id_for_trait( $collection_id ) < 1
 		) {

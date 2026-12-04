@@ -402,6 +402,38 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 		);
 	}
 
+	public function test_core_rest_rejects_creating_archived_rows_in_archived_collections(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$collection_id = $this->create_full_page_collection( 'archived-status-create-target' );
+		$this->archive( $collection_id );
+		// An archived status skips the archived-container check, so the
+		// membership guard is the one that refuses this create.
+		$guard = array( new Document(), 'validate_membership_update' );
+		add_filter( 'rest_pre_insert_' . Document::POST_TYPE, $guard, 9, 2 );
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'title', 'Blocked archived row' );
+		$request->set_param( 'status', Documents::STATUS_ARCHIVED );
+		$request->set_param( 'cortext_trait', $collection_id );
+
+		$response = rest_do_request( $request );
+		remove_filter( 'rest_pre_insert_' . Document::POST_TYPE, $guard, 9 );
+
+		$this->assertSame( 404, $response->get_status() );
+		$this->assertSame( 'cortext_trait_not_found', $response->get_data()['code'] );
+		$this->assertSame(
+			array(),
+			get_posts(
+				array(
+					'post_type'   => Document::POST_TYPE,
+					'post_status' => 'any',
+					'title'       => 'Blocked archived row',
+					'fields'      => 'ids',
+				)
+			)
+		);
+	}
+
 	public function test_core_rest_rejects_native_trait_terms_for_archived_collections(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 
