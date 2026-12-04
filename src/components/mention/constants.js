@@ -1,3 +1,15 @@
 export const MENTION_FORMAT = 'cortext/mention';
 export const MENTION_CLASS = 'cortext-mention';
 export const MENTION_ATTRIBUTE = 'data-crtxt-mention';
+
+export const PROPERTY_FORMAT = 'cortext/property';
+export const PROPERTY_CLASS = 'cortext-property';
+export const PROPERTY_ATTRIBUTE = 'data-crtxt-property';
+// Marks a reference whose property is empty. Its text is then the property
+// name, shown as a placeholder: a non-editable format with no text would be
+// dropped from the saved content.
+export const PROPERTY_EMPTY_ATTRIBUTE = 'data-crtxt-empty';
+// Marks a reference to a property the row doesn't have: deleted, from a
+// collection the row left, or pasted from another document. It keeps its last
+// text, struck out, and shows nothing on the public page.
+export const PROPERTY_MISSING_ATTRIBUTE = 'data-crtxt-missing';

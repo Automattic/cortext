@@ -111,6 +111,27 @@ final class Document {
 				),
 			)
 		);
+		// The collection a row lives in, for showing where it is. A row also
+		// carries every collection its own is a kind of, so its first
+		// `crtxt_trait` term can be one of those; this is the most specific.
+		register_rest_field(
+			self::POST_TYPE,
+			'cortext_collection',
+			array(
+				'get_callback' => static function ( array $record ): int {
+					$post = get_post( (int) $record['id'] );
+					return $post instanceof WP_Post
+						? (int) ( ( new Documents() )->find_trait_for_document( $post )?->ID ?? 0 )
+						: 0;
+				},
+				'schema'       => array(
+					'description' => __( 'The most specific collection the row belongs to, or 0.', 'cortext' ),
+					'type'        => 'integer',
+					'context'     => array( 'view', 'edit' ),
+					'readonly'    => true,
+				),
+			)
+		);
 		register_rest_field(
 			self::POST_TYPE,
 			'cortext_has_tree_children',
