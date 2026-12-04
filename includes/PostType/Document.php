@@ -182,8 +182,21 @@ final class Document {
 	 * @return string[]
 	 */
 	public static function rest_field_meta_keys( WP_Post $post, string $context = 'edit' ): array {
+		return self::field_meta_keys_for_collections( ( new Documents() )->find_visible_traits_for_document( $post ), $context );
+	}
+
+	/**
+	 * Returns the `field-<id>` and `place-coords-<id>` meta keys a document
+	 * showing the given collections carries in REST `meta`: the settable fields
+	 * of each collection the request may access.
+	 *
+	 * @param WP_Post[] $collections Collections the document shows.
+	 * @param string    $context     REST context (`edit` or `view`).
+	 * @return string[]
+	 */
+	public static function field_meta_keys_for_collections( array $collections, string $context = 'edit' ): array {
 		$keys = array();
-		foreach ( ( new Documents() )->find_visible_traits_for_document( $post ) as $trait_post ) {
+		foreach ( $collections as $trait_post ) {
 			if ( ! self::can_access_collection_fields( $trait_post, $context ) ) {
 				continue;
 			}
@@ -550,6 +563,34 @@ final class Document {
 				static fn( int $id ): bool => $id > 0
 			)
 		);
+	}
+
+	/**
+	 * Returns the collections a row created in the given one shows: that
+	 * collection, unless it is in the trash, and the live ones it is a kind
+	 * of, which the row joins too.
+	 *
+	 * @param int $collection_id Collection the row is created in.
+	 * @return WP_Post[]
+	 */
+	public static function collections_for_new_row( int $collection_id ): array {
+		$collection = get_post( $collection_id );
+		if (
+			! $collection instanceof WP_Post
+			|| Documents::STATUS_TRASH === $collection->post_status
+			|| ! self::is_collection_post( $collection )
+		) {
+			return array();
+		}
+
+		$collections = array( $collection );
+		foreach ( TraitHierarchy::ancestors( $collection_id ) as $ancestor_id ) {
+			$ancestor = get_post( $ancestor_id );
+			if ( $ancestor instanceof WP_Post && Documents::is_live_status( $ancestor->post_status ) ) {
+				$collections[] = $ancestor;
+			}
+		}
+		return $collections;
 	}
 
 	/**
@@ -955,15 +996,11 @@ final class Document {
 			$post_id = (int) $request->get_param( 'id' );
 		}
 		if ( $post_id < 1 ) {
-			// Validate create-time field ownership against the requested legacy
-			// collection before core inserts the post. Relation targets and reverse
-			// pointers still wait for `apply_meta_updates`, once the row has an id.
-			$collection  = get_post( (int) $request->get_param( 'cortext_trait' ) );
-			$collections = $collection instanceof WP_Post
-				&& Documents::STATUS_TRASH !== $collection->post_status
-				&& self::is_collection_post( $collection )
-				? array( $collection )
-				: array();
+			// Validate create-time field ownership against the requested
+			// collection and the ones it is a kind of before core inserts the
+			// post. Relation targets and reverse pointers still wait for
+			// `apply_meta_updates`, once the row has an id.
+			$collections = self::collections_for_new_row( (int) $request->get_param( 'cortext_trait' ) );
 			$reject      = $this->reject_field_meta_for_collections( $collections, $meta );
 			if ( $reject instanceof WP_Error ) {
 				return $reject;

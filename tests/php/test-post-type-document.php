@@ -175,6 +175,61 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertSame( 'cortext_field_not_in_collection', $result->get_error_code() );
 	}
 
+	public function test_prepare_meta_updates_accepts_on_create_a_field_of_a_collection_the_trait_is_a_kind_of(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		[ $tasks, $status ] = $this->create_collection_with_field();
+		[ $bugs ]           = $this->create_collection_with_field();
+		TraitHierarchy::set_parents( $bugs, array( $tasks ) );
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_trait', $bugs );
+		$request->set_param( 'meta', array( 'field-' . $status => 'Open' ) );
+
+		$prepared = new \stdClass();
+		$result   = ( new Document() )->prepare_meta_updates( $prepared, $request );
+
+		$this->assertSame( $prepared, $result );
+	}
+
+	public function test_prepare_meta_updates_rejects_on_create_a_field_of_an_archived_collection_the_trait_is_a_kind_of(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		[ $tasks, $status ] = $this->create_collection_with_field();
+		[ $bugs ]           = $this->create_collection_with_field();
+		TraitHierarchy::set_parents( $bugs, array( $tasks ) );
+		wp_update_post(
+			array(
+				'ID'          => $tasks,
+				'post_status' => Documents::STATUS_ARCHIVED,
+			)
+		);
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_trait', $bugs );
+		$request->set_param( 'meta', array( 'field-' . $status => 'Open' ) );
+
+		$result = ( new Document() )->prepare_meta_updates( new \stdClass(), $request );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_field_not_in_collection', $result->get_error_code() );
+	}
+
+	public function test_prepare_meta_updates_rejects_on_create_a_field_of_an_uneditable_collection_the_trait_is_a_kind_of(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		[ $tasks, $status ] = $this->create_collection_with_field();
+		wp_set_current_user( $this->create_user( 'author' ) );
+		[ $bugs ] = $this->create_collection_with_field();
+		TraitHierarchy::set_parents( $bugs, array( $tasks ) );
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_trait', $bugs );
+		$request->set_param( 'meta', array( 'field-' . $status => 'Open' ) );
+
+		$result = ( new Document() )->prepare_meta_updates( new \stdClass(), $request );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_field_collection_forbidden', $result->get_error_code() );
+	}
+
 	public function test_registered_field_meta_keeps_text_and_links_as_typed(): void {
 		$url_field  = $this->create_field( 'url' );
 		$text_field = $this->create_field( 'text' );

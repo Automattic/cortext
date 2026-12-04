@@ -12,6 +12,7 @@ namespace Cortext\Tests;
 use Cortext\Abilities\Abilities;
 use Cortext\Abilities\WriteAbilities;
 use Cortext\Documents;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
@@ -21,6 +22,7 @@ use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
 use Cortext\Rest\DocumentsController;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_Abilities_Registry;
@@ -206,6 +208,53 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$this->assertSame( 'Ana', get_post_meta( $result['id'], "field-{$field_id}", true ) );
 	}
 
+	public function test_create_row_takes_properties_of_the_collections_its_collection_is_a_kind_of(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$tasks     = $this->create_document( 'Tasks' );
+		$bugs      = $this->create_document( 'Bugs' );
+		$status_id = $this->add_field( $tasks, 'Status' );
+		$found_id  = $this->add_field( $bugs, 'Found in' );
+		TraitHierarchy::set_parents( $bugs, array( $tasks ) );
+
+		$result = $this->run_ability(
+			'cortext/create-row',
+			array(
+				'collection' => $bugs,
+				'title'      => 'Crash on save',
+				'properties' => array(
+					"field-{$status_id}" => 'Open',
+					"field-{$found_id}"  => '0.5',
+				),
+			)
+		);
+
+		$this->assertSame( array( $bugs, $tasks ), ( new Documents() )->membership_ids( $result['id'] ) );
+		$this->assertSame( 'Open', get_post_meta( $result['id'], "field-{$status_id}", true ) );
+		$this->assertSame( '0.5', get_post_meta( $result['id'], "field-{$found_id}", true ) );
+	}
+
+	public function test_create_row_refuses_properties_of_a_collection_the_user_cannot_edit(): void {
+		$tasks     = $this->create_document( 'Tasks', $this->create_user( 'editor' ) );
+		$status_id = $this->add_field( $tasks, 'Status' );
+		$author    = $this->create_user( 'author' );
+		$bugs      = $this->create_document( 'Bugs', $author );
+		$this->add_field( $bugs, 'Found in' );
+		TraitHierarchy::set_parents( $bugs, array( $tasks ) );
+		wp_set_current_user( $author );
+
+		$result = wp_get_ability( 'cortext/create-row' )->execute(
+			array(
+				'collection' => $bugs,
+				'title'      => 'Crash on save',
+				'properties' => array( "field-{$status_id}" => 'Open' ),
+			)
+		);
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'cortext_field_collection_forbidden', $result->get_error_code() );
+		$this->assertSame( 403, $result->get_error_data()['status'] );
+	}
+
 	public function test_create_row_refuses_a_document_that_is_not_a_collection(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$page_id = $this->create_document( 'Just a page' );
@@ -302,6 +351,98 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$this->assertSame( 'ana@example.com', get_post_meta( $row_id, "field-{$email_id}", true ) );
 	}
 
+	public function test_update_document_changes_properties_of_a_collection_its_collection_is_a_kind_of(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$tasks     = $this->create_document( 'Tasks' );
+		$bugs      = $this->create_document( 'Bugs' );
+		$status_id = $this->add_field( $tasks, 'Status' );
+		$this->add_field( $bugs, 'Found in' );
+		TraitHierarchy::set_parents( $bugs, array( $tasks ) );
+		$row_id = $this->create_row( $bugs, 'Crash on save' );
+		( new Documents() )->set_memberships( $row_id, array( $bugs ) );
+
+		$this->run_ability(
+			'cortext/update-document',
+			array(
+				'id'         => $row_id,
+				'properties' => array( "field-{$status_id}" => 'Done' ),
+			)
+		);
+
+		$this->assertSame( 'Done', get_post_meta( $row_id, "field-{$status_id}", true ) );
+	}
+
+	public function test_update_document_changes_properties_of_a_page_with_a_trait(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$meetings = $this->create_document( 'Meetings' );
+		$when_id  = $this->add_field( $meetings, 'When' );
+		$page_id  = $this->create_document( 'Weekly sync' );
+		( new Documents() )->set_memberships( $page_id, array( $meetings ) );
+		$this->assertTrue( DocumentPlacement::is_in_tree( $page_id ) );
+
+		$this->run_ability(
+			'cortext/update-document',
+			array(
+				'id'         => $page_id,
+				'properties' => array( "field-{$when_id}" => 'Monday' ),
+			)
+		);
+
+		$this->assertSame( 'Monday', get_post_meta( $page_id, "field-{$when_id}", true ) );
+	}
+
+	public function test_update_document_refuses_properties_of_a_collection_the_user_cannot_edit(): void {
+		$theirs   = $this->create_document( 'Theirs', $this->create_user( 'editor' ) );
+		$hidden   = $this->add_field( $theirs, 'Budget' );
+		$author   = $this->create_user( 'author' );
+		$mine     = $this->create_document( 'Mine', $author );
+		$owner_id = $this->add_field( $mine, 'Owner' );
+		$row_id   = $this->create_document( 'Launch', $author );
+		wp_set_object_terms(
+			$row_id,
+			array( TraitTaxonomy::term_id_for_trait( $mine ), TraitTaxonomy::term_id_for_trait( $theirs ) ),
+			TraitTaxonomy::TAXONOMY
+		);
+		DocumentPlacement::place_outside_tree( $row_id );
+		wp_set_current_user( $author );
+
+		$result = wp_get_ability( 'cortext/update-document' )->execute(
+			array(
+				'id'         => $row_id,
+				'properties' => array(
+					"field-{$owner_id}" => 'Ana',
+					"field-{$hidden}"   => '100',
+				),
+			)
+		);
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'cortext_field_collection_forbidden', $result->get_error_code() );
+		$this->assertSame( '', get_post_meta( $row_id, "field-{$owner_id}", true ) );
+		$this->assertSame( '', get_post_meta( $row_id, "field-{$hidden}", true ) );
+	}
+
+	public function test_update_document_changes_a_place_with_its_coordinates(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_document( 'Trips' );
+		$place_id      = $this->add_field( $collection_id, 'Where', PlaceValue::TYPE );
+		$row_id        = $this->create_row( $collection_id, 'Lisbon' );
+
+		$this->run_ability(
+			'cortext/update-document',
+			array(
+				'id'         => $row_id,
+				'properties' => array(
+					"field-{$place_id}"                 => 'Lisbon',
+					PlaceValue::coords_key( $place_id ) => '38.7223,-9.1393',
+				),
+			)
+		);
+
+		$this->assertSame( 'Lisbon', get_post_meta( $row_id, "field-{$place_id}", true ) );
+		$this->assertSame( '38.7223,-9.1393', get_post_meta( $row_id, PlaceValue::coords_key( $place_id ), true ) );
+	}
+
 	public function test_update_document_rejects_a_property_of_another_collection(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_document( 'Projects' );
@@ -354,12 +495,13 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$this->assertSame( array(), get_post_meta( $page_id, 'cortext_fields', false ) );
 	}
 
-	public function test_calculated_properties_cannot_be_set(): void {
+	public function test_properties_set_automatically_cannot_be_set(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_document( 'Projects' );
 		$field_ids     = array(
-			'rollup'  => $this->add_field( $collection_id, 'Total', 'rollup' ),
-			'formula' => $this->add_field( $collection_id, 'Margin', 'formula' ),
+			'rollup'    => $this->add_field( $collection_id, 'Total', 'rollup' ),
+			'formula'   => $this->add_field( $collection_id, 'Margin', 'formula' ),
+			'unique_id' => $this->add_field( $collection_id, 'ID', 'unique_id' ),
 		);
 		$row_id        = $this->create_row( $collection_id, 'Launch' );
 
