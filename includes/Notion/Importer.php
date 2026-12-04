@@ -1421,12 +1421,12 @@ final class Importer {
 	 * @param int        $document_id Document ID.
 	 * @param array|null $icon        Notion `icon` object.
 	 * @param array|null $cover       Notion `cover` object.
-	 * @return array<string,array<string,int>> What couldn't be brought in,
-	 *                                         by `Report` reason, then
-	 *                                         `icon` or `cover`.
+	 * @return array<string,array{0:string,1:string}> What couldn't be brought
+	 *         in, `icon` or `cover`, each with its `Report` cause and detail.
 	 */
 	public function apply_identity( int $document_id, ?array $icon, ?array $cover ): array {
 		$skipped   = array();
+		$failed    = array( Report::CAUSE_FILE_FAILED, '' );
 		$has_icon  = false;
 		$has_cover = false;
 
@@ -1439,7 +1439,9 @@ final class Importer {
 				$value = null === $svg ? '' : (string) wp_json_encode( $svg );
 			} elseif ( '' === $value ) {
 				$image = $library->copy( $icon, $document_id );
-				if ( is_int( $image ) ) {
+				if ( $image instanceof WP_Error ) {
+					$failed = MediaLibrary::cause_of( $image );
+				} else {
 					$value = (string) wp_json_encode(
 						array(
 							'type' => 'image',
@@ -1450,7 +1452,7 @@ final class Importer {
 			}
 			$value = DocumentIdentity::sanitize( $value );
 			if ( '' === $value ) {
-				$skipped[ Report::FILE_NOT_COPIED ]['icon'] = 1;
+				$skipped['icon'] = $failed;
 			} else {
 				update_post_meta( $document_id, DocumentIdentity::META_KEY, wp_slash( $value ) );
 				$has_icon = true;
@@ -1463,7 +1465,7 @@ final class Importer {
 			if ( is_int( $image ) && ( (int) get_post_thumbnail_id( $document_id ) === $image || set_post_thumbnail( $document_id, $image ) ) ) {
 				$has_cover = true;
 			} else {
-				$skipped[ Report::FILE_NOT_COPIED ]['cover'] = 1;
+				$skipped['cover'] = $image instanceof WP_Error ? MediaLibrary::cause_of( $image ) : array( Report::CAUSE_FILE_FAILED, '' );
 			}
 		}
 
@@ -1715,7 +1717,7 @@ final class Importer {
 				}
 				$row_id = $documents->save( $payload );
 				if ( $row_id instanceof WP_Error || $row_id < 1 ) {
-					$this->report_save_failed( $report, $collection_id, $title );
+					$this->report_save_failed( $report, $collection_id, $title, $row_id instanceof WP_Error ? $row_id->get_error_message() : '' );
 					continue;
 				}
 				$result['created'][] = (int) $row_id;
@@ -1728,15 +1730,16 @@ final class Importer {
 				if ( $changed ) {
 					// A failed save still counts as seen below, so the row
 					// isn't taken for one Notion deleted.
-					$changed = ! ( $documents->save(
+					$saved   = $documents->save(
 						array(
 							'id'    => $row_id,
 							'title' => wp_slash( $title ),
 							'meta'  => wp_slash( $single_meta ),
 						)
-					) instanceof WP_Error );
+					);
+					$changed = ! ( $saved instanceof WP_Error );
 					if ( ! $changed ) {
-						$this->report_save_failed( $report, $collection_id, $title );
+						$this->report_save_failed( $report, $collection_id, $title, $saved->get_error_message() );
 						$failed = true;
 					}
 				}
@@ -1884,14 +1887,17 @@ final class Importer {
 	 * @param Report $report        The import's report.
 	 * @param int    $collection_id Collection the row belongs to.
 	 * @param string $title         Row title.
+	 * @param string $error         Why it couldn't be saved.
 	 */
-	private function report_save_failed( Report $report, int $collection_id, string $title ): void {
+	private function report_save_failed( Report $report, int $collection_id, string $title, string $error ): void {
 		$report->add(
 			Report::SAVE_FAILED,
 			'document',
 			$collection_id,
 			1,
-			'' === $title ? __( '(untitled)', 'cortext' ) : $title
+			'' === $title ? __( '(untitled)', 'cortext' ) : $title,
+			Report::CAUSE_SAVE_ERROR,
+			$error
 		);
 	}
 
@@ -2450,16 +2456,20 @@ final class Importer {
 	 * @param array|null $notes  Set to what didn't come across from the
 	 *                           views of databases linked on the page, as
 	 *                           import notes with the collection they show.
+	 * @param array|null $links  Set to the links to Notion pages that
+	 *                           weren't imported, from
+	 *                           `BlockConverter::links()`.
 	 * @return array<string,array<string,int>>|WP_Error What didn't come
 	 *                                                  across, by `Report`
 	 *                                                  reason then Notion
 	 *                                                  type, or the save
 	 *                                                  error.
 	 */
-	public function import_content( int $row_id, array $blocks, ?array &$notes = null ) {
+	public function import_content( int $row_id, array $blocks, ?array &$notes = null, ?array &$links = null ) {
 		$converter               = new BlockConverter( array( $this, 'find_imported_document' ), array( $this, 'block_view' ) );
 		list( $markup, $source ) = $converter->markups( $blocks );
 		$notes                   = $converter->notes();
+		$links                   = $converter->links();
 		$hash                    = '' === $markup ? '' : md5( self::without_signed_urls( $source ) );
 
 		if ( (string) get_post_meta( $row_id, self::META_ROW_CONTENT_HASH, true ) !== $hash ) {

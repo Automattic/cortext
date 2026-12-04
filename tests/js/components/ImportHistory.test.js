@@ -148,6 +148,72 @@ describe( 'ImportHistory', () => {
 		} );
 	} );
 
+	it( 'says why each thing didn’t come across, and what to do', async () => {
+		apiFetch.mockResolvedValue( {
+			imports: [
+				importWith( {
+					skipped: [
+						{
+							reason: 'property_not_imported',
+							count: 1,
+							kinds: { rollup: 1 },
+							documents: [
+								{
+									...collection,
+									kinds: { rollup: 1 },
+									labels: [ 'Project count' ],
+									causes: [
+										{
+											cause: 'rollup_relation_skipped',
+											label: 'Project count',
+											detail: 'Project',
+										},
+									],
+								},
+							],
+						},
+						{
+							reason: 'unreadable',
+							count: 1,
+							kinds: { page: 1 },
+							documents: [
+								{
+									id: 11,
+									title: 'Launch',
+									path: 'launch-11',
+									kinds: { page: 1 },
+									labels: [],
+									causes: [ { cause: 'not_shared' } ],
+								},
+							],
+						},
+					],
+				} ),
+			],
+		} );
+
+		render( <ImportHistory refreshKey={ 0 } /> );
+
+		fireEvent.click(
+			await screen.findByRole( 'button', {
+				name: '2 things didn’t come across',
+			} )
+		);
+		expect(
+			screen.getByText( '1 property that couldn’t be imported' )
+		).toBeVisible();
+		expect(
+			screen.getByText(
+				'“Project count” wasn’t imported: it rolls up “Project”, which wasn’t imported.'
+			)
+		).toBeVisible();
+		expect(
+			screen.getByText(
+				'Cortext can’t see it in Notion: it isn’t shared with your integration, or it was deleted. Share it with the integration in Notion, then import again.'
+			)
+		).toBeVisible();
+	} );
+
 	it( 'says where the rest are when no document can be listed', async () => {
 		apiFetch.mockResolvedValue( {
 			imports: [

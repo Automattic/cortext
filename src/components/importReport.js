@@ -64,6 +64,24 @@ export function reasonLabel( reason, count ) {
 				'cortext'
 			);
 			break;
+		case 'property_not_imported':
+			/* translators: %d: number of Notion relations and rollups that couldn't be imported */
+			format = _n(
+				'%d property that couldn’t be imported',
+				'%d properties that couldn’t be imported',
+				count,
+				'cortext'
+			);
+			break;
+		case 'values_only':
+			/* translators: %d: number of Notion formulas that came in as the values Notion calculated */
+			format = _n(
+				'%d property that came in as plain values',
+				'%d properties that came in as plain values',
+				count,
+				'cortext'
+			);
+			break;
 		case 'save_failed':
 			/* translators: %d: number of documents, or document contents, that couldn't be saved */
 			format = _n(
@@ -122,6 +140,13 @@ export function documentDetail( reason, document ) {
 			...quoted( document.labels ?? [] ),
 		].join( ', ' );
 	}
+	// Each property's cause line names it already.
+	if (
+		( reason === 'property_not_imported' || reason === 'values_only' ) &&
+		document.causes?.length
+	) {
+		return '';
+	}
 	if ( document.labels?.length ) {
 		return quoted( document.labels ).join( ', ' );
 	}
@@ -165,5 +190,339 @@ export function documentCount( document ) {
 	return Object.values( document.kinds ?? {} ).reduce(
 		( sum, count ) => sum + count,
 		0
+	);
+}
+
+/**
+ * A name in quotes, like a property name or document title.
+ *
+ * @param {string} name Name.
+ * @return {string} Quoted name.
+ */
+function quote( name ) {
+	return quoted( [ name ] )[ 0 ];
+}
+
+/**
+ * Name of a Notion rollup calculation Cortext can't do.
+ *
+ * @param {string} name Notion rollup function.
+ * @return {string} Its name in Notion's menu, or the function id.
+ */
+function rollupLabel( name ) {
+	const labels = {
+		checked: __( 'Checked', 'cortext' ),
+		unchecked: __( 'Unchecked', 'cortext' ),
+		percent_checked: __( 'Percent checked', 'cortext' ),
+		percent_unchecked: __( 'Percent unchecked', 'cortext' ),
+		count_per_group: __( 'Count per group', 'cortext' ),
+		percent_per_group: __( 'Percent per group', 'cortext' ),
+	};
+	return labels[ name ] ?? name;
+}
+
+/**
+ * Why a property didn't come in, or came in as plain values.
+ *
+ * @param {string} cause  Cause from the report.
+ * @param {string} name   The property, quoted.
+ * @param {string} detail What the cause refers to.
+ * @return {Object} `{ text, action }`.
+ */
+function propertyCause( cause, name, detail ) {
+	switch ( cause ) {
+		case 'relation_target_not_imported':
+			return detail
+				? {
+						text: sprintf(
+							/* translators: 1: property name, 2: collection name */
+							__(
+								'%1$s wasn’t imported: it links to %2$s, which wasn’t part of this import.',
+								'cortext'
+							),
+							name,
+							detail
+						),
+						action: sprintf(
+							/* translators: %s: collection name */
+							__(
+								'Import %s too, then import this again.',
+								'cortext'
+							),
+							detail
+						),
+				  }
+				: {
+						text: sprintf(
+							/* translators: %s: property name */
+							__(
+								'%s wasn’t imported: it links to a collection that wasn’t part of this import.',
+								'cortext'
+							),
+							name
+						),
+						action: __(
+							'Import that collection too, then import this again.',
+							'cortext'
+						),
+				  };
+		case 'rollup_relation_skipped':
+			return {
+				text: sprintf(
+					/* translators: 1: rollup property name, 2: relation property name */
+					__(
+						'%1$s wasn’t imported: it rolls up %2$s, which wasn’t imported.',
+						'cortext'
+					),
+					name,
+					quote( detail )
+				),
+			};
+		case 'rollup_target_not_imported':
+			return {
+				text: sprintf(
+					/* translators: 1: rollup property name, 2: name of the property it reads */
+					__(
+						'%1$s wasn’t imported: it reads %2$s, which wasn’t imported.',
+						'cortext'
+					),
+					name,
+					quote( detail )
+				),
+			};
+		case 'rollup_reads_title':
+			return {
+				text: sprintf(
+					/* translators: %s: rollup property name */
+					__(
+						'%s wasn’t imported: Cortext can only count titles in a rollup for now.',
+						'cortext'
+					),
+					name
+				),
+			};
+		case 'rollup_target_type':
+			return {
+				text: sprintf(
+					/* translators: 1: rollup property name, 2: name of the property it reads */
+					__(
+						'%1$s wasn’t imported: Cortext can’t calculate it on %2$s.',
+						'cortext'
+					),
+					name,
+					quote( detail )
+				),
+			};
+		case 'rollup_unsupported':
+			return {
+				text: sprintf(
+					/* translators: 1: rollup property name, 2: calculation name, like "Percent checked" */
+					__(
+						'%1$s wasn’t imported: Cortext can’t calculate “%2$s” yet.',
+						'cortext'
+					),
+					name,
+					rollupLabel( detail )
+				),
+			};
+		case 'formula_static':
+			return {
+				text: sprintf(
+					/* translators: %s: formula property name */
+					__(
+						'%s came in as the values Notion calculated: Cortext can’t run its formula yet.',
+						'cortext'
+					),
+					name
+				),
+			};
+		case 'values_only':
+			return {
+				text: sprintf(
+					/* translators: %s: formula or rollup property name */
+					__(
+						'%s came in as the values Notion calculated: the export doesn’t say how to work them out.',
+						'cortext'
+					),
+					name
+				),
+			};
+		default:
+			return {
+				text: sprintf(
+					/* translators: %s: property name */
+					__( '%s wasn’t imported.', 'cortext' ),
+					name
+				),
+			};
+	}
+}
+
+/**
+ * What to do about something that may work on a second try.
+ *
+ * @return {string} The action.
+ */
+function tryAgain() {
+	return __( 'Import again to give it another try.', 'cortext' );
+}
+
+/**
+ * Why something on a document didn't come across, and what to do about
+ * it, for every cause but a property's.
+ *
+ * @param {string}   cause  Cause from the report.
+ * @param {string[]} names  What it happened to, quoted, if anything.
+ * @param {string}   detail What the cause refers to.
+ * @return {Object|null} `{ text, action? }`, or null for a cause it has no
+ *                       words for.
+ */
+function lossCause( cause, names, detail ) {
+	switch ( cause ) {
+		case 'not_shared':
+			return {
+				text: __(
+					'Cortext can’t see it in Notion: it isn’t shared with your integration, or it was deleted.',
+					'cortext'
+				),
+				action: __(
+					'Share it with the integration in Notion, then import again.',
+					'cortext'
+				),
+			};
+		case 'no_access':
+			return {
+				text: __(
+					'Notion didn’t let your integration read it.',
+					'cortext'
+				),
+				action: __(
+					'Check what the integration can do in Notion’s settings, then import again.',
+					'cortext'
+				),
+			};
+		case 'not_in_export':
+			return {
+				text: __( 'The export file doesn’t include it.', 'cortext' ),
+				action: __(
+					'Export again from Notion with subpages included, then import the new file.',
+					'cortext'
+				),
+			};
+		case 'file_expired':
+			return {
+				text: __(
+					'The link Notion gave for the file ran out before it could be copied.',
+					'cortext'
+				),
+				action: __( 'Import again for a fresh link.', 'cortext' ),
+			};
+		case 'file_too_large':
+			return {
+				text: detail
+					? sprintf(
+							/* translators: %s: largest upload the site accepts, like "8 MB" */
+							__(
+								'It’s bigger than this site accepts (up to %s).',
+								'cortext'
+							),
+							detail
+					  )
+					: __( 'It’s bigger than this site accepts.', 'cortext' ),
+			};
+		case 'file_type_not_allowed':
+			return {
+				text: __(
+					'This site doesn’t accept that kind of file.',
+					'cortext'
+				),
+			};
+		case 'file_not_in_export':
+			return {
+				text: __(
+					'Notion’s export doesn’t include it, as it leaves out the files in Files properties.',
+					'cortext'
+				),
+				action: __(
+					'Connect to Notion and import from there to bring it in.',
+					'cortext'
+				),
+			};
+		case 'file_failed':
+			return {
+				text: detail
+					? sprintf(
+							/* translators: %s: why the file couldn't be copied */
+							__( 'Couldn’t copy it: %s', 'cortext' ),
+							detail
+					  )
+					: __( 'Couldn’t copy it.', 'cortext' ),
+				action: tryAgain(),
+			};
+		case 'save_error':
+			if ( ! detail ) {
+				return {
+					text: __( 'Couldn’t save it.', 'cortext' ),
+					action: tryAgain(),
+				};
+			}
+			return {
+				text: names.length
+					? sprintf(
+							/* translators: 1: comma-separated document titles, 2: why they couldn't be saved */
+							__( 'Couldn’t save %1$s: %2$s', 'cortext' ),
+							names.join( ', ' ),
+							detail
+					  )
+					: sprintf(
+							/* translators: %s: why it couldn't be saved */
+							__( 'Couldn’t save it: %s', 'cortext' ),
+							detail
+					  ),
+				action: tryAgain(),
+			};
+		case 'page_not_imported':
+			return {
+				text: __(
+					'They still lead to Notion: the pages they link to weren’t part of this import.',
+					'cortext'
+				),
+			};
+		default:
+			return null;
+	}
+}
+
+/**
+ * Why each thing on a document didn't come across, and what to do about
+ * it. Properties get a line each; everything else gets one line per cause.
+ *
+ * @param {string} reason   Reason key from the report.
+ * @param {Object} document Document entry with `causes`.
+ * @return {Array<Object>} Lines, each `{ text, action? }`.
+ */
+export function causeLines( reason, document ) {
+	const causes = document.causes ?? [];
+	if ( reason === 'property_not_imported' || reason === 'values_only' ) {
+		return causes.map( ( { cause, label, detail } ) =>
+			propertyCause( cause, quote( label ?? '' ), detail ?? '' )
+		);
+	}
+
+	const groups = new Map();
+	for ( const { cause, label, detail = '' } of causes ) {
+		// A link's detail is the page it links to, which the line doesn't
+		// name.
+		const key =
+			cause === 'page_not_imported' ? cause : `${ cause }\n${ detail }`;
+		const group = groups.get( key ) ?? { cause, detail, names: [] };
+		if ( label && ! group.names.includes( label ) ) {
+			group.names.push( label );
+		}
+		groups.set( key, group );
+	}
+	return [ ...groups.values() ].flatMap(
+		( { cause, detail, names } ) =>
+			lossCause( cause, quoted( names ), detail ) ?? []
 	);
 }

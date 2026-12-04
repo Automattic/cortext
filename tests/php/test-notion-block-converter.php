@@ -285,13 +285,8 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 			)
 		);
 
-		$this->assertSame(
-			array(
-				Report::LINK_NOT_IMPORTED => array( 'link' => 1 ),
-				Report::UNSUPPORTED_BLOCK => array( 'template' => 1 ),
-			),
-			$converter->skipped()
-		);
+		$this->assertSame( array( Report::UNSUPPORTED_BLOCK => array( 'template' => 1 ) ), $converter->skipped() );
+		$this->assertSame( array( array( 'link', 'ffffffff-ffff-ffff-ffff-ffffffffffff' ) ), $converter->links() );
 	}
 
 	public function test_callouts_keep_their_icon_color_and_content(): void {
@@ -658,15 +653,15 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 			. '<!-- wp:paragraph --><p>' . $mention . '</p><!-- /wp:paragraph -->',
 			$markup
 		);
+		$this->assertSame( array(), $converter->skipped() );
 		$this->assertSame(
 			array(
-				Report::LINK_NOT_IMPORTED => array(
-					'mention'      => 1,
-					'link'         => 1,
-					'link_to_page' => 1,
-				),
+				array( 'mention', 'ffffffff-ffff-ffff-ffff-ffffffffffff' ),
+				array( 'link', 'ffffffff-ffff-ffff-ffff-ffffffffffff' ),
+				array( 'link_to_page', 'ffffffff-ffff-ffff-ffff-ffffffffffff' ),
 			),
-			$converter->skipped()
+			$converter->links(),
+			'Each link that wasn\'t imported keeps the page it links to.'
 		);
 	}
 

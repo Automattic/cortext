@@ -18,6 +18,7 @@ import { chevronDown, chevronRight } from '@wordpress/icons';
 import { useNavigate } from '@tanstack/react-router';
 
 import {
+	causeLines,
 	documentCount,
 	documentDetail,
 	fetchImports,
@@ -308,6 +309,19 @@ function ReasonGroup( { group } ) {
 								>
 									{ detail }
 								</Text>
+							) }
+							{ causeLines( group.reason, document ).map(
+								( { text, action }, index ) => (
+									<Text
+										key={ index }
+										variant="muted"
+										className="cortext-import-history__cause"
+									>
+										{ action
+											? `${ text } ${ action }`
+											: text }
+									</Text>
+								)
 							) }
 						</li>
 					);

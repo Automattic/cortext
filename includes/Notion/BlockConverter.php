@@ -61,6 +61,14 @@ final class BlockConverter {
 	private array $skipped = array();
 
 	/**
+	 * Links to Notion pages that weren't imported: how each links, and the
+	 * page id.
+	 *
+	 * @var array<array{0:string,1:string}>
+	 */
+	private array $links = array();
+
+	/**
 	 * Finds the document a Notion page or database was imported as.
 	 *
 	 * @var callable(string):int
@@ -139,12 +147,22 @@ final class BlockConverter {
 
 	/**
 	 * What didn't come across since this converter was created, counted by
-	 * `Report` reason, then Notion block type.
+	 * `Report` reason, then Notion block type. Links are in `links()`.
 	 *
 	 * @return array<string,array<string,int>>
 	 */
 	public function skipped(): array {
 		return $this->skipped;
+	}
+
+	/**
+	 * Links to Notion pages that weren't imported, which still point to
+	 * Notion, in the order they came.
+	 *
+	 * @return array<array{0:string,1:string}> How each links, and the page id.
+	 */
+	public function links(): array {
+		return $this->links;
 	}
 
 	/**
@@ -352,7 +370,7 @@ final class BlockConverter {
 				$target = (string) ( $data[ (string) ( $data['type'] ?? '' ) ] ?? '' );
 				$anchor = $this->mention_anchor( $target );
 				if ( null === $anchor ) {
-					$this->count_skipped( Report::LINK_NOT_IMPORTED, 'link_to_page' );
+					$this->skip_link( 'link_to_page', $target );
 					return array();
 				}
 				return array( $this->paragraph( $anchor ) );
@@ -1027,6 +1045,16 @@ final class BlockConverter {
 	}
 
 	/**
+	 * Notes a link to a Notion page that wasn't imported.
+	 *
+	 * @param string $kind    How it links: `link`, `mention` or `link_to_page`.
+	 * @param string $page_id Linked page or database id.
+	 */
+	private function skip_link( string $kind, string $page_id ): void {
+		$this->links[] = array( $kind, self::normalize_id( $page_id ) ?? $page_id );
+	}
+
+	/**
 	 * Follows a block that can't hold children with its children as
 	 * siblings, so indented content isn't lost.
 	 *
@@ -1193,9 +1221,10 @@ final class BlockConverter {
 			return null;
 		}
 
-		$anchor = $this->mention_anchor( (string) ( $mention[ $type ]['id'] ?? '' ) );
+		$target = (string) ( $mention[ $type ]['id'] ?? '' );
+		$anchor = $this->mention_anchor( $target );
 		if ( null === $anchor ) {
-			$this->count_skipped( Report::LINK_NOT_IMPORTED, 'mention' );
+			$this->skip_link( 'mention', $target );
 		}
 		return $anchor;
 	}
@@ -1220,7 +1249,7 @@ final class BlockConverter {
 				$href = (string) get_permalink( $document_id );
 			} else {
 				if ( null !== $page_id && 'mention' !== ( $fragment['type'] ?? '' ) ) {
-					$this->count_skipped( Report::LINK_NOT_IMPORTED, 'link' );
+					$this->skip_link( 'link', $page_id );
 				}
 				if ( str_starts_with( $href, '/' ) ) {
 					$href = 'https://www.notion.so' . $href;

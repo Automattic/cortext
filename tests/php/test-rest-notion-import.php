@@ -92,6 +92,13 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	private string $not_found = '';
 
 	/**
+	 * Page or block Notion doesn't let the integration read, with a 403.
+	 *
+	 * @var string
+	 */
+	private string $forbidden = '';
+
+	/**
 	 * Whether Notion serves the collection and its first row with icons,
 	 * a cover and blocks that show files.
 	 *
@@ -250,6 +257,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->rate_limit_next_children = false;
 		$this->rate_limit_next_page     = false;
 		$this->not_found                = '';
+		$this->forbidden                = '';
 		$this->with_media               = false;
 		$this->extra_media_blocks       = array();
 		$this->with_relations           = false;
@@ -385,6 +393,13 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 					$started['document_id'] => array(
 						'kinds'  => array( 'document' => 1 ),
 						'labels' => array( 'Row 1.2' ),
+						'causes' => array(
+							array(
+								'cause'  => Report::CAUSE_SAVE_ERROR,
+								'label'  => 'Row 1.2',
+								'detail' => 'Content, title, and excerpt are empty.',
+							),
+						),
 					),
 				),
 			),
@@ -443,7 +458,12 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				Report::UNREADABLE           => array(
 					'count'     => 1,
 					'kinds'     => array( 'synced_block' => 1 ),
-					'documents' => array( $row => array( 'kinds' => array( 'synced_block' => 1 ) ) ),
+					'documents' => array(
+						$row => array(
+							'kinds'  => array( 'synced_block' => 1 ),
+							'causes' => array( array( 'cause' => Report::CAUSE_NOT_SHARED ) ),
+						),
+					),
 				),
 				Report::UNSUPPORTED_BLOCK    => array(
 					'count'     => 1,
@@ -506,8 +526,17 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( $this->expected_content(), $this->row_content( self::row_page_id( 1, 1 ) ) );
 	}
 
-	public function test_a_row_gone_from_notion_is_counted_and_the_rest_come_across(): void {
-		$this->not_found   = self::row_page_id( 1, 1 );
+	/**
+	 * A row Notion doesn't answer for is counted with why, and the rest
+	 * come across.
+	 *
+	 * @dataProvider unreadable_rows
+	 *
+	 * @param string $knob  How Notion turns the row down.
+	 * @param string $cause What the report says about it.
+	 */
+	public function test_a_row_gone_from_notion_is_counted_and_the_rest_come_across( string $knob, string $cause ): void {
+		$this->{$knob}     = self::row_page_id( 1, 1 );
 		$this->query_pages = 1;
 		$started           = $this->start_import();
 		$this->tick( $started['job_id'] );
@@ -524,7 +553,18 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			array( $this->row_id( self::row_page_id( 1, 1 ) ) ),
 			array_keys( $this->job_report( $started['job_id'] )[ Report::UNREADABLE ]['documents'] )
 		);
+		$this->assertSame(
+			array( array( 'cause' => $cause ) ),
+			$this->job_report( $started['job_id'] )[ Report::UNREADABLE ]['documents'][ $this->row_id( self::row_page_id( 1, 1 ) ) ]['causes']
+		);
 		$this->assertSame( '', $this->row_content( self::row_page_id( 1, 1 ) ) );
+	}
+
+	public static function unreadable_rows(): array {
+		return array(
+			'not shared or deleted' => array( 'not_found', Report::CAUSE_NOT_SHARED ),
+			'not allowed'           => array( 'forbidden', Report::CAUSE_NO_ACCESS ),
+		);
 	}
 
 	public function test_imported_content_is_kept_as_the_first_revision(): void {
@@ -988,6 +1028,26 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( array(), $this->stored_files( $done, $this->row_id( self::row_page_id( 1, 2 ) ) ) );
 	}
 
+	public function test_a_file_larger_than_the_site_accepts_says_the_limit(): void {
+		$this->with_files( self::row_page_id( 1, 1 ), array( self::hosted_file( 'contract.pdf' ) ) );
+		$limit = static fn(): int => 16;
+		add_filter( 'upload_size_limit', $limit );
+
+		$done = $this->import_files();
+		remove_filter( 'upload_size_limit', $limit );
+
+		$this->assertSame(
+			array(
+				array(
+					'cause'  => Report::CAUSE_FILE_TOO_LARGE,
+					'label'  => 'Files',
+					'detail' => size_format( 16 ),
+				),
+			),
+			$this->job_report( $done['job_id'] )[ Report::FILE_NOT_COPIED ]['documents'][ $this->row_id( self::row_page_id( 1, 1 ) ) ]['causes']
+		);
+	}
+
 	public function test_a_file_of_a_files_property_that_cannot_be_copied_is_counted_with_the_property(): void {
 		$this->expired_files = array( 'contract.pdf' );
 		$this->with_files( self::row_page_id( 1, 1 ), array( self::hosted_file( 'contract.pdf' ), self::external_file( 'https://images.test/diagram.png' ) ) );
@@ -1000,8 +1060,15 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			array(
 				'kinds'  => array( 'files' => 1 ),
 				'labels' => array( 'Files' ),
+				'causes' => array(
+					array(
+						'cause' => Report::CAUSE_FILE_EXPIRED,
+						'label' => 'Files',
+					),
+				),
 			),
-			$this->job_report( $done['job_id'] )[ Report::FILE_NOT_COPIED ]['documents'][ $row ]
+			$this->job_report( $done['job_id'] )[ Report::FILE_NOT_COPIED ]['documents'][ $row ],
+			'Notion\'s link to the file ran out.'
 		);
 		$this->assertSame(
 			array( 'files' => 1 ),
@@ -2426,9 +2493,9 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->with_relations = true;
 		$this->query_pages    = 1;
 		$started              = $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
-		$notes                = $this->tick( $started['job_id'] )['notes'];
-		$tasks                = $started['collections'][0]['document_id'];
-		$projects             = $started['collections'][1]['document_id'];
+		$this->tick( $started['job_id'] );
+		$tasks    = $started['collections'][0]['document_id'];
+		$projects = $started['collections'][1]['document_id'];
 
 		$count = $this->field_named( $projects, 'Task count' );
 		$this->assertSame( 'rollup', get_post_meta( $count, 'type', true ) );
@@ -2444,15 +2511,28 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->assertSame(
 			array(
-				array( 'Done', 'rollup_unsupported', 'percent_checked' ),
-				array( 'Files', 'rollup_target_not_imported', 'Attachments' ),
-				array( 'Task names', 'rollup_reads_title', 'Name' ),
-				array( 'Notes total', 'rollup_target_type', 'Notes' ),
+				array(
+					'cause'  => 'rollup_unsupported',
+					'label'  => 'Done',
+					'detail' => 'percent_checked',
+				),
+				array(
+					'cause'  => 'rollup_target_not_imported',
+					'label'  => 'Files',
+					'detail' => 'Attachments',
+				),
+				array(
+					'cause'  => 'rollup_reads_title',
+					'label'  => 'Task names',
+					'detail' => 'Name',
+				),
+				array(
+					'cause'  => 'rollup_target_type',
+					'label'  => 'Notes total',
+					'detail' => 'Notes',
+				),
 			),
-			array_map(
-				static fn( array $note ): array => array( $note['property'], $note['reason'], $note['detail'] ),
-				array_values( array_filter( $notes, static fn( array $note ): bool => 'Projects' === $note['collection'] ) )
-			)
+			$this->property_causes( $started['job_id'], $projects )
 		);
 
 		$this->assertSame( 'done', $this->tick_until_done( $started['job_id'] )['status'] );
@@ -2511,39 +2591,34 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$properties_done = $this->tick( $started['job_id'] );
 
+		$this->assertSame( array(), $properties_done['notes'], 'The report says why, so the import keeps no note.' );
 		$this->assertSame(
 			array(
 				array(
-					'collection_id' => $started['document_id'],
-					'collection'    => 'Tasks',
-					'property'      => 'Project',
-					'type'          => 'relation',
-					'reason'        => 'relation_target_not_imported',
-					'target'        => self::PROJECTS_SOURCE_ID,
+					'cause'  => 'relation_target_not_imported',
+					'label'  => 'Project',
+					'detail' => 'Projects',
 				),
 				array(
-					'collection_id' => $started['document_id'],
-					'collection'    => 'Tasks',
-					'property'      => 'Project count',
-					'type'          => 'rollup',
-					'reason'        => 'rollup_relation_skipped',
-					'detail'        => 'Project',
+					'cause'  => 'rollup_relation_skipped',
+					'label'  => 'Project count',
+					'detail' => 'Project',
 				),
 			),
-			$properties_done['notes']
+			$this->property_causes( $started['job_id'], $started['document_id'] ),
+			'The relation names the collection it links to, and the rollup the relation it reads.'
 		);
 		$this->assertSame(
-			array( 'Signed off', 'Project', 'Project count' ),
+			array( 'Signed off' ),
 			$this->job_report( $started['job_id'] )[ Report::UNSUPPORTED_PROPERTY ]['documents'][ $started['document_id'] ]['labels'],
-			'The recent imports list them with the properties left out.'
+			'Only the property Cortext has no match for is listed as one it doesn\'t have.'
 		);
 		$this->assertSame(
 			array(
-				'verification' => 1,
-				'relation'     => 1,
-				'rollup'       => 1,
+				'relation' => 1,
+				'rollup'   => 1,
 			),
-			( (array) $properties_done['collections'][0]['skipped'] )[ Report::UNSUPPORTED_PROPERTY ]['kinds'],
+			( (array) $properties_done['collections'][0]['skipped'] )[ Report::PROPERTY_NOT_IMPORTED ]['kinds'],
 			'They count for the collection too.'
 		);
 		$this->assertSame(
@@ -2649,10 +2724,11 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		}
 
 		$started = $this->start_import();
-		$notes   = $this->tick( $started['job_id'] )['notes'];
+		$this->tick( $started['job_id'] );
+		$causes = $this->property_causes( $started['job_id'], $started['document_id'] );
 
-		$this->assertSame( 'relation_target_not_imported', $notes[0]['reason'] );
-		$this->assertSame( 'Project', $notes[0]['property'] );
+		$this->assertSame( 'relation_target_not_imported', $causes[0]['cause'] );
+		$this->assertSame( 'Project', $causes[0]['label'] );
 		$this->assertSame( $fields, Document::collection_field_ids( $projects ) );
 	}
 
@@ -2686,13 +2762,14 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		update_option( $option, $job, false );
 
 		$started = $this->start_import();
-		$notes   = $this->tick( $started['job_id'] )['notes'];
+		$this->tick( $started['job_id'] );
+		$causes = $this->property_causes( $started['job_id'], $started['document_id'] );
 
 		if ( $all_rows ) {
-			$this->assertSame( array(), $notes );
+			$this->assertSame( array(), $causes );
 			$this->assertSame( (string) $projects_job['document_id'], (string) get_post_meta( $this->field_named( $started['document_id'], 'Project' ), 'related_collection_id', true ) );
 		} else {
-			$this->assertSame( 'relation_target_not_imported', $notes[0]['reason'] );
+			$this->assertSame( 'relation_target_not_imported', $causes[0]['cause'] );
 		}
 	}
 
@@ -2718,9 +2795,10 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->next_page = 0;
 		$started         = $this->start_import();
-		$notes           = $this->tick( $started['job_id'] )['notes'];
+		$this->tick( $started['job_id'] );
+		$causes = $this->property_causes( $started['job_id'], $started['document_id'] );
 
-		$this->assertSame( array( 'Project', 'relation_target_not_imported' ), array( $notes[0]['property'], $notes[0]['reason'] ) );
+		$this->assertSame( array( 'Project', 'relation_target_not_imported' ), array( $causes[0]['label'], $causes[0]['cause'] ) );
 		$this->assertSame( $fields, Document::collection_field_ids( $projects ), 'Projects keeps its one Tasks property.' );
 	}
 
@@ -2881,7 +2959,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$started             = $this->start_import();
 		$tasks               = $started['document_id'];
 		$this->assertSame( 'properties', $started['phase'] );
-		$notes = $this->tick( $started['job_id'] )['notes'];
+		$this->tick( $started['job_id'] );
 
 		$label = $this->field_named( $tasks, 'Label' );
 		$this->assertSame( 'formula', get_post_meta( $label, 'type', true ) );
@@ -2893,17 +2971,15 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame(
 			array(
 				array(
-					'property' => 'Overdue',
-					'type'     => 'formula',
-					'reason'   => 'formula_static',
+					'cause' => 'formula_static',
+					'label' => 'Overdue',
 				),
 				array(
-					'property' => 'Age',
-					'type'     => 'formula',
-					'reason'   => 'formula_static',
+					'cause' => 'formula_static',
+					'label' => 'Age',
 				),
 			),
-			array_map( static fn( array $note ): array => array_diff_key( $note, array_flip( array( 'collection_id', 'collection' ) ) ), $notes ),
+			$this->property_causes( $started['job_id'], $tasks, Report::VALUES_ONLY ),
 			'An import doesn\'t keep when a page was made, so Age keeps its values.'
 		);
 		$this->assertNotContains(
@@ -3589,6 +3665,9 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			return self::error_response( 404, 'object_not_found' );
 		}
 
+		if ( '' !== $this->forbidden && ( str_contains( (string) $url, "/blocks/{$this->forbidden}/" ) || str_ends_with( (string) $url, "/pages/{$this->forbidden}" ) ) ) {
+			return self::error_response( 403, 'restricted_resource' );
+		}
 		if (
 			str_contains( (string) $url, '/blocks/not-shared/' )
 			|| ( '' !== $this->not_found && str_contains( (string) $url, "/blocks/{$this->not_found}/" ) )
@@ -4691,6 +4770,18 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	 */
 	private function job_report( string $job_id ): array {
 		return (array) ( get_option( "cortext_notion_import_{$job_id}" )['skipped'] ?? array() );
+	}
+
+	/**
+	 * Why each property of a collection didn't come in, from the job's
+	 * report.
+	 *
+	 * @param string $job_id        Job identifier.
+	 * @param int    $collection_id Collection.
+	 * @param string $reason        `Report` reason.
+	 */
+	private function property_causes( string $job_id, int $collection_id, string $reason = Report::PROPERTY_NOT_IMPORTED ): array {
+		return $this->job_report( $job_id )[ $reason ]['documents'][ $collection_id ]['causes'] ?? array();
 	}
 
 	/**

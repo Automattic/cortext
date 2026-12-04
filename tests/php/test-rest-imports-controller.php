@@ -64,7 +64,7 @@ final class Test_Rest_Imports_Controller extends BaseTestCase {
 		$row        = $this->create_row( $collection, 'Launch' );
 
 		$report = new Report();
-		$report->add( Report::UNSUPPORTED_PROPERTY, 'relation', $collection, 1, 'Tasks' );
+		$report->add( Report::PROPERTY_NOT_IMPORTED, 'relation', $collection, 1, 'Tasks', 'relation_target_not_imported', 'Tasks' );
 		$report->add( Report::UNSUPPORTED_BLOCK, 'callout', $row, 2 );
 		ReportStore::add(
 			array(
@@ -92,13 +92,23 @@ final class Test_Rest_Imports_Controller extends BaseTestCase {
 		$this->assertSame( "projects-{$collection}", $imports[0]['document']['path'] );
 
 		$this->assertSame(
-			array( Report::UNSUPPORTED_PROPERTY, Report::UNSUPPORTED_BLOCK ),
+			array( Report::PROPERTY_NOT_IMPORTED, Report::UNSUPPORTED_BLOCK ),
 			array_column( $imports[0]['skipped'], 'reason' )
 		);
 		$property = $imports[0]['skipped'][0];
 		$this->assertSame( 1, $property['count'] );
 		$this->assertSame( $collection, $property['documents'][0]['id'] );
 		$this->assertSame( array( 'Tasks' ), $property['documents'][0]['labels'] );
+		$this->assertSame(
+			array(
+				array(
+					'cause'  => 'relation_target_not_imported',
+					'label'  => 'Tasks',
+					'detail' => 'Tasks',
+				),
+			),
+			$property['documents'][0]['causes']
+		);
 
 		$blocks = $imports[0]['skipped'][1];
 		$this->assertSame( 2, $blocks['count'] );
@@ -107,6 +117,7 @@ final class Test_Rest_Imports_Controller extends BaseTestCase {
 		$this->assertSame( 'Launch', $blocks['documents'][0]['title'] );
 		$this->assertSame( "launch-{$row}", $blocks['documents'][0]['path'] );
 		$this->assertSame( array( 'callout' => 2 ), (array) $blocks['documents'][0]['kinds'] );
+		$this->assertSame( array(), $blocks['documents'][0]['causes'], 'A loss with no cause, like one saved before causes, has none.' );
 	}
 
 	public function test_documents_in_trash_are_not_linked_but_still_counted(): void {

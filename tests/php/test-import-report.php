@@ -102,6 +102,79 @@ final class Test_Import_Report extends BaseTestCase {
 		$this->assertSame( 2, $entry['documents'][1]['kinds']['callout'], 'A listed document keeps counting.' );
 	}
 
+	public function test_each_document_keeps_why_and_what_it_refers_to(): void {
+		$report = new Report();
+		$report->add( Report::PROPERTY_NOT_IMPORTED, 'rollup', 5, 1, 'Project count', 'rollup_relation_skipped', 'Project' );
+		$report->add( Report::PROPERTY_NOT_IMPORTED, 'relation', 5, 1, 'Project', 'relation_target_not_imported', 'Projects' );
+		$report->add( Report::UNREADABLE, 'page', 6, 1, '', Report::CAUSE_NOT_SHARED );
+		$report->add( Report::UNREADABLE, 'page', 6, 1, '', Report::CAUSE_NOT_SHARED );
+
+		$saved = $report->to_array();
+		$this->assertSame(
+			array(
+				'kinds'  => array(
+					'rollup'   => 1,
+					'relation' => 1,
+				),
+				'labels' => array( 'Project count', 'Project' ),
+				'causes' => array(
+					array(
+						'cause'  => 'rollup_relation_skipped',
+						'label'  => 'Project count',
+						'detail' => 'Project',
+					),
+					array(
+						'cause'  => 'relation_target_not_imported',
+						'label'  => 'Project',
+						'detail' => 'Projects',
+					),
+				),
+			),
+			$saved[ Report::PROPERTY_NOT_IMPORTED ]['documents'][5]
+		);
+		$this->assertSame(
+			array(
+				'kinds'  => array( 'page' => 2 ),
+				'causes' => array( array( 'cause' => Report::CAUSE_NOT_SHARED ) ),
+			),
+			$saved[ Report::UNREADABLE ]['documents'][6],
+			'The same cause is kept once, and the count stays exact.'
+		);
+	}
+
+	public function test_causes_are_capped_like_labels(): void {
+		$report = new Report();
+		for ( $i = 1; $i <= 25; $i++ ) {
+			$report->add( Report::LINK_NOT_IMPORTED, 'mention', 3, 1, '', Report::CAUSE_PAGE_NOT_IMPORTED, "page-{$i}" );
+		}
+
+		$document = $report->to_array()[ Report::LINK_NOT_IMPORTED ]['documents'][3];
+		$this->assertSame( 25, $document['kinds']['mention'] );
+		$this->assertCount( 20, $document['causes'] );
+	}
+
+	public function test_a_report_saved_before_causes_reads_the_same(): void {
+		$saved  = array(
+			Report::UNSUPPORTED_PROPERTY => array(
+				'count'     => 1,
+				'kinds'     => array( 'rollup' => 1 ),
+				'documents' => array(
+					5 => array(
+						'kinds'  => array( 'rollup' => 1 ),
+						'labels' => array( 'Total' ),
+					),
+				),
+			),
+		);
+		$report = new Report( $saved );
+		$this->assertSame( $saved, $report->to_array() );
+
+		$report->add( Report::UNSUPPORTED_PROPERTY, 'rollup', 5, 1, 'Sum', 'rollup_unsupported', 'percent_checked' );
+		$document = $report->to_array()[ Report::UNSUPPORTED_PROPERTY ]['documents'][5];
+		$this->assertSame( array( 'Total', 'Sum' ), $document['labels'] );
+		$this->assertSame( array( 'rollup_unsupported' ), array_column( $document['causes'], 'cause' ), 'Only what came with a cause has one.' );
+	}
+
 	public function test_store_keeps_the_newest_imports_first(): void {
 		for ( $i = 1; $i <= ReportStore::MAX_IMPORTS + 2; $i++ ) {
 			ReportStore::add( $this->import( "job-{$i}" ) );

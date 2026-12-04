@@ -106,6 +106,14 @@ final class ImportsController {
 				}
 				$target['kinds']  = (object) ( $losses['kinds'] ?? array() );
 				$target['labels'] = array_values( (array) ( $losses['labels'] ?? array() ) );
+				$target['causes'] = array_map(
+					static fn( $cause ): array => array(
+						'cause'  => (string) ( $cause['cause'] ?? '' ),
+						'label'  => (string) ( $cause['label'] ?? '' ),
+						'detail' => (string) ( $cause['detail'] ?? '' ),
+					),
+					array_values( (array) ( $losses['causes'] ?? array() ) )
+				);
 				$documents[]      = $target;
 			}
 

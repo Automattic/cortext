@@ -17,6 +17,7 @@ namespace Cortext\Notion;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Import\Report;
 use Cortext\Notion\Export\Export;
 use Cortext\Notion\Export\ExportFiles;
 use WP_Error;
@@ -125,6 +126,32 @@ final class MediaLibrary {
 	}
 
 	/**
+	 * Why a file wasn't copied, as a `Report` cause and its detail.
+	 *
+	 * @param WP_Error $error Error from `copy()`.
+	 * @return array{0:string,1:string} Cause and detail.
+	 */
+	public static function cause_of( WP_Error $error ): array {
+		switch ( $error->get_error_code() ) {
+			case 'cortext_notion_media_unavailable':
+				// Notion's links to its files run out after an hour, and
+				// the file host then turns them down.
+				$status = (int) ( $error->get_error_data()['status'] ?? 0 );
+				if ( 400 === $status || 403 === $status ) {
+					return array( Report::CAUSE_FILE_EXPIRED, '' );
+				}
+				break;
+			case 'cortext_notion_media_too_large':
+				return array( Report::CAUSE_FILE_TOO_LARGE, (string) size_format( wp_max_upload_size() ) );
+			case 'cortext_notion_media_unknown_type':
+				return array( Report::CAUSE_FILE_TYPE_NOT_ALLOWED, '' );
+			case 'cortext_notion_media_not_in_export':
+				return array( Report::CAUSE_FILE_NOT_IN_EXPORT, '' );
+		}
+		return array( Report::CAUSE_FILE_FAILED, $error->get_error_message() );
+	}
+
+	/**
 	 * Copies a file into the media library, attached to the document that
 	 * uses it, or returns the copy made earlier. Only users who can upload
 	 * files get new copies.
@@ -142,6 +169,12 @@ final class MediaLibrary {
 		$existing = $this->find( $file );
 		if ( $existing > 0 ) {
 			return $existing;
+		}
+
+		// Notion's export leaves out some files, like those in Files
+		// properties, and the address of one it left out leads nowhere.
+		if ( str_starts_with( $url, ExportFiles::FILE_SCHEME ) && '' === self::local_path( $file ) ) {
+			return new WP_Error( 'cortext_notion_media_not_in_export', __( 'The export doesn\'t include this file.', 'cortext' ) );
 		}
 
 		// An import mustn't add files for someone who can't upload them.
@@ -182,7 +215,7 @@ final class MediaLibrary {
 			if ( is_wp_error( $response ) ) {
 				$error = $response;
 			} elseif ( 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
-				$error = new WP_Error( 'cortext_notion_media_unavailable', __( 'The file could not be downloaded.', 'cortext' ) );
+				$error = new WP_Error( 'cortext_notion_media_unavailable', __( 'The file could not be downloaded.', 'cortext' ), array( 'status' => (int) wp_remote_retrieve_response_code( $response ) ) );
 			}
 		}
 

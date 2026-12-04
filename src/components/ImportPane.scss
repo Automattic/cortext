@@ -378,4 +378,9 @@
 	&__rest {
 		min-width: 0;
 	}
+
+	// On a line of its own under the document it's about.
+	&__cause {
+		flex-basis: 100%;
+	}
 }
