@@ -97,6 +97,27 @@ describe( 'BoardLayout', () => {
 		).toEqual( [ 'To-do', 'In progress', 'Done' ] );
 	} );
 
+	it( 'offers a handle to move cards only when cards can move', () => {
+		renderBoard();
+		expect(
+			screen.queryByRole( 'button', { name: 'Move: Write spec' } )
+		).toBeNull();
+	} );
+
+	it( 'keeps locked rows in place', () => {
+		renderBoard( {
+			onMoveRow: jest.fn(),
+			rows: [ { ...rows[ 0 ], cortext_frozen: { by: 1 } }, rows[ 1 ] ],
+		} );
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Move: Write spec' } )
+		).toBeNull();
+		expect(
+			screen.getByRole( 'button', { name: 'Move: Ship it' } )
+		).toBeInTheDocument();
+	} );
+
 	it( 'asks for a property to group by when the collection has none', () => {
 		renderBoard( { fields: [ titleField, notesField ] } );
 

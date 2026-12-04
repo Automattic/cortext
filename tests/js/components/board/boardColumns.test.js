@@ -110,6 +110,7 @@ describe( 'boardColumns', () => {
 			[ 'Done', [ 1 ] ],
 		] );
 		expect( columns[ 0 ] ).toMatchObject( {
+			kind: 'option',
 			value: 'Todo',
 			color: 'gray',
 			group: 'todo',
@@ -135,6 +136,7 @@ describe( 'boardColumns', () => {
 		] );
 		expect( columns[ 0 ] ).toMatchObject( {
 			id: NO_VALUE_COLUMN_ID,
+			kind: 'none',
 			value: null,
 		} );
 		expect(
@@ -158,6 +160,7 @@ describe( 'boardColumns', () => {
 			[ 'Low', [] ],
 			[ 'Urgent', [ 1, 2 ] ],
 		] );
+		expect( columns[ 2 ].kind ).toBe( 'unknown' );
 	} );
 
 	it( 'shows a multi-select row in the column of each of its values', () => {
@@ -194,6 +197,7 @@ describe( 'boardColumns', () => {
 			[ 'Done', [ 3 ] ],
 		] );
 		expect( columns[ 1 ] ).toMatchObject( {
+			kind: 'group',
 			value: 'in_progress',
 			group: 'in_progress',
 			statusIcon: 'in_progress',

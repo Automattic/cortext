@@ -144,6 +144,7 @@ import {
 
 // A board has no pages, so its view options leave out the page size.
 const BOARD_DATA_VIEWS_CONFIG = { perPageSizes: [] };
+const BOARD_MOVE_NOTICE_ID = 'cortext-board-move-failed';
 const BULK_LIFECYCLE_CONCURRENCY = 4;
 // Cell saves patch their row from the save response, then the page is read
 // again once edits pause, so totals, order, formulas and other rows catch up.
@@ -726,6 +727,34 @@ export default function CollectionDataViews( {
 			scheduleRowSaveRefresh,
 			touchRecent,
 		]
+	);
+
+	// A card dropped in another board column takes that column's value. The
+	// card moves before the save returns and goes back if the save fails.
+	const moveBoardRow = useCallback(
+		async ( row, fieldId, value ) => {
+			const withValue = ( nextValue ) => ( rows ) =>
+				rows.map( ( item ) =>
+					item.id === row.id
+						? {
+								...item,
+								meta: { ...item.meta, [ fieldId ]: nextValue },
+						  }
+						: item
+				);
+			const previous = row.meta?.[ fieldId ] ?? null;
+			mutateRows( withValue( value ) );
+			try {
+				await saveRowField( row.id, fieldId, value );
+			} catch {
+				mutateRows( withValue( previous ) );
+				createErrorNotice( __( "Couldn't move the card.", 'cortext' ), {
+					id: BOARD_MOVE_NOTICE_ID,
+					type: 'snackbar',
+				} );
+			}
+		},
+		[ createErrorNotice, mutateRows, saveRowField ]
 	);
 
 	const dataViewLayoutType = dataViewsLayoutType( view?.type );
@@ -2236,6 +2265,9 @@ export default function CollectionDataViews( {
 														}
 														onOpenRow={
 															requestOpenRow
+														}
+														onMoveRow={
+															moveBoardRow
 														}
 														empty={ empty }
 													/>

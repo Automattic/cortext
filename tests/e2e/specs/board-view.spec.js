@@ -72,13 +72,27 @@ async function createBoardFixture( requestUtils ) {
 			],
 		},
 	} );
+	fixture.tags = await requestUtils.rest( {
+		method: 'POST',
+		path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+		data: {
+			title: 'Tags',
+			type: 'multiselect',
+			options: [
+				{ value: 'ui', label: 'UI' },
+				{ value: 'api', label: 'API' },
+				{ value: 'docs', label: 'Docs' },
+			],
+		},
+	} );
 	const statusKey = `field-${ fixture.status.id }`;
 	const priorityKey = `field-${ fixture.priority.id }`;
-	for ( const [ title, status, priority ] of [
-		[ 'Draft the brief', 'Todo', 'High' ],
-		[ 'Build the board', 'Doing', 'High' ],
-		[ 'Review the copy', 'Review', 'Low' ],
-		[ 'Ship it', 'Done', 'Low' ],
+	const tagsKey = `field-${ fixture.tags.id }`;
+	for ( const [ title, status, priority, tags ] of [
+		[ 'Draft the brief', 'Todo', 'High', [ 'docs' ] ],
+		[ 'Build the board', 'Doing', 'High', [ 'ui', 'api' ] ],
+		[ 'Review the copy', 'Review', 'Low', [ 'docs' ] ],
+		[ 'Ship it', 'Done', 'Low', [ 'api' ] ],
 	] ) {
 		fixture.rows.push(
 			await requestUtils.rest( {
@@ -91,12 +105,13 @@ async function createBoardFixture( requestUtils ) {
 					meta: {
 						[ statusKey ]: status,
 						[ priorityKey ]: priority,
+						[ tagsKey ]: tags,
 					},
 				},
 			} )
 		);
 	}
-	return { ...fixture, statusKey, priorityKey };
+	return { ...fixture, statusKey, priorityKey, tagsKey };
 }
 
 async function boardColumns( canvas ) {
@@ -111,6 +126,26 @@ async function boardColumns( canvas ) {
 				),
 			] )
 		);
+}
+
+async function dragCard( page, card, column ) {
+	const from = await card.boundingBox();
+	const to = await column.boundingBox();
+	await page.mouse.move( from.x + from.width / 2, from.y + 12 );
+	await page.mouse.down();
+	await page.mouse.move( from.x + from.width / 2 + 10, from.y + 20, {
+		steps: 4,
+	} );
+	await page.mouse.move( to.x + to.width / 2, to.y + 60, { steps: 12 } );
+	await page.mouse.up();
+}
+
+async function rowMeta( requestUtils, rowId, key ) {
+	const record = await requestUtils.rest( {
+		path: `/wp/v2/crtxt_documents/${ rowId }`,
+		params: { context: 'edit' },
+	} );
+	return record.meta?.[ key ];
 }
 
 async function dataViewAttributes( page ) {
@@ -141,7 +176,11 @@ test.describe( 'Board view', () => {
 				`/wp/v2/crtxt_documents/${ row.id }`
 			);
 		}
-		for ( const field of [ fixture.status, fixture.priority ] ) {
+		for ( const field of [
+			fixture.status,
+			fixture.priority,
+			fixture.tags,
+		] ) {
 			await deleteIfCreated(
 				requestUtils,
 				field && `/wp/v2/crtxt_fields/${ field.id }`
@@ -264,9 +303,178 @@ test.describe( 'Board view', () => {
 		const todo = canvas.getByRole( 'region', { name: 'Todo' } );
 		await expect( todo.getByText( 'High' ) ).toBeVisible();
 
-		await todo.getByRole( 'button', { name: 'Draft the brief' } ).click();
+		await todo
+			.getByRole( 'button', { name: 'Draft the brief', exact: true } )
+			.click();
 		await expect(
 			page.locator( '.cortext-row-detail__pane[data-interactive="true"]' )
 		).toBeVisible();
+	} );
+
+	async function visitBoard( admin, page, requestUtils, layout ) {
+		fixture.page = await requestUtils.rest( {
+			method: 'POST',
+			path: '/wp/v2/crtxt_documents',
+			data: {
+				title: 'Board moves',
+				status: 'private',
+				content: dataViewBlockMarkup( fixture.collection.id, {
+					type: 'board',
+					layout,
+					layoutByType: { board: layout },
+				} ),
+			},
+		} );
+		await admin.visitAdminPage(
+			'admin.php',
+			`page=cortext&p=/${ fixture.page.id }`
+		);
+		const canvas = page.frameLocator( '[name="editor-canvas"]' );
+		await expect( canvas.locator( '.cortext-board' ) ).toBeVisible();
+		return canvas;
+	}
+
+	test( 'moves a card to another column and saves its new status', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitBoard( admin, page, requestUtils, {
+			groupField: fixture.statusKey,
+		} );
+
+		await dragCard(
+			page,
+			canvas
+				.getByRole( 'region', { name: 'Todo' } )
+				.locator( '.cortext-board__card' ),
+			canvas.getByRole( 'region', { name: 'Done' } )
+		);
+
+		await expect
+			.poll( () => boardColumns( canvas ) )
+			.toEqual( [
+				[ 'Todo', [] ],
+				[ 'Doing', [ 'Build the board' ] ],
+				[ 'Review', [ 'Review the copy' ] ],
+				[ 'Done', [ 'Draft the brief', 'Ship it' ] ],
+			] );
+		await expect
+			.poll( () =>
+				rowMeta( requestUtils, fixture.rows[ 0 ].id, fixture.statusKey )
+			)
+			.toBe( 'Done' );
+	} );
+
+	test( 'puts a card back when its new value fails to save', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitBoard( admin, page, requestUtils, {
+			groupField: fixture.statusKey,
+		} );
+		await page.route(
+			new RegExp( `crtxt_documents/${ fixture.rows[ 0 ].id }(\\?|$)` ),
+			( route ) =>
+				[ 'POST', 'PUT' ].includes( route.request().method() )
+					? route.fulfill( {
+							status: 500,
+							contentType: 'application/json',
+							body: JSON.stringify( {
+								code: 'e2e_failure',
+								message: 'Save failed.',
+							} ),
+					  } )
+					: route.continue()
+		);
+
+		await dragCard(
+			page,
+			canvas
+				.getByRole( 'region', { name: 'Todo' } )
+				.locator( '.cortext-board__card' ),
+			canvas.getByRole( 'region', { name: 'Done' } )
+		);
+
+		await expect(
+			page.locator( '.components-snackbar', {
+				hasText: "Couldn't move the card.",
+			} )
+		).toBeVisible();
+		await expect
+			.poll( () => boardColumns( canvas ) )
+			.toEqual( [
+				[ 'Todo', [ 'Draft the brief' ] ],
+				[ 'Doing', [ 'Build the board' ] ],
+				[ 'Review', [ 'Review the copy' ] ],
+				[ 'Done', [ 'Ship it' ] ],
+			] );
+		expect(
+			await rowMeta(
+				requestUtils,
+				fixture.rows[ 0 ].id,
+				fixture.statusKey
+			)
+		).toBe( 'Todo' );
+	} );
+
+	test( 'moves a Status card between groups to the first option of the group', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitBoard( admin, page, requestUtils, {
+			groupField: fixture.statusKey,
+			statusColumns: 'groups',
+		} );
+
+		await dragCard(
+			page,
+			canvas.locator( '.cortext-board__card', { hasText: 'Ship it' } ),
+			canvas.getByRole( 'region', { name: 'In progress' } )
+		);
+
+		await expect
+			.poll( () =>
+				rowMeta( requestUtils, fixture.rows[ 3 ].id, fixture.statusKey )
+			)
+			.toBe( 'Doing' );
+	} );
+
+	test( 'moves one value of a multi-select card and keeps the others', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitBoard( admin, page, requestUtils, {
+			groupField: fixture.tagsKey,
+		} );
+
+		await dragCard(
+			page,
+			canvas
+				.getByRole( 'region', { name: 'UI' } )
+				.locator( '.cortext-board__card', {
+					hasText: 'Build the board',
+				} ),
+			canvas.getByRole( 'region', { name: 'Docs' } )
+		);
+
+		await expect
+			.poll( () => boardColumns( canvas ) )
+			.toEqual( [
+				[ 'UI', [] ],
+				[ 'API', [ 'Build the board', 'Ship it' ] ],
+				[
+					'Docs',
+					[ 'Build the board', 'Draft the brief', 'Review the copy' ],
+				],
+			] );
+		await expect
+			.poll( () =>
+				rowMeta( requestUtils, fixture.rows[ 1 ].id, fixture.tagsKey )
+			)
+			.toEqual( [ 'api', 'docs' ] );
 	} );
 } );
