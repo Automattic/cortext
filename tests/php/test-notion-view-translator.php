@@ -294,30 +294,112 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 		);
 	}
 
-	public function test_a_board_is_a_table_grouped_by_its_property(): void {
+	public function test_a_board_by_a_status_comes_in_as_a_board(): void {
+		$result = $this->translate(
+			array(
+				'type'          => 'board',
+				'configuration' => array(
+					'type'       => 'board',
+					'group_by'   => array(
+						'type'        => 'status',
+						'property_id' => 'st%3Fx',
+						'group_by'    => 'option',
+						'sort'        => array( 'type' => 'manual' ),
+					),
+					'properties' => array(
+						array(
+							'property_id' => 'du',
+							'visible'     => true,
+						),
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 'board', $result['view']['type'] );
+		$this->assertSame(
+			array(
+				'groupField'    => 'field-11',
+				'statusColumns' => 'options',
+			),
+			$result['view']['board']
+		);
+		$this->assertNull( $result['view']['groupBy'] );
+		$this->assertSame( array( 'board' => array( 'field-15' ) ), $result['view']['fieldsByType'] );
+		$this->assertSame( 'cover', $result['view']['mediaField'] );
+		$this->assertSame( array(), $result['notes'] );
+	}
+
+	public function test_a_board_by_status_groups_gets_a_column_per_group(): void {
 		$result = $this->translate(
 			array(
 				'type'          => 'board',
 				'configuration' => array(
 					'type'     => 'board',
 					'group_by' => array(
-						'type'        => 'status',
 						'property_id' => 'st%3Fx',
-						'group_by'    => 'option',
-						'sort'        => array( 'type' => 'manual' ),
+						'group_by'    => 'group',
 					),
 				),
 			)
 		);
 
-		$this->assertSame( 'table', $result['view']['type'] );
-		$this->assertSame(
+		$this->assertSame( 'groups', $result['view']['board']['statusColumns'] );
+		$this->assertSame( array(), $result['notes'] );
+	}
+
+	public function test_a_board_by_tags_comes_in_as_a_board(): void {
+		$result = $this->translate(
 			array(
-				'field'     => 'field-11',
-				'direction' => 'asc',
-			),
-			$result['view']['groupBy']
+				'type'          => 'board',
+				'configuration' => array(
+					'type'     => 'board',
+					'group_by' => array( 'property_id' => 'tg' ),
+					'cover'    => array( 'type' => 'none' ),
+				),
+			)
 		);
+
+		$this->assertSame( 'board', $result['view']['type'] );
+		$this->assertSame( array( 'groupField' => 'field-12' ), $result['view']['board'] );
+		$this->assertSame( 'cover', $result['view']['mediaField'], 'Cards with no image in Notion show the cover, with no note.' );
+		$this->assertSame( array( 'board' => array() ), $result['view']['fieldsByType'], 'Cards show only the title until someone picks more.' );
+		$this->assertSame( array(), $result['notes'] );
+	}
+
+	public function test_a_board_with_columns_in_reverse_is_noted(): void {
+		$result = $this->translate(
+			array(
+				'type'          => 'board',
+				'configuration' => array(
+					'type'     => 'board',
+					'group_by' => array(
+						'property_id' => 'st%3Fx',
+						'group_by'    => 'option',
+						'sort'        => array( 'type' => 'descending' ),
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 'board', $result['view']['type'] );
+		$this->assertSame( array( 'view_column_order' ), array_column( $result['notes'], 'reason' ) );
+	}
+
+	public function test_a_board_by_a_property_its_columns_cant_follow_is_a_grouped_table(): void {
+		$result = $this->translate(
+			array(
+				'type'          => 'board',
+				'configuration' => array(
+					'type'     => 'board',
+					'group_by' => array( 'property_id' => 'dn' ),
+				),
+			)
+		);
+
+		$this->assertSame( 'table', $result['view']['type'] );
+		$this->assertArrayNotHasKey( 'board', $result['view'] );
+		$this->assertSame( 'field-13', $result['view']['groupBy']['field'] );
 		$this->assertSame( array(), $result['notes'] );
 	}
 
@@ -382,10 +464,10 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 	public function test_a_grouping_cortext_cant_do_is_noted( array $group_by ): void {
 		$result = $this->translate(
 			array(
-				'name'          => 'Board',
-				'type'          => 'board',
+				'name'          => 'Grouped',
+				'type'          => 'table',
 				'configuration' => array(
-					'type'     => 'board',
+					'type'     => 'table',
 					'group_by' => $group_by,
 				),
 			)
@@ -424,6 +506,22 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 			'tags'                     => array( array( 'property_id' => 'tg' ) ),
 			'people'                   => array( array( 'property_id' => 'ow' ) ),
 		);
+	}
+
+	public function test_a_subgrouping_on_a_board_is_noted(): void {
+		$result = $this->translate(
+			array(
+				'type'          => 'board',
+				'configuration' => array(
+					'type'         => 'board',
+					'group_by'     => array( 'property_id' => 'st%3Fx' ),
+					'sub_group_by' => array( 'property_id' => 'tg' ),
+				),
+			)
+		);
+
+		$this->assertSame( 'board', $result['view']['type'] );
+		$this->assertSame( array( 'view_subgroup' ), array_column( $result['notes'], 'reason' ) );
 	}
 
 	public function test_a_subgrouping_is_noted(): void {

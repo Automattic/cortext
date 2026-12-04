@@ -216,11 +216,11 @@ That makes row reorder sensitive to DataViews DOM changes: density classes, bulk
 
 **DataViews has no calendar or timeline layout.**
 
-**What.** DataViews v18 lays out records as a table, grid, list or activity feed. Cortext uses the first three and draws its own board ([td-dataviews-custom-layouts](#td-dataviews-custom-layouts)). Notion views are often boards, calendars or timelines, so an import brings a board in as a table grouped by its property, and a calendar, timeline, chart, map or form as a plain table, with a note saying so. Cortext's own collections can't show calendars or timelines either.
+**What.** DataViews v18 lays out records as a table, grid, list or activity feed. Cortext uses the first three and draws its own board ([td-dataviews-custom-layouts](#td-dataviews-custom-layouts)). Notion views are often boards, calendars or timelines. An import brings a board in as a board, or as a table grouped by its property when the board groups by something other than a Status, Select or Multi-select. A calendar, timeline, chart, map or form comes in as a plain table, with a note saying so. Cortext's own collections can't show calendars or timelines either.
 
 **Where.** `ViewTranslator::LAYOUTS` in `includes/Notion/ViewTranslator.php` and the `view_layout` note in `src/components/notionSkippedSummary.js`.
 
-**Solution.** Calendar and timeline layouts in DataViews, driven by a date or date-range field. Cortext would add them to its layout switcher and map Notion's calendars and timelines onto them instead of onto tables. Notion boards can map onto Cortext's board.
+**Solution.** Calendar and timeline layouts in DataViews, driven by a date or date-range field. Cortext would add them to its layout switcher and map Notion's calendars and timelines onto them instead of onto tables.
 
 ### WordPress components
 

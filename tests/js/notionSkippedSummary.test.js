@@ -118,6 +118,7 @@ describe( 'notesSummary', () => {
 					},
 					{ property: 'Board', reason: 'view_group' },
 					{ property: 'Board', reason: 'view_subgroup' },
+					{ property: 'Board', reason: 'view_column_order' },
 					{ property: 'Gallery', reason: 'view_cover' },
 					{
 						property: 'All tasks',
@@ -134,6 +135,7 @@ describe( 'notesSummary', () => {
 			'“Calendar” is a calendar, which Cortext doesn’t have yet, so it came in as a table.',
 			'“Board” came in without its groups: Cortext can’t group by that property.',
 			'“Board” came in without its subgroups: Cortext groups by one property.',
+			'“Board” came in with its columns in the order of the property’s options.',
 			'“Gallery” shows each row’s cover on its cards, instead of the image Notion shows.',
 			'“All tasks” came in without sorting by Owners, Created time.',
 			'“All tasks” came in without its filter, so it shows every row: Cortext can’t filter the same way yet.',

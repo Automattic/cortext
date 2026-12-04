@@ -256,6 +256,30 @@ describe( 'normalizeView', () => {
 			},
 		],
 		[
+			'board',
+			{
+				type: 'board',
+				fields: [ TITLE_FIELD_ID, 'field-1', 'field-2' ],
+				mediaField: 'cover',
+				layout: {
+					previewSize: 230,
+					groupField: 'field-1',
+					statusColumns: 'groups',
+				},
+				layoutByType: {
+					table: { density: 'compact' },
+					grid: { previewSize: 230 },
+					list: {},
+					board: {
+						previewSize: 230,
+						groupField: 'field-1',
+						statusColumns: 'groups',
+					},
+				},
+				fieldsByType: { grid: [], list: [], board: [ 'field-2' ] },
+			},
+		],
+		[
 			'grid with a files preview',
 			{
 				type: 'grid',
@@ -314,6 +338,13 @@ describe( 'normalizeView', () => {
 				expect( saved[ key ] ).toEqual( view[ key ] );
 			}
 			expect( saved.layout.styles ).toEqual( view.layout.styles );
+			// For a board, `Importer::view_hash` also reads its grouping.
+			expect( saved.layoutByType.board?.groupField ).toEqual(
+				view.layoutByType.board?.groupField
+			);
+			expect( saved.layoutByType.board?.statusColumns ).toEqual(
+				view.layoutByType.board?.statusColumns
+			);
 		}
 	);
 
