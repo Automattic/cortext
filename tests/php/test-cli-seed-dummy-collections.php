@@ -272,6 +272,37 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertFalse( has_block( 'cortext/document-icon', (string) get_post_field( 'post_content', $missing ) ) );
 	}
 
+	public function test_seed_collection_gives_a_row_its_bundled_cover_apart_from_its_icon(): void {
+		$collection_id = wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Books',
+				'meta_input'  => array( 'cortext_seed_slug' => 'books' ),
+			)
+		);
+		$this->memo_insert_term( 'Books', (string) $collection_id, TraitTaxonomy::TAXONOMY );
+
+		$this->invoke_seeder_method(
+			'seed_collection',
+			array(
+				'slug'    => 'books',
+				'title'   => 'Books',
+				'fields'  => array(),
+				'entries' => array( array( 'title' => 'Emma' ) ),
+			)
+		);
+		$row_id   = $this->invoke_seeder_method( 'entry_id_by_title', 'books', 'Emma' );
+		$cover_id = (int) get_post_meta( $row_id, '_thumbnail_id', true );
+
+		$this->assertNotSame( '', get_post_meta( $row_id, DocumentIdentity::META_KEY, true ) );
+		$this->assertGreaterThan( 0, $cover_id );
+		$this->assertSame(
+			filesize( CORTEXT_PATH . 'seed-assets/covers/books-emma.jpg' ),
+			filesize( (string) get_attached_file( $cover_id ) )
+		);
+	}
+
 	public function test_seed_musician_photos_lists_the_portrait_then_the_albums_once(): void {
 		$collection_id = wp_insert_post(
 			array(
@@ -456,6 +487,33 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 
 		$this->assertSame( array( array( 'title' => 'So What' ) ), $collections[0]['entries'] );
 		$this->assertSame( array( array( 'title' => 'Kept' ) ), $collections[1]['entries'] );
+	}
+
+	public function test_compact_titles_match_rows_in_their_collection(): void {
+		$compact     = $this->invoke_seeder_method( 'compact_seed_entry_titles' );
+		$collections = array_merge(
+			$this->invoke_seeder_method( 'literature_collections' ),
+			$this->invoke_seeder_method( 'music_collections' ),
+			$this->invoke_seeder_method( 'work_collections' )
+		);
+
+		$titles_by_slug = array();
+		foreach ( $collections as $collection ) {
+			$titles_by_slug[ $collection['slug'] ] = array_column( $collection['entries'] ?? array(), 'title' );
+		}
+		// A shared row also counts as a row of every collection it joins.
+		foreach ( $this->invoke_seeder_method( 'shared_trait_rows' ) as $row ) {
+			foreach ( array_keys( $row['traits'] ) as $slug ) {
+				$titles_by_slug[ $slug ][] = $row['title'];
+			}
+		}
+
+		foreach ( $compact as $slug => $titles ) {
+			$this->assertArrayHasKey( $slug, $titles_by_slug );
+			foreach ( $titles as $title ) {
+				$this->assertContains( $title, $titles_by_slug[ $slug ], "{$title} is not a row of {$slug}." );
+			}
+		}
 	}
 
 	public function test_compact_tracks_belong_to_compact_albums(): void {
