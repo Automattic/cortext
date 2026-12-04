@@ -46,10 +46,8 @@ jest.mock( '../../../src/components/notionImport', () => ( {
 } ) );
 
 const mockUploadExport = jest.fn();
-const mockRemoveExport = jest.fn();
 jest.mock( '../../../src/components/notionExport', () => ( {
 	uploadExport: ( ...args ) => mockUploadExport( ...args ),
-	removeExport: ( ...args ) => mockRemoveExport( ...args ),
 } ) );
 
 jest.mock( '@tanstack/react-router', () => ( {
@@ -74,7 +72,6 @@ describe( 'ImportPane', () => {
 		mockConnect.mockReset();
 		mockExtractCollections.mockReset();
 		mockUploadExport.mockReset();
-		mockRemoveExport.mockReset();
 		mockExtractCollections.mockResolvedValue( { collections: [] } );
 		mockExtractPages.mockResolvedValue( { pages: PAGES } );
 	} );
@@ -94,26 +91,22 @@ describe( 'ImportPane', () => {
 		expect( mockMounts ).toBe( 1 );
 	} );
 
-	it( 'imports every page and collection at the top of an uploaded export, then deletes it', async () => {
+	it( 'imports what is picked in an uploaded export', async () => {
 		mockUploadExport.mockResolvedValue( {
 			id: 'export-1',
 			summary: {
-				format: 'html',
-				roots: [
-					{ id: 'handbook', title: 'Handbook', kind: 'page' },
+				pages: [ { id: 'handbook', title: 'Handbook', parent_id: '' } ],
+				collections: [
 					{
-						id: 'books',
+						id: 'export-ds-books',
 						title: 'Books',
-						kind: 'database',
-						data_source_id: 'export-ds-books',
+						parent_id: '',
+						relation_targets: [],
 					},
 				],
-				pages: 5,
-				databases: 0,
-				rows: 0,
+				rows: 3,
 			},
 		} );
-		mockRemoveExport.mockResolvedValue();
 		mockRunImport.mockResolvedValue( { status: 'done' } );
 		const { container } = render( <ImportPane /> );
 
@@ -129,23 +122,20 @@ describe( 'ImportPane', () => {
 		} );
 
 		expect(
-			await screen.findByText( 'Ready to bring over' )
-		).toBeVisible();
-		expect(
-			screen.getByText(
-				'This export holds 5 pages, 0 collections and 0 rows.'
+			await screen.findByText(
+				'The export holds 1 page and 1 collection with 3 documents. Picking a page brings everything inside it.'
 			)
 		).toBeVisible();
-		fireEvent.click(
-			screen.getByRole( 'button', { name: 'Import everything' } )
-		);
+		fireEvent.click( screen.getByRole( 'checkbox', { name: 'Handbook' } ) );
+		fireEvent.click( screen.getByRole( 'checkbox', { name: 'Books' } ) );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Import 2' } ) );
 
 		await waitFor( () =>
-			expect( mockRemoveExport ).toHaveBeenCalledWith( 'export-1' )
+			expect( mockRunImport ).toHaveBeenCalledTimes( 2 )
 		);
 		expect( mockRunImport.mock.calls.map( ( call ) => call[ 0 ] ) ).toEqual(
 			[
-				{ export_id: 'export-1', page_id: 'handbook' },
+				{ page_id: 'handbook', export_id: 'export-1' },
 				{
 					export_id: 'export-1',
 					data_source_ids: [ 'export-ds-books' ],

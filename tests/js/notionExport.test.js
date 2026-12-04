@@ -9,9 +9,9 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 } ) );
 
 import apiFetch from '@wordpress/api-fetch';
-import { removeExport, uploadExport } from '../../src/components/notionExport';
+import { uploadExport } from '../../src/components/notionExport';
 
-const SUMMARY = { format: 'html', roots: [], pages: 3, databases: 0, rows: 0 };
+const SUMMARY = { pages: [], collections: [], rows: 0 };
 
 function file( bytes ) {
 	return new window.File( [ 'x'.repeat( bytes ) ], 'Export.zip', {
@@ -114,18 +114,6 @@ describe( 'uploadExport', () => {
 
 		await expect( uploadExport( file( 10 ) ) ).rejects.toMatchObject( {
 			message: 'This is a Markdown export.',
-		} );
-	} );
-} );
-
-describe( 'removeExport', () => {
-	it( 'settles even when the export is gone already', async () => {
-		apiFetch.mockRejectedValue( { data: { status: 404 } } );
-
-		await expect( removeExport( 'abc' ) ).resolves.toBeUndefined();
-		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/cortext/v1/notion/exports/abc',
-			method: 'DELETE',
 		} );
 	} );
 } );

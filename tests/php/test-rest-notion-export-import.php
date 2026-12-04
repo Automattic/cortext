@@ -108,20 +108,48 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 		$this->assertSame( 'ready', $upload['status'] );
 		$this->assertSame(
 			array(
-				'format'    => 'html',
-				'roots'     => array(
+				'pages'       => array(
 					array(
-						'id'    => self::HANDBOOK,
-						'title' => 'Handbook',
-						'kind'  => 'page',
+						'id'        => self::HANDBOOK,
+						'title'     => 'Handbook',
+						'parent_id' => '',
+					),
+					array(
+						'id'        => self::ENGINEERING,
+						'title'     => 'Engineering',
+						'parent_id' => self::HANDBOOK,
+					),
+					array(
+						'id'        => self::RELEASE,
+						'title'     => 'Release process',
+						'parent_id' => self::ENGINEERING,
+					),
+					array(
+						'id'        => self::ONBOARDING,
+						'title'     => 'Onboarding',
+						'parent_id' => self::HANDBOOK,
 					),
 				),
-				'pages'     => 4,
-				'databases' => 0,
-				'rows'      => 0,
+				'collections' => array(),
+				'rows'        => 0,
 			),
 			$upload['summary']
 		);
+	}
+
+	public function test_a_page_picked_on_its_own_imports_with_what_is_in_it(): void {
+		$this->import( $this->upload( $this->archive( $this->handbook() ) ), array( self::ENGINEERING ) );
+
+		$this->assertSame( array( 'Engineering' => array( 'Release process' => array() ) ), $this->tree( 0 ) );
+		$this->assertSame( array(), $this->documents( self::HANDBOOK ) );
+	}
+
+	public function test_the_lists_name_what_an_earlier_import_brought_in(): void {
+		$this->import( $this->upload( $this->archive( $this->handbook() ) ) );
+		$upload = $this->upload( $this->archive( $this->handbook() ) );
+
+		$pages = array_column( $upload['summary']['pages'], null, 'id' );
+		$this->assertSame( $this->document( self::ENGINEERING ), $pages[ self::ENGINEERING ]['document_id'] );
 	}
 
 	public function test_imports_the_page_tree_in_page_order(): void {
@@ -241,7 +269,7 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 
 		$upload = $this->upload( $outer );
 
-		$this->assertSame( 4, $upload['summary']['pages'] );
+		$this->assertCount( 4, $upload['summary']['pages'] );
 	}
 
 	public function test_entries_that_would_land_outside_the_export_are_left_out(): void {
@@ -416,19 +444,37 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 		$this->assertFalse( get_option( 'cortext_notion_export_' . $upload['id'] ) );
 	}
 
-	public function test_deleting_the_export_removes_its_files(): void {
-		$upload = $this->upload( $this->archive( $this->handbook() ) );
-
-		$request = new WP_REST_Request( 'DELETE', '/cortext/v1/notion/exports/' . $upload['id'] );
-		$this->assertSame( 204, rest_do_request( $request )->get_status() );
-
-		$this->assertDirectoryDoesNotExist( $this->uploads_dir . '/cortext-imports/' . $upload['id'] );
-	}
-
 	public function test_the_summary_counts_databases_and_their_row_pages(): void {
 		$upload = $this->upload( $this->archive( $this->workspace() ) );
 
-		$this->assertSame( array( 1, 2, 2 ), array( $upload['summary']['pages'], $upload['summary']['databases'], $upload['summary']['rows'] ) );
+		$this->assertSame( array( self::WORKSPACE ), array_column( $upload['summary']['pages'], 'id' ), 'Row pages aren\'t listed.' );
+		$this->assertSame(
+			array(
+				array(
+					'id'               => 'export-ds-' . self::PROJECTS,
+					'title'            => 'Projects',
+					'parent_id'        => self::WORKSPACE,
+					'relation_targets' => array( 'export-ds-' . self::TASKS ),
+				),
+				array(
+					'id'               => 'export-ds-' . self::TASKS,
+					'title'            => 'Tasks',
+					'parent_id'        => self::WORKSPACE,
+					'relation_targets' => array( 'export-ds-' . self::PROJECTS ),
+				),
+			),
+			$upload['summary']['collections']
+		);
+		$this->assertSame( 5, $upload['summary']['rows'], 'Every row of each CSV, not just the ones with a page.' );
+	}
+
+	public function test_collections_picked_together_import_as_one_job(): void {
+		$job = $this->import( $this->upload( $this->archive( $this->workspace() ) ), array( 'export-ds-' . self::PROJECTS, 'export-ds-' . self::TASKS ) );
+
+		$this->assertSame( 'done', $job['status'] );
+		$this->assertSame( array( 'Alpha', 'Beta', 'Gamma' ), $this->row_titles( $this->collection( 'Projects' ) ) );
+		$this->assertSame( array( $this->row( $this->collection( 'Tasks' ), 'Write docs' ) ), $this->links( $this->row( $this->collection( 'Projects' ), 'Alpha' ), $this->field( $this->collection( 'Projects' ), 'Tasks' ) ) );
+		$this->assertSame( array(), $this->documents( self::WORKSPACE ) );
 	}
 
 	public function test_databases_become_collections_with_every_row_of_their_csv(): void {
@@ -893,17 +939,38 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 	}
 
 	/**
-	 * Imports each page at the top of an uploaded export.
+	 * Imports what's picked in an uploaded export, the way the screen does:
+	 * each page in a job of its own, the collections together in one.
 	 *
-	 * @param array $upload The upload's last `unpack` answer.
+	 * @param array         $upload The upload's last `unpack` answer.
+	 * @param string[]|null $picked Ids picked; everything at the top when
+	 *                              null.
 	 * @return array The last job's final state.
 	 */
-	private function import( array $upload ): array {
+	private function import( array $upload, ?array $picked = null ): array {
+		$items = array_merge( $upload['summary']['pages'], $upload['summary']['collections'] );
+		$ids   = $picked ?? array_column( array_filter( $items, static fn( array $item ): bool => '' === $item['parent_id'] ), 'id' );
+
+		$starts      = array();
+		$collections = array();
+		foreach ( $ids as $id ) {
+			if ( str_starts_with( $id, 'export-ds-' ) ) {
+				$collections[] = $id;
+			} else {
+				$starts[] = array( 'page_id' => $id );
+			}
+		}
+		if ( array() !== $collections ) {
+			$starts[] = array( 'data_source_ids' => $collections );
+		}
+
 		$job = array();
-		foreach ( $upload['summary']['roots'] as $root ) {
+		foreach ( $starts as $params ) {
 			$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/import/start' );
 			$request->set_param( 'export_id', $upload['id'] );
-			$request->set_param( 'page_id', $root['id'] );
+			foreach ( $params as $name => $value ) {
+				$request->set_param( $name, $value );
+			}
 			$response = rest_do_request( $request );
 			$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
 			$job = $response->get_data();

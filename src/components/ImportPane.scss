@@ -209,12 +209,6 @@
 .cortext-import-export {
 	// The drop zone covers the upload screen.
 	position: relative;
-
-	&__roots {
-		margin: 0;
-		padding-inline-start: $grid-unit-30;
-		list-style: disc;
-	}
 }
 
 .cortext-import-connection {

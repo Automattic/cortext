@@ -32,7 +32,6 @@ import {
 	getConnection,
 	runImport,
 } from './notionImport';
-import { removeExport } from './notionExport';
 import { DOCUMENT_POST_TYPE, FULL_PAGE_COLLECTION_QUERY } from '../collections';
 import { ACTIVE_PAGES_QUERY } from './page-queries';
 import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
@@ -197,10 +196,10 @@ export default function ImportPane() {
 	// Collections picked together import as one job; each item in the tree
 	// opens its own collection.
 	const importCollections = useCallback(
-		( ids, title ) =>
+		( ids, title, from = {} ) =>
 			runJob(
 				ids,
-				{ data_source_ids: ids },
+				{ ...from, data_source_ids: ids },
 				{
 					title,
 					kind: 'collection',
@@ -219,36 +218,20 @@ export default function ImportPane() {
 		[ runJob ]
 	);
 
-	// Everything at the top of an uploaded export imports, one page or
-	// collection at a time, and the export is deleted once the last one is
-	// done.
-	const importExport = useCallback(
-		( { id, summary } ) => {
-			for ( const root of summary.roots ) {
-				if ( root.kind === 'database' ) {
-					runJob(
-						[ root.id ],
-						{
-							export_id: id,
-							data_source_ids: [ root.data_source_id ],
-						},
-						{ title: root.title, kind: 'collection' },
-						( final ) => ( {
-							document_id: final.document_id,
-							document_slug: final.document_slug,
-						} )
-					);
-				} else {
-					importPage( {
-						id: root.id,
-						title: root.title,
-						source: { export_id: id, page_id: root.id },
-					} );
-				}
-			}
-			queue.current = queue.current.then( () => removeExport( id ) );
-		},
-		[ importPage, runJob ]
+	// What's picked in an uploaded export imports the same way, with the
+	// export's id.
+	const importExportPage = useCallback(
+		( exportId, item ) =>
+			importPage( {
+				...item,
+				source: { ...item.source, export_id: exportId },
+			} ),
+		[ importPage ]
+	);
+	const importExportCollections = useCallback(
+		( exportId, ids, title ) =>
+			importCollections( ids, title, { export_id: exportId } ),
+		[ importCollections ]
 	);
 
 	// Notes name the collections a relation or rollup points to.
@@ -359,7 +342,11 @@ export default function ImportPane() {
 				/>
 			) }
 			{ view === 'notion-export' && (
-				<NotionExportUpload onImport={ importExport } />
+				<NotionExportUpload
+					importJobs={ importJobs }
+					onImportPages={ importExportPage }
+					onImportCollections={ importExportCollections }
+				/>
 			) }
 			{ view === 'notion' && ! showForm && (
 				<ImportBody

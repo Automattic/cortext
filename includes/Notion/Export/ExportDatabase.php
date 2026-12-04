@@ -209,6 +209,27 @@ final class ExportDatabase {
 	}
 
 	/**
+	 * The databases this database's rows link to, read from its CSV file
+	 * alone.
+	 *
+	 * @return string[]
+	 */
+	public function linked_databases(): array {
+		$targets = array();
+		foreach ( array_slice( $this->lines(), 1 ) as $line ) {
+			foreach ( $line as $cell ) {
+				foreach ( str_contains( $cell, '(' ) ? CsvValues::links( $cell ) : array() as $link ) {
+					$target = $this->files->database_of( $this->item['csv'], $link['path'], $link['id'] );
+					if ( '' !== $target && $target !== $this->id ) {
+						$targets[ $target ] = true;
+					}
+				}
+			}
+		}
+		return array_keys( $targets );
+	}
+
+	/**
 	 * The databases this database's relations point to, by property name.
 	 *
 	 * @return array<string,string>
