@@ -105,6 +105,37 @@ final class Test_Callout_Block extends BaseTestCase {
 		$this->assertStringNotContainsString( 'wp-block-cortext-callout__icon', $html );
 	}
 
+	public function test_svg_icons_render_inline_and_bad_ones_are_dropped(): void {
+		$html = do_blocks(
+			$this->callout(
+				array(
+					'icon' => array(
+						'type'    => 'svg',
+						'viewBox' => '0 0 20 20',
+						'paths'   => array( array( 'd' => 'M1 1h2v2z' ) ),
+						'color'   => 'blue',
+					),
+				)
+			)
+		);
+		$bad  = do_blocks(
+			$this->callout(
+				array(
+					'icon' => array(
+						'type'    => 'svg',
+						'viewBox' => '0 0 20 20',
+						'paths'   => array( array( 'd' => '"/><script>alert(1)</script>' ) ),
+					),
+				)
+			)
+		);
+
+		$this->assertStringContainsString( '<span class="cortext-document-icon cortext-document-icon--svg" style="color:#3b82f6" aria-hidden="true">', $html );
+		$this->assertStringContainsString( '<path d="M1 1h2v2z"/>', $html );
+		$this->assertStringNotContainsString( 'wp-block-cortext-callout__icon', $bad );
+		$this->assertStringNotContainsString( '<script', $bad );
+	}
+
 	public function test_image_icons_render_from_the_media_library(): void {
 		$attachment_id = wp_insert_attachment(
 			array(

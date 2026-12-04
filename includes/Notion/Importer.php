@@ -1372,9 +1372,10 @@ final class Importer {
 
 	/**
 	 * Gives a document the icon and cover of the Notion page or database it
-	 * came from. Emoji icons are stored as they are; image icons and covers
-	 * are copied into the media library, since the cover shows the featured
-	 * image and Notion's own file links expire.
+	 * came from. Emoji icons are stored as they are, and Notion's own icons
+	 * as their SVG drawing; image icons and covers are copied into the media
+	 * library, since the cover shows the featured image and Notion's own
+	 * file links expire.
 	 *
 	 * @param int        $document_id Document ID.
 	 * @param array|null $icon        Notion `icon` object.
@@ -1392,7 +1393,10 @@ final class Importer {
 
 		if ( null !== $icon ) {
 			$value = self::emoji_icon( $icon );
-			if ( '' === $value ) {
+			if ( NativeIcons::is_native( $icon ) ) {
+				$svg   = NativeIcons::fetch( $icon );
+				$value = null === $svg ? '' : (string) wp_json_encode( $svg );
+			} elseif ( '' === $value ) {
 				$image = $library->copy( $icon, $document_id );
 				if ( is_int( $image ) ) {
 					$value = (string) wp_json_encode(
@@ -1845,8 +1849,8 @@ final class Importer {
 
 	/**
 	 * Brings an imported row's or page's icon and cover in line with its
-	 * Notion page, except for an image icon or a cover Notion has, which
-	 * `apply_identity` copies: sets the emoji icon the page has now, and
+	 * Notion page, except for an image or Notion icon or a cover Notion has,
+	 * which `apply_identity` brings in: sets the emoji icon the page has now, and
 	 * takes away the icon or cover the page no longer has, with their
 	 * header blocks.
 	 *

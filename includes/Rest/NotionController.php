@@ -69,6 +69,7 @@ use Cortext\Notion\Client;
 use Cortext\Notion\Connection;
 use Cortext\Notion\Importer;
 use Cortext\Notion\MediaLibrary;
+use Cortext\Notion\NativeIcons;
 use Cortext\PostType\DocumentFreeze;
 use WP_Error;
 use WP_REST_Request;
@@ -2079,7 +2080,8 @@ final class NotionController {
 	/**
 	 * Copies the files Notion hosts in a page's fetched blocks into the
 	 * media library, one at a time until the time budget runs out, and
-	 * marks each block with its copy (`cortext_attachment`). A file that
+	 * marks each block with its copy (`cortext_attachment`), or a callout's
+	 * Notion icon with its drawing (`cortext_svg`). A file that
 	 * can't be copied is counted as `media` and its block keeps Notion's
 	 * address.
 	 *
@@ -2120,24 +2122,28 @@ final class NotionController {
 			$file        = (array) $file;
 			$interrupted = $id === $page['trying'];
 
+			$native = NativeIcons::is_native( $file );
+
 			if ( $interrupted ) {
-				$copied = $library->find( $file );
+				// Notion's own icons aren't kept anywhere until they're
+				// marked on the block, so one cut short wasn't brought in.
+				$copied = $native ? null : $library->find( $file );
 			} else {
 				if ( $worked && microtime( true ) >= $deadline ) {
 					return false;
 				}
 				$page['trying'] = $id;
 				$this->save_content_state( $job_id, $state );
-				$copied = $library->copy( $file, (int) $page['row_id'] );
+				$copied = $native ? NativeIcons::fetch( $file ) : $library->copy( $file, (int) $page['row_id'] );
 				$worked = true;
 			}
 
-			if ( is_int( $copied ) && $copied > 0 ) {
+			if ( ( is_int( $copied ) && $copied > 0 ) || is_array( $copied ) ) {
 				$target = &$page['blocks'][ $id ];
 				foreach ( $path as $key ) {
 					$target = &$target[ $key ];
 				}
-				$target['cortext_attachment'] = $copied;
+				$target[ is_array( $copied ) ? 'cortext_svg' : 'cortext_attachment' ] = $copied;
 				unset( $target );
 			} elseif ( 'callout' !== $path[0] ) {
 				// A callout icon that wasn't copied is counted as an icon
@@ -2153,10 +2159,11 @@ final class NotionController {
 	}
 
 	/**
-	 * Where a block keeps a file to copy into the media library: a file
-	 * Notion hosts in a media block, or an image icon on a callout, which
-	 * is copied wherever it lives since a callout can only show an icon
-	 * from the media library. Empty when there's nothing to copy.
+	 * Where a block keeps a file to bring in: a file Notion hosts in a
+	 * media block, or an image icon on a callout, which is copied wherever
+	 * it lives since a callout can only show an icon from the media
+	 * library, or one of Notion's own icons on a callout, kept as its SVG
+	 * drawing. Empty when there's nothing to bring in.
 	 *
 	 * @param array $block Notion block object.
 	 * @return string[] Keys leading to the file object within the block.
@@ -2167,7 +2174,7 @@ final class NotionController {
 			return array( $type );
 		}
 		$icon = $block['callout']['icon'] ?? null;
-		if ( 'callout' === $type && is_array( $icon ) && '' !== MediaLibrary::file_url( $icon ) ) {
+		if ( 'callout' === $type && is_array( $icon ) && ( '' !== MediaLibrary::file_url( $icon ) || NativeIcons::is_native( $icon ) ) ) {
 			return array( 'callout', 'icon' );
 		}
 		return array();

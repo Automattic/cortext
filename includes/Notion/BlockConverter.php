@@ -378,10 +378,10 @@ final class BlockConverter {
 	}
 
 	/**
-	 * The callout's icon and color. An emoji comes across as it is, and an
+	 * The callout's icon and color. An emoji comes across as it is, an
 	 * image or custom emoji as the media library copy the import made of
-	 * it. Any other icon, such as one from Notion's own set, is left out and
-	 * counted. The color maps to the callout palette: `red` to the `red`
+	 * it, and one of Notion's own icons as the drawing the import fetched.
+	 * An icon the import couldn't bring in is left out and counted. The color maps to the callout palette: `red` to the `red`
 	 * text color, `red_background` to the `red-tint` background.
 	 *
 	 * @param array $data The callout's Notion payload.
@@ -399,6 +399,8 @@ final class BlockConverter {
 				'type' => 'image',
 				'id'   => (int) $icon['cortext_attachment'],
 			);
+		} elseif ( is_array( $icon['cortext_svg'] ?? null ) ) {
+			$attrs['icon'] = $icon['cortext_svg'];
 		} elseif ( array() !== $icon ) {
 			$this->count_skipped( Report::FILE_NOT_COPIED, 'icon' );
 		}

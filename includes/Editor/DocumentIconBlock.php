@@ -14,26 +14,11 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Frontend\Assets;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\SvgIcon;
 
 final class DocumentIconBlock {
 
 	public const BLOCK_NAME = 'cortext/document-icon';
-
-	/**
-	 * Named icon colors to CSS, mirroring `src/components/iconColors.js`. The
-	 * `wp` glyph hydrates with `currentColor`, so the span's color flows in.
-	 */
-	private const ICON_COLOR_CSS = array(
-		'gray'   => '#9ca3af',
-		'brown'  => '#92400e',
-		'orange' => '#f97316',
-		'yellow' => '#eab308',
-		'green'  => '#22c55e',
-		'blue'   => '#3b82f6',
-		'purple' => '#a855f7',
-		'pink'   => '#ec4899',
-		'red'    => '#ef4444',
-	);
 
 	public function register(): void {
 		add_action( 'init', array( $this, 'register_block' ) );
@@ -130,14 +115,26 @@ final class DocumentIconBlock {
 				}
 				Assets::enqueue_frontend_runtime();
 				$color = isset( $decoded['color'] ) ? (string) $decoded['color'] : '';
-				$style = isset( self::ICON_COLOR_CSS[ $color ] )
-					? sprintf( ' style="color:%s"', esc_attr( self::ICON_COLOR_CSS[ $color ] ) )
+				// The glyph hydrates with `currentColor`, so the span's color
+				// flows in.
+				$style = isset( DocumentIdentity::ICON_COLORS[ $color ] )
+					? sprintf( ' style="color:%s"', esc_attr( DocumentIdentity::ICON_COLORS[ $color ] ) )
 					: '';
 				return sprintf(
 					'<span class="cortext-document-icon cortext-document-icon--wp" data-icon="%s"%s aria-hidden="true"></span>',
 					esc_attr( $name ),
 					$style
 				);
+
+			case 'svg':
+				$svg = SvgIcon::clean( $decoded );
+				if ( null === $svg ) {
+					return '';
+				}
+				$style = isset( $svg['color'] )
+					? sprintf( ' style="color:%s"', esc_attr( DocumentIdentity::ICON_COLORS[ $svg['color'] ] ) )
+					: '';
+				return '<span class="cortext-document-icon cortext-document-icon--svg"' . $style . ' aria-hidden="true">' . SvgIcon::markup( $svg ) . '</span>';
 		}
 
 		return '';

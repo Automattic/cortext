@@ -13,6 +13,7 @@ import './DocumentIcon.scss';
 import useDelayedFlag from '../hooks/useDelayedFlag';
 import { CORTEXT_GLYPHS } from './cortextIcons';
 import { ICON_COLOR_BY_NAME } from './iconColors';
+import { parseSvgIcon } from './svgIcon';
 
 // DocumentIconWp imports the full @wordpress/icons namespace so it can resolve
 // a glyph by saved name. Keep that out of the main bundle: most document icons
@@ -26,10 +27,11 @@ const DEFAULT_DOCUMENT_ICON_SIZE = 16;
 const EMOJI_VISUAL_SCALE = 0.875;
 const GLYPH_VISUAL_SCALE = 1.4;
 
-// cortext_document_icon stores one of three shapes:
+// cortext_document_icon stores one of four shapes:
 //   { type: 'emoji', value: '📘' }
 //   { type: 'image', id: 123 }
 //   { type: 'wp', name: 'home', color?: 'red' }
+//   { type: 'svg', viewBox: '0 0 20 20', paths: [ { d } ], color?: 'red' } (see svgIcon.js)
 // Empty or invalid meta falls back to the page glyph.
 
 export function parseDocumentIcon( raw ) {
@@ -64,6 +66,9 @@ export function parseDocumentIcon( raw ) {
 					? decoded.color
 					: null;
 			return { type: 'wp', name: decoded.name, color };
+		}
+		if ( decoded?.type === 'svg' ) {
+			return parseSvgIcon( decoded );
 		}
 	} catch {
 		// Bad meta should not break the row; render the fallback instead.
@@ -193,6 +198,40 @@ export default function DocumentIcon( {
 				aria-label={ alt }
 			>
 				{ parsed.value }
+			</span>
+		);
+	}
+
+	if ( parsed.type === 'svg' ) {
+		return (
+			<span
+				className={ classes
+					.concat( 'cortext-document-icon--svg' )
+					.join( ' ' ) }
+				style={
+					parsed.color
+						? {
+								...boxStyle,
+								color: ICON_COLOR_BY_NAME[ parsed.color ],
+						  }
+						: boxStyle
+				}
+				aria-hidden={ alt ? undefined : 'true' }
+				role={ alt ? 'img' : undefined }
+				aria-label={ alt }
+			>
+				<svg
+					xmlns="http://www.w3.org/2000/svg"
+					viewBox={ parsed.viewBox }
+					width={ size }
+					height={ size }
+					fill="currentColor"
+					focusable="false"
+				>
+					{ parsed.paths.map( ( { d }, index ) => (
+						<path key={ index } d={ d } />
+					) ) }
+				</svg>
 			</span>
 		);
 	}

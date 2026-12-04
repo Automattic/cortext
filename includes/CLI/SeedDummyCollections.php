@@ -42,13 +42,25 @@ final class SeedDummyCollections {
 	 * trait, an archive, a lock), so someone who undoes it keeps it undone.
 	 */
 	private const SEEDED_ONCE_META          = '_cortext_seeded_once';
-	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-02-artist-photos';
+	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-03-svg-icons';
 	private const ENTRY_CONTENT_VERSION     = 'public-beta-row-seed-2026-06-02-humanized';
 	private const SEED_LOOKUP_POST_STATUSES = array(
 		'draft',
 		'private',
 		'publish',
 		Documents::STATUS_ARCHIVED,
+	);
+
+	/**
+	 * A flag drawn as an `svg` icon, the shape imported Notion icons take.
+	 */
+	private const FLAG_ICON = array(
+		'type'    => 'svg',
+		'viewBox' => '0 0 20 20',
+		'paths'   => array(
+			array( 'd' => 'M4 2h1.5v16H4zM6.5 3H16l-2.25 3.5L16 10H6.5z' ),
+		),
+		'color'   => 'blue',
 	);
 
 	/**
@@ -4470,10 +4482,15 @@ final class SeedDummyCollections {
 						'children' => array(
 							array(
 								'title'   => 'Public beta plan',
-								'icon'    => '🧩',
+								'icon'    => self::FLAG_ICON,
 								'content' => $this->page_content(
 									array(
 										$this->paragraph( 'Use this page like a lightweight project brief. The task view stays next to the notes, so the plan, tasks, and owners are in one place.' ),
+										$this->callout_block(
+											$this->paragraph( 'Beta opens once every task below is done.' ),
+											self::FLAG_ICON,
+											'blue-tint'
+										),
 										$this->mention_paragraph(
 											'This brief is for %s, which %s owns. Open either one and this page shows up in its backlinks.',
 											array(
@@ -4897,6 +4914,10 @@ final class SeedDummyCollections {
 		}
 
 		$type = $icon['type'] ?? '';
+
+		if ( 'svg' === $type ) {
+			return DocumentIdentity::sanitize( (string) wp_json_encode( $icon ) );
+		}
 
 		if ( 'wp' === $type && ! empty( $icon['name'] ) ) {
 			$payload = array(

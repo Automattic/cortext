@@ -194,6 +194,13 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	private ?string $emoji = null;
 
 	/**
+	 * One of Notion's own icons every row has, when set.
+	 *
+	 * @var array|null
+	 */
+	private ?array $native_icon = null;
+
+	/**
 	 * Children served for a page instead of the default ones.
 	 *
 	 * @var array<string,array[]>
@@ -257,6 +264,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->created     = array();
 		$this->bodies      = array();
 		$this->emoji       = null;
+		$this->native_icon = null;
 		$this->views       = array();
 
 		$this->views_status = 200;
@@ -731,19 +739,15 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 					),
 				)
 			),
-			self::callout(
-				'native',
-				array(
-					'type' => 'icon',
-					'icon' => array(
-						'name'  => 'pizza',
-						'color' => 'blue',
-					),
-				)
-			),
+			self::callout( 'native', self::native_icon( 'pizza' ) ),
+			self::callout( 'same native in gray', self::native_icon( 'pizza', 'gray' ) ),
+			self::callout( 'same native in light gray', self::native_icon( 'pizza', 'lightgray' ) ),
+			self::callout( 'same native in a color Cortext lacks', self::native_icon( 'pizza', 'teal' ) ),
+			self::callout( 'missing native', self::native_icon( 'nope' ) ),
 			self::callout( 'expired', self::hosted_file( 'gone.png' ) ),
 		);
 		$this->expired_files      = array( 'gone.png' );
+		$this->missing_icons      = array( 'nope_gray' );
 
 		$done    = $this->import_with_media();
 		$content = $this->row_content( self::row_page_id( 1, 1 ) );
@@ -754,7 +758,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			)
 		);
 
-		$this->assertSame( array( Report::FILE_NOT_COPIED => array( 'icon' => 2 ) ), self::losses( $done ), 'The Notion icon and the expired one are counted as icons, not as files.' );
+		$this->assertSame( array( Report::FILE_NOT_COPIED => array( 'icon' => 2 ) ), self::losses( $done ), 'The Notion icon that failed and the expired one are counted as icons, not as files.' );
 		$this->assertSame(
 			array(
 				array(
@@ -765,12 +769,61 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 					'type' => 'image',
 					'id'   => $this->attachment_named( 'party' ),
 				),
+				self::stored_native_icon( 'blue' ),
+				self::stored_native_icon( null ),
+				self::stored_native_icon( 'gray' ),
+				self::stored_native_icon( null ),
 				null,
 				null,
 			),
 			array_map( static fn( array $block ) => $block['attrs']['icon'], $blocks )
 		);
+		$this->assertSame(
+			array( 'https://www.notion.so/icons/pizza_gray.svg', 'https://www.notion.so/icons/nope_gray.svg' ),
+			$this->icon_downloads,
+			'Each Notion icon is downloaded once, whatever its color. Notion\'s gray is the text color, so it\'s stored without one, its light gray is the palette\'s gray, and a color Cortext lacks leaves the text color.'
+		);
 		$this->assertSame( 'blue-tint', $blocks[0]['attrs']['backgroundColor'] );
+	}
+
+	public function test_notion_icons_on_rows_come_across_as_their_drawing(): void {
+		$this->native_icon = self::native_icon( 'pizza', 'red' );
+		$this->query_pages = 1;
+
+		$done = $this->import_all();
+
+		$this->assertArrayNotHasKey( Report::FILE_NOT_COPIED, self::losses( $done ) );
+		foreach ( array( self::row_page_id( 1, 1 ), self::row_page_id( 1, 2 ) ) as $page ) {
+			$this->assertSame(
+				self::stored_native_icon( 'red' ),
+				json_decode( (string) get_post_meta( $this->row_id( $page ), DocumentIdentity::META_KEY, true ), true )
+			);
+			$this->assertTrue( has_block( 'cortext/document-icon', $this->row_content( $page ) ) );
+		}
+		$this->assertSame( array( 'https://www.notion.so/icons/pizza_gray.svg' ), $this->icon_downloads, 'Rows sharing an icon download it once.' );
+
+		// Not edited in Notion since: a new icon there doesn't come across.
+		$this->native_icon = self::native_icon( 'rocket', 'red' );
+		$this->import_all();
+		$this->assertSame( array( 'https://www.notion.so/icons/pizza_gray.svg' ), $this->icon_downloads );
+
+		// Edited since: it does.
+		$this->edited[ self::row_page_id( 1, 1 ) ] = '2026-12-01T11:00:00.000Z';
+		$this->import_all();
+		$this->assertSame( array( 'https://www.notion.so/icons/pizza_gray.svg', 'https://www.notion.so/icons/rocket_gray.svg' ), $this->icon_downloads );
+	}
+
+	public function test_a_notion_icon_that_wont_download_is_counted(): void {
+		$this->native_icon   = self::native_icon( 'pizza', 'red' );
+		$this->missing_icons = array( 'pizza_gray' );
+		$this->query_pages   = 1;
+
+		$done = $this->import_all();
+
+		$this->assertSame( array( 'icon' => 2 ), self::losses( $done )[ Report::FILE_NOT_COPIED ] );
+		$row_id = $this->row_id( self::row_page_id( 1, 1 ) );
+		$this->assertFalse( metadata_exists( 'post', $row_id, DocumentIdentity::META_KEY ) );
+		$this->assertFalse( has_block( 'cortext/document-icon', $this->row_content( self::row_page_id( 1, 1 ) ) ) );
 	}
 
 	public function test_the_collections_icon_and_cover_are_copied_on_the_first_tick(): void {
@@ -3469,6 +3522,9 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				$page['icon']  = self::hosted_file( 'icon.png', 'fresh' );
 				$page['cover'] = self::hosted_file( 'cover.png', 'fresh' );
 			}
+			if ( null !== $this->native_icon ) {
+				$page['icon'] = $this->native_icon;
+			}
 			return $this->json_response( $page );
 		}
 
@@ -3866,6 +3922,9 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	 * @param int $index Row on the page, from 1.
 	 */
 	private function row_icon( int $index ): ?array {
+		if ( null !== $this->native_icon ) {
+			return $this->native_icon;
+		}
 		if ( null !== $this->emoji ) {
 			return array(
 				'type'  => 'emoji',

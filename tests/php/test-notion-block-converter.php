@@ -370,6 +370,31 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 		$this->assertSame( array( Report::FILE_NOT_COPIED => array( 'icon' => 1 ) ), $converter->skipped() );
 	}
 
+	public function test_a_callout_with_a_fetched_notion_icon_shows_its_drawing(): void {
+		$converter = new BlockConverter();
+		$callout   = $this->block( 'callout', array( $this->text( 'Native' ) ) );
+		$svg       = array(
+			'type'    => 'svg',
+			'viewBox' => '0 0 20 20',
+			'paths'   => array( array( 'd' => 'M1 1h2v2z' ) ),
+			'color'   => 'blue',
+		);
+
+		$callout['callout']['icon'] = array(
+			'type'        => 'icon',
+			'icon'        => array(
+				'name'  => 'pizza',
+				'color' => 'blue',
+			),
+			'cortext_svg' => $svg,
+		);
+
+		$blocks = parse_blocks( $converter->to_markup( array( $callout ) ) );
+
+		$this->assertSame( $svg, $blocks[0]['attrs']['icon'] );
+		$this->assertSame( array(), $converter->skipped() );
+	}
+
 	public function test_columns_keep_their_widths(): void {
 		$markup = $this->convert(
 			array(

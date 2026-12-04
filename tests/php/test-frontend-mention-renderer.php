@@ -85,6 +85,34 @@ final class Test_Frontend_Mention_Renderer extends BaseTestCase {
 		$this->assertStringContainsString( 'style="--cortext-mention-icon-color: #eab308;"', $rendered );
 	}
 
+	public function test_renders_an_svg_icon_as_a_colored_mask(): void {
+		$target = $this->create_document( 'Drawn icon' );
+		update_post_meta(
+			$target,
+			DocumentIdentity::META_KEY,
+			wp_json_encode(
+				array(
+					'type'    => 'svg',
+					'viewBox' => '0 0 20 20',
+					'paths'   => array( array( 'd' => 'M1 1h2v2z' ) ),
+					'color'   => 'blue',
+				)
+			)
+		);
+		$html = sprintf(
+			'<p><a class="cortext-mention" data-crtxt-mention="%d" href="old">Old title</a></p>',
+			$target
+		);
+
+		$rendered = $this->renderer->refresh_mentions( $html );
+
+		$this->assertStringNotContainsString( 'data-crtxt-icon-image', $rendered, 'It is a mask like a library glyph, so it takes a color.' );
+		$this->assertStringContainsString(
+			"style=\"--cortext-mention-icon-mask: url('data:image/svg+xml," . rawurlencode( '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" focusable="false"><path d="M1 1h2v2z"/></svg>' ) . "'); --cortext-mention-icon-color: #3b82f6;\"",
+			$rendered
+		);
+	}
+
 	public function test_only_documents_outside_the_tree_get_the_row_icon(): void {
 		$page_id = $this->create_document( 'Page' );
 		$row_id  = $this->create_document( 'Row' );

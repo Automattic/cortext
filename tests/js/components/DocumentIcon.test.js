@@ -81,12 +81,121 @@ describe( 'parseDocumentIcon', () => {
 			parseDocumentIcon( iconMeta( { type: 'wp', name: '' } ) )
 		).toBeNull();
 	} );
+
+	it( 'keeps only the checked parts of an svg icon', () => {
+		expect(
+			parseDocumentIcon(
+				iconMeta( {
+					type: 'svg',
+					viewBox: '0,0 20 20',
+					markup: '<script>alert(1)</script>',
+					paths: [
+						{ d: 'M1 1h2v2z', fill: '#fff', onload: 'alert(2)' },
+						{ d: 'javascript:alert(3)' },
+					],
+					color: 'red',
+				} )
+			)
+		).toEqual( {
+			type: 'svg',
+			viewBox: '0 0 20 20',
+			paths: [ { d: 'M1 1h2v2z' } ],
+			color: 'red',
+		} );
+		expect(
+			parseDocumentIcon(
+				iconMeta( {
+					type: 'svg',
+					viewBox: '0 0 20 20',
+					paths: [ { d: 'M1 1z' } ],
+					color: 'url(javascript:alert(4))',
+				} )
+			).color
+		).toBeNull();
+		expect(
+			parseDocumentIcon(
+				iconMeta( {
+					type: 'svg',
+					viewBox: '0 0 20 20',
+					paths: [ { d: 'M1 1z' } ],
+					color: 'constructor',
+				} )
+			).color
+		).toBeNull();
+		expect(
+			parseDocumentIcon(
+				iconMeta( {
+					type: 'svg',
+					viewBox: '0 0 20 20',
+					paths: [ { d: 'M1 1z' } ],
+					color: [ 'blue' ],
+				} )
+			).color
+		).toBeNull();
+		expect(
+			parseDocumentIcon(
+				iconMeta( {
+					type: 'svg',
+					viewBox: '0 0 20 20',
+					paths: [ { d: '"/><script>' } ],
+				} )
+			)
+		).toBeNull();
+		expect(
+			parseDocumentIcon(
+				iconMeta( {
+					type: 'svg',
+					viewBox: '0 0 0 20',
+					paths: [ { d: 'M1 1z' } ],
+				} )
+			)
+		).toBeNull();
+	} );
 } );
 
 describe( 'DocumentIcon', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
 		useEntityRecord.mockReturnValue( { record: null } );
+	} );
+
+	it( 'draws an svg icon from its paths in the same slot, in its color', () => {
+		const { container } = render(
+			<DocumentIcon
+				icon={ iconMeta( {
+					type: 'svg',
+					viewBox: '0 0 20 20',
+					paths: [ { d: 'M1 1h2v2z' } ],
+					color: 'blue',
+				} ) }
+			/>
+		);
+		const icon = renderedIcon( container );
+
+		expect( icon ).toHaveClass( 'cortext-document-icon--svg' );
+		expectStableSlot( icon );
+		expect( icon ).toHaveStyle( { color: '#3b82f6' } );
+		const svg = icon.querySelector( 'svg' );
+		expect( svg ).toHaveAttribute( 'viewBox', '0 0 20 20' );
+		expect( svg ).toHaveAttribute( 'width', '16' );
+		expect( svg ).toHaveAttribute( 'fill', 'currentColor' );
+		expect( svg.querySelector( 'path' ) ).not.toHaveAttribute( 'fill' );
+	} );
+
+	it( 'falls back to the page glyph for an svg icon that fails the checks', () => {
+		const { container } = render(
+			<DocumentIcon
+				icon={ iconMeta( {
+					type: 'svg',
+					viewBox: 'bad',
+					paths: [ { d: 'M1 1z' } ],
+				} ) }
+			/>
+		);
+
+		expect( renderedIcon( container ) ).toHaveClass(
+			'cortext-document-icon--fallback'
+		);
 	} );
 
 	it( 'uses the same outer slot for fallback, emoji, wp, and image icons', async () => {
