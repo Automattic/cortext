@@ -913,7 +913,7 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertSame( $prepared, $result );
 	}
 
-	public function test_membership_guard_rejects_missing_or_trashed_trait_on_create(): void {
+	public function test_membership_guard_rejects_missing_trashed_or_archived_trait_on_create(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$trashed_collection = $this->create_collection();
 		wp_update_post(
@@ -922,8 +922,15 @@ final class Test_Post_Type_Document extends BaseTestCase {
 				'post_status' => 'trash',
 			)
 		);
+		$archived_collection = $this->create_collection();
+		wp_update_post(
+			array(
+				'ID'          => $archived_collection,
+				'post_status' => Documents::STATUS_ARCHIVED,
+			)
+		);
 
-		foreach ( array( 99999, $trashed_collection ) as $collection_id ) {
+		foreach ( array( 99999, $trashed_collection, $archived_collection ) as $collection_id ) {
 			$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
 			$request->set_param( 'cortext_trait', $collection_id );
 
