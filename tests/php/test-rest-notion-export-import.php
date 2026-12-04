@@ -48,6 +48,9 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 	private const BETA        = 'a2000000-0000-4000-8000-000000000012';
 	private const WRITE_DOCS  = 'a2000000-0000-4000-8000-000000000021';
 	private const REVIEW      = 'a2000000-0000-4000-8000-000000000022';
+	private const BOARD       = 'a2000000-0000-4000-8000-000000000031';
+	private const TASKS_VIEW  = 'a2000000-0000-4000-8000-000000000032';
+	private const OTHER_VIEW  = 'a2000000-0000-4000-8000-000000000033';
 
 	/**
 	 * Chunk size the upload is asked to use, small so the fixtures come in
@@ -494,6 +497,25 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 		$this->assertStringContainsString( '<!-- wp:cortext/data-view {"collectionId":' . $this->collection( 'Tasks' ) . '} /-->', $content );
 	}
 
+	public function test_a_linked_database_shows_the_collection_its_rows_belong_to(): void {
+		$files = $this->workspace();
+
+		$files[ 'Board ' . self::hex( self::BOARD ) . '.html' ] = self::page(
+			self::BOARD,
+			'Board',
+			'',
+			self::linked_view( self::TASKS_VIEW, 'Tasks', self::WRITE_DOCS, 'Workspace/Tasks/Write%20docs%20' . self::hex( self::WRITE_DOCS ) . '.html' )
+			. self::linked_view( self::OTHER_VIEW, 'Elsewhere', self::ELSEWHERE, 'Elsewhere/Thing%20' . self::hex( self::ELSEWHERE ) . '.html' )
+		);
+
+		$job = $this->import( $this->upload( $this->archive( $files ) ), array( self::WORKSPACE, self::BOARD ) );
+
+		$tasks = $this->collection( 'Tasks' );
+		$this->assertStringContainsString( '<!-- wp:cortext/data-view {"collectionId":' . $tasks . '} /-->', $this->content( self::BOARD ) );
+		$this->assertCount( 1, array_filter( \WorDBless\Posts::init()->posts, static fn( $post ): bool => 'Tasks' === $post->post_title && Document::is_collection( (int) $post->ID ) ), 'The linked view brings in no collection of its own.' );
+		$this->assertSame( array( 'child_database' => 1 ), $job['skipped']->{ Report::UNSUPPORTED_BLOCK }['kinds'] ?? array(), 'A view of rows the export doesn\'t hold is counted, as before.' );
+	}
+
 	public function test_rows_keep_their_notion_ids_or_the_one_a_link_gives_them(): void {
 		$this->import( $this->upload( $this->archive( $this->workspace() ) ) );
 
@@ -835,6 +857,21 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 	private static function row_page( string $id, string $title, string $properties, string $body ): string {
 		return '<html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"/></head><body><article id="' . $id . '" class="page sans"><header><h1 class="page-title">' . $title . '</h1><table class="properties"><tbody>' . $properties . '</tbody></table></header>'
 			. '<div class="page-body">' . $body . '</div></article></body></html>';
+	}
+
+	/**
+	 * A database linked on a page, as Notion exports it: the rows it shows,
+	 * here one, linked by title, with no word of the database itself.
+	 *
+	 * @param string $id     Block id.
+	 * @param string $title  Database title.
+	 * @param string $row_id The row shown.
+	 * @param string $href   Where the row's page is.
+	 */
+	private static function linked_view( string $id, string $title, string $row_id, string $href ): string {
+		return '<div id="' . $id . '" class="collection-content" dir="ltr"><h4 class="collection-title">' . $title . '</h4><div class="collection-content-wrapper"><table class="collection-content"><thead><tr>'
+			. self::header_cell( 'font', 'Name' )
+			. '</tr></thead><tbody><tr id="' . $row_id . '"><td class="cell-title"><a href="' . $href . '" data-notion-page-id="' . $row_id . '">Row</a></td></tr></tbody></table></div></div>';
 	}
 
 	private static function header_cell( string $icon, string $name ): string {
