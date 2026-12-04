@@ -8,7 +8,7 @@ The repo already has a usable first shape:
 
 -   A full-screen admin shell.
 -   Nested pages edited with the WordPress block editor.
--   Typed collections with table, grid, and list views.
+-   Typed collections with table, grid, list, and board views.
 -   Inline editing of rows.
 -   Relation fields, rollups, and row details.
 -   Collection views that can be embedded inside pages.

@@ -11,6 +11,12 @@ import {
 	layoutForType,
 	mergeDataViewsChange,
 } from './dataViewAdapter';
+import {
+	BOARD_LAYOUT_TYPE,
+	DATA_VIEW_FIELD_LAYOUT_TYPES,
+	DATA_VIEW_LAYOUT_TYPES,
+	dataViewsLayoutType,
+} from './dataViewLayouts';
 import { filterSortAndPaginateWithGroups } from './groupedFilters';
 
 const DEFAULT_PUBLIC_VIEW = {
@@ -33,8 +39,13 @@ const DEFAULT_PUBLIC_VIEW = {
 	},
 };
 
-const PUBLIC_LAYOUT_TYPES = [ 'table', 'grid', 'list' ];
-const DISPLAY_FIELD_LAYOUT_TYPES = [ 'grid', 'list' ];
+// The public page renders DataViews layouts only, so a board shows as a grid.
+const PUBLIC_LAYOUT_TYPES = DATA_VIEW_LAYOUT_TYPES.filter(
+	( type ) => type !== BOARD_LAYOUT_TYPE
+);
+const DISPLAY_FIELD_LAYOUT_TYPES = DATA_VIEW_FIELD_LAYOUT_TYPES.filter(
+	( type ) => type !== BOARD_LAYOUT_TYPE
+);
 
 function isObject( value ) {
 	return Boolean(
@@ -44,10 +55,6 @@ function isObject( value ) {
 
 function cloneObject( value ) {
 	return isObject( value ) ? { ...value } : {};
-}
-
-function normalizeType( type ) {
-	return PUBLIC_LAYOUT_TYPES.includes( type ) ? type : 'table';
 }
 
 function normalizeFieldIds( fields ) {
@@ -143,7 +150,7 @@ function positiveInteger( value, fallback ) {
 
 export function normalizePublicView( view ) {
 	const source = isObject( view ) ? view : {};
-	const type = normalizeType( source.type ?? DEFAULT_PUBLIC_VIEW.type );
+	const type = dataViewsLayoutType( source.type ?? DEFAULT_PUBLIC_VIEW.type );
 	const layoutByType = normalizeLayoutByType( source.layoutByType );
 
 	const normalized = {

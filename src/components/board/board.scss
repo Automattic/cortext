@@ -1,0 +1,147 @@
+@use "@wordpress/base-styles/colors" as *;
+@use "@wordpress/base-styles/variables" as *;
+
+// Board cards share the grid card's surface, border and hover lift so both
+// layouts read as the same kind of card.
+.cortext-board {
+	display: flex;
+	align-items: flex-start;
+	gap: $grid-unit-15;
+	overflow-x: auto;
+	padding: 0 $grid-unit-20 $grid-unit-20;
+
+	&--compact {
+		gap: $grid-unit-10;
+	}
+
+	&--comfortable {
+		gap: $grid-unit-20;
+	}
+
+	&--empty {
+		color: $gray-700;
+	}
+
+	&__column {
+		display: flex;
+		flex: 0 0 var(--cortext-board-column-width, 230px);
+		flex-direction: column;
+		gap: $grid-unit-10;
+		box-sizing: border-box;
+		min-width: 0;
+		padding: $grid-unit-10;
+		border-radius: 6px;
+		background: $gray-100;
+	}
+
+	&__column-header {
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-10;
+		min-height: $grid-unit-30;
+		padding: 0 $grid-unit-05;
+	}
+
+	&__column-label {
+		color: $gray-700;
+		font-weight: 500;
+	}
+
+	&__column-count {
+		color: $gray-700;
+		font-variant-numeric: tabular-nums;
+	}
+
+	&__cards {
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-10;
+	}
+
+	&__card {
+		display: flex;
+		flex-direction: column;
+		box-sizing: border-box;
+		min-width: 0;
+		overflow: hidden;
+		border: $border-width solid $gray-200;
+		border-radius: 6px;
+		background: $white;
+		cursor: pointer;
+		transition:
+			border-color 120ms ease,
+			box-shadow 120ms ease;
+
+		&:hover,
+		&:focus-within {
+			border-color: $gray-400;
+			box-shadow:
+				0 2px 8px rgba(0, 0, 0, 0.08),
+				0 0 0 1px rgba(0, 0, 0, 0.03);
+		}
+
+		&:has(.cortext-title-cell--is-open),
+		&:has(.cortext-title-cell--is-opening) {
+			border-color: var(--cortext-accent);
+			box-shadow:
+				0 2px 8px rgba(0, 0, 0, 0.08),
+				0 0 0 1px var(--cortext-accent);
+		}
+	}
+
+	&__card-media {
+		aspect-ratio: 16 / 9;
+		overflow: hidden;
+		background: $gray-100;
+
+		img {
+			display: block;
+			width: 100%;
+			height: 100%;
+			object-fit: cover;
+		}
+	}
+
+	&__card-title {
+		display: block;
+		width: 100%;
+		padding: $grid-unit-15 $grid-unit-15 $grid-unit-05;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		font-weight: 500;
+		text-align: start;
+		cursor: pointer;
+
+		&:last-child {
+			padding-bottom: $grid-unit-15;
+		}
+
+		// Titles wrap on a card, where the table cuts them to one line.
+		.cortext-cell-readonly {
+			white-space: normal;
+		}
+
+		&:focus-visible {
+			outline: var(--wp-admin-border-width-focus) solid var(--cortext-accent);
+			outline-offset: -2px;
+		}
+	}
+
+	&__card-fields {
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-05;
+		padding: $grid-unit-05 $grid-unit-10 $grid-unit-15;
+	}
+
+	&__card-field {
+		min-width: 0;
+	}
+
+	&__empty {
+		align-self: center;
+		padding: $grid-unit-20;
+	}
+}

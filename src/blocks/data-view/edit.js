@@ -96,6 +96,7 @@ function createDefaultView() {
 		fieldsByType: {
 			grid: [],
 			list: [],
+			board: [],
 		},
 		rowDetailMode: 'side',
 	};

@@ -953,6 +953,60 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		);
 	}
 
+	public function test_view_with_builds_a_board_from_property_titles(): void {
+		$tasks_id = $this->seed_fixture_collection(
+			'tasks',
+			array(
+				'Status' => 'text',
+				'Due'    => 'date',
+			),
+			array()
+		);
+		$id       = fn( string $title ): string => 'field-' . $this->field_id_by_title( $tasks_id, $title );
+
+		$view = $this->invoke_seeder_method(
+			'view_with',
+			$tasks_id,
+			array(
+				'board' => array(
+					'groupBy'       => 'Status',
+					'statusColumns' => 'groups',
+					'cards'         => array( 'Due' ),
+				),
+			)
+		);
+
+		$this->assertSame(
+			array(
+				'type'         => 'board',
+				'layoutByType' => array(
+					'board' => array(
+						'groupField'    => $id( 'Status' ),
+						'statusColumns' => 'groups',
+					),
+				),
+				'fieldsByType' => array( 'board' => array( $id( 'Due' ) ) ),
+			),
+			$view
+		);
+	}
+
+	public function test_data_view_block_keeps_a_board_view(): void {
+		$markup = $this->invoke_seeder_method(
+			'data_view_block',
+			7,
+			array(
+				'type'         => 'board',
+				'layoutByType' => array( 'board' => array( 'groupField' => 'field-3' ) ),
+			)
+		);
+		$view   = parse_blocks( $markup )[0]['attrs']['view'];
+
+		$this->assertSame( 'board', $view['type'] );
+		$this->assertSame( array( 'groupField' => 'field-3' ), $view['layout'] );
+		$this->assertSame( 'cover', $view['mediaField'] );
+	}
+
 	private function field_id_by_title( int $collection_id, string $title ): int {
 		return (int) ( $this->invoke_seeder_method( 'attached_fields_by_title', $collection_id )[ $title ] ?? 0 );
 	}

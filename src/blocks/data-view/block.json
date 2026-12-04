@@ -5,7 +5,7 @@
 	"title": "Collection view",
 	"category": "collections",
 	"icon": "database",
-	"description": "Displays a collection as a table, grid, or list.",
+	"description": "Displays a collection as a table, grid, list, or board.",
 	"textdomain": "cortext",
 	"usesContext": [ "postId", "postType" ],
 	"supports": {
@@ -49,7 +49,8 @@
 				},
 				"fieldsByType": {
 					"grid": [],
-					"list": []
+					"list": [],
+					"board": []
 				},
 				"rowDetailMode": "side"
 			}

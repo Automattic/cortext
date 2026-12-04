@@ -132,6 +132,16 @@ That makes row reorder sensitive to DataViews DOM changes: density classes, bulk
 
 **Solution.** Stable row ids/refs, a row-handle render prop, keyboard-aware reorder callbacks, a table/list gap model, and row preview/drop indicator hooks. Cortext would keep the REST/manual-order policy and drop the selectors, MutationObserver, portals, and transform bookkeeping.
 
+<a id="td-dataviews-custom-layouts"></a>
+
+**DataViews has no way to add a layout.**
+
+**What.** DataViews renders only its own layouts: it returns nothing for a `view.type` it doesn't know, its layout menu lists only its own layouts, and it doesn't export the context a layout reads. Cortext's board is its own layout. A board view keeps `type: 'board'` with the board's settings in `layoutByType.board` and its card fields in `fieldsByType.board`. DataViews gets a grid view without pages or groups, so search, filters and view options still work, and Cortext renders the columns in place of `DataViews.Layout`. Because the stock layout menu can't offer Board, collection views use a Cortext layout menu for every layout. The board loads every row of the collection in client mode, since its columns can't page.
+
+**Where.** `src/components/dataViewLayouts.js`, the board branches of `withActiveLayout` and `mergeDataViewsChange` in `src/components/dataViewAdapter.js`, `src/components/board/`, the `layout` and `layoutSwitcher` props of `DataViewsChrome` in `src/components/CollectionDataViewChrome.js`, and the board rendering in `src/components/CollectionDataViews.js` and `src/components/PublicDataView.js`.
+
+**Solution.** A layout registry in DataViews (type, label, icon, component, view options) with the context exported, so a layout can read the view, fields and data like the built-in ones. Cortext would register the board, drop the grid stand-in and its own layout menu, and keep the column and move logic.
+
 <a id="td-dataviews-selection-page-local"></a>
 
 **DataViews selection is page-local.**
@@ -204,13 +214,13 @@ That makes row reorder sensitive to DataViews DOM changes: density classes, bulk
 
 <a id="td-dataviews-board-calendar-layouts"></a>
 
-**DataViews has no board, calendar or timeline layout.**
+**DataViews has no calendar or timeline layout.**
 
-**What.** DataViews v18 lays out records as a table, grid, list or activity feed. Cortext uses the first three. Notion views are often boards, calendars or timelines, so an import brings a board in as a table grouped by its property, and a calendar, timeline, chart, map or form as a plain table, with a note saying so. Cortext's own collections can't show those layouts either.
+**What.** DataViews v18 lays out records as a table, grid, list or activity feed. Cortext uses the first three and draws its own board ([td-dataviews-custom-layouts](#td-dataviews-custom-layouts)). Notion views are often boards, calendars or timelines, so an import brings a board in as a table grouped by its property, and a calendar, timeline, chart, map or form as a plain table, with a note saying so. Cortext's own collections can't show calendars or timelines either.
 
 **Where.** `ViewTranslator::LAYOUTS` in `includes/Notion/ViewTranslator.php` and the `view_layout` note in `src/components/notionSkippedSummary.js`.
 
-**Solution.** Board (grouped columns with drag between groups), calendar and timeline layouts in DataViews, driven by `view.groupBy` and by a date or date-range field. Cortext would add them to its layout switcher and map Notion's boards, calendars and timelines onto them instead of onto tables.
+**Solution.** Calendar and timeline layouts in DataViews, driven by a date or date-range field. Cortext would add them to its layout switcher and map Notion's calendars and timelines onto them instead of onto tables. Notion boards can map onto Cortext's board.
 
 ### WordPress components
 
@@ -414,7 +424,7 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 **Collection views read rows outside `core-data`.**
 
-**What.** Collection views (table, grid, and list layouts) read their rows from `/cortext/v1/rows`, not from `core-data`. That endpoint is the cheaper read: 25 rows take about 7 ms, while the same 25 `/wp/v2` records take about 35 to 43 ms, even with REST `meta` limited to each document's own fields. Most of that difference is `content.rendered`, which a collection view never shows, and the per-row enrichment in `RowsController::filter_rest_prepare_row`, which the rows endpoint does once per page. Moving the view onto `core-data` would not make its rows collaborative either: records primed from a `getEntityRecords` list do not join real-time sync, and a row opened after being primed that way does not join it at all.
+**What.** Collection views (table, grid, list, and board layouts) read their rows from `/cortext/v1/rows`, not from `core-data`. That endpoint is the cheaper read: 25 rows take about 7 ms, while the same 25 `/wp/v2` records take about 35 to 43 ms, even with REST `meta` limited to each document's own fields. Most of that difference is `content.rendered`, which a collection view never shows, and the per-row enrichment in `RowsController::filter_rest_prepare_row`, which the rows endpoint does once per page. Moving the view onto `core-data` would not make its rows collaborative either: records primed from a `getEntityRecords` list do not join real-time sync, and a row opened after being primed that way does not join it at all.
 
 The document someone has open reads through `core-data`, loaded on its own with `getEntityRecord`, which is the load that joins sync. Field saves and row creation go through `saveEntityRecord`; duplicate, trash, and restore put the server's canonical record into `core-data` too.
 
