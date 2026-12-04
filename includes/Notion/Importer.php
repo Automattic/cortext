@@ -105,8 +105,11 @@ final class Importer {
 	public const META_ROW_SYNC_RUN = '_cortext_sync_run';
 
 	/**
-	 * Collection whose import brought the row in. A row can carry other
-	 * collections' traits too, and only this one's import takes it out.
+	 * Import that brought the document in: the collection for a row, and
+	 * the page the import started from for a page or collection in its
+	 * tree (the innermost one, when a page in the tree was imported on its
+	 * own too). Only that import, or the import of a page around it, takes
+	 * the document out when its source no longer has it.
 	 */
 	public const META_SYNC_OWNER = '_cortext_sync_owner';
 
@@ -1355,13 +1358,33 @@ final class Importer {
 	}
 
 	/**
-	 * Marks a document as seen by import run `$run_id`.
+	 * Marks a document in a page tree as seen by import run `$run_id`, and
+	 * as brought in by the import of `$root_id`, unless it belongs to a page
+	 * imported on its own that this run went through too.
 	 *
 	 * @param int    $document_id Document ID.
 	 * @param string $run_id      Id of the run.
+	 * @param int    $root_id     Page the import started from.
 	 */
-	public function stamp( int $document_id, string $run_id ): void {
+	public function stamp( int $document_id, string $run_id, int $root_id ): void {
+		if ( ! $this->belongs_to_run( $document_id, $root_id, $run_id ) ) {
+			update_post_meta( $document_id, self::META_SYNC_OWNER, (string) $root_id );
+		}
 		update_post_meta( $document_id, self::META_ROW_SYNC_RUN, $run_id );
+	}
+
+	/**
+	 * Whether run `$run_id` of the import of `$root_id` answers for a
+	 * document in its tree: the import brought it in, or the page that did
+	 * was itself seen by the run, so the run went through all of that page.
+	 *
+	 * @param int    $document_id Document ID.
+	 * @param int    $root_id     Page the import started from.
+	 * @param string $run_id      Id of the run.
+	 */
+	private function belongs_to_run( int $document_id, int $root_id, string $run_id ): bool {
+		$owner = (int) get_post_meta( $document_id, self::META_SYNC_OWNER, true );
+		return $owner > 0 && ( $owner === $root_id || get_post_meta( $owner, self::META_ROW_SYNC_RUN, true ) === $run_id );
 	}
 
 	/**
@@ -2293,9 +2316,11 @@ final class Importer {
 	}
 
 	/**
-	 * Pages and collections under an imported page that came from Notion and
-	 * weren't seen by run `$run_id` go to Trash, with what's nested under
-	 * them. It follows the run's walk of the tree: what the run left alone
+	 * Pages and collections the run answers for (see `belongs_to_run`) that
+	 * it didn't see go to Trash, with what's nested under them. Documents
+	 * another import brought in, or that were made in Cortext, stay where
+	 * they are, and what's under them is still looked at. It
+	 * follows the run's walk of the tree: what the run left alone
 	 * (archived, locked, or that the user can't edit) stays, and so does
 	 * everything under it, and nothing moves when a newer import of the page
 	 * has started. Call it only after a run went through the whole tree.
@@ -2323,9 +2348,8 @@ final class Importer {
 				)
 			);
 			foreach ( $children as $child ) {
-				$id          = (int) $child->ID;
-				$from_notion = metadata_exists( 'post', $id, self::META_ROW_PAGE_ID ) || metadata_exists( 'post', $id, self::META_COLLECTION_DS_ID );
-				if ( ! $from_notion || get_post_meta( $id, self::META_ROW_SYNC_RUN, true ) === $run_id ) {
+				$id = (int) $child->ID;
+				if ( ! $this->belongs_to_run( $id, $root_id, $run_id ) || get_post_meta( $id, self::META_ROW_SYNC_RUN, true ) === $run_id ) {
 					$parents[] = $id;
 					continue;
 				}

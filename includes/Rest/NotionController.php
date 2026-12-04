@@ -1607,7 +1607,7 @@ final class NotionController {
 					$block['child_page']['cortext_document'] = $document_id;
 					++$job['created'];
 				}
-				$importer->stamp( $document_id, $run_id );
+				$importer->stamp( $document_id, $run_id, (int) $job['document_id'] );
 				$state['pages'][] = array( 'page', (string) $block['id'], $document_id );
 				++$job['processed'];
 				continue;
@@ -1652,7 +1652,7 @@ final class NotionController {
 					// This run writes its rows; a newer import of the
 					// collection takes them over.
 					$importer->begin_run( $collection_id, $run_id );
-					$importer->stamp( $collection_id, $run_id );
+					$importer->stamp( $collection_id, $run_id, (int) $job['document_id'] );
 					$job['skipped']                      = $report->to_array();
 					$collections[]                       = $collection_id;
 					$job['sources'][]                    = array( $data_source_id, $collection_id, $existing > 0 );

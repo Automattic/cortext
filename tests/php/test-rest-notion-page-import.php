@@ -759,6 +759,9 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		);
 		$this->assertCount( 1, $collections );
 		$this->assertStringContainsString( '<p>Start with ' . $this->mention( $this->document( self::CODE_REVIEW ) ) . '.</p>', $this->content( self::HANDBOOK ) );
+		foreach ( array( $this->document( self::HOTFIX ), $this->collection() ) as $id ) {
+			$this->assertSame( (string) $first['document_id'], get_post_meta( $id, Importer::META_SYNC_OWNER, true ), 'The page the import started from brought it in.' );
+		}
 	}
 
 	public function test_renamed_moved_new_and_deleted_pages_follow_notion(): void {
@@ -911,6 +914,108 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 
 		$this->assertNotSame( $page['job_id'], get_post_meta( $this->document( self::ROW_1 ), Importer::META_ROW_SYNC_RUN, true ) );
 		unset( $database );
+	}
+
+	public function test_a_collection_imported_on_its_own_stays_under_a_page_that_syncs_again(): void {
+		$this->run_database_import();
+		$collection = $this->collection();
+		$rows       = array( $this->document( self::ROW_1 ), $this->document( self::ROW_2 ) );
+		$this->run_import( self::ENGINEERING );
+		wp_update_post(
+			array(
+				'ID'          => $collection,
+				'post_parent' => $this->document( self::ENGINEERING ),
+			)
+		);
+
+		$first  = $this->run_import( self::ENGINEERING );
+		$second = $this->run_import( self::ENGINEERING );
+		$this->run_database_import();
+
+		$this->assertSame( 0, $first['trashed'] );
+		$this->assertSame( 0, $second['trashed'] );
+		$this->assertSame( $collection, $this->collection() );
+		foreach ( array_merge( array( $collection ), $rows ) as $id ) {
+			$this->assertNotSame( 'trash', get_post_status( $id ) );
+		}
+	}
+
+	public function test_a_page_another_import_brought_in_stays_under_a_page_that_syncs_again(): void {
+		$this->run_import( self::ENGINEERING );
+		$this->run_import( self::ONBOARDING );
+		$engineering = $this->document( self::ENGINEERING );
+		$onboarding  = $this->document( self::ONBOARDING );
+		$policies    = $this->document( self::POLICIES_2 );
+		foreach ( array( $onboarding, $policies ) as $id ) {
+			wp_update_post(
+				array(
+					'ID'          => $id,
+					'post_parent' => $engineering,
+				)
+			);
+		}
+
+		$first  = $this->run_import( self::ENGINEERING );
+		$second = $this->run_import( self::ENGINEERING );
+
+		$this->assertSame( 0, $first['trashed'] );
+		$this->assertSame( 0, $second['trashed'] );
+		$this->assertSame( 'private', get_post_status( $onboarding ), 'The page the other import started from stays too.' );
+		$this->assertSame( 'private', get_post_status( $policies ) );
+
+		$this->run_import( self::ONBOARDING );
+
+		$this->assertSame( array( $policies ), $this->documents( self::POLICIES_2 ) );
+		$this->assertSame( $onboarding, (int) get_post_field( 'post_parent', $policies ), 'Its own import takes it back.' );
+	}
+
+	public function test_a_page_gone_from_notion_goes_to_trash_from_under_a_page_another_import_brought_in(): void {
+		$this->run_import( self::ENGINEERING );
+		$this->run_import( self::ONBOARDING );
+		$policies    = $this->document( self::POLICIES_2 );
+		$code_review = $this->document( self::CODE_REVIEW );
+		wp_update_post(
+			array(
+				'ID'          => $policies,
+				'post_parent' => $this->document( self::ENGINEERING ),
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $code_review,
+				'post_parent' => $policies,
+			)
+		);
+
+		$this->child_pages[ self::ENGINEERING ] = array();
+		$job                                    = $this->run_import( self::ENGINEERING );
+
+		$this->assertSame( 1, $job['trashed'] );
+		$this->assertSame( 'trash', get_post_status( $code_review ) );
+		$this->assertSame( 'private', get_post_status( $policies ) );
+	}
+
+	public function test_a_page_gone_from_notion_goes_to_trash_when_a_page_it_sits_in_was_also_imported_on_its_own(): void {
+		$this->run_import();
+		$this->run_import( self::ENGINEERING );
+
+		$this->child_pages[ self::CODE_REVIEW ] = array();
+		$job                                    = $this->run_import();
+
+		$this->assertSame( 1, $job['trashed'] );
+		$this->assertSame( 'trash', get_post_status( $this->document( self::HOTFIX ) ) );
+	}
+
+	public function test_a_page_imported_on_its_own_still_trashes_its_pages_after_the_page_it_sits_in_syncs(): void {
+		$this->run_import();
+		$this->run_import( self::ENGINEERING );
+		$this->run_import();
+
+		$this->child_pages[ self::CODE_REVIEW ] = array();
+		$job                                    = $this->run_import( self::ENGINEERING );
+
+		$this->assertSame( 1, $job['trashed'] );
+		$this->assertSame( 'trash', get_post_status( $this->document( self::HOTFIX ) ) );
 	}
 
 	public function test_a_page_given_a_collections_trait_stays_when_the_collection_is_imported_again(): void {
@@ -1681,6 +1786,15 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 			}
 			$this->assertSame( 200, $response->get_status() );
 			$job = $response->get_data();
+		}
+		$this->assertFalse( $job['has_more'] );
+		return $job;
+	}
+
+	private function run_database_import(): array {
+		$job = $this->start( 'data_source_ids', self::DATA_SOURCE );
+		for ( $i = 0; $i < 50 && $job['has_more']; $i++ ) {
+			$job = $this->tick( $job['job_id'] );
 		}
 		$this->assertFalse( $job['has_more'] );
 		return $job;
