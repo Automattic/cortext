@@ -150,6 +150,13 @@
 		}
 	}
 
+	&__drop-indicator {
+		height: 2px;
+		margin: -$grid-unit-05 0;
+		border-radius: 1px;
+		background: var(--cortext-accent);
+	}
+
 	&__card-media {
 		aspect-ratio: 16 / 9;
 		overflow: hidden;

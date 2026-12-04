@@ -128,15 +128,23 @@ async function boardColumns( canvas ) {
 		);
 }
 
-async function dragCard( page, card, column ) {
+// Drags a card by pointer onto a target: a column, or a card it should land
+// above (`edge: 'top'`) or below (`edge: 'bottom'`).
+async function dragCard( page, card, target, { edge } = {} ) {
 	const from = await card.boundingBox();
-	const to = await column.boundingBox();
+	const to = await target.boundingBox();
+	let toY = to.y + 60;
+	if ( edge === 'top' ) {
+		toY = to.y + 4;
+	} else if ( edge === 'bottom' ) {
+		toY = to.y + to.height - 4;
+	}
 	await page.mouse.move( from.x + from.width / 2, from.y + 12 );
 	await page.mouse.down();
 	await page.mouse.move( from.x + from.width / 2 + 10, from.y + 20, {
 		steps: 4,
 	} );
-	await page.mouse.move( to.x + to.width / 2, to.y + 60, { steps: 12 } );
+	await page.mouse.move( to.x + to.width / 2, toY, { steps: 12 } );
 	await page.mouse.up();
 }
 
@@ -311,7 +319,7 @@ test.describe( 'Board view', () => {
 		).toBeVisible();
 	} );
 
-	async function visitBoard( admin, page, requestUtils, layout ) {
+	async function visitBoard( admin, page, requestUtils, layout, view = {} ) {
 		fixture.page = await requestUtils.rest( {
 			method: 'POST',
 			path: '/wp/v2/crtxt_documents',
@@ -322,6 +330,7 @@ test.describe( 'Board view', () => {
 					type: 'board',
 					layout,
 					layoutByType: { board: layout },
+					...view,
 				} ),
 			},
 		} );
@@ -476,5 +485,271 @@ test.describe( 'Board view', () => {
 				rowMeta( requestUtils, fixture.rows[ 1 ].id, fixture.tagsKey )
 			)
 			.toEqual( [ 'api', 'docs' ] );
+	} );
+
+	test( 'reorders cards within a column and keeps the order', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitBoard(
+			admin,
+			page,
+			requestUtils,
+			{ groupField: fixture.priorityKey },
+			{ sort: null }
+		);
+		const low = () => canvas.getByRole( 'region', { name: 'Low' } );
+		const lowTitles = async () =>
+			Object.fromEntries( await boardColumns( canvas ) ).Low;
+		const [ first, second ] = await lowTitles();
+
+		await dragCard(
+			page,
+			low().locator( '.cortext-board__card', { hasText: second } ),
+			low().locator( '.cortext-board__card', { hasText: first } ),
+			{ edge: 'top' }
+		);
+		await expect.poll( lowTitles ).toEqual( [ second, first ] );
+
+		await page.reload();
+		await expect( canvas.locator( '.cortext-board' ) ).toBeVisible();
+		await expect.poll( lowTitles ).toEqual( [ second, first ] );
+	} );
+
+	test( 'drops a card at a place in another column', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitBoard(
+			admin,
+			page,
+			requestUtils,
+			{ groupField: fixture.priorityKey },
+			{ sort: null }
+		);
+		const highTitles = async () =>
+			Object.fromEntries( await boardColumns( canvas ) ).High;
+		const [ first, second ] = await highTitles();
+
+		await dragCard(
+			page,
+			canvas.locator( '.cortext-board__card', { hasText: 'Ship it' } ),
+			canvas
+				.getByRole( 'region', { name: 'High' } )
+				.locator( '.cortext-board__card', { hasText: first } ),
+			{ edge: 'bottom' }
+		);
+
+		await expect.poll( highTitles ).toEqual( [ first, 'Ship it', second ] );
+		await expect
+			.poll( () =>
+				rowMeta(
+					requestUtils,
+					fixture.rows[ 3 ].id,
+					fixture.priorityKey
+				)
+			)
+			.toBe( 'High' );
+		await page.reload();
+		await expect( canvas.locator( '.cortext-board' ) ).toBeVisible();
+		await expect.poll( highTitles ).toEqual( [ first, 'Ship it', second ] );
+	} );
+
+	test( 'keeps a card in its new column when only its place fails to save', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitBoard(
+			admin,
+			page,
+			requestUtils,
+			{ groupField: fixture.priorityKey },
+			{ sort: null }
+		);
+		await page.route( /\/reorder(\?|$)/, ( route ) =>
+			route.fulfill( {
+				status: 500,
+				contentType: 'application/json',
+				body: JSON.stringify( {
+					code: 'e2e_failure',
+					message: 'Reorder failed.',
+				} ),
+			} )
+		);
+		const [ first ] = Object.fromEntries(
+			await boardColumns( canvas )
+		).High;
+
+		await dragCard(
+			page,
+			canvas.locator( '.cortext-board__card', { hasText: 'Ship it' } ),
+			canvas
+				.getByRole( 'region', { name: 'High' } )
+				.locator( '.cortext-board__card', { hasText: first } ),
+			{ edge: 'top' }
+		);
+
+		await expect(
+			page.locator( '.components-snackbar', {
+				hasText: "Couldn't keep the card's place.",
+			} )
+		).toBeVisible();
+		await expect
+			.poll( () =>
+				rowMeta(
+					requestUtils,
+					fixture.rows[ 3 ].id,
+					fixture.priorityKey
+				)
+			)
+			.toBe( 'High' );
+		await expect
+			.poll( async () =>
+				Object.fromEntries(
+					await boardColumns( canvas )
+				).High.includes( 'Ship it' )
+			)
+			.toBe( true );
+	} );
+
+	test( 'saves quick drops one at a time and keeps their cards in place', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitBoard( admin, page, requestUtils, {
+			groupField: fixture.statusKey,
+		} );
+		const [ first, second ] = fixture.rows;
+		const saves = [];
+		const savePath = ( row ) =>
+			new RegExp( `crtxt_documents/${ row.id }(\\?|$)` );
+		page.on( 'request', ( request ) => {
+			for ( const row of [ first, second ] ) {
+				if (
+					[ 'POST', 'PUT' ].includes( request.method() ) &&
+					savePath( row ).test( request.url() )
+				) {
+					saves.push( `start ${ row.id }` );
+				}
+			}
+		} );
+		page.on( 'requestfinished', ( request ) => {
+			if (
+				[ 'POST', 'PUT' ].includes( request.method() ) &&
+				savePath( first ).test( request.url() )
+			) {
+				saves.push( `end ${ first.id }` );
+			}
+		} );
+		await page.route( savePath( first ), async ( route ) => {
+			if ( [ 'POST', 'PUT' ].includes( route.request().method() ) ) {
+				await new Promise( ( resolve ) => setTimeout( resolve, 4000 ) );
+			}
+			await route.continue();
+		} );
+		const done = () => canvas.getByRole( 'region', { name: 'Done' } );
+
+		await dragCard(
+			page,
+			canvas.locator( '.cortext-board__card', {
+				hasText: 'Draft the brief',
+			} ),
+			done()
+		);
+		await dragCard(
+			page,
+			canvas.locator( '.cortext-board__card', {
+				hasText: 'Build the board',
+			} ),
+			done()
+		);
+
+		await expect( done().locator( '.cortext-board__card' ) ).toHaveCount(
+			3
+		);
+		expect( saves ).toEqual( [ `start ${ first.id }` ] );
+		await expect
+			.poll( () => rowMeta( requestUtils, second.id, fixture.statusKey ) )
+			.toBe( 'Done' );
+		expect( saves ).toEqual( [
+			`start ${ first.id }`,
+			`end ${ first.id }`,
+			`start ${ second.id }`,
+		] );
+		await expect( done().locator( '.cortext-board__card' ) ).toHaveCount(
+			3
+		);
+	} );
+
+	test( 'drops a card in the gap between two cards', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitBoard(
+			admin,
+			page,
+			requestUtils,
+			{ groupField: fixture.priorityKey },
+			{ sort: null }
+		);
+		const high = canvas.getByRole( 'region', { name: 'High' } );
+		const highTitles = async () =>
+			Object.fromEntries( await boardColumns( canvas ) ).High;
+		const [ first, second ] = await highTitles();
+		const firstCard = await high
+			.locator( '.cortext-board__card', { hasText: first } )
+			.boundingBox();
+		const secondCard = await high
+			.locator( '.cortext-board__card', { hasText: second } )
+			.boundingBox();
+		const card = await canvas
+			.locator( '.cortext-board__card', { hasText: 'Ship it' } )
+			.boundingBox();
+
+		await page.mouse.move( card.x + card.width / 2, card.y + 12 );
+		await page.mouse.down();
+		await page.mouse.move( card.x + card.width / 2 + 10, card.y + 20, {
+			steps: 4,
+		} );
+		await page.mouse.move(
+			firstCard.x + firstCard.width / 2,
+			( firstCard.y + firstCard.height + secondCard.y ) / 2,
+			{ steps: 12 }
+		);
+		await page.mouse.up();
+
+		await expect.poll( highTitles ).toEqual( [ first, 'Ship it', second ] );
+	} );
+
+	test( 'keeps a sorted column in its sort order', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitBoard( admin, page, requestUtils, {
+			groupField: fixture.priorityKey,
+		} );
+		const low = canvas.getByRole( 'region', { name: 'Low' } );
+
+		await dragCard(
+			page,
+			low.locator( '.cortext-board__card', { hasText: 'Ship it' } ),
+			low.locator( '.cortext-board__card', {
+				hasText: 'Review the copy',
+			} ),
+			{ edge: 'top' }
+		);
+
+		await expect
+			.poll(
+				async () =>
+					Object.fromEntries( await boardColumns( canvas ) ).Low
+			)
+			.toEqual( [ 'Review the copy', 'Ship it' ] );
 	} );
 } );
