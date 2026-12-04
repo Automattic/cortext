@@ -144,16 +144,18 @@ final class SeedDummyCollections {
 	 *
 	 * Bundled images ship in the repo, so keep them CC0 or public domain.
 	 * The live sources used for quick local samples are not always safe to
-	 * commit. The current bundle uses CC0 art from the Met; see
+	 * commit. The current bundle uses CC0 art from the Met, plus public-domain
+	 * covers and illustrations for the Jane Austen rows; see
 	 * `seed-assets/CREDITS.md`. If you re-prefetch, replace anything new with
-	 * CC0 artwork before committing it.
+	 * CC0 or public-domain artwork before committing it.
 	 *
 	 * [--with-real-images]
-	 * : Real-images mode: skip the CC0 bundle and fetch each row's real image
+	 * : Real-images mode: skip the bundle and fetch each row's real image
 	 * live. Authors/musicians get their Wikimedia Commons portrait; books and
 	 * albums get the real cover from Open Library or the Cover Art Archive,
 	 * used as both the cover and the icon (a picsum photo fills in when no
-	 * match is found).
+	 * match is found). A row cover bundled in `seed-assets/covers/` still
+	 * takes precedence over the fetched one.
 	 * Cached via WP transients so a `--reset` reseed reuses prior lookups.
 	 * Images stay in the WP media library, never in the repo, so the
 	 * plugin doesn't redistribute publishers' artwork.
@@ -484,6 +486,7 @@ final class SeedDummyCollections {
 	private function compact_seed_entry_titles(): array {
 		$titles = array(
 			'authors'    => array(
+				'Jane Austen',
 				'Virginia Woolf',
 				'Franz Kafka',
 				'Mary Shelley',
@@ -500,6 +503,10 @@ final class SeedDummyCollections {
 				'Spiegel and Grau',
 			),
 			'books'      => array(
+				'Pride and Prejudice',
+				'Emma',
+				'Persuasion',
+				'Sense and Sensibility',
 				'Mrs Dalloway',
 				'The Trial',
 				'Frankenstein',
@@ -930,6 +937,7 @@ final class SeedDummyCollections {
 					'Era'     => $this->select_field(
 						array(
 							'Classical'     => 'purple',
+							'Regency'       => 'orange',
 							'Modernist'     => 'blue',
 							'Postwar'       => 'green',
 							'Contemporary'  => 'pink',
@@ -987,6 +995,15 @@ final class SeedDummyCollections {
 						'Genres'  => array( 'Fiction', 'Essays' ),
 						'Website' => '',
 						'Notes'   => 'Novels about memory, inheritance, language, and American history.',
+					),
+					array(
+						'title'   => 'Jane Austen',
+						'Country' => 'United Kingdom',
+						'Born'    => 1775,
+						'Era'     => 'Regency',
+						'Genres'  => array( 'Fiction' ),
+						'Website' => '',
+						'Notes'   => 'Courtship novels sharper than their reputation: money, class, and who gets to choose.',
 					),
 					array(
 						'title'   => 'Virginia Woolf',
@@ -1417,6 +1434,66 @@ final class SeedDummyCollections {
 						'Rating' => 0,
 						'Read?'  => false,
 						'Notes'  => 'Paired with the modernist reading notes page.',
+					),
+					array(
+						'title'  => 'Sense and Sensibility',
+						'Year'   => 1811,
+						'Genre'  => 'Classic',
+						'Pages'  => 409,
+						'Status' => 'Wishlist',
+						'Rating' => 0,
+						'Read?'  => false,
+						'Notes'  => 'Two sisters, two temperaments, one shrinking inheritance.',
+					),
+					array(
+						'title'  => 'Pride and Prejudice',
+						'Year'   => 1813,
+						'Genre'  => 'Classic',
+						'Pages'  => 480,
+						'Status' => 'Finished',
+						'Rating' => 5,
+						'Read?'  => true,
+						'Notes'  => 'First impressions, revised. The opening line still earns its fame.',
+					),
+					array(
+						'title'  => 'Mansfield Park',
+						'Year'   => 1814,
+						'Genre'  => 'Classic',
+						'Pages'  => 507,
+						'Status' => 'Finished',
+						'Rating' => 3,
+						'Read?'  => true,
+						'Notes'  => 'The quietest heroine, the loudest house.',
+					),
+					array(
+						'title'  => 'Emma',
+						'Year'   => 1815,
+						'Genre'  => 'Classic',
+						'Pages'  => 474,
+						'Status' => 'Reading',
+						'Rating' => 4,
+						'Read?'  => false,
+						'Notes'  => 'A matchmaker who gets everyone wrong, herself included.',
+					),
+					array(
+						'title'  => 'Northanger Abbey',
+						'Year'   => 1817,
+						'Genre'  => 'Classic',
+						'Pages'  => 251,
+						'Status' => 'Unread',
+						'Rating' => 0,
+						'Read?'  => false,
+						'Notes'  => 'A gothic parody that teases its own readers.',
+					),
+					array(
+						'title'  => 'Persuasion',
+						'Year'   => 1817,
+						'Genre'  => 'Classic',
+						'Pages'  => 249,
+						'Status' => 'Finished',
+						'Rating' => 5,
+						'Read?'  => true,
+						'Notes'  => 'Second chances, eight years late. The letter chapter.',
 					),
 					array(
 						'title'  => 'The Trial',
@@ -4959,21 +5036,25 @@ final class SeedDummyCollections {
 
 	/**
 	 * Copies a plugin-bundled image into uploads and creates an attachment
-	 * for it (or returns the existing one keyed by filename). Returns the
+	 * for it (or returns the existing one keyed by name). Returns the
 	 * attachment ID, or 0 on failure. Idempotent across reseeds.
 	 *
 	 * @param string $source_path Absolute path to the source image file.
+	 * @param string $name        Attachment name; defaults to the file name.
+	 *                            A row's icon and cover share a file name, so
+	 *                            covers pass their own.
 	 */
-	private function ensure_attachment_from_path( string $source_path ): int {
+	private function ensure_attachment_from_path( string $source_path, string $name = '' ): int {
 		if ( ! file_exists( $source_path ) ) {
 			return 0;
 		}
 
 		$filename = basename( $source_path );
+		$name     = '' !== $name ? $name : pathinfo( $filename, PATHINFO_FILENAME );
 		$existing = get_posts(
 			array(
 				'post_type'      => 'attachment',
-				'name'           => sanitize_title( pathinfo( $filename, PATHINFO_FILENAME ) ),
+				'name'           => sanitize_title( $name ),
 				'posts_per_page' => 1,
 				'fields'         => 'ids',
 				'post_status'    => 'inherit',
@@ -4999,7 +5080,7 @@ final class SeedDummyCollections {
 			array(
 				'guid'           => trailingslashit( $upload_dir['url'] ) . basename( $dest ),
 				'post_mime_type' => $filetype['type'] ?? 'image/png',
-				'post_title'     => pathinfo( $filename, PATHINFO_FILENAME ),
+				'post_title'     => $name,
 				'post_content'   => '',
 				'post_status'    => 'inherit',
 			),
@@ -5070,10 +5151,10 @@ final class SeedDummyCollections {
 	 * @param string $title           Row title.
 	 */
 	private function resolve_row_icon_meta( string $collection_slug, string $title ): string {
-		// `--with-real-images` is the real-images mode: skip the CC0 bundle for
+		// `--with-real-images` is the real-images mode: skip the bundle for
 		// every collection and fetch live instead (Commons portraits for
 		// authors/musicians, Open Library / Cover Art Archive covers for
-		// books/albums). Without the flag, every row uses the committed CC0
+		// books/albums). Without the flag, every row uses the committed
 		// bundle.
 		if ( ! $this->fetch_real_images ) {
 			$bundle_path = $this->bundled_icon_path( $collection_slug, $title );
@@ -5156,7 +5237,7 @@ final class SeedDummyCollections {
 		$key  = sanitize_title( $title );
 		$path = CORTEXT_PATH . 'seed-assets/covers/' . $slug . '-' . $key . '.jpg';
 		if ( file_exists( $path ) ) {
-			$cover_id = $this->ensure_attachment_from_path( $path );
+			$cover_id = $this->ensure_attachment_from_path( $path, 'cover-' . $slug . '-' . $key );
 			if ( $cover_id > 0 ) {
 				$this->log( sprintf( '  Cover (bundle) resolved for %s.', $title ) );
 			}
@@ -6681,6 +6762,12 @@ final class SeedDummyCollections {
 			'Song of Solomon'                 => 'Toni Morrison',
 			'Mrs Dalloway'                    => 'Virginia Woolf',
 			'To the Lighthouse'               => 'Virginia Woolf',
+			'Sense and Sensibility'           => 'Jane Austen',
+			'Pride and Prejudice'             => 'Jane Austen',
+			'Mansfield Park'                  => 'Jane Austen',
+			'Emma'                            => 'Jane Austen',
+			'Northanger Abbey'                => 'Jane Austen',
+			'Persuasion'                      => 'Jane Austen',
 			'The Trial'                       => 'Franz Kafka',
 			'The Castle'                      => 'Franz Kafka',
 			'Invisible Cities'                => 'Italo Calvino',
@@ -6740,6 +6827,12 @@ final class SeedDummyCollections {
 			'Song of Solomon'                 => 'Vintage',
 			'Mrs Dalloway'                    => 'Penguin Classics',
 			'To the Lighthouse'               => 'Penguin Classics',
+			'Sense and Sensibility'           => 'Penguin Classics',
+			'Pride and Prejudice'             => 'Penguin Classics',
+			'Mansfield Park'                  => 'Penguin Classics',
+			'Emma'                            => 'Penguin Classics',
+			'Northanger Abbey'                => 'Penguin Classics',
+			'Persuasion'                      => 'Penguin Classics',
 			'The Trial'                       => 'Everyman Library',
 			'The Castle'                      => 'Everyman Library',
 			'Invisible Cities'                => 'Vintage',
