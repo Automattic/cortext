@@ -37,7 +37,7 @@ describe( 'reasonLabel', () => {
 
 	it( 'still says something for a reason it has no words for', () => {
 		expect( reasonLabel( 'download_failed', 4 ) ).toBe(
-			'4 things that didn’t come across'
+			'4 things that weren’t imported'
 		);
 	} );
 } );

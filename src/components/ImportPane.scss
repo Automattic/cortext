@@ -357,11 +357,27 @@
 		margin-block-end: $grid-unit-05;
 	}
 
-	&__documents > li {
+	&__documents > li + li {
+		margin-block-start: $grid-unit-10;
+	}
+
+	// The title and what it lost share a line; centering keeps the icon
+	// button and the text beside it on the same line of sight.
+	&__document {
 		display: flex;
-		align-items: baseline;
+		align-items: center;
 		flex-wrap: wrap;
 		column-gap: $grid-unit-10;
+	}
+
+	// Under the title text, past the icon and its gap.
+	&__causes {
+		list-style: none;
+		margin: 0;
+		padding-inline-start: $grid-unit-30;
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-05;
 	}
 
 	&__link.components-button {
@@ -377,10 +393,5 @@
 	&__detail,
 	&__rest {
 		min-width: 0;
-	}
-
-	// On a line of its own under the document it's about.
-	&__cause {
-		flex-basis: 100%;
 	}
 }

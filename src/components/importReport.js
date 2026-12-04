@@ -103,8 +103,8 @@ export function reasonLabel( reason, count ) {
 		default:
 			/* translators: %d: number of things an import couldn't bring across */
 			format = _n(
-				'%d thing that didn’t come across',
-				'%d things that didn’t come across',
+				'%d thing that wasn’t imported',
+				'%d things that weren’t imported',
 				count,
 				'cortext'
 			);
@@ -368,7 +368,7 @@ function tryAgain() {
 }
 
 /**
- * Why something on a document didn't come across, and what to do about
+ * Why something on a document wasn't imported, and what to do about
  * it, for every cause but a property's.
  *
  * @param {string}   cause  Cause from the report.
@@ -494,7 +494,7 @@ function lossCause( cause, names, detail ) {
 }
 
 /**
- * Why each thing on a document didn't come across, and what to do about
+ * Why each thing on a document wasn't imported, and what to do about
  * it. Properties get a line each; everything else gets one line per cause.
  *
  * @param {string} reason   Reason key from the report.

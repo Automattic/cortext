@@ -116,7 +116,7 @@ describe( 'NotionPicker', () => {
 
 		expect(
 			screen.getByText(
-				'“Notes” comes in with “Archive” and links to “Tasks”, which is imported after it, so those links won’t come across. Import “Tasks” first to keep them.'
+				'“Notes” comes in with “Archive” and links to “Tasks”, which is imported after it, so those links will be left out. Import “Tasks” first to keep them.'
 			)
 		).toBeVisible();
 		expect(
@@ -179,7 +179,7 @@ describe( 'NotionPicker', () => {
 
 		expect(
 			screen.getByText(
-				'“Tasks” links to “Projects”. Add “Projects” too so those links come across.'
+				'“Tasks” links to “Projects”. Add “Projects” too to keep those links.'
 			)
 		).toBeVisible();
 		expect(

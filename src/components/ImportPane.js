@@ -356,7 +356,7 @@ export default function ImportPane() {
 			) }
 			<Text className="cortext-import-pane__note" variant="muted">
 				{ __(
-					'Import is still in beta, so some things may not come across cleanly. Anything that doesn’t is listed under Imports, with links to fix it by hand.',
+					'Import is still in beta, so some things may not import cleanly. Anything that doesn’t is listed under Imports, with links to fix it by hand.',
 					'cortext'
 				) }
 			</Text>
