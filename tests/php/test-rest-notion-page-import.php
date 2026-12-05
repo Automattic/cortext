@@ -233,8 +233,8 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 			),
 			$this->tree( 0 )
 		);
-		// Every page and row, each counted once.
-		$this->assertSame( 9, $job['processed'] );
+		// Every page, collection and row, each counted once.
+		$this->assertSame( 10, $job['processed'] );
 		$this->assertSame( 9, $job['content_done'] );
 	}
 
@@ -969,6 +969,17 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		foreach ( array( $this->document( self::HOTFIX ), $this->collection() ) as $id ) {
 			$this->assertSame( (string) $first['document_id'], get_post_meta( $id, Importer::META_SYNC_OWNER, true ), 'The page the import started from brought it in.' );
 		}
+	}
+
+	public function test_a_collection_on_the_page_counts_as_a_document_and_as_new_when_it_is(): void {
+		$first = $this->run_import();
+		wp_delete_post( $this->collection(), true );
+		$second = $this->run_import();
+
+		// Seven pages, the collection and its two rows.
+		$this->assertSame( 10, $first['processed'] );
+		$this->assertSame( 10, $second['processed'] );
+		$this->assertSame( 3, $second['created'], 'The collection, made again, and its two rows.' );
 	}
 
 	public function test_renamed_moved_new_and_deleted_pages_follow_notion(): void {

@@ -374,6 +374,7 @@ function progressOf( progress ) {
 		phase: progress.phase,
 		retryAfter: progress.retryAfter,
 		processed: progress.processed,
+		total: progress.total,
 		updating: progress.updating,
 		created: progress.created,
 		updated: progress.updated,
@@ -388,6 +389,11 @@ function progressOf( progress ) {
 			( [ , value ] ) => value !== undefined
 		)
 	);
+	if ( progress.phase === 'content' ) {
+		// Kept once set, so importing a row's own pages later doesn't swap
+		// the content's progress for the total's.
+		change.contentStarted = true;
+	}
 	if ( progress.status === 'done' ) {
 		change.status = 'done';
 	}
