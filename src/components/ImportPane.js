@@ -372,6 +372,7 @@ function progressOf( progress ) {
 		phase: progress.phase,
 		retryAfter: progress.retryAfter,
 		processed: progress.processed,
+		total: progress.total,
 		updating: progress.updating,
 		created: progress.created,
 		updated: progress.updated,

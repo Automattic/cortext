@@ -100,12 +100,24 @@ export function ImportJobLine( { job } ) {
 					job.contentDone ?? 0,
 					job.contentTotal ?? 0
 				);
+			} else if ( job.total ) {
+				line = sprintf(
+					/* translators: 1: documents imported so far, 2: documents the import brings in */
+					_n(
+						'Importing %1$d of %2$d document…',
+						'Importing %1$d of %2$d documents…',
+						job.total,
+						'cortext'
+					),
+					Math.min( processed, job.total ),
+					job.total
+				);
 			} else if ( processed ) {
 				line = sprintf(
-					/* translators: %d: documents processed */
+					/* translators: %d: documents imported so far */
 					_n(
-						'Importing %d document…',
-						'Importing %d documents…',
+						'Imported %d document so far…',
+						'Imported %d documents so far…',
 						processed,
 						'cortext'
 					),

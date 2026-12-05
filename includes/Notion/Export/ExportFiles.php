@@ -85,6 +85,14 @@ final class ExportFiles {
 	 */
 	private ?array $linked = null;
 
+	/**
+	 * The pages and databases in each page or row, by its id, once
+	 * gathered.
+	 *
+	 * @var array<string,string[]>|null
+	 */
+	private ?array $contents = null;
+
 	public function __construct( Export $export ) {
 		$this->export = $export;
 	}
@@ -98,6 +106,36 @@ final class ExportFiles {
 	public function item( string $id ): ?array {
 		$item = $this->index()['items'][ $id ] ?? null;
 		return is_array( $item ) ? $item : null;
+	}
+
+	/**
+	 * The documents importing a page or database brings in: a page with
+	 * the pages and databases in it, a database with its rows. What's in a
+	 * row isn't counted; it's picked on its own.
+	 *
+	 * @param string $id Page or database id.
+	 */
+	public function documents_in( string $id ): int {
+		$item = $this->item( $id );
+		if ( null === $item ) {
+			return 0;
+		}
+		if ( 'database' === $item['kind'] ) {
+			return 1 + $this->database( $id )->count();
+		}
+		if ( null === $this->contents ) {
+			$this->contents = array();
+			foreach ( $this->index()['items'] as $child_id => $child ) {
+				if ( 'row' !== $child['kind'] ) {
+					$this->contents[ $child['in'] ][] = (string) $child_id;
+				}
+			}
+		}
+		$total = 1;
+		foreach ( $this->contents[ $id ] ?? array() as $child_id ) {
+			$total += $this->documents_in( $child_id );
+		}
+		return $total;
 	}
 
 	/**

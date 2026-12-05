@@ -525,6 +525,47 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 		$this->assertSame( array( 'child_database' => 1 ), $job['skipped']->{ Report::UNSUPPORTED_BLOCK }['kinds'] ?? array(), 'A view of rows the export doesn\'t hold is counted, as before.' );
 	}
 
+	/**
+	 * An export counts what an import brings in before it starts, and the
+	 * import ends on that count.
+	 *
+	 * @dataProvider data_picks
+	 *
+	 * @param string[] $picked   What's picked, the last of it a job of its own.
+	 * @param int      $expected Documents the last job brings in.
+	 */
+	public function test_an_export_import_knows_its_total_and_ends_on_it( array $picked, int $expected ): void {
+		$files = $this->workspace();
+
+		$files[ 'Board ' . self::hex( self::BOARD ) . '.html' ] = self::page(
+			self::BOARD,
+			'Board',
+			'',
+			self::linked_view( self::TASKS_VIEW, 'Tasks', self::WRITE_DOCS, 'Workspace/Tasks/Write%20docs%20' . self::hex( self::WRITE_DOCS ) . '.html' )
+		);
+
+		$job = $this->import( $this->upload( $this->archive( $files ) ), $picked );
+
+		$this->assertSame( 'done', $job['status'] );
+		$this->assertSame( $expected, $job['total'] );
+		$this->assertSame( $job['total'], $job['processed'] );
+	}
+
+	public function test_a_page_trees_total_counts_every_page_in_it(): void {
+		$job = $this->import( $this->upload( $this->archive( $this->handbook() ) ), array( self::HANDBOOK ) );
+
+		$this->assertSame( 4, $job['total'] );
+		$this->assertSame( 4, $job['processed'] );
+	}
+
+	public static function data_picks(): array {
+		return array(
+			'a page with its collections and their rows' => array( array( self::WORKSPACE ), 8 ),
+			'collections picked together'                => array( array( 'export-ds-' . self::PROJECTS, 'export-ds-' . self::TASKS ), 7 ),
+			'a page with only a linked view'             => array( array( self::WORKSPACE, self::BOARD ), 1 ),
+		);
+	}
+
 	public function test_rows_keep_their_notion_ids_or_the_one_a_link_gives_them(): void {
 		$this->import( $this->upload( $this->archive( $this->workspace() ) ) );
 

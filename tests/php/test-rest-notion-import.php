@@ -314,7 +314,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->assertSame( 'running', $ticked['status'] );
 		$this->assertTrue( $ticked['has_more'] );
-		$this->assertSame( 2, $ticked['processed'] );
+		$this->assertSame( 3, $ticked['processed'] );
 		$this->assertCount( 2, $this->imported_row_ids() );
 	}
 
@@ -335,7 +335,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->assertSame( 'error', $stopped['status'] );
 		$this->assertFalse( $stopped['has_more'] );
-		$this->assertSame( 2, $stopped['processed'] );
+		$this->assertSame( 3, $stopped['processed'] );
 		$this->assertSame( $expected_message, $stopped['message'] );
 		$this->assertSame( $rows_before, $this->imported_row_ids() );
 
@@ -348,7 +348,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertCount( 1, $reports, 'A stopped import is reported once.' );
 		$this->assertSame( 'error', $reports[0]['status'] );
 		$this->assertSame( $expected_message, $reports[0]['message'] );
-		$this->assertSame( 2, $reports[0]['processed'] );
+		$this->assertSame( 3, $reports[0]['processed'] );
 	}
 
 	public function test_a_finished_import_is_kept_in_recent_imports_without_finish(): void {
@@ -366,7 +366,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( 'notion', $reports[0]['source'] );
 		$this->assertSame( $started['document_id'], $reports[0]['document_id'] );
 		$this->assertSame( 'done', $reports[0]['status'] );
-		$this->assertSame( 2, $reports[0]['processed'] );
+		$this->assertSame( 3, $reports[0]['processed'] );
 		$this->assertSame( $this->job_report( $started['job_id'] ), $reports[0]['skipped'] );
 
 		$request = new WP_REST_Request( 'POST', "/cortext/v1/notion/import/{$started['job_id']}/finish" );
@@ -384,7 +384,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$ticked = $this->tick( $started['job_id'] );
 		remove_filter( 'wp_insert_post_empty_content', $fail_row, 10 );
 
-		$this->assertSame( 1, $ticked['processed'] );
+		$this->assertSame( 2, $ticked['processed'] );
 		$this->assertSame(
 			array(
 				'count'     => 1,
@@ -657,7 +657,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$ticked = $this->tick( $started['job_id'] );
 
-		$this->assertSame( 2, $ticked['processed'] );
+		$this->assertSame( 3, $ticked['processed'] );
 		$this->assertFalse( get_option( "cortext_notion_import_{$started['job_id']}_lock" ), 'The lock is released after the tick.' );
 	}
 
@@ -687,7 +687,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertCount( 1, $reports );
 		$this->assertSame( 'error', $reports[0]['status'] );
 		$this->assertSame( 'Notion said no.', $reports[0]['message'] );
-		$this->assertSame( 2, $reports[0]['processed'] );
+		$this->assertSame( 3, $reports[0]['processed'] );
 		$this->assertArrayHasKey( Report::UNSUPPORTED_PROPERTY, $reports[0]['skipped'] );
 		$this->assertFalse( get_option( "cortext_notion_import_{$started['job_id']}" ), 'The job is gone.' );
 	}
@@ -874,7 +874,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$first = $this->tick( $started['job_id'] );
 
 		$this->assertSame( 'views', $first['phase'], 'The database\'s views come next.' );
-		$this->assertSame( 0, $first['processed'] );
+		$this->assertSame( 1, $first['processed'], 'The collection counts from the start.' );
 		$this->assertSame(
 			array(
 				'type' => 'image',
@@ -1265,7 +1265,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->assertTrue( $second['updating'] );
 		$this->assertSame( $first['document_id'], $second['document_id'] );
-		$this->assertSame( 4, $second['processed'] );
+		$this->assertSame( 5, $second['processed'] );
 		$this->assertSame( 0, $second['created'] );
 		$this->assertSame( 1, $second['updated'] );
 		$this->assertSame( 0, $second['trashed'] );
@@ -1788,7 +1788,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$stopped = $this->tick( $older['job_id'] );
 		$this->assertSame( 'error', $stopped['status'] );
 		$this->assertSame( 'A newer import of Tasks started, so this one stopped.', $stopped['message'] );
-		$this->assertSame( 0, $stopped['processed'], 'It stamps no rows after the newer run started.' );
+		$this->assertSame( 1, $stopped['processed'], 'It stamps no rows after the newer run started, so only the collection counts.' );
 
 		$this->next_page = 0;
 		$newer_done      = $this->tick_until_done( $newer['job_id'] );
@@ -2091,7 +2091,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( 'done', $done['status'] );
 		$this->assertSame( array( 2, 1 ), array_column( $done['collections'], 'processed' ) );
 		$this->assertSame( array( 2, 1 ), array_column( $done['collections'], 'content_done' ) );
-		$this->assertSame( 3, $done['processed'] );
+		$this->assertSame( 5, $done['processed'], 'Both collections and their three rows.' );
 		$this->assertSame( (array) $done['skipped'], (array) $done['collections'][0]['skipped'], 'What Tasks left out counts for Tasks.' );
 		$this->assertSame( array(), (array) $done['collections'][1]['skipped'] );
 	}
@@ -3628,7 +3628,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$done = $this->import_all();
 
-		$this->assertSame( 2, $done['processed'] );
+		$this->assertSame( 3, $done['processed'] );
 		$this->assertNull( self::stored_view( $done['document_id'] ) );
 	}
 

@@ -149,12 +149,20 @@ function LoadError() {
 // An import started here that the recent imports don't have yet: one
 // waiting its turn, one running, or one that just stopped.
 function JobItem( { job } ) {
-	const percent =
-		job.phase === 'content' && job.contentTotal
-			? Math.round(
-					( 100 * ( job.contentDone ?? 0 ) ) / job.contentTotal
-			  )
-			: undefined;
+	let percent;
+	if ( job.phase === 'content' && job.contentTotal ) {
+		percent = Math.round(
+			( 100 * ( job.contentDone ?? 0 ) ) / job.contentTotal
+		);
+	} else if (
+		( job.phase === 'pages' || job.phase === 'rows' ) &&
+		job.total
+	) {
+		// Only an export knows its total while documents come in.
+		percent = Math.round(
+			( 100 * Math.min( job.processed ?? 0, job.total ) ) / job.total
+		);
+	}
 
 	return (
 		<li className="cortext-import-history__item">

@@ -322,6 +322,60 @@ describe( 'ImportHistory', () => {
 		).toBeVisible();
 	} );
 
+	it( "shows how many of an export's documents are in", async () => {
+		apiFetch.mockResolvedValue( { imports: [] } );
+
+		render(
+			<ImportHistory
+				refreshKey={ 0 }
+				jobs={ [
+					{
+						key: 'a',
+						title: 'Handbook',
+						status: 'running',
+						phase: 'rows',
+						processed: 4,
+						total: 12,
+					},
+				] }
+			/>
+		);
+
+		expect(
+			await screen.findByText( 'Importing 4 of 12 documents…' )
+		).toBeVisible();
+		expect( screen.getByRole( 'progressbar' ) ).toHaveAttribute(
+			'aria-valuenow',
+			'33'
+		);
+	} );
+
+	it( 'counts what is in so far when the total is not known', async () => {
+		apiFetch.mockResolvedValue( { imports: [] } );
+
+		render(
+			<ImportHistory
+				refreshKey={ 0 }
+				jobs={ [
+					{
+						key: 'a',
+						title: 'Handbook',
+						status: 'running',
+						phase: 'pages',
+						processed: 4,
+					},
+				] }
+			/>
+		);
+
+		expect(
+			await screen.findByText( 'Imported 4 documents so far…' )
+		).toBeVisible();
+		expect( screen.getByRole( 'progressbar' ) ).not.toHaveAttribute(
+			'aria-valuenow'
+		);
+	} );
+
 	it( 'shows an import finished here once, open, with its notes', async () => {
 		apiFetch.mockResolvedValue( {
 			imports: [
