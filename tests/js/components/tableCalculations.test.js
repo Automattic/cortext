@@ -125,6 +125,20 @@ describe( 'calculationOptionsForField', () => {
 } );
 
 describe( 'calculateField', () => {
+	it( 'counts a person field by everyone the cell shows', () => {
+		const people = field( {
+			cortextType: 'person',
+			recordId: 9,
+			getValue: () => [],
+			getCalculationValue: ( { item } ) => item.people,
+		} );
+		const rows = [
+			{ people: [ { id: 0, guest: true, name: 'Rosa' } ] },
+			{ people: [] },
+		];
+		expect( calculateField( rows, people, 'notEmpty' ) ).toBe( '1' );
+	} );
+
 	it( 'counts all rows, empty values, and populated values', () => {
 		const rows = [ { value: '' }, { value: 0 }, { value: false } ];
 		expect( calculateField( rows, field(), 'count' ) ).toBe( '3' );

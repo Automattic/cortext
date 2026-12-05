@@ -17,6 +17,16 @@
 		background: $gray-300;
 	}
 
+	&__avatar--initials {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		color: $gray-900;
+		font-size: 9px;
+		font-weight: 600;
+		line-height: 1;
+	}
+
 	&__name {
 		overflow: hidden;
 		text-overflow: ellipsis;

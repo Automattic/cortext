@@ -560,6 +560,16 @@ describe( 'formatDisplay', () => {
 			).toHaveAttribute( 'src', 'https://example.test/a.png' );
 		} );
 
+		it( 'shows a guest with their initials and no avatar', () => {
+			renderDisplay(
+				[ { id: 0, guest: true, name: 'Rosa Ortega', avatar: '' } ],
+				'person'
+			);
+			expect( screen.getByText( 'Rosa Ortega' ) ).toBeInTheDocument();
+			expect( screen.getByText( 'RO' ) ).toBeInTheDocument();
+			expect( document.querySelector( 'img' ) ).toBeNull();
+		} );
+
 		it( 'returns the empty string for nobody or raw IDs', () => {
 			expect( formatDisplay( [], 'person' ) ).toBe( '' );
 			expect( formatDisplay( [ 1, 2 ], 'person' ) ).toBe( '' );

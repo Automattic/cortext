@@ -67,8 +67,8 @@ final class ViewTranslator {
 
 	/**
 	 * Notion property types whose values come in as they are in Notion, so
-	 * a filter on them means the same in Cortext. People, for one, come in
-	 * as names while their filters compare user ids.
+	 * a filter on them means the same in Cortext. People, for one, are
+	 * filtered by Notion user ids, which mean nothing on this site.
 	 */
 	private const FILTERABLE_NOTION_TYPES = array( 'title', 'rich_text', 'url', 'email', 'phone_number', 'number', 'unique_id', 'date', 'select', 'status', 'multi_select', 'checkbox' );
 

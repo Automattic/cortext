@@ -22,6 +22,7 @@ use Cortext\Fields\DateValue;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\FieldValues\FieldValueIndex;
 use Cortext\FieldValues\FieldValueStore;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\TextValue;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -171,7 +172,8 @@ final class Document {
 
 	/**
 	 * Returns the `field-<id>` meta keys a document carries in REST `meta`,
-	 * plus `place-coords-<id>` for its places.
+	 * plus `place-coords-<id>` for its places and, for editors,
+	 * `person-guests-<id>` for its person properties.
 	 * `field-<id>` is registered on every `crtxt_document`, so without this the
 	 * response would carry every collection's fields on every document. A row
 	 * keeps the writable fields of every collection it shows that
@@ -210,6 +212,11 @@ final class Document {
 				$keys[ 'field-' . $field_id ] = true;
 				if ( PlaceValue::TYPE === $field_type ) {
 					$keys[ PlaceValue::coords_key( (int) $field_id ) ] = true;
+				}
+				// Guests can carry emails, so only editors get them raw. Everyone
+				// else reads guests by name from the person value.
+				if ( 'person' === $field_type && 'edit' === $context ) {
+					$keys[ PersonGuests::key( (int) $field_id ) ] = true;
 				}
 			}
 		}
@@ -769,6 +776,18 @@ final class Document {
 				$config['sanitize_callback'] = array( TextValue::class, 'normalize' );
 			}
 			register_post_meta( self::POST_TYPE, 'field-' . (int) $field_id, $config );
+			if ( 'person' === $type ) {
+				register_post_meta(
+					self::POST_TYPE,
+					PersonGuests::key( (int) $field_id ),
+					array(
+						'type'              => 'string',
+						'single'            => true,
+						'show_in_rest'      => true,
+						'sanitize_callback' => array( PersonGuests::class, 'normalize' ),
+					)
+				);
+			}
 			if ( PlaceValue::TYPE === $type ) {
 				register_post_meta(
 					self::POST_TYPE,
@@ -786,7 +805,8 @@ final class Document {
 
 	/**
 	 * Field ID => meta key for every property key in a `meta` payload: each
-	 * `field-<id>` value and each place's `place-coords-<id>`.
+	 * `field-<id>` value, each place's `place-coords-<id>` and each person
+	 * property's `person-guests-<id>`.
 	 *
 	 * @param array<string,mixed> $meta Meta payload from the REST request.
 	 * @return array<int,string>
@@ -797,9 +817,14 @@ final class Document {
 			if ( ! is_string( $key ) ) {
 				continue;
 			}
-			$field_id = str_starts_with( $key, 'field-' )
-				? (int) substr( $key, 6 )
-				: PlaceValue::field_id_for_coords_key( $key );
+			if ( str_starts_with( $key, 'field-' ) ) {
+				$field_id = (int) substr( $key, 6 );
+			} else {
+				$field_id = PlaceValue::field_id_for_coords_key( $key );
+				if ( 0 === $field_id ) {
+					$field_id = PersonGuests::field_id_for_key( $key );
+				}
+			}
 			if ( $field_id > 0 ) {
 				$field_keys[ $field_id ] = $key;
 			}
@@ -809,10 +834,10 @@ final class Document {
 
 	/**
 	 * Returns a `WP_Error` when `$meta` carries property keys (`field-<id>`,
-	 * `place-coords-<id>`) for fields that do not belong to a collection the
-	 * document shows, otherwise null. Documents without traits reject any
-	 * field meta; the others only accept meta for fields attached to one of
-	 * the collections they show.
+	 * `place-coords-<id>`, `person-guests-<id>`) for fields that do not
+	 * belong to a collection the document shows, otherwise null. Documents
+	 * without traits reject any field meta; the others only accept meta for
+	 * fields attached to one of the collections they show.
 	 *
 	 * @param int                 $post_id Document id being updated.
 	 * @param array<string,mixed> $meta    Meta payload from the REST request.
@@ -941,28 +966,68 @@ final class Document {
 				}
 				$ids[ $id ] = $id;
 			}
-			$ids = array_values( $ids );
-
-			// A field limited to one person keeps the people it had before
-			// the limit. Removing some of them is fine; adding someone isn't.
-			if ( 'person' === $type && count( $ids ) > 1 && Field::person_is_single( $field_id ) && count( array_diff( $ids, $current ) ) > 0 ) {
-				return new WP_Error(
-					'cortext_too_many_people',
-					/* translators: %s: meta key being rejected. */
-					sprintf( __( 'Field meta "%s" takes one person.', 'cortext' ), $key ),
-					array(
-						'status' => 400,
-						'key'    => $key,
-					)
-				);
-			}
 
 			$prepared[ $key ] = array(
 				'type' => $type,
-				'ids'  => $ids,
+				'ids'  => array_values( $ids ),
 			);
 		}
 		return $prepared;
+	}
+
+	/**
+	 * Rejects a save that puts more than one person, counting guests, on a
+	 * field limited to one. People the row had before the limit stay:
+	 * removing some of them is fine, adding someone isn't.
+	 *
+	 * @param array<string,mixed>                        $meta      Meta payload from the REST request.
+	 * @param int                                        $row_id    Row being saved, or 0 when creating.
+	 * @param array<string,array{type:string,ids:int[]}> $id_values Validated `field-<id>` values.
+	 */
+	private static function reject_too_many_people( array $meta, int $row_id, array $id_values ): ?WP_Error {
+		$field_ids = array();
+		foreach ( $id_values as $key => $prepared ) {
+			if ( 'person' === $prepared['type'] ) {
+				$field_ids[] = (int) substr( $key, 6 );
+			}
+		}
+		foreach ( array_keys( $meta ) as $key ) {
+			$field_id = is_string( $key ) ? PersonGuests::field_id_for_key( $key ) : 0;
+			if ( $field_id > 0 ) {
+				$field_ids[] = $field_id;
+			}
+		}
+
+		foreach ( array_unique( $field_ids ) as $field_id ) {
+			if ( ! Field::person_is_single( $field_id ) ) {
+				continue;
+			}
+			$ids_key        = 'field-' . $field_id;
+			$guests_key     = PersonGuests::key( $field_id );
+			$current_ids    = $row_id > 0 ? array_map( 'intval', get_post_meta( $row_id, $ids_key, false ) ) : array();
+			$current_guests = $row_id > 0 ? PersonGuests::read( $row_id, $field_id ) : array();
+			$ids            = $id_values[ $ids_key ]['ids'] ?? $current_ids;
+			$guests         = array_key_exists( $guests_key, $meta ) ? PersonGuests::parse( $meta[ $guests_key ] ) : $current_guests;
+			if ( count( $ids ) + count( $guests ) < 2 ) {
+				continue;
+			}
+			$added_guests = array_diff(
+				array_map( 'wp_json_encode', $guests ),
+				array_map( 'wp_json_encode', $current_guests )
+			);
+			if ( array() !== array_diff( $ids, $current_ids ) || array() !== $added_guests ) {
+				return new WP_Error(
+					'cortext_too_many_people',
+					/* translators: %s: meta key being rejected. */
+					sprintf( __( 'Field meta "%s" takes one person.', 'cortext' ), $ids_key ),
+					array(
+						'status' => 400,
+						'key'    => $ids_key,
+					)
+				);
+			}
+		}
+		return null;
 	}
 
 	private static function is_readable_attachment( int $id ): bool {
@@ -984,9 +1049,36 @@ final class Document {
 			return true;
 		}
 		$user = $user_id > 0 ? get_userdata( $user_id ) : false;
-		return $user instanceof \WP_User
-			&& user_can( $user, People::MEMBER_CAPABILITY )
-			&& ( $row_id < 1 || user_can( $user, 'read_post', $row_id ) );
+		return $user instanceof \WP_User && People::can_open( $user, $row_id );
+	}
+
+	/**
+	 * Turns the guests of a person field whose email belongs to a member who
+	 * can open the row into that member, after the users already there.
+	 *
+	 * @param int             $row_id      Row post ID.
+	 * @param int             $field_id    Person field post ID.
+	 * @param string          $post_status Row status, for the value index.
+	 * @param FieldValueIndex $index       Value index to keep in step.
+	 */
+	private static function promote_guests( int $row_id, int $field_id, string $post_status, FieldValueIndex $index ): void {
+		$guests = PersonGuests::read( $row_id, $field_id );
+		if ( array() === $guests ) {
+			return;
+		}
+		$matched = PersonGuests::match_users( $guests, $row_id );
+		if ( array() === $matched['users'] ) {
+			return;
+		}
+
+		$key = 'field-' . $field_id;
+		$ids = array_map( 'intval', get_post_meta( $row_id, $key, false ) );
+		( new FieldValueStore( $index ) )->write_value( $row_id, $field_id, 'person', array_merge( $ids, $matched['users'] ), null, $post_status );
+		if ( array() === $matched['guests'] ) {
+			delete_post_meta( $row_id, PersonGuests::key( $field_id ) );
+		} else {
+			update_post_meta( $row_id, PersonGuests::key( $field_id ), wp_slash( PersonGuests::normalize( $matched['guests'] ) ) );
+		}
 	}
 
 	/**
@@ -1040,6 +1132,10 @@ final class Document {
 		$id_values = $this->prepare_id_values( $meta, max( 0, $post_id ) );
 		if ( $id_values instanceof WP_Error ) {
 			return $id_values;
+		}
+		$too_many = self::reject_too_many_people( $meta, max( 0, $post_id ), $id_values );
+		if ( $too_many instanceof WP_Error ) {
+			return $too_many;
 		}
 		if ( count( $id_values ) > 0 ) {
 			self::$ids_prepared           ??= new \WeakMap();
@@ -1164,6 +1260,15 @@ final class Document {
 				$store->write_value( $row_id, (int) substr( $key, 6 ), $prepared['type'], $prepared['ids'], null, $post->post_status );
 			}
 			unset( self::$ids_prepared[ $request ] );
+		}
+
+		// A guest whose email now belongs to a member becomes that member.
+		foreach ( $trait_posts as $trait_post ) {
+			foreach ( self::collection_field_ids( (int) $trait_post->ID ) as $field_id ) {
+				if ( 'person' === (string) get_post_meta( (int) $field_id, 'type', true ) ) {
+					self::promote_guests( $row_id, (int) $field_id, $post->post_status, $index );
+				}
+			}
 		}
 
 		// On create, `prepare_meta_updates` ran before the row's id existed, so

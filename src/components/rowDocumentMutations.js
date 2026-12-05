@@ -1,5 +1,6 @@
 import { DOCUMENT_POST_TYPE } from '../collections';
 import { TITLE_FIELD_ID } from './dataViewColumns';
+import { isPersonValue, personMeta } from '../utils/person';
 import { isPlaceValue, placeMeta } from '../utils/place';
 
 export function rowDocumentFieldPayload( fieldId, value ) {
@@ -9,6 +10,10 @@ export function rowDocumentFieldPayload( fieldId, value ) {
 
 	if ( isPlaceValue( value ) ) {
 		return { meta: placeMeta( fieldId, value ) };
+	}
+
+	if ( isPersonValue( value ) ) {
+		return { meta: personMeta( fieldId, value ) };
 	}
 
 	return { meta: { [ fieldId ]: value } };

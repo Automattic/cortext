@@ -186,8 +186,11 @@ export function withColumnCalculation( view, fieldId, calculation ) {
 	return nextView;
 }
 
+// A field can count something other than what it filters on: a person
+// property filters by user ID but counts guests too.
 function valuesForField( rows, field ) {
-	return rows.map( ( item ) => field.getValue( { item } ) );
+	const read = field.getCalculationValue ?? field.getValue;
+	return rows.map( ( item ) => read( { item } ) );
 }
 
 function numericValues( values ) {

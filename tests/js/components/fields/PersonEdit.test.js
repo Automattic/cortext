@@ -118,18 +118,123 @@ describe( 'PersonEdit', () => {
 		).not.toBeInTheDocument();
 
 		await click( 'Bo' );
-		expect( onSave ).toHaveBeenLastCalledWith( [ 1, 2 ] );
+		expect( onSave ).toHaveBeenLastCalledWith( {
+			users: [ 1, 2 ],
+			guests: [],
+		} );
 	} );
 
 	it( 'swaps the person when limited to one', async () => {
 		const onSave = await renderEdit( { value: [ ana ], single: true } );
 		await click( 'Bo' );
-		expect( onSave ).toHaveBeenLastCalledWith( [ 2 ] );
+		expect( onSave ).toHaveBeenLastCalledWith( {
+			users: [ 2 ],
+			guests: [],
+		} );
 	} );
 
 	it( 'removes a person', async () => {
 		const onSave = await renderEdit( { value: [ ana, bo ] } );
 		await click( 'Remove Ana' );
-		expect( onSave ).toHaveBeenLastCalledWith( [ 2 ] );
+		expect( onSave ).toHaveBeenLastCalledWith( {
+			users: [ 2 ],
+			guests: [],
+		} );
+	} );
+
+	it( 'adds a name that matches nobody as a guest', async () => {
+		const onSave = await renderEdit( { value: [ ana ] } );
+		searchPeople.mockImplementation( async () => [] );
+		await act( async () => {
+			fireEvent.change( screen.getByLabelText( 'Search people' ), {
+				target: { value: 'Rosa Ortega' },
+			} );
+		} );
+		await settle();
+		await settle();
+
+		expect(
+			screen.queryByText( 'No people found.' )
+		).not.toBeInTheDocument();
+		await click( 'Add “Rosa Ortega”' );
+		expect( onSave ).toHaveBeenLastCalledWith( {
+			users: [ 1 ],
+			guests: [ { name: 'Rosa Ortega' } ],
+		} );
+	} );
+
+	it( 'keeps a guest’s email and removes guests like anyone else', async () => {
+		const rosa = {
+			id: 0,
+			guest: true,
+			name: 'Rosa Ortega',
+			email: 'rosa@example.org',
+		};
+		const onSave = await renderEdit( {
+			value: [ ana, rosa, { id: 0, guest: true, name: 'Cy' } ],
+		} );
+		await click( 'Remove Cy' );
+		expect( onSave ).toHaveBeenLastCalledWith( {
+			users: [ 1 ],
+			guests: [ { name: 'Rosa Ortega', email: 'rosa@example.org' } ],
+		} );
+	} );
+
+	it( 'waits for the search of what is typed before offering a guest', async () => {
+		await renderEdit();
+		searchPeople.mockImplementation( async () => [] );
+		await act( async () => {
+			fireEvent.change( screen.getByLabelText( 'Search people' ), {
+				target: { value: 'Rox' },
+			} );
+		} );
+		await settle();
+		await settle();
+		expect(
+			screen.getByRole( 'button', { name: 'Add “Rox”' } )
+		).toBeInTheDocument();
+
+		// The next search hasn't answered yet.
+		searchPeople.mockImplementation( () => new Promise( () => {} ) );
+		await act( async () => {
+			fireEvent.change( screen.getByLabelText( 'Search people' ), {
+				target: { value: 'Ros' },
+			} );
+		} );
+		await settle();
+		await settle();
+		expect(
+			screen.queryByRole( 'button', { name: /^Add/ } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'does not offer a guest when the only match is already there', async () => {
+		await renderEdit( { value: [ ana ] } );
+		searchPeople.mockImplementation( async () => [ ana ] );
+		await act( async () => {
+			fireEvent.change( screen.getByLabelText( 'Search people' ), {
+				target: { value: 'Ana' },
+			} );
+		} );
+		await settle();
+		await settle();
+		expect(
+			screen.queryByRole( 'button', { name: 'Add “Ana”' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'does not offer a guest who is already there', async () => {
+		await renderEdit( { value: [ { id: 0, guest: true, name: 'Rosa' } ] } );
+		searchPeople.mockImplementation( async () => [] );
+		await act( async () => {
+			fireEvent.change( screen.getByLabelText( 'Search people' ), {
+				target: { value: 'rosa' },
+			} );
+		} );
+		await settle();
+		await settle();
+		expect(
+			screen.queryByRole( 'button', { name: 'Add “rosa”' } )
+		).not.toBeInTheDocument();
 	} );
 } );
