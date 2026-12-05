@@ -115,7 +115,7 @@ final class Test_Notion_Media_Library extends BaseTestCase {
 		$result = $this->library->copy( self::notion_file( 'photo.png' ), $this->document_id );
 
 		$this->assertInstanceOf( \WP_Error::class, $result );
-		$this->assertSame( 'cortext_notion_media_unavailable', $result->get_error_code() );
+		$this->assertSame( 'cortext_notion_media_expired', $result->get_error_code() );
 		$this->assertFileDoesNotExist( $this->download_targets[0] );
 		$this->assertSame( 0, $this->library->find( self::notion_file( 'photo.png' ) ) );
 	}

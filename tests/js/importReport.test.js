@@ -223,7 +223,7 @@ describe( 'causeLines', () => {
 			} ).map( ( { text } ) => text )
 		).toEqual( [
 			'It’s bigger than this site accepts (up to 8 MB).',
-			'Notion’s export doesn’t include it, as it leaves out the files in Files properties.',
+			'The export file doesn’t include it.',
 			'The link Notion gave for the file ran out before it could be copied.',
 			'This site doesn’t accept that kind of file.',
 			'Couldn’t copy it: Timed out.',
@@ -249,13 +249,22 @@ describe( 'causeLines', () => {
 	it( 'says links lead to Notion once, however many there are', () => {
 		expect(
 			causeLines( 'link_not_imported', {
+				kinds: { mention: 1 },
+				causes: [ { cause: 'page_not_imported', detail: 'a' } ],
+			} ).map( ( { text } ) => text )
+		).toEqual( [
+			'It still leads to Notion: the page it links to wasn’t part of this import.',
+		] );
+		expect(
+			causeLines( 'link_not_imported', {
+				kinds: { mention: 1, link: 1 },
 				causes: [
 					{ cause: 'page_not_imported', detail: 'a' },
 					{ cause: 'page_not_imported', detail: 'b' },
 				],
 			} ).map( ( { text } ) => text )
 		).toEqual( [
-			'They still lead to Notion: the pages they link to weren’t part of this import.',
+			'They still lead to Notion: what they link to wasn’t part of this import.',
 		] );
 	} );
 

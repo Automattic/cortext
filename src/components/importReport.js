@@ -374,10 +374,11 @@ function tryAgain() {
  * @param {string}   cause  Cause from the report.
  * @param {string[]} names  What it happened to, quoted, if anything.
  * @param {string}   detail What the cause refers to.
+ * @param {number}   count  How many things the reason covers on the document.
  * @return {Object|null} `{ text, action? }`, or null for a cause it has no
  *                       words for.
  */
-function lossCause( cause, names, detail ) {
+function lossCause( cause, names, detail, count ) {
 	switch ( cause ) {
 		case 'not_shared':
 			return {
@@ -439,10 +440,7 @@ function lossCause( cause, names, detail ) {
 			};
 		case 'file_not_in_export':
 			return {
-				text: __(
-					'Notion’s export doesn’t include it, as it leaves out the files in Files properties.',
-					'cortext'
-				),
+				text: __( 'The export file doesn’t include it.', 'cortext' ),
 				action: __(
 					'Connect to Notion and import from there to bring it in.',
 					'cortext'
@@ -483,8 +481,10 @@ function lossCause( cause, names, detail ) {
 			};
 		case 'page_not_imported':
 			return {
-				text: __(
-					'They still lead to Notion: the pages they link to weren’t part of this import.',
+				text: _n(
+					'It still leads to Notion: the page it links to wasn’t part of this import.',
+					'They still lead to Notion: what they link to wasn’t part of this import.',
+					count,
 					'cortext'
 				),
 			};
@@ -523,6 +523,11 @@ export function causeLines( reason, document ) {
 	}
 	return [ ...groups.values() ].flatMap(
 		( { cause, detail, names } ) =>
-			lossCause( cause, quoted( names ), detail ) ?? []
+			lossCause(
+				cause,
+				quoted( names ),
+				detail,
+				documentCount( document )
+			) ?? []
 	);
 }

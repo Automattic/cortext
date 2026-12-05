@@ -137,7 +137,7 @@ trait FakeNotionFiles {
 		$this->download_targets[] = (string) $args['filename'];
 
 		foreach ( $this->expired_files as $name ) {
-			if ( str_contains( (string) $url, "/{$name}?" ) ) {
+			if ( str_contains( (string) $url, "/{$name}?" ) || str_ends_with( (string) $url, "/{$name}" ) ) {
 				return array(
 					'headers'  => array(),
 					'body'     => '',

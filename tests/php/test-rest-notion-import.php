@@ -1028,6 +1028,25 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( array(), $this->stored_files( $done, $this->row_id( self::row_page_id( 1, 2 ) ) ) );
 	}
 
+	public function test_a_file_another_host_turns_down_isnt_taken_for_an_expired_link(): void {
+		$this->expired_files = array( 'diagram.png' );
+		$this->with_files( self::row_page_id( 1, 1 ), array( self::external_file( 'https://images.test/diagram.png' ) ) );
+
+		$done = $this->import_files();
+
+		$this->assertSame(
+			array(
+				array(
+					'cause'  => Report::CAUSE_FILE_FAILED,
+					'label'  => 'Files',
+					'detail' => 'The file could not be downloaded.',
+				),
+			),
+			$this->job_report( $done['job_id'] )[ Report::FILE_NOT_COPIED ]['documents'][ $this->row_id( self::row_page_id( 1, 1 ) ) ]['causes'],
+			'Importing again wouldn\'t give it a fresh link.'
+		);
+	}
+
 	public function test_a_file_larger_than_the_site_accepts_says_the_limit(): void {
 		$this->with_files( self::row_page_id( 1, 1 ), array( self::hosted_file( 'contract.pdf' ) ) );
 		$limit = static fn(): int => 16;

@@ -1996,12 +1996,7 @@ final class NotionController {
 		// weren't copied.
 		$listed                 = (array) ( $job['skipped'][ Report::FILE_NOT_COPIED ]['documents'][ $row_id ]['labels'] ?? array() );
 		list( $cause, $detail ) = self::file_cause( $copied );
-		$report                 = new Report( $job['skipped'] );
-		$report->add( Report::FILE_NOT_COPIED, 'files', $row_id, 1, in_array( $label, $listed, true ) ? '' : $label, $cause, $detail );
-		$job['skipped'] = $report->to_array();
-		if ( null !== $this->owner ) {
-			$job['collections'][ $this->owner ]['skipped'] = self::add_counts( $job['collections'][ $this->owner ]['skipped'], array( Report::FILE_NOT_COPIED => array( 'files' => 1 ) ) );
-		}
+		$this->add_loss( $job, Report::FILE_NOT_COPIED, 'files', $row_id, $cause, $detail, in_array( $label, $listed, true ) ? '' : $label );
 	}
 
 	/**
@@ -2031,7 +2026,7 @@ final class NotionController {
 	 *                                    imported, from
 	 *                                    `BlockConverter::links()`.
 	 */
-	private function finish_content( string $job_id, array &$job, array &$state, int $document_id, $skipped, array $links = array() ): void {
+	private function finish_content( string $job_id, array &$job, array &$state, int $document_id, $skipped, array $links ): void {
 		if ( is_wp_error( $skipped ) ) {
 			$this->add_loss( $job, Report::SAVE_FAILED, 'content', $document_id, Report::CAUSE_SAVE_ERROR, $skipped->get_error_message() );
 		} else {

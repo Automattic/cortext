@@ -61,7 +61,7 @@ Each entry can also carry a cause, which narrows the reason down so Imports can 
 | Reason | Cause | Detail |
 | --- | --- | --- |
 | `unreadable` | `not_shared` (a 404: not shared with the integration, or deleted; Notion doesn't tell them apart), `no_access` (a 403: the integration isn't allowed to read it), `not_in_export` (any miss in an export import) | |
-| `file_not_copied` | `file_expired` (the file host turned the link down with a 400 or 403), `file_too_large`, `file_type_not_allowed`, `file_not_in_export` (an export that doesn't hold the file, like those in files properties), `file_failed` (anything else, or a copy cut short by a tick that died) | the site's upload limit for `file_too_large`, the error for `file_failed` |
+| `file_not_copied` | `file_expired` (the host of a file Notion keeps turned the link down with a 400 or 403; any other host's refusal is `file_failed`), `file_too_large`, `file_type_not_allowed`, `file_not_in_export` (an export that doesn't hold the file, like those in files properties), `file_failed` (anything else, or a copy cut short by a tick that died) | the site's upload limit for `file_too_large`, the error for `file_failed` |
 | `save_failed` | `save_error` | the error |
 | `link_not_imported` | `page_not_imported` | the linked page's Notion id, so Imports can later offer to bring it in |
 | `property_not_imported`, `values_only` | the reason the properties phase gives (see [Relations](#relations), [Rollups](#rollups) and [Formulas](#formulas)) | the collection a relation links to, or the property a rollup depends on |
