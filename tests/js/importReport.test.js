@@ -85,7 +85,7 @@ describe( 'documentDetail', () => {
 		).toBe( '1 cover, 1 file that couldn’t be copied, “Attachments”' );
 	} );
 
-	it( 'leaves property names to the lines that say why', () => {
+	it( 'leaves names to the lines that say why', () => {
 		expect(
 			documentDetail( 'property_not_imported', {
 				kinds: { rollup: 1 },
@@ -93,6 +93,21 @@ describe( 'documentDetail', () => {
 				causes: [ { cause: 'rollup_unsupported', label: 'Total' } ],
 			} )
 		).toBe( '' );
+		expect(
+			documentDetail( 'save_failed', {
+				kinds: { document: 1 },
+				labels: [ 'Plan' ],
+				causes: [
+					{ cause: 'save_error', label: 'Plan', detail: 'Nope.' },
+				],
+			} )
+		).toBe( '' );
+		expect(
+			documentDetail( 'save_failed', {
+				kinds: { document: 1 },
+				labels: [ 'Plan' ],
+			} )
+		).toBe( '“Plan”' );
 	} );
 
 	it( 'has nothing to add for a document whose content wasn’t saved', () => {
@@ -121,6 +136,11 @@ describe( 'causeLines', () => {
 						detail: 'Projects',
 					},
 					{ cause: 'relation_target_not_imported', label: 'Sprint' },
+					{
+						cause: 'relation_target_unavailable',
+						label: 'Owner',
+						detail: 'People',
+					},
 					{
 						cause: 'rollup_relation_skipped',
 						label: 'Project count',
@@ -156,6 +176,10 @@ describe( 'causeLines', () => {
 			{
 				text: '“Sprint” wasn’t imported: it links to a collection that wasn’t part of this import.',
 				action: 'Import that collection too, then import this again.',
+			},
+			{
+				text: '“Owner” wasn’t imported: it links to People, which can’t take new links right now.',
+				action: 'Check that People isn’t archived, locked or still importing, then import this again.',
 			},
 			{
 				text: '“Project count” wasn’t imported: it rolls up “Project”, which wasn’t imported.',

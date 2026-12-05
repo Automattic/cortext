@@ -2746,8 +2746,16 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->tick( $started['job_id'] );
 		$causes = $this->property_causes( $started['job_id'], $started['document_id'] );
 
-		$this->assertSame( 'relation_target_not_imported', $causes[0]['cause'] );
-		$this->assertSame( 'Project', $causes[0]['label'] );
+		// One in Trash isn't found, so importing Projects again brings a
+		// copy the relation can link to; the others stay as they are.
+		$this->assertSame(
+			array(
+				'cause'  => 'trash' === $state ? 'relation_target_not_imported' : 'relation_target_unavailable',
+				'label'  => 'Project',
+				'detail' => 'Projects',
+			),
+			$causes[0]
+		);
 		$this->assertSame( $fields, Document::collection_field_ids( $projects ) );
 	}
 
@@ -2788,7 +2796,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			$this->assertSame( array(), $causes );
 			$this->assertSame( (string) $projects_job['document_id'], (string) get_post_meta( $this->field_named( $started['document_id'], 'Project' ), 'related_collection_id', true ) );
 		} else {
-			$this->assertSame( 'relation_target_not_imported', $causes[0]['cause'] );
+			$this->assertSame( 'relation_target_unavailable', $causes[0]['cause'] );
 		}
 	}
 
@@ -2817,7 +2825,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->tick( $started['job_id'] );
 		$causes = $this->property_causes( $started['job_id'], $started['document_id'] );
 
-		$this->assertSame( array( 'Project', 'relation_target_not_imported' ), array( $causes[0]['label'], $causes[0]['cause'] ) );
+		$this->assertSame( array( 'Project', 'relation_target_unavailable' ), array( $causes[0]['label'], $causes[0]['cause'] ) );
 		$this->assertSame( $fields, Document::collection_field_ids( $projects ), 'Projects keeps its one Tasks property.' );
 	}
 

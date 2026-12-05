@@ -1097,8 +1097,17 @@ final class NotionController {
 			foreach ( $notes[ $data_source_id ] as $note ) {
 				// Formulas came in as their values; the rest didn't come in.
 				$reason = 'formula' === $note['type'] ? Report::VALUES_ONLY : Report::PROPERTY_NOT_IMPORTED;
-				$detail = isset( $note['target'] ) ? $this->left_out_title( $notion, $note['target'], $titles ) : (string) ( $note['detail'] ?? '' );
-				$report->add( $reason, $note['type'], $source['collection_id'], 1, $note['property'], $note['reason'], $detail );
+				$cause  = $note['reason'];
+				$detail = (string) ( $note['detail'] ?? '' );
+				if ( isset( $note['target'] ) ) {
+					// A collection an earlier import made of the target is
+					// there, but can't take links now: archived, locked,
+					// paired with another copy or still bringing its rows in.
+					$existing = $importer->find_collection( $note['target'] );
+					$cause    = $existing > 0 ? 'relation_target_unavailable' : $cause;
+					$detail   = $existing > 0 ? (string) get_post_field( 'post_title', $existing ) : $this->left_out_title( $notion, $note['target'], $titles );
+				}
+				$report->add( $reason, $note['type'], $source['collection_id'], 1, $note['property'], $cause, $detail );
 				if ( null !== $index ) {
 					$job['collections'][ $index ]['skipped'] = self::add_counts(
 						$job['collections'][ $index ]['skipped'],

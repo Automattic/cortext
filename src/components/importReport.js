@@ -140,9 +140,11 @@ export function documentDetail( reason, document ) {
 			...quoted( document.labels ?? [] ),
 		].join( ', ' );
 	}
-	// Each property's cause line names it already.
+	// Each cause line names what it's about already.
 	if (
-		( reason === 'property_not_imported' || reason === 'values_only' ) &&
+		[ 'property_not_imported', 'values_only', 'save_failed' ].includes(
+			reason
+		) &&
 		document.causes?.length
 	) {
 		return '';
@@ -266,6 +268,26 @@ function propertyCause( cause, name, detail ) {
 							'cortext'
 						),
 				  };
+		case 'relation_target_unavailable':
+			return {
+				text: sprintf(
+					/* translators: 1: property name, 2: collection name */
+					__(
+						'%1$s wasn’t imported: it links to %2$s, which can’t take new links right now.',
+						'cortext'
+					),
+					name,
+					detail
+				),
+				action: sprintf(
+					/* translators: %s: collection name */
+					__(
+						'Check that %s isn’t archived, locked or still importing, then import this again.',
+						'cortext'
+					),
+					detail
+				),
+			};
 		case 'rollup_relation_skipped':
 			return {
 				text: sprintf(

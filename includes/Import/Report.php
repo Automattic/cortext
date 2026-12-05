@@ -45,7 +45,8 @@
  *   in the source).
  * - `property_not_imported` and `values_only`: the source's own reason,
  *   like `rollup_relation_skipped` (detail: the property it depends on, or
- *   the collection a relation links to).
+ *   the collection a relation links to). A relation whose collection is in
+ *   Cortext but can't take links has `relation_target_unavailable`.
  *
  * @package Cortext
  */
