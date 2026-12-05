@@ -3,7 +3,7 @@
  * page includes, and what the import bar offers.
  */
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 
 jest.mock( '@tanstack/react-router', () => ( {
 	useNavigate: () => jest.fn(),
@@ -197,5 +197,137 @@ describe( 'NotionPicker', () => {
 		expect(
 			screen.getByText( 'Nothing matches that search.' )
 		).toBeVisible();
+	} );
+
+	describe( 'checking first', () => {
+		const collections = [
+			{
+				id: 'ds-tasks',
+				title: 'Tasks',
+				parent_id: 'handbook',
+				relation_targets: [],
+			},
+			{
+				id: 'ds-projects',
+				title: 'Projects',
+				parent_id: '',
+				relation_targets: [],
+			},
+		];
+		const preview = {
+			collections: [
+				{
+					data_source_id: 'ds-tasks',
+					title: 'Tasks',
+					updating: false,
+					blocked: null,
+				},
+			],
+			skipped: [
+				{
+					reason: 'values_only',
+					count: 1,
+					kinds: { formula: 1 },
+					documents: [
+						{
+							id: 'ds-tasks',
+							title: 'Tasks',
+							is_collection: true,
+							kinds: { formula: 1 },
+							labels: [ 'Overdue' ],
+							causes: [
+								{
+									cause: 'formula_static',
+									label: 'Overdue',
+									detail: '',
+								},
+							],
+						},
+					],
+				},
+			],
+		};
+
+		it( 'previews the collections a picked page brings, then imports', async () => {
+			const onPreview = jest.fn().mockResolvedValue( preview );
+			const { onImportPages } = renderPicker( {
+				collections,
+				onPreview,
+			} );
+
+			fireEvent.click(
+				screen.getByRole( 'checkbox', { name: 'Handbook' } )
+			);
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Check first' } )
+			);
+
+			expect( onPreview ).toHaveBeenCalledWith( [ 'ds-tasks' ] );
+			expect(
+				await screen.findByText(
+					'1 property that will come in as plain values'
+				)
+			).toBeVisible();
+			expect(
+				screen.getByText(
+					'“Overdue” will come in as the values Notion calculated: Cortext can’t run its formula yet.'
+				)
+			).toBeVisible();
+
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Import 1' } )
+			);
+			expect( onImportPages ).toHaveBeenCalledTimes( 1 );
+			expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+		} );
+
+		it( 'won’t import a collection that can’t be updated', async () => {
+			renderPicker( {
+				collections,
+				onPreview: jest.fn().mockResolvedValue( {
+					collections: [
+						{
+							...preview.collections[ 0 ],
+							updating: true,
+							blocked:
+								'Tasks was imported before and is archived. Unarchive it to import it again.',
+						},
+					],
+					skipped: [],
+				} ),
+			} );
+
+			fireEvent.click(
+				screen.getByRole( 'checkbox', { name: 'Handbook' } )
+			);
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Check first' } )
+			);
+
+			// The notice also speaks its message, so it shows up twice.
+			expect(
+				(
+					await screen.findAllByText(
+						'Tasks was imported before and is archived. Unarchive it to import it again.'
+					)
+				)[ 0 ]
+			).toBeVisible();
+			const dialog = screen.getByRole( 'dialog' );
+			expect(
+				within( dialog ).getByRole( 'button', { name: 'Import 1' } )
+			).toHaveAttribute( 'aria-disabled', 'true' );
+		} );
+
+		it( 'isn’t offered for a pick with no collections', () => {
+			renderPicker( { onPreview: jest.fn() } );
+
+			fireEvent.click(
+				screen.getByRole( 'checkbox', { name: 'Handbook' } )
+			);
+
+			expect(
+				screen.queryByRole( 'button', { name: 'Check first' } )
+			).not.toBeInTheDocument();
+		} );
 	} );
 } );

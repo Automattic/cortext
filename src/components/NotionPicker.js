@@ -12,6 +12,7 @@ import {
 import { chevronDown, chevronRight } from '@wordpress/icons';
 import { useNavigate } from '@tanstack/react-router';
 
+import ImportPreview from './ImportPreview';
 import { listIconForRecord } from '../documents';
 import { computeDocumentUri } from '../router/useResolveEntity';
 
@@ -166,6 +167,9 @@ const titleOrUntitled = ( node ) => node.title || __( '(untitled)', 'cortext' );
  * @param {Function} props.onImportPages       Imports one page.
  * @param {Function} props.onImportCollections Imports collection ids
  *                                             together.
+ * @param {Function} [props.onPreview]         Previews importing collection
+ *                                             ids together; resolves to
+ *                                             what they'd leave out.
  */
 export default function NotionPicker( {
 	pages,
@@ -173,6 +177,7 @@ export default function NotionPicker( {
 	importJobs,
 	onImportPages,
 	onImportCollections,
+	onPreview,
 } ) {
 	const { nodes, childrenOf } = useMemo(
 		() => buildTree( pages, collections ),
@@ -181,6 +186,7 @@ export default function NotionPicker( {
 	const [ picked, setPicked ] = useState( () => new Set() );
 	const [ expanded, setExpanded ] = useState( {} );
 	const [ query, setQuery ] = useState( '' );
+	const [ previewing, setPreviewing ] = useState( false );
 
 	// An item imported here since the lists loaded opens what it became.
 	const current = ( node ) => {
@@ -199,6 +205,14 @@ export default function NotionPicker( {
 			ancestorsOf( nodes, id ).some( ( parent ) => picked.has( parent ) )
 		)
 	);
+	// The collections the pick brings, picked or inside a picked page.
+	const previewIds = [ ...nodes.values() ]
+		.filter(
+			( node ) =>
+				node.kind === 'collection' &&
+				( picked.has( node.id ) || included.has( node.id ) )
+		)
+		.map( ( node ) => node.id );
 	// Jobs run one after another, so a collection imported or queued here,
 	// or inside a page that was, comes in before this pick.
 	const suggestions = missingRelations(
@@ -368,7 +382,23 @@ export default function NotionPicker( {
 					</Text>
 				) ) }
 			{ items.length > 0 && (
-				<PickerBar items={ items } onImport={ handleImport } />
+				<PickerBar
+					items={ items }
+					onImport={ handleImport }
+					onCheck={
+						onPreview && previewIds.length
+							? () => setPreviewing( true )
+							: null
+					}
+				/>
+			) }
+			{ previewing && (
+				<ImportPreview
+					check={ () => onPreview( previewIds ) }
+					importLabel={ importLabel( items ) }
+					onImport={ handleImport }
+					onClose={ () => setPreviewing( false ) }
+				/>
 			) }
 		</div>
 	);
@@ -512,7 +542,22 @@ function PickerRow( {
 	);
 }
 
-function PickerBar( { items, onImport } ) {
+// The import button's label: Update when every item was imported before.
+function importLabel( items ) {
+	return items.every( ( item ) => item.document_id )
+		? sprintf(
+				/* translators: %d: number of items to update from Notion */
+				__( 'Update %d', 'cortext' ),
+				items.length
+		  )
+		: sprintf(
+				/* translators: %d: number of items to import from Notion */
+				__( 'Import %d', 'cortext' ),
+				items.length
+		  );
+}
+
+function PickerBar( { items, onImport, onCheck } ) {
 	const pageCount = items.filter( ( item ) => item.kind === 'page' ).length;
 	const collectionCount = items.length - pageCount;
 	const updates = items.filter( ( item ) => item.document_id ).length;
@@ -575,19 +620,16 @@ function PickerBar( { items, onImport } ) {
 						</Text>
 					) }
 				</Text>
-				<Button variant="primary" onClick={ onImport }>
-					{ updates === items.length
-						? sprintf(
-								/* translators: %d: number of items to update from Notion */
-								__( 'Update %d', 'cortext' ),
-								items.length
-						  )
-						: sprintf(
-								/* translators: %d: number of items to import from Notion */
-								__( 'Import %d', 'cortext' ),
-								items.length
-						  ) }
-				</Button>
+				<HStack justify="flex-end" expanded={ false }>
+					{ onCheck && (
+						<Button variant="secondary" onClick={ onCheck }>
+							{ __( 'Check first', 'cortext' ) }
+						</Button>
+					) }
+					<Button variant="primary" onClick={ onImport }>
+						{ importLabel( items ) }
+					</Button>
+				</HStack>
 			</HStack>
 		</div>
 	);

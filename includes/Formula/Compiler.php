@@ -95,18 +95,33 @@ final class Compiler {
 	 * @throws FormulaParseError When the expression is invalid.
 	 */
 	public function compile( string $expression, int $collection_id, int $self_field_id = 0, array $previous_refs = array(), array $formula_overrides = array() ): array {
+		$compiled = $this->compile_with_fields( $expression, $this->collection_field_map( $collection_id, $formula_overrides ), $self_field_id, $previous_refs );
+		$this->assert_no_cycle( $collection_id, $self_field_id, $compiled['deps'] );
+		return $compiled;
+	}
+
+	/**
+	 * Compiles a formula against fields given in the shape of
+	 * `collection_field_map()`, which may not exist yet, like the ones an
+	 * import preview expects to create. Cycles through stored formulas
+	 * aren't checked, since there may be none to read.
+	 *
+	 * @param string $expression    Formula expression text.
+	 * @param array  $field_map     Fields keyed by id; see `field_entry()`.
+	 * @param int    $self_field_id The formula's own field id, if any.
+	 * @param array  $previous_refs References resolved last time.
+	 * @return array{ast:array<string,mixed>,deps:int[],result_type:string,volatile:bool,refs:array<string,array<string,mixed>>}
+	 * @throws FormulaParseError When the expression is invalid.
+	 */
+	public function compile_with_fields( string $expression, array $field_map, int $self_field_id = 0, array $previous_refs = array() ): array {
 		$tokens  = ( new Lexer() )->tokenize( $expression );
 		$raw_ast = ( new Parser( $tokens ) )->parse();
 		$this->assert_ast_limits( $raw_ast );
-		$field_map = $this->collection_field_map( $collection_id, $formula_overrides );
-		$resolved  = $this->resolve_node( $raw_ast, $field_map, $self_field_id, $previous_refs );
-
-		$deps = array_values( array_unique( array_map( 'intval', $resolved['deps'] ) ) );
-		$this->assert_no_cycle( $collection_id, $self_field_id, $deps );
+		$resolved = $this->resolve_node( $raw_ast, $field_map, $self_field_id, $previous_refs );
 
 		return array(
 			'ast'         => $resolved['node'],
-			'deps'        => $deps,
+			'deps'        => array_values( array_unique( array_map( 'intval', $resolved['deps'] ) ) ),
 			'result_type' => (string) $resolved['type'],
 			'volatile'    => ! empty( $resolved['volatile'] ),
 			'refs'        => $resolved['refs'],
@@ -114,10 +129,36 @@ final class Compiler {
 	}
 
 	/**
+	 * One field as a formula reads it, for `compile_with_fields()`.
+	 *
+	 * @param int    $id          Field id.
+	 * @param string $title       Field title, which `prop()` names.
+	 * @param string $type        Field type.
+	 * @param string $result_type Type of the values it holds: its own type,
+	 *                            except for a formula's result.
+	 * @param bool   $multiple    Whether it holds a list.
+	 * @param bool   $volatile    Whether it's a formula that changes with time.
+	 * @return array{id:int,title:string,type:string,result_type:string,multiple:bool,volatile:bool}
+	 */
+	public static function field_entry( int $id, string $title, string $type, string $result_type, bool $multiple, bool $volatile = false ): array {
+		return array(
+			'id'          => $id,
+			'title'       => $title,
+			'type'        => $type,
+			'result_type' => self::formula_result_type_for_reference( $result_type ),
+			'multiple'    => $multiple,
+			'volatile'    => $volatile,
+		);
+	}
+
+	/**
+	 * A collection's fields as a formula reads them.
+	 *
+	 * @param int                                                $collection_id     Collection post ID.
 	 * @param array<int,array{result_type:string,volatile:bool}> $formula_overrides Compiled formula metadata not yet persisted.
 	 * @return array<int,array{id:int,title:string,type:string,result_type:string,multiple:bool,volatile:bool}>
 	 */
-	private function collection_field_map( int $collection_id, array $formula_overrides = array() ): array {
+	public function collection_field_map( int $collection_id, array $formula_overrides = array() ): array {
 		$map = array();
 		foreach ( Document::collection_field_ids( $collection_id ) as $raw_field_id ) {
 			$field_id = (int) $raw_field_id;
@@ -132,20 +173,20 @@ final class Compiler {
 				$result_type = (string) ( $formula_overrides[ $field_id ]['result_type'] ?? $result_type );
 				$volatile    = ! empty( $formula_overrides[ $field_id ]['volatile'] );
 			}
-			$map[ $field_id ] = array(
-				'id'          => $field_id,
-				'title'       => $field->post_title,
-				'type'        => $type,
-				'result_type' => $this->formula_result_type_for_reference( $result_type ),
-				'multiple'    => in_array( $type, array( 'multiselect', 'files' ), true )
+			$map[ $field_id ] = self::field_entry(
+				$field_id,
+				$field->post_title,
+				$type,
+				$result_type,
+				in_array( $type, array( 'multiselect', 'files' ), true )
 					|| ( 'relation' === $type && Relations::relation_is_multiple( $field_id ) ),
-				'volatile'    => $volatile,
+				$volatile
 			);
 		}
 		return $map;
 	}
 
-	private function formula_result_type_for_reference( string $type ): string {
+	private static function formula_result_type_for_reference( string $type ): string {
 		return match ( $type ) {
 			'email', 'phone', 'url', 'select' => 'text',
 			default => $type,

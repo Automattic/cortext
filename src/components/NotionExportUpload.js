@@ -20,6 +20,7 @@ import {
 import { Step } from './NotionConnect';
 import NotionPicker from './NotionPicker';
 import { uploadExport } from './notionExport';
+import { previewImport } from './notionImportPreview';
 
 /**
  * How to export from Notion, then a place to drop the file. Once the file
@@ -102,6 +103,7 @@ export default function NotionExportUpload( {
 				onImportCollections={ ( ids, title ) =>
 					onImportCollections( id, ids, title )
 				}
+				onPreview={ ( ids ) => previewImport( ids, id ) }
 				onCancel={ reset }
 			/>
 		);
@@ -189,6 +191,7 @@ function ExportPicker( {
 	importJobs,
 	onImportPages,
 	onImportCollections,
+	onPreview,
 	onCancel,
 } ) {
 	return (
@@ -243,6 +246,7 @@ function ExportPicker( {
 				importJobs={ importJobs }
 				onImportPages={ onImportPages }
 				onImportCollections={ onImportCollections }
+				onPreview={ onPreview }
 			/>
 			<div>
 				<Button variant="tertiary" onClick={ onCancel }>

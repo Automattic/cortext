@@ -32,6 +32,7 @@ import {
 	getConnection,
 	runImport,
 } from './notionImport';
+import { previewImport } from './notionImportPreview';
 import { DOCUMENT_POST_TYPE, FULL_PAGE_COLLECTION_QUERY } from '../collections';
 import { ACTIVE_PAGES_QUERY } from './page-queries';
 import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
@@ -536,6 +537,7 @@ function ImportBody( {
 				importJobs={ importJobs }
 				onImportPages={ onImportPage }
 				onImportCollections={ onImportCollections }
+				onPreview={ previewImport }
 			/>
 			{ ! pagesList.hasResolved && (
 				<HStack justify="flex-start" expanded={ false }>

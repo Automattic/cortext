@@ -175,6 +175,46 @@ final class Test_Import_Report extends BaseTestCase {
 		$this->assertSame( array( 'rollup_unsupported' ), array_column( $document['causes'], 'cause' ), 'Only what came with a cause has one.' );
 	}
 
+	public function test_a_preview_lists_what_it_foresees_by_the_sources_id(): void {
+		$report = new Report();
+		$report->add( Report::VALUES_ONLY, 'formula', 'ds-tasks', 1, 'Estimate', 'values_only' );
+		$report->add( Report::VALUES_ONLY, 'formula', 'ds-hidden', 1, 'Total' );
+
+		$this->assertSame(
+			array(
+				array(
+					'reason'    => Report::VALUES_ONLY,
+					'count'     => 2,
+					'kinds'     => array( 'formula' => 2 ),
+					'documents' => array(
+						array(
+							'title'  => 'Tasks',
+							'kinds'  => array( 'formula' => 1 ),
+							'labels' => array( 'Estimate' ),
+							'causes' => array(
+								array(
+									'cause'  => 'values_only',
+									'label'  => 'Estimate',
+									'detail' => '',
+								),
+							),
+						),
+					),
+				),
+			),
+			json_decode(
+				(string) wp_json_encode(
+					Report::for_display(
+						$report->to_array(),
+						static fn( $id ): ?array => 'ds-tasks' === $id ? array( 'title' => 'Tasks' ) : null
+					)
+				),
+				true
+			),
+			'One the caller leaves out still counts.'
+		);
+	}
+
 	public function test_store_keeps_the_newest_imports_first(): void {
 		for ( $i = 1; $i <= ReportStore::MAX_IMPORTS + 2; $i++ ) {
 			ReportStore::add( $this->import( "job-{$i}" ) );
