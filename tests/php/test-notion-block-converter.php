@@ -798,6 +798,54 @@ final class Test_Notion_Block_Converter extends BaseTestCase {
 		$this->assertSame( '<!-- wp:paragraph --><p>Ask @Ada Lovelace</p><!-- /wp:paragraph -->', $markup );
 	}
 
+	public function test_people_mentions_of_a_matched_person_become_person_mentions(): void {
+		$ada       = (int) wp_insert_user(
+			array(
+				'user_login'   => uniqid( 'ada_', false ),
+				'user_pass'    => 'password',
+				'display_name' => 'Ada & Co',
+				'role'         => 'editor',
+			)
+		);
+		$seen      = array();
+		$converter = new BlockConverter(
+			null,
+			null,
+			static function ( array $user ) use ( $ada, &$seen ): int {
+				$seen[] = $user['id'];
+				return 'u1' === $user['id'] ? $ada : 0;
+			}
+		);
+		$mention   = static fn( string $id, string $text ): array => array(
+			'type'       => 'mention',
+			'plain_text' => $text,
+			'mention'    => array(
+				'type' => 'user',
+				'user' => array( 'id' => $id ),
+			),
+		);
+
+		$markup = $converter->to_markup(
+			array(
+				$this->block(
+					'paragraph',
+					array(
+						$this->text( 'Ask ' ),
+						$mention( 'u1', '@Ada' ),
+						$this->text( ' or ' ),
+						$mention( 'u2', '@Grace' ),
+					)
+				),
+			)
+		);
+
+		$this->assertSame(
+			'<!-- wp:paragraph --><p>Ask <span class="cortext-person-mention" data-crtxt-user="' . $ada . '">Ada &amp; Co</span> or @Grace</p><!-- /wp:paragraph -->',
+			$markup
+		);
+		$this->assertSame( array( 'u1', 'u2' ), $seen );
+	}
+
 	public function test_mentions_of_untitled_documents_still_show(): void {
 		$document_id = (int) wp_insert_post(
 			array(

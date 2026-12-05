@@ -27,6 +27,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Block\Callout;
 use Cortext\Import\Report;
+use Cortext\Mention\Mention;
 
 final class BlockConverter {
 
@@ -91,6 +92,13 @@ final class BlockConverter {
 	private array $notes = array();
 
 	/**
+	 * Finds the site user a Notion user mention points to.
+	 *
+	 * @var callable(array):int
+	 */
+	private $find_person;
+
+	/**
 	 * Sets up a converter for one page.
 	 *
 	 * @param callable|null $find_document Given a Notion page or database id
@@ -105,10 +113,14 @@ final class BlockConverter {
 	 *                                     shows and the import notes, as
 	 *                                     `Importer::block_view()`. Without
 	 *                                     one, blocks show their default.
+	 * @param callable|null $find_person   Given a Notion user object,
+	 *                                     returns the id of the site user
+	 *                                     mentions of them point to, or 0.
 	 */
-	public function __construct( ?callable $find_document = null, ?callable $view_for = null ) {
+	public function __construct( ?callable $find_document = null, ?callable $view_for = null, ?callable $find_person = null ) {
 		$this->find_document = $find_document ?? static fn(): int => 0;
 		$this->view_for      = $view_for;
+		$this->find_person   = $find_person ?? static fn(): int => 0;
 	}
 
 	/**
@@ -1217,6 +1229,9 @@ final class BlockConverter {
 		}
 		$mention = (array) ( $fragment['mention'] ?? array() );
 		$type    = (string) ( $mention['type'] ?? '' );
+		if ( 'user' === $type ) {
+			return $this->person_mention( (array) ( $mention['user'] ?? array() ) );
+		}
 		if ( 'page' !== $type && 'database' !== $type ) {
 			return null;
 		}
@@ -1227,6 +1242,29 @@ final class BlockConverter {
 			$this->skip_link( 'mention', $target );
 		}
 		return $anchor;
+	}
+
+	/**
+	 * A person mention of the site user a Notion user mention matches, or
+	 * null to keep the mention's text.
+	 *
+	 * @param array $user Notion user object.
+	 */
+	private function person_mention( array $user ): ?string {
+		$user_id = (int) ( $this->find_person )( $user );
+		$person  = $user_id > 0 ? get_userdata( $user_id ) : false;
+		if ( ! $person instanceof \WP_User ) {
+			return null;
+		}
+		return sprintf(
+			'<span class="%1$s" %2$s="%3$d">%4$s</span>',
+			Mention::PERSON_CLASS,
+			Mention::PERSON_ATTRIBUTE,
+			$user_id,
+			// Display names can come with entities already; this doesn't
+			// encode them twice.
+			esc_html( (string) $person->display_name )
+		);
 	}
 
 	/**

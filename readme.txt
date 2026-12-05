@@ -65,7 +65,7 @@ Cortext is in beta and feedback helps. Open an issue at https://github.com/Autom
 
 Cortext runs inside your WordPress install. It reaches two external services, each only when you ask: the optional Notion import, and OpenStreetMap's place search.
 
-The import reads content from a Notion workspace into Cortext. It runs only when you connect Notion with an integration token and start an import; nothing leaves your site otherwise. The token is saved on your site for the user who added it, and deleted when they disconnect. When you connect or run an import, Cortext sends that token and the IDs of the collections you picked to the Notion API at api.notion.com, which returns the content to store in WordPress.
+The import reads content from a Notion workspace into Cortext. It runs only when you connect Notion with an integration token and start an import; nothing leaves your site otherwise. The token is saved on your site for the user who added it, and deleted when they disconnect. When you connect or run an import, Cortext sends that token and the IDs of the collections you picked to the Notion API at api.notion.com, which returns the content to store in WordPress. To match the people in that content to users of your site, the import also reads their email addresses when the integration can see them; people with no account here are kept by name, with their email when Notion shares it.
 
 Notion's Terms of Service (https://www.notion.so/28ffdd083dc3473e9c2da6ec011b58ac) and Privacy Policy (https://www.notion.com/trust/privacy-policy) cover that traffic.
 

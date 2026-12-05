@@ -111,7 +111,7 @@ final class Preview {
 				}
 				$type = Importer::cortext_type_for( (string) ( $prop['type'] ?? '' ) );
 				if ( null !== $type ) {
-					$this->add_field( (string) $data_source_id, $prop, (string) $name, $type, in_array( $type, array( 'multiselect', 'files' ), true ) );
+					$this->add_field( (string) $data_source_id, $prop, (string) $name, $type, in_array( $type, array( 'multiselect', 'files', 'person' ), true ) );
 				}
 			}
 		}

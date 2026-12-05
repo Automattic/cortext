@@ -12,6 +12,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Documents;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
 use Cortext\Notion\Export\Export;
@@ -722,6 +723,27 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 		$this->assertSame( 'Zed', get_post_meta( $this->document( $zed ), $field, true ) );
 		$this->assertSame( 'Zed notes.', wp_strip_all_tags( $this->content( $zed ) ) );
 		$this->assertSame( 'Amy', get_post_meta( $this->document( $amy ), $field, true ) );
+	}
+
+	public function test_people_in_an_export_come_in_as_guests_by_name(): void {
+		$files = $this->workspace();
+		$csv   = 'Workspace/Projects ' . self::hex( self::PROJECTS ) . '.csv';
+		$page  = 'Workspace/Projects/Alpha ' . self::hex( self::ALPHA ) . '.html';
+		// An export has names only, never emails.
+		$files[ $csv ]  = str_replace( ".html),Ada\n", '.html),"Ada, Zed"' . "\n", $files[ $csv ] );
+		$files[ $page ] = str_replace( '</tbody></table></header>', '<tr class="property-row property-row-person"><th>Owner</th><td>Ada, Zed</td></tr></tbody></table></header>', $files[ $page ] );
+
+		$job = $this->import( $this->upload( $this->archive( $files ) ) );
+
+		$owner = $this->field( $this->collection( 'Projects' ), 'Owner' );
+		$alpha = $this->document( self::ALPHA );
+		$this->assertSame( 'person', get_post_meta( $owner, 'type', true ) );
+		$this->assertSame( array(), get_post_meta( $alpha, "field-{$owner}", false ) );
+		$this->assertSame( array( 'Ada', 'Zed' ), array_column( PersonGuests::read( $alpha, $owner ), 'name' ) );
+		$this->assertSame(
+			array( 'people_by_name' ),
+			array_values( array_filter( array_column( (array) $job['notes'], 'reason' ), static fn( string $reason ): bool => 'people_by_name' === $reason ) )
+		);
 	}
 
 	public function test_a_row_that_gets_a_page_keeps_the_row_its_made_up_id_named(): void {

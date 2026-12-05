@@ -1053,6 +1053,15 @@ final class NotionController {
 			$rows           = $importer->import_rows( (int) $collection_id, $results, $report, $job_id );
 			$before         = $job['skipped'];
 			$job['skipped'] = $report->to_array();
+			// Nothing was left out, so it's a note, and one per job is enough.
+			if ( $rows['people_by_name'] && ! in_array( 'people_by_name', array_column( $job['notes'] ?? array(), 'reason' ), true ) ) {
+				$job['notes'][] = array(
+					'collection_id' => (int) $collection_id,
+					'collection'    => (string) get_post_field( 'post_title', (int) $collection_id ),
+					'property'      => '',
+					'reason'        => 'people_by_name',
+				);
+			}
 
 			$state             = $this->load_content_state( $job_id );
 			$state['queue']    = array_merge( $state['queue'], $rows['content'] );
@@ -1871,6 +1880,10 @@ final class NotionController {
 		$deadline = $this->tick_deadline();
 		$worked   = false;
 		$importer = new Importer();
+		// An export has no users to ask Notion about.
+		if ( $notion instanceof Client ) {
+			$importer->look_up_users_with( $notion );
+		}
 
 		$copied = $this->copy_files_values( $notion, $job_id, $job, $state, $importer, $deadline, $worked );
 		if ( is_wp_error( $copied ) ) {

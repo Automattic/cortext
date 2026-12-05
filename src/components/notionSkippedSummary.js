@@ -199,7 +199,8 @@ function viewNoteLine( reason, name, detail ) {
 
 /**
  * One line per Notion view an import couldn't bring across as it was,
- * saying why. What properties left out is in the import's report.
+ * saying why, and one when people came in by name only. What properties
+ * left out is in the import's report.
  *
  * @param {Array<Object>} notes           Notes from the import, each
  *                                        `{ property, collection?,
@@ -262,6 +263,12 @@ export function notesSummary( notes, nameCollections = false ) {
 							),
 							viewCount
 					  );
+			}
+			if ( reason === 'people_by_name' ) {
+				return __(
+					'People came in by name only: Notion didn’t share their emails, so nobody could be matched to an account here.',
+					'cortext'
+				);
 			}
 			if ( reason === 'view_unreadable' ) {
 				return nameCollections && collection
