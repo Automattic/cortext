@@ -12,6 +12,7 @@ namespace Cortext\Tests;
 use Cortext\Documents;
 use Cortext\Editor\RevisionThrottle;
 use Cortext\Fields\UniqueIdField;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
@@ -200,6 +201,13 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	 * @var array|null
 	 */
 	private ?array $native_icon = null;
+
+	/**
+	 * Emails Notion shares when asked for a user, by user id.
+	 *
+	 * @var array<string,string>
+	 */
+	private array $notion_users = array();
 
 	/**
 	 * Children served for a page instead of the default ones.
@@ -1265,6 +1273,217 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 			array_column( $options, 'group', 'value' )
 		);
 		$this->assertSame( array( 'Not started', 'Done', 'Cancelled' ), array_column( $options, 'value' ) );
+	}
+
+	public function test_notion_people_come_in_as_members_by_email_and_as_guests_otherwise(): void {
+		$ana               = $this->create_member( 'ana@example.org' );
+		$this->query_pages = 1;
+		$this->schema      = array(
+			'Team' => array(
+				'id'     => 'tm',
+				'type'   => 'people',
+				'people' => array(),
+			),
+		);
+		$row               = self::row_page_id( 1, 1 );
+		$this->values      = array(
+			$row => array(
+				'Team' => array(
+					'id'     => 'tm',
+					'type'   => 'people',
+					'people' => array(
+						self::notion_person( 'u-ana', 'Ana in Notion', 'ana@example.org' ),
+						self::notion_person( 'u-rosa', 'Rosa Ortega', 'rosa@example.org' ),
+						array(
+							'object' => 'user',
+							'id'     => 'u-bot',
+							'type'   => 'bot',
+							'name'   => 'Helper',
+							'bot'    => array(),
+						),
+						array(
+							'object' => 'group',
+							'id'     => 'g-design',
+							'name'   => 'Design',
+						),
+					),
+				),
+			),
+		);
+
+		$first  = $this->import_all();
+		$field  = $this->field_for( $first['document_id'], 'tm' );
+		$row_id = $this->row_id( $row );
+
+		$this->assertSame( 'person', get_post_meta( $field, 'type', true ) );
+		$this->assertSame( array( $ana ), array_map( 'intval', get_post_meta( $row_id, "field-{$field}", false ) ) );
+		$this->assertSame(
+			array(
+				array(
+					'name'  => 'Rosa Ortega',
+					'email' => 'rosa@example.org',
+				),
+				array( 'name' => 'Helper' ),
+				array( 'name' => 'Design' ),
+			),
+			PersonGuests::read( $row_id, $field )
+		);
+		$this->assertNotContains( 'people_by_name', array_column( (array) $first['notes'], 'reason' ), 'Everyone came with an email.' );
+
+		// Rosa gets an account, so importing again makes her that member.
+		$rosa = $this->create_member( 'rosa@example.org' );
+		$this->import_all();
+
+		$this->assertSame( array( $ana, $rosa ), array_map( 'intval', get_post_meta( $row_id, "field-{$field}", false ) ) );
+		$this->assertSame( array( 'Helper', 'Design' ), array_column( PersonGuests::read( $row_id, $field ), 'name' ) );
+	}
+
+	public function test_user_mentions_become_person_mentions_once_notion_shares_the_email(): void {
+		$ana                = $this->create_member( 'ana@example.org' );
+		$this->notion_users = array( 'u-ana' => 'ana@example.org' );
+		$this->query_pages  = 1;
+		$row                = self::row_page_id( 1, 1 );
+		$mention            = static fn( string $id, string $text ): array => array(
+			'type'       => 'mention',
+			'plain_text' => $text,
+			'mention'    => array(
+				'type' => 'user',
+				'user' => array(
+					'object' => 'user',
+					'id'     => $id,
+				),
+			),
+		);
+
+		$this->bodies[ $row ] = array(
+			array(
+				'id'           => 'p-mentions',
+				'type'         => 'paragraph',
+				'has_children' => false,
+				'paragraph'    => array(
+					'rich_text' => array(
+						$mention( 'u-ana', '@Ana' ),
+						array( 'plain_text' => ', ' ),
+						$mention( 'u-ana', '@Ana' ),
+						array( 'plain_text' => ' and ' ),
+						$mention( 'u-gone', '@Gone' ),
+						array( 'plain_text' => ', ' ),
+						$mention( 'u-gone', '@Gone' ),
+					),
+				),
+			),
+		);
+
+		$this->import_all();
+
+		$content = wp_unslash( (string) get_post_field( 'post_content', $this->row_id( $row ) ) );
+		$span    = '<span class="cortext-person-mention" data-crtxt-user="' . $ana . '">';
+		$this->assertSame( 2, substr_count( $content, $span ) );
+		$this->assertStringContainsString( ' and @Gone, @Gone', $content, 'Someone Notion shares no email for stays as text.' );
+		$this->assertCount( 1, preg_grep( '#/v1/users/u-ana$#', $this->requests ), 'Notion is asked once per person.' );
+		$this->assertCount( 1, preg_grep( '#/v1/users/u-gone$#', $this->requests ), 'Someone Notion doesn\'t have is asked for once too.' );
+	}
+
+	public function test_notion_people_without_emails_come_in_by_name_and_a_note_says_so_once(): void {
+		$this->create_member( 'ana@example.org' );
+		// Two pages, so the rows phase runs twice and both runs see it.
+		$this->query_pages = 2;
+		$this->schema      = array(
+			'Team' => array(
+				'id'     => 'tm',
+				'type'   => 'people',
+				'people' => array(),
+			),
+		);
+		foreach ( array( self::row_page_id( 1, 1 ), self::row_page_id( 2, 1 ) ) as $row ) {
+			$this->values[ $row ] = array(
+				'Team' => array(
+					'id'     => 'tm',
+					'type'   => 'people',
+					'people' => array( self::notion_person( 'u-ana', 'Ana', '' ) ),
+				),
+			);
+		}
+
+		$started = $this->start_import();
+		$this->tick_until_done( $started['job_id'] );
+		$field  = $this->field_for( $started['document_id'], 'tm' );
+		$row_id = $this->row_id( self::row_page_id( 1, 1 ) );
+
+		$this->assertSame( array(), get_post_meta( $row_id, "field-{$field}", false ) );
+		$this->assertSame( array( array( 'name' => 'Ana' ) ), PersonGuests::read( $row_id, $field ) );
+		$notes = (array) ( get_option( "cortext_notion_import_{$started['job_id']}" )['notes'] ?? array() );
+		$this->assertSame( array( 'people_by_name' ), array_values( array_filter( array_column( $notes, 'reason' ), static fn( string $reason ): bool => 'people_by_name' === $reason ) ), 'Two pages without emails, one note.' );
+		$this->assertArrayNotHasKey( 'people_by_name', $this->job_report( $started['job_id'] ), 'Nothing was left out, so the report stays clean.' );
+	}
+
+	public function test_notion_users_it_cannot_share_leave_a_note(): void {
+		$this->query_pages = 1;
+		$this->schema      = array(
+			'Team' => array(
+				'id'     => 'tm',
+				'type'   => 'people',
+				'people' => array(),
+			),
+		);
+		$row               = self::row_page_id( 1, 1 );
+		$this->values      = array(
+			$row => array(
+				'Team' => array(
+					'id'     => 'tm',
+					'type'   => 'people',
+					'people' => array(
+						array(
+							'object' => 'user',
+							'id'     => 'u-hidden',
+						),
+					),
+				),
+			),
+		);
+
+		$started = $this->start_import();
+		$this->tick_until_done( $started['job_id'] );
+		$field = $this->field_for( $started['document_id'], 'tm' );
+		$notes = (array) ( get_option( "cortext_notion_import_{$started['job_id']}" )['notes'] ?? array() );
+
+		$this->assertSame( array(), PersonGuests::read( $this->row_id( $row ), $field ), 'Nobody to show without a name.' );
+		$this->assertContains( 'people_by_name', array_column( $notes, 'reason' ) );
+	}
+
+	public function test_a_people_property_imported_before_as_text_stays_text(): void {
+		$this->query_pages = 1;
+		$this->schema      = array(
+			'Team' => array(
+				'id'     => 'tm',
+				'type'   => 'people',
+				'people' => array(),
+			),
+		);
+		$row               = self::row_page_id( 1, 1 );
+		$this->values      = array(
+			$row => array(
+				'Team' => array(
+					'id'     => 'tm',
+					'type'   => 'people',
+					'people' => array(
+						self::notion_person( 'u-ada', 'Ada', '' ),
+						self::notion_person( 'u-grace', 'Grace', '' ),
+					),
+				),
+			),
+		);
+
+		$first = $this->import_all();
+		$field = $this->field_for( $first['document_id'], 'tm' );
+		// What an import before Person properties existed left behind.
+		update_post_meta( $field, 'type', 'text' );
+		delete_post_meta( $this->row_id( $row ), PersonGuests::key( $field ) );
+
+		$this->import_all();
+
+		$this->assertSame( 'text', get_post_meta( $field, 'type', true ) );
+		$this->assertSame( 'Ada, Grace', get_post_meta( $this->row_id( $row ), "field-{$field}", true ) );
 	}
 
 	public function test_notion_values_follow_notion_and_what_cortext_added_stays(): void {
@@ -2926,7 +3145,9 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertTrue( (bool) get_post_meta( $row, "field-{$overdue}", true ) );
 		$this->assertFalse( (bool) get_post_meta( $this->row_id( self::row_page_id( 1, 2 ) ), "field-{$overdue}", true ) );
 		$this->assertSame( 'late', get_post_meta( $row, 'field-' . $this->field_named( $tasks, 'Late' ), true ) );
-		$this->assertSame( 'Ada, Grace', get_post_meta( $row, 'field-' . $this->field_named( $tasks, 'Owners' ), true ) );
+		$owners = $this->field_named( $tasks, 'Owners' );
+		$this->assertSame( 'person', get_post_meta( $owners, 'type', true ) );
+		$this->assertSame( array( 'Ada', 'Grace' ), array_column( PersonGuests::read( $row, $owners ), 'name' ), 'People Notion shares no email for come in as guests.' );
 	}
 
 	public function test_a_status_comes_in_as_a_select_with_its_options_and_colors(): void {
@@ -3758,6 +3979,20 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				$page['icon'] = $this->native_icon;
 			}
 			return $this->json_response( $page );
+		}
+
+		if ( preg_match( '#/v1/users/([^/?]+)$#', (string) $url, $matches ) && 'me' !== $matches[1] ) {
+			$id = rawurldecode( $matches[1] );
+			return isset( $this->notion_users[ $id ] )
+				? $this->json_response(
+					array(
+						'object' => 'user',
+						'id'     => $id,
+						'type'   => 'person',
+						'person' => array( 'email' => $this->notion_users[ $id ] ),
+					)
+				)
+				: self::error_response( 404, 'object_not_found' );
 		}
 
 		if ( preg_match( '#/blocks/([^/]+)/children\?(.*)$#', (string) $url, $matches ) ) {
@@ -4682,6 +4917,40 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	 */
 	private static function files_not_copied( array $job ): array {
 		return self::losses( $job )[ Report::FILE_NOT_COPIED ] ?? array();
+	}
+
+	/**
+	 * A workspace member with an email, as an Editor.
+	 *
+	 * @param string $email Email address.
+	 */
+	private function create_member( string $email ): int {
+		return (int) wp_insert_user(
+			array(
+				'user_login' => uniqid( 'member_', false ),
+				'user_pass'  => 'password',
+				'user_email' => $email,
+				'role'       => 'editor',
+			)
+		);
+	}
+
+	/**
+	 * A Notion user as a people value lists it. Notion leaves the email
+	 * out when the connection can't read emails.
+	 *
+	 * @param string $id    Notion user id.
+	 * @param string $name  Name.
+	 * @param string $email Email, or '' for none.
+	 */
+	private static function notion_person( string $id, string $name, string $email ): array {
+		return array(
+			'object' => 'user',
+			'id'     => $id,
+			'type'   => 'person',
+			'name'   => $name,
+			'person' => '' === $email ? array() : array( 'email' => $email ),
+		);
 	}
 
 	/**

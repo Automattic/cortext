@@ -42,13 +42,13 @@
  *
  * Field mapping is intentionally conservative: properties with no match
  * are skipped and recorded in the import's `Report`, like rows that fail to
- * save, people come across as their names, unique IDs as ID properties that
- * keep Notion's numbers, and files as copies in the media library. The
- * times a page was created and last edited in Notion become the document's
- * own dates, which Created and Last edited show. Breadcrumbs on the
- * collection (data-source id) and on each field (Notion property id +
- * original Notion type) let a future pass enrich the schema without a
- * re-import.
+ * save, people as person properties (site users matched by email, the
+ * rest as guests), unique IDs as ID properties that keep Notion's numbers,
+ * and files as copies in the media library. The times a page was created
+ * and last edited in Notion become the document's own dates, which Created
+ * and Last edited show. Breadcrumbs on the collection (data-source id) and
+ * on each field (Notion property id + original Notion type) let a future
+ * pass enrich the schema without a re-import.
  *
  * @package Cortext
  */
@@ -69,6 +69,7 @@ use Cortext\FieldValues\FieldValueStore;
 use Cortext\Fields\DateValue;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\Formula\Compiler;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -203,6 +204,20 @@ final class Importer {
 	 * @var array[]
 	 */
 	private array $pending_files = array();
+
+	/**
+	 * Client to ask Notion for the email of users mentioned in content.
+	 *
+	 * @var Client|null
+	 */
+	private ?Client $users_client = null;
+
+	/**
+	 * Emails looked up in Notion, by user id; '' when it doesn't share one.
+	 *
+	 * @var array<string,string>
+	 */
+	private array $user_emails = array();
 
 	/**
 	 * Build a Cortext collection from a Notion data-source object.
@@ -1513,17 +1528,19 @@ final class Importer {
 	 * @param array  $raw_rows      Notion `/query` results (page objects).
 	 * @param Report $report        Collects the rows that fail to save.
 	 * @param string $run_id        Id of this import run.
-	 * @return array{seen:int[],created:int[],updated:int[],content:int[]}
+	 * @return array{seen:int[],created:int[],updated:int[],content:int[],people_by_name:bool}
 	 *         Rows that are in Cortext as Notion has them now, rows created,
-	 *         rows whose title or values changed, and rows whose body has to
-	 *         be fetched (new ones and ones edited in Notion since).
+	 *         rows whose title or values changed, rows whose body has to be
+	 *         fetched (new ones and ones edited in Notion since), and whether
+	 *         Notion left out someone's email, so people came in by name.
 	 */
 	public function import_rows( int $collection_id, array $raw_rows, Report $report, string $run_id ): array {
 		$result = array(
-			'seen'    => array(),
-			'created' => array(),
-			'updated' => array(),
-			'content' => array(),
+			'seen'           => array(),
+			'created'        => array(),
+			'updated'        => array(),
+			'content'        => array(),
+			'people_by_name' => false,
 		);
 		if ( ! Document::is_collection( $collection_id ) ) {
 			return $result;
@@ -1569,6 +1586,7 @@ final class Importer {
 		$this->rows_needing_identity = array();
 		$this->pending_links         = array();
 		$this->pending_files         = array();
+		$missing_email               = false;
 
 		foreach ( $rows as $row ) {
 			// Saving trims the title, so compare and write it trimmed.
@@ -1626,6 +1644,21 @@ final class Importer {
 						'prop_id'  => (string) $prop['id'],
 						'ids'      => $this->copied_files( self::property_files( $prop ) ),
 					);
+					continue;
+				}
+				if ( 'person' === $mapping['type'] ) {
+					// Users are matched for the row, or for the collection
+					// while the row doesn't exist yet.
+					$people     = $this->notion_people( $prop, $row_id > 0 ? (int) $row_id : $collection_id, $missing_email );
+					$guests_key = PersonGuests::key( (int) $mapping['id'] );
+					$guests     = PersonGuests::normalize( $people['guests'] );
+
+					$multi_values[ "field-{$mapping['id']}" ] = array_map( 'strval', $people['users'] );
+					if ( '' === $guests ) {
+						$empty_keys[] = $guests_key;
+					} else {
+						$single_meta[ $guests_key ] = $guests;
+					}
 					continue;
 				}
 				$value = $this->cell_value( $prop, $mapping['type'] );
@@ -1808,7 +1841,55 @@ final class Importer {
 			}
 		}
 
+		// Without access to emails nobody can be matched to an account.
+		$result['people_by_name'] = $missing_email;
+
 		return $result;
+	}
+
+	/**
+	 * The site users and guests a Notion people value names. A person
+	 * becomes the member with their email when that member can open the
+	 * document; anyone else, bots and groups included, comes in as a guest
+	 * by name, with their email when Notion shares it.
+	 *
+	 * @param array $prop          Notion property value.
+	 * @param int   $document_id   Document the people go on.
+	 * @param bool  $missing_email Set when Notion left out someone's email.
+	 * @return array{users:int[],guests:array<int,array{name:string,email?:string}>}
+	 */
+	private function notion_people( array $prop, int $document_id, bool &$missing_email ): array {
+		$guests = array();
+		foreach ( (array) ( $prop['people'] ?? array() ) as $person ) {
+			if ( ! is_array( $person ) ) {
+				continue;
+			}
+			// A user Notion sends without a type is one it can't share, so
+			// like a person without an email, nobody can be matched.
+			$type  = (string) ( $person['type'] ?? ( 'user' === ( $person['object'] ?? '' ) ? '' : 'group' ) );
+			$email = 'person' === $type ? (string) ( $person['person']['email'] ?? '' ) : '';
+			if ( ( 'person' === $type && '' === $email ) || '' === $type ) {
+				$missing_email = true;
+			}
+			// Notion leaves the name out of users it can't share.
+			$name = trim( (string) ( $person['name'] ?? '' ) );
+			if ( '' === $name ) {
+				$name = $email;
+			}
+			if ( '' === $name ) {
+				continue;
+			}
+			$guests[] = '' === $email ? array( 'name' => $name ) : array(
+				'name'  => $name,
+				'email' => $email,
+			);
+		}
+
+		$matched = PersonGuests::match_users( $guests, $document_id );
+		return array(
+			'users'  => array_values( array_unique( $matched['users'] ) ),
+			'guests' => $matched['guests'],
+		);
 	}
 
 	/**
@@ -2457,7 +2538,11 @@ final class Importer {
 	 *                                                  error.
 	 */
 	public function import_content( int $row_id, array $blocks, ?array &$notes = null ) {
-		$converter               = new BlockConverter( array( $this, 'find_imported_document' ), array( $this, 'block_view' ) );
+		$converter               = new BlockConverter(
+			array( $this, 'find_imported_document' ),
+			array( $this, 'block_view' ),
+			fn( array $user ): int => (int) ( PersonGuests::member_for_email( $this->user_email( $user ), $row_id )?->ID ?? 0 )
+		);
 		list( $markup, $source ) = $converter->markups( $blocks );
 		$notes                   = $converter->notes();
 		$hash                    = '' === $markup ? '' : md5( self::without_signed_urls( $source ) );
@@ -2519,6 +2604,46 @@ final class Importer {
 			},
 			$markup
 		);
+	}
+
+	/**
+	 * Lets user mentions that come without an email be looked up in
+	 * Notion, which only shares emails when asked for the user.
+	 *
+	 * @param Client $client Notion client.
+	 */
+	public function look_up_users_with( Client $client ): void {
+		$this->users_client = $client;
+	}
+
+	/**
+	 * The email of a Notion user, from the user object or, when it has
+	 * none, from Notion. '' when Notion doesn't share it.
+	 *
+	 * @param array $user Notion user object.
+	 */
+	private function user_email( array $user ): string {
+		$email = (string) ( $user['person']['email'] ?? '' );
+		$id    = (string) ( $user['id'] ?? '' );
+		if ( '' !== $email || '' === $id || null === $this->users_client ) {
+			return $email;
+		}
+		if ( ! array_key_exists( $id, $this->user_emails ) ) {
+			$found  = $this->users_client->get( '/users/' . rawurlencode( $id ) );
+			$status = is_wp_error( $found ) ? (int) ( $found->get_error_data()['status'] ?? 0 ) : 200;
+			if ( 403 === $status ) {
+				// The integration can't read users, so nobody else will come
+				// back either.
+				$this->users_client = null;
+			}
+			// A user Notion doesn't have, or won't show, is an answer. A rate
+			// limit or a failed request isn't, so the next mention asks again.
+			if ( is_wp_error( $found ) && 403 !== $status && 404 !== $status ) {
+				return '';
+			}
+			$this->user_emails[ $id ] = is_array( $found ) ? (string) ( $found['person']['email'] ?? '' ) : '';
+		}
+		return $this->user_emails[ $id ];
 	}
 
 	/**
@@ -2613,6 +2738,7 @@ final class Importer {
 			case 'place':
 				return PlaceValue::TYPE;
 			case 'people':
+				return 'person';
 			case 'created_by':
 			case 'last_edited_by':
 				return 'text';
@@ -2891,6 +3017,8 @@ final class Importer {
 				$number = $prop['unique_id']['number'] ?? null;
 				return is_numeric( $number ) ? (string) (int) $number : null;
 			case 'people':
+				// A people property imported before as text keeps the
+				// names.
 				return self::person_names( (array) ( $prop['people'] ?? array() ) );
 			case 'created_by':
 			case 'last_edited_by':

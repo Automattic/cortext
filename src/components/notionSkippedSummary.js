@@ -284,6 +284,12 @@ export function notesSummary( notes, titleOf, nameCollections = false ) {
 							viewCount
 					  );
 			}
+			if ( reason === 'people_by_name' ) {
+				return __(
+					'People came in by name only: Notion didn’t share their emails, so nobody could be matched to an account here.',
+					'cortext'
+				);
+			}
 			if ( reason === 'view_unreadable' ) {
 				return nameCollections && collection
 					? sprintf(
