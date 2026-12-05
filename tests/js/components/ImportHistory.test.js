@@ -126,7 +126,7 @@ describe( 'ImportHistory', () => {
 		expect( screen.queryByText( '2 child pages' ) ).not.toBeInTheDocument();
 		fireEvent.click(
 			screen.getByRole( 'button', {
-				name: '6 things didn’t come across',
+				name: '6 things weren’t fully imported',
 			} )
 		);
 		expect(
@@ -148,6 +148,77 @@ describe( 'ImportHistory', () => {
 		} );
 	} );
 
+	it( 'says why each thing wasn’t imported, and what to do', async () => {
+		apiFetch.mockResolvedValue( {
+			imports: [
+				importWith( {
+					skipped: [
+						{
+							reason: 'property_not_imported',
+							count: 1,
+							kinds: { rollup: 1 },
+							documents: [
+								{
+									...collection,
+									kinds: { rollup: 1 },
+									labels: [ 'Project count' ],
+									causes: [
+										{
+											cause: 'rollup_relation_skipped',
+											label: 'Project count',
+											detail: 'Project',
+										},
+									],
+								},
+							],
+						},
+						{
+							reason: 'unreadable',
+							count: 1,
+							kinds: { page: 1 },
+							documents: [
+								{
+									id: 11,
+									title: 'Launch',
+									path: 'launch-11',
+									kinds: { page: 1 },
+									labels: [],
+									causes: [ { cause: 'not_shared' } ],
+								},
+							],
+						},
+					],
+				} ),
+			],
+		} );
+
+		render( <ImportHistory refreshKey={ 0 } /> );
+
+		fireEvent.click(
+			await screen.findByRole( 'button', {
+				name: '2 things weren’t fully imported',
+			} )
+		);
+		expect(
+			screen.getByText( '1 property that couldn’t be imported' )
+		).toBeVisible();
+		expect(
+			screen.getByText(
+				'“Project count” wasn’t imported: it rolls up “Project”, which wasn’t imported.'
+			)
+		).toBeVisible();
+		expect(
+			screen.getByText(
+				'Cortext can’t see it in Notion: it isn’t shared with your integration, or it was deleted.'
+			)
+		).toBeVisible();
+		expect(
+			screen.getByText(
+				'Share it with the integration in Notion, then import again.'
+			)
+		).toBeVisible();
+	} );
+
 	it( 'says where the rest are when no document can be listed', async () => {
 		apiFetch.mockResolvedValue( {
 			imports: [
@@ -167,7 +238,7 @@ describe( 'ImportHistory', () => {
 		render( <ImportHistory refreshKey={ 0 } /> );
 		fireEvent.click(
 			await screen.findByRole( 'button', {
-				name: '1 thing didn’t come across',
+				name: '1 thing wasn’t fully imported',
 			} )
 		);
 
@@ -178,7 +249,7 @@ describe( 'ImportHistory', () => {
 		).toBeVisible();
 	} );
 
-	it( 'says when everything came across, and why an import stopped', async () => {
+	it( 'says when everything was imported, and why an import stopped', async () => {
 		apiFetch.mockResolvedValue( {
 			imports: [
 				importWith( { id: 'job-2' } ),
@@ -197,7 +268,7 @@ describe( 'ImportHistory', () => {
 
 		expect(
 			await screen.findByText(
-				'5 documents imported. Everything came across.'
+				'5 documents imported. Everything was imported.'
 			)
 		).toBeVisible();
 		expect(
@@ -313,7 +384,7 @@ describe( 'ImportHistory', () => {
 		).toBeVisible();
 	} );
 
-	it( 'doesn’t say everything came across when the import left notes', async () => {
+	it( 'doesn’t say everything was imported when the import left notes', async () => {
 		apiFetch.mockResolvedValue( {
 			imports: [ importWith( { id: 'job-1' } ) ],
 		} );
@@ -376,13 +447,13 @@ describe( 'ImportHistory', () => {
 		} );
 		expect(
 			screen.queryByText(
-				'5 documents imported. Everything came across.'
+				'5 documents imported. Everything was imported.'
 			)
 		).not.toBeInTheDocument();
 
 		fireEvent.click( button );
 		expect(
-			screen.getByText( '5 documents imported. Everything came across.' )
+			screen.getByText( '5 documents imported. Everything was imported.' )
 		).toBeVisible();
 	} );
 

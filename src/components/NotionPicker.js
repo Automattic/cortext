@@ -374,13 +374,13 @@ export default function NotionPicker( {
 	);
 }
 
-// What a link that won't come across says, for each way it can happen.
+// What a link that won't be kept says, for each way it can happen.
 function relationHint( from, to, within, later ) {
 	if ( later ) {
 		return sprintf(
 			/* translators: 1: collection, 2: collection it links to, 3: picked page that brings the first one */
 			__(
-				'“%1$s” comes in with “%3$s” and links to “%2$s”, which is imported after it, so those links won’t come across. Import “%2$s” first to keep them.',
+				'“%1$s” comes in with “%3$s” and links to “%2$s”, which is imported after it, so those links will be left out. Import “%2$s” first to keep them.',
 				'cortext'
 			),
 			titleOrUntitled( from ),
@@ -392,7 +392,7 @@ function relationHint( from, to, within, later ) {
 		return sprintf(
 			/* translators: 1: collection, 2: collection it links to, 3: picked page that brings the first one */
 			__(
-				'“%1$s” comes in with “%3$s” and links to “%2$s”, which isn’t part of that import, so those links won’t come across.',
+				'“%1$s” comes in with “%3$s” and links to “%2$s”, which isn’t part of that import, so those links will be left out.',
 				'cortext'
 			),
 			titleOrUntitled( from ),
@@ -403,7 +403,7 @@ function relationHint( from, to, within, later ) {
 	return sprintf(
 		/* translators: 1: collection picked for import, 2: collection it links to */
 		__(
-			'“%1$s” links to “%2$s”. Add “%2$s” too so those links come across.',
+			'“%1$s” links to “%2$s”. Add “%2$s” too to keep those links.',
 			'cortext'
 		),
 		titleOrUntitled( from ),

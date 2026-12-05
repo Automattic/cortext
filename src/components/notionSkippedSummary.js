@@ -96,24 +96,6 @@ export function kindLabels( kinds ) {
 }
 
 /**
- * Name of a Notion rollup calculation Cortext can't do.
- *
- * @param {string} name Notion rollup function.
- * @return {string} Its name in Notion's menu, or the function id.
- */
-function rollupLabel( name ) {
-	const labels = {
-		checked: __( 'Checked', 'cortext' ),
-		unchecked: __( 'Unchecked', 'cortext' ),
-		percent_checked: __( 'Percent checked', 'cortext' ),
-		percent_unchecked: __( 'Percent unchecked', 'cortext' ),
-		count_per_group: __( 'Count per group', 'cortext' ),
-		percent_per_group: __( 'Percent per group', 'cortext' ),
-	};
-	return labels[ name ] ?? name;
-}
-
-/**
  * Name of a kind of Notion view Cortext doesn't have.
  *
  * @param {string} type Notion view type.
@@ -216,22 +198,20 @@ function viewNoteLine( reason, name, detail ) {
 }
 
 /**
- * One line per Notion property or view an import couldn't bring across,
- * saying why.
+ * One line per Notion view an import couldn't bring across as it was,
+ * saying why. What properties left out is in the import's report.
  *
  * @param {Array<Object>} notes           Notes from the import, each
  *                                        `{ property, collection?,
- *                                        collection_id?, reason, target?,
- *                                        detail? }`.
- * @param {Function}      titleOf         Returns a Notion data source's title,
- *                                        or undefined when it isn't known.
+ *                                        collection_id?, reason, detail? }`,
+ *                                        where `property` is the view name.
  * @param {boolean}       nameCollections Whether to say which collection each
- *                                        property belongs to, for an import
- *                                        that brought in several.
+ *                                        view belongs to, for an import that
+ *                                        brought in several.
  * @return {string[]} The lines, in the order of the notes; the views a
  *                    database left out share one line.
  */
-export function notesSummary( notes, titleOf, nameCollections = false ) {
+export function notesSummary( notes, nameCollections = false ) {
 	// Every view after the first is left out, so a database with many views
 	// gets one line for them all rather than one each.
 	const skippedViews = new Map();
@@ -249,7 +229,6 @@ export function notesSummary( notes, titleOf, nameCollections = false ) {
 			collection,
 			collection_id: collectionId,
 			reason,
-			target,
 			detail,
 		} ) => {
 			const viewCount =
@@ -318,110 +297,7 @@ export function notesSummary( notes, titleOf, nameCollections = false ) {
 					detail
 				);
 			}
-			const name =
-				nameCollections && collection
-					? sprintf(
-							/* translators: 1: property name, 2: collection name */
-							__( '%1$s in %2$s', 'cortext' ),
-							property,
-							collection
-					  )
-					: property;
-			const targetTitle = target ? titleOf( target ) : undefined;
-			switch ( reason ) {
-				case 'relation_target_not_imported':
-					return targetTitle
-						? sprintf(
-								/* translators: 1: property name, 2: collection name */
-								__(
-									'%1$s wasn’t imported: it links to %2$s, which wasn’t part of this import.',
-									'cortext'
-								),
-								name,
-								targetTitle
-						  )
-						: sprintf(
-								/* translators: %s: property name */
-								__(
-									'%s wasn’t imported: it links to a collection that wasn’t part of this import.',
-									'cortext'
-								),
-								name
-						  );
-				case 'rollup_relation_skipped':
-					return sprintf(
-						/* translators: 1: rollup property name, 2: relation property name */
-						__(
-							'%1$s wasn’t imported: it rolls up %2$s, which wasn’t imported.',
-							'cortext'
-						),
-						name,
-						detail
-					);
-				case 'rollup_target_not_imported':
-					return sprintf(
-						/* translators: 1: rollup property name, 2: name of the property it reads */
-						__(
-							'%1$s wasn’t imported: it reads %2$s, which wasn’t imported.',
-							'cortext'
-						),
-						name,
-						detail
-					);
-				case 'rollup_reads_title':
-					return sprintf(
-						/* translators: %s: rollup property name */
-						__(
-							'%s wasn’t imported: Cortext can only count titles in a rollup for now.',
-							'cortext'
-						),
-						name
-					);
-				case 'rollup_target_type':
-					return sprintf(
-						/* translators: 1: rollup property name, 2: name of the property it reads */
-						__(
-							'%1$s wasn’t imported: Cortext can’t calculate it on %2$s.',
-							'cortext'
-						),
-						name,
-						detail
-					);
-				case 'rollup_unsupported':
-					return sprintf(
-						/* translators: 1: rollup property name, 2: calculation name, like "Percent checked" */
-						__(
-							'%1$s wasn’t imported: Cortext can’t calculate “%2$s” yet.',
-							'cortext'
-						),
-						name,
-						rollupLabel( detail )
-					);
-				case 'formula_static':
-					return sprintf(
-						/* translators: %s: formula property name */
-						__(
-							'%s came in as the values Notion calculated: Cortext can’t run its formula yet.',
-							'cortext'
-						),
-						name
-					);
-				case 'values_only':
-					return sprintf(
-						/* translators: %s: formula or rollup property name */
-						__(
-							'%s came in as the values Notion calculated: the export doesn’t say how to work them out.',
-							'cortext'
-						),
-						name
-					);
-				default:
-					return sprintf(
-						/* translators: %s: property name */
-						__( '%s wasn’t imported.', 'cortext' ),
-						name
-					);
-			}
+			return [];
 		}
 	);
 }

@@ -1013,7 +1013,7 @@ final class NotionController {
 	 * creates the properties that read another collection or another of
 	 * these properties: relations, formulas, then rollups, which can read
 	 * both. Then puts each collection's properties in Notion's order. What
-	 * can't come in goes to the job's `notes`.
+	 * can't come in goes to the report, with why.
 	 *
 	 * Notion's schema doesn't say what a formula returns, and some can only
 	 * come in as their values, so it first reads some rows of each data
@@ -1086,6 +1086,7 @@ final class NotionController {
 		$notes = array_merge_recursive( $notes, $formula_notes, $importer->create_rollups( $sources ) );
 
 		$report = new Report( $job['skipped'] );
+		$titles = array();
 		foreach ( $sources as $data_source_id => $source ) {
 			$index = self::collection_index( $job, $source['collection_id'] );
 			// A collection imported before keeps the order it has in
@@ -1094,21 +1095,23 @@ final class NotionController {
 				$importer->order_fields( $source['collection_id'], $source['schema'] );
 			}
 			foreach ( $notes[ $data_source_id ] as $note ) {
-				$job['notes'][] = array(
-					'collection_id' => $source['collection_id'],
-					'collection'    => (string) get_post_field( 'post_title', $source['collection_id'] ),
-				) + $note;
-				if ( in_array( $note['reason'], array( 'formula_static', 'values_only' ), true ) ) {
-					// Its values came in, so nothing was left out.
-					continue;
+				// Formulas came in as their values; the rest didn't come in.
+				$reason = 'formula' === $note['type'] ? Report::VALUES_ONLY : Report::PROPERTY_NOT_IMPORTED;
+				$cause  = $note['reason'];
+				$detail = (string) ( $note['detail'] ?? '' );
+				if ( isset( $note['target'] ) ) {
+					// A collection an earlier import made of the target is
+					// there, but can't take links now: archived, locked,
+					// paired with another copy or still bringing its rows in.
+					$existing = $importer->find_collection( $note['target'] );
+					$cause    = $existing > 0 ? 'relation_target_unavailable' : $cause;
+					$detail   = $existing > 0 ? (string) get_post_field( 'post_title', $existing ) : $this->left_out_title( $notion, $note['target'], $titles );
 				}
-				// Listed with the rest of what the import left out, so the
-				// recent imports keep it once the notes are gone.
-				$report->add( Report::UNSUPPORTED_PROPERTY, $note['type'], $source['collection_id'], 1, $note['property'] );
+				$report->add( $reason, $note['type'], $source['collection_id'], 1, $note['property'], $cause, $detail );
 				if ( null !== $index ) {
 					$job['collections'][ $index ]['skipped'] = self::add_counts(
 						$job['collections'][ $index ]['skipped'],
-						array( Report::UNSUPPORTED_PROPERTY => array( $note['type'] => 1 ) )
+						array( $reason => array( $note['type'] => 1 ) )
 					);
 				}
 			}
@@ -1295,7 +1298,7 @@ final class NotionController {
 				$changed = $importer->import_relation( (int) $link['row_id'], (int) $link['field_id'], $link['page_ids'] );
 				if ( is_wp_error( $changed ) ) {
 					$this->owner = $link['owner'];
-					$this->add_skipped( $job, (int) $link['row_id'], array( Report::SAVE_FAILED => array( 'relation' => 1 ) ) );
+					$this->add_loss( $job, Report::SAVE_FAILED, 'relation', (int) $link['row_id'], Report::CAUSE_SAVE_ERROR, $changed->get_error_message() );
 					$this->owner = null;
 				} elseif ( $changed && empty( $link['counted'] ) && ! in_array( (int) $link['row_id'], $state['relinked'], true ) ) {
 					// A row whose only change in Notion is its links counts
@@ -1390,7 +1393,7 @@ final class NotionController {
 						break;
 					}
 					$this->owner = self::collection_index( $job, (int) $item[1] );
-					$this->add_skipped( $job, (int) $item[1], $importer->apply_identity( (int) $item[1], $item[2], $item[3] ) );
+					$this->add_identity_losses( $job, (int) $item[1], $importer->apply_identity( (int) $item[1], $item[2], $item[3] ) );
 					$this->owner = null;
 					$worked      = true;
 					array_shift( $state['pages'] );
@@ -1427,7 +1430,7 @@ final class NotionController {
 					// Gone or no longer shared: the document keeps its
 					// title and nothing more, and what's under it can't
 					// be told apart from what Notion deleted.
-					$this->add_skipped( $job, (int) $item[2], array( Report::UNREADABLE => array( 'page' => 1 ) ) );
+					$this->add_loss( $job, Report::UNREADABLE, 'page', (int) $item[2], self::unreadable_cause( $response, $job ) );
 					$job['complete'] = false;
 					unset( $page );
 					array_shift( $state['pages'] );
@@ -1456,7 +1459,7 @@ final class NotionController {
 						self::count_update( $job, $document_id );
 					}
 					if ( null !== $icon || null !== $cover ) {
-						$this->add_skipped( $job, $document_id, $importer->apply_identity( $document_id, $icon, $cover ) );
+						$this->add_identity_losses( $job, $document_id, $importer->apply_identity( $document_id, $icon, $cover ) );
 					}
 				}
 				$worked           = true;
@@ -1607,7 +1610,7 @@ final class NotionController {
 				} else {
 					$document_id = $importer->create_page( $title, (string) $block['id'], $parent_id, $block['created_time'] ?? '', $block['last_edited_time'] ?? '' );
 					if ( is_wp_error( $document_id ) ) {
-						$this->add_save_failed( $job, $parent_id, $title );
+						$this->add_save_failed( $job, $parent_id, $title, $document_id );
 						continue;
 					}
 					$block['child_page']['cortext_document'] = $document_id;
@@ -1649,7 +1652,7 @@ final class NotionController {
 					if ( is_wp_error( $collection_id ) ) {
 						// The half-built collection is gone, so its
 						// properties aren't reported, only that it failed.
-						$this->add_save_failed( $job, $parent_id, $this->data_source_title( $schema ) );
+						$this->add_save_failed( $job, $parent_id, $this->data_source_title( $schema ), $collection_id );
 						continue;
 					}
 					if ( $existing > 0 && $importer->move_under( $collection_id, $parent_id ) ) {
@@ -1794,11 +1797,12 @@ final class NotionController {
 				$blocks = $this->load_page_blocks( $job_id, $row_id );
 				if ( null !== $blocks ) {
 					$notes   = array();
-					$skipped = $importer->import_content( $row_id, $blocks, $notes );
+					$links   = array();
+					$skipped = $importer->import_content( $row_id, $blocks, $notes, $links );
 					foreach ( $notes as $note ) {
 						$job['notes'][] = array( 'collection' => (string) get_post_field( 'post_title', (int) $note['collection_id'] ) ) + $note;
 					}
-					$this->finish_content( $job_id, $job, $state, $row_id, $skipped );
+					$this->finish_content( $job_id, $job, $state, $row_id, $skipped, $links );
 					delete_option( self::blocks_option( $job_id, $row_id ) );
 					$worked = true;
 					continue;
@@ -1827,7 +1831,7 @@ final class NotionController {
 					$identity = self::identity_of( $response );
 					// An emoji icon came in with the row.
 					$icon = 'emoji' === ( $identity['icon']['type'] ?? '' ) ? null : $identity['icon'];
-					$this->add_skipped( $job, (int) $state['page']['row_id'], $importer->apply_identity( (int) $state['page']['row_id'], $icon, $identity['cover'] ) );
+					$this->add_identity_losses( $job, (int) $state['page']['row_id'], $importer->apply_identity( (int) $state['page']['row_id'], $icon, $identity['cover'] ) );
 				}
 				$state['page']['refetch'] = false;
 				$state['identity']        = array_values( array_diff( $state['identity'], array( (int) $state['page']['row_id'] ) ) );
@@ -1851,13 +1855,17 @@ final class NotionController {
 
 			$row_id = (int) $state['page']['row_id'];
 			// A page Notion didn't answer for keeps the body it has.
+			$notes   = null;
+			$links   = array();
 			$skipped = empty( $state['page']['unreachable'] )
 				? $importer->import_content(
 					$row_id,
-					$this->block_tree( $state['page'], (string) $state['page']['root'] )
+					$this->block_tree( $state['page'], (string) $state['page']['root'] ),
+					$notes,
+					$links
 				)
 				: array();
-			$this->finish_content( $job_id, $job, $state, $row_id, $skipped );
+			$this->finish_content( $job_id, $job, $state, $row_id, $skipped, $links );
 		}
 
 		$this->save_content_state( $job_id, $state );
@@ -1939,7 +1947,7 @@ final class NotionController {
 				if ( is_int( $copied ) && $copied > 0 ) {
 					$state['files'][0]['ids'][] = $copied;
 				} else {
-					$this->add_file_not_copied( $job, $row_id, (string) $value['label'] );
+					$this->add_file_not_copied( $job, $row_id, (string) $value['label'], $copied );
 				}
 				array_shift( $state['files'][0]['files'] );
 				$state['files'][0]['trying'] = false;
@@ -1987,20 +1995,29 @@ final class NotionController {
 	 * Records a file of a files value that couldn't be copied, with the
 	 * property's name, so the report says where it was missed.
 	 *
-	 * @param array  $job    Job state.
-	 * @param int    $row_id Row the file belongs to.
-	 * @param string $label  Property name.
+	 * @param array        $job    Job state.
+	 * @param int          $row_id Row the file belongs to.
+	 * @param string       $label  Property name.
+	 * @param WP_Error|int $copied What copying it answered.
 	 */
-	private function add_file_not_copied( array &$job, int $row_id, string $label ): void {
+	private function add_file_not_copied( array &$job, int $row_id, string $label, $copied ): void {
 		// The property is named once per row, however many of its files
 		// weren't copied.
-		$listed = (array) ( $job['skipped'][ Report::FILE_NOT_COPIED ]['documents'][ $row_id ]['labels'] ?? array() );
-		$report = new Report( $job['skipped'] );
-		$report->add( Report::FILE_NOT_COPIED, 'files', $row_id, 1, in_array( $label, $listed, true ) ? '' : $label );
-		$job['skipped'] = $report->to_array();
-		if ( null !== $this->owner ) {
-			$job['collections'][ $this->owner ]['skipped'] = self::add_counts( $job['collections'][ $this->owner ]['skipped'], array( Report::FILE_NOT_COPIED => array( 'files' => 1 ) ) );
-		}
+		$listed                 = (array) ( $job['skipped'][ Report::FILE_NOT_COPIED ]['documents'][ $row_id ]['labels'] ?? array() );
+		list( $cause, $detail ) = self::file_cause( $copied );
+		$this->add_loss( $job, Report::FILE_NOT_COPIED, 'files', $row_id, $cause, $detail, in_array( $label, $listed, true ) ? '' : $label );
+	}
+
+	/**
+	 * Why a file wasn't copied, as a `Report` cause and its detail. Without
+	 * an error, the copy was cut short by a tick that died partway, most
+	 * often over a file too big or slow for one request.
+	 *
+	 * @param mixed $copied What copying it answered.
+	 * @return array{0:string,1:string}
+	 */
+	private static function file_cause( $copied ): array {
+		return $copied instanceof WP_Error ? MediaLibrary::cause_of( $copied ) : array( Report::CAUSE_FILE_FAILED, '' );
 	}
 
 	/**
@@ -2014,13 +2031,20 @@ final class NotionController {
 	 * @param int            $document_id Document whose content was written.
 	 * @param array|WP_Error $skipped     What the content left out, or the
 	 *                                    save error.
+	 * @param array          $links       Links to Notion pages that weren't
+	 *                                    imported, from
+	 *                                    `BlockConverter::links()`.
 	 */
-	private function finish_content( string $job_id, array &$job, array &$state, int $document_id, $skipped ): void {
-		$this->add_skipped(
-			$job,
-			$document_id,
-			is_wp_error( $skipped ) ? array( Report::SAVE_FAILED => array( 'content' => 1 ) ) : $skipped
-		);
+	private function finish_content( string $job_id, array &$job, array &$state, int $document_id, $skipped, array $links ): void {
+		if ( is_wp_error( $skipped ) ) {
+			$this->add_loss( $job, Report::SAVE_FAILED, 'content', $document_id, Report::CAUSE_SAVE_ERROR, $skipped->get_error_message() );
+		} else {
+			$this->add_skipped( $job, $document_id, $skipped );
+			// Each with the page it links to, so it can be imported later.
+			foreach ( $links as list( $kind, $page_id ) ) {
+				$this->add_loss( $job, Report::LINK_NOT_IMPORTED, $kind, $document_id, Report::CAUSE_PAGE_NOT_IMPORTED, $page_id );
+			}
+		}
 		if ( null !== $this->owner ) {
 			++$job['collections'][ $this->owner ]['content_done'];
 		}
@@ -2076,7 +2100,7 @@ final class NotionController {
 					if ( 'meeting_notes_section' === $type ) {
 						$type = 'meeting_notes';
 					}
-					$this->add_skipped( $job, (int) $page['row_id'], array( Report::UNREADABLE => array( $type => 1 ) ) );
+					$this->add_loss( $job, Report::UNREADABLE, $type, (int) $page['row_id'], self::unreadable_cause( $response, $job ) );
 					continue;
 				}
 				// Put the request back so the retried tick repeats it.
@@ -2160,7 +2184,8 @@ final class NotionController {
 			} elseif ( 'callout' !== $path[0] ) {
 				// A callout icon that wasn't copied is counted as an icon
 				// when the callout is converted.
-				$this->add_skipped( $job, (int) $page['row_id'], array( Report::FILE_NOT_COPIED => array( $path[0] => 1 ) ) );
+				list( $cause, $detail ) = self::file_cause( $copied );
+				$this->add_loss( $job, Report::FILE_NOT_COPIED, $path[0], (int) $page['row_id'], $cause, $detail );
 			}
 			array_shift( $page['media'] );
 			$page['trying'] = null;
@@ -2243,6 +2268,44 @@ final class NotionController {
 	}
 
 	/**
+	 * Adds one thing that didn't come across, with why, to the job's report
+	 * and to the counts of the picked collection being written, if any.
+	 *
+	 * @param array  $job         Job state.
+	 * @param string $reason      `Report` reason.
+	 * @param string $kind        What it was.
+	 * @param int    $document_id Where it happened.
+	 * @param string $cause       `Report` cause.
+	 * @param string $detail      What the cause refers to.
+	 * @param string $label       Name to show next to the document.
+	 */
+	private function add_loss( array &$job, string $reason, string $kind, int $document_id, string $cause, string $detail = '', string $label = '' ): void {
+		$report = new Report( $job['skipped'] );
+		$report->add( $reason, $kind, $document_id, 1, $label, $cause, $detail );
+		$job['skipped'] = $report->to_array();
+		if ( null !== $this->owner ) {
+			$job['collections'][ $this->owner ]['skipped'] = self::add_counts( $job['collections'][ $this->owner ]['skipped'], array( $reason => array( $kind => 1 ) ) );
+		}
+	}
+
+	/**
+	 * Adds the icon or cover a document couldn't get, from
+	 * `Importer::apply_identity()`.
+	 *
+	 * @param array                                  $job         Job state.
+	 * @param int                                    $document_id The document.
+	 * @param array<string,array{0:string,1:string}> $losses      Cause and
+	 *                                                            detail by
+	 *                                                            `icon` or
+	 *                                                            `cover`.
+	 */
+	private function add_identity_losses( array &$job, int $document_id, array $losses ): void {
+		foreach ( $losses as $kind => list( $cause, $detail ) ) {
+			$this->add_loss( $job, Report::FILE_NOT_COPIED, $kind, $document_id, $cause, $detail );
+		}
+	}
+
+	/**
 	 * Adds counts by `Report` reason, then kind, to a picked collection's
 	 * own counts, kept in the shape of `skipped_counts()`.
 	 *
@@ -2285,13 +2348,14 @@ final class NotionController {
 	 * Records a document nested in an imported page that couldn't be
 	 * created, under the page it belongs in.
 	 *
-	 * @param array  $job       Job state.
-	 * @param int    $parent_id Page the document belongs in.
-	 * @param string $title     Its title.
+	 * @param array    $job       Job state.
+	 * @param int      $parent_id Page the document belongs in.
+	 * @param string   $title     Its title.
+	 * @param WP_Error $error     Why it couldn't be created.
 	 */
-	private function add_save_failed( array &$job, int $parent_id, string $title ): void {
+	private function add_save_failed( array &$job, int $parent_id, string $title, WP_Error $error ): void {
 		$report = new Report( $job['skipped'] );
-		$report->add( Report::SAVE_FAILED, 'document', $parent_id, 1, '' === $title ? __( '(untitled)', 'cortext' ) : $title );
+		$report->add( Report::SAVE_FAILED, 'document', $parent_id, 1, '' === $title ? __( '(untitled)', 'cortext' ) : $title, Report::CAUSE_SAVE_ERROR, $error->get_error_message() );
 		$job['skipped'] = $report->to_array();
 	}
 
@@ -2419,6 +2483,39 @@ final class NotionController {
 	private function is_unreachable( WP_Error $error ): bool {
 		$status = (int) ( $error->get_error_data()['status'] ?? 0 );
 		return 403 === $status || 404 === $status;
+	}
+
+	/**
+	 * Why a page or block the source answered for couldn't be read. Notion
+	 * answers 404 for what isn't shared with the integration as well as for
+	 * what's gone, and 403 for what it isn't allowed to read; an export
+	 * answers 404 for whatever it doesn't include.
+	 *
+	 * @param WP_Error $error Error from `is_unreachable()`.
+	 * @param array    $job   Job state.
+	 * @return string `Report` cause.
+	 */
+	private static function unreadable_cause( WP_Error $error, array $job ): string {
+		if ( self::SOURCE_EXPORT === ( $job['source'] ?? '' ) ) {
+			return Report::CAUSE_NOT_IN_EXPORT;
+		}
+		return 403 === (int) ( $error->get_error_data()['status'] ?? 0 ) ? Report::CAUSE_NO_ACCESS : Report::CAUSE_NOT_SHARED;
+	}
+
+	/**
+	 * Title of a data source the import left out, so the report can name
+	 * it. Empty when the source can't read it.
+	 *
+	 * @param Source               $notion         Where the content comes from.
+	 * @param string               $data_source_id Data source id.
+	 * @param array<string,string> $titles         Titles read so far.
+	 */
+	private function left_out_title( Source $notion, string $data_source_id, array &$titles ): string {
+		if ( ! isset( $titles[ $data_source_id ] ) ) {
+			$data_source               = '' === $data_source_id ? null : $notion->data_source( $data_source_id );
+			$titles[ $data_source_id ] = is_array( $data_source ) ? $this->data_source_title( $data_source ) : '';
+		}
+		return $titles[ $data_source_id ];
 	}
 
 	/**

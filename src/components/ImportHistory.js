@@ -18,6 +18,7 @@ import { chevronDown, chevronRight } from '@wordpress/icons';
 import { useNavigate } from '@tanstack/react-router';
 
 import {
+	causeLines,
 	documentCount,
 	documentDetail,
 	fetchImports,
@@ -209,7 +210,7 @@ function ImportItem( { item, notes = [], isOpen = false } ) {
 			' ' +
 			( item.message || __( 'Couldn’t finish the import.', 'cortext' ) );
 	} else if ( ! item.skipped.length && ! notes.length ) {
-		status += ' ' + __( 'Everything came across.', 'cortext' );
+		status += ' ' + __( 'Everything was imported.', 'cortext' );
 	}
 
 	return (
@@ -264,8 +265,8 @@ function ImportItem( { item, notes = [], isOpen = false } ) {
 							{ sprintf(
 								/* translators: %d: number of things an import couldn't bring across */
 								_n(
-									'%d thing didn’t come across',
-									'%d things didn’t come across',
+									'%d thing wasn’t fully imported',
+									'%d things weren’t fully imported',
 									skippedCount,
 									'cortext'
 								),
@@ -298,16 +299,37 @@ function ReasonGroup( { group } ) {
 			<ul className="cortext-import-history__documents">
 				{ group.documents.map( ( document ) => {
 					const detail = documentDetail( group.reason, document );
+					const causes = causeLines( group.reason, document );
 					return (
 						<li key={ document.id }>
-							<DocumentLink document={ document } />
-							{ detail && (
-								<Text
-									variant="muted"
-									className="cortext-import-history__detail"
-								>
-									{ detail }
-								</Text>
+							<div className="cortext-import-history__document">
+								<DocumentLink document={ document } />
+								{ detail && (
+									<Text
+										variant="muted"
+										className="cortext-import-history__detail"
+									>
+										{ detail }
+									</Text>
+								) }
+							</div>
+							{ causes.length > 0 && (
+								<ul className="cortext-import-history__causes">
+									{ causes.map(
+										( { text, action }, index ) => (
+											<li key={ index }>
+												<Text variant="muted">
+													{ text }
+												</Text>
+												{ action && (
+													<Text className="cortext-import-history__action">
+														{ ' ' + action }
+													</Text>
+												) }
+											</li>
+										)
+									) }
+								</ul>
 							) }
 						</li>
 					);

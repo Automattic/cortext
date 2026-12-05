@@ -194,6 +194,9 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 		$job = $this->import( $this->upload( $this->archive( $this->handbook() ) ) );
 
 		$this->assertSame( array( 'mention' => 1 ), $job['skipped']->{ Report::LINK_NOT_IMPORTED }['kinds'] ?? array() );
+		$documents = ReportStore::all()[0]['skipped'][ Report::LINK_NOT_IMPORTED ]['documents'];
+		$this->assertSame( Report::CAUSE_PAGE_NOT_IMPORTED, current( $documents )['causes'][0]['cause'], 'It keeps the page it links to.' );
+		$this->assertNotEmpty( current( $documents )['causes'][0]['detail'] );
 	}
 
 	public function test_files_in_the_export_are_copied_into_the_media_library(): void {
@@ -210,6 +213,12 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 		$job = $this->import( $this->upload( $this->archive( $this->handbook( false ) ) ) );
 
 		$this->assertSame( array( 'image' => 1 ), $job['skipped']->{ Report::FILE_NOT_COPIED }['kinds'] ?? array() );
+		$this->assertSame(
+			array( array( 'cause' => Report::CAUSE_FILE_NOT_IN_EXPORT ) ),
+			ReportStore::all()[0]['skipped'][ Report::FILE_NOT_COPIED ]['documents'][ $this->document( self::ONBOARDING ) ]['causes'],
+			'The report says the export left it out.'
+		);
+		$this->assertSame( array(), $this->file_downloads, 'Nothing is downloaded for it.' );
 	}
 
 	public function test_icons_come_along(): void {
@@ -611,21 +620,17 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 		$this->assertSame( '2026-12-03T13:17:00', get_post_meta( $row, Importer::META_ROW_EDITED_TIME, true ) );
 	}
 
-	public function test_formulas_come_in_as_their_values_with_a_note(): void {
+	public function test_formulas_come_in_as_their_values_and_the_report_says_so(): void {
 		$job = $this->import( $this->upload( $this->archive( $this->workspace() ) ) );
 
-		$this->assertContains(
+		$this->assertSame(
 			array(
-				'property' => 'Estimate',
-				'reason'   => 'values_only',
-			),
-			array_map(
-				static fn( array $note ): array => array(
-					'property' => $note['property'],
-					'reason'   => $note['reason'],
+				array(
+					'cause' => 'values_only',
+					'label' => 'Estimate',
 				),
-				$job['notes']
-			)
+			),
+			ReportStore::all()[0]['skipped'][ Report::VALUES_ONLY ]['documents'][ $this->collection( 'Tasks' ) ]['causes']
 		);
 		$this->assertArrayNotHasKey( Report::UNSUPPORTED_PROPERTY, (array) $job['skipped'] );
 	}

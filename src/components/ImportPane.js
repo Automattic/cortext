@@ -234,12 +234,9 @@ export default function ImportPane() {
 		[ importCollections ]
 	);
 
-	// Notes name the collections a relation or rollup points to.
-	const titleOf = ( id ) =>
-		collectionsList.data?.find( ( c ) => c.id === id )?.title || undefined;
 	const jobs = activity.jobs.map( ( job ) => ( {
 		...job,
-		noteLines: notesSummary( job.notes, titleOf, job.namesCollections ),
+		noteLines: notesSummary( job.notes, job.namesCollections ),
 	} ) );
 
 	// Rejects with the server's error so the form can show it.
@@ -359,7 +356,7 @@ export default function ImportPane() {
 			) }
 			<Text className="cortext-import-pane__note" variant="muted">
 				{ __(
-					'Import is still in beta, so some things may not come across cleanly. Anything that doesn’t is listed under Imports, with links to fix it by hand.',
+					'Import is still in beta, so some things may not import cleanly. Anything that doesn’t is listed under Imports, with links to fix it by hand.',
 					'cortext'
 				) }
 			</Text>
