@@ -74,6 +74,7 @@ use Cortext\Notion\Export\ExportSource;
 use Cortext\Notion\Importer;
 use Cortext\Notion\MediaLibrary;
 use Cortext\Notion\NativeIcons;
+use Cortext\Notion\Preview;
 use Cortext\Notion\Source;
 use Cortext\PostType\DocumentFreeze;
 use WP_Error;
@@ -224,6 +225,30 @@ final class NotionController {
 					),
 					'page_id'         => array(
 						'type' => 'string',
+					),
+					'export_id'       => array(
+						'type' => 'string',
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/notion/import/preview',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'preview' ),
+				'permission_callback' => array( $this, 'can_import' ),
+				'args'                => array(
+					'data_source_ids' => array(
+						'type'     => 'array',
+						'items'    => array( 'type' => 'string' ),
+						'required' => true,
+					),
+					'arriving_ids'    => array(
+						'type'  => 'array',
+						'items' => array( 'type' => 'string' ),
 					),
 					'export_id'       => array(
 						'type' => 'string',
@@ -576,6 +601,106 @@ final class NotionController {
 		} finally {
 			Importer::stop_following_notion_edit_times();
 		}
+	}
+
+	/**
+	 * POST /cortext/v1/notion/import/preview
+	 *
+	 * What importing these data sources together would leave out of their
+	 * properties, without writing anything; see `Cortext\Notion\Preview`.
+	 * Answers with each collection, whether it would update one an earlier
+	 * import made and why it can't when it can't, and the losses in the
+	 * shape `GET /imports` gives a report, with each collection listed by
+	 * its data source id.
+	 *
+	 * `arriving_ids` names the collections an import that runs first brings
+	 * in, like one in a picked page: their schemas are read so relations
+	 * and rollups that point at them come out as the import will make them,
+	 * and what they leave out themselves isn't listed. One the source can't
+	 * read, or an earlier copy that can't follow Notion, is left out, as if
+	 * it weren't coming.
+	 *
+	 * @param WP_REST_Request $request Incoming request.
+	 */
+	public function preview( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$notion = $this->source( trim( (string) $request->get_param( 'export_id' ) ) );
+		if ( is_wp_error( $notion ) ) {
+			return $notion;
+		}
+
+		$ids         = static fn( string $param ): array => array_values( array_unique( array_filter( array_map( 'trim', array_map( 'strval', (array) $request->get_param( $param ) ) ) ) ) );
+		$picked      = $ids( 'data_source_ids' );
+		$importer    = new Importer();
+		$sources     = array();
+		$samples     = array();
+		$collections = array();
+		$context     = array();
+		foreach ( array_merge( $picked, array_diff( $ids( 'arriving_ids' ), $picked ) ) as $data_source_id ) {
+			$is_picked = in_array( $data_source_id, $picked, true );
+			$schema    = $notion->data_source( $data_source_id );
+			if ( is_wp_error( $schema ) ) {
+				if ( $is_picked || ! $this->is_unreachable( $schema ) ) {
+					return $schema;
+				}
+				continue;
+			}
+			$existing = $importer->find_collection( $data_source_id );
+			// One that can't follow Notion stays as it is, so links to it
+			// wait, as the relations phase decides.
+			if ( ! $is_picked && $existing > 0 && ! $this->can_follow_notion( $existing ) ) {
+				continue;
+			}
+
+			$sources[ $data_source_id ] = array(
+				'collection_id' => $existing,
+				'schema'        => $schema,
+			);
+			if ( $is_picked ) {
+				$refused       = $existing > 0 ? $this->refuse_update( $existing, false ) : null;
+				$collections[] = array(
+					'data_source_id' => $data_source_id,
+					'title'          => $this->data_source_title( $schema ),
+					'updating'       => $existing > 0,
+					'blocked'        => null === $refused ? null : $refused->get_error_message(),
+				);
+			} else {
+				$context[] = $data_source_id;
+			}
+
+			// The rows a formula's type is read from, as the properties
+			// phase reads them.
+			if ( in_array( 'formula', array_column( (array) ( $schema['properties'] ?? array() ), 'type' ), true ) ) {
+				$sample = $notion->query( $data_source_id, self::FORMULA_SAMPLE_SIZE );
+				if ( is_wp_error( $sample ) && ! $this->is_unreachable( $sample ) ) {
+					return $sample;
+				}
+				$samples[ $data_source_id ] = is_wp_error( $sample ) ? array() : (array) ( $sample['results'] ?? array() );
+			}
+		}
+
+		$report = new Report();
+		$notes  = ( new Preview( $importer ) )->properties( $sources, $this->linkable_collections( $importer, $sources ), $samples, $report, $context );
+		$titles = array();
+		foreach ( $notes as $data_source_id => $source_notes ) {
+			foreach ( $source_notes as $note ) {
+				$this->report_property_note( $report, (string) $data_source_id, $note, $importer, $notion, $titles );
+			}
+		}
+
+		$names = array_column( $collections, 'title', 'data_source_id' );
+		return new WP_REST_Response(
+			array(
+				'collections' => $collections,
+				'skipped'     => Report::for_display(
+					$report->to_array(),
+					static fn( $id ): array => array(
+						'id'            => (string) $id,
+						'title'         => (string) ( $names[ $id ] ?? '' ),
+						'is_collection' => true,
+					)
+				),
+			)
+		);
 	}
 
 	/**
@@ -1056,26 +1181,9 @@ final class NotionController {
 			);
 		}
 
-		// A relation to a data source outside the job pairs with the
-		// collection an earlier import made of it, when it can follow Notion
-		// and its rows are in.
-		$linkable = array();
-		foreach ( $sources as $source ) {
-			foreach ( (array) ( $source['schema']['properties'] ?? array() ) as $prop ) {
-				$target_ds = (string) ( $prop['relation']['data_source_id'] ?? '' );
-				if ( '' === $target_ds || isset( $sources[ $target_ds ] ) || isset( $linkable[ $target_ds ] ) ) {
-					continue;
-				}
-				$existing = $importer->find_collection( $target_ds );
-				if ( $existing > 0 && $this->can_follow_notion( $existing ) && ! $this->rows_pending_elsewhere( $existing ) ) {
-					$linkable[ $target_ds ] = $existing;
-				}
-			}
-		}
-
 		// Formulas can read each other, and rollups read through relations
 		// and may read formulas, so they come last.
-		$notes = $importer->create_relations( $sources, $linkable );
+		$notes = $importer->create_relations( $sources, $this->linkable_collections( $importer, $sources ) );
 		if ( is_wp_error( $notes ) ) {
 			return $notes;
 		}
@@ -1095,19 +1203,7 @@ final class NotionController {
 				$importer->order_fields( $source['collection_id'], $source['schema'] );
 			}
 			foreach ( $notes[ $data_source_id ] as $note ) {
-				// Formulas came in as their values; the rest didn't come in.
-				$reason = 'formula' === $note['type'] ? Report::VALUES_ONLY : Report::PROPERTY_NOT_IMPORTED;
-				$cause  = $note['reason'];
-				$detail = (string) ( $note['detail'] ?? '' );
-				if ( isset( $note['target'] ) ) {
-					// A collection an earlier import made of the target is
-					// there, but can't take links now: archived, locked,
-					// paired with another copy or still bringing its rows in.
-					$existing = $importer->find_collection( $note['target'] );
-					$cause    = $existing > 0 ? 'relation_target_unavailable' : $cause;
-					$detail   = $existing > 0 ? (string) get_post_field( 'post_title', $existing ) : $this->left_out_title( $notion, $note['target'], $titles );
-				}
-				$report->add( $reason, $note['type'], $source['collection_id'], 1, $note['property'], $cause, $detail );
+				$reason = $this->report_property_note( $report, $source['collection_id'], $note, $importer, $notion, $titles );
 				if ( null !== $index ) {
 					$job['collections'][ $index ]['skipped'] = self::add_counts(
 						$job['collections'][ $index ]['skipped'],
@@ -2500,6 +2596,64 @@ final class NotionController {
 			return Report::CAUSE_NOT_IN_EXPORT;
 		}
 		return 403 === (int) ( $error->get_error_data()['status'] ?? 0 ) ? Report::CAUSE_NO_ACCESS : Report::CAUSE_NOT_SHARED;
+	}
+
+	/**
+	 * Collections earlier imports made of the data sources the relations of
+	 * an import point to outside it, that a relation can pair with: they
+	 * can follow Notion and their rows are in.
+	 *
+	 * @param Importer $importer Importer.
+	 * @param array    $sources  The import's collections and their Notion
+	 *                           schemas, keyed by data source id.
+	 * @return array<string,int> Collection ids keyed by data source id.
+	 */
+	private function linkable_collections( Importer $importer, array $sources ): array {
+		$linkable = array();
+		foreach ( $sources as $source ) {
+			foreach ( (array) ( $source['schema']['properties'] ?? array() ) as $prop ) {
+				$target_ds = (string) ( $prop['relation']['data_source_id'] ?? '' );
+				if ( '' === $target_ds || isset( $sources[ $target_ds ] ) || isset( $linkable[ $target_ds ] ) ) {
+					continue;
+				}
+				$existing = $importer->find_collection( $target_ds );
+				if ( $existing > 0 && $this->can_follow_notion( $existing ) && ! $this->rows_pending_elsewhere( $existing ) ) {
+					$linkable[ $target_ds ] = $existing;
+				}
+			}
+		}
+		return $linkable;
+	}
+
+	/**
+	 * Records a property the properties phase couldn't bring in, or brought
+	 * in as values.
+	 *
+	 * @param Report               $report   The import's report.
+	 * @param int|string           $key      Where it's listed: the collection,
+	 *                                       or its data source in a preview.
+	 * @param array                $note     Note from the properties phase.
+	 * @param Importer             $importer Importer.
+	 * @param Source               $notion   Where the content comes from.
+	 * @param array<string,string> $titles   Titles of left-out data sources
+	 *                                       read so far.
+	 * @return string The reason it was recorded under.
+	 */
+	private function report_property_note( Report $report, int|string $key, array $note, Importer $importer, Source $notion, array &$titles ): string {
+		// Formulas came in as their values; the rest didn't come in.
+		$reason = 'formula' === $note['type'] ? Report::VALUES_ONLY : Report::PROPERTY_NOT_IMPORTED;
+		$cause  = $note['reason'];
+		$detail = (string) ( $note['detail'] ?? '' );
+		if ( isset( $note['target'] ) ) {
+			// A collection an earlier import made of the target is there,
+			// but can't take links now: archived, locked, paired with
+			// another copy or still bringing its rows in.
+			$existing = $importer->find_collection( $note['target'] );
+			$cause    = $existing > 0 ? 'relation_target_unavailable' : $cause;
+			$detail   = $existing > 0 ? (string) get_post_field( 'post_title', $existing ) : $this->left_out_title( $notion, $note['target'], $titles );
+		}
+		$report->add( $reason, $note['type'], $key, 1, $note['property'], $cause, $detail );
+		return $reason;
 	}
 
 	/**

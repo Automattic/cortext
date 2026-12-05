@@ -450,12 +450,25 @@ final class Importer {
 	 * @param array  $prop          Notion property schema.
 	 */
 	private function report_unsupported_property( Report $report, int $collection_id, string $name, array $prop ): void {
-		$type = (string) ( $prop['type'] ?? '' );
-		// Properties created later report for themselves.
-		if ( 'title' === $type || in_array( $type, self::PROPERTIES_PHASE_TYPES, true ) || isset( ViewTranslator::BUILT_IN_COLUMNS[ $type ] ) ) {
-			return;
+		if ( self::is_unsupported_property( $prop ) ) {
+			$report->add( Report::UNSUPPORTED_PROPERTY, (string) ( $prop['type'] ?? '' ), $collection_id, 1, $name );
 		}
-		$report->add( Report::UNSUPPORTED_PROPERTY, $type, $collection_id, 1, $name );
+	}
+
+	/**
+	 * Whether a Notion property can't come in, because Cortext has no
+	 * field type for it. The title becomes the document's title, the types
+	 * created once every collection exists report for themselves, and the
+	 * ones a built-in property shows aren't needed.
+	 *
+	 * @param array $prop Notion property schema.
+	 */
+	public static function is_unsupported_property( array $prop ): bool {
+		$type = (string) ( $prop['type'] ?? '' );
+		return null === self::cortext_type_for( $type )
+			&& 'title' !== $type
+			&& ! in_array( $type, self::PROPERTIES_PHASE_TYPES, true )
+			&& ! isset( ViewTranslator::BUILT_IN_COLUMNS[ $type ] );
 	}
 
 	/**
@@ -529,7 +542,41 @@ final class Importer {
 	 *         error.
 	 */
 	public function create_relations( array $sources, array $linkable = array() ) {
+		$plan = $this->plan_relations( $sources, $linkable );
+		foreach ( $plan['pairs'] as $pair ) {
+			$field_id = $this->create_relation_pair(
+				(int) $sources[ $pair['data_source_id'] ]['collection_id'],
+				$pair['name'],
+				$pair['prop'],
+				$pair['in_job'] ? (int) $sources[ $pair['target'] ]['collection_id'] : $pair['collection_id'],
+				$pair['reverse']
+			);
+			if ( $field_id instanceof WP_Error ) {
+				return $field_id;
+			}
+		}
+
+		return $plan['notes'];
+	}
+
+	/**
+	 * Decides, without writing anything, which relations of an import
+	 * become pairs and which can't come in. See `create_relations()`.
+	 *
+	 * @param array<string,array{collection_id:int,schema:array}> $sources  Imported
+	 *        collections and their Notion schemas, keyed by data source id;
+	 *        `collection_id` is 0 for one that doesn't exist yet.
+	 * @param array<string,int>                                   $linkable Collections
+	 *        earlier imports made of data sources outside this one.
+	 * @return array{pairs:array[],notes:array<string,array[]>} Pairs to create,
+	 *         each `{ data_source_id, name, prop, prop_id, target, in_job,
+	 *         collection_id, reverse }` (`collection_id` is the target's when
+	 *         it's outside the import), and the notes `create_relations()`
+	 *         returns.
+	 */
+	public function plan_relations( array $sources, array $linkable = array() ): array {
 		$notes = array_fill_keys( array_keys( $sources ), array() );
+		$pairs = array();
 
 		// A relation already in place, from a tick that stopped partway,
 		// isn't created again; both sides carry their Notion id.
@@ -547,21 +594,22 @@ final class Importer {
 				}
 				$config    = (array) ( $prop['relation'] ?? array() );
 				$target_ds = (string) ( $config['data_source_id'] ?? '' );
-				$prop_id   = $this->decode_property_id( (string) ( $prop['id'] ?? '' ) );
+				$prop_id   = self::decode_property_id( (string) ( $prop['id'] ?? '' ) );
 				if ( isset( $created[ "{$data_source_id}:{$prop_id}" ] ) ) {
 					continue;
 				}
 				$in_job    = isset( $sources[ $target_ds ] );
-				$target_id = $in_job ? (int) $sources[ $target_ds ]['collection_id'] : (int) ( $linkable[ $target_ds ] ?? 0 );
+				$target_id = $in_job ? 0 : (int) ( $linkable[ $target_ds ] ?? 0 );
+				$available = $in_job || $target_id > 0;
 
 				$reverse = null;
-				if ( $target_id > 0 && 'dual_property' === ( $config['type'] ?? '' ) ) {
-					$synced_id = $this->decode_property_id( (string) ( $config['dual_property']['synced_property_id'] ?? '' ) );
+				if ( $available && 'dual_property' === ( $config['type'] ?? '' ) ) {
+					$synced_id = self::decode_property_id( (string) ( $config['dual_property']['synced_property_id'] ?? '' ) );
 					if ( $in_job ) {
 						$reverse = $this->find_property( $sources[ $target_ds ]['schema'], $synced_id );
 					} elseif ( isset( $this->build_field_map( $target_id )[ $synced_id ] ) ) {
 						// Paired already, with another copy of this collection.
-						$target_id = 0;
+						$available = false;
 					} else {
 						// The target's schema isn't in the import, so its
 						// side allows several links.
@@ -573,7 +621,7 @@ final class Importer {
 					}
 				}
 
-				if ( 0 === $target_id ) {
+				if ( ! $available ) {
 					$notes[ $data_source_id ][] = array(
 						'property' => (string) $name,
 						'type'     => 'relation',
@@ -583,16 +631,16 @@ final class Importer {
 					continue;
 				}
 
-				$field_id = $this->create_relation_pair(
-					(int) $source['collection_id'],
-					(string) $name,
-					$prop,
-					$target_id,
-					$reverse
+				$pairs[] = array(
+					'data_source_id' => (string) $data_source_id,
+					'name'           => (string) $name,
+					'prop'           => $prop,
+					'prop_id'        => $prop_id,
+					'target'         => $target_ds,
+					'in_job'         => $in_job,
+					'collection_id'  => $target_id,
+					'reverse'        => $reverse,
 				);
-				if ( $field_id instanceof WP_Error ) {
-					return $field_id;
-				}
 
 				$created[ "{$data_source_id}:{$prop_id}" ] = true;
 				if ( null !== $reverse ) {
@@ -601,7 +649,10 @@ final class Importer {
 			}
 		}
 
-		return $notes;
+		return array(
+			'pairs' => $pairs,
+			'notes' => $notes,
+		);
 	}
 
 	/**
@@ -693,80 +744,129 @@ final class Importer {
 
 		foreach ( $sources as $data_source_id => $source ) {
 			$collection_id = (int) $source['collection_id'];
-			$translator    = new FormulaTranslator( $source['schema'] );
-			$existing      = $this->build_field_map( $collection_id );
-			$pending       = array();
-			foreach ( (array) ( $source['schema']['properties'] ?? array() ) as $name => $prop ) {
-				// A formula already in place, from a tick that stopped
-				// partway, isn't created again.
-				if ( is_array( $prop ) && 'formula' === ( $prop['type'] ?? '' ) && ! isset( $existing[ $this->decode_property_id( (string) ( $prop['id'] ?? '' ) ) ] ) ) {
-					$pending[ (string) $name ] = array(
-						'prop'       => $prop,
-						'expression' => $translator->translate( (string) ( $prop['formula']['expression'] ?? '' ) ),
-						'waiting'    => false,
-					);
-				}
-			}
-
-			while ( array() !== $pending ) {
-				foreach ( $pending as $name => $formula ) {
-					if ( null === $formula['expression'] ) {
-						continue;
+			$settled       = self::settle_formulas(
+				self::pending_formulas( $source['schema'], $this->build_field_map( $collection_id ) ),
+				fn( string $name, array $formula ) => $this->create_through_endpoint(
+					$collection_id,
+					$formula['prop'],
+					array(
+						'title'      => self::property_title( $name ),
+						'type'       => 'formula',
+						'expression' => $formula['expression'],
+					)
+				),
+				function ( array $giving_up ) use ( $collection_id, $samples, $data_source_id, &$notes ) {
+					$static_ids = array();
+					foreach ( $giving_up as $name => $formula ) {
+						$field_id = $this->create_field( (string) $name, $formula['prop'], self::formula_result_type( $formula['prop'], $samples[ $data_source_id ] ?? array() ) );
+						if ( $field_id instanceof WP_Error ) {
+							return $field_id;
+						}
+						$static_ids[]               = $field_id;
+						$notes[ $data_source_id ][] = self::static_formula_note( (string) $name, $formula['prop'] );
 					}
-					$field_id = $this->create_through_endpoint(
-						$collection_id,
-						$formula['prop'],
+					$saved = ( new Documents() )->save(
 						array(
-							'title'      => self::property_title( (string) $name ),
-							'type'       => 'formula',
-							'expression' => $formula['expression'],
+							'id'     => $collection_id,
+							'fields' => array_merge( Document::collection_field_ids( $collection_id ), $static_ids ),
 						)
 					);
-					if ( $field_id instanceof WP_Error ) {
-						$pending[ $name ]['waiting'] = 'cortext_formula_unknown_prop' === $field_id->get_error_code();
-						continue;
-					}
-					unset( $pending[ $name ] );
-					continue 2;
+					return $saved instanceof WP_Error ? $saved : null;
 				}
-
-				// Nothing compiled this round. Formulas still waiting for a
-				// property get another try once the others are values; when
-				// every one left is waiting, none of them will compile.
-				$giving_up = array_filter( $pending, static fn( array $formula ): bool => ! $formula['waiting'] );
-				if ( array() === $giving_up ) {
-					$giving_up = $pending;
-				}
-
-				$static_ids = array();
-				foreach ( $giving_up as $name => $formula ) {
-					$field_id = $this->create_field( (string) $name, $formula['prop'], self::formula_result_type( $formula['prop'], $samples[ $data_source_id ] ?? array() ) );
-					if ( $field_id instanceof WP_Error ) {
-						return $field_id;
-					}
-					$static_ids[]               = $field_id;
-					$notes[ $data_source_id ][] = array(
-						'property' => (string) $name,
-						'type'     => 'formula',
-						// An export gives a formula's or a rollup's values
-						// without how it calculates them.
-						'reason'   => empty( $formula['prop']['formula']['values_only'] ) ? 'formula_static' : 'values_only',
-					);
-					unset( $pending[ $name ] );
-				}
-				$saved = ( new Documents() )->save(
-					array(
-						'id'     => $collection_id,
-						'fields' => array_merge( Document::collection_field_ids( $collection_id ), $static_ids ),
-					)
-				);
-				if ( $saved instanceof WP_Error ) {
-					return $saved;
-				}
+			);
+			if ( $settled instanceof WP_Error ) {
+				return $settled;
 			}
 		}
 
 		return $notes;
+	}
+
+	/**
+	 * The formulas of a Notion schema still to create, each with its
+	 * expression translated for Cortext (null when it can't be). A formula
+	 * already in place, from a tick that stopped partway, isn't created
+	 * again.
+	 *
+	 * @param array $schema   Notion data source.
+	 * @param array $existing The collection's field map.
+	 * @return array<string,array{prop:array,expression:?string,waiting:bool}> Keyed by property name.
+	 */
+	public static function pending_formulas( array $schema, array $existing ): array {
+		$translator = new FormulaTranslator( $schema );
+		$pending    = array();
+		foreach ( (array) ( $schema['properties'] ?? array() ) as $name => $prop ) {
+			if ( is_array( $prop ) && 'formula' === ( $prop['type'] ?? '' ) && ! isset( $existing[ self::decode_property_id( (string) ( $prop['id'] ?? '' ) ) ] ) ) {
+				$pending[ (string) $name ] = array(
+					'prop'       => $prop,
+					'expression' => $translator->translate( (string) ( $prop['formula']['expression'] ?? '' ) ),
+					'waiting'    => false,
+				);
+			}
+		}
+		return $pending;
+	}
+
+	/**
+	 * Works through a collection's formulas in rounds. A formula can read
+	 * another one, so it may only compile once that one exists: each round
+	 * compiles what it can, and when a round adds nothing, the formulas that
+	 * failed for another reason than a missing property are given up on,
+	 * becoming values, which lets the rest try again.
+	 *
+	 * @param array    $pending  From `pending_formulas()`.
+	 * @param callable $compile  `( name, formula )`: compiles one formula,
+	 *                           returning anything but a WP_Error when it did.
+	 * @param callable $give_up  `( formulas by name )`: makes these values,
+	 *                           returning a WP_Error to stop.
+	 * @return WP_Error|null The error `$give_up` stopped with.
+	 */
+	public static function settle_formulas( array $pending, callable $compile, callable $give_up ): ?WP_Error {
+		while ( array() !== $pending ) {
+			foreach ( $pending as $name => $formula ) {
+				if ( null === $formula['expression'] ) {
+					continue;
+				}
+				$compiled = $compile( (string) $name, $formula );
+				if ( $compiled instanceof WP_Error ) {
+					$pending[ $name ]['waiting'] = 'cortext_formula_unknown_prop' === $compiled->get_error_code();
+					continue;
+				}
+				unset( $pending[ $name ] );
+				continue 2;
+			}
+
+			// Nothing compiled this round. Formulas still waiting for a
+			// property get another try once the others are values; when
+			// every one left is waiting, none of them will compile.
+			$giving_up = array_filter( $pending, static fn( array $formula ): bool => ! $formula['waiting'] );
+			if ( array() === $giving_up ) {
+				$giving_up = $pending;
+			}
+			$stopped = $give_up( $giving_up );
+			if ( $stopped instanceof WP_Error ) {
+				return $stopped;
+			}
+			$pending = array_diff_key( $pending, $giving_up );
+		}
+		return null;
+	}
+
+	/**
+	 * Note for a formula that came in as the values Notion calculated.
+	 *
+	 * @param string $name Property name.
+	 * @param array  $prop Notion formula property.
+	 * @return array{property:string,type:string,reason:string}
+	 */
+	public static function static_formula_note( string $name, array $prop ): array {
+		return array(
+			'property' => $name,
+			'type'     => 'formula',
+			// An export gives a formula's or a rollup's values without how
+			// it calculates them.
+			'reason'   => empty( $prop['formula']['values_only'] ) ? 'formula_static' : 'values_only',
+		);
 	}
 
 	/**
@@ -777,7 +877,7 @@ final class Importer {
 	 * @param array   $prop    Notion formula property.
 	 * @param array[] $samples Rows of its data source.
 	 */
-	private static function formula_result_type( array $prop, array $samples ): string {
+	public static function formula_result_type( array $prop, array $samples ): string {
 		$type     = '';
 		$has_time = false;
 		foreach ( $samples as $sample ) {
@@ -856,10 +956,49 @@ final class Importer {
 	 * @return array|null `{ reason, detail }` when it wasn't created.
 	 */
 	private function create_rollup( array $sources, array $fields, string $data_source_id, string $name, array $prop ): ?array {
+		$plan = self::rollup_plan( $fields[ $data_source_id ], $prop, $this->related_fields( $sources, $fields ) );
+		if ( isset( $plan['reason'] ) ) {
+			return $plan;
+		}
+
+		$params = array(
+			'title'                    => self::property_title( $name ),
+			'type'                     => 'rollup',
+			'rollup_relation_field_id' => $plan['relation']['id'],
+			'rollup_aggregator'        => $plan['aggregator'],
+		);
+		if ( null !== $plan['target'] ) {
+			$params['rollup_target_field_id'] = $plan['target']['id'];
+		}
+
+		// The endpoint turns down calculations that don't fit the property
+		// they read, like a sum of text.
+		$field_id = $this->create_through_endpoint( (int) $sources[ $data_source_id ]['collection_id'], $prop, $params );
+		if ( $field_id instanceof WP_Error ) {
+			return self::rollup_note( 'rollup_target_type', $prop );
+		}
+
+		return null;
+	}
+
+	/**
+	 * Decides, without writing anything, what a Notion rollup becomes: the
+	 * relation and property it reads and its Cortext calculation, or why it
+	 * can't come in. Whether the calculation fits the property it reads is
+	 * left to the fields endpoint, or to `FieldsController::rollup_target_error()`.
+	 *
+	 * @param array    $fields         Field map of the rollup's collection.
+	 * @param array    $prop           Notion rollup property.
+	 * @param callable $related_fields `( relation field )`: field map of the
+	 *                                 collection it links to.
+	 * @return array `{ relation, aggregator, target }`, with a null target
+	 *               for a count, or `{ reason, detail }` when it can't come in.
+	 */
+	public static function rollup_plan( array $fields, array $prop, callable $related_fields ): array {
 		$config      = (array) ( $prop['rollup'] ?? array() );
 		$function    = (string) ( $config['function'] ?? '' );
-		$relation_id = $this->decode_property_id( (string) ( $config['relation_property_id'] ?? '' ) );
-		$relation    = $fields[ $data_source_id ][ $relation_id ] ?? null;
+		$relation_id = self::decode_property_id( (string) ( $config['relation_property_id'] ?? '' ) );
+		$relation    = $fields[ $relation_id ] ?? null;
 		if ( null === $relation || 'relation' !== $relation['type'] ) {
 			return array(
 				'reason' => 'rollup_relation_skipped',
@@ -875,56 +1014,62 @@ final class Importer {
 			);
 		}
 
-		$params = array(
-			'title'                    => self::property_title( $name ),
-			'type'                     => 'rollup',
-			'rollup_relation_field_id' => $relation['id'],
-			'rollup_aggregator'        => $aggregator,
-		);
-
 		// Counting the related rows needs no property to read, which also
 		// covers a count of their titles. Anything else reads a field.
+		$target = null;
 		if ( 'count' !== $aggregator ) {
-			$target_collection = (int) get_post_meta( $relation['id'], 'related_collection_id', true );
-			$target_ds         = '';
-			foreach ( $sources as $id => $source ) {
-				if ( (int) $source['collection_id'] === $target_collection ) {
-					$target_ds = (string) $id;
-					break;
-				}
-			}
-			$target_id = $this->decode_property_id( (string) ( $config['rollup_property_id'] ?? '' ) );
+			$target_id = self::decode_property_id( (string) ( $config['rollup_property_id'] ?? '' ) );
 			if ( 'title' === $target_id ) {
 				// Titles aren't properties in Cortext, so only a count of
 				// them can come in.
-				return array(
-					'reason' => 'rollup_reads_title',
-					'detail' => (string) ( $config['rollup_property_name'] ?? '' ),
-				);
+				return self::rollup_note( 'rollup_reads_title', $prop );
 			}
-			// A relation to a collection imported before reads its fields.
-			$target_fields = '' === $target_ds ? $this->build_field_map( $target_collection ) : $fields[ $target_ds ];
-			$target        = $target_fields[ $target_id ] ?? null;
+			$target = $related_fields( $relation )[ $target_id ] ?? null;
 			if ( null === $target ) {
-				return array(
-					'reason' => 'rollup_target_not_imported',
-					'detail' => (string) ( $config['rollup_property_name'] ?? '' ),
-				);
+				return self::rollup_note( 'rollup_target_not_imported', $prop );
 			}
-			$params['rollup_target_field_id'] = $target['id'];
 		}
 
-		// The endpoint turns down calculations that don't fit the property
-		// they read, like a sum of text.
-		$field_id = $this->create_through_endpoint( (int) $sources[ $data_source_id ]['collection_id'], $prop, $params );
-		if ( $field_id instanceof WP_Error ) {
-			return array(
-				'reason' => 'rollup_target_type',
-				'detail' => (string) ( $config['rollup_property_name'] ?? '' ),
-			);
-		}
+		return array(
+			'relation'   => $relation,
+			'aggregator' => $aggregator,
+			'target'     => $target,
+		);
+	}
 
-		return null;
+	/**
+	 * Why a rollup didn't come in, naming the property it reads.
+	 *
+	 * @param string $reason Reason.
+	 * @param array  $prop   Notion rollup property.
+	 * @return array{reason:string,detail:string}
+	 */
+	public static function rollup_note( string $reason, array $prop ): array {
+		return array(
+			'reason' => $reason,
+			'detail' => (string) ( $prop['rollup']['rollup_property_name'] ?? '' ),
+		);
+	}
+
+	/**
+	 * Finds the field map of the collection a relation field links to:
+	 * one in the import, as `$fields` has it, or one imported before.
+	 *
+	 * @param array $sources Imported collections and schemas.
+	 * @param array $fields  Field maps of the imported collections, keyed by
+	 *                       data source id.
+	 * @return callable `( relation field )`: its target's field map.
+	 */
+	public function related_fields( array $sources, array $fields ): callable {
+		return function ( array $relation ) use ( $sources, $fields ): array {
+			$target_collection = (int) get_post_meta( (int) $relation['id'], 'related_collection_id', true );
+			foreach ( $sources as $id => $source ) {
+				if ( (int) $source['collection_id'] === $target_collection ) {
+					return $fields[ $id ] ?? array();
+				}
+			}
+			return $this->build_field_map( $target_collection );
+		};
 	}
 
 	/**
@@ -932,7 +1077,7 @@ final class Importer {
 	 *
 	 * @param array $prop Notion relation property.
 	 */
-	private static function relation_is_single( array $prop ): bool {
+	public static function relation_is_single( array $prop ): bool {
 		return 1 === (int) ( $prop['relation']['limit'] ?? 0 );
 	}
 
@@ -2599,7 +2744,7 @@ final class Importer {
 	 *
 	 * @param string $notion_type One of Notion's property types.
 	 */
-	private function cortext_type_for( string $notion_type ): ?string {
+	public static function cortext_type_for( string $notion_type ): ?string {
 		switch ( $notion_type ) {
 			case 'rich_text':
 				return 'text';
@@ -2788,7 +2933,7 @@ final class Importer {
 	 * @param int $collection_id Collection document ID.
 	 * @return array<string,array{id:int,type:string}>
 	 */
-	private function build_field_map( int $collection_id ): array {
+	public function build_field_map( int $collection_id ): array {
 		$map = array();
 		foreach ( Document::collection_field_ids( $collection_id ) as $field_id ) {
 			$prop_id = (string) get_post_meta( $field_id, self::META_FIELD_PROPERTY_ID, true );
@@ -2948,7 +3093,7 @@ final class Importer {
 	 *
 	 * @param string $name Property name in Notion.
 	 */
-	private static function property_title( string $name ): string {
+	public static function property_title( string $name ): string {
 		return Compiler::is_system_prop( $name )
 			/* translators: %s: name of a property imported from Notion, such as "Created by". */
 			? sprintf( __( '%s (Notion)', 'cortext' ), $name )
@@ -3023,7 +3168,7 @@ final class Importer {
 	 *
 	 * @param string $id URL-encoded property id from Notion.
 	 */
-	private function decode_property_id( string $id ): string {
+	public static function decode_property_id( string $id ): string {
 		if ( '' === $id ) {
 			return '';
 		}

@@ -635,6 +635,29 @@ final class Test_Rest_Notion_Export_Import extends BaseTestCase {
 		$this->assertArrayNotHasKey( Report::UNSUPPORTED_PROPERTY, (array) $job['skipped'] );
 	}
 
+	public function test_a_preview_of_collections_from_an_export_foresees_their_report(): void {
+		$upload = $this->upload( $this->archive( $this->workspace() ) );
+		$picked = array( 'export-ds-' . self::PROJECTS, 'export-ds-' . self::TASKS );
+
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/import/preview' );
+		$request->set_param( 'export_id', $upload['id'] );
+		$request->set_param( 'data_source_ids', $picked );
+		$response = rest_do_request( $request );
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$preview = $response->get_data();
+
+		$this->assertSame( array( 'Projects', 'Tasks' ), array_column( $preview['collections'], 'title' ) );
+		$this->assertSame( array( Report::VALUES_ONLY ), array_column( $preview['skipped'], 'reason' ), 'The relations pair up, and the formula comes in as values.' );
+		$this->assertSame( 'export-ds-' . self::TASKS, $preview['skipped'][0]['documents'][0]['id'] );
+		$this->assertSame( 'Tasks', $preview['skipped'][0]['documents'][0]['title'] );
+
+		$this->import( $upload, $picked );
+		$this->assertSame(
+			ReportStore::all()[0]['skipped'][ Report::VALUES_ONLY ]['documents'][ $this->collection( 'Tasks' ) ]['causes'],
+			array_map( static fn( array $cause ): array => array_filter( $cause, 'strlen' ), $preview['skipped'][0]['documents'][0]['causes'] )
+		);
+	}
+
 	public function test_relations_pair_up_and_link_the_rows(): void {
 		$this->import( $this->upload( $this->archive( $this->workspace() ) ) );
 

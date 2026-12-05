@@ -3,7 +3,7 @@
  * page includes, and what the import bar offers.
  */
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 jest.mock( '@tanstack/react-router', () => ( {
 	useNavigate: () => jest.fn(),
@@ -197,5 +197,182 @@ describe( 'NotionPicker', () => {
 		expect(
 			screen.getByText( 'Nothing matches that search.' )
 		).toBeVisible();
+	} );
+
+	describe( 'checking first', () => {
+		const collections = [
+			{
+				id: 'ds-tasks',
+				title: 'Tasks',
+				parent_id: 'handbook',
+				relation_targets: [],
+			},
+			{
+				id: 'ds-projects',
+				title: 'Projects',
+				parent_id: '',
+				relation_targets: [ 'ds-tasks' ],
+			},
+		];
+		const preview = {
+			collections: [
+				{
+					data_source_id: 'ds-projects',
+					title: 'Projects',
+					updating: false,
+					blocked: null,
+				},
+			],
+			skipped: [
+				{
+					reason: 'values_only',
+					count: 1,
+					kinds: { formula: 1 },
+					documents: [
+						{
+							id: 'ds-projects',
+							title: 'Projects',
+							is_collection: true,
+							kinds: { formula: 1 },
+							labels: [ 'Overdue' ],
+							causes: [
+								{
+									cause: 'formula_static',
+									label: 'Overdue',
+									detail: '',
+								},
+							],
+						},
+					],
+				},
+			],
+		};
+
+		it( 'previews the collections picked on their own, then imports the pick', async () => {
+			const onPreview = jest.fn().mockResolvedValue( preview );
+			const onImportCollections = jest.fn();
+			const { onImportPages } = renderPicker( {
+				collections,
+				onPreview,
+				onImportCollections,
+			} );
+
+			fireEvent.click(
+				screen.getByRole( 'checkbox', { name: 'Handbook' } )
+			);
+			fireEvent.click(
+				screen.getByRole( 'checkbox', { name: 'Projects' } )
+			);
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Check first' } )
+			);
+
+			// Tasks comes in with Handbook, in a job that runs first, so
+			// Projects can count on it.
+			expect( onPreview ).toHaveBeenCalledWith(
+				{
+					dataSourceIds: [ 'ds-projects' ],
+					arrivingIds: [ 'ds-tasks' ],
+				},
+				expect.objectContaining( { signal: expect.any( AbortSignal ) } )
+			);
+			expect(
+				await screen.findByText(
+					'1 property that will come in as plain values'
+				)
+			).toBeVisible();
+			expect(
+				screen.getByText(
+					'“Overdue” will come in as the values Notion calculated: Cortext can’t run its formula yet.'
+				)
+			).toBeVisible();
+
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Import 2' } )
+			);
+			expect( onImportPages ).toHaveBeenCalledTimes( 1 );
+			expect( onImportCollections ).toHaveBeenCalledWith(
+				[ 'ds-projects' ],
+				'Projects'
+			);
+			expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+		} );
+
+		it( 'won’t import a collection that can’t be updated', async () => {
+			renderPicker( {
+				collections,
+				onPreview: jest.fn().mockResolvedValue( {
+					collections: [
+						{
+							...preview.collections[ 0 ],
+							updating: true,
+							blocked:
+								'Projects was imported before and is archived. Unarchive it to import it again.',
+						},
+					],
+					skipped: [],
+				} ),
+			} );
+
+			fireEvent.click(
+				screen.getByRole( 'checkbox', { name: 'Projects' } )
+			);
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Check first' } )
+			);
+
+			// The notice also speaks its message, so it shows up twice.
+			expect(
+				(
+					await screen.findAllByText(
+						'Projects was imported before and is archived. Unarchive it to import it again.'
+					)
+				)[ 0 ]
+			).toBeVisible();
+			const dialog = screen.getByRole( 'dialog' );
+			expect(
+				within( dialog ).getByRole( 'button', { name: 'Import 1' } )
+			).toHaveAttribute( 'aria-disabled', 'true' );
+		} );
+
+		it( 'says when Notion asks to wait, and stops asking once closed', async () => {
+			let retry;
+			renderPicker( {
+				collections,
+				onPreview: ( pick, options ) => {
+					retry = options;
+					return new Promise( () => {} );
+				},
+			} );
+
+			fireEvent.click(
+				screen.getByRole( 'checkbox', { name: 'Projects' } )
+			);
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Check first' } )
+			);
+			act( () => retry.onWait( 3 ) );
+
+			expect(
+				screen.getByText(
+					'Notion asked us to slow down. Trying again in 3 seconds…'
+				)
+			).toBeVisible();
+
+			fireEvent.click( screen.getByRole( 'button', { name: 'Cancel' } ) );
+			expect( retry.signal.aborted ).toBe( true );
+		} );
+
+		it( 'isn’t offered for pages alone, even with collections inside', () => {
+			renderPicker( { collections, onPreview: jest.fn() } );
+
+			fireEvent.click(
+				screen.getByRole( 'checkbox', { name: 'Handbook' } )
+			);
+
+			expect(
+				screen.queryByRole( 'button', { name: 'Check first' } )
+			).not.toBeInTheDocument();
+		} );
 	} );
 } );

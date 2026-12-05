@@ -201,7 +201,7 @@ export function documentCount( document ) {
  * @param {string} name Name.
  * @return {string} Quoted name.
  */
-function quote( name ) {
+export function quote( name ) {
 	return quoted( [ name ] )[ 0 ];
 }
 
@@ -211,7 +211,7 @@ function quote( name ) {
  * @param {string} name Notion rollup function.
  * @return {string} Its name in Notion's menu, or the function id.
  */
-function rollupLabel( name ) {
+export function rollupLabel( name ) {
 	const labels = {
 		checked: __( 'Checked', 'cortext' ),
 		unchecked: __( 'Unchecked', 'cortext' ),

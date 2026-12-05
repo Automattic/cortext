@@ -3032,6 +3032,158 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( 'Ada, Grace', get_post_meta( $row, 'field-' . $this->field_named( $tasks, 'Owners' ), true ) );
 	}
 
+	/**
+	 * A preview lists the same properties the import then leaves out.
+	 *
+	 * @dataProvider previewed_imports
+	 *
+	 * @param string   $knob            Fixture to turn on.
+	 * @param string[] $data_source_ids Data sources picked together.
+	 */
+	public function test_a_preview_foresees_what_the_import_leaves_out_of_properties( string $knob, array $data_source_ids ): void {
+		if ( 'with_formulas' === $knob ) {
+			// As in the formulas test: every property added re-saves the
+			// collection's body, which WorDBless would slash once more.
+			$this->install_database_slashing();
+		}
+		$this->{$knob}     = true;
+		$this->query_pages = 1;
+		$before            = count( $this->documents_and_fields() );
+
+		$preview = $this->preview( $data_source_ids );
+
+		$this->assertCount( $before, $this->documents_and_fields(), 'A preview writes nothing.' );
+		$this->assertSame( $data_source_ids, array_column( $preview['collections'], 'data_source_id' ) );
+		$this->assertNotSame( array(), $preview['skipped'] );
+
+		$started = $this->start_import( $data_source_ids );
+		$this->tick_until_done( $started['job_id'] );
+		$documents = array_column( $started['collections'], 'document_id', 'data_source_id' );
+
+		$this->assertSame(
+			$this->property_losses( $this->job_report( $started['job_id'] ), array_flip( $documents ) ),
+			$this->previewed_losses( $preview )
+		);
+	}
+
+	public static function previewed_imports(): array {
+		return array(
+			'relations and rollups'           => array( 'with_relations', array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) ),
+			'a relation to a collection left' => array( 'with_relations', array( self::DATA_SOURCE_ID ) ),
+			'formulas'                        => array( 'with_formulas', array( self::DATA_SOURCE_ID ) ),
+		);
+	}
+
+	public function test_a_preview_of_an_update_starts_from_the_fields_the_collection_has(): void {
+		// As in the formulas test: every property added re-saves the
+		// collection's body, which WorDBless would slash once more.
+		$this->install_database_slashing();
+		$this->with_formulas = true;
+		$this->query_pages   = 1;
+		$this->import_all();
+		$this->with_relations = true;
+
+		$preview = $this->preview( array( self::DATA_SOURCE_ID ) );
+
+		$this->assertTrue( $preview['collections'][0]['updating'] );
+		$this->assertNotSame( array(), $preview['skipped'], 'The relations Notion gained link to a collection that isn\'t picked.' );
+		$started = $this->start_import();
+		$this->tick_until_done( $started['job_id'] );
+		$this->assertSame(
+			$this->property_losses( $this->job_report( $started['job_id'] ), array( $started['document_id'] => self::DATA_SOURCE_ID ) ),
+			$this->previewed_losses( $preview )
+		);
+	}
+
+	public function test_a_preview_pairs_relations_with_a_collection_imported_before(): void {
+		$this->with_relations = true;
+		$this->query_pages    = 1;
+		$this->tick_until_done( $this->start_import( array( self::PROJECTS_SOURCE_ID ) )['job_id'] );
+
+		// Reads the side of the pair the import adds to Projects.
+		$this->schema = array( 'Project tasks' => self::rollup_property( 'pt', 'show_original', 'SB%5Bu', 'Project', 'Lb%3E%5D', 'Tasks' ) );
+
+		$preview = $this->preview( array( self::DATA_SOURCE_ID ) );
+
+		$this->assertSame( array(), $this->previewed_losses( $preview )[ Report::PROPERTY_NOT_IMPORTED ] ?? array() );
+		$this->assertFalse( $preview['collections'][0]['updating'] );
+		$started = $this->start_import();
+		$this->tick_until_done( $started['job_id'] );
+		$this->assertSame( 'rollup', get_post_meta( $this->field_named( $started['document_id'], 'Project tasks' ), 'type', true ) );
+	}
+
+	public function test_a_preview_counts_on_collections_an_earlier_import_brings_in(): void {
+		$this->with_relations = true;
+		$this->query_pages    = 1;
+
+		$preview = $this->preview( array( self::PROJECTS_SOURCE_ID ), array( self::DATA_SOURCE_ID ) );
+
+		$this->assertSame( array( self::PROJECTS_SOURCE_ID ), array_column( $preview['collections'], 'data_source_id' ) );
+		$this->assertCount( 0, $this->documents_and_fields(), 'A preview writes nothing.' );
+		$this->assertNotSame(
+			$this->previewed_losses( $this->preview( array( self::PROJECTS_SOURCE_ID ) ) ),
+			$this->previewed_losses( $preview ),
+			'Without Tasks coming, its relation would be left out.'
+		);
+
+		$this->tick_until_done( $this->start_import( array( self::DATA_SOURCE_ID ) )['job_id'] );
+		$started = $this->start_import( array( self::PROJECTS_SOURCE_ID ) );
+		$this->tick_until_done( $started['job_id'] );
+		$this->assertSame(
+			$this->property_losses( $this->job_report( $started['job_id'] ), array( $started['document_id'] => self::PROJECTS_SOURCE_ID ) ),
+			$this->previewed_losses( $preview ),
+			'Tasks comes in first, so Projects links to it; what Tasks leaves out is its own import\'s.'
+		);
+	}
+
+	public function test_a_preview_doesnt_count_on_an_earlier_copy_that_cant_follow_notion(): void {
+		$this->with_relations = true;
+		$this->query_pages    = 1;
+		$tasks                = $this->start_import();
+		$this->tick_until_done( $tasks['job_id'] );
+		DocumentFreeze::freeze( $tasks['document_id'] );
+
+		$causes = $this->previewed_losses( $this->preview( array( self::PROJECTS_SOURCE_ID ), array( self::DATA_SOURCE_ID ) ) )[ Report::PROPERTY_NOT_IMPORTED ][ self::PROJECTS_SOURCE_ID ]['causes'];
+
+		$this->assertSame( 'relation_target_unavailable', $causes[0]['cause'] );
+	}
+
+	public function test_a_preview_names_a_collection_that_cant_take_links(): void {
+		$this->with_relations = true;
+		$this->query_pages    = 1;
+		$projects             = $this->start_import( array( self::PROJECTS_SOURCE_ID ) );
+		$this->tick_until_done( $projects['job_id'] );
+		DocumentFreeze::freeze( $projects['document_id'] );
+
+		$causes = $this->previewed_losses( $this->preview( array( self::DATA_SOURCE_ID ) ) )[ Report::PROPERTY_NOT_IMPORTED ][ self::DATA_SOURCE_ID ]['causes'];
+
+		$this->assertSame(
+			array(
+				'cause'  => 'relation_target_unavailable',
+				'label'  => 'Project',
+				'detail' => 'Projects',
+			),
+			$causes[0]
+		);
+	}
+
+	public function test_a_preview_says_why_a_collection_cant_be_updated(): void {
+		$first = $this->import_all();
+		$this->hide( $first['document_id'], 'crtxt_archived' );
+
+		$preview = $this->preview( array( self::DATA_SOURCE_ID ) );
+
+		$this->assertTrue( $preview['collections'][0]['updating'] );
+		$this->assertSame( 'Tasks was imported before and is archived. Unarchive it to import it again.', $preview['collections'][0]['blocked'] );
+	}
+
+	public function test_a_preview_fails_like_start_when_a_data_source_cant_be_read(): void {
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/import/preview' );
+		$request->set_param( 'data_source_ids', array( self::MISSING_SOURCE_ID ) );
+
+		$this->assertSame( $this->start_response( array( self::MISSING_SOURCE_ID ) )->get_status(), rest_do_request( $request )->get_status() );
+	}
+
 	public function test_a_status_comes_in_as_a_select_with_its_options_and_colors(): void {
 		$this->install_database_slashing();
 		$this->with_formulas = true;
@@ -4791,6 +4943,62 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	}
 
 	/**
+	 * Previews importing the given data sources together.
+	 *
+	 * @param string[] $data_source_ids Data sources.
+	 * @param string[] $arriving_ids    Data sources an earlier import brings in.
+	 */
+	private function preview( array $data_source_ids, array $arriving_ids = array() ): array {
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/notion/import/preview' );
+		$request->set_param( 'data_source_ids', $data_source_ids );
+		$request->set_param( 'arriving_ids', $arriving_ids );
+		$response = rest_do_request( $request );
+		$this->assertSame( 200, $response->get_status() );
+
+		return $response->get_data();
+	}
+
+	/**
+	 * What a job's report left out of properties, by reason, then data
+	 * source.
+	 *
+	 * @param array             $report      Job report.
+	 * @param array<int,string> $data_source Data source of each collection.
+	 */
+	private function property_losses( array $report, array $data_source ): array {
+		$losses = array();
+		foreach ( array( Report::UNSUPPORTED_PROPERTY, Report::PROPERTY_NOT_IMPORTED, Report::VALUES_ONLY ) as $reason ) {
+			foreach ( $report[ $reason ]['documents'] ?? array() as $id => $entry ) {
+				$losses[ $reason ][ $data_source[ $id ] ] = array(
+					'kinds'  => $entry['kinds'],
+					'labels' => $entry['labels'] ?? array(),
+					'causes' => $entry['causes'] ?? array(),
+				);
+			}
+		}
+		return $losses;
+	}
+
+	/**
+	 * A preview's losses in `property_losses()`'s shape.
+	 *
+	 * @param array $preview Preview response.
+	 */
+	private function previewed_losses( array $preview ): array {
+		$losses = array();
+		foreach ( $preview['skipped'] as $group ) {
+			foreach ( $group['documents'] as $document ) {
+				$losses[ $group['reason'] ][ $document['id'] ] = array(
+					'kinds'  => (array) $document['kinds'],
+					'labels' => $document['labels'],
+					'causes' => array_map( static fn( array $cause ): array => array_filter( $cause, 'strlen' ), $document['causes'] ),
+				);
+			}
+		}
+		return $losses;
+	}
+
+	/**
 	 * The whole report the job keeps, with its documents.
 	 *
 	 * @param string $job_id Job identifier.
@@ -4878,7 +5086,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$request->set_param( 'job_id', $job_id );
 
 		$response = rest_do_request( $request );
-		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
 
 		return $response->get_data();
 	}
