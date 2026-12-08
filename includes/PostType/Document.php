@@ -509,12 +509,13 @@ final class Document {
 	 * A document is a collection when it defines a trait, that is when its
 	 * mirror term (slug = document id) exists. Identity lives in the term, not
 	 * in a meta marker, so a collection with no custom fields still reads as a
-	 * collection. `term_id_for_trait` resolves the term.
+	 * collection. The lookup reads the memoized set of collection ids, so a
+	 * loop over many documents costs one term query.
 	 *
 	 * @param int $document_id Document post id.
 	 */
 	public static function is_collection( int $document_id ): bool {
-		return TraitTaxonomy::term_id_for_trait( $document_id ) > 0;
+		return TraitTaxonomy::is_trait_id( $document_id );
 	}
 
 	/**
