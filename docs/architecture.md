@@ -10,5 +10,6 @@ Cortext keeps its data in WordPress and puts a focused app on top. This page is 
 -   **Imports.** Notion pages and databases come in through Notion's API or an export file, and can be imported again to pick up changes. See [importing from Notion](architecture/importing-from-notion.md).
 -   **Agents and automation.** Abilities for AI agents and other tools, WP-CLI commands, and the REST routes the app uses. See [agents and automation](architecture/abilities-and-cli.md).
 -   **Desktop.** An Electron app that runs its own WordPress on PHP and SQLite. See the [desktop README](../apps/desktop/README.md) and [desktop decisions](desktop-decisions.md).
+-   **Documents in a folder.** Behind an experiment, the desktop app also keeps every document as a Markdown file. See [keeping documents in a folder](architecture/markdown-folder.md).
 
 Why things are shaped this way lives in the [decision log](decisions.md).
