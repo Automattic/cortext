@@ -21,6 +21,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\PostType\Document;
 use Cortext\Runtime\Experiments;
+use Cortext\Sync\RunLedger;
 use WP_REST_Request;
 
 final class Sources {
@@ -48,6 +49,9 @@ final class Sources {
 
 	/** Read-only REST field saying a row comes from a source. */
 	public const REST_SYNCED = 'cortext_synced';
+
+	/** Read-only REST field with where opening a synced row takes you. */
+	public const REST_ROW_URL = 'cortext_source_url';
 
 	public function register(): void {
 		add_filter( 'cortext_experiments', array( self::class, 'add_experiment' ) );
@@ -96,6 +100,19 @@ final class Sources {
 				'schema'       => array(
 					'description' => __( 'Whether the document is a row a source keeps up to date.', 'cortext' ),
 					'type'        => 'boolean',
+					'context'     => array( 'view', 'edit' ),
+					'readonly'    => true,
+				),
+			)
+		);
+		register_rest_field(
+			Document::POST_TYPE,
+			self::REST_ROW_URL,
+			array(
+				'get_callback' => static fn( array $post ): string => self::row_url( (int) $post['id'] ),
+				'schema'       => array(
+					'description' => __( 'Where opening a row of a live collection takes you, or an empty string to open it in Cortext.', 'cortext' ),
+					'type'        => 'string',
 					'context'     => array( 'view', 'edit' ),
 					'readonly'    => true,
 				),
@@ -194,6 +211,21 @@ final class Sources {
 			'stale_after' => $source->stale_after(),
 			'is_owner'    => get_current_user_id() === $live['user_id'],
 		);
+	}
+
+	/**
+	 * Where opening a row of a live collection takes you, or an empty
+	 * string to open it in Cortext.
+	 *
+	 * @param int $row_id Row document ID.
+	 */
+	public static function row_url( int $row_id ): string {
+		$source_id = (string) get_post_meta( $row_id, self::META_ROW_ID, true );
+		if ( '' === $source_id ) {
+			return '';
+		}
+		$live = self::of( (int) get_post_meta( $row_id, RunLedger::META_OWNER, true ) );
+		return null === $live ? '' : $live['source']->row_url( $live['config'], $source_id );
 	}
 
 	/**

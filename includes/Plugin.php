@@ -62,6 +62,8 @@ use Cortext\Rest\TourController;
 use Cortext\Rest\TraitsController;
 use Cortext\Rest\WorkspaceHomeController;
 use Cortext\Sources\GitHubIssues;
+use Cortext\Sources\PostTypeSource;
+use Cortext\Sources\PostTypeSync;
 use Cortext\Sources\Sources;
 use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -130,6 +132,8 @@ final class Plugin {
 		( new NotionExportController() )->register();
 		( new Sources() )->register();
 		add_filter( 'cortext_sources', array( GitHubIssues::class, 'register' ) );
+		add_filter( 'cortext_sources', array( PostTypeSource::class, 'register' ) );
+		( new PostTypeSync() )->register();
 		( new AdminBar() )->register();
 		( new MentionRenderer() )->register();
 		( new ToDoListRenderer() )->register();
