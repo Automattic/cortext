@@ -75,7 +75,6 @@
 
 # Directory artwork and screenshots (deployed as wp.org assets, not bundled)
 /assets/wordpress-org
-/assets/screenshots
 
 # This file
 /.distignore

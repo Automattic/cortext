@@ -1,6 +1,6 @@
 # Importing from Notion
 
-As of #275, Cortext can import content from Notion, provided the right _connection token_.
+Cortext imports pages and databases from Notion, either through Notion's API with a connection token, or from a Notion export file (see [Notion export files](#notion-export-files)). This page covers how the import works on the server and the client.
 
 ## Implementation highlights
 
@@ -10,7 +10,7 @@ The REST controller, `Cortext\Rest\NotionController`, can be divided in two task
 
 - Discovering available databases in Notion (`/notion/collections`), which consists of querying the Notion API repeatedly for `data_source` objects, and standalone pages (`/notion/pages`), one batch of `page` search results per request, leaving out database rows. The client asks for the next batch until there's none, and the Import screen adds each batch to its tree as it comes. The tree shows both: pages under their `parent_id`, and each collection under the page its database sits on (`parent_id`, from the data source's `database_parent`). Picking a page brings everything inside it, so what it holds can't be picked on its own. A page or collection Notion keeps inside a block, like a column, a toggle or a synced block, has the block as its parent in the search results, so the server walks up with [Retrieve a block](https://developers.notion.com/reference/retrieve-a-block), one request per block, to the page that holds it. Only those items cost requests. Each block's parent is saved as soon as it's read, per user, until ten minutes after the last one (the `cortext_notion_block_parents_{$user_id}` transient), so items that share a column or a toggle don't ask again, and changing or removing the token drops them. When the integration can't read a block (403 or 404), the item shows at the top, and the next list asks again, since sharing the block's page makes it readable. Any other error fails the request, and the client tries it again the way it tries a tick again, picking up from the blocks it already read, even when the request ran out of time. A collection also lists the data sources its relations point to (`relation_targets`), so the screen can suggest picking them together. Each picked page imports in a job of its own, after the jobs picked before it finish, so they don't compete for Notion's rate limit; relations form within a job or with a collection that exists by the time the linking one imports, so the screen warns only about links that wouldn't: to a collection that isn't imported, or, for a one-way relation, to one that comes in with a later job. A two-way relation forms from the target's own import too. Every item an earlier import brought in carries the document importing it again would update (`document_id`, `document_slug`), found for the whole batch in one query by `Importer::find_imported`.
 
-- Importing a database by [fetching pages of a database](https://developers.notion.com/reference/query-a-data-source) in batches, creating Cortext rows with each new fetched batch. This is achieved using three endpoints (`notion/import/start`, `notion/import/tick`, `notion/import/finish`), explained below.
+- Importing a database by [fetching pages of a database](https://developers.notion.com/reference/query-a-data-source) in batches, creating Cortext rows with each new fetched batch. This is achieved using three endpoints (`notion/import/start`, then `notion/import/<job_id>/tick` and `notion/import/<job_id>/finish`), explained below.
 
 ### Batching architecture
 
@@ -20,7 +20,7 @@ Once an import starts, the client calls the `start` endpoint, with a page or wit
 
 Throughout this process, the client doesn't see any actual Notion data. It's merely acting as a scheduler for the server, instructing it to process the import the next batch of rows. In turn, each `tick` response contains a _count_ of rows processed so far, which we can feed into the UI to show progress. For picked collections, `collections` repeats the counts for each one, along with what its documents left out and the collection it made, which the Import screen's tree opens. All this is encapsulated in `runImport`.
 
-Meanwhile, the server relies on the three endpoints to 1) create, 2) update, then 3) delete a WordPress option — `cortext_notion_import_{$uuid}` — that represents the ongoing import job. This option contains all the necessary data for each new tick to query the Notion API with the right _cursor_ data.
+Meanwhile, the server relies on the three endpoints to 1) create, 2) update, then 3) delete a WordPress option (`cortext_notion_import_{$uuid}`) that represents the ongoing import job. This option contains all the necessary data for each new tick to query the Notion API with the right _cursor_ data.
 
 ### Page content
 

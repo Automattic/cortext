@@ -33,10 +33,11 @@ runtime_paths=(
 
 cp -R "${runtime_paths[@]}" "$stage_dir"
 
-# Keep brand assets under assets/brand/ so runtime URLs for the admin icon and
-# seeded page banner match the source tree.
+# Keep brand assets under assets/brand/ so the admin icon's runtime URL matches
+# the source tree. The README banner isn't used at runtime.
 mkdir -p "$stage_dir/assets"
 cp -R assets/brand "$stage_dir/assets/"
+rm "$stage_dir/assets/brand/banner.png"
 
 # Drop developer-only CLI tooling. includes/CLI/Dev/ holds the seeder's remote
 # image fetching (Open Library, MusicBrainz, Wikidata, Lorem Picsum); it is not

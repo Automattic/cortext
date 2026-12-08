@@ -4344,13 +4344,12 @@ final class SeedDummyCollections {
 	 * @return int Seeded Workspace page ID.
 	 */
 	private function seed_pages( array $collection_ids ): int {
-		$banner = CORTEXT_PATH . 'assets/brand/banner.png';
-		$tree   = array(
+		$tree = array(
 			array(
 				'title'          => 'Welcome to Cortext',
 				'workspace_home' => true,
 				'icon'           => '🏠',
-				'cover'          => $banner,
+				'cover'          => CORTEXT_PATH . 'seed-assets/covers/page-welcome.jpg',
 				'content'        => $this->page_content(
 					array(
 						$this->paragraph( 'Welcome to Cortext. This workspace is intentionally small: a few pages, a handful of collections, and enough links to show how writing and structured data sit together.' ),
