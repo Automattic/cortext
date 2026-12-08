@@ -79,3 +79,27 @@ test( "development uses Electron's standard View menu", () => {
 		true
 	);
 } );
+
+test( 'File menu offers the folder only once the site supports it', () => {
+	const { buildAppMenu } = loadMenu();
+	const fileItems = ( options ) =>
+		buildAppMenu( { ...menuOptions( false ), ...options } ).find(
+			( item ) => item.label === 'File'
+		).submenu;
+
+	const [ choose, stop ] = fileItems( {} );
+	assert.equal( choose.label, 'Keep Documents in a Folder…' );
+	assert.equal( choose.enabled, false );
+	assert.equal( stop.label, 'Stop Keeping Documents in a Folder' );
+	assert.equal( stop.enabled, false );
+
+	const [ chooseOn, stopOff ] = fileItems( { folderAvailable: true } );
+	assert.equal( chooseOn.enabled, true );
+	assert.equal( stopOff.enabled, false );
+
+	const [ , stopOn ] = fileItems( {
+		folderAvailable: true,
+		folderEnabled: true,
+	} );
+	assert.equal( stopOn.enabled, true );
+} );

@@ -19,14 +19,19 @@ function productionViewMenu() {
 }
 
 // Once we replace the default menu, add the standard roles back by hand. The
-// whole-submenu roles keep copy/paste/select-all/window shortcuts working, and
-// the app menu gets the update controls.
+// whole-submenu roles keep copy/paste/select-all/window shortcuts working, the
+// app menu gets the update controls, and File picks the folder documents are
+// kept in.
 function buildAppMenu( {
 	updateLabel,
 	onUpdateItem,
 	autoInstallUpdates,
 	onToggleAutoInstall,
 	enableDevTools = false,
+	folderAvailable = false,
+	folderEnabled = false,
+	onChooseFolder,
+	onStopFolder,
 } ) {
 	const template = [
 		...( isMac
@@ -56,6 +61,21 @@ function buildAppMenu( {
 					},
 			  ]
 			: [] ),
+		{
+			label: 'File',
+			submenu: [
+				{
+					label: 'Keep Documents in a Folder…',
+					enabled: folderAvailable,
+					click: onChooseFolder,
+				},
+				{
+					label: 'Stop Keeping Documents in a Folder',
+					enabled: folderAvailable && folderEnabled,
+					click: onStopFolder,
+				},
+			],
+		},
 		{ role: 'editMenu' },
 		enableDevTools ? { role: 'viewMenu' } : productionViewMenu(),
 		{ role: 'windowMenu' },

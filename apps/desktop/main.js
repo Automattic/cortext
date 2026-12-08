@@ -65,6 +65,7 @@ const {
 	recoverInterruptedSwap,
 } = require( './lib/site-refresh' );
 const { buildAppMenu } = require( './lib/menu' );
+const { createMarkdownFolder } = require( './lib/markdown-folder' );
 const settings = require( './lib/settings' );
 
 // Bundled resources (the snapshot and the PHP runtime) sit next to the app in
@@ -107,6 +108,7 @@ let runtimeStopPromise = null;
 let appQuitPromise = null;
 // What the loading page says this launch; see `launchMessage`.
 let launch = { status: '', note: '' };
+let markdownFolder = null;
 
 function getSiteRoot() {
 	return path.join( app.getPath( 'userData' ), 'site' );
@@ -123,7 +125,10 @@ function stopRuntimeBeforeQuit() {
 	quitting = true;
 	if ( ! runtimeStopPromise ) {
 		runtimeStopPromise = Promise.resolve()
-			.then( () => stopRuntime( runtimeHandle ) )
+			.then( () => {
+				markdownFolder?.close();
+				return stopRuntime( runtimeHandle );
+			} )
 			.then( () => {
 				runtimeHandle = null;
 				if ( removeRuntimeAuthHeader ) {
@@ -193,8 +198,103 @@ function refreshMenu() {
 				setAutoDownload( enabled );
 			},
 			enableDevTools: ! app.isPackaged,
+			folderAvailable: markdownFolder !== null,
+			folderEnabled: markdownFolder?.isEnabled() ?? false,
+			onChooseFolder: () => void chooseMarkdownFolder(),
+			onStopFolder: () => void stopMarkdownFolder(),
 		} )
 	);
+}
+
+// Tells the open page that files changed documents or conflicts, so it can
+// reload them.
+function notifyFolderChanged( detail ) {
+	const win = mainWindow;
+	if (
+		! win ||
+		win.isDestroyed() ||
+		! hasOrigin( win.webContents.getURL(), runtimeHandle?.origin )
+	) {
+		return;
+	}
+	win.webContents
+		.executeJavaScript(
+			`window.dispatchEvent( new CustomEvent( 'cortext-folder-changed', { detail: ${ JSON.stringify(
+				detail
+			) } } ) );`
+		)
+		.catch( ( error ) => {
+			console.error(
+				'[cortext-desktop] failed to report folder changes:',
+				error
+			);
+		} );
+}
+
+async function chooseMarkdownFolder() {
+	if ( ! markdownFolder ) {
+		return;
+	}
+	const { canceled, filePaths } = await dialog.showOpenDialog( mainWindow, {
+		title: 'Keep Documents in a Folder',
+		buttonLabel: 'Choose',
+		properties: [ 'openDirectory', 'createDirectory' ],
+	} );
+	if ( canceled || ! filePaths.length ) {
+		return;
+	}
+	try {
+		await markdownFolder.choose( filePaths[ 0 ] );
+	} catch ( error ) {
+		console.error( '[cortext-desktop] failed to choose a folder:', error );
+		await dialog.showMessageBox( mainWindow, {
+			type: 'error',
+			message: "Cortext couldn't keep documents in that folder",
+			detail: String( error?.message || error ),
+		} );
+	}
+}
+
+async function stopMarkdownFolder() {
+	try {
+		await markdownFolder?.stop();
+	} catch ( error ) {
+		console.error( '[cortext-desktop] failed to stop the folder:', error );
+		await dialog.showMessageBox( mainWindow, {
+			type: 'error',
+			message: "Cortext couldn't stop keeping documents in the folder",
+			detail: String( error?.message || error ),
+		} );
+	}
+}
+
+// Picks up the folder the site keeps documents in, if any. A folder that is
+// gone stays chosen on the site; Cortext just doesn't watch it.
+async function startMarkdownFolder( runtimeOrigin, authToken ) {
+	const folder = createMarkdownFolder( {
+		origin: runtimeOrigin,
+		authHeader: RUNTIME_AUTH_HEADER,
+		authToken,
+		onChanged: notifyFolderChanged,
+		onEnabledChange: refreshMenu,
+	} );
+	try {
+		const state = await folder.getState();
+		if ( quitting ) {
+			return;
+		}
+		markdownFolder = folder;
+		if ( state?.enabled && state.path && fs.existsSync( state.path ) ) {
+			await folder.resume( state.path );
+		}
+	} catch ( error ) {
+		// The site has no folder routes, so the menu items stay off.
+		console.error(
+			'[cortext-desktop] markdown folder unavailable:',
+			error
+		);
+	}
+	refreshMenu();
 }
 
 function isAllowedTopLevelUrl( url, runtimeOrigin ) {
@@ -573,6 +673,10 @@ async function startDesktop() {
 		} );
 		configureTrustedWindow( win, runtimeOrigin );
 		await loadSite( win, runtimeOrigin );
+		if ( quitting ) {
+			return;
+		}
+		await startMarkdownFolder( runtimeOrigin, authToken );
 	} catch ( err ) {
 		if ( quitting ) {
 			return;
