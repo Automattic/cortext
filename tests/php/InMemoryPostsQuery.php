@@ -110,6 +110,14 @@ trait InMemoryPostsQuery {
 			);
 		}
 
+		if ( ! empty( $vars['author'] ) ) {
+			$authors    = array_map( 'intval', explode( ',', (string) $vars['author'] ) );
+			$candidates = array_filter(
+				$candidates,
+				static fn( WP_Post $post ): bool => in_array( (int) $post->post_author, $authors, true )
+			);
+		}
+
 		if ( $wants_parent_filter ) {
 			$parent     = (int) $vars['post_parent'];
 			$candidates = array_filter(
