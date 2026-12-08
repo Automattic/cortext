@@ -56,7 +56,13 @@ test.describe( 'Sidebar context menu', () => {
 
 		const menuBox = await menu.boundingBox();
 		expect( Math.abs( menuBox.x - x ) ).toBeLessThan( 24 );
-		expect( Math.abs( menuBox.y - y ) ).toBeLessThan( 24 );
+		// It opens upward from the cursor when there is no room below.
+		expect(
+			Math.min(
+				Math.abs( menuBox.y - y ),
+				Math.abs( menuBox.y + menuBox.height - y )
+			)
+		).toBeLessThan( 24 );
 
 		// A right-click inside the open menu leaves it where it is.
 		await menu

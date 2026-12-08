@@ -326,6 +326,7 @@ final class Screen {
 		$paths = array(
 			'/cortext/v1/favorites',
 			'/cortext/v1/recents',
+			'/cortext/v1/notifications',
 			'/cortext/v1/workspace-home',
 			'/cortext/v1/sidebar-tree-preferences',
 			// core-data reads the post types before any list of documents.

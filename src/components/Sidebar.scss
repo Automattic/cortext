@@ -67,6 +67,10 @@
 		padding: $grid-unit-05 $grid-unit-20 $grid-unit-10;
 	}
 
+	&__quick-action-menu {
+		width: 100%;
+	}
+
 	&__quick-action.components-button {
 		width: 100%;
 		min-width: 0;
@@ -97,7 +101,10 @@
 	// The current page keeps its mark under the pointer and with focus, as
 	// the tree's current row does.
 	&__quick-actions > .components-button:not(.is-current):hover:not(:disabled),
-	&__quick-actions > .components-button:not(.is-current):focus:not(:disabled) {
+	&__quick-actions > .components-button:not(.is-current):focus:not(:disabled),
+	&__quick-action-menu > .components-button:hover:not(:disabled),
+	&__quick-action-menu > .components-button:focus:not(:disabled),
+	&__quick-action-menu > .components-button.is-pressed {
 		background: var(--cortext-state-hover);
 		color: var(--cortext-text-strong);
 	}
@@ -883,6 +890,10 @@
 			align-items: center;
 			width: 100%;
 			padding: 0 0 $grid-unit-10;
+		}
+
+		.cortext-sidebar__quick-action-menu {
+			width: auto;
 		}
 
 		.cortext-sidebar__footer {

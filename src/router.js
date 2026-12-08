@@ -24,6 +24,7 @@ import { ActiveEditorProvider } from './components/ActiveEditorContext';
 import useSidebarLayout from './hooks/useSidebarLayout';
 import isEditableTarget from './hooks/isEditableTarget';
 import { FavoritesProvider } from './hooks/useFavorites';
+import { InboxProvider } from './hooks/useInbox';
 import { RecentsProvider } from './hooks/useRecents';
 import { WorkspaceHomeProvider } from './hooks/useWorkspaceHome';
 import Tour from './tour/Tour';
@@ -68,42 +69,48 @@ function RootLayout() {
 					<WorkspaceHomeProvider>
 						<FavoritesProvider>
 							<RecentsProvider>
-								<ActiveEditorProvider>
-									<DocumentPeekProvider>
-										<DocumentPeekHost />
-										<div className="cortext-shell">
-											<SidebarThemeProvider>
-												<Sidebar
-													collapsed={ collapsed }
-													width={ width }
-													onToggleCollapsed={
-														toggleCollapsed
-													}
-													onWidthChange={ setWidth }
-												/>
-											</SidebarThemeProvider>
-											<main
-												ref={ canvasRef }
-												className="cortext-shell__canvas"
-												tabIndex={ -1 }
-											>
+								<InboxProvider>
+									<ActiveEditorProvider>
+										<DocumentPeekProvider>
+											<DocumentPeekHost />
+											<div className="cortext-shell">
 												<SidebarThemeProvider>
-													<AppearancePreview />
+													<Sidebar
+														collapsed={ collapsed }
+														width={ width }
+														onToggleCollapsed={
+															toggleCollapsed
+														}
+														onWidthChange={
+															setWidth
+														}
+													/>
 												</SidebarThemeProvider>
-												<EntityRoute
-													history={ router.history }
+												<main
+													ref={ canvasRef }
+													className="cortext-shell__canvas"
+													tabIndex={ -1 }
+												>
+													<SidebarThemeProvider>
+														<AppearancePreview />
+													</SidebarThemeProvider>
+													<EntityRoute
+														history={
+															router.history
+														}
+													/>
+												</main>
+												<DocumentPeekLayer />
+											</div>
+											<TourProvider>
+												<CommandPalette
+													canvasRef={ canvasRef }
 												/>
-											</main>
-											<DocumentPeekLayer />
-										</div>
-										<TourProvider>
-											<CommandPalette
-												canvasRef={ canvasRef }
-											/>
-											<Tour />
-										</TourProvider>
-									</DocumentPeekProvider>
-								</ActiveEditorProvider>
+												<Tour />
+											</TourProvider>
+										</DocumentPeekProvider>
+									</ActiveEditorProvider>
+								</InboxProvider>
 							</RecentsProvider>
 						</FavoritesProvider>
 					</WorkspaceHomeProvider>

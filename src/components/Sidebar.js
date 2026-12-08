@@ -73,6 +73,7 @@ import { DndContext, DragOverlay } from '@dnd-kit/core';
 
 import { openCommandPalette } from './CommandPalette';
 import { collectionIcon } from './cortextIcons';
+import InboxButton from './inbox/InboxButton';
 import SidebarFavorites from './SidebarFavorites';
 import SidebarResizeHandle from './SidebarResizeHandle';
 import SidebarRecents from './SidebarRecents';
@@ -905,6 +906,7 @@ export default function Sidebar( {
 								<span>{ __( 'Traits', 'cortext' ) }</span>
 							) }
 						</Button>
+						<InboxButton collapsed={ collapsed } />
 					</div>
 					{ ! collapsed && (
 						<DocumentsProvider { ...documentsHandlers }>

@@ -40,7 +40,7 @@ The app talks to WordPress through `/wp/v2/crtxt_documents` for documents and th
 
 - Documents: `/documents` and its actions (archive, unarchive, freeze and unfreeze for Lock, restore, duplicate, reorder, traits, kind of, backlinks, and the editing lock), plus `/rows` for a collection's documents and `/traits`.
 - Properties: `/collections/<id>/fields` and `/fields/<id>/…` for options, formulas, rollups and type changes.
-- Per-user state: `/favorites`, `/recents`, `/workspace-home`, `/sidebar-tree-preferences`, `/tour`.
+- Per-user state: `/favorites`, `/recents`, `/notifications` for the Inbox, `/workspace-home`, `/sidebar-tree-preferences`, `/tour`.
 - People: `/people`, for Person properties and mentions.
 - Imports: `/notion/…` and `/imports`; see [importing from Notion](importing-from-notion.md).
 - Site settings: `/experiments`, and `/sample-content/seed` for the sample workspace.

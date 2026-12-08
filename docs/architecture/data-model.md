@@ -38,4 +38,4 @@ Files added through Cortext get a private `cortext_media` term, so Cortext's med
 
 ## Per-user state
 
-Favorites, recents and the workspace home are user meta: `cortext_favorites`, `cortext_recents` (the last five) and `cortext_workspace_home`.
+Favorites, recents and the workspace home are user meta: `cortext_favorites`, `cortext_recents` (the last five) and `cortext_workspace_home`. Inbox notifications are user meta too, one `cortext_notification` row each. They store ids only, so titles and names are looked up on read, and each person keeps the newest hundred.
