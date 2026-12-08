@@ -202,8 +202,14 @@ export default function Sidebar( {
 	const [ favoritesError, setFavoritesError ] = useState( null );
 	const [ duplicateNotice, setDuplicateNotice ] = useState( null );
 	const [ createError, setCreateError ] = useState( null );
-	const [ settingsReturnUri, setSettingsReturnUri ] = useState( null );
-	const [ lifecycleReturnUri, setLifecycleReturnUri ] = useState( null );
+	// Back from Settings, Trash or Archived returns to the last view outside
+	// them, however they were opened.
+	const returnUriRef = useRef( null );
+	useEffect( () => {
+		if ( ! isSettingsMode && ! lifecycleState ) {
+			returnUriRef.current = routeUri;
+		}
+	}, [ isSettingsMode, lifecycleState, routeUri ] );
 	const {
 		isFavorite,
 		toggle: toggleFavorite,
@@ -214,26 +220,19 @@ export default function Sidebar( {
 		if ( isSettingsMode ) {
 			return;
 		}
-		setSettingsReturnUri( routeUri );
 		navigate( {
 			to: '/$',
 			params: { _splat: SETTINGS_URI },
 		} );
-	}, [ isSettingsMode, navigate, routeUri ] );
-	const closeSettings = useCallback( () => {
-		const returnUri = settingsReturnUri;
-		setSettingsReturnUri( null );
+	}, [ isSettingsMode, navigate ] );
+	const closeOverlayView = useCallback( () => {
+		const returnUri = returnUriRef.current;
 		if ( returnUri ) {
-			navigate( {
-				to: '/$',
-				params: { _splat: returnUri },
-			} );
+			navigate( { to: '/$', params: { _splat: returnUri } } );
 			return;
 		}
 		navigate( { to: '/' } );
-	}, [ navigate, settingsReturnUri ] );
-	// Back returns to where the first lifecycle view was opened from, even
-	// after switching from Trash to Archived or the other way around.
+	}, [ navigate ] );
 	const openLifecycle = useCallback(
 		( state ) => {
 			if ( lifecycleState === state ) {
@@ -242,29 +241,10 @@ export default function Sidebar( {
 			if ( collapsed ) {
 				onToggleCollapsed?.();
 			}
-			if ( ! lifecycleState ) {
-				setLifecycleReturnUri( isSettingsMode ? null : routeUri );
-			}
 			navigate( { to: '/$', params: { _splat: state.uri() } } );
 		},
-		[
-			collapsed,
-			isSettingsMode,
-			lifecycleState,
-			navigate,
-			onToggleCollapsed,
-			routeUri,
-		]
+		[ collapsed, lifecycleState, navigate, onToggleCollapsed ]
 	);
-	const closeLifecycle = useCallback( () => {
-		const returnUri = lifecycleReturnUri;
-		setLifecycleReturnUri( null );
-		if ( returnUri ) {
-			navigate( { to: '/$', params: { _splat: returnUri } } );
-			return;
-		}
-		navigate( { to: '/' } );
-	}, [ lifecycleReturnUri, navigate ] );
 
 	const reorderFavorites = useCallback(
 		async ( next ) => {
@@ -371,12 +351,8 @@ export default function Sidebar( {
 
 	// Escape leaves Settings, Trash or Archived, the views that take over the
 	// sidebar.
-	let closeOverlayMode = null;
-	if ( isSettingsMode ) {
-		closeOverlayMode = closeSettings;
-	} else if ( lifecycleState ) {
-		closeOverlayMode = closeLifecycle;
-	}
+	const closeOverlayMode =
+		isSettingsMode || lifecycleState ? closeOverlayView : null;
 	useEffect( () => {
 		if ( ! closeOverlayMode ) {
 			return;
@@ -974,7 +950,7 @@ export default function Sidebar( {
 				>
 					<SidebarSettingsNav
 						collapsed={ collapsed }
-						onBack={ closeSettings }
+						onBack={ closeOverlayView }
 					/>
 				</div>
 				<div
@@ -986,7 +962,7 @@ export default function Sidebar( {
 						<LifecycleSidebar
 							state={ lifecycleState }
 							collapsed={ collapsed }
-							onBack={ closeLifecycle }
+							onBack={ closeOverlayView }
 							documentsState={
 								documentsStateByName[ lifecycleState.name ]
 							}
