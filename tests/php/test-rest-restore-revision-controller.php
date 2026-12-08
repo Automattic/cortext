@@ -9,8 +9,10 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Documents;
 use Cortext\Editor\RevisionMetaFormat;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
 use Cortext\Relations;
@@ -566,7 +568,15 @@ final class Test_Rest_Restore_Revision_Controller extends BaseTestCase {
 		$this->assertSame( 2, $response->get_data()['metaRestored']['fields'] );
 	}
 
-	public function test_rejects_restore_for_trashed_document(): void {
+	/**
+	 * Restore skips the core REST guard, so it checks read-only states itself.
+	 *
+	 * @dataProvider read_only_document_provider
+	 *
+	 * @param string $state Post status to set, or "frozen" to lock it.
+	 * @param string $code  Expected error code.
+	 */
+	public function test_rejects_restore_for_read_only_document( string $state, string $code ): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$page_id     = $this->create_page();
 		$revision_id = $this->create_revision(
@@ -574,19 +584,29 @@ final class Test_Rest_Restore_Revision_Controller extends BaseTestCase {
 			array( 'post_title' => 'Old title' )
 		);
 
-		wp_update_post(
-			array(
-				'ID'          => $page_id,
-				'post_status' => 'trash',
-			)
-		);
+		if ( 'frozen' === $state ) {
+			DocumentFreeze::freeze( $page_id );
+		} else {
+			wp_update_post(
+				array(
+					'ID'          => $page_id,
+					'post_status' => $state,
+				)
+			);
+		}
 
 		$response = $this->restore_revision( $page_id, $revision_id );
 
-		$this->assertSame( 400, $response->get_status() );
-		$this->assertSame(
-			'cortext_revision_restore_trashed_document',
-			$response->get_data()['code']
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( $code, $response->get_data()['code'] );
+		$this->assertNotSame( 'Old title', get_post( $page_id )->post_title );
+	}
+
+	public static function read_only_document_provider(): array {
+		return array(
+			'trashed'  => array( Documents::STATUS_TRASH, 'cortext_document_in_trash' ),
+			'archived' => array( Documents::STATUS_ARCHIVED, 'cortext_document_archived' ),
+			'frozen'   => array( 'frozen', 'cortext_document_frozen' ),
 		);
 	}
 

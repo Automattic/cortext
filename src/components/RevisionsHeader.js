@@ -10,6 +10,11 @@ import { __, sprintf } from '@wordpress/i18n';
 import { backup, cog, seen, unseen } from '@wordpress/icons';
 import { store as interfaceStore } from '@wordpress/interface';
 
+import {
+	READ_ONLY_ARCHIVED,
+	READ_ONLY_FROZEN,
+	READ_ONLY_TRASHED,
+} from '../documents/readOnly';
 import { useRevisionControls } from '../hooks/useRevisions';
 import {
 	DOCUMENT_INSPECTOR,
@@ -52,15 +57,25 @@ export default function RevisionsHeader( {
 		isRestoring,
 		isSaving,
 		isShowingRevisionDiff,
-		isTrashed,
+		readOnlyState,
 		restoreRevision,
 		toggleDiff,
 	} = useRevisionControls( { isReadOnly, postId, postType } );
 
 	let restoreReason = __( 'Restore revision', 'cortext' );
-	if ( isTrashed ) {
+	if ( readOnlyState === READ_ONLY_TRASHED ) {
 		restoreReason = __(
 			'Take this page out of Trash before restoring a revision.',
+			'cortext'
+		);
+	} else if ( readOnlyState === READ_ONLY_ARCHIVED ) {
+		restoreReason = __(
+			'Unarchive this document before restoring a revision.',
+			'cortext'
+		);
+	} else if ( readOnlyState === READ_ONLY_FROZEN ) {
+		restoreReason = __(
+			'Unlock this document before restoring a revision.',
 			'cortext'
 		);
 	} else if ( isReadOnly || isPostLocked ) {

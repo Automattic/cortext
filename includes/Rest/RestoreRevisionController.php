@@ -17,6 +17,7 @@ use Cortext\FieldValues\FieldValueIndex;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
 use Cortext\Relations;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -90,12 +91,12 @@ final class RestoreRevisionController {
 			);
 		}
 
-		if ( 'trash' === $post->post_status ) {
-			return new WP_Error(
-				'cortext_revision_restore_trashed_document',
-				__( 'Take the document out of Trash before restoring a revision.', 'cortext' ),
-				array( 'status' => 400 )
-			);
+		// Restore writes through wp_update_post and meta calls, which skip the
+		// core REST guard, so trashed, archived and locked documents are
+		// rejected here.
+		$read_only_error = DocumentWriteGuard::read_only_error( $post );
+		if ( $read_only_error instanceof WP_Error ) {
+			return $read_only_error;
 		}
 
 		$lock_error = $this->post_lock_error( $post_id );

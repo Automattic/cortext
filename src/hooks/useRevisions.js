@@ -11,6 +11,7 @@ import { __ } from '@wordpress/i18n';
 import { store as noticesStore } from '@wordpress/notices';
 
 import { unlock } from '../lock-unlock';
+import { selectCurrentPostReadOnlyState } from '../documents/readOnlyStore';
 import { notifyBacklinksChanged } from './backlinksInvalidation';
 import { notifyDocumentRecordChanged } from './documentRecordInvalidation';
 import { notifyCollectionRowsChanged } from './rowInvalidation';
@@ -384,7 +385,7 @@ export function useRevisionControls( {
 		currentRevisionId,
 		currentRevision,
 		previousRevision,
-		postStatus,
+		readOnlyState,
 		isDirty,
 		isSaving,
 		isPostLocked,
@@ -425,7 +426,7 @@ export function useRevisionControls( {
 					typeof editor.getPreviousRevision === 'function'
 						? editor.getPreviousRevision()
 						: null,
-				postStatus: store.getCurrentPostAttribute( 'status' ),
+				readOnlyState: selectCurrentPostReadOnlyState( select ),
 				isDirty: store.isEditedPostDirty?.() ?? false,
 				isSaving: store.isSavingPost?.() ?? false,
 				isPostLocked: store.isPostLocked?.() ?? false,
@@ -441,12 +442,11 @@ export function useRevisionControls( {
 	);
 	// Restoring writes server-side and resets the editor, so block it while the
 	// editor has unsaved edits (would be silently discarded) or a save is in
-	// flight, and on trashed documents (restore the document first).
-	const isTrashed = postStatus === 'trash';
+	// flight, and on trashed, archived or locked documents.
 	const canRestore =
 		! isReadOnly &&
 		! isPostLocked &&
-		! isTrashed &&
+		readOnlyState === null &&
 		! isDirty &&
 		! isSaving;
 	const { setCurrentRevisionId, setShowRevisionDiff } = unlock(
@@ -564,8 +564,7 @@ export function useRevisionControls( {
 		currentRevisionId,
 		currentRevision,
 		previousRevision,
-		postStatus,
-		isTrashed,
+		readOnlyState,
 		isDirty,
 		isSaving,
 		isPostLocked,

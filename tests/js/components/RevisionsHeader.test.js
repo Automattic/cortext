@@ -97,7 +97,7 @@ function controls( overrides = {} ) {
 		isRestoring: false,
 		isSaving: false,
 		isShowingRevisionDiff: false,
-		isTrashed: false,
+		readOnlyState: null,
 		restoreRevision: jest.fn().mockResolvedValue( {} ),
 		toggleDiff: jest.fn(),
 		...overrides,
@@ -136,7 +136,7 @@ describe( 'RevisionsHeader', () => {
 	} );
 
 	it( 'blocks Restore on a trashed document and explains why', () => {
-		renderHeader( { canRestore: false, isTrashed: true } );
+		renderHeader( { canRestore: false, readOnlyState: 'trashed' } );
 
 		expect( screen.getByText( 'Restore' ) ).toBeDisabled();
 		expect(
@@ -145,6 +145,19 @@ describe( 'RevisionsHeader', () => {
 			)
 		).toBeInTheDocument();
 	} );
+
+	it.each( [
+		[ 'archived', 'Unarchive this document before restoring a revision.' ],
+		[ 'frozen', 'Unlock this document before restoring a revision.' ],
+	] )(
+		'blocks Restore on a %s document and explains why',
+		( state, reason ) => {
+			renderHeader( { canRestore: false, readOnlyState: state } );
+
+			expect( screen.getByText( 'Restore' ) ).toBeDisabled();
+			expect( screen.getByLabelText( reason ) ).toBeInTheDocument();
+		}
+	);
 
 	it( 'blocks Restore while the document is read-only', () => {
 		renderHeader( { canRestore: false }, { isReadOnly: true } );

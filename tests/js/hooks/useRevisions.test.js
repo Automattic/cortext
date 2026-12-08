@@ -251,7 +251,8 @@ describe( 'useRevisionControls', () => {
 			isShowingRevisionDiff: () => false,
 			getCurrentRevision: () => null,
 			getPreviousRevision: () => null,
-			getCurrentPostAttribute: () => 'publish',
+			getCurrentPostAttribute: ( attribute ) =>
+				attribute === 'status' ? 'publish' : undefined,
 			isEditedPostDirty: () => false,
 			isSavingPost: () => false,
 			isPostLocked: () => false,
