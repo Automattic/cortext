@@ -420,7 +420,9 @@ final class DocumentDuplicator {
 				if ( $reverse_id < 1 || ! Relations::relation_is_multiple( $reverse_id ) ) {
 					continue;
 				}
+				// Targets in Trash can't be linked to, so the copy leaves them out.
 				$values = Relations::relation_values( (int) $source->ID, $field_id );
+				$values = array_values( array_diff( $values, Relations::trashed_row_ids( $values ) ) );
 				if ( count( $values ) === 0 ) {
 					continue;
 				}

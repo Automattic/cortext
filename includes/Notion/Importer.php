@@ -2345,8 +2345,8 @@ final class Importer {
 		$hidden  = get_post_stati( array( 'exclude_from_search' => true ) );
 		$ordered = array();
 		// Keep Notion's order. A row in Trash can't be linked to, so it's
-		// left out rather than failing the row's other links; Notion still
-		// has the link, so importing again after a restore brings it back.
+		// left out rather than failing the row's other links; a link that's
+		// already stored stays, so restoring the row brings it back.
 		foreach ( $page_ids as $page_id ) {
 			if ( isset( $rows[ $page_id ] ) && ! in_array( get_post_status( $rows[ $page_id ] ), $hidden, true ) ) {
 				$ordered[] = $rows[ $page_id ];
@@ -2354,7 +2354,10 @@ final class Importer {
 		}
 
 		// Links that are already as Notion has them aren't written again.
-		if ( Relations::relation_values( $row_id, $field_id ) === Relations::normalize_row_ids( $ordered, Relations::relation_is_multiple( $field_id ) ) ) {
+		// Stored links to rows in Trash don't count.
+		$current = Relations::relation_values( $row_id, $field_id );
+		$current = array_values( array_diff( $current, Relations::trashed_row_ids( $current ) ) );
+		if ( Relations::normalize_row_ids( $ordered, Relations::relation_is_multiple( $field_id ) ) === $current ) {
 			return false;
 		}
 		$synced = Relations::sync_relation_value( $row_id, $field_id, $ordered );

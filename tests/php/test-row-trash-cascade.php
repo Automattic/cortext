@@ -622,6 +622,63 @@ final class Test_Row_Trash_Cascade extends BaseTestCase {
 		$this->assertSame( 'trash', get_post_status( $post_id ), 'Trash itself still applies.' );
 	}
 
+	public function test_editing_a_relation_keeps_a_target_in_trash_until_it_is_restored(): void {
+		[ $meetings, $meeting_ids ] = $this->create_collection_with_rows( 1 );
+		$people                     = $this->create_collection();
+		$meeting                    = $meeting_ids[0];
+		$first                      = $this->create_row_for_collection( $people );
+		$second                     = $this->create_row_for_collection( $people );
+		$third                      = $this->create_row_for_collection( $people );
+
+		$attendees = $this->create_relation_field( $meetings, 'Attendees', $people );
+		$attended  = $this->create_relation_field( $people, 'Meetings', $meetings );
+		update_post_meta( $attendees, 'relation_reverse_field_id', (string) $attended );
+		update_post_meta( $attended, 'relation_reverse_field_id', (string) $attendees );
+
+		// WorDBless drops the reverse-pointer INSERT, so seed both sides.
+		foreach ( array( $first, $second ) as $person ) {
+			add_post_meta( $meeting, Relations::meta_key( $attendees ), (string) $person );
+			add_post_meta( $person, Relations::meta_key( $attended ), (string) $meeting );
+		}
+		wp_trash_post( $first );
+
+		// Rows hide the target in Trash, so the client sends the rest.
+		$this->assertTrue( Relations::sync_relation_value( $meeting, $attendees, array( $second, $third ) ) );
+
+		$this->assertSame( array( $second, $third, $first ), Relations::relation_values( $meeting, $attendees ) );
+		$this->assertSame( array( $meeting ), Relations::relation_values( $first, $attended ) );
+
+		wp_untrash_post( $first );
+
+		$this->assertSame( 'private', get_post_status( $first ) );
+		$this->assertSame( array( $second, $third, $first ), Relations::relation_values( $meeting, $attendees ) );
+		$this->assertSame( array( $meeting ), Relations::relation_values( $first, $attended ) );
+	}
+
+	public function test_choosing_another_single_target_replaces_one_in_trash(): void {
+		[ $tasks, $task_ids ] = $this->create_collection_with_rows( 1 );
+		$people               = $this->create_collection();
+		$task                 = $task_ids[0];
+		$trashed              = $this->create_row_for_collection( $people );
+		$chosen               = $this->create_row_for_collection( $people );
+
+		$owner = $this->create_relation_field( $tasks, 'Owner', $people );
+		$owns  = $this->create_relation_field( $people, 'Tasks', $tasks );
+		update_post_meta( $owner, 'relation_multiple', '0' );
+		update_post_meta( $owner, 'relation_reverse_field_id', (string) $owns );
+		update_post_meta( $owns, 'relation_reverse_field_id', (string) $owner );
+
+		// WorDBless drops the reverse-pointer INSERT, so seed both sides.
+		add_post_meta( $task, Relations::meta_key( $owner ), (string) $trashed );
+		add_post_meta( $trashed, Relations::meta_key( $owns ), (string) $task );
+		wp_trash_post( $trashed );
+
+		$this->assertTrue( Relations::sync_relation_value( $task, $owner, array( $chosen ) ) );
+
+		$this->assertSame( array( $chosen ), Relations::relation_values( $task, $owner ) );
+		$this->assertSame( array(), Relations::relation_values( $trashed, $owns ) );
+	}
+
 	/**
 	 * Creates a collection (`crtxt_document` with `cortext_fields` meta) and
 	 * a set of rows tagged with its mirror trait term.

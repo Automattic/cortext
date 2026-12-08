@@ -606,6 +606,47 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$this->assertSame( array( $target_id ), Relations::relation_values( $new_row_id, $forward_field ) );
 	}
 
+	public function test_duplicate_row_leaves_out_relation_targets_in_trash(): void {
+		$collection        = $this->create_collection_with_fields( array() );
+		$target_collection = $this->create_collection_with_fields( array() );
+		$forward_field     = $this->attach_field( $collection, 'Related', 'relation' );
+		$reverse_field     = $this->attach_field( $target_collection, 'Backlinks', 'relation' );
+		update_post_meta( $forward_field, 'relation_multiple', '1' );
+		update_post_meta( $forward_field, 'related_collection_id', (string) $target_collection );
+		update_post_meta( $forward_field, 'relation_reverse_field_id', (string) $reverse_field );
+		update_post_meta( $reverse_field, 'relation_multiple', '1' );
+		update_post_meta( $reverse_field, 'related_collection_id', (string) $collection );
+		update_post_meta( $reverse_field, 'relation_reverse_field_id', (string) $forward_field );
+
+		$row_id  = $this->create_row( $collection, 'Row with a target in Trash' );
+		$trashed = $this->create_row( $target_collection, 'Trashed target' );
+		$kept    = $this->create_row( $target_collection, 'Kept target' );
+		foreach ( array( $trashed, $kept ) as $target_id ) {
+			add_post_meta( $row_id, Relations::meta_key( $forward_field ), (string) $target_id );
+			add_post_meta( $target_id, Relations::meta_key( $reverse_field ), (string) $row_id );
+		}
+		wp_trash_post( $trashed );
+
+		// The production query uses `post_status => any`; the WorDBless query shim
+		// treats that literal as a status, so normalize it to the fixture's status.
+		$normalize_status = static function ( \WP_Query $query ): void {
+			if ( 'any' === $query->get( 'post_status' ) ) {
+				$query->set( 'post_status', array( 'private' ) );
+			}
+		};
+		add_action( 'pre_get_posts', $normalize_status );
+		try {
+			$result = $this->duplicator->duplicate( get_post( $row_id ) );
+		} finally {
+			remove_action( 'pre_get_posts', $normalize_status );
+		}
+
+		$this->assertIsArray( $result );
+		$new_row_id = (int) $result['document']->ID;
+		$this->assertSame( array( $kept ), Relations::relation_values( $new_row_id, $forward_field ) );
+		$this->assertSame( array( $row_id ), Relations::relation_values( $trashed, $reverse_field ) );
+	}
+
 	public function test_duplicate_row_recomputes_formula_values_in_a_secondary_membership(): void {
 		$collection_a  = $this->create_collection_with_fields( array() );
 		$collection_b  = $this->create_collection_with_fields( array( array( 'Score', 'number' ) ) );

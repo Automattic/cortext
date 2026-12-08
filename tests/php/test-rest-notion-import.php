@@ -2970,10 +2970,11 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->assertSame( 'done', $again['status'] );
 		$this->assertSame(
-			array( $this->row_id( 'project-2' ) ),
+			array( $this->row_id( 'project-1' ), $this->row_id( 'project-2' ) ),
 			Relations::relation_values( $this->row_id( self::row_page_id( 1, 2 ) ), $project_field ),
-			'The link to the row in Trash is left out, the rest come in.'
+			'The link to the row in Trash stays for a restore, the rest come in.'
 		);
+		$this->assertSame( 0, $again['updated'], 'A link to a row in Trash is not a change.' );
 		$this->assertArrayNotHasKey( 'relation', (array) $again['skipped'] );
 	}
 
