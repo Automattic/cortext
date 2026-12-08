@@ -12,7 +12,9 @@ namespace Cortext\Tests;
 
 use Cortext\Markdown\Blocks;
 use Cortext\Markdown\BlocksToMarkdown;
+use Cortext\Markdown\FolderPaths;
 use Cortext\Markdown\FrontMatter;
+use Cortext\Markdown\Links;
 use Cortext\Markdown\MarkdownToBlocks;
 use WorDBless\BaseTestCase;
 
@@ -130,5 +132,44 @@ HTML;
 
 	public function test_files_without_front_matter_are_all_body(): void {
 		$this->assertSame( array( array(), "# Hi\n" ), FrontMatter::split( "# Hi\n" ) );
+	}
+
+	public function test_front_matter_reads_lists_typed_by_hand(): void {
+		$this->assertSame(
+			array(
+				array(
+					'traits' => array( 'Books', 'Notes' ),
+					'Read?'  => false,
+				),
+				'',
+			),
+			FrontMatter::split( "---\ntraits: [Books, Notes]\nRead?: no\n---\n" )
+		);
+	}
+
+	public function test_with_entry_adds_one_line_and_keeps_the_rest(): void {
+		$file = "---\ntitle: Dune\nWeird:   spacing kept\n---\n\nBody *as typed*.\n";
+
+		$this->assertSame( "---\nid: abc\ntitle: Dune\nWeird:   spacing kept\n---\n\nBody *as typed*.\n", FrontMatter::with_entry( $file, 'id', 'abc' ) );
+		$this->assertSame( "---\nid: abc\n---\n\n# Hi\n", FrontMatter::with_entry( "# Hi\n", 'id', 'abc' ) );
+		$this->assertSame( "---\nid: new\ntitle: Dune\n---\n", FrontMatter::with_entry( "---\nid: old\ntitle: Dune\n---\n", 'id', 'new' ) );
+	}
+
+	public function test_links_between_files_are_relative(): void {
+		$this->assertSame( 'Books/Dune.md', Links::relative( 'Library.md', 'Books/Dune.md' ) );
+		$this->assertSame( '../Authors/Jane Austen.md', Links::relative( 'Books/Emma.md', 'Authors/Jane Austen.md' ) );
+		$this->assertSame( 'Dune.md', Links::relative( 'Books/Emma.md', 'Books/Dune.md' ) );
+		$this->assertSame( '../../Top.md', Links::relative( 'A/B/C.md', 'Top.md' ) );
+
+		$this->assertSame( 'Authors/Jane Austen.md', Links::resolve( 'Books', '../Authors/Jane Austen.md' ) );
+		$this->assertNull( Links::resolve( '', '../outside.md' ) );
+	}
+
+	public function test_file_names_are_safe_everywhere(): void {
+		$this->assertSame( 'Grand Theft Autumn-Where Is Your Boy', FolderPaths::file_name( 'Grand Theft Autumn/Where Is Your Boy' ) );
+		$this->assertSame( 'Untitled', FolderPaths::file_name( '  ...  ' ) );
+		$this->assertSame( 'What- Why-', FolderPaths::file_name( 'What? Why*' ) );
+		$this->assertSame( 'Ideas', FolderPaths::stem( 'Ideas.md' ) );
+		$this->assertSame( '', FolderPaths::dir( 'Ideas.md' ) );
 	}
 }

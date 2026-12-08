@@ -34,6 +34,14 @@ final class MarkdownToBlocks {
 	private ?MarkdownConverter $converter = null;
 
 	/**
+	 * Links to files of `$links` become mentions; without it, they stay
+	 * links.
+	 *
+	 * @param Links|null $links Links between the folder's files.
+	 */
+	public function __construct( private ?Links $links = null ) {}
+
+	/**
 	 * Block markup for a Markdown body, blocks separated by a blank line.
 	 *
 	 * @param string $markdown Markdown, without front matter.
@@ -42,8 +50,8 @@ final class MarkdownToBlocks {
 		$parts = array();
 		foreach ( $this->segments( $markdown ) as $segment ) {
 			$blocks = $segment['raw']
-				? Blocks::normalize( $segment['text'] )
-				: Blocks::normalize( ( new HtmlToBlocks() )->convert( $this->html( $segment['text'] ) ) );
+				? Blocks::normalize( References::in( $segment['text'] ) )
+				: Blocks::normalize( Links::mentions( ( new HtmlToBlocks() )->convert( $this->html( $segment['text'] ) ) ) );
 			if ( '' !== $blocks ) {
 				$parts[] = $blocks;
 			}
@@ -140,6 +148,7 @@ final class MarkdownToBlocks {
 			$this->converter = new MarkdownConverter( $environment );
 		}
 
-		return (string) $this->converter->convert( $markdown );
+		$html = (string) $this->converter->convert( $markdown );
+		return null === $this->links ? $html : $this->links->mark( $html );
 	}
 }

@@ -80,6 +80,8 @@ use Cortext\Taxonomy\TraitTaxonomy;
 use Cortext\Theming\Preferences;
 use Cortext\Theming\SiteAppearance;
 use Cortext\Sync\Identity as SyncIdentity;
+use Cortext\Markdown\Folder as MarkdownFolder;
+use Cortext\Rest\FolderController;
 
 final class Plugin {
 
@@ -155,6 +157,8 @@ final class Plugin {
 		( new WorkspaceHomeController() )->register();
 		( new NotionController() )->register();
 		( new NotionExportController() )->register();
+		( new MarkdownFolder() )->register();
+		( new FolderController() )->register();
 		( new AdminBar() )->register();
 		( new PublicAuthor() )->register();
 		( new MentionRenderer() )->register();

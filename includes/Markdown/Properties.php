@@ -12,7 +12,7 @@
  * parentheses.
  *
  * Calculated properties (formulas, rollups, IDs) aren't written; Cortext
- * fills them in.
+ * fills them in. Nor are unticked checkboxes, which read as empty.
  *
  * @package Cortext
  */
@@ -52,6 +52,9 @@ final class Properties {
 		if ( array() === $collections ) {
 			return array();
 		}
+		// By title, so the file reads the same however the document joined
+		// its collections.
+		usort( $collections, static fn( WP_Post $a, WP_Post $b ): int => strcmp( $a->post_title, $b->post_title ) );
 
 		$entries = array( self::TRAITS => array_map( static fn( WP_Post $collection ): string => $collection->post_title, $collections ) );
 		foreach ( $this->fields( $collections, array_merge( $reserved, array( self::TRAITS ) ) ) as $name => $field ) {
@@ -182,7 +185,8 @@ final class Properties {
 				return floor( $number ) === $number && abs( $number ) < PHP_INT_MAX ? (int) $number : $number;
 
 			case 'checkbox':
-				return Relations::is_truthy( $value );
+				// Unticked reads the same as never ticked.
+				return Relations::is_truthy( $value ) ? true : null;
 
 			case PlaceValue::TYPE:
 				$coords = (string) get_post_meta( $post_id, PlaceValue::coords_key( $field_id ), true );

@@ -7,8 +7,9 @@
  * separators and images. The Markdown is then read back with
  * `MarkdownToBlocks`, and only kept when it gives the same block. Any
  * other block, or one whose Markdown doesn't come back the same, is kept
- * whole in a `block` fence. So nothing is lost, and the file reads as
- * Markdown wherever it can.
+ * whole in a `block` fence, with the IDs it holds swapped for UUIDs (see
+ * `References`). So nothing is lost, and the file reads as Markdown
+ * wherever it can.
  *
  * @package Cortext
  */
@@ -49,8 +50,14 @@ final class BlocksToMarkdown {
 		'fenced'   => array(),
 	);
 
-	public function __construct() {
-		$this->reader = new MarkdownToBlocks();
+	/**
+	 * Mentions are written as links to the files of `$links`; without it,
+	 * a block with a mention is fenced.
+	 *
+	 * @param Links|null $links Links between the folder's files.
+	 */
+	public function __construct( private ?Links $links = null ) {
+		$this->reader = new MarkdownToBlocks( $links );
 	}
 
 	/**
@@ -81,13 +88,13 @@ final class BlocksToMarkdown {
 	private function top_level( array $block ): string {
 		$name     = $block['blockName'] ?? 'freeform';
 		$markdown = $this->block( $block );
-		if ( null !== $markdown && $this->reader->convert( $markdown ) === serialize_block( $block ) ) {
+		if ( null !== $markdown && Blocks::same( $this->reader->convert( $markdown ), serialize_block( $block ) ) ) {
 			$this->stats['markdown'][ $name ] = ( $this->stats['markdown'][ $name ] ?? 0 ) + 1;
 			return $markdown;
 		}
 
 		$this->stats['fenced'][ $name ] = ( $this->stats['fenced'][ $name ] ?? 0 ) + 1;
-		return $this->fence( serialize_block( $block ), MarkdownToBlocks::BLOCK_FENCE );
+		return $this->fence( References::out( serialize_block( $block ) ), MarkdownToBlocks::BLOCK_FENCE );
 	}
 
 	/**
@@ -279,6 +286,12 @@ final class BlocksToMarkdown {
 				return "\\\n";
 
 			case 'a':
+				$mentioned = Links::mentioned( $node['attributes'] );
+				if ( $mentioned > 0 ) {
+					$href  = null === $this->links ? null : $this->links->href( $mentioned );
+					$inner = null === $href ? null : $this->inline( $node['children'] );
+					return null === $inner ? null : '[' . $inner . '](' . $this->destination( $href ) . ')';
+				}
 				if ( array( 'href' ) !== array_keys( $node['attributes'] ) ) {
 					return null;
 				}

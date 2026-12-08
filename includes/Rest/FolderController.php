@@ -1,0 +1,231 @@
+<?php
+/**
+ * REST routes for keeping documents in a folder.
+ *
+ * The desktop app uses them: it chooses the folder, reports the files it
+ * saw change, and catches up when it starts. The app shows conflicts and
+ * resolves them.
+ *
+ * - `GET    /cortext/v1/folder`               The folder and its conflicts.
+ * - `POST   /cortext/v1/folder`               Chooses a folder and writes every file.
+ * - `DELETE /cortext/v1/folder`               Stops keeping documents in it.
+ * - `POST   /cortext/v1/folder/changes`       Reads the files at `paths`.
+ * - `POST   /cortext/v1/folder/sync`          Reads every file and catches up.
+ * - `POST   /cortext/v1/folder/resolve/<id>`  Keeps the `file` or `cortext` side.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\Rest;
+
+defined( 'ABSPATH' ) || exit;
+
+use Cortext\Markdown\Folder;
+use Cortext\Markdown\FolderPaths;
+use Cortext\Markdown\FolderSync;
+use Cortext\PostType\Document;
+use Cortext\Runtime\Experiments;
+use WP_Error;
+use WP_REST_Request;
+use WP_REST_Response;
+
+final class FolderController {
+
+	private const NAMESPACE = 'cortext/v1';
+
+	public function register(): void {
+		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
+		add_action( 'rest_api_init', array( $this, 'register_rest_fields' ) );
+	}
+
+	public function register_routes(): void {
+		if ( ! Folder::available() ) {
+			return;
+		}
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/folder',
+			array(
+				array(
+					'methods'             => 'GET',
+					'callback'            => array( $this, 'get_folder' ),
+					'permission_callback' => array( $this, 'can_manage' ),
+				),
+				array(
+					'methods'             => 'POST',
+					'callback'            => array( $this, 'choose' ),
+					'permission_callback' => array( $this, 'can_manage' ),
+					'args'                => array(
+						'path' => array(
+							'type'     => 'string',
+							'required' => true,
+						),
+					),
+				),
+				array(
+					'methods'             => 'DELETE',
+					'callback'            => array( $this, 'stop' ),
+					'permission_callback' => array( $this, 'can_manage' ),
+				),
+			)
+		);
+		register_rest_route(
+			self::NAMESPACE,
+			'/folder/changes',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'changes' ),
+				'permission_callback' => array( $this, 'can_manage' ),
+				'args'                => array(
+					'paths' => array(
+						'type'     => 'array',
+						'items'    => array( 'type' => 'string' ),
+						'required' => true,
+					),
+				),
+			)
+		);
+		register_rest_route(
+			self::NAMESPACE,
+			'/folder/sync',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'sync' ),
+				'permission_callback' => array( $this, 'can_manage' ),
+			)
+		);
+		register_rest_route(
+			self::NAMESPACE,
+			'/folder/resolve/(?P<id>\d+)',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'resolve' ),
+				'permission_callback' => array( $this, 'can_edit_document' ),
+				'args'                => array(
+					'keep' => array(
+						'type'     => 'string',
+						'enum'     => array( 'file', 'cortext' ),
+						'required' => true,
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Adds `cortext_file` to documents: their file's path and whether it's
+	 * in conflict, or null without a folder.
+	 */
+	public function register_rest_fields(): void {
+		register_rest_field(
+			Document::POST_TYPE,
+			'cortext_file',
+			array(
+				'get_callback' => static function ( array $post ): ?array {
+					if ( ! Folder::enabled() ) {
+						return null;
+					}
+					$path = ( new FolderPaths() )->stored( (int) $post['id'] );
+					return '' === $path ? null : array(
+						'path'     => $path,
+						'conflict' => '' !== (string) get_post_meta( (int) $post['id'], FolderSync::CONFLICT, true ),
+					);
+				},
+				'schema'       => array(
+					'description' => __( 'The document\'s Markdown file, when documents are kept in a folder.', 'cortext' ),
+					'type'        => array( 'object', 'null' ),
+					'context'     => array( 'edit' ),
+					'readonly'    => true,
+				),
+			)
+		);
+	}
+
+	public function can_manage(): bool {
+		return current_user_can( 'manage_options' );
+	}
+
+	public function can_edit_document( WP_REST_Request $request ): bool {
+		return current_user_can( 'edit_post', (int) $request['id'] );
+	}
+
+	public function get_folder(): WP_REST_Response {
+		return new WP_REST_Response( $this->state(), 200 );
+	}
+
+	public function choose( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$path = untrailingslashit( (string) $request['path'] );
+		if ( '' === $path || ! path_is_absolute( $path ) || ! wp_mkdir_p( $path ) || ! wp_is_writable( $path ) ) {
+			return new WP_Error( 'cortext_folder_unwritable', __( 'Cortext can\'t write to that folder. Pick another one.', 'cortext' ), array( 'status' => 400 ) );
+		}
+		update_option( Folder::OPTION, $path, false );
+		( new Experiments() )->update( array( Folder::EXPERIMENT => true ) );
+
+		$sync = new FolderSync();
+		$log  = array() === Folder::files() ? $sync->export() : $sync->sync();
+		return new WP_REST_Response( $this->state() + array( 'log' => self::counts( $log ) ), 200 );
+	}
+
+	public function stop(): WP_REST_Response {
+		delete_option( Folder::OPTION );
+		return new WP_REST_Response( $this->state(), 200 );
+	}
+
+	public function changes( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		if ( ! Folder::enabled() ) {
+			return self::not_enabled();
+		}
+		$log = ( new FolderSync() )->ingest( array_map( 'strval', (array) $request['paths'] ) );
+		return new WP_REST_Response( array( 'log' => $log ) + $this->state(), 200 );
+	}
+
+	public function sync(): WP_REST_Response|WP_Error {
+		if ( ! Folder::enabled() ) {
+			return self::not_enabled();
+		}
+		$log = ( new FolderSync() )->sync();
+		return new WP_REST_Response( array( 'log' => self::counts( $log ) ) + $this->state(), 200 );
+	}
+
+	public function resolve( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		if ( ! Folder::enabled() ) {
+			return self::not_enabled();
+		}
+		$status = ( new FolderSync() )->resolve( (int) $request['id'], (string) $request['keep'] );
+		return new WP_REST_Response( array( 'status' => $status ) + $this->state(), 200 );
+	}
+
+	/**
+	 * The folder, whether it's on, and the conflicts.
+	 *
+	 * @return array{path:string,enabled:bool,conflicts:array}
+	 */
+	private function state(): array {
+		return array(
+			'path'      => Folder::root(),
+			'enabled'   => Folder::enabled(),
+			'conflicts' => Folder::enabled() ? ( new FolderSync() )->conflicts() : array(),
+		);
+	}
+
+	/**
+	 * How many paths ended each way.
+	 *
+	 * @param array<string,string> $log What happened, by path.
+	 * @return array<string,int>
+	 */
+	private static function counts( array $log ): array {
+		$counts = array();
+		foreach ( $log as $status ) {
+			$counts[ $status ] = ( $counts[ $status ] ?? 0 ) + 1;
+		}
+		return $counts;
+	}
+
+	private static function not_enabled(): WP_Error {
+		return new WP_Error( 'cortext_folder_off', __( 'Documents aren\'t kept in a folder.', 'cortext' ), array( 'status' => 409 ) );
+	}
+}

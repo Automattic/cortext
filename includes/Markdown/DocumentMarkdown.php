@@ -3,8 +3,11 @@
  * A document as a Markdown file: front matter for what sits around the
  * text, and the body as Markdown.
  *
- * Collections and property values are front matter entries too, see
- * `Properties`, and so are a collection's own properties, see `Schema`.
+ * The front matter holds the document's `id` (its stable UUID), title,
+ * when it was created (UTC), icon, cover, whether it's archived or locked, its collections and
+ * property values (see `Properties`), and for a collection its own
+ * settings and properties (see `Schema`). Images are referred to by URL,
+ * never by attachment ID.
  *
  * The locked header blocks every document opens with (cover, icon, title,
  * properties) aren't written; the front matter says whether there's a
@@ -21,21 +24,31 @@ namespace Cortext\Markdown;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Documents;
+use Cortext\PostType\Document;
+use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\Taxonomy\TraitHierarchy;
+use Cortext\Sync\Identity;
 use WP_Post;
 
 final class DocumentMarkdown {
 
 	/** Front matter entries that aren't properties. */
-	private const RESERVED = array( 'title', 'icon', 'cover', Schema::KEY );
+	public const RESERVED = array( 'id', 'title', 'created', 'icon', 'cover', 'archived', 'frozen', 'singular', 'kind_of', 'layout', Schema::KEY );
 
 	private BlocksToMarkdown $writer;
 
 	private MarkdownToBlocks $reader;
 
-	public function __construct() {
-		$this->writer = new BlocksToMarkdown();
-		$this->reader = new MarkdownToBlocks();
+	/**
+	 * Mentions become links to the files of `$links`.
+	 *
+	 * @param Links|null $links Links between the folder's files.
+	 */
+	public function __construct( ?Links $links = null ) {
+		$this->writer = new BlocksToMarkdown( $links );
+		$this->reader = new MarkdownToBlocks( $links );
 	}
 
 	/**
@@ -46,14 +59,29 @@ final class DocumentMarkdown {
 	public function to_markdown( WP_Post $post ): string {
 		$icon     = (string) get_post_meta( $post->ID, DocumentIdentity::META_KEY, true );
 		$cover_id = (int) get_post_thumbnail_id( $post );
+		$uuid     = ( new Identity() )->ensure_post_uuid( (int) $post->ID );
 
-		$data = array( 'title' => $post->post_title );
+		$data = array();
+		if ( null !== $uuid ) {
+			$data['id'] = $uuid;
+		}
+		$data['title'] = $post->post_title;
+		if ( '0000-00-00 00:00:00' !== $post->post_date_gmt ) {
+			$data['created'] = mysql2date( 'Y-m-d\TH:i:s\Z', $post->post_date_gmt, false );
+		}
 		if ( '' !== $icon ) {
-			$data['icon'] = json_decode( $icon, true );
+			$data['icon'] = self::icon_entry( (array) json_decode( $icon, true ) );
 		}
 		if ( $cover_id > 0 ) {
 			$data['cover'] = (string) wp_get_attachment_url( $cover_id );
 		}
+		if ( Documents::STATUS_ARCHIVED === $post->post_status ) {
+			$data['archived'] = true;
+		}
+		if ( DocumentFreeze::is_frozen( (int) $post->ID ) ) {
+			$data['frozen'] = true;
+		}
+		$data  += $this->collection_settings( (int) $post->ID );
 		$data  += ( new Properties() )->entries( $post, self::RESERVED );
 		$schema = ( new Schema() )->records( $post );
 		if ( array() !== $schema ) {
@@ -64,27 +92,93 @@ final class DocumentMarkdown {
 	}
 
 	/**
-	 * What a Markdown file holds for a document: its title, icon and cover
-	 * as stored in meta, and its content with the header blocks in place.
+	 * What a Markdown file holds for a document: its id, title, icon and
+	 * cover as stored in meta, whether it's archived, its content with the
+	 * header blocks in place, its collections and property meta, and its
+	 * own properties' records when it's a collection.
 	 *
 	 * @param string $markdown Markdown file.
-	 * @return array{title:string,icon:string,cover:string,content:string,collections:int[],meta:array<string,mixed>,schema:array<int,mixed>}
+	 * @return array{id:string,title:?string,icon:string,cover:int,archived:bool,content:string,collections:int[],meta:array<string,mixed>,schema:array<int,mixed>,frozen:bool,created:string,singular:string,kind_of:int[],layout:?array}
 	 */
 	public function from_markdown( string $markdown ): array {
 		list( $data, $body ) = FrontMatter::split( $markdown );
 
-		$icon  = is_array( $data['icon'] ?? null ) ? DocumentIdentity::sanitize( (string) wp_json_encode( $data['icon'], JSON_UNESCAPED_UNICODE ) ) : '';
-		$cover = is_string( $data['cover'] ?? null ) ? $data['cover'] : '';
+		$icon  = is_array( $data['icon'] ?? null ) ? DocumentIdentity::sanitize( (string) wp_json_encode( self::icon_meta( $data['icon'] ), JSON_UNESCAPED_UNICODE ) ) : '';
+		$cover = is_string( $data['cover'] ?? null ) ? attachment_url_to_postid( $data['cover'] ) : 0;
 		$props = ( new Properties() )->resolve( $data, self::RESERVED );
 
 		return array(
-			'collections' => $props['collections'],
-			'meta'        => $props['meta'],
-			'schema'      => (array) ( $data[ Schema::KEY ] ?? array() ),
-			'title'       => is_scalar( $data['title'] ?? null ) ? (string) $data['title'] : '',
+			'id'          => Identity::sanitize_uuid( $data['id'] ?? '' ),
+			'title'       => is_scalar( $data['title'] ?? null ) ? (string) $data['title'] : null,
 			'icon'        => $icon,
 			'cover'       => $cover,
-			'content'     => Blocks::normalize( DocumentIdentity::with_identity_blocks( $this->reader->convert( $body ), '' !== $icon, '' !== $cover ) ),
+			'archived'    => true === ( $data['archived'] ?? false ),
+			'content'     => Blocks::normalize( DocumentIdentity::with_identity_blocks( $this->reader->convert( $body ), '' !== $icon, $cover > 0 ) ),
+			'collections' => $props['collections'],
+			'meta'        => $props['meta'],
+			'schema'      => array_values( (array) ( $data[ Schema::KEY ] ?? array() ) ),
+			'frozen'      => true === ( $data['frozen'] ?? false ),
+			'created'     => is_string( $data['created'] ?? null ) && false !== strtotime( $data['created'] ) ? gmdate( 'Y-m-d H:i:s', (int) strtotime( $data['created'] ) ) : '',
+			'singular'    => is_scalar( $data['singular'] ?? null ) ? (string) $data['singular'] : '',
+			'kind_of'     => array_values( array_filter( array_map( static fn( $title ): int => Names::collection( (string) $title ), (array) ( $data['kind_of'] ?? array() ) ) ) ),
+			'layout'      => is_array( $data['layout'] ?? null ) ? References::fields( $data['layout'], false ) : null,
+		);
+	}
+
+	/**
+	 * A collection's own settings: what one of its documents is called,
+	 * the collections it's a kind of, by title, and its detail layout.
+	 *
+	 * @param int $id Document ID.
+	 * @return array<string,mixed>
+	 */
+	private function collection_settings( int $id ): array {
+		$settings = array();
+		$singular = (string) get_post_meta( $id, Document::SINGULAR_NAME_META, true );
+		if ( '' !== $singular ) {
+			$settings['singular'] = $singular;
+		}
+		$parents = TraitHierarchy::parents( $id );
+		if ( array() !== $parents ) {
+			$settings['kind_of'] = array_map( array( Names::class, 'title' ), $parents );
+		}
+		$layout = get_post_meta( $id, 'cortext_detail_layout', true );
+		if ( is_array( $layout ) && array() !== $layout ) {
+			$settings['layout'] = References::fields( $layout, true );
+		}
+		return $settings;
+	}
+
+	/**
+	 * An icon as written: an image icon by URL instead of attachment ID.
+	 *
+	 * @param array<string,mixed> $icon Stored icon.
+	 * @return array<string,mixed>
+	 */
+	private static function icon_entry( array $icon ): array {
+		if ( 'image' !== ( $icon['type'] ?? '' ) || ! isset( $icon['id'] ) ) {
+			return $icon;
+		}
+		$url = (string) wp_get_attachment_url( (int) $icon['id'] );
+		return '' === $url ? $icon : array(
+			'type' => 'image',
+			'url'  => $url,
+		);
+	}
+
+	/**
+	 * An icon as stored: an image icon by attachment ID.
+	 *
+	 * @param array<string,mixed> $icon Icon as written.
+	 * @return array<string,mixed>
+	 */
+	private static function icon_meta( array $icon ): array {
+		if ( 'image' !== ( $icon['type'] ?? '' ) || ! isset( $icon['url'] ) ) {
+			return $icon;
+		}
+		return array(
+			'type' => 'image',
+			'id'   => attachment_url_to_postid( (string) $icon['url'] ),
 		);
 	}
 

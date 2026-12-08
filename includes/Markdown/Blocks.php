@@ -35,6 +35,29 @@ final class Blocks {
 	}
 
 	/**
+	 * Whether two bodies hold the same blocks. A mention's address doesn't
+	 * count: it's worked out from the document it mentions when shown. Nor
+	 * does an apostrophe written as an entity.
+	 *
+	 * @param string $a Serialized blocks.
+	 * @param string $b Serialized blocks.
+	 */
+	public static function same( string $a, string $b ): bool {
+		return self::comparable( $a ) === self::comparable( $b );
+	}
+
+	/**
+	 * A body as `same()` compares it: without mention addresses, and with
+	 * apostrophes as the editor saves them, not as entities.
+	 *
+	 * @param string $content Serialized blocks.
+	 */
+	private static function comparable( string $content ): string {
+		$content = (string) preg_replace( Links::MENTION_HREF, '$1', self::normalize( $content ) );
+		return str_replace( array( '&#039;', '&#39;', '&apos;' ), "'", $content );
+	}
+
+	/**
 	 * Top-level parsed blocks in their canonical form, without the
 	 * whitespace between them.
 	 *

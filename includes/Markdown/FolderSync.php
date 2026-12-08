@@ -1,0 +1,1019 @@
+<?php
+/**
+ * Moves changes between documents and their files in the folder.
+ *
+ * Each document remembers two fingerprints from the last time it and its
+ * file agreed: the file's (`FILE_HASH`) and the Markdown Cortext made for
+ * it (`DB_HASH`). A file whose fingerprint changed was edited outside
+ * Cortext; a document whose Markdown changed was edited in Cortext. When
+ * only one side changed, the change goes to the other one. When both did,
+ * nothing is overwritten: the document is marked as in conflict until
+ * someone picks a side with `resolve()`.
+ *
+ * Changes from files go through the same REST routes the app uses, so
+ * relations, formulas, the field index and the trash all behave as they
+ * do for an edit in the app.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\Markdown;
+
+defined( 'ABSPATH' ) || exit;
+
+use Cortext\Abilities\Abilities;
+use Cortext\Documents;
+use Cortext\PostType\Document;
+use Cortext\PostType\DocumentFreeze;
+use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
+use Cortext\PostType\Field;
+use Cortext\Sync\Identity;
+use Cortext\Taxonomy\MentionTaxonomy;
+use Cortext\Taxonomy\TraitHierarchy;
+use WP_Error;
+use WP_Post;
+
+final class FolderSync {
+
+	/** On a document: fingerprint of its file when they last agreed. */
+	public const FILE_HASH = '_cortext_file_hash';
+
+	/** On a document: fingerprint of its Markdown when they last agreed. */
+	public const DB_HASH = '_cortext_file_db_hash';
+
+	/** On a document: fingerprint of the file that conflicts with it. */
+	public const CONFLICT = '_cortext_file_conflict';
+
+	/** Field settings saved through the field's own REST record. */
+	private const RECORD_SETTINGS = array( 'description', 'number_format', 'date_format', 'default_value' );
+
+	private FolderPaths $paths;
+
+	/**
+	 * Property records of the collection files being read, by collection
+	 * title, so a relation made from one side takes the other side's
+	 * settings.
+	 *
+	 * @var array<string,array<int,array<string,mixed>>>
+	 */
+	private array $schemas = array();
+
+	/**
+	 * What happened to each document or file, for reports.
+	 *
+	 * @var array<string,string>
+	 */
+	public array $log = array();
+
+	public function __construct( ?FolderPaths $paths = null ) {
+		$this->paths = $paths ?? new FolderPaths();
+	}
+
+	/**
+	 * Writes a document's file. A file edited outside Cortext since they
+	 * last agreed isn't overwritten unless `$force`; the document is marked
+	 * as in conflict instead.
+	 *
+	 * @param int  $document_id Document ID.
+	 * @param bool $force       Overwrite a file edited outside Cortext.
+	 * @return string What happened: written, unchanged, conflict, trashed or skipped.
+	 */
+	public function write( int $document_id, bool $force = false ): string {
+		$post = get_post( $document_id );
+		if ( ! $post instanceof WP_Post || Document::POST_TYPE !== $post->post_type || 'auto-draft' === $post->post_status ) {
+			return 'skipped';
+		}
+
+		$old = $this->paths->stored( $document_id );
+		if ( 'trash' === $post->post_status ) {
+			return $this->write_trashed( $document_id, $old );
+		}
+
+		$path = $this->paths->path( $post );
+		if ( '' !== $old && $old !== $path ) {
+			if ( ! $force && $this->edited_outside( $document_id, $old ) ) {
+				return $this->conflict( $document_id, $old );
+			}
+			$this->move( $document_id, $old, $path );
+		}
+		$this->paths->store( $document_id, $path );
+
+		$markdown = $this->markdown( $post, $path );
+		$current  = Folder::read( $path );
+		if ( null !== $current && ! $force && $current !== $markdown && $this->edited_outside( $document_id, $path, $current ) ) {
+			return $this->conflict( $document_id, $path, $current );
+		}
+
+		if ( $current !== $markdown && ! Folder::write( $path, $markdown ) ) {
+			return $this->note( $path, 'failed' );
+		}
+		$this->agree( $document_id, $markdown, $markdown );
+		return $this->note( $path, $current === $markdown ? 'unchanged' : 'written' );
+	}
+
+	/**
+	 * Reads changed files into their documents, making documents for new
+	 * files and trashing the documents of files that are gone. New files
+	 * are made first, collections before the rest and parents before what
+	 * they hold, so relations and links between them resolve.
+	 *
+	 * @param string[] $paths Paths in the folder.
+	 * @param bool     $force Apply files even over changes made in Cortext.
+	 * @return array<string,string> What happened to each path.
+	 */
+	public function ingest( array $paths, bool $force = false ): array {
+		$files = array();
+		foreach ( array_unique( $paths ) as $path ) {
+			$path = ltrim( str_replace( '\\', '/', (string) $path ), '/' );
+			if ( ! str_ends_with( strtolower( $path ), '.md' ) || $this->is_hidden( $path ) ) {
+				continue;
+			}
+			$contents = Folder::read( $path );
+			if ( null === $contents ) {
+				$this->gone( $path );
+				continue;
+			}
+			$files[ $path ] = $contents;
+		}
+
+		// Documents for new files first, then collections' properties, then
+		// everything else, so names resolve.
+		$targets = array();
+		foreach ( $this->creation_order( $files ) as $path ) {
+			$targets[ $path ] = $this->target( $path, $files[ $path ] );
+		}
+		foreach ( $targets as $path => $id ) {
+			if ( $id <= 0 ) {
+				$targets[ $path ] = $this->create( $path, $files[ $path ] );
+			}
+		}
+
+		$this->schemas = array();
+		foreach ( $files as $path => $contents ) {
+			list( $data ) = FrontMatter::split( $contents );
+			if ( isset( $data[ Schema::KEY ] ) ) {
+				$title                   = is_scalar( $data['title'] ?? null ) ? (string) $data['title'] : self::title_from_path( $path );
+				$this->schemas[ $title ] = array_values( array_filter( (array) $data[ Schema::KEY ], 'is_array' ) );
+			}
+		}
+
+		$changed = array();
+		foreach ( $targets as $path => $id ) {
+			if ( $id <= 0 ) {
+				$this->note( $path, 'failed' );
+				continue;
+			}
+			if ( 'apply' === $this->check( $id, $path, $files[ $path ], $force ) ) {
+				$changed[ $path ] = $id;
+			}
+		}
+
+		// Properties in three passes over every collection: new ones, then
+		// new rollups, which may count through a relation another
+		// collection's file makes, then changes, deletions and order.
+		foreach ( array( 'create', 'rollups', 'settle' ) as $pass ) {
+			foreach ( $changed as $path => $id ) {
+				$this->apply_schema( $id, $path, $files[ $path ], $pass );
+			}
+		}
+		// Property meta is registered on `init`; properties made above need
+		// theirs now, or the values below are dropped.
+		( new Document() )->register_field_meta();
+		foreach ( $changed as $path => $id ) {
+			$this->apply( $id, $path, $files[ $path ] );
+		}
+		// Linking rows appends to the other side of their relations; put
+		// each list back in its file's order.
+		foreach ( $changed as $path => $id ) {
+			$this->keep_relation_order( $id, $path, $files[ $path ] );
+		}
+		foreach ( $changed as $path => $id ) {
+			$this->settle( $id, $path, $files[ $path ] );
+		}
+
+		// Documents a file changed in passing, like the other side of a
+		// relation, get their files written when the request ends. The
+		// files just read already say what their documents do.
+		Folder::unqueue( array_values( $targets ) );
+		return $this->log;
+	}
+
+	/**
+	 * Brings documents and files together after either side changed while
+	 * they weren't watched: reads every file, trashes documents whose file
+	 * is gone, and writes files for documents that have none.
+	 *
+	 * @return array<string,string> What happened, by path or document.
+	 */
+	public function sync(): array {
+		$files = Folder::files();
+		$this->ingest( $files );
+
+		$listed = array_flip( array_map( 'strtolower', $files ) );
+		foreach ( $this->documents() as $id ) {
+			$path = $this->paths->stored( $id );
+			if ( '' !== $path && ! isset( $listed[ strtolower( $path ) ] ) && '' !== (string) get_post_meta( $id, self::FILE_HASH, true ) ) {
+				$this->gone( $path );
+				continue;
+			}
+			if ( '' === $path ) {
+				$this->write( $id );
+			}
+		}
+		Folder::flush();
+		return $this->log;
+	}
+
+	/**
+	 * Writes every document's file. Files edited outside Cortext are left
+	 * alone and their documents marked as in conflict.
+	 *
+	 * @return array<string,string> What happened, by path.
+	 */
+	public function export(): array {
+		foreach ( $this->documents() as $id ) {
+			$this->write( $id );
+		}
+		Folder::flush();
+		return $this->log;
+	}
+
+	/**
+	 * Throws away every document and property and reads them all back from
+	 * the files. The proof that the files hold everything.
+	 *
+	 * @return array<string,string> What happened, by path.
+	 */
+	public function rebuild(): array {
+		Folder::paused(
+			function (): void {
+				foreach ( $this->documents( array( 'any', 'trash' ) ) as $id ) {
+					wp_delete_post( $id, true );
+				}
+				// Collection and mention terms are named after document IDs,
+				// which change.
+				foreach ( array( \Cortext\Taxonomy\TraitTaxonomy::TAXONOMY, MentionTaxonomy::TAXONOMY ) as $taxonomy ) {
+					foreach ( get_terms(
+						array(
+							'taxonomy'   => $taxonomy,
+							'hide_empty' => false,
+							'fields'     => 'ids',
+						)
+					) as $term_id ) {
+						wp_delete_term( (int) $term_id, $taxonomy );
+					}
+				}
+				foreach ( get_posts(
+					array(
+						'post_type'   => Field::POST_TYPE,
+						'post_status' => 'any',
+						'numberposts' => -1,
+						'fields'      => 'ids',
+					)
+				) as $field_id ) {
+					wp_delete_post( (int) $field_id, true );
+				}
+			}
+		);
+		return $this->ingest( Folder::files() );
+	}
+
+	/**
+	 * Ends a conflict by keeping one side: the file, read into the
+	 * document, or the document, written over the file.
+	 *
+	 * @param int    $document_id Document ID.
+	 * @param string $keep        `file` or `cortext`.
+	 * @return string What happened.
+	 */
+	public function resolve( int $document_id, string $keep ): string {
+		$path = $this->paths->stored( $document_id );
+		if ( 'cortext' === $keep || '' === $path || null === Folder::read( $path ) ) {
+			return $this->write( $document_id, true );
+		}
+		return $this->ingest( array( $path ), true )[ $path ] ?? 'failed';
+	}
+
+	/**
+	 * Documents in conflict with their files.
+	 *
+	 * @return array<int,array{id:int,title:string,path:string}>
+	 */
+	public function conflicts(): array {
+		$out = array();
+		foreach ( get_posts(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'any',
+				'numberposts' => -1,
+				'fields'      => 'ids',
+				'meta_key'    => self::CONFLICT, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			)
+		) as $id ) {
+			$out[] = array(
+				'id'    => (int) $id,
+				'title' => Names::title( (int) $id ),
+				'path'  => $this->paths->stored( (int) $id ),
+			);
+		}
+		return $out;
+	}
+
+	/**
+	 * The file Cortext would write for a document at a path.
+	 *
+	 * @param WP_Post $post Document.
+	 * @param string  $path Path in the folder.
+	 */
+	public function markdown( WP_Post $post, string $path ): string {
+		return ( new DocumentMarkdown( new Links( $this->paths, $path ) ) )->to_markdown( $post );
+	}
+
+	/**
+	 * Whether a file changed since it last agreed with its document.
+	 *
+	 * @param int         $document_id Document ID.
+	 * @param string      $path        Path in the folder.
+	 * @param string|null $contents    File contents, read when not given.
+	 */
+	private function edited_outside( int $document_id, string $path, ?string $contents = null ): bool {
+		$contents = $contents ?? Folder::read( $path );
+		$known    = (string) get_post_meta( $document_id, self::FILE_HASH, true );
+		return null !== $contents && '' !== $known && sha1( $contents ) !== $known;
+	}
+
+	/**
+	 * Whether a document changed in Cortext since it last agreed with its
+	 * file.
+	 *
+	 * @param WP_Post $post Document.
+	 * @param string  $path Path in the folder.
+	 */
+	private function edited_inside( WP_Post $post, string $path ): bool {
+		$known = (string) get_post_meta( $post->ID, self::DB_HASH, true );
+		return '' !== $known && sha1( $this->markdown( $post, $path ) ) !== $known;
+	}
+
+	/**
+	 * Remembers that a document and its file agree.
+	 *
+	 * @param int    $document_id Document ID.
+	 * @param string $file        File contents.
+	 * @param string $markdown    Markdown Cortext makes for the document.
+	 */
+	private function agree( int $document_id, string $file, string $markdown ): void {
+		update_post_meta( $document_id, self::FILE_HASH, sha1( $file ) );
+		update_post_meta( $document_id, self::DB_HASH, sha1( $markdown ) );
+		delete_post_meta( $document_id, self::CONFLICT );
+	}
+
+	/**
+	 * Marks a document as in conflict with its file.
+	 *
+	 * @param int         $document_id Document ID.
+	 * @param string      $path        Path in the folder.
+	 * @param string|null $contents    File contents.
+	 */
+	private function conflict( int $document_id, string $path, ?string $contents = null ): string {
+		$contents = $contents ?? (string) Folder::read( $path );
+		update_post_meta( $document_id, self::CONFLICT, sha1( $contents ) );
+		return $this->note( $path, 'conflict' );
+	}
+
+	/**
+	 * Moves a trashed document's file into the folder's trash.
+	 *
+	 * @param int    $document_id Document ID.
+	 * @param string $path        Its file's path, if it has one.
+	 */
+	private function write_trashed( int $document_id, string $path ): string {
+		if ( '' === $path ) {
+			return 'skipped';
+		}
+		Folder::move( $path, Folder::TRASH . '/' . $path );
+		delete_post_meta( $document_id, FolderPaths::META );
+		delete_post_meta( $document_id, self::FILE_HASH );
+		delete_post_meta( $document_id, self::DB_HASH );
+		delete_post_meta( $document_id, self::CONFLICT );
+		return $this->note( $path, 'trashed' );
+	}
+
+	/**
+	 * Moves a document's file, and the folder of what it holds, then queues
+	 * the files whose links to them changed.
+	 *
+	 * @param int    $document_id Document ID.
+	 * @param string $from        Old path.
+	 * @param string $to          New path.
+	 */
+	private function move( int $document_id, string $from, string $to ): void {
+		Folder::move( $from, $to );
+		$old_dir = FolderPaths::stem( $from );
+		$new_dir = FolderPaths::stem( $to );
+		if ( is_dir( Folder::absolute( $old_dir ) ) ) {
+			Folder::move( $old_dir, $new_dir );
+		}
+		$moved = $this->documents_under( $old_dir );
+		$this->paths->move_folder( $old_dir, $new_dir );
+
+		// Links are relative, so files that link to these, and the moved
+		// files' own links, need writing again.
+		foreach ( array_merge( array( $document_id ), $moved ) as $id ) {
+			Folder::queue( $id );
+			foreach ( $this->linked( $id ) as $other ) {
+				Folder::queue( $other );
+			}
+		}
+	}
+
+	/**
+	 * Documents whose files sit under a folder.
+	 *
+	 * @param string $dir Folder.
+	 * @return int[]
+	 */
+	private function documents_under( string $dir ): array {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Prefix lookup on a protected meta value.
+		return array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value LIKE %s", FolderPaths::META, $wpdb->esc_like( $dir . '/' ) . '%' ) ) );
+	}
+
+	/**
+	 * Documents whose files name this one: by a mention, or by a relation.
+	 *
+	 * @param int $document_id Document ID.
+	 * @return int[]
+	 */
+	private function linked( int $document_id ): array {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Relation values point at this document by ID.
+		$related   = $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key LIKE %s AND meta_value = %s", 'field-%', (string) $document_id ) );
+		$mentioned = array();
+		$term_id   = MentionTaxonomy::term_id_for_target( $document_id );
+		if ( $term_id > 0 ) {
+			$mentioned = get_objects_in_term( $term_id, MentionTaxonomy::TAXONOMY );
+		}
+		return array_values( array_unique( array_map( 'intval', array_merge( $related, is_array( $mentioned ) ? $mentioned : array() ) ) ) );
+	}
+
+	/**
+	 * Trashes the document of a file that's gone.
+	 *
+	 * @param string $path Path in the folder.
+	 */
+	private function gone( string $path ): void {
+		$id = $this->paths->document( $path );
+		if ( $id <= 0 || 'trash' === get_post_status( $id ) ) {
+			$this->note( $path, 'missing' );
+			return;
+		}
+		if ( $this->edited_inside( get_post( $id ), $path ) ) {
+			// Changed in Cortext after the file went: write it back.
+			delete_post_meta( $id, self::FILE_HASH );
+			$this->write( $id, true );
+			$this->note( $path, 'restored' );
+			return;
+		}
+		Folder::paused(
+			function () use ( $id ): void {
+				Abilities::dispatch( 'DELETE', '/wp/v2/crtxt_documents/' . $id );
+			}
+		);
+		delete_post_meta( $id, FolderPaths::META );
+		delete_post_meta( $id, self::FILE_HASH );
+		delete_post_meta( $id, self::DB_HASH );
+		$this->note( $path, 'trashed' );
+	}
+
+	/**
+	 * New files ordered so what they need exists first: collections, then
+	 * by depth.
+	 *
+	 * @param array<string,string> $files Contents by path.
+	 * @return string[]
+	 */
+	private function creation_order( array $files ): array {
+		$paths = array_keys( $files );
+		usort(
+			$paths,
+			static function ( string $a, string $b ) use ( $files ): int {
+				$a_collection = str_contains( $files[ $a ], "\n" . Schema::KEY . ':' );
+				$b_collection = str_contains( $files[ $b ], "\n" . Schema::KEY . ':' );
+				return array( ! $a_collection, substr_count( $a, '/' ), $a ) <=> array( ! $b_collection, substr_count( $b, '/' ), $b );
+			}
+		);
+		return $paths;
+	}
+
+	/**
+	 * The document a file belongs to: by the `id` in it, or by its path.
+	 * A file renamed outside Cortext keeps its document through its `id`.
+	 *
+	 * @param string $path     Path in the folder.
+	 * @param string $contents File contents.
+	 */
+	private function target( string $path, string $contents ): int {
+		list( $data ) = FrontMatter::split( $contents );
+		$uuid         = Identity::sanitize_uuid( $data['id'] ?? '' );
+		if ( '' !== $uuid ) {
+			$ids = get_posts(
+				array(
+					'post_type'   => Document::POST_TYPE,
+					'post_status' => array( 'any', 'trash' ),
+					'numberposts' => 1,
+					'fields'      => 'ids',
+					'meta_key'    => Identity::META_KEY, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+					'meta_value'  => $uuid, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+				)
+			);
+			if ( array() !== $ids ) {
+				$id     = (int) $ids[0];
+				$stored = $this->paths->stored( $id );
+				// A copy of a file keeps its `id`; only one of them is the
+				// document's.
+				if ( '' === $stored || $stored === $path || null === Folder::read( $stored ) ) {
+					return $id;
+				}
+			}
+		}
+		return $this->paths->document( $path );
+	}
+
+	/**
+	 * Makes the document for a new file: a row of the collection whose
+	 * folder it's in when it names that collection, otherwise a page under
+	 * the page whose folder it's in.
+	 *
+	 * @param string $path     Path in the folder.
+	 * @param string $contents File contents.
+	 * @return int The new document's ID, or 0.
+	 */
+	private function create( string $path, string $contents ): int {
+		list( $data ) = FrontMatter::split( $contents );
+		$title        = is_scalar( $data['title'] ?? null ) ? (string) $data['title'] : self::title_from_path( $path );
+		$owner        = $this->owner( $path );
+		$traits       = array_map( 'strval', (array) ( $data[ Properties::TRAITS ] ?? array() ) );
+
+		$params = array(
+			'status' => 'private',
+			'title'  => $title,
+		);
+		if ( $owner > 0 && Document::is_collection( $owner ) && in_array( Names::title( $owner ), $traits, true ) ) {
+			$params['cortext_trait'] = $owner;
+		} else {
+			$params['parent'] = $owner;
+		}
+
+		$created = Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents', $params );
+		if ( is_wp_error( $created ) ) {
+			$this->note( $path, 'failed: ' . $created->get_error_message() );
+			return 0;
+		}
+		$id = (int) $created['id'];
+
+		$uuid = Identity::sanitize_uuid( $data['id'] ?? '' );
+		if ( '' !== $uuid && ! $this->uuid_taken( $uuid, $id ) ) {
+			delete_post_meta( $id, Identity::META_KEY );
+			add_post_meta( $id, Identity::META_KEY, $uuid, true );
+		}
+		$this->paths->store( $id, $path );
+		$this->note( $path, 'created' );
+		return $id;
+	}
+
+	/**
+	 * Decides what to do with a file: apply it, leave it because nothing
+	 * changed, or mark a conflict because both sides did.
+	 *
+	 * @param int    $id       Document ID.
+	 * @param string $path     Path in the folder.
+	 * @param string $contents File contents.
+	 * @param bool   $force    Apply over changes made in Cortext.
+	 * @return string `apply`, `unchanged` or `conflict`.
+	 */
+	private function check( int $id, string $path, string $contents, bool $force ): string {
+		$post = get_post( $id );
+		if ( 'trash' === $post->post_status ) {
+			// Edited after it was trashed in Cortext: bring it back.
+			Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $id, array( 'status' => 'private' ) );
+			return 'apply';
+		}
+
+		$stored = $this->paths->stored( $id );
+		if ( $stored !== $path ) {
+			// Renamed or moved outside Cortext.
+			$this->paths->store( $id, $path );
+			return 'apply';
+		}
+
+		if ( sha1( $contents ) === (string) get_post_meta( $id, self::FILE_HASH, true ) && ! $force ) {
+			return '' === (string) get_post_meta( $id, self::CONFLICT, true ) ? $this->note( $path, 'unchanged' ) : $this->note( $path, 'conflict' );
+		}
+		if ( ! $force && $this->edited_inside( $post, $path ) && $this->markdown( $post, $path ) !== $contents ) {
+			$this->conflict( $id, $path, $contents );
+			return 'conflict';
+		}
+		return 'apply';
+	}
+
+	/**
+	 * Applies one pass of a collection file's properties: `create` makes
+	 * the new ones but rollups, `rollups` makes the new rollups, and
+	 * `settle` updates changed ones, deletes the ones the file no longer
+	 * lists and keeps its order.
+	 *
+	 * @param int    $id       Collection ID.
+	 * @param string $path     Path in the folder.
+	 * @param string $contents File contents.
+	 * @param string $pass     `create`, `rollups` or `settle`.
+	 */
+	private function apply_schema( int $id, string $path, string $contents, string $pass ): void {
+		list( $data ) = FrontMatter::split( $contents );
+		$records      = array_values( array_filter( (array) ( $data[ Schema::KEY ] ?? array() ), 'is_array' ) );
+		if ( array() === $records ) {
+			return;
+		}
+
+		$schema = new Schema();
+		$post   = get_post( $id );
+
+		if ( 'settle' !== $pass ) {
+			foreach ( $schema->resolve( $post, $records ) as $name => $field ) {
+				if ( $field['id'] > 0 || ( 'rollup' === $field['settings']['type'] ) !== ( 'rollups' === $pass ) ) {
+					continue;
+				}
+				$created = Abilities::dispatch( 'POST', '/cortext/v1/collections/' . $id . '/fields', $this->with_reverse( $field['settings'] ) );
+				if ( is_wp_error( $created ) ) {
+					$this->note( $path, 'failed: ' . $name . ': ' . $created->get_error_message() );
+					continue;
+				}
+				$field_id = (int) ( $created['id'] ?? 0 );
+				$this->adopt_uuid( $field_id, $field['uuid'] );
+				$this->save_record_settings( $field_id, $field['settings'] );
+			}
+			return;
+		}
+
+		$current = array();
+		foreach ( $schema->records( $post ) as $record ) {
+			$current[ (string) ( $record['id'] ?? '' ) ] = $record;
+		}
+		$resolved = $schema->resolve( $post, $records );
+		foreach ( $resolved as $field ) {
+			if ( $field['id'] <= 0 ) {
+				continue;
+			}
+			$this->adopt_uuid( $field['id'], $field['uuid'] );
+			$before = $current[ (string) get_post_meta( $field['id'], Identity::META_KEY, true ) ] ?? null;
+			if ( null !== $before ) {
+				$this->update_field( $field['id'], $field['settings'], $before );
+			}
+		}
+
+		// Properties the file no longer lists.
+		$kept = array_values( array_filter( array_column( $resolved, 'id' ) ) );
+		foreach ( Document::collection_field_ids( $id ) as $field_id ) {
+			if ( ! in_array( $field_id, $kept, true ) ) {
+				Abilities::dispatch( 'DELETE', '/wp/v2/crtxt_fields/' . $field_id, array( 'force' => true ) );
+			}
+		}
+
+		// The file's order.
+		$all = Document::collection_field_ids( $id );
+		if ( array_values( array_intersect( $all, $kept ) ) !== $kept || count( $all ) !== count( $kept ) ) {
+			delete_post_meta( $id, 'cortext_fields' );
+			foreach ( array_merge( $kept, array_values( array_diff( $all, $kept ) ) ) as $field_id ) {
+				add_post_meta( $id, 'cortext_fields', $field_id );
+			}
+		}
+	}
+
+	/**
+	 * A new relation's settings with its other side's, from the other
+	 * collection's file, so both sides come back as they were.
+	 *
+	 * @param array<string,mixed> $settings Relation settings.
+	 * @return array<string,mixed>
+	 */
+	private function with_reverse( array $settings ): array {
+		if ( 'relation' !== $settings['type'] || '' === ( $settings['reverse_title'] ?? '' ) ) {
+			return $settings;
+		}
+		$other = Names::title( (int) ( $settings['related_collection_id'] ?? 0 ) );
+		foreach ( $this->schemas[ $other ] ?? array() as $record ) {
+			if ( ( $record['name'] ?? '' ) === $settings['reverse_title'] && 'relation' === ( $record['type'] ?? '' ) ) {
+				$settings['reverse_multiple'] = \Cortext\Relations::is_truthy( $record['multiple'] ?? true );
+				if ( isset( $record['description'] ) ) {
+					$settings['reverse_description'] = (string) $record['description'];
+				}
+			}
+		}
+		return $settings;
+	}
+
+	/**
+	 * Saves the settings of an existing property that differ from what it
+	 * has.
+	 *
+	 * @param int                 $field_id Field ID.
+	 * @param array<string,mixed> $settings Settings from the file.
+	 * @param array<string,mixed> $before   The property's record now.
+	 */
+	private function update_field( int $field_id, array $settings, array $before ): void {
+		$base = '/cortext/v1/fields/' . $field_id;
+		if ( ( $before['name'] ?? '' ) !== $settings['title'] ) {
+			Abilities::dispatch( 'POST', '/wp/v2/crtxt_fields/' . $field_id, array( 'title' => $settings['title'] ) );
+		}
+		if ( ( $before['type'] ?? '' ) !== $settings['type'] ) {
+			Abilities::dispatch( 'POST', $base . '/convert', array( 'type' => $settings['type'] ) );
+		}
+		if ( isset( $settings['options'] ) && ( $before['options'] ?? null ) !== $settings['options'] ) {
+			Abilities::dispatch( 'POST', $base . '/options', array( 'options' => $settings['options'] ) );
+		}
+		if ( isset( $settings['expression'] ) && ( $before['formula'] ?? null ) !== $settings['expression'] ) {
+			Abilities::dispatch( 'POST', $base . '/formula', array( 'expression' => $settings['expression'] ) );
+		}
+		if ( 'rollup' === $settings['type'] ) {
+			$rollup = array_intersect_key( $settings, array_flip( array( 'rollup_relation_field_id', 'rollup_target_field_id', 'rollup_aggregator' ) ) );
+			$now    = array(
+				'rollup_relation_field_id' => (int) get_post_meta( $field_id, 'rollup_relation_field_id', true ),
+				'rollup_target_field_id'   => (int) get_post_meta( $field_id, 'rollup_target_field_id', true ),
+				'rollup_aggregator'        => (string) get_post_meta( $field_id, 'rollup_aggregator', true ),
+			);
+			if ( array_diff_assoc( $rollup, $now ) !== array() ) {
+				Abilities::dispatch( 'POST', $base . '/rollup', $rollup );
+			}
+		}
+		$this->save_record_settings( $field_id, $settings );
+	}
+
+	/**
+	 * Saves the settings that live on the field's REST record.
+	 *
+	 * @param int                 $field_id Field ID.
+	 * @param array<string,mixed> $settings Settings.
+	 */
+	private function save_record_settings( int $field_id, array $settings ): void {
+		$meta = array();
+		foreach ( self::RECORD_SETTINGS as $key ) {
+			$value = $settings[ $key ] ?? '';
+			$value = is_array( $value ) ? (string) wp_json_encode( $value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ) : (string) $value;
+			if ( (string) get_post_meta( $field_id, $key, true ) !== $value ) {
+				$meta[ $key ] = $value;
+			}
+		}
+		if ( array() !== $meta ) {
+			Abilities::dispatch( 'POST', '/wp/v2/crtxt_fields/' . $field_id, array( 'meta' => $meta ) );
+		}
+	}
+
+	/**
+	 * Applies a file to its document: collections, then title, content,
+	 * icon, cover, parent and properties, then whether it's archived.
+	 *
+	 * @param int    $id       Document ID.
+	 * @param string $path     Path in the folder.
+	 * @param string $contents File contents.
+	 */
+	private function apply( int $id, string $path, string $contents ): void {
+		$reader = new DocumentMarkdown( new Links( $this->paths, $path ) );
+		$parsed = $reader->from_markdown( $contents );
+
+		$now    = ( new Documents() )->membership_ids( $id );
+		$add    = array_values( array_diff( $parsed['collections'], $now ) );
+		$remove = array_values( array_diff( $now, $parsed['collections'] ) );
+		if ( array() !== $add || array() !== $remove ) {
+			Abilities::dispatch(
+				'PATCH',
+				'/cortext/v1/documents/' . $id . '/traits',
+				array(
+					'add'    => $add,
+					'remove' => $remove,
+				)
+			);
+			// Properties of collections just joined resolve only now.
+			$parsed = $reader->from_markdown( $contents );
+		}
+
+		$post  = get_post( $id );
+		$title = $parsed['title'] ?? self::title_from_path( $path );
+		if ( $this->paths->stored( $id ) === $path && basename( $path ) !== basename( $this->paths->path( $post ) ) && $title === $post->post_title ) {
+			// Renamed outside Cortext without touching the title: the file
+			// name is the new title.
+			$title = self::title_from_path( $path );
+		}
+
+		// A locked document takes no edits: unlock it while the file's
+		// changes go in, and lock it again after if the file says so.
+		if ( DocumentFreeze::is_frozen( $id ) ) {
+			Abilities::dispatch( 'POST', '/cortext/v1/documents/' . $id . '/unfreeze' );
+		}
+
+		$meta = array( DocumentIdentity::META_KEY => $parsed['icon'] ) + self::changed_meta( $id, $parsed['meta'] );
+		if ( Document::is_collection( $id ) ) {
+			$meta[ Document::SINGULAR_NAME_META ] = $parsed['singular'];
+			if ( null !== $parsed['layout'] ) {
+				$meta['cortext_detail_layout'] = $parsed['layout'];
+			}
+			if ( TraitHierarchy::parents( $id ) !== $parsed['kind_of'] ) {
+				Abilities::dispatch( 'PUT', '/cortext/v1/documents/' . $id . '/kind-of', array( 'collection_ids' => $parsed['kind_of'] ) );
+			}
+		}
+		$params = array(
+			'title'          => $title,
+			'content'        => $parsed['content'],
+			'featured_media' => $parsed['cover'],
+			'meta'           => $meta,
+		);
+		if ( '' !== $parsed['created'] ) {
+			$params['date_gmt'] = $parsed['created'];
+		}
+		if ( DocumentPlacement::is_in_tree( $id ) ) {
+			$params['parent'] = $this->owner( $path );
+		}
+		$saved = Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents/' . $id, $params );
+		if ( is_wp_error( $saved ) ) {
+			$this->note( $path, 'failed: ' . $saved->get_error_message() );
+			if ( $parsed['frozen'] ) {
+				Abilities::dispatch( 'POST', '/cortext/v1/documents/' . $id . '/freeze' );
+			}
+			return;
+		}
+
+		$archived = Documents::STATUS_ARCHIVED === get_post_status( $id );
+		if ( $parsed['archived'] !== $archived ) {
+			Abilities::dispatch( 'POST', '/cortext/v1/documents/' . $id . ( $parsed['archived'] ? '/archive' : '/unarchive' ) );
+		}
+		if ( $parsed['frozen'] ) {
+			Abilities::dispatch( 'POST', '/cortext/v1/documents/' . $id . '/freeze' );
+		}
+		$this->note( $path, 'applied' );
+	}
+
+	/**
+	 * Remembers that a document and its file agree after applying the
+	 * file. A file that lacked its `id`, or whose document's place or name
+	 * changed with it, is written again; any other file stays as the
+	 * person wrote it.
+	 *
+	 * @param int    $id       Document ID.
+	 * @param string $path     Path in the folder.
+	 * @param string $contents File contents.
+	 */
+	private function settle( int $id, string $path, string $contents ): void {
+		if ( str_starts_with( $this->log[ $path ] ?? '', 'failed' ) ) {
+			return;
+		}
+		$post         = get_post( $id );
+		$markdown     = $this->markdown( $post, $path );
+		list( $data ) = FrontMatter::split( $contents );
+		$uuid         = (string) get_post_meta( $id, Identity::META_KEY, true );
+		if ( ( $data['id'] ?? '' ) !== $uuid ) {
+			// Only the `id` line is added; what the person wrote stays.
+			$contents = FrontMatter::with_entry( $contents, 'id', $uuid );
+			Folder::write( $path, $contents );
+		}
+		$this->agree( $id, $contents, $markdown );
+	}
+
+	/**
+	 * Puts a document's relation values in its file's order, when they
+	 * hold the same documents in another order.
+	 *
+	 * @param int    $id       Document ID.
+	 * @param string $path     Path in the folder.
+	 * @param string $contents File contents.
+	 */
+	private function keep_relation_order( int $id, string $path, string $contents ): void {
+		$parsed = ( new DocumentMarkdown( new Links( $this->paths, $path ) ) )->from_markdown( $contents );
+		foreach ( $parsed['meta'] as $key => $value ) {
+			if ( ! is_array( $value ) || ! preg_match( '/^field-(\d+)$/', $key, $match ) || 'relation' !== get_post_meta( (int) $match[1], 'type', true ) ) {
+				continue;
+			}
+			$wanted = array_map( 'intval', $value );
+			$stored = \Cortext\Relations::relation_values( $id, (int) $match[1] );
+			if ( $stored === $wanted || array_diff( $stored, $wanted ) !== array() || array_diff( $wanted, $stored ) !== array() ) {
+				continue;
+			}
+			delete_post_meta( $id, $key );
+			foreach ( $wanted as $target ) {
+				add_post_meta( $id, $key, $target );
+			}
+		}
+	}
+
+	/**
+	 * Property meta without clearing what's already empty: the route
+	 * refuses to clear a value it can't read, and there's nothing to do.
+	 *
+	 * @param int                 $id   Document ID.
+	 * @param array<string,mixed> $meta Meta by key.
+	 * @return array<string,mixed>
+	 */
+	private static function changed_meta( int $id, array $meta ): array {
+		return array_filter(
+			$meta,
+			static function ( $value, string $key ) use ( $id ): bool {
+				$empty = null === $value || '' === $value || array() === $value;
+				return ! $empty || array() !== array_filter( get_post_meta( $id, $key, false ), static fn( $stored ): bool => '' !== $stored && null !== $stored );
+			},
+			ARRAY_FILTER_USE_BOTH
+		);
+	}
+
+	/**
+	 * Gives a field the UUID its file record has, when no other post has
+	 * it, so the record keeps pointing at it.
+	 *
+	 * @param int    $field_id Field ID.
+	 * @param string $uuid     UUID from the file.
+	 */
+	private function adopt_uuid( int $field_id, string $uuid ): void {
+		if ( $field_id <= 0 || '' === $uuid || (string) get_post_meta( $field_id, Identity::META_KEY, true ) === $uuid || $this->uuid_taken( $uuid, $field_id ) ) {
+			return;
+		}
+		delete_post_meta( $field_id, Identity::META_KEY );
+		add_post_meta( $field_id, Identity::META_KEY, $uuid, true );
+	}
+
+	/**
+	 * Whether another post already has a UUID.
+	 *
+	 * @param string $uuid    UUID.
+	 * @param int    $post_id Post that may have it.
+	 */
+	private function uuid_taken( string $uuid, int $post_id ): bool {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Uniqueness check across post types.
+		return (bool) $wpdb->get_var( $wpdb->prepare( "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value = %s AND post_id <> %d LIMIT 1", Identity::META_KEY, $uuid, $post_id ) );
+	}
+
+	/**
+	 * The document whose folder a file sits in, or 0 at the root.
+	 *
+	 * @param string $path Path in the folder.
+	 */
+	private function owner( string $path ): int {
+		$dir = FolderPaths::dir( $path );
+		return '' === $dir ? 0 : $this->paths->document( $dir . '.md' );
+	}
+
+	/**
+	 * Every document, by ID.
+	 *
+	 * @param string[] $statuses Statuses.
+	 * @return int[]
+	 */
+	private function documents( array $statuses = array( 'any' ) ): array {
+		return array_map(
+			'intval',
+			get_posts(
+				array(
+					'post_type'   => Document::POST_TYPE,
+					'post_status' => $statuses,
+					'numberposts' => -1,
+					'fields'      => 'ids',
+					'orderby'     => 'ID',
+					'order'       => 'ASC',
+				)
+			)
+		);
+	}
+
+	/**
+	 * Whether a path is inside a hidden folder, like the trash.
+	 *
+	 * @param string $path Path in the folder.
+	 */
+	private function is_hidden( string $path ): bool {
+		foreach ( explode( '/', $path ) as $part ) {
+			if ( str_starts_with( $part, '.' ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * A title from a file name.
+	 *
+	 * @param string $path Path in the folder.
+	 */
+	private static function title_from_path( string $path ): string {
+		return (string) preg_replace( '/\.md$/i', '', basename( $path ) );
+	}
+
+	/**
+	 * Notes what happened to a path and returns it.
+	 *
+	 * @param string $path   Path.
+	 * @param string $status What happened.
+	 */
+	private function note( string $path, string $status ): string {
+		$this->log[ $path ] = $status;
+		return $status;
+	}
+}

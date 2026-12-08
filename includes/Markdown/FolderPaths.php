@@ -1,0 +1,204 @@
+<?php
+/**
+ * Where each document's file sits in the folder.
+ *
+ * A page is a file named after its title, and its subpages sit in a folder
+ * of the same name next to it (`Ideas.md`, `Ideas/Draft.md`), the way the
+ * sidebar nests them. A row that isn't in the page tree sits in the
+ * folder of its first collection (`Books.md`, `Books/Dune.md`). Two
+ * documents that would share a name get a number (`Dune 2.md`), and a
+ * document keeps its path until its title or place changes, so files
+ * don't move around on their own.
+ *
+ * Paths are relative to the folder, with `/` between parts, and are kept
+ * on each document.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\Markdown;
+
+defined( 'ABSPATH' ) || exit;
+
+use Cortext\Documents;
+use Cortext\PostType\Document;
+use Cortext\PostType\DocumentPlacement;
+use WP_Post;
+
+final class FolderPaths {
+
+	/** On a document: the path of its file. */
+	public const META = '_cortext_file';
+
+	/** Longest file name, before `.md` and a number. */
+	private const MAX_NAME = 100;
+
+	/**
+	 * The stored path of a document's file, or an empty string.
+	 *
+	 * @param int $document_id Document ID.
+	 */
+	public function stored( int $document_id ): string {
+		return (string) get_post_meta( $document_id, self::META, true );
+	}
+
+	/**
+	 * The document whose file is at a path, or 0. Letter case doesn't
+	 * count, as on the file systems people use most.
+	 *
+	 * @param string $path Path in the folder.
+	 */
+	public function document( string $path ): int {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Lookup by a protected meta value, kept current by every write.
+		$ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT m.post_id FROM {$wpdb->postmeta} m INNER JOIN {$wpdb->posts} p ON p.ID = m.post_id WHERE m.meta_key = %s AND LOWER( m.meta_value ) = LOWER( %s ) AND p.post_type = %s ORDER BY m.post_id",
+				self::META,
+				$path,
+				Document::POST_TYPE
+			)
+		);
+		return (int) ( $ids[0] ?? 0 );
+	}
+
+	/**
+	 * The path a document's file should have now: its stored path while
+	 * its folder and title still match it, otherwise a new free one.
+	 *
+	 * @param WP_Post $post Document.
+	 */
+	public function path( WP_Post $post ): string {
+		$dir    = $this->folder( $post );
+		$name   = self::file_name( $post->post_title );
+		$stored = $this->stored( (int) $post->ID );
+		if ( '' !== $stored && self::dir( $stored ) === $dir && preg_match( '/^' . preg_quote( $name, '/' ) . '(?: \d+)?\.md$/u', basename( $stored ) ) ) {
+			return $stored;
+		}
+
+		$prefix = '' === $dir ? '' : $dir . '/';
+		for ( $n = 1; ; $n++ ) {
+			$candidate = $prefix . $name . ( 1 === $n ? '' : ' ' . $n ) . '.md';
+			$owner     = $this->document( $candidate );
+			if ( 0 === $owner || (int) $post->ID === $owner ) {
+				return $candidate;
+			}
+		}
+	}
+
+	/**
+	 * Stores a document's path.
+	 *
+	 * @param int    $document_id Document ID.
+	 * @param string $path        Path.
+	 */
+	public function store( int $document_id, string $path ): void {
+		update_post_meta( $document_id, self::META, $path );
+	}
+
+	/**
+	 * Points the paths under a folder at its new name, after the folder
+	 * moved.
+	 *
+	 * @param string $from Old folder.
+	 * @param string $to   New folder.
+	 */
+	public function move_folder( string $from, string $to ): void {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One update for every file under the folder.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT post_id, meta_value FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value LIKE %s",
+				self::META,
+				$wpdb->esc_like( $from . '/' ) . '%'
+			)
+		);
+		foreach ( $rows as $row ) {
+			update_post_meta( (int) $row->post_id, self::META, $to . substr( (string) $row->meta_value, strlen( $from ) ) );
+		}
+	}
+
+	/**
+	 * The folder a document's file belongs in: next to its parent page's
+	 * file, or its first collection's for a row outside the tree.
+	 *
+	 * @param WP_Post $post Document.
+	 */
+	public function folder( WP_Post $post ): string {
+		$owner = 0;
+		if ( DocumentPlacement::is_in_tree( (int) $post->ID ) ) {
+			$owner = (int) $post->post_parent;
+		} else {
+			$owner = $this->home_collection( $post );
+		}
+
+		if ( $owner <= 0 || $owner === (int) $post->ID ) {
+			return '';
+		}
+		$parent = get_post( $owner );
+		if ( ! $parent instanceof WP_Post ) {
+			return '';
+		}
+		$parent_path = $this->stored( $owner );
+		if ( '' === $parent_path ) {
+			$parent_path = $this->path( $parent );
+		}
+		return self::stem( $parent_path );
+	}
+
+	/**
+	 * The collection whose folder a row outside the tree sits in: the one
+	 * whose folder holds its file now, or else its first collection.
+	 *
+	 * @param WP_Post $post Row.
+	 */
+	private function home_collection( WP_Post $post ): int {
+		$collections = ( new Documents() )->find_traits_for_document( $post );
+		if ( array() === $collections ) {
+			return 0;
+		}
+		$dir = self::dir( $this->stored( (int) $post->ID ) );
+		foreach ( $collections as $collection ) {
+			$stored = $this->stored( (int) $collection->ID );
+			if ( '' !== $stored && self::stem( $stored ) === $dir ) {
+				return (int) $collection->ID;
+			}
+		}
+		return (int) $collections[0]->ID;
+	}
+
+	/**
+	 * A path without `.md`: the folder its subpages sit in.
+	 *
+	 * @param string $path Path.
+	 */
+	public static function stem( string $path ): string {
+		return (string) preg_replace( '/\.md$/', '', $path );
+	}
+
+	/**
+	 * The folder part of a path, empty at the root.
+	 *
+	 * @param string $path Path.
+	 */
+	public static function dir( string $path ): string {
+		$dir = dirname( $path );
+		return '.' === $dir ? '' : $dir;
+	}
+
+	/**
+	 * A title as a file name every system accepts.
+	 *
+	 * @param string $title Title.
+	 */
+	public static function file_name( string $title ): string {
+		$name = (string) preg_replace( '/[\x00-\x1F\x7F\/\\\\:*?"<>|]+/u', '-', $title );
+		$name = trim( (string) preg_replace( '/\s+/u', ' ', $name ), ' .' );
+		if ( mb_strlen( $name ) > self::MAX_NAME ) {
+			$name = rtrim( mb_substr( $name, 0, self::MAX_NAME ), ' .' );
+		}
+		return '' === $name || str_starts_with( $name, '.' ) ? __( 'Untitled', 'cortext' ) : $name;
+	}
+}

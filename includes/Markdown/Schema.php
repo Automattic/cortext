@@ -2,7 +2,8 @@
 /**
  * A collection's properties as a front matter list, one record each.
  *
- * Each record has the property's `name` and `type`, and only the settings
+ * Each record has the property's `id` (its field's UUID), `name` and
+ * `type`, and only the settings
  * people choose: options, formats, default, description, ID prefix, the
  * formula, and for relations and rollups the names of what they point at
  * (`collection` and `reverse`, or `relation` and `target`) instead of IDs.
@@ -26,6 +27,7 @@ use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
 use Cortext\PostType\Document;
 use Cortext\Relations;
+use Cortext\Sync\Identity;
 use WP_Post;
 
 final class Schema {
@@ -68,6 +70,11 @@ final class Schema {
 				'name' => Names::title( $field_id ),
 				'type' => $type,
 			);
+			$uuid   = ( new Identity() )->ensure_post_uuid( $field_id );
+			if ( null !== $uuid ) {
+				// Lets a property renamed in the file keep its values.
+				$record['id'] = $uuid;
+			}
 
 			if ( 'relation' === $type ) {
 				$reverse              = (int) get_post_meta( $field_id, 'relation_reverse_field_id', true );
@@ -102,18 +109,22 @@ final class Schema {
 
 	/**
 	 * The fields route settings for each record, by property name, with the
-	 * ID of the field of that name the collection already has, or 0. Names
+	 * ID of the collection's field with the record's `id`, or else its name,
+	 * or 0. Names
 	 * that can't be found resolve to 0.
 	 *
 	 * @param WP_Post                        $collection Collection.
 	 * @param array<int,array<string,mixed>> $records    Records.
-	 * @return array<string,array{id:int,settings:array<string,mixed>}>
+	 * @return array<string,array{id:int,uuid:string,settings:array<string,mixed>}>
 	 */
 	public function resolve( WP_Post $collection, array $records ): array {
 		$existing = array();
+		$by_uuid  = array();
 		foreach ( Document::collection_field_ids( (int) $collection->ID ) as $field_id ) {
-			$existing[ Names::title( $field_id ) ] = $field_id;
+			$existing[ Names::title( $field_id ) ]                                    = $field_id;
+			$by_uuid[ (string) get_post_meta( $field_id, Identity::META_KEY, true ) ] = $field_id;
 		}
+		unset( $by_uuid[''] );
 
 		$resolved = array();
 		foreach ( $records as $record ) {
@@ -148,8 +159,10 @@ final class Schema {
 				}
 			}
 
+			$uuid              = Identity::sanitize_uuid( $record['id'] ?? '' );
 			$resolved[ $name ] = array(
-				'id'       => $existing[ $name ] ?? 0,
+				'id'       => $by_uuid[ $uuid ] ?? $existing[ $name ] ?? 0,
+				'uuid'     => $uuid,
 				'settings' => $settings,
 			);
 		}

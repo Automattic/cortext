@@ -88,6 +88,33 @@ final class FrontMatter {
 	}
 
 	/**
+	 * A file with an entry set first in its front matter, and every other
+	 * byte as it was. A file without front matter gets one.
+	 *
+	 * @param string $markdown Markdown file.
+	 * @param string $key      Entry name.
+	 * @param mixed  $value    Entry value.
+	 */
+	public static function with_entry( string $markdown, string $key, $value ): string {
+		$line = self::key( $key ) . ': ' . self::value( $value );
+		if ( ! preg_match( '/^(---[ \t]*\r?\n)(.*?)(\r?\n---[ \t]*(?:\r?\n|$))/s', $markdown, $match ) ) {
+			return self::FENCE . "\n" . $line . "\n" . self::FENCE . "\n\n" . $markdown;
+		}
+		$lines = preg_split( '/\r\n|\r|\n/', $match[2] );
+		$lines = array_values(
+			array_filter(
+				$lines,
+				static function ( string $existing ) use ( $key ): bool {
+					$entry = self::entry( $existing );
+					return null === $entry || $entry[0] !== $key;
+				}
+			)
+		);
+		array_unshift( $lines, $line );
+		return $match[1] . implode( "\n", $lines ) . $match[3] . substr( $markdown, strlen( $match[0] ) );
+	}
+
+	/**
 	 * A key, quoted only when YAML would read it as something else: when it
 	 * doesn't start with a letter or number, holds a colon or a comment
 	 * (`Track #`), ends in a space or is a YAML word like `true`.
@@ -188,6 +215,11 @@ final class FrontMatter {
 			if ( JSON_ERROR_NONE === json_last_error() ) {
 				return $value;
 			}
+		}
+		if ( preg_match( '/^\[(.*)\]$/s', $text, $match ) ) {
+			// A list typed by hand, like `[Books, Notes]`.
+			$items = '' === trim( $match[1] ) ? array() : array_map( 'trim', explode( ',', $match[1] ) );
+			return array_map( array( self::class, 'read_value' ), $items );
 		}
 		if ( preg_match( "/^'(.*)'$/", $text, $match ) ) {
 			return str_replace( "''", "'", $match[1] );
