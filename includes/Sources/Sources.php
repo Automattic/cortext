@@ -1,0 +1,226 @@
+<?php
+/**
+ * Live collections: collections whose rows come from a source.
+ *
+ * A live collection remembers its source, the settings it was created with
+ * and who created it, whose connection it syncs with. Its rows and the
+ * properties the source fills in carry the source's key for them; both are
+ * read-only in Cortext, while properties added in Cortext stay editable and
+ * syncing never touches them.
+ *
+ * Sources register through the `cortext_sources` filter, keyed by type.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\Sources;
+
+defined( 'ABSPATH' ) || exit;
+
+use Cortext\PostType\Document;
+use Cortext\Runtime\Experiments;
+use WP_REST_Request;
+
+final class Sources {
+
+	/** Experiment that turns live collections on. */
+	public const EXPERIMENT = 'live-collections';
+
+	/** On a collection: `{ type, config, user_id }` as JSON. */
+	public const META_SOURCE = '_cortext_source';
+
+	/** On a collection: when the last complete sync started (ISO 8601). */
+	public const META_SYNCED_AT = '_cortext_source_synced_at';
+
+	/** On a collection: why the last sync failed. */
+	public const META_ERROR = '_cortext_source_error';
+
+	/** On a row: its id in the source. */
+	public const META_ROW_ID = '_cortext_source_id';
+
+	/** On a field: the key of the source property it shows. */
+	public const META_FIELD_KEY = '_cortext_source_key';
+
+	/** Read-only REST field describing a collection's source. */
+	public const REST_SOURCE = 'cortext_source';
+
+	/** Read-only REST field saying a row comes from a source. */
+	public const REST_SYNCED = 'cortext_synced';
+
+	public function register(): void {
+		add_filter( 'cortext_experiments', array( self::class, 'add_experiment' ) );
+		add_action( 'rest_api_init', array( $this, 'register_rest_fields' ) );
+	}
+
+	/**
+	 * Adds the live collections experiment.
+	 *
+	 * @param array $experiments Registered experiments.
+	 */
+	public static function add_experiment( $experiments ): array {
+		$experiments   = is_array( $experiments ) ? $experiments : array();
+		$experiments[] = array(
+			'id'          => self::EXPERIMENT,
+			'label'       => __( 'Live collections', 'cortext' ),
+			'description' => __( 'Collections whose documents come from somewhere else and stay up to date.', 'cortext' ),
+			'group'       => __( 'Collections', 'cortext' ),
+		);
+		return $experiments;
+	}
+
+	public static function enabled(): bool {
+		return ( new Experiments() )->is_enabled( self::EXPERIMENT );
+	}
+
+	public function register_rest_fields(): void {
+		register_rest_field(
+			Document::POST_TYPE,
+			self::REST_SOURCE,
+			array(
+				'get_callback' => static fn( array $post ): ?array => self::describe( (int) $post['id'] ),
+				'schema'       => array(
+					'description' => __( 'Where a live collection gets its rows, or null.', 'cortext' ),
+					'type'        => array( 'object', 'null' ),
+					'context'     => array( 'view', 'edit' ),
+					'readonly'    => true,
+				),
+			)
+		);
+		register_rest_field(
+			Document::POST_TYPE,
+			self::REST_SYNCED,
+			array(
+				'get_callback' => static fn( array $post ): bool => self::is_synced_row( (int) $post['id'] ),
+				'schema'       => array(
+					'description' => __( 'Whether the document is a row a source keeps up to date.', 'cortext' ),
+					'type'        => 'boolean',
+					'context'     => array( 'view', 'edit' ),
+					'readonly'    => true,
+				),
+			)
+		);
+	}
+
+	/**
+	 * Registered sources, by type.
+	 *
+	 * @return array<string,Source>
+	 */
+	public static function all(): array {
+		/**
+		 * Filters the sources live collections can get their rows from.
+		 *
+		 * @param array<string,Source> $sources Sources by type.
+		 */
+		$sources = apply_filters( 'cortext_sources', array() );
+		return array_filter( is_array( $sources ) ? $sources : array(), static fn( $source ): bool => $source instanceof Source );
+	}
+
+	public static function get( string $type ): ?Source {
+		return self::all()[ $type ] ?? null;
+	}
+
+	/**
+	 * A live collection's source, its settings and who created it, or null
+	 * for any other document, or when its source isn't registered.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 * @return array{type:string,config:array,user_id:int,source:Source}|null
+	 */
+	public static function of( int $collection_id ): ?array {
+		$stored = json_decode( (string) get_post_meta( $collection_id, self::META_SOURCE, true ), true );
+		if ( ! is_array( $stored ) ) {
+			return null;
+		}
+		$source = self::get( (string) ( $stored['type'] ?? '' ) );
+		if ( null === $source ) {
+			return null;
+		}
+		return array(
+			'type'    => (string) $stored['type'],
+			'config'  => (array) ( $stored['config'] ?? array() ),
+			'user_id' => (int) ( $stored['user_id'] ?? 0 ),
+			'source'  => $source,
+		);
+	}
+
+	/**
+	 * Makes a collection a live one.
+	 *
+	 * @param int    $collection_id Collection document ID.
+	 * @param string $type          Source type.
+	 * @param array  $config        Settings, as the source checked them.
+	 * @param int    $user_id       User whose connection it syncs with.
+	 */
+	public static function attach( int $collection_id, string $type, array $config, int $user_id ): void {
+		update_post_meta(
+			$collection_id,
+			self::META_SOURCE,
+			wp_slash(
+				(string) wp_json_encode(
+					array(
+						'type'    => $type,
+						'config'  => $config,
+						'user_id' => $user_id,
+					)
+				)
+			)
+		);
+	}
+
+	/**
+	 * What the client shows about a live collection, or null for any other
+	 * document.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 * @return array{type:string,name:string,label:string,url:string,synced_at:string,error:string,can_sync:bool,stale_after:int,is_owner:bool}|null
+	 */
+	public static function describe( int $collection_id ): ?array {
+		$live = self::of( $collection_id );
+		if ( null === $live ) {
+			return null;
+		}
+		$source = $live['source'];
+		return array(
+			'type'        => $live['type'],
+			'name'        => $source->name(),
+			'label'       => $source->label( $live['config'] ),
+			'url'         => $source->url( $live['config'] ),
+			'synced_at'   => (string) get_post_meta( $collection_id, self::META_SYNCED_AT, true ),
+			'error'       => (string) get_post_meta( $collection_id, self::META_ERROR, true ),
+			'can_sync'    => $source->can_sync( $live['config'], $live['user_id'] ),
+			'stale_after' => $source->stale_after(),
+			'is_owner'    => get_current_user_id() === $live['user_id'],
+		);
+	}
+
+	/**
+	 * Whether a field shows a property its source fills in.
+	 *
+	 * @param int $field_id Field ID.
+	 */
+	public static function is_synced_field( int $field_id ): bool {
+		return $field_id > 0 && '' !== (string) get_post_meta( $field_id, self::META_FIELD_KEY, true );
+	}
+
+	/**
+	 * Whether a document is a row a source keeps up to date.
+	 *
+	 * @param int $document_id Document ID.
+	 */
+	public static function is_synced_row( int $document_id ): bool {
+		return $document_id > 0 && '' !== (string) get_post_meta( $document_id, self::META_ROW_ID, true );
+	}
+
+	/**
+	 * Whether a REST request writes what the source fills in on a row: its
+	 * title or its body.
+	 *
+	 * @param WP_REST_Request $request Incoming core REST request.
+	 */
+	public static function writes_synced_content( WP_REST_Request $request ): bool {
+		return null !== $request->get_param( 'title' ) || null !== $request->get_param( 'content' );
+	}
+}
