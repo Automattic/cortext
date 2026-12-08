@@ -262,10 +262,17 @@ final class Screen {
 	}
 
 	public function add_body_class( string $classes ): string {
-		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
-		if ( $screen && self::HOOK_SUFFIX === $screen->id ) {
+		if ( self::is_current() ) {
 			$classes .= ' ' . self::BODY_CLASS;
 		}
 		return $classes;
+	}
+
+	/**
+	 * Whether the current admin screen is the Cortext app.
+	 */
+	public static function is_current(): bool {
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+		return $screen && self::HOOK_SUFFIX === $screen->id;
 	}
 }

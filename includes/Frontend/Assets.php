@@ -28,17 +28,7 @@ final class Assets {
 		// Core block styles (paragraphs, headings, images, lists, etc.).
 		wp_enqueue_style( 'wp-block-library' );
 
-		$asset_path = CORTEXT_PATH . 'build/frontend.asset.php';
-		$version    = file_exists( $asset_path )
-			? ( require $asset_path )['version'] ?? CORTEXT_VERSION
-			: CORTEXT_VERSION;
-
-		wp_enqueue_style(
-			'cortext-frontend',
-			CORTEXT_URL . 'build/frontend.css',
-			array( 'wp-block-library', 'wp-components' ),
-			$version
-		);
+		self::enqueue_frontend_style();
 	}
 
 	/**
@@ -67,11 +57,25 @@ final class Assets {
 
 		wp_set_script_translations( 'cortext-frontend', 'cortext' );
 
+		self::enqueue_frontend_style();
+	}
+
+	/**
+	 * Enqueues only the public frontend stylesheet. Block editors use it to
+	 * style the data-view preview, where the frontend script has nothing to
+	 * hydrate.
+	 */
+	public static function enqueue_frontend_style(): void {
+		$asset_path = CORTEXT_PATH . 'build/frontend.asset.php';
+		$version    = file_exists( $asset_path )
+			? ( require $asset_path )['version'] ?? CORTEXT_VERSION
+			: CORTEXT_VERSION;
+
 		wp_enqueue_style(
 			'cortext-frontend',
 			CORTEXT_URL . 'build/frontend.css',
 			array( 'wp-block-library', 'wp-components' ),
-			$asset['version'] ?? CORTEXT_VERSION
+			$version
 		);
 	}
 

@@ -12,6 +12,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Block\DataView;
+use Cortext\Collections\ViewConfig;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
@@ -288,6 +289,58 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$this->assertSame( 'pages', $views[1]['rows']['mode'] );
 	}
 
+	public function test_render_on_a_wordpress_page_shows_the_collection_views(): void {
+		update_post_meta(
+			$this->collection_id,
+			ViewConfig::META_KEY,
+			wp_json_encode(
+				array(
+					'view_list' => array(
+						array(
+							'slug'  => 'by-artist',
+							'title' => 'By artist',
+							'view'  => array( 'type' => 'list' ),
+						),
+						array(
+							'slug'  => 'grid',
+							'title' => 'Covers',
+							'view'  => array( 'type' => 'grid' ),
+						),
+					),
+				)
+			)
+		);
+		$page_id    = (int) wp_insert_post(
+			array(
+				'post_type'   => 'page',
+				'post_status' => 'publish',
+				'post_title'  => 'Library',
+			)
+		);
+		$attributes = array(
+			'collectionId' => $this->collection_id,
+			'view'         => array( 'type' => 'table' ),
+		);
+
+		$on_page    = $this->render_views( $attributes, $page_id );
+		$in_cortext = $this->render_views(
+			$attributes,
+			(int) wp_insert_post(
+				array(
+					'post_type'   => Document::POST_TYPE,
+					'post_status' => 'publish',
+					'post_title'  => 'A page in Cortext',
+				)
+			)
+		);
+
+		$this->assertSame( array( 'list', 'grid' ), array_map( static fn( array $entry ): string => $entry['view']['type'], $on_page ) );
+		$this->assertSame( array( 'Covers' ), array_slice( array_column( $on_page, 'title' ), 1 ) );
+		$this->assertSame( array( 'table' ), array_map( static fn( array $entry ): string => $entry['view']['type'], $in_cortext ) );
+		// A template or widget area has no post: it follows the collection too.
+		$this->assertSame( array( 'list', 'grid' ), array_map( static fn( array $entry ): string => $entry['view']['type'], $this->render_views( $attributes, 0 ) ) );
+	}
+
 	public function test_render_leaves_the_first_page_to_logged_in_visitors(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 
@@ -340,6 +393,27 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 				),
 			),
 		);
+	}
+
+	private function render_views( array $attributes, int $post_id ): array {
+		register_block_type( DataView::BLOCK_NAME, array( 'uses_context' => array( 'postId', 'postType' ) ) );
+		try {
+			$block = new \WP_Block(
+				array(
+					'blockName' => DataView::BLOCK_NAME,
+					'attrs'     => $attributes,
+				),
+				array(
+					'postId'   => $post_id,
+					'postType' => get_post_type( $post_id ),
+				)
+			);
+			$html  = ( new DataView() )->render( $attributes, '', $block );
+		} finally {
+			unregister_block_type( DataView::BLOCK_NAME );
+		}
+		$this->assertSame( 1, preg_match( '#<script type="application/json" class="cortext-dv-init">(.*)</script>#s', $html, $matches ) );
+		return json_decode( $matches[1], true )['views'];
 	}
 
 	private function render_init( array $view ): array {
