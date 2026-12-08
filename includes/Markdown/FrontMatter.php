@@ -70,13 +70,18 @@ final class FrontMatter {
 	}
 
 	/**
-	 * A key, quoted unless it's words, numbers, spaces, dashes, dots and
-	 * underscores.
+	 * A key, quoted only when YAML would read it as something else: when it
+	 * doesn't start with a letter or number, holds a colon or a comment
+	 * (`Track #`), ends in a space or is a YAML word like `true`.
 	 *
 	 * @param string $key Key.
 	 */
 	private static function key( string $key ): string {
-		return preg_match( '/^[\p{L}\p{N}][\p{L}\p{N} _.-]*$/u', $key ) && rtrim( $key ) === $key ? $key : self::json( $key );
+		$plain = preg_match( '/^[\p{L}\p{N}][^:\r\n]*$/u', $key )
+			&& rtrim( $key ) === $key
+			&& ! str_contains( $key, ' #' )
+			&& ! preg_match( '/^(?:true|false|yes|no|on|off|null)$/i', $key );
+		return $plain ? $key : self::json( $key );
 	}
 
 	/**

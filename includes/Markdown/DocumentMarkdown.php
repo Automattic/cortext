@@ -3,6 +3,9 @@
  * A document as a Markdown file: front matter for what sits around the
  * text, and the body as Markdown.
  *
+ * Collections and property values are front matter entries too, see
+ * `Properties`.
+ *
  * The locked header blocks every document opens with (cover, icon, title,
  * properties) aren't written; the front matter says whether there's a
  * cover and an icon, and the header comes back from it with
@@ -22,6 +25,9 @@ use Cortext\PostType\DocumentIdentity;
 use WP_Post;
 
 final class DocumentMarkdown {
+
+	/** Front matter entries that aren't properties. */
+	private const RESERVED = array( 'title', 'icon', 'cover' );
 
 	private BlocksToMarkdown $writer;
 
@@ -48,6 +54,7 @@ final class DocumentMarkdown {
 		if ( $cover_id > 0 ) {
 			$data['cover'] = (string) wp_get_attachment_url( $cover_id );
 		}
+		$data += ( new Properties() )->entries( $post, self::RESERVED );
 
 		return FrontMatter::compose( $data, $this->writer->convert( $this->body( $post->post_content, '' !== $icon, $cover_id > 0 ) ) );
 	}
@@ -57,19 +64,22 @@ final class DocumentMarkdown {
 	 * as stored in meta, and its content with the header blocks in place.
 	 *
 	 * @param string $markdown Markdown file.
-	 * @return array{title:string,icon:string,cover:string,content:string}
+	 * @return array{title:string,icon:string,cover:string,content:string,collections:int[],meta:array<string,mixed>}
 	 */
 	public function from_markdown( string $markdown ): array {
 		list( $data, $body ) = FrontMatter::split( $markdown );
 
 		$icon  = is_array( $data['icon'] ?? null ) ? DocumentIdentity::sanitize( (string) wp_json_encode( $data['icon'], JSON_UNESCAPED_UNICODE ) ) : '';
 		$cover = is_string( $data['cover'] ?? null ) ? $data['cover'] : '';
+		$props = ( new Properties() )->resolve( $data, self::RESERVED );
 
 		return array(
-			'title'   => is_scalar( $data['title'] ?? null ) ? (string) $data['title'] : '',
-			'icon'    => $icon,
-			'cover'   => $cover,
-			'content' => Blocks::normalize( DocumentIdentity::with_identity_blocks( $this->reader->convert( $body ), '' !== $icon, '' !== $cover ) ),
+			'collections' => $props['collections'],
+			'meta'        => $props['meta'],
+			'title'       => is_scalar( $data['title'] ?? null ) ? (string) $data['title'] : '',
+			'icon'        => $icon,
+			'cover'       => $cover,
+			'content'     => Blocks::normalize( DocumentIdentity::with_identity_blocks( $this->reader->convert( $body ), '' !== $icon, '' !== $cover ) ),
 		);
 	}
 

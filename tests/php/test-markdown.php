@@ -78,24 +78,29 @@ HTML;
 
 	public function test_front_matter_round_trips_keys_and_types(): void {
 		$data = array(
-			'title'    => 'Abbey Road',
-			'Track #'  => 2,
-			'Year'     => '1969',
-			'Done'     => true,
-			'Genres'   => array( 'Rock', 'Pop' ),
-			'Note'     => 'Has: a colon',
-			'Empty'    => null,
-			'icon'     => array(
+			'title'        => 'Abbey Road',
+			'Track #'      => 2,
+			'Year'         => '1969',
+			'Done'         => true,
+			'Genres'       => array( 'Rock', 'Pop' ),
+			'Note'         => 'Has: a colon',
+			'Empty'        => null,
+			'icon'         => array(
 				'type'  => 'emoji',
 				'value' => '📚',
 			),
-			'Leading ' => 'yes',
+			'Leading '     => 'yes',
+			'Read?'        => false,
+			'Year (Books)' => 'x',
+			'true'         => 1,
 		);
 
 		$file = FrontMatter::compose( $data, "Body\n" );
 
 		$this->assertStringContainsString( "\ntitle: Abbey Road\n", $file );
 		$this->assertStringContainsString( "\n\"Track #\": 2\n", $file );
+		$this->assertStringContainsString( "\nRead?: false\n", $file );
+		$this->assertStringContainsString( "\nYear (Books): x\n", $file );
 		$this->assertSame( array( $data, "Body\n" ), FrontMatter::split( $file ) );
 	}
 
