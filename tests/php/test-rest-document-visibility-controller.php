@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Membership;
 use Cortext\PostType\Document;
 use Cortext\Taxonomy\TraitTaxonomy;
 use Cortext\Rest\DocumentVisibilityController;
@@ -30,11 +31,11 @@ final class Test_Rest_Document_Visibility_Controller extends BaseTestCase {
 	private array $site_users = array();
 
 	/**
-	 * Capability the last user query asked for.
+	 * Capabilities the last user query asked for.
 	 *
-	 * @var string
+	 * @var string[]
 	 */
-	private string $queried_capability = '';
+	private array $queried_capabilities = array();
 
 	public function set_up(): void {
 		parent::set_up();
@@ -65,7 +66,7 @@ final class Test_Rest_Document_Visibility_Controller extends BaseTestCase {
 	 */
 	public function answer_user_query( $result, $query ) {
 		unset( $result );
-		$this->queried_capability = (string) ( $query->query_vars['capability'] ?? '' );
+		$this->queried_capabilities = (array) ( $query->query_vars['capability__in'] ?? array() );
 		$query->total_users       = count( $this->site_users );
 		return $this->site_users;
 	}
@@ -95,9 +96,9 @@ final class Test_Rest_Document_Visibility_Controller extends BaseTestCase {
 		$this->assertTrue( $people['Ann']['isAuthor'] );
 		$this->assertTrue( $people['Ann']['isCurrentUser'] );
 		$this->assertFalse( $people['Eve']['isAuthor'] );
-		// The site's user list is cut to people who can open Cortext before
-		// the cap, so a crowd of Subscribers can't push Editors out.
-		$this->assertSame( Document::CAPABILITY, $this->queried_capability );
+		// The site's user list is cut to workspace members before the cap, so
+		// a crowd of Subscribers can't push Editors out.
+		$this->assertSame( Membership::user_query_args()['capability__in'], $this->queried_capabilities );
 
 		$roles = array_column( $data['groups'], 'total', 'role' );
 		$this->assertSame(

@@ -17,3 +17,6 @@ define( 'CORTEXT_URL', 'http://example.org/wp-content/plugins/cortext/' );
 define( 'CORTEXT_VERSION', 'test' );
 
 \WorDBless\Load::load();
+
+( new \Cortext\Membership() )->register();
+\Cortext\Tests\MembersByRole::start();

@@ -11,17 +11,20 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Documents;
+use Cortext\Membership;
 use Cortext\Migrations;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
+use WP_User;
 
 final class Test_Migrations extends BaseTestCase {
 
 	use InMemoryPostsQuery;
 	use InMemoryTermStore;
+	use UserQueryByCapability;
 
 	private int $collection;
 
@@ -34,6 +37,7 @@ final class Test_Migrations extends BaseTestCase {
 
 		$this->install_in_memory_term_store();
 		$this->install_in_memory_posts_query();
+		$this->install_user_query_by_capability();
 
 		$this->collection = $this->create_document( 'Tasks' );
 		( new TraitTaxonomy() )->ensure_mirror_term( $this->collection );
@@ -44,6 +48,7 @@ final class Test_Migrations extends BaseTestCase {
 		delete_option( Migrations::LOCK_OPTION );
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
+		$this->uninstall_user_query_by_capability();
 		parent::tear_down();
 	}
 
@@ -124,6 +129,29 @@ final class Test_Migrations extends BaseTestCase {
 		( new Migrations( 2 ) )->run();
 
 		$this->assertCount( 5, array_filter( $rows, array( $this, 'is_outside_tree' ) ) );
+		$this->assertSame( Migrations::DATA_VERSION, (int) get_option( Migrations::VERSION_OPTION ) );
+	}
+
+	public function test_everyone_who_could_use_cortext_becomes_a_member(): void {
+		MembersByRole::stop();
+		update_option( Migrations::VERSION_OPTION, 1 );
+		$users = array();
+		foreach ( array( 'administrator', 'editor', 'author', 'author', 'contributor' ) as $role ) {
+			$users[]             = (int) wp_insert_user(
+				array(
+					'user_login' => uniqid( "cortext_{$role}_", false ),
+					'user_pass'  => 'password',
+					'role'       => $role,
+				)
+			);
+			$this->query_users[] = end( $users );
+		}
+
+		// Batches of two, so the authors land in separate batches.
+		( new Migrations( 2 ) )->run();
+
+		$added = array_map( static fn( int $id ): bool => Membership::was_added( new WP_User( $id ) ), $users );
+		$this->assertSame( array( false, true, true, true, false ), $added );
 		$this->assertSame( Migrations::DATA_VERSION, (int) get_option( Migrations::VERSION_OPTION ) );
 	}
 
