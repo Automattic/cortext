@@ -116,7 +116,7 @@ describe( 'NotionPicker', () => {
 
 		expect(
 			screen.getByText(
-				'“Notes” comes in with “Archive” and links to “Tasks”, which is imported after it, so those links will be left out. Import “Tasks” first to keep them.'
+				'“Notes” is imported with “Archive” and links to “Tasks”, which is imported after it, so those links will be left out. Import “Tasks” first to keep them.'
 			)
 		).toBeVisible();
 		expect(
@@ -278,12 +278,12 @@ describe( 'NotionPicker', () => {
 			);
 			expect(
 				await screen.findByText(
-					'1 property that will come in as plain values'
+					'1 property that will be imported as plain values'
 				)
 			).toBeVisible();
 			expect(
 				screen.getByText(
-					'“Overdue” will come in as the values Notion calculated: Cortext can’t run its formula yet.'
+					'“Overdue” will be imported as the values Notion calculated: Cortext can’t run its formula yet.'
 				)
 			).toBeVisible();
 

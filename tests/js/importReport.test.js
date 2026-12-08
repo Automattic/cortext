@@ -31,7 +31,7 @@ describe( 'reasonLabel', () => {
 			'2 properties that couldn’t be imported'
 		);
 		expect( reasonLabel( 'values_only', 1 ) ).toBe(
-			'1 property that came in as plain values'
+			'1 property imported as plain values'
 		);
 	} );
 
@@ -199,7 +199,7 @@ describe( 'causeLines', () => {
 		] );
 	} );
 
-	it( 'says which formulas came in as values', () => {
+	it( 'says which formulas were imported as values', () => {
 		expect(
 			causeLines( 'values_only', {
 				causes: [
@@ -208,8 +208,27 @@ describe( 'causeLines', () => {
 				],
 			} ).map( ( { text } ) => text )
 		).toEqual( [
-			'“Overdue” came in as the values Notion calculated: Cortext can’t run its formula yet.',
-			'“Task count” came in as the values Notion calculated: the export doesn’t say how to work them out.',
+			'“Overdue” was imported as the values Notion calculated: Cortext can’t run its formula yet.',
+			'“Task count” was imported as the values Notion calculated: the export doesn’t say how to work them out.',
+		] );
+	} );
+
+	it( 'puts formulas imported as values for the same reason on one line', () => {
+		const values = ( label ) => ( { cause: 'values_only', label } );
+		expect(
+			causeLines( 'values_only', {
+				causes: [
+					values( 'Budget' ),
+					{ cause: 'formula_static', label: 'Overdue' },
+					values( 'Is big' ),
+					values( 'Label' ),
+					{ cause: 'formula_static', label: 'Due soon' },
+					values( 'Task count' ),
+				],
+			} ).map( ( { text } ) => text )
+		).toEqual( [
+			'“Budget”, “Is big”, “Label” and 1 more were imported as the values Notion calculated: the export doesn’t say how to work them out.',
+			'“Overdue” and “Due soon” were imported as the values Notion calculated: Cortext can’t run their formulas yet.',
 		] );
 	} );
 
@@ -252,6 +271,29 @@ describe( 'causeLines', () => {
 			'This site doesn’t accept that kind of file.',
 			'Couldn’t copy it: Timed out.',
 		] );
+	} );
+
+	it( 'speaks of the files in the plural when one line covers several', () => {
+		expect(
+			causeLines( 'file_not_copied', {
+				kinds: { icon: 1, cover: 1 },
+				causes: [ { cause: 'file_failed', detail: 'Not Found' } ],
+			} )
+		).toEqual( [
+			{
+				text: 'Couldn’t copy them: Not Found',
+				action: 'Import again to give them another try.',
+			},
+		] );
+		expect(
+			causeLines( 'file_not_copied', {
+				kinds: { icon: 1, cover: 1 },
+				causes: [
+					{ cause: 'file_failed', detail: 'Not Found' },
+					{ cause: 'file_expired' },
+				],
+			} )[ 0 ].text
+		).toBe( 'Couldn’t copy it: Not Found' );
 	} );
 
 	it( 'names the documents that couldn’t be saved with the error', () => {

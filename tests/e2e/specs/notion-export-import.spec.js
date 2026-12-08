@@ -61,7 +61,7 @@ test.describe( 'Notion export import', () => {
 		await page.locator( 'input[type="file"]' ).setInputFiles( EXPORT_FILE );
 
 		await expect(
-			page.getByRole( 'heading', { name: 'What should we bring over?' } )
+			page.getByRole( 'heading', { name: 'What should we import?' } )
 		).toBeVisible();
 		await expect(
 			page.getByText(
