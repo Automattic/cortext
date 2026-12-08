@@ -61,10 +61,12 @@ use Cortext\Rest\RecentsController;
 use Cortext\Rest\RowsController;
 use Cortext\Rest\SampleContentController;
 use Cortext\Rest\SidebarTreePreferencesController;
+use Cortext\Rest\SourcesController;
 use Cortext\Rest\TemplatesController;
 use Cortext\Rest\TourController;
 use Cortext\Rest\TraitsController;
 use Cortext\Rest\WorkspaceHomeController;
+use Cortext\Sources\Sources;
 use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use Cortext\Theming\Preferences;
@@ -127,6 +129,7 @@ final class Plugin {
 		( new RecentsController() )->register();
 		( new RowsController() )->register();
 		( new SampleContentController() )->register();
+		( new SourcesController() )->register();
 		( new SidebarTreePreferencesController() )->register();
 		( new TemplatesController() )->register();
 		( new TourController() )->register();
@@ -134,6 +137,7 @@ final class Plugin {
 		( new WorkspaceHomeController() )->register();
 		( new NotionController() )->register();
 		( new NotionExportController() )->register();
+		( new Sources() )->register();
 		( new AdminBar() )->register();
 		( new MentionRenderer() )->register();
 		( new PropertyRenderer( $property_text ) )->register();
