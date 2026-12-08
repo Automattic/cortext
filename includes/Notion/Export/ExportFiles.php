@@ -13,6 +13,8 @@ namespace Cortext\Notion\Export;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Html\HtmlTree;
+
 final class ExportFiles {
 
 	/**
