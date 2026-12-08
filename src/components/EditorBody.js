@@ -1478,6 +1478,34 @@ function HideHeaderBlockKebab( { postId, postType } ) {
 	return null;
 }
 
+// Listens for keydown in the shell document and in the canvas iframe. The
+// iframe gets a new document when it loads or remounts, so the listener
+// follows its `load` event (caught in the capture phase, since it does not
+// bubble).
+export function listenToCanvasKeydown( canvasRoot, onKeyDown ) {
+	const ownerDocument = canvasRoot?.ownerDocument ?? document;
+	let iframeDocument = null;
+	const attachToIframe = () => {
+		const nextDocument =
+			canvasRoot?.querySelector( 'iframe' )?.contentDocument ?? null;
+		if ( nextDocument === iframeDocument ) {
+			return;
+		}
+		iframeDocument?.removeEventListener( 'keydown', onKeyDown, true );
+		iframeDocument = nextDocument;
+		iframeDocument?.addEventListener( 'keydown', onKeyDown, true );
+	};
+
+	ownerDocument.addEventListener( 'keydown', onKeyDown, true );
+	attachToIframe();
+	canvasRoot?.addEventListener( 'load', attachToIframe, true );
+	return () => {
+		ownerDocument.removeEventListener( 'keydown', onKeyDown, true );
+		iframeDocument?.removeEventListener( 'keydown', onKeyDown, true );
+		canvasRoot?.removeEventListener( 'load', attachToIframe, true );
+	};
+}
+
 function ProtectedBlockShortcutGuard( { postId, postType, canvasRootRef } ) {
 	const record = useDocumentRecord( postType, postId );
 	const ownerBlockName = getCanvasOwnerBlockNameForRecord( record );
@@ -1567,19 +1595,7 @@ function ProtectedBlockShortcutGuard( { postId, postType, canvasRootRef } ) {
 			}
 		};
 
-		const ownerDocument = canvasRootRef?.current?.ownerDocument ?? document;
-		const iframeDocument =
-			canvasRootRef?.current?.querySelector( 'iframe' )
-				?.contentDocument ?? null;
-		const documents = [ ownerDocument, iframeDocument ].filter( Boolean );
-		documents.forEach( ( doc ) =>
-			doc.addEventListener( 'keydown', onKeyDown, true )
-		);
-		return () => {
-			documents.forEach( ( doc ) =>
-				doc.removeEventListener( 'keydown', onKeyDown, true )
-			);
-		};
+		return listenToCanvasKeydown( canvasRootRef?.current, onKeyDown );
 	}, [ canvasRootRef, protectedClientIds, selectedClientIds ] );
 
 	return null;

@@ -92,6 +92,7 @@ const {
 	collectHeaderGuardLists,
 	getDocumentSurfaceFocusClientId,
 	isEditorPostReadyForHeaderRepair,
+	listenToCanvasKeydown,
 	rectsOverlap,
 	scheduleDocumentSurfaceFocus,
 	useEditorBodyStyles,
@@ -485,6 +486,40 @@ describe( 'collectHeaderGuardLists', () => {
 				collectHeaderGuardLists( blocks, OWNER, null, COLLECTION_ID )
 			)
 		);
+	} );
+} );
+
+describe( 'listenToCanvasKeydown', () => {
+	function pressIn( doc ) {
+		doc.dispatchEvent(
+			new doc.defaultView.KeyboardEvent( 'keydown', { key: 'd' } )
+		);
+	}
+
+	it( 'follows the canvas iframe to its new document', () => {
+		const canvasRoot = document.createElement( 'div' );
+		document.body.appendChild( canvasRoot );
+		const firstFrame = document.createElement( 'iframe' );
+		canvasRoot.appendChild( firstFrame );
+		const firstDocument = firstFrame.contentDocument;
+		const onKeyDown = jest.fn();
+
+		const stop = listenToCanvasKeydown( canvasRoot, onKeyDown );
+		pressIn( firstDocument );
+		expect( onKeyDown ).toHaveBeenCalledTimes( 1 );
+
+		firstFrame.remove();
+		const nextFrame = document.createElement( 'iframe' );
+		canvasRoot.appendChild( nextFrame );
+		nextFrame.dispatchEvent( new Event( 'load' ) );
+		pressIn( nextFrame.contentDocument );
+		expect( onKeyDown ).toHaveBeenCalledTimes( 2 );
+
+		stop();
+		pressIn( nextFrame.contentDocument );
+		pressIn( document );
+		expect( onKeyDown ).toHaveBeenCalledTimes( 2 );
+		canvasRoot.remove();
 	} );
 } );
 
