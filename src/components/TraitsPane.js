@@ -18,6 +18,9 @@ import './TraitsPane.scss';
 import { listIconForRecord } from '../documents';
 import { traitLabel } from '../documents/traits';
 import useTraits from '../hooks/useTraits';
+import useCollectionFields from '../hooks/useCollectionFields';
+import { TEMPLATE_KIND_ROW, useTemplates } from '../templates';
+import RowTemplatesManager from './RowTemplatesManager';
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../hooks/useDelayedFlag';
@@ -28,6 +31,7 @@ const TABLE_LAYOUT = {
 	density: 'compact',
 	styles: {
 		properties: { width: 120, align: 'end' },
+		templates: { width: 120, align: 'end' },
 		documents: { width: 120, align: 'end' },
 	},
 };
@@ -41,7 +45,7 @@ const DEFAULT_VIEW = {
 	perPage: 50,
 	page: 1,
 	search: '',
-	fields: [ 'properties', 'kindOf', 'related', 'documents' ],
+	fields: [ 'properties', 'kindOf', 'related', 'templates', 'documents' ],
 	titleField: 'name',
 	sort: { field: 'name', direction: 'asc' },
 	filters: [],
@@ -62,8 +66,9 @@ const CHIPS_SHOWN = 2;
 
 // Names each trait the way a document carrying it does, and turns the ids in
 // `kind_of` and `related` into the traits they point at. The server only
-// lists ids of traits it also returns.
-function buildItems( traits ) {
+// lists ids of traits it also returns. Row templates belong to the trait's
+// collection.
+function buildItems( traits, templates ) {
 	const byId = new Map(
 		traits.map( ( trait ) => [
 			trait.id,
@@ -77,7 +82,48 @@ function buildItems( traits ) {
 			...byId.get( entry.id ),
 			properties: entry.properties,
 		} ) ),
+		templates: templates.filter(
+			( template ) => Number( template.collection_id ) === trait.id
+		),
 	} ) );
+}
+
+function templatesLabel( item ) {
+	const count = sprintf(
+		/* translators: 1: number of templates, 2: collection title. */
+		_n(
+			'%1$d template in %2$s',
+			'%1$d templates in %2$s',
+			item.templates.length,
+			'cortext'
+		),
+		item.templates.length,
+		item.title
+	);
+	const defaultTemplate = item.templates.find(
+		( template ) => template.is_default
+	);
+	if ( ! defaultTemplate ) {
+		return count;
+	}
+	return sprintf(
+		/* translators: 1: number of templates in a collection, 2: title of the template New starts from. */
+		__( '%1$s. New starts from “%2$s”.', 'cortext' ),
+		count,
+		defaultTemplate.title || __( 'Untitled template', 'cortext' )
+	);
+}
+
+// Loads the collection's properties, which the list and the editor show.
+function TraitTemplates( { collectionId, onClose } ) {
+	const { fields } = useCollectionFields( collectionId );
+	return (
+		<RowTemplatesManager
+			collectionId={ collectionId }
+			fields={ fields }
+			onClose={ onClose }
+		/>
+	);
 }
 
 const LIST_FILTER = {
@@ -133,6 +179,11 @@ export default function TraitsPane( { isActive } ) {
 	const [ view, setView ] = useState( DEFAULT_VIEW );
 	const navigate = useNavigate();
 	const { traits, hasResolved, error } = useTraits( { enabled: isActive } );
+	const { templates } = useTemplates( {
+		kind: TEMPLATE_KIND_ROW,
+		enabled: isActive,
+	} );
+	const [ managingTemplatesOf, setManagingTemplatesOf ] = useState( null );
 
 	const openPath = useCallback(
 		( path ) => {
@@ -141,7 +192,10 @@ export default function TraitsPane( { isActive } ) {
 		[ navigate ]
 	);
 
-	const items = useMemo( () => buildItems( traits ), [ traits ] );
+	const items = useMemo(
+		() => buildItems( traits, templates ),
+		[ traits, templates ]
+	);
 	const traitElements = useMemo(
 		() =>
 			items.map( ( item ) => ( {
@@ -222,6 +276,21 @@ export default function TraitsPane( { isActive } ) {
 						openPath={ openPath }
 						labelFor={ relatedLabel }
 					/>
+				),
+			},
+			{
+				id: 'templates',
+				label: __( 'Templates', 'cortext' ),
+				type: 'integer',
+				getValue: ( { item } ) => item.templates.length,
+				render: ( { item } ) => (
+					<Button
+						className="cortext-traits-pane__link"
+						label={ templatesLabel( item ) }
+						onClick={ () => setManagingTemplatesOf( item.id ) }
+					>
+						{ item.templates.length }
+					</Button>
 				),
 			},
 			{
@@ -313,6 +382,12 @@ export default function TraitsPane( { isActive } ) {
 				</Text>
 			</VStack>
 			{ content }
+			{ managingTemplatesOf ? (
+				<TraitTemplates
+					collectionId={ managingTemplatesOf }
+					onClose={ () => setManagingTemplatesOf( null ) }
+				/>
+			) : null }
 		</VStack>
 	);
 }

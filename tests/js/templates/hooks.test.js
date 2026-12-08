@@ -77,6 +77,49 @@ describe( 'template hooks', () => {
 		expect( apiFetch ).toHaveBeenCalledTimes( 2 );
 	} );
 
+	it( 'waits to load until enabled', async () => {
+		apiFetch.mockResolvedValue( { templates: [ { id: 1 } ] } );
+
+		const { result, rerender } = renderHook(
+			( { enabled } ) => useTemplates( { kind: 'row', enabled } ),
+			{ initialProps: { enabled: false } }
+		);
+
+		await act( async () => {
+			notifyTemplatesChanged( { kind: 'row', collectionId: 7 } );
+		} );
+		expect( apiFetch ).not.toHaveBeenCalled();
+
+		rerender( { enabled: true } );
+
+		await waitFor( () =>
+			expect( result.current.templates ).toEqual( [ { id: 1 } ] )
+		);
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/cortext/v1/templates?kind=row',
+		} );
+	} );
+
+	it( 'refreshes a list of every collection after any collection changes', async () => {
+		apiFetch
+			.mockResolvedValueOnce( { templates: [ { id: 1 } ] } )
+			.mockResolvedValueOnce( { templates: [ { id: 2 } ] } );
+
+		const { result } = renderHook( () => useTemplates( { kind: 'row' } ) );
+
+		await waitFor( () =>
+			expect( result.current.isResolving ).toBe( false )
+		);
+
+		await act( async () => {
+			notifyTemplatesChanged( { kind: 'row', collectionId: 7 } );
+		} );
+
+		await waitFor( () =>
+			expect( result.current.templates ).toEqual( [ { id: 2 } ] )
+		);
+	} );
+
 	it( 'ignores a response for a collection the hook has moved away from', async () => {
 		let resolveStale;
 		apiFetch
