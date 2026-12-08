@@ -13,7 +13,7 @@ import {
 	useState,
 } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
-import { chevronDown, layout, page, plus } from '@wordpress/icons';
+import { chevronDown, cog, layout, page, plus } from '@wordpress/icons';
 
 import {
 	createTemplate,
@@ -25,6 +25,8 @@ import {
 } from '../templates';
 import { isExperimentEnabled } from '../settings';
 import { useCreateRowDocument } from './rowDocumentCreation';
+
+import TemplatesManagerModal from './TemplatesManagerModal';
 
 const TemplateEditorModal = lazy( () =>
 	import( /* webpackChunkName: "editor" */ './TemplateEditorModal' )
@@ -75,6 +77,7 @@ export default function DataViewNewRowButton( {
 	const [ isCreating, setIsCreating ] = useState( false );
 	const [ isCreatingTemplate, setIsCreatingTemplate ] = useState( false );
 	const [ editingTemplateId, setEditingTemplateId ] = useState( null );
+	const [ isManagingTemplates, setIsManagingTemplates ] = useState( false );
 	const [ error, setError ] = useState( null );
 	const { templates, isResolving: areTemplatesResolving } = useTemplates( {
 		kind: TEMPLATE_KIND_ROW,
@@ -241,6 +244,15 @@ export default function DataViewNewRowButton( {
 						>
 							{ __( 'New template', 'cortext' ) }
 						</MenuItem>
+						<MenuItem
+							icon={ cog }
+							onClick={ () => {
+								setIsManagingTemplates( true );
+								onClose();
+							} }
+						>
+							{ __( 'Manage templates…', 'cortext' ) }
+						</MenuItem>
 					</MenuGroup>
 				</>
 			) }
@@ -277,10 +289,31 @@ export default function DataViewNewRowButton( {
 					fields={ fields ?? [] }
 					kind={ TEMPLATE_KIND_ROW }
 					templateId={ editingTemplateId }
-					onClose={ () => setEditingTemplateId( null ) }
+					onBack={
+						isManagingTemplates
+							? () => setEditingTemplateId( null )
+							: undefined
+					}
+					onClose={ () => {
+						setEditingTemplateId( null );
+						setIsManagingTemplates( false );
+					} }
 					onOpenTemplate={ setEditingTemplateId }
 				/>
 			</Suspense>
+		) : null;
+	const templatesManager =
+		templatesEnabled && isManagingTemplates ? (
+			<TemplatesManagerModal
+				kind={ TEMPLATE_KIND_ROW }
+				collectionId={ collectionId }
+				fields={ fields ?? [] }
+				onEdit={ setEditingTemplateId }
+				onCreate={ createRowTemplate }
+				onClose={ () => setIsManagingTemplates( false ) }
+			>
+				{ templateEditor }
+			</TemplatesManagerModal>
 		) : null;
 
 	if ( presentation === 'grid-card' ) {
@@ -288,7 +321,7 @@ export default function DataViewNewRowButton( {
 			<div className="cortext-data-view__new-row-card-wrapper">
 				{ controls }
 				{ notice }
-				{ templateEditor }
+				{ templatesManager ?? templateEditor }
 			</div>
 		);
 	}
@@ -297,7 +330,7 @@ export default function DataViewNewRowButton( {
 		<>
 			{ controls }
 			{ notice }
-			{ templateEditor }
+			{ templatesManager ?? templateEditor }
 		</>
 	);
 }

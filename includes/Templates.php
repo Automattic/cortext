@@ -198,9 +198,33 @@ final class Templates {
 		update_post_meta( $id, TemplatePostType::META_KIND, $normalized['kind'] );
 		update_post_meta( $id, TemplatePostType::META_COLLECTION_ID, $normalized['collection_id'] );
 		update_post_meta( $id, TemplatePostType::META_FIELD_VALUES, wp_slash( $normalized['field_values'] ) );
+		if ( count( $post_fields ) === 0 && array_key_exists( 'field_values', $payload ) ) {
+			$this->touch_modified( $id );
+		}
 
 		$post = get_post( $id );
 		return $post instanceof WP_Post ? $this->format_template( $post ) : $this->template_not_found_error();
+	}
+
+	/**
+	 * Moves a template's modified date to now when only its defaults change.
+	 * Writes the two date columns alone, since saving the post would write
+	 * back a title or content the editor may be saving at the same time.
+	 *
+	 * @param int $id Template id.
+	 */
+	private function touch_modified( int $id ): void {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->update(
+			$wpdb->posts,
+			array(
+				'post_modified'     => current_time( 'mysql' ),
+				'post_modified_gmt' => current_time( 'mysql', true ),
+			),
+			array( 'ID' => $id )
+		);
+		clean_post_cache( $id );
 	}
 
 	public function get( int $id ) {

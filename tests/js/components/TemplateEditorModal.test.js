@@ -11,6 +11,7 @@ let mockPropertiesProps;
 let mockPendingSaves;
 let mockFlushNow;
 let mockAutosaveStatus;
+let mockCanvasPaints;
 const mockClearEntityRecordEdits = jest.fn();
 
 jest.mock( '@wordpress/components', () => ( {
@@ -50,6 +51,11 @@ jest.mock( '@wordpress/components', () => ( {
 	Spinner: () => <div>Loading</div>,
 } ) );
 
+jest.mock( '@wordpress/compose', () => ( {
+	__esModule: true,
+	useReducedMotion: () => false,
+} ) );
+
 jest.mock( '@wordpress/core-data', () => ( {
 	__esModule: true,
 	store: 'core',
@@ -70,10 +76,13 @@ jest.mock( '@wordpress/editor', () => ( {
 
 jest.mock( '@wordpress/i18n', () => ( {
 	__: ( value ) => value,
+	isRTL: () => false,
 	sprintf: ( template, value ) => template.replace( '%s', value ),
 } ) );
 
 jest.mock( '@wordpress/icons', () => ( {
+	chevronLeft: 'chevronLeft',
+	chevronRight: 'chevronRight',
 	closeSmall: 'closeSmall',
 	copy: 'copy',
 	trash: 'trash',
@@ -120,7 +129,12 @@ jest.mock( '../../../src/components/EditorBody', () => {
 
 	return {
 		__esModule: true,
-		default: function MockEditorBody() {
+		default: function MockEditorBody( { onReady } ) {
+			React.useEffect( () => {
+				if ( mockCanvasPaints ) {
+					onReady?.();
+				}
+			}, [ onReady ] );
 			mockSaveRowField =
 				React.useContext( RowMutationContext ).saveRowField;
 			const { registerPendingSaves } =
@@ -164,6 +178,7 @@ describe( 'TemplateEditorModal', () => {
 		mockPendingSaves = null;
 		mockFlushNow = jest.fn().mockResolvedValue( true );
 		mockAutosaveStatus = 'idle';
+		mockCanvasPaints = true;
 		mockClearEntityRecordEdits.mockReset();
 		deleteTemplate.mockReset();
 		duplicateTemplate.mockReset();
@@ -261,6 +276,31 @@ describe( 'TemplateEditorModal', () => {
 
 		expect( screen.getByText( 'Loading' ) ).toBeInTheDocument();
 		expect( screen.queryByRole( 'alert' ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'keeps the spinner up until the canvas has painted', async () => {
+		mockCanvasPaints = false;
+		const { container } = render(
+			<TemplateEditorModal kind="page" templateId={ 123 } />
+		);
+		await screen.findByTestId( 'editor-body' );
+
+		expect( screen.getByText( 'Loading' ) ).toBeInTheDocument();
+		expect(
+			container.querySelector( '[data-state="preparing"]' )
+		).toContainElement( screen.getByTestId( 'editor-body' ) );
+	} );
+
+	it( 'fades the canvas in once it has painted', async () => {
+		const { container } = render(
+			<TemplateEditorModal kind="page" templateId={ 123 } />
+		);
+		await screen.findByTestId( 'editor-body' );
+
+		expect( screen.queryByText( 'Loading' ) ).not.toBeInTheDocument();
+		expect(
+			container.querySelector( '[data-state="entering"]' )
+		).toContainElement( screen.getByTestId( 'editor-body' ) );
 	} );
 
 	it( 'shows an error instead of spinning when the template does not load', () => {
@@ -454,6 +494,85 @@ describe( 'TemplateEditorModal', () => {
 			123
 		);
 		expect( onClose ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'has no way back when it was not opened from the list', async () => {
+		render(
+			<TemplateEditorModal
+				kind="page"
+				templateId={ 123 }
+				onClose={ jest.fn() }
+			/>
+		);
+		await screen.findByTestId( 'editor-body' );
+
+		expect( screen.queryByText( 'Templates' ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'saves and goes back to the list', async () => {
+		const onBack = jest.fn();
+		const onClose = jest.fn();
+		render(
+			<TemplateEditorModal
+				kind="page"
+				templateId={ 123 }
+				onBack={ onBack }
+				onClose={ onClose }
+			/>
+		);
+		await screen.findByTestId( 'editor-body' );
+
+		await act( async () => {
+			fireEvent.click( screen.getByText( 'Templates' ) );
+		} );
+
+		expect( mockFlushNow ).toHaveBeenCalled();
+		await waitFor( () => expect( onBack ).toHaveBeenCalledTimes( 1 ) );
+		expect( onClose ).not.toHaveBeenCalled();
+	} );
+
+	it( 'closes the list too from an editor opened in it', async () => {
+		const onBack = jest.fn();
+		const onClose = jest.fn();
+		render(
+			<TemplateEditorModal
+				kind="page"
+				templateId={ 123 }
+				onBack={ onBack }
+				onClose={ onClose }
+			/>
+		);
+		await screen.findByTestId( 'editor-body' );
+
+		await act( async () => {
+			fireEvent.click( screen.getByText( 'Close' ) );
+		} );
+
+		expect( onClose ).toHaveBeenCalledTimes( 1 );
+		expect( onBack ).not.toHaveBeenCalled();
+	} );
+
+	it( 'goes back to the list after deleting a template opened in it', async () => {
+		deleteTemplate.mockResolvedValueOnce();
+		const onBack = jest.fn();
+		const onClose = jest.fn();
+		render(
+			<TemplateEditorModal
+				kind="page"
+				templateId={ 123 }
+				onBack={ onBack }
+				onClose={ onClose }
+			/>
+		);
+		await screen.findByTestId( 'editor-body' );
+
+		fireEvent.click( screen.getByText( 'Delete template' ) );
+		await act( async () => {
+			fireEvent.click( screen.getByText( 'Confirm' ) );
+		} );
+
+		await waitFor( () => expect( onBack ).toHaveBeenCalledTimes( 1 ) );
+		expect( onClose ).not.toHaveBeenCalled();
 	} );
 
 	it( 'stays open with an error when deleting fails', async () => {
