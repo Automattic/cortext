@@ -435,8 +435,26 @@ export async function renameDocument( record, title, ctx ) {
 	await ctx.touchRecent?.( { id: record.id } );
 }
 
-function moveNotice( records ) {
+// Destination for "Move to…" that takes documents out of the page tree, so
+// they live only in their collections.
+export const OUTSIDE_TREE = 'outside-tree';
+
+function moveNotice( records, destination ) {
 	const count = records.length;
+	if ( destination === OUTSIDE_TREE ) {
+		return count === 1
+			? __( 'Document now lives only in its collections.', 'cortext' )
+			: sprintf(
+					/* translators: %d: number of documents taken out of the page tree */
+					_n(
+						'%d document now lives only in its collections.',
+						'%d documents now live only in their collections.',
+						count,
+						'cortext'
+					),
+					count
+			  );
+	}
 	if ( records.some( ( record ) => ! isInTree( record ) ) ) {
 		return count === 1
 			? __(
@@ -468,50 +486,58 @@ function moveNotice( records ) {
 		  );
 }
 
-// Moves documents under another one, or to the top level with parent 0. Each
-// goes last in its new branch, so they move one at a time. A document that
-// lives only in collections gets a place in the tree and stays in them. When
-// some can't move, the rest still do and the lists refresh for them; then it
-// throws, saying how many didn't.
-export async function moveDocuments( records, parentId, ctx ) {
-	const movedRecords = [];
+// Puts a document under `destination` (a page ID, or 0 for the top level)
+// or, with `OUTSIDE_TREE`, takes it out of the tree.
+function placeDocument( id, destination ) {
+	return destination === OUTSIDE_TREE
+		? runAbility( 'cortext/document-tree-remove', { id } )
+		: runAbility( 'cortext/document-move', { id, parent: destination } );
+}
+
+// Where a document was before a move, so Undo can put it back there.
+function previousPlace( record ) {
+	return isInTree( record ) ? Number( record.parent ?? 0 ) : OUTSIDE_TREE;
+}
+
+// Places each document one at a time, since each goes last in its new
+// branch. The ones that moved refresh even when others fail. Resolves the
+// documents that moved, their fresh records, and an error saying how many
+// didn't, if any.
+async function placeDocuments( moves, ctx ) {
+	const placed = [];
 	let firstError = null;
-	for ( const record of records ) {
+	for ( const move of moves ) {
 		try {
-			await runAbility( 'cortext/document-move', {
-				id: record.id,
-				parent: parentId,
-			} );
-			movedRecords.push( record );
+			await placeDocument( move.record.id, move.destination );
+			placed.push( move.record );
 		} catch ( error ) {
 			firstError ??= error;
 		}
 	}
 
-	const moved = await Promise.all(
-		movedRecords.map( ( record ) =>
-			receiveChangedDocument( record.id, ctx )
-		)
+	const records = await Promise.all(
+		placed.map( ( record ) => receiveChangedDocument( record.id, ctx ) )
 	);
-	if ( movedRecords.length > 0 ) {
+	if ( placed.length > 0 ) {
 		applyInvalidationPack( ctx.invalidateResolution, afterDocumentTrash );
-		// Open the new parent in the sidebar, so the document shows where it
-		// went.
-		notifySidebarTreeChanged( {
-			revealId: Number( movedRecords[ 0 ].id ),
-		} );
-		ctx.createSuccessNotice?.( moveNotice( movedRecords ), {
-			id: 'cortext-document-move-success',
-			type: 'snackbar',
-		} );
+		// Collection tables read their rows outside core-data.
+		notifyCollectionRowsChanged();
+		// Open the new parent in the sidebar, so a document that went into
+		// the tree shows where it went.
+		const intoTree = moves.find(
+			( move ) =>
+				move.destination !== OUTSIDE_TREE &&
+				placed.includes( move.record )
+		);
+		notifySidebarTreeChanged(
+			intoTree ? { revealId: Number( intoTree.record.id ) } : undefined
+		);
 	}
 
-	if ( firstError ) {
-		if ( records.length === 1 ) {
-			throw firstError;
-		}
-		const failed = records.length - movedRecords.length;
-		throw new Error(
+	let error = firstError;
+	if ( firstError && moves.length > 1 ) {
+		const failed = moves.length - placed.length;
+		error = new Error(
 			sprintf(
 				/* translators: 1: number of documents not moved, 2: reason */
 				_n(
@@ -524,6 +550,53 @@ export async function moveDocuments( records, parentId, ctx ) {
 				firstError?.message ?? ''
 			)
 		);
+	}
+	return { placed, records, error };
+}
+
+// Moves documents under another one, to the top level with parent 0, or out
+// of the tree with `OUTSIDE_TREE`. A document that lives only in collections
+// gets a place in the tree and stays in them; one that leaves the tree keeps
+// its traits. Documents already outside the tree stay as they are when the
+// destination is `OUTSIDE_TREE`. Undo puts each one back where it was, last
+// in its branch. Throws when some couldn't move, after the rest did.
+export async function moveDocuments( records, destination, ctx ) {
+	const targets =
+		destination === OUTSIDE_TREE ? records.filter( isInTree ) : records;
+	const {
+		placed,
+		records: moved,
+		error,
+	} = await placeDocuments(
+		targets.map( ( record ) => ( { record, destination } ) ),
+		ctx
+	);
+
+	if ( placed.length > 0 ) {
+		const noticeId = 'cortext-document-move-success';
+		ctx.createSuccessNotice?.( moveNotice( placed, destination ), {
+			id: noticeId,
+			type: 'snackbar',
+			actions: undoAction(
+				ctx,
+				async () => {
+					const undone = await placeDocuments(
+						placed.map( ( record ) => ( {
+							record,
+							destination: previousPlace( record ),
+						} ) ),
+						ctx
+					);
+					if ( undone.error ) {
+						throw undone.error;
+					}
+				},
+				noticeId
+			),
+		} );
+	}
+	if ( error ) {
+		throw error;
 	}
 	return moved;
 }

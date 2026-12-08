@@ -9,17 +9,23 @@ jest.mock( '@wordpress/core-data', () => ( {
 
 import { useEntityRecords } from '@wordpress/core-data';
 import MoveToModal from '../../../src/components/MoveToModal';
+import { OUTSIDE_TREE } from '../../../src/documents/actions';
 
 const PROJECTS = { id: 4, title: { raw: 'Projects' }, cortext_in_tree: true };
 const NOTES = { id: 5, title: { raw: 'Notes' }, cortext_in_tree: true };
 
-function renderModal( records, onMove = jest.fn().mockResolvedValue() ) {
+function renderModal(
+	records,
+	onMove = jest.fn().mockResolvedValue(),
+	props = {}
+) {
 	const onClose = jest.fn();
 	render(
 		<MoveToModal
 			records={ records }
 			onMove={ onMove }
 			onClose={ onClose }
+			{ ...props }
 		/>
 	);
 	return { onMove, onClose };
@@ -82,6 +88,45 @@ describe( 'MoveToModal', () => {
 
 		expect(
 			screen.getByText( 'There are no other pages to move it into.' )
+		).toBeInTheDocument();
+	} );
+
+	it( 'offers to take a page with traits out of the tree', async () => {
+		const { onMove } = renderModal( [
+			{ id: 8, parent: 4, cortext_in_tree: true, crtxt_trait: [ 2 ] },
+		] );
+
+		await act( async () => {
+			fireEvent.click(
+				screen.getByRole( 'menuitem', {
+					name: 'Only in its collections',
+				} )
+			);
+		} );
+
+		expect( onMove ).toHaveBeenCalledWith( OUTSIDE_TREE );
+	} );
+
+	it( 'keeps a page without traits in the tree, unless it comes from a table', () => {
+		renderModal( [ { id: 8, parent: 4, cortext_in_tree: true } ] );
+		expect(
+			screen.queryByRole( 'menuitem', { name: /^Only in/ } )
+		).toBeNull();
+	} );
+
+	it( 'offers rows of a table that are in the tree to leave it', () => {
+		renderModal(
+			[
+				{ id: 8, parent: 4, cortext_in_tree: true },
+				{ id: 9, parent: 0, cortext_in_tree: false },
+			],
+			undefined,
+			{ inCollection: true }
+		);
+		expect(
+			screen.getByRole( 'menuitem', {
+				name: 'Only in their collections',
+			} )
 		).toBeInTheDocument();
 	} );
 

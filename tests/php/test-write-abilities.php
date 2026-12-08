@@ -244,6 +244,23 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$this->assertTrue( DocumentPlacement::is_in_tree( $row_id ) );
 	}
 
+	public function test_take_out_of_tree_keeps_a_locked_page_in_its_collections(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$meetings = $this->create_document( 'Meetings' );
+		$this->add_field( $meetings, 'When' );
+		$parent_id = $this->create_document( 'Notes' );
+		$page_id   = $this->create_document( 'Weekly sync', 0, 'private', $parent_id );
+		( new Documents() )->set_memberships( $page_id, array( $meetings ) );
+		DocumentFreeze::freeze( $page_id );
+
+		$this->run_ability( 'cortext/document-tree-remove', array( 'id' => $page_id ) );
+
+		$this->assertFalse( DocumentPlacement::is_in_tree( $page_id ) );
+		$this->assertSame( 0, (int) get_post_field( 'post_parent', $page_id ) );
+		$this->assertSame( Documents::KIND_ROW, Documents::kind_for_document( get_post( $page_id ) ) );
+		$this->assertSame( array( $meetings ), ( new Documents() )->membership_ids( $page_id ) );
+	}
+
 	public function test_create_page_and_move_refuse_a_parent_that_is_not_a_live_document(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$document_id = $this->create_document( 'Child' );

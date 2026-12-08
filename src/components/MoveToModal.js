@@ -7,31 +7,38 @@ import {
 } from '@wordpress/components';
 import { useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
-import { moveTo as moveIcon } from '@wordpress/icons';
+import { listItem, moveTo as moveIcon } from '@wordpress/icons';
 
 import { documentTitle, listIconForRecord } from '../documents';
+import { OUTSIDE_TREE } from '../documents/actions';
 import useMoveDestinations from '../documents/useMoveDestinations';
 
 import './MoveToModal.scss';
 
 /**
- * Picks the page to move documents into, or the top level of the tree.
- * `onMove` receives the parent ID (0 for the top level); the modal stays
- * open with the error if it throws.
+ * Picks the page to move documents into, the top level of the tree, or, for
+ * pages with traits, their collections only. `onMove` receives the parent ID
+ * (0 for the top level) or `OUTSIDE_TREE`; the modal stays open with the
+ * error if it throws.
  *
  * @param {Object}   props
- * @param {Object[]} props.records Documents to move.
- * @param {Function} props.onMove  Runs the move.
- * @param {Function} props.onClose Closes the modal.
+ * @param {Object[]} props.records      Documents to move.
+ * @param {boolean}  props.inCollection The documents come from a
+ *                                      collection's table.
+ * @param {Function} props.onMove       Runs the move.
+ * @param {Function} props.onClose      Closes the modal.
  */
-export default function MoveToModal( { records, onMove, onClose } ) {
+export default function MoveToModal( {
+	records,
+	inCollection = false,
+	onMove,
+	onClose,
+} ) {
 	const [ search, setSearch ] = useState( '' );
 	const [ movingTo, setMovingTo ] = useState( null );
 	const [ error, setError ] = useState( null );
-	const { destinations, showTopLevel, hasResolved } = useMoveDestinations(
-		records,
-		search
-	);
+	const { destinations, showTopLevel, showOutsideTree, hasResolved } =
+		useMoveDestinations( records, search, { inCollection } );
 
 	const move = async ( parentId ) => {
 		setMovingTo( parentId );
@@ -86,6 +93,14 @@ export default function MoveToModal( { records, onMove, onClose } ) {
 			<MenuGroup className="cortext-move-to__destinations">
 				{ showTopLevel &&
 					renderItem( 0, moveIcon, __( 'Top level', 'cortext' ) ) }
+				{ showOutsideTree &&
+					renderItem(
+						OUTSIDE_TREE,
+						listItem,
+						records.length > 1
+							? __( 'Only in their collections', 'cortext' )
+							: __( 'Only in its collections', 'cortext' )
+					) }
 				{ destinations.map( ( page ) =>
 					renderItem(
 						page.id,
@@ -95,7 +110,10 @@ export default function MoveToModal( { records, onMove, onClose } ) {
 				) }
 			</MenuGroup>
 			{ ! hasResolved ? <Spinner /> : null }
-			{ hasResolved && ! showTopLevel && destinations.length === 0 ? (
+			{ hasResolved &&
+			! showTopLevel &&
+			! showOutsideTree &&
+			destinations.length === 0 ? (
 				<p className="cortext-move-to__empty">
 					{ search
 						? __( 'No pages match your search.', 'cortext' )

@@ -1,7 +1,8 @@
 /**
- * E2E coverage for giving a row a place in the page tree: "Move to…" from
- * the collection table or the command palette puts it under a page, where it
- * shows in the sidebar and keeps its trait.
+ * E2E coverage for moving documents between the page tree and their
+ * collections: "Move to…" from the collection table or the document's
+ * settings puts a row under a page, where it shows in the sidebar and keeps
+ * its trait, and takes a page with traits back out of the tree.
  */
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
@@ -65,6 +66,16 @@ async function createFixture( requestUtils, suffix ) {
 	} );
 
 	return { created, collection, parent, row };
+}
+
+// The document's own node in the sidebar tree: not its entry in Recents,
+// nor the parent node that contains it.
+function treeNode( page, title ) {
+	return page
+		.locator( '.cortext-sidebar__node', {
+			has: page.getByRole( 'button', { name: title, exact: true } ),
+		} )
+		.last();
 }
 
 async function getDocument( requestUtils, id ) {
@@ -188,10 +199,87 @@ test.describe( 'Row to tree', () => {
 			).toEqual( [ fixture.collection.id ] );
 			// The parent opens in the sidebar to show it.
 			await expect(
-				page
-					.locator( '.cortext-sidebar' )
-					.getByText( fixture.row.title.raw, { exact: true } )
+				treeNode( page, fixture.row.title.raw )
 			).toBeVisible();
+		} finally {
+			for ( const document of fixture?.created ?? [] ) {
+				await deleteIfCreated( requestUtils, document );
+			}
+		}
+	} );
+
+	test( 'takes a page with a trait out of the tree, and Undo puts it back', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		let fixture;
+
+		try {
+			fixture = await createFixture( requestUtils, suffix );
+			const child = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `Row tree page ${ suffix }`,
+					status: 'private',
+					parent: fixture.parent.id,
+				},
+			} );
+			fixture.created.unshift( child );
+			// Goes along with the page both ways.
+			const inside = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `Row tree inside ${ suffix }`,
+					status: 'private',
+					parent: child.id,
+				},
+			} );
+			fixture.created.unshift( inside );
+			await requestUtils.rest( {
+				method: 'PUT',
+				path: `/cortext/v1/documents/${ child.id }/traits`,
+				data: { collection_ids: [ fixture.collection.id ] },
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ child.id }`
+			);
+			const sidebarEntry = treeNode( page, child.title.raw );
+			await expect( sidebarEntry ).toBeVisible( { timeout: 15_000 } );
+
+			await openMoveDialog( page );
+			await page
+				.getByRole( 'dialog', { name: 'Move to' } )
+				.getByRole( 'menuitem', { name: 'Only in its collections' } )
+				.click();
+
+			const snackbar = page.locator( '.components-snackbar', {
+				hasText: 'Document now lives only in its collections.',
+			} );
+			await expect( snackbar ).toBeVisible();
+			await expect
+				.poll( async () => {
+					const document = await getDocument(
+						requestUtils,
+						child.id
+					);
+					return [ document.cortext_in_tree, document.parent ];
+				} )
+				.toEqual( [ false, 0 ] );
+			await expect( sidebarEntry ).toBeHidden();
+			expect(
+				( await getDocument( requestUtils, inside.id ) ).parent
+			).toBe( child.id );
+
+			await snackbar.getByRole( 'button', { name: 'Undo' } ).click();
+			expect(
+				await expectPlacedUnder( requestUtils, child, fixture.parent )
+			).toEqual( [ fixture.collection.id ] );
 		} finally {
 			for ( const document of fixture?.created ?? [] ) {
 				await deleteIfCreated( requestUtils, document );

@@ -166,6 +166,30 @@ final class Test_Trash_Loop extends BaseTestCase {
 		}
 	}
 
+	public function test_a_page_that_left_the_tree_is_trashed_and_restored_with_its_last_collection_inside_it(): void {
+		foreach ( array( 0, 1 ) as $trashed ) {
+			$page_id    = $this->create_page();
+			$inner_id   = $this->create_collection( $page_id );
+			$outer_id   = $this->create_collection();
+			$subpage_id = $this->create_page( $page_id );
+			( new Documents() )->set_memberships( $page_id, array( $inner_id ) );
+
+			$this->assertSame( 400, $this->leave_tree( $page_id )->get_status(), 'Its only collection is inside it.' );
+			( new Documents() )->set_memberships( $page_id, array( $inner_id, $outer_id ) );
+			$this->assertSame( 200, $this->leave_tree( $page_id )->get_status() );
+			( new Documents() )->set_memberships( $page_id, array( $inner_id ) );
+
+			$loop = array( $page_id, $inner_id );
+			$this->assertSame( 200, $this->trash( $loop[ $trashed ] )->get_status() );
+			$this->assert_trashed( $page_id, $inner_id, $subpage_id );
+
+			$this->assertSame( 200, $this->request_on( $loop[ 1 - $trashed ], 'restore' )->get_status() );
+			$this->assert_live( $page_id, $inner_id, $subpage_id );
+			$this->assertFalse( DocumentPlacement::is_in_tree( $page_id ) );
+			$this->assertSame( $page_id, get_post( $subpage_id )->post_parent );
+		}
+	}
+
 	public function test_a_loop_of_three_is_trashed_and_restored_from_any_side(): void {
 		for ( $trashed = 0; $trashed < 3; $trashed++ ) {
 			for ( $restored = 0; $restored < 3; $restored++ ) {
@@ -333,6 +357,12 @@ final class Test_Trash_Loop extends BaseTestCase {
 				'post_parent' => $parent_id,
 			)
 		);
+	}
+
+	private function leave_tree( int $id ): WP_REST_Response {
+		$request = new WP_REST_Request( 'PUT', "/wp/v2/crtxt_documents/{$id}" );
+		$request->set_param( DocumentPlacement::REST_FIELD, false );
+		return rest_do_request( $request );
 	}
 
 	private function assert_unmarked( int ...$ids ): void {

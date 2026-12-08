@@ -30,6 +30,7 @@ import {
 	freezeDocument,
 	moveDocument,
 	moveDocuments,
+	OUTSIDE_TREE,
 	renameDocument,
 	restoreDocument,
 	setHomeDocument,
@@ -255,7 +256,10 @@ describe( 'renameDocument and moveDocument', () => {
 		} );
 		expect( ctx.createSuccessNotice ).toHaveBeenCalledWith(
 			'Document moved.',
-			{ id: 'cortext-document-move-success', type: 'snackbar' }
+			expect.objectContaining( {
+				id: 'cortext-document-move-success',
+				type: 'snackbar',
+			} )
 		);
 	} );
 } );
@@ -291,7 +295,10 @@ describe( 'moveDocuments', () => {
 		expect( ctx.createSuccessNotice ).toHaveBeenCalledTimes( 1 );
 		expect( ctx.createSuccessNotice ).toHaveBeenCalledWith(
 			'2 documents moved. They stay in their collections too.',
-			{ id: 'cortext-document-move-success', type: 'snackbar' }
+			expect.objectContaining( {
+				id: 'cortext-document-move-success',
+				type: 'snackbar',
+			} )
 		);
 	} );
 
@@ -318,7 +325,10 @@ describe( 'moveDocuments', () => {
 		expectLifecycleInvalidations( ctx );
 		expect( ctx.createSuccessNotice ).toHaveBeenCalledWith(
 			'Document moved.',
-			{ id: 'cortext-document-move-success', type: 'snackbar' }
+			expect.objectContaining( {
+				id: 'cortext-document-move-success',
+				type: 'snackbar',
+			} )
 		);
 	} );
 
@@ -333,6 +343,97 @@ describe( 'moveDocuments', () => {
 		expect( ctx.createSuccessNotice ).not.toHaveBeenCalled();
 	} );
 
+	it( 'takes only the pages out of the tree and says they live in their collections', async () => {
+		const ctx = makeCtx();
+		runAbility.mockResolvedValueOnce( {} );
+		apiFetch.mockResolvedValueOnce( { id: 8, cortext_in_tree: false } );
+
+		await moveDocuments(
+			[
+				{ id: 8, parent: 3, cortext_in_tree: true },
+				{ id: 9, parent: 0, cortext_in_tree: false },
+			],
+			OUTSIDE_TREE,
+			ctx
+		);
+
+		expect( runAbility.mock.calls ).toEqual( [
+			[ 'cortext/document-tree-remove', { id: 8 } ],
+		] );
+		expect( ctx.createSuccessNotice ).toHaveBeenCalledWith(
+			'Document now lives only in its collections.',
+			expect.objectContaining( { id: 'cortext-document-move-success' } )
+		);
+	} );
+
+	it( 'puts each document back where it was on Undo', async () => {
+		const ctx = makeCtx();
+		runAbility.mockResolvedValue( {} );
+		apiFetch.mockResolvedValue( {} );
+
+		await moveDocuments(
+			[
+				{ id: 8, parent: 3, cortext_in_tree: true },
+				{ id: 9, parent: 0, cortext_in_tree: false },
+			],
+			5,
+			ctx
+		);
+		runAbility.mockClear();
+		const [ , notice ] = ctx.createSuccessNotice.mock.calls[ 0 ];
+		await notice.actions[ 0 ].onClick();
+		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+
+		expect( runAbility.mock.calls ).toEqual( [
+			[ 'cortext/document-move', { id: 8, parent: 3 } ],
+			[ 'cortext/document-tree-remove', { id: 9 } ],
+		] );
+		expect( ctx.createErrorNotice ).not.toHaveBeenCalled();
+		runAbility.mockReset();
+		apiFetch.mockReset();
+	} );
+
+	it( 'says when Undo fails, and opens the sidebar only for documents that went into the tree', async () => {
+		const ctx = makeCtx();
+		const treeChanges = [];
+		const rowChanges = jest.fn();
+		const onTreeChange = ( event ) => treeChanges.push( event.detail );
+		window.addEventListener( 'cortext:sidebar-tree-changed', onTreeChange );
+		window.addEventListener(
+			'cortext:collection-rows-changed',
+			rowChanges
+		);
+		runAbility
+			.mockResolvedValueOnce( {} )
+			.mockRejectedValueOnce( new Error( 'Not now.' ) );
+		apiFetch.mockResolvedValue( {} );
+
+		await moveDocuments(
+			[ { id: 8, parent: 3, cortext_in_tree: true } ],
+			OUTSIDE_TREE,
+			ctx
+		);
+		const [ , notice ] = ctx.createSuccessNotice.mock.calls[ 0 ];
+		notice.actions[ 0 ].onClick();
+		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+
+		expect( treeChanges ).toEqual( [ {} ] );
+		expect( rowChanges ).toHaveBeenCalledTimes( 1 );
+		expect( ctx.createErrorNotice ).toHaveBeenCalledWith(
+			'Not now.',
+			expect.objectContaining( { id: 'cortext-document-move-success' } )
+		);
+		window.removeEventListener(
+			'cortext:sidebar-tree-changed',
+			onTreeChange
+		);
+		window.removeEventListener(
+			'cortext:collection-rows-changed',
+			rowChanges
+		);
+		apiFetch.mockReset();
+	} );
+
 	it( 'says a single row stays in its collections', async () => {
 		const ctx = makeCtx();
 		mockAbility( {}, { id: 9, parent: 0 } );
@@ -345,7 +446,10 @@ describe( 'moveDocuments', () => {
 
 		expect( ctx.createSuccessNotice ).toHaveBeenCalledWith(
 			'Document moved. It stays in its collections too.',
-			{ id: 'cortext-document-move-success', type: 'snackbar' }
+			expect.objectContaining( {
+				id: 'cortext-document-move-success',
+				type: 'snackbar',
+			} )
 		);
 	} );
 } );

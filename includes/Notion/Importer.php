@@ -122,7 +122,7 @@ final class Importer {
 	 * Import that brought the document in: the collection for a row, and
 	 * the page the import started from for a page or collection in its
 	 * tree (the innermost one, when a page in the tree was imported on its
-	 * own too). Only that import, or the import of a page around it, takes
+	 * own too), or itself for a page that left the tree with no owner. Only that import, or the import of a page around it, takes
 	 * the document out when its source no longer has it.
 	 */
 	public const META_SYNC_OWNER = '_cortext_sync_owner';
@@ -372,7 +372,7 @@ final class Importer {
 	 * root. Ids never imported are left out.
 	 *
 	 * @param string[] $notion_ids Notion page or data source ids.
-	 * @param bool     $pages      Whether the ids are pages in the page tree,
+	 * @param bool     $pages      Whether the ids are pages of their own,
 	 *                             rather than data sources.
 	 * @return array<string,int> Document ID by Notion id.
 	 */
@@ -380,22 +380,18 @@ final class Importer {
 		if ( array() === $notion_ids ) {
 			return array();
 		}
-		$key        = $pages ? self::META_ROW_PAGE_ID : self::META_COLLECTION_DS_ID;
-		$meta_query = array(
-			array(
-				'key'     => $key,
-				'value'   => array_values( $notion_ids ),
-				'compare' => 'IN',
-			),
-		);
-		if ( $pages ) {
-			$meta_query[] = DocumentPlacement::in_tree_meta_clause();
-		}
+		$key   = $pages ? self::META_ROW_PAGE_ID : self::META_COLLECTION_DS_ID;
 		$posts = get_posts(
 			array(
 				'post_type'      => Document::POST_TYPE,
 				'post_status'    => array_values( array_diff( array_keys( get_post_stati() ), array( Documents::STATUS_TRASH ) ) ),
-				'meta_query'     => $meta_query, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+					array(
+						'key'     => $key,
+						'value'   => array_values( $notion_ids ),
+						'compare' => 'IN',
+					),
+				),
 				'orderby'        => 'ID',
 				'order'          => 'DESC',
 				'posts_per_page' => -1,
@@ -406,7 +402,7 @@ final class Importer {
 		$found = array();
 		foreach ( $posts as $post ) {
 			$notion_id = (string) get_post_meta( $post->ID, $key, true );
-			if ( ! isset( $found[ $notion_id ] ) ) {
+			if ( ! isset( $found[ $notion_id ] ) && ( ! $pages || self::is_page_copy( (int) $post->ID ) ) ) {
 				$found[ $notion_id ] = (int) $post->ID;
 			}
 		}
@@ -1689,39 +1685,66 @@ final class Importer {
 	}
 
 	/**
-	 * The page tree document an earlier import made of a Notion page, or 0.
+	 * The document an earlier import made of a Notion page, or 0.
 	 * See `pick_copy` for which one when there are several.
 	 *
 	 * @param string $notion_id Notion page id.
 	 * @param int    $root_id   Page the import started from, or the row it sits in, or 0.
 	 */
 	public function find_page( string $notion_id, int $root_id = 0 ): int {
-		return $this->pick_copy(
-			get_posts(
-				array(
-					'post_type'      => Document::POST_TYPE,
-					'post_status'    => array_keys( get_post_stati() ),
-					'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-						array(
-							'key'   => self::META_ROW_PAGE_ID,
-							'value' => $notion_id,
-						),
-						DocumentPlacement::in_tree_meta_clause(),
+		$ids = get_posts(
+			array(
+				'post_type'      => Document::POST_TYPE,
+				'post_status'    => array_keys( get_post_stati() ),
+				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+					array(
+						'key'   => self::META_ROW_PAGE_ID,
+						'value' => $notion_id,
 					),
-					'fields'         => 'ids',
-					'orderby'        => 'ID',
-					'order'          => 'DESC',
-					'posts_per_page' => -1,
-					'no_found_rows'  => true,
-				)
-			),
-			$root_id
+				),
+				'fields'         => 'ids',
+				'orderby'        => 'ID',
+				'order'          => 'DESC',
+				'posts_per_page' => -1,
+				'no_found_rows'  => true,
+			)
 		);
+		return $this->pick_copy( array_filter( $ids, array( self::class, 'is_page_copy' ) ), $root_id );
+	}
+
+	/**
+	 * Whether a document stands for a Notion page on its own rather than for
+	 * a database's row: it's in the page tree, or a page import brought it in
+	 * and it left the tree since.
+	 *
+	 * @param int $document_id Document ID.
+	 */
+	private static function is_page_copy( int $document_id ): bool {
+		if ( DocumentPlacement::is_in_tree( $document_id ) ) {
+			return true;
+		}
+		// Rows imported before their collection was recorded have no owner.
+		$owner = (int) get_post_meta( $document_id, self::META_SYNC_OWNER, true );
+		return $owner > 0 && ! TraitTaxonomy::is_trait_id( $owner ) && Document::POST_TYPE === get_post_type( $owner );
+	}
+
+	/**
+	 * Makes an imported page with no recorded owner its own, as it leaves the
+	 * page tree. The page an import started from has none, nor do pages
+	 * imported before owners were recorded, and outside the tree they would
+	 * pass for rows a collection's import can move to Trash.
+	 *
+	 * @param int $document_id Document about to leave the tree.
+	 */
+	public static function claim_page( int $document_id ): void {
+		if ( '' !== (string) get_post_meta( $document_id, self::META_ROW_PAGE_ID, true ) ) {
+			add_post_meta( $document_id, self::META_SYNC_OWNER, (string) $document_id, true );
+		}
 	}
 
 	/**
 	 * Gives an imported page the title its Notion page has now and moves it
-	 * under `$parent_id`, where Notion has it.
+	 * under `$parent_id`, where Notion has it, unless it left the page tree.
 	 *
 	 * @param int    $document_id Page document ID.
 	 * @param string $title       Title in Notion.
@@ -1741,7 +1764,7 @@ final class Importer {
 			// Saving unslashes the title.
 			'title' => wp_slash( $title ),
 		);
-		if ( (int) get_post_field( 'post_parent', $document_id ) !== $parent_id ) {
+		if ( DocumentPlacement::is_in_tree( $document_id ) && (int) get_post_field( 'post_parent', $document_id ) !== $parent_id ) {
 			$payload['parent'] = $parent_id;
 		}
 		return ! ( ( new Documents() )->save( $payload ) instanceof WP_Error );
@@ -1749,14 +1772,14 @@ final class Importer {
 
 	/**
 	 * Moves an imported page or collection under `$parent_id` when it's
-	 * somewhere else.
+	 * somewhere else in the page tree. One that left the tree stays out.
 	 *
 	 * @param int $document_id Document ID.
 	 * @param int $parent_id   Parent document.
 	 * @return bool Whether it moved.
 	 */
 	public function move_under( int $document_id, int $parent_id ): bool {
-		if ( (int) get_post_field( 'post_parent', $document_id ) === $parent_id ) {
+		if ( ! DocumentPlacement::is_in_tree( $document_id ) || (int) get_post_field( 'post_parent', $document_id ) === $parent_id ) {
 			return false;
 		}
 		return ! ( ( new Documents() )->save(

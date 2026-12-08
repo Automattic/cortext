@@ -1371,6 +1371,7 @@ export default function CollectionDataViews( {
 		async ( parentId ) => {
 			try {
 				await moveDocuments( rowsToMove, parentId, {
+					createErrorNotice,
 					createSuccessNotice,
 					invalidateResolution,
 					receiveEntityRecords,
@@ -1384,14 +1385,13 @@ export default function CollectionDataViews( {
 						rowsToMove.map( ( row ) => row.id )
 					)
 				);
-				refresh();
 			}
 		},
 		[
+			createErrorNotice,
 			createSuccessNotice,
 			invalidateResolution,
 			receiveEntityRecords,
-			refresh,
 			rowsToMove,
 		]
 	);
@@ -2679,6 +2679,7 @@ export default function CollectionDataViews( {
 							{ rowsToMove && (
 								<MoveToModal
 									records={ rowsToMove }
+									inCollection
 									onMove={ moveRows }
 									onClose={ () => setRowsToMove( null ) }
 								/>

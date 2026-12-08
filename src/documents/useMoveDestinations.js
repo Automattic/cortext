@@ -3,7 +3,7 @@ import { useMemo, useRef } from '@wordpress/element';
 
 import { DOCUMENT_POST_TYPE } from '../collections';
 import useDebouncedValue from '../hooks/useDebouncedValue';
-import { isInTree } from './capabilities';
+import { definesTrait, hasTrait, isInTree } from './capabilities';
 
 const ACTIVE_STATUSES = [ 'draft', 'private', 'publish' ];
 
@@ -12,13 +12,23 @@ const ACTIVE_STATUSES = [ 'draft', 'private', 'publish' ];
  * the documents themselves, collections, and the page they are all already
  * in. `showTopLevel` is true when one of them isn't at the top level of the
  * tree yet, which includes documents that live only in collections.
+ * `showOutsideTree` is true when one of them is a page with traits, which
+ * can leave the tree and live only in its collections.
  *
- * @param {Object[]} records Documents to move.
- * @param {string}   search  Typed search.
- * @return {{destinations: Object[], showTopLevel: boolean, hasResolved: boolean}}
+ * @param {Object[]} records              Documents to move.
+ * @param {string}   search               Typed search.
+ * @param {Object}   options
+ * @param {boolean}  options.inCollection The documents come from a
+ *                                        collection's table, so they all
+ *                                        carry a trait.
+ * @return {{destinations: Object[], showTopLevel: boolean, showOutsideTree: boolean, hasResolved: boolean}}
  *         Destinations, and whether the first search came back.
  */
-export default function useMoveDestinations( records, search ) {
+export default function useMoveDestinations(
+	records,
+	search,
+	{ inCollection = false } = {}
+) {
 	const debouncedSearch = useDebouncedValue( search, 150 );
 	const ids = records.map( ( record ) => record.id ).join( ',' );
 	const query = useMemo(
@@ -65,5 +75,19 @@ export default function useMoveDestinations( records, search ) {
 		! search &&
 		records.some( ( record ) => ! isInTree( record ) || record.parent > 0 );
 
-	return { destinations, showTopLevel, hasResolved: Boolean( pages ) };
+	const showOutsideTree =
+		! search &&
+		records.some(
+			( record ) =>
+				isInTree( record ) &&
+				! definesTrait( record ) &&
+				( inCollection || hasTrait( record ) )
+		);
+
+	return {
+		destinations,
+		showTopLevel,
+		showOutsideTree,
+		hasResolved: Boolean( pages ),
+	};
 }

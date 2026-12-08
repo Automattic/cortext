@@ -42,6 +42,14 @@ Desktop runtime and packaging decisions live in [desktop decisions](desktop-deci
 
 **Revisit when.** The `rows_sort_relation_title` latency in the benchmark summary pulls well away from the other row-page scenarios. The field-value index already stores target IDs, so an index branch could join titles from there without changing the order.
 
+## 2026-12-08: A page with traits can leave the page tree
+
+**Decision.** "Move to…" offers "Only in its collections" for a page with traits. The request sends `cortext_in_tree: false` (the `cortext/document-tree-remove` ability does it for you), and the page loses its parent and its place in the tree but keeps its traits. It needs at least one live trait, from a collection that isn't inside the page itself, and a collection never leaves the tree. The documents inside the page stay inside it, as with any row that holds pages, so the sidebar stops listing them too. Undo on the snackbar puts each moved document back where it was, last in its branch.
+
+**Why.** It finishes moving documents both ways between the tree and their collections ([#445](https://github.com/Automattic/cortext/issues/445)). Keeping the documents inside makes both ways symmetrical: a row with pages can go into the tree and come back, and Undo works for either.
+
+**Trade-off.** "Move to…" has one more option instead of a separate action, so every place that can move a document can also take it out of the tree. Undo doesn't keep the exact position among siblings. Importing a page from Notion again updates it where it is, outside the tree, but no longer takes out pages Notion deleted from inside it.
+
 ## 2026-12-08: A row can move into the page tree
 
 **Decision.** "Move to…" gives a row a place in the page tree, under a page or at the top level, and it keeps its traits. The request sends `cortext_in_tree: true` along with the parent, and the `cortext/document-move` ability adds it on its own for a row. Without it, a row still can't take a parent. Pages inside the row stay inside it, so they show up in the sidebar with it. The other way, taking a page with traits out of the tree, isn't supported yet: a document in the tree that sends `false` gets a 400.

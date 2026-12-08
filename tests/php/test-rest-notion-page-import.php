@@ -192,6 +192,7 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		( new NotionController() )->register();
 		( new FieldsController() )->register();
+		( new DocumentPlacement() )->register();
 		do_action( 'rest_api_init' );
 
 		$admin_id = $this->create_admin();
@@ -1294,6 +1295,48 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		$this->assertEmpty( preg_grep( '#/blocks/' . self::id( self::ROW_1 ) . '/children#', $this->requests ), 'Once it holds nothing, it is fetched only when it changes.' );
 	}
 
+	public function test_a_page_that_left_the_tree_is_updated_where_it_is_with_what_is_inside_it(): void {
+		$this->run_import();
+		$engineering = $this->document( self::ENGINEERING );
+		$code_review = $this->document( self::CODE_REVIEW );
+		$this->take_out_of_tree( $engineering );
+
+		$this->plain[ self::ENGINEERING ] = '2026-12-02T09:00:00.000Z';
+		$job                              = $this->run_import();
+
+		$this->assertSame( 0, $job['created'] );
+		$this->assertSame( array( $engineering ), $this->documents( self::ENGINEERING ), 'No copy comes in.' );
+		$this->assertFalse( DocumentPlacement::is_in_tree( $engineering ) );
+		$this->assertSame( 0, (int) get_post_field( 'post_parent', $engineering ) );
+		$this->assertSame( $engineering, (int) get_post_field( 'post_parent', $code_review ) );
+	}
+
+	public function test_the_page_an_import_started_from_isnt_taken_for_a_row_once_it_leaves_the_tree(): void {
+		$first = $this->run_import();
+		$this->take_out_of_tree( $first['document_id'] );
+
+		$job = $this->run_database_import();
+
+		$this->assertSame( 0, $job['trashed'] );
+		$this->assertSame( 0, $job['left'] );
+		$this->assertSame( 'private', get_post_status( $first['document_id'] ) );
+		$this->assertSame( $first['document_id'], $this->run_import()['document_id'] );
+	}
+
+	public function test_a_page_imported_before_owners_were_recorded_isnt_trashed_once_it_leaves_the_tree(): void {
+		$this->run_import();
+		$code_review = $this->document( self::CODE_REVIEW );
+		delete_post_meta( $code_review, Importer::META_SYNC_OWNER );
+		$this->take_out_of_tree( $code_review );
+
+		$job = $this->run_database_import();
+
+		$this->assertSame( 0, $job['trashed'] );
+		$this->assertSame( 0, $job['left'] );
+		$this->assertSame( 'private', get_post_status( $code_review ) );
+		$this->assertSame( array( $this->collection() ), ( new Documents() )->membership_ids( $code_review ) );
+	}
+
 	public function test_a_page_counts_as_updated_once(): void {
 		$this->run_import();
 
@@ -2095,6 +2138,25 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		}
 		$this->assertFalse( $job['has_more'] );
 		return $job;
+	}
+
+	/**
+	 * Gives a page the collection's trait and leaves it only there, with the
+	 * collection out of the page first.
+	 *
+	 * @param int $document_id Page document ID.
+	 */
+	private function take_out_of_tree( int $document_id ): void {
+		wp_update_post(
+			array(
+				'ID'          => $this->collection(),
+				'post_parent' => 0,
+			)
+		);
+		( new Documents() )->change_memberships( $document_id, array( $this->collection() ) );
+		$request = new \WP_REST_Request( 'POST', '/wp/v2/crtxt_documents/' . $document_id );
+		$request->set_param( DocumentPlacement::REST_FIELD, false );
+		$this->assertSame( 200, rest_do_request( $request )->get_status() );
 	}
 
 	private function run_database_import(): array {

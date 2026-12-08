@@ -184,6 +184,17 @@ final class WriteAbilities {
 		);
 
 		$this->add(
+			'cortext/document-tree-remove',
+			__( 'Take document out of the page tree', 'cortext' ),
+			__( 'Takes a page with traits out of the page tree, so it lives only in its collections. It keeps its properties and the documents inside it. A page without a trait can\'t leave the tree.', 'cortext' ),
+			$by_id(),
+			$document,
+			'take_out_of_tree',
+			'can_edit',
+			self::CHANGES
+		);
+
+		$this->add(
 			'cortext/document-archive',
 			__( 'Archive document', 'cortext' ),
 			__( 'Archives a document and the documents inside it. Archived documents keep their content but can\'t be edited until they are unarchived.', 'cortext' ),
@@ -415,6 +426,16 @@ final class WriteAbilities {
 		}
 
 		return $this->save( $this->document_route( $input ), $params );
+	}
+
+	/**
+	 * Sends only the placement, so a locked document can leave the tree too.
+	 *
+	 * @param array<string,mixed> $input Ability input.
+	 * @return array<string,mixed>|WP_Error
+	 */
+	public function take_out_of_tree( array $input ) {
+		return $this->save( $this->document_route( $input ), array( DocumentPlacement::REST_FIELD => false ) );
 	}
 
 	/**
