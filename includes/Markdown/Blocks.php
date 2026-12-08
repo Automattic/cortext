@@ -38,7 +38,7 @@ final class Blocks {
 	/**
 	 * Whether two bodies hold the same blocks. A mention's address doesn't
 	 * count: it's worked out from the document it mentions when shown. Nor
-	 * does an apostrophe written as an entity.
+	 * does an apostrophe written as an entity, or a space before `/>`.
 	 *
 	 * @param string $a Serialized blocks.
 	 * @param string $b Serialized blocks.
@@ -55,6 +55,8 @@ final class Blocks {
 	 */
 	private static function comparable( string $content ): string {
 		$content = (string) preg_replace( Links::MENTION_HREF, '$1', self::normalize( $content ) );
+		// HTML filtering writes `<hr />` where the editor writes `<hr/>`.
+		$content = (string) preg_replace( '#\s+/>#', '/>', $content );
 		return str_replace( array( '&#039;', '&#39;', '&apos;' ), "'", $content );
 	}
 

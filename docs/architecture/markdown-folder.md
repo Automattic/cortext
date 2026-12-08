@@ -34,10 +34,21 @@ Read?: true
 Body as Markdown. [A mention](../Authors/Frank%20Herbert.md) links to the other file.
 ```
 
--   **Front matter:** the document's UUID (`id`), title, creation date, icon, cover, `archived` and `frozen` when set, its collections by title, and each property by name. A name that clashes gets the collection's title in parentheses. Calculated properties and unticked checkboxes aren't written.
+-   **Front matter:** the document's UUID (`id`), title, creation date, author, icon, cover, `published`, `draft`, `archived` and `frozen` when set, its collections by title, and each property by name. A name that clashes gets the collection's title in parentheses. Calculated properties and unticked checkboxes aren't written.
 -   **A collection also writes:** its singular name, the collections it's a kind of, its detail layout, and `properties`, one JSON record per line with names instead of IDs and the field's UUID, so a property renamed in the file keeps its values.
 -   **Body:** each block is written as Markdown only when reading it back gives the same block. Anything else, like a collection view or columns, is kept whole in a `block` fence. IDs inside fences become UUIDs.
 -   **Values:** relations are written as titles and found again within the related collection. Images are written as URLs.
+
+## Access
+
+Files don't carry Cortext's access: anything that can read the folder, like a sync service, Spotlight or a Git remote, reads every file in it. So the folder belongs to the person who chose it.
+
+-   It holds only the documents its owner can read. A document they lose access to loses its file.
+-   Changes from files are applied as the owner, through the same REST routes as the app, so they can only do what the owner can do there.
+-   What comes from files is filtered like an author's post, without `unfiltered_html`, even for an administrator: a file can come from anywhere, and a script in it would otherwise run in Cortext.
+-   Choosing a different folder, or the same folder for someone else, starts over. Files already in it are matched to documents by `id`. One that differs from the document is a conflict, and the rest become new documents.
+-   `rebuild` only throws away the documents the owner can read. Other people's documents stay.
+-   The front matter keeps whether a document is published or a draft, and its author by login. A new author only applies when the owner may edit other people's documents.
 
 ## Sync
 

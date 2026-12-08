@@ -237,6 +237,10 @@ async function chooseMarkdownFolder() {
 	}
 	const { canceled, filePaths } = await dialog.showOpenDialog( mainWindow, {
 		title: 'Keep Documents in a Folder',
+		// Files don't carry Cortext's access: anything that reads the
+		// folder, like a sync service or a Git remote, reads every one.
+		message:
+			'Every document you can open goes in this folder as a Markdown file, private ones too. Anything that can read the folder can read them.',
 		buttonLabel: 'Choose',
 		properties: [ 'openDirectory', 'createDirectory' ],
 	} );

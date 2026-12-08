@@ -20,8 +20,9 @@ use WP_CLI_Command;
 final class Folder extends WP_CLI_Command {
 
 	/**
-	 * Chooses the folder, turns the experiment on and writes every
-	 * document's file.
+	 * Chooses the folder for the current user (`--user`, or the first
+	 * administrator), turns the experiment on and writes the file of every
+	 * document they can read.
 	 *
 	 * ## OPTIONS
 	 *
@@ -36,10 +37,11 @@ final class Folder extends WP_CLI_Command {
 		if ( ! wp_mkdir_p( $path ) ) {
 			WP_CLI::error( sprintf( 'Couldn\'t make the folder %s.', $path ) );
 		}
-		update_option( MarkdownFolder::OPTION, $path, false );
+		$fresh = MarkdownFolder::root() !== $path || MarkdownFolder::owner() !== get_current_user_id();
+		MarkdownFolder::choose( $path, get_current_user_id() );
 		( new Experiments() )->update( array( MarkdownFolder::EXPERIMENT => true ) );
 
-		$log = ( new FolderSync() )->export();
+		$log = ( new FolderSync() )->start( $fresh );
 		$this->report( $log );
 		WP_CLI::success( sprintf( 'Documents are kept in %s.', $path ) );
 	}
@@ -151,7 +153,11 @@ final class Folder extends WP_CLI_Command {
 	}
 
 	private function require_available(): void {
-		// Changes go through REST routes, which check what the user may do.
+		// Changes go through REST routes, which check what the user may do:
+		// the folder's owner, or else the first administrator.
+		if ( 0 === get_current_user_id() && MarkdownFolder::owner() > 0 && get_userdata( MarkdownFolder::owner() ) ) {
+			wp_set_current_user( MarkdownFolder::owner() );
+		}
 		if ( 0 === get_current_user_id() ) {
 			$admins = get_users(
 				array(

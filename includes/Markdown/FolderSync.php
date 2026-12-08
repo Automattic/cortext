@@ -95,7 +95,12 @@ final class FolderSync {
 			return 'skipped';
 		}
 
-		$old = $this->paths->stored( $document_id );
+		$old   = $this->paths->stored( $document_id );
+		$owner = Folder::owner();
+		if ( $owner > 0 && ! user_can( $owner, 'read_post', $document_id ) ) {
+			// Not the folder owner's to read, or no longer: no file for it.
+			return $this->write_hidden( $document_id, $old );
+		}
 		if ( 'trash' === $post->post_status ) {
 			return $this->write_trashed( $document_id, $old );
 		}
@@ -111,7 +116,10 @@ final class FolderSync {
 
 		$markdown = $this->markdown( $post, $path );
 		$current  = Folder::read( $path );
-		if ( null !== $current && ! $force && $current !== $markdown && $this->edited_outside( $document_id, $path, $current ) ) {
+		// A file Cortext never agreed with, like one already in a folder just
+		// chosen, isn't overwritten either: there's no telling which is newer.
+		$known = '' !== (string) get_post_meta( $document_id, self::FILE_HASH, true );
+		if ( null !== $current && ! $force && $current !== $markdown && ( ! $known || $this->edited_outside( $document_id, $path, $current ) ) ) {
 			return $this->conflict( $document_id, $path, $current );
 		}
 
@@ -133,6 +141,17 @@ final class FolderSync {
 	 * @return array<string,string> What happened to each path.
 	 */
 	public function ingest( array $paths, bool $force = false ): array {
+		return $this->as_owner( fn(): array => $this->read_files( $paths, $force ) );
+	}
+
+	/**
+	 * Does what `ingest()` says, as whoever is running it.
+	 *
+	 * @param string[] $paths Paths in the folder.
+	 * @param bool     $force Apply files even over changes made in Cortext.
+	 * @return array<string,string> What happened to each path.
+	 */
+	private function read_files( array $paths, bool $force ): array {
 		$files = array();
 		foreach ( array_unique( $paths ) as $path ) {
 			$path = ltrim( str_replace( '\\', '/', (string) $path ), '/' );
@@ -217,6 +236,15 @@ final class FolderSync {
 	 * @return array<string,string> What happened, by path or document.
 	 */
 	public function sync(): array {
+		return $this->as_owner( fn(): array => $this->catch_up() );
+	}
+
+	/**
+	 * Does what `sync()` says, as whoever is running it.
+	 *
+	 * @return array<string,string> What happened, by path or document.
+	 */
+	private function catch_up(): array {
 		$files = Folder::files();
 		$this->ingest( $files );
 
@@ -236,6 +264,52 @@ final class FolderSync {
 	}
 
 	/**
+	 * Starts keeping documents in the chosen folder. A different folder, or
+	 * one that changed hands, starts from scratch: what was remembered about
+	 * the last one says nothing about this one. Files already in it are
+	 * matched to their documents by `id`, then every document's file is
+	 * written; one that differs from what's there becomes a conflict instead.
+	 * Files left over become new documents.
+	 *
+	 * @param bool $fresh Whether the folder or its owner changed.
+	 * @return array<string,string> What happened, by path.
+	 */
+	public function start( bool $fresh ): array {
+		if ( $fresh ) {
+			foreach ( array( FolderPaths::META, self::FILE_HASH, self::DB_HASH, self::CONFLICT ) as $key ) {
+				delete_post_meta_by_key( $key );
+			}
+		}
+		$this->adopt();
+		$this->export();
+		// Files no document claimed, like a folder of notes from elsewhere,
+		// become documents.
+		$this->ingest( array_values( array_filter( Folder::files(), fn( string $path ): bool => 0 === $this->paths->document( $path ) ) ) );
+		return $this->log;
+	}
+
+	/**
+	 * Remembers the path of each file in the folder whose `id` is a
+	 * document the owner can read and that has no file yet. The first file
+	 * with an `id` wins; later copies are left as they are.
+	 */
+	private function adopt(): void {
+		$owner = Folder::owner();
+		foreach ( Folder::files() as $path ) {
+			list( $data ) = FrontMatter::split( (string) Folder::read( $path ) );
+			$uuid         = Identity::sanitize_uuid( $data['id'] ?? '' );
+			$id           = '' === $uuid ? 0 : References::post( $uuid );
+			if ( $id <= 0 || Document::POST_TYPE !== get_post_type( $id ) || '' !== $this->paths->stored( $id ) ) {
+				continue;
+			}
+			if ( $owner > 0 && ! user_can( $owner, 'read_post', $id ) ) {
+				continue;
+			}
+			$this->paths->store( $id, $path );
+		}
+	}
+
+	/**
 	 * Writes every document's file. Files edited outside Cortext are left
 	 * alone and their documents marked as in conflict.
 	 *
@@ -250,41 +324,46 @@ final class FolderSync {
 	}
 
 	/**
-	 * Throws away every document and property and reads them all back from
-	 * the files. The proof that the files hold everything.
+	 * Throws away the documents the folder holds, those its owner can read,
+	 * with their collections' properties, and reads them all back from the
+	 * files. The proof that the files hold everything. Other people's
+	 * documents stay.
 	 *
 	 * @return array<string,string> What happened, by path.
 	 */
 	public function rebuild(): array {
-		Folder::paused(
-			function (): void {
-				foreach ( $this->documents( array( 'any', 'trash' ) ) as $id ) {
-					wp_delete_post( $id, true );
-				}
-				// Collection and mention terms are named after document IDs,
-				// which change.
-				foreach ( array( \Cortext\Taxonomy\TraitTaxonomy::TAXONOMY, MentionTaxonomy::TAXONOMY ) as $taxonomy ) {
-					foreach ( get_terms(
-						array(
-							'taxonomy'   => $taxonomy,
-							'hide_empty' => false,
-							'fields'     => 'ids',
+		$this->as_owner(
+			fn() => Folder::paused(
+				function (): void {
+					$owner = Folder::owner();
+					$ids   = array_values(
+						array_filter(
+							$this->documents( array( 'any', 'trash' ) ),
+							static fn( int $id ): bool => $owner <= 0 || user_can( $owner, 'read_post', $id )
 						)
-					) as $term_id ) {
-						wp_delete_term( (int) $term_id, $taxonomy );
+					);
+					foreach ( $ids as $id ) {
+						// Collection and mention terms are named after document
+						// IDs, which change; properties belong to collections.
+						if ( Document::is_collection( $id ) ) {
+							foreach ( Document::collection_field_ids( $id ) as $field_id ) {
+								wp_delete_post( $field_id, true );
+							}
+							$term_id = \Cortext\Taxonomy\TraitTaxonomy::term_id_for_trait( $id );
+							if ( $term_id > 0 ) {
+								wp_delete_term( $term_id, \Cortext\Taxonomy\TraitTaxonomy::TAXONOMY );
+							}
+						}
+						$mention = MentionTaxonomy::term_id_for_target( $id );
+						if ( $mention > 0 ) {
+							wp_delete_term( $mention, MentionTaxonomy::TAXONOMY );
+						}
+					}
+					foreach ( $ids as $id ) {
+						wp_delete_post( $id, true );
 					}
 				}
-				foreach ( get_posts(
-					array(
-						'post_type'   => Field::POST_TYPE,
-						'post_status' => 'any',
-						'numberposts' => -1,
-						'fields'      => 'ids',
-					)
-				) as $field_id ) {
-					wp_delete_post( (int) $field_id, true );
-				}
-			}
+			)
 		);
 		return $this->ingest( Folder::files() );
 	}
@@ -298,6 +377,17 @@ final class FolderSync {
 	 * @return string What happened.
 	 */
 	public function resolve( int $document_id, string $keep ): string {
+		return $this->as_owner( fn(): string => $this->keep_side( $document_id, $keep ) );
+	}
+
+	/**
+	 * Does what `resolve()` says, as whoever is running it.
+	 *
+	 * @param int    $document_id Document ID.
+	 * @param string $keep        `file` or `cortext`.
+	 * @return string What happened.
+	 */
+	private function keep_side( int $document_id, string $keep ): string {
 		$path = $this->paths->stored( $document_id );
 		if ( 'cortext' === $keep || '' === $path || null === Folder::read( $path ) ) {
 			return $this->write( $document_id, true );
@@ -328,6 +418,54 @@ final class FolderSync {
 			);
 		}
 		return $out;
+	}
+
+	/**
+	 * Runs a callback as the folder's owner, and without the right to save
+	 * unfiltered HTML: files can come from anywhere, so what they hold goes
+	 * through the same filtering as an author's post. The REST routes the
+	 * changes go through then allow only what the owner may do in the app.
+	 *
+	 * @template T
+	 * @param callable():T $callback Callback.
+	 * @return T
+	 */
+	private function as_owner( callable $callback ) {
+		$previous = get_current_user_id();
+		$owner    = Folder::owner();
+		$deny     = static function ( array $allcaps ): array {
+			$allcaps['unfiltered_html'] = false;
+			return $allcaps;
+		};
+		add_filter( 'user_has_cap', $deny );
+		wp_set_current_user( $owner > 0 ? $owner : $previous );
+		// Installs the HTML filters for a user without `unfiltered_html`;
+		// setting the same user again doesn't.
+		kses_init();
+		try {
+			return $callback();
+		} finally {
+			remove_filter( 'user_has_cap', $deny );
+			wp_set_current_user( $previous );
+			kses_init();
+		}
+	}
+
+	/**
+	 * Takes away the file of a document the folder's owner can't read.
+	 *
+	 * @param int    $document_id Document ID.
+	 * @param string $path        Its file's path, if it has one.
+	 */
+	private function write_hidden( int $document_id, string $path ): string {
+		if ( '' !== $path ) {
+			Folder::delete( $path );
+		}
+		delete_post_meta( $document_id, FolderPaths::META );
+		delete_post_meta( $document_id, self::FILE_HASH );
+		delete_post_meta( $document_id, self::DB_HASH );
+		delete_post_meta( $document_id, self::CONFLICT );
+		return '' === $path ? 'skipped' : $this->note( $path, 'hidden' );
 	}
 
 	/**
@@ -843,6 +981,10 @@ final class FolderSync {
 		if ( '' !== $parsed['created'] ) {
 			$params['date_gmt'] = $parsed['created'];
 		}
+		$status = (string) get_post_status( $id );
+		if ( ! $parsed['archived'] && Documents::STATUS_ARCHIVED !== $status && $parsed['status'] !== $status ) {
+			$params['status'] = $parsed['status'];
+		}
 		if ( DocumentPlacement::is_in_tree( $id ) ) {
 			$params['parent'] = $this->owner( $path );
 		}
@@ -854,6 +996,8 @@ final class FolderSync {
 			}
 			return;
 		}
+
+		$this->apply_author( $id, $parsed['author'] );
 
 		$archived = Documents::STATUS_ARCHIVED === get_post_status( $id );
 		if ( $parsed['archived'] !== $archived ) {
@@ -890,6 +1034,26 @@ final class FolderSync {
 			Folder::write( $path, $contents );
 		}
 		$this->agree( $id, $contents, $markdown );
+	}
+
+	/**
+	 * Gives a document the author its file names, when that person exists
+	 * and the owner may hand other people's documents around.
+	 *
+	 * @param int    $id    Document ID.
+	 * @param string $login Author's login from the file.
+	 */
+	private function apply_author( int $id, string $login ): void {
+		$author = '' === $login ? false : get_user_by( 'login', $login );
+		if ( ! $author || (int) get_post_field( 'post_author', $id ) === (int) $author->ID || ! current_user_can( 'edit_others_posts' ) ) {
+			return;
+		}
+		wp_update_post(
+			array(
+				'ID'          => $id,
+				'post_author' => (int) $author->ID,
+			)
+		);
 	}
 
 	/**

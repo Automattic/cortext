@@ -8,6 +8,9 @@
  * request ends, and changes made to the files are read back by
  * `FolderSync`, which the desktop app calls when it sees them.
  *
+ * The folder belongs to whoever chose it: it holds the documents they can
+ * read, and changes made in it are applied as them (see `FolderSync`).
+ *
  * Reads and writes the files themselves: paths are relative to the folder,
  * and writes go through a temporary file so a crash never leaves half a
  * file.
@@ -33,6 +36,12 @@ final class Folder {
 
 	/** Option holding the folder's absolute path. */
 	public const OPTION = 'cortext_markdown_folder';
+
+	/**
+	 * Option holding who chose the folder. The folder is theirs: it holds
+	 * the documents they can read, and changes in it are theirs.
+	 */
+	public const OWNER_OPTION = 'cortext_markdown_folder_user';
 
 	/** Where trashed documents' files go, inside the folder. */
 	public const TRASH = '.trash';
@@ -110,6 +119,22 @@ final class Folder {
 	/** Whether a folder is chosen and the experiment is on. */
 	public static function enabled(): bool {
 		return self::available() && '' !== self::root() && ( new Experiments() )->is_enabled( self::EXPERIMENT );
+	}
+
+	/**
+	 * Chooses the folder for a person.
+	 *
+	 * @param string $path    Absolute path.
+	 * @param int    $user_id Who the folder belongs to.
+	 */
+	public static function choose( string $path, int $user_id ): void {
+		update_option( self::OPTION, untrailingslashit( $path ), false );
+		update_option( self::OWNER_OPTION, $user_id, false );
+	}
+
+	/** Who the folder belongs to, or 0. */
+	public static function owner(): int {
+		return (int) get_option( self::OWNER_OPTION, 0 );
 	}
 
 	/** The folder's absolute path, without a trailing slash, or empty. */

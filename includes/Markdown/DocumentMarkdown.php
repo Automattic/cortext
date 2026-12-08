@@ -4,7 +4,8 @@
  * text, and the body as Markdown.
  *
  * The front matter holds the document's `id` (its stable UUID), title,
- * when it was created (UTC), icon, cover, whether it's archived or locked, its collections and
+ * when it was created (UTC) and by whom, icon, cover, whether it's
+ * published, a draft, archived or locked, its collections and
  * property values (see `Properties`), and for a collection its own
  * settings and properties (see `Schema`). Images are referred to by URL,
  * never by attachment ID.
@@ -35,7 +36,7 @@ use WP_Post;
 final class DocumentMarkdown {
 
 	/** Front matter entries that aren't properties. */
-	public const RESERVED = array( 'id', 'title', 'created', 'icon', 'cover', 'archived', 'frozen', 'singular', 'kind_of', 'layout', Schema::KEY );
+	public const RESERVED = array( 'id', 'title', 'created', 'author', 'icon', 'cover', 'published', 'draft', 'archived', 'frozen', 'singular', 'kind_of', 'layout', Schema::KEY );
 
 	private BlocksToMarkdown $writer;
 
@@ -69,11 +70,21 @@ final class DocumentMarkdown {
 		if ( '0000-00-00 00:00:00' !== $post->post_date_gmt ) {
 			$data['created'] = mysql2date( 'Y-m-d\TH:i:s\Z', $post->post_date_gmt, false );
 		}
+		$author = get_userdata( (int) $post->post_author );
+		if ( $author ) {
+			$data['author'] = $author->user_login;
+		}
 		if ( '' !== $icon ) {
 			$data['icon'] = self::icon_entry( (array) json_decode( $icon, true ) );
 		}
 		if ( $cover_id > 0 ) {
 			$data['cover'] = (string) wp_get_attachment_url( $cover_id );
+		}
+		// Private is the default; published and draft documents say so.
+		if ( 'publish' === $post->post_status ) {
+			$data['published'] = true;
+		} elseif ( 'draft' === $post->post_status ) {
+			$data['draft'] = true;
 		}
 		if ( Documents::STATUS_ARCHIVED === $post->post_status ) {
 			$data['archived'] = true;
@@ -98,7 +109,7 @@ final class DocumentMarkdown {
 	 * own properties' records when it's a collection.
 	 *
 	 * @param string $markdown Markdown file.
-	 * @return array{id:string,title:?string,icon:string,cover:int,archived:bool,content:string,collections:int[],meta:array<string,mixed>,schema:array<int,mixed>,frozen:bool,created:string,singular:string,kind_of:int[],layout:?array}
+	 * @return array{id:string,title:?string,icon:string,cover:int,archived:bool,content:string,collections:int[],meta:array<string,mixed>,schema:array<int,mixed>,frozen:bool,status:string,author:string,created:string,singular:string,kind_of:int[],layout:?array}
 	 */
 	public function from_markdown( string $markdown ): array {
 		list( $data, $body ) = FrontMatter::split( $markdown );
@@ -118,6 +129,8 @@ final class DocumentMarkdown {
 			'meta'        => $props['meta'],
 			'schema'      => array_values( (array) ( $data[ Schema::KEY ] ?? array() ) ),
 			'frozen'      => true === ( $data['frozen'] ?? false ),
+			'status'      => true === ( $data['published'] ?? false ) ? 'publish' : ( true === ( $data['draft'] ?? false ) ? 'draft' : 'private' ),
+			'author'      => is_scalar( $data['author'] ?? null ) ? (string) $data['author'] : '',
 			'created'     => is_string( $data['created'] ?? null ) && false !== strtotime( $data['created'] ) ? gmdate( 'Y-m-d H:i:s', (int) strtotime( $data['created'] ) ) : '',
 			'singular'    => is_scalar( $data['singular'] ?? null ) ? (string) $data['singular'] : '',
 			'kind_of'     => array_values( array_filter( array_map( static fn( $title ): int => Names::collection( (string) $title ), (array) ( $data['kind_of'] ?? array() ) ) ) ),

@@ -162,16 +162,17 @@ final class FolderController {
 		if ( '' === $path || ! path_is_absolute( $path ) || ! wp_mkdir_p( $path ) || ! wp_is_writable( $path ) ) {
 			return new WP_Error( 'cortext_folder_unwritable', __( 'Cortext can\'t write to that folder. Pick another one.', 'cortext' ), array( 'status' => 400 ) );
 		}
-		update_option( Folder::OPTION, $path, false );
+		$fresh = Folder::root() !== $path || Folder::owner() !== get_current_user_id();
+		Folder::choose( $path, get_current_user_id() );
 		( new Experiments() )->update( array( Folder::EXPERIMENT => true ) );
 
-		$sync = new FolderSync();
-		$log  = array() === Folder::files() ? $sync->export() : $sync->sync();
+		$log = ( new FolderSync() )->start( $fresh );
 		return new WP_REST_Response( $this->state() + array( 'log' => self::counts( $log ) ), 200 );
 	}
 
 	public function stop(): WP_REST_Response {
 		delete_option( Folder::OPTION );
+		delete_option( Folder::OWNER_OPTION );
 		return new WP_REST_Response( $this->state(), 200 );
 	}
 
