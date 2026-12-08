@@ -17,9 +17,12 @@ namespace Cortext\Abilities;
 
 use Cortext\Block\DataView;
 use Cortext\Documents;
+use Cortext\Editor\DocumentCoverBlock;
+use Cortext\Editor\DocumentIconBlock;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentWriteGuard;
 use Cortext\Runtime\Features;
 use WP_Error;
@@ -391,6 +394,58 @@ final class WriteAbilities {
 			$published_document,
 			'unpublish_document',
 			'can_unpublish',
+			self::CHANGES
+		);
+
+		$this->add(
+			'cortext/set-document-icon',
+			__( 'Change document icon', 'cortext' ),
+			__( 'Changes or removes the icon shown next to a document\'s title.', 'cortext' ),
+			$by_id(
+				array(
+					'icon' => array(
+						'type'        => array( 'object', 'null' ),
+						'description' => __( 'The icon, or null to remove it. An emoji: {"type":"emoji","value":"📘"}. A WordPress icon, by its name in @wordpress/icons, with an optional color (gray, brown, orange, yellow, green, blue, purple, pink or red): {"type":"wp","name":"home","color":"blue"}. An image from the media library: {"type":"image","id":123}.', 'cortext' ),
+					),
+				),
+				array( 'id', 'icon' )
+			),
+			array(
+				'type'       => 'object',
+				'properties' => $document['properties'] + array(
+					'icon' => array(
+						'type'        => 'string',
+						'description' => __( 'The icon as the document stores it, as JSON. Left out when it has none.', 'cortext' ),
+					),
+				),
+			),
+			'set_document_icon',
+			'can_edit',
+			self::CHANGES
+		);
+
+		$this->add(
+			'cortext/set-document-cover',
+			__( 'Change document cover', 'cortext' ),
+			__( 'Changes or removes the cover image at the top of a document.', 'cortext' ),
+			$by_id(
+				array(
+					'cover' => array(
+						'type'        => array( 'integer', 'null' ),
+						'minimum'     => 0,
+						'description' => __( 'ID of an image in the media library, or 0 or null to remove the cover.', 'cortext' ),
+					),
+				),
+				array( 'id', 'cover' )
+			),
+			array(
+				'type'       => 'object',
+				'properties' => $document['properties'] + array(
+					'cover' => array( 'type' => 'integer' ),
+				),
+			),
+			'set_document_cover',
+			'can_edit',
 			self::CHANGES
 		);
 	}
@@ -778,6 +833,116 @@ final class WriteAbilities {
 	 */
 	public function unfavorite_document( array $input ) {
 		return $this->set_favorite( (int) $input['id'], false );
+	}
+
+	/**
+	 * Saves the icon meta through the documents route, which runs it through
+	 * `DocumentIdentity::sanitize`. The sanitizer turns an icon it doesn't
+	 * know into no icon, so one it refuses fails here instead of removing the
+	 * current one.
+	 *
+	 * @param array<string,mixed> $input Ability input.
+	 * @return array<string,mixed>|WP_Error
+	 */
+	public function set_document_icon( array $input ) {
+		$icon  = $input['icon'] ?? null;
+		$value = '';
+		if ( null !== $icon ) {
+			$value = DocumentIdentity::sanitize( (string) wp_json_encode( $icon, JSON_UNESCAPED_UNICODE ) );
+			if ( '' === $value ) {
+				return new WP_Error(
+					'cortext_invalid_icon',
+					__( 'Couldn\'t change the icon: it has to be an emoji, a WordPress icon or an image.', 'cortext' ),
+					array( 'status' => 400 )
+				);
+			}
+			$invalid = 'image' === $icon['type'] ? $this->invalid_image( (int) $icon['id'] ) : null;
+			if ( null !== $invalid ) {
+				return $invalid;
+			}
+		}
+
+		return $this->save_identity(
+			$input,
+			array( 'meta' => array( DocumentIdentity::META_KEY => $value ) ),
+			DocumentIconBlock::BLOCK_NAME,
+			'' !== $value
+		);
+	}
+
+	/**
+	 * Saves the featured image through the documents route.
+	 *
+	 * @param array<string,mixed> $input Ability input.
+	 * @return array<string,mixed>|WP_Error
+	 */
+	public function set_document_cover( array $input ) {
+		$cover = (int) ( $input['cover'] ?? 0 );
+		if ( $cover > 0 ) {
+			$invalid = $this->invalid_image( $cover );
+			if ( null !== $invalid ) {
+				return $invalid;
+			}
+		}
+
+		$result = $this->save_identity( $input, array( 'featured_media' => $cover ), DocumentCoverBlock::BLOCK_NAME, $cover > 0 );
+
+		return is_wp_error( $result ) ? $result : $result + array( 'cover' => $cover );
+	}
+
+	/**
+	 * Saves an icon or cover change along with the content block that shows
+	 * it, added or taken out the way the editor does, so the document reads
+	 * the same before anyone opens it in the editor. When the block changes,
+	 * the whole content is saved again through the documents route as the
+	 * calling user, so kses filters it as it would an editor save.
+	 *
+	 * @param array<string,mixed> $input      Ability input.
+	 * @param array<string,mixed> $params     Body params with the change.
+	 * @param string              $block_name Block that shows the icon or cover.
+	 * @param bool                $shown      Whether the document ends up with it.
+	 * @return array<string,mixed>|WP_Error
+	 */
+	private function save_identity( array $input, array $params, string $block_name, bool $shown ) {
+		$content = (string) get_post_field( 'post_content', (int) $input['id'] );
+		if ( ! $shown ) {
+			$next = DocumentIdentity::without_identity_block( $content, $block_name );
+		} else {
+			$is_icon = DocumentIconBlock::BLOCK_NAME === $block_name;
+			$next    = DocumentIdentity::with_identity_blocks( $content, $is_icon, ! $is_icon );
+		}
+		if ( $next !== $content ) {
+			$params['content'] = $next;
+		}
+
+		return $this->save( $this->document_route( $input ), $params );
+	}
+
+	/**
+	 * An icon or cover image has to be an image in the media library the
+	 * user can see.
+	 *
+	 * @param int $attachment_id Attachment ID.
+	 */
+	private function invalid_image( int $attachment_id ): ?WP_Error {
+		$attachment = get_post( $attachment_id );
+		if ( ! $attachment instanceof WP_Post || 'attachment' !== $attachment->post_type || ! current_user_can( 'read_post', $attachment_id ) ) {
+			return new WP_Error(
+				'cortext_image_not_found',
+				__( 'Couldn\'t find that image in the media library.', 'cortext' ),
+				array( 'status' => 404 )
+			);
+		}
+
+		if ( ! wp_attachment_is_image( $attachment ) ) {
+			return new WP_Error(
+				'cortext_not_an_image',
+				__( 'Couldn\'t use that file: it isn\'t an image.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		return null;
 	}
 
 	/**

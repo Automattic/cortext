@@ -191,6 +191,21 @@ final class DocumentIdentity {
 	}
 
 	/**
+	 * Takes the icon or cover block out of the content, for a document whose
+	 * icon or cover is removed without the editor open. The editor would show
+	 * the empty block otherwise. The rest of the content keeps every byte.
+	 *
+	 * Both blocks are self-closing, and the serializer escapes `>` inside
+	 * block attributes, so the comment ends at the first `/-->`.
+	 *
+	 * @param string $content    Unslashed post content.
+	 * @param string $block_name `DocumentIconBlock::BLOCK_NAME` or `DocumentCoverBlock::BLOCK_NAME`.
+	 */
+	public static function without_identity_block( string $content, string $block_name ): string {
+		return (string) preg_replace( '#<!--\s+wp:' . preg_quote( $block_name, '#' ) . '(?=[\s/])[^>]*/-->\n{0,2}#', '', $content );
+	}
+
+	/**
 	 * Adds the properties block right after the title, leaving the rest of the
 	 * content as stored. Content without a title gets both. Writers that skip
 	 * `wp_insert_post` or replace a document's content build it with this.

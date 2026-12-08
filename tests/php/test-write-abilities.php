@@ -12,6 +12,8 @@ namespace Cortext\Tests;
 use Cortext\Abilities\Abilities;
 use Cortext\Abilities\WriteAbilities;
 use Cortext\Documents;
+use Cortext\Editor\DocumentCoverBlock;
+use Cortext\Editor\DocumentIconBlock;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
@@ -114,6 +116,8 @@ final class Test_Write_Abilities extends BaseTestCase {
 			'cortext/unfavorite-document' => array( false, false, true ),
 			'cortext/publish-document'    => array( false, false, true ),
 			'cortext/unpublish-document'  => array( false, false, true ),
+			'cortext/set-document-icon'   => array( false, false, true ),
+			'cortext/set-document-cover'  => array( false, false, true ),
 		);
 
 		foreach ( $expected as $name => list( $readonly, $destructive, $idempotent ) ) {
@@ -755,11 +759,13 @@ final class Test_Write_Abilities extends BaseTestCase {
 		wp_set_current_user( $this->create_user( 'author' ) );
 
 		$inputs = array(
-			'cortext/update-document'  => array( 'properties' => array() ),
-			'cortext/rename-document'  => array( 'title' => 'Mine now' ),
-			'cortext/move-document'    => array( 'parent' => 0 ),
-			'cortext/archive-document' => array(),
-			'cortext/trash-document'   => array(),
+			'cortext/update-document'    => array( 'properties' => array() ),
+			'cortext/rename-document'    => array( 'title' => 'Mine now' ),
+			'cortext/move-document'      => array( 'parent' => 0 ),
+			'cortext/archive-document'   => array(),
+			'cortext/trash-document'     => array(),
+			'cortext/set-document-icon'  => array( 'icon' => null ),
+			'cortext/set-document-cover' => array( 'cover' => 0 ),
 		);
 
 		foreach ( $inputs as $name => $input ) {
@@ -1185,6 +1191,209 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$this->assertSame( 'private', get_post_status( $collection_id ) );
 	}
 
+	public function test_set_document_icon_saves_it_with_its_block_and_removes_both(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$document_id = $this->create_document( 'Launch plan' );
+		$body        = '<!-- wp:paragraph --><p>Body</p><!-- /wp:paragraph -->';
+		wp_update_post(
+			array(
+				'ID'           => $document_id,
+				'post_content' => get_post_field( 'post_content', $document_id ) . $body,
+			)
+		);
+
+		$result = $this->run_ability(
+			'cortext/set-document-icon',
+			array(
+				'id'   => $document_id,
+				'icon' => array(
+					'type'  => 'emoji',
+					'value' => '🚀',
+				),
+			)
+		);
+
+		$this->assertSame( '{"type":"emoji","value":"🚀"}', $result['icon'] );
+		$this->assertSame( '{"type":"emoji","value":"🚀"}', get_post_meta( $document_id, DocumentIdentity::META_KEY, true ) );
+		$content = (string) get_post_field( 'post_content', $document_id );
+		$this->assertTrue( has_block( DocumentIconBlock::BLOCK_NAME, $content ) );
+		$this->assertLessThan( strpos( $content, 'wp:post-title' ), strpos( $content, 'wp:' . DocumentIconBlock::BLOCK_NAME ) );
+
+		$result = $this->run_ability(
+			'cortext/set-document-icon',
+			array(
+				'id'   => $document_id,
+				'icon' => array(
+					'type'  => 'wp',
+					'name'  => 'home',
+					'color' => 'blue',
+				),
+			)
+		);
+		$this->assertSame( '{"type":"wp","name":"home","color":"blue"}', $result['icon'] );
+		$this->assertSame( 1, substr_count( (string) get_post_field( 'post_content', $document_id ), 'wp:' . DocumentIconBlock::BLOCK_NAME ) );
+
+		$result = $this->run_ability(
+			'cortext/set-document-icon',
+			array(
+				'id'   => $document_id,
+				'icon' => null,
+			)
+		);
+
+		$this->assertArrayNotHasKey( 'icon', $result );
+		$this->assertSame( '', get_post_meta( $document_id, DocumentIdentity::META_KEY, true ) );
+		$content = (string) get_post_field( 'post_content', $document_id );
+		$this->assertFalse( has_block( DocumentIconBlock::BLOCK_NAME, $content ) );
+		$this->assertTrue( has_block( 'core/post-title', $content ) );
+		$this->assertStringEndsWith( $body, $content );
+	}
+
+	public function test_set_document_icon_refuses_an_icon_it_does_not_know(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$document_id = $this->create_document( 'Launch plan' );
+		update_post_meta( $document_id, DocumentIdentity::META_KEY, '{"type":"emoji","value":"📘"}' );
+
+		$icons = array(
+			array( 'type' => 'sticker' ),
+			array(
+				'type'  => 'emoji',
+				'value' => '',
+			),
+			array(
+				'type' => 'wp',
+				'name' => '<script>',
+			),
+		);
+		foreach ( $icons as $icon ) {
+			$result = wp_get_ability( 'cortext/set-document-icon' )->execute(
+				array(
+					'id'   => $document_id,
+					'icon' => $icon,
+				)
+			);
+
+			$this->assertInstanceOf( WP_Error::class, $result );
+			$this->assertSame( 'cortext_invalid_icon', $result->get_error_code() );
+		}
+		$this->assertSame( '{"type":"emoji","value":"📘"}', get_post_meta( $document_id, DocumentIdentity::META_KEY, true ) );
+	}
+
+	public function test_set_document_cover_saves_it_with_its_block_and_removes_both(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$document_id = $this->create_document( 'Launch plan' );
+		$image_id    = $this->create_attachment( 'cover.jpg', 'image/jpeg' );
+
+		$result = $this->with_image_sizes(
+			fn() => $this->run_ability(
+				'cortext/set-document-cover',
+				array(
+					'id'    => $document_id,
+					'cover' => $image_id,
+				)
+			)
+		);
+
+		$this->assertSame( $image_id, $result['cover'] );
+		$this->assertSame( $image_id, (int) get_post_thumbnail_id( $document_id ) );
+		$content = (string) get_post_field( 'post_content', $document_id );
+		$this->assertStringStartsWith( '<!-- wp:' . DocumentCoverBlock::BLOCK_NAME, $content );
+
+		$result = $this->run_ability(
+			'cortext/set-document-cover',
+			array(
+				'id'    => $document_id,
+				'cover' => 0,
+			)
+		);
+
+		$this->assertSame( 0, $result['cover'] );
+		$this->assertSame( 0, (int) get_post_thumbnail_id( $document_id ) );
+		$this->assertFalse( has_block( DocumentCoverBlock::BLOCK_NAME, (string) get_post_field( 'post_content', $document_id ) ) );
+	}
+
+	public function test_cover_and_image_icon_refuse_files_that_are_not_images_the_user_can_see(): void {
+		$editor_id = $this->create_user( 'editor' );
+		wp_set_current_user( $editor_id );
+		$hidden_id = $this->create_attachment( 'secret.jpg', 'image/jpeg', $this->create_document( 'Theirs', $editor_id ) );
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$document_id = $this->create_document( 'Mine', get_current_user_id() );
+		$pdf_id      = $this->create_attachment( 'contract.pdf', 'application/pdf' );
+
+		$expected = array(
+			$pdf_id             => 'cortext_not_an_image',
+			$hidden_id          => 'cortext_image_not_found',
+			$document_id        => 'cortext_image_not_found',
+			$document_id + 1000 => 'cortext_image_not_found',
+		);
+		foreach ( $expected as $attachment_id => $code ) {
+			$cover = wp_get_ability( 'cortext/set-document-cover' )->execute(
+				array(
+					'id'    => $document_id,
+					'cover' => $attachment_id,
+				)
+			);
+			$icon  = wp_get_ability( 'cortext/set-document-icon' )->execute(
+				array(
+					'id'   => $document_id,
+					'icon' => array(
+						'type' => 'image',
+						'id'   => $attachment_id,
+					),
+				)
+			);
+
+			$this->assertInstanceOf( WP_Error::class, $cover, (string) $attachment_id );
+			$this->assertSame( $code, $cover->get_error_code(), (string) $attachment_id );
+			$this->assertInstanceOf( WP_Error::class, $icon, (string) $attachment_id );
+			$this->assertSame( $code, $icon->get_error_code(), (string) $attachment_id );
+		}
+		$this->assertSame( 0, (int) get_post_thumbnail_id( $document_id ) );
+		$this->assertSame( '', get_post_meta( $document_id, DocumentIdentity::META_KEY, true ) );
+	}
+
+	public function test_archived_and_locked_documents_refuse_icon_and_cover_changes(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$archived_id = $this->create_document( 'Archived' );
+		$this->run_ability( 'cortext/archive-document', array( 'id' => $archived_id ) );
+		$frozen_id = $this->create_document( 'Locked' );
+		DocumentFreeze::freeze( $frozen_id );
+		$image_id = $this->create_attachment( 'cover.jpg', 'image/jpeg' );
+
+		$expected = array(
+			$archived_id => 'cortext_document_archived',
+			$frozen_id   => 'cortext_document_frozen',
+		);
+		foreach ( $expected as $id => $code ) {
+			$content = get_post_field( 'post_content', $id );
+			$icon    = wp_get_ability( 'cortext/set-document-icon' )->execute(
+				array(
+					'id'   => $id,
+					'icon' => array(
+						'type'  => 'emoji',
+						'value' => '🚀',
+					),
+				)
+			);
+			$cover   = $this->with_image_sizes(
+				fn() => wp_get_ability( 'cortext/set-document-cover' )->execute(
+					array(
+						'id'    => $id,
+						'cover' => $image_id,
+					)
+				)
+			);
+
+			$this->assertInstanceOf( WP_Error::class, $icon );
+			$this->assertSame( $code, $icon->get_error_code() );
+			$this->assertInstanceOf( WP_Error::class, $cover );
+			$this->assertSame( $code, $cover->get_error_code() );
+			$this->assertSame( '', get_post_meta( $id, DocumentIdentity::META_KEY, true ) );
+			$this->assertSame( 0, (int) get_post_thumbnail_id( $id ) );
+			$this->assertSame( $content, get_post_field( 'post_content', $id ) );
+		}
+	}
+
 	/**
 	 * Runs an ability that has to succeed.
 	 *
@@ -1201,6 +1410,37 @@ final class Test_Write_Abilities extends BaseTestCase {
 	private function assertPermissionDenied( $result, string $message = '' ): void {
 		$this->assertInstanceOf( WP_Error::class, $result, $message );
 		$this->assertSame( 'ability_invalid_permissions', $result->get_error_code(), $message );
+	}
+
+	private function create_attachment( string $filename, string $mime, int $parent_id = 0 ): int {
+		$attachment_id = (int) wp_insert_post(
+			array(
+				'post_type'      => 'attachment',
+				'post_parent'    => $parent_id,
+				'post_status'    => 'inherit',
+				'post_mime_type' => $mime,
+				'post_title'     => pathinfo( $filename, PATHINFO_FILENAME ),
+			)
+		);
+		update_post_meta( $attachment_id, '_wp_attached_file', "2026/12/{$filename}" );
+		return $attachment_id;
+	}
+
+	/**
+	 * Runs `$callback` with every image reporting a size, since there are no
+	 * files on disk and core only sets a featured image that has one.
+	 *
+	 * @param callable $callback Code to run.
+	 * @return mixed What the callback returns.
+	 */
+	private function with_image_sizes( callable $callback ) {
+		$downsize = static fn() => array( 'https://example.test/cover.jpg', 1200, 800, false );
+		add_filter( 'image_downsize', $downsize );
+		try {
+			return $callback();
+		} finally {
+			remove_filter( 'image_downsize', $downsize );
+		}
 	}
 
 	private function create_user( string $role ): int {
