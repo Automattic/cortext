@@ -53,6 +53,13 @@ async function openDocument( admin, page, document ) {
 	await expect( page.locator( '.cortext-root' ) ).toBeVisible( {
 		timeout: 15000,
 	} );
+	// The palette offers the document's actions once its record loads, and
+	// the editor shows the title from that same record.
+	await expect(
+		page
+			.frameLocator( '[name="editor-canvas"]' )
+			.locator( '.wp-block-post-title' )
+	).toHaveText( document.title.rendered, { timeout: 15000 } );
 }
 
 async function openPalette( page ) {
@@ -64,6 +71,15 @@ async function openPalette( page ) {
 	await expect( page.getByPlaceholder( SEARCH_PLACEHOLDER ) ).toBeVisible( {
 		timeout: 5000,
 	} );
+}
+
+async function runFromPalette( page, search, option ) {
+	await openPalette( page );
+	await page.getByPlaceholder( SEARCH_PLACEHOLDER ).fill( search );
+	await expect(
+		page.getByRole( 'option', { name: option } )
+	).toHaveAttribute( 'aria-selected', 'true' );
+	await page.keyboard.press( 'Enter' );
 }
 
 test.describe( 'Command palette actions', () => {
@@ -214,14 +230,8 @@ test.describe( 'Command palette actions', () => {
 		let document;
 		let copy;
 
-		const runAction = async ( search, option ) => {
-			await openPalette( page );
-			await page.getByPlaceholder( SEARCH_PLACEHOLDER ).fill( search );
-			await expect(
-				page.getByRole( 'option', { name: option } )
-			).toHaveAttribute( 'aria-selected', 'true' );
-			await page.keyboard.press( 'Enter' );
-		};
+		const runAction = ( search, option ) =>
+			runFromPalette( page, search, option );
 
 		try {
 			document = await createPage( requestUtils, { title } );
@@ -294,6 +304,134 @@ test.describe( 'Command palette actions', () => {
 			copy = await getPage( requestUtils, copyId );
 		} finally {
 			await deletePage( requestUtils, copy );
+			await deletePage( requestUtils, document );
+		}
+	} );
+
+	test( 'copies the link to the open page', async ( {
+		admin,
+		context,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		let document;
+
+		try {
+			await context.grantPermissions( [
+				'clipboard-read',
+				'clipboard-write',
+			] );
+			document = await createPage( requestUtils, {
+				title: `Palette link ${ suffix }`,
+			} );
+			await openDocument( admin, page, document );
+
+			await runFromPalette( page, 'Copy link', /^Copy link/ );
+
+			await expect(
+				page.locator( '.components-snackbar', {
+					hasText: 'Link copied.',
+				} )
+			).toBeVisible();
+			const link = new URL(
+				await page.evaluate( () => navigator.clipboard.readText() )
+			);
+			expect( link.searchParams.get( 'page' ) ).toBe( 'cortext' );
+			expect( link.searchParams.get( 'p' ) ).toBe(
+				`/${ document.slug }-${ document.id }`
+			);
+		} finally {
+			await deletePage( requestUtils, document );
+		}
+	} );
+
+	test( 'goes places and changes the color scheme and the sidebar', async ( {
+		admin,
+		page,
+	} ) => {
+		await admin.visitAdminPage( 'admin.php', 'page=cortext' );
+		const root = page.locator( '#cortext-root' );
+		await expect( root ).toBeVisible( { timeout: 15000 } );
+
+		// Places only show up while searching.
+		await openPalette( page );
+		await expect( page.getByRole( 'option' ).first() ).toBeVisible();
+		await expect(
+			page.getByRole( 'option', { name: /^Go to Trash/ } )
+		).toHaveCount( 0 );
+		await page.keyboard.press( 'Escape' );
+		await expect(
+			page.getByPlaceholder( SEARCH_PLACEHOLDER )
+		).toBeHidden();
+
+		await runFromPalette( page, 'dark mode', /^Switch to dark mode/ );
+		await expect( root ).toHaveAttribute( 'data-theme', 'dark' );
+		await runFromPalette( page, 'light mode', /^Switch to light mode/ );
+		await expect( root ).toHaveAttribute( 'data-theme', 'light' );
+
+		await runFromPalette( page, 'Collapse sidebar', /^Collapse sidebar/ );
+		await expect( root ).toHaveAttribute(
+			'data-sidebar-collapsed',
+			'true'
+		);
+
+		// Trash lists its documents in the sidebar, so it opens the sidebar.
+		await runFromPalette( page, 'Go to Trash', /^Go to Trash/ );
+		await expect
+			.poll( () =>
+				page.evaluate( () =>
+					new URL( window.location.href ).searchParams.get( 'p' )
+				)
+			)
+			.toBe( '/trash' );
+		await expect( root ).toHaveAttribute(
+			'data-sidebar-collapsed',
+			'false'
+		);
+		await expect(
+			page.locator( '.cortext-sidebar__views[data-mode="trash"]' )
+		).toBeVisible();
+
+		await runFromPalette( page, 'Go to Settings', /^Go to Settings/ );
+		await expect(
+			page.locator( '.cortext-sidebar__views[data-mode="settings"]' )
+		).toBeVisible();
+	} );
+	test( 'goes back to the open document from Trash opened in the palette', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		let document;
+
+		try {
+			document = await createPage( requestUtils, {
+				title: `Palette back ${ suffix }`,
+			} );
+			await openDocument( admin, page, document );
+
+			await runFromPalette( page, 'Go to Trash', /^Go to Trash/ );
+			await expect(
+				page.locator( '.cortext-sidebar__views[data-mode="trash"]' )
+			).toBeVisible();
+
+			await page
+				.locator( '.cortext-sidebar__lifecycle' )
+				.getByRole( 'button', { name: 'Back' } )
+				.click();
+			await expect
+				.poll( () =>
+					page.evaluate(
+						() =>
+							new URL( window.location.href ).searchParams.get(
+								'p'
+							) || ''
+					)
+				)
+				.toContain( `-${ document.id }` );
+		} finally {
 			await deletePage( requestUtils, document );
 		}
 	} );
