@@ -14,11 +14,19 @@ namespace Cortext\Formula;
 // phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
 
 use Cortext\Fields\DateValue;
+use Cortext\FieldValues\DateTimeValue;
 use Cortext\PostType\DocumentLastEditor;
 use Cortext\Relations;
 use WP_Post;
 
 final class Evaluator {
+
+	/**
+	 * Values the `lets()` being evaluated bound, by name.
+	 *
+	 * @var array<string,array{value:mixed,type:string}>
+	 */
+	private array $scope = array();
 
 	/**
 	 * @param array<string,mixed> $ast Compiled formula AST.
@@ -40,6 +48,10 @@ final class Evaluator {
 				'type'  => (string) ( $node['type'] ?? 'text' ),
 			),
 			'prop' => $this->evaluate_prop( $node, $row ),
+			'var' => $this->scope[ (string) ( $node['name'] ?? '' ) ] ?? array(
+				'value' => null,
+				'type'  => (string) ( $node['type'] ?? 'text' ),
+			),
 			'unary' => $this->evaluate_unary( $node, $row ),
 			'binary' => $this->evaluate_binary( $node, $row ),
 			'call' => $this->evaluate_call( $node, $row ),
@@ -99,6 +111,12 @@ final class Evaluator {
 	 */
 	private function evaluate_unary( array $node, WP_Post $row ): array {
 		$value = $this->evaluate_node( (array) $node['argument'], $row );
+		if ( 'not' === ( $node['operator'] ?? '-' ) ) {
+			return array(
+				'value' => empty( $value['value'] ),
+				'type'  => 'checkbox',
+			);
+		}
 		if ( 'number' !== $value['type'] ) {
 			throw new FormulaEvalError(
 				'cortext_formula_type_mismatch',
@@ -117,8 +135,21 @@ final class Evaluator {
 	 */
 	private function evaluate_binary( array $node, WP_Post $row ): array {
 		$left     = $this->evaluate_node( (array) $node['left'], $row );
-		$right    = $this->evaluate_node( (array) $node['right'], $row );
 		$operator = (string) $node['operator'];
+
+		// The right side only runs when it decides the result.
+		if ( 'and' === $operator || 'or' === $operator ) {
+			$value = ! empty( $left['value'] );
+			if ( ( 'and' === $operator ) === $value ) {
+				$value = ! empty( $this->evaluate_node( (array) $node['right'], $row )['value'] );
+			}
+			return array(
+				'value' => $value,
+				'type'  => 'checkbox',
+			);
+		}
+
+		$right = $this->evaluate_node( (array) $node['right'], $row );
 
 		if ( in_array( $operator, array( '=', '==', '!=', '>', '<', '>=', '<=' ), true ) ) {
 			return array(
@@ -143,7 +174,7 @@ final class Evaluator {
 
 		$a = (float) ( $left['value'] ?? 0 );
 		$b = (float) ( $right['value'] ?? 0 );
-		if ( '/' === $operator && 0.0 === $b ) {
+		if ( in_array( $operator, array( '/', '%' ), true ) && 0.0 === $b ) {
 			throw new FormulaEvalError(
 				'cortext_formula_divide_by_zero',
 				__( 'You can\'t divide by zero.', 'cortext' )
@@ -156,6 +187,8 @@ final class Evaluator {
 				'-' => $a - $b,
 				'*' => $a * $b,
 				'/' => $a / $b,
+				'%' => fmod( $a, $b ),
+				'^' => Functions::finite( $a ** $b ),
 				default => null,
 			},
 			'type'  => 'number',
@@ -177,15 +210,37 @@ final class Evaluator {
 	 * @return array{value:mixed,type:string}
 	 */
 	private function evaluate_call( array $node, WP_Post $row ): array {
-		if ( 'if' === (string) ( $node['name'] ?? '' ) ) {
+		$name = (string) ( $node['name'] ?? '' );
+		if ( 'if' === $name ) {
 			return $this->evaluate_if_call( $node, $row );
 		}
+		if ( 'ifs' === $name ) {
+			return $this->evaluate_ifs_call( $node, $row );
+		}
+		if ( 'lets' === $name ) {
+			return $this->evaluate_lets_call( $node, $row );
+		}
+		if ( 'id' === $name ) {
+			return array(
+				'value' => (string) $row->ID,
+				'type'  => 'text',
+			);
+		}
 
-		$args = array_map(
+		$args   = array_map(
 			fn( array $arg ): array => $this->evaluate_node( $arg, $row ),
 			(array) $node['args']
 		);
-		return Functions::evaluate( (string) $node['name'], $args );
+		$result = Functions::evaluate( (string) $node['name'], $args );
+		// parseDate() of text that isn't written in the formula is typed as a
+		// date and time, even when the text has no time.
+		if ( 'datetime' === ( $node['type'] ?? '' ) && 'date' === $result['type'] && null !== $result['value'] ) {
+			$result = array(
+				'value' => DateTimeValue::normalize( (string) $result['value'] ),
+				'type'  => 'datetime',
+			);
+		}
+		return $result;
 	}
 
 	/**
@@ -215,6 +270,46 @@ final class Evaluator {
 			$value['end'] = $result['end'];
 		}
 		return $value;
+	}
+
+	/**
+	 * Runs the value of the first condition that's true, or the last value
+	 * when none is.
+	 *
+	 * @param array<string,mixed> $node
+	 * @return array{value:mixed,type:string}
+	 */
+	private function evaluate_ifs_call( array $node, WP_Post $row ): array {
+		$args  = array_values( (array) ( $node['args'] ?? array() ) );
+		$last  = count( $args ) - 1;
+		$index = $last;
+		for ( $i = 0; $i < $last; $i += 2 ) {
+			if ( ! empty( $this->evaluate_node( (array) $args[ $i ], $row )['value'] ) ) {
+				$index = $i + 1;
+				break;
+			}
+		}
+		return $this->evaluate_node( (array) $args[ $index ], $row );
+	}
+
+	/**
+	 * Binds each name to its value in turn, then runs the last argument.
+	 *
+	 * @param array<string,mixed> $node
+	 * @return array{value:mixed,type:string}
+	 */
+	private function evaluate_lets_call( array $node, WP_Post $row ): array {
+		$args  = array_values( (array) ( $node['args'] ?? array() ) );
+		$last  = count( $args ) - 1;
+		$outer = $this->scope;
+		try {
+			for ( $i = 0; $i < $last; $i += 2 ) {
+				$this->scope[ (string) ( $args[ $i ]['name'] ?? '' ) ] = $this->evaluate_node( (array) $args[ $i + 1 ], $row );
+			}
+			return $this->evaluate_node( (array) $args[ $last ], $row );
+		} finally {
+			$this->scope = $outer;
+		}
 	}
 
 	/**

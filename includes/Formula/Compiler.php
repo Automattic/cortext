@@ -25,6 +25,30 @@ final class Compiler {
 	private const MAX_AST_DEPTH = 64;
 	private const MAX_AST_NODES = 512;
 
+	/**
+	 * Functions that are another name for an operator, like `add(a, b)`
+	 * for `a + b`.
+	 */
+	private const OPERATOR_FUNCTIONS = array(
+		'add'      => '+',
+		'subtract' => '-',
+		'multiply' => '*',
+		'divide'   => '/',
+		'mod'      => '%',
+		'pow'      => '^',
+		'equal'    => '==',
+		'unequal'  => '!=',
+		'and'      => 'and',
+		'or'       => 'or',
+	);
+
+	/**
+	 * Types of the names `let()` and `lets()` bind where the compiler is.
+	 *
+	 * @var array<string,string>
+	 */
+	private array $scope = array();
+
 	private const SYSTEM_PROPS = array(
 		'Title'          => array(
 			'key'  => 'title',
@@ -251,6 +275,7 @@ final class Compiler {
 				'volatile' => false,
 				'refs'     => array(),
 			),
+			'var' => $this->resolve_var( $node ),
 			'unary' => $this->resolve_unary( $node, $field_map, $self_field_id, $previous_refs ),
 			'binary' => $this->resolve_binary( $node, $field_map, $self_field_id, $previous_refs ),
 			'call' => $this->resolve_call( $node, $field_map, $self_field_id, $previous_refs ),
@@ -265,22 +290,57 @@ final class Compiler {
 	 * @param array<string,mixed> $node
 	 * @return array{node:array<string,mixed>,type:string,deps:int[],volatile:bool,refs:array<string,array<string,mixed>>}
 	 */
+	private function resolve_var( array $node ): array {
+		$name = (string) ( $node['name'] ?? '' );
+		if ( ! isset( $this->scope[ $name ] ) ) {
+			throw new FormulaParseError(
+				'cortext_formula_unknown_identifier',
+				sprintf(
+					/* translators: %s: unknown formula identifier. */
+					__( 'Unknown name: %s', 'cortext' ),
+					$name
+				)
+			);
+		}
+		$type = $this->scope[ $name ];
+		return array(
+			'node'     => array(
+				'node' => 'var',
+				'name' => $name,
+				'type' => $type,
+			),
+			'type'     => $type,
+			'deps'     => array(),
+			'volatile' => false,
+			'refs'     => array(),
+		);
+	}
+
+	/**
+	 * @param array<string,mixed> $node
+	 * @return array{node:array<string,mixed>,type:string,deps:int[],volatile:bool,refs:array<string,array<string,mixed>>}
+	 */
 	private function resolve_unary( array $node, array $field_map, int $self_field_id, array $previous_refs ): array {
-		$arg = $this->resolve_node( (array) $node['argument'], $field_map, $self_field_id, $previous_refs );
-		if ( 'number' !== $arg['type'] ) {
+		$arg      = $this->resolve_node( (array) $node['argument'], $field_map, $self_field_id, $previous_refs );
+		$operator = 'not' === ( $node['operator'] ?? '-' ) ? 'not' : '-';
+		$type     = 'not' === $operator ? 'checkbox' : 'number';
+		if ( $type !== $arg['type'] ) {
 			throw new FormulaParseError(
 				'cortext_formula_type_mismatch',
-				__( 'The minus sign can only be used with a number.', 'cortext' )
+				'not' === $operator
+					/* translators: not is a canonical formula operator and must remain in English. */
+					? __( 'not can only be used with true or false.', 'cortext' )
+					: __( 'The minus sign can only be used with a number.', 'cortext' )
 			);
 		}
 		return array(
 			'node'     => array(
 				'node'     => 'unary',
-				'operator' => '-',
+				'operator' => $operator,
 				'argument' => $arg['node'],
-				'type'     => 'number',
+				'type'     => $type,
 			),
-			'type'     => 'number',
+			'type'     => $type,
 			'deps'     => $arg['deps'],
 			'volatile' => $arg['volatile'],
 			'refs'     => $arg['refs'],
@@ -302,6 +362,15 @@ final class Compiler {
 				throw new FormulaParseError(
 					'cortext_formula_type_mismatch',
 					__( 'Compare values of the same kind.', 'cortext' )
+				);
+			}
+			$type = 'checkbox';
+		} elseif ( 'and' === $operator || 'or' === $operator ) {
+			if ( 'checkbox' !== $left['type'] || 'checkbox' !== $right['type'] ) {
+				throw new FormulaParseError(
+					'cortext_formula_type_mismatch',
+					/* translators: and and or are canonical formula operators and must remain in English. */
+					__( 'and and or only work with true or false.', 'cortext' )
 				);
 			}
 			$type = 'checkbox';
@@ -338,6 +407,33 @@ final class Compiler {
 		if ( in_array( $name, array( 'field', 'prop' ), true ) ) {
 			return $this->resolve_prop( (array) $node['args'], $field_map, $self_field_id, $previous_refs );
 		}
+		if ( isset( self::OPERATOR_FUNCTIONS[ $name ] ) ) {
+			$args = array_values( (array) $node['args'] );
+			if ( 2 !== count( $args ) ) {
+				throw new FormulaParseError(
+					'cortext_formula_invalid_arity',
+					sprintf(
+						/* translators: 1: function name, 2: value count. */
+						__( '%1$s() needs %2$d values.', 'cortext' ),
+						$name,
+						2
+					)
+				);
+			}
+			return $this->resolve_binary(
+				array(
+					'operator' => self::OPERATOR_FUNCTIONS[ $name ],
+					'left'     => $args[0],
+					'right'    => $args[1],
+				),
+				$field_map,
+				$self_field_id,
+				$previous_refs
+			);
+		}
+		if ( 'let' === $name || 'lets' === $name ) {
+			return $this->resolve_let( $name, array_values( (array) $node['args'] ), $field_map, $self_field_id, $previous_refs );
+		}
 
 		$args     = array_map(
 			fn( array $arg ): array => $this->resolve_node( $arg, $field_map, $self_field_id, $previous_refs ),
@@ -357,6 +453,77 @@ final class Compiler {
 			'deps'     => $this->merge_child_values( $args, 'deps' ),
 			'volatile' => $inferred['volatile'] || in_array( true, array_column( $args, 'volatile' ), true ),
 			'refs'     => $this->merge_child_values( $args, 'refs' ),
+		);
+	}
+
+	/**
+	 * Resolves `let(name, value, expression)` and
+	 * `lets(name1, value1, name2, value2, ..., expression)`. Each value can
+	 * use the names bound before it.
+	 *
+	 * @param array<int,array<string,mixed>> $args Raw arguments.
+	 * @return array{node:array<string,mixed>,type:string,deps:int[],volatile:bool,refs:array<string,array<string,mixed>>}
+	 */
+	private function resolve_let( string $name, array $args, array $field_map, int $self_field_id, array $previous_refs ): array {
+		$count = count( $args );
+		if ( $count < 3 || 0 === $count % 2 || ( 'let' === $name && 3 !== $count ) ) {
+			throw new FormulaParseError(
+				'cortext_formula_invalid_arity',
+				'let' === $name
+					/* translators: let() is a canonical formula function name and must remain in English. */
+					? __( 'let() needs a name, a value, and a formula that uses it.', 'cortext' )
+					/* translators: lets() is a canonical formula function name and must remain in English. */
+					: __( 'lets() needs pairs of names and values, then a formula that uses them.', 'cortext' )
+			);
+		}
+
+		$outer    = $this->scope;
+		$resolved = array();
+		try {
+			for ( $i = 0; $i < $count - 1; $i += 2 ) {
+				$variable = (string) ( $args[ $i ]['name'] ?? '' );
+				if ( 'var' !== ( $args[ $i ]['node'] ?? '' ) ) {
+					throw new FormulaParseError(
+						'cortext_formula_invalid_variable',
+						sprintf(
+							/* translators: %s: let() or lets(), canonical formula function names that must remain in English. */
+							__( 'Name each value in %s() with a word, like x.', 'cortext' ),
+							$name
+						)
+					);
+				}
+				$value                    = $this->resolve_node( $args[ $i + 1 ], $field_map, $self_field_id, $previous_refs );
+				$this->scope[ $variable ] = $value['type'];
+				$resolved[]               = array(
+					'node'     => array(
+						'node' => 'var',
+						'name' => $variable,
+						'type' => $value['type'],
+					),
+					'type'     => $value['type'],
+					'deps'     => array(),
+					'volatile' => false,
+					'refs'     => array(),
+				);
+				$resolved[]               = $value;
+			}
+			$body = $this->resolve_node( $args[ $count - 1 ], $field_map, $self_field_id, $previous_refs );
+		} finally {
+			$this->scope = $outer;
+		}
+		$resolved[] = $body;
+
+		return array(
+			'node'     => array(
+				'node' => 'call',
+				'name' => 'lets',
+				'args' => array_column( $resolved, 'node' ),
+				'type' => $body['type'],
+			),
+			'type'     => $body['type'],
+			'deps'     => $this->merge_child_values( $resolved, 'deps' ),
+			'volatile' => in_array( true, array_column( $resolved, 'volatile' ), true ),
+			'refs'     => $this->merge_child_values( $resolved, 'refs' ),
 		);
 	}
 

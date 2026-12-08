@@ -4450,7 +4450,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 						'Quadruple' => self::formula_property( 'qd', 'prop("Double") * 2' ),
 						'Double'    => self::formula_property( 'db', 'prop("Hours") * 2' ),
 						'Label'     => self::formula_property( 'lb', 'prop("Name") + "!"' ),
-						'Overdue'   => self::formula_property( 'ov', 'prop("Hours") > 2 and true' ),
+						'Overdue'   => self::formula_property( 'ov', 'prop("Hours") > 2 and includes(split("a", ","), "a")' ),
 						// Reads Overdue, which only exists once it's kept as values.
 						'Late'      => self::formula_property( 'lt', 'if(prop("Overdue"), "late", "on time")' ),
 						'Age'       => self::formula_property( 'ag', 'dateBetween(now(), prop("Made"), "days")' ),
