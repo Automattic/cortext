@@ -61,6 +61,7 @@ import { CortextMentions } from './mention';
 import { DocumentPropertiesProvider } from './DocumentPropertiesContext';
 import DocumentPublishToggle from './DocumentPublishToggle';
 import EditorBody from './EditorBody';
+import OutlineRail from './OutlineRail';
 import { PostLockFailureNotice, PostLockModal } from './PostLockControls';
 import { CanvasProgressBar } from './Skeleton';
 import { TopBarActionsFill } from './WorkspaceTopBar';
@@ -699,6 +700,9 @@ export function CanvasEditor( {
 							onReady={ onDisplayedPost }
 							onRestored={ onRestored }
 						/>
+						{ isActive && isEditorSurfaceDisplayed && (
+							<OutlineRail />
+						) }
 					</>
 				}
 				secondarySidebar={ secondarySidebar }
