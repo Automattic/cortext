@@ -90,6 +90,11 @@ test.describe( 'Guided tour', () => {
 		};
 		const created = await requestUtils.createUser( account );
 		user = { ...account, id: created.id };
+		await requestUtils.rest( {
+			method: 'POST',
+			path: '/cortext/v1/members',
+			data: { user_id: user.id },
+		} );
 
 		// The workspace is never empty here, so the step that offers demo
 		// content stays out of the way.

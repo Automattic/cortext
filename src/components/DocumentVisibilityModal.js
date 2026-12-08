@@ -127,7 +127,7 @@ function VisibilityDetails( { data } ) {
 			) }
 			<p className="cortext-visibility__note">
 				{ __(
-					"Access comes from each person's role on this site.",
+					'Only Cortext members can open documents. What each one can do comes from their role on this site.',
 					'cortext'
 				) }
 			</p>

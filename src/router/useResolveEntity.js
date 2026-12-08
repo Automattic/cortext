@@ -175,6 +175,7 @@ export function computeDocumentUri( entity ) {
 
 export const SETTINGS_URI = 'settings';
 export const SETTINGS_EXPERIMENTS_URI = 'settings/experiments';
+export const SETTINGS_MEMBERS_URI = 'settings/members';
 export const SETTINGS_IMPORT_URI = 'settings/import';
 export const SETTINGS_VISIBILITY_URI = 'settings/visibility';
 // Where the overview lived when it only listed published documents.

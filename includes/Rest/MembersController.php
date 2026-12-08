@@ -215,7 +215,6 @@ final class MembersController {
 			'name'          => $user->display_name,
 			'email'         => $user->user_email,
 			'role'          => Membership::role_label( Membership::primary_role( $user ) ),
-			'avatar'        => (string) get_avatar_url( $user->ID, array( 'size' => 48 ) ),
 			'isAdmin'       => Membership::is_always_member( $user ),
 			'isCurrentUser' => get_current_user_id() === (int) $user->ID,
 		);

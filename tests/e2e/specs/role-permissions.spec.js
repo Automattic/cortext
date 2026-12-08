@@ -1,8 +1,10 @@
 /**
- * E2E coverage for what each WordPress role can open in Cortext.
+ * E2E coverage for who can get into Cortext and what each WordPress role can
+ * open there.
  *
- * The admin (requestUtils) creates the documents other roles try to open.
- * Every other role signs in with a context and a user of its own.
+ * The admin (requestUtils) creates the documents other roles try to open and
+ * adds the workspace members. Every other role signs in with a context and a
+ * user of its own.
  */
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
@@ -52,6 +54,14 @@ async function createUser( requestUtils, role ) {
 	return { ...account, id: created.id };
 }
 
+async function addMember( requestUtils, user ) {
+	await requestUtils.rest( {
+		method: 'POST',
+		path: '/cortext/v1/members',
+		data: { user_id: user.id },
+	} );
+}
+
 async function deleteUser( requestUtils, user ) {
 	try {
 		await requestUtils.rest( {
@@ -92,6 +102,7 @@ test.describe( 'What an Author can open', () => {
 		};
 		const created = await requestUtils.createUser( account );
 		author = { ...account, id: created.id };
+		await addMember( requestUtils, author );
 
 		adminPage = await requestUtils.rest( {
 			method: 'POST',
@@ -240,6 +251,7 @@ test.describe( 'What an Editor can open', () => {
 
 	test.beforeEach( async ( { browser, baseURL, requestUtils } ) => {
 		editor = await createUser( requestUtils, 'editor' );
+		await addMember( requestUtils, editor );
 		const suffix = Date.now().toString( 36 );
 		adminPage = await requestUtils.rest( {
 			method: 'POST',
@@ -281,5 +293,54 @@ test.describe( 'What an Editor can open', () => {
 				exact: true,
 			} )
 		).toBeVisible();
+	} );
+} );
+
+test.describe( 'Workspace members', () => {
+	let editor;
+
+	test.beforeEach( async ( { requestUtils } ) => {
+		editor = await createUser( requestUtils, 'editor' );
+	} );
+
+	test.afterEach( async ( { requestUtils } ) => {
+		await deleteUser( requestUtils, editor );
+	} );
+
+	test( 'an Editor gets in once an administrator adds them', async ( {
+		admin,
+		browser,
+		baseURL,
+		page,
+	} ) => {
+		const visit = await signIn( browser, baseURL, editor );
+		await visit.page.goto( '/wp-admin/admin.php?page=cortext' );
+		await expect( visit.page.locator( '.cortext-root' ) ).toHaveCount( 0 );
+		await expect( visit.page.locator( 'body' ) ).toContainText(
+			'not allowed'
+		);
+
+		await admin.visitAdminPage(
+			'admin.php',
+			'page=cortext&p=/settings/members'
+		);
+		const pane = page.locator( '.cortext-members-pane' );
+		await pane
+			.getByRole( 'combobox', { name: 'Add a member' } )
+			.fill( editor.username );
+		await page
+			.getByRole( 'option', { name: new RegExp( editor.username ) } )
+			.click();
+		await expect(
+			page
+				.locator( '.components-snackbar' )
+				.getByText( `${ editor.username } can open Cortext now.` )
+		).toBeVisible();
+		await expect(
+			pane.getByRole( 'row', { name: new RegExp( editor.username ) } )
+		).toBeVisible();
+
+		await openApp( visit.page, '' );
+		await visit.context.close();
 	} );
 } );

@@ -125,6 +125,16 @@ describe( 'EntityRoute reducer', () => {
 			} );
 		} );
 
+		it( 'opens Members from settings/members', () => {
+			expect( parseTarget( 'settings/members' ) ).toEqual( {
+				kind: 'members',
+				tail: '',
+			} );
+			expect( init( { kind: 'members', tail: '' } ).active ).toEqual( {
+				kind: 'members',
+			} );
+		} );
+
 		it( 'opens Visibility from settings/visibility when publishing tools are available', () => {
 			expect( parseTarget( 'settings/visibility' ) ).toEqual( {
 				kind: 'visibility',
