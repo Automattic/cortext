@@ -10,6 +10,10 @@ import {
 import { __, sprintf } from '@wordpress/i18n';
 
 import {
+	DocumentEditedDetails,
+	useDocumentEditedInfo,
+} from './DocumentEditedInfo';
+import {
 	INSPECTOR_SCOPE,
 	DOCUMENT_INSPECTOR,
 	REVISION_HISTORY_PANEL,
@@ -187,6 +191,16 @@ function RevisionHistoryList( {
 	);
 }
 
+// Who created the document and who edited it last, above its versions.
+function RevisionHistoryEditedDetails( { postId } ) {
+	const info = useDocumentEditedInfo( postId );
+	return info ? (
+		<div className="cortext-revision-history__edited">
+			<DocumentEditedDetails info={ info } />
+		</div>
+	) : null;
+}
+
 export default function RevisionHistoryPanel( { postId, postType } ) {
 	const { isAvailable, currentRevisionId, exitRevisions, selectRevision } =
 		useRevisionControls( { postId, postType } );
@@ -230,6 +244,7 @@ export default function RevisionHistoryPanel( { postId, postType } ) {
 				</div>
 			}
 		>
+			<RevisionHistoryEditedDetails postId={ postId } />
 			<RevisionHistoryList
 				currentRevisionId={ currentRevisionId }
 				exitRevisions={ exitRevisions }

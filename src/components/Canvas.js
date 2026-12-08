@@ -1,4 +1,4 @@
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import { useEntityRecord } from '@wordpress/core-data';
 import { useSelect, useDispatch } from '@wordpress/data';
 import { EditorProvider, store as editorStore } from '@wordpress/editor';
@@ -9,6 +9,7 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__unstableMotion as motion,
 	Button,
+	Tooltip,
 } from '@wordpress/components';
 import {
 	backup,
@@ -58,7 +59,7 @@ import EditorBody from './EditorBody';
 import { PostLockFailureNotice, PostLockModal } from './PostLockControls';
 import { CanvasProgressBar } from './Skeleton';
 import { TopBarActionsFill } from './WorkspaceTopBar';
-import DocumentEditedInfo from './DocumentEditedInfo';
+import { useDocumentEditedInfo } from './DocumentEditedInfo';
 import DocumentInspectorSidebar, {
 	INSPECTOR_SCOPE,
 	InspectorSidebarSlot,
@@ -130,6 +131,7 @@ function DocumentActions( {
 	);
 	const { isAvailable: hasRevisionControls, isRevisionsMode } =
 		useRevisionControls( { postId, postType } );
+	const editedInfo = useDocumentEditedInfo( postId );
 
 	// Canvas stays mounted across route changes (preservePaint keeps the
 	// editor iframe warm). Suppress the Fill when this page isn't the active
@@ -160,7 +162,6 @@ function DocumentActions( {
 	return (
 		<TopBarActionsFill>
 			<div className="cortext-document-actions">
-				<DocumentEditedInfo postId={ postId } size="compact" />
 				{ /* Adding blocks, publishing, and the properties layout don't
 				apply to a trashed or archived document, so only History and
 				Settings stay. A locked document keeps Publish to show whether
@@ -211,22 +212,37 @@ function DocumentActions( {
 						) }
 					</>
 				) : null }
-				<Button
-					className="cortext-document-actions__history"
-					icon={ backup }
-					size="compact"
-					label={ __( 'History', 'cortext' ) }
-					isPressed={ isHistoryOpen }
-					disabled={ ! hasRevisionControls }
-					onClick={ () =>
-						isHistoryOpen
-							? disableComplementaryArea( INSPECTOR_SCOPE )
-							: enableComplementaryArea(
-									INSPECTOR_SCOPE,
-									REVISION_HISTORY_PANEL
+				{ /* The name stays "History"; the tooltip also says who edited
+				the document last, as the panel does. */ }
+				<Tooltip
+					text={
+						editedInfo
+							? sprintf(
+									/* translators: %s: when the document was last edited and by whom, e.g. "Edited 2 hours ago by Ana" */
+									__( 'History · %s', 'cortext' ),
+									editedInfo.label
 							  )
+							: __( 'History', 'cortext' )
 					}
-				/>
+				>
+					<Button
+						className="cortext-document-actions__history"
+						icon={ backup }
+						size="compact"
+						label={ __( 'History', 'cortext' ) }
+						showTooltip={ false }
+						isPressed={ isHistoryOpen }
+						disabled={ ! hasRevisionControls }
+						onClick={ () =>
+							isHistoryOpen
+								? disableComplementaryArea( INSPECTOR_SCOPE )
+								: enableComplementaryArea(
+										INSPECTOR_SCOPE,
+										REVISION_HISTORY_PANEL
+								  )
+						}
+					/>
+				</Tooltip>
 				<Button
 					className="cortext-document-actions__settings"
 					icon={ cog }

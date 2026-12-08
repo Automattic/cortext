@@ -57,6 +57,7 @@ jest.mock( '@wordpress/components', () => {
 		),
 		__unstableMotion: { div: MotionDiv },
 		Button: ( { children } ) => <button>{ children }</button>,
+		Tooltip: ( { children } ) => children,
 	};
 } );
 jest.mock( '@wordpress/icons', () => ( {
