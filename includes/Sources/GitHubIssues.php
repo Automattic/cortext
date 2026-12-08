@@ -23,10 +23,9 @@ namespace Cortext\Sources;
 
 defined( 'ABSPATH' ) || exit;
 
-use Cortext\Block\Markup;
 use Cortext\GitHub\Client;
 use Cortext\GitHub\Connection;
-use Cortext\Html\HtmlToBlocks;
+use Cortext\OptionPalette;
 use WP_Error;
 
 final class GitHubIssues implements Source {
@@ -244,7 +243,7 @@ final class GitHubIssues implements Source {
 			foreach ( (array) ( $item['labels'] ?? array() ) as $label ) {
 				$options['labels'][] = array(
 					'value' => (string) ( $label['name'] ?? '' ),
-					'color' => self::palette_color( (string) ( $label['color'] ?? '' ) ),
+					'color' => OptionPalette::nearest( (string) ( $label['color'] ?? '' ) ),
 				);
 			}
 			if ( isset( $item['milestone']['title'] ) ) {
@@ -381,40 +380,18 @@ final class GitHubIssues implements Source {
 			'title'       => (string) ( $item['title'] ?? '' ),
 			'values'      => $values,
 			'edited_time' => (string) ( $item['updated_at'] ?? '' ),
-			'content'     => self::content( (string) ( $item['body_html'] ?? '' ), $comments ),
+			'content'     => Discussion::content(
+				(string) ( $item['body_html'] ?? '' ),
+				array_map(
+					static fn( array $comment ): array => array(
+						'author'     => (string) ( $comment['user']['login'] ?? '' ),
+						'created_at' => (string) ( $comment['created_at'] ?? '' ),
+						'html'       => (string) ( $comment['body_html'] ?? '' ),
+					),
+					$comments
+				)
+			),
 		);
-	}
-
-	/**
-	 * A row's content: the body, then each comment in a group headed by
-	 * who wrote it and when.
-	 *
-	 * @param string  $body_html Body as GitHub renders it.
-	 * @param array[] $comments  Comments, oldest first.
-	 */
-	public static function content( string $body_html, array $comments ): string {
-		$converter = new HtmlToBlocks();
-		$markup    = $converter->convert( $body_html );
-		if ( array() === $comments ) {
-			return $markup;
-		}
-
-		$blocks = array( Markup::block( 'core/separator', array(), '<hr class="wp-block-separator has-alpha-channel-opacity"/>' ) );
-		foreach ( $comments as $comment ) {
-			$when   = strtotime( (string) ( $comment['created_at'] ?? '' ) );
-			$header = sprintf(
-				/* translators: 1: GitHub login, 2: when the comment was written. */
-				__( '%1$s on %2$s', 'cortext' ),
-				'<strong>' . esc_html( (string) ( $comment['user']['login'] ?? '' ) ) . '</strong>',
-				esc_html( false === $when ? '' : wp_date( (string) get_option( 'date_format' ), $when ) )
-			);
-			$inner    = array_merge(
-				array( Markup::block( 'core/paragraph', array(), '<p>' . $header . '</p>' ) ),
-				array_values( array_filter( parse_blocks( $converter->convert( (string) ( $comment['body_html'] ?? '' ) ) ), static fn( $block ) => null !== $block['blockName'] ) )
-			);
-			$blocks[] = Markup::block( 'core/group', array( 'layout' => array( 'type' => 'constrained' ) ), '<div class="wp-block-group">', '</div>', $inner );
-		}
-		return $markup . ( '' === $markup ? '' : "\n\n" ) . serialize_blocks( $blocks );
 	}
 
 	/**
@@ -458,39 +435,6 @@ final class GitHubIssues implements Source {
 			'Draft'  => __( 'Draft', 'cortext' ),
 			'Closed' => __( 'Closed', 'cortext' ),
 			default  => __( 'Merged', 'cortext' ),
-		};
-	}
-
-	/**
-	 * The option color closest to a GitHub label's color.
-	 *
-	 * @param string $hex Six hex digits, without `#`.
-	 */
-	public static function palette_color( string $hex ): string {
-		if ( ! preg_match( '/^[0-9a-f]{6}$/i', $hex ) ) {
-			return 'default';
-		}
-		list( $r, $g, $b ) = array_map( static fn( string $pair ): float => hexdec( $pair ) / 255, str_split( $hex, 2 ) );
-		$max               = max( $r, $g, $b );
-		$min               = min( $r, $g, $b );
-		$lightness         = ( $max + $min ) / 2;
-		$delta             = $max - $min;
-		if ( $delta < 0.12 ) {
-			return $lightness > 0.85 ? 'default' : 'gray';
-		}
-		$hue = match ( $max ) {
-			$r      => 60 * fmod( ( $g - $b ) / $delta + 6, 6 ),
-			$g      => 60 * ( ( $b - $r ) / $delta + 2 ),
-			default => 60 * ( ( $r - $g ) / $delta + 4 ),
-		};
-		return match ( true ) {
-			$hue < 15 || $hue >= 345 => 'red',
-			$hue < 45                => $lightness < 0.4 ? 'brown' : 'orange',
-			$hue < 70                => 'yellow',
-			$hue < 180               => 'green',
-			$hue < 240               => 'blue',
-			$hue < 290               => 'purple',
-			default                  => 'pink',
 		};
 	}
 

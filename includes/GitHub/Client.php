@@ -17,17 +17,12 @@ namespace Cortext\GitHub;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Sync\RetryLater;
 use WP_Error;
 
 final class Client {
 
 	public const API = 'https://api.github.com';
-
-	/** Seconds a sync waits after trouble on GitHub's side. */
-	private const SERVER_RETRY_SECONDS = 5;
-
-	/** Longest wait for a rate limit to reset that's worth asking for. */
-	private const MAX_RETRY_SECONDS = 3600;
 
 	public function __construct( private readonly string $token ) {}
 
@@ -59,14 +54,7 @@ final class Client {
 			)
 		);
 		if ( is_wp_error( $response ) ) {
-			return new WP_Error(
-				'cortext_github_unreachable',
-				__( 'Couldn\'t reach GitHub. The sync goes on in a moment.', 'cortext' ),
-				array(
-					'status'      => 502,
-					'retry_after' => self::SERVER_RETRY_SECONDS,
-				)
-			);
+			return RetryLater::unavailable( 'cortext_github_unreachable', __( 'Couldn\'t reach GitHub. The sync goes on in a moment.', 'cortext' ) );
 		}
 
 		$status = (int) wp_remote_retrieve_response_code( $response );
@@ -88,20 +76,13 @@ final class Client {
 	 * @param string $message  GitHub's message.
 	 */
 	private static function error( int $status, array $response, string $message ): WP_Error {
-		$retry_after = (int) wp_remote_retrieve_header( $response, 'retry-after' );
+		$retry_after = RetryLater::seconds( $response );
 		$remaining   = wp_remote_retrieve_header( $response, 'x-ratelimit-remaining' );
 		if ( 429 === $status || ( 403 === $status && ( $retry_after > 0 || '0' === (string) $remaining ) ) ) {
 			if ( $retry_after < 1 ) {
-				$retry_after = max( 1, (int) wp_remote_retrieve_header( $response, 'x-ratelimit-reset' ) - time() );
+				$retry_after = (int) wp_remote_retrieve_header( $response, 'x-ratelimit-reset' ) - time();
 			}
-			return new WP_Error(
-				'cortext_github_rate_limited',
-				__( 'Couldn\'t sync yet: GitHub asked to slow down. The sync goes on in a moment.', 'cortext' ),
-				array(
-					'status'      => 429,
-					'retry_after' => min( $retry_after, self::MAX_RETRY_SECONDS ),
-				)
-			);
+			return RetryLater::rate_limited( 'cortext_github_rate_limited', __( 'Couldn\'t sync yet: GitHub asked to slow down. The sync goes on in a moment.', 'cortext' ), $retry_after );
 		}
 		if ( 401 === $status ) {
 			return new WP_Error( 'cortext_github_unauthorized', __( 'Couldn\'t sign in to GitHub with the saved token. Connect again with a new one.', 'cortext' ), array( 'status' => 401 ) );
@@ -110,14 +91,7 @@ final class Client {
 			return new WP_Error( 'cortext_github_not_found', __( 'Couldn\'t find that repository on GitHub, or the token can\'t read it.', 'cortext' ), array( 'status' => 404 ) );
 		}
 		if ( $status >= 500 ) {
-			return new WP_Error(
-				'cortext_github_unavailable',
-				__( 'Couldn\'t sync yet: GitHub is having trouble. The sync goes on in a moment.', 'cortext' ),
-				array(
-					'status'      => 502,
-					'retry_after' => self::SERVER_RETRY_SECONDS,
-				)
-			);
+			return RetryLater::unavailable( 'cortext_github_unavailable', __( 'Couldn\'t sync yet: GitHub is having trouble. The sync goes on in a moment.', 'cortext' ) );
 		}
 		return new WP_Error(
 			'cortext_github_error',
