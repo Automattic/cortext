@@ -178,5 +178,14 @@
 
 			@include light-content-tokens;
 		}
+
+		// So does the outline rail, which floats over the light canvas. Its
+		// hover and current-heading overlays need the dark-on-light alphas.
+		.cortext-outline-rail {
+
+			@include light-content-tokens;
+			--cortext-state-hover: rgba(0, 0, 0, 0.07);
+			--cortext-state-selected: rgba(0, 0, 0, 0.09);
+		}
 	}
 }

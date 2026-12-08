@@ -1,0 +1,85 @@
+@use "@wordpress/base-styles/variables" as *;
+
+// Sits in the canvas's right margin, level with the top of the document, and
+// stays put while the document scrolls inside the iframe.
+.cortext-outline-rail {
+	position: absolute;
+	top: 56px;
+	right: $grid-unit-20;
+	z-index: 20;
+
+	&[hidden] {
+		display: none;
+	}
+}
+
+.cortext-outline-rail__lines.components-button {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: $grid-unit-10;
+	height: auto;
+	min-width: 0;
+	padding: $grid-unit-05;
+}
+
+.cortext-outline-rail__line {
+	display: block;
+	width: 16px;
+	height: 2px;
+	border-radius: 1px;
+	background: var(--cortext-canvas-border);
+
+	&.is-level-3 {
+		width: 11px;
+	}
+
+	&.is-level-4 {
+		width: 7px;
+	}
+
+	&.is-current {
+		background: var(--cortext-text-strong);
+	}
+}
+
+.cortext-outline-rail__card {
+	position: absolute;
+	top: -$grid-unit-15;
+	right: -$grid-unit-05;
+	display: flex;
+	flex-direction: column;
+	width: 200px;
+	max-height: calc(100vh - 160px);
+	overflow-y: auto;
+	padding: $grid-unit-10 $grid-unit-05;
+	border: $border-width solid var(--cortext-canvas-border);
+	border-radius: $radius-large;
+	background: var(--cortext-canvas-surface);
+	box-shadow: 0 4px 24px var(--cortext-shadow-color);
+}
+
+.cortext-outline-rail__item.components-button {
+	display: block;
+	width: 100%;
+	height: auto;
+	min-height: 28px;
+	padding: $grid-unit-05 $grid-unit-10;
+	padding-inline-start: calc(#{$grid-unit-10} + var(--cortext-outline-indent, 0) * #{$grid-unit-15});
+	overflow: hidden;
+	color: var(--cortext-text-muted);
+	text-align: start;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+
+	&:hover {
+		background: var(--cortext-state-hover);
+		color: var(--cortext-text);
+	}
+
+	&[aria-current="location"] {
+		background: var(--cortext-state-selected);
+		color: var(--cortext-text-strong);
+		font-weight: 500;
+	}
+}
