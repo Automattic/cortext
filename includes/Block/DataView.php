@@ -11,6 +11,7 @@ namespace Cortext\Block;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Admin\Screen;
 use Cortext\Frontend\Assets;
 use Cortext\PostType\Document;
 use Cortext\Collections\ViewConfig;
@@ -28,6 +29,31 @@ final class DataView {
 
 	public function register(): void {
 		add_action( 'init', array( $this, 'register_block' ) );
+		add_action( 'enqueue_block_assets', array( $this, 'enqueue_post_editor_styles' ) );
+	}
+
+	/**
+	 * Styles the block preview and its collection picker inside the canvas
+	 * of WordPress block editors, which only receives assets enqueued on
+	 * this hook. Core also fires the hook for the editor's own page, whose
+	 * screens (Pages, Templates) draw DataViews with their own styles; it
+	 * turns off editor styles only while it gathers the canvas assets, which
+	 * is how the canvas is told apart. The widgets editors draw blocks on
+	 * the page itself, with no canvas, so they get the styles there. The
+	 * Cortext app ships its own editor styles, so it is skipped. Front-end
+	 * pages get the stylesheet from `render()`.
+	 */
+	public function enqueue_post_editor_styles(): void {
+		if ( ! is_admin() || Screen::is_current() ) {
+			return;
+		}
+		$screen    = get_current_screen();
+		$no_canvas = null !== $screen && in_array( $screen->id, array( 'widgets', 'customize' ), true );
+		if ( wp_should_load_block_editor_scripts_and_styles() && ! $no_canvas ) {
+			return;
+		}
+		Assets::enqueue_frontend_style();
+		Assets::enqueue_wp_editor_style();
 	}
 
 	public function register_block(): void {
@@ -128,7 +154,7 @@ final class DataView {
 		$row_query = new RowsFilterQuery();
 		$schema    = $row_query->field_schema_for( (int) $collection_id );
 		$views     = array();
-		$source_id = (int) ( $block->context['postId'] ?? 0 );
+		$source_id = self::source_id( (int) $collection_id, (int) ( $block->context['postId'] ?? 0 ) );
 		$source    = PublicViewFields::source_token( $source_id );
 		$shown     = PublicViewFields::shown_schema(
 			$schema,
@@ -281,10 +307,31 @@ final class DataView {
 	}
 
 	/**
+	 * The document whose blocks decide what the block shows: the post in
+	 * context when the block sits in its content, otherwise the collection
+	 * itself. A block in a template, a template part, a widget area or a
+	 * Query Loop row gets a post that doesn't hold it, or none, so it shows
+	 * the collection's own views and signs the collection as `source`. The
+	 * rows endpoint then reads those views from the collection's own
+	 * content, so a visitor gets what the collection's own page shows.
+	 *
+	 * @param int $collection_id Collection the block shows.
+	 * @param int $post_id       Post in the block's context.
+	 */
+	private static function source_id( int $collection_id, int $post_id ): int {
+		$content = $post_id > 0 ? (string) get_post_field( 'post_content', $post_id ) : '';
+		return '' !== $content && count( self::blocks_for_collection( $content, $collection_id ) ) > 0
+			? $post_id
+			: $collection_id;
+	}
+
+	/**
 	 * The views visitors can switch between, the first one opening. The
-	 * collection's owner block keeps its views in collection meta; other
-	 * blocks keep them in their attributes. A block saved before named views
-	 * has its single `view`.
+	 * collection's owner block keeps its views in collection meta, and a
+	 * block on a WordPress post or page shows those same views, so they're
+	 * managed in one place. Other blocks keep their views
+	 * in their attributes; a block saved before named views has its single
+	 * `view`.
 	 *
 	 * @param array $attributes Block attributes.
 	 * @param int   $post_id    Document the block sits in.
@@ -293,7 +340,8 @@ final class DataView {
 	public static function views_for_block( array $attributes, int $post_id ): array {
 		$collection_id = (int) $attributes['collectionId'];
 
-		if ( $collection_id === $post_id ) {
+		// A block on a WordPress post or page shows the collection's own views.
+		if ( $collection_id === $post_id || Document::POST_TYPE !== get_post_type( $post_id ) ) {
 			return ViewConfig::for_collection( $collection_id )['view_list'];
 		}
 		if ( ! isset( $attributes['view_list'] ) && is_array( $attributes['view'] ?? null ) ) {

@@ -130,3 +130,9 @@ loop, bind blocks to properties with `cortext/property`.
   the view into `WP_Query` through the `cortext_field_values` index
   (`FieldValueReadQuery`), the way `/cortext/v1/rows` does, not through
   `meta_query`.
+
+### Collection views on WordPress pages
+
+`cortext/data-view` can also go on a WordPress post or page, or in a template. There it shows the views the collection has in Cortext, as tabs, and follows them: adding or changing a view in Cortext changes every page that shows the collection. Only a block inside a Cortext document keeps views of its own. The block only lists published collections, and leaves draft rows out.
+
+The editor preview asks the server for the block's render (`/wp/v2/block-renderer`) and mounts it the way the public page does. DataViews loads with it, only once a block on the page has a collection; its stylesheet goes into the editor canvas only, not into the editor around it. The widgets editors have no canvas, so they get it on the page.

@@ -727,6 +727,23 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 	 * @param int   $post_id    Post the block is in.
 	 */
 	private function rendered_views( array $attributes, int $post_id ): array {
+		// The block reads its views from the post it sits in, so that post
+		// holds it, as a saved page would.
+		$parsed = array(
+			'blockName'    => DataView::BLOCK_NAME,
+			'attrs'        => $attributes,
+			'innerBlocks'  => array(),
+			'innerHTML'    => '',
+			'innerContent' => array(),
+		);
+		$this->install_final_post_storage();
+		wp_update_post(
+			array(
+				'ID'           => $post_id,
+				'post_content' => serialize_block( $parsed ),
+			)
+		);
+		$this->uninstall_database_slashing();
 		$registry = WP_Block_Type_Registry::get_instance();
 		if ( ! $registry->is_registered( DataView::BLOCK_NAME ) ) {
 			( new DataView() )->register_block();
