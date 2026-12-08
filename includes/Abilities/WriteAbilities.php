@@ -18,6 +18,7 @@ use Cortext\Documents;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentPlacement;
 use WP_Error;
 use WP_Post;
 
@@ -174,7 +175,7 @@ final class WriteAbilities {
 		$this->add(
 			'cortext/document-move',
 			__( 'Move document', 'cortext' ),
-			__( 'Puts a document under another document, or at the top level. The documents inside it move with it.', 'cortext' ),
+			__( 'Puts a document under another document, or at the top level. The documents inside it move with it. A document that lives only in collections gets a place in the page tree and stays in its collections.', 'cortext' ),
 			$by_id( array( 'parent' => $parent ), array( 'id', 'parent' ) ),
 			$document,
 			'move_document',
@@ -376,7 +377,9 @@ final class WriteAbilities {
 
 	/**
 	 * Sends only the parent and order, so a locked document can still be
-	 * moved. A document moved to another branch goes last in it.
+	 * moved. A document moved to another branch goes last in it. A document
+	 * that lives only in collections gets a place in the tree and keeps its
+	 * traits.
 	 *
 	 * @param array<string,mixed> $input Ability input.
 	 * @return array<string,mixed>|WP_Error
@@ -402,8 +405,12 @@ final class WriteAbilities {
 			);
 		}
 
-		$params = array( 'parent' => $parent_id );
-		if ( (int) get_post_field( 'post_parent', $id ) !== $parent_id ) {
+		$params  = array( 'parent' => $parent_id );
+		$in_tree = DocumentPlacement::is_in_tree( $id );
+		if ( ! $in_tree ) {
+			$params[ DocumentPlacement::REST_FIELD ] = true;
+		}
+		if ( ! $in_tree || (int) get_post_field( 'post_parent', $id ) !== $parent_id ) {
 			$params['menu_order'] = $this->last_menu_order( $parent_id ) + 1;
 		}
 

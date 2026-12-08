@@ -29,6 +29,7 @@ Each **document in a collection** has its own values for its trait's properties.
 ## Doing things
 
 - **Create a document.** Add a document from the sidebar, then write in the editor. Drag documents in the sidebar to nest them, or pick one up with Space and move it with the arrow keys. "Move to…" in a document's menu puts it inside another without dragging.
+- **Give a document in a collection a place in the sidebar.** Choose "Move to…" in the collection's table or in the document's settings, then pick a page or the top level. It stays in its collections.
 - **Create a collection.** Add a collection from the sidebar, or insert the "Collection view" block in a document and create one from there. Name it, then start adding properties.
 - **Add properties.** Open the collection, add a property, and choose its type.
 - **Add documents to a collection.** Add one from the table and fill in its properties inline, or open it to edit it in full.

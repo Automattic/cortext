@@ -7,7 +7,12 @@ import {
 import { DataViews } from '@wordpress/dataviews/wp';
 import { useMemo } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
-import { box as archiveIcon, closeSmall, trash } from '@wordpress/icons';
+import {
+	box as archiveIcon,
+	closeSmall,
+	moveTo as moveIcon,
+	trash,
+} from '@wordpress/icons';
 
 // `layout` replaces DataViews' own layout, for layouts Cortext renders itself.
 // `viewOptions` shows first in View options:
@@ -65,6 +70,7 @@ export function DataViewsBulkSelectionControls( {
 	selectedIds,
 	visibleIds,
 	onArchiveSelected,
+	onMoveSelected,
 	onClearSelection,
 	onDeleteSelected,
 	onToggleVisibleSelection,
@@ -129,6 +135,16 @@ export function DataViewsBulkSelectionControls( {
 			>
 				{ selectedCount > 0 && (
 					<Button
+						icon={ moveIcon }
+						label={ __( 'Move selected', 'cortext' ) }
+						onClick={ onMoveSelected }
+						size="compact"
+						showTooltip
+						tooltipPosition="top"
+					/>
+				) }
+				{ selectedCount > 0 && (
+					<Button
 						icon={ archiveIcon }
 						label={ __( 'Archive selected', 'cortext' ) }
 						onClick={ onArchiveSelected }
@@ -170,6 +186,7 @@ export function DataViewsSelectionFooter( {
 	totalItems,
 	totalPages,
 	onArchiveSelected,
+	onMoveSelected,
 	onClearSelection,
 	onDeleteSelected,
 	onToggleVisibleSelection,
@@ -193,6 +210,7 @@ export function DataViewsSelectionFooter( {
 						selectedIds={ selectedIds }
 						visibleIds={ visibleIds }
 						onArchiveSelected={ onArchiveSelected }
+						onMoveSelected={ onMoveSelected }
 						onClearSelection={ onClearSelection }
 						onDeleteSelected={ onDeleteSelected }
 						onToggleVisibleSelection={ onToggleVisibleSelection }

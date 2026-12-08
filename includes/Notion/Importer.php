@@ -1858,6 +1858,16 @@ final class Importer {
 	}
 
 	/**
+	 * Whether a document came in as a collection's row. It stays one for the
+	 * import when it's moved into the page tree.
+	 *
+	 * @param int $document_id Document ID.
+	 */
+	public static function is_imported_row( int $document_id ): bool {
+		return TraitTaxonomy::is_trait_id( (int) get_post_meta( $document_id, self::META_SYNC_OWNER, true ) );
+	}
+
+	/**
 	 * Records when a page was last edited in Notion, so its content and look
 	 * are only brought in again once it changes.
 	 *
@@ -2805,10 +2815,11 @@ final class Importer {
 	 * leaves stays this collection's, so it comes back if Notion has it
 	 * again. Rows imported before their collection was recorded count as
 	 * this one's. Documents that got the trait in Cortext, pages in the tree
-	 * included, are left alone, and so are archived and locked rows and rows
-	 * with a made-up id (`MADE_UP_ID_PREFIX`). Nothing moves when a newer
-	 * run of the collection has started. Call it only after a run went
-	 * through every row Notion has.
+	 * included, are left alone, and so are imported rows moved into the tree,
+	 * archived and locked rows, and rows with a made-up id
+	 * (`MADE_UP_ID_PREFIX`). Nothing moves when a newer run of the collection
+	 * has started. Call it only after a run went through every row Notion
+	 * has.
 	 *
 	 * @param int    $collection_id Collection document ID.
 	 * @param string $run_id        Id of the run that just finished.
@@ -2958,7 +2969,9 @@ final class Importer {
 			);
 			foreach ( $children as $child ) {
 				$id = (int) $child->ID;
-				if ( ! $this->belongs_to_run( $id, $root_id, $run_id ) || get_post_meta( $id, self::META_ROW_SYNC_RUN, true ) === $run_id ) {
+				// A collection's row moved under a page is that collection's
+				// to sync, not this sweep's.
+				if ( self::is_imported_row( $id ) || ! $this->belongs_to_run( $id, $root_id, $run_id ) || get_post_meta( $id, self::META_ROW_SYNC_RUN, true ) === $run_id ) {
 					$parents[] = $id;
 					continue;
 				}

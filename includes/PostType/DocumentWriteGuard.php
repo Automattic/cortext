@@ -24,10 +24,11 @@ use WP_REST_Request;
 final class DocumentWriteGuard {
 
 	/**
-	 * Request keys a move sends. A frozen document can still be moved, since
-	 * its place in the tree isn't part of its content.
+	 * Request keys a move sends, including the one that gives a row a place
+	 * in the tree. A frozen document can still be moved, since its place in
+	 * the tree isn't part of its content.
 	 */
-	private const MOVE_PARAMS = array( 'parent', 'menu_order' );
+	private const MOVE_PARAMS = array( 'parent', 'menu_order', DocumentPlacement::REST_FIELD );
 
 	/** Request keys that never change the document. */
 	private const IGNORED_PARAMS = array( 'id', 'context', '_locale', '_fields', '_envelope', '_method' );

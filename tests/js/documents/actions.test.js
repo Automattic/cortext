@@ -29,6 +29,7 @@ import {
 	emptyTrash,
 	freezeDocument,
 	moveDocument,
+	moveDocuments,
 	renameDocument,
 	restoreDocument,
 	setHomeDocument,
@@ -254,6 +255,96 @@ describe( 'renameDocument and moveDocument', () => {
 		} );
 		expect( ctx.createSuccessNotice ).toHaveBeenCalledWith(
 			'Document moved.',
+			{ id: 'cortext-document-move-success', type: 'snackbar' }
+		);
+	} );
+} );
+
+describe( 'moveDocuments', () => {
+	beforeEach( () => {
+		runAbility.mockClear();
+	} );
+
+	it( 'moves rows one at a time and says they stay in their collections', async () => {
+		const ctx = makeCtx();
+		runAbility.mockResolvedValueOnce( {} ).mockResolvedValueOnce( {} );
+		apiFetch
+			.mockResolvedValueOnce( { id: 9, parent: 4 } )
+			.mockResolvedValueOnce( { id: 10, parent: 4 } );
+
+		await moveDocuments(
+			[
+				{ id: 9, parent: 0, cortext_in_tree: false },
+				{ id: 10, parent: 0, cortext_in_tree: false },
+			],
+			4,
+			ctx
+		);
+
+		expect( runAbility.mock.calls ).toEqual( [
+			[ 'cortext/document-move', { id: 9, parent: 4 } ],
+			[ 'cortext/document-move', { id: 10, parent: 4 } ],
+		] );
+		expectRecordFetched( 9 );
+		expectRecordFetched( 10 );
+		expectLifecycleInvalidations( ctx );
+		expect( ctx.createSuccessNotice ).toHaveBeenCalledTimes( 1 );
+		expect( ctx.createSuccessNotice ).toHaveBeenCalledWith(
+			'2 documents moved. They stay in their collections too.',
+			{ id: 'cortext-document-move-success', type: 'snackbar' }
+		);
+	} );
+
+	it( 'refreshes for the documents that moved and says how many did not', async () => {
+		const ctx = makeCtx();
+		runAbility
+			.mockResolvedValueOnce( {} )
+			.mockRejectedValueOnce( new Error( 'Not there.' ) );
+		apiFetch.mockResolvedValueOnce( { id: 9, parent: 4 } );
+
+		await expect(
+			moveDocuments(
+				[
+					{ id: 9, parent: 0 },
+					{ id: 10, parent: 0 },
+				],
+				4,
+				ctx
+			)
+		).rejects.toThrow( "1 document couldn't be moved: Not there." );
+
+		expectRecordFetched( 9 );
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+		expectLifecycleInvalidations( ctx );
+		expect( ctx.createSuccessNotice ).toHaveBeenCalledWith(
+			'Document moved.',
+			{ id: 'cortext-document-move-success', type: 'snackbar' }
+		);
+	} );
+
+	it( 'rethrows the error of a single document', async () => {
+		const ctx = makeCtx();
+		const error = new Error( 'Not there.' );
+		runAbility.mockRejectedValueOnce( error );
+
+		await expect(
+			moveDocuments( [ { id: 9, parent: 0 } ], 4, ctx )
+		).rejects.toBe( error );
+		expect( ctx.createSuccessNotice ).not.toHaveBeenCalled();
+	} );
+
+	it( 'says a single row stays in its collections', async () => {
+		const ctx = makeCtx();
+		mockAbility( {}, { id: 9, parent: 0 } );
+
+		await moveDocuments(
+			[ { id: 9, parent: 0, cortext_in_tree: false } ],
+			0,
+			ctx
+		);
+
+		expect( ctx.createSuccessNotice ).toHaveBeenCalledWith(
+			'Document moved. It stays in its collections too.',
 			{ id: 'cortext-document-move-success', type: 'snackbar' }
 		);
 	} );

@@ -8,9 +8,10 @@
  * tables) carries at least one. Only documents outside the tree are marked,
  * so anything without the mark, collections included, is in the tree.
  *
- * Moving a document between the two is not supported yet, so a document
- * outside the tree has no parent. It can still be one: pages sit under a row
- * through `post_parent`, outside the sidebar, which doesn't list rows.
+ * A document outside the tree has no parent, but it can be one: pages sit under
+ * a row through `post_parent`, outside the sidebar, which doesn't list rows.
+ * Setting `cortext_in_tree` to true gives the document a place in the tree,
+ * where it keeps its traits and the pages inside it.
  *
  * @package Cortext
  */
@@ -29,12 +30,12 @@ final class DocumentPlacement {
 	/** Present only on documents that live outside the page tree. */
 	public const OUTSIDE_TREE_META = '_cortext_outside_tree';
 
-	/** Read-only REST field: whether the document lives in the page tree. */
+	/** REST field: whether the document lives in the page tree. */
 	public const REST_FIELD = 'cortext_in_tree';
 
 	public function register(): void {
 		add_action( 'rest_api_init', array( $this, 'register_rest_field' ) );
-		add_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( $this, 'guard_rest_parent' ), 9, 2 );
+		add_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( $this, 'guard_rest_placement' ), 9, 2 );
 	}
 
 	public function register_rest_field(): void {
@@ -42,12 +43,16 @@ final class DocumentPlacement {
 			Document::POST_TYPE,
 			self::REST_FIELD,
 			array(
-				'get_callback' => static fn( array $post ): bool => self::is_in_tree( (int) $post['id'] ),
-				'schema'       => array(
-					'description' => __( 'Whether the document lives in the page tree.', 'cortext' ),
+				'get_callback'    => static fn( array $post ): bool => self::is_in_tree( (int) $post['id'] ),
+				'update_callback' => static function ( bool $in_tree, \WP_Post $post ): void {
+					if ( $in_tree ) {
+						self::place_in_tree( (int) $post->ID );
+					}
+				},
+				'schema'          => array(
+					'description' => __( 'Whether the document lives in the page tree. Sending true gives a document outside the tree a place in it; a document can\'t leave the tree yet.', 'cortext' ),
 					'type'        => 'boolean',
 					'context'     => array( 'view', 'edit' ),
-					'readonly'    => true,
 				),
 			)
 		);
@@ -91,20 +96,34 @@ final class DocumentPlacement {
 
 	/**
 	 * Keeps documents outside the tree without a parent: a new row can't be
-	 * created under a page, and an existing one can't be moved under one.
+	 * created under a page, and an existing one can only go under one when
+	 * the same request places it in the tree. Nothing leaves the tree yet.
 	 *
 	 * @param \stdClass|WP_Error $prepared_post Prepared post (or earlier error).
 	 * @param WP_REST_Request    $request       REST request.
 	 * @return \stdClass|WP_Error
 	 */
-	public function guard_rest_parent( $prepared_post, WP_REST_Request $request ) {
-		if ( $prepared_post instanceof WP_Error || empty( $prepared_post->post_parent ) ) {
+	public function guard_rest_placement( $prepared_post, WP_REST_Request $request ) {
+		if ( $prepared_post instanceof WP_Error ) {
 			return $prepared_post;
 		}
 
-		$post_id    = (int) ( $prepared_post->ID ?? 0 );
+		$post_id = (int) ( $prepared_post->ID ?? 0 );
+		if ( false === $request->get_param( self::REST_FIELD ) && $post_id > 0 && self::is_in_tree( $post_id ) ) {
+			return new WP_Error(
+				'cortext_leave_tree_unsupported',
+				__( 'A document can\'t leave the page tree yet.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		if ( empty( $prepared_post->post_parent ) ) {
+			return $prepared_post;
+		}
+
 		$is_new_row = $post_id < 1 && (int) $request->get_param( 'cortext_trait' ) > 0;
-		if ( $is_new_row || ( $post_id > 0 && ! self::is_in_tree( $post_id ) ) ) {
+		$stays_out  = $post_id > 0 && ! self::is_in_tree( $post_id ) && true !== $request->get_param( self::REST_FIELD );
+		if ( $is_new_row || $stays_out ) {
 			return self::parent_error();
 		}
 

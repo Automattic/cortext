@@ -576,6 +576,8 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		foreach ( $response['rows'] as $row ) {
 			$this->assertArrayNotHasKey( 'parent', $row );
 			$this->assertArrayNotHasKey( 'child_count', $row );
+			$this->assertArrayNotHasKey( 'cortext_tree_parent', $row );
+			$this->assertArrayNotHasKey( 'cortext_in_tree', $row );
 		}
 	}
 

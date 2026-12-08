@@ -41,6 +41,7 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentLastEditor;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Relations;
 use Cortext\Runtime\Features;
@@ -2491,18 +2492,25 @@ final class RowsController {
 			'featured_media'   => $cover_id,
 			'cover'            => $this->cover_data_for_post( $post ),
 			'meta'             => $meta,
-		) + self::icon_address( $icon );
+		) + self::icon_address( $icon ) + array(
+			// Where the document sits in the page tree, for "Move to".
+			// `parent` above is its parent among sub-items.
+			'cortext_tree_parent'         => (int) $post->post_parent,
+			DocumentPlacement::REST_FIELD => DocumentPlacement::is_in_tree( (int) $post->ID ),
+		);
 		if ( null === $public_keys ) {
 			return $row;
 		}
 
-		// A public read leaves out the lock, edit access and user IDs, and every built-in
-		// column its views don't show.
+		// A public read leaves out the lock, edit access, place in the page tree
+		// and user IDs, and every built-in column its views don't show.
 		$hidden = array(
-			'cortext_frozen'   => true,
-			'cortext_can_edit' => true,
-			'created_by_id'    => true,
-			'modified_by_id'   => true,
+			'cortext_frozen'              => true,
+			'cortext_can_edit'            => true,
+			'cortext_tree_parent'         => true,
+			DocumentPlacement::REST_FIELD => true,
+			'created_by_id'               => true,
+			'modified_by_id'              => true,
 		);
 		foreach ( array( 'created_at', 'modified_at', 'created_by', 'modified_by' ) as $key ) {
 			if ( ! isset( $public_keys[ $key ] ) ) {

@@ -3089,6 +3089,35 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		);
 	}
 
+	public function test_rows_report_their_place_in_the_page_tree(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$fixture   = $this->create_collection_fixture( 'placed' );
+		$hierarchy = $this->turn_on_sub_items( $fixture['collection_id'] );
+		$parent_id = $this->create_row_for_collection( $fixture['collection_id'], 'Parent' );
+		$child_id  = $this->create_sub_item( $fixture['collection_id'], 'Child', $parent_id, $hierarchy );
+		$page_id   = (int) wp_insert_post( array( 'post_type' => Document::POST_TYPE ) );
+		wp_update_post(
+			array(
+				'ID'          => $child_id,
+				'post_parent' => $page_id,
+			)
+		);
+		DocumentPlacement::place_in_tree( $child_id );
+
+		$response = $this->query_rows(
+			array(
+				'trait'   => $fixture['collection_id'],
+				'include' => array( $parent_id, $child_id ),
+			)
+		);
+		$rows     = array_column( $response->get_data()['rows'], null, 'id' );
+
+		$this->assertFalse( $rows[ $parent_id ]['cortext_in_tree'] );
+		$this->assertTrue( $rows[ $child_id ]['cortext_in_tree'] );
+		$this->assertSame( $page_id, $rows[ $child_id ]['cortext_tree_parent'] );
+		$this->assertSame( $parent_id, $rows[ $child_id ]['parent'], 'It stays a sub-item too.' );
+	}
+
 	public function test_rows_list_every_level_without_the_parent_param(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$fixture   = $this->create_collection_fixture( 'subitemflat' );

@@ -1,7 +1,7 @@
 <?php
 /**
  * Tests for Cortext\PostType\DocumentPlacement: whether a document lives in
- * the page tree, and the rules that keep a row out of it.
+ * the page tree, and the rules for moving a row into it.
  *
  * @package Cortext
  */
@@ -11,7 +11,9 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentPlacement;
+use Cortext\PostType\DocumentWriteGuard;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_REST_Request;
@@ -89,7 +91,7 @@ final class Test_Document_Placement extends BaseTestCase {
 		$this->assertSame( 'cortext_parent_outside_tree', $response->get_data()['code'] );
 	}
 
-	public function test_a_row_cannot_move_under_a_page_but_a_page_can(): void {
+	public function test_a_row_cannot_move_under_a_page_without_being_placed_in_the_tree(): void {
 		$collection_id = $this->create_collection();
 		$parent_id     = $this->create_document( array() )->get_data()['id'];
 		$page_id       = $this->create_document( array() )->get_data()['id'];
@@ -112,6 +114,87 @@ final class Test_Document_Placement extends BaseTestCase {
 		$this->assertSame( 200, $this->move( $row_id, 0 )->get_status() );
 	}
 
+	public function test_a_row_placed_in_the_tree_goes_under_a_page_and_keeps_its_traits(): void {
+		$collection_id = $this->create_collection();
+		$parent_id     = $this->create_document( array() )->get_data()['id'];
+		$row_id        = $this->create_document( array( 'cortext_trait' => $collection_id ) )->get_data()['id'];
+
+		$response = $this->move( $row_id, $parent_id, array( DocumentPlacement::REST_FIELD => true ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertTrue( $response->get_data()[ DocumentPlacement::REST_FIELD ] );
+		$this->assertSame( $parent_id, get_post( $row_id )->post_parent );
+		$this->assertSame(
+			array( (string) $collection_id ),
+			wp_get_object_terms( $row_id, TraitTaxonomy::TAXONOMY, array( 'fields' => 'slugs' ) )
+		);
+	}
+
+	public function test_a_row_can_be_placed_at_the_top_level_of_the_tree(): void {
+		$collection_id = $this->create_collection();
+		$row_id        = $this->create_document( array( 'cortext_trait' => $collection_id ) )->get_data()['id'];
+
+		$response = $this->move( $row_id, 0, array( DocumentPlacement::REST_FIELD => true ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertTrue( DocumentPlacement::is_in_tree( $row_id ) );
+	}
+
+	public function test_a_page_cannot_be_taken_out_of_the_tree_yet(): void {
+		$page_id = $this->create_document( array() )->get_data()['id'];
+
+		$response = $this->move( $page_id, 0, array( DocumentPlacement::REST_FIELD => false ) );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_leave_tree_unsupported', $response->get_data()['code'] );
+		$this->assertTrue( DocumentPlacement::is_in_tree( $page_id ) );
+	}
+
+	public function test_a_row_can_send_back_that_it_is_outside_the_tree(): void {
+		$collection_id = $this->create_collection();
+		$row_id        = $this->create_document( array( 'cortext_trait' => $collection_id ) )->get_data()['id'];
+
+		$response = $this->move( $row_id, 0, array( DocumentPlacement::REST_FIELD => false ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertFalse( DocumentPlacement::is_in_tree( $row_id ) );
+	}
+
+	public function test_a_page_can_move_in_and_out_of_a_row(): void {
+		$collection_id = $this->create_collection();
+		$row_id        = $this->create_document( array( 'cortext_trait' => $collection_id ) )->get_data()['id'];
+		$page_id       = $this->create_document( array() )->get_data()['id'];
+
+		$this->assertSame( 200, $this->move( $page_id, $row_id )->get_status() );
+		$this->assertSame( $row_id, get_post( $page_id )->post_parent );
+		$this->assertSame( 200, $this->move( $page_id, 0 )->get_status() );
+		$this->assertSame( 0, get_post( $page_id )->post_parent );
+	}
+
+	public function test_pages_inside_a_row_stay_inside_it_when_it_is_placed_in_the_tree(): void {
+		$collection_id = $this->create_collection();
+		$row_id        = $this->create_document( array( 'cortext_trait' => $collection_id ) )->get_data()['id'];
+		$page_id       = $this->create_document( array( 'parent' => $row_id ) )->get_data()['id'];
+
+		$this->move( $row_id, 0, array( DocumentPlacement::REST_FIELD => true ) );
+
+		$this->assertTrue( DocumentPlacement::is_in_tree( $row_id ) );
+		$this->assertSame( $row_id, get_post( $page_id )->post_parent );
+	}
+
+	public function test_a_locked_row_can_still_be_placed_in_the_tree(): void {
+		( new DocumentWriteGuard() )->register();
+		$collection_id = $this->create_collection();
+		$parent_id     = $this->create_document( array() )->get_data()['id'];
+		$row_id        = $this->create_document( array( 'cortext_trait' => $collection_id ) )->get_data()['id'];
+		DocumentFreeze::freeze( $row_id );
+
+		$response = $this->move( $row_id, $parent_id, array( DocumentPlacement::REST_FIELD => true ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertTrue( DocumentPlacement::is_in_tree( $row_id ) );
+	}
+
 	private function create_document( array $params ): \WP_REST_Response {
 		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
 		$request->set_param( 'title', 'Document ' . wp_generate_uuid4() );
@@ -122,9 +205,12 @@ final class Test_Document_Placement extends BaseTestCase {
 		return rest_do_request( $request );
 	}
 
-	private function move( int $id, int $parent_id ): \WP_REST_Response {
+	private function move( int $id, int $parent_id, array $params = array() ): \WP_REST_Response {
 		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents/' . $id );
 		$request->set_param( 'parent', $parent_id );
+		foreach ( $params as $key => $value ) {
+			$request->set_param( $key, $value );
+		}
 		return rest_do_request( $request );
 	}
 

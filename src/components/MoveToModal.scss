@@ -1,0 +1,16 @@
+.cortext-move-to__destinations {
+	max-height: 320px;
+	margin-top: 8px;
+	overflow-y: auto;
+}
+
+.cortext-move-to__empty {
+	margin: 8px;
+	color: var(--cortext-text-muted);
+}
+
+.cortext-move-to__error {
+	margin: 8px 0 0;
+	color: var(--cortext-danger);
+	font-size: 12px;
+}

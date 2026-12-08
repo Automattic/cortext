@@ -91,7 +91,6 @@ use Cortext\Notion\Preview;
 use Cortext\Notion\Source;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
-use Cortext\PostType\DocumentPlacement;
 use Cortext\Runtime\UsageStats;
 use WP_Error;
 use WP_REST_Request;
@@ -2201,7 +2200,7 @@ final class NotionController {
 			// a page does, and the pages phase brings their content in
 			// before the row's, which then links to them.
 			$holds   = empty( $state['page']['unreachable'] ) && self::holds_documents( $state['page']['blocks'] );
-			$is_row  = ! DocumentPlacement::is_in_tree( $row_id );
+			$is_row  = Importer::is_imported_row( $row_id );
 			$is_full = empty( $state['page']['unreachable'] ) && empty( $state['page']['partial'] );
 			// A row that no longer holds anything goes back to being fetched
 			// only when it changes, unless part of it couldn't be read.
@@ -2626,7 +2625,7 @@ final class NotionController {
 	 * @param int      $row_id   Document whose content was just written.
 	 */
 	private function sweep_row( Importer $importer, array &$job, string $job_id, int $row_id ): void {
-		if ( $job['updating'] && $job['complete'] && ! DocumentPlacement::is_in_tree( $row_id ) ) {
+		if ( $job['updating'] && $job['complete'] && Importer::is_imported_row( $row_id ) ) {
 			$job['trashed'] += $importer->trash_missing_under( $row_id, $job_id );
 		}
 	}

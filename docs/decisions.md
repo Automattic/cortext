@@ -42,6 +42,14 @@ Desktop runtime and packaging decisions live in [desktop decisions](desktop-deci
 
 **Revisit when.** The `rows_sort_relation_title` latency in the benchmark summary pulls well away from the other row-page scenarios. The field-value index already stores target IDs, so an index branch could join titles from there without changing the order.
 
+## 2026-12-08: A row can move into the page tree
+
+**Decision.** "Move to…" gives a row a place in the page tree, under a page or at the top level, and it keeps its traits. The request sends `cortext_in_tree: true` along with the parent, and the `cortext/document-move` ability adds it on its own for a row. Without it, a row still can't take a parent. Pages inside the row stay inside it, so they show up in the sidebar with it. The other way, taking a page with traits out of the tree, isn't supported yet: a document in the tree that sends `false` gets a 400.
+
+**Why.** Moving a document between the tree and its collections is the last open part of [#445](https://github.com/Automattic/cortext/issues/445). Asking for the placement explicitly keeps a stray `parent` from turning a row into a page, and lets "Top level" place a row whose parent is already 0.
+
+**Trade-off.** Rows that move into the tree become pages for every cascade: archiving or trashing their collection no longer takes them along, and a Notion reimport still updates them but no longer retires them.
+
 ## 2026-11-30: Where a document lives is stored, not derived from its traits
 
 **Decision.** A document's place and its traits are independent. A page lives in the page tree with or without traits; a row lives only in its collections and keeps at least one trait. Rows carry a private `_cortext_outside_tree` meta, exposed read-only as `cortext_in_tree`, and the tree queries filter on it instead of on "has no trait term". A row has no parent while moving documents between the tree and collections is unsupported.

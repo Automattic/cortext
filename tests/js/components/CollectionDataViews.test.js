@@ -137,6 +137,11 @@ jest.mock(
 	() => ( props ) => mockSubItemRowReorder( props )
 );
 jest.mock( '../../../src/components/GridNewRowPortal', () => () => null );
+const mockMoveToModal = jest.fn( () => null );
+jest.mock( '../../../src/components/MoveToModal', () => ( props ) => {
+	mockMoveToModal( props );
+	return null;
+} );
 jest.mock(
 	'../../../src/components/TableCalculationsFooter',
 	() => () => null
@@ -1423,6 +1428,7 @@ describe( 'CollectionDataViews archive actions', () => {
 			'lock-row',
 			'unlock-row',
 			'duplicate-row',
+			'move-row',
 			'row-visibility',
 			'archive-row',
 			'delete-row',
@@ -1481,6 +1487,47 @@ describe( 'CollectionDataViews archive actions', () => {
 			'Nope'
 		);
 		expect( rowsState.refresh ).not.toHaveBeenCalled();
+	} );
+
+	it( 'opens the move picker with the place in the tree, not among sub-items', () => {
+		const rows = [
+			{ id: 1, parent: 2, cortext_tree_parent: 30 },
+			{ id: 3, cortext_can_edit: false },
+		];
+		const { action } = renderRowActions( rows );
+
+		act( () => action( 'move-row' ).callback( rows ) );
+
+		const { records } = mockMoveToModal.mock.calls.at( -1 )[ 0 ];
+		expect( records.map( ( { id, parent } ) => [ id, parent ] ) ).toEqual( [
+			[ 1, 30 ],
+		] );
+	} );
+
+	it( 'drops the selection when only some of the rows could move', async () => {
+		const rows = [ { id: 1 }, { id: 2 } ];
+		const { action } = renderRowActions( rows );
+		const latestView = () => mockDataViews.mock.calls.at( -1 )[ 0 ];
+		// The table takes a selection change only after a click on a checkbox.
+		const checkbox = document.createElement( 'span' );
+		checkbox.className = 'dataviews-selection-checkbox';
+		document.querySelector( '.dataviews-wrapper' ).append( checkbox );
+		fireEvent.click( checkbox );
+		checkbox.remove();
+		act( () => latestView().onChangeSelection( [ '1', '2' ] ) );
+		expect( latestView().selection ).toEqual( [ '1', '2' ] );
+
+		act( () => action( 'move-row' ).callback( rows ) );
+		const { onMove } = mockMoveToModal.mock.calls.at( -1 )[ 0 ];
+		runAbility
+			.mockResolvedValueOnce( { id: 1 } )
+			.mockRejectedValueOnce( new Error( 'Nope' ) );
+		apiFetch.mockReset().mockResolvedValueOnce( { id: 1 } );
+		await act( async () => {
+			await expect( onMove( 0 ) ).rejects.toThrow( 'Nope' );
+		} );
+
+		expect( latestView().selection ).toEqual( [] );
 	} );
 
 	it( 'archives one row like the sidebar, with an Undo that unarchives it', async () => {

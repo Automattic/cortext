@@ -16,7 +16,7 @@ Cortext registers its actions with the WordPress [Abilities API](https://develop
 | `cortext/collection-document-create` | Creates a document in a collection, with optional property values. |
 | `cortext/document-update` | Changes a document's property values. Properties left out keep theirs. |
 | `cortext/document-rename` | Changes a document's title. |
-| `cortext/document-move` | Puts a document under another one, or at the top level, with everything inside it. |
+| `cortext/document-move` | Puts a document under another one, or at the top level, with everything inside it. A document that lives only in collections gets a place in the page tree and stays in them. |
 | `cortext/document-archive` | Archives a document and the documents inside it. |
 | `cortext/document-unarchive` | Brings an archived document and the documents inside it back. |
 | `cortext/document-trash` | Moves a document and the documents inside it to Trash. Never deletes for good. |

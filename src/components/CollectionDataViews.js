@@ -21,6 +21,7 @@ import {
 	box as archiveIcon,
 	copy,
 	lock,
+	moveTo as moveIcon,
 	people as peopleIcon,
 	plus,
 	starEmpty,
@@ -74,6 +75,7 @@ import {
 	collectionViewFields,
 } from './CollectionDataViewFields';
 import GridNewRowPortal from './GridNewRowPortal';
+import MoveToModal from './MoveToModal';
 import { CollectionRowsSkeleton } from './Skeleton';
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
@@ -146,6 +148,7 @@ import {
 	unarchiveDocuments,
 	undoAction,
 	unfreezeDocument,
+	moveDocuments,
 } from '../documents/actions';
 import { DOCUMENT_POST_TYPE } from '../collections';
 import { canEditRow } from '../documents/readOnly';
@@ -1350,6 +1353,48 @@ export default function CollectionDataViews( {
 	);
 
 	const [ rowActionError, setRowActionError ] = useState( null );
+	const [ rowsToMove, setRowsToMove ] = useState( null );
+	const openMoveRows = useCallback( ( rows ) => {
+		const movable = rows.filter( canEditRow );
+		if ( movable.length > 0 ) {
+			// In a table, a row's `parent` is its parent among sub-items.
+			setRowsToMove(
+				movable.map( ( row ) => ( {
+					...row,
+					parent: row.cortext_tree_parent,
+				} ) )
+			);
+		}
+	}, [] );
+
+	const moveRows = useCallback(
+		async ( parentId ) => {
+			try {
+				await moveDocuments( rowsToMove, parentId, {
+					createSuccessNotice,
+					invalidateResolution,
+					receiveEntityRecords,
+				} );
+			} finally {
+				// The selection holds the rows as they were before the move,
+				// and some may have moved even when it fails.
+				setSelectedRowIds( ( current ) =>
+					removeDeletedSelection(
+						current,
+						rowsToMove.map( ( row ) => row.id )
+					)
+				);
+				refresh();
+			}
+		},
+		[
+			createSuccessNotice,
+			invalidateResolution,
+			receiveEntityRecords,
+			refresh,
+			rowsToMove,
+		]
+	);
 
 	const {
 		isFavorite: isRowFavorite,
@@ -2055,6 +2100,15 @@ export default function CollectionDataViews( {
 			callback: ( items ) => duplicateRow( items?.[ 0 ] ),
 		} );
 		actions.push( {
+			id: 'move-row',
+			label: __( 'Move to…', 'cortext' ),
+			icon: moveIcon,
+			supportsBulk: true,
+			context: 'single',
+			isEligible: canEditRow,
+			callback: openMoveRows,
+		} );
+		actions.push( {
 			id: 'row-visibility',
 			label: __( 'Who can see this document?', 'cortext' ),
 			icon: peopleIcon,
@@ -2092,6 +2146,7 @@ export default function CollectionDataViews( {
 		duplicateRow,
 		isNested,
 		isRowFavorite,
+		openMoveRows,
 		openRowInMode,
 		requestArchiveRows,
 		requestDeleteRows,
@@ -2548,6 +2603,7 @@ export default function CollectionDataViews( {
 				selectedIds={ selectedRowIds }
 				visibleIds={ visibleRowIds }
 				onArchiveSelected={ requestArchiveSelectedRows }
+				onMoveSelected={ () => openMoveRows( selectedRows ) }
 				onClearSelection={ clearSelection }
 				onDeleteSelected={ requestDeleteSelectedRows }
 				onToggleVisibleSelection={ toggleVisibleRows }
@@ -2561,6 +2617,7 @@ export default function CollectionDataViews( {
 			totalItems={ activePaginationInfo?.totalItems ?? 0 }
 			totalPages={ activePaginationInfo?.totalPages ?? 0 }
 			onArchiveSelected={ requestArchiveSelectedRows }
+			onMoveSelected={ () => openMoveRows( selectedRows ) }
 			onClearSelection={ clearSelection }
 			onDeleteSelected={ requestDeleteSelectedRows }
 			onToggleVisibleSelection={ toggleVisibleRows }
@@ -2619,6 +2676,13 @@ export default function CollectionDataViews( {
 									: undefined
 							}
 						>
+							{ rowsToMove && (
+								<MoveToModal
+									records={ rowsToMove }
+									onMove={ moveRows }
+									onClose={ () => setRowsToMove( null ) }
+								/>
+							) }
 							{ rowError && (
 								<Notice
 									status="error"

@@ -1254,6 +1254,46 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 		$this->assertSame( array( $collection ), ( new Documents() )->membership_ids( $code_review ) );
 	}
 
+	public function test_a_row_moved_under_a_page_stays_when_the_page_is_imported_again(): void {
+		$this->run_import();
+		$row = $this->document( self::ROW_1 );
+		DocumentPlacement::place_in_tree( $row );
+		wp_update_post(
+			array(
+				'ID'          => $row,
+				'post_parent' => $this->document( self::ENGINEERING ),
+			)
+		);
+
+		$job = $this->run_import();
+
+		$this->assertSame( 0, $job['trashed'] );
+		$this->assertSame( 'private', get_post_status( $row ) );
+		$this->assertSame( array( $this->collection() ), ( new Documents() )->membership_ids( $row ) );
+	}
+
+	public function test_a_row_moved_into_the_tree_keeps_following_the_pages_inside_it(): void {
+		$this->child_pages[ self::ROW_1 ]      = array( self::ROW_NOTES );
+		$this->extra_blocks[ self::ROW_NOTES ] = array( $this->paragraph( array( $this->text( 'Chapter one.' ) ) ) );
+		$this->run_import();
+		$notes = $this->document( self::ROW_NOTES );
+		DocumentPlacement::place_in_tree( $this->document( self::ROW_1 ) );
+
+		$this->extra_blocks[ self::ROW_NOTES ] = array( $this->paragraph( array( $this->text( 'Chapter two.' ) ) ) );
+		$this->plain[ self::ROW_NOTES ]        = '2026-12-02T09:00:00.000Z';
+		$this->run_import();
+		$this->assertStringContainsString( '<p>Chapter two.</p>', $this->content( self::ROW_NOTES ) );
+
+		$this->child_pages[ self::ROW_1 ] = array();
+		$this->plain[ self::ROW_1 ]       = '2026-12-03T09:00:00.000Z';
+		$this->run_import();
+		$this->assertSame( 'trash', get_post_status( $notes ) );
+
+		$this->requests = array();
+		$this->run_import();
+		$this->assertEmpty( preg_grep( '#/blocks/' . self::id( self::ROW_1 ) . '/children#', $this->requests ), 'Once it holds nothing, it is fetched only when it changes.' );
+	}
+
 	public function test_a_page_counts_as_updated_once(): void {
 		$this->run_import();
 

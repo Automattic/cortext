@@ -54,4 +54,15 @@ describe( 'DataViewsBulkSelectionControls', () => {
 			screen.queryByRole( 'button', { name: 'Archive selected' } )
 		).toBeNull();
 	} );
+
+	it( 'opens the move picker for the selection', () => {
+		const onMoveSelected = jest.fn();
+		renderControls( { onMoveSelected } );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Move selected' } )
+		);
+
+		expect( onMoveSelected ).toHaveBeenCalledTimes( 1 );
+	} );
 } );

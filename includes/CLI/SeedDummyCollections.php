@@ -6357,7 +6357,11 @@ final class SeedDummyCollections {
 			$entry_content = $this->entry_content( $spec, $entry );
 			if ( $existing_entry_id > 0 ) {
 				list( $has_icon, $has_cover ) = $this->apply_missing_row_identity( $existing_entry_id, $spec['slug'], $entry_title );
-				DocumentPlacement::place_outside_tree( $existing_entry_id );
+				// A sample row someone moved under a page stays there; one
+				// moved to the top level goes back to its collection only.
+				if ( 0 === (int) get_post_field( 'post_parent', $existing_entry_id ) ) {
+					DocumentPlacement::place_outside_tree( $existing_entry_id );
+				}
 				$this->update_entry_content( $existing_entry_id, $entry_content, $has_icon, $has_cover );
 				$this->archive_seeded_descendant_if_needed(
 					$existing_entry_id,

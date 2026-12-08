@@ -15,6 +15,7 @@ import {
 	DOCUMENT_CREATED_EVENT,
 	notifyProductEvent,
 } from '../hooks/productEvents';
+import { isInTree } from './capabilities';
 import { cascadeFavorites } from './favorites';
 import { afterDocumentTrash, applyInvalidationPack } from './invalidation';
 import {
@@ -434,20 +435,101 @@ export async function renameDocument( record, title, ctx ) {
 	await ctx.touchRecent?.( { id: record.id } );
 }
 
-// Moves a document under another one, or to the top level with parent 0. It
-// goes last in its new branch, which the sidebar opens to show it.
+function moveNotice( records ) {
+	const count = records.length;
+	if ( records.some( ( record ) => ! isInTree( record ) ) ) {
+		return count === 1
+			? __(
+					'Document moved. It stays in its collections too.',
+					'cortext'
+			  )
+			: sprintf(
+					/* translators: %d: number of documents moved */
+					_n(
+						'%d document moved. It stays in its collections too.',
+						'%d documents moved. They stay in their collections too.',
+						count,
+						'cortext'
+					),
+					count
+			  );
+	}
+	return count === 1
+		? __( 'Document moved.', 'cortext' )
+		: sprintf(
+				/* translators: %d: number of documents moved */
+				_n(
+					'%d document moved.',
+					'%d documents moved.',
+					count,
+					'cortext'
+				),
+				count
+		  );
+}
+
+// Moves documents under another one, or to the top level with parent 0. Each
+// goes last in its new branch, so they move one at a time. A document that
+// lives only in collections gets a place in the tree and stays in them. When
+// some can't move, the rest still do and the lists refresh for them; then it
+// throws, saying how many didn't.
+export async function moveDocuments( records, parentId, ctx ) {
+	const movedRecords = [];
+	let firstError = null;
+	for ( const record of records ) {
+		try {
+			await runAbility( 'cortext/document-move', {
+				id: record.id,
+				parent: parentId,
+			} );
+			movedRecords.push( record );
+		} catch ( error ) {
+			firstError ??= error;
+		}
+	}
+
+	const moved = await Promise.all(
+		movedRecords.map( ( record ) =>
+			receiveChangedDocument( record.id, ctx )
+		)
+	);
+	if ( movedRecords.length > 0 ) {
+		applyInvalidationPack( ctx.invalidateResolution, afterDocumentTrash );
+		// Open the new parent in the sidebar, so the document shows where it
+		// went.
+		notifySidebarTreeChanged( {
+			revealId: Number( movedRecords[ 0 ].id ),
+		} );
+		ctx.createSuccessNotice?.( moveNotice( movedRecords ), {
+			id: 'cortext-document-move-success',
+			type: 'snackbar',
+		} );
+	}
+
+	if ( firstError ) {
+		if ( records.length === 1 ) {
+			throw firstError;
+		}
+		const failed = records.length - movedRecords.length;
+		throw new Error(
+			sprintf(
+				/* translators: 1: number of documents not moved, 2: reason */
+				_n(
+					"%1$d document couldn't be moved: %2$s",
+					"%1$d documents couldn't be moved: %2$s",
+					failed,
+					'cortext'
+				),
+				failed,
+				firstError?.message ?? ''
+			)
+		);
+	}
+	return moved;
+}
+
 export async function moveDocument( record, parentId, ctx ) {
-	await runAbility( 'cortext/document-move', {
-		id: record.id,
-		parent: parentId,
-	} );
-	const moved = await receiveChangedDocument( record.id, ctx );
-	applyInvalidationPack( ctx.invalidateResolution, afterDocumentTrash );
-	notifySidebarTreeChanged( { revealId: Number( record.id ) } );
-	ctx.createSuccessNotice?.( __( 'Document moved.', 'cortext' ), {
-		id: 'cortext-document-move-success',
-		type: 'snackbar',
-	} );
+	const [ moved ] = await moveDocuments( [ record ], parentId, ctx );
 	return moved;
 }
 

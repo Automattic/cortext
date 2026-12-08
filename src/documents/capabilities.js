@@ -24,7 +24,7 @@ export function definesTrait( record ) {
 /**
  * Whether the document lives in the page tree. Pages and collections do,
  * with or without traits; a row lives only in its collections. Records
- * fetched without the read-only `cortext_in_tree` field count as in the tree,
+ * fetched without the `cortext_in_tree` field count as in the tree,
  * like documents without the mark on the server.
  *
  * @param {Object} record Document record.

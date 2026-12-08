@@ -62,6 +62,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 
 		( new DocumentWriteGuard() )->register();
 		( new DocumentFreeze() )->register();
+		( new DocumentPlacement() )->register();
 
 		$archive_cascade = new ArchiveCascade();
 		$archive_cascade->register_status();
@@ -203,6 +204,44 @@ final class Test_Write_Abilities extends BaseTestCase {
 		);
 		remove_filter( 'wordbless_wpdb_query_results', $max_menu_order );
 		$this->assertSame( 6, (int) get_post_field( 'menu_order', $document_id ) );
+	}
+
+	public function test_move_document_places_a_row_last_in_the_tree_and_keeps_its_traits(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$tasks     = $this->create_document( 'Tasks' );
+		$parent_id = $this->create_document( 'Projects' );
+		$this->add_field( $tasks, 'Status' );
+		$this->create_document( 'Older child', 0, 'private', $parent_id );
+		$row_id = $this->create_row( $tasks, 'Ship it' );
+
+		$this->run_ability(
+			'cortext/document-move',
+			array(
+				'id'     => $row_id,
+				'parent' => $parent_id,
+			)
+		);
+
+		$this->assertTrue( DocumentPlacement::is_in_tree( $row_id ) );
+		$this->assertSame( $parent_id, (int) get_post_field( 'post_parent', $row_id ) );
+		$this->assertSame( 1, (int) get_post_field( 'menu_order', $row_id ) );
+		$this->assertSame( Documents::KIND_PAGE, Documents::kind_for_document( get_post( $row_id ) ) );
+		$this->assertSame( array( $tasks ), ( new Documents() )->membership_ids( $row_id ) );
+	}
+
+	public function test_move_document_places_a_row_at_the_top_level(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$row_id = $this->create_row( $this->create_document( 'Tasks' ), 'Ship it' );
+
+		$this->run_ability(
+			'cortext/document-move',
+			array(
+				'id'     => $row_id,
+				'parent' => 0,
+			)
+		);
+
+		$this->assertTrue( DocumentPlacement::is_in_tree( $row_id ) );
 	}
 
 	public function test_create_page_and_move_refuse_a_parent_that_is_not_a_live_document(): void {
