@@ -11,6 +11,7 @@ import {
 	duplicateTemplate,
 	fetchTemplates,
 	instantiateTemplate,
+	setTemplateDefault,
 	updateTemplate,
 } from '../../../src/templates/actions';
 
@@ -83,6 +84,18 @@ describe( 'template REST actions', () => {
 		expect( apiFetch ).toHaveBeenNthCalledWith( 2, {
 			path: '/cortext/v1/templates/2',
 			method: 'DELETE',
+		} );
+	} );
+
+	it( 'sets and clears the default template', async () => {
+		apiFetch.mockResolvedValue( { template: { id: 2 } } );
+
+		await setTemplateDefault( 2, true );
+
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/cortext/v1/templates/2',
+			method: 'POST',
+			data: { is_default: true },
 		} );
 	} );
 } );

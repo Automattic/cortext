@@ -600,6 +600,54 @@ export default function Sidebar( {
 		( parentId ) => createAndOpen( { parent: parentId } ),
 		[ createAndOpen ]
 	);
+	// The quick New buttons start from the default page template, if any.
+	// The menus keep a blank option next to the templates.
+	const defaultPageTemplate = useMemo(
+		() => pageTemplates.find( ( template ) => template.is_default ) ?? null,
+		[ pageTemplates ]
+	);
+	const createFromDefaultAndOpen = useCallback(
+		( input = {} ) => {
+			if ( ! defaultPageTemplate?.id ) {
+				return createAndOpen( input );
+			}
+			return createAndOpenWith(
+				async ( nextInput ) => {
+					try {
+						return await instantiateTemplate(
+							defaultPageTemplate.id,
+							nextInput
+						);
+					} catch ( error ) {
+						if ( error?.code !== 'cortext_template_not_found' ) {
+							throw error;
+						}
+						// The default was deleted elsewhere. Refresh the menus
+						// and start this one blank.
+						notifyTemplatesChanged( { kind: TEMPLATE_KIND_PAGE } );
+						return create( nextInput );
+					}
+				},
+				input,
+				__( "Couldn't create a document.", 'cortext' )
+			);
+		},
+		[
+			create,
+			createAndOpen,
+			createAndOpenWith,
+			defaultPageTemplate,
+			instantiateTemplate,
+		]
+	);
+	const createDefaultRootPage = useCallback(
+		() => createFromDefaultAndOpen(),
+		[ createFromDefaultAndOpen ]
+	);
+	const createDefaultChildPage = useCallback(
+		( parentId ) => createFromDefaultAndOpen( { parent: parentId } ),
+		[ createFromDefaultAndOpen ]
+	);
 	const createChildCollection = useCallback(
 		( parentId ) => createCollectionAndOpen( { parent: parentId } ),
 		[ createCollectionAndOpen ]
@@ -643,7 +691,9 @@ export default function Sidebar( {
 		isHomeUpdating,
 		autoRenameId,
 		onAutoRenameConsumed: () => setAutoRenameId( null ),
-		onCreateChild: createChildPage,
+		onCreateChild: templatesEnabled
+			? createDefaultChildPage
+			: createChildPage,
 		...( templatesEnabled
 			? {
 					onCreateBlankChild: createChildPage,
@@ -862,7 +912,11 @@ export default function Sidebar( {
 														'New document',
 														'cortext'
 													) }
-													onClick={ createRootPage }
+													onClick={
+														templatesEnabled
+															? createDefaultRootPage
+															: createRootPage
+													}
 												/>
 												<Dropdown
 													contentClassName="cortext-sidebar__create-menu"

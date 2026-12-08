@@ -161,6 +161,15 @@ final class Templates {
 		if ( $template instanceof WP_Error ) {
 			return $template;
 		}
+		// The default decides what New creates for everyone, so changing it
+		// takes more than access to the template itself.
+		if ( array_key_exists( 'is_default', $payload ) && ! current_user_can( 'edit_others_posts' ) ) {
+			return new WP_Error(
+				'cortext_template_default_forbidden',
+				__( "You can't change the default template.", 'cortext' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
+		}
 
 		$current = $this->template_meta( $template );
 		$merged  = array_merge(
@@ -193,6 +202,10 @@ final class Templates {
 			if ( $result instanceof WP_Error ) {
 				return $result;
 			}
+		}
+
+		if ( array_key_exists( 'is_default', $payload ) ) {
+			$this->set_default( $id, $normalized['kind'], $normalized['collection_id'], rest_sanitize_boolean( $payload['is_default'] ) );
 		}
 
 		update_post_meta( $id, TemplatePostType::META_KIND, $normalized['kind'] );
@@ -310,6 +323,7 @@ final class Templates {
 			'kind'          => $meta['kind'],
 			'collection_id' => $meta['collection_id'] > 0 ? $meta['collection_id'] : null,
 			'field_values'  => $meta['field_values'],
+			'is_default'    => '1' === (string) get_post_meta( (int) $template->ID, TemplatePostType::META_IS_DEFAULT, true ),
 			'modified'      => $template->post_modified_gmt,
 		);
 	}
@@ -357,6 +371,54 @@ final class Templates {
 			}
 		}
 		return $out;
+	}
+
+	/**
+	 * Makes a template the one the New action uses, or stops using it. There
+	 * is one default per kind, and for rows one per collection, so setting a
+	 * template clears the flag on the others.
+	 *
+	 * @param int    $id            Template id.
+	 * @param string $kind        Template kind.
+	 * @param int    $collection_id Collection, for row templates.
+	 * @param bool   $is_default    Whether it becomes the default.
+	 */
+	private function set_default( int $id, string $kind, int $collection_id, bool $is_default ): void {
+		if ( ! $is_default ) {
+			delete_post_meta( $id, TemplatePostType::META_IS_DEFAULT );
+			return;
+		}
+
+		$meta_query = array(
+			array(
+				'key'   => TemplatePostType::META_KIND,
+				'value' => $kind,
+			),
+			array(
+				'key'     => TemplatePostType::META_IS_DEFAULT,
+				'compare' => 'EXISTS',
+			),
+		);
+		if ( self::KIND_ROW === $kind ) {
+			$meta_query[] = array(
+				'key'   => TemplatePostType::META_COLLECTION_ID,
+				'value' => (string) $collection_id,
+			);
+		}
+		$others = get_posts(
+			array(
+				'post_type'      => TemplatePostType::POST_TYPE,
+				'post_status'    => array( 'private', 'draft', 'publish' ),
+				'posts_per_page' => -1,
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
+				'meta_query'     => $meta_query, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+			)
+		);
+		foreach ( $others as $other_id ) {
+			delete_post_meta( (int) $other_id, TemplatePostType::META_IS_DEFAULT );
+		}
+		update_post_meta( $id, TemplatePostType::META_IS_DEFAULT, '1' );
 	}
 
 	private function normalize_template_payload( array $payload, bool $creating ) {
