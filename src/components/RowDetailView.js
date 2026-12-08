@@ -24,6 +24,7 @@ import {
 
 import BacklinksToolbarButton from './BacklinksToolbarButton';
 import { openDocumentVisibility } from './DocumentVisibilityHost';
+import CommentsButton from './comments/CommentsButton';
 import DocumentEditedInfo from './DocumentEditedInfo';
 import FrozenBadge from './FrozenBadge';
 import { getPeekKind } from './peek/kinds';
@@ -268,6 +269,12 @@ function DetailShell( {
 								onClick={ onTogglePin }
 							/>
 						</div>
+					) : null }
+					{ toolbar.comments ? (
+						<CommentsButton
+							documentId={ documentId }
+							className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--icon"
+						/>
 					) : null }
 					{ toolbar.backlinks ? (
 						<BacklinksToolbarButton documentId={ documentId } />

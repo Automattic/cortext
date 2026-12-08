@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\CLI\Dev\SeedImageFetcher;
 use Cortext\Collections\ViewConfig;
+use Cortext\Comments\WpCommentStore;
 use Cortext\Documents;
 use Cortext\Editor\PropertyBindings;
 use Cortext\Editor\RevisionThrottle;
@@ -57,6 +58,7 @@ final class SeedDummyCollections {
 	 */
 	private const SEEDED_ONCE_META          = '_cortext_seeded_once';
 	private const SEEDED_HISTORY_META       = '_cortext_seeded_history';
+	private const SEEDED_COMMENTS_META      = '_cortext_seeded_comments';
 	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-08-child-page-links';
 	private const ENTRY_CONTENT_VERSION     = 'public-beta-row-seed-2026-06-02-humanized';
 	private const SEED_LOOKUP_POST_STATUSES = array(
@@ -282,6 +284,7 @@ final class SeedDummyCollections {
 		$this->seed_row_subpages();
 		$this->seed_lifecycle_examples();
 		$this->seed_history_examples( $collection_ids );
+		$this->seed_comments( $seed_user_id );
 		$this->seed_workspace_home( $seed_user_id, $workspace_page_id );
 		$this->seed_favorites( $seed_user_id, $workspace_page_id );
 
@@ -6817,6 +6820,66 @@ final class SeedDummyCollections {
 
 		update_post_meta( $task_id, self::SEEDED_HISTORY_META, '1' );
 		$this->log( "Gave '{$title}' a few earlier versions." );
+	}
+
+	/**
+	 * Adds comment threads to a page and a row, once: an open thread with a
+	 * reply and a resolved one, so the comments popover shows both states.
+	 *
+	 * @param int $user_id Author of the sample comments.
+	 */
+	private function seed_comments( int $user_id ): void {
+		$store   = new WpCommentStore();
+		$samples = array(
+			array(
+				'id'      => $this->find_seeded_page_id( 'Team Workspace' ),
+				'label'   => 'Team Workspace',
+				'threads' => array(
+					array(
+						'content'  => 'Should the bugs board live here too, or on its own page?',
+						'replies'  => array( 'Here for now. We can move it once it grows.' ),
+						'resolved' => false,
+					),
+					array(
+						'content'  => 'The project list needs a "Due" column.',
+						'replies'  => array( 'Added it.' ),
+						'resolved' => true,
+					),
+				),
+			),
+			array(
+				'id'      => $this->entry_id_by_title( 'tasks', 'Refresh welcome page copy' ),
+				'label'   => 'Refresh welcome page copy',
+				'threads' => array(
+					array(
+						'content'  => "Keep the first line short.\nPeople skim it on the way to the sidebar.",
+						'replies'  => array(),
+						'resolved' => false,
+					),
+				),
+			),
+		);
+
+		foreach ( $samples as $sample ) {
+			$document_id = (int) $sample['id'];
+			if ( $document_id < 1 || get_post_meta( $document_id, self::SEEDED_COMMENTS_META, true ) ) {
+				continue;
+			}
+			foreach ( $sample['threads'] as $thread ) {
+				$thread_id = $store->create( $document_id, 0, $user_id, $thread['content'] );
+				if ( $thread_id < 1 ) {
+					continue;
+				}
+				foreach ( $thread['replies'] as $reply ) {
+					$store->create( $document_id, $thread_id, $user_id, $reply );
+				}
+				if ( $thread['resolved'] ) {
+					$store->set_resolved( $thread_id, $user_id );
+				}
+			}
+			update_post_meta( $document_id, self::SEEDED_COMMENTS_META, '1' );
+			$this->log( "Added comments to '{$sample['label']}'." );
+		}
 	}
 
 	/**

@@ -7,62 +7,7 @@
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
-const signedOut = { cookies: [], origins: [] };
-
-async function signIn( browser, baseURL, user ) {
-	const context = await browser.newContext( {
-		baseURL,
-		storageState: signedOut,
-	} );
-	const page = await context.newPage();
-	await page.goto( '/wp-login.php' );
-	// wp-login.php focuses the username field a moment after load; wait for
-	// it so it doesn't land in the middle of filling the form.
-	await expect( page.locator( '#user_login' ) ).toBeFocused();
-	await page.locator( '#user_login' ).fill( user.username );
-	await page.locator( '#user_pass' ).fill( user.password );
-	await expect( page.locator( '#user_login' ) ).toHaveValue( user.username );
-	await expect( page.locator( '#user_pass' ) ).toHaveValue( user.password );
-	await page.locator( '#wp-submit' ).click();
-	await page.waitForURL( /wp-admin/ );
-	// Roles without Cortext can't save tour progress, and don't need to.
-	await page.evaluate( () =>
-		window.wp
-			?.apiFetch?.( {
-				path: '/cortext/v1/tour',
-				method: 'PUT',
-				data: { off: true, done: [] },
-			} )
-			?.catch( () => null )
-	);
-	return { context, page };
-}
-
-async function createUser( requestUtils, role ) {
-	const suffix = `${ Date.now().toString( 36 ) }${ Math.floor(
-		Math.random() * 1000
-	) }`;
-	const account = {
-		username: `${ role }-${ suffix }`,
-		email: `${ role }-${ suffix }@example.test`,
-		password: `${ role }-password-${ suffix }`,
-		roles: [ role ],
-	};
-	const created = await requestUtils.createUser( account );
-	return { ...account, id: created.id };
-}
-
-async function deleteUser( requestUtils, user ) {
-	try {
-		await requestUtils.rest( {
-			method: 'DELETE',
-			path: `/wp/v2/users/${ user?.id }`,
-			params: { force: true, reassign: 1 },
-		} );
-	} catch {
-		// Cleanup is best effort.
-	}
-}
+const { createUser, deleteUser, signIn } = require( '../utils' );
 
 async function openApp( page, appPath ) {
 	await page.goto( `/wp-admin/admin.php?page=cortext&p=/${ appPath }` );
