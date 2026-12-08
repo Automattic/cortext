@@ -77,7 +77,10 @@ final class FieldValues {
 		$this->ensure_post_types();
 
 		$index        = new FieldValueIndex();
-		$results      = $index->rebuild_collections( $this->collection_ids_from_args( $assoc_args ) );
+		$results      = $index->rebuild_collections(
+			$this->collection_ids_from_args( $assoc_args ),
+			! isset( $assoc_args['collection'] )
+		);
 		$total_rows   = 0;
 		$total_values = 0;
 

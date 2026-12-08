@@ -146,6 +146,9 @@ final class FieldValueIndex {
 		}
 
 		$state = $this->state();
+		// A missing table holds no data, whatever the state says, so the
+		// install has to come back stale and rebuild.
+		$previous_schema = $this->table_exists( true ) ? $state['schema'] : 0;
 		$this->update_state(
 			array(
 				'install_attempt' => self::SCHEMA_VERSION,
@@ -169,7 +172,7 @@ final class FieldValueIndex {
 		}
 
 		$this->update_state( array( 'schema' => self::SCHEMA_VERSION ) );
-		$this->set_post_install_status( $state['schema'], $state['status'] );
+		$this->set_post_install_status( $previous_schema, $state['status'] );
 		return true;
 	}
 
@@ -216,6 +219,17 @@ final class FieldValueIndex {
 			return;
 		}
 
+		// A plugin update gets a fresh set of automatic rebuild attempts, so a
+		// site without WP-CLI can recover once a fix ships.
+		if ( CORTEXT_VERSION !== $this->state()['version'] ) {
+			$this->update_state(
+				array(
+					'version'  => CORTEXT_VERSION,
+					'failures' => 0,
+				)
+			);
+		}
+
 		if ( $this->schema_is_current() && $this->table_exists() ) {
 			if ( $this->state()['disabled_since'] > 0 ) {
 				$this->update_state(
@@ -244,7 +258,11 @@ final class FieldValueIndex {
 	}
 
 	public function run_auto_rebuild(): void {
-		if ( ! $this->is_enabled() || $this->can_read() ) {
+		if (
+			! $this->is_enabled()
+			|| $this->can_read()
+			|| $this->state()['failures'] >= self::MAX_AUTO_REBUILD_FAILURES
+		) {
 			return;
 		}
 
@@ -253,9 +271,14 @@ final class FieldValueIndex {
 			return;
 		}
 
+		// Count the attempt before any work. A run killed by a time or memory
+		// limit never reaches the catch or finally below, and must still count
+		// toward the cap. A successful run resets the count.
+		$this->update_state( array( 'failures' => $this->state()['failures'] + 1 ) );
+
 		try {
 			if ( ! $this->install() ) {
-				$this->record_auto_rebuild_failure();
+				$this->schedule_auto_rebuild();
 				return;
 			}
 
@@ -281,14 +304,14 @@ final class FieldValueIndex {
 						implode( ', ', $failed )
 					)
 				);
-				$this->record_auto_rebuild_failure();
+				$this->schedule_auto_rebuild();
 				return;
 			}
 
 			$this->mark_ready();
-		} catch ( RuntimeException $exception ) {
+		} catch ( \Throwable $exception ) {
 			$this->mark_stale( $exception->getMessage() );
-			$this->record_auto_rebuild_failure();
+			$this->schedule_auto_rebuild();
 		} finally {
 			delete_option( self::AUTO_REBUILD_LOCK );
 		}
@@ -319,7 +342,8 @@ final class FieldValueIndex {
 		} else {
 			$enabled = ! in_array(
 				strtolower( trim( (string) $value ) ),
-				array( '0', 'false', 'no', 'off', 'disabled' ),
+				// update_option( ..., false ) stores an empty string.
+				array( '', '0', 'false', 'no', 'off', 'disabled' ),
 				true
 			);
 		}
@@ -340,17 +364,23 @@ final class FieldValueIndex {
 	}
 
 	public function rebuild_collection( int $collection_id ): array {
-		return $this->rebuild_collections( array( $collection_id ) )[ $collection_id ];
+		return $this->rebuild_collections( array( $collection_id ), false )[ $collection_id ];
 	}
 
 	/**
-	 * Rebuilds several collections and reports the index ready only once the
-	 * last one is done, so reads never see a half-built index as ready.
+	 * Rebuilds several collections.
+	 *
+	 * A complete rebuild reports the index ready once, after the last
+	 * collection, so reads never see a half-built index as ready. A partial
+	 * rebuild leaves the status it found, since other collections may still be
+	 * stale.
 	 *
 	 * @param int[] $collection_ids Collection post ids.
+	 * @param bool  $complete       Whether the ids cover every collection.
 	 * @return array<int, array> Rebuild result per collection id.
+	 * @throws \Throwable When a collection cannot be rebuilt; the index is left stale.
 	 */
-	public function rebuild_collections( array $collection_ids ): array {
+	public function rebuild_collections( array $collection_ids, bool $complete ): array {
 		if ( ! $this->install() ) {
 			return array_fill_keys(
 				$collection_ids,
@@ -362,12 +392,23 @@ final class FieldValueIndex {
 			);
 		}
 
+		$found = $this->state();
 		$this->set_status( self::STATUS_SYNCING );
 		$results = array();
-		foreach ( $collection_ids as $collection_id ) {
-			$results[ $collection_id ] = $this->rebuild_collection_rows( $collection_id );
+		try {
+			foreach ( $collection_ids as $collection_id ) {
+				$results[ $collection_id ] = $this->rebuild_collection_rows( $collection_id );
+			}
+		} catch ( \Throwable $exception ) {
+			$this->mark_stale( $exception->getMessage() );
+			throw $exception;
 		}
-		$this->mark_ready();
+
+		if ( $complete ) {
+			$this->mark_ready();
+		} else {
+			$this->set_status( $found['status'], $found['error'] );
+		}
 
 		return $results;
 	}
@@ -1222,7 +1263,7 @@ final class FieldValueIndex {
 	/**
 	 * Reads the index state.
 	 *
-	 * @return array{status: string, error: string, schema: int, disabled_since: int, install_attempt: int, failures: int}
+	 * @return array{status: string, error: string, schema: int, disabled_since: int, install_attempt: int, failures: int, version: string}
 	 */
 	private function state(): array {
 		$state = get_option( self::STATE_OPTION );
@@ -1237,6 +1278,7 @@ final class FieldValueIndex {
 			'disabled_since'  => (int) ( $state['disabled_since'] ?? 0 ),
 			'install_attempt' => (int) ( $state['install_attempt'] ?? 0 ),
 			'failures'        => (int) ( $state['failures'] ?? 0 ),
+			'version'         => (string) ( $state['version'] ?? '' ),
 		);
 	}
 
@@ -1245,18 +1287,22 @@ final class FieldValueIndex {
 	}
 
 	/**
-	 * Moves the state out of the separate, non-autoloaded options it used to
+	 * Copies the state out of the separate, non-autoloaded options it used to
 	 * live in. Runs once per site.
+	 *
+	 * The old options stay in place. add_option() overwrites a row another
+	 * request just added, so a request that deleted them could not be sure it
+	 * won, and a concurrent first request reading them halfway through a
+	 * delete would store a half-filled state. Left alone, every concurrent
+	 * copy is complete and the same.
 	 */
 	private function migrate_legacy_state(): array {
 		$state = array();
 		foreach ( self::LEGACY_STATE_OPTIONS as $key => $option ) {
 			$value = get_option( $option, null );
-			if ( null === $value ) {
-				continue;
+			if ( null !== $value ) {
+				$state[ $key ] = $value;
 			}
-			$state[ $key ] = $value;
-			delete_option( $option );
 		}
 
 		// Store the enabled flag autoloaded too, so reading it costs no query.
@@ -1336,11 +1382,6 @@ final class FieldValueIndex {
 
 		$delay ??= 0 === $failures ? 10 : 5 * MINUTE_IN_SECONDS * ( 4 ** ( $failures - 1 ) );
 		wp_schedule_single_event( time() + $delay, self::AUTO_REBUILD_HOOK );
-	}
-
-	private function record_auto_rebuild_failure(): void {
-		$this->update_state( array( 'failures' => $this->state()['failures'] + 1 ) );
-		$this->schedule_auto_rebuild();
 	}
 
 	/**
