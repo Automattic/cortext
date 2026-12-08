@@ -518,7 +518,6 @@ export default function Edit( {
 		default_view: defaultView,
 		default_layouts: defaultLayouts,
 		view_list: viewList,
-		active_view: activeView,
 	} = attributes;
 	const isOwner = useIsCanvasOwnerBlock(
 		clientId,
@@ -555,10 +554,9 @@ export default function Edit( {
 		() => ( {
 			default_view: defaultView,
 			default_layouts: defaultLayouts,
-			active_view: activeView,
 			view_list: viewList,
 		} ),
-		[ activeView, defaultLayouts, defaultView, viewList ]
+		[ defaultLayouts, defaultView, viewList ]
 	);
 	const {
 		viewConfig: ownerViewConfig,
@@ -586,7 +584,6 @@ export default function Edit( {
 			setAttributes( {
 				default_view: normalized.default_view,
 				default_layouts: normalized.default_layouts,
-				active_view: normalized.active_view,
 				view_list: normalized.view_list,
 				view: undefined,
 			} );
@@ -612,7 +609,6 @@ export default function Edit( {
 				collectionId: id,
 				default_view: nextViewConfig.default_view,
 				default_layouts: nextViewConfig.default_layouts,
-				active_view: nextViewConfig.active_view,
 				view_list: nextViewConfig.view_list,
 				view: undefined,
 				intent: undefined,
@@ -722,6 +718,7 @@ export default function Edit( {
 				onChangeViewConfig={ setViewConfig }
 				saveError={ isOwner ? ownerSaveError : null }
 				isReadOnly={ isViewReadOnly }
+				isCollectionPage={ isOwner }
 				onReady={ isOwner ? onCollectionReady : undefined }
 				surfaceFocusRequest={ isOwner ? surfaceFocusRequest : null }
 				isEditorSurfaceDisplayed={ isOwner && isEditorSurfaceDisplayed }

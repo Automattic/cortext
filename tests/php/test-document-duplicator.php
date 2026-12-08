@@ -288,8 +288,7 @@ final class Test_Document_Duplicator extends BaseTestCase {
 			$collection_id,
 			ViewConfig::normalize(
 				array(
-					'active_view' => 'view-1',
-					'view_list'   => array(
+					'view_list' => array(
 						array(
 							'slug'  => 'default',
 							'title' => 'Everything',
@@ -317,7 +316,6 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$copy_id     = (int) $result['document']->ID;
 		$clone_field = 'field-' . $this->stored_collection_field_ids( $copy_id )[0];
 		$views       = ViewConfig::saved( $copy_id );
-		$this->assertSame( 'view-1', $views['active_view'] );
 		$this->assertSame( array( 'Everything', 'By owner' ), array_column( $views['view_list'], 'title' ) );
 		$this->assertSame( array( 'title', $clone_field ), $views['view_list'][0]['view']['fields'] );
 		$this->assertSame( $clone_field, $views['view_list'][1]['view']['sort']['field'] );

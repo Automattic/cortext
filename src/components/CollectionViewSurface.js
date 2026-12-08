@@ -15,9 +15,10 @@ import {
 } from '@wordpress/element';
 import { useDispatch } from '@wordpress/data';
 import { __, sprintf } from '@wordpress/i18n';
-import { moreVertical, plus } from '@wordpress/icons';
+import { link, moreVertical, plus } from '@wordpress/icons';
 import { store as noticesStore } from '@wordpress/notices';
 
+import useActiveViewSlug, { viewUrl } from '../hooks/useActiveViewSlug';
 import CollectionDataViews from './CollectionDataViews';
 import { useCollectionFieldsContext } from './CollectionFieldsContext';
 import { collectionViewFields } from './CollectionDataViewFields';
@@ -46,15 +47,26 @@ export default function CollectionViewSurface( {
 	legacyView,
 	onChangeViewConfig,
 	saveError = null,
-	// Locked collections can still switch views, but only for this session,
-	// so the controls that change the view list stay hidden.
+	// A locked collection's views change for this session only, so the
+	// controls that change the view list stay hidden.
 	isReadOnly = false,
+	// A collection's own page keeps the view on screen in its address and
+	// remembers it for next time.
+	isCollectionPage = false,
 	renderViewControls = null,
 	...dataViewProps
 } ) {
+	const [ activeSlug, selectSlug, viewInUrl ] = useActiveViewSlug(
+		collectionId,
+		isCollectionPage
+	);
 	const normalizedViewConfig = useMemo(
-		() => normalizeViewConfig( viewConfig, { legacyView } ),
-		[ viewConfig, legacyView ]
+		() =>
+			normalizeViewConfig(
+				{ ...viewConfig, active_view: activeSlug },
+				{ legacyView }
+			),
+		[ viewConfig, legacyView, activeSlug ]
 	);
 	// Several changes can land in one effect pass, such as the table seeding
 	// columns and the property cleanup below. Each builds on the one before,
@@ -83,18 +95,32 @@ export default function CollectionViewSurface( {
 	const draftTitleRef = useRef( activeViewEntry.title );
 	const lastCommittedTitleRef = useRef( activeViewEntry.title );
 
-	// `update` receives the latest config and returns the next one.
+	const activeSlugRef = useRef( activeSlug );
+	activeSlugRef.current = activeSlug;
+
+	// `update` receives the latest config and returns the next one. Only a
+	// change to the views themselves is saved; picking another view isn't.
+	// Until someone picks a view the first one shows, so a change of order
+	// keeps the one on screen picked rather than showing the new first.
 	const changeViewConfig = useCallback(
 		( update ) => {
 			const current = latestViewConfigRef.current;
-			const next = prepareViewConfigForStorage( update( current ) );
-			if ( viewConfigsEqual( next, current ) ) {
-				return;
-			}
+			const next = normalizeViewConfig( update( current ) );
 			latestViewConfigRef.current = next;
-			onChangeViewConfig?.( next );
+			const slugs = ( config ) =>
+				config.view_list.map( ( entry ) => entry.slug ).join();
+			if (
+				next.active_view !== current.active_view ||
+				( ! activeSlugRef.current &&
+					slugs( next ) !== slugs( current ) )
+			) {
+				selectSlug( next.active_view );
+			}
+			if ( ! viewConfigsEqual( next, current ) ) {
+				onChangeViewConfig?.( prepareViewConfigForStorage( next ) );
+			}
 		},
-		[ onChangeViewConfig ]
+		[ onChangeViewConfig, selectSlug ]
 	);
 
 	useEffect( () => {
@@ -165,7 +191,8 @@ export default function CollectionViewSurface( {
 		},
 		[ changeViewConfig ]
 	);
-	const { createSuccessNotice, removeNotice } = useDispatch( noticesStore );
+	const { createErrorNotice, createSuccessNotice, removeNotice } =
+		useDispatch( noticesStore );
 	// Undo only makes sense while the views it restores are on screen.
 	useEffect(
 		() => () => removeNotice( 'cortext-collection-view-deleted' ),
@@ -207,6 +234,21 @@ export default function CollectionViewSurface( {
 		},
 		[ commitRename ]
 	);
+	const copyViewLink = useCallback( async () => {
+		try {
+			await window.navigator.clipboard.writeText(
+				viewUrl( activeViewEntry.slug )
+			);
+			createSuccessNotice( __( 'Link copied.', 'cortext' ), {
+				type: 'snackbar',
+			} );
+		} catch {
+			// The clipboard needs a secure (https) site.
+			createErrorNotice( __( "Couldn't copy the link.", 'cortext' ), {
+				type: 'snackbar',
+			} );
+		}
+	}, [ activeViewEntry.slug, createErrorNotice, createSuccessNotice ] );
 	const viewControls = renderViewControls?.( {
 		view: activeView,
 		onChangeView: changeActiveView,
@@ -320,6 +362,17 @@ export default function CollectionViewSurface( {
 									>
 										{ __( 'Duplicate', 'cortext' ) }
 									</MenuItem>
+									{ viewInUrl && (
+										<MenuItem
+											icon={ link }
+											onClick={ () => {
+												copyViewLink();
+												onClose();
+											} }
+										>
+											{ __( 'Copy link', 'cortext' ) }
+										</MenuItem>
+									) }
 									<MenuItem
 										icon="arrow-left-alt2"
 										disabled={ activeIndex <= 0 }

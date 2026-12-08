@@ -112,8 +112,8 @@ final class DataView {
 	 * How the public view loads its rows, worked out here so the browser's
 	 * first request is already the right one.
 	 *
-	 * `pages` asks the server for one page at a time, with the saved search
-	 * and filters signed into `query`. `all` loads every row and leaves the
+	 * `pages` asks the server for one page at a time, with the saved filters
+	 * signed into `query`. `all` loads every row and leaves the
 	 * rest to the browser: the board shows every row, and a group or filter
 	 * the server can't run needs them all.
 	 *
@@ -219,7 +219,7 @@ final class DataView {
 	}
 
 	/**
-	 * The view a visitor sees: the active named view. The collection's owner
+	 * The view a visitor sees: the first named view. The collection's owner
 	 * block keeps its views in collection meta; other blocks keep them in
 	 * their attributes. A block saved before named views shows its single
 	 * `view`.
@@ -233,13 +233,16 @@ final class DataView {
 		$post_id       = (int) ( $block->context['postId'] ?? 0 );
 
 		if ( $collection_id === $post_id ) {
-			return ViewConfig::active_view( ViewConfig::for_collection( $collection_id ) );
+			return ViewConfig::first_view( ViewConfig::for_collection( $collection_id ) );
 		}
 		if ( ! isset( $attributes['view_list'] ) && is_array( $attributes['view'] ?? null ) ) {
-			return $attributes['view'];
+			// A search is only for the moment, here as in the editor.
+			$view = $attributes['view'];
+			unset( $view['search'] );
+			return $view;
 		}
 
 		$view_config = ViewConfig::normalize( $attributes, false );
-		return ViewConfig::active_view( is_wp_error( $view_config ) ? ViewConfig::defaults() : $view_config );
+		return ViewConfig::first_view( is_wp_error( $view_config ) ? ViewConfig::defaults() : $view_config );
 	}
 }

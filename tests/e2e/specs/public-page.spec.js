@@ -52,7 +52,6 @@ async function createPublishedCollection( requestUtils, title ) {
 function createDataViewBlockMarkup( collectionId, viewOverrides = {} ) {
 	const attributes = {
 		collectionId,
-		active_view: 'default',
 		view_list: [
 			{
 				slug: 'default',
@@ -347,9 +346,15 @@ test.describe( 'Public page rendering', () => {
 					content: createDataViewBlockMarkup( fixture.collection.id, {
 						perPage: 2,
 						sort: { field: 'title', direction: 'asc' },
-						// Every row matches; the search still has to reach
+						// Every row matches; the filter still has to reach
 						// the server, signed, for the page count to hold.
-						search: 'note',
+						filters: [
+							{
+								field: `field-${ fixture.field.id }`,
+								operator: 'contains',
+								value: 'note',
+							},
+						],
 					} ),
 				},
 			} );
@@ -385,7 +390,7 @@ test.describe( 'Public page rendering', () => {
 			const params = new URL( request.url() ).searchParams;
 			expect( params.get( 'page' ) ).toBe( '2' );
 			expect( params.get( 'per_page' ) ).toBe( '2' );
-			expect( params.get( 'saved_view' ) ).toContain( '"search":"note"' );
+			expect( params.get( 'saved_view' ) ).toContain( '"value":"note"' );
 			expect( await request.allHeaders() ).not.toHaveProperty(
 				'x-wp-nonce'
 			);
@@ -418,7 +423,7 @@ test.describe( 'Public page rendering', () => {
 		}
 	} );
 
-	test( 'published DataView applies saved search and filters for anonymous visitors', async ( {
+	test( 'published DataView applies saved filters for anonymous visitors', async ( {
 		page,
 		requestUtils,
 	} ) => {
@@ -440,8 +445,12 @@ test.describe( 'Public page rendering', () => {
 					status: 'publish',
 					content: createDataViewBlockMarkup( fixture.collection.id, {
 						fields: [ 'title', `field-${ fixture.field.id }` ],
-						search: 'needle',
 						filters: [
+							{
+								field: `field-${ fixture.field.id }`,
+								operator: 'contains',
+								value: 'needle',
+							},
 							{
 								field: `field-${ fixture.field.id }`,
 								operator: 'contains',

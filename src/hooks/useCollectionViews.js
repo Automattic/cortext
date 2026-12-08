@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import {
 	createDefaultViewConfig,
 	normalizeViewConfig,
+	prepareViewConfigForStorage,
 } from '../components/collectionViewConfig';
 
 export default function useCollectionViews( collectionId ) {
@@ -126,7 +127,8 @@ export default function useCollectionViews( collectionId ) {
 				return normalized;
 			}
 
-			saveQueueRef.current.pending = normalized;
+			saveQueueRef.current.pending =
+				prepareViewConfigForStorage( normalized );
 			void flushSaveQueue();
 
 			return normalized;

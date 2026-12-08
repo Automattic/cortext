@@ -12,7 +12,6 @@ export function createDefaultView( overrides = {} ) {
 		fields: [],
 		sort: null,
 		filters: [],
-		search: '',
 		calculations: {},
 		perPage: 25,
 		layout: { density: 'compact' },
@@ -121,23 +120,31 @@ function toPage( value ) {
 	return Number.isFinite( page ) && page > 0 ? page : 1;
 }
 
-// The current page is the only view state that is not saved: every view
-// opens on its first page. Search is part of the saved view.
+// The current page and the search are not saved: every view opens on its
+// first page with no search, as a search is a passing lookup.
 export function stripViewRuntimeState( view ) {
 	if ( ! isPlainObject( view ) ) {
 		return view;
 	}
 	const next = { ...view };
 	delete next.page;
+	delete next.search;
 	return next;
 }
 
 export function getViewRuntimeState( view ) {
-	return { page: toPage( view?.page ) };
+	return {
+		page: toPage( view?.page ),
+		search: typeof view?.search === 'string' ? view.search : '',
+	};
 }
 
 export function applyViewRuntimeState( view, runtimeState = {} ) {
-	return { ...view, page: toPage( runtimeState.page ?? view?.page ) };
+	return {
+		...view,
+		page: toPage( runtimeState.page ?? view?.page ),
+		search: runtimeState.search ?? view?.search ?? '',
+	};
 }
 
 export function nextViewSlug( viewList = [] ) {
@@ -278,8 +285,11 @@ export function normalizeViewConfig( rawViewConfig, options = {} ) {
 	};
 }
 
+// `active_view` is the view on screen. It belongs to whoever is looking, so
+// it is never saved: everyone else opens on the first view.
 export function prepareViewConfigForStorage( viewConfig ) {
-	const normalized = normalizeViewConfig( viewConfig );
+	const { active_view: activeView, ...normalized } =
+		normalizeViewConfig( viewConfig );
 	return {
 		...normalized,
 		default_view: stripViewRuntimeState( normalized.default_view ),

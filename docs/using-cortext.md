@@ -14,7 +14,7 @@ This page covers the main pieces and what you can do with them. Cortext is in be
 
 Each **document in a collection** has its own values for its trait's properties. It is a document like any other, so you can open it and write longer content below its properties.
 
-**Layouts** are the ways to look at a collection. The same documents can show as a table, a grid of cards, or a list. Changing the layout or the sort order does not change the underlying data. A **view** saves a layout under a name, together with its visible properties, sort, filters, and search, so you can keep several and switch between them.
+**Layouts** are the ways to look at a collection. The same documents can show as a table, a grid of cards, or a list. Changing the layout or the sort order does not change the underlying data. A **view** saves a layout under a name, together with its visible properties, sort, and filters, so you can keep several and switch between them. A search is only for the moment and isn't saved.
 
 **Relations** connect documents across collections. A Relation property on Books that points at People lets you link each book to its author, and the link works from both sides.
 
@@ -34,7 +34,7 @@ Each **document in a collection** has its own values for its trait's properties.
 - **Add documents to a collection.** Add one from the table and fill in its properties inline, or open it to edit it in full.
 - **Give a date an end.** Turn on "End date" in the date picker to set a start and an end, like a trip or a project. Filters for a day or a stretch of days match any range that overlaps them.
 - **Switch layout.** Toggle between table, grid, list, and board to see the same documents differently. A board puts each document in a column by its Status, Select, or Multi-select value.
-- **Save views.** Switch views from their names above a collection, and use the menu next to them to add, rename, duplicate, reorder, or delete one. A collection's own page and each place that embeds it keep their own views.
+- **Save views.** Switch views from their names above a collection, and use the menu next to them to add, rename, duplicate, reorder, or delete one, or to copy a link that opens it. A collection's own page and each place that embeds it keep their own views. Visitors, and anyone opening a collection for the first time, see the first view; a collection's own page reopens on the view you had open.
 - **Link documents.** Add a Relation property, pick the collection it points to, then connect documents from either side.
 - **Summarize with a rollup.** Add a Rollup property on top of a relation to count or total the related documents.
 - **Add a trait.** Open a document and choose "Add trait" to give it that trait's properties; it shows up in the trait's collection too. You can also type `#` in the text and pick a trait. That leaves a mention behind; deleting the mention keeps the trait.

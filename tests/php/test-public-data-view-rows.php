@@ -85,7 +85,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		parent::tear_down();
 	}
 
-	public function test_saved_view_token_round_trips_search_and_filters(): void {
+	public function test_saved_view_token_round_trips_filters(): void {
 		$filters = array(
 			array(
 				'field'    => 'field-' . $this->field_id,
@@ -96,27 +96,24 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$args    = SavedViewToken::args_for(
 			$this->collection_id,
 			array(
-				'search'  => ' needle ',
+				'search'  => 'needle',
 				'filters' => $filters,
 			)
 		);
 
 		$this->assertSame(
-			array(
-				'search'  => 'needle',
-				'filters' => $filters,
-			),
+			array( 'filters' => $filters ),
 			SavedViewToken::read( $this->collection_id, $args[ SavedViewToken::PARAM ] )
 		);
 	}
 
-	public function test_saved_view_token_is_empty_without_search_or_filters(): void {
+	public function test_saved_view_token_is_empty_without_filters(): void {
 		$this->assertSame(
 			array(),
 			SavedViewToken::args_for(
 				$this->collection_id,
 				array(
-					'search'  => '  ',
+					'search'  => 'needle',
 					'filters' => array(),
 				)
 			)
@@ -124,7 +121,18 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 	}
 
 	public function test_saved_view_token_rejects_edits_and_other_collections(): void {
-		$token = SavedViewToken::args_for( $this->collection_id, array( 'search' => 'needle' ) )[ SavedViewToken::PARAM ];
+		$token = SavedViewToken::args_for(
+			$this->collection_id,
+			array(
+				'filters' => array(
+					array(
+						'field'    => 'field-' . $this->field_id,
+						'operator' => 'contains',
+						'value'    => 'needle',
+					),
+				),
+			)
+		)[ SavedViewToken::PARAM ];
 
 		$tampered = str_replace( 'needle', 'other', $token );
 		$this->assertInstanceOf( WP_Error::class, SavedViewToken::read( $this->collection_id, $tampered ) );
@@ -132,7 +140,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$this->assertInstanceOf( WP_Error::class, SavedViewToken::read( $this->collection_id, 'not-a-token' ) );
 	}
 
-	public function test_rows_endpoint_reads_search_and_filters_from_a_signed_saved_view(): void {
+	public function test_rows_endpoint_reads_filters_from_a_signed_saved_view(): void {
 		$filters = array(
 			array(
 				'field'    => 'field-' . $this->field_id,
@@ -153,12 +161,10 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$response = $this->query_rows(
 			array(
 				'context' => 'view',
+				'search'  => 'visitor',
 			) + SavedViewToken::args_for(
 				$this->collection_id,
-				array(
-					'search'  => 'needle',
-					'filters' => $filters,
-				)
+				array( 'filters' => $filters )
 			)
 		);
 		remove_filter( 'rest_request_after_callbacks', $capture, 10 );
@@ -166,7 +172,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame(
 			array(
-				'search'  => 'needle',
+				'search'  => 'visitor',
 				'filters' => $filters,
 			),
 			$seen

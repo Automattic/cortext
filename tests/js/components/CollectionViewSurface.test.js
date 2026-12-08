@@ -28,8 +28,21 @@ import {
 	createDefaultView,
 	getActiveView,
 } from '../../../src/components/collectionViewConfig';
+import { ACTIVE_VIEWS_KEY } from '../../../src/hooks/useActiveViewSlug';
+
+const COLLECTION_PAGE = '/?page=cortext&p=/books-7';
+
+function latestSnackbar() {
+	return select( noticesStore ).getNotices().at( -1 )?.content;
+}
+
+function tab( name ) {
+	return screen.getByRole( 'button', { name, exact: true } );
+}
 
 beforeEach( () => {
+	window.localStorage.clear();
+	window.history.replaceState( null, '', '/' );
 	useCollectionFieldsContext.mockReturnValue( {
 		fields: [],
 		isResolving: true,
@@ -38,7 +51,6 @@ beforeEach( () => {
 } );
 
 const viewConfig = {
-	active_view: 'default',
 	view_list: [
 		{
 			slug: 'default',
@@ -79,7 +91,7 @@ describe( 'CollectionViewSurface', () => {
 	} );
 
 	it( 'hides the view list controls when read only but still switches views', () => {
-		const onChangeViewConfig = renderSurface( { isReadOnly: true } );
+		renderSurface( { isReadOnly: true } );
 
 		expect(
 			screen.queryByRole( 'button', { name: 'New view' } )
@@ -88,13 +100,179 @@ describe( 'CollectionViewSurface', () => {
 			screen.queryByRole( 'button', { name: 'Actions for Peek' } )
 		).not.toBeInTheDocument();
 
+		fireEvent.click( tab( 'Focus' ) );
+
+		expect( tab( 'Focus' ) ).toHaveAttribute( 'aria-pressed', 'true' );
+	} );
+
+	it( 'switches views without saving them', () => {
+		const onChangeViewConfig = renderSurface();
+
+		fireEvent.click( tab( 'Focus' ) );
+
+		expect( tab( 'Focus' ) ).toHaveAttribute( 'aria-pressed', 'true' );
+		expect( onChangeViewConfig ).not.toHaveBeenCalled();
+		expect( window.location.search ).toBe( '' );
+	} );
+
+	it( 'keeps the view on screen in the address of a collection page', () => {
+		window.history.replaceState( null, '', COLLECTION_PAGE );
+		renderSurface( { isCollectionPage: true } );
+
+		fireEvent.click( tab( 'Focus' ) );
+
+		expect(
+			new URL( window.location.href ).searchParams.get( 'view' )
+		).toBe( 'view-1' );
+		expect(
+			JSON.parse( window.localStorage.getItem( ACTIVE_VIEWS_KEY ) )
+		).toEqual( { 7: 'view-1' } );
+	} );
+
+	it( 'opens the view in the address, then the one shown last', () => {
+		window.history.replaceState(
+			null,
+			'',
+			`${ COLLECTION_PAGE }&view=view-1`
+		);
+		const { unmount } = render(
+			<CollectionViewSurface
+				collectionId={ 7 }
+				viewConfig={ viewConfig }
+				isCollectionPage
+			/>
+		);
+		expect( tab( 'Focus' ) ).toHaveAttribute( 'aria-pressed', 'true' );
+		unmount();
+
+		window.history.replaceState( null, '', COLLECTION_PAGE );
+		window.localStorage.setItem(
+			ACTIVE_VIEWS_KEY,
+			JSON.stringify( { 7: 'view-1' } )
+		);
+		render(
+			<CollectionViewSurface
+				collectionId={ 7 }
+				viewConfig={ viewConfig }
+				isCollectionPage
+			/>
+		);
+		expect( tab( 'Focus' ) ).toHaveAttribute( 'aria-pressed', 'true' );
+	} );
+
+	it.each( [
+		[ 'a new collection without a slug yet', '/?page=cortext&p=/7' ],
+		[ 'an archived collection', '/?page=cortext&p=/archived/7' ],
+	] )( 'keeps the view in the address of %s', ( label, address ) => {
+		window.history.replaceState( null, '', address );
+		renderSurface( { isCollectionPage: true } );
+
+		fireEvent.click( tab( 'Focus' ) );
+
+		expect(
+			new URL( window.location.href ).searchParams.get( 'view' )
+		).toBe( 'view-1' );
+	} );
+
+	it( 'keeps the view on screen when it moves before anyone picks one', async () => {
+		function Harness() {
+			const [ config, setConfig ] = useState( viewConfig );
+			return (
+				<CollectionViewSurface
+					collectionId={ 7 }
+					viewConfig={ config }
+					onChangeViewConfig={ setConfig }
+				/>
+			);
+		}
+		render( <Harness /> );
+
+		await act( async () =>
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Actions for Peek' } )
+			)
+		);
 		fireEvent.click(
-			screen.getByRole( 'button', { name: 'Focus', exact: true } )
+			screen.getByRole( 'menuitem', { name: 'Move right' } )
 		);
 
-		expect( onChangeViewConfig ).toHaveBeenCalledWith(
-			expect.objectContaining( { active_view: 'view-1' } )
+		expect( tab( 'Peek' ) ).toHaveAttribute( 'aria-pressed', 'true' );
+		expect(
+			screen
+				.getAllByRole( 'button' )
+				.filter( ( button ) =>
+					button.classList.contains(
+						'cortext-collection-view-bar__tab'
+					)
+				)
+				.map( ( button ) => button.textContent )
+		).toEqual( [ 'Focus', 'Peek' ] );
+	} );
+
+	it( 'opens on the first view when the remembered one is gone', () => {
+		window.history.replaceState( null, '', COLLECTION_PAGE );
+		window.localStorage.setItem(
+			ACTIVE_VIEWS_KEY,
+			JSON.stringify( { 7: 'view-9' } )
 		);
+		renderSurface( { isCollectionPage: true } );
+
+		expect( tab( 'Peek' ) ).toHaveAttribute( 'aria-pressed', 'true' );
+	} );
+
+	it( 'leaves the address alone when the collection opens in a peek', async () => {
+		const pagePeekedFrom = '/?page=cortext&p=/notes-12&view=view-1';
+		window.history.replaceState( null, '', pagePeekedFrom );
+		renderSurface( { isCollectionPage: true } );
+
+		expect( tab( 'Peek' ) ).toHaveAttribute( 'aria-pressed', 'true' );
+		fireEvent.click( tab( 'Focus' ) );
+		await act( async () =>
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Actions for Focus' } )
+			)
+		);
+
+		expect( window.location.pathname + window.location.search ).toBe(
+			pagePeekedFrom
+		);
+		expect(
+			screen.queryByRole( 'menuitem', { name: 'Copy link' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'copies a link that opens the view', async () => {
+		const writeText = jest.fn().mockResolvedValue();
+		Object.defineProperty( window.navigator, 'clipboard', {
+			value: { writeText },
+			configurable: true,
+		} );
+		window.history.replaceState( null, '', COLLECTION_PAGE );
+		renderSurface( { isCollectionPage: true } );
+
+		const copyLink = async () => {
+			await act( async () =>
+				fireEvent.click(
+					screen.getByRole( 'button', { name: 'Actions for Focus' } )
+				)
+			);
+			await act( async () =>
+				fireEvent.click(
+					screen.getByRole( 'menuitem', { name: 'Copy link' } )
+				)
+			);
+		};
+		fireEvent.click( tab( 'Focus' ) );
+		await copyLink();
+
+		expect(
+			new URL( writeText.mock.calls[ 0 ][ 0 ] ).searchParams.get( 'view' )
+		).toBe( 'view-1' );
+		expect( latestSnackbar() ).toBe( 'Link copied.' );
+
+		writeText.mockRejectedValue( new Error( 'Not allowed' ) );
+		await copyLink();
+		expect( latestSnackbar() ).toBe( "Couldn't copy the link." );
 	} );
 
 	it( 'offers to undo deleting a view', () => {
@@ -136,7 +314,8 @@ describe( 'CollectionViewSurface', () => {
 			'Focus',
 			'View',
 		] );
-		expect( saved.active_view ).toBe( 'default' );
+		expect( saved ).not.toHaveProperty( 'active_view' );
+		expect( tab( 'Peek' ) ).toHaveAttribute( 'aria-pressed', 'true' );
 		dispatch( noticesStore ).removeNotice( notice.id );
 	} );
 
@@ -160,7 +339,6 @@ describe( 'CollectionViewSurface', () => {
 			<CollectionViewSurface
 				collectionId={ 7 }
 				viewConfig={ {
-					active_view: 'default',
 					view_list: [
 						{
 							slug: 'default',
@@ -192,7 +370,6 @@ describe( 'CollectionViewSurface', () => {
 		let saved = null;
 		function Harness() {
 			const [ config, setConfig ] = useState( {
-				active_view: 'default',
 				view_list: [
 					{
 						slug: 'default',

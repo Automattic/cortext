@@ -378,10 +378,8 @@ async function getParentDataViewAttributes( page ) {
 	} );
 }
 
-function activeNamedView( attributes ) {
-	return attributes.view_list?.find(
-		( entry ) => entry.slug === attributes.active_view
-	)?.view;
+function firstNamedView( attributes ) {
+	return attributes.view_list?.[ 0 ]?.view;
 }
 
 function activeRowDetailCanvas( detail ) {
@@ -584,7 +582,6 @@ async function createManualOrderFixture( requestUtils ) {
 
 function createDataViewBlockMarkup( collectionId, viewOverrides = {} ) {
 	return createNamedDataViewBlockMarkup( collectionId, {
-		active_view: 'default',
 		view_list: [
 			{
 				slug: 'default',
@@ -610,7 +607,6 @@ function createNamedDataViewBlockMarkup( collectionId, viewConfig ) {
 		collectionId,
 		default_view: viewConfig.default_view,
 		default_layouts: viewConfig.default_layouts,
-		active_view: viewConfig.active_view,
 		view_list: viewConfig.view_list,
 	};
 
@@ -840,7 +836,6 @@ test.describe( 'Collection view block', () => {
 			expect( saved.content.raw ).toContain(
 				`"collectionId":${ fixture.collection.id }`
 			);
-			expect( saved.content.raw ).toContain( '"active_view":"default"' );
 			expect( saved.content.raw ).toContain( '"view_list"' );
 			expect( saved.content.raw ).toContain(
 				`"field-${ fixture.field.id }"`
@@ -1005,7 +1000,6 @@ test.describe( 'Collection view block', () => {
 					grid: { layout: { previewSize: 230 } },
 					list: {},
 				},
-				active_view: 'default',
 				view_list: [
 					{
 						slug: 'default',
@@ -1145,7 +1139,7 @@ test.describe( 'Collection view block', () => {
 						} );
 						const raw = saved.content.raw;
 						return {
-							active: raw.includes( '"active_view":"view-1"' ),
+							active: ! raw.includes( '"active_view"' ),
 							order:
 								raw.indexOf( '"Short list"' ) <
 								raw.indexOf( '"Authors"' ),
@@ -1231,7 +1225,6 @@ test.describe( 'Collection view block', () => {
 					content: createNamedDataViewBlockMarkup(
 						fixture.collection.id,
 						{
-							active_view: 'default',
 							view_list: [
 								namedView( 'default', 'Peek', 'side' ),
 								namedView( 'view-1', 'Focus', 'modal' ),
@@ -1312,7 +1305,6 @@ test.describe( 'Collection view block', () => {
 				method: 'PUT',
 				path: `/cortext/v1/collections/${ fixture.collection.id }/views`,
 				data: {
-					active_view: 'default',
 					view_list: [
 						{
 							slug: 'default',
@@ -1393,23 +1385,25 @@ test.describe( 'Collection view block', () => {
 					exact: true,
 				} )
 			).toHaveAttribute( 'aria-pressed', 'true' );
+			// The rename is saved; which view is on screen isn't. It lives in
+			// the address and in this browser.
 			await expect
 				.poll( async () => {
 					const stored = await requestUtils.rest( {
 						path: `/cortext/v1/collections/${ fixture.collection.id }/views`,
 					} );
 					return {
-						activeView: stored.active_view,
-						activeTitle:
-							stored.view_list.find(
-								( view ) => view.slug === stored.active_view
-							)?.title ?? '',
+						hasActiveView: 'active_view' in stored,
+						titles: stored.view_list.map( ( view ) => view.title ),
 					};
 				} )
 				.toEqual( {
-					activeView: 'view-1',
-					activeTitle: 'Short full list',
+					hasActiveView: false,
+					titles: [ 'Full authors', 'Short full list' ],
 				} );
+			expect( new URL( page.url() ).searchParams.get( 'view' ) ).toBe(
+				'view-1'
+			);
 
 			await page.reload();
 			await expect(
@@ -1421,6 +1415,19 @@ test.describe( 'Collection view block', () => {
 			await expect(
 				columnHeaderLabel( canvas, 'Author' )
 			).not.toBeVisible();
+
+			// Opening the collection again, without the view in the address,
+			// shows the view this browser showed last.
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.collection.slug }-${ fixture.collection.id }`
+			);
+			await expect(
+				canvas.getByRole( 'button', {
+					name: 'Short full list',
+					exact: true,
+				} )
+			).toHaveAttribute( 'aria-pressed', 'true', { timeout: 15_000 } );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,
@@ -2008,9 +2015,9 @@ test.describe( 'Collection view block', () => {
 					const attributes =
 						await getParentDataViewAttributes( page );
 					return {
-						active: activeNamedView( attributes )?.layout?.density,
-						stored: activeNamedView( attributes )?.layoutByType
-							?.grid?.density,
+						active: firstNamedView( attributes )?.layout?.density,
+						stored: firstNamedView( attributes )?.layoutByType?.grid
+							?.density,
 					};
 				} )
 				.toEqual( { active: 'comfortable', stored: 'comfortable' } );
@@ -2051,9 +2058,9 @@ test.describe( 'Collection view block', () => {
 					const attributes =
 						await getParentDataViewAttributes( page );
 					return {
-						active: activeNamedView( attributes )?.layout?.density,
-						stored: activeNamedView( attributes )?.layoutByType
-							?.grid?.density,
+						active: firstNamedView( attributes )?.layout?.density,
+						stored: firstNamedView( attributes )?.layoutByType?.grid
+							?.density,
 					};
 				} )
 				.toEqual( { active: 'comfortable', stored: 'comfortable' } );
@@ -2990,9 +2997,8 @@ test.describe( 'Collection view block', () => {
 							.dispatch( 'core/block-editor' )
 							.updateBlockAttributes( block.clientId, {
 								view_list: block.attributes.view_list.map(
-									( entry ) =>
-										entry.slug ===
-										block.attributes.active_view
+									( entry, index ) =>
+										index === 0
 											? {
 													...entry,
 													view: {
@@ -4098,7 +4104,8 @@ test.describe( 'Collection view block', () => {
 			expect( saved.content.raw ).toContain( fieldBKey );
 			expect( saved.content.raw ).toContain( '"title"' );
 			expect( saved.content.raw ).toContain( '"sort":null' );
-			expect( saved.content.raw ).toContain( '"search":"preserved"' );
+			// A search is only for the moment, so the cleanup drops it too.
+			expect( saved.content.raw ).not.toContain( '"search"' );
 			expect( saved.content.raw ).toContain(
 				'"layout":{"density":"comfortable"}'
 			);
@@ -5034,7 +5041,7 @@ test.describe( 'Collection view block', () => {
 			await expect
 				.poll(
 					async () =>
-						activeNamedView(
+						firstNamedView(
 							await getParentDataViewAttributes( page )
 						)?.rowDetailMode
 				)
@@ -6630,9 +6637,7 @@ test.describe( 'Collection view block', () => {
 				data: {
 					title: 'Global search test page',
 					status: 'private',
-					content: createDataViewBlockMarkup( fixture.collection.id, {
-						search: 'Le Guin',
-					} ),
+					content: createDataViewBlockMarkup( fixture.collection.id ),
 				},
 			} );
 
@@ -6651,6 +6656,12 @@ test.describe( 'Collection view block', () => {
 			);
 
 			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			await expect( canvas.getByText( 'Dune' ) ).toBeVisible();
+
+			await canvas
+				.locator( '.cortext-data-view' )
+				.getByRole( 'searchbox' )
+				.fill( 'Le Guin' );
 
 			await expect(
 				canvas.getByText( 'The Left Hand of Darkness' )
@@ -7214,7 +7225,6 @@ test.describe( 'Collection view block', () => {
 				method: 'PUT',
 				path: `/cortext/v1/collections/${ fixture.collection.id }/views`,
 				data: {
-					active_view: 'default',
 					view_list: [
 						{
 							slug: 'default',
@@ -7289,8 +7299,7 @@ test.describe( 'Collection view block', () => {
 					path: `/cortext/v1/collections/${ fixture.collection.id }/views`,
 				} );
 				return (
-					activeNamedView( stored )?.layout?.styles?.[ fieldKey ] ??
-					{}
+					firstNamedView( stored )?.layout?.styles?.[ fieldKey ] ?? {}
 				);
 			};
 			await expect
