@@ -3,3 +3,4 @@ import './csv';
 import './github';
 import './linear';
 import './postTypes';
+import './feed';

@@ -75,6 +75,7 @@ use Cortext\Rest\TraitsController;
 use Cortext\Rest\UsageStatsController;
 use Cortext\Rest\WorkspaceHomeController;
 use Cortext\Sources\CsvFile;
+use Cortext\Sources\Feed;
 use Cortext\Sources\GitHubIssues;
 use Cortext\Sources\LinearIssues;
 use Cortext\Sources\PostTypeSource;
@@ -164,6 +165,7 @@ final class Plugin {
 		add_filter( 'cortext_sources', array( LinearIssues::class, 'register' ) );
 		add_filter( 'cortext_sources', array( PostTypeSource::class, 'register' ) );
 		add_filter( 'cortext_sources', array( CsvFile::class, 'register' ) );
+		add_filter( 'cortext_sources', array( Feed::class, 'register' ) );
 		( new PostTypeSync() )->register();
 		( new AdminBar() )->register();
 		( new MentionRenderer() )->register();

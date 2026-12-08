@@ -129,7 +129,7 @@ Loose text with <strong>bold</strong>
 " dir="auto"><div class="render-plaintext-hidden" dir="auto"><pre lang="mermaid" aria-label="Raw mermaid code">graph TD
   A--&gt;B
 </pre></div></div><span class="js-render-enrichment-loader d-flex flex-justify-center flex-items-center width-full" style="min-height:100px" role="presentation"><span data-view-component="true"></span></span></section>
-<div class="custom-widget" data-x="1"><span>Kept as HTML</span></div>
+<dl class="custom-list" data-x="1"><dt>Term</dt><dd>Kept as HTML</dd></dl>
 HTML;
 
 	public function test_an_issue_body_becomes_core_blocks(): void {
@@ -150,6 +150,7 @@ HTML;
 				'core/video',
 				'core/separator',
 				'core/details',
+				'core/paragraph',
 			),
 			array_column( $blocks, 'blockName' )
 		);
@@ -345,9 +346,55 @@ HTML;
 		$issue  = parse_blocks( $this->convert( self::ISSUE ) );
 		$others = parse_blocks( $this->convert( self::OTHERS ) );
 
-		// What WordPress wouldn't let an author post goes, like an iframe.
-		$this->assertStringNotContainsString( 'iframe', serialize_blocks( $issue ) );
-		$this->assertSame( '<div class="custom-widget" data-x="1"><span>Kept as HTML</span></div>', $others[5]['innerHTML'] );
+		// An embed can't run here, so it becomes a link to it.
+		$this->assertStringNotContainsString( '<iframe', serialize_blocks( $issue ) );
+		$this->assertSame( '<p><a href="https://example.com/embed">https://example.com/embed</a></p>', $issue[13]['innerHTML'] );
+		$this->assertSame( '<dl class="custom-list" data-x="1"><dt>Term</dt><dd>Kept as HTML</dd></dl>', $others[5]['innerHTML'], 'What WordPress lets an author post of it stays.' );
+	}
+
+	public function test_a_wordpress_post_keeps_its_blocks(): void {
+		$html = '<div class="wp-block-group is-layout-constrained"><p>Inside a group.</p></div>'
+			. '<figure class="wp-block-image size-large"><img src="https://example.com/a.jpg" alt="A cat"/><button class="lightbox-trigger" type="button">Enlarge</button><figcaption class="wp-element-caption">A <em>very</em> good cat</figcaption></figure>'
+			. '<figure class="wp-block-table"><table><tbody><tr><td>1</td></tr></tbody></table><figcaption class="wp-element-caption">Numbers</figcaption></figure>'
+			. '<div class="wp-block-columns"><div class="wp-block-column"><p>Left</p></div><div class="wp-block-column"><p>Right</p></div></div>'
+			. '<figure class="wp-block-embed is-type-video"><div class="wp-block-embed__wrapper"><iframe src="https://www.youtube.com/embed/abc"></iframe></div></figure>'
+			. '<p>Posted <time datetime="2026-12-08">today</time>.<button>Share</button><script>track();</script></p>'
+			. '<p><img src="https://example.com/b.jpg" alt="A dog"><noscript><img src="https://example.com/b.jpg" alt="A dog"></noscript></p>'
+			. '<div class="wp-block-jetpack-subscriptions"><form><input type="email"/><button>Subscribe</button></form></div>';
+
+		$blocks = parse_blocks( $this->convert( $html ) );
+
+		$this->assertSame( array( 'core/paragraph', 'core/image', 'core/table', 'core/paragraph', 'core/paragraph', 'core/paragraph', 'core/paragraph', 'core/image' ), array_column( $blocks, 'blockName' ), 'The lightbox button and the sign-up form are left out.' );
+		$this->assertSame( '<p>Inside a group.</p>', $blocks[0]['innerHTML'] );
+		$this->assertStringContainsString( '<figcaption class="wp-element-caption">A <em>very</em> good cat</figcaption></figure>', $blocks[1]['innerHTML'] );
+		$this->assertStringContainsString( '</table><figcaption class="wp-element-caption">Numbers</figcaption></figure>', $blocks[2]['innerHTML'] );
+		$this->assertSame( '<p>Right</p>', $blocks[4]['innerHTML'] );
+		$this->assertSame( '<p><a href="https://www.youtube.com/embed/abc">https://www.youtube.com/embed/abc</a></p>', $blocks[5]['innerHTML'] );
+		$this->assertSame( '<p>Posted today.</p>', $blocks[6]['innerHTML'], 'A button or script inside the text is left out too.' );
+		$this->assertStringContainsString( 'https://example.com/b.jpg', $blocks[7]['innerHTML'] );
+	}
+
+	public function test_a_lazy_image_keeps_the_image_in_its_noscript(): void {
+		$html = '<p><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="https://example.com/lazy.jpg" alt="Lazy"><noscript><img src="https://example.com/lazy.jpg" alt="Lazy"></noscript></p>'
+			. '<figure class="wp-block-image"><img data-src="https://example.com/fig.jpg" alt=""> <noscript><img src="https://example.com/fig.jpg" alt=""></noscript><figcaption>Caption</figcaption></figure>';
+
+		$blocks = parse_blocks( $this->convert( $html ) );
+
+		$this->assertSame( array( 'core/image', 'core/image' ), array_column( $blocks, 'blockName' ) );
+		$this->assertStringContainsString( 'src="https://example.com/lazy.jpg"', $blocks[0]['innerHTML'] );
+		$this->assertStringContainsString( 'src="https://example.com/fig.jpg"', $blocks[1]['innerHTML'] );
+	}
+
+	public function test_a_noscript_after_a_real_image_is_left_out(): void {
+		$html = '<p><img src="https://example.com/a.jpg" alt="A"><noscript><img src="https://example.com/a-fallback.jpg" alt="A"></noscript></p>'
+			. '<noscript><img src="https://example.com/tracker.gif" alt=""></noscript>';
+
+		$markup = $this->convert( $html );
+
+		$this->assertSame( array( 'core/image' ), array_column( parse_blocks( $markup ), 'blockName' ) );
+		$this->assertStringContainsString( 'src="https://example.com/a.jpg"', $markup );
+		$this->assertStringNotContainsString( 'a-fallback.jpg', $markup, 'The image shows once.' );
+		$this->assertStringNotContainsString( 'tracker.gif', $markup );
 	}
 
 	public function test_empty_html_gives_no_blocks(): void {
