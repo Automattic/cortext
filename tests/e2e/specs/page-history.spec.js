@@ -198,6 +198,16 @@ function readSidebarEmojiIcon( page, title ) {
 		);
 }
 
+// In a revision preview every block renders in async mode, and block-editor
+// flushes those updates on requestIdleCallback. Headless Chromium can hold
+// that callback for seconds; pointer input wakes it, so move the pointer
+// after each selection.
+async function selectRevision( page, button ) {
+	await button.click();
+	await page.mouse.move( 5, 5 );
+	await page.mouse.move( 50, 50 );
+}
+
 async function deleteIfCreated( requestUtils, id ) {
 	if ( ! id ) {
 		return;
@@ -320,11 +330,13 @@ async function openOldestRevisionProperties( admin, page, documentId ) {
 		.click();
 	const panel = page.locator( '.cortext-revision-history' );
 	await expect( panel ).toBeVisible();
-	await panel
-		.locator( '.cortext-revision-history__button' )
-		.filter( { hasNotText: 'Current' } )
-		.last()
-		.click();
+	await selectRevision(
+		page,
+		panel
+			.locator( '.cortext-revision-history__button' )
+			.filter( { hasNotText: 'Current' } )
+			.last()
+	);
 
 	const header = page.locator( '.cortext-revisions-header' );
 	await expect( header ).toBeVisible();
@@ -446,7 +458,7 @@ test.describe( 'Visual revision history', () => {
 			const historicalRevisions = panel
 				.locator( '.cortext-revision-history__button' )
 				.filter( { hasNotText: 'Current' } );
-			await historicalRevisions.first().click();
+			await selectRevision( page, historicalRevisions.first() );
 
 			const header = page.locator( '.cortext-revisions-header' );
 			await expect( header ).toBeVisible();
@@ -482,7 +494,7 @@ test.describe( 'Visual revision history', () => {
 			// mode and swaps the top bar for the revisions header.
 			const previousRevision = historicalRevisions.nth( 1 );
 			await expect( previousRevision ).toBeVisible();
-			await previousRevision.click();
+			await selectRevision( page, previousRevision );
 
 			await expect( header ).toBeVisible();
 			await expect(
@@ -599,7 +611,7 @@ test.describe( 'Visual revision history', () => {
 				.poll( async () => revisionButtons.count() )
 				.toBeGreaterThan( 1 );
 
-			await revisionButtons.first().click();
+			await selectRevision( page, revisionButtons.first() );
 			await expect( header ).toBeVisible();
 			await expect(
 				canvas.locator( '.cortext-canvas__editor' )
@@ -616,7 +628,7 @@ test.describe( 'Visual revision history', () => {
 				new RegExp( `history-cover-old-${ SUFFIX }` )
 			);
 
-			await revisionButtons.nth( 1 ).click();
+			await selectRevision( page, revisionButtons.nth( 1 ) );
 			await expect(
 				canvas.locator( '.cortext-canvas__editor' )
 			).toContainText( CURRENT_BODY );
