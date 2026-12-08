@@ -1,16 +1,16 @@
 <?php
 /**
- * A page of a Notion HTML export, as a tree of elements and text.
+ * HTML as a tree of elements and text.
  *
  * Built with core's HTML processor, which parses the way browsers do, so
- * the export reads the same as when Notion's own HTML opens in a browser.
+ * the HTML reads the same as when it opens in a browser.
  *
  * @package Cortext
  */
 
 declare( strict_types=1 );
 
-namespace Cortext\Notion\Export;
+namespace Cortext\Html;
 
 defined( 'ABSPATH' ) || exit;
 
