@@ -70,7 +70,7 @@ final class Functions {
 		'sign'          => array( array( 'number' ), 1, 'number' ),
 		'pi'            => array( array(), 0, 'number' ),
 		'e'             => array( array(), 0, 'number' ),
-		'id'            => array( array(), 0, 'text' ),
+		'id'            => array( array( 'page' ), 0, 'text' ),
 		'minute'        => array( array( 'date' ), 1, 'number' ),
 		'hour'          => array( array( 'date' ), 1, 'number' ),
 		'day'           => array( array( 'date' ), 1, 'number' ),
@@ -303,7 +303,7 @@ final class Functions {
 				'type'  => self::flat_type( (string) ( $args[0]['type'] ?? '' ) ),
 			),
 			'join' => array(
-				'value' => implode( $text( 1 ), array_map( static fn( mixed $item ): string => self::to_text( array( 'value' => $item ) ), self::items( $args[0] ?? array() ) ) ),
+				'value' => implode( $text( 1 ), self::item_texts( $args[0] ?? array() ) ),
 				'type'  => 'text',
 			),
 			'includes' => array(
@@ -736,6 +736,9 @@ final class Functions {
 		if ( 'list' === $expected || ( self::is_list( $expected ) && self::list_of( 'any' ) === $actual ) ) {
 			return self::is_list( $actual );
 		}
+		if ( 'page' === $expected ) {
+			return self::is_page( $actual );
+		}
 		if ( 'numbers' === $expected ) {
 			return in_array( $actual, array( 'number', self::list_of( 'number' ), self::list_of( 'any' ) ), true );
 		}
@@ -747,6 +750,14 @@ final class Functions {
 	 */
 	public static function is_list( string $type ): bool {
 		return str_starts_with( $type, 'list:' );
+	}
+
+	/**
+	 * Whether a value type is a document a relation links to, like
+	 * `page:12` for one in the collection with id 12.
+	 */
+	public static function is_page( string $type ): bool {
+		return 'page' === $type || str_starts_with( $type, 'page:' );
 	}
 
 	/**
@@ -917,6 +928,27 @@ final class Functions {
 	}
 
 	/**
+	 * The items of a list value as text.
+	 *
+	 * @param array<string,mixed> $arg Runtime list.
+	 * @return string[]
+	 */
+	private static function item_texts( array $arg ): array {
+		$type = self::item_type( (string) ( $arg['type'] ?? '' ) );
+		return array_map(
+			static fn( mixed $item ): string => self::to_text(
+				array(
+					'value' => $item,
+					'type'  => $type,
+				)
+			),
+			self::items( $arg )
+		);
+	}
+
+	/**
+	 * A value as text. A document is its title.
+	 *
 	 * @param array{value:mixed,type?:string} $arg
 	 */
 	public static function to_text( array $arg ): string {
@@ -925,7 +957,11 @@ final class Functions {
 			return '';
 		}
 		if ( is_array( $value ) ) {
-			return implode( ', ', array_map( static fn( mixed $item ): string => self::to_text( array( 'value' => $item ) ), $value ) );
+			return implode( ', ', self::item_texts( $arg ) );
+		}
+		if ( self::is_page( (string) ( $arg['type'] ?? '' ) ) ) {
+			$document = get_post( (int) $value );
+			return $document instanceof \WP_Post ? $document->post_title : '';
 		}
 		if ( is_bool( $value ) ) {
 			return $value ? 'true' : 'false';

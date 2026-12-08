@@ -75,6 +75,21 @@ final class Evaluator {
 	 */
 	private function evaluate_prop( array $node, WP_Post $row ): array {
 		$type = (string) ( $node['type'] ?? 'text' );
+		if ( isset( $node['of'] ) ) {
+			// A property of a document a relation links to. No document, like
+			// first() of an empty relation, reads as empty: get_post( 0 )
+			// would give the global post.
+			$document_id = (int) $this->evaluate_node( (array) $node['of'], $row )['value'];
+			$document    = $document_id > 0 ? get_post( $document_id ) : null;
+			unset( $node['of'] );
+			if ( $document instanceof WP_Post ) {
+				return $this->evaluate_prop( $node, $document );
+			}
+			return array(
+				'value' => Functions::is_list( $type ) ? array() : null,
+				'type'  => $type,
+			);
+		}
 		if ( 'system' === ( $node['source'] ?? '' ) ) {
 			$key = (string) ( $node['key'] ?? '' );
 			return array(
@@ -227,8 +242,10 @@ final class Evaluator {
 			return $this->evaluate_item_call( $name, $node, $row );
 		}
 		if ( 'id' === $name ) {
+			$args = (array) ( $node['args'] ?? array() );
+			$id   = array() === $args ? $row->ID : (int) $this->evaluate_node( (array) $args[0], $row )['value'];
 			return array(
-				'value' => (string) $row->ID,
+				'value' => $id > 0 ? (string) $id : null,
 				'type'  => 'text',
 			);
 		}
@@ -428,11 +445,27 @@ final class Evaluator {
 	}
 
 	/**
-	 * A multi-select's options, or the file names of a files property.
+	 * A multi-select's options, the file names of a files property, or the
+	 * documents a relation links to, leaving out those in Trash.
 	 *
-	 * @return string[]
+	 * @return array<int,string|int>
 	 */
 	private function list_field_values( int $row_id, int $field_id, string $field_type ): array {
+		if ( 'relation' === $field_type ) {
+			$ids = Relations::relation_values( $row_id, $field_id );
+			// One query for the documents and one for their properties, which
+			// current.prop() reads next.
+			_prime_post_caches( $ids, false, true );
+			return array_values(
+				array_filter(
+					$ids,
+					static function ( int $id ): bool {
+						$document = get_post( $id );
+						return $document instanceof WP_Post && 'trash' !== $document->post_status;
+					}
+				)
+			);
+		}
 		$values = array_values(
 			array_filter(
 				(array) get_post_meta( $row_id, Relations::meta_key( $field_id ), false ),

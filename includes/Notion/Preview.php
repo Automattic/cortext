@@ -111,7 +111,7 @@ final class Preview {
 				}
 				$type = Importer::cortext_type_for( (string) ( $prop['type'] ?? '' ) );
 				if ( null !== $type ) {
-					$this->add_field( (string) $data_source_id, $prop, (string) $name, $type, in_array( $type, array( 'multiselect', 'files', 'person' ), true ) && ! Importer::is_single_person_property( $prop ) );
+					$this->add_field( (string) $data_source_id, $prop, (string) $name, $type );
 				}
 			}
 		}
@@ -136,7 +136,6 @@ final class Preview {
 				$pair['prop'],
 				$pair['name'],
 				'relation',
-				! Importer::relation_is_single( $pair['prop'] ),
 				$pair['in_job'] ? array( 'related_ds' => $pair['target'] ) : array( 'related_collection' => $pair['collection_id'] )
 			);
 			if ( null === $pair['reverse'] ) {
@@ -148,7 +147,6 @@ final class Preview {
 					array( 'id' => $pair['reverse']['id'] ),
 					$pair['reverse']['name'],
 					'relation',
-					! Importer::relation_is_single( $pair['reverse']['prop'] ),
 					array( 'related_ds' => $pair['data_source_id'] )
 				);
 			} else {
@@ -181,19 +179,19 @@ final class Preview {
 					// so it can see itself.
 					$self_id            = $this->next_id;
 					$fields             = $this->formula_fields[ $data_source_id ];
-					$fields[ $self_id ] = Compiler::field_entry( $self_id, Importer::property_title( $name ), 'formula', 'text', false );
+					$fields[ $self_id ] = Compiler::field_entry( $self_id, Importer::property_title( $name ), 'formula', 'text' );
 					try {
 						$compiled = $compiler->compile_with_fields( Field::sanitize_formula_expression( $formula['expression'] ), $fields, $self_id );
 					} catch ( FormulaError $error ) {
 						return new WP_Error( $error->formula_code(), $error->getMessage() );
 					}
-					$this->add_field( $data_source_id, $formula['prop'], $name, 'formula', false, array(), $compiled['result_type'], $compiled['volatile'] );
+					$this->add_field( $data_source_id, $formula['prop'], $name, 'formula', array(), $compiled['result_type'], $compiled['volatile'] );
 					return true;
 				},
 				function ( array $giving_up ) use ( $samples, $data_source_id, &$notes ): ?WP_Error {
 					foreach ( $giving_up as $name => $formula ) {
 						$type = Importer::formula_result_type( $formula['prop'], $samples[ $data_source_id ] ?? array() );
-						$this->add_field( $data_source_id, $formula['prop'], (string) $name, $type, false );
+						$this->add_field( $data_source_id, $formula['prop'], (string) $name, $type );
 						$notes[ $data_source_id ][] = Importer::static_formula_note( (string) $name, $formula['prop'] );
 					}
 					return null;
@@ -252,12 +250,11 @@ final class Preview {
 	 * @param array  $prop           Notion property, for its id.
 	 * @param string $name           Property name.
 	 * @param string $type           Cortext field type.
-	 * @param bool   $multiple       Whether it holds a list.
 	 * @param array  $related        Which collection a relation links to.
 	 * @param string $result_type    What a formula returns.
 	 * @param bool   $volatile       Whether a formula changes with time.
 	 */
-	private function add_field( string $data_source_id, array $prop, string $name, string $type, bool $multiple, array $related = array(), string $result_type = '', bool $volatile = false ): void {
+	private function add_field( string $data_source_id, array $prop, string $name, string $type, array $related = array(), string $result_type = '', bool $volatile = false ): void {
 		$id = $this->next_id--;
 
 		$this->fields[ $data_source_id ][ Importer::decode_property_id( (string) ( $prop['id'] ?? '' ) ) ] = array(
@@ -265,13 +262,23 @@ final class Preview {
 			'type' => $type,
 		) + $related;
 
+		// A formula can read the documents a relation links to, in a
+		// collection of this import or one that exists already.
+		$related_ds         = (string) ( $related['related_ds'] ?? '' );
+		$related_collection = (int) ( $related['related_collection'] ?? 0 );
+		$related_key        = '' !== $related_ds ? 'ds:' . $related_ds : ( $related_collection > 0 ? (string) $related_collection : '' );
+		$related_fields     = '' !== $related_ds
+			? fn(): array => $this->formula_fields[ $related_ds ] ?? array()
+			: ( $related_collection > 0 ? static fn(): array => ( new Compiler() )->collection_field_map( $related_collection ) : null );
+
 		$this->formula_fields[ $data_source_id ][ $id ] = Compiler::field_entry(
 			$id,
 			Importer::property_title( $name ),
 			$type,
 			'' !== $result_type ? $result_type : FieldTypeRegistry::effective_type_for_field( $id, $type ),
-			$multiple,
-			$volatile
+			$volatile,
+			$related_key,
+			$related_fields
 		);
 	}
 }

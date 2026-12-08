@@ -125,6 +125,14 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	private bool $with_formulas = false;
 
 	/**
+	 * When set, on top of the relations, Projects has formulas that read the
+	 * Tasks it links to.
+	 *
+	 * @var bool
+	 */
+	private bool $with_relation_formulas = false;
+
+	/**
 	 * When set, Tasks and Projects link to each other and Projects to
 	 * itself.
 	 *
@@ -273,6 +281,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->extra_media_blocks       = array();
 		$this->with_relations           = false;
 		$this->with_formulas            = false;
+		$this->with_relation_formulas   = false;
 		$this->requests                 = array();
 		delete_option( ReportStore::OPTION );
 		$this->schema      = array();
@@ -3432,6 +3441,23 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		);
 	}
 
+	public function test_a_preview_compiles_formulas_that_read_the_documents_a_relation_links_to(): void {
+		$this->with_relations         = true;
+		$this->with_relation_formulas = true;
+		$this->query_pages            = 1;
+
+		$preview = $this->preview( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
+
+		$labels = array_merge(
+			...array_map(
+				static fn( array $document ): array => $document['labels'],
+				array_merge( ...array_column( array_filter( $preview['skipped'], static fn( array $group ): bool => Report::VALUES_ONLY === $group['reason'] ), 'documents' ) )
+			)
+		);
+		$this->assertNotContains( 'Estimated', $labels, 'A formula reading the linked Tasks compiles.' );
+		$this->assertContains( 'Task titles', $labels, 'The linked title keeps its Notion name, so this one keeps its values.' );
+	}
+
 	public function test_a_preview_of_an_update_starts_from_the_fields_the_collection_has(): void {
 		// As in the formulas test: every property added re-saves the
 		// collection's body, which WorDBless would slash once more.
@@ -4319,6 +4345,10 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 								'single_property' => array(),
 							),
 						),
+					) : array() ) + ( $this->with_relation_formulas ? array(
+						'Estimated'   => self::formula_property( 'es', 'prop("Tasks").map(current.prop("Estimate")).sum()' ),
+						// Cortext names the title Title, so this one keeps its values.
+						'Task titles' => self::formula_property( 'tt', 'prop("Tasks").map(current.prop("Name")).join(", ")' ),
 					) : array() ),
 				)
 			);

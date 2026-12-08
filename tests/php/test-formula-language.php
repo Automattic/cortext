@@ -26,6 +26,8 @@ final class Test_Formula_Language extends BaseTestCase {
 
 	private const FILES_FIELD = 9103;
 
+	private const PEOPLE_FIELD = 9104;
+
 	private WP_Post $row;
 
 	public function set_up(): void {
@@ -307,6 +309,7 @@ final class Test_Formula_Language extends BaseTestCase {
 			'unknown date token'     => array( 'formatDate(today(), "LL")', 'cortext_formula_unknown_date_token' ),
 			'date ordinal month'     => array( 'formatDate(today(), "Mo")', 'cortext_formula_unknown_date_token' ),
 			'day of the year'        => array( 'formatDate(today(), "DDD")', 'cortext_formula_unknown_date_token' ),
+			'person property'        => array( 'prop("Owners")', 'cortext_formula_unsupported_target_type' ),
 			'mixed list'             => array( '[1, "a"]', 'cortext_formula_mixed_list' ),
 			'current outside a list' => array( 'current + 1', 'cortext_formula_unknown_identifier' ),
 			'filter without a check' => array( '[1, 2].filter(current + 1)', 'cortext_formula_type_mismatch' ),
@@ -367,9 +370,10 @@ final class Test_Formula_Language extends BaseTestCase {
 	 */
 	private function fields(): array {
 		return array(
-			self::NAME_FIELD  => Compiler::field_entry( self::NAME_FIELD, 'Name', 'text', 'text', false ),
-			self::TAGS_FIELD  => Compiler::field_entry( self::TAGS_FIELD, 'Tags', 'multiselect', 'multiselect', true ),
-			self::FILES_FIELD => Compiler::field_entry( self::FILES_FIELD, 'Files', 'files', 'files', true ),
+			self::NAME_FIELD   => Compiler::field_entry( self::NAME_FIELD, 'Name', 'text', 'text' ),
+			self::TAGS_FIELD   => Compiler::field_entry( self::TAGS_FIELD, 'Tags', 'multiselect', 'multiselect' ),
+			self::FILES_FIELD  => Compiler::field_entry( self::FILES_FIELD, 'Files', 'files', 'files' ),
+			self::PEOPLE_FIELD => Compiler::field_entry( self::PEOPLE_FIELD, 'Owners', 'person', 'person' ),
 		);
 	}
 }
