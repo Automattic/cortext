@@ -40,6 +40,38 @@ final class DataView {
 	}
 
 	/**
+	 * IDs of the collections the data-view blocks in some content show, at
+	 * any depth, each once.
+	 *
+	 * Blocks reached only through another post, such as a synced pattern,
+	 * aren't followed.
+	 *
+	 * @param string $content Serialized block content.
+	 * @return int[]
+	 */
+	public static function collection_ids_in( string $content ): array {
+		if ( ! str_contains( $content, '<!-- wp:' . self::BLOCK_NAME ) ) {
+			return array();
+		}
+
+		$ids  = array();
+		$walk = static function ( array $blocks ) use ( &$walk, &$ids ): void {
+			foreach ( $blocks as $block ) {
+				$collection_id = (int) ( $block['attrs']['collectionId'] ?? 0 );
+				if ( self::BLOCK_NAME === ( $block['blockName'] ?? null ) && $collection_id > 0 ) {
+					$ids[ $collection_id ] = $collection_id;
+				}
+				if ( ! empty( $block['innerBlocks'] ) ) {
+					$walk( $block['innerBlocks'] );
+				}
+			}
+		};
+		$walk( parse_blocks( $content ) );
+
+		return array_values( $ids );
+	}
+
+	/**
 	 * Directory of the block's `block.json`: the build, or the source when
 	 * there's no build.
 	 */

@@ -18,6 +18,7 @@ namespace Cortext\Rest;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Block\DataView;
 use Cortext\Documents;
 use Cortext\Documents\KindOfBackfill;
 use Cortext\PostType\ArchiveCascade;
@@ -1441,7 +1442,7 @@ final class DocumentsController {
 			if ( ! $post instanceof WP_Post ) {
 				continue;
 			}
-			if ( ! self::content_depends_on_collection( $post->post_content, $collection_id ) ) {
+			if ( ! in_array( $collection_id, DataView::collection_ids_in( $post->post_content ), true ) ) {
 				continue;
 			}
 			$link      = get_permalink( $post );
@@ -1453,40 +1454,6 @@ final class DocumentsController {
 		}
 
 		return new WP_REST_Response( $matches );
-	}
-
-	/**
-	 * Walks parsed blocks looking for a cortext/data-view with the given
-	 * collectionId in its attrs.
-	 *
-	 * @param string $content       Serialized block content.
-	 * @param int    $collection_id Collection to match.
-	 */
-	private static function content_depends_on_collection( string $content, int $collection_id ): bool {
-		// FIXME: parse_blocks does not follow dynamic block references — synced
-		// patterns (core/block), reusable blocks, and any future template-part-
-		// style indirection won't be walked. Pages that depend on the collection
-		// only through one of those will be missed.
-		$found = false;
-		$walk  = static function ( array $blocks ) use ( &$walk, $collection_id, &$found ): void {
-			foreach ( $blocks as $block ) {
-				if (
-					( $block['blockName'] ?? null ) === 'cortext/data-view'
-					&& (int) ( $block['attrs']['collectionId'] ?? 0 ) === $collection_id
-				) {
-					$found = true;
-					return;
-				}
-				if ( ! empty( $block['innerBlocks'] ) ) {
-					$walk( $block['innerBlocks'] );
-					if ( $found ) {
-						return;
-					}
-				}
-			}
-		};
-		$walk( parse_blocks( $content ) );
-		return $found;
 	}
 
 	/**
