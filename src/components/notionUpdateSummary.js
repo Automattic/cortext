@@ -11,6 +11,8 @@ import { __, _n, sprintf } from '@wordpress/i18n';
  * @param {number} counts.trashed Documents moved to Trash.
  * @param {number} counts.left    Documents that left a collection and live
  *                                on in another.
+ * @param {string} counts.source  Where the import came from, `scf` for
+ *                                Secure Custom Fields and Notion otherwise.
  * @return {string} The summary line.
  */
 export function updateSummary( {
@@ -18,7 +20,9 @@ export function updateSummary( {
 	updated = 0,
 	trashed = 0,
 	left = 0,
+	source,
 } ) {
+	const fromSCF = source === 'scf';
 	const parts = [];
 	if ( created ) {
 		parts.push(
@@ -68,12 +72,22 @@ export function updateSummary( {
 	}
 
 	if ( ! parts.length ) {
-		return __( 'Already up to date with Notion.', 'cortext' );
+		return fromSCF
+			? __( 'Already up to date with Secure Custom Fields.', 'cortext' )
+			: __( 'Already up to date with Notion.', 'cortext' );
 	}
 
+	const list = parts.join( ', ' );
+	if ( fromSCF ) {
+		return sprintf(
+			/* translators: %s: comma-separated list such as "2 new documents, 3 updated" */
+			__( 'Updated from Secure Custom Fields: %s.', 'cortext' ),
+			list
+		);
+	}
 	return sprintf(
 		/* translators: %s: comma-separated list such as "2 new documents, 3 updated" */
 		__( 'Updated from Notion: %s.', 'cortext' ),
-		parts.join( ', ' )
+		list
 	);
 }

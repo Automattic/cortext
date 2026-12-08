@@ -229,11 +229,15 @@ final class Importer {
 		$documents     = new Documents();
 		$collection_id = $this->find_collection( $post_type );
 		if ( 0 === $collection_id ) {
+			$singular      = (string) ( get_post_type_object( $post_type )->labels->singular_name ?? '' );
 			$collection_id = $documents->save(
 				array(
 					'title'  => wp_slash( $label ),
 					'status' => 'private',
-					'meta'   => array( self::META_COLLECTION => $post_type ),
+					'meta'   => array(
+						self::META_COLLECTION        => $post_type,
+						Document::SINGULAR_NAME_META => $singular,
+					),
 				)
 			);
 			if ( $collection_id instanceof WP_Error ) {
@@ -509,16 +513,16 @@ final class Importer {
 			}
 
 			$thumbnail = (int) get_post_thumbnail_id( $post );
-			$hash      = md5( (string) wp_json_encode( array( $post->post_title, $post->post_content, $post->post_author, $thumbnail, $values, $coords ) ) );
+			$hash      = md5( (string) wp_json_encode( array( $post->post_title, $post->post_content, $post->post_author, self::row_status( $post ), $thumbnail, $values, $coords ) ) );
 
 			if ( 0 === $row_id ) {
 				$row_id = $documents->save(
 					array(
 						'title'    => wp_slash( $post->post_title ),
-						'status'   => 'private',
+						'status'   => self::row_status( $post ),
 						'trait'    => $collection_id,
 						'author'   => (int) $post->post_author,
-						'date_gmt' => $post->post_date_gmt,
+						'date_gmt' => self::date_gmt( $post ),
 						'content'  => wp_slash( DocumentIdentity::with_identity_blocks( $post->post_content, false, $thumbnail > 0 ) ),
 						'meta'     => array(
 							self::META_ROW => (string) $post_id,
@@ -542,6 +546,7 @@ final class Importer {
 						array(
 							'id'      => $row_id,
 							'title'   => wp_slash( $post->post_title ),
+							'status'  => self::row_status( $post ),
 							'author'  => (int) $post->post_author,
 							'content' => wp_slash( DocumentIdentity::with_identity_blocks( $content, false, $thumbnail > 0 ) ),
 						)
@@ -783,6 +788,28 @@ final class Importer {
 				'terms'    => array( TraitTaxonomy::term_id_for_trait( $collection_id ) ),
 			),
 		);
+	}
+
+	/**
+	 * Status of a post's row. Rows of a published collection show on the site
+	 * whether private or published, so a post that is live in WordPress comes
+	 * in private like any row, and one that isn't yet (draft, pending,
+	 * scheduled) comes in as a draft, which the site leaves out.
+	 *
+	 * @param WP_Post $post Source post.
+	 */
+	private static function row_status( WP_Post $post ): string {
+		return in_array( $post->post_status, array( 'publish', 'private' ), true ) ? 'private' : 'draft';
+	}
+
+	/**
+	 * Creation date of a post in UTC. WordPress leaves a draft's GMT date
+	 * empty until it is published, so that one comes from its local date.
+	 *
+	 * @param WP_Post $post Source post.
+	 */
+	private static function date_gmt( WP_Post $post ): string {
+		return '0000-00-00 00:00:00' === $post->post_date_gmt ? get_gmt_from_date( $post->post_date ) : $post->post_date_gmt;
 	}
 
 	/**
