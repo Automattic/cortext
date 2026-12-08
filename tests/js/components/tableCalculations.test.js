@@ -55,6 +55,14 @@ describe( 'calculationOptionsForField', () => {
 		).toContain( 'countUnique' );
 	} );
 
+	it( 'limits person properties to row-presence calculations', () => {
+		expect(
+			calculationOptionsForField(
+				field( { type: 'array', cortextType: 'person', recordId: 9 } )
+			)
+		).not.toContain( 'countUnique' );
+	} );
+
 	it( 'allows numeric summary calculations for numbers', () => {
 		expect(
 			calculationOptionsForField(

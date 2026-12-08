@@ -10,6 +10,7 @@ import { parseDefaultConfig } from './fieldDefaults';
 import { elementsFromOptions } from './optionElements';
 import { sortByDateRangeStart } from '../utils/dateRange';
 import { STATUS_GROUP_FILTER_ELEMENTS, STATUS_GROUPS } from './statusGroups';
+import { peopleFromValue } from '../components/fields/PersonChips';
 
 // Re-export for existing call sites. The implementation lives in
 // `optionElements` (a leaf module with no React/component imports) so
@@ -54,6 +55,7 @@ export const EDITABLE_TYPES = new Set( [
 	'checkbox',
 	'relation',
 	'files',
+	'person',
 ] );
 
 const SEARCHABLE_TYPES = new Set( [
@@ -406,6 +408,13 @@ function systemPersonField( id, label, elements ) {
 	};
 }
 
+function personElements( people ) {
+	return ( people ?? [] ).map( ( person ) => ( {
+		value: person.id,
+		label: person.name,
+	} ) );
+}
+
 // Returns the four read-only built-in properties shown alongside each
 // collection's own: created at, last edited at, created by, last edited
 // by. The values come straight off the row payload (`format_row` in the
@@ -416,10 +425,7 @@ function systemPersonField( id, label, elements ) {
 // `view.fields` seed, so they start hidden and can be shown from the
 // view options' Properties list.
 export function systemFields( people ) {
-	const elements = ( people ?? [] ).map( ( person ) => ( {
-		value: person.id,
-		label: person.name,
-	} ) );
+	const elements = personElements( people );
 	return [
 		systemDateField( 'created_at', __( 'Created', 'cortext' ) ),
 		systemPersonField(
@@ -436,7 +442,7 @@ export function systemFields( people ) {
 	];
 }
 
-export function mapField( field ) {
+export function mapField( field, people = [] ) {
 	const id = `field-${ field.id }`;
 	// Prefer `title.raw` over `title.rendered`: the latter has the
 	// `the_title` filter applied (wptexturize, entity encoding), which
@@ -479,6 +485,8 @@ export function mapField( field ) {
 		format = parseFormat( field.meta?.number_format );
 	} else if ( type === 'unique_id' ) {
 		format = { id_prefix: field.meta?.id_prefix ?? '' };
+	} else if ( type === 'person' ) {
+		format = { person_single: Boolean( field.meta?.person_single ) };
 	} else if ( type === 'date' || type === 'datetime' ) {
 		format = parseFormat( field.meta?.date_format );
 	} else if ( type === 'rollup' ) {
@@ -604,6 +612,30 @@ export function mapField( field ) {
 			};
 		case 'multiselect':
 			return { ...base, type: 'array', elements };
+		case 'person': {
+			// Filters match user IDs; the choices are the people the
+			// collection already shows. Sorting compares each row's
+			// alphabetically first name, like the server.
+			const namesOf = ( item ) =>
+				peopleFromValue( fieldValue( item, id ) ).map(
+					( person ) => person.name
+				);
+			const firstName = ( item ) => namesOf( item ).sort()[ 0 ] ?? '';
+			return {
+				...base,
+				type: 'array',
+				elements: personElements( people ),
+				getValue: ( { item } ) =>
+					peopleFromValue( fieldValue( item, id ) ).map(
+						( person ) => person.id
+					),
+				getValueFormatted: ( { item } ) => namesOf( item ).join( ', ' ),
+				sort: ( a, b, direction ) => {
+					const diff = firstName( a ).localeCompare( firstName( b ) );
+					return direction === 'asc' ? diff : -diff;
+				},
+			};
+		}
 		case 'checkbox':
 			return {
 				...base,

@@ -1503,6 +1503,150 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertStringEndsWith( 'photo.jpg', $files[1]['url'] );
 	}
 
+	public function test_person_field_saves_people_in_the_requested_order(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture   = $this->create_collection_fixture( 'person-order', 'text' );
+		$person_id = $this->add_field_to_collection( $fixture['collection_id'], 'person' );
+		$row_id    = $this->create_row_for_collection( $fixture['collection_id'], 'Launch' );
+		$ana       = $this->create_user( 'editor' );
+		$bo        = $this->create_user( 'author' );
+		$this->register_row_meta_hooks();
+
+		$this->assertSame( 200, $this->update_row_meta( $row_id, array( "field-{$person_id}" => array( $bo, $ana, $bo ) ) )->get_status() );
+		$this->assertSame( array( $bo, $ana ), array_map( 'intval', get_post_meta( $row_id, "field-{$person_id}", false ) ) );
+
+		$this->assertSame( 200, $this->update_row_meta( $row_id, array( "field-{$person_id}" => array() ) )->get_status() );
+		$this->assertSame( array(), get_post_meta( $row_id, "field-{$person_id}", false ) );
+	}
+
+	public function test_person_field_rejects_people_outside_the_workspace(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture   = $this->create_collection_fixture( 'person-reject', 'text' );
+		$person_id = $this->add_field_to_collection( $fixture['collection_id'], 'person' );
+		$row_id    = $this->create_row_for_collection( $fixture['collection_id'], 'Launch' );
+		$this->register_row_meta_hooks();
+
+		foreach ( array( $this->create_user( 'subscriber' ), 999999 ) as $user_id ) {
+			$response = $this->update_row_meta( $row_id, array( "field-{$person_id}" => array( $user_id ) ) );
+
+			$this->assertSame( 400, $response->get_status() );
+			$this->assertSame( 'cortext_invalid_person', $response->as_error()->get_error_code() );
+		}
+		$this->assertSame( array(), get_post_meta( $row_id, "field-{$person_id}", false ) );
+	}
+
+	public function test_person_field_keeps_someone_who_left_the_workspace(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture   = $this->create_collection_fixture( 'person-left', 'text' );
+		$person_id = $this->add_field_to_collection( $fixture['collection_id'], 'person' );
+		$row_id    = $this->create_row_for_collection( $fixture['collection_id'], 'Launch' );
+		$former    = $this->create_user( 'subscriber' );
+		$member    = $this->create_user( 'editor' );
+		add_post_meta( $row_id, "field-{$person_id}", $former );
+		$this->register_row_meta_hooks();
+
+		$response = $this->update_row_meta( $row_id, array( "field-{$person_id}" => array( $former, $member ) ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( $former, $member ), array_map( 'intval', get_post_meta( $row_id, "field-{$person_id}", false ) ) );
+	}
+
+	public function test_person_field_limited_to_one_takes_one_person_but_keeps_earlier_ones(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture   = $this->create_collection_fixture( 'person-single', 'text' );
+		$person_id = $this->add_field_to_collection( $fixture['collection_id'], 'person', array( Field::PERSON_SINGLE_META => '1' ) );
+		$row_id    = $this->create_row_for_collection( $fixture['collection_id'], 'Launch' );
+		$ana       = $this->create_user( 'editor' );
+		$bo        = $this->create_user( 'editor' );
+		$this->register_row_meta_hooks();
+
+		$response = $this->update_row_meta( $row_id, array( "field-{$person_id}" => array( $ana, $bo ) ) );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_too_many_people', $response->as_error()->get_error_code() );
+
+		// Saved before the limit: sending them back, or fewer of them, is fine.
+		$cy = $this->create_user( 'editor' );
+		foreach ( array( $ana, $bo, $cy ) as $user_id ) {
+			add_post_meta( $row_id, "field-{$person_id}", $user_id );
+		}
+		$this->assertSame( 200, $this->update_row_meta( $row_id, array( "field-{$person_id}" => array( $ana, $bo, $cy ) ) )->get_status() );
+		$this->assertSame( 200, $this->update_row_meta( $row_id, array( "field-{$person_id}" => array( $ana, $bo ) ) )->get_status() );
+		$this->assertSame( array( $ana, $bo ), array_map( 'intval', get_post_meta( $row_id, "field-{$person_id}", false ) ) );
+
+		$response = $this->update_row_meta( $row_id, array( "field-{$person_id}" => array( $ana, $cy ) ) );
+		$this->assertSame( 400, $response->get_status() );
+
+		$this->assertSame( 200, $this->update_row_meta( $row_id, array( "field-{$person_id}" => array( $bo ) ) )->get_status() );
+		$this->assertSame( array( $bo ), array_map( 'intval', get_post_meta( $row_id, "field-{$person_id}", false ) ) );
+	}
+
+	public function test_person_field_rejects_members_who_cannot_open_the_row(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture   = $this->create_collection_fixture( 'person-private', 'text' );
+		$person_id = $this->add_field_to_collection( $fixture['collection_id'], 'person' );
+		$row_id    = $this->create_row_fixture( $fixture['collection_id'], 'Draft plan', 'private' );
+		$author    = $this->create_user( 'author' );
+		$this->register_row_meta_hooks();
+
+		$response = $this->update_row_meta( $row_id, array( "field-{$person_id}" => array( $author ) ) );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_invalid_person', $response->as_error()->get_error_code() );
+	}
+
+	public function test_person_field_saves_people_on_a_new_row(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture   = $this->create_collection_fixture( 'person-create', 'text' );
+		$person_id = $this->add_field_to_collection( $fixture['collection_id'], 'person' );
+		$ana       = $this->create_user( 'editor' );
+		$bo        = $this->create_user( 'editor' );
+		$document  = new Document();
+		$this->register_row_meta_hooks();
+		add_action( 'rest_after_insert_' . Document::POST_TYPE, array( $document, 'assign_trait_from_request' ), 10, 3 );
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'title', 'Launch' );
+		$request->set_param( 'status', 'private' );
+		$request->set_param( 'cortext_trait', $fixture['collection_id'] );
+		$request->set_param( 'meta', array( "field-{$person_id}" => array( $bo, $ana ) ) );
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 201, $response->get_status() );
+		$row_id = (int) $response->get_data()['id'];
+		$this->assertSame( array( $bo, $ana ), array_map( 'intval', get_post_meta( $row_id, "field-{$person_id}", false ) ) );
+	}
+
+	public function test_rows_hydrate_people_and_skip_deleted_users(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture   = $this->create_collection_fixture( 'person-hydrate', 'text' );
+		$person_id = $this->add_field_to_collection( $fixture['collection_id'], 'person' );
+		$row_id    = $this->create_row_for_collection( $fixture['collection_id'], 'Launch' );
+		$ana       = $this->create_user( 'editor' );
+		wp_update_user(
+			array(
+				'ID'           => $ana,
+				'display_name' => 'Ana Ruiz',
+			)
+		);
+		foreach ( array( 999999, $ana ) as $user_id ) {
+			add_post_meta( $row_id, "field-{$person_id}", $user_id );
+		}
+
+		$response = $this->query_rows(
+			array(
+				'trait'   => $fixture['collection_id'],
+				'context' => 'edit',
+			)
+		);
+		$rows     = array_column( $response->get_data()['rows'], null, 'id' );
+		$people   = $rows[ $row_id ]['meta'][ "field-{$person_id}" ];
+
+		$this->assertSame( array( $ana ), array_column( $people, 'id' ) );
+		$this->assertSame( 'Ana Ruiz', $people[0]['name'] );
+		$this->assertArrayHasKey( 'avatar', $people[0] );
+		$this->assertArrayNotHasKey( 'email', $people[0] );
+	}
+
 	public function test_rows_use_the_generated_preview_of_a_pdf_as_its_thumbnail(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$fixture  = $this->create_collection_fixture( 'files-pdf-preview', 'text' );
@@ -1573,6 +1717,39 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$rows     = array_column( $response->get_data()['rows'], null, 'id' );
 
 		$this->assertSame( array( $own, $picked ), array_column( $rows[ $row_id ]['meta'][ "field-{$files_id}" ], 'id' ) );
+	}
+
+	public function test_public_rows_follow_the_person_mentions_setting_for_avatars(): void {
+		update_option( 'show_avatars', 1 );
+		$fixture   = $this->create_collection_fixture( 'person-public', 'text', 'publish' );
+		$person_id = $this->add_field_to_collection( $fixture['collection_id'], 'person' );
+		$row_id    = $this->create_row_fixture( $fixture['collection_id'], 'Launch', 'publish' );
+		add_post_meta( $row_id, "field-{$person_id}", $this->create_user( 'editor' ) );
+		wp_set_current_user( 0 );
+		$person = function () use ( $fixture, $row_id, $person_id ): array {
+			$rows = array_column(
+				$this->query_rows(
+					array(
+						'trait'   => $fixture['collection_id'],
+						'context' => 'view',
+					)
+				)->get_data()['rows'],
+				null,
+				'id'
+			);
+			return $rows[ $row_id ]['meta'][ "field-{$person_id}" ][0];
+		};
+
+		$this->assertNotSame( '', $person()['avatar'] );
+
+		$name_only = static fn(): string => 'name';
+		add_filter( 'cortext_public_person_mentions', $name_only );
+		try {
+			$this->assertSame( '', $person()['avatar'] );
+			$this->assertNotSame( '', $person()['name'] );
+		} finally {
+			remove_filter( 'cortext_public_person_mentions', $name_only );
+		}
 	}
 
 	public function test_relation_refs_carry_target_status_and_skip_trashed_targets(): void {

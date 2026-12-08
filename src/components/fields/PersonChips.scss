@@ -1,0 +1,29 @@
+@use "@wordpress/base-styles/colors" as *;
+@use "@wordpress/base-styles/variables" as *;
+
+.cortext-person-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: $grid-unit-05;
+	min-width: 0;
+	max-width: 100%;
+	vertical-align: middle;
+
+	&__avatar {
+		flex: none;
+		width: 20px;
+		height: 20px;
+		border-radius: 50%;
+		background: $gray-300;
+	}
+
+	&__name {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+}
+
+.cortext-person-chips {
+	gap: $grid-unit-10;
+}

@@ -302,6 +302,12 @@ final class RowsFilterQuery {
 		}
 
 		$field = $field_schema[ $field_key ];
+		if ( 'person' === $field['type'] ) {
+			return array(
+				'join'    => '',
+				'orderby' => $this->person_field_orderby( $field_key, $direction ),
+			);
+		}
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$join = $wpdb->prepare(
@@ -339,6 +345,28 @@ final class RowsFilterQuery {
 	 */
 	private function direction( array $order ): string {
 		return ( $order['direction'] ?? 'asc' ) === 'desc' ? 'DESC' : 'ASC';
+	}
+
+	/**
+	 * Sorts a person field by its alphabetically first name, so a row
+	 * with several people sorts once. Rows without anyone go last.
+	 *
+	 * @param string $field_key `field-<id>` meta key.
+	 * @param string $direction `ASC` or `DESC`.
+	 */
+	private function person_field_orderby( string $field_key, string $direction ): string {
+		global $wpdb;
+
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$name = $wpdb->prepare(
+			"(SELECT MIN(cortext_sort_user.display_name) FROM {$wpdb->postmeta} AS cortext_sort_person
+				INNER JOIN {$wpdb->users} AS cortext_sort_user ON cortext_sort_user.ID = CAST(cortext_sort_person.meta_value AS UNSIGNED)
+				WHERE cortext_sort_person.post_id = {$wpdb->posts}.ID AND cortext_sort_person.meta_key = %s)",
+			$field_key
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		return "CASE WHEN {$name} IS NULL THEN 1 ELSE 0 END ASC, {$name} {$direction}";
 	}
 
 	/**
@@ -610,7 +638,7 @@ final class RowsFilterQuery {
 			'number' => $this->number_filter_sql( $field_key, $operator, $value ),
 			'date', 'datetime' => $this->date_filter_sql( $field_key, $type, $operator, $value ),
 			'select' => $this->select_filter_sql( $field_key, $operator, $value ),
-			'multiselect' => $this->multiselect_filter_sql( $field_key, $operator, $value ),
+			'multiselect', 'person' => $this->multiselect_filter_sql( $field_key, $operator, $value ),
 			'checkbox' => $this->checkbox_filter_sql( $field_key, $operator ),
 			default => $this->invalid_filter_field_type(),
 		};

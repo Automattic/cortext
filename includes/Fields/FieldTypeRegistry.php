@@ -165,6 +165,13 @@ final class FieldTypeRegistry {
 			'wp_meta_type' => 'integer',
 			'operators'    => array(),
 		),
+		'person'      => array(
+			'sortable'     => true,
+			'filterable'   => true,
+			'text_like'    => false,
+			'wp_meta_type' => 'integer',
+			'operators'    => self::MULTISELECT_OPERATORS,
+		),
 		'rollup'      => array(
 			'computed'     => true,
 			'sortable'     => false,

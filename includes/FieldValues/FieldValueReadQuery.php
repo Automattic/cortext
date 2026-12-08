@@ -418,7 +418,7 @@ final class FieldValueReadQuery {
 			'number' => $this->number_filter_predicate( $operator, $value ),
 			'date', 'datetime' => $this->date_filter_predicate( $type, $operator, $value ),
 			'select' => $this->select_filter_predicate( $operator, $value ),
-			'multiselect' => $this->multiselect_filter_predicate( $operator, $value ),
+			'multiselect', 'person' => $this->multiselect_filter_predicate( $operator, $value ),
 			'checkbox' => $this->checkbox_filter_predicate( $operator ),
 			default => null,
 		};

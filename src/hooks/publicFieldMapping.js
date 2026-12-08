@@ -17,6 +17,7 @@ import {
 	filesFromValue,
 	filesPreviewField,
 } from '../components/fields/FilesPreview';
+import { peopleFromValue } from '../components/fields/PersonChips';
 
 const PUBLIC_SEARCHABLE_TYPES = new Set( [
 	'text',
@@ -177,6 +178,9 @@ function formatPublicDisplay( value, type, elements, format, coords ) {
 	if ( type === 'files' ) {
 		return formatDisplay( value, type, { linkFiles: true } );
 	}
+	if ( type === 'person' ) {
+		return formatDisplay( value, type );
+	}
 	if ( type === 'rollup' ) {
 		// Date-range rollups arrive as a { start, end } object.
 		if (
@@ -240,6 +244,8 @@ function publicValue( value, type ) {
 			return arrayValue( value );
 		case 'files':
 			return filesFromValue( value ).map( ( file ) => file.filename );
+		case 'person':
+			return peopleFromValue( value ).map( ( person ) => person.name );
 		case 'checkbox':
 			return value === true;
 		case 'number':
@@ -366,6 +372,7 @@ function mapPublicField( fieldDef ) {
 				filterBy: false,
 			};
 		case 'files':
+		case 'person':
 			return {
 				...base,
 				type: 'array',

@@ -63,6 +63,11 @@ const SCALAR_COUNT_TYPES = new Set( [
 ] );
 
 function fieldCalculationType( field ) {
+	// A Person property can hold several people, so it counts like a
+	// multi-select. The built-in Created by and Last edited by hold one.
+	if ( field?.cortextType === 'person' && field?.recordId ) {
+		return 'array';
+	}
 	return field?.cortextType ?? field?.type ?? 'text';
 }
 
