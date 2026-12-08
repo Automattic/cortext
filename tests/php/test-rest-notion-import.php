@@ -3511,11 +3511,29 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->assertSame( 'done', $again['status'] );
 		$this->assertSame(
-			array( $this->row_id( 'project-2' ) ),
+			array( $this->row_id( 'project-1' ), $this->row_id( 'project-2' ) ),
 			Relations::relation_values( $this->row_id( self::row_page_id( 1, 2 ) ), $project_field ),
-			'The link to the row in Trash is left out, the rest come in.'
+			'The link to the row in Trash stays for a restore, the rest come in.'
 		);
+		$this->assertSame( 0, $again['updated'], 'A link to a row in Trash is not a change.' );
 		$this->assertArrayNotHasKey( 'relation', (array) $again['skipped'] );
+	}
+
+	public function test_importing_other_link_changes_keeps_a_link_to_a_row_in_trash(): void {
+		$this->with_relations = true;
+		$this->query_pages    = 1;
+		$started              = $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
+		$this->assertSame( 'done', $this->tick_until_done( $started['job_id'] )['status'] );
+		$project_field = $this->field_named( $started['collections'][0]['document_id'], 'Project' );
+		$task_2        = $this->row_id( self::row_page_id( 1, 2 ) );
+		$project_1     = $this->row_id( 'project-1' );
+		$this->assertNotFalse( wp_trash_post( $project_1 ) );
+
+		// Notion now links only project-1, which is in Trash here.
+		$changed = ( new Importer() )->import_relation( $task_2, $project_field, array( 'project-1' ) );
+
+		$this->assertTrue( $changed, 'Dropping project-2 is a change.' );
+		$this->assertSame( array( $project_1 ), Relations::relation_values( $task_2, $project_field ), 'project-2 goes, the link to the row in Trash stays.' );
 	}
 
 	public function test_formulas_come_in_translated_or_as_their_values(): void {

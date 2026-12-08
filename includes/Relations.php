@@ -120,6 +120,28 @@ final class Relations {
 	}
 
 	/**
+	 * Returns the given row IDs that are in Trash, in the order given.
+	 *
+	 * @param int[] $ids Row post IDs.
+	 * @return int[]
+	 */
+	public static function trashed_row_ids( array $ids ): array {
+		if ( count( $ids ) === 0 ) {
+			return array();
+		}
+		$trashed = get_posts(
+			array(
+				'post_type'      => Document::POST_TYPE,
+				'post_status'    => 'trash',
+				'post__in'       => array_values( $ids ),
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+			)
+		);
+		return array_values( array_intersect( array_map( 'intval', $ids ), array_map( 'intval', $trashed ) ) );
+	}
+
+	/**
 	 * Returns the mirror term id for a collection document, or 0 when the
 	 * document does not define a schema or has no mirror term yet.
 	 *
@@ -194,6 +216,11 @@ final class Relations {
 	 * ids, and the current stored value) so callers can perform the meta
 	 * write first and then apply reverse pointer changes in a separate pass.
 	 *
+	 * Rows hide targets in Trash, so clients send values without them. On a
+	 * multiple relation those targets stay in `desired` (at the end), so
+	 * restoring one brings its link back. A single value is replaced as sent,
+	 * and an empty one clears it.
+	 *
 	 * @param int   $row_id   Row post ID being edited.
 	 * @param int   $field_id Relation field post ID.
 	 * @param mixed $value    Incoming relation value.
@@ -251,12 +278,17 @@ final class Relations {
 			);
 		}
 
+		$current = self::relation_values( $row_id, $field_id );
+		if ( $multiple ) {
+			$desired = array_merge( $desired, self::trashed_row_ids( array_diff( $current, $desired ) ) );
+		}
+
 		return array(
 			'reverse_id'       => $reverse_id,
 			'multiple'         => $multiple,
 			'reverse_multiple' => $reverse_multiple,
 			'desired'          => $desired,
-			'current'          => self::relation_values( $row_id, $field_id ),
+			'current'          => $current,
 		);
 	}
 
