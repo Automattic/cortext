@@ -122,6 +122,74 @@ describe( 'RelationEditor', () => {
 		await waitFor( () => expect( onSave ).toHaveBeenCalledWith( [ 22 ] ) );
 	} );
 
+	it( 'keeps the first pick when a second comes before its save returns', async () => {
+		mockRowsResponse( {
+			data: [
+				{ id: 22, title: { raw: 'Ada Lovelace' } },
+				{ id: 33, title: { raw: 'Grace Hopper' } },
+			],
+		} );
+		const saves = [];
+		const onSave = jest.fn(
+			() => new Promise( ( resolve ) => saves.push( resolve ) )
+		);
+
+		render(
+			<RelationEditor
+				value={ [] }
+				relation={ { targetCollectionId: 9, multiple: true } }
+				onSave={ onSave }
+				onCancel={ jest.fn() }
+				label="Assignee"
+			/>
+		);
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Ada Lovelace' } )
+		);
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Grace Hopper' } )
+		);
+
+		expect( onSave ).toHaveBeenNthCalledWith( 1, [ 22 ] );
+		expect( onSave ).toHaveBeenNthCalledWith( 2, [ 22, 33 ] );
+		await act( async () =>
+			saves.forEach( ( resolve ) => resolve( true ) )
+		);
+	} );
+
+	it( 'keeps a single relation open when its save fails', async () => {
+		mockRowsResponse( {
+			data: [ { id: 22, title: { raw: 'Ada Lovelace' } } ],
+		} );
+		const onSave = jest.fn().mockResolvedValue( false );
+		const onCancel = jest.fn();
+
+		render(
+			<RelationEditor
+				value={ [] }
+				relation={ { targetCollectionId: 9, multiple: false } }
+				onSave={ onSave }
+				onCancel={ onCancel }
+				label="Assignee"
+			/>
+		);
+
+		await act( async () =>
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Ada Lovelace' } )
+			)
+		);
+
+		expect( onSave ).toHaveBeenCalledWith( [ 22 ] );
+		expect( onCancel ).not.toHaveBeenCalled();
+		// The failed pick goes back to the available list.
+		expect(
+			screen.getByRole( 'button', { name: 'Ada Lovelace' } )
+		).toBeInTheDocument();
+		await flushPopoverEffects();
+	} );
+
 	it( 'sends the search term to the server view', async () => {
 		render(
 			<RelationEditor
