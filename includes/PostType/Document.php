@@ -568,6 +568,46 @@ final class Document {
 	}
 
 	/**
+	 * Returns every non-deleted field from every trait applied to a row.
+	 *
+	 * @param int $post_id Document ID.
+	 * @return array<int,int> Map of field ID to collection ID.
+	 */
+	public static function trait_field_contexts( int $post_id ): array {
+		$terms = wp_get_object_terms(
+			$post_id,
+			TraitTaxonomy::TAXONOMY,
+			array( 'fields' => 'all' )
+		);
+		if ( ! is_array( $terms ) ) {
+			return array();
+		}
+
+		$contexts = array();
+		foreach ( $terms as $term ) {
+			$collection_id = TraitTaxonomy::trait_id_from_slug( (string) $term->slug );
+			$collection    = get_post( $collection_id );
+			if (
+				$collection_id < 1
+				|| ! $collection instanceof WP_Post
+				|| self::POST_TYPE !== $collection->post_type
+				|| ! self::is_collection( $collection_id )
+			) {
+				continue;
+			}
+
+			foreach ( self::collection_field_ids( $collection_id ) as $field_id ) {
+				$field = get_post( $field_id );
+				if ( $field instanceof WP_Post && Field::POST_TYPE === $field->post_type ) {
+					$contexts[ $field_id ] ??= $collection_id;
+				}
+			}
+		}
+
+		return $contexts;
+	}
+
+	/**
 	 * Returns the collections a row created in the given one shows: that
 	 * collection, unless it is in the trash, and the live ones it is a kind
 	 * of, which the row joins too.

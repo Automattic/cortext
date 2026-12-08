@@ -40,10 +40,12 @@ jest.mock( '../../../src/components/DocumentPropertiesContext', () => ( {
 
 import RevisionPropertiesDiff, {
 	displayValues,
+} from '../../../src/components/RevisionPropertiesDiff';
+import {
 	isBlank,
 	metaValues,
 	valuesEqual,
-} from '../../../src/components/RevisionPropertiesDiff';
+} from '../../../src/components/revisionPropertyChanges';
 
 describe( 'RevisionPropertiesDiff helpers', () => {
 	it( 'normalizes meta to an array', () => {

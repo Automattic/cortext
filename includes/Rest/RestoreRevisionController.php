@@ -23,7 +23,6 @@ use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
 use Cortext\Relations;
-use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 use WP_Post;
 use WP_REST_Request;
@@ -294,7 +293,7 @@ final class RestoreRevisionController {
 			$plan['identity'][ $key ] = get_post_meta( $revision_id, $key, false );
 		}
 
-		foreach ( $this->field_contexts_for_document( $post_id ) as $field_id => $collection_id ) {
+		foreach ( Document::trait_field_contexts( $post_id ) as $field_id => $collection_id ) {
 			$plan['collections'][ $collection_id ] = $collection_id;
 
 			$field_type = (string) get_post_meta( $field_id, 'type', true );
@@ -509,46 +508,6 @@ final class RestoreRevisionController {
 		$schema['cortext_detail_layout'] = $layouts;
 
 		return $schema;
-	}
-
-	/**
-	 * Returns every non-deleted field from every trait applied to a row.
-	 *
-	 * @param int $post_id Document ID.
-	 * @return array<int,int> Map of field ID to collection ID.
-	 */
-	private function field_contexts_for_document( int $post_id ): array {
-		$terms = wp_get_object_terms(
-			$post_id,
-			TraitTaxonomy::TAXONOMY,
-			array( 'fields' => 'all' )
-		);
-		if ( ! is_array( $terms ) ) {
-			return array();
-		}
-
-		$contexts = array();
-		foreach ( $terms as $term ) {
-			$collection_id = TraitTaxonomy::trait_id_from_slug( (string) $term->slug );
-			$collection    = get_post( $collection_id );
-			if (
-				$collection_id < 1
-				|| ! $collection instanceof WP_Post
-				|| Document::POST_TYPE !== $collection->post_type
-				|| ! Document::is_collection( $collection_id )
-			) {
-				continue;
-			}
-
-			foreach ( Document::collection_field_ids( $collection_id ) as $field_id ) {
-				$field = get_post( $field_id );
-				if ( $field instanceof WP_Post && Field::POST_TYPE === $field->post_type ) {
-					$contexts[ $field_id ] ??= $collection_id;
-				}
-			}
-		}
-
-		return $contexts;
 	}
 
 	/**

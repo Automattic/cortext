@@ -18,6 +18,7 @@ use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
 use Cortext\Relations;
 use Cortext\Rest\RestoreRevisionController;
+use Cortext\Rest\RowsController;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_REST_Request;
@@ -48,6 +49,7 @@ final class Test_Rest_Restore_Revision_Controller extends BaseTestCase {
 
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		( new RestoreRevisionController() )->register();
+		( new RowsController() )->register();
 		do_action( 'rest_api_init' );
 	}
 
@@ -683,6 +685,28 @@ final class Test_Rest_Restore_Revision_Controller extends BaseTestCase {
 			'archived' => array( Documents::STATUS_ARCHIVED, 'cortext_document_archived' ),
 			'frozen'   => array( 'frozen', 'cortext_document_frozen' ),
 		);
+	}
+
+	public function test_revision_responses_carry_the_relations_they_store(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		list( $row_id, $relation_id, $target_collection_id ) = $this->create_relation_fixture();
+		$old_target = $this->create_row( $target_collection_id );
+		wp_update_post( array( 'ID' => $old_target, 'post_title' => 'Old target' ) );
+		update_post_meta( $row_id, Relations::meta_key( $relation_id ), $this->create_row( $target_collection_id ) );
+
+		$revision_id = $this->create_revision( $row_id );
+		$this->add_revision_meta( $revision_id, Relations::meta_key( $relation_id ), (string) $old_target );
+
+		$request = new WP_REST_Request( 'GET', "/wp/v2/crtxt_documents/$row_id/revisions/$revision_id" );
+		$request->set_param( 'context', 'edit' );
+		// The editor asks for a few fields only, `parent` not among them.
+		$request->set_param( '_fields', 'id,meta,cortext_hydrated_meta' );
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$relation = $response->get_data()['cortext_hydrated_meta'][ Relations::meta_key( $relation_id ) ];
+		$this->assertSame( array( $old_target ), array_column( $relation, 'id' ) );
+		$this->assertSame( 'Old target', $relation[0]['title']['raw'] );
 	}
 
 	public function test_rejects_revision_from_another_document(): void {

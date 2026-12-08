@@ -169,6 +169,9 @@ jest.mock( '../../../src/components/DocumentPropertiesActions', () => ( {
 
 // The traits additions pull in core-data/apiFetch; stub them here so these
 // tests stay focused on the source collection's properties and layout editing.
+jest.mock( '../../../src/hooks/useRevisions', () => ( {
+	useRevisionedProperties: () => null,
+} ) );
 jest.mock( '../../../src/hooks/useDocumentTraits', () => ( {
 	__esModule: true,
 	default: ( documentId ) => {

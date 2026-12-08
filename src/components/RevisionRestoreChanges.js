@@ -3,15 +3,12 @@ import { store as editorStore } from '@wordpress/editor';
 import { __, sprintf } from '@wordpress/i18n';
 
 import { useDocumentPropertiesContext } from './DocumentPropertiesContext';
-import {
-	PropertyChangesPanel,
-	changedProperties,
-} from './RevisionPropertiesDiff';
+import { PropertyChangesPanel } from './RevisionPropertiesDiff';
+import { changedProperties } from './revisionPropertyChanges';
 import { useRevisionControls } from '../hooks/useRevisions';
 
 // Lists the property values a restore would overwrite: what the row holds now
-// against what the selected revision holds. The canvas keeps showing the row's
-// current values during a preview, so this is where the difference surfaces.
+// against what the selected revision holds.
 export default function RevisionRestoreChanges() {
 	const properties = useDocumentPropertiesContext();
 	const { currentRevision } = useRevisionControls();

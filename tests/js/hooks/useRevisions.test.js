@@ -50,6 +50,7 @@ import {
 	revisionMetaValue,
 	revisionQuery,
 	revisionRecordQuery,
+	useRevisionedProperties,
 	useRevisionControls,
 	useRevisions,
 } from '../../../src/hooks/useRevisions';
@@ -106,7 +107,7 @@ describe( 'revisionQuery', () => {
 		expect( revisionRecordQuery( 'custom_key' ) ).toEqual( {
 			context: 'edit',
 			_fields:
-				'id,date,modified,author,meta,featured_media,cortext_carries_meta,title.raw,excerpt.raw,content.raw,custom_key',
+				'id,date,modified,author,meta,featured_media,cortext_carries_meta,title.raw,excerpt.raw,content.raw,cortext_hydrated_meta,custom_key',
 		} );
 	} );
 } );
@@ -330,6 +331,94 @@ describe( 'useRevisionControls', () => {
 			await result.current.restoreRevision();
 		} );
 		expect( apiFetch ).not.toHaveBeenCalled();
+	} );
+
+	it( 'gives a previewed revision its property values, and the previous ones with changes shown', () => {
+		mockEditorStores( {
+			editor: {
+				getCurrentRevisionId: () => 20,
+				isRevisionsMode: () => true,
+				isShowingRevisionDiff: () => true,
+				getCurrentRevision: () => ( {
+					id: 20,
+					meta: {
+						'field-7': 'Idea',
+						'place-coords-9': '38.7,-9.1',
+						cortext_document_icon: '',
+					},
+				} ),
+				getPreviousRevision: () => ( {
+					id: 10,
+					meta: { 'field-7': 'Planning' },
+				} ),
+			},
+		} );
+
+		const { result } = renderHook( () =>
+			useRevisionedProperties( { postId: 7, postType: 'page' } )
+		);
+
+		expect( result.current ).toEqual( {
+			meta: { 'field-7': 'Idea', 'place-coords-9': '38.7,-9.1' },
+			hydratedMeta: {},
+			previousMeta: { 'field-7': 'Planning' },
+		} );
+	} );
+
+	it( 'leaves property values alone for revisions saved before properties were kept', () => {
+		mockEditorStores( {
+			editor: {
+				getCurrentRevisionId: () => 20,
+				isRevisionsMode: () => true,
+				isShowingRevisionDiff: () => true,
+				getCurrentRevision: () => ( {
+					id: 20,
+					cortext_carries_meta: false,
+					meta: { 'field-7': '' },
+				} ),
+			},
+		} );
+
+		const { result } = renderHook( () =>
+			useRevisionedProperties( { postId: 7, postType: 'page' } )
+		);
+
+		expect( result.current ).toBeNull();
+	} );
+
+	it( 'marks no changes against a revision saved before properties were kept', () => {
+		mockEditorStores( {
+			editor: {
+				getCurrentRevisionId: () => 20,
+				isRevisionsMode: () => true,
+				isShowingRevisionDiff: () => true,
+				getCurrentRevision: () => ( {
+					id: 20,
+					meta: { 'field-7': 'Idea' },
+				} ),
+				getPreviousRevision: () => ( {
+					id: 10,
+					cortext_carries_meta: false,
+					meta: { 'field-7': '' },
+				} ),
+			},
+		} );
+
+		const { result } = renderHook( () =>
+			useRevisionedProperties( { postId: 7, postType: 'page' } )
+		);
+
+		expect( result.current.previousMeta ).toBeNull();
+	} );
+
+	it( 'leaves property values alone outside a revision preview', () => {
+		mockEditorStores();
+
+		const { result } = renderHook( () =>
+			useRevisionedProperties( { postId: 7, postType: 'page' } )
+		);
+
+		expect( result.current ).toBeNull();
 	} );
 
 	it( 'drops every cached revisions list after a restore', async () => {

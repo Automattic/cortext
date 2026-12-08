@@ -6,7 +6,7 @@ import {
 	useSelect,
 } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
-import { useCallback, useState } from '@wordpress/element';
+import { useCallback, useMemo, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { store as noticesStore } from '@wordpress/notices';
 
@@ -55,11 +55,17 @@ export function revisionFeaturedMedia( revision, fallback = 0 ) {
 	return Number( value ) || 0;
 }
 
+// One revision at a time also carries its relations and files formatted for
+// display; the revisions list leaves them out so it stays cheap.
 export function revisionRecordQuery( revisionKey = 'id' ) {
 	return {
 		context: 'edit',
 		_fields: [
-			...new Set( [ ...BASE_REVISION_FIELDS, revisionKey ] ),
+			...new Set( [
+				...BASE_REVISION_FIELDS,
+				'cortext_hydrated_meta',
+				revisionKey,
+			] ),
 		].join(),
 	};
 }
@@ -210,6 +216,59 @@ export function useRevisionedDocumentIdentity( {
 				effectivePreviousRevision
 			),
 	};
+}
+
+// The property values to show while a revision is previewed: the fields and
+// place coordinates it stored, and, with changes shown, the values of the
+// revision before it. Null outside a revision preview and for revisions saved
+// before properties were kept, which hold no values to show (a restore leaves
+// properties alone for them too).
+export function useRevisionedProperties( { postId, postType } = {} ) {
+	const {
+		currentRevision,
+		currentRevisionId,
+		isRevisionsMode,
+		isShowingRevisionDiff,
+		previousRevision,
+		revisionKey,
+	} = useRevisionControls( { postId, postType } );
+	const record = useRevisionRecord( {
+		postId,
+		postType,
+		revisionId:
+			revisionIdentifier( currentRevision, revisionKey ) ??
+			currentRevisionId,
+		revisionKey,
+	} );
+	const revision = record ?? currentRevision;
+
+	return useMemo( () => {
+		if (
+			! isRevisionsMode ||
+			! revision ||
+			revision.cortext_carries_meta === false
+		) {
+			return null;
+		}
+		return {
+			meta: propertyMeta( revision.meta ),
+			hydratedMeta: revision.cortext_hydrated_meta ?? {},
+			previousMeta:
+				isShowingRevisionDiff &&
+				previousRevision?.cortext_carries_meta !== false
+					? propertyMeta( previousRevision?.meta )
+					: null,
+		};
+	}, [ isRevisionsMode, isShowingRevisionDiff, previousRevision, revision ] );
+}
+
+function propertyMeta( meta ) {
+	return Object.fromEntries(
+		Object.entries( meta ?? {} ).filter(
+			( [ key ] ) =>
+				key.startsWith( 'field-' ) || key.startsWith( 'place-coords-' )
+		)
+	);
 }
 
 export function revisionQuery( revisionKey = 'id', order = 'desc' ) {

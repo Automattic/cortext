@@ -106,6 +106,22 @@ final class RowsController {
 			10,
 			3
 		);
+		// A revision preview shows the revision's relations and files, which
+		// display linked titles and file details rather than stored IDs.
+		register_rest_field(
+			Document::POST_TYPE . '-revision',
+			'cortext_hydrated_meta',
+			array(
+				'get_callback' => function ( array $revision ): array {
+					// `_fields` requests may leave `parent` out; `id` is always there.
+					return $this->revision_hydrated_meta( (int) $revision['id'], (int) wp_get_post_parent_id( (int) $revision['id'] ) );
+				},
+				'schema'       => array(
+					'type'    => 'object',
+					'context' => array( 'edit' ),
+				),
+			)
+		);
 
 		register_rest_route(
 			self::NAMESPACE,
@@ -1279,6 +1295,29 @@ final class RowsController {
 			),
 			array( 'status' => 400 )
 		);
+	}
+
+	/**
+	 * Relation and files values a document revision stores, formatted like
+	 * a row's `cortext_hydrated_meta`.
+	 *
+	 * @param int $revision_id Revision post ID.
+	 * @param int $document_id Document the revision belongs to.
+	 * @return array<string,array>
+	 */
+	private function revision_hydrated_meta( int $revision_id, int $document_id ): array {
+		$hydrated = array();
+		foreach ( array_keys( Document::trait_field_contexts( $document_id ) ) as $field_id ) {
+			$key        = Relations::meta_key( $field_id );
+			$field_type = (string) get_post_meta( $field_id, 'type', true );
+			if ( 'relation' === $field_type ) {
+				$hydrated[ $key ] = $this->format_relation_value( $revision_id, $field_id );
+			} elseif ( 'files' === $field_type ) {
+				$hydrated[ $key ] = $this->format_files_value( $revision_id, $field_id );
+			}
+		}
+
+		return $hydrated;
 	}
 
 	/**

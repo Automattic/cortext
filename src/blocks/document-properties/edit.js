@@ -29,6 +29,8 @@ import AdditionalCollectionProperties, {
 } from '../../components/AdditionalCollectionProperties';
 import AddTraitControl from '../../components/AddTraitControl';
 import { useDocumentPropertiesContext } from '../../components/DocumentPropertiesContext';
+import { RevisionPropertiesProvider } from '../../components/RevisionPropertiesContext';
+import { useRevisionedProperties } from '../../hooks/useRevisions';
 import { hasTrait, isInTree } from '../../documents/capabilities';
 import { selectCurrentPostReadOnlyState } from '../../documents/readOnlyStore';
 import { visibleTraits, withInheritedFrom } from '../../documents/traits';
@@ -76,6 +78,11 @@ export default function Edit( { clientId, isSelected } ) {
 	const membershipsAreActionable =
 		! membershipsResolving && ! membershipsUnknown;
 	// Archived, trashed and locked rows are read-only, their traits included.
+	// A previewed revision shows the property values it stored.
+	const revisionProperties = useRevisionedProperties( {
+		postId: rowId,
+		postType: 'crtxt_document',
+	} );
 	const isRowReadOnly = useSelect(
 		( select ) => selectCurrentPostReadOnlyState( select ) !== null,
 		[]
@@ -661,7 +668,7 @@ export default function Edit( { clientId, isSelected } ) {
 	const isEditingOpenLayout = isEditingLayout && isVisible;
 
 	return (
-		<>
+		<RevisionPropertiesProvider value={ revisionProperties }>
 			{ blockControls }
 			{ inspectorControls }
 			<div { ...blockProps }>
@@ -705,6 +712,6 @@ export default function Edit( { clientId, isSelected } ) {
 					{ addTrait }
 				</div>
 			</div>
-		</>
+		</RevisionPropertiesProvider>
 	);
 }
