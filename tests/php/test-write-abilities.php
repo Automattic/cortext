@@ -98,6 +98,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 	public function test_annotations_say_what_each_ability_does(): void {
 		$expected = array(
 			'cortext/create-page'         => array( false, false, false ),
+			'cortext/create-collection'   => array( false, false, false ),
 			'cortext/create-row'          => array( false, false, false ),
 			'cortext/update-document'     => array( false, false, true ),
 			'cortext/rename-document'     => array( false, false, true ),
@@ -105,6 +106,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 			'cortext/archive-document'    => array( false, false, true ),
 			'cortext/unarchive-document'  => array( false, false, true ),
 			'cortext/trash-document'      => array( false, true, true ),
+			'cortext/restore-document'    => array( false, false, true ),
 			'cortext/duplicate-document'  => array( false, false, false ),
 			'cortext/lock-document'       => array( false, false, true ),
 			'cortext/unlock-document'     => array( false, false, true ),
@@ -334,6 +336,69 @@ final class Test_Write_Abilities extends BaseTestCase {
 			$this->assertPermissionDenied( wp_get_ability( $name )->execute( array( 'id' => $document_id ) ), $name );
 		}
 		$this->assertFalse( DocumentFreeze::is_frozen( $document_id ) );
+	}
+
+	public function test_create_collection_adds_an_empty_collection_under_the_parent(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$parent_id = $this->create_document( 'Parent' );
+
+		$result = $this->run_ability(
+			'cortext/create-collection',
+			array(
+				'title'  => 'Projects',
+				'parent' => $parent_id,
+			)
+		);
+
+		$this->assertSame( 'Projects', $result['title'] );
+		$this->assertSame( $parent_id, $result['parent'] );
+		$this->assertSame( 'private', get_post_status( $result['id'] ) );
+		$this->assertTrue( Document::is_collection( $result['id'] ) );
+		$this->assertTrue( DocumentPlacement::is_in_tree( $result['id'] ) );
+		$this->assertSame( array(), Document::collection_field_ids( $result['id'] ) );
+	}
+
+	public function test_create_collection_without_a_title_starts_as_a_draft_at_the_top_level(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$result = $this->run_ability( 'cortext/create-collection' );
+
+		$this->assertSame( 'draft', get_post_status( $result['id'] ) );
+		$this->assertSame( 0, $result['parent'] );
+		$this->assertTrue( Document::is_collection( $result['id'] ) );
+	}
+
+	public function test_create_collection_refuses_a_parent_that_cannot_hold_documents(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_document( 'Projects' );
+		$this->add_field( $collection_id, 'Owner' );
+		$row_id     = $this->create_row( $collection_id, 'Launch' );
+		$trashed_id = $this->create_document( 'Trashed' );
+		wp_trash_post( $trashed_id );
+
+		$expected = array(
+			$collection_id => 'cortext_invalid_parent',
+			$row_id        => 'cortext_invalid_parent',
+			$trashed_id    => 'cortext_parent_not_found',
+			999999         => 'cortext_parent_not_found',
+		);
+		foreach ( $expected as $parent_id => $code ) {
+			$created = wp_get_ability( 'cortext/create-collection' )->execute(
+				array(
+					'title'  => 'Nested',
+					'parent' => $parent_id,
+				)
+			);
+
+			$this->assertInstanceOf( WP_Error::class, $created, (string) $parent_id );
+			$this->assertSame( $code, $created->get_error_code(), (string) $parent_id );
+		}
+	}
+
+	public function test_create_collection_needs_permission_to_create_documents(): void {
+		wp_set_current_user( $this->create_user( 'subscriber' ) );
+
+		$this->assertPermissionDenied( wp_get_ability( 'cortext/create-collection' )->execute( array( 'title' => 'Nope' ) ) );
 	}
 
 	public function test_create_page_needs_permission_to_create_documents(): void {
@@ -896,6 +961,35 @@ final class Test_Write_Abilities extends BaseTestCase {
 
 		$this->assertInstanceOf( WP_Error::class, $again );
 		$this->assertNotNull( get_post( $parent_id ) );
+	}
+
+	public function test_restore_document_brings_it_back_live_with_its_subpages(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$parent_id = $this->create_document( 'Parent', 0, 'publish' );
+		$child_id  = $this->create_document( 'Child', 0, 'private', $parent_id );
+		$this->run_ability( 'cortext/trash-document', array( 'id' => $parent_id ) );
+
+		$result = $this->run_ability( 'cortext/restore-document', array( 'id' => $parent_id ) );
+
+		$this->assertEqualsCanonicalizing( array( $parent_id, $child_id ), $result['restored'] );
+		$this->assertSame( array( $parent_id ), $result['published'] );
+		$this->assertSame( 'publish', $result['status'] );
+		$this->assertSame( 'publish', get_post_status( $parent_id ) );
+		$this->assertSame( 'private', get_post_status( $child_id ) );
+
+		$again = wp_get_ability( 'cortext/restore-document' )->execute( array( 'id' => $parent_id ) );
+
+		$this->assertInstanceOf( WP_Error::class, $again );
+		$this->assertSame( 'cortext_document_not_trashed', $again->get_error_code() );
+	}
+
+	public function test_restore_document_needs_permission_to_delete_the_document(): void {
+		$document_id = $this->create_document( 'Theirs', $this->create_user( 'editor' ) );
+		wp_trash_post( $document_id );
+		wp_set_current_user( $this->create_user( 'author' ) );
+
+		$this->assertPermissionDenied( wp_get_ability( 'cortext/restore-document' )->execute( array( 'id' => $document_id ) ) );
+		$this->assertSame( Documents::STATUS_TRASH, get_post_status( $document_id ) );
 	}
 
 	/**
