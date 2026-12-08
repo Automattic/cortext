@@ -154,7 +154,7 @@ function renderNotice( onRestored = jest.fn(), state = TRASH ) {
 }
 
 describe( 'LifecycleNotice as Trash', () => {
-	it( 'says when and by whom it was deleted, when it goes for good and what comes back', () => {
+	it( 'says when and by whom it was moved to Trash, when it goes for good and what comes back', () => {
 		renderNotice();
 
 		expect(
@@ -162,7 +162,7 @@ describe( 'LifecycleNotice as Trash', () => {
 		).toBeInTheDocument();
 		expect(
 			screen.getByText(
-				'Deleted 2 hours ago by maria, permanently in 28 days · 3 nested documents come back with it'
+				'Moved to Trash 2 hours ago by maria, deleted for good in 28 days · 3 nested documents come back with it'
 			)
 		).toBeInTheDocument();
 	} );
@@ -173,7 +173,7 @@ describe( 'LifecycleNotice as Trash', () => {
 
 		await act( async () => {
 			fireEvent.click(
-				screen.getByRole( 'button', { name: 'Restore to Reading' } )
+				screen.getByRole( 'button', { name: 'Restore to “Reading”' } )
 			);
 		} );
 
@@ -190,7 +190,9 @@ describe( 'LifecycleNotice as Trash', () => {
 		renderNotice();
 
 		expect(
-			screen.getByText( 'Deleted 2 hours ago, permanently in 28 days' )
+			screen.getByText(
+				'Moved to Trash 2 hours ago, deleted for good in 28 days'
+			)
 		).toBeInTheDocument();
 		expect(
 			screen.getByRole( 'button', { name: 'Restore' } )
@@ -205,7 +207,7 @@ describe( 'LifecycleNotice as Trash', () => {
 			screen.getByRole( 'button', { name: 'Restore' } )
 		).toBeEnabled();
 		expect(
-			screen.getByRole( 'button', { name: 'Delete permanently' } )
+			screen.getByRole( 'button', { name: 'Delete permanently…' } )
 		).toBeDisabled();
 	} );
 
@@ -214,7 +216,7 @@ describe( 'LifecycleNotice as Trash', () => {
 		renderNotice();
 
 		fireEvent.click(
-			screen.getByRole( 'button', { name: 'Delete permanently' } )
+			screen.getByRole( 'button', { name: 'Delete permanently…' } )
 		);
 		expect( screen.getByTestId( 'type-to-confirm' ) ).toHaveTextContent(
 			'Reading notes'
@@ -240,7 +242,7 @@ describe( 'LifecycleNotice as Trash', () => {
 		renderNotice();
 
 		fireEvent.click(
-			screen.getByRole( 'button', { name: 'Delete permanently' } )
+			screen.getByRole( 'button', { name: 'Delete permanently…' } )
 		);
 		await act( async () => {
 			fireEvent.click( screen.getByTestId( 'confirm-dialog-confirm' ) );

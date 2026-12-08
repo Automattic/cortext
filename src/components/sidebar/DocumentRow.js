@@ -336,7 +336,7 @@ export default function DocumentRow( {
 							size="small"
 							label={ sprintf(
 								/* translators: %s: parent document title */
-								__( 'Add a document inside %s', 'cortext' ),
+								__( 'New document inside %s', 'cortext' ),
 								title
 							) }
 							onClick={ ( e ) => {

@@ -423,7 +423,7 @@ export default function RelationEditor( {
 						{ ! isLoading && unselectedRows.length === 0 ? (
 							<div className="cortext-relation-edit__empty">
 								{ createTitle
-									? __( 'No results', 'cortext' )
+									? __( 'No documents match.', 'cortext' )
 									: __( 'Nothing available', 'cortext' ) }
 							</div>
 						) : null }
@@ -464,7 +464,7 @@ export default function RelationEditor( {
 								/>
 								<span className="cortext-relation-edit__row-title">
 									{ sprintf(
-										/* translators: %s: item title */
+										/* translators: %s: title of the document to create */
 										__( 'Create “%s”', 'cortext' ),
 										createTitle
 									) }

@@ -1820,7 +1820,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$response = $this->start_response( array( self::DATA_SOURCE_ID ) );
 
 		$this->assertSame( 409, $response->get_status() );
-		$this->assertSame( 'Tasks was imported before and is archived. Unarchive it to import it again.', $response->get_data()['message'] );
+		$this->assertSame( '“Tasks” was imported before and is archived. Unarchive it to import it again.', $response->get_data()['message'] );
 	}
 
 	public function test_a_collection_in_trash_is_imported_anew(): void {
@@ -3395,7 +3395,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$preview = $this->preview( array( self::DATA_SOURCE_ID ) );
 
 		$this->assertTrue( $preview['collections'][0]['updating'] );
-		$this->assertSame( 'Tasks was imported before and is archived. Unarchive it to import it again.', $preview['collections'][0]['blocked'] );
+		$this->assertSame( '“Tasks” was imported before and is archived. Unarchive it to import it again.', $preview['collections'][0]['blocked'] );
 	}
 
 	public function test_a_preview_fails_like_start_when_a_data_source_cant_be_read(): void {

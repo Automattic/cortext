@@ -2980,7 +2980,7 @@ final class NotionController {
 				$is_page
 					? __( 'This page was imported before, and you can’t edit it.', 'cortext' )
 					/* translators: %s: collection title */
-					: sprintf( __( '%s was imported before, and you can’t edit it.', 'cortext' ), $title ),
+					: sprintf( __( '“%s” was imported before, and you can’t edit it.', 'cortext' ), $title ),
 				array( 'status' => rest_authorization_required_code() )
 			);
 		}
@@ -2990,12 +2990,12 @@ final class NotionController {
 			$message = $is_page
 				? __( 'This page was imported before and is archived. Unarchive it to import it again.', 'cortext' )
 				/* translators: %s: collection title */
-				: sprintf( __( '%s was imported before and is archived. Unarchive it to import it again.', 'cortext' ), $title );
+				: sprintf( __( '“%s” was imported before and is archived. Unarchive it to import it again.', 'cortext' ), $title );
 		} elseif ( DocumentFreeze::is_frozen( $document_id ) ) {
 			$message = $is_page
 				? __( 'This page was imported before and is locked. Unlock it to import it again.', 'cortext' )
 				/* translators: %s: collection title */
-				: sprintf( __( '%s was imported before and is locked. Unlock it to import it again.', 'cortext' ), $title );
+				: sprintf( __( '“%s” was imported before and is locked. Unlock it to import it again.', 'cortext' ), $title );
 		}
 
 		return null === $message ? null : new WP_Error( 'cortext_notion_import_collection_blocked', $message, array( 'status' => 409 ) );

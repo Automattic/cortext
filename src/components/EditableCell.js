@@ -1373,7 +1373,9 @@ export default function EditableCell( {
 			}
 			return true;
 		} catch ( err ) {
-			setError( err?.message ?? __( "Couldn't save.", 'cortext' ) );
+			setError(
+				err?.message ?? __( "Couldn't save this value.", 'cortext' )
+			);
 			setIsSaving( false );
 			return false;
 		}

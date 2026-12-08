@@ -684,7 +684,7 @@ export default function EditOptionsPopover( {
 			( groups.length === 0 || trimmedSearch ) ? (
 				<p className="cortext-edit-options-popover__empty">
 					{ trimmedSearch
-						? __( 'No matching options.', 'cortext' )
+						? __( 'No options match.', 'cortext' )
 						: __( 'No options yet.', 'cortext' ) }
 				</p>
 			) : (

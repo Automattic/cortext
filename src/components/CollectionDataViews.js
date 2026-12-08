@@ -1745,7 +1745,7 @@ export default function CollectionDataViews( {
 		} );
 		actions.push( {
 			id: 'delete-row',
-			label: __( 'Trash', 'cortext' ),
+			label: __( 'Move to Trash', 'cortext' ),
 			icon: trash,
 			isDestructive: true,
 			supportsBulk: true,

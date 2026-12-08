@@ -25,11 +25,13 @@ import {
 	archiveDocument,
 	createDocument,
 	emptyTrash,
+	freezeDocument,
 	restoreDocument,
 	restoreDocuments,
 	trashDocument,
 	unarchiveDocument,
 	unarchiveDocuments,
+	unfreezeDocument,
 	useCreateCollectionDocument,
 	useCreateDocument,
 } from '../../../src/documents/actions';
@@ -407,7 +409,7 @@ describe( 'document archive lifecycle', () => {
 		expect( onArchiveChanged ).toHaveBeenCalledTimes( 1 );
 		expect( onTrashChanged ).toHaveBeenCalledTimes( 1 );
 		expect( ctx.createSuccessNotice ).toHaveBeenCalledWith(
-			'Document restored as published and is public again.',
+			'Document unarchived and is public again.',
 			expect.objectContaining( {
 				id: 'cortext-document-unarchive-success',
 				type: 'snackbar',
@@ -424,7 +426,7 @@ describe( 'document archive lifecycle', () => {
 				published: [ 10 ],
 				post: { id: 9, status: 'private' },
 			},
-			'Document restored as private. 1 nested document is public again.',
+			'Document unarchived. 1 nested document is public again.',
 		],
 		[
 			'a private root with several published descendants',
@@ -433,7 +435,7 @@ describe( 'document archive lifecycle', () => {
 				published: [ 10, 11 ],
 				post: { id: 9, status: 'private' },
 			},
-			'Document restored as private. 2 nested documents are public again.',
+			'Document unarchived. 2 nested documents are public again.',
 		],
 		[
 			'a published root with published descendants',
@@ -442,7 +444,7 @@ describe( 'document archive lifecycle', () => {
 				published: [ 9, 10, 11 ],
 				post: { id: 9, status: 'publish' },
 			},
-			'Document restored as published and is public again. 2 nested documents are public again.',
+			'Document unarchived and is public again. 2 nested documents are public again.',
 		],
 		[
 			'a root with no published descendants',
@@ -451,10 +453,10 @@ describe( 'document archive lifecycle', () => {
 				published: [],
 				post: { id: 9, status: 'private' },
 			},
-			'Document restored as private.',
+			'Document unarchived.',
 		],
 	] )(
-		'says which restored documents are public again for %s',
+		'says which unarchived documents are public again for %s',
 		async ( _label, response, message ) => {
 			const ctx = makeCtx();
 			apiFetch.mockResolvedValue( response );
@@ -730,7 +732,7 @@ describe( 'document archive lifecycle', () => {
 				published: [],
 				post: { id: 9, status: 'draft' },
 			},
-			'Document restored as draft.',
+			'Document restored as a draft.',
 		],
 	] )(
 		'says which documents restored from Trash are public again for %s',
@@ -1051,4 +1053,34 @@ describe( 'Archive snackbars', () => {
 			{ id: 'cortext-document-restore-success', type: 'snackbar' }
 		);
 	} );
+} );
+
+describe( 'document lock', () => {
+	beforeEach( () => {
+		apiFetch.mockReset();
+	} );
+
+	it.each( [
+		[ 'lock', freezeDocument, "Couldn't save changes. Lock was canceled." ],
+		[
+			'unlock',
+			unfreezeDocument,
+			"Couldn't save changes. Unlock was canceled.",
+		],
+	] )(
+		'names the %s that a failed save canceled',
+		async ( _label, run, message ) => {
+			const ctx = makeCtx( {
+				flushActiveEditor: jest.fn().mockResolvedValue( false ),
+			} );
+
+			await run( { id: 9 }, ctx );
+
+			expect( apiFetch ).not.toHaveBeenCalled();
+			expect( ctx.createErrorNotice ).toHaveBeenCalledWith(
+				message,
+				expect.objectContaining( { type: 'snackbar' } )
+			);
+		}
+	);
 } );

@@ -124,7 +124,7 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$result = $this->duplicator->duplicate( $source );
 
 		$this->assertIsArray( $result );
-		$this->assertSame( 'Copy of Untitled', $result['document']->post_title );
+		$this->assertSame( 'Copy of (untitled)', $result['document']->post_title );
 	}
 
 	public function test_duplicate_page_copies_content_excerpt_status_and_parent(): void {

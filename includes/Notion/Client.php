@@ -198,7 +198,7 @@ final class Client implements Source {
 		if ( $status < 200 || $status >= 300 ) {
 			$message = is_array( $json ) && isset( $json['message'] )
 				? (string) $json['message']
-				: __( 'Notion API request failed.', 'cortext' );
+				: __( 'Couldn\'t reach Notion.', 'cortext' );
 			$data    = array( 'status' => $status > 0 ? $status : 502 );
 
 			if ( 429 === $status ) {

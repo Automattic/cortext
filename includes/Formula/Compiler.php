@@ -432,7 +432,7 @@ final class Compiler {
 				'cortext_formula_unknown_prop',
 				sprintf(
 					/* translators: %s: referenced field name. */
-					__( 'No property named %s was found.', 'cortext' ),
+					__( 'No property named “%s” was found.', 'cortext' ),
 					$name
 				)
 			);
@@ -443,7 +443,7 @@ final class Compiler {
 				'cortext_formula_ambiguous_prop',
 				sprintf(
 					/* translators: %s: referenced field name. */
-					__( 'More than one property is named %s. Rename one or use a unique property.', 'cortext' ),
+					__( 'More than one property is named “%s”. Rename one or use a unique property.', 'cortext' ),
 					$name
 				)
 			);

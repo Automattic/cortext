@@ -177,7 +177,11 @@ final class DocumentDuplicator {
 	private function copy_title( WP_Post $source ): string {
 		$source_title = trim( (string) $source->post_title );
 		if ( '' === $source_title ) {
-			return __( 'Copy of Untitled', 'cortext' );
+			return sprintf(
+				/* translators: %s: source document title */
+				__( 'Copy of %s', 'cortext' ),
+				__( '(untitled)', 'cortext' )
+			);
 		}
 		return sprintf(
 			/* translators: %s: source document title */
@@ -226,7 +230,7 @@ final class DocumentDuplicator {
 				}
 			}
 
-			/* translators: %s: source field title */
+			/* translators: %s: source property title */
 			$clone_title = trim( sprintf( __( 'Copy of %s', 'cortext' ), $source_field->post_title ) );
 
 			$new_field_id = wp_insert_post(
@@ -394,7 +398,7 @@ final class DocumentDuplicator {
 			if ( $trait_term_id < 1 ) {
 				return new WP_Error(
 					'cortext_duplicate_membership_missing',
-					__( 'A collection membership could not be copied.', 'cortext' ),
+					__( 'Couldn\'t copy one of the document\'s traits.', 'cortext' ),
 					array( 'status' => 500 )
 				);
 			}

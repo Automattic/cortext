@@ -788,7 +788,7 @@ function PropertyLabel( {
 					<Infotip
 						description={ description }
 						label={ sprintf(
-							/* translators: %s: field label */
+							/* translators: %s: property name */
 							__( 'About %s', 'cortext' ),
 							field.label
 						) }
@@ -800,7 +800,7 @@ function PropertyLabel( {
 	}
 
 	const configureLabel = sprintf(
-		/* translators: %s: Field label. */
+		/* translators: %s: property name. */
 		__( 'Configure %s property', 'cortext' ),
 		field.label
 	);
@@ -1855,7 +1855,7 @@ export default function RowProperties( {
 		activeLayoutFieldId &&
 		activeLayoutOverId === HIDDEN_PROPERTIES_DROP_TARGET;
 	const fieldCountLabel = sprintf(
-		/* translators: %d: Number of row fields. */
+		/* translators: %d: number of properties on the document. */
 		_n( '%d property', '%d properties', propertyFields.length, 'cortext' ),
 		propertyFields.length
 	);

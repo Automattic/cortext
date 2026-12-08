@@ -62,7 +62,10 @@ function defaultPostLockUtils() {
 function errorMessage( error ) {
 	return (
 		error?.message ??
-		__( "Couldn't check whether this document is locked.", 'cortext' )
+		__(
+			"Couldn't check whether someone else is editing this document.",
+			'cortext'
+		)
 	);
 }
 

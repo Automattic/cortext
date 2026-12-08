@@ -216,7 +216,7 @@ final class Relations {
 			if ( count( $valid_ids ) !== count( $desired ) ) {
 				return new WP_Error(
 					'cortext_relation_target_row_invalid',
-					__( 'Relation target row is invalid.', 'cortext' ),
+					__( 'One of the linked documents isn\'t valid.', 'cortext' ),
 					array( 'status' => 400 )
 				);
 			}

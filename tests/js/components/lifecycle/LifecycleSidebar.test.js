@@ -285,7 +285,7 @@ describe( 'LifecycleSidebar as Trash', () => {
 
 	it( 'says when Trash is empty', () => {
 		renderTrash();
-		expect( screen.getByText( 'Trash is empty.' ) ).toBeInTheDocument();
+		expect( screen.getByText( 'Nothing in Trash' ) ).toBeInTheDocument();
 		expect(
 			screen.queryByLabelText( 'Search Trash' )
 		).not.toBeInTheDocument();
@@ -478,9 +478,7 @@ describe( 'LifecycleSidebar as Trash', () => {
 describe( 'LifecycleSidebar as Archived', () => {
 	it( 'says when nothing is archived', () => {
 		renderView( ARCHIVED );
-		expect(
-			screen.getByText( 'No archived documents.' )
-		).toBeInTheDocument();
+		expect( screen.getByText( 'Nothing archived' ) ).toBeInTheDocument();
 	} );
 
 	it( 'shows how many items there are, with no way to empty the view', () => {

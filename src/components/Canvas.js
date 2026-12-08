@@ -183,7 +183,7 @@ function DocumentActions( {
 					className="cortext-document-actions__settings"
 					icon={ cog }
 					size="compact"
-					label={ __( 'Settings', 'cortext' ) }
+					label={ __( 'Document details', 'cortext' ) }
 					isPressed={ isInspectorOpen }
 					onClick={ () =>
 						isInspectorOpen
@@ -346,7 +346,7 @@ export function CanvasInterfaceSkeleton( {
 						<div
 							className="interface-interface-skeleton__sidebar"
 							role="region"
-							aria-label={ __( 'Settings', 'cortext' ) }
+							aria-label={ __( 'Document details', 'cortext' ) }
 						>
 							{ sidebar }
 						</div>

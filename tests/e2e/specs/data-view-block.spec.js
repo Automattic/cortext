@@ -3233,7 +3233,9 @@ test.describe( 'Collection view block', () => {
 				.getByRole( 'button', { name: 'Create collection' } )
 				.click();
 
-			await expect( canvas.getByText( 'No results' ) ).toBeVisible();
+			await expect(
+				canvas.getByText( 'No documents match.' )
+			).toBeVisible();
 			await expect(
 				canvas.getByRole( 'button', { name: 'New' } )
 			).toBeVisible();
@@ -3455,7 +3457,9 @@ test.describe( 'Collection view block', () => {
 			);
 
 			const canvas = page.frameLocator( '[name="editor-canvas"]' );
-			await expect( canvas.getByText( 'No results' ) ).toBeVisible();
+			await expect(
+				canvas.getByText( 'No documents match.' )
+			).toBeVisible();
 
 			await page.evaluate( async () => {
 				await window.wp.data.dispatch( 'core/editor' ).savePost();
@@ -4700,7 +4704,7 @@ test.describe( 'Collection view block', () => {
 			await tagsLabelButton.click();
 			await expect(
 				detailCanvas.getByRole( 'menuitem', {
-					name: 'Manage choices',
+					name: 'Edit options…',
 				} )
 			).toBeVisible();
 			await expect(

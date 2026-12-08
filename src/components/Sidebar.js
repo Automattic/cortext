@@ -378,7 +378,7 @@ export default function Sidebar( {
 	const archivedButtonLabel =
 		archivedCount > 0
 			? sprintf(
-					/* translators: %d: number of archived items */
+					/* translators: %d: number of archived documents */
 					_n(
 						'Archived, %d document',
 						'Archived, %d documents',
@@ -802,7 +802,7 @@ export default function Sidebar( {
 															icon={ chevronDown }
 															size="small"
 															label={ __(
-																'Create a document or collection',
+																'New document or collection',
 																'cortext'
 															) }
 															onClick={ onToggle }

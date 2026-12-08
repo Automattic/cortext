@@ -81,9 +81,10 @@ function invalidateDocumentLifecycle( ctx ) {
 
 export function restoredDocumentStatusMessage(
 	status,
-	publicDescendantCount = 0
+	publicDescendantCount = 0,
+	rootMessage = restoredRootStatusMessage
 ) {
-	const message = restoredRootStatusMessage( status );
+	const message = rootMessage( status );
 	if ( publicDescendantCount < 1 ) {
 		return message;
 	}
@@ -112,33 +113,31 @@ function restoredRootStatusMessage( status ) {
 		);
 	}
 
-	let label;
 	switch ( status ) {
 		case 'private':
-			label = __( 'private', 'cortext' );
-			break;
+			return __( 'Document restored as private.', 'cortext' );
 		case 'draft':
-			label = __( 'draft', 'cortext' );
-			break;
+			return __( 'Document restored as a draft.', 'cortext' );
 		default:
-			label = status || __( 'its previous status', 'cortext' );
+			return __( 'Document restored.', 'cortext' );
 	}
-
-	return sprintf(
-		/* translators: %s: restored document status, such as published or private */
-		__( 'Document restored as %s.', 'cortext' ),
-		label
-	);
 }
 
-function notifyRestored( response, ctx, noticeId, actions ) {
+function unarchivedRootStatusMessage( status ) {
+	return status === 'publish'
+		? __( 'Document unarchived and is public again.', 'cortext' )
+		: __( 'Document unarchived.', 'cortext' );
+}
+
+function notifyRestored( response, ctx, noticeId, actions, rootMessage ) {
 	const publicDescendantCount = ( response?.published ?? [] ).filter(
 		( id ) => id !== response?.post?.id
 	).length;
 	ctx.createSuccessNotice?.(
 		restoredDocumentStatusMessage(
 			response?.post?.status,
-			publicDescendantCount
+			publicDescendantCount,
+			rootMessage
 		),
 		{
 			id: noticeId,
@@ -254,7 +253,7 @@ export function unarchiveDocuments( records, ctx ) {
 			),
 		successMessage: ( count ) =>
 			sprintf(
-				/* translators: %d: number of documents restored from Archived */
+				/* translators: %d: number of documents unarchived */
 				_n(
 					'%d document unarchived.',
 					'%d documents unarchived.',
@@ -404,7 +403,7 @@ export async function duplicateDocument( record, ctx ) {
 	if ( skipped.length > 0 ) {
 		ctx.onDuplicateNotice?.(
 			sprintf(
-				/* translators: %d: number of fields skipped while duplicating a collection. */
+				/* translators: %d: number of properties skipped while duplicating a collection. */
 				_n(
 					"%d property wasn't copied to the new collection. Add it again if you need it.",
 					"%d properties weren't copied to the new collection. Add them again if you need them.",
@@ -577,7 +576,8 @@ export async function unarchiveDocument( record, ctx ) {
 			ctx,
 			() => archiveDocument( record, ctx ),
 			'cortext-document-unarchive-success'
-		)
+		),
+		unarchivedRootStatusMessage
 	);
 	return response;
 }
@@ -626,7 +626,12 @@ async function setDocumentFrozen( record, ctx, frozen ) {
 	} );
 	if ( response === false ) {
 		ctx.createErrorNotice?.(
-			__( "Couldn't save changes. Lock was canceled.", 'cortext' ),
+			frozen
+				? __( "Couldn't save changes. Lock was canceled.", 'cortext' )
+				: __(
+						"Couldn't save changes. Unlock was canceled.",
+						'cortext'
+				  ),
 			{ id: FREEZE_NOTICE_ID, type: 'snackbar' }
 		);
 		return null;

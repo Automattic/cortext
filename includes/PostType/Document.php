@@ -719,7 +719,7 @@ final class Document {
 			if ( ! current_user_can( 'edit_post', $joined_id ) ) {
 				return new WP_Error(
 					'cortext_membership_collection_forbidden',
-					__( 'You are not allowed to create a row in this collection.', 'cortext' ),
+					__( 'You are not allowed to add documents to this collection.', 'cortext' ),
 					array( 'status' => rest_authorization_required_code() )
 				);
 			}
@@ -897,7 +897,7 @@ final class Document {
 			if ( isset( $owned[ $field_id ] ) ) {
 				return new WP_Error(
 					'cortext_field_collection_forbidden',
-					__( 'You are not allowed to edit fields from this collection.', 'cortext' ),
+					__( 'You are not allowed to edit properties from this collection.', 'cortext' ),
 					array(
 						'status' => rest_authorization_required_code(),
 						'key'    => $key,
