@@ -428,22 +428,14 @@ describe( 'DocumentRow (hierarchical mode)', () => {
 		expect( mockArchive ).toHaveBeenCalledWith( props.record );
 	} );
 
-	it( 'shows an error notice when the archive action fails', async () => {
+	it( 'leaves a failed archive to the snackbar the action shows', async () => {
 		mockArchive.mockRejectedValueOnce( new Error( 'Archive failed.' ) );
 		const { container } = renderRow();
 		fireEvent.click( container.querySelector( '.cortext-sidebar__menu' ) );
 		fireEvent.click( screen.getByRole( 'menuitem', { name: 'Archive' } ) );
 
-		await waitFor( () =>
-			expect( select( noticesStore ).getNotices() ).toEqual( [
-				expect.objectContaining( {
-					id: 'cortext-document-archive-error',
-					status: 'error',
-					type: 'snackbar',
-					content: 'Archive failed.',
-				} ),
-			] )
-		);
+		await waitFor( () => expect( mockArchive ).toHaveBeenCalled() );
+		expect( select( noticesStore ).getNotices() ).toEqual( [] );
 	} );
 
 	it( 'invokes the document layer rename action when the inline editor commits', () => {

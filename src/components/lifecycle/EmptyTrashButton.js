@@ -11,12 +11,15 @@ import { trash as trashIcon } from '@wordpress/icons';
 import { useDocumentActions } from '../../documents';
 
 /**
- * The Trash header action: empties Trash after a confirmation.
+ * The Trash header action: empties Trash after a confirmation. The dialog and
+ * the snackbar both count the items listed in Trash; the documents nested in
+ * them go too.
  *
- * @param {Object} props
- * @param {number} props.count Items listed in Trash.
+ * @param {Object}        props
+ * @param {Array<Object>} props.roots Items listed in Trash.
  */
-export default function EmptyTrashButton( { count } ) {
+export default function EmptyTrashButton( { roots } ) {
+	const count = roots.length;
 	const { emptyTrash } = useDocumentActions();
 	const { createErrorNotice, createSuccessNotice } =
 		useDispatch( 'core/notices' );
@@ -28,10 +31,13 @@ export default function EmptyTrashButton( { count } ) {
 		setIsEmptying( true );
 		try {
 			const response = await emptyTrash();
-			const deleted = response?.deleted?.length ?? 0;
+			const deletedIds = new Set( response?.deleted ?? [] );
+			const deleted = roots.filter( ( root ) =>
+				deletedIds.has( root.id )
+			).length;
 			createSuccessNotice(
 				sprintf(
-					/* translators: %d: number of documents deleted for good */
+					/* translators: %d: number of items in Trash deleted for good, not counting the documents nested in them */
 					_n(
 						'%d document deleted permanently.',
 						'%d documents deleted permanently.',
@@ -50,7 +56,7 @@ export default function EmptyTrashButton( { count } ) {
 		} finally {
 			setIsEmptying( false );
 		}
-	}, [ createErrorNotice, createSuccessNotice, emptyTrash ] );
+	}, [ createErrorNotice, createSuccessNotice, emptyTrash, roots ] );
 
 	return (
 		<>

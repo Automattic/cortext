@@ -105,6 +105,7 @@ import {
 	useDocumentSelection,
 	useFavoriteToggle,
 } from '../documents';
+import { setHomeDocument } from '../documents/actions';
 import useSidebarDnd from './sidebar/useSidebarDnd';
 import useSidebarNavigation from './sidebar/useSidebarNavigation';
 import useSidebarTree, { ROOT_PARENT_ID } from './sidebar/useSidebarTree';
@@ -168,6 +169,7 @@ export default function Sidebar( {
 		isResolving: isResolvingFavorites,
 	} = useFavorites();
 	const { saveEntityRecord } = useDispatch( 'core' );
+	const { createErrorNotice } = useDispatch( 'core/notices' );
 	const {
 		tree,
 		pages,
@@ -448,10 +450,10 @@ export default function Sidebar( {
 				return;
 			}
 			try {
-				await setHome( ident );
+				await setHomeDocument( ident, { setHome, createErrorNotice } );
 			} catch {}
 		},
-		[ setHome ]
+		[ createErrorNotice, setHome ]
 	);
 
 	const isRowHome = useCallback(

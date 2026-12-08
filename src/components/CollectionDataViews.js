@@ -119,19 +119,19 @@ import useCollectionRows from '../hooks/useCollectionRows';
 import { useRecents } from '../hooks/useRecents';
 import { filterFavoritesByDeletedIds, useFavoriteToggle } from '../documents';
 import {
+	archiveDocument,
 	archiveSaveFailureMessage,
-	archivedMessage,
+	duplicateDocument,
 	freezeDocument,
-	movedToTrashMessage,
 	restoreDocuments,
 	runWithEditorsLocked,
 	syncLifecycleEntityRecords,
+	trashDocument,
 	trashSaveFailureMessage,
 	unarchiveDocuments,
 	undoAction,
 	unfreezeDocument,
 } from '../documents/actions';
-import { duplicateDocumentRecord } from '../documents/mutations';
 import {
 	afterDocumentTrash,
 	applyInvalidationPack,
@@ -1313,6 +1313,32 @@ export default function CollectionDataViews( {
 		]
 	);
 
+	// What the single-document actions need, so a row action behaves and
+	// reports the same as in the sidebar and the inspector. They show their
+	// own failures in a snackbar.
+	const documentActionCtx = useMemo(
+		() => ( {
+			createErrorNotice,
+			createSuccessNotice,
+			flushActiveEditor,
+			invalidateResolution,
+			lockEditors,
+			receiveEntityRecords,
+			setFavorites,
+			waitForOpenDocuments,
+		} ),
+		[
+			createErrorNotice,
+			createSuccessNotice,
+			flushActiveEditor,
+			invalidateResolution,
+			lockEditors,
+			receiveEntityRecords,
+			setFavorites,
+			waitForOpenDocuments,
+		]
+	);
+
 	const toggleRowFreeze = useCallback(
 		async ( item ) => {
 			if ( ! item?.id ) {
@@ -1321,64 +1347,54 @@ export default function CollectionDataViews( {
 			try {
 				await ( item.cortext_frozen
 					? unfreezeDocument
-					: freezeDocument )(
-					{ id: item.id },
-					{
-						createErrorNotice,
-						createSuccessNotice,
-						flushActiveEditor,
-						invalidateResolution,
-						lockEditors,
-						receiveEntityRecords,
-					}
-				);
-			} catch ( freezeError ) {
-				setRowActionError(
-					freezeError?.message ??
-						__(
-							"Couldn't change the lock on this document.",
-							'cortext'
-						)
-				);
-			}
+					: freezeDocument )( { id: item.id }, documentActionCtx );
+			} catch {}
 		},
-		[
-			createErrorNotice,
-			createSuccessNotice,
-			flushActiveEditor,
-			invalidateResolution,
-			lockEditors,
-			receiveEntityRecords,
-		]
+		[ documentActionCtx ]
 	);
 
+	// The copy stays out of the way: the table keeps its place, and the
+	// snackbar offers to open it.
 	const duplicateRow = useCallback(
 		async ( row ) => {
 			if ( ! collectionId || ! row?.id ) {
 				return;
 			}
-			setRowActionError( null );
+			let created;
 			try {
-				const created = await duplicateDocumentRecord(
-					row,
-					receiveEntityRecords
-				);
-				if ( created?.id ) {
-					touchRecent( {
-						kind: 'row',
-						id: created.id,
-						collectionId,
-					} );
-				}
-				refresh();
-			} catch ( apiError ) {
-				setRowActionError(
-					apiError?.message ??
-						__( "Couldn't duplicate this document.", 'cortext' )
-				);
+				created = await duplicateDocument( row, documentActionCtx );
+			} catch {
+				return;
 			}
+			refresh();
+			if ( ! created?.id ) {
+				return;
+			}
+			touchRecent( {
+				kind: 'row',
+				id: created.id,
+				collectionId,
+			} );
+			createSuccessNotice( __( 'Document duplicated.', 'cortext' ), {
+				id: 'cortext-document-duplicate-success',
+				type: 'snackbar',
+				actions: [
+					{
+						label: __( 'Open', 'cortext' ),
+						onClick: () =>
+							requestOpenRow( created.post ?? created ),
+					},
+				],
+			} );
 		},
-		[ collectionId, receiveEntityRecords, refresh, touchRecent ]
+		[
+			collectionId,
+			createSuccessNotice,
+			documentActionCtx,
+			refresh,
+			requestOpenRow,
+			touchRecent,
+		]
 	);
 
 	const forgetLifecycleRows = useCallback(
@@ -1440,7 +1456,33 @@ export default function CollectionDataViews( {
 				return;
 			}
 
-			setRowActionError( null );
+			if ( nextRows.length === 1 ) {
+				const [ row ] = nextRows;
+				const response = await trashDocument(
+					row,
+					documentActionCtx
+				).catch( () => null );
+				if ( ! response ) {
+					return;
+				}
+				const deletedIds = [
+					row.id,
+					...( response.cascade_deleted ?? [] ),
+				].map( normalizeRowId );
+				if (
+					openRowId &&
+					deletedIds.includes( normalizeRowId( openRowId ) )
+				) {
+					closeDocument();
+				}
+				forgetLifecycleRows( deletedIds, {
+					clearSelection: options.clearSelectionOnSuccess ?? false,
+				} );
+				refresh();
+				notifyCollectionRowsChanged();
+				return;
+			}
+
 			let results = false;
 			try {
 				results = await runWithEditorsLocked(
@@ -1461,7 +1503,10 @@ export default function CollectionDataViews( {
 				);
 			} catch {}
 			if ( results === false ) {
-				setRowActionError( trashSaveFailureMessage() );
+				createErrorNotice( trashSaveFailureMessage(), {
+					id: 'cortext-document-trash-save-error',
+					type: 'snackbar',
+				} );
 				return;
 			}
 
@@ -1528,18 +1573,16 @@ export default function CollectionDataViews( {
 					receiveEntityRecords,
 				};
 				createSuccessNotice(
-					trashedRows.length === 1
-						? movedToTrashMessage( deletedIds.length - 1 )
-						: sprintf(
-								/* translators: %d: number of documents moved to Trash */
-								_n(
-									'%d document moved to Trash.',
-									'%d documents moved to Trash.',
-									trashedRows.length,
-									'cortext'
-								),
-								trashedRows.length
-						  ),
+					sprintf(
+						/* translators: %d: number of documents moved to Trash */
+						_n(
+							'%d document moved to Trash.',
+							'%d documents moved to Trash.',
+							trashedRows.length,
+							'cortext'
+						),
+						trashedRows.length
+					),
 					{
 						id: 'cortext-document-trash-success',
 						type: 'snackbar',
@@ -1553,36 +1596,31 @@ export default function CollectionDataViews( {
 			}
 
 			if ( failedRows.length > 0 ) {
-				let deleteErrorMessage;
-				if ( nextRows.length === 1 ) {
-					deleteErrorMessage = __(
-						"Couldn't move document to Trash.",
-						'cortext'
-					);
-				} else if ( failedRows.length === nextRows.length ) {
-					deleteErrorMessage = __(
-						"Couldn't move selected documents to Trash.",
-						'cortext'
-					);
-				} else {
-					deleteErrorMessage = sprintf(
-						/* translators: %d: number of documents that failed to move to Trash. */
-						_n(
-							"%d document couldn't be moved to Trash.",
-							"%d documents couldn't be moved to Trash.",
-							failedRows.length,
-							'cortext'
-						),
-						failedRows.length
-					);
-				}
-				setRowActionError( deleteErrorMessage );
+				createErrorNotice(
+					failedRows.length === nextRows.length
+						? __(
+								"Couldn't move selected documents to Trash.",
+								'cortext'
+						  )
+						: sprintf(
+								/* translators: %d: number of documents that failed to move to Trash. */
+								_n(
+									"%d document couldn't be moved to Trash.",
+									"%d documents couldn't be moved to Trash.",
+									failedRows.length,
+									'cortext'
+								),
+								failedRows.length
+						  ),
+					{ id: 'cortext-document-trash-error', type: 'snackbar' }
+				);
 			}
 		},
 		[
 			closeDocument,
 			createErrorNotice,
 			createSuccessNotice,
+			documentActionCtx,
 			flushActiveEditor,
 			forgetLifecycleRows,
 			invalidateResolution,
@@ -1603,13 +1641,36 @@ export default function CollectionDataViews( {
 				return;
 			}
 
-			setRowActionError( null );
 			const closesOpenRow =
 				openRowId &&
 				nextRows.some(
 					( row ) =>
 						normalizeRowId( row.id ) === normalizeRowId( openRowId )
 				);
+
+			if ( nextRows.length === 1 ) {
+				const [ row ] = nextRows;
+				const response = await archiveDocument( row, {
+					...documentActionCtx,
+					// The open row closes once the editors are saved, before
+					// the request, so it never shows as archived.
+					beforeRequest: () =>
+						closesOpenRow ? closeDocument() : true,
+				} ).catch( () => null );
+				if ( ! response ) {
+					return;
+				}
+				forgetLifecycleRows(
+					( response.archived ?? [ row.id ] ).map( normalizeRowId ),
+					{
+						clearSelection:
+							options.clearSelectionOnSuccess ?? false,
+					}
+				);
+				refresh();
+				return;
+			}
+
 			let results = false;
 			try {
 				results = await runWithEditorsLocked(
@@ -1634,7 +1695,10 @@ export default function CollectionDataViews( {
 				);
 			} catch {}
 			if ( results === false ) {
-				setRowActionError( archiveSaveFailureMessage() );
+				createErrorNotice( archiveSaveFailureMessage(), {
+					id: 'cortext-document-archive-save-error',
+					type: 'snackbar',
+				} );
 				return;
 			}
 
@@ -1681,18 +1745,16 @@ export default function CollectionDataViews( {
 					receiveEntityRecords,
 				};
 				createSuccessNotice(
-					archivedRows.length === 1
-						? archivedMessage( archivedIds.length - 1 )
-						: sprintf(
-								/* translators: %d: number of documents archived */
-								_n(
-									'%d document archived.',
-									'%d documents archived.',
-									archivedRows.length,
-									'cortext'
-								),
-								archivedRows.length
-						  ),
+					sprintf(
+						/* translators: %d: number of documents archived */
+						_n(
+							'%d document archived.',
+							'%d documents archived.',
+							archivedRows.length,
+							'cortext'
+						),
+						archivedRows.length
+					),
 					{
 						id: 'cortext-document-archive-success',
 						type: 'snackbar',
@@ -1706,36 +1768,31 @@ export default function CollectionDataViews( {
 			}
 
 			if ( failedRows.length > 0 ) {
-				let archiveErrorMessage;
-				if ( nextRows.length === 1 ) {
-					archiveErrorMessage = __(
-						"Couldn't archive this document.",
-						'cortext'
-					);
-				} else if ( failedRows.length === nextRows.length ) {
-					archiveErrorMessage = __(
-						"Couldn't archive selected documents.",
-						'cortext'
-					);
-				} else {
-					archiveErrorMessage = sprintf(
-						/* translators: %d: number of documents that could not be archived */
-						_n(
-							"%d document couldn't be archived.",
-							"%d documents couldn't be archived.",
-							failedRows.length,
-							'cortext'
-						),
-						failedRows.length
-					);
-				}
-				setRowActionError( archiveErrorMessage );
+				createErrorNotice(
+					failedRows.length === nextRows.length
+						? __(
+								"Couldn't archive selected documents.",
+								'cortext'
+						  )
+						: sprintf(
+								/* translators: %d: number of documents that could not be archived */
+								_n(
+									"%d document couldn't be archived.",
+									"%d documents couldn't be archived.",
+									failedRows.length,
+									'cortext'
+								),
+								failedRows.length
+						  ),
+					{ id: 'cortext-document-archive-error', type: 'snackbar' }
+				);
 			}
 		},
 		[
 			closeDocument,
 			createErrorNotice,
 			createSuccessNotice,
+			documentActionCtx,
 			flushActiveEditor,
 			forgetLifecycleRows,
 			invalidateResolution,
@@ -1769,12 +1826,6 @@ export default function CollectionDataViews( {
 			} );
 		}
 		actions.push( {
-			id: 'duplicate-row',
-			label: __( 'Duplicate', 'cortext' ),
-			icon: copy,
-			callback: ( items ) => duplicateRow( items?.[ 0 ] ),
-		} );
-		actions.push( {
 			id: 'add-row-to-favorites',
 			label: __( 'Add to favorites', 'cortext' ),
 			icon: starEmpty,
@@ -1803,6 +1854,13 @@ export default function CollectionDataViews( {
 			icon: unlock,
 			isEligible: ( item ) => Boolean( item?.cortext_frozen ),
 			callback: ( items ) => toggleRowFreeze( items?.[ 0 ] ),
+		} );
+		actions.push( {
+			id: 'duplicate-row',
+			label: __( 'Duplicate', 'cortext' ),
+			icon: copy,
+			context: 'single',
+			callback: ( items ) => duplicateRow( items?.[ 0 ] ),
 		} );
 		actions.push( {
 			id: 'archive-row',

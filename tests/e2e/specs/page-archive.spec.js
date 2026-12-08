@@ -4,8 +4,8 @@
  * Walks the user-visible path the unit tests can't: archive a page from the
  * sidebar, undo it from the snackbar, archive it again, then find it in the
  * Archived view with its nested document and restore it from its banner. An
- * archived collection opens there with its rows, and moves on to Trash after
- * a confirmation.
+ * archived collection opens there with its rows, and moves on to Trash
+ * without a confirmation, since its snackbar offers Undo.
  */
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
@@ -186,15 +186,11 @@ test.describe( 'Archived view', () => {
 					.getByText( ROW_TITLE )
 			).toBeVisible();
 
-			// Moving it to Trash asks first, then the view has nothing left.
+			// Moving it to Trash doesn't ask, then the view has nothing left.
 			await banner
 				.getByRole( 'button', { name: 'Move to Trash' } )
 				.click();
-			const dialog = page.getByRole( 'dialog' );
-			await expect( dialog ).toContainText( '30 days' );
-			await dialog
-				.getByRole( 'button', { name: 'Move to Trash' } )
-				.click();
+			await expect( page.getByRole( 'dialog' ) ).toHaveCount( 0 );
 			await expect( collectionItem ).toHaveCount( 0 );
 			await expect(
 				page.getByRole( 'heading', { name: 'Nothing archived' } )

@@ -367,7 +367,7 @@ function LifecycleSidebarList( { state, documentsState, selectedId } ) {
 				</h2>
 				{ HeaderAction && roots.length > 0 && (
 					<div className="cortext-sidebar__section-actions">
-						<HeaderAction count={ roots.length } />
+						<HeaderAction roots={ roots } />
 					</div>
 				) }
 			</div>

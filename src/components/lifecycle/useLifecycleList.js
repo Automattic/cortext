@@ -95,10 +95,13 @@ export default function useLifecycleList(
 			try {
 				await action();
 			} catch ( nextError ) {
-				setRowError( {
-					id: record.id,
-					message: nextError?.message ?? fallbackMessage,
-				} );
+				// Without a message, the action reported its own failure.
+				if ( fallbackMessage ) {
+					setRowError( {
+						id: record.id,
+						message: nextError?.message ?? fallbackMessage,
+					} );
+				}
 			} finally {
 				setBusyId( null );
 			}

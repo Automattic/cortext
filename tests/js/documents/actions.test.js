@@ -828,7 +828,7 @@ describe( 'Trash snackbars', () => {
 		} );
 	} );
 
-	it( 'reports a failed Undo in the same snackbar slot', async () => {
+	it( 'reports a failed Undo once, from the action it ran', async () => {
 		const ctx = makeCtx();
 		apiFetch.mockResolvedValueOnce( {
 			restored: [ 9 ],
@@ -839,8 +839,24 @@ describe( 'Trash snackbars', () => {
 		apiFetch.mockRejectedValueOnce( new Error( 'Nope' ) );
 		await act( () => undoFrom( ctx.createSuccessNotice ).onClick() );
 
+		expect( ctx.createErrorNotice ).toHaveBeenCalledTimes( 1 );
 		expect( ctx.createErrorNotice ).toHaveBeenCalledWith( 'Nope', {
-			id: 'cortext-document-restore-success',
+			id: 'cortext-document-trash-error',
+			type: 'snackbar',
+		} );
+	} );
+
+	it( 'reports a failed move to Trash once, and lets the caller know', async () => {
+		const ctx = makeCtx();
+		apiFetch.mockRejectedValueOnce( new Error( 'Nope' ) );
+
+		await expect( trashDocument( { id: 9 }, ctx ) ).rejects.toThrow(
+			'Nope'
+		);
+
+		expect( ctx.createErrorNotice ).toHaveBeenCalledTimes( 1 );
+		expect( ctx.createErrorNotice ).toHaveBeenCalledWith( 'Nope', {
+			id: 'cortext-document-trash-error',
 			type: 'snackbar',
 		} );
 	} );
