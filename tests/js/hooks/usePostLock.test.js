@@ -15,7 +15,9 @@ jest.mock( '@wordpress/core-data', () => ( {
 	store: { name: 'core' },
 } ) );
 
-let mockHeartbeatActions;
+// Not reset between tests: the hook adds its heartbeat handlers once and
+// keeps them, as it does in the app.
+const mockHeartbeatActions = {};
 jest.mock( '@wordpress/hooks', () => ( {
 	addAction: jest.fn( ( hookName, namespace, callback ) => {
 		if ( ! mockHeartbeatActions[ hookName ] ) {
@@ -104,7 +106,6 @@ function heartbeatCallback( hookName ) {
 
 beforeEach( () => {
 	originalWp = window.wp;
-	mockHeartbeatActions = {};
 	editorState = {
 		activePostLock: null,
 		isLocked: false,
@@ -659,4 +660,124 @@ it( 'releases a lock that arrives after navigating away', async () => {
 		isLocked: false,
 		activePostLock: '100:1',
 	} );
+} );
+
+function deferredLock() {
+	let resolve;
+	const promise = new Promise( ( done ) => {
+		resolve = done;
+	} );
+	return { promise, resolve: ( lock ) => resolve( lockResponse( lock ) ) };
+}
+
+function mockBeacon() {
+	const sendBeacon = jest.fn();
+	Object.defineProperty( window.navigator, 'sendBeacon', {
+		configurable: true,
+		value: sendBeacon,
+	} );
+	return sendBeacon;
+}
+
+function releasedLocks( sendBeacon ) {
+	return sendBeacon.mock.calls.map( ( [ , body ] ) => [
+		body.get( 'post_ID' ),
+		body.get( 'active_post_lock' ),
+	] );
+}
+
+it( 'releases a lock the heartbeat renewed after the user left the post', async () => {
+	const sendBeacon = mockBeacon();
+	apiFetch
+		.mockResolvedValueOnce( lockResponse( '100:1' ) )
+		.mockResolvedValueOnce( lockResponse( '200:1' ) );
+	const { rerender } = renderHook(
+		( { postId } ) => usePostLock( { postId, postType: 'crtxt_document' } ),
+		{ initialProps: { postId: 7 } }
+	);
+	await waitFor( () =>
+		expect( mockUpdatePostLock ).toHaveBeenCalledWith( {
+			isLocked: false,
+			activePostLock: '100:1',
+		} )
+	);
+
+	// The heartbeat leaves with the lock on 7, then the user moves to 8.
+	act( () => heartbeatCallback( 'heartbeat.send' )( {} ) );
+	await act( async () => {
+		rerender( { postId: 8 } );
+	} );
+	act( () =>
+		heartbeatCallback( 'heartbeat.tick' )( {
+			[ HEARTBEAT_KEY ]: [ { post_id: 7, new_lock: '110:1' } ],
+		} )
+	);
+
+	expect( releasedLocks( sendBeacon ) ).toEqual( [
+		[ '7', '100:1' ],
+		[ '7', '110:1' ],
+	] );
+	expect( sendBeacon.mock.calls[ 1 ][ 1 ].get( '_wpnonce' ) ).toBe(
+		'unlock-nonce'
+	);
+} );
+
+it( 'keeps a late lock that another instance holds', async () => {
+	const sendBeacon = mockBeacon();
+	const late = deferredLock();
+	apiFetch
+		.mockResolvedValueOnce( lockResponse( '100:1' ) )
+		.mockImplementationOnce( () => late.promise )
+		.mockResolvedValueOnce( lockResponse( '900:1' ) );
+
+	renderHook( () =>
+		usePostLock( { postId: 7, postType: 'crtxt_document' } )
+	);
+	await waitFor( () =>
+		expect( mockUpdatePostLock ).toHaveBeenCalledWith( {
+			isLocked: false,
+			activePostLock: '100:1',
+		} )
+	);
+	const { rerender } = renderHook(
+		( { postId } ) => usePostLock( { postId, postType: 'crtxt_document' } ),
+		{ initialProps: { postId: 7 } }
+	);
+	await act( async () => {
+		rerender( { postId: 9 } );
+	} );
+
+	await act( async () => {
+		late.resolve( '100:1' );
+	} );
+
+	expect( releasedLocks( sendBeacon ) ).toEqual( [] );
+} );
+
+it( 'releases only the post left behind when navigating away and back', async () => {
+	const sendBeacon = mockBeacon();
+	const first = deferredLock();
+	const second = deferredLock();
+	apiFetch
+		.mockImplementationOnce( () => first.promise )
+		.mockImplementationOnce( () => second.promise )
+		.mockResolvedValueOnce( lockResponse( '300:1' ) );
+
+	const { rerender } = renderHook(
+		( { postId } ) => usePostLock( { postId, postType: 'crtxt_document' } ),
+		{ initialProps: { postId: 7 } }
+	);
+	await act( async () => {
+		rerender( { postId: 8 } );
+	} );
+	await act( async () => {
+		rerender( { postId: 7 } );
+	} );
+
+	await act( async () => {
+		first.resolve( '100:1' );
+		second.resolve( '200:1' );
+	} );
+
+	expect( releasedLocks( sendBeacon ) ).toEqual( [ [ '8', '200:1' ] ] );
 } );

@@ -3,7 +3,7 @@ import { store as coreDataStore } from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
-import { addAction, removeAction } from '@wordpress/hooks';
+import { addAction } from '@wordpress/hooks';
 import { __ } from '@wordpress/i18n';
 
 const POST_LOCK_HEARTBEAT_NUDGE_MS = 5000;
@@ -16,7 +16,11 @@ const HEARTBEAT_NAMESPACE = 'cortext/post-locks';
 // heartbeat handlers serves them all: it sends every owned lock and hands
 // each reply only to the instances editing that post.
 const postLockInstances = new Set();
+// The last nonce bundle sent for each post, so a lock that comes back after
+// every instance let go of that post can still be released.
+const sentPostLockUtils = new Map();
 let heartbeatNudgeTimerId = null;
+let hasHeartbeatHandlers = false;
 
 function hasVisibleDocument() {
 	return (
@@ -29,20 +33,37 @@ function ownedPostLocks() {
 	for ( const { lockRef } of postLockInstances ) {
 		const lock = lockRef.current;
 		if ( lock?.activePostLock ) {
-			locks.set( Number( lock.postId ), {
-				post_id: lock.postId,
-				lock: lock.activePostLock,
-			} );
+			locks.set( Number( lock.postId ), lock );
 		}
 	}
 	return [ ...locks.values() ];
 }
 
+function isPostWanted( postId ) {
+	for ( const { lockRef, wantedRef } of postLockInstances ) {
+		if (
+			Number( wantedRef.current ) === Number( postId ) ||
+			Number( lockRef.current?.postId ) === Number( postId )
+		) {
+			return true;
+		}
+	}
+	return false;
+}
+
 function sendPostLocks( data ) {
 	const locks = ownedPostLocks();
-	if ( locks.length > 0 ) {
-		data[ HEARTBEAT_KEY ] = locks;
+	if ( locks.length === 0 ) {
+		return;
 	}
+
+	for ( const lock of locks ) {
+		sentPostLockUtils.set( Number( lock.postId ), lock.postLockUtils );
+	}
+	data[ HEARTBEAT_KEY ] = locks.map( ( lock ) => ( {
+		post_id: lock.postId,
+		lock: lock.activePostLock,
+	} ) );
 }
 
 function receivePostLocks( data ) {
@@ -52,12 +73,27 @@ function receivePostLocks( data ) {
 	}
 
 	for ( const reply of replies ) {
+		let isHeld = false;
 		for ( const { lockRef, receive } of postLockInstances ) {
 			if (
 				Number( lockRef.current?.postId ) === Number( reply?.post_id )
 			) {
+				isHeld = true;
 				receive( reply );
 			}
+		}
+
+		const postLockUtils = sentPostLockUtils.get( Number( reply?.post_id ) );
+		sentPostLockUtils.delete( Number( reply?.post_id ) );
+
+		// The user left this post while the heartbeat was in flight, and the
+		// server renewed the lock anyway. Hand it back.
+		if ( ! isHeld && reply?.new_lock && ! isPostWanted( reply.post_id ) ) {
+			sendReleaseRequest( {
+				activePostLock: reply.new_lock,
+				postId: reply.post_id,
+				postLockUtils,
+			} );
 		}
 	}
 }
@@ -75,10 +111,17 @@ function registerPostLockInstance( instance ) {
 		return () => {};
 	}
 
-	postLockInstances.add( instance );
-	if ( postLockInstances.size === 1 ) {
+	// The handlers stay once added: a heartbeat in flight when the last
+	// instance unmounts can still return a lock that needs releasing, and
+	// with nothing held they send and handle nothing.
+	if ( ! hasHeartbeatHandlers ) {
 		addAction( 'heartbeat.send', HEARTBEAT_NAMESPACE, sendPostLocks );
 		addAction( 'heartbeat.tick', HEARTBEAT_NAMESPACE, receivePostLocks );
+		hasHeartbeatHandlers = true;
+	}
+
+	postLockInstances.add( instance );
+	if ( postLockInstances.size === 1 ) {
 		heartbeatNudgeTimerId = window.setInterval(
 			nudgePostLockHeartbeat,
 			POST_LOCK_HEARTBEAT_NUDGE_MS
@@ -88,8 +131,6 @@ function registerPostLockInstance( instance ) {
 	return () => {
 		postLockInstances.delete( instance );
 		if ( postLockInstances.size === 0 ) {
-			removeAction( 'heartbeat.send', HEARTBEAT_NAMESPACE );
-			removeAction( 'heartbeat.tick', HEARTBEAT_NAMESPACE );
 			window.clearInterval( heartbeatNudgeTimerId );
 			heartbeatNudgeTimerId = null;
 		}
@@ -223,8 +264,12 @@ export default function usePostLock( {
 					response?.postLockUtils ?? postLockUtilsRef.current;
 				if ( requestId !== requestIdRef.current ) {
 					// The user moved on while this lock was being taken.
-					// Hand it back unless a newer request wants the same post.
-					if ( wantedPostIdRef.current !== postId ) {
+					// Hand it back unless this or another instance still
+					// wants the same post.
+					if (
+						wantedPostIdRef.current !== postId &&
+						! isPostWanted( postId )
+					) {
 						sendReleaseRequest( {
 							activePostLock: response?.postLock?.activePostLock,
 							postId,
@@ -350,6 +395,7 @@ export default function usePostLock( {
 
 		const unregister = registerPostLockInstance( {
 			lockRef: ownedLockRef,
+			wantedRef: wantedPostIdRef,
 			receive,
 		} );
 		window.addEventListener( 'beforeunload', releasePostLock );

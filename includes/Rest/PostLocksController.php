@@ -26,6 +26,11 @@ final class PostLocksController {
 	 */
 	public const HEARTBEAT_KEY = 'cortext-refresh-post-locks';
 
+	/**
+	 * Most locks refreshed per heartbeat. The shell holds one or two.
+	 */
+	private const MAX_HEARTBEAT_LOCKS = 20;
+
 	public function register(): void {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
 		add_filter( 'heartbeat_received', array( $this, 'refresh_locks' ), 10, 3 );
@@ -57,8 +62,13 @@ final class PostLocksController {
 		}
 
 		$replies = array();
-		foreach ( $data[ self::HEARTBEAT_KEY ] as $received ) {
+		foreach ( array_slice( $data[ self::HEARTBEAT_KEY ], 0, self::MAX_HEARTBEAT_LOCKS ) as $received ) {
 			if ( ! is_array( $received ) || ! isset( $received['post_id'] ) ) {
+				continue;
+			}
+
+			$post_type = get_post_type( absint( $received['post_id'] ) );
+			if ( ! $post_type || ! post_type_supports( $post_type, 'cortext-document' ) ) {
 				continue;
 			}
 

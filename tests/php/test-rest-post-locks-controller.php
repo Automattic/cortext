@@ -182,6 +182,72 @@ final class Test_Rest_Post_Locks_Controller extends BaseTestCase {
 		$this->assertArrayNotHasKey( 'new_lock', $replies[1] );
 	}
 
+	public function test_heartbeat_skips_posts_the_user_cannot_edit_or_that_are_not_documents(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$document_id = $this->create_document();
+		$plain_id    = (int) wp_insert_post(
+			array(
+				'post_type'   => 'post',
+				'post_status' => 'private',
+				'post_title'  => 'Plain post',
+			)
+		);
+
+		wp_set_current_user( $this->create_user( 'subscriber' ) );
+		$response = apply_filters(
+			'heartbeat_received',
+			array(),
+			array(
+				PostLocksController::HEARTBEAT_KEY => array(
+					array(
+						'post_id' => (string) $document_id,
+						'lock'    => 'x',
+					),
+				),
+			),
+			'toplevel_page_cortext'
+		);
+		$this->assertSame( array(), $response[ PostLocksController::HEARTBEAT_KEY ] );
+		$this->assertSame( '', (string) get_post_meta( $document_id, '_edit_lock', true ) );
+
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$response = apply_filters(
+			'heartbeat_received',
+			array(),
+			array(
+				PostLocksController::HEARTBEAT_KEY => array(
+					array(
+						'post_id' => (string) $plain_id,
+						'lock'    => 'x',
+					),
+				),
+			),
+			'toplevel_page_cortext'
+		);
+		$this->assertSame( array(), $response[ PostLocksController::HEARTBEAT_KEY ] );
+		$this->assertSame( '', (string) get_post_meta( $plain_id, '_edit_lock', true ) );
+	}
+
+	public function test_heartbeat_refreshes_at_most_twenty_locks(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$entries = array();
+		for ( $i = 0; $i < 25; $i++ ) {
+			$entries[] = array(
+				'post_id' => (string) $this->create_document(),
+				'lock'    => 'x',
+			);
+		}
+
+		$response = apply_filters(
+			'heartbeat_received',
+			array(),
+			array( PostLocksController::HEARTBEAT_KEY => $entries ),
+			'toplevel_page_cortext'
+		);
+
+		$this->assertCount( 20, $response[ PostLocksController::HEARTBEAT_KEY ] );
+	}
+
 	public function test_heartbeat_without_held_locks_is_left_alone(): void {
 		$response = apply_filters( 'heartbeat_received', array( 'other' => true ), array(), 'toplevel_page_cortext' );
 
