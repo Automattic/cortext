@@ -328,7 +328,7 @@ final class HtmlToBlocks {
 		$start   = $ordered ? max( 1, (int) HtmlTree::attribute( $node, 'start' ) ) : 1;
 		$number  = $start;
 		$items   = array_filter( HtmlTree::elements( $node ), static fn( array $child ): bool => 'li' === $child['tag'] );
-		$to_do   = array() !== array_filter( $items, static fn( array $item ): bool => HtmlTree::has_class( $item, 'task-list-item' ) );
+		$to_do   = array() !== array_filter( $items, static fn( array $item ): bool => self::is_task_item( $item ) );
 
 		$out        = array();
 		$list_items = array();
@@ -389,13 +389,48 @@ final class HtmlToBlocks {
 		$parts[] = $this->inline( $inline );
 
 		$attrs = array();
-		if ( HtmlTree::has_class( $item, 'task-list-item' ) ) {
+		if ( self::is_task_item( $item ) ) {
 			$checkbox         = $this->find( $item, 'input' );
 			$attrs['checked'] = null !== $checkbox && isset( $checkbox['attributes']['checked'] );
 		}
 
 		$html = implode( '<br><br>', array_filter( $parts, static fn( string $part ): bool => '' !== $part ) );
 		return array( Markup::block( 'core/list-item', $attrs, '<li>' . $html, '</li>', $nested ), $lifted );
+	}
+
+	/**
+	 * Whether a list item is a task: GitHub marks it with a class, and
+	 * CommonMark starts it with a checkbox, alone or in its first paragraph.
+	 *
+	 * @param array $item `li` element.
+	 */
+	private static function is_task_item( array $item ): bool {
+		if ( HtmlTree::has_class( $item, 'task-list-item' ) ) {
+			return true;
+		}
+		$first = self::first_element( $item );
+		if ( null !== $first && 'p' === $first['tag'] ) {
+			$first = self::first_element( $first );
+		}
+		return null !== $first && 'input' === $first['tag'] && 'checkbox' === HtmlTree::attribute( $first, 'type' );
+	}
+
+	/**
+	 * The first child of an element when it's an element, with only
+	 * whitespace before it, or null.
+	 *
+	 * @param array $node Element.
+	 */
+	private static function first_element( array $node ): ?array {
+		foreach ( $node['children'] as $child ) {
+			if ( is_array( $child ) ) {
+				return $child;
+			}
+			if ( '' !== trim( $child ) ) {
+				return null;
+			}
+		}
+		return null;
 	}
 
 	/**

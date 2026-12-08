@@ -201,6 +201,15 @@ HTML;
 		$this->assertSame( '<li>Ship it</li>', $list['innerBlocks'][1]['innerHTML'] );
 	}
 
+	public function test_task_lists_without_classes_become_to_do_lists(): void {
+		$list = parse_blocks( $this->convert( "<ul>\n<li>\n<p><input checked=\"\" disabled=\"\" type=\"checkbox\"> Write tests</p>\n</li>\n<li><input disabled=\"\" type=\"checkbox\"> Ship it</li>\n</ul>" ) )[0];
+
+		$this->assertSame( array( 'toDo' => true ), $list['attrs'] );
+		$this->assertSame( array( 'checked' => true ), $list['innerBlocks'][0]['attrs'] );
+		$this->assertSame( array( 'checked' => false ), $list['innerBlocks'][1]['attrs'] );
+		$this->assertSame( '<li>Ship it</li>', $list['innerBlocks'][1]['innerHTML'] );
+	}
+
 	public function test_blocks_a_list_item_cant_hold_split_the_list(): void {
 		$blocks = parse_blocks( $this->convert( self::LISTS ) );
 
