@@ -32,11 +32,40 @@ function configuredFuseStates() {
 	);
 }
 
-async function createFixture( t, fuseStates = configuredFuseStates() ) {
+function fuseWire( fuseStates ) {
+	return Buffer.concat( [
+		Buffer.from( 'electron-fixture', 'ascii' ),
+		FUSE_SENTINEL,
+		Buffer.from( [ 1, fuseStates.length, ...fuseStates ] ),
+	] );
+}
+
+async function createTempDir( t ) {
 	const tempPath = await mkdtemp(
 		path.join( os.tmpdir(), 'cortext-packaged-app-' )
 	);
 	t.after( () => rm( tempPath, { recursive: true, force: true } ) );
+	return tempPath;
+}
+
+async function writeResources( resourcesPath, phpName ) {
+	await mkdir( resourcesPath, { recursive: true } );
+	await writeFile( path.join( resourcesPath, 'app.asar' ), 'archive' );
+
+	for ( const relativePath of [
+		...REQUIRED_RESOURCES,
+		`runtime/bin/${ phpName }`,
+	] ) {
+		const resourcePath = path.join( resourcesPath, relativePath );
+		await mkdir( path.dirname( resourcePath ), { recursive: true } );
+		await writeFile( resourcePath, relativePath );
+	}
+
+	return path.join( resourcesPath, 'runtime', 'bin', phpName );
+}
+
+async function createFixture( t, fuseStates = configuredFuseStates() ) {
+	const tempPath = await createTempDir( t );
 
 	const appPath = path.join( tempPath, 'Cortext.app' );
 	const resourcesPath = path.join( appPath, 'Contents', 'Resources' );
@@ -47,26 +76,26 @@ async function createFixture( t, fuseStates = configuredFuseStates() ) {
 		'Electron Framework.framework'
 	);
 
-	await mkdir( resourcesPath, { recursive: true } );
-	await mkdir( frameworkPath, { recursive: true } );
-	await writeFile( path.join( resourcesPath, 'app.asar' ), 'archive' );
-
-	for ( const relativePath of REQUIRED_RESOURCES ) {
-		const resourcePath = path.join( resourcesPath, relativePath );
-		await mkdir( path.dirname( resourcePath ), { recursive: true } );
-		await writeFile( resourcePath, relativePath );
-	}
-
-	const phpPath = path.join( resourcesPath, 'runtime', 'bin', 'php' );
+	const phpPath = await writeResources( resourcesPath, 'php' );
 	await chmod( phpPath, 0o755 );
 
+	await mkdir( frameworkPath, { recursive: true } );
 	await writeFile(
 		path.join( frameworkPath, 'Electron Framework' ),
-		Buffer.concat( [
-			Buffer.from( 'electron-fixture', 'ascii' ),
-			FUSE_SENTINEL,
-			Buffer.from( [ 1, fuseStates.length, ...fuseStates ] ),
-		] )
+		fuseWire( fuseStates )
+	);
+
+	return { appPath, phpPath, resourcesPath };
+}
+
+async function createWindowsFixture( t ) {
+	const appPath = path.join( await createTempDir( t ), 'win-unpacked' );
+	const resourcesPath = path.join( appPath, 'resources' );
+	const phpPath = await writeResources( resourcesPath, 'php.exe' );
+
+	await writeFile(
+		path.join( appPath, 'Cortext.exe' ),
+		fuseWire( configuredFuseStates() )
 	);
 
 	return { appPath, phpPath, resourcesPath };
@@ -103,7 +132,59 @@ test( 'verifier accepts an arm64 bundle with the required files and fuses', asyn
 	assert.equal( result.appPath, appPath );
 	assert.equal( result.fuseCount, fuseStates.length );
 	assert.deepEqual( result.phpArchitectures, [ 'arm64' ] );
-	assert.equal( result.resources.length, REQUIRED_RESOURCES.length );
+	assert.equal( result.resources.length, REQUIRED_RESOURCES.length + 1 );
+} );
+
+test( 'verifier accepts a Windows unpacked app with php.exe', async ( t ) => {
+	const { appPath, phpPath } = await createWindowsFixture( t );
+
+	const result = await verifyPackagedApp( appPath, { platform: 'win32' } );
+
+	assert.equal( result.fuseCount, EXPECTED_FUSES.length );
+	assert.deepEqual( result.phpArchitectures, [] );
+	assert.ok( result.resources.includes( phpPath ) );
+} );
+
+test( 'verifier requires php.exe on Windows', async ( t ) => {
+	const { appPath, phpPath } = await createWindowsFixture( t );
+	await rm( phpPath );
+
+	await assert.rejects(
+		verifyPackagedApp( appPath, { platform: 'win32' } ),
+		/Bundled PHP is missing/
+	);
+} );
+
+test( 'verifier rejects an extensionless PHP on Windows', async ( t ) => {
+	const { appPath, resourcesPath } = await createWindowsFixture( t );
+	await writeFile( path.join( resourcesPath, 'runtime', 'bin', 'php' ), '' );
+
+	await assert.rejects(
+		verifyPackagedApp( appPath, { platform: 'win32' } ),
+		/extensionless PHP must not exist/
+	);
+} );
+
+test( 'package.json maps the PHP binary per platform', async () => {
+	const { build } = JSON.parse(
+		await readFile( new URL( '../package.json', import.meta.url ), 'utf8' )
+	);
+	// A single-file mapping skips electron-builder's Windows signing step, so
+	// each platform copies runtime/bin as a directory, filtered to its binary.
+	const runtimeMapping = ( entries ) =>
+		entries.filter( ( entry ) => entry.from === 'runtime/bin' );
+
+	assert.deepEqual( runtimeMapping( build.extraResources ), [] );
+	assert.deepEqual( runtimeMapping( build.mac.extraResources ), [
+		{ from: 'runtime/bin', to: 'runtime/bin', filter: [ 'php' ] },
+	] );
+	assert.deepEqual( runtimeMapping( build.win.extraResources ), [
+		{ from: 'runtime/bin', to: 'runtime/bin', filter: [ 'php.exe' ] },
+	] );
+	assert.deepEqual( build.mac.binaries, [
+		'Contents/Resources/runtime/bin/php',
+	] );
+	assert.deepEqual( build.win.target, [ { target: 'nsis', arch: 'x64' } ] );
 } );
 
 test( 'verifier rejects a changed required fuse', async ( t ) => {

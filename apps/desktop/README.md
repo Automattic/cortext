@@ -204,10 +204,13 @@ npm --prefix apps/desktop run verify:app -- \
   --app "$PWD/apps/desktop/dist/mac-arm64/Cortext.app"
 ```
 
+On Windows, pass `apps/desktop/dist/win-unpacked` instead.
+
 The verifier reads the fuse settings directly from the packaged Electron
 executable. It requires `app.asar`, rejects an unpacked app directory or
 `app.asar.unpacked` payload, checks the bundled snapshot and runtime files, and
-confirms that the PHP binary is executable and arm64.
+confirms that the PHP binary is executable and arm64. On Windows it requires
+`php.exe` and rejects an extensionless `php`.
 
 ## Releasing
 
@@ -222,6 +225,9 @@ with a temporary profile. The packaged-app smoke test connects only to
 Chromium's renderer through CDP on loopback. It waits for the Cortext canvas,
 confirms that a request without the token gets `403` and a second launch exits,
 then quits the app and checks that Electron, PHP, and the runtime port are gone.
+
+The same tag build also packages a signed Windows x64 installer on the
+Buildkite `windows` queue. See [docs/release.md](../../docs/release.md#windows).
 
 ## Performance
 

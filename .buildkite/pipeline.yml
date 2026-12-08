@@ -21,14 +21,14 @@ steps:
       - github_commit_status:
           context: Build, Sign & Notarize Desktop
 
-  # Cortext ships no Windows build yet.
-  # This is just a walking skeleton to ensure code signing is at least set up correctly.
-  - label: ":windows: Verify Azure Artifact Signing setup"
-    key: verify-windows-signing
+  - label: ":windows: Build and sign desktop installer"
+    key: release-desktop-windows
     agents:
       queue: windows
-    command: powershell -NoProfile -ExecutionPolicy Bypass -File .buildkite/commands/verify-windows-signing.ps1
-    plugins: [$CI_TOOLKIT_PLUGIN]
+    command: powershell -NoProfile -ExecutionPolicy Bypass -File .buildkite/commands/release-desktop-windows.ps1
+    plugins: [$CI_TOOLKIT_PLUGIN, $NVM_PLUGIN]
+    artifact_paths:
+      - "apps/desktop/dist/*-setup.exe"
     notify:
       - github_commit_status:
-          context: Verify Azure Artifact Signing setup
+          context: Build & Sign Windows Installer
