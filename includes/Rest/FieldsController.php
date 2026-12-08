@@ -37,7 +37,7 @@ final class FieldsController {
 
 	private const NAMESPACE = 'cortext/v1';
 
-	private const ROLLUP_AGGREGATORS = array(
+	public const ROLLUP_AGGREGATORS = array(
 		'count',
 		'show_original',
 		'show_unique',

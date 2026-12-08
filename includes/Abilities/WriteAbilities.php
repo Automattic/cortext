@@ -24,6 +24,7 @@ use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentWriteGuard;
+use Cortext\Rest\FieldsController;
 use Cortext\Runtime\Features;
 use WP_Error;
 use WP_Post;
@@ -448,6 +449,106 @@ final class WriteAbilities {
 			'can_edit',
 			self::CHANGES
 		);
+
+		$this->add(
+			'cortext/add-property',
+			__( 'Add a property to a collection', 'cortext' ),
+			__( 'Adds a property to a collection, after its other properties. Every document in the collection gets it. A relation, rollup or formula also needs the settings for its type.', 'cortext' ),
+			array(
+				'type'                 => 'object',
+				'properties'           => array(
+					'collection'               => array(
+						'type'        => 'integer',
+						'minimum'     => 1,
+						'description' => __( 'ID of the collection.', 'cortext' ),
+					),
+					'name'                     => array( 'type' => 'string' ),
+					'type'                     => array(
+						'type' => 'string',
+						'enum' => FieldTypeRegistry::types(),
+					),
+					'options'                  => array(
+						'type'        => 'array',
+						'description' => __( 'Choices of a select or multiselect, in order.', 'cortext' ),
+						'items'       => array(
+							'type'       => 'object',
+							'properties' => array(
+								'value' => array( 'type' => 'string' ),
+								'label' => array( 'type' => 'string' ),
+								'color' => array( 'type' => 'string' ),
+								'group' => array(
+									'type'        => 'string',
+									'description' => __( 'Status group of the choice: todo, in_progress or done.', 'cortext' ),
+								),
+								'icon'  => array( 'type' => 'string' ),
+							),
+						),
+					),
+					'status_groups'            => array(
+						'type'        => 'boolean',
+						'description' => __( 'Makes a select a Status, whose choices sit in the To do, In progress and Done groups.', 'cortext' ),
+					),
+					'id_prefix'                => array(
+						'type'        => 'string',
+						'description' => __( 'For an ID: text shown before the number, like TASK in TASK-42.', 'cortext' ),
+					),
+					'person_single'            => array(
+						'type'        => 'boolean',
+						'description' => __( 'For a person: whether it holds only one person. Defaults to false.', 'cortext' ),
+					),
+					'related_collection_id'    => array(
+						'type'        => 'integer',
+						'description' => __( 'For a relation: ID of the collection it links to.', 'cortext' ),
+					),
+					'relation_multiple'        => array(
+						'type'        => 'boolean',
+						'description' => __( 'For a relation: whether it can link more than one document. Defaults to true.', 'cortext' ),
+					),
+					'reverse_title'            => array(
+						'type'        => 'string',
+						'description' => __( 'For a relation: name of the property added to the related collection, pointing back.', 'cortext' ),
+					),
+					'reverse_multiple'         => array(
+						'type'        => 'boolean',
+						'description' => __( 'For a relation: whether the property pointing back can link more than one document. Defaults to true.', 'cortext' ),
+					),
+					'rollup_relation_field_id' => array(
+						'type'        => 'integer',
+						'description' => __( 'For a rollup: ID of the relation property it reads through.', 'cortext' ),
+					),
+					'rollup_target_field_id'   => array(
+						'type'        => 'integer',
+						'description' => __( 'For a rollup: ID of the property of the related documents it calculates over. Leave it out to count the related documents.', 'cortext' ),
+					),
+					'rollup_aggregator'        => array(
+						'type'        => 'string',
+						'enum'        => FieldsController::ROLLUP_AGGREGATORS,
+						'description' => __( 'For a rollup: what it calculates over the related documents.', 'cortext' ),
+					),
+					'expression'               => array(
+						'type'        => 'string',
+						'description' => __( 'For a formula: the expression it calculates.', 'cortext' ),
+					),
+				),
+				'required'             => array( 'collection', 'name', 'type' ),
+				'additionalProperties' => false,
+			),
+			array(
+				'type'       => 'object',
+				'properties' => array(
+					'id'   => array( 'type' => 'integer' ),
+					'key'  => array(
+						'type'        => 'string',
+						'description' => __( 'Key of the property in document property values.', 'cortext' ),
+					),
+					'name' => array( 'type' => 'string' ),
+					'type' => array( 'type' => 'string' ),
+				),
+			),
+			'add_property',
+			'can_edit_collection',
+			self::CREATES
+		);
 	}
 
 	/**
@@ -520,6 +621,16 @@ final class WriteAbilities {
 	 */
 	public function can_use_favorites(): bool {
 		return current_user_can( 'edit_posts' );
+	}
+
+	/**
+	 * Same gate as the fields route. Archived, trashed and locked
+	 * collections are refused by the route itself.
+	 *
+	 * @param array<string,mixed> $input Ability input.
+	 */
+	public function can_edit_collection( array $input ): bool {
+		return current_user_can( 'edit_post', (int) $input['collection'] );
 	}
 
 	/**
@@ -833,6 +944,37 @@ final class WriteAbilities {
 	 */
 	public function unfavorite_document( array $input ) {
 		return $this->set_favorite( (int) $input['id'], false );
+	}
+
+	/**
+	 * Runs the fields route the app adds properties with. The route also
+	 * turns a page into a collection, so the document has to be one already.
+	 *
+	 * @param array<string,mixed> $input Ability input.
+	 * @return array<string,mixed>|WP_Error
+	 */
+	public function add_property( array $input ) {
+		$collection_id = (int) $input['collection'];
+		if ( ! Document::is_collection( $collection_id ) ) {
+			return new WP_Error(
+				'cortext_collection_not_found',
+				__( 'Collection not found.', 'cortext' ),
+				array( 'status' => 404 )
+			);
+		}
+
+		$params = array( 'title' => $input['name'] ) + array_diff_key( $input, array_flip( array( 'collection', 'name' ) ) );
+		$result = Abilities::dispatch( 'POST', "/cortext/v1/collections/{$collection_id}/fields", $params );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		return array(
+			'id'   => (int) $result['id'],
+			'key'  => "field-{$result['id']}",
+			'name' => $result['title'],
+			'type' => $result['type'],
+		);
 	}
 
 	/**
