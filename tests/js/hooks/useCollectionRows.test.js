@@ -171,6 +171,97 @@ describe( 'useCollectionRows', () => {
 		expect( lastRequestPath() ).toContain( 'per_page=100' );
 	} );
 
+	it( 'points back to the last page when the requested page is past the end', async () => {
+		apiFetch.mockResolvedValue( {
+			rows: [],
+			collection: { id: 7 },
+			total: 3,
+			totalPages: 2,
+		} );
+		const view = { type: 'table', filters: [], page: 3, perPage: 2 };
+
+		const { result } = renderHook( () =>
+			useCollectionRows( 7, view, baseFields )
+		);
+
+		await waitFor( () =>
+			expect( result.current.hasResolved ).toBe( true )
+		);
+		expect( result.current.lastValidPage ).toBe( 2 );
+	} );
+
+	it( 'leaves the page alone when it has rows', async () => {
+		apiFetch.mockResolvedValue( {
+			rows: [ { id: 1 } ],
+			collection: { id: 7 },
+			total: 3,
+			totalPages: 2,
+		} );
+		const view = { type: 'table', filters: [], page: 2, perPage: 2 };
+
+		const { result } = renderHook( () =>
+			useCollectionRows( 7, view, baseFields )
+		);
+
+		await waitFor( () =>
+			expect( result.current.hasResolved ).toBe( true )
+		);
+		expect( result.current.lastValidPage ).toBeNull();
+	} );
+
+	it( 'keeps the loaded rows when a refresh fails', async () => {
+		apiFetch.mockResolvedValueOnce( {
+			rows: [ { id: 1 } ],
+			collection: { id: 7 },
+			total: 1,
+			totalPages: 1,
+		} );
+		const view = { type: 'table', filters: [], page: 1, perPage: 25 };
+
+		const { result } = renderHook( () =>
+			useCollectionRows( 7, view, baseFields )
+		);
+		await waitFor( () =>
+			expect( result.current.data ).toEqual( [ { id: 1 } ] )
+		);
+
+		const failure = new Error( 'Bad gateway' );
+		apiFetch.mockRejectedValueOnce( failure );
+		act( () => result.current.refresh() );
+
+		await waitFor( () => expect( result.current.error ).toBe( failure ) );
+		expect( result.current.data ).toEqual( [ { id: 1 } ] );
+		expect( result.current.collection ).toEqual( { id: 7 } );
+		expect( result.current.paginationInfo ).toEqual( {
+			totalItems: 1,
+			totalPages: 1,
+		} );
+
+		apiFetch.mockResolvedValueOnce( {
+			rows: [ { id: 1 }, { id: 2 } ],
+			collection: { id: 7 },
+			total: 2,
+			totalPages: 1,
+		} );
+		act( () => result.current.refresh() );
+
+		await waitFor( () => expect( result.current.data ).toHaveLength( 2 ) );
+		expect( result.current.error ).toBeNull();
+	} );
+
+	it( 'clears the rows when the first read fails', async () => {
+		const failure = new Error( 'Bad gateway' );
+		apiFetch.mockRejectedValueOnce( failure );
+		const view = { type: 'table', filters: [], page: 1, perPage: 25 };
+
+		const { result } = renderHook( () =>
+			useCollectionRows( 7, view, baseFields )
+		);
+
+		await waitFor( () => expect( result.current.error ).toBe( failure ) );
+		expect( result.current.data ).toEqual( [] );
+	} );
+
 	it( 'forwards search and supported sort in server mode', async () => {
 		const view = {
 			type: 'table',

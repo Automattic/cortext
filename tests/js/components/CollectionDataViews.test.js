@@ -1,4 +1,4 @@
-import { act, render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { useContext } from '@wordpress/element';
 import { DataViews as mockDataViews } from '@wordpress/dataviews/wp';
 
@@ -292,6 +292,94 @@ describe( 'CollectionDataViews loading state', () => {
 
 		expect( mockDataViews ).toHaveBeenCalled();
 		expect( mockDataViews.mock.calls.at( -1 )[ 0 ].isLoading ).toBe( true );
+	} );
+} );
+
+describe( 'CollectionDataViews read failures and pages', () => {
+	beforeEach( () => {
+		mockDataViews.mockClear();
+		useCollectionFieldsContext.mockReturnValue( collectionFieldState );
+	} );
+
+	it( 'offers a retry when the rows could not load', () => {
+		const refresh = jest.fn();
+		useCollectionRows.mockReturnValue(
+			collectionRowsState( {
+				error: new Error( 'Bad gateway' ),
+				refresh,
+			} )
+		);
+
+		const { getByRole, getByText } = render(
+			<CollectionDataViews
+				collectionId={ 7 }
+				view={ tableView }
+				onChangeView={ jest.fn() }
+			/>
+		);
+
+		expect( getByText( "Couldn't load documents." ) ).toBeInTheDocument();
+		fireEvent.click( getByRole( 'button', { name: 'Retry' } ) );
+		expect( refresh ).toHaveBeenCalledTimes( 1 );
+		expect( mockDataViews ).not.toHaveBeenCalled();
+	} );
+
+	it( 'keeps the table when a refresh fails', () => {
+		const refresh = jest.fn();
+		useCollectionRows.mockReturnValue(
+			collectionRowsState( {
+				data: [
+					{
+						id: 1,
+						title: { raw: 'Still here' },
+						meta: { 'field-11': 'Urgent' },
+					},
+				],
+				paginationInfo: { totalItems: 1, totalPages: 1 },
+				error: new Error( 'Bad gateway' ),
+				refresh,
+			} )
+		);
+
+		const { getByRole, getByText } = render(
+			<CollectionDataViews
+				collectionId={ 7 }
+				view={ tableView }
+				onChangeView={ jest.fn() }
+			/>
+		);
+
+		expect( mockDataViews ).toHaveBeenCalled();
+		expect( mockDataViews.mock.calls.at( -1 )[ 0 ].data ).toHaveLength( 1 );
+		expect(
+			getByText( "Couldn't refresh documents.", {
+				selector: '.components-notice__content',
+			} )
+		).toBeInTheDocument();
+		fireEvent.click( getByRole( 'button', { name: 'Retry' } ) );
+		expect( refresh ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'moves a view past the last page back to it', () => {
+		const onChangeView = jest.fn();
+		useCollectionRows.mockReturnValue(
+			collectionRowsState( {
+				paginationInfo: { totalItems: 3, totalPages: 2 },
+				lastValidPage: 2,
+			} )
+		);
+
+		render(
+			<CollectionDataViews
+				collectionId={ 7 }
+				view={ { ...tableView, page: 3 } }
+				onChangeView={ onChangeView }
+			/>
+		);
+
+		expect( onChangeView ).toHaveBeenCalledWith(
+			expect.objectContaining( { page: 2 } )
+		);
 	} );
 } );
 
