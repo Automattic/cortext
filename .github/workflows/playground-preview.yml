@@ -1,13 +1,20 @@
 name: Playground Preview
 
-# Builds the plugin ZIP for each PR and uploads it with the gallery blueprint as
-# a Playground blueprint bundle. Playground's plugin proxy serves the latest
-# artifact of this workflow for a PR, so the link in the PR comment always opens
-# the newest build. The proxy looks the workflow up by name: renaming it, or the
-# artifact, breaks every preview link already posted.
+# Builds the plugin ZIP for each PR, and for each push to main, and uploads it
+# with the gallery blueprint as a Playground blueprint bundle. Playground's
+# plugin proxy serves the latest artifact of this workflow for a PR or a branch,
+# so the PR comment and the README's main link always open the newest build. The
+# proxy looks the workflow and the artifact up by name: renaming either breaks
+# every link already posted.
+#
+# Pushes to main upload `cortext-playground-main`, not `cortext-playground`. The
+# proxy finds the main build by branch name, and a fork PR from its own `main`
+# branch would match it too; only pushes to this repo upload that name.
 
 on:
     pull_request:
+    push:
+        branches: [main]
 
 concurrency:
     group: ${{ github.workflow }}-${{ github.ref }}
@@ -50,15 +57,15 @@ jobs:
 
             - uses: actions/upload-artifact@v7
               with:
-                  name: cortext-playground
+                  name: ${{ github.event_name == 'push' && 'cortext-playground-main' || 'cortext-playground' }}
                   path: ${{ runner.temp }}/bundle/
-                  retention-days: 14
+                  retention-days: ${{ github.event_name == 'push' && 90 || 14 }}
 
     comment:
         name: Post preview link
         needs: build
         # Fork PRs get a read-only token and cannot comment.
-        if: github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         runs-on: ubuntu-latest
         permissions:
             pull-requests: write
