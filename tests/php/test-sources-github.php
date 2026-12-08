@@ -10,29 +10,20 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\GitHub\Connection;
-use Cortext\PostType\ArchiveCascade;
-use Cortext\PostType\Document;
-use Cortext\PostType\DocumentIdentity;
-use Cortext\PostType\DocumentWriteGuard;
-use Cortext\PostType\Field;
-use Cortext\PostType\TrashCascade;
 use Cortext\Rest\GitHubController;
 use Cortext\Rest\SourcesController;
-use Cortext\Runtime\Experiments;
 use Cortext\Sources\GitHubIssues;
 use Cortext\Sources\Sources;
-use Cortext\Sync\RunLedger;
 use Cortext\Sync\SyncRunner;
-use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_REST_Request;
 use WP_REST_Server;
 
 final class Test_Sources_GitHub extends BaseTestCase {
 
-	use DatabaseSlashing;
-	use InMemoryPostsQuery;
-	use InMemoryTermStore;
+	use LiveCollectionsHarness {
+		sync as harness_sync;
+	}
 
 	private const TOKEN = 'github_pat_good';
 
@@ -70,28 +61,7 @@ final class Test_Sources_GitHub extends BaseTestCase {
 
 	public function set_up(): void {
 		parent::set_up();
-
-		( new Document() )->register_post_type();
-		( new TraitTaxonomy() )->register_taxonomy();
-		( new Field() )->register_post_type();
-		add_post_type_support( Document::POST_TYPE, 'cortext-document' );
-		add_filter( 'wp_insert_post_data', array( new DocumentIdentity(), 'prepend_header_blocks' ), 9, 2 );
-
-		$this->install_in_memory_term_store();
-		$this->install_in_memory_posts_query();
-		$this->install_database_slashing();
-
-		$trait_taxonomy = new TraitTaxonomy();
-		add_action( 'added_post_meta', array( $trait_taxonomy, 'sync_term_on_meta_change' ), 10, 4 );
-		add_action( 'updated_post_meta', array( $trait_taxonomy, 'sync_term_on_meta_change' ), 10, 4 );
-		add_action( 'deleted_post_meta', array( $trait_taxonomy, 'sync_term_on_meta_change' ), 10, 4 );
-
-		$archive_cascade = new ArchiveCascade();
-		$archive_cascade->register_status();
-		$archive_cascade->register_meta();
-		$archive_cascade->register();
-		( new TrashCascade() )->register();
-		( new DocumentWriteGuard() )->register();
+		$this->set_up_live_collections();
 
 		$this->issues        = array();
 		$this->comments      = array();
@@ -100,33 +70,19 @@ final class Test_Sources_GitHub extends BaseTestCase {
 		$this->between_pages = null;
 		add_filter( 'pre_http_request', array( $this, 'fake_github' ), 10, 3 );
 		add_filter( 'cortext_sources', array( GitHubIssues::class, 'register' ) );
-		( new Sources() )->register();
-		update_option( Experiments::OPTION, array( Sources::EXPERIMENT => true ) );
 
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		( new SourcesController() )->register();
 		( new GitHubController() )->register();
 		do_action( 'rest_api_init' );
 
-		$this->admin_id = (int) wp_insert_user(
-			array(
-				'user_login' => uniqid( 'cortext_github_', false ),
-				'user_pass'  => 'password',
-				'role'       => 'administrator',
-			)
-		);
+		$this->admin_id = $this->create_user( 'administrator' );
 		wp_set_current_user( $this->admin_id );
 	}
 
 	public function tear_down(): void {
 		remove_filter( 'pre_http_request', array( $this, 'fake_github' ), 10 );
-		remove_all_filters( 'cortext_sources' );
-		remove_all_filters( 'cortext_experiments' );
-		$this->uninstall_database_slashing();
-		$this->uninstall_in_memory_posts_query();
-		$this->uninstall_in_memory_term_store();
-		wp_set_current_user( 0 );
-
+		$this->tear_down_live_collections();
 		parent::tear_down();
 	}
 
@@ -206,7 +162,7 @@ final class Test_Sources_GitHub extends BaseTestCase {
 		$id = $this->live_collection();
 		$this->sync_until_done( $id );
 		$row      = $this->rows( $id )[1001];
-		$priority = $this->add_text_field( $id );
+		$priority = $this->add_field( $id, 'Priority' );
 		update_post_meta( $row, "field-{$priority}", 'High' );
 
 		$this->issue(
@@ -475,10 +431,7 @@ final class Test_Sources_GitHub extends BaseTestCase {
 	}
 
 	private function create( string $repo, array $config = array() ): \WP_REST_Response {
-		$request = new WP_REST_Request( 'POST', '/cortext/v1/sources/collections' );
-		$request->set_param( 'type', GitHubIssues::TYPE );
-		$request->set_param( 'config', array( 'repo' => $repo ) + $config );
-		return rest_do_request( $request );
+		return $this->create_live( GitHubIssues::TYPE, array( 'repo' => $repo ) + $config );
 	}
 
 	private function live_collection( array $config = array() ): int {
@@ -486,49 +439,12 @@ final class Test_Sources_GitHub extends BaseTestCase {
 		return (int) $this->create( 'acme/widgets', $config )->get_data()['id'];
 	}
 
-	private function sync( int $id, bool $full = false ): \WP_REST_Response {
+	protected function sync( int $id, bool $full = false ): \WP_REST_Response {
 		// Comments are fetched with their issue, so the counts follow them.
 		foreach ( $this->issues as $number => $issue ) {
 			$this->issues[ $number ]['comments'] = count( $this->comments[ $number ] ?? array() );
 		}
-		$request = new WP_REST_Request( 'POST', "/cortext/v1/collections/{$id}/sync" );
-		$request->set_param( 'full', $full );
-		return rest_do_request( $request );
-	}
-
-	private function sync_until_done( int $id, bool $full = false ): array {
-		for ( $i = 0; $i < 20; $i++ ) {
-			$response = $this->sync( $id, $full );
-			$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
-			if ( $response->get_data()['done'] ) {
-				return $response->get_data();
-			}
-		}
-		$this->fail( 'The sync never finished.' );
-	}
-
-	/**
-	 * The collection's rows by GitHub id.
-	 *
-	 * @param int $id Collection document ID.
-	 * @return array<int,int>
-	 */
-	private function rows( int $id ): array {
-		$rows = array();
-		$ids  = get_posts(
-			array(
-				'post_type'      => Document::POST_TYPE,
-				'post_status'    => 'any',
-				'tax_query'      => RunLedger::collection_tax_query( $id ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
-				'fields'         => 'ids',
-				'posts_per_page' => -1,
-			)
-		);
-		foreach ( $ids as $row_id ) {
-			$rows[ (int) get_post_meta( (int) $row_id, Sources::META_ROW_ID, true ) ] = (int) $row_id;
-		}
-		ksort( $rows );
-		return $rows;
+		return $this->harness_sync( $id, $full );
 	}
 
 	/**
@@ -539,22 +455,5 @@ final class Test_Sources_GitHub extends BaseTestCase {
 	 */
 	private function value( int $row_id, array $field ): string {
 		return (string) get_post_meta( $row_id, 'field-' . $field['id'], true );
-	}
-
-	private function add_text_field( int $collection_id ): int {
-		$field_id = (int) Field::save(
-			array(
-				'title'  => 'Priority',
-				'status' => 'private',
-				'type'   => 'text',
-			)
-		);
-		( new \Cortext\Documents() )->save(
-			array(
-				'id'     => $collection_id,
-				'fields' => array_merge( Document::collection_field_ids( $collection_id ), array( $field_id ) ),
-			)
-		);
-		return $field_id;
 	}
 }

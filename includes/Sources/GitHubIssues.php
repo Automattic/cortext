@@ -102,6 +102,10 @@ final class GitHubIssues implements Source {
 		return '' === $repo ? '' : "https://github.com/{$repo}/{$path}";
 	}
 
+	public function row_url( array $config, string $id ): string {
+		return '';
+	}
+
 	public function stale_after(): int {
 		return 5 * MINUTE_IN_SECONDS;
 	}

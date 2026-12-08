@@ -103,6 +103,49 @@ final class SyncRunner {
 	}
 
 	/**
+	 * Writes rows a source sent on its own, outside a sync, like a post
+	 * that was just saved. A row in Trash comes back first, since the
+	 * source has it again. The rows count as seen by the collection's
+	 * current run, so a sync under way doesn't take them out.
+	 *
+	 * @param int                   $collection_id Collection document ID.
+	 * @param array[]               $rows          Rows from the source.
+	 * @param array<string,array[]> $options       Options they bring, by key.
+	 */
+	public function apply_rows( int $collection_id, array $rows, array $options = array() ): void {
+		$fields = self::source_fields( $collection_id );
+		$ids    = array_map( static fn( array $row ): string => (string) $row['id'], $rows );
+		foreach ( $this->ledger->rows_by_source_id( $collection_id, $ids ) as $row_id ) {
+			if ( 'trash' === get_post_status( $row_id ) ) {
+				wp_untrash_post( $row_id );
+			}
+		}
+		$this->add_options( $options, $fields );
+		$this->write_rows(
+			$collection_id,
+			$rows,
+			array(
+				'run_id' => (string) get_post_meta( $collection_id, RunLedger::META_CURRENT_RUN, true ),
+				'fields' => $fields,
+			)
+		);
+	}
+
+	/**
+	 * Takes out the row of something the source no longer has, outside a
+	 * sync, like a post that was deleted (see `RunLedger::retire_row`).
+	 *
+	 * @param int    $collection_id Collection document ID.
+	 * @param string $source_id     Its id in the source.
+	 */
+	public function retire_source_row( int $collection_id, string $source_id ): void {
+		$row_id = $this->ledger->rows_by_source_id( $collection_id, array( $source_id ) )[ $source_id ] ?? 0;
+		if ( $row_id > 0 && Documents::is_live_status( (string) get_post_status( $row_id ) ) ) {
+			$this->ledger->retire_row( $row_id, $collection_id );
+		}
+	}
+
+	/**
 	 * Runs one tick, with the collection's lock taken.
 	 *
 	 * @param int   $collection_id Collection document ID.

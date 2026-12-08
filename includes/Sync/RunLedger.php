@@ -261,30 +261,43 @@ final class RunLedger {
 			)
 		);
 
-		$documents = new Documents();
 		foreach ( $ids as $id ) {
-			$id = (int) $id;
-			if ( Documents::STATUS_ARCHIVED === get_post_status( $id ) || DocumentFreeze::is_frozen( $id ) ) {
-				continue;
-			}
-			if ( '' !== $this->made_up_prefix && str_starts_with( (string) get_post_meta( $id, $this->id_key, true ), $this->made_up_prefix ) ) {
-				continue;
-			}
-			$others = array_values( array_diff( $documents->membership_ids( $id ), array( $collection_id ) ) );
-			if ( self::lives_elsewhere( $others, $collection_id ) ) {
-				$after = $documents->change_memberships( $id, $others );
-				// A collection that's a kind of this one keeps it on the row.
-				if ( is_array( $after ) && ! in_array( $collection_id, $after, true ) ) {
-					update_post_meta( $id, self::META_OWNER, (string) $collection_id );
-					++$retired['left'];
-				}
-				continue;
-			}
-			if ( wp_trash_post( $id ) ) {
-				++$retired['trashed'];
+			$outcome = $this->retire_row( (int) $id, $collection_id );
+			if ( null !== $outcome ) {
+				++$retired[ $outcome ];
 			}
 		}
 		return $retired;
+	}
+
+	/**
+	 * Takes one row the source no longer has out of the collection: to
+	 * Trash, or out of only this collection when it lives in another one.
+	 * Archived and locked rows, and rows with a made-up id, stay.
+	 *
+	 * @param int $row_id        Row document ID.
+	 * @param int $collection_id Collection document ID.
+	 * @return string|null `trashed` or `left`, or null when the row stayed.
+	 */
+	public function retire_row( int $row_id, int $collection_id ): ?string {
+		if ( Documents::STATUS_ARCHIVED === get_post_status( $row_id ) || DocumentFreeze::is_frozen( $row_id ) ) {
+			return null;
+		}
+		if ( '' !== $this->made_up_prefix && str_starts_with( (string) get_post_meta( $row_id, $this->id_key, true ), $this->made_up_prefix ) ) {
+			return null;
+		}
+		$documents = new Documents();
+		$others    = array_values( array_diff( $documents->membership_ids( $row_id ), array( $collection_id ) ) );
+		if ( self::lives_elsewhere( $others, $collection_id ) ) {
+			$after = $documents->change_memberships( $row_id, $others );
+			// A collection that's a kind of this one keeps it on the row.
+			if ( is_array( $after ) && ! in_array( $collection_id, $after, true ) ) {
+				update_post_meta( $row_id, self::META_OWNER, (string) $collection_id );
+				return 'left';
+			}
+			return null;
+		}
+		return wp_trash_post( $row_id ) ? 'trashed' : null;
 	}
 
 	/**
