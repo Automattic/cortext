@@ -6,7 +6,7 @@
 import { __, _n, sprintf } from '@wordpress/i18n';
 
 import { quote, reasonLabel, rollupLabel } from './importReport';
-import { fetchRetrying } from './notionImport';
+import { fetchRetrying } from '../utils/tickLoop';
 
 /**
  * POST /cortext/v1/notion/import/preview. It writes nothing, so a rate
