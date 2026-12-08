@@ -43,7 +43,8 @@ const {
 // Cmd/Ctrl+\ to toggle the sidebar. Cmd+B would clash with rich-text bold
 // inside the editor iframe.
 function RootLayout() {
-	const { collapsed, width, toggleCollapsed, setWidth } = useSidebarLayout();
+	const { collapsed, width, setCollapsed, toggleCollapsed, setWidth } =
+		useSidebarLayout();
 	const canvasRef = useRef( null );
 
 	useEffect( () => {
@@ -99,6 +100,10 @@ function RootLayout() {
 										<TourProvider>
 											<CommandPalette
 												canvasRef={ canvasRef }
+												isSidebarCollapsed={ collapsed }
+												setSidebarCollapsed={
+													setCollapsed
+												}
 											/>
 											<Tour />
 										</TourProvider>
