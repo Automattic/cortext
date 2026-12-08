@@ -1,7 +1,7 @@
 import { __, _n, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import { useCallback } from '@wordpress/element';
-import { useDispatch } from '@wordpress/data';
+import { dispatch, select, useDispatch } from '@wordpress/data';
 
 import { runAbility } from '../abilities/runAbility';
 import { DOCUMENT_POST_TYPE } from '../collections';
@@ -815,4 +815,93 @@ export function publishDocument( record, ctx ) {
 
 export function unpublishDocument( record, ctx ) {
 	return setDocumentPublished( record, ctx, false );
+}
+
+const ICON_NOTICE_ID = 'cortext-document-icon-notice';
+const COVER_NOTICE_ID = 'cortext-document-cover-notice';
+
+// The editor open on the document keeps its own copy of the blocks, so a
+// removed icon or cover takes its block out there too, the way the editor's
+// own Remove buttons do. An added one gets its block from the editor itself.
+function removeOpenEditorBlock( postId, blockName ) {
+	if ( select( 'core/editor' ).getCurrentPostId() !== postId ) {
+		return;
+	}
+	const block = select( 'core/block-editor' )
+		.getBlocks()
+		.find( ( candidate ) => candidate.name === blockName );
+	if ( ! block ) {
+		return;
+	}
+	const { removeBlock, updateBlockAttributes } =
+		dispatch( 'core/block-editor' );
+	updateBlockAttributes( block.clientId, { lock: {} } );
+	removeBlock( block.clientId, false );
+}
+
+function parseStoredIcon( value ) {
+	try {
+		return value ? JSON.parse( value ) : null;
+	} catch {
+		return null;
+	}
+}
+
+// Changes the icon, given in the shape the document stores it, or removes it
+// with `null`.
+export async function setDocumentIcon( record, icon, ctx ) {
+	const previous = record.meta?.cortext_document_icon ?? '';
+	await runAbility( 'cortext/set-document-icon', { id: record.id, icon } );
+	const updated = await receiveChangedDocument( record.id, ctx );
+	if ( ! icon ) {
+		removeOpenEditorBlock( record.id, 'cortext/document-icon' );
+	}
+	notifySidebarTreeChanged( { parentId: Number( record.parent ?? 0 ) } );
+	notifyCollectionRowsChanged();
+	ctx.createSuccessNotice?.(
+		icon
+			? __( 'Icon changed.', 'cortext' )
+			: __( 'Icon removed.', 'cortext' ),
+		{
+			id: ICON_NOTICE_ID,
+			type: 'snackbar',
+			actions: undoAction(
+				ctx,
+				() =>
+					setDocumentIcon(
+						updated,
+						parseStoredIcon( previous ),
+						ctx
+					),
+				ICON_NOTICE_ID
+			),
+		}
+	);
+	return updated;
+}
+
+// Changes the cover to an image from the media library, or removes it with 0.
+export async function setDocumentCover( record, cover, ctx ) {
+	const previous = record.featured_media ?? 0;
+	await runAbility( 'cortext/set-document-cover', { id: record.id, cover } );
+	const updated = await receiveChangedDocument( record.id, ctx );
+	if ( ! cover ) {
+		removeOpenEditorBlock( record.id, 'cortext/document-cover' );
+	}
+	notifyCollectionRowsChanged();
+	ctx.createSuccessNotice?.(
+		cover
+			? __( 'Cover changed.', 'cortext' )
+			: __( 'Cover removed.', 'cortext' ),
+		{
+			id: COVER_NOTICE_ID,
+			type: 'snackbar',
+			actions: undoAction(
+				ctx,
+				() => setDocumentCover( updated, previous, ctx ),
+				COVER_NOTICE_ID
+			),
+		}
+	);
+	return updated;
 }

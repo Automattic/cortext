@@ -14,12 +14,14 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 	default: jest.fn(),
 } ) );
 
-jest.mock( '@wordpress/data', () => {
-	const useDispatch = jest.fn();
-	return { __esModule: true, useDispatch };
-} );
+jest.mock( '@wordpress/data', () => ( {
+	__esModule: true,
+	dispatch: jest.fn(),
+	select: jest.fn(),
+	useDispatch: jest.fn(),
+} ) );
 
-import { useDispatch } from '@wordpress/data';
+import { dispatch, select, useDispatch } from '@wordpress/data';
 import apiFetch from '@wordpress/api-fetch';
 import { runAbility } from '../../../src/abilities/runAbility';
 import {
@@ -33,6 +35,8 @@ import {
 	renameDocument,
 	restoreDocument,
 	restoreDocuments,
+	setDocumentCover,
+	setDocumentIcon,
 	trashDocument,
 	unarchiveDocument,
 	unarchiveDocuments,
@@ -1329,5 +1333,153 @@ describe( 'publishDocument and unpublishDocument', () => {
 		);
 		expect( apiFetch ).not.toHaveBeenCalled();
 		expect( ctx.createSuccessNotice ).not.toHaveBeenCalled();
+	} );
+} );
+
+describe( 'setDocumentIcon and setDocumentCover', () => {
+	const blockEditor = {
+		removeBlock: jest.fn(),
+		updateBlockAttributes: jest.fn(),
+	};
+
+	// The editor shows document `openId` with these top-level blocks.
+	function openInEditor( openId, blocks ) {
+		select.mockImplementation( ( store ) =>
+			store === 'core/editor'
+				? { getCurrentPostId: () => openId }
+				: { getBlocks: () => blocks }
+		);
+		dispatch.mockReturnValue( blockEditor );
+	}
+
+	beforeEach( () => {
+		select.mockReset();
+		dispatch.mockReset();
+		blockEditor.removeBlock.mockReset();
+		blockEditor.updateBlockAttributes.mockReset();
+	} );
+
+	it( 'changes the icon through the ability and offers to undo it', async () => {
+		const ctx = makeCtx();
+		const before = {
+			id: 9,
+			parent: 2,
+			meta: { cortext_document_icon: '{"type":"emoji","value":"📘"}' },
+		};
+		const after = {
+			id: 9,
+			parent: 2,
+			meta: { cortext_document_icon: '{"type":"emoji","value":"🚀"}' },
+		};
+		openInEditor( 9, [] );
+		mockAbility( { id: 9 }, after );
+
+		const updated = await setDocumentIcon(
+			before,
+			{ type: 'emoji', value: '🚀' },
+			ctx
+		);
+
+		expect( runAbility ).toHaveBeenCalledWith(
+			'cortext/set-document-icon',
+			{
+				id: 9,
+				icon: { type: 'emoji', value: '🚀' },
+			}
+		);
+		expectRecordFetched( 9 );
+		expect( updated ).toEqual( after );
+		expect( blockEditor.removeBlock ).not.toHaveBeenCalled();
+		const [ message, options ] = ctx.createSuccessNotice.mock.calls[ 0 ];
+		expect( message ).toBe( 'Icon changed.' );
+		expect( options ).toMatchObject( {
+			id: 'cortext-document-icon-notice',
+			type: 'snackbar',
+		} );
+
+		mockAbility( { id: 9 }, before );
+		await options.actions[ 0 ].onClick();
+
+		expect( runAbility ).toHaveBeenLastCalledWith(
+			'cortext/set-document-icon',
+			{ id: 9, icon: { type: 'emoji', value: '📘' } }
+		);
+	} );
+
+	it( 'removes the icon and its block from the editor open on the document', async () => {
+		const ctx = makeCtx();
+		openInEditor( 9, [
+			{ name: 'cortext/document-cover', clientId: 'cover' },
+			{ name: 'cortext/document-icon', clientId: 'icon' },
+		] );
+		mockAbility(
+			{ id: 9 },
+			{ id: 9, meta: { cortext_document_icon: '' } }
+		);
+
+		await setDocumentIcon(
+			{
+				id: 9,
+				meta: {
+					cortext_document_icon: '{"type":"emoji","value":"📘"}',
+				},
+			},
+			null,
+			ctx
+		);
+
+		expect( runAbility ).toHaveBeenCalledWith(
+			'cortext/set-document-icon',
+			{
+				id: 9,
+				icon: null,
+			}
+		);
+		expect( blockEditor.updateBlockAttributes ).toHaveBeenCalledWith(
+			'icon',
+			{ lock: {} }
+		);
+		expect( blockEditor.removeBlock ).toHaveBeenCalledWith( 'icon', false );
+		expect( ctx.createSuccessNotice.mock.calls[ 0 ][ 0 ] ).toBe(
+			'Icon removed.'
+		);
+	} );
+
+	it( 'leaves the editor alone when it shows another document', async () => {
+		openInEditor( 4, [
+			{ name: 'cortext/document-cover', clientId: 'c' },
+		] );
+		mockAbility( { id: 9 }, { id: 9, featured_media: 0 } );
+
+		await setDocumentCover( { id: 9, featured_media: 12 }, 0, makeCtx() );
+
+		expect( blockEditor.removeBlock ).not.toHaveBeenCalled();
+	} );
+
+	it( 'changes the cover and undoes back to the previous one', async () => {
+		const ctx = makeCtx();
+		openInEditor( 9, [
+			{ name: 'cortext/document-cover', clientId: 'c' },
+		] );
+		mockAbility( { id: 9 }, { id: 9, featured_media: 30 } );
+
+		await setDocumentCover( { id: 9, featured_media: 12 }, 30, ctx );
+
+		expect( runAbility ).toHaveBeenCalledWith(
+			'cortext/set-document-cover',
+			{ id: 9, cover: 30 }
+		);
+		expect( blockEditor.removeBlock ).not.toHaveBeenCalled();
+		const [ message, options ] = ctx.createSuccessNotice.mock.calls[ 0 ];
+		expect( message ).toBe( 'Cover changed.' );
+		expect( options.id ).toBe( 'cortext-document-cover-notice' );
+
+		mockAbility( { id: 9 }, { id: 9, featured_media: 12 } );
+		await options.actions[ 0 ].onClick();
+
+		expect( runAbility ).toHaveBeenLastCalledWith(
+			'cortext/set-document-cover',
+			{ id: 9, cover: 12 }
+		);
 	} );
 } );

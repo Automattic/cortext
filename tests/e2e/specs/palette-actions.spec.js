@@ -6,6 +6,11 @@ const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
 const SEARCH_PLACEHOLDER = 'Search or run a command';
 
+const COVER_PNG = Buffer.from(
+	'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAGklEQVR42mP8z8BQz0AEYBxVSFUBAAAcZgP9vyv3NwAAAABJRU5ErkJggg==',
+	'base64'
+);
+
 async function createPage( requestUtils, data ) {
 	return requestUtils.rest( {
 		method: 'POST',
@@ -36,6 +41,17 @@ async function deletePage( requestUtils, page ) {
 	} catch {
 		// Cleanup is best effort.
 	}
+}
+
+async function uploadImage( requestUtils, document, name ) {
+	return requestUtils.rest( {
+		method: 'POST',
+		path: '/wp/v2/media',
+		multipart: {
+			file: { name, mimeType: 'image/png', buffer: COVER_PNG },
+			post: String( document.id ),
+		},
+	} );
 }
 
 async function getPage( requestUtils, id ) {
@@ -675,6 +691,161 @@ test.describe( 'Command palette actions', () => {
 		} finally {
 			await deletePage( requestUtils, document );
 			await deletePage( requestUtils, collection );
+		}
+	} );
+	test( 'adds and removes an icon and a cover', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		const canvas = page.frameLocator( '[name="editor-canvas"]' );
+		let document;
+		let image;
+
+		try {
+			document = await createPage( requestUtils, {
+				title: `Palette identity ${ suffix }`,
+			} );
+			image = await uploadImage(
+				requestUtils,
+				document,
+				`palette-cover-${ suffix }.png`
+			);
+			await openDocument( admin, page, document );
+
+			await openPalette( page );
+			await page
+				.getByPlaceholder( SEARCH_PLACEHOLDER )
+				.fill( 'Add icon' );
+			await page.getByRole( 'option', { name: /^Add icon…/ } ).click();
+			const emojiSearch = page.getByPlaceholder( 'Search emoji' );
+			await expect( emojiSearch ).toBeFocused();
+			await emojiSearch.fill( 'rocket' );
+			await expect(
+				page.getByRole( 'option', { name: 'Rocket' } )
+			).toHaveAttribute( 'aria-selected', 'true' );
+			await page.keyboard.press( 'Enter' );
+
+			await expect(
+				page.locator( '.components-snackbar', {
+					hasText: 'Icon changed.',
+				} )
+			).toBeVisible();
+			await expect
+				.poll(
+					async () =>
+						( await getPage( requestUtils, document.id ) ).meta
+							.cortext_document_icon
+				)
+				.toBe( '{"type":"emoji","value":"🚀"}' );
+			await expect(
+				canvas.locator( '.cortext-document-icon-block' )
+			).toContainText( '🚀' );
+
+			await openPalette( page );
+			await page
+				.getByPlaceholder( SEARCH_PLACEHOLDER )
+				.fill( 'Add cover' );
+			await page.getByRole( 'option', { name: /^Add cover…/ } ).click();
+			const imageSearch = page.getByPlaceholder( 'Search images' );
+			await expect( imageSearch ).toBeFocused();
+			await imageSearch.fill( `palette-cover-${ suffix }` );
+			await expect(
+				page.getByRole( 'option', {
+					name: `palette-cover-${ suffix }`,
+				} )
+			).toHaveAttribute( 'aria-selected', 'true' );
+			await page.keyboard.press( 'Enter' );
+
+			await expect(
+				page.locator( '.components-snackbar', {
+					hasText: 'Cover changed.',
+				} )
+			).toBeVisible();
+			await expect
+				.poll(
+					async () =>
+						( await getPage( requestUtils, document.id ) )
+							.featured_media
+				)
+				.toBe( image.id );
+			await expect(
+				canvas.locator( '.cortext-document-cover-block__image' )
+			).toBeVisible();
+
+			await runFromPalette( page, 'Remove icon', /^Remove icon/ );
+			await expect
+				.poll(
+					async () =>
+						( await getPage( requestUtils, document.id ) ).meta
+							.cortext_document_icon
+				)
+				.toBe( '' );
+			await expect(
+				canvas.locator( '.cortext-document-icon-block' )
+			).toHaveCount( 0 );
+
+			await runFromPalette( page, 'Remove cover', /^Remove cover/ );
+			await expect
+				.poll(
+					async () =>
+						( await getPage( requestUtils, document.id ) )
+							.featured_media
+				)
+				.toBe( 0 );
+			await expect(
+				canvas.locator( '.cortext-document-cover-block' )
+			).toHaveCount( 0 );
+		} finally {
+			await deletePage( requestUtils, document );
+			if ( image?.id ) {
+				await requestUtils.deleteMedia( image.id );
+			}
+		}
+	} );
+
+	test( 'offers no icon or cover changes on a locked page', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		let document;
+
+		try {
+			document = await createPage( requestUtils, {
+				title: `Palette locked identity ${ suffix }`,
+			} );
+			await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/documents/${ document.id }/freeze`,
+			} );
+			await openDocument( admin, page, document );
+
+			// Unlock shows up once the document's actions are registered.
+			await openPalette( page );
+			const input = page.getByPlaceholder( SEARCH_PLACEHOLDER );
+			await input.fill( 'Unlock' );
+			await expect(
+				page.getByRole( 'option', { name: /^Unlock/ } )
+			).toBeVisible();
+			await input.fill( 'Add icon' );
+			await expect(
+				page.getByRole( 'option', { name: /^Add icon…/ } )
+			).toHaveCount( 0 );
+			await input.fill( 'Add cover' );
+			await expect(
+				page.getByRole( 'option', { name: /^Add cover…/ } )
+			).toHaveCount( 0 );
+		} finally {
+			await requestUtils
+				.rest( {
+					method: 'POST',
+					path: `/cortext/v1/documents/${ document?.id }/unfreeze`,
+				} )
+				.catch( () => {} );
+			await deletePage( requestUtils, document );
 		}
 	} );
 } );

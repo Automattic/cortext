@@ -35,6 +35,8 @@ import {
 	unfreezeDocument,
 	publishDocument,
 	unpublishDocument,
+	setDocumentIcon,
+	setDocumentCover,
 	permanentlyDeleteDocument,
 	emptyTrash,
 } from './actions';
@@ -209,6 +211,16 @@ export function useDocumentActions() {
 		[ ctx ]
 	);
 
+	const setIcon = useCallback(
+		async ( record, icon ) => setDocumentIcon( record, icon, ctx ),
+		[ ctx ]
+	);
+
+	const setCover = useCallback(
+		async ( record, cover ) => setDocumentCover( record, cover, ctx ),
+		[ ctx ]
+	);
+
 	const permanentDelete = useCallback(
 		async ( record ) => permanentlyDeleteDocument( record, ctx ),
 		[ ctx ]
@@ -232,6 +244,8 @@ export function useDocumentActions() {
 			unfreeze,
 			publish,
 			unpublish,
+			setIcon,
+			setCover,
 			permanentDelete,
 			emptyTrash: emptyTrashAction,
 		} ),
@@ -247,6 +261,8 @@ export function useDocumentActions() {
 			unfreeze,
 			publish,
 			unpublish,
+			setIcon,
+			setCover,
 			permanentDelete,
 			emptyTrashAction,
 		]
