@@ -1,5 +1,10 @@
 import apiFetch from '@wordpress/api-fetch';
-import { Notice } from '@wordpress/components';
+import {
+	Button,
+	Notice,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalVStack as VStack,
+} from '@wordpress/components';
 import { DataViews } from '@wordpress/dataviews/wp';
 import { useDispatch } from '@wordpress/data';
 import {
@@ -316,8 +321,9 @@ export default function CollectionDataViews( {
 		data,
 		calculations: serverCalculations,
 		paginationInfo: serverPaginationInfo,
+		lastValidPage,
 		isLoading,
-		hasResolved: rowsResolved,
+		hasResolved: rowsReadResolved,
 		error: rowError,
 		refresh,
 		mutateRows,
@@ -344,6 +350,18 @@ export default function CollectionDataViews( {
 	}
 	const supportsRowSelection = isTableLayout || isGridLayout;
 	const isServerPaginated = queryMode === 'server';
+
+	// A page past the end is still loading: the view is about to step back,
+	// so it shows the skeleton rather than an empty collection.
+	const rowsResolved = rowsReadResolved && ! lastValidPage;
+	useEffect( () => {
+		if ( lastValidPage ) {
+			onChangeViewRef.current( {
+				...viewRef.current,
+				page: lastValidPage,
+			} );
+		}
+	}, [ lastValidPage ] );
 	const dataViewFields = availableFields;
 	const isRowsLoadingShell = ! rowsResolved && data.length === 0;
 	// Treat field loading and first-page row loading as one shell state. While
@@ -2242,12 +2260,17 @@ export default function CollectionDataViews( {
 		);
 	}
 
-	if ( ! isResolving && rowError ) {
+	if ( ! isResolving && rowError && data.length === 0 ) {
 		return (
 			<DataViewStateShell status="error">
-				{ error ?? (
-					<p>{ __( "Couldn't load documents.", 'cortext' ) }</p>
-				) }
+				<VStack spacing={ 3 } alignment="center">
+					{ error ?? (
+						<p>{ __( "Couldn't load documents.", 'cortext' ) }</p>
+					) }
+					<Button variant="secondary" onClick={ refresh }>
+						{ __( 'Retry', 'cortext' ) }
+					</Button>
+				</VStack>
 			</DataViewStateShell>
 		);
 	}
@@ -2334,6 +2357,23 @@ export default function CollectionDataViews( {
 									: undefined
 							}
 						>
+							{ rowError && (
+								<Notice
+									status="error"
+									isDismissible={ false }
+									actions={ [
+										{
+											label: __( 'Retry', 'cortext' ),
+											onClick: refresh,
+										},
+									] }
+								>
+									{ __(
+										"Couldn't refresh documents.",
+										'cortext'
+									) }
+								</Notice>
+							) }
 							{ rowActionError && (
 								<Notice
 									status="error"

@@ -68,6 +68,10 @@ function fieldCalculationType( field ) {
 	if ( field?.cortextType === 'person' && field?.recordId ) {
 		return 'array';
 	}
+	// A formula calculates like its result, as the server does.
+	if ( field?.cortextType === 'formula' ) {
+		return field.cortextQueryType ?? 'text';
+	}
 	return field?.cortextType ?? field?.type ?? 'text';
 }
 
