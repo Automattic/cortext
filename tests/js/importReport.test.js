@@ -296,6 +296,20 @@ describe( 'causeLines', () => {
 		).toBe( 'Couldn’t copy it: Not Found' );
 	} );
 
+	it( 'says when Notion lost a file, and how to put it back', () => {
+		expect(
+			causeLines( 'file_not_copied', {
+				kinds: { cover: 1 },
+				causes: [ { cause: 'file_damaged' } ],
+			} )
+		).toEqual( [
+			{
+				text: 'Notion no longer has the file, or it’s damaged there.',
+				action: 'Upload it again in Notion, then import again.',
+			},
+		] );
+	} );
+
 	it( 'names the documents that couldn’t be saved with the error', () => {
 		expect(
 			causeLines( 'save_failed', {
