@@ -304,9 +304,8 @@ function LifecycleSidebarList( { state, documentsState, selectedId } ) {
 			</div>
 		);
 	} else if ( roots.length === 0 ) {
-		listContent = (
-			<p className="cortext-lifecycle__message">{ copy.emptyTitle }</p>
-		);
+		// The canvas says the view is empty, so the list stays quiet.
+		listContent = null;
 	} else if ( items.length === 0 ) {
 		listContent = (
 			<p className="cortext-lifecycle__message">

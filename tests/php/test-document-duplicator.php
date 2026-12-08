@@ -111,7 +111,7 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$this->assertSame( 'Copy of Welcome', $result['document']->post_title );
 	}
 
-	public function test_duplicate_page_uses_copy_of_untitled_when_title_blank(): void {
+	public function test_duplicate_page_leaves_an_untitled_copy_untitled(): void {
 		$source_id = (int) wp_insert_post(
 			array(
 				'post_type'   => Document::POST_TYPE,
@@ -124,7 +124,7 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$result = $this->duplicator->duplicate( $source );
 
 		$this->assertIsArray( $result );
-		$this->assertSame( 'Copy of (untitled)', $result['document']->post_title );
+		$this->assertSame( '', $result['document']->post_title );
 	}
 
 	public function test_duplicate_page_copies_content_excerpt_status_and_parent(): void {

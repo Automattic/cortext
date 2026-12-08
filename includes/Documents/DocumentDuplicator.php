@@ -174,14 +174,16 @@ final class DocumentDuplicator {
 		);
 	}
 
+	/**
+	 * The copy of an untitled document stays untitled, so the interface shows
+	 * it as `(untitled)` like any other.
+	 *
+	 * @param WP_Post $source Document being copied.
+	 */
 	private function copy_title( WP_Post $source ): string {
 		$source_title = trim( (string) $source->post_title );
 		if ( '' === $source_title ) {
-			return sprintf(
-				/* translators: %s: source document title */
-				__( 'Copy of %s', 'cortext' ),
-				__( '(untitled)', 'cortext' )
-			);
+			return '';
 		}
 		return sprintf(
 			/* translators: %s: source document title */

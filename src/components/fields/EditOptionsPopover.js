@@ -209,7 +209,7 @@ function GroupHeading( { group } ) {
 	);
 }
 
-// Unified options popover used by both the column-header "Manage choices"
+// Unified options popover used by both the column-header "Edit options…"
 // surface and the cell editor. When `onPick` is provided, the chip area
 // of each row becomes a click target that commits the option as the
 // cell's value; without `onPick` it is just a label and rows are pure

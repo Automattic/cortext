@@ -196,7 +196,9 @@ test.describe( 'Archived view', () => {
 				.getByRole( 'button', { name: 'Move to Trash' } )
 				.click();
 			await expect( collectionItem ).toHaveCount( 0 );
-			await expect( page.getByText( 'Nothing archived' ) ).toBeVisible();
+			await expect(
+				page.getByRole( 'heading', { name: 'Nothing archived' } )
+			).toBeVisible();
 
 			// Back hands the sidebar back to the tree, where the restored
 			// page is again.
