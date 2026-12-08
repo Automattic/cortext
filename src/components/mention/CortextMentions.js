@@ -1,7 +1,7 @@
 import { store as blockEditorStore } from '@wordpress/block-editor';
 import { store as coreStore } from '@wordpress/core-data';
 import { useDispatch, useRegistry, useSelect } from '@wordpress/data';
-import { useEffect } from '@wordpress/element';
+import { useEffect, useReducer } from '@wordpress/element';
 import { create, toHTMLString } from '@wordpress/rich-text';
 import { useNavigate } from '@tanstack/react-router';
 
@@ -10,6 +10,14 @@ import { documentTitle } from '../../documents/title';
 import { MENTION_ATTRIBUTE } from './constants';
 import { retainMentionIconHydrator } from './icon';
 import { handleMentionNavigationEvent } from './navigation';
+import {
+	collectPersonIdsFromHTML,
+	getPerson,
+	loadPeople,
+	retainPersonAvatarStyles,
+	rewritePersonSnapshots,
+	subscribeToPeople,
+} from './people';
 
 const MENTION_PATTERN = /data-crtxt-mention=(["'])(\d+)\1/g;
 const TARGET_QUERY = {
@@ -46,6 +54,139 @@ export function collectMentionIdsFromHTML( html ) {
 		ids.add( Number.parseInt( match[ 2 ], 10 ) );
 	}
 	return [ ...ids ].filter( ( id ) => id > 0 );
+}
+
+// Rich text attributes are `RichTextData` objects once the block is parsed,
+// not strings. Read them as HTML so mentions in paragraphs are found.
+function attributeHTML( value ) {
+	return typeof value?.toHTMLString === 'function'
+		? value.toHTMLString()
+		: value;
+}
+
+const NO_MENTIONS = { documents: [], people: [] };
+const mentionIdsByValue = new WeakMap();
+
+function mentionIdsInHTML( html ) {
+	const documents = collectMentionIdsFromHTML( html );
+	const people = collectPersonIdsFromHTML( html );
+	return documents.length || people.length
+		? { documents, people }
+		: NO_MENTIONS;
+}
+
+function isPlainObject( value ) {
+	return Object.getPrototypeOf( value ) === Object.prototype;
+}
+
+function mergeMentionIds( list ) {
+	const documents = new Set();
+	const people = new Set();
+	list.forEach( ( ids ) => {
+		ids.documents.forEach( ( id ) => documents.add( id ) );
+		ids.people.forEach( ( id ) => people.add( id ) );
+	} );
+	return documents.size || people.size
+		? { documents: [ ...documents ], people: [ ...people ] }
+		: NO_MENTIONS;
+}
+
+// Rich text can also sit deeper in an attribute, like table cells
+// (`body[].cells[].content`), so arrays and plain objects are walked too.
+//
+// The selectors below run on every editor change. An edited `RichTextData`
+// serializes again on each `toHTMLString()`, so remember the ids per value:
+// attribute values are never changed in place, and blocks nobody touched keep
+// theirs.
+function mentionIdsInValue( value ) {
+	if ( typeof value === 'string' ) {
+		return mentionIdsInHTML( value );
+	}
+	if ( ! value || typeof value !== 'object' ) {
+		return NO_MENTIONS;
+	}
+	let ids = mentionIdsByValue.get( value );
+	if ( ids ) {
+		return ids;
+	}
+	if ( typeof value.toHTMLString === 'function' ) {
+		ids = mentionIdsInHTML( value.toHTMLString() );
+	} else if ( Array.isArray( value ) ) {
+		ids = mergeMentionIds( value.map( mentionIdsInValue ) );
+	} else if ( isPlainObject( value ) ) {
+		ids = mergeMentionIds(
+			Object.values( value ).map( mentionIdsInValue )
+		);
+	} else {
+		ids = NO_MENTIONS;
+	}
+	mentionIdsByValue.set( value, ids );
+	return ids;
+}
+
+// Rewrites the rich text inside `value` that holds a mention of `kind`, and
+// returns the value untouched when nothing changed.
+function rewriteMentionValue( value, kind, rewriteHTML ) {
+	if ( ! mentionIdsInValue( value )[ kind ].length ) {
+		return { value, changed: false };
+	}
+	if (
+		typeof value === 'string' ||
+		typeof value.toHTMLString === 'function'
+	) {
+		const result = rewriteHTML( attributeHTML( value ) );
+		return result.changed
+			? { value: result.html, changed: true }
+			: { value, changed: false };
+	}
+	const entries = Object.entries( value ).map( ( [ key, child ] ) => [
+		key,
+		rewriteMentionValue( child, kind, rewriteHTML ),
+	] );
+	if ( ! entries.some( ( [ , result ] ) => result.changed ) ) {
+		return { value, changed: false };
+	}
+	if ( Array.isArray( value ) ) {
+		return {
+			value: entries.map( ( [ , result ] ) => result.value ),
+			changed: true,
+		};
+	}
+	return {
+		value: Object.fromEntries(
+			entries.map( ( [ key, result ] ) => [ key, result.value ] )
+		),
+		changed: true,
+	};
+}
+
+export function rewriteBlockMentions( blocks, kind, rewriteHTML ) {
+	return blocks
+		.map( ( block ) => {
+			const attributes = {};
+			Object.entries( block.attributes ?? {} ).forEach(
+				( [ key, value ] ) => {
+					const result = rewriteMentionValue(
+						value,
+						kind,
+						rewriteHTML
+					);
+					if ( result.changed ) {
+						attributes[ key ] = result.value;
+					}
+				}
+			);
+			return { clientId: block.clientId, attributes };
+		} )
+		.filter( ( { attributes } ) => Object.keys( attributes ).length > 0 );
+}
+
+export function collectEditorMentionIds( blocks ) {
+	const ids = mergeMentionIds(
+		blocks.map( ( block ) => mentionIdsInValue( block.attributes ?? {} ) )
+	);
+	const sorted = ( list ) => [ ...list ].sort( ( a, b ) => a - b );
+	return { documents: sorted( ids.documents ), people: sorted( ids.people ) };
 }
 
 function collectBlocks( blocks, out = [] ) {
@@ -110,11 +251,13 @@ function setUpEditorDocumentBindings( rootDocument, navigate ) {
 			return;
 		}
 		const releaseIconHydrator = retainMentionIconHydrator( ownerDocument );
+		const releaseAvatarStyles = retainPersonAvatarStyles( ownerDocument );
 		const releaseNavigation = navigate
 			? retainMentionNavigationHandler( ownerDocument, navigate )
 			: () => {};
 		releases.set( ownerDocument, () => {
 			releaseIconHydrator();
+			releaseAvatarStyles();
 			releaseNavigation();
 		} );
 	}
@@ -271,6 +414,47 @@ export function rewriteMentionSnapshots( html, targets ) {
 	};
 }
 
+// Keeps person mentions showing each person's current name.
+function usePersonMentionRefresh( {
+	personIds,
+	registry,
+	updateBlockAttributes,
+	__unstableMarkNextChangeAsNotPersistent,
+} ) {
+	const [ peopleVersion, bumpPeopleVersion ] = useReducer(
+		( version ) => version + 1,
+		0
+	);
+	useEffect( () => subscribeToPeople( bumpPeopleVersion ), [] );
+
+	useEffect( () => {
+		if ( ! personIds ) {
+			return;
+		}
+		void loadPeople( personIds.split( ',' ).map( Number ) );
+	}, [ personIds ] );
+
+	useEffect( () => {
+		if ( ! personIds ) {
+			return;
+		}
+		rewriteBlockMentions(
+			collectBlocks( registry.select( blockEditorStore ).getBlocks() ),
+			'people',
+			( html ) => rewritePersonSnapshots( html, getPerson )
+		).forEach( ( { clientId, attributes } ) => {
+			__unstableMarkNextChangeAsNotPersistent();
+			updateBlockAttributes( clientId, attributes );
+		} );
+	}, [
+		personIds,
+		peopleVersion,
+		registry,
+		updateBlockAttributes,
+		__unstableMarkNextChangeAsNotPersistent,
+	] );
+}
+
 export default function CortextMentions() {
 	const navigate = useNavigate();
 	const registry = useRegistry();
@@ -285,41 +469,43 @@ export default function CortextMentions() {
 		);
 	}, [ navigate ] );
 
-	// Track the mention ids plus each target's title/link. The selector still
-	// runs on store changes, but this string only changes when the mention set
-	// changes or a target is renamed.
-	const signature = useSelect( ( select ) => {
-		const mentionedIds = new Set();
-		collectBlocks( select( blockEditorStore ).getBlocks() ).forEach(
-			( block ) => {
-				Object.values( block.attributes ?? {} ).forEach( ( value ) => {
-					collectMentionIdsFromHTML( value ).forEach( ( id ) =>
-						mentionedIds.add( id )
-					);
-				} );
-			}
+	// Track the mention ids plus each document's title/link. The selector
+	// still runs on store changes, but these strings only change when the
+	// mentions change or a document is renamed.
+	const { signature, personIds } = useSelect( ( select ) => {
+		const ids = collectEditorMentionIds(
+			collectBlocks( select( blockEditorStore ).getBlocks() )
 		);
 		const core = select( coreStore );
-		return [ ...mentionedIds ]
-			.sort( ( a, b ) => a - b )
-			.map( ( id ) => {
-				const record = core.getEntityRecord(
-					'postType',
-					DOCUMENT_POST_TYPE,
-					id,
-					TARGET_QUERY
-				);
-				if ( ! record ) {
-					return `${ id }:`;
-				}
-				const link = record.link ?? '';
-				return `${ id }:${ documentTitle( record ) }:${ link }`;
-			} )
-			.join( '|' );
+		return {
+			signature: ids.documents
+				.map( ( id ) => {
+					const record = core.getEntityRecord(
+						'postType',
+						DOCUMENT_POST_TYPE,
+						id,
+						TARGET_QUERY
+					);
+					if ( ! record ) {
+						return `${ id }:`;
+					}
+					const link = record.link ?? '';
+					return `${ id }:${ documentTitle( record ) }:${ link }`;
+				} )
+				.join( '|' ),
+			personIds: ids.people.join( ',' ),
+		};
 	}, [] );
 
 	const { updateBlockAttributes, __unstableMarkNextChangeAsNotPersistent } =
 		useDispatch( blockEditorStore );
+
+	usePersonMentionRefresh( {
+		personIds,
+		registry,
+		updateBlockAttributes,
+		__unstableMarkNextChangeAsNotPersistent,
+	} );
 
 	useEffect( () => {
 		if ( ! signature ) {
@@ -331,47 +517,30 @@ export default function CortextMentions() {
 			registry.select( blockEditorStore ).getBlocks()
 		);
 		const targets = new Map();
-		blocks.forEach( ( block ) => {
-			Object.values( block.attributes ?? {} ).forEach( ( value ) => {
-				collectMentionIdsFromHTML( value ).forEach( ( id ) => {
-					if ( targets.has( id ) ) {
-						return;
-					}
-					const record = core.getEntityRecord(
-						'postType',
-						DOCUMENT_POST_TYPE,
-						id,
-						TARGET_QUERY
-					);
-					if ( record ) {
-						targets.set( id, {
-							title: documentTitle( record ),
-							href: record.link,
-						} );
-					}
+		collectEditorMentionIds( blocks ).documents.forEach( ( id ) => {
+			const record = core.getEntityRecord(
+				'postType',
+				DOCUMENT_POST_TYPE,
+				id,
+				TARGET_QUERY
+			);
+			if ( record ) {
+				targets.set( id, {
+					title: documentTitle( record ),
+					href: record.link,
 				} );
-			} );
+			}
 		} );
 
 		if ( targets.size === 0 ) {
 			return;
 		}
 
-		blocks.forEach( ( block ) => {
-			const nextAttributes = {};
-			Object.entries( block.attributes ?? {} ).forEach(
-				( [ key, value ] ) => {
-					const result = rewriteMentionSnapshots( value, targets );
-					if ( result.changed ) {
-						nextAttributes[ key ] = result.html;
-					}
-				}
-			);
-
-			if ( Object.keys( nextAttributes ).length > 0 ) {
-				__unstableMarkNextChangeAsNotPersistent();
-				updateBlockAttributes( block.clientId, nextAttributes );
-			}
+		rewriteBlockMentions( blocks, 'documents', ( html ) =>
+			rewriteMentionSnapshots( html, targets )
+		).forEach( ( { clientId, attributes } ) => {
+			__unstableMarkNextChangeAsNotPersistent();
+			updateBlockAttributes( clientId, attributes );
 		} );
 	}, [
 		signature,
