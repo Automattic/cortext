@@ -513,6 +513,30 @@ final class Test_Rest_Restore_Revision_Controller extends BaseTestCase {
 		$this->assertSame( 2, $response->get_data()['metaRestored']['fields'] );
 	}
 
+	public function test_restore_keeps_the_row_id_a_revision_predates(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$collection_id = $this->create_collection();
+		$name_id       = $this->create_field( 'Name' );
+		add_post_meta( $collection_id, 'cortext_fields', (string) $name_id );
+		$row_id = $this->create_row( $collection_id );
+		update_post_meta( $row_id, Relations::meta_key( $name_id ), 'Current' );
+
+		$revision_id = $this->create_revision( $row_id );
+		$this->add_revision_meta( $revision_id, Relations::meta_key( $name_id ), 'Old' );
+
+		// The ID property arrives after the revision was taken.
+		$id_field_id = $this->create_field( 'ID', 'unique_id' );
+		add_post_meta( $collection_id, 'cortext_fields', (string) $id_field_id );
+		update_post_meta( $row_id, Relations::meta_key( $id_field_id ), 7 );
+
+		$response = $this->restore_revision( $row_id, $revision_id );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'Old', get_post_meta( $row_id, Relations::meta_key( $name_id ), true ) );
+		$this->assertSame( '7', (string) get_post_meta( $row_id, Relations::meta_key( $id_field_id ), true ) );
+	}
+
 	public function test_restore_uses_cached_meta_when_snapshot_prunes_selected_revision(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 

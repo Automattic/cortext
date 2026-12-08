@@ -89,17 +89,23 @@ describe( 'RevisionPropertiesDiff', () => {
 		jest.clearAllMocks();
 	} );
 
-	it( 'lists only changed, non-rollup properties', () => {
+	it( 'lists only changed, non-computed properties', () => {
 		mockUseDocumentPropertiesContext.mockReturnValue( {
 			fields: [
 				{ id: 'field-1', label: 'Name', cortextFieldType: 'text' },
 				{ id: 'field-2', label: 'Status', cortextFieldType: 'text' },
 				{ id: 'field-3', label: 'Total', cortextFieldType: 'rollup' },
+				{ id: 'field-4', label: 'ID', cortextFieldType: 'unique_id' },
 			],
 		} );
 		mockUseRevisionControls.mockReturnValue( {
 			currentRevision: {
-				meta: { 'field-1': 'new', 'field-2': 'same', 'field-3': '9' },
+				meta: {
+					'field-1': 'new',
+					'field-2': 'same',
+					'field-3': '9',
+					'field-4': 7,
+				},
 			},
 			previousRevision: {
 				meta: { 'field-1': 'old', 'field-2': 'same', 'field-3': '1' },
@@ -111,9 +117,10 @@ describe( 'RevisionPropertiesDiff', () => {
 		expect( screen.getByText( 'Name' ) ).toBeInTheDocument();
 		expect( screen.getByText( 'old' ) ).toBeInTheDocument();
 		expect( screen.getByText( 'new' ) ).toBeInTheDocument();
-		// Unchanged field and rollup field are both omitted.
+		// Unchanged and computed fields are omitted.
 		expect( screen.queryByText( 'Status' ) ).not.toBeInTheDocument();
 		expect( screen.queryByText( 'Total' ) ).not.toBeInTheDocument();
+		expect( screen.queryByText( 'ID' ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'lists only properties that hold a value on the oldest revision', () => {

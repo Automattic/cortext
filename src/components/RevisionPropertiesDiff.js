@@ -60,11 +60,16 @@ export function displayValues( values, field ) {
 	);
 }
 
-// Properties whose stored value differs between two meta maps. Rollups are
-// computed, so neither a revision nor a restore owns their value.
+// Computed properties: neither a revision nor a restore owns their value.
+// Mirrors `FieldTypeRegistry::is_computed()` on the server.
+const COMPUTED_FIELD_TYPES = new Set( [ 'rollup', 'formula', 'unique_id' ] );
+
+// Properties whose stored value differs between two meta maps.
 export function changedProperties( fields, beforeMeta, afterMeta ) {
 	return fields
-		.filter( ( field ) => field?.cortextFieldType !== 'rollup' )
+		.filter(
+			( field ) => ! COMPUTED_FIELD_TYPES.has( field?.cortextFieldType )
+		)
 		.map( ( field ) => ( {
 			field,
 			before: metaValues( beforeMeta, field.id ),

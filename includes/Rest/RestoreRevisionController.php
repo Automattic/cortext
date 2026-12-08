@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Editor\RevisionMetaFormat;
 use Cortext\Editor\RevisionThrottle;
+use Cortext\Fields\FieldTypeRegistry;
 use Cortext\FieldValues\FieldValueIndex;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\Document;
@@ -295,11 +296,11 @@ final class RestoreRevisionController {
 			$plan['collections'][ $collection_id ] = $collection_id;
 
 			$field_type = (string) get_post_meta( $field_id, 'type', true );
-			// Rollups and formulas are derived, not authored: their stored value
-			// is materialised output. Writing a revision's copy back would
-			// resurrect a stale result, so they get recomputed after the fields
-			// they depend on land.
-			if ( '' === $field_type || 'rollup' === $field_type || 'formula' === $field_type ) {
+			// Computed values (rollups, formulas, IDs) are not authored. Writing a
+			// revision's copy back would resurrect a stale result or drop an ID
+			// the revision predates, so rollups and formulas get recomputed
+			// after the fields they depend on land and IDs keep their number.
+			if ( '' === $field_type || FieldTypeRegistry::is_computed( $field_type ) ) {
 				continue;
 			}
 
