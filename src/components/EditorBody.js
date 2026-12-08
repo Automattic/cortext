@@ -96,7 +96,7 @@ const HEADER_BOUNDARY_MOVE_UP_SCOPE_SELECTOR = [
 	'.block-editor-block-toolbar',
 ].join( ',' );
 const activeHeaderBoundaryMoveUpGuards = new Set();
-const DEFAULT_HEADER_BLOCK_NAMES = new Set( [
+export const DEFAULT_HEADER_BLOCK_NAMES = new Set( [
 	DOCUMENT_COVER_BLOCK,
 	DOCUMENT_ICON_BLOCK,
 	POST_TITLE_BLOCK,
