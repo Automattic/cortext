@@ -6530,9 +6530,9 @@ test.describe( 'Collection view block', () => {
 					headerEl.parentElement.children
 				).indexOf( headerEl );
 				const col =
-					tableEl?.querySelector( 'colgroup' )?.children?.[
-						headerIndex
-					] ?? null;
+					tableEl?.querySelectorAll(
+						'colgroup > col:not(.dataviews-view-table__col-scroll-fade)'
+					)[ headerIndex ] ?? null;
 				const bodyCell =
 					tableEl?.querySelector(
 						`tbody > tr > *:nth-child(${ headerIndex + 1 })`

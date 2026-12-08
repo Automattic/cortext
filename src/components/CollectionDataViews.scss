@@ -51,7 +51,9 @@ col[class^="dataviews-view-table__col-"]:not(
 	.dataviews-view-table__col-checkbox
 ):not(.dataviews-view-table__col-first-data):not(
 	.dataviews-view-table__col-actions
-):not(.dataviews-view-table__col-expand) {
+):not(.dataviews-view-table__col-expand):not(
+	.dataviews-view-table__col-scroll-fade
+) {
 	width: var(--cortext-table-column-default-width);
 }
 
