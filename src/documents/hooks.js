@@ -33,6 +33,8 @@ import {
 	unarchiveDocument,
 	freezeDocument,
 	unfreezeDocument,
+	publishDocument,
+	unpublishDocument,
 	permanentlyDeleteDocument,
 	emptyTrash,
 } from './actions';
@@ -197,6 +199,16 @@ export function useDocumentActions() {
 		[ ctx ]
 	);
 
+	const publish = useCallback(
+		async ( record ) => publishDocument( record, ctx ),
+		[ ctx ]
+	);
+
+	const unpublish = useCallback(
+		async ( record ) => unpublishDocument( record, ctx ),
+		[ ctx ]
+	);
+
 	const permanentDelete = useCallback(
 		async ( record ) => permanentlyDeleteDocument( record, ctx ),
 		[ ctx ]
@@ -218,6 +230,8 @@ export function useDocumentActions() {
 			unarchive,
 			freeze,
 			unfreeze,
+			publish,
+			unpublish,
 			permanentDelete,
 			emptyTrash: emptyTrashAction,
 		} ),
@@ -231,6 +245,8 @@ export function useDocumentActions() {
 			unarchive,
 			freeze,
 			unfreeze,
+			publish,
+			unpublish,
 			permanentDelete,
 			emptyTrashAction,
 		]
