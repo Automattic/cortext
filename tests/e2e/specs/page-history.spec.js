@@ -185,12 +185,17 @@ function sidebarRowForTitle( page, title ) {
 		.first();
 }
 
-function sidebarEmojiIconForTitle( page, title ) {
+// WordPress swaps emoji for images only when it thinks the browser can't
+// draw them, so read the image's alt text or the emoji itself.
+function readSidebarEmojiIcon( page, title ) {
 	return sidebarRowForTitle( page, title )
-		.locator(
-			'.cortext-sidebar__icon .cortext-document-icon--emoji img.emoji'
-		)
-		.first();
+		.locator( '.cortext-sidebar__icon .cortext-document-icon--emoji' )
+		.first()
+		.evaluate(
+			( icon ) =>
+				icon.querySelector( 'img.emoji' )?.alt ??
+				icon.textContent.trim()
+		);
 }
 
 async function deleteIfCreated( requestUtils, id ) {
@@ -415,9 +420,9 @@ test.describe( 'Visual revision history', () => {
 
 			const currentSidebarRow = sidebarRowForTitle( page, CURRENT_TITLE );
 			await expect( currentSidebarRow ).toBeVisible();
-			await expect(
-				sidebarEmojiIconForTitle( page, CURRENT_TITLE )
-			).toHaveAttribute( 'alt', CURRENT_ICON_VALUE );
+			await expect
+				.poll( () => readSidebarEmojiIcon( page, CURRENT_TITLE ) )
+				.toBe( CURRENT_ICON_VALUE );
 
 			// History loads when its panel opens, not with the document.
 			expect( historyRequests ).toHaveLength( 0 );
@@ -546,12 +551,9 @@ test.describe( 'Visual revision history', () => {
 
 			const restoredSidebarRow = sidebarRowForTitle( page, OLD_TITLE );
 			await expect( restoredSidebarRow ).toBeVisible();
-			await expect(
-				sidebarEmojiIconForTitle( page, OLD_TITLE )
-			).toHaveAttribute( 'alt', OLD_ICON_VALUE );
-			await expect(
-				sidebarEmojiIconForTitle( page, OLD_TITLE )
-			).not.toHaveAttribute( 'alt', CURRENT_ICON_VALUE );
+			await expect
+				.poll( () => readSidebarEmojiIcon( page, OLD_TITLE ) )
+				.toBe( OLD_ICON_VALUE );
 
 			// The pre-restore (CURRENT) version stays available in history so
 			// the restore is reversible.
