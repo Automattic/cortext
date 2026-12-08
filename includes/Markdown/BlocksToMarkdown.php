@@ -1,0 +1,366 @@
+<?php
+/**
+ * Turns block markup into Markdown that converts back to the same blocks.
+ *
+ * Each top-level block is written as plain Markdown when it has a plain
+ * form: paragraphs, headings, lists and to-do lists, quotes, code,
+ * separators and images. The Markdown is then read back with
+ * `MarkdownToBlocks`, and only kept when it gives the same block. Any
+ * other block, or one whose Markdown doesn't come back the same, is kept
+ * whole in a `block` fence. So nothing is lost, and the file reads as
+ * Markdown wherever it can.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\Markdown;
+
+defined( 'ABSPATH' ) || exit;
+
+use Cortext\Html\HtmlTree;
+
+final class BlocksToMarkdown {
+
+	/** Inline formats written as Markdown. */
+	private const MARKS = array(
+		'strong' => '**',
+		'b'      => '**',
+		'em'     => '*',
+		'i'      => '*',
+		's'      => '~~',
+		'del'    => '~~',
+	);
+
+	/** Inline formats Markdown has no syntax for, kept as inline HTML. */
+	private const HTML_FORMATS = array( 'kbd', 'sup', 'sub', 'mark' );
+
+	private MarkdownToBlocks $reader;
+
+	/**
+	 * How many top-level blocks the last conversion wrote as Markdown and
+	 * how many went to `block` fences, by block name.
+	 *
+	 * @var array{markdown:array<string,int>,fenced:array<string,int>}
+	 */
+	public array $stats = array(
+		'markdown' => array(),
+		'fenced'   => array(),
+	);
+
+	public function __construct() {
+		$this->reader = new MarkdownToBlocks();
+	}
+
+	/**
+	 * Markdown for a document body.
+	 *
+	 * @param string $content Serialized blocks.
+	 */
+	public function convert( string $content ): string {
+		$this->stats = array(
+			'markdown' => array(),
+			'fenced'   => array(),
+		);
+
+		$parts = array();
+		foreach ( Blocks::parse( $content ) as $block ) {
+			// Blocks::parse() gives canonical blocks, which is what the
+			// Markdown has to come back as.
+			$parts[] = $this->top_level( $block );
+		}
+		return implode( "\n\n", $parts ) . ( array() === $parts ? '' : "\n" );
+	}
+
+	/**
+	 * Markdown for a top-level block, checked by reading it back.
+	 *
+	 * @param array<string,mixed> $block Parsed block.
+	 */
+	private function top_level( array $block ): string {
+		$name     = $block['blockName'] ?? 'freeform';
+		$markdown = $this->block( $block );
+		if ( null !== $markdown && $this->reader->convert( $markdown ) === serialize_block( $block ) ) {
+			$this->stats['markdown'][ $name ] = ( $this->stats['markdown'][ $name ] ?? 0 ) + 1;
+			return $markdown;
+		}
+
+		$this->stats['fenced'][ $name ] = ( $this->stats['fenced'][ $name ] ?? 0 ) + 1;
+		return $this->fence( serialize_block( $block ), MarkdownToBlocks::BLOCK_FENCE );
+	}
+
+	/**
+	 * Plain Markdown for a block, or null when it has none.
+	 *
+	 * @param array<string,mixed> $block Parsed block.
+	 */
+	private function block( array $block ): ?string {
+		$attrs = $block['attrs'] ?? array();
+		$html  = $block['innerHTML'] ?? '';
+
+		switch ( $block['blockName'] ?? null ) {
+			case 'core/paragraph':
+				$inline = $this->element_inline( $html, 'p' );
+				return null === $inline || array() !== $attrs ? null : $this->escape_line_starts( $inline );
+
+			case 'core/heading':
+				$level  = (int) ( $attrs['level'] ?? 2 );
+				$inline = $this->element_inline( $html, 'h' . $level );
+				if ( null === $inline || array() !== array_diff_key( $attrs, array( 'level' => true ) ) || str_contains( $inline, "\n" ) ) {
+					return null;
+				}
+				return str_repeat( '#', $level ) . ' ' . $inline;
+
+			case 'core/list':
+				return $this->list( $block );
+
+			case 'core/quote':
+				if ( array() !== $attrs || array() === $block['innerBlocks'] ) {
+					return null;
+				}
+				$inner = $this->blocks( $block['innerBlocks'] );
+				return null === $inner ? null : $this->prefix( $inner, '> ', '>' );
+
+			case 'core/code':
+				if ( array() !== $attrs ) {
+					return null;
+				}
+				$root = HtmlTree::parse_fragment( $html );
+				$code = null === $root ? null : HtmlTree::find( $root, static fn( array $node ): bool => 'code' === $node['tag'] );
+				return null === $code ? null : $this->fence( HtmlTree::text( $code ), '' );
+
+			case 'core/separator':
+				return array() === $attrs ? '---' : null;
+
+			case 'core/image':
+				if ( array() !== $attrs ) {
+					return null;
+				}
+				$root = HtmlTree::parse_fragment( $html );
+				$img  = null === $root ? null : HtmlTree::find( $root, static fn( array $node ): bool => 'img' === $node['tag'] );
+				if ( null === $img ) {
+					return null;
+				}
+				return '![' . $this->escape( HtmlTree::attribute( $img, 'alt' ) ) . '](' . $this->destination( HtmlTree::attribute( $img, 'src' ) ) . ')';
+		}
+
+		return null;
+	}
+
+	/**
+	 * Markdown for sibling blocks inside a container, or null when one of
+	 * them has no plain form.
+	 *
+	 * @param array<int,array<string,mixed>> $blocks Parsed blocks.
+	 */
+	private function blocks( array $blocks ): ?string {
+		$parts = array();
+		foreach ( $blocks as $block ) {
+			$markdown = $this->block( $block );
+			if ( null === $markdown ) {
+				return null;
+			}
+			$parts[] = $markdown;
+		}
+		return implode( "\n\n", $parts );
+	}
+
+	/**
+	 * A list, with to-do items as task list items and nested lists
+	 * indented under their item.
+	 *
+	 * @param array<string,mixed> $block `core/list` block.
+	 */
+	private function list( array $block ): ?string {
+		$attrs   = $block['attrs'] ?? array();
+		$ordered = ! empty( $attrs['ordered'] );
+		$to_do   = ! empty( $attrs['toDo'] );
+		$start   = (int) ( $attrs['start'] ?? 1 );
+		if ( array() !== array_diff_key( $attrs, array_flip( array( 'ordered', 'toDo', 'start' ) ) ) ) {
+			return null;
+		}
+
+		$lines  = array();
+		$number = $start;
+		foreach ( $block['innerBlocks'] as $item ) {
+			if ( 'core/list-item' !== $item['blockName'] || array() !== array_diff_key( $item['attrs'], array( 'checked' => true ) ) ) {
+				return null;
+			}
+
+			$own    = $item['innerContent'][0] ?? '';
+			$inline = $this->element_inline( $own . '</li>', 'li' );
+			if ( null === $inline || str_contains( $inline, "\n" ) ) {
+				return null;
+			}
+
+			$marker = $ordered ? ( $number++ ) . '.' : '-';
+			if ( $to_do ) {
+				$marker .= ! empty( $item['attrs']['checked'] ) ? ' [x]' : ' [ ]';
+			}
+			$text = $marker . ( '' === $inline ? '' : ' ' . $inline );
+
+			$nested = array();
+			foreach ( $item['innerBlocks'] as $child ) {
+				$markdown = 'core/list' === $child['blockName'] ? $this->list( $child ) : null;
+				if ( null === $markdown ) {
+					return null;
+				}
+				$nested[] = $markdown;
+			}
+
+			$lines[] = array() === $nested ? $text : $text . "\n" . $this->prefix( implode( "\n", $nested ), str_repeat( ' ', strlen( $marker ) + 1 ), '' );
+		}
+
+		return array() === $lines ? null : implode( "\n", $lines );
+	}
+
+	/**
+	 * Markdown for the inline content of the first element with a tag in
+	 * an HTML fragment, or null when it holds markup Markdown can't carry.
+	 *
+	 * @param string $html HTML fragment.
+	 * @param string $tag  Lowercase tag name.
+	 */
+	private function element_inline( string $html, string $tag ): ?string {
+		$root    = HtmlTree::parse_fragment( trim( $html ) );
+		$element = null === $root ? null : HtmlTree::find( $root, static fn( array $node ): bool => $tag === $node['tag'] );
+		return null === $element ? null : $this->inline( $element['children'] );
+	}
+
+	/**
+	 * Markdown for inline nodes, or null for markup with no Markdown form,
+	 * like a mention or a styled span.
+	 *
+	 * @param array $nodes Inline nodes.
+	 */
+	private function inline( array $nodes ): ?string {
+		$out = '';
+		foreach ( $nodes as $node ) {
+			$markdown = $this->inline_node( $node );
+			if ( null === $markdown ) {
+				return null;
+			}
+			$out .= $markdown;
+		}
+		return $out;
+	}
+
+	/**
+	 * Markdown for one inline node.
+	 *
+	 * @param array|string $node Node.
+	 */
+	private function inline_node( $node ): ?string {
+		if ( is_string( $node ) ) {
+			return $this->escape( $node );
+		}
+
+		$tag = $node['tag'];
+		if ( array() !== $node['attributes'] && ! in_array( $tag, array( 'a', 'img' ), true ) ) {
+			return null;
+		}
+
+		if ( isset( self::MARKS[ $tag ] ) ) {
+			$inner = $this->inline( $node['children'] );
+			return null === $inner || '' === trim( $inner ) ? null : self::MARKS[ $tag ] . $inner . self::MARKS[ $tag ];
+		}
+
+		if ( in_array( $tag, self::HTML_FORMATS, true ) ) {
+			$inner = $this->inline( $node['children'] );
+			return null === $inner ? null : "<{$tag}>{$inner}</{$tag}>";
+		}
+
+		switch ( $tag ) {
+			case 'code':
+				return $this->code_span( HtmlTree::text( $node ) );
+
+			case 'br':
+				return "\\\n";
+
+			case 'a':
+				if ( array( 'href' ) !== array_keys( $node['attributes'] ) ) {
+					return null;
+				}
+				$inner = $this->inline( $node['children'] );
+				return null === $inner ? null : '[' . $inner . '](' . $this->destination( HtmlTree::attribute( $node, 'href' ) ) . ')';
+
+			case 'img':
+				return '![' . $this->escape( HtmlTree::attribute( $node, 'alt' ) ) . '](' . $this->destination( HtmlTree::attribute( $node, 'src' ) ) . ')';
+		}
+
+		return null;
+	}
+
+	/**
+	 * A code span long enough to hold the backticks in its text.
+	 *
+	 * @param string $text Code text.
+	 */
+	private function code_span( string $text ): string {
+		preg_match_all( '/`+/', $text, $runs );
+		$longest = max( array( 0, ...array_map( 'strlen', $runs[0] ) ) );
+		$ticks   = str_repeat( '`', $longest + 1 );
+		$pad     = str_starts_with( $text, '`' ) || str_ends_with( $text, '`' ) ? ' ' : '';
+		return $ticks . $pad . $text . $pad . $ticks;
+	}
+
+	/**
+	 * A fenced code block holding text, with a fence longer than any run
+	 * of backticks in it.
+	 *
+	 * @param string $text Text.
+	 * @param string $info Info string.
+	 */
+	private function fence( string $text, string $info ): string {
+		preg_match_all( '/^`{3,}/m', $text, $runs );
+		$fence = str_repeat( '`', max( array( 3, ...array_map( static fn( string $run ): int => strlen( $run ) + 1, $runs[0] ) ) ) );
+		return $fence . $info . "\n" . $text . "\n" . $fence;
+	}
+
+	/**
+	 * A link destination, in angle brackets when it has spaces or
+	 * parentheses.
+	 *
+	 * @param string $url URL.
+	 */
+	private function destination( string $url ): string {
+		return preg_match( '/[\s()<>]/', $url ) ? '<' . str_replace( array( '<', '>' ), array( '%3C', '%3E' ), $url ) . '>' : $url;
+	}
+
+	/**
+	 * Text with Markdown's inline syntax escaped.
+	 *
+	 * @param string $text Plain text.
+	 */
+	private function escape( string $text ): string {
+		$text = (string) preg_replace( '/([\\\\`*_\[\]<>~|])/', '\\\\$1', $text );
+		// Something that reads as an entity, like `&copy;`, keeps its text.
+		return (string) preg_replace( '/&(?=#?[a-zA-Z0-9]+;)/', '\\\\&', $text );
+	}
+
+	/**
+	 * Escapes what would start a heading, list, quote or rule at the start
+	 * of a line of paragraph text.
+	 *
+	 * @param string $markdown Paragraph Markdown.
+	 */
+	private function escape_line_starts( string $markdown ): string {
+		$markdown = (string) preg_replace( '/^( {0,3})([#>+=-])/m', '$1\\\\$2', $markdown );
+		return (string) preg_replace( '/^( {0,3}\d+)([.)])/m', '$1\\\\$2', $markdown );
+	}
+
+	/**
+	 * Prefixes every line, with a different prefix for blank lines.
+	 *
+	 * @param string $text   Text.
+	 * @param string $prefix Prefix for lines with text.
+	 * @param string $blank  Prefix for blank lines.
+	 */
+	private function prefix( string $text, string $prefix, string $blank ): string {
+		return implode(
+			"\n",
+			array_map( static fn( string $line ): string => '' === $line ? $blank : $prefix . $line, explode( "\n", $text ) )
+		);
+	}
+}

@@ -1,0 +1,173 @@
+<?php
+/**
+ * Reads and writes the front matter at the top of a Markdown file.
+ *
+ * Only a small part of YAML is used: one `key: value` line per entry.
+ * Plain text is written as is, so it reads naturally; anything else
+ * (numbers, booleans, lists, objects, and text that would read as one of
+ * them) is written as JSON, which YAML also reads. A key that isn't plain
+ * words is quoted.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\Markdown;
+
+defined( 'ABSPATH' ) || exit;
+
+final class FrontMatter {
+
+	private const FENCE = '---';
+
+	/**
+	 * Front matter and body as one Markdown file. No entries, no front
+	 * matter.
+	 *
+	 * @param array<string,mixed> $data Entries in order.
+	 * @param string              $body Markdown body.
+	 */
+	public static function compose( array $data, string $body ): string {
+		if ( array() === $data ) {
+			return $body;
+		}
+
+		$lines = array( self::FENCE );
+		foreach ( $data as $key => $value ) {
+			$lines[] = self::key( (string) $key ) . ': ' . self::value( $value );
+		}
+		$lines[] = self::FENCE;
+
+		return implode( "\n", $lines ) . "\n\n" . $body;
+	}
+
+	/**
+	 * The entries and the body of a Markdown file. A file without front
+	 * matter is all body.
+	 *
+	 * @param string $markdown Markdown file.
+	 * @return array{0:array<string,mixed>,1:string}
+	 */
+	public static function split( string $markdown ): array {
+		$markdown = (string) preg_replace( '/^\x{FEFF}/u', '', $markdown );
+		if ( ! preg_match( '/^---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|$)/s', $markdown, $match ) ) {
+			return array( array(), $markdown );
+		}
+
+		$data = array();
+		foreach ( preg_split( '/\r\n|\r|\n/', $match[1] ) as $line ) {
+			if ( '' === trim( $line ) || str_starts_with( ltrim( $line ), '#' ) ) {
+				continue;
+			}
+			$entry = self::entry( $line );
+			if ( null !== $entry ) {
+				$data[ $entry[0] ] = $entry[1];
+			}
+		}
+
+		return array( $data, ltrim( substr( $markdown, strlen( $match[0] ) ), "\r\n" ) );
+	}
+
+	/**
+	 * A key, quoted unless it's words, numbers, spaces, dashes, dots and
+	 * underscores.
+	 *
+	 * @param string $key Key.
+	 */
+	private static function key( string $key ): string {
+		return preg_match( '/^[\p{L}\p{N}][\p{L}\p{N} _.-]*$/u', $key ) && rtrim( $key ) === $key ? $key : self::json( $key );
+	}
+
+	/**
+	 * A value: plain text as is, everything else as JSON.
+	 *
+	 * @param mixed $value Value.
+	 */
+	private static function value( $value ): string {
+		if ( is_string( $value ) && self::is_plain( $value ) ) {
+			return $value;
+		}
+		return self::json( $value );
+	}
+
+	/**
+	 * Whether text reads back as the same text when written unquoted.
+	 *
+	 * @param string $text Text.
+	 */
+	private static function is_plain( string $text ): bool {
+		if ( '' === $text || trim( $text ) !== $text || preg_match( '/[\r\n]|: | #/', $text ) ) {
+			return false;
+		}
+		if ( preg_match( '/^[\[{"\'&*!|>%@`#,?:-]/', $text ) ) {
+			return false;
+		}
+		// Words YAML reads as something other than text.
+		if ( preg_match( '/^(?:true|false|yes|no|on|off|null|~)$/i', $text ) ) {
+			return false;
+		}
+		return ! is_numeric( $text );
+	}
+
+	/**
+	 * A `key: value` line read back, or null when it isn't one.
+	 *
+	 * @param string $line Line.
+	 * @return array{0:string,1:mixed}|null
+	 */
+	private static function entry( string $line ): ?array {
+		if ( str_starts_with( $line, '"' ) ) {
+			if ( ! preg_match( '/^("(?:[^"\\\\]|\\\\.)*")\s*:(?:\s+(.*))?$/', $line, $match ) ) {
+				return null;
+			}
+			$key = json_decode( $match[1] );
+		} else {
+			if ( ! preg_match( '/^([^:]+?)\s*:(?:\s+(.*))?$/', $line, $match ) ) {
+				return null;
+			}
+			$key = $match[1];
+		}
+
+		return array( (string) $key, self::read_value( trim( $match[2] ?? '' ) ) );
+	}
+
+	/**
+	 * A value read back: JSON when it parses as JSON, and the few YAML
+	 * words people type by hand, otherwise text.
+	 *
+	 * @param string $text Value text.
+	 * @return mixed
+	 */
+	private static function read_value( string $text ) {
+		if ( '' === $text || '~' === $text || 'null' === strtolower( $text ) ) {
+			return null;
+		}
+		$lower = strtolower( $text );
+		if ( in_array( $lower, array( 'true', 'yes', 'on' ), true ) ) {
+			return true;
+		}
+		if ( in_array( $lower, array( 'false', 'no', 'off' ), true ) ) {
+			return false;
+		}
+		if ( preg_match( '/^[\[{"\d-]/', $text ) ) {
+			$value = json_decode( $text, true );
+			if ( JSON_ERROR_NONE === json_last_error() ) {
+				return $value;
+			}
+		}
+		if ( preg_match( "/^'(.*)'$/", $text, $match ) ) {
+			return str_replace( "''", "'", $match[1] );
+		}
+		return $text;
+	}
+
+	/**
+	 * JSON for a value, readable as YAML.
+	 *
+	 * @param mixed $value Value.
+	 */
+	private static function json( $value ): string {
+		return (string) wp_json_encode( $value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
+	}
+}

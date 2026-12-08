@@ -1,0 +1,117 @@
+<?php
+/**
+ * Block markup in the one shape the Markdown round trip compares.
+ *
+ * Two bodies count as the same when the editor would save them the same:
+ * attributes left at their default are dropped, as the editor drops them,
+ * and lists and quotes in the old format, with their items or paragraphs
+ * as plain HTML, are read as the editor upgrades them, with inner blocks.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\Markdown;
+
+defined( 'ABSPATH' ) || exit;
+
+use Cortext\Html\HtmlToBlocks;
+use WP_Block_Type_Registry;
+
+final class Blocks {
+
+	/** Blocks that hold their content as inner blocks since WordPress 6.x. */
+	private const UPGRADED = array( 'core/list', 'core/quote' );
+
+	/**
+	 * Top-level blocks in their canonical form, reserialized and separated
+	 * by a blank line.
+	 *
+	 * @param string $content Serialized blocks.
+	 */
+	public static function normalize( string $content ): string {
+		return implode( "\n\n", array_map( 'serialize_block', self::parse( $content ) ) );
+	}
+
+	/**
+	 * Top-level parsed blocks in their canonical form, without the
+	 * whitespace between them.
+	 *
+	 * @param string $content Serialized blocks.
+	 * @return array<int,array<string,mixed>>
+	 */
+	public static function parse( string $content ): array {
+		$blocks = array_filter(
+			parse_blocks( $content ),
+			static fn( array $block ): bool => null !== $block['blockName'] || '' !== trim( $block['innerHTML'] )
+		);
+		return array_values( array_map( array( self::class, 'canonical' ), $blocks ) );
+	}
+
+	/**
+	 * A parsed block, and its inner blocks, without default attributes and
+	 * in the current format.
+	 *
+	 * @param array<string,mixed> $block Parsed block.
+	 * @return array<string,mixed>
+	 */
+	public static function canonical( array $block ): array {
+		$block = self::upgrade( $block );
+
+		$type = null === $block['blockName'] ? null : WP_Block_Type_Registry::get_instance()->get_registered( $block['blockName'] );
+		if ( null !== $type ) {
+			foreach ( $block['attrs'] as $name => $value ) {
+				$schema = $type->attributes[ $name ] ?? array();
+				if ( array_key_exists( 'default', $schema ) && $schema['default'] === $value ) {
+					unset( $block['attrs'][ $name ] );
+				}
+			}
+		}
+
+		$block['innerBlocks'] = array_map( array( self::class, 'canonical' ), $block['innerBlocks'] );
+		return $block;
+	}
+
+	/**
+	 * A list or quote in the old format as the editor upgrades it. Any
+	 * other block comes back as is.
+	 *
+	 * @param array<string,mixed> $block Parsed block.
+	 * @return array<string,mixed>
+	 */
+	private static function upgrade( array $block ): array {
+		if ( ! in_array( $block['blockName'], self::UPGRADED, true ) || array() !== $block['innerBlocks'] ) {
+			return $block;
+		}
+
+		$upgraded = array_values(
+			array_filter(
+				parse_blocks( ( new HtmlToBlocks() )->convert( $block['innerHTML'] ) ),
+				static fn( array $inner ): bool => null !== $inner['blockName']
+			)
+		);
+		// Only when the upgrade keeps the HTML exactly, so nothing the
+		// converter doesn't know, like a mention, is lost on the way.
+		if ( 1 !== count( $upgraded ) || $upgraded[0]['blockName'] !== $block['blockName'] || self::html( $upgraded[0] ) !== trim( $block['innerHTML'] ) ) {
+			return $block;
+		}
+
+		$upgraded[0]['attrs'] = array_merge( $block['attrs'], $upgraded[0]['attrs'] );
+		return $upgraded[0];
+	}
+
+	/**
+	 * A block's saved HTML with its inner blocks' HTML in place.
+	 *
+	 * @param array<string,mixed> $block Parsed block.
+	 */
+	private static function html( array $block ): string {
+		$html  = '';
+		$index = 0;
+		foreach ( $block['innerContent'] as $chunk ) {
+			$html .= is_string( $chunk ) ? $chunk : self::html( $block['innerBlocks'][ $index++ ] );
+		}
+		return trim( $html );
+	}
+}

@@ -1,0 +1,145 @@
+<?php
+/**
+ * Turns Markdown into block markup.
+ *
+ * The Markdown is rendered to HTML with CommonMark and the GitHub
+ * extensions for tables, strikethrough and task lists, then converted to
+ * blocks by `HtmlToBlocks`, the same converter live collections use. A
+ * fenced code block whose info string is `block` holds serialized blocks
+ * and is kept as is; that's how blocks with no Markdown equivalent are
+ * written.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\Markdown;
+
+defined( 'ABSPATH' ) || exit;
+
+use Cortext\Html\HtmlToBlocks;
+use League\CommonMark\Environment\Environment;
+use League\CommonMark\Extension\CommonMark\CommonMarkCoreExtension;
+use League\CommonMark\Extension\Strikethrough\StrikethroughExtension;
+use League\CommonMark\Extension\Table\TableExtension;
+use League\CommonMark\Extension\TaskList\TaskListExtension;
+use League\CommonMark\MarkdownConverter;
+
+final class MarkdownToBlocks {
+
+	/** Info string of a fence that holds serialized blocks. */
+	public const BLOCK_FENCE = 'block';
+
+	private ?MarkdownConverter $converter = null;
+
+	/**
+	 * Block markup for a Markdown body, blocks separated by a blank line.
+	 *
+	 * @param string $markdown Markdown, without front matter.
+	 */
+	public function convert( string $markdown ): string {
+		$parts = array();
+		foreach ( $this->segments( $markdown ) as $segment ) {
+			$blocks = $segment['raw']
+				? Blocks::normalize( $segment['text'] )
+				: Blocks::normalize( ( new HtmlToBlocks() )->convert( $this->html( $segment['text'] ) ) );
+			if ( '' !== $blocks ) {
+				$parts[] = $blocks;
+			}
+		}
+		return implode( "\n\n", $parts );
+	}
+
+	/**
+	 * The Markdown split into runs of Markdown and the contents of `block`
+	 * fences, in order. Only fences at the start of a line, outside other
+	 * fences, count.
+	 *
+	 * @param string $markdown Markdown.
+	 * @return array<int,array{raw:bool,text:string}>
+	 */
+	private function segments( string $markdown ): array {
+		$segments = array();
+		$buffer   = array();
+		$fence    = null;
+		$raw      = array();
+
+		foreach ( preg_split( '/\r\n|\r|\n/', $markdown ) as $line ) {
+			if ( null === $fence ) {
+				if ( preg_match( '/^(`{3,}|~{3,})\s*(\S*)\s*$/', $line, $match ) ) {
+					if ( self::BLOCK_FENCE === $match[2] ) {
+						$segments[] = array(
+							'raw'  => false,
+							'text' => implode( "\n", $buffer ),
+						);
+						$buffer     = array();
+						$fence      = array( $match[1], true );
+						continue;
+					}
+					$fence = array( $match[1], false );
+				}
+				$buffer[] = $line;
+				continue;
+			}
+
+			list( $marker, $is_block ) = $fence;
+			$closes                    = (bool) preg_match( '/^' . preg_quote( $marker[0], '/' ) . '{' . strlen( $marker ) . ',}\s*$/', $line );
+			if ( $is_block ) {
+				if ( $closes ) {
+					$segments[] = array(
+						'raw'  => true,
+						'text' => implode( "\n", $raw ),
+					);
+					$raw        = array();
+					$fence      = null;
+				} else {
+					$raw[] = $line;
+				}
+				continue;
+			}
+
+			$buffer[] = $line;
+			if ( $closes ) {
+				$fence = null;
+			}
+		}
+
+		if ( array() !== $raw ) {
+			// An unclosed block fence runs to the end, as CommonMark reads it.
+			$segments[] = array(
+				'raw'  => true,
+				'text' => implode( "\n", $raw ),
+			);
+		}
+		$segments[] = array(
+			'raw'  => false,
+			'text' => implode( "\n", $buffer ),
+		);
+
+		return array_values( array_filter( $segments, static fn( array $segment ): bool => '' !== trim( $segment['text'] ) ) );
+	}
+
+	/**
+	 * HTML for Markdown.
+	 *
+	 * @param string $markdown Markdown.
+	 */
+	private function html( string $markdown ): string {
+		if ( null === $this->converter ) {
+			$environment = new Environment(
+				array(
+					'html_input'         => 'allow',
+					'allow_unsafe_links' => false,
+				)
+			);
+			$environment->addExtension( new CommonMarkCoreExtension() );
+			$environment->addExtension( new StrikethroughExtension() );
+			$environment->addExtension( new TableExtension() );
+			$environment->addExtension( new TaskListExtension() );
+			$this->converter = new MarkdownConverter( $environment );
+		}
+
+		return (string) $this->converter->convert( $markdown );
+	}
+}

@@ -1,0 +1,105 @@
+<?php
+/**
+ * Tests for keeping document bodies as Markdown: blocks to Markdown and
+ * back, block fences, and front matter.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\Tests;
+
+use Cortext\Markdown\Blocks;
+use Cortext\Markdown\BlocksToMarkdown;
+use Cortext\Markdown\FrontMatter;
+use Cortext\Markdown\MarkdownToBlocks;
+use WorDBless\BaseTestCase;
+
+final class Test_Markdown extends BaseTestCase {
+
+	private const BODY = <<<'HTML'
+<!-- wp:paragraph --><p>Plain <strong>bold</strong>, <em>italic</em>, <s>gone</s>, <code>a `tick`</code>, <kbd>Ctrl</kbd> and <a href="https://example.com/a_(b)">a link</a>. Stars * and [brackets] &amp;copy; stay text.</p><!-- /wp:paragraph -->
+
+<!-- wp:paragraph --><p>1. Not a list<br>- nor this</p><!-- /wp:paragraph -->
+
+<!-- wp:heading {"level":3} --><h3 class="wp-block-heading">Notes</h3><!-- /wp:heading -->
+
+<!-- wp:list {"ordered":true,"start":3} --><ol start="3" class="wp-block-list"><!-- wp:list-item --><li>Third<!-- wp:list --><ul class="wp-block-list"><!-- wp:list-item --><li>Nested</li><!-- /wp:list-item --></ul><!-- /wp:list --></li><!-- /wp:list-item --><!-- wp:list-item --><li>Fourth</li><!-- /wp:list-item --></ol><!-- /wp:list -->
+
+<!-- wp:list {"toDo":true} --><ul class="wp-block-list"><!-- wp:list-item {"checked":true} --><li>Done</li><!-- /wp:list-item --><!-- wp:list-item {"checked":false} --><li>Open</li><!-- /wp:list-item --></ul><!-- /wp:list -->
+
+<!-- wp:quote --><blockquote class="wp-block-quote"><!-- wp:paragraph --><p>Quoted</p><!-- /wp:paragraph --></blockquote><!-- /wp:quote -->
+
+<!-- wp:code --><pre class="wp-block-code"><code>```
+echo 1;</code></pre><!-- /wp:code -->
+
+<!-- wp:separator --><hr class="wp-block-separator has-alpha-channel-opacity"/><!-- /wp:separator -->
+HTML;
+
+	public function test_core_blocks_round_trip_as_plain_markdown(): void {
+		$writer   = new BlocksToMarkdown();
+		$markdown = $writer->convert( self::BODY );
+
+		$this->assertSame( array(), $writer->stats['fenced'] );
+		$this->assertStringContainsString( '- [x] Done', $markdown );
+		$this->assertStringContainsString( '### Notes', $markdown );
+		$this->assertSame( Blocks::normalize( self::BODY ), ( new MarkdownToBlocks() )->convert( $markdown ) );
+	}
+
+	public function test_blocks_without_a_markdown_form_are_fenced_whole(): void {
+		$content = '<!-- wp:paragraph {"align":"center"} --><p class="has-text-align-center">Centered</p><!-- /wp:paragraph -->'
+			. '<!-- wp:paragraph --><p>Hi <a class="cortext-mention" data-crtxt-mention="12" href="https://example.com/x">X</a></p><!-- /wp:paragraph -->';
+
+		$writer   = new BlocksToMarkdown();
+		$markdown = $writer->convert( $content );
+
+		$this->assertSame( array( 'core/paragraph' => 2 ), $writer->stats['fenced'] );
+		$this->assertStringStartsWith( "```block\n", $markdown );
+		$this->assertSame( Blocks::normalize( $content ), ( new MarkdownToBlocks() )->convert( $markdown ) );
+	}
+
+	public function test_old_format_lists_come_back_as_the_editor_upgrades_them(): void {
+		$content = '<!-- wp:list --><ul class="wp-block-list"><li>One</li><li>Two</li></ul><!-- /wp:list -->';
+
+		$markdown = ( new BlocksToMarkdown() )->convert( $content );
+
+		$this->assertSame( "- One\n- Two\n", $markdown );
+		$this->assertSame( Blocks::normalize( $content ), ( new MarkdownToBlocks() )->convert( $markdown ) );
+	}
+
+	public function test_markdown_written_by_hand_becomes_blocks(): void {
+		$blocks = ( new MarkdownToBlocks() )->convert( "# Title\n\nSome *text*.\n\n* [ ] Task\n\n| A | B |\n|---|---|\n| 1 | 2 |\n" );
+
+		$names = array_map( static fn( array $block ): string => (string) $block['blockName'], Blocks::parse( $blocks ) );
+		$this->assertSame( array( 'core/heading', 'core/paragraph', 'core/list', 'core/table' ), $names );
+		$this->assertStringContainsString( '"toDo":true', $blocks );
+	}
+
+	public function test_front_matter_round_trips_keys_and_types(): void {
+		$data = array(
+			'title'    => 'Abbey Road',
+			'Track #'  => 2,
+			'Year'     => '1969',
+			'Done'     => true,
+			'Genres'   => array( 'Rock', 'Pop' ),
+			'Note'     => 'Has: a colon',
+			'Empty'    => null,
+			'icon'     => array(
+				'type'  => 'emoji',
+				'value' => '📚',
+			),
+			'Leading ' => 'yes',
+		);
+
+		$file = FrontMatter::compose( $data, "Body\n" );
+
+		$this->assertStringContainsString( "\ntitle: Abbey Road\n", $file );
+		$this->assertStringContainsString( "\n\"Track #\": 2\n", $file );
+		$this->assertSame( array( $data, "Body\n" ), FrontMatter::split( $file ) );
+	}
+
+	public function test_files_without_front_matter_are_all_body(): void {
+		$this->assertSame( array( array(), "# Hi\n" ), FrontMatter::split( "# Hi\n" ) );
+	}
+}
