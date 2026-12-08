@@ -15,13 +15,14 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
-import { chevronLeft, plugins, upload } from '@wordpress/icons';
+import { chevronLeft, plugins, postList, upload } from '@wordpress/icons';
 
 import './ImportPane.scss';
 import Badge from './Badge';
 import ImportHistory from './ImportHistory';
 import NotionPicker from './NotionPicker';
 import NotionExportUpload from './NotionExportUpload';
+import SCFPicker from './SCFPicker';
 import useImportActivity from './useImportActivity';
 import { notesSummary } from './notionSkippedSummary';
 import { NotionConnectForm, NotionConnection } from './NotionConnect';
@@ -34,6 +35,7 @@ import {
 	runImport,
 } from './notionImport';
 import { previewImport } from './notionImportPreview';
+import { getSources as getSCFSources, importPostTypes } from './scfImport';
 import { DOCUMENT_POST_TYPE, FULL_PAGE_COLLECTION_QUERY } from '../collections';
 import { ACTIVE_PAGES_QUERY } from './page-queries';
 import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
@@ -91,6 +93,35 @@ export default function ImportPane() {
 	// Bumped when an import stops, so the recent imports load again.
 	const [ historyKey, setHistoryKey ] = useState( 0 );
 
+	// Post types with Secure Custom Fields, `{ active, post_types }`, or
+	// null until known; the source shows only when SCF is active.
+	const [ scf, setSCF ] = useState( null );
+	useEffect( () => {
+		getSCFSources()
+			.then( setSCF )
+			.catch( () => setSCF( null ) );
+	}, [] );
+
+	// The collections or the page an import starts from are
+	// `crtxt_document`s, so they show in the sidebar tree (the non-row
+	// document query) and in the collections lookup Favorites resolves
+	// titles from. Refresh both once they exist, right after
+	// `/import/start` returns, and again at the end for the pages and
+	// collections a page import nests under it.
+	const refreshSidebar = useCallback( () => {
+		invalidateResolution( 'getEntityRecords', [
+			'postType',
+			DOCUMENT_POST_TYPE,
+			ACTIVE_PAGES_QUERY,
+		] );
+		invalidateResolution( 'getEntityRecords', [
+			'postType',
+			DOCUMENT_POST_TYPE,
+			FULL_PAGE_COLLECTION_QUERY,
+		] );
+		notifySidebarTreeChanged();
+	}, [ invalidateResolution ] );
+
 	// Imports run one after another, so they don't compete for Notion's
 	// rate limit.
 	const queue = useRef( Promise.resolve() );
@@ -123,25 +154,6 @@ export default function ImportPane() {
 				status: 'queued',
 			} );
 
-			// The collections or the page the import starts from are
-			// `crtxt_document`s, so they show in the sidebar tree (the
-			// non-row document query) and in the collections lookup
-			// Favorites resolves titles from. Refresh both once they exist,
-			// right after `/import/start` returns, and again at the end for
-			// the pages and collections a page import nests under it.
-			const refreshSidebar = () => {
-				invalidateResolution( 'getEntityRecords', [
-					'postType',
-					DOCUMENT_POST_TYPE,
-					ACTIVE_PAGES_QUERY,
-				] );
-				invalidateResolution( 'getEntityRecords', [
-					'postType',
-					DOCUMENT_POST_TYPE,
-					FULL_PAGE_COLLECTION_QUERY,
-				] );
-				notifySidebarTreeChanged();
-			};
 			let started = false;
 			const refreshHistory = () => setHistoryKey( ( n ) => n + 1 );
 
@@ -178,7 +190,44 @@ export default function ImportPane() {
 			};
 			queue.current = queue.current.then( run );
 		},
-		[ connectedAt, invalidateResolution, track, update ]
+		[ connectedAt, refreshSidebar, track, update ]
+	);
+
+	// Post types picked together import as one job, after any import
+	// already queued.
+	const importSCF = useCallback(
+		( postTypes, title ) => {
+			const key = `${ Date.now() }-scf-${ postTypes.join( ',' ) }`;
+			track( key, {
+				title,
+				kind: 'collection',
+				namesCollections: postTypes.length > 1,
+				source: 'scf',
+				status: 'queued',
+			} );
+			const refreshHistory = () => setHistoryKey( ( n ) => n + 1 );
+			const run = () => {
+				update( key, { status: 'running' } );
+				return importPostTypes(
+					postTypes,
+					( progress ) => update( key, progressOf( progress ) ),
+					refreshHistory
+				)
+					.then( () => {
+						refreshSidebar();
+						refreshHistory();
+						getSCFSources().then( setSCF );
+					} )
+					.catch( ( err ) =>
+						update( key, {
+							status: 'error',
+							message: err?.message ?? String( err ),
+						} )
+					);
+			};
+			queue.current = queue.current.then( run );
+		},
+		[ refreshSidebar, track, update ]
 	);
 
 	const importPage = useCallback(
@@ -327,6 +376,7 @@ export default function ImportPane() {
 						<ImportSources
 							key="sources"
 							isConnected={ isConnected }
+							scfActive={ !! scf?.active }
 							onPick={ ( source ) => setPicked( source ) }
 						/>,
 						history,
@@ -345,6 +395,12 @@ export default function ImportPane() {
 					importJobs={ importJobs }
 					onImportPages={ importExportPage }
 					onImportCollections={ importExportCollections }
+				/>
+			) }
+			{ view === 'scf' && scf && (
+				<SCFPicker
+					postTypes={ scf.post_types }
+					onImport={ importSCF }
 				/>
 			) }
 			{ view === 'notion' && ! showForm && (
@@ -398,6 +454,7 @@ function progressOf( progress ) {
 const SOURCES = [
 	{
 		key: 'notion',
+		group: 'notion',
 		icon: plugins,
 		title: () => __( 'Connect Notion', 'cortext' ),
 		description: () =>
@@ -413,6 +470,7 @@ const SOURCES = [
 	},
 	{
 		key: 'notion-export',
+		group: 'notion',
 		icon: upload,
 		title: () => __( 'Upload a Notion export', 'cortext' ),
 		description: () =>
@@ -423,45 +481,74 @@ const SOURCES = [
 		meta: () => __( 'Any size, a page or the whole workspace', 'cortext' ),
 		action: () => __( 'Upload', 'cortext' ),
 	},
+	{
+		key: 'scf',
+		group: 'scf',
+		icon: postList,
+		title: () => __( 'Bring in post types', 'cortext' ),
+		description: () =>
+			__(
+				'Each post type with custom fields becomes a collection, and each post a document in it. Your posts stay as they are.',
+				'cortext'
+			),
+		meta: () => __( 'From this site', 'cortext' ),
+		action: () => __( 'Pick post types', 'cortext' ),
+	},
 ];
 
-function ImportSources( { isConnected, onPick } ) {
-	return (
-		<section className="cortext-import-pane__section">
+// Each group of sources, with its heading. A group shows when it has a
+// source available.
+const SOURCE_GROUPS = [
+	{ key: 'notion', title: () => __( 'Notion', 'cortext' ) },
+	{ key: 'scf', title: () => __( 'Secure Custom Fields', 'cortext' ) },
+];
+
+function ImportSources( { isConnected, scfActive, onPick } ) {
+	const available = SOURCES.filter(
+		( source ) => source.group !== 'scf' || scfActive
+	);
+	return SOURCE_GROUPS.filter( ( group ) =>
+		available.some( ( source ) => source.group === group.key )
+	).map( ( group ) => (
+		<section key={ group.key } className="cortext-import-pane__section">
 			<HStack justify="flex-start" expanded={ false } spacing={ 2 }>
-				<Heading level={ 3 }>{ __( 'Notion', 'cortext' ) }</Heading>
+				<Heading level={ 3 }>{ group.title() }</Heading>
 				<Badge>{ __( 'Beta', 'cortext' ) }</Badge>
 			</HStack>
 			<ul className="cortext-import-sources">
-				{ SOURCES.map( ( source ) => (
-					<li
-						key={ source.key }
-						className="cortext-import-sources__card"
-					>
-						<span
-							className="cortext-import-sources__icon"
-							aria-hidden="true"
+				{ available
+					.filter( ( source ) => source.group === group.key )
+					.map( ( source ) => (
+						<li
+							key={ source.key }
+							className="cortext-import-sources__card"
 						>
-							<Icon icon={ source.icon } size={ 20 } />
-						</span>
-						<Heading level={ 4 }>{ source.title() }</Heading>
-						<Text variant="muted">{ source.description() }</Text>
-						<Text variant="muted" size="small">
-							{ source.meta() }
-						</Text>
-						<div>
-							<Button
-								variant="secondary"
-								onClick={ () => onPick( source.key ) }
+							<span
+								className="cortext-import-sources__icon"
+								aria-hidden="true"
 							>
-								{ source.action( { isConnected } ) }
-							</Button>
-						</div>
-					</li>
-				) ) }
+								<Icon icon={ source.icon } size={ 20 } />
+							</span>
+							<Heading level={ 4 }>{ source.title() }</Heading>
+							<Text variant="muted">
+								{ source.description() }
+							</Text>
+							<Text variant="muted" size="small">
+								{ source.meta() }
+							</Text>
+							<div>
+								<Button
+									variant="secondary"
+									onClick={ () => onPick( source.key ) }
+								>
+									{ source.action( { isConnected } ) }
+								</Button>
+							</div>
+						</li>
+					) ) }
 			</ul>
 		</section>
-	);
+	) );
 }
 
 // The collections and pages come from separate requests, and the pages can
