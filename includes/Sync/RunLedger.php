@@ -109,7 +109,7 @@ final class RunLedger {
 	 * @return array<string,int>
 	 */
 	public function rows_by_source_id( int $collection_id, array $source_ids ): array {
-		$source_ids = array_values( array_filter( $source_ids ) );
+		$source_ids = array_values( array_filter( array_map( 'strval', $source_ids ), 'strlen' ) );
 		if ( array() === $source_ids ) {
 			return array();
 		}
@@ -155,7 +155,7 @@ final class RunLedger {
 	 * @return array<string,int>
 	 */
 	public function rows_that_left( int $collection_id, array $source_ids ): array {
-		$source_ids = array_values( array_filter( $source_ids ) );
+		$source_ids = array_values( array_filter( array_map( 'strval', $source_ids ), 'strlen' ) );
 		if ( array() === $source_ids ) {
 			return array();
 		}
