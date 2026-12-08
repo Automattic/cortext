@@ -1,0 +1,14 @@
+.cortext-folder-conflict-notice {
+
+	&__title,
+	&__path {
+		margin: 0;
+	}
+
+	&__path {
+		margin-top: 2px;
+		font-size: 12px;
+		opacity: 0.75;
+		overflow-wrap: anywhere;
+	}
+}

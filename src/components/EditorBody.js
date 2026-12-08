@@ -65,6 +65,7 @@ import {
 } from '../documents/readOnly';
 import { selectCurrentPostReadOnlyState } from '../documents/readOnlyStore';
 import LifecycleNotice from './lifecycle/LifecycleNotice';
+import FolderConflictNotice from '../folder/FolderConflictNotice';
 import PasteAsMenu from '../blocks/bookmark/PasteAsMenu';
 import { mirrorDesignTokens } from './AppearanceProvider';
 import {
@@ -2324,6 +2325,7 @@ export default function EditorBody( {
 					onRestored={ onRestored }
 				/>
 			) }
+			<FolderConflictNotice postId={ postId } record={ record } />
 			{ /* Always mounted, so locking and unlocking keep the canvas iframe
 			and its selection. `display: contents` leaves the canvas layout
 			to the surrounding flex containers. */ }

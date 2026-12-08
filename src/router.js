@@ -30,6 +30,7 @@ import Tour from './tour/Tour';
 import { TourProvider } from './tour/TourContext';
 import { unlock } from './lock-unlock';
 import { carryPinnedPeek, stringifySearch } from './router/peekSearch';
+import useFolderChanges from './folder/useFolderChanges';
 
 const {
 	createRouter,
@@ -45,6 +46,7 @@ const {
 function RootLayout() {
 	const { collapsed, width, toggleCollapsed, setWidth } = useSidebarLayout();
 	const canvasRef = useRef( null );
+	useFolderChanges();
 
 	useEffect( () => {
 		const onKeyDown = ( event ) => {
