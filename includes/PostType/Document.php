@@ -260,11 +260,29 @@ final class Document {
 	 * @return string[]
 	 */
 	public static function rest_field_meta_keys( WP_Post $post, string $context = 'edit' ): array {
+		$shown_only = self::sends_only_shown_properties( $post, $context );
+		// The public page keeps these behind the password too.
+		if ( $shown_only && '' !== $post->post_password ) {
+			return array();
+		}
 		return self::field_meta_keys_for_collections(
 			( new Documents() )->find_visible_traits_for_document( $post ),
 			$context,
-			self::shows_own_values( $post, $context )
+			self::shows_own_values( $post, $context ),
+			$shown_only
 		);
+	}
+
+	/**
+	 * Whether a REST read of a document carries only the properties its public
+	 * page shows, those its collections don't hide in the row detail. Whoever
+	 * can edit the document gets them all.
+	 *
+	 * @param WP_Post $document Document.
+	 * @param string  $context  REST context (`edit` or `view`).
+	 */
+	public static function sends_only_shown_properties( WP_Post $document, string $context ): bool {
+		return 'view' === $context && ! current_user_can( 'edit_post', (int) $document->ID );
 	}
 
 	/**
@@ -291,15 +309,20 @@ final class Document {
 	 * @param bool      $shows_own_values Whether the document's own values are
 	 *                                    readable whatever its collections'
 	 *                                    status (see `shows_own_values()`).
+	 * @param bool      $shown_only       Whether to leave out the properties each
+	 *                                    collection hides in the row detail.
 	 * @return string[]
 	 */
-	public static function field_meta_keys_for_collections( array $collections, string $context = 'edit', bool $shows_own_values = false ): array {
+	public static function field_meta_keys_for_collections( array $collections, string $context = 'edit', bool $shows_own_values = false, bool $shown_only = false ): array {
 		$keys = array();
 		foreach ( $collections as $trait_post ) {
 			if ( ! $shows_own_values && ! self::can_access_collection_fields( $trait_post, $context ) ) {
 				continue;
 			}
-			foreach ( self::collection_field_ids( (int) $trait_post->ID ) as $field_id ) {
+			$field_ids = $shown_only
+				? self::detail_layout_visible_field_ids( (int) $trait_post->ID )
+				: self::collection_field_ids( (int) $trait_post->ID );
+			foreach ( $field_ids as $field_id ) {
 				$field_type = (string) get_post_meta( $field_id, 'type', true );
 				if ( FieldTypeRegistry::is_computed( $field_type ) ) {
 					continue;
