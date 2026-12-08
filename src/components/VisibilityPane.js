@@ -16,7 +16,7 @@ import { DataViews, filterSortAndPaginate } from '@wordpress/dataviews/wp';
 import { dateI18n, getSettings as getDateSettings } from '@wordpress/date';
 import { useNavigate } from '@tanstack/react-router';
 
-import './PublishedDocumentsPane.scss';
+import './VisibilityPane.scss';
 
 import DocumentIcon from './DocumentIcon';
 import { DEFAULT_GRID_PREVIEW_SIZE } from './dataViewAdapter';
@@ -88,7 +88,7 @@ function formatModified( value ) {
 	return dateI18n( format, value );
 }
 
-export default function PublishedDocumentsPane( { isActive } ) {
+export default function VisibilityPane( { isActive } ) {
 	const [ view, setView ] = useState( DEFAULT_VIEW );
 	const navigate = useNavigate();
 

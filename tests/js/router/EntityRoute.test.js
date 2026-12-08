@@ -75,7 +75,7 @@ jest.mock( '../../../src/components/Skeleton', () => ( {
 	CanvasProgressBar: () => null,
 } ) );
 jest.mock( '../../../src/components/CanvasSkeleton', () => () => null );
-jest.mock( '../../../src/components/PublishedDocumentsPane', () => () => null );
+jest.mock( '../../../src/components/VisibilityPane', () => () => null );
 jest.mock( '../../../src/components/TraitsPane', () => () => null );
 const mockTopBar = jest.fn( () => null );
 jest.mock(

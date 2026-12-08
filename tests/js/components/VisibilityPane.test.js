@@ -99,7 +99,7 @@ import { DataViews } from '@wordpress/dataviews/wp';
 import { useNavigate } from '@tanstack/react-router';
 
 import { DEFAULT_GRID_PREVIEW_SIZE } from '../../../src/components/dataViewAdapter';
-import PublishedDocumentsPane from '../../../src/components/PublishedDocumentsPane';
+import VisibilityPane from '../../../src/components/VisibilityPane';
 import {
 	POST_TYPE,
 	PUBLISHED_DOCUMENTS_QUERY,
@@ -130,9 +130,9 @@ beforeEach( () => {
 	} );
 } );
 
-describe( 'PublishedDocumentsPane', () => {
+describe( 'VisibilityPane', () => {
 	it( 'loads the panel with one published document query', () => {
-		render( <PublishedDocumentsPane isActive /> );
+		render( <VisibilityPane isActive /> );
 
 		expect( useEntityRecords ).toHaveBeenCalledTimes( 1 );
 		expect( useEntityRecords ).toHaveBeenCalledWith(
@@ -158,7 +158,7 @@ describe( 'PublishedDocumentsPane', () => {
 	} );
 
 	it( 'skips the query while the pane is inactive', () => {
-		render( <PublishedDocumentsPane isActive={ false } /> );
+		render( <VisibilityPane isActive={ false } /> );
 
 		expect( useEntityRecords ).toHaveBeenCalledWith(
 			'postType',
@@ -177,7 +177,7 @@ describe( 'PublishedDocumentsPane', () => {
 		} );
 
 		try {
-			render( <PublishedDocumentsPane isActive /> );
+			render( <VisibilityPane isActive /> );
 
 			expect( screen.queryByTestId( 'spinner' ) ).not.toBeInTheDocument();
 			expect( DataViews ).not.toHaveBeenCalled();
@@ -202,13 +202,13 @@ describe( 'PublishedDocumentsPane', () => {
 
 		try {
 			const { rerender } = render(
-				<PublishedDocumentsPane isActive={ false } />
+				<VisibilityPane isActive={ false } />
 			);
 			act( () => {
 				jest.advanceTimersByTime( 1000 );
 			} );
 
-			rerender( <PublishedDocumentsPane isActive /> );
+			rerender( <VisibilityPane isActive /> );
 
 			expect( screen.queryByTestId( 'spinner' ) ).not.toBeInTheDocument();
 		} finally {
@@ -224,7 +224,7 @@ describe( 'PublishedDocumentsPane', () => {
 			hasResolved: false,
 		} );
 
-		render( <PublishedDocumentsPane isActive /> );
+		render( <VisibilityPane isActive /> );
 
 		expect( screen.queryByTestId( 'spinner' ) ).not.toBeInTheDocument();
 		expect( screen.getByText( 'Public Page' ) ).toBeInTheDocument();
@@ -232,7 +232,7 @@ describe( 'PublishedDocumentsPane', () => {
 	} );
 
 	it( 'passes DataViews 18 layout defaults to the published documents table', () => {
-		render( <PublishedDocumentsPane isActive /> );
+		render( <VisibilityPane isActive /> );
 
 		expect( DataViews ).toHaveBeenCalledTimes( 1 );
 		expect( DataViews.mock.calls[ 0 ][ 0 ].defaultLayouts ).toEqual( {
@@ -269,7 +269,7 @@ describe( 'PublishedDocumentsPane', () => {
 			hasResolved: true,
 		} );
 
-		render( <PublishedDocumentsPane isActive /> );
+		render( <VisibilityPane isActive /> );
 
 		expect( DataViews ).toHaveBeenCalledTimes( 1 );
 		expect( screen.getByText( 'Public Page' ) ).toBeInTheDocument();

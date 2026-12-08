@@ -30,7 +30,7 @@ import CanvasSkeleton from '../components/CanvasSkeleton';
 import { RowMutationContext } from '../components/EditableCell';
 import ExperimentsPane from '../components/ExperimentsPane';
 import ImportPane from '../components/ImportPane';
-import PublishedDocumentsPane from '../components/PublishedDocumentsPane';
+import VisibilityPane from '../components/VisibilityPane';
 import TraitsPane from '../components/TraitsPane';
 import LifecycleView from '../components/lifecycle/LifecycleView';
 import { ARCHIVED, TRASH } from '../components/lifecycle/lifecycleStates';
@@ -633,7 +633,7 @@ export default function EntityRoute( { history } ) {
 				) }
 				{ publicWebAffordances ? (
 					<WorkspacePane active={ active.kind === 'published' }>
-						<PublishedDocumentsPane
+						<VisibilityPane
 							isActive={ active.kind === 'published' }
 						/>
 					</WorkspacePane>
