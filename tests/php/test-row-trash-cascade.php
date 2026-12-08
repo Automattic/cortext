@@ -17,6 +17,7 @@ use Cortext\PostType\TrashCascade;
 use Cortext\Relations;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
+use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
 
@@ -104,6 +105,29 @@ final class Test_Row_Trash_Cascade extends BaseTestCase {
 			get_post_status( $independently_trashed ),
 			'Rows that were already in trash without the marker stay there after the collection restore.'
 		);
+	}
+
+	public function test_restore_is_rejected_while_the_rows_only_collection_is_in_trash(): void {
+		[ $collection_id, $row_ids ] = $this->create_collection_with_rows( 1 );
+		wp_trash_post( $row_ids[0] );
+		wp_trash_post( $collection_id );
+
+		$error = ( new TrashCascade() )->restore_container_error( $row_ids[0] );
+
+		$this->assertInstanceOf( WP_Error::class, $error );
+		$this->assertSame( 'cortext_document_trashed_container', $error->get_error_code() );
+		$this->assertSame( 409, $error->get_error_data()['status'] );
+		$this->assertSame( "Couldn't restore this document. Restore its collection first.", $error->get_error_message() );
+	}
+
+	public function test_restore_is_allowed_while_another_collection_of_the_row_is_live(): void {
+		[ $collection_a, $row_ids ] = $this->create_collection_with_rows( 1 );
+		$collection_b               = $this->create_collection();
+		$this->add_membership( $row_ids[0], $collection_b );
+		wp_trash_post( $row_ids[0] );
+		wp_trash_post( $collection_a );
+
+		$this->assertNull( ( new TrashCascade() )->restore_container_error( $row_ids[0] ) );
 	}
 
 	public function test_permanent_delete_of_collection_removes_all_rows(): void {
