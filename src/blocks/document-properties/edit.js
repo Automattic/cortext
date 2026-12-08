@@ -613,7 +613,7 @@ export default function Edit( { clientId, isSelected } ) {
 		// Keep the hidden block selectable and give users a quick way to show
 		// properties again.
 		const label = sprintf(
-			/* translators: %d: number of collapsed fields. */
+			/* translators: %d: number of collapsed properties. */
 			_n(
 				'%d property collapsed',
 				'%d properties collapsed',

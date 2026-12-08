@@ -10,7 +10,7 @@ This page covers the main pieces and what you can do with them. Cortext is in be
 
 **Collections** are the documents that share a trait, such as Books, People, or Tasks. A collection is a document too, and its page is where you set up that trait's properties and look at its documents.
 
-**Properties** are the typed slots a trait defines, such as Price or Status. When you add a property you pick its type: Text, Number, Select, Multi-select, Date, Date and time, Checkbox, Files & media, URL, Email, Phone, Place, Relation, Rollup, Formula, or ID. The type decides how you enter a value and how Cortext shows it. You can change a property's type later, except for the ones Cortext fills in. A Place keeps a name or address and, when it has them, the coordinates, and links to the spot on OpenStreetMap; type a place and press Enter to look it up there. An ID numbers documents as they join the collection, like TASK-42, and never hands a number out twice. Created, Last edited, Created by and Last edited by are built in: turn them on from View options, under Properties.
+**Properties** are the typed slots a trait defines, such as Price or Status. When you add a property you pick its type: Text, Number, Select, Multi-select, Date, Date and time, Checkbox, Files & media, Person, URL, Email, Phone, Place, Relation, Rollup, Formula, or ID. The type decides how you enter a value and how Cortext shows it. You can change a property's type later, except for the ones Cortext fills in. A Place keeps a name or address and, when it has them, the coordinates, and links to the spot on OpenStreetMap; type a place and press Enter to look it up there. An ID numbers documents as they join the collection, like TASK-42, and never hands a number out twice. Created, Last edited, Created by and Last edited by are built in: turn them on from View options, under Properties.
 
 Each **document in a collection** has its own values for its trait's properties. It is a document like any other, so you can open it and write longer content below its properties.
 
@@ -19,6 +19,8 @@ Each **document in a collection** has its own values for its trait's properties.
 **Relations** connect documents across collections. A Relation property on Books that points at People lets you link each book to its author, and the link works from both sides.
 
 **Files & media** properties hold attachments from the media library. Each document can have several files, shown as thumbnails for images and PDFs with a preview, and as file names for everything else. Drag them to change the order.
+
+**Person** properties hold people from your workspace, shown with their avatars. Search by name to add someone; only people who can open the document show up. Someone without an account on the site can go in too: type their name and pick "Add". They show with their initials. People imported with an email become that person once they have an account here. A Person property takes several people unless you limit it to one in its settings. Filter by who is on a document, or sort by name.
 
 **Rollups** summarize what a relation points to. A Rollup property can pull a value from the related documents, such as counting them or adding up one of their number properties.
 
@@ -44,6 +46,38 @@ Each **document in a collection** has its own values for its trait's properties.
 - **Make something stand out.** Type `/callout` (or pick Note, Tip, or Warning) to add a tinted box with an icon. Change the icon and color from the toolbar, and put any blocks inside it.
 - **Bookmark a link.** Paste a link on an empty line and pick Bookmark in the "Paste as" menu to show it as a card with the page's title, description and image. You can also insert the "Bookmark" block and paste the link there.
 - **Publish.** Publish a document to render it on your public site with the active WordPress theme.
+
+## Getting around
+
+- **Home.** Home opens the document you set as your workspace home. Pick one with "Set as home" in its menu.
+- **Favorites and recents.** Star a document with "Add to favorites" to keep it at the top of the sidebar. Recents lists the last five documents you opened. Both are yours alone: other people on the site have their own.
+- **Search and commands.** Press Cmd+K (Ctrl+K on Windows), or click "Search or run a command", to find a document or run an action. The highlighted result shows a preview.
+- **Mentions.** Type `@` in a document to link another document, or a person. Type `#` to give the document a trait.
+- **Backlinks.** A document's backlinks button lists every document that mentions it.
+- **The tour.** New workspaces start with a short tour. Skip it, or run "Take the tour" from the command palette later. An empty workspace offers sample content to play with.
+
+## Archive, Lock and Trash
+
+- **Archive** a document when you're done with it but want to keep it. It becomes read only and leaves the sidebar and search, and so do the documents inside it. Find it again in the Archived view, at the bottom of the sidebar, and choose "Unarchive" to bring it back.
+- **Lock** a document to stop accidental edits. Anyone who can edit it can unlock it.
+- **Move to Trash** takes a document, and the documents inside it, out of the workspace. Trash, at the bottom of the sidebar, lets you restore them or delete them for good. Moving a collection to Trash takes its documents with it.
+
+## Import from Notion
+
+Open Settings, then Import, and pick how to bring your Notion content in:
+
+- **Connect Notion** with an integration token, then pick the pages and databases to import. Pages come in as documents and databases as collections, with their properties, views, icons, covers, files and dates.
+- **Upload a Notion export**, if you can't add an integration. Export from Notion as HTML (Markdown exports aren't supported), upload the ZIP, and pick what to import.
+
+"Check first" shows what the picked collections would leave out before anything is written. Once an import finishes, Imports lists what came in and what didn't, and why. Importing the same pages again updates what came in before instead of making copies.
+
+## Experiments
+
+Settings, then Experiments, lists features that aren't ready for everyone yet. Site admins can turn them on for the whole site. An experiment can change or go away between releases.
+
+## The desktop app
+
+The Mac app runs Cortext on its own copy of WordPress, so there's nothing to set up. Your workspace lives in `~/Library/Application Support/cortext-desktop/site/`. The app checks for updates on launch and every few hours, and asks before restarting to apply one. Keep it in Applications, since updates need that.
 
 ## Where your data lives
 

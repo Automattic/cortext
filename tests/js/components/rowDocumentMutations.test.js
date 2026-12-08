@@ -38,6 +38,24 @@ describe( 'rowDocumentMutations', () => {
 		} );
 	} );
 
+	it( 'saves the users and guests of a person property together', () => {
+		expect(
+			rowDocumentFieldPayload( 'field-7', {
+				users: [ 3 ],
+				guests: [ { name: 'Rosa Ortega' } ],
+			} )
+		).toEqual( {
+			meta: {
+				'field-7': [ 3 ],
+				'person-guests-7': '[{"name":"Rosa Ortega"}]',
+			},
+		} );
+		expect(
+			rowDocumentFieldPayload( 'field-7', { users: [], guests: [] } )
+				.meta[ 'person-guests-7' ]
+		).toBeNull();
+	} );
+
 	it( 'saves only the changed collection field in meta', async () => {
 		const saveEntityRecord = jest.fn().mockResolvedValue( { id: 9 } );
 

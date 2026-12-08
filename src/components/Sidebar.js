@@ -108,6 +108,7 @@ import {
 	useDocumentSelection,
 	useFavoriteToggle,
 } from '../documents';
+import { setHomeDocument } from '../documents/actions';
 import {
 	createTemplate,
 	notifyTemplatesChanged,
@@ -186,6 +187,7 @@ export default function Sidebar( {
 		isResolving: isResolvingFavorites,
 	} = useFavorites();
 	const { saveEntityRecord } = useDispatch( 'core' );
+	const { createErrorNotice } = useDispatch( 'core/notices' );
 	const {
 		tree,
 		pages,
@@ -405,7 +407,7 @@ export default function Sidebar( {
 	const archivedButtonLabel =
 		archivedCount > 0
 			? sprintf(
-					/* translators: %d: number of archived items */
+					/* translators: %d: number of archived documents */
 					_n(
 						'Archived, %d document',
 						'Archived, %d documents',
@@ -475,10 +477,10 @@ export default function Sidebar( {
 				return;
 			}
 			try {
-				await setHome( ident );
+				await setHomeDocument( ident, { setHome, createErrorNotice } );
 			} catch {}
 		},
-		[ setHome ]
+		[ createErrorNotice, setHome ]
 	);
 
 	const isRowHome = useCallback(
@@ -873,7 +875,7 @@ export default function Sidebar( {
 															icon={ chevronDown }
 															size="small"
 															label={ __(
-																'Create a document or collection',
+																'New document or collection',
 																'cortext'
 															) }
 															onClick={ onToggle }

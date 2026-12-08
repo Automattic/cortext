@@ -7,6 +7,7 @@ import './FormulaConfig.scss';
 
 import { useCollectionFieldsContext } from '../CollectionFieldsContext';
 import { fieldTypeLabel } from './fieldTypes';
+import { isComposingEvent } from '../../utils/keyboard';
 
 // Labels are localized for display, while reference names remain stable parts
 // of the formula DSL.
@@ -79,6 +80,7 @@ const UNSUPPORTED_FIELD_REF_TYPES = new Set( [
 	'relation',
 	'rollup',
 	'files',
+	'person',
 ] );
 
 const OPERATORS = [ '+', '-', '*', '/', '=', '!=', '>', '<', '>=', '<=' ];
@@ -645,7 +647,10 @@ export default function FormulaConfig( {
 							);
 						} }
 						onKeyDown={ ( event ) => {
-							if ( suggestions.length === 0 ) {
+							if (
+								suggestions.length === 0 ||
+								isComposingEvent( event )
+							) {
 								return;
 							}
 							if ( event.key === 'ArrowDown' ) {
@@ -818,7 +823,7 @@ function FormulaReference() {
 				/>
 				<p>
 					{ __(
-						"Use single-value properties, formulas, and built-in properties. Multi-select, relation, rollup, and files properties aren't available in v0.",
+						"Use single-value properties, formulas, and built-in properties. Multi-select, relation, rollup, files, and person properties aren't available in v0.",
 						'cortext'
 					) }
 				</p>

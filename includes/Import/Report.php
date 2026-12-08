@@ -40,8 +40,9 @@
  *   file doesn't include it).
  * - `file_not_copied`: `file_expired` (the link to the file ran out),
  *   `file_too_large` (detail: the site's upload limit, formatted),
- *   `file_type_not_allowed`, `file_not_in_export` and `file_failed`
- *   (detail: the error, when there is one).
+ *   `file_type_not_allowed`, `file_not_in_export`, `file_damaged` (the
+ *   source no longer has the file, or hands over something else in its
+ *   place) and `file_failed` (detail: the error, when there is one).
  * - `save_failed`: `save_error` (detail: the error).
  * - `link_not_imported`: `page_not_imported` (detail: the linked page's id
  *   in the source).
@@ -77,6 +78,7 @@ final class Report {
 	public const CAUSE_FILE_TOO_LARGE        = 'file_too_large';
 	public const CAUSE_FILE_TYPE_NOT_ALLOWED = 'file_type_not_allowed';
 	public const CAUSE_FILE_NOT_IN_EXPORT    = 'file_not_in_export';
+	public const CAUSE_FILE_DAMAGED          = 'file_damaged';
 	public const CAUSE_FILE_FAILED           = 'file_failed';
 	public const CAUSE_SAVE_ERROR            = 'save_error';
 	public const CAUSE_PAGE_NOT_IMPORTED     = 'page_not_imported';

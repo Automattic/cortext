@@ -301,7 +301,6 @@ $list-row-open-background: #f3f3f3;
 		margin: -1px;
 		padding: 0;
 		border: 0;
-		clip: rect(0 0 0 0);
 		clip-path: inset(50%);
 		overflow: hidden;
 		white-space: nowrap;
@@ -521,7 +520,9 @@ $list-row-open-background: #f3f3f3;
 	.dataviews-view-list__field-value
 	.cortext-place-edit__toggle.components-button,
 	.dataviews-view-list__field-value
-	.cortext-files-edit__toggle.components-button {
+	.cortext-files-edit__toggle.components-button,
+	.dataviews-view-list__field-value
+	.cortext-person-edit__toggle.components-button {
 		width: 100%;
 		min-width: 0;
 		max-width: 100%;

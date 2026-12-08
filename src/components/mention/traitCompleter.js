@@ -16,7 +16,7 @@ import { addDocumentTrait } from '../../documents/writeTraits';
 import useDocumentTraits from '../../hooks/useDocumentTraits';
 import { useDocumentPropertiesContext } from '../DocumentPropertiesContext';
 import { fetchCortextLinkSuggestions } from '../fetchCortextLinkSuggestions';
-import { getMentionCompletion, getMentionOptionLabel } from './completer';
+import { getMentionCompletion, getMentionOptionLabel } from './options';
 import { revertMentionInBlock, typedTrigger } from './revertMention';
 
 export const TRAIT_COMPLETER_NAME = 'cortext/trait';

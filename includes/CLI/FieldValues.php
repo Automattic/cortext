@@ -76,13 +76,15 @@ final class FieldValues {
 
 		$this->ensure_post_types();
 
-		$index          = new FieldValueIndex();
-		$collection_ids = $this->collection_ids_from_args( $assoc_args );
-		$total_rows     = 0;
-		$total_values   = 0;
+		$index        = new FieldValueIndex();
+		$results      = $index->rebuild_collections(
+			$this->collection_ids_from_args( $assoc_args ),
+			! isset( $assoc_args['collection'] )
+		);
+		$total_rows   = 0;
+		$total_values = 0;
 
-		foreach ( $collection_ids as $collection_id ) {
-			$result        = $index->rebuild_collection( $collection_id );
+		foreach ( $results as $collection_id => $result ) {
 			$total_rows   += (int) $result['indexedRows'];
 			$total_values += (int) $result['valueRows'];
 			\WP_CLI::line(

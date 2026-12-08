@@ -4,18 +4,12 @@ import apiFetch from '@wordpress/api-fetch';
 
 const MANUAL_SORT_ID = 'manual';
 const PUBLIC_PER_PAGE = 100;
-const SYSTEM_SORT_FIELDS = new Set( [ 'title', 'created_at', 'modified_at' ] );
-const SORTABLE_FIELD_TYPES = new Set( [
-	'text',
-	'email',
-	'phone',
-	'url',
-	'place',
-	'number',
-	'date',
-	'datetime',
-	'checkbox',
-	'select',
+const SYSTEM_SORT_FIELDS = new Set( [
+	'title',
+	'created_at',
+	'modified_at',
+	'created_by',
+	'modified_by',
 ] );
 
 export function isPublicSortSupported( sort, fields = [] ) {
@@ -36,7 +30,7 @@ export function isPublicSortSupported( sort, fields = [] ) {
 
 	const fieldId = Number( match[ 1 ] );
 	const field = fields.find( ( candidate ) => candidate?.id === fieldId );
-	return SORTABLE_FIELD_TYPES.has( field?.type );
+	return field?.sortable === true;
 }
 
 // Shapes a saved sort or groupBy for the rows endpoint, or null when the

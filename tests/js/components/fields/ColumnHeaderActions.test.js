@@ -269,6 +269,7 @@ function Harness( {
 	onFieldCreated = jest.fn(),
 	onFieldFormatSaved = jest.fn(),
 	onRowsChanged = jest.fn(),
+	hiddenLabelCopy = false,
 } ) {
 	return (
 		<div className="cortext-data-view">
@@ -277,6 +278,11 @@ function Harness( {
 					<tr>
 						{ recordId ? (
 							<th>
+								{ hiddenLabelCopy ? (
+									<span
+										data-cortext-field-marker={ recordId }
+									/>
+								) : null }
 								<span data-cortext-field-marker={ recordId } />
 							</th>
 						) : null }
@@ -371,6 +377,67 @@ describe( 'ColumnHeaderActions', () => {
 		).toHaveAttribute( 'aria-checked', 'false' );
 	} );
 
+	it( 'mounts one set of actions per header when the label renders twice', async () => {
+		useCollectionFieldsContext.mockReturnValue( {
+			fields: [
+				{
+					id: 'field-77',
+					recordId: 77,
+					label: 'Amount',
+					cortextType: 'number',
+				},
+			],
+		} );
+
+		const { container } = render(
+			<Harness
+				collectionId={ 5 }
+				recordId={ 77 }
+				view={ { fields: [ 'field-77' ] } }
+				hiddenLabelCopy
+			/>
+		);
+
+		expect(
+			await screen.findByRole( 'button', { name: 'Amount' } )
+		).toBeInTheDocument();
+		expect(
+			container.querySelectorAll(
+				'th .cortext-column-header-actions:not(.cortext-column-header-actions--add)'
+			)
+		).toHaveLength( 1 );
+	} );
+
+	it( 'hides sort actions when the field cannot be sorted', async () => {
+		useCollectionFieldsContext.mockReturnValue( {
+			fields: [
+				{
+					id: 'field-77',
+					recordId: 77,
+					label: 'Attachments',
+					cortextType: 'files',
+					enableSorting: false,
+				},
+			],
+		} );
+
+		render(
+			<Harness
+				collectionId={ 5 }
+				recordId={ 77 }
+				view={ { fields: [ 'field-77' ] } }
+			/>
+		);
+
+		await screen.findByRole( 'button', { name: 'Rename' } );
+		expect(
+			screen.queryByRole( 'menuitemradio', { name: 'Sort ascending' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'menuitemradio', { name: 'Sort descending' } )
+		).not.toBeInTheDocument();
+	} );
+
 	it( 'shows the field type icon in custom column headers', async () => {
 		useCollectionFieldsContext.mockReturnValue( {
 			fields: [
@@ -458,7 +525,7 @@ describe( 'ColumnHeaderActions', () => {
 		);
 
 		fireEvent.click(
-			await screen.findByRole( 'button', { name: 'Property settings' } )
+			await screen.findByRole( 'button', { name: 'Property settings…' } )
 		);
 		fireEvent.change( screen.getByLabelText( 'Description' ), {
 			target: { value: 'How editors should fill this field.' },
@@ -544,7 +611,7 @@ describe( 'ColumnHeaderActions', () => {
 		);
 
 		fireEvent.click(
-			await screen.findByRole( 'button', { name: 'Property settings' } )
+			await screen.findByRole( 'button', { name: 'Property settings…' } )
 		);
 
 		expect(
@@ -593,7 +660,7 @@ describe( 'ColumnHeaderActions', () => {
 		);
 
 		fireEvent.click(
-			await screen.findByRole( 'button', { name: 'Property settings' } )
+			await screen.findByRole( 'button', { name: 'Property settings…' } )
 		);
 
 		expect( screen.getByLabelText( 'Description' ) ).toBeInTheDocument();
@@ -701,7 +768,7 @@ describe( 'ColumnHeaderActions', () => {
 		render( <Harness collectionId={ 5 } recordId={ 77 } /> );
 
 		fireEvent.click(
-			await screen.findByRole( 'button', { name: 'Delete' } )
+			await screen.findByRole( 'button', { name: 'Delete…' } )
 		);
 
 		expect(
@@ -741,7 +808,7 @@ describe( 'ColumnHeaderActions', () => {
 		render( <Harness collectionId={ 5 } recordId={ 77 } /> );
 
 		fireEvent.click(
-			await screen.findByRole( 'button', { name: 'Delete' } )
+			await screen.findByRole( 'button', { name: 'Delete…' } )
 		);
 
 		expect(
@@ -769,7 +836,7 @@ describe( 'ColumnHeaderActions', () => {
 		render( <Harness collectionId={ 5 } recordId={ 77 } /> );
 
 		expect(
-			await screen.findByRole( 'button', { name: 'Manage choices' } )
+			await screen.findByRole( 'button', { name: 'Edit options…' } )
 		).toBeInTheDocument();
 		expect(
 			screen.getByRole( 'button', { name: 'Change type…' } )

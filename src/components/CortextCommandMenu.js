@@ -343,7 +343,7 @@ export default function CortextCommandMenu( {
 					<Command.List label={ __( 'Command suggestions' ) }>
 						{ search && ! isDocumentSearchPending && (
 							<Command.Empty>
-								{ __( 'No results found.' ) }
+								{ __( 'Nothing matches.', 'cortext' ) }
 							</Command.Empty>
 						) }
 						<PaletteGroups search={ search } />

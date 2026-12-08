@@ -83,7 +83,7 @@ const HEADER_BOUNDARY_MOVE_UP_SCOPE_SELECTOR = [
 	'.block-editor-block-contextual-toolbar',
 	'.block-editor-block-toolbar',
 ].join( ',' );
-const OPEN_CANVAS_MENU_SELECTOR = '[data-dialog][role="menu"][data-open]';
+const OPEN_CANVAS_MENU_SELECTOR = '[role="menu"][data-open]';
 const CANVAS_TOOLBAR_SELECTOR = '.block-editor-block-contextual-toolbar';
 const CANVAS_MENU_TOOLBAR_OVERLAP_CLASS =
 	'cortext-canvas__block-canvas--menu-toolbar-overlap';
@@ -474,6 +474,61 @@ export function collectCollectionBodyClientIdsToRemove(
 			! removedClientIds.has( clientId ) &&
 			! snapshotClientIds.has( clientId )
 	);
+}
+
+// The root blocks the header guard removes or relocks. The editor body keys
+// these lists by content, so its repair effect runs when one of them changes
+// and not on every store update.
+export function collectHeaderGuardLists(
+	blocks,
+	ownerBlockName,
+	record,
+	postId
+) {
+	const protectedLockRepairs = [];
+	const collectionBodyClientIds = [];
+	const lockedCollectionBodyClientIds = [];
+	blocks.forEach( ( block ) => {
+		let desiredLock = null;
+		if (
+			DEFAULT_HEADER_BLOCK_NAMES.has( block.name ) ||
+			isCanvasOwnerBlock( block, record, postId )
+		) {
+			desiredLock = PROTECTED_HEADER_LOCK;
+		} else if (
+			isCollectionBodyBlock( block, ownerBlockName, record, postId )
+		) {
+			collectionBodyClientIds.push( block.clientId );
+			desiredLock = COLLECTION_LEGACY_BLOCK_LOCK;
+			if (
+				! lockNeedsRepair(
+					block.attributes?.lock,
+					COLLECTION_LEGACY_BLOCK_LOCK
+				)
+			) {
+				lockedCollectionBodyClientIds.push( block.clientId );
+			}
+		}
+		if (
+			desiredLock &&
+			lockNeedsRepair( block.attributes?.lock, desiredLock )
+		) {
+			protectedLockRepairs.push( {
+				clientId: block.clientId,
+				lock: desiredLock,
+			} );
+		}
+	} );
+	return {
+		duplicateHeaderIds: collectDuplicateHeaderClientIds(
+			blocks,
+			ownerBlockName,
+			postId
+		),
+		protectedLockRepairs,
+		collectionBodyClientIds,
+		lockedCollectionBodyClientIds,
+	};
 }
 
 export function areCanvasReadyRequirementsMet( {
@@ -951,12 +1006,9 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		headerEndIndex,
 		bodyBlockBeforeTitleId,
 		shouldHideHeaderInsertionPoint,
-		duplicateHeaderIds,
+		headerGuardListsKey,
 		shouldSeedEmptyBodyBlock,
 		emptyBodyInsertionIndex,
-		protectedLockRepairs,
-		collectionBodyClientIds,
-		lockedCollectionBodyClientIds,
 		isReadOnlyDocument,
 	} = useSelect(
 		( select ) => {
@@ -1005,50 +1057,6 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 				insertionPoint?.rootClientId ?? ROOT_BLOCK_LIST;
 			const insertionPointIndex =
 				insertionPoint?.index ?? Number.POSITIVE_INFINITY;
-			const duplicateIds = collectDuplicateHeaderClientIds(
-				blocks,
-				ownerBlockName,
-				postId
-			);
-			const lockRepairs = [];
-			const bodyClientIds = [];
-			const lockedBodyClientIds = [];
-			blocks.forEach( ( block ) => {
-				let desiredLock = null;
-				if (
-					DEFAULT_HEADER_BLOCK_NAMES.has( block.name ) ||
-					isCanvasOwnerBlock( block, record, postId )
-				) {
-					desiredLock = PROTECTED_HEADER_LOCK;
-				} else if (
-					isCollectionBodyBlock(
-						block,
-						ownerBlockName,
-						record,
-						postId
-					)
-				) {
-					bodyClientIds.push( block.clientId );
-					desiredLock = COLLECTION_LEGACY_BLOCK_LOCK;
-					if (
-						! lockNeedsRepair(
-							block.attributes?.lock,
-							COLLECTION_LEGACY_BLOCK_LOCK
-						)
-					) {
-						lockedBodyClientIds.push( block.clientId );
-					}
-				}
-				if (
-					desiredLock &&
-					lockNeedsRepair( block.attributes?.lock, desiredLock )
-				) {
-					lockRepairs.push( {
-						clientId: block.clientId,
-						lock: desiredLock,
-					} );
-				}
-			} );
 			return {
 				coverIndex: names.indexOf( DOCUMENT_COVER_BLOCK ),
 				titleIndex: currentTitleIndex,
@@ -1076,15 +1084,28 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 					currentHeaderEndIndex > -1 &&
 					insertionPointRootClientId === ROOT_BLOCK_LIST &&
 					insertionPointIndex <= currentHeaderEndIndex,
-				duplicateHeaderIds: duplicateIds,
+				headerGuardListsKey: JSON.stringify(
+					collectHeaderGuardLists(
+						blocks,
+						ownerBlockName,
+						record,
+						postId
+					)
+				),
 				isReadOnlyDocument:
 					selectCurrentPostReadOnlyState( select ) !== null,
-				protectedLockRepairs: lockRepairs,
-				collectionBodyClientIds: bodyClientIds,
-				lockedCollectionBodyClientIds: lockedBodyClientIds,
 			};
 		},
 		[ ownerBlockName, postId, record ]
+	);
+	const {
+		duplicateHeaderIds,
+		protectedLockRepairs,
+		collectionBodyClientIds,
+		lockedCollectionBodyClientIds,
+	} = useMemo(
+		() => JSON.parse( headerGuardListsKey ),
+		[ headerGuardListsKey ]
 	);
 	const {
 		insertBlocks,
@@ -1457,10 +1478,38 @@ function HideHeaderBlockKebab( { postId, postType } ) {
 	return null;
 }
 
+// Listens for keydown in the shell document and in the canvas iframe. The
+// iframe gets a new document when it loads or remounts, so the listener
+// follows its `load` event (caught in the capture phase, since it does not
+// bubble).
+export function listenToCanvasKeydown( canvasRoot, onKeyDown ) {
+	const ownerDocument = canvasRoot?.ownerDocument ?? document;
+	let iframeDocument = null;
+	const attachToIframe = () => {
+		const nextDocument =
+			canvasRoot?.querySelector( 'iframe' )?.contentDocument ?? null;
+		if ( nextDocument === iframeDocument ) {
+			return;
+		}
+		iframeDocument?.removeEventListener( 'keydown', onKeyDown, true );
+		iframeDocument = nextDocument;
+		iframeDocument?.addEventListener( 'keydown', onKeyDown, true );
+	};
+
+	ownerDocument.addEventListener( 'keydown', onKeyDown, true );
+	attachToIframe();
+	canvasRoot?.addEventListener( 'load', attachToIframe, true );
+	return () => {
+		ownerDocument.removeEventListener( 'keydown', onKeyDown, true );
+		iframeDocument?.removeEventListener( 'keydown', onKeyDown, true );
+		canvasRoot?.removeEventListener( 'load', attachToIframe, true );
+	};
+}
+
 function ProtectedBlockShortcutGuard( { postId, postType, canvasRootRef } ) {
 	const record = useDocumentRecord( postType, postId );
 	const ownerBlockName = getCanvasOwnerBlockNameForRecord( record );
-	const { protectedClientIds, selectedClientIds } = useSelect(
+	const { protectedClientIdsKey, selectedClientIds } = useSelect(
 		( select ) => {
 			const store = select( blockEditorStore );
 			const blocks = store.getBlocks();
@@ -1481,12 +1530,17 @@ function ProtectedBlockShortcutGuard( { postId, postType, canvasRootRef } ) {
 				}
 			} );
 
+			// A string keeps the result equal while the ids stay the same.
 			return {
-				protectedClientIds: protectedIds,
+				protectedClientIdsKey: JSON.stringify( protectedIds ),
 				selectedClientIds: selectedIds,
 			};
 		},
 		[ ownerBlockName, postId, record ]
+	);
+	const protectedClientIds = useMemo(
+		() => JSON.parse( protectedClientIdsKey ),
+		[ protectedClientIdsKey ]
 	);
 
 	useEffect( () => {
@@ -1541,19 +1595,7 @@ function ProtectedBlockShortcutGuard( { postId, postType, canvasRootRef } ) {
 			}
 		};
 
-		const ownerDocument = canvasRootRef?.current?.ownerDocument ?? document;
-		const iframeDocument =
-			canvasRootRef?.current?.querySelector( 'iframe' )
-				?.contentDocument ?? null;
-		const documents = [ ownerDocument, iframeDocument ].filter( Boolean );
-		documents.forEach( ( doc ) =>
-			doc.addEventListener( 'keydown', onKeyDown, true )
-		);
-		return () => {
-			documents.forEach( ( doc ) =>
-				doc.removeEventListener( 'keydown', onKeyDown, true )
-			);
-		};
+		return listenToCanvasKeydown( canvasRootRef?.current, onKeyDown );
 	}, [ canvasRootRef, protectedClientIds, selectedClientIds ] );
 
 	return null;

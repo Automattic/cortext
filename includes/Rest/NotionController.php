@@ -1053,6 +1053,15 @@ final class NotionController {
 			$rows           = $importer->import_rows( (int) $collection_id, $results, $report, $job_id );
 			$before         = $job['skipped'];
 			$job['skipped'] = $report->to_array();
+			// Nothing was left out, so it's a note, and one per job is enough.
+			if ( $rows['people_by_name'] && ! in_array( 'people_by_name', array_column( $job['notes'] ?? array(), 'reason' ), true ) ) {
+				$job['notes'][] = array(
+					'collection_id' => (int) $collection_id,
+					'collection'    => (string) get_post_field( 'post_title', (int) $collection_id ),
+					'property'      => '',
+					'reason'        => 'people_by_name',
+				);
+			}
 
 			$state             = $this->load_content_state( $job_id );
 			$state['queue']    = array_merge( $state['queue'], $rows['content'] );
@@ -1871,6 +1880,10 @@ final class NotionController {
 		$deadline = $this->tick_deadline();
 		$worked   = false;
 		$importer = new Importer();
+		// An export has no users to ask Notion about.
+		if ( $notion instanceof Client ) {
+			$importer->look_up_users_with( $notion );
+		}
 
 		$copied = $this->copy_files_values( $notion, $job_id, $job, $state, $importer, $deadline, $worked );
 		if ( is_wp_error( $copied ) ) {
@@ -2967,7 +2980,7 @@ final class NotionController {
 				$is_page
 					? __( 'This page was imported before, and you can’t edit it.', 'cortext' )
 					/* translators: %s: collection title */
-					: sprintf( __( '%s was imported before, and you can’t edit it.', 'cortext' ), $title ),
+					: sprintf( __( '“%s” was imported before, and you can’t edit it.', 'cortext' ), $title ),
 				array( 'status' => rest_authorization_required_code() )
 			);
 		}
@@ -2977,12 +2990,12 @@ final class NotionController {
 			$message = $is_page
 				? __( 'This page was imported before and is archived. Unarchive it to import it again.', 'cortext' )
 				/* translators: %s: collection title */
-				: sprintf( __( '%s was imported before and is archived. Unarchive it to import it again.', 'cortext' ), $title );
+				: sprintf( __( '“%s” was imported before and is archived. Unarchive it to import it again.', 'cortext' ), $title );
 		} elseif ( DocumentFreeze::is_frozen( $document_id ) ) {
 			$message = $is_page
 				? __( 'This page was imported before and is locked. Unlock it to import it again.', 'cortext' )
 				/* translators: %s: collection title */
-				: sprintf( __( '%s was imported before and is locked. Unlock it to import it again.', 'cortext' ), $title );
+				: sprintf( __( '“%s” was imported before and is locked. Unlock it to import it again.', 'cortext' ), $title );
 		}
 
 		return null === $message ? null : new WP_Error( 'cortext_notion_import_collection_blocked', $message, array( 'status' => 409 ) );

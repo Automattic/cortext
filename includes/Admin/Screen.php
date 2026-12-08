@@ -24,6 +24,8 @@ use Cortext\Theming\Preferences;
 
 final class Screen {
 
+	// Who can open the workspace. Mentions treat these users as members.
+	public const CAPABILITY     = 'edit_posts';
 	public const MENU_SLUG      = 'cortext';
 	public const HOOK_SUFFIX    = 'toplevel_page_' . self::MENU_SLUG;
 	private const SCRIPT_HANDLE = 'cortext-shell';
@@ -44,7 +46,7 @@ final class Screen {
 		add_menu_page(
 			__( 'Cortext', 'cortext' ),
 			__( 'Cortext', 'cortext' ),
-			'edit_posts',
+			self::CAPABILITY,
 			self::MENU_SLUG,
 			array( $this, 'render' ),
 			'dashicons-welcome-write-blog',

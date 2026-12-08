@@ -13,6 +13,7 @@ use Cortext\Documents;
 use Cortext\Documents\DocumentDuplicator;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\PlaceValue;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\ArchiveCascade;
@@ -110,7 +111,7 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$this->assertSame( 'Copy of Welcome', $result['document']->post_title );
 	}
 
-	public function test_duplicate_page_uses_copy_of_untitled_when_title_blank(): void {
+	public function test_duplicate_page_leaves_an_untitled_copy_untitled(): void {
 		$source_id = (int) wp_insert_post(
 			array(
 				'post_type'   => Document::POST_TYPE,
@@ -123,7 +124,7 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$result = $this->duplicator->duplicate( $source );
 
 		$this->assertIsArray( $result );
-		$this->assertSame( 'Copy of Untitled', $result['document']->post_title );
+		$this->assertSame( '', $result['document']->post_title );
 	}
 
 	public function test_duplicate_page_copies_content_excerpt_status_and_parent(): void {
@@ -428,6 +429,20 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$new_row_id = (int) $result['document']->ID;
 		$this->assertSame( 'Madrid', get_post_meta( $new_row_id, "field-{$field_id}", true ) );
 		$this->assertSame( '40.4168,-3.7038', get_post_meta( $new_row_id, PlaceValue::coords_key( $field_id ), true ) );
+	}
+
+	public function test_duplicate_row_copies_its_guests(): void {
+		$collection_id = $this->create_collection_with_fields(
+			array( array( 'Reviewer', 'person' ) )
+		);
+		$field_id      = Document::collection_field_ids( $collection_id )[0];
+		$row_id        = $this->create_row( $collection_id, 'First' );
+		$guests        = PersonGuests::normalize( array( array( 'name' => 'Rosa' ) ) );
+		update_post_meta( $row_id, PersonGuests::key( $field_id ), wp_slash( $guests ) );
+
+		$result = $this->duplicator->duplicate( get_post( $row_id ) );
+
+		$this->assertSame( $guests, get_post_meta( (int) $result['document']->ID, PersonGuests::key( $field_id ), true ) );
 	}
 
 	public function test_duplicate_row_copies_multiselect_values_as_multi_meta(): void {

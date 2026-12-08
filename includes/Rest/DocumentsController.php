@@ -736,7 +736,7 @@ final class DocumentsController {
 				}
 				return new WP_Error(
 					'cortext_membership_collection_forbidden',
-					__( 'You are not allowed to change membership for this collection.', 'cortext' ),
+					__( 'You are not allowed to add or remove this trait.', 'cortext' ),
 					array( 'status' => rest_authorization_required_code() )
 				);
 			}
@@ -1186,7 +1186,7 @@ final class DocumentsController {
 			if ( ! current_user_can( 'edit_post', $collection->ID ) ) {
 				return new WP_Error(
 					'cortext_duplicate_collection_forbidden',
-					__( 'You are not allowed to duplicate a row into one of its collections.', 'cortext' ),
+					__( 'You are not allowed to duplicate this document into one of its collections.', 'cortext' ),
 					array( 'status' => rest_authorization_required_code() )
 				);
 			}

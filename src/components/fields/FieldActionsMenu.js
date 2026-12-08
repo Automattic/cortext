@@ -48,6 +48,7 @@ const UNCONVERTIBLE_SOURCE_TYPES = new Set( [
 	'formula',
 	'unique_id',
 	'files',
+	'person',
 ] );
 
 export default function FieldActionsMenu( {
@@ -246,6 +247,15 @@ export default function FieldActionsMenu( {
 	// headers. Both are sibling popovers that act like submenus.
 	const hideMenuOnInteractOutside = useCallback( ( event ) => {
 		const target = event.target;
+		// The block editor re-dispatches pointer events from its iframe on the
+		// iframe element. A copy from the menu's own iframe is not an outside
+		// interaction; Ariakit already handled the original inside the iframe.
+		if (
+			target?.tagName === 'IFRAME' &&
+			target.contentDocument === optionsAnchorRef.current?.ownerDocument
+		) {
+			return false;
+		}
 		if ( target && typeof target.closest === 'function' ) {
 			if (
 				target.closest( '.cortext-format-submenu' ) ||
@@ -361,7 +371,7 @@ export default function FieldActionsMenu( {
 					<Infotip
 						description={ description }
 						label={ sprintf(
-							/* translators: %s: field label */
+							/* translators: %s: property name */
 							__( 'About %s', 'cortext' ),
 							label
 						) }
@@ -392,7 +402,7 @@ export default function FieldActionsMenu( {
 								onClick={ () => setIsEditingSettings( true ) }
 							>
 								<Menu.ItemLabel>
-									{ __( 'Property settings', 'cortext' ) }
+									{ __( 'Property settings…', 'cortext' ) }
 								</Menu.ItemLabel>
 							</Menu.Item>
 							{ canFormat ? (
@@ -423,7 +433,7 @@ export default function FieldActionsMenu( {
 									}
 								>
 									<Menu.ItemLabel>
-										{ __( 'Manage choices', 'cortext' ) }
+										{ __( 'Edit options…', 'cortext' ) }
 									</Menu.ItemLabel>
 								</Menu.Item>
 							) : null }
@@ -435,7 +445,7 @@ export default function FieldActionsMenu( {
 									} }
 								>
 									<Menu.ItemLabel>
-										{ __( 'Edit formula', 'cortext' ) }
+										{ __( 'Edit formula…', 'cortext' ) }
 									</Menu.ItemLabel>
 								</Menu.Item>
 							) : null }
@@ -444,7 +454,7 @@ export default function FieldActionsMenu( {
 									onClick={ () => setIsEditingRollup( true ) }
 								>
 									<Menu.ItemLabel>
-										{ __( 'Edit rollup', 'cortext' ) }
+										{ __( 'Edit rollup…', 'cortext' ) }
 									</Menu.ItemLabel>
 								</Menu.Item>
 							) : null }
@@ -488,7 +498,7 @@ export default function FieldActionsMenu( {
 									onClick={ () => setConfirmDelete( true ) }
 								>
 									<Menu.ItemLabel>
-										{ __( 'Delete', 'cortext' ) }
+										{ __( 'Delete…', 'cortext' ) }
 									</Menu.ItemLabel>
 								</Menu.Item>
 							</>
@@ -527,7 +537,7 @@ export default function FieldActionsMenu( {
 					{ dependentRollups.length > 0 ? (
 						<p>
 							{ sprintf(
-								/* translators: %d: number of dependent rollup fields */
+								/* translators: %d: number of dependent rollup properties */
 								_n(
 									'This also deletes %d rollup that uses it:',
 									'This also deletes %d rollups that use it:',
@@ -544,7 +554,7 @@ export default function FieldActionsMenu( {
 					{ dependentFormulas.length > 0 ? (
 						<p>
 							{ sprintf(
-								/* translators: %d: number of dependent formula fields */
+								/* translators: %d: number of dependent formula properties */
 								_n(
 									'This also deletes %d formula that uses it:',
 									'This also deletes %d formulas that use it:',

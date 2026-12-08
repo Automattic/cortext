@@ -25,7 +25,10 @@ function LifecycleNoticeContent( { state, postId, postType, onRestored } ) {
 		try {
 			await action();
 		} catch ( err ) {
-			setError( err?.message ?? fallbackMessage );
+			// Without a message, the action reported its own failure.
+			if ( fallbackMessage ) {
+				setError( err?.message ?? fallbackMessage );
+			}
 		} finally {
 			setIsBusy( false );
 		}
@@ -94,7 +97,9 @@ function LifecycleNoticeContent( { state, postId, postType, onRestored } ) {
 					},
 					{
 						label: copy.secondaryLabel,
-						onClick: () => setIsConfirming( true ),
+						onClick: SecondaryConfirmDialog
+							? () => setIsConfirming( true )
+							: runSecondary,
 						disabled: isBusy || ! details,
 						variant: 'tertiary',
 						className: 'cortext-lifecycle-notice__secondary',

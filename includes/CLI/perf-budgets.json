@@ -21,6 +21,11 @@
 			"sql_queries_p95": 100,
 			"memory_bytes_p95": 8388608
 		},
+		"rows_sort_relation_title": {
+			"p95_ms": 100,
+			"sql_queries_p95": 100,
+			"memory_bytes_p95": 8388608
+		},
 		"rows_search_text": {
 			"p95_ms": 100,
 			"sql_queries_p95": 150,

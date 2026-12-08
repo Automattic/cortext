@@ -2341,6 +2341,33 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		);
 	}
 
+	public function test_person_field_can_start_limited_to_one_and_keeps_it_when_duplicated(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Person', 'person-single' );
+
+		$many = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title' => 'Reviewers',
+				'type'  => 'person',
+			)
+		)->get_data()['id'];
+		$one  = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'         => 'Owner',
+				'type'          => 'person',
+				'person_single' => true,
+			)
+		)->get_data()['id'];
+		$copy = (int) $this->duplicate_field( $collection_id, $one )->get_data()['id'];
+
+		$this->assertFalse( Field::person_is_single( $many ) );
+		$this->assertTrue( Field::person_is_single( $one ) );
+		$this->assertSame( 'person', get_post_meta( $copy, 'type', true ) );
+		$this->assertTrue( Field::person_is_single( $copy ) );
+	}
+
 	public function test_duplicate_clones_format_meta(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$collection_id = $this->create_collection_with_slug( 'Format Meta', 'format-meta' );

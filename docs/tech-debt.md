@@ -4,9 +4,9 @@ A running log of the workarounds in this codebase. Most are here because a primi
 
 The doc has two sections. **Upstream opportunities** are gaps in Gutenberg, WordPress, or supporting libraries; if upstream fills them, the corresponding plugin code disappears. **Internal debt** is work we own to schedule.
 
-Each entry has a stable slug anchor (`td-…`). Code that works around an entry tags itself with `tech-debt.md#td-slug`, so `grep -r 'tech-debt.md#td-row-sort-split' src/` lights up every spot affected. Entries follow **What** (the problem), **Where** (the load-bearing code), and **Solution** (how this gets cleaner).
+Each entry has a stable slug anchor (`td-…`). Code that works around an entry should tag itself with `tech-debt.md#td-slug` (not every entry has tags yet), so `grep -r 'tech-debt.md#td-row-sort-split' src/` lights up every spot affected. Entries follow **What** (the problem), **Where** (the load-bearing code), and **Solution** (how this gets cleaner).
 
-Pair with [decisions.md](decisions.md) for choices we've made peace with and [roadmap.md](roadmap.md) for net-new product work.
+Pair with [decisions.md](decisions.md) for the choices we have made peace with. New product work lives in GitHub issues and milestones.
 
 ---
 
@@ -18,7 +18,7 @@ Pair with [decisions.md](decisions.md) for choices we've made peace with and [ro
 
 **DataViews has no inline cell editing.**
 
-**What.** DataViews v18 can display values and edit them through a separate `DataForm`, but it cannot turn a displayed cell into an inline editor. Cortext mounts its editor from `field.render`, even though the API documents it as a display renderer. Each cell owns its edit state and sends saves through `RowMutationContext` because `field.render` only receives `{ item }`. The same layer handles Tab and Shift+Tab: the active editor asks the parent for the next editable cell through `requestNext`, then opens that cell through the `editRequest` channel. Table, grid, and list all use this path.
+**What.** DataViews (v18, when this was written) can display values and edit them through a separate `DataForm`, but it cannot turn a displayed cell into an inline editor. Cortext mounts its editor from `field.render`, even though the API documents it as a display renderer. Each cell owns its edit state and sends saves through `RowMutationContext` because `field.render` only receives `{ item }`. The same layer handles Tab and Shift+Tab: the active editor asks the parent for the next editable cell through `requestNext`, then opens that cell through the `editRequest` channel. Table, grid, and list all use this path.
 
 DataViews renders a real `<table>`. Cortext sets `table-layout: fixed` so resized columns act as constraints, then places the editor over a display shell with `position: absolute`. The table only measures the display state while a cell is being edited. The shell has a 40px `min-height` to match the default TextControl, NumberControl, and SelectControl height in WordPress 7.1. DataViews normally sets row height through the cell's density-specific `padding-block`; Cortext removes that padding and recreates each height on the shell so the hover and edit backgrounds reach the row edges. Balanced and comfortable keep DataViews 18's 12px and 16px padding. Compact changes 4px to 0 so the row matches the 40px editor floor. Compact remains the default in `createDefaultView` and `DEFAULT_LAYOUTS`.
 
@@ -30,7 +30,7 @@ DataViews renders a real `<table>`. Cortext sets `table-layout: fixed` so resize
 
 **DataViews cannot manage Cortext options from its array control.**
 
-**What.** DataViews v18 renders arrays with `FormTokenField`, but that control has no hooks for managing Cortext options. Select and Multiselect share a picker that lets users create, recolor, rename, delete, and migrate options from a cell, so multiselect cells still need a custom editor.
+**What.** DataViews (v18, when this was written) renders arrays with `FormTokenField`, but that control has no hooks for managing Cortext options. Select and Multiselect share a picker that lets users create, recolor, rename, delete, and migrate options from a cell, so multiselect cells still need a custom editor.
 
 **Where.** `src/components/MultiselectEdit.js`.
 
@@ -148,9 +148,11 @@ That makes row reorder sensitive to DataViews DOM changes: density classes, bulk
 
 **What.** DataViews accepts a controlled `selection`, but layouts only receive the IDs for rows in the current `data` array. Its built-in clicks are page-local too: table rows handle plain and modifier clicks, grid cards handle modifier clicks, and neither layout gives consumers shift-range selection across the rendered page. Cortext needs selected row IDs to survive pagination and needs the selected row objects later for bulk Trash actions and partial-failure cleanup. `CollectionDataViews` keeps the real selection state: selected IDs, a cache of selected row objects seen on previous pages, a shift-click anchor, and a capture-phase click-intent layer that translates DataViews' visible-page selection changes into Cortext's persistent selection.
 
-**Where.** Selection state and `captureSelectionIntent` in `src/components/CollectionDataViews.js`, helper functions in `src/components/dataViewSelection.js`, and coverage in `tests/js/components/dataViewSelection.test.js` plus `tests/e2e/specs/data-view-block.spec.js`.
+DataViews also places its own bulk actions toolbar in the table and grid headers. That toolbar counts and acts on the current page only, so with rows selected on another page it shows "1 item selected" while Cortext's footer shows "3 documents selected", and its Archive and Trash buttons would only touch the visible row. Cortext hides it and keeps its footer controls. While anything is selected, DataViews also makes the header select-all checkbox inert and sends focus to its toolbar, so Cortext hides that checkbox and moves lost focus to the footer's select-all checkbox. The same state renders a visually hidden copy of each header label, so header actions mount once per header cell rather than once per marker. DataViews checkboxes also forward each click to a hidden native input next to the visible control; the click-intent layer treats that second click as a click on the control.
 
-**Solution.** DataViews treats selection as a persistent ID set, with range selection and consistent modifier behavior across table and grid, and does not filter hidden IDs out of the controlled value before handing it to layouts. Bulk actions also need either all selected items, or an item resolver for selected IDs that are not on the current page.
+**Where.** Selection state, `captureSelectionIntent`, `getSelectionClickTarget`, and `moveLostFocusToFooterCheckbox` in `src/components/CollectionDataViews.js`, the hidden toolbar and header checkbox rules in `src/components/CollectionDataViews.scss`, the per-cell target dedupe in `src/components/fields/ColumnHeaderActions.js`, helper functions in `src/components/dataViewSelection.js`, and coverage in `tests/js/components/dataViewSelection.test.js` plus `tests/e2e/specs/data-view-block.spec.js`.
+
+**Solution.** DataViews treats selection as a persistent ID set, with range selection and consistent modifier behavior across table and grid, and does not filter hidden IDs out of the controlled value before handing it to layouts. Bulk actions also need either all selected items, or an item resolver for selected IDs that are not on the current page. Once the header toolbar can count and act on the full selection, Cortext can drop its footer controls and the hiding rule.
 
 <a id="td-dataviews-loading-skeletons"></a>
 
@@ -176,7 +178,7 @@ That makes row reorder sensitive to DataViews DOM changes: density classes, bulk
 
 **Grid column count ignores density and padding.**
 
-**What.** DataViews v18 counts grid columns with a fixed 32px gap and the container's outer width. The CSS uses a 16px, 24px, or 32px gap depending on density, and it places the cards inside a padded content area. Because the calculation and the rendered grid use different measurements, DataViews can choose the wrong column count near a breakpoint. A row may leave space for another card or squeeze its cards below the selected preview size. Cortext keeps and saves the native density setting, so it inherits the mismatch.
+**What.** DataViews (v18, when this was written) counts grid columns with a fixed 32px gap and the container's outer width. The CSS uses a 16px, 24px, or 32px gap depending on density, and it places the cards inside a padded content area. Because the calculation and the rendered grid use different measurements, DataViews can choose the wrong column count near a breakpoint. A row may leave space for another card or squeeze its cards below the selected preview size. Cortext keeps and saves the native density setting, so it inherits the mismatch.
 
 **Where.** `useGridColumns` in DataViews' grid preview-size picker calculates the count. Cortext stores the setting in `layoutForGridDataViews` in `src/components/dataViewAdapter.js` and lets DataViews render the corresponding gap.
 
@@ -206,7 +208,7 @@ That makes row reorder sensitive to DataViews DOM changes: density classes, bulk
 
 **DataViews groups rows by exact value only.**
 
-**What.** DataViews v18 groups rows by whatever the field's `getValue` returns (`getDataByGroup`), one group per distinct value, and `view.groupBy` only carries `field`, `direction` and `showLabel`. There is no way to put several values in one group, so dates can't group by week, month or year, numbers by range, or text by first letter, and a Status can't group by its Not started / In progress / Done groups, which Cortext already stores on each option. There is no second level of grouping either. A Notion board or table grouped one of those ways therefore comes in without its grouping, with a note in the import.
+**What.** DataViews (v18, when this was written) groups rows by whatever the field's `getValue` returns (`getDataByGroup`), one group per distinct value, and `view.groupBy` only carries `field`, `direction` and `showLabel`. There is no way to put several values in one group, so dates can't group by week, month or year, numbers by range, or text by first letter, and a Status can't group by its Not started / In progress / Done groups, which Cortext already stores on each option. There is no second level of grouping either. A Notion board or table grouped one of those ways therefore comes in without its grouping, with a note in the import.
 
 **Where.** `ViewTranslator::GROUPINGS` in `includes/Notion/ViewTranslator.php`, and the `view_group` and `view_subgroup` notes in `src/components/notionSkippedSummary.js`.
 
@@ -216,7 +218,7 @@ That makes row reorder sensitive to DataViews DOM changes: density classes, bulk
 
 **DataViews has no calendar or timeline layout.**
 
-**What.** DataViews v18 lays out records as a table, grid, list or activity feed. Cortext uses the first three and draws its own board ([td-dataviews-custom-layouts](#td-dataviews-custom-layouts)). Notion views are often boards, calendars or timelines. An import brings a board in as a board, or as a table grouped by its property when the board groups by something other than a Status, Select or Multi-select. A calendar, timeline, chart, map or form comes in as a plain table, with a note saying so. Cortext's own collections can't show calendars or timelines either.
+**What.** DataViews (v18, when this was written) lays out records as a table, grid, list or activity feed. Cortext uses the first three and draws its own board ([td-dataviews-custom-layouts](#td-dataviews-custom-layouts)). Notion views are often boards, calendars or timelines. An import brings a board in as a board, or as a table grouped by its property when the board groups by something other than a Status, Select or Multi-select. A calendar, timeline, chart, map or form comes in as a plain table, with a note saying so. Cortext's own collections can't show calendars or timelines either.
 
 **Where.** `ViewTranslator::LAYOUTS` in `includes/Notion/ViewTranslator.php` and the `view_layout` note in `src/components/notionSkippedSummary.js`.
 
@@ -400,7 +402,7 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 **What.** Collapsed branches of the page tree stay mounted so the expand/collapse animation can run. The wrapper gets `inert` so focus, screen readers, and click events skip the subtree, but dnd-kit doesn't pay attention to that. It walks its registered droppables in JavaScript, asks each one for its bounding rect, and treats them as live drop targets whether anything visible is there or not. Without intervention, a drag can land on a row you cannot see. The workaround is to thread an `isHidden` prop down through `PageRow` and pass `disabled: isHidden` to every `useDroppable`. Anything else that wants this animation pattern has to do the same drilling.
 
-**Where.** The `isHidden` prop chain through `src/components/PageRow.js`, plus the wrapper's `inert` attribute in the same file.
+**Where.** The `isHidden` prop chain through `src/components/sidebar/DocumentRow.js`, plus the wrapper's `inert` attribute in the same file.
 
 **Solution.** dnd-kit honors `inert` (or computed `pointer-events: none`) on an ancestor, letting consumers drop the prop-drilling. Any tree-shaped surface that uses a CSS-clipped collapse animation has to thread `disabled` through its rows itself until then.
 
@@ -466,15 +468,13 @@ Cross-document views such as Trash can stay behind `/cortext/v1/documents/*` end
 
 **Sorting support is split between REST and client mode.**
 
-**What.** Server sort supports scalar collection fields: title, timestamps, text-like fields, number, date/datetime, select (in option order), checkbox, email, and URL. A grouped view also sends its grouped field, which REST orders by before the sort. With no explicit sort, REST uses oldest-first ordering so new rows land at the bottom of the table.
+**What.** Server sort supports title, the built-in dates and people, scalar collection fields (text-like fields, number, date/datetime, select in option order, checkbox), Person properties by display name, and Relations by their first chip's title. A grouped view also sends its grouped field, which REST orders by before the sort. With no explicit sort, REST uses oldest-first ordering so new rows land at the bottom of the table.
 
-The debt is the split brain. The client has an allow-list for server-safe sorts, and `FieldTypeRegistry` / `RowsFilterQuery` own the PHP version of the same story (see [td-dataviews-query-capability-contract](#td-dataviews-query-capability-contract)). Unsupported display-value sorts fall back to client mode: fetch all pages, then let DataViews sort locally. That keeps the result honest, but it is not where sorting should live long-term.
+The client reads each field's `sortable` capability from REST (`cortext_capabilities` on field records, `fields[].sortable` in the rows response) instead of keeping its own type list. The split that's left is client mode: multiselect values and scalar Rollups can sort in DataViews but not on the server, so sorting by them fetches every page and sorts locally. Files and list-style Rollups can't sort anywhere; their column menu has no Sort actions, and saved views drop sorts on them.
 
-The hard cases are still display-value sorts: relations, list-style rollups, files, and any field where the value users see is not the value stored in meta. That broader choice is tracked in [td-display-value-sort](#td-display-value-sort).
+**Where.** The query planner in `src/hooks/useCollectionRows.js`, saved-view reconciliation in `src/components/CollectionDataViews.js`, `FieldTypeRegistry`, and `RowsFilterQuery::validate_sort()`.
 
-**Where.** The query planner and sort allow-lists in `src/hooks/useCollectionRows.js`, the `onCreated` no-sort branch in `src/components/CollectionDataViews.js`, `FieldTypeRegistry`, and `RowsFilterQuery::validate_sort()`.
-
-**Solution.** Make REST the source of truth for sortable fields and expose that capability to the client instead of mirroring it by hand. Resolve [td-display-value-sort](#td-display-value-sort) for display-value sorts, then remove the client fallback for sorting except where DataViews really needs a local-only view state.
+**Solution.** Give multiselect values and Rollups a server order (see [td-display-value-sort](#td-display-value-sort)), then remove the fetch-all fallback, keeping client-only sorting only for view state the rows endpoint can't express.
 
 <a id="td-row-filter-split"></a>
 
@@ -490,15 +490,15 @@ The cost is another split support matrix. The client checks field type, operator
 
 <a id="td-display-value-sort"></a>
 
-**Sort on display-value properties is an open architectural decision.**
+**Rollups, Files and Person guests still have no server sort by display value.**
 
-**What.** Relations, relation-backed Rollups, and Files share the same problem: the stored value is an internal handle, while the useful sort is the displayed value. Sorting by row ID or attachment ID is not what users mean. Sorting by related-row title, filename, or a computed rollup value needs either JOINs, denormalized display values, or an in-memory pass. The built-in Created by and Last edited by already sort by display name through a correlated `users` subquery in `RowsSystemFields::person_orderby()`, which is one answer to reuse.
+**What.** For these properties the stored value is an internal handle or isn't stored at all, while the useful sort is the displayed value. Relations, Person properties and the built-in people already sort by display value through correlated subqueries that read the live title or display name (see the 2026-12-08 entry in `docs/decisions.md`). Files would sort by filename through the same kind of subquery on attachments. Rollups can't: their value is computed from the related rows and never stored, so ordering by it needs either materialized values or computing them in SQL per request. Scalar Rollups sort in client mode today, and list-style Rollups and Files can't sort.
 
-Relations and list-style rollups now keep sorting disabled. Scalar rollups can sort in the client while the table has all rows loaded, but the REST query path still cannot order by computed rollup values because they are not stored as row meta. `build_query_args` falls back to the default date ordering if a rollup sort reaches the server.
+Person guests (people without an account, in `person-guests-<id>`) don't count for the Person sort either: their names sit in a JSON list the query can't read portably, so a row with only guests sorts with the empty ones. Sorting them needs their names in a column SQL can order by, such as one meta row per guest name or a row in the value index.
 
-**Where.** `validate_sort_field` and `build_query_args` in `includes/Rest/RowsController.php`; `enableSorting: false` for display-value fields in `mapField` (`src/hooks/fieldMapping.js`).
+**Where.** `RowsFilterQuery::field_order_sql()`; the Rollup and Files cases in `mapField` (`src/hooks/fieldMapping.js`).
 
-**Solution.** Pick one model for display-value sorting: JOIN-and-sort in `build_query_args`, denormalize sortable display values into row meta, or keep fetching all rows and sort in memory. The answer should cover Relations, Rollups, and Files at the same time.
+**Solution.** Add a Files subquery on the Relation pattern. Decide Rollups in their own issue, with benchmark data choosing between materialization and per-request computation.
 
 ### Public document rendering
 
@@ -511,16 +511,6 @@ Relations and list-style rollups now keep sorting disabled. Scalar rollups can s
 **Where.** `includes/PostType/DocumentIdentity.php`, the header repair in `src/components/EditorBody.js`, and each writer that sets the icon or cover meta.
 
 **Solution.** Render the header from the document's data instead of from stored blocks: canvas chrome above `BlockCanvas` in the editor, and the template on the public page. Then strip the header blocks from stored content. Until then, any new writer of the icon or cover meta has to write the matching block too.
-
-<a id="td-frontend-cover-icon-styles"></a>
-
-**Frontend stylesheet doesn't carry the cover/icon rules.**
-
-**What.** The PHP `render_callback`s emit `.cortext-document-cover-block`, `.cortext-document-icon-block`, and `.cortext-document-icon` markup on public pages, but their CSS still doesn't load there. Since the shell-style split, the admin/editor rules live in block edit partials and `DocumentIcon.scss`; `src/frontend.scss` still has none. On a public `crtxt_document`, the cover image renders at intrinsic size and the icon block falls back to inline layout.
-
-**Where.** `src/blocks/document-cover/edit.scss`, `src/blocks/document-icon/edit.scss`, and `src/components/DocumentIcon.scss` versus `src/frontend.scss`, plus the PHP render callbacks in `includes/Editor/DocumentCoverBlock.php` and `includes/Editor/DocumentIconBlock.php`.
-
-**Solution.** Extract the persisted cover/icon markup rules into a shared partial that both admin/editor and frontend stylesheets `@use`. Keep editor-only chrome, such as hover replace/remove controls and picker popovers, in the block edit partials.
 
 <a id="td-row-properties-public-render"></a>
 
@@ -540,7 +530,7 @@ The row-detail layout setting means public rendering cannot just print every fie
 
 **DataViews' bundled Emotion styles miss the BlockCanvas iframe.**
 
-**What.** In WordPress 7.1, core's `StyleProvider` registers the BlockCanvas iframe with the shared style-runtime. Core styles now reach the canvas without Cortext's old registration bridge. One problem remains: the `@wordpress/dataviews/wp` build includes copies of parts of `@wordpress/components` and `@wordpress/ui`. They run on the `@emotion/react` instance bundled with Cortext, so their styles land in the parent page unless Cortext gives them a cache pointed at the iframe.
+**What.** Since WordPress 7.1, core's `StyleProvider` registers the BlockCanvas iframe with the shared style-runtime. Core styles now reach the canvas without Cortext's old registration bridge. One problem remains: the `@wordpress/dataviews/wp` build includes copies of parts of `@wordpress/components` and `@wordpress/ui`. They run on the `@emotion/react` instance bundled with Cortext, so their styles land in the parent page unless Cortext gives them a cache pointed at the iframe.
 
 `BlockCanvasStyleProvider` creates that cache with DataViews' Emotion instance and waits to mount the canvas children until the cache is ready. This avoids an unstyled first render without copying private component CSS into Cortext.
 
@@ -594,11 +584,11 @@ Keep this local for now, but treat it as custom drag-and-drop code. It measures 
 
 **Favorite rows have their own sidebar-row shape.**
 
-**What.** Favorites look like sidebar rows, but they are not normal page-tree rows. They are shortcuts, they should never show the active selection state, and they are sortable only inside the Favorites section. Sharing the whole row as both a navigation button and a dnd-kit sortable handle made clicks repaint the hover state and feel like a flash. The current row splits those jobs: the icon is the drag handle, the title is a plain navigation button, and the star is the remove action. It works, but Favorites carry a small custom row shape alongside `PageRow` and `CollectionRow`.
+**What.** Favorites look like sidebar rows, but they are not normal page-tree rows. They are shortcuts, they should never show the active selection state, and they are sortable only inside the Favorites section. Sharing the whole row as both a navigation button and a dnd-kit sortable handle made clicks repaint the hover state and feel like a flash. The current row splits those jobs: the icon is the drag handle, the title is a plain navigation button, and the star is the remove action. It works, but Favorites carry a small custom row shape alongside the tree's `DocumentRow`.
 
 **Where.** `src/components/SidebarFavorites.js`, plus the `.cortext-sidebar__favorite-*` rules in `src/components/Sidebar.scss` and `src/styles/global/_shell-root.scss`.
 
-**Solution.** Extract a shared sidebar-row primitive with explicit slots for title navigation, drag handle, menu/actions, selected state, and shortcut-only rows. Then `PageRow`, `CollectionRow`, and `SidebarFavorites` can share the same interaction contract without reusing the wrong DOM shape for Favorites.
+**Solution.** Extract a shared sidebar-row primitive with explicit slots for title navigation, drag handle, menu/actions, selected state, and shortcut-only rows. Then `DocumentRow` and `SidebarFavorites` can share the same interaction contract without reusing the wrong DOM shape for Favorites.
 
 <a id="td-recents-call-site-wired"></a>
 
@@ -606,7 +596,7 @@ Keep this local for now, but treat it as custom drag-and-drop code. It measures 
 
 **What.** There is no workspace activity layer. Each surface that counts as a visit or edit calls `touchRecent` itself: route resolution, page autosave, sidebar rename, row field save, row creation, and relation-created rows. That makes the behavior easy to understand, but future write paths can forget to update recents unless the reviewer knows to look for it.
 
-**Where.** `src/router/EntityRoute.js`, `src/hooks/useAutosave.js`, `src/components/Sidebar.js`, `src/components/CollectionDataViews.js`, and `src/components/relations/RelationEditor.js`.
+**Where.** `src/router/EntityRoute.js`, `src/hooks/useAutosave.js`, `src/documents/actions.js`, `src/documents/hooks.js`, `src/components/CollectionDataViews.js`, and `src/components/relations/RelationEditor.js`.
 
 **Solution.** If more activity surfaces appear, move this behind a small workspace activity helper or event. Route visits can stay in the router, but writes should eventually report through the same mutation path instead of each component remembering to call `touchRecent`. If row mutations get a single shared path ([td-rows-not-in-core-data](#td-rows-not-in-core-data)), that would be a natural time to centralize row touches too.
 
@@ -640,18 +630,6 @@ Keep this local for now, but treat it as custom drag-and-drop code. It measures 
 
 **Solution.** If collections start moving large row sets to Trash, add a collection-row bulk trash endpoint or an async job endpoint with progress polling. That endpoint should own permission checks, trash order, partial-failure reporting, and cleanup. Then the DataView action can send selected IDs once instead of managing a client-side queue.
 
-<a id="td-workspace-tree-no-unified-model"></a>
-
-**Workspace tree has no unified node model.**
-
-**What.** The sidebar builds its workspace tree from two REST lists over the unified `crtxt_document` post type: active pages and full-page collections. The shell joins them client-side by reading `post_parent`. That works for collections under loaded pages, but row-owned collections and collections whose parent page is outside the loaded window fall back to the flat Collections section because there is no parent record to attach to. There is still no "workspace node" shape with `kind`, so every tree consumer has to branch on pages versus collections.
-
-Drag/drop and `menu_order` accounting look at both pages and collections through `treeRecords`, a single `DndContext` now wraps both sections, and the cycle guard walks the merged node graph. The model gap that remains is shape, not wiring: every tree consumer still branches on pages versus collections to derive a `kind`, and the Collections section's contents are a UX choice on top of that. Today it shows only top-level full-page collections (`parent = 0`); nested ones live solely in the Pages tree. The unified model would let this be configurable per workspace: top-level only, all collections grouped, or per-parent sub-headers.
-
-**Where.** `ACTIVE_PAGES_QUERY` in `src/components/page-queries.js`, `FULL_PAGE_COLLECTION_QUERY` in `src/collections.js`, `nestedCollections` / `topLevelCollections`, `treeRecords`, `handleDragOver`, and the shared `DndContext` in `src/components/Sidebar.js`, the `renderCollectionRow` bridge in `src/components/PageRow.js`, `CollectionRow`'s drag/drop zones, `computeDropTarget` in `src/components/document-tree.js`, and the `hierarchical` registration plus `post_parent` handling for `crtxt_document` on the PHP side.
-
-**Solution.** Add a workspace-tree REST endpoint that returns navigable nodes with `kind`, `id`, `parent`, `menu_order`, and visibility in one shape. Row-owned collections could then appear under their row, missing parents would not look top-level by accident, and page/collection branching would move out of every consumer. The Collections section then becomes a view over the same model with the user's chosen filter, instead of a separate flat list.
-
 <a id="td-sidebar-tree-local-cache"></a>
 
 **The sidebar tree keeps its own record cache outside `core-data`.**
@@ -672,7 +650,7 @@ Drag/drop and `menu_order` accounting look at both pages and collections through
 
 **What.** A full-page collection needs a locked `cortext/data-view` block whose `collectionId` is the collection post's own ID. WordPress and Gutenberg can give a CPT a static template, but not one that fills attributes from the just-created post and then treats that block as the body. Cortext works around that in a few places: PHP seeds the serialized block when a document becomes a collection, the editor adds the block if content is still empty, CSS hides body appenders and owner-block chrome, a SlotFill moves the data-view panels into the Collection tab, and the block hides "Change collection" so the owner cannot point away from itself. See [td-collection-owner-block-template](#td-collection-owner-block-template) for the upstream alternative.
 
-**Where.** `Document::build_data_view_block_markup()` and `Document::seed_data_view_block()` in `includes/PostType/Document.php` (seeded when a document becomes a collection, via `includes/Taxonomy/TraitTaxonomy.php`), `src/components/CanvasOwnerInspector.js`, owner-block handling in `src/components/EditorBody.js`, `src/blocks/data-view/edit.js`, `src/components/PageInspectorSidebar.js`, and the owner rules in `src/styles/global/_shell-root.scss`.
+**Where.** `Document::build_data_view_block_markup()` and `Document::seed_data_view_block()` in `includes/PostType/Document.php` (seeded when a document becomes a collection, via `includes/Taxonomy/TraitTaxonomy.php`), `src/components/CanvasOwnerInspector.js`, owner-block handling in `src/components/EditorBody.js`, `src/blocks/data-view/edit.js`, `src/components/DocumentInspectorSidebar.js`, and the owner rules in `src/styles/global/_shell-root.scss`.
 
 **Solution.** Build a single internal body-owner contract: a Cortext primitive that takes a post and a block name, locks the body to that block, owns inserter/chrome/inspector policy, and keeps public serialization predictable. Then the post-insert seed, backfill, editor fallback, SlotFill routing, and owner CSS shrink or disappear, independently of whether upstream ever lands a dynamic block-template hook.
 
@@ -725,16 +703,6 @@ WorDBless still cannot run the SQL that Cortext assembles outside `WP_Query`'s n
 **Solution.** Keep the in-memory shim for simple document queries, but test the row endpoint against a real `wpdb` before treating sort/filter/pagination as covered. Either add a `wp-env` + `WP_UnitTestCase` suite for rows, or rely on targeted e2e coverage in `tests/e2e/specs/data-view-block.spec.js` until that suite exists. Once real database coverage exists, the shim should stay limited to tests that only need cheap post lookup behavior.
 
 ### Universal document model follow-ups
-
-<a id="td-relation-sidecar-reindex-per-target"></a>
-
-**Sidecar reindex after relation writes is still per-target.**
-
-**What.** `Relations::apply_relation_pointers` now batches the postmeta writes (delta + bulk INSERT/DELETE), and `Document::prepare_meta_updates` skips WP REST's O(N×M) `update_multi_meta_value` diff via `Relations::fast_write_forward_meta`. That brought `relation_many_targets` p95 from ~18s back to ~460ms and `relation_small_delta` from ~18s to ~25ms at 50 collections. The remaining cost in `many_targets` is `reindex_targets` calling `FieldValueIndex::index_row_field` once per touched reverse row (500 calls × 1 SELECT meta + 1 DELETE sidecar + N INSERTs sidecar). It is within budget but is the largest term left in the write path.
-
-**Where.** `Relations::apply_relation_pointers` and `Relations::reindex_targets` in `includes/Relations.php`; `FieldValueIndex::index_row_field` and `write_index_rows` in `includes/FieldValues/FieldValueIndex.php`. Scenarios `relation_many_targets` and `relation_small_delta` in `includes/CLI/PerfBench.php`.
-
-**Solution.** Compute the sidecar delta directly from the postmeta delta we already have (added / removed reverse pointers), then write it with two batched statements: one `DELETE FROM <sidecar> WHERE (row_id, field_id, value_text) IN (...)` for removals, one multi-row `INSERT` for additions (using the next `value_seq` per target, which can be read in one warmup query). The forward field's sidecar can stay on `index_row_field` since it is a single row.
 
 <a id="td-option-migration-per-row"></a>
 

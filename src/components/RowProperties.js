@@ -58,12 +58,14 @@ import { FieldTypeIcon } from './fields/fieldTypes';
 import Infotip from './Infotip';
 import MultiselectEdit from './MultiselectEdit';
 import FilesEdit from './fields/FilesEdit';
+import PersonEdit from './fields/PersonEdit';
 import PlaceEditor from './fields/PlaceEditor';
 import { toRecordId } from '../hooks/fieldIds';
 import { elementsFromOptions } from '../hooks/optionElements';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
 import useRelationTargetStatuses from '../hooks/useRelationTargetStatuses';
 import { saveRowDocumentField } from './rowDocumentMutations';
+import { isComposingEvent } from '../utils/keyboard';
 import { useActiveEditor } from './ActiveEditorContext';
 import {
 	isRowDetailFieldEditable,
@@ -433,7 +435,7 @@ function EditablePropertyText( { label, inputMode, value, onChange } ) {
 			} }
 			onFocus={ () => setIsFocused( true ) }
 			onKeyDown={ ( event ) => {
-				if ( event.key === 'Enter' ) {
+				if ( event.key === 'Enter' && ! isComposingEvent( event ) ) {
 					event.preventDefault();
 				}
 			} }
@@ -735,6 +737,20 @@ function PropertyControl( {
 		);
 	}
 
+	if ( type === 'person' ) {
+		return (
+			<PersonEdit
+				rowId={ rowId }
+				value={ value }
+				single={ field.cortextFormat?.person_single === true }
+				onSave={ onHydratedChange }
+				label={ label }
+				defaultOpen={ false }
+				triggerClassName="cortext-row-detail__property-trigger cortext-person-edit__toggle"
+			/>
+		);
+	}
+
 	let textInputMode;
 	if ( type === 'email' ) {
 		textInputMode = 'email';
@@ -773,7 +789,7 @@ function PropertyLabel( {
 					<Infotip
 						description={ description }
 						label={ sprintf(
-							/* translators: %s: field label */
+							/* translators: %s: property name */
 							__( 'About %s', 'cortext' ),
 							field.label
 						) }
@@ -785,7 +801,7 @@ function PropertyLabel( {
 	}
 
 	const configureLabel = sprintf(
-		/* translators: %s: Field label. */
+		/* translators: %s: property name. */
 		__( 'Configure %s property', 'cortext' ),
 		field.label
 	);
@@ -1848,7 +1864,7 @@ export default function RowProperties( {
 		activeLayoutFieldId &&
 		activeLayoutOverId === HIDDEN_PROPERTIES_DROP_TARGET;
 	const fieldCountLabel = sprintf(
-		/* translators: %d: Number of row fields. */
+		/* translators: %d: number of properties on the document. */
 		_n( '%d property', '%d properties', propertyFields.length, 'cortext' ),
 		propertyFields.length
 	);

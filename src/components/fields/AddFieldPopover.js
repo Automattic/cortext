@@ -23,6 +23,7 @@ import {
 } from './fieldTypes';
 import FormulaConfig from './FormulaConfig';
 import RollupConfig, { titleOf } from './RollupConfig';
+import { isComposingEvent } from '../../utils/keyboard';
 
 const RELATION_LIMIT_OPTIONS = [
 	{ value: 'many', label: __( 'No limit', 'cortext' ) },
@@ -377,6 +378,9 @@ export default function AddFieldPopover( { collectionId, onCreate, scope } ) {
 				value={ title }
 				onChange={ setTitle }
 				onKeyDown={ ( event ) => {
+					if ( isComposingEvent( event ) ) {
+						return;
+					}
 					if ( event.key === 'Enter' && ! isBusy && ! configType ) {
 						event.preventDefault();
 						submit( 'text' );

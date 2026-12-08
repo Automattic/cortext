@@ -17,6 +17,7 @@ use Cortext\Fields\FieldOptions;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\MetaJson;
 use WP_Error;
@@ -25,6 +26,11 @@ use WP_Post;
 final class Field {
 
 	public const POST_TYPE = 'crtxt_field';
+
+	/**
+	 * Person field meta that limits the field to one person.
+	 */
+	public const PERSON_SINGLE_META = 'person_single';
 
 	/**
 	 * Field IDs whose paired reverse deletion is already in progress, so the
@@ -49,6 +55,7 @@ final class Field {
 		'expression',
 		'related_collection_id',
 		'relation_multiple',
+		self::PERSON_SINGLE_META,
 		OptionGroups::META_KEY,
 		'relation_reverse_field_id',
 		'rollup_aggregator',
@@ -86,6 +93,16 @@ final class Field {
 		'rollup_target_number_format',
 		'rollup_target_date_format',
 	);
+
+	/**
+	 * Whether a person field is limited to one person. Fields take several
+	 * people unless limited.
+	 *
+	 * @param int $field_id Person field post ID.
+	 */
+	public static function person_is_single( int $field_id ): bool {
+		return (bool) get_post_meta( $field_id, self::PERSON_SINGLE_META, true );
+	}
 
 	/**
 	 * Creates or updates a `crtxt_field` post. Same shape covers create
@@ -228,6 +245,7 @@ final class Field {
 		// row by construction.
 		delete_post_meta_by_key( "field-{$post_id}" );
 		delete_post_meta_by_key( PlaceValue::coords_key( (int) $post_id ) );
+		delete_post_meta_by_key( PersonGuests::key( (int) $post_id ) );
 
 		// Detach the field's string ID from any collection's `cortext_fields`
 		// schema list, preserving the order of the remaining IDs.
@@ -735,6 +753,18 @@ final class Field {
 				)
 			);
 		}
+
+		// The field settings save this straight to meta. Rows that already
+		// have several people keep them; only new edits are limited.
+		register_post_meta(
+			self::POST_TYPE,
+			self::PERSON_SINGLE_META,
+			array(
+				'type'         => 'boolean',
+				'single'       => true,
+				'show_in_rest' => true,
+			)
+		);
 
 		register_post_meta(
 			self::POST_TYPE,

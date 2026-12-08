@@ -1,11 +1,9 @@
 # Security
 
-Cortext is in beta. Try security-sensitive setups somewhere private first.
-
-Access checks are still being hardened. Please report anything that exposes more data or actions than expected.
+Cortext is in beta, and its access checks are still being hardened. If you find anything that exposes more data or lets someone do more than they should, please tell us privately first.
 
 ## Reporting
 
-Please report security issues through GitHub private vulnerability reporting when it is available. If it is not available, contact the maintainers privately before publishing details.
+Report security issues privately through [GitHub](https://github.com/Automattic/cortext/security/advisories/new) ("Report a vulnerability" in the repository's Security tab). Please don't open a public issue or pull request before it's fixed.
 
-Do not include sensitive site data, credentials, license keys, or private content in a report.
+Leave sensitive site data, credentials and private content out of the report.

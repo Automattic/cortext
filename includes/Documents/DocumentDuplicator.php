@@ -21,6 +21,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Documents;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
@@ -173,10 +174,16 @@ final class DocumentDuplicator {
 		);
 	}
 
+	/**
+	 * The copy of an untitled document stays untitled, so the interface shows
+	 * it as `(untitled)` like any other.
+	 *
+	 * @param WP_Post $source Document being copied.
+	 */
 	private function copy_title( WP_Post $source ): string {
 		$source_title = trim( (string) $source->post_title );
 		if ( '' === $source_title ) {
-			return __( 'Copy of Untitled', 'cortext' );
+			return '';
 		}
 		return sprintf(
 			/* translators: %s: source document title */
@@ -225,7 +232,7 @@ final class DocumentDuplicator {
 				}
 			}
 
-			/* translators: %s: source field title */
+			/* translators: %s: source property title */
 			$clone_title = trim( sprintf( __( 'Copy of %s', 'cortext' ), $source_field->post_title ) );
 
 			$new_field_id = wp_insert_post(
@@ -393,7 +400,7 @@ final class DocumentDuplicator {
 			if ( $trait_term_id < 1 ) {
 				return new WP_Error(
 					'cortext_duplicate_membership_missing',
-					__( 'A collection membership could not be copied.', 'cortext' ),
+					__( 'Couldn\'t copy one of the document\'s traits.', 'cortext' ),
 					array( 'status' => 500 )
 				);
 			}
@@ -431,11 +438,15 @@ final class DocumentDuplicator {
 			}
 
 			$key = Relations::meta_key( $field_id );
-			if ( in_array( $field_type, array( 'multiselect', 'files' ), true ) ) {
+			if ( in_array( $field_type, array( 'multiselect', 'files', 'person' ), true ) ) {
 				foreach ( get_post_meta( (int) $source->ID, $key, false ) as $value ) {
 					if ( '' !== $value && null !== $value ) {
 						add_post_meta( $target_id, $key, wp_slash( $value ) );
 					}
+				}
+				$guests = 'person' === $field_type ? (string) get_post_meta( (int) $source->ID, PersonGuests::key( $field_id ), true ) : '';
+				if ( '' !== $guests ) {
+					update_post_meta( $target_id, PersonGuests::key( $field_id ), wp_slash( $guests ) );
 				}
 				continue;
 			}

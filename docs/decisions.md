@@ -1,8 +1,18 @@
 # Design decisions
 
-Running log of significant design decisions. Newest first. Each entry captures *why* so future readers can evaluate whether the constraints still hold.
+Significant design decisions, newest first. Each entry says why, so you can tell whether the constraints still hold. Entries keep the names of their time; when one was renamed since, the entry says so.
 
-Desktop-specific runtime and packaging decisions live in `docs/desktop-decisions.md`.
+Desktop runtime and packaging decisions live in [desktop decisions](desktop-decisions.md).
+
+## 2026-12-08: Relations sort by their first chip's live title
+
+**Decision.** A Relation sorts by the title of its first chip: the earliest stored target that isn't in the Trash, read live from the target row. The postmeta row query orders by a correlated subquery per row, the same shape as the Created by and Last edited by sorts, so grouping by a Relation uses it too. Rows with no visible target sort last in both directions, and an untitled target sorts by the `#id` label its chip shows. Rollups and Files keep their current sorting.
+
+**Why.** The stored value is a row ID, which means nothing to the reader; the chip title is what they see. Reading the title at query time can't go stale when a target is renamed or trashed, needs no denormalized copy or invalidation hooks, and works on the postmeta path, which every install has, including SQLite in the desktop app and Playground.
+
+**Trade-off.** A request sorted or grouped by a Relation stays on the postmeta path, so its filters don't use the field-value index, and the sort can't use an index. Only the first chip counts: two rows that share it tie, and the row ID decides.
+
+**Revisit when.** The `rows_sort_relation_title` benchmark goes over its p95 budget. The field-value index already stores target IDs, so an index branch could join titles from there without changing the order.
 
 ## 2026-11-30: Where a document lives is stored, not derived from its traits
 
@@ -20,17 +30,17 @@ Desktop-specific runtime and packaging decisions live in `docs/desktop-decisions
 
 **Trade-off.** Linking a collection that already has documents has to add the term to each of them, and unlinking leaves it there. Removing Authors from a document, or moving the Authors collection to Trash, leaves its documents as people. The term is written even while the more general collection is archived or in Trash, where it stays hidden like any other retired membership, so bringing that collection back needs no second pass. Adding a document to Authors doesn't check that you can edit People; linking the two collections already required it.
 
-## 2026-05-30 — One `crtxt_document` post type for pages, collections, and rows
+## 2026-05-30: One `crtxt_document` post type for pages, collections, and rows
 
-**Decision.** Pages, collections, and rows are all one post type, `crtxt_document`. A document's role comes from its state: a `cortext_fields` schema makes it a collection (mirrored as a `crtxt_trait` taxonomy term), carrying a collection's `crtxt_trait` term makes it a row, and neither makes it a plain page. Field definitions stay in `crtxt_field` posts; row values stay in row post meta with the optional `cortext_field_values` sidecar. This replaced registering a dynamic post type per collection.
+**Decision.** Pages, collections, and rows are all one post type, `crtxt_document`. A document's role comes from its state: a `cortext_fields` schema makes it a collection (mirrored as a `crtxt_trait` taxonomy term), carrying a collection's `crtxt_trait` term makes it a row, and neither makes it a plain page. (Since 2026-11-30, a trait no longer makes a document a row; see the entry above.) Field definitions stay in `crtxt_field` posts; row values stay in row post meta with the optional `cortext_field_values` sidecar. This replaced registering a dynamic post type per collection.
 
 **Why.** A post type per collection made per-request boot cost grow with the number of collections, paid on every request whether or not a collection was in use. One document type keeps boot flat. It also keeps document bodies in `wp_posts`, which is non-negotiable: that is what gives Cortext the block editor, revisions and autosaves, the REST conventions the shell relies on, search, and post locks. Native taxonomy membership (`crtxt_trait`) turns "which collection is this row in" into a `tax_query` instead of a postmeta scan. Beta data is reseed-able, so there was no migration cost to adopting the cleaner model directly.
 
-**Trade-off.** "Collection" is no longer a stored entity. It is the set of documents that carry a trait term, so code that thinks in collections resolves membership through the taxonomy rather than a post type. Multi-collection membership is possible by design but not yet surfaced in the UI. The `cortext_field_values` sidecar for indexed reads stays a separate, still-proving track (see the 2026-05-23 entry).
+**Trade-off.** "Collection" is no longer a stored entity. It is the set of documents that carry a trait term, so code that thinks in collections resolves membership through the taxonomy rather than a post type. Multi-collection membership was possible by design and is now in the UI: a document with several traits shows in several collections. The `cortext_field_values` sidecar for indexed reads stays a separate, still-proving track (see the 2026-05-23 entry).
 
 **Revisit when.** Per-request registration or the taxonomy-membership query becomes a measured bottleneck, or WordPress core ships first-class content types that cover what Cortext gets from this model today.
 
-## 2026-05-29 — Document editing stays in the Cortext shell
+## 2026-05-29: Document editing stays in the Cortext shell
 
 **Decision.** `crtxt_document` no longer exposes the core wp-admin editing screens. The Cortext menu goes straight to the React shell, and the document post type uses `show_ui => false` while staying available over REST. The inspector also leaves out WordPress's permalink and parent-page panels. Page hierarchy and order stay in the Cortext sidebar, where users already move pages around.
 
@@ -38,7 +48,7 @@ Desktop-specific runtime and packaging decisions live in `docs/desktop-decisions
 
 **Trade-off.** Bulk actions from the core list table are gone for now. When we need them, they should come back as shell features instead of as a fallback to WordPress screens.
 
-## 2026-05-23 — Field values stay in postmeta while the sidecar proves itself
+## 2026-05-23: Field values stay in postmeta while the sidecar proves itself
 
 **Decision.** Row field values still live in `wp_postmeta`. Cortext can also maintain a derived `cortext_field_values` table for row `field-*` values. If the host can create the table and the index is enabled, Cortext installs it and schedules a background rebuild/verify. Production reads stay on postmeta until the materialization benchmark shows at least a 10x filter or sort win at 50K rows without unacceptable write cost. The index covers row values only; collection schema, field definitions, column order, options, relation config, and rollup config stay in collection/field posts and postmeta.
 
@@ -46,11 +56,13 @@ Desktop-specific runtime and packaging decisions live in `docs/desktop-decisions
 
 **Trade-off.** The index adds operational work: schema install, cron rebuild, verification, stale/ready status, hook-based sync, and extra writes. Keeping postmeta as the source of truth also means sidecar-owned storage would need a separate migration later, after the compatibility story is proven.
 
+**Update.** Since [#266](https://github.com/Automattic/cortext/pull/266), supported row reads use the index when it's ready, and fall back to postmeta otherwise.
+
 **Revisit when.** The materialization suite in `wp cortext perf-bench --suite=materialization` shows a 10x+ filter or sort win at 50K rows, or when real row filters/sorts exceed the documented p95 gate and postmeta becomes the bottleneck.
 
-## 2026-04-23 — Page URLs are id-based, slug is cosmetic
+## 2026-04-23: Page URLs are id-based, slug is cosmetic
 
-**Decision.** Page URLs encode the post id as the authoritative identifier: `?page=cortext&p=/<slug>-<id>` (e.g. `?p=/about-us-42`), falling back to `?p=/<id>` when the slug is empty. `src/router/useResolveEntity.js` extracts the trailing digits via `parseIdFromUri` and fetches `GET /wp/v2/crtxt_pages/<id>?context=edit`. The slug prefix is cosmetic. When autosave assigns a real slug, `Sidebar` rewrites the URL via `history.replace` so the visible URL reflects the latest title.
+**Decision.** Page URLs encode the post id as the authoritative identifier: `?page=cortext&p=/<slug>-<id>` (e.g. `?p=/about-us-42`), falling back to `?p=/<id>` when the slug is empty. `src/router/useResolveEntity.js` extracts the trailing digits via `parseIdFromUri` and fetches `GET /wp/v2/crtxt_pages/<id>?context=edit` (now `crtxt_documents`). The slug prefix is cosmetic. When autosave assigns a real slug, `Sidebar` rewrites the URL via `history.replace` so the visible URL reflects the latest title.
 
 **Why.** The previous URL shape followed a pattern other apps use: a hierarchical slug path (`?p=/about-us/team`) resolved by walking one segment at a time through the REST collection endpoint. That works for titled pages but fails in two ways the shell hit in practice:
 
@@ -63,9 +75,9 @@ Id-based URLs sidestep both issues. The id is stable from creation, renames cann
 
 **Revisit when.** Cortext publishes pages at public URLs and wants SEO-friendly paths, or the URL shape becomes user-visible in a context (export, share link, breadcrumb display) where readability matters more than stability.
 
-## 2026-04-23 — New pages use `draft` status; slug is generated on first rename
+## 2026-04-23: New pages use `draft` status; slug is generated on first rename
 
-**Decision.** The "New page" action creates a post with `status: 'draft'` and no title. The first rename (or the first autosaved title change) promotes status to `private` via `Sidebar::renamePage` or `useAutosave::maybePromoteStatus`. Core runs `wp_unique_post_slug(sanitize_title(title))` on that transition and stores the result as `post_name`.
+**Decision.** The "New page" action creates a post with `status: 'draft'` and no title. The first autosaved title change promotes status to `private` through `maybePromoteStatus` in `src/hooks/useAutosave.js`. Core runs `wp_unique_post_slug(sanitize_title(title))` on that transition and stores the result as `post_name`.
 
 **Why.** Core regenerates `post_name` from `post_title` only on the transition out of `draft`, `pending`, or `auto-draft`, and only when `post_name` is empty. The previous code created pages as `private` with a placeholder title (`Untitled`), which committed `post_name: 'untitled'` at creation. Since core never regenerates after that point, every page's URL was stuck on `untitled` forever. Deferring slug assignment until there is a real title gets slug generation, uniqueness, and localization for free from core.
 
@@ -75,23 +87,13 @@ Id-based URLs sidestep both issues. The id is stable from creation, renames cann
 
 **Revisit when.** Legacy `untitled`-slugged pages surface in a user-visible context where their slug matters (export, share link, breadcrumb), or product decides to hide abandoned blank drafts from the sidebar.
 
-## 2026-04-23 — Core admin is an escape hatch, not the primary UI
+## 2026-04-23: `crtxt_page` uses core post capabilities
 
-**Superseded by 2026-05-29 — Document editing stays in the Cortext shell.**
-
-**Decision.** `crtxt_page` registers with `show_ui => true` and `show_in_menu => false`. `Admin\Screen` adds a "Manage Pages" submenu under the Cortext top-level that links to `edit.php?post_type=crtxt_page`. The React shell remains the primary editing surface.
-
-**Why.** The shell is what users should reach for, but bulk operations (trash many, change status, reassign parent) are features core gives us for free and the shell doesn't have yet. Keeping core's list table + `post.php` editor reachable avoids dropping to `wp-cli` when the shell doesn't cover a chore. `show_in_menu => false` keeps the CPT from cluttering the top-level admin menu; `Admin\Screen` owns visibility.
-
-**Trade-off.** There are now two editing UIs for the same rows. Core's `post.php` editor loads without `window.cortextEditorSettings` and without the shell's autosave wiring, so editing behavior diverges between the two. Users who drop to core admin get the default WordPress experience, not Cortext's. Bulk actions that bypass the shell's hooks can still violate shell-side invariants if any are added later.
-
-**Revisit when.** The shell grows bulk-action affordances that cover the admin use cases, or the divergence between shell and core edits becomes a support problem. At that point flip `show_ui => false` and drop the submenu.
-
-## 2026-04-23 — `crtxt_page` uses core post capabilities
+`crtxt_page` is `crtxt_document` since 2026-05-30; the decision still holds.
 
 **Decision.** `crtxt_page` is registered with `capability_type => 'post'` and `map_meta_cap => true`. Caps map to `edit_posts` / `edit_others_posts` / `publish_posts` / etc.
 
-**Why.** The Cortext admin shell is gated on `edit_posts` in `Cortext\Admin\Screen::register_menu` (`includes/Admin/Screen.php`). Aligning the CPT with the same capability set means the shell and the REST endpoints share a single authorization surface, with zero activation-time plumbing. Capability mappings are derived at runtime — not stored in `wp_posts` — so the decision is reversible without a data migration.
+**Why.** The Cortext admin shell is gated on `edit_posts` in `Cortext\Admin\Screen::register_menu` (`includes/Admin/Screen.php`). Aligning the CPT with the same capability set means the shell and the REST endpoints share a single authorization surface, with zero activation-time plumbing. Capability mappings are derived at runtime (not stored in `wp_posts`), so the decision is reversible without a data migration.
 
 **Trade-off.** A future workspace-member role model (e.g. `edit_crtxt_pages`, workspace-scoped sharing) will require:
 
@@ -101,4 +103,4 @@ Id-based URLs sidestep both issues. The id is stable from creation, renames cann
 
 None of this requires touching existing post rows.
 
-**Revisit when.** Cortext needs role-based sharing of workspace pages that diverges from WordPress's post-editor permission model — e.g. a "workspace viewer" role that can read but not edit, or per-page ACLs that don't fit the post-author model.
+**Revisit when.** Cortext needs role-based sharing of workspace pages that diverges from WordPress's post-editor permission model, like a "workspace viewer" role that can read but not edit, or per-page ACLs that don't fit the post-author model.

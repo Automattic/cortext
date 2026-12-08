@@ -51,6 +51,7 @@ use Cortext\Rest\FieldsController;
 use Cortext\Rest\ImportsController;
 use Cortext\Rest\NotionController;
 use Cortext\Rest\NotionExportController;
+use Cortext\Rest\PeopleController;
 use Cortext\Rest\PostLocksController;
 use Cortext\Rest\RecentsController;
 use Cortext\Rest\RowsController;
@@ -112,6 +113,7 @@ final class Plugin {
 		( new FieldsController() )->register();
 		( new ImportsController() )->register();
 		( new BacklinksController() )->register();
+		( new PeopleController() )->register();
 		( new DocumentLocatorController() )->register();
 		( new DocumentsController( null, $trash_cascade, $archive_cascade ) )->register();
 		( new ExperimentsController() )->register();

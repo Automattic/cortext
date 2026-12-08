@@ -116,7 +116,7 @@ test.describe( 'Notion page import', () => {
 		).toBeVisible();
 		await picker.getByRole( 'checkbox', { name: 'E2E tasks' } ).uncheck();
 
-		// Picking a page brings everything inside it.
+		// Picking a page imports everything inside it.
 		await picker.getByRole( 'checkbox', { name: 'E2E handbook' } ).check();
 		await expect( row( 'E2E onboarding' ) ).toContainText( 'Included' );
 		await page.getByRole( 'button', { name: 'Import 1' } ).click();

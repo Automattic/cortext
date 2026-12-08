@@ -263,7 +263,7 @@ export default function RowDragHandle( {
 			ref={ setHandleRef }
 			className="cortext-row-drag-handle"
 			aria-label={ sprintf(
-				/* translators: %s: item title */
+				/* translators: %s: document title */
 				__( 'Reorder: %s', 'cortext' ),
 				row.label
 			) }

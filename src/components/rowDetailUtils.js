@@ -80,7 +80,7 @@ export function rowDetailFieldType( field ) {
 
 // Types whose display value comes from `cortext_hydrated_meta` (objects),
 // while saves send IDs.
-const HYDRATED_VALUE_TYPES = new Set( [ 'relation', 'files' ] );
+const HYDRATED_VALUE_TYPES = new Set( [ 'relation', 'files', 'person' ] );
 
 export function usesHydratedValue( field ) {
 	return HYDRATED_VALUE_TYPES.has( rowDetailFieldType( field ) );

@@ -55,6 +55,14 @@ describe( 'calculationOptionsForField', () => {
 		).toContain( 'countUnique' );
 	} );
 
+	it( 'limits person properties to row-presence calculations', () => {
+		expect(
+			calculationOptionsForField(
+				field( { type: 'array', cortextType: 'person', recordId: 9 } )
+			)
+		).not.toContain( 'countUnique' );
+	} );
+
 	it( 'allows numeric summary calculations for numbers', () => {
 		expect(
 			calculationOptionsForField(
@@ -114,9 +122,44 @@ describe( 'calculationOptionsForField', () => {
 			)
 		).toEqual( [ 'count' ] );
 	} );
+
+	it( 'offers a formula the calculations of its result type', () => {
+		expect(
+			calculationOptionsForField(
+				field( {
+					type: 'boolean',
+					cortextType: 'formula',
+					cortextQueryType: 'checkbox',
+				} )
+			)
+		).toEqual( [ 'count' ] );
+		expect(
+			calculationOptionsForField(
+				field( {
+					type: 'number',
+					cortextType: 'formula',
+					cortextQueryType: 'number',
+				} )
+			)
+		).toContain( 'sum' );
+	} );
 } );
 
 describe( 'calculateField', () => {
+	it( 'counts a person field by everyone the cell shows', () => {
+		const people = field( {
+			cortextType: 'person',
+			recordId: 9,
+			getValue: () => [],
+			getCalculationValue: ( { item } ) => item.people,
+		} );
+		const rows = [
+			{ people: [ { id: 0, guest: true, name: 'Rosa' } ] },
+			{ people: [] },
+		];
+		expect( calculateField( rows, people, 'notEmpty' ) ).toBe( '1' );
+	} );
+
 	it( 'counts all rows, empty values, and populated values', () => {
 		const rows = [ { value: '' }, { value: 0 }, { value: false } ];
 		expect( calculateField( rows, field(), 'count' ) ).toBe( '3' );

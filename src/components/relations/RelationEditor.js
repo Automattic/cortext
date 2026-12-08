@@ -79,7 +79,13 @@ export default function RelationEditor( {
 	const archivedDescriptionId = useId();
 	const createRowDocument = useCreateRowDocument();
 	const { touchRecent } = useRecents();
-	const selectedIds = useMemo( () => relationIds( value ), [ value ] );
+	const savedIds = useMemo( () => relationIds( value ), [ value ] );
+	// Picks made while saves are in flight. `value` only changes when a save
+	// returns, so a second pick computed from it would drop the first.
+	const [ pickedIds, setPickedIds ] = useState( null );
+	const pickedIdsRef = useRef( null );
+	const pendingSavesRef = useRef( 0 );
+	const selectedIds = pickedIds ?? savedIds;
 	const currentRefs = useMemo(
 		() => ( Array.isArray( value ) ? value : [ value ] ),
 		[ value ]
@@ -132,13 +138,13 @@ export default function RelationEditor( {
 	// `/cortext/v1/rows` responses usually already include titles.
 	const unresolvedIds = useMemo(
 		() =>
-			selectedIds.filter( ( id ) => {
+			savedIds.filter( ( id ) => {
 				const ref = currentRefs.find(
 					( entry ) => Number( entry?.id ) === id
 				);
 				return ! hasResolvedTitle( ref );
 			} ),
-		[ selectedIds, currentRefs ]
+		[ savedIds, currentRefs ]
 	);
 	const { rows: byIdRows } = useCollectionRowsByIds(
 		targetCollectionId || null,
@@ -207,24 +213,44 @@ export default function RelationEditor( {
 		[ isLoading, canLoadMore ]
 	);
 
+	// The picks the next save builds on: the local ones while saves are in
+	// flight, the saved ones otherwise.
+	const currentIds = () => pickedIdsRef.current ?? savedIds;
+
+	// Resolves to whether the save went through. Once every save settles,
+	// the editor shows `value` again, which also undoes a failed pick.
 	const commit = async ( nextIds ) => {
-		await onSave( nextIds );
+		pickedIdsRef.current = nextIds;
+		setPickedIds( nextIds );
+		pendingSavesRef.current += 1;
+		let didSave;
+		try {
+			didSave = ( await onSave( nextIds ) ) !== false;
+		} catch {
+			didSave = false;
+		}
+		pendingSavesRef.current -= 1;
+		if ( pendingSavesRef.current === 0 ) {
+			pickedIdsRef.current = null;
+			setPickedIds( null );
+		}
+		return didSave;
 	};
 
 	const toggle = async ( rowId ) => {
+		const ids = currentIds();
 		if ( isMultiple ) {
-			const next = selectedIds.includes( rowId )
-				? selectedIds.filter( ( id ) => id !== rowId )
-				: [ ...selectedIds, rowId ];
+			const next = ids.includes( rowId )
+				? ids.filter( ( id ) => id !== rowId )
+				: [ ...ids, rowId ];
 			await commit( next );
 			return false;
 		}
-		await commit( selectedIds.includes( rowId ) ? [] : [ rowId ] );
-		return true;
+		return commit( ids.includes( rowId ) ? [] : [ rowId ] );
 	};
 	const remove = async ( rowId ) => {
 		const targetId = Number( rowId );
-		await commit( selectedIds.filter( ( id ) => id !== targetId ) );
+		await commit( currentIds().filter( ( id ) => id !== targetId ) );
 	};
 	const keepSearchFocused = ( event ) => {
 		event.preventDefault();
@@ -252,14 +278,14 @@ export default function RelationEditor( {
 			} );
 			const nextIds = isMultiple
 				? [
-						...selectedIds.filter( ( id ) => id !== createdId ),
+						...currentIds().filter( ( id ) => id !== createdId ),
 						createdId,
 				  ]
 				: [ createdId ];
-			await commit( nextIds );
+			const didSave = await commit( nextIds );
 			refreshTargetRows?.();
 			setSearch( '' );
-			if ( ! isMultiple ) {
+			if ( didSave && ! isMultiple ) {
 				onClose();
 			}
 		} catch ( error ) {
@@ -423,7 +449,7 @@ export default function RelationEditor( {
 						{ ! isLoading && unselectedRows.length === 0 ? (
 							<div className="cortext-relation-edit__empty">
 								{ createTitle
-									? __( 'No results', 'cortext' )
+									? __( 'No documents match.', 'cortext' )
 									: __( 'Nothing available', 'cortext' ) }
 							</div>
 						) : null }
@@ -464,7 +490,7 @@ export default function RelationEditor( {
 								/>
 								<span className="cortext-relation-edit__row-title">
 									{ sprintf(
-										/* translators: %s: item title */
+										/* translators: %s: title of the document to create */
 										__( 'Create “%s”', 'cortext' ),
 										createTitle
 									) }

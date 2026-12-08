@@ -69,10 +69,9 @@ import { useFavorites } from '../hooks/useFavorites';
 import { useWorkspaceHome } from '../hooks/useWorkspaceHome';
 import {
 	archiveDocument,
-	archiveSaveFailureMessage,
 	freezeDocument,
+	setHomeDocument,
 	trashDocument,
-	trashSaveFailureMessage,
 	unfreezeDocument,
 } from '../documents/actions';
 import { useActiveEditor } from './ActiveEditorContext';
@@ -181,7 +180,7 @@ export function InspectorComplementaryArea( {
 			scope={ INSPECTOR_SCOPE }
 			identifier={ identifier }
 			title={ title }
-			closeLabel={ __( 'Close inspector', 'cortext' ) }
+			closeLabel={ __( 'Close document details', 'cortext' ) }
 			isPinnable={ false }
 			isActiveByDefault={ isActiveByDefault }
 			className="editor-sidebar__panel"
@@ -434,7 +433,7 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 		SKELETON_MIN_VISIBLE_MS
 	);
 	let featuredImagePreview = (
-		<span>{ __( 'Featured image is not available.', 'cortext' ) }</span>
+		<span>{ __( 'Cover is unavailable.', 'cortext' ) }</span>
 	);
 	if ( isResolvingMedia && ! src ) {
 		featuredImagePreview = showMediaSkeleton ? (
@@ -452,7 +451,7 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 	}
 
 	return (
-		<InspectorToolGroup label={ __( 'Featured image', 'cortext' ) }>
+		<InspectorToolGroup label={ __( 'Cover', 'cortext' ) }>
 			{ featuredId > 0 ? (
 				<div className="cortext-document-inspector__featured-image-preview">
 					{ featuredImagePreview }
@@ -600,13 +599,12 @@ export function PageActionsPanel( { postId } ) {
 		}
 		setError( null );
 		try {
-			await setHome( { id: postId } );
-		} catch ( err ) {
-			setError(
-				err?.message ?? __( "Couldn't set as home.", 'cortext' )
+			await setHomeDocument(
+				{ id: postId },
+				{ setHome, createErrorNotice }
 			);
-		}
-	}, [ isHome, postId, setHome ] );
+		} catch {}
+	}, [ createErrorNotice, isHome, postId, setHome ] );
 
 	const lifecycleCtx = useMemo(
 		() => ( {
@@ -632,22 +630,13 @@ export function PageActionsPanel( { postId } ) {
 		]
 	);
 
+	// The lifecycle actions report their own failures in a snackbar.
 	const trashPage = useCallback( async () => {
 		setError( null );
 		setIsTrashing( true );
 		try {
-			const response = await trashDocument(
-				{ id: postId },
-				lifecycleCtx
-			);
-			if ( response === null ) {
-				setError( trashSaveFailureMessage() );
-			}
-		} catch ( err ) {
-			setError(
-				err?.message ??
-					__( "Couldn't move document to Trash.", 'cortext' )
-			);
+			await trashDocument( { id: postId }, lifecycleCtx );
+		} catch {
 		} finally {
 			setIsTrashing( false );
 		}
@@ -657,18 +646,8 @@ export function PageActionsPanel( { postId } ) {
 		setError( null );
 		setIsArchiving( true );
 		try {
-			const response = await archiveDocument(
-				{ id: postId },
-				lifecycleCtx
-			);
-			if ( response === null ) {
-				setError( archiveSaveFailureMessage() );
-			}
-		} catch ( err ) {
-			setError(
-				err?.message ??
-					__( "Couldn't archive this document.", 'cortext' )
-			);
+			await archiveDocument( { id: postId }, lifecycleCtx );
+		} catch {
 		} finally {
 			setIsArchiving( false );
 		}
@@ -682,14 +661,7 @@ export function PageActionsPanel( { postId } ) {
 				{ id: postId },
 				lifecycleCtx
 			);
-		} catch ( err ) {
-			setError(
-				err?.message ??
-					__(
-						"Couldn't change the lock on this document.",
-						'cortext'
-					)
-			);
+		} catch {
 		} finally {
 			setIsFreezing( false );
 		}

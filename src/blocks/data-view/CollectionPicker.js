@@ -23,7 +23,7 @@ export default function CollectionPicker( { selectedId = '', onSelect } ) {
 			<Spinner />
 		) : (
 			<p className="cortext-data-view-picker__empty">
-				{ __( 'No collections match your search.', 'cortext' ) }
+				{ __( 'No collections match.', 'cortext' ) }
 			</p>
 		);
 	} else {

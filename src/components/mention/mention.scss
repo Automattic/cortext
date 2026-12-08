@@ -1,5 +1,6 @@
 @use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
+@use "./person-mention";
 
 $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4'/%3E%3Cpath d='M10 9H8'/%3E%3Cpath d='M16 13H8'/%3E%3Cpath d='M16 17H8'/%3E%3C/svg%3E");
 
@@ -90,4 +91,23 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 		background: transparent;
 		text-decoration: line-through;
 	}
+}
+
+.cortext-mention-option {
+	display: inline-flex;
+	align-items: center;
+	gap: $grid-unit-10;
+
+	&__avatar {
+		flex: none;
+		width: 20px;
+		height: 20px;
+		border-radius: 50%;
+		background: $gray-300;
+	}
+}
+
+.cortext-person-mention {
+
+	@include person-mention.avatar;
 }

@@ -51,8 +51,7 @@ final class Test_Row_Trash_Cascade extends BaseTestCase {
 
 	public function tear_down(): void {
 		FieldValueIndex::flush_runtime_caches();
-		delete_option( 'cortext_field_values_index_status' );
-		delete_option( 'cortext_field_values_schema_version' );
+		delete_option( 'cortext_field_values_index_state' );
 		remove_all_filters( 'wordbless_wpdb_delete' );
 		$this->uninstall_in_memory_reverse_pointer_delete();
 		$this->uninstall_in_memory_posts_query();
@@ -544,8 +543,13 @@ final class Test_Row_Trash_Cascade extends BaseTestCase {
 		$table_cache = $reflection->getProperty( 'table_exists_cache' );
 		$table_cache->setAccessible( true );
 		$table_cache->setValue( null, array( $index->table_name() => true ) );
-		update_option( 'cortext_field_values_index_status', FieldValueIndex::STATUS_READY, false );
-		update_option( 'cortext_field_values_schema_version', 4, false );
+		update_option(
+			'cortext_field_values_index_state',
+			array(
+				'status' => FieldValueIndex::STATUS_READY,
+				'schema' => 4,
+			)
+		);
 
 		[ $collection_a, $row_ids ] = $this->create_collection_with_rows( 2 );
 		$collection_b               = $this->create_collection();
@@ -561,6 +565,8 @@ final class Test_Row_Trash_Cascade extends BaseTestCase {
 		add_post_meta( $source_row, Relations::meta_key( $forward_field ), (string) $target_row );
 		add_post_meta( $target_row, Relations::meta_key( $reverse_field ), (string) $source_row );
 
+		// Relation re-indexing writes raw SQL and collection cleanup goes
+		// through `$wpdb->delete`, so log both in the order they run.
 		$sidecar_deletes = array();
 		add_filter(
 			'wordbless_wpdb_delete',
@@ -574,18 +580,22 @@ final class Test_Row_Trash_Cascade extends BaseTestCase {
 			10,
 			3
 		);
+		$log_raw_deletes = static function ( $results, string $query ) use ( &$sidecar_deletes, $index ) {
+			if ( str_starts_with( $query, 'DELETE FROM ' . $index->table_name() ) ) {
+				$sidecar_deletes[] = $query;
+			}
+			return $results;
+		};
+		add_filter( 'wordbless_wpdb_query_results', $log_raw_deletes, 10, 2 );
 
 		wp_delete_post( $collection_a, true );
+		remove_filter( 'wordbless_wpdb_query_results', $log_raw_deletes, 10 );
 
 		$this->assertNotNull( get_post( $source_row ) );
 		$this->assertNotNull( get_post( $target_row ) );
 		$this->assertNotEmpty( $sidecar_deletes );
 		$this->assertContains(
-			array(
-				'row_id'        => $target_row,
-				'collection_id' => $collection_a,
-				'field_id'      => $reverse_field,
-			),
+			"DELETE FROM {$index->table_name()} WHERE field_id = {$reverse_field} AND ((collection_id = {$collection_a} AND row_id IN ({$target_row})))",
 			$sidecar_deletes,
 			'The relation detach re-indexes the shared self-relation target before final cleanup.'
 		);

@@ -87,6 +87,7 @@ export const FIELD_TYPES = [
 	},
 	{ value: 'checkbox', label: __( 'Checkbox', 'cortext' ), icon: check },
 	{ value: 'files', label: __( 'Files & media', 'cortext' ), icon: media },
+	{ value: 'person', label: __( 'Person', 'cortext' ), icon: postAuthor },
 	{ value: 'relation', label: __( 'Relation', 'cortext' ), icon: link },
 	{ value: 'rollup', label: __( 'Rollup', 'cortext' ), icon: backup },
 	{ value: 'formula', label: __( 'Formula', 'cortext' ), icon: code },

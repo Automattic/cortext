@@ -1,39 +1,14 @@
 # Architecture
 
-Cortext is a WordPress plugin for building a knowledge base with documents, collections, and typed rows. This page gives the contributor-level picture. It is not a public API contract.
+Cortext keeps its data in WordPress and puts a focused app on top. This page is the map; the notes it links to have the details. None of it is a public API contract yet.
 
-The short version: Cortext keeps its data in WordPress, then adds a focused admin shell on top.
+## The pieces
 
-## Storage
+-   **Storage.** Every document (page, collection or row) is a `crtxt_document` post. Properties are `crtxt_field` posts, and their values are post meta on each document. See the [data model](architecture/data-model.md).
+-   **The app.** A full-screen React app inside wp-admin, with a sidebar, a block editor canvas for every document, and collection views built on DataViews. See the [shell](architecture/shell.md) and the [blocks](architecture/blocks.md) it allows.
+-   **Public pages.** Published documents render through a thin plugin template, so the active theme owns how they look. The workspace theme never leaks into them. See [theming](theming.md).
+-   **Imports.** Notion pages and databases come in through Notion's API or an export file, and can be imported again to pick up changes. See [importing from Notion](architecture/importing-from-notion.md).
+-   **Agents and automation.** Abilities for AI agents and other tools, WP-CLI commands, and the REST routes the app uses. See [agents and automation](architecture/abilities-and-cli.md).
+-   **Desktop.** An Electron app that runs its own WordPress on PHP and SQLite. See the [desktop README](../apps/desktop/README.md) and [desktop decisions](desktop-decisions.md).
 
-Cortext stores its data in WordPress posts and post meta. Pages, collections, and rows are all one post type, `crtxt_document`; a document's role comes from its state rather than from a dedicated type:
-
--   A document with a `cortext_fields` schema is a collection. It mirrors itself as a term in the `crtxt_trait` taxonomy.
--   A document carrying a collection's `crtxt_trait` term belongs to that collection and shows in its table.
--   Where a document lives is stored apart from its traits. A page lives in the page tree, where `post_parent` carries the hierarchy. A row lives only in its collections: it is marked `_cortext_outside_tree`, has no parent, and keeps at least one trait.
--   `crtxt_field` posts hold field definitions. Row values live in row post meta (`field-<id>`), with an optional `cortext_field_values` sidecar table for indexed filters and sorts.
-
-One post type instead of a dynamic type per collection keeps per-request boot cost flat as collections grow, and it keeps every document in `wp_posts` so the block editor, revisions, REST, search, and locks keep working without special cases. The [data model](architecture/data-model.md) covers the exact keys; the [decision log](decisions.md) records why the model is shaped this way.
-
-Treat the exact post types, meta keys, REST responses, and block attributes as internal implementation details for now. Do not build external integrations against them yet.
-
-## Admin shell
-
-The main product surface is a full-screen React app in wp-admin. It has a sidebar for pages and collections, a block editor canvas for documents, and collection views for records.
-
-Collection views use WordPress's DataViews package where it fits, with Cortext code around it for inline editing, relations, rollups, row details, and embedded views inside pages.
-
-## Frontend
-
-Cortext pages can render on the public site through a thin plugin template. The active WordPress theme still owns the public page surface. Cortext's shell theme does not leak into published content.
-
-## What we are still testing
-
-Several ideas are still being tested, including reusable schema across collections, import/export, upgrade handling, and the shape of a stable REST contract. For now, treat this repo as beta software and avoid depending on it for important work.
-
-More detailed notes live in:
-
--   [Shell architecture](architecture/shell.md)
--   [Blocks](architecture/blocks.md): which editor blocks are allowed and excluded.
--   [Data model](architecture/data-model.md)
--   [Theming](theming.md)
+Why things are shaped this way lives in the [decision log](decisions.md).

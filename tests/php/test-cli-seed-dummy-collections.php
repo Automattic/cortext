@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\CLI\SeedDummyCollections;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\Documents;
 use Cortext\Fields\FieldDefaults;
 use Cortext\PostType\ArchiveCascade;
@@ -57,6 +58,27 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->uninstall_in_memory_term_store();
 
 		parent::tear_down();
+	}
+
+	public function test_person_mention_paragraph_mentions_the_user_by_name(): void {
+		$user_id = $this->create_user();
+		wp_update_user(
+			array(
+				'ID'           => $user_id,
+				'display_name' => 'Ada Admin',
+			)
+		);
+
+		$html = $this->invoke_seeder_method( 'person_mention_paragraph', 'Ask %s.', $user_id );
+
+		$this->assertStringContainsString(
+			sprintf( '<span class="cortext-person-mention" data-crtxt-user="%d">Ada Admin</span>', $user_id ),
+			$html
+		);
+		$this->assertStringContainsString(
+			'Ask the team.',
+			$this->invoke_seeder_method( 'person_mention_paragraph', 'Ask %s.', 987654 )
+		);
 	}
 
 	public function test_seed_page_tree_reuses_archived_page(): void {
@@ -824,6 +846,32 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 
 		$this->assertSame( array(), TraitHierarchy::parents( $collection_ids['bugs'] ) );
 		$this->assertSame( array( $collection_ids['bugs'] ), ( new Documents() )->membership_ids( $bug ) );
+	}
+
+	public function test_seed_person_value_writes_users_then_guests(): void {
+		$user_id  = $this->create_user();
+		$entry_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Review author rollups',
+			)
+		);
+		$this->invoke_seeder_method(
+			'write_entry_field_values',
+			$entry_id,
+			array(
+				'Reviewer' => array(
+					'users'  => array( $user_id ),
+					'guests' => array( array( 'name' => 'Rosa Ortega' ) ),
+				),
+			),
+			array( 'Reviewer' => 42 ),
+			array( 'Reviewer' => 'person' )
+		);
+
+		$this->assertSame( array( $user_id ), array_map( 'intval', get_post_meta( $entry_id, 'field-42', false ) ) );
+		$this->assertSame( array( array( 'name' => 'Rosa Ortega' ) ), PersonGuests::read( $entry_id, 42 ) );
 	}
 
 	/**

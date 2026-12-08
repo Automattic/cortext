@@ -49,7 +49,7 @@ test.describe( 'Collection creation from the sidebar', () => {
 			await sidebar.locator( '.cortext-sidebar__section--pages' ).hover();
 			await sidebar
 				.getByRole( 'button', {
-					name: 'Create a document or collection',
+					name: 'New document or collection',
 				} )
 				.click();
 			await page

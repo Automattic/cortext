@@ -54,6 +54,7 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 			'select'      => $this->create_collection_field( $collection_id, 'Select', 'select' ),
 			'multiselect' => $this->create_collection_field( $collection_id, 'Multi', 'multiselect' ),
 			'checkbox'    => $this->create_collection_field( $collection_id, 'Done', 'checkbox' ),
+			'person'      => $this->create_collection_field( $collection_id, 'Owner', 'person' ),
 		);
 		$query         = new RowsFilterQuery();
 		$field_schema  = $query->field_schema_for( $collection_id );
@@ -680,6 +681,19 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		return $field_id;
 	}
 
+	public function test_person_sort_uses_each_rows_first_name_once(): void {
+		global $wpdb;
+		$collection_id = $this->create_collection_with_slug( 'Person order', 'rows-person-order' );
+		$field_id      = $this->create_collection_field( $collection_id, 'Owner', 'person' );
+
+		$orderby = $this->sort_desc_orderby( $collection_id, $field_id );
+
+		$this->assertStringContainsString( 'MIN(cortext_sort_user.display_name)', $orderby );
+		$this->assertStringContainsString( "meta_key = 'field-{$field_id}'", $orderby );
+		$this->assertStringContainsString( 'IS NULL THEN 1 ELSE 0 END ASC', $orderby );
+		$this->assertStringEndsWith( "DESC, {$wpdb->posts}.ID ASC", $orderby );
+	}
+
 	private function create_select_with_options( int $collection_id ): int {
 		$field_id = $this->create_collection_field( $collection_id, 'Stage', 'select' );
 		update_post_meta(
@@ -902,6 +916,36 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 
 		$this->assertStringContainsString( 'display_name FROM', $clauses['orderby'] );
 		$this->assertStringContainsString( ') DESC', $clauses['orderby'] );
+	}
+
+	public function test_relation_sorts_by_its_first_visible_chip_title(): void {
+		global $wpdb;
+
+		$collection_id = $this->create_collection_with_slug( 'Relation sort', 'rows-relation-sort' );
+		$field_key     = 'field-' . $this->create_collection_field( $collection_id, 'Related', 'relation' );
+		$query         = new RowsFilterQuery();
+		$schema        = $query->field_schema_for( $collection_id );
+		$sort          = array(
+			'field'     => $field_key,
+			'direction' => 'desc',
+		);
+
+		$this->assertTrue( $query->validate_sort( $sort, $schema, $collection_id ) );
+
+		$clauses = $query->apply_sort_clauses(
+			array(
+				'join'    => '',
+				'orderby' => '',
+			),
+			$sort,
+			$schema
+		);
+
+		$this->assertSame( '', $clauses['join'] );
+		$this->assertStringStartsWith( 'CASE WHEN (SELECT LOWER( COALESCE( NULLIF( cortext_rel_target.post_title, \'\' ), CONCAT( \'#\', cortext_rel_target.ID ) ) )', $clauses['orderby'] );
+		$this->assertStringContainsString( "cortext_rel_meta.meta_key = '{$field_key}'", $clauses['orderby'] );
+		$this->assertStringContainsString( "cortext_rel_target.post_status <> 'trash' ORDER BY cortext_rel_meta.meta_id ASC LIMIT 1) IS NULL THEN 1 ELSE 0 END ASC", $clauses['orderby'] );
+		$this->assertStringEndsWith( "LIMIT 1) DESC, {$wpdb->posts}.ID ASC", $clauses['orderby'] );
 	}
 
 	private function create_collection_with_slug( string $title, string $slug ): int {

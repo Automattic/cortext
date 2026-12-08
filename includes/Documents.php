@@ -330,10 +330,35 @@ final class Documents {
 			'no_found_rows'       => true,
 		);
 
+		// A user who can edit every document gets the page straight from SQL.
+		// Anyone else needs `edit_post` checked per document before paging,
+		// and without `edit_others_posts` only their own documents qualify.
+		// The shortcut holds because callers gate on `edit_posts` first and
+		// no `map_meta_cap` filter takes `edit_post` away from such a user;
+		// a new caller or filter has to keep both true.
+		// Trash and Archived always come back whole: the shell groups them
+		// by cascade root and counts those roots.
+		$caps            = get_post_type_object( Document::POST_TYPE )->cap;
+		$can_edit_others = current_user_can( $caps->edit_others_posts );
+		$can_edit_all    = $can_edit_others
+			&& current_user_can( $caps->edit_private_posts )
+			&& current_user_can( $caps->edit_published_posts );
+		$paged_in_sql    = $can_edit_all && ! $is_lifecycle_listing;
+		if ( $paged_in_sql ) {
+			$query_args['posts_per_page'] = $per_page;
+			$query_args['paged']          = $page;
+			$query_args['no_found_rows']  = false;
+		} elseif ( ! $can_edit_others ) {
+			$query_args['author'] = get_current_user_id();
+		}
+
 		if ( '' === $search ) {
-			// No search: most recently modified first.
-			$query_args['orderby'] = 'modified';
-			$query_args['order']   = 'DESC';
+			// No search: most recently modified first, by id within the same
+			// second so pages never overlap.
+			$query_args['orderby'] = array(
+				'modified' => 'DESC',
+				'ID'       => 'DESC',
+			);
 		} else {
 			// With a search term, let `WP_Query` apply its
 			// `search_orderby_title` scoring so title hits bubble up before
@@ -352,6 +377,11 @@ final class Documents {
 		}
 
 		$query = new WP_Query( $query_args );
+		$total = (int) $query->found_posts;
+		if ( $paged_in_sql && 0 === $total && $page > 1 ) {
+			// WordPress skips the count when the page is past the end.
+			$total = (int) ( new WP_Query( array_merge( $query_args, array( 'paged' => 1 ) ) ) )->found_posts;
+		}
 
 		if ( null !== $search_filter ) {
 			remove_filter( 'posts_search', $search_filter, 10 );
@@ -360,16 +390,26 @@ final class Documents {
 			remove_filter( 'posts_search_orderby', $orderby_filter, 10 );
 		}
 
-		$editable_ids = array_values(
-			array_filter(
-				array_map( 'intval', $query->posts ),
-				static fn( int $post_id ): bool => current_user_can( 'edit_post', $post_id )
-			)
-		);
-		$total        = count( $editable_ids );
-		$page_ids     = $is_lifecycle_listing
-			? $editable_ids
-			: array_slice( $editable_ids, ( $page - 1 ) * $per_page, $per_page );
+		$ids = array_map( 'intval', $query->posts );
+		if ( $paged_in_sql ) {
+			$page_ids = $ids;
+		} else {
+			if ( ! $can_edit_all ) {
+				// `edit_post` reads each post, and lifecycle statuses from meta.
+				_prime_post_caches( $ids, false, $is_lifecycle_listing );
+				$ids = array_values(
+					array_filter(
+						$ids,
+						static fn( int $post_id ): bool => current_user_can( 'edit_post', $post_id )
+					)
+				);
+			}
+			$total    = count( $ids );
+			$page_ids = $is_lifecycle_listing
+				? $ids
+				: array_slice( $ids, ( $page - 1 ) * $per_page, $per_page );
+		}
+		_prime_post_caches( $page_ids );
 
 		$opts      = array(
 			'include_excerpt'      => ! empty( $args['include_excerpt'] ),
@@ -501,9 +541,10 @@ final class Documents {
 			// these fields for cascade details and collection actions.
 			$document['cortext_defines_trait'] = Document::is_collection_post( $post );
 			$document['cortext_in_tree']       = DocumentPlacement::is_in_tree( (int) $post->ID );
-			$document['crtxt_trait']           = array_values(
-				array_map( 'intval', wp_get_object_terms( $post->ID, TraitTaxonomy::TAXONOMY, array( 'fields' => 'ids' ) ) )
-			);
+			$terms                             = get_the_terms( $post, TraitTaxonomy::TAXONOMY );
+			$document['crtxt_trait']           = is_array( $terms )
+				? array_map( 'intval', wp_list_pluck( $terms, 'term_id' ) )
+				: array();
 		}
 
 		if ( $include_lifecycle_meta ) {
@@ -1300,7 +1341,9 @@ final class Documents {
 
 	/**
 	 * Returns a `posts_search_orderby` filter that ranks documents by where
-	 * the query lives in them.
+	 * the query lives in them, newest first within a rank and by id after
+	 * that, so pages never overlap. WordPress appends its own `post_date`
+	 * order after this one, which changes nothing.
 	 *
 	 * @param string $search Trimmed search string.
 	 */
@@ -1327,7 +1370,7 @@ final class Documents {
 					WHEN {$wpdb->posts}.post_excerpt LIKE %s THEN 3
 					WHEN {$wpdb->posts}.post_content LIKE %s THEN 4
 					ELSE 5
-				END)",
+				END), {$wpdb->posts}.post_date DESC, {$wpdb->posts}.ID DESC",
 				$like_prefix,
 				$like_anywhere,
 				$like_anywhere,

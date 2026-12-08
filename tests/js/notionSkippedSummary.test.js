@@ -17,6 +17,17 @@ describe( 'kindLabels', () => {
 } );
 
 describe( 'notesSummary', () => {
+	it( 'says once that people came in by name', () => {
+		expect(
+			notesSummary(
+				[ { collection: 'Tasks', reason: 'people_by_name' } ],
+				true
+			)
+		).toEqual( [
+			'Notion didn’t share some people’s emails, so they were matched by name: to the one member with that exact name, or as a guest when there isn’t one.',
+		] );
+	} );
+
 	it( 'says what a Notion view lost on the way in', () => {
 		expect(
 			notesSummary( [
@@ -39,14 +50,14 @@ describe( 'notesSummary', () => {
 				{ property: '', reason: 'view_unreadable' },
 			] )
 		).toEqual( [
-			'“Calendar” is a calendar, which Cortext doesn’t have yet, so it came in as a table.',
-			'“Board” came in without its groups: Cortext can’t group by that property.',
-			'“Board” came in without its subgroups: Cortext groups by one property.',
-			'“Board” came in with its columns in the order of the property’s options.',
+			'“Calendar” is a calendar, which Cortext doesn’t have yet, so it was imported as a table.',
+			'“Board” was imported without its groups: Cortext can’t group by that property.',
+			'“Board” was imported without its subgroups: Cortext groups by one property.',
+			'“Board” was imported with its columns in the order of the property’s options.',
 			'“Gallery” shows each row’s cover on its cards, instead of the image Notion shows.',
-			'“All tasks” came in without sorting by Owners, Created time.',
-			'“All tasks” came in without its filter, so it shows every row: Cortext can’t filter the same way yet.',
-			'“Timeline” wasn’t imported: Cortext brings in the first view of each database.',
+			'“All tasks” was imported without sorting by Owners, Created time.',
+			'“All tasks” was imported without its filter, so it shows every row: Cortext can’t filter the same way yet.',
+			'“Timeline” wasn’t imported: Cortext imports the first view of each database.',
 			'A view wasn’t imported: Notion didn’t let Cortext read it.',
 		] );
 	} );
@@ -69,7 +80,7 @@ describe( 'notesSummary', () => {
 				true
 			)
 		).toEqual( [
-			'“Timeline” in Tasks wasn’t imported: Cortext brings in the first view of each database.',
+			'“Timeline” in Tasks wasn’t imported: Cortext imports the first view of each database.',
 			'A view of Tasks wasn’t imported: Notion didn’t let Cortext read it.',
 		] );
 	} );
@@ -103,8 +114,8 @@ describe( 'notesSummary', () => {
 		];
 
 		expect( notesSummary( notes, true ) ).toEqual( [
-			'3 other views of Tasks weren’t imported: Cortext brings in the first view of each database.',
-			'“Map” in Projects wasn’t imported: Cortext brings in the first view of each database.',
+			'3 other views of Tasks weren’t imported: Cortext imports the first view of each database.',
+			'“Map” in Projects wasn’t imported: Cortext imports the first view of each database.',
 		] );
 	} );
 
@@ -117,7 +128,7 @@ describe( 'notesSummary', () => {
 		} ) );
 
 		expect( notesSummary( notes ) ).toEqual( [
-			'2 other views weren’t imported: Cortext brings in the first view of each database.',
+			'2 other views weren’t imported: Cortext imports the first view of each database.',
 		] );
 	} );
 } );
