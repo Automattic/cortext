@@ -5,6 +5,7 @@ import test from 'node:test';
 
 const require = createRequire( import.meta.url );
 const Module = require( 'node:module' );
+const { loadShellPage } = require( '../lib/shell-protocol' );
 
 function requireWithMocks( modulePath, mocks ) {
 	const resolved = require.resolve( modulePath );
@@ -96,6 +97,7 @@ function loadMain(
 			ERROR_URL: 'cortext-shell://app/error',
 			LOADING_URL: 'cortext-shell://app/loading',
 			installShellProtocol: () => {},
+			loadShellPage,
 			registerShellScheme: () => {},
 		},
 		'./lib/auto-update': {
@@ -635,5 +637,126 @@ test( 'local links stay in the main window and never open another', async () => 
 	// window.open from the app's own links.
 	assert.deepEqual( loadedUrls, [
 		`${ origin }/?crtxt_document=library/music-catalog`,
+	] );
+} );
+
+test( 'a loading page that never loads still opens Cortext', async ( t ) => {
+	t.mock.method( console, 'error', () => {} );
+	let markSiteLoaded;
+	const siteLoaded = new Promise( ( resolve ) => {
+		markSiteLoaded = resolve;
+	} );
+	const loads = [];
+
+	class FakeWindow extends EventEmitter {
+		constructor( options ) {
+			super();
+			this.webContents = new EventEmitter();
+			Object.assign( this.webContents, {
+				openDevTools: () => {},
+				session: options.webPreferences.session,
+				setWindowOpenHandler: () => {},
+			} );
+		}
+
+		loadURL( url ) {
+			loads.push( url );
+			if ( url === 'cortext-shell://app/loading' ) {
+				return Promise.reject( new Error( 'ERR_UNEXPECTED (-9)' ) );
+			}
+			if ( url.startsWith( 'http://127.0.0.1:' ) ) {
+				markSiteLoaded();
+			}
+			return Promise.resolve();
+		}
+
+		setTitle() {}
+	}
+
+	const app = new EventEmitter();
+	Object.assign( app, {
+		isPackaged: false,
+		name: 'Cortext',
+		getPath: ( name ) => `/tmp/cortext-${ name }`,
+		getVersion: () => '1.0.0',
+		quit: () => {},
+		whenReady: () => Promise.resolve(),
+	} );
+
+	loadMain( app, async () => {}, undefined, {
+		BrowserWindow: FakeWindow,
+		Menu: { setApplicationMenu: () => {} },
+		runtimeSession: {
+			clearStorageData: async () => {},
+			on: () => {},
+		},
+		startRuntime: runtimeHandle,
+	} );
+
+	await siteLoaded;
+	assert.deepEqual( loads, [
+		'cortext-shell://app/loading',
+		'http://127.0.0.1:9403/wp-admin/admin.php?page=cortext',
+	] );
+} );
+
+test( 'a site load replaced by a reload never shows the error page', async () => {
+	let markUpdateScheduled;
+	const updateScheduled = new Promise( ( resolve ) => {
+		markUpdateScheduled = resolve;
+	} );
+	const loads = [];
+
+	class FakeWindow extends EventEmitter {
+		constructor( options ) {
+			super();
+			this.webContents = new EventEmitter();
+			Object.assign( this.webContents, {
+				openDevTools: () => {},
+				session: options.webPreferences.session,
+				setWindowOpenHandler: () => {},
+			} );
+		}
+
+		loadURL( url ) {
+			loads.push( url );
+			if ( url.startsWith( 'http://127.0.0.1:' ) ) {
+				return Promise.reject(
+					Object.assign( new Error( 'ERR_ABORTED (-3)' ), {
+						code: 'ERR_ABORTED',
+					} )
+				);
+			}
+			return Promise.resolve();
+		}
+
+		setTitle() {}
+	}
+
+	const app = new EventEmitter();
+	Object.assign( app, {
+		isPackaged: false,
+		name: 'Cortext',
+		getPath: ( name ) => `/tmp/cortext-${ name }`,
+		getVersion: () => '1.0.0',
+		quit: () => {},
+		whenReady: () => Promise.resolve(),
+	} );
+
+	loadMain( app, async () => {}, undefined, {
+		BrowserWindow: FakeWindow,
+		Menu: { setApplicationMenu: () => {} },
+		runtimeSession: {
+			clearStorageData: async () => {},
+			on: () => {},
+		},
+		scheduleUpdateCheck: markUpdateScheduled,
+		startRuntime: runtimeHandle,
+	} );
+
+	await updateScheduled;
+	assert.deepEqual( loads, [
+		'cortext-shell://app/loading',
+		'http://127.0.0.1:9403/wp-admin/admin.php?page=cortext',
 	] );
 } );
