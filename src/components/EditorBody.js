@@ -76,6 +76,7 @@ import { definesTrait } from '../documents/capabilities';
 import useCollectionHues from '../hooks/useCollectionHues';
 import { followPaletteCss } from '../theming/paletteStyle';
 import useAppearance, { applyAppearance } from '../hooks/useAppearance';
+import NotionPaste from './NotionPaste';
 import { ARCHIVED, TRASH } from './lifecycle/lifecycleStates';
 
 const DOCUMENT_ICON_BLOCK = 'cortext/document-icon';
@@ -2249,6 +2250,7 @@ export default function EditorBody( {
 					<BlockCanvasStyleProvider>
 						<RevisionDiffStyles />
 						{ ! isReadOnly && <PasteAsMenu /> }
+						{ ! isReadOnly && <NotionPaste postId={ postId } /> }
 						{ showIdentityActions ? (
 							<DocumentIdentityActions
 								isLocked={ isReadOnly }
