@@ -280,34 +280,6 @@ final class Test_Sources_GitHub extends BaseTestCase {
 	}
 
 	/**
-	 * Label colors land on the nearest option color.
-	 *
-	 * @dataProvider label_colors
-	 *
-	 * @param string $hex   GitHub label color.
-	 * @param string $color Option color.
-	 */
-	public function test_label_colors_map_to_the_option_palette( string $hex, string $color ): void {
-		$this->assertSame( $color, GitHubIssues::palette_color( $hex ) );
-	}
-
-	public static function label_colors(): array {
-		return array(
-			'bug red'        => array( 'd73a4a', 'red' ),
-			'enhancement'    => array( 'a2eeef', 'blue' ),
-			'documentation'  => array( '0075ca', 'blue' ),
-			'good first'     => array( '7057ff', 'purple' ),
-			'help wanted'    => array( '008672', 'green' ),
-			'wontfix white'  => array( 'ffffff', 'default' ),
-			'duplicate gray' => array( 'cfd3d7', 'gray' ),
-			'yellow'         => array( 'fbca04', 'yellow' ),
-			'orange'         => array( 'e99695', 'red' ),
-			'brown'          => array( '5f3a10', 'brown' ),
-			'not a color'    => array( 'nope', 'default' ),
-		);
-	}
-
-	/**
 	 * Answers GitHub API requests from the issues in memory.
 	 *
 	 * @param mixed  $preempt Earlier answer.

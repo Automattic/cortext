@@ -1,8 +1,5 @@
-import apiFetch from '@wordpress/api-fetch';
 import {
 	Button,
-	ExternalLink,
-	Notice,
 	Spinner,
 	TextControl,
 	ToggleControl,
@@ -17,10 +14,11 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
-import { useCallback, useEffect, useState } from '@wordpress/element';
+import { useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 
 import { registerSourceConfig } from '../registry';
+import { ConnectForm, useConnection } from './connection';
 
 export const GITHUB_SOURCE = 'github-issues';
 
@@ -41,102 +39,24 @@ export function looksLikeRepo( text ) {
 }
 
 /**
- * The current user's GitHub connection: `{ connection, connect }`, where
- * `connection` is null while it loads.
- *
- * @return {Object} The connection and a way to connect.
- */
-function useGitHubConnection() {
-	const [ connection, setConnection ] = useState( null );
-	useEffect( () => {
-		let cancelled = false;
-		apiFetch( { path: CONNECTION_PATH } )
-			.catch( () => ( { connected: false } ) )
-			.then( ( found ) => ! cancelled && setConnection( found ) );
-		return () => {
-			cancelled = true;
-		};
-	}, [] );
-	const connect = useCallback(
-		( token ) =>
-			apiFetch( {
-				path: CONNECTION_PATH,
-				method: 'PUT',
-				data: { token },
-			} ).then( ( saved ) => {
-				setConnection( saved );
-				return saved;
-			} ),
-		[]
-	);
-	return { connection, connect };
-}
-
-/**
  * How to make a GitHub token, and the field to paste it in.
  *
  * @param {Object}   props
  * @param {Function} props.onConnect Saves the token; returns a promise.
  */
 export function GitHubConnectForm( { onConnect } ) {
-	const [ token, setToken ] = useState( '' );
-	const [ isSaving, setIsSaving ] = useState( false );
-	const [ error, setError ] = useState( null );
-	const trimmed = token.trim();
-	const submit = () => {
-		if ( ! trimmed || isSaving ) {
-			return;
-		}
-		setIsSaving( true );
-		setError( null );
-		onConnect( trimmed )
-			.catch( ( err ) => setError( err?.message ?? String( err ) ) )
-			.finally( () => setIsSaving( false ) );
-	};
-
 	return (
-		<VStack spacing={ 3 } alignment="stretch">
-			<Text>
-				{ __(
-					'Cortext reads GitHub with a token of yours. Make a fine-grained one that can read Issues, Pull requests and Metadata on the repositories you want, then paste it here.',
-					'cortext'
-				) }
-			</Text>
-			<ExternalLink href={ NEW_TOKEN_URL }>
-				{ __( 'Make a token on GitHub', 'cortext' ) }
-			</ExternalLink>
-			<TextControl
-				__nextHasNoMarginBottom
-				__next40pxDefaultSize
-				label={ __( 'GitHub token', 'cortext' ) }
-				help={ __(
-					'It stays on your site, just for you, and never shows again.',
-					'cortext'
-				) }
-				type="password"
-				value={ token }
-				onChange={ setToken }
-				autoComplete="off"
-				spellCheck={ false }
-			/>
-			{ error && (
-				<Notice status="error" isDismissible={ false }>
-					{ error }
-				</Notice>
+		<ConnectForm
+			intro={ __(
+				'Cortext reads GitHub with a token of yours. Make a fine-grained one that can read Issues, Pull requests and Metadata on the repositories you want, then paste it here.',
+				'cortext'
 			) }
-			<HStack justify="flex-start">
-				<Button
-					__next40pxDefaultSize
-					variant="secondary"
-					onClick={ submit }
-					disabled={ ! trimmed || isSaving }
-					isBusy={ isSaving }
-					accessibleWhenDisabled
-				>
-					{ __( 'Connect GitHub', 'cortext' ) }
-				</Button>
-			</HStack>
-		</VStack>
+			href={ NEW_TOKEN_URL }
+			linkText={ __( 'Make a token on GitHub', 'cortext' ) }
+			label={ __( 'GitHub token', 'cortext' ) }
+			buttonText={ __( 'Connect GitHub', 'cortext' ) }
+			onConnect={ onConnect }
+		/>
 	);
 }
 
@@ -148,7 +68,7 @@ export function GitHubConnectForm( { onConnect } ) {
  * @param {Function} props.onChange Takes the new settings.
  */
 export function GitHubConfig( { config, onChange } ) {
-	const { connection, connect } = useGitHubConnection();
+	const { connection, connect } = useConnection( CONNECTION_PATH );
 	const [ isChangingToken, setIsChangingToken ] = useState( false );
 	if ( ! connection ) {
 		return <Spinner />;
@@ -241,7 +161,7 @@ export function GitHubConfig( { config, onChange } ) {
  * @param {Function} props.onConnected Runs once the token is saved.
  */
 export function GitHubReconnect( { onConnected } ) {
-	const { connect } = useGitHubConnection();
+	const { connect } = useConnection( CONNECTION_PATH );
 	return (
 		<GitHubConnectForm
 			onConnect={ ( token ) => connect( token ).then( onConnected ) }
