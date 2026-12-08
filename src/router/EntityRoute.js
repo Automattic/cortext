@@ -279,7 +279,7 @@ export default function EntityRoute( { history } ) {
 			after.active.kind === 'traits' ||
 			after.active.kind === 'experiments' ||
 			after.active.kind === 'import' ||
-			after.active.kind === 'published' ||
+			after.active.kind === 'visibility' ||
 			after.active.kind === 'trash' ||
 			after.active.kind === 'archived'
 		) {
@@ -632,9 +632,9 @@ export default function EntityRoute( { history } ) {
 					</WorkspacePane>
 				) }
 				{ publicWebAffordances ? (
-					<WorkspacePane active={ active.kind === 'published' }>
+					<WorkspacePane active={ active.kind === 'visibility' }>
 						<VisibilityPane
-							isActive={ active.kind === 'published' }
+							isActive={ active.kind === 'visibility' }
 						/>
 					</WorkspacePane>
 				) : null }

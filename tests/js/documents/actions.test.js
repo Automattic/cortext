@@ -40,10 +40,6 @@ import {
 } from '../../../src/documents/actions';
 import { DOCUMENT_POST_TYPE } from '../../../src/collections';
 import { afterDocumentTrash } from '../../../src/documents/invalidation';
-import {
-	POST_TYPE,
-	PUBLISHED_DOCUMENTS_QUERY,
-} from '../../../src/components/page-queries';
 import { DOCUMENT_ARCHIVE_CHANGED_EVENT } from '../../../src/hooks/documentArchiveInvalidation';
 import { DOCUMENT_TRASH_CHANGED_EVENT } from '../../../src/hooks/documentTrashInvalidation';
 
@@ -312,10 +308,6 @@ describe( 'document archive lifecycle', () => {
 			[ post ]
 		);
 		expectLifecycleInvalidations( ctx );
-		expect( ctx.invalidateResolution ).toHaveBeenCalledWith(
-			'getEntityRecords',
-			[ 'postType', POST_TYPE, PUBLISHED_DOCUMENTS_QUERY ]
-		);
 		expect( ctx.setFavorites ).not.toHaveBeenCalled();
 		expect( ctx.captureLifecycleFocusIntent ).toHaveBeenCalledWith(
 			record

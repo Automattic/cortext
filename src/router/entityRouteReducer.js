@@ -1,9 +1,9 @@
 import {
 	IMPORT_URI,
-	PUBLISHED_DOCUMENTS_URI,
+	LEGACY_PUBLISHED_URIS,
 	SETTINGS_EXPERIMENTS_URI,
 	SETTINGS_IMPORT_URI,
-	SETTINGS_PUBLISHED_URI,
+	SETTINGS_VISIBILITY_URI,
 	SETTINGS_URI,
 	TRAITS_URI,
 	isArchivedUri,
@@ -14,8 +14,8 @@ import {
 
 export function parseTarget( splat, options = {} ) {
 	const { publicWebAffordances = true } = options;
-	if ( splat === PUBLISHED_DOCUMENTS_URI ) {
-		return { kind: 'redirect', to: SETTINGS_PUBLISHED_URI, tail: '' };
+	if ( LEGACY_PUBLISHED_URIS.includes( splat ) ) {
+		return { kind: 'redirect', to: SETTINGS_VISIBILITY_URI, tail: '' };
 	}
 	if ( splat === IMPORT_URI ) {
 		return { kind: 'redirect', to: SETTINGS_IMPORT_URI, tail: '' };
@@ -32,11 +32,11 @@ export function parseTarget( splat, options = {} ) {
 	if ( splat === SETTINGS_EXPERIMENTS_URI ) {
 		return { kind: 'experiments', tail: '' };
 	}
-	if ( splat === SETTINGS_PUBLISHED_URI ) {
+	if ( splat === SETTINGS_VISIBILITY_URI ) {
 		if ( ! publicWebAffordances ) {
 			return { kind: 'redirect', to: SETTINGS_IMPORT_URI, tail: '' };
 		}
-		return { kind: 'published', tail: '' };
+		return { kind: 'visibility', tail: '' };
 	}
 	// `trash/<id>` and `archived/<id>` open that document in the canvas while
 	// the sidebar lists its view. `trash` and `archived` alone are the panes
@@ -89,8 +89,8 @@ export function reducer( state, action ) {
 
 			if ( target.kind === 'empty' ) {
 				active = { kind: 'empty' };
-			} else if ( target.kind === 'published' ) {
-				active = { kind: 'published' };
+			} else if ( target.kind === 'visibility' ) {
+				active = { kind: 'visibility' };
 			} else if ( target.kind === 'traits' ) {
 				active = { kind: 'traits' };
 			} else if ( target.kind === 'experiments' ) {
@@ -169,8 +169,8 @@ export function init( target ) {
 	let active;
 	if ( target.kind === 'empty' ) {
 		active = { kind: 'empty' };
-	} else if ( target.kind === 'published' ) {
-		active = { kind: 'published' };
+	} else if ( target.kind === 'visibility' ) {
+		active = { kind: 'visibility' };
 	} else if ( target.kind === 'traits' ) {
 		active = { kind: 'traits' };
 	} else if ( target.kind === 'experiments' ) {

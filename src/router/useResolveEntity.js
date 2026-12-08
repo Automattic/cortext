@@ -176,8 +176,9 @@ export function computeDocumentUri( entity ) {
 export const SETTINGS_URI = 'settings';
 export const SETTINGS_EXPERIMENTS_URI = 'settings/experiments';
 export const SETTINGS_IMPORT_URI = 'settings/import';
-export const SETTINGS_PUBLISHED_URI = 'settings/published';
-export const PUBLISHED_DOCUMENTS_URI = 'published';
+export const SETTINGS_VISIBILITY_URI = 'settings/visibility';
+// Where the overview lived when it only listed published documents.
+export const LEGACY_PUBLISHED_URIS = [ 'published', 'settings/published' ];
 export const IMPORT_URI = 'import';
 export const TRASH_URI = 'trash';
 export const ARCHIVED_URI = 'archived';

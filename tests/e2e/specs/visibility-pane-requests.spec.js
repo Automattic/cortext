@@ -1,5 +1,5 @@
 /**
- * E2E coverage for when the Published list is requested.
+ * E2E coverage for when the Visibility list is requested.
  *
  * The pane stays mounted on every route, so only the network can show that its
  * list waits until the pane is open and stays quiet while pages save elsewhere.
@@ -8,8 +8,8 @@
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
 const SUFFIX = Date.now().toString( 36 ).slice( -4 );
-const DRAFT_TITLE = `E2E Published Requests Draft ${ SUFFIX }`;
-const PUBLIC_TITLE = `E2E Published Requests Public ${ SUFFIX }`;
+const DRAFT_TITLE = `E2E Visibility Requests Draft ${ SUFFIX }`;
+const PUBLIC_TITLE = `E2E Visibility Requests Public ${ SUFFIX }`;
 
 async function deleteIfCreated( requestUtils, id ) {
 	if ( ! id ) {
@@ -26,17 +26,9 @@ async function deleteIfCreated( requestUtils, id ) {
 	}
 }
 
-function documentListStatus( request ) {
+function routeOf( request ) {
 	const url = new URL( request.url() );
-	const route = url.searchParams.get( 'rest_route' ) ?? url.pathname;
-	if (
-		request.method() !== 'GET' ||
-		! route.endsWith( '/crtxt_documents' )
-	) {
-		return null;
-	}
-	// The workspace tree sends `status[]`, so a plain `status` is this list.
-	return url.searchParams.get( 'status' ) ?? 'other';
+	return url.searchParams.get( 'rest_route' ) ?? url.pathname;
 }
 
 async function waitForEditorPost( page, postId ) {
@@ -50,7 +42,7 @@ async function waitForEditorPost( page, postId ) {
 }
 
 // Edits the open page and waits for the autosave plus the list refetches that
-// follow it, so a Published request would have had its chance to go out.
+// follow it, so a Visibility request would have had its chance to go out.
 async function editAndAutosave( page, requests, postId, title ) {
 	const listRequestsBefore = requests.lists;
 	const saved = page.waitForResponse(
@@ -72,23 +64,25 @@ async function editAndAutosave( page, requests, postId, title ) {
 		.toBeGreaterThan( listRequestsBefore );
 }
 
-test.describe( 'Published list requests', () => {
-	test( 'loads the list only while the Published pane is open', async ( {
+test.describe( 'Visibility list requests', () => {
+	test( 'loads the list only while the Visibility pane is open', async ( {
 		admin,
 		page,
 		requestUtils,
 	} ) => {
 		let draft;
 		let published;
-		const requests = { lists: 0, published: 0 };
+		const requests = { lists: 0, visibility: 0 };
 		page.on( 'request', ( request ) => {
-			const status = documentListStatus( request );
-			if ( status === null ) {
+			if ( request.method() !== 'GET' ) {
 				return;
 			}
-			requests.lists += 1;
-			if ( status === 'publish' ) {
-				requests.published += 1;
+			const route = routeOf( request );
+			if ( route.endsWith( '/crtxt_documents' ) ) {
+				requests.lists += 1;
+			}
+			if ( route.endsWith( '/cortext/v1/visibility' ) ) {
+				requests.visibility += 1;
 			}
 		} );
 
@@ -115,30 +109,35 @@ test.describe( 'Published list requests', () => {
 				draft.id,
 				`${ DRAFT_TITLE } edited`
 			);
-			expect( requests.published ).toBe( 0 );
+			expect( requests.visibility ).toBe( 0 );
 
 			const sidebar = page.locator( '.cortext-sidebar' );
-			const pane = page.locator( '.cortext-published-pane' );
+			const pane = page.locator( '.cortext-visibility-pane' );
 			await sidebar.getByRole( 'button', { name: 'Settings' } ).click();
 			await sidebar
-				.getByRole( 'button', { name: 'Published', exact: true } )
+				.getByRole( 'button', { name: 'Visibility', exact: true } )
 				.click();
 			await expect(
 				pane.getByRole( 'button', { name: PUBLIC_TITLE } )
 			).toBeVisible();
-			expect( requests.published ).toBe( 1 );
+			await expect(
+				pane.getByRole( 'row', { name: new RegExp( DRAFT_TITLE ) } )
+			).toContainText( 'Private' );
+			expect( requests.visibility ).toBe( 1 );
 
-			// Nothing was saved in between, so coming back reuses the list.
+			// Coming back asks again, so changes made elsewhere show up.
 			await sidebar
 				.getByRole( 'button', { name: 'Import', exact: true } )
 				.click();
 			await sidebar
-				.getByRole( 'button', { name: 'Published', exact: true } )
+				.getByRole( 'button', { name: 'Visibility', exact: true } )
 				.click();
+			await expect
+				.poll( () => requests.visibility, { timeout: 15_000 } )
+				.toBe( 2 );
 			await expect(
 				pane.getByRole( 'button', { name: PUBLIC_TITLE } )
 			).toBeVisible();
-			expect( requests.published ).toBe( 1 );
 
 			// A save elsewhere leaves the list alone until the pane is reopened.
 			await sidebar
@@ -153,15 +152,15 @@ test.describe( 'Published list requests', () => {
 				draft.id,
 				`${ DRAFT_TITLE } edited again`
 			);
-			expect( requests.published ).toBe( 1 );
+			expect( requests.visibility ).toBe( 2 );
 
 			await sidebar.getByRole( 'button', { name: 'Settings' } ).click();
 			await sidebar
-				.getByRole( 'button', { name: 'Published', exact: true } )
+				.getByRole( 'button', { name: 'Visibility', exact: true } )
 				.click();
 			await expect
-				.poll( () => requests.published, { timeout: 15_000 } )
-				.toBe( 2 );
+				.poll( () => requests.visibility, { timeout: 15_000 } )
+				.toBe( 3 );
 			await expect(
 				pane.getByRole( 'button', { name: PUBLIC_TITLE } )
 			).toBeVisible();

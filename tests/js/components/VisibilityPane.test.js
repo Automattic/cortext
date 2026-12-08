@@ -1,4 +1,10 @@
-import { act, render, screen } from '@testing-library/react';
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from '@testing-library/react';
 
 jest.mock( '@wordpress/i18n', () => ( {
 	__: ( value ) => value,
@@ -19,6 +25,8 @@ jest.mock( '@wordpress/components', () => {
 			),
 		ExternalLink: ( { children, href } ) =>
 			ReactLib.createElement( 'a', { href }, children ),
+		Notice: ( { children } ) =>
+			ReactLib.createElement( 'div', { role: 'alert' }, children ),
 		Spinner: () =>
 			ReactLib.createElement( 'div', { 'data-testid': 'spinner' } ),
 		__experimentalHeading: ( { children, level = 2 } ) =>
@@ -30,9 +38,9 @@ jest.mock( '@wordpress/components', () => {
 	};
 } );
 
-jest.mock( '@wordpress/core-data', () => ( {
+jest.mock( '@wordpress/api-fetch', () => ( {
 	__esModule: true,
-	useEntityRecords: jest.fn(),
+	default: jest.fn(),
 } ) );
 
 jest.mock( '@wordpress/dataviews/wp', () => {
@@ -47,11 +55,7 @@ jest.mock( '@wordpress/dataviews/wp', () => {
 					const itemId = getItemId( item );
 					return ReactLib.createElement(
 						'div',
-						{
-							key: itemId,
-							role: 'row',
-							'data-testid': itemId,
-						},
+						{ key: itemId, role: 'row' },
 						fields.map( ( field ) =>
 							ReactLib.createElement(
 								'div',
@@ -68,13 +72,6 @@ jest.mock( '@wordpress/dataviews/wp', () => {
 				} )
 			)
 		),
-		filterSortAndPaginate: jest.fn( ( data ) => ( {
-			data,
-			paginationInfo: {
-				totalItems: data.length,
-				totalPages: data.length > 0 ? 1 : 0,
-			},
-		} ) ),
 	};
 } );
 
@@ -94,93 +91,115 @@ jest.mock( '../../../src/components/DocumentIcon', () => ( {
 	default: ( { icon } ) => <span data-testid="document-icon">{ icon }</span>,
 } ) );
 
-import { useEntityRecords } from '@wordpress/core-data';
+jest.mock( '../../../src/components/DocumentVisibilityHost', () => ( {
+	__esModule: true,
+	openDocumentVisibility: jest.fn(),
+} ) );
+
+import apiFetch from '@wordpress/api-fetch';
 import { DataViews } from '@wordpress/dataviews/wp';
 import { useNavigate } from '@tanstack/react-router';
 
 import { DEFAULT_GRID_PREVIEW_SIZE } from '../../../src/components/dataViewAdapter';
-import VisibilityPane from '../../../src/components/VisibilityPane';
-import {
-	POST_TYPE,
-	PUBLISHED_DOCUMENTS_QUERY,
-} from '../../../src/components/page-queries';
+import { openDocumentVisibility } from '../../../src/components/DocumentVisibilityHost';
+import VisibilityPane, {
+	visibilityPath,
+} from '../../../src/components/VisibilityPane';
 
 const navigate = jest.fn();
 
-function documentRecord( overrides ) {
+function overviewItem( overrides ) {
 	return {
 		id: 1,
+		title: 'Document',
 		slug: 'document',
-		title: { raw: 'Document' },
+		type: 'document',
+		status: 'private',
+		visibility: 'private',
+		through: [],
+		link: '',
 		modified: '2026-05-31T10:00:00',
-		link: 'https://example.test/document/',
-		meta: {},
-		crtxt_trait: [],
-		cortext_defines_trait: false,
+		icon: '',
 		...overrides,
 	};
+}
+
+function respond( items ) {
+	apiFetch.mockResolvedValue( {
+		items,
+		total: items.length,
+		totalPages: items.length > 0 ? 1 : 0,
+	} );
+}
+
+function lastProps() {
+	return DataViews.mock.calls.at( -1 )[ 0 ];
 }
 
 beforeEach( () => {
 	jest.clearAllMocks();
 	useNavigate.mockReturnValue( navigate );
-	useEntityRecords.mockReturnValue( {
-		records: [],
-		hasResolved: true,
+	respond( [] );
+} );
+
+describe( 'visibilityPath', () => {
+	it( 'sends paging, search, sort and the visibility filter to the server', () => {
+		const path = visibilityPath( {
+			page: 2,
+			perPage: 25,
+			search: 'dune',
+			sort: { field: 'title', direction: 'asc' },
+			filters: [
+				{ field: 'visibility', operator: 'is', value: 'through' },
+			],
+		} );
+		const query = new URLSearchParams( path.split( '?' )[ 1 ] );
+
+		expect( path.startsWith( '/cortext/v1/visibility?' ) ).toBe( true );
+		expect( Object.fromEntries( query ) ).toEqual( {
+			page: '2',
+			per_page: '25',
+			search: 'dune',
+			visibility: 'through',
+			orderby: 'title',
+			order: 'asc',
+		} );
+	} );
+
+	it( 'leaves out an empty search and filter', () => {
+		const path = visibilityPath( {
+			page: 1,
+			perPage: 25,
+			search: '',
+			sort: { field: 'modified', direction: 'desc' },
+			filters: [],
+		} );
+
+		expect( path ).not.toContain( 'search=' );
+		expect( path ).not.toContain( 'visibility=' );
 	} );
 } );
 
 describe( 'VisibilityPane', () => {
-	it( 'loads the panel with one published document query', () => {
-		render( <VisibilityPane isActive /> );
+	it( 'asks the server only while the pane shows', async () => {
+		const { rerender } = render( <VisibilityPane isActive={ false } /> );
+		expect( apiFetch ).not.toHaveBeenCalled();
 
-		expect( useEntityRecords ).toHaveBeenCalledTimes( 1 );
-		expect( useEntityRecords ).toHaveBeenCalledWith(
-			'postType',
-			POST_TYPE,
-			PUBLISHED_DOCUMENTS_QUERY,
-			{ enabled: true }
-		);
-		expect( PUBLISHED_DOCUMENTS_QUERY ).toEqual( {
-			per_page: 100,
-			status: 'publish',
-			context: 'edit',
-		} );
-		expect( PUBLISHED_DOCUMENTS_QUERY ).not.toHaveProperty(
-			'cortext_in_tree'
-		);
-		expect( PUBLISHED_DOCUMENTS_QUERY ).not.toHaveProperty(
-			'cortext_collections'
-		);
-		expect( PUBLISHED_DOCUMENTS_QUERY ).not.toHaveProperty(
-			'cortext_no_collections'
-		);
+		rerender( <VisibilityPane isActive /> );
+		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 1 ) );
+
+		rerender( <VisibilityPane isActive={ false } /> );
+		rerender( <VisibilityPane isActive /> );
+		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 2 ) );
 	} );
 
-	it( 'skips the query while the pane is inactive', () => {
-		render( <VisibilityPane isActive={ false } /> );
-
-		expect( useEntityRecords ).toHaveBeenCalledWith(
-			'postType',
-			POST_TYPE,
-			PUBLISHED_DOCUMENTS_QUERY,
-			{ enabled: false }
-		);
-	} );
-
-	it( 'waits briefly, then shows the spinner instead of the empty message until the list resolves', () => {
+	it( 'waits briefly, then shows the spinner until the first page arrives', () => {
 		jest.useFakeTimers();
-		useEntityRecords.mockReturnValue( {
-			records: null,
-			isResolving: false,
-			hasResolved: false,
-		} );
+		apiFetch.mockReturnValue( new Promise( () => {} ) );
 
 		try {
 			render( <VisibilityPane isActive /> );
-
 			expect( screen.queryByTestId( 'spinner' ) ).not.toBeInTheDocument();
-			expect( DataViews ).not.toHaveBeenCalled();
 
 			act( () => {
 				jest.advanceTimersByTime( 120 );
@@ -193,114 +212,97 @@ describe( 'VisibilityPane', () => {
 		}
 	} );
 
-	it( 'does not prepare the spinner while the pane is hidden', () => {
-		jest.useFakeTimers();
-		useEntityRecords.mockReturnValue( {
-			records: [],
-			hasResolved: false,
-		} );
-
-		try {
-			const { rerender } = render(
-				<VisibilityPane isActive={ false } />
-			);
-			act( () => {
-				jest.advanceTimersByTime( 1000 );
-			} );
-
-			rerender( <VisibilityPane isActive /> );
-
-			expect( screen.queryByTestId( 'spinner' ) ).not.toBeInTheDocument();
-		} finally {
-			jest.useRealTimers();
-		}
-	} );
-
-	it( 'keeps the cached list on screen while it refreshes', () => {
-		useEntityRecords.mockReturnValue( {
-			records: [
-				documentRecord( { id: 10, title: { raw: 'Public Page' } } ),
-			],
-			hasResolved: false,
-		} );
+	it( 'shows how the web sees each document', async () => {
+		respond( [
+			overviewItem( {
+				id: 10,
+				title: 'Handbook',
+				visibility: 'public',
+				link: 'https://example.test/handbook/',
+			} ),
+			overviewItem( {
+				id: 20,
+				title: 'Dune',
+				visibility: 'through',
+				through: [ { id: 30, title: 'Books' } ],
+			} ),
+			overviewItem( { id: 30, title: 'Books', type: 'collection' } ),
+		] );
 
 		render( <VisibilityPane isActive /> );
 
-		expect( screen.queryByTestId( 'spinner' ) ).not.toBeInTheDocument();
-		expect( screen.getByText( 'Public Page' ) ).toBeInTheDocument();
-		expect( DataViews.mock.calls[ 0 ][ 0 ].isLoading ).toBe( true );
-	} );
-
-	it( 'passes DataViews 18 layout defaults to the published documents table', () => {
-		render( <VisibilityPane isActive /> );
-
-		expect( DataViews ).toHaveBeenCalledTimes( 1 );
-		expect( DataViews.mock.calls[ 0 ][ 0 ].defaultLayouts ).toEqual( {
+		expect( await screen.findByText( 'Handbook' ) ).toBeInTheDocument();
+		expect( screen.getByTestId( '10-visibility' ) ).toHaveTextContent(
+			'Public'
+		);
+		expect( screen.getByTestId( '20-visibility' ) ).toHaveTextContent(
+			'Public as a row of %s'
+		);
+		expect( screen.getByTestId( '30-visibility' ) ).toHaveTextContent(
+			'Private'
+		);
+		expect( screen.getByTestId( '30-type' ) ).toHaveTextContent(
+			'Collection'
+		);
+		expect( screen.getByTestId( '10-link' ) ).toHaveTextContent( 'View' );
+		expect( screen.getByTestId( '20-link' ) ).toHaveTextContent( 'N/A' );
+		expect( lastProps().paginationInfo ).toEqual( {
+			totalItems: 3,
+			totalPages: 1,
+		} );
+		expect( lastProps().defaultLayouts ).toEqual( {
 			table: { layout: { density: 'compact' } },
 			grid: { layout: { previewSize: DEFAULT_GRID_PREVIEW_SIZE } },
 			list: { layout: {} },
 		} );
-		expect( DataViews.mock.calls[ 0 ][ 0 ].view.layout ).toEqual( {
-			density: 'compact',
-		} );
 	} );
 
-	it( 'shows documents, rows, and collections from the same response', () => {
-		useEntityRecords.mockReturnValue( {
-			records: [
-				documentRecord( {
-					id: 10,
-					slug: 'public-page',
-					title: { raw: 'Public Page' },
-				} ),
-				documentRecord( {
-					id: 20,
-					slug: 'public-collection-item',
-					title: { raw: 'Public Collection Item' },
-					crtxt_trait: [ 99 ],
-				} ),
-				documentRecord( {
-					id: 30,
-					slug: 'public-collection',
-					title: { raw: 'Public Collection' },
-					cortext_defines_trait: true,
-				} ),
-			],
-			hasResolved: true,
+	it( 'opens a document and asks who can see it', async () => {
+		respond( [
+			overviewItem( { id: 10, slug: 'handbook', title: 'Handbook' } ),
+		] );
+
+		render( <VisibilityPane isActive /> );
+		fireEvent.click( await screen.findByText( 'Handbook' ) );
+
+		expect( navigate ).toHaveBeenCalledWith( {
+			to: '/$',
+			params: { _splat: 'handbook-10' },
 		} );
+
+		const action = lastProps().actions.find(
+			( { id } ) => id === 'visibility'
+		);
+		action.callback( [ lastProps().data[ 0 ] ] );
+		expect( openDocumentVisibility ).toHaveBeenCalledWith( 10 );
+	} );
+
+	it( 'asks again with the new filter when the view changes', async () => {
+		render( <VisibilityPane isActive /> );
+		await waitFor( () => expect( DataViews ).toHaveBeenCalled() );
+
+		act( () => {
+			lastProps().onChangeView( {
+				...lastProps().view,
+				filters: [
+					{ field: 'visibility', operator: 'is', value: 'public' },
+				],
+			} );
+		} );
+
+		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 2 ) );
+		expect( apiFetch.mock.calls[ 1 ][ 0 ].path ).toContain(
+			'visibility=public'
+		);
+	} );
+
+	it( 'says so when the list fails to load', async () => {
+		apiFetch.mockRejectedValue( new Error( 'nope' ) );
 
 		render( <VisibilityPane isActive /> );
 
-		expect( DataViews ).toHaveBeenCalledTimes( 1 );
-		expect( screen.getByText( 'Public Page' ) ).toBeInTheDocument();
-		expect(
-			screen.getByText( 'Public Collection Item' )
-		).toBeInTheDocument();
-		expect( screen.getByText( 'Public Collection' ) ).toBeInTheDocument();
-		expect( screen.getByTestId( 'document-10-type' ) ).toHaveTextContent(
-			'Document'
+		expect( await screen.findByRole( 'alert' ) ).toHaveTextContent(
+			"Couldn't load your documents."
 		);
-		expect( screen.getByTestId( 'document-20-type' ) ).toHaveTextContent(
-			'Document'
-		);
-		expect( screen.getByTestId( 'document-30-type' ) ).toHaveTextContent(
-			'Collection'
-		);
-
-		const typeField = DataViews.mock.calls[ 0 ][ 0 ].fields.find(
-			( field ) => field.id === 'type'
-		);
-		expect( typeField.elements ).toEqual( [
-			{ value: 'document', label: 'Document' },
-			{ value: 'collection', label: 'Collection' },
-		] );
-		expect( typeField.filterBy ).toEqual( {
-			operators: [ 'is', 'isAny' ],
-		} );
-		expect(
-			DataViews.mock.calls[ 0 ][ 0 ].data.map( ( item ) =>
-				typeField.getValue( { item } )
-			)
-		).toEqual( [ 'document', 'document', 'collection' ] );
 	} );
 } );

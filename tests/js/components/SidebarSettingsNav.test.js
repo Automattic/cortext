@@ -76,12 +76,12 @@ describe( 'SidebarSettingsNav', () => {
 		} );
 	} );
 
-	it( 'only shows Published when publishing tools are available', () => {
+	it( 'only shows Visibility when publishing tools are available', () => {
 		const { rerender } = render(
 			<SidebarSettingsNav collapsed={ false } onBack={ jest.fn() } />
 		);
 		expect(
-			screen.getByRole( 'button', { name: 'Published' } )
+			screen.getByRole( 'button', { name: 'Visibility' } )
 		).toBeInTheDocument();
 
 		mockPublicWebAffordances = false;
@@ -90,7 +90,7 @@ describe( 'SidebarSettingsNav', () => {
 		);
 
 		expect(
-			screen.queryByRole( 'button', { name: 'Published' } )
+			screen.queryByRole( 'button', { name: 'Visibility' } )
 		).not.toBeInTheDocument();
 	} );
 
@@ -128,7 +128,7 @@ describe( 'SidebarSettingsNav', () => {
 	} );
 
 	it( 'presses the item for the current settings page', () => {
-		mockRouteUri = 'settings/published';
+		mockRouteUri = 'settings/visibility';
 
 		render(
 			<SidebarSettingsNav collapsed={ false } onBack={ jest.fn() } />
@@ -138,7 +138,7 @@ describe( 'SidebarSettingsNav', () => {
 			screen.getByRole( 'button', { name: 'Import' } )
 		).toHaveAttribute( 'aria-pressed', 'false' );
 		expect(
-			screen.getByRole( 'button', { name: 'Published' } )
+			screen.getByRole( 'button', { name: 'Visibility' } )
 		).toHaveAttribute( 'aria-pressed', 'true' );
 	} );
 } );

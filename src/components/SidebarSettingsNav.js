@@ -6,7 +6,7 @@ import { chevronLeft, globe, plugins, upload } from '@wordpress/icons';
 import {
 	SETTINGS_EXPERIMENTS_URI,
 	SETTINGS_IMPORT_URI,
-	SETTINGS_PUBLISHED_URI,
+	SETTINGS_VISIBILITY_URI,
 } from '../router/useResolveEntity';
 import {
 	canManageCortextSettings,
@@ -21,10 +21,10 @@ const NAV_ITEMS = [
 		label: () => __( 'Import', 'cortext' ),
 	},
 	{
-		key: 'published',
-		uri: SETTINGS_PUBLISHED_URI,
+		key: 'visibility',
+		uri: SETTINGS_VISIBILITY_URI,
 		icon: globe,
-		label: () => __( 'Published', 'cortext' ),
+		label: () => __( 'Visibility', 'cortext' ),
 		isEnabled: isPublicWebAffordancesEnabled,
 	},
 	{

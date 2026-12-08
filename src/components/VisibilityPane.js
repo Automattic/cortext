@@ -1,9 +1,10 @@
+import apiFetch from '@wordpress/api-fetch';
 import { __, _x } from '@wordpress/i18n';
-import { useCallback, useMemo, useState } from '@wordpress/element';
-import { useEntityRecords } from '@wordpress/core-data';
+import { useCallback, useEffect, useMemo, useState } from '@wordpress/element';
 import {
 	Button,
 	ExternalLink,
+	Notice,
 	Spinner,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalHeading as Heading,
@@ -12,21 +13,19 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalVStack as VStack,
 } from '@wordpress/components';
-import { DataViews, filterSortAndPaginate } from '@wordpress/dataviews/wp';
+import { DataViews } from '@wordpress/dataviews/wp';
 import { dateI18n, getSettings as getDateSettings } from '@wordpress/date';
+import { people as peopleIcon } from '@wordpress/icons';
+import { addQueryArgs } from '@wordpress/url';
 import { useNavigate } from '@tanstack/react-router';
 
 import './VisibilityPane.scss';
 
 import DocumentIcon from './DocumentIcon';
+import { openDocumentVisibility } from './DocumentVisibilityHost';
 import { DEFAULT_GRID_PREVIEW_SIZE } from './dataViewAdapter';
-import {
-	POST_TYPE as DOCUMENT_POST_TYPE,
-	PUBLISHED_DOCUMENTS_QUERY,
-} from './page-queries';
+import { visibilityLabel } from './documentVisibility';
 import { computeDocumentUri } from '../router/useResolveEntity';
-import { definesTrait } from '../documents/capabilities';
-import { documentTypeLabel } from '../documents/labels';
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../hooks/useDelayedFlag';
@@ -42,41 +41,33 @@ const DEFAULT_VIEW = {
 	perPage: 25,
 	page: 1,
 	search: '',
-	fields: [ 'title', 'type', 'modified', 'link' ],
+	fields: [ 'title', 'type', 'visibility', 'modified', 'link' ],
 	sort: { field: 'modified', direction: 'desc' },
 	filters: [],
 	layout: { density: 'compact' },
 };
 
-const TYPE_DOCUMENT = 'document';
-const TYPE_COLLECTION = 'collection';
+const NO_ITEMS = [];
 
-function titleText( entity ) {
-	const title = entity?.title;
-	if ( typeof title === 'string' ) {
-		return title.trim();
-	}
-	return title?.raw?.trim() || title?.rendered?.trim() || '';
-}
-
-function documentTypeValue( record ) {
-	if ( definesTrait( record ) ) {
-		return TYPE_COLLECTION;
-	}
-	return TYPE_DOCUMENT;
-}
-
-function buildItems( documents ) {
-	const untitled = __( '(untitled)', 'cortext' );
-	return ( documents ?? [] ).map( ( document ) => ( {
-		key: `document-${ document.id }`,
-		id: document.id,
-		title: titleText( document ) || untitled,
-		modified: document.modified ?? document.modified_gmt ?? '',
-		link: document.link ?? '',
-		icon: document?.meta?.cortext_document_icon ?? '',
-		source: document,
-	} ) );
+/**
+ * Overview query for a DataViews view. The server pages, searches, sorts and
+ * filters, so the table can cover every document.
+ *
+ * @param {Object} view DataViews view.
+ * @return {string} REST path.
+ */
+export function visibilityPath( view ) {
+	const filter = view.filters?.find(
+		( { field, value } ) => field === 'visibility' && value
+	);
+	return addQueryArgs( '/cortext/v1/visibility', {
+		page: view.page,
+		per_page: view.perPage,
+		search: view.search || undefined,
+		visibility: filter?.value,
+		orderby: view.sort?.field === 'title' ? 'title' : 'modified',
+		order: view.sort?.direction ?? 'desc',
+	} );
 }
 
 function formatModified( value ) {
@@ -88,34 +79,60 @@ function formatModified( value ) {
 	return dateI18n( format, value );
 }
 
+/**
+ * Every document the user can open, with how the web sees it.
+ *
+ * @param {Object}  props
+ * @param {boolean} props.isActive Whether the pane is showing. It stays
+ *                                 mounted on every route, so it only asks the
+ *                                 server while it shows.
+ */
 export default function VisibilityPane( { isActive } ) {
 	const [ view, setView ] = useState( DEFAULT_VIEW );
+	const [ result, setResult ] = useState( null );
+	const [ isLoading, setIsLoading ] = useState( false );
+	const [ hasError, setHasError ] = useState( false );
 	const navigate = useNavigate();
+	const path = visibilityPath( view );
 
-	// The pane stays mounted on every route, and this list carries each
-	// published collection item with its computed fields. Query it only while
-	// the pane is showing, so page saves elsewhere don't refetch it.
-	const { records: documents, hasResolved } = useEntityRecords(
-		'postType',
-		DOCUMENT_POST_TYPE,
-		PUBLISHED_DOCUMENTS_QUERY,
-		{ enabled: isActive }
-	);
-	// `isResolving` is still false on the render that starts the request, which
-	// would show the empty message before the spinner.
-	const isLoading = ! hasResolved;
+	// Asks again each time the pane opens, so changes made elsewhere show up.
+	useEffect( () => {
+		if ( ! isActive ) {
+			return;
+		}
+		let isCurrent = true;
+		setIsLoading( true );
+		apiFetch( { path } )
+			.then( ( data ) => {
+				if ( isCurrent ) {
+					setResult( data );
+					setHasError( false );
+				}
+			} )
+			.catch( () => {
+				if ( isCurrent ) {
+					setHasError( true );
+				}
+			} )
+			.finally( () => {
+				if ( isCurrent ) {
+					setIsLoading( false );
+				}
+			} );
+		return () => {
+			isCurrent = false;
+		};
+	}, [ isActive, path ] );
 
 	const openItem = useCallback(
 		( item ) => {
 			navigate( {
 				to: '/$',
-				params: { _splat: computeDocumentUri( item.source ) },
+				params: { _splat: computeDocumentUri( item ) },
 			} );
 		},
 		[ navigate ]
 	);
-
-	const items = useMemo( () => buildItems( documents ), [ documents ] );
 
 	const fields = useMemo(
 		() => [
@@ -127,17 +144,17 @@ export default function VisibilityPane( { isActive } ) {
 				getValue: ( { item } ) => item.title,
 				render: ( { item } ) => (
 					<Button
-						className="cortext-published-pane__title"
+						className="cortext-visibility-pane__title"
 						onClick={ () => openItem( item ) }
 					>
 						<span
-							className="cortext-published-pane__title-icon"
+							className="cortext-visibility-pane__title-icon"
 							aria-hidden="true"
 						>
 							<DocumentIcon icon={ item.icon } size={ 16 } />
 						</span>
-						<span className="cortext-published-pane__title-text">
-							{ item.title }
+						<span className="cortext-visibility-pane__title-text">
+							{ item.title || __( '(untitled)', 'cortext' ) }
 						</span>
 					</Button>
 				),
@@ -145,19 +162,28 @@ export default function VisibilityPane( { isActive } ) {
 			{
 				id: 'type',
 				label: __( 'Type', 'cortext' ),
+				enableSorting: false,
+				getValue: ( { item } ) => item.type,
+				render: ( { item } ) =>
+					item.type === 'collection'
+						? __( 'Collection', 'cortext' )
+						: __( 'Document', 'cortext' ),
+			},
+			{
+				id: 'visibility',
+				label: __( 'On the web', 'cortext' ),
+				enableSorting: false,
 				elements: [
+					{ value: 'public', label: __( 'Public', 'cortext' ) },
 					{
-						value: TYPE_DOCUMENT,
-						label: __( 'Document', 'cortext' ),
+						value: 'through',
+						label: __( 'Public as a row', 'cortext' ),
 					},
-					{
-						value: TYPE_COLLECTION,
-						label: __( 'Collection', 'cortext' ),
-					},
+					{ value: 'private', label: __( 'Private', 'cortext' ) },
 				],
-				filterBy: { operators: [ 'is', 'isAny' ] },
-				getValue: ( { item } ) => documentTypeValue( item.source ),
-				render: ( { item } ) => documentTypeLabel( item.source ),
+				filterBy: { operators: [ 'is' ] },
+				getValue: ( { item } ) => item.visibility,
+				render: ( { item } ) => visibilityLabel( item ),
 			},
 			{
 				id: 'modified',
@@ -193,7 +219,19 @@ export default function VisibilityPane( { isActive } ) {
 		[ openItem ]
 	);
 
-	const isAwaitingFirstLoad = isLoading && items.length === 0;
+	const actions = useMemo(
+		() => [
+			{
+				id: 'visibility',
+				label: __( 'Who can see this document?', 'cortext' ),
+				icon: peopleIcon,
+				callback: ( items ) => openDocumentVisibility( items[ 0 ].id ),
+			},
+		],
+		[]
+	);
+
+	const isAwaitingFirstLoad = result === null && ! hasError;
 	// Gated on `isActive` so the hidden pane doesn't raise the flag early and
 	// show the spinner the moment the pane opens.
 	const showSpinner = useDelayedFlag(
@@ -202,41 +240,45 @@ export default function VisibilityPane( { isActive } ) {
 		SKELETON_MIN_VISIBLE_MS
 	);
 
-	const { data: filteredItems, paginationInfo } = useMemo(
-		() => filterSortAndPaginate( items, view, fields ),
-		[ items, view, fields ]
-	);
-
 	return (
 		<VStack
-			className="cortext-published-pane"
+			className="cortext-visibility-pane"
 			spacing={ 5 }
 			justify="flex-start"
 		>
 			<VStack spacing={ 1 }>
-				<Heading level={ 2 }>{ __( 'Published', 'cortext' ) }</Heading>
+				<Heading level={ 2 }>{ __( 'Visibility', 'cortext' ) }</Heading>
 				<Text
-					className="cortext-published-pane__description"
+					className="cortext-visibility-pane__description"
 					variant="muted"
 				>
-					{ __( 'Public on the web.', 'cortext' ) }
+					{ __( 'What anyone on the web can see.', 'cortext' ) }
 				</Text>
 			</VStack>
-			{ isAwaitingFirstLoad || showSpinner ? (
+			{ hasError && (
+				<Notice status="error" isDismissible={ false }>
+					{ __( "Couldn't load your documents.", 'cortext' ) }
+				</Notice>
+			) }
+			{ isAwaitingFirstLoad ? (
 				showSpinner && <Spinner />
 			) : (
 				<DataViews
-					data={ filteredItems }
+					data={ result?.items ?? NO_ITEMS }
 					fields={ fields }
+					actions={ actions }
 					view={ view }
 					onChangeView={ setView }
-					paginationInfo={ paginationInfo }
+					paginationInfo={ {
+						totalItems: result?.total ?? 0,
+						totalPages: result?.totalPages ?? 0,
+					} }
 					defaultLayouts={ DEFAULT_LAYOUTS }
-					getItemId={ ( item ) => item.key }
+					getItemId={ ( item ) => String( item.id ) }
 					isLoading={ isLoading }
 					empty={
 						<Text variant="muted">
-							{ __( 'Nothing is public yet.', 'cortext' ) }
+							{ __( 'No documents match.', 'cortext' ) }
 						</Text>
 					}
 				/>

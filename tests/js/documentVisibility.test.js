@@ -1,6 +1,7 @@
 import {
 	hiddenCount,
 	personTags,
+	visibilityLabel,
 	visibilitySummary,
 } from '../../src/components/documentVisibility';
 
@@ -51,5 +52,23 @@ describe( 'visibilitySummary', () => {
 		} );
 		expect( summary.isPublic ).toBe( false );
 		expect( summary.text ).toContain( 'only these people' );
+	} );
+} );
+
+describe( 'visibilityLabel', () => {
+	it( 'names each way the web sees a document', () => {
+		expect( visibilityLabel( { visibility: 'public' } ) ).toBe( 'Public' );
+		expect(
+			visibilityLabel( {
+				visibility: 'through',
+				through: [
+					{ id: 4, title: 'Books' },
+					{ id: 5, title: 'Films' },
+				],
+			} )
+		).toBe( 'Public as a row of Books, Films' );
+		expect( visibilityLabel( { visibility: 'private' } ) ).toBe(
+			'Private'
+		);
 	} );
 } );
