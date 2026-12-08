@@ -10,7 +10,20 @@ import {
 	__unstableMotion as motion,
 	Button,
 } from '@wordpress/components';
-import { closeSmall, cog, pencil, plus, seen, unseen } from '@wordpress/icons';
+import { displayShortcut } from '@wordpress/keycodes';
+import {
+	store as keyboardShortcutsStore,
+	useShortcut,
+} from '@wordpress/keyboard-shortcuts';
+import {
+	closeSmall,
+	cog,
+	listView,
+	pencil,
+	plus,
+	seen,
+	unseen,
+} from '@wordpress/icons';
 import {
 	useCallback,
 	useEffect,
@@ -42,6 +55,7 @@ import {
 } from '../documents/readOnly';
 import { POST_TYPE } from './page-queries';
 import CortextInserterSidebar from './CortextInserterSidebar';
+import CortextListViewSidebar from './CortextListViewSidebar';
 import CortextLinkSuggestions from './CortextLinkSuggestions';
 import { CortextMentions } from './mention';
 import { DocumentPropertiesProvider } from './DocumentPropertiesContext';
@@ -94,6 +108,48 @@ function InserterToggle( { disabled = false } ) {
 	);
 }
 
+const LIST_VIEW_SHORTCUT = 'cortext/toggle-list-view';
+
+// Opens and closes the document overview beside the canvas. It shares that
+// spot with the inserter; the editor store closes one when the other opens.
+// ⌃⌥O (Shift+Alt+O off a Mac) is the block editor's List View shortcut. The
+// toggle only renders in the visible pane, so a kept-alive background editor
+// doesn't answer it too.
+function ListViewToggle() {
+	const isOpen = useSelect(
+		( select ) => select( editorStore ).isListViewOpened(),
+		[]
+	);
+	const { setIsListViewOpened } = useDispatch( editorStore );
+	const { registerShortcut } = useDispatch( keyboardShortcutsStore );
+
+	useEffect( () => {
+		registerShortcut( {
+			name: LIST_VIEW_SHORTCUT,
+			category: 'global',
+			description: __( 'Open the document overview.', 'cortext' ),
+			keyCombination: { modifier: 'access', character: 'o' },
+		} );
+	}, [ registerShortcut ] );
+
+	useShortcut( LIST_VIEW_SHORTCUT, ( event ) => {
+		event.preventDefault();
+		setIsListViewOpened( ! isOpen );
+	} );
+
+	return (
+		<Button
+			className="cortext-document-actions__list-view"
+			icon={ listView }
+			size="compact"
+			label={ __( 'Document overview', 'cortext' ) }
+			shortcut={ displayShortcut.access( 'o' ) }
+			isPressed={ isOpen }
+			onClick={ () => setIsListViewOpened( ! isOpen ) }
+		/>
+	);
+}
+
 function DocumentActions( {
 	disabled = false,
 	isRetired = false,
@@ -137,6 +193,7 @@ function DocumentActions( {
 				{ canInsertBlocks && ! isReadOnlyDocument ? (
 					<InserterToggle disabled={ disabled } />
 				) : null }
+				{ canInsertBlocks ? <ListViewToggle /> : null }
 				{ ! isRetired && topBarActions }
 				{ ! isRetired && (
 					<DocumentPublishToggle
@@ -499,6 +556,11 @@ export function CanvasEditor( {
 		( select ) => !! select( editorStore ).isInserterOpened(),
 		[]
 	);
+	const isListViewOpened = useSelect(
+		( select ) => select( editorStore ).isListViewOpened(),
+		[]
+	);
+	const { setIsListViewOpened } = useDispatch( editorStore );
 
 	// A collection's data view owns the whole body. Lifecycle-hidden documents
 	// are read only, so close the inserter there too before it can dispatch a
@@ -513,6 +575,21 @@ export function CanvasEditor( {
 		isLifecycleReadOnly,
 		setIsInserterOpened,
 	] );
+	// The document overview stays on read-only documents (the tree is
+	// disabled there, the outline still navigates), but a collection has no
+	// blocks of its own to show.
+	useEffect( () => {
+		if ( isCollection && isListViewOpened ) {
+			setIsListViewOpened( false );
+		}
+	}, [ isCollection, isListViewOpened, setIsListViewOpened ] );
+
+	let secondarySidebar = null;
+	if ( ! isCollection && ! isReadOnly && isInserterOpened ) {
+		secondarySidebar = <CortextInserterSidebar />;
+	} else if ( ! isCollection && isListViewOpened ) {
+		secondarySidebar = <CortextListViewSidebar isLocked={ isReadOnly } />;
+	}
 
 	const hasProperties = Array.isArray( fields ) && fields.length > 0;
 	const [ arePropertiesVisible, setArePropertiesVisible ] = useState( true );
@@ -607,11 +684,7 @@ export function CanvasEditor( {
 						/>
 					</>
 				}
-				secondarySidebar={
-					! isCollection && ! isReadOnly && isInserterOpened ? (
-						<CortextInserterSidebar />
-					) : null
-				}
+				secondarySidebar={ secondarySidebar }
 				sidebar={ <InspectorSidebarSlot /> }
 			/>
 			<PostLockModal

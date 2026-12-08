@@ -15,6 +15,11 @@ jest.mock( '@wordpress/editor', () => ( {
 	store: {},
 } ) );
 jest.mock( '@wordpress/interface', () => ( { store: {} } ) );
+jest.mock( '@wordpress/keyboard-shortcuts', () => ( {
+	store: {},
+	useShortcut: jest.fn(),
+} ) );
+jest.mock( '../../../src/components/CortextListViewSidebar', () => () => null );
 jest.mock( '@wordpress/components', () => {
 	const React = require( 'react' );
 	const MotionDiv = React.forwardRef(
@@ -316,8 +321,10 @@ describe( 'CanvasEditor', () => {
 		useDispatch.mockReturnValue( {
 			disableComplementaryArea: jest.fn(),
 			enableComplementaryArea: jest.fn(),
+			registerShortcut: jest.fn(),
 			resetPost: jest.fn(),
 			setIsInserterOpened: jest.fn(),
+			setIsListViewOpened: jest.fn(),
 		} );
 		useSelect.mockReturnValue( false );
 		useAutosave.mockReturnValue( {
@@ -487,8 +494,10 @@ describe( 'CanvasEditor', () => {
 		useDispatch.mockReturnValue( {
 			disableComplementaryArea: jest.fn(),
 			enableComplementaryArea: jest.fn(),
+			registerShortcut: jest.fn(),
 			resetPost: jest.fn(),
 			setIsInserterOpened,
+			setIsListViewOpened: jest.fn(),
 		} );
 
 		render(

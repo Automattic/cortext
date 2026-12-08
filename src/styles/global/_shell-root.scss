@@ -77,7 +77,10 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 .cortext-shell__canvas {
 	position: relative;
 	z-index: 1;
-	overflow: hidden;
+	// Clip, not hidden: a hidden box can still be scrolled from code, and
+	// scrolling a block into view inside the editor iframe (selecting it in
+	// the List View, for one) would slide the top bar out by its height.
+	overflow: clip;
 	display: flex;
 	flex-direction: column;
 	min-height: 0;
