@@ -2,6 +2,40 @@
 
 Running log for desktop-specific runtime and packaging decisions. Keep the detailed benchmark numbers in PR comments or artifacts unless they become stable product guidance.
 
+## 2026-12-08 — Package Windows as a per-user NSIS installer
+
+**Decision.** `apps/desktop` now declares a `win` target building `nsis` for
+x64, alongside the existing macOS DMG and zip. It keeps electron-builder's
+defaults of `oneClick: true` and `perMachine: false`, so Cortext installs into
+`%LOCALAPPDATA%\Programs` for the current user without prompting for elevation.
+The Windows icon comes from the existing 256x256 `assets/icon.png`, which
+electron-builder converts to an ICO at build time, so there is no second icon
+asset to keep in sync. `extraResources` selects the PHP runtime with a filter
+over `runtime/bin` instead of naming the file, so one entry covers `php` on
+macOS and `php.exe` on Windows. `nsis.artifactName` names the installer
+`Cortext-Setup-<version>-x64.exe`. electron-builder's default name has spaces,
+and for that name `latest.yml` points at a hyphenated one that only its own
+GitHub publisher produces. Release assets here are uploaded with
+`gh release upload`, so the file on disk has to match the feed.
+
+**Why per-user and not per-machine.** Cortext ships its own PHP and extracts its
+site into the user's data directory, so it has nothing to install for other
+accounts. Per-user also keeps `electron-updater` able to apply NSIS updates
+silently; a per-machine install would ask for elevation on every update.
+
+**Out of scope, deliberately.** Signing, CI, and publishing are not here. #396
+already verifies the Azure Artifact Signing setup on the Buildkite `windows`
+queue, though nothing has been signed there yet, and that work attaches to a
+real installer rather than being developed against a build that does not exist
+yet. The auto-update feed for Windows (`latest.yml`
+plus the installer and its blockmap) belongs with signing, since assets are only
+uploaded once signature checks pass.
+
+**Limitation.** Build on the target platform. electron-builder copies whichever
+PHP binary is present, so a Windows package cross-built from macOS would carry
+the macOS `php`. The release path builds each platform on its own agent, so this
+only affects local experiments.
+
 ## 2026-07-30 — Harden and test the packaged Electron app
 
 **Decision.** The dedicated `persist:cortext` session denies permissions by

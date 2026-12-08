@@ -174,6 +174,13 @@ The DMG is not signed, so macOS blocks it on first launch. Open it once from
 System Settings > Privacy & Security > "Open Anyway", or run
 `xattr -dr com.apple.quarantine /Applications/Cortext.app`.
 
+On Windows x64 the same steps build an unsigned NSIS installer instead.
+`runtime:php` writes `runtime/bin/php.exe`, and `dist` writes
+`Cortext-Setup-<version>-x64.exe` to `apps/desktop/dist/`. Build it on Windows:
+electron-builder bundles whichever PHP binary is in `runtime/bin`, so a Windows
+package built on macOS would carry the macOS binary. Releases do not include a
+Windows installer or update feed yet.
+
 On launch, and every few hours after that, the installed app checks the latest
 published GitHub Release with electron-updater. If a newer version exists, it
 downloads it in the background and asks the user to restart. Draft Releases are

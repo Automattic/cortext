@@ -52,8 +52,12 @@
 		"extraResources": [
 			"snapshot.zip",
 			{
-				"from": "runtime/bin/php",
-				"to": "runtime/bin/php"
+				"from": "runtime/bin",
+				"to": "runtime/bin",
+				"filter": [
+					"php",
+					"php.exe"
+				]
 			},
 			{
 				"from": "runtime/router.php",
@@ -90,6 +94,18 @@
 				"Contents/Resources/runtime/bin/php"
 			],
 			"notarize": true
+		},
+		"win": {
+			"icon": "assets/icon.png",
+			"target": [
+				{
+					"target": "nsis",
+					"arch": "x64"
+				}
+			]
+		},
+		"nsis": {
+			"artifactName": "${productName}-Setup-${version}-${arch}.${ext}"
 		},
 		"publish": [
 			{
