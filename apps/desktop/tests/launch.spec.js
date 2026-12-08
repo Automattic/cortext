@@ -32,6 +32,9 @@ let untrustedServer;
 let untrustedOrigin;
 let untrustedRequests;
 let runtimeOrigin;
+// Main-process output of every app the current test launched. Playwright's
+// trace doesn't include it, and it's the only record of why startup failed.
+let appOutput = [];
 
 test.beforeAll( async () => {
 	if ( ! existsSync( SNAPSHOT_PATH ) ) {
@@ -144,6 +147,22 @@ test.beforeAll( async () => {
 	untrustedOrigin = `http://127.0.0.1:${ address.port }/`;
 } );
 
+test.beforeEach( () => {
+	appOutput = [];
+} );
+
+test.afterEach( async ( {}, testInfo ) => {
+	if ( testInfo.status === testInfo.expectedStatus || ! appOutput.length ) {
+		return;
+	}
+	const output = appOutput.join( '' );
+	console.log( `Electron main-process output:\n${ output }` );
+	await testInfo.attach( 'electron-main-output', {
+		body: output,
+		contentType: 'text/plain',
+	} );
+} );
+
 test.afterAll( async () => {
 	if ( untrustedServer ) {
 		await new Promise( ( resolve, reject ) => {
@@ -184,6 +203,9 @@ async function launchDesktopApp(
 			CORTEXT_E2E: '1',
 		},
 	} );
+	const child = app.process();
+	child.stdout.on( 'data', ( chunk ) => appOutput.push( String( chunk ) ) );
+	child.stderr.on( 'data', ( chunk ) => appOutput.push( String( chunk ) ) );
 	return { app, userDataPath };
 }
 
