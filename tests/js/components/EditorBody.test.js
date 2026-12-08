@@ -89,6 +89,7 @@ const {
 	areCanvasReadyRequirementsMet,
 	collectCollectionBodyClientIdsToRemove,
 	collectDuplicateHeaderClientIds,
+	collectHeaderGuardLists,
 	getDocumentSurfaceFocusClientId,
 	isEditorPostReadyForHeaderRepair,
 	rectsOverlap,
@@ -420,6 +421,70 @@ describe( 'collectDuplicateHeaderClientIds', () => {
 		expect(
 			collectDuplicateHeaderClientIds( blocks, OWNER, COLLECTION_ID )
 		).toEqual( [ 'cover-2', 'title-2' ] );
+	} );
+} );
+
+describe( 'collectHeaderGuardLists', () => {
+	const headerLock = { move: true, remove: true };
+	const bodyLock = { move: true, remove: true, edit: true };
+
+	it( 'lists duplicates, lock repairs and collection body blocks', () => {
+		const blocks = [
+			namedBlock( 'title', 'core/post-title' ),
+			namedBlock( 'title-2', 'core/post-title', { lock: headerLock } ),
+			ownerBlock( 'stale', 9999 ),
+			namedBlock( 'locked-body', 'core/paragraph', { lock: bodyLock } ),
+			namedBlock( 'new-body', 'core/paragraph' ),
+		];
+
+		expect(
+			collectHeaderGuardLists( blocks, OWNER, null, COLLECTION_ID )
+		).toEqual( {
+			duplicateHeaderIds: [ 'title-2', 'stale' ],
+			protectedLockRepairs: [
+				{ clientId: 'title', lock: headerLock },
+				{ clientId: 'new-body', lock: bodyLock },
+			],
+			collectionBodyClientIds: [ 'locked-body', 'new-body' ],
+			lockedCollectionBodyClientIds: [ 'locked-body' ],
+		} );
+	} );
+
+	it( 'lists nothing on a page whose header is in order', () => {
+		const blocks = [
+			namedBlock( 'title', 'core/post-title', { lock: headerLock } ),
+			namedBlock( 'body', 'core/paragraph' ),
+		];
+
+		expect(
+			collectHeaderGuardLists( blocks, null, null, COLLECTION_ID )
+		).toEqual( {
+			duplicateHeaderIds: [],
+			protectedLockRepairs: [],
+			collectionBodyClientIds: [],
+			lockedCollectionBodyClientIds: [],
+		} );
+	} );
+
+	it( 'gives the same key for the same blocks', () => {
+		const blocks = [
+			namedBlock( 'title', 'core/post-title' ),
+			namedBlock( 'body', 'core/paragraph' ),
+		];
+		const copy = blocks.map( ( block ) => ( {
+			...block,
+			attributes: { ...block.attributes, content: 'typed' },
+		} ) );
+
+		expect(
+			JSON.stringify(
+				collectHeaderGuardLists( copy, OWNER, null, COLLECTION_ID )
+			)
+		).toBe(
+			JSON.stringify(
+				collectHeaderGuardLists( blocks, OWNER, null, COLLECTION_ID )
+			)
+		);
 	} );
 } );
 

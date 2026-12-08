@@ -476,6 +476,61 @@ export function collectCollectionBodyClientIdsToRemove(
 	);
 }
 
+// The root blocks the header guard removes or relocks. The editor body keys
+// these lists by content, so its repair effect runs when one of them changes
+// and not on every store update.
+export function collectHeaderGuardLists(
+	blocks,
+	ownerBlockName,
+	record,
+	postId
+) {
+	const protectedLockRepairs = [];
+	const collectionBodyClientIds = [];
+	const lockedCollectionBodyClientIds = [];
+	blocks.forEach( ( block ) => {
+		let desiredLock = null;
+		if (
+			DEFAULT_HEADER_BLOCK_NAMES.has( block.name ) ||
+			isCanvasOwnerBlock( block, record, postId )
+		) {
+			desiredLock = PROTECTED_HEADER_LOCK;
+		} else if (
+			isCollectionBodyBlock( block, ownerBlockName, record, postId )
+		) {
+			collectionBodyClientIds.push( block.clientId );
+			desiredLock = COLLECTION_LEGACY_BLOCK_LOCK;
+			if (
+				! lockNeedsRepair(
+					block.attributes?.lock,
+					COLLECTION_LEGACY_BLOCK_LOCK
+				)
+			) {
+				lockedCollectionBodyClientIds.push( block.clientId );
+			}
+		}
+		if (
+			desiredLock &&
+			lockNeedsRepair( block.attributes?.lock, desiredLock )
+		) {
+			protectedLockRepairs.push( {
+				clientId: block.clientId,
+				lock: desiredLock,
+			} );
+		}
+	} );
+	return {
+		duplicateHeaderIds: collectDuplicateHeaderClientIds(
+			blocks,
+			ownerBlockName,
+			postId
+		),
+		protectedLockRepairs,
+		collectionBodyClientIds,
+		lockedCollectionBodyClientIds,
+	};
+}
+
 export function areCanvasReadyRequirementsMet( {
 	hasTitle,
 	needsCover = false,
@@ -951,12 +1006,9 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		headerEndIndex,
 		bodyBlockBeforeTitleId,
 		shouldHideHeaderInsertionPoint,
-		duplicateHeaderIds,
+		headerGuardListsKey,
 		shouldSeedEmptyBodyBlock,
 		emptyBodyInsertionIndex,
-		protectedLockRepairs,
-		collectionBodyClientIds,
-		lockedCollectionBodyClientIds,
 		isReadOnlyDocument,
 	} = useSelect(
 		( select ) => {
@@ -1005,50 +1057,6 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 				insertionPoint?.rootClientId ?? ROOT_BLOCK_LIST;
 			const insertionPointIndex =
 				insertionPoint?.index ?? Number.POSITIVE_INFINITY;
-			const duplicateIds = collectDuplicateHeaderClientIds(
-				blocks,
-				ownerBlockName,
-				postId
-			);
-			const lockRepairs = [];
-			const bodyClientIds = [];
-			const lockedBodyClientIds = [];
-			blocks.forEach( ( block ) => {
-				let desiredLock = null;
-				if (
-					DEFAULT_HEADER_BLOCK_NAMES.has( block.name ) ||
-					isCanvasOwnerBlock( block, record, postId )
-				) {
-					desiredLock = PROTECTED_HEADER_LOCK;
-				} else if (
-					isCollectionBodyBlock(
-						block,
-						ownerBlockName,
-						record,
-						postId
-					)
-				) {
-					bodyClientIds.push( block.clientId );
-					desiredLock = COLLECTION_LEGACY_BLOCK_LOCK;
-					if (
-						! lockNeedsRepair(
-							block.attributes?.lock,
-							COLLECTION_LEGACY_BLOCK_LOCK
-						)
-					) {
-						lockedBodyClientIds.push( block.clientId );
-					}
-				}
-				if (
-					desiredLock &&
-					lockNeedsRepair( block.attributes?.lock, desiredLock )
-				) {
-					lockRepairs.push( {
-						clientId: block.clientId,
-						lock: desiredLock,
-					} );
-				}
-			} );
 			return {
 				coverIndex: names.indexOf( DOCUMENT_COVER_BLOCK ),
 				titleIndex: currentTitleIndex,
@@ -1076,15 +1084,28 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 					currentHeaderEndIndex > -1 &&
 					insertionPointRootClientId === ROOT_BLOCK_LIST &&
 					insertionPointIndex <= currentHeaderEndIndex,
-				duplicateHeaderIds: duplicateIds,
+				headerGuardListsKey: JSON.stringify(
+					collectHeaderGuardLists(
+						blocks,
+						ownerBlockName,
+						record,
+						postId
+					)
+				),
 				isReadOnlyDocument:
 					selectCurrentPostReadOnlyState( select ) !== null,
-				protectedLockRepairs: lockRepairs,
-				collectionBodyClientIds: bodyClientIds,
-				lockedCollectionBodyClientIds: lockedBodyClientIds,
 			};
 		},
 		[ ownerBlockName, postId, record ]
+	);
+	const {
+		duplicateHeaderIds,
+		protectedLockRepairs,
+		collectionBodyClientIds,
+		lockedCollectionBodyClientIds,
+	} = useMemo(
+		() => JSON.parse( headerGuardListsKey ),
+		[ headerGuardListsKey ]
 	);
 	const {
 		insertBlocks,
@@ -1460,7 +1481,7 @@ function HideHeaderBlockKebab( { postId, postType } ) {
 function ProtectedBlockShortcutGuard( { postId, postType, canvasRootRef } ) {
 	const record = useDocumentRecord( postType, postId );
 	const ownerBlockName = getCanvasOwnerBlockNameForRecord( record );
-	const { protectedClientIds, selectedClientIds } = useSelect(
+	const { protectedClientIdsKey, selectedClientIds } = useSelect(
 		( select ) => {
 			const store = select( blockEditorStore );
 			const blocks = store.getBlocks();
@@ -1481,12 +1502,17 @@ function ProtectedBlockShortcutGuard( { postId, postType, canvasRootRef } ) {
 				}
 			} );
 
+			// A string keeps the result equal while the ids stay the same.
 			return {
-				protectedClientIds: protectedIds,
+				protectedClientIdsKey: JSON.stringify( protectedIds ),
 				selectedClientIds: selectedIds,
 			};
 		},
 		[ ownerBlockName, postId, record ]
+	);
+	const protectedClientIds = useMemo(
+		() => JSON.parse( protectedClientIdsKey ),
+		[ protectedClientIdsKey ]
 	);
 
 	useEffect( () => {
