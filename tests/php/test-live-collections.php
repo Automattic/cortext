@@ -11,19 +11,14 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Documents;
-use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
-use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
-use Cortext\PostType\TrashCascade;
 use Cortext\Rest\FieldsController;
 use Cortext\Rest\SourcesController;
 use Cortext\Runtime\Experiments;
 use Cortext\Sources\Sources;
-use Cortext\Sync\RunLedger;
 use Cortext\Sync\SyncRunner;
-use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_Error;
 use WP_REST_Request;
@@ -31,9 +26,7 @@ use WP_REST_Server;
 
 final class Test_Live_Collections extends BaseTestCase {
 
-	use DatabaseSlashing;
-	use InMemoryPostsQuery;
-	use InMemoryTermStore;
+	use LiveCollectionsHarness;
 
 	private FakeSource $source;
 
@@ -41,33 +34,10 @@ final class Test_Live_Collections extends BaseTestCase {
 
 	public function set_up(): void {
 		parent::set_up();
-
-		( new Document() )->register_post_type();
-		( new TraitTaxonomy() )->register_taxonomy();
-		( new Field() )->register_post_type();
-
-		$this->install_in_memory_term_store();
-		$this->install_in_memory_posts_query();
-		$this->install_database_slashing();
-
-		$trait_taxonomy = new TraitTaxonomy();
-		add_action( 'added_post_meta', array( $trait_taxonomy, 'sync_term_on_meta_change' ), 10, 4 );
-		add_action( 'updated_post_meta', array( $trait_taxonomy, 'sync_term_on_meta_change' ), 10, 4 );
-		add_action( 'deleted_post_meta', array( $trait_taxonomy, 'sync_term_on_meta_change' ), 10, 4 );
-
-		$archive_cascade = new ArchiveCascade();
-		$archive_cascade->register_status();
-		$archive_cascade->register_meta();
-		$archive_cascade->register();
-		( new TrashCascade() )->register();
-		( new DocumentWriteGuard() )->register();
-		add_post_type_support( Document::POST_TYPE, 'cortext-document' );
-		add_filter( 'wp_insert_post_data', array( new DocumentIdentity(), 'prepend_header_blocks' ), 9, 2 );
+		$this->set_up_live_collections();
 
 		$this->source = new FakeSource();
 		add_filter( 'cortext_sources', array( $this, 'register_fake_source' ) );
-		( new Sources() )->register();
-		update_option( Experiments::OPTION, array( Sources::EXPERIMENT => true ) );
 
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		( new SourcesController() )->register();
@@ -79,13 +49,7 @@ final class Test_Live_Collections extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
-		remove_all_filters( 'cortext_sources' );
-		remove_all_filters( 'cortext_experiments' );
-		$this->uninstall_database_slashing();
-		$this->uninstall_in_memory_posts_query();
-		$this->uninstall_in_memory_term_store();
-		wp_set_current_user( 0 );
-
+		$this->tear_down_live_collections();
 		parent::tear_down();
 	}
 
@@ -320,7 +284,6 @@ final class Test_Live_Collections extends BaseTestCase {
 		$done = $this->sync_until_done( $id );
 		$this->assertSame( 3, $done['counts']['created'], 'The counts add up across ticks.' );
 		$this->assertSame( array( 'a', 'b', 'c' ), array_keys( $this->rows( $id ) ) );
-		remove_all_filters( 'cortext_sync_tick_seconds' );
 	}
 
 	/**
@@ -466,90 +429,10 @@ final class Test_Live_Collections extends BaseTestCase {
 	 * @param array $config Settings for the fake source.
 	 */
 	private function create( array $config ): \WP_REST_Response {
-		$request = new WP_REST_Request( 'POST', '/cortext/v1/sources/collections' );
-		$request->set_param( 'type', 'fake' );
-		$request->set_param( 'config', $config );
-		return rest_do_request( $request );
+		return $this->create_live( 'fake', $config );
 	}
 
 	private function live_collection(): int {
 		return (int) $this->create( array( 'name' => 'repo' ) )->get_data()['id'];
-	}
-
-	private function sync( int $id, bool $full = false ): \WP_REST_Response {
-		$request = new WP_REST_Request( 'POST', "/cortext/v1/collections/{$id}/sync" );
-		$request->set_param( 'full', $full );
-		return rest_do_request( $request );
-	}
-
-	/**
-	 * Syncs until the run is done, and returns the last answer.
-	 *
-	 * @param int  $id   Collection document ID.
-	 * @param bool $full Whether to list everything.
-	 */
-	private function sync_until_done( int $id, bool $full = false ): array {
-		for ( $i = 0; $i < 20; $i++ ) {
-			$response = $this->sync( $id, $full );
-			$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
-			if ( $response->get_data()['done'] ) {
-				return $response->get_data();
-			}
-		}
-		$this->fail( 'The sync never finished.' );
-	}
-
-	/**
-	 * The collection's rows from the source, by source id.
-	 *
-	 * @param int $id Collection document ID.
-	 * @return array<string,int>
-	 */
-	private function rows( int $id ): array {
-		$rows = array();
-		$ids  = get_posts(
-			array(
-				'post_type'      => Document::POST_TYPE,
-				'post_status'    => 'any',
-				'tax_query'      => RunLedger::collection_tax_query( $id ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
-				'fields'         => 'ids',
-				'posts_per_page' => -1,
-			)
-		);
-		foreach ( $ids as $row_id ) {
-			$source_id = (string) get_post_meta( (int) $row_id, Sources::META_ROW_ID, true );
-			if ( '' !== $source_id ) {
-				$rows[ $source_id ] = (int) $row_id;
-			}
-		}
-		ksort( $rows );
-		return $rows;
-	}
-
-	private function add_field( int $collection_id, string $name ): int {
-		$field_id = (int) Field::save(
-			array(
-				'title'  => $name,
-				'status' => 'private',
-				'type'   => 'text',
-			)
-		);
-		( new Documents() )->save(
-			array(
-				'id'     => $collection_id,
-				'fields' => array_merge( Document::collection_field_ids( $collection_id ), array( $field_id ) ),
-			)
-		);
-		return $field_id;
-	}
-
-	private function create_user( string $role ): int {
-		return (int) wp_insert_user(
-			array(
-				'user_login' => uniqid( 'cortext_live_', false ),
-				'user_pass'  => 'password',
-				'role'       => $role,
-			)
-		);
 	}
 }
