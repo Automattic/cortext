@@ -272,11 +272,13 @@ export default function DataViewNewRowButton( {
 		templatesEnabled && editingTemplateId ? (
 			<Suspense fallback={ null }>
 				<TemplateEditorModal
+					key={ editingTemplateId }
 					collectionId={ collectionId }
 					fields={ fields ?? [] }
 					kind={ TEMPLATE_KIND_ROW }
 					templateId={ editingTemplateId }
 					onClose={ () => setEditingTemplateId( null ) }
+					onOpenTemplate={ setEditingTemplateId }
 				/>
 			</Suspense>
 		) : null;

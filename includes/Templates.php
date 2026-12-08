@@ -203,6 +203,66 @@ final class Templates {
 		return $post instanceof WP_Post ? $this->format_template( $post ) : $this->template_not_found_error();
 	}
 
+	public function get( int $id ) {
+		$template = $this->get_template_post( $id );
+		return $template instanceof WP_Error ? $template : $this->format_template( $template );
+	}
+
+	/**
+	 * Deletes a template for good. Templates don't use the trash, and the
+	 * documents created from one keep their own copy, so nothing else changes.
+	 *
+	 * @param int $id Template id.
+	 * @return true|WP_Error
+	 */
+	public function delete( int $id ) {
+		$template = $this->get_template_post( $id );
+		if ( $template instanceof WP_Error ) {
+			return $template;
+		}
+		if ( ! wp_delete_post( $id, true ) ) {
+			return new WP_Error(
+				'cortext_template_delete_failed',
+				__( "Couldn't delete the template.", 'cortext' ),
+				array( 'status' => 500 )
+			);
+		}
+		return true;
+	}
+
+	/**
+	 * Copies a template's title, content and defaults into a new template.
+	 * Defaults for properties the collection no longer has are left out.
+	 *
+	 * @param int $id Template id.
+	 * @return array|WP_Error The new template.
+	 */
+	public function duplicate( int $id ) {
+		$template = $this->get_template_post( $id );
+		if ( $template instanceof WP_Error ) {
+			return $template;
+		}
+		$meta         = $this->template_meta( $template );
+		$field_values = self::KIND_ROW === $meta['kind']
+			? $this->normalize_field_values_for_collection( $meta['collection_id'], $meta['field_values'], false )
+			: array();
+		$title        = trim( (string) $template->post_title );
+
+		return $this->create(
+			array(
+				'kind'          => $meta['kind'],
+				'collection_id' => $meta['collection_id'],
+				'field_values'  => $field_values,
+				'content'       => $template->post_content,
+				'title'         => sprintf(
+					/* translators: %s: template title */
+					__( 'Copy of %s', 'cortext' ),
+					'' === $title ? __( 'Untitled template', 'cortext' ) : $title
+				),
+			)
+		);
+	}
+
 	public function instantiate( int $id, array $args = array() ) {
 		$template = $this->get_template_post( $id );
 		if ( $template instanceof WP_Error ) {
