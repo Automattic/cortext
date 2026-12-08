@@ -572,21 +572,65 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 1, $response->get_data()['calculations'][ "field-{$person_id}" ]['value'] );
 	}
 
-	public function test_query_rows_rejects_invalid_calculation_for_field_type(): void {
+	public function test_query_rows_skips_calculations_the_field_does_not_offer(): void {
 		wp_set_current_user( $this->create_user( 'author' ) );
 		$fixture = $this->create_collection_fixture( 'badcalc', 'text' );
+		$this->create_row_fixture( $fixture['collection_id'], 'Row', 'private' );
 
 		$response = $this->query_rows(
 			array(
 				'trait'        => $fixture['collection_id'],
 				'calculations' => array(
 					"field-{$fixture['field_id']}" => 'sum',
+					'field-999999'                 => 'count',
+					'title'                        => 'count',
 				),
 			)
 		);
 
-		$this->assertSame( 400, $response->get_status() );
-		$this->assertSame( 'cortext_invalid_calculation', $response->as_error()->get_error_code() );
+		$this->assertSame( 200, $response->get_status() );
+		$data = $response->get_data();
+		$this->assertCount( 1, $data['rows'] );
+		$this->assertSame( array( 'title' ), array_keys( $data['calculations'] ) );
+	}
+
+	public function test_query_rows_counts_rows_for_a_page_past_the_end(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$fixture = $this->create_collection_fixture( 'past-end' );
+		$this->create_row_fixture( $fixture['collection_id'], 'First', 'private' );
+		$this->create_row_fixture( $fixture['collection_id'], 'Second', 'private' );
+		$this->create_row_fixture( $fixture['collection_id'], 'Third', 'private' );
+
+		// WP_Query leaves found_posts at 0 when a page comes back empty. The
+		// in-memory store counts anyway, so put core's behavior back.
+		$empty_page_counts_nothing = static function ( $posts, \WP_Query $query ) {
+			if ( array() === $posts ) {
+				$query->found_posts   = 0;
+				$query->max_num_pages = 0;
+			}
+			return $posts;
+		};
+		add_filter( 'posts_pre_query', $empty_page_counts_nothing, 11, 2 );
+		try {
+			foreach ( array( 'full', 'ids' ) as $shape ) {
+				$response = $this->query_rows(
+					array(
+						'trait'    => $fixture['collection_id'],
+						'shape'    => $shape,
+						'per_page' => 2,
+						'page'     => 3,
+					)
+				);
+
+				$this->assertSame( 200, $response->get_status() );
+				$data = $response->get_data();
+				$this->assertSame( array(), $data['full' === $shape ? 'rows' : 'ids'] );
+				$this->assertSame( 3, $data['total'], $shape );
+				$this->assertSame( 2, $data['totalPages'], $shape );
+			}
+		} finally {
+			remove_filter( 'posts_pre_query', $empty_page_counts_nothing, 11 );
+		}
 	}
 
 	public function test_ids_shape_returns_paginated_ids_and_totals(): void {

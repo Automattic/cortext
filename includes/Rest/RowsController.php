@@ -287,8 +287,7 @@ final class RowsController {
 
 		$calculation_requests = $this->validated_calculations(
 			$request->get_param( 'calculations' ),
-			$field_schema,
-			$collection_id
+			$field_schema
 		);
 		if ( is_wp_error( $calculation_requests ) ) {
 			return $calculation_requests;
@@ -690,7 +689,26 @@ final class RowsController {
 			$request->get_param( 'group' )
 		);
 
-		return $scope->run( $query_args );
+		$query = $scope->run( $query_args );
+
+		// WP_Query skips the count when the page is empty, so a page past the
+		// end reports 0 rows in total. Count on the first page instead, as
+		// core's posts controller does, so the client can step back.
+		if ( $query->found_posts < 1 && $query_args['paged'] > 1 ) {
+			$count_query          = $scope->run(
+				array_merge(
+					$query_args,
+					array(
+						'paged'  => 1,
+						'fields' => 'ids',
+					)
+				)
+			);
+			$query->found_posts   = $count_query->found_posts;
+			$query->max_num_pages = $count_query->max_num_pages;
+		}
+
+		return $query;
 	}
 
 	/**
@@ -846,12 +864,14 @@ final class RowsController {
 	/**
 	 * Validates the requested `calculations[field-id]=operation` map.
 	 *
-	 * @param mixed $raw           Raw request value.
-	 * @param array $field_schema  Field schema from RowsFilterQuery.
-	 * @param int   $collection_id Collection post ID for errors.
+	 * Drops calculations for unknown fields and calculations the field's
+	 * type does not offer.
+	 *
+	 * @param mixed $raw          Raw request value.
+	 * @param array $field_schema Field schema from RowsFilterQuery.
 	 * @return array<string,string>|WP_Error
 	 */
-	private function validated_calculations( mixed $raw, array $field_schema, int $collection_id ): array|WP_Error {
+	private function validated_calculations( mixed $raw, array $field_schema ): array|WP_Error {
 		if ( null === $raw || array() === $raw || '' === $raw ) {
 			return array();
 		}
@@ -869,30 +889,13 @@ final class RowsController {
 			$field_key   = (string) $field_key;
 			$calculation = (string) $calculation;
 
-			if ( ! isset( $schema[ $field_key ] ) ) {
-				return new WP_Error(
-					'cortext_invalid_calculation_field',
-					sprintf(
-						/* translators: 1: field key, 2: collection ID */
-						__( 'Field "%1$s" cannot be calculated for collection %2$d.', 'cortext' ),
-						$field_key,
-						$collection_id
-					),
-					array( 'status' => 400 )
-				);
-			}
-
-			if ( ! $this->is_calculation_available( $schema[ $field_key ], $calculation ) ) {
-				return new WP_Error(
-					'cortext_invalid_calculation',
-					sprintf(
-						/* translators: 1: calculation key, 2: field key */
-						__( 'Calculation "%1$s" is not available for field "%2$s".', 'cortext' ),
-						$calculation,
-						$field_key
-					),
-					array( 'status' => 400 )
-				);
+			// A saved view can keep a calculation its column no longer
+			// offers. Leave it out rather than fail the whole read.
+			if (
+				! isset( $schema[ $field_key ] ) ||
+				! $this->is_calculation_available( $schema[ $field_key ], $calculation )
+			) {
+				continue;
 			}
 
 			$requests[ $field_key ] = $calculation;
