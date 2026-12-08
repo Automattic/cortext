@@ -528,6 +528,21 @@ function lossCause( cause, names, detail, count ) {
 					'cortext'
 				),
 			};
+		case 'file_damaged':
+			return {
+				text: _n(
+					'Notion no longer has the file, or it’s damaged there.',
+					'Notion no longer has the files, or they’re damaged there.',
+					count,
+					'cortext'
+				),
+				action: _n(
+					'Upload it again in Notion, then import again.',
+					'Upload them again in Notion, then import again.',
+					count,
+					'cortext'
+				),
+			};
 		case 'file_failed':
 			return {
 				text: detail
