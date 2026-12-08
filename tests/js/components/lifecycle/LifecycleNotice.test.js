@@ -305,17 +305,17 @@ describe( 'LifecycleNotice as Archived', () => {
 		} );
 	} );
 
-	it( 'moves to Trash after confirming, then goes back to Archived', async () => {
+	it( 'moves to Trash without asking, then goes back to Archived', async () => {
 		mockActions.trash.mockResolvedValue( { cascade_deleted: [] } );
 		renderNotice( jest.fn(), ARCHIVED );
 
-		fireEvent.click(
-			screen.getByRole( 'button', { name: 'Move to Trash' } )
-		);
-		expect( screen.getByRole( 'dialog' ) ).toHaveTextContent( '30 days' );
 		await act( async () => {
-			fireEvent.click( screen.getByTestId( 'confirm-dialog-confirm' ) );
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Move to Trash' } )
+			);
 		} );
+
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
 
 		expect( mockActions.trash ).toHaveBeenCalledWith( mockDetails.record );
 		expect( mockNavigate ).toHaveBeenCalledWith( {
@@ -330,11 +330,10 @@ describe( 'LifecycleNotice as Archived', () => {
 		mockActions.trash.mockResolvedValue( { cascade_deleted: [] } );
 		renderNotice( jest.fn(), ARCHIVED );
 
-		fireEvent.click(
-			screen.getByRole( 'button', { name: 'Move to Trash' } )
-		);
 		await act( async () => {
-			fireEvent.click( screen.getByTestId( 'confirm-dialog-confirm' ) );
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Move to Trash' } )
+			);
 		} );
 
 		expect( mockActions.trash ).toHaveBeenCalled();

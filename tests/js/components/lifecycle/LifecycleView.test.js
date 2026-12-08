@@ -36,10 +36,6 @@ jest.mock( '../../../../src/components/lifecycle/TrashConfirmDialog', () => ( {
 	__esModule: true,
 	default: () => null,
 } ) );
-jest.mock(
-	'../../../../src/components/lifecycle/ArchivedTrashConfirmDialog',
-	() => ( { __esModule: true, default: () => null } )
-);
 jest.mock( '../../../../src/components/lifecycle/lifecycleItems', () => ( {
 	__esModule: true,
 	archivedLabel: () => '',

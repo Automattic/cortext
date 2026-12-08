@@ -872,7 +872,7 @@ describe( 'CollectionDataViews archive actions', () => {
 		useOpenDocumentId.mockReturnValue( 1 );
 		mockCloseDocument.mockResolvedValue( false );
 
-		const { findAllByText } = render(
+		render(
 			<CollectionDataViews
 				collectionId={ 7 }
 				view={ tableView }
@@ -889,10 +889,10 @@ describe( 'CollectionDataViews archive actions', () => {
 
 		expect( apiFetch ).not.toHaveBeenCalled();
 		expect(
-			await findAllByText(
-				"Couldn't save changes. Archive was canceled."
-			)
-		).not.toHaveLength( 0 );
+			select( noticesStore )
+				.getNotices()
+				.map( ( { content } ) => content )
+		).toContain( "Couldn't save changes. Archive was canceled." );
 	} );
 
 	function renderWithMutationContext( row ) {
@@ -972,8 +972,7 @@ describe( 'CollectionDataViews archive actions', () => {
 					rejectSave = reject;
 				} )
 		);
-		const { archiveAction, captured, findAllByText } =
-			renderWithMutationContext( row );
+		const { archiveAction, captured } = renderWithMutationContext( row );
 
 		let savePromise;
 		let archivePromise;
@@ -992,10 +991,10 @@ describe( 'CollectionDataViews archive actions', () => {
 		expect( mockSaveRowDocumentField ).toHaveBeenCalledTimes( 1 );
 		expect( apiFetch ).not.toHaveBeenCalled();
 		expect(
-			await findAllByText(
-				"Couldn't save changes. Archive was canceled."
-			)
-		).not.toHaveLength( 0 );
+			select( noticesStore )
+				.getNotices()
+				.map( ( { content } ) => content )
+		).toContain( "Couldn't save changes. Archive was canceled." );
 	} );
 
 	it( 'keeps the peek open when its pending property saves fail', async () => {
@@ -1009,7 +1008,7 @@ describe( 'CollectionDataViews archive actions', () => {
 		useOpenDocumentId.mockReturnValue( 1 );
 		mockFlushActiveEditor.mockResolvedValueOnce( false );
 
-		const { findAllByText } = render(
+		render(
 			<CollectionDataViews
 				collectionId={ 7 }
 				view={ tableView }
@@ -1027,10 +1026,10 @@ describe( 'CollectionDataViews archive actions', () => {
 		expect( mockCloseDocument ).not.toHaveBeenCalled();
 		expect( apiFetch ).not.toHaveBeenCalled();
 		expect(
-			await findAllByText(
-				"Couldn't save changes. Archive was canceled."
-			)
-		).not.toHaveLength( 0 );
+			select( noticesStore )
+				.getNotices()
+				.map( ( { content } ) => content )
+		).toContain( "Couldn't save changes. Archive was canceled." );
 	} );
 
 	it( 'registers in-flight cell saves so a sidebar archive of the collection waits for them', async () => {
@@ -1297,7 +1296,7 @@ describe( 'CollectionDataViews archive actions', () => {
 		);
 		mockFlushActiveEditor.mockResolvedValueOnce( false );
 
-		const { findAllByText } = render(
+		render(
 			<CollectionDataViews
 				collectionId={ 7 }
 				view={ tableView }
@@ -1314,10 +1313,236 @@ describe( 'CollectionDataViews archive actions', () => {
 		expect( apiFetch ).not.toHaveBeenCalled();
 		expect( mockUnlockEditors ).toHaveBeenCalledTimes( 1 );
 		expect(
-			await findAllByText(
-				"Couldn't save changes. Move to Trash was canceled."
+			select( noticesStore )
+				.getNotices()
+				.map( ( { content } ) => content )
+		).toContain( "Couldn't save changes. Move to Trash was canceled." );
+	} );
+
+	function renderRowActions( rows ) {
+		const rowsState = collectionRowsState( {
+			data: rows,
+			paginationInfo: { totalItems: rows.length, totalPages: 1 },
+		} );
+		useCollectionRows.mockReturnValue( rowsState );
+		render(
+			<CollectionDataViews
+				collectionId={ 7 }
+				view={ tableView }
+				onChangeView={ jest.fn() }
+			/>
+		);
+		const actions = mockDataViews.mock.calls.at( -1 )[ 0 ].actions;
+		return {
+			actions,
+			action: ( id ) => actions.find( ( action ) => action.id === id ),
+			rowsState,
+		};
+	}
+
+	function latestNotice( id ) {
+		return select( noticesStore )
+			.getNotices()
+			.find( ( notice ) => notice.id === id );
+	}
+
+	it( 'lists the shared row actions in the same order as the sidebar', () => {
+		const { actions } = renderRowActions( [ { id: 1 } ] );
+
+		expect(
+			actions
+				.map( ( action ) => action.id )
+				.filter( ( id ) => ! id.startsWith( 'open-in-' ) )
+		).toEqual( [
+			'add-row-to-favorites',
+			'remove-row-from-favorites',
+			'lock-row',
+			'unlock-row',
+			'duplicate-row',
+			'archive-row',
+			'delete-row',
+		] );
+	} );
+
+	it( 'moves one row to Trash like the sidebar, with an Undo that restores it', async () => {
+		const row = { id: 1, title: { raw: 'One' } };
+		const { action, rowsState } = renderRowActions( [ row ] );
+		apiFetch.mockReset().mockResolvedValueOnce( {
+			id: 1,
+			status: 'trash',
+			cascade_deleted: [ 4 ],
+		} );
+
+		await act( async () => {
+			await action( 'delete-row' ).callback( [ row ] );
+		} );
+
+		expect( rowsState.refresh ).toHaveBeenCalledTimes( 1 );
+		const notice = latestNotice( 'cortext-document-trash-success' );
+		expect( notice.content ).toBe(
+			'Document and 1 nested document moved to Trash.'
+		);
+
+		apiFetch.mockReset().mockResolvedValueOnce( {
+			restored: [ 1, 4 ],
+			post: { id: 1, status: 'private' },
+		} );
+		await act( async () => {
+			await notice.actions
+				.find( ( { label } ) => label === 'Undo' )
+				.onClick();
+		} );
+
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/cortext/v1/documents/1/restore',
+			method: 'POST',
+		} );
+		const restored = latestNotice( 'cortext-document-restore-success' );
+		expect( restored.content ).toBe( 'Document restored as private.' );
+		expect( restored.actions.map( ( { label } ) => label ) ).toEqual( [
+			'Undo',
+		] );
+	} );
+
+	it( 'says once, in a snackbar, when one row fails to move to Trash', async () => {
+		const row = { id: 1, title: { raw: 'One' } };
+		const { action, rowsState } = renderRowActions( [ row ] );
+		apiFetch.mockReset().mockRejectedValueOnce( new Error( 'Nope' ) );
+
+		await act( async () => {
+			await action( 'delete-row' ).callback( [ row ] );
+		} );
+
+		expect( latestNotice( 'cortext-document-trash-error' ).content ).toBe(
+			'Nope'
+		);
+		expect( rowsState.refresh ).not.toHaveBeenCalled();
+	} );
+
+	it( 'archives one row like the sidebar, with an Undo that unarchives it', async () => {
+		const row = { id: 1, title: { raw: 'One' } };
+		const { action } = renderRowActions( [ row ] );
+		apiFetch.mockReset().mockResolvedValueOnce( {
+			archived: [ 1 ],
+			post: { id: 1, status: 'crtxt_archived' },
+		} );
+
+		await act( async () => {
+			await action( 'archive-row' ).callback( [ row ] );
+		} );
+
+		const notice = latestNotice( 'cortext-document-archive-success' );
+		expect( notice.content ).toBe( 'Document archived.' );
+
+		apiFetch.mockReset().mockResolvedValueOnce( {
+			restored: [ 1 ],
+			post: { id: 1, status: 'private' },
+		} );
+		await act( async () => {
+			await notice.actions
+				.find( ( { label } ) => label === 'Undo' )
+				.onClick();
+		} );
+
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/cortext/v1/documents/1/unarchive',
+			method: 'POST',
+		} );
+		// The single-document Undo offers its own Undo, as in the sidebar.
+		expect(
+			latestNotice( 'cortext-document-unarchive-success' ).actions.map(
+				( { label } ) => label
 			)
-		).not.toHaveLength( 0 );
+		).toEqual( [ 'Undo' ] );
+	} );
+
+	it( 'closes the open row once the editors are saved, before archiving it', async () => {
+		const row = { id: 1, title: { raw: 'One' } };
+		useOpenDocumentId.mockReturnValue( 1 );
+		const { action } = renderRowActions( [ row ] );
+		apiFetch.mockReset().mockResolvedValueOnce( {
+			archived: [ 1 ],
+			post: { id: 1, status: 'crtxt_archived' },
+		} );
+
+		await act( async () => {
+			await action( 'archive-row' ).callback( [ row ] );
+		} );
+
+		expect(
+			mockFlushActiveEditor.mock.invocationCallOrder[ 0 ]
+		).toBeLessThan( mockCloseDocument.mock.invocationCallOrder[ 0 ] );
+		expect( mockCloseDocument.mock.invocationCallOrder[ 0 ] ).toBeLessThan(
+			apiFetch.mock.invocationCallOrder[ 0 ]
+		);
+		expect(
+			latestNotice( 'cortext-document-archive-success' ).content
+		).toBe( 'Document archived.' );
+	} );
+
+	it( 'takes a row out of the table again when the restore is undone', async () => {
+		const row = { id: 1, title: { raw: 'One' } };
+		const { action } = renderRowActions( [ row ] );
+		const rowsChanged = jest.fn();
+		window.addEventListener( COLLECTION_ROWS_CHANGED_EVENT, rowsChanged );
+		try {
+			apiFetch
+				.mockReset()
+				.mockResolvedValueOnce( { id: 1, status: 'trash' } );
+			await act( async () => {
+				await action( 'delete-row' ).callback( [ row ] );
+			} );
+			apiFetch.mockResolvedValueOnce( {
+				restored: [ 1 ],
+				post: { id: 1, status: 'private' },
+			} );
+			await act( async () => {
+				await latestNotice( 'cortext-document-trash-success' )
+					.actions.find( ( { label } ) => label === 'Undo' )
+					.onClick();
+			} );
+			rowsChanged.mockClear();
+			apiFetch.mockResolvedValueOnce( { id: 1, status: 'trash' } );
+			await act( async () => {
+				await latestNotice( 'cortext-document-restore-success' )
+					.actions.find( ( { label } ) => label === 'Undo' )
+					.onClick();
+			} );
+		} finally {
+			window.removeEventListener(
+				COLLECTION_ROWS_CHANGED_EVENT,
+				rowsChanged
+			);
+		}
+
+		expect( apiFetch ).toHaveBeenLastCalledWith( {
+			path: '/wp/v2/crtxt_documents/1',
+			method: 'DELETE',
+		} );
+		expect( rowsChanged ).toHaveBeenCalled();
+	} );
+
+	it( 'duplicates a row in place and offers to open the copy', async () => {
+		const row = { id: 1, title: { raw: 'One' } };
+		const { action, rowsState } = renderRowActions( [ row ] );
+		const copy = { id: 9, slug: 'copy-of-one', type: 'crtxt_document' };
+		apiFetch.mockReset().mockResolvedValueOnce( { id: 9, post: copy } );
+
+		await act( async () => {
+			await action( 'duplicate-row' ).callback( [ row ] );
+		} );
+
+		expect( rowsState.refresh ).toHaveBeenCalledTimes( 1 );
+		expect( mockOpenDocument ).not.toHaveBeenCalled();
+		const notice = latestNotice( 'cortext-document-duplicate-success' );
+		expect( notice.content ).toBe( 'Document duplicated.' );
+
+		act( () => {
+			notice.actions.find( ( { label } ) => label === 'Open' ).onClick();
+		} );
+		expect( mockOpenDocument ).toHaveBeenCalledWith(
+			expect.objectContaining( { id: 9, slug: 'copy-of-one' } )
+		);
 	} );
 
 	it( 'always includes trashed row roots with real cascade DELETE ids', async () => {
