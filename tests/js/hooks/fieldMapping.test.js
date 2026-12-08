@@ -465,20 +465,50 @@ describe( 'mapField', () => {
 		expect( mapped.filterBy ).toBe( false );
 	} );
 
-	it( "maps relation to a non-sortable DataViews 'array'", () => {
-		const mapped = mapField(
-			baseField( {
+	it( "maps relation to a sortable DataViews 'array'", () => {
+		const mapped = mapField( {
+			...baseField( {
 				type: 'relation',
 				related_collection_id: '9',
 				relation_multiple: '0',
-			} )
-		);
+			} ),
+			cortext_capabilities: {
+				sortable: true,
+				filterable: false,
+				operators: [],
+			},
+		} );
 		expect( mapped.type ).toBe( 'array' );
 		expect( mapped.editable ).toBe( true );
-		expect( mapped.enableSorting ).toBe( false );
+		expect( mapped.sortable ).toBe( true );
+		expect( mapped.enableSorting ).toBeUndefined();
 		expect( mapped.filterBy ).toBe( false );
 		expect( mapped.relatedCollectionId ).toBe( 9 );
 		expect( mapped.relationMultiple ).toBe( false );
+	} );
+
+	it( 'sorts relations by the first chip title, ignoring case, with empty values last', () => {
+		const { sort } = mapField( baseField( { type: 'relation' } ) );
+		const mangoThenApple = [
+			{ id: 30, title: { raw: 'Mango' } },
+			{ id: 10, title: { raw: 'Apple' } },
+		];
+		const zebra = [ { id: 40, title: { raw: 'zebra' } } ];
+
+		expect( sort( mangoThenApple, zebra, 'asc' ) ).toBeLessThan( 0 );
+		expect( sort( mangoThenApple, zebra, 'desc' ) ).toBeGreaterThan( 0 );
+		expect(
+			sort(
+				[ { id: 10, title: { raw: 'Apple' } } ],
+				[ { id: 11, title: { raw: 'apple' } } ],
+				'asc'
+			)
+		).toBe( 0 );
+		expect( sort( [], zebra, 'asc' ) ).toBeGreaterThan( 0 );
+		expect( sort( [], zebra, 'desc' ) ).toBeGreaterThan( 0 );
+		expect(
+			sort( [ { id: 12, title: { raw: '' } } ], zebra, 'asc' )
+		).toBeLessThan( 0 );
 	} );
 
 	it( "maps numeric rollups to read-only DataViews 'number' fields", () => {

@@ -279,4 +279,174 @@ test.describe( 'rows endpoint server query', () => {
 			}
 		}
 	} );
+
+	test( 'sorts relations by the title of their first visible chip', async ( {
+		requestUtils,
+	} ) => {
+		const suffix = `${ Date.now()
+			.toString( 36 )
+			.slice( -5 ) }${ Math.random().toString( 36 ).slice( 2, 4 ) }`;
+		const created = { documents: [], fields: [] };
+		const createDocument = async ( data ) => {
+			const document = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: { status: 'private', ...data },
+			} );
+			created.documents.push( document );
+			return document;
+		};
+
+		try {
+			const targetCollection = await createDocument( {
+				title: `E2E Relation Targets ${ suffix }`,
+			} );
+			created.fields.push(
+				await createField(
+					requestUtils,
+					targetCollection.id,
+					'Notes',
+					'text'
+				)
+			);
+			const collection = await createDocument( {
+				title: `E2E Relation Sort ${ suffix }`,
+			} );
+			const keep = await createField(
+				requestUtils,
+				collection.id,
+				'Keep',
+				'text'
+			);
+			const relation = await createField(
+				requestUtils,
+				collection.id,
+				'Related',
+				'relation',
+				{
+					related_collection_id: targetCollection.id,
+					relation_multiple: true,
+				}
+			);
+			created.fields.push( keep, relation );
+			const relationKey = `field-${ relation.id }`;
+			const keepKey = `field-${ keep.id }`;
+
+			const targets = {};
+			for ( const [ key, title, status ] of [
+				[ 'zebra', 'Zebra' ],
+				[ 'apple', 'apple' ],
+				// Chips show every target outside the Trash, whatever its status.
+				[ 'mango', 'Mango', 'pending' ],
+				[ 'lemon', 'Lemon' ],
+				[ 'trashed', 'Aardvark' ],
+				[ 'untitled', '' ],
+			] ) {
+				targets[ key ] = await createDocument( {
+					title,
+					cortext_trait: targetCollection.id,
+					...( status ? { status } : {} ),
+				} );
+			}
+
+			const rows = {};
+			// Create rows out of sorted order so ID order never matches.
+			for ( const [ key, related, kept ] of [
+				[ 'zebra', [ targets.zebra.id ], 'yes' ],
+				[ 'empty', [], 'yes' ],
+				[ 'apple', [ targets.apple.id ], 'no' ],
+				[ 'mango', [ targets.mango.id, targets.apple.id ], 'yes' ],
+				[ 'lemon', [ targets.trashed.id, targets.lemon.id ], 'yes' ],
+				[ 'untitled', [ targets.untitled.id ], 'no' ],
+			] ) {
+				rows[ key ] = await createDocument( {
+					title: `Row ${ key }`,
+					cortext_trait: collection.id,
+					meta: { [ relationKey ]: related, [ keepKey ]: kept },
+				} );
+			}
+
+			// The relation keeps the trashed target; its next chip shows first.
+			await requestUtils.rest( {
+				method: 'DELETE',
+				path: `/wp/v2/crtxt_documents/${ targets.trashed.id }`,
+			} );
+
+			const sorted = ( direction, params = {} ) =>
+				queryRows( requestUtils, collection.id, {
+					'sort[field]': relationKey,
+					'sort[direction]': direction,
+					...params,
+				} );
+
+			const ascending = await sorted( 'asc' );
+			// An untitled target reads as `#id`, which sorts before letters.
+			expect( rowIds( ascending ) ).toEqual( [
+				rows.untitled.id,
+				rows.apple.id,
+				rows.lemon.id,
+				rows.mango.id,
+				rows.zebra.id,
+				rows.empty.id,
+			] );
+			expect(
+				ascending.fields.find( ( field ) => field.id === relation.id )
+			).toMatchObject( { type: 'relation', sortable: true } );
+
+			expect( rowIds( await sorted( 'desc' ) ) ).toEqual( [
+				rows.zebra.id,
+				rows.mango.id,
+				rows.lemon.id,
+				rows.apple.id,
+				rows.untitled.id,
+				rows.empty.id,
+			] );
+
+			const filtered = await sorted( 'asc', {
+				'filters[0][field]': keepKey,
+				'filters[0][operator]': 'is',
+				'filters[0][value]': 'yes',
+			} );
+			expect( rowIds( filtered ) ).toEqual( [
+				rows.lemon.id,
+				rows.mango.id,
+				rows.zebra.id,
+				rows.empty.id,
+			] );
+
+			const secondPage = await sorted( 'asc', { per_page: 2, page: 2 } );
+			expect( rowIds( secondPage ) ).toEqual( [
+				rows.lemon.id,
+				rows.mango.id,
+			] );
+			expect( secondPage.totalPages ).toBe( 3 );
+
+			await requestUtils.rest( {
+				method: 'POST',
+				path: `/wp/v2/crtxt_documents/${ targets.zebra.id }`,
+				data: { title: 'Aardvark' },
+			} );
+			expect( rowIds( await sorted( 'asc' ) ) ).toEqual( [
+				rows.untitled.id,
+				rows.zebra.id,
+				rows.apple.id,
+				rows.lemon.id,
+				rows.mango.id,
+				rows.empty.id,
+			] );
+		} finally {
+			for ( const document of created.documents.reverse() ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_documents/${ document.id }`
+				);
+			}
+			for ( const field of created.fields ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_fields/${ field.id }`
+				);
+			}
+		}
+	} );
 } );

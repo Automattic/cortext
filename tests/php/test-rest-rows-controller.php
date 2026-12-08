@@ -916,6 +916,8 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 	public function test_field_definitions_in_response(): void {
 		wp_set_current_user( $this->create_user( 'author' ) );
 		$fixture  = $this->create_collection_fixture( 'fielddef', 'number' );
+		$relation = $this->add_field_to_collection( $fixture['collection_id'], 'relation' );
+		$files    = $this->add_field_to_collection( $fixture['collection_id'], 'files' );
 		$response = $this->query_rows( array( 'trait' => $fixture['collection_id'] ) );
 
 		$fields = $response->get_data()['fields'];
@@ -923,6 +925,9 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$by_id = array_column( $fields, null, 'id' );
 		$this->assertArrayHasKey( $fixture['field_id'], $by_id );
 		$this->assertSame( 'number', $by_id[ $fixture['field_id'] ]['type'] );
+		$this->assertTrue( $by_id[ $fixture['field_id'] ]['sortable'] );
+		$this->assertTrue( $by_id[ $relation ]['sortable'] );
+		$this->assertFalse( $by_id[ $files ]['sortable'] );
 	}
 
 	public function test_field_definitions_tell_a_status_from_a_select(): void {

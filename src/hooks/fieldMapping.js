@@ -288,6 +288,30 @@ function sortNumberValues( av, bv, direction ) {
 	return direction === 'asc' ? diff : -diff;
 }
 
+// A relation reads as its first chip, so it sorts by that row's title, like
+// the server does.
+function firstRelationTitle( value ) {
+	const first = Array.isArray( value ) ? value[ 0 ] : null;
+	if ( ! first ) {
+		return '';
+	}
+	return first.title?.raw || `#${ first.id }`;
+}
+
+function sortRelationValues( av, bv, direction ) {
+	const aTitle = firstRelationTitle( av );
+	const bTitle = firstRelationTitle( bv );
+	const emptyCompare = compareEmptyLast( aTitle, bTitle );
+	if ( emptyCompare !== null ) {
+		return emptyCompare;
+	}
+
+	const result = aTitle.localeCompare( bTitle, undefined, {
+		sensitivity: 'base',
+	} );
+	return direction === 'asc' ? result : -result;
+}
+
 function supportedDataViewsOperators( operators, candidates ) {
 	return candidates.filter( ( operator ) => operators.includes( operator ) );
 }
@@ -652,6 +676,12 @@ export function mapField( field, people = [] ) {
 				getValue: ( { item } ) => checkboxFieldValue( item, id ),
 			};
 		case 'relation':
+			return {
+				...base,
+				type: 'array',
+				sort: sortRelationValues,
+				filterBy: false,
+			};
 		case 'files':
 			return {
 				...base,

@@ -20,17 +20,27 @@ const supportedFields = [
 	[ 16, 'datetime' ],
 	[ 17, 'checkbox' ],
 	[ 18, 'select' ],
+	[ 22, 'relation' ],
 ];
 
 const unsupportedFields = [
 	[ 21, 'multiselect' ],
-	[ 22, 'relation' ],
 	[ 23, 'rollup' ],
+	[ 24, 'files' ],
 ];
 
-const fieldDefs = [ ...supportedFields, ...unsupportedFields ].map(
-	( [ id, type ] ) => ( { id, type } )
-);
+const fieldDefs = [
+	...supportedFields.map( ( [ id, type ] ) => ( {
+		id,
+		type,
+		sortable: true,
+	} ) ),
+	...unsupportedFields.map( ( [ id, type ] ) => ( {
+		id,
+		type,
+		sortable: false,
+	} ) ),
+];
 
 function requestParams( callIndex ) {
 	const path = apiFetch.mock.calls[ callIndex ][ 0 ].path;
@@ -115,14 +125,20 @@ describe( 'usePublicRows query args', () => {
 		expect( unknownArgs[ 'sort[field]' ] ).toBeUndefined();
 	} );
 
-	it( 'forwards supported system sort fields', () => {
+	it.each( [
+		'title',
+		'created_at',
+		'modified_at',
+		'created_by',
+		'modified_by',
+	] )( 'forwards the system sort field %s', ( field ) => {
 		const args = buildQueryArgs(
 			7,
-			{ sort: { field: 'title', direction: 'asc' } },
+			{ sort: { field, direction: 'asc' } },
 			fieldDefs
 		);
 
-		expect( args[ 'sort[field]' ] ).toBe( 'title' );
+		expect( args[ 'sort[field]' ] ).toBe( field );
 		expect( args[ 'sort[direction]' ] ).toBe( 'asc' );
 	} );
 

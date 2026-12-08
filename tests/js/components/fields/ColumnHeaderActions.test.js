@@ -408,6 +408,36 @@ describe( 'ColumnHeaderActions', () => {
 		).toHaveLength( 1 );
 	} );
 
+	it( 'hides sort actions when the field cannot be sorted', async () => {
+		useCollectionFieldsContext.mockReturnValue( {
+			fields: [
+				{
+					id: 'field-77',
+					recordId: 77,
+					label: 'Attachments',
+					cortextType: 'files',
+					enableSorting: false,
+				},
+			],
+		} );
+
+		render(
+			<Harness
+				collectionId={ 5 }
+				recordId={ 77 }
+				view={ { fields: [ 'field-77' ] } }
+			/>
+		);
+
+		await screen.findByRole( 'button', { name: 'Rename' } );
+		expect(
+			screen.queryByRole( 'menuitemradio', { name: 'Sort ascending' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'menuitemradio', { name: 'Sort descending' } )
+		).not.toBeInTheDocument();
+	} );
+
 	it( 'shows the field type icon in custom column headers', async () => {
 		useCollectionFieldsContext.mockReturnValue( {
 			fields: [
