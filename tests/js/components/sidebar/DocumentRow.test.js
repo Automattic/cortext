@@ -133,6 +133,7 @@ function renderRow( overrides = {}, wrapperProps = {} ) {
 const originalError = console.error;
 beforeEach( () => {
 	mockRename.mockReset();
+	mockRename.mockResolvedValue( null );
 	mockDuplicate.mockReset();
 	mockArchive.mockReset();
 	mockArchive.mockResolvedValue( null );
@@ -454,6 +455,29 @@ describe( 'DocumentRow (hierarchical mode)', () => {
 		fireEvent.change( input, { target: { value: 'Renamed' } } );
 		fireEvent.keyDown( input, { key: 'Enter' } );
 		expect( mockRename ).toHaveBeenCalledWith( props.record, 'Renamed' );
+	} );
+
+	it( 'shows an error notice when the rename fails', async () => {
+		mockRename.mockRejectedValueOnce( new Error( 'Rename failed.' ) );
+		const { container } = renderRow( { autoRenameId: 1 } );
+		const input = container.querySelector(
+			'.cortext-sidebar__rename input'
+		);
+		fireEvent.change( input, { target: { value: 'Renamed' } } );
+		fireEvent.keyDown( input, { key: 'Enter' } );
+
+		await waitFor( () =>
+			expect( select( noticesStore ).getNotices() ).toEqual(
+				expect.arrayContaining( [
+					expect.objectContaining( {
+						id: 'cortext-document-rename-error',
+						status: 'error',
+						type: 'snackbar',
+						content: 'Rename failed.',
+					} ),
+				] )
+			)
+		);
 	} );
 
 	it( 'cancels inline rename on Escape without calling rename', () => {

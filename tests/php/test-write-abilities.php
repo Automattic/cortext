@@ -148,6 +148,63 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$this->assertSame( 0, $result['parent'] );
 	}
 
+	public function test_move_document_puts_it_last_only_when_the_parent_changes(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$parent_id   = $this->create_document( 'Parent' );
+		$sibling_id  = $this->create_document( 'Sibling' );
+		$document_id = $this->create_document( 'Child' );
+		wp_update_post(
+			array(
+				'ID'          => $sibling_id,
+				'post_parent' => $parent_id,
+				'menu_order'  => 5,
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'         => $document_id,
+				'menu_order' => 7,
+			)
+		);
+
+		$this->run_ability(
+			'cortext/move-document',
+			array(
+				'id'     => $document_id,
+				'parent' => 0,
+			)
+		);
+		$this->assertSame( 7, (int) get_post_field( 'menu_order', $document_id ) );
+
+		// WorDBless runs no SQL, so answer the MAX() from the stored posts.
+		$max_menu_order = static function ( array $results, string $query ): array {
+			if ( ! preg_match( '/SELECT MAX\(menu_order\) .* post_parent = (\d+)/', $query, $matches ) ) {
+				return $results;
+			}
+			$siblings = get_posts(
+				array(
+					'post_type'   => Document::POST_TYPE,
+					'post_parent' => (int) $matches[1],
+					'post_status' => 'any',
+					'numberposts' => -1,
+				)
+			);
+			$orders   = array_map( static fn( $post ) => (int) $post->menu_order, $siblings );
+			return array( (object) array( 'max' => $orders ? max( $orders ) : null ) );
+		};
+		add_filter( 'wordbless_wpdb_query_results', $max_menu_order, 10, 2 );
+
+		$this->run_ability(
+			'cortext/move-document',
+			array(
+				'id'     => $document_id,
+				'parent' => $parent_id,
+			)
+		);
+		remove_filter( 'wordbless_wpdb_query_results', $max_menu_order );
+		$this->assertSame( 6, (int) get_post_field( 'menu_order', $document_id ) );
+	}
+
 	public function test_create_page_and_move_refuse_a_parent_that_is_not_a_live_document(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$document_id = $this->create_document( 'Child' );
@@ -179,6 +236,32 @@ final class Test_Write_Abilities extends BaseTestCase {
 			$this->assertSame( 'cortext_parent_not_found', $moved->get_error_code(), (string) $parent_id );
 		}
 		$this->assertSame( 0, (int) get_post_field( 'post_parent', $document_id ) );
+	}
+
+	public function test_create_page_and_move_refuse_a_collection_or_its_documents_as_parent(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$document_id   = $this->create_document( 'Child' );
+		$collection_id = $this->create_document( 'Projects' );
+		$this->add_field( $collection_id, 'Owner' );
+		$row_id = $this->create_row( $collection_id, 'Launch' );
+
+		foreach ( array( $collection_id, $row_id ) as $parent_id ) {
+			$created = wp_get_ability( 'cortext/create-page' )->execute(
+				array(
+					'title'  => 'New',
+					'parent' => $parent_id,
+				)
+			);
+			$moved   = wp_get_ability( 'cortext/move-document' )->execute(
+				array(
+					'id'     => $document_id,
+					'parent' => $parent_id,
+				)
+			);
+
+			$this->assertSame( 'cortext_invalid_parent', $created->get_error_code(), (string) $parent_id );
+			$this->assertSame( 'cortext_invalid_parent', $moved->get_error_code(), (string) $parent_id );
+		}
 	}
 
 	public function test_create_page_needs_permission_to_create_documents(): void {
@@ -711,6 +794,17 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$this->assertEqualsCanonicalizing( array( $parent_id, $child_id ), $result['restored'] );
 		$this->assertSame( 'private', get_post_status( $parent_id ) );
 		$this->assertSame( 'private', get_post_status( $child_id ) );
+	}
+
+	public function test_unarchive_reports_the_status_and_the_documents_public_again(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$document_id = $this->create_document( 'Published', 0, 'publish' );
+		$this->run_ability( 'cortext/archive-document', array( 'id' => $document_id ) );
+
+		$result = $this->run_ability( 'cortext/unarchive-document', array( 'id' => $document_id ) );
+
+		$this->assertSame( 'publish', $result['status'] );
+		$this->assertSame( array( $document_id ), $result['published'] );
 	}
 
 	public function test_trash_document_moves_it_to_trash_without_deleting_it(): void {

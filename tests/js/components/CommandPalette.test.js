@@ -4,7 +4,13 @@ const mockUseCommand = jest.fn();
 const mockCreateRegistry = jest.fn( () => ( { register: jest.fn() } ) );
 const mockOpen = jest.fn();
 const mockNavigate = jest.fn();
-const mockParentRegistry = { parent: true };
+const mockParentRegistry = {
+	parent: true,
+	select: () => ( {
+		getCommands: () =>
+			mockUseCommand.mock.calls.map( ( [ command ] ) => command ),
+	} ),
+};
 const mockUseDocuments = jest.fn();
 let mockRecents = [];
 let mockIsPaletteOpen = false;
@@ -69,6 +75,12 @@ const mockMenu = {
 };
 
 // Mock the preview so these tests only track which document it receives.
+// Document actions are covered end to end in palette-actions.spec.js.
+jest.mock( '../../../src/components/DocumentPaletteCommands', () => ( {
+	__esModule: true,
+	default: () => null,
+} ) );
+
 jest.mock( '../../../src/components/CommandPalettePreview', () => ( {
 	__esModule: true,
 	default: ( { doc, documents } ) => (
@@ -519,6 +531,54 @@ describe( 'CommandPalette document search', () => {
 		} );
 
 		expect( mockMenu.selectedValue ).toBe( 'document-cortext/document/99' );
+	} );
+
+	it( 'moves the selection from a loosely matching action to the first document', () => {
+		mockIsPaletteOpen = true;
+		mockUseDocuments.mockReturnValue( {
+			documents: [ { id: 42, title: 'Alice', path: 'alice-42' } ],
+			total: 1,
+			isLoading: false,
+			hasResolved: true,
+			error: null,
+			refresh: jest.fn(),
+		} );
+
+		render( <CommandPalette canvasRef={ { current: null } } /> );
+
+		act( () => {
+			mockMenu.setSearch( 'ome' );
+			mockMenu.onSelectedValueChange( 'Go to home' );
+		} );
+		act( () => {
+			jest.advanceTimersByTime( 150 );
+		} );
+
+		expect( mockMenu.selectedValue ).toBe( 'document-cortext/document/42' );
+	} );
+
+	it( 'keeps the selection on an action the search names', () => {
+		mockIsPaletteOpen = true;
+		mockUseDocuments.mockReturnValue( {
+			documents: [ { id: 42, title: 'Tour notes', path: 'tour-42' } ],
+			total: 1,
+			isLoading: false,
+			hasResolved: true,
+			error: null,
+			refresh: jest.fn(),
+		} );
+
+		render( <CommandPalette canvasRef={ { current: null } } /> );
+
+		act( () => {
+			mockMenu.setSearch( 'tour' );
+			mockMenu.onSelectedValueChange( 'Take the tour' );
+		} );
+		act( () => {
+			jest.advanceTimersByTime( 150 );
+		} );
+
+		expect( mockMenu.selectedValue ).toBe( 'Take the tour' );
 	} );
 
 	it( 'clears the input and the controlled selection when the palette closes', () => {

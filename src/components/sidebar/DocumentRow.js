@@ -158,7 +158,16 @@ export default function DocumentRow( {
 		const next = draftTitle.trim();
 		const previous = record.title?.raw ?? record.title?.rendered ?? '';
 		if ( next && next !== previous ) {
-			rename( record, next );
+			rename( record, next ).catch( ( error ) =>
+				createErrorNotice(
+					error?.message ??
+						__( "Couldn't rename the document.", 'cortext' ),
+					{
+						id: 'cortext-document-rename-error',
+						type: 'snackbar',
+					}
+				)
+			);
 		}
 		setIsRenaming( false );
 	}
