@@ -68,6 +68,7 @@ use Cortext\Rest\WorkspaceHomeController;
 use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use Cortext\Theming\Preferences;
+use Cortext\Theming\SiteAppearance;
 
 final class Plugin {
 
@@ -146,6 +147,7 @@ final class Plugin {
 		( new Callout() )->register();
 		( new CortextMedia() )->register();
 		( new Preferences() )->register();
+		( new SiteAppearance() )->register();
 		( new Abilities() )->register();
 		( new WriteAbilities() )->register();
 	}
