@@ -16,7 +16,11 @@ import {
 	notifyProductEvent,
 } from '../hooks/productEvents';
 import { cascadeFavorites } from './favorites';
-import { afterDocumentTrash, applyInvalidationPack } from './invalidation';
+import {
+	afterDocumentPublish,
+	afterDocumentTrash,
+	applyInvalidationPack,
+} from './invalidation';
 import {
 	duplicateDocumentRecord,
 	fetchDocumentRecord,
@@ -730,4 +734,85 @@ export function freezeDocument( record, ctx ) {
 
 export function unfreezeDocument( record, ctx ) {
 	return setDocumentFrozen( record, ctx, false );
+}
+
+export const PUBLISH_NOTICE_ID = 'cortext-document-publish';
+
+function publishedMessage( collectionCount = 0 ) {
+	if ( collectionCount < 1 ) {
+		return __( 'Document published.', 'cortext' );
+	}
+	return sprintf(
+		/* translators: %d: number of collections published along with the document */
+		_n(
+			'Document published, along with %d collection it shows.',
+			'Document published, along with %d collections it shows.',
+			collectionCount,
+			'cortext'
+		),
+		collectionCount
+	);
+}
+
+// Publishes or unpublishes a document. Publishing also publishes the
+// collections the saved content shows, so the open editors save first, then
+// pick up the new status and address from the returned record.
+async function setDocumentPublished( record, ctx, published ) {
+	const response = await runWithEditorsLocked( ctx, async () => {
+		const result = await runAbility(
+			published
+				? 'cortext/publish-document'
+				: 'cortext/unpublish-document',
+			{ id: record.id }
+		);
+		const post = await fetchDocumentRecord( record.id );
+		receiveLifecyclePost( { post }, ctx );
+		( result?.collections ?? [] ).forEach( ( id ) =>
+			ctx.invalidateResolution?.( 'getEntityRecord', [
+				'postType',
+				DOCUMENT_POST_TYPE,
+				Number( id ),
+			] )
+		);
+		return { ...result, post };
+	} );
+	if ( response === false ) {
+		ctx.createErrorNotice?.(
+			published
+				? __(
+						"Couldn't save changes. Publishing was canceled.",
+						'cortext'
+				  )
+				: __(
+						"Couldn't save changes. Unpublishing was canceled.",
+						'cortext'
+				  ),
+			{ id: PUBLISH_NOTICE_ID, type: 'snackbar' }
+		);
+		return null;
+	}
+	applyInvalidationPack( ctx.invalidateResolution, afterDocumentPublish );
+	ctx.createSuccessNotice?.(
+		published
+			? publishedMessage( response.collections?.length ?? 0 )
+			: __( 'Document unpublished.', 'cortext' ),
+		{
+			id: PUBLISH_NOTICE_ID,
+			type: 'snackbar',
+			actions: undoAction(
+				ctx,
+				() => setDocumentPublished( record, ctx, ! published ),
+				PUBLISH_NOTICE_ID
+			),
+		}
+	);
+	return response;
+}
+
+export function publishDocument( record, ctx ) {
+	return setDocumentPublished( record, ctx, true );
+}
+
+export function unpublishDocument( record, ctx ) {
+	return setDocumentPublished( record, ctx, false );
 }

@@ -112,6 +112,8 @@ final class Test_Write_Abilities extends BaseTestCase {
 			'cortext/unlock-document'     => array( false, false, true ),
 			'cortext/favorite-document'   => array( false, false, true ),
 			'cortext/unfavorite-document' => array( false, false, true ),
+			'cortext/publish-document'    => array( false, false, true ),
+			'cortext/unpublish-document'  => array( false, false, true ),
 		);
 
 		foreach ( $expected as $name => list( $readonly, $destructive, $idempotent ) ) {
@@ -992,6 +994,197 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$this->assertSame( Documents::STATUS_TRASH, get_post_status( $document_id ) );
 	}
 
+	public function test_publish_document_publishes_the_collections_it_shows(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$private_id = $this->create_collection( 'Tasks' );
+		$public_id  = $this->create_collection( 'Projects', 'publish' );
+		$page_id    = $this->create_document( 'Plan' );
+		$not_one_id = $this->create_document( 'Not a collection' );
+		$this->show_collections( $page_id, array( $private_id, $public_id, $not_one_id, 999999 ) );
+
+		$result = $this->run_ability( 'cortext/publish-document', array( 'id' => $page_id ) );
+
+		$this->assertSame( 'publish', $result['status'] );
+		$this->assertSame( get_permalink( $page_id ), $result['link'] );
+		$this->assertSame( array( $private_id ), $result['collections'] );
+		$this->assertSame( 'publish', get_post_status( $page_id ) );
+		$this->assertSame( 'publish', get_post_status( $private_id ) );
+		$this->assertSame( 'private', get_post_status( $not_one_id ) );
+	}
+
+	public function test_publish_document_refuses_when_a_collection_it_shows_is_archived(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$private_id  = $this->create_collection( 'Tasks' );
+		$archived_id = $this->create_collection( 'Old projects' );
+		$this->run_ability( 'cortext/archive-document', array( 'id' => $archived_id ) );
+		$page_id = $this->create_document( 'Plan' );
+		$this->show_collections( $page_id, array( $private_id, $archived_id ) );
+
+		$result = wp_get_ability( 'cortext/publish-document' )->execute( array( 'id' => $page_id ) );
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'cortext_collection_archived', $result->get_error_code() );
+		$this->assertStringStartsWith( 'Couldn\'t publish', $result->get_error_message() );
+		$this->assertSame( 'private', get_post_status( $page_id ) );
+		$this->assertSame( 'private', get_post_status( $private_id ) );
+	}
+
+	public function test_publish_document_refuses_when_a_collection_it_shows_cannot_be_published(): void {
+		$editor_id = $this->create_user( 'editor' );
+		wp_set_current_user( $editor_id );
+		$collection_id = $this->create_collection( 'Theirs', 'private', $editor_id );
+		$author_id     = $this->create_user( 'author' );
+		$page_id       = $this->create_document( 'Mine', $author_id );
+		$this->show_collections( $page_id, array( $collection_id ) );
+		wp_set_current_user( $author_id );
+
+		$result = wp_get_ability( 'cortext/publish-document' )->execute( array( 'id' => $page_id ) );
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'cortext_collections_not_published', $result->get_error_code() );
+		$this->assertSame( 'private', get_post_status( $page_id ) );
+		$this->assertSame( 'private', get_post_status( $collection_id ) );
+	}
+
+	public function test_unpublish_document_makes_it_private_and_leaves_a_draft_alone(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Tasks', 'publish' );
+		$page_id       = $this->create_document( 'Plan', 0, 'publish' );
+		$this->show_collections( $page_id, array( $collection_id ) );
+		$draft_id = $this->create_document( '', 0, 'draft' );
+
+		$result = $this->run_ability( 'cortext/unpublish-document', array( 'id' => $page_id ) );
+		$draft  = $this->run_ability( 'cortext/unpublish-document', array( 'id' => $draft_id ) );
+
+		$this->assertSame( 'private', $result['status'] );
+		$this->assertSame( 'private', get_post_status( $page_id ) );
+		$this->assertSame( 'publish', get_post_status( $collection_id ) );
+		$this->assertSame( 'draft', $draft['status'] );
+		$this->assertSame( 'draft', get_post_status( $draft_id ) );
+	}
+
+	public function test_publish_and_unpublish_need_permission_to_publish_the_document(): void {
+		$theirs_id = $this->create_document( 'Theirs', $this->create_user( 'editor' ) );
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$this->assertPermissionDenied( wp_get_ability( 'cortext/publish-document' )->execute( array( 'id' => $theirs_id ) ) );
+
+		$contributor_id = $this->create_user( 'contributor' );
+		$own_draft_id   = $this->create_document( 'Draft', $contributor_id, 'draft' );
+		wp_set_current_user( $contributor_id );
+		foreach ( array( 'cortext/publish-document', 'cortext/unpublish-document' ) as $name ) {
+			$this->assertPermissionDenied( wp_get_ability( $name )->execute( array( 'id' => $own_draft_id ) ), $name );
+		}
+
+		$this->assertSame( 'private', get_post_status( $theirs_id ) );
+		$this->assertSame( 'draft', get_post_status( $own_draft_id ) );
+	}
+
+	public function test_publishing_is_off_without_the_public_web_features_but_unpublishing_is_not(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$page_id   = $this->create_document( 'Plan' );
+		$public_id = $this->create_document( 'Published before', 0, 'publish' );
+		add_filter( 'cortext_public_web_affordances_enabled', '__return_false' );
+
+		try {
+			$this->assertPermissionDenied( wp_get_ability( 'cortext/publish-document' )->execute( array( 'id' => $page_id ) ) );
+			$result = $this->run_ability( 'cortext/unpublish-document', array( 'id' => $public_id ) );
+		} finally {
+			remove_filter( 'cortext_public_web_affordances_enabled', '__return_false' );
+		}
+		$this->assertSame( 'private', get_post_status( $page_id ) );
+		$this->assertSame( 'private', $result['status'] );
+		$this->assertSame( 'private', get_post_status( $public_id ) );
+	}
+
+	public function test_publish_and_unpublish_refuse_what_is_not_a_document(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$private_id = (int) wp_insert_post(
+			array(
+				'post_type'   => 'post',
+				'post_status' => 'private',
+				'post_title'  => 'Blog post',
+			)
+		);
+		$public_id  = (int) wp_insert_post(
+			array(
+				'post_type'   => 'post',
+				'post_status' => 'publish',
+				'post_title'  => 'Public blog post',
+			)
+		);
+
+		$published   = wp_get_ability( 'cortext/publish-document' )->execute( array( 'id' => $private_id ) );
+		$unpublished = wp_get_ability( 'cortext/unpublish-document' )->execute( array( 'id' => $public_id ) );
+
+		$this->assertSame( 'cortext_document_not_found', $published->get_error_code() );
+		$this->assertSame( 'cortext_document_not_found', $unpublished->get_error_code() );
+		$this->assertSame( 'private', get_post_status( $private_id ) );
+		$this->assertSame( 'publish', get_post_status( $public_id ) );
+	}
+
+	public function test_publish_document_refuses_a_draft_or_a_document_in_a_collection(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$draft_id = $this->create_document( '', 0, 'draft' );
+		$row_id   = $this->create_row( $this->create_collection( 'Tasks' ), 'Write the plan' );
+
+		$draft = wp_get_ability( 'cortext/publish-document' )->execute( array( 'id' => $draft_id ) );
+		$row   = wp_get_ability( 'cortext/publish-document' )->execute( array( 'id' => $row_id ) );
+
+		$this->assertInstanceOf( WP_Error::class, $draft );
+		$this->assertSame( 'cortext_draft_not_published', $draft->get_error_code() );
+		$this->assertSame( 'draft', get_post_status( $draft_id ) );
+		$this->assertInstanceOf( WP_Error::class, $row );
+		$this->assertSame( 'cortext_row_not_published', $row->get_error_code() );
+		$this->assertSame( 'private', get_post_status( $row_id ) );
+	}
+
+	public function test_publish_document_publishes_a_collection_that_shows_itself(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Tasks' );
+		$this->show_collections( $collection_id, array( $collection_id ) );
+
+		$result = $this->run_ability( 'cortext/publish-document', array( 'id' => $collection_id ) );
+
+		$this->assertSame( 'publish', $result['status'] );
+		$this->assertSame( array(), $result['collections'] );
+		$this->assertSame( 'publish', get_post_status( $collection_id ) );
+	}
+
+	public function test_publish_document_refuses_when_a_collection_it_shows_is_in_trash_or_locked(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$trashed_id = $this->create_collection( 'Old tasks' );
+		$locked_id  = $this->create_collection( 'Projects' );
+		wp_trash_post( $trashed_id );
+		DocumentFreeze::freeze( $locked_id );
+
+		foreach ( array( $trashed_id, $locked_id ) as $collection_id ) {
+			$page_id = $this->create_document( 'Plan' );
+			$this->show_collections( $page_id, array( $collection_id ) );
+
+			$result = wp_get_ability( 'cortext/publish-document' )->execute( array( 'id' => $page_id ) );
+
+			$this->assertInstanceOf( WP_Error::class, $result );
+			$this->assertSame( 'cortext_collections_not_published', $result->get_error_code() );
+			$this->assertSame( 'private', get_post_status( $page_id ) );
+		}
+		$this->assertSame( Documents::STATUS_TRASH, get_post_status( $trashed_id ) );
+		$this->assertSame( 'private', get_post_status( $locked_id ) );
+	}
+
+	public function test_publish_document_refuses_a_locked_document(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection( 'Tasks' );
+		$page_id       = $this->create_document( 'Plan' );
+		$this->show_collections( $page_id, array( $collection_id ) );
+		DocumentFreeze::freeze( $page_id );
+
+		$result = wp_get_ability( 'cortext/publish-document' )->execute( array( 'id' => $page_id ) );
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'cortext_document_frozen', $result->get_error_code() );
+		$this->assertSame( 'private', get_post_status( $collection_id ) );
+	}
+
 	/**
 	 * Runs an ability that has to succeed.
 	 *
@@ -1053,6 +1246,35 @@ final class Test_Write_Abilities extends BaseTestCase {
 		add_post_meta( $collection_id, 'cortext_fields', (string) $field_id );
 		$this->document->register_field_meta();
 		return $field_id;
+	}
+
+	private function create_collection( string $title, string $status = 'private', int $author = 0 ): int {
+		$id = $this->create_document( $title, $author, $status );
+		$this->add_field( $id, 'Owner' );
+		$this->assertTrue( Document::is_collection( $id ) );
+		return $id;
+	}
+
+	/**
+	 * Puts a data-view block for each collection in the document, the first
+	 * one inside a group.
+	 *
+	 * @param int   $document_id    Document ID.
+	 * @param int[] $collection_ids Collection IDs.
+	 */
+	private function show_collections( int $document_id, array $collection_ids ): void {
+		$blocks = array_map(
+			static fn( int $collection_id ): string => sprintf( '<!-- wp:cortext/data-view {"collectionId":%d} /-->', $collection_id ),
+			$collection_ids
+		);
+
+		$blocks[0] = '<!-- wp:group --><div class="wp-block-group">' . $blocks[0] . '</div><!-- /wp:group -->';
+		wp_update_post(
+			array(
+				'ID'           => $document_id,
+				'post_content' => implode( "\n", $blocks ),
+			)
+		);
 	}
 
 	private function create_row( int $collection_id, string $title ): int {

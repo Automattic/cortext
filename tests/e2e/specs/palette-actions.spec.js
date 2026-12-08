@@ -561,4 +561,120 @@ test.describe( 'Command palette actions', () => {
 			await deletePage( requestUtils, document );
 		}
 	} );
+	test( 'publishes the open page with the collection it shows, copies its public link and unpublishes it', async ( {
+		admin,
+		context,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		let collection;
+		let document;
+
+		try {
+			await context.grantPermissions( [
+				'clipboard-read',
+				'clipboard-write',
+			] );
+			collection = await createPage( requestUtils, {
+				title: `Palette shown ${ suffix }`,
+				cortext_collection: true,
+			} );
+			document = await createPage( requestUtils, {
+				title: `Palette publish ${ suffix }`,
+				content: `<!-- wp:cortext/data-view {"collectionId":${ collection.id }} /-->`,
+			} );
+			await openDocument( admin, page, document );
+
+			await runFromPalette( page, 'Publish', /^Publish/ );
+			await expect(
+				page.locator( '.components-snackbar', {
+					hasText:
+						'Document published, along with 1 collection it shows.',
+				} )
+			).toBeVisible();
+			await expect
+				.poll(
+					async () =>
+						( await getPage( requestUtils, document.id ) ).status
+				)
+				.toBe( 'publish' );
+			expect(
+				( await getPage( requestUtils, collection.id ) ).status
+			).toBe( 'publish' );
+
+			await runFromPalette(
+				page,
+				'Copy public link',
+				/^Copy public link/
+			);
+			await expect(
+				page.locator( '.components-snackbar', {
+					hasText: 'Public link copied.',
+				} )
+			).toBeVisible();
+			expect(
+				await page.evaluate( () => navigator.clipboard.readText() )
+			).toBe( ( await getPage( requestUtils, document.id ) ).link );
+
+			await runFromPalette( page, 'Unpublish', /^Unpublish/ );
+			await expect(
+				page.locator( '.components-snackbar', {
+					hasText: 'Document unpublished.',
+				} )
+			).toBeVisible();
+			await expect
+				.poll(
+					async () =>
+						( await getPage( requestUtils, document.id ) ).status
+				)
+				.toBe( 'private' );
+			expect(
+				( await getPage( requestUtils, collection.id ) ).status
+			).toBe( 'publish' );
+		} finally {
+			await deletePage( requestUtils, document );
+			await deletePage( requestUtils, collection );
+		}
+	} );
+
+	test( "doesn't publish a page that shows an archived collection", async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		let collection;
+		let document;
+
+		try {
+			collection = await createPage( requestUtils, {
+				title: `Palette archived shown ${ suffix }`,
+				cortext_collection: true,
+			} );
+			await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/documents/${ collection.id }/archive`,
+			} );
+			document = await createPage( requestUtils, {
+				title: `Palette refused ${ suffix }`,
+				content: `<!-- wp:cortext/data-view {"collectionId":${ collection.id }} /-->`,
+			} );
+			await openDocument( admin, page, document );
+
+			await runFromPalette( page, 'Publish', /^Publish/ );
+			await expect(
+				page.locator( '.components-snackbar', {
+					hasText:
+						"Couldn't publish this document because it references an archived collection.",
+				} )
+			).toBeVisible();
+			expect(
+				( await getPage( requestUtils, document.id ) ).status
+			).toBe( 'private' );
+		} finally {
+			await deletePage( requestUtils, document );
+			await deletePage( requestUtils, collection );
+		}
+	} );
 } );

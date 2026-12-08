@@ -5,7 +5,8 @@
  * Each one runs the REST route the app uses for the same change, so the
  * route's permission checks, read-only rules and property validation apply
  * unchanged. Each one takes a single document (archive and Trash bring its
- * subpages along, as they do in the app), and none deletes permanently.
+ * subpages along, and publishing the collections it shows, as they do in
+ * the app), and none deletes permanently.
  *
  * @package Cortext
  */
@@ -14,10 +15,13 @@ declare( strict_types=1 );
 
 namespace Cortext\Abilities;
 
+use Cortext\Block\DataView;
 use Cortext\Documents;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentWriteGuard;
+use Cortext\Runtime\Features;
 use WP_Error;
 use WP_Post;
 
@@ -344,6 +348,51 @@ final class WriteAbilities {
 			'can_use_favorites',
 			self::CHANGES
 		);
+
+		$published_document = array(
+			'type'       => 'object',
+			'properties' => $document['properties'] + array(
+				'status' => array(
+					'type'        => 'string',
+					'description' => __( 'Status of the document: "publish" when it is public, "private" when it isn\'t.', 'cortext' ),
+				),
+				'link'   => array(
+					'type'        => 'string',
+					'description' => __( 'Address of the document on the site.', 'cortext' ),
+				),
+			),
+		);
+
+		$this->add(
+			'cortext/publish-document',
+			__( 'Publish document', 'cortext' ),
+			__( 'Makes a document public on the site. The collections it shows are published with it, and it isn\'t published if one of them is archived or can\'t be published.', 'cortext' ),
+			$by_id(),
+			array(
+				'type'       => 'object',
+				'properties' => $published_document['properties'] + array(
+					'collections' => array(
+						'type'        => 'array',
+						'items'       => array( 'type' => 'integer' ),
+						'description' => __( 'Collections the document shows that were published with it.', 'cortext' ),
+					),
+				),
+			),
+			'publish_document',
+			'can_publish',
+			self::CHANGES
+		);
+
+		$this->add(
+			'cortext/unpublish-document',
+			__( 'Unpublish document', 'cortext' ),
+			__( 'Makes a public document private again. The collections it shows stay public.', 'cortext' ),
+			$by_id(),
+			$published_document,
+			'unpublish_document',
+			'can_unpublish',
+			self::CHANGES
+		);
 	}
 
 	/**
@@ -416,6 +465,30 @@ final class WriteAbilities {
 	 */
 	public function can_use_favorites(): bool {
 		return current_user_can( 'edit_posts' );
+	}
+
+	/**
+	 * Same gate as changing a document's status through REST: core asks for
+	 * the post type's publish capability to make a post public. Where the
+	 * public web features are off, as on desktop, nothing can be published.
+	 *
+	 * @param array<string,mixed> $input Ability input.
+	 */
+	public function can_publish( array $input ): bool {
+		return ( new Features() )->public_web_affordances_enabled() && $this->can_unpublish( $input );
+	}
+
+	/**
+	 * Core asks for the same publish capability to make a post private
+	 * again. Unlike publishing, this works without the public web features,
+	 * so documents published before they were turned off, as on desktop,
+	 * can still be unpublished.
+	 *
+	 * @param array<string,mixed> $input Ability input.
+	 */
+	public function can_unpublish( array $input ): bool {
+		return $this->can_edit( $input )
+			&& current_user_can( get_post_type_object( Document::POST_TYPE )->cap->publish_posts );
 	}
 
 	/**
@@ -708,6 +781,177 @@ final class WriteAbilities {
 	}
 
 	/**
+	 * Publishes the collections the document shows, then the document. A
+	 * collection that isn't public shows nothing on the site, so the
+	 * document would go public with empty views. Every collection is checked
+	 * before anything changes. Like the editor, it doesn't publish drafts,
+	 * which are untitled, or documents that live only in collections.
+	 *
+	 * @param array<string,mixed> $input Ability input.
+	 * @return array<string,mixed>|WP_Error
+	 */
+	public function publish_document( array $input ) {
+		$id   = (int) $input['id'];
+		$post = self::document( $id );
+		if ( is_wp_error( $post ) ) {
+			return $post;
+		}
+
+		$error = DocumentWriteGuard::read_only_error( $post );
+		if ( null !== $error ) {
+			return $error;
+		}
+
+		if ( Documents::KIND_ROW === Documents::kind_for_document( $post ) ) {
+			return new WP_Error(
+				'cortext_row_not_published',
+				__( 'Couldn\'t publish this document: documents that live only in collections don\'t have a public page yet.', 'cortext' ),
+				array( 'status' => 409 )
+			);
+		}
+
+		if ( 'draft' === $post->post_status ) {
+			return new WP_Error(
+				'cortext_draft_not_published',
+				__( 'Couldn\'t publish this document: give it a title first.', 'cortext' ),
+				array( 'status' => 409 )
+			);
+		}
+
+		$collections = $this->collections_to_publish( $post );
+		if ( is_wp_error( $collections ) ) {
+			return $collections;
+		}
+
+		foreach ( $collections as $collection_id ) {
+			$published = Abilities::dispatch( 'POST', self::DOCUMENTS_ROUTE . "/{$collection_id}", array( 'status' => 'publish' ) );
+			if ( is_wp_error( $published ) ) {
+				return self::collections_not_published();
+			}
+		}
+
+		$result = $this->set_status( $id, 'publish' );
+
+		return is_wp_error( $result ) ? $result : $result + array( 'collections' => $collections );
+	}
+
+	/**
+	 * Makes a public document private. A document that isn't public stays
+	 * as it is, so a draft keeps following its title.
+	 *
+	 * @param array<string,mixed> $input Ability input.
+	 * @return array<string,mixed>|WP_Error
+	 */
+	public function unpublish_document( array $input ) {
+		$id   = (int) $input['id'];
+		$post = self::document( $id );
+		if ( is_wp_error( $post ) ) {
+			return $post;
+		}
+		if ( 'publish' !== $post->post_status ) {
+			return ( ( new Documents() )->format_document( $post ) ?? array( 'id' => $id ) ) + self::status_of( $id );
+		}
+
+		return $this->set_status( $id, 'private' );
+	}
+
+	/**
+	 * The Cortext document with this ID. The documents route only answers for
+	 * documents, so checking here keeps other posts' collections and status
+	 * untouched.
+	 *
+	 * @param int $id Post ID.
+	 * @return WP_Post|WP_Error
+	 */
+	private static function document( int $id ) {
+		$post = get_post( $id );
+		if ( ! $post instanceof WP_Post || Document::POST_TYPE !== $post->post_type ) {
+			return new WP_Error(
+				'cortext_document_not_found',
+				__( 'Document not found.', 'cortext' ),
+				array( 'status' => 404 )
+			);
+		}
+
+		return $post;
+	}
+
+	/**
+	 * Saves a document's status through the documents route.
+	 *
+	 * @param int    $id     Document ID.
+	 * @param string $status New status.
+	 * @return array<string,mixed>|WP_Error
+	 */
+	private function set_status( int $id, string $status ) {
+		$result = $this->save( self::DOCUMENTS_ROUTE . "/{$id}", array( 'status' => $status ) );
+
+		return is_wp_error( $result ) ? $result : $result + self::status_of( $id );
+	}
+
+	/**
+	 * Status and address of a document.
+	 *
+	 * @param int $id Document ID.
+	 * @return array{status: string, link: string}
+	 */
+	private static function status_of( int $id ): array {
+		return array(
+			'status' => (string) get_post_status( $id ),
+			'link'   => (string) get_permalink( $id ),
+		);
+	}
+
+	/**
+	 * The collections a document shows that aren't public yet, or the error
+	 * that keeps it from being published. A block pointing at something that
+	 * isn't a collection, or no longer exists, shows nothing and is left out.
+	 *
+	 * @param WP_Post $post Document to publish.
+	 * @return int[]|WP_Error
+	 */
+	private function collections_to_publish( WP_Post $post ) {
+		$ids = array();
+		foreach ( DataView::collection_ids_in( $post->post_content ) as $collection_id ) {
+			$collection = get_post( $collection_id );
+			if ( $collection_id === (int) $post->ID || ! $collection instanceof WP_Post || ! Document::is_collection_post( $collection ) ) {
+				continue;
+			}
+
+			if ( Documents::STATUS_ARCHIVED === $collection->post_status ) {
+				return new WP_Error(
+					'cortext_collection_archived',
+					__( 'Couldn\'t publish this document because it references an archived collection. Unarchive the collection first.', 'cortext' ),
+					array(
+						'status'     => 409,
+						'collection' => $collection_id,
+					)
+				);
+			}
+
+			if ( 'publish' === $collection->post_status ) {
+				continue;
+			}
+
+			if ( null !== DocumentWriteGuard::read_only_error( $collection ) || ! current_user_can( 'edit_post', $collection_id ) ) {
+				return self::collections_not_published();
+			}
+
+			$ids[] = $collection_id;
+		}
+
+		return $ids;
+	}
+
+	private static function collections_not_published(): WP_Error {
+		return new WP_Error(
+			'cortext_collections_not_published',
+			__( 'Couldn\'t publish the collections this document references. The document wasn\'t published.', 'cortext' ),
+			array( 'status' => 409 )
+		);
+	}
+
+	/**
 	 * Locks or unlocks through the document routes.
 	 *
 	 * @param int  $id     Document ID.
@@ -913,6 +1157,8 @@ final class WriteAbilities {
 			return $result;
 		}
 
-		return ( new Documents() )->format_document( get_post( (int) $result['id'] ) );
+		$id = (int) $result['id'];
+
+		return ( new Documents() )->format_document( get_post( $id ) ) ?? array( 'id' => $id );
 	}
 }

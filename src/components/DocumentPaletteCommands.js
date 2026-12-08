@@ -46,9 +46,11 @@ import {
 	CONTEXT,
 	PromptItem,
 	promptValue,
+	useCopyToClipboard,
 	useOpenDocument,
 	useRunFromPalette,
 } from './paletteCommandUtils';
+import PublishPaletteCommands from './PublishPaletteCommands';
 import { rowHref } from './relations/relationUtils';
 
 const ARCHIVED_STATUS = 'crtxt_archived';
@@ -130,8 +132,8 @@ function MoveDestinations( {
 
 function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 	const actions = useDocumentActions();
-	const { createErrorNotice, createSuccessNotice } =
-		useDispatch( 'core/notices' );
+	const { createErrorNotice } = useDispatch( 'core/notices' );
+	const copyToClipboard = useCopyToClipboard();
 	const favorites = useFavoriteToggle( {
 		onError: ( message ) =>
 			message &&
@@ -254,21 +256,12 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 		icon: linkIcon,
 		disabled: ! ( isActive || isArchived ),
 		callback: ( { close } ) =>
-			run( close, async () => {
-				const link = new URL( rowHref( record ), window.location.href )
-					.href;
-				try {
-					await window.navigator.clipboard.writeText( link );
-				} catch {
-					throw new Error(
-						__( "Couldn't copy the link.", 'cortext' )
-					);
-				}
-				createSuccessNotice( __( 'Link copied.', 'cortext' ), {
-					id: 'cortext-link-copied',
-					type: 'snackbar',
-				} );
-			} ),
+			run( close, () =>
+				copyToClipboard(
+					new URL( rowHref( record ), window.location.href ).href,
+					__( 'Link copied.', 'cortext' )
+				)
+			),
 	} );
 
 	useCommand( {
@@ -358,16 +351,23 @@ export default function DocumentPaletteCommands( { focusCanvas, openPrompt } ) {
 				openPrompt={ openPrompt }
 			/>
 			{ record?.id && (
-				<OpenDocumentCommands
-					record={ record }
-					permissions={ {
-						canUpdate: Boolean( canUpdate ),
-						canDelete: Boolean( canDelete ),
-						canCreate: Boolean( canCreate ),
-					} }
-					run={ run }
-					openPrompt={ openPrompt }
-				/>
+				<>
+					<OpenDocumentCommands
+						record={ record }
+						permissions={ {
+							canUpdate: Boolean( canUpdate ),
+							canDelete: Boolean( canDelete ),
+							canCreate: Boolean( canCreate ),
+						} }
+						run={ run }
+						openPrompt={ openPrompt }
+					/>
+					<PublishPaletteCommands
+						record={ record }
+						canUpdate={ Boolean( canUpdate ) }
+						run={ run }
+					/>
+				</>
 			) }
 		</DocumentsProvider>
 	);
