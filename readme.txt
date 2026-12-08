@@ -18,11 +18,13 @@ Cortext is a beta knowledge base workspace for WordPress. It gives you documents
 
 = What you can try =
 
-* Write nested documents in the WordPress block editor.
-* Create typed collections and switch between table, grid, list, and board views.
-* Connect entries with relation fields and rollups.
+* Write nested documents in the WordPress block editor, with callouts, bookmarks and to-do lists.
+* Create collections with typed properties (text, numbers, dates, statuses, people, places, files, formulas and more), and see them as a table, grid, list or board.
+* Link documents with relations and rollups, and mention them, or people, with @.
+* Give one document several traits, so it shows up in several collections without copies.
 * Embed collection views in documents.
-* Publish Cortext pages with your active WordPress theme.
+* Import your pages and databases from Notion, through its API or from an export file.
+* Publish documents with your active WordPress theme.
 
 Behind the scenes, Cortext stores documents, collection definitions, fields, and collection rows as WordPress posts and post meta. You can still inspect the raw data with normal WordPress tools.
 
@@ -65,7 +67,7 @@ Cortext is in beta and feedback helps. Open an issue at https://github.com/Autom
 
 Cortext runs inside your WordPress install. It reaches two external services, each only when you ask: the optional Notion import, and OpenStreetMap's place search.
 
-The import reads content from a Notion workspace into Cortext. It runs only when you connect Notion with an integration token and start an import; nothing leaves your site otherwise. The token is saved on your site for the user who added it, and deleted when they disconnect. When you connect or run an import, Cortext sends that token and the IDs of the collections you picked to the Notion API at api.notion.com, which returns the content to store in WordPress. To match the people in that content to users of your site, the import also reads their email addresses when the integration can see them; people with no account here are kept by name, with their email when Notion shares it.
+The import reads content from a Notion workspace into Cortext. It runs only when you connect Notion with an integration token and start an import, or upload a Notion export file; nothing leaves your site otherwise. The token is saved on your site for the user who added it, and deleted when they disconnect. When you connect or run an import, Cortext sends that token and the IDs of the collections you picked to the Notion API at api.notion.com, which returns the content to store in WordPress. To match the people in that content to users of your site, the import also reads their email addresses when the integration can see them; people with no account here are kept by name, with their email when Notion shares it. Files and images in the imported content are copied into your media library from wherever Notion keeps them, and icons from Notion's own set are downloaded from Notion. An export file is read on your site; importing one reaches out only for those icons and for files the export links to instead of holding.
 
 Notion's Terms of Service (https://www.notion.so/28ffdd083dc3473e9c2da6ec011b58ac) and Privacy Policy (https://www.notion.com/trust/privacy-policy) cover that traffic.
 
@@ -75,7 +77,7 @@ OpenStreetMap's Nominatim usage policy (https://operations.osmfoundation.org/pol
 
 == Screenshots ==
 
-1. The Cortext workspace showing a seeded Library page with a catalog table and detail panel.
+1. A collection of books, with relations to their authors and publishers.
 
 == Changelog ==
 

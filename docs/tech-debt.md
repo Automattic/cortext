@@ -6,7 +6,7 @@ The doc has two sections. **Upstream opportunities** are gaps in Gutenberg, Word
 
 Each entry has a stable slug anchor (`td-…`). Code that works around an entry tags itself with `tech-debt.md#td-slug`, so `grep -r 'tech-debt.md#td-row-sort-split' src/` lights up every spot affected. Entries follow **What** (the problem), **Where** (the load-bearing code), and **Solution** (how this gets cleaner).
 
-Pair with [decisions.md](decisions.md) for choices we've made peace with and [roadmap.md](roadmap.md) for net-new product work.
+Pair with [decisions.md](decisions.md) for the choices we have made peace with. New product work lives in GitHub issues and milestones.
 
 ---
 

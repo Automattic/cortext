@@ -1,6 +1,6 @@
 # Getting started
 
-Cortext is in beta. This guide covers running Cortext from source to work on the plugin. If you just want to try the beta, install the packaged plugin instead: see [Try the beta](../README.md#try-the-beta).
+This guide covers running Cortext from source to work on it. To just try it, see [Try it](../README.md#try-it) in the README.
 
 ## Requirements
 
@@ -13,7 +13,7 @@ Cortext is in beta. This guide covers running Cortext from source to work on the
 
 ## First-time setup
 
-```
+```sh
 git clone https://github.com/Automattic/cortext.git
 cd cortext
 ./scripts/setup.sh
@@ -25,7 +25,7 @@ Each worktree serves its site on its own host, `http://<workspace>.localhost:<po
 
 ## Running Cortext
 
-```
+```sh
 ./scripts/run.sh
 ```
 
@@ -35,7 +35,7 @@ Plain `wp-env start`, `pnpm run env:start`, and `pnpm start` skip the seed. To o
 
 To stop cleanly:
 
-```
+```sh
 ./scripts/archive.sh
 ```
 
@@ -43,7 +43,7 @@ This is not optional. wp-env runs detached and would leak containers if a worktr
 
 ## Day-to-day
 
-```
+```sh
 pnpm run dev          # JS watcher, when wp-env is already running
 pnpm run build        # production build
 pnpm run build:zip    # build dist/cortext.zip
@@ -68,7 +68,7 @@ composer test:php    # PHPUnit (via WorDBless)
 
 Before running either backend suite, create the same deterministic dataset that CI uses. Because `--reset` deletes all existing Cortext content in that wp-env instance, run this in a disposable benchmark environment:
 
-```
+```sh
 pnpm run env:start
 pnpm exec wp-env run cli wp cortext perf-seed \
   --reset \
@@ -81,9 +81,9 @@ pnpm exec wp-env run cli wp cortext perf-seed \
   --rollups=1
 ```
 
-Run the paired PR-impact suite first, before anything changes the fixture. It compares `shape=full` with `shape=ids`, including a single request for 1,000 IDs. It also compares the projected link-suggestion request used by Gutenberg with its pre-optimization version, which performed extra enrichment work:
+Run the paired PR-impact suite first, before anything changes the fixture. It compares `shape=full` with `shape=ids`, including a single request for 1000 IDs. It also compares the projected link-suggestion request used by Gutenberg with its pre-optimization version, which performed extra enrichment work:
 
-```
+```sh
 pnpm exec wp-env run cli wp cortext perf-bench \
   --suite=row-shapes \
   --iterations=20 \
@@ -93,7 +93,7 @@ pnpm exec wp-env run cli wp cortext perf-bench \
 
 Then run the default suite against its performance budgets:
 
-```
+```sh
 pnpm exec wp-env run cli wp cortext perf-bench \
   --iterations=10 \
   --warmup=1 \
@@ -102,7 +102,7 @@ pnpm exec wp-env run cli wp cortext perf-bench \
   --pretty
 ```
 
-The default suite changes benchmark values, so run `perf-seed --reset --force` again before rerunning `row-shapes`. Add `--scenario=<substring>` to either command to run a specific scenario locally. The paired report shows latency, SQL query count, net retained memory, serialized payload size, and the reduction in each metric. For the 1,000-ID comparison, each of the ten full pages counts as a separate request. The report sums latency, query counts, and payload sizes across those requests, but uses the largest per-request net retained memory delta.
+The default suite changes benchmark values, so run `perf-seed --reset --force` again before rerunning `row-shapes`. Add `--scenario=<substring>` to either command to run a specific scenario locally. The paired report shows latency, SQL query count, net retained memory, serialized payload size, and the reduction in each metric. For the 1000-ID comparison, each of the ten full pages counts as a separate request. The report sums latency, query counts, and payload sizes across those requests, but uses the largest per-request net retained memory delta.
 
 These REST scenarios run inside WordPress from the WP-CLI process, so they never cross an HTTP server or the network. Their timings also exclude JSON encoding. Use the results to compare backend work and response size, not end-to-end browser latency.
 
@@ -110,7 +110,7 @@ These REST scenarios run inside WordPress from the WP-CLI process, so they never
 
 E2E tests run against a dedicated wp-env instance on port 8889, separate from the development site:
 
-```
+```sh
 pnpm run test:env:start   # boot the test environment
 pnpm run test:env:start:seed # boot the test environment and seed demo data
 pnpm run test:env:seed    # add any missing demo data to the test wp-env
@@ -133,10 +133,4 @@ If you use an agent orchestrator (Conductor, Cursor, Cline, or similar), wire:
 -   Run hook: `./scripts/run.sh`
 -   Archive hook: `./scripts/archive.sh`
 
-## Contributing
-
-Cortext is in beta, so docs, architecture notes, and scope are all fair game for PRs.
-
--   Branch prefix: `add/`, `fix/`, `docs/`, `refactor/`, `tests/`, followed by a concise slug.
--   CI runs ESLint, stylelint, Jest, PHPCS, and PHPUnit. Keep them green before requesting review.
--   The [design principles](vision.md) describe the posture the project is willing to defend; if a PR proposes routing around a WordPress primitive, expect the conversation to start there.
+Before opening a pull request, read [Contributing](../CONTRIBUTING.md): it covers titles, interface text, and the checks to run.
