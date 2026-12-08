@@ -13,7 +13,7 @@
 }
 
 // The navy accent disappears on the dark card; the brand cyan reads there.
-.cortext-root[data-theme="dark"] .cortext-tour {
+:root[data-cortext-scheme="dark"] .cortext-root .cortext-tour {
 	--cortext-tour-link: var(--cortext-accent-contrast);
 }
 

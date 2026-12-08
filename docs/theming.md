@@ -14,8 +14,10 @@ editor iframe.
 
 ## Current behavior
 
-Cortext has light, dark, and system color modes for the shell. The
-preference is stored locally in the browser for now.
+Cortext has light, dark, and system color modes for the shell. The choice
+is saved to the user's account (the `cortext_appearance` user meta, through
+`/wp/v2/users/me`), so it follows them to any browser. A scheme picked
+before it moved to the account is read from the browser once and saved.
 
 Collection views stay on a light surface even when the shell is dark. That
 is a practical choice: DataViews and several WordPress controls still
@@ -24,16 +26,28 @@ canvas-adjacent surface and stays light in both shell modes.
 
 ## Tokens
 
-Shell colors are controlled by CSS custom properties:
+A theme is a set of color tokens with a light and a dark variant. The color
+scheme is a separate choice, so every theme follows it. Cortext ships one
+theme, `cortext`.
 
-- `src/styles/_tokens.scss`: shell chrome tokens. Live on `:root` for the
-  accent/danger/option palette (so popovers and the editor iframe can
-  resolve them) and on `.cortext-root` for surfaces, text, borders and
-  state overlays (so dark mode can override via
-  `.cortext-root[data-theme="dark"]`).
+- `includes/Theming/Themes.php`: the theme registry. Each theme lists its
+  color tokens (surfaces, text, borders, state overlays, accent, option
+  chips) for the light variant and the ones that change in dark. They are
+  printed inline as `--cortext-*` custom properties keyed off two
+  attributes on `<html>`: `data-cortext-theme` (the theme id) and
+  `data-cortext-scheme` (`light` or `dark`, already resolved). With no
+  attributes, the default theme's light values apply, which is what the
+  editor iframe and published pages see.
+- `src/styles/_tokens.scss`: tokens derived from the theme (button and
+  control surfaces) and layout values (widths, radius, font size), which
+  no theme changes.
 - `src/styles/_tokens-row-detail.scss`: row-detail tokens. Scoped to
   `.cortext-row-detail`. Light-only by design;
   see "current behavior" above.
+
+The pre-mount script in `includes/Theming/Preferences.php` stamps both
+attributes before React mounts, so the first paint has the right colors.
+`useAppearance` takes over after mount.
 
 The tokens are useful for local experiments, but they are not a public
 theme API yet. If shell theming becomes public later, the contract should
@@ -69,13 +83,12 @@ editor-owned or needs to track the editor's chrome.
 
 `var(--cortext-danger)` is the Cortext-owned destructive red, with
 `var(--cortext-danger-strong)` for hover/active states. Same value as
-WordPress's destructive red so the visual stays familiar. Both live on
-`:root` so popover-mounted destructive items can resolve them.
+WordPress's destructive red so the visual stays familiar. Both come from
+the theme.
 
 ## Where this leaves us
 
-The shell reads from a coherent token contract, with light and dark as
-the two visible modes. The structure leaves room for named variants
-(`[data-cortext-variant="..."]`) and a font-family toggle to land later
-without touching every shell-owned selector again. Those remain future
-work.
+The shell reads from a theme registry, with light and dark as the two
+schemes of the one Cortext theme. More themes, a font-family toggle and
+an accent picker can land later without touching every shell-owned
+selector again.

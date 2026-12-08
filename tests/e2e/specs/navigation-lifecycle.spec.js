@@ -4,6 +4,8 @@
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
+const { setColorScheme } = require( '../utils' );
+
 const SUFFIX = Date.now().toString( 36 ).slice( -4 );
 const FIRST_PAGE_TITLE = `E2E Lifecycle Page A ${ SUFFIX }`;
 const SECOND_PAGE_TITLE = `E2E Lifecycle Page B ${ SUFFIX }`;
@@ -228,9 +230,9 @@ async function canvasSurfaceState( page ) {
 				activePane?.querySelector( '.cortext-canvas-skeleton' )
 			),
 			rootTheme:
-				document
-					.getElementById( 'cortext-root' )
-					?.getAttribute( 'data-theme' ) || '',
+				document.documentElement.getAttribute(
+					'data-cortext-scheme'
+				) || '',
 			transitionBackgrounds: {
 				group: window.getComputedStyle(
 					root,
@@ -742,9 +744,7 @@ test.describe( 'Navigation lifecycle', () => {
 				},
 			} );
 
-			await page.addInitScript( () => {
-				window.localStorage.setItem( 'cortext.colorScheme', 'dark' );
-			} );
+			await setColorScheme( requestUtils, 'dark' );
 
 			const firstLocatorGate = new Promise( ( resolve ) => {
 				releaseFirstLocator = resolve;
@@ -770,8 +770,8 @@ test.describe( 'Navigation lifecycle', () => {
 			);
 			await firstLocatorRequest;
 
-			await expect( page.locator( '#cortext-root' ) ).toHaveAttribute(
-				'data-theme',
+			await expect( page.locator( 'html' ) ).toHaveAttribute(
+				'data-cortext-scheme',
 				'dark'
 			);
 			await expect( page.locator( '.cortext-workspace' ) ).toHaveCSS(
@@ -804,6 +804,7 @@ test.describe( 'Navigation lifecycle', () => {
 			await waitForEditorPost( page, fixture.firstPage.id );
 		} finally {
 			releaseFirstLocator();
+			await setColorScheme( requestUtils, 'auto' );
 			await deleteIfCreated(
 				requestUtils,
 				fixture.firstPage &&

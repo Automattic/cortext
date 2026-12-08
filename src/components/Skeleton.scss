@@ -165,7 +165,7 @@
 	}
 }
 
-.cortext-root[data-theme="dark"] .cortext-canvas-progress::before {
+:root[data-cortext-scheme="dark"] .cortext-root .cortext-canvas-progress::before {
 	background: var(--cortext-accent-contrast);
 }
 

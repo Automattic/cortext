@@ -39,8 +39,8 @@ function applyToRoot( { collapsed, width } ) {
 
 // Owns the collapsed flag + expanded width. Theming\Preferences stamps
 // both values onto `#cortext-root` pre-mount so there's no width flash;
-// this hook takes over once React is up. localStorage for now, same as
-// useColorScheme.
+// this hook takes over once React is up. Stored per device in
+// localStorage.
 export default function useSidebarLayout() {
 	const [ collapsed, setCollapsedState ] = useState( () => {
 		const seeded = window.cortextBootstrap?.sidebar?.collapsed;

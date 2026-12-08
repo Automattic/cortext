@@ -21,6 +21,7 @@ use Cortext\Rest\TourController;
 use Cortext\Runtime\Features;
 use Cortext\Runtime\Experiments;
 use Cortext\Theming\Preferences;
+use Cortext\Theming\Themes;
 
 final class Screen {
 
@@ -164,9 +165,9 @@ final class Screen {
 			'before'
 		);
 
-		// Shell color-scheme pre-mount script: stamps `data-theme` on
-		// `#cortext-root` before React mounts so the first paint matches
-		// the user's preference without a flash.
+		// Pre-mount script: stamps the theme and color scheme on `<html>`
+		// before React mounts so the first paint matches the user's
+		// preference without a flash.
 		wp_add_inline_script(
 			self::SCRIPT_HANDLE,
 			( new Preferences() )->get_bootstrap_js(),
@@ -229,6 +230,9 @@ final class Screen {
 			}
 		}
 
+		// The canvas resolves Cortext tokens too (option chips, accent).
+		$editor_settings['styles'][] = array( 'css' => Themes::css() );
+
 		wp_add_inline_script(
 			self::SCRIPT_HANDLE,
 			'window.cortextEditorSettings = ' . wp_json_encode( $editor_settings ) . ';',
@@ -248,6 +252,7 @@ final class Screen {
 				array(),
 				$asset['version']
 			);
+			wp_add_inline_style( self::SCRIPT_HANDLE, Themes::css() );
 		}
 	}
 

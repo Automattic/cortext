@@ -1340,7 +1340,7 @@ tr:has(.cortext-title-cell--is-opening)
 	min-height: 0;
 	background: $white;
 	// The shell paints a light surface even in dark mode, so the dark-theme
-	// scrollbar thumb (near-white, set on `.cortext-root[data-theme="dark"]`)
+	// scrollbar thumb (near-white, set on dark `.cortext-root`)
 	// disappears against it. Pin the scrollbar tokens to their light values
 	// here so the horizontal scrollbar on wide tables is visible.
 	--cortext-scrollbar-thumb: rgba(0, 0, 0, 0.12);

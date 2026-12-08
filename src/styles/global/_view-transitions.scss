@@ -6,7 +6,6 @@
 // still light-only, its transition backdrop stays white in dark mode.
 :root {
 	view-transition-name: none;
-	--cortext-canvas-frame-surface-root: #{$white};
 	--cortext-canvas-transition-surface-root: #{$white};
 }
 

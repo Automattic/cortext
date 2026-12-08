@@ -1,6 +1,7 @@
+import apiFetch from '@wordpress/api-fetch';
 import { useCallback, useEffect, useState } from '@wordpress/element';
 
-const STORAGE_KEY = 'cortext.colorScheme';
+const LEGACY_STORAGE_KEY = 'cortext.colorScheme';
 const VALUES = [ 'auto', 'light', 'dark' ];
 const CHANGED_EVENT = 'cortext:color-scheme-changed';
 
@@ -15,35 +16,48 @@ function resolveScheme( preference ) {
 	return mq && mq.matches ? 'dark' : 'light';
 }
 
-function applyToRoot( resolved ) {
-	const root = document.getElementById( 'cortext-root' );
-	if ( root ) {
-		root.setAttribute( 'data-theme', resolved );
-	}
-	// Mirror onto body so Popover portals (mounted on body, outside the
-	// cortext-root subtree) can re-skin via `body[data-cortext-theme]`.
-	if ( typeof document !== 'undefined' && document.body ) {
-		document.body.setAttribute( 'data-cortext-theme', resolved );
-	}
-	// Put the canvas frame surface on html too. View-transition pseudos live
-	// there and cannot see vars scoped to .cortext-root; without this, dark
-	// mode flashes black through the transparent midpoint of the cross-fade.
-	if ( typeof document !== 'undefined' && document.documentElement ) {
-		document.documentElement.style.setProperty(
-			'--cortext-canvas-frame-surface-root',
-			resolved === 'dark' ? '#2a2a2a' : '#ffffff'
-		);
-	}
+function applyToRoot( theme, resolved ) {
+	const root = document.documentElement;
+	root.setAttribute( 'data-cortext-theme', theme );
+	root.setAttribute( 'data-cortext-scheme', resolved );
 }
 
-// Single source of truth for shell color scheme. The PHP bootstrap script
-// (see Cortext\Theming\Preferences) stamps `data-theme` on the root before
-// React mounts to avoid a flash; this hook takes over after mount and
-// listens for system-preference changes while in 'auto'. Persistence is
-// localStorage for phase 1 so we don't need a REST round-trip on load.
-export default function useColorScheme() {
+function save( theme, colorScheme ) {
+	return apiFetch( {
+		path: '/wp/v2/users/me',
+		method: 'POST',
+		data: { meta: { cortext_appearance: { theme, colorScheme } } },
+	} );
+}
+
+// The scheme used to live in this browser's localStorage. The bootstrap
+// keeps showing it until the account has one; the first mount saves it to
+// the account and forgets the local copy.
+function migrateLegacyScheme( appearance ) {
+	if ( ! appearance?.legacy ) {
+		return;
+	}
+	appearance.legacy = false;
+	save( appearance.theme, appearance.colorScheme ).then( () => {
+		try {
+			window.localStorage.removeItem( LEGACY_STORAGE_KEY );
+		} catch {
+			// Storage denied; the account copy wins from now on anyway.
+		}
+	}, noop );
+}
+
+function noop() {}
+
+// Single source of truth for the theme and color scheme. The PHP bootstrap
+// (see Cortext\Theming\Preferences) stamps both on `<html>` before React
+// mounts to avoid a flash; this hook takes over after mount, listens for
+// system-preference changes while in 'auto', and saves picks to the user's
+// account.
+export default function useAppearance() {
+	const theme = window.cortextBootstrap?.appearance?.theme ?? 'cortext';
 	const [ preference, setPreferenceState ] = useState( () => {
-		const seeded = window.cortextBootstrap?.colorScheme;
+		const seeded = window.cortextBootstrap?.appearance?.colorScheme;
 		return VALUES.includes( seeded ) ? seeded : 'auto';
 	} );
 	const [ resolved, setResolved ] = useState( () =>
@@ -51,9 +65,13 @@ export default function useColorScheme() {
 	);
 
 	useEffect( () => {
+		migrateLegacyScheme( window.cortextBootstrap?.appearance );
+	}, [] );
+
+	useEffect( () => {
 		const next = resolveScheme( preference );
 		setResolved( next );
-		applyToRoot( next );
+		applyToRoot( theme, next );
 
 		if ( preference !== 'auto' || ! window.matchMedia ) {
 			return undefined;
@@ -62,11 +80,11 @@ export default function useColorScheme() {
 		const onChange = () => {
 			const scheme = resolveScheme( 'auto' );
 			setResolved( scheme );
-			applyToRoot( scheme );
+			applyToRoot( theme, scheme );
 		};
 		mq.addEventListener( 'change', onChange );
 		return () => mq.removeEventListener( 'change', onChange );
-	}, [ preference ] );
+	}, [ theme, preference ] );
 
 	// Several pickers use this hook (the sidebar menu, the tour's welcome);
 	// a pick in one moves them all.
@@ -76,23 +94,28 @@ export default function useColorScheme() {
 		return () => window.removeEventListener( CHANGED_EVENT, onChanged );
 	}, [] );
 
-	const setPreference = useCallback( ( value ) => {
-		if ( ! VALUES.includes( value ) ) {
-			return;
-		}
-		setPreferenceState( value );
-		window.dispatchEvent(
-			new CustomEvent( CHANGED_EVENT, { detail: value } )
-		);
-		try {
-			window.localStorage.setItem( STORAGE_KEY, value );
-		} catch {
-			// Storage denied (private mode, quota); preference still applies
-			// to this session.
-		}
-	}, [] );
+	const setPreference = useCallback(
+		( value ) => {
+			if ( ! VALUES.includes( value ) ) {
+				return;
+			}
+			setPreferenceState( value );
+			window.dispatchEvent(
+				new CustomEvent( CHANGED_EVENT, { detail: value } )
+			);
+			// Pickers that mount later seed from the bootstrap.
+			if ( window.cortextBootstrap?.appearance ) {
+				window.cortextBootstrap.appearance.colorScheme = value;
+			}
+			// A failed save keeps the pick for this session; the next load
+			// shows whatever the account last stored.
+			save( theme, value ).catch( noop );
+		},
+		[ theme ]
+	);
 
 	return {
+		theme,
 		preference,
 		resolved,
 		setPreference,

@@ -2,13 +2,14 @@
 /**
  * Shell preferences bootstrap.
  *
- * Emits a pre-mount script that reads the user's shell preferences
- * (color scheme, sidebar collapse + width) from localStorage and stamps
- * the resolved values onto `#cortext-root`, so the first paint matches
- * the user's preference without a flash before the React hooks mount.
+ * Emits a pre-mount script that stamps the user's shell preferences
+ * before the React hooks mount, so the first paint matches them without a
+ * flash. The theme and color scheme come from user meta, so they follow
+ * the user across browsers, and land on `<html>` (see Themes). Sidebar
+ * collapse and width are per device and come from localStorage.
  *
  * Values are also exposed as `window.cortextBootstrap` so the hooks
- * (`useColorScheme`, `useSidebarLayout`) can seed without re-reading
+ * (`useAppearance`, `useSidebarLayout`) can seed without re-reading
  * storage.
  *
  * @package Cortext
@@ -22,21 +23,61 @@ defined( 'ABSPATH' ) || exit;
 
 final class Preferences {
 
+	public const META_KEY = 'cortext_appearance';
+
 	public function register(): void {
-		// Nothing to hook globally; Screen.php pulls the script and attaches
-		// it to the shell handle via wp_add_inline_script.
+		add_action( 'init', array( $this, 'register_meta' ) );
+	}
+
+	public function register_meta(): void {
+		register_meta(
+			'user',
+			self::META_KEY,
+			array(
+				'type'         => 'object',
+				'single'       => true,
+				'show_in_rest' => array(
+					'schema' => array(
+						'type'                 => 'object',
+						'context'              => array( 'edit' ),
+						'additionalProperties' => false,
+						'properties'           => array(
+							'theme'       => array(
+								'type' => 'string',
+								'enum' => array_keys( Themes::all() ),
+							),
+							'colorScheme' => array(
+								'type' => 'string',
+								'enum' => Themes::COLOR_SCHEMES,
+							),
+						),
+					),
+				),
+			)
+		);
 	}
 
 	/**
 	 * JS that runs before the React bundle mounts.
 	 */
 	public function get_bootstrap_js(): string {
-		return <<<'JS'
+		$appearance = Themes::user_appearance( get_current_user_id() );
+		return 'window.cortextBootstrap = { appearance: ' . wp_json_encode( $appearance ) . ' };' . <<<'JS'
 (function () {
-	var pref = 'auto';
-	try {
-		pref = window.localStorage.getItem( 'cortext.colorScheme' ) || 'auto';
-	} catch ( e ) {}
+	var appearance = window.cortextBootstrap.appearance;
+	var pref = appearance.colorScheme;
+	// Before the scheme moved to the account it lived in this browser.
+	// Until the account has one, keep showing it; useAppearance saves it.
+	if ( ! appearance.stored ) {
+		try {
+			var legacy = window.localStorage.getItem( 'cortext.colorScheme' );
+			if ( legacy === 'light' || legacy === 'dark' || legacy === 'auto' ) {
+				pref = legacy;
+				appearance.colorScheme = legacy;
+				appearance.legacy = true;
+			}
+		} catch ( e ) {}
+	}
 	var resolved = pref;
 	if ( pref === 'auto' ) {
 		resolved = window.matchMedia && window.matchMedia( '(prefers-color-scheme: dark)' ).matches ? 'dark' : 'light';
@@ -61,28 +102,16 @@ final class Preferences {
 		}
 	} catch ( e ) {}
 
+	document.documentElement.setAttribute( 'data-cortext-theme', appearance.theme );
+	document.documentElement.setAttribute( 'data-cortext-scheme', resolved );
+
 	var root = document.getElementById( 'cortext-root' );
 	if ( root ) {
-		root.setAttribute( 'data-theme', resolved );
 		root.setAttribute( 'data-sidebar-collapsed', sidebarCollapsed ? 'true' : 'false' );
 		root.style.setProperty( '--cortext-sidebar-width', sidebarWidth + 'px' );
 	}
-	if ( document.body ) {
-		document.body.setAttribute( 'data-cortext-theme', resolved );
-	}
-	// Keep the fallback color on html too. View-transition pseudos cannot
-	// read vars scoped to #cortext-root, and the JS hook writes the same var.
-	if ( document.documentElement ) {
-		document.documentElement.style.setProperty(
-			'--cortext-canvas-frame-surface-root',
-			resolved === 'dark' ? '#2a2a2a' : '#ffffff'
-		);
-	}
 
-	window.cortextBootstrap = {
-		colorScheme: pref,
-		sidebar: { collapsed: sidebarCollapsed, width: sidebarWidth },
-	};
+	window.cortextBootstrap.sidebar = { collapsed: sidebarCollapsed, width: sidebarWidth };
 })();
 JS;
 	}
