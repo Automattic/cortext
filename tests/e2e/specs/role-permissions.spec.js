@@ -1,8 +1,8 @@
 /**
- * E2E coverage for what an Author sees of other people's documents.
+ * E2E coverage for what each WordPress role can open in Cortext.
  *
- * The admin (requestUtils) publishes a page and adds a row to a collection the
- * Author owns. The Author signs in with a context of their own.
+ * The admin (requestUtils) creates the documents other roles try to open.
+ * Every other role signs in with a context and a user of its own.
  */
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
@@ -16,18 +16,52 @@ async function signIn( browser, baseURL, user ) {
 	} );
 	const page = await context.newPage();
 	await page.goto( '/wp-login.php' );
+	// wp-login.php focuses the username field a moment after load; wait for
+	// it so it doesn't land in the middle of filling the form.
+	await expect( page.locator( '#user_login' ) ).toBeFocused();
 	await page.locator( '#user_login' ).fill( user.username );
 	await page.locator( '#user_pass' ).fill( user.password );
+	await expect( page.locator( '#user_login' ) ).toHaveValue( user.username );
+	await expect( page.locator( '#user_pass' ) ).toHaveValue( user.password );
 	await page.locator( '#wp-submit' ).click();
 	await page.waitForURL( /wp-admin/ );
+	// Roles without Cortext can't save tour progress, and don't need to.
 	await page.evaluate( () =>
-		window.wp.apiFetch( {
-			path: '/cortext/v1/tour',
-			method: 'PUT',
-			data: { off: true, done: [] },
-		} )
+		window.wp
+			?.apiFetch( {
+				path: '/cortext/v1/tour',
+				method: 'PUT',
+				data: { off: true, done: [] },
+			} )
+			.catch( () => null )
 	);
 	return { context, page };
+}
+
+async function createUser( requestUtils, role ) {
+	const suffix = `${ Date.now().toString( 36 ) }${ Math.floor(
+		Math.random() * 1000
+	) }`;
+	const account = {
+		username: `${ role }-${ suffix }`,
+		email: `${ role }-${ suffix }@example.test`,
+		password: `${ role }-password-${ suffix }`,
+		roles: [ role ],
+	};
+	const created = await requestUtils.createUser( account );
+	return { ...account, id: created.id };
+}
+
+async function deleteUser( requestUtils, user ) {
+	try {
+		await requestUtils.rest( {
+			method: 'DELETE',
+			path: `/wp/v2/users/${ user?.id }`,
+			params: { force: true, reassign: 1 },
+		} );
+	} catch {
+		// Cleanup is best effort.
+	}
 }
 
 async function openApp( page, appPath ) {
@@ -161,5 +195,91 @@ test.describe( 'What an Author can open', () => {
 		await expect(
 			theirs.locator( `[aria-label="Reorder: ${ adminRow.title.raw }"]` )
 		).toHaveAttribute( 'aria-disabled', 'true' );
+	} );
+} );
+
+for ( const role of [ 'contributor', 'subscriber' ] ) {
+	test.describe( `What a ${ role } can open`, () => {
+		let user;
+		let context;
+		let page;
+
+		test.beforeEach( async ( { browser, baseURL, requestUtils } ) => {
+			user = await createUser( requestUtils, role );
+			( { context, page } = await signIn( browser, baseURL, user ) );
+		} );
+
+		test.afterEach( async ( { requestUtils } ) => {
+			await context?.close();
+			await deleteUser( requestUtils, user );
+		} );
+
+		test( "can't get into Cortext", async () => {
+			await page.goto( '/wp-admin/' );
+			await expect(
+				page.locator( '#adminmenu' ).getByRole( 'link', {
+					name: 'Cortext',
+					exact: true,
+				} )
+			).toHaveCount( 0 );
+
+			await page.goto( '/wp-admin/admin.php?page=cortext' );
+			await expect( page.locator( '.cortext-root' ) ).toHaveCount( 0 );
+			await expect( page.locator( 'body' ) ).toContainText(
+				'not allowed'
+			);
+		} );
+	} );
+}
+
+test.describe( 'What an Editor can open', () => {
+	let editor;
+	let adminPage;
+	let context;
+	let page;
+
+	test.beforeEach( async ( { browser, baseURL, requestUtils } ) => {
+		editor = await createUser( requestUtils, 'editor' );
+		const suffix = Date.now().toString( 36 );
+		adminPage = await requestUtils.rest( {
+			method: 'POST',
+			path: '/wp/v2/crtxt_documents',
+			data: { title: `Admin plans ${ suffix }`, status: 'private' },
+		} );
+		( { context, page } = await signIn( browser, baseURL, editor ) );
+	} );
+
+	test.afterEach( async ( { requestUtils } ) => {
+		await context?.close();
+		try {
+			await requestUtils.rest( {
+				method: 'DELETE',
+				path: `/wp/v2/crtxt_documents/${ adminPage?.id }`,
+				params: { force: true },
+			} );
+		} catch {
+			// Cleanup is best effort.
+		}
+		await deleteUser( requestUtils, editor );
+	} );
+
+	test( "opens someone else's private document", async () => {
+		await openApp( page, String( adminPage.id ) );
+
+		await expect(
+			page.getByText( "You don't have access to this document." )
+		).toHaveCount( 0 );
+		await expect(
+			page
+				.frameLocator( '[name="editor-canvas"]' )
+				.first()
+				.getByText( adminPage.title.raw )
+		).toBeVisible();
+		await expect(
+			page.locator( '.cortext-sidebar' ).getByRole( 'button', {
+				name: adminPage.title.raw,
+				exact: true,
+			} )
+		).toBeVisible();
 	} );
 } );
