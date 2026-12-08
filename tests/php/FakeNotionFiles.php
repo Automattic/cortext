@@ -121,7 +121,8 @@ trait FakeNotionFiles {
 	}
 
 	/**
-	 * Answers downloads from the fake file hosts with a one-pixel PNG, a
+	 * Answers downloads from the fake file hosts, and from the address
+	 * Notion serves a public page's images at, with a one-pixel PNG, a
 	 * minimal PDF for a `.pdf` name or a few executable bytes for `.exe`.
 	 *
 	 * @param mixed  $preempt Earlier short-circuit value.
@@ -130,7 +131,7 @@ trait FakeNotionFiles {
 	 * @return mixed
 	 */
 	public function fake_notion_file( $preempt, $args, $url ) {
-		if ( ! str_starts_with( (string) $url, 'https://files.notion.test/' ) && ! str_starts_with( (string) $url, 'https://images.test/' ) ) {
+		if ( ! str_starts_with( (string) $url, 'https://files.notion.test/' ) && ! str_starts_with( (string) $url, 'https://images.test/' ) && ! str_starts_with( (string) $url, 'https://www.notion.so/image/' ) ) {
 			return $preempt;
 		}
 		$this->file_downloads[]   = (string) $url;

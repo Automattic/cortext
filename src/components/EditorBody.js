@@ -63,6 +63,7 @@ import {
 import { selectCurrentPostReadOnlyState } from '../documents/readOnlyStore';
 import LifecycleNotice from './lifecycle/LifecycleNotice';
 import PasteAsMenu from '../blocks/bookmark/PasteAsMenu';
+import NotionPaste from './NotionPaste';
 import { ARCHIVED, TRASH } from './lifecycle/lifecycleStates';
 
 const DOCUMENT_ICON_BLOCK = 'cortext/document-icon';
@@ -2214,6 +2215,7 @@ export default function EditorBody( {
 					<BlockCanvasStyleProvider>
 						<CanvasMenuToolbarGuard />
 						{ ! isReadOnly && <PasteAsMenu /> }
+						{ ! isReadOnly && <NotionPaste postId={ postId } /> }
 						<DocumentIdentityActions
 							isLocked={ isReadOnly }
 							postId={ postId }

@@ -180,7 +180,12 @@ final class MediaLibrary {
 		require_once ABSPATH . 'wp-admin/includes/media.php';
 		require_once ABSPATH . 'wp-admin/includes/image.php';
 
-		$name = rawurldecode( wp_basename( (string) wp_parse_url( $url, PHP_URL_PATH ) ) );
+		// A file can name itself when its address doesn't, as with Notion's
+		// address for a pasted image.
+		$name = (string) ( $file['file']['name'] ?? '' );
+		if ( '' === $name ) {
+			$name = rawurldecode( wp_basename( (string) wp_parse_url( $url, PHP_URL_PATH ) ) );
+		}
 		$temp = wp_tempnam( $name );
 		if ( ! $temp ) {
 			return new WP_Error( 'cortext_notion_media_no_temp_file', __( 'Could not create a temporary file.', 'cortext' ) );

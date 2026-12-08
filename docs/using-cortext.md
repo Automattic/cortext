@@ -43,6 +43,7 @@ Each **document in a collection** has its own values for its trait's properties.
 - **Embed a collection.** Inside a document, insert the "Collection view" block to show a collection's documents in place.
 - **Make something stand out.** Type `/callout` (or pick Note, Tip, or Warning) to add a tinted box with an icon. Change the icon and color from the toolbar, and put any blocks inside it.
 - **Bookmark a link.** Paste a link on an empty line and pick Bookmark in the "Paste as" menu to show it as a card with the page's title, description and image. You can also insert the "Bookmark" block and paste the link there.
+- **Paste from Notion.** Copy blocks in Notion, like a whole template page, and paste them into a document. Callouts, toggles, to-dos, columns and tables come in as Cortext blocks, and images from public Notion pages go to the media library. Notion leaves some blocks out of a copy, like a column of links to pages; then the paste is plain text and links, as Notion gives it.
 - **Publish.** Publish a document to render it on your public site with the active WordPress theme.
 
 ## Where your data lives

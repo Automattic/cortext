@@ -43,6 +43,13 @@
  *       for a few seconds and writes each document's body as it
  *       completes. Client loops until `has_more: false`.
  *
+ *   - POST /cortext/v1/notion/paste
+ *       Body: `{ blocks, document_id }`, where `blocks` is what Notion put
+ *       on the clipboard. Returns `{ markup }`: the blocks as the editor
+ *       pastes them, with the files Notion hosts copied into the media
+ *       library for a few seconds. A copy Notion left blocks out of is
+ *       turned away (422), for the editor to paste Notion's HTML.
+ *
  * When a job stops, done or not, what it couldn't bring across is saved
  * in `ReportStore` for the Import screen's recent imports.
  *
@@ -67,7 +74,9 @@ use Cortext\Documents;
 use Cortext\Import\Lock;
 use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
+use Cortext\Notion\BlockConverter;
 use Cortext\Notion\Client;
+use Cortext\Notion\ClipboardBlocks;
 use Cortext\Notion\Connection;
 use Cortext\Notion\Export\Export;
 use Cortext\Notion\Export\ExportSource;
@@ -101,6 +110,15 @@ final class NotionController {
 	 * 10 s at most), so a tick stays well under `TICK_LOCK_SECONDS`.
 	 */
 	private const CONTENT_TICK_SECONDS = 8;
+
+	/**
+	 * Seconds a paste keeps copying files from Notion before it leaves the
+	 * rest of its media on Notion's address. A download under way still
+	 * finishes (15 s at most), so a paste stays well under PHP's usual 30 s
+	 * limit. Callout icons are small and are always fetched, since a
+	 * callout can't show an icon from Notion's address.
+	 */
+	private const PASTE_FILES_SECONDS = 10;
 
 	/**
 	 * Rows read to find out what each formula returns.
@@ -292,6 +310,104 @@ final class NotionController {
 				),
 			)
 		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/notion/paste',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'paste' ),
+				'permission_callback' => static fn( WP_REST_Request $request ): bool => current_user_can( 'edit_post', (int) $request['document_id'] ),
+				'args'                => array(
+					'blocks'      => array(
+						'type'     => 'string',
+						'required' => true,
+					),
+					'document_id' => array(
+						'type'     => 'integer',
+						'required' => true,
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * POST /cortext/v1/notion/paste
+	 *
+	 * Converts blocks copied in Notion the way an import converts a page,
+	 * for the editor to paste. Files Notion hosts are copied into the media
+	 * library first, for a few seconds; media that can't be copied, or isn't
+	 * reached in time, keeps Notion's address. Mentions only show documents
+	 * the user can read.
+	 *
+	 * @param WP_REST_Request $request Request with `blocks` and `document_id`.
+	 */
+	public function paste( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$blocks = ClipboardBlocks::read( (string) $request['blocks'] );
+		if ( null === $blocks ) {
+			return new WP_Error(
+				'cortext_notion_paste_unreadable',
+				__( 'These aren’t blocks copied from Notion, or Notion left some out of the copy.', 'cortext' ),
+				array( 'status' => 422 )
+			);
+		}
+
+		/**
+		 * Filters how many seconds a paste from Notion keeps copying files
+		 * into the media library. It always starts at least one.
+		 *
+		 * @param int $seconds Time budget per paste.
+		 */
+		$deadline = microtime( true ) + (float) apply_filters( 'cortext_notion_paste_files_seconds', self::PASTE_FILES_SECONDS );
+		$started  = false;
+		self::copy_pasted_files( $blocks, new MediaLibrary(), (int) $request['document_id'], $deadline, $started );
+
+		$importer  = new Importer();
+		$converter = new BlockConverter(
+			static function ( string $notion_id ) use ( $importer ): int {
+				$document_id = $importer->find_imported_document( $notion_id );
+				return $document_id > 0 && current_user_can( 'read_post', $document_id ) ? $document_id : 0;
+			}
+		);
+
+		return new WP_REST_Response(
+			array( 'markup' => $converter->to_markup( $blocks ) )
+		);
+	}
+
+	/**
+	 * Copies the files in pasted blocks, nested ones included, and marks
+	 * each block with its copy, as `copy_page_files()` does for a page.
+	 *
+	 * @param array[]      $blocks      Notion blocks, updated in place.
+	 * @param MediaLibrary $library     Where the copies go.
+	 * @param int          $document_id Document pasted into.
+	 * @param float        $deadline    When to stop starting downloads of
+	 *                                  media; callout icons always go.
+	 * @param bool         $started     Whether a download started already;
+	 *                                  the first always does.
+	 */
+	private static function copy_pasted_files( array &$blocks, MediaLibrary $library, int $document_id, float $deadline, bool &$started ): void {
+		foreach ( $blocks as &$block ) {
+			$path = self::file_path( $block );
+			if ( array() !== $path && ( ! $started || microtime( true ) < $deadline || 'callout' === $path[0] ) ) {
+				$started = true;
+				$target  = &$block;
+				foreach ( $path as $key ) {
+					$target = &$target[ $key ];
+				}
+				$copied = NativeIcons::is_native( $target ) ? NativeIcons::fetch( $target ) : $library->copy( $target, $document_id );
+				if ( is_array( $copied ) ) {
+					$target['cortext_svg'] = $copied;
+				} elseif ( is_int( $copied ) && $copied > 0 ) {
+					$target['cortext_attachment'] = $copied;
+				}
+				unset( $target );
+			}
+			self::copy_pasted_files( $block['children'], $library, $document_id, $deadline, $started );
+		}
+		unset( $block );
 	}
 
 	public function can_import(): bool {

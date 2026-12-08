@@ -56,6 +56,10 @@ jest.mock( '../../../src/blocks/bookmark/PasteAsMenu', () => ( {
 	__esModule: true,
 	default: () => null,
 } ) );
+jest.mock( '../../../src/components/NotionPaste', () => ( {
+	__esModule: true,
+	default: () => null,
+} ) );
 jest.mock( '../../../src/components/DocumentIdentityControls', () => ( {
 	__esModule: true,
 	default: () => null,
