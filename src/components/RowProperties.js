@@ -1141,6 +1141,7 @@ export default function RowProperties( {
 	rowId: providedRowId,
 } ) {
 	const {
+		saveRowField,
 		optionOverrides,
 		updateFieldOptions,
 		formatOverrides,
@@ -1321,6 +1322,18 @@ export default function RowProperties( {
 		},
 		[]
 	);
+	const persistFieldValue = useCallback(
+		( nextRowId, fieldId, value ) =>
+			saveRowField
+				? saveRowField( nextRowId, fieldId, value )
+				: saveRowDocumentField(
+						saveEntityRecord,
+						nextRowId,
+						fieldId,
+						value
+				  ),
+		[ saveEntityRecord, saveRowField ]
+	);
 
 	const trackFieldSave = useCallback( ( save ) => {
 		inFlightSavesRef.current.add( save );
@@ -1341,12 +1354,7 @@ export default function RowProperties( {
 
 			try {
 				const updated = await trackFieldSave(
-					saveRowDocumentField(
-						saveEntityRecord,
-						entry.rowId,
-						fieldId,
-						entry.value
-					)
+					persistFieldValue( entry.rowId, fieldId, entry.value )
 				);
 				const failedEntry = failedSavesRef.current.get( fieldId );
 				if ( failedEntry?.version === entry.version ) {
@@ -1395,8 +1403,8 @@ export default function RowProperties( {
 			clearLocalFieldValue,
 			clearSaveTimer,
 			collectionId,
+			persistFieldValue,
 			refreshRows,
-			saveEntityRecord,
 			trackFieldSave,
 		]
 	);

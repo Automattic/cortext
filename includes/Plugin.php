@@ -40,6 +40,7 @@ use Cortext\PostType\DocumentLastEditor;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
+use Cortext\PostType\Template as TemplatePostType;
 use Cortext\PostType\TrashCascade;
 use Cortext\Rest\BacklinksController;
 use Cortext\Rest\DocumentLocatorController;
@@ -56,6 +57,7 @@ use Cortext\Rest\RecentsController;
 use Cortext\Rest\RowsController;
 use Cortext\Rest\SampleContentController;
 use Cortext\Rest\SidebarTreePreferencesController;
+use Cortext\Rest\TemplatesController;
 use Cortext\Rest\TourController;
 use Cortext\Rest\TraitsController;
 use Cortext\Rest\WorkspaceHomeController;
@@ -75,6 +77,8 @@ final class Plugin {
 	}
 
 	public function boot(): void {
+		add_filter( 'cortext_experiments', array( $this, 'register_experiments' ) );
+
 		( new IndexedDefaultMetadata() )->register();
 		( new Screen() )->register();
 		( new Document() )->register();
@@ -84,6 +88,7 @@ final class Plugin {
 		( new UniqueIdField() )->register();
 		( new MentionTaxonomy() )->register();
 		( new Field() )->register();
+		( new TemplatePostType() )->register();
 		( new FieldValueIndex() )->register();
 
 		( new DocumentWriteGuard() )->register();
@@ -117,6 +122,7 @@ final class Plugin {
 		( new RowsController() )->register();
 		( new SampleContentController() )->register();
 		( new SidebarTreePreferencesController() )->register();
+		( new TemplatesController() )->register();
 		( new TourController() )->register();
 		( new TraitsController() )->register();
 		( new WorkspaceHomeController() )->register();
@@ -135,6 +141,18 @@ final class Plugin {
 		( new Preferences() )->register();
 		( new Abilities() )->register();
 		( new WriteAbilities() )->register();
+	}
+
+	public function register_experiments( array $experiments ): array {
+		$experiments[] = array(
+			'id'          => Templates::EXPERIMENT_ID,
+			'label'       => __( 'Templates', 'cortext' ),
+			'description' => __( 'Start documents from saved templates.', 'cortext' ),
+			'group'       => __( 'Content', 'cortext' ),
+			'default'     => false,
+		);
+
+		return $experiments;
 	}
 
 	private function __construct() {}

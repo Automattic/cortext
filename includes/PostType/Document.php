@@ -1322,12 +1322,24 @@ final class Document {
 		// formulas for every membership so edits to a secondary collection's
 		// inputs cannot leave its display, filters, or sort index stale.
 		foreach ( $trait_posts as $trait_post ) {
-			$collection_id = (int) $trait_post->ID;
-			FormulaMaterializer::recompute_row( $collection_id, $row_id );
-			foreach ( self::collection_field_ids( $collection_id ) as $field_id ) {
-				if ( 'formula' === (string) get_post_meta( $field_id, 'type', true ) ) {
-					$index->index_row_field( $row_id, $field_id, $collection_id );
-				}
+			self::materialize_row_formulas( (int) $trait_post->ID, $row_id );
+		}
+	}
+
+	/**
+	 * Computes a row's formula values for one collection and indexes them, so
+	 * filters and sorts on formula fields see the row without waiting for a
+	 * later read.
+	 *
+	 * @param int $collection_id Collection the row belongs to.
+	 * @param int $row_id        Row document id.
+	 */
+	public static function materialize_row_formulas( int $collection_id, int $row_id ): void {
+		FormulaMaterializer::recompute_row( $collection_id, $row_id );
+		$index = new FieldValueIndex();
+		foreach ( self::collection_field_ids( $collection_id ) as $field_id ) {
+			if ( 'formula' === (string) get_post_meta( $field_id, 'type', true ) ) {
+				$index->index_row_field( $row_id, $field_id, $collection_id );
 			}
 		}
 	}

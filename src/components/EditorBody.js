@@ -2130,6 +2130,7 @@ export default function EditorBody( {
 	isDocumentCanvas = false,
 	isLocked = false,
 	isSurfaceFocusPending = false,
+	showIdentityActions = true,
 	postId,
 	postType,
 	extraStyles,
@@ -2256,11 +2257,13 @@ export default function EditorBody( {
 					<BlockCanvasStyleProvider>
 						<CanvasMenuToolbarGuard />
 						{ ! isReadOnly && <PasteAsMenu /> }
-						<DocumentIdentityActions
-							isLocked={ isReadOnly }
-							postId={ postId }
-							postType={ postType }
-						/>
+						{ showIdentityActions ? (
+							<DocumentIdentityActions
+								isLocked={ isReadOnly }
+								postId={ postId }
+								postType={ postType }
+							/>
+						) : null }
 						<EnsureHeaderBlocks
 							isLocked={ isReadOnly }
 							postId={ postId }
