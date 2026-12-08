@@ -29,6 +29,7 @@ jest.mock( '@wordpress/data', () => ( {
 } ) );
 
 import apiFetch from '@wordpress/api-fetch';
+import { runAbility } from '../../../src/abilities/runAbility';
 import {
 	useCreateField,
 	useDuplicateField,
@@ -47,10 +48,11 @@ beforeEach( () => {
 } );
 
 describe( 'useCreateField', () => {
-	it( 'POSTs to the atomic create-and-attach route and invalidates resolvers', async () => {
-		apiFetch.mockResolvedValueOnce( {
+	it( 'adds the property through its ability and invalidates resolvers', async () => {
+		runAbility.mockResolvedValueOnce( {
 			id: 99,
-			title: 'Status',
+			key: 'field-99',
+			name: 'Status',
 			type: 'text',
 		} );
 
@@ -63,14 +65,16 @@ describe( 'useCreateField', () => {
 			} );
 		} );
 
-		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/cortext/v1/collections/5/fields',
-			method: 'POST',
-			data: { title: 'Status', type: 'text' },
+		expect( runAbility ).toHaveBeenCalledWith( 'cortext/add-property', {
+			collection: 5,
+			name: 'Status',
+			type: 'text',
 		} );
+		expect( apiFetch ).not.toHaveBeenCalled();
 		expect( returned ).toEqual( {
 			id: 99,
-			title: 'Status',
+			key: 'field-99',
+			name: 'Status',
 			type: 'text',
 		} );
 		expect( mockDispatch.invalidateResolution ).toHaveBeenCalledWith(
@@ -79,82 +83,43 @@ describe( 'useCreateField', () => {
 		);
 	} );
 
-	it( 'forwards options on the request body when present', async () => {
-		apiFetch.mockResolvedValueOnce( { id: 100 } );
+	it( 'passes options and type settings on to the ability', async () => {
+		runAbility.mockResolvedValue( { id: 100 } );
 		const { result } = renderHook( () => useCreateField( 5 ) );
-		await act( async () => {
-			await result.current.run( {
-				title: 'Priority',
-				type: 'select',
-				options: [ { value: 'high', label: 'High' } ],
-			} );
-		} );
-
-		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/cortext/v1/collections/5/fields',
-			method: 'POST',
-			data: {
-				title: 'Priority',
+		const settings = [
+			{
 				type: 'select',
 				options: [ { value: 'high', label: 'High' } ],
 			},
-		} );
-	} );
-
-	it( 'forwards relation and rollup config fields on the request body', async () => {
-		apiFetch.mockResolvedValueOnce( { id: 101 } );
-		const { result } = renderHook( () => useCreateField( 5 ) );
-		await act( async () => {
-			await result.current.run( {
-				title: 'Invoices',
-				type: 'relation',
-				related_collection_id: 9,
-				relation_multiple: true,
-				reverse_title: 'Projects',
-				reverse_multiple: false,
-			} );
-		} );
-
-		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/cortext/v1/collections/5/fields',
-			method: 'POST',
-			data: {
-				title: 'Invoices',
+			{
 				type: 'relation',
 				related_collection_id: 9,
 				relation_multiple: true,
 				reverse_title: 'Projects',
 				reverse_multiple: false,
 			},
-		} );
-
-		apiFetch.mockResolvedValueOnce( { id: 102 } );
-		await act( async () => {
-			await result.current.run( {
-				title: 'Total',
-				type: 'rollup',
-				rollup_relation_field_id: 77,
-				rollup_target_field_id: 88,
-				rollup_aggregator: 'sum',
-			} );
-		} );
-
-		expect( apiFetch ).toHaveBeenLastCalledWith( {
-			path: '/cortext/v1/collections/5/fields',
-			method: 'POST',
-			data: {
-				title: 'Total',
+			{
 				type: 'rollup',
 				rollup_relation_field_id: 77,
 				rollup_target_field_id: 88,
 				rollup_aggregator: 'sum',
 			},
-		} );
+		];
+
+		for ( const setting of settings ) {
+			await act( async () => {
+				await result.current.run( { title: 'X', ...setting } );
+			} );
+			expect( runAbility ).toHaveBeenLastCalledWith(
+				'cortext/add-property',
+				{ collection: 5, name: 'X', ...setting }
+			);
+		}
 	} );
 
 	it( 'surfaces errors via `error` and rethrows', async () => {
-		const apiError = new Error( 'boom' );
-		apiFetch.mockRejectedValueOnce( apiError );
+		const abilityError = new Error( 'boom' );
+		runAbility.mockRejectedValueOnce( abilityError );
 
 		const { result } = renderHook( () => useCreateField( 5 ) );
 		await act( async () => {
@@ -163,7 +128,7 @@ describe( 'useCreateField', () => {
 			).rejects.toThrow( 'boom' );
 		} );
 
-		expect( result.current.error ).toBe( apiError );
+		expect( result.current.error ).toBe( abilityError );
 		expect( mockDispatch.invalidateResolution ).not.toHaveBeenCalled();
 	} );
 } );

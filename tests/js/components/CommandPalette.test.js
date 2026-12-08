@@ -81,6 +81,11 @@ jest.mock( '../../../src/components/DocumentPaletteCommands', () => ( {
 	default: () => null,
 } ) );
 
+jest.mock( '../../../src/components/CollectionPaletteCommands', () => ( {
+	__esModule: true,
+	default: () => null,
+} ) );
+
 jest.mock( '../../../src/components/PlacePaletteCommands', () => ( {
 	__esModule: true,
 	default: () => null,
