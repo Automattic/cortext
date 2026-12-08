@@ -1813,7 +1813,18 @@ final class FieldsController {
 			);
 		}
 
-		$target_type = (string) get_post_meta( $target_field_id, 'type', true );
+		$error = self::rollup_target_error( $aggregator, (string) get_post_meta( $target_field_id, 'type', true ) );
+		return $error ?? true;
+	}
+
+	/**
+	 * Why a rollup's calculation can't read a property of this type, or
+	 * null when it can. Imports check this before creating a rollup too.
+	 *
+	 * @param string $aggregator  Rollup aggregator.
+	 * @param string $target_type Type of the property it reads.
+	 */
+	public static function rollup_target_error( string $aggregator, string $target_type ): ?WP_Error {
 		if ( 'rollup' === $target_type ) {
 			return new WP_Error(
 				'cortext_rollup_of_rollup_unsupported',
@@ -1844,7 +1855,7 @@ final class FieldsController {
 			);
 		}
 
-		return true;
+		return null;
 	}
 
 	/**

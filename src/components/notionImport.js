@@ -82,27 +82,38 @@ export function disconnect() {
 }
 
 /**
- * GET `path`, trying again the way import ticks do when it fails with a
- * rate limit or a server error. Listing can fail either way: it walks up
- * Notion's blocks to place items that sit in a column or a toggle.
+ * A request that reads from Notion and writes nothing, tried again the way
+ * import ticks are when it fails with a rate limit or a server error.
+ * Listing can fail either way: it walks up Notion's blocks to place items
+ * that sit in a column or a toggle.
  *
- * @param {string} path REST path.
+ * @param {Object}      options        `apiFetch` options.
+ * @param {Object}      [retry]        How to wait.
+ * @param {AbortSignal} [retry.signal] Stops trying again once aborted;
+ *                                     the last error is thrown.
+ * @param {Function}    [retry.onWait] Told the seconds before the next
+ *                                     try, and 0 when it starts.
  * @return {Promise<Object>} The response.
  */
-async function getRetrying( path ) {
+export async function fetchRetrying( options, { signal, onWait } = {} ) {
 	let failures = 0;
 	while ( true ) {
 		try {
-			return await apiFetch( { path } );
+			return await apiFetch( options );
 		} catch ( err ) {
 			const wait = retryWait( err, failures );
-			if ( wait === null ) {
+			if ( wait === null || signal?.aborted ) {
 				throw err;
 			}
 			if ( err?.data?.status !== 429 ) {
 				failures += 1;
 			}
+			onWait?.( wait );
 			await sleep( wait * 1000 );
+			if ( signal?.aborted ) {
+				throw err;
+			}
+			onWait?.( 0 );
 		}
 	}
 }
@@ -115,7 +126,7 @@ async function getRetrying( path ) {
  * @return {Promise<{collections: Array}>} The list of collections.
  */
 export function extractCollections() {
-	return getRetrying( '/cortext/v1/notion/collections' );
+	return fetchRetrying( { path: '/cortext/v1/notion/collections' } );
 }
 
 /**
@@ -132,11 +143,11 @@ export async function extractPages( onBatch ) {
 	const pages = [];
 	let cursor = null;
 	while ( true ) {
-		const batch = await getRetrying(
-			cursor
+		const batch = await fetchRetrying( {
+			path: cursor
 				? addQueryArgs( '/cortext/v1/notion/pages', { cursor } )
-				: '/cortext/v1/notion/pages'
-		);
+				: '/cortext/v1/notion/pages',
+		} );
 		pages.push( ...batch.pages );
 		cursor = batch.next_cursor;
 		if ( ! cursor ) {

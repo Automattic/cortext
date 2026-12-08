@@ -17,6 +17,7 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Import\Report;
 use Cortext\Import\ReportStore;
 use Cortext\PostType\Document;
 use WP_REST_Response;
@@ -96,34 +97,10 @@ final class ImportsController {
 	private function format_import( array $import ): array {
 		$document = $this->target( (int) ( $import['document_id'] ?? 0 ) );
 
-		$skipped = array();
-		foreach ( (array) ( $import['skipped'] ?? array() ) as $reason => $entry ) {
-			$documents = array();
-			foreach ( (array) ( $entry['documents'] ?? array() ) as $id => $losses ) {
-				$target = $this->target( (int) $id );
-				if ( null === $target ) {
-					continue;
-				}
-				$target['kinds']  = (object) ( $losses['kinds'] ?? array() );
-				$target['labels'] = array_values( (array) ( $losses['labels'] ?? array() ) );
-				$target['causes'] = array_map(
-					static fn( $cause ): array => array(
-						'cause'  => (string) ( $cause['cause'] ?? '' ),
-						'label'  => (string) ( $cause['label'] ?? '' ),
-						'detail' => (string) ( $cause['detail'] ?? '' ),
-					),
-					array_values( (array) ( $losses['causes'] ?? array() ) )
-				);
-				$documents[]      = $target;
-			}
-
-			$skipped[] = array(
-				'reason'    => (string) $reason,
-				'count'     => (int) ( $entry['count'] ?? 0 ),
-				'kinds'     => (object) ( $entry['kinds'] ?? array() ),
-				'documents' => $documents,
-			);
-		}
+		$skipped = Report::for_display(
+			(array) ( $import['skipped'] ?? array() ),
+			fn( $id ): ?array => $this->target( (int) $id )
+		);
 
 		return array(
 			'id'          => (string) ( $import['id'] ?? '' ),

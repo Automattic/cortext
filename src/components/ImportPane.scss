@@ -395,3 +395,12 @@
 		min-width: 0;
 	}
 }
+
+// A collection the preview lists isn't a document yet, so its name is text
+// laid out like the links Imports shows.
+.cortext-import-preview__name {
+	display: inline-flex;
+	align-items: center;
+	gap: $grid-unit-10;
+	font-weight: 500;
+}

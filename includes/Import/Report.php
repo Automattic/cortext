@@ -25,8 +25,10 @@
  * `file_not_copied`) and the kind says what it was, in the source's own
  * terms (a block or property type). The document is where to go to fix it
  * by hand: the document that lost content, or the collection when the loss
- * belongs to it. Counts stay exact; only the list of documents is capped,
- * and whatever happened past the cap is `count` minus what's listed.
+ * belongs to it. A preview of an import, which has no documents yet, keys
+ * its losses by the id the source gives the collection instead. Counts
+ * stay exact; only the list of documents is capped, and whatever happened
+ * past the cap is `count` minus what's listed.
  *
  * A cause narrows the reason down, so the Import screen can say what to do
  * about it. Reports saved before causes existed simply have none. Causes
@@ -108,18 +110,19 @@ final class Report {
 	/**
 	 * Records something that didn't come across.
 	 *
-	 * @param string $reason      Why it was lost.
-	 * @param string $kind        What it was.
-	 * @param int    $document_id Where to fix it.
-	 * @param int    $count       How many.
-	 * @param string $label       Name to show next to the document, like a
-	 *                            property's name.
-	 * @param string $cause       What went wrong, more precisely than the
-	 *                            reason; see the class docblock.
-	 * @param string $detail      What the cause refers to, like the
-	 *                            property a rollup depends on.
+	 * @param string     $reason      Why it was lost.
+	 * @param string     $kind        What it was.
+	 * @param int|string $document_id Where to fix it: a document, or for a
+	 *                                preview, the source's id for it.
+	 * @param int        $count       How many.
+	 * @param string     $label       Name to show next to the document, like a
+	 *                                property's name.
+	 * @param string     $cause       What went wrong, more precisely than the
+	 *                                reason; see the class docblock.
+	 * @param string     $detail      What the cause refers to, like the
+	 *                                property a rollup depends on.
 	 */
-	public function add( string $reason, string $kind, int $document_id, int $count = 1, string $label = '', string $cause = '', string $detail = '' ): void {
+	public function add( string $reason, string $kind, int|string $document_id, int $count = 1, string $label = '', string $cause = '', string $detail = '' ): void {
 		if ( $count < 1 ) {
 			return;
 		}
@@ -171,6 +174,49 @@ final class Report {
 				$this->add( (string) $reason, (string) $kind, $document_id, (int) $count );
 			}
 		}
+	}
+
+	/**
+	 * A saved report in the shape the Import screen renders: a list of
+	 * reasons, each with its counts and the documents it happened to.
+	 * Documents `$target` returns null for, like ones the user can't open,
+	 * are left out of the list but still counted.
+	 *
+	 * @param array<string,array> $reasons Saved report.
+	 * @param callable            $target  Display data for a document key,
+	 *                                     or null.
+	 * @return array[]
+	 */
+	public static function for_display( array $reasons, callable $target ): array {
+		$skipped = array();
+		foreach ( $reasons as $reason => $entry ) {
+			$documents = array();
+			foreach ( (array) ( $entry['documents'] ?? array() ) as $id => $losses ) {
+				$document = $target( $id );
+				if ( null === $document ) {
+					continue;
+				}
+				$document['kinds']  = (object) ( $losses['kinds'] ?? array() );
+				$document['labels'] = array_values( (array) ( $losses['labels'] ?? array() ) );
+				$document['causes'] = array_map(
+					static fn( $cause ): array => array(
+						'cause'  => (string) ( $cause['cause'] ?? '' ),
+						'label'  => (string) ( $cause['label'] ?? '' ),
+						'detail' => (string) ( $cause['detail'] ?? '' ),
+					),
+					array_values( (array) ( $losses['causes'] ?? array() ) )
+				);
+				$documents[]        = $document;
+			}
+
+			$skipped[] = array(
+				'reason'    => (string) $reason,
+				'count'     => (int) ( $entry['count'] ?? 0 ),
+				'kinds'     => (object) ( $entry['kinds'] ?? array() ),
+				'documents' => $documents,
+			);
+		}
+		return $skipped;
 	}
 
 	/**

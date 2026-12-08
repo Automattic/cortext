@@ -17,14 +17,9 @@ import {
 import { chevronDown, chevronRight } from '@wordpress/icons';
 import { useNavigate } from '@tanstack/react-router';
 
-import {
-	causeLines,
-	documentCount,
-	documentDetail,
-	fetchImports,
-	reasonLabel,
-} from './importReport';
+import { causeLines, fetchImports, reasonLabel } from './importReport';
 import { ImportJobLine } from './ImportJobStatus';
+import ReasonGroup from './ImportReasonGroup';
 import { updateSummary } from './notionUpdateSummary';
 import { documentTitle, listIconForRecord } from '../documents';
 
@@ -276,85 +271,19 @@ function ImportItem( { item, notes = [], isOpen = false } ) {
 					) }
 					{ showSkipped &&
 						item.skipped.map( ( group ) => (
-							<ReasonGroup key={ group.reason } group={ group } />
+							<ReasonGroup
+								key={ group.reason }
+								group={ group }
+								label={ reasonLabel }
+								causes={ causeLines }
+								renderDocument={ ( document ) => (
+									<DocumentLink document={ document } />
+								) }
+							/>
 						) ) }
 				</CardBody>
 			</Card>
 		</li>
-	);
-}
-
-function ReasonGroup( { group } ) {
-	const listed = group.documents.reduce(
-		( sum, document ) => sum + documentCount( document ),
-		0
-	);
-	const rest = group.count - listed;
-
-	return (
-		<div className="cortext-import-history__reason">
-			<Text className="cortext-import-history__reason-label">
-				{ reasonLabel( group.reason, group.count ) }
-			</Text>
-			<ul className="cortext-import-history__documents">
-				{ group.documents.map( ( document ) => {
-					const detail = documentDetail( group.reason, document );
-					const causes = causeLines( group.reason, document );
-					return (
-						<li key={ document.id }>
-							<div className="cortext-import-history__document">
-								<DocumentLink document={ document } />
-								{ detail && (
-									<Text
-										variant="muted"
-										className="cortext-import-history__detail"
-									>
-										{ detail }
-									</Text>
-								) }
-							</div>
-							{ causes.length > 0 && (
-								<ul className="cortext-import-history__causes">
-									{ causes.map(
-										( { text, action }, index ) => (
-											<li key={ index }>
-												<Text variant="muted">
-													{ text }
-												</Text>
-												{ action && (
-													<Text className="cortext-import-history__action">
-														{ ' ' + action }
-													</Text>
-												) }
-											</li>
-										)
-									) }
-								</ul>
-							) }
-						</li>
-					);
-				} ) }
-			</ul>
-			{ rest > 0 && (
-				<Text variant="muted" className="cortext-import-history__rest">
-					{ group.documents.length
-						? sprintf(
-								/* translators: %d: how many more things the list above leaves out */
-								_n(
-									'And %d more not listed here.',
-									'And %d more not listed here.',
-									rest,
-									'cortext'
-								),
-								rest
-						  )
-						: __(
-								'In documents you can’t open from here, like ones in Trash.',
-								'cortext'
-						  ) }
-				</Text>
-			) }
-		</div>
 	);
 }
 
