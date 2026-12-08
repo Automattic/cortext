@@ -113,7 +113,6 @@ import {
 	createTemplate,
 	notifyTemplatesChanged,
 	TEMPLATE_KIND_PAGE,
-	TEMPLATES_EXPERIMENT_ID,
 	useInstantiateTemplate,
 	useTemplates,
 } from '../templates';
@@ -121,10 +120,7 @@ import useSidebarDnd from './sidebar/useSidebarDnd';
 import useSidebarNavigation from './sidebar/useSidebarNavigation';
 import useSidebarTree, { ROOT_PARENT_ID } from './sidebar/useSidebarTree';
 import DocumentRow from './sidebar/DocumentRow';
-import {
-	isExperimentEnabled,
-	isWordPressAffordancesEnabled,
-} from '../settings';
+import { isWordPressAffordancesEnabled } from '../settings';
 import { useSurfaceFocusIntent } from './SurfaceFocusContext';
 import useLifecycleTabFocusIntent from './useLifecycleTabFocusIntent';
 
@@ -240,10 +236,8 @@ export default function Sidebar( {
 	const commandPaletteShortcut = displayShortcut.primary( 'k' );
 	const brandLabel = __( 'Cortext', 'cortext' );
 	const isSettingsMode = isSettingsUri( routeUri );
-	const templatesEnabled = isExperimentEnabled( TEMPLATES_EXPERIMENT_ID );
 	const { templates: pageTemplates } = useTemplates( {
 		kind: TEMPLATE_KIND_PAGE,
-		enabled: templatesEnabled,
 	} );
 	const instantiateTemplate = useInstantiateTemplate();
 
@@ -691,19 +685,13 @@ export default function Sidebar( {
 		isHomeUpdating,
 		autoRenameId,
 		onAutoRenameConsumed: () => setAutoRenameId( null ),
-		onCreateChild: templatesEnabled
-			? createDefaultChildPage
-			: createChildPage,
-		...( templatesEnabled
-			? {
-					onCreateBlankChild: createChildPage,
-					pageTemplates,
-					onCreateChildFromTemplate: ( parentId, template ) =>
-						createFromTemplateAndOpen( template, {
-							parent: parentId,
-						} ),
-			  }
-			: {} ),
+		onCreateChild: createDefaultChildPage,
+		onCreateBlankChild: createChildPage,
+		pageTemplates,
+		onCreateChildFromTemplate: ( parentId, template ) =>
+			createFromTemplateAndOpen( template, {
+				parent: parentId,
+			} ),
 		onCreateChildCollection: createChildCollection,
 	};
 
@@ -913,9 +901,7 @@ export default function Sidebar( {
 														'cortext'
 													) }
 													onClick={
-														templatesEnabled
-															? createDefaultRootPage
-															: createRootPage
+														createDefaultRootPage
 													}
 												/>
 												<Dropdown
@@ -944,109 +930,8 @@ export default function Sidebar( {
 													) }
 													renderContent={ ( {
 														onClose,
-													} ) =>
-														templatesEnabled ? (
-															<>
-																<MenuGroup>
-																	<MenuItem
-																		icon={
-																			page
-																		}
-																		onClick={ () => {
-																			createRootPage();
-																			onClose();
-																		} }
-																	>
-																		{ __(
-																			'Blank document',
-																			'cortext'
-																		) }
-																	</MenuItem>
-																	{ pageTemplates.map(
-																		(
-																			template
-																		) => (
-																			<MenuItem
-																				key={
-																					template.id
-																				}
-																				icon={
-																					page
-																				}
-																				onClick={ () => {
-																					createFromTemplateAndOpen(
-																						template
-																					);
-																					onClose();
-																				} }
-																			>
-																				{ sprintf(
-																					/* translators: %s: template title */
-																					__(
-																						'Create from “%s”',
-																						'cortext'
-																					),
-																					template.title ||
-																						__(
-																							'Untitled template',
-																							'cortext'
-																						)
-																				) }
-																			</MenuItem>
-																		)
-																	) }
-																	<MenuItem
-																		icon={
-																			layout
-																		}
-																		disabled={
-																			isCreatingTemplate
-																		}
-																		onClick={ () => {
-																			createPageTemplate();
-																			onClose();
-																		} }
-																	>
-																		{ __(
-																			'New template',
-																			'cortext'
-																		) }
-																	</MenuItem>
-																	<MenuItem
-																		icon={
-																			cog
-																		}
-																		onClick={ () => {
-																			setIsManagingTemplates(
-																				true
-																			);
-																			onClose();
-																		} }
-																	>
-																		{ __(
-																			'Manage templates…',
-																			'cortext'
-																		) }
-																	</MenuItem>
-																</MenuGroup>
-																<MenuGroup>
-																	<MenuItem
-																		icon={
-																			collectionIcon
-																		}
-																		onClick={ () => {
-																			createRootCollection();
-																			onClose();
-																		} }
-																	>
-																		{ __(
-																			'New collection',
-																			'cortext'
-																		) }
-																	</MenuItem>
-																</MenuGroup>
-															</>
-														) : (
+													} ) => (
+														<>
 															<MenuGroup>
 																<MenuItem
 																	icon={
@@ -1058,10 +943,76 @@ export default function Sidebar( {
 																	} }
 																>
 																	{ __(
-																		'New document',
+																		'Blank document',
 																		'cortext'
 																	) }
 																</MenuItem>
+																{ pageTemplates.map(
+																	(
+																		template
+																	) => (
+																		<MenuItem
+																			key={
+																				template.id
+																			}
+																			icon={
+																				page
+																			}
+																			onClick={ () => {
+																				createFromTemplateAndOpen(
+																					template
+																				);
+																				onClose();
+																			} }
+																		>
+																			{ sprintf(
+																				/* translators: %s: template title */
+																				__(
+																					'Create from “%s”',
+																					'cortext'
+																				),
+																				template.title ||
+																					__(
+																						'Untitled template',
+																						'cortext'
+																					)
+																			) }
+																		</MenuItem>
+																	)
+																) }
+																<MenuItem
+																	icon={
+																		layout
+																	}
+																	disabled={
+																		isCreatingTemplate
+																	}
+																	onClick={ () => {
+																		createPageTemplate();
+																		onClose();
+																	} }
+																>
+																	{ __(
+																		'New template',
+																		'cortext'
+																	) }
+																</MenuItem>
+																<MenuItem
+																	icon={ cog }
+																	onClick={ () => {
+																		setIsManagingTemplates(
+																			true
+																		);
+																		onClose();
+																	} }
+																>
+																	{ __(
+																		'Manage templates…',
+																		'cortext'
+																	) }
+																</MenuItem>
+															</MenuGroup>
+															<MenuGroup>
 																<MenuItem
 																	icon={
 																		collectionIcon
@@ -1077,8 +1028,8 @@ export default function Sidebar( {
 																	) }
 																</MenuItem>
 															</MenuGroup>
-														)
-													}
+														</>
+													) }
 												/>
 											</div>
 										}
@@ -1270,7 +1221,7 @@ export default function Sidebar( {
 					onToggleCollapsed={ onToggleCollapsed }
 				/>
 			) }
-			{ templatesEnabled && isManagingTemplates ? (
+			{ isManagingTemplates ? (
 				<TemplatesManagerModal
 					kind={ TEMPLATE_KIND_PAGE }
 					onEdit={ setEditingTemplateId }
@@ -1294,7 +1245,7 @@ export default function Sidebar( {
 					) : null }
 				</TemplatesManagerModal>
 			) : null }
-			{ templatesEnabled && ! isManagingTemplates && editingTemplateId ? (
+			{ ! isManagingTemplates && editingTemplateId ? (
 				<Suspense fallback={ null }>
 					<TemplateEditorModal
 						key={ editingTemplateId }

@@ -37,9 +37,9 @@ function matchesTemplateChange( detail, kind, collectionId ) {
 	return true;
 }
 
-export function useTemplates( { kind, collectionId, enabled = true } = {} ) {
+export function useTemplates( { kind, collectionId } = {} ) {
 	const [ templates, setTemplates ] = useState( [] );
-	const [ isResolving, setIsResolving ] = useState( enabled );
+	const [ isResolving, setIsResolving ] = useState( true );
 	const [ error, setError ] = useState( null );
 
 	// Only the latest request may update state, so a slow response for a
@@ -49,12 +49,6 @@ export function useTemplates( { kind, collectionId, enabled = true } = {} ) {
 	const refresh = useCallback( async () => {
 		latestRequestRef.current += 1;
 		const request = latestRequestRef.current;
-		if ( ! enabled ) {
-			setTemplates( [] );
-			setIsResolving( false );
-			setError( null );
-			return [];
-		}
 		setIsResolving( true );
 		setError( null );
 		let next = [];
@@ -70,7 +64,7 @@ export function useTemplates( { kind, collectionId, enabled = true } = {} ) {
 			setIsResolving( false );
 		}
 		return next;
-	}, [ kind, collectionId, enabled ] );
+	}, [ kind, collectionId ] );
 
 	useEffect( () => {
 		refresh();
@@ -80,7 +74,7 @@ export function useTemplates( { kind, collectionId, enabled = true } = {} ) {
 	}, [ refresh ] );
 
 	useEffect( () => {
-		if ( ! enabled || typeof window === 'undefined' ) {
+		if ( typeof window === 'undefined' ) {
 			return undefined;
 		}
 		const onTemplatesChanged = ( event ) => {
@@ -94,7 +88,7 @@ export function useTemplates( { kind, collectionId, enabled = true } = {} ) {
 				TEMPLATES_CHANGED_EVENT,
 				onTemplatesChanged
 			);
-	}, [ collectionId, enabled, kind, refresh ] );
+	}, [ collectionId, kind, refresh ] );
 
 	return useMemo(
 		() => ( { templates, isResolving, error, refresh } ),

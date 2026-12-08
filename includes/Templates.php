@@ -18,16 +18,14 @@ use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Template as TemplatePostType;
-use Cortext\Runtime\Experiments;
 use Cortext\Taxonomy\TraitHierarchy;
 use WP_Error;
 use WP_Post;
 
 final class Templates {
 
-	public const EXPERIMENT_ID = 'templates';
-	public const KIND_PAGE     = 'page';
-	public const KIND_ROW      = 'row';
+	public const KIND_PAGE = 'page';
+	public const KIND_ROW  = 'row';
 
 	private const TEMPLATE_HEADER_BLOCKS = array(
 		'core/post-title',
@@ -35,10 +33,6 @@ final class Templates {
 		'cortext/document-icon',
 		'cortext/document-properties',
 	);
-
-	public static function is_enabled(): bool {
-		return ( new Experiments() )->is_enabled( self::EXPERIMENT_ID );
-	}
 
 	public static function sanitize_kind( $value ): string {
 		$kind = is_string( $value ) ? sanitize_key( $value ) : '';
