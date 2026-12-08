@@ -1378,6 +1378,9 @@ describe( 'CollectionDataViews archive actions', () => {
 			'lock-row',
 			'unlock-row',
 			'duplicate-row',
+			// Only in the table: rows are published one by one here.
+			'publish-row',
+			'unpublish-row',
 			'row-visibility',
 			'archive-row',
 			'delete-row',
