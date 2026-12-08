@@ -990,6 +990,14 @@ final class DocumentsController {
 			return $container_error;
 		}
 
+		// A document restored on its own while its parent or collection stays
+		// in Trash would be live but visible nowhere, and deleted with that
+		// container later.
+		$trashed_container_error = $this->cascade->restore_container_error( $id );
+		if ( $trashed_container_error instanceof WP_Error ) {
+			return $trashed_container_error;
+		}
+
 		$result = wp_untrash_post( $id );
 		if ( ! $result ) {
 			return new WP_Error(

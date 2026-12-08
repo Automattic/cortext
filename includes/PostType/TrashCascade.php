@@ -30,6 +30,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Documents;
 use Cortext\FieldValues\FieldValueIndex;
 use Cortext\Relations;
+use WP_Error;
 use WP_Post;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -197,6 +198,47 @@ final class TrashCascade {
 		if ( Document::is_collection( $post_id ) && Documents::is_live_status( (string) get_post_status( $post_id ) ) ) {
 			( new ArchiveCascade() )->unarchive_collection_rows( $post_id );
 		}
+	}
+
+	/**
+	 * Rejects restoring a document that would come back nowhere: a page whose
+	 * parent is in Trash, or a document outside the tree with no live
+	 * collection and at least one of them in Trash. Once the parent or the
+	 * collection is back, the document can be restored too.
+	 *
+	 * @param int $post_id Document about to be restored.
+	 */
+	public function restore_container_error( int $post_id ): ?WP_Error {
+		if ( DocumentPlacement::is_in_tree( $post_id ) ) {
+			$parent_id = (int) wp_get_post_parent_id( $post_id );
+			if ( $parent_id < 1 || Documents::STATUS_TRASH !== get_post_status( $parent_id ) ) {
+				return null;
+			}
+
+			return new WP_Error(
+				'cortext_document_trashed_container',
+				__( 'Couldn\'t restore this document. Restore its parent first.', 'cortext' ),
+				array( 'status' => 409 )
+			);
+		}
+
+		$has_trashed_collection = false;
+		foreach ( DocumentCascade::other_memberships( $post_id, 0 ) as $collection_id ) {
+			$collection_status = (string) get_post_status( $collection_id );
+			if ( Documents::is_live_status( $collection_status ) ) {
+				return null;
+			}
+			$has_trashed_collection = $has_trashed_collection || Documents::STATUS_TRASH === $collection_status;
+		}
+		if ( ! $has_trashed_collection ) {
+			return null;
+		}
+
+		return new WP_Error(
+			'cortext_document_trashed_container',
+			__( 'Couldn\'t restore this document. Restore its collection first.', 'cortext' ),
+			array( 'status' => 409 )
+		);
 	}
 
 	/**
