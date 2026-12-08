@@ -73,6 +73,7 @@ import useTemplateEditing from '../templates/useTemplateEditing';
 import { TEMPLATE_REFERENCES_CSS } from '../templates/editorStyles';
 import DocumentPublishToggle from './DocumentPublishToggle';
 import EditorBody from './EditorBody';
+import OutlineRail from './OutlineRail';
 import { PostLockFailureNotice, PostLockModal } from './PostLockControls';
 import PublishedStyleNotice from './PublishedStyleNotice';
 import { CanvasProgressBar } from './Skeleton';
@@ -832,6 +833,9 @@ export function CanvasEditor( {
 							onReady={ onDisplayedPost }
 							onRestored={ onRestored }
 						/>
+						{ isActive && isEditorSurfaceDisplayed && (
+							<OutlineRail />
+						) }
 					</>
 				}
 				secondarySidebar={ secondarySidebar }
