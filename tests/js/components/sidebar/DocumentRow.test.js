@@ -133,10 +133,13 @@ function renderRow( overrides = {}, wrapperProps = {} ) {
 const originalError = console.error;
 beforeEach( () => {
 	mockRename.mockReset();
+	mockRename.mockResolvedValue( null );
 	mockDuplicate.mockReset();
+	mockDuplicate.mockResolvedValue( null );
 	mockArchive.mockReset();
 	mockArchive.mockResolvedValue( null );
 	mockTrash.mockReset();
+	mockTrash.mockResolvedValue( null );
 	mockRequestFromActivation.mockReset();
 	jest.spyOn( console, 'error' ).mockImplementation( ( ...args ) => {
 		const first = args[ 0 ];
@@ -426,6 +429,18 @@ describe( 'DocumentRow (hierarchical mode)', () => {
 		);
 		fireEvent.click( archiveItem );
 		expect( mockArchive ).toHaveBeenCalledWith( props.record );
+	} );
+
+	it( 'leaves a failed move to Trash to the snackbar the action shows', async () => {
+		mockTrash.mockRejectedValueOnce( new Error( 'Trash failed.' ) );
+		const { container } = renderRow();
+		fireEvent.click( container.querySelector( '.cortext-sidebar__menu' ) );
+		fireEvent.click(
+			screen.getByRole( 'menuitem', { name: 'Move to Trash' } )
+		);
+
+		await waitFor( () => expect( mockTrash ).toHaveBeenCalled() );
+		expect( select( noticesStore ).getNotices() ).toEqual( [] );
 	} );
 
 	it( 'leaves a failed archive to the snackbar the action shows', async () => {

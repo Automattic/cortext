@@ -522,6 +522,7 @@ export async function trashDocument( record, ctx ) {
 	notifySidebarTreeChanged();
 	notifyDocumentTrashChanged();
 	notifyDocumentArchiveChanged( { action: 'trash' } );
+	notifyCollectionRowsChanged();
 	await cascadeFavorites(
 		ctx,
 		collectCascadeIds( record, deleted?.cascade_deleted ),

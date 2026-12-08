@@ -159,7 +159,7 @@ export default function DocumentRow( {
 		const next = draftTitle.trim();
 		const previous = record.title?.raw ?? record.title?.rendered ?? '';
 		if ( next && next !== previous ) {
-			rename( record, next );
+			rename( record, next ).catch( () => {} );
 		}
 		setIsRenaming( false );
 	}
@@ -462,7 +462,9 @@ export default function DocumentRow( {
 									<MenuItem
 										icon={ copy }
 										onClick={ () => {
-											duplicate( record );
+											duplicate( record ).catch(
+												() => {}
+											);
 											onClose();
 										} }
 									>
@@ -481,7 +483,7 @@ export default function DocumentRow( {
 										icon={ trashIcon }
 										isDestructive
 										onClick={ () => {
-											trash( record );
+											trash( record ).catch( () => {} );
 											onClose();
 										} }
 									>

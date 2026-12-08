@@ -597,6 +597,7 @@ export function PageActionsPanel( { postId } ) {
 		if ( isHome ) {
 			return;
 		}
+		setError( null );
 		try {
 			await setHomeDocument(
 				{ id: postId },
@@ -631,6 +632,7 @@ export function PageActionsPanel( { postId } ) {
 
 	// The lifecycle actions report their own failures in a snackbar.
 	const trashPage = useCallback( async () => {
+		setError( null );
 		setIsTrashing( true );
 		try {
 			await trashDocument( { id: postId }, lifecycleCtx );
@@ -641,6 +643,7 @@ export function PageActionsPanel( { postId } ) {
 	}, [ lifecycleCtx, postId ] );
 
 	const archivePage = useCallback( async () => {
+		setError( null );
 		setIsArchiving( true );
 		try {
 			await archiveDocument( { id: postId }, lifecycleCtx );
@@ -651,6 +654,7 @@ export function PageActionsPanel( { postId } ) {
 	}, [ lifecycleCtx, postId ] );
 
 	const toggleFreeze = useCallback( async () => {
+		setError( null );
 		setIsFreezing( true );
 		try {
 			await ( isFrozen ? unfreezeDocument : freezeDocument )(

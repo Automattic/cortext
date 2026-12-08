@@ -1479,7 +1479,6 @@ export default function CollectionDataViews( {
 					clearSelection: options.clearSelectionOnSuccess ?? false,
 				} );
 				refresh();
-				notifyCollectionRowsChanged();
 				return;
 			}
 

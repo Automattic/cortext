@@ -1448,6 +1448,78 @@ describe( 'CollectionDataViews archive actions', () => {
 			path: '/cortext/v1/documents/1/unarchive',
 			method: 'POST',
 		} );
+		// The single-document Undo offers its own Undo, as in the sidebar.
+		expect(
+			latestNotice( 'cortext-document-unarchive-success' ).actions.map(
+				( { label } ) => label
+			)
+		).toEqual( [ 'Undo' ] );
+	} );
+
+	it( 'closes the open row once the editors are saved, before archiving it', async () => {
+		const row = { id: 1, title: { raw: 'One' } };
+		useOpenDocumentId.mockReturnValue( 1 );
+		const { action } = renderRowActions( [ row ] );
+		apiFetch.mockReset().mockResolvedValueOnce( {
+			archived: [ 1 ],
+			post: { id: 1, status: 'crtxt_archived' },
+		} );
+
+		await act( async () => {
+			await action( 'archive-row' ).callback( [ row ] );
+		} );
+
+		expect(
+			mockFlushActiveEditor.mock.invocationCallOrder[ 0 ]
+		).toBeLessThan( mockCloseDocument.mock.invocationCallOrder[ 0 ] );
+		expect( mockCloseDocument.mock.invocationCallOrder[ 0 ] ).toBeLessThan(
+			apiFetch.mock.invocationCallOrder[ 0 ]
+		);
+		expect(
+			latestNotice( 'cortext-document-archive-success' ).content
+		).toBe( 'Document archived.' );
+	} );
+
+	it( 'takes a row out of the table again when the restore is undone', async () => {
+		const row = { id: 1, title: { raw: 'One' } };
+		const { action } = renderRowActions( [ row ] );
+		const rowsChanged = jest.fn();
+		window.addEventListener( COLLECTION_ROWS_CHANGED_EVENT, rowsChanged );
+		try {
+			apiFetch
+				.mockReset()
+				.mockResolvedValueOnce( { id: 1, status: 'trash' } );
+			await act( async () => {
+				await action( 'delete-row' ).callback( [ row ] );
+			} );
+			apiFetch.mockResolvedValueOnce( {
+				restored: [ 1 ],
+				post: { id: 1, status: 'private' },
+			} );
+			await act( async () => {
+				await latestNotice( 'cortext-document-trash-success' )
+					.actions.find( ( { label } ) => label === 'Undo' )
+					.onClick();
+			} );
+			rowsChanged.mockClear();
+			apiFetch.mockResolvedValueOnce( { id: 1, status: 'trash' } );
+			await act( async () => {
+				await latestNotice( 'cortext-document-restore-success' )
+					.actions.find( ( { label } ) => label === 'Undo' )
+					.onClick();
+			} );
+		} finally {
+			window.removeEventListener(
+				COLLECTION_ROWS_CHANGED_EVENT,
+				rowsChanged
+			);
+		}
+
+		expect( apiFetch ).toHaveBeenLastCalledWith( {
+			path: '/wp/v2/crtxt_documents/1',
+			method: 'DELETE',
+		} );
+		expect( rowsChanged ).toHaveBeenCalled();
 	} );
 
 	it( 'duplicates a row in place and offers to open the copy', async () => {

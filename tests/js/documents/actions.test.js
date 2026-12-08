@@ -24,9 +24,12 @@ import apiFetch from '@wordpress/api-fetch';
 import {
 	archiveDocument,
 	createDocument,
+	duplicateDocument,
 	emptyTrash,
 	freezeDocument,
+	renameDocument,
 	restoreDocument,
+	setHomeDocument,
 	restoreDocuments,
 	trashDocument,
 	unarchiveDocument,
@@ -1099,4 +1102,65 @@ describe( 'document lock', () => {
 			);
 		}
 	);
+} );
+
+describe( 'failure snackbars', () => {
+	beforeEach( () => {
+		apiFetch.mockReset();
+	} );
+
+	async function expectReportedOnce( run, ctx, id ) {
+		await expect( run ).rejects.toThrow( 'Nope' );
+		expect( ctx.createErrorNotice ).toHaveBeenCalledTimes( 1 );
+		expect( ctx.createErrorNotice ).toHaveBeenCalledWith( 'Nope', {
+			id,
+			type: 'snackbar',
+		} );
+	}
+
+	it( 'reports a failed rename', async () => {
+		const ctx = makeCtx( {
+			saveEntityRecord: jest
+				.fn()
+				.mockRejectedValue( new Error( 'Nope' ) ),
+			touchRecent: jest.fn(),
+		} );
+
+		await expectReportedOnce(
+			renameDocument( { id: 7, status: 'private' }, 'New name', ctx ),
+			ctx,
+			'cortext-document-rename-error'
+		);
+		expect( ctx.saveEntityRecord ).toHaveBeenCalledWith(
+			'postType',
+			DOCUMENT_POST_TYPE,
+			{ id: 7, title: 'New name' },
+			{ throwOnError: true }
+		);
+		expect( ctx.touchRecent ).not.toHaveBeenCalled();
+	} );
+
+	it( 'reports a failed duplicate', async () => {
+		const ctx = makeCtx( { navigate: jest.fn() } );
+		apiFetch.mockRejectedValueOnce( new Error( 'Nope' ) );
+
+		await expectReportedOnce(
+			duplicateDocument( { id: 7 }, ctx ),
+			ctx,
+			'cortext-document-duplicate-error'
+		);
+		expect( ctx.navigate ).not.toHaveBeenCalled();
+	} );
+
+	it( 'reports a failed set as home', async () => {
+		const ctx = makeCtx( {
+			setHome: jest.fn().mockRejectedValue( new Error( 'Nope' ) ),
+		} );
+
+		await expectReportedOnce(
+			setHomeDocument( { id: 7 }, ctx ),
+			ctx,
+			'cortext-document-home-error'
+		);
+	} );
 } );
