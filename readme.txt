@@ -4,7 +4,7 @@ Tags: knowledge-base, collections, custom-post-types, block-editor, publishing
 Requires at least: 7.2
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 0.5.1
+Stable tag: 0.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -78,6 +78,109 @@ OpenStreetMap's Nominatim usage policy (https://operations.osmfoundation.org/pol
 1. The Cortext workspace showing a seeded Library page with a catalog table and detail panel.
 
 == Changelog ==
+
+= 0.6.0 =
+Enhancements:
+
+**Canvas**
+
+* Show links that can't be embedded as bookmark cards. ([#576](https://github.com/Automattic/cortext/pull/576))
+* Add a callout block. ([#597](https://github.com/Automattic/cortext/pull/597))
+* Add a to-do list block. ([#664](https://github.com/Automattic/cortext/pull/664))
+* Give each callout preset its own icon. ([#686](https://github.com/Automattic/cortext/pull/686))
+
+**Collections**
+
+* Add a Files & media property. ([#578](https://github.com/Automattic/cortext/pull/578))
+* Use a Files & media property as the grid card preview. ([#579](https://github.com/Automattic/cortext/pull/579))
+* Add an ID property that numbers documents. ([#601](https://github.com/Automattic/cortext/pull/601))
+* Add a Status property with fixed workflow groups. ([#681](https://github.com/Automattic/cortext/pull/681))
+* Let each Status option pick an icon from its group. ([#682](https://github.com/Automattic/cortext/pull/682))
+* Turn a select into a Status, and back. ([#689](https://github.com/Automattic/cortext/pull/689))
+* Look places up on OpenStreetMap. ([#694](https://github.com/Automattic/cortext/pull/694))
+* Filter a Status by its group. ([#712](https://github.com/Automattic/cortext/pull/712))
+* Add a Person property. ([#713](https://github.com/Automattic/cortext/pull/713))
+* Add a board layout to collection views. ([#718](https://github.com/Automattic/cortext/pull/718))
+* Move board cards between columns. ([#719](https://github.com/Automattic/cortext/pull/719))
+* Reorder board cards within a column. ([#720](https://github.com/Automattic/cortext/pull/720))
+* Create documents from a board column. ([#721](https://github.com/Automattic/cortext/pull/721))
+* Show boards on published pages. ([#722](https://github.com/Automattic/cortext/pull/722))
+* Tell agents which collections a collection is a kind of. ([#738](https://github.com/Automattic/cortext/pull/738))
+* Add Jane Austen and her novels to the sample library. ([#743](https://github.com/Automattic/cortext/pull/743))
+
+**Other**
+
+* Mention people with @. ([#598](https://github.com/Automattic/cortext/pull/598))
+* Add a phone number property. ([#602](https://github.com/Automattic/cortext/pull/602))
+* Import the content of Notion rows. ([#609](https://github.com/Automattic/cortext/pull/609))
+* Keep the Notion connection on the server. ([#610](https://github.com/Automattic/cortext/pull/610))
+* Import tables, columns, media and page links from Notion. ([#611](https://github.com/Automattic/cortext/pull/611))
+* Pick an end date for date properties. ([#627](https://github.com/Automattic/cortext/pull/627))
+* Keep what each import skipped under Recent imports. ([#662](https://github.com/Automattic/cortext/pull/662))
+* Update earlier database imports instead of copying them. ([#663](https://github.com/Automattic/cortext/pull/663))
+* Import Notion pages with everything nested in them. ([#667](https://github.com/Automattic/cortext/pull/667))
+* Copy Notion images and files into the media library. ([#668](https://github.com/Automattic/cortext/pull/668))
+* Import several Notion collections at once. ([#672](https://github.com/Automattic/cortext/pull/672))
+* Keep Notion relations between imported collections. ([#673](https://github.com/Automattic/cortext/pull/673))
+* Import Notion callouts as callout blocks. ([#674](https://github.com/Automattic/cortext/pull/674))
+* Recreate Notion rollups. ([#675](https://github.com/Automattic/cortext/pull/675))
+* Recreate Notion formulas. ([#676](https://github.com/Automattic/cortext/pull/676))
+* Import Notion IDs as ID properties. ([#678](https://github.com/Automattic/cortext/pull/678))
+* Update earlier page imports instead of copying them. ([#684](https://github.com/Automattic/cortext/pull/684))
+* Import Notion Files properties. ([#692](https://github.com/Automattic/cortext/pull/692))
+* Add a Place property and bring Notion places across. ([#693](https://github.com/Automattic/cortext/pull/693))
+* Bring in the first view of each Notion database. ([#697](https://github.com/Automattic/cortext/pull/697))
+* Start Notion imports from a guided connection screen. ([#699](https://github.com/Automattic/cortext/pull/699))
+* Pick what to import from Notion in one tree. ([#700](https://github.com/Automattic/cortext/pull/700))
+* Follow Notion imports from one Imports list. ([#701](https://github.com/Automattic/cortext/pull/701))
+* Open attached files from the files editor. ([#706](https://github.com/Automattic/cortext/pull/706))
+* Keep Notion relations to collections imported before. ([#710](https://github.com/Automattic/cortext/pull/710))
+* Keep Notion's created and edited dates on imported rows and pages. ([#715](https://github.com/Automattic/cortext/pull/715))
+* Bring Notion tabs, meeting notes, colors and inline formats across. ([#716](https://github.com/Automattic/cortext/pull/716))
+* Warn only about Notion links the import would lose. ([#717](https://github.com/Automattic/cortext/pull/717))
+* Bring in Notion boards as boards. ([#724](https://github.com/Automattic/cortext/pull/724))
+* Let a Person property hold people without an account. ([#725](https://github.com/Automattic/cortext/pull/725))
+* Show Notion databases on pages with the view they had there. ([#726](https://github.com/Automattic/cortext/pull/726))
+* Bring Notion's own icons across as SVG. ([#729](https://github.com/Automattic/cortext/pull/729))
+* Import a Notion export file. ([#733](https://github.com/Automattic/cortext/pull/733))
+* Bring a Notion export's databases in as collections. ([#734](https://github.com/Automattic/cortext/pull/734))
+* Pick what to import from a Notion export. ([#735](https://github.com/Automattic/cortext/pull/735))
+* Show linked databases from a Notion export as their collection. ([#742](https://github.com/Automattic/cortext/pull/742))
+* Say why something wasn't imported in the import report. ([#744](https://github.com/Automattic/cortext/pull/744))
+* Dry run a Notion import to see what it would leave out. ([#747](https://github.com/Automattic/cortext/pull/747))
+* Show what needs a look first in the import report. ([#748](https://github.com/Automattic/cortext/pull/748))
+* Match imported Notion people by name, and bring Created by across. ([#766](https://github.com/Automattic/cortext/pull/766))
+
+Bug fixes:
+
+**Canvas**
+
+* Keep the session check out of the editor canvas. ([#680](https://github.com/Automattic/cortext/pull/680))
+
+**Collections**
+
+* Let the document abilities set properties from every trait. ([#583](https://github.com/Automattic/cortext/pull/583))
+* Show a new trait's properties in one step, without the jump. ([#696](https://github.com/Automattic/cortext/pull/696))
+* Keep each group together in grouped collection views. ([#698](https://github.com/Automattic/cortext/pull/698))
+* Open links and related documents from editable cells. ([#703](https://github.com/Automattic/cortext/pull/703))
+* Close a cell editor when its own button closes the dropdown. ([#709](https://github.com/Automattic/cortext/pull/709))
+* Keep built-in properties out of Add property. ([#711](https://github.com/Automattic/cortext/pull/711))
+* Keep list rows on one line when many properties are visible. ([#727](https://github.com/Automattic/cortext/pull/727))
+* Stop treating a row's first collection as its only one. ([#730](https://github.com/Automattic/cortext/pull/730))
+* Only show a row's collection when I can read it. ([#737](https://github.com/Automattic/cortext/pull/737))
+* Refuse archived documents in an archived collection. ([#739](https://github.com/Automattic/cortext/pull/739))
+
+**Desktop**
+
+* Keep local links in the desktop app's main window. ([#705](https://github.com/Automattic/cortext/pull/705))
+
+**Other**
+
+* Unbreak the Notion import rights test on main. ([#687](https://github.com/Automattic/cortext/pull/687))
+* Nest Notion items that sit in a column or toggle under their page. ([#704](https://github.com/Automattic/cortext/pull/704))
+* Keep documents that live elsewhere when a Notion database syncs again. ([#731](https://github.com/Automattic/cortext/pull/731))
+* Keep documents other imports brought in when a Notion page syncs again. ([#740](https://github.com/Automattic/cortext/pull/740))
+* Say when Notion lost a file instead of blaming its type. ([#750](https://github.com/Automattic/cortext/pull/750))
 
 = 0.5.1 =
 Bug fixes:
