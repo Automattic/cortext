@@ -412,6 +412,32 @@ describe( 'mapField', () => {
 		expect( mapped.getValueFormatted( { item } ) ).toBe( 'Bo, Ana' );
 	} );
 
+	it( 'counts a guest-only person row as not empty but filters it as nobody', () => {
+		const mapped = mapField( baseField( { type: 'person' } ) );
+		const item = {
+			meta: { 'field-5': [ { id: 0, guest: true, name: 'Rosa' } ] },
+		};
+
+		expect( mapped.getCalculationValue( { item } ) ).toHaveLength( 1 );
+		expect( mapped.getValue( { item } ) ).toEqual( [] );
+	} );
+
+	it( 'leaves guests out of the person sort, like the server', () => {
+		const mapped = mapField( baseField( { type: 'person' } ) );
+		const zedAndGuest = {
+			meta: {
+				'field-5': [
+					{ id: 1, name: 'Zed' },
+					{ id: 0, guest: true, name: 'Ana' },
+				],
+			},
+		};
+		const bo = { meta: { 'field-5': [ { id: 2, name: 'Bo' } ] } };
+
+		expect( mapped.sort( zedAndGuest, bo, 'asc' ) ).toBe( 1 );
+		expect( mapped.getValue( { item: zedAndGuest } ) ).toEqual( [ 1 ] );
+	} );
+
 	it( 'sorts person rows by their alphabetically first name', () => {
 		const mapped = mapField( baseField( { type: 'person' } ) );
 		const row = ( ...names ) => ( {

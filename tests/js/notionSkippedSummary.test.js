@@ -17,6 +17,17 @@ describe( 'kindLabels', () => {
 } );
 
 describe( 'notesSummary', () => {
+	it( 'says once that people came in by name', () => {
+		expect(
+			notesSummary(
+				[ { collection: 'Tasks', reason: 'people_by_name' } ],
+				true
+			)
+		).toEqual( [
+			'People came in by name only: Notion didn’t share their emails, so nobody could be matched to an account here.',
+		] );
+	} );
+
 	it( 'says what a Notion view lost on the way in', () => {
 		expect(
 			notesSummary( [

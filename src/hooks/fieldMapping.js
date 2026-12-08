@@ -615,20 +615,29 @@ export function mapField( field, people = [] ) {
 		case 'person': {
 			// Filters match user IDs; the choices are the people the
 			// collection already shows. Sorting compares each row's
-			// alphabetically first name, like the server.
+			// alphabetically first user name, like the server, which
+			// leaves guests out.
 			const namesOf = ( item ) =>
 				peopleFromValue( fieldValue( item, id ) ).map(
 					( person ) => person.name
 				);
-			const firstName = ( item ) => namesOf( item ).sort()[ 0 ] ?? '';
+			const firstName = ( item ) =>
+				peopleFromValue( fieldValue( item, id ) )
+					.filter( ( person ) => ! person.guest )
+					.map( ( person ) => person.name )
+					.sort()[ 0 ] ?? '';
 			return {
 				...base,
 				type: 'array',
 				elements: personElements( people ),
+				// Guests have no user ID, so filters skip them.
 				getValue: ( { item } ) =>
-					peopleFromValue( fieldValue( item, id ) ).map(
-						( person ) => person.id
-					),
+					peopleFromValue( fieldValue( item, id ) )
+						.filter( ( person ) => ! person.guest )
+						.map( ( person ) => person.id ),
+				// Counts everyone the cell shows, guests too, as the server does.
+				getCalculationValue: ( { item } ) =>
+					peopleFromValue( fieldValue( item, id ) ),
 				getValueFormatted: ( { item } ) => namesOf( item ).join( ', ' ),
 				sort: ( a, b, direction ) => {
 					const diff = firstName( a ).localeCompare( firstName( b ) );

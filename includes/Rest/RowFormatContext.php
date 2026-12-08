@@ -45,4 +45,12 @@ final class RowFormatContext {
 	 * @var bool
 	 */
 	public bool $person_avatars = true;
+
+	/**
+	 * Whether guests in person values carry their email. Only editors see
+	 * it, so they can save the guest back without losing it.
+	 *
+	 * @var bool
+	 */
+	public bool $guest_emails = false;
 }

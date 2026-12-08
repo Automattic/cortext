@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\CLI\Dev\SeedImageFetcher;
 use Cortext\Documents;
 use Cortext\FieldValues\FieldValueStore;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\Fields\DateValue;
 use Cortext\Fields\FieldDefaults;
@@ -3799,7 +3800,11 @@ final class SeedDummyCollections {
 						'Reminder' => '',
 						'Tags'     => array( 'api', 'testing' ),
 						'Done?'    => false,
-						'Reviewer' => $this->default_seed_user_id(),
+						// Someone without an account on the site, next to a user.
+						'Reviewer' => array(
+							'users'  => array( $this->default_seed_user_id() ),
+							'guests' => array( array( 'name' => 'Rosa Ortega' ) ),
+						),
 						'URL'      => '',
 						'Notes'    => 'Book count, latest book, genres, and average rating should agree with the linked rows.',
 					),
@@ -6166,6 +6171,17 @@ final class SeedDummyCollections {
 			if ( 'multiselect' === $field_types[ $field_name ] && is_array( $value ) ) {
 				foreach ( $value as $item ) {
 					add_post_meta( $entry_id, "field-{$field_id}", $item );
+				}
+				continue;
+			}
+
+			if ( 'person' === $field_types[ $field_name ] && is_array( $value ) ) {
+				foreach ( $value['users'] ?? array() as $user_id ) {
+					add_post_meta( $entry_id, "field-{$field_id}", (int) $user_id );
+				}
+				$guests = PersonGuests::normalize( $value['guests'] ?? array() );
+				if ( '' !== $guests ) {
+					update_post_meta( $entry_id, PersonGuests::key( $field_id ), wp_slash( $guests ) );
 				}
 				continue;
 			}

@@ -6,12 +6,17 @@ import './PersonEdit.scss';
 
 import useDebouncedValue from '../../hooks/useDebouncedValue';
 import { PEOPLE_PER_PAGE, searchPeople } from '../mention/peopleDirectory';
-import PersonChips, { PersonChip, peopleFromValue } from './PersonChips';
+import PersonChips, {
+	PersonChip,
+	peopleFromValue,
+	personKey,
+} from './PersonChips';
 
 // Person cell and property editor. The popover lists the people on the row
 // with a remove button each, and searches the members who can open the row
-// to add more. A field limited to one person swaps instead of adding. Each
-// change saves straight away, like the files editor.
+// to add more. A name that matches nobody can go in as a guest, someone
+// without an account on the site. A field limited to one person swaps
+// instead of adding. Each change saves straight away, like the files editor.
 
 const SEARCH_DEBOUNCE_MS = 200;
 
@@ -32,8 +37,10 @@ export default function PersonEdit( {
 	const [ isOpen, setIsOpen ] = useState( defaultOpen );
 	const [ current, setCurrent ] = useState( () => peopleFromValue( value ) );
 	const [ search, setSearch ] = useState( '' );
-	// `null` until the first search answers.
+	// `null` until the first search answers. `resultsFor` is the term the
+	// results answer, so "Add" only shows once that very term found nobody.
 	const [ results, setResults ] = useState( null );
+	const [ resultsFor, setResultsFor ] = useState( null );
 	const currentRef = useRef( current );
 	const searchRef = useRef( null );
 	const debouncedSearch = useDebouncedValue( search, SEARCH_DEBOUNCE_MS );
@@ -56,6 +63,7 @@ export default function PersonEdit( {
 		searchPeople( debouncedSearch, rowId, perPage ).then( ( people ) => {
 			if ( ! stale ) {
 				setResults( people );
+				setResultsFor( debouncedSearch );
 			}
 		} );
 		return () => {
@@ -73,7 +81,16 @@ export default function PersonEdit( {
 	const save = ( next ) => {
 		currentRef.current = next;
 		setCurrent( next );
-		onSave( next.map( ( person ) => person.id ) );
+		onSave( {
+			users: next
+				.filter( ( person ) => ! person.guest )
+				.map( ( person ) => person.id ),
+			guests: next
+				.filter( ( person ) => person.guest )
+				.map( ( { name, email } ) =>
+					email ? { name, email } : { name }
+				),
+		} );
 	};
 
 	const close = () => {
@@ -94,9 +111,7 @@ export default function PersonEdit( {
 	};
 
 	const remove = ( person ) => {
-		save(
-			currentRef.current.filter( ( entry ) => entry.id !== person.id )
-		);
+		save( currentRef.current.filter( ( entry ) => entry !== person ) );
 		searchRef.current?.focus();
 	};
 
@@ -104,6 +119,19 @@ export default function PersonEdit( {
 	const suggestions = ( results ?? [] ).filter(
 		( person ) => ! chosen.has( person.id )
 	);
+	// Offered once the search for exactly what's typed has answered with
+	// nobody.
+	const guestName = search.trim();
+	const canAddGuest =
+		guestName !== '' &&
+		resultsFor === search &&
+		results.length === 0 &&
+		! current.some(
+			( person ) =>
+				person.guest &&
+				person.name.toLocaleLowerCase() ===
+					guestName.toLocaleLowerCase()
+		);
 
 	return (
 		<>
@@ -135,9 +163,9 @@ export default function PersonEdit( {
 					<div className="cortext-person-edit">
 						{ current.length > 0 ? (
 							<ul className="cortext-person-edit__chosen">
-								{ current.map( ( person ) => (
+								{ current.map( ( person, index ) => (
 									<li
-										key={ person.id }
+										key={ personKey( person, index ) }
 										className="cortext-person-edit__chosen-item"
 									>
 										<PersonChip person={ person } />
@@ -182,7 +210,27 @@ export default function PersonEdit( {
 								) ) }
 							</ul>
 						) : null }
-						{ results !== null && suggestions.length === 0 ? (
+						{ canAddGuest ? (
+							<Button
+								className="cortext-person-edit__result cortext-person-edit__add-guest"
+								onClick={ () =>
+									add( {
+										id: 0,
+										guest: true,
+										name: guestName,
+									} )
+								}
+							>
+								{ sprintf(
+									/* translators: %s: name typed in the people search */
+									__( 'Add “%s”', 'cortext' ),
+									guestName
+								) }
+							</Button>
+						) : null }
+						{ ! canAddGuest &&
+						results !== null &&
+						suggestions.length === 0 ? (
 							<p className="cortext-person-edit__empty">
 								{ __( 'No people found.', 'cortext' ) }
 							</p>
