@@ -1,3 +1,4 @@
+import { renderToString } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
 import { PERSON_ATTRIBUTE, PERSON_CLASS } from './constants';
@@ -38,6 +39,13 @@ export function getMentionCompletion( option ) {
 				{ label }
 			</a>{ ' ' }
 		</>
+	);
+}
+
+// The same document mention as HTML, for blocks that build paragraph content.
+export function getMentionHtml( document ) {
+	return renderToString(
+		getMentionCompletion( { ...document, kind: 'document' } )
 	);
 }
 

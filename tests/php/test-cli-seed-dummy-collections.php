@@ -29,6 +29,7 @@ use WorDBless\BaseTestCase;
 
 final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 
+	use DatabaseSlashing;
 	use InMemoryPostsQuery;
 	use InMemoryTermStore;
 
@@ -54,6 +55,7 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
+		$this->uninstall_database_slashing();
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 
@@ -402,6 +404,38 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->archive_cascade->unarchive( $parent_id );
 
 		$this->assertSame( 'private', get_post_status( $child_id ) );
+	}
+
+	public function test_seed_page_tree_links_children_once(): void {
+		$this->install_database_slashing();
+		$node = array(
+			'title'       => 'Guide',
+			'child_links' => true,
+			'content'     => '<!-- wp:paragraph --><p>Intro</p><!-- /wp:paragraph -->',
+			'children'    => array(
+				array( 'title' => 'First example' ),
+				array( 'title' => 'Second example' ),
+			),
+		);
+
+		$page_id = $this->invoke_seeder_method( 'seed_page_tree', $node, 0 );
+		$this->invoke_seeder_method( 'seed_page_tree', $node, 0 );
+
+		$content   = (string) get_post_field( 'post_content', $page_id );
+		$child_ids = get_posts(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'any',
+				'post_parent' => $page_id,
+				'orderby'     => 'ID',
+				'order'       => 'ASC',
+				'fields'      => 'ids',
+			)
+		);
+		$this->assertSame( array_map( 'intval', $child_ids ), MentionTaxonomy::extract_target_ids( $content ) );
+		$this->assertStringContainsString( '>First example</a></p>', $content );
+		$this->assertSame( 1, substr_count( $content, '>Second example</a>' ) );
+		$this->assertStringContainsString( '<!-- wp:post-title {"level":1', $content );
 	}
 
 	public function test_seed_collection_archives_new_row_with_archived_collection(): void {

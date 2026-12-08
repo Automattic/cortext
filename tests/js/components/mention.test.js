@@ -44,6 +44,7 @@ import {
 } from '../../../src/components/mention/completer';
 import {
 	getMentionCompletion,
+	getMentionHtml,
 	getMentionOptionKeywords,
 	getMentionOptionLabel,
 } from '../../../src/components/mention/options';
@@ -117,6 +118,20 @@ describe( 'mention completer', () => {
 
 		expect( apiFetch ).not.toHaveBeenCalled();
 		expect( options[ 0 ].iconImageUrl ).toBeUndefined();
+	} );
+
+	it( 'builds the same anchor as HTML for an untitled document', () => {
+		const document = { id: 12, title: '', url: '/?p=12' };
+
+		expect( getMentionHtml( document ) ).toBe(
+			renderToString(
+				getMentionCompletion( { ...document, kind: 'document' } )
+			)
+		);
+		expect( getMentionHtml( document ) ).toContain(
+			'data-crtxt-mention="12"'
+		);
+		expect( getMentionHtml( document ) ).toContain( '>(untitled)</a>' );
 	} );
 
 	it( 'saves a plain mention anchor for document completions', () => {

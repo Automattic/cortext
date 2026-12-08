@@ -267,7 +267,9 @@ function RowEditor( {
 	return (
 		<EditorProvider
 			post={ post }
-			settings={ getEditorSettings() }
+			// Rows can't hold pages, and a page open in a peek would have to
+			// leave the peek to open its new subpage, so /page stays out.
+			settings={ getEditorSettings( { canCreateChild: false } ) }
 			useSubRegistry
 		>
 			<CortextLinkSuggestions />

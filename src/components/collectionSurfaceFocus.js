@@ -108,12 +108,17 @@ export function isCollectionTrulyEmpty( { rowsResolved, totalItems, view } ) {
 
 /**
  * Loading may finish after the user moves on. Move focus only while the
- * original control is still mounted and focused.
+ * original control is still mounted and focused. A request made from code
+ * has a `null` origin and stays current until pointer input or a window blur
+ * cancels it.
  *
  * @param {HTMLElement|null|undefined} originElement Activation control.
  * @return {boolean} Whether destination focus may still be applied.
  */
 export function isSurfaceFocusOriginCurrent( originElement ) {
+	if ( originElement === null ) {
+		return true;
+	}
 	return Boolean(
 		originElement?.isConnected &&
 			originElement.ownerDocument?.activeElement === originElement

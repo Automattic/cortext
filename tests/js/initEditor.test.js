@@ -119,6 +119,7 @@ describe( 'ALLOWED_BLOCK_TYPES', () => {
 				'cortext/document-cover',
 				'cortext/document-properties',
 				'cortext/bookmark',
+				'cortext/page',
 			] )
 		);
 	} );
@@ -240,6 +241,22 @@ describe( 'getEditorSettings', () => {
 		const settings = getEditorSettings();
 
 		expect( settings.allowedBlockTypes ).toBe( ALLOWED_BLOCK_TYPES );
+	} );
+
+	it( 'leaves out the page block where documents cannot have children', () => {
+		window.cortextEditorSettings = { styles: [] };
+
+		const settings = getEditorSettings( { canCreateChild: false } );
+
+		expect( settings.styles ).toEqual( [] );
+		expect( settings.allowedBlockTypes ).not.toContain( 'cortext/page' );
+		expect( settings.allowedBlockTypes ).toContain( 'cortext/bookmark' );
+		expect( getEditorSettings() ).toBe(
+			getEditorSettings( { canCreateChild: true } )
+		);
+		expect( getEditorSettings( { canCreateChild: false } ) ).toBe(
+			settings
+		);
 	} );
 } );
 

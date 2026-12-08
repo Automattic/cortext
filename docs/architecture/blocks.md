@@ -1,6 +1,6 @@
 # Editor Blocks
 
-Cortext runs Gutenberg with a short, explicit block list. `ALLOWED_BLOCK_TYPES` in `src/components/initEditor.js` owns the list, and `getEditorSettings()` passes it to every `EditorProvider` (Canvas and RowEditor) as `allowedBlockTypes`.
+Cortext runs Gutenberg with a short, explicit block list. `ALLOWED_BLOCK_TYPES` in `src/components/initEditor.js` owns the list, and `getEditorSettings()` passes it to every `EditorProvider` (Canvas and RowEditor) as `allowedBlockTypes`. Documents that can't have children (rows, collections, and anything open in RowEditor) get the list without `cortext/page`.
 
 ## Why allowlist, not denylist
 
@@ -43,9 +43,11 @@ Grouped by job. Edit `ALLOWED_BLOCK_TYPES` in `src/components/initEditor.js`; th
 
 ### Cortext-native
 
-`cortext/data-view`, `cortext/document-icon`, `cortext/document-cover`, `cortext/document-properties`, `cortext/callout`, `cortext/bookmark`.
+`cortext/data-view`, `cortext/document-icon`, `cortext/document-cover`, `cortext/document-properties`, `cortext/callout`, `cortext/bookmark`, `cortext/page`.
 
 The to-do list isn't a block of its own: it's a `core/list` with a `toDo` attribute, and each to-do is a `core/list-item` with a `checked` attribute. The saved markup matches core's, so a to-do list reads as a bulleted list anywhere Cortext isn't running. Published pages draw the checkboxes through `includes/Frontend/ToDoListRenderer.php`.
+
+`cortext/page` isn't meant to stay in content: picking it creates a child page, swaps the block for a paragraph that mentions the page, and opens it. An autosave can catch the block while the page is being made; it renders nothing, and the next edit drops it.
 
 ## What stays out
 
