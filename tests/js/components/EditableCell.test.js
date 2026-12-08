@@ -22,11 +22,22 @@ jest.mock( '../../../src/components/DocumentPeekProvider', () => ( {
 	} ),
 } ) );
 
-// The real editor needs the data stores; these tests only check whether
-// the cell opens it.
-jest.mock( '../../../src/components/relations/RelationEditor', () => () => (
-	<div data-testid="relation-editor" />
-) );
+// The real editor needs the data stores; these tests check whether the
+// cell opens it and what the cell does with its saves.
+jest.mock(
+	'../../../src/components/relations/RelationEditor',
+	() =>
+		( { onSave, onCancel } ) => (
+			<div data-testid="relation-editor">
+				<button type="button" onClick={ () => onSave( [ 5 ] ) }>
+					Link document 5
+				</button>
+				<button type="button" onClick={ onCancel }>
+					Close relation picker
+				</button>
+			</div>
+		)
+);
 
 // Option buttons stand in for the picker; these tests only check what a
 // pick does to the cell.
@@ -1274,6 +1285,94 @@ describe( 'EditableCell editor save errors', () => {
 		expect(
 			screen.getByRole( 'button', { name: 'Done' } )
 		).toBeInTheDocument();
+	} );
+
+	it( 'shows the error when a relation pick fails', async () => {
+		const saveRowField = jest
+			.fn()
+			.mockRejectedValue( new Error( 'Could not save.' ) );
+		renderCell( { fieldType: 'relation', value: [], saveRowField } );
+
+		await act( async () => {
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Link document 5' } )
+			);
+		} );
+
+		expect( saveRowField ).toHaveBeenCalledWith( 1, 'status', [ 5 ] );
+		expect( errorText( 'Could not save.' ) ).not.toBeNull();
+	} );
+
+	it( 'drops the error of a save that fails after the editor closed', async () => {
+		let fail;
+		const saveRowField = jest.fn(
+			() =>
+				new Promise( ( resolve, reject ) => {
+					fail = reject;
+				} )
+		);
+		renderCell( { fieldType: 'relation', value: [], saveRowField } );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Link document 5' } )
+		);
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Close relation picker' } )
+		);
+		await act( async () => fail( new Error( 'Could not save.' ) ) );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Status' } ) );
+
+		expect( screen.getByTestId( 'relation-editor' ) ).toBeInTheDocument();
+		expect( errorText( 'Could not save.' ) ).toBeNull();
+	} );
+
+	it( 'clears the error once a later pick saves', async () => {
+		const settle = [];
+		const saveRowField = jest.fn(
+			() =>
+				new Promise( ( resolve, reject ) =>
+					settle.push( { resolve, reject } )
+				)
+		);
+		renderCell( {
+			fieldType: 'multiselect',
+			value: [],
+			saveRowField,
+		} );
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'To do' } ) );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Done' } ) );
+		await act( async () =>
+			settle[ 0 ].reject( new Error( 'Could not save.' ) )
+		);
+		expect( errorText( 'Could not save.' ) ).not.toBeNull();
+		await act( async () => settle[ 1 ].resolve( {} ) );
+
+		expect( saveRowField ).toHaveBeenLastCalledWith( 1, 'status', [
+			'todo',
+			'done',
+		] );
+		expect( errorText( 'Could not save.' ) ).toBeNull();
+	} );
+
+	it( 'leaves an untouched number in exponent form as it is', async () => {
+		const saveRowField = jest.fn().mockResolvedValue( {} );
+		renderCell( {
+			fieldType: 'number',
+			value: 1e-7,
+			saveRowField,
+			layoutType: 'list',
+		} );
+		const input = screen.getByRole( 'textbox', { name: 'Status' } );
+
+		await act( async () => {
+			fireEvent.keyDown( input, { key: 'Enter' } );
+		} );
+
+		expect( saveRowField ).not.toHaveBeenCalled();
+		expect(
+			screen.queryByRole( 'textbox', { name: 'Status' } )
+		).toBeNull();
 	} );
 
 	it( 'shows the error when a multiselect toggle fails', async () => {
