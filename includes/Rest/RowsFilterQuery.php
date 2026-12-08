@@ -308,6 +308,13 @@ final class RowsFilterQuery {
 				'orderby' => $this->person_field_orderby( $field_key, $direction ),
 			);
 		}
+		if ( 'relation' === $field['type'] ) {
+			$title = $this->relation_title_sql( $field_key );
+			return array(
+				'join'    => '',
+				'orderby' => "CASE WHEN {$title} IS NULL THEN 1 ELSE 0 END ASC, {$title} {$direction}",
+			);
+		}
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$join = $wpdb->prepare(
@@ -336,6 +343,26 @@ final class RowsFilterQuery {
 			'join'    => $join,
 			'orderby' => "{$empty_order}, {$value_expr} {$direction}",
 		);
+	}
+
+	/**
+	 * Subquery for the title of a row's first relation chip: the earliest
+	 * stored target that isn't in the trash, which is the chip shown first.
+	 * Untitled targets use the `#id` label the chip shows. LOWER() keeps the
+	 * order case-insensitive on SQLite, which drops a column's NOCASE
+	 * collation once the column is inside an expression.
+	 *
+	 * @param string $field_key Relation field meta key.
+	 */
+	private function relation_title_sql( string $field_key ): string {
+		global $wpdb;
+
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return $wpdb->prepare(
+			"(SELECT LOWER( COALESCE( NULLIF( cortext_rel_target.post_title, '' ), CONCAT( '#', cortext_rel_target.ID ) ) ) FROM {$wpdb->postmeta} AS cortext_rel_meta INNER JOIN {$wpdb->posts} AS cortext_rel_target ON cortext_rel_target.ID = CAST( cortext_rel_meta.meta_value AS UNSIGNED ) WHERE cortext_rel_meta.post_id = {$wpdb->posts}.ID AND cortext_rel_meta.meta_key = %s AND cortext_rel_target.post_status <> 'trash' ORDER BY cortext_rel_meta.meta_id ASC LIMIT 1)",
+			$field_key
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 
 	/**

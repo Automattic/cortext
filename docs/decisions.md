@@ -4,6 +4,16 @@ Running log of significant design decisions. Newest first. Each entry captures *
 
 Desktop-specific runtime and packaging decisions live in `docs/desktop-decisions.md`.
 
+## 2026-12-08: Relations sort by their first chip's live title
+
+**Decision.** A Relation sorts by the title of its first chip: the earliest stored target that isn't in the Trash, read live from the target row. The postmeta row query orders by a correlated subquery per row, the same shape as the Created by and Last edited by sorts, so grouping by a Relation uses it too. Rows with no visible target sort last in both directions, and an untitled target sorts by the `#id` label its chip shows. Rollups and Files keep their current sorting.
+
+**Why.** The stored value is a row ID, which means nothing to the reader; the chip title is what they see. Reading the title at query time can't go stale when a target is renamed or trashed, needs no denormalized copy or invalidation hooks, and works on the postmeta path, which every install has, including SQLite in the desktop app and Playground.
+
+**Trade-off.** A request sorted or grouped by a Relation stays on the postmeta path, so its filters don't use the field-value index, and the sort can't use an index. Only the first chip counts: two rows that share it tie, and the row ID decides.
+
+**Revisit when.** The `rows_sort_relation_title` benchmark goes over its p95 budget. The field-value index already stores target IDs, so an index branch could join titles from there without changing the order.
+
 ## 2026-11-30: Where a document lives is stored, not derived from its traits
 
 **Decision.** A document's place and its traits are independent. A page lives in the page tree with or without traits; a row lives only in its collections and keeps at least one trait. Rows carry a private `_cortext_outside_tree` meta, exposed read-only as `cortext_in_tree`, and the tree queries filter on it instead of on "has no trait term". A row has no parent while moving documents between the tree and collections is unsupported.

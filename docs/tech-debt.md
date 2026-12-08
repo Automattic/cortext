@@ -468,15 +468,13 @@ Cross-document views such as Trash can stay behind `/cortext/v1/documents/*` end
 
 **Sorting support is split between REST and client mode.**
 
-**What.** Server sort supports scalar collection fields: title, timestamps, text-like fields, number, date/datetime, select (in option order), checkbox, email, and URL. A grouped view also sends its grouped field, which REST orders by before the sort. With no explicit sort, REST uses oldest-first ordering so new rows land at the bottom of the table.
+**What.** Server sort supports title, the built-in dates and people, scalar collection fields (text-like fields, number, date/datetime, select in option order, checkbox), Person properties by display name, and Relations by their first chip's title. A grouped view also sends its grouped field, which REST orders by before the sort. With no explicit sort, REST uses oldest-first ordering so new rows land at the bottom of the table.
 
-The debt is the split brain. The client has an allow-list for server-safe sorts, and `FieldTypeRegistry` / `RowsFilterQuery` own the PHP version of the same story (see [td-dataviews-query-capability-contract](#td-dataviews-query-capability-contract)). Unsupported display-value sorts fall back to client mode: fetch all pages, then let DataViews sort locally. That keeps the result honest, but it is not where sorting should live long-term.
+The client reads each field's `sortable` capability from REST (`cortext_capabilities` on field records, `fields[].sortable` in the rows response) instead of keeping its own type list. The split that's left is client mode: multiselect values and scalar Rollups can sort in DataViews but not on the server, so sorting by them fetches every page and sorts locally. Files and list-style Rollups can't sort anywhere; their column menu has no Sort actions, and saved views drop sorts on them.
 
-The hard cases are still display-value sorts: relations, list-style rollups, files, and any field where the value users see is not the value stored in meta. That broader choice is tracked in [td-display-value-sort](#td-display-value-sort).
+**Where.** The query planner in `src/hooks/useCollectionRows.js`, saved-view reconciliation in `src/components/CollectionDataViews.js`, `FieldTypeRegistry`, and `RowsFilterQuery::validate_sort()`.
 
-**Where.** The query planner and sort allow-lists in `src/hooks/useCollectionRows.js`, the `onCreated` no-sort branch in `src/components/CollectionDataViews.js`, `FieldTypeRegistry`, and `RowsFilterQuery::validate_sort()`.
-
-**Solution.** Make REST the source of truth for sortable fields and expose that capability to the client instead of mirroring it by hand. Resolve [td-display-value-sort](#td-display-value-sort) for display-value sorts, then remove the client fallback for sorting except where DataViews really needs a local-only view state.
+**Solution.** Give multiselect values and Rollups a server order (see [td-display-value-sort](#td-display-value-sort)), then remove the fetch-all fallback, keeping client-only sorting only for view state the rows endpoint can't express.
 
 <a id="td-row-filter-split"></a>
 
@@ -492,15 +490,15 @@ The cost is another split support matrix. The client checks field type, operator
 
 <a id="td-display-value-sort"></a>
 
-**Sort on display-value properties is an open architectural decision.**
+**Rollups, Files and Person guests still have no server sort by display value.**
 
-**What.** Relations, relation-backed Rollups, and Files share the same problem: the stored value is an internal handle, while the useful sort is the displayed value. Sorting by row ID or attachment ID is not what users mean. Sorting by related-row title, filename, or a computed rollup value needs either JOINs, denormalized display values, or an in-memory pass. The built-in Created by and Last edited by already sort by display name through a correlated `users` subquery in `RowsSystemFields::person_orderby()`, which is one answer to reuse. Person properties do the same in `RowsFilterQuery::person_field_orderby()`, but only on the postmeta path: the field value index stores user IDs, not names, so a Person sort leaves the index. Guests (people without an account, in `person-guests-<id>`) don't count for that sort: their names sit in a JSON list the query can't read portably, so a row with only guests sorts with the empty ones. Sorting them needs their names in a column SQL can order by, such as one meta row per guest name or a row in the value index.
+**What.** For these properties the stored value is an internal handle or isn't stored at all, while the useful sort is the displayed value. Relations, Person properties and the built-in people already sort by display value through correlated subqueries that read the live title or display name (see the 2026-12-08 entry in `docs/decisions.md`). Files would sort by filename through the same kind of subquery on attachments. Rollups can't: their value is computed from the related rows and never stored, so ordering by it needs either materialized values or computing them in SQL per request. Scalar Rollups sort in client mode today, and list-style Rollups and Files can't sort.
 
-Relations and list-style rollups now keep sorting disabled. Scalar rollups can sort in the client while the table has all rows loaded, but the REST query path still cannot order by computed rollup values because they are not stored as row meta. `build_query_args` falls back to the default date ordering if a rollup sort reaches the server.
+Person guests (people without an account, in `person-guests-<id>`) don't count for the Person sort either: their names sit in a JSON list the query can't read portably, so a row with only guests sorts with the empty ones. Sorting them needs their names in a column SQL can order by, such as one meta row per guest name or a row in the value index.
 
-**Where.** `validate_sort_field` and `build_query_args` in `includes/Rest/RowsController.php`; `enableSorting: false` for display-value fields in `mapField` (`src/hooks/fieldMapping.js`).
+**Where.** `RowsFilterQuery::field_order_sql()`; the Rollup and Files cases in `mapField` (`src/hooks/fieldMapping.js`).
 
-**Solution.** Pick one model for display-value sorting: JOIN-and-sort in `build_query_args`, denormalize sortable display values into row meta, or keep fetching all rows and sort in memory. The answer should cover Relations, Rollups, and Files at the same time.
+**Solution.** Add a Files subquery on the Relation pattern. Decide Rollups in their own issue, with benchmark data choosing between materialization and per-request computation.
 
 ### Public document rendering
 

@@ -283,7 +283,7 @@ final class RowsController {
 			: $field_ids;
 		$row_query           = new RowsFilterQuery();
 		$field_schema        = $row_query->field_schema_for( $collection_id );
-		$fields              = $this->field_definitions( $field_ids );
+		$fields              = $this->field_definitions( $field_ids, $field_schema );
 
 		$calculation_requests = $this->validated_calculations(
 			$request->get_param( 'calculations' ),
@@ -2475,10 +2475,11 @@ final class RowsController {
 	/**
 	 * Builds lightweight field definitions for the response.
 	 *
-	 * @param int[] $field_ids Field post IDs.
-	 * @return array<int, array{id: int, label: string, type: string, description: string, options: string|null, formulaResultType: ?string, idPrefix: ?string, statusGroups: bool}>
+	 * @param int[] $field_ids    Field post IDs.
+	 * @param array $field_schema Row-query schema, for each field's sort support.
+	 * @return array<int, array{id: int, label: string, type: string, description: string, options: string|null, formulaResultType: ?string, idPrefix: ?string, statusGroups: bool, sortable: bool}>
 	 */
-	private function field_definitions( array $field_ids ): array {
+	private function field_definitions( array $field_ids, array $field_schema ): array {
 		$definitions = array();
 		foreach ( $field_ids as $field_id ) {
 			$field = get_post( $field_id );
@@ -2497,6 +2498,7 @@ final class RowsController {
 				'formulaResultType' => 'formula' === $type ? $this->formula_result_type_for( $field_id ) : null,
 				'idPrefix'          => UniqueIdField::TYPE === $type ? (string) get_post_meta( $field_id, UniqueIdField::PREFIX_META, true ) : null,
 				'statusGroups'      => 'select' === $type && OptionGroups::is_status( $field_id ),
+				'sortable'          => ! empty( $field_schema[ "field-{$field_id}" ]['sortable'] ),
 			);
 		}
 		return $definitions;

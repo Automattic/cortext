@@ -152,7 +152,7 @@ final class FieldTypeRegistry {
 			'operators'    => self::MULTISELECT_OPERATORS,
 		),
 		'relation'    => array(
-			'sortable'     => false,
+			'sortable'     => true,
 			'filterable'   => false,
 			'text_like'    => false,
 			'wp_meta_type' => 'string',

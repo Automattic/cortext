@@ -245,6 +245,49 @@ describe( 'CollectionDataViews loading state', () => {
 		useCollectionFieldsContext.mockReturnValue( collectionFieldState );
 	} );
 
+	it( 'drops a saved sort before fetching once its field can no longer be sorted', () => {
+		useCollectionRows.mockReturnValue( collectionRowsState() );
+		const sortedView = {
+			...tableView,
+			sort: { field: 'field-11', direction: 'asc' },
+		};
+		const onChangeView = jest.fn();
+		const withSorting = ( enableSorting ) => ( {
+			...collectionFieldState,
+			fields: collectionFieldState.fields.map( ( field ) => ( {
+				...field,
+				enableSorting,
+			} ) ),
+		} );
+
+		useCollectionFieldsContext.mockReturnValue( withSorting( true ) );
+		const { rerender } = render(
+			<CollectionDataViews
+				collectionId={ 7 }
+				view={ sortedView }
+				onChangeView={ onChangeView }
+			/>
+		);
+		expect( useCollectionRows.mock.calls.at( -1 )[ 1 ].sort ).toEqual(
+			sortedView.sort
+		);
+		onChangeView.mockClear();
+
+		useCollectionFieldsContext.mockReturnValue( withSorting( false ) );
+		rerender(
+			<CollectionDataViews
+				collectionId={ 7 }
+				view={ sortedView }
+				onChangeView={ onChangeView }
+			/>
+		);
+
+		expect( useCollectionRows.mock.calls.at( -1 )[ 1 ].sort ).toBeNull();
+		expect( onChangeView ).toHaveBeenCalledWith(
+			expect.objectContaining( { sort: null } )
+		);
+	} );
+
 	it( 'keeps DataViews out of loading mode during row refreshes with visible rows', () => {
 		useCollectionRows.mockReturnValue(
 			collectionRowsState( {

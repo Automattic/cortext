@@ -191,6 +191,20 @@ function moveLostFocusToFooterCheckbox( wrapper ) {
 	} );
 }
 
+// Keeps a saved sort only while its field exists and can still be sorted, so
+// a property that stops sorting (deleted, or converted to Files) doesn't leave
+// the table fetching every row for a sort DataViews then ignores.
+function sortForFields( sort, fields ) {
+	if ( ! sort ) {
+		return null;
+	}
+	if ( sort.field === MANUAL_SORT_ID ) {
+		return sort;
+	}
+	const field = fields.find( ( candidate ) => candidate.id === sort.field );
+	return field && field.enableSorting !== false ? sort : null;
+}
+
 export default function CollectionDataViews( {
 	collectionId,
 	view,
@@ -256,8 +270,9 @@ export default function CollectionDataViews( {
 	);
 
 	// Compute a reconciled view synchronously so that useCollectionRows
-	// never fetches with stale/deleted field references. While fields are
-	// still resolving we don't know which IDs are valid, so defer the fetch.
+	// never fetches with stale/deleted field references or a sort its field
+	// no longer supports. While fields are still resolving we don't know
+	// which IDs are valid, so defer the fetch.
 	const reconciledView = useMemo( () => {
 		if ( isResolving ) {
 			return view;
@@ -265,6 +280,8 @@ export default function CollectionDataViews( {
 		const validIds = new Set( availableFields.map( ( f ) => f.id ) );
 		const currentFilters = view?.filters ?? [];
 		const nextFilters = pruneFiltersForFields( currentFilters, validIds );
+		const currentSort = view?.sort ?? null;
+		const nextSort = sortForFields( currentSort, availableFields );
 		const currentFields = Array.isArray( view?.fields ) ? view.fields : [];
 		const previouslyKnown = knownFieldIdsRef.current;
 		const newlyVisibleFields =
@@ -278,10 +295,15 @@ export default function CollectionDataViews( {
 						)
 						.map( ( field ) => field.id )
 				: [];
-		if ( nextFilters !== currentFilters || newlyVisibleFields.length > 0 ) {
+		if (
+			nextFilters !== currentFilters ||
+			nextSort !== currentSort ||
+			newlyVisibleFields.length > 0
+		) {
 			return {
 				...view,
 				filters: nextFilters,
+				sort: nextSort,
 				...( newlyVisibleFields.length > 0
 					? { fields: [ ...currentFields, ...newlyVisibleFields ] }
 					: {} ),
@@ -1865,12 +1887,7 @@ export default function CollectionDataViews( {
 		knownFieldIdsRef.current = validIds;
 
 		const currentSort = normalized.sort ?? null;
-		const nextSort =
-			currentSort &&
-			( currentSort.field === MANUAL_SORT_ID ||
-				validIds.has( currentSort.field ) )
-				? currentSort
-				: null;
+		const nextSort = sortForFields( currentSort, availableFields );
 
 		const currentFilters = normalized.filters ?? [];
 		const nextFilters = pruneFiltersForFields( currentFilters, validIds );
