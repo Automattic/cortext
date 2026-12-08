@@ -23,8 +23,14 @@ final class Test_Field_Value_Index extends BaseTestCase {
 
 	use InMemoryTermStore;
 
+	private ?\Closure $query_capture = null;
+
 	public function set_up(): void {
 		parent::set_up();
+		FieldValueIndex::flush_runtime_caches();
+		// Run as a front-end request; an admin screen set by another test
+		// would make is_admin() true.
+		unset( $GLOBALS['current_screen'] );
 		$this->install_in_memory_term_store();
 	}
 
@@ -32,15 +38,15 @@ final class Test_Field_Value_Index extends BaseTestCase {
 		FieldValueIndex::resume_sync();
 		FieldValueIndex::flush_runtime_caches();
 		delete_option( 'cortext_field_values_index_enabled' );
-		delete_option( 'cortext_field_values_disabled_since' );
-		delete_option( 'cortext_field_values_index_status' );
-		delete_option( 'cortext_field_values_index_error' );
-		delete_option( 'cortext_field_values_schema_version' );
-		delete_option( 'cortext_field_values_install_attempted_version' );
+		delete_option( 'cortext_field_values_index_state' );
 		delete_option( 'cortext_field_values_auto_rebuild_lock' );
+		wp_clear_scheduled_hook( 'cortext_field_values_auto_rebuild' );
 		remove_all_filters( 'cortext_field_values_index_enabled' );
 		remove_all_filters( 'wordbless_wpdb_delete' );
 		remove_all_filters( 'wordbless_wpdb_replace' );
+		if ( $this->query_capture ) {
+			remove_filter( 'wordbless_wpdb_query_results', $this->query_capture );
+		}
 		$this->uninstall_in_memory_term_store();
 		parent::tear_down();
 	}
@@ -206,8 +212,13 @@ final class Test_Field_Value_Index extends BaseTestCase {
 		$index      = new FieldValueIndex();
 		$reflection = new \ReflectionClass( FieldValueIndex::class );
 
-		update_option( 'cortext_field_values_index_status', FieldValueIndex::STATUS_READY, false );
-		update_option( 'cortext_field_values_schema_version', 4, false );
+		update_option(
+			'cortext_field_values_index_state',
+			array(
+				'status' => FieldValueIndex::STATUS_READY,
+				'schema' => 4,
+			)
+		);
 
 		$table_cache = $reflection->getProperty( 'table_exists_cache' );
 		$table_cache->setAccessible( true );
@@ -245,8 +256,13 @@ final class Test_Field_Value_Index extends BaseTestCase {
 		$index      = new FieldValueIndex();
 		$reflection = new \ReflectionClass( FieldValueIndex::class );
 
-		update_option( 'cortext_field_values_index_status', FieldValueIndex::STATUS_READY, false );
-		update_option( 'cortext_field_values_schema_version', 4, false );
+		update_option(
+			'cortext_field_values_index_state',
+			array(
+				'status' => FieldValueIndex::STATUS_READY,
+				'schema' => 4,
+			)
+		);
 
 		$table_cache = $reflection->getProperty( 'table_exists_cache' );
 		$table_cache->setAccessible( true );
@@ -300,8 +316,13 @@ final class Test_Field_Value_Index extends BaseTestCase {
 		$index      = new FieldValueIndex();
 		$reflection = new \ReflectionClass( FieldValueIndex::class );
 
-		update_option( 'cortext_field_values_index_status', FieldValueIndex::STATUS_READY, false );
-		update_option( 'cortext_field_values_schema_version', 1, false );
+		update_option(
+			'cortext_field_values_index_state',
+			array(
+				'status' => FieldValueIndex::STATUS_READY,
+				'schema' => 1,
+			)
+		);
 
 		$table_cache = $reflection->getProperty( 'table_exists_cache' );
 		$table_cache->setAccessible( true );
@@ -317,10 +338,7 @@ final class Test_Field_Value_Index extends BaseTestCase {
 
 		$method->invoke( $index, 2, FieldValueIndex::STATUS_READY );
 
-		$this->assertSame(
-			FieldValueIndex::STATUS_STALE,
-			get_option( 'cortext_field_values_index_status' )
-		);
+		$this->assertSame( FieldValueIndex::STATUS_STALE, $index->status()['status'] );
 	}
 
 	public function test_same_schema_install_preserves_ready_index(): void {
@@ -330,10 +348,7 @@ final class Test_Field_Value_Index extends BaseTestCase {
 
 		$method->invoke( $index, 4, FieldValueIndex::STATUS_READY );
 
-		$this->assertSame(
-			FieldValueIndex::STATUS_READY,
-			get_option( 'cortext_field_values_index_status' )
-		);
+		$this->assertSame( FieldValueIndex::STATUS_READY, $index->status()['status'] );
 	}
 
 	public function test_index_can_be_disabled_with_option_and_filter(): void {
@@ -356,8 +371,105 @@ final class Test_Field_Value_Index extends BaseTestCase {
 		update_option( 'cortext_field_values_index_enabled', '0', false );
 		$index->maybe_auto_provision();
 
-		$this->assertGreaterThan( 0, (int) get_option( 'cortext_field_values_disabled_since', 0 ) );
+		$this->assertGreaterThan( 0, $index->status()['disabledSince'] );
 		$this->assertSame( FieldValueIndex::STATUS_DISABLED, $index->status()['status'] );
+	}
+
+	public function test_ready_index_skips_the_table_check_on_normal_requests(): void {
+		$index = new FieldValueIndex();
+		$this->set_index_state( FieldValueIndex::STATUS_READY );
+
+		$queries = $this->capture_queries();
+		$index->maybe_auto_provision();
+
+		$this->assertTrue( $index->can_read() );
+		$this->assertSame( array(), $queries->getArrayCopy() );
+		$this->assertFalse( wp_next_scheduled( 'cortext_field_values_auto_rebuild' ) );
+	}
+
+	public function test_legacy_state_options_move_into_the_state_option(): void {
+		update_option( 'cortext_field_values_index_status', FieldValueIndex::STATUS_READY, false );
+		update_option( 'cortext_field_values_schema_version', 4, false );
+		update_option( 'cortext_field_values_disabled_since', 123, false );
+
+		$status = ( new FieldValueIndex() )->status();
+
+		$this->assertSame( FieldValueIndex::STATUS_READY, $status['status'] );
+		$this->assertSame( 4, $status['schemaVersion'] );
+		$this->assertSame( 123, $status['disabledSince'] );
+		$this->assertFalse( get_option( 'cortext_field_values_index_status' ) );
+		$this->assertFalse( get_option( 'cortext_field_values_schema_version' ) );
+		$this->assertFalse( get_option( 'cortext_field_values_disabled_since' ) );
+	}
+
+	public function test_failed_write_to_a_missing_table_lets_the_next_request_reinstall(): void {
+		$index = new FieldValueIndex();
+		$this->set_index_state( FieldValueIndex::STATUS_READY );
+		add_filter( 'wordbless_wpdb_replace', static fn() => false );
+
+		$queries = $this->capture_queries();
+		$index->index_known_value( 101, 202, 'text', 'Hello', 303, 'private' );
+
+		$status = $index->status();
+		$this->assertSame( FieldValueIndex::STATUS_UNAVAILABLE, $status['status'] );
+		$this->assertSame( 0, $status['schemaVersion'] );
+		$this->assertSame( 0, $status['installAttemptedVersion'] );
+		$table_checks = array_filter(
+			$queries->getArrayCopy(),
+			static fn( string $query ): bool => str_starts_with( $query, 'SHOW TABLES' )
+		);
+		$this->assertCount( 1, $table_checks );
+	}
+
+	public function test_auto_rebuild_returns_early_when_the_index_is_ready(): void {
+		$index = new FieldValueIndex();
+		$this->set_index_state( FieldValueIndex::STATUS_READY );
+		$this->trust_table_exists( $index );
+
+		$index->run_auto_rebuild();
+
+		$this->assertFalse( get_option( 'cortext_field_values_auto_rebuild_lock' ) );
+		$this->assertSame( FieldValueIndex::STATUS_READY, $index->status()['status'] );
+	}
+
+	public function test_no_rebuild_is_scheduled_while_one_holds_the_lock(): void {
+		$index = new FieldValueIndex();
+		$this->set_index_state( FieldValueIndex::STATUS_SYNCING );
+		$this->trust_table_exists( $index );
+		update_option( 'cortext_field_values_auto_rebuild_lock', time(), false );
+
+		$index->maybe_auto_provision();
+
+		$this->assertFalse( wp_next_scheduled( 'cortext_field_values_auto_rebuild' ) );
+	}
+
+	public function test_failing_auto_rebuild_backs_off_then_stops(): void {
+		$index = new FieldValueIndex();
+		$this->set_index_state( FieldValueIndex::STATUS_STALE );
+
+		$delays = array();
+		for ( $attempt = 1; $attempt <= 3; $attempt++ ) {
+			FieldValueIndex::flush_runtime_caches();
+			$index->run_auto_rebuild();
+
+			$next = wp_next_scheduled( 'cortext_field_values_auto_rebuild' );
+			if ( false !== $next ) {
+				$delays[] = $next - time();
+			}
+			wp_clear_scheduled_hook( 'cortext_field_values_auto_rebuild' );
+		}
+
+		$this->assertCount( 2, $delays );
+		$this->assertEqualsWithDelta( 5 * MINUTE_IN_SECONDS, $delays[0], 2 );
+		$this->assertEqualsWithDelta( 20 * MINUTE_IN_SECONDS, $delays[1], 2 );
+
+		$status = $index->status();
+		$this->assertSame( 3, $status['autoRebuildFailures'] );
+		$this->assertSame( FieldValueIndex::STATUS_UNAVAILABLE, $status['status'] );
+		$this->assertNotSame( '', $status['error'] );
+
+		$index->maybe_auto_provision();
+		$this->assertFalse( wp_next_scheduled( 'cortext_field_values_auto_rebuild' ) );
 	}
 
 	public function test_shared_field_is_indexed_for_every_collection_membership(): void {
@@ -466,12 +578,51 @@ final class Test_Field_Value_Index extends BaseTestCase {
 
 		$index      = new FieldValueIndex();
 		$reflection = new \ReflectionClass( FieldValueIndex::class );
-		update_option( 'cortext_field_values_index_status', FieldValueIndex::STATUS_READY, false );
-		update_option( 'cortext_field_values_schema_version', 4, false );
+		update_option(
+			'cortext_field_values_index_state',
+			array(
+				'status' => FieldValueIndex::STATUS_READY,
+				'schema' => 4,
+			)
+		);
 		$table_cache = $reflection->getProperty( 'table_exists_cache' );
 		$table_cache->setAccessible( true );
 		$table_cache->setValue( null, array( $index->table_name() => true ) );
 
 		return array( $index, $row_id, $field_id, $collection_ids );
+	}
+
+	private function set_index_state( string $status ): void {
+		update_option(
+			'cortext_field_values_index_state',
+			array(
+				'status'          => $status,
+				'schema'          => 4,
+				'install_attempt' => 4,
+			)
+		);
+	}
+
+	private function trust_table_exists( FieldValueIndex $index ): void {
+		$table_cache = ( new \ReflectionClass( FieldValueIndex::class ) )->getProperty( 'table_exists_cache' );
+		$table_cache->setAccessible( true );
+		$table_cache->setValue( null, array( $index->table_name() => true ) );
+	}
+
+	/**
+	 * Records every SQL query sent from now on, except option reads and writes,
+	 * which WorDBless serves from memory.
+	 */
+	private function capture_queries(): \ArrayObject {
+		global $wpdb;
+		$queries             = new \ArrayObject();
+		$this->query_capture = static function ( $results, string $query ) use ( $queries, $wpdb ) {
+			if ( ! str_contains( $query, $wpdb->options ) ) {
+				$queries[] = $query;
+			}
+			return $results;
+		};
+		add_filter( 'wordbless_wpdb_query_results', $this->query_capture, 10, 2 );
+		return $queries;
 	}
 }
