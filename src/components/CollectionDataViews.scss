@@ -461,26 +461,6 @@ tbody > tr > td:not(:first-child, .cortext-row-reorder-cell) {
 	min-width: 140px;
 }
 
-.cortext-collection-chooser {
-	display: grid;
-	gap: $grid-unit-05;
-	width: min(100%, 420px);
-}
-
-.cortext-collection-chooser__search {
-	margin-bottom: $grid-unit-05;
-}
-
-.cortext-collection-chooser__item.components-button {
-	justify-content: flex-start;
-	min-height: 36px;
-	overflow: hidden;
-	text-align: start;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	width: 100%;
-}
-
 // tech-debt.md#td-dataviews-inline-editing: DataViews uses a real
 // <table>. Cortext switches it to
 // `table-layout: fixed` for predictable resizing, but the display shell

@@ -15,9 +15,7 @@ jest.mock( '@wordpress/editor', () => ( {
 	store: {},
 } ) );
 jest.mock( '@wordpress/interface', () => ( { store: {} } ) );
-jest.mock( '../../../src/blocks/property-bindings', () => ( {
-	PropertyBindingsFields: () => null,
-} ) );
+jest.mock( '../../../src/blocks/PropertyBindingsFields', () => () => null );
 jest.mock( '@wordpress/keyboard-shortcuts', () => ( {
 	store: {},
 	useShortcut: jest.fn(),

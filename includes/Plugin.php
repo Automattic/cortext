@@ -32,6 +32,7 @@ use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\FieldValueIndex;
 use Cortext\Frontend\AdminBar;
 use Cortext\Frontend\Assets;
+use Cortext\Frontend\CollectionQueryLoop;
 use Cortext\Frontend\DesktopDocumentLinks;
 use Cortext\Frontend\MentionRenderer;
 use Cortext\Frontend\PropertyRenderer;
@@ -157,6 +158,7 @@ final class Plugin {
 		( new Template() )->register();
 		( new DesktopDocumentLinks() )->register();
 		( new Assets() )->register();
+		( new CollectionQueryLoop() )->register();
 		( new Bookmark() )->register();
 		( new DataView() )->register();
 		( new Callout() )->register();

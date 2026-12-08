@@ -65,7 +65,7 @@ import CortextInserterSidebar from './CortextInserterSidebar';
 import CortextListViewSidebar from './CortextListViewSidebar';
 import CortextLinkSuggestions from './CortextLinkSuggestions';
 import { CortextMentions } from './mention';
-import { PropertyBindingsFields } from '../blocks/property-bindings';
+import PropertyBindingsFields from '../blocks/PropertyBindingsFields';
 import { DocumentPropertiesProvider } from './DocumentPropertiesContext';
 import { RowMutationContext } from './EditableCell';
 import TemplateBar from './TemplateBar';

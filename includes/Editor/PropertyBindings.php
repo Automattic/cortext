@@ -17,6 +17,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Fields\PropertyText;
 use Cortext\PostType\Document;
 use WP_Block;
+use WP_Post;
 
 final class PropertyBindings {
 
@@ -59,6 +60,9 @@ final class PropertyBindings {
 		if ( '' === $key || $post_id < 1 || Document::POST_TYPE !== get_post_type( $post_id ) ) {
 			return null;
 		}
+		if ( ! self::shows_to_reader( get_post( $post_id ), $key ) ) {
+			return '';
+		}
 		$text = $this->property_text->for_row(
 			$post_id,
 			$key,
@@ -71,5 +75,19 @@ final class PropertyBindings {
 		$source     = $definition['source'] ?? '';
 		$is_rich    = 'rich-text' === ( $definition['type'] ?? '' ) || in_array( $source, array( 'html', 'rich-text' ), true );
 		return $is_rich ? esc_html( $text ) : $text;
+	}
+
+	/**
+	 * Whether whoever is reading may see a row's property in a bound block.
+	 * The row's values already leave out what its page hides from a reader
+	 * who can't edit it; the names of who created and last edited the row
+	 * are left out here too, as the row's page leaves them out.
+	 *
+	 * @param WP_Post $row Row post.
+	 * @param string  $key Field post ID, or one of `PropertyText::SYSTEM_KEYS`.
+	 */
+	private static function shows_to_reader( WP_Post $row, string $key ): bool {
+		return ! in_array( $key, array( 'created_by', 'modified_by' ), true )
+			|| ! Document::sends_only_shown_properties( $row, 'view' );
 	}
 }

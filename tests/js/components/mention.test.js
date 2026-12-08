@@ -1183,7 +1183,8 @@ describe( 'property snapshots for the open row', () => {
 			if ( store === blockEditorStore ) {
 				return { getBlocks: () => statusBlocks };
 			}
-			if ( store === editorStore ) {
+			// Revision values select the editor store by name.
+			if ( store === editorStore || store === 'core/editor' ) {
 				return {
 					getCurrentPostId: () => 7,
 					getCurrentPostType: () => postType,
