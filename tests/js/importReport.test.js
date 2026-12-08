@@ -273,6 +273,29 @@ describe( 'causeLines', () => {
 		] );
 	} );
 
+	it( 'speaks of the files in the plural when one line covers several', () => {
+		expect(
+			causeLines( 'file_not_copied', {
+				kinds: { icon: 1, cover: 1 },
+				causes: [ { cause: 'file_failed', detail: 'Not Found' } ],
+			} )
+		).toEqual( [
+			{
+				text: 'Couldn’t copy them: Not Found',
+				action: 'Import again to give them another try.',
+			},
+		] );
+		expect(
+			causeLines( 'file_not_copied', {
+				kinds: { icon: 1, cover: 1 },
+				causes: [
+					{ cause: 'file_failed', detail: 'Not Found' },
+					{ cause: 'file_expired' },
+				],
+			} )[ 0 ].text
+		).toBe( 'Couldn’t copy it: Not Found' );
+	} );
+
 	it( 'names the documents that couldn’t be saved with the error', () => {
 		expect(
 			causeLines( 'save_failed', {

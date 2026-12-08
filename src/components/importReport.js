@@ -423,10 +423,16 @@ function propertyCause( cause, name, detail ) {
 /**
  * What to do about something that may work on a second try.
  *
+ * @param {number} count How many things it's about.
  * @return {string} The action.
  */
-function tryAgain() {
-	return __( 'Import again to give it another try.', 'cortext' );
+function tryAgain( count = 1 ) {
+	return _n(
+		'Import again to give it another try.',
+		'Import again to give them another try.',
+		count,
+		'cortext'
+	);
 }
 
 /**
@@ -485,13 +491,20 @@ function lossCause( cause, names, detail, count ) {
 				text: detail
 					? sprintf(
 							/* translators: %s: largest upload the site accepts, like "8 MB" */
-							__(
+							_n(
 								'It’s bigger than this site accepts (up to %s).',
+								'They’re bigger than this site accepts (up to %s).',
+								count,
 								'cortext'
 							),
 							detail
 					  )
-					: __( 'It’s bigger than this site accepts.', 'cortext' ),
+					: _n(
+							'It’s bigger than this site accepts.',
+							'They’re bigger than this site accepts.',
+							count,
+							'cortext'
+					  ),
 			};
 		case 'file_type_not_allowed':
 			return {
@@ -502,9 +515,16 @@ function lossCause( cause, names, detail, count ) {
 			};
 		case 'file_not_in_export':
 			return {
-				text: __( 'The export file doesn’t include it.', 'cortext' ),
-				action: __(
+				text: _n(
+					'The export file doesn’t include it.',
+					'The export file doesn’t include them.',
+					count,
+					'cortext'
+				),
+				action: _n(
 					'Connect to Notion and import it from there.',
+					'Connect to Notion and import them from there.',
+					count,
 					'cortext'
 				),
 			};
@@ -512,12 +532,22 @@ function lossCause( cause, names, detail, count ) {
 			return {
 				text: detail
 					? sprintf(
-							/* translators: %s: why the file couldn't be copied */
-							__( 'Couldn’t copy it: %s', 'cortext' ),
+							/* translators: %s: why the files couldn't be copied */
+							_n(
+								'Couldn’t copy it: %s',
+								'Couldn’t copy them: %s',
+								count,
+								'cortext'
+							),
 							detail
 					  )
-					: __( 'Couldn’t copy it.', 'cortext' ),
-				action: tryAgain(),
+					: _n(
+							'Couldn’t copy it.',
+							'Couldn’t copy them.',
+							count,
+							'cortext'
+					  ),
+				action: tryAgain( count ),
 			};
 		case 'save_error':
 			if ( ! detail ) {
@@ -608,7 +638,9 @@ export function causeLines( reason, document ) {
 				cause,
 				quoted( names ),
 				detail,
-				documentCount( document )
+				// A count only fits a line that covers everything on the
+				// document.
+				groups.size === 1 ? documentCount( document ) : 1
 			) ?? []
 	);
 }
