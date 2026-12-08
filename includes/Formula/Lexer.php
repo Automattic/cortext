@@ -177,7 +177,7 @@ final class Lexer {
 				continue;
 			}
 
-			if ( in_array( $char, array( '(', ')', ',', '.', '?', ':' ), true ) ) {
+			if ( in_array( $char, array( '(', ')', '[', ']', ',', '.', '?', ':' ), true ) ) {
 				$this->append_token(
 					$tokens,
 					array(

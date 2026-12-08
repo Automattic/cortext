@@ -245,6 +245,23 @@ final class Parser {
 			);
 		}
 
+		if ( 'punct' === $token['type'] && '[' === $token['value'] ) {
+			$items = array();
+			if ( ! $this->check_punct( ']' ) ) {
+				do {
+					$items[] = $this->parse_expression();
+				} while ( $this->match_punct( ',' ) );
+			}
+			$this->consume_punct(
+				']',
+				__( 'Add the closing bracket for this list.', 'cortext' )
+			);
+			return array(
+				'node'  => 'list',
+				'items' => $items,
+			);
+		}
+
 		if ( 'punct' === $token['type'] && '(' === $token['value'] ) {
 			$node = $this->parse_expression();
 			$this->consume_punct(

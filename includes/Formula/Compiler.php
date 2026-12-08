@@ -49,6 +49,18 @@ final class Compiler {
 	 */
 	private array $scope = array();
 
+	/**
+	 * Functions that run their second argument once for each item of the
+	 * list in their first, which reads the item as `current` and its
+	 * position as `index`.
+	 */
+	private const ITEM_FUNCTIONS = array( 'map', 'filter', 'find', 'findindex', 'some', 'every' );
+
+	/**
+	 * Property types a formula reads as a list of text.
+	 */
+	private const LIST_PROPERTY_TYPES = array( 'multiselect', 'files' );
+
 	private const SYSTEM_PROPS = array(
 		'Title'          => array(
 			'key'  => 'title',
@@ -142,6 +154,16 @@ final class Compiler {
 		$raw_ast = ( new Parser( $tokens ) )->parse();
 		$this->assert_ast_limits( $raw_ast );
 		$resolved = $this->resolve_node( $raw_ast, $field_map, $self_field_id, $previous_refs );
+		if ( Functions::is_list( $resolved['type'] ) ) {
+			// A property shows one value, so a list ends up as its items in a line.
+			$resolved['node'] = array(
+				'node' => 'call',
+				'name' => 'format',
+				'args' => array( $resolved['node'] ),
+				'type' => 'text',
+			);
+			$resolved['type'] = 'text';
+		}
 
 		return array(
 			'ast'         => $resolved['node'],
@@ -250,13 +272,11 @@ final class Compiler {
 			}
 		}
 
-		if ( ! isset( $node['args'] ) || ! is_array( $node['args'] ) ) {
-			return;
-		}
-
-		foreach ( $node['args'] as $arg ) {
-			if ( is_array( $arg ) ) {
-				$this->walk_ast_limits( $arg, $depth + 1, $count );
+		foreach ( array( 'args', 'items' ) as $children_key ) {
+			foreach ( (array) ( $node[ $children_key ] ?? array() ) as $child ) {
+				if ( is_array( $child ) ) {
+					$this->walk_ast_limits( $child, $depth + 1, $count );
+				}
 			}
 		}
 	}
@@ -276,6 +296,7 @@ final class Compiler {
 				'refs'     => array(),
 			),
 			'var' => $this->resolve_var( $node ),
+			'list' => $this->resolve_list( $node, $field_map, $self_field_id, $previous_refs ),
 			'unary' => $this->resolve_unary( $node, $field_map, $self_field_id, $previous_refs ),
 			'binary' => $this->resolve_binary( $node, $field_map, $self_field_id, $previous_refs ),
 			'call' => $this->resolve_call( $node, $field_map, $self_field_id, $previous_refs ),
@@ -313,6 +334,116 @@ final class Compiler {
 			'deps'     => array(),
 			'volatile' => false,
 			'refs'     => array(),
+		);
+	}
+
+	/**
+	 * Resolves a list written out, like `[1, 2, 3]`. Its items share a type.
+	 *
+	 * @param array<string,mixed> $node
+	 * @return array{node:array<string,mixed>,type:string,deps:int[],volatile:bool,refs:array<string,array<string,mixed>>}
+	 */
+	private function resolve_list( array $node, array $field_map, int $self_field_id, array $previous_refs ): array {
+		$items = array_map(
+			fn( array $item ): array => $this->resolve_node( $item, $field_map, $self_field_id, $previous_refs ),
+			array_values( (array) ( $node['items'] ?? array() ) )
+		);
+		$types = array_values( array_unique( array_column( $items, 'type' ) ) );
+		if ( count( $types ) > 1 ) {
+			throw new FormulaParseError(
+				'cortext_formula_mixed_list',
+				__( 'Put values of one type in a list.', 'cortext' )
+			);
+		}
+		$type = Functions::list_of( $types[0] ?? 'any' );
+		return array(
+			'node'     => array(
+				'node'  => 'list',
+				'items' => array_column( $items, 'node' ),
+				'type'  => $type,
+			),
+			'type'     => $type,
+			'deps'     => $this->merge_child_values( $items, 'deps' ),
+			'volatile' => in_array( true, array_column( $items, 'volatile' ), true ),
+			'refs'     => $this->merge_child_values( $items, 'refs' ),
+		);
+	}
+
+	/**
+	 * Resolves `map()`, `filter()`, `find()`, `findIndex()`, `some()` and
+	 * `every()`, whose second argument reads each item as `current` and its
+	 * position as `index`.
+	 *
+	 * @param array<int,array<string,mixed>> $args Raw arguments.
+	 * @return array{node:array<string,mixed>,type:string,deps:int[],volatile:bool,refs:array<string,array<string,mixed>>}
+	 */
+	private function resolve_item_call( string $name, array $args, array $field_map, int $self_field_id, array $previous_refs ): array {
+		if ( 2 !== count( $args ) ) {
+			throw new FormulaParseError(
+				'cortext_formula_invalid_arity',
+				sprintf(
+					/* translators: %s: formula function name, like map or filter, which must remain in English. */
+					__( '%s() needs a list and a formula to run on each item.', 'cortext' ),
+					$name
+				)
+			);
+		}
+		$list = $this->resolve_node( $args[0], $field_map, $self_field_id, $previous_refs );
+		if ( ! Functions::is_list( $list['type'] ) ) {
+			throw new FormulaParseError(
+				'cortext_formula_type_mismatch',
+				sprintf(
+					/* translators: %s: formula function name, like map or filter, which must remain in English. */
+					__( 'Value 1 in %s() must be a list.', 'cortext' ),
+					$name
+				)
+			);
+		}
+
+		$outer       = $this->scope;
+		$this->scope = array_merge(
+			$this->scope,
+			array(
+				'current' => Functions::item_type( $list['type'] ),
+				'index'   => 'number',
+			)
+		);
+		try {
+			$each = $this->resolve_node( $args[1], $field_map, $self_field_id, $previous_refs );
+		} finally {
+			$this->scope = $outer;
+		}
+
+		if ( 'map' !== $name && 'checkbox' !== $each['type'] ) {
+			throw new FormulaParseError(
+				'cortext_formula_type_mismatch',
+				sprintf(
+					/* translators: %s: formula function name, like filter, which must remain in English. */
+					__( 'The condition in %s() must be true or false.', 'cortext' ),
+					$name
+				)
+			);
+		}
+
+		$type = match ( $name ) {
+			'map' => Functions::list_of( $each['type'] ),
+			'filter' => $list['type'],
+			'find' => Functions::item_type( $list['type'] ),
+			'findindex' => 'number',
+			default => 'checkbox',
+		};
+		$children = array( $list, $each );
+		return array(
+			'node'     => array(
+				'node' => 'call',
+				'name' => $name,
+				'args' => array( $list['node'], $each['node'] ),
+				'type' => $type,
+			),
+			'type'     => $type,
+			'deps'     => $this->merge_child_values( $children, 'deps' ),
+			'volatile' => $list['volatile'] || $each['volatile'],
+			'refs'     => $this->merge_child_values( $children, 'refs' ),
 		);
 	}
 
@@ -430,6 +561,9 @@ final class Compiler {
 				$self_field_id,
 				$previous_refs
 			);
+		}
+		if ( in_array( $name, self::ITEM_FUNCTIONS, true ) ) {
+			return $this->resolve_item_call( $name, array_values( (array) $node['args'] ), $field_map, $self_field_id, $previous_refs );
 		}
 		if ( 'let' === $name || 'lets' === $name ) {
 			return $this->resolve_let( $name, array_values( (array) $node['args'] ), $field_map, $self_field_id, $previous_refs );
@@ -624,23 +758,29 @@ final class Compiler {
 				__( 'A formula can\'t use itself.', 'cortext' )
 			);
 		}
-		if ( $field['multiple'] || in_array( $field['type'], array( 'relation', 'rollup' ), true ) ) {
+		$is_list = in_array( $field['type'], self::LIST_PROPERTY_TYPES, true );
+		if ( ! $is_list && ( $field['multiple'] || in_array( $field['type'], array( 'relation', 'rollup', 'person' ), true ) ) ) {
 			throw new FormulaParseError(
 				'cortext_formula_unsupported_target_type',
-				__( 'For now, formulas can only use single-value properties. Multi-select, relation, rollup, files, and person properties aren\'t available yet.', 'cortext' )
+				__( 'For now, formulas can\'t use relation, rollup, and person properties.', 'cortext' )
 			);
 		}
 
+		$type     = $is_list ? Functions::list_of( 'text' ) : $field['result_type'];
 		$volatile = 'formula' === $field['type'] && ! empty( $field['volatile'] );
+		$node     = array(
+			'node'     => 'prop',
+			'source'   => 'field',
+			'field_id' => $field_id,
+			'name'     => $name,
+			'type'     => $type,
+		);
+		if ( $is_list ) {
+			$node['field_type'] = $field['type'];
+		}
 		return array(
-			'node'     => array(
-				'node'     => 'prop',
-				'source'   => 'field',
-				'field_id' => $field_id,
-				'name'     => $name,
-				'type'     => $field['result_type'],
-			),
-			'type'     => $field['result_type'],
+			'node'     => $node,
+			'type'     => $type,
 			'deps'     => array( $field_id ),
 			'volatile' => $volatile,
 			'refs'     => array(

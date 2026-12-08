@@ -22,6 +22,10 @@ final class Test_Formula_Language extends BaseTestCase {
 
 	private const NAME_FIELD = 9101;
 
+	private const TAGS_FIELD = 9102;
+
+	private const FILES_FIELD = 9103;
+
 	private WP_Post $row;
 
 	public function set_up(): void {
@@ -36,6 +40,9 @@ final class Test_Formula_Language extends BaseTestCase {
 			)
 		);
 		update_post_meta( $this->row->ID, 'field-' . self::NAME_FIELD, ' Ada ' );
+		foreach ( array( 'Poetry', 'Essays', 'Drama' ) as $tag ) {
+			add_post_meta( $this->row->ID, 'field-' . self::TAGS_FIELD, $tag );
+		}
 	}
 
 	public function tear_down(): void {
@@ -166,6 +173,73 @@ final class Test_Formula_Language extends BaseTestCase {
 		);
 	}
 
+	/**
+	 * @dataProvider list_expressions
+	 *
+	 * @param string $expression Formula expression.
+	 * @param mixed  $expected   Calculated value.
+	 */
+	public function test_list_expression_calculates( string $expression, mixed $expected ): void {
+		$this->test_expression_calculates( $expression, $expected );
+	}
+
+	public static function list_expressions(): array {
+		return array(
+			'multi-select'          => array( 'prop("Tags")', 'Poetry, Essays, Drama' ),
+			'length'                => array( 'prop("Tags").length()', 3 ),
+			'at'                    => array( 'prop("Tags").at(1)', 'Essays' ),
+			'at from the end'       => array( 'prop("Tags").at(-1)', 'Drama' ),
+			'first and last'        => array( 'prop("Tags").first() + prop("Tags").last()', 'PoetryDrama' ),
+			'slice'                 => array( '[1, 2, 3, 4].slice(1, -1)', '2, 3' ),
+			'sort'                  => array( 'prop("Tags").sort().join(" · ")', 'Drama · Essays · Poetry' ),
+			'sort numbers'          => array( '[10, 9, 100].sort()', '9, 10, 100' ),
+			'reverse'               => array( 'reverse([1, 2, 3])', '3, 2, 1' ),
+			'unique'                => array( 'unique([1, 2, 1, 2])', '1, 2' ),
+			'includes'              => array( 'prop("Tags").includes("Essays")', true ),
+			'includes a number'     => array( '[1, 2].includes(3)', false ),
+			'map with current'      => array( 'prop("Tags").map(current.lower()).join(", ")', 'poetry, essays, drama' ),
+			'map with index'        => array( 'map([1, 2, 3], current + index)', '1, 3, 5' ),
+			'filter'                => array( 'prop("Tags").filter(current.length() > 5).join("+")', 'Poetry+Essays' ),
+			'find'                  => array( 'prop("Tags").find(current.contains("ss"))', 'Essays' ),
+			'find nothing'          => array( 'prop("Tags").find(current == "Prose")', null ),
+			'findIndex'             => array( 'prop("Tags").findIndex(current == "Drama")', 2.0 ),
+			'findIndex nothing'     => array( 'prop("Tags").findIndex(current == "Prose")', -1.0 ),
+			'some'                  => array( 'prop("Tags").some(current == "Drama")', true ),
+			'every'                 => array( 'prop("Tags").every(current.length() > 5)', false ),
+			'nested map and flat'   => array( '[1, 2].map([current, current * 10]).flat()', '1, 10, 2, 20' ),
+			'concat lists'          => array( 'concat([1], [2, 3]).length()', 3 ),
+			'empty list'            => array( 'empty([])', true ),
+			'split'                 => array( 'split("a-b-c", "-").last()', 'c' ),
+			'split into characters' => array( '"abc".split("").join(".")', 'a.b.c' ),
+			'match'                 => array( 'match("a1b22c333", "\\\\d+").join(",")', '1,22,333' ),
+			'sum of a list'         => array( 'sum([1, 2], 3)', 6.0 ),
+			'max of a list'         => array( 'max([4, 8, 2])', 8.0 ),
+			'let with a list'       => array( 'let(tags, prop("Tags"), tags.length() * 2)', 6.0 ),
+			'list plus text'        => array( 'prop("Tags") + "!"', 'Poetry, Essays, Drama!' ),
+		);
+	}
+
+	public function test_files_read_as_their_file_names(): void {
+		$attachment = wp_insert_post(
+			array(
+				'post_type'   => 'attachment',
+				'post_status' => 'inherit',
+				'post_title'  => 'Cover',
+			)
+		);
+		update_post_meta( $attachment, '_wp_attached_file', '2026/12/cover.png' );
+		add_post_meta( $this->row->ID, 'field-' . self::FILES_FIELD, $attachment );
+
+		$this->assertSame( 'cover.png', $this->calculate( 'prop("Files").first()' )['value'] );
+	}
+
+	public function test_a_formula_that_ends_in_a_list_shows_it_as_text(): void {
+		$compiled = ( new Compiler() )->compile_with_fields( 'prop("Tags").sort()', $this->fields() );
+
+		$this->assertSame( 'text', $compiled['result_type'] );
+		$this->assertSame( 'Drama, Essays, Poetry', ( new Evaluator() )->evaluate( $compiled['ast'], $this->row )['value'] );
+	}
+
 	public function test_date_parts_read_the_site_clock(): void {
 		update_option( 'timezone_string', 'Europe/Madrid' );
 
@@ -230,10 +304,16 @@ final class Test_Formula_Language extends BaseTestCase {
 			'dot without a call'     => array( '"a".length', 'cortext_formula_unexpected_token' ),
 			'ternary without else'   => array( 'true ? 1', 'cortext_formula_expected_token' ),
 			'too many values'        => array( 'round(1, 2, 3)', 'cortext_formula_invalid_arity' ),
-			'list function'          => array( 'split("a,b", ",")', 'cortext_formula_unknown_function' ),
 			'unknown date token'     => array( 'formatDate(today(), "LL")', 'cortext_formula_unknown_date_token' ),
 			'date ordinal month'     => array( 'formatDate(today(), "Mo")', 'cortext_formula_unknown_date_token' ),
 			'day of the year'        => array( 'formatDate(today(), "DDD")', 'cortext_formula_unknown_date_token' ),
+			'mixed list'             => array( '[1, "a"]', 'cortext_formula_mixed_list' ),
+			'current outside a list' => array( 'current + 1', 'cortext_formula_unknown_identifier' ),
+			'filter without a check' => array( '[1, 2].filter(current + 1)', 'cortext_formula_type_mismatch' ),
+			'map on text'            => array( 'map("a", current)', 'cortext_formula_type_mismatch' ),
+			'sum of text'            => array( 'sum(["a"])', 'cortext_formula_type_mismatch' ),
+			'concat list and text'   => array( 'concat([1], "a")', 'cortext_formula_type_mismatch' ),
+			'unclosed list'          => array( '[1, 2', 'cortext_formula_expected_token' ),
 		);
 	}
 
@@ -287,7 +367,9 @@ final class Test_Formula_Language extends BaseTestCase {
 	 */
 	private function fields(): array {
 		return array(
-			self::NAME_FIELD => Compiler::field_entry( self::NAME_FIELD, 'Name', 'text', 'text', false ),
+			self::NAME_FIELD  => Compiler::field_entry( self::NAME_FIELD, 'Name', 'text', 'text', false ),
+			self::TAGS_FIELD  => Compiler::field_entry( self::TAGS_FIELD, 'Tags', 'multiselect', 'multiselect', true ),
+			self::FILES_FIELD => Compiler::field_entry( self::FILES_FIELD, 'Files', 'files', 'files', true ),
 		);
 	}
 }

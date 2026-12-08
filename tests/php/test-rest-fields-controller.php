@@ -2153,22 +2153,24 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 
 	public function test_formula_rejects_invalid_refs_and_rolls_back_field(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
-		$collection_id = $this->create_collection_with_slug( 'Tags', 'form-tags' );
+		$collection_id = $this->create_collection_with_slug( 'Projects', 'form-projects' );
+		$tasks_id      = $this->create_collection_with_slug( 'Tasks', 'form-tasks' );
 
 		$this->create_field(
 			$collection_id,
 			array(
-				'title' => 'Tags',
-				'type'  => 'multiselect',
+				'title'                 => 'Tasks',
+				'type'                  => 'relation',
+				'related_collection_id' => $tasks_id,
 			)
 		);
 
 		$response = $this->create_field(
 			$collection_id,
 			array(
-				'title'      => 'Tag count',
+				'title'      => 'Task count',
 				'type'       => 'formula',
-				'expression' => 'length(prop("Tags"))',
+				'expression' => 'length(prop("Tasks"))',
 			)
 		);
 
