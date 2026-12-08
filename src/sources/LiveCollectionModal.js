@@ -2,6 +2,7 @@ import { Button, Modal, Notice } from '@wordpress/components';
 import { useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 
+import './configs';
 import { getSourceConfig } from './registry';
 
 import './sources.scss';

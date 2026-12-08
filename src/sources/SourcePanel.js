@@ -1,7 +1,9 @@
 import { Button, Notice, PanelBody } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 
+import './configs';
 import { getLiveSource } from './liveSource';
+import { getSourceConfig } from './registry';
 import { useSourceSync } from './sourceSync';
 import { SourceChip, useMinuteClock } from './SourceToolbar';
 import { disconnectedHint, syncStatus } from './syncStatus';
@@ -16,6 +18,7 @@ export default function SourcePanel( { collection } ) {
 		return null;
 	}
 	const canSync = source.can_sync !== false;
+	const Reconnect = getSourceConfig( source.type )?.Reconnect;
 	const status = syncStatus( { isSyncing, syncedAt, canSync: true }, now );
 
 	return (
@@ -41,6 +44,9 @@ export default function SourcePanel( { collection } ) {
 					<Notice status="warning" isDismissible={ false }>
 						{ canSync ? error : disconnectedHint( source ) }
 					</Notice>
+				) : null }
+				{ ! canSync && source.is_owner && Reconnect ? (
+					<Reconnect onConnected={ () => refresh() } />
 				) : null }
 				<div>
 					<Button
