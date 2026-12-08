@@ -51,8 +51,7 @@ final class Test_Row_Trash_Cascade extends BaseTestCase {
 
 	public function tear_down(): void {
 		FieldValueIndex::flush_runtime_caches();
-		delete_option( 'cortext_field_values_index_status' );
-		delete_option( 'cortext_field_values_schema_version' );
+		delete_option( 'cortext_field_values_index_state' );
 		remove_all_filters( 'wordbless_wpdb_delete' );
 		$this->uninstall_in_memory_reverse_pointer_delete();
 		$this->uninstall_in_memory_posts_query();
@@ -544,8 +543,13 @@ final class Test_Row_Trash_Cascade extends BaseTestCase {
 		$table_cache = $reflection->getProperty( 'table_exists_cache' );
 		$table_cache->setAccessible( true );
 		$table_cache->setValue( null, array( $index->table_name() => true ) );
-		update_option( 'cortext_field_values_index_status', FieldValueIndex::STATUS_READY, false );
-		update_option( 'cortext_field_values_schema_version', 4, false );
+		update_option(
+			'cortext_field_values_index_state',
+			array(
+				'status' => FieldValueIndex::STATUS_READY,
+				'schema' => 4,
+			)
+		);
 
 		[ $collection_a, $row_ids ] = $this->create_collection_with_rows( 2 );
 		$collection_b               = $this->create_collection();

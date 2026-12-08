@@ -31,17 +31,37 @@ final class FieldValueIndex {
 	public const STATUS_STALE       = 'stale';
 	public const STATUS_DISABLED    = 'disabled';
 
-	private const SCHEMA_VERSION         = 4;
-	private const STATUS_OPTION          = 'cortext_field_values_index_status';
-	private const STATUS_ERROR_OPTION    = 'cortext_field_values_index_error';
-	private const SCHEMA_VERSION_OPTION  = 'cortext_field_values_schema_version';
-	private const ENABLED_OPTION         = 'cortext_field_values_index_enabled';
-	private const DISABLED_SINCE_OPTION  = 'cortext_field_values_disabled_since';
-	private const INSTALL_ATTEMPT_OPTION = 'cortext_field_values_install_attempted_version';
-	private const AUTO_REBUILD_HOOK      = 'cortext_field_values_auto_rebuild';
-	private const AUTO_REBUILD_LOCK      = 'cortext_field_values_auto_rebuild_lock';
-	public const TEXT_INDEX_LENGTH       = 191;
-	private const PAGE_SIZE              = 500;
+	private const SCHEMA_VERSION    = 4;
+	private const ENABLED_OPTION    = 'cortext_field_values_index_enabled';
+	private const AUTO_REBUILD_HOOK = 'cortext_field_values_auto_rebuild';
+	private const AUTO_REBUILD_LOCK = 'cortext_field_values_auto_rebuild_lock';
+	public const TEXT_INDEX_LENGTH  = 191;
+	private const PAGE_SIZE         = 500;
+
+	/**
+	 * Autoloaded index state, so the check on every request costs no query.
+	 */
+	private const STATE_OPTION = 'cortext_field_values_index_state';
+
+	/**
+	 * Options the state lived in before it was one autoloaded option, keyed by
+	 * the state key each one maps to.
+	 */
+	private const LEGACY_STATE_OPTIONS = array(
+		'status'          => 'cortext_field_values_index_status',
+		'error'           => 'cortext_field_values_index_error',
+		'schema'          => 'cortext_field_values_schema_version',
+		'disabled_since'  => 'cortext_field_values_disabled_since',
+		'install_attempt' => 'cortext_field_values_install_attempted_version',
+	);
+
+	/**
+	 * Automatic rebuilds that may fail in a row before they stop. The error
+	 * stays in the state until a rebuild succeeds or the schema changes.
+	 */
+	private const MAX_AUTO_REBUILD_FAILURES = 3;
+
+	private const AUTO_REBUILD_LOCK_TTL = 15 * MINUTE_IN_SECONDS;
 
 	/**
 	 * Index table columns with their `$wpdb` formats, in write order.
@@ -121,13 +141,15 @@ final class FieldValueIndex {
 
 	public function status(): array {
 		$enabled = $this->is_enabled();
+		$state   = $this->state();
 		return array(
 			'enabled'                 => $enabled,
-			'status'                  => $enabled ? (string) get_option( self::STATUS_OPTION, self::STATUS_UNAVAILABLE ) : self::STATUS_DISABLED,
-			'error'                   => (string) get_option( self::STATUS_ERROR_OPTION, '' ),
-			'schemaVersion'           => (int) get_option( self::SCHEMA_VERSION_OPTION, 0 ),
-			'disabledSince'           => (int) get_option( self::DISABLED_SINCE_OPTION, 0 ),
-			'installAttemptedVersion' => (int) get_option( self::INSTALL_ATTEMPT_OPTION, 0 ),
+			'status'                  => $enabled ? $state['status'] : self::STATUS_DISABLED,
+			'error'                   => $state['error'],
+			'schemaVersion'           => $state['schema'],
+			'disabledSince'           => $state['disabled_since'],
+			'installAttemptedVersion' => $state['install_attempt'],
+			'autoRebuildFailures'     => $state['failures'],
 			'table'                   => $this->table_name(),
 			'tableExists'             => $this->table_exists(),
 			'autoRebuildScheduled'    => false !== wp_next_scheduled( self::AUTO_REBUILD_HOOK ),
@@ -139,23 +161,34 @@ final class FieldValueIndex {
 			return false;
 		}
 
-		$previous_schema_version = (int) get_option( self::SCHEMA_VERSION_OPTION, 0 );
-		$previous_status         = (string) get_option( self::STATUS_OPTION, '' );
-
-		update_option( self::INSTALL_ATTEMPT_OPTION, self::SCHEMA_VERSION, false );
-		$this->set_status( self::STATUS_INSTALLING );
+		$state = $this->state();
+		// A missing table holds no data, whatever the state says, so the
+		// install has to come back stale and rebuild.
+		$previous_schema = $this->table_exists( true ) ? $state['schema'] : 0;
+		$this->update_state(
+			array(
+				'install_attempt' => self::SCHEMA_VERSION,
+				'status'          => self::STATUS_INSTALLING,
+				'error'           => '',
+			)
+		);
 
 		$created = $this->create_table();
 		if ( ! $created || ! $this->table_exists() ) {
-			$this->set_status(
-				self::STATUS_UNAVAILABLE,
-				__( 'Cortext could not create the field-value index table.', 'cortext' )
+			// Dropping the schema version keeps every later request from
+			// retrying until the schema changes or someone installs by hand.
+			$this->update_state(
+				array(
+					'status' => self::STATUS_UNAVAILABLE,
+					'error'  => __( 'Cortext could not create the field-value index table.', 'cortext' ),
+					'schema' => 0,
+				)
 			);
 			return false;
 		}
 
-		update_option( self::SCHEMA_VERSION_OPTION, self::SCHEMA_VERSION, false );
-		$this->set_post_install_status( $previous_schema_version, $previous_status );
+		$this->update_state( array( 'schema' => self::SCHEMA_VERSION ) );
+		$this->set_post_install_status( $previous_schema, $state['status'] );
 		return true;
 	}
 
@@ -168,6 +201,11 @@ final class FieldValueIndex {
 	 * @param string $previous_status         Index status before installation.
 	 */
 	private function set_post_install_status( int $previous_schema_version, string $previous_status ): void {
+		if ( self::SCHEMA_VERSION !== $previous_schema_version ) {
+			// A new schema gets a fresh set of automatic rebuild attempts.
+			$this->update_state( array( 'failures' => 0 ) );
+		}
+
 		if ( self::SCHEMA_VERSION !== $previous_schema_version || self::STATUS_READY !== $previous_status ) {
 			$this->set_status( self::STATUS_STALE );
 			return;
@@ -197,18 +235,35 @@ final class FieldValueIndex {
 			return;
 		}
 
-		$was_disabled = (int) get_option( self::DISABLED_SINCE_OPTION, 0 ) > 0;
+		// A plugin update gets a fresh set of automatic rebuild attempts, so a
+		// site without WP-CLI can recover once a fix ships.
+		if ( CORTEXT_VERSION !== $this->state()['version'] ) {
+			$this->update_state(
+				array(
+					'version'  => CORTEXT_VERSION,
+					'failures' => 0,
+				)
+			);
+		}
+
 		if ( $this->schema_is_current() && $this->table_exists() ) {
-			if ( $was_disabled ) {
-				$this->mark_stale( __( 'The field-value index was re-enabled and needs a rebuild.', 'cortext' ) );
+			if ( $this->state()['disabled_since'] > 0 ) {
+				$this->update_state(
+					array(
+						'status'         => self::STATUS_STALE,
+						'error'          => __( 'The field-value index was re-enabled and needs a rebuild.', 'cortext' ),
+						'disabled_since' => 0,
+						'failures'       => 0,
+					)
+				);
 				$this->schedule_auto_rebuild();
-			} elseif ( ! $this->can_read() ) {
+			} elseif ( ! $this->can_read() && ! $this->auto_rebuild_is_running() ) {
 				$this->schedule_auto_rebuild();
 			}
 			return;
 		}
 
-		$already_tried_current_schema = (int) get_option( self::INSTALL_ATTEMPT_OPTION, 0 ) === self::SCHEMA_VERSION;
+		$already_tried_current_schema = self::SCHEMA_VERSION === $this->state()['install_attempt'];
 		if ( $already_tried_current_schema && ! $this->schema_is_current() ) {
 			return;
 		}
@@ -219,7 +274,11 @@ final class FieldValueIndex {
 	}
 
 	public function run_auto_rebuild(): void {
-		if ( ! $this->is_enabled() ) {
+		if (
+			! $this->is_enabled()
+			|| $this->can_read()
+			|| $this->state()['failures'] >= self::MAX_AUTO_REBUILD_FAILURES
+		) {
 			return;
 		}
 
@@ -228,14 +287,21 @@ final class FieldValueIndex {
 			return;
 		}
 
+		// Count the attempt before any work. A run killed by a time or memory
+		// limit never reaches the catch or finally below, and must still count
+		// toward the cap. A successful run resets the count.
+		$this->update_state( array( 'failures' => $this->state()['failures'] + 1 ) );
+
 		try {
 			if ( ! $this->install() ) {
+				$this->schedule_auto_rebuild();
 				return;
 			}
 
 			$collection_ids = $this->collection_ids();
+			$this->set_status( self::STATUS_SYNCING );
 			foreach ( $collection_ids as $collection_id ) {
-				$this->rebuild_collection( $collection_id );
+				$this->rebuild_collection_rows( $collection_id );
 			}
 
 			$failed = array();
@@ -254,29 +320,32 @@ final class FieldValueIndex {
 						implode( ', ', $failed )
 					)
 				);
+				$this->schedule_auto_rebuild();
 				return;
 			}
 
-			$this->set_status( self::STATUS_READY );
-			delete_option( self::DISABLED_SINCE_OPTION );
-		} catch ( RuntimeException $exception ) {
+			$this->mark_ready();
+		} catch ( \Throwable $exception ) {
 			$this->mark_stale( $exception->getMessage() );
+			$this->schedule_auto_rebuild();
 		} finally {
 			delete_option( self::AUTO_REBUILD_LOCK );
 		}
 	}
 
 	public function can_read(): bool {
+		$state = $this->state();
 		return $this->is_enabled()
-			&& self::STATUS_READY === (string) get_option( self::STATUS_OPTION, self::STATUS_UNAVAILABLE )
-			&& (int) get_option( self::SCHEMA_VERSION_OPTION, 0 ) === self::SCHEMA_VERSION
+			&& self::STATUS_READY === $state['status']
+			&& self::SCHEMA_VERSION === $state['schema']
 			&& $this->table_exists();
 	}
 
 	public function can_write(): bool {
+		$state = $this->state();
 		return $this->is_enabled()
-			&& self::STATUS_UNAVAILABLE !== (string) get_option( self::STATUS_OPTION, self::STATUS_UNAVAILABLE )
-			&& (int) get_option( self::SCHEMA_VERSION_OPTION, 0 ) === self::SCHEMA_VERSION
+			&& self::STATUS_UNAVAILABLE !== $state['status']
+			&& self::SCHEMA_VERSION === $state['schema']
 			&& $this->table_exists();
 	}
 
@@ -289,7 +358,8 @@ final class FieldValueIndex {
 		} else {
 			$enabled = ! in_array(
 				strtolower( trim( (string) $value ) ),
-				array( '0', 'false', 'no', 'off', 'disabled' ),
+				// update_option( ..., false ) stores an empty string.
+				array( '', '0', 'false', 'no', 'off', 'disabled' ),
 				true
 			);
 		}
@@ -310,21 +380,62 @@ final class FieldValueIndex {
 	}
 
 	public function rebuild_collection( int $collection_id ): array {
+		return $this->rebuild_collections( array( $collection_id ), false )[ $collection_id ];
+	}
+
+	/**
+	 * Rebuilds several collections.
+	 *
+	 * A complete rebuild reports the index ready once, after the last
+	 * collection, so reads never see a half-built index as ready. A partial
+	 * rebuild leaves the status it found, since other collections may still be
+	 * stale.
+	 *
+	 * @param int[] $collection_ids Collection post ids.
+	 * @param bool  $complete       Whether the ids cover every collection.
+	 * @return array<int, array> Rebuild result per collection id.
+	 * @throws \Throwable When a collection cannot be rebuilt; the index is left stale.
+	 */
+	public function rebuild_collections( array $collection_ids, bool $complete ): array {
 		if ( ! $this->install() ) {
-			return array(
-				'indexedRows' => 0,
-				'valueRows'   => 0,
-				'status'      => $this->is_enabled() ? self::STATUS_UNAVAILABLE : self::STATUS_DISABLED,
+			return array_fill_keys(
+				$collection_ids,
+				array(
+					'indexedRows' => 0,
+					'valueRows'   => 0,
+					'status'      => $this->is_enabled() ? self::STATUS_UNAVAILABLE : self::STATUS_DISABLED,
+				)
 			);
 		}
 
+		$found = $this->state();
+		$this->set_status( self::STATUS_SYNCING );
+		$results = array();
+		try {
+			foreach ( $collection_ids as $collection_id ) {
+				$results[ $collection_id ] = $this->rebuild_collection_rows( $collection_id );
+			}
+		} catch ( \Throwable $exception ) {
+			$this->mark_stale( $exception->getMessage() );
+			throw $exception;
+		}
+
+		if ( $complete ) {
+			$this->mark_ready();
+		} else {
+			$this->set_status( $found['status'], $found['error'] );
+		}
+
+		return $results;
+	}
+
+	private function rebuild_collection_rows( int $collection_id ): array {
 		$term_id = Relations::trait_term_id_for_collection( $collection_id );
 		if ( $term_id < 1 ) {
 			throw new RuntimeException( esc_html__( 'Collection mirror term is not registered.', 'cortext' ) );
 		}
 
 		$field_ids = array_values( array_filter( array_map( 'intval', get_post_meta( $collection_id, 'cortext_fields', false ) ) ) );
-		$this->set_status( self::STATUS_SYNCING );
 		$this->delete_collection( $collection_id );
 
 		$value_rows   = 0;
@@ -361,9 +472,6 @@ final class FieldValueIndex {
 
 			++$page;
 		} while ( $page <= (int) $query->max_num_pages );
-
-		$this->set_status( self::STATUS_READY );
-		delete_option( self::DISABLED_SINCE_OPTION );
 
 		return array(
 			'indexedRows' => $indexed_rows,
@@ -634,7 +742,7 @@ final class FieldValueIndex {
 				array_values( self::COLUMN_FORMATS )
 			);
 			if ( false === $result ) {
-				$this->mark_stale( __( 'Cortext could not write to the field-value index.', 'cortext' ) );
+				$this->record_write_error( __( 'Cortext could not write to the field-value index.', 'cortext' ) );
 				return 0;
 			}
 			return 1;
@@ -662,7 +770,7 @@ final class FieldValueIndex {
 				array_values( self::COLUMN_FORMATS )
 			);
 			if ( false === $result ) {
-				$this->mark_stale( __( 'Cortext could not write to the field-value index.', 'cortext' ) );
+				$this->record_write_error( __( 'Cortext could not write to the field-value index.', 'cortext' ) );
 				return $inserted;
 			}
 			++$inserted;
@@ -738,7 +846,7 @@ final class FieldValueIndex {
 			array( '%d' )
 		);
 		if ( false === $result ) {
-			$this->mark_stale( __( 'Cortext could not update field-value index status.', 'cortext' ) );
+			$this->record_write_error( __( 'Cortext could not update field-value index status.', 'cortext' ) );
 		}
 	}
 
@@ -1218,39 +1326,179 @@ final class FieldValueIndex {
 			return self::$table_exists_cache[ $table ];
 		}
 
+		if ( ! $refresh && ! $this->checks_table_on_this_request() && $this->state_vouches_for_table() ) {
+			self::$table_exists_cache[ $table ] = true;
+			return true;
+		}
+
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Schema health check.
 		self::$table_exists_cache[ $table ] = $table === (string) $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
 		return self::$table_exists_cache[ $table ];
 	}
 
+	/**
+	 * Admin screens, cron and WP-CLI confirm the table really exists. Other
+	 * requests (front end, REST, admin-ajax) trust the stored state, which
+	 * a failed write corrects.
+	 */
+	private function checks_table_on_this_request(): bool {
+		return ( is_admin() && ! wp_doing_ajax() )
+			|| wp_doing_cron()
+			|| ( defined( 'WP_CLI' ) && WP_CLI );
+	}
+
+	/**
+	 * The schema version is only stored once the table exists, and a failed
+	 * install or a write to a missing table marks the index unavailable.
+	 */
+	private function state_vouches_for_table(): bool {
+		$state = $this->state();
+		return self::SCHEMA_VERSION === $state['schema'] && self::STATUS_UNAVAILABLE !== $state['status'];
+	}
+
 	private function schema_is_current(): bool {
-		return (int) get_option( self::SCHEMA_VERSION_OPTION, 0 ) === self::SCHEMA_VERSION;
+		return self::SCHEMA_VERSION === $this->state()['schema'];
+	}
+
+	/**
+	 * Reads the index state.
+	 *
+	 * @return array{status: string, error: string, schema: int, disabled_since: int, install_attempt: int, failures: int, version: string}
+	 */
+	private function state(): array {
+		$state = get_option( self::STATE_OPTION );
+		if ( ! is_array( $state ) ) {
+			$state = $this->migrate_legacy_state();
+		}
+
+		return array(
+			'status'          => (string) ( $state['status'] ?? self::STATUS_UNAVAILABLE ),
+			'error'           => (string) ( $state['error'] ?? '' ),
+			'schema'          => (int) ( $state['schema'] ?? 0 ),
+			'disabled_since'  => (int) ( $state['disabled_since'] ?? 0 ),
+			'install_attempt' => (int) ( $state['install_attempt'] ?? 0 ),
+			'failures'        => (int) ( $state['failures'] ?? 0 ),
+			'version'         => (string) ( $state['version'] ?? '' ),
+		);
+	}
+
+	private function update_state( array $changes ): void {
+		update_option( self::STATE_OPTION, array_merge( $this->state(), $changes ), true );
+	}
+
+	/**
+	 * Copies the state out of the separate, non-autoloaded options it used to
+	 * live in. Runs once per site.
+	 *
+	 * The old options stay in place. add_option() overwrites a row another
+	 * request just added, so a request that deleted them could not be sure it
+	 * won, and a concurrent first request reading them halfway through a
+	 * delete would store a half-filled state. Left alone, every concurrent
+	 * copy is complete and the same.
+	 */
+	private function migrate_legacy_state(): array {
+		$state = array();
+		foreach ( self::LEGACY_STATE_OPTIONS as $key => $option ) {
+			$value = get_option( $option, null );
+			if ( null !== $value ) {
+				$state[ $key ] = $value;
+			}
+		}
+
+		// Store the enabled flag autoloaded too, so reading it costs no query.
+		// add_option() never overwrites a value a site already set.
+		add_option( self::ENABLED_OPTION, '1', '', true );
+
+		update_option( self::STATE_OPTION, $state, true );
+		return $state;
 	}
 
 	private function set_status( string $status, string $error = '' ): void {
-		update_option( self::STATUS_OPTION, $status, false );
-		update_option( self::STATUS_ERROR_OPTION, $error, false );
+		$this->update_state(
+			array(
+				'status' => $status,
+				'error'  => $error,
+			)
+		);
 	}
 
-	private function record_disabled_state(): void {
-		if ( (int) get_option( self::DISABLED_SINCE_OPTION, 0 ) > 0 ) {
+	private function mark_ready(): void {
+		$this->update_state(
+			array(
+				'status'         => self::STATUS_READY,
+				'error'          => '',
+				'disabled_since' => 0,
+				'failures'       => 0,
+			)
+		);
+	}
+
+	/**
+	 * Marks the index stale after a failed write and checks whether the table
+	 * is gone. A missing table makes the next request reinstall it once.
+	 *
+	 * @param string $message Error to record.
+	 */
+	private function record_write_error( string $message ): void {
+		$already_stale = self::STATUS_STALE === $this->state()['status'];
+		$this->mark_stale( $message );
+		if ( $already_stale || $this->table_exists( true ) ) {
 			return;
 		}
 
-		update_option( self::DISABLED_SINCE_OPTION, time(), false );
+		$this->update_state(
+			array(
+				'status'          => self::STATUS_UNAVAILABLE,
+				'schema'          => 0,
+				'install_attempt' => 0,
+			)
+		);
 	}
 
-	private function schedule_auto_rebuild( int $delay = 10 ): void {
+	private function record_disabled_state(): void {
+		if ( $this->state()['disabled_since'] > 0 ) {
+			return;
+		}
+
+		$this->update_state( array( 'disabled_since' => time() ) );
+	}
+
+	/**
+	 * Schedules an automatic rebuild. After a failure the wait grows (5 then
+	 * 20 minutes), and after MAX_AUTO_REBUILD_FAILURES failures in a row it
+	 * stops, leaving the last error in the state.
+	 *
+	 * @param int|null $delay Seconds to wait. Defaults to the backoff delay.
+	 */
+	private function schedule_auto_rebuild( ?int $delay = null ): void {
 		if ( false !== wp_next_scheduled( self::AUTO_REBUILD_HOOK ) ) {
 			return;
 		}
 
+		$failures = $this->state()['failures'];
+		if ( $failures >= self::MAX_AUTO_REBUILD_FAILURES ) {
+			return;
+		}
+
+		$delay ??= 0 === $failures ? 10 : 5 * MINUTE_IN_SECONDS * ( 4 ** ( $failures - 1 ) );
 		wp_schedule_single_event( time() + $delay, self::AUTO_REBUILD_HOOK );
+	}
+
+	/**
+	 * Whether a rebuild holds the lock. The lock is only read while the state
+	 * says a rebuild is underway, so ready and stale requests skip the query.
+	 */
+	private function auto_rebuild_is_running(): bool {
+		if ( ! in_array( $this->state()['status'], array( self::STATUS_INSTALLING, self::STATUS_SYNCING ), true ) ) {
+			return false;
+		}
+
+		return (int) get_option( self::AUTO_REBUILD_LOCK, 0 ) > time() - self::AUTO_REBUILD_LOCK_TTL;
 	}
 
 	private function claim_auto_rebuild_lock(): bool {
 		$locked_at = (int) get_option( self::AUTO_REBUILD_LOCK, 0 );
-		if ( $locked_at > time() - ( 15 * MINUTE_IN_SECONDS ) ) {
+		if ( $locked_at > time() - self::AUTO_REBUILD_LOCK_TTL ) {
 			return false;
 		}
 

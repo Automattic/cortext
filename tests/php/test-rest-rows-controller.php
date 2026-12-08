@@ -2176,8 +2176,13 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$table_cache = $reflection->getProperty( 'table_exists_cache' );
 		$table_cache->setAccessible( true );
 
-		update_option( 'cortext_field_values_index_status', FieldValueIndex::STATUS_READY, false );
-		update_option( 'cortext_field_values_schema_version', 4, false );
+		update_option(
+			'cortext_field_values_index_state',
+			array(
+				'status' => FieldValueIndex::STATUS_READY,
+				'schema' => 4,
+			)
+		);
 		$table_cache->setValue( null, array( ( new FieldValueIndex() )->table_name() => true ) );
 
 		try {
@@ -2185,8 +2190,7 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		} finally {
 			$table_cache->setValue( null, array() );
 			FieldValueIndex::flush_runtime_caches();
-			delete_option( 'cortext_field_values_index_status' );
-			delete_option( 'cortext_field_values_schema_version' );
+			delete_option( 'cortext_field_values_index_state' );
 		}
 	}
 

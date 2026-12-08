@@ -343,12 +343,13 @@ final class PerfBench {
 			return;
 		}
 
-		foreach ( $manifest['collections'] ?? array() as $collection ) {
-			$collection_id = (int) ( $collection['id'] ?? 0 );
-			if ( $collection_id > 0 ) {
-				$index->rebuild_collection( $collection_id );
-			}
-		}
+		$collection_ids = array_filter(
+			array_map(
+				static fn( array $collection ): int => (int) ( $collection['id'] ?? 0 ),
+				$manifest['collections'] ?? array()
+			)
+		);
+		$index->rebuild_collections( $collection_ids, true );
 	}
 
 	/**
