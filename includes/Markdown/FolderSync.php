@@ -68,6 +68,14 @@ final class FolderSync {
 	 */
 	public array $log = array();
 
+	/**
+	 * Documents whose content a file changed, so an open editor can load
+	 * it again.
+	 *
+	 * @var int[]
+	 */
+	public array $changed = array();
+
 	public function __construct( ?FolderPaths $paths = null ) {
 		$this->paths = $paths ?? new FolderPaths();
 	}
@@ -566,6 +574,10 @@ final class FolderSync {
 		} else {
 			$params['parent'] = $owner;
 		}
+		if ( isset( $data[ Schema::KEY ] ) ) {
+			// A collection from the start, so its rows, made next, join it.
+			$params['cortext_collection'] = true;
+		}
 
 		$created = Abilities::dispatch( 'POST', '/wp/v2/crtxt_documents', $params );
 		if ( is_wp_error( $created ) ) {
@@ -850,6 +862,7 @@ final class FolderSync {
 		if ( $parsed['frozen'] ) {
 			Abilities::dispatch( 'POST', '/cortext/v1/documents/' . $id . '/freeze' );
 		}
+		$this->changed[] = $id;
 		$this->note( $path, 'applied' );
 	}
 

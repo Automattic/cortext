@@ -9,7 +9,8 @@
  * - `GET    /cortext/v1/folder`               The folder and its conflicts.
  * - `POST   /cortext/v1/folder`               Chooses a folder and writes every file.
  * - `DELETE /cortext/v1/folder`               Stops keeping documents in it.
- * - `POST   /cortext/v1/folder/changes`       Reads the files at `paths`.
+ * - `POST   /cortext/v1/folder/changes`       Reads the files at `paths`; says which
+ *                                              `documents` they changed.
  * - `POST   /cortext/v1/folder/sync`          Reads every file and catches up.
  * - `POST   /cortext/v1/folder/resolve/<id>`  Keeps the `file` or `cortext` side.
  *
@@ -178,16 +179,30 @@ final class FolderController {
 		if ( ! Folder::enabled() ) {
 			return self::not_enabled();
 		}
-		$log = ( new FolderSync() )->ingest( array_map( 'strval', (array) $request['paths'] ) );
-		return new WP_REST_Response( array( 'log' => $log ) + $this->state(), 200 );
+		$sync = new FolderSync();
+		$log  = $sync->ingest( array_map( 'strval', (array) $request['paths'] ) );
+		return new WP_REST_Response(
+			array(
+				'log'       => $log,
+				'documents' => array_values( array_unique( $sync->changed ) ),
+			) + $this->state(),
+			200
+		);
 	}
 
 	public function sync(): WP_REST_Response|WP_Error {
 		if ( ! Folder::enabled() ) {
 			return self::not_enabled();
 		}
-		$log = ( new FolderSync() )->sync();
-		return new WP_REST_Response( array( 'log' => self::counts( $log ) ) + $this->state(), 200 );
+		$sync = new FolderSync();
+		$log  = $sync->sync();
+		return new WP_REST_Response(
+			array(
+				'log'       => self::counts( $log ),
+				'documents' => array_values( array_unique( $sync->changed ) ),
+			) + $this->state(),
+			200
+		);
 	}
 
 	public function resolve( WP_REST_Request $request ): WP_REST_Response|WP_Error {

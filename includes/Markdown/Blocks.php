@@ -4,6 +4,7 @@
  *
  * Two bodies count as the same when the editor would save them the same:
  * attributes left at their default are dropped, as the editor drops them,
+ * line breaks around a block's HTML don't count,
  * and lists and quotes in the old format, with their items or paragraphs
  * as plain HTML, are read as the editor upgrades them, with inner blocks.
  *
@@ -93,6 +94,36 @@ final class Blocks {
 		}
 
 		$block['innerBlocks'] = array_map( array( self::class, 'canonical' ), $block['innerBlocks'] );
+		return self::trim( $block );
+	}
+
+	/**
+	 * A block without the line breaks the editor puts around its HTML and
+	 * between its inner blocks, which don't change what it shows.
+	 *
+	 * @param array<string,mixed> $block Parsed block.
+	 * @return array<string,mixed>
+	 */
+	private static function trim( array $block ): array {
+		$content = $block['innerContent'];
+		$last    = count( $content ) - 1;
+		foreach ( $content as $index => $chunk ) {
+			if ( ! is_string( $chunk ) ) {
+				continue;
+			}
+			if ( '' === trim( $chunk ) ) {
+				$chunk = '';
+			}
+			if ( 0 === $index ) {
+				$chunk = ltrim( $chunk );
+			}
+			if ( $last === $index ) {
+				$chunk = rtrim( $chunk );
+			}
+			$content[ $index ] = $chunk;
+		}
+		$block['innerContent'] = $content;
+		$block['innerHTML']    = implode( '', array_filter( $content, 'is_string' ) );
 		return $block;
 	}
 

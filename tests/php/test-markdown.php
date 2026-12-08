@@ -70,6 +70,16 @@ HTML;
 		$this->assertSame( Blocks::normalize( $content ), ( new MarkdownToBlocks() )->convert( $markdown ) );
 	}
 
+	public function test_blocks_saved_by_the_editor_round_trip(): void {
+		$content = "<!-- wp:paragraph -->\n<p>Saved by the editor.</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:list -->\n<ul class=\"wp-block-list\"><!-- wp:list-item -->\n<li>One</li>\n<!-- /wp:list-item --></ul>\n<!-- /wp:list -->";
+
+		$writer   = new BlocksToMarkdown();
+		$markdown = $writer->convert( $content );
+
+		$this->assertSame( "Saved by the editor.\n\n- One\n", $markdown );
+		$this->assertSame( Blocks::normalize( $content ), ( new MarkdownToBlocks() )->convert( $markdown ) );
+	}
+
 	public function test_markdown_written_by_hand_becomes_blocks(): void {
 		$blocks = ( new MarkdownToBlocks() )->convert( "# Title\n\nSome *text*.\n\n* [ ] Task\n\n| A | B |\n|---|---|\n| 1 | 2 |\n" );
 
