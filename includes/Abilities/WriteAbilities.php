@@ -231,6 +231,87 @@ final class WriteAbilities {
 			'can_trash',
 			self::REMOVES
 		);
+
+		$this->add(
+			'cortext/duplicate-document',
+			__( 'Duplicate document', 'cortext' ),
+			__( 'Makes a copy of a document next to it. A collection is copied with its properties but without the documents in it.', 'cortext' ),
+			$by_id(),
+			array(
+				'type'       => 'object',
+				'properties' => $document['properties'] + array(
+					'skipped_fields' => array(
+						'type'        => 'array',
+						'description' => __( 'Properties that couldn\'t be copied to a new collection.', 'cortext' ),
+					),
+				),
+			),
+			'duplicate_document',
+			'can_duplicate',
+			self::CREATES
+		);
+
+		$locked_document = array(
+			'type'       => 'object',
+			'properties' => $document['properties'] + array(
+				'locked' => array( 'type' => 'boolean' ),
+			),
+		);
+
+		$this->add(
+			'cortext/lock-document',
+			__( 'Lock document', 'cortext' ),
+			__( 'Locks a document so its content and properties can\'t be changed until it is unlocked. It can still be moved, archived or moved to Trash.', 'cortext' ),
+			$by_id(),
+			$locked_document,
+			'lock_document',
+			'can_edit',
+			self::CHANGES
+		);
+
+		$this->add(
+			'cortext/unlock-document',
+			__( 'Unlock document', 'cortext' ),
+			__( 'Unlocks a locked document so it can be edited again.', 'cortext' ),
+			$by_id(),
+			$locked_document,
+			'unlock_document',
+			'can_edit',
+			self::CHANGES
+		);
+
+		$favorites = array(
+			'type'       => 'object',
+			'properties' => array(
+				'favorites' => array(
+					'type'        => 'array',
+					'items'       => array( 'type' => 'object' ),
+					'description' => __( 'The user\'s favorites, in order.', 'cortext' ),
+				),
+			),
+		);
+
+		$this->add(
+			'cortext/favorite-document',
+			__( 'Add to favorites', 'cortext' ),
+			__( 'Adds a document to the end of the current user\'s favorites.', 'cortext' ),
+			$by_id(),
+			$favorites,
+			'favorite_document',
+			'can_use_favorites',
+			self::CHANGES
+		);
+
+		$this->add(
+			'cortext/unfavorite-document',
+			__( 'Remove from favorites', 'cortext' ),
+			__( 'Removes a document from the current user\'s favorites.', 'cortext' ),
+			$by_id(),
+			$favorites,
+			'unfavorite_document',
+			'can_use_favorites',
+			self::CHANGES
+		);
 	}
 
 	/**
@@ -285,6 +366,23 @@ final class WriteAbilities {
 	 */
 	public function can_trash( array $input ): bool {
 		return current_user_can( 'delete_post', (int) $input['id'] );
+	}
+
+	/**
+	 * Same gate as the duplicate route.
+	 *
+	 * @param array<string,mixed> $input Ability input.
+	 */
+	public function can_duplicate( array $input ): bool {
+		return current_user_can( 'edit_posts' ) && current_user_can( 'edit_post', (int) $input['id'] );
+	}
+
+	/**
+	 * Same gate as the favorites route. Which documents can be favorited is
+	 * checked by the route itself.
+	 */
+	public function can_use_favorites(): bool {
+		return current_user_can( 'edit_posts' );
 	}
 
 	/**
@@ -474,6 +572,116 @@ final class WriteAbilities {
 		}
 
 		return array( 'trashed' => array_merge( array( (int) $result['id'] ), $result['cascade_deleted'] ?? array() ) );
+	}
+
+	/**
+	 * Runs the duplicate route and answers with the copy.
+	 *
+	 * @param array<string,mixed> $input Ability input.
+	 * @return array<string,mixed>|WP_Error
+	 */
+	public function duplicate_document( array $input ) {
+		$result = Abilities::dispatch( 'POST', "/cortext/v1/documents/{$input['id']}/duplicate" );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		$copy = ( new Documents() )->format_document( get_post( (int) $result['id'] ) ) ?? array( 'id' => (int) $result['id'] );
+
+		return $copy + array( 'skipped_fields' => $result['skipped_fields'] ?? array() );
+	}
+
+	/**
+	 * Runs the freeze route.
+	 *
+	 * @param array<string,mixed> $input Ability input.
+	 * @return array<string,mixed>|WP_Error
+	 */
+	public function lock_document( array $input ) {
+		return $this->set_locked( (int) $input['id'], true );
+	}
+
+	/**
+	 * Runs the unfreeze route.
+	 *
+	 * @param array<string,mixed> $input Ability input.
+	 * @return array<string,mixed>|WP_Error
+	 */
+	public function unlock_document( array $input ) {
+		return $this->set_locked( (int) $input['id'], false );
+	}
+
+	/**
+	 * Adds the document to the user's favorites.
+	 *
+	 * @param array<string,mixed> $input Ability input.
+	 * @return array{favorites: array<int,mixed>}|WP_Error
+	 */
+	public function favorite_document( array $input ) {
+		return $this->set_favorite( (int) $input['id'], true );
+	}
+
+	/**
+	 * Removes the document from the user's favorites.
+	 *
+	 * @param array<string,mixed> $input Ability input.
+	 * @return array{favorites: array<int,mixed>}|WP_Error
+	 */
+	public function unfavorite_document( array $input ) {
+		return $this->set_favorite( (int) $input['id'], false );
+	}
+
+	/**
+	 * Locks or unlocks through the document routes.
+	 *
+	 * @param int  $id     Document ID.
+	 * @param bool $locked Whether to lock it.
+	 * @return array<string,mixed>|WP_Error
+	 */
+	private function set_locked( int $id, bool $locked ) {
+		$result = Abilities::dispatch( 'POST', "/cortext/v1/documents/{$id}/" . ( $locked ? 'freeze' : 'unfreeze' ) );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		$document = ( new Documents() )->format_document( get_post( $id ) ) ?? array( 'id' => $id );
+
+		return $document + array( 'locked' => $locked );
+	}
+
+	/**
+	 * Reads the favorites and saves them with the document added or removed,
+	 * through the favorites route, so its checks and its handling of hidden
+	 * favorites stay the only ones.
+	 *
+	 * @param int  $id       Document ID.
+	 * @param bool $favorite Whether it should be a favorite.
+	 * @return array{favorites: array<int,mixed>}|WP_Error
+	 */
+	private function set_favorite( int $id, bool $favorite ) {
+		$current = Abilities::dispatch( 'GET', '/cortext/v1/favorites' );
+		if ( is_wp_error( $current ) ) {
+			return $current;
+		}
+
+		$ids = array_map( 'intval', array_column( $current['favorites'], 'id' ) );
+		if ( in_array( $id, $ids, true ) === $favorite ) {
+			return array( 'favorites' => $current['favorites'] );
+		}
+
+		$ids   = $favorite ? array_merge( $ids, array( $id ) ) : array_values( array_diff( $ids, array( $id ) ) );
+		$saved = Abilities::dispatch(
+			'PUT',
+			'/cortext/v1/favorites',
+			array(
+				'favorites' => array_map(
+					static fn( int $favorite_id ): array => array( 'id' => $favorite_id ),
+					$ids
+				),
+			)
+		);
+
+		return is_wp_error( $saved ) ? $saved : array( 'favorites' => $saved['favorites'] );
 	}
 
 	/**

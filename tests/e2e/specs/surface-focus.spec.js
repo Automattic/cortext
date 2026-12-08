@@ -573,11 +573,11 @@ test.describe( 'Sidebar surface focus', () => {
 			await expect( duplicate ).toBeVisible();
 			const duplicateResponse = page.waitForResponse(
 				( response ) =>
-					response
-						.url()
-						.includes(
-							`/cortext/v1/documents/${ fixture.source.id }/duplicate`
-						) && response.request().method() === 'POST'
+					decodeURIComponent( response.url() ).includes(
+						'/wp-abilities/v1/abilities/cortext/duplicate-document/run'
+					) &&
+					response.request().postDataJSON()?.input?.id ===
+						fixture.source.id
 			);
 			await duplicate.click();
 			const duplicateRecord = await ( await duplicateResponse ).json();

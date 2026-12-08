@@ -4,6 +4,7 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 } ) );
 
 import apiFetch from '@wordpress/api-fetch';
+import { runAbility } from '../../../src/abilities/runAbility';
 
 import { DOCUMENT_POST_TYPE } from '../../../src/collections';
 import {
@@ -41,24 +42,22 @@ describe( 'document mutation cache updates', () => {
 		expect( receiveEntityRecords ).not.toHaveBeenCalled();
 	} );
 
-	it( 'caches only response.post from the duplicate endpoint', async () => {
+	it( 'duplicates through the ability and caches the copy', async () => {
 		const receiveEntityRecords = jest.fn();
 		const post = { id: 23, title: { raw: 'Copy' }, status: 'private' };
-		const response = {
-			id: 23,
-			title: 'Copy',
-			parent: 0,
-			post,
-		};
-		apiFetch.mockResolvedValue( response );
+		runAbility.mockResolvedValue( { id: 23, skipped_fields: [ 7 ] } );
+		apiFetch.mockResolvedValue( post );
 
 		await expect(
 			duplicateDocumentRecord( { id: 12 }, receiveEntityRecords )
-		).resolves.toBe( response );
+		).resolves.toEqual( { ...post, skipped_fields: [ 7 ] } );
 
+		expect( runAbility ).toHaveBeenCalledWith(
+			'cortext/duplicate-document',
+			{ id: 12 }
+		);
 		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/cortext/v1/documents/12/duplicate',
-			method: 'POST',
+			path: '/wp/v2/crtxt_documents/23?context=edit',
 		} );
 		expect( receiveEntityRecords ).toHaveBeenCalledWith(
 			'postType',
@@ -67,29 +66,18 @@ describe( 'document mutation cache updates', () => {
 			undefined,
 			false
 		);
-		expect( receiveEntityRecords ).toHaveBeenCalledTimes( 1 );
 	} );
 
-	it( 'does not cache a duplicate when response.post is null', async () => {
+	it( 'rejects without caching a record when the ability fails', async () => {
 		const receiveEntityRecords = jest.fn();
-		const response = { id: 23, title: 'Copy', post: null };
-		apiFetch.mockResolvedValue( response );
-
-		await expect(
-			duplicateDocumentRecord( { id: 12 }, receiveEntityRecords )
-		).resolves.toBe( response );
-
-		expect( receiveEntityRecords ).not.toHaveBeenCalled();
-	} );
-
-	it( 'rejects without caching a record when the custom endpoint fails', async () => {
-		const receiveEntityRecords = jest.fn();
-		const error = new Error( 'duplicate failed' );
-		apiFetch.mockRejectedValue( error );
+		const error = new Error( 'Duplicate failed' );
+		runAbility.mockRejectedValue( error );
 
 		await expect(
 			duplicateDocumentRecord( { id: 12 }, receiveEntityRecords )
 		).rejects.toBe( error );
+
+		expect( apiFetch ).not.toHaveBeenCalled();
 		expect( receiveEntityRecords ).not.toHaveBeenCalled();
 	} );
 } );
