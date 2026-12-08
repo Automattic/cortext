@@ -88,7 +88,7 @@ const CANVAS_TOOLBAR_SELECTOR = '.block-editor-block-contextual-toolbar';
 const CANVAS_MENU_TOOLBAR_OVERLAP_CLASS =
 	'cortext-canvas__block-canvas--menu-toolbar-overlap';
 const activeHeaderBoundaryMoveUpGuards = new Set();
-const DEFAULT_HEADER_BLOCK_NAMES = new Set( [
+export const DEFAULT_HEADER_BLOCK_NAMES = new Set( [
 	DOCUMENT_COVER_BLOCK,
 	DOCUMENT_ICON_BLOCK,
 	POST_TITLE_BLOCK,
