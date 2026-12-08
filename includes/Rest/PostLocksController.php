@@ -21,8 +21,65 @@ final class PostLocksController {
 
 	private const NAMESPACE = 'cortext/v1';
 
+	/**
+	 * Heartbeat key that carries every lock the shell holds.
+	 */
+	public const HEARTBEAT_KEY = 'cortext-refresh-post-locks';
+
+	/**
+	 * Most locks refreshed per heartbeat. The shell holds one or two.
+	 */
+	private const MAX_HEARTBEAT_LOCKS = 20;
+
 	public function register(): void {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
+		add_filter( 'heartbeat_received', array( $this, 'refresh_locks' ), 10, 3 );
+	}
+
+	/**
+	 * Refreshes every document lock the shell holds in one heartbeat.
+	 *
+	 * Core's `wp-refresh-post-lock` takes one post per request, but a page and
+	 * a row open in a peek each hold a lock. Taking turns would refresh each
+	 * lock every other tick, and in a background tab two 120-second ticks
+	 * outlast the 150-second lock window. Each entry goes through core's
+	 * handler, and each reply names its post so the client can route it.
+	 *
+	 * @param array  $response  Heartbeat response.
+	 * @param array  $data      Data sent by the client.
+	 * @param string $screen_id Screen id of the sending page.
+	 *
+	 * @return array
+	 */
+	public function refresh_locks( array $response, array $data, string $screen_id ): array {
+		if ( ! isset( $data[ self::HEARTBEAT_KEY ] ) || ! is_array( $data[ self::HEARTBEAT_KEY ] ) ) {
+			return $response;
+		}
+
+		$this->ensure_post_lock_functions();
+		if ( ! function_exists( 'wp_refresh_post_lock' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/misc.php';
+		}
+
+		$replies = array();
+		foreach ( array_slice( $data[ self::HEARTBEAT_KEY ], 0, self::MAX_HEARTBEAT_LOCKS ) as $received ) {
+			if ( ! is_array( $received ) || ! isset( $received['post_id'] ) ) {
+				continue;
+			}
+
+			$post_type = get_post_type( absint( $received['post_id'] ) );
+			if ( ! $post_type || ! post_type_supports( $post_type, 'cortext-document' ) ) {
+				continue;
+			}
+
+			$refreshed = wp_refresh_post_lock( array(), array( 'wp-refresh-post-lock' => $received ), $screen_id );
+			if ( isset( $refreshed['wp-refresh-post-lock'] ) ) {
+				$replies[] = array( 'post_id' => absint( $received['post_id'] ) ) + $refreshed['wp-refresh-post-lock'];
+			}
+		}
+
+		$response[ self::HEARTBEAT_KEY ] = $replies;
+		return $response;
 	}
 
 	public function register_routes(): void {
