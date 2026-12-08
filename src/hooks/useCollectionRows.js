@@ -5,13 +5,13 @@ import apiFetch from '@wordpress/api-fetch';
 import { sanitizeCalculations } from '../components/tableCalculations';
 import { filesFieldIdFromPreview } from '../components/fields/filesPreviewIds';
 import { useCollectionRowsInvalidation } from './rowInvalidation';
+import { fetchRemainingRows } from './fetchRemainingRows';
 
 // tech-debt.md#td-rows-not-in-core-data: collection views read rows from
 // `/cortext/v1/rows`, outside core-data, so this hook manages its own fetch
 // state, exposes a manual refresh() handle, and patches rows from saves.
 
 const CLIENT_PER_PAGE = 100;
-const CLIENT_PAGE_FETCH_CONCURRENCY = 4;
 const MANUAL_SORT_ID = 'manual';
 
 function serverFieldInfo( field ) {
@@ -685,47 +685,16 @@ export default function useCollectionRows(
 					const rows = Array.isArray( firstPage.rows )
 						? [ ...firstPage.rows ]
 						: [];
-					const remainingPages = Array.from(
-						{ length: totalPages - 1 },
-						( _, index ) => index + 2
-					);
-					const remainingPageBodies = [];
-					let nextPageIndex = 0;
-
-					async function fetchNextPages() {
-						while (
-							nextPageIndex < remainingPages.length &&
-							requestId === requestIdRef.current
-						) {
-							const index = nextPageIndex++;
-							const page = remainingPages[ index ];
-							const nextPage = await fetchRowsPage( {
-								...activeQueryPlan.args,
-								page,
-							} );
-							if ( requestId !== requestIdRef.current ) {
-								return;
-							}
-							remainingPageBodies[ index ] = nextPage;
-						}
-					}
-
-					const workerCount = Math.min(
-						CLIENT_PAGE_FETCH_CONCURRENCY,
-						remainingPages.length
-					);
-					await Promise.all(
-						Array.from( { length: workerCount }, fetchNextPages )
+					const remainingRows = await fetchRemainingRows(
+						( page ) =>
+							fetchRowsPage( { ...activeQueryPlan.args, page } ),
+						totalPages,
+						() => requestId === requestIdRef.current
 					);
 					if ( requestId !== requestIdRef.current ) {
 						return;
 					}
-
-					remainingPageBodies.forEach( ( nextPage ) => {
-						if ( Array.isArray( nextPage?.rows ) ) {
-							rows.push( ...nextPage.rows );
-						}
-					} );
+					rows.push( ...remainingRows );
 
 					body = { ...firstPage, rows };
 				}
