@@ -3,7 +3,10 @@
  * Provides shared traversal for document status cascades.
  *
  * Cascades follow two relationships:
- *   - Children follow their immediate `post_parent`.
+ *   - Children follow their immediate `post_parent`, and sub-items follow
+ *     the document a collection's parent property points them at. A
+ *     sub-item that is a page in the tree has its own place, so it stays
+ *     put; any other sub-item follows, whatever else it belongs to.
  *   - Rows follow the collection whose trait term tags them. A page in the
  *     tree that carries the trait has its own place, so it stays put.
  *
@@ -21,10 +24,18 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
 use Cortext\Relations;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Post;
 
 final class DocumentCascade {
+
+	/**
+	 * Documents whose cascade is running, keyed by ID.
+	 *
+	 * @var array<int,true>
+	 */
+	private array $cascading = array();
 
 	/**
 	 * Creates a cascade for one target status.
@@ -54,19 +65,31 @@ final class DocumentCascade {
 			return;
 		}
 
-		foreach ( $this->active_child_ids( $post_id ) as $child_id ) {
-			update_post_meta( $child_id, $this->parent_marker_meta, $post_id );
-			$transition( $child_id );
-		}
-
-		if ( Document::is_collection( $post_id ) ) {
-			foreach ( $this->active_row_ids( $post_id ) as $row_id ) {
-				if ( null !== $keep_row && $keep_row( $row_id, $post_id ) ) {
+		// Trash cascades before the document changes status, so a document
+		// still looks active to its own descendants. Two documents can be each
+		// other's sub-item in different collections; skipping the ones already
+		// cascading keeps that loop from recursing.
+		$this->cascading[ $post_id ] = true;
+		try {
+			foreach ( $this->active_child_ids( $post_id ) as $child_id ) {
+				if ( isset( $this->cascading[ $child_id ] ) ) {
 					continue;
 				}
-				update_post_meta( $row_id, $this->collection_marker_meta, $post_id );
-				$transition( $row_id );
+				update_post_meta( $child_id, $this->parent_marker_meta, $post_id );
+				$transition( $child_id );
 			}
+
+			if ( Document::is_collection( $post_id ) ) {
+				foreach ( $this->active_row_ids( $post_id ) as $row_id ) {
+					if ( null !== $keep_row && $keep_row( $row_id, $post_id ) ) {
+						continue;
+					}
+					update_post_meta( $row_id, $this->collection_marker_meta, $post_id );
+					$transition( $row_id );
+				}
+			}
+		} finally {
+			unset( $this->cascading[ $post_id ] );
 		}
 	}
 
@@ -300,7 +323,8 @@ final class DocumentCascade {
 	}
 
 	/**
-	 * Finds active children through `post_parent`.
+	 * Finds active children through `post_parent`, plus the active sub-items
+	 * the document has in its collections that are not pages in the tree.
 	 *
 	 * @param int $parent_id Parent document ID.
 	 * @return int[]
@@ -319,7 +343,13 @@ final class DocumentCascade {
 			)
 		);
 
-		return array_map( 'intval', $ids );
+		$sub_item_ids = array_filter(
+			SubItems::child_ids( $parent_id ),
+			fn( int $id ): bool => in_array( get_post_status( $id ), $this->active_statuses, true )
+				&& ! DocumentPlacement::is_in_tree( $id )
+		);
+
+		return array_values( array_unique( array_merge( array_map( 'intval', $ids ), $sub_item_ids ) ) );
 	}
 
 	/**

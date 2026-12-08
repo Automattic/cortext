@@ -222,12 +222,18 @@ final class Relations {
 			}
 		}
 
+		$current         = self::relation_values( $row_id, $field_id );
+		$hierarchy_error = SubItems::relation_update_error( $row_id, $field_id, $reverse_id, $desired, $current );
+		if ( $hierarchy_error instanceof WP_Error ) {
+			return $hierarchy_error;
+		}
+
 		return array(
 			'reverse_id'       => $reverse_id,
 			'multiple'         => $multiple,
 			'reverse_multiple' => $reverse_multiple,
 			'desired'          => $desired,
-			'current'          => self::relation_values( $row_id, $field_id ),
+			'current'          => $current,
 		);
 	}
 

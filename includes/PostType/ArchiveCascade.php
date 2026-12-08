@@ -3,7 +3,8 @@
  * Archive handling for `crtxt_document` posts.
  *
  * An archived document keeps its data but does not appear in regular workspace
- * views or on the public site. Its children and collection rows follow it.
+ * views or on the public site. Its children, sub-items and collection rows
+ * follow it.
  * Restoring the root returns each marked document to the status it had before
  * it was archived.
  *
@@ -249,6 +250,13 @@ final class ArchiveCascade {
 	 * @param int $post_id Archived document ID.
 	 */
 	private function restore_previous_status( int $post_id ): void {
+		// A sub-item is reached twice when its collection comes back: as its
+		// parent's sub-item and as a row. The second time it is no longer
+		// archived and has no previous status left to read.
+		if ( Documents::STATUS_ARCHIVED !== get_post_status( $post_id ) ) {
+			return;
+		}
+
 		wp_update_post(
 			array(
 				'ID'          => $post_id,

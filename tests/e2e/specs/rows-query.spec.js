@@ -279,4 +279,168 @@ test.describe( 'rows endpoint server query', () => {
 			}
 		}
 	} );
+
+	test( 'lists one level of a collection with sub-items when asked for one', async ( {
+		requestUtils,
+	} ) => {
+		let fixture;
+		const hierarchyFieldIds = [];
+		try {
+			fixture = await createRowsQueryFixture( requestUtils );
+			const { collection, fields, rows } = fixture;
+			const parentField = await createField(
+				requestUtils,
+				collection.id,
+				'Parent',
+				'relation',
+				{
+					related_collection_id: collection.id,
+					reverse_title: 'Sub-items',
+					sub_items: true,
+				}
+			);
+			hierarchyFieldIds.push( parentField.id );
+			const parentKey = `field-${ parentField.id }`;
+			const putUnder = ( row, parent ) =>
+				requestUtils.rest( {
+					method: 'POST',
+					path: `/wp/v2/crtxt_documents/${ row.id }`,
+					data: { meta: { [ parentKey ]: [ parent.id ] } },
+				} );
+
+			// Charlie goes under Bravo, and Alpha under Charlie.
+			await putUnder( rows.charlie, rows.bravo );
+			await putUnder( rows.alpha, rows.charlie );
+
+			// Without `parent` every level comes back, each row with its place.
+			const everyLevel = await queryRows( requestUtils, collection.id );
+			expect( everyLevel.collection.sub_items.parent_field ).toBe(
+				parentKey
+			);
+			hierarchyFieldIds.push(
+				Number(
+					everyLevel.collection.sub_items.children_field.replace(
+						'field-',
+						''
+					)
+				)
+			);
+			expect( everyLevel.total ).toBe( 3 );
+			const byId = Object.fromEntries(
+				everyLevel.rows.map( ( row ) => [ row.id, row ] )
+			);
+			expect( byId[ rows.bravo.id ] ).toMatchObject( {
+				parent: 0,
+				child_count: 1,
+			} );
+			expect( byId[ rows.charlie.id ] ).toMatchObject( {
+				parent: rows.bravo.id,
+				child_count: 1,
+			} );
+			expect( byId[ rows.alpha.id ] ).toMatchObject( {
+				parent: rows.charlie.id,
+				child_count: 0,
+			} );
+
+			const topLevel = await queryRows( requestUtils, collection.id, {
+				parent: 0,
+			} );
+			expect( rowIds( topLevel ) ).toEqual( [ rows.bravo.id ] );
+			expect( topLevel.total ).toBe( 1 );
+
+			// Calculations cover the level the request lists.
+			const scoreKey = `field-${ fields.score.id }`;
+			const topLevelSum = await queryRows( requestUtils, collection.id, {
+				parent: 0,
+				[ `calculations[${ scoreKey }]` ]: 'sum',
+			} );
+			expect( topLevelSum.calculations[ scoreKey ].value ).toBe( 10 );
+
+			const subItems = await queryRows( requestUtils, collection.id, {
+				parent: rows.bravo.id,
+			} );
+			expect( rowIds( subItems ) ).toEqual( [ rows.charlie.id ] );
+
+			// Sorting by a number property reads through the field-value index.
+			const scoreSort = {
+				'sort[field]': scoreKey,
+				'sort[direction]': 'asc',
+			};
+			const sortedTopLevel = await queryRows(
+				requestUtils,
+				collection.id,
+				{ parent: 0, ...scoreSort }
+			);
+			expect( rowIds( sortedTopLevel ) ).toEqual( [ rows.bravo.id ] );
+			const sortedSubItems = await queryRows(
+				requestUtils,
+				collection.id,
+				{ parent: rows.charlie.id, ...scoreSort }
+			);
+			expect( rowIds( sortedSubItems ) ).toEqual( [ rows.alpha.id ] );
+
+			// Search reaches every level unless the request asks for one.
+			const search = await queryRows( requestUtils, collection.id, {
+				search: 'Alpha',
+			} );
+			expect( rowIds( search ) ).toEqual( [ rows.alpha.id ] );
+			const topLevelSearch = await queryRows(
+				requestUtils,
+				collection.id,
+				{ search: 'Alpha', parent: 0 }
+			);
+			expect( rowIds( topLevelSearch ) ).toEqual( [] );
+
+			// A document can't go under one of its own sub-items.
+			await expect(
+				putUnder( rows.bravo, rows.alpha )
+			).rejects.toMatchObject( { code: 'cortext_sub_item_cycle' } );
+
+			// Trash takes sub-items along. One restored on its own, with its
+			// parent still in Trash, lists at the top level.
+			await requestUtils.rest( {
+				method: 'DELETE',
+				path: `/wp/v2/crtxt_documents/${ rows.bravo.id }`,
+			} );
+			const afterTrash = await queryRows( requestUtils, collection.id );
+			expect( rowIds( afterTrash ) ).toEqual( [] );
+
+			await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/documents/${ rows.charlie.id }/restore`,
+			} );
+			const afterRestore = await queryRows( requestUtils, collection.id, {
+				parent: 0,
+			} );
+			expect( rowIds( afterRestore ) ).toEqual( [ rows.charlie.id ] );
+			expect( afterRestore.rows[ 0 ] ).toMatchObject( {
+				parent: 0,
+				child_count: 1,
+			} );
+		} finally {
+			if ( fixture ) {
+				for ( const row of Object.values( fixture.rows ) ) {
+					await deleteIfCreated(
+						requestUtils,
+						`/wp/v2/crtxt_documents/${ row.id }`
+					);
+				}
+				for ( const fieldId of [
+					...hierarchyFieldIds,
+					...Object.values( fixture.fields ).map(
+						( field ) => field.id
+					),
+				] ) {
+					await deleteIfCreated(
+						requestUtils,
+						`/wp/v2/crtxt_fields/${ fieldId }`
+					);
+				}
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+				);
+			}
+		}
+	} );
 } );

@@ -29,6 +29,7 @@ use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Mention\People;
 use Cortext\Relations;
 use Cortext\Rest\DocumentsPostsController;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
@@ -1153,7 +1154,10 @@ final class Document {
 				return $reject;
 			}
 
-			return $prepared_post;
+			// A new document can name a parent that is already at the deepest
+			// level. Fail before the insert; the relation write that follows
+			// it can't report an error.
+			return SubItems::creation_error( $meta ) ?? $prepared_post;
 		}
 
 		// `field-<id>` post meta is registered globally on `crtxt_document`,
@@ -1204,6 +1208,17 @@ final class Document {
 			$prep = Relations::prepare_relation_update( $post_id, $field_id, $value );
 			if ( $prep instanceof WP_Error ) {
 				return $prep;
+			}
+			// Trash takes sub-items along with their parent, so putting a
+			// document under this one needs the right to edit that document.
+			foreach ( SubItems::sub_items_added_by( $field_id, $prep['desired'], $prep['current'] ) as $sub_item_id ) {
+				if ( ! current_user_can( 'edit_post', $sub_item_id ) ) {
+					return new WP_Error(
+						'cortext_sub_item_forbidden',
+						__( 'Sorry, you are not allowed to move that document.', 'cortext' ),
+						array( 'status' => rest_authorization_required_code() )
+					);
+				}
 			}
 			self::$relation_prepared[ $post_id ][ $field_id ] = $prep;
 			// Write the forward meta ourselves. WP REST's

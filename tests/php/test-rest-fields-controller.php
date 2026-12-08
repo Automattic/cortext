@@ -17,7 +17,9 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
+use Cortext\Relations;
 use Cortext\Rest\FieldsController;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_REST_Request;
@@ -1050,6 +1052,67 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		);
 		$this->assertSame( '0', get_post_meta( $source_field_id, 'relation_multiple', true ) );
 		$this->assertSame( '1', get_post_meta( $reverse_field_id, 'relation_multiple', true ) );
+	}
+
+	public function test_create_relation_with_sub_items_gives_the_collection_a_hierarchy(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'tasks-sub-items' );
+
+		$response = $this->create_field(
+			$collection_id,
+			array(
+				'title'                 => 'Parent',
+				'type'                  => 'relation',
+				'related_collection_id' => $collection_id,
+				'reverse_title'         => 'Sub-items',
+				// The hierarchy sets the cardinality itself: one parent, many sub-items.
+				'relation_multiple'     => true,
+				'reverse_multiple'      => false,
+				'sub_items'             => true,
+			)
+		);
+
+		$this->assertSame( 201, $response->get_status() );
+		$parent_field_id   = (int) $response->get_data()['id'];
+		$children_field_id = (int) get_post_meta( $parent_field_id, 'relation_reverse_field_id', true );
+		$this->assertSame( $parent_field_id, SubItems::parent_field_id( $collection_id ) );
+		$this->assertSame( $children_field_id, SubItems::children_field_id( $collection_id ) );
+		$this->assertFalse( Relations::relation_is_multiple( $parent_field_id ) );
+		$this->assertTrue( Relations::relation_is_multiple( $children_field_id ) );
+		$this->assertSame( 'Sub-items', get_post( $children_field_id )->post_title );
+
+		$again = $this->create_field(
+			$collection_id,
+			array(
+				'title'                 => 'Another parent',
+				'type'                  => 'relation',
+				'related_collection_id' => $collection_id,
+				'sub_items'             => true,
+			)
+		);
+
+		$this->assertSame( 400, $again->get_status() );
+		$this->assertSame( 'cortext_sub_items_already_on', $again->get_data()['code'] );
+	}
+
+	public function test_sub_items_need_a_relation_to_the_same_collection(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'tasks-other' );
+		$other_id      = $this->create_collection_with_slug( 'Projects', 'projects-other' );
+
+		$response = $this->create_field(
+			$collection_id,
+			array(
+				'title'                 => 'Parent',
+				'type'                  => 'relation',
+				'related_collection_id' => $other_id,
+				'sub_items'             => true,
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_sub_items_other_collection', $response->get_data()['code'] );
+		$this->assertSame( 0, SubItems::parent_field_id( $collection_id ) );
 	}
 
 	public function test_create_relation_rejects_a_target_the_user_cannot_edit(): void {

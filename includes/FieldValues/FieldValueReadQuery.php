@@ -15,6 +15,7 @@ use Cortext\Fields\OptionOrder;
 use Cortext\PostType\Document;
 use Cortext\Relations;
 use Cortext\Rest\RowsSystemFields;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Post;
 
@@ -72,6 +73,7 @@ final class FieldValueReadQuery {
 	 * @param int    $per_page      Rows per page.
 	 * @param array  $post_statuses Row post statuses visible to this request.
 	 * @param mixed  $group         Raw REST group parameter.
+	 * @param array  $level         Level to list in a collection with sub-items (`field_id`, `parent_id`), or null for every level.
 	 * @return array{posts:WP_Post[],total:int,totalPages:int}|null
 	 */
 	public function query_rows(
@@ -84,7 +86,8 @@ final class FieldValueReadQuery {
 		int $page,
 		int $per_page,
 		?array $post_statuses = null,
-		mixed $group = null
+		mixed $group = null,
+		?array $level = null
 	): ?array {
 		$plan = $this->plan_for_query(
 			$collection_id,
@@ -94,7 +97,8 @@ final class FieldValueReadQuery {
 			$search,
 			$has_include,
 			$post_statuses,
-			$group
+			$group,
+			$level
 		);
 		if ( null === $plan ) {
 			return null;
@@ -151,6 +155,7 @@ final class FieldValueReadQuery {
 	 * @param int    $per_page      Rows per page.
 	 * @param array  $post_statuses Row post statuses visible to this request.
 	 * @param mixed  $group         Raw REST group parameter.
+	 * @param array  $level         Level to list in a collection with sub-items (`field_id`, `parent_id`), or null for every level.
 	 * @return array{ids:int[],total:int,totalPages:int}|null
 	 */
 	public function query_row_ids(
@@ -163,7 +168,8 @@ final class FieldValueReadQuery {
 		int $page,
 		int $per_page,
 		?array $post_statuses = null,
-		mixed $group = null
+		mixed $group = null,
+		?array $level = null
 	): ?array {
 		$plan = $this->plan_for_query(
 			$collection_id,
@@ -173,7 +179,8 @@ final class FieldValueReadQuery {
 			$search,
 			$has_include,
 			$post_statuses,
-			$group
+			$group,
+			$level
 		);
 		if ( null === $plan ) {
 			return null;
@@ -197,6 +204,7 @@ final class FieldValueReadQuery {
 	 * @param bool   $has_include   Whether the request includes include[].
 	 * @param array  $post_statuses Row post statuses visible to this request.
 	 * @param mixed  $group         Raw REST group parameter.
+	 * @param array  $level         Level to list in a collection with sub-items (`field_id`, `parent_id`), or null for every level.
 	 * @return array|null
 	 */
 	private function plan_for_query(
@@ -207,7 +215,8 @@ final class FieldValueReadQuery {
 		string $search,
 		bool $has_include,
 		?array $post_statuses,
-		mixed $group
+		mixed $group,
+		?array $level
 	): ?array {
 		if ( ! $this->index->can_read() ) {
 			return null;
@@ -227,7 +236,8 @@ final class FieldValueReadQuery {
 			$search,
 			$has_include,
 			$this->visible_post_statuses( $post_statuses ),
-			$group
+			$group,
+			$level
 		);
 		if ( null === $plan ) {
 			return null;
@@ -246,7 +256,8 @@ final class FieldValueReadQuery {
 		string $search,
 		bool $has_include,
 		array $post_statuses,
-		mixed $group = null
+		mixed $group = null,
+		?array $level = null
 	): ?array {
 		if ( $has_include || '' !== trim( $search ) ) {
 			return null;
@@ -265,6 +276,10 @@ final class FieldValueReadQuery {
 			$joins[] = "INNER JOIN {$wpdb->term_taxonomy} AS tt_doc ON tt_doc.term_taxonomy_id = tr_doc.term_taxonomy_id";
 			$where[] = $wpdb->prepare( 'tt_doc.taxonomy = %s', TraitTaxonomy::TAXONOMY );
 			$where[] = $wpdb->prepare( 'tt_doc.term_id = %d', $trait_term_id );
+		}
+
+		if ( null !== $level ) {
+			$where[] = SubItems::level_where( 'p', $level['field_id'], $level['parent_id'], $post_statuses );
 		}
 
 		$plan = array(

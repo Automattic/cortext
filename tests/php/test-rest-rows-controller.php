@@ -35,6 +35,7 @@ use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Rest\RowsController;
 use Cortext\Rest\RowsFilterQuery;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_REST_Request;
@@ -2024,6 +2025,116 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 
 		$this->assertCount( 3, $meta[ "field-{$fixture['relation_field_id']}" ] );
 		$this->assertSame( 3, $meta[ "field-{$fixture['count_field_id']}" ] );
+	}
+
+	public function test_rows_report_their_parent_and_sub_item_count(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$fixture   = $this->create_collection_fixture( 'subitems' );
+		$hierarchy = $this->turn_on_sub_items( $fixture['collection_id'] );
+		$parent_id = $this->create_row_for_collection( $fixture['collection_id'], 'Parent' );
+		$child_id  = $this->create_sub_item( $fixture['collection_id'], 'Child', $parent_id, $hierarchy );
+
+		$response = $this->query_rows(
+			array(
+				'trait'   => $fixture['collection_id'],
+				'include' => array( $parent_id, $child_id ),
+			)
+		);
+		$rows     = array_column( $response->get_data()['rows'], null, 'id' );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 0, $rows[ $parent_id ]['parent'] );
+		$this->assertSame( 1, $rows[ $parent_id ]['child_count'] );
+		$this->assertSame( $parent_id, $rows[ $child_id ]['parent'] );
+		$this->assertSame( 0, $rows[ $child_id ]['child_count'] );
+		$this->assertSame(
+			array(
+				'parent_field'   => "field-{$hierarchy['parent_field_id']}",
+				'children_field' => "field-{$hierarchy['children_field_id']}",
+			),
+			$response->get_data()['collection']['sub_items']
+		);
+	}
+
+	public function test_rows_list_every_level_without_the_parent_param(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$fixture   = $this->create_collection_fixture( 'subitemflat' );
+		$hierarchy = $this->turn_on_sub_items( $fixture['collection_id'] );
+		$parent_id = $this->create_row_for_collection( $fixture['collection_id'], 'Parent' );
+		$child_id  = $this->create_sub_item( $fixture['collection_id'], 'Child', $parent_id, $hierarchy );
+
+		$response = $this->query_rows( array( 'trait' => $fixture['collection_id'] ) );
+
+		$this->assertSame( array( $parent_id, $child_id ), array_column( $response->get_data()['rows'], 'id' ) );
+		$this->assertSame( 2, $response->get_data()['total'] );
+	}
+
+	public function test_a_collection_without_sub_items_ignores_the_parent_param(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$fixture = $this->create_collection_fixture( 'flatlist' );
+		$first   = $this->create_row_for_collection( $fixture['collection_id'], 'First' );
+		$second  = $this->create_row_for_collection( $fixture['collection_id'], 'Second' );
+
+		$response = $this->query_rows(
+			array(
+				'trait'  => $fixture['collection_id'],
+				'parent' => $first,
+			)
+		);
+
+		$this->assertSame( array( $first, $second ), array_column( $response->get_data()['rows'], 'id' ) );
+		$this->assertNull( $response->get_data()['collection']['sub_items'] );
+		$this->assertSame( 0, $response->get_data()['rows'][0]['child_count'] );
+	}
+
+	/**
+	 * Gives a collection a parent property and its reverse, and names the
+	 * first one as its hierarchy.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 * @return array{parent_field_id:int,children_field_id:int}
+	 */
+	private function turn_on_sub_items( int $collection_id ): array {
+		$parent_field_id   = $this->add_field_to_collection(
+			$collection_id,
+			'relation',
+			array(
+				'related_collection_id' => (string) $collection_id,
+				'relation_multiple'     => '0',
+			)
+		);
+		$children_field_id = $this->add_field_to_collection(
+			$collection_id,
+			'relation',
+			array(
+				'related_collection_id'     => (string) $collection_id,
+				'relation_multiple'         => '1',
+				'relation_reverse_field_id' => (string) $parent_field_id,
+			)
+		);
+		update_post_meta( $parent_field_id, 'relation_reverse_field_id', (string) $children_field_id );
+		SubItems::turn_on( $collection_id, $parent_field_id );
+
+		return array(
+			'parent_field_id'   => $parent_field_id,
+			'children_field_id' => $children_field_id,
+		);
+	}
+
+	/**
+	 * Creates a row under a parent, writing both sides of the link the way
+	 * `Relations` stores them.
+	 *
+	 * @param int    $collection_id Collection document ID.
+	 * @param string $title         Row title.
+	 * @param int    $parent_id     Parent row ID.
+	 * @param array  $hierarchy     Property IDs from `turn_on_sub_items()`.
+	 */
+	private function create_sub_item( int $collection_id, string $title, int $parent_id, array $hierarchy ): int {
+		$row_id = $this->create_row_for_collection( $collection_id, $title );
+		add_post_meta( $row_id, "field-{$hierarchy['parent_field_id']}", (string) $parent_id );
+		add_post_meta( $parent_id, "field-{$hierarchy['children_field_id']}", (string) $row_id );
+		return $row_id;
 	}
 
 	/**

@@ -27,6 +27,7 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\Field;
 use Cortext\Relations;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 use WP_Post;
@@ -178,6 +179,14 @@ final class FieldsController {
 							'type'     => 'boolean',
 							'required' => false,
 							'default'  => true,
+						),
+						// Makes a relation to the same collection its hierarchy:
+						// the new property names each document's parent and its
+						// reverse lists the sub-items.
+						'sub_items'                => array(
+							'type'     => 'boolean',
+							'required' => false,
+							'default'  => false,
 						),
 						'rollup_relation_field_id' => array(
 							'type'     => 'integer',
@@ -1386,8 +1395,29 @@ final class FieldsController {
 		$reverse_multiple_param = $request->get_param( 'reverse_multiple' );
 		$source_multiple        = null === $source_multiple_param ? true : Relations::is_truthy( $source_multiple_param );
 		$reverse_multiple       = null === $reverse_multiple_param ? true : Relations::is_truthy( $reverse_multiple_param );
-		$source_description     = sanitize_textarea_field( (string) $request->get_param( 'description' ) );
-		$reverse_description    = sanitize_textarea_field( (string) $request->get_param( 'reverse_description' ) );
+
+		$is_hierarchy = true === $request->get_param( 'sub_items' );
+		if ( $is_hierarchy ) {
+			if ( $target_collection_id !== $collection_id ) {
+				return new WP_Error(
+					'cortext_sub_items_other_collection',
+					__( 'Couldn\'t turn on sub-items: they relate a collection to itself.', 'cortext' ),
+					array( 'status' => 400 )
+				);
+			}
+			if ( SubItems::parent_field_id( $collection_id ) > 0 ) {
+				return new WP_Error(
+					'cortext_sub_items_already_on',
+					__( 'Couldn\'t turn on sub-items: this collection already has them.', 'cortext' ),
+					array( 'status' => 400 )
+				);
+			}
+			// A document has one parent and any number of sub-items.
+			$source_multiple  = false;
+			$reverse_multiple = true;
+		}
+		$source_description  = sanitize_textarea_field( (string) $request->get_param( 'description' ) );
+		$reverse_description = sanitize_textarea_field( (string) $request->get_param( 'reverse_description' ) );
 
 		$source_meta  = array(
 			'type'                  => 'relation',
@@ -1430,6 +1460,10 @@ final class FieldsController {
 				__( 'Relation fields could not be linked.', 'cortext' ),
 				array( 'status' => 500 )
 			);
+		}
+
+		if ( $is_hierarchy ) {
+			SubItems::turn_on( $collection_id, $source_id );
 		}
 
 		return $this->field_response( $source_id, $title, 'relation' );

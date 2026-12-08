@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\FieldValues\FieldValueReadQuery;
+use Cortext\SubItems;
 use Cortext\Rest\RowsSystemFields;
 use WorDBless\BaseTestCase;
 
@@ -142,6 +143,54 @@ final class Test_Field_Value_Read_Query extends BaseTestCase {
 			"fv_sort_1.post_status IN ('publish')",
 			implode( ' ', $plan['joins'] )
 		);
+	}
+
+	public function test_index_plan_lists_one_level_when_asked_for_one(): void {
+		$query  = new FieldValueReadQuery();
+		$method = new \ReflectionMethod( $query, 'build_plan' );
+		$method->setAccessible( true );
+		$sort = array(
+			'field'     => 'field-101',
+			'direction' => 'asc',
+		);
+
+		$every_level = $method->invoke( $query, 7, 11, $this->field_schema(), array(), $sort, '', false, array( 'publish' ) );
+		$top_level   = $method->invoke(
+			$query,
+			7,
+			11,
+			$this->field_schema(),
+			array(),
+			$sort,
+			'',
+			false,
+			array( 'publish' ),
+			null,
+			array(
+				'field_id'  => 12,
+				'parent_id' => 0,
+			)
+		);
+		$sub_items   = $method->invoke(
+			$query,
+			7,
+			11,
+			$this->field_schema(),
+			array(),
+			$sort,
+			'',
+			false,
+			array( 'publish' ),
+			null,
+			array(
+				'field_id'  => 12,
+				'parent_id' => 23,
+			)
+		);
+
+		$this->assertStringNotContainsString( 'sub_item_link', implode( ' ', $every_level['where'] ) );
+		$this->assertContains( SubItems::level_where( 'p', 12, 0, array( 'publish' ) ), $top_level['where'] );
+		$this->assertContains( SubItems::level_where( 'p', 12, 23, array( 'publish' ) ), $sub_items['where'] );
 	}
 
 	public function test_group_orders_before_the_sort(): void {
