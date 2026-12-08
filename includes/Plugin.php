@@ -79,6 +79,7 @@ use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use Cortext\Theming\Preferences;
 use Cortext\Theming\SiteAppearance;
+use Cortext\Sync\Identity as SyncIdentity;
 
 final class Plugin {
 
@@ -98,6 +99,7 @@ final class Plugin {
 		( new Screen() )->register();
 		( new Document() )->register();
 		( new DocumentIdentity() )->register();
+		( new SyncIdentity() )->register();
 		( new DocumentLastEditor() )->register();
 		( new TraitTaxonomy() )->register();
 		( new UniqueIdField() )->register();
