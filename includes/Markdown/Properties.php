@@ -77,8 +77,9 @@ final class Properties {
 	public function resolve( array $entries, array $reserved ): array {
 		$collections = array();
 		foreach ( (array) ( $entries[ self::TRAITS ] ?? array() ) as $title ) {
-			$collection = $this->find_collection( (string) $title );
-			if ( null !== $collection ) {
+			$collection_id = Names::collection( (string) $title );
+			$collection    = $collection_id > 0 ? get_post( $collection_id ) : null;
+			if ( $collection instanceof WP_Post ) {
 				$collections[ $collection->ID ] = $collection;
 			}
 		}
@@ -114,7 +115,7 @@ final class Properties {
 				if ( FieldTypeRegistry::is_computed( $type ) ) {
 					continue;
 				}
-				$label            = $this->title( $field_id );
+				$label            = Names::title( $field_id );
 				$counts[ $label ] = ( $counts[ $label ] ?? 0 ) + 1;
 				$fields[]         = array(
 					'id'         => $field_id,
@@ -152,7 +153,7 @@ final class Properties {
 		$key = Relations::meta_key( $field_id );
 
 		if ( 'relation' === $type ) {
-			$titles = array_map( array( $this, 'title' ), Relations::relation_values( $post_id, $field_id ) );
+			$titles = array_map( array( Names::class, 'title' ), Relations::relation_values( $post_id, $field_id ) );
 			if ( array() === $titles ) {
 				return null;
 			}
@@ -228,36 +229,6 @@ final class Properties {
 		}
 
 		return is_scalar( $value ) ? (string) $value : null;
-	}
-
-	/**
-	 * A post's title as stored, without the "Private:" WordPress shows.
-	 *
-	 * @param int $post_id Post ID.
-	 */
-	private function title( int $post_id ): string {
-		return (string) get_post_field( 'post_title', $post_id, 'raw' );
-	}
-
-	/**
-	 * The collection with a title, or null.
-	 *
-	 * @param string $title Collection title.
-	 */
-	private function find_collection( string $title ): ?WP_Post {
-		foreach ( get_posts(
-			array(
-				'post_type'   => Document::POST_TYPE,
-				'post_status' => 'any',
-				'title'       => $title,
-				'numberposts' => -1,
-			)
-		) as $candidate ) {
-			if ( Document::is_collection( (int) $candidate->ID ) ) {
-				return $candidate;
-			}
-		}
-		return null;
 	}
 
 	/**

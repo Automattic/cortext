@@ -2,7 +2,8 @@
 /**
  * Reads and writes the front matter at the top of a Markdown file.
  *
- * Only a small part of YAML is used: one `key: value` line per entry.
+ * Only a small part of YAML is used: one `key: value` line per entry,
+ * and a list of records as one `- {...}` line per record under its key.
  * Plain text is written as is, so it reads naturally; anything else
  * (numbers, booleans, lists, objects, and text that would read as one of
  * them) is written as JSON, which YAML also reads. A key that isn't plain
@@ -35,6 +36,14 @@ final class FrontMatter {
 
 		$lines = array( self::FENCE );
 		foreach ( $data as $key => $value ) {
+			if ( self::is_record_list( $value ) ) {
+				// A list of records gets one line per record.
+				$lines[] = self::key( (string) $key ) . ':';
+				foreach ( $value as $item ) {
+					$lines[] = '  - ' . self::json( $item );
+				}
+				continue;
+			}
 			$lines[] = self::key( (string) $key ) . ': ' . self::value( $value );
 		}
 		$lines[] = self::FENCE;
@@ -56,13 +65,22 @@ final class FrontMatter {
 		}
 
 		$data = array();
+		$list = null;
 		foreach ( preg_split( '/\r\n|\r|\n/', $match[1] ) as $line ) {
 			if ( '' === trim( $line ) || str_starts_with( ltrim( $line ), '#' ) ) {
 				continue;
 			}
+			// An item of the list the last key opened.
+			if ( null !== $list && preg_match( '/^\s+-\s+(.*)$/', $line, $item ) ) {
+				$data[ $list ]   = (array) $data[ $list ];
+				$data[ $list ][] = self::read_value( trim( $item[1] ) );
+				continue;
+			}
 			$entry = self::entry( $line );
+			$list  = null;
 			if ( null !== $entry ) {
 				$data[ $entry[0] ] = $entry[1];
+				$list              = null === $entry[1] ? $entry[0] : null;
 			}
 		}
 
@@ -94,6 +112,16 @@ final class FrontMatter {
 			return $value;
 		}
 		return self::json( $value );
+	}
+
+	/**
+	 * Whether a value is a non-empty list of records.
+	 *
+	 * @param mixed $value Value.
+	 */
+	private static function is_record_list( $value ): bool {
+		return is_array( $value ) && array() !== $value && array_is_list( $value )
+			&& array() === array_filter( $value, static fn( $item ): bool => ! is_array( $item ) || array_is_list( $item ) );
 	}
 
 	/**

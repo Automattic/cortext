@@ -104,6 +104,30 @@ HTML;
 		$this->assertSame( array( $data, "Body\n" ), FrontMatter::split( $file ) );
 	}
 
+	public function test_front_matter_writes_one_line_per_record(): void {
+		$data = array(
+			'title'      => 'Books',
+			'properties' => array(
+				array(
+					'name' => 'Year',
+					'type' => 'number',
+				),
+				array(
+					'name'    => 'Genre',
+					'type'    => 'select',
+					'options' => array( array( 'value' => 'Novel' ) ),
+				),
+			),
+			'traits'     => array( 'Library' ),
+		);
+
+		$file = FrontMatter::compose( $data, '' );
+
+		$this->assertStringContainsString( "\nproperties:\n  - {\"name\":\"Year\",\"type\":\"number\"}\n  - {", $file );
+		$this->assertStringContainsString( "\ntraits: [\"Library\"]\n", $file );
+		$this->assertSame( array( $data, '' ), FrontMatter::split( $file ) );
+	}
+
 	public function test_files_without_front_matter_are_all_body(): void {
 		$this->assertSame( array( array(), "# Hi\n" ), FrontMatter::split( "# Hi\n" ) );
 	}

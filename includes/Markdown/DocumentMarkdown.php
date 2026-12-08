@@ -4,7 +4,7 @@
  * text, and the body as Markdown.
  *
  * Collections and property values are front matter entries too, see
- * `Properties`.
+ * `Properties`, and so are a collection's own properties, see `Schema`.
  *
  * The locked header blocks every document opens with (cover, icon, title,
  * properties) aren't written; the front matter says whether there's a
@@ -27,7 +27,7 @@ use WP_Post;
 final class DocumentMarkdown {
 
 	/** Front matter entries that aren't properties. */
-	private const RESERVED = array( 'title', 'icon', 'cover' );
+	private const RESERVED = array( 'title', 'icon', 'cover', Schema::KEY );
 
 	private BlocksToMarkdown $writer;
 
@@ -54,7 +54,11 @@ final class DocumentMarkdown {
 		if ( $cover_id > 0 ) {
 			$data['cover'] = (string) wp_get_attachment_url( $cover_id );
 		}
-		$data += ( new Properties() )->entries( $post, self::RESERVED );
+		$data  += ( new Properties() )->entries( $post, self::RESERVED );
+		$schema = ( new Schema() )->records( $post );
+		if ( array() !== $schema ) {
+			$data[ Schema::KEY ] = $schema;
+		}
 
 		return FrontMatter::compose( $data, $this->writer->convert( $this->body( $post->post_content, '' !== $icon, $cover_id > 0 ) ) );
 	}
@@ -64,7 +68,7 @@ final class DocumentMarkdown {
 	 * as stored in meta, and its content with the header blocks in place.
 	 *
 	 * @param string $markdown Markdown file.
-	 * @return array{title:string,icon:string,cover:string,content:string,collections:int[],meta:array<string,mixed>}
+	 * @return array{title:string,icon:string,cover:string,content:string,collections:int[],meta:array<string,mixed>,schema:array<int,mixed>}
 	 */
 	public function from_markdown( string $markdown ): array {
 		list( $data, $body ) = FrontMatter::split( $markdown );
@@ -76,6 +80,7 @@ final class DocumentMarkdown {
 		return array(
 			'collections' => $props['collections'],
 			'meta'        => $props['meta'],
+			'schema'      => (array) ( $data[ Schema::KEY ] ?? array() ),
 			'title'       => is_scalar( $data['title'] ?? null ) ? (string) $data['title'] : '',
 			'icon'        => $icon,
 			'cover'       => $cover,
