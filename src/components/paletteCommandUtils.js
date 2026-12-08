@@ -1,6 +1,7 @@
 /**
  * Pieces shared by the command palette's actions: the open document, running
- * an action from the palette, and the rows of a prompt.
+ * an action from the palette, copying to the clipboard, and the rows of a
+ * prompt.
  */
 
 import { Command } from 'cmdk';
@@ -67,6 +68,27 @@ export function useRunFromPalette( focusCanvas ) {
 			}
 		},
 		[ createErrorNotice, focusCanvas ]
+	);
+}
+
+// Copies text and confirms it in a snackbar. Throws when the browser
+// refuses, so the palette reports it like any failed action.
+export function useCopyToClipboard() {
+	const { createSuccessNotice } = useDispatch( 'core/notices' );
+
+	return useCallback(
+		async ( text, success ) => {
+			try {
+				await window.navigator.clipboard.writeText( text );
+			} catch {
+				throw new Error( __( "Couldn't copy the link.", 'cortext' ) );
+			}
+			createSuccessNotice( success, {
+				id: 'cortext-link-copied',
+				type: 'snackbar',
+			} );
+		},
+		[ createSuccessNotice ]
 	);
 }
 

@@ -79,3 +79,9 @@ export function applyInvalidationPack( dispatcher, pack ) {
 		dispatcher( selector, args );
 	} );
 }
+
+/**
+ * Publishing or unpublishing a document changes only who can see it, so only
+ * the Published pane's list needs a refresh.
+ */
+export const afterDocumentPublish = [ PUBLISHED_DOCUMENTS ];

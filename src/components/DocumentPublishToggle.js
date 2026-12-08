@@ -3,76 +3,55 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalConfirmDialog as ConfirmDialog,
 } from '@wordpress/components';
-import { useDispatch, useRegistry, useSelect } from '@wordpress/data';
+import { useDispatch, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
-import { store as blockEditorStore } from '@wordpress/block-editor';
 import { store as coreStore } from '@wordpress/core-data';
 import { store as noticesStore } from '@wordpress/notices';
 import { useCallback, useState } from '@wordpress/element';
 
 import PublishToggle from './PublishToggle';
 import useCollectionDependentPages from '../hooks/useCollectionDependentPages';
+import { DocumentsProvider, useDocumentActions } from '../documents';
+import { PUBLISH_NOTICE_ID } from '../documents/actions';
 import { definesTrait, isInTree } from '../documents/capabilities';
 import { getReadOnlyState } from '../documents/readOnly';
 import { isPublicWebAffordancesEnabled } from '../settings';
 
-const CASCADE_PUBLISH_ERROR_NOTICE_ID = 'cortext-document-publish-error';
-
-function referencedCollectionIds( blocks ) {
-	const ids = new Set();
-	( function walk( list ) {
-		for ( const block of list ) {
-			if (
-				block?.name === 'cortext/data-view' &&
-				block.attributes?.collectionId
-			) {
-				ids.add( block.attributes.collectionId );
-			}
-			if ( block?.innerBlocks?.length ) {
-				walk( block.innerBlocks );
-			}
-		}
-	} )( blocks );
-	return [ ...ids ];
+export default function DocumentPublishToggle( props ) {
+	return (
+		<DocumentsProvider>
+			<DocumentPublishToggleContent { ...props } />
+		</DocumentsProvider>
+	);
 }
 
-export default function DocumentPublishToggle( { disabled = false, postId } ) {
+function DocumentPublishToggleContent( { disabled = false, postId } ) {
 	const publicWebAffordances = isPublicWebAffordancesEnabled();
-	const registry = useRegistry();
-	const { editPost, savePost } = useDispatch( editorStore );
-	const { saveEntityRecord } = useDispatch( coreStore );
-	const { createErrorNotice, removeNotice } = useDispatch( noticesStore );
+	const actions = useDocumentActions();
+	const { createErrorNotice } = useDispatch( noticesStore );
+	const [ isBusy, setIsBusy ] = useState( false );
 
-	const {
-		status,
-		link,
-		title,
-		isSaving,
-		isLocked,
-		blocks,
-		isCollection,
-		inTree,
-	} = useSelect(
-		( select ) => {
-			const editor = select( editorStore );
-			const record = select( coreStore ).getEntityRecord(
-				'postType',
-				'crtxt_document',
-				postId
-			);
-			return {
-				status: editor.getEditedPostAttribute( 'status' ),
-				link: editor.getEditedPostAttribute( 'link' ),
-				title: editor.getEditedPostAttribute( 'title' ),
-				isSaving: editor.isSavingPost(),
-				isLocked: editor.isPostLocked?.() ?? false,
-				blocks: select( blockEditorStore ).getBlocks(),
-				isCollection: definesTrait( record ),
-				inTree: isInTree( record ),
-			};
-		},
-		[ postId ]
-	);
+	const { status, link, title, isSaving, isLocked, isCollection, inTree } =
+		useSelect(
+			( select ) => {
+				const editor = select( editorStore );
+				const record = select( coreStore ).getEntityRecord(
+					'postType',
+					'crtxt_document',
+					postId
+				);
+				return {
+					status: editor.getEditedPostAttribute( 'status' ),
+					link: editor.getEditedPostAttribute( 'link' ),
+					title: editor.getEditedPostAttribute( 'title' ),
+					isSaving: editor.isSavingPost(),
+					isLocked: editor.isPostLocked?.() ?? false,
+					isCollection: definesTrait( record ),
+					inTree: isInTree( record ),
+				};
+			},
+			[ postId ]
+		);
 
 	const isPublic = status === 'publish';
 	const isDisabled =
@@ -93,105 +72,30 @@ export default function DocumentPublishToggle( { disabled = false, postId } ) {
 		postId,
 		{ enabled: isConfirming && isReferenceable }
 	);
-	const showCascadePublishError = useCallback( () => {
-		createErrorNotice(
-			__(
-				"Couldn't publish the collections this document references. The document wasn't published.",
-				'cortext'
-			),
-			{
-				id: CASCADE_PUBLISH_ERROR_NOTICE_ID,
-				type: 'snackbar',
-			}
-		);
-	}, [ createErrorNotice ] );
-	const showArchivedReferenceError = useCallback( () => {
-		createErrorNotice(
-			__(
-				"Couldn't publish this document because it references an archived collection. Unarchive the collection first.",
-				'cortext'
-			),
-			{
-				id: CASCADE_PUBLISH_ERROR_NOTICE_ID,
-				type: 'snackbar',
-			}
-		);
-	}, [ createErrorNotice ] );
 
+	// Same action as the command palette's: the open editor saves first, and
+	// publishing also publishes the collections the document shows.
 	const togglePublishStatus = useCallback( async () => {
 		if ( isDisabled ) {
 			return;
 		}
-		if ( ! isPublic ) {
-			const collectionIds = referencedCollectionIds( blocks );
-			if ( collectionIds.length > 0 ) {
-				let referencedCollections;
-				try {
-					const core = registry.resolveSelect( coreStore );
-					referencedCollections = await Promise.all(
-						collectionIds.map( ( id ) =>
-							core.getEntityRecord(
-								'postType',
-								'crtxt_document',
-								id
-							)
-						)
-					);
-				} catch {
-					showCascadePublishError();
-					return;
-				}
-
-				if (
-					referencedCollections.some(
-						( collection ) =>
-							collection?.status === 'crtxt_archived'
-					)
-				) {
-					showArchivedReferenceError();
-					return;
-				}
-
-				if (
-					referencedCollections.some(
-						( collection ) => ! collection?.status
-					)
-				) {
-					showCascadePublishError();
-					return;
-				}
-
-				const results = await Promise.allSettled(
-					collectionIds.map( ( id ) =>
-						saveEntityRecord(
-							'postType',
-							'crtxt_document',
-							{ id, status: 'publish' },
-							{ throwOnError: true }
-						)
-					)
-				);
-				if ( results.some( ( r ) => r.status === 'rejected' ) ) {
-					showCascadePublishError();
-					return;
-				}
-				removeNotice( CASCADE_PUBLISH_ERROR_NOTICE_ID );
-			}
+		setIsBusy( true );
+		try {
+			await ( isPublic ? actions.unpublish : actions.publish )( {
+				id: postId,
+			} );
+		} catch ( toggleError ) {
+			createErrorNotice(
+				toggleError?.message ??
+					( isPublic
+						? __( "Couldn't unpublish the document.", 'cortext' )
+						: __( "Couldn't publish the document.", 'cortext' ) ),
+				{ id: PUBLISH_NOTICE_ID, type: 'snackbar' }
+			);
+		} finally {
+			setIsBusy( false );
 		}
-		editPost( { status: isPublic ? 'private' : 'publish' } );
-		savePost();
-	}, [
-		editPost,
-		savePost,
-		saveEntityRecord,
-		showCascadePublishError,
-		showArchivedReferenceError,
-		removeNotice,
-		registry,
-		isPublic,
-		isDisabled,
-		blocks,
-	] );
+	}, [ actions, createErrorNotice, isDisabled, isPublic, postId ] );
 
 	const confirmUnpublish = useCallback( () => {
 		setIsConfirming( false );
@@ -210,7 +114,7 @@ export default function DocumentPublishToggle( { disabled = false, postId } ) {
 		<>
 			<PublishToggle
 				isPublic={ isPublic }
-				isSaving={ isSaving }
+				isSaving={ isSaving || isBusy }
 				disabled={ isDisabled }
 				link={ link }
 				onToggle={ togglePublishStatus }
