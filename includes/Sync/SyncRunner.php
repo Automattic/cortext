@@ -230,10 +230,14 @@ final class SyncRunner {
 	 * @return array|WP_Error The run's state.
 	 */
 	private function start( int $collection_id, array $synced, bool $full ): array|WP_Error {
-		$fields = $this->ensure_fields( $collection_id, $synced['source']->schema( $synced['config'] ) );
+		$schema = $synced['source']->schema( $synced['config'] );
+		$fields = $this->ensure_fields( $collection_id, $schema );
 		if ( $fields instanceof WP_Error ) {
 			return $fields;
 		}
+		// A property the source no longer has, like a column renamed in a
+		// file, keeps the values it had.
+		$fields = array_intersect_key( $fields, array_flip( array_map( 'strval', array_column( $schema, 'key' ) ) ) );
 
 		$run_id    = wp_generate_uuid4();
 		$synced_at = (string) get_post_meta( $collection_id, Sources::META_SYNCED_AT, true );
@@ -444,7 +448,7 @@ final class SyncRunner {
 			'created' => 0,
 			'updated' => 0,
 		);
-		$ids    = array_values( array_filter( array_map( static fn( $row ) => (string) ( $row['id'] ?? '' ), $rows ) ) );
+		$ids    = array_values( array_filter( array_map( static fn( $row ) => (string) ( $row['id'] ?? '' ), $rows ), 'strlen' ) );
 		if ( array() === $ids ) {
 			return $counts;
 		}
@@ -590,6 +594,11 @@ final class SyncRunner {
 			$type = $fields[ $key ]['type'];
 			if ( 'multiselect' === $type ) {
 				$out[ $key ] = array_values( array_filter( array_map( array( TextValue::class, 'normalize' ), is_array( $value ) ? $value : array( $value ) ), 'strlen' ) );
+				continue;
+			}
+			if ( 'checkbox' === $type ) {
+				// Takes text like "TRUE" or "false" too.
+				$out[ $key ] = filter_var( $value, FILTER_VALIDATE_BOOLEAN );
 				continue;
 			}
 			$out[ $key ] = $value;

@@ -2,7 +2,7 @@
 
 These are contributor notes for an experiment. They are not public API documentation.
 
-A synced collection gets its rows from a source instead of from people adding them, and keeps them current: GitHub issues and pull requests, Linear issues, or the posts of a post type on this site. The properties the source fills in, and each row's title and content, are read-only. Properties added in Cortext are the collection's own, and syncing never touches them. The whole feature sits behind the `synced-collections` experiment.
+A synced collection gets its rows from a source instead of from people adding them, and keeps them current: GitHub issues and pull requests, Linear issues, the posts of a post type on this site, or a CSV file on the web, like a published Google Sheet. The properties the source fills in, and each row's title and content, are read-only. Properties added in Cortext are the collection's own, and syncing never touches them. The whole feature sits behind the `synced-collections` experiment.
 
 ## Storage
 
@@ -66,8 +66,18 @@ Properties: ID (like `ENG-12`), Status (the team's workflow states in Linear's o
 
 While the experiment is on, `PostTypeSync` keeps the rows current as posts are saved, get new terms, go to Trash, come back or are deleted, so these collections never sync on open. A sync only fills a collection in when it's created; Sync now catches up with posts changed while the hooks were off, though a post restored from Trash in that time keeps its row in Trash until it's saved again. The source isn't offered in the desktop app, which hides what leads back to WordPress.
 
+## CSV files and Google Sheets
+
+`CsvFile` syncs a CSV file at an `https://` address, without credentials. It's aimed at Google Sheets published with File > Share > Publish to web as CSV (`/spreadsheets/d/e/.../pub?output=csv`), which works as is. A link to the sheet itself (`/spreadsheets/d/<id>/edit`) is read as the sheet's CSV export, which only answers when the sheet is shared with anyone who has the link; otherwise Google answers with a sign-in page, and creating the collection fails with a message pointing to Publish to web. Any answer that's a web page instead of a file is refused the same way. Files are downloaded with `wp_safe_remote_get`, so private and local addresses are refused too.
+
+Its config is `{ url, title_column, id_column }`, columns named by their header. `GET /cortext/v1/sources/csv/columns?url=` reads the file on the server and returns its header row, so the settings step can offer the columns; both default to the first one.
+
+Each line is a row. Its id is its value in the id column: lines without one are skipped, and so are lines repeating an id an earlier line has. The title column gives the title, and every other column is a property keyed by its header text, so a header renamed in the sheet makes a new property, and the old one keeps its values: a run only writes the properties the source's schema has now. A property's type comes from its column's values when it's made: number when every non-empty value is numeric without a leading zero or plus sign (which postal codes and phone numbers have, and a number would lose), checkbox when every one is TRUE or FALSE in any case, date when every one is a `Y-m-d` date, URL when every one starts with `http://` or `https://`, and text otherwise. A property keeps its type after that, and a checkbox takes text like "FALSE" as unchecked.
+
+The file is parsed with `fgetcsv`, so quoted commas and line breaks work, and a UTF-8 byte order mark is dropped. A file over 5 MB or 10000 lines fails the sync instead of syncing part of it. A sync reads the whole file once, when its properties are made, and keeps the rows in a transient named in the cursor, so each page writes the next 200 without downloading it again; a run whose transient expired reads the file again from the start. Every listing is complete, so lines taken out of the file leave the collection. Collections go stale after 5 minutes, and rows open in Cortext.
+
 ## Not covered
 
 -   Writing back to a source.
 -   Syncing in the background, or from webhooks. A collection syncs when someone opens it.
--   Other sources, like another WordPress site or Google Sheets.
+-   Other sources, like another WordPress site.
