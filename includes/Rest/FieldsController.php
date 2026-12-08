@@ -27,6 +27,7 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\Field;
 use Cortext\Relations;
+use Cortext\Sources\Sources;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 use WP_Post;
@@ -479,12 +480,27 @@ final class FieldsController {
 			return $dispatch_result;
 		}
 
+		if ( Sources::is_synced_field( $field_id ) ) {
+			return self::synced_field_error();
+		}
+
 		$affected_field_ids = rest_sanitize_boolean( $request->get_param( 'force' ) )
 			? ( new Field() )->deletion_cascade_ids( $field_id )
 			: array( $field_id );
 
 		return $this->read_only_collection_error_for_fields( $affected_field_ids )
 			?? $dispatch_result;
+	}
+
+	/**
+	 * The error for changing what a live collection's source fills in.
+	 */
+	private static function synced_field_error(): WP_Error {
+		return new WP_Error(
+			'cortext_field_synced',
+			__( 'Couldn\'t change this property: it comes from the collection\'s source, which decides its type and keeps it.', 'cortext' ),
+			array( 'status' => 409 )
+		);
 	}
 
 	public function create( WP_REST_Request $request ): WP_REST_Response|WP_Error {
@@ -866,6 +882,10 @@ final class FieldsController {
 	public function convert( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		$field_id    = (int) $request->get_param( 'field_id' );
 		$target_type = (string) $request->get_param( 'type' );
+
+		if ( Sources::is_synced_field( $field_id ) ) {
+			return self::synced_field_error();
+		}
 
 		$source_type = (string) get_post_meta( $field_id, 'type', true );
 		if ( '' === $source_type ) {

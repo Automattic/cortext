@@ -3,7 +3,7 @@ import { useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 
 import { DOCUMENT_POST_TYPE } from '../collections';
-import { getReadOnlyState } from './readOnly';
+import { getReadOnlyState, isSyncedRow } from './readOnly';
 
 /**
  * Selector form of `getReadOnlyState` for the post loaded in core/editor.
@@ -16,6 +16,19 @@ export function selectCurrentPostReadOnlyState( select ) {
 	return getReadOnlyState( {
 		status: editor.getCurrentPostAttribute( 'status' ),
 		cortext_frozen: editor.getCurrentPostAttribute( 'cortext_frozen' ),
+	} );
+}
+
+/**
+ * Selector form of `isSyncedRow` for the post loaded in core/editor.
+ *
+ * @param {Function} select Registry select function.
+ * @return {boolean} True when the post is a row a source keeps up to date.
+ */
+export function selectCurrentPostIsSynced( select ) {
+	return isSyncedRow( {
+		cortext_synced:
+			select( editorStore ).getCurrentPostAttribute( 'cortext_synced' ),
 	} );
 }
 

@@ -6,59 +6,18 @@
 import apiFetch from '@wordpress/api-fetch';
 import { addQueryArgs } from '@wordpress/url';
 
-// Consecutive ticks during which `processed` stays flat while the
-// server still claims `has_more`. One such page is plausible (e.g. a
-// Notion view that returns zero results on a page); two in a row likely
-// means an infinite loop and we'd rather fail loud.
-const MAX_STALLED_TICKS = 2;
-
-// HTTP 429 (Too Many Requests): limit for Retry-After values. In practice,
-// Notion should never emit a value close to this.
-const MAX_RETRY_AFTER_SECS = 60;
-
-// Failures worth another try: Notion or the network having a bad moment,
-// or this site timing out. A missing status means the request never got an
-// answer. Tick state is saved on the server, so a retried tick carries on
-// where the failed one stopped.
-const TRANSIENT_STATUSES = [ undefined, 500, 502, 503, 504 ];
-
-// Consecutive failed requests tolerated before giving up, waiting 2, 4, 8,
-// 16 and 32 seconds in between.
-const MAX_TRANSIENT_RETRIES = 5;
+import {
+	MAX_STALLED_TICKS,
+	fetchRetrying,
+	retryWait,
+	sleep,
+	tickUntilDone,
+} from '../utils/tickLoop';
 
 // How long to keep telling the server a failed job stopped while a tick
 // still holds it: just past the server's 60 s tick lock, which is how long
 // a tick that died without letting go keeps the job.
 const MAX_ABANDON_WAIT_SECS = 70;
-
-export const sleep = ( ms ) => new Promise( ( r ) => setTimeout( r, ms ) );
-
-/**
- * Seconds to wait before trying a failed request again, or null when it
- * would fail again. Rate limits wait as long as the server asks.
- *
- * @param {Error}  err      What the request failed with.
- * @param {number} failures Failures other than rate limits in a row
- *                          before this one.
- * @return {number|null} Seconds to wait.
- */
-export function retryWait( err, failures ) {
-	const status = err?.data?.status;
-	if ( status === 429 ) {
-		// HTTP 429 (Too Many Requests)
-		return Math.min(
-			MAX_RETRY_AFTER_SECS,
-			Math.max( 1, Number( err.data.retry_after ) || 1 )
-		);
-	}
-	if (
-		TRANSIENT_STATUSES.includes( status ) &&
-		failures < MAX_TRANSIENT_RETRIES
-	) {
-		return 2 ** ( failures + 1 );
-	}
-	return null;
-}
 
 // The Notion token is saved per user on the server. These calls read,
 // save and remove it; responses report `{ connected, workspace_name,
@@ -79,43 +38,6 @@ export function connect( token ) {
 
 export function disconnect() {
 	return apiFetch( { path: CONNECTION_PATH, method: 'DELETE' } );
-}
-
-/**
- * A request that reads from Notion and writes nothing, tried again the way
- * import ticks are when it fails with a rate limit or a server error.
- * Listing can fail either way: it walks up Notion's blocks to place items
- * that sit in a column or a toggle.
- *
- * @param {Object}      options        `apiFetch` options.
- * @param {Object}      [retry]        How to wait.
- * @param {AbortSignal} [retry.signal] Stops trying again once aborted;
- *                                     the last error is thrown.
- * @param {Function}    [retry.onWait] Told the seconds before the next
- *                                     try, and 0 when it starts.
- * @return {Promise<Object>} The response.
- */
-export async function fetchRetrying( options, { signal, onWait } = {} ) {
-	let failures = 0;
-	while ( true ) {
-		try {
-			return await apiFetch( options );
-		} catch ( err ) {
-			const wait = retryWait( err, failures );
-			if ( wait === null || signal?.aborted ) {
-				throw err;
-			}
-			if ( err?.data?.status !== 429 ) {
-				failures += 1;
-			}
-			onWait?.( wait );
-			await sleep( wait * 1000 );
-			if ( signal?.aborted ) {
-				throw err;
-			}
-			onWait?.( 0 );
-		}
-	}
 }
 
 /**
@@ -251,7 +173,7 @@ export async function runImport( source, onProgress, onStopped ) {
 	onProgress?.( started );
 
 	try {
-		return await tickUntilDone( started, onProgress );
+		return await runTicks( started, onProgress );
 	} catch ( err ) {
 		abandonImport( started.job_id, err?.message ).then( onStopped );
 		throw err;
@@ -259,65 +181,36 @@ export async function runImport( source, onProgress, onStopped ) {
 }
 
 // The tick loop of `runImport`, from the started job to its last state.
-async function tickUntilDone( started, onProgress ) {
-	let state = started;
-	let stalledTicks = 0;
-	let failedTicks = 0;
-	while ( state.has_more ) {
-		let next;
-		try {
-			next = await tickImport( state.job_id );
-			failedTicks = 0;
-		} catch ( err ) {
-			const wait = retryWait( err, failedTicks );
-			if ( wait === null ) {
-				throw err;
-			}
-			if ( err?.data?.status !== 429 ) {
-				failedTicks += 1;
-			}
-
-			onProgress?.( { ...state, retryAfter: wait } );
-			await sleep( wait * 1000 );
-			onProgress?.( { ...state, retryAfter: 0 } );
-			continue;
-		}
-
+async function runTicks( started, onProgress ) {
+	const state = await tickUntilDone( started, {
+		tick: ( current ) => tickImport( current.job_id ),
+		isDone: ( current ) => ! current.has_more,
 		// The server stops a job with `status: 'error'` and a message, for
 		// example when its collection is archived or trashed mid-import.
-		if ( next.status === 'error' ) {
-			throw new Error( next.message );
-		}
-
+		check: ( next ) => {
+			if ( next.status === 'error' ) {
+				throw new Error( next.message );
+			}
+		},
 		// A rows tick that left `processed` unchanged while still claiming
-		// `has_more` is a stall signal: either the server didn't fetch
-		// new rows from Notion, or `import_rows` inserted zero. One
-		// such page can happen; consecutive stalls almost certainly
-		// mean a runaway loop, so we bail. Content ticks can spend
-		// several ticks on one long page, so they don't count.
-		if (
+		// `has_more` is a stall signal: either the server didn't fetch new
+		// rows from Notion, or `import_rows` inserted zero. Content ticks
+		// can spend several ticks on one long page, so they don't count.
+		isStalled: ( next, previous ) =>
 			next.phase === 'rows' &&
 			next.has_more &&
-			next.processed === state.processed
-		) {
-			stalledTicks += 1;
-			if ( stalledTicks >= MAX_STALLED_TICKS ) {
-				throw new Error(
-					`Import stalled: ${ stalledTicks } consecutive ticks ` +
-						'left the processed count unchanged while the ' +
-						'server still reports more rows. Aborting.'
-				);
-			}
-		} else {
-			stalledTicks = 0;
-		}
-
-		state = next;
-		onProgress?.( state );
-	}
+			next.processed === previous.processed,
+		stallMessage:
+			`Import stalled: ${ MAX_STALLED_TICKS } consecutive ticks ` +
+			'left the processed count unchanged while the ' +
+			'server still reports more rows. Aborting.',
+		onTick: onProgress,
+		onWait: ( wait, current ) =>
+			onProgress?.( { ...current, retryAfter: wait } ),
+	} );
 
 	// Best-effort cleanup: failure here doesn't change the import
-	// outcome — we still resolve with the terminal state.
+	// outcome, we still resolve with the terminal state.
 	finishImport( state.job_id ).catch( () => {} );
 
 	return state;

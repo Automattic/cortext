@@ -113,8 +113,13 @@ export default function FieldActionsMenu( {
 	const supportsOptions = TYPES_WITH_OPTIONS.has( fieldType );
 	const supportsFormula = fieldType === 'formula';
 	const isRollup = fieldType === 'rollup';
+	// A live collection's source fills this property in, with its own type,
+	// and it stays as long as the source has it.
+	const isSynced = activeField?.cortextSynced === true;
 	const canChangeType =
-		Boolean( fieldType ) && ! UNCONVERTIBLE_SOURCE_TYPES.has( fieldType );
+		Boolean( fieldType ) &&
+		! UNCONVERTIBLE_SOURCE_TYPES.has( fieldType ) &&
+		! isSynced;
 	const initialOptions = useMemo(
 		() => ( supportsOptions ? activeField?.cortextElements ?? [] : [] ),
 		[ supportsOptions, activeField ]
@@ -483,15 +488,19 @@ export default function FieldActionsMenu( {
 								</Menu.Item>
 								{ /* tech-debt.md#td-wp-menu-popover-limitations: Menu.Item has no destructive
 								     variant, so style Delete with a class. */ }
-								<Menu.Item
-									className="cortext-column-header-actions__destructive-item"
-									prefix={ <Icon icon={ trash } /> }
-									onClick={ () => setConfirmDelete( true ) }
-								>
-									<Menu.ItemLabel>
-										{ __( 'Delete', 'cortext' ) }
-									</Menu.ItemLabel>
-								</Menu.Item>
+								{ isSynced ? null : (
+									<Menu.Item
+										className="cortext-column-header-actions__destructive-item"
+										prefix={ <Icon icon={ trash } /> }
+										onClick={ () =>
+											setConfirmDelete( true )
+										}
+									>
+										<Menu.ItemLabel>
+											{ __( 'Delete', 'cortext' ) }
+										</Menu.ItemLabel>
+									</Menu.Item>
+								) }
 							</>
 						) }
 					</Menu.Group>

@@ -128,7 +128,7 @@ export function DataViewsBulkSelectionControls( {
 						tooltipPosition="top"
 					/>
 				) }
-				{ selectedCount > 0 && (
+				{ selectedCount > 0 && onDeleteSelected && (
 					<Button
 						icon={ trash }
 						isDestructive

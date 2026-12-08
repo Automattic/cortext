@@ -127,6 +127,9 @@ import {
 	unfreezeDocument,
 } from '../documents/actions';
 import { duplicateDocumentRecord } from '../documents/mutations';
+import { isSyncedRow } from '../documents/readOnly';
+import { getLiveSource } from '../sources/liveSource';
+import SourceToolbar from '../sources/SourceToolbar';
 import {
 	afterDocumentTrash,
 	applyInvalidationPack,
@@ -180,6 +183,8 @@ export default function CollectionDataViews( {
 	const { createErrorNotice, createSuccessNotice } =
 		useDispatch( 'core/notices' );
 	const { touchRecent } = useRecents();
+	// A live collection's rows come from its source, so it has no New.
+	const isLiveCollection = Boolean( getLiveSource( collection ) );
 	// Field IDs from the last schema sync. We use this to auto-show fields
 	// the user just created. `null` on first run means the saved view should
 	// stay untouched.
@@ -1677,6 +1682,7 @@ export default function CollectionDataViews( {
 	const requestDeleteSelectedRows = useCallback( () => {
 		requestDeleteRows( selectedRows, { clearSelectionOnSuccess: true } );
 	}, [ requestDeleteRows, selectedRows ] );
+	const canDeleteSelectedRows = ! selectedRows.some( isSyncedRow );
 
 	const rowActions = useMemo( () => {
 		const actions = [];
@@ -1750,6 +1756,8 @@ export default function CollectionDataViews( {
 			isDestructive: true,
 			supportsBulk: true,
 			context: 'single',
+			// A synced row leaves when its source deletes it.
+			isEligible: ( item ) => ! isSyncedRow( item ),
 			callback: ( items ) =>
 				requestDeleteRows( items, {
 					clearSelectionOnSuccess: ( items?.length ?? 0 ) > 1,
@@ -1977,15 +1985,22 @@ export default function CollectionDataViews( {
 		}
 
 		const lastFieldId = currentFields[ currentFields.length - 1 ];
+		// Properties a live collection's sync adds come in on their own, so
+		// the table stays where the person left it.
+		const addedBySync = dataViewFields.some(
+			( field ) => field.id === lastFieldId && field.cortextSynced
+		);
 		const addedAtEnd =
 			currentFields.length > previousFields.length &&
 			lastFieldId &&
+			! addedBySync &&
 			! previousFields.includes( lastFieldId );
 		if ( addedAtEnd ) {
 			setLocalRevealFieldId( lastFieldId );
 		}
 		previousVisibleFieldsRef.current = currentFields;
 	}, [
+		dataViewFields,
 		fieldsResolved,
 		isResolving,
 		isTableLayout,
@@ -2217,7 +2232,9 @@ export default function CollectionDataViews( {
 				visibleIds={ visibleRowIds }
 				onArchiveSelected={ requestArchiveSelectedRows }
 				onClearSelection={ clearSelection }
-				onDeleteSelected={ requestDeleteSelectedRows }
+				onDeleteSelected={
+					canDeleteSelectedRows ? requestDeleteSelectedRows : null
+				}
 				onToggleVisibleSelection={ toggleVisibleRows }
 			/>
 		) : null;
@@ -2230,7 +2247,9 @@ export default function CollectionDataViews( {
 			totalPages={ activePaginationInfo?.totalPages ?? 0 }
 			onArchiveSelected={ requestArchiveSelectedRows }
 			onClearSelection={ clearSelection }
-			onDeleteSelected={ requestDeleteSelectedRows }
+			onDeleteSelected={
+				canDeleteSelectedRows ? requestDeleteSelectedRows : null
+			}
 			onToggleVisibleSelection={ toggleVisibleRows }
 		/>
 	);
@@ -2367,7 +2386,9 @@ export default function CollectionDataViews( {
 															canPlaceBoardCards
 														}
 														renderNewRow={
-															renderBoardNewRow
+															isLiveCollection
+																? null
+																: renderBoardNewRow
 														}
 														filters={
 															view?.filters
@@ -2378,6 +2399,13 @@ export default function CollectionDataViews( {
 											}
 											viewControls={
 												<>
+													{ isLiveCollection ? (
+														<SourceToolbar
+															collection={
+																collection
+															}
+														/>
+													) : null }
 													{ isBoardLayout ? (
 														<BoardSettings
 															fields={
@@ -2417,7 +2445,7 @@ export default function CollectionDataViews( {
 											}
 										/>
 									</DataViews>
-									{ isGridLayout && (
+									{ isGridLayout && ! isLiveCollection && (
 										<GridNewRowPortal
 											wrapperRef={ tableWrapperRef }
 											collectionId={ collectionId }
@@ -2487,28 +2515,32 @@ export default function CollectionDataViews( {
 									{ /* tech-debt.md#td-dataviews-layout-slots: table/list render New just
 									   outside DataViews because there is no append
 									   slot in the layout chrome. */ }
-									{ ! isGridLayout && ! isBoardLayout && (
-										<div
-											className={
-												'cortext-data-view__footer' +
-												( isListLayout
-													? ' cortext-data-view__footer--list'
-													: '' )
-											}
-										>
-											<DataViewNewRowButton
-												collectionId={ collectionId }
-												view={ view }
-												fields={ fields }
-												onCreated={ onCreated }
-												presentation={
-													isListLayout
-														? 'list-row'
-														: 'footer'
+									{ ! isGridLayout &&
+										! isBoardLayout &&
+										! isLiveCollection && (
+											<div
+												className={
+													'cortext-data-view__footer' +
+													( isListLayout
+														? ' cortext-data-view__footer--list'
+														: '' )
 												}
-											/>
-										</div>
-									) }
+											>
+												<DataViewNewRowButton
+													collectionId={
+														collectionId
+													}
+													view={ view }
+													fields={ fields }
+													onCreated={ onCreated }
+													presentation={
+														isListLayout
+															? 'list-row'
+															: 'footer'
+													}
+												/>
+											</div>
+										) }
 								</>
 							) }
 						</div>

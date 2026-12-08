@@ -56,4 +56,17 @@ final class DocumentPropertiesBlock {
 		unset( $attributes, $content, $block );
 		return '';
 	}
+
+	/**
+	 * The header blocks a document's content opens with: everything up to
+	 * the end of its properties block, or nothing when it has none.
+	 *
+	 * @param string $content Post content.
+	 */
+	public static function header_blocks( string $content ): string {
+		if ( ! preg_match( '#<!--\s+wp:' . preg_quote( self::BLOCK_NAME, '#' ) . '(?=[\s/]).*?/-->#s', $content, $match, PREG_OFFSET_CAPTURE ) ) {
+			return '';
+		}
+		return substr( $content, 0, $match[0][1] + strlen( $match[0][0] ) );
+	}
 }

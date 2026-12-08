@@ -6,7 +6,10 @@ import { store as noticesStore } from '@wordpress/notices';
 import { __ } from '@wordpress/i18n';
 
 import { useRecents } from './useRecents';
-import { selectCurrentPostReadOnlyState } from '../documents/readOnlyStore';
+import {
+	selectCurrentPostIsSynced,
+	selectCurrentPostReadOnlyState,
+} from '../documents/readOnlyStore';
 
 const DEBOUNCE_MS = 800;
 const MIN_SAVE_INTERVAL_MS = 2000;
@@ -54,7 +57,11 @@ export default function useAutosave( options = {} ) {
 			didSucceed: editor.didPostSaveRequestSucceed(),
 			didFail: editor.didPostSaveRequestFail(),
 			isPostLocked: editor.isPostLocked?.() ?? false,
-			isReadOnlyPost: selectCurrentPostReadOnlyState( select ) !== null,
+			// A synced row's title and body come from its source, and its
+			// properties save on their own, so the editor has nothing to save.
+			isReadOnlyPost:
+				selectCurrentPostReadOnlyState( select ) !== null ||
+				selectCurrentPostIsSynced( select ),
 			editsReference:
 				select( coreDataStore ).getReferenceByDistinctEdits(),
 			postStatus: editor.getEditedPostAttribute( 'status' ),

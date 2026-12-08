@@ -2507,7 +2507,7 @@ final class Importer {
 
 		if ( (string) get_post_meta( $row_id, self::META_ROW_CONTENT_HASH, true ) !== $hash ) {
 			$content = (string) get_post_field( 'post_content', $row_id );
-			$header  = self::header_blocks( $content );
+			$header  = DocumentPropertiesBlock::header_blocks( $content );
 			if ( $header !== $content ) {
 				// Dated when the body it keeps was written, so the new body
 				// right after still gets a revision of its own.
@@ -2602,19 +2602,6 @@ final class Importer {
 			$this->user_emails[ $id ] = is_array( $found ) ? (string) ( $found['person']['email'] ?? '' ) : '';
 		}
 		return $this->user_emails[ $id ];
-	}
-
-	/**
-	 * The header blocks a document's content opens with: everything up to
-	 * the end of its properties block, or nothing when it has none.
-	 *
-	 * @param string $content Post content.
-	 */
-	private static function header_blocks( string $content ): string {
-		if ( ! preg_match( '#<!--\s+wp:' . preg_quote( DocumentPropertiesBlock::BLOCK_NAME, '#' ) . '(?=[\s/]).*?/-->#s', $content, $match, PREG_OFFSET_CAPTURE ) ) {
-			return '';
-		}
-		return substr( $content, 0, $match[0][1] + strlen( $match[0][0] ) );
 	}
 
 	/**

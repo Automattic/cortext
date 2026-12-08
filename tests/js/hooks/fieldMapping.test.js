@@ -92,6 +92,36 @@ describe( 'mapField', () => {
 		meta: { type: 'text', ...( overrides ?? {} ) },
 	} );
 
+	it( 'makes a property a live collection’s source fills in read-only', () => {
+		const field = {
+			...baseField( { type: 'text' } ),
+			cortext_capabilities: { synced: true },
+		};
+		const mapped = mapField( field );
+
+		expect( mapped.editable ).toBe( false );
+		expect( mapped.cortextSynced ).toBe( true );
+
+		const { container } = render(
+			mapped.render( {
+				item: { id: 1, meta: { 'field-5': 'From GitHub' } },
+			} )
+		);
+		expect(
+			container.querySelector( '.cortext-cell-readonly' )
+		).toHaveTextContent( 'From GitHub' );
+	} );
+
+	it( 'keeps the properties added in Cortext editable', () => {
+		const mapped = mapField( {
+			...baseField( { type: 'text' } ),
+			cortext_capabilities: { synced: false },
+		} );
+
+		expect( mapped.editable ).toBe( true );
+		expect( mapped.cortextSynced ).toBe( false );
+	} );
+
 	it( "maps Cortext's number and precision to DataViews 'number'", () => {
 		const mapped = mapField(
 			baseField( {

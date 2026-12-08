@@ -29,6 +29,7 @@ use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Mention\People;
 use Cortext\Relations;
 use Cortext\Rest\DocumentsPostsController;
+use Cortext\Sources\Sources;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
@@ -1103,16 +1104,17 @@ final class Document {
 			return $prepared_post;
 		}
 		// Rollups and formulas are computed and read-only, exposed in
-		// `cortext_hydrated_meta`. Drop any computed `field-<id>` from the
-		// write, so a stray one (stale client, hand-built request) is ignored
-		// instead of failing the whole save.
+		// `cortext_hydrated_meta`, and a live collection's source fills in
+		// its own properties. Drop any such `field-<id>` from the write, so a
+		// stray one (stale client, hand-built request) is ignored instead of
+		// failing the whole save.
 		foreach ( $meta as $key => $_value ) {
 			if ( ! is_string( $key ) || ! str_starts_with( $key, 'field-' ) ) {
 				continue;
 			}
 			$field_id   = (int) substr( $key, 6 );
 			$field_type = $field_id > 0 ? (string) get_post_meta( $field_id, 'type', true ) : '';
-			if ( FieldTypeRegistry::is_computed( $field_type ) ) {
+			if ( FieldTypeRegistry::is_computed( $field_type ) || Sources::is_synced_field( $field_id ) ) {
 				unset( $meta[ $key ] );
 			}
 		}

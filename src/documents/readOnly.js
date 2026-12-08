@@ -24,3 +24,16 @@ export function getReadOnlyState( record ) {
 	}
 	return record?.cortext_frozen ? READ_ONLY_FROZEN : null;
 }
+
+/**
+ * Whether a document is a row a live collection's source keeps up to date.
+ * Its title and body come from the source and can't be edited, while the
+ * properties added in Cortext stay editable, so this is separate from
+ * `getReadOnlyState`, which makes a whole row read-only.
+ *
+ * @param {?Object} record Document or row record with `cortext_synced`.
+ * @return {boolean} True for a synced row.
+ */
+export function isSyncedRow( record ) {
+	return record?.cortext_synced === true;
+}

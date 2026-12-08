@@ -20,6 +20,7 @@ use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\MetaJson;
+use Cortext\Sources\Sources;
 use WP_Error;
 use WP_Post;
 
@@ -524,6 +525,10 @@ final class Field {
 								'type' => 'string',
 							),
 						),
+						'synced'     => array(
+							'type'     => 'boolean',
+							'readonly' => true,
+						),
 					),
 				),
 			)
@@ -574,7 +579,8 @@ final class Field {
 		$field_id = isset( $field_record['id'] ) ? (int) $field_record['id'] : 0;
 		$type     = $field_id > 0 ? (string) get_post_meta( $field_id, 'type', true ) : '';
 
-		return FieldTypeRegistry::capabilities_for_field( $field_id, $type );
+		return FieldTypeRegistry::capabilities_for_field( $field_id, $type )
+			+ array( 'synced' => Sources::is_synced_field( $field_id ) );
 	}
 
 	/**

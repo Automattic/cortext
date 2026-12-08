@@ -39,6 +39,7 @@ import {
 	READ_ONLY_FROZEN,
 	READ_ONLY_TRASHED,
 	getReadOnlyState,
+	isSyncedRow,
 } from '../documents/readOnly';
 import { POST_TYPE } from './page-queries';
 import CortextInserterSidebar from './CortextInserterSidebar';
@@ -394,6 +395,8 @@ export function CanvasEditor( {
 	const isTrashed = readOnlyState === READ_ONLY_TRASHED;
 	const isArchived = readOnlyState === READ_ONLY_ARCHIVED;
 	const isLifecycleReadOnly = readOnlyState !== null;
+	// A synced row's body comes from its source: no blocks go in.
+	const canInsertBlocks = ! isCollection && ! isSyncedRow( post );
 	// A row's recent names the collection it was opened from; anything in the
 	// page tree is recorded by id alone, whatever traits it carries.
 	let autosaveRecentTarget = recentTarget ?? null;
@@ -504,11 +507,14 @@ export function CanvasEditor( {
 	// are read only, so close the inserter there too before it can dispatch a
 	// block edit outside EditorBody's Disabled wrapper.
 	useEffect( () => {
-		if ( ( isCollection || isLifecycleReadOnly ) && isInserterOpened ) {
+		if (
+			( ! canInsertBlocks || isLifecycleReadOnly ) &&
+			isInserterOpened
+		) {
 			setIsInserterOpened( false );
 		}
 	}, [
-		isCollection,
+		canInsertBlocks,
 		isInserterOpened,
 		isLifecycleReadOnly,
 		setIsInserterOpened,
@@ -557,7 +563,7 @@ export function CanvasEditor( {
 				disabled={ isReadOnly }
 				isRetired={ isTrashed || isArchived }
 				isReadOnlyDocument={ isLifecycleReadOnly }
-				canInsertBlocks={ ! isCollection }
+				canInsertBlocks={ canInsertBlocks }
 				isActive={ isActive }
 				postId={ post.id }
 				topBarActions={ topBarActions }
@@ -608,7 +614,7 @@ export function CanvasEditor( {
 					</>
 				}
 				secondarySidebar={
-					! isCollection && ! isReadOnly && isInserterOpened ? (
+					canInsertBlocks && ! isReadOnly && isInserterOpened ? (
 						<CortextInserterSidebar />
 					) : null
 				}
