@@ -49,6 +49,26 @@ async function waitForEditorPost( page, postId ) {
 	);
 }
 
+// Rich text blocks share one editable root, so the caret sits in the block
+// while the root keeps focus.
+async function expectCaretIn( locator, options ) {
+	await expect
+		.poll(
+			() =>
+				locator.evaluate( ( block ) => {
+					const { anchorNode } =
+						block.ownerDocument.defaultView.getSelection() ?? {};
+					return (
+						block.ownerDocument.hasFocus() &&
+						!! anchorNode &&
+						block.contains( anchorNode )
+					);
+				} ),
+			options
+		)
+		.toBe( true );
+}
+
 function bodyMarkup() {
 	return [
 		`<!-- wp:paragraph --><p>${ BODY_A }</p><!-- /wp:paragraph -->`,
@@ -610,7 +630,7 @@ test.describe( 'editor header blocks', () => {
 			// The editor can still move focus while it settles after load.
 			await expect( async () => {
 				await firstParagraph.click();
-				await expect( firstParagraph ).toBeFocused( { timeout: 500 } );
+				await expectCaretIn( firstParagraph, { timeout: 500 } );
 			} ).toPass();
 			await page.keyboard.press( 'Home' );
 
@@ -706,9 +726,9 @@ test.describe( 'editor header blocks', () => {
 					.selectBlock( body.clientId, 0 );
 				return body.clientId;
 			}, HEADER_BLOCK_NAMES );
-			await expect(
+			await expectCaretIn(
 				canvas.locator( `[data-block="${ clientId }"]` )
-			).toBeFocused();
+			);
 		};
 		try {
 			createdPage = await requestUtils.rest( {

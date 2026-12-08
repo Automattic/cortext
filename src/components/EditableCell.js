@@ -1035,6 +1035,7 @@ function DateRangePicker( { value, type, format, label, onCommit, onClose } ) {
 		start ? dayToDate( start.day ) : new Date()
 	);
 	const weekStartsOn = getSettings()?.l10n?.startOfWeek;
+	const locale = siteLocale();
 	const is12Hour = format?.hour12 ?? true;
 
 	const commit = ( from, to, keepOpen = true ) =>
@@ -1059,14 +1060,9 @@ function DateRangePicker( { value, type, format, label, onCommit, onClose } ) {
 	};
 
 	// A date without an end takes the clicked day as its end. Once a range
-	// has both ends, the next click starts a new one on that day and the
-	// following click closes it. `@wordpress/ui` 0.22 does this on its own
-	// (`resetOnSelect`), so the restart can go once Cortext moves past 0.20.
-	const pickRange = async ( next, clickedDay ) => {
-		if ( ! draft && end ) {
-			setDraft( { from: clickedDay, to: undefined } );
-			return;
-		}
+	// has both ends, the calendar starts a new one on the clicked day and the
+	// following click closes it.
+	const pickRange = async ( next ) => {
 		if ( ! next?.from || ! next?.to ) {
 			setDraft( next?.from ? next : null );
 			return;
@@ -1139,6 +1135,7 @@ function DateRangePicker( { value, type, format, label, onCommit, onClose } ) {
 						month={ month }
 						onMonthChange={ setMonth }
 						weekStartsOn={ weekStartsOn }
+						locale={ locale }
 						aria-label={ label }
 					/>
 				) : (
@@ -1148,6 +1145,7 @@ function DateRangePicker( { value, type, format, label, onCommit, onClose } ) {
 						month={ month }
 						onMonthChange={ setMonth }
 						weekStartsOn={ weekStartsOn }
+						locale={ locale }
 						aria-label={ label }
 					/>
 				) }

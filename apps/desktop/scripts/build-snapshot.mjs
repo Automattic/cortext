@@ -30,7 +30,7 @@ const SITE_DIR = resolve( WORK_DIR, 'wordpress' );
 const RUNTIME_DIR = resolve( DESKTOP_DIR, 'runtime' );
 const OUTFILE = resolve( DESKTOP_DIR, 'snapshot.zip' );
 
-const WP_VERSION = '7.1';
+const WP_VERSION = '7.2';
 const WP_DOWNLOAD_URL = `https://wordpress.org/wordpress-${ WP_VERSION }.zip`;
 const SQLITE_PLUGIN_URL =
 	'https://downloads.wordpress.org/plugin/sqlite-database-integration.latest-stable.zip';
@@ -258,6 +258,12 @@ wpCli( [
 	'--admin_email=admin@example.com',
 	'--skip-email',
 ] );
+
+// WordPress 7.2 installs Ipsum as its default theme. The canvas takes the
+// active theme's block styles, so keep Twenty Twenty-Five, which ships in
+// the same zip.
+console.log( '[snapshot] Activating Twenty Twenty-Five' );
+wpCli( [ 'theme', 'activate', 'twentytwentyfive' ] );
 
 console.log( '[snapshot] Activating Cortext' );
 wpCli( [ 'plugin', 'activate', 'cortext' ] );

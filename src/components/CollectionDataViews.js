@@ -156,6 +156,40 @@ const EMPTY_DATA_VIEW_SELECTION = [];
 const LIST_ROW_EMPTY_CLICK_TARGET_SELECTOR = '.dataviews-view-list__item';
 const CELL_LINK_SELECTOR = `.cortext-editable-cell ${ NESTED_LINK_SELECTOR }`;
 const ignoreDataViewsSelectionChange = () => {};
+const SELECT_ALL_CHECKBOX_SELECTOR =
+	'.dataviews-view-table-selection-checkbox, thead .dataviews-view-table__checkbox-column';
+
+// DataViews checkboxes come from `@wordpress/ui`, which forwards each click to
+// a hidden native input placed next to the visible control. Read that second
+// click as a click on the control so it keeps the selection intent.
+function getSelectionClickTarget( target ) {
+	if ( target.matches( 'input[type="checkbox"][aria-hidden="true"]' ) ) {
+		return target.previousElementSibling ?? target;
+	}
+	return target;
+}
+
+// tech-debt.md#td-dataviews-selection-page-local: after a header select-all,
+// DataViews moves focus to its own toolbar, which Cortext hides. Land on the
+// footer's select-all checkbox when focus would otherwise be lost.
+function moveLostFocusToFooterCheckbox( wrapper ) {
+	window.requestAnimationFrame( () => {
+		const ownerDocument = wrapper?.ownerDocument;
+		const active = ownerDocument?.activeElement;
+		if (
+			active &&
+			active !== ownerDocument.body &&
+			! active.closest( '[inert]' )
+		) {
+			return;
+		}
+		wrapper
+			.querySelector(
+				'.dataviews-bulk-actions-footer__container .dataviews-view-table-selection-checkbox input'
+			)
+			?.focus();
+	} );
+}
 
 export default function CollectionDataViews( {
 	collectionId,
@@ -485,6 +519,9 @@ export default function CollectionDataViews( {
 			if ( interaction.targetId ) {
 				setSelectionAnchorId( interaction.targetId );
 			}
+			if ( interaction.source === 'select-all' ) {
+				moveLostFocusToFooterCheckbox( tableWrapperRef.current );
+			}
 		},
 		[ supportsRowSelection, updateSelectedRowIds, visibleRowIds ]
 	);
@@ -532,18 +569,19 @@ export default function CollectionDataViews( {
 				return;
 			}
 			selectionInteractionRef.current = null;
-			const target = event.target;
-			if ( ! target?.closest ) {
+			if ( ! event.target?.closest ) {
 				return;
 			}
+			const target = getSelectionClickTarget( event.target );
 			if ( target.closest( '.dataviews-footer' ) ) {
 				return;
 			}
 
-			if (
-				target.closest( '.dataviews-view-table-selection-checkbox' )
-			) {
-				selectionInteractionRef.current = { type: 'merge' };
+			if ( target.closest( SELECT_ALL_CHECKBOX_SELECTOR ) ) {
+				selectionInteractionRef.current = {
+					type: 'merge',
+					source: 'select-all',
+				};
 				return;
 			}
 
@@ -1687,7 +1725,6 @@ export default function CollectionDataViews( {
 				id: `open-in-${ mode }`,
 				label: ROW_DETAIL_MODE_OPEN_LABELS[ mode ],
 				icon: ROW_DETAIL_MODE_ICONS[ mode ],
-				context: 'single',
 				callback: ( items ) => openRowInMode( items?.[ 0 ], mode ),
 			} );
 		}
@@ -1695,14 +1732,12 @@ export default function CollectionDataViews( {
 			id: 'duplicate-row',
 			label: __( 'Duplicate', 'cortext' ),
 			icon: copy,
-			context: 'single',
 			callback: ( items ) => duplicateRow( items?.[ 0 ] ),
 		} );
 		actions.push( {
 			id: 'add-row-to-favorites',
 			label: __( 'Add to favorites', 'cortext' ),
 			icon: starEmpty,
-			context: 'single',
 			disabled: areFavoriteActionsDisabled,
 			isEligible: ( item ) => ! isRowFavorite( item ),
 			callback: ( items ) => toggleRowFavorite( items?.[ 0 ] ),
@@ -1711,7 +1746,6 @@ export default function CollectionDataViews( {
 			id: 'remove-row-from-favorites',
 			label: __( 'Remove from favorites', 'cortext' ),
 			icon: starFilled,
-			context: 'single',
 			disabled: areFavoriteActionsDisabled,
 			isEligible: ( item ) => isRowFavorite( item ),
 			callback: ( items ) => toggleRowFavorite( items?.[ 0 ] ),
@@ -1720,7 +1754,6 @@ export default function CollectionDataViews( {
 			id: 'lock-row',
 			label: __( 'Lock', 'cortext' ),
 			icon: lock,
-			context: 'single',
 			isEligible: ( item ) => ! item?.cortext_frozen,
 			callback: ( items ) => toggleRowFreeze( items?.[ 0 ] ),
 		} );
@@ -1728,7 +1761,6 @@ export default function CollectionDataViews( {
 			id: 'unlock-row',
 			label: __( 'Unlock', 'cortext' ),
 			icon: unlock,
-			context: 'single',
 			isEligible: ( item ) => Boolean( item?.cortext_frozen ),
 			callback: ( items ) => toggleRowFreeze( items?.[ 0 ] ),
 		} );
@@ -1737,7 +1769,6 @@ export default function CollectionDataViews( {
 			label: __( 'Archive', 'cortext' ),
 			icon: archiveIcon,
 			supportsBulk: true,
-			context: 'single',
 			callback: ( items ) =>
 				requestArchiveRows( items, {
 					clearSelectionOnSuccess: ( items?.length ?? 0 ) > 1,
@@ -1749,7 +1780,6 @@ export default function CollectionDataViews( {
 			icon: trash,
 			isDestructive: true,
 			supportsBulk: true,
-			context: 'single',
 			callback: ( items ) =>
 				requestDeleteRows( items, {
 					clearSelectionOnSuccess: ( items?.length ?? 0 ) > 1,
