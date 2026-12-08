@@ -18,8 +18,14 @@
 	"login": true,
 	"steps": [
 		{
-			"step": "activateTheme",
-			"themeFolderName": "twentytwentyfive"
+			"step": "installTheme",
+			"themeData": {
+				"resource": "wordpress.org/themes",
+				"slug": "twentytwentyfive"
+			},
+			"options": {
+				"activate": true
+			}
 		},
 		{
 			"step": "installPlugin",
