@@ -38,6 +38,7 @@ import { formatInSiteTimeZone, siteLocale } from '../utils/siteDate';
 import RelationReferences from './relations/RelationReferences';
 import { joinDateRange, parseDateRange } from '../utils/dateRange';
 import PlaceEditor from './fields/PlaceEditor';
+import { parseNumberPropertyValue } from './rowDetailUtils';
 import {
 	isPlaceValue,
 	placeCoordsKey,
@@ -686,13 +687,6 @@ function CellShell( { children, onActivate, ariaLabel, className, disabled } ) {
 	);
 }
 
-function toCommittedNumber( raw ) {
-	if ( raw === '' || raw === null || raw === undefined ) {
-		return null;
-	}
-	return Number( raw );
-}
-
 function inputTypeFor( type ) {
 	if ( type === 'email' ) {
 		return 'email';
@@ -711,6 +705,7 @@ function TextLikeEditor( {
 	type,
 	onCommit,
 	onCancel,
+	onError,
 	onTab,
 	shouldAutoFocus,
 	label,
@@ -726,12 +721,28 @@ function TextLikeEditor( {
 		}
 	}, [ shouldAutoFocus ] );
 
-	// `commit` returns the saveRowField promise (resolving to a truthy
-	// value on success, falsy on failure) so the keyboard handler can
-	// only chase Tab to the next cell once the current one persisted.
+	// `commit` returns something truthy (or a promise of it) only when the
+	// value persisted, so the keyboard handler can chase Tab to the next
+	// cell once the current one saved. A number that doesn't parse stays
+	// in the input with an error instead of saving, which would empty the
+	// stored value.
 	const commit = () => {
-		const next = type === 'number' ? toCommittedNumber( local ) : local;
-		return onCommit( next );
+		// An untouched number goes through as stored: one that prints in
+		// exponent form, like 1e-7, wouldn't parse as typed text.
+		if ( type !== 'number' || local === value ) {
+			return onCommit( local );
+		}
+		const parsed = parseNumberPropertyValue( String( local ).trim() );
+		if ( ! parsed.valid || ! parsed.complete ) {
+			onError(
+				__(
+					"Couldn't save this number. Use digits and a dot for decimals, like 1.5.",
+					'cortext'
+				)
+			);
+			return false;
+		}
+		return onCommit( parsed.value );
 	};
 
 	const handleKeyDown = async ( event ) => {
@@ -911,8 +922,9 @@ export function SelectEditor( {
 						onRowsChanged={ onRowsChanged }
 						onRequestClose={ onRequestClose }
 						onPick={ async ( next ) => {
-							await onCommit( next );
-							close();
+							if ( await onCommit( next ) ) {
+								close();
+							}
 						} }
 					/>
 				</Popover>
@@ -1208,6 +1220,8 @@ export default function EditableCell( {
 	const [ error, setError ] = useState( null );
 	const checkboxRef = useRef( null );
 	const cellRef = useRef( null );
+	// Counts editor closes, so a save can tell its editor is gone.
+	const editorSessionRef = useRef( 0 );
 
 	// A checkbox has no editor to close, so its save error goes away on a
 	// click outside the checkbox and its message, or on Escape.
@@ -1296,6 +1310,7 @@ export default function EditableCell( {
 			input?.focus();
 			clearEditRequest?.();
 		} else if ( ! isEditing ) {
+			setError( null );
 			setIsEditing( true );
 			clearEditRequest?.();
 		}
@@ -1342,10 +1357,42 @@ export default function EditableCell( {
 		return <span className="cortext-cell-readonly">{ display }</span>;
 	}
 
+	const openEditor = () => {
+		setError( null );
+		setIsEditing( true );
+	};
+
 	const closeEditor = () => {
+		editorSessionRef.current += 1;
 		setIsEditing( false );
 		setIsSaving( false );
 		setError( null );
+	};
+
+	// Saves without closing the editor and shows a failure in the cell.
+	// Editors that save on each pick (multiselect, relation) call this
+	// directly: `value` lags behind their picks while saves are in flight,
+	// so `commit`'s no-change check could skip a save that's needed.
+	// A save that fails after its editor closed has nowhere to show, so its
+	// error is dropped instead of waiting for the next time the cell opens.
+	const save = async ( next ) => {
+		const session = editorSessionRef.current;
+		setIsSaving( true );
+		setError( null );
+		try {
+			await saveRowField( rowId, fieldId, next );
+			setError( null );
+			return true;
+		} catch ( err ) {
+			if ( session === editorSessionRef.current ) {
+				setError(
+					err?.message ?? __( "Couldn't save this value.", 'cortext' )
+				);
+			}
+			return false;
+		} finally {
+			setIsSaving( false );
+		}
 	};
 
 	// `keepOpen` lets an editor save without closing, like a date range
@@ -1364,23 +1411,11 @@ export default function EditableCell( {
 			}
 			return true;
 		}
-		setIsSaving( true );
-		setError( null );
-		try {
-			await saveRowField( rowId, fieldId, next );
-			if ( keepOpen ) {
-				setIsSaving( false );
-			} else {
-				closeEditor();
-			}
-			return true;
-		} catch ( err ) {
-			setError(
-				err?.message ?? __( "Couldn't save this value.", 'cortext' )
-			);
-			setIsSaving( false );
-			return false;
+		const didSave = await save( next );
+		if ( didSave && ! keepOpen ) {
+			closeEditor();
 		}
+		return didSave;
 	};
 
 	// Checkbox: direct toggle, no click-to-edit step. The ref + onKeyDown
@@ -1418,18 +1453,15 @@ export default function EditableCell( {
 	let editor = null;
 	if ( isEditing ) {
 		if ( fieldType === 'multiselect' ) {
-			// Multiselect persists on each toggle: no Save
-			// button). Wire onSave straight to saveRowField so saving
-			// doesn't close the cell; closing happens via Dropdown's
-			// onClose firing onCancel.
+			// Multiselect persists on each toggle, with no Save button.
+			// `save` keeps the cell open; closing happens via the
+			// Popover's onClose firing onCancel.
 			editor = (
 				<MultiselectEdit
 					recordId={ toRecordId( fieldId ) }
 					value={ Array.isArray( value ) ? value : [] }
 					elements={ effectiveElements ?? [] }
-					onSave={ ( nextValues ) =>
-						saveRowField?.( rowId, fieldId, nextValues )
-					}
+					onSave={ save }
 					onOptionsSaved={ ( nextOptions ) =>
 						updateFieldOptions?.(
 							toRecordId( fieldId ),
@@ -1448,9 +1480,7 @@ export default function EditableCell( {
 				<RelationEditor
 					value={ Array.isArray( value ) ? value : [] }
 					relation={ relation }
-					onSave={ ( nextValues ) =>
-						saveRowField?.( rowId, fieldId, nextValues )
-					}
+					onSave={ save }
 					onCancel={ closeEditor }
 					label={ label }
 				/>
@@ -1534,6 +1564,7 @@ export default function EditableCell( {
 					type={ fieldType === 'title' ? 'text' : fieldType }
 					onCommit={ commit }
 					onCancel={ closeEditor }
+					onError={ setError }
 					onTab={ ( direction ) =>
 						requestNext?.( rowId, fieldId, direction )
 					}
@@ -1564,7 +1595,7 @@ export default function EditableCell( {
 				ariaLabel={ label }
 				className={ shellClassName }
 				disabled={ isEditing }
-				onActivate={ () => setIsEditing( true ) }
+				onActivate={ openEditor }
 			>
 				{ display }
 			</CellShell>
