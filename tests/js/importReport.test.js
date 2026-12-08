@@ -213,6 +213,25 @@ describe( 'causeLines', () => {
 		] );
 	} );
 
+	it( 'puts formulas that came in as values for the same reason on one line', () => {
+		const values = ( label ) => ( { cause: 'values_only', label } );
+		expect(
+			causeLines( 'values_only', {
+				causes: [
+					values( 'Budget' ),
+					{ cause: 'formula_static', label: 'Overdue' },
+					values( 'Is big' ),
+					values( 'Label' ),
+					{ cause: 'formula_static', label: 'Due soon' },
+					values( 'Task count' ),
+				],
+			} ).map( ( { text } ) => text )
+		).toEqual( [
+			'“Budget”, “Is big”, “Label” and 1 more came in as the values Notion calculated: the export doesn’t say how to work them out.',
+			'“Overdue” and “Due soon” came in as the values Notion calculated: Cortext can’t run their formulas yet.',
+		] );
+	} );
+
 	it( 'tells a page that isn’t shared from one Notion won’t let it read', () => {
 		expect(
 			causeLines( 'unreadable', {

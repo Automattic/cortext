@@ -14,10 +14,15 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalText as Text,
 } from '@wordpress/components';
-import { chevronDown, chevronRight } from '@wordpress/icons';
+import { caution, chevronDown, chevronRight, Icon } from '@wordpress/icons';
 import { useNavigate } from '@tanstack/react-router';
 
-import { causeLines, fetchImports, reasonLabel } from './importReport';
+import {
+	causeLines,
+	documentCount,
+	fetchImports,
+	reasonLabel,
+} from './importReport';
 import { ImportJobLine } from './ImportJobStatus';
 import ReasonGroup from './ImportReasonGroup';
 import { updateSummary } from './notionUpdateSummary';
@@ -182,11 +187,18 @@ function JobItem( { job } ) {
 }
 
 function ImportItem( { item, notes = [], isOpen = false } ) {
-	const [ showSkipped, setShowSkipped ] = useState( isOpen );
-	const skippedCount = item.skipped.reduce(
-		( sum, group ) => sum + group.count,
-		0
-	);
+	const [ showInfo, setShowInfo ] = useState( isOpen );
+	const fixable = [];
+	const info = [];
+	for ( const group of item.skipped ) {
+		const [ toFix, rest ] = splitByAction( group );
+		if ( toFix ) {
+			fixable.push( toFix );
+		}
+		if ( rest ) {
+			info.push( rest );
+		}
+	}
 
 	let status = item.updating
 		? updateSummary( item )
@@ -231,60 +243,124 @@ function ImportItem( { item, notes = [], isOpen = false } ) {
 							</Text>
 						) }
 					</div>
-					<Text
-						variant="muted"
-						className="cortext-import-history__status"
-					>
-						{ status }
-					</Text>
-					{ notes.map( ( note, index ) => (
+					{ fixable.length > 0 ? (
+						<>
+							<div className="cortext-import-history__state">
+								<Icon icon={ caution } size={ 20 } />
+								<Text variant="muted">{ status }</Text>
+								<Text>
+									{ __(
+										'Some things need a look.',
+										'cortext'
+									) }
+								</Text>
+							</div>
+							<div className="cortext-import-history__attention">
+								{ fixable.map( ( group ) => (
+									<ReasonGroup
+										key={ group.reason }
+										group={ group }
+										label={ reasonLabel }
+										causes={ causeLines }
+										renderDocument={ renderDocument }
+									/>
+								) ) }
+							</div>
+						</>
+					) : (
 						<Text
-							key={ index }
 							variant="muted"
 							className="cortext-import-history__status"
 						>
-							{ note }
+							{ status }
 						</Text>
-					) ) }
-					{ skippedCount > 0 && (
+					) }
+					{ ( info.length > 0 || notes.length > 0 ) && (
 						<Button
 							className="cortext-import-history__toggle"
 							variant="tertiary"
 							size="compact"
-							icon={ showSkipped ? chevronDown : chevronRight }
-							aria-expanded={ showSkipped }
-							onClick={ () =>
-								setShowSkipped( ( open ) => ! open )
-							}
+							icon={ showInfo ? chevronDown : chevronRight }
+							aria-expanded={ showInfo }
+							onClick={ () => setShowInfo( ( open ) => ! open ) }
 						>
-							{ sprintf(
-								/* translators: %d: number of things an import couldn't bring across */
-								_n(
-									'%d thing wasn’t fully imported',
-									'%d things weren’t fully imported',
-									skippedCount,
-									'cortext'
-								),
-								skippedCount
-							) }
+							{ __( 'Good to know', 'cortext' ) }
 						</Button>
 					) }
-					{ showSkipped &&
-						item.skipped.map( ( group ) => (
-							<ReasonGroup
-								key={ group.reason }
-								group={ group }
-								label={ reasonLabel }
-								causes={ causeLines }
-								renderDocument={ ( document ) => (
-									<DocumentLink document={ document } />
-								) }
-							/>
-						) ) }
+					{ showInfo && (
+						<div className="cortext-import-history__info">
+							{ notes.map( ( note, index ) => (
+								<Text
+									key={ index }
+									variant="muted"
+									className="cortext-import-history__status"
+								>
+									{ note }
+								</Text>
+							) ) }
+							{ info.map( ( group ) => (
+								<ReasonGroup
+									key={ group.reason }
+									group={ group }
+									label={ reasonLabel }
+									causes={ causeLines }
+									renderDocument={ renderDocument }
+								/>
+							) ) }
+						</div>
+					) }
 				</CardBody>
 			</Card>
 		</li>
 	);
+}
+
+// Content that's missing from the site needs a look even when there's
+// nothing to do about it.
+const LOST = [ 'save_failed', 'unreadable', 'file_not_copied' ];
+
+/**
+ * Splits a reason's documents into the ones that need a look and the rest,
+ * each with its own count. A reason that lost content needs a look as a
+ * whole; otherwise a document needs one when any of its lines says what to
+ * do. The split is by document, since the report doesn't count each line:
+ * a document with one line to act on brings its other lines along.
+ *
+ * @param {Object} group Reason group from the report.
+ * @return {Array<Object|null>} `[ toFix, rest ]`, either null when empty.
+ */
+function splitByAction( group ) {
+	if ( LOST.includes( group.reason ) ) {
+		return [ group, null ];
+	}
+	const toFix = [];
+	const rest = [];
+	for ( const document of group.documents ) {
+		const lines = causeLines( group.reason, document );
+		( lines.some( ( line ) => line.action ) ? toFix : rest ).push(
+			document
+		);
+	}
+	if ( ! toFix.length ) {
+		return [ null, group ];
+	}
+	// What the report counts but doesn't list stays with the listed
+	// documents it sits beside, for the "And N more" line.
+	if ( ! rest.length ) {
+		return [ group, null ];
+	}
+	const count = toFix.reduce(
+		( sum, document ) => sum + documentCount( document ),
+		0
+	);
+	return [
+		{ ...group, count, documents: toFix },
+		{ ...group, count: group.count - count, documents: rest },
+	];
+}
+
+function renderDocument( document ) {
+	return <DocumentLink document={ document } />;
 }
 
 function DocumentLink( { document } ) {

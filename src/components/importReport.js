@@ -223,6 +223,68 @@ export function rollupLabel( name ) {
 	return labels[ name ] ?? name;
 }
 
+// Causes of a property that came in as the values Notion calculated.
+const VALUES_CAUSES = [ 'formula_static', 'values_only' ];
+
+// Names a line lists before adding up the rest.
+const NAMES_SHOWN = 3;
+
+/**
+ * Property names as one phrase, like "“A”, “B” and 2 more".
+ *
+ * @param {string[]} names Names, quoted.
+ * @return {string} Phrase.
+ */
+function namesPhrase( names ) {
+	if ( names.length === 1 ) {
+		return names[ 0 ];
+	}
+	if ( names.length > NAMES_SHOWN ) {
+		const more = names.length - NAMES_SHOWN;
+		return sprintf(
+			/* translators: 1: comma-separated property names, 2: how many more */
+			_n( '%1$s and %2$d more', '%1$s and %2$d more', more, 'cortext' ),
+			names.slice( 0, NAMES_SHOWN ).join( ', ' ),
+			more
+		);
+	}
+	return sprintf(
+		/* translators: 1: comma-separated property names, 2: the last one */
+		__( '%1$s and %2$s', 'cortext' ),
+		names.slice( 0, -1 ).join( ', ' ),
+		names[ names.length - 1 ]
+	);
+}
+
+/**
+ * The line for properties that came in as the values Notion calculated.
+ *
+ * @param {string}   cause `formula_static` or `values_only`.
+ * @param {string[]} names Property names.
+ * @return {Object} `{ text }`.
+ */
+function valuesCause( cause, names ) {
+	const phrase = namesPhrase( quoted( names ) );
+	const count = names.length;
+	const format =
+		cause === 'formula_static'
+			? /* translators: %s: formula property names, like "“Overdue”" or "“A”, “B” and 2 more" */
+			  _n(
+					'%s came in as the values Notion calculated: Cortext can’t run its formula yet.',
+					'%s came in as the values Notion calculated: Cortext can’t run their formulas yet.',
+					count,
+					'cortext'
+			  )
+			: /* translators: %s: formula or rollup property names, like "“Task count”" or "“A”, “B” and 2 more" */
+			  _n(
+					'%s came in as the values Notion calculated: the export doesn’t say how to work them out.',
+					'%s came in as the values Notion calculated: the export doesn’t say how to work them out.',
+					count,
+					'cortext'
+			  );
+	return { text: sprintf( format, phrase ) };
+}
+
 /**
  * Why a property didn't come in, or came in as plain values.
  *
@@ -345,28 +407,6 @@ function propertyCause( cause, name, detail ) {
 					),
 					name,
 					rollupLabel( detail )
-				),
-			};
-		case 'formula_static':
-			return {
-				text: sprintf(
-					/* translators: %s: formula property name */
-					__(
-						'%s came in as the values Notion calculated: Cortext can’t run its formula yet.',
-						'cortext'
-					),
-					name
-				),
-			};
-		case 'values_only':
-			return {
-				text: sprintf(
-					/* translators: %s: formula or rollup property name */
-					__(
-						'%s came in as the values Notion calculated: the export doesn’t say how to work them out.',
-						'cortext'
-					),
-					name
 				),
 			};
 		default:
@@ -526,8 +566,27 @@ function lossCause( cause, names, detail, count ) {
 export function causeLines( reason, document ) {
 	const causes = document.causes ?? [];
 	if ( reason === 'property_not_imported' || reason === 'values_only' ) {
-		return causes.map( ( { cause, label, detail } ) =>
-			propertyCause( cause, quote( label ?? '' ), detail ?? '' )
+		// Properties that came in as values for the same reason share a
+		// line, so a collection full of formulas doesn't repeat it.
+		const shared = new Map();
+		const lines = [];
+		for ( const { cause, label, detail } of causes ) {
+			if ( ! VALUES_CAUSES.includes( cause ) ) {
+				lines.push(
+					propertyCause( cause, quote( label ?? '' ), detail ?? '' )
+				);
+				continue;
+			}
+			if ( ! shared.has( cause ) ) {
+				shared.set( cause, [] );
+				lines.push( cause );
+			}
+			shared.get( cause ).push( label ?? '' );
+		}
+		return lines.map( ( line ) =>
+			typeof line === 'string'
+				? valuesCause( line, shared.get( line ) )
+				: line
 		);
 	}
 
