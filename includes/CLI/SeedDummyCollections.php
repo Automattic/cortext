@@ -46,7 +46,7 @@ final class SeedDummyCollections {
 	 * trait, an archive, a lock), so someone who undoes it keeps it undone.
 	 */
 	private const SEEDED_ONCE_META          = '_cortext_seeded_once';
-	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-03-svg-icons';
+	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-08-child-page-links';
 	private const ENTRY_CONTENT_VERSION     = 'public-beta-row-seed-2026-06-02-humanized';
 	private const SEED_LOOKUP_POST_STATUSES = array(
 		'draft',
@@ -4449,9 +4449,11 @@ final class SeedDummyCollections {
 						),
 						'children' => array(
 							array(
-								'title'    => 'Modeling guide',
-								'icon'     => '📐',
-								'content'  => $this->page_content(
+								'title'       => 'Modeling guide',
+								'icon'        => '📐',
+								// Ends with links to its subpages, like pages made with /page.
+								'child_links' => true,
+								'content'     => $this->page_content(
 									array(
 										$this->paragraph( 'The model is intentionally plain: make collections for things you would open, link records when one thing really belongs to another, and let rollups do the counting.' ),
 										$this->heading( 'How to read this', 2 ),
@@ -4463,9 +4465,10 @@ final class SeedDummyCollections {
 												'Rollups keep summaries close to the record without copying the underlying rows.',
 											)
 										),
+										$this->heading( 'Examples', 2 ),
 									)
 								),
-								'children' => array(
+								'children'    => array(
 									array(
 										'title'   => 'Relation examples',
 										'icon'    => '🔗',
@@ -4759,20 +4762,20 @@ final class SeedDummyCollections {
 				( isset( $node['content'] ) && self::PAGE_CONTENT_VERSION !== $content_version )
 			);
 
-			$rewrites_content = $needs_update && isset( $node['content'] );
+			$writes_content = $needs_update && isset( $node['content'] );
 			if ( $needs_update ) {
 				$update = array(
 					'ID'          => $page_id,
 					'post_title'  => $node['title'],
 					'post_parent' => $parent_id,
 				);
-				if ( $rewrites_content ) {
+				if ( $writes_content ) {
 					$update['post_content'] = DocumentIdentity::with_identity_blocks( (string) $node['content'], $has_icon, $has_cover );
 				}
 				wp_update_post( $update );
 				$this->log( "Updated page '{$node['title']}' with current sample content." );
 			}
-			if ( ! $rewrites_content ) {
+			if ( ! $writes_content ) {
 				$this->add_missing_identity_blocks( (int) $page_id, $has_icon, $has_cover );
 			}
 		} else {
@@ -4792,6 +4795,7 @@ final class SeedDummyCollections {
 			}
 
 			$this->log( "Created page '{$node['title']}' (ID {$page_id})." );
+			$writes_content = true;
 		}
 
 		if ( $has_icon ) {
@@ -4814,8 +4818,26 @@ final class SeedDummyCollections {
 			ArchiveCascade::PARENT_MARKER_META
 		);
 
+		$links_children = $writes_content && ! empty( $node['child_links'] );
+		$child_links    = '';
 		foreach ( $node['children'] ?? array() as $child ) {
-			$this->seed_page_tree( $child, (int) $page_id );
+			$child_id = $this->seed_page_tree( $child, (int) $page_id );
+			if ( $links_children ) {
+				$child_links .= sprintf(
+					'<!-- wp:paragraph --><p>%s</p><!-- /wp:paragraph -->',
+					$this->mention_anchor( $child_id, (string) $child['title'] )
+				);
+			}
+		}
+		// Children get their ids after the page is written, so their links go
+		// in afterwards, only when this run wrote the content.
+		if ( '' !== $child_links ) {
+			wp_update_post(
+				array(
+					'ID'           => $page_id,
+					'post_content' => wp_slash( get_post_field( 'post_content', $page_id, 'raw' ) . $child_links ),
+				)
+			);
 		}
 
 		return (int) $page_id;
@@ -5449,6 +5471,21 @@ final class SeedDummyCollections {
 	}
 
 	/**
+	 * An `@` mention of a document, in the markup the editor saves.
+	 *
+	 * @param int    $id    Document ID.
+	 * @param string $title Title to show.
+	 */
+	private function mention_anchor( int $id, string $title ): string {
+		return sprintf(
+			'<a class="cortext-mention" data-crtxt-mention="%d" href="%s">%s</a>',
+			$id,
+			esc_url( (string) get_permalink( $id ) ),
+			esc_html( $title )
+		);
+	}
+
+	/**
 	 * Builds a paragraph that links sample rows with `@` mentions. Each `%s`
 	 * in the text is replaced by the next mention.
 	 *
@@ -5459,14 +5496,7 @@ final class SeedDummyCollections {
 		$mentions = array();
 		foreach ( $targets as list( $slug, $title ) ) {
 			$id         = $this->entry_id_by_title( $slug, $title );
-			$mentions[] = $id > 0
-				? sprintf(
-					'<a class="cortext-mention" data-crtxt-mention="%d" href="%s">%s</a>',
-					$id,
-					esc_url( (string) get_permalink( $id ) ),
-					esc_html( $title )
-				)
-				: esc_html( $title );
+			$mentions[] = $id > 0 ? $this->mention_anchor( $id, $title ) : esc_html( $title );
 		}
 
 		return sprintf(

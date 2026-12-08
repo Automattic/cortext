@@ -7,3 +7,4 @@ import './document-properties';
 import './to-do-list';
 import './callout';
 import './bookmark';
+import './page';
