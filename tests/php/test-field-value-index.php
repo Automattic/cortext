@@ -416,7 +416,7 @@ final class Test_Field_Value_Index extends BaseTestCase {
 		}
 	}
 
-	public function test_reindexing_many_rows_writes_one_delete_and_one_insert(): void {
+	public function test_reindexing_many_rows_writes_one_delete_and_one_replace(): void {
 		[ $index, $row_id, $field_id, $collection_ids ] = $this->shared_field_fixture( 'multiselect' );
 		$row_ids = array( $row_id );
 		for ( $i = 0; $i < 2; $i++ ) {
@@ -456,7 +456,7 @@ final class Test_Field_Value_Index extends BaseTestCase {
 				$queries[0]
 			);
 		}
-		$this->assertStringStartsWith( 'INSERT INTO', $queries[1] );
+		$this->assertStringStartsWith( 'REPLACE INTO', $queries[1] );
 		$this->assertStringContainsString(
 			sprintf( "(%d, %d, %d, 1, 'blue', 4, NULL, NULL, NULL, 'private')", $row_ids[2], $collection_ids[1], $field_id ),
 			$queries[1]

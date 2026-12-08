@@ -473,10 +473,14 @@ final class FieldValueIndex {
 	}
 
 	/**
-	 * Re-indexes one field on many rows, with the same result as calling
-	 * `index_row_field` on each. Rows, their meta and their collections load
-	 * in three queries, and the index is rewritten with one DELETE plus one
-	 * multi-row INSERT per page, however many rows there are.
+	 * Re-indexes one field on many rows. Each (row, collection) pair the field
+	 * belongs to is cleared and written again from postmeta, so the index
+	 * holds exactly what `verify_collection` expects, including for
+	 * single-value fields that still carry rows past `value_seq` 0. Rows,
+	 * their meta and their collections load in three queries, and the index
+	 * is rewritten with one DELETE plus one multi-row REPLACE per page,
+	 * however many rows there are. REPLACE keeps two overlapping reindexes
+	 * from failing on the primary key.
 	 *
 	 * @param int[] $row_ids  Row document ids.
 	 * @param int   $field_id Field to re-index.
@@ -523,7 +527,7 @@ final class FieldValueIndex {
 		foreach ( array_chunk( $rows, self::PAGE_SIZE ) as $page ) {
 			$values = implode( ', ', array_map( array( $this, 'insert_values' ), $page ) );
 			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Each value is prepared in `insert_values`.
-			$inserted = $wpdb->query( "INSERT INTO {$table} ({$columns}) VALUES {$values}" );
+			$inserted = $wpdb->query( "REPLACE INTO {$table} ({$columns}) VALUES {$values}" );
 			// phpcs:enable
 			if ( false === $inserted ) {
 				$this->mark_stale( __( 'Cortext could not write to the field-value index.', 'cortext' ) );
