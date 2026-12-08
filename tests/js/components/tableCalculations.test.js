@@ -122,6 +122,27 @@ describe( 'calculationOptionsForField', () => {
 			)
 		).toEqual( [ 'count' ] );
 	} );
+
+	it( 'offers a formula the calculations of its result type', () => {
+		expect(
+			calculationOptionsForField(
+				field( {
+					type: 'boolean',
+					cortextType: 'formula',
+					cortextQueryType: 'checkbox',
+				} )
+			)
+		).toEqual( [ 'count' ] );
+		expect(
+			calculationOptionsForField(
+				field( {
+					type: 'number',
+					cortextType: 'formula',
+					cortextQueryType: 'number',
+				} )
+			)
+		).toContain( 'sum' );
+	} );
 } );
 
 describe( 'calculateField', () => {
