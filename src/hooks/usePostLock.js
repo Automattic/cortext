@@ -7,7 +7,15 @@ import { addAction, removeAction } from '@wordpress/hooks';
 import { __ } from '@wordpress/i18n';
 
 const POST_LOCK_HEARTBEAT_NUDGE_MS = 5000;
-const heartbeatNudgeRefs = new Set();
+// Matches PostLocksController::HEARTBEAT_KEY. Core's `wp-refresh-post-lock`
+// refreshes one post per heartbeat; this key carries every lock we hold.
+const HEARTBEAT_KEY = 'cortext-refresh-post-locks';
+const HEARTBEAT_NAMESPACE = 'cortext/post-locks';
+
+// Every mounted usePostLock that holds or may hold a lock. One pair of
+// heartbeat handlers serves them all: it sends every owned lock and hands
+// each reply only to the instances editing that post.
+const postLockInstances = new Set();
 let heartbeatNudgeTimerId = null;
 
 function hasVisibleDocument() {
@@ -16,30 +24,61 @@ function hasVisibleDocument() {
 	);
 }
 
-function hasOwnedPostLock() {
-	for ( const ref of heartbeatNudgeRefs ) {
-		if ( ref.current?.activePostLock ) {
-			return true;
+function ownedPostLocks() {
+	const locks = new Map();
+	for ( const { lockRef } of postLockInstances ) {
+		const lock = lockRef.current;
+		if ( lock?.activePostLock ) {
+			locks.set( Number( lock.postId ), {
+				post_id: lock.postId,
+				lock: lock.activePostLock,
+			} );
 		}
 	}
-	return false;
+	return [ ...locks.values() ];
+}
+
+function sendPostLocks( data ) {
+	const locks = ownedPostLocks();
+	if ( locks.length > 0 ) {
+		data[ HEARTBEAT_KEY ] = locks;
+	}
+}
+
+function receivePostLocks( data ) {
+	const replies = data?.[ HEARTBEAT_KEY ];
+	if ( ! Array.isArray( replies ) ) {
+		return;
+	}
+
+	for ( const reply of replies ) {
+		for ( const { lockRef, receive } of postLockInstances ) {
+			if (
+				Number( lockRef.current?.postId ) === Number( reply?.post_id )
+			) {
+				receive( reply );
+			}
+		}
+	}
 }
 
 function nudgePostLockHeartbeat() {
-	if ( ! hasVisibleDocument() || ! hasOwnedPostLock() ) {
+	if ( ! hasVisibleDocument() || ownedPostLocks().length === 0 ) {
 		return;
 	}
 
 	window.wp?.heartbeat?.connectNow?.();
 }
 
-function registerHeartbeatNudgeRef( ref ) {
+function registerPostLockInstance( instance ) {
 	if ( typeof window === 'undefined' ) {
 		return () => {};
 	}
 
-	heartbeatNudgeRefs.add( ref );
-	if ( heartbeatNudgeTimerId === null ) {
+	postLockInstances.add( instance );
+	if ( postLockInstances.size === 1 ) {
+		addAction( 'heartbeat.send', HEARTBEAT_NAMESPACE, sendPostLocks );
+		addAction( 'heartbeat.tick', HEARTBEAT_NAMESPACE, receivePostLocks );
 		heartbeatNudgeTimerId = window.setInterval(
 			nudgePostLockHeartbeat,
 			POST_LOCK_HEARTBEAT_NUDGE_MS
@@ -47,8 +86,10 @@ function registerHeartbeatNudgeRef( ref ) {
 	}
 
 	return () => {
-		heartbeatNudgeRefs.delete( ref );
-		if ( heartbeatNudgeRefs.size === 0 && heartbeatNudgeTimerId !== null ) {
+		postLockInstances.delete( instance );
+		if ( postLockInstances.size === 0 ) {
+			removeAction( 'heartbeat.send', HEARTBEAT_NAMESPACE );
+			removeAction( 'heartbeat.tick', HEARTBEAT_NAMESPACE );
 			window.clearInterval( heartbeatNudgeTimerId );
 			heartbeatNudgeTimerId = null;
 		}
@@ -99,12 +140,6 @@ export default function usePostLock( {
 	postType,
 	enabled = true,
 } = {} ) {
-	const hookNameRef = useRef( null );
-	if ( ! hookNameRef.current ) {
-		hookNameRef.current =
-			'cortext/post-lock-' + Math.random().toString( 36 ).slice( 2 );
-	}
-
 	const { autosave, updatePostLock } = useDispatch( editorStore );
 	const { clearEntityRecordEdits, receiveEntityRecords } =
 		useDispatch( coreDataStore );
@@ -115,6 +150,8 @@ export default function usePostLock( {
 	const [ postLockUtils, setPostLockUtils ] =
 		useState( defaultPostLockUtils );
 	const requestIdRef = useRef( 0 );
+	// The post this instance currently wants locked, or null.
+	const wantedPostIdRef = useRef( null );
 
 	const { isLocked, isTakeover, settingsPostLockUtils, user } = useSelect(
 		( select ) => {
@@ -182,12 +219,21 @@ export default function usePostLock( {
 					data: force ? { force: true } : {},
 				} );
 
+				const nextPostLockUtils =
+					response?.postLockUtils ?? postLockUtilsRef.current;
 				if ( requestId !== requestIdRef.current ) {
+					// The user moved on while this lock was being taken.
+					// Hand it back unless a newer request wants the same post.
+					if ( wantedPostIdRef.current !== postId ) {
+						sendReleaseRequest( {
+							activePostLock: response?.postLock?.activePostLock,
+							postId,
+							postLockUtils: nextPostLockUtils,
+						} );
+					}
 					return response;
 				}
 
-				const nextPostLockUtils =
-					response?.postLockUtils ?? postLockUtilsRef.current;
 				if ( response?.postLockUtils ) {
 					setPostLockUtils( response.postLockUtils );
 				}
@@ -258,10 +304,12 @@ export default function usePostLock( {
 			return undefined;
 		}
 
+		wantedPostIdRef.current = postId;
 		acquireLock();
 
 		return () => {
 			requestIdRef.current += 1;
+			wantedPostIdRef.current = null;
 			releasePostLock();
 			updatePostLock?.( { isLocked: false } );
 		};
@@ -272,43 +320,22 @@ export default function usePostLock( {
 			return undefined;
 		}
 
-		const hookName = hookNameRef.current;
-
-		function sendPostLock( data ) {
-			const current = ownedLockRef.current;
-			if ( ! current?.activePostLock || current.postId !== postId ) {
-				return;
-			}
-
-			data[ 'wp-refresh-post-lock' ] = {
-				lock: current.activePostLock,
-				post_id: current.postId,
-			};
-		}
-
-		function receivePostLock( data ) {
-			const received = data?.[ 'wp-refresh-post-lock' ];
-			if ( ! received ) {
-				return;
-			}
-
-			if ( received.lock_error ) {
+		function receive( reply ) {
+			if ( reply.lock_error ) {
 				autosave?.();
-				if ( ownedLockRef.current?.postId === postId ) {
-					ownedLockRef.current = null;
-				}
+				ownedLockRef.current = null;
 				updatePostLock?.( {
 					isLocked: true,
 					isTakeover: true,
-					user: lockUserFromHeartbeat( received.lock_error ),
+					user: lockUserFromHeartbeat( reply.lock_error ),
 				} );
 				return;
 			}
 
-			if ( received.new_lock ) {
+			if ( reply.new_lock ) {
 				rememberOwnedLock(
 					{
-						activePostLock: received.new_lock,
+						activePostLock: reply.new_lock,
 						isLocked: false,
 					},
 					postId,
@@ -316,22 +343,20 @@ export default function usePostLock( {
 				);
 				updatePostLock?.( {
 					isLocked: false,
-					activePostLock: received.new_lock,
+					activePostLock: reply.new_lock,
 				} );
 			}
 		}
 
-		addAction( 'heartbeat.send', hookName, sendPostLock );
-		addAction( 'heartbeat.tick', hookName, receivePostLock );
+		const unregister = registerPostLockInstance( {
+			lockRef: ownedLockRef,
+			receive,
+		} );
 		window.addEventListener( 'beforeunload', releasePostLock );
-		const unregisterHeartbeatNudge =
-			registerHeartbeatNudgeRef( ownedLockRef );
 
 		return () => {
-			removeAction( 'heartbeat.send', hookName );
-			removeAction( 'heartbeat.tick', hookName );
+			unregister();
 			window.removeEventListener( 'beforeunload', releasePostLock );
-			unregisterHeartbeatNudge();
 		};
 	}, [
 		autosave,
