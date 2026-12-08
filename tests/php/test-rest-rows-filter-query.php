@@ -353,6 +353,99 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		$this->assertStringContainsString( "field-{$place_id}", $sql );
 	}
 
+	public function test_search_uses_the_first_nine_distinct_terms(): void {
+		$collection_id = $this->create_collection_with_slug( 'Search cap', 'rows-search-cap' );
+		$query         = new RowsFilterQuery();
+		$field_schema  = $query->field_schema_for( $collection_id );
+
+		$terms = array();
+		for ( $i = 0; $i < 1500; $i++ ) {
+			$terms[] = "term{$i}";
+		}
+		$sql = $query->compile_search( implode( ' ', $terms ), $field_schema );
+
+		$this->assertSame( 9, substr_count( $sql, 'post_title LIKE' ) );
+		$this->assertStringContainsString( 'term8', $sql );
+		$this->assertStringNotContainsString( 'term9', $sql );
+	}
+
+	public function test_search_counts_repeated_terms_once_whatever_their_case(): void {
+		$collection_id = $this->create_collection_with_slug( 'Search dedupe', 'rows-search-dedupe' );
+		$query         = new RowsFilterQuery();
+
+		$sql = $query->compile_search(
+			str_repeat( 'Alpha alpha ALPHA ', 500 ) . 'beta',
+			$query->field_schema_for( $collection_id )
+		);
+
+		$this->assertSame( 2, substr_count( $sql, 'post_title LIKE' ) );
+		$this->assertStringContainsString( 'Alpha', $sql );
+		$this->assertStringContainsString( 'beta', $sql );
+	}
+
+	public function test_filters_allow_up_to_25_leaves(): void {
+		$collection_id = $this->create_collection_with_slug( 'Filter cap', 'rows-filter-cap' );
+		$field_id      = $this->create_collection_field( $collection_id, 'Label', 'text' );
+		$query         = new RowsFilterQuery();
+
+		$result = $query->compile_filters(
+			$this->empty_filters( "field-{$field_id}", 25 ),
+			$query->field_schema_for( $collection_id ),
+			$collection_id
+		);
+
+		$this->assertFalse( is_wp_error( $result ) );
+		// Each empty check joins postmeta twice; the query has to stay well
+		// under MySQL's 61-table join limit with sort and group joins added.
+		$this->assertLessThanOrEqual( 50, substr_count( $result['join'], 'JOIN' ) );
+	}
+
+	public function test_filters_reject_more_than_25_leaves(): void {
+		$collection_id = $this->create_collection_with_slug( 'Filter over cap', 'rows-filter-over-cap' );
+		$field_id      = $this->create_collection_field( $collection_id, 'Label', 'text' );
+		$query         = new RowsFilterQuery();
+		$field_schema  = $query->field_schema_for( $collection_id );
+		$leaves        = $this->empty_filters( "field-{$field_id}", 13 );
+
+		$flat = $query->compile_filters( $this->empty_filters( "field-{$field_id}", 26 ), $field_schema, $collection_id );
+		$this->assertTrue( is_wp_error( $flat ) );
+		$this->assertSame( 'cortext_too_many_filters', $flat->get_error_code() );
+		$this->assertSame( 400, $flat->get_error_data()['status'] );
+
+		$nested = $query->compile_filters(
+			array(
+				array(
+					'relation' => 'OR',
+					'filters'  => array(
+						array(
+							'relation' => 'AND',
+							'filters'  => $leaves,
+						),
+						array(
+							'relation' => 'AND',
+							'filters'  => $leaves,
+						),
+					),
+				),
+			),
+			$field_schema,
+			$collection_id
+		);
+		$this->assertTrue( is_wp_error( $nested ) );
+		$this->assertSame( 'cortext_too_many_filters', $nested->get_error_code() );
+	}
+
+	private function empty_filters( string $field_key, int $count ): array {
+		return array_fill(
+			0,
+			$count,
+			array(
+				'field'    => $field_key,
+				'operator' => 'isEmpty',
+			)
+		);
+	}
+
 	public function test_filter_join_clauses_group_by_post_id_to_avoid_duplicate_rows(): void {
 		global $wpdb;
 

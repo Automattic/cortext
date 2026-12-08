@@ -21,6 +21,10 @@ final class RowsFilterQuery {
 
 	private const MAX_GROUP_DEPTH = 2;
 
+	private const MAX_FILTER_LEAVES = 25;
+
+	private const MAX_SEARCH_TERMS = 9;
+
 	/**
 	 * Field schema cache keyed by collection post ID.
 	 *
@@ -126,6 +130,18 @@ final class RowsFilterQuery {
 			return $this->empty_sql_clauses();
 		}
 
+		if ( $this->count_filter_leaves( $filters ) > self::MAX_FILTER_LEAVES ) {
+			return new WP_Error(
+				'cortext_too_many_filters',
+				sprintf(
+					/* translators: %d: maximum number of filters */
+					__( 'Use %d filters or fewer.', 'cortext' ),
+					self::MAX_FILTER_LEAVES
+				),
+				array( 'status' => 400 )
+			);
+		}
+
 		$query = array( 'relation' => 'AND' );
 		foreach ( $filters as $filter ) {
 			$compiled = $this->compile_filter_node( $filter, $field_schema, $collection_id, 0 );
@@ -180,20 +196,22 @@ final class RowsFilterQuery {
 
 	/**
 	 * Compiles split-term search across title plus text-like meta fields.
+	 * Repeated terms count once, and only the first MAX_SEARCH_TERMS are used.
 	 *
 	 * @param string $search       Search string.
 	 * @param array  $field_schema Field schema from field_schema_for().
 	 * @return string SQL fragment without leading AND, or empty string.
 	 */
 	public function compile_search( string $search, array $field_schema ): string {
-		$terms = preg_split( '/\s+/', trim( $search ) );
-		$terms = is_array( $terms ) ? $terms : array();
-		$terms = array_values(
-			array_filter(
-				$terms,
-				static fn( $term ) => '' !== $term
-			)
-		);
+		$terms  = preg_split( '/\s+/', trim( $search ) );
+		$terms  = is_array( $terms ) ? $terms : array();
+		$unique = array();
+		foreach ( $terms as $term ) {
+			if ( '' !== $term ) {
+				$unique[ strtolower( $term ) ] ??= $term;
+			}
+		}
+		$terms = array_slice( array_values( $unique ), 0, self::MAX_SEARCH_TERMS );
 		if ( count( $terms ) === 0 ) {
 			return '';
 		}
@@ -559,6 +577,24 @@ final class RowsFilterQuery {
 		}
 
 		return $this->compile_filter_leaf( $node, $field_schema, $collection_id );
+	}
+
+	/**
+	 * Counts the leaf filters in a filter list, including those inside groups.
+	 *
+	 * @param array $filters Filter list or group children.
+	 * @return int
+	 */
+	private function count_filter_leaves( array $filters ): int {
+		$count = 0;
+		foreach ( $filters as $node ) {
+			if ( is_array( $node ) && isset( $node['filters'] ) && is_array( $node['filters'] ) ) {
+				$count += $this->count_filter_leaves( $node['filters'] );
+			} else {
+				++$count;
+			}
+		}
+		return $count;
 	}
 
 	/**

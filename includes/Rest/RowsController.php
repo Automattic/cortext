@@ -308,11 +308,30 @@ final class RowsController {
 			return $collection;
 		}
 
-		$shape = (string) $request->get_param( 'shape' );
-		if ( 'ids' === $shape && 'edit' !== (string) $request->get_param( 'context' ) ) {
+		$is_edit = 'edit' === (string) $request->get_param( 'context' );
+		$shape   = (string) $request->get_param( 'shape' );
+		if ( 'ids' === $shape && ! $is_edit ) {
 			return new WP_Error(
 				'cortext_rows_ids_shape_requires_edit_context',
 				__( 'The ID-only response shape requires edit context.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		// A published view's filters arrive signed in `saved_view` or as a
+		// saved view's slug, so the view context takes none from the request.
+		if (
+			! $is_edit
+			&& (
+				'' !== trim( (string) $request->get_param( 'search' ) )
+				|| ! empty( $request->get_param( 'filters' ) )
+				|| ! empty( $request->get_param( 'calculations' ) )
+				|| is_array( $request->get_param( 'view' ) )
+			)
+		) {
+			return new WP_Error(
+				'cortext_rows_param_requires_edit_context',
+				__( 'Search, filters, calculations and unsaved views need edit context.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -416,7 +435,7 @@ final class RowsController {
 		$where_sql    = count( $where_parts ) > 0 ? '( ' . implode( ' AND ', $where_parts ) . ' )' : '';
 
 		// tech-debt.md#td-formula-materialized-values: volatile formula sort/filter reads materialized meta.
-		if ( $this->query_needs_volatile_formula_materialization( $collection_id, $request ) ) {
+		if ( $is_edit && $this->query_needs_volatile_formula_materialization( $collection_id, $request ) ) {
 			FormulaMaterializer::recompute_collection( $collection_id );
 		}
 
@@ -531,7 +550,10 @@ final class RowsController {
 			_prime_post_caches( $related_ids, false, true );
 		}
 
-		FormulaMaterializer::recompute_posts( $collection_id, $posts );
+		// The view context serves stored formula values, so reads don't write.
+		if ( $is_edit ) {
+			FormulaMaterializer::recompute_posts( $collection_id, $posts );
+		}
 
 		// Prime the user object cache once before mapping rows so per-row
 		// display name lookups in format_row hit the cache instead of

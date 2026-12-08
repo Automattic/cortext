@@ -741,6 +741,113 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 400, $response->get_status() );
 	}
 
+	public function test_view_context_rejects_search_filters_calculations_and_unsaved_views(): void {
+		wp_set_current_user( 0 );
+		$fixture  = $this->create_collection_fixture( 'view-params', 'number', 'publish' );
+		$field_id = $fixture['field_id'];
+
+		$cases = array(
+			'search'       => 'alpha',
+			'filters'      => array(
+				array(
+					'field'    => "field-{$field_id}",
+					'operator' => 'isEmpty',
+				),
+			),
+			'calculations' => array( "field-{$field_id}" => 'sum' ),
+			'view'         => array( 'filters' => array() ),
+		);
+		foreach ( $cases as $param => $value ) {
+			$response = $this->query_rows(
+				array(
+					'trait'   => $fixture['collection_id'],
+					'context' => 'view',
+					$param    => $value,
+				)
+			);
+
+			$this->assertSame( 400, $response->get_status(), $param );
+			$this->assertSame( 'cortext_rows_param_requires_edit_context', $response->as_error()->get_error_code(), $param );
+		}
+	}
+
+	public function test_view_context_accepts_sort_group_and_empty_params(): void {
+		wp_set_current_user( 0 );
+		$fixture  = $this->create_collection_fixture( 'view-sort', 'number', 'publish' );
+		$field_id = $fixture['field_id'];
+		$this->create_row_fixture( $fixture['collection_id'], 'Low', 'publish', array( "field-{$field_id}" => '1' ) );
+		$this->create_row_fixture( $fixture['collection_id'], 'High', 'publish', array( "field-{$field_id}" => '2' ) );
+
+		$response = $this->query_rows(
+			array(
+				'trait'        => $fixture['collection_id'],
+				'context'      => 'view',
+				'search'       => '  ',
+				'filters'      => array(),
+				'calculations' => array(),
+				'sort'         => array(
+					'field'     => "field-{$field_id}",
+					'direction' => 'desc',
+				),
+				'group'        => array( 'field' => 'title' ),
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 2, $response->get_data()['total'] );
+	}
+
+	public function test_edit_context_rejects_more_than_25_filters(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$fixture = $this->create_collection_fixture( 'filter-cap', 'text' );
+		$filter  = array(
+			'field'    => "field-{$fixture['field_id']}",
+			'operator' => 'is',
+			'value'    => 'alpha',
+		);
+
+		$allowed = $this->query_rows(
+			array(
+				'trait'   => $fixture['collection_id'],
+				'filters' => array_fill( 0, 25, $filter ),
+			)
+		);
+		$this->assertSame( 200, $allowed->get_status() );
+
+		$rejected = $this->query_rows(
+			array(
+				'trait'   => $fixture['collection_id'],
+				'filters' => array_fill( 0, 26, $filter ),
+			)
+		);
+		$this->assertSame( 400, $rejected->get_status() );
+		$this->assertSame( 'cortext_too_many_filters', $rejected->as_error()->get_error_code() );
+	}
+
+	public function test_edit_context_keeps_search_filters_and_calculations(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$fixture  = $this->create_collection_fixture( 'edit-params', 'number' );
+		$field_id = $fixture['field_id'];
+
+		$response = $this->query_rows(
+			array(
+				'trait'        => $fixture['collection_id'],
+				'search'       => 'Alpha alpha row',
+				'filters'      => array(
+					array(
+						'field'    => "field-{$field_id}",
+						'operator' => 'lessThan',
+						'value'    => 10,
+					),
+				),
+				'calculations' => array( "field-{$field_id}" => 'sum' ),
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertArrayHasKey( "field-{$field_id}", $response->get_data()['calculations'] );
+	}
+
 	public function test_rejects_group_by_a_field_the_server_cannot_order(): void {
 		wp_set_current_user( $this->create_user( 'author' ) );
 		$fixture = $this->create_collection_fixture( 'group-multiselect', 'multiselect' );
@@ -1387,6 +1494,33 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$group_request = new WP_REST_Request( 'GET', '/cortext/v1/rows' );
 		$group_request->set_param( 'group', array( 'field' => "field-{$formula_id}" ) );
 		$this->assertTrue( $method->invoke( $controller, $fixture['collection_id'], $group_request ) );
+	}
+
+	public function test_view_context_serves_stored_formula_values(): void {
+		$fixture    = $this->create_collection_fixture( 'formula-view', 'number', 'publish' );
+		$row_id     = $this->create_row_for_collection( $fixture['collection_id'], 'Row' );
+		$formula_id = $this->create_formula_field( $fixture['collection_id'], 'Age', 'dateBetween(now(), prop("Created"), "days")' );
+		$key        = "field-{$formula_id}";
+		$params     = array(
+			'trait' => $fixture['collection_id'],
+			'sort'  => array(
+				'field'     => $key,
+				'direction' => 'asc',
+			),
+		);
+
+		update_post_meta( $row_id, $key, '-999' );
+
+		wp_set_current_user( 0 );
+		$view = $this->query_rows( $params + array( 'context' => 'view' ) );
+		$this->assertSame( 200, $view->get_status() );
+		$this->assertSame( -999.0, (float) $view->get_data()['rows'][0]['meta'][ $key ] );
+		$this->assertSame( '-999', get_post_meta( $row_id, $key, true ) );
+
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$edit = $this->query_rows( $params );
+		$this->assertSame( 200, $edit->get_status() );
+		$this->assertNotSame( '-999', get_post_meta( $row_id, $key, true ) );
 	}
 
 	public function test_formulas_read_created_by_and_last_edited_by(): void {
