@@ -7,6 +7,7 @@ import './FormulaConfig.scss';
 
 import { useCollectionFieldsContext } from '../CollectionFieldsContext';
 import { fieldTypeLabel } from './fieldTypes';
+import { isComposingEvent } from '../../utils/keyboard';
 
 // Labels are localized for display, while reference names remain stable parts
 // of the formula DSL.
@@ -646,7 +647,10 @@ export default function FormulaConfig( {
 							);
 						} }
 						onKeyDown={ ( event ) => {
-							if ( suggestions.length === 0 ) {
+							if (
+								suggestions.length === 0 ||
+								isComposingEvent( event )
+							) {
 								return;
 							}
 							if ( event.key === 'ArrowDown' ) {

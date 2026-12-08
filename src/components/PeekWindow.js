@@ -7,6 +7,7 @@ import {
 	useState,
 } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
+import { isComposingEvent } from '../utils/keyboard';
 
 const WIDTH_KEY = 'cortext.rowDetailSidebarWidth';
 const DEFAULT_WIDTH = 560;
@@ -266,7 +267,7 @@ export default function PeekWindow( {
 		}
 		const onKeyDown = ( event ) => {
 			// Escape that ends an IME composition belongs to the text field.
-			if ( event.isComposing || event.keyCode === 229 ) {
+			if ( isComposingEvent( event ) ) {
 				return;
 			}
 			if ( event.key === 'Escape' && ! event.defaultPrevented ) {

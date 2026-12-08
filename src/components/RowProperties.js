@@ -65,6 +65,7 @@ import { elementsFromOptions } from '../hooks/optionElements';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
 import useRelationTargetStatuses from '../hooks/useRelationTargetStatuses';
 import { saveRowDocumentField } from './rowDocumentMutations';
+import { isComposingEvent } from '../utils/keyboard';
 import { useActiveEditor } from './ActiveEditorContext';
 import {
 	isRowDetailFieldEditable,
@@ -434,7 +435,7 @@ function EditablePropertyText( { label, inputMode, value, onChange } ) {
 			} }
 			onFocus={ () => setIsFocused( true ) }
 			onKeyDown={ ( event ) => {
-				if ( event.key === 'Enter' ) {
+				if ( event.key === 'Enter' && ! isComposingEvent( event ) ) {
 					event.preventDefault();
 				}
 			} }

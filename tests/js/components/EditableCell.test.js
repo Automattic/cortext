@@ -1175,3 +1175,36 @@ describe( 'EditableCell checkbox save error', () => {
 		expect( errorText() ).toBeNull();
 	} );
 } );
+
+describe( 'EditableCell text editor', () => {
+	it( 'keeps editing through the Enter that accepts an IME conversion', async () => {
+		const saveRowField = jest.fn().mockResolvedValue( {} );
+		render(
+			<RowMutationContext.Provider
+				value={ { saveRowField, canEditCells: true } }
+			>
+				<EditableCell
+					item={ { id: 1, meta: { name: '' } } }
+					fieldId="name"
+					fieldType="text"
+					label="Name"
+				/>
+			</RowMutationContext.Provider>
+		);
+		fireEvent.click( screen.getByRole( 'button', { name: 'Name' } ) );
+		const input = screen.getByRole( 'textbox', { name: 'Name' } );
+		fireEvent.change( input, { target: { value: 'nihongo' } } );
+
+		await act( async () => {
+			fireEvent.keyDown( input, { key: 'Enter', isComposing: true } );
+			fireEvent.keyDown( input, { key: 'Enter', keyCode: 229 } );
+		} );
+		expect( saveRowField ).not.toHaveBeenCalled();
+
+		fireEvent.change( input, { target: { value: '日本語' } } );
+		await act( async () => {
+			fireEvent.keyDown( input, { key: 'Enter' } );
+		} );
+		expect( saveRowField ).toHaveBeenCalledWith( 1, 'name', '日本語' );
+	} );
+} );

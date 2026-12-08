@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from '@wordpress/element';
 
 import { useRenameField } from '../../hooks/useFieldMutations';
 import { useMappedField } from '../CollectionFieldsContext';
+import { isComposingEvent } from '../../utils/keyboard';
 
 // Inline rename control for a column header. It starts from the collection's
 // mapped field data, so opening rename does not refetch the field record.
@@ -51,6 +52,9 @@ export default function RenameFieldInline( {
 				value={ value }
 				onChange={ setValue }
 				onKeyDown={ ( event ) => {
+					if ( isComposingEvent( event ) ) {
+						return;
+					}
 					if ( event.key === 'Enter' ) {
 						event.preventDefault();
 						commit();

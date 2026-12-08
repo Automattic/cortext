@@ -26,6 +26,7 @@ import { collectionIcon } from '../cortextIcons';
 import FrozenBadge from '../FrozenBadge';
 import { useDocumentActions, useDocumentRecord } from '../../documents';
 import { useSurfaceFocusIntent } from '../SurfaceFocusContext';
+import { isComposingEvent } from '../../utils/keyboard';
 
 /**
  * Sidebar row shared by pages and collections. The document layer tells it
@@ -294,6 +295,9 @@ export default function DocumentRow( {
 								onBlur={ commitRename }
 								onKeyDown={ ( e ) => {
 									e.stopPropagation();
+									if ( isComposingEvent( e ) ) {
+										return;
+									}
 									if ( e.key === 'Enter' ) {
 										e.preventDefault();
 										commitRename();

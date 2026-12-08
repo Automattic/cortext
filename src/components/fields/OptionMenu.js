@@ -21,6 +21,7 @@ import {
 } from './optionPalette';
 import StatusGroupIcon from './StatusGroupIcon';
 import { STATUS_ICONS, statusIconFor } from '../../hooks/statusGroups';
+import { isComposingEvent } from '../../utils/keyboard';
 
 const DEFAULT_COLOR = 'default';
 
@@ -174,6 +175,9 @@ export default function OptionMenu( {
 					onChange={ setDraftLabel }
 					onBlur={ commitLabel }
 					onKeyDown={ ( event ) => {
+						if ( isComposingEvent( event ) ) {
+							return;
+						}
 						if ( event.key === 'Enter' ) {
 							event.preventDefault();
 							commitLabel();
