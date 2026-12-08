@@ -1,6 +1,7 @@
 import {
 	hiddenCount,
 	personTags,
+	visibilitySummary,
 } from '../../src/components/documentVisibility';
 
 describe( 'personTags', () => {
@@ -26,5 +27,29 @@ describe( 'hiddenCount', () => {
 
 	it( 'never goes below zero', () => {
 		expect( hiddenCount( { total: 2, users: new Array( 2 ) } ) ).toBe( 0 );
+	} );
+} );
+
+describe( 'visibilitySummary', () => {
+	it( 'says a published document is public', () => {
+		expect( visibilitySummary( { isPublic: true } ).isPublic ).toBe( true );
+	} );
+
+	it( 'says a row is public through the collections that show it', () => {
+		const summary = visibilitySummary( {
+			isPublic: false,
+			publicThrough: [ { id: 4, title: 'Books' } ],
+		} );
+		expect( summary.isPublic ).toBe( true );
+		expect( summary.text ).toContain( 'as a row of Books' );
+	} );
+
+	it( 'says a document nobody publishes is private', () => {
+		const summary = visibilitySummary( {
+			isPublic: false,
+			publicThrough: [],
+		} );
+		expect( summary.isPublic ).toBe( false );
+		expect( summary.text ).toContain( 'only these people' );
 	} );
 } );

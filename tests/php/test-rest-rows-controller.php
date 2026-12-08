@@ -234,6 +234,70 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		);
 	}
 
+	public function test_a_collection_can_show_only_its_published_rows_on_the_web(): void {
+		$fixture = $this->create_collection_fixture( 'pub-only-published', 'text', 'publish' );
+		update_post_meta( $fixture['collection_id'], Document::PUBLIC_ROWS_META, 'published' );
+		$this->create_row_fixture( $fixture['collection_id'], 'Visible row', 'publish' );
+		$this->create_row_fixture( $fixture['collection_id'], 'Private row', 'private' );
+		$this->create_row_fixture( $fixture['collection_id'], 'Draft row', 'draft' );
+
+		wp_set_current_user( 0 );
+		$public = $this->query_rows(
+			array(
+				'trait'   => $fixture['collection_id'],
+				'context' => 'view',
+			)
+		)->get_data();
+		$this->assertSame( 1, $public['total'] );
+		$this->assertSame( 'Visible row', $public['rows'][0]['title']['raw'] );
+
+		// Inside Cortext the collection still lists every row.
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$this->assertSame(
+			3,
+			$this->query_rows(
+				array(
+					'trait'   => $fixture['collection_id'],
+					'context' => 'edit',
+				)
+			)->get_data()['total']
+		);
+	}
+
+	public function test_relations_into_a_collection_that_shows_only_published_rows_hide_the_rest_on_the_web(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$fixture = $this->create_relation_rollup_fixture( 'relonlypub' );
+		$target  = (int) get_post_meta( $fixture['relation_field_id'], 'related_collection_id', true );
+		foreach ( array( $fixture['source_collection_id'], $target, $fixture['active_target_id'] ) as $post_id ) {
+			wp_update_post(
+				array(
+					'ID'          => $post_id,
+					'post_status' => 'publish',
+				)
+			);
+		}
+		update_post_meta( $target, Document::PUBLIC_ROWS_META, 'published' );
+
+		wp_set_current_user( 0 );
+		$rows = array_column(
+			$this->query_rows(
+				array(
+					'trait'   => $fixture['source_collection_id'],
+					'context' => 'view',
+				)
+			)->get_data()['rows'],
+			null,
+			'id'
+		);
+		$meta = $rows[ $fixture['source_row_id'] ]['meta'];
+
+		$this->assertSame(
+			array( $fixture['active_target_id'] ),
+			array_column( $meta[ "field-{$fixture['relation_field_id']}" ], 'id' )
+		);
+		$this->assertSame( 1, $meta[ "field-{$fixture['count_field_id']}" ] );
+	}
+
 	public function test_place_rows_carry_their_coordinates(): void {
 		wp_set_current_user( $this->create_user( 'author' ) );
 		$fixture  = $this->create_collection_fixture( 'offices', PlaceValue::TYPE );

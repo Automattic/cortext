@@ -381,7 +381,7 @@ final class RowsController {
 			FormulaMaterializer::recompute_collection( $collection_id );
 		}
 
-		$row_statuses = $this->row_statuses_for_request( $collection_id );
+		$row_statuses = $this->row_statuses_for_request( $collection_id, (string) $request->get_param( 'context' ) );
 
 		if ( 'ids' === $shape ) {
 			$ids_result = ( new FieldValueReadQuery() )->query_row_ids(
@@ -449,6 +449,7 @@ final class RowsController {
 		$ctx->field_types    = $this->field_types_map( $formatted_field_ids );
 		$ctx->person_avatars = $this->person_avatars_for( $request );
 		$ctx->guest_emails   = 'edit' === (string) $request->get_param( 'context' );
+		$ctx->public_view    = 'view' === (string) $request->get_param( 'context' );
 		$multi_field_ids     = $this->multi_value_field_ids_from( $ctx->field_types );
 
 		$sidecar_result = ( new FieldValueReadQuery() )->query_rows(
@@ -1247,9 +1248,13 @@ final class RowsController {
 		return null;
 	}
 
-	private function row_statuses_for_request( int $collection_id ): array {
-		// Rows default to private; public visibility is controlled by the
-		// published collection/page gate, not each row's internal status.
+	private function row_statuses_for_request( int $collection_id, string $context = 'edit' ): array {
+		// On the web, a collection can show only the rows published one by one.
+		if ( 'view' === $context && Document::shows_only_published_rows( $collection_id ) ) {
+			return array( 'publish' );
+		}
+		// Rows default to private; otherwise public visibility is controlled
+		// by the published collection/page gate, not each row's own status.
 		$statuses = array( 'draft', 'private', 'publish' );
 		// A collection in Trash took its rows with it. Opening the collection
 		// from Trash still shows them, read-only like the rest of it.
@@ -1367,7 +1372,7 @@ final class RowsController {
 		}
 
 		$refs = array();
-		foreach ( $this->visible_relation_values_from_ids( $raw_ids ) as $target_id ) {
+		foreach ( $this->visible_relation_values_from_ids( $raw_ids, $relation_meta['only_published'] ) as $target_id ) {
 			$target = get_post( $target_id );
 			if ( ! $target instanceof WP_Post ) {
 				continue;
@@ -1392,7 +1397,7 @@ final class RowsController {
 	 *
 	 * @param int                   $field_id Relation field post ID.
 	 * @param RowFormatContext|null $ctx      Optional formatting context.
-	 * @return array{related_collection_id: int, readable: bool}
+	 * @return array{related_collection_id: int, readable: bool, only_published: bool}
 	 */
 	private function relation_field_meta_for( int $field_id, ?RowFormatContext $ctx ): array {
 		if ( null !== $ctx && isset( $ctx->relation_field_meta[ $field_id ] ) ) {
@@ -1404,6 +1409,9 @@ final class RowsController {
 			// Chips and rollups show the target collection's rows, so they
 			// follow the same read rule as listing that collection.
 			'readable'              => Relations::can_read_collection( $target_collection_id ),
+			// On the web, only the target's published rows when it asks for that.
+			'only_published'        => null !== $ctx && $ctx->public_view
+				&& Document::shows_only_published_rows( $target_collection_id ),
 		);
 		if ( null !== $ctx ) {
 			$ctx->relation_field_meta[ $field_id ] = $entry;
@@ -1473,14 +1481,19 @@ final class RowsController {
 	 * Filters trashed targets out of raw relation IDs. Callers can prime the
 	 * post cache first, before this method starts calling `get_post`.
 	 *
-	 * @param int[] $raw_ids Raw target IDs from `Relations::relation_values`.
+	 * @param int[] $raw_ids        Raw target IDs from `Relations::relation_values`.
+	 * @param bool  $only_published Keep only published targets.
 	 * @return int[]
 	 */
-	private function visible_relation_values_from_ids( array $raw_ids ): array {
+	private function visible_relation_values_from_ids( array $raw_ids, bool $only_published = false ): array {
 		$ids = array();
 		foreach ( $raw_ids as $target_id ) {
 			$target = get_post( $target_id );
-			if ( $target instanceof WP_Post && 'trash' !== $target->post_status ) {
+			if (
+				$target instanceof WP_Post
+				&& 'trash' !== $target->post_status
+				&& ( ! $only_published || 'publish' === $target->post_status )
+			) {
 				$ids[] = $target_id;
 			}
 		}
@@ -1501,14 +1514,15 @@ final class RowsController {
 		$aggregator        = $rollup_meta['aggregator'];
 
 		// Prime raw targets before filtering or reading rollup values.
-		$raw_ids = $this->relation_field_meta_for( $relation_field_id, $ctx )['readable']
+		$relation_meta = $this->relation_field_meta_for( $relation_field_id, $ctx );
+		$raw_ids       = $relation_meta['readable']
 			? Relations::relation_values( $row_id, $relation_field_id )
 			: array();
 		if ( count( $raw_ids ) > 0 ) {
 			_prime_post_caches( $raw_ids, false, true );
 		}
 
-		$related_ids = $this->visible_relation_values_from_ids( $raw_ids );
+		$related_ids = $this->visible_relation_values_from_ids( $raw_ids, $relation_meta['only_published'] );
 		if ( 'count' === $aggregator ) {
 			return count( $related_ids );
 		}

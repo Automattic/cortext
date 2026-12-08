@@ -9,6 +9,7 @@ import {
 	Disabled,
 	Notice,
 	PanelBody,
+	SelectControl,
 	TextControl,
 	privateApis as componentsPrivateApis,
 } from '@wordpress/components';
@@ -60,6 +61,7 @@ import { SkeletonBlock } from './Skeleton';
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../hooks/useDelayedFlag';
+import { isPublicWebAffordancesEnabled } from '../settings';
 import { definesTrait } from '../documents/capabilities';
 import { READ_ONLY_FROZEN } from '../documents/readOnly';
 import {
@@ -537,6 +539,47 @@ export function CollectionSingularNameControl( { postId, postType } ) {
 	);
 }
 
+/**
+ * Which rows of this collection anyone can see on the web once it's published.
+ *
+ * @param {Object} props
+ * @param {number} props.postId   Collection ID.
+ * @param {string} props.postType Collection post type.
+ */
+export function CollectionPublicRowsControl( { postId, postType } ) {
+	const [ meta ] = useEntityProp( 'postType', postType, 'meta', postId );
+	const { editEntityRecord } = useDispatch( coreStore );
+	const label = __( 'Public rows', 'cortext' );
+
+	return (
+		<InspectorToolGroup label={ label }>
+			<SelectControl
+				label={ label }
+				hideLabelFromVision
+				value={ meta?.cortext_public_rows || 'all' }
+				options={ [
+					{ value: 'all', label: __( 'Every row', 'cortext' ) },
+					{
+						value: 'published',
+						label: __( 'Only rows you publish', 'cortext' ),
+					},
+				] }
+				help={ __(
+					'Which rows anyone on the web can see once this collection is published.',
+					'cortext'
+				) }
+				onChange={ ( value ) =>
+					editEntityRecord( 'postType', postType, postId, {
+						meta: { cortext_public_rows: value },
+					} )
+				}
+				__next40pxDefaultSize
+				__nextHasNoMarginBottom
+			/>
+		</InspectorToolGroup>
+	);
+}
+
 function PageIdentityInspectorPanel( { postId, postType, title, children } ) {
 	return (
 		<PanelBody title={ title } initialOpen>
@@ -785,6 +828,12 @@ export function DocumentInspectorContent( {
 					>
 						{ isCollection && (
 							<CollectionSingularNameControl
+								postId={ postId }
+								postType={ postType }
+							/>
+						) }
+						{ isCollection && isPublicWebAffordancesEnabled() && (
+							<CollectionPublicRowsControl
 								postId={ postId }
 								postType={ postType }
 							/>

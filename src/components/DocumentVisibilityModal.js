@@ -4,7 +4,11 @@ import { useEffect, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { Icon, globe, lock } from '@wordpress/icons';
 
-import { hiddenCount, personTags } from './documentVisibility';
+import {
+	hiddenCount,
+	personTags,
+	visibilitySummary,
+} from './documentVisibility';
 import './DocumentVisibilityModal.scss';
 
 /**
@@ -60,21 +64,12 @@ export default function DocumentVisibilityModal( { postId, onClose } ) {
 }
 
 function VisibilityDetails( { data } ) {
+	const summary = visibilitySummary( data );
 	return (
 		<>
 			<p className="cortext-visibility__summary">
-				<Icon icon={ data.isPublic ? globe : lock } />
-				<span>
-					{ data.isPublic
-						? __(
-								"It's published, so anyone on the web can see it. In Cortext, these people can open it:",
-								'cortext'
-						  )
-						: __(
-								"It isn't published, so only these people can open it:",
-								'cortext'
-						  ) }
-				</span>
+				<Icon icon={ summary.isPublic ? globe : lock } />
+				<span>{ summary.text }</span>
 			</p>
 			{ data.groups.map( ( group ) => (
 				<section
