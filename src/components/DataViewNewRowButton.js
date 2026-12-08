@@ -3,7 +3,7 @@ import { useCallback, useMemo, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { plus } from '@wordpress/icons';
 
-import { useCreateRowDocument } from './rowDocumentCreation';
+import { useCreateRowDocument } from '../documents/actions';
 
 // Pull a simple `is` prefill from the active filters. Multi-value operators
 // are ignored for now; this path only handles one scalar value per field.
