@@ -37,7 +37,7 @@ final class InMemoryCommentStore implements CommentStore {
 		return $this->comments[ $id ] ?? null;
 	}
 
-	public function create( int $document_id, int $parent_id, int $author_id, string $content ): int {
+	public function create( int $document_id, int $parent_id, int $author_id, string $content, string $anchor = 'document' ): int {
 		$id = ++$this->next_id;
 		// One second apart, so tests can rely on the order.
 		$date = gmdate( 'Y-m-d H:i:s', 1767225600 + ( $this->clock++ ) );
@@ -49,6 +49,7 @@ final class InMemoryCommentStore implements CommentStore {
 			'author_id'   => $author_id,
 			'content'     => $content,
 			'date_gmt'    => $date,
+			'anchor'      => 0 === $parent_id && 'block' === $anchor ? 'block' : 'document',
 			'resolved_by' => 0,
 			'resolved_at' => '',
 		);

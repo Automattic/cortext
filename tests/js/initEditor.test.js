@@ -30,6 +30,7 @@ jest.mock( '../../src/components/initInserterMediaCategories', () => ( {} ) );
 // into this allowlist test.
 jest.mock( '../../src/components/mention', () => ( {} ) );
 jest.mock( '../../src/blocks/property-bindings', () => ( {} ) );
+jest.mock( '../../src/components/comments/blockComments', () => ( {} ) );
 
 import {
 	ALLOWED_BLOCK_TYPES,

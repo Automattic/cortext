@@ -129,8 +129,34 @@ function Comment( { comment, isThread, canComment, onEdit, onRemove } ) {
 	);
 }
 
+// Where a block thread's block is: a link to it, or a note that no block
+// points at it, because it was deleted or an older version was restored.
+function BlockLocation( { blockState, onShowBlock } ) {
+	if ( blockState === 'present' ) {
+		return (
+			<Button
+				className="cortext-comment-thread__location"
+				variant="link"
+				onClick={ onShowBlock }
+			>
+				{ __( 'Show block', 'cortext' ) }
+			</Button>
+		);
+	}
+	if ( blockState === 'unlinked' ) {
+		return (
+			<span className="cortext-comment-thread__location is-unlinked">
+				{ __( 'No longer linked to a block', 'cortext' ) }
+			</span>
+		);
+	}
+	return null;
+}
+
 export default function CommentThread( {
 	thread,
+	blockState,
+	onShowBlock,
 	canComment,
 	onReply,
 	onEdit,
@@ -170,6 +196,10 @@ export default function CommentThread( {
 					) : null }
 				</div>
 			) : null }
+			<BlockLocation
+				blockState={ blockState }
+				onShowBlock={ () => onShowBlock?.( thread.id ) }
+			/>
 			<div className="cortext-comment-thread__first">
 				<Comment
 					comment={ thread }

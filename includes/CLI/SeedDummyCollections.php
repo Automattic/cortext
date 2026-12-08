@@ -6824,7 +6824,8 @@ final class SeedDummyCollections {
 
 	/**
 	 * Adds comment threads to a page and a row, once: an open thread with a
-	 * reply and a resolved one, so the comments popover shows both states.
+	 * reply, a resolved one, and one on a block, so the comments popover
+	 * shows each kind.
 	 *
 	 * @param int $user_id Author of the sample comments.
 	 */
@@ -6845,6 +6846,12 @@ final class SeedDummyCollections {
 						'replies'  => array( 'Added it.' ),
 						'resolved' => true,
 					),
+					array(
+						'content'  => 'Could this intro lose a sentence?',
+						'replies'  => array(),
+						'resolved' => false,
+						'block'    => 'This is a small team space.',
+					),
 				),
 			),
 			array(
@@ -6862,13 +6869,23 @@ final class SeedDummyCollections {
 
 		foreach ( $samples as $sample ) {
 			$document_id = (int) $sample['id'];
-			if ( $document_id < 1 || get_post_meta( $document_id, self::SEEDED_COMMENTS_META, true ) ) {
+			if ( $document_id < 1 ) {
+				continue;
+			}
+			if ( get_post_meta( $document_id, self::SEEDED_COMMENTS_META, true ) ) {
+				// A newer sample content version rewrites the page and drops
+				// the block's link to its thread; put it back.
+				$this->reanchor_seeded_comments( $store, $document_id, $sample['threads'] );
 				continue;
 			}
 			foreach ( $sample['threads'] as $thread ) {
-				$thread_id = $store->create( $document_id, 0, $user_id, $thread['content'] );
+				$block_text = $thread['block'] ?? '';
+				$thread_id  = $store->create( $document_id, 0, $user_id, $thread['content'], '' !== $block_text ? 'block' : 'document' );
 				if ( $thread_id < 1 ) {
 					continue;
+				}
+				if ( '' !== $block_text ) {
+					$this->anchor_seeded_comment( $document_id, $block_text, $thread_id );
 				}
 				foreach ( $thread['replies'] as $reply ) {
 					$store->create( $document_id, $thread_id, $user_id, $reply );
@@ -6880,6 +6897,52 @@ final class SeedDummyCollections {
 			update_post_meta( $document_id, self::SEEDED_COMMENTS_META, '1' );
 			$this->log( "Added comments to '{$sample['label']}'." );
 		}
+	}
+
+	/**
+	 * Re-anchors the seeded block threads that are still on a document.
+	 *
+	 * @param WpCommentStore                 $store       Comment store.
+	 * @param int                            $document_id Document.
+	 * @param array<int,array<string,mixed>> $threads     Sample threads.
+	 */
+	private function reanchor_seeded_comments( WpCommentStore $store, int $document_id, array $threads ): void {
+		foreach ( $store->for_document( $document_id ) as $comment ) {
+			foreach ( $threads as $thread ) {
+				if ( isset( $thread['block'] ) && 'block' === $comment['anchor'] && $thread['content'] === $comment['content'] ) {
+					$this->anchor_seeded_comment( $document_id, $thread['block'], (int) $comment['id'] );
+				}
+			}
+		}
+	}
+
+	/**
+	 * Points the first paragraph that starts with `$text` at a comment thread,
+	 * the way the editor anchors a block thread, unless it already does.
+	 *
+	 * @param int    $document_id Document holding the paragraph.
+	 * @param string $text        Start of the paragraph's text.
+	 * @param int    $thread_id   First comment of the thread.
+	 */
+	private function anchor_seeded_comment( int $document_id, string $text, int $thread_id ): void {
+		$blocks = parse_blocks( (string) get_post_field( 'post_content', $document_id, 'raw' ) );
+		foreach ( $blocks as $index => $block ) {
+			if ( 'core/paragraph' !== $block['blockName'] || ! str_starts_with( trim( wp_strip_all_tags( $block['innerHTML'] ) ), $text ) ) {
+				continue;
+			}
+			if ( (int) ( $block['attrs']['metadata']['cortextCommentId'] ?? 0 ) === $thread_id ) {
+				return;
+			}
+			$blocks[ $index ]['attrs']['metadata']['cortextCommentId'] = $thread_id;
+			wp_update_post(
+				array(
+					'ID'           => $document_id,
+					'post_content' => wp_slash( serialize_blocks( $blocks ) ),
+				)
+			);
+			return;
+		}
+		$this->warning( "Could not find the paragraph to anchor comment {$thread_id} to." );
 	}
 
 	/**

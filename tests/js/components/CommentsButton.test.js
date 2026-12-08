@@ -7,6 +7,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import apiFetch from '@wordpress/api-fetch';
 
 import CommentsButton from '../../../src/components/comments/CommentsButton';
+import {
+	resetCommentsStore,
+	setAnchors,
+	setEditorActions,
+} from '../../../src/components/comments/commentsStore';
 import { splitThreads } from '../../../src/components/comments/useDocumentComments';
 
 const ROSA = { id: 2, name: 'Rosa Ortega', avatar: '' };
@@ -51,6 +56,8 @@ describe( 'splitThreads', () => {
 describe( 'CommentsButton', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
+		apiFetch.mockReset();
+		resetCommentsStore();
 	} );
 
 	it( 'shows the open threads and their replies', async () => {
@@ -87,18 +94,24 @@ describe( 'CommentsButton', () => {
 	} );
 
 	it( 'starts a thread', async () => {
-		apiFetch.mockResolvedValueOnce( response( [] ) );
+		apiFetch.mockImplementation( ( request ) =>
+			Promise.resolve(
+				request.method === 'POST'
+					? response( [ thread( 7 ) ] )
+					: response( [] )
+			)
+		);
 
 		render( <CommentsButton documentId={ 9 } /> );
-		apiFetch.mockResolvedValueOnce( response( [] ) );
 		fireEvent.click( screen.getByRole( 'button', { name: 'Comments' } ) );
 
 		const input = await screen.findByRole( 'textbox', {
 			name: 'New comment',
 		} );
-		expect( screen.getByText( /No comments yet/ ) ).toBeInTheDocument();
+		expect(
+			await screen.findByText( /No comments yet/ )
+		).toBeInTheDocument();
 
-		apiFetch.mockResolvedValueOnce( response( [ thread( 7 ) ] ) );
 		fireEvent.change( input, { target: { value: '  Ship it?  ' } } );
 		fireEvent.click( screen.getByRole( 'button', { name: 'Comment' } ) );
 
@@ -106,7 +119,7 @@ describe( 'CommentsButton', () => {
 			expect( apiFetch ).toHaveBeenCalledWith( {
 				path: '/cortext/v1/documents/9/comments',
 				method: 'POST',
-				data: { content: 'Ship it?', parent: 0 },
+				data: { content: 'Ship it?', parent: 0, anchor: 'document' },
 			} )
 		);
 		expect( await screen.findByText( 'Thread 7' ) ).toBeInTheDocument();
@@ -185,5 +198,76 @@ describe( 'CommentsButton', () => {
 				method: 'DELETE',
 			} )
 		);
+	} );
+
+	it( 'groups block threads and says when no block points at them', async () => {
+		const showThread = jest.fn();
+		apiFetch.mockResolvedValue(
+			response( [
+				thread( 1, { anchor: 'block', content: 'On a paragraph' } ),
+				thread( 2, { anchor: 'block', content: 'On a deleted block' } ),
+				thread( 3, {
+					anchor: 'document',
+					content: 'About the whole page',
+				} ),
+			] )
+		);
+		setEditorActions( 9, { showThread, clearAnchor: jest.fn() } );
+		setAnchors( 9, { 1: 'client-1' } );
+
+		render( <CommentsButton documentId={ 9 } /> );
+		fireEvent.click(
+			await screen.findByRole( 'button', { name: 'Comments (3 open)' } )
+		);
+
+		expect( await screen.findByText( 'On blocks' ) ).toBeInTheDocument();
+		expect( screen.getByText( 'On the page' ) ).toBeInTheDocument();
+		expect(
+			screen.getByText( 'No longer linked to a block' )
+		).toBeInTheDocument();
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Show block' } ) );
+		expect( showThread ).toHaveBeenCalledWith( 1 );
+	} );
+
+	it( 'unanchors the block when its thread is deleted', async () => {
+		const clearAnchor = jest.fn();
+		apiFetch.mockResolvedValue(
+			response( [ thread( 1, { anchor: 'block' } ) ] )
+		);
+		setEditorActions( 9, { showThread: jest.fn(), clearAnchor } );
+		setAnchors( 9, { 1: 'client-1' } );
+
+		render( <CommentsButton documentId={ 9 } /> );
+		fireEvent.click(
+			await screen.findByRole( 'button', { name: 'Comments (1 open)' } )
+		);
+		fireEvent.click(
+			await screen.findByRole( 'button', { name: 'Delete' } )
+		);
+		apiFetch.mockResolvedValueOnce( response( [] ) );
+		fireEvent.click(
+			screen.getAllByRole( 'button', { name: 'Delete' } ).at( -1 )
+		);
+
+		await waitFor( () => expect( clearAnchor ).toHaveBeenCalledWith( 1 ) );
+	} );
+
+	it( 'shares one copy of the comments between buttons', async () => {
+		apiFetch.mockResolvedValueOnce( response( [ thread( 1 ) ] ) );
+
+		render(
+			<>
+				<CommentsButton documentId={ 9 } />
+				<CommentsButton documentId={ 9 } />
+			</>
+		);
+
+		expect(
+			await screen.findAllByRole( 'button', {
+				name: 'Comments (1 open)',
+			} )
+		).toHaveLength( 2 );
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
 	} );
 } );

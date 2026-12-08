@@ -136,6 +136,10 @@ jest.mock(
 	'../../../src/components/comments/CommentsButton',
 	() => () => null
 );
+jest.mock(
+	'../../../src/components/comments/CommentAnchors',
+	() => () => null
+);
 jest.mock( '../../../src/components/PostLockControls', () => ( {
 	PostLockFailureNotice: () => null,
 	PostLockModal: () => null,
