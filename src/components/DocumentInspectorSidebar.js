@@ -54,12 +54,13 @@ import MediaPicker from './MediaPicker';
 import DocumentIcon from './DocumentIcon';
 import DocumentIdentityControls from './DocumentIdentityControls';
 import KindOfPanel from './KindOfPanel';
+import SourcePanel from '../sources/SourcePanel';
 import { SkeletonBlock } from './Skeleton';
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../hooks/useDelayedFlag';
 import { definesTrait } from '../documents/capabilities';
-import { READ_ONLY_FROZEN } from '../documents/readOnly';
+import { READ_ONLY_FROZEN, isSyncedRow } from '../documents/readOnly';
 import {
 	selectCurrentPostReadOnlyState,
 	useIsDocumentFrozen,
@@ -790,10 +791,13 @@ export function DocumentInspectorContent( {
 	areActionsLocked,
 	isReadOnlyDocument,
 	isDimmed,
+	record = null,
 } ) {
+	// A synced row's title, icon and cover come with its source's content.
+	const showIdentity = ! isReadOnlyDocument && ! isSyncedRow( record );
 	return (
 		<div className="cortext-document-inspector">
-			{ ! isReadOnlyDocument && (
+			{ showIdentity && (
 				<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
 					<PageIdentityInspectorPanel
 						postId={ postId }
@@ -816,6 +820,14 @@ export function DocumentInspectorContent( {
 						postType={ postType }
 					/>
 					<DocumentPropertiesActions />
+				</InspectorFrame>
+			) }
+			{ isCollection && (
+				<InspectorFrame
+					isLocked={ areActionsLocked }
+					isDimmed={ isDimmed }
+				>
+					<SourcePanel collection={ record } />
 				</InspectorFrame>
 			) }
 			{ isCollection && (
@@ -955,6 +967,7 @@ export default function DocumentInspectorSidebar( {
 					postId={ postId }
 					postType={ postType }
 					isCollection={ isCollection }
+					record={ currentRecord }
 					{ ...lockProps }
 				/>
 			</InspectorComplementaryArea>

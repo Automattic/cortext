@@ -14,7 +14,7 @@ const RELATIVE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 // "2 hours ago" for the last week, then a short date on the site's clock. The
 // year only shows when it isn't the current one.
-function shortDate( moment, now ) {
+export function shortDate( moment, now ) {
 	if ( now.getTime() - moment.getTime() < RELATIVE_WINDOW_MS ) {
 		return humanTimeDiff( moment, now );
 	}
@@ -26,7 +26,7 @@ function shortDate( moment, now ) {
 	} );
 }
 
-function fullDate( moment ) {
+export function fullDate( moment ) {
 	return formatInSiteTimeZone( moment, {
 		dateStyle: 'long',
 		timeStyle: 'short',

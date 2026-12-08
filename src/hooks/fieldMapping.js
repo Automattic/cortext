@@ -148,9 +148,10 @@ function buildRender(
 	elements,
 	format,
 	relation,
-	formulaResultType
+	formulaResultType,
+	synced = false
 ) {
-	const readOnly = ! EDITABLE_TYPES.has( type );
+	const readOnly = synced || ! EDITABLE_TYPES.has( type );
 	let displayType = type;
 	if ( type === 'formula' ) {
 		displayType = formulaResultType ?? 'text';
@@ -512,6 +513,8 @@ export function mapField( field, people = [] ) {
 	const operators = Array.isArray( capabilities.operators )
 		? capabilities.operators
 		: [];
+	// A live collection's source fills this property in, so it's read-only.
+	const synced = capabilities.synced === true;
 	const base = {
 		id,
 		label,
@@ -557,9 +560,10 @@ export function mapField( field, people = [] ) {
 			elements,
 			format,
 			relation,
-			formulaResultType
+			formulaResultType,
+			synced
 		),
-		editable: EDITABLE_TYPES.has( type ),
+		editable: ! synced && EDITABLE_TYPES.has( type ),
 		enableGlobalSearch: SEARCHABLE_TYPES.has( queryType ),
 		cortextFieldType: type,
 		// A select with option groups is a Status property: same storage,
@@ -571,6 +575,7 @@ export function mapField( field, people = [] ) {
 		cortextDefaultConfig: defaultConfig,
 		cortextRollupInvalid: rollupInvalid,
 		cortextRecordId: field.id,
+		cortextSynced: synced,
 	};
 
 	switch ( type ) {

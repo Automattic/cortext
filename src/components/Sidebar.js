@@ -26,6 +26,7 @@ import {
 	plus,
 	search,
 	tag,
+	update,
 	wordpress,
 } from '@wordpress/icons';
 
@@ -110,6 +111,11 @@ import useSidebarNavigation from './sidebar/useSidebarNavigation';
 import useSidebarTree, { ROOT_PARENT_ID } from './sidebar/useSidebarTree';
 import DocumentRow from './sidebar/DocumentRow';
 import { isWordPressAffordancesEnabled } from '../settings';
+import {
+	useCreateLiveCollection,
+	useLiveCollectionSources,
+} from '../sources/api';
+import LiveCollectionModal from '../sources/LiveCollectionModal';
 import { useSurfaceFocusIntent } from './SurfaceFocusContext';
 import useLifecycleTabFocusIntent from './useLifecycleTabFocusIntent';
 
@@ -235,6 +241,9 @@ export default function Sidebar( {
 	const [ favoritesError, setFavoritesError ] = useState( null );
 	const [ duplicateNotice, setDuplicateNotice ] = useState( null );
 	const [ createError, setCreateError ] = useState( null );
+	const [ isLiveCollectionModalOpen, setIsLiveCollectionModalOpen ] =
+		useState( false );
+	const liveCollectionSources = useLiveCollectionSources();
 	const [ settingsReturnUri, setSettingsReturnUri ] = useState( null );
 	const [ lifecycleReturnUri, setLifecycleReturnUri ] = useState( null );
 	const {
@@ -543,6 +552,22 @@ export default function Sidebar( {
 			),
 		[ createCollection, createAndOpenWith ]
 	);
+	// A live collection already has its source's name, so it opens without
+	// the rename. The modal shows why creating it failed.
+	const createLiveCollection = useCreateLiveCollection();
+	const createLiveCollectionAndOpen = useCallback(
+		async ( input ) => {
+			const created = await createLiveCollection( input );
+			refreshBranch( created?.parent ?? ROOT_PARENT_ID );
+			if ( created?.id ) {
+				navigate( {
+					to: '/$',
+					params: { _splat: computeDocumentUri( created ) },
+				} );
+			}
+		},
+		[ createLiveCollection, navigate, refreshBranch ]
+	);
 	const createRootPage = useCallback(
 		() => createAndOpen( {} ),
 		[ createAndOpen ]
@@ -842,6 +867,25 @@ export default function Sidebar( {
 																	'cortext'
 																) }
 															</MenuItem>
+															{ liveCollectionSources.length >
+															0 ? (
+																<MenuItem
+																	icon={
+																		update
+																	}
+																	onClick={ () => {
+																		setIsLiveCollectionModalOpen(
+																			true
+																		);
+																		onClose();
+																	} }
+																>
+																	{ __(
+																		'Live collection…',
+																		'cortext'
+																	) }
+																</MenuItem>
+															) : null }
 														</MenuGroup>
 													) }
 												/>
@@ -1028,6 +1072,13 @@ export default function Sidebar( {
 					) }
 				</div>
 			</div>
+			{ isLiveCollectionModalOpen ? (
+				<LiveCollectionModal
+					sources={ liveCollectionSources }
+					onCreate={ createLiveCollectionAndOpen }
+					onClose={ () => setIsLiveCollectionModalOpen( false ) }
+				/>
+			) : null }
 			{ ! collapsed && (
 				<SidebarResizeHandle
 					width={ width }

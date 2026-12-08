@@ -216,6 +216,9 @@ export default function BoardLayout( {
 	empty,
 } ) {
 	const groupField = resolveBoardGroupField( fields, layout?.groupField );
+	// A live collection's source sets the values of its own properties, so
+	// cards grouped by one only move within their column.
+	const isGroupSynced = groupField?.cortextSynced === true;
 	const elements =
 		optionOverrides?.[ groupField?.id ] ??
 		groupField?.cortextElements ??
@@ -283,6 +286,9 @@ export default function BoardLayout( {
 				return;
 			}
 			const { column: to, index } = target;
+			if ( isGroupSynced && to.id !== from?.id ) {
+				return;
+			}
 			const value = nextValueForMove( {
 				field: groupField,
 				elements,
@@ -298,7 +304,14 @@ export default function BoardLayout( {
 				onMoveRow( row, groupField.id, value, position );
 			}
 		},
-		[ canPlaceByHand, elements, groupField, onMoveRow, updateLanding ]
+		[
+			canPlaceByHand,
+			elements,
+			groupField,
+			isGroupSynced,
+			onMoveRow,
+			updateLanding,
+		]
 	);
 
 	if ( ! groupField ) {
@@ -320,7 +333,8 @@ export default function BoardLayout( {
 			: null;
 		return meta ? renderNewRow( meta ) : null;
 	};
-	const canMoveCards = Boolean( onMoveRow );
+	const canMoveCards =
+		Boolean( onMoveRow ) && ( ! isGroupSynced || canPlaceByHand );
 	const cardProps = {
 		titleField: fieldsById.get( TITLE_FIELD_ID ),
 		mediaField: fieldsById.get( view?.mediaField ),
@@ -341,7 +355,11 @@ export default function BoardLayout( {
 			<div { ...boardContainerProps( view ) }>
 				{ columns.map( ( column ) => {
 					const canDrop =
-						canMoveCards && canDropInColumn( column, elements );
+						canMoveCards &&
+						canDropInColumn( column, elements ) &&
+						( ! isGroupSynced ||
+							! activeCard ||
+							activeCard.column.id === column.id );
 					// The line shows only where a drop would change the
 					// card's place.
 					const landingIndex =

@@ -16,6 +16,7 @@ import { ROW_DETAIL_MODE_ICONS } from './rowDetailUtils';
 import { COVER_FIELD_ID, TITLE_FIELD_ID } from './dataViewColumns';
 import { dataViewsFilterByForType } from '../hooks/fieldMapping';
 import { toRecordId } from '../hooks/fieldIds';
+import { isSyncedRow } from '../documents/readOnly';
 import CollectionFieldsContext from './collectionFieldsContextObject';
 import RollupInvalidHint from './fields/RollupInvalidHint';
 
@@ -121,7 +122,8 @@ function TitleCell( { item } ) {
 				fieldId="title"
 				fieldType="title"
 				label={ TITLE_LABEL }
-				readOnly={ ! showInlineOpen }
+				// A synced row's title comes from its source.
+				readOnly={ ! showInlineOpen || isSyncedRow( item ) }
 				getValue={ ( ctx ) =>
 					ctx.item?.title?.raw ?? ctx.item?.title?.rendered ?? ''
 				}
