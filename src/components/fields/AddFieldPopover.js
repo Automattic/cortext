@@ -17,9 +17,10 @@ import useCollectionSearch from '../../hooks/useCollectionSearch';
 import { useCreateField } from '../../hooks/useFieldMutations';
 import {
 	ADD_FIELD_TYPES,
+	FIELD_TYPES_WITH_SETUP,
 	FieldTypeIcon,
-	defaultStatusConfig,
 	fieldTypeLabel,
+	newPropertyInput,
 } from './fieldTypes';
 import FormulaConfig from './FormulaConfig';
 import RollupConfig, { titleOf } from './RollupConfig';
@@ -224,12 +225,7 @@ export default function AddFieldPopover( { collectionId, onCreate, scope } ) {
 			return;
 		}
 		setSubmitError( '' );
-		if (
-			chosenType === 'relation' ||
-			chosenType === 'rollup' ||
-			chosenType === 'formula' ||
-			chosenType === 'unique_id'
-		) {
+		if ( FIELD_TYPES_WITH_SETUP.includes( chosenType ) ) {
 			setConfigType( chosenType );
 			return;
 		}
@@ -239,16 +235,8 @@ export default function AddFieldPopover( { collectionId, onCreate, scope } ) {
 		const trimmed = title.trim();
 		const fallback = fieldTypeLabel( chosenType ) || chosenType;
 		try {
-			// Select / multi-select fields start without options; Status
-			// is a select that starts with its workflow groups.
 			const created = await run(
-				chosenType === 'status'
-					? {
-							title: trimmed || fallback,
-							type: 'select',
-							...defaultStatusConfig(),
-					  }
-					: { title: trimmed || fallback, type: chosenType }
+				newPropertyInput( chosenType, trimmed || fallback )
 			);
 			onCreate?.( created );
 		} catch ( apiError ) {

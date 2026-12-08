@@ -25,6 +25,7 @@ use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
 use Cortext\Rest\DocumentsController;
 use Cortext\Rest\FavoritesController;
+use Cortext\Rest\FieldsController;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
@@ -77,6 +78,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		( new DocumentsController( null, $trash_cascade, $archive_cascade ) )->register();
 		( new FavoritesController() )->register();
+		( new FieldsController() )->register();
 		do_action( 'rest_api_init' );
 
 		// The registry fires its init hooks once per process, so another test
@@ -118,6 +120,7 @@ final class Test_Write_Abilities extends BaseTestCase {
 			'cortext/unpublish-document'  => array( false, false, true ),
 			'cortext/set-document-icon'   => array( false, false, true ),
 			'cortext/set-document-cover'  => array( false, false, true ),
+			'cortext/add-property'        => array( false, false, false ),
 		);
 
 		foreach ( $expected as $name => list( $readonly, $destructive, $idempotent ) ) {
@@ -1391,6 +1394,209 @@ final class Test_Write_Abilities extends BaseTestCase {
 			$this->assertSame( '', get_post_meta( $id, DocumentIdentity::META_KEY, true ) );
 			$this->assertSame( 0, (int) get_post_thumbnail_id( $id ) );
 			$this->assertSame( $content, get_post_field( 'post_content', $id ) );
+		}
+	}
+
+	public function test_add_property_adds_it_after_the_collection_properties(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_document( 'Projects' );
+		$owner_id      = $this->add_field( $collection_id, 'Owner' );
+
+		$result = $this->run_ability(
+			'cortext/add-property',
+			array(
+				'collection' => $collection_id,
+				'name'       => ' Budget ',
+				'type'       => 'number',
+			)
+		);
+
+		$this->assertSame(
+			array(
+				'id'   => $result['id'],
+				'key'  => "field-{$result['id']}",
+				'name' => 'Budget',
+				'type' => 'number',
+			),
+			$result
+		);
+		$this->assertSame( array( $owner_id, $result['id'] ), Document::collection_field_ids( $collection_id ) );
+		$this->assertSame( 'number', get_post_meta( $result['id'], 'type', true ) );
+	}
+
+	public function test_add_property_takes_the_same_settings_as_the_fields_route(): void {
+		$route = rest_get_server()->get_routes()['/cortext/v1/collections/(?P<collection_id>\d+)/fields'];
+		$post  = current( array_filter( $route, static fn( array $handler ) => isset( $handler['methods']['POST'] ) ) );
+		$keys  = array_keys( array_diff_key( $post['args'], array_flip( array( 'collection_id', 'title' ) ) ) );
+		$keys  = array_merge( array( 'collection', 'name' ), $keys );
+
+		$input = wp_get_ability( 'cortext/add-property' )->get_input_schema();
+
+		sort( $keys );
+		$schema_keys = array_keys( $input['properties'] );
+		sort( $schema_keys );
+		$this->assertSame( $keys, $schema_keys );
+	}
+
+	public function test_add_property_adds_an_id_with_its_prefix(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_document( 'Tasks' );
+		$this->add_field( $collection_id, 'Owner' );
+
+		$result = $this->run_ability(
+			'cortext/add-property',
+			array(
+				'collection' => $collection_id,
+				'name'       => 'ID',
+				'type'       => 'unique_id',
+				'id_prefix'  => 'TASK',
+			)
+		);
+
+		$this->assertSame( 'unique_id', $result['type'] );
+		$this->assertSame( 'TASK', get_post_meta( $result['id'], 'id_prefix', true ) );
+	}
+
+	public function test_add_property_adds_a_relation_and_the_property_pointing_back(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$tasks_id    = $this->create_collection( 'Tasks' );
+		$projects_id = $this->create_collection( 'Projects' );
+
+		$result = $this->run_ability(
+			'cortext/add-property',
+			array(
+				'collection'            => $tasks_id,
+				'name'                  => 'Project',
+				'type'                  => 'relation',
+				'related_collection_id' => $projects_id,
+				'reverse_title'         => 'Tasks',
+			)
+		);
+
+		$this->assertSame( 'relation', $result['type'] );
+		$this->assertSame( (string) $projects_id, get_post_meta( $result['id'], 'related_collection_id', true ) );
+		$reverse_id = (int) get_post_meta( $result['id'], 'relation_reverse_field_id', true );
+		$this->assertContains( $reverse_id, Document::collection_field_ids( $projects_id ) );
+		$this->assertSame( 'Tasks', get_post_field( 'post_title', $reverse_id ) );
+	}
+
+	public function test_add_property_saves_the_choices_of_a_status(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_document( 'Tasks' );
+		$this->add_field( $collection_id, 'Owner' );
+
+		$result = $this->run_ability(
+			'cortext/add-property',
+			array(
+				'collection'    => $collection_id,
+				'name'          => 'Status',
+				'type'          => 'select',
+				'status_groups' => true,
+				'options'       => array(
+					array(
+						'value' => 'not-started',
+						'label' => 'Not started',
+						'group' => 'todo',
+					),
+					array(
+						'value' => 'done',
+						'label' => 'Done',
+						'group' => 'done',
+					),
+				),
+			)
+		);
+
+		$options = json_decode( (string) get_post_meta( $result['id'], 'options', true ), true );
+		$this->assertSame( array( 'not-started', 'done' ), array_column( $options, 'value' ) );
+		$this->assertSame( array( 'todo', 'done' ), array_column( $options, 'group' ) );
+	}
+
+	public function test_add_property_refuses_an_unknown_type_or_an_empty_name(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_document( 'Projects' );
+		$owner_id      = $this->add_field( $collection_id, 'Owner' );
+
+		$unknown = wp_get_ability( 'cortext/add-property' )->execute(
+			array(
+				'collection' => $collection_id,
+				'name'       => 'Budget',
+				'type'       => 'currency',
+			)
+		);
+		$empty   = wp_get_ability( 'cortext/add-property' )->execute(
+			array(
+				'collection' => $collection_id,
+				'name'       => '  ',
+				'type'       => 'text',
+			)
+		);
+
+		$this->assertInstanceOf( WP_Error::class, $unknown );
+		$this->assertSame( 'ability_invalid_input', $unknown->get_error_code() );
+		$this->assertInstanceOf( WP_Error::class, $empty );
+		$this->assertSame( 'cortext_field_title_required', $empty->get_error_code() );
+		$this->assertSame( array( $owner_id ), Document::collection_field_ids( $collection_id ) );
+	}
+
+	public function test_add_property_refuses_a_document_that_is_not_a_collection(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$page_id = $this->create_document( 'Just a page' );
+
+		$result = wp_get_ability( 'cortext/add-property' )->execute(
+			array(
+				'collection' => $page_id,
+				'name'       => 'Budget',
+				'type'       => 'number',
+			)
+		);
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'cortext_collection_not_found', $result->get_error_code() );
+		$this->assertFalse( Document::is_collection( $page_id ) );
+	}
+
+	public function test_add_property_needs_permission_to_edit_the_collection(): void {
+		$collection_id = $this->create_document( 'Not mine', $this->create_user( 'editor' ) );
+		$this->add_field( $collection_id, 'Owner' );
+		wp_set_current_user( $this->create_user( 'author' ) );
+
+		$this->assertPermissionDenied(
+			wp_get_ability( 'cortext/add-property' )->execute(
+				array(
+					'collection' => $collection_id,
+					'name'       => 'Budget',
+					'type'       => 'number',
+				)
+			)
+		);
+	}
+
+	public function test_add_property_refuses_an_archived_or_locked_collection(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$archived_id = $this->create_document( 'Old projects' );
+		$this->add_field( $archived_id, 'Owner' );
+		$this->run_ability( 'cortext/archive-document', array( 'id' => $archived_id ) );
+		$locked_id = $this->create_document( 'Projects' );
+		$this->add_field( $locked_id, 'Owner' );
+		DocumentFreeze::freeze( $locked_id );
+
+		$expected = array(
+			$archived_id => 'cortext_collection_archived',
+			$locked_id   => 'cortext_collection_frozen',
+		);
+		foreach ( $expected as $id => $code ) {
+			$result = wp_get_ability( 'cortext/add-property' )->execute(
+				array(
+					'collection' => $id,
+					'name'       => 'Budget',
+					'type'       => 'number',
+				)
+			);
+
+			$this->assertInstanceOf( WP_Error::class, $result, $code );
+			$this->assertSame( $code, $result->get_error_code() );
+			$this->assertCount( 1, Document::collection_field_ids( $id ), $code );
 		}
 	}
 

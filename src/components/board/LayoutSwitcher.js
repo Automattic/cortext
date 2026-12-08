@@ -14,7 +14,7 @@ import {
 
 import { BOARD_LAYOUT_TYPE } from '../dataViewLayouts';
 
-function layoutChoices() {
+export function layoutChoices() {
 	return [
 		{ value: 'table', label: __( 'Table', 'cortext' ), icon: blockTable },
 		{ value: 'grid', label: __( 'Grid', 'cortext' ), icon: category },

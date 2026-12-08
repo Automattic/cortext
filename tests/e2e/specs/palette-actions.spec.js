@@ -54,6 +54,63 @@ async function uploadImage( requestUtils, document, name ) {
 	} );
 }
 
+async function openCollection( admin, page, fixture ) {
+	const { collection, row } = fixture;
+	await admin.visitAdminPage(
+		'admin.php',
+		`page=cortext&p=/${ collection.slug }-${ collection.id }`
+	);
+	await expect(
+		page
+			.frameLocator( '[name="editor-canvas"]' )
+			.locator( '.dataviews-view-table' )
+			.getByText( row.title.rendered )
+	).toBeVisible( { timeout: 15000 } );
+}
+
+async function deleteCollection( requestUtils, fixture ) {
+	if ( ! fixture ) {
+		return;
+	}
+	const record = await getPage( requestUtils, fixture.collection.id ).catch(
+		() => null
+	);
+	for ( const id of new Set( [
+		...fixture.fieldIds,
+		...( record?.meta?.cortext_fields ?? [] ).map( Number ),
+	] ) ) {
+		try {
+			await requestUtils.rest( {
+				method: 'DELETE',
+				path: `/wp/v2/crtxt_fields/${ id }`,
+				params: { force: true },
+			} );
+		} catch {
+			// Cleanup is best effort.
+		}
+	}
+	await deletePage( requestUtils, fixture.row );
+	await deletePage( requestUtils, fixture.collection );
+}
+
+async function createCollection( requestUtils, title ) {
+	const collection = await createPage( requestUtils, { title } );
+	const stage = await requestUtils.rest( {
+		method: 'POST',
+		path: `/cortext/v1/collections/${ collection.id }/fields`,
+		data: {
+			title: 'Stage',
+			type: 'select',
+			options: [ { value: 'idea', label: 'Idea' } ],
+		},
+	} );
+	const row = await createPage( requestUtils, {
+		title: `${ title } row`,
+		cortext_trait: collection.id,
+	} );
+	return { collection, row, fieldIds: [ stage.id ] };
+}
+
 async function getPage( requestUtils, id ) {
 	return requestUtils.rest( {
 		path: `/wp/v2/crtxt_documents/${ id }`,
@@ -846,6 +903,133 @@ test.describe( 'Command palette actions', () => {
 				} )
 				.catch( () => {} );
 			await deletePage( requestUtils, document );
+		}
+	} );
+	test( 'adds a property to the open collection and switches its layout', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		const canvas = page.frameLocator( '[name="editor-canvas"]' );
+		let fixture;
+
+		try {
+			fixture = await createCollection(
+				requestUtils,
+				`Palette collection ${ suffix }`
+			);
+			await openCollection( admin, page, fixture );
+
+			await runFromPalette( page, 'Add a property', /^Add a property…/ );
+			const nameInput = page.getByPlaceholder(
+				'Name of the new property'
+			);
+			await expect( nameInput ).toBeFocused();
+			await nameInput.fill( 'Budget' );
+			await page
+				.getByRole( 'option', { name: 'Number', exact: true } )
+				.click();
+
+			await expect(
+				page.locator( '.components-snackbar', {
+					hasText: 'Added “Budget”.',
+				} )
+			).toBeVisible();
+			await expect(
+				canvas.getByRole( 'columnheader', { name: /Budget/ } )
+			).toBeVisible();
+			const fieldIds = (
+				await getPage( requestUtils, fixture.collection.id )
+			).meta.cortext_fields.map( Number );
+			expect( fieldIds ).toHaveLength( 2 );
+			const budget = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_fields/${ fieldIds[ 1 ] }`,
+				params: { context: 'edit' },
+			} );
+			expect( budget.title.raw ).toBe( 'Budget' );
+			expect( budget.meta.type ).toBe( 'number' );
+
+			// The layout it shows isn't offered.
+			await openPalette( page );
+			await page
+				.getByPlaceholder( SEARCH_PLACEHOLDER )
+				.fill( 'Switch to' );
+			await expect(
+				page.getByRole( 'option', { name: /^Switch to board/ } )
+			).toBeVisible();
+			await expect(
+				page.getByRole( 'option', { name: /^Switch to table/ } )
+			).toHaveCount( 0 );
+			await page.keyboard.press( 'Escape' );
+
+			await runFromPalette( page, 'Switch to board', /^Switch to board/ );
+			await expect( canvas.locator( '.cortext-board' ) ).toBeVisible();
+			// The layout saves with the collection, like the layout menu's.
+			await expect
+				.poll(
+					async () =>
+						( await getPage( requestUtils, fixture.collection.id ) )
+							.content.raw,
+					{ timeout: 15000 }
+				)
+				.toContain( '"type":"board"' );
+
+			await runFromPalette( page, 'Switch to list', /^Switch to list/ );
+			await expect( canvas.locator( '.cortext-board' ) ).toHaveCount( 0 );
+			await expect(
+				canvas.locator( '.dataviews-view-list' )
+			).toBeVisible();
+		} finally {
+			await deleteCollection( requestUtils, fixture );
+		}
+	} );
+
+	test( 'leaves out collection actions on a locked collection', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		let fixture;
+
+		try {
+			fixture = await createCollection(
+				requestUtils,
+				`Palette locked ${ suffix }`
+			);
+			await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/documents/${ fixture.collection.id }/freeze`,
+			} );
+			await openCollection( admin, page, fixture );
+
+			// Unlock shows once the record loads; the collection actions
+			// don't.
+			await openPalette( page );
+			const input = page.getByPlaceholder( SEARCH_PLACEHOLDER );
+			await input.fill( 'Unlock' );
+			await expect(
+				page.getByRole( 'option', { name: /^Unlock/ } )
+			).toBeVisible();
+			await input.fill( 'Add a property' );
+			await expect(
+				page.getByRole( 'option', { name: /^Add a property/ } )
+			).toHaveCount( 0 );
+			await input.fill( 'Switch to' );
+			await expect(
+				page.getByRole( 'option', {
+					name: /^Switch to (table|grid|list|board)/,
+				} )
+			).toHaveCount( 0 );
+		} finally {
+			if ( fixture ) {
+				await requestUtils.rest( {
+					method: 'POST',
+					path: `/cortext/v1/documents/${ fixture.collection.id }/unfreeze`,
+				} );
+			}
+			await deleteCollection( requestUtils, fixture );
 		}
 	} );
 } );
