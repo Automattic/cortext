@@ -9,6 +9,8 @@ declare( strict_types=1 );
 
 namespace Cortext\Editor;
 
+use Cortext\Sources\Sources;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -36,6 +38,8 @@ final class BlockLossRevision {
 		if (
 			! $post ||
 			! post_type_supports( $post->post_type, 'cortext-document' ) ||
+			// A synced row's content comes from its source, which keeps it.
+			Sources::is_synced_row( $post_id ) ||
 			! isset( $data['post_content'] ) ||
 			! self::drops_blocks( $post->post_content, (string) $data['post_content'] )
 		) {

@@ -40,6 +40,7 @@ use Cortext\PostType\DocumentLastEditor;
 use Cortext\PostType\Field;
 use Cortext\Relations;
 use Cortext\Runtime\Features;
+use Cortext\Sources\Sources;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 use WP_Post;
@@ -2224,6 +2225,7 @@ final class RowsController {
 			'status'         => $post->post_status,
 			'link'           => $this->public_link( $post ),
 			'cortext_frozen' => DocumentFreeze::details( (int) $post->ID ),
+			'cortext_synced' => Sources::is_synced_row( (int) $post->ID ),
 			'created_at'     => $this->format_gmt_date( $post->post_date_gmt ),
 			'modified_at'    => $this->format_gmt_date( $post->post_modified_gmt ),
 			'created_by'     => $this->display_name_for( $created_by_id ),

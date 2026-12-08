@@ -24,6 +24,7 @@ use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
 use Cortext\Relations;
+use Cortext\Sync\SyncRunner;
 use WP_Error;
 use WP_Post;
 use WP_REST_Request;
@@ -608,6 +609,10 @@ final class RestoreRevisionController {
 	 */
 	private function filter_revision_schema( int $post_id, array $schema ): array {
 		$field_ids = $schema['cortext_fields'] ?? Document::collection_field_ids( $post_id );
+		if ( isset( $schema['cortext_fields'] ) ) {
+			// A synced collection's source decides which of its properties it has.
+			$field_ids = array_merge( $field_ids, array_column( SyncRunner::source_fields( $post_id ), 'id' ) );
+		}
 		$valid_ids = array();
 		foreach ( $field_ids as $value ) {
 			$field_id = (int) $value;
