@@ -244,20 +244,11 @@ async function createRowWithHistory( requestUtils ) {
 		fields.push(
 			await requestUtils.rest( {
 				method: 'POST',
-				path: '/wp/v2/crtxt_fields',
-				data: { title, status: 'private', meta: { type: 'text' } },
+				path: `/cortext/v1/collections/${ collection.id }/fields`,
+				data: { title, type: 'text' },
 			} )
 		);
 	}
-	await requestUtils.rest( {
-		method: 'POST',
-		path: `/wp/v2/crtxt_documents/${ collection.id }`,
-		data: {
-			meta: {
-				cortext_fields: fields.map( ( field ) => String( field.id ) ),
-			},
-		},
-	} );
 	const rowTitle = `E2E History Row ${ SUFFIX }`;
 	const row = await requestUtils.rest( {
 		method: 'POST',
