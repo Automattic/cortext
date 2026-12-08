@@ -416,6 +416,53 @@ final class Test_Field_Value_Index extends BaseTestCase {
 		}
 	}
 
+	public function test_reindexing_many_rows_writes_one_delete_and_one_replace(): void {
+		[ $index, $row_id, $field_id, $collection_ids ] = $this->shared_field_fixture( 'multiselect' );
+		$row_ids = array( $row_id );
+		for ( $i = 0; $i < 2; $i++ ) {
+			$other_id = (int) wp_insert_post(
+				array(
+					'post_type'   => Document::POST_TYPE,
+					'post_status' => 'private',
+					'post_title'  => "Shared row {$i}",
+				)
+			);
+			wp_set_object_terms( $other_id, wp_get_object_terms( $row_id, TraitTaxonomy::TAXONOMY, array( 'fields' => 'ids' ) ), TraitTaxonomy::TAXONOMY, false );
+			$row_ids[] = $other_id;
+		}
+		foreach ( $row_ids as $id ) {
+			add_post_meta( $id, 'field-' . $field_id, 'red' );
+			add_post_meta( $id, 'field-' . $field_id, 'blue' );
+		}
+
+		$queries = array();
+		$log     = static function ( $results, string $query ) use ( &$queries, $index ) {
+			if ( str_contains( $query, $index->table_name() ) ) {
+				$queries[] = $query;
+			}
+			return $results;
+		};
+		add_filter( 'wordbless_wpdb_query_results', $log, 10, 2 );
+		$written = $index->index_rows_field( $row_ids, $field_id );
+		remove_filter( 'wordbless_wpdb_query_results', $log, 10 );
+
+		// Three rows, two values each, in both collections.
+		$this->assertSame( 12, $written );
+		$this->assertCount( 2, $queries );
+		$this->assertStringStartsWith( 'DELETE FROM', $queries[0] );
+		foreach ( $collection_ids as $collection_id ) {
+			$this->assertStringContainsString(
+				sprintf( '(collection_id = %d AND row_id IN (%s))', $collection_id, implode( ',', $row_ids ) ),
+				$queries[0]
+			);
+		}
+		$this->assertStringStartsWith( 'REPLACE INTO', $queries[1] );
+		$this->assertStringContainsString(
+			sprintf( "(%d, %d, %d, 1, 'blue', 4, NULL, NULL, NULL, 'private')", $row_ids[2], $collection_ids[1], $field_id ),
+			$queries[1]
+		);
+	}
+
 	/**
 	 * Builds a row whose same field definition is present in two schemas and
 	 * makes the sidecar writable in WorDBless.

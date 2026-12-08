@@ -704,16 +704,6 @@ WorDBless still cannot run the SQL that Cortext assembles outside `WP_Query`'s n
 
 ### Universal document model follow-ups
 
-<a id="td-relation-sidecar-reindex-per-target"></a>
-
-**Sidecar reindex after relation writes is still per-target.**
-
-**What.** `Relations::apply_relation_pointers` now batches the postmeta writes (delta + bulk INSERT/DELETE), and `Document::prepare_meta_updates` skips WP REST's O(N×M) `update_multi_meta_value` diff via `Relations::fast_write_forward_meta`. That brought `relation_many_targets` p95 from ~18s back to ~460ms and `relation_small_delta` from ~18s to ~25ms at 50 collections. The remaining cost in `many_targets` is `reindex_targets` calling `FieldValueIndex::index_row_field` once per touched reverse row (500 calls × 1 SELECT meta + 1 DELETE sidecar + N INSERTs sidecar). It is within budget but is the largest term left in the write path.
-
-**Where.** `Relations::apply_relation_pointers` and `Relations::reindex_targets` in `includes/Relations.php`; `FieldValueIndex::index_row_field` and `write_index_rows` in `includes/FieldValues/FieldValueIndex.php`. Scenarios `relation_many_targets` and `relation_small_delta` in `includes/CLI/PerfBench.php`.
-
-**Solution.** Compute the sidecar delta directly from the postmeta delta we already have (added / removed reverse pointers), then write it with two batched statements: one `DELETE FROM <sidecar> WHERE (row_id, field_id, value_text) IN (...)` for removals, one multi-row `INSERT` for additions (using the next `value_seq` per target, which can be read in one warmup query). The forward field's sidecar can stay on `index_row_field` since it is a single row.
-
 <a id="td-option-migration-per-row"></a>
 
 **Option migrations rewrite postmeta one row at a time.**
