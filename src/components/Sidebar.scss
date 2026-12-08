@@ -79,7 +79,7 @@
 	&__quick-action.components-button {
 		width: 100%;
 		min-width: 0;
-		height: $grid-unit-40;
+		height: var(--cortext-row-height);
 		padding: 0 $grid-unit-10;
 		justify-content: flex-start;
 		gap: $grid-unit-05;
@@ -124,6 +124,7 @@
 	}
 
 	&__view--settings,
+	&__view--appearance,
 	&__view--lifecycle {
 		transform: translateX(100%);
 		opacity: 0;
@@ -131,6 +132,7 @@
 	}
 
 	&__views[data-mode="settings"],
+	&__views[data-mode="appearance"],
 	&__views[data-mode="trash"],
 	&__views[data-mode="archived"] {
 
@@ -142,6 +144,7 @@
 	}
 
 	&__views[data-mode="settings"] .cortext-sidebar__view--settings,
+	&__views[data-mode="appearance"] .cortext-sidebar__view--appearance,
 	&__views[data-mode="trash"] .cortext-sidebar__view--lifecycle,
 	&__views[data-mode="archived"] .cortext-sidebar__view--lifecycle {
 		transform: translateX(0);
@@ -299,7 +302,7 @@
 
 	&__home-button.components-button {
 		width: 100%;
-		height: $grid-unit-40;
+		height: var(--cortext-row-height);
 		justify-content: flex-start;
 		gap: $grid-unit-05;
 	}
@@ -418,7 +421,7 @@
 		gap: $grid-unit-05;
 		// Pin to the compact-size height of the title button and rename
 		// input so swapping between them doesn't bump the row.
-		height: $grid-unit-40;
+		height: var(--cortext-row-height);
 		// The row wrapper sets `--cortext-depth`. Multiply by the grid step
 		// here so the SCSS variable stays the single source of truth and
 		// nested rows line up with their parents.
@@ -484,7 +487,7 @@
 	&__favorite-title {
 		flex: 1 1 auto;
 		min-width: 0;
-		height: $grid-unit-40;
+		height: var(--cortext-row-height);
 		padding: 0 $grid-unit-05;
 		border: 0;
 		background: transparent;
@@ -624,7 +627,7 @@
 	&__rename {
 		flex: 1 1 auto;
 		min-width: 0;
-		height: $grid-unit-40;
+		height: var(--cortext-row-height);
 
 		// TextControl mounts BaseControl > field > InputBase > container >
 		// input, and each level can carry default padding/margin that
@@ -637,17 +640,17 @@
 		.components-input-control__container {
 			box-sizing: border-box;
 			margin: 0;
-			height: $grid-unit-40;
-			min-height: $grid-unit-40;
-			max-height: $grid-unit-40;
+			height: var(--cortext-row-height);
+			min-height: var(--cortext-row-height);
+			max-height: var(--cortext-row-height);
 		}
 
 		.components-input-control__input,
 		input {
 			box-sizing: border-box;
-			height: $grid-unit-40;
-			min-height: $grid-unit-40;
-			max-height: $grid-unit-40;
+			height: var(--cortext-row-height);
+			min-height: var(--cortext-row-height);
+			max-height: var(--cortext-row-height);
 			padding-block: 0;
 		}
 	}

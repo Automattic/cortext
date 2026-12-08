@@ -247,7 +247,7 @@ final class Screen {
 		}
 
 		// The canvas paints with the Cortext theme's tokens.
-		$editor_settings['styles'][] = array( 'css' => Themes::css() );
+		$editor_settings['styles'][] = array( 'css' => Themes::user_css( get_current_user_id() ) );
 
 		wp_add_inline_script(
 			self::SCRIPT_HANDLE,
@@ -268,7 +268,7 @@ final class Screen {
 				array(),
 				$asset['version']
 			);
-			wp_add_inline_style( self::SCRIPT_HANDLE, Themes::css() );
+			wp_add_inline_style( self::SCRIPT_HANDLE, Themes::user_css( get_current_user_id() ) );
 		}
 	}
 

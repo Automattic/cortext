@@ -91,7 +91,13 @@ final class CanvasStyles {
 	 * @return array<string, mixed>
 	 */
 	private static function styles(): array {
-		$heading = array( 'color' => array( 'text' => 'var(--cortext-text-strong)' ) );
+		$heading = array(
+			'color'      => array( 'text' => 'var(--cortext-text-strong)' ),
+			'typography' => array(
+				'fontFamily' => 'var(--cortext-font-display)',
+				'fontWeight' => 'var(--cortext-heading-weight)',
+			),
+		);
 
 		return array(
 			'color'      => array(
@@ -111,6 +117,34 @@ final class CanvasStyles {
 					'color' => array(
 						'background' => 'var(--cortext-button-primary-surface)',
 						'text'       => 'var(--cortext-button-primary-text)',
+					),
+				),
+			),
+			// Quotes and code read as what they are without the theme's
+			// styles: a rule beside the quote, a tinted panel behind code.
+			'blocks'     => array(
+				'core/quote' => array(
+					'border'  => array(
+						'left' => array(
+							'color' => 'var(--cortext-chrome-border)',
+							'style' => 'solid',
+							'width' => '3px',
+						),
+					),
+					'spacing' => array(
+						'padding' => array( 'left' => '1em' ),
+					),
+				),
+				'core/code'  => array(
+					'color'   => array( 'background' => 'var(--cortext-gray-100)' ),
+					'border'  => array( 'radius' => '6px' ),
+					'spacing' => array(
+						'padding' => array(
+							'top'    => '0.75em',
+							'right'  => '1em',
+							'bottom' => '0.75em',
+							'left'   => '1em',
+						),
 					),
 				),
 			),

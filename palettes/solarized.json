@@ -1,0 +1,33 @@
+{
+	"name": "Solarized",
+	"palettes": [
+		{
+			"slug": "solarized-light",
+			"name": "Solarized light",
+			"colors": {
+				"surface": "#fdf6e3",
+				"sidebar": "#eee8d5",
+				"strong": "#073642",
+				"text": "#4a5f66",
+				"muted": "#556b72",
+				"line": "#e4ddc8",
+				"accent": "#268bd2",
+				"on-accent": "#01212a"
+			}
+		},
+		{
+			"slug": "solarized-dark",
+			"name": "Solarized dark",
+			"colors": {
+				"surface": "#002b36",
+				"sidebar": "#00212b",
+				"strong": "#eee8d5",
+				"text": "#93a1a1",
+				"muted": "#839496",
+				"line": "#073642",
+				"accent": "#268bd2",
+				"on-accent": "#01212a"
+			}
+		}
+	]
+}

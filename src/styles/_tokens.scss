@@ -19,17 +19,15 @@
 	--cortext-gray-900: var(--cortext-text-strong);
 
 	// Buttons in Cortext-owned chrome, and button blocks in the canvas.
-	// `--cortext-button-text` comes from the theme.
+	// `--cortext-button-text` and the primary button's colors come from the
+	// palette.
 	--cortext-button-surface: transparent;
 	--cortext-button-hover-surface: var(--cortext-state-hover);
 	--cortext-button-pressed-surface: var(--cortext-state-selected);
-	--cortext-button-primary-surface: var(--cortext-accent);
-	--cortext-button-primary-hover-surface: color-mix(in srgb, var(--cortext-accent) 88%, var(--cortext-accent-contrast));
-	--cortext-button-primary-text: var(--cortext-accent-contrast);
 
-	// Writing font in the canvas and on Cortext-styled pages. The system
-	// UI stack, like the shell.
-	--cortext-content-font-family: #{variables.$default-font};
+	// Writing font in the canvas and on Cortext-styled pages: the theme's
+	// body font (`--cortext-font-display` sets headings).
+	--cortext-content-font-family: var(--cortext-font-body);
 
 	// Compact chrome controls.
 	--cortext-control-surface: var(--cortext-shell-surface);
@@ -46,12 +44,8 @@
 	--cortext-data-view-row-height-balanced: #{variables.$grid-unit-50 + 2 * variables.$grid-unit-15};
 	--cortext-data-view-row-height-comfortable: #{variables.$grid-unit-50 + 2 * variables.$grid-unit-20};
 
-	// Foundation values. Defaults come from WordPress base-styles; keeping
-	// them behind Cortext names lets the shell diverge later without making
-	// Gutenberg's token names the Cortext theme API.
-	--cortext-shell-font-family: inherit;
-	--cortext-shell-font-size: #{variables.$font-size-medium};
-	--cortext-shell-radius: #{variables.$radius-small};
+	// The shell's font, font size, corners, top bar and row heights come
+	// from the interface style (includes/Theming/Themes.php).
 	--cortext-shell-border-width: #{variables.$border-width};
 
 	// Sidebar widths. Min/max also live in useSidebarLayout and in
@@ -60,9 +54,4 @@
 	--cortext-sidebar-width-rail: 56px;
 	--cortext-sidebar-width-min: 220px;
 	--cortext-sidebar-width-max: 480px;
-
-	// Sidebar header and canvas top bar both use this so the two columns
-	// share the same top edge and the bar doesn't change size between
-	// pages and collections.
-	--cortext-topbar-height: 48px;
 }

@@ -130,4 +130,163 @@ test.describe( 'Cortext shell', () => {
 			} );
 		}
 	} );
+
+	test( 'picks a dark palette with a live preview and keeps it', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		try {
+			await setColorScheme( requestUtils, 'light' );
+			await admin.visitAdminPage( 'admin.php', 'page=cortext' );
+			await page
+				.locator( '.cortext-sidebar' )
+				.getByRole( 'button', { name: 'Color scheme' } )
+				.click();
+			await page.getByRole( 'menuitem', { name: 'Appearance…' } ).click();
+
+			// The page prints only the palettes it shows; others come when
+			// they're picked.
+			const pageCss = () =>
+				page.evaluate( () =>
+					[ ...document.querySelectorAll( 'style' ) ]
+						.map( ( style ) => style.textContent )
+						.join( '' )
+				);
+			expect( await pageCss() ).not.toContain(
+				'data-cortext-palette="dracula-dark"'
+			);
+
+			const appearance = page.locator( '.cortext-appearance' );
+			await appearance
+				.getByRole( 'button', { name: /^Palette/ } )
+				.click();
+			await appearance
+				.getByRole( 'checkbox', { name: 'Use different families' } )
+				.check();
+			const saved = page.waitForResponse(
+				( response ) =>
+					response.url().includes( 'users/me' ) &&
+					response.request().method() === 'POST' &&
+					response.ok()
+			);
+			await appearance
+				.getByText( 'Dracula dark', { exact: true } )
+				.click();
+			await saved;
+			await expect(
+				appearance.getByRole( 'radio', { name: 'Dracula dark' } )
+			).toBeChecked();
+
+			// Cortext is light, but the dark palette shows while you pick it.
+			const html = page.locator( 'html' );
+			await expect( html ).toHaveAttribute(
+				'data-cortext-palette',
+				'dracula-dark'
+			);
+			// Its colors arrived with it.
+			expect(
+				await page.evaluate( () =>
+					window
+						.getComputedStyle( document.documentElement )
+						.getPropertyValue( '--cortext-canvas-surface' )
+						.trim()
+				)
+			).toBe( '#282a36' );
+			await expect(
+				page.locator( '.cortext-appearance-preview__note' )
+			).toHaveText( 'Cortext is light now' );
+			// Its pair is suggested for the other scheme.
+			await expect(
+				appearance.getByRole( 'button', { name: 'Use Dracula light' } )
+			).toBeVisible();
+
+			// Leaving shows what's saved for the scheme Cortext is in.
+			await page.keyboard.press( 'Escape' );
+			await expect( html ).toHaveAttribute(
+				'data-cortext-palette',
+				'cortext-light'
+			);
+
+			await setColorScheme( requestUtils, 'dark' );
+			await page.reload();
+			await expect( html ).toHaveAttribute(
+				'data-cortext-palette',
+				'cortext-dark'
+			);
+		} finally {
+			await setColorScheme( requestUtils, 'auto' );
+		}
+	} );
+
+	test( 'makes a palette of your own and keeps it', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		try {
+			await setColorScheme( requestUtils, 'light' );
+			await admin.visitAdminPage( 'admin.php', 'page=cortext' );
+			await page
+				.locator( '.cortext-sidebar' )
+				.getByRole( 'button', { name: 'Color scheme' } )
+				.click();
+			await page.getByRole( 'menuitem', { name: 'Appearance…' } ).click();
+			const appearance = page.locator( '.cortext-appearance' );
+			await appearance
+				.getByRole( 'button', { name: /^Palette/ } )
+				.click();
+			await appearance
+				.getByRole( 'button', { name: 'New palette' } )
+				.click();
+			await appearance.getByLabel( 'Name' ).fill( 'Paper' );
+			await appearance.getByRole( 'button', { name: /^Accent/ } ).click();
+			const hex = page.getByRole( 'textbox', { name: /hex/i } );
+			await hex.fill( 'e0115f' );
+			await hex.press( 'Enter' );
+			await page.keyboard.press( 'Escape' );
+
+			// The preview shows before anything is saved.
+			await expect
+				.poll( () =>
+					page.evaluate( () =>
+						window
+							.getComputedStyle( document.documentElement )
+							.getPropertyValue( '--cortext-accent' )
+					)
+				)
+				.toBe( '#e0115f' );
+
+			const saved = page.waitForResponse(
+				( response ) =>
+					response.url().includes( 'users/me' ) &&
+					response.request().method() === 'POST' &&
+					response.ok() &&
+					response
+						.request()
+						.postData()
+						.includes( 'cortext_appearance' )
+			);
+			await appearance
+				.getByRole( 'button', { name: 'Save palette' } )
+				.click();
+			await saved;
+			await expect(
+				appearance.getByRole( 'radio', { name: /Paper/ } )
+			).toBeChecked();
+
+			await page.reload();
+			await expect( page.locator( 'html' ) ).toHaveAttribute(
+				'data-cortext-palette',
+				/^custom-/
+			);
+		} finally {
+			await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/users/me',
+				data: { meta: { cortext_palettes: [] } },
+			} );
+			await setColorScheme( requestUtils, 'auto' );
+		}
+	} );
 } );

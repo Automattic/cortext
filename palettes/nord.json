@@ -1,0 +1,33 @@
+{
+	"name": "Nord",
+	"palettes": [
+		{
+			"slug": "nord-light",
+			"name": "Nord light",
+			"colors": {
+				"surface": "#eceff4",
+				"sidebar": "#e5e9f0",
+				"strong": "#2e3440",
+				"text": "#3b4252",
+				"muted": "#4c566a",
+				"line": "#d8dee9",
+				"accent": "#5578a3",
+				"on-accent": "#fff"
+			}
+		},
+		{
+			"slug": "nord-dark",
+			"name": "Nord dark",
+			"colors": {
+				"surface": "#2e3440",
+				"sidebar": "#2e3440",
+				"strong": "#eceff4",
+				"text": "#d8dee9",
+				"muted": "#8f9db8",
+				"line": "#3b4252",
+				"accent": "#88c0d0",
+				"on-accent": "#2e3440"
+			}
+		}
+	]
+}

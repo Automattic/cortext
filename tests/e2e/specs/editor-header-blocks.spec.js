@@ -958,8 +958,8 @@ test.describe( 'editor header blocks', () => {
 			await waitForEditorPost( page, createdPage.id );
 			await page.evaluate( () =>
 				document.documentElement.setAttribute(
-					'data-cortext-scheme',
-					'dark'
+					'data-cortext-palette',
+					'cortext-dark'
 				)
 			);
 

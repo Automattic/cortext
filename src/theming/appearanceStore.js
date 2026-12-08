@@ -1,0 +1,51 @@
+import { useSyncExternalStore } from '@wordpress/element';
+
+// What the Appearance view shares with the rest of the app, outside React
+// state so documents it doesn't render (the canvas iframes) can follow it:
+//
+// - `isOpen`: the Appearance view is showing in the sidebar.
+// - `previewTarget`: the main area shows 'page' (what you were on) or
+//   'sample' (the sample page) while it's open.
+// - `previewScheme`: 'light' or 'dark' while someone works on that section,
+//   so a dark palette shows even when Cortext is light. Null otherwise.
+// - `previewPalettes`: palettes shown in place of the saved ones, by
+//   scheme, while someone edits a palette of their own.
+// - `style`: the site's document style.
+// - `palettes`: every palette someone can pick, their own included.
+// - `paletteCss`: CSS for palettes the page didn't print, by id: fetched
+//   when they show, or made or edited since the page loaded.
+const listeners = new Set();
+let state = {
+	isOpen: false,
+	previewTarget: 'page',
+	previewScheme: null,
+	previewPalettes: {},
+	style: window.cortextBootstrap?.style ?? 'cortext',
+	palettes: window.cortextBootstrap?.palettes ?? [],
+	paletteCss: {},
+};
+
+export function getAppearanceState() {
+	return state;
+}
+
+export function updateAppearanceState( patch ) {
+	state = { ...state, ...patch };
+	listeners.forEach( ( listener ) => listener() );
+}
+
+export function subscribeToAppearanceState( listener ) {
+	listeners.add( listener );
+	return () => listeners.delete( listener );
+}
+
+export function useAppearanceState() {
+	return useSyncExternalStore(
+		subscribeToAppearanceState,
+		getAppearanceState
+	);
+}
+
+export function findPalette( id ) {
+	return state.palettes.find( ( palette ) => palette.id === id );
+}

@@ -3,18 +3,50 @@
 These are implementation notes for the current beta, not a stable
 public API.
 
-The Cortext theme paints everything you work in: the shell, the
+Cortext's look has two layers, as WordPress splits a theme's color
+palettes from its typography presets:
+
+- **Palettes** are colors only, each made for one scheme, light or dark.
+  Everyone picks a light palette and a dark palette for themselves, and
+  whether Cortext shows light, dark or follows the system.
+- **Interface styles** are how the tool around documents looks: its font,
+  corners and spacing, from the sidebar to the editor's buttons and menus.
+  Everyone picks their own.
+- **Document styles** are how documents read: fonts and headings. The site
+  picks one, since it changes the documents everyone sees.
+
+Palettes and styles paint everything you work in: the shell, the
 WordPress components in it (popovers, dropdowns, modals, the inspector),
 the block editor canvas, collection views and row detail. Published pages
-take the active WordPress theme unless the site picks the Cortext theme
-for them (see "Published pages" below).
+take the active WordPress theme unless the site picks the Cortext look for
+them (see "Published pages" below).
 
-## Current behavior
+## Picking them
 
-Cortext has light, dark, and system color modes. The choice is saved to
-the user's account (the `cortext_appearance` user meta, through
-`/wp/v2/users/me`), so it follows them to any browser. A scheme picked
-before it moved to the account is read from the browser once and saved.
+The Appearance view takes over the sidebar, from Settings or from the
+color scheme menu in the sidebar footer. It opens on an overview: the
+color scheme, your palette and your interface style under "For you", the
+document style and
+published pages under "For this site". Each row opens its own screen. It
+isn't a route: the main area keeps showing the document you were on, as
+the preview, with a bar to switch to a sample document that has something
+of everything a palette or style touches
+(`src/components/appearance/SamplePage.js`), and to preview light or dark.
+When the scheme previewed isn't the one Cortext is in, the bar says so.
+Leaving puts back what's saved. The state they share lives in
+`src/theming/appearanceStore.js`, outside React, so the canvas and sample
+iframes can follow it.
+
+The Palette screen lists families, each with its light and dark side, and
+picks both at once. "Use different families" lists the light and dark
+palettes on their own instead; picking a palette that has a pair there
+suggests the pair, and nothing changes until you take it. Palettes of
+your own sit under the families.
+
+The choices are saved to the user's account (the `cortext_appearance` user
+meta, through `/wp/v2/users/me`), so they follow them to any browser. A
+scheme picked before it moved to the account is read from the browser once
+and saved.
 
 ## WordPress components
 
@@ -61,40 +93,112 @@ it (`mirrorDesignTokens`), so collection views in the canvas follow too.
 
 ## Published pages
 
-A site setting decides how published documents look
-(`cortext_public_appearance`, `site` by default, set through
-`/wp/v2/settings`): like the rest of the site, or like Cortext. With
-Cortext, `includes/Theming/SiteAppearance.php` applies the same
-`CanvasStyles` as the canvas for that request, drops the stylesheets the
-theme enqueues from its own folder and the Customizer's additional CSS, and
-adds the dark variant behind the visitor's `prefers-color-scheme`, since
-visitors have no account choice. That dark variant also points the
-WordPress design tokens collection views read (`--wpds-color-*`) at the
-theme, since there's no ThemeProvider there. Only published documents
-change; the rest of the site keeps its theme either way.
+The Appearance view has a site-wide choice for published documents
+(`cortext_public_appearance`): look like the rest of the site (the
+default), or like Cortext, with a light and a dark palette. With Cortext,
+`includes/Theming/SiteAppearance.php` applies the same `CanvasStyles` as
+the canvas for that request, drops the stylesheets the theme enqueues from
+its own folder and the Customizer's additional CSS, and prints the site's
+style with the light palette, and the dark palette behind the reader's
+`prefers-color-scheme`, since readers have no account choice. The dark
+palette also points the WordPress design tokens collection views read
+(`--wpds-color-*`) at it, since there's no ThemeProvider there. Only
+published documents change; the rest of the site keeps its theme either
+way.
 
 ## Tokens
 
-A theme is a set of color tokens with a light and a dark variant. The color
-scheme is a separate choice, so every theme follows it. Cortext ships one
-theme, `cortext`.
-
-- `includes/Theming/Themes.php`: the theme registry. Each theme lists its
-  color tokens (surfaces, text, borders, state overlays, accent, option
-  chips) for the light variant and the ones that change in dark. They are
-  printed inline as `--cortext-*` custom properties keyed off two
-  attributes on `<html>`: `data-cortext-theme` (the theme id) and
-  `data-cortext-scheme` (`light` or `dark`, already resolved). With no
-  attributes, the default theme's light values apply, which is what
-  published pages see.
-- `src/styles/_tokens.scss`: tokens derived from the theme (button and
+- `includes/Theming/Themes.php`: the registry. Palettes come in
+  families, one JSON file each in `palettes/` (see "Palette files"
+  below): Cortext, which every document falls back to, then classic editor
+  themes with their official colors, adjusted where a pair fell short of
+  the contrast rules (Dracula, Solarized, Nord, Tokyo Night). Styles set
+  `--cortext-font-body`, `--cortext-font-display` and
+  `--cortext-heading-weight`; Inter Tight and Newsreader ship in
+  `assets/fonts/`. Tokens are printed inline as `--cortext-*` custom
+  properties keyed off `<html>` attributes: `data-cortext-palette` (the
+  palette for the scheme shown), `data-cortext-scheme` and
+  `data-cortext-style`. With no attributes, the default palette and style
+  apply.
+- Interface styles (`Themes::interfaces()`) set the shell's font, font
+  size, corners (`--cortext-shell-radius` for controls,
+  `--cortext-surface-radius` for popovers and modals), top bar height and
+  row height, keyed off `data-cortext-interface`. Their `corners` value is
+  the WordPress design system's corner preset, passed to the root
+  ThemeProvider, so components that read the design tokens follow; the
+  many that paint a fixed 2px are set in `_wp-components.scss`, in the app
+  and in the canvas. Menus that DataViews draws with its own component keep
+  their corners for now.
+- `includes/Theming/Color.php`: the color math, including whether a
+  surface reads as light (OKLCH lightness of at least 0.6).
+- `src/styles/_tokens.scss`: tokens derived from the palette (button and
   control surfaces, the canvas font) and layout values (widths, radius,
-  font size), which no theme changes. Use `--cortext-gray-*` instead of
-  the base-styles `$gray-*` so a color follows the scheme.
+  font size), which no palette changes. Use `--cortext-gray-*` instead of
+  the base-styles `$gray-*` so a color follows the palette.
 - `src/styles/_tokens-row-detail.scss`: row-detail layout tokens. Its
-  colors (`--cortext-row-detail-*`) come from the theme.
+  colors (`--cortext-row-detail-*`) come from the palette.
 
-The pre-mount script in `includes/Theming/Preferences.php` stamps both
+People can make palettes of their own: a name and four colors (background,
+sidebar, text, accent). Whether one is light or dark follows from its
+background. They're saved in the `cortext_palettes` user meta and derived
+like the built-in ones (`Themes::custom_palette()`), with ids starting
+`custom-`, and only exist for their owner. While editing,
+`POST cortext/v1/palette-preview` returns the CSS for the colors so far,
+whether it's light or dark, and how the text and accent contrast with the
+background, so the editor can warn; the color math lives only in PHP.
+
+## Palette files
+
+Each file in `palettes/` is a family: a `name` and its `palettes`, each
+with a `slug`, a `name` and eight `colors`: `surface`, `sidebar`,
+`strong` (headings), `text`, `muted`, `line`, `accent` and `on-accent`.
+Colors are hex or `rgba()`; `surface`, `strong` and `accent` must be hex,
+since the grays and overlays are mixed from them. A palette may add
+`selection`, the tint behind the selected sidebar item, and a `primary`
+and `on-primary` pair for primary buttons, which otherwise take the
+accent; that pair must be hex.
+
+Slugs are the family's name with `-light` or `-dark`, and names say the
+side ("Nord light"). Whether a palette is light or dark follows from its
+surface, and a family with one of each pairs them. Palette names are
+names, not translated. `palettes/cortext.json` is the default, and the
+filter below never sees it. A PHPUnit test checks every palette's
+contrast: text and muted text at 4.5:1 on the surface and the sidebar,
+the accent at 3:1, and the text on the accent and on primary buttons at
+4.5:1.
+
+```json
+{
+	"name": "Nord",
+	"palettes": [
+		{
+			"slug": "nord-light",
+			"name": "Nord light",
+			"colors": { "surface": "#eceff4", "sidebar": "#e5e9f0", "…": "…" }
+		}
+	]
+}
+```
+
+Other plugins add families with the `cortext_palette_families` filter, in
+the same shape. Anything that doesn't validate is left out with a
+`_doing_it_wrong()` notice: a color that isn't hex or `rgba()`, a missing
+color, a slug that isn't lowercase, starts with `custom-` or is taken.
+
+## Only the palettes in use are printed
+
+The app prints `Themes::css()` (the fonts, the default palette and every
+style) and the CSS of the palettes the person's documents show, light and
+dark (`Themes::user_css()`), so the page doesn't grow with the number of
+palettes. The bootstrap lists them as `printedPalettes`. Any other
+palette's CSS comes from `GET cortext/v1/palette-css?ids[]=…` when it's
+about to show: `useAppearance` keeps showing the palette before until it
+arrives, so nothing flashes the default colors, and picking a family asks
+for both its sides at once. Fetched CSS joins the CSS of palettes being
+edited in `paletteCss` (`src/theming/paletteStyle.js`). Published pages
+print `css()` and, with the Cortext look, the site's two palettes.
+
+The pre-mount script in `includes/Theming/Preferences.php` stamps the
 attributes before React mounts, so the first paint has the right colors.
 `useAppearance` takes over after mount.
 
@@ -137,7 +241,8 @@ the theme.
 
 ## Where this leaves us
 
-The app reads from a theme registry, with light and dark as the two
-schemes of the one Cortext theme. More themes, a font-family toggle and
-an accent picker can land later without touching every shell-owned
-selector again.
+More palettes are a file in `palettes/`, or a family another plugin adds;
+more styles an entry in `Themes::styles()`. Palettes installed on a site
+(downloaded or shared by its people) would be a post type next to the
+files. A style per document, and a Site Preview in the editor for
+sites whose published pages keep their theme, are the next steps.

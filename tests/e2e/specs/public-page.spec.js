@@ -185,7 +185,13 @@ test.describe( 'Public page rendering', () => {
 			await requestUtils.rest( {
 				method: 'POST',
 				path: '/wp/v2/settings',
-				data: { cortext_public_appearance: 'cortext' },
+				data: {
+					cortext_public_appearance: {
+						mode: 'cortext',
+						light: 'cortext-light',
+						dark: 'cortext-dark',
+					},
+				},
 			} );
 			const suffix = Date.now().toString( 36 );
 			( { collection } = await createPublishedCollection(
@@ -207,12 +213,12 @@ test.describe( 'Public page rendering', () => {
 			await page.goto( `/cortext/${ createdPage.slug }/` );
 			await expect( page.locator( 'body' ) ).toHaveCSS(
 				'background-color',
-				'rgb(42, 42, 42)'
+				'rgb(39, 42, 49)'
 			);
 			// Collection views follow too, not just the page around them.
 			await expect(
 				page.locator( '.dataviews-wrapper' ).first()
-			).toHaveCSS( 'background-color', 'rgb(42, 42, 42)' );
+			).toHaveCSS( 'background-color', 'rgb(39, 42, 49)' );
 
 			await page.emulateMedia( { colorScheme: 'light' } );
 			await expect( page.locator( 'body' ) ).toHaveCSS(
@@ -223,7 +229,13 @@ test.describe( 'Public page rendering', () => {
 			await requestUtils.rest( {
 				method: 'POST',
 				path: '/wp/v2/settings',
-				data: { cortext_public_appearance: 'site' },
+				data: {
+					cortext_public_appearance: {
+						mode: 'site',
+						light: 'cortext-light',
+						dark: 'cortext-dark',
+					},
+				},
 			} );
 			await deleteIfCreated(
 				requestUtils,

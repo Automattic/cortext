@@ -4,6 +4,12 @@
 // surfaces paint a fixed `#fff`; those are overridden here on the app's
 // body, which also holds the popovers, dropdowns and modals portaled there.
 
+// Collection views sit on the canvas surface rather than the lighter one
+// ThemeProvider derives for them.
+:root {
+	--wp-dataviews-color-background: var(--cortext-canvas-surface);
+}
+
 .cortext-fullscreen {
 
 	// Block popovers (the inserter between blocks, the block toolbar, drop
@@ -52,5 +58,46 @@
 	.components-checkbox-control__input[type="checkbox"]:not(:checked),
 	.components-radio-control__input[type="radio"]:not(:checked) {
 		background: var(--cortext-shell-surface);
+	}
+
+	// The interface style's font reaches WordPress components and the
+	// editor's chrome too, including what's portaled to body. Their corners
+	// are set below: most components paint a fixed 2px, and the few that
+	// read the design tokens get ThemeProvider's corner preset.
+	font-family: var(--cortext-shell-font-family);
+
+	.components-popover,
+	.components-modal__frame,
+	.block-editor-block-contextual-toolbar,
+	.interface-interface-skeleton__sidebar,
+	[class*="components-"]:not(svg):not(path) {
+		font-family: inherit;
+	}
+
+}
+
+// Corners reach the controls in the editor canvas too, such as a
+// collection's search and filters: they're part of the tool, not the
+// content. Both documents carry the interface style's attribute.
+:root[data-cortext-interface] {
+
+	// Color swatches and gradient stops are round on purpose.
+	.components-button:not(.components-circular-option-picker__option, .components-custom-gradient-picker__control-point-button),
+	.components-text-control__input,
+	.components-select-control__input,
+	.components-textarea-control__input,
+	.components-input-control__backdrop,
+	.components-input-control__container,
+	.components-form-token-field__input-container,
+	.components-toggle-group-control,
+	.components-menu-item__button,
+	.block-editor-block-contextual-toolbar {
+		border-radius: var(--cortext-shell-radius);
+	}
+
+	.components-popover__content,
+	.components-modal__frame,
+	.components-dropdown-menu__menu {
+		border-radius: var(--cortext-surface-radius);
 	}
 }
