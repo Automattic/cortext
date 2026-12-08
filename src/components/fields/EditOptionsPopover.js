@@ -47,6 +47,7 @@ import {
 	useFlushFieldRecord,
 	useUpdateFieldOptions,
 } from '../../hooks/useFieldMutations';
+import { isComposingEvent } from '../../utils/keyboard';
 
 // Inlined to avoid pulling `@dnd-kit/utilities` into our explicit deps; it
 // only ships `CSS.Transform.toString({x, y, scaleX, scaleY})`.
@@ -640,6 +641,9 @@ export default function EditOptionsPopover( {
 					aria-label={ inputPrompt }
 					onChange={ ( event ) => setSearch( event.target.value ) }
 					onKeyDown={ ( event ) => {
+						if ( isComposingEvent( event ) ) {
+							return;
+						}
 						if (
 							canCreate &&
 							groups.length > 0 &&

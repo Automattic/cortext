@@ -44,6 +44,7 @@ import {
 	placeMapUrl,
 	placeText,
 } from '../utils/place';
+import { isComposingEvent } from '../utils/keyboard';
 
 // tech-debt.md#td-dataviews-inline-editing: DataViews 18 has no inline cell editing in any layout,
 // so we mount this component from `field.render` (a display renderer in
@@ -734,6 +735,9 @@ function TextLikeEditor( {
 	};
 
 	const handleKeyDown = async ( event ) => {
+		if ( isComposingEvent( event ) ) {
+			return;
+		}
 		if ( event.key === 'Enter' ) {
 			event.preventDefault();
 			await commit();
