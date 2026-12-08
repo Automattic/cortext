@@ -1,0 +1,48 @@
+# Agents and automation
+
+Three ways to work with Cortext from outside its interface: abilities, WP-CLI, and the REST API the app itself uses. Only the abilities are meant for other tools to build on. The REST routes are internal and can change between releases.
+
+## Abilities
+
+Cortext registers its actions with the WordPress [Abilities API](https://developer.wordpress.org/apis/abilities-api/), in the `cortext` category, so AI agents and other tools can discover them with their input and output schemas. They're also available over REST, under `/wp-abilities/v1`. The code lives in `includes/Abilities/`.
+
+| Ability | What it does |
+| --- | --- |
+| `cortext/search-documents` | Finds documents, collections included, by title or content. Without a search term, returns the most recently changed first. |
+| `cortext/list-collections` | Lists every collection with its properties, how each can be sorted and filtered, and the collections it's a kind of. |
+| `cortext/query-rows` | Returns the documents in a collection with their property values, searched, filtered and sorted. |
+| `cortext/create-page` | Creates a document, at the top level or under another one. |
+| `cortext/create-row` | Creates a document in a collection, with optional property values. |
+| `cortext/update-document` | Changes a document's property values. Properties left out keep theirs. |
+| `cortext/rename-document` | Changes a document's title. |
+| `cortext/move-document` | Puts a document under another one, or at the top level, with everything inside it. |
+| `cortext/archive-document` | Archives a document and the documents inside it. |
+| `cortext/unarchive-document` | Brings an archived document and the documents inside it back. |
+| `cortext/trash-document` | Moves a document and the documents inside it to Trash. Never deletes for good. |
+
+Every ability needs `edit_posts`, and checks each document on its own, the same way the app does. Writes go through the same REST routes as the app, so they follow the same rules. The read abilities are marked read only and moving to Trash is marked destructive, so clients can tell which ones to ask about first.
+
+## WP-CLI
+
+| Command | What it does |
+| --- | --- |
+| `wp cortext seed` | Adds the sample workspace. `--full` adds the larger catalog; `--reset` deletes Cortext data first (it asks, unless you add `--force`). Safe to run again: it only adds what's missing. |
+| `wp cortext field-values install\|status\|rebuild\|verify` | Manages the field-value index (see the [data model](data-model.md)). `rebuild` and `verify` take `--collection=<id>`. |
+| `wp cortext backfill-mentions` | Rebuilds the mention index behind backlinks, for content saved before it existed. |
+| `wp cortext backfill-media` | Tags existing Cortext media so it shows up in Cortext's media pickers. |
+| `wp cortext perf-seed`, `wp cortext perf-bench` | Seed a benchmark dataset and run the backend benchmarks. [Getting started](../getting-started.md#backend-performance-benchmarks) has the details. |
+
+Each command has its options in `wp help cortext <command>`.
+
+## REST API
+
+The app talks to WordPress through `/wp/v2/crtxt_documents` for documents and through its own `cortext/v1` namespace for the rest. Both are internal for now: their shapes follow what the app needs, so don't build on them yet. As a map, `cortext/v1` covers:
+
+- Documents: `/documents` and its actions (archive, unarchive, freeze and unfreeze for Lock, restore, duplicate, reorder, traits, kind of, backlinks, and the editing lock), plus `/rows` for a collection's documents and `/traits`.
+- Properties: `/collections/<id>/fields` and `/fields/<id>/…` for options, formulas, rollups and type changes.
+- Per-user state: `/favorites`, `/recents`, `/workspace-home`, `/sidebar-tree-preferences`, `/tour`.
+- People: `/people`, for Person properties and mentions.
+- Imports: `/notion/…` and `/imports`; see [importing from Notion](importing-from-notion.md).
+- Site settings: `/experiments`, and `/sample-content/seed` for the sample workspace.
+
+The controllers live in `includes/Rest/`.

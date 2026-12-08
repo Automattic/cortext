@@ -8,6 +8,7 @@ Cortext keeps its data in WordPress and puts a focused app on top. This page is 
 -   **The app.** A full-screen React app inside wp-admin, with a sidebar, a block editor canvas for every document, and collection views built on DataViews. See the [shell](architecture/shell.md) and the [blocks](architecture/blocks.md) it allows.
 -   **Public pages.** Published documents render through a thin plugin template, so the active theme owns how they look. The workspace theme never leaks into them. See [theming](theming.md).
 -   **Imports.** Notion pages and databases come in through Notion's API or an export file, and can be imported again to pick up changes. See [importing from Notion](architecture/importing-from-notion.md).
+-   **Agents and automation.** Abilities for AI agents and other tools, WP-CLI commands, and the REST routes the app uses. See [agents and automation](architecture/abilities-and-cli.md).
 -   **Desktop.** An Electron app that runs its own WordPress on PHP and SQLite. See the [desktop README](../apps/desktop/README.md) and [desktop decisions](desktop-decisions.md).
 
 Why things are shaped this way lives in the [decision log](decisions.md).
