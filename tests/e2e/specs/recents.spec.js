@@ -109,17 +109,23 @@ async function createCollectionFixture( requestUtils ) {
 function createDataViewBlockMarkup( collectionId ) {
 	const attributes = {
 		collectionId,
-		view: {
-			type: 'table',
-			fields: [],
-			sort: null,
-			filters: [],
-			calculations: {},
-			perPage: 25,
-			page: 1,
-			search: '',
-			layout: {},
-		},
+		active_view: 'default',
+		view_list: [
+			{
+				slug: 'default',
+				title: 'Table',
+				view: {
+					type: 'table',
+					fields: [],
+					sort: null,
+					filters: [],
+					calculations: {},
+					perPage: 25,
+					search: '',
+					layout: {},
+				},
+			},
+		],
 	};
 
 	return `<!-- wp:cortext/data-view ${ JSON.stringify( attributes ) } /-->`;

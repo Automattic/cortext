@@ -1141,7 +1141,7 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 				'layoutByType' => array( 'board' => array( 'groupField' => 'field-3' ) ),
 			)
 		);
-		$view   = parse_blocks( $markup )[0]['attrs']['view'];
+		$view   = parse_blocks( $markup )[0]['attrs']['view_list'][0]['view'];
 
 		$this->assertSame( 'board', $view['type'] );
 		$this->assertSame( array( 'groupField' => 'field-3' ), $view['layout'] );

@@ -43,6 +43,7 @@ use Cortext\PostType\Field;
 use Cortext\PostType\Template as TemplatePostType;
 use Cortext\PostType\TrashCascade;
 use Cortext\Rest\BacklinksController;
+use Cortext\Rest\CollectionsController;
 use Cortext\Rest\DocumentLocatorController;
 use Cortext\Rest\DocumentsController;
 use Cortext\Rest\ExperimentsController;
@@ -113,6 +114,7 @@ final class Plugin {
 		( new ImportsController() )->register();
 		( new BacklinksController() )->register();
 		( new PeopleController() )->register();
+		( new CollectionsController() )->register();
 		( new DocumentLocatorController() )->register();
 		( new DocumentsController( null, $trash_cascade, $archive_cascade ) )->register();
 		( new ExperimentsController() )->register();
