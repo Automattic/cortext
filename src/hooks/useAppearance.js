@@ -16,10 +16,11 @@ function resolveScheme( preference ) {
 	return mq && mq.matches ? 'dark' : 'light';
 }
 
-function applyToRoot( theme, resolved ) {
-	const root = document.documentElement;
-	root.setAttribute( 'data-cortext-theme', theme );
-	root.setAttribute( 'data-cortext-scheme', resolved );
+// Stamps the theme and resolved scheme on a document's `<html>`, which the
+// theme CSS keys off. The editor canvas iframe gets the same stamp.
+export function applyAppearance( doc, theme, resolved ) {
+	doc.documentElement.setAttribute( 'data-cortext-theme', theme );
+	doc.documentElement.setAttribute( 'data-cortext-scheme', resolved );
 }
 
 function save( theme, colorScheme ) {
@@ -71,7 +72,7 @@ export default function useAppearance() {
 	useEffect( () => {
 		const next = resolveScheme( preference );
 		setResolved( next );
-		applyToRoot( theme, next );
+		applyAppearance( document, theme, next );
 
 		if ( preference !== 'auto' || ! window.matchMedia ) {
 			return undefined;
@@ -80,7 +81,7 @@ export default function useAppearance() {
 		const onChange = () => {
 			const scheme = resolveScheme( 'auto' );
 			setResolved( scheme );
-			applyToRoot( theme, scheme );
+			applyAppearance( document, theme, scheme );
 		};
 		mq.addEventListener( 'change', onChange );
 		return () => mq.removeEventListener( 'change', onChange );

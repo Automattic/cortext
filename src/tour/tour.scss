@@ -12,11 +12,6 @@
 	--cortext-tour-link: var(--cortext-accent);
 }
 
-// The navy accent disappears on the dark card; the brand cyan reads there.
-:root[data-cortext-scheme="dark"] .cortext-root .cortext-tour {
-	--cortext-tour-link: var(--cortext-accent-contrast);
-}
-
 // The lit area is a hole: its shadow is what darkens everything else.
 .cortext-tour__spotlight {
 	position: fixed;

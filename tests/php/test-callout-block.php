@@ -51,7 +51,7 @@ final class Test_Callout_Block extends BaseTestCase {
 		$html = do_blocks(
 			$this->callout(
 				array(
-					'icon'  => array(
+					'icon' => array(
 						'type' => 'wp',
 						'name' => 'info',
 					),
@@ -81,6 +81,14 @@ final class Test_Callout_Block extends BaseTestCase {
 		$this->assertContains( 'gray', $slugs );
 		$this->assertContains( 'gray-tint', $slugs );
 		$this->assertContains( 'red-tint', $slugs );
+	}
+
+	public function test_palette_text_colors_follow_the_theme(): void {
+		$data    = ( new Callout() )->add_palette( new \WP_Theme_JSON_Data( array( 'version' => 3 ), 'default' ) );
+		$palette = $data->get_data()['settings']['blocks'][ Callout::BLOCK_NAME ]['color']['palette']['default'];
+		$colors  = array_column( $palette, 'color', 'slug' );
+
+		$this->assertSame( 'var(--cortext-option-red-fg)', $colors['red'] );
 	}
 
 	public function test_no_icon_drops_the_icon_column(): void {

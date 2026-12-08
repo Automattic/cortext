@@ -35,7 +35,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 
 	public function test_css_scopes_the_dark_variant_to_the_scheme_attribute(): void {
 		$this->assertMatchesRegularExpression(
-			'/:root\[data-cortext-theme="cortext"\]\[data-cortext-scheme="dark"\] \.cortext-root\{[^}]*--cortext-shell-surface:#2a2a2a;/',
+			'/:root\[data-cortext-theme="cortext"\]\[data-cortext-scheme="dark"\]\{color-scheme:dark;[^}]*--cortext-shell-surface:#2a2a2a;/',
 			Themes::css()
 		);
 	}

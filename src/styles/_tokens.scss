@@ -1,12 +1,9 @@
-@use "@wordpress/base-styles/colors" as colors;
 @use "@wordpress/base-styles/variables" as variables;
 @use "tokens-row-detail";
 
-// Cortext shell tokens (v1).
-// These CSS custom properties are the Cortext shell-theme API. They describe
-// Cortext-owned UI roles, while their defaults start from WordPress editor
-// primitives where that keeps the shell aligned with wp-admin. Gutenberg
-// content/theme tokens stay inside the editor iframe and published frontend.
+// Cortext tokens. These CSS custom properties describe Cortext-owned UI
+// roles; their defaults start from WordPress editor primitives where that
+// keeps the app aligned with wp-admin.
 
 // Color tokens (surfaces, text, accent, state overlays, option chips) come
 // from the theme registry in `includes/Theming/Themes.php`, printed inline
@@ -17,17 +14,28 @@
 :root {
 	--cortext-scrollbar-size: 8px;
 	--cortext-scrollbar-track: transparent;
-}
 
-// Light text, border and frame values for the editor inspector, which keeps
-// Gutenberg's light styling while the shell is dark. Same values as the
-// light variant of the Cortext theme.
-@mixin light-content-tokens {
-	--cortext-canvas-frame-surface: #{colors.$white};
-	--cortext-chrome-border: #{colors.$gray-200};
-	--cortext-text: #{colors.$gray-900};
-	--cortext-text-muted: #{colors.$gray-700};
-	--cortext-text-strong: #{colors.$gray-900};
+	// The theme sets gray-100 to gray-800; gray-900 is the strong text.
+	--cortext-gray-900: var(--cortext-text-strong);
+
+	// Buttons in Cortext-owned chrome, and button blocks in the canvas.
+	// `--cortext-button-text` comes from the theme.
+	--cortext-button-surface: transparent;
+	--cortext-button-hover-surface: var(--cortext-state-hover);
+	--cortext-button-pressed-surface: var(--cortext-state-selected);
+	--cortext-button-primary-surface: var(--cortext-accent);
+	--cortext-button-primary-hover-surface: color-mix(in srgb, var(--cortext-accent) 88%, var(--cortext-accent-contrast));
+	--cortext-button-primary-text: var(--cortext-accent-contrast);
+
+	// Writing font in the canvas and on Cortext-styled pages. The system
+	// UI stack, like the shell.
+	--cortext-content-font-family: #{variables.$default-font};
+
+	// Compact chrome controls.
+	--cortext-control-surface: var(--cortext-shell-surface);
+	--cortext-control-hover-surface: var(--cortext-shell-surface);
+	--cortext-control-highlight: var(--cortext-state-selected-highlight);
+	--cortext-keycap-surface: var(--cortext-sidebar-surface);
 }
 
 .cortext-root {
@@ -37,22 +45,6 @@
 	--cortext-data-view-row-height-compact: #{variables.$grid-unit-50};
 	--cortext-data-view-row-height-balanced: #{variables.$grid-unit-50 + 2 * variables.$grid-unit-15};
 	--cortext-data-view-row-height-comfortable: #{variables.$grid-unit-50 + 2 * variables.$grid-unit-20};
-
-	// Shell buttons. These map onto @wordpress/components buttons only inside
-	// Cortext-owned chrome, not globally in wp-admin or inside the iframe.
-	// `--cortext-button-text` comes from the theme.
-	--cortext-button-surface: transparent;
-	--cortext-button-hover-surface: var(--cortext-state-hover);
-	--cortext-button-pressed-surface: var(--cortext-state-selected);
-	--cortext-button-primary-surface: var(--cortext-accent);
-	--cortext-button-primary-hover-surface: color-mix(in srgb, var(--cortext-accent) 88%, var(--cortext-accent-contrast));
-	--cortext-button-primary-text: var(--cortext-accent-contrast);
-
-	// Compact chrome controls.
-	--cortext-control-surface: var(--cortext-shell-surface);
-	--cortext-control-hover-surface: var(--cortext-shell-surface);
-	--cortext-control-highlight: var(--cortext-state-selected-highlight);
-	--cortext-keycap-surface: var(--cortext-sidebar-surface);
 
 	// Foundation values. Defaults come from WordPress base-styles; keeping
 	// them behind Cortext names lets the shell diverge later without making
@@ -73,11 +65,4 @@
 	// share the same top edge and the bar doesn't change size between
 	// pages and collections.
 	--cortext-topbar-height: 48px;
-}
-
-// The inspector keeps Gutenberg's light styling while the shell is dark,
-// so shell tokens read there must stay light too.
-:root[data-cortext-scheme="dark"] .interface-interface-skeleton__sidebar {
-
-	@include light-content-tokens;
 }

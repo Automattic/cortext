@@ -1,0 +1,72 @@
+import { useEffect, useState } from '@wordpress/element';
+import { ThemeProvider } from '@wordpress/theme';
+
+import useAppearance from '../hooks/useAppearance';
+
+// The theme's CSS is the source of truth: read the seed colors back from
+// it so ThemeProvider derives the WordPress design tokens from the same
+// values the shell paints with. The accent stays the admin color scheme's.
+function readSeedColors() {
+	const style = window.getComputedStyle( document.documentElement );
+	const primary = window
+		.getComputedStyle( document.body )
+		.getPropertyValue( '--wp-admin-theme-color' )
+		.trim();
+	return {
+		primary: primary || undefined,
+		background:
+			style.getPropertyValue( '--cortext-shell-surface' ).trim() ||
+			undefined,
+	};
+}
+
+// Root ThemeProvider for the app. As a root provider it writes the design
+// tokens, and the older `--wp-components-color-*` variables, onto `<html>`,
+// so components WordPress portals to body (popovers, dropdowns, modals) pick
+// them up too.
+export default function AppearanceProvider( { children } ) {
+	const { theme, resolved } = useAppearance();
+	const [ color, setColor ] = useState( readSeedColors );
+
+	// Runs after useAppearance's own effect has stamped the new scheme.
+	useEffect( () => {
+		setColor( readSeedColors() );
+	}, [ theme, resolved ] );
+
+	return (
+		<ThemeProvider isRoot color={ color }>
+			{ children }
+		</ThemeProvider>
+	);
+}
+
+function copyDesignTokens( from, to ) {
+	const source = from.documentElement.style;
+	const target = to.documentElement.style;
+	for ( let index = 0; index < source.length; index++ ) {
+		const name = source[ index ];
+		if (
+			name.startsWith( '--wpds-' ) ||
+			name.startsWith( '--wp-components-color-' ) ||
+			name.startsWith( '--wp-admin-theme-color' )
+		) {
+			target.setProperty( name, source.getPropertyValue( name ) );
+		}
+	}
+}
+
+// Keeps another document (the editor canvas iframe) on the variables the
+// root ThemeProvider sets on this one, without a second provider wrapping
+// the canvas blocks (one there broke column resizing and row hover).
+// Returns a function that stops mirroring.
+export function mirrorDesignTokens( from, to ) {
+	copyDesignTokens( from, to );
+	const observer = new from.defaultView.MutationObserver( () =>
+		copyDesignTokens( from, to )
+	);
+	observer.observe( from.documentElement, {
+		attributes: true,
+		attributeFilter: [ 'style' ],
+	} );
+	return () => observer.disconnect();
+}

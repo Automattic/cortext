@@ -15,10 +15,16 @@
 // because the package declares `sideEffects: false`; pulling it through
 // sass-loader side-steps that.
 @use "@wordpress/dataviews/build-style/style.css" as dataviews;
+
+// WordPress's interface paints fixed neutral colors that no palette
+// reaches; this repeats them with the palette's tokens. It goes after the
+// stylesheets it repeats and before Cortext's own rules.
+@use "./styles/global/wp-colors.generated" as wp-colors;
 @use "./styles/global/shell-root";
 @use "./styles/global/scrollbar";
 @use "./styles/global/command-palette";
 @use "./styles/global/view-transitions";
+@use "./styles/global/wp-components";
 
 // Chip styles are admin-only here. Chip.js cannot side-effect-import its
 // own SCSS because PublicDataView reaches Chip through formatDisplay, and

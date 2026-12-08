@@ -1,4 +1,3 @@
-@use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 
 .cortext-formula-popover-host .components-popover__content {
@@ -46,19 +45,19 @@
 	}
 
 	&__reference-toggle.components-button.is-pressed {
-		background: #f0f6fc;
+		background: color-mix(in srgb, var(--wp-admin-theme-color, #3858e9) 6%, var(--cortext-shell-surface));
 		border-color: var(--wp-admin-theme-color, #3858e9);
 		color: var(--wp-admin-theme-color, #3858e9);
 	}
 
 	&__reference-toggle.components-button.is-pressed:hover:not(:disabled) {
-		background: #e7f0fb;
+		background: color-mix(in srgb, var(--wp-admin-theme-color, #3858e9) 11%, var(--cortext-shell-surface));
 		color: var(--wp-admin-theme-color, #3858e9);
 	}
 
 	&__input {
-		background: $white;
-		border: $border-width solid $gray-300;
+		background: var(--cortext-canvas-surface);
+		border: $border-width solid var(--cortext-gray-300);
 		border-radius: 4px;
 		min-height: 120px;
 		position: relative;
@@ -86,7 +85,7 @@
 	}
 
 	&__highlight {
-		color: $gray-900;
+		color: var(--cortext-gray-900);
 		inset: 0;
 		overflow: hidden;
 		pointer-events: none;
@@ -111,7 +110,7 @@
 	&__textarea {
 		background: transparent;
 		border: 0;
-		caret-color: $gray-900;
+		caret-color: var(--cortext-gray-900);
 		color: transparent;
 		display: block;
 		position: relative;
@@ -125,7 +124,7 @@
 		}
 
 		&::placeholder {
-			color: $gray-700;
+			color: var(--cortext-gray-700);
 			opacity: 0.72;
 		}
 
@@ -135,41 +134,41 @@
 	}
 
 	.cortext-formula-token {
-		color: $gray-900;
+		color: var(--cortext-gray-900);
 	}
 
 	.cortext-formula-token--function {
-		color: #0b6e99;
+		color: var(--cortext-option-blue-fg);
 	}
 
 	.cortext-formula-token--field {
-		color: #8a5a00;
+		color: var(--cortext-option-yellow-fg);
 	}
 
 	.cortext-formula-token--string {
-		color: #8b4a8b;
+		color: var(--cortext-option-pink-fg);
 	}
 
 	.cortext-formula-token--number {
-		color: #057a55;
+		color: var(--cortext-option-green-fg);
 	}
 
 	.cortext-formula-token--boolean {
-		color: #7a4cc2;
+		color: var(--cortext-option-purple-fg);
 	}
 
 	.cortext-formula-token--operator,
 	.cortext-formula-token--punctuation {
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 	}
 
 	.cortext-formula-token--unknown {
-		color: #b32d2e;
+		color: var(--cortext-danger-strong);
 	}
 
 	&__suggestions {
-		background: $white;
-		border: $border-width solid $gray-200;
+		background: var(--cortext-canvas-surface);
+		border: $border-width solid var(--cortext-gray-200);
 		border-radius: 4px;
 		box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
 		display: grid;
@@ -186,7 +185,7 @@
 		align-items: center;
 		background: transparent;
 		border: 0;
-		color: $gray-900;
+		color: var(--cortext-gray-900);
 		cursor: pointer;
 		display: flex;
 		font-size: 13px;
@@ -208,13 +207,13 @@
 			}
 
 			small {
-				color: $gray-700;
+				color: var(--cortext-gray-700);
 				font-size: 11px;
 			}
 		}
 
 		code {
-			color: $gray-700;
+			color: var(--cortext-gray-700);
 			flex: 0 0 auto;
 			font-size: 11px;
 			margin-left: $grid-unit-10;
@@ -222,15 +221,15 @@
 
 		&.is-active,
 		&:hover {
-			background: $gray-100;
+			background: var(--cortext-gray-100);
 		}
 	}
 
 	&__reference {
-		background: $gray-100;
-		border: $border-width solid $gray-200;
+		background: var(--cortext-gray-100);
+		border: $border-width solid var(--cortext-gray-200);
 		border-radius: 4px;
-		color: $gray-900;
+		color: var(--cortext-gray-900);
 		display: grid;
 		font-size: 12px;
 		gap: $grid-unit-05;
@@ -242,14 +241,14 @@
 	}
 
 	&__reference-label {
-		color: $gray-700;
+		color: var(--cortext-gray-700);
 		display: inline-block;
 		font-weight: 600;
 		margin-right: $grid-unit-05;
 	}
 
 	&__reference-panel {
-		border: $border-width solid $gray-200;
+		border: $border-width solid var(--cortext-gray-200);
 		border-radius: 4px;
 		max-height: min(520px, calc(100vh - 260px));
 		overflow: auto;
@@ -264,7 +263,7 @@
 }
 
 .cortext-formula-reference {
-	color: $gray-900;
+	color: var(--cortext-gray-900);
 	display: grid;
 	font-size: 12px;
 	gap: $grid-unit-15;
@@ -272,7 +271,7 @@
 
 	&__header {
 		align-items: center;
-		border-bottom: $border-width solid $gray-200;
+		border-bottom: $border-width solid var(--cortext-gray-200);
 		display: flex;
 		justify-content: space-between;
 		padding-bottom: $grid-unit-10;
@@ -282,7 +281,7 @@
 		}
 
 		span {
-			color: $gray-700;
+			color: var(--cortext-gray-700);
 			font-size: 11px;
 			font-weight: 600;
 			text-transform: uppercase;
@@ -294,7 +293,7 @@
 		gap: $grid-unit-05;
 
 		h4 {
-			color: $gray-900;
+			color: var(--cortext-gray-900);
 			font-size: 11px;
 			font-weight: 600;
 			letter-spacing: 0.5px;
@@ -303,7 +302,7 @@
 		}
 
 		p {
-			color: $gray-700;
+			color: var(--cortext-gray-700);
 			margin: $grid-unit-05 0 0;
 		}
 	}
@@ -315,17 +314,17 @@
 		grid-template-columns: minmax(170px, 0.52fr) minmax(220px, 1fr);
 
 		code {
-			background: $gray-100;
-			border: $border-width solid $gray-200;
+			background: var(--cortext-gray-100);
+			border: $border-width solid var(--cortext-gray-200);
 			border-radius: 3px;
-			color: $gray-900;
+			color: var(--cortext-gray-900);
 			font-size: 12px;
 			overflow-wrap: anywhere;
 			padding: 2px 5px;
 		}
 
 		span {
-			color: $gray-700;
+			color: var(--cortext-gray-700);
 			line-height: 1.45;
 		}
 	}

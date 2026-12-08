@@ -1,4 +1,3 @@
-@use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 
 .cortext-data-view {
@@ -84,7 +83,7 @@ body.cortext-row-dragging
 		radial-gradient(circle at 12px 12px, currentcolor 1px, transparent 1.5px),
 		radial-gradient(circle at 6px 17px, currentcolor 1px, transparent 1.5px),
 		radial-gradient(circle at 12px 17px, currentcolor 1px, transparent 1.5px);
-	color: $gray-700;
+	color: var(--cortext-gray-700);
 	cursor: grab;
 	opacity: 0.55;
 	transform: translateY(-50%);
@@ -154,10 +153,10 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 	display: flex;
 	align-items: stretch;
 	max-width: calc(100vw - 48px);
-	background: $white;
+	background: var(--cortext-canvas-surface);
 	box-shadow:
 		inset 3px 0 0 var(--cortext-accent),
-		inset 0 0 0 $border-width $gray-200,
+		inset 0 0 0 $border-width var(--cortext-gray-200),
 		0 2px 8px rgba(0, 0, 0, 0.12);
 	border-radius: 2px;
 	font-size: 13px;
@@ -253,9 +252,9 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 .cortext-row-drag-preview--list-row {
 	display: block;
 	border-radius: 4px;
-	background: $white;
+	background: var(--cortext-canvas-surface);
 	box-shadow:
-		0 0 0 $border-width $gray-200,
+		0 0 0 $border-width var(--cortext-gray-200),
 		0 8px 24px rgba(0, 0, 0, 0.14);
 }
 
@@ -265,8 +264,8 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 	width: 100%;
 	height: 100%;
 	min-width: 0;
-	color: $gray-900;
-	background: $white;
+	color: var(--cortext-gray-900);
+	background: var(--cortext-canvas-surface);
 	overflow: hidden;
 }
 
@@ -348,7 +347,7 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 	min-height: $grid-unit-30;
 	line-height: $grid-unit-30;
 	font-weight: 500;
-	color: $gray-900;
+	color: var(--cortext-gray-900);
 }
 
 .cortext-row-drag-preview__list-row .dataviews-view-list__fields {
@@ -360,7 +359,7 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 
 .cortext-row-drag-preview__list-row .dataviews-view-list__field {
 	min-width: 0;
-	color: $gray-700;
+	color: var(--cortext-gray-700);
 }
 
 .cortext-row-drag-preview__list-row .dataviews-view-list__field-label {
@@ -385,9 +384,9 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 }
 
 .cortext-row-drag-preview__list-row .cortext-chip--neutral {
-	background-color: $gray-100;
+	background-color: var(--cortext-gray-100);
 	box-shadow: none;
-	color: $gray-700;
+	color: var(--cortext-gray-700);
 }
 
 .cortext-row-drag-preview__list-row .cortext-chips {
@@ -416,9 +415,9 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 	width: 100%;
 	height: 100%;
 	min-width: 0;
-	border: $border-width solid $gray-200;
+	border: $border-width solid var(--cortext-gray-200);
 	border-radius: var(--wpds-border-radius-md);
-	background: $white;
+	background: var(--cortext-canvas-surface);
 	isolation: isolate;
 	overflow: hidden;
 }
@@ -459,7 +458,7 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 	width: 100%;
 	min-width: 0;
 	padding: 0 0 $grid-unit-15;
-	background: #f8f8f8;
+	background: var(--cortext-surface-hover);
 }
 
 .cortext-row-drag-preview__grid-card .dataviews-view-grid__title-actions {
@@ -468,7 +467,7 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 	gap: $grid-unit-10;
 	min-width: 0;
 	padding: $grid-unit-10 $grid-unit-20 $grid-unit-05;
-	background: #f8f8f8;
+	background: var(--cortext-surface-hover);
 }
 
 .cortext-row-drag-preview__grid-card > .dataviews-view-grid__title-actions + * > :not(.dataviews-view-grid__badge-fields, .dataviews-view-grid__fields) {
@@ -508,9 +507,9 @@ body.cortext-row-dragging .cortext-row-drop-indicator {
 }
 
 .cortext-row-drag-preview__grid-card .cortext-chip--neutral {
-	background-color: $gray-100;
-	box-shadow: inset 0 0 0 1px $gray-300;
-	color: $gray-700;
+	background-color: var(--cortext-gray-100);
+	box-shadow: inset 0 0 0 1px var(--cortext-gray-300);
+	color: var(--cortext-gray-700);
 }
 
 body.cortext-row-dragging {

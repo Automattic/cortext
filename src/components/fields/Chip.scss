@@ -25,11 +25,11 @@
 	// rather than "no color" (which would be visually identical to the
 	// neutral gray of an unconfigured chip).
 	&--neutral {
-		background-color: $gray-700;
-		color: $white;
+		background-color: var(--cortext-gray-700);
+		color: var(--cortext-canvas-surface);
 
 		// The done glyph cuts its check out of the chip color.
-		--cortext-status-check: #{$gray-700};
+		--cortext-status-check: var(--cortext-gray-700);
 	}
 
 	&__status-icon {

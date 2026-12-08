@@ -9,9 +9,7 @@
 // real Canvas doesn't reflow. Animation is intentionally subtle: a slow
 // pulse keeps it from competing with whatever lands next.
 .cortext-canvas-skeleton {
-	// The editor canvas stays light in dark mode. Use a dark translucent fill
-	// so the skeleton remains visible on that white surface.
-	--cortext-canvas-skeleton-fill: rgba(0, 0, 0, 0.07);
+	--cortext-canvas-skeleton-fill: var(--cortext-state-hover);
 	display: flex;
 	flex-direction: column;
 	flex: 1 1 auto;

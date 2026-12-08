@@ -726,7 +726,7 @@ test.describe( 'Navigation lifecycle', () => {
 		}
 	} );
 
-	test( 'loads a dark-mode document on the light canvas', async ( {
+	test( 'loads a dark-mode document on the dark canvas', async ( {
 		admin,
 		page,
 		requestUtils,
@@ -776,32 +776,40 @@ test.describe( 'Navigation lifecycle', () => {
 			);
 			await expect( page.locator( '.cortext-workspace' ) ).toHaveCSS(
 				'background-color',
-				'rgb(255, 255, 255)'
+				'rgb(42, 42, 42)'
 			);
 			await expect(
 				page.locator( '.cortext-workspace__pane[data-active="true"]' )
-			).toHaveCSS( 'background-color', 'rgb(255, 255, 255)' );
+			).toHaveCSS( 'background-color', 'rgb(42, 42, 42)' );
 
 			const loadingSurface = await canvasSurfaceState( page );
 			expect( loadingSurface ).toEqual(
 				expect.objectContaining( {
-					activePaneBackground: 'rgb(255, 255, 255)',
+					activePaneBackground: 'rgb(42, 42, 42)',
 					hasLoadingPane: true,
 					hasSkeleton: true,
 					rootTheme: 'dark',
-					transitionSurface: '#fff',
-					workspaceBackground: 'rgb(255, 255, 255)',
+					transitionSurface: '#2a2a2a',
+					workspaceBackground: 'rgb(42, 42, 42)',
 					workspaceKind: 'document',
 				} )
 			);
 			expect( loadingSurface.transitionBackgrounds ).toEqual( {
-				group: 'rgb(255, 255, 255)',
-				new: 'rgb(255, 255, 255)',
-				old: 'rgb(255, 255, 255)',
+				group: 'rgb(42, 42, 42)',
+				new: 'rgb(42, 42, 42)',
+				old: 'rgb(42, 42, 42)',
 			} );
 
 			releaseFirstLocator();
 			await waitForEditorPost( page, fixture.firstPage.id );
+
+			// The canvas iframe follows the scheme too.
+			await expect(
+				page
+					.frameLocator( 'iframe[name="editor-canvas"]' )
+					.first()
+					.locator( 'body' )
+			).toHaveCSS( 'background-color', 'rgb(42, 42, 42)' );
 		} finally {
 			releaseFirstLocator();
 			await setColorScheme( requestUtils, 'auto' );
