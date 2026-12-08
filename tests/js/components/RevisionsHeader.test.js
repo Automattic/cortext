@@ -141,7 +141,7 @@ describe( 'RevisionsHeader', () => {
 		expect( screen.getByText( 'Restore' ) ).toBeDisabled();
 		expect(
 			screen.getByLabelText(
-				'Take this page out of Trash before restoring a revision.'
+				'Take this document out of Trash before restoring a revision.'
 			)
 		).toBeInTheDocument();
 	} );

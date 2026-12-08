@@ -65,7 +65,7 @@ export default function RevisionsHeader( {
 	let restoreReason = __( 'Restore revision', 'cortext' );
 	if ( readOnlyState === READ_ONLY_TRASHED ) {
 		restoreReason = __(
-			'Take this page out of Trash before restoring a revision.',
+			'Take this document out of Trash before restoring a revision.',
 			'cortext'
 		);
 	} else if ( readOnlyState === READ_ONLY_ARCHIVED ) {

@@ -917,8 +917,7 @@ export default function DocumentInspectorSidebar( {
 		( select ) => select( editorStore ).isPostLocked?.() ?? false,
 		[]
 	);
-	const isReadOnly =
-		readOnlyState !== null || isLocked || isStoreLocked || isRevisionsMode;
+	const isReadOnly = readOnlyState !== null || isLocked || isStoreLocked;
 	const isLastingReadOnly = readOnlyState !== null || isStoreLocked;
 	const isActionsReadOnly =
 		( readOnlyState !== null && readOnlyState !== READ_ONLY_FROZEN ) ||

@@ -162,9 +162,10 @@ function DocumentActions( {
 			<div className="cortext-document-actions">
 				<DocumentEditedInfo postId={ postId } size="compact" />
 				{ /* Adding blocks, publishing, and the properties layout don't
-				apply to a trashed or archived document, so only Settings stays.
-				A locked document keeps Publish to show whether it's public, but
-				can't take new blocks or a new properties layout. */ }
+				apply to a trashed or archived document, so only History and
+				Settings stay. A locked document keeps Publish to show whether
+				it's public, but can't take new blocks or a new properties
+				layout. */ }
 				{ canInsertBlocks && ! isReadOnlyDocument ? (
 					<InserterToggle disabled={ disabled } />
 				) : null }
