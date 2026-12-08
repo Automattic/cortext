@@ -25,7 +25,9 @@ import {
 
 import { preloadAbilities } from '../abilities/runAbility';
 import CommandPalettePreview from './CommandPalettePreview';
+import AppPaletteCommands from './AppPaletteCommands';
 import DocumentPaletteCommands from './DocumentPaletteCommands';
+import PlacePaletteCommands from './PlacePaletteCommands';
 import CortextCommandMenu, {
 	CommandDescriptionContext,
 } from './CortextCommandMenu';
@@ -339,6 +341,8 @@ function CommandPaletteContents( {
 	canvasRef,
 	homePath,
 	isResolvingHomePath,
+	isSidebarCollapsed,
+	setSidebarCollapsed,
 } ) {
 	const { recents } = useRecents();
 	const registry = useRegistry();
@@ -511,6 +515,11 @@ function CommandPaletteContents( {
 				focusCanvas={ focusCanvas }
 				openPrompt={ openPrompt }
 			/>
+			<PlacePaletteCommands setSidebarCollapsed={ setSidebarCollapsed } />
+			<AppPaletteCommands
+				isSidebarCollapsed={ isSidebarCollapsed }
+				setSidebarCollapsed={ setSidebarCollapsed }
+			/>
 			<HomeCommandRegistration
 				canvasRef={ canvasRef }
 				homePath={ homePath }
@@ -557,7 +566,11 @@ function CommandPaletteContents( {
 	);
 }
 
-export default function CommandPalette( { canvasRef } ) {
+export default function CommandPalette( {
+	canvasRef,
+	isSidebarCollapsed,
+	setSidebarCollapsed,
+} ) {
 	const { homePath, isResolvingHomePath } = useWorkspaceHomePath();
 	const appRegistry = useRegistry();
 	const registry = useMemo(
@@ -572,6 +585,8 @@ export default function CommandPalette( { canvasRef } ) {
 				canvasRef={ canvasRef }
 				homePath={ homePath }
 				isResolvingHomePath={ isResolvingHomePath }
+				isSidebarCollapsed={ isSidebarCollapsed }
+				setSidebarCollapsed={ setSidebarCollapsed }
 			/>
 		</RegistryProvider>
 	);

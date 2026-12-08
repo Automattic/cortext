@@ -1,8 +1,8 @@
 /**
- * Command palette actions on the document open in the canvas. Each one runs
- * the same document action as the sidebar menu, which goes through its
- * Cortext ability, and only shows up when it applies to the document and
- * the user is allowed to run it.
+ * Command palette actions on the document open in the canvas. Most run the
+ * same document action as the sidebar menu, through its Cortext ability;
+ * Copy link only uses the clipboard. Each one shows up only when it applies
+ * to the document and the user is allowed to run it.
  */
 
 import { Command } from 'cmdk';
@@ -20,6 +20,7 @@ import { __, sprintf } from '@wordpress/i18n';
 import {
 	box as archiveIcon,
 	copy as duplicateIcon,
+	link as linkIcon,
 	lock as lockIcon,
 	moveTo as moveIcon,
 	pencil as renameIcon,
@@ -45,6 +46,7 @@ import useDebouncedValue from '../hooks/useDebouncedValue';
 import { parseTarget } from '../router/entityRouteReducer';
 import { computeDocumentUri } from '../router/useResolveEntity';
 import { CommandIcon } from './CortextCommandMenu';
+import { rowHref } from './relations/relationUtils';
 
 const CONTEXT = 'root';
 const ACTIVE_STATUSES = [ 'draft', 'private', 'publish' ];
@@ -251,7 +253,8 @@ function useNewDocumentPrompt( run, openPrompt ) {
 
 function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 	const actions = useDocumentActions();
-	const { createErrorNotice } = useDispatch( 'core/notices' );
+	const { createErrorNotice, createSuccessNotice } =
+		useDispatch( 'core/notices' );
 	const favorites = useFavoriteToggle( {
 		onError: ( message ) =>
 			message &&
@@ -384,6 +387,31 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 		disabled: favorites.disabled || ! isActive,
 		callback: ( { close } ) =>
 			run( close, () => favorites.toggle( record ) ),
+	} );
+
+	useCommand( {
+		name: 'cortext/action/copy-link',
+		label: __( 'Copy link', 'cortext' ),
+		context: CONTEXT,
+		category: 'action',
+		icon: linkIcon,
+		disabled: ! ( isActive || isArchived ),
+		callback: ( { close } ) =>
+			run( close, async () => {
+				const link = new URL( rowHref( record ), window.location.href )
+					.href;
+				try {
+					await window.navigator.clipboard.writeText( link );
+				} catch {
+					throw new Error(
+						__( "Couldn't copy the link.", 'cortext' )
+					);
+				}
+				createSuccessNotice( __( 'Link copied.', 'cortext' ), {
+					id: 'cortext-link-copied',
+					type: 'snackbar',
+				} );
+			} ),
 	} );
 
 	useCommand( {
