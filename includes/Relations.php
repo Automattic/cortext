@@ -501,6 +501,14 @@ final class Relations {
 		// point at a reassigned target. Their forward index entries went stale
 		// while sync was suspended, so re-index that field on each.
 		self::reindex_targets( $conflict_rows, $field_id );
+
+		/**
+		 * Fires after a relation change wrote the other side of the relation
+		 * on other rows, past the meta hooks.
+		 *
+		 * @param int[] $row_ids Rows whose relation values changed.
+		 */
+		do_action( 'cortext_relation_rows_changed', array_values( array_unique( array_merge( $added, $removed, $conflict_rows ) ) ) );
 	}
 
 	/**
