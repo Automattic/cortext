@@ -22,7 +22,9 @@ const configs = new Map();
  *                                    `{ config, onChange }`.
  * @param {Function} [step.isReady]   Whether the settings can be sent.
  * @param {Function} [step.Reconnect] Component connecting again, given
- *                                    `{ onConnected }`.
+ *                                    `{ source, onConnected }`, where
+ *                                    `source` is the collection's
+ *                                    `cortext_source`.
  */
 export function registerSourceConfig( type, { Config, isReady, Reconnect } ) {
 	configs.set( type, {
