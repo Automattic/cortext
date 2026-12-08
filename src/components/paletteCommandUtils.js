@@ -1,0 +1,90 @@
+/**
+ * Pieces shared by the command palette's actions: the open document, running
+ * an action from the palette, and the rows of a prompt.
+ */
+
+import { Command } from 'cmdk';
+
+import { store as coreStore } from '@wordpress/core-data';
+import { useDispatch, useSelect } from '@wordpress/data';
+import { useCallback } from '@wordpress/element';
+import { __ } from '@wordpress/i18n';
+import { useParams } from '@tanstack/react-router';
+
+import { DOCUMENT_POST_TYPE } from '../collections';
+import { parseTarget } from '../router/entityRouteReducer';
+import { CommandIcon } from './CortextCommandMenu';
+
+export const CONTEXT = 'root';
+export const ACTIVE_STATUSES = [ 'draft', 'private', 'publish' ];
+// Prompt items are pinned by the palette filter, like search results, so
+// they stay in the order they are listed.
+const PROMPT_VALUE_PREFIX = 'document-prompt-';
+
+export function useOpenDocument() {
+	const params = useParams( { strict: false } );
+	const target = parseTarget( params._splat ?? '' );
+	const id = target.kind === 'document' ? target.id : null;
+
+	return useSelect(
+		( select ) => {
+			if ( ! id ) {
+				return {};
+			}
+			const core = select( coreStore );
+			const ref = { kind: 'postType', name: DOCUMENT_POST_TYPE, id };
+			return {
+				record: core.getEntityRecord(
+					'postType',
+					DOCUMENT_POST_TYPE,
+					id
+				),
+				canUpdate: core.canUser( 'update', ref ),
+				canDelete: core.canUser( 'delete', ref ),
+			};
+		},
+		[ id ]
+	);
+}
+
+// Closes the palette first, so the canvas is back by the time the action's
+// snackbar reports the result.
+export function useRunFromPalette( focusCanvas ) {
+	const { createErrorNotice } = useDispatch( 'core/notices' );
+
+	return useCallback(
+		async ( close, action ) => {
+			close();
+			focusCanvas();
+			try {
+				await action();
+			} catch ( error ) {
+				createErrorNotice(
+					error?.message ??
+						__( "Couldn't finish the action.", 'cortext' ),
+					{ id: 'cortext-palette-action-error', type: 'snackbar' }
+				);
+			}
+		},
+		[ createErrorNotice, focusCanvas ]
+	);
+}
+
+export function PromptItem( { value, icon, label, onSelect } ) {
+	return (
+		<Command.Item value={ promptValue( value ) } onSelect={ onSelect }>
+			<div className="commands-command-menu__item has-icon">
+				<CommandIcon icon={ icon } />
+				<div className="commands-command-menu__item-main">
+					<span className="commands-command-menu__item-label">
+						{ label }
+					</span>
+				</div>
+			</div>
+		</Command.Item>
+	);
+}
+
+export function promptValue( value ) {
+	return `${ PROMPT_VALUE_PREFIX }${ value }`;
+}

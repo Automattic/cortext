@@ -387,10 +387,12 @@ describe( 'LifecycleSidebar as Trash', () => {
 
 	it( 'moves with the arrows, restores with Enter and asks before deleting with Backspace', async () => {
 		setTrash( [ page( 1, 'Notes' ), page( 2, 'Ideas' ) ] );
-		apiFetch.mockResolvedValue( {
+		runAbility.mockResolvedValueOnce( {
 			restored: [ 1 ],
-			post: { id: 1, status: 'private' },
+			published: [],
+			status: 'private',
 		} );
+		apiFetch.mockResolvedValue( { id: 1, status: 'private' } );
 		renderTrash( 1 );
 		const listbox = screen.getByRole( 'listbox' );
 
@@ -404,9 +406,8 @@ describe( 'LifecycleSidebar as Trash', () => {
 		await act( async () => {
 			fireEvent.keyDown( listbox, { key: 'Enter' } );
 		} );
-		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/cortext/v1/documents/1/restore',
-			method: 'POST',
+		expect( runAbility ).toHaveBeenCalledWith( 'cortext/restore-document', {
+			id: 1,
 		} );
 
 		fireEvent.keyDown( listbox, { key: 'Backspace' } );

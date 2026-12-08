@@ -36,6 +36,7 @@ import AddFieldPopover from '../../components/fields/AddFieldPopover';
 import CollectionPicker from './CollectionPicker';
 import { useEditorSurface } from '../../components/EditorSurfaceContext';
 import { useCreateCollectionDocument } from '../../documents';
+import { documentFeatures } from '../../documents/capabilities';
 import { toDataViewId } from '../../hooks/fieldIds';
 import { useIsDocumentFrozen } from '../../documents/readOnlyStore';
 import {
@@ -111,11 +112,13 @@ function CollectionCreator( { onCreate } ) {
 	const canCreate = title.trim() && ! isSaving;
 
 	// Nest the new collection under the current page so it appears beneath it
-	// in the sidebar tree, matching how the user got here.
-	const ownerPageId = useSelect(
-		( select ) => select( editorStore ).getCurrentPostId(),
-		[]
-	);
+	// in the sidebar tree, matching how the user got here. Collections and
+	// the documents in them can't hold other documents, so from those it
+	// goes to the top level.
+	const ownerPageId = useSelect( ( select ) => {
+		const owner = select( editorStore ).getCurrentPost();
+		return documentFeatures( owner ).canCreateChild ? owner?.id : null;
+	}, [] );
 
 	const createCollection = async () => {
 		if ( ! canCreate ) {
@@ -128,7 +131,6 @@ function CollectionCreator( { onCreate } ) {
 		try {
 			const collection = await create( {
 				title: title.trim(),
-				status: 'private',
 				...( ownerPageId ? { parent: ownerPageId } : {} ),
 			} );
 			onCreate( collection );

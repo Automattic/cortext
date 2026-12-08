@@ -126,6 +126,25 @@ final class WriteAbilities {
 		);
 
 		$this->add(
+			'cortext/create-collection',
+			__( 'Create collection', 'cortext' ),
+			__( 'Creates an empty collection, at the top level or under another document. Its documents are added with cortext/create-row.', 'cortext' ),
+			array(
+				'type'                 => 'object',
+				'properties'           => array(
+					'title'  => array( 'type' => 'string' ),
+					'parent' => $parent,
+				),
+				'additionalProperties' => false,
+				'default'              => array(),
+			),
+			$document,
+			'create_collection',
+			'can_create',
+			self::CREATES
+		);
+
+		$this->add(
 			'cortext/create-row',
 			__( 'Add a document to a collection', 'cortext' ),
 			__( 'Creates a document in a collection, with optional property values.', 'cortext' ),
@@ -193,29 +212,31 @@ final class WriteAbilities {
 			self::CHANGES
 		);
 
+		$restored = array(
+			'type'       => 'object',
+			'properties' => array(
+				'restored'  => array(
+					'type'  => 'array',
+					'items' => array( 'type' => 'integer' ),
+				),
+				'published' => array(
+					'type'        => 'array',
+					'items'       => array( 'type' => 'integer' ),
+					'description' => __( 'Documents that are public again.', 'cortext' ),
+				),
+				'status'    => array(
+					'type'        => 'string',
+					'description' => __( 'Status the document went back to.', 'cortext' ),
+				),
+			),
+		);
+
 		$this->add(
 			'cortext/unarchive-document',
 			__( 'Unarchive document', 'cortext' ),
 			__( 'Brings an archived document and the documents inside it back.', 'cortext' ),
 			$by_id(),
-			array(
-				'type'       => 'object',
-				'properties' => array(
-					'restored'  => array(
-						'type'  => 'array',
-						'items' => array( 'type' => 'integer' ),
-					),
-					'published' => array(
-						'type'        => 'array',
-						'items'       => array( 'type' => 'integer' ),
-						'description' => __( 'Documents that are public again.', 'cortext' ),
-					),
-					'status'    => array(
-						'type'        => 'string',
-						'description' => __( 'Status the document went back to.', 'cortext' ),
-					),
-				),
-			),
+			$restored,
 			'unarchive_document',
 			'can_unarchive',
 			self::CHANGES
@@ -230,6 +251,17 @@ final class WriteAbilities {
 			'trash_document',
 			'can_trash',
 			self::REMOVES
+		);
+
+		$this->add(
+			'cortext/restore-document',
+			__( 'Restore document from Trash', 'cortext' ),
+			__( 'Brings a document in Trash back with the status it had, along with the documents moved to Trash with it.', 'cortext' ),
+			$by_id(),
+			$restored,
+			'restore_document',
+			'can_trash',
+			self::CHANGES
 		);
 
 		$this->add(
@@ -360,7 +392,8 @@ final class WriteAbilities {
 	}
 
 	/**
-	 * Same gate as moving a document to Trash through REST.
+	 * Same gate as moving a document to Trash through REST, and as the
+	 * restore route.
 	 *
 	 * @param array<string,mixed> $input Ability input.
 	 */
@@ -386,21 +419,44 @@ final class WriteAbilities {
 	}
 
 	/**
-	 * Untitled pages start as drafts, like the ones made in the sidebar, so
-	 * their address follows the title they get later.
+	 * Creates a page.
 	 *
 	 * @param array<string,mixed> $input Ability input.
 	 * @return array<string,mixed>|WP_Error
 	 */
 	public function create_page( array $input ) {
+		return $this->create_in_tree( $input );
+	}
+
+	/**
+	 * Creates a collection the way the sidebar does: the documents route
+	 * makes it a collection and gives it its own view.
+	 *
+	 * @param array<string,mixed> $input Ability input.
+	 * @return array<string,mixed>|WP_Error
+	 */
+	public function create_collection( array $input ) {
+		return $this->create_in_tree( $input, array( 'cortext_collection' => true ) );
+	}
+
+	/**
+	 * Creates a page or collection in the tree. Untitled ones start as
+	 * drafts, like the ones made in the sidebar, so their address follows
+	 * the title they get later.
+	 *
+	 * @param array<string,mixed> $input  Ability input.
+	 * @param array<string,mixed> $params Extra body params.
+	 * @return array<string,mixed>|WP_Error
+	 */
+	private function create_in_tree( array $input, array $params = array() ) {
 		$invalid = $this->invalid_parent( (int) ( $input['parent'] ?? 0 ) );
 		if ( null !== $invalid ) {
 			return $invalid;
 		}
 
-		$status = '' === trim( (string) ( $input['title'] ?? '' ) ) ? 'draft' : 'private';
+		$params['status'] = '' === trim( (string) ( $input['title'] ?? '' ) ) ? 'draft' : 'private';
 
-		return $this->save( self::DOCUMENTS_ROUTE, array( 'status' => $status ) + $input );
+		return $this->save( self::DOCUMENTS_ROUTE, $params + $input );
 	}
 
 	/**
@@ -546,8 +602,28 @@ final class WriteAbilities {
 	 * @return array{restored: int[], published: int[], status: string}|WP_Error
 	 */
 	public function unarchive_document( array $input ) {
-		$result = Abilities::dispatch( 'POST', "/cortext/v1/documents/{$input['id']}/unarchive" );
+		return $this->bring_back( 'unarchive', (int) $input['id'] );
+	}
 
+	/**
+	 * Runs the restore route.
+	 *
+	 * @param array<string,mixed> $input Ability input.
+	 * @return array{restored: int[], published: int[], status: string}|WP_Error
+	 */
+	public function restore_document( array $input ) {
+		return $this->bring_back( 'restore', (int) $input['id'] );
+	}
+
+	/**
+	 * Runs the unarchive or restore route and reports what came back.
+	 *
+	 * @param string $action Route action, unarchive or restore.
+	 * @param int    $id     Document ID.
+	 * @return array{restored: int[], published: int[], status: string}|WP_Error
+	 */
+	private function bring_back( string $action, int $id ) {
+		$result = Abilities::dispatch( 'POST', "/cortext/v1/documents/{$id}/{$action}" );
 		if ( is_wp_error( $result ) ) {
 			return $result;
 		}
@@ -555,7 +631,7 @@ final class WriteAbilities {
 		return array(
 			'restored'  => $result['restored'],
 			'published' => $result['published'],
-			'status'    => (string) get_post_status( (int) $input['id'] ),
+			'status'    => (string) get_post_status( $id ),
 		);
 	}
 

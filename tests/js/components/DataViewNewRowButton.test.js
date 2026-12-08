@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const mockCreateRowDocument = jest.fn();
-jest.mock( '../../../src/components/rowDocumentCreation', () => ( {
+jest.mock( '../../../src/documents/actions', () => ( {
+	...jest.requireActual( '../../../src/documents/actions' ),
 	useCreateRowDocument: () => mockCreateRowDocument,
 } ) );
 

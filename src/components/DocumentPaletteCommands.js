@@ -5,8 +5,6 @@
  * to the document and the user is allowed to run it.
  */
 
-import { Command } from 'cmdk';
-
 import { useCommand } from '@wordpress/commands';
 import { store as coreStore, useEntityRecords } from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
@@ -18,110 +16,43 @@ import {
 } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import {
+	backup as restoreIcon,
 	box as archiveIcon,
 	copy as duplicateIcon,
 	link as linkIcon,
 	lock as lockIcon,
 	moveTo as moveIcon,
 	pencil as renameIcon,
-	plus as newIcon,
 	starEmpty,
 	starFilled,
 	trash as trashIcon,
 	unlock as unlockIcon,
 } from '@wordpress/icons';
-import { useNavigate, useParams } from '@tanstack/react-router';
 
 import { DOCUMENT_POST_TYPE } from '../collections';
 import {
 	DocumentsProvider,
 	documentTitle,
 	listIconForRecord,
-	useCreateDocument,
 	useDocumentActions,
 	useFavoriteToggle,
 } from '../documents';
 import { documentFeatures } from '../documents/capabilities';
 import useDebouncedValue from '../hooks/useDebouncedValue';
-import { parseTarget } from '../router/entityRouteReducer';
-import { computeDocumentUri } from '../router/useResolveEntity';
-import { CommandIcon } from './CortextCommandMenu';
+import { revealRestoredDocument } from '../hooks/sidebarTreeInvalidation';
+import CreatePaletteCommands from './CreatePaletteCommands';
+import {
+	ACTIVE_STATUSES,
+	CONTEXT,
+	PromptItem,
+	promptValue,
+	useOpenDocument,
+	useRunFromPalette,
+} from './paletteCommandUtils';
 import { rowHref } from './relations/relationUtils';
 
-const CONTEXT = 'root';
-const ACTIVE_STATUSES = [ 'draft', 'private', 'publish' ];
 const ARCHIVED_STATUS = 'crtxt_archived';
-// Prompt items are pinned by the palette filter, like search results, so
-// they stay in the order they are listed.
-const PROMPT_VALUE_PREFIX = 'document-prompt-';
-
-function useOpenDocument() {
-	const params = useParams( { strict: false } );
-	const target = parseTarget( params._splat ?? '' );
-	const id = target.kind === 'document' ? target.id : null;
-
-	return useSelect(
-		( select ) => {
-			if ( ! id ) {
-				return {};
-			}
-			const core = select( coreStore );
-			const ref = { kind: 'postType', name: DOCUMENT_POST_TYPE, id };
-			return {
-				record: core.getEntityRecord(
-					'postType',
-					DOCUMENT_POST_TYPE,
-					id
-				),
-				canUpdate: core.canUser( 'update', ref ),
-				canDelete: core.canUser( 'delete', ref ),
-			};
-		},
-		[ id ]
-	);
-}
-
-// Closes the palette first, so the canvas is back by the time the action's
-// snackbar reports the result.
-function useRunFromPalette( focusCanvas ) {
-	const { createErrorNotice } = useDispatch( 'core/notices' );
-
-	return useCallback(
-		async ( close, action ) => {
-			close();
-			focusCanvas();
-			try {
-				await action();
-			} catch ( error ) {
-				createErrorNotice(
-					error?.message ??
-						__( "Couldn't finish the action.", 'cortext' ),
-					{ id: 'cortext-palette-action-error', type: 'snackbar' }
-				);
-			}
-		},
-		[ createErrorNotice, focusCanvas ]
-	);
-}
-
-function PromptItem( { value, icon, label, onSelect } ) {
-	return (
-		<Command.Item value={ promptValue( value ) } onSelect={ onSelect }>
-			<div className="commands-command-menu__item has-icon">
-				<CommandIcon icon={ icon } />
-				<div className="commands-command-menu__item-main">
-					<span className="commands-command-menu__item-label">
-						{ label }
-					</span>
-				</div>
-			</div>
-		</Command.Item>
-	);
-}
-
-function promptValue( value ) {
-	return `${ PROMPT_VALUE_PREFIX }${ value }`;
-}
+const TRASH_STATUS = 'trash';
 
 function MoveDestinations( {
 	record,
@@ -197,60 +128,6 @@ function MoveDestinations( {
 	);
 }
 
-// Asks for the title of a new document, creates it under `parent` (0 for the
-// top level) and opens it.
-function useNewDocumentPrompt( run, openPrompt ) {
-	const navigate = useNavigate();
-	const create = useCreateDocument();
-
-	return useCallback(
-		( parent ) =>
-			openPrompt( {
-				placeholder: __( 'Title of the new document', 'cortext' ),
-				renderItems: ( { search, close } ) => {
-					const newTitle = search.trim();
-					return (
-						<PromptItem
-							value="create"
-							icon={ newIcon }
-							label={
-								newTitle
-									? sprintf(
-											/* translators: %s: title of the new document */
-											__( 'Create “%s”', 'cortext' ),
-											newTitle
-									  )
-									: __(
-											'Create an untitled document',
-											'cortext'
-									  )
-							}
-							onSelect={ () =>
-								run( close, async () => {
-									const created = await create( {
-										...( newTitle
-											? { title: newTitle }
-											: {} ),
-										...( parent ? { parent } : {} ),
-									} );
-									navigate( {
-										to: '/$',
-										params: {
-											_splat: computeDocumentUri(
-												created
-											),
-										},
-									} );
-								} )
-							}
-						/>
-					);
-				},
-			} ),
-		[ create, navigate, openPrompt, run ]
-	);
-}
-
 function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 	const actions = useDocumentActions();
 	const { createErrorNotice, createSuccessNotice } =
@@ -264,30 +141,10 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 			} ),
 	} );
 	const isFavorite = favorites.isFavorite( record );
-	const promptForNewDocument = useNewDocumentPrompt( run, openPrompt );
-	const title = documentTitle( record );
 	const features = documentFeatures( record );
 	const isActive = ACTIVE_STATUSES.includes( record.status );
 	const isArchived = record.status === ARCHIVED_STATUS;
 	const isLocked = Boolean( record.cortext_frozen );
-
-	useCommand( {
-		name: 'cortext/action/new-document-inside',
-		// Matched without the title, so searching for the open document
-		// finds the document, not this action.
-		searchLabel: __( 'Add a document inside', 'cortext' ),
-		label: sprintf(
-			/* translators: %s: title of the open document */
-			__( 'Add a document inside “%s”…', 'cortext' ),
-			title
-		),
-		context: CONTEXT,
-		category: 'action',
-		icon: newIcon,
-		disabled:
-			! permissions.canCreate || ! isActive || ! features.canCreateChild,
-		callback: () => promptForNewDocument( record.id ),
-	} );
 
 	useCommand( {
 		name: 'cortext/action/rename',
@@ -446,20 +303,21 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 		callback: ( { close } ) => run( close, () => actions.trash( record ) ),
 	} );
 
-	return null;
-}
-
-function NewDocumentCommand( { canCreate, run, openPrompt } ) {
-	const promptForNewDocument = useNewDocumentPrompt( run, openPrompt );
-
+	// A document in Trash opens from the Trash view. It comes back where it
+	// was, and the sidebar shows it there, as after restoring it from the
+	// notice on the document.
 	useCommand( {
-		name: 'cortext/action/new-document',
-		label: __( 'New document…', 'cortext' ),
+		name: 'cortext/action/restore',
+		label: __( 'Restore', 'cortext' ),
 		context: CONTEXT,
 		category: 'action',
-		icon: newIcon,
-		disabled: ! canCreate,
-		callback: () => promptForNewDocument( 0 ),
+		icon: restoreIcon,
+		disabled: ! permissions.canDelete || record.status !== TRASH_STATUS,
+		callback: ( { close } ) =>
+			run( close, async () => {
+				const response = await actions.restore( record );
+				revealRestoredDocument( record.id, response );
+			} ),
 	} );
 
 	return null;
@@ -492,8 +350,10 @@ export default function DocumentPaletteCommands( { focusCanvas, openPrompt } ) {
 	// panel. What the sidebar shows inline goes to a snackbar instead.
 	return (
 		<DocumentsProvider onDuplicateNotice={ onDuplicateNotice }>
-			<NewDocumentCommand
+			<CreatePaletteCommands
+				record={ record }
 				canCreate={ Boolean( canCreate ) }
+				canUpdate={ Boolean( canUpdate ) }
 				run={ run }
 				openPrompt={ openPrompt }
 			/>

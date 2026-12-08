@@ -160,6 +160,7 @@ import { COLLECTION_ROWS_CHANGED_EVENT } from '../../../src/hooks/rowInvalidatio
 import { useFavorites } from '../../../src/hooks/useFavorites';
 import { filterFavoritesByDeletedIds } from '../../../src/documents';
 import apiFetch from '@wordpress/api-fetch';
+import { runAbility } from '../../../src/abilities/runAbility';
 import {
 	useDocumentPeekActions,
 	useOpenDocumentId,
@@ -657,20 +658,20 @@ describe( 'CollectionDataViews archive actions', () => {
 			.find( ( { id } ) => id === 'cortext-document-archive-success' );
 		expect( notice.content ).toBe( '2 documents archived.' );
 
-		apiFetch.mockReset().mockResolvedValue( { restored: [], post: null } );
+		runAbility.mockResolvedValue( { restored: [], published: [] } );
 		await act( async () => {
 			await notice.actions
 				.find( ( action ) => action.label === 'Undo' )
 				.onClick();
 		} );
-		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/cortext/v1/documents/1/unarchive',
-			method: 'POST',
-		} );
-		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/cortext/v1/documents/2/unarchive',
-			method: 'POST',
-		} );
+		expect( runAbility ).toHaveBeenCalledWith(
+			'cortext/unarchive-document',
+			{ id: 1 }
+		);
+		expect( runAbility ).toHaveBeenCalledWith(
+			'cortext/unarchive-document',
+			{ id: 2 }
+		);
 	} );
 
 	it( 'flushes and closes an open selected row before archiving it', async () => {

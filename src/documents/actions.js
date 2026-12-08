@@ -174,22 +174,27 @@ export function undoAction( ctx, run, noticeId ) {
 // matching the cap the bulk actions themselves use.
 const RESTORE_CONCURRENCY = 4;
 
+// Abilities that bring a document back, with the documents that went with it.
+const BRING_BACK_ABILITIES = {
+	restore: 'cortext/restore-document',
+	unarchive: 'cortext/unarchive-document',
+};
+
 // Brings back documents trashed or archived together, such as a bulk row
 // selection. The lists refresh and the snackbar reports once for the whole
-// batch, and a row that fails does not hide the ones that came back.
+// batch, and a row that fails does not hide the ones that came back. The
+// documents that came back reload when they are next shown, instead of
+// fetching each one here.
 async function restoreDocumentBatch(
 	records,
 	ctx,
-	{ endpoint, failureMessage, successMessage }
+	{ action, failureMessage, successMessage }
 ) {
 	const results = await allSettledWithConcurrency(
 		records,
 		RESTORE_CONCURRENCY,
 		( record ) =>
-			apiFetch( {
-				path: `/cortext/v1/documents/${ record.id }/${ endpoint }`,
-				method: 'POST',
-			} )
+			runAbility( BRING_BACK_ABILITIES[ action ], { id: record.id } )
 	);
 	results.forEach( ( result ) => {
 		if ( result.status === 'fulfilled' ) {
@@ -199,7 +204,7 @@ async function restoreDocumentBatch(
 	applyInvalidationPack( ctx.invalidateResolution, afterDocumentTrash );
 	notifySidebarTreeChanged();
 	notifyDocumentTrashChanged();
-	notifyDocumentArchiveChanged( { action: endpoint } );
+	notifyDocumentArchiveChanged( { action } );
 	notifyCollectionRowsChanged();
 
 	const failed = results.filter(
@@ -221,7 +226,7 @@ async function restoreDocumentBatch(
 // Restores documents trashed together.
 export function restoreDocuments( records, ctx ) {
 	return restoreDocumentBatch( records, ctx, {
-		endpoint: 'restore',
+		action: 'restore',
 		failureMessage: ( failed, total ) =>
 			sprintf(
 				/* translators: 1: number of documents that could not be restored, 2: number of documents in the batch */
@@ -246,7 +251,7 @@ export function restoreDocuments( records, ctx ) {
 // Unarchives documents archived together.
 export function unarchiveDocuments( records, ctx ) {
 	return restoreDocumentBatch( records, ctx, {
-		endpoint: 'unarchive',
+		action: 'unarchive',
 		failureMessage: ( failed, total ) =>
 			sprintf(
 				/* translators: 1: number of documents that could not be unarchived, 2: number of documents in the batch */
@@ -343,6 +348,14 @@ function refreshDocumentLists( ctx, parentId ) {
 	);
 }
 
+async function createInTree( ability, input, ctx ) {
+	const created = await runAbility( ability, input );
+	const record = await receiveChangedDocument( created.id, ctx );
+	refreshDocumentLists( ctx, created.parent );
+	notifyProductEvent( DOCUMENT_CREATED_EVENT );
+	return record;
+}
+
 // Pure create: saves the new document and refreshes the lists. Post-create
 // UX (navigation, auto-rename, selection in a block picker) belongs to the
 // caller; this function only owns the persistence and cache invalidation.
@@ -350,12 +363,35 @@ function refreshDocumentLists( ctx, parentId ) {
 //
 // `input` takes `title`, `content` and `parent`. A document without a title
 // starts as a draft.
-export async function createDocument( input, ctx ) {
-	const created = await runAbility( 'cortext/create-page', input );
-	const record = await receiveChangedDocument( created.id, ctx );
-	refreshDocumentLists( ctx, created.parent );
-	notifyProductEvent( DOCUMENT_CREATED_EVENT );
-	return record;
+export function createDocument( input, ctx ) {
+	return createInTree( 'cortext/create-page', input, ctx );
+}
+
+// Creates an empty collection, with its own view, the way `createDocument`
+// creates a page. `input` takes `title` and `parent`.
+export function createCollection( input, ctx ) {
+	return createInTree( 'cortext/create-collection', input, ctx );
+}
+
+// Creates a document in a collection, with optional property values keyed
+// by property (`field-<id>`), and resolves its full record. Refreshing the
+// collection's views is up to the caller, since the table that creates
+// rows refreshes its own page.
+export async function createRowDocument( { collectionId, title, meta }, ctx ) {
+	const created = await runAbility( 'cortext/create-row', {
+		collection: collectionId,
+		...( title ? { title } : {} ),
+		...( meta && Object.keys( meta ).length ? { properties: meta } : {} ),
+	} );
+	return receiveChangedDocument( created.id, ctx );
+}
+
+export function useCreateRowDocument() {
+	const { receiveEntityRecords } = useDispatch( 'core' );
+	return useCallback(
+		( input ) => createRowDocument( input, { receiveEntityRecords } ),
+		[ receiveEntityRecords ]
+	);
 }
 
 // Standalone hook for `createDocument`. Any component (sidebar, blocks, etc.)
@@ -374,29 +410,17 @@ export function useCreateDocument() {
 	);
 }
 
-// Create a collection document. The REST layer reads `cortext_collection` while
-// saving, mirrors the trait term, and creates the owner data view. The flag is
-// not stored on the post.
+// Standalone hook for `createCollection`, like `useCreateDocument`.
 export function useCreateCollectionDocument() {
-	const { saveEntityRecord, invalidateResolution } = useDispatch( 'core' );
+	const { receiveEntityRecords, invalidateResolution } =
+		useDispatch( 'core' );
 	return useCallback(
-		async ( input = {} ) => {
-			const created = await saveEntityRecord(
-				'postType',
-				DOCUMENT_POST_TYPE,
-				{ status: 'draft', ...input, cortext_collection: true },
-				{ throwOnError: true }
-			);
-			if ( created?.id ) {
-				refreshDocumentLists(
-					{ invalidateResolution },
-					created.parent ?? input.parent ?? 0
-				);
-				notifyProductEvent( DOCUMENT_CREATED_EVENT );
-			}
-			return created;
-		},
-		[ saveEntityRecord, invalidateResolution ]
+		( input = {} ) =>
+			createCollection( input, {
+				receiveEntityRecords,
+				invalidateResolution,
+			} ),
+		[ receiveEntityRecords, invalidateResolution ]
 	);
 }
 
@@ -547,11 +571,19 @@ export async function trashDocument( record, ctx ) {
 	return deleted;
 }
 
+// Runs the ability that brings a document back and fetches its full record,
+// in the shape the restore and unarchive routes answer with.
+async function bringBackDocument( action, record ) {
+	const { restored, published } = await runAbility(
+		BRING_BACK_ABILITIES[ action ],
+		{ id: record.id }
+	);
+	const post = await fetchDocumentRecord( record.id );
+	return { restored, published, post };
+}
+
 export async function restoreDocument( record, ctx ) {
-	const response = await apiFetch( {
-		path: `/cortext/v1/documents/${ record.id }/restore`,
-		method: 'POST',
-	} );
+	const response = await bringBackDocument( 'restore', record );
 	syncLifecycleEntityRecords( response, ctx, 'restored' );
 	applyInvalidationPack( ctx.invalidateResolution, afterDocumentTrash );
 	notifySidebarTreeChanged();
@@ -606,12 +638,7 @@ export async function archiveDocument( record, ctx ) {
 }
 
 export async function unarchiveDocument( record, ctx ) {
-	const { restored, published } = await runAbility(
-		'cortext/unarchive-document',
-		{ id: record.id }
-	);
-	const post = await fetchDocumentRecord( record.id );
-	const response = { restored, published, post };
+	const response = await bringBackDocument( 'unarchive', record );
 	syncLifecycleEntityRecords( response, ctx, 'restored' );
 	invalidateDocumentLifecycle( ctx );
 	// Unarchiving a collection also brings back rows trashed with another one.

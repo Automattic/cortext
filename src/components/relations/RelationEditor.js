@@ -26,7 +26,7 @@ import useCollectionRows from '../../hooks/useCollectionRows';
 import useCollectionRowsByIds from '../../hooks/useCollectionRowsByIds';
 import useDebouncedValue from '../../hooks/useDebouncedValue';
 import { useRecents } from '../../hooks/useRecents';
-import { useCreateRowDocument } from '../rowDocumentCreation';
+import { useCreateRowDocument } from '../../documents/actions';
 import {
 	archivedRelationLabel,
 	isArchivedRelationRef,

@@ -59,7 +59,7 @@ async function openDocument( admin, page, document ) {
 		page
 			.frameLocator( '[name="editor-canvas"]' )
 			.locator( '.wp-block-post-title' )
-	).toHaveText( document.title.rendered, { timeout: 15000 } );
+	).toHaveText( document.title.raw, { timeout: 15000 } );
 }
 
 async function openPalette( page ) {
@@ -71,6 +71,14 @@ async function openPalette( page ) {
 	await expect( page.getByPlaceholder( SEARCH_PLACEHOLDER ) ).toBeVisible( {
 		timeout: 5000,
 	} );
+}
+
+// ID of the document the app shows, from the `p` query arg.
+async function openedId( page ) {
+	const path = await page.evaluate(
+		() => new URL( window.location.href ).searchParams.get( 'p' ) || ''
+	);
+	return Number( path.match( /(\d+)$/ )?.[ 1 ] ?? 0 );
 }
 
 async function runFromPalette( page, search, option ) {
@@ -341,6 +349,124 @@ test.describe( 'Command palette actions', () => {
 			expect( link.searchParams.get( 'p' ) ).toBe(
 				`/${ document.slug }-${ document.id }`
 			);
+		} finally {
+			await deletePage( requestUtils, document );
+		}
+	} );
+
+	test( 'creates a collection and adds a document to it', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		let document;
+		let collection;
+		let row;
+
+		try {
+			document = await createPage( requestUtils, {
+				title: `Palette start ${ suffix }`,
+			} );
+			await openDocument( admin, page, document );
+
+			await runFromPalette( page, 'New collection', /^New collection…/ );
+			const collectionTitle = page.getByPlaceholder(
+				'Title of the new collection'
+			);
+			await expect( collectionTitle ).toBeFocused();
+			await collectionTitle.fill( `Palette books ${ suffix }` );
+			await expect(
+				page.getByRole( 'option', {
+					name: `Create “Palette books ${ suffix }”`,
+				} )
+			).toHaveAttribute( 'aria-selected', 'true' );
+			await page.keyboard.press( 'Enter' );
+
+			await expect.poll( () => openedId( page ) ).not.toBe( document.id );
+			collection = await getPage( requestUtils, await openedId( page ) );
+			expect( collection.title.raw ).toBe( `Palette books ${ suffix }` );
+			expect( collection.cortext_defines_trait ).toBe( true );
+			expect( collection.parent ).toBe( 0 );
+			await expect(
+				page
+					.frameLocator( '[name="editor-canvas"]' )
+					.locator( '.wp-block-post-title' )
+			).toHaveText( `Palette books ${ suffix }`, { timeout: 15000 } );
+
+			await runFromPalette(
+				page,
+				'Add a document to',
+				/^Add a document to “Palette books/
+			);
+			await page
+				.getByPlaceholder( 'Title of the new document' )
+				.fill( `Palette novel ${ suffix }` );
+			await expect(
+				page.getByRole( 'option', {
+					name: `Create “Palette novel ${ suffix }”`,
+				} )
+			).toHaveAttribute( 'aria-selected', 'true' );
+			await page.keyboard.press( 'Enter' );
+
+			await expect
+				.poll( () => openedId( page ) )
+				.not.toBe( collection.id );
+			row = await getPage( requestUtils, await openedId( page ) );
+			expect( row.title.raw ).toBe( `Palette novel ${ suffix }` );
+			expect( row.cortext_in_tree ).toBe( false );
+			const rows = await requestUtils.rest( {
+				path: `/cortext/v1/rows?trait=${ collection.id }`,
+			} );
+			expect( rows.rows.map( ( entry ) => entry.id ) ).toContain(
+				row.id
+			);
+		} finally {
+			await deletePage( requestUtils, row );
+			await deletePage( requestUtils, collection );
+			await deletePage( requestUtils, document );
+		}
+	} );
+
+	test( 'restores the open document from Trash', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		let document;
+
+		try {
+			document = await createPage( requestUtils, {
+				title: `Palette restore ${ suffix }`,
+			} );
+			await requestUtils.rest( {
+				method: 'DELETE',
+				path: `/wp/v2/crtxt_documents/${ document.id }`,
+			} );
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/trash/${ document.id }`
+			);
+			await expect(
+				page
+					.frameLocator( '[name="editor-canvas"]' )
+					.locator( '.wp-block-post-title' )
+			).toHaveText( document.title.raw, { timeout: 15000 } );
+
+			await runFromPalette( page, 'Restore', /^Restore/ );
+
+			await expect(
+				page.locator( '.components-snackbar', {
+					hasText: 'Document restored as private.',
+				} )
+			).toBeVisible();
+			await expect
+				.poll(
+					async () =>
+						( await getPage( requestUtils, document.id ) ).status
+				)
+				.toBe( 'private' );
 		} finally {
 			await deletePage( requestUtils, document );
 		}
