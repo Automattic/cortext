@@ -32,6 +32,10 @@ One post type, instead of one per collection, keeps the per-request boot cost fl
 
 `crtxt_mention` is a private taxonomy that mirrors the `@` mentions in a document's content: each mentioned document gets a term whose slug is its id, and saving a document syncs its terms. Backlinks are a query on that taxonomy. `wp cortext backfill-mentions` rebuilds it for content saved before it existed.
 
+## Media
+
+Files added through Cortext get a private `cortext_media` term, so Cortext's media pickers can show them apart from the rest of the library. `wp cortext backfill-media` tags media added before it existed.
+
 ## Per-user state
 
 Favorites, recents and the workspace home are user meta: `cortext_favorites`, `cortext_recents` (the last five) and `cortext_workspace_home`.

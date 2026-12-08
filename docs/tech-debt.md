@@ -4,7 +4,7 @@ A running log of the workarounds in this codebase. Most are here because a primi
 
 The doc has two sections. **Upstream opportunities** are gaps in Gutenberg, WordPress, or supporting libraries; if upstream fills them, the corresponding plugin code disappears. **Internal debt** is work we own to schedule.
 
-Each entry has a stable slug anchor (`td-…`). Code that works around an entry tags itself with `tech-debt.md#td-slug`, so `grep -r 'tech-debt.md#td-row-sort-split' src/` lights up every spot affected. Entries follow **What** (the problem), **Where** (the load-bearing code), and **Solution** (how this gets cleaner).
+Each entry has a stable slug anchor (`td-…`). Code that works around an entry should tag itself with `tech-debt.md#td-slug` (not every entry has tags yet), so `grep -r 'tech-debt.md#td-row-sort-split' src/` lights up every spot affected. Entries follow **What** (the problem), **Where** (the load-bearing code), and **Solution** (how this gets cleaner).
 
 Pair with [decisions.md](decisions.md) for the choices we have made peace with. New product work lives in GitHub issues and milestones.
 
@@ -18,7 +18,7 @@ Pair with [decisions.md](decisions.md) for the choices we have made peace with. 
 
 **DataViews has no inline cell editing.**
 
-**What.** DataViews v18 can display values and edit them through a separate `DataForm`, but it cannot turn a displayed cell into an inline editor. Cortext mounts its editor from `field.render`, even though the API documents it as a display renderer. Each cell owns its edit state and sends saves through `RowMutationContext` because `field.render` only receives `{ item }`. The same layer handles Tab and Shift+Tab: the active editor asks the parent for the next editable cell through `requestNext`, then opens that cell through the `editRequest` channel. Table, grid, and list all use this path.
+**What.** DataViews (v18, when this was written) can display values and edit them through a separate `DataForm`, but it cannot turn a displayed cell into an inline editor. Cortext mounts its editor from `field.render`, even though the API documents it as a display renderer. Each cell owns its edit state and sends saves through `RowMutationContext` because `field.render` only receives `{ item }`. The same layer handles Tab and Shift+Tab: the active editor asks the parent for the next editable cell through `requestNext`, then opens that cell through the `editRequest` channel. Table, grid, and list all use this path.
 
 DataViews renders a real `<table>`. Cortext sets `table-layout: fixed` so resized columns act as constraints, then places the editor over a display shell with `position: absolute`. The table only measures the display state while a cell is being edited. The shell has a 40px `min-height` to match the default TextControl, NumberControl, and SelectControl height in WordPress 7.1. DataViews normally sets row height through the cell's density-specific `padding-block`; Cortext removes that padding and recreates each height on the shell so the hover and edit backgrounds reach the row edges. Balanced and comfortable keep DataViews 18's 12px and 16px padding. Compact changes 4px to 0 so the row matches the 40px editor floor. Compact remains the default in `createDefaultView` and `DEFAULT_LAYOUTS`.
 
@@ -30,7 +30,7 @@ DataViews renders a real `<table>`. Cortext sets `table-layout: fixed` so resize
 
 **DataViews cannot manage Cortext options from its array control.**
 
-**What.** DataViews v18 renders arrays with `FormTokenField`, but that control has no hooks for managing Cortext options. Select and Multiselect share a picker that lets users create, recolor, rename, delete, and migrate options from a cell, so multiselect cells still need a custom editor.
+**What.** DataViews (v18, when this was written) renders arrays with `FormTokenField`, but that control has no hooks for managing Cortext options. Select and Multiselect share a picker that lets users create, recolor, rename, delete, and migrate options from a cell, so multiselect cells still need a custom editor.
 
 **Where.** `src/components/MultiselectEdit.js`.
 
@@ -178,7 +178,7 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 
 **Grid column count ignores density and padding.**
 
-**What.** DataViews v18 counts grid columns with a fixed 32px gap and the container's outer width. The CSS uses a 16px, 24px, or 32px gap depending on density, and it places the cards inside a padded content area. Because the calculation and the rendered grid use different measurements, DataViews can choose the wrong column count near a breakpoint. A row may leave space for another card or squeeze its cards below the selected preview size. Cortext keeps and saves the native density setting, so it inherits the mismatch.
+**What.** DataViews (v18, when this was written) counts grid columns with a fixed 32px gap and the container's outer width. The CSS uses a 16px, 24px, or 32px gap depending on density, and it places the cards inside a padded content area. Because the calculation and the rendered grid use different measurements, DataViews can choose the wrong column count near a breakpoint. A row may leave space for another card or squeeze its cards below the selected preview size. Cortext keeps and saves the native density setting, so it inherits the mismatch.
 
 **Where.** `useGridColumns` in DataViews' grid preview-size picker calculates the count. Cortext stores the setting in `layoutForGridDataViews` in `src/components/dataViewAdapter.js` and lets DataViews render the corresponding gap.
 
@@ -208,7 +208,7 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 
 **DataViews groups rows by exact value only.**
 
-**What.** DataViews v18 groups rows by whatever the field's `getValue` returns (`getDataByGroup`), one group per distinct value, and `view.groupBy` only carries `field`, `direction` and `showLabel`. There is no way to put several values in one group, so dates can't group by week, month or year, numbers by range, or text by first letter, and a Status can't group by its Not started / In progress / Done groups, which Cortext already stores on each option. There is no second level of grouping either. A Notion board or table grouped one of those ways therefore comes in without its grouping, with a note in the import.
+**What.** DataViews (v18, when this was written) groups rows by whatever the field's `getValue` returns (`getDataByGroup`), one group per distinct value, and `view.groupBy` only carries `field`, `direction` and `showLabel`. There is no way to put several values in one group, so dates can't group by week, month or year, numbers by range, or text by first letter, and a Status can't group by its Not started / In progress / Done groups, which Cortext already stores on each option. There is no second level of grouping either. A Notion board or table grouped one of those ways therefore comes in without its grouping, with a note in the import.
 
 **Where.** `ViewTranslator::GROUPINGS` in `includes/Notion/ViewTranslator.php`, and the `view_group` and `view_subgroup` notes in `src/components/notionSkippedSummary.js`.
 
@@ -218,7 +218,7 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 
 **DataViews has no calendar or timeline layout.**
 
-**What.** DataViews v18 lays out records as a table, grid, list or activity feed. Cortext uses the first three and draws its own board ([td-dataviews-custom-layouts](#td-dataviews-custom-layouts)). Notion views are often boards, calendars or timelines. An import brings a board in as a board, or as a table grouped by its property when the board groups by something other than a Status, Select or Multi-select. A calendar, timeline, chart, map or form comes in as a plain table, with a note saying so. Cortext's own collections can't show calendars or timelines either.
+**What.** DataViews (v18, when this was written) lays out records as a table, grid, list or activity feed. Cortext uses the first three and draws its own board ([td-dataviews-custom-layouts](#td-dataviews-custom-layouts)). Notion views are often boards, calendars or timelines. An import brings a board in as a board, or as a table grouped by its property when the board groups by something other than a Status, Select or Multi-select. A calendar, timeline, chart, map or form comes in as a plain table, with a note saying so. Cortext's own collections can't show calendars or timelines either.
 
 **Where.** `ViewTranslator::LAYOUTS` in `includes/Notion/ViewTranslator.php` and the `view_layout` note in `src/components/notionSkippedSummary.js`.
 
@@ -402,7 +402,7 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 **What.** Collapsed branches of the page tree stay mounted so the expand/collapse animation can run. The wrapper gets `inert` so focus, screen readers, and click events skip the subtree, but dnd-kit doesn't pay attention to that. It walks its registered droppables in JavaScript, asks each one for its bounding rect, and treats them as live drop targets whether anything visible is there or not. Without intervention, a drag can land on a row you cannot see. The workaround is to thread an `isHidden` prop down through `PageRow` and pass `disabled: isHidden` to every `useDroppable`. Anything else that wants this animation pattern has to do the same drilling.
 
-**Where.** The `isHidden` prop chain through `src/components/PageRow.js`, plus the wrapper's `inert` attribute in the same file.
+**Where.** The `isHidden` prop chain through `src/components/sidebar/DocumentRow.js`, plus the wrapper's `inert` attribute in the same file.
 
 **Solution.** dnd-kit honors `inert` (or computed `pointer-events: none`) on an ancestor, letting consumers drop the prop-drilling. Any tree-shaped surface that uses a CSS-clipped collapse animation has to thread `disabled` through its rows itself until then.
 
@@ -514,16 +514,6 @@ Relations and list-style rollups now keep sorting disabled. Scalar rollups can s
 
 **Solution.** Render the header from the document's data instead of from stored blocks: canvas chrome above `BlockCanvas` in the editor, and the template on the public page. Then strip the header blocks from stored content. Until then, any new writer of the icon or cover meta has to write the matching block too.
 
-<a id="td-frontend-cover-icon-styles"></a>
-
-**Frontend stylesheet doesn't carry the cover/icon rules.**
-
-**What.** The PHP `render_callback`s emit `.cortext-document-cover-block`, `.cortext-document-icon-block`, and `.cortext-document-icon` markup on public pages, but their CSS still doesn't load there. Since the shell-style split, the admin/editor rules live in block edit partials and `DocumentIcon.scss`; `src/frontend.scss` still has none. On a public `crtxt_document`, the cover image renders at intrinsic size and the icon block falls back to inline layout.
-
-**Where.** `src/blocks/document-cover/edit.scss`, `src/blocks/document-icon/edit.scss`, and `src/components/DocumentIcon.scss` versus `src/frontend.scss`, plus the PHP render callbacks in `includes/Editor/DocumentCoverBlock.php` and `includes/Editor/DocumentIconBlock.php`.
-
-**Solution.** Extract the persisted cover/icon markup rules into a shared partial that both admin/editor and frontend stylesheets `@use`. Keep editor-only chrome, such as hover replace/remove controls and picker popovers, in the block edit partials.
-
 <a id="td-row-properties-public-render"></a>
 
 **Row properties have no public render.**
@@ -542,7 +532,7 @@ The row-detail layout setting means public rendering cannot just print every fie
 
 **DataViews' bundled Emotion styles miss the BlockCanvas iframe.**
 
-**What.** In WordPress 7.1, core's `StyleProvider` registers the BlockCanvas iframe with the shared style-runtime. Core styles now reach the canvas without Cortext's old registration bridge. One problem remains: the `@wordpress/dataviews/wp` build includes copies of parts of `@wordpress/components` and `@wordpress/ui`. They run on the `@emotion/react` instance bundled with Cortext, so their styles land in the parent page unless Cortext gives them a cache pointed at the iframe.
+**What.** Since WordPress 7.1, core's `StyleProvider` registers the BlockCanvas iframe with the shared style-runtime. Core styles now reach the canvas without Cortext's old registration bridge. One problem remains: the `@wordpress/dataviews/wp` build includes copies of parts of `@wordpress/components` and `@wordpress/ui`. They run on the `@emotion/react` instance bundled with Cortext, so their styles land in the parent page unless Cortext gives them a cache pointed at the iframe.
 
 `BlockCanvasStyleProvider` creates that cache with DataViews' Emotion instance and waits to mount the canvas children until the cache is ready. This avoids an unstyled first render without copying private component CSS into Cortext.
 
@@ -596,11 +586,11 @@ Keep this local for now, but treat it as custom drag-and-drop code. It measures 
 
 **Favorite rows have their own sidebar-row shape.**
 
-**What.** Favorites look like sidebar rows, but they are not normal page-tree rows. They are shortcuts, they should never show the active selection state, and they are sortable only inside the Favorites section. Sharing the whole row as both a navigation button and a dnd-kit sortable handle made clicks repaint the hover state and feel like a flash. The current row splits those jobs: the icon is the drag handle, the title is a plain navigation button, and the star is the remove action. It works, but Favorites carry a small custom row shape alongside `PageRow` and `CollectionRow`.
+**What.** Favorites look like sidebar rows, but they are not normal page-tree rows. They are shortcuts, they should never show the active selection state, and they are sortable only inside the Favorites section. Sharing the whole row as both a navigation button and a dnd-kit sortable handle made clicks repaint the hover state and feel like a flash. The current row splits those jobs: the icon is the drag handle, the title is a plain navigation button, and the star is the remove action. It works, but Favorites carry a small custom row shape alongside the tree's `DocumentRow`.
 
 **Where.** `src/components/SidebarFavorites.js`, plus the `.cortext-sidebar__favorite-*` rules in `src/components/Sidebar.scss` and `src/styles/global/_shell-root.scss`.
 
-**Solution.** Extract a shared sidebar-row primitive with explicit slots for title navigation, drag handle, menu/actions, selected state, and shortcut-only rows. Then `PageRow`, `CollectionRow`, and `SidebarFavorites` can share the same interaction contract without reusing the wrong DOM shape for Favorites.
+**Solution.** Extract a shared sidebar-row primitive with explicit slots for title navigation, drag handle, menu/actions, selected state, and shortcut-only rows. Then `DocumentRow` and `SidebarFavorites` can share the same interaction contract without reusing the wrong DOM shape for Favorites.
 
 <a id="td-recents-call-site-wired"></a>
 
@@ -608,7 +598,7 @@ Keep this local for now, but treat it as custom drag-and-drop code. It measures 
 
 **What.** There is no workspace activity layer. Each surface that counts as a visit or edit calls `touchRecent` itself: route resolution, page autosave, sidebar rename, row field save, row creation, and relation-created rows. That makes the behavior easy to understand, but future write paths can forget to update recents unless the reviewer knows to look for it.
 
-**Where.** `src/router/EntityRoute.js`, `src/hooks/useAutosave.js`, `src/components/Sidebar.js`, `src/components/CollectionDataViews.js`, and `src/components/relations/RelationEditor.js`.
+**Where.** `src/router/EntityRoute.js`, `src/hooks/useAutosave.js`, `src/documents/actions.js`, `src/documents/hooks.js`, `src/components/CollectionDataViews.js`, and `src/components/relations/RelationEditor.js`.
 
 **Solution.** If more activity surfaces appear, move this behind a small workspace activity helper or event. Route visits can stay in the router, but writes should eventually report through the same mutation path instead of each component remembering to call `touchRecent`. If row mutations get a single shared path ([td-rows-not-in-core-data](#td-rows-not-in-core-data)), that would be a natural time to centralize row touches too.
 
@@ -642,18 +632,6 @@ Keep this local for now, but treat it as custom drag-and-drop code. It measures 
 
 **Solution.** If collections start moving large row sets to Trash, add a collection-row bulk trash endpoint or an async job endpoint with progress polling. That endpoint should own permission checks, trash order, partial-failure reporting, and cleanup. Then the DataView action can send selected IDs once instead of managing a client-side queue.
 
-<a id="td-workspace-tree-no-unified-model"></a>
-
-**Workspace tree has no unified node model.**
-
-**What.** The sidebar builds its workspace tree from two REST lists over the unified `crtxt_document` post type: active pages and full-page collections. The shell joins them client-side by reading `post_parent`. That works for collections under loaded pages, but row-owned collections and collections whose parent page is outside the loaded window fall back to the flat Collections section because there is no parent record to attach to. There is still no "workspace node" shape with `kind`, so every tree consumer has to branch on pages versus collections.
-
-Drag/drop and `menu_order` accounting look at both pages and collections through `treeRecords`, a single `DndContext` now wraps both sections, and the cycle guard walks the merged node graph. The model gap that remains is shape, not wiring: every tree consumer still branches on pages versus collections to derive a `kind`, and the Collections section's contents are a UX choice on top of that. Today it shows only top-level full-page collections (`parent = 0`); nested ones live solely in the Pages tree. The unified model would let this be configurable per workspace: top-level only, all collections grouped, or per-parent sub-headers.
-
-**Where.** `ACTIVE_PAGES_QUERY` in `src/components/page-queries.js`, `FULL_PAGE_COLLECTION_QUERY` in `src/collections.js`, `nestedCollections` / `topLevelCollections`, `treeRecords`, `handleDragOver`, and the shared `DndContext` in `src/components/Sidebar.js`, the `renderCollectionRow` bridge in `src/components/PageRow.js`, `CollectionRow`'s drag/drop zones, `computeDropTarget` in `src/components/document-tree.js`, and the `hierarchical` registration plus `post_parent` handling for `crtxt_document` on the PHP side.
-
-**Solution.** Add a workspace-tree REST endpoint that returns navigable nodes with `kind`, `id`, `parent`, `menu_order`, and visibility in one shape. Row-owned collections could then appear under their row, missing parents would not look top-level by accident, and page/collection branching would move out of every consumer. The Collections section then becomes a view over the same model with the user's chosen filter, instead of a separate flat list.
-
 <a id="td-sidebar-tree-local-cache"></a>
 
 **The sidebar tree keeps its own record cache outside `core-data`.**
@@ -674,7 +652,7 @@ Drag/drop and `menu_order` accounting look at both pages and collections through
 
 **What.** A full-page collection needs a locked `cortext/data-view` block whose `collectionId` is the collection post's own ID. WordPress and Gutenberg can give a CPT a static template, but not one that fills attributes from the just-created post and then treats that block as the body. Cortext works around that in a few places: PHP seeds the serialized block when a document becomes a collection, the editor adds the block if content is still empty, CSS hides body appenders and owner-block chrome, a SlotFill moves the data-view panels into the Collection tab, and the block hides "Change collection" so the owner cannot point away from itself. See [td-collection-owner-block-template](#td-collection-owner-block-template) for the upstream alternative.
 
-**Where.** `Document::build_data_view_block_markup()` and `Document::seed_data_view_block()` in `includes/PostType/Document.php` (seeded when a document becomes a collection, via `includes/Taxonomy/TraitTaxonomy.php`), `src/components/CanvasOwnerInspector.js`, owner-block handling in `src/components/EditorBody.js`, `src/blocks/data-view/edit.js`, `src/components/PageInspectorSidebar.js`, and the owner rules in `src/styles/global/_shell-root.scss`.
+**Where.** `Document::build_data_view_block_markup()` and `Document::seed_data_view_block()` in `includes/PostType/Document.php` (seeded when a document becomes a collection, via `includes/Taxonomy/TraitTaxonomy.php`), `src/components/CanvasOwnerInspector.js`, owner-block handling in `src/components/EditorBody.js`, `src/blocks/data-view/edit.js`, `src/components/DocumentInspectorSidebar.js`, and the owner rules in `src/styles/global/_shell-root.scss`.
 
 **Solution.** Build a single internal body-owner contract: a Cortext primitive that takes a post and a block name, locks the body to that block, owns inserter/chrome/inspector policy, and keeps public serialization predictable. Then the post-insert seed, backfill, editor fallback, SlotFill routing, and owner CSS shrink or disappear, independently of whether upstream ever lands a dynamic block-template hook.
 

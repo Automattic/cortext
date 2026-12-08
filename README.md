@@ -36,6 +36,7 @@ Coming from Notion? Cortext imports your pages and databases, either through Not
 -   [Getting started](docs/getting-started.md): set up from source, run, test.
 -   [Vision and principles](docs/vision.md): what drives the design.
 -   [Architecture](docs/architecture.md): how the pieces fit, with links to the data model, the shell, blocks and the Notion importer.
+-   [Agents and automation](docs/architecture/abilities-and-cli.md): abilities, WP-CLI commands, and the REST API.
 -   [Theming](docs/theming.md): the workspace theme and its tokens.
 -   [Decisions](docs/decisions.md) and [desktop decisions](docs/desktop-decisions.md): why things are the way they are.
 
