@@ -308,6 +308,30 @@ describe( 'useRevisionControls', () => {
 		expect( apiFetch ).not.toHaveBeenCalled();
 	} );
 
+	it.each( [
+		[ 'trashed', { status: 'trash' } ],
+		[ 'archived', { status: 'crtxt_archived' } ],
+		[ 'locked', { status: 'publish', cortext_frozen: { frozen_at: 1 } } ],
+	] )( 'blocks restoring a revision of a %s document', async ( _, post ) => {
+		mockEditorStores( {
+			editor: {
+				getCurrentRevisionId: () => 20,
+				isRevisionsMode: () => true,
+				getCurrentPostAttribute: ( attribute ) => post[ attribute ],
+			},
+		} );
+
+		const { result } = renderHook( () =>
+			useRevisionControls( { postId: 7, postType: 'page' } )
+		);
+
+		expect( result.current.canRestore ).toBe( false );
+		await act( async () => {
+			await result.current.restoreRevision();
+		} );
+		expect( apiFetch ).not.toHaveBeenCalled();
+	} );
+
 	it( 'drops every cached revisions list after a restore', async () => {
 		const { coreActions, setCurrentRevisionId } = mockEditorStores( {
 			editor: {
