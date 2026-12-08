@@ -53,18 +53,17 @@ export const TRASH = {
 		listLabel: __( 'Documents in Trash', 'cortext' ),
 		searchLabel: __( 'Search Trash', 'cortext' ),
 		loadError: __( "Couldn't load Trash.", 'cortext' ),
-		emptyList: __( 'Trash is empty.', 'cortext' ),
-		primaryShortcut: __( 'restore', 'cortext' ),
-		secondaryShortcut: __( 'delete', 'cortext' ),
+		primaryShortcut: __( 'Restore', 'cortext' ),
+		secondaryShortcut: __( 'Delete permanently', 'cortext' ),
 		restoreLabel: ( parentTitle ) =>
 			parentTitle
 				? sprintf(
 						/* translators: %s: title of the page or collection the document is restored into */
-						__( 'Restore to %s', 'cortext' ),
+						__( 'Restore to “%s”', 'cortext' ),
 						parentTitle
 				  )
 				: __( 'Restore', 'cortext' ),
-		secondaryLabel: __( 'Delete permanently', 'cortext' ),
+		secondaryLabel: __( 'Delete permanently…', 'cortext' ),
 		restoreError: __( "Couldn't restore this document.", 'cortext' ),
 		secondaryError: __( "Couldn't delete this document.", 'cortext' ),
 		noticeTitle: __( 'This document is in Trash.', 'cortext' ),
@@ -101,9 +100,8 @@ export const ARCHIVED = {
 		listLabel: __( 'Archived documents', 'cortext' ),
 		searchLabel: __( 'Search Archived', 'cortext' ),
 		loadError: __( "Couldn't load archived documents.", 'cortext' ),
-		emptyList: __( 'No archived documents.', 'cortext' ),
-		primaryShortcut: __( 'unarchive', 'cortext' ),
-		secondaryShortcut: __( 'trash', 'cortext' ),
+		primaryShortcut: __( 'Unarchive', 'cortext' ),
+		secondaryShortcut: __( 'Move to Trash', 'cortext' ),
 		restoreLabel: () => __( 'Unarchive', 'cortext' ),
 		secondaryLabel: __( 'Move to Trash', 'cortext' ),
 		restoreError: __( "Couldn't unarchive this document.", 'cortext' ),
@@ -117,7 +115,7 @@ export const ARCHIVED = {
 		),
 		emptyTitle: __( 'Nothing archived', 'cortext' ),
 		emptyBody: __(
-			'Documents you archive show up here with where they came from. They stay out of the sidebar and search until you restore them.',
+			'Documents you archive show up here with where they came from. They stay out of the sidebar and search until you unarchive them.',
 			'cortext'
 		),
 	} ),

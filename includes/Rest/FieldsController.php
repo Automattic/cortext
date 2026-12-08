@@ -633,12 +633,12 @@ final class FieldsController {
 		if ( ! in_array( $field_id, $existing_ids, true ) ) {
 			return new WP_Error(
 				'cortext_field_not_in_collection',
-				__( 'Field does not belong to this collection.', 'cortext' ),
+				__( 'This property doesn\'t belong to this collection.', 'cortext' ),
 				array( 'status' => 404 )
 			);
 		}
 
-		/* translators: %s: source field title */
+		/* translators: %s: source property title */
 		$copy_title  = trim( sprintf( __( 'Copy of %s', 'cortext' ), $source->post_title ) );
 		$source_type = (string) get_post_meta( $field_id, 'type', true );
 
@@ -647,7 +647,7 @@ final class FieldsController {
 			$reverse       = $reverse_id > 0 ? get_post( $reverse_id ) : null;
 			$reverse_title = '';
 			if ( $reverse instanceof WP_Post ) {
-				/* translators: %s: reverse field title */
+				/* translators: %s: reverse property title */
 				$reverse_title = trim( sprintf( __( 'Copy of %s', 'cortext' ), $reverse->post_title ) );
 			}
 
@@ -871,7 +871,7 @@ final class FieldsController {
 		if ( '' === $source_type ) {
 			return new WP_Error(
 				'cortext_field_type_missing',
-				__( 'Field type could not be determined.', 'cortext' ),
+				__( 'Couldn\'t tell what type this property is.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -1427,7 +1427,7 @@ final class FieldsController {
 			wp_delete_post( $reverse_id, true );
 			return new WP_Error(
 				'cortext_relation_link_failed',
-				__( 'Relation fields could not be linked.', 'cortext' ),
+				__( 'Couldn\'t link the relation properties.', 'cortext' ),
 				array( 'status' => 500 )
 			);
 		}
@@ -1570,7 +1570,7 @@ final class FieldsController {
 				return new WP_Error(
 					'cortext_formula_dependent_invalid',
 					sprintf(
-						/* translators: 1: dependent formula field title, 2: formula error message. */
+						/* translators: 1: dependent formula property title, 2: formula error message. */
 						__( 'Changing this would break “%1$s”: %2$s', 'cortext' ),
 						$title,
 						$compiled->get_error_message()
@@ -1795,7 +1795,7 @@ final class FieldsController {
 		if ( 'relation' !== (string) get_post_meta( $relation_field_id, 'type', true ) ) {
 			return new WP_Error(
 				'cortext_rollup_source_not_relation',
-				__( 'Rollup source field must be a relation.', 'cortext' ),
+				__( 'Rollups need a relation property.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -1806,7 +1806,7 @@ final class FieldsController {
 		if ( $target_field_id < 1 ) {
 			return new WP_Error(
 				'cortext_rollup_target_required',
-				__( 'Rollup target field is required.', 'cortext' ),
+				__( 'Pick a property to roll up.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -1816,7 +1816,7 @@ final class FieldsController {
 		if ( ! in_array( $target_field_id, $target_fields, true ) ) {
 			return new WP_Error(
 				'cortext_rollup_target_invalid',
-				__( 'Rollup target field must belong to the related collection.', 'cortext' ),
+				__( 'Pick a property from the related collection.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -1858,14 +1858,14 @@ final class FieldsController {
 		if ( in_array( $aggregator, self::ROLLUP_NUMERIC_AGGREGATORS, true ) && 'number' !== $target_type ) {
 			return new WP_Error(
 				'cortext_rollup_target_must_be_number',
-				__( 'Numeric rollups must target a number field.', 'cortext' ),
+				__( 'Numeric rollups need a number property.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
 		if ( in_array( $aggregator, self::ROLLUP_DATE_AGGREGATORS, true ) && ! in_array( $target_type, array( 'date', 'datetime' ), true ) ) {
 			return new WP_Error(
 				'cortext_rollup_target_must_be_date',
-				__( 'Date rollups must target a date field.', 'cortext' ),
+				__( 'Date rollups need a date property.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -1936,7 +1936,7 @@ final class FieldsController {
 			wp_delete_post( (int) $field_id, true );
 			return new WP_Error(
 				'cortext_field_attach_failed',
-				__( 'Field could not be attached to the collection.', 'cortext' ),
+				__( 'Couldn\'t add the property to the collection.', 'cortext' ),
 				array( 'status' => 500 )
 			);
 		}

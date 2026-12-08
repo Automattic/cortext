@@ -304,13 +304,12 @@ function LifecycleSidebarList( { state, documentsState, selectedId } ) {
 			</div>
 		);
 	} else if ( roots.length === 0 ) {
-		listContent = (
-			<p className="cortext-lifecycle__message">{ copy.emptyList }</p>
-		);
+		// The canvas says the view is empty, so the list stays quiet.
+		listContent = null;
 	} else if ( items.length === 0 ) {
 		listContent = (
 			<p className="cortext-lifecycle__message">
-				{ __( 'Nothing matches.', 'cortext' ) }
+				{ __( 'No documents match.', 'cortext' ) }
 			</p>
 		);
 	} else {
@@ -413,7 +412,7 @@ function LifecycleSidebarList( { state, documentsState, selectedId } ) {
 						<kbd>⌫</kbd> { copy.secondaryShortcut }
 					</span>
 					<span>
-						<kbd>↑↓</kbd> { __( 'move', 'cortext' ) }
+						<kbd>↑↓</kbd> { __( 'Select', 'cortext' ) }
 					</span>
 				</p>
 			) }

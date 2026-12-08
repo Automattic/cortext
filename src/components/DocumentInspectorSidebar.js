@@ -181,7 +181,7 @@ export function InspectorComplementaryArea( {
 			scope={ INSPECTOR_SCOPE }
 			identifier={ identifier }
 			title={ title }
-			closeLabel={ __( 'Close inspector', 'cortext' ) }
+			closeLabel={ __( 'Close document details', 'cortext' ) }
 			isPinnable={ false }
 			isActiveByDefault={ isActiveByDefault }
 			className="editor-sidebar__panel"
@@ -434,7 +434,7 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 		SKELETON_MIN_VISIBLE_MS
 	);
 	let featuredImagePreview = (
-		<span>{ __( 'Featured image is not available.', 'cortext' ) }</span>
+		<span>{ __( 'Cover is unavailable.', 'cortext' ) }</span>
 	);
 	if ( isResolvingMedia && ! src ) {
 		featuredImagePreview = showMediaSkeleton ? (
@@ -452,7 +452,7 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 	}
 
 	return (
-		<InspectorToolGroup label={ __( 'Featured image', 'cortext' ) }>
+		<InspectorToolGroup label={ __( 'Cover', 'cortext' ) }>
 			{ featuredId > 0 ? (
 				<div className="cortext-document-inspector__featured-image-preview">
 					{ featuredImagePreview }

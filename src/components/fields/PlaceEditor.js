@@ -40,7 +40,7 @@ function SearchResults( { search, onPick, disabled } ) {
 	if ( search.results.length === 0 ) {
 		return (
 			<div className="cortext-relation-edit__empty">
-				{ __( 'No places found.', 'cortext' ) }
+				{ __( 'No places match.', 'cortext' ) }
 			</div>
 		);
 	}

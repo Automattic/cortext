@@ -371,7 +371,7 @@ export default function FieldActionsMenu( {
 					<Infotip
 						description={ description }
 						label={ sprintf(
-							/* translators: %s: field label */
+							/* translators: %s: property name */
 							__( 'About %s', 'cortext' ),
 							label
 						) }
@@ -402,7 +402,7 @@ export default function FieldActionsMenu( {
 								onClick={ () => setIsEditingSettings( true ) }
 							>
 								<Menu.ItemLabel>
-									{ __( 'Property settings', 'cortext' ) }
+									{ __( 'Property settings…', 'cortext' ) }
 								</Menu.ItemLabel>
 							</Menu.Item>
 							{ canFormat ? (
@@ -433,7 +433,7 @@ export default function FieldActionsMenu( {
 									}
 								>
 									<Menu.ItemLabel>
-										{ __( 'Manage choices', 'cortext' ) }
+										{ __( 'Edit options…', 'cortext' ) }
 									</Menu.ItemLabel>
 								</Menu.Item>
 							) : null }
@@ -445,7 +445,7 @@ export default function FieldActionsMenu( {
 									} }
 								>
 									<Menu.ItemLabel>
-										{ __( 'Edit formula', 'cortext' ) }
+										{ __( 'Edit formula…', 'cortext' ) }
 									</Menu.ItemLabel>
 								</Menu.Item>
 							) : null }
@@ -454,7 +454,7 @@ export default function FieldActionsMenu( {
 									onClick={ () => setIsEditingRollup( true ) }
 								>
 									<Menu.ItemLabel>
-										{ __( 'Edit rollup', 'cortext' ) }
+										{ __( 'Edit rollup…', 'cortext' ) }
 									</Menu.ItemLabel>
 								</Menu.Item>
 							) : null }
@@ -498,7 +498,7 @@ export default function FieldActionsMenu( {
 									onClick={ () => setConfirmDelete( true ) }
 								>
 									<Menu.ItemLabel>
-										{ __( 'Delete', 'cortext' ) }
+										{ __( 'Delete…', 'cortext' ) }
 									</Menu.ItemLabel>
 								</Menu.Item>
 							</>
@@ -537,7 +537,7 @@ export default function FieldActionsMenu( {
 					{ dependentRollups.length > 0 ? (
 						<p>
 							{ sprintf(
-								/* translators: %d: number of dependent rollup fields */
+								/* translators: %d: number of dependent rollup properties */
 								_n(
 									'This also deletes %d rollup that uses it:',
 									'This also deletes %d rollups that use it:',
@@ -554,7 +554,7 @@ export default function FieldActionsMenu( {
 					{ dependentFormulas.length > 0 ? (
 						<p>
 							{ sprintf(
-								/* translators: %d: number of dependent formula fields */
+								/* translators: %d: number of dependent formula properties */
 								_n(
 									'This also deletes %d formula that uses it:',
 									'This also deletes %d formulas that use it:',

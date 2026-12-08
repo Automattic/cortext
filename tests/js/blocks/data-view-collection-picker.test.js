@@ -62,7 +62,7 @@ describe( 'CollectionPicker', () => {
 		} );
 
 		expect(
-			await screen.findByText( 'No collections match your search.' )
+			await screen.findByText( 'No collections match.' )
 		).toBeInTheDocument();
 	} );
 

@@ -255,7 +255,7 @@ describe( 'DocumentRow (hierarchical mode)', () => {
 		const { props } = renderRow();
 		fireEvent.click(
 			screen.getByRole( 'button', {
-				name: 'Add a document inside Hello',
+				name: 'New document inside “Hello”',
 			} )
 		);
 		expect( props.onCreateChild ).toHaveBeenCalledWith( 1 );
@@ -267,7 +267,7 @@ describe( 'DocumentRow (hierarchical mode)', () => {
 		} );
 		fireEvent.click(
 			screen.getByRole( 'button', {
-				name: 'Add a document inside Hello',
+				name: 'New document inside “Hello”',
 			} )
 		);
 		expect( props.onCreateChild ).toHaveBeenCalledWith( 1 );

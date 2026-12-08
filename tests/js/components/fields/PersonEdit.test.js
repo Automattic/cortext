@@ -107,7 +107,7 @@ describe( 'PersonEdit', () => {
 		searchPeople.mockImplementation( () => new Promise( () => {} ) );
 		await renderEdit();
 		expect(
-			screen.queryByText( 'No people found.' )
+			screen.queryByText( 'No people match.' )
 		).not.toBeInTheDocument();
 	} );
 
@@ -154,7 +154,7 @@ describe( 'PersonEdit', () => {
 		await settle();
 
 		expect(
-			screen.queryByText( 'No people found.' )
+			screen.queryByText( 'No people match.' )
 		).not.toBeInTheDocument();
 		await click( 'Add “Rosa Ortega”' );
 		expect( onSave ).toHaveBeenLastCalledWith( {

@@ -4737,7 +4737,7 @@ test.describe( 'Collection view block', () => {
 			await tagsLabelButton.click();
 			await expect(
 				detailCanvas.getByRole( 'menuitem', {
-					name: 'Manage choices',
+					name: 'Edit options…',
 				} )
 			).toBeVisible();
 			await expect(

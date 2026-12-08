@@ -29,7 +29,7 @@ export default function EmptyState( { isWorkspaceEmpty = false } ) {
 			</h2>
 			<p className="cortext-canvas__empty-text">
 				{ __(
-					'Add some sample collections and documents to see how Cortext works, bring your stuff from Notion, or create your first collection from scratch.',
+					'Add some demo collections and documents to see how Cortext works, bring your stuff from Notion, or create your first collection from scratch.',
 					'cortext'
 				) }
 			</p>

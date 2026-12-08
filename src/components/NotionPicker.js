@@ -389,7 +389,7 @@ export default function NotionPicker( {
 			{ renderLevel( '', 0 ) ??
 				( needle && (
 					<Text variant="muted">
-						{ __( 'Nothing matches that search.', 'cortext' ) }
+						{ __( 'No pages match.', 'cortext' ) }
 					</Text>
 				) ) }
 			{ items.length > 0 && (

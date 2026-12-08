@@ -161,7 +161,7 @@ function DetailShell( {
 	setArePropertiesVisible,
 } ) {
 	const fieldCountLabel = sprintf(
-		/* translators: %d: Number of row fields. */
+		/* translators: %d: number of properties on the document. */
 		_n( '%d property', '%d properties', fields.length, 'cortext' ),
 		fields.length
 	);

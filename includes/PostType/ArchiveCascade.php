@@ -593,7 +593,7 @@ final class ArchiveCascade {
 		if ( $result instanceof WP_Error || 0 === $result ) {
 			return new WP_Error(
 				'cortext_document_unarchive_failed',
-				__( 'Couldn\'t restore the document.', 'cortext' ),
+				__( 'Couldn\'t unarchive the document.', 'cortext' ),
 				array( 'status' => 500 )
 			);
 		}

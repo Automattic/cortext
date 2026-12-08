@@ -97,12 +97,12 @@ describe( 'LifecycleView as Trash', () => {
 } );
 
 describe( 'LifecycleView as Archived', () => {
-	it( 'says when nothing is archived and that it stays until restored', () => {
+	it( 'says when nothing is archived and that it stays until unarchived', () => {
 		setTrash( [] );
 		render( <LifecycleView state={ ARCHIVED } isActive /> );
 		expect( screen.getByText( 'Nothing archived' ) ).toBeInTheDocument();
 		expect(
-			screen.getByText( /until you restore them/ )
+			screen.getByText( /until you unarchive them/ )
 		).toBeInTheDocument();
 	} );
 } );

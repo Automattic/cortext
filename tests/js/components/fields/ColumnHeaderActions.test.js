@@ -525,7 +525,7 @@ describe( 'ColumnHeaderActions', () => {
 		);
 
 		fireEvent.click(
-			await screen.findByRole( 'button', { name: 'Property settings' } )
+			await screen.findByRole( 'button', { name: 'Property settings…' } )
 		);
 		fireEvent.change( screen.getByLabelText( 'Description' ), {
 			target: { value: 'How editors should fill this field.' },
@@ -611,7 +611,7 @@ describe( 'ColumnHeaderActions', () => {
 		);
 
 		fireEvent.click(
-			await screen.findByRole( 'button', { name: 'Property settings' } )
+			await screen.findByRole( 'button', { name: 'Property settings…' } )
 		);
 
 		expect(
@@ -660,7 +660,7 @@ describe( 'ColumnHeaderActions', () => {
 		);
 
 		fireEvent.click(
-			await screen.findByRole( 'button', { name: 'Property settings' } )
+			await screen.findByRole( 'button', { name: 'Property settings…' } )
 		);
 
 		expect( screen.getByLabelText( 'Description' ) ).toBeInTheDocument();
@@ -768,7 +768,7 @@ describe( 'ColumnHeaderActions', () => {
 		render( <Harness collectionId={ 5 } recordId={ 77 } /> );
 
 		fireEvent.click(
-			await screen.findByRole( 'button', { name: 'Delete' } )
+			await screen.findByRole( 'button', { name: 'Delete…' } )
 		);
 
 		expect(
@@ -808,7 +808,7 @@ describe( 'ColumnHeaderActions', () => {
 		render( <Harness collectionId={ 5 } recordId={ 77 } /> );
 
 		fireEvent.click(
-			await screen.findByRole( 'button', { name: 'Delete' } )
+			await screen.findByRole( 'button', { name: 'Delete…' } )
 		);
 
 		expect(
@@ -836,7 +836,7 @@ describe( 'ColumnHeaderActions', () => {
 		render( <Harness collectionId={ 5 } recordId={ 77 } /> );
 
 		expect(
-			await screen.findByRole( 'button', { name: 'Manage choices' } )
+			await screen.findByRole( 'button', { name: 'Edit options…' } )
 		).toBeInTheDocument();
 		expect(
 			screen.getByRole( 'button', { name: 'Change type…' } )

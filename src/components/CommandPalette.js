@@ -82,7 +82,7 @@ function documentTitle( doc ) {
 		return title;
 	}
 	return sprintf(
-		/* translators: 1: row title, 2: collection title */
+		/* translators: 1: document title, 2: collection title */
 		__( '%1$s in %2$s', 'cortext' ),
 		title,
 		collectionTitle
@@ -185,7 +185,7 @@ function RecentCommandRegistration( { canvasRef, recent } ) {
 		name: `cortext/recent/${ recent.id }`,
 		label: documentTitle( recent ),
 		searchLabel: sprintf(
-			/* translators: %s: recent item title */
+			/* translators: %s: title of a recent document */
 			__( 'Open recent: %s', 'cortext' ),
 			documentTitle( recent )
 		),
