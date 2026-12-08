@@ -43,6 +43,22 @@ final class FieldValueIndex {
 	public const TEXT_INDEX_LENGTH       = 191;
 	private const PAGE_SIZE              = 500;
 
+	/**
+	 * Index table columns with their `$wpdb` formats, in write order.
+	 */
+	private const COLUMN_FORMATS = array(
+		'row_id'            => '%d',
+		'collection_id'     => '%d',
+		'field_id'          => '%d',
+		'value_seq'         => '%d',
+		'value_text'        => '%s',
+		'value_text_length' => '%d',
+		'value_number'      => '%f',
+		'value_date'        => '%s',
+		'value_date_end'    => '%s',
+		'post_status'       => '%s',
+	);
+
 	private static int $sync_suspensions             = 0;
 	private static array $table_exists_cache         = array();
 	private static array $pending_row_fields         = array();
@@ -456,6 +472,86 @@ final class FieldValueIndex {
 		return $indexed;
 	}
 
+	/**
+	 * Re-indexes one field on many rows, with the same result as calling
+	 * `index_row_field` on each. Rows, their meta and their collections load
+	 * in three queries, and the index is rewritten with one DELETE plus one
+	 * multi-row INSERT per page, however many rows there are.
+	 *
+	 * @param int[] $row_ids  Row document ids.
+	 * @param int   $field_id Field to re-index.
+	 * @return int Index rows written.
+	 */
+	public function index_rows_field( array $row_ids, int $field_id ): int {
+		$row_ids = array_values( array_unique( array_map( 'intval', $row_ids ) ) );
+		if ( count( $row_ids ) === 0 || ! $this->can_write() ) {
+			return 0;
+		}
+
+		_prime_post_caches( $row_ids, false, true );
+		$scopes = array();
+		$rows   = array();
+		foreach ( $this->owning_collections_for_rows_field( $row_ids, $field_id ) as $row_id => $collection_ids ) {
+			foreach ( $collection_ids as $collection_id ) {
+				$scopes[ $collection_id ][] = $row_id;
+				array_push( $rows, ...$this->index_rows_for_row_field( $row_id, $field_id, $collection_id ) );
+			}
+		}
+		if ( count( $scopes ) === 0 ) {
+			return 0;
+		}
+
+		global $wpdb;
+
+		$table   = $this->table_name();
+		$clauses = array();
+		foreach ( $scopes as $collection_id => $scope_row_ids ) {
+			$clauses[] = sprintf( '(collection_id = %d AND row_id IN (%s))', $collection_id, implode( ',', $scope_row_ids ) );
+		}
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Integer ids only; the table name comes from this plugin.
+		$deleted = $wpdb->query(
+			$wpdb->prepare( "DELETE FROM {$table} WHERE field_id = %d AND (", $field_id ) . implode( ' OR ', $clauses ) . ')'
+		);
+		// phpcs:enable
+		if ( false === $deleted ) {
+			$this->mark_stale( __( 'Cortext could not write to the field-value index.', 'cortext' ) );
+			return 0;
+		}
+
+		$columns = implode( ', ', array_keys( self::COLUMN_FORMATS ) );
+		$written = 0;
+		foreach ( array_chunk( $rows, self::PAGE_SIZE ) as $page ) {
+			$values = implode( ', ', array_map( array( $this, 'insert_values' ), $page ) );
+			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Each value is prepared in `insert_values`.
+			$inserted = $wpdb->query( "INSERT INTO {$table} ({$columns}) VALUES {$values}" );
+			// phpcs:enable
+			if ( false === $inserted ) {
+				$this->mark_stale( __( 'Cortext could not write to the field-value index.', 'cortext' ) );
+				return $written;
+			}
+			$written += count( $page );
+		}
+
+		return $written;
+	}
+
+	/**
+	 * One prepared `(...)` tuple for a multi-row INSERT. Null stays SQL NULL,
+	 * as `$wpdb->insert` writes it.
+	 *
+	 * @param array<string,mixed> $row Index row keyed by column.
+	 */
+	private function insert_values( array $row ): string {
+		global $wpdb;
+
+		$values = array();
+		foreach ( self::COLUMN_FORMATS as $column => $format ) {
+			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders -- The format comes from COLUMN_FORMATS.
+			$values[] = null === $row[ $column ] ? 'NULL' : $wpdb->prepare( $format, $row[ $column ] );
+		}
+		return '(' . implode( ', ', $values ) . ')';
+	}
+
 	public function index_known_value( int $row_id, int $field_id, string $field_type, mixed $value, ?int $collection_id = null, ?string $post_status = null ): int {
 		if ( ! $this->can_write() || '' === $field_type || 'rollup' === $field_type ) {
 			return 0;
@@ -531,7 +627,7 @@ final class FieldValueIndex {
 			$result = $wpdb->replace(
 				$this->table_name(),
 				$rows[0],
-				array( '%d', '%d', '%d', '%d', '%s', '%d', '%f', '%s', '%s', '%s' )
+				array_values( self::COLUMN_FORMATS )
 			);
 			if ( false === $result ) {
 				$this->mark_stale( __( 'Cortext could not write to the field-value index.', 'cortext' ) );
@@ -559,7 +655,7 @@ final class FieldValueIndex {
 			$result = $wpdb->insert(
 				$this->table_name(),
 				$row,
-				array( '%d', '%d', '%d', '%d', '%s', '%d', '%f', '%s', '%s', '%s' )
+				array_values( self::COLUMN_FORMATS )
 			);
 			if ( false === $result ) {
 				$this->mark_stale( __( 'Cortext could not write to the field-value index.', 'cortext' ) );
@@ -1369,17 +1465,36 @@ final class FieldValueIndex {
 	 * @return int[]
 	 */
 	private function owning_collections_for_field( int $row_id, int $field_id ): array {
-		$post = get_post( $row_id );
-		if ( ! $post instanceof WP_Post || Document::POST_TYPE !== $post->post_type ) {
+		return $this->owning_collections_for_rows_field( array( $row_id ), $field_id )[ $row_id ] ?? array();
+	}
+
+	/**
+	 * `owning_collections_for_field` for many rows, with one term query.
+	 *
+	 * @param int[] $row_ids  Row document ids.
+	 * @param int   $field_id Field id whose value is being indexed.
+	 * @return array<int,int[]> Collection ids keyed by row id. Rows with none are left out.
+	 */
+	private function owning_collections_for_rows_field( array $row_ids, int $field_id ): array {
+		$row_ids = array_values(
+			array_filter(
+				$row_ids,
+				static function ( int $row_id ): bool {
+					$post = get_post( $row_id );
+					return $post instanceof WP_Post && Document::POST_TYPE === $post->post_type;
+				}
+			)
+		);
+		if ( count( $row_ids ) === 0 ) {
 			return array();
 		}
 
 		$terms = wp_get_object_terms(
-			$row_id,
+			$row_ids,
 			TraitTaxonomy::TAXONOMY,
-			array( 'fields' => 'all' )
+			array( 'fields' => 'all_with_object_id' )
 		);
-		if ( ! is_array( $terms ) || count( $terms ) === 0 ) {
+		if ( ! is_array( $terms ) ) {
 			return array();
 		}
 
@@ -1391,11 +1506,11 @@ final class FieldValueIndex {
 			}
 			$field_ids = array_map( 'intval', Document::collection_field_ids( $collection_id ) );
 			if ( in_array( $field_id, $field_ids, true ) ) {
-				$owners[ $collection_id ] = true;
+				$owners[ (int) $term->object_id ][ $collection_id ] = $collection_id;
 			}
 		}
 
-		return array_keys( $owners );
+		return array_map( 'array_values', $owners );
 	}
 
 	private function is_field_meta_key( string $meta_key ): bool {

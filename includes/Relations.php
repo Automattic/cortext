@@ -518,24 +518,14 @@ final class Relations {
 
 	/**
 	 * Pushes a relation field's new state into the field-value index for every
-	 * row we touched. Replaces the per-row queue the meta hooks would have
-	 * populated; without it the sidecar would silently drift.
+	 * row we touched, in one batch. Replaces the per-row queue the meta hooks
+	 * would have populated; without it the sidecar would silently drift.
 	 *
-	 * @param int[]    $rows          Touched row ids.
-	 * @param int      $field_id      Relation field to re-index (forward or reverse).
-	 * @param int|null $collection_id Rows' collection id, or null to resolve per row.
+	 * @param int[] $rows     Touched row ids.
+	 * @param int   $field_id Relation field to re-index (forward or reverse).
 	 */
-	private static function reindex_targets( array $rows, int $field_id, ?int $collection_id = null ): void {
-		if ( count( $rows ) === 0 ) {
-			return;
-		}
-		$index = new FieldValueIndex();
-		if ( ! $index->can_write() ) {
-			return;
-		}
-		foreach ( array_unique( $rows ) as $row_id ) {
-			$index->index_row_field( $row_id, $field_id, $collection_id );
-		}
+	private static function reindex_targets( array $rows, int $field_id ): void {
+		( new FieldValueIndex() )->index_rows_field( $rows, $field_id );
 	}
 
 	/**
