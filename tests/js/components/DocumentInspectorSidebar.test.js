@@ -4,6 +4,7 @@ import { useEffect } from '@wordpress/element';
 let mockActiveArea;
 let mockIsSmall;
 let mockEntityProps = {};
+let mockIsRevisionsMode = false;
 const mockEditEntityRecord = jest.fn();
 const mockEnableComplementaryArea = jest.fn();
 const mockDisableComplementaryArea = jest.fn();
@@ -43,7 +44,9 @@ jest.mock( '@wordpress/components', () => {
 				{ children }
 			</button>
 		),
-		Disabled: ( { children } ) => <>{ children }</>,
+		Disabled: ( { children, isDisabled = true } ) => (
+			<div data-disabled={ String( isDisabled ) }>{ children }</div>
+		),
 		Notice: ( { children } ) => <>{ children }</>,
 		PanelBody: ( { title, children } ) => (
 			<section aria-label={ title }>{ children }</section>
@@ -99,6 +102,9 @@ jest.mock( '@wordpress/data', () => ( {
 				getEntityRecord: () => null,
 				getBlocks: () => [],
 				getSettings: () => ( {} ),
+				getCurrentPostAttribute: () => undefined,
+				isPostLocked: () => false,
+				getSelectedBlockClientId: () => null,
 			};
 		} ),
 } ) );
@@ -154,6 +160,12 @@ jest.mock(
 	'../../../src/components/DocumentIdentityControls',
 	() => () => null
 );
+jest.mock( '../../../src/components/RevisionPropertiesDiff', () => () => (
+	<div data-testid="revision-properties-diff" />
+) );
+jest.mock( '../../../src/components/RevisionRestoreChanges', () => () => (
+	<div data-testid="revision-restore-changes" />
+) );
 jest.mock( '../../../src/components/Skeleton', () => ( {
 	SkeletonBlock: () => null,
 } ) );
@@ -203,9 +215,16 @@ jest.mock( '../../../src/components/ActiveEditorContext', () => ( {
 		lockEditors: mockLockEditors,
 	} ),
 } ) );
+jest.mock( '../../../src/hooks/useRevisions', () => ( {
+	useRevisionControls: () => ( { isRevisionsMode: mockIsRevisionsMode } ),
+	useRevisionedDocumentIdentity: ( { featuredId, meta } ) => ( {
+		featuredId,
+		iconMeta: meta?.cortext_document_icon ?? '',
+	} ),
+} ) );
 
 import apiFetch from '@wordpress/api-fetch';
-import {
+import DocumentInspectorSidebar, {
 	CollectionSingularNameControl,
 	DOCUMENT_INSPECTOR,
 	DocumentInspectorContent,
@@ -532,5 +551,38 @@ describe( 'DocumentInspectorContent', () => {
 			screen.queryByRole( 'region', { name: 'Identity' } )
 		).toBeNull();
 		expect( screen.getByTestId( 'traits-panel' ) ).toBeInTheDocument();
+	} );
+} );
+
+describe( 'DocumentInspectorSidebar', () => {
+	afterEach( () => {
+		mockIsRevisionsMode = false;
+	} );
+
+	it( 'shows a previewed revision read-only, without document actions', () => {
+		mockIsRevisionsMode = true;
+
+		render( <DocumentInspectorSidebar postId={ 7 } postType="page" /> );
+
+		const diff = screen.getByTestId( 'revision-properties-diff' );
+		expect( diff.closest( '[data-disabled]' ) ).toHaveAttribute(
+			'data-disabled',
+			'true'
+		);
+		expect(
+			screen.getByTestId( 'revision-restore-changes' )
+		).toBeInTheDocument();
+		expect( screen.getAllByText( 'Revision' ).length ).toBeGreaterThan( 0 );
+		expect( screen.queryByTestId( 'traits-panel' ) ).toBeNull();
+		expect(
+			screen.queryByRole( 'button', { name: 'Archive' } )
+		).toBeNull();
+	} );
+
+	it( 'shows the document panels outside a revision preview', () => {
+		render( <DocumentInspectorSidebar postId={ 7 } postType="page" /> );
+
+		expect( screen.getByTestId( 'traits-panel' ) ).toBeInTheDocument();
+		expect( screen.queryByTestId( 'revision-properties-diff' ) ).toBeNull();
 	} );
 } );

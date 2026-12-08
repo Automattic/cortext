@@ -9,6 +9,7 @@ import {
 import { useDispatch } from '@wordpress/data';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import {
+	backup,
 	box as archiveIcon,
 	chevronRight,
 	home as homeIcon,
@@ -19,12 +20,17 @@ import {
 	starFilled,
 	unlock,
 } from '@wordpress/icons';
+import { store as interfaceStore } from '@wordpress/interface';
 import { store as noticesStore } from '@wordpress/notices';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 
 import { collectionIcon } from '../cortextIcons';
 import FrozenBadge from '../FrozenBadge';
 import { useDocumentActions, useDocumentRecord } from '../../documents';
+import {
+	INSPECTOR_SCOPE,
+	REVISION_HISTORY_PANEL,
+} from '../editorPanelConstants';
 import { useSurfaceFocusIntent } from '../SurfaceFocusContext';
 
 /**
@@ -92,6 +98,7 @@ export default function DocumentRow( {
 	const { rename, duplicate, archive, trash, freeze, unfreeze } =
 		useDocumentActions();
 	const isFrozen = Boolean( record.cortext_frozen );
+	const { enableComplementaryArea } = useDispatch( interfaceStore );
 	const { createErrorNotice } = useDispatch( noticesStore );
 
 	const recordId = record.id;
@@ -475,6 +482,19 @@ export default function DocumentRow( {
 										} }
 									>
 										{ __( 'Duplicate', 'cortext' ) }
+									</MenuItem>
+									<MenuItem
+										icon={ backup }
+										onClick={ () => {
+											onSelect( record );
+											enableComplementaryArea(
+												INSPECTOR_SCOPE,
+												REVISION_HISTORY_PANEL
+											);
+											onClose();
+										} }
+									>
+										{ __( 'History', 'cortext' ) }
 									</MenuItem>
 									<MenuItem
 										icon={ archiveIcon }

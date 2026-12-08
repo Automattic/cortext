@@ -123,16 +123,13 @@ function Entry( { title, entry } ) {
 }
 
 /**
- * Clock button for the top bar of a page and the peek. Its tooltip says when
- * the document was last edited and by whom; clicking it shows who created it
- * and who edited it last. Reads the saved record, so it follows every save.
+ * Who created the document and who edited it last, from the saved record, so
+ * it follows every save. Null until the record has a creation date.
  *
- * @param {Object} props
- * @param {number} props.postId    Document ID.
- * @param {string} props.className Class for the button, to match its toolbar.
- * @param {string} props.size      Button size, to match its toolbar.
+ * @param {number} postId Document ID.
+ * @return {Object|null} Output of `documentEditedInfo()`.
  */
-export default function DocumentEditedInfo( { postId, className, size } ) {
+export function useDocumentEditedInfo( postId ) {
 	const record = useSelect(
 		( select ) =>
 			postId
@@ -144,7 +141,45 @@ export default function DocumentEditedInfo( { postId, className, size } ) {
 				: null,
 		[ postId ]
 	);
-	const info = documentEditedInfo( record );
+	return documentEditedInfo( record );
+}
+
+/**
+ * The "Last edited" and "Created" lines.
+ *
+ * @param {Object} props
+ * @param {Object} props.info Output of `documentEditedInfo()`.
+ */
+export function DocumentEditedDetails( { info } ) {
+	return (
+		<dl className="cortext-document-edited__details">
+			{ info.edited ? (
+				<Entry
+					title={ __( 'Last edited', 'cortext' ) }
+					entry={ info.edited }
+				/>
+			) : null }
+			<Entry
+				title={ __( 'Created', 'cortext' ) }
+				entry={ info.created }
+			/>
+		</dl>
+	);
+}
+
+/**
+ * Clock button for the peek's top bar. Its tooltip says when the document was
+ * last edited and by whom; clicking it shows who created it and who edited it
+ * last. The editor's top bar has the History button instead, which carries
+ * the same tooltip and details.
+ *
+ * @param {Object} props
+ * @param {number} props.postId    Document ID.
+ * @param {string} props.className Class for the button, to match its toolbar.
+ * @param {string} props.size      Button size, to match its toolbar.
+ */
+export default function DocumentEditedInfo( { postId, className, size } ) {
+	const info = useDocumentEditedInfo( postId );
 	if ( ! info ) {
 		return null;
 	}
@@ -165,20 +200,7 @@ export default function DocumentEditedInfo( { postId, className, size } ) {
 					onClick={ onToggle }
 				/>
 			) }
-			renderContent={ () => (
-				<dl className="cortext-document-edited__details">
-					{ info.edited ? (
-						<Entry
-							title={ __( 'Last edited', 'cortext' ) }
-							entry={ info.edited }
-						/>
-					) : null }
-					<Entry
-						title={ __( 'Created', 'cortext' ) }
-						entry={ info.created }
-					/>
-				</dl>
-			) }
+			renderContent={ () => <DocumentEditedDetails info={ info } /> }
 		/>
 	);
 }

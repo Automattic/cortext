@@ -55,6 +55,14 @@ import DocumentIcon from './DocumentIcon';
 import DocumentIdentityControls from './DocumentIdentityControls';
 import KindOfPanel from './KindOfPanel';
 import { SkeletonBlock } from './Skeleton';
+import RevisionPropertiesDiff from './RevisionPropertiesDiff';
+import RevisionRestoreChanges from './RevisionRestoreChanges';
+import {
+	BLOCK_INSPECTOR,
+	DOCUMENT_INSPECTOR,
+	INSPECTOR_SCOPE,
+	isInspectorArea,
+} from './editorPanelConstants';
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../hooks/useDelayedFlag';
@@ -68,6 +76,10 @@ import { unlock } from '../lock-unlock';
 import { useFavorites } from '../hooks/useFavorites';
 import { useWorkspaceHome } from '../hooks/useWorkspaceHome';
 import {
+	useRevisionControls,
+	useRevisionedDocumentIdentity,
+} from '../hooks/useRevisions';
+import {
 	archiveDocument,
 	archiveSaveFailureMessage,
 	freezeDocument,
@@ -79,13 +91,12 @@ import { useActiveEditor } from './ActiveEditorContext';
 
 const { Tabs } = unlock( componentsPrivateApis );
 
-export const INSPECTOR_SCOPE = 'cortext';
-export const DOCUMENT_INSPECTOR = 'cortext/document-inspector';
-export const BLOCK_INSPECTOR = 'cortext/block-inspector';
-
-export function isInspectorArea( area ) {
-	return area === DOCUMENT_INSPECTOR || area === BLOCK_INSPECTOR;
-}
+export {
+	BLOCK_INSPECTOR,
+	DOCUMENT_INSPECTOR,
+	INSPECTOR_SCOPE,
+	isInspectorArea,
+} from './editorPanelConstants';
 
 export function getActiveInspectorArea( select ) {
 	try {
@@ -214,7 +225,11 @@ function InspectorToolGroup( { label, children } ) {
 
 function DocumentIconInspectorControls( { postId, postType } ) {
 	const [ meta ] = useEntityProp( 'postType', postType, 'meta', postId );
-	const iconMeta = meta?.cortext_document_icon ?? '';
+	const { iconMeta } = useRevisionedDocumentIdentity( {
+		postId,
+		postType,
+		meta,
+	} );
 	const { coverIndex, hasCoverBlock, iconBlockId } = useSelect(
 		( select ) => {
 			const blocks = select( blockEditorStore ).getBlocks();
@@ -345,10 +360,15 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 		'featured_media',
 		postId
 	);
+	const { featuredId: displayFeaturedId } = useRevisionedDocumentIdentity( {
+		postId,
+		postType,
+		featuredId,
+	} );
 	const { record: media, isResolving: isResolvingMedia } = useEntityRecord(
 		'root',
 		'media',
-		featuredId || 0
+		displayFeaturedId || 0
 	);
 	const coverBlockId = useSelect(
 		( select ) =>
@@ -453,7 +473,7 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 
 	return (
 		<InspectorToolGroup label={ __( 'Featured image', 'cortext' ) }>
-			{ featuredId > 0 ? (
+			{ displayFeaturedId > 0 ? (
 				<div className="cortext-document-inspector__featured-image-preview">
 					{ featuredImagePreview }
 				</div>
@@ -463,7 +483,7 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 					<MediaPicker
 						allowedTypes={ [ 'image' ] }
 						postId={ postId }
-						value={ featuredId }
+						value={ displayFeaturedId }
 						onSelect={ setFeaturedImage }
 						render={ ( { open } ) => (
 							<Button
@@ -473,14 +493,14 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 								disabled={ isSaving }
 								__next40pxDefaultSize
 							>
-								{ featuredId > 0
+								{ displayFeaturedId > 0
 									? __( 'Change', 'cortext' )
 									: __( 'Add', 'cortext' ) }
 							</Button>
 						) }
 					/>
 				</MediaUploadCheck>
-				{ featuredId > 0 ? (
+				{ displayFeaturedId > 0 ? (
 					<Button
 						variant="tertiary"
 						isDestructive
@@ -858,6 +878,24 @@ export function InspectorFrame( { children, isLocked, isDimmed = false } ) {
 	);
 }
 
+// Revision inspector: the identity the revision carried, what a restore would
+// overwrite on the row, then the properties that changed against the previous
+// revision. Documents without property fields still get the identity panel,
+// so the tab is never empty.
+function RevisionInspectorContent( { postId, postType } ) {
+	return (
+		<div className="cortext-document-inspector">
+			<PageIdentityInspectorPanel
+				postId={ postId }
+				postType={ postType }
+				title={ __( 'Identity', 'cortext' ) }
+			/>
+			<RevisionRestoreChanges />
+			<RevisionPropertiesDiff />
+		</div>
+	);
+}
+
 export default function DocumentInspectorSidebar( {
 	isLocked = false,
 	areActionsLocked = isLocked,
@@ -870,7 +908,10 @@ export default function DocumentInspectorSidebar( {
 		postId || 0
 	);
 	const isCollection = definesTrait( currentRecord );
-	const documentTabLabel = __( 'Document', 'cortext' );
+	const { isRevisionsMode } = useRevisionControls( { postId, postType } );
+	const documentTabLabel = isRevisionsMode
+		? __( 'Revision', 'cortext' )
+		: __( 'Document', 'cortext' );
 	const readOnlyState = useSelect( selectCurrentPostReadOnlyState, [] );
 	const isStoreLocked = useSelect(
 		( select ) => select( editorStore ).isPostLocked?.() ?? false,
@@ -898,6 +939,9 @@ export default function DocumentInspectorSidebar( {
 	const isCanvasOwnerSelected = useIsCanvasOwnerSelected( postType, postId );
 	const showBlockTab = useSelect(
 		( select ) => {
+			if ( isRevisionsMode ) {
+				return false;
+			}
 			const store = select( blockEditorStore );
 			const clientId = store.getSelectedBlockClientId();
 			if ( ! clientId ) {
@@ -910,7 +954,7 @@ export default function DocumentInspectorSidebar( {
 				store.getBlockName( clientId ) !== 'cortext/document-properties'
 			);
 		},
-		[ isCanvasOwnerSelected ]
+		[ isCanvasOwnerSelected, isRevisionsMode ]
 	);
 	const selectedTabId =
 		isInspectorArea( activeArea ) &&
@@ -951,12 +995,21 @@ export default function DocumentInspectorSidebar( {
 				isActiveByDefault
 				tabs={ tabs }
 			>
-				<DocumentInspectorContent
-					postId={ postId }
-					postType={ postType }
-					isCollection={ isCollection }
-					{ ...lockProps }
-				/>
+				{ isRevisionsMode ? (
+					<InspectorFrame isLocked isDimmed={ isLastingReadOnly }>
+						<RevisionInspectorContent
+							postId={ postId }
+							postType={ postType }
+						/>
+					</InspectorFrame>
+				) : (
+					<DocumentInspectorContent
+						postId={ postId }
+						postType={ postType }
+						isCollection={ isCollection }
+						{ ...lockProps }
+					/>
+				) }
 			</InspectorComplementaryArea>
 			{ showBlockTab && (
 				<InspectorComplementaryArea

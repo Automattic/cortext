@@ -22,6 +22,7 @@ use Cortext\Documents\KindOfBackfill;
 use Cortext\Editor\DocumentCoverBlock;
 use Cortext\Editor\DocumentIconBlock;
 use Cortext\Editor\DocumentPropertiesBlock;
+use Cortext\Editor\RevisionMetaFormat;
 use Cortext\Editor\RevisionThrottle;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\FieldValueIndex;
@@ -52,6 +53,7 @@ use Cortext\Rest\NotionController;
 use Cortext\Rest\NotionExportController;
 use Cortext\Rest\PostLocksController;
 use Cortext\Rest\RecentsController;
+use Cortext\Rest\RestoreRevisionController;
 use Cortext\Rest\RowsController;
 use Cortext\Rest\SampleContentController;
 use Cortext\Rest\SidebarTreePreferencesController;
@@ -99,6 +101,7 @@ final class Plugin {
 		$trash_cascade = new TrashCascade();
 		$trash_cascade->register();
 
+		( new RevisionMetaFormat() )->register();
 		( new RevisionThrottle() )->register();
 		( new DocumentIconBlock() )->register();
 		( new DocumentCoverBlock() )->register();
@@ -109,6 +112,7 @@ final class Plugin {
 		( new BacklinksController() )->register();
 		( new DocumentLocatorController() )->register();
 		( new DocumentsController( null, $trash_cascade, $archive_cascade ) )->register();
+		( new RestoreRevisionController() )->register();
 		( new ExperimentsController() )->register();
 		( new PostLocksController() )->register();
 		( new RecentsController() )->register();

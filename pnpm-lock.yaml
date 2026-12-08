@@ -42,6 +42,9 @@ importers:
       '@emotion/react':
         specifier: ^11.14.0
         version: 11.14.0(react@18.3.1)(supports-color@10.2.2)
+      '@floating-ui/react-dom':
+        specifier: ^2.1.8
+        version: 2.1.9(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@tanstack/react-router':
         specifier: ^1.170.46
         version: 1.170.46(react-dom@18.3.1(react@18.3.1))(react@18.3.1)

@@ -248,6 +248,7 @@ final class Document {
 				'type'              => 'string',
 				'single'            => false,
 				'show_in_rest'      => true,
+				'revisions_enabled' => true,
 				'sanitize_callback' => 'sanitize_text_field',
 			)
 		);
@@ -283,6 +284,7 @@ final class Document {
 						'additionalProperties' => false,
 					),
 				),
+				'revisions_enabled' => true,
 				'sanitize_callback' => array( self::class, 'sanitize_detail_layout' ),
 				'auth_callback'     => static function ( $allowed, $meta_key, $post_id ): bool {
 					return current_user_can( 'edit_post', (int) $post_id );
@@ -566,6 +568,46 @@ final class Document {
 	}
 
 	/**
+	 * Returns every non-deleted field from every trait applied to a row.
+	 *
+	 * @param int $post_id Document ID.
+	 * @return array<int,int> Map of field ID to collection ID.
+	 */
+	public static function trait_field_contexts( int $post_id ): array {
+		$terms = wp_get_object_terms(
+			$post_id,
+			TraitTaxonomy::TAXONOMY,
+			array( 'fields' => 'all' )
+		);
+		if ( ! is_array( $terms ) ) {
+			return array();
+		}
+
+		$contexts = array();
+		foreach ( $terms as $term ) {
+			$collection_id = TraitTaxonomy::trait_id_from_slug( (string) $term->slug );
+			$collection    = get_post( $collection_id );
+			if (
+				$collection_id < 1
+				|| ! $collection instanceof WP_Post
+				|| self::POST_TYPE !== $collection->post_type
+				|| ! self::is_collection( $collection_id )
+			) {
+				continue;
+			}
+
+			foreach ( self::collection_field_ids( $collection_id ) as $field_id ) {
+				$field = get_post( $field_id );
+				if ( $field instanceof WP_Post && Field::POST_TYPE === $field->post_type ) {
+					$contexts[ $field_id ] ??= $collection_id;
+				}
+			}
+		}
+
+		return $contexts;
+	}
+
+	/**
 	 * Returns the collections a row created in the given one shows: that
 	 * collection, unless it is in the trash, and the live ones it is a kind
 	 * of, which the row joins too.
@@ -757,9 +799,10 @@ final class Document {
 				$wp_meta = 'integer';
 			}
 			$config = array(
-				'type'         => $wp_meta,
-				'single'       => ! $is_multi,
-				'show_in_rest' => 'formula' !== $type,
+				'type'              => $wp_meta,
+				'single'            => ! $is_multi,
+				'show_in_rest'      => 'formula' !== $type,
+				'revisions_enabled' => true,
 			);
 			if ( 'date' === $type || 'datetime' === $type ) {
 				$config['sanitize_callback'] = static fn( $value ) => DateValue::normalize( $value, $type );
@@ -775,6 +818,7 @@ final class Document {
 						'type'              => 'string',
 						'single'            => true,
 						'show_in_rest'      => true,
+						'revisions_enabled' => true,
 						'sanitize_callback' => array( PlaceValue::class, 'normalize_coords' ),
 					)
 				);

@@ -57,9 +57,11 @@ jest.mock( '@wordpress/components', () => {
 		),
 		__unstableMotion: { div: MotionDiv },
 		Button: ( { children } ) => <button>{ children }</button>,
+		Tooltip: ( { children } ) => children,
 	};
 } );
 jest.mock( '@wordpress/icons', () => ( {
+	backup: 'backup',
 	closeSmall: 'close-small',
 	cog: 'cog',
 	pencil: 'pencil',
@@ -74,6 +76,12 @@ jest.mock( '../../../src/components/initEditor', () => ( {
 jest.mock( '../../../src/hooks/useAutosave', () => jest.fn() );
 jest.mock( '../../../src/hooks/useDelayedFlag', () => jest.fn() );
 jest.mock( '../../../src/hooks/usePostLock', () => jest.fn() );
+jest.mock( '../../../src/hooks/useRevisions', () => ( {
+	useRevisionControls: () => ( {
+		isAvailable: false,
+		isRevisionsMode: false,
+	} ),
+} ) );
 jest.mock( '../../../src/hooks/viewTransition', () => ( {
 	withViewTransition: jest.fn(),
 } ) );
@@ -104,6 +112,8 @@ jest.mock( '../../../src/components/DocumentPublishToggle', () =>
 	jest.fn( () => null )
 );
 jest.mock( '../../../src/components/EditorBody', () => jest.fn( () => null ) );
+jest.mock( '../../../src/components/RevisionHistoryPanel', () => () => null );
+jest.mock( '../../../src/components/RevisionsHeader', () => () => null );
 jest.mock( '../../../src/components/PostLockControls', () => ( {
 	PostLockFailureNotice: () => null,
 	PostLockModal: () => null,
@@ -122,6 +132,9 @@ jest.mock( '../../../src/components/DocumentInspectorSidebar', () => ( {
 	InspectorSidebarSlot: () => null,
 	getActiveInspectorArea: jest.fn(),
 	isInspectorArea: jest.fn(),
+} ) );
+jest.mock( '../../../src/lock-unlock', () => ( {
+	unlock: ( value ) => value,
 } ) );
 jest.mock( '../../../src/router/rowContextCache', () => ( {
 	makeRowDocumentContext: jest.fn(),

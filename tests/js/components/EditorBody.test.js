@@ -90,6 +90,7 @@ const {
 	collectCollectionBodyClientIdsToRemove,
 	collectDuplicateHeaderClientIds,
 	getDocumentSurfaceFocusClientId,
+	getEditorBodyMutationPermissions,
 	isEditorPostReadyForHeaderRepair,
 	rectsOverlap,
 	scheduleDocumentSurfaceFocus,
@@ -440,6 +441,38 @@ describe( 'collectCollectionBodyClientIdsToRemove', () => {
 				removedClientIds
 			)
 		).toEqual( [ 'new-paragraph' ] );
+	} );
+} );
+
+describe( 'getEditorBodyMutationPermissions', () => {
+	it( 'keeps lock-safe structural maintenance active during an external post lock', () => {
+		expect(
+			getEditorBodyMutationPermissions( { isLocked: true } )
+		).toEqual( {
+			canMaintainBodyStructure: true,
+			canRepairUnlockedStructure: false,
+		} );
+	} );
+
+	it( 'prevents every body mutation while previewing a revision', () => {
+		expect(
+			getEditorBodyMutationPermissions( {
+				isLocked: true,
+				isRevisionsMode: true,
+			} )
+		).toEqual( {
+			canMaintainBodyStructure: false,
+			canRepairUnlockedStructure: false,
+		} );
+	} );
+
+	it( 'prevents every body mutation for read-only documents', () => {
+		expect(
+			getEditorBodyMutationPermissions( { isReadOnlyDocument: true } )
+		).toEqual( {
+			canMaintainBodyStructure: false,
+			canRepairUnlockedStructure: false,
+		} );
 	} );
 } );
 

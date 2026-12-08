@@ -9,6 +9,7 @@ import {
 	useState,
 } from '@wordpress/element';
 
+import { useDocumentRecordInvalidation } from './documentRecordInvalidation';
 import { useDocumentArchiveInvalidation } from './documentArchiveInvalidation';
 
 const RecentsContext = createContext( null );
@@ -137,6 +138,15 @@ export function RecentsProvider( { children } ) {
 		touchQueue.current = queuedTouch.catch( () => null );
 		return queuedTouch;
 	}, [] );
+	const refreshRestoredRecent = useCallback(
+		( detail ) => {
+			if ( detail?.reason === 'revision-restore' && detail?.id ) {
+				void touchRecent( { id: detail.id } );
+			}
+		},
+		[ touchRecent ]
+	);
+	useDocumentRecordInvalidation( refreshRestoredRecent );
 
 	const refreshRecents = useCallback( () => {
 		const refresh = async () => {

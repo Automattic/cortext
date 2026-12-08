@@ -65,6 +65,8 @@ import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
 import useRelationTargetStatuses from '../hooks/useRelationTargetStatuses';
 import { saveRowDocumentField } from './rowDocumentMutations';
 import { useActiveEditor } from './ActiveEditorContext';
+import { changedProperties } from './revisionPropertyChanges';
+import { useRevisionProperties } from './RevisionPropertiesContext';
 import {
 	isRowDetailFieldEditable,
 	isValidNumberDraft,
@@ -891,6 +893,14 @@ function RowProperty( {
 	updateHydratedField,
 } ) {
 	const relation = relationConfigForField( field );
+	const revisionProperties = useRevisionProperties();
+	const isRevisionModified =
+		Boolean( revisionProperties?.previousMeta ) &&
+		changedProperties(
+			[ field ],
+			revisionProperties.previousMeta,
+			revisionProperties.meta
+		).length > 0;
 	const editContext = { collectionId, rowId };
 	const isEditable =
 		! isSaveLocked && isRowDetailFieldEditable( field, editContext );
@@ -992,7 +1002,8 @@ function RowProperty( {
 				( isDragging ? ' is-dragging' : '' ) +
 				( isCollapsedForHiddenDrop
 					? ' is-collapsed-for-hidden-drop'
-					: '' )
+					: '' ) +
+				( isRevisionModified ? ' is-revision-modified' : '' )
 			}
 		>
 			<div className="cortext-row-detail__property-label">
@@ -1227,6 +1238,7 @@ export default function RowProperties( {
 		[ fields ]
 	);
 
+	const revisionProperties = useRevisionProperties();
 	const { title, meta, hydratedMeta } = useSelect(
 		( select ) => ( {
 			title: select( editorStore ).getEditedPostAttribute( 'title' ),
@@ -1687,12 +1699,14 @@ export default function RowProperties( {
 				...( row?.meta ?? {} ),
 				...committedMeta,
 				...localMeta,
+				...revisionProperties?.meta,
 			},
 			hydratedMeta: withRelationTargetStatuses(
 				{
 					...( storeHydratedMeta ?? {} ),
 					...fallbackHydratedMeta,
 					...committedHydratedMeta,
+					...revisionProperties?.hydratedMeta,
 				},
 				relationTargetStatuses
 			),
@@ -1708,6 +1722,7 @@ export default function RowProperties( {
 		localTitle,
 		meta,
 		relationTargetStatuses,
+		revisionProperties,
 		row,
 		rowId,
 		title,
