@@ -31,7 +31,7 @@ describe( 'reasonLabel', () => {
 			'2 properties that couldn’t be imported'
 		);
 		expect( reasonLabel( 'values_only', 1 ) ).toBe(
-			'1 property that came in as plain values'
+			'1 property imported as plain values'
 		);
 	} );
 
@@ -199,7 +199,7 @@ describe( 'causeLines', () => {
 		] );
 	} );
 
-	it( 'says which formulas came in as values', () => {
+	it( 'says which formulas were imported as values', () => {
 		expect(
 			causeLines( 'values_only', {
 				causes: [
@@ -208,12 +208,12 @@ describe( 'causeLines', () => {
 				],
 			} ).map( ( { text } ) => text )
 		).toEqual( [
-			'“Overdue” came in as the values Notion calculated: Cortext can’t run its formula yet.',
-			'“Task count” came in as the values Notion calculated: the export doesn’t say how to work them out.',
+			'“Overdue” was imported as the values Notion calculated: Cortext can’t run its formula yet.',
+			'“Task count” was imported as the values Notion calculated: the export doesn’t say how to work them out.',
 		] );
 	} );
 
-	it( 'puts formulas that came in as values for the same reason on one line', () => {
+	it( 'puts formulas imported as values for the same reason on one line', () => {
 		const values = ( label ) => ( { cause: 'values_only', label } );
 		expect(
 			causeLines( 'values_only', {
@@ -227,8 +227,8 @@ describe( 'causeLines', () => {
 				],
 			} ).map( ( { text } ) => text )
 		).toEqual( [
-			'“Budget”, “Is big”, “Label” and 1 more came in as the values Notion calculated: the export doesn’t say how to work them out.',
-			'“Overdue” and “Due soon” came in as the values Notion calculated: Cortext can’t run their formulas yet.',
+			'“Budget”, “Is big”, “Label” and 1 more were imported as the values Notion calculated: the export doesn’t say how to work them out.',
+			'“Overdue” and “Due soon” were imported as the values Notion calculated: Cortext can’t run their formulas yet.',
 		] );
 	} );
 

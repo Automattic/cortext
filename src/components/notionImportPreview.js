@@ -64,8 +64,8 @@ export function previewReasonLabel( reason, count ) {
 			return sprintf(
 				/* translators: %d: number of Notion formulas an import would bring as the values Notion calculated */
 				_n(
-					'%d property that will come in as plain values',
-					'%d properties that will come in as plain values',
+					'%d property that will be imported as plain values',
+					'%d properties that will be imported as plain values',
 					count,
 					'cortext'
 				),
@@ -91,7 +91,7 @@ export function previewCauseLines( reason, document ) {
 }
 
 /**
- * Why a property won't be imported, or will come in as plain values.
+ * Why a property won't be imported, or will be imported as plain values.
  *
  * @param {string} cause  Cause from the preview.
  * @param {string} name   The property, quoted.
@@ -213,7 +213,7 @@ function propertyCause( cause, name, detail ) {
 				text: sprintf(
 					/* translators: %s: formula property name */
 					__(
-						'%s will come in as the values Notion calculated: Cortext can’t run its formula yet.',
+						'%s will be imported as the values Notion calculated: Cortext can’t run its formula yet.',
 						'cortext'
 					),
 					name
@@ -224,7 +224,7 @@ function propertyCause( cause, name, detail ) {
 				text: sprintf(
 					/* translators: %s: formula or rollup property name */
 					__(
-						'%s will come in as the values Notion calculated: the export doesn’t say how to work them out.',
+						'%s will be imported as the values Notion calculated: the export doesn’t say how to work them out.',
 						'cortext'
 					),
 					name

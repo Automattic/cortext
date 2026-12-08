@@ -121,7 +121,7 @@ describe( 'previewReasonLabel', () => {
 			'2 properties that won’t be imported'
 		);
 		expect( previewReasonLabel( 'values_only', 1 ) ).toBe(
-			'1 property that will come in as plain values'
+			'1 property that will be imported as plain values'
 		);
 	} );
 
@@ -171,7 +171,7 @@ describe( 'previewCauseLines', () => {
 				causes: [ { cause: 'formula_static', label: 'Overdue' } ],
 			} )[ 0 ].text
 		).toBe(
-			'“Overdue” will come in as the values Notion calculated: Cortext can’t run its formula yet.'
+			'“Overdue” will be imported as the values Notion calculated: Cortext can’t run its formula yet.'
 		);
 	} );
 

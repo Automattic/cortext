@@ -119,7 +119,7 @@ export function NotionConnectForm( { onSave, onCancel } ) {
 				>
 					<Text variant="muted">
 						{ __(
-							'In Notion, open each top-level page you want to bring, then ••• → Connections and pick your integration. Pages and collections inside come along.',
+							'In Notion, open each top-level page you want to import, then ••• → Connections and pick your integration. Pages and collections inside are imported too.',
 							'cortext'
 						) }
 					</Text>

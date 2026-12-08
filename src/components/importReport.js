@@ -74,10 +74,10 @@ export function reasonLabel( reason, count ) {
 			);
 			break;
 		case 'values_only':
-			/* translators: %d: number of Notion formulas that came in as the values Notion calculated */
+			/* translators: %d: number of Notion formulas imported as the values Notion calculated */
 			format = _n(
-				'%d property that came in as plain values',
-				'%d properties that came in as plain values',
+				'%d property imported as plain values',
+				'%d properties imported as plain values',
 				count,
 				'cortext'
 			);
@@ -223,7 +223,7 @@ export function rollupLabel( name ) {
 	return labels[ name ] ?? name;
 }
 
-// Causes of a property that came in as the values Notion calculated.
+// Causes of a property imported as the values Notion calculated.
 const VALUES_CAUSES = [ 'formula_static', 'values_only' ];
 
 // Names a line lists before adding up the rest.
@@ -257,7 +257,7 @@ function namesPhrase( names ) {
 }
 
 /**
- * The line for properties that came in as the values Notion calculated.
+ * The line for properties imported as the values Notion calculated.
  *
  * @param {string}   cause `formula_static` or `values_only`.
  * @param {string[]} names Property names.
@@ -270,15 +270,15 @@ function valuesCause( cause, names ) {
 		cause === 'formula_static'
 			? /* translators: %s: formula property names, like "“Overdue”" or "“A”, “B” and 2 more" */
 			  _n(
-					'%s came in as the values Notion calculated: Cortext can’t run its formula yet.',
-					'%s came in as the values Notion calculated: Cortext can’t run their formulas yet.',
+					'%s was imported as the values Notion calculated: Cortext can’t run its formula yet.',
+					'%s were imported as the values Notion calculated: Cortext can’t run their formulas yet.',
 					count,
 					'cortext'
 			  )
 			: /* translators: %s: formula or rollup property names, like "“Task count”" or "“A”, “B” and 2 more" */
 			  _n(
-					'%s came in as the values Notion calculated: the export doesn’t say how to work them out.',
-					'%s came in as the values Notion calculated: the export doesn’t say how to work them out.',
+					'%s was imported as the values Notion calculated: the export doesn’t say how to work them out.',
+					'%s were imported as the values Notion calculated: the export doesn’t say how to work them out.',
 					count,
 					'cortext'
 			  );
@@ -286,7 +286,7 @@ function valuesCause( cause, names ) {
 }
 
 /**
- * Why a property didn't come in, or came in as plain values.
+ * Why a property wasn't imported, or was imported as plain values.
  *
  * @param {string} cause  Cause from the report.
  * @param {string} name   The property, quoted.
@@ -504,7 +504,7 @@ function lossCause( cause, names, detail, count ) {
 			return {
 				text: __( 'The export file doesn’t include it.', 'cortext' ),
 				action: __(
-					'Connect to Notion and import from there to bring it in.',
+					'Connect to Notion and import it from there.',
 					'cortext'
 				),
 			};
@@ -566,7 +566,7 @@ function lossCause( cause, names, detail, count ) {
 export function causeLines( reason, document ) {
 	const causes = document.causes ?? [];
 	if ( reason === 'property_not_imported' || reason === 'values_only' ) {
-		// Properties that came in as values for the same reason share a
+		// Properties imported as values for the same reason share a
 		// line, so a collection full of formulas doesn't repeat it.
 		const shared = new Map();
 		const lines = [];
