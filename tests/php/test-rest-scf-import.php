@@ -39,7 +39,10 @@ final class Test_Rest_SCF_Import extends BaseTestCase {
 		register_post_type(
 			'book',
 			array(
-				'label'   => 'Books',
+				'labels'  => array(
+					'name'          => 'Books',
+					'singular_name' => 'Book',
+				),
 				'show_ui' => true,
 			)
 		);
@@ -292,6 +295,49 @@ final class Test_Rest_SCF_Import extends BaseTestCase {
 		$this->assertSame( 1, $started['created'] );
 		$this->assertSame( 'Books', get_post_field( 'post_title', $started['document_id'] ) );
 		$this->assertSame( 'book', get_post_meta( $started['document_id'], Importer::META_COLLECTION, true ) );
+	}
+
+	public function test_the_collection_takes_the_singular_name_of_the_post_type(): void {
+		$this->scf->fields['book'] = array( $this->field( 'text', 'subtitle' ) );
+		$this->book( 'Dune' );
+
+		$started = $this->import( array( 'book' ) );
+
+		$this->assertSame( 'Book', get_post_meta( $started['document_id'], Document::SINGULAR_NAME_META, true ) );
+	}
+
+	public function test_posts_not_live_yet_come_in_as_drafts_with_their_date(): void {
+		$this->scf->fields['book'] = array( $this->field( 'text', 'subtitle' ) );
+		$posts                     = array();
+		foreach ( array( 'draft', 'pending', 'private', 'publish' ) as $status ) {
+			$posts[ $status ] = (int) wp_insert_post(
+				array(
+					'post_type'   => 'book',
+					'post_title'  => ucfirst( $status ),
+					'post_status' => $status,
+					'post_date'   => '2024-05-01 09:30:00',
+				)
+			);
+		}
+
+		$this->import( array( 'book' ) );
+
+		$this->assertSame( 'draft', get_post_status( $this->row_of( $posts['draft'] ) ) );
+		$this->assertSame( 'draft', get_post_status( $this->row_of( $posts['pending'] ) ) );
+		$this->assertSame( 'private', get_post_status( $this->row_of( $posts['private'] ) ) );
+		$this->assertSame( 'private', get_post_status( $this->row_of( $posts['publish'] ) ) );
+		$this->assertSame( get_gmt_from_date( '2024-05-01 09:30:00' ), get_post_field( 'post_date_gmt', $this->row_of( $posts['draft'] ) ) );
+
+		wp_update_post(
+			array(
+				'ID'          => $posts['draft'],
+				'post_status' => 'publish',
+			)
+		);
+		$again = $this->import( array( 'book' ) );
+
+		$this->assertSame( 1, $again['updated'] );
+		$this->assertSame( 'private', get_post_status( $this->row_of( $posts['draft'] ) ) );
 	}
 
 	public function test_a_relation_between_post_types_imported_together_links_their_rows(): void {

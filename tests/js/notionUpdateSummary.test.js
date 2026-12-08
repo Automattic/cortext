@@ -30,4 +30,13 @@ describe( 'updateSummary', () => {
 	it( 'says so when nothing changed', () => {
 		expect( updateSummary( {} ) ).toBe( 'Already up to date with Notion.' );
 	} );
+
+	it( 'names Secure Custom Fields for its imports', () => {
+		expect( updateSummary( { updated: 1, source: 'scf' } ) ).toBe(
+			'Updated from Secure Custom Fields: 1 updated.'
+		);
+		expect( updateSummary( { source: 'scf' } ) ).toBe(
+			'Already up to date with Secure Custom Fields.'
+		);
+	} );
 } );
