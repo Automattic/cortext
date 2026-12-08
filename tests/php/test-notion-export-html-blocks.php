@@ -10,9 +10,9 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Html\HtmlTree;
 use Cortext\Notion\BlockConverter;
 use Cortext\Notion\Export\HtmlBlocks;
-use Cortext\Notion\Export\HtmlTree;
 use WorDBless\BaseTestCase;
 
 final class Test_Notion_Export_Html_Blocks extends BaseTestCase {
