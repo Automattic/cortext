@@ -8,7 +8,7 @@ import { Command } from 'cmdk';
 
 import { store as coreStore } from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
-import { useCallback } from '@wordpress/element';
+import { useCallback, useRef } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { useParams } from '@tanstack/react-router';
 
@@ -90,6 +90,16 @@ export function useCopyToClipboard() {
 		},
 		[ createSuccessNotice ]
 	);
+}
+
+// Keeps the last results while the next search loads, so a prompt's list
+// (and the highlighted item Enter picks) doesn't empty between keystrokes.
+export function useLastResults( results ) {
+	const last = useRef( null );
+	if ( results ) {
+		last.current = results;
+	}
+	return results ?? last.current;
 }
 
 export function PromptItem( { value, icon, label, onSelect } ) {

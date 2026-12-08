@@ -8,12 +8,7 @@
 import { useCommand } from '@wordpress/commands';
 import { store as coreStore, useEntityRecords } from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
-import {
-	useCallback,
-	useLayoutEffect,
-	useMemo,
-	useRef,
-} from '@wordpress/element';
+import { useCallback, useLayoutEffect, useMemo } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import {
 	backup as restoreIcon,
@@ -47,10 +42,12 @@ import {
 	PromptItem,
 	promptValue,
 	useCopyToClipboard,
+	useLastResults,
 	useOpenDocument,
 	useRunFromPalette,
 } from './paletteCommandUtils';
 import PublishPaletteCommands from './PublishPaletteCommands';
+import DocumentIdentityCommands from './palette/DocumentIdentityCommands';
 import { rowHref } from './relations/relationUtils';
 
 const ARCHIVED_STATUS = 'crtxt_archived';
@@ -84,13 +81,7 @@ function MoveDestinations( {
 		DOCUMENT_POST_TYPE,
 		query
 	);
-	// Keep the last results while the next search loads, so the list (and
-	// the highlighted item Enter picks) doesn't empty between keystrokes.
-	const lastFetched = useRef( null );
-	if ( fetched ) {
-		lastFetched.current = fetched;
-	}
-	const records = fetched ?? lastFetched.current;
+	const records = useLastResults( fetched );
 	const destinations = useMemo(
 		() => ( records ?? [] ).filter( ( page ) => page.id !== record.parent ),
 		[ records, record.parent ]
@@ -313,7 +304,14 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 			} ),
 	} );
 
-	return null;
+	return (
+		<DocumentIdentityCommands
+			record={ record }
+			canChange={ permissions.canUpdate && isActive && ! isLocked }
+			run={ run }
+			openPrompt={ openPrompt }
+		/>
+	);
 }
 
 export default function DocumentPaletteCommands( { focusCanvas, openPrompt } ) {

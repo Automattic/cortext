@@ -2152,12 +2152,12 @@ final class Importer {
 		}
 		if ( $no_icon && metadata_exists( 'post', $row_id, DocumentIdentity::META_KEY ) ) {
 			delete_post_meta( $row_id, DocumentIdentity::META_KEY );
-			$next    = self::without_block( $next, DocumentIconBlock::BLOCK_NAME );
+			$next    = DocumentIdentity::without_identity_block( $next, DocumentIconBlock::BLOCK_NAME );
 			$changed = true;
 		}
 		if ( $no_cover && has_post_thumbnail( $row_id ) ) {
 			delete_post_thumbnail( $row_id );
-			$next    = self::without_block( $next, DocumentCoverBlock::BLOCK_NAME );
+			$next    = DocumentIdentity::without_identity_block( $next, DocumentCoverBlock::BLOCK_NAME );
 			$changed = true;
 		}
 
@@ -2170,17 +2170,6 @@ final class Importer {
 			);
 		}
 		return $changed;
-	}
-
-	/**
-	 * Content without the first locked header block of a kind, which the
-	 * serializer always writes as a self-closing comment.
-	 *
-	 * @param string $content    Post content.
-	 * @param string $block_name Block to take out.
-	 */
-	private static function without_block( string $content, string $block_name ): string {
-		return (string) preg_replace( '#<!--\s+wp:' . preg_quote( $block_name, '#' ) . '(?=[\s/]).*?/-->#s', '', $content, 1 );
 	}
 
 	/**
