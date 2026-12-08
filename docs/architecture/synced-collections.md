@@ -2,7 +2,7 @@
 
 These are contributor notes for an experiment. They are not public API documentation.
 
-A synced collection gets its rows from a source instead of from people adding them, and keeps them current: GitHub issues and pull requests, Linear issues, the posts of a post type on this site, a CSV file on the web (like a published Google Sheet), or the items of an RSS or Atom feed. The properties the source fills in, and each row's title and content, are read-only. Properties added in Cortext are the collection's own, and syncing never touches them. The whole feature sits behind the `synced-collections` experiment.
+A synced collection gets its rows from a source instead of from people adding them, and keeps them current: GitHub issues and pull requests, Linear issues, the posts of a post type on this site or of another WordPress site, a CSV file on the web (like a published Google Sheet), or the items of an RSS or Atom feed. The properties the source fills in, and each row's title and content, are read-only. Properties added in Cortext are the collection's own, and syncing never touches them. The whole feature sits behind the `synced-collections` experiment.
 
 ## Storage
 
@@ -84,8 +84,17 @@ Each item is a row, keyed by its id (the RSS `guid` or Atom `id`), with Publishe
 
 A feed lists only its latest items, all in one page, so no listing is ever complete: an item the feed stops listing keeps its row, and nothing ever leaves the collection because the feed dropped it. Collections go stale after 15 minutes, and while it reads, the source lowers SimplePie's cache from core's 12 hours to the same 15 minutes, so a sync within that time reads the cached copy. A feed that can't be read during a sync ends the run with the error, and the next open tries again.
 
+## Another WordPress site
+
+`WordPressSite` brings the posts, pages or other content of another WordPress site through its REST API, P2s and public WordPress.com sites included. `GET /cortext/v1/wordpress-sites/types?url=` finds the site's REST root (`Cortext\WordPressSite\Site`): the one its home page announces in its `Link` header, or `/wp-json/`, or `?rest_route=/` for sites without pretty permalinks. WordPress.com announces a root on its public API whose routes put the site after the namespace, like `/wp/v2/sites/<site>/posts`. It answers with the kinds of content the site lists, other than media, patterns, templates and the like, and their taxonomies. Its config is `{ url, site, site_name, type, type_name, rest_base, taxonomies, authenticated }`: `url` is the REST root and `site` the address as typed, which the credentials are kept under.
+
+Public sites need no credentials. For a site of their own, someone can sign in with a username and an application password (`GET|PUT|DELETE /cortext/v1/wordpress-sites/connection?url=`), checked against `/wp/v2/users/me` when saved, kept per user in user meta (`cortext_wordpress_sites`, a map of site address to `{ username, password, name }`), sent as Basic auth over https only (and never through a redirect, which could take them to another host), and never returned. A collection created signed in lists every status (`status=any&context=edit`) and has a Status property; it syncs while its creator keeps the credentials, and when the site stops taking them they're forgotten, like a GitHub token. WordPress.com private sites, which need OAuth, aren't covered: a site that turns down a request without credentials says only public sites and self-hosted sites with an application password work.
+
+Listings go by id, 50 items a page, by page number: an item edited while a sync pages through keeps its place. A later sync asks for what was modified since the last one (`modified_after`, reaching back a few minutes in case the clocks disagree), and only a listing of everything is complete, so content deleted or unpublished on the site leaves the collection on Sync everything. An item deleted while a sync pages through moves the next one onto a page already read, so when the site's count of items (`X-WP-Total`) changes during a listing, the listing starts over once to bring in what it missed; it only counts as complete when that second pass holds steady. A listing ends at `X-WP-TotalPages`, or, when a site leaves the counts out, on a page that isn't full. A page can hold fewer items than asked for before the end: signed in, the site leaves out what the account can't edit, and still counts it. Rate limits and trouble on the site's side wait like GitHub's, `Retry-After` included (`Cortext\Sync\RetryLater`).
+
+Properties: Author, Date, Modified, Status when signed in (stored as the status's slug, shown with its name), a multi-select per taxonomy (`tax:<taxonomy>`) and Link. The REST API embeds 10 terms per taxonomy at most, so for an item with that many, the taxonomy's terms are asked for again through the link the item gives. The title is the title as written when signed in, or the rendered title as plain text, and the content is the rendered content, converted by `HtmlToBlocks`; a password-protected item brings none. Rows open in Cortext, and Link points to the item on the site. The collection goes stale after 15 minutes.
+
 ## Not covered
 
 -   Writing back to a source.
 -   Syncing in the background, or from webhooks. A collection syncs when someone opens it.
--   Other sources, like another WordPress site.

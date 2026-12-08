@@ -46,7 +46,10 @@ export default function SourcePanel( { collection } ) {
 					</Notice>
 				) : null }
 				{ ! canSync && source.is_owner && Reconnect ? (
-					<Reconnect onConnected={ () => refresh() } />
+					<Reconnect
+						source={ source }
+						onConnected={ () => refresh() }
+					/>
 				) : null }
 				<div>
 					<Button

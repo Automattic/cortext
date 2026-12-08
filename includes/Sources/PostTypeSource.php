@@ -130,14 +130,7 @@ final class PostTypeSource implements Source {
 			'key'     => 'status',
 			'name'    => __( 'Status', 'cortext' ),
 			'type'    => 'select',
-			'options' => array_map(
-				static fn( string $status ): array => array(
-					'value' => $status,
-					'label' => self::status_label( $status ),
-					'color' => self::STATUS_COLORS[ $status ],
-				),
-				self::STATUSES
-			),
+			'options' => self::status_options(),
 		);
 		foreach ( self::taxonomies( $post_type ) as $taxonomy ) {
 			$schema[] = array(
@@ -253,6 +246,23 @@ final class PostTypeSource implements Source {
 				get_object_taxonomies( $post_type, 'objects' ),
 				static fn( $taxonomy ): bool => $taxonomy->show_ui
 			)
+		);
+	}
+
+	/**
+	 * The statuses a row can show, stored as their slugs and shown with
+	 * their names.
+	 *
+	 * @return array[]
+	 */
+	public static function status_options(): array {
+		return array_map(
+			static fn( string $status ): array => array(
+				'value' => $status,
+				'label' => self::status_label( $status ),
+				'color' => self::STATUS_COLORS[ $status ],
+			),
+			self::STATUSES
 		);
 	}
 
