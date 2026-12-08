@@ -30,6 +30,7 @@ use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Mention\People;
 use Cortext\Relations;
 use Cortext\Rest\DocumentsPostsController;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
@@ -204,6 +205,26 @@ final class Document {
 					'type'     => array( 'integer', 'null' ),
 					'context'  => array( 'view', 'edit' ),
 					'readonly' => true,
+				),
+			)
+		);
+		register_rest_field(
+			self::POST_TYPE,
+			'cortext_sub_items',
+			array(
+				'get_callback' => static function ( array $record ): ?array {
+					return SubItems::settings( (int) $record['id'] );
+				},
+				'schema'       => array(
+					'description' => __( 'Whether the collection\'s sub-items are on, and the keys of its Parent and Sub-items properties. Null when it has none.', 'cortext' ),
+					'type'        => array( 'object', 'null' ),
+					'properties'  => array(
+						'enabled'        => array( 'type' => 'boolean' ),
+						'parent_field'   => array( 'type' => 'string' ),
+						'children_field' => array( 'type' => 'string' ),
+					),
+					'context'     => array( 'edit' ),
+					'readonly'    => true,
 				),
 			)
 		);
@@ -1522,7 +1543,10 @@ final class Document {
 				}
 			}
 
-			return $prepared_post;
+			// A new document can name a parent that is already at the deepest
+			// level. Fail before the insert; the relation write that follows
+			// it can't report an error.
+			return SubItems::creation_error( $meta ) ?? $prepared_post;
 		}
 
 		// `field-<id>` post meta is registered globally on `crtxt_document`,
@@ -1587,9 +1611,20 @@ final class Document {
 				$relation_keys_consumed[] = $key;
 				continue;
 			}
-			$prep = Relations::prepare_relation_update( $post_id, $field_id, $value );
+			$prep = Relations::prepare_relation_update( $post_id, $field_id, $value, $relations_prepared );
 			if ( $prep instanceof WP_Error ) {
 				return $prep;
+			}
+			// Trash takes sub-items along with their parent, so putting a
+			// document under this one needs the right to edit that document.
+			foreach ( SubItems::sub_items_added_by( $field_id, $prep['desired'], $prep['current'] ) as $sub_item_id ) {
+				if ( ! current_user_can( 'edit_post', $sub_item_id ) ) {
+					return new WP_Error(
+						'cortext_sub_item_forbidden',
+						__( 'Sorry, you are not allowed to move that document.', 'cortext' ),
+						array( 'status' => rest_authorization_required_code() )
+					);
+				}
 			}
 			$relations_prepared[ $field_id ] = $prep;
 			$relation_keys_consumed[]        = $key;

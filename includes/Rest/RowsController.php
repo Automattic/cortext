@@ -42,6 +42,7 @@ use Cortext\PostType\DocumentLastEditor;
 use Cortext\PostType\Field;
 use Cortext\Relations;
 use Cortext\Runtime\Features;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 use WP_Post;
@@ -196,6 +197,20 @@ final class RowsController {
 						'filters'      => array(
 							'type'    => 'array',
 							'default' => array(),
+						),
+						// In a collection with sub-items, lists only what sits
+						// under these parents: 0 for the top level, or document
+						// IDs for their sub-items. Each row names its `parent`.
+						// The order, the pages and the total run across all of
+						// them. Without it every level comes back. Calculations
+						// cover the same documents the request lists.
+						'parent'       => array(
+							'type'     => 'array',
+							'items'    => array(
+								'type'    => 'integer',
+								'minimum' => 0,
+							),
+							'maxItems' => 100,
 						),
 						'include'      => array(
 							'type'              => 'array',
@@ -459,14 +474,31 @@ final class RowsController {
 		$search       = (string) $request->get_param( 'search' );
 		$search_where = $row_query->compile_search( $search, $field_schema );
 		$where_parts  = array_values( array_filter( array( $filter_sql['where'], $search_where ) ) );
-		$where_sql    = count( $where_parts ) > 0 ? '( ' . implode( ' AND ', $where_parts ) . ' )' : '';
+
+		$row_statuses = $this->row_statuses_for_request( $collection_id, $request );
+
+		// A collection with sub-items lists what sits under the parents the
+		// request names. Lookups by ID return the rows asked for, wherever
+		// they sit.
+		$has_include     = array_key_exists( 'include', $query_params );
+		$parent_ids      = $has_include ? array() : (array) $request->get_param( 'parent' );
+		$parent_field_id = count( $parent_ids ) === 0 ? 0 : SubItems::parent_field_id( $collection_id );
+		$level           = $parent_field_id > 0
+			? array(
+				'field_id'   => $parent_field_id,
+				'parent_ids' => $parent_ids,
+			)
+			: null;
+		if ( null !== $level ) {
+			global $wpdb;
+			$where_parts[] = SubItems::level_where( $wpdb->posts, $level['field_id'], $level['parent_ids'], $row_statuses );
+		}
+		$where_sql = count( $where_parts ) > 0 ? '( ' . implode( ' AND ', $where_parts ) . ' )' : '';
 
 		// tech-debt.md#td-formula-materialized-values: volatile formula sort/filter reads materialized meta.
 		if ( $is_edit && $this->query_needs_volatile_formula_materialization( $collection_id, $request ) ) {
 			FormulaMaterializer::recompute_collection( $collection_id );
 		}
-
-		$row_statuses = $this->row_statuses_for_request( $collection_id, $request );
 
 		if ( 'ids' === $shape ) {
 			$ids_result = ( new FieldValueReadQuery() )->query_row_ids(
@@ -475,11 +507,12 @@ final class RowsController {
 				$filters,
 				$request->get_param( 'sort' ),
 				$search,
-				array_key_exists( 'include', $query_params ),
+				$has_include,
 				(int) $request->get_param( 'page' ),
 				(int) $request->get_param( 'per_page' ),
 				$row_statuses,
-				$request->get_param( 'group' )
+				$request->get_param( 'group' ),
+				$level
 			);
 
 			if ( null !== $ids_result ) {
@@ -549,11 +582,12 @@ final class RowsController {
 			$filters,
 			$request->get_param( 'sort' ),
 			$search,
-			array_key_exists( 'include', $query_params ),
+			$has_include,
 			(int) $request->get_param( 'page' ),
 			(int) $request->get_param( 'per_page' ),
 			$row_statuses,
-			$request->get_param( 'group' )
+			$request->get_param( 'group' ),
+			$level
 		);
 
 		if ( null !== $sidecar_result ) {
@@ -594,6 +628,14 @@ final class RowsController {
 		if ( $is_edit ) {
 			FormulaMaterializer::recompute_posts( $collection_id, $posts );
 		}
+
+		$hierarchy         = SubItems::hierarchy_for_rows(
+			array_map( static fn( WP_Post $post ): int => (int) $post->ID, $posts ),
+			$collection_id,
+			$row_statuses
+		);
+		$ctx->parent_ids   = $hierarchy['parents'];
+		$ctx->child_counts = $hierarchy['child_counts'];
 
 		// Prime the user object cache once before mapping rows so per-row
 		// display name lookups in format_row hit the cache instead of
@@ -2361,6 +2403,8 @@ final class RowsController {
 			),
 			'status'           => $post->post_status,
 			'link'             => $this->public_link( $post ),
+			'parent'           => $ctx->parent_ids[ (int) $post->ID ] ?? 0,
+			'child_count'      => $ctx->child_counts[ (int) $post->ID ] ?? 0,
 			'cortext_frozen'   => DocumentFreeze::details( (int) $post->ID ),
 			// Someone else's row in a collection the user can read stays
 			// read-only for them.
@@ -2882,7 +2926,7 @@ final class RowsController {
 	 * shows on its page.
 	 *
 	 * @param WP_Post $collection Collection post.
-	 * @return array{id:int,title:array{raw:string,rendered:string},manual_order_seeded:bool,detail_layout:array}
+	 * @return array{id:int,title:array{raw:string,rendered:string},manual_order_seeded:bool,detail_layout:array,sub_items:array{parent_field:string,children_field:string}|null}
 	 */
 	private function collection_definition( WP_Post $collection ): array {
 		$manual_order = new RowsManualOrder();
@@ -2896,6 +2940,7 @@ final class RowsController {
 			'detail_layout'       => Document::sanitize_detail_layout(
 				get_post_meta( $collection->ID, 'cortext_detail_layout', true )
 			),
+			'sub_items'           => SubItems::definition( $collection->ID ),
 		);
 	}
 

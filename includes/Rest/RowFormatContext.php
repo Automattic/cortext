@@ -61,4 +61,19 @@ final class RowFormatContext {
 	 * @var bool
 	 */
 	public bool $public_view = false;
+
+	/**
+	 * Row ID => its listed parent in the collection's hierarchy. Rows at the
+	 * top level are left out.
+	 *
+	 * @var array<int, int>
+	 */
+	public array $parent_ids = array();
+
+	/**
+	 * Row ID => number of listed sub-items. Rows without any are left out.
+	 *
+	 * @var array<int, int>
+	 */
+	public array $child_counts = array();
 }

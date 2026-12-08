@@ -21,6 +21,7 @@ use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Relations;
 use Cortext\Rest\FieldsController;
+use Cortext\SubItems;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_REST_Request;
@@ -1216,6 +1217,54 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertNull( $field->guard_collection_field_list_by_mid( null, $meta_id, (string) $foreign_field_id, 'cortext_extra_list' ) );
 
 		remove_filter( 'get_post_metadata_by_mid', $row_by_mid, 11 );
+	}
+
+	public function test_turning_sub_items_on_adds_a_parent_and_a_sub_items_property(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'tasks-sub-items' );
+
+		$response = $this->set_sub_items( $collection_id, true );
+
+		$this->assertSame( 200, $response->get_status() );
+		$parent_field_id   = SubItems::parent_field_id( $collection_id );
+		$children_field_id = SubItems::children_field_id( $collection_id );
+		$this->assertSame(
+			array(
+				'parent_field'   => "field-{$parent_field_id}",
+				'children_field' => "field-{$children_field_id}",
+			),
+			$response->get_data()['sub_items']
+		);
+		$this->assertSame( 'Parent', get_post( $parent_field_id )->post_title );
+		$this->assertSame( 'Sub-items', get_post( $children_field_id )->post_title );
+		$this->assertFalse( Relations::relation_is_multiple( $parent_field_id ) );
+		$this->assertTrue( Relations::relation_is_multiple( $children_field_id ) );
+	}
+
+	public function test_sub_items_turn_off_and_on_again_with_the_same_properties(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'tasks-sub-items-again' );
+		$first         = $this->set_sub_items( $collection_id, true )->get_data()['sub_items'];
+		$field_ids     = Document::collection_field_ids( $collection_id );
+
+		$this->assertSame( $first, $this->set_sub_items( $collection_id, true )->get_data()['sub_items'], 'Turning on twice changes nothing.' );
+		$this->assertNull( $this->set_sub_items( $collection_id, false )->get_data()['sub_items'] );
+		$this->assertSame( $first, $this->set_sub_items( $collection_id, true )->get_data()['sub_items'] );
+		$this->assertSame( $field_ids, Document::collection_field_ids( $collection_id ) );
+	}
+
+	public function test_sub_items_need_edit_rights_on_the_collection(): void {
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'tasks-sub-items-rights' );
+		wp_set_current_user( $this->create_user( 'subscriber' ) );
+
+		$this->assertSame( 403, $this->set_sub_items( $collection_id, true )->get_status() );
+		$this->assertSame( 0, SubItems::parent_field_id( $collection_id ) );
+	}
+
+	private function set_sub_items( int $collection_id, bool $enabled ): \WP_REST_Response {
+		$request = new WP_REST_Request( 'PUT', "/cortext/v1/collections/{$collection_id}/sub-items" );
+		$request->set_param( 'enabled', $enabled );
+		return rest_do_request( $request );
 	}
 
 	public function test_create_relation_rejects_a_target_the_user_cannot_edit(): void {
