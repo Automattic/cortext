@@ -333,6 +333,9 @@ final class Documents {
 		// A user who can edit every document gets the page straight from SQL.
 		// Anyone else needs `edit_post` checked per document before paging,
 		// and without `edit_others_posts` only their own documents qualify.
+		// The shortcut holds because callers gate on `edit_posts` first and
+		// no `map_meta_cap` filter takes `edit_post` away from such a user;
+		// a new caller or filter has to keep both true.
 		// Trash and Archived always come back whole: the shell groups them
 		// by cascade root and counts those roots.
 		$caps            = get_post_type_object( Document::POST_TYPE )->cap;
@@ -392,8 +395,8 @@ final class Documents {
 			$page_ids = $ids;
 		} else {
 			if ( ! $can_edit_all ) {
-				// `edit_post` reads each post, and the trash status from meta.
-				_prime_post_caches( $ids, false, $is_trash );
+				// `edit_post` reads each post, and lifecycle statuses from meta.
+				_prime_post_caches( $ids, false, $is_lifecycle_listing );
 				$ids = array_values(
 					array_filter(
 						$ids,
@@ -1338,7 +1341,9 @@ final class Documents {
 
 	/**
 	 * Returns a `posts_search_orderby` filter that ranks documents by where
-	 * the query lives in them.
+	 * the query lives in them, newest first within a rank and by id after
+	 * that, so pages never overlap. WordPress appends its own `post_date`
+	 * order after this one, which changes nothing.
 	 *
 	 * @param string $search Trimmed search string.
 	 */
@@ -1365,7 +1370,7 @@ final class Documents {
 					WHEN {$wpdb->posts}.post_excerpt LIKE %s THEN 3
 					WHEN {$wpdb->posts}.post_content LIKE %s THEN 4
 					ELSE 5
-				END)",
+				END), {$wpdb->posts}.post_date DESC, {$wpdb->posts}.ID DESC",
 				$like_prefix,
 				$like_anywhere,
 				$like_anywhere,

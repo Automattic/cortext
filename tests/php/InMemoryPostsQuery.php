@@ -249,8 +249,8 @@ trait InMemoryPostsQuery {
 		} elseif ( $wants_search && '' === $orderby ) {
 			// Mirror the `posts_search_orderby` filter `Documents::list()`
 			// installs: title prefix wins over title contains, which wins
-			// over excerpt and content matches. Modified-date DESC is the
-			// tiebreaker.
+			// over excerpt and content matches. Ties go to the newest
+			// `post_date`, then the highest id.
 			$needle     = strtolower( trim( (string) $vars['s'] ) );
 			$candidates = array_values( $candidates );
 			usort(
@@ -261,10 +261,8 @@ trait InMemoryPostsQuery {
 					if ( $tier_a !== $tier_b ) {
 						return $tier_a - $tier_b;
 					}
-					return strcmp(
-						(string) $b->post_modified_gmt,
-						(string) $a->post_modified_gmt
-					);
+					$by_date = strcmp( (string) $b->post_date_gmt, (string) $a->post_date_gmt );
+					return 0 !== $by_date ? $by_date : $b->ID - $a->ID;
 				}
 			);
 		}

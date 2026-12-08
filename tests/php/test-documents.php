@@ -19,6 +19,7 @@ use Cortext\PostType\TrashCascade;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
+use WP_Query;
 
 final class Test_Documents extends BaseTestCase {
 
@@ -615,6 +616,48 @@ final class Test_Documents extends BaseTestCase {
 		);
 		sort( $listed_ids );
 		$this->assertSame( $editable_ids, $listed_ids );
+	}
+
+	public function test_list_search_pages_never_overlap_when_dates_tie(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$date = '2025-01-01 00:00:00';
+		$ids  = array();
+		for ( $i = 0; $i < 5; $i++ ) {
+			$ids[] = $this->create_page(
+				array(
+					'post_title'    => "Meeting {$i}",
+					'post_date'     => $date,
+					'post_date_gmt' => $date,
+				)
+			);
+		}
+
+		$orders  = array();
+		$capture = static function ( $pre, WP_Query $query ) use ( &$orders ) {
+			// Only the search query ranks by a CASE.
+			if ( str_contains( (string) $query->request, 'CASE' ) ) {
+				$orders[] = substr( (string) $query->request, (int) strrpos( (string) $query->request, 'END)' ) );
+			}
+			return $pre;
+		};
+		add_filter( 'posts_pre_query', $capture, 1, 2 );
+		$listed = array();
+		for ( $page = 1; $page <= 3; $page++ ) {
+			$result = $this->documents->list(
+				array(
+					'search'   => 'meeting',
+					'per_page' => 2,
+					'page'     => $page,
+				)
+			);
+			$listed = array_merge( $listed, array_map( static fn ( array $doc ): int => $doc['id'], $result['documents'] ) );
+		}
+		remove_filter( 'posts_pre_query', $capture, 1 );
+
+		global $wpdb;
+		$this->assertCount( 3, $orders );
+		$this->assertStringStartsWith( "END), {$wpdb->posts}.post_date DESC, {$wpdb->posts}.ID DESC", $orders[0] );
+		$this->assertSame( array_reverse( $ids ), $listed );
 	}
 
 	public function test_list_skips_per_document_checks_for_users_who_edit_everything(): void {
