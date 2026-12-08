@@ -209,6 +209,65 @@ describe( 'useCollectionRows', () => {
 		expect( result.current.lastValidPage ).toBeNull();
 	} );
 
+	it( 'leaves the page alone in client mode', async () => {
+		apiFetch.mockResolvedValue( {
+			rows: [],
+			collection: { id: 7 },
+			total: 0,
+			totalPages: 0,
+		} );
+		const view = { type: 'table', filters: [], page: 3, perPage: 2 };
+
+		const { result } = renderHook( () =>
+			useCollectionRows( 7, view, baseFields, { forceClient: true } )
+		);
+
+		await waitFor( () =>
+			expect( result.current.hasResolved ).toBe( true )
+		);
+		expect( result.current.queryMode ).toBe( 'client' );
+		expect( result.current.lastValidPage ).toBeNull();
+	} );
+
+	it( 'clears the rows when a read for another query fails', async () => {
+		apiFetch.mockResolvedValueOnce( {
+			rows: [ { id: 1 } ],
+			collection: { id: 7 },
+			total: 1,
+			totalPages: 1,
+		} );
+		const { result, rerender } = renderHook(
+			( { view } ) => useCollectionRows( 7, view, baseFields ),
+			{
+				initialProps: {
+					view: { type: 'table', filters: [], page: 1, perPage: 25 },
+				},
+			}
+		);
+		await waitFor( () =>
+			expect( result.current.data ).toEqual( [ { id: 1 } ] )
+		);
+
+		const failure = new Error( 'Bad gateway' );
+		apiFetch.mockRejectedValueOnce( failure );
+		rerender( {
+			view: {
+				type: 'table',
+				filters: [ { field: 'field-10', operator: 'is', value: 'x' } ],
+				page: 1,
+				perPage: 25,
+			},
+		} );
+
+		await waitFor( () => expect( result.current.error ).toBe( failure ) );
+		expect( lastRequestPath() ).toContain( 'filters[0][field]=field-10' );
+		expect( result.current.data ).toEqual( [] );
+		expect( result.current.paginationInfo ).toEqual( {
+			totalItems: 0,
+			totalPages: 0,
+		} );
+	} );
+
 	it( 'keeps the loaded rows when a refresh fails', async () => {
 		apiFetch.mockResolvedValueOnce( {
 			rows: [ { id: 1 } ],

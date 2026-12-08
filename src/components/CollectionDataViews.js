@@ -267,7 +267,7 @@ export default function CollectionDataViews( {
 		paginationInfo: serverPaginationInfo,
 		lastValidPage,
 		isLoading,
-		hasResolved: rowsResolved,
+		hasResolved: rowsReadResolved,
 		error: rowError,
 		refresh,
 		mutateRows,
@@ -295,7 +295,9 @@ export default function CollectionDataViews( {
 	const supportsRowSelection = isTableLayout || isGridLayout;
 	const isServerPaginated = queryMode === 'server';
 
-	// Step back from a page past the end so the view does not look empty.
+	// A page past the end is still loading: the view is about to step back,
+	// so it shows the skeleton rather than an empty collection.
+	const rowsResolved = rowsReadResolved && ! lastValidPage;
 	useEffect( () => {
 		if ( lastValidPage ) {
 			onChangeViewRef.current( {

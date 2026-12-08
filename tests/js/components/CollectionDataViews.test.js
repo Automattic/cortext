@@ -360,7 +360,7 @@ describe( 'CollectionDataViews read failures and pages', () => {
 		expect( refresh ).toHaveBeenCalledTimes( 1 );
 	} );
 
-	it( 'moves a view past the last page back to it', () => {
+	it( 'moves a view past the last page back to it', async () => {
 		const onChangeView = jest.fn();
 		useCollectionRows.mockReturnValue(
 			collectionRowsState( {
@@ -369,17 +369,25 @@ describe( 'CollectionDataViews read failures and pages', () => {
 			} )
 		);
 
-		render(
+		const onReady = jest.fn();
+		const { container } = render(
 			<CollectionDataViews
 				collectionId={ 7 }
 				view={ { ...tableView, page: 3 } }
 				onChangeView={ onChangeView }
+				onReady={ onReady }
 			/>
 		);
 
 		expect( onChangeView ).toHaveBeenCalledWith(
 			expect.objectContaining( { page: 2 } )
 		);
+		// The empty page waits behind the skeleton until the view steps back.
+		expect(
+			container.querySelector( '.cortext-data-view__rows-skeleton' )
+		).not.toBeNull();
+		await act( async () => {} );
+		expect( onReady ).not.toHaveBeenCalled();
 	} );
 } );
 
