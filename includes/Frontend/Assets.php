@@ -17,6 +17,7 @@ final class Assets {
 
 	public function register(): void {
 		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue' ) );
+		add_action( 'enqueue_block_editor_assets', array( $this, 'enqueue_wp_editor' ) );
 	}
 
 	public function enqueue(): void {
@@ -71,6 +72,42 @@ final class Assets {
 			CORTEXT_URL . 'build/frontend.css',
 			array( 'wp-block-library', 'wp-components' ),
 			$asset['version'] ?? CORTEXT_VERSION
+		);
+	}
+
+	/**
+	 * Enqueues the script for the WordPress post and site editors: the
+	 * `cortext/property` bindings source and the Collection Query Loop. The
+	 * Cortext app doesn't fire this hook, so it never loads there.
+	 */
+	public function enqueue_wp_editor(): void {
+		$asset_path = CORTEXT_PATH . 'build/wp-editor.asset.php';
+		if ( ! file_exists( $asset_path ) ) {
+			return;
+		}
+		$asset = require $asset_path;
+		wp_enqueue_script(
+			'cortext-wp-editor',
+			CORTEXT_URL . 'build/wp-editor.js',
+			$asset['dependencies'] ?? array(),
+			$asset['version'] ?? CORTEXT_VERSION,
+			true
+		);
+		wp_set_script_translations( 'cortext-wp-editor', 'cortext' );
+		self::enqueue_wp_editor_style();
+	}
+
+	/**
+	 * Enqueues the styles of the WordPress editor additions, such as the
+	 * collection picker.
+	 */
+	public static function enqueue_wp_editor_style(): void {
+		$asset_path = CORTEXT_PATH . 'build/wp-editor.asset.php';
+		wp_enqueue_style(
+			'cortext-wp-editor',
+			CORTEXT_URL . 'build/wp-editor.css',
+			array( 'wp-components' ),
+			file_exists( $asset_path ) ? ( require $asset_path )['version'] ?? CORTEXT_VERSION : CORTEXT_VERSION
 		);
 	}
 }

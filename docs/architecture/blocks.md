@@ -84,3 +84,49 @@ Categories show up in the full inserter panel that the Quick Inserter's "Browse 
 Add or remove an entry in `ALLOWED_BLOCK_TYPES`. Run `pnpm test:unit -- tests/js/initEditor.test.js` to check the new entry lands in the expected group. The unit test covers the kept blocks and the documented exclusions; update the relevant assertion when the change is intentional.
 
 If the new block ships with WordPress core under a name like `core/foo-bar`, also check whether it requires a `register_post_type` `supports` flag. The WP docs list those requirements per block. If it does, register the support on the post type before adding the block here.
+
+## Blocks for WordPress posts and pages
+
+Everything above is about the Cortext editor. Regular WordPress posts, pages and templates get a few Cortext pieces too, so a site can show its collections with the theme's own design. They load from `build/wp-editor.js`, which only the WordPress editors enqueue; the Cortext app never loads it.
+
+### Row properties in theme blocks
+
+Themes and pages show row properties with core blocks through the
+`cortext/property` block bindings source, the same one rows use in the app.
+Bind a paragraph, heading, list item, image or button attribute and pass the
+field ID as `key`:
+
+```html
+<!-- wp:paragraph {"metadata":{"bindings":{"content":{"source":"cortext/property","args":{"key":"123"}}}}} -->
+<p></p>
+<!-- /wp:paragraph -->
+```
+
+The source reads the row from block context (`postId`), so it works on a
+row's own page and inside a Query Loop over a collection. `PropertyText`
+formats the value the way the properties panel shows it. In the WordPress
+editor, `build/wp-editor.js` registers the same source for the picker and
+the preview.
+
+### Collections in a Query Loop
+
+The "Collection" variation of the Query Loop lists the documents of one
+collection with the theme's blocks, rendered on the server with WordPress
+pagination. It stores the collection's document ID as `cortextCollection`
+in the block's `query`; `CollectionQueryLoop` turns that into a
+`crtxt_trait` query for the page and for the editor preview. Inside the
+loop, bind blocks to properties with `cortext/property`.
+
+- Only published collections list anything, for every visitor.
+- Rows follow the collection, as in the app and the public collection view:
+  `publish` and `private` rows show. Drafts don't. Private rows still answer
+  404 at their own permalink, so the variation's titles don't link by
+  default.
+- A row's properties block renders on the page but not in the editor
+  preview of a Post Content block inside the loop: it skips REST
+  responses, where the app would pay for it on every row it loads.
+- The loop orders by WordPress fields (date, title). A saved view's filters,
+  sort, and manual order don't carry over. Supporting them means translating
+  the view into `WP_Query` through the `cortext_field_values` index
+  (`FieldValueReadQuery`), the way `/cortext/v1/rows` does, not through
+  `meta_query`.

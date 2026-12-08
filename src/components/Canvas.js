@@ -48,7 +48,7 @@ import { POST_TYPE } from './page-queries';
 import CortextInserterSidebar from './CortextInserterSidebar';
 import CortextLinkSuggestions from './CortextLinkSuggestions';
 import { CortextMentions } from './mention';
-import { PropertyBindingsFields } from '../blocks/property-bindings';
+import PropertyBindingsFields from '../blocks/PropertyBindingsFields';
 import { DocumentPropertiesProvider } from './DocumentPropertiesContext';
 import { RowMutationContext } from './EditableCell';
 import TemplateBar from './TemplateBar';
