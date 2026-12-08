@@ -81,8 +81,7 @@ use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
 use Cortext\Relations;
-use Cortext\Taxonomy\TraitHierarchy;
-use Cortext\Taxonomy\TraitTaxonomy;
+use Cortext\Sync\RunLedger;
 use WP_Error;
 use WP_User;
 
@@ -104,34 +103,15 @@ final class Importer {
 	public const MADE_UP_ID_PREFIX = 'made-up-';
 
 	/*
-	 * Bookkeeping for importing again. Nothing in it is particular to
-	 * Notion, so the keys aren't either and any other source can keep the
-	 * same records.
+	 * Bookkeeping for importing again, shared with any other source (see
+	 * `RunLedger`).
 	 */
-
-	/** Import run the collection or imported page was last started with. */
-	public const META_COLLECTION_RUN = '_cortext_sync_current_run';
-
-	/** Import run that last saw the row, page or collection in its source. */
-	public const META_ROW_SYNC_RUN = '_cortext_sync_run';
-
-	/**
-	 * Import that brought the document in: the collection for a row, and
-	 * the page the import started from for a page or collection in its
-	 * tree (the innermost one, when a page in the tree was imported on its
-	 * own too). Only that import, or the import of a page around it, takes
-	 * the document out when its source no longer has it.
-	 */
-	public const META_SYNC_OWNER = '_cortext_sync_owner';
-
-	/** When the row was last edited in its source, as of the last import. */
-	public const META_ROW_EDITED_TIME = '_cortext_source_edited_time';
-
-	/** The source's edit time the row's body was fetched at. */
-	public const META_ROW_CONTENT_TIME = '_cortext_source_content_time';
-
-	/** Hash of the body last brought in from the source. */
-	public const META_ROW_CONTENT_HASH = '_cortext_source_content_hash';
+	public const META_COLLECTION_RUN   = RunLedger::META_CURRENT_RUN;
+	public const META_ROW_SYNC_RUN     = RunLedger::META_SEEN_RUN;
+	public const META_SYNC_OWNER       = RunLedger::META_OWNER;
+	public const META_ROW_EDITED_TIME  = RunLedger::META_EDITED_TIME;
+	public const META_ROW_CONTENT_TIME = RunLedger::META_CONTENT_TIME;
+	public const META_ROW_CONTENT_HASH = RunLedger::META_CONTENT_HASH;
 
 	/**
 	 * Hash of the view settings an import last wrote on a collection, to
@@ -1968,8 +1948,7 @@ final class Importer {
 			}
 			// A row that failed to save is still in Notion, so it's stamped
 			// and doesn't go to Trash.
-			update_post_meta( $row_id, self::META_ROW_SYNC_RUN, $run_id );
-			update_post_meta( $row_id, self::META_SYNC_OWNER, (string) $collection_id );
+			$this->ledger()->mark_seen( $row_id, $run_id, $collection_id );
 			foreach ( $files as $value ) {
 				if ( null === $value['ids'] ) {
 					$this->pending_files[] = array(
@@ -2244,85 +2223,26 @@ final class Importer {
 	 * @return array<string,int>
 	 */
 	private function rows_by_page_id( int $collection_id, array $page_ids ): array {
-		$page_ids = array_values( array_filter( $page_ids ) );
-		if ( array() === $page_ids ) {
-			return array();
-		}
-
-		$ids = get_posts(
-			array(
-				'post_type'      => Document::POST_TYPE,
-				'post_status'    => array_keys( get_post_stati() ),
-				'tax_query'      => $this->collection_tax_query( $collection_id ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
-				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-					array(
-						'key'     => self::META_ROW_PAGE_ID,
-						'value'   => $page_ids,
-						'compare' => 'IN',
-					),
-				),
-				'fields'         => 'ids',
-				'posts_per_page' => -1,
-				'no_found_rows'  => true,
-			)
-		);
-		update_meta_cache( 'post', $ids );
-
-		$rows = array();
-		foreach ( $ids as $id ) {
-			$page_id = (string) get_post_meta( (int) $id, self::META_ROW_PAGE_ID, true );
-			// The oldest row wins if a page came in twice.
-			if ( ! isset( $rows[ $page_id ] ) || $rows[ $page_id ] > (int) $id ) {
-				$rows[ $page_id ] = (int) $id;
-			}
-		}
-		return $rows;
+		return $this->ledger()->rows_by_source_id( $collection_id, $page_ids );
 	}
 
 	/**
 	 * Rows this collection imported from these Notion pages that no longer
-	 * have its trait, in any status, keyed by page id: rows an import took
-	 * out when Notion dropped them (see `retire_missing_rows`), and rows
-	 * whose trait was taken off in Cortext.
+	 * have its trait, keyed by page id (see `RunLedger::rows_that_left`).
 	 *
 	 * @param int      $collection_id Collection document ID.
 	 * @param string[] $page_ids      Notion page ids.
 	 * @return array<string,int>
 	 */
 	private function rows_that_left( int $collection_id, array $page_ids ): array {
-		$page_ids = array_values( array_filter( $page_ids ) );
-		if ( array() === $page_ids ) {
-			return array();
-		}
+		return $this->ledger()->rows_that_left( $collection_id, $page_ids );
+	}
 
-		$ids = get_posts(
-			array(
-				'post_type'      => Document::POST_TYPE,
-				'post_status'    => array_keys( get_post_stati() ),
-				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-					array(
-						'key'   => self::META_SYNC_OWNER,
-						'value' => (string) $collection_id,
-					),
-					array(
-						'key'     => self::META_ROW_PAGE_ID,
-						'value'   => $page_ids,
-						'compare' => 'IN',
-					),
-				),
-				'fields'         => 'ids',
-				'orderby'        => 'ID',
-				'order'          => 'ASC',
-				'posts_per_page' => -1,
-				'no_found_rows'  => true,
-			)
-		);
-
-		$rows = array();
-		foreach ( $ids as $id ) {
-			$rows[ (string) get_post_meta( (int) $id, self::META_ROW_PAGE_ID, true ) ] ??= (int) $id;
-		}
-		return $rows;
+	/**
+	 * The sync records of rows imported from Notion, tied by page id.
+	 */
+	private function ledger(): RunLedger {
+		return new RunLedger( self::META_ROW_PAGE_ID, self::MADE_UP_ID_PREFIX );
 	}
 
 	/**
@@ -2488,32 +2408,21 @@ final class Importer {
 	}
 
 	/**
-	 * Makes `$run_id` the collection's current import run. Only the current
-	 * run moves rows to Trash, so when two imports of the same collection
-	 * overlap, the older one doesn't take the rows the newer one has seen
-	 * for deleted.
+	 * Makes `$run_id` the collection's current import run (see
+	 * `RunLedger::begin_run`).
 	 *
 	 * @param int    $collection_id Collection document ID.
 	 * @param string $run_id        Id of the run that starts.
 	 */
 	public function begin_run( int $collection_id, string $run_id ): void {
-		update_post_meta( $collection_id, self::META_COLLECTION_RUN, $run_id );
+		$this->ledger()->begin_run( $collection_id, $run_id );
 	}
 
 	/**
 	 * Rows this collection's import brought in that run `$run_id` didn't
-	 * see, because Notion no longer has them, leave the collection: a row
-	 * that still lives in another collection loses only this one's trait,
-	 * the way removing the trait by hand does, and any other row goes to
-	 * Trash. A collection this one is a kind of doesn't count as another
-	 * place, since the row is only in it for being in this one. A row that
-	 * leaves stays this collection's, so it comes back if Notion has it
-	 * again. Rows imported before their collection was recorded count as
-	 * this one's. Documents that got the trait in Cortext, pages in the tree
-	 * included, are left alone, and so are archived and locked rows and rows
-	 * with a made-up id (`MADE_UP_ID_PREFIX`). Nothing moves when a newer
-	 * run of the collection has started. Call it only after a run went
-	 * through every row Notion has.
+	 * see, because Notion no longer has them, leave the collection (see
+	 * `RunLedger::retire_missing_rows`). Rows with a made-up id
+	 * (`MADE_UP_ID_PREFIX`) stay, since Notion can't say they're gone.
 	 *
 	 * @param int    $collection_id Collection document ID.
 	 * @param string $run_id        Id of the run that just finished.
@@ -2521,98 +2430,7 @@ final class Importer {
 	 *                                     only left the collection.
 	 */
 	public function retire_missing_rows( int $collection_id, string $run_id ): array {
-		$retired = array(
-			'trashed' => 0,
-			'left'    => 0,
-		);
-		if ( get_post_meta( $collection_id, self::META_COLLECTION_RUN, true ) !== $run_id ) {
-			return $retired;
-		}
-
-		$ids = get_posts(
-			array(
-				'post_type'      => Document::POST_TYPE,
-				'post_status'    => 'any',
-				'tax_query'      => $this->collection_tax_query( $collection_id ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
-				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-					'relation' => 'AND',
-					array(
-						'key'     => self::META_ROW_PAGE_ID,
-						'compare' => 'EXISTS',
-					),
-					DocumentPlacement::outside_tree_meta_clause(),
-					array(
-						'relation' => 'OR',
-						array(
-							'key'   => self::META_SYNC_OWNER,
-							'value' => (string) $collection_id,
-						),
-						array(
-							'key'     => self::META_SYNC_OWNER,
-							'compare' => 'NOT EXISTS',
-						),
-					),
-					array(
-						'relation' => 'OR',
-						array(
-							'key'     => self::META_ROW_SYNC_RUN,
-							'value'   => $run_id,
-							'compare' => '!=',
-						),
-						array(
-							'key'     => self::META_ROW_SYNC_RUN,
-							'compare' => 'NOT EXISTS',
-						),
-					),
-				),
-				'fields'         => 'ids',
-				'posts_per_page' => -1,
-				'no_found_rows'  => true,
-			)
-		);
-
-		$documents = new Documents();
-		foreach ( $ids as $id ) {
-			$id = (int) $id;
-			if ( Documents::STATUS_ARCHIVED === get_post_status( $id ) || DocumentFreeze::is_frozen( $id ) ) {
-				continue;
-			}
-			if ( str_starts_with( (string) get_post_meta( $id, self::META_ROW_PAGE_ID, true ), self::MADE_UP_ID_PREFIX ) ) {
-				continue;
-			}
-			$others = array_values( array_diff( $documents->membership_ids( $id ), array( $collection_id ) ) );
-			if ( self::lives_elsewhere( $others, $collection_id ) ) {
-				$after = $documents->change_memberships( $id, $others );
-				// A collection that's a kind of this one keeps it on the row.
-				if ( is_array( $after ) && ! in_array( $collection_id, $after, true ) ) {
-					update_post_meta( $id, self::META_SYNC_OWNER, (string) $collection_id );
-					++$retired['left'];
-				}
-				continue;
-			}
-			if ( wp_trash_post( $id ) ) {
-				++$retired['trashed'];
-			}
-		}
-		return $retired;
-	}
-
-	/**
-	 * Whether a row's other collections give it a live place besides
-	 * `$collection_id`. The collections `$collection_id` is a kind of don't,
-	 * unless another of them brings them too.
-	 *
-	 * @param int[] $others        The row's other collections.
-	 * @param int   $collection_id Collection the row leaves.
-	 */
-	private static function lives_elsewhere( array $others, int $collection_id ): bool {
-		$own = TraitHierarchy::closure( array_diff( $others, TraitHierarchy::ancestors( $collection_id ) ) );
-		foreach ( $own as $other_id ) {
-			if ( $other_id !== $collection_id && Documents::is_live_status( (string) get_post_status( $other_id ) ) ) {
-				return true;
-			}
-		}
-		return false;
+		return $this->ledger()->retire_missing_rows( $collection_id, $run_id );
 	}
 
 	/**
@@ -2664,21 +2482,6 @@ final class Importer {
 			}
 		}
 		return $trashed;
-	}
-
-	/**
-	 * `tax_query` for the rows of a collection.
-	 *
-	 * @param int $collection_id Collection document ID.
-	 */
-	private function collection_tax_query( int $collection_id ): array {
-		return array(
-			array(
-				'taxonomy' => TraitTaxonomy::TAXONOMY,
-				'field'    => 'term_id',
-				'terms'    => array( TraitTaxonomy::term_id_for_trait( $collection_id ) ),
-			),
-		);
 	}
 
 	/**
