@@ -51,7 +51,7 @@ export function syncStatus(
 export function disconnectedHint( source ) {
 	return source?.is_owner
 		? __(
-				'The connection this collection syncs with is gone. Connect again in Settings > Import to keep it up to date.',
+				'The connection this collection syncs with is gone. Connect again in its Source panel to keep it up to date.',
 				'cortext'
 		  )
 		: __(
