@@ -32,8 +32,11 @@ use Cortext\Rest\NotionController;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
+use WorDBless\Users;
 use WP_REST_Request;
 use WP_REST_Server;
+use WP_User;
+use WP_User_Query;
 
 final class Test_Rest_Notion_Import extends BaseTestCase {
 
@@ -304,6 +307,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 	public function tear_down(): void {
 		remove_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10 );
+		remove_filter( 'users_pre_query', array( $this, 'answer_user_search' ), 10 );
 		remove_all_filters( 'cortext_notion_content_tick_seconds' );
 		$this->uninstall_database_slashing();
 		remove_all_actions( 'add_attachment' );
@@ -1503,6 +1507,139 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertArrayNotHasKey( 'people_by_name', $this->job_report( $started['job_id'] ), 'Nothing was left out, so the report stays clean.' );
 	}
 
+	public function test_people_without_emails_match_the_one_member_with_that_name(): void {
+		add_filter( 'users_pre_query', array( $this, 'answer_user_search' ), 10, 2 );
+		$ana = $this->create_member( 'ana@example.org', 'Ana Lima' );
+		// Two members share this name, so it can't tell them apart.
+		$this->create_member( 'sam1@example.org', 'Sam Reyes' );
+		$this->create_member( 'sam2@example.org', 'Sam Reyes' );
+		$this->query_pages = 1;
+		$this->schema      = array(
+			'Team' => array(
+				'id'     => 'tm',
+				'type'   => 'people',
+				'people' => array(),
+			),
+		);
+		$row               = self::row_page_id( 1, 1 );
+		$this->values      = array(
+			$row => array(
+				'Team' => array(
+					'id'     => 'tm',
+					'type'   => 'people',
+					'people' => array(
+						self::notion_person( 'u-ana', 'ana lima', '' ),
+						self::notion_person( 'u-sam', 'Sam Reyes', '' ),
+						self::notion_person( 'u-rosa', 'Rosa Ortega', '' ),
+					),
+				),
+			),
+		);
+
+		$first  = $this->import_all();
+		$field  = $this->field_for( $first['document_id'], 'tm' );
+		$row_id = $this->row_id( $row );
+
+		$this->assertSame( array( $ana ), array_map( 'intval', get_post_meta( $row_id, "field-{$field}", false ) ) );
+		$this->assertSame( array( 'Sam Reyes', 'Rosa Ortega' ), array_column( PersonGuests::read( $row_id, $field ), 'name' ) );
+	}
+
+	public function test_a_guest_typed_in_keeps_their_name_even_when_a_member_has_it(): void {
+		add_filter( 'users_pre_query', array( $this, 'answer_user_search' ), 10, 2 );
+		$this->create_member( 'ana@example.org', 'Ana Lima' );
+
+		$matched = PersonGuests::match_users( array( array( 'name' => 'Ana Lima' ) ), 0 );
+
+		$this->assertSame( array(), $matched['users'] );
+		$this->assertSame( array( array( 'name' => 'Ana Lima' ) ), $matched['guests'] );
+	}
+
+	public function test_created_and_edited_by_come_in_as_single_person_properties(): void {
+		$ana               = $this->create_member( 'ana@example.org' );
+		$this->query_pages = 1;
+		$this->schema      = array(
+			'Author' => array(
+				'id'         => 'cb',
+				'type'       => 'created_by',
+				'created_by' => array(),
+			),
+			'Editor' => array(
+				'id'             => 'eb',
+				'type'           => 'last_edited_by',
+				'last_edited_by' => array(),
+			),
+		);
+		$row               = self::row_page_id( 1, 1 );
+		$this->values      = array(
+			$row => array(
+				'Author' => array(
+					'id'         => 'cb',
+					'type'       => 'created_by',
+					'created_by' => self::notion_person( 'u-ana', 'Ana', 'ana@example.org' ),
+				),
+				'Editor' => array(
+					'id'             => 'eb',
+					'type'           => 'last_edited_by',
+					'last_edited_by' => self::notion_person( 'u-rosa', 'Rosa Ortega', 'rosa@example.org' ),
+				),
+			),
+		);
+
+		$first  = $this->import_all();
+		$author = $this->field_for( $first['document_id'], 'cb' );
+		$editor = $this->field_for( $first['document_id'], 'eb' );
+		$row_id = $this->row_id( $row );
+
+		foreach ( array( $author, $editor ) as $field ) {
+			$this->assertSame( 'person', get_post_meta( $field, 'type', true ) );
+			$this->assertTrue( Field::person_is_single( $field ) );
+		}
+		$this->assertSame( array( $ana ), array_map( 'intval', get_post_meta( $row_id, "field-{$author}", false ) ) );
+		$this->assertSame(
+			array(
+				array(
+					'name'  => 'Rosa Ortega',
+					'email' => 'rosa@example.org',
+				),
+			),
+			PersonGuests::read( $row_id, $editor )
+		);
+	}
+
+	public function test_a_user_mention_with_only_a_name_matches_the_member_with_it(): void {
+		add_filter( 'users_pre_query', array( $this, 'answer_user_search' ), 10, 2 );
+		$ana                  = $this->create_member( 'ana@example.org', 'Ana Lima' );
+		$this->query_pages    = 1;
+		$row                  = self::row_page_id( 1, 1 );
+		$this->bodies[ $row ] = array(
+			array(
+				'id'           => 'p-mention',
+				'type'         => 'paragraph',
+				'has_children' => false,
+				'paragraph'    => array(
+					'rich_text' => array(
+						array(
+							'type'       => 'mention',
+							'plain_text' => '@Ana Lima',
+							'mention'    => array(
+								'type' => 'user',
+								'user' => array(
+									'object' => 'user',
+									'name'   => 'Ana Lima',
+								),
+							),
+						),
+					),
+				),
+			),
+		);
+
+		$this->import_all();
+
+		$content = wp_unslash( (string) get_post_field( 'post_content', $this->row_id( $row ) ) );
+		$this->assertStringContainsString( '<span class="cortext-person-mention" data-crtxt-user="' . $ana . '">Ana Lima</span>', $content );
+	}
+
 	public function test_notion_users_it_cannot_share_leave_a_note(): void {
 		$this->query_pages = 1;
 		$this->schema      = array(
@@ -2189,10 +2326,10 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$author = $this->field_for( $collection_id, 'cb' );
 		$editor = $this->field_for( $collection_id, 'eb' );
 		$this->assertSame( array( $notes, $author, $editor ), Document::collection_field_ids( $collection_id ), 'Created and Last edited make no property.' );
-		$this->assertSame( 'Ana', get_post_meta( $row_id, "field-{$author}", true ) );
+		$this->assertSame( array( array( 'name' => 'Ana' ) ), PersonGuests::read( $row_id, $author ), 'Nobody here has that name, so a guest.' );
 		$this->assertSame( 'Created by (Notion)', get_post_field( 'post_title', $author ), 'A name a built-in has gets a suffix.' );
 		$this->assertSame( 'Editor', get_post_field( 'post_title', $editor ) );
-		$this->assertSame( 'Luis', get_post_meta( $row_id, "field-{$editor}", true ) );
+		$this->assertSame( array( array( 'name' => 'Luis' ) ), PersonGuests::read( $row_id, $editor ) );
 		$this->assertArrayNotHasKey( 'created_time', $this->job_report( $job['job_id'] )[ Report::UNSUPPORTED_PROPERTY ]['kinds'] ?? array() );
 		$this->assertArrayNotHasKey( 'last_edited_time', $this->job_report( $job['job_id'] )[ Report::UNSUPPORTED_PROPERTY ]['kinds'] ?? array() );
 
@@ -5236,17 +5373,43 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	/**
 	 * A workspace member with an email, as an Editor.
 	 *
-	 * @param string $email Email address.
+	 * @param string $email        Email address.
+	 * @param string $display_name Display name, or '' for the default.
 	 */
-	private function create_member( string $email ): int {
+	private function create_member( string $email, string $display_name = '' ): int {
 		return (int) wp_insert_user(
 			array(
-				'user_login' => uniqid( 'member_', false ),
-				'user_pass'  => 'password',
-				'user_email' => $email,
-				'role'       => 'editor',
+				'user_login'   => uniqid( 'member_', false ),
+				'user_pass'    => 'password',
+				'user_email'   => $email,
+				'role'         => 'editor',
+				'display_name' => $display_name,
 			)
 		);
+	}
+
+	/**
+	 * WorDBless can't run user queries, so answer the display name searches
+	 * matching by name makes from its in-memory users.
+	 *
+	 * @param array|null    $results Results so far.
+	 * @param WP_User_Query $query   The query.
+	 * @return int[]
+	 */
+	public function answer_user_search( $results, WP_User_Query $query ): array {
+		$vars = $query->query_vars;
+		$ids  = array();
+		foreach ( array_keys( Users::init()->users ) as $id ) {
+			$user = get_userdata( (int) $id );
+			if (
+				$user instanceof WP_User
+				&& ( empty( $vars['capability'] ) || user_can( $user, $vars['capability'] ) )
+				&& 0 === strcasecmp( $user->display_name, (string) $vars['search'] )
+			) {
+				$ids[] = (int) $user->ID;
+			}
+		}
+		return $ids;
 	}
 
 	/**

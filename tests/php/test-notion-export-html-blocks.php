@@ -72,6 +72,26 @@ final class Test_Notion_Export_Html_Blocks extends BaseTestCase {
 		$this->assertSame( 'E = mc^2', $text[4]['equation']['expression'] );
 	}
 
+	public function test_people_mentions_become_user_mentions_by_name(): void {
+		$blocks = $this->blocks(
+			'<p id="d1000000-0000-4000-8000-000000000002" class="" dir="auto">'
+			. 'Ask <span class="user">@Ana Lima</span> first'
+			. '</p>'
+		);
+
+		$text = $blocks[0]['paragraph']['rich_text'];
+		$this->assertSame( 'mention', $text[1]['type'] );
+		$this->assertSame(
+			array(
+				'object' => 'user',
+				'name'   => 'Ana Lima',
+			),
+			$text[1]['mention']['user']
+		);
+		$this->assertSame( '@Ana Lima', $text[1]['plain_text'] );
+		$this->assertSame( ' first', $text[2]['plain_text'] );
+	}
+
 	public function test_list_items_take_their_lists_ids_and_hold_their_nested_blocks(): void {
 		$blocks = $this->blocks(
 			'<ul id="d1000000-0000-4000-8000-000000000001" class="bulleted-list" dir="auto"><li style="list-style-type:disc">Bullet two<ul id="d1000000-0000-4000-8000-000000000002" class="bulleted-list" dir="auto"><li style="list-style-type:circle">Nested bullet</li></ul></li></ul>'
