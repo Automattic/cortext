@@ -16,6 +16,7 @@ import {
 } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import {
+	backup as restoreIcon,
 	box as archiveIcon,
 	copy as duplicateIcon,
 	link as linkIcon,
@@ -38,6 +39,7 @@ import {
 } from '../documents';
 import { documentFeatures } from '../documents/capabilities';
 import useDebouncedValue from '../hooks/useDebouncedValue';
+import { revealRestoredDocument } from '../hooks/sidebarTreeInvalidation';
 import CreatePaletteCommands from './CreatePaletteCommands';
 import {
 	ACTIVE_STATUSES,
@@ -50,6 +52,7 @@ import {
 import { rowHref } from './relations/relationUtils';
 
 const ARCHIVED_STATUS = 'crtxt_archived';
+const TRASH_STATUS = 'trash';
 
 function MoveDestinations( {
 	record,
@@ -300,6 +303,23 @@ function OpenDocumentCommands( { record, permissions, run, openPrompt } ) {
 		callback: ( { close } ) => run( close, () => actions.trash( record ) ),
 	} );
 
+	// A document in Trash opens from the Trash view. It comes back where it
+	// was, and the sidebar shows it there, as after restoring it from the
+	// notice on the document.
+	useCommand( {
+		name: 'cortext/action/restore',
+		label: __( 'Restore', 'cortext' ),
+		context: CONTEXT,
+		category: 'action',
+		icon: restoreIcon,
+		disabled: ! permissions.canDelete || record.status !== TRASH_STATUS,
+		callback: ( { close } ) =>
+			run( close, async () => {
+				const response = await actions.restore( record );
+				revealRestoredDocument( record.id, response );
+			} ),
+	} );
+
 	return null;
 }
 
@@ -333,6 +353,7 @@ export default function DocumentPaletteCommands( { focusCanvas, openPrompt } ) {
 			<CreatePaletteCommands
 				record={ record }
 				canCreate={ Boolean( canCreate ) }
+				canUpdate={ Boolean( canUpdate ) }
 				run={ run }
 				openPrompt={ openPrompt }
 			/>
