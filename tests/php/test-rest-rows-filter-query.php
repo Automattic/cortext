@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\Fields\OptionOrder;
 use Cortext\PostType\Document;
 use Cortext\PostType\Field;
 use Cortext\Rest\RowsFilterQuery;
@@ -44,7 +45,9 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		$field_ids     = array(
 			'text'        => $this->create_collection_field( $collection_id, 'Text', 'text' ),
 			'email'       => $this->create_collection_field( $collection_id, 'Email', 'email' ),
+			'phone'       => $this->create_collection_field( $collection_id, 'Phone', 'phone' ),
 			'url'         => $this->create_collection_field( $collection_id, 'URL', 'url' ),
+			'place'       => $this->create_collection_field( $collection_id, 'Place', 'place' ),
 			'number'      => $this->create_collection_field( $collection_id, 'Number', 'number' ),
 			'date'        => $this->create_collection_field( $collection_id, 'Date', 'date' ),
 			'datetime'    => $this->create_collection_field( $collection_id, 'Datetime', 'datetime' ),
@@ -106,8 +109,8 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		delete_option( 'timezone_string' );
 
 		$this->assertStringContainsString( "'2026-06-01T22:00:00+00:00'", $datetime_on['where'] );
-		$this->assertStringContainsString( "'2026-06-02T22:00:00+00:00'", $datetime_on['where'] );
-		$this->assertStringContainsString( "meta_value = '2026-06-02'", $date_on['where'] );
+		$this->assertStringContainsString( "'2026-06-02T21:59:59+00:00'", $datetime_on['where'] );
+		$this->assertStringContainsString( "SUBSTRING_INDEX( wp_postmeta.meta_value, '/', 1 ) <= '2026-06-02'", $date_on['where'] );
 		$this->assertStringContainsString( "'2026-06-02T09:00:00+00:00'", $after['where'] );
 	}
 
@@ -241,6 +244,38 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		$this->assertSame( 'cortext_invalid_filter', $result->get_error_code() );
 	}
 
+	public function test_date_between_and_on_compile_to_overlap_on_postmeta(): void {
+		$collection_id = $this->create_collection_with_slug( 'Trips', 'rows-date-overlap' );
+		$date_id       = $this->create_collection_field( $collection_id, 'When', 'date' );
+		$datetime_id   = $this->create_collection_field( $collection_id, 'Slot', 'datetime' );
+		$query         = new RowsFilterQuery();
+		$schema        = $query->field_schema_for( $collection_id );
+
+		$compile = fn( string $field, string $operator, mixed $value ) => $query->compile_filters(
+			array(
+				array(
+					'field'    => $field,
+					'operator' => $operator,
+					'value'    => $value,
+				),
+			),
+			$schema,
+			$collection_id
+		);
+
+		// A range from last week to next week overlaps this week.
+		$between = $compile( "field-{$date_id}", 'between', array( '2026-05-24', '2026-05-18' ) );
+		$this->assertStringContainsString( "SUBSTRING_INDEX( wp_postmeta.meta_value, '/', 1 ) <= '2026-05-24'", $between['where'] );
+		$this->assertStringContainsString( "SUBSTRING_INDEX( wp_postmeta.meta_value, '/', -1 ) >= '2026-05-18'", $between['where'] );
+
+		$on = $compile( "field-{$datetime_id}", 'on', '2026-05-20' );
+		$this->assertStringContainsString( "<= '2026-05-20T23:59:59+00:00'", $on['where'] );
+		$this->assertStringContainsString( ">= '2026-05-20T00:00:00+00:00'", $on['where'] );
+
+		$after = $compile( "field-{$date_id}", 'after', '2026-05-20' );
+		$this->assertStringContainsString( "SUBSTRING_INDEX( wp_postmeta.meta_value, '/', 1 ) > '2026-05-20'", $after['where'] );
+	}
+
 	public function test_group_nesting_allows_two_nested_levels_and_rejects_third(): void {
 		$collection_id = $this->create_collection_with_slug( 'Groups', 'rows-groups' );
 		$field_id      = $this->create_collection_field( $collection_id, 'Text', 'text' );
@@ -306,6 +341,7 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 	public function test_search_splits_terms_with_and_semantics_and_includes_text_meta(): void {
 		$collection_id = $this->create_collection_with_slug( 'Search', 'rows-search' );
 		$field_id      = $this->create_collection_field( $collection_id, 'Notes', 'text' );
+		$place_id      = $this->create_collection_field( $collection_id, 'Office', 'place' );
 		$query         = new RowsFilterQuery();
 
 		$sql = $query->compile_search( 'alpha beta', $query->field_schema_for( $collection_id ) );
@@ -313,6 +349,7 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 		$this->assertSame( 2, substr_count( $sql, 'post_title LIKE' ) );
 		$this->assertStringContainsString( ' AND ', $sql );
 		$this->assertStringContainsString( "field-{$field_id}", $sql );
+		$this->assertStringContainsString( "field-{$place_id}", $sql );
 	}
 
 	public function test_filter_join_clauses_group_by_post_id_to_avoid_duplicate_rows(): void {
@@ -385,6 +422,298 @@ final class Test_Rest_Rows_Filter_Query extends BaseTestCase {
 			$clauses,
 			$query->apply_search_order_clauses( $clauses, null, '   ' )
 		);
+	}
+
+	public function test_status_sort_follows_option_order(): void {
+		global $wpdb;
+		$collection_id = $this->create_collection_with_slug( 'Option order', 'rows-option-order' );
+		$field_id      = $this->create_select_with_options( $collection_id );
+		update_post_meta( $field_id, 'status_groups', '1' );
+
+		$this->assertStringContainsString(
+			"CASE WHEN cortext_sort_meta.meta_value = 'zeta' THEN 0 WHEN cortext_sort_meta.meta_value = 'alpha' THEN 1 ELSE 2 END DESC, cortext_sort_meta.meta_value DESC, {$wpdb->posts}.ID ASC",
+			$this->sort_desc_orderby( $collection_id, $field_id )
+		);
+	}
+
+	public function test_status_rank_cuts_long_values_by_characters_like_the_index(): void {
+		$collection_id = $this->create_collection_with_slug( 'Long values', 'rows-long-values' );
+		$field_id      = $this->create_collection_field( $collection_id, 'Stage', 'select' );
+		$long          = str_repeat( 'é', 150 );
+		update_post_meta(
+			$field_id,
+			'options',
+			wp_slash(
+				(string) wp_json_encode(
+					array(
+						array(
+							'value' => $long,
+							'label' => 'Long',
+						),
+					),
+					JSON_UNESCAPED_UNICODE
+				)
+			)
+		);
+
+		$this->assertStringContainsString( "'" . str_repeat( 'é', 100 ) . "'", OptionOrder::rank_sql( 'v', $field_id, 100 ) );
+	}
+
+	public function test_plain_select_sort_follows_option_order(): void {
+		global $wpdb;
+		$collection_id = $this->create_collection_with_slug( 'Plain order', 'rows-plain-order' );
+		$field_id      = $this->create_select_with_options( $collection_id );
+
+		$this->assertStringEndsWith(
+			"CASE WHEN cortext_sort_meta.meta_value = 'zeta' THEN 0 WHEN cortext_sort_meta.meta_value = 'alpha' THEN 1 ELSE 2 END DESC, cortext_sort_meta.meta_value DESC, {$wpdb->posts}.ID ASC",
+			$this->sort_desc_orderby( $collection_id, $field_id )
+		);
+	}
+
+	public function test_select_without_options_sorts_by_stored_value(): void {
+		global $wpdb;
+		$collection_id = $this->create_collection_with_slug( 'No options', 'rows-no-options' );
+		$field_id      = $this->create_collection_field( $collection_id, 'Phase', 'select' );
+
+		$this->assertSame( null, OptionOrder::rank_sql( 'v', $field_id ) );
+		$this->assertStringEndsWith(
+			"END ASC, cortext_sort_meta.meta_value DESC, {$wpdb->posts}.ID ASC",
+			$this->sort_desc_orderby( $collection_id, $field_id )
+		);
+	}
+
+	public function test_group_orders_by_option_order_before_the_sort(): void {
+		global $wpdb;
+		$collection_id = $this->create_collection_with_slug( 'Grouped', 'rows-grouped' );
+		$select_id     = $this->create_select_with_options( $collection_id );
+		$date_id       = $this->create_collection_field( $collection_id, 'Due', 'date' );
+		$query         = new RowsFilterQuery();
+		$schema        = $query->field_schema_for( $collection_id );
+
+		$clauses = $query->apply_sort_clauses(
+			array(
+				'join'    => '',
+				'orderby' => '',
+			),
+			array(
+				'field'     => "field-{$date_id}",
+				'direction' => 'asc',
+			),
+			$schema
+		);
+		$clauses = $query->apply_group_clauses(
+			$clauses,
+			array(
+				'field'     => "field-{$select_id}",
+				'direction' => 'asc',
+			),
+			$schema
+		);
+
+		$this->assertStringContainsString( 'AS cortext_sort_meta', $clauses['join'] );
+		$this->assertStringContainsString( 'AS cortext_group_meta', $clauses['join'] );
+		$this->assertStringStartsWith(
+			"CASE WHEN cortext_group_meta.meta_id IS NULL OR cortext_group_meta.meta_value = '' THEN 1 ELSE 0 END ASC, CASE WHEN cortext_group_meta.meta_value = 'zeta' THEN 0 WHEN cortext_group_meta.meta_value = 'alpha' THEN 1 ELSE 2 END ASC, cortext_group_meta.meta_value ASC, ",
+			$clauses['orderby']
+		);
+		$this->assertStringEndsWith(
+			"cortext_sort_meta.meta_value ASC, {$wpdb->posts}.ID ASC",
+			$clauses['orderby']
+		);
+	}
+
+	public function test_group_keeps_manual_order_as_the_tie_break(): void {
+		$query = new RowsFilterQuery();
+
+		$clauses = $query->apply_group_clauses(
+			array(
+				'join'    => '',
+				'orderby' => 'cortext_order.term_order ASC, wp_posts.ID ASC',
+			),
+			array(
+				'field'     => 'title',
+				'direction' => 'desc',
+			),
+			array()
+		);
+
+		$this->assertSame( 'wp_posts.post_title DESC, cortext_order.term_order ASC, wp_posts.ID ASC', $clauses['orderby'] );
+	}
+
+	public function test_group_without_other_order_ties_on_id(): void {
+		$query = new RowsFilterQuery();
+
+		$clauses = $query->apply_group_clauses(
+			array(
+				'join'    => '',
+				'orderby' => '',
+			),
+			array( 'field' => 'created_at' ),
+			array()
+		);
+
+		$this->assertSame( 'wp_posts.post_date ASC, wp_posts.ID ASC', $clauses['orderby'] );
+	}
+
+	public function test_group_is_a_no_op_without_a_field(): void {
+		$query   = new RowsFilterQuery();
+		$clauses = array( 'orderby' => 'wp_posts.ID ASC' );
+
+		$this->assertSame( $clauses, $query->apply_group_clauses( $clauses, null, array() ) );
+	}
+
+	public function test_status_group_filter_adds_the_options_in_that_group(): void {
+		$collection_id = $this->create_collection_with_slug( 'Status groups', 'rows-status-groups' );
+		$field_id      = $this->create_status_field( $collection_id );
+		$query         = new RowsFilterQuery();
+		$key           = "field-{$field_id}";
+
+		$expanded = $query->expand_status_groups(
+			array(
+				array(
+					'field'    => $key,
+					'operator' => 'isNone',
+					'value'    => array( 'group:done', 'blocked' ),
+				),
+				array(
+					'relation' => 'OR',
+					'filters'  => array(
+						array(
+							'field'    => $key,
+							'operator' => 'isAny',
+							'value'    => 'group:todo',
+						),
+					),
+				),
+			),
+			$query->field_schema_for( $collection_id )
+		);
+
+		$this->assertSame( array( 'group:done', 'blocked', 'shipped', 'cancelled' ), $expanded[0]['value'] );
+		$this->assertSame( array( 'group:todo', 'backlog' ), $expanded[1]['filters'][0]['value'] );
+	}
+
+	public function test_status_group_filter_follows_options_that_move(): void {
+		$collection_id = $this->create_collection_with_slug( 'Moving options', 'rows-status-moves' );
+		$field_id      = $this->create_status_field( $collection_id );
+		$query         = new RowsFilterQuery();
+		$filters       = array(
+			array(
+				'field'    => "field-{$field_id}",
+				'operator' => 'isAny',
+				'value'    => array( 'group:done' ),
+			),
+		);
+
+		$options             = json_decode( (string) get_post_meta( $field_id, 'options', true ), true );
+		$options[1]['group'] = 'done';
+		update_post_meta( $field_id, 'options', (string) wp_json_encode( $options ) );
+
+		$expanded = $query->expand_status_groups( $filters, $query->field_schema_for( $collection_id ) );
+		$this->assertContains( 'blocked', $expanded[0]['value'] );
+	}
+
+	public function test_empty_status_group_keeps_the_group_value_in_the_compiled_filter(): void {
+		$collection_id = $this->create_collection_with_slug( 'Empty group', 'rows-status-empty' );
+		$field_id      = $this->create_status_field( $collection_id );
+		$options       = json_decode( (string) get_post_meta( $field_id, 'options', true ), true );
+		update_post_meta(
+			$field_id,
+			'options',
+			(string) wp_json_encode( array_values( array_filter( $options, static fn( $option ) => 'in_progress' !== $option['group'] ) ) )
+		);
+		$query        = new RowsFilterQuery();
+		$field_schema = $query->field_schema_for( $collection_id );
+		$filters      = $query->expand_status_groups(
+			array(
+				array(
+					'field'    => "field-{$field_id}",
+					'operator' => 'isAny',
+					'value'    => array( 'group:in_progress' ),
+				),
+			),
+			$field_schema
+		);
+
+		$sql = $query->compile_filters( $filters, $field_schema, $collection_id );
+
+		$this->assertSame( array( 'group:in_progress' ), $filters[0]['value'] );
+		$this->assertIsArray( $sql );
+		$this->assertStringContainsString( "'group:in_progress'", $sql['where'] );
+	}
+
+	public function test_plain_select_keeps_group_values_as_they_are(): void {
+		$collection_id = $this->create_collection_with_slug( 'Plain group', 'rows-plain-group' );
+		$field_id      = $this->create_status_field( $collection_id );
+		delete_post_meta( $field_id, 'status_groups' );
+		$query   = new RowsFilterQuery();
+		$filters = array(
+			array(
+				'field'    => "field-{$field_id}",
+				'operator' => 'isAny',
+				'value'    => array( 'group:done' ),
+			),
+		);
+
+		$this->assertSame( $filters, $query->expand_status_groups( $filters, $query->field_schema_for( $collection_id ) ) );
+	}
+
+	private function create_status_field( int $collection_id ): int {
+		$field_id = $this->create_collection_field( $collection_id, 'Status', 'select' );
+		update_post_meta( $field_id, 'status_groups', '1' );
+		$options = array();
+		foreach (
+			array(
+				'backlog'   => 'todo',
+				'blocked'   => 'in_progress',
+				'shipped'   => 'done',
+				'cancelled' => 'done',
+			) as $value => $group
+		) {
+			$options[] = array(
+				'value' => $value,
+				'label' => ucfirst( $value ),
+				'group' => $group,
+			);
+		}
+		update_post_meta( $field_id, 'options', (string) wp_json_encode( $options ) );
+		return $field_id;
+	}
+
+	private function create_select_with_options( int $collection_id ): int {
+		$field_id = $this->create_collection_field( $collection_id, 'Stage', 'select' );
+		update_post_meta(
+			$field_id,
+			'options',
+			(string) wp_json_encode(
+				array(
+					array(
+						'value' => 'zeta',
+						'label' => 'Zeta',
+					),
+					array(
+						'value' => 'alpha',
+						'label' => 'Alpha',
+					),
+				)
+			)
+		);
+		return $field_id;
+	}
+
+	private function sort_desc_orderby( int $collection_id, int $field_id ): string {
+		$query = new RowsFilterQuery();
+		return $query->apply_sort_clauses(
+			array(
+				'join'    => '',
+				'orderby' => '',
+			),
+			array(
+				'field'     => "field-{$field_id}",
+				'direction' => 'desc',
+			),
+			$query->field_schema_for( $collection_id )
+		)['orderby'];
 	}
 
 	public function test_search_order_is_a_no_op_when_explicit_sort_is_present(): void {

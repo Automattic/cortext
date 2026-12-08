@@ -15,6 +15,7 @@ const mockSetHome = jest.fn();
 
 jest.mock( '@wordpress/block-editor', () => ( {
 	BlockInspector: () => null,
+	MediaUploadCheck: ( { children } ) => <>{ children }</>,
 	store: {},
 } ) );
 
@@ -147,7 +148,6 @@ jest.mock( '../../../src/components/TraitsInspectorPanel', () => () => (
 jest.mock( '../../../src/components/MediaPicker', () => ( {
 	__esModule: true,
 	default: () => null,
-	MediaUploadCheck: ( { children } ) => <>{ children }</>,
 } ) );
 jest.mock( '../../../src/components/DocumentIcon', () => () => null );
 jest.mock(

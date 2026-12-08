@@ -24,6 +24,11 @@ const {
 } = require( './lib/runtime-session' );
 const { installSessionPermissions } = require( './lib/session-permissions' );
 const {
+	installAttachmentDownloads,
+	isAttachmentUrl,
+	isDocumentLinkUrl,
+} = require( './lib/local-links' );
+const {
 	ERROR_URL,
 	LOADING_URL,
 	installShellProtocol,
@@ -71,7 +76,6 @@ let runtimeHandle = null;
 let removeRuntimeAuthHeader = null;
 let mainWindow = null;
 let quitting = false;
-const childWindows = new Set();
 let allowQuit = false;
 let updaterQuitRequested = false;
 let runtimeStopPromise = null;
@@ -206,7 +210,7 @@ function openExternalUrl( url ) {
 	} );
 }
 
-function configureTrustedWindow( win, runtimeSession, runtimeOrigin ) {
+function configureTrustedWindow( win, runtimeOrigin ) {
 	win.on( 'page-title-updated', ( event ) => {
 		event.preventDefault();
 		win.setTitle( 'Cortext' );
@@ -248,67 +252,29 @@ function configureTrustedWindow( win, runtimeSession, runtimeOrigin ) {
 		}
 		event.preventDefault();
 	} );
+	// Cortext never opens a second window. Attachments download and open in
+	// the system app; document links load here and the site redirects them
+	// into the app. The handler can't tell which frame opened the link, so
+	// other local URLs stay closed: an embed must not steer this window.
 	webContents.setWindowOpenHandler( ( { url } ) => {
 		if ( ! hasOrigin( url, runtimeOrigin ) ) {
 			openExternalUrl( url );
-			return { action: 'deny' };
+		} else if ( isAttachmentUrl( url, runtimeOrigin ) ) {
+			// Starts from this page, so the request carries the runtime token.
+			webContents.downloadURL( url );
+		} else if ( isDocumentLinkUrl( url, runtimeOrigin ) ) {
+			win.loadURL( url ).catch( ( error ) => {
+				// The page asked to stay, or a redirect replaced the load.
+				if ( error?.code !== 'ERR_ABORTED' ) {
+					console.error(
+						'[cortext-desktop] failed to open local link:',
+						error
+					);
+				}
+			} );
 		}
-
-		return {
-			action: 'allow',
-			createWindow: ( options ) =>
-				createInternalWindow(
-					options,
-					runtimeSession,
-					runtimeOrigin,
-					win
-				).webContents,
-		};
+		return { action: 'deny' };
 	} );
-}
-
-function createInternalWindow(
-	options,
-	runtimeSession,
-	runtimeOrigin,
-	parent
-) {
-	const windowOptions = { ...options };
-	const { webPreferences } = windowOptions;
-	delete windowOptions.webPreferences;
-	if (
-		windowOptions.webContents &&
-		windowOptions.webContents.session !== runtimeSession
-	) {
-		windowOptions.webContents.close( { waitForBeforeUnload: false } );
-		throw new Error(
-			'Refusing to create an internal window outside the runtime session.'
-		);
-	}
-	const child = new BrowserWindow( {
-		...windowOptions,
-		parent,
-		title: 'Cortext',
-		icon: APP_ICON,
-		backgroundColor: '#1d1d1d',
-		webPreferences: secureWebPreferences(
-			webPreferences,
-			runtimeSession,
-			! app.isPackaged
-		),
-	} );
-	if ( child.webContents.session !== runtimeSession ) {
-		child.destroy();
-		throw new Error(
-			'Internal window was created outside the runtime session.'
-		);
-	}
-	childWindows.add( child );
-	child.once( 'closed', () => {
-		childWindows.delete( child );
-	} );
-	configureTrustedWindow( child, runtimeSession, runtimeOrigin );
-	return child;
 }
 
 function createWindow( runtimeSession ) {
@@ -332,6 +298,14 @@ function createWindow( runtimeSession ) {
 		}
 		event.preventDefault();
 		void quitAfterRuntimeStops();
+	} );
+	// On quit, PHP stops before the window closes, so a page asking to stay
+	// can't be answered: Stay would leave a window with no site behind it.
+	// Let that unload through, as a browser tab's Leave would.
+	win.webContents.on( 'will-prevent-unload', ( event ) => {
+		if ( quitting ) {
+			event.preventDefault();
+		}
 	} );
 
 	return win;
@@ -461,7 +435,14 @@ async function startDesktop() {
 			runtimeOrigin,
 			trustedDocumentUrls: TRUSTED_DOCUMENT_URLS,
 		} );
-		configureTrustedWindow( win, runtimeSession, runtimeOrigin );
+		installAttachmentDownloads( runtimeSession, {
+			runtimeOrigin,
+			downloadsDir: () => app.getPath( 'downloads' ),
+			openPath: ( filePath ) => shell.openPath( filePath ),
+			showItemInFolder: ( filePath ) =>
+				shell.showItemInFolder( filePath ),
+		} );
+		configureTrustedWindow( win, runtimeOrigin );
 		await loadSite( win, runtimeOrigin );
 	} catch ( err ) {
 		if ( quitting ) {

@@ -78,6 +78,7 @@ const UNSUPPORTED_FIELD_REF_TYPES = new Set( [
 	'multiselect',
 	'relation',
 	'rollup',
+	'files',
 ] );
 
 const OPERATORS = [ '+', '-', '*', '/', '=', '!=', '>', '<', '>=', '<=' ];
@@ -193,6 +194,22 @@ const FUNCTION_COMPLETIONS = [
 		type: 'text',
 		description: __( 'Format a date as text.', 'cortext' ),
 	},
+	{
+		label: 'dateStart',
+		signature: 'dateStart(date)',
+		insertText: 'dateStart()',
+		caretOffset: 'dateStart('.length,
+		type: 'date',
+		description: __( 'First day of a date range.', 'cortext' ),
+	},
+	{
+		label: 'dateEnd',
+		signature: 'dateEnd(date)',
+		insertText: 'dateEnd()',
+		caretOffset: 'dateEnd('.length,
+		type: 'date',
+		description: __( 'Last day of a date range.', 'cortext' ),
+	},
 ];
 
 const HIGHLIGHT_FUNCTIONS = new Set( [
@@ -207,6 +224,8 @@ const HIGHLIGHT_FUNCTIONS = new Set( [
 	'now',
 	'datebetween',
 	'formatdate',
+	'datestart',
+	'dateend',
 ] );
 
 function isNameStart( char ) {
@@ -799,7 +818,7 @@ function FormulaReference() {
 				/>
 				<p>
 					{ __(
-						"Use single-value properties, formulas, and built-in properties. Multi-select, relation, and rollup properties aren't available in v0.",
+						"Use single-value properties, formulas, and built-in properties. Multi-select, relation, rollup, and files properties aren't available in v0.",
 						'cortext'
 					) }
 				</p>

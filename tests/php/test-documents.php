@@ -112,6 +112,45 @@ final class Test_Documents extends BaseTestCase {
 		$this->assertArrayNotHasKey( 'icon', $document );
 	}
 
+	public function test_row_collection_label_skips_a_collection_the_user_cannot_read(): void {
+		$admin_id  = $this->create_user( 'administrator' );
+		$author_id = $this->create_user( 'author' );
+		wp_set_current_user( $admin_id );
+		// The admin's private collection is a kind of the author's, so it comes first.
+		$private_id  = $this->create_collection( 'reviews', 'Reviews' );
+		$readable_id = $this->create_collection( 'notes', 'Notes', $author_id );
+		add_post_meta( $private_id, TraitHierarchy::META_KEY, $readable_id );
+		$row_id = $this->create_row( $private_id, 'Shared row', $author_id );
+		$this->documents->set_memberships( $row_id, array( $private_id, $readable_id ) );
+		$this->assertSame( array( $private_id, $readable_id ), $this->documents->membership_ids( $row_id ) );
+
+		wp_set_current_user( $author_id );
+		$target   = $this->documents->format_target( $row_id );
+		$document = $this->documents->find( $row_id );
+
+		$this->assertIsArray( $target );
+		$this->assertSame( $readable_id, $target['collection']['id'] );
+		$this->assertSame( 'Notes', $target['collection']['title'] );
+		$this->assertNotNull( $document );
+		$this->assertSame( $readable_id, $document['collection']['id'] );
+		$this->assertSame( 'Notes', $document['collection']['title'] );
+	}
+
+	public function test_row_collection_label_is_left_out_when_no_collection_is_readable(): void {
+		$admin_id  = $this->create_user( 'administrator' );
+		$author_id = $this->create_user( 'author' );
+		wp_set_current_user( $admin_id );
+		$private_id = $this->create_collection( 'reviews', 'Reviews' );
+		$row_id     = $this->create_row( $private_id, 'Hidden source', $author_id );
+
+		wp_set_current_user( $author_id );
+		$document = $this->documents->find( $row_id );
+
+		$this->assertNotNull( $document );
+		$this->assertSame( $row_id, $document['id'] );
+		$this->assertArrayNotHasKey( 'collection', $document );
+	}
+
 	public function test_collection_summary_carries_the_singular_name(): void {
 		$collection_id = $this->create_collection( 'authors', 'Authors' );
 		update_post_meta( $collection_id, Document::SINGULAR_NAME_META, 'Author' );
@@ -335,13 +374,12 @@ final class Test_Documents extends BaseTestCase {
 		$compiled = ( new \Cortext\Formula\Compiler() )->compile( 'field("Age") * 2', $people, $formula );
 		update_post_meta( $formula, 'formula_ast', wp_json_encode( $compiled['ast'] ) );
 		update_post_meta( $formula, 'formula_dep_field_ids', wp_json_encode( $compiled['deps'] ) );
-		$row_id = $this->create_row( $this->create_collection( 'notes', 'Notes' ), 'Ursula' );
-		update_post_meta( $row_id, "field-{$age}", '40' );
 
-		$this->documents->save(
+		$row_id = $this->documents->save(
 			array(
-				'id'    => $row_id,
+				'title' => 'Ursula',
 				'trait' => $authors,
+				'meta'  => array( "field-{$age}" => '40' ),
 			)
 		);
 
@@ -769,6 +807,33 @@ final class Test_Documents extends BaseTestCase {
 
 		$this->assertIsArray( $document );
 		$this->assertSame( $collection_id, $document['collection']['id'] );
+	}
+
+	public function test_archive_listing_labels_a_row_with_a_collection_the_user_can_read(): void {
+		$admin_id  = $this->create_user( 'administrator' );
+		$author_id = $this->create_user( 'author' );
+		wp_set_current_user( $admin_id );
+		// The admin's private collection is a kind of the author's, so it comes first.
+		$private_id  = $this->create_collection( 'reviews', 'Reviews' );
+		$readable_id = $this->create_collection( 'notes', 'Notes', $author_id );
+		add_post_meta( $private_id, TraitHierarchy::META_KEY, $readable_id );
+		$row_id = $this->create_row( $private_id, 'Archived with both', $author_id );
+		$this->documents->set_memberships( $row_id, array( $private_id, $readable_id ) );
+		foreach ( array( $private_id, $readable_id, $row_id ) as $post_id ) {
+			wp_update_post(
+				array(
+					'ID'          => $post_id,
+					'post_status' => Documents::STATUS_ARCHIVED,
+				)
+			);
+		}
+		$this->assertSame( array(), $this->documents->find_live_traits_for_document( get_post( $row_id ) ) );
+
+		wp_set_current_user( $author_id );
+		$document = $this->documents->format_document( get_post( $row_id ), array( 'include_archive_meta' => true ) );
+
+		$this->assertIsArray( $document );
+		$this->assertSame( $readable_id, $document['collection']['id'] );
 	}
 
 	public function test_list_excludes_trashed_documents(): void {
@@ -1221,40 +1286,44 @@ final class Test_Documents extends BaseTestCase {
 		unset( $first_field );
 	}
 
-	public function test_save_removes_a_tree_pages_trait_when_trait_zero(): void {
+	public function test_save_rejects_a_trait_on_update_and_keeps_every_membership(): void {
+		$books  = $this->create_collection( 'books', 'Books' );
+		$novels = $this->create_collection( 'novels', 'Novels' );
+		$row_id = $this->create_row( $books, 'The Dispossessed' );
+		$this->documents->set_memberships( $row_id, array( $books, $novels ) );
+		$before = $this->documents->membership_ids( $row_id );
+
+		$result = $this->documents->save(
+			array(
+				'id'    => $row_id,
+				'title' => 'Renamed',
+				'trait' => $novels,
+			)
+		);
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_trait_on_update', $result->get_error_code() );
+		$this->assertSame( 'The Dispossessed', get_post( $row_id )->post_title );
+		$this->assertCount( 2, $before );
+		$this->assertSame( $before, ( new Documents() )->membership_ids( $row_id ) );
+	}
+
+	public function test_save_rejects_a_trait_on_update_for_a_tree_page(): void {
 		$collection_id = $this->create_collection( 'books', 'Books' );
 		$page_id       = $this->documents->save( array( 'title' => 'Reading list' ) );
-		wp_set_object_terms( $page_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY );
+		$this->documents->set_memberships( $page_id, array( $collection_id ) );
 
-		$this->documents->save(
+		$result = $this->documents->save(
 			array(
 				'id'    => $page_id,
 				'trait' => 0,
 			)
 		);
 
-		$this->assertNull( ( new Documents() )->find_trait_for_document( get_post( $page_id ) ) );
-		$this->assertTrue( DocumentPlacement::is_in_tree( $page_id ) );
-	}
-
-	public function test_save_keeps_a_rows_last_trait_when_trait_zero(): void {
-		$collection_id = $this->create_collection( 'books', 'Books' );
-		$row_id        = $this->create_row( $collection_id, 'Stays as row' );
-
-		$result = $this->documents->save(
-			array(
-				'id'    => $row_id,
-				'title' => 'Renamed',
-				'trait' => 0,
-			)
-		);
-
 		$this->assertInstanceOf( \WP_Error::class, $result );
-		$this->assertSame( 'cortext_membership_empty', $result->get_error_code() );
-		$this->assertSame( 'Stays as row', get_post( $row_id )->post_title );
-		// Fresh service avoids the `trait_cache` populated during the row
-		// creation path; we want the assertion to read live taxonomy state.
-		$this->assertSame( $collection_id, ( new Documents() )->find_trait_for_document( get_post( $row_id ) )->ID );
+		$this->assertSame( 'cortext_trait_on_update', $result->get_error_code() );
+		$this->assertSame( array( $collection_id ), ( new Documents() )->membership_ids( $page_id ) );
+		$this->assertTrue( DocumentPlacement::is_in_tree( $page_id ) );
 	}
 
 	public function test_save_creates_a_row_outside_the_tree(): void {
@@ -1347,16 +1416,18 @@ final class Test_Documents extends BaseTestCase {
 	 * `cortext_fields` meta is non-empty and the universal-model helpers
 	 * treat the post as a collection.
 	 *
-	 * @param string $slug  Cosmetic legacy slug used as `post_name`.
-	 * @param string $title Collection title.
+	 * @param string $slug      Cosmetic legacy slug used as `post_name`.
+	 * @param string $title     Collection title.
+	 * @param int    $author_id Owner; defaults to the current user.
 	 */
-	private function create_collection( string $slug, string $title = 'Collection' ): int {
+	private function create_collection( string $slug, string $title = 'Collection', int $author_id = 0 ): int {
 		$id = wp_insert_post(
 			array(
 				'post_type'   => Document::POST_TYPE,
 				'post_status' => 'private',
 				'post_title'  => $title,
 				'post_name'   => $slug,
+				'post_author' => $author_id > 0 ? $author_id : get_current_user_id(),
 			)
 		);
 		$this->assertIsInt( $id );
@@ -1376,12 +1447,13 @@ final class Test_Documents extends BaseTestCase {
 		return (int) $id;
 	}
 
-	private function create_row( int $collection_id, string $title ): int {
+	private function create_row( int $collection_id, string $title, int $author_id = 0 ): int {
 		$id = wp_insert_post(
 			array(
 				'post_type'   => Document::POST_TYPE,
 				'post_status' => 'private',
 				'post_title'  => $title,
+				'post_author' => $author_id > 0 ? $author_id : get_current_user_id(),
 			)
 		);
 		$this->assertIsInt( $id );

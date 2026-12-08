@@ -9,7 +9,13 @@ import { useMemo } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { box as archiveIcon, closeSmall, trash } from '@wordpress/icons';
 
-export function DataViewsChrome( { footer } ) {
+// `layout` replaces DataViews' own layout, for layouts Cortext renders itself.
+export function DataViewsChrome( {
+	footer,
+	viewControls = null,
+	layoutSwitcher,
+	layout = <DataViews.Layout />,
+} ) {
 	return (
 		<>
 			<HStack
@@ -33,12 +39,13 @@ export function DataViewsChrome( { footer } ) {
 					style={ { flexShrink: 0 } }
 					data-cortext-focus-region="view-controls"
 				>
-					<DataViews.LayoutSwitcher />
+					{ viewControls }
+					{ layoutSwitcher }
 					<DataViews.ViewConfig />
 				</HStack>
 			</HStack>
 			<DataViews.FiltersToggled className="dataviews-filters__container" />
-			<DataViews.Layout />
+			{ layout }
 			{ footer }
 		</>
 	);

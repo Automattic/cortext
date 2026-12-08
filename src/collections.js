@@ -58,3 +58,28 @@ export function traitPickerQuery( page, search ) {
 	}
 	return query;
 }
+
+// Shared field-list query shape. Exported so mutation hooks can invalidate
+// the exact resolver `useCollectionFields` uses without copy-pasting the parameters and
+// drifting out of sync. Does not include `include`, which is per-collection.
+export const FIELD_LIST_QUERY_BASE = {
+	per_page: 100,
+	orderby: 'include',
+	// `crtxt_field` posts are stored as `private`; without an explicit
+	// `status` REST defaults to `publish` and returns zero rows.
+	status: [ 'draft', 'private', 'publish' ],
+	context: 'edit',
+};
+
+export function buildFieldListQuery( fieldIds ) {
+	return { include: fieldIds, ...FIELD_LIST_QUERY_BASE };
+}
+
+// The `crtxt_field` post IDs a collection lists, in display order.
+export function collectionFieldIds( collection ) {
+	const raw = collection?.meta?.cortext_fields;
+	if ( ! Array.isArray( raw ) ) {
+		return [];
+	}
+	return raw.map( ( id ) => Number( id ) ).filter( Boolean );
+}

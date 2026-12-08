@@ -62,8 +62,8 @@ import {
 	rowDocumentContextForEditorPost,
 } from './rowContextCache';
 import {
-	activeRowSourceCollectionId,
 	rowSourceCollectionHint,
+	useRowSourceCollectionId,
 } from './rowSourceCollection';
 
 function LoadingPane( { active } ) {
@@ -296,7 +296,8 @@ export default function EntityRoute( { history } ) {
 	// so peek -> full navigation and reloads keep the same field/layout context,
 	// but only while the locator still reports it as an active membership.
 	const rowSourceHint = rowSourceCollectionHint( search, target.id );
-	const rowParentCollectionId = activeRowSourceCollectionId(
+	const rowParentCollectionId = useRowSourceCollectionId(
+		target.id,
 		documentResolution.traitIds,
 		rowSourceHint
 	);
@@ -451,8 +452,8 @@ export default function EntityRoute( { history } ) {
 				type: 'DOCUMENT_RESOLVED',
 				id: entity.id,
 			} );
-			// Rows touch recents in the row-specific effect below, which has
-			// the parent collection id ready as breadcrumb context. Everything
+			// Rows touch recents in the row-specific effect below, which also
+			// passes the collection the row's properties come from. Everything
 			// in the page tree (pages, collections) just records the open
 			// document by id, whatever traits it carries. Browsing Trash or
 			// Archived opens documents that don't belong in Recents.

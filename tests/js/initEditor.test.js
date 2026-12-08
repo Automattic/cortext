@@ -113,10 +113,12 @@ describe( 'ALLOWED_BLOCK_TYPES', () => {
 	it( 'allows the Cortext-native blocks', () => {
 		expect( ALLOWED_BLOCK_TYPES ).toEqual(
 			expect.arrayContaining( [
+				'cortext/callout',
 				'cortext/data-view',
 				'cortext/document-icon',
 				'cortext/document-cover',
 				'cortext/document-properties',
+				'cortext/bookmark',
 			] )
 		);
 	} );

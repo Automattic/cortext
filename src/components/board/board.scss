@@ -1,0 +1,228 @@
+@use "@wordpress/base-styles/colors" as *;
+@use "@wordpress/base-styles/variables" as *;
+
+// Board cards share the grid card's surface, border and hover lift so both
+// layouts read as the same kind of card.
+.cortext-board {
+	display: flex;
+	// Columns share the tallest column's height, so an empty column is as
+	// easy to drop a card in as a full one.
+	align-items: stretch;
+	gap: $grid-unit-15;
+	overflow-x: auto;
+	padding: 0 $grid-unit-20 $grid-unit-20;
+
+	&--compact {
+		gap: $grid-unit-10;
+	}
+
+	&--comfortable {
+		gap: $grid-unit-20;
+	}
+
+	&--empty {
+		color: $gray-700;
+	}
+
+	&__column {
+		display: flex;
+		flex: 0 0 var(--cortext-board-column-width, 230px);
+		flex-direction: column;
+		gap: $grid-unit-10;
+		box-sizing: border-box;
+		min-width: 0;
+		padding: $grid-unit-10;
+		border-radius: 6px;
+		background: $gray-100;
+		transition: box-shadow 120ms ease;
+
+		&.is-drop-target {
+			box-shadow: inset 0 0 0 2px var(--cortext-accent);
+		}
+	}
+
+	&__column-header {
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-10;
+		min-height: $grid-unit-30;
+		padding: 0 $grid-unit-05;
+	}
+
+	&__column-label {
+		color: $gray-700;
+		font-weight: 500;
+	}
+
+	&__column-count {
+		color: $gray-700;
+		font-variant-numeric: tabular-nums;
+	}
+
+	&__cards {
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-10;
+	}
+
+	&__card {
+		display: flex;
+		flex-direction: column;
+		box-sizing: border-box;
+		min-width: 0;
+		overflow: hidden;
+		border: $border-width solid $gray-200;
+		border-radius: 6px;
+		background: $white;
+		transition:
+			border-color 120ms ease,
+			box-shadow 120ms ease;
+
+		&--openable {
+			cursor: pointer;
+		}
+
+		&--openable:hover,
+		&:focus-within {
+			border-color: $gray-400;
+			box-shadow:
+				0 2px 8px rgba(0, 0, 0, 0.08),
+				0 0 0 1px rgba(0, 0, 0, 0.03);
+		}
+
+		&:has(.cortext-title-cell--is-open),
+		&:has(.cortext-title-cell--is-opening) {
+			border-color: var(--cortext-accent);
+			box-shadow:
+				0 2px 8px rgba(0, 0, 0, 0.08),
+				0 0 0 1px var(--cortext-accent);
+		}
+
+		// The card stays in its column as a faded placeholder while its copy
+		// follows the pointer.
+		&.is-dragging {
+			opacity: 0.4;
+		}
+
+		&.is-overlay {
+			cursor: grabbing;
+			box-shadow:
+				0 8px 24px rgba(0, 0, 0, 0.16),
+				0 0 0 1px rgba(0, 0, 0, 0.04);
+			transform: rotate(1.5deg);
+		}
+	}
+
+	&__card-header {
+		display: flex;
+		align-items: flex-start;
+
+		&:last-child {
+			padding-bottom: $grid-unit-10;
+		}
+	}
+
+	&__card-handle {
+		flex: 0 0 auto;
+		margin: $grid-unit-10 $grid-unit-05 0 0;
+		padding: $grid-unit-05 0;
+		border: 0;
+		border-radius: 2px;
+		background: none;
+		color: $gray-700;
+		cursor: grab;
+		opacity: 0;
+		// Touch drags start on the handle, so a swipe on the rest of the card
+		// still scrolls the board.
+		touch-action: none;
+		transition: opacity 120ms ease;
+
+		// Without hover the handle has to show on its own.
+		@media (hover: none) {
+			opacity: 1;
+		}
+
+		&:focus-visible {
+			outline: var(--wp-admin-border-width-focus) solid var(--cortext-accent);
+			opacity: 1;
+		}
+
+		.cortext-board__card:hover & {
+			opacity: 1;
+		}
+
+		svg {
+			display: block;
+			fill: currentcolor;
+		}
+	}
+
+	&__drop-indicator {
+		height: 2px;
+		margin: -$grid-unit-05 0;
+		border-radius: 1px;
+		background: var(--cortext-accent);
+	}
+
+	&__card-media {
+		aspect-ratio: 16 / 9;
+		overflow: hidden;
+		background: $gray-100;
+
+		img {
+			display: block;
+			width: 100%;
+			height: 100%;
+			object-fit: cover;
+		}
+	}
+
+	&__card-title {
+		display: block;
+		flex: 1 1 auto;
+		min-width: 0;
+		padding: $grid-unit-15 $grid-unit-15 $grid-unit-05;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		font-weight: 500;
+		text-align: start;
+
+		&:is(button) {
+			cursor: pointer;
+		}
+
+		// Titles wrap on a card, where the table cuts them to one line.
+		.cortext-cell-readonly {
+			white-space: normal;
+		}
+
+		&:focus-visible {
+			outline: var(--wp-admin-border-width-focus) solid var(--cortext-accent);
+			outline-offset: -2px;
+		}
+	}
+
+	&__card-fields {
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-05;
+		padding: $grid-unit-05 $grid-unit-10 $grid-unit-15;
+	}
+
+	&__card-field {
+		min-width: 0;
+	}
+
+	// The column is already the hover gray of the footer New, so the
+	// column's New darkens a step instead.
+	&__new-row.components-button:hover:not(:disabled) {
+		background: rgba(0, 0, 0, 0.05);
+	}
+
+	&__empty {
+		align-self: center;
+		padding: $grid-unit-20;
+	}
+}

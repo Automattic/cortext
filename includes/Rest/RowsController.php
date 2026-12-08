@@ -20,10 +20,14 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Fields\DateValue;
 use Cortext\Fields\FieldDefaults;
 use Cortext\Fields\FieldTypeConverter;
-use Cortext\FieldValues\DateTimeValue;
+use Cortext\Fields\FieldTypeRegistry;
+use Cortext\Fields\OptionGroups;
+use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\FieldValueReadQuery;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\TextValue;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\Document;
@@ -66,6 +70,7 @@ final class RowsController {
 		'title',
 		'text',
 		'email',
+		'phone',
 		'url',
 		'select',
 		'number',
@@ -135,6 +140,18 @@ final class RowsController {
 							'default' => '',
 						),
 						'sort'         => array(
+							'type'       => 'object',
+							'default'    => null,
+							'properties' => array(
+								'field'     => array( 'type' => 'string' ),
+								'direction' => array(
+									'type' => 'string',
+									'enum' => array( 'asc', 'desc' ),
+								),
+							),
+						),
+						// Grouped views order rows by the grouped field before the sort.
+						'group'        => array(
 							'type'       => 'object',
 							'default'    => null,
 							'properties' => array(
@@ -324,8 +341,18 @@ final class RowsController {
 			return $sort_validation;
 		}
 
+		$group_validation = $row_query->validate_sort(
+			$request->get_param( 'group' ),
+			$field_schema,
+			$collection_id
+		);
+		if ( is_wp_error( $group_validation ) ) {
+			return $group_validation;
+		}
+
+		$filters    = $row_query->expand_status_groups( $request->get_param( 'filters' ), $field_schema );
 		$filter_sql = $row_query->compile_filters(
-			$request->get_param( 'filters' ),
+			$filters,
 			$field_schema,
 			$collection_id
 		);
@@ -349,13 +376,14 @@ final class RowsController {
 			$ids_result = ( new FieldValueReadQuery() )->query_row_ids(
 				$collection_id,
 				$field_schema,
-				$request->get_param( 'filters' ),
+				$filters,
 				$request->get_param( 'sort' ),
 				$search,
 				array_key_exists( 'include', $query_params ),
 				(int) $request->get_param( 'page' ),
 				(int) $request->get_param( 'per_page' ),
-				$row_statuses
+				$row_statuses,
+				$request->get_param( 'group' )
 			);
 
 			if ( null !== $ids_result ) {
@@ -413,13 +441,14 @@ final class RowsController {
 		$sidecar_result = ( new FieldValueReadQuery() )->query_rows(
 			$collection_id,
 			$field_schema,
-			$request->get_param( 'filters' ),
+			$filters,
 			$request->get_param( 'sort' ),
 			$search,
 			array_key_exists( 'include', $query_params ),
 			(int) $request->get_param( 'page' ),
 			(int) $request->get_param( 'per_page' ),
-			$row_statuses
+			$row_statuses,
+			$request->get_param( 'group' )
 		);
 
 		if ( null !== $sidecar_result ) {
@@ -651,7 +680,8 @@ final class RowsController {
 			$filter_sql['join'],
 			$request->get_param( 'sort' ),
 			$search,
-			TraitTaxonomy::term_taxonomy_id_for_trait( $collection_id )
+			TraitTaxonomy::term_taxonomy_id_for_trait( $collection_id ),
+			$request->get_param( 'group' )
 		);
 
 		return $scope->run( $query_args );
@@ -1004,6 +1034,9 @@ final class RowsController {
 		if ( 'rollup' === $field_type ) {
 			return $this->compute_rollup_value( $post->ID, $field_id, $ctx );
 		}
+		if ( 'files' === $field_type ) {
+			return $this->format_files_value( $post->ID, $field_id );
+		}
 		return $this->format_typed_value(
 			$post->ID,
 			$field_id,
@@ -1112,6 +1145,11 @@ final class RowsController {
 		$type = (string) ( $field['type'] ?? 'text' );
 		$best = null;
 		foreach ( $values as $value ) {
+			// The earliest date is a start and the latest is an end, so a
+			// range counts at both of its edges.
+			if ( in_array( $type, self::DATE_TYPES, true ) ) {
+				$value = 'min' === $direction ? DateValue::start( $value, $type ) : DateValue::end( $value, $type );
+			}
 			$comparable = $this->comparable_calculation_value( $value, $type );
 			if ( null === $comparable ) {
 				continue;
@@ -1140,7 +1178,7 @@ final class RowsController {
 			return is_numeric( $value ) ? (float) $value : null;
 		}
 		if ( in_array( $type, self::DATE_TYPES, true ) ) {
-			$timestamp = strtotime( (string) $value );
+			$timestamp = is_scalar( $value ) ? strtotime( (string) $value ) : false;
 			return false === $timestamp ? null : $timestamp;
 		}
 		return null;
@@ -1601,10 +1639,14 @@ final class RowsController {
 	 */
 	private function date_extrema_rollup_value( array $row_ids, int $target_field_id, string $direction ): ?string {
 		$key       = Relations::meta_key( $target_field_id );
+		$type      = FieldTypeRegistry::effective_type_for_field( $target_field_id );
 		$best_time = null;
 		$best      = null;
 		foreach ( $row_ids as $row_id ) {
-			$value = (string) get_post_meta( $row_id, $key, true );
+			// Earliest looks at starts and latest at ends, so a range target
+			// widens the result on both sides.
+			$stored = get_post_meta( $row_id, $key, true );
+			$value  = 'min' === $direction ? DateValue::start( $stored, $type ) : DateValue::end( $stored, $type );
 			if ( '' === $value ) {
 				continue;
 			}
@@ -1653,7 +1695,8 @@ final class RowsController {
 	private function multi_value_field_ids_from( array $field_types ): array {
 		$multi = array();
 		foreach ( $field_types as $field_id => $field_type ) {
-			if ( 'multiselect' === $field_type || ( 'relation' === $field_type && Relations::relation_is_multiple( $field_id ) ) ) {
+			if ( in_array( $field_type, array( 'multiselect', 'files' ), true )
+				|| ( 'relation' === $field_type && Relations::relation_is_multiple( $field_id ) ) ) {
 				$multi[ $field_id ] = true;
 			}
 		}
@@ -1661,12 +1704,12 @@ final class RowsController {
 	}
 
 	/**
-	 * Collects raw related row IDs for the current page.
+	 * Collects raw related row and attachment IDs for the current page.
 	 *
 	 * @param WP_Post[]        $posts      Posts in the current page.
 	 * @param int[]            $field_ids  Collection field IDs.
 	 * @param RowFormatContext $ctx        Formatting context to reuse later.
-	 * @return int[] Deduplicated list of related row IDs.
+	 * @return int[] Deduplicated list of related row and attachment IDs.
 	 */
 	private function collect_related_row_ids( array $posts, array $field_ids, RowFormatContext $ctx ): array {
 		if ( count( $posts ) === 0 ) {
@@ -1674,8 +1717,13 @@ final class RowsController {
 		}
 
 		$relation_field_ids = array();
+		$files_field_ids    = array();
 		foreach ( $field_ids as $field_id ) {
 			$type = $ctx->field_types[ $field_id ] ?? '';
+			if ( 'files' === $type ) {
+				$files_field_ids[] = $field_id;
+				continue;
+			}
 			if ( 'relation' === $type ) {
 				$relation_field_ids[ $field_id ] = true;
 				// The formatter needs this config later, so load it now.
@@ -1690,7 +1738,7 @@ final class RowsController {
 			}
 		}
 
-		if ( count( $relation_field_ids ) === 0 ) {
+		if ( count( $relation_field_ids ) === 0 && count( $files_field_ids ) === 0 ) {
 			return array();
 		}
 
@@ -1699,6 +1747,11 @@ final class RowsController {
 			foreach ( array_keys( $relation_field_ids ) as $relation_field_id ) {
 				foreach ( Relations::relation_values( $post->ID, $relation_field_id ) as $target_id ) {
 					$ids[ $target_id ] = true;
+				}
+			}
+			foreach ( $files_field_ids as $files_field_id ) {
+				foreach ( $this->stored_attachment_ids( $post->ID, $files_field_id ) as $attachment_id ) {
+					$ids[ $attachment_id ] = true;
 				}
 			}
 		}
@@ -1817,6 +1870,8 @@ final class RowsController {
 					$hydrated[ $key ] = $this->format_relation_value( $post->ID, $field_id, $ctx );
 				} elseif ( 'rollup' === $field_type ) {
 					$hydrated[ $key ] = $this->compute_rollup_value( $post->ID, $field_id, $ctx );
+				} elseif ( 'files' === $field_type ) {
+					$hydrated[ $key ] = $this->format_files_value( $post->ID, $field_id );
 				} elseif ( 'formula' === $field_type ) {
 					$hydrated[ $key ] = $this->format_typed_value(
 						$post->ID,
@@ -1877,6 +1932,8 @@ final class RowsController {
 				$meta[ $key ] = $this->format_relation_value( $post->ID, $field_id, $ctx );
 			} elseif ( 'rollup' === $field_type ) {
 				$meta[ $key ] = $this->compute_rollup_value( $post->ID, $field_id, $ctx );
+			} elseif ( 'files' === $field_type ) {
+				$meta[ $key ] = $this->format_files_value( $post->ID, $field_id );
 			} elseif ( 'formula' === $field_type ) {
 				$meta[ $key ] = $this->format_typed_value(
 					$post->ID,
@@ -1891,6 +1948,11 @@ final class RowsController {
 					$field_type,
 					isset( $multi_field_ids[ $field_id ] )
 				);
+			}
+
+			if ( PlaceValue::TYPE === $field_type ) {
+				$coords_key          = PlaceValue::coords_key( $field_id );
+				$meta[ $coords_key ] = (string) get_post_meta( $post->ID, $coords_key, true );
 			}
 		}
 
@@ -1947,6 +2009,63 @@ final class RowsController {
 			'url' => $cover_src[0],
 			'alt' => (string) get_post_meta( $cover_id, '_wp_attachment_image_alt', true ),
 		);
+	}
+
+	/**
+	 * Reads the attachment IDs stored in a files field, in their saved order.
+	 *
+	 * @param int $row_id   Row post ID.
+	 * @param int $field_id Files field post ID.
+	 * @return int[]
+	 */
+	private function stored_attachment_ids( int $row_id, int $field_id ): array {
+		return array_values(
+			array_filter(
+				array_map( 'intval', get_post_meta( $row_id, Relations::meta_key( $field_id ), false ) ),
+				static fn( int $id ): bool => $id > 0
+			)
+		);
+	}
+
+	/**
+	 * Returns display data for the attachments in a files field. Attachments
+	 * that are gone or trashed are left out. Files follow the row, like its
+	 * cover: anyone who can see the row sees them. Who may attach a file is
+	 * checked when the field is saved.
+	 *
+	 * @param int $row_id   Row post ID.
+	 * @param int $field_id Files field post ID.
+	 * @return array<int,array{id:int,url:string,thumbnail:string,preview:string,filename:string,mime:string,alt:string}>
+	 */
+	private function format_files_value( int $row_id, int $field_id ): array {
+		$files = array();
+		foreach ( $this->stored_attachment_ids( $row_id, $field_id ) as $attachment_id ) {
+			$attachment = get_post( $attachment_id );
+			if ( ! $attachment instanceof WP_Post
+				|| 'attachment' !== $attachment->post_type
+				|| 'trash' === $attachment->post_status ) {
+				continue;
+			}
+			$url = wp_get_attachment_url( $attachment_id );
+			if ( ! is_string( $url ) || '' === $url ) {
+				continue;
+			}
+			// Images and files with a generated preview (PDFs) both have one.
+			$thumbnail = wp_get_attachment_image_url( $attachment_id, 'thumbnail' );
+			// Card previews only show images.
+			$preview = wp_attachment_is_image( $attachment_id ) ? wp_get_attachment_image_url( $attachment_id, 'large' ) : false;
+			$file    = get_attached_file( $attachment_id );
+			$files[] = array(
+				'id'        => $attachment_id,
+				'url'       => $url,
+				'thumbnail' => is_string( $thumbnail ) ? $thumbnail : '',
+				'preview'   => is_string( $preview ) ? $preview : '',
+				'filename'  => is_string( $file ) && '' !== $file ? wp_basename( $file ) : $attachment->post_title,
+				'mime'      => (string) $attachment->post_mime_type,
+				'alt'       => (string) get_post_meta( $attachment_id, '_wp_attachment_image_alt', true ),
+			);
+		}
+		return $files;
 	}
 
 	/**
@@ -2047,7 +2166,7 @@ final class RowsController {
 			return '';
 		}
 
-		if ( 'number' === $field_type ) {
+		if ( 'number' === $field_type || UniqueIdField::TYPE === $field_type ) {
 			if ( is_array( $stored ) || null === $stored || '' === $stored ) {
 				return null;
 			}
@@ -2055,15 +2174,8 @@ final class RowsController {
 		}
 
 		if ( 'date' === $field_type || 'datetime' === $field_type ) {
-			$text = is_array( $stored ) ? '' : trim( (string) $stored );
-			if ( '' === $text ) {
-				return '';
-			}
-			if ( 'datetime' === $field_type ) {
-				return DateTimeValue::normalize( $text ) ?? '';
-			}
-			$timestamp = strtotime( $text );
-			return false === $timestamp ? '' : gmdate( 'Y-m-d', $timestamp );
+			$parts = DateValue::parse( $stored, $field_type );
+			return null === $parts ? '' : DateValue::join( $parts['start'], $parts['end'] );
 		}
 
 		if ( 'checkbox' === $field_type ) {
@@ -2099,12 +2211,21 @@ final class RowsController {
 			}
 			$prior_format = (string) get_post_meta( $field_id, 'prior_date_format', true );
 			if ( '' !== $prior_format && '' !== trim( $text ) ) {
-				$timestamp = strtotime( trim( $text ) );
-				if ( false !== $timestamp ) {
-					$format = in_array( $prior_format, array( 'date', 'datetime' ), true )
-						? ( 'date' === $prior_format ? 'Y-m-d' : DATE_RFC3339 )
-						: $prior_format;
-					return wp_date( $format, $timestamp );
+				$format = in_array( $prior_format, array( 'date', 'datetime' ), true )
+					? ( 'date' === $prior_format ? 'Y-m-d' : DATE_RFC3339 )
+					: $prior_format;
+				// Plain dates are calendar days, so they're formatted in UTC
+				// to keep the day. Datetimes show on the site's clock.
+				$is_datetime = str_contains( $text, 'T' );
+				$zone        = $is_datetime ? null : new \DateTimeZone( 'UTC' );
+				$format_one  = static fn( string $value ): string => (string) wp_date( $format, (int) strtotime( $value ), $zone );
+				// A former date range keeps both ends, formatted the same way.
+				$parts = DateValue::parse( trim( $text ), $is_datetime ? 'datetime' : 'date' );
+				if ( null !== $parts && null !== $parts['end'] ) {
+					return $format_one( $parts['start'] ) . ' - ' . $format_one( $parts['end'] );
+				}
+				if ( false !== strtotime( trim( $text ) ) ) {
+					return $format_one( trim( $text ) );
 				}
 			}
 			return $text;
@@ -2123,9 +2244,11 @@ final class RowsController {
 			return false;
 		}
 
-		$sort = $request->get_param( 'sort' );
-		if ( is_array( $sort ) && $this->field_key_is_volatile_formula( (string) ( $sort['field'] ?? '' ) ) ) {
-			return true;
+		foreach ( array( 'sort', 'group' ) as $param ) {
+			$order = $request->get_param( $param );
+			if ( is_array( $order ) && $this->field_key_is_volatile_formula( (string) ( $order['field'] ?? '' ) ) ) {
+				return true;
+			}
 		}
 
 		return $this->filters_include_volatile_formula( $request->get_param( 'filters' ) );
@@ -2277,7 +2400,7 @@ final class RowsController {
 	 * Builds lightweight field definitions for the response.
 	 *
 	 * @param int[] $field_ids Field post IDs.
-	 * @return array<int, array{id: int, label: string, type: string, description: string, options: string|null, formulaResultType: ?string}>
+	 * @return array<int, array{id: int, label: string, type: string, description: string, options: string|null, formulaResultType: ?string, idPrefix: ?string, statusGroups: bool}>
 	 */
 	private function field_definitions( array $field_ids ): array {
 		$definitions = array();
@@ -2296,6 +2419,8 @@ final class RowsController {
 				'description'       => (string) get_post_meta( $field_id, 'description', true ),
 				'options'           => empty( $options ) ? null : $options,
 				'formulaResultType' => 'formula' === $type ? $this->formula_result_type_for( $field_id ) : null,
+				'idPrefix'          => UniqueIdField::TYPE === $type ? (string) get_post_meta( $field_id, UniqueIdField::PREFIX_META, true ) : null,
+				'statusGroups'      => 'select' === $type && OptionGroups::is_status( $field_id ),
 			);
 		}
 		return $definitions;

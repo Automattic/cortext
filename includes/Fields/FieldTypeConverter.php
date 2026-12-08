@@ -16,6 +16,7 @@ namespace Cortext\Fields;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\TextValue;
 
 final class FieldTypeConverter {
@@ -24,9 +25,9 @@ final class FieldTypeConverter {
 	public const STATUS_HIDDEN   = 'hidden';
 	public const STATUS_EMPTY    = 'empty';
 
-	private const UNSUPPORTED = array( 'relation', 'rollup', 'formula' );
+	private const UNSUPPORTED = array( 'relation', 'rollup', 'formula', UniqueIdField::TYPE, 'files' );
 
-	private const TEXT_LIKE_SOURCES = array( 'text', 'number', 'email', 'url' );
+	private const TEXT_LIKE_SOURCES = array( 'text', 'number', 'email', 'phone', 'url', PlaceValue::TYPE );
 
 	/**
 	 * Whether a field can move from one type to another.
@@ -92,7 +93,7 @@ final class FieldTypeConverter {
 		}
 
 		if ( 'date' === $to || 'datetime' === $to ) {
-			return false !== strtotime( $text ) ? self::STATUS_DISPLAYS : self::STATUS_HIDDEN;
+			return null !== DateValue::parse( $text, $to ) ? self::STATUS_DISPLAYS : self::STATUS_HIDDEN;
 		}
 
 		if ( 'email' === $to ) {

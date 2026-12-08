@@ -15,6 +15,9 @@ use Cortext\Documents;
 use Cortext\Fields\FieldDefaults;
 use Cortext\Fields\FieldOptions;
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\Fields\OptionGroups;
+use Cortext\Fields\UniqueIdField;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\MetaJson;
 use WP_Error;
 use WP_Post;
@@ -46,6 +49,7 @@ final class Field {
 		'expression',
 		'related_collection_id',
 		'relation_multiple',
+		OptionGroups::META_KEY,
 		'relation_reverse_field_id',
 		'rollup_aggregator',
 		'rollup_target_type',
@@ -223,6 +227,7 @@ final class Field {
 		// `crtxt_field`, so any `field-<id>` postmeta row belongs to a Cortext
 		// row by construction.
 		delete_post_meta_by_key( "field-{$post_id}" );
+		delete_post_meta_by_key( PlaceValue::coords_key( (int) $post_id ) );
 
 		// Detach the field's string ID from any collection's `cortext_fields`
 		// schema list, preserving the order of the remaining IDs.
@@ -615,6 +620,17 @@ final class Field {
 			);
 		}
 
+		register_post_meta(
+			self::POST_TYPE,
+			UniqueIdField::PREFIX_META,
+			array(
+				'type'              => 'string',
+				'single'            => true,
+				'show_in_rest'      => true,
+				'sanitize_callback' => array( UniqueIdField::class, 'sanitize_prefix' ),
+			)
+		);
+
 		foreach ( self::STRUCTURAL_STRING_META as $key ) {
 			$is_option_list = in_array( $key, array( 'options', 'rollup_target_options' ), true );
 			register_post_meta(
@@ -723,6 +739,17 @@ final class Field {
 		register_post_meta(
 			self::POST_TYPE,
 			'relation_multiple',
+			array(
+				'type'          => 'boolean',
+				'single'        => true,
+				'show_in_rest'  => true,
+				'auth_callback' => '__return_false',
+			)
+		);
+
+		register_post_meta(
+			self::POST_TYPE,
+			OptionGroups::META_KEY,
 			array(
 				'type'          => 'boolean',
 				'single'        => true,

@@ -2,12 +2,10 @@
 @use "@wordpress/base-styles/variables" as *;
 
 // Editor-surface stylesheets, imported from Canvas.js so mini-css-extract
-// emits them into the editor lazy chunk instead of index.css. Routed
-// through SCSS @use rather than a JS CSS import because the packages'
-// exports field does not expose ./build-style/style.css.
+// emits them into the editor lazy chunk instead of index.css.
 
-@use "../../node_modules/@wordpress/interface/build-style/style.css";
-@use "../../node_modules/@wordpress/editor/build-style/style.css" as editor;
+@use "@wordpress/interface/build-style/style.css";
+@use "@wordpress/editor/build-style/style.css" as editor;
 
 .cortext-canvas {
 	// Cross-document navigation keeps the previous post visible until autosave

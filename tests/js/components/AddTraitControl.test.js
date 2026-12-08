@@ -1,10 +1,10 @@
 /**
  * Tests for `src/components/AddTraitControl.js`: the "Add trait" picker after a
  * row's property groups. It searches collections on the server and hands the
- * pick to its caller, which owns the write.
+ * pick to its caller, which owns the write, staying open until it's done.
  */
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 let mockAllCollections;
 let mockCollectionQuery;
@@ -34,17 +34,27 @@ jest.mock( '@wordpress/components', () => {
 	const { forwardRef } = require( 'react' );
 	return {
 		__esModule: true,
-		Button: forwardRef( ( { children, label, onClick, disabled }, ref ) => (
-			<button
-				ref={ ref }
-				type="button"
-				aria-label={ label }
-				disabled={ disabled }
-				onClick={ onClick }
-			>
-				{ children ?? label }
-			</button>
-		) ),
+		// Like the real one, a button that stays focusable while disabled
+		// only says so and ignores clicks.
+		Button: forwardRef(
+			(
+				{ children, label, onClick, disabled, accessibleWhenDisabled },
+				ref
+			) => (
+				<button
+					ref={ ref }
+					type="button"
+					aria-label={ label }
+					disabled={ disabled && ! accessibleWhenDisabled }
+					aria-disabled={
+						disabled && accessibleWhenDisabled ? true : undefined
+					}
+					onClick={ disabled ? undefined : onClick }
+				>
+					{ children ?? label }
+				</button>
+			)
+		),
 		Popover: ( { children } ) => <div>{ children }</div>,
 		SearchControl: ( { value, onChange, placeholder } ) => (
 			<input
@@ -85,14 +95,44 @@ function renderControl( props = {} ) {
 }
 
 describe( 'AddTraitControl', () => {
-	it( 'hands the picked collection to the caller and closes', () => {
+	it( 'hands the picked collection to the caller and closes', async () => {
 		mockAllCollections = [ { id: 3, title: { raw: 'Goals' }, meta: {} } ];
 		const onAdd = renderControl();
 
 		fireEvent.click( screen.getByText( 'Add trait' ) );
-		fireEvent.click( screen.getByText( 'Goals' ) );
+		await act( async () => fireEvent.click( screen.getByText( 'Goals' ) ) );
 
 		expect( onAdd ).toHaveBeenCalledWith( mockAllCollections[ 0 ] );
+		expect( screen.queryByLabelText( 'Search traits' ) ).toBeNull();
+	} );
+
+	it( 'stays open on the pick until the caller is done with it', async () => {
+		mockAllCollections = [
+			{ id: 3, title: { raw: 'Goals' }, meta: {} },
+			{ id: 4, title: { raw: 'Notes' }, meta: {} },
+		];
+		let finish;
+		const onAdd = jest.fn(
+			() => new Promise( ( resolve ) => ( finish = resolve ) )
+		);
+		renderControl( { onAdd } );
+
+		fireEvent.click( screen.getByText( 'Add trait' ) );
+		fireEvent.click( screen.getByText( 'Goals' ) );
+
+		expect( screen.getByLabelText( 'Search traits' ) ).toBeInTheDocument();
+		expect(
+			screen.getByText( 'Goals' ).closest( 'button' )
+		).toHaveTextContent( 'loading' );
+		// The pick keeps its focus, and the other traits can't be picked.
+		const notes = screen.getByText( 'Notes' ).closest( 'button' );
+		expect( notes ).toBeEnabled();
+		expect( notes ).toHaveAttribute( 'aria-disabled', 'true' );
+		fireEvent.click( notes );
+		expect( onAdd ).toHaveBeenCalledTimes( 1 );
+
+		await act( async () => finish() );
+
 		expect( screen.queryByLabelText( 'Search traits' ) ).toBeNull();
 	} );
 
@@ -129,7 +169,7 @@ describe( 'AddTraitControl', () => {
 		);
 	} );
 
-	it( 'opens the same picker from a custom toggle', () => {
+	it( 'opens the same picker from a custom toggle', async () => {
 		mockAllCollections = [ { id: 3, title: { raw: 'Goals' }, meta: {} } ];
 		const onAdd = renderControl( {
 			renderToggle: ( { ref, isOpen, onToggle } ) => (
@@ -146,12 +186,12 @@ describe( 'AddTraitControl', () => {
 
 		expect( screen.queryByText( 'Add trait' ) ).toBeNull();
 		fireEvent.click( screen.getByText( 'Custom toggle' ) );
-		fireEvent.click( screen.getByText( 'Goals' ) );
+		await act( async () => fireEvent.click( screen.getByText( 'Goals' ) ) );
 
 		expect( onAdd ).toHaveBeenCalledWith( mockAllCollections[ 0 ] );
 	} );
 
-	it( 'lists a collection by its singular name', () => {
+	it( 'lists a collection by its singular name', async () => {
 		mockAllCollections = [
 			{
 				id: 3,
@@ -164,7 +204,9 @@ describe( 'AddTraitControl', () => {
 		fireEvent.click( screen.getByText( 'Add trait' ) );
 
 		expect( screen.queryByText( 'People' ) ).toBeNull();
-		fireEvent.click( screen.getByText( 'Person' ) );
+		await act( async () =>
+			fireEvent.click( screen.getByText( 'Person' ) )
+		);
 		expect( onAdd ).toHaveBeenCalledWith( mockAllCollections[ 0 ] );
 	} );
 

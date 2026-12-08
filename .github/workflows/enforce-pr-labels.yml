@@ -1,7 +1,10 @@
 name: Enforce PR labels
 
 on:
-    pull_request_target:
+    # GitHub blocks `pull_request_target` on public repositories by default.
+    # PRs from branches of this repository get a token that can comment;
+    # this workflow runs no code from the PR.
+    pull_request:
         types:
             - opened
             - reopened

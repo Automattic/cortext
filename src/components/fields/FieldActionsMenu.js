@@ -46,6 +46,8 @@ const UNCONVERTIBLE_SOURCE_TYPES = new Set( [
 	'relation',
 	'rollup',
 	'formula',
+	'unique_id',
+	'files',
 ] );
 
 export default function FieldActionsMenu( {
@@ -633,7 +635,10 @@ export default function FieldActionsMenu( {
 					anchor={ optionsAnchorRef.current }
 					collectionId={ collectionId }
 					recordId={ recordId }
-					currentType={ fieldType }
+					currentType={ activeField?.cortextIconType ?? fieldType }
+					onOptionsSaved={ ( nextOptions ) =>
+						onFieldOptionsSaved?.( recordId, nextOptions )
+					}
 					onClose={ () => {
 						setIsChangingType( false );
 						onRowsChanged?.();

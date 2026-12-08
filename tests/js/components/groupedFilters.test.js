@@ -1,4 +1,8 @@
-import { filterSortAndPaginateWithGroups } from '../../../src/components/groupedFilters';
+import {
+	filterSortAndPaginateWithGroups,
+	valueMatchesFilters,
+} from '../../../src/components/groupedFilters';
+import { sortByDateRangeStart } from '../../../src/utils/dateRange';
 
 const fields = [
 	{
@@ -29,7 +33,175 @@ const fields = [
 	},
 ];
 
+describe( 'date range filters', () => {
+	const dateFields = [
+		{
+			id: 'when',
+			type: 'date',
+			label: 'When',
+			getValue: ( { item } ) => item.when,
+		},
+		{
+			id: 'title',
+			type: 'text',
+			label: 'Title',
+			getValue: ( { item } ) => item.title,
+		},
+	];
+	const rows = [
+		{ id: 1, title: 'Spans the week', when: '2026-05-11/2026-05-31' },
+		{ id: 2, title: 'Inside', when: '2026-05-20' },
+		{ id: 3, title: 'Earlier', when: '2026-05-01/2026-05-17' },
+		{ id: 4, title: 'Later', when: '2026-05-25' },
+		{ id: 5, title: 'Empty', when: '' },
+	];
+	const ids = ( view ) =>
+		filterSortAndPaginateWithGroups( rows, view, dateFields ).data.map(
+			( row ) => row.id
+		);
+
+	it( 'matches ranges that overlap a between filter', () => {
+		expect(
+			ids( {
+				filters: [
+					{
+						field: 'when',
+						operator: 'between',
+						value: [ '2026-05-18', '2026-05-24' ],
+					},
+				],
+			} )
+		).toEqual( [ 1, 2 ] );
+	} );
+
+	it( 'matches ranges covering an on day, alongside other filters', () => {
+		expect(
+			ids( {
+				filters: [
+					{ field: 'when', operator: 'on', value: '2026-05-15' },
+					{ field: 'title', operator: 'contains', value: 'e' },
+				],
+			} )
+		).toEqual( [ 1, 3 ] );
+	} );
+
+	it( 'compares the start for before and after', () => {
+		expect(
+			ids( {
+				filters: [
+					{ field: 'when', operator: 'after', value: '2026-05-10' },
+				],
+			} )
+		).toEqual( [ 1, 2, 4 ] );
+		expect(
+			ids( {
+				filters: [
+					{ field: 'when', operator: 'before', value: '2026-05-15' },
+				],
+			} )
+		).toEqual( [ 1, 3 ] );
+	} );
+
+	it( 'leaves out ranges covering a not-on day', () => {
+		expect(
+			ids( {
+				filters: [
+					{ field: 'when', operator: 'notOn', value: '2026-05-15' },
+				],
+			} )
+		).toEqual( [ 2, 4, 5 ] );
+	} );
+
+	it( 'matches a datetime range on any of its days', () => {
+		const result = filterSortAndPaginateWithGroups(
+			[
+				{
+					id: 1,
+					when: '2026-05-20T09:00:00+00:00/2026-05-20T17:00:00+00:00',
+				},
+				{ id: 2, when: '2026-05-21T09:00:00+00:00' },
+			],
+			{
+				filters: [
+					{ field: 'when', operator: 'on', value: '2026-05-20' },
+				],
+			},
+			[ { ...dateFields[ 0 ], type: 'datetime' } ]
+		);
+		expect( result.data.map( ( row ) => row.id ) ).toEqual( [ 1 ] );
+	} );
+
+	it( 'sorts by start', () => {
+		expect(
+			filterSortAndPaginateWithGroups(
+				rows.slice( 0, 4 ),
+				{ sort: { field: 'when', direction: 'asc' } },
+				dateFields.map( ( f ) =>
+					f.id === 'when' ? { ...f, sort: sortByDateRangeStart } : f
+				)
+			).data.map( ( row ) => row.id )
+		).toEqual( [ 3, 1, 2, 4 ] );
+	} );
+} );
+
 describe( 'filterSortAndPaginateWithGroups', () => {
+	it( 'matches a Status by the options its group holds', () => {
+		const status = {
+			id: 'status',
+			type: 'text',
+			label: 'Status',
+			getValue: ( { item } ) => item.status,
+			cortextElements: [
+				{ value: 'backlog', label: 'Backlog', group: 'todo' },
+				{ value: 'shipped', label: 'Shipped', group: 'done' },
+				{ value: 'cancelled', label: 'Cancelled', group: 'done' },
+			],
+		};
+		const rows = [
+			{ id: 1, status: 'backlog' },
+			{ id: 2, status: 'shipped' },
+			{ id: 3, status: 'cancelled' },
+		];
+		const filterBy = ( operator ) =>
+			filterSortAndPaginateWithGroups(
+				rows,
+				{
+					filters: [
+						{ field: 'status', operator, value: [ 'group:done' ] },
+					],
+				},
+				[ status ]
+			).data.map( ( row ) => row.id );
+
+		expect( filterBy( 'isAny' ) ).toEqual( [ 2, 3 ] );
+		expect( filterBy( 'isNone' ) ).toEqual( [ 1 ] );
+		expect(
+			filterSortAndPaginateWithGroups(
+				rows,
+				{
+					filters: [
+						{
+							relation: 'OR',
+							filters: [
+								{
+									field: 'status',
+									operator: 'isAny',
+									value: [ 'group:todo' ],
+								},
+								{
+									field: 'status',
+									operator: 'isAny',
+									value: [ 'cancelled' ],
+								},
+							],
+						},
+					],
+				},
+				[ status ]
+			).data.map( ( row ) => row.id )
+		).toEqual( [ 1, 3 ] );
+	} );
+
 	it( 'applies OR groups in client mode instead of letting DataViews ignore them', () => {
 		const result = filterSortAndPaginateWithGroups(
 			[
@@ -141,5 +313,73 @@ describe( 'filterSortAndPaginateWithGroups', () => {
 		);
 
 		expect( result.data.map( ( row ) => row.id ) ).toEqual( [ 2 ] );
+	} );
+} );
+
+describe( 'valueMatchesFilters', () => {
+	const status = {
+		id: 'field-1',
+		getValue: ( { item } ) => item.meta[ 'field-1' ],
+	};
+	const tags = {
+		id: 'field-2',
+		getValue: ( { item } ) => item.meta[ 'field-2' ],
+	};
+
+	it( 'checks a value against the filters on its field', () => {
+		const filters = [
+			{ field: 'field-1', operator: 'isAny', value: [ 'Todo', 'Doing' ] },
+		];
+
+		expect( valueMatchesFilters( status, 'Todo', filters ) ).toBe( true );
+		expect( valueMatchesFilters( status, 'Done', filters ) ).toBe( false );
+	} );
+
+	it( 'leaves out filters on other fields', () => {
+		expect(
+			valueMatchesFilters( status, 'Done', [
+				{ field: 'field-9', operator: 'isAny', value: [ 'x' ] },
+			] )
+		).toBe( true );
+	} );
+
+	it( 'follows filter groups', () => {
+		const filters = [
+			{
+				relation: 'OR',
+				filters: [
+					{ field: 'field-1', operator: 'isAny', value: [ 'Todo' ] },
+					{ field: 'field-1', operator: 'isAny', value: [ 'Done' ] },
+				],
+			},
+		];
+
+		expect( valueMatchesFilters( status, 'Done', filters ) ).toBe( true );
+		expect( valueMatchesFilters( status, 'Doing', filters ) ).toBe( false );
+	} );
+
+	it( 'reads a Status filter by group', () => {
+		const grouped = {
+			...status,
+			cortextElements: [
+				{ value: 'Todo', group: 'todo' },
+				{ value: 'Done', group: 'done' },
+			],
+		};
+		const filters = [
+			{ field: 'field-1', operator: 'isAny', value: [ 'group:todo' ] },
+		];
+
+		expect( valueMatchesFilters( grouped, 'Todo', filters ) ).toBe( true );
+		expect( valueMatchesFilters( grouped, 'Done', filters ) ).toBe( false );
+	} );
+
+	it( 'reads a multi-select value as a list', () => {
+		const filters = [
+			{ field: 'field-2', operator: 'isNone', value: [ 'ui' ] },
+		];
+
+		expect( valueMatchesFilters( tags, [ 'api' ], filters ) ).toBe( true );
+		expect( valueMatchesFilters( tags, [ 'ui' ], filters ) ).toBe( false );
 	} );
 } );

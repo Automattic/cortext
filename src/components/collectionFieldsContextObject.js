@@ -10,3 +10,13 @@ export default CollectionFieldsContext;
 export function useIsSchemaFrozen() {
 	return Boolean( useContext( CollectionFieldsContext )?.isSchemaFrozen );
 }
+
+// A select's option groups (a Status property's workflow groups). Empty for
+// plain selects and outside a provider.
+const NO_GROUPS = [];
+export function useOptionGroups( recordId ) {
+	return (
+		useContext( CollectionFieldsContext )?.fieldsByRecordId?.get( recordId )
+			?.cortextOptionGroups ?? NO_GROUPS
+	);
+}

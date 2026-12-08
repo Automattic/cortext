@@ -12,6 +12,7 @@ namespace Cortext\FieldValues;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Fields\DateValue;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\PostType\Document;
 use Cortext\PostType\Field;
@@ -30,7 +31,7 @@ final class FieldValueIndex {
 	public const STATUS_STALE       = 'stale';
 	public const STATUS_DISABLED    = 'disabled';
 
-	private const SCHEMA_VERSION         = 3;
+	private const SCHEMA_VERSION         = 4;
 	private const STATUS_OPTION          = 'cortext_field_values_index_status';
 	private const STATUS_ERROR_OPTION    = 'cortext_field_values_index_error';
 	private const SCHEMA_VERSION_OPTION  = 'cortext_field_values_schema_version';
@@ -39,7 +40,7 @@ final class FieldValueIndex {
 	private const INSTALL_ATTEMPT_OPTION = 'cortext_field_values_install_attempted_version';
 	private const AUTO_REBUILD_HOOK      = 'cortext_field_values_auto_rebuild';
 	private const AUTO_REBUILD_LOCK      = 'cortext_field_values_auto_rebuild_lock';
-	private const TEXT_INDEX_LENGTH      = 191;
+	public const TEXT_INDEX_LENGTH       = 191;
 	private const PAGE_SIZE              = 500;
 
 	private static int $sync_suspensions             = 0;
@@ -483,6 +484,7 @@ final class FieldValueIndex {
 					'value_text_length' => $row['value_text_length'],
 					'value_number'      => $row['value_number'],
 					'value_date'        => $row['value_date'],
+					'value_date_end'    => $row['value_date_end'],
 					'post_status'       => $row['post_status'],
 				);
 			}
@@ -529,7 +531,7 @@ final class FieldValueIndex {
 			$result = $wpdb->replace(
 				$this->table_name(),
 				$rows[0],
-				array( '%d', '%d', '%d', '%d', '%s', '%d', '%f', '%s', '%s' )
+				array( '%d', '%d', '%d', '%d', '%s', '%d', '%f', '%s', '%s', '%s' )
 			);
 			if ( false === $result ) {
 				$this->mark_stale( __( 'Cortext could not write to the field-value index.', 'cortext' ) );
@@ -557,7 +559,7 @@ final class FieldValueIndex {
 			$result = $wpdb->insert(
 				$this->table_name(),
 				$row,
-				array( '%d', '%d', '%d', '%d', '%s', '%d', '%f', '%s', '%s' )
+				array( '%d', '%d', '%d', '%d', '%s', '%d', '%f', '%s', '%s', '%s' )
 			);
 			if ( false === $result ) {
 				$this->mark_stale( __( 'Cortext could not write to the field-value index.', 'cortext' ) );
@@ -976,12 +978,15 @@ final class FieldValueIndex {
 			$text   = is_string( $text ) ? $text : '';
 			$number = is_numeric( $value ) ? (float) $value : null;
 			$date   = null;
+			$end    = null;
 
 			if ( 'checkbox' === $field_type ) {
 				$number = Relations::is_truthy( $value ) ? 1.0 : 0.0;
 				$text   = Relations::is_truthy( $value ) ? '1' : '0';
 			} elseif ( in_array( $field_type, array( 'date', 'datetime' ), true ) ) {
-				$date = $this->normalized_date_for_index( $value, $field_type );
+				$parts = DateValue::parse( $value, $field_type );
+				$date  = null === $parts ? null : $this->normalized_date_for_index( $parts['start'], $field_type );
+				$end   = null === $parts ? null : $this->normalized_date_for_index( $parts['end'] ?? $parts['start'], $field_type );
 			}
 
 			if ( 'number' !== $field_type ) {
@@ -995,6 +1000,7 @@ final class FieldValueIndex {
 				'value_text_length' => strlen( $text ),
 				'value_number'      => $number,
 				'value_date'        => $date,
+				'value_date_end'    => $end,
 				'post_status'       => $post_status,
 			);
 			++$seq;
@@ -1027,11 +1033,12 @@ final class FieldValueIndex {
 			value_text_length int(10) unsigned DEFAULT NULL,
 			value_number decimal(20,6) DEFAULT NULL,
 			value_date datetime DEFAULT NULL,
+			value_date_end datetime DEFAULT NULL,
 			post_status varchar(20) NOT NULL DEFAULT 'publish',
 			PRIMARY KEY  (row_id, collection_id, field_id, value_seq),
 			KEY collection_field_text_len (collection_id, field_id, value_text, value_text_length, row_id),
 			KEY collection_field_number (collection_id, field_id, value_number, row_id),
-			KEY collection_field_date (collection_id, field_id, value_date, row_id),
+			KEY collection_field_date_range (collection_id, field_id, value_date, row_id, value_date_end),
 			KEY collection_row (collection_id, row_id)
 		) {$charset_collate};";
 
@@ -1040,7 +1047,7 @@ final class FieldValueIndex {
 			return false;
 		}
 
-		return $this->ensure_current_primary_key();
+		return $this->ensure_current_primary_key() && $this->drop_retired_indexes();
 	}
 
 	/**
@@ -1081,6 +1088,26 @@ final class FieldValueIndex {
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery, PluginCheck.Security.DirectDB.UnescapedDBParameter
 
 		return false !== $result;
+	}
+
+	/**
+	 * Drops indexes that a newer key replaced. dbDelta adds missing keys by
+	 * name but never removes old ones.
+	 */
+	private function drop_retired_indexes(): bool {
+		global $wpdb;
+
+		$table = $this->table_name();
+		foreach ( array( 'collection_field_date' ) as $index ) {
+			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The derived table name comes from this plugin's trusted prefix.
+			$exists = $wpdb->get_results( $wpdb->prepare( "SHOW INDEX FROM {$table} WHERE Key_name = %s", $index ), ARRAY_A );
+			if ( is_array( $exists ) && count( $exists ) > 0 && false === $wpdb->query( "ALTER TABLE {$table} DROP INDEX {$index}" ) ) {
+				return false;
+			}
+			// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter
+		}
+
+		return true;
 	}
 
 	private function table_exists( bool $refresh = false ): bool {
@@ -1219,7 +1246,7 @@ final class FieldValueIndex {
 
 		$field_type  = FieldTypeRegistry::effective_type_for_field( $field_id, $raw_field_type );
 		$key         = Relations::meta_key( $field_id );
-		$is_multiple = 'multiselect' === $raw_field_type || ( 'relation' === $raw_field_type && Relations::relation_is_multiple( $field_id ) );
+		$is_multiple = $this->known_type_can_have_multiple_values( $field_id, $raw_field_type );
 		$stored      = get_post_meta( $row_id, $key, ! $is_multiple );
 		$post_status = (string) get_post_status( $row_id );
 		$rows        = array();
@@ -1234,6 +1261,7 @@ final class FieldValueIndex {
 				'value_text_length' => $row['value_text_length'],
 				'value_number'      => $row['value_number'],
 				'value_date'        => $row['value_date'],
+				'value_date_end'    => $row['value_date_end'],
 				'post_status'       => $row['post_status'],
 			);
 		}
@@ -1247,7 +1275,8 @@ final class FieldValueIndex {
 	}
 
 	private function known_type_can_have_multiple_values( int $field_id, string $field_type ): bool {
-		return 'multiselect' === $field_type || ( 'relation' === $field_type && Relations::relation_is_multiple( $field_id ) );
+		return in_array( $field_type, array( 'multiselect', 'files' ), true )
+			|| ( 'relation' === $field_type && Relations::relation_is_multiple( $field_id ) );
 	}
 
 	private function indexed_rows_for_collection( int $collection_id ): array {
@@ -1258,7 +1287,7 @@ final class FieldValueIndex {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Verification compares the derived index with postmeta; the table name comes from this plugin.
 		return $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT row_id, collection_id, field_id, value_seq, value_text, value_number, value_date, post_status
+				"SELECT row_id, collection_id, field_id, value_seq, value_text, value_number, value_date, value_date_end, post_status
 				FROM {$table}
 				WHERE collection_id = %d",
 				$collection_id
@@ -1279,6 +1308,7 @@ final class FieldValueIndex {
 				(string) ( $row['value_text'] ?? '' ),
 				null === ( $row['value_number'] ?? null ) ? '' : $this->number_signature( (float) $row['value_number'] ),
 				(string) ( $row['value_date'] ?? '' ),
+				(string) ( $row['value_date_end'] ?? '' ),
 				(string) ( $row['post_status'] ?? '' ),
 			)
 		);

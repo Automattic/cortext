@@ -4,6 +4,7 @@ import { DOCUMENT_POST_TYPE } from '../collections';
 import { notifyDocumentLocatorChanged } from '../hooks/documentLocatorInvalidation';
 import { notifyDocumentTraitsChanged } from '../hooks/documentTraitsInvalidation';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
+import preloadTraitFields from './preloadTraitFields';
 
 // Tells everything showing a document's traits what they are now, from an
 // endpoint answer that lists them.
@@ -40,7 +41,9 @@ const pendingWrites = new Map();
  * Adds and takes off traits through `PATCH /cortext/v1/documents/<id>/traits`
  * and tells the rest of the app. The server applies the change to the traits
  * the document has when it runs, so a trait changed in another tab or by
- * someone else since this view loaded stays as it is.
+ * someone else since this view loaded stays as it is. The fields of every
+ * trait that comes on load alongside the write, and the app hears of the
+ * change once they're in, so each new property group paints whole.
  *
  * @param {number}   documentId           Document whose traits change.
  * @param {Object}   change               What changes.
@@ -55,6 +58,7 @@ export function changeDocumentTraits(
 	{ add = [], remove = [] },
 	invalidateResolution
 ) {
+	const preloads = add.map( ( id ) => preloadTraitFields( id ) );
 	const previous = pendingWrites.get( documentId ) ?? Promise.resolve();
 	const write = previous
 		.catch( () => {} )
@@ -64,6 +68,14 @@ export function changeDocumentTraits(
 				method: 'PATCH',
 				data: { add, remove },
 			} );
+			// Traits a Kind of link brought along are known only now.
+			const broughtAlong = ( response?.added ?? [] ).filter(
+				( id ) => ! add.includes( id )
+			);
+			await Promise.all( [
+				...preloads,
+				...broughtAlong.map( ( id ) => preloadTraitFields( id ) ),
+			] );
 			announceTraits( documentId, response, invalidateResolution );
 			return response;
 		} );
@@ -118,16 +130,23 @@ export function removeDocumentTrait(
 /**
  * Adds one trait to a document, and the ones it is a kind of.
  *
- * @param {number}   documentId           Document that gets the trait.
- * @param {number}   collectionId         Collection to join.
- * @param {Function} invalidateResolution core-data's `invalidateResolution`.
+ * @param {number}    documentId           Document that gets the trait.
+ * @param {number}    collectionId         Collection to join.
+ * @param {Function}  invalidateResolution core-data's `invalidateResolution`.
+ * @param {?number[]} fieldIds             The collection's field ids, when
+ *                                         the caller has them, so its fields
+ *                                         load alongside the write.
  * @return {Promise<Object>} The endpoint response.
  */
 export function addDocumentTrait(
 	documentId,
 	collectionId,
-	invalidateResolution
+	invalidateResolution,
+	fieldIds = null
 ) {
+	if ( fieldIds?.length ) {
+		preloadTraitFields( collectionId, fieldIds );
+	}
 	return changeDocumentTraits(
 		documentId,
 		{ add: [ collectionId ] },

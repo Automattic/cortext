@@ -19,6 +19,9 @@ namespace Cortext\Documents;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Fields\FieldTypeRegistry;
+use Cortext\Fields\OptionGroups;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -43,6 +46,7 @@ final class DocumentDuplicator {
 		'description',
 		'default_value',
 		'options',
+		OptionGroups::META_KEY,
 		'number_format',
 		'date_format',
 		'expression',
@@ -60,6 +64,7 @@ final class DocumentDuplicator {
 		'rollup_target_related_collection_id',
 		'rollup_target_relation_multiple',
 		'rollup_invalid',
+		'id_prefix',
 	);
 
 	public function __construct( private Documents $documents ) {}
@@ -406,7 +411,7 @@ final class DocumentDuplicator {
 		foreach ( array_keys( $field_ids ) as $field_id ) {
 			$field_type = (string) get_post_meta( $field_id, 'type', true );
 
-			if ( in_array( $field_type, array( 'formula', 'rollup' ), true ) ) {
+			if ( FieldTypeRegistry::is_computed( $field_type ) ) {
 				continue;
 			}
 
@@ -426,7 +431,7 @@ final class DocumentDuplicator {
 			}
 
 			$key = Relations::meta_key( $field_id );
-			if ( 'multiselect' === $field_type ) {
+			if ( in_array( $field_type, array( 'multiselect', 'files' ), true ) ) {
 				foreach ( get_post_meta( (int) $source->ID, $key, false ) as $value ) {
 					if ( '' !== $value && null !== $value ) {
 						add_post_meta( $target_id, $key, wp_slash( $value ) );
@@ -435,9 +440,14 @@ final class DocumentDuplicator {
 				continue;
 			}
 
-			$value = get_post_meta( (int) $source->ID, $key, true );
-			if ( '' !== $value && null !== $value ) {
-				update_post_meta( $target_id, $key, wp_slash( $value ) );
+			$keys = PlaceValue::TYPE === $field_type
+				? array( $key, PlaceValue::coords_key( $field_id ) )
+				: array( $key );
+			foreach ( $keys as $copy_key ) {
+				$value = get_post_meta( (int) $source->ID, $copy_key, true );
+				if ( '' !== $value && null !== $value ) {
+					update_post_meta( $target_id, $copy_key, wp_slash( $value ) );
+				}
 			}
 		}
 

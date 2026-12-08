@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\FieldValues\PlaceValue;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
@@ -244,6 +245,23 @@ final class Test_Document_Meta_Fields extends BaseTestCase {
 		$this->assertSame( array(), $cleared->get_data()['meta'][ $key ] );
 	}
 
+	public function test_date_writes_store_a_canonical_range(): void {
+		$field_id = $this->create_field( 'date' );
+		add_post_meta( $this->ids['collection_a'], 'cortext_fields', (string) $field_id );
+		( new Document() )->register_field_meta();
+		$key = 'field-' . $field_id;
+
+		$range = $this->put( $this->ids['row_a'], array( $key => '2026-06-30/2026-03-01' ) );
+		$this->assertSame( 200, $range->get_status() );
+		$this->assertSame( '2026-03-01/2026-06-30', get_post_meta( $this->ids['row_a'], $key, true ) );
+
+		$single = $this->put( $this->ids['row_a'], array( $key => '2026-03-01/2026-03-01' ) );
+		$this->assertSame( 200, $single->get_status() );
+		$this->assertSame( '2026-03-01', get_post_meta( $this->ids['row_a'], $key, true ) );
+
+		unregister_meta_key( 'post', $key, Document::POST_TYPE );
+	}
+
 	public function test_relation_writes_still_validate_targets(): void {
 		$targets  = array( $this->ids['row_b'], $this->ids['page'] );
 		$response = $this->put( $this->ids['row_a'], array( 'field-' . $this->ids['a_relation'] => $targets ) );
@@ -277,6 +295,55 @@ final class Test_Document_Meta_Fields extends BaseTestCase {
 		$this->assertSame( 'Prefilled value', get_post_meta( $row_id, $key, true ) );
 		$this->assertSame( 'Prefilled value', $response->get_data()['meta'][ $key ] );
 		$this->assertArrayNotHasKey( 'field-' . $this->ids['b_text'], $response->get_data()['meta'] );
+	}
+
+	public function test_place_coordinates_follow_their_text(): void {
+		$field_id = $this->create_field( 'place' );
+		add_post_meta( $this->ids['collection_a'], 'cortext_fields', (string) $field_id );
+		( new Document() )->register_field_meta();
+		$key    = 'field-' . $field_id;
+		$coords = PlaceValue::coords_key( $field_id );
+
+		$found = $this->put(
+			$this->ids['row_a'],
+			array(
+				$key    => 'Lisbon',
+				$coords => '38.72230 , -9.1393',
+			)
+		);
+		$this->assertSame( 200, $found->get_status() );
+		$this->assertSame( '38.7223,-9.1393', $found->get_data()['meta'][ $coords ] );
+
+		$same = $this->put( $this->ids['row_a'], array( $key => 'Lisbon' ) );
+		$this->assertSame( 200, $same->get_status() );
+		$this->assertSame( '38.7223,-9.1393', get_post_meta( $this->ids['row_a'], $coords, true ) );
+
+		$moved = $this->put( $this->ids['row_a'], array( $key => 'Porto' ) );
+		$this->assertSame( 200, $moved->get_status() );
+		$this->assertSame( '', $moved->get_data()['meta'][ $coords ] );
+		$this->assertSame( array(), get_post_meta( $this->ids['row_a'], $coords, false ) );
+
+		$this->put( $this->ids['row_a'], array( $coords => '91,0' ) );
+		$this->assertSame( '', get_post_meta( $this->ids['row_a'], $coords, true ) );
+
+		$this->assertArrayNotHasKey( $coords, $this->get( $this->ids['page'] )->get_data()['meta'] );
+
+		unregister_meta_key( 'post', $key, Document::POST_TYPE );
+		unregister_meta_key( 'post', $coords, Document::POST_TYPE );
+	}
+
+	public function test_foreign_place_coordinates_are_rejected(): void {
+		$field_id = $this->create_field( 'place' );
+		add_post_meta( $this->ids['collection_b'], 'cortext_fields', (string) $field_id );
+		( new Document() )->register_field_meta();
+		$coords = PlaceValue::coords_key( $field_id );
+
+		$response = $this->put( $this->ids['row_a'], array( $coords => '38.7223,-9.1393' ) );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_field_not_in_collection', $response->as_error()->get_error_code() );
+		unregister_meta_key( 'post', 'field-' . $field_id, Document::POST_TYPE );
+		unregister_meta_key( 'post', $coords, Document::POST_TYPE );
 	}
 
 	/**

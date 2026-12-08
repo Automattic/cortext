@@ -110,10 +110,12 @@ export const ALLOWED_BLOCK_TYPES = [
 	'core/block',
 
 	// Cortext-native
+	'cortext/callout',
 	'cortext/data-view',
 	'cortext/document-icon',
 	'cortext/document-cover',
 	'cortext/document-properties',
+	'cortext/bookmark',
 ];
 
 // EditorProvider treats a new settings object as a settings change and

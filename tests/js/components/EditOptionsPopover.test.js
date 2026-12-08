@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from '@testing-library/react';
 
 jest.mock( '@wordpress/components', () => {
 	const { createElement, forwardRef } = require( '@wordpress/element' );
@@ -7,6 +13,7 @@ jest.mock( '@wordpress/components', () => {
 		const { children, label, onClick, ...rest } = props;
 		delete rest.icon;
 		delete rest.size;
+		delete rest.isPressed;
 		return createElement(
 			'button',
 			{
@@ -87,8 +94,34 @@ jest.mock( '@wordpress/components', () => {
 			),
 		] );
 
+	const ToggleGroupControl = ( { label, value, onChange, children } ) =>
+		createElement(
+			'div',
+			{ role: 'radiogroup', 'aria-label': label },
+			( Array.isArray( children ) ? children : [ children ] ).map(
+				( child ) =>
+					createElement(
+						'button',
+						{
+							key: child.props.value,
+							type: 'button',
+							role: 'radio',
+							'aria-checked': child.props.value === value,
+							onClick: () => onChange( child.props.value ),
+						},
+						child.props.label
+					)
+			)
+		);
+	const ToggleGroupControlOption = () => null;
+	const ToggleGroupControlOptionIcon = () => null;
+
 	return {
 		__esModule: true,
+		__experimentalToggleGroupControl: ToggleGroupControl,
+		__experimentalToggleGroupControlOption: ToggleGroupControlOption,
+		__experimentalToggleGroupControlOptionIcon:
+			ToggleGroupControlOptionIcon,
 		Button,
 		Icon,
 		MenuGroup,
@@ -106,12 +139,18 @@ jest.mock( '@wordpress/icons', () => ( {
 	check: 'check-icon',
 	dragHandle: 'drag-handle-icon',
 	moreHorizontal: 'more-horizontal-icon',
+	plus: 'plus-icon',
 	trash: 'trash-icon',
 } ) );
 
+const mockDragEnd = { current: null };
+
 jest.mock( '@dnd-kit/core', () => ( {
 	__esModule: true,
-	DndContext: ( { children } ) => children,
+	DndContext: ( { children, onDragEnd } ) => {
+		mockDragEnd.current = onDragEnd;
+		return children;
+	},
 	PointerSensor: jest.fn(),
 	closestCenter: jest.fn(),
 	useSensor: jest.fn( () => ( {} ) ),
@@ -155,6 +194,36 @@ jest.mock( '../../../src/hooks/useFieldMutations', () => ( {
 } ) );
 
 import EditOptionsPopover from '../../../src/components/fields/EditOptionsPopover';
+import CollectionFieldsContext from '../../../src/components/collectionFieldsContextObject';
+
+const STATUS_GROUPS = [
+	{ id: 'todo', label: 'To-do', color: 'gray' },
+	{ id: 'in_progress', label: 'In progress', color: 'blue' },
+	{ id: 'done', label: 'Done', color: 'green' },
+];
+const STATUS_OPTIONS = [
+	{ value: 'new', label: 'Not started', group: 'todo' },
+	{ value: 'wip', label: 'Working', group: 'in_progress' },
+];
+
+function renderStatus( props = {} ) {
+	return render(
+		<CollectionFieldsContext.Provider
+			value={ {
+				fieldsByRecordId: new Map( [
+					[ 7, { cortextOptionGroups: STATUS_GROUPS } ],
+				] ),
+			} }
+		>
+			<EditOptionsPopover
+				recordId={ 7 }
+				fieldType="select"
+				initialOptions={ STATUS_OPTIONS }
+				{ ...props }
+			/>
+		</CollectionFieldsContext.Provider>
+	);
+}
 
 describe( 'EditOptionsPopover', () => {
 	beforeEach( () => {
@@ -421,6 +490,315 @@ describe( 'EditOptionsPopover', () => {
 		expect(
 			screen.getByLabelText( 'Search or create option' )
 		).toBeInTheDocument();
+	} );
+
+	it( 'lists Status options under their groups, empty groups included', () => {
+		const { container } = renderStatus();
+
+		const rows = [
+			...container.querySelectorAll(
+				'.cortext-edit-options-popover__group, .cortext-edit-options-popover__row-chip'
+			),
+		].map( ( node ) => node.textContent.trim() );
+		expect( rows ).toEqual( [
+			'To-do',
+			'Not started',
+			'In progress',
+			'Working',
+			'Done',
+		] );
+	} );
+
+	it( 'creates a Status option in To-do on Enter', async () => {
+		renderStatus();
+
+		fireEvent.change( screen.getByLabelText( 'Add option' ), {
+			target: { value: 'Idea' },
+		} );
+		fireEvent.keyDown( screen.getByLabelText( 'Add option' ), {
+			key: 'Enter',
+		} );
+
+		await waitFor( () => expect( mockUpdateRun ).toHaveBeenCalled() );
+		expect( mockUpdateRun.mock.calls[ 0 ][ 1 ][ 2 ] ).toMatchObject( {
+			value: 'idea',
+			group: 'todo',
+		} );
+	} );
+
+	it( 'moves the new option to another group with the arrow keys', async () => {
+		renderStatus();
+		const input = screen.getByLabelText( 'Add option' );
+
+		fireEvent.change( input, { target: { value: 'Review' } } );
+		fireEvent.keyDown( input, { key: 'ArrowDown' } );
+		expect(
+			screen.getByRole( 'radio', { name: 'In progress' } )
+		).toHaveAttribute( 'aria-checked', 'true' );
+		fireEvent.keyDown( input, { key: 'Enter' } );
+
+		await waitFor( () => expect( mockUpdateRun ).toHaveBeenCalled() );
+		expect( mockUpdateRun.mock.calls[ 0 ][ 1 ][ 2 ] ).toMatchObject( {
+			value: 'review',
+			group: 'in_progress',
+		} );
+	} );
+
+	it( 'creates a Status option in the group picked with a click', async () => {
+		renderStatus();
+
+		fireEvent.change( screen.getByLabelText( 'Add option' ), {
+			target: { value: 'Duplicate' },
+		} );
+		fireEvent.click( screen.getByRole( 'radio', { name: 'Done' } ) );
+		expect( mockUpdateRun ).not.toHaveBeenCalled();
+		fireEvent.click( screen.getByText( 'Create' ).closest( 'button' ) );
+
+		await waitFor( () => expect( mockUpdateRun ).toHaveBeenCalled() );
+		expect( mockUpdateRun.mock.calls[ 0 ][ 1 ][ 2 ] ).toMatchObject( {
+			value: 'duplicate',
+			group: 'done',
+		} );
+	} );
+
+	it( 'shows no group picker when creating a plain select option', () => {
+		render(
+			<EditOptionsPopover
+				recordId={ 7 }
+				fieldType="select"
+				initialOptions={ [] }
+			/>
+		);
+
+		fireEvent.change( screen.getByLabelText( 'Add option' ), {
+			target: { value: 'Urgent' },
+		} );
+
+		expect( screen.getByText( 'Create' ) ).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'radiogroup', { name: 'Group' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'marks Status chips with their group', () => {
+		const { container } = renderStatus();
+
+		expect(
+			[
+				...container.querySelectorAll( '[data-cortext-status-group]' ),
+			].map( ( node ) => node.dataset.cortextStatusGroup )
+		).toEqual( [ 'todo', 'in_progress' ] );
+	} );
+
+	it( 'moves an option to another group from its menu', async () => {
+		renderStatus();
+
+		fireEvent.click(
+			screen.getAllByRole( 'button', { name: 'Edit option' } )[ 0 ]
+		);
+		fireEvent.click(
+			screen.getByRole( 'menuitemradio', { name: 'Done' } )
+		);
+
+		await waitFor( () =>
+			expect( mockUpdateRun ).toHaveBeenCalledWith(
+				7,
+				[
+					{ value: 'new', label: 'Not started', group: 'done' },
+					STATUS_OPTIONS[ 1 ],
+				],
+				undefined
+			)
+		);
+	} );
+
+	it( 'drops an option on a group title, even an empty group', async () => {
+		renderStatus();
+
+		await act( async () => {
+			mockDragEnd.current( {
+				active: { id: 'new' },
+				over: { id: 'group:done' },
+			} );
+		} );
+
+		await waitFor( () =>
+			expect( mockUpdateRun ).toHaveBeenCalledWith(
+				7,
+				[
+					STATUS_OPTIONS[ 1 ],
+					{ value: 'new', label: 'Not started', group: 'done' },
+				],
+				undefined
+			)
+		);
+	} );
+
+	it( 'dropping upward on a group title lands at the end of the group above', async () => {
+		renderStatus();
+
+		await act( async () => {
+			mockDragEnd.current( {
+				active: { id: 'wip' },
+				over: { id: 'group:in_progress' },
+			} );
+		} );
+
+		await waitFor( () =>
+			expect( mockUpdateRun ).toHaveBeenCalledWith(
+				7,
+				[
+					STATUS_OPTIONS[ 0 ],
+					{ value: 'wip', label: 'Working', group: 'todo' },
+				],
+				undefined
+			)
+		);
+	} );
+
+	it( 'keeps the latest edit when an older save answers last', async () => {
+		const onOptionsSaved = jest.fn();
+		let answerFirst;
+		mockUpdateRun
+			.mockImplementationOnce(
+				() =>
+					new Promise( ( resolve ) => {
+						answerFirst = resolve;
+					} )
+			)
+			.mockImplementationOnce( async ( _id, options ) => ( {
+				options,
+			} ) );
+		const { container } = renderStatus( { onOptionsSaved } );
+		const labels = () =>
+			[
+				...container.querySelectorAll(
+					'.cortext-edit-options-popover__row-chip'
+				),
+			].map( ( node ) => node.textContent.trim() );
+
+		await act( async () => {
+			mockDragEnd.current( {
+				active: { id: 'new' },
+				over: { id: 'group:done' },
+			} );
+		} );
+		await act( async () => {
+			mockDragEnd.current( {
+				active: { id: 'new' },
+				over: { id: 'group:in_progress' },
+			} );
+		} );
+		await act( async () => {
+			answerFirst( {
+				options: [
+					STATUS_OPTIONS[ 1 ],
+					{ ...STATUS_OPTIONS[ 0 ], group: 'done' },
+				],
+			} );
+		} );
+
+		expect( labels() ).toEqual( [ 'Not started', 'Working' ] );
+		expect( onOptionsSaved ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'drops an option on an option of another group', async () => {
+		renderStatus();
+
+		await act( async () => {
+			mockDragEnd.current( {
+				active: { id: 'wip' },
+				over: { id: 'new' },
+			} );
+		} );
+
+		await waitFor( () =>
+			expect( mockUpdateRun ).toHaveBeenCalledWith(
+				7,
+				[
+					{ value: 'wip', label: 'Working', group: 'todo' },
+					STATUS_OPTIONS[ 0 ],
+				],
+				undefined
+			)
+		);
+	} );
+
+	it( 'picks an icon from the option group', async () => {
+		renderStatus();
+
+		fireEvent.click(
+			screen.getAllByRole( 'button', { name: 'Edit option' } )[ 1 ]
+		);
+		fireEvent.click( screen.getByRole( 'radio', { name: 'In review' } ) );
+
+		await waitFor( () =>
+			expect( mockUpdateRun ).toHaveBeenCalledWith(
+				7,
+				[
+					STATUS_OPTIONS[ 0 ],
+					{ ...STATUS_OPTIONS[ 1 ], icon: 'in_review' },
+				],
+				undefined
+			)
+		);
+	} );
+
+	it( 'resets the icon when an option changes group', async () => {
+		renderStatus( {
+			initialOptions: [
+				STATUS_OPTIONS[ 0 ],
+				{ ...STATUS_OPTIONS[ 1 ], icon: 'paused' },
+			],
+		} );
+
+		fireEvent.click(
+			screen.getAllByRole( 'button', { name: 'Edit option' } )[ 1 ]
+		);
+		fireEvent.click(
+			screen.getByRole( 'menuitemradio', { name: 'Done' } )
+		);
+
+		await waitFor( () =>
+			expect( mockUpdateRun ).toHaveBeenCalledWith(
+				7,
+				[
+					STATUS_OPTIONS[ 0 ],
+					{ value: 'wip', label: 'Working', group: 'done' },
+				],
+				undefined
+			)
+		);
+	} );
+
+	it( 'shows the option icon on its chip, or its group default', () => {
+		const { container } = renderStatus( {
+			initialOptions: [
+				STATUS_OPTIONS[ 0 ],
+				{ ...STATUS_OPTIONS[ 1 ], icon: 'paused' },
+				{ value: 'x', label: 'X', group: 'done', icon: 'paused' },
+			],
+		} );
+
+		expect(
+			[
+				...container.querySelectorAll( '[data-cortext-status-icon]' ),
+			].map( ( node ) => node.dataset.cortextStatusIcon )
+		).toEqual( [ 'not_started', 'paused', 'done' ] );
+	} );
+
+	it( 'offers no way to add or edit groups', () => {
+		renderStatus();
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Add group' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Edit group' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Add option to this group' } )
+		).not.toBeInTheDocument();
 	} );
 
 	it( 'focuses the search input when the token input surface is clicked', () => {

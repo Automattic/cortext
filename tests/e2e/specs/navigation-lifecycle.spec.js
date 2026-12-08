@@ -14,6 +14,14 @@ const HISTORY_SECOND_PAGE_TITLE = `E2E History Page B ${ SUFFIX }`;
 const HISTORY_COLLECTION_TITLE = `E2E History Collection ${ SUFFIX }`;
 const NO_FLASH_FIRST_PAGE_TITLE = `E2E No Flash Page A ${ SUFFIX }`;
 const NO_FLASH_SECOND_PAGE_TITLE = `E2E No Flash Page B ${ SUFFIX }`;
+const SCROLL_FIRST_PAGE_TITLE = `E2E Scroll Page A ${ SUFFIX }`;
+const SCROLL_SECOND_PAGE_TITLE = `E2E Scroll Page B ${ SUFFIX }`;
+// Long enough to push the header past Chrome's lazy image loading margin.
+const LONG_CONTENT = Array.from(
+	{ length: 200 },
+	( _, index ) =>
+		`<!-- wp:paragraph --><p>Line ${ index }</p><!-- /wp:paragraph -->`
+).join( '\n' );
 const DARK_LOADING_FIRST_PAGE_TITLE = `E2E Dark Loading Page A ${ SUFFIX }`;
 const COVER_FIRST_PAGE_TITLE = `E2E Cover Page A ${ SUFFIX }`;
 const COVER_SECOND_PAGE_TITLE = `E2E Cover Page B ${ SUFFIX }`;
@@ -626,6 +634,92 @@ test.describe( 'Navigation lifecycle', () => {
 				requestUtils,
 				fixture.firstPage &&
 					`/wp/v2/crtxt_documents/${ fixture.firstPage.id }`
+			);
+		}
+	} );
+
+	test( 'opens the next page at the top and reveals it after scrolling the previous one', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+
+		try {
+			fixture.icon = await uploadCoverMedia(
+				requestUtils,
+				`e2e-scroll-icon-${ SUFFIX }.png`
+			);
+			fixture.firstPage = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: SCROLL_FIRST_PAGE_TITLE,
+					status: 'private',
+					content: LONG_CONTENT,
+				},
+			} );
+			fixture.secondPage = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: SCROLL_SECOND_PAGE_TITLE,
+					status: 'private',
+					content: LONG_CONTENT,
+					// The reveal waits for an image icon, which never loads
+					// if it opens scrolled out of view.
+					meta: {
+						cortext_document_icon: JSON.stringify( {
+							type: 'image',
+							id: fixture.icon.id,
+						} ),
+					},
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.firstPage.id }`
+			);
+			await waitForEditorPost( page, fixture.firstPage.id );
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			await canvas
+				.getByText( 'Line 199', { exact: true } )
+				.scrollIntoViewIfNeeded();
+			const scrollY = () =>
+				page
+					.frame( { name: 'editor-canvas' } )
+					.evaluate( () => window.scrollY );
+			expect( await scrollY() ).toBeGreaterThan( 0 );
+
+			await page
+				.locator( '.cortext-sidebar' )
+				.getByRole( 'button', {
+					name: SCROLL_SECOND_PAGE_TITLE,
+					exact: true,
+				} )
+				.click();
+			await waitForEditorPost( page, fixture.secondPage.id );
+			await expect.poll( scrollY ).toBe( 0 );
+			// Well under the 8 s image timeout, so a stalled reveal fails.
+			await expect(
+				page.getByRole( 'navigation', { name: 'Breadcrumb' } )
+			).toContainText( SCROLL_SECOND_PAGE_TITLE, { timeout: 4000 } );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.secondPage &&
+					`/wp/v2/crtxt_documents/${ fixture.secondPage.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.firstPage &&
+					`/wp/v2/crtxt_documents/${ fixture.firstPage.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.icon && `/wp/v2/media/${ fixture.icon.id }`
 			);
 		}
 	} );

@@ -1,5 +1,6 @@
 import {
 	BlockInspector,
+	MediaUploadCheck,
 	store as blockEditorStore,
 } from '@wordpress/block-editor';
 import { createBlock } from '@wordpress/blocks';
@@ -49,7 +50,7 @@ import './DocumentInspectorSidebar.scss';
 import DocumentPropertiesActions from './DocumentPropertiesActions';
 import BacklinksPanel from './BacklinksPanel';
 import TraitsInspectorPanel from './TraitsInspectorPanel';
-import MediaPicker, { MediaUploadCheck } from './MediaPicker';
+import MediaPicker from './MediaPicker';
 import DocumentIcon from './DocumentIcon';
 import DocumentIdentityControls from './DocumentIdentityControls';
 import KindOfPanel from './KindOfPanel';

@@ -35,6 +35,15 @@ final class RowsSystemFields {
 	private const PERSON_KEYS = array( 'created_by', 'modified_by' );
 
 	/**
+	 * Post columns that the title and the built-in dates sort and group by.
+	 */
+	public const ORDER_COLUMNS = array(
+		'title'       => 'post_title',
+		'created_at'  => 'post_date',
+		'modified_at' => 'post_modified',
+	);
+
+	/**
 	 * Row-query schema entries for the four built-in properties.
 	 *
 	 * @return array<string,array{id:int,key:string,type:string,sortable:bool,filterable:bool,operators:string[],system:bool}>
@@ -125,7 +134,8 @@ final class RowsSystemFields {
 	}
 
 	/**
-	 * ORDER BY expression that sorts rows by the person's display name.
+	 * ORDER BY term that sorts rows by the person's display name, without a
+	 * tie-break so callers can chain more terms after it.
 	 *
 	 * @param string $key       `created_by` or `modified_by`.
 	 * @param string $direction `ASC` or `DESC`.
@@ -135,7 +145,7 @@ final class RowsSystemFields {
 		global $wpdb;
 
 		$user_id = self::person_expression( $key, $posts );
-		return "(SELECT cortext_sort_user.display_name FROM {$wpdb->users} AS cortext_sort_user WHERE cortext_sort_user.ID = {$user_id}) {$direction}, {$posts}.ID ASC";
+		return "(SELECT cortext_sort_user.display_name FROM {$wpdb->users} AS cortext_sort_user WHERE cortext_sort_user.ID = {$user_id}) {$direction}";
 	}
 
 	/**

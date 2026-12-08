@@ -142,6 +142,32 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertGreaterThan( 0, (int) get_post_meta( $page_id, '_thumbnail_id', true ) );
 	}
 
+	public function test_callout_block_parses_with_its_icon_color_and_content(): void {
+		$markup = $this->invoke_seeder_method(
+			'callout_block',
+			'<!-- wp:paragraph --><p>Inside</p><!-- /wp:paragraph -->',
+			array(
+				'type'  => 'emoji',
+				'value' => '💡',
+			),
+			'gray-tint'
+		);
+
+		$blocks = parse_blocks( $markup );
+		$this->assertSame( 'cortext/callout', $blocks[0]['blockName'] );
+		$this->assertSame(
+			array(
+				'icon'            => array(
+					'type'  => 'emoji',
+					'value' => '💡',
+				),
+				'backgroundColor' => 'gray-tint',
+			),
+			$blocks[0]['attrs']
+		);
+		$this->assertSame( 'core/paragraph', $blocks[0]['innerBlocks'][0]['blockName'] );
+	}
+
 	public function test_seed_collection_writes_its_icon_and_cover(): void {
 		$collection_id = $this->seed_fixture_collection( 'covered', array(), array() );
 		$this->invoke_seeder_method(
@@ -245,6 +271,96 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 
 		$this->assertSame( '', get_post_meta( $missing, DocumentIdentity::META_KEY, true ) );
 		$this->assertFalse( has_block( 'cortext/document-icon', (string) get_post_field( 'post_content', $missing ) ) );
+	}
+
+	public function test_seed_collection_gives_a_row_its_bundled_cover_apart_from_its_icon(): void {
+		$collection_id = wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Books',
+				'meta_input'  => array( 'cortext_seed_slug' => 'books' ),
+			)
+		);
+		$this->memo_insert_term( 'Books', (string) $collection_id, TraitTaxonomy::TAXONOMY );
+
+		$this->invoke_seeder_method(
+			'seed_collection',
+			array(
+				'slug'    => 'books',
+				'title'   => 'Books',
+				'fields'  => array(),
+				'entries' => array( array( 'title' => 'Emma' ) ),
+			)
+		);
+		$row_id   = $this->invoke_seeder_method( 'entry_id_by_title', 'books', 'Emma' );
+		$cover_id = (int) get_post_meta( $row_id, '_thumbnail_id', true );
+
+		$this->assertNotSame( '', get_post_meta( $row_id, DocumentIdentity::META_KEY, true ) );
+		$this->assertGreaterThan( 0, $cover_id );
+		$this->assertSame(
+			filesize( CORTEXT_PATH . 'seed-assets/covers/books-emma.jpg' ),
+			filesize( (string) get_attached_file( $cover_id ) )
+		);
+	}
+
+	public function test_seed_musician_photos_lists_the_portrait_then_the_albums_once(): void {
+		$collection_id = wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Musicians',
+				'meta_input'  => array( 'cortext_seed_slug' => 'musicians' ),
+			)
+		);
+		$this->memo_insert_term( 'Musicians', (string) $collection_id, TraitTaxonomy::TAXONOMY );
+
+		$this->invoke_seeder_method(
+			'seed_collection',
+			array(
+				'slug'    => 'musicians',
+				'title'   => 'Musicians',
+				'fields'  => array( 'Photos' => 'files' ),
+				'entries' => array(
+					array( 'title' => 'Miles Davis' ),
+				),
+			)
+		);
+		$this->invoke_seeder_method( 'seed_musician_photos', $collection_id );
+		$this->invoke_seeder_method( 'seed_musician_photos', $collection_id );
+
+		$row_id   = $this->invoke_seeder_method( 'entry_id_by_title', 'musicians', 'Miles Davis' );
+		$field_id = $this->invoke_seeder_method( 'attached_fields_by_title', $collection_id )['Photos'];
+		$titles   = array_map( 'get_the_title', get_post_meta( $row_id, "field-{$field_id}", false ) );
+
+		$this->assertSame(
+			array( 'musicians-miles-davis', 'albums-kind-of-blue', 'albums-bitches-brew' ),
+			$titles
+		);
+	}
+
+	public function test_files_preview_field_id_points_at_the_files_property_or_the_cover(): void {
+		$collection_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Musicians',
+			)
+		);
+		$field_id      = (int) wp_insert_post(
+			array(
+				'post_type'   => 'crtxt_field',
+				'post_status' => 'private',
+				'post_title'  => 'Photos',
+			)
+		);
+		add_post_meta( $collection_id, 'cortext_fields', (string) $field_id );
+
+		$this->assertSame(
+			"preview-field-{$field_id}",
+			$this->invoke_seeder_method( 'files_preview_field_id', $collection_id, 'Photos' )
+		);
+		$this->assertSame( 'cover', $this->invoke_seeder_method( 'files_preview_field_id', $collection_id, 'Scans' ) );
 	}
 
 	public function test_seed_page_tree_archives_new_child_with_archived_parent(): void {
@@ -372,6 +488,33 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 
 		$this->assertSame( array( array( 'title' => 'So What' ) ), $collections[0]['entries'] );
 		$this->assertSame( array( array( 'title' => 'Kept' ) ), $collections[1]['entries'] );
+	}
+
+	public function test_compact_titles_match_rows_in_their_collection(): void {
+		$compact     = $this->invoke_seeder_method( 'compact_seed_entry_titles' );
+		$collections = array_merge(
+			$this->invoke_seeder_method( 'literature_collections' ),
+			$this->invoke_seeder_method( 'music_collections' ),
+			$this->invoke_seeder_method( 'work_collections' )
+		);
+
+		$titles_by_slug = array();
+		foreach ( $collections as $collection ) {
+			$titles_by_slug[ $collection['slug'] ] = array_column( $collection['entries'] ?? array(), 'title' );
+		}
+		// A shared row also counts as a row of every collection it joins.
+		foreach ( $this->invoke_seeder_method( 'shared_trait_rows' ) as $row ) {
+			foreach ( array_keys( $row['traits'] ) as $slug ) {
+				$titles_by_slug[ $slug ][] = $row['title'];
+			}
+		}
+
+		foreach ( $compact as $slug => $titles ) {
+			$this->assertArrayHasKey( $slug, $titles_by_slug );
+			foreach ( $titles as $title ) {
+				$this->assertContains( $title, $titles_by_slug[ $slug ], "{$title} is not a row of {$slug}." );
+			}
+		}
 	}
 
 	public function test_compact_tracks_belong_to_compact_albums(): void {
@@ -589,6 +732,30 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		}
 	}
 
+	public function test_seed_status_field_stores_groups(): void {
+		$status        = $this->invoke_seeder_method(
+			'status_field',
+			array(
+				'todo'        => array( 'Todo' => 'gray' ),
+				'in_progress' => array( 'Doing' => 'yellow' ),
+				'done'        => array( 'Done' => 'green' ),
+			),
+			array( 'Doing' => 'paused' )
+		);
+		$collection_id = $this->seed_fixture_collection( 'tasks', array( 'Status' => $status ), array() );
+		$field_id      = $this->field_id_by_title( $collection_id, 'Status' );
+
+		$this->assertSame( '1', get_post_meta( $field_id, 'status_groups', true ) );
+		$this->assertSame(
+			array( 'todo', 'in_progress', 'done' ),
+			array_column( json_decode( get_post_meta( $field_id, 'options', true ), true ), 'group' )
+		);
+		$this->assertSame(
+			array( 'Doing' => 'paused' ),
+			array_column( json_decode( get_post_meta( $field_id, 'options', true ), true ), 'icon', 'value' )
+		);
+	}
+
 	public function test_seed_kind_of_links_brings_bugs_into_tasks(): void {
 		$collection_ids = $this->seed_tasks_and_bugs();
 
@@ -735,6 +902,18 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertSame( 'Long read', get_post_meta( $this->invoke_seeder_method( 'entry_id_by_title', 'books', 'Middlemarch' ), "field-{$formula}", true ) );
 	}
 
+	public function test_seed_formula_examples_time_meetings_from_their_range(): void {
+		$meetings_id = $this->seed_fixture_collection( 'meetings', array( 'Date' => 'datetime' ), array( 'Kickoff' ) );
+		$date        = $this->field_id_by_title( $meetings_id, 'Date' );
+		$meeting     = $this->invoke_seeder_method( 'entry_id_by_title', 'meetings', 'Kickoff' );
+		update_post_meta( $meeting, "field-{$date}", '2026-06-02T10:00:00+00:00/2026-06-02T11:30:00+00:00' );
+
+		$this->invoke_seeder_method( 'seed_formula_examples', array( 'meetings' => $meetings_id ) );
+
+		$formula = $this->field_id_by_title( $meetings_id, 'Length (minutes)' );
+		$this->assertSame( 90.0, (float) get_post_meta( $meeting, "field-{$formula}", true ) );
+	}
+
 	public function test_seed_lifecycle_examples_archive_and_lock_once(): void {
 		$this->seed_fixture_collection( 'projects', array(), array( 'Collection icon pass' ) );
 		$this->seed_fixture_collection( 'notes', array(), array( 'How we write UI copy' ) );
@@ -831,6 +1010,60 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 			),
 			$view
 		);
+	}
+
+	public function test_view_with_builds_a_board_from_property_titles(): void {
+		$tasks_id = $this->seed_fixture_collection(
+			'tasks',
+			array(
+				'Status' => 'text',
+				'Due'    => 'date',
+			),
+			array()
+		);
+		$id       = fn( string $title ): string => 'field-' . $this->field_id_by_title( $tasks_id, $title );
+
+		$view = $this->invoke_seeder_method(
+			'view_with',
+			$tasks_id,
+			array(
+				'board' => array(
+					'groupBy'       => 'Status',
+					'statusColumns' => 'groups',
+					'cards'         => array( 'Due' ),
+				),
+			)
+		);
+
+		$this->assertSame(
+			array(
+				'type'         => 'board',
+				'layoutByType' => array(
+					'board' => array(
+						'groupField'    => $id( 'Status' ),
+						'statusColumns' => 'groups',
+					),
+				),
+				'fieldsByType' => array( 'board' => array( $id( 'Due' ) ) ),
+			),
+			$view
+		);
+	}
+
+	public function test_data_view_block_keeps_a_board_view(): void {
+		$markup = $this->invoke_seeder_method(
+			'data_view_block',
+			7,
+			array(
+				'type'         => 'board',
+				'layoutByType' => array( 'board' => array( 'groupField' => 'field-3' ) ),
+			)
+		);
+		$view   = parse_blocks( $markup )[0]['attrs']['view'];
+
+		$this->assertSame( 'board', $view['type'] );
+		$this->assertSame( array( 'groupField' => 'field-3' ), $view['layout'] );
+		$this->assertSame( 'cover', $view['mediaField'] );
 	}
 
 	private function field_id_by_title( int $collection_id, string $title ): int {

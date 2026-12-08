@@ -14,26 +14,11 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Frontend\Assets;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\SvgIcon;
 
 final class DocumentIconBlock {
 
 	public const BLOCK_NAME = 'cortext/document-icon';
-
-	/**
-	 * Named icon colors to CSS, mirroring `src/components/iconColors.js`. The
-	 * `wp` glyph hydrates with `currentColor`, so the span's color flows in.
-	 */
-	private const ICON_COLOR_CSS = array(
-		'gray'   => '#9ca3af',
-		'brown'  => '#92400e',
-		'orange' => '#f97316',
-		'yellow' => '#eab308',
-		'green'  => '#22c55e',
-		'blue'   => '#3b82f6',
-		'purple' => '#a855f7',
-		'pink'   => '#ec4899',
-		'red'    => '#ef4444',
-	);
 
 	public function register(): void {
 		add_action( 'init', array( $this, 'register_block' ) );
@@ -84,14 +69,26 @@ final class DocumentIconBlock {
 			return '';
 		}
 
-		switch ( $decoded['type'] ) {
+		$markup = self::icon_markup( $decoded );
+		return '' === $markup ? '' : '<div class="cortext-document-icon-block">' . $markup . '</div>';
+	}
+
+	/**
+	 * Markup for one decoded icon value (see `DocumentIdentity::sanitize()` for
+	 * the shapes). Shared with blocks that show an icon, so the public page
+	 * renders and hydrates them the same way.
+	 *
+	 * @param array $decoded Decoded icon value.
+	 */
+	public static function icon_markup( array $decoded ): string {
+		switch ( $decoded['type'] ?? '' ) {
 			case 'emoji':
 				$emoji = isset( $decoded['value'] ) ? (string) $decoded['value'] : '';
 				if ( '' === $emoji ) {
 					return '';
 				}
 				return sprintf(
-					'<div class="cortext-document-icon-block"><span class="cortext-document-icon cortext-document-icon--emoji" aria-hidden="true">%s</span></div>',
+					'<span class="cortext-document-icon cortext-document-icon--emoji" aria-hidden="true">%s</span>',
 					esc_html( $emoji )
 				);
 
@@ -100,20 +97,16 @@ final class DocumentIconBlock {
 				if ( $attachment_id <= 0 ) {
 					return '';
 				}
-				$img = wp_get_attachment_image(
+				return wp_get_attachment_image(
 					$attachment_id,
 					'thumbnail',
 					false,
 					array( 'class' => 'cortext-document-icon cortext-document-icon--image' )
 				);
-				if ( '' === $img ) {
-					return '';
-				}
-				return '<div class="cortext-document-icon-block">' . $img . '</div>';
 
 			case 'wp':
 				// @wordpress/icons is JS-only, so the glyph isn't available in
-				// PHP. Emit a marker carrying the icon name (and color) and let
+				// PHP (tech-debt.md#td-icon-registry-coverage). Emit a marker carrying the icon name (and color) and let
 				// the frontend runtime hydrate the SVG into it. Enqueue that
 				// runtime here so it loads on pages that have no data-view block.
 				$name = isset( $decoded['name'] ) ? (string) $decoded['name'] : '';
@@ -122,14 +115,26 @@ final class DocumentIconBlock {
 				}
 				Assets::enqueue_frontend_runtime();
 				$color = isset( $decoded['color'] ) ? (string) $decoded['color'] : '';
-				$style = isset( self::ICON_COLOR_CSS[ $color ] )
-					? sprintf( ' style="color:%s"', esc_attr( self::ICON_COLOR_CSS[ $color ] ) )
+				// The glyph hydrates with `currentColor`, so the span's color
+				// flows in.
+				$style = isset( DocumentIdentity::ICON_COLORS[ $color ] )
+					? sprintf( ' style="color:%s"', esc_attr( DocumentIdentity::ICON_COLORS[ $color ] ) )
 					: '';
 				return sprintf(
-					'<div class="cortext-document-icon-block"><span class="cortext-document-icon cortext-document-icon--wp" data-icon="%s"%s aria-hidden="true"></span></div>',
+					'<span class="cortext-document-icon cortext-document-icon--wp" data-icon="%s"%s aria-hidden="true"></span>',
 					esc_attr( $name ),
 					$style
 				);
+
+			case 'svg':
+				$svg = SvgIcon::clean( $decoded );
+				if ( null === $svg ) {
+					return '';
+				}
+				$style = isset( $svg['color'] )
+					? sprintf( ' style="color:%s"', esc_attr( DocumentIdentity::ICON_COLORS[ $svg['color'] ] ) )
+					: '';
+				return '<span class="cortext-document-icon cortext-document-icon--svg"' . $style . ' aria-hidden="true">' . SvgIcon::markup( $svg ) . '</span>';
 		}
 
 		return '';

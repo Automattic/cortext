@@ -790,6 +790,73 @@ describe( 'useCollectionRows', () => {
 		expect( plan.args[ 'sort[direction]' ] ).toBeUndefined();
 	} );
 
+	it( 'sends the grouped field ahead of the sort in server mode', () => {
+		const plan = buildQueryPlan(
+			7,
+			{
+				groupBy: { field: 'field-60', direction: 'desc' },
+				sort: { field: 'created_at', direction: 'asc' },
+				page: 2,
+				perPage: 5,
+			},
+			baseFields
+		);
+
+		expect( plan.mode ).toBe( 'server' );
+		expect( plan.args ).toMatchObject( {
+			'group[field]': 'field-60',
+			'group[direction]': 'desc',
+			'sort[field]': 'created_at',
+			'sort[direction]': 'asc',
+			page: 2,
+			per_page: 5,
+		} );
+	} );
+
+	it( 'groups ahead of the manual order', () => {
+		const plan = buildQueryPlan(
+			7,
+			{
+				groupBy: { field: 'field-50' },
+				sort: { field: 'manual', direction: 'asc' },
+			},
+			baseFields
+		);
+
+		expect( plan.mode ).toBe( 'server' );
+		expect( plan.args[ 'group[field]' ] ).toBe( 'field-50' );
+		expect( plan.args[ 'group[direction]' ] ).toBe( 'asc' );
+		expect( plan.args[ 'sort[field]' ] ).toBeUndefined();
+	} );
+
+	it( 'falls back to client mode when the server cannot order the grouped field', () => {
+		const plan = buildQueryPlan(
+			7,
+			{
+				groupBy: { field: 'field-30', direction: 'asc' },
+				sort: { field: 'created_at', direction: 'asc' },
+			},
+			baseFields
+		);
+
+		expect( plan.mode ).toBe( 'client' );
+		expect( plan.args[ 'group[field]' ] ).toBeUndefined();
+	} );
+
+	it( 'does not serialize unsupported groups in direct query args', () => {
+		const args = buildQueryArgs(
+			7,
+			{
+				groupBy: { field: 'field-30', direction: 'asc' },
+				sort: { field: 'created_at', direction: 'asc' },
+			},
+			baseFields
+		);
+
+		expect( args[ 'group[field]' ] ).toBeUndefined();
+		expect( args[ 'sort[field]' ] ).toBe( 'created_at' );
+	} );
+
 	it( 'uses default row order in forced client mode fetches', () => {
 		const plan = buildQueryPlan(
 			7,
@@ -1047,6 +1114,40 @@ describe( 'useCollectionRows', () => {
 		expect( args[ 'fields[0]' ] ).toBe( 'field-10' );
 		expect( args[ 'fields[1]' ] ).toBe( 'field-20' );
 		expect( args[ 'fields[2]' ] ).toBe( 'title' );
+	} );
+
+	it( 'requests the files property behind a card preview', () => {
+		const view = {
+			type: 'grid',
+			fields: [ 'title' ],
+			mediaField: 'preview-field-20',
+		};
+
+		const args = buildQueryArgs( 7, view, baseFields );
+		const tableArgs = buildQueryArgs(
+			7,
+			{ ...view, type: 'table' },
+			baseFields
+		);
+
+		expect( args[ 'fields[0]' ] ).toBe( 'field-20' );
+		expect( args[ 'fields[1]' ] ).toBe( 'title' );
+		expect( tableArgs[ 'fields[0]' ] ).toBe( 'title' );
+		expect( tableArgs[ 'fields[1]' ] ).toBeUndefined();
+	} );
+
+	it( 'requests the property rows are grouped by when its column is hidden', () => {
+		const args = buildQueryArgs(
+			7,
+			{
+				fields: [ 'title' ],
+				groupBy: { field: 'field-20', direction: 'asc' },
+			},
+			baseFields
+		);
+
+		expect( args[ 'fields[0]' ] ).toBe( 'field-20' );
+		expect( args[ 'fields[1]' ] ).toBe( 'title' );
 	} );
 
 	it( 'includes active layout fields in the server projection', () => {

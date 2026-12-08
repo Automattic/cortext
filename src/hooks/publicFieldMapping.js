@@ -9,12 +9,21 @@
 import { __ } from '@wordpress/i18n';
 
 import { dataViewsFilterByForType, elementsFromOptions } from './fieldMapping';
+import { STATUS_GROUPS } from './statusGroups';
+import { sortByDateRangeStart } from '../utils/dateRange';
 import { formatDisplay } from '../utils/formatDisplay';
+import { placeCoordsKey } from '../utils/place';
+import {
+	filesFromValue,
+	filesPreviewField,
+} from '../components/fields/FilesPreview';
 
 const PUBLIC_SEARCHABLE_TYPES = new Set( [
 	'text',
 	'email',
+	'phone',
 	'url',
+	'place',
 	'select',
 	'multiselect',
 	'relation',
@@ -23,7 +32,9 @@ const PUBLIC_SEARCHABLE_TYPES = new Set( [
 const PUBLIC_FILTER_OPERATORS = {
 	text: [ 'is', 'isNot', 'contains', 'notContains', 'startsWith' ],
 	email: [ 'is', 'isNot', 'contains', 'notContains', 'startsWith' ],
+	phone: [ 'is', 'isNot', 'contains', 'notContains', 'startsWith' ],
 	url: [ 'is', 'isNot', 'contains', 'notContains', 'startsWith' ],
+	place: [ 'is', 'isNot', 'contains', 'notContains', 'startsWith' ],
 	number: [ 'is', 'greaterThan', 'lessThan', 'between' ],
 	date: [ 'on', 'before', 'after', 'between' ],
 	datetime: [ 'on', 'before', 'after' ],
@@ -159,9 +170,12 @@ function formatPublicRelation( value ) {
 	return refs.map( relationTitle ).filter( Boolean ).join( ', ' );
 }
 
-function formatPublicDisplay( value, type, elements ) {
+function formatPublicDisplay( value, type, elements, format, coords ) {
 	if ( type === 'relation' ) {
 		return formatPublicRelation( value );
+	}
+	if ( type === 'files' ) {
+		return formatDisplay( value, type, { linkFiles: true } );
 	}
 	if ( type === 'rollup' ) {
 		// Date-range rollups arrive as a { start, end } object.
@@ -179,7 +193,7 @@ function formatPublicDisplay( value, type, elements ) {
 		// their titles instead.
 		return textValue( value );
 	}
-	return formatDisplay( value, type, { elements } );
+	return formatDisplay( value, type, { elements, format, coords } );
 }
 
 function textValue( value ) {
@@ -224,9 +238,12 @@ function publicValue( value, type ) {
 			return formatPublicRelation( value );
 		case 'multiselect':
 			return arrayValue( value );
+		case 'files':
+			return filesFromValue( value ).map( ( file ) => file.filename );
 		case 'checkbox':
 			return value === true;
 		case 'number':
+		case 'unique_id':
 			return numberValue( value );
 		case 'text':
 		case 'email':
@@ -267,10 +284,16 @@ function mapPublicField( fieldDef ) {
 			: 'text';
 	}
 	const elements = elementsFromOptions( fieldDef.options );
+	const format =
+		type === 'unique_id' ? { id_prefix: fieldDef.idPrefix ?? '' } : null;
 
 	const base = {
 		id,
 		label,
+		// The board groups cards by these, like `mapField` in the app.
+		cortextFieldType: type,
+		cortextOptionGroups:
+			type === 'select' && fieldDef.statusGroups ? STATUS_GROUPS : [],
 		enableSorting: false,
 		enableGlobalSearch: isPublicSearchable( displayType ),
 		filterBy: publicFilterByForType( displayType ),
@@ -280,12 +303,17 @@ function mapPublicField( fieldDef ) {
 			formatPublicDisplay(
 				item?.meta?.[ id ] ?? null,
 				displayType,
-				elements
+				elements,
+				format,
+				displayType === 'place'
+					? item?.meta?.[ placeCoordsKey( id ) ]
+					: undefined
 			),
 	};
 
 	switch ( displayType ) {
 		case 'number':
+		case 'unique_id':
 			return {
 				...base,
 				type: 'number',
@@ -294,6 +322,11 @@ function mapPublicField( fieldDef ) {
 			return {
 				...base,
 				type: 'email',
+			};
+		case 'phone':
+			return {
+				...base,
+				type: 'telephone',
 			};
 		case 'url':
 			return {
@@ -305,6 +338,8 @@ function mapPublicField( fieldDef ) {
 				...base,
 				type: 'text',
 				elements,
+				// Lets a saved Status filter match by group.
+				cortextElements: elements,
 			};
 		case 'multiselect':
 			return {
@@ -317,6 +352,7 @@ function mapPublicField( fieldDef ) {
 			return {
 				...base,
 				type: 'datetime',
+				sort: sortByDateRangeStart,
 			};
 		case 'checkbox':
 			return {
@@ -327,6 +363,12 @@ function mapPublicField( fieldDef ) {
 			return {
 				...base,
 				type: 'text',
+				filterBy: false,
+			};
+		case 'files':
+			return {
+				...base,
+				type: 'array',
 				filterBy: false,
 			};
 		case 'rollup':
@@ -356,5 +398,19 @@ function mapPublicField( fieldDef ) {
  */
 export function buildPublicFields( fieldDefs ) {
 	const customFields = fieldDefs.map( mapPublicField );
-	return [ TITLE_FIELD, COVER_FIELD, ...customFields, ...SYSTEM_FIELDS ];
+	const previewFields = fieldDefs
+		.filter( ( fieldDef ) => fieldDef.type === 'files' )
+		.map( ( fieldDef ) =>
+			filesPreviewField( {
+				id: `field-${ fieldDef.id }`,
+				label: fieldDef.label,
+			} )
+		);
+	return [
+		TITLE_FIELD,
+		COVER_FIELD,
+		...previewFields,
+		...customFields,
+		...SYSTEM_FIELDS,
+	];
 }

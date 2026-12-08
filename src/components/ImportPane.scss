@@ -44,7 +44,41 @@
 	}
 
 	&__form {
-		max-width: 480px;
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-30;
+	}
+
+	&__bar {
+		min-height: $button-size-compact;
+	}
+
+	&__back.components-button {
+		padding-inline-start: 0;
+		color: var(--cortext-pane-text-muted);
+	}
+
+	&__badge {
+		padding: 0 $grid-unit-10;
+		border-radius: $radius-full;
+		background: var(--cortext-pane-surface);
+		color: var(--cortext-pane-text);
+		font-size: $helptext-font-size;
+		font-weight: 500;
+		line-height: 20px;
+	}
+
+	&__badge.is-error {
+		background: color-mix(in srgb, var(--cortext-pane-error) 15%, transparent);
+		color: var(--cortext-pane-error);
+	}
+
+	&__badge.is-done {
+		background: color-mix(in srgb, #{$alert-green} 18%, transparent);
+	}
+
+	&__note {
+		font-size: $helptext-font-size;
 	}
 
 	&__section {
@@ -91,8 +125,8 @@
 			color: var(--cortext-pane-text-muted);
 		}
 
-		&:hover:not(:disabled),
-		&:focus:not(:disabled) {
+		&:hover:not(:disabled, [aria-disabled="true"]),
+		&:focus:not(:disabled, [aria-disabled="true"]) {
 			background: var(--cortext-pane-primary-hover-surface);
 			box-shadow:
 				inset 0 0 0 $border-width
@@ -102,40 +136,271 @@
 	}
 }
 
-.cortext-import-collections {
+.cortext-import-sources {
+	list-style: none;
+	margin: $grid-unit-20 0 0;
+	padding: 0;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+	gap: $grid-unit-20;
+
+	&__card {
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-15;
+		padding: $grid-unit-30;
+		border: $border-width solid var(--cortext-pane-border);
+		border-radius: $radius-large;
+	}
+
+	&__icon {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: $grid-unit-50;
+		height: $grid-unit-50;
+		border-radius: $radius-medium;
+		background: var(--cortext-pane-surface);
+
+		svg {
+			fill: currentcolor;
+		}
+	}
+}
+
+.cortext-import-connect {
 	list-style: none;
 	margin: 0;
 	padding: 0;
 	display: flex;
 	flex-direction: column;
-	gap: $grid-unit-20;
+	gap: $grid-unit-30;
 
-	&__card-row {
+	&__step {
 		display: flex;
-		align-items: center;
+		align-items: flex-start;
 		gap: $grid-unit-20;
 	}
 
-	&__card-title {
-		font-size: 16px;
-		font-weight: 500;
+	&__number {
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		width: $grid-unit-30;
+		height: $grid-unit-30;
+		border-radius: 50%;
+		background: var(--cortext-pane-primary-surface);
+		color: var(--cortext-pane-primary-text);
+		font-size: $helptext-font-size;
+		font-weight: 600;
 	}
 
-	&__card-status {
+	&__link {
+		margin-block-start: $grid-unit-05;
+	}
+
+	&__field {
+		flex: 1 1 auto;
+		max-width: 440px;
+	}
+}
+
+.cortext-import-export {
+	// The drop zone covers the upload screen.
+	position: relative;
+}
+
+.cortext-import-connection {
+
+	&__dot {
+		width: $grid-unit-10;
+		height: $grid-unit-10;
+		border-radius: 50%;
+		background: $alert-green;
+	}
+}
+
+.cortext-import-picker {
+	display: flex;
+	flex-direction: column;
+	gap: $grid-unit-20;
+
+	&__hint {
+		box-sizing: border-box;
+		padding: $grid-unit-15 $grid-unit-20;
+		border-inline-start: 3px solid var(--cortext-pane-primary-surface);
+		border-radius: 0 $radius-medium $radius-medium 0;
+		background: var(--cortext-pane-surface);
+
+		.components-button {
+			flex: none;
+		}
+	}
+
+	// Stays in view at the bottom of the pane while the list scrolls.
+	&__bar {
+		position: sticky;
+		bottom: calc(-1 * #{$grid-unit-40});
+		padding-block: $grid-unit-15 $grid-unit-40;
+		border-block-start: $border-width solid var(--cortext-pane-border);
+		background: var(--cortext-pane-background);
+	}
+}
+
+.cortext-import-tree {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+
+	// wp-admin spaces list items out.
+	&__item {
+		margin: 0;
+	}
+
+	// Rows look like the sidebar's: compact, indented by depth, painted on
+	// hover.
+	&__row {
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-05;
+		min-height: $grid-unit-40;
+		padding-inline: calc(var(--cortext-import-depth, 0) * #{$grid-unit-20}) $grid-unit-10;
+		border-radius: var(--cortext-shell-radius);
+
+		&:hover,
+		&:focus-within {
+			background: var(--cortext-pane-surface);
+		}
+	}
+
+	&__spacer {
+		flex: none;
+		width: $button-size-small;
+	}
+
+	&__check {
 		flex: 1 1 auto;
 		min-width: 0;
 	}
 
-	&__card-action {
-		margin-inline-start: auto;
+	&__title {
+		display: inline-flex;
+		align-items: center;
+		gap: $grid-unit-10;
 	}
 
-	&__card-error {
-		display: block;
-		margin-block-start: $grid-unit-15;
-		color: var(--cortext-pane-error, #{$alert-red});
-		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-		font-size: 12px;
-		word-break: break-word;
+	&__row[data-included] &__title {
+		color: var(--cortext-pane-text-muted);
 	}
+
+	&__icon {
+		display: inline-flex;
+		color: var(--cortext-pane-text-muted);
+	}
+
+	&__meta {
+		flex: none;
+	}
+}
+
+.cortext-import-history {
+
+	&__list,
+	&__documents {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+
+	&__list {
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-20;
+	}
+
+	&__header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: $grid-unit-20;
+	}
+
+	&__gone,
+	&__title {
+		font-weight: 500;
+	}
+
+	&__progress {
+		width: 100%;
+		max-width: none;
+		margin-block-start: $grid-unit-15;
+	}
+
+	&__toggle.components-button {
+		margin-block-start: $grid-unit-10;
+		padding-inline-start: 0;
+	}
+
+	&__status {
+		display: block;
+		margin-block-start: $grid-unit-05;
+	}
+
+	&__reason {
+		margin-block-start: $grid-unit-20;
+	}
+
+	&__reason-label {
+		display: block;
+		font-weight: 500;
+		margin-block-end: $grid-unit-05;
+	}
+
+	&__documents > li + li {
+		margin-block-start: $grid-unit-10;
+	}
+
+	// The title and what it lost share a line; centering keeps the icon
+	// button and the text beside it on the same line of sight.
+	&__document {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		column-gap: $grid-unit-10;
+	}
+
+	// Under the title text, past the icon and its gap.
+	&__causes {
+		list-style: none;
+		margin: 0;
+		padding-inline-start: $grid-unit-30;
+		display: flex;
+		flex-direction: column;
+		gap: $grid-unit-05;
+	}
+
+	&__link.components-button {
+		gap: $grid-unit-10;
+		padding-inline: 0;
+		font-weight: 500;
+	}
+
+	&__icon {
+		display: inline-flex;
+	}
+
+	&__detail,
+	&__rest {
+		min-width: 0;
+	}
+}
+
+// A collection the preview lists isn't a document yet, so its name is text
+// laid out like the links Imports shows.
+.cortext-import-preview__name {
+	display: inline-flex;
+	align-items: center;
+	gap: $grid-unit-10;
+	font-weight: 500;
 }

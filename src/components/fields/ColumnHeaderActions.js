@@ -446,7 +446,9 @@ function FieldActions( {
 				triggerContent={
 					<span className="cortext-column-header-content">
 						<FieldTypeIcon
-							type={ fieldType }
+							type={
+								effectiveField?.cortextIconType ?? fieldType
+							}
 							className="cortext-column-header-type-icon"
 						/>
 						<span className="cortext-column-header-label">
@@ -517,12 +519,12 @@ function AddFieldTrigger( { collectionId, onFieldCreated, onRowsChanged } ) {
 					<div className="cortext-data-view-toolbar-popover__content">
 						<AddFieldPopover
 							collectionId={ collectionId }
-							showBuiltIns
 							onCreate={ ( created ) => {
 								onFieldCreated?.( created );
 								if (
 									created?.type === 'rollup' ||
-									created?.type === 'formula'
+									created?.type === 'formula' ||
+									created?.type === 'unique_id'
 								) {
 									onRowsChanged?.();
 								}

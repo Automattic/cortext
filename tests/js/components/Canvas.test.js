@@ -355,7 +355,7 @@ describe( 'CanvasEditor', () => {
 		).toBe( null );
 	} );
 
-	it( 'passes no row id to the properties block on a page', () => {
+	it( 'passes the page id to the properties block on a page without traits', () => {
 		render(
 			<CanvasEditor
 				{ ...editorProps }
@@ -365,7 +365,7 @@ describe( 'CanvasEditor', () => {
 
 		expect(
 			DocumentPropertiesProvider.mock.calls.at( -1 )[ 0 ].rowId
-		).toBe( null );
+		).toBe( 7 );
 	} );
 
 	it( 'passes the row id to the properties block on a row', () => {

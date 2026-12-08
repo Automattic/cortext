@@ -34,6 +34,7 @@ import {
 	hydrateMentionWpIconMasks,
 	mentionEmojiFromIcon,
 	mentionIconForRecord,
+	mentionIconSnapshotAttributes,
 	mentionWpIconMask,
 	updateMentionSelectionState,
 } from '../../../src/components/mention/icon';
@@ -197,6 +198,34 @@ describe( 'mention icons', () => {
 			} )
 		).toBe( '' );
 		expect( mentionIconForRecord( {} ) ).toBe( '' );
+	} );
+
+	it( 'masks an svg icon from its checked paths, in its color', () => {
+		const { attributes, style } = mentionIconSnapshotAttributes(
+			JSON.stringify( {
+				type: 'svg',
+				viewBox: '0 0 20 20',
+				paths: [ { d: 'M1 1h2v2z', fill: '#337ea9' } ],
+				color: 'blue',
+			} )
+		);
+
+		expect( attributes ).toEqual( {} );
+		expect( style ).toEqual( {
+			'--cortext-mention-icon-mask': `url("data:image/svg+xml,${ encodeURIComponent(
+				'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="M1 1h2v2z"/></svg>'
+			) }")`,
+			'--cortext-mention-icon-color': '#3b82f6',
+		} );
+		expect(
+			mentionIconSnapshotAttributes(
+				JSON.stringify( {
+					type: 'svg',
+					viewBox: '0 0 20 20',
+					paths: [ { d: '"/><script>alert(1)</script>' } ],
+				} )
+			)
+		).toEqual( { attributes: {}, style: {} } );
 	} );
 
 	it( 'builds wp icon masks without currentColor in the data URI', () => {

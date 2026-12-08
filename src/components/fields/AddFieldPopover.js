@@ -15,11 +15,10 @@ import './AddFieldPopover.scss';
 import { DOCUMENT_POST_TYPE } from '../../collections';
 import useCollectionSearch from '../../hooks/useCollectionSearch';
 import { useCreateField } from '../../hooks/useFieldMutations';
-import { systemFields } from '../../hooks/fieldMapping';
 import {
-	FIELD_TYPES,
+	ADD_FIELD_TYPES,
 	FieldTypeIcon,
-	SystemFieldIcon,
+	defaultStatusConfig,
 	fieldTypeLabel,
 } from './fieldTypes';
 import FormulaConfig from './FormulaConfig';
@@ -173,17 +172,47 @@ function RelationConfig( {
 	);
 }
 
-// `showBuiltIns` lists the built-in properties too. Picking one calls
-// `onCreate( { id } )` with its DataViews ID instead of creating a field,
-// so only views that can show the column pass it. `scope` is a line that says
-// which documents get the new property, for places that open it away from the
-// collection's table.
-export default function AddFieldPopover( {
-	collectionId,
-	onCreate,
-	scope,
-	showBuiltIns = false,
-} ) {
+function IdConfig( { isBusy, onBack, onSubmit } ) {
+	const [ prefix, setPrefix ] = useState( '' );
+
+	return (
+		<div className="cortext-add-field-popover__config">
+			<TextControl
+				label={ __( 'Prefix', 'cortext' ) }
+				help={ __(
+					'Optional. Shown before the number, like TASK-42.',
+					'cortext'
+				) }
+				value={ prefix }
+				onChange={ setPrefix }
+				disabled={ isBusy }
+				__next40pxDefaultSize
+				__nextHasNoMarginBottom
+			/>
+			<div className="cortext-add-field-popover__actions">
+				<Button
+					variant="tertiary"
+					onClick={ onBack }
+					disabled={ isBusy }
+				>
+					{ __( 'Back', 'cortext' ) }
+				</Button>
+				<Button
+					variant="primary"
+					onClick={ () => onSubmit( prefix.trim() ) }
+					isBusy={ isBusy }
+					disabled={ isBusy }
+				>
+					{ __( 'Add ID', 'cortext' ) }
+				</Button>
+			</div>
+		</div>
+	);
+}
+
+// `scope` is a line that says which documents get the new property, for
+// places that open it away from the collection's table.
+export default function AddFieldPopover( { collectionId, onCreate, scope } ) {
 	const [ title, setTitle ] = useState( '' );
 	const [ submitError, setSubmitError ] = useState( '' );
 	const [ configType, setConfigType ] = useState( null );
@@ -198,7 +227,8 @@ export default function AddFieldPopover( {
 		if (
 			chosenType === 'relation' ||
 			chosenType === 'rollup' ||
-			chosenType === 'formula'
+			chosenType === 'formula' ||
+			chosenType === 'unique_id'
 		) {
 			setConfigType( chosenType );
 			return;
@@ -207,18 +237,19 @@ export default function AddFieldPopover( {
 		// title defaults to the type label ("Text", "Number", …) and
 		// the user can rename later via the column header dropdown.
 		const trimmed = title.trim();
-		const fallback =
-			FIELD_TYPES.find( ( t ) => t.value === chosenType )?.label ||
-			chosenType;
+		const fallback = fieldTypeLabel( chosenType ) || chosenType;
 		try {
-			// Select / multi-select fields are created without
-			// pre-defined options. Options can be edited via wp-admin
-			// today; a future field-edit dialog will bring it inline
-			// (tech-debt.md#td-field-management-panel).
-			const created = await run( {
-				title: trimmed || fallback,
-				type: chosenType,
-			} );
+			// Select / multi-select fields start without options; Status
+			// is a select that starts with its workflow groups.
+			const created = await run(
+				chosenType === 'status'
+					? {
+							title: trimmed || fallback,
+							type: 'select',
+							...defaultStatusConfig(),
+					  }
+					: { title: trimmed || fallback, type: chosenType }
+			);
 			onCreate?.( created );
 		} catch ( apiError ) {
 			setSubmitError(
@@ -229,12 +260,8 @@ export default function AddFieldPopover( {
 	};
 
 	const errorMessage = submitError || error?.message;
-	const configuredType = FIELD_TYPES.find(
-		( fieldType ) => fieldType.value === configType
-	);
-	const fallbackTitle = configuredType
-		? configuredType.label
-		: fieldTypeLabel( 'text' );
+	const fallbackTitle =
+		fieldTypeLabel( configType ) || fieldTypeLabel( 'text' );
 	let nameLabel = __( 'Name', 'cortext' );
 	let namePlaceholder = __( 'Type property name…', 'cortext' );
 	if ( configType === 'relation' ) {
@@ -246,6 +273,9 @@ export default function AddFieldPopover( {
 	} else if ( configType === 'formula' ) {
 		nameLabel = __( 'Formula name', 'cortext' );
 		namePlaceholder = __( 'Formula name', 'cortext' );
+	} else if ( configType === 'unique_id' ) {
+		nameLabel = __( 'ID name', 'cortext' );
+		namePlaceholder = __( 'ID name', 'cortext' );
 	}
 
 	let configuration = null;
@@ -307,6 +337,30 @@ export default function AddFieldPopover( {
 		);
 	}
 
+	if ( configType === 'unique_id' ) {
+		configuration = (
+			<IdConfig
+				isBusy={ isBusy }
+				onBack={ () => setConfigType( null ) }
+				onSubmit={ async ( prefix ) => {
+					try {
+						const created = await run( {
+							title: title.trim() || fallbackTitle,
+							type: 'unique_id',
+							id_prefix: prefix,
+						} );
+						onCreate?.( created );
+					} catch ( apiError ) {
+						setSubmitError(
+							apiError?.message ||
+								__( "Couldn't create the property.", 'cortext' )
+						);
+					}
+				} }
+			/>
+		);
+	}
+
 	return (
 		<div className="cortext-add-field-popover">
 			{ scope ? (
@@ -340,7 +394,7 @@ export default function AddFieldPopover( {
 						{ __( 'Type', 'cortext' ) }
 					</span>
 					<div className="cortext-add-field-popover__type-grid">
-						{ FIELD_TYPES.map( ( option ) => (
+						{ ADD_FIELD_TYPES.map( ( option ) => (
 							<button
 								key={ option.value }
 								type="button"
@@ -359,32 +413,6 @@ export default function AddFieldPopover( {
 					</div>
 				</div>
 			) }
-			{ showBuiltIns && ! configuration ? (
-				<div className="cortext-add-field-popover__type-section">
-					<span className="cortext-add-field-popover__section-title">
-						{ __( 'Built-in', 'cortext' ) }
-					</span>
-					<div className="cortext-add-field-popover__type-grid">
-						{ systemFields().map( ( builtIn ) => (
-							<button
-								key={ builtIn.id }
-								type="button"
-								className="cortext-add-field-popover__type-button"
-								onClick={ () =>
-									onCreate?.( { id: builtIn.id } )
-								}
-								disabled={ isBusy }
-							>
-								<SystemFieldIcon
-									fieldId={ builtIn.id }
-									className="cortext-add-field-popover__type-icon"
-								/>
-								<span>{ builtIn.label }</span>
-							</button>
-						) ) }
-					</div>
-				</div>
-			) : null }
 		</div>
 	);
 }

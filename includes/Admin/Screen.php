@@ -86,6 +86,34 @@ final class Screen {
 		);
 	}
 
+	/**
+	 * Block editor settings for the canvas, including the assets its iframe
+	 * loads.
+	 *
+	 * WordPress prints the session check (`wp_auth_check_html()`) with the
+	 * footer scripts, and the iframe assets are captured from that output, so
+	 * the canvas would get the "Session expired" markup without the styles
+	 * that hide it, and flash it while it loads. The page prints its own copy.
+	 *
+	 * @return array Editor settings.
+	 */
+	public function block_editor_settings(): array {
+		$priority = has_action( 'wp_print_footer_scripts', 'wp_auth_check_html' );
+		if ( false !== $priority ) {
+			remove_action( 'wp_print_footer_scripts', 'wp_auth_check_html', $priority );
+		}
+
+		$settings = get_block_editor_settings(
+			array(),
+			new \WP_Block_Editor_Context( array( 'name' => 'core/edit-post' ) )
+		);
+
+		if ( false !== $priority ) {
+			add_action( 'wp_print_footer_scripts', 'wp_auth_check_html', $priority );
+		}
+		return $settings;
+	}
+
 	public function enqueue_assets( string $hook_suffix ): void {
 		if ( self::HOOK_SUFFIX !== $hook_suffix ) {
 			return;
@@ -113,6 +141,12 @@ final class Screen {
 		 * @var array{dependencies: string[], version: string} $asset
 		 */
 		$asset = require $asset_path;
+
+		// Core's inline formats (bold, link, text color, underline, inline
+		// math and the rest) come from this script, which core's own
+		// editor screens load themselves.
+		wp_enqueue_script( 'wp-format-library' );
+		wp_enqueue_style( 'wp-format-library' );
 
 		wp_enqueue_script(
 			self::SCRIPT_HANDLE,
@@ -144,8 +178,7 @@ final class Screen {
 		// a global. In admin context `wp_should_load_separate_core_block_assets()`
 		// is false, so `wp-block-library` is registered pointing at the full
 		// `style.css` — no src-swap or theme.json loop needed here.
-		$editor_context  = new \WP_Block_Editor_Context( array( 'name' => 'core/edit-post' ) );
-		$editor_settings = get_block_editor_settings( array(), $editor_context );
+		$editor_settings = $this->block_editor_settings();
 
 		if ( ! isset( $editor_settings['styles'] ) || ! is_array( $editor_settings['styles'] ) ) {
 			$editor_settings['styles'] = array();

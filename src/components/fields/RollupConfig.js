@@ -3,7 +3,7 @@ import { Button, Notice, SelectControl } from '@wordpress/components';
 import { useEntityRecord, useEntityRecords } from '@wordpress/core-data';
 import { useEffect, useMemo, useState } from '@wordpress/element';
 
-import { buildFieldListQuery } from '../../hooks/useCollectionFields';
+import { buildFieldListQuery } from '../../collections';
 import { useCollectionFieldsContext } from '../CollectionFieldsContext';
 
 const ROLLUP_AGGREGATORS = [
@@ -124,7 +124,10 @@ export default function RollupConfig( {
 		() => [
 			{ value: '', label: __( 'Choose property…', 'cortext' ) },
 			...( targetFields ?? [] )
-				.filter( ( field ) => field.meta?.type !== 'rollup' )
+				.filter(
+					( field ) =>
+						! [ 'rollup', 'files' ].includes( field.meta?.type )
+				)
 				.map( ( field ) => ( {
 					value: String( field.id ),
 					label: titleOf( field ),

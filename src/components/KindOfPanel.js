@@ -44,7 +44,11 @@ export default function KindOfPanel( { collectionId } ) {
 							'cortext'
 						) }
 						isSaving={ isBusy }
-						onAdd={ ( record ) => setKindOf( [ record.id ] ) }
+						// The progress line below follows the save, so the
+						// search closes on the pick.
+						onAdd={ ( record ) => {
+							setKindOf( [ record.id ] );
+						} }
 						renderToggle={ ( {
 							ref,
 							isOpen,

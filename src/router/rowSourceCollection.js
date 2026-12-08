@@ -1,3 +1,5 @@
+import { useRef } from '@wordpress/element';
+
 export const ROW_SOURCE_COLLECTION_SEARCH_PARAM = 'collection';
 export const ROW_SOURCE_DOCUMENT_SEARCH_PARAM = 'collectionRow';
 
@@ -21,6 +23,24 @@ export function activeRowSourceCollectionId( activeIds, requestedId ) {
 	return requested && ids.includes( requested )
 		? requested
 		: ids[ 0 ] ?? null;
+}
+
+// The collection whose fields head a row: the URL hint while it is active,
+// and otherwise the one the row fell back to, for as long as that stays
+// active, so a trait added ahead of it in the list doesn't take its place and
+// reload the properties.
+export function useRowSourceCollectionId( documentId, activeIds, requestedId ) {
+	const fallbackRef = useRef( { documentId: null, collectionId: null } );
+	const kept =
+		fallbackRef.current.documentId === documentId
+			? fallbackRef.current.collectionId
+			: null;
+	const collectionId = activeRowSourceCollectionId(
+		activeIds,
+		requestedId ?? kept
+	);
+	fallbackRef.current = { documentId, collectionId };
+	return collectionId;
 }
 
 // Search params survive unrelated TanStack navigations by default. Scope the

@@ -28,6 +28,19 @@ module.exports = {
 		// numeric-only chunk names.
 		chunkFilename: '[name].js?ver=[chunkhash]',
 	},
+	resolve: {
+		...defaultConfig.resolve,
+		alias: {
+			...defaultConfig.resolve.alias,
+			// The stylesheets `@use` package styles by name so webpack resolves
+			// them to their real path. `@wordpress/editor` leaves its
+			// stylesheet out of `exports`, so point at it directly.
+			'@wordpress/editor/build-style': path.resolve(
+				__dirname,
+				'node_modules/@wordpress/editor/build-style'
+			),
+		},
+	},
 	module: {
 		...defaultConfig.module,
 		rules: [

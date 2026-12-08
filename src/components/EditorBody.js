@@ -15,6 +15,7 @@ import {
 	BlockCanvas,
 	BlockList,
 	Inserter,
+	MediaUploadCheck,
 	store as blockEditorStore,
 	useSettings,
 } from '@wordpress/block-editor';
@@ -49,7 +50,7 @@ import {
 	getCanvasOwnerBlockNameForRecord,
 	getCanvasOwnerInitialAttributesForRecord,
 } from './CanvasOwnerInspector';
-import MediaPicker, { MediaUploadCheck } from './MediaPicker';
+import MediaPicker from './MediaPicker';
 import { parseDocumentIcon } from './DocumentIcon';
 import { isSurfaceFocusOriginCurrent } from './collectionSurfaceFocus';
 import afterNextPaint from '../hooks/afterNextPaint';
@@ -61,6 +62,7 @@ import {
 } from '../documents/readOnly';
 import { selectCurrentPostReadOnlyState } from '../documents/readOnlyStore';
 import LifecycleNotice from './lifecycle/LifecycleNotice';
+import PasteAsMenu from '../blocks/bookmark/PasteAsMenu';
 import { ARCHIVED, TRASH } from './lifecycle/lifecycleStates';
 
 const DOCUMENT_ICON_BLOCK = 'cortext/document-icon';
@@ -1636,7 +1638,7 @@ function coverSource( media ) {
 	);
 }
 
-function waitForImageReady( image ) {
+export function waitForImageReady( image ) {
 	const ownerWindow = image.ownerDocument?.defaultView ?? window;
 	const isLoaded = image.complete && image.naturalWidth > 0;
 	const waitForLoad = isLoaded
@@ -1656,7 +1658,13 @@ function waitForImageReady( image ) {
 				image.addEventListener( 'error', cleanup, { once: true } );
 		  } );
 
-	return waitForLoad.then( () => image.decode?.().catch( () => {} ) );
+	// decode() on an image that never loaded, like a deferred lazy one, stays
+	// pending, so only decode once the bytes are in.
+	return waitForLoad.then( () =>
+		image.complete && image.naturalWidth > 0
+			? image.decode?.().catch( () => {} )
+			: undefined
+	);
 }
 
 function imageMatchesSource( image, expectedSource ) {
@@ -1671,7 +1679,10 @@ function imageMatchesSource( image, expectedSource ) {
 }
 
 const COVER_IMAGE_SELECTOR = '.cortext-document-cover-block__image';
-const ICON_IMAGE_SELECTOR = '.cortext-document-icon--image';
+// Scoped to the header icon block, so a row icon in an embedded collection
+// can't stand in for it.
+const ICON_IMAGE_SELECTOR =
+	'.cortext-document-icon-block .cortext-document-icon--image';
 
 function findImageNode( ownerDocument, selector, expectedSource ) {
 	const images = [ ...ownerDocument.querySelectorAll( selector ) ];
@@ -2123,6 +2134,13 @@ export default function EditorBody( {
 		.filter( Boolean )
 		.join( ' ' );
 	const blockCanvasRef = useRef( null );
+	// The canvas iframe outlives a document switch, so without this the next
+	// document opens at the scroll position the previous one was left at.
+	useLayoutEffect( () => {
+		blockCanvasRef.current
+			?.querySelector( 'iframe' )
+			?.contentWindow?.scrollTo( 0, 0 );
+	}, [ postId ] );
 	const [ readyOwnerKey, setReadyOwnerKey ] = useState( null );
 	const readOnlyState = useSelect( selectCurrentPostReadOnlyState, [] );
 	const record = useDocumentRecord( postType, postId );
@@ -2196,6 +2214,7 @@ export default function EditorBody( {
 				<BlockCanvas height="100%" styles={ styles }>
 					<BlockCanvasStyleProvider>
 						<CanvasMenuToolbarGuard />
+						{ ! isReadOnly && <PasteAsMenu /> }
 						{ showIdentityActions ? (
 							<DocumentIdentityActions
 								isLocked={ isReadOnly }

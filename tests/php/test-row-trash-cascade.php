@@ -545,7 +545,7 @@ final class Test_Row_Trash_Cascade extends BaseTestCase {
 		$table_cache->setAccessible( true );
 		$table_cache->setValue( null, array( $index->table_name() => true ) );
 		update_option( 'cortext_field_values_index_status', FieldValueIndex::STATUS_READY, false );
-		update_option( 'cortext_field_values_schema_version', 3, false );
+		update_option( 'cortext_field_values_schema_version', 4, false );
 
 		[ $collection_a, $row_ids ] = $this->create_collection_with_rows( 2 );
 		$collection_b               = $this->create_collection();

@@ -10,6 +10,8 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Documents;
+use Cortext\Fields\UniqueIdField;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
@@ -1203,6 +1205,42 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$rollup_id = (int) $response->get_data()['id'];
 		$this->assertSame( 'date_range', get_post_meta( $rollup_id, 'rollup_aggregator', true ) );
 		$this->assertSame( 'date', get_post_meta( $rollup_id, 'rollup_target_type', true ) );
+	}
+
+	public function test_create_rollup_rejects_files_target(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$source_collection_id = $this->create_collection_with_slug( 'Projects', 'projects-rof' );
+		$target_collection_id = $this->create_collection_with_slug( 'Invoices', 'invoices-rof' );
+
+		$relation_id = (int) $this->create_field(
+			$source_collection_id,
+			array(
+				'title'                 => 'Invoices',
+				'type'                  => 'relation',
+				'related_collection_id' => $target_collection_id,
+			)
+		)->get_data()['id'];
+		$files_id    = (int) $this->create_field(
+			$target_collection_id,
+			array(
+				'title' => 'Scans',
+				'type'  => 'files',
+			)
+		)->get_data()['id'];
+
+		$response = $this->create_field(
+			$source_collection_id,
+			array(
+				'title'                    => 'All scans',
+				'type'                     => 'rollup',
+				'rollup_relation_field_id' => $relation_id,
+				'rollup_target_field_id'   => $files_id,
+				'rollup_aggregator'        => 'count',
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_rollup_of_files_unsupported', $response->as_error()->get_error_code() );
 	}
 
 	public function test_create_rollup_rejects_rollup_of_rollup(): void {
@@ -2756,6 +2794,306 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertArrayNotHasKey( 'color', $stored[0] );
 	}
 
+	public function test_create_status_files_options_into_groups_and_defaults_to_the_first(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-create' );
+		$field_id      = (int) $this->create_status_field( $collection_id )->get_data()['id'];
+
+		$this->assertSame( '1', get_post_meta( $field_id, 'status_groups', true ) );
+		$this->assertSame(
+			array(
+				array(
+					'value' => 'not-started',
+					'label' => 'Not started',
+					'group' => 'todo',
+				),
+				array(
+					'value' => 'idea',
+					'label' => 'Idea',
+					'group' => 'todo',
+				),
+				array(
+					'value' => 'in-progress',
+					'label' => 'In progress',
+					'group' => 'in_progress',
+				),
+				array(
+					'value' => 'shipped',
+					'label' => 'Shipped',
+					'group' => 'done',
+				),
+			),
+			json_decode( get_post_meta( $field_id, 'options', true ), true )
+		);
+		$this->assertSame(
+			'{"mode":"value","value":"not-started"}',
+			get_post_meta( $field_id, 'default_value', true )
+		);
+	}
+
+	public function test_create_status_without_options_is_still_a_status(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-empty' );
+		$field_id      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'         => 'Stage',
+				'type'          => 'select',
+				'status_groups' => true,
+			)
+		)->get_data()['id'];
+
+		$this->assertSame( '1', get_post_meta( $field_id, 'status_groups', true ) );
+		$this->assertSame( '', get_post_meta( $field_id, 'default_value', true ) );
+	}
+
+	public function test_create_ignores_status_groups_on_a_multiselect(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tags', 'status-multi' );
+		$field_id      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'         => 'Tags',
+				'type'          => 'multiselect',
+				'status_groups' => true,
+				'options'       => array(
+					array(
+						'value' => 'a',
+						'label' => 'A',
+						'group' => 'done',
+					),
+				),
+			)
+		)->get_data()['id'];
+
+		$this->assertSame( '', get_post_meta( $field_id, 'status_groups', true ) );
+		$this->assertSame(
+			array(
+				array(
+					'value' => 'a',
+					'label' => 'A',
+				),
+			),
+			json_decode( get_post_meta( $field_id, 'options', true ), true )
+		);
+	}
+
+	public function test_update_options_orders_status_options_by_group(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-order' );
+		$field_id      = (int) $this->create_status_field( $collection_id )->get_data()['id'];
+
+		$response = $this->update_options(
+			$field_id,
+			array(
+				'options' => array(
+					array(
+						'value' => 'duplicate',
+						'label' => 'Duplicate',
+						'group' => 'done',
+					),
+					array(
+						'value' => 'blocked',
+						'label' => 'Blocked',
+						'group' => 'in_progress',
+					),
+					array(
+						'value' => 'new',
+						'label' => 'New',
+					),
+					array(
+						'value' => 'not-started',
+						'label' => 'Not started',
+						'group' => 'nope',
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$stored = json_decode( get_post_meta( $field_id, 'options', true ), true );
+		$this->assertSame( array( 'new', 'not-started', 'blocked', 'duplicate' ), array_column( $stored, 'value' ) );
+		$this->assertSame( array( 'todo', 'todo', 'in_progress', 'done' ), array_column( $stored, 'group' ) );
+	}
+
+	public function test_update_options_keeps_only_icons_the_group_offers(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-icons' );
+		$field_id      = (int) $this->create_status_field( $collection_id )->get_data()['id'];
+
+		$this->update_options(
+			$field_id,
+			array(
+				'options' => array(
+					array(
+						'value' => 'review',
+						'label' => 'Review',
+						'group' => 'in_progress',
+						'icon'  => 'in_review',
+					),
+					array(
+						'value' => 'cancelled',
+						'label' => 'Cancelled',
+						'group' => 'done',
+						'icon'  => 'cancelled',
+					),
+					array(
+						'value' => 'idea',
+						'label' => 'Idea',
+						'group' => 'todo',
+						'icon'  => 'cancelled',
+					),
+				),
+			)
+		);
+
+		$this->assertSame(
+			array(
+				'idea'      => null,
+				'review'    => 'in_review',
+				'cancelled' => 'cancelled',
+			),
+			array_column(
+				array_map(
+					static fn( array $option ): array => array(
+						'value' => $option['value'],
+						'icon'  => $option['icon'] ?? null,
+					),
+					json_decode( get_post_meta( $field_id, 'options', true ), true )
+				),
+				'icon',
+				'value'
+			)
+		);
+	}
+
+	public function test_update_options_drops_groups_on_a_plain_select(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-plain' );
+		$field_id      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title' => 'Stage',
+				'type'  => 'select',
+			)
+		)->get_data()['id'];
+
+		$this->update_options(
+			$field_id,
+			array(
+				'options' => array(
+					array(
+						'value' => 'a',
+						'label' => 'A',
+						'group' => 'done',
+						'icon'  => 'cancelled',
+					),
+				),
+			)
+		);
+
+		$stored = json_decode( get_post_meta( $field_id, 'options', true ), true )[0];
+		$this->assertArrayNotHasKey( 'group', $stored );
+		$this->assertArrayNotHasKey( 'icon', $stored );
+	}
+
+	public function test_convert_turns_a_status_into_a_plain_type(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-convert' );
+		$field_id      = (int) $this->create_status_field( $collection_id )->get_data()['id'];
+
+		$this->assertSame( 200, $this->convert_field( $field_id, 'multiselect' )->get_status() );
+
+		$this->assertSame( '', get_post_meta( $field_id, 'status_groups', true ) );
+		foreach ( json_decode( get_post_meta( $field_id, 'options', true ), true ) as $option ) {
+			$this->assertArrayNotHasKey( 'group', $option );
+		}
+	}
+
+	public function test_convert_turns_a_select_into_a_status_with_options_in_todo(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-from-select' );
+		$field_id      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'   => 'Stage',
+				'type'    => 'select',
+				'options' => array(
+					array(
+						'value' => 'doing',
+						'label' => 'Doing',
+					),
+					array(
+						'value' => 'done',
+						'label' => 'Done',
+					),
+				),
+			)
+		)->get_data()['id'];
+		update_post_meta( $field_id, 'default_value', '{"mode":"value","value":"doing"}' );
+
+		$response = $this->convert_field( $field_id, 'select', true );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( 'todo', 'todo' ), array_column( $response->get_data()['options'], 'group' ) );
+		$this->assertSame( '1', get_post_meta( $field_id, 'status_groups', true ) );
+		$this->assertSame( 'select', get_post_meta( $field_id, 'type', true ) );
+		$this->assertSame(
+			array( 'todo', 'todo' ),
+			array_column( json_decode( get_post_meta( $field_id, 'options', true ), true ), 'group' )
+		);
+		$this->assertSame( '{"mode":"value","value":"doing"}', get_post_meta( $field_id, 'default_value', true ) );
+	}
+
+	public function test_convert_turns_a_status_back_into_a_select(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-to-select' );
+		$field_id      = (int) $this->create_status_field( $collection_id )->get_data()['id'];
+
+		$this->assertSame( 200, $this->convert_field( $field_id, 'select' )->get_status() );
+
+		$this->assertSame( '', get_post_meta( $field_id, 'status_groups', true ) );
+		$this->assertNotSame( '', get_post_meta( $field_id, 'default_value', true ) );
+		foreach ( json_decode( get_post_meta( $field_id, 'options', true ), true ) as $option ) {
+			$this->assertArrayNotHasKey( 'group', $option );
+		}
+	}
+
+	public function test_convert_turns_text_into_a_status(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-from-text' );
+		$field_id      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title' => 'Notes',
+				'type'  => 'text',
+			)
+		)->get_data()['id'];
+
+		$this->assertSame( 200, $this->convert_field( $field_id, 'select', true )->get_status() );
+
+		$this->assertSame( 'select', get_post_meta( $field_id, 'type', true ) );
+		$this->assertSame( '1', get_post_meta( $field_id, 'status_groups', true ) );
+	}
+
+	public function test_convert_rejects_a_select_to_itself(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-same' );
+		$field_id      = (int) $this->create_status_field( $collection_id )->get_data()['id'];
+
+		$this->assertSame( 400, $this->convert_field( $field_id, 'select', true )->get_status() );
+	}
+
+	public function test_duplicate_keeps_a_status_a_status(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'status-dup' );
+		$field_id      = (int) $this->create_status_field( $collection_id )->get_data()['id'];
+
+		$copy_id = (int) $this->duplicate_field( $collection_id, $field_id )->get_data()['id'];
+
+		$this->assertSame( '1', get_post_meta( $copy_id, 'status_groups', true ) );
+	}
+
 	public function test_update_options_rejects_non_select_field(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$collection_id = $this->create_collection_with_slug( 'Wrong', 'wrong-t' );
@@ -2954,6 +3292,23 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( 'text', $data['from'] );
 		$this->assertSame( array(), $data['new_options'] );
 		$this->assertSame( 'number', get_post_meta( $field_id, 'type', true ) );
+	}
+
+	public function test_convert_place_to_text_keeps_the_text_and_drops_the_coordinates(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		[ , $field_id, $row_ids ] = $this->fixture_text_field_with_rows( 'offices', array( 'Madrid' ) );
+		update_post_meta( $field_id, 'type', PlaceValue::TYPE );
+		update_post_meta( $row_ids[0], PlaceValue::coords_key( $field_id ), '40.4168,-3.7038' );
+
+		$response = $this->convert_field( $field_id, 'text' );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'Madrid', get_post_meta( $row_ids[0], "field-{$field_id}", true ) );
+		$this->assertSame( array(), get_post_meta( $row_ids[0], PlaceValue::coords_key( $field_id ), false ) );
+
+		$back = $this->convert_field( $field_id, PlaceValue::TYPE );
+		$this->assertSame( 200, $back->get_status() );
+		$this->assertSame( PlaceValue::TYPE, get_post_meta( $field_id, 'type', true ) );
 	}
 
 	public function test_convert_rejects_unsupported_pair(): void {
@@ -3289,6 +3644,99 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( $urls, $rendered );
 	}
 
+	public function test_id_property_numbers_existing_rows_oldest_first(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'id-backfill' );
+		$newer         = $this->create_member_row( $collection_id, 'Newer', '2026-11-20 10:00:00' );
+		$older         = $this->create_member_row( $collection_id, 'Older', '2026-11-01 10:00:00' );
+
+		$response = $this->create_field(
+			$collection_id,
+			array(
+				'title'     => 'ID',
+				'type'      => UniqueIdField::TYPE,
+				'id_prefix' => ' TASK- ',
+			)
+		);
+
+		$this->assertSame( 201, $response->get_status() );
+		$field_id = (int) $response->get_data()['id'];
+		$this->assertSame( 'TASK', get_post_meta( $field_id, UniqueIdField::PREFIX_META, true ) );
+		$this->assertSame( '1', get_post_meta( $older, "field-{$field_id}", true ) );
+		$this->assertSame( '2', get_post_meta( $newer, "field-{$field_id}", true ) );
+	}
+
+	public function test_id_property_numbers_archived_and_trashed_rows(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection_with_slug( 'Archive IDs', 'id-archived' );
+		$archived      = $this->create_member_row( $collection_id, 'Archived', '2026-11-01 10:00:00' );
+		$trashed       = $this->create_member_row( $collection_id, 'Trashed', '2026-11-02 10:00:00' );
+		wp_update_post(
+			array(
+				'ID'          => $archived,
+				'post_status' => Documents::STATUS_ARCHIVED,
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $trashed,
+				'post_status' => Documents::STATUS_TRASH,
+			)
+		);
+
+		$field_id = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title' => 'ID',
+				'type'  => UniqueIdField::TYPE,
+			)
+		)->get_data()['id'];
+
+		$this->assertSame( '1', get_post_meta( $archived, "field-{$field_id}", true ) );
+		$this->assertSame( '2', get_post_meta( $trashed, "field-{$field_id}", true ) );
+		$this->assertSame( '2', get_post_meta( $field_id, UniqueIdField::LAST_META, true ) );
+	}
+
+	public function test_id_property_never_reuses_numbers(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$numbering = new UniqueIdField();
+		$numbering->register();
+		$collection_id = $this->create_collection_with_slug( 'Bugs', 'id-no-reuse' );
+		$this->create_member_row( $collection_id, 'First', '2026-11-01 10:00:00' );
+		$field_id = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title' => 'ID',
+				'type'  => UniqueIdField::TYPE,
+			)
+		)->get_data()['id'];
+
+		$second = $this->create_member_row( $collection_id, 'Second', '2026-11-02 10:00:00' );
+		$this->assertSame( '2', get_post_meta( $second, "field-{$field_id}", true ) );
+
+		wp_delete_post( $second, true );
+		$third = $this->create_member_row( $collection_id, 'Third', '2026-11-03 10:00:00' );
+		remove_action( 'set_object_terms', array( $numbering, 'number_new_members' ), 20 );
+
+		$this->assertSame( '3', get_post_meta( $third, "field-{$field_id}", true ) );
+	}
+
+	public function test_id_property_cannot_change_type(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection_with_slug( 'Locked IDs', 'id-convert' );
+		$field_id      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title' => 'ID',
+				'type'  => UniqueIdField::TYPE,
+			)
+		)->get_data()['id'];
+
+		$response = $this->convert_field( $field_id, 'text' );
+
+		$this->assertSame( 400, $response->get_status() );
+	}
+
 	public function test_convert_round_trip_preserves_stored_text(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		[ , $field_id, $row_ids ] = $this->fixture_text_field_with_rows(
@@ -3414,10 +3862,11 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		}
 	}
 
-	private function convert_field( int $field_id, string $target_type ) {
+	private function convert_field( int $field_id, string $target_type, bool $status_groups = false ) {
 		$request = new WP_REST_Request( 'POST', "/cortext/v1/fields/{$field_id}/convert" );
 		$request->set_param( 'field_id', $field_id );
 		$request->set_param( 'type', $target_type );
+		$request->set_param( 'status_groups', $status_groups );
 		return rest_do_request( $request );
 	}
 
@@ -3460,6 +3909,39 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		}
 
 		return array( $collection_id, $field_id, $row_ids );
+	}
+
+	private function create_status_field( int $collection_id ) {
+		return $this->create_field(
+			$collection_id,
+			array(
+				'title'         => 'Status',
+				'type'          => 'select',
+				'status_groups' => true,
+				'options'       => array(
+					array(
+						'value' => 'shipped',
+						'label' => 'Shipped',
+						'group' => 'done',
+					),
+					array(
+						'value' => 'not-started',
+						'label' => 'Not started',
+						'group' => 'todo',
+					),
+					array(
+						'value' => 'in-progress',
+						'label' => 'In progress',
+						'group' => 'in_progress',
+					),
+					array(
+						'value' => 'idea',
+						'label' => 'Idea',
+						'group' => 'made-up',
+					),
+				),
+			)
+		);
 	}
 
 	private function update_options( int $field_id, array $body ) {
@@ -3535,6 +4017,20 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 			$request->set_param( $key, $value );
 		}
 		return rest_do_request( $request );
+	}
+
+	private function create_member_row( int $collection_id, string $title, string $date ): int {
+		$row_id = (int) wp_insert_post(
+			array(
+				'post_type'     => Document::POST_TYPE,
+				'post_status'   => 'private',
+				'post_title'    => $title,
+				'post_date'     => $date,
+				'post_date_gmt' => $date,
+			)
+		);
+		wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY, false );
+		return $row_id;
 	}
 
 	private function create_field( int $collection_id, array $body ) {

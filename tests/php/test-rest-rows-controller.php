@@ -21,6 +21,8 @@ namespace Cortext\Tests;
 
 use Cortext\Documents;
 use Cortext\FieldValues\FieldValueIndex;
+use Cortext\FieldValues\PlaceValue;
+use Cortext\Fields\OptionGroups;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\Functions as FormulaFunctions;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -206,6 +208,29 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 			array( 'Draft row', 'Private row', 'Visible row' ),
 			$titles
 		);
+	}
+
+	public function test_place_rows_carry_their_coordinates(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$fixture  = $this->create_collection_fixture( 'offices', PlaceValue::TYPE );
+		$field_id = $fixture['field_id'];
+		$this->create_row_fixture(
+			$fixture['collection_id'],
+			'Madrid office',
+			'private',
+			array(
+				"field-{$field_id}"                 => 'Puerta del Sol',
+				PlaceValue::coords_key( $field_id ) => '40.4168,-3.7038',
+			)
+		);
+		$this->create_row_fixture( $fixture['collection_id'], 'Remote', 'private' );
+
+		$response = $this->query_rows( array( 'trait' => $fixture['collection_id'] ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$meta = array_column( array_column( $response->get_data()['rows'], 'meta' ), null, "field-{$field_id}" );
+		$this->assertSame( '40.4168,-3.7038', $meta['Puerta del Sol'][ PlaceValue::coords_key( $field_id ) ] );
+		$this->assertSame( '', $meta[''][ PlaceValue::coords_key( $field_id ) ] );
 	}
 
 	public function test_default_context_uses_editor_row_statuses(): void {
@@ -649,6 +674,21 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 400, $response->get_status() );
 	}
 
+	public function test_rejects_group_by_a_field_the_server_cannot_order(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$fixture = $this->create_collection_fixture( 'group-multiselect', 'multiselect' );
+
+		$response = $this->query_rows(
+			array(
+				'trait' => $fixture['collection_id'],
+				'group' => array( 'field' => 'field-' . $fixture['field_id'] ),
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_invalid_sort_field', $response->get_data()['code'] );
+	}
+
 	public function test_ids_shape_allows_larger_pages_than_full_rows(): void {
 		wp_set_current_user( $this->create_user( 'author' ) );
 		$fixture = $this->create_collection_fixture( 'ids-large-page' );
@@ -862,6 +902,25 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 'number', $by_id[ $fixture['field_id'] ]['type'] );
 	}
 
+	public function test_field_definitions_tell_a_status_from_a_select(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$fixture   = $this->create_collection_fixture( 'statusdef', 'select' );
+		$status_id = $this->add_field_to_collection(
+			$fixture['collection_id'],
+			'select',
+			array( OptionGroups::META_KEY => '1' )
+		);
+
+		$by_id = array_column(
+			$this->query_rows( array( 'trait' => $fixture['collection_id'] ) )->get_data()['fields'],
+			null,
+			'id'
+		);
+
+		$this->assertTrue( $by_id[ $status_id ]['statusGroups'] );
+		$this->assertFalse( $by_id[ $fixture['field_id'] ]['statusGroups'] );
+	}
+
 	public function test_query_rows_materializes_formula_values(): void {
 		wp_set_current_user( $this->create_user( 'author' ) );
 		$fixture    = $this->create_collection_fixture( 'formulaval', 'number' );
@@ -981,6 +1040,82 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 
 		$data = $this->query_rows( array( 'trait' => $source['collection_id'] ) )->get_data();
 		$this->assertNull( $data['rows'][0]['meta'][ "field-{$rollup_id}" ] );
+	}
+
+	public function test_query_rows_reads_date_ranges_and_widens_date_rollups_and_calculations(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$source = $this->create_collection_fixture( 'rangesource', 'text' );
+		$target = $this->create_collection_fixture( 'rangetarget', 'date' );
+
+		$relation_id = $this->add_field_to_collection(
+			$source['collection_id'],
+			'relation',
+			array(
+				'related_collection_id' => (string) $target['collection_id'],
+				'relation_multiple'     => '1',
+			)
+		);
+		$rollups     = array();
+		foreach ( array( 'earliest', 'latest', 'date_range' ) as $aggregator ) {
+			$rollups[ $aggregator ] = $this->add_field_to_collection(
+				$source['collection_id'],
+				'rollup',
+				array(
+					'rollup_relation_field_id' => (string) $relation_id,
+					'rollup_target_field_id'   => (string) $target['field_id'],
+					'rollup_aggregator'        => $aggregator,
+					'rollup_target_type'       => 'date',
+				)
+			);
+		}
+
+		$row_id = $this->create_row_for_collection( $source['collection_id'], 'Trip' );
+		foreach ( array( '2026-03-05', '2026-03-01/2026-03-20' ) as $value ) {
+			$target_row_id = $this->create_row_for_collection( $target['collection_id'], "Leg {$value}" );
+			update_post_meta( $target_row_id, "field-{$target['field_id']}", $value );
+			add_post_meta( $row_id, "field-{$relation_id}", (string) $target_row_id );
+		}
+
+		$meta = $this->query_rows( array( 'trait' => $source['collection_id'] ) )->get_data()['rows'][0]['meta'];
+		$this->assertSame( '2026-03-01', $meta[ "field-{$rollups['earliest']}" ] );
+		$this->assertSame( '2026-03-20', $meta[ "field-{$rollups['latest']}" ] );
+		$this->assertSame(
+			array(
+				'start' => '2026-03-01',
+				'end'   => '2026-03-20',
+			),
+			$meta[ "field-{$rollups['date_range']}" ]
+		);
+
+		$data   = $this->query_rows(
+			array(
+				'trait'        => $target['collection_id'],
+				'calculations' => array( "field-{$target['field_id']}" => 'max' ),
+			)
+		)->get_data();
+		$values = array_map( static fn( $row ) => $row['meta'][ "field-{$target['field_id']}" ], $data['rows'] );
+		$this->assertContains( '2026-03-01/2026-03-20', $values );
+		$this->assertSame( '2026-03-20', $data['calculations'][ "field-{$target['field_id']}" ]['value'] );
+	}
+
+	public function test_former_date_ranges_read_as_text_keep_both_ends(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$fixture = $this->create_collection_fixture( 'formerdates', 'text' );
+		update_post_meta( $fixture['field_id'], 'prior_date_format', 'F j, Y' );
+		// West of UTC, so a day formatted from UTC midnight would slip back.
+		update_option( 'timezone_string', 'America/New_York' );
+		$this->create_row_fixture( $fixture['collection_id'], 'Trip', 'private', array( "field-{$fixture['field_id']}" => '2026-06-01/2026-06-19' ) );
+		$this->create_row_fixture( $fixture['collection_id'], 'Day', 'private', array( "field-{$fixture['field_id']}" => '2026-06-05' ) );
+
+		$values = array_map(
+			static fn( array $row ): string => $row['meta'][ "field-{$fixture['field_id']}" ],
+			$this->query_rows( array( 'trait' => $fixture['collection_id'] ) )->get_data()['rows']
+		);
+
+		delete_option( 'timezone_string' );
+
+		$this->assertContains( 'June 1, 2026 - June 19, 2026', $values );
+		$this->assertContains( 'June 5, 2026', $values );
 	}
 
 	public function test_recomputing_collection_formulas_includes_archived_rows(): void {
@@ -1176,6 +1311,10 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 			)
 		);
 		$this->assertTrue( $method->invoke( $controller, $fixture['collection_id'], $sort_request ) );
+
+		$group_request = new WP_REST_Request( 'GET', '/cortext/v1/rows' );
+		$group_request->set_param( 'group', array( 'field' => "field-{$formula_id}" ) );
+		$this->assertTrue( $method->invoke( $controller, $fixture['collection_id'], $group_request ) );
 	}
 
 	public function test_formulas_read_created_by_and_last_edited_by(): void {
@@ -1213,6 +1352,22 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		);
 
 		$this->assertSame( 'Ada / Grace', get_post_meta( $row_id, "field-{$formula_id}", true ) );
+	}
+
+	public function test_formulas_read_the_start_and_end_of_a_date_range(): void {
+		$fixture = $this->create_collection_fixture( 'formula-range', 'date' );
+		$range   = $this->create_row_fixture( $fixture['collection_id'], 'Trip', 'private', array( "field-{$fixture['field_id']}" => '2026-03-01/2026-03-05' ) );
+		$single  = $this->create_row_fixture( $fixture['collection_id'], 'Day', 'private', array( "field-{$fixture['field_id']}" => '2026-03-09' ) );
+
+		$length = $this->create_formula_field( $fixture['collection_id'], 'Length', 'dateBetween(dateEnd(prop("Score")), dateStart(prop("Score")), "days")' );
+		$starts = $this->create_formula_field( $fixture['collection_id'], 'Starts', 'formatDate(prop("Score"), "YYYY-MM-DD")' );
+
+		$this->assertSame( 4.0, (float) get_post_meta( $range, "field-{$length}", true ) );
+		$this->assertSame( 0.0, (float) get_post_meta( $single, "field-{$length}", true ) );
+		$this->assertSame( '2026-03-01', get_post_meta( $range, "field-{$starts}", true ) );
+
+		$picked = $this->create_formula_field( $fixture['collection_id'], 'Picked end', 'dateEnd(if(true, prop("Score"), prop("Score")))' );
+		$this->assertSame( '2026-03-05', get_post_meta( $range, "field-{$picked}", true ) );
 	}
 
 	public function test_date_between_uses_calendar_months(): void {
@@ -1281,6 +1436,143 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		);
 
 		$this->assertGreaterThanOrEqual( 400, $response->get_status() );
+	}
+
+	public function test_files_field_saves_attachment_ids_in_the_requested_order(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture  = $this->create_collection_fixture( 'files-order', 'text' );
+		$files_id = $this->add_field_to_collection( $fixture['collection_id'], 'files' );
+		$row_id   = $this->create_row_for_collection( $fixture['collection_id'], 'Contract' );
+		$first    = $this->create_attachment( $row_id, 'first.jpg', 'image/jpeg' );
+		$second   = $this->create_attachment( $row_id, 'second.pdf', 'application/pdf' );
+		$this->register_row_meta_hooks();
+
+		$this->assertSame( 200, $this->update_row_meta( $row_id, array( "field-{$files_id}" => array( $first, $second, $first ) ) )->get_status() );
+		$this->assertSame( array( $first, $second ), array_map( 'intval', get_post_meta( $row_id, "field-{$files_id}", false ) ) );
+
+		$this->assertSame( 200, $this->update_row_meta( $row_id, array( "field-{$files_id}" => array( $second, $first ) ) )->get_status() );
+		$this->assertSame( array( $second, $first ), array_map( 'intval', get_post_meta( $row_id, "field-{$files_id}", false ) ) );
+
+		$this->assertSame( 200, $this->update_row_meta( $row_id, array( "field-{$files_id}" => array() ) )->get_status() );
+		$this->assertSame( array(), get_post_meta( $row_id, "field-{$files_id}", false ) );
+	}
+
+	public function test_files_field_rejects_ids_that_are_not_attachments(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture  = $this->create_collection_fixture( 'files-reject', 'text' );
+		$files_id = $this->add_field_to_collection( $fixture['collection_id'], 'files' );
+		$row_id   = $this->create_row_for_collection( $fixture['collection_id'], 'Contract' );
+		$this->register_row_meta_hooks();
+
+		$response = $this->update_row_meta( $row_id, array( "field-{$files_id}" => array( $fixture['collection_id'] ) ) );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_invalid_attachment', $response->as_error()->get_error_code() );
+		$this->assertSame( array(), get_post_meta( $row_id, "field-{$files_id}", false ) );
+	}
+
+	public function test_rows_hydrate_files_and_skip_missing_or_trashed_attachments(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture  = $this->create_collection_fixture( 'files-hydrate', 'text' );
+		$files_id = $this->add_field_to_collection( $fixture['collection_id'], 'files' );
+		$row_id   = $this->create_row_for_collection( $fixture['collection_id'], 'Contract' );
+		$image    = $this->create_attachment( $row_id, 'photo.jpg', 'image/jpeg' );
+		$pdf      = $this->create_attachment( $row_id, 'contract.pdf', 'application/pdf' );
+		$trashed  = $this->create_attachment( $row_id, 'old.pdf', 'application/pdf' );
+		wp_trash_post( $trashed );
+		foreach ( array( $pdf, $trashed, 999999, $image ) as $attachment_id ) {
+			add_post_meta( $row_id, "field-{$files_id}", $attachment_id );
+		}
+
+		$response = $this->query_rows(
+			array(
+				'trait'   => $fixture['collection_id'],
+				'context' => 'edit',
+			)
+		);
+		$rows     = array_column( $response->get_data()['rows'], null, 'id' );
+		$files    = $rows[ $row_id ]['meta'][ "field-{$files_id}" ];
+
+		$this->assertSame( array( $pdf, $image ), array_column( $files, 'id' ) );
+		$this->assertSame( array( 'contract.pdf', 'photo.jpg' ), array_column( $files, 'filename' ) );
+		$this->assertSame( array( 'application/pdf', 'image/jpeg' ), array_column( $files, 'mime' ) );
+		$this->assertSame( '', $files[0]['thumbnail'] );
+		$this->assertSame( '', $files[0]['preview'] );
+		$this->assertNotSame( '', $files[1]['thumbnail'] );
+		$this->assertNotSame( '', $files[1]['preview'] );
+		$this->assertStringEndsWith( 'photo.jpg', $files[1]['url'] );
+	}
+
+	public function test_rows_use_the_generated_preview_of_a_pdf_as_its_thumbnail(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture  = $this->create_collection_fixture( 'files-pdf-preview', 'text' );
+		$files_id = $this->add_field_to_collection( $fixture['collection_id'], 'files' );
+		$row_id   = $this->create_row_for_collection( $fixture['collection_id'], 'Contract' );
+		$pdf      = $this->create_attachment( $row_id, 'brief.pdf', 'application/pdf' );
+		// Core writes these sizes when it renders a preview of the first page.
+		update_post_meta(
+			$pdf,
+			'_wp_attachment_metadata',
+			array(
+				'sizes' => array(
+					'full'      => array(
+						'file'      => 'brief-pdf.jpg',
+						'width'     => 1088,
+						'height'    => 1408,
+						'mime-type' => 'image/jpeg',
+					),
+					'thumbnail' => array(
+						'file'      => 'brief-pdf-116x150.jpg',
+						'width'     => 116,
+						'height'    => 150,
+						'mime-type' => 'image/jpeg',
+					),
+				),
+			)
+		);
+		add_post_meta( $row_id, "field-{$files_id}", $pdf );
+
+		$response = $this->query_rows(
+			array(
+				'trait'   => $fixture['collection_id'],
+				'context' => 'edit',
+			)
+		);
+		$rows     = array_column( $response->get_data()['rows'], null, 'id' );
+		$file     = $rows[ $row_id ]['meta'][ "field-{$files_id}" ][0];
+
+		$this->assertStringEndsWith( 'brief-pdf-116x150.jpg', $file['thumbnail'] );
+		$this->assertStringEndsWith( 'brief.pdf', $file['url'] );
+	}
+
+	public function test_public_rows_show_the_files_of_private_rows(): void {
+		// Rows are private by default and a published collection shows them.
+		// Their files follow the row, wherever each file was uploaded.
+		$fixture  = $this->create_collection_fixture( 'files-public', 'text', 'publish' );
+		$files_id = $this->add_field_to_collection( $fixture['collection_id'], 'files' );
+		$row_id   = $this->create_row_fixture( $fixture['collection_id'], 'Private row', 'private' );
+		$other    = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Private notes',
+			)
+		);
+		$own      = $this->create_attachment( $row_id, 'own.jpg', 'image/jpeg' );
+		$picked   = $this->create_attachment( $other, 'picked.jpg', 'image/jpeg' );
+		add_post_meta( $row_id, "field-{$files_id}", $own );
+		add_post_meta( $row_id, "field-{$files_id}", $picked );
+		wp_set_current_user( 0 );
+
+		$response = $this->query_rows(
+			array(
+				'trait'   => $fixture['collection_id'],
+				'context' => 'view',
+			)
+		);
+		$rows     = array_column( $response->get_data()['rows'], null, 'id' );
+
+		$this->assertSame( array( $own, $picked ), array_column( $rows[ $row_id ]['meta'][ "field-{$files_id}" ], 'id' ) );
 	}
 
 	public function test_relation_refs_carry_target_status_and_skip_trashed_targets(): void {
@@ -1466,7 +1758,7 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$table_cache->setAccessible( true );
 
 		update_option( 'cortext_field_values_index_status', FieldValueIndex::STATUS_READY, false );
-		update_option( 'cortext_field_values_schema_version', 3, false );
+		update_option( 'cortext_field_values_schema_version', 4, false );
 		$table_cache->setValue( null, array( ( new FieldValueIndex() )->table_name() => true ) );
 
 		try {
@@ -1551,6 +1843,34 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		add_post_meta( $collection_id, 'cortext_fields', (string) $field_id );
 
 		return $field_id;
+	}
+
+	private function create_attachment( int $parent_id, string $filename, string $mime ): int {
+		$attachment_id = (int) wp_insert_post(
+			array(
+				'post_type'      => 'attachment',
+				'post_parent'    => $parent_id,
+				'post_status'    => 'inherit',
+				'post_mime_type' => $mime,
+				'post_title'     => pathinfo( $filename, PATHINFO_FILENAME ),
+			)
+		);
+		update_post_meta( $attachment_id, '_wp_attached_file', "2026/11/{$filename}" );
+		return $attachment_id;
+	}
+
+	private function register_row_meta_hooks(): void {
+		$document = new Document();
+		$document->register_field_meta();
+		add_filter( 'rest_pre_insert_' . Document::POST_TYPE, array( $document, 'prepare_meta_updates' ), 10, 2 );
+		add_action( 'rest_after_insert_' . Document::POST_TYPE, array( $document, 'apply_meta_updates' ), 20, 3 );
+	}
+
+	private function update_row_meta( int $row_id, array $meta ): \WP_REST_Response {
+		$request = new WP_REST_Request( 'PUT', "/wp/v2/crtxt_documents/{$row_id}" );
+		$request->set_param( 'id', $row_id );
+		$request->set_param( 'meta', $meta );
+		return rest_do_request( $request );
 	}
 
 	private function add_field_to_collection( int $collection_id, string $field_type, array $meta = array() ): int {

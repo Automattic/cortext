@@ -26,7 +26,7 @@ import {
 	useState,
 } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
-import { dragHandle, seen, unseen } from '@wordpress/icons';
+import { dragHandle, external, seen, unseen } from '@wordpress/icons';
 import {
 	DndContext,
 	DragOverlay,
@@ -57,6 +57,8 @@ import RollupInvalidHint from './fields/RollupInvalidHint';
 import { FieldTypeIcon } from './fields/fieldTypes';
 import Infotip from './Infotip';
 import MultiselectEdit from './MultiselectEdit';
+import FilesEdit from './fields/FilesEdit';
+import PlaceEditor from './fields/PlaceEditor';
 import { toRecordId } from '../hooks/fieldIds';
 import { elementsFromOptions } from '../hooks/optionElements';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
@@ -71,10 +73,17 @@ import {
 	rowDetailDisplayFieldType as displayFieldType,
 	rowDetailFieldType as fieldType,
 	splitPropertyPatch,
+	usesHydratedValue,
 	valueForField,
 } from './rowDetailUtils';
 import RelationEditor from './relations/RelationEditor';
 import { withRelationTargetStatuses } from './relations/relationUtils';
+import {
+	isPlaceValue,
+	placeCoordsKey,
+	placeMapUrl,
+	placeText,
+} from '../utils/place';
 
 export const HIDDEN_PROPERTIES_DROP_TARGET =
 	'cortext-row-properties-hidden-drop-target';
@@ -98,6 +107,7 @@ function emptyLabel() {
 
 function ReadOnlyProperty( {
 	value,
+	coords,
 	type,
 	elements,
 	format,
@@ -119,7 +129,7 @@ function ReadOnlyProperty( {
 			</div>
 		);
 	}
-	const display = formatDisplay( value, type, { elements, format } );
+	const display = formatDisplay( value, type, { elements, format, coords } );
 	return (
 		<div className="cortext-row-detail__readonly">
 			{ display === '' ? emptyLabel() : display }
@@ -191,7 +201,7 @@ function RowPropertyDragOverlay( {
 	if ( isCollectionField( field ) ) {
 		propertyIcon = (
 			<FieldTypeIcon
-				type={ type }
+				type={ field.cortextIconType ?? type }
 				className="cortext-row-detail__property-type-icon"
 			/>
 		);
@@ -269,7 +279,7 @@ function saveErrorMessage( error ) {
 
 function shouldDebouncePropertySave( field ) {
 	const type = fieldType( field );
-	return [ 'text', 'email', 'url', 'number' ].includes( type );
+	return [ 'text', 'email', 'phone', 'url', 'number' ].includes( type );
 }
 
 function savedMetaValue( updated, fieldId, fallback ) {
@@ -577,11 +587,13 @@ function EditableNumberPropertyText( { label, value, format, onChange } ) {
 
 function PropertyControl( {
 	field,
+	rowId,
 	value,
+	coords,
 	elements,
 	relation,
 	onChange,
-	onRelationChange,
+	onHydratedChange,
 	onOptionsSaved,
 	onRowsChanged,
 } ) {
@@ -667,15 +679,58 @@ function PropertyControl( {
 		);
 	}
 
+	if ( type === 'place' ) {
+		const text = placeText( value );
+		return (
+			<div className="cortext-row-detail__place">
+				<PlaceEditor
+					value={ value }
+					coords={ coords }
+					onCommit={ onChange }
+					label={ label }
+					defaultOpen={ false }
+					triggerClassName="cortext-row-detail__property-trigger cortext-place-edit__toggle"
+					emptyLabel={ __( 'Empty', 'cortext' ) }
+				/>
+				{ text ? (
+					<Button
+						icon={ external }
+						size="small"
+						href={ placeMapUrl(
+							text,
+							isPlaceValue( value ) ? value.coords : coords
+						) }
+						target="_blank"
+						rel="noopener noreferrer"
+						label={ __( 'Open in OpenStreetMap', 'cortext' ) }
+					/>
+				) : null }
+			</div>
+		);
+	}
+
 	if ( type === 'relation' ) {
 		return (
 			<RelationEditor
 				value={ Array.isArray( value ) ? value : [] }
 				relation={ relation }
-				onSave={ onRelationChange }
+				onSave={ onHydratedChange }
 				onCancel={ () => {} }
 				label={ label }
 				defaultOpen={ false }
+			/>
+		);
+	}
+
+	if ( type === 'files' ) {
+		return (
+			<FilesEdit
+				rowId={ rowId }
+				value={ value }
+				onSave={ onHydratedChange }
+				label={ label }
+				defaultOpen={ false }
+				triggerClassName="cortext-row-detail__property-trigger cortext-files-edit__toggle"
 			/>
 		);
 	}
@@ -685,6 +740,8 @@ function PropertyControl( {
 		textInputMode = 'email';
 	} else if ( type === 'url' ) {
 		textInputMode = 'url';
+	} else if ( type === 'phone' ) {
+		textInputMode = 'tel';
 	}
 
 	return (
@@ -831,7 +888,7 @@ function RowProperty( {
 	rowStyle,
 	saveError,
 	update,
-	updateRelation,
+	updateHydratedField,
 } ) {
 	const relation = relationConfigForField( field );
 	const editContext = { collectionId, rowId };
@@ -875,7 +932,7 @@ function RowProperty( {
 	if ( isCollectionField( field ) ) {
 		propertyIcon = (
 			<FieldTypeIcon
-				type={ type }
+				type={ field.cortextIconType ?? type }
 				className="cortext-row-detail__property-type-icon"
 			/>
 		);
@@ -883,6 +940,7 @@ function RowProperty( {
 	let propertyValue = (
 		<ReadOnlyProperty
 			value={ value }
+			coords={ data.meta?.[ placeCoordsKey( field.id ) ] }
 			type={ displayType }
 			elements={ elements }
 			format={ format }
@@ -895,13 +953,17 @@ function RowProperty( {
 		propertyValue = (
 			<PropertyControl
 				field={ displayField }
+				rowId={ rowId }
 				value={ value }
+				coords={ data.meta?.[ placeCoordsKey( field.id ) ] }
 				elements={ elements }
 				relation={ relation }
 				onChange={ ( next ) =>
 					update( { [ field.id ]: next }, { field } )
 				}
-				onRelationChange={ ( next ) => updateRelation( field, next ) }
+				onHydratedChange={ ( next ) =>
+					updateHydratedField( field, next )
+				}
 				onOptionsSaved={ ( nextOptions ) =>
 					handleFieldOptionsSaved(
 						field.cortextRecordId ?? toRecordId( field.id ),
@@ -1036,7 +1098,7 @@ function SortableRowProperty( props ) {
  * tech-debt.md#td-row-properties-public-render for the frontend rendering work.
  *
  * @param {Object}   props
- * @param {number}   props.collectionId The row's parent collection ID.
+ * @param {number}   props.collectionId Collection whose properties this group shows.
  * @param {Array}    props.fields       Fields shown for this row.
  * @param {boolean}  props.isLayoutEditing Whether the user is arranging properties.
  * @param {boolean}  [props.isSaveLocked] Whether membership removal has locked field saves.
@@ -1217,11 +1279,17 @@ export default function RowProperties( {
 				return;
 			}
 
+			// A place's save also returns its coordinates.
+			const coordsKey = placeCoordsKey( fieldId );
 			setCommittedMeta( ( current ) => ( {
 				...current,
 				[ fieldId ]: savedMetaValue( updated, fieldId, entry.value ),
+				...( updated?.meta &&
+				Object.prototype.hasOwnProperty.call( updated.meta, coordsKey )
+					? { [ coordsKey ]: updated.meta[ coordsKey ] }
+					: {} ),
 			} ) );
-			if ( entry.isRelationField ) {
+			if ( entry.hasHydratedValue ) {
 				setCommittedHydratedMeta( ( current ) => ( {
 					...current,
 					[ fieldId ]: savedHydratedMetaValue(
@@ -1350,8 +1418,7 @@ export default function RowProperties( {
 				rowId,
 				value,
 				version,
-				isRelationField:
-					fieldType( field ?? { id: fieldId } ) === 'relation',
+				hasHydratedValue: usesHydratedValue( field ?? { id: fieldId } ),
 			} );
 			clearSaveTimer( fieldId );
 
@@ -1748,7 +1815,7 @@ export default function RowProperties( {
 		blurActiveLayoutChip( propertiesRef.current );
 	}, [] );
 
-	const updateRelation = useCallback(
+	const updateHydratedField = useCallback(
 		async ( field, next ) => {
 			if ( ! collectionId || ! rowId ) {
 				return null;
@@ -1817,7 +1884,7 @@ export default function RowProperties( {
 					suppressedDropAnimationFieldId === field.id
 				}
 				update={ update }
-				updateRelation={ updateRelation }
+				updateHydratedField={ updateHydratedField }
 			/>
 		) : (
 			<RowProperty
@@ -1841,7 +1908,7 @@ export default function RowProperties( {
 				rowId={ rowId }
 				saveError={ fieldErrors[ field.id ] }
 				update={ update }
-				updateRelation={ updateRelation }
+				updateHydratedField={ updateHydratedField }
 			/>
 		);
 

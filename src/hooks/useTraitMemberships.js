@@ -4,6 +4,7 @@ import { useDispatch } from '@wordpress/data';
 import { useState } from '@wordpress/element';
 import { store as noticesStore } from '@wordpress/notices';
 
+import { collectionFieldIds } from '../collections';
 import {
 	notifyTraitAdded,
 	notifyTraitRemoved,
@@ -63,13 +64,14 @@ export default function useTraitMemberships( {
 		// Only once the memberships have loaded, so the picker can leave out
 		// the traits the document already has.
 		if ( ! canAdd ) {
-			return;
+			return Promise.resolve();
 		}
-		runWrite( async () => {
+		return runWrite( async () => {
 			const response = await addDocumentTrait(
 				documentId,
 				record.id,
-				invalidateResolution
+				invalidateResolution,
+				collectionFieldIds( record )
 			);
 			notifyTraitAdded( noticeContext, {
 				documentId,

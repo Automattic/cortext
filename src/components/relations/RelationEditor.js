@@ -278,7 +278,7 @@ export default function RelationEditor( {
 	return (
 		<Dropdown
 			defaultOpen={ defaultOpen }
-			onClose={ onCancel }
+			onToggle={ ( willOpen ) => ! willOpen && onCancel?.() }
 			popoverProps={ {
 				placement: 'bottom-start',
 				className: 'cortext-relation-edit-popover',

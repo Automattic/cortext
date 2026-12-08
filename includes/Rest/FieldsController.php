@@ -16,6 +16,9 @@ use Cortext\Fields\FieldDefaults;
 use Cortext\Fields\FieldOptions;
 use Cortext\Fields\FieldTypeConverter;
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\Fields\OptionGroups;
+use Cortext\Fields\UniqueIdField;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -149,8 +152,14 @@ final class FieldsController {
 									'value' => array( 'type' => 'string' ),
 									'label' => array( 'type' => 'string' ),
 									'color' => array( 'type' => 'string' ),
+									'group' => array( 'type' => 'string' ),
+									'icon'  => array( 'type' => 'string' ),
 								),
 							),
+						),
+						'status_groups'            => array(
+							'type'     => 'boolean',
+							'required' => false,
 						),
 						'related_collection_id'    => array(
 							'type'     => 'integer',
@@ -184,6 +193,10 @@ final class FieldsController {
 							'enum'     => self::ROLLUP_AGGREGATORS,
 						),
 						'expression'               => array(
+							'type'     => 'string',
+							'required' => false,
+						),
+						'id_prefix'                => array(
 							'type'     => 'string',
 							'required' => false,
 						),
@@ -289,6 +302,8 @@ final class FieldsController {
 									'value' => array( 'type' => 'string' ),
 									'label' => array( 'type' => 'string' ),
 									'color' => array( 'type' => 'string' ),
+									'group' => array( 'type' => 'string' ),
+									'icon'  => array( 'type' => 'string' ),
 								),
 							),
 						),
@@ -321,14 +336,19 @@ final class FieldsController {
 					'callback'            => array( $this, 'convert' ),
 					'permission_callback' => array( $this, 'can_edit_field' ),
 					'args'                => array(
-						'field_id' => array(
+						'field_id'      => array(
 							'type'     => 'integer',
 							'required' => true,
 						),
-						'type'     => array(
+						'type'          => array(
 							'type'     => 'string',
 							'required' => true,
 							'enum'     => FieldTypeRegistry::types(),
+						),
+						'status_groups' => array(
+							'type'     => 'boolean',
+							'required' => false,
+							'default'  => false,
 						),
 					),
 				),
@@ -501,12 +521,29 @@ final class FieldsController {
 			return $this->create_formula( $request, $collection_id, $title );
 		}
 
-		$meta = array( 'type' => $type );
+		$meta      = array( 'type' => $type );
+		$is_status = 'select' === $type && true === $request->get_param( 'status_groups' );
+		if ( $is_status ) {
+			$meta[ OptionGroups::META_KEY ] = '1';
+		}
 		if ( $this->type_supports_options( $type ) && is_array( $options ) ) {
-			$meta['options'] = MetaJson::encode( FieldOptions::normalize( $options ) );
+			$options = OptionGroups::assign( FieldOptions::normalize( $options ), $is_status );
+
+			$meta['options'] = MetaJson::encode( $options );
+			if ( $is_status && count( $options ) > 0 ) {
+				$meta[ FieldDefaults::META_KEY ] = OptionGroups::default_meta( $options );
+			}
+		}
+		if ( UniqueIdField::TYPE === $type ) {
+			$meta[ UniqueIdField::PREFIX_META ] = UniqueIdField::sanitize_prefix( $request->get_param( 'id_prefix' ) );
+			$meta[ UniqueIdField::LAST_META ]   = '0';
 		}
 
-		return $this->insert_and_attach( $collection_id, $title, $meta );
+		$response = $this->insert_and_attach( $collection_id, $title, $meta );
+		if ( ! is_wp_error( $response ) && UniqueIdField::TYPE === $type ) {
+			UniqueIdField::number_existing_rows( $collection_id, (int) $response->get_data()['id'] );
+		}
+		return $response;
 	}
 
 	public function update_formula( WP_REST_Request $request ): WP_REST_Response|WP_Error {
@@ -626,6 +663,7 @@ final class FieldsController {
 				'description',
 				FieldDefaults::META_KEY,
 				'options',
+				OptionGroups::META_KEY,
 				'number_format',
 				'date_format',
 				'expression',
@@ -646,6 +684,7 @@ final class FieldsController {
 				'rollup_target_related_collection_id',
 				'rollup_target_relation_multiple',
 				'rollup_invalid',
+				UniqueIdField::PREFIX_META,
 			) as $key
 		) {
 			$value = get_post_meta( $field_id, $key, true );
@@ -657,6 +696,9 @@ final class FieldsController {
 		$response = $this->insert_and_attach( $collection_id, $copy_title, $meta, (string) $field_id );
 		if ( ! is_wp_error( $response ) && 'formula' === $source_type ) {
 			FormulaMaterializer::recompute_collection( $collection_id );
+		}
+		if ( ! is_wp_error( $response ) && UniqueIdField::TYPE === $source_type ) {
+			UniqueIdField::number_existing_rows( $collection_id, (int) $response->get_data()['id'] );
 		}
 		return $response;
 	}
@@ -739,7 +781,10 @@ final class FieldsController {
 		if ( ! is_array( $options ) ) {
 			$options = array();
 		}
-		$normalized = FieldOptions::normalize( $options );
+		$normalized = OptionGroups::assign(
+			FieldOptions::normalize( $options ),
+			OptionGroups::is_status( $field_id )
+		);
 
 		$migrations = $request->get_param( 'migrations' );
 		$migrated   = array();
@@ -803,9 +848,12 @@ final class FieldsController {
 	/**
 	 * Changes a field's type without touching row meta. Text-like values can
 	 * add options when moving to select or multiselect, and date fields keep
-	 * their old display format when moving to text.
+	 * their old display format when moving to text. With `status_groups` a
+	 * select target becomes a Status, its options all in To-do; any other
+	 * target leaves a Status a plain property. Between select and Status only
+	 * the groups change.
 	 *
-	 * @param WP_REST_Request $request Request carrying `field_id` and target `type`.
+	 * @param WP_REST_Request $request Request carrying `field_id`, target `type` and `status_groups`.
 	 */
 	public function convert( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		$field_id    = (int) $request->get_param( 'field_id' );
@@ -817,6 +865,26 @@ final class FieldsController {
 				'cortext_field_type_missing',
 				__( 'Field type could not be determined.', 'cortext' ),
 				array( 'status' => 400 )
+			);
+		}
+
+		$to_status   = 'select' === $target_type && true === $request->get_param( 'status_groups' );
+		$from_status = OptionGroups::is_status( $field_id );
+
+		// A select becomes a Status, or a Status a plain select, without
+		// changing its type: rows, options and default all stay.
+		if ( 'select' === $source_type && 'select' === $target_type && $to_status !== $from_status ) {
+			$this->set_status_groups( $field_id, $to_status );
+			$this->refresh_rollup_snapshots_for_target( $field_id );
+			return new WP_REST_Response(
+				array(
+					'id'          => $field_id,
+					'type'        => $target_type,
+					'from'        => $source_type,
+					'new_options' => array(),
+					'options'     => $this->existing_options( $field_id ),
+				),
+				200
 			);
 		}
 
@@ -864,18 +932,49 @@ final class FieldsController {
 			);
 		}
 
+		if ( $from_status || $to_status ) {
+			$this->set_status_groups( $field_id, $to_status );
+		}
+
 		delete_post_meta( $field_id, FieldDefaults::META_KEY );
 		update_post_meta( $field_id, 'type', $target_type );
+		if ( PlaceValue::TYPE === $source_type ) {
+			// Only a place has coordinates; the text stays as the value.
+			delete_post_meta_by_key( PlaceValue::coords_key( $field_id ) );
+		}
 		$this->refresh_rollup_snapshots_for_target( $field_id );
 
-		return new WP_REST_Response(
-			array(
-				'id'          => $field_id,
-				'type'        => $target_type,
-				'from'        => $source_type,
-				'new_options' => $new_options,
-			),
-			200
+		$response = array(
+			'id'          => $field_id,
+			'type'        => $target_type,
+			'from'        => $source_type,
+			'new_options' => $new_options,
+		);
+		// Hosts that keep a copy of the options swap it for the stored list.
+		if ( $this->type_supports_options( $target_type ) ) {
+			$response['options'] = $this->existing_options( $field_id );
+		}
+
+		return new WP_REST_Response( $response, 200 );
+	}
+
+	/**
+	 * Turns a field into a Status, with every option in To-do until someone
+	 * moves it, or back into a plain property without groups or icons.
+	 *
+	 * @param int  $field_id  Field post ID.
+	 * @param bool $is_status Whether the field becomes a Status.
+	 */
+	private function set_status_groups( int $field_id, bool $is_status ): void {
+		if ( $is_status ) {
+			update_post_meta( $field_id, OptionGroups::META_KEY, '1' );
+		} else {
+			delete_post_meta( $field_id, OptionGroups::META_KEY );
+		}
+		update_post_meta(
+			$field_id,
+			'options',
+			wp_slash( MetaJson::encode( OptionGroups::assign( $this->existing_options( $field_id ), $is_status ) ) )
 		);
 	}
 
@@ -1714,11 +1813,29 @@ final class FieldsController {
 			);
 		}
 
-		$target_type = (string) get_post_meta( $target_field_id, 'type', true );
+		$error = self::rollup_target_error( $aggregator, (string) get_post_meta( $target_field_id, 'type', true ) );
+		return $error ?? true;
+	}
+
+	/**
+	 * Why a rollup's calculation can't read a property of this type, or
+	 * null when it can. Imports check this before creating a rollup too.
+	 *
+	 * @param string $aggregator  Rollup aggregator.
+	 * @param string $target_type Type of the property it reads.
+	 */
+	public static function rollup_target_error( string $aggregator, string $target_type ): ?WP_Error {
 		if ( 'rollup' === $target_type ) {
 			return new WP_Error(
 				'cortext_rollup_of_rollup_unsupported',
 				__( 'Rollups cannot target other rollups.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+		if ( 'files' === $target_type ) {
+			return new WP_Error(
+				'cortext_rollup_of_files_unsupported',
+				__( 'Rollups cannot target files properties.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -1738,7 +1855,7 @@ final class FieldsController {
 			);
 		}
 
-		return true;
+		return null;
 	}
 
 	/**

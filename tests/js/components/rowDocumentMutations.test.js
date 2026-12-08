@@ -24,6 +24,20 @@ describe( 'rowDocumentMutations', () => {
 		expect( saved ).toEqual( { id: 9 } );
 	} );
 
+	it( 'saves a place and its coordinates together', () => {
+		expect(
+			rowDocumentFieldPayload( 'field-7', {
+				text: 'Madrid',
+				coords: '40.4168,-3.7038',
+			} )
+		).toEqual( {
+			meta: {
+				'field-7': 'Madrid',
+				'place-coords-7': '40.4168,-3.7038',
+			},
+		} );
+	} );
+
 	it( 'saves only the changed collection field in meta', async () => {
 		const saveEntityRecord = jest.fn().mockResolvedValue( { id: 9 } );
 

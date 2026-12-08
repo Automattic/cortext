@@ -5,8 +5,8 @@ jest.mock( '@wordpress/core-data', () => ( {
 	useEntityRecords: jest.fn(),
 } ) );
 
-jest.mock( '../../../../src/hooks/useCollectionFields', () => ( {
-	__esModule: true,
+jest.mock( '../../../../src/collections', () => ( {
+	...jest.requireActual( '../../../../src/collections' ),
 	buildFieldListQuery: jest.fn( ( ids ) => ( { include: ids } ) ),
 } ) );
 
@@ -82,6 +82,25 @@ describe( 'AddFieldPopover rollup config', () => {
 				'.cortext-add-field-popover__type-icon[data-cortext-field-type="number"]'
 			)
 		).toBeInTheDocument();
+	} );
+
+	it( 'creates a Status as a select with one option per group', async () => {
+		render( <AddFieldPopover collectionId={ 5 } /> );
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Status' } ) );
+
+		await waitFor( () => expect( run ).toHaveBeenCalledTimes( 1 ) );
+		const payload = run.mock.calls[ 0 ][ 0 ];
+		expect( payload ).toMatchObject( {
+			title: 'Status',
+			type: 'select',
+			status_groups: true,
+		} );
+		expect( payload.options.map( ( o ) => o.group ) ).toEqual( [
+			'todo',
+			'in_progress',
+			'done',
+		] );
 	} );
 
 	it( 'orders rollup controls as relation, target field, then calculate', async () => {
@@ -310,27 +329,38 @@ describe( 'AddFieldPopover relation config', () => {
 } );
 
 describe( 'AddFieldPopover built-in properties', () => {
-	it( 'hides them unless the view can show them', () => {
+	it( 'leaves them out, since they are shown from the view options', () => {
 		render( <AddFieldPopover collectionId={ 5 } /> );
 
 		expect( screen.queryByText( 'Built-in' ) ).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Last edited by' } )
+		).not.toBeInTheDocument();
 	} );
+} );
 
-	it( 'adds a built-in property without creating a field', () => {
+describe( 'AddFieldPopover ID config', () => {
+	it( 'creates an ID with the typed prefix', async () => {
+		run.mockResolvedValue( { id: 101, type: 'unique_id' } );
 		const onCreate = jest.fn();
-		render(
-			<AddFieldPopover
-				collectionId={ 5 }
-				onCreate={ onCreate }
-				showBuiltIns
-			/>
-		);
+		render( <AddFieldPopover collectionId={ 5 } onCreate={ onCreate } /> );
 
-		fireEvent.click(
-			screen.getByRole( 'button', { name: 'Last edited by' } )
-		);
+		fireEvent.click( screen.getByRole( 'button', { name: 'ID' } ) );
+		fireEvent.change( screen.getByLabelText( 'Prefix' ), {
+			target: { value: ' TASK ' },
+		} );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Add ID' } ) );
 
-		expect( onCreate ).toHaveBeenCalledWith( { id: 'modified_by' } );
-		expect( run ).not.toHaveBeenCalled();
+		await waitFor( () =>
+			expect( run ).toHaveBeenCalledWith( {
+				title: 'ID',
+				type: 'unique_id',
+				id_prefix: 'TASK',
+			} )
+		);
+		expect( onCreate ).toHaveBeenCalledWith( {
+			id: 101,
+			type: 'unique_id',
+		} );
 	} );
 } );

@@ -18,9 +18,11 @@ namespace Cortext\PostType;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Fields\DateValue;
 use Cortext\Fields\FieldTypeRegistry;
-use Cortext\FieldValues\DateTimeValue;
 use Cortext\FieldValues\FieldValueIndex;
+use Cortext\FieldValues\FieldValueStore;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\TextValue;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Relations;
@@ -49,6 +51,14 @@ final class Document {
 	 * @var array<int, array<int, array<string, mixed>>>
 	 */
 	private static array $relation_prepared = array();
+
+	/**
+	 * Files values validated in `rest_pre_insert_crtxt_document` and written
+	 * in `rest_after_insert_crtxt_document`. Keyed by request, then meta key.
+	 *
+	 * @var \WeakMap<WP_REST_Request, array<string, int[]>>|null
+	 */
+	private static ?\WeakMap $files_prepared = null;
 
 	public function register(): void {
 		add_action( 'init', array( $this, 'register_post_type' ) );
@@ -158,7 +168,8 @@ final class Document {
 	}
 
 	/**
-	 * Returns the `field-<id>` meta keys a document carries in REST `meta`.
+	 * Returns the `field-<id>` meta keys a document carries in REST `meta`,
+	 * plus `place-coords-<id>` for its places.
 	 * `field-<id>` is registered on every `crtxt_document`, so without this the
 	 * response would carry every collection's fields on every document. A row
 	 * keeps the writable fields of every collection it shows that
@@ -171,17 +182,33 @@ final class Document {
 	 * @return string[]
 	 */
 	public static function rest_field_meta_keys( WP_Post $post, string $context = 'edit' ): array {
+		return self::field_meta_keys_for_collections( ( new Documents() )->find_visible_traits_for_document( $post ), $context );
+	}
+
+	/**
+	 * Returns the `field-<id>` and `place-coords-<id>` meta keys a document
+	 * showing the given collections carries in REST `meta`: the settable fields
+	 * of each collection the request may access.
+	 *
+	 * @param WP_Post[] $collections Collections the document shows.
+	 * @param string    $context     REST context (`edit` or `view`).
+	 * @return string[]
+	 */
+	public static function field_meta_keys_for_collections( array $collections, string $context = 'edit' ): array {
 		$keys = array();
-		foreach ( ( new Documents() )->find_visible_traits_for_document( $post ) as $trait_post ) {
+		foreach ( $collections as $trait_post ) {
 			if ( ! self::can_access_collection_fields( $trait_post, $context ) ) {
 				continue;
 			}
 			foreach ( self::collection_field_ids( (int) $trait_post->ID ) as $field_id ) {
 				$field_type = (string) get_post_meta( $field_id, 'type', true );
-				if ( in_array( $field_type, array( 'rollup', 'formula' ), true ) ) {
+				if ( FieldTypeRegistry::is_computed( $field_type ) ) {
 					continue;
 				}
 				$keys[ 'field-' . $field_id ] = true;
+				if ( PlaceValue::TYPE === $field_type ) {
+					$keys[ PlaceValue::coords_key( (int) $field_id ) ] = true;
+				}
 			}
 		}
 		return array_keys( $keys );
@@ -539,6 +566,34 @@ final class Document {
 	}
 
 	/**
+	 * Returns the collections a row created in the given one shows: that
+	 * collection, unless it is in the trash, and the live ones it is a kind
+	 * of, which the row joins too.
+	 *
+	 * @param int $collection_id Collection the row is created in.
+	 * @return WP_Post[]
+	 */
+	public static function collections_for_new_row( int $collection_id ): array {
+		$collection = get_post( $collection_id );
+		if (
+			! $collection instanceof WP_Post
+			|| Documents::STATUS_TRASH === $collection->post_status
+			|| ! self::is_collection_post( $collection )
+		) {
+			return array();
+		}
+
+		$collections = array( $collection );
+		foreach ( TraitHierarchy::ancestors( $collection_id ) as $ancestor_id ) {
+			$ancestor = get_post( $ancestor_id );
+			if ( $ancestor instanceof WP_Post && Documents::is_live_status( $ancestor->post_status ) ) {
+				$collections[] = $ancestor;
+			}
+		}
+		return $collections;
+	}
+
+	/**
 	 * Reads `cortext_trait` from the REST request body. Used by both the
 	 * REST insert hook (to assign the term after a create) and the schema
 	 * description so the param is discoverable.
@@ -639,7 +694,7 @@ final class Document {
 		if (
 			$collection_id < 1
 			|| ! $collection instanceof WP_Post
-			|| Documents::STATUS_TRASH === $collection->post_status
+			|| ! Documents::is_live_status( $collection->post_status )
 			|| ! self::is_collection_post( $collection )
 			|| TraitTaxonomy::term_id_for_trait( $collection_id ) < 1
 		) {
@@ -692,7 +747,7 @@ final class Document {
 			$wp_meta  = FieldTypeRegistry::exists( $type )
 				? FieldTypeRegistry::wp_meta_type_for_field( (int) $field_id, $type )
 				: 'string';
-			$is_multi = in_array( $type, array( 'multiselect', 'relation' ), true );
+			$is_multi = in_array( $type, array( 'multiselect', 'relation', 'files' ), true );
 			// Relation values are row IDs. Storing them as numeric strings in
 			// postmeta is fine (WP normalises scalars to strings on write),
 			// but the REST schema should declare integer so the API accepts
@@ -706,36 +761,62 @@ final class Document {
 				'single'       => ! $is_multi,
 				'show_in_rest' => 'formula' !== $type,
 			);
-			if ( 'datetime' === $type ) {
-				$config['sanitize_callback'] = static fn( mixed $value ): string => DateTimeValue::normalize( (string) $value ) ?? TextValue::normalize( $value );
+			if ( 'date' === $type || 'datetime' === $type ) {
+				$config['sanitize_callback'] = static fn( $value ) => DateValue::normalize( $value, $type );
 			} elseif ( 'string' === $wp_meta ) {
 				$config['sanitize_callback'] = array( TextValue::class, 'normalize' );
 			}
 			register_post_meta( self::POST_TYPE, 'field-' . (int) $field_id, $config );
+			if ( PlaceValue::TYPE === $type ) {
+				register_post_meta(
+					self::POST_TYPE,
+					PlaceValue::coords_key( (int) $field_id ),
+					array(
+						'type'              => 'string',
+						'single'            => true,
+						'show_in_rest'      => true,
+						'sanitize_callback' => array( PlaceValue::class, 'normalize_coords' ),
+					)
+				);
+			}
 		}
 	}
 
 	/**
-	 * Returns a `WP_Error` when `$meta` carries `field-<id>` keys for fields
-	 * that do not belong to the document's collection, otherwise null. Page
-	 * documents (no trait) and collection documents (no parent collection)
-	 * reject any field meta; rows only accept meta for fields attached to
-	 * their collection.
+	 * Field ID => meta key for every property key in a `meta` payload: each
+	 * `field-<id>` value and each place's `place-coords-<id>`.
+	 *
+	 * @param array<string,mixed> $meta Meta payload from the REST request.
+	 * @return array<int,string>
+	 */
+	private static function field_keys_in_meta( array $meta ): array {
+		$field_keys = array();
+		foreach ( $meta as $key => $_ ) {
+			if ( ! is_string( $key ) ) {
+				continue;
+			}
+			$field_id = str_starts_with( $key, 'field-' )
+				? (int) substr( $key, 6 )
+				: PlaceValue::field_id_for_coords_key( $key );
+			if ( $field_id > 0 ) {
+				$field_keys[ $field_id ] = $key;
+			}
+		}
+		return $field_keys;
+	}
+
+	/**
+	 * Returns a `WP_Error` when `$meta` carries property keys (`field-<id>`,
+	 * `place-coords-<id>`) for fields that do not belong to a collection the
+	 * document shows, otherwise null. Documents without traits reject any
+	 * field meta; the others only accept meta for fields attached to one of
+	 * the collections they show.
 	 *
 	 * @param int                 $post_id Document id being updated.
 	 * @param array<string,mixed> $meta    Meta payload from the REST request.
 	 */
 	private function reject_foreign_field_meta( int $post_id, array $meta ): ?WP_Error {
-		$field_keys = array();
-		foreach ( $meta as $key => $_ ) {
-			if ( ! is_string( $key ) || ! str_starts_with( $key, 'field-' ) ) {
-				continue;
-			}
-			$field_id = (int) substr( $key, 6 );
-			if ( $field_id > 0 ) {
-				$field_keys[ $field_id ] = $key;
-			}
-		}
+		$field_keys = self::field_keys_in_meta( $meta );
 		if ( count( $field_keys ) === 0 ) {
 			return null;
 		}
@@ -757,22 +838,13 @@ final class Document {
 	/**
 	 * Rejects field writes outside the supplied schemas or inside a collection
 	 * the current user cannot edit. Shared field definitions remain writable
-	 * when at least one owning collection the row shows is editable.
+	 * when at least one collection the row shows that carries them is editable.
 	 *
 	 * @param WP_Post[]           $collections Collections the row shows.
 	 * @param array<string,mixed> $meta        Meta payload from the REST request.
 	 */
 	private function reject_field_meta_for_collections( array $collections, array $meta ): ?WP_Error {
-		$field_keys = array();
-		foreach ( $meta as $key => $_ ) {
-			if ( ! is_string( $key ) || ! str_starts_with( $key, 'field-' ) ) {
-				continue;
-			}
-			$field_id = (int) substr( $key, 6 );
-			if ( $field_id > 0 ) {
-				$field_keys[ $field_id ] = $key;
-			}
-		}
+		$field_keys = self::field_keys_in_meta( $meta );
 		if ( count( $field_keys ) === 0 ) {
 			return null;
 		}
@@ -823,6 +895,50 @@ final class Document {
 	}
 
 	/**
+	 * Normalizes every files value in a `meta` payload to an ordered list of
+	 * unique attachment IDs the current user can read.
+	 *
+	 * @param array<string,mixed> $meta Meta payload from the REST request.
+	 * @return array<string,int[]>|WP_Error Meta key => attachment IDs.
+	 */
+	private function prepare_files_values( array $meta ) {
+		$prepared = array();
+		foreach ( $meta as $key => $value ) {
+			if ( ! is_string( $key ) || ! str_starts_with( $key, 'field-' ) ) {
+				continue;
+			}
+			$field_id = (int) substr( $key, 6 );
+			if ( $field_id < 1 || 'files' !== (string) get_post_meta( $field_id, 'type', true ) ) {
+				continue;
+			}
+
+			$ids = array();
+			foreach ( is_array( $value ) ? $value : array( $value ) as $entry ) {
+				if ( null === $entry || '' === $entry ) {
+					continue;
+				}
+				$attachment_id = is_numeric( $entry ) ? (int) $entry : 0;
+				if ( $attachment_id < 1
+					|| 'attachment' !== get_post_type( $attachment_id )
+					|| ! current_user_can( 'read_post', $attachment_id ) ) {
+					return new WP_Error(
+						'cortext_invalid_attachment',
+						/* translators: %s: meta key being rejected. */
+						sprintf( __( 'Field meta "%s" only accepts media library attachments.', 'cortext' ), $key ),
+						array(
+							'status' => 400,
+							'key'    => $key,
+						)
+					);
+				}
+				$ids[ $attachment_id ] = $attachment_id;
+			}
+			$prepared[ $key ] = array_values( $ids );
+		}
+		return $prepared;
+	}
+
+	/**
 	 * Validates a `meta` payload arriving via core REST before WP writes any
 	 * of it. For each `field-<id>` that is a relation field, this stashes the
 	 * prepared update (validation result + current values) so the after-insert
@@ -853,7 +969,7 @@ final class Document {
 			}
 			$field_id   = (int) substr( $key, 6 );
 			$field_type = $field_id > 0 ? (string) get_post_meta( $field_id, 'type', true ) : '';
-			if ( in_array( $field_type, array( 'rollup', 'formula' ), true ) ) {
+			if ( FieldTypeRegistry::is_computed( $field_type ) ) {
 				unset( $meta[ $key ] );
 			}
 		}
@@ -862,20 +978,29 @@ final class Document {
 			return $prepared_post;
 		}
 
+		// Core REST diffs multi-value meta, so a reorder would be a no-op.
+		// Files values are validated here and written in order by
+		// `apply_meta_updates`; the foreign-field check below still sees them.
+		$files_values = $this->prepare_files_values( $meta );
+		if ( $files_values instanceof WP_Error ) {
+			return $files_values;
+		}
+		if ( count( $files_values ) > 0 ) {
+			self::$files_prepared           ??= new \WeakMap();
+			self::$files_prepared[ $request ] = $files_values;
+			$request->set_param( 'meta', array_diff_key( $meta, $files_values ) );
+		}
+
 		$post_id = (int) ( $prepared_post->ID ?? 0 );
 		if ( $post_id < 1 ) {
 			$post_id = (int) $request->get_param( 'id' );
 		}
 		if ( $post_id < 1 ) {
-			// Validate create-time field ownership against the requested legacy
-			// collection before core inserts the post. Relation targets and reverse
-			// pointers still wait for `apply_meta_updates`, once the row has an id.
-			$collection  = get_post( (int) $request->get_param( 'cortext_trait' ) );
-			$collections = $collection instanceof WP_Post
-				&& Documents::STATUS_TRASH !== $collection->post_status
-				&& self::is_collection_post( $collection )
-				? array( $collection )
-				: array();
+			// Validate create-time field ownership against the requested
+			// collection and the ones it is a kind of before core inserts the
+			// post. Relation targets and reverse pointers still wait for
+			// `apply_meta_updates`, once the row has an id.
+			$collections = self::collections_for_new_row( (int) $request->get_param( 'cortext_trait' ) );
 			$reject      = $this->reject_field_meta_for_collections( $collections, $meta );
 			if ( $reject instanceof WP_Error ) {
 				return $reject;
@@ -891,6 +1016,29 @@ final class Document {
 		$reject = $this->reject_foreign_field_meta( $post_id, $meta );
 		if ( $reject instanceof WP_Error ) {
 			return $reject;
+		}
+		$meta = array_diff_key( $meta, $files_values );
+
+		// Coordinates belong to the place text they were found for. A new
+		// text without new coordinates clears the old ones.
+		$cleared_coords = false;
+		foreach ( $meta as $key => $value ) {
+			if ( ! is_string( $key ) || ! str_starts_with( $key, 'field-' ) ) {
+				continue;
+			}
+			$field_id   = (int) substr( $key, 6 );
+			$coords_key = PlaceValue::coords_key( $field_id );
+			if ( $field_id < 1
+				|| array_key_exists( $coords_key, $meta )
+				|| PlaceValue::TYPE !== (string) get_post_meta( $field_id, 'type', true )
+				|| TextValue::normalize( $value ) === (string) get_post_meta( $post_id, $key, true ) ) {
+				continue;
+			}
+			$meta[ $coords_key ] = null;
+			$cleared_coords      = true;
+		}
+		if ( $cleared_coords ) {
+			$request->set_param( 'meta', $meta );
 		}
 
 		$relation_keys_consumed = array();
@@ -959,6 +1107,14 @@ final class Document {
 		}
 		$index = new FieldValueIndex();
 
+		if ( null !== self::$files_prepared && isset( self::$files_prepared[ $request ] ) ) {
+			$store = new FieldValueStore( $index );
+			foreach ( self::$files_prepared[ $request ] as $key => $ids ) {
+				$store->write_value( $row_id, (int) substr( $key, 6 ), 'files', $ids, null, $post->post_status );
+			}
+			unset( self::$files_prepared[ $request ] );
+		}
+
 		// On create, `prepare_meta_updates` ran before the row's id existed, so
 		// relation fields were written by core REST without their reverse
 		// pointers, and core's forward write leaves a later re-sync seeing no
@@ -990,7 +1146,7 @@ final class Document {
 					continue;
 				}
 				$field_type = (string) get_post_meta( $field_id, 'type', true );
-				if ( '' === $field_type || in_array( $field_type, array( 'rollup', 'formula' ), true ) ) {
+				if ( '' === $field_type || FieldTypeRegistry::is_computed( $field_type ) ) {
 					continue;
 				}
 				$index->index_row_field( $row_id, $field_id );

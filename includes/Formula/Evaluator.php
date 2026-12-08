@@ -13,7 +13,7 @@ namespace Cortext\Formula;
 // phpcs:disable Squiz.Commenting.FunctionComment.MissingParamTag,Squiz.Commenting.FunctionComment.ParamNameNoMatch,Squiz.Commenting.FunctionComment.IncorrectTypeHint,Squiz.Commenting.FunctionCommentThrowTag.Missing,Squiz.Commenting.FunctionComment.SpacingAfterParamType
 // phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
 
-use Cortext\FieldValues\DateTimeValue;
+use Cortext\Fields\DateValue;
 use Cortext\PostType\DocumentLastEditor;
 use Cortext\Relations;
 use WP_Post;
@@ -76,6 +76,15 @@ final class Evaluator {
 			return array(
 				'value' => null,
 				'type'  => $type,
+			);
+		}
+		if ( 'date' === $type || 'datetime' === $type ) {
+			// A range reads as its start. `end` rides along for dateEnd().
+			$parts = DateValue::parse( get_post_meta( $row->ID, Relations::meta_key( $field_id ), true ), $type );
+			return array(
+				'value' => $parts['start'] ?? null,
+				'type'  => $type,
+				'end'   => $parts['end'] ?? null,
 			);
 		}
 		return array(
@@ -197,10 +206,15 @@ final class Evaluator {
 		$result    = $this->evaluate_node( (array) $branch, $row );
 		$type      = (string) ( $node['type'] ?? $result['type'] );
 
-		return array(
+		$value = array(
 			'value' => $result['value'] ?? null,
 			'type'  => '' !== $type ? $type : (string) $result['type'],
 		);
+		// Keep a date range's end so dateEnd() still reads it through if().
+		if ( isset( $result['end'] ) ) {
+			$value['end'] = $result['end'];
+		}
+		return $value;
 	}
 
 	/**
@@ -241,8 +255,6 @@ final class Evaluator {
 		return match ( $type ) {
 			'number' => is_numeric( $value ) ? (float) $value : null,
 			'checkbox' => Relations::is_truthy( $value ),
-			'date' => false === strtotime( (string) $value ) ? null : gmdate( 'Y-m-d', (int) strtotime( (string) $value ) ),
-			'datetime' => DateTimeValue::normalize( (string) $value ),
 			default => (string) $value,
 		};
 	}

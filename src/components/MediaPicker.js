@@ -1,5 +1,4 @@
 import { useCallback } from '@wordpress/element';
-import { MediaUploadCheck } from '@wordpress/block-editor';
 
 function readWindowWp( candidate ) {
 	try {
@@ -44,12 +43,14 @@ export function getHostWp(
 }
 
 // Drop-in alternative to `<MediaUpload>` from `@wordpress/block-editor`
-// for the same use cases (single-select image picker). The render-prop
-// API matches: `({ open }) => <Trigger />`. Wrap with our own
-// `<MediaUploadCheck>` re-export so callers stay symmetrical. Pass `postId`
-// to attach uploads to that document so they count as Cortext media.
+// for the same use cases. The render-prop API matches:
+// `({ open }) => <Trigger />`. It doesn't import the block editor, so cell
+// editors that ship in the public bundle can use it. Pass `postId` to attach
+// uploads to that document so they count as Cortext media. With `multiple`, `onSelect`
+// receives an array of attachments; `allowedTypes={ null }` allows any type.
 export default function MediaPicker( {
 	allowedTypes = [ 'image' ],
+	multiple = false,
 	value,
 	onSelect,
 	title,
@@ -80,8 +81,11 @@ export default function MediaPicker( {
 			// Scope the library to media uploaded from Cortext (the
 			// `cortext_media` taxonomy term; see Cortext\Media\CortextMedia).
 			// The term's query_var survives core's query-attachments whitelist.
-			library: { type: allowedTypes, cortext_media: 'cortext' },
-			multiple: false,
+			library: {
+				...( allowedTypes ? { type: allowedTypes } : {} ),
+				cortext_media: 'cortext',
+			},
+			multiple: multiple ? 'add' : false,
 		} );
 
 		if ( shouldParent ) {
@@ -110,7 +114,7 @@ export default function MediaPicker( {
 
 		// Pre-select the current attachment so the modal opens with it
 		// highlighted, mirroring core's MediaUpload behavior.
-		if ( value ) {
+		if ( value && ! multiple ) {
 			frame.on( 'open', () => {
 				const selection = frame.state().get( 'selection' );
 				const attachment = wpMedia.attachment( value );
@@ -120,16 +124,22 @@ export default function MediaPicker( {
 		}
 
 		frame.on( 'select', () => {
-			const picked = frame.state().get( 'selection' ).first()?.toJSON();
+			const selection = frame.state().get( 'selection' );
+			if ( multiple ) {
+				const picked = selection.toJSON();
+				if ( picked.length > 0 ) {
+					onSelect( picked );
+				}
+				return;
+			}
+			const picked = selection.first()?.toJSON();
 			if ( picked ) {
 				onSelect( picked );
 			}
 		} );
 
 		frame.open();
-	}, [ allowedTypes, value, onSelect, title, postId ] );
+	}, [ allowedTypes, multiple, value, onSelect, title, postId ] );
 
 	return render( { open } );
 }
-
-export { MediaUploadCheck };

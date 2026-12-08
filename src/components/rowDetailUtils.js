@@ -78,6 +78,14 @@ export function rowDetailFieldType( field ) {
 	return field.cortextFieldType ?? field.type ?? 'text';
 }
 
+// Types whose display value comes from `cortext_hydrated_meta` (objects),
+// while saves send IDs.
+const HYDRATED_VALUE_TYPES = new Set( [ 'relation', 'files' ] );
+
+export function usesHydratedValue( field ) {
+	return HYDRATED_VALUE_TYPES.has( rowDetailFieldType( field ) );
+}
+
 export function relationTargetCollectionId( field ) {
 	const rawTarget =
 		field.relation?.targetCollectionId ??
@@ -130,7 +138,7 @@ export function valueForField( field, data ) {
 	}
 	if ( field.id?.startsWith?.( 'field-' ) ) {
 		if (
-			rowDetailFieldType( field ) === 'relation' &&
+			usesHydratedValue( field ) &&
 			Object.prototype.hasOwnProperty.call(
 				data.hydratedMeta ?? {},
 				field.id

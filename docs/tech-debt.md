@@ -132,6 +132,16 @@ That makes row reorder sensitive to DataViews DOM changes: density classes, bulk
 
 **Solution.** Stable row ids/refs, a row-handle render prop, keyboard-aware reorder callbacks, a table/list gap model, and row preview/drop indicator hooks. Cortext would keep the REST/manual-order policy and drop the selectors, MutationObserver, portals, and transform bookkeeping.
 
+<a id="td-dataviews-custom-layouts"></a>
+
+**DataViews has no way to add a layout.**
+
+**What.** DataViews renders only its own layouts: it returns nothing for a `view.type` it doesn't know, its layout menu lists only its own layouts, and it doesn't export the context a layout reads. Cortext's board is its own layout. A board view keeps `type: 'board'` with the board's settings in `layoutByType.board` and its card fields in `fieldsByType.board`. DataViews gets a grid view without pages or groups, so search, filters and view options still work, and Cortext renders the columns in place of `DataViews.Layout`. Because the stock layout menu can't offer Board, collection views use a Cortext layout menu for every layout. The board loads every row of the collection in client mode, since its columns can't page.
+
+**Where.** `src/components/dataViewLayouts.js`, the board branches of `withActiveLayout` and `mergeDataViewsChange` in `src/components/dataViewAdapter.js`, `src/components/board/`, the `layout` and `layoutSwitcher` props of `DataViewsChrome` in `src/components/CollectionDataViewChrome.js`, and the board rendering in `src/components/CollectionDataViews.js` and `src/components/PublicDataView.js`.
+
+**Solution.** A layout registry in DataViews (type, label, icon, component, view options) with the context exported, so a layout can read the view, fields and data like the built-in ones. Cortext would register the board, drop the grid stand-in and its own layout menu, and keep the column and move logic.
+
 <a id="td-dataviews-selection-page-local"></a>
 
 **DataViews selection is page-local.**
@@ -158,7 +168,7 @@ That makes row reorder sensitive to DataViews DOM changes: density classes, bulk
 
 **What.** DataViews emits one active `view` shape: one `type`, one `fields` array, and one `layout` object. Cortext needs layout switches to preserve table columns, grid/list display fields, density, card media settings, and query state without one layout overwriting another. The adapter stores Cortext-owned buckets (`layoutByType` and `fieldsByType`) beside the DataViews view, hydrates the active layout before render, and merges DataViews changes back into the canonical view after each change. Block attributes and public DataViews state now carry keys upstream does not know about. When a new layout setting is added, the adapter, normalizer, and public renderer all need to move together.
 
-**Where.** `src/components/dataViewAdapter.js`, `src/components/dataViewViewState.js`, `normalizeView` in `src/components/dataViewColumns.js`, the DataViews mounts in `src/components/CollectionDataViews.js` and `src/components/PublicDataView.js`, and the data-view block attributes in `src/blocks/data-view/block.json`.
+**Where.** `src/components/dataViewAdapter.js`, `src/components/dataViewViewState.js`, `normalizeView` in `src/components/dataViewColumns.js`, the DataViews mounts in `src/components/CollectionDataViews.js` and `src/components/PublicDataView.js`, and the data-view block attributes in `src/blocks/data-view/block.json`. The Notion importer writes the same shape from PHP (`Importer::with_view_settings` in `includes/Notion/Importer.php`) and hashes it to tell later whether the view changed in Cortext, so it has to match what the normalizer keeps; a test in `tests/js/components/dataViewColumns.test.js` guards that.
 
 **Solution.** Native per-layout settings on DataViews would let Cortext map to upstream's shape instead of carrying separate buckets. One cleanup does not need to wait for upstream: move the shared `infiniteScrollEnabled` and `startPosition` key list into `dataViewViewState.js`. Cortext strips both keys in the adapter, the saved-view normalizer, and the public renderer because its data loaders use page-based pagination. Those checks protect different boundaries, but they should not carry separate copies of the contract.
 
@@ -191,6 +201,26 @@ That makes row reorder sensitive to DataViews DOM changes: density classes, bulk
 **Where.** List open/focus handling in `src/components/CollectionDataViews.js`, list row lookup in `src/components/dataViewItemLookup.js`, list reorder decoration in `src/components/DataViewRowReorder.js`, `DataViewNewRowButton`'s `list-row` presentation, and the list rules in `src/components/CollectionDataViews.list.scss`.
 
 **Solution.** Row activation/focus hooks, a way to disable selected-row state without losing focus, a compact metadata list variant, and an append-row/item slot. If the native list never grows that shape, write a small Cortext list layout instead of piling more CSS on DataViews internals.
+
+<a id="td-dataviews-group-by-buckets"></a>
+
+**DataViews groups rows by exact value only.**
+
+**What.** DataViews v18 groups rows by whatever the field's `getValue` returns (`getDataByGroup`), one group per distinct value, and `view.groupBy` only carries `field`, `direction` and `showLabel`. There is no way to put several values in one group, so dates can't group by week, month or year, numbers by range, or text by first letter, and a Status can't group by its Not started / In progress / Done groups, which Cortext already stores on each option. There is no second level of grouping either. A Notion board or table grouped one of those ways therefore comes in without its grouping, with a note in the import.
+
+**Where.** `ViewTranslator::GROUPINGS` in `includes/Notion/ViewTranslator.php`, and the `view_group` and `view_subgroup` notes in `src/components/notionSkippedSummary.js`.
+
+**Solution.** A group key per field that can differ from its value (for example a `getGroupValue` and group label on the field, or a `granularity` on `view.groupBy` for date and number fields), group order taken from the field's `elements` when it has them, and an optional `subGroupBy`. Cortext would then map Notion's date, number, text and status groupings and drop most of `GROUPINGS`, and could offer grouping a Status by its groups in its own views.
+
+<a id="td-dataviews-board-calendar-layouts"></a>
+
+**DataViews has no calendar or timeline layout.**
+
+**What.** DataViews v18 lays out records as a table, grid, list or activity feed. Cortext uses the first three and draws its own board ([td-dataviews-custom-layouts](#td-dataviews-custom-layouts)). Notion views are often boards, calendars or timelines. An import brings a board in as a board, or as a table grouped by its property when the board groups by something other than a Status, Select or Multi-select. A calendar, timeline, chart, map or form comes in as a plain table, with a note saying so. Cortext's own collections can't show calendars or timelines either.
+
+**Where.** `ViewTranslator::LAYOUTS` in `includes/Notion/ViewTranslator.php` and the `view_layout` note in `src/components/notionSkippedSummary.js`.
+
+**Solution.** Calendar and timeline layouts in DataViews, driven by a date or date-range field. Cortext would add them to its layout switcher and map Notion's calendars and timelines onto them instead of onto tables.
 
 ### WordPress components
 
@@ -342,6 +372,26 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 **Solution.** A dynamic block-template registration that reads attributes from the current post at insert time. Either an option on `register_post_type` (`template_callback`) or a `block-templates`-style API that supports per-post resolved attributes. With that, the post-insert seed, backfill, and editor fallback go away.
 
+<a id="td-color-palette-per-property"></a>
+
+**Block color support has one palette for text and background.**
+
+**What.** A callout carries either a text color or a light background, and the two need different values: a dark readable hue for text, a see-through tint for the box. Core's color support offers one palette for every color property of a block. Cortext registers 18 entries for `cortext/callout` (nine text colors plus nine `-tint` backgrounds), so the sidebar's text picker also lists the tints (under "Default", next to the theme's colors) and its background picker lists the text colors. The tints can't use a `-background` suffix either, because core builds classes as `has-{slug}-background-color` and a `gray-background` slug would produce the same class as the background for `gray`. The toolbar menu splits the list back into Text and Background by the `-tint` suffix, and looks the current color up in every origin so a theme color picked in the sidebar still shows.
+
+**Where.** `Callout::add_palette()` in `includes/Block/Callout.php` and the `TINT_SUFFIX` split in `src/blocks/callout/edit.js`.
+
+**Solution.** Per-property palettes in theme.json and block supports (for example `settings.color.palette` for text and `settings.color.backgroundPalette` for backgrounds, falling back to the shared one), with the color panel reading the right list for each control. Cortext then registers nine text colors and nine backgrounds with plain slugs, and the toolbar reads each list directly instead of splitting by name.
+
+<a id="td-icon-registry-coverage"></a>
+
+**Library icons can't render on the server.**
+
+**What.** Document icons and callouts store icons from `@wordpress/icons` by name, chosen from the full JS set (341 glyphs in 15.4). PHP has no way to turn those names into SVG, so the public page gets an empty marker that `frontend.js` fills in, which means loading the icon library in the browser for one glyph. WordPress 7.0 added a server-side icon registry (`wp_get_icon()`, used by `core/icon`), but it registers 88 icons under `core/` names, so most saved names have no server-side match. Core also has no emoji in `core/icon` and no icon picker component, which is why the callout ships its own emoji and icon picker instead of embedding `core/icon`.
+
+**Where.** The `wp` branch of `DocumentIconBlock::icon_markup()` in `includes/Editor/DocumentIconBlock.php` (shared by `includes/Block/Callout.php`), the marker hydration in `src/frontend.js`, and `IconPicker` in `src/components/DocumentIdentityControls.js`.
+
+**Solution.** Register the full `@wordpress/icons` set in the server registry (or ship a generated PHP map with it), and add an icon picker component to `@wordpress/components` that `core/icon` and plugins share, ideally with an emoji tab. With the registry complete, Cortext renders glyphs with `wp_get_icon()` and drops the public hydration script for icons.
+
 ### Other libraries
 
 <a id="td-dnd-kit-inert"></a>
@@ -374,7 +424,7 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 **Collection views read rows outside `core-data`.**
 
-**What.** Collection views (table, grid, and list layouts) read their rows from `/cortext/v1/rows`, not from `core-data`. That endpoint is the cheaper read: 25 rows take about 7 ms, while the same 25 `/wp/v2` records take about 35 to 43 ms, even with REST `meta` limited to each document's own fields. Most of that difference is `content.rendered`, which a collection view never shows, and the per-row enrichment in `RowsController::filter_rest_prepare_row`, which the rows endpoint does once per page. Moving the view onto `core-data` would not make its rows collaborative either: records primed from a `getEntityRecords` list do not join real-time sync, and a row opened after being primed that way does not join it at all.
+**What.** Collection views (table, grid, list, and board layouts) read their rows from `/cortext/v1/rows`, not from `core-data`. That endpoint is the cheaper read: 25 rows take about 7 ms, while the same 25 `/wp/v2` records take about 35 to 43 ms, even with REST `meta` limited to each document's own fields. Most of that difference is `content.rendered`, which a collection view never shows, and the per-row enrichment in `RowsController::filter_rest_prepare_row`, which the rows endpoint does once per page. Moving the view onto `core-data` would not make its rows collaborative either: records primed from a `getEntityRecords` list do not join real-time sync, and a row opened after being primed that way does not join it at all.
 
 The document someone has open reads through `core-data`, loaded on its own with `getEntityRecord`, which is the load that joins sync. Field saves and row creation go through `saveEntityRecord`; duplicate, trash, and restore put the server's canonical record into `core-data` too.
 
@@ -416,7 +466,7 @@ Cross-document views such as Trash can stay behind `/cortext/v1/documents/*` end
 
 **Sorting support is split between REST and client mode.**
 
-**What.** Server sort supports scalar collection fields: title, timestamps, text-like fields, number, date/datetime, select, checkbox, email, and URL. With no explicit sort, REST uses oldest-first ordering so new rows land at the bottom of the table.
+**What.** Server sort supports scalar collection fields: title, timestamps, text-like fields, number, date/datetime, select (in option order), checkbox, email, and URL. A grouped view also sends its grouped field, which REST orders by before the sort. With no explicit sort, REST uses oldest-first ordering so new rows land at the bottom of the table.
 
 The debt is the split brain. The client has an allow-list for server-safe sorts, and `FieldTypeRegistry` / `RowsFilterQuery` own the PHP version of the same story (see [td-dataviews-query-capability-contract](#td-dataviews-query-capability-contract)). Unsupported display-value sorts fall back to client mode: fetch all pages, then let DataViews sort locally. That keeps the result honest, but it is not where sorting should live long-term.
 
@@ -450,16 +500,6 @@ Relations and list-style rollups now keep sorting disabled. Scalar rollups can s
 
 **Solution.** Pick one model for display-value sorting: JOIN-and-sort in `build_query_args`, denormalize sortable display values into row meta, or keep fetching all rows and sort in memory. The answer should cover Relations, Rollups, and Files at the same time.
 
-<a id="td-select-server-sort-stored"></a>
-
-**Select server sort uses stored values, not option order.**
-
-**What.** Server-side row sorting treats select fields as scalar stored values. That keeps `GET /cortext/v1/rows` sortable without joining or decoding option metadata, but it differs from curated option ordering.
-
-**Where.** `RowsFilterQuery::apply_sort_clauses()` in `includes/Rest/RowsFilterQuery.php`.
-
-**Solution.** If users expect select order to follow the field's configured options, compile select sorts into an option-order `CASE` expression generated from the field schema. Until then, document stored-value sorting as the v1 behavior.
-
 ### Public document rendering
 
 <a id="td-document-header-in-content"></a>
@@ -481,16 +521,6 @@ Relations and list-style rollups now keep sorting disabled. Scalar rollups can s
 **Where.** `src/blocks/document-cover/edit.scss`, `src/blocks/document-icon/edit.scss`, and `src/components/DocumentIcon.scss` versus `src/frontend.scss`, plus the PHP render callbacks in `includes/Editor/DocumentCoverBlock.php` and `includes/Editor/DocumentIconBlock.php`.
 
 **Solution.** Extract the persisted cover/icon markup rules into a shared partial that both admin/editor and frontend stylesheets `@use`. Keep editor-only chrome, such as hover replace/remove controls and picker popovers, in the block edit partials.
-
-<a id="td-wp-icon-public-blank"></a>
-
-**WP-icon variant renders blank on the public frontend.**
-
-**What.** `DocumentIconBlock::render` emits a marker span (`<span class="cortext-document-icon--wp" data-icon="…">`) for the `wp` icon variant and relies on a frontend hydration step to fill in the SVG. `frontend.js` is CSS-only, so nothing fills it and the icon disappears on the public page; the saved color is also dropped. Emoji and image variants render server-side and are fine.
-
-**Where.** Case `'wp'` in `includes/Editor/DocumentIconBlock.php`, paired with `src/frontend.js` (no hydration).
-
-**Solution.** Either ship the SVG inline server-side (a small build-time generator that reads `@wordpress/icons` and emits a name-to-markup PHP map, refreshed on install) or hydrate from `data-icon` markers in `frontend.js` (smaller PHP surface, adds a public script). The inline-color is a one-line fix in either path. Until then, surface the limitation in the picker copy or restrict the saved variant to emoji + image for public-rendered pages.
 
 <a id="td-row-properties-public-render"></a>
 
@@ -729,7 +759,7 @@ WorDBless still cannot run the SQL that Cortext assembles outside `WP_Query`'s n
 
 **Formula values materialize synchronously.**
 
-**What.** Formula output is stored in the same `field-<id>` row meta as normal fields. That keeps rows, exports, filters, sorts, and the field-value index reading one canonical value, but it means Cortext has to keep that stored value fresh. In v0, it does that synchronously: all formulas on a row after row writes, visible rows after list reads, and every row in the collection after a formula is created or edited. Volatile formulas such as `now()` get one extra refresh only when a request sorts or filters by that volatile formula, because SQL and the sidecar index read the materialized meta.
+**What.** Formula output is stored in the same `field-<id>` row meta as normal fields. That keeps rows, exports, filters, sorts, and the field-value index reading one canonical value, but it means Cortext has to keep that stored value fresh. In v0, it does that synchronously: all formulas on a row after row writes, visible rows after list reads, and every row in the collection after a formula is created or edited. Volatile formulas such as `now()` get one extra refresh only when a request sorts, groups or filters by that volatile formula, because SQL and the sidecar index read the materialized meta.
 
 This is fine while collections are small and formulas are few. It becomes the wrong shape for large tables with several dependent formulas, or for sorting thousands of rows by something like `dateBetween(now(), field("Created"), "days")`. The code stores dependency ids already, but it does not yet use them as a dirty graph or background job plan.
 

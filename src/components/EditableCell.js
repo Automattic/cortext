@@ -2,15 +2,16 @@ import { __ } from '@wordpress/i18n';
 import {
 	Button,
 	CheckboxControl,
-	DateTimePicker,
 	Dropdown,
 	Notice,
 	Popover,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalNumberControl as NumberControl,
 	TextControl,
+	TimePicker,
+	ToggleControl,
 } from '@wordpress/components';
-import { getDate } from '@wordpress/date';
+import { dateI18n, getDate, getSettings } from '@wordpress/date';
 import {
 	createContext,
 	useContext,
@@ -20,16 +21,27 @@ import {
 	useState,
 } from '@wordpress/element';
 import { Icon, check, pencil } from '@wordpress/icons';
+import { Calendar, RangeCalendar } from '@wordpress/ui';
 
 import MultiselectEdit from './MultiselectEdit';
 import Chip from './fields/Chip';
 import EditOptionsPopover from './fields/EditOptionsPopover';
+import FilesEdit from './fields/FilesEdit';
+import FilesPreview, { filesFromValue } from './fields/FilesPreview';
 import { resolveFormatColor } from './fields/formatColors';
 import { toRecordId } from '../hooks/fieldIds';
 import RelationEditor from './relations/RelationEditor';
 import { getReadOnlyState } from '../documents/readOnly';
 import { formatInSiteTimeZone, siteLocale } from '../utils/siteDate';
 import RelationReferences from './relations/RelationReferences';
+import { joinDateRange, parseDateRange } from '../utils/dateRange';
+import PlaceEditor from './fields/PlaceEditor';
+import {
+	isPlaceValue,
+	placeCoordsKey,
+	placeMapUrl,
+	placeText,
+} from '../utils/place';
 
 // tech-debt.md#td-dataviews-inline-editing: DataViews 18 has no inline cell editing in any layout,
 // so we mount this component from `field.render` (a display renderer in
@@ -56,7 +68,13 @@ export const RowMutationContext = createContext( {
 	refreshRows: () => {},
 } );
 
-const TEXT_INPUT_TYPES = new Set( [ 'text', 'email', 'url', 'number' ] );
+const TEXT_INPUT_TYPES = new Set( [
+	'text',
+	'email',
+	'phone',
+	'url',
+	'number',
+] );
 const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DATE_PREFIX_PATTERN = /^(\d{4}-\d{2}-\d{2})(?:T|$)/;
 
@@ -68,19 +86,29 @@ export function dateOnlyValue( value ) {
 	return DATE_PREFIX_PATTERN.exec( text )?.[ 1 ] ?? text;
 }
 
-function FieldError( { message } ) {
+// A save error floats above its cell, so a row or column that clips its
+// content never cuts the message off, and editors that open a dropdown
+// below the cell stay uncovered.
+function FieldError( { message, anchor } ) {
 	if ( ! message ) {
 		return null;
 	}
 
 	return (
-		<Notice
-			className="cortext-editable-cell__error"
-			status="error"
-			isDismissible={ false }
+		<Popover
+			anchor={ anchor }
+			placement="top"
+			focusOnMount={ false }
+			className="cortext-editable-cell__error-popover"
 		>
-			{ message }
-		</Notice>
+			<Notice
+				className="cortext-editable-cell__error"
+				status="error"
+				isDismissible={ false }
+			>
+				{ message }
+			</Notice>
+		</Popover>
 	);
 }
 
@@ -90,6 +118,9 @@ function FieldError( { message } ) {
 const URL_PATTERN = /^https?:\/\//i;
 const NESTED_DISPLAY_INTERACTIVE_SELECTOR =
 	'a, button, input, textarea, select, [contenteditable="true"], [role="button"]';
+// Links inside a cell (URL, phone, relation chips) handle their own clicks
+// and Enter, so they navigate instead of opening the editor.
+export const NESTED_LINK_SELECTOR = 'a[href]';
 
 // Clamp decimals to a sane range; Intl.NumberFormat throws above 100.
 function clampDecimals( decimals ) {
@@ -147,18 +178,21 @@ export function formatNumberValue( value, format ) {
 // Formats a date / datetime value per a stored `date_format` config.
 // Returns `String(value)` for unparseable input so the cell still shows
 // something rather than going blank on bad data.
-export function formatDateValue( value, type, format ) {
+function dateFormatLocale( format ) {
 	const style = format?.style ?? 'locale';
+	if ( style === 'us' ) {
+		return 'en-US';
+	}
+	if ( style === 'eu' ) {
+		return 'en-GB';
+	}
+	return siteLocale();
+}
+
+export function formatDateValue( value, type, format ) {
 	const showTime = format?.time ?? type === 'datetime';
 	const hour12 = format?.hour12 ?? true;
-	let locale;
-	if ( style === 'us' ) {
-		locale = 'en-US';
-	} else if ( style === 'eu' ) {
-		locale = 'en-GB';
-	} else {
-		locale = siteLocale();
-	}
+	const locale = dateFormatLocale( format );
 
 	// Date-only input (YYYY-MM-DD) builds a local-midnight Date so the
 	// calendar day is preserved across time zones. The default `Date`
@@ -195,6 +229,36 @@ export function formatDateValue( value, type, format ) {
 		options.hour12 = hour12;
 	}
 	return formatInSiteTimeZone( moment, options, locale );
+}
+
+// Formats a start and an optional end, collapsing to one date when the
+// two read the same. A range with times inside one day names the day once,
+// like a meeting from 10:00 AM to 11:00 AM.
+function formatDateRangeValue( start, end, type, format ) {
+	const from = start ? formatDateValue( start, type, format ) : '';
+	const to = end ? formatDateValue( end, type, format ) : '';
+	if ( ! from || ! to || from === to ) {
+		return from || to;
+	}
+	const showTime = format?.time ?? type === 'datetime';
+	const dayOnly = { ...format, time: false };
+	if (
+		showTime &&
+		formatDateValue( start, type, dayOnly ) ===
+			formatDateValue( end, type, dayOnly )
+	) {
+		const endTime = formatInSiteTimeZone(
+			getDate( String( end ) ),
+			{
+				hour: '2-digit',
+				minute: '2-digit',
+				hour12: format?.hour12 ?? true,
+			},
+			dateFormatLocale( format )
+		);
+		return `${ from } - ${ endTime }`;
+	}
+	return `${ from } - ${ to }`;
 }
 
 // Maps a numeric value to a 0..1 fill ratio for the bar/ring visuals.
@@ -300,10 +364,10 @@ function splitTokens( value ) {
 // checkbox, chip(s) for select / multiselect).
 //
 // Third arg is a bag of optional rendering hints: `elements` for select
-// chips, `format` for number / date config. Both are field-level and
-// constant across rows, so callers pass them once via the render prop.
+// chips, `format` for number / date config, `linkFiles` to make files open
+// in a new tab, `coords` for the row's place coordinates.
 export function formatDisplay( value, type, options = {} ) {
-	const { elements, format } = options;
+	const { elements, format, linkFiles = false, coords } = options;
 	if ( value === null || value === undefined || value === '' ) {
 		return '';
 	}
@@ -314,16 +378,12 @@ export function formatDisplay( value, type, options = {} ) {
 		}
 		const dateType =
 			format?.rollup_target_type === 'datetime' ? 'datetime' : 'date';
-		const start = value.start
-			? formatDateValue( value.start, dateType, format )
-			: '';
-		const end = value.end
-			? formatDateValue( value.end, dateType, format )
-			: '';
-		if ( start && end && start !== end ) {
-			return `${ start } - ${ end }`;
-		}
-		return start || end;
+		return formatDateRangeValue( value.start, value.end, dateType, format );
+	}
+
+	if ( type === 'unique_id' ) {
+		const prefix = format?.id_prefix ?? '';
+		return prefix ? `${ prefix }-${ value }` : String( value );
 	}
 
 	if ( type === 'checkbox' ) {
@@ -337,6 +397,23 @@ export function formatDisplay( value, type, options = {} ) {
 		return <Icon icon={ check } className="cortext-cell-check" />;
 	}
 
+	if ( type === 'phone' ) {
+		const text = String( value ).trim();
+		const dialable = text.replace( /[^\d+]/g, '' );
+		if ( ! /\d/.test( dialable ) ) {
+			return text;
+		}
+		return (
+			<a
+				href={ `tel:${ dialable }` }
+				className="cortext-cell-link"
+				onClick={ ( event ) => event.stopPropagation() }
+			>
+				{ text }
+			</a>
+		);
+	}
+
 	if ( type === 'url' ) {
 		const text = String( value ).trim();
 		if ( ! URL_PATTERN.test( text ) ) {
@@ -345,6 +422,27 @@ export function formatDisplay( value, type, options = {} ) {
 		return (
 			<a
 				href={ text }
+				target="_blank"
+				rel="noopener noreferrer"
+				className="cortext-cell-link"
+				onClick={ ( event ) => event.stopPropagation() }
+			>
+				{ text }
+			</a>
+		);
+	}
+
+	if ( type === 'place' ) {
+		const text = String( placeText( value ) ).trim();
+		if ( text === '' ) {
+			return '';
+		}
+		return (
+			<a
+				href={ placeMapUrl(
+					text,
+					isPlaceValue( value ) ? value.coords : coords
+				) }
 				target="_blank"
 				rel="noopener noreferrer"
 				className="cortext-cell-link"
@@ -378,6 +476,8 @@ export function formatDisplay( value, type, options = {} ) {
 			<Chip
 				label={ element?.label ?? String( single ) }
 				color={ element?.color }
+				group={ element?.group }
+				statusIcon={ element?.icon }
 			/>
 		);
 	}
@@ -420,6 +520,15 @@ export function formatDisplay( value, type, options = {} ) {
 		);
 	}
 
+	if ( type === 'files' ) {
+		const files = filesFromValue( value );
+		return files.length > 0 ? (
+			<FilesPreview files={ files } linked={ linkFiles } />
+		) : (
+			''
+		);
+	}
+
 	if ( type === 'relation' ) {
 		const refs = Array.isArray( value ) ? value : [ value ];
 		const hasReference = refs.some( ( ref ) => ref && ref.id );
@@ -430,13 +539,16 @@ export function formatDisplay( value, type, options = {} ) {
 	}
 
 	if ( type === 'date' || type === 'datetime' ) {
+		const formatOne = ( item ) => {
+			const range = parseDateRange( item );
+			return range
+				? formatDateRangeValue( range.start, range.end, type, format )
+				: formatDateValue( item, type, format );
+		};
 		if ( Array.isArray( value ) ) {
-			return value
-				.map( ( item ) => formatDateValue( item, type, format ) )
-				.filter( Boolean )
-				.join( ', ' );
+			return value.map( formatOne ).filter( Boolean ).join( ', ' );
 		}
-		return formatDateValue( value, type, format );
+		return formatOne( value );
 	}
 
 	if ( type === 'number' ) {
@@ -489,9 +601,18 @@ function CellContent( { children } ) {
 	);
 }
 
+function isNestedLink( event ) {
+	const link = event.target?.closest?.( NESTED_LINK_SELECTOR );
+	return (
+		!! link &&
+		link !== event.currentTarget &&
+		event.currentTarget.contains( link )
+	);
+}
+
 function CellShell( { children, onActivate, ariaLabel, className, disabled } ) {
 	const activateFromNestedInteractive = ( event ) => {
-		if ( disabled ) {
+		if ( disabled || isNestedLink( event ) ) {
 			return;
 		}
 		const target = event.target;
@@ -529,6 +650,12 @@ function CellShell( { children, onActivate, ariaLabel, className, disabled } ) {
 				disabled
 					? undefined
 					: ( event ) => {
+							if (
+								event.key === 'Enter' &&
+								isNestedLink( event )
+							) {
+								return;
+							}
 							if ( event.key === 'Enter' || event.key === ' ' ) {
 								event.preventDefault();
 								onActivate();
@@ -564,6 +691,9 @@ function inputTypeFor( type ) {
 	}
 	if ( type === 'url' ) {
 		return 'url';
+	}
+	if ( type === 'phone' ) {
+		return 'tel';
 	}
 	return 'text';
 }
@@ -719,6 +849,8 @@ export function SelectEditor( {
 		<Chip
 			label={ currentChip?.label ?? labelFor( value ) }
 			color={ currentChip?.color }
+			group={ currentChip?.group }
+			statusIcon={ currentChip?.icon }
 		/>
 	) : (
 		<span className="cortext-select-edit__placeholder">
@@ -794,7 +926,7 @@ export function DateEditor( {
 	return (
 		<Dropdown
 			defaultOpen={ defaultOpen }
-			onClose={ onCancel }
+			onToggle={ ( willOpen ) => ! willOpen && onCancel?.() }
 			renderToggle={ ( { isOpen, onToggle } ) => (
 				<Button
 					variant="tertiary"
@@ -810,22 +942,232 @@ export function DateEditor( {
 			) }
 			renderContent={ ( { onClose } ) => (
 				<div className={ contentClassName }>
-					<DateTimePicker
-						currentDate={ value || null }
-						onChange={ async ( next ) => {
-							const didSave = await onCommit(
-								type === 'date' ? dateOnlyValue( next ) : next
-							);
-							if ( closeOnCommit && didSave ) {
-								onClose();
-							}
-						} }
-						is12Hour={ format?.hour12 ?? true }
-						aria-label={ label }
+					<DateRangePicker
+						value={ value }
+						type={ type }
+						format={ format }
+						label={ label }
+						onCommit={ onCommit }
+						onClose={ closeOnCommit ? onClose : undefined }
 					/>
 				</div>
 			) }
 		/>
+	);
+}
+
+const OFFSET_PATTERN = /(?:z|[+-]\d{2}:?\d{2})$/i;
+const NAIVE_DATETIME_PATTERN = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/;
+const pad2 = ( number ) => String( number ).padStart( 2, '0' );
+
+// A value's day (`YYYY-MM-DD`) and, for datetimes, its time (`HH:mm`) on the
+// site's clock. Stored datetimes are moments in UTC; a just-picked one has no
+// offset yet and is already on the site's clock.
+function siteParts( value, type ) {
+	if ( ! value ) {
+		return null;
+	}
+	if ( type === 'date' ) {
+		return DATE_ONLY_PATTERN.test( value )
+			? { day: value, time: null }
+			: null;
+	}
+	if ( ! OFFSET_PATTERN.test( value ) ) {
+		const match = NAIVE_DATETIME_PATTERN.exec( value );
+		return match
+			? { day: match[ 1 ], time: `${ match[ 2 ] }:${ match[ 3 ] }` }
+			: null;
+	}
+	const moment = getDate( value );
+	if ( Number.isNaN( moment.getTime() ) ) {
+		return null;
+	}
+	return {
+		day: dateI18n( 'Y-m-d', value ),
+		time: dateI18n( 'H:i', value ),
+	};
+}
+
+// The calendar works with local `Date`s; only the day matters to it.
+function dayToDate( day ) {
+	const [ y, m, d ] = day.split( '-' ).map( Number );
+	return new Date( y, m - 1, d );
+}
+
+function dateToDay( date ) {
+	return `${ date.getFullYear() }-${ pad2( date.getMonth() + 1 ) }-${ pad2(
+		date.getDate()
+	) }`;
+}
+
+// A date is saved as its day; a datetime as a time on the site's clock with
+// no offset, which the server stores as a moment in UTC.
+function partsToValue( day, time, type ) {
+	return type === 'date' ? day : `${ day }T${ time ?? '00:00' }:00`;
+}
+
+// One calendar, or a range calendar once "End date" is on. A single date
+// closes on pick; a range and a time stay open so every part can be set.
+function DateRangePicker( { value, type, format, label, onCommit, onClose } ) {
+	const range = parseDateRange( value );
+	const start = siteParts( range?.start, type );
+	const end = siteParts( range?.end, type );
+	const withTime = type === 'datetime';
+	const [ hasEnd, setHasEnd ] = useState( Boolean( end ) );
+	// The time for a datetime that has no day yet, used once a day is picked.
+	const [ pendingTime, setPendingTime ] = useState( () =>
+		dateI18n( 'H:i', new Date() )
+	);
+	const startTime = start?.time ?? pendingTime;
+	// Same for the end of a range that has no end day yet.
+	const [ pendingEndTime, setPendingEndTime ] = useState( null );
+	const endTime = end?.time ?? pendingEndTime ?? startTime;
+	// The first click of a range sets its start; it waits here for the end.
+	const [ draft, setDraft ] = useState( null );
+	const [ month, setMonth ] = useState( () =>
+		start ? dayToDate( start.day ) : new Date()
+	);
+	const weekStartsOn = getSettings()?.l10n?.startOfWeek;
+	const is12Hour = format?.hour12 ?? true;
+
+	const commit = ( from, to, keepOpen = true ) =>
+		onCommit(
+			joinDateRange(
+				partsToValue( from.day, from.time, type ),
+				to ? partsToValue( to.day, to.time, type ) : null
+			),
+			{ keepOpen }
+		);
+
+	const pickDay = async ( date ) => {
+		if ( ! date ) {
+			return;
+		}
+		const next = { day: dateToDay( date ), time: startTime };
+		// A time may still need setting, so only a plain date closes.
+		const didSave = await commit( next, null, withTime );
+		if ( didSave && ! withTime ) {
+			onClose?.();
+		}
+	};
+
+	// A date without an end takes the clicked day as its end. Once a range
+	// has both ends, the next click starts a new one on that day and the
+	// following click closes it. `@wordpress/ui` 0.22 does this on its own
+	// (`resetOnSelect`), so the restart can go once Cortext moves past 0.20.
+	const pickRange = async ( next, clickedDay ) => {
+		if ( ! draft && end ) {
+			setDraft( { from: clickedDay, to: undefined } );
+			return;
+		}
+		if ( ! next?.from || ! next?.to ) {
+			setDraft( next?.from ? next : null );
+			return;
+		}
+		setDraft( null );
+		await commit(
+			{ day: dateToDay( next.from ), time: startTime },
+			{
+				day: dateToDay( next.to ),
+				time: endTime,
+			}
+		);
+	};
+
+	const setTime = async ( edge, { hours, minutes } ) => {
+		const time = `${ pad2( hours ) }:${ pad2( minutes ) }`;
+		if ( edge === 'end' ) {
+			if ( end ) {
+				await commit( start, { ...end, time } );
+			} else {
+				setPendingEndTime( time );
+			}
+		} else if ( start ) {
+			await commit( { ...start, time }, end );
+		} else {
+			setPendingTime( time );
+		}
+	};
+
+	const toggleEnd = async ( next ) => {
+		setHasEnd( next );
+		setDraft( null );
+		if ( ! next && end ) {
+			await commit( start, null );
+		}
+	};
+
+	const timeValue = ( parts ) => {
+		const [ hours, minutes ] = ( parts?.time ?? '00:00' )
+			.split( ':' )
+			.map( Number );
+		return { hours, minutes };
+	};
+
+	let rangeValue = null;
+	if ( draft ) {
+		rangeValue = draft;
+	} else if ( start ) {
+		rangeValue = {
+			from: dayToDate( start.day ),
+			to: end ? dayToDate( end.day ) : undefined,
+		};
+	}
+
+	return (
+		<div className="cortext-date-range">
+			<div className="cortext-date-range__controls">
+				<ToggleControl
+					__nextHasNoMarginBottom
+					label={ __( 'End date', 'cortext' ) }
+					checked={ hasEnd }
+					onChange={ toggleEnd }
+				/>
+			</div>
+			<div className="cortext-date-range__calendar">
+				{ hasEnd ? (
+					<RangeCalendar
+						value={ rangeValue }
+						onValueChange={ pickRange }
+						month={ month }
+						onMonthChange={ setMonth }
+						weekStartsOn={ weekStartsOn }
+						aria-label={ label }
+					/>
+				) : (
+					<Calendar
+						value={ start ? dayToDate( start.day ) : null }
+						onValueChange={ pickDay }
+						month={ month }
+						onMonthChange={ setMonth }
+						weekStartsOn={ weekStartsOn }
+						aria-label={ label }
+					/>
+				) }
+			</div>
+			{ withTime ? (
+				<div className="cortext-date-range__times">
+					<TimePicker.TimeInput
+						label={
+							hasEnd
+								? __( 'Start time', 'cortext' )
+								: __( 'Time', 'cortext' )
+						}
+						value={ timeValue( start ?? { time: startTime } ) }
+						is12Hour={ is12Hour }
+						onChange={ ( next ) => setTime( 'start', next ) }
+					/>
+					{ hasEnd ? (
+						<TimePicker.TimeInput
+							label={ __( 'End time', 'cortext' ) }
+							value={ timeValue( { time: endTime } ) }
+							is12Hour={ is12Hour }
+							onChange={ ( next ) => setTime( 'end', next ) }
+						/>
+					) : null }
+				</div>
+			) : null }
+		</div>
 	);
 }
 
@@ -856,6 +1198,49 @@ export default function EditableCell( {
 	const [ isSaving, setIsSaving ] = useState( false );
 	const [ error, setError ] = useState( null );
 	const checkboxRef = useRef( null );
+	const cellRef = useRef( null );
+
+	// A checkbox has no editor to close, so its save error goes away on a
+	// click outside the checkbox and its message, or on Escape.
+	useEffect( () => {
+		const wrapper = checkboxRef.current;
+		if ( ! error || ! wrapper ) {
+			return;
+		}
+		// In the editor canvas, the rest of the screen is the parent document.
+		const docs = [
+			wrapper.ownerDocument,
+			wrapper.ownerDocument.defaultView?.frameElement?.ownerDocument,
+		].filter( Boolean );
+		const dismissOnOutsidePointer = ( event ) => {
+			if (
+				! wrapper.contains( event.target ) &&
+				! event.target.closest?.(
+					'.cortext-editable-cell__error-popover'
+				)
+			) {
+				setError( null );
+			}
+		};
+		const dismissOnEscape = ( event ) => {
+			if ( event.key === 'Escape' ) {
+				setError( null );
+			}
+		};
+		docs.forEach( ( doc ) => {
+			doc.addEventListener( 'pointerdown', dismissOnOutsidePointer );
+			doc.addEventListener( 'keydown', dismissOnEscape );
+		} );
+		return () => {
+			docs.forEach( ( doc ) => {
+				doc.removeEventListener(
+					'pointerdown',
+					dismissOnOutsidePointer
+				);
+				doc.removeEventListener( 'keydown', dismissOnEscape );
+			} );
+		};
+	}, [ error ] );
 
 	// Locked, archived and trashed rows render their values read-only.
 	const isRowReadOnly = getReadOnlyState( item ) !== null;
@@ -873,6 +1258,10 @@ export default function EditableCell( {
 		elements: effectiveElements,
 		format: effectiveFormat,
 		relation,
+		coords:
+			fieldType === 'place'
+				? item?.meta?.[ placeCoordsKey( fieldId ) ]
+				: undefined,
 	} );
 	const isListLayout = layoutType === 'list';
 
@@ -950,7 +1339,9 @@ export default function EditableCell( {
 		setError( null );
 	};
 
-	const commit = async ( next ) => {
+	// `keepOpen` lets an editor save without closing, like a date range
+	// that sets its start and then its end.
+	const commit = async ( next, { keepOpen = false } = {} ) => {
 		// Skip the round-trip when nothing changed.
 		const equal = Array.isArray( next )
 			? Array.isArray( value ) &&
@@ -959,14 +1350,20 @@ export default function EditableCell( {
 			: next === value ||
 			  ( next === '' && ( value === null || value === undefined ) );
 		if ( equal ) {
-			closeEditor();
+			if ( ! keepOpen ) {
+				closeEditor();
+			}
 			return true;
 		}
 		setIsSaving( true );
 		setError( null );
 		try {
 			await saveRowField( rowId, fieldId, next );
-			closeEditor();
+			if ( keepOpen ) {
+				setIsSaving( false );
+			} else {
+				closeEditor();
+			}
 			return true;
 		} catch ( err ) {
 			setError( err?.message ?? __( "Couldn't save.", 'cortext' ) );
@@ -1002,7 +1399,7 @@ export default function EditableCell( {
 					aria-label={ label }
 					__nextHasNoMarginBottom
 				/>
-				<FieldError message={ error } />
+				<FieldError message={ error } anchor={ checkboxRef.current } />
 			</div>
 		);
 	}
@@ -1047,6 +1444,18 @@ export default function EditableCell( {
 					label={ label }
 				/>
 			);
+		} else if ( fieldType === 'files' ) {
+			editor = (
+				<FilesEdit
+					rowId={ rowId }
+					value={ value }
+					onSave={ ( nextIds ) =>
+						saveRowField?.( rowId, fieldId, nextIds )
+					}
+					onCancel={ closeEditor }
+					label={ label }
+				/>
+			);
 		} else if ( fieldType === 'select' ) {
 			editor = (
 				<SelectEditor
@@ -1076,6 +1485,16 @@ export default function EditableCell( {
 					value={ value }
 					type={ fieldType }
 					format={ effectiveFormat }
+					onCommit={ commit }
+					onCancel={ closeEditor }
+					label={ label }
+				/>
+			);
+		} else if ( fieldType === 'place' ) {
+			editor = (
+				<PlaceEditor
+					value={ value }
+					coords={ item?.meta?.[ placeCoordsKey( fieldId ) ] }
 					onCommit={ commit }
 					onCancel={ closeEditor }
 					label={ label }
@@ -1111,6 +1530,7 @@ export default function EditableCell( {
 
 	return (
 		<div
+			ref={ cellRef }
 			className={
 				'cortext-editable-cell' +
 				( isEditing ? ' cortext-editable-cell--editing' : '' )
@@ -1127,7 +1547,7 @@ export default function EditableCell( {
 			{ isEditing && editor && (
 				<div className="cortext-editable-cell__overlay">
 					{ editor }
-					<FieldError message={ error } />
+					<FieldError message={ error } anchor={ cellRef.current } />
 				</div>
 			) }
 		</div>

@@ -112,6 +112,21 @@ final class Test_Field_Value_Index extends BaseTestCase {
 		$this->assertSame( '2026-06-02 09:00:00', $moment[0]['value_date'] );
 	}
 
+	public function test_date_ranges_index_their_start_and_end(): void {
+		$index = new FieldValueIndex();
+
+		$single   = $index->normalized_value_rows( 11, 'date', '2026-05-23' );
+		$range    = $index->normalized_value_rows( 11, 'date', '2026-05-23/2026-06-02' );
+		$datetime = $index->normalized_value_rows( 12, 'datetime', '2026-05-23T10:00:00+00:00/2026-05-23T18:30:00+00:00' );
+
+		$this->assertSame( '2026-05-23 00:00:00', $single[0]['value_date_end'] );
+		$this->assertSame( '2026-05-23 00:00:00', $range[0]['value_date'] );
+		$this->assertSame( '2026-06-02 00:00:00', $range[0]['value_date_end'] );
+		$this->assertSame( '2026-05-23/2026-06-02', $range[0]['value_text'] );
+		$this->assertSame( '2026-05-23 10:00:00', $datetime[0]['value_date'] );
+		$this->assertSame( '2026-05-23 18:30:00', $datetime[0]['value_date_end'] );
+	}
+
 	public function test_formula_values_are_indexed_by_result_type(): void {
 		$index = new FieldValueIndex();
 
@@ -161,6 +176,19 @@ final class Test_Field_Value_Index extends BaseTestCase {
 		$this->assertSame( 'beta', $rows[1]['value_text'] );
 	}
 
+	public function test_field_value_store_writes_files_in_order_without_duplicates(): void {
+		$row_id   = 124;
+		$field_id = 457;
+		$key      = Relations::meta_key( $field_id );
+		$store    = new FieldValueStore();
+
+		$store->write_value( $row_id, $field_id, 'files', array( 9, '7', 9, 0 ) );
+		$this->assertSame( array( 9, 7 ), array_map( 'intval', get_post_meta( $row_id, $key, false ) ) );
+
+		$store->write_value( $row_id, $field_id, 'files', array( 7, 9 ) );
+		$this->assertSame( array( 7, 9 ), array_map( 'intval', get_post_meta( $row_id, $key, false ) ) );
+	}
+
 	public function test_field_value_store_keeps_postmeta_as_source_of_truth(): void {
 		$row_id   = 123;
 		$field_id = 456;
@@ -179,7 +207,7 @@ final class Test_Field_Value_Index extends BaseTestCase {
 		$reflection = new \ReflectionClass( FieldValueIndex::class );
 
 		update_option( 'cortext_field_values_index_status', FieldValueIndex::STATUS_READY, false );
-		update_option( 'cortext_field_values_schema_version', 3, false );
+		update_option( 'cortext_field_values_schema_version', 4, false );
 
 		$table_cache = $reflection->getProperty( 'table_exists_cache' );
 		$table_cache->setAccessible( true );
@@ -218,7 +246,7 @@ final class Test_Field_Value_Index extends BaseTestCase {
 		$reflection = new \ReflectionClass( FieldValueIndex::class );
 
 		update_option( 'cortext_field_values_index_status', FieldValueIndex::STATUS_READY, false );
-		update_option( 'cortext_field_values_schema_version', 3, false );
+		update_option( 'cortext_field_values_schema_version', 4, false );
 
 		$table_cache = $reflection->getProperty( 'table_exists_cache' );
 		$table_cache->setAccessible( true );
@@ -300,7 +328,7 @@ final class Test_Field_Value_Index extends BaseTestCase {
 		$method = new \ReflectionMethod( $index, 'set_post_install_status' );
 		$method->setAccessible( true );
 
-		$method->invoke( $index, 3, FieldValueIndex::STATUS_READY );
+		$method->invoke( $index, 4, FieldValueIndex::STATUS_READY );
 
 		$this->assertSame(
 			FieldValueIndex::STATUS_READY,
@@ -439,7 +467,7 @@ final class Test_Field_Value_Index extends BaseTestCase {
 		$index      = new FieldValueIndex();
 		$reflection = new \ReflectionClass( FieldValueIndex::class );
 		update_option( 'cortext_field_values_index_status', FieldValueIndex::STATUS_READY, false );
-		update_option( 'cortext_field_values_schema_version', 3, false );
+		update_option( 'cortext_field_values_schema_version', 4, false );
 		$table_cache = $reflection->getProperty( 'table_exists_cache' );
 		$table_cache->setAccessible( true );
 		$table_cache->setValue( null, array( $index->table_name() => true ) );

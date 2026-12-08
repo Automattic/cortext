@@ -1,8 +1,63 @@
 import { filterSortAndPaginate } from '@wordpress/dataviews/wp';
 
+import { filterSortAndPaginateWithGroups } from '../../../src/components/groupedFilters';
 import { buildPublicFields } from '../../../src/hooks/publicFieldMapping';
 
 describe( 'buildPublicFields', () => {
+	it( 'exposes files by filename and leaves them out of search and filters', () => {
+		const [ , files ] = buildPublicFields( [
+			{ id: 44, label: 'Attachments', type: 'files', options: null },
+		] ).filter( ( field ) => [ 'title', 'field-44' ].includes( field.id ) );
+
+		const item = {
+			meta: {
+				'field-44': [
+					{
+						id: 1,
+						url: 'https://example.test/a.pdf',
+						filename: 'a.pdf',
+					},
+				],
+			},
+		};
+		expect( files ).toEqual(
+			expect.objectContaining( {
+				type: 'array',
+				enableGlobalSearch: false,
+				filterBy: false,
+			} )
+		);
+		expect( files.getValue( { item } ) ).toEqual( [ 'a.pdf' ] );
+	} );
+
+	it( 'tells a Status from a select for the board', () => {
+		const [ status, select ] = buildPublicFields( [
+			{ id: 1, label: 'Status', type: 'select', statusGroups: true },
+			{ id: 2, label: 'Priority', type: 'select', statusGroups: false },
+		] ).filter( ( field ) =>
+			[ 'field-1', 'field-2' ].includes( field.id )
+		);
+
+		expect( status.cortextFieldType ).toBe( 'select' );
+		expect( status.cortextOptionGroups ).toHaveLength( 3 );
+		expect( select.cortextOptionGroups ).toEqual( [] );
+	} );
+
+	it( 'adds a card preview field for each files property', () => {
+		const fields = buildPublicFields( [
+			{ id: 44, label: 'Attachments', type: 'files', options: null },
+		] );
+
+		expect(
+			fields.find( ( field ) => field.id === 'preview-field-44' )
+		).toEqual(
+			expect.objectContaining( {
+				type: 'media',
+				label: 'Attachments preview',
+			} )
+		);
+	} );
+
 	it( 'marks public text-like fields as searchable', () => {
 		const fields = buildPublicFields( [
 			{ id: 11, label: 'Notes', type: 'text', options: null },
@@ -131,6 +186,38 @@ describe( 'buildPublicFields', () => {
 		expect( fields.find( ( field ) => field.id === 'field-44' ).type ).toBe(
 			'url'
 		);
+	} );
+
+	it( 'filters a published Status by group', () => {
+		const fields = buildPublicFields( [
+			{
+				id: 55,
+				label: 'Status',
+				type: 'select',
+				options: JSON.stringify( [
+					{ value: 'todo', label: 'Todo', group: 'todo' },
+					{ value: 'shipped', label: 'Shipped', group: 'done' },
+				] ),
+			},
+		] );
+		const result = filterSortAndPaginateWithGroups(
+			[
+				{ id: 1, meta: { 'field-55': 'todo' } },
+				{ id: 2, meta: { 'field-55': 'shipped' } },
+			],
+			{
+				filters: [
+					{
+						field: 'field-55',
+						operator: 'isNone',
+						value: [ 'group:done' ],
+					},
+				],
+			},
+			fields
+		);
+
+		expect( result.data.map( ( row ) => row.id ) ).toEqual( [ 1 ] );
 	} );
 
 	it( 'renders public select values with their saved label and color', () => {

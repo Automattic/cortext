@@ -39,7 +39,19 @@ import {
 	useOpenDocumentId,
 } from './DocumentPeekProvider';
 import { CurrentViewModeProvider } from './CurrentViewModeContext';
-import { RowMutationContext } from './EditableCell';
+import { NESTED_LINK_SELECTOR, RowMutationContext } from './EditableCell';
+import CardPreviewPicker from './CardPreviewPicker';
+import BoardLayout from './board/BoardLayout';
+import BoardSettings from './board/BoardSettings';
+import LayoutSwitcher from './board/LayoutSwitcher';
+import {
+	isBoardGroupField,
+	resolveBoardGroupField,
+} from './board/boardColumns';
+import { placeRow } from './board/boardMoves';
+import { postRowReorder } from './rowsManualOrder';
+import { BOARD_LAYOUT_TYPE, dataViewsLayoutType } from './dataViewLayouts';
+import { filesPreviewField } from './fields/FilesPreview';
 import {
 	COVER_FIELD,
 	OpenRowActionContext,
@@ -57,6 +69,7 @@ import allSettledWithConcurrency from './allSettledWithConcurrency';
 import {
 	DEFAULT_LAYOUTS,
 	adaptViewForDataViews,
+	changeLayoutType,
 	mergeDataViewsChange,
 } from './dataViewAdapter';
 import { nextViewAfterRowCreated } from './dataViewCreation';
@@ -96,7 +109,7 @@ import {
 	toggleVisibleSelection,
 } from './dataViewSelection';
 import { useCollectionFieldsContext } from './CollectionFieldsContext';
-import { revealedFieldId, toRecordId } from '../hooks/fieldIds';
+import { toDataViewId, toRecordId } from '../hooks/fieldIds';
 import useCollectionRows from '../hooks/useCollectionRows';
 import { useRecents } from '../hooks/useRecents';
 import { filterFavoritesByDeletedIds, useFavoriteToggle } from '../documents';
@@ -130,6 +143,9 @@ import {
 	isSurfaceFocusOriginCurrent,
 } from './collectionSurfaceFocus';
 
+// A board has no pages, so its view options leave out the page size.
+const BOARD_DATA_VIEWS_CONFIG = { perPageSizes: [] };
+const BOARD_MOVE_NOTICE_ID = 'cortext-board-move-failed';
 const BULK_LIFECYCLE_CONCURRENCY = 4;
 // Cell saves patch their row from the save response, then the page is read
 // again once edits pause, so totals, order, formulas and other rows catch up.
@@ -138,6 +154,7 @@ const ROW_SAVE_REFRESH_DELAY_MS = 400;
 // uses blank-row clicks and keyboard activation to open the row instead.
 const EMPTY_DATA_VIEW_SELECTION = [];
 const LIST_ROW_EMPTY_CLICK_TARGET_SELECTOR = '.dataviews-view-list__item';
+const CELL_LINK_SELECTOR = `.cortext-editable-cell ${ NESTED_LINK_SELECTOR }`;
 const ignoreDataViewsSelectionChange = () => {};
 
 export default function CollectionDataViews( {
@@ -169,7 +186,14 @@ export default function CollectionDataViews( {
 	const knownFieldIdsRef = useRef( null );
 
 	const availableFields = useMemo(
-		() => [ TITLE_FIELD, COVER_FIELD, ...withRollupInvalidCells( fields ) ],
+		() => [
+			TITLE_FIELD,
+			COVER_FIELD,
+			...fields
+				.filter( ( field ) => field.cortextFieldType === 'files' )
+				.map( filesPreviewField ),
+			...withRollupInvalidCells( fields ),
+		],
 		[ fields ]
 	);
 	const dataViewsView = useMemo(
@@ -185,6 +209,17 @@ export default function CollectionDataViews( {
 			mergeDataViewsChange( viewRef.current, nextView )
 		);
 	}, [] );
+	const onChangeLayoutType = useCallback( ( type ) => {
+		onChangeViewRef.current( changeLayoutType( viewRef.current, type ) );
+	}, [] );
+	const onChangeBoardSettings = useCallback(
+		( settings ) =>
+			onDataViewsChange( {
+				...dataViewsView,
+				layout: { ...dataViewsView.layout, ...settings },
+			} ),
+		[ dataViewsView, onDataViewsChange ]
+	);
 
 	// Compute a reconciled view synchronously so that useCollectionRows
 	// never fetches with stale/deleted field references. While fields are
@@ -235,14 +270,18 @@ export default function CollectionDataViews( {
 	} = useCollectionRows(
 		isResolving ? null : collectionId,
 		reconciledView,
-		availableFields
+		availableFields,
+		// The board shows every row, so it loads them all and filters and
+		// sorts them here.
+		{ forceClient: view?.type === BOARD_LAYOUT_TYPE }
 	);
 
 	const isTableLayout = view?.type === 'table';
 	const isGridLayout = view?.type === 'grid';
 	const isListLayout = view?.type === 'list';
+	const isBoardLayout = view?.type === BOARD_LAYOUT_TYPE;
 	let skeletonLayout = 'table';
-	if ( isGridLayout ) {
+	if ( isGridLayout || isBoardLayout ) {
 		skeletonLayout = 'grid';
 	} else if ( isListLayout ) {
 		skeletonLayout = 'list';
@@ -270,7 +309,7 @@ export default function CollectionDataViews( {
 	const [ localRevealFieldId, setLocalRevealFieldId ] = useState( null );
 	const pendingRevealFieldId = revealFieldId ?? localRevealFieldId;
 	const requestRevealCreatedField = useCallback( ( created ) => {
-		const fieldId = revealedFieldId( created );
+		const fieldId = toDataViewId( created?.id );
 		if ( fieldId ) {
 			setLocalRevealFieldId( fieldId );
 		}
@@ -613,6 +652,8 @@ export default function CollectionDataViews( {
 	// every archive or trash waits for them instead of racing them to the
 	// server, including one started from the sidebar on this collection.
 	const pendingRowFieldSaves = useRef( new Set() );
+	// Board drops save one at a time on this chain, which never rejects.
+	const boardMovesRef = useRef( Promise.resolve() );
 	const {
 		flushActiveEditor,
 		lockEditors,
@@ -622,6 +663,7 @@ export default function CollectionDataViews( {
 	useEffect(
 		() =>
 			registerPendingSaves( async () => {
+				await boardMovesRef.current;
 				const results = await Promise.allSettled( [
 					...pendingRowFieldSaves.current,
 				] );
@@ -632,12 +674,20 @@ export default function CollectionDataViews( {
 		[ registerPendingSaves ]
 	);
 	const rowSaveRefreshTimer = useRef( null );
+	// Board drops still waiting to save. A refresh before they're done would
+	// show their cards back in their old columns. A read already under way
+	// when a drop lands can still do that for a moment; the refresh after the
+	// last drop puts the card back.
+	const pendingBoardMoves = useRef( 0 );
 	const scheduleRowSaveRefresh = useCallback( () => {
 		clearTimeout( rowSaveRefreshTimer.current );
 		rowSaveRefreshTimer.current = setTimeout( () => {
 			rowSaveRefreshTimer.current = null;
 			// The last save to settle schedules the refresh again.
-			if ( pendingRowFieldSaves.current.size > 0 ) {
+			if (
+				pendingRowFieldSaves.current.size > 0 ||
+				pendingBoardMoves.current > 0
+			) {
 				return;
 			}
 			refresh();
@@ -691,17 +741,105 @@ export default function CollectionDataViews( {
 		]
 	);
 
-	let dataViewLayoutType = 'table';
-	if ( isGridLayout ) {
-		dataViewLayoutType = 'grid';
-	}
-	if ( isListLayout ) {
-		dataViewLayoutType = 'list';
-	}
+	// Cards keep the place they're dropped at while the view has no sort of
+	// its own.
+	const canPlaceBoardCards =
+		! view?.sort?.field || view.sort.field === MANUAL_SORT_ID;
+	const rowsDataRef = useRef( data );
+	rowsDataRef.current = data;
+	// A card dropped on the board takes its column's value and, when the
+	// view is ordered by hand, the place it was dropped at. The card moves at
+	// once; the saves go out one drop at a time, so each drop's neighbors
+	// already hold the places the drops before it gave them, and the board
+	// reads the rows again only once the last drop is saved. When the value
+	// can't be saved the card goes back; when only the place can't, the card
+	// stays in its new column and that read puts it where the server has it.
+	const moveBoardRow = useCallback(
+		( row, fieldId, value, position ) => {
+			let nextData = rowsDataRef.current;
+			if ( value !== undefined ) {
+				nextData = nextData.map( ( item ) =>
+					item.id === row.id
+						? {
+								...item,
+								meta: { ...item.meta, [ fieldId ]: value },
+						  }
+						: item
+				);
+			}
+			if ( position ) {
+				nextData = placeRow( nextData, row.id, position );
+			}
+			mutateRows( nextData );
+			pendingBoardMoves.current += 1;
+
+			const save = async () => {
+				try {
+					if ( value !== undefined ) {
+						await saveRowField( row.id, fieldId, value );
+					}
+				} catch {
+					const previousValue = row.meta?.[ fieldId ] ?? null;
+					mutateRows( ( rows ) =>
+						rows.map( ( item ) =>
+							item.id === row.id
+								? {
+										...item,
+										meta: {
+											...item.meta,
+											[ fieldId ]: previousValue,
+										},
+								  }
+								: item
+						)
+					);
+					createErrorNotice(
+						__( "Couldn't move the card.", 'cortext' ),
+						{ id: BOARD_MOVE_NOTICE_ID, type: 'snackbar' }
+					);
+					return;
+				}
+				if ( ! position ) {
+					return;
+				}
+				try {
+					await postRowReorder(
+						collectionId,
+						row.id,
+						position,
+						viewRef.current?.sort ?? null
+					);
+				} catch {
+					createErrorNotice(
+						__( "Couldn't keep the card's place.", 'cortext' ),
+						{ id: BOARD_MOVE_NOTICE_ID, type: 'snackbar' }
+					);
+				}
+			};
+			const settle = () => {
+				pendingBoardMoves.current -= 1;
+				scheduleRowSaveRefresh();
+			};
+			boardMovesRef.current = boardMovesRef.current
+				.then( save )
+				.then( settle );
+			return boardMovesRef.current;
+		},
+		[
+			collectionId,
+			createErrorNotice,
+			mutateRows,
+			saveRowField,
+			scheduleRowSaveRefresh,
+		]
+	);
+
+	const dataViewLayoutType = dataViewsLayoutType( view?.type );
 	const mutationContext = useMemo(
 		() => ( {
 			saveRowField,
-			canEditCells: isTableLayout || isGridLayout || isListLayout,
+			canEditCells:
+				isTableLayout || isGridLayout || isListLayout || isBoardLayout,
 			layoutType: dataViewLayoutType,
 			editRequest,
 			clearEditRequest,
@@ -715,6 +853,7 @@ export default function CollectionDataViews( {
 		[
 			saveRowField,
 			dataViewLayoutType,
+			isBoardLayout,
 			isGridLayout,
 			isListLayout,
 			isTableLayout,
@@ -736,11 +875,10 @@ export default function CollectionDataViews( {
 			// sorts make that guess unsafe; refresh in place instead.
 			//
 			// tech-debt.md#td-rows-not-in-core-data: lastPage arithmetic is optimistic against
-			// possibly stale paginationInfo.
-			const nextView = nextViewAfterRowCreated(
-				view,
-				activePaginationInfo
-			);
+			// possibly stale paginationInfo. A board has no pages.
+			const nextView = isBoardLayout
+				? view
+				: nextViewAfterRowCreated( view, activePaginationInfo );
 			if ( nextView !== view ) {
 				onChangeView( nextView );
 			} else {
@@ -759,10 +897,28 @@ export default function CollectionDataViews( {
 			refresh,
 			view,
 			activePaginationInfo,
+			isBoardLayout,
 			onChangeView,
 			touchRecent,
 			collectionId,
 		]
+	);
+
+	// The board's columns each create rows with their own value, in place of
+	// the footer's New. A card has no title field to type in, so the new row
+	// opens.
+	const renderBoardNewRow = ( presetMeta ) => (
+		<DataViewNewRowButton
+			collectionId={ collectionId }
+			view={ view }
+			fields={ fields }
+			onCreated={ ( created ) => {
+				onCreated( created );
+				requestOpenRow( created );
+			} }
+			presetMeta={ presetMeta }
+			presentation="board-column"
+		/>
 	);
 
 	const previousVisibleFieldsRef = useRef( null );
@@ -839,13 +995,15 @@ export default function CollectionDataViews( {
 
 	const openRowActionContext = useMemo(
 		() => ( {
-			enabled: isTableLayout || isGridLayout || isListLayout,
+			enabled:
+				isTableLayout || isGridLayout || isListLayout || isBoardLayout,
 			icon: ROW_DETAIL_MODE_ICONS[ savedRowDetailMode ],
 			openRowId,
 			requestOpenRow,
 			showInlineOpen: isTableLayout,
 		} ),
 		[
+			isBoardLayout,
 			isGridLayout,
 			isListLayout,
 			isTableLayout,
@@ -1022,6 +1180,16 @@ export default function CollectionDataViews( {
 	);
 	const handleDataViewClickCapture = useCallback(
 		( event ) => {
+			// DataViews turns modifier clicks anywhere in a row into row
+			// selection. On a link inside a cell, they open the link the
+			// browser's way instead (new tab or window).
+			if (
+				( event.metaKey || event.ctrlKey || event.shiftKey ) &&
+				event.target?.closest?.( CELL_LINK_SELECTOR )
+			) {
+				event.stopPropagation();
+				return;
+			}
 			captureSelectionIntent( event );
 			handleDataViewClick( event );
 		},
@@ -1696,10 +1864,9 @@ export default function CollectionDataViews( {
 		pendingRevealFieldId,
 	] );
 
-	// Only the table scrolls to a new column, but every layout has to let go
-	// of the request once the field is in the view. A built-in property is
-	// always in the schema, so a request left pending would put it back each
-	// time the view syncs, even after it was hidden.
+	// Only the table scrolls to a new column. Grid and list let go of the
+	// request as soon as the field is in the view, so switching to the table
+	// later doesn't jump to a column created long before.
 	useEffect( () => {
 		if (
 			isTableLayout ||
@@ -2158,10 +2325,96 @@ export default function CollectionDataViews( {
 										isLoading={ showDataViewsLoading }
 										empty={ empty }
 										actions={ dataViewActions }
+										config={
+											isBoardLayout
+												? BOARD_DATA_VIEWS_CONFIG
+												: undefined
+										}
 										{ ...dataViewsSelectionProps }
 									>
 										<DataViewsChrome
 											footer={ dataViewsFooter }
+											layoutSwitcher={
+												<LayoutSwitcher
+													type={ view?.type }
+													canUseBoard={ availableFields.some(
+														isBoardGroupField
+													) }
+													onChange={
+														onChangeLayoutType
+													}
+												/>
+											}
+											layout={
+												isBoardLayout ? (
+													<BoardLayout
+														view={ dataViewsView }
+														layout={ view?.layout }
+														fields={
+															availableFields
+														}
+														rows={ dataFiltered }
+														optionOverrides={
+															optionOverrides
+														}
+														onOpenRow={
+															requestOpenRow
+														}
+														onMoveRow={
+															moveBoardRow
+														}
+														canPlaceByHand={
+															canPlaceBoardCards
+														}
+														renderNewRow={
+															renderBoardNewRow
+														}
+														filters={
+															view?.filters
+														}
+														empty={ empty }
+													/>
+												) : undefined
+											}
+											viewControls={
+												<>
+													{ isBoardLayout ? (
+														<BoardSettings
+															fields={
+																availableFields
+															}
+															groupField={ resolveBoardGroupField(
+																availableFields,
+																view?.layout
+																	?.groupField
+															) }
+															layout={
+																view?.layout
+															}
+															onChange={
+																onChangeBoardSettings
+															}
+														/>
+													) : null }
+													{ isGridLayout ||
+													isBoardLayout ? (
+														<CardPreviewPicker
+															fields={ fields }
+															mediaField={
+																dataViewsView.mediaField
+															}
+															onChange={ (
+																mediaField
+															) =>
+																onChangeView( {
+																	...view,
+																	mediaField,
+																} )
+															}
+														/>
+													) : null }
+												</>
+											}
 										/>
 									</DataViews>
 									{ isGridLayout && (
@@ -2174,18 +2427,21 @@ export default function CollectionDataViews( {
 											hasRows={ dataFiltered.length > 0 }
 										/>
 									) }
-									{ ! dataViewsView?.groupBy?.field && (
-										<DataViewRowReorder
-											wrapperRef={ tableWrapperRef }
-											view={ view }
-											onChangeView={ onChangeView }
-											collectionId={ collectionId }
-											rows={ dataFilteredInRenderOrder }
-											data={ data }
-											mutateRows={ mutateRows }
-											onReordered={ refresh }
-										/>
-									) }
+									{ ! isBoardLayout &&
+										! dataViewsView?.groupBy?.field && (
+											<DataViewRowReorder
+												wrapperRef={ tableWrapperRef }
+												view={ view }
+												onChangeView={ onChangeView }
+												collectionId={ collectionId }
+												rows={
+													dataFilteredInRenderOrder
+												}
+												data={ data }
+												mutateRows={ mutateRows }
+												onReordered={ refresh }
+											/>
+										) }
 									{ isTableLayout && (
 										<TableCalculationsFooter
 											wrapperRef={ tableWrapperRef }
@@ -2231,7 +2487,7 @@ export default function CollectionDataViews( {
 									{ /* tech-debt.md#td-dataviews-layout-slots: table/list render New just
 									   outside DataViews because there is no append
 									   slot in the layout chrome. */ }
-									{ ! isGridLayout && (
+									{ ! isGridLayout && ! isBoardLayout && (
 										<div
 											className={
 												'cortext-data-view__footer' +

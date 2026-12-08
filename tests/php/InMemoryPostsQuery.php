@@ -51,8 +51,9 @@ trait InMemoryPostsQuery {
 	/**
 	 * Short-circuits `WP_Query` for queries WorDBless cannot serve from its
 	 * `wpdb` mock. Handles the filter shapes used across the Cortext test
-	 * suite: post_type, post_status (including `trash`), post_parent,
-	 * meta_key+meta_value, `s` search, and pagination.
+	 * suite: post_type, post_status (including `trash`), post_parent (0 for
+	 * top level), post__not_in, post_parent__not_in,
+	 * meta_key+meta_value, `s` search, `title`, `name`, and pagination.
 	 *
 	 * @param mixed    $pre   Existing filter return; passed through when null.
 	 * @param WP_Query $query The query being short-circuited.
@@ -66,13 +67,16 @@ trait InMemoryPostsQuery {
 
 		$vars = $query->query_vars;
 
-		$wants_parent_filter   = ! empty( $vars['post_parent'] );
+		$wants_parent_filter   = is_numeric( $vars['post_parent'] ?? '' );
+		$wants_not_in          = ! empty( $vars['post__not_in'] ) || ! empty( $vars['post_parent__not_in'] );
+		$wants_in              = ! empty( $vars['post__in'] );
 		$wants_meta_filter     = ! empty( $vars['meta_key'] );
 		$wants_meta_query      = ! empty( $vars['meta_query'] ) && is_array( $vars['meta_query'] );
 		$wants_tax_query       = ! empty( $vars['tax_query'] ) && is_array( $vars['tax_query'] );
 		$wants_post_type_query = ! empty( $vars['post_type'] ) && 'any' !== $vars['post_type'];
 		$wants_search          = isset( $vars['s'] ) && '' !== (string) $vars['s'];
 		$wants_title           = isset( $vars['title'] ) && '' !== (string) $vars['title'];
+		$wants_name            = isset( $vars['name'] ) && '' !== (string) $vars['name'];
 		$statuses              = (array) ( $vars['post_status'] ?? array() );
 		$any_status            = in_array( 'any', $statuses, true );
 		$excluded_statuses     = $any_status
@@ -82,12 +86,15 @@ trait InMemoryPostsQuery {
 
 		if (
 			! $wants_parent_filter &&
+			! $wants_not_in &&
+			! $wants_in &&
 			! $wants_meta_filter &&
 			! $wants_meta_query &&
 			! $wants_tax_query &&
 			! $wants_post_type_query &&
 			! $wants_search &&
 			! $wants_title &&
+			! $wants_name &&
 			! $wants_trash_query
 		) {
 			return $pre;
@@ -108,6 +115,24 @@ trait InMemoryPostsQuery {
 			$candidates = array_filter(
 				$candidates,
 				static fn( WP_Post $post ): bool => (int) $post->post_parent === $parent
+			);
+		}
+
+		if ( $wants_not_in ) {
+			$excluded_ids     = array_map( 'intval', (array) ( $vars['post__not_in'] ?? array() ) );
+			$excluded_parents = array_map( 'intval', (array) ( $vars['post_parent__not_in'] ?? array() ) );
+			$candidates       = array_filter(
+				$candidates,
+				static fn( WP_Post $post ): bool => ! in_array( (int) $post->ID, $excluded_ids, true )
+					&& ! in_array( (int) $post->post_parent, $excluded_parents, true )
+			);
+		}
+
+		if ( $wants_in ) {
+			$included_ids = array_map( 'intval', (array) $vars['post__in'] );
+			$candidates   = array_filter(
+				$candidates,
+				static fn( WP_Post $post ): bool => in_array( (int) $post->ID, $included_ids, true )
 			);
 		}
 
@@ -177,14 +202,26 @@ trait InMemoryPostsQuery {
 			);
 		}
 
+		if ( $wants_name ) {
+			$name       = (string) $vars['name'];
+			$candidates = array_filter(
+				$candidates,
+				static fn( WP_Post $post ): bool => (string) $post->post_name === $name
+			);
+		}
+
 		$orderby = $vars['orderby'] ?? '';
-		// `WP_Query` accepts arrays like `[ 'menu_order' => 'ASC', 'ID' => 'ASC' ]`.
-		// We don't try to mirror multi-key ordering here; only the simple
-		// string forms get applied, anything else falls through to the
-		// insertion order.
+		$order   = $vars['order'] ?? 'DESC';
+		// `WP_Query` accepts arrays like `[ 'date' => 'ASC', 'ID' => 'ASC' ]`.
+		// Only the first key is applied here; ties keep insertion order,
+		// which matches ID order for posts created in the test.
+		if ( is_array( $orderby ) && count( $orderby ) > 0 ) {
+			$order   = reset( $orderby );
+			$orderby = (string) key( $orderby );
+		}
 		$orderby = is_string( $orderby ) ? $orderby : '';
 		if ( in_array( $orderby, array( 'modified', 'date' ), true ) ) {
-			$direction  = strtoupper( (string) ( $vars['order'] ?? 'DESC' ) );
+			$direction  = strtoupper( (string) $order );
 			$field      = 'modified' === $orderby ? 'post_modified_gmt' : 'post_date_gmt';
 			$candidates = array_values( $candidates );
 			usort(
@@ -193,6 +230,13 @@ trait InMemoryPostsQuery {
 					$cmp = strcmp( (string) $b->{$field}, (string) $a->{$field} );
 					return 'ASC' === $direction ? -$cmp : $cmp;
 				}
+			);
+		} elseif ( 'ID' === $orderby ) {
+			$direction  = strtoupper( (string) $order );
+			$candidates = array_values( $candidates );
+			usort(
+				$candidates,
+				static fn( WP_Post $a, WP_Post $b ): int => 'ASC' === $direction ? $a->ID - $b->ID : $b->ID - $a->ID
 			);
 		} elseif ( $wants_search && '' === $orderby ) {
 			// Mirror the `posts_search_orderby` filter `Documents::list()`
@@ -234,6 +278,16 @@ trait InMemoryPostsQuery {
 		$query->max_num_pages = $per_page > 0 ? (int) ceil( $total / $per_page ) : 0;
 		if ( $per_page > 0 ) {
 			$candidates = array_slice( $candidates, ( $page - 1 ) * $per_page, $per_page );
+		}
+
+		if ( 'id=>parent' === ( $vars['fields'] ?? '' ) ) {
+			return array_map(
+				static fn( WP_Post $post ): object => (object) array(
+					'ID'          => (int) $post->ID,
+					'post_parent' => (int) $post->post_parent,
+				),
+				$candidates
+			);
 		}
 
 		if ( 'ids' === ( $vars['fields'] ?? '' ) ) {
@@ -330,50 +384,66 @@ trait InMemoryPostsQuery {
 
 	/**
 	 * Evaluates a subset of `meta_query` clauses against an in-memory post.
-	 * Supports `EXISTS`, `NOT EXISTS`, and `=` comparisons; ignores nested
-	 * arrays. Used by `Documents::list()` and the cascade strategies.
+	 * Supports `EXISTS`, `NOT EXISTS`, `=`, `!=` and `IN` comparisons, the
+	 * `AND` and `OR` relations, and nested groups. Used by
+	 * `Documents::list()`, the cascade strategies and the Notion importer.
 	 *
 	 * @param WP_Post $post        Candidate.
 	 * @param array   $meta_query  meta_query clauses.
 	 */
 	private function matches_meta_query( WP_Post $post, array $meta_query ): bool {
+		$any_of  = 'OR' === strtoupper( (string) ( $meta_query['relation'] ?? 'AND' ) );
+		$results = array();
 		foreach ( $meta_query as $key => $clause ) {
 			if ( 'relation' === $key || ! is_array( $clause ) ) {
 				continue;
 			}
-			$meta_key = (string) ( $clause['key'] ?? '' );
+			if ( ! isset( $clause['key'] ) ) {
+				$results[] = $this->matches_meta_query( $post, $clause );
+				continue;
+			}
+			$meta_key = (string) $clause['key'];
 			if ( '' === $meta_key ) {
 				continue;
 			}
-			$compare = strtoupper( (string) ( $clause['compare'] ?? '=' ) );
-			$values  = get_post_meta( (int) $post->ID, $meta_key, false );
-			$has_any = is_array( $values ) && count( $values ) > 0;
+			$results[] = $this->matches_meta_clause( $post, $meta_key, $clause );
+		}
+		if ( array() === $results ) {
+			return true;
+		}
+		return $any_of ? in_array( true, $results, true ) : ! in_array( false, $results, true );
+	}
 
-			if ( 'EXISTS' === $compare ) {
-				if ( ! $has_any ) {
-					return false;
-				}
-				continue;
-			}
-			if ( 'NOT EXISTS' === $compare ) {
-				if ( $has_any ) {
-					return false;
-				}
-				continue;
-			}
-			$expected = (string) ( $clause['value'] ?? '' );
-			$matched  = false;
-			foreach ( (array) $values as $value ) {
-				if ( (string) $value === $expected ) {
-					$matched = true;
-					break;
-				}
-			}
-			if ( ! $matched ) {
-				return false;
+	/**
+	 * Evaluates one `meta_query` clause against an in-memory post.
+	 *
+	 * @param WP_Post $post     Candidate.
+	 * @param string  $meta_key Meta key the clause reads.
+	 * @param array   $clause   The clause.
+	 */
+	private function matches_meta_clause( WP_Post $post, string $meta_key, array $clause ): bool {
+		$compare = strtoupper( (string) ( $clause['compare'] ?? '=' ) );
+		$values  = get_post_meta( (int) $post->ID, $meta_key, false );
+		$has_any = is_array( $values ) && count( $values ) > 0;
+
+		if ( 'EXISTS' === $compare ) {
+			return $has_any;
+		}
+		if ( 'NOT EXISTS' === $compare ) {
+			return ! $has_any;
+		}
+		$expected = 'IN' === $compare
+			? array_map( 'strval', (array) ( $clause['value'] ?? array() ) )
+			: array( (string) ( $clause['value'] ?? '' ) );
+		$matched  = false;
+		foreach ( (array) $values as $value ) {
+			if ( in_array( (string) $value, $expected, true ) ) {
+				$matched = true;
+				break;
 			}
 		}
-		return true;
+		// Like the SQL join, `!=` only matches posts that have the key.
+		return '!=' === $compare ? $has_any && ! $matched : $matched;
 	}
 
 	/**

@@ -1,0 +1,25 @@
+@use "@wordpress/base-styles/variables" as *;
+@use "@wordpress/base-styles/colors" as *;
+
+.cortext-place-edit {
+
+	&__result.cortext-relation-edit__row {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0;
+	}
+
+	&__address {
+		max-width: 100%;
+		overflow: hidden;
+		color: $gray-700;
+		font-size: 12px;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	&__attribution {
+		padding: $grid-unit-05 $grid-unit-10;
+		font-size: 11px;
+	}
+}

@@ -36,7 +36,7 @@ import AddFieldPopover from '../../components/fields/AddFieldPopover';
 import CollectionPicker from './CollectionPicker';
 import { useEditorSurface } from '../../components/EditorSurfaceContext';
 import { useCreateCollectionDocument } from '../../documents';
-import { revealedFieldId } from '../../hooks/fieldIds';
+import { toDataViewId } from '../../hooks/fieldIds';
 import { useIsDocumentFrozen } from '../../documents/readOnlyStore';
 import {
 	CollectionFieldsProvider,
@@ -50,6 +50,7 @@ import {
 	ROW_DETAIL_MODE_LABELS,
 } from '../../components/rowDetailUtils';
 import { DEFAULT_GRID_PREVIEW_SIZE } from '../../components/dataViewAdapter';
+import { BOARD_LAYOUT_TYPE } from '../../components/dataViewLayouts';
 
 const DENSITY_OPTIONS = [
 	{ value: 'compact', label: __( 'Compact', 'cortext' ) },
@@ -96,6 +97,7 @@ function createDefaultView() {
 		fieldsByType: {
 			grid: [],
 			list: [],
+			board: [],
 		},
 		rowDetailMode: 'side',
 	};
@@ -221,7 +223,6 @@ function CollectionToolbarControl( {
 						<div className="cortext-data-view-toolbar-popover__content">
 							<AddFieldPopover
 								collectionId={ collectionId }
-								showBuiltIns
 								onCreate={ ( created ) => {
 									onFieldCreated?.( created );
 									onClose();
@@ -277,7 +278,9 @@ function CollectionInspectorControls( {
 	};
 	const defaultDensity =
 		activeLayoutType === 'table' ? 'compact' : 'balanced';
-	const showDensityControl = [ 'table', 'grid' ].includes( activeLayoutType );
+	const showDensityControl = [ 'table', 'grid', BOARD_LAYOUT_TYPE ].includes(
+		activeLayoutType
+	);
 
 	// Checked fields follow the table order. Unchecked fields keep schema order.
 	const visibleFieldsInOrder = visibleFieldIds
@@ -397,7 +400,6 @@ function CollectionInspectorControls( {
 									<div className="cortext-data-view-toolbar-popover__content">
 										<AddFieldPopover
 											collectionId={ collectionId }
-											showBuiltIns
 											onCreate={ ( created ) => {
 												onFieldCreated?.( created );
 												onClose();
@@ -478,19 +480,21 @@ function CollectionInspectorControls( {
 								__nextHasNoMarginBottom
 							/>
 						) }
-						<SelectControl
-							label={ __( 'Per page', 'cortext' ) }
-							value={ String( view?.perPage ?? 25 ) }
-							options={ PER_PAGE_OPTIONS }
-							onChange={ ( perPage ) =>
-								onChangeView( {
-									...view,
-									perPage: Number( perPage ),
-									page: 1,
-								} )
-							}
-							__nextHasNoMarginBottom
-						/>
+						{ activeLayoutType !== BOARD_LAYOUT_TYPE && (
+							<SelectControl
+								label={ __( 'Per page', 'cortext' ) }
+								value={ String( view?.perPage ?? 25 ) }
+								options={ PER_PAGE_OPTIONS }
+								onChange={ ( perPage ) =>
+									onChangeView( {
+										...view,
+										perPage: Number( perPage ),
+										page: 1,
+									} )
+								}
+								__nextHasNoMarginBottom
+							/>
+						) }
 						<ToggleGroupControl
 							label={ __( 'Open documents in', 'cortext' ) }
 							value={
@@ -591,7 +595,7 @@ export default function Edit( {
 	};
 
 	const onFieldCreated = useCallback( ( created ) => {
-		const fieldId = revealedFieldId( created );
+		const fieldId = toDataViewId( created?.id );
 		if ( fieldId ) {
 			setRevealFieldId( fieldId );
 		}

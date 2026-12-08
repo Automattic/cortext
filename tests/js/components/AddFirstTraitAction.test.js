@@ -59,7 +59,12 @@ jest.mock( '../../../src/components/AddTraitControl', () => ( {
 				onToggle: () => {},
 				disabled: isSaving,
 			} ) }
-			<button type="button" onClick={ () => onAdd( { id: 9 } ) }>
+			<button
+				type="button"
+				onClick={ () =>
+					onAdd( { id: 9, meta: { cortext_fields: [ 4, 5 ] } } )
+				}
+			>
 				Pick Books
 			</button>
 			<span data-testid="current">{ currentIds.size }</span>
@@ -89,10 +94,7 @@ function renderAction() {
 
 beforeEach( () => {
 	mockRecord = { id: 5, cortext_in_tree: true, crtxt_trait: [] };
-	mockTraits = {
-		collections: [ { id: 3, title: 'Books', active: true } ],
-		hasResolved: true,
-	};
+	mockTraits = { collections: [], hasResolved: true };
 	mockUseDocumentTraits.mockReset();
 	mockWriteDocumentTraits.mockReset().mockResolvedValue( {
 		collections: [ { id: 9, title: 'Books', singular_name: 'Book' } ],
@@ -118,7 +120,8 @@ describe( 'AddFirstTraitAction', () => {
 			expect( mockWriteDocumentTraits ).toHaveBeenCalledWith(
 				5,
 				9,
-				mockInvalidate
+				mockInvalidate,
+				[ 4, 5 ]
 			)
 		);
 		await waitFor( () =>
@@ -135,16 +138,35 @@ describe( 'AddFirstTraitAction', () => {
 		[ 'a collection', { cortext_defines_trait: true } ],
 	] )( 'is not offered on %s', ( _label, overrides ) => {
 		mockRecord = { ...mockRecord, ...overrides };
+		mockTraits = {
+			collections: [ { id: 3, title: 'Books', active: true } ],
+			hasResolved: true,
+		};
 
 		const { container } = renderAction();
 
 		expect( container ).toBeEmptyDOMElement();
 	} );
 
-	it( 'does not ask for the traits of a page without any', () => {
+	it( 'shows on a page without traits while it listens for them', () => {
+		mockTraits = { collections: [], hasResolved: false };
+
 		renderAction();
 
-		expect( mockUseDocumentTraits ).toHaveBeenCalledWith( null );
+		expect( mockUseDocumentTraits ).toHaveBeenCalledWith( 5 );
+		expect( screen.getByText( 'Add trait' ) ).toBeInTheDocument();
+	} );
+
+	it( 'goes away once the page has a trait, before its record says so', () => {
+		const { container, rerender } = renderAction();
+
+		mockTraits = {
+			collections: [ { id: 9, title: 'Books', active: true } ],
+			hasResolved: true,
+		};
+		rerender( action() );
+
+		expect( container ).toBeEmptyDOMElement();
 	} );
 
 	it.each( [
@@ -187,11 +209,14 @@ describe( 'AddFirstTraitAction', () => {
 			expect( screen.getByText( 'Add trait' ) ).toBeDisabled()
 		);
 
-		mockRecord = { ...mockRecord, crtxt_trait: [ 9 ] };
+		mockTraits = {
+			collections: [ { id: 9, title: 'Books', active: true } ],
+			hasResolved: true,
+		};
 		rerender( action() );
 		expect( screen.queryByText( 'Add trait' ) ).not.toBeInTheDocument();
 
-		mockRecord = { ...mockRecord, crtxt_trait: [] };
+		mockTraits = { collections: [], hasResolved: true };
 		rerender( action() );
 		expect( screen.getByText( 'Add trait' ) ).toBeEnabled();
 	} );

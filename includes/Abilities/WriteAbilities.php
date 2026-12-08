@@ -15,6 +15,7 @@ declare( strict_types=1 );
 namespace Cortext\Abilities;
 
 use Cortext\Documents;
+use Cortext\Fields\FieldTypeRegistry;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use WP_Error;
@@ -72,7 +73,7 @@ final class WriteAbilities {
 		);
 		$properties = array(
 			'type'        => 'object',
-			'description' => __( 'Property values keyed by property key (field-<id>), as listed by cortext/list-collections.', 'cortext' ),
+			'description' => __( 'Property values keyed by property key (field-<id>), as listed by cortext/list-collections for each collection the document is in and the ones those are a kind of. A place also takes its coordinates as "lat,lon" under the coords_key cortext/list-collections gives it; changing the place without them clears the old ones.', 'cortext' ),
 		);
 		$parent     = array(
 			'type'        => 'integer',
@@ -309,7 +310,7 @@ final class WriteAbilities {
 			'cortext_trait' => $collection_id,
 		);
 		if ( ! empty( $input['properties'] ) ) {
-			$invalid = $this->invalid_properties( $input['properties'], $collection_id );
+			$invalid = $this->invalid_properties( $input['properties'], Document::collections_for_new_row( $collection_id ) );
 			if ( null !== $invalid ) {
 				return $invalid;
 			}
@@ -328,9 +329,11 @@ final class WriteAbilities {
 	 * @return array<string,mixed>|WP_Error
 	 */
 	public function update_document( array $input ) {
-		$post       = get_post( (int) $input['id'] );
-		$collection = $post instanceof WP_Post ? ( new Documents() )->find_trait_for_document( $post ) : null;
-		$invalid    = $this->invalid_properties( $input['properties'], $collection instanceof WP_Post ? $collection->ID : 0 );
+		$post    = get_post( (int) $input['id'] );
+		$invalid = $this->invalid_properties(
+			$input['properties'],
+			$post instanceof WP_Post ? ( new Documents() )->find_visible_traits_for_document( $post ) : array()
+		);
 		if ( null !== $invalid ) {
 			return $invalid;
 		}
@@ -447,26 +450,33 @@ final class WriteAbilities {
 	}
 
 	/**
-	 * Property values are accepted only under the keys of the collection's
-	 * own properties that can be set. The documents route would otherwise
-	 * save other post meta it exposes, or skip unknown keys and calculated
-	 * properties without saying so.
+	 * Property values are accepted only under the keys the documents route
+	 * saves for the given collections: the settable properties of each one
+	 * the user can edit. The route would otherwise save other post meta it
+	 * exposes, or skip calculated properties without saying so.
 	 *
-	 * @param array<string,mixed> $properties    Property values by key.
-	 * @param int                 $collection_id Collection ID, 0 when the document isn't in one.
+	 * @param array<string,mixed> $properties  Property values by key.
+	 * @param WP_Post[]           $collections Collections the document shows.
 	 */
-	private function invalid_properties( array $properties, int $collection_id ): ?WP_Error {
-		$types = array();
-		foreach ( $collection_id > 0 ? Document::collection_field_ids( $collection_id ) : array() as $field_id ) {
-			$types[ "field-{$field_id}" ] = (string) get_post_meta( $field_id, 'type', true );
+	private function invalid_properties( array $properties, array $collections ): ?WP_Error {
+		$settable = array_flip( Document::field_meta_keys_for_collections( $collections ) );
+		$types    = array();
+		foreach ( $collections as $collection ) {
+			foreach ( Document::collection_field_ids( (int) $collection->ID ) as $field_id ) {
+				$types[ "field-{$field_id}" ] = (string) get_post_meta( $field_id, 'type', true );
+			}
 		}
 
 		foreach ( array_keys( $properties ) as $key ) {
-			if ( ! isset( $types[ $key ] ) ) {
+			if ( isset( $settable[ $key ] ) ) {
+				continue;
+			}
+
+			if ( FieldTypeRegistry::is_computed( $types[ $key ] ?? '' ) ) {
 				return new WP_Error(
-					'cortext_unknown_property',
+					'cortext_calculated_property',
 					/* translators: %s: property key, such as field-12. */
-					sprintf( __( 'Couldn\'t save the properties: "%s" isn\'t a property of this collection.', 'cortext' ), $key ),
+					sprintf( __( 'Couldn\'t save the properties: "%s" is set automatically and can\'t be changed.', 'cortext' ), $key ),
 					array(
 						'status' => 400,
 						'key'    => $key,
@@ -474,17 +484,27 @@ final class WriteAbilities {
 				);
 			}
 
-			if ( in_array( $types[ $key ], array( 'rollup', 'formula' ), true ) ) {
+			if ( isset( $types[ $key ] ) ) {
 				return new WP_Error(
-					'cortext_calculated_property',
+					'cortext_field_collection_forbidden',
 					/* translators: %s: property key, such as field-12. */
-					sprintf( __( 'Couldn\'t save the properties: "%s" is calculated and can\'t be set.', 'cortext' ), $key ),
+					sprintf( __( 'Couldn\'t save the properties: you can\'t edit the collection "%s" belongs to.', 'cortext' ), $key ),
 					array(
-						'status' => 400,
+						'status' => rest_authorization_required_code(),
 						'key'    => $key,
 					)
 				);
 			}
+
+			return new WP_Error(
+				'cortext_unknown_property',
+				/* translators: %s: property key, such as field-12. */
+				sprintf( __( 'Couldn\'t save the properties: "%s" isn\'t a property of this document\'s collections.', 'cortext' ), $key ),
+				array(
+					'status' => 400,
+					'key'    => $key,
+				)
+			);
 		}
 
 		return null;

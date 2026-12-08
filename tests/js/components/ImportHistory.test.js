@@ -1,0 +1,469 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+const mockNavigate = jest.fn();
+
+jest.mock( '@wordpress/api-fetch', () => ( {
+	__esModule: true,
+	default: jest.fn(),
+} ) );
+
+jest.mock( '@tanstack/react-router', () => ( {
+	useNavigate: () => mockNavigate,
+} ) );
+
+jest.mock( '@wordpress/date', () => ( {
+	humanTimeDiff: () => '2 minutes ago',
+} ) );
+
+jest.mock( '../../../src/documents', () => ( {
+	documentTitle: ( record ) => record.title || '(untitled)',
+	listIconForRecord: () => null,
+} ) );
+
+jest.mock( '@wordpress/components', () => ( {
+	Button: ( { children, onClick, 'aria-expanded': expanded } ) => (
+		<button onClick={ onClick } aria-expanded={ expanded }>
+			{ children }
+		</button>
+	),
+	ProgressBar: ( { value } ) => (
+		<div role="progressbar" aria-valuenow={ value } />
+	),
+	__experimentalHStack: ( { children } ) => <div>{ children }</div>,
+	Card: ( { children } ) => <div>{ children }</div>,
+	CardBody: ( { children } ) => <div>{ children }</div>,
+	Notice: ( { children, status } ) => (
+		<div role="status" data-status={ status }>
+			{ children }
+		</div>
+	),
+	__experimentalHeading: ( { children, level = 2 } ) => {
+		const Tag = `h${ level }`;
+		return <Tag>{ children }</Tag>;
+	},
+	__experimentalText: ( { children } ) => <p>{ children }</p>,
+} ) );
+
+import apiFetch from '@wordpress/api-fetch';
+import ImportHistory from '../../../src/components/ImportHistory';
+
+const collection = {
+	id: 10,
+	title: 'Projects',
+	path: 'projects-10',
+	is_collection: true,
+};
+
+const importWith = ( overrides ) => ( {
+	id: 'job-1',
+	source: 'notion',
+	kind: 'database',
+	document: collection,
+	status: 'done',
+	message: null,
+	processed: 5,
+	finished_at: '2026-12-02T10:00:00+00:00',
+	skipped: [],
+	...overrides,
+} );
+
+describe( 'ImportHistory', () => {
+	beforeEach( () => {
+		apiFetch.mockReset();
+		mockNavigate.mockReset();
+	} );
+
+	it( 'renders nothing without imports', async () => {
+		apiFetch.mockResolvedValue( { imports: [] } );
+
+		const { container } = render( <ImportHistory refreshKey={ 0 } /> );
+
+		await waitFor( () => expect( apiFetch ).toHaveBeenCalled() );
+		expect( container ).toBeEmptyDOMElement();
+	} );
+
+	it( 'lists what an import skipped by reason, with links to the documents', async () => {
+		apiFetch.mockResolvedValue( {
+			imports: [
+				importWith( {
+					skipped: [
+						{
+							reason: 'unsupported_property',
+							count: 1,
+							kinds: { relation: 1 },
+							documents: [
+								{
+									...collection,
+									kinds: { relation: 1 },
+									labels: [ 'Tasks' ],
+								},
+							],
+						},
+						{
+							reason: 'unsupported_block',
+							count: 5,
+							kinds: { child_page: 5 },
+							documents: [
+								{
+									id: 11,
+									title: 'Launch',
+									path: 'launch-11',
+									collection: { id: 10 },
+									kinds: { child_page: 2 },
+									labels: [],
+								},
+							],
+						},
+					],
+				} ),
+			],
+		} );
+
+		render( <ImportHistory refreshKey={ 0 } /> );
+
+		expect( await screen.findByText( 'Imports' ) ).toBeVisible();
+		expect( screen.getByText( '5 documents imported.' ) ).toBeVisible();
+		expect( screen.queryByText( '2 child pages' ) ).not.toBeInTheDocument();
+		fireEvent.click(
+			screen.getByRole( 'button', {
+				name: '6 things weren’t fully imported',
+			} )
+		);
+		expect(
+			screen.getByText( '1 property Cortext doesn’t have yet' )
+		).toBeVisible();
+		expect( screen.getByText( '“Tasks”' ) ).toBeVisible();
+		expect(
+			screen.getByText( '5 blocks Cortext doesn’t have yet' )
+		).toBeVisible();
+		expect( screen.getByText( '2 child pages' ) ).toBeVisible();
+		expect(
+			screen.getByText( 'And 3 more not listed here.' )
+		).toBeVisible();
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Launch' } ) );
+		expect( mockNavigate ).toHaveBeenCalledWith( {
+			to: '/$',
+			params: { _splat: 'launch-11' },
+		} );
+	} );
+
+	it( 'says why each thing wasn’t imported, and what to do', async () => {
+		apiFetch.mockResolvedValue( {
+			imports: [
+				importWith( {
+					skipped: [
+						{
+							reason: 'property_not_imported',
+							count: 1,
+							kinds: { rollup: 1 },
+							documents: [
+								{
+									...collection,
+									kinds: { rollup: 1 },
+									labels: [ 'Project count' ],
+									causes: [
+										{
+											cause: 'rollup_relation_skipped',
+											label: 'Project count',
+											detail: 'Project',
+										},
+									],
+								},
+							],
+						},
+						{
+							reason: 'unreadable',
+							count: 1,
+							kinds: { page: 1 },
+							documents: [
+								{
+									id: 11,
+									title: 'Launch',
+									path: 'launch-11',
+									kinds: { page: 1 },
+									labels: [],
+									causes: [ { cause: 'not_shared' } ],
+								},
+							],
+						},
+					],
+				} ),
+			],
+		} );
+
+		render( <ImportHistory refreshKey={ 0 } /> );
+
+		fireEvent.click(
+			await screen.findByRole( 'button', {
+				name: '2 things weren’t fully imported',
+			} )
+		);
+		expect(
+			screen.getByText( '1 property that couldn’t be imported' )
+		).toBeVisible();
+		expect(
+			screen.getByText(
+				'“Project count” wasn’t imported: it rolls up “Project”, which wasn’t imported.'
+			)
+		).toBeVisible();
+		expect(
+			screen.getByText(
+				'Cortext can’t see it in Notion: it isn’t shared with your integration, or it was deleted.'
+			)
+		).toBeVisible();
+		expect(
+			screen.getByText(
+				'Share it with the integration in Notion, then import again.'
+			)
+		).toBeVisible();
+	} );
+
+	it( 'says where the rest are when no document can be listed', async () => {
+		apiFetch.mockResolvedValue( {
+			imports: [
+				importWith( {
+					skipped: [
+						{
+							reason: 'unreadable',
+							count: 1,
+							kinds: { page: 1 },
+							documents: [],
+						},
+					],
+				} ),
+			],
+		} );
+
+		render( <ImportHistory refreshKey={ 0 } /> );
+		fireEvent.click(
+			await screen.findByRole( 'button', {
+				name: '1 thing wasn’t fully imported',
+			} )
+		);
+
+		expect(
+			screen.getByText(
+				'In documents you can’t open from here, like ones in Trash.'
+			)
+		).toBeVisible();
+	} );
+
+	it( 'says when everything was imported, and why an import stopped', async () => {
+		apiFetch.mockResolvedValue( {
+			imports: [
+				importWith( { id: 'job-2' } ),
+				importWith( {
+					id: 'job-1',
+					document: null,
+					status: 'error',
+					processed: 2,
+					message:
+						'The collection was moved to Trash, so the import stopped.',
+				} ),
+			],
+		} );
+
+		render( <ImportHistory refreshKey={ 0 } /> );
+
+		expect(
+			await screen.findByText(
+				'5 documents imported. Everything was imported.'
+			)
+		).toBeVisible();
+		expect(
+			screen.getByText(
+				'2 documents imported. The collection was moved to Trash, so the import stopped.'
+			)
+		).toBeVisible();
+		expect(
+			screen.getByText( 'A collection that’s gone now' )
+		).toBeVisible();
+	} );
+
+	it( 'loads again when the refresh key changes', async () => {
+		apiFetch.mockResolvedValue( { imports: [] } );
+		const { rerender } = render( <ImportHistory refreshKey={ 0 } /> );
+		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 1 ) );
+
+		apiFetch.mockResolvedValue( { imports: [ importWith() ] } );
+		rerender( <ImportHistory refreshKey={ 1 } /> );
+
+		expect( await screen.findByText( 'Imports' ) ).toBeVisible();
+		expect( apiFetch ).toHaveBeenCalledTimes( 2 );
+	} );
+
+	it( 'shows an import running here with its progress', async () => {
+		apiFetch.mockResolvedValue( { imports: [] } );
+
+		render(
+			<ImportHistory
+				refreshKey={ 0 }
+				jobs={ [
+					{
+						key: 'a',
+						title: 'Handbook',
+						status: 'running',
+						phase: 'content',
+						contentDone: 3,
+						contentTotal: 12,
+					},
+				] }
+			/>
+		);
+
+		expect( await screen.findByText( 'Handbook' ) ).toBeVisible();
+		expect(
+			screen.getByText( 'Bringing in content: 3 of 12 documents…' )
+		).toBeVisible();
+		expect( screen.getByRole( 'progressbar' ) ).toBeVisible();
+		expect(
+			screen.getByText( 'Keep this tab open until they finish.' )
+		).toBeVisible();
+	} );
+
+	it( 'shows an import finished here once, open, with its notes', async () => {
+		apiFetch.mockResolvedValue( {
+			imports: [
+				importWith( {
+					id: 'job-1',
+					skipped: [
+						{
+							reason: 'unsupported_block',
+							count: 2,
+							kinds: { child_page: 2 },
+							documents: [],
+						},
+					],
+				} ),
+			],
+		} );
+
+		render(
+			<ImportHistory
+				refreshKey={ 0 }
+				jobs={ [
+					{
+						key: 'a',
+						job_id: 'job-1',
+						title: 'Tasks',
+						status: 'done',
+						noteLines: [ 'Score wasn’t imported.' ],
+					},
+				] }
+			/>
+		);
+
+		expect(
+			await screen.findByText( 'Score wasn’t imported.' )
+		).toBeVisible();
+		expect( screen.getAllByText( '5 documents imported.' ) ).toHaveLength(
+			1
+		);
+		expect(
+			screen.getByText( '2 blocks Cortext doesn’t have yet' )
+		).toBeVisible();
+	} );
+
+	it( 'shows an import waiting its turn without progress', async () => {
+		apiFetch.mockResolvedValue( { imports: [] } );
+
+		render(
+			<ImportHistory
+				refreshKey={ 0 }
+				jobs={ [ { key: 'a', title: 'Roadmap', status: 'queued' } ] }
+			/>
+		);
+
+		expect(
+			await screen.findByText( 'Waiting for the imports before it…' )
+		).toBeVisible();
+		expect( screen.queryByRole( 'progressbar' ) ).not.toBeInTheDocument();
+		expect(
+			screen.getByText( 'Keep this tab open until they finish.' )
+		).toBeVisible();
+	} );
+
+	it( 'doesn’t say everything was imported when the import left notes', async () => {
+		apiFetch.mockResolvedValue( {
+			imports: [ importWith( { id: 'job-1' } ) ],
+		} );
+
+		render(
+			<ImportHistory
+				refreshKey={ 0 }
+				jobs={ [
+					{
+						key: 'a',
+						job_id: 'job-1',
+						title: 'Tasks',
+						status: 'done',
+						noteLines: [ '“Board” wasn’t imported.' ],
+					},
+				] }
+			/>
+		);
+
+		expect(
+			await screen.findByText( '“Board” wasn’t imported.' )
+		).toBeVisible();
+		expect( screen.getByText( '5 documents imported.' ) ).toBeVisible();
+	} );
+
+	it( 'says why an import started here failed before the list has it', async () => {
+		apiFetch.mockResolvedValue( { imports: [] } );
+
+		render(
+			<ImportHistory
+				refreshKey={ 0 }
+				jobs={ [
+					{
+						key: 'a',
+						title: 'Tasks',
+						status: 'error',
+						message: 'Notion said no.',
+					},
+				] }
+			/>
+		);
+
+		expect(
+			await screen.findByText( 'Couldn’t finish the import.' )
+		).toBeVisible();
+		expect( screen.getByText( 'Notion said no.' ) ).toBeVisible();
+		expect( screen.queryByRole( 'progressbar' ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'keeps older imports short until asked for the rest', async () => {
+		apiFetch.mockResolvedValue( {
+			imports: [ 1, 2, 3, 4, 5 ].map( ( n ) =>
+				importWith( { id: `job-${ n }`, processed: n } )
+			),
+		} );
+
+		render( <ImportHistory refreshKey={ 0 } /> );
+		const button = await screen.findByRole( 'button', {
+			name: 'Show 2 more',
+		} );
+		expect(
+			screen.queryByText(
+				'5 documents imported. Everything was imported.'
+			)
+		).not.toBeInTheDocument();
+
+		fireEvent.click( button );
+		expect(
+			screen.getByText( '5 documents imported. Everything was imported.' )
+		).toBeVisible();
+	} );
+
+	it( 'says so when the list can’t load', async () => {
+		apiFetch.mockRejectedValue( new Error( 'nope' ) );
+
+		render( <ImportHistory refreshKey={ 0 } /> );
+
+		expect(
+			await screen.findByText( 'Couldn’t load recent imports.' )
+		).toBeVisible();
+	} );
+} );

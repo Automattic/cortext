@@ -60,4 +60,18 @@ describe( 'nextViewAfterRowCreated', () => {
 			view
 		);
 	} );
+
+	it( 'refreshes in place when a group can place the new row anywhere', () => {
+		const view = {
+			...baseView,
+			groupBy: {
+				field: 'field-1',
+				direction: 'asc',
+			},
+		};
+
+		expect( nextViewAfterRowCreated( view, { totalItems: 12 } ) ).toBe(
+			view
+		);
+	} );
 } );

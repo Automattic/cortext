@@ -71,7 +71,7 @@ sockets, so a saved port is unlikely to be taken while Cortext is closed. If it
 is taken anyway, Cortext scans the band again and saves the new choice. Profiles
 created by an older build try their previous port once for the same migration
 reason. A forced change creates a new browser origin, so browser-only
-preferences and the local Notion key must be entered again. WordPress settings
+preferences must be set again. WordPress settings
 and uploads survive; blocks that embed uploaded media keep the previous origin
 in their markup and need re-inserting, because content still stores absolute
 URLs.

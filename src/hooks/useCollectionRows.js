@@ -3,6 +3,7 @@ import { addQueryArgs } from '@wordpress/url';
 import apiFetch from '@wordpress/api-fetch';
 
 import { sanitizeCalculations } from '../components/tableCalculations';
+import { filesFieldIdFromPreview } from '../components/fields/filesPreviewIds';
 import { useCollectionRowsInvalidation } from './rowInvalidation';
 
 // tech-debt.md#td-rows-not-in-core-data: collection views read rows from
@@ -56,6 +57,15 @@ function isServerSupportedSort( sort, fieldInfo ) {
 	}
 	const info = fieldInfo.get( sort.field );
 	return info?.sortable === true;
+}
+
+// A grouped view needs its rows ordered by the grouped field first, or
+// DataViews opens a group each time a new value shows up in the page.
+function isServerSupportedGroup( groupBy, fieldInfo ) {
+	if ( ! groupBy?.field ) {
+		return true;
+	}
+	return fieldInfo.get( groupBy.field )?.sortable === true;
 }
 
 function viewForServer( view ) {
@@ -279,9 +289,13 @@ function buildClientQueryArgs( collectionId ) {
 
 export function buildQueryArgs( collectionId, view, fields = [] ) {
 	const fieldInfo = fieldInfoMap( fields );
-	const serverView = isServerSupportedSort( view?.sort, fieldInfo )
-		? view
-		: { ...( view ?? {} ), sort: null };
+	const serverView = { ...( view ?? {} ) };
+	if ( ! isServerSupportedSort( view?.sort, fieldInfo ) ) {
+		serverView.sort = null;
+	}
+	if ( ! isServerSupportedGroup( view?.groupBy, fieldInfo ) ) {
+		serverView.groupBy = null;
+	}
 	return buildServerQueryArgs(
 		collectionId,
 		viewForServer( serverView ),
@@ -303,6 +317,18 @@ function projectedFields( view, fields ) {
 	const activeLayoutFields = view?.fieldsByType?.[ view?.type ];
 	if ( Array.isArray( activeLayoutFields ) ) {
 		activeLayoutFields.forEach( ( id ) => requested.add( id ) );
+	}
+	// Rows are grouped by their value even when that column is hidden.
+	if ( view?.groupBy?.field ) {
+		requested.add( view.groupBy.field );
+	}
+	// A card preview reads its files property even when that column is hidden.
+	const previewFilesFieldId =
+		view?.type !== 'table'
+			? filesFieldIdFromPreview( view?.mediaField )
+			: null;
+	if ( previewFilesFieldId ) {
+		requested.add( previewFilesFieldId );
 	}
 	const customFieldIds = fields
 		.filter( ( f ) => typeof f?.id === 'string' && /^field-/.test( f.id ) )
@@ -332,6 +358,12 @@ function buildServerQueryArgs( collectionId, view, filters = [], fields = [] ) {
 		args[ 'sort[field]' ] = view.sort.field;
 		args[ 'sort[direction]' ] =
 			view.sort.direction === 'desc' ? 'desc' : 'asc';
+	}
+
+	if ( view?.groupBy?.field ) {
+		args[ 'group[field]' ] = view.groupBy.field;
+		args[ 'group[direction]' ] =
+			view.groupBy.direction === 'desc' ? 'desc' : 'asc';
 	}
 
 	filters.forEach( ( filter, i ) => {
@@ -433,6 +465,7 @@ export function buildQueryPlan(
 	const canUseServer =
 		! options.forceClient &&
 		isServerSupportedSort( view?.sort, fieldInfo ) &&
+		isServerSupportedGroup( view?.groupBy, fieldInfo ) &&
 		! filterResult.hasUnsupported;
 
 	if ( ! canUseServer ) {

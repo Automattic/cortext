@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { DataForm, filterSortAndPaginate } from '@wordpress/dataviews/wp';
 
 import {
+	dataViewsFilterByForType,
 	elementsFromOptions,
 	mapField,
 	parseFormat,
@@ -118,6 +119,69 @@ describe( 'mapField', () => {
 				field: mapped,
 			} )
 		).toBe( '1234.5' );
+	} );
+
+	it( 'gives a Status select the three fixed groups', () => {
+		const status = mapField(
+			baseField( {
+				type: 'select',
+				status_groups: true,
+				options: '[{"value":"a","label":"A","group":"done"}]',
+			} )
+		);
+		const plain = mapField( baseField( { type: 'select' } ) );
+
+		expect( status.cortextIconType ).toBe( 'status' );
+		expect( status.cortextOptionGroups.map( ( g ) => g.id ) ).toEqual( [
+			'todo',
+			'in_progress',
+			'done',
+		] );
+		expect( status.cortextElements ).toEqual( [
+			{ value: 'a', label: 'A', group: 'done' },
+		] );
+		expect( plain.cortextIconType ).toBe( 'select' );
+		expect( plain.cortextOptionGroups ).toEqual( [] );
+	} );
+
+	it( 'lists the Status groups before its options in the filter', () => {
+		const options = '[{"value":"a","label":"A","group":"done"}]';
+		const status = mapField(
+			baseField( { type: 'select', status_groups: true, options } )
+		);
+		const plain = mapField( baseField( { type: 'select', options } ) );
+
+		expect( status.elements.map( ( e ) => e.value ) ).toEqual( [
+			'group:todo',
+			'group:in_progress',
+			'group:done',
+			'a',
+		] );
+		expect( status.sort( 'a', '', 'asc' ) ).toBeLessThan( 0 );
+		expect( plain.elements.map( ( e ) => e.value ) ).toEqual( [ 'a' ] );
+	} );
+
+	it( 'sorts a Status and a plain select by option order', () => {
+		const options =
+			'[{"value":"b","label":"B","group":"todo"},{"value":"a","label":"A","group":"done"}]';
+		const status = mapField(
+			baseField( { type: 'select', status_groups: true, options } )
+		);
+		const plain = mapField( baseField( { type: 'select', options } ) );
+
+		expect( status.sort( 'b', 'a', 'asc' ) ).toBeLessThan( 0 );
+		expect( status.sort( 'b', 'a', 'desc' ) ).toBeGreaterThan( 0 );
+		expect( status.sort( '', 'a', 'asc' ) ).toBeGreaterThan( 0 );
+		expect( plain.sort( 'b', 'a', 'asc' ) ).toBeLessThan( 0 );
+		expect( plain.sort( 'b', 'a', 'desc' ) ).toBeGreaterThan( 0 );
+		expect( plain.sort( 'a', '', 'desc' ) ).toBeLessThan( 0 );
+		// Values outside the options fall back to the stored value.
+		expect( plain.sort( 'b', 'zz', 'asc' ) ).toBeLessThan( 0 );
+		expect( plain.sort( 'yy', 'zz', 'asc' ) ).toBeLessThan( 0 );
+		expect( plain.sort( 'yy', 'zz', 'desc' ) ).toBeGreaterThan( 0 );
+
+		const noOptions = mapField( baseField( { type: 'select' } ) );
+		expect( noOptions.sort( 'beta', 'alpha', 'asc' ) ).toBeGreaterThan( 0 );
 	} );
 
 	it( 'carries server query capabilities from the REST field record', () => {
@@ -319,6 +383,14 @@ describe( 'mapField', () => {
 		expect( mapped.isMultiple ).toBeUndefined();
 	} );
 
+	it( "maps files to an editable, non-sortable DataViews 'array'", () => {
+		const mapped = mapField( baseField( { type: 'files' } ) );
+		expect( mapped.type ).toBe( 'array' );
+		expect( mapped.editable ).toBe( true );
+		expect( mapped.enableSorting ).toBe( false );
+		expect( mapped.filterBy ).toBe( false );
+	} );
+
 	it( "maps relation to a non-sortable DataViews 'array'", () => {
 		const mapped = mapField(
 			baseField( {
@@ -491,6 +563,24 @@ describe( 'mapField', () => {
 		expect( mapped.filterBy ).toBe( false );
 	} );
 
+	it( 'renders a rollup of places as a list, not one map link', () => {
+		const mapped = mapField(
+			baseField( {
+				type: 'rollup',
+				rollup_aggregator: 'show_original',
+				rollup_target_type: 'place',
+			} )
+		);
+		const { container } = render(
+			mapped.render( {
+				item: { meta: { 'field-5': [ 'Lisbon', 'Madrid' ] } },
+			} )
+		);
+
+		expect( container.textContent ).toBe( 'Lisbon, Madrid' );
+		expect( container.querySelector( 'a' ) ).toBeNull();
+	} );
+
 	it( 'renders date range rollups as start and end text', () => {
 		const mapped = mapField(
 			baseField( {
@@ -514,6 +604,47 @@ describe( 'mapField', () => {
 		);
 
 		expect( container.textContent ).toContain( '05/01/2026 - 05/03/2026' );
+	} );
+
+	it( 'maps IDs to read-only numbers shown with their prefix', () => {
+		const mapped = mapField(
+			baseField( { type: 'unique_id', id_prefix: 'TASK' } )
+		);
+
+		expect( mapped.type ).toBe( 'integer' );
+		expect( mapped.editable ).toBe( false );
+		expect( mapped.cortextQueryType ).toBe( 'number' );
+		expect( mapped.cortextFormat ).toEqual( { id_prefix: 'TASK' } );
+		expect(
+			mapped.getValueFormatted( { item: { meta: { 'field-5': 42 } } } )
+		).toBe( 'TASK-42' );
+	} );
+
+	it( "maps phone to DataViews 'telephone' with text filters", () => {
+		const mapped = mapField(
+			baseField( {
+				type: 'phone',
+			} )
+		);
+
+		expect( mapped.type ).toBe( 'telephone' );
+		expect( mapped.editable ).toBe( true );
+		expect( mapped.enableGlobalSearch ).toBe( true );
+	} );
+
+	it( 'maps places to editable, searchable text with text filters', () => {
+		const mapped = mapField( baseField( { type: 'place' } ) );
+
+		expect( mapped.type ).toBe( 'text' );
+		expect( mapped.editable ).toBe( true );
+		expect( mapped.enableGlobalSearch ).toBe( true );
+		expect(
+			dataViewsFilterByForType( 'place', [
+				'is',
+				'contains',
+				'endsWith',
+			] )
+		).toEqual( { operators: [ 'is', 'contains' ] } );
 	} );
 
 	it( "maps email to DataViews 'email'", () => {

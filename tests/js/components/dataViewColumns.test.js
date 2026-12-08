@@ -14,6 +14,10 @@ import {
 	withColumnWidth,
 	withNewlyVisibleFields,
 } from '../../../src/components/dataViewColumns';
+import {
+	adaptViewForDataViews,
+	mergeDataViewsChange,
+} from '../../../src/components/dataViewAdapter';
 
 describe( 'getMinWidth', () => {
 	it( 'returns the per-type floor for types that need extra room', () => {
@@ -183,6 +187,17 @@ describe( 'pruneFiltersForFields', () => {
 	} );
 } );
 
+// The keys `Importer::view_hash` reads.
+const IMPORTED_VIEW_KEYS = [
+	'type',
+	'fields',
+	'fieldsByType',
+	'sort',
+	'filters',
+	'groupBy',
+	'mediaField',
+];
+
 describe( 'normalizeView', () => {
 	const baseView = () => ( {
 		type: 'table',
@@ -200,6 +215,138 @@ describe( 'normalizeView', () => {
 		);
 		expect( next ).toBe( view );
 	} );
+
+	// `Importer::apply_view` hashes the view it writes to tell later whether
+	// it changed in Cortext, so opening the collection mustn't rewrite it.
+	it.each( [
+		[
+			'table',
+			{
+				type: 'table',
+				fields: [ TITLE_FIELD_ID, 'field-1', 'field-2' ],
+				groupBy: { field: 'field-1', direction: 'asc' },
+				layout: {
+					density: 'compact',
+					styles: { 'field-2': { width: 120 } },
+				},
+				layoutByType: {
+					table: {
+						density: 'compact',
+						styles: { 'field-2': { width: 120 } },
+					},
+					grid: { previewSize: 230 },
+					list: {},
+				},
+				fieldsByType: { grid: [], list: [], board: [] },
+			},
+		],
+		[
+			'grid',
+			{
+				type: 'grid',
+				fields: [ TITLE_FIELD_ID, 'field-1', 'field-2' ],
+				mediaField: 'cover',
+				layout: { previewSize: 230 },
+				layoutByType: {
+					table: { density: 'compact' },
+					grid: { previewSize: 230 },
+					list: {},
+				},
+				fieldsByType: { grid: [ 'field-2' ], list: [], board: [] },
+			},
+		],
+		[
+			'board',
+			{
+				type: 'board',
+				fields: [ TITLE_FIELD_ID, 'field-1', 'field-2' ],
+				mediaField: 'cover',
+				layout: {
+					previewSize: 230,
+					groupField: 'field-1',
+					statusColumns: 'groups',
+				},
+				layoutByType: {
+					table: { density: 'compact' },
+					grid: { previewSize: 230 },
+					list: {},
+					board: {
+						previewSize: 230,
+						groupField: 'field-1',
+						statusColumns: 'groups',
+					},
+				},
+				fieldsByType: { grid: [], list: [], board: [ 'field-2' ] },
+			},
+		],
+		[
+			'grid with a files preview',
+			{
+				type: 'grid',
+				fields: [ TITLE_FIELD_ID, 'field-1', 'field-2' ],
+				mediaField: 'preview-field-2',
+				layout: { previewSize: 230 },
+				layoutByType: {
+					table: { density: 'compact' },
+					grid: { previewSize: 230 },
+					list: {},
+				},
+				fieldsByType: { grid: [ 'field-1' ], list: [], board: [] },
+			},
+		],
+	] )(
+		'keeps the %s view a Notion import writes as it is',
+		( _type, settings ) => {
+			const view = {
+				sort: { field: 'field-2', direction: 'desc' },
+				filters: [
+					{ field: 'field-1', operator: 'isAny', value: [ 'Done' ] },
+				],
+				calculations: {},
+				perPage: 25,
+				page: 1,
+				search: '',
+				rowDetailMode: 'side',
+				...settings,
+			};
+			const next = normalizeView(
+				view,
+				new Set( [
+					TITLE_FIELD_ID,
+					'cover',
+					'field-1',
+					'field-2',
+					'preview-field-2',
+				] ),
+				{
+					fields: [
+						{ id: TITLE_FIELD_ID, cortextType: 'title' },
+						{ id: 'field-1', cortextType: 'select' },
+						{ id: 'field-2', cortextType: 'number' },
+					],
+				}
+			);
+			expect( next ).toBe( view );
+
+			// Nor may a change from the toolbar that leaves these settings
+			// alone, like the page size.
+			const saved = mergeDataViewsChange(
+				view,
+				adaptViewForDataViews( view )
+			);
+			for ( const key of IMPORTED_VIEW_KEYS ) {
+				expect( saved[ key ] ).toEqual( view[ key ] );
+			}
+			expect( saved.layout.styles ).toEqual( view.layout.styles );
+			// For a board, `Importer::view_hash` also reads its grouping.
+			expect( saved.layoutByType.board?.groupField ).toEqual(
+				view.layoutByType.board?.groupField
+			);
+			expect( saved.layoutByType.board?.statusColumns ).toEqual(
+				view.layoutByType.board?.statusColumns
+			);
+		}
+	);
 
 	it( 'drops fields whose ids are no longer in the schema', () => {
 		const view = baseView();
@@ -483,6 +630,23 @@ describe( 'normalizeView', () => {
 		} );
 	} );
 
+	it( 'drops a board grouping by a removed property', () => {
+		const view = {
+			...baseView(),
+			layoutByType: {
+				board: { groupField: 'field-removed', statusColumns: 'groups' },
+			},
+		};
+		const next = normalizeView(
+			view,
+			new Set( [ TITLE_FIELD_ID, 'field-1' ] )
+		);
+
+		expect( next.layoutByType ).toEqual( {
+			board: { statusColumns: 'groups' },
+		} );
+	} );
+
 	it( 'prunes stale fields from fieldsByType buckets', () => {
 		const view = {
 			...baseView(),
@@ -576,33 +740,6 @@ describe( 'withNewlyVisibleFields', () => {
 			'field-99',
 			'field-2',
 		] );
-	} );
-
-	it( 'appends a built-in property picked from Add property', () => {
-		const view = { fields: [ TITLE_FIELD_ID, 'field-1' ] };
-		const withBuiltIn = [
-			...fields,
-			{ id: 'created_at', editable: false },
-		];
-		const next = withNewlyVisibleFields(
-			view,
-			withBuiltIn,
-			new Set( withBuiltIn.map( ( field ) => field.id ) ),
-			'created_at'
-		);
-		expect( next.fields ).toEqual( [
-			TITLE_FIELD_ID,
-			'field-1',
-			'created_at',
-		] );
-		expect(
-			withNewlyVisibleFields(
-				next,
-				withBuiltIn,
-				new Set( withBuiltIn.map( ( field ) => field.id ) ),
-				'created_at'
-			)
-		).toBe( next );
 	} );
 
 	it( 'leaves first-render saved views alone', () => {

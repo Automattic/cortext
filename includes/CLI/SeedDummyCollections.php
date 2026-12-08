@@ -13,8 +13,11 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\CLI\Dev\SeedImageFetcher;
 use Cortext\Documents;
-use Cortext\FieldValues\DateTimeValue;
+use Cortext\FieldValues\FieldValueStore;
+use Cortext\FieldValues\PlaceValue;
+use Cortext\Fields\DateValue;
 use Cortext\Fields\FieldDefaults;
+use Cortext\Fields\OptionGroups;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -41,13 +44,25 @@ final class SeedDummyCollections {
 	 * trait, an archive, a lock), so someone who undoes it keeps it undone.
 	 */
 	private const SEEDED_ONCE_META          = '_cortext_seeded_once';
-	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-01-bookshelf-picks-copy';
+	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-03-svg-icons';
 	private const ENTRY_CONTENT_VERSION     = 'public-beta-row-seed-2026-06-02-humanized';
 	private const SEED_LOOKUP_POST_STATUSES = array(
 		'draft',
 		'private',
 		'publish',
 		Documents::STATUS_ARCHIVED,
+	);
+
+	/**
+	 * A flag drawn as an `svg` icon, the shape imported Notion icons take.
+	 */
+	private const FLAG_ICON = array(
+		'type'    => 'svg',
+		'viewBox' => '0 0 20 20',
+		'paths'   => array(
+			array( 'd' => 'M4 2h1.5v16H4zM6.5 3H16l-2.25 3.5L16 10H6.5z' ),
+		),
+		'color'   => 'blue',
 	);
 
 	/**
@@ -131,16 +146,18 @@ final class SeedDummyCollections {
 	 *
 	 * Bundled images ship in the repo, so keep them CC0 or public domain.
 	 * The live sources used for quick local samples are not always safe to
-	 * commit. The current bundle uses CC0 art from the Met; see
+	 * commit. The current bundle uses CC0 art from the Met, plus public-domain
+	 * covers and illustrations for the Jane Austen rows; see
 	 * `seed-assets/CREDITS.md`. If you re-prefetch, replace anything new with
-	 * CC0 artwork before committing it.
+	 * CC0 or public-domain artwork before committing it.
 	 *
 	 * [--with-real-images]
-	 * : Real-images mode: skip the CC0 bundle and fetch each row's real image
+	 * : Real-images mode: skip the bundle and fetch each row's real image
 	 * live. Authors/musicians get their Wikimedia Commons portrait; books and
 	 * albums get the real cover from Open Library or the Cover Art Archive,
 	 * used as both the cover and the icon (a picsum photo fills in when no
-	 * match is found).
+	 * match is found). A row cover bundled in `seed-assets/covers/` still
+	 * takes precedence over the fetched one.
 	 * Cached via WP transients so a `--reset` reseed reuses prior lookups.
 	 * Images stay in the WP media library, never in the repo, so the
 	 * plugin doesn't redistribute publishers' artwork.
@@ -472,6 +489,7 @@ final class SeedDummyCollections {
 	private function compact_seed_entry_titles(): array {
 		$titles = array(
 			'authors'    => array(
+				'Jane Austen',
 				'Virginia Woolf',
 				'Franz Kafka',
 				'Mary Shelley',
@@ -488,6 +506,10 @@ final class SeedDummyCollections {
 				'Spiegel and Grau',
 			),
 			'books'      => array(
+				'Pride and Prejudice',
+				'Emma',
+				'Persuasion',
+				'Sense and Sensibility',
 				'Mrs Dalloway',
 				'The Trial',
 				'Frankenstein',
@@ -763,7 +785,7 @@ final class SeedDummyCollections {
 				'title'  => 'Public beta kickoff',
 				'traits' => array(
 					'meetings' => array(
-						'Date' => '2026-06-02T10:00:00',
+						'Date' => '2026-06-02T10:00:00/2026-06-02T11:00:00',
 						'Type' => 'Planning',
 					),
 				),
@@ -773,7 +795,7 @@ final class SeedDummyCollections {
 				'title'  => 'Weekly sync, June 9',
 				'traits' => array(
 					'meetings' => array(
-						'Date' => '2026-06-09T09:30:00',
+						'Date' => '2026-06-09T09:30:00/2026-06-09T10:00:00',
 						'Type' => 'Weekly sync',
 					),
 				),
@@ -783,7 +805,7 @@ final class SeedDummyCollections {
 				'title'  => 'Relation polish retro',
 				'traits' => array(
 					'meetings' => array(
-						'Date' => '2026-06-19T16:00:00',
+						'Date' => '2026-06-19T16:00:00/2026-06-19T17:00:00',
 						'Type' => 'Retro',
 					),
 				),
@@ -820,6 +842,31 @@ final class SeedDummyCollections {
 		);
 	}
 
+	/**
+	 * Builds a Status field spec: a select whose options sit in the fixed
+	 * workflow groups, some with an icon of their group.
+	 *
+	 * @param array<string,array<string,string>> $groups Group id => label => color.
+	 * @param array<string,string>               $icons  Label => icon id.
+	 */
+	private function status_field( array $groups, array $icons = array() ): array {
+		$options = array();
+		foreach ( $groups as $group => $group_options ) {
+			foreach ( $this->field_options( $group_options ) as $option ) {
+				$option['group'] = $group;
+				if ( isset( $icons[ $option['label'] ] ) ) {
+					$option['icon'] = $icons[ $option['label'] ];
+				}
+				$options[] = $option;
+			}
+		}
+		return array(
+			'type'          => 'select',
+			'status_groups' => true,
+			'options'       => OptionGroups::assign( $options, true ),
+		);
+	}
+
 	private function multiselect_field( array $options ): array {
 		return array(
 			'type'    => 'multiselect',
@@ -839,6 +886,22 @@ final class SeedDummyCollections {
 		return array(
 			'type'          => 'number',
 			'number_format' => $format,
+		);
+	}
+
+	/**
+	 * Builds a place value: the text a place property shows and the
+	 * coordinates its map link points at.
+	 *
+	 * @param string $name Place name.
+	 * @param float  $lat  Latitude.
+	 * @param float  $lon  Longitude.
+	 * @return array{name:string,coords:string}
+	 */
+	private function place( string $name, float $lat, float $lon ): array {
+		return array(
+			'name'   => $name,
+			'coords' => PlaceValue::format_coords( $lat, $lon ),
 		);
 	}
 
@@ -877,6 +940,7 @@ final class SeedDummyCollections {
 					'Era'     => $this->select_field(
 						array(
 							'Classical'     => 'purple',
+							'Regency'       => 'orange',
 							'Modernist'     => 'blue',
 							'Postwar'       => 'green',
 							'Contemporary'  => 'pink',
@@ -934,6 +998,15 @@ final class SeedDummyCollections {
 						'Genres'  => array( 'Fiction', 'Essays' ),
 						'Website' => '',
 						'Notes'   => 'Novels about memory, inheritance, language, and American history.',
+					),
+					array(
+						'title'   => 'Jane Austen',
+						'Country' => 'United Kingdom',
+						'Born'    => 1775,
+						'Era'     => 'Regency',
+						'Genres'  => array( 'Fiction' ),
+						'Website' => '',
+						'Notes'   => 'Courtship novels sharper than their reputation: money, class, and who gets to choose.',
 					),
 					array(
 						'title'   => 'Virginia Woolf',
@@ -1366,6 +1439,66 @@ final class SeedDummyCollections {
 						'Notes'  => 'Paired with the modernist reading notes page.',
 					),
 					array(
+						'title'  => 'Sense and Sensibility',
+						'Year'   => 1811,
+						'Genre'  => 'Classic',
+						'Pages'  => 409,
+						'Status' => 'Wishlist',
+						'Rating' => 0,
+						'Read?'  => false,
+						'Notes'  => 'Two sisters, two temperaments, one shrinking inheritance.',
+					),
+					array(
+						'title'  => 'Pride and Prejudice',
+						'Year'   => 1813,
+						'Genre'  => 'Classic',
+						'Pages'  => 480,
+						'Status' => 'Finished',
+						'Rating' => 5,
+						'Read?'  => true,
+						'Notes'  => 'First impressions, revised. The opening line still earns its fame.',
+					),
+					array(
+						'title'  => 'Mansfield Park',
+						'Year'   => 1814,
+						'Genre'  => 'Classic',
+						'Pages'  => 507,
+						'Status' => 'Finished',
+						'Rating' => 3,
+						'Read?'  => true,
+						'Notes'  => 'The quietest heroine, the loudest house.',
+					),
+					array(
+						'title'  => 'Emma',
+						'Year'   => 1815,
+						'Genre'  => 'Classic',
+						'Pages'  => 474,
+						'Status' => 'Reading',
+						'Rating' => 4,
+						'Read?'  => false,
+						'Notes'  => 'A matchmaker who gets everyone wrong, herself included.',
+					),
+					array(
+						'title'  => 'Northanger Abbey',
+						'Year'   => 1817,
+						'Genre'  => 'Classic',
+						'Pages'  => 251,
+						'Status' => 'Unread',
+						'Rating' => 0,
+						'Read?'  => false,
+						'Notes'  => 'A gothic parody that teases its own readers.',
+					),
+					array(
+						'title'  => 'Persuasion',
+						'Year'   => 1817,
+						'Genre'  => 'Classic',
+						'Pages'  => 249,
+						'Status' => 'Finished',
+						'Rating' => 5,
+						'Read?'  => true,
+						'Notes'  => 'Second chances, eight years late. The letter chapter.',
+					),
+					array(
 						'title'  => 'The Trial',
 						'Year'   => 1925,
 						'Genre'  => 'Classic',
@@ -1768,6 +1901,7 @@ final class SeedDummyCollections {
 					),
 					'Website'      => 'url',
 					'Notes'        => 'text',
+					'Photos'       => 'files',
 				),
 				'entries' => array(
 					array(
@@ -3309,7 +3443,8 @@ final class SeedDummyCollections {
 						)
 					),
 					'Email'    => 'email',
-					'Location' => 'text',
+					'Phone'    => 'phone',
+					'Location' => 'place',
 					'Capacity' => $this->number_field(
 						array(
 							'display'  => 'ring',
@@ -3324,7 +3459,8 @@ final class SeedDummyCollections {
 						'Role'     => 'Lead',
 						'Team'     => 'Product',
 						'Email'    => 'miguel@example.com',
-						'Location' => 'Lisbon',
+						'Phone'    => '+1 555-0101',
+						'Location' => $this->place( 'Lisbon', 38.7223, -9.1393 ),
 						'Capacity' => 80,
 						'Notes'    => 'Product direction and the first-run experience.',
 					),
@@ -3333,7 +3469,8 @@ final class SeedDummyCollections {
 						'Role'     => 'Engineer',
 						'Team'     => 'Platform',
 						'Email'    => 'hector@example.com',
-						'Location' => 'Madrid',
+						'Phone'    => '+1 555-0102',
+						'Location' => $this->place( 'Madrid', 40.4168, -3.7038 ),
 						'Capacity' => 70,
 						'Notes'    => 'Core shell, editor, and relation work.',
 					),
@@ -3342,7 +3479,8 @@ final class SeedDummyCollections {
 						'Role'     => 'Designer',
 						'Team'     => 'Design',
 						'Email'    => 'ava@example.com',
-						'Location' => 'Toronto',
+						'Phone'    => '+1 555-0103',
+						'Location' => $this->place( 'Toronto', 43.6532, -79.3832 ),
 						'Capacity' => 60,
 						'Notes'    => 'Interaction design and polish passes.',
 					),
@@ -3351,7 +3489,8 @@ final class SeedDummyCollections {
 						'Role'     => 'Researcher',
 						'Team'     => 'Research',
 						'Email'    => 'sam@example.com',
-						'Location' => 'Chicago',
+						'Phone'    => '+1 555-0104',
+						'Location' => $this->place( 'Chicago', 41.8781, -87.6298 ),
 						'Capacity' => 50,
 						'Notes'    => 'Competitive research and user notes.',
 					),
@@ -3360,7 +3499,8 @@ final class SeedDummyCollections {
 						'Role'     => 'Writer',
 						'Team'     => 'Docs',
 						'Email'    => 'nora@example.com',
-						'Location' => 'London',
+						'Phone'    => '+1 555-0105',
+						'Location' => $this->place( 'London', 51.5072, -0.1276 ),
 						'Capacity' => 65,
 						'Notes'    => 'Guides, release notes, and first-run copy.',
 					),
@@ -3369,7 +3509,8 @@ final class SeedDummyCollections {
 						'Role'     => 'Engineer',
 						'Team'     => 'Product',
 						'Email'    => 'leo@example.com',
-						'Location' => 'Paris',
+						'Phone'    => '+1 555-0106',
+						'Location' => $this->place( 'Paris', 48.8566, 2.3522 ),
 						'Capacity' => 55,
 						'Notes'    => 'DataViews workflows and inline editing.',
 					),
@@ -3378,7 +3519,8 @@ final class SeedDummyCollections {
 						'Role'     => 'Designer',
 						'Team'     => 'Design',
 						'Email'    => 'mina@example.com',
-						'Location' => 'Seoul',
+						'Phone'    => '+1 555-0107',
+						'Location' => $this->place( 'Seoul', 37.5665, 126.978 ),
 						'Capacity' => 45,
 						'Notes'    => 'Visual systems and accessibility checks.',
 					),
@@ -3387,7 +3529,8 @@ final class SeedDummyCollections {
 						'Role'     => 'Researcher',
 						'Team'     => 'Research',
 						'Email'    => 'owen@example.com',
-						'Location' => 'Dublin',
+						'Phone'    => '+1 555-0108',
+						'Location' => $this->place( 'Dublin', 53.3498, -6.2603 ),
 						'Capacity' => 40,
 						'Notes'    => 'Content modeling examples and import notes.',
 					),
@@ -3396,7 +3539,8 @@ final class SeedDummyCollections {
 						'Role'     => 'Lead',
 						'Team'     => 'Platform',
 						'Email'    => 'priya@example.com',
-						'Location' => 'Mumbai',
+						'Phone'    => '+1 555-0109',
+						'Location' => $this->place( 'Mumbai', 19.076, 72.8777 ),
 						'Capacity' => 70,
 						'Notes'    => 'Technical planning and release triage.',
 					),
@@ -3405,7 +3549,8 @@ final class SeedDummyCollections {
 						'Role'     => 'Writer',
 						'Team'     => 'Docs',
 						'Email'    => 'eli@example.com',
-						'Location' => 'Prague',
+						'Phone'    => '+1 555-0110',
+						'Location' => $this->place( 'Prague', 50.0755, 14.4378 ),
 						'Capacity' => 50,
 						'Notes'    => 'Field guides and short walkthroughs.',
 					),
@@ -3414,7 +3559,8 @@ final class SeedDummyCollections {
 						'Role'     => 'Engineer',
 						'Team'     => 'Platform',
 						'Email'    => 'rae@example.com',
-						'Location' => 'Vancouver',
+						'Phone'    => '+1 555-0111',
+						'Location' => $this->place( 'Vancouver', 49.2827, -123.1207 ),
 						'Capacity' => 60,
 						'Notes'    => 'Performance, pagination, and state cleanup.',
 					),
@@ -3578,13 +3724,19 @@ final class SeedDummyCollections {
 				'slug'    => 'tasks',
 				'icon'    => '✅',
 				'fields'  => array(
-					'Status'   => $this->select_field(
+					'Status'   => $this->status_field(
 						array(
-							'Todo'    => 'gray',
-							'Doing'   => 'yellow',
-							'Review'  => 'purple',
-							'Done'    => 'green',
-							'Blocked' => 'red',
+							'todo'        => array( 'Todo' => 'gray' ),
+							'in_progress' => array(
+								'Doing'   => 'yellow',
+								'Review'  => 'purple',
+								'Blocked' => 'red',
+							),
+							'done'        => array( 'Done' => 'green' ),
+						),
+						array(
+							'Review'  => 'in_review',
+							'Blocked' => 'paused',
 						)
 					),
 					'Type'     => $this->select_field(
@@ -4092,12 +4244,12 @@ final class SeedDummyCollections {
 				'Pinned?' => false,
 				'body'    => array(
 					$this->paragraph( 'Things the sample workspace should show without anyone setting them up:' ),
-					$this->list_block(
+					$this->to_do_list(
 						array(
-							'Relations in both directions, with rollups.',
-							'Rows that belong to more than one collection.',
-							'Covers and icons that load offline.',
-							'Pages with collection views inside them.',
+							'Relations in both directions, with rollups.' => true,
+							'Rows that belong to more than one collection.' => true,
+							'Covers and icons that load offline.'         => false,
+							'Pages with collection views inside them.'    => false,
 						)
 					),
 				),
@@ -4123,10 +4275,10 @@ final class SeedDummyCollections {
 						)
 					),
 					$this->heading( 'Action items', 2 ),
-					$this->list_block(
+					$this->to_do_list(
 						array(
-							'Hector: connect the catalog records.',
-							'Nora: rewrite the welcome page.',
+							'Hector: connect the catalog records.' => true,
+							'Nora: rewrite the welcome page.'      => false,
 						)
 					),
 				),
@@ -4205,6 +4357,14 @@ final class SeedDummyCollections {
 								'Open any row to see how a record can also read like a page.',
 							)
 						),
+						$this->callout_block(
+							$this->paragraph( 'Type / anywhere to add a block, like a callout such as this one.' ),
+							array(
+								'type'  => 'emoji',
+								'value' => '💡',
+							),
+							'gray-tint'
+						),
 					)
 				),
 				'children'       => array(
@@ -4224,6 +4384,14 @@ final class SeedDummyCollections {
 										'Read Modeling guide for the thinking behind the structure.',
 									),
 									true
+								),
+								$this->callout_block(
+									$this->paragraph( 'Every document in a collection is also a page. Open one and keep writing below its properties.' ),
+									array(
+										'type' => 'wp',
+										'name' => 'info',
+									),
+									'blue-tint'
 								),
 								$this->columns_block(
 									array(
@@ -4246,6 +4414,26 @@ final class SeedDummyCollections {
 												array( 'Status', 'Owner', 'Progress' )
 											),
 										),
+									)
+								),
+								$this->heading( 'Learn more', 2 ),
+								$this->paragraph( 'Paste a link on an empty line and pick Bookmark to show it as a card like these.' ),
+								$this->bookmark_block(
+									'https://wordpress.org/documentation/',
+									array(
+										'title'       => 'Documentation | WordPress.org',
+										'description' => "We've got a variety of resources to help you get the most out of WordPress.",
+										'image'       => 'https://wordpress.org/files/2022/08/embed-image.png',
+										'icon'        => 'https://s.w.org/favicon.ico?2',
+									)
+								),
+								$this->bookmark_block(
+									'https://developer.wordpress.org/block-editor/',
+									array(
+										'title'       => 'Block Editor Handbook | Developer.WordPress.org',
+										'description' => 'Welcome to the Block Editor Handbook.',
+										'image'       => 'https://developer.wordpress.org/wp-content/themes/wporg-developer-2023/images/opengraph-image.png',
+										'icon'        => 'https://s.w.org/favicon.ico?2',
 									)
 								),
 							)
@@ -4340,6 +4528,32 @@ final class SeedDummyCollections {
 								),
 								$this->data_view_block( $collection_ids['bugs'] ?? 0 ),
 								$this->data_view_block( $collection_ids['people'] ?? 0 ),
+								$this->heading( 'Boards', 2 ),
+								$this->paragraph( 'The same tasks and projects as boards, with a column for each status. Drag a card to another column to change its status, or up and down to change its place.' ),
+								$this->data_view_block(
+									$collection_ids['tasks'] ?? 0,
+									$this->view_with(
+										$collection_ids['tasks'] ?? 0,
+										array(
+											'board' => array(
+												'groupBy' => 'Status',
+												'cards'   => array( 'Type', 'Due' ),
+											),
+										)
+									)
+								),
+								$this->data_view_block(
+									$collection_ids['projects'] ?? 0,
+									$this->view_with(
+										$collection_ids['projects'] ?? 0,
+										array(
+											'board' => array(
+												'groupBy' => 'Status',
+												'cards'   => array( 'Priority' ),
+											),
+										)
+									)
+								),
 								$this->heading( 'Team picks', 2 ),
 								$this->paragraph( 'Books and albums the team recommends. Each one is the same row you find in Bookshelf or Music Catalog.' ),
 								$this->data_view_block( $collection_ids['recommendations'] ?? 0 ),
@@ -4348,10 +4562,15 @@ final class SeedDummyCollections {
 						'children' => array(
 							array(
 								'title'   => 'Public beta plan',
-								'icon'    => '🧩',
+								'icon'    => self::FLAG_ICON,
 								'content' => $this->page_content(
 									array(
 										$this->paragraph( 'Use this page like a lightweight project brief. The task view stays next to the notes, so the plan, tasks, and owners are in one place.' ),
+										$this->callout_block(
+											$this->paragraph( 'Beta opens once every task below is done.' ),
+											self::FLAG_ICON,
+											'blue-tint'
+										),
 										$this->mention_paragraph(
 											'This brief is for %s, which %s owns. Open either one and this page shows up in its backlinks.',
 											array(
@@ -4374,7 +4593,7 @@ final class SeedDummyCollections {
 											$this->view_with(
 												$collection_ids['tasks'] ?? 0,
 												array(
-													'filters' => array( 'Status' => array( 'isNone', array( 'Done' ) ) ),
+													'filters' => array( 'Status' => array( 'isNone', array( 'group:done' ) ) ),
 													'sort' => array( 'Due', 'asc' ),
 												)
 											)
@@ -4469,9 +4688,10 @@ final class SeedDummyCollections {
 								$this->data_view_block(
 									$collection_ids['musicians'] ?? 0,
 									array(
-										'type'         => 'list',
+										'type'         => 'grid',
+										'mediaField'   => $this->files_preview_field_id( $collection_ids['musicians'] ?? 0, 'Photos' ),
 										'fieldsByType' => array(
-											'list' => $this->data_view_field_ids_by_titles(
+											'grid' => $this->data_view_field_ids_by_titles(
 												$collection_ids['musicians'] ?? 0,
 												array( 'Country', 'Genres', 'Album count' )
 											),
@@ -4775,6 +4995,10 @@ final class SeedDummyCollections {
 
 		$type = $icon['type'] ?? '';
 
+		if ( 'svg' === $type ) {
+			return DocumentIdentity::sanitize( (string) wp_json_encode( $icon ) );
+		}
+
 		if ( 'wp' === $type && ! empty( $icon['name'] ) ) {
 			$payload = array(
 				'type' => 'wp',
@@ -4815,21 +5039,25 @@ final class SeedDummyCollections {
 
 	/**
 	 * Copies a plugin-bundled image into uploads and creates an attachment
-	 * for it (or returns the existing one keyed by filename). Returns the
+	 * for it (or returns the existing one keyed by name). Returns the
 	 * attachment ID, or 0 on failure. Idempotent across reseeds.
 	 *
 	 * @param string $source_path Absolute path to the source image file.
+	 * @param string $name        Attachment name; defaults to the file name.
+	 *                            A row's icon and cover share a file name, so
+	 *                            covers pass their own.
 	 */
-	private function ensure_attachment_from_path( string $source_path ): int {
+	private function ensure_attachment_from_path( string $source_path, string $name = '' ): int {
 		if ( ! file_exists( $source_path ) ) {
 			return 0;
 		}
 
 		$filename = basename( $source_path );
+		$name     = '' !== $name ? $name : pathinfo( $filename, PATHINFO_FILENAME );
 		$existing = get_posts(
 			array(
 				'post_type'      => 'attachment',
-				'name'           => sanitize_title( pathinfo( $filename, PATHINFO_FILENAME ) ),
+				'name'           => sanitize_title( $name ),
 				'posts_per_page' => 1,
 				'fields'         => 'ids',
 				'post_status'    => 'inherit',
@@ -4855,7 +5083,7 @@ final class SeedDummyCollections {
 			array(
 				'guid'           => trailingslashit( $upload_dir['url'] ) . basename( $dest ),
 				'post_mime_type' => $filetype['type'] ?? 'image/png',
-				'post_title'     => pathinfo( $filename, PATHINFO_FILENAME ),
+				'post_title'     => $name,
 				'post_content'   => '',
 				'post_status'    => 'inherit',
 			),
@@ -4926,10 +5154,10 @@ final class SeedDummyCollections {
 	 * @param string $title           Row title.
 	 */
 	private function resolve_row_icon_meta( string $collection_slug, string $title ): string {
-		// `--with-real-images` is the real-images mode: skip the CC0 bundle for
+		// `--with-real-images` is the real-images mode: skip the bundle for
 		// every collection and fetch live instead (Commons portraits for
 		// authors/musicians, Open Library / Cover Art Archive covers for
-		// books/albums). Without the flag, every row uses the committed CC0
+		// books/albums). Without the flag, every row uses the committed
 		// bundle.
 		if ( ! $this->fetch_real_images ) {
 			$bundle_path = $this->bundled_icon_path( $collection_slug, $title );
@@ -5012,7 +5240,7 @@ final class SeedDummyCollections {
 		$key  = sanitize_title( $title );
 		$path = CORTEXT_PATH . 'seed-assets/covers/' . $slug . '-' . $key . '.jpg';
 		if ( file_exists( $path ) ) {
-			$cover_id = $this->ensure_attachment_from_path( $path );
+			$cover_id = $this->ensure_attachment_from_path( $path, 'cover-' . $slug . '-' . $key );
 			if ( $cover_id > 0 ) {
 				$this->log( sprintf( '  Cover (bundle) resolved for %s.', $title ) );
 			}
@@ -5127,6 +5355,26 @@ final class SeedDummyCollections {
 		);
 	}
 
+	/**
+	 * Builds a to-do list: a list with `toDo`, holding list items with a
+	 * `checked` attribute.
+	 *
+	 * @param array<string,bool> $items Whether each item is ticked, keyed by its text.
+	 */
+	private function to_do_list( array $items ): string {
+		$children = '';
+
+		foreach ( $items as $text => $checked ) {
+			$children .= sprintf(
+				'<!-- wp:list-item {"checked":%1$s} --><li>%2$s</li><!-- /wp:list-item -->',
+				$checked ? 'true' : 'false',
+				esc_html( (string) $text )
+			);
+		}
+
+		return '<!-- wp:list {"toDo":true} --><ul class="wp-block-list">' . $children . '</ul><!-- /wp:list -->';
+	}
+
 	private function quote_block( string $text ): string {
 		return sprintf(
 			'<!-- wp:quote --><blockquote class="wp-block-quote"><p>%s</p></blockquote><!-- /wp:quote -->',
@@ -5142,13 +5390,27 @@ final class SeedDummyCollections {
 	 * @param array<string,mixed> $spec          Any of `groupBy` (title),
 	 *                                           `sort` ([title, direction]),
 	 *                                           `filters` (title => [operator, value]),
-	 *                                           `calculations` (title => calculation).
+	 *                                           `calculations` (title => calculation),
+	 *                                           `board` (`groupBy` title, optional
+	 *                                           `statusColumns` and `cards` titles).
 	 * @return array<string,mixed>
 	 */
 	private function view_with( int $collection_id, array $spec ): array {
 		$fields = $this->attached_fields_by_title( $collection_id );
 		$id     = static fn( string $title ): string => 'field-' . (int) ( $fields[ $title ] ?? 0 );
 		$view   = array();
+
+		if ( isset( $spec['board'] ) ) {
+			$board = array( 'groupField' => $id( $spec['board']['groupBy'] ) );
+			if ( isset( $spec['board']['statusColumns'] ) ) {
+				$board['statusColumns'] = $spec['board']['statusColumns'];
+			}
+			$view['type']         = 'board';
+			$view['layoutByType'] = array( 'board' => $board );
+			$view['fieldsByType'] = array(
+				'board' => array_map( $id, $spec['board']['cards'] ?? array() ),
+			);
+		}
 
 		if ( isset( $spec['groupBy'] ) ) {
 			$view['groupBy'] = array(
@@ -5228,6 +5490,52 @@ final class SeedDummyCollections {
 			'<!-- wp:details --><details class="wp-block-details"><summary>%s</summary>%s</details><!-- /wp:details -->',
 			esc_html( $summary ),
 			$inner
+		);
+	}
+
+	/**
+	 * Builds a callout block. The PHP render adds the box and icon, so the
+	 * saved markup is only the inner blocks.
+	 *
+	 * @param string $inner      Inner block markup.
+	 * @param array  $icon       Icon value, as the callout's `icon` attribute.
+	 * @param string $background Background color slug from the callout palette.
+	 */
+	private function callout_block( string $inner, array $icon, string $background ): string {
+		return sprintf(
+			'<!-- wp:cortext/callout %1$s -->%2$s<!-- /wp:cortext/callout -->',
+			wp_json_encode(
+				array(
+					'icon'            => $icon,
+					'backgroundColor' => $background,
+				),
+				JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+			),
+			$inner
+		);
+	}
+
+	/**
+	 * A bookmark card with its details already stored, as the editor saves
+	 * them after loading the page. The site name follows the editor's rule:
+	 * the hostname without `www.`.
+	 *
+	 * @param string               $url     Link the card points to.
+	 * @param array<string,string> $details Title, description, image and icon.
+	 */
+	private function bookmark_block( string $url, array $details ): string {
+		$host = (string) wp_parse_url( $url, PHP_URL_HOST );
+
+		return sprintf(
+			'<!-- wp:cortext/bookmark %s /-->',
+			wp_json_encode(
+				array_merge(
+					array( 'url' => $url ),
+					$details,
+					array( 'siteName' => preg_replace( '/^www\./', '', $host ) )
+				),
+				JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+			)
 		);
 	}
 
@@ -5385,10 +5693,12 @@ final class SeedDummyCollections {
 				),
 				'grid'  => array(),
 				'list'  => array(),
+				'board' => array(),
 			),
 			'fieldsByType'  => array(
-				'grid' => array(),
-				'list' => array(),
+				'grid'  => array(),
+				'list'  => array(),
+				'board' => array(),
 			),
 			'rowDetailMode' => 'side',
 		);
@@ -5417,7 +5727,7 @@ final class SeedDummyCollections {
 		}
 
 		$type = 'table';
-		if ( isset( $view['type'] ) && in_array( $view['type'], array( 'table', 'grid', 'list' ), true ) ) {
+		if ( isset( $view['type'] ) && in_array( $view['type'], array( 'table', 'grid', 'list', 'board' ), true ) ) {
 			$type = $view['type'];
 		}
 
@@ -5428,7 +5738,7 @@ final class SeedDummyCollections {
 		}
 		$view['layout'] = $view['layoutByType'][ $type ];
 
-		if ( 'grid' === $type && empty( $view['mediaField'] ) ) {
+		if ( in_array( $type, array( 'grid', 'board' ), true ) && empty( $view['mediaField'] ) ) {
 			$view['mediaField'] = 'cover';
 		}
 
@@ -5441,6 +5751,18 @@ final class SeedDummyCollections {
 			'<!-- wp:cortext/data-view %s /-->',
 			wp_json_encode( $attributes )
 		);
+	}
+
+	/**
+	 * Returns the card preview id for a files property, so a grid shows the
+	 * property's first image. Falls back to the cover when it is missing.
+	 *
+	 * @param int    $collection_id Collection post ID.
+	 * @param string $title         Files property title.
+	 */
+	private function files_preview_field_id( int $collection_id, string $title ): string {
+		$field_ids = $this->data_view_field_ids_by_titles( $collection_id, array( $title ) );
+		return isset( $field_ids[0] ) ? 'preview-' . $field_ids[0] : 'cover';
 	}
 
 	/**
@@ -5560,7 +5882,9 @@ final class SeedDummyCollections {
 			'datetime'    => 128,
 			'select'      => 152,
 			'multiselect' => 220,
+			'files'       => 152,
 			'email',
+			'phone',
 			'url'         => 260,
 			default       => 'country' === $title ? 152 : 200,
 		};
@@ -5636,6 +5960,7 @@ final class SeedDummyCollections {
 			$type          = is_array( $config ) ? $config['type'] : $config;
 			$options       = is_array( $config ) && isset( $config['options'] ) ? $config['options'] : null;
 			$number_format = is_array( $config ) && isset( $config['number_format'] ) ? $config['number_format'] : null;
+			$is_status     = is_array( $config ) && ! empty( $config['status_groups'] );
 
 			$field_types[ $title ] = $type;
 
@@ -5652,6 +5977,11 @@ final class SeedDummyCollections {
 					update_post_meta( $found, 'number_format', wp_slash( MetaJson::encode( $number_format ) ) );
 				} else {
 					delete_post_meta( $found, 'number_format' );
+				}
+				if ( $is_status ) {
+					update_post_meta( $found, OptionGroups::META_KEY, '1' );
+				} else {
+					delete_post_meta( $found, OptionGroups::META_KEY );
 				}
 				$field_ids[ $title ] = $found;
 				$this->log( "Field '{$title}' already exists (ID {$found}); refreshed seed metadata." );
@@ -5678,6 +6008,9 @@ final class SeedDummyCollections {
 			if ( null !== $number_format ) {
 				update_post_meta( $field_id, 'number_format', wp_slash( MetaJson::encode( $number_format ) ) );
 			}
+			if ( $is_status ) {
+				update_post_meta( $field_id, OptionGroups::META_KEY, '1' );
+			}
 			add_post_meta( $collection_id, 'cortext_fields', $field_id );
 			$field_ids[ $title ] = $field_id;
 			$this->log( "Created field '{$title}' (ID {$field_id}, type: {$type})." );
@@ -5690,7 +6023,7 @@ final class SeedDummyCollections {
 				"field-{$field_id}",
 				array(
 					'type'         => \Cortext\Fields\FieldTypeRegistry::wp_meta_type( $type ),
-					'single'       => 'multiselect' !== $type,
+					'single'       => ! in_array( $type, array( 'multiselect', 'files' ), true ),
 					'show_in_rest' => true,
 				)
 			);
@@ -5808,10 +6141,16 @@ final class SeedDummyCollections {
 				continue;
 			}
 
+			if ( PlaceValue::TYPE === $field_types[ $field_name ] ) {
+				update_post_meta( $entry_id, PlaceValue::coords_key( $field_id ), $value['coords'] );
+				$value = $value['name'];
+			}
+
 			// Fields created in this run have no registered meta yet, so the
-			// sanitize callback that stores datetimes in UTC doesn't run.
-			if ( 'datetime' === $field_types[ $field_name ] ) {
-				$value = DateTimeValue::normalize( (string) $value ) ?? $value;
+			// sanitize callback that normalizes dates and stores datetimes in
+			// UTC doesn't run.
+			if ( in_array( $field_types[ $field_name ], array( 'date', 'datetime' ), true ) ) {
+				$value = DateValue::normalize( $value, $field_types[ $field_name ] );
 			}
 
 			update_post_meta( $entry_id, "field-{$field_id}", $value );
@@ -5920,33 +6259,40 @@ final class SeedDummyCollections {
 	}
 
 	/**
-	 * Adds a formula property to the sample Books that labels each book a
-	 * long or short read from its page count.
+	 * Adds formula properties to the samples: Books label each book a long or
+	 * short read from its page count, and Meetings show how long each one
+	 * runs from the start and end of its date.
 	 *
 	 * @param array<string,int> $collection_ids Collection IDs keyed by slug.
 	 */
 	private function seed_formula_examples( array $collection_ids ): void {
-		$books_id = (int) ( $collection_ids['books'] ?? 0 );
-		if ( $books_id < 1 ) {
-			return;
-		}
+		$formulas = array(
+			array( 'books', 'Reading time', 'if(prop("Pages") > 350, "Long read", "Short read")' ),
+			array( 'meetings', 'Length (minutes)', 'dateBetween(dateEnd(prop("Date")), dateStart(prop("Date")), "minutes")' ),
+		);
 
-		$field_id = $this->ensure_field_post( $books_id, 'Reading time' );
-		if ( metadata_exists( 'post', $field_id, 'expression' ) ) {
-			return;
-		}
+		foreach ( $formulas as list( $slug, $title, $expression ) ) {
+			$collection_id = (int) ( $collection_ids[ $slug ] ?? 0 );
+			if ( $collection_id < 1 ) {
+				continue;
+			}
 
-		$expression = 'if(prop("Pages") > 350, "Long read", "Short read")';
-		update_post_meta( $field_id, 'type', 'formula' );
-		try {
-			$compiled = ( new FormulaCompiler() )->compile( $expression, $books_id, $field_id );
-		} catch ( FormulaError $error ) {
-			$this->warning( "Could not seed the 'Reading time' formula: " . $error->getMessage() );
-			return;
+			$field_id = $this->ensure_field_post( $collection_id, $title );
+			if ( metadata_exists( 'post', $field_id, 'expression' ) ) {
+				continue;
+			}
+
+			update_post_meta( $field_id, 'type', 'formula' );
+			try {
+				$compiled = ( new FormulaCompiler() )->compile( $expression, $collection_id, $field_id );
+			} catch ( FormulaError $error ) {
+				$this->warning( "Could not seed the '{$title}' formula: " . $error->getMessage() );
+				continue;
+			}
+			FormulaCompiler::persist( $field_id, $expression, $compiled );
+			FormulaMaterializer::recompute_collection( $collection_id );
+			$this->log( "Seeded formula '{$title}' (ID {$field_id})." );
 		}
-		FormulaCompiler::persist( $field_id, $expression, $compiled );
-		FormulaMaterializer::recompute_collection( $books_id );
-		$this->log( "Seeded formula 'Reading time' (ID {$field_id})." );
 	}
 
 	/**
@@ -6224,6 +6570,7 @@ final class SeedDummyCollections {
 		$this->ensure_rollup_field( $albums_id, 'Track moods', $track_relation['reverse_id'], $track_fields['Mood'] ?? 0, 'show_unique' );
 
 		$this->set_relations_from_title_map( 'albums', $artist_relation['source_id'], $this->album_artist_relations() );
+		$this->seed_musician_photos( $musicians_id );
 		$this->set_relations_from_title_map( 'albums', $label_relation['source_id'], $this->album_label_relations() );
 		$this->set_relations_from_title_map( 'tracks', $track_relation['source_id'], $this->track_album_relations() );
 	}
@@ -6418,6 +6765,12 @@ final class SeedDummyCollections {
 			'Song of Solomon'                 => 'Toni Morrison',
 			'Mrs Dalloway'                    => 'Virginia Woolf',
 			'To the Lighthouse'               => 'Virginia Woolf',
+			'Sense and Sensibility'           => 'Jane Austen',
+			'Pride and Prejudice'             => 'Jane Austen',
+			'Mansfield Park'                  => 'Jane Austen',
+			'Emma'                            => 'Jane Austen',
+			'Northanger Abbey'                => 'Jane Austen',
+			'Persuasion'                      => 'Jane Austen',
 			'The Trial'                       => 'Franz Kafka',
 			'The Castle'                      => 'Franz Kafka',
 			'Invisible Cities'                => 'Italo Calvino',
@@ -6477,6 +6830,12 @@ final class SeedDummyCollections {
 			'Song of Solomon'                 => 'Vintage',
 			'Mrs Dalloway'                    => 'Penguin Classics',
 			'To the Lighthouse'               => 'Penguin Classics',
+			'Sense and Sensibility'           => 'Penguin Classics',
+			'Pride and Prejudice'             => 'Penguin Classics',
+			'Mansfield Park'                  => 'Penguin Classics',
+			'Emma'                            => 'Penguin Classics',
+			'Northanger Abbey'                => 'Penguin Classics',
+			'Persuasion'                      => 'Penguin Classics',
 			'The Trial'                       => 'Everyman Library',
 			'The Castle'                      => 'Everyman Library',
 			'Invisible Cities'                => 'Vintage',
@@ -6515,6 +6874,48 @@ final class SeedDummyCollections {
 			'The Beautiful Ones'              => 'Spiegel and Grau',
 			'Miles: The Autobiography'        => 'Simon and Schuster',
 		);
+	}
+
+	/**
+	 * Fills each artist's Photos with their portrait and their albums' art,
+	 * so the files property has rows with several images. Rows that already
+	 * hold files keep them.
+	 *
+	 * @param int $musicians_id Musicians collection ID.
+	 */
+	private function seed_musician_photos( int $musicians_id ): void {
+		$field_id = (int) ( $this->attached_fields_by_title( $musicians_id )['Photos'] ?? 0 );
+		if ( $field_id < 1 ) {
+			return;
+		}
+
+		$albums_by_artist = array();
+		foreach ( $this->album_artist_relations() as $album => $artist ) {
+			$albums_by_artist[ $artist ][] = $album;
+		}
+
+		$store = new FieldValueStore();
+		foreach ( $albums_by_artist as $artist => $albums ) {
+			$row_id = $this->entry_id_by_title( 'musicians', $artist );
+			if ( $row_id < 1 || count( get_post_meta( $row_id, "field-{$field_id}", false ) ) > 0 ) {
+				continue;
+			}
+
+			$paths = array( $this->bundled_icon_path( 'musicians', $artist ) );
+			foreach ( $albums as $album ) {
+				$paths[] = $this->bundled_icon_path( 'albums', $album );
+			}
+			$attachment_ids = array();
+			foreach ( array_filter( $paths ) as $path ) {
+				$attachment_id = $this->ensure_attachment_from_path( $path );
+				if ( $attachment_id > 0 ) {
+					$attachment_ids[] = $attachment_id;
+				}
+			}
+			if ( count( $attachment_ids ) > 0 ) {
+				$store->write_value( $row_id, $field_id, 'files', $attachment_ids, $musicians_id );
+			}
+		}
 	}
 
 	/**
@@ -7116,6 +7517,7 @@ final class SeedDummyCollections {
 				'Notes',
 			),
 			'musicians'       => array(
+				'Photos',
 				'Country',
 				'Active since',
 				'Genres',
@@ -7212,6 +7614,7 @@ final class SeedDummyCollections {
 			),
 			'meetings'        => array(
 				'Date',
+				'Length (minutes)',
 				'Type',
 				'Attendees',
 			),

@@ -25,9 +25,18 @@ use WorDBless\Posts;
 trait DatabaseSlashing {
 
 	protected function install_database_slashing(): void {
+		$this->install_final_post_storage();
+		add_filter( 'update_post_metadata', array( $this, 'add_new_meta_unslashed_once' ), 9, 4 );
+	}
+
+	/**
+	 * Stores posts as every `wp_insert_post_data` filter left them, without
+	 * the meta handling of `install_database_slashing()`.
+	 * `uninstall_database_slashing()` undoes it too.
+	 */
+	protected function install_final_post_storage(): void {
 		remove_filter( 'wp_insert_post_data', array( Posts::init(), 'insert_post' ), 10 );
 		add_filter( 'wp_insert_post_data', array( $this, 'store_final_post_data' ), PHP_INT_MAX, 3 );
-		add_filter( 'update_post_metadata', array( $this, 'add_new_meta_unslashed_once' ), 9, 4 );
 	}
 
 	protected function uninstall_database_slashing(): void {
