@@ -1,18 +1,20 @@
 <?php
 /**
- * Turns the HTML GitHub renders for issues and comments into block markup.
+ * Turns HTML from outside the site into block markup: what GitHub renders
+ * for issues and comments, Markdown rendered to HTML, feed items and other
+ * WordPress sites' posts.
  *
- * Takes `body_html` as the GitHub REST API returns it (a sanitized subset
- * of HTML produced from GitHub Flavored Markdown) and returns serialized
- * core blocks for a document body. Each block's HTML matches what its
- * `save()` produces, so the editor opens the document without flagging
- * blocks as invalid.
+ * Returns serialized core blocks for a document body. Each block's HTML
+ * matches what its `save()` produces, so the editor opens the document
+ * without flagging blocks as invalid.
  *
  * Paragraphs, headings, lists (with task lists as to-do lists), quotes,
- * alerts (as callouts), code, tables, images, videos, rules and details
- * map to their blocks, keeping the inline formats the editor knows.
- * Anything else becomes a Custom HTML block with its HTML, so nothing is
- * dropped without a trace.
+ * GitHub's alerts (as callouts), code, tables, images, videos, rules and
+ * details map to their blocks, keeping the inline formats the editor
+ * knows. Figures give their image or table with its caption, layout
+ * wrappers like a WordPress group give the blocks inside them, and an
+ * embed becomes a link to it. Anything else becomes a Custom HTML block
+ * with what WordPress lets an author post of it.
  *
  * Nodes are `HtmlTree` nodes: an element is an array, text a string.
  *
@@ -28,6 +30,12 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\Block\Markup;
 
 final class HtmlToBlocks {
+
+	/**
+	 * Elements that only work on the page they came from, like a lightbox
+	 * button or a sign-up form, and are left out.
+	 */
+	private const PAGE_ONLY = array( 'button', 'form', 'noscript', 'script', 'select', 'style', 'template', 'textarea' );
 
 	/**
 	 * Elements that sit inside text. A run of them, with the text around
@@ -56,6 +64,7 @@ final class HtmlToBlocks {
 		'small',
 		'span',
 		'strike',
+		'time',
 		'strong',
 		'sub',
 		'sup',
@@ -103,10 +112,10 @@ final class HtmlToBlocks {
 	);
 
 	/**
-	 * Converts GitHub's rendered HTML to block markup. HTML the parser
-	 * can't handle comes back whole as one Custom HTML block.
+	 * Converts HTML to block markup. HTML the parser can't handle comes
+	 * back whole as one Custom HTML block.
 	 *
-	 * @param string $html GitHub `body_html`.
+	 * @param string $html HTML, like GitHub's `body_html`.
 	 */
 	public function convert( string $html ): string {
 		$html = trim( $html );
@@ -129,6 +138,9 @@ final class HtmlToBlocks {
 		$blocks = array();
 		$inline = array();
 		foreach ( $nodes as $node ) {
+			if ( is_array( $node ) && in_array( $node['tag'], self::PAGE_ONLY, true ) ) {
+				continue;
+			}
 			$media = $this->media( $node );
 			if ( null === $media && $this->is_inline( $node ) ) {
 				$inline[] = $node;
@@ -225,7 +237,27 @@ final class HtmlToBlocks {
 				if ( null !== $pre && HtmlTree::has_class( $node, 'js-render-needs-enrichment' ) ) {
 					return array( $this->code( $pre ) );
 				}
-				break;
+				return $this->blocks( $node['children'] );
+
+			case 'figure':
+				return $this->figure( $node );
+
+			case 'iframe':
+				// An embed can't run here, so it becomes a link to it.
+				$src = esc_url( HtmlTree::attribute( $node, 'src' ) );
+				return '' === $src ? array() : array( Markup::block( 'core/paragraph', array(), '<p><a href="' . $src . '">' . esc_html( $src ) . '</a></p>' ) );
+
+			case 'article':
+			case 'aside':
+			case 'header':
+			case 'footer':
+			case 'main':
+				return $this->blocks( $node['children'] );
+		}
+		if ( 'div' === $node['tag'] ) {
+			// Layout wrappers, like a WordPress group or columns, only hold
+			// the blocks inside them.
+			return $this->blocks( $node['children'] );
 		}
 
 		return $this->html_block( HtmlTree::html( $node ) );
@@ -285,6 +317,37 @@ final class HtmlToBlocks {
 		}
 
 		return null;
+	}
+
+	/**
+	 * The blocks of a `figure`, like WordPress wraps images, tables and
+	 * embeds in, with its caption on the image or table it holds, or after
+	 * the blocks otherwise.
+	 *
+	 * @param array $node Figure element.
+	 * @return array[]
+	 */
+	private function figure( array $node ): array {
+		$caption  = '';
+		$children = array();
+		foreach ( $node['children'] as $child ) {
+			if ( is_array( $child ) && 'figcaption' === $child['tag'] ) {
+				$caption = $this->inline( $child['children'] );
+				continue;
+			}
+			$children[] = $child;
+		}
+		$blocks = $this->blocks( $children );
+		if ( '' === $caption ) {
+			return $blocks;
+		}
+		if ( 1 === count( $blocks ) && in_array( $blocks[0]['blockName'], array( 'core/image', 'core/table' ), true ) ) {
+			$figcaption = '<figcaption class="wp-element-caption">' . $caption . '</figcaption>';
+			$html       = (string) preg_replace( '#</figure>$#', $figcaption . '</figure>', $blocks[0]['innerHTML'] );
+			$blocks[0]  = Markup::block( $blocks[0]['blockName'], $blocks[0]['attrs'], $html );
+			return $blocks;
+		}
+		return array_merge( $blocks, array( Markup::block( 'core/paragraph', array(), '<p>' . $caption . '</p>' ) ) );
 	}
 
 	/**
