@@ -3,8 +3,10 @@ import { isValidElement, renderToString } from '@wordpress/element';
 import * as icons from '@wordpress/icons';
 import { Icon } from '@wordpress/icons';
 
+import { isInTree } from '../../documents/capabilities';
 import { CORTEXT_GLYPHS } from '../cortextIcons';
 import { ICON_COLOR_BY_NAME } from '../iconColors';
+import { parseSvgIcon, svgIconDataUrl } from '../svgIcon';
 import { MENTION_ATTRIBUTE } from './constants';
 
 const COLLECTION_ICON = JSON.stringify( { type: 'wp', name: 'collection' } );
@@ -98,7 +100,7 @@ export function mentionIconForRecord( record ) {
 	if ( record?.cortext_defines_trait === true ) {
 		return COLLECTION_ICON;
 	}
-	if ( Array.isArray( record?.crtxt_trait ) && record.crtxt_trait.length ) {
+	if ( ! isInTree( record ) ) {
 		return ROW_ICON;
 	}
 	return '';
@@ -136,6 +138,9 @@ export function parseMentionIcon( icon ) {
 					? parsed.color
 					: null;
 			return { type: 'wp', name: parsed.name, color };
+		}
+		if ( parsed?.type === 'svg' ) {
+			return parseSvgIcon( parsed );
 		}
 	} catch {
 		return null;
@@ -240,7 +245,7 @@ function fetchMentionTargetIcon( id ) {
 	// Cache icon lookups for this session. A mention keeps the icon found on
 	// first hydration; failed requests are dropped so a later mutation can retry.
 	const promise = apiFetch( {
-		path: `/wp/v2/crtxt_documents/${ id }?context=edit&_fields=id,meta,cortext_defines_trait,crtxt_trait`,
+		path: `/wp/v2/crtxt_documents/${ id }?context=edit&_fields=id,meta,cortext_defines_trait,cortext_in_tree`,
 	} )
 		.then( async ( record ) => {
 			const icon = mentionIconForRecord( record );
@@ -429,6 +434,18 @@ export function mentionIconSnapshotAttributes( icon, imageUrl = '' ) {
 	if ( parsed?.type === 'image' && imageUrl ) {
 		attributes[ 'data-crtxt-icon-image' ] = 'true';
 		style[ '--cortext-mention-icon-image' ] = cssUrl( imageUrl );
+		return { attributes, style };
+	}
+	// An SVG drawing is the mask, like a library glyph, painted in its
+	// color or the text's.
+	if ( parsed?.type === 'svg' ) {
+		style[ '--cortext-mention-icon-mask' ] = cssUrl(
+			svgIconDataUrl( parsed )
+		);
+		if ( parsed.color ) {
+			style[ '--cortext-mention-icon-color' ] =
+				ICON_COLOR_BY_NAME[ parsed.color ];
+		}
 		return { attributes, style };
 	}
 	if ( parsed?.type === 'wp' ) {

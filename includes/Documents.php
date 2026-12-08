@@ -5,9 +5,9 @@
  * Every editable document is a `crtxt_document` post. The "kind" labels
  * (`page`, `collection`, `row`) are UI copy derived from state at display
  * time, not part of the wire shape:
- *   - `cortext_fields` meta -> collection (schema-bearing).
- *   - `crtxt_trait` term    -> row (collection member).
- *   - neither               -> page.
+ *   - mirror term                -> collection (schema-bearing).
+ *   - outside the page tree      -> row (lives only in its collections).
+ *   - otherwise                  -> page, with or without traits.
  *
  * Callers outside this class should call `format_document` / `format_target`
  * instead of branching on the underlying meta or taxonomy themselves.
@@ -22,17 +22,21 @@ namespace Cortext;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents\DocumentDuplicator;
+use Cortext\Documents\MembershipReconciler;
 use Cortext\Relations;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\TrashCascade;
 use Cortext\Rest\RowsFilterQuery;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 use WP_Post;
 use WP_Query;
+use WP_User;
 
 final class Documents {
 
@@ -43,9 +47,17 @@ final class Documents {
 	public const STATUS_ARCHIVED = 'crtxt_archived';
 	public const STATUS_TRASH    = 'trash';
 
-	private const DEFAULT_STATUSES = array( 'publish', 'draft', 'private' );
+	public const DEFAULT_STATUSES  = array( 'publish', 'draft', 'private' );
 	private const DEFAULT_PER_PAGE = 20;
 	private const MAX_PER_PAGE     = 100;
+
+	/**
+	 * Documents brought into the collections theirs is a kind of per call to
+	 * `close_memberships()`. A document costs more as those collections grow:
+	 * with 10000 documents a batch takes about half a second, and three at
+	 * worst.
+	 */
+	public const KIND_OF_BATCH_SIZE = 100;
 
 	/**
 	 * Caches `document_id -> trait_post` lookups for this service instance.
@@ -100,8 +112,9 @@ final class Documents {
 	 * payload, never declared:
 	 *   - `fields` present -> writes the `cortext_fields` schema
 	 *                          (collection in UI terms).
-	 *   - `trait`  present -> assigns the `crtxt_trait` mirror term
-	 *                          (row, i.e. member of that trait/collection).
+	 *   - `trait`  present -> create only. The new document is a row: it
+	 *                          joins that collection, lives outside the
+	 *                          page tree and takes no parent.
 	 *   - neither          -> page.
 	 *
 	 * The same call shape covers create (no `id`) and update (with `id`).
@@ -113,11 +126,17 @@ final class Documents {
 	 *   - parent  (int)             post_parent.
 	 *   - content (string)          post_content.
 	 *   - author  (int)             post_author.
+	 *   - date_gmt (string)         post_date_gmt, UTC `Y-m-d H:i:s`, on
+	 *                               create only. WordPress derives
+	 *                               post_date in the site's time zone
+	 *                               from it.
 	 *   - fields  (int[]|string[])  Schema field ids. Rewrites all
 	 *                               cortext_fields meta rows.
-	 *   - trait   (int|null)        Owning collection/trait document id.
-	 *                               Sets the mirror term; pass 0/null to
-	 *                               remove membership.
+	 *   - trait   (int)             Collection document id the new
+	 *                               document joins, on create only. An
+	 *                               update with this key is rejected;
+	 *                               traits change through
+	 *                               `/documents/<id>/traits`.
 	 *   - meta    (array)           Extra meta_input merged in
 	 *                               (`field-<id>` values, breadcrumbs,
 	 *                               `cortext_document_icon`, ...).
@@ -128,6 +147,22 @@ final class Documents {
 	 */
 	public function save( array $payload ): int|WP_Error {
 		$is_update = isset( $payload['id'] ) && (int) $payload['id'] > 0;
+		if ( $is_update && array_key_exists( 'trait', $payload ) ) {
+			return new WP_Error(
+				'cortext_trait_on_update',
+				__( 'A document\'s traits change through its traits endpoint, not on save.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$trait_id = (int) ( $payload['trait'] ?? 0 );
+		$is_row   = $is_update
+			? ! DocumentPlacement::is_in_tree( (int) $payload['id'] )
+			: $trait_id > 0;
+
+		if ( $is_row && (int) ( $payload['parent'] ?? 0 ) > 0 ) {
+			return DocumentPlacement::parent_error();
+		}
 
 		$postarr = array( 'post_type' => Document::POST_TYPE );
 
@@ -163,6 +198,9 @@ final class Documents {
 		if ( array_key_exists( 'author', $payload ) ) {
 			$postarr['post_author'] = (int) $payload['author'];
 		}
+		if ( ! $is_update && array_key_exists( 'date_gmt', $payload ) ) {
+			$postarr['post_date_gmt'] = (string) $payload['date_gmt'];
+		}
 
 		// Single-row meta goes through `meta_input`. `cortext_fields` is
 		// multi-row (registered with `single => false`); handled after the
@@ -195,28 +233,12 @@ final class Documents {
 			}
 		}
 
-		if ( array_key_exists( 'trait', $payload ) ) {
-			$trait_id = (int) $payload['trait'];
-			if ( $trait_id > 0 ) {
-				$term_id = TraitTaxonomy::term_id_for_trait( $trait_id );
-				if ( $term_id < 1 ) {
-					return new WP_Error(
-						'cortext_trait_not_found',
-						__( 'Trait mirror term not found.', 'cortext' ),
-						array(
-							'status'   => 404,
-							'trait_id' => $trait_id,
-						)
-					);
-				}
-				$set = wp_set_object_terms( $document_id, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
-				if ( $set instanceof WP_Error ) {
-					return $set;
-				}
-			} else {
-				// Explicit `trait => 0/null` removes membership.
-				wp_set_object_terms( $document_id, array(), TraitTaxonomy::TAXONOMY, false );
+		if ( $trait_id > 0 ) {
+			$set = $this->change_memberships( $document_id, array( $trait_id ) );
+			if ( $set instanceof WP_Error ) {
+				return $set;
 			}
+			DocumentPlacement::place_outside_tree( $document_id );
 		}
 
 		return $document_id;
@@ -405,26 +427,46 @@ final class Documents {
 
 	/**
 	 * Formats one document for the shared response shape. Row documents
-	 * include the parent collection summary so callers can render breadcrumbs
-	 * without a second lookup. Returns null when the post is not a Cortext
-	 * document.
+	 * include the summary of their most specific live collection the current
+	 * user can read, so callers can render breadcrumbs without a second
+	 * lookup. A row with no readable collection comes back without one.
+	 * Returns null when the post is not a Cortext document.
 	 *
 	 * @param WP_Post            $post Document post.
 	 * @param array<string,bool> $opts Formatting flags.
 	 * @return array<string,mixed>|null
 	 */
 	public function format_document( WP_Post $post, array $opts = array() ): ?array {
-		$kind = $this->kind_for_document( $post );
+		$kind = self::kind_for_document( $post );
 		if ( null === $kind ) {
 			return null;
 		}
 
-		// A row needs its parent collection to be openable.
-		$collection_post = null;
+		// A row needs at least one live collection to be openable.
+		$label_collection = null;
 		if ( self::KIND_ROW === $kind ) {
-			$collection_post = $this->find_trait_for_document( $post );
-			if ( ! $collection_post instanceof WP_Post ) {
+			$collections = $this->find_live_traits_for_document( $post );
+
+			// Trash and Archive listings still need their collection shape when the
+			// collection was retired with the row. Normal live targets must have a
+			// live collection or Favorites/Recents would retain an orphaned row.
+			if (
+				count( $collections ) === 0
+				&& ( ! empty( $opts['include_trash_meta'] ) || ! empty( $opts['include_archive_meta'] ) )
+			) {
+				$collections = $this->find_traits_for_document( $post );
+			}
+			if ( count( $collections ) === 0 ) {
 				return null;
+			}
+
+			// The label names the most specific collection the user can read,
+			// so it never gives away one they can't.
+			foreach ( $collections as $collection ) {
+				if ( current_user_can( 'read_post', $collection->ID ) ) {
+					$label_collection = $collection;
+					break;
+				}
 			}
 		}
 
@@ -444,12 +486,8 @@ final class Documents {
 			$document['icon'] = $icon;
 		}
 
-		if ( $collection_post instanceof WP_Post ) {
-			$document['collection'] = array(
-				'id'    => (int) $collection_post->ID,
-				'title' => $this->post_title( $collection_post ),
-				'path'  => $this->path_for( $collection_post ),
-			);
+		if ( $label_collection instanceof WP_Post ) {
+			$document['collection'] = $this->format_collection_summary( $label_collection );
 		}
 
 		$include_trash_meta     = ! empty( $opts['include_trash_meta'] );
@@ -457,11 +495,12 @@ final class Documents {
 		$include_lifecycle_meta = $include_trash_meta || $include_archive_meta;
 
 		if ( ! empty( $opts['include_trait_flags'] ) || $include_lifecycle_meta ) {
-			// Mirror the `cortext_defines_trait` and `crtxt_trait` fields exposed by
-			// `/wp/v2/crtxt_documents`, so callers can tell pages, collections, and
-			// rows apart. Trash and archived listings also use these fields for
-			// cascade details and collection actions.
+			// Mirror the `cortext_defines_trait`, `cortext_in_tree` and `crtxt_trait`
+			// fields exposed by `/wp/v2/crtxt_documents`, so callers can tell pages,
+			// collections, and rows apart. Trash and archived listings also use
+			// these fields for cascade details and collection actions.
 			$document['cortext_defines_trait'] = Document::is_collection_post( $post );
+			$document['cortext_in_tree']       = DocumentPlacement::is_in_tree( (int) $post->ID );
 			$document['crtxt_trait']           = array_values(
 				array_map( 'intval', wp_get_object_terms( $post->ID, TraitTaxonomy::TAXONOMY, array( 'fields' => 'ids' ) ) )
 			);
@@ -476,10 +515,19 @@ final class Documents {
 			if ( $include_trash_meta ) {
 				$meta[ TrashCascade::PARENT_MARKER_META ]     = (int) get_post_meta( $post->ID, TrashCascade::PARENT_MARKER_META, true );
 				$meta[ TrashCascade::COLLECTION_MARKER_META ] = (int) get_post_meta( $post->ID, TrashCascade::COLLECTION_MARKER_META, true );
+				$document                                     = array_merge( $document, $this->trash_details( $post ) );
 			}
 			if ( $include_archive_meta ) {
 				$meta[ ArchiveCascade::PARENT_MARKER_META ]     = (int) get_post_meta( $post->ID, ArchiveCascade::PARENT_MARKER_META, true );
 				$meta[ ArchiveCascade::COLLECTION_MARKER_META ] = (int) get_post_meta( $post->ID, ArchiveCascade::COLLECTION_MARKER_META, true );
+				$document                                       = array_merge(
+					$document,
+					self::lifecycle_details(
+						'archived',
+						(int) get_post_meta( $post->ID, ArchiveCascade::TIME_META, true ),
+						(int) get_post_meta( $post->ID, ArchiveCascade::ARCHIVED_BY_USER_META, true )
+					)
+				);
 			}
 			$document['meta'] = $meta;
 		}
@@ -487,9 +535,80 @@ final class Documents {
 		return $document;
 	}
 
+	/**
+	 * When the document went to trash, who sent it there, and when WordPress's
+	 * scheduled cleanup will delete it. With `EMPTY_TRASH_DAYS` at 0 the
+	 * cleanup's cutoff is now, so `purge_at` equals `trashed_at` and the next
+	 * daily run deletes it. `trashed_by` is null for
+	 * documents trashed before the user was recorded, or whose user is gone.
+	 *
+	 * @param WP_Post $post Trashed document.
+	 * @return array{trashed_at: string, purge_at: string, trashed_by: ?array{id: int, name: string}}
+	 */
+	private function trash_details( WP_Post $post ): array {
+		$trashed_at = (int) get_post_meta( $post->ID, '_wp_trash_meta_time', true );
+
+		$details             = self::lifecycle_details(
+			'trashed',
+			$trashed_at,
+			(int) get_post_meta( $post->ID, TrashCascade::TRASHED_BY_USER_META, true )
+		);
+		$details['purge_at'] = $trashed_at > 0
+			? gmdate( 'c', $trashed_at + EMPTY_TRASH_DAYS * DAY_IN_SECONDS )
+			: '';
+
+		return $details;
+	}
+
+	/**
+	 * When a document entered a lifecycle state and who put it there, as
+	 * `{$state}_at` and `{$state}_by` (`trashed_at`, `archived_by`, `frozen_at`, ...).
+	 * The date is empty when none was recorded. The user is null when none
+	 * was recorded or the user is gone.
+	 *
+	 * @param string $state   Key prefix, such as `trashed`, `archived` or `frozen`.
+	 * @param int    $time    Unix timestamp the state was entered, 0 if unknown.
+	 * @param int    $user_id User who moved the document there, 0 if unknown.
+	 * @return array<string, mixed>
+	 */
+	public static function lifecycle_details( string $state, int $time, int $user_id ): array {
+		$user = get_userdata( $user_id );
+
+		return array(
+			"{$state}_at" => $time > 0 ? gmdate( 'c', $time ) : '',
+			"{$state}_by" => $user instanceof WP_User
+				? array(
+					'id'   => (int) $user->ID,
+					'name' => $user->display_name,
+				)
+				: null,
+		);
+	}
+
 	private function format_gmt_date( string $mysql_gmt ): string {
 		$timestamp = strtotime( $mysql_gmt . ' UTC' );
 		return false === $timestamp ? '' : gmdate( 'c', $timestamp );
+	}
+
+	/**
+	 * Whether a document status keeps it live: neither archived nor in the
+	 * trash. A row lives in the collections whose status is live.
+	 *
+	 * @param string $status Post status.
+	 */
+	public static function is_live_status( string $status ): bool {
+		return ! in_array( $status, array( self::STATUS_ARCHIVED, self::STATUS_TRASH ), true );
+	}
+
+	/**
+	 * A row lives only in its collections, so it can't be left without one.
+	 */
+	public static function membership_empty_error(): WP_Error {
+		return new WP_Error(
+			'cortext_membership_empty',
+			__( 'This document lives only in its collections, so it needs at least one trait.', 'cortext' ),
+			array( 'status' => 400 )
+		);
 	}
 
 	/**
@@ -500,14 +619,14 @@ final class Documents {
 	 *
 	 * @param WP_Post $post Document post.
 	 */
-	private function kind_for_document( WP_Post $post ): ?string {
+	public static function kind_for_document( WP_Post $post ): ?string {
 		if ( ! post_type_supports( $post->post_type, 'cortext-document' ) ) {
 			return null;
 		}
 		if ( Document::is_collection_post( $post ) ) {
 			return self::KIND_COLLECTION;
 		}
-		if ( $this->has_trait_term( $post ) ) {
+		if ( ! DocumentPlacement::is_in_tree( (int) $post->ID ) ) {
 			return self::KIND_ROW;
 		}
 		return self::KIND_PAGE;
@@ -525,59 +644,375 @@ final class Documents {
 	}
 
 	/**
-	 * Whether the document carries at least one `crtxt_trait` term.
-	 *
-	 * @param WP_Post $post Document post.
-	 */
-	private function has_trait_term( WP_Post $post ): bool {
-		if ( Document::POST_TYPE !== $post->post_type ) {
-			return false;
-		}
-		$terms = wp_get_object_terms(
-			(int) $post->ID,
-			TraitTaxonomy::TAXONOMY,
-			array( 'fields' => 'ids' )
-		);
-		return is_array( $terms ) && count( $terms ) > 0;
-	}
-
-	/**
-	 * Returns the first trait (collection) document that a row document is a
-	 * member of. Reads the document's `crtxt_trait` term, extracts the trait
-	 * document id from the deterministic term slug, and loads the document.
-	 *
-	 * In the universal model, traits are just `crtxt_document` posts with a
-	 * `cortext_fields` meta. A row can belong to multiple traits (multi-trait
-	 * membership), but most legacy callers expect a singular "owning trait" —
-	 * this helper returns the first one found. Callers that need all traits
-	 * should query `wp_get_object_terms` directly.
+	 * Returns the most specific live collection a document belongs to, for
+	 * callers that need a single one. Callers that need every collection use
+	 * `find_live_traits_for_document`, or `find_traits_for_document` to
+	 * include retired memberships kept for restore.
 	 *
 	 * @param WP_Post $document Row document post.
 	 */
 	public function find_trait_for_document( WP_Post $document ): ?WP_Post {
 		$document_id = (int) $document->ID;
 		if ( array_key_exists( $document_id, $this->trait_cache ) ) {
-			return $this->trait_cache[ $document_id ];
-		}
-
-		$trait = null;
-		$terms = get_the_terms( $document_id, TraitTaxonomy::TAXONOMY );
-		if ( is_array( $terms ) && count( $terms ) > 0 ) {
-			$trait_id = TraitTaxonomy::trait_id_from_slug( (string) $terms[0]->slug );
-			if ( $trait_id > 0 ) {
-				$candidate = get_post( $trait_id );
-				if (
-					$candidate instanceof WP_Post
-					&& Document::POST_TYPE === $candidate->post_type
-					&& Document::is_collection( $trait_id )
-				) {
-					$trait = $candidate;
+			$cached = $this->trait_cache[ $document_id ];
+			if ( $cached instanceof WP_Post ) {
+				$fresh = get_post( $cached->ID );
+				if ( $fresh instanceof WP_Post && self::is_live_status( $fresh->post_status ) ) {
+					return $fresh;
 				}
 			}
+			unset( $this->trait_cache[ $document_id ] );
 		}
+
+		$live_traits = $this->find_live_traits_for_document( $document );
+		$trait       = $live_traits[0] ?? null;
 
 		$this->trait_cache[ $document_id ] = $trait;
 		return $trait;
+	}
+
+	/**
+	 * Returns every collection (trait) document a row is a member of, most
+	 * specific first: a collection comes after every one that is a kind of it.
+	 * A row can carry several `crtxt_trait` terms; `find_trait_for_document`
+	 * returns the first of these as the source collection. Terms whose mirror
+	 * document no longer exists or is no longer a collection are skipped.
+	 *
+	 * @param WP_Post $document Row document post.
+	 * @return WP_Post[]
+	 */
+	public function find_traits_for_document( WP_Post $document ): array {
+		$terms = get_the_terms( (int) $document->ID, TraitTaxonomy::TAXONOMY );
+		if ( ! is_array( $terms ) || count( $terms ) === 0 ) {
+			return array();
+		}
+
+		$collections = array();
+		foreach ( $terms as $term ) {
+			$trait_id = TraitTaxonomy::trait_id_from_slug( (string) $term->slug );
+			if ( $trait_id < 1 ) {
+				continue;
+			}
+			$candidate = get_post( $trait_id );
+			if (
+				$candidate instanceof WP_Post
+				&& Document::POST_TYPE === $candidate->post_type
+				&& Document::is_collection( $trait_id )
+			) {
+				$collections[ $trait_id ] = $candidate;
+			}
+		}
+		if ( count( $collections ) < 2 ) {
+			return array_values( $collections );
+		}
+
+		return array_map(
+			static fn( int $trait_id ): WP_Post => $collections[ $trait_id ],
+			TraitHierarchy::specific_first( array_keys( $collections ) )
+		);
+	}
+
+	/**
+	 * Returns the row's live collection memberships: those neither archived
+	 * nor in the trash. Full membership lookup keeps retired collections so
+	 * their cascades can restore shared rows; source selection ignores them.
+	 *
+	 * @param WP_Post $document Row document post.
+	 * @return WP_Post[]
+	 */
+	public function find_live_traits_for_document( WP_Post $document ): array {
+		return array_values(
+			array_filter(
+				$this->find_traits_for_document( $document ),
+				static fn( WP_Post $collection ): bool => self::is_live_status( $collection->post_status )
+			)
+		);
+	}
+
+	/**
+	 * Returns the collections whose properties a document shows. A document
+	 * that still lives somewhere shows only its live collections; a row retired
+	 * together with all of its collections keeps showing them, read-only. A
+	 * page in the tree lives there on its own, so it never shows a retired one.
+	 *
+	 * @param WP_Post $document Document post.
+	 * @return WP_Post[]
+	 */
+	public function find_visible_traits_for_document( WP_Post $document ): array {
+		$live = $this->find_live_traits_for_document( $document );
+		if ( count( $live ) > 0 || DocumentPlacement::is_in_tree( (int) $document->ID ) ) {
+			return $live;
+		}
+		return $this->find_traits_for_document( $document );
+	}
+
+	/**
+	 * Collection ids a document currently belongs to. Thin wrapper over
+	 * `find_traits_for_document` for callers that only need the ids (membership
+	 * diffs, sidecar cleanup).
+	 *
+	 * @param int $document_id Document id.
+	 * @return int[]
+	 */
+	public function membership_ids( int $document_id ): array {
+		$post = get_post( $document_id );
+		if ( ! $post instanceof WP_Post || Document::POST_TYPE !== $post->post_type ) {
+			return array();
+		}
+		return array_map(
+			static fn( WP_Post $collection ): int => (int) $collection->ID,
+			$this->find_traits_for_document( $post )
+		);
+	}
+
+	/**
+	 * Formatted `{id,title,path,icon,singular_name,active,readable,implied_by}`
+	 * summaries for every collection a document belongs to. The traits REST
+	 * endpoint and the membership chips render this. `active` is false for
+	 * memberships whose collection is archived or in the trash: those stay in
+	 * the set so restore keeps working, but a row that lives elsewhere does
+	 * not show or write their fields. A collection the current user cannot read is listed with
+	 * its id and flags only (`readable` false), so a write can keep the
+	 * membership without learning what the collection is. `implied_by` lists
+	 * the document's collections that are a kind of this one, which is why it
+	 * can't be removed on its own.
+	 *
+	 * @param int $document_id Document id.
+	 * @return array<int,array<string,mixed>>
+	 */
+	public function get_memberships( int $document_id ): array {
+		$post = get_post( $document_id );
+		if ( ! $post instanceof WP_Post || Document::POST_TYPE !== $post->post_type ) {
+			return array();
+		}
+		$collections    = $this->find_traits_for_document( $post );
+		$collection_ids = array_map(
+			static fn( WP_Post $collection ): int => (int) $collection->ID,
+			$collections
+		);
+		return array_map(
+			function ( WP_Post $collection ) use ( $collection_ids ): array {
+				$summary               = $this->membership_summary( $collection );
+				$summary['implied_by'] = TraitHierarchy::implied_by( (int) $collection->ID, $collection_ids );
+				return $summary;
+			},
+			$collections
+		);
+	}
+
+	/**
+	 * Formatted `{id,title,path,icon,singular_name,active,readable}` summaries of the
+	 * collections the given one is directly a kind of.
+	 *
+	 * @param int $collection_id Collection document id.
+	 * @return array<int,array<string,mixed>>
+	 */
+	public function get_kind_of( int $collection_id ): array {
+		return array_map(
+			fn( int $parent_id ): array => $this->membership_summary( get_post( $parent_id ) ),
+			TraitHierarchy::parents( $collection_id )
+		);
+	}
+
+	/**
+	 * Summary of a collection for the current user: its details when they can
+	 * read it, its id alone when they can't, and the `active` and `readable`
+	 * flags either way.
+	 *
+	 * @param WP_Post $collection Collection document post.
+	 * @return array<string,mixed>
+	 */
+	private function membership_summary( WP_Post $collection ): array {
+		$readable = current_user_can( 'read_post', $collection->ID );
+		$summary  = $readable
+			? $this->format_collection_summary( $collection )
+			: array( 'id' => (int) $collection->ID );
+
+		$summary['active']   = self::is_live_status( $collection->post_status );
+		$summary['readable'] = $readable;
+		return $summary;
+	}
+
+	/**
+	 * Brings a collection's documents into the collections it is a kind of.
+	 * Takes up to `$limit` documents that are still missing them, in any
+	 * status, so a trashed or archived document is already complete when it
+	 * comes back. Locked documents join too: a lock stops people from editing
+	 * a document, and this only keeps its traits in line with its collection.
+	 * The documents left are found again on the next call, so the work can
+	 * stop anywhere and pick up later. A limit of 0 only counts.
+	 *
+	 * @param int $collection_id Collection whose documents to bring along.
+	 * @param int $limit         Most documents to handle in this call.
+	 * @return int|WP_Error Documents still missing those collections.
+	 */
+	public function close_memberships( int $collection_id, int $limit ): int|WP_Error {
+		$parent_term_ids = array_map(
+			array( TraitTaxonomy::class, 'term_id_for_trait' ),
+			TraitHierarchy::parents( $collection_id )
+		);
+		if ( count( $parent_term_ids ) === 0 ) {
+			return 0;
+		}
+
+		$query = new WP_Query(
+			array(
+				'post_type'      => Document::POST_TYPE,
+				'post_status'    => array_merge( self::DEFAULT_STATUSES, array( self::STATUS_ARCHIVED, self::STATUS_TRASH ) ),
+				'fields'         => 'ids',
+				'posts_per_page' => max( 1, $limit ),
+				'orderby'        => 'ID',
+				'order'          => 'ASC',
+				'tax_query'      => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+					array(
+						'taxonomy' => TraitTaxonomy::TAXONOMY,
+						'field'    => 'term_id',
+						'terms'    => array( TraitTaxonomy::term_id_for_trait( $collection_id ) ),
+					),
+					array(
+						'taxonomy' => TraitTaxonomy::TAXONOMY,
+						'field'    => 'term_id',
+						'terms'    => $parent_term_ids,
+						'operator' => 'NOT IN',
+					),
+				),
+			)
+		);
+
+		$document_ids = array_slice( array_map( 'intval', $query->posts ), 0, $limit );
+		foreach ( $document_ids as $document_id ) {
+			$changed = $this->change_memberships( $document_id, $this->membership_ids( $document_id ) );
+			if ( $changed instanceof WP_Error ) {
+				return $changed;
+			}
+		}
+
+		return (int) $query->found_posts - count( $document_ids );
+	}
+
+	/**
+	 * Replaces a document's collection memberships with the given set, letting a
+	 * row belong to several collections at once. Each id must be a
+	 * collection (resolve a mirror term); unknown or non-collection ids abort the
+	 * whole write. Deduplicates and writes the full term set in one call, so the
+	 * manual-order append hook only fires for genuinely new memberships. An empty
+	 * set removes every membership, which only a document in the page tree can
+	 * do: a row keeps at least one.
+	 *
+	 * The document also joins every collection the given ones are a kind of
+	 * (see `TraitHierarchy`), whatever state that collection is in: a
+	 * membership in an archived or trashed collection stays hidden until the
+	 * collection comes back.
+	 *
+	 * @param int   $document_id    Row document id.
+	 * @param int[] $collection_ids Collections the document should belong to.
+	 * @return int[]|WP_Error Collection ids the document ends up in, including the ones the given set brought along.
+	 */
+	public function set_memberships( int $document_id, array $collection_ids ): array|WP_Error {
+		$post = get_post( $document_id );
+		if ( ! $post instanceof WP_Post || Document::POST_TYPE !== $post->post_type ) {
+			return new WP_Error(
+				'cortext_document_not_found',
+				__( 'Document not found.', 'cortext' ),
+				array( 'status' => 404 )
+			);
+		}
+
+		$current_ids = $this->membership_ids( $document_id );
+		$requested   = array_filter(
+			array_map( 'intval', $collection_ids ),
+			static fn( int $collection_id ): bool => $collection_id > 0
+		);
+		$resolved    = TraitHierarchy::closure( $requested );
+		$term_ids    = array();
+		foreach ( $resolved as $collection_id ) {
+			$collection = get_post( $collection_id );
+			$term_id    = TraitTaxonomy::term_id_for_trait( $collection_id );
+			if (
+				! $collection instanceof WP_Post
+				|| (
+					! self::is_live_status( $collection->post_status )
+					&& ! in_array( $collection_id, $current_ids, true )
+					&& in_array( $collection_id, $requested, true )
+				)
+				|| $term_id < 1
+				|| ! Document::is_collection_post( $collection )
+			) {
+				return new WP_Error(
+					'cortext_trait_not_found',
+					__( 'Collection not found.', 'cortext' ),
+					array(
+						'status'        => 404,
+						'collection_id' => $collection_id,
+					)
+				);
+			}
+			$term_ids[] = $term_id;
+		}
+
+		if ( count( $term_ids ) === 0 && ! DocumentPlacement::is_in_tree( $document_id ) ) {
+			return self::membership_empty_error();
+		}
+
+		$set = wp_set_object_terms( $document_id, $term_ids, TraitTaxonomy::TAXONOMY, false );
+		if ( $set instanceof WP_Error ) {
+			return $set;
+		}
+
+		unset( $this->trait_cache[ $document_id ] );
+		return $resolved;
+	}
+
+	/**
+	 * Replaces a document's memberships like `set_memberships()`, then brings
+	 * its derived state in line for every collection it joined or left:
+	 * relation links on other documents, formulas and the field-value index.
+	 *
+	 * @param int   $document_id    Document id.
+	 * @param int[] $collection_ids Collections the document should belong to.
+	 * @return int[]|WP_Error Collection ids the document ends up in.
+	 */
+	public function change_memberships( int $document_id, array $collection_ids ): array|WP_Error {
+		$before = $this->membership_ids( $document_id );
+		$after  = $this->set_memberships( $document_id, $collection_ids );
+		if ( $after instanceof WP_Error ) {
+			return $after;
+		}
+
+		$reconciler = new MembershipReconciler();
+		foreach ( array_diff( $before, $after ) as $left_collection_id ) {
+			$reconciler->left( $document_id, (int) $left_collection_id, $after );
+		}
+		foreach ( array_diff( $after, $before ) as $joined_collection_id ) {
+			$reconciler->joined( $document_id, (int) $joined_collection_id );
+		}
+
+		return $after;
+	}
+
+	/**
+	 * Formats a document into the `{id,title,path,icon,singular_name}` summary
+	 * the shell renders as breadcrumb segments, trait headers and the Traits
+	 * view. `icon` and `singular_name` are left out when the document has none.
+	 *
+	 * @param WP_Post $collection Document post, usually a collection.
+	 * @return array<string,mixed>
+	 */
+	public function format_collection_summary( WP_Post $collection ): array {
+		$summary = array(
+			'id'    => (int) $collection->ID,
+			'title' => $this->post_title( $collection ),
+			'path'  => $this->path_for( $collection ),
+		);
+		$icon    = (string) get_post_meta( $collection->ID, DocumentIdentity::META_KEY, true );
+		if ( '' !== $icon ) {
+			$summary['icon'] = $icon;
+		}
+		$singular_name = (string) get_post_meta( $collection->ID, Document::SINGULAR_NAME_META, true );
+		if ( '' !== $singular_name ) {
+			$summary['singular_name'] = $singular_name;
+		}
+		return $summary;
 	}
 
 	/**
@@ -606,7 +1041,7 @@ final class Documents {
 			return $this->target_not_found_error();
 		}
 
-		$kind = $this->kind_for_document( $post );
+		$kind = self::kind_for_document( $post );
 		if ( null === $kind ) {
 			return $this->target_not_found_error();
 		}
@@ -642,30 +1077,40 @@ final class Documents {
 	}
 
 	/**
-	 * Resolves a row's parent trait and runs the permission check. The row's
-	 * `crtxt_trait` term names the trait, so callers do not pass a
-	 * separate trait id; the lookup is cached for the service instance.
+	 * Checks that a row can be a Favorites, Recents or Home target. The row
+	 * needs a live collection to be reachable. With `$require_edit`, the user
+	 * must be able to edit the row and at least one of its live collections.
 	 *
 	 * @param WP_Post $row          Row document post.
-	 * @param bool    $require_edit Enforce `edit_post` on both row and trait.
+	 * @param bool    $require_edit Enforce `edit_post` on the row and on one of
+	 *                              its live collections.
 	 */
 	private function validate_row_target( WP_Post $row, bool $require_edit ): ?WP_Error {
-		$trait = $this->find_trait_for_document( $row );
-		if ( ! $trait instanceof WP_Post || self::STATUS_TRASH === $trait->post_status ) {
+		// A shared row stays reachable through any live collection. Without one,
+		// an archived collection hides it and a trashed one makes it unreachable.
+		$live_collections = $this->find_live_traits_for_document( $row );
+		if ( count( $live_collections ) === 0 ) {
+			foreach ( $this->find_traits_for_document( $row ) as $collection ) {
+				if ( self::STATUS_ARCHIVED === $collection->post_status ) {
+					return $this->target_hidden_error();
+				}
+			}
 			return $this->target_not_found_error();
 		}
-		if ( self::STATUS_ARCHIVED === $trait->post_status ) {
-			return $this->target_hidden_error();
-		}
 
-		if ( $require_edit
-			&& ( ! current_user_can( 'edit_post', $trait->ID )
-				|| ! current_user_can( 'edit_post', $row->ID ) )
-		) {
+		if ( ! $require_edit ) {
+			return null;
+		}
+		if ( ! current_user_can( 'edit_post', $row->ID ) ) {
 			return $this->target_forbidden_error();
 		}
+		foreach ( $live_collections as $collection ) {
+			if ( current_user_can( 'edit_post', $collection->ID ) ) {
+				return null;
+			}
+		}
 
-		return null;
+		return $this->target_forbidden_error();
 	}
 
 	private function invalid_target_error(): WP_Error {

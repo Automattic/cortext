@@ -10,7 +10,7 @@ import { fieldTypeLabel } from './fieldTypes';
 
 // Labels are localized for display, while reference names remain stable parts
 // of the formula DSL.
-const BUILT_IN_FIELD_DESCRIPTION = __( 'Built-in field', 'cortext' );
+const BUILT_IN_FIELD_DESCRIPTION = __( 'Built-in property', 'cortext' );
 const SYSTEM_FIELDS = [
 	{
 		description: BUILT_IN_FIELD_DESCRIPTION,
@@ -42,11 +42,31 @@ const SYSTEM_FIELDS = [
 		referenceName: 'Last edited',
 		type: 'datetime',
 	},
+	{
+		description: BUILT_IN_FIELD_DESCRIPTION,
+		label: __(
+			/* translators: Display label only. Formula references keep the canonical name "Created by" in English. */
+			'Created by',
+			'cortext'
+		),
+		referenceName: 'Created by',
+		type: 'text',
+	},
+	{
+		description: BUILT_IN_FIELD_DESCRIPTION,
+		label: __(
+			/* translators: Display label only. Formula references keep the canonical name "Last edited by" in English. */
+			'Last edited by',
+			'cortext'
+		),
+		referenceName: 'Last edited by',
+		type: 'text',
+	},
 ];
 
 const FORMULA_TYPE_LABELS = {
 	alias: __( 'Alias', 'cortext' ),
-	field: __( 'Field', 'cortext' ),
+	field: __( 'Property', 'cortext' ),
 	'same type': __( 'Same type', 'cortext' ),
 };
 
@@ -58,6 +78,7 @@ const UNSUPPORTED_FIELD_REF_TYPES = new Set( [
 	'multiselect',
 	'relation',
 	'rollup',
+	'files',
 ] );
 
 const OPERATORS = [ '+', '-', '*', '/', '=', '!=', '>', '<', '>=', '<=' ];
@@ -82,22 +103,22 @@ const FUNCTIONS = [
 
 const FUNCTION_COMPLETIONS = [
 	{
-		label: 'field',
-		signature: 'field("Name")',
-		insertText: 'field("")',
-		caretOffset: 'field("'.length,
-		type: 'field',
-		description: __( 'Use a value from this row.', 'cortext' ),
-	},
-	{
 		label: 'prop',
 		signature: 'prop("Name")',
 		insertText: 'prop("")',
 		caretOffset: 'prop("'.length,
+		type: 'field',
+		description: __( 'Use a value from this document.', 'cortext' ),
+	},
+	{
+		label: 'field',
+		signature: 'field("Name")',
+		insertText: 'field("")',
+		caretOffset: 'field("'.length,
 		type: 'alias',
 		description: __(
-			/* translators: field() is a canonical formula function name and must remain in English. */
-			'Works the same as field().',
+			/* translators: prop() is a canonical formula function name and must remain in English. */
+			'Works the same as prop().',
 			'cortext'
 		),
 	},
@@ -173,6 +194,22 @@ const FUNCTION_COMPLETIONS = [
 		type: 'text',
 		description: __( 'Format a date as text.', 'cortext' ),
 	},
+	{
+		label: 'dateStart',
+		signature: 'dateStart(date)',
+		insertText: 'dateStart()',
+		caretOffset: 'dateStart('.length,
+		type: 'date',
+		description: __( 'First day of a date range.', 'cortext' ),
+	},
+	{
+		label: 'dateEnd',
+		signature: 'dateEnd(date)',
+		insertText: 'dateEnd()',
+		caretOffset: 'dateEnd('.length,
+		type: 'date',
+		description: __( 'Last day of a date range.', 'cortext' ),
+	},
 ];
 
 const HIGHLIGHT_FUNCTIONS = new Set( [
@@ -187,6 +224,8 @@ const HIGHLIGHT_FUNCTIONS = new Set( [
 	'now',
 	'datebetween',
 	'formatdate',
+	'datestart',
+	'dateend',
 ] );
 
 function isNameStart( char ) {
@@ -515,7 +554,7 @@ export default function FormulaConfig( {
 		} catch ( apiError ) {
 			onError?.(
 				apiError?.message ||
-					__( "We couldn't save the formula.", 'cortext' )
+					__( "Couldn't save the formula.", 'cortext' )
 			);
 		}
 	};
@@ -641,7 +680,7 @@ export default function FormulaConfig( {
 								top: event.currentTarget.scrollTop,
 							} )
 						}
-						placeholder={ 'field("Price") + field("Tax")' }
+						placeholder={ 'prop("Price") + prop("Tax")' }
 						rows={ 5 }
 						disabled={ isBusy }
 						spellCheck="false"
@@ -696,9 +735,9 @@ export default function FormulaConfig( {
 				<div className="cortext-formula-config__reference">
 					<div>
 						<span className="cortext-formula-config__reference-label">
-							{ __( 'Fields', 'cortext' ) }
+							{ __( 'Properties', 'cortext' ) }
 						</span>
-						<code>{ 'field("Name")' }</code>
+						<code>{ 'prop("Name")' }</code>
 					</div>
 					<div>
 						<span className="cortext-formula-config__reference-label">
@@ -717,7 +756,7 @@ export default function FormulaConfig( {
 							{ __( 'Example', 'cortext' ) }
 						</span>
 						<code>
-							{ 'dateBetween(now(), field("Created"), "days")' }
+							{ 'dateBetween(now(), prop("Created"), "days")' }
 						</code>
 					</div>
 				</div>
@@ -756,30 +795,30 @@ function FormulaReference() {
 					) }
 				</span>
 			</div>
-			<FormulaReferenceSection title={ __( 'Fields', 'cortext' ) }>
-				<FormulaReferenceRow
-					code={ 'field("Price")' }
-					text={ __( 'Use a value from this row.', 'cortext' ) }
-				/>
+			<FormulaReferenceSection title={ __( 'Properties', 'cortext' ) }>
 				<FormulaReferenceRow
 					code={ 'prop("Price")' }
+					text={ __( 'Use a value from this document.', 'cortext' ) }
+				/>
+				<FormulaReferenceRow
+					code={ 'field("Price")' }
 					text={ __(
-						/* translators: field() is a canonical formula function name and must remain in English. */
-						'Works the same as field().',
+						/* translators: prop() is a canonical formula function name and must remain in English. */
+						'Works the same as prop().',
 						'cortext'
 					) }
 				/>
 				<FormulaReferenceRow
-					code={ 'field("Title")' }
+					code={ 'prop("Title")' }
 					text={ __(
-						/* translators: Title, Created, and Last edited are canonical formula field names and must remain in English. */
-						'Built-in fields: Title, Created, Last edited.',
+						/* translators: Title, Created, Last edited, Created by, and Last edited by are canonical formula property names and must remain in English. */
+						'Built-in properties: Title, Created, Last edited, Created by, Last edited by.',
 						'cortext'
 					) }
 				/>
 				<p>
 					{ __(
-						'Use single-value fields, formulas, and built-in fields. Multi-select, relation, and rollup fields are not available in v0.',
+						"Use single-value properties, formulas, and built-in properties. Multi-select, relation, rollup, and files properties aren't available in v0.",
 						'cortext'
 					) }
 				</p>

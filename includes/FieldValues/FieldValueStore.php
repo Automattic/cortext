@@ -11,6 +11,7 @@ namespace Cortext\FieldValues;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Fields\DateValue;
 use Cortext\Relations;
 
 final class FieldValueStore {
@@ -40,10 +41,24 @@ final class FieldValueStore {
 			$entries = is_array( $value ) ? $value : array( $value );
 			$stored  = array();
 			foreach ( $entries as $entry ) {
-				$text = sanitize_text_field( (string) $entry );
+				$text = TextValue::normalize( $entry );
 				if ( '' !== $text ) {
 					$this->add_document_meta( $row_id, $key, $text );
 					$stored[] = $text;
+				}
+			}
+			return $stored;
+		}
+
+		if ( 'files' === $field_type ) {
+			$this->delete_document_meta( $row_id, $key );
+			$entries = is_array( $value ) ? $value : array( $value );
+			$stored  = array();
+			foreach ( $entries as $entry ) {
+				$attachment_id = (int) $entry;
+				if ( $attachment_id > 0 && ! in_array( $attachment_id, $stored, true ) ) {
+					$this->add_document_meta( $row_id, $key, $attachment_id );
+					$stored[] = $attachment_id;
 				}
 			}
 			return $stored;
@@ -72,47 +87,33 @@ final class FieldValueStore {
 		}
 
 		if ( 'date' === $field_type || 'datetime' === $field_type ) {
-			$stored = $this->normalize_date_field_value( $value, $field_type );
+			$stored = DateValue::normalize( $value, $field_type );
 			$this->update_document_meta( $row_id, $key, $stored );
 			return $stored;
 		}
 
-		$stored = sanitize_text_field( (string) $value );
+		$stored = TextValue::normalize( $value );
 		$this->update_document_meta( $row_id, $key, $stored );
 		return $stored;
 	}
 
+	/**
+	 * The meta functions unslash what they get, so backslashes the user typed
+	 * need slashing here, and in `add_document_meta()`.
+	 *
+	 * @param int    $document_id Document id.
+	 * @param string $key         Meta key.
+	 * @param mixed  $value       Value as typed.
+	 */
 	private function update_document_meta( int $document_id, string $key, mixed $value ): void {
-		update_metadata( 'post', $document_id, $key, $value );
+		update_metadata( 'post', $document_id, $key, wp_slash( $value ) );
 	}
 
 	private function add_document_meta( int $document_id, string $key, mixed $value ): void {
-		add_metadata( 'post', $document_id, $key, $value );
+		add_metadata( 'post', $document_id, $key, wp_slash( $value ) );
 	}
 
 	private function delete_document_meta( int $document_id, string $key ): void {
 		delete_metadata( 'post', $document_id, $key );
-	}
-
-	private function normalize_date_field_value( mixed $value, string $field_type ): string {
-		$text = trim( (string) $value );
-		if ( '' === $text ) {
-			return '';
-		}
-
-		if ( preg_match( '/^(\d{4}-\d{2}-\d{2})/', $text, $matches ) ) {
-			if ( 'date' === $field_type ) {
-				return $matches[1];
-			}
-			$timestamp = strtotime( $text );
-			return false === $timestamp ? sanitize_text_field( $text ) : gmdate( DATE_RFC3339, $timestamp );
-		}
-
-		$timestamp = strtotime( $text );
-		if ( false === $timestamp ) {
-			return sanitize_text_field( $text );
-		}
-
-		return 'date' === $field_type ? gmdate( 'Y-m-d', $timestamp ) : gmdate( DATE_RFC3339, $timestamp );
 	}
 }

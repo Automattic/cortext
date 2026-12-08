@@ -1,0 +1,53 @@
+// Shared by the editor canvas (via index.scss) and the public page (via
+// frontend.scss), so both render the same box from the same rules.
+
+// Colors come from core's color support and the callout palette registered
+// in PHP. Without a background, the box keeps a thin border so it still reads
+// as a box.
+
+$callout-icon-size: 24px;
+
+.wp-block-cortext-callout {
+	display: flex;
+	gap: 0.75em;
+	align-items: flex-start;
+	box-sizing: border-box;
+	padding: 1em 1.25em;
+	border-radius: 4px;
+
+	&:not(.has-background) {
+		box-shadow: inset 0 0 0 1px color-mix(in srgb, currentcolor 16%, transparent);
+	}
+
+	&__icon {
+		display: flex;
+		flex: 0 0 auto;
+		align-items: center;
+		justify-content: center;
+		width: $callout-icon-size;
+		min-height: 1lh;
+
+		.cortext-document-icon {
+			--cortext-document-icon-glyph-size: 34px;
+			width: $callout-icon-size;
+			height: $callout-icon-size;
+		}
+
+		.cortext-document-icon--emoji {
+			font-size: 21px;
+		}
+	}
+
+	&__content {
+		flex: 1 1 auto;
+		min-width: 0;
+
+		> :first-child {
+			margin-block-start: 0;
+		}
+
+		> :last-child {
+			margin-block-end: 0;
+		}
+	}
+}

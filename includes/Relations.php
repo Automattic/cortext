@@ -61,10 +61,11 @@ final class Relations {
 				$entry = $entry->id;
 			}
 			$id = (int) $entry;
-			if ( $id > 0 && ! in_array( $id, $ids, true ) ) {
-				$ids[] = $id;
+			if ( $id > 0 ) {
+				$ids[ $id ] = $id;
 			}
 		}
+		$ids = array_values( $ids );
 		if ( ! $multiple && count( $ids ) > 1 ) {
 			return array_slice( $ids, 0, 1 );
 		}
@@ -185,7 +186,7 @@ final class Relations {
 	 * @param int   $field_id Relation field post ID.
 	 * @param mixed $value    Incoming relation value.
 	 *
-	 * @return array{reverse_id:int,multiple:bool,reverse_multiple:bool,desired:int[],current:int[],target_collection_id:int}|WP_Error
+	 * @return array{reverse_id:int,multiple:bool,reverse_multiple:bool,desired:int[],current:int[]}|WP_Error
 	 */
 	public static function prepare_relation_update( int $row_id, int $field_id, mixed $value ): array|WP_Error {
 		$field = get_post( $field_id );
@@ -239,12 +240,11 @@ final class Relations {
 		}
 
 		return array(
-			'reverse_id'           => $reverse_id,
-			'multiple'             => $multiple,
-			'reverse_multiple'     => $reverse_multiple,
-			'desired'              => $desired,
-			'current'              => self::relation_values( $row_id, $field_id ),
-			'target_collection_id' => $target_collection_id,
+			'reverse_id'       => $reverse_id,
+			'multiple'         => $multiple,
+			'reverse_multiple' => $reverse_multiple,
+			'desired'          => $desired,
+			'current'          => self::relation_values( $row_id, $field_id ),
 		);
 	}
 
@@ -337,12 +337,11 @@ final class Relations {
 	 * @param array $prepared Output of `prepare_relation_update`.
 	 */
 	public static function apply_relation_pointers( int $row_id, int $field_id, array $prepared ): void {
-		$reverse_id           = (int) $prepared['reverse_id'];
-		$multiple             = (bool) $prepared['multiple'];
-		$reverse_multiple     = (bool) $prepared['reverse_multiple'];
-		$desired              = array_map( 'intval', $prepared['desired'] );
-		$current              = array_map( 'intval', $prepared['current'] );
-		$target_collection_id = (int) ( $prepared['target_collection_id'] ?? 0 );
+		$reverse_id       = (int) $prepared['reverse_id'];
+		$multiple         = (bool) $prepared['multiple'];
+		$reverse_multiple = (bool) $prepared['reverse_multiple'];
+		$desired          = array_map( 'intval', $prepared['desired'] );
+		$current          = array_map( 'intval', $prepared['current'] );
 
 		// (A) Only the deltas reach the wire.
 		$added   = array_values( array_diff( $desired, $current ) );
@@ -380,8 +379,10 @@ final class Relations {
 
 		// Bypassing the meta hooks above means the sidecar is unaware of the
 		// reverse-pointer changes. Re-index the touched targets explicitly so
-		// the field-value index stays in sync.
-		self::reindex_targets( array_merge( $added, $removed ), $reverse_id, $target_collection_id );
+		// the field-value index stays in sync. Owners resolve per target: a
+		// target can belong to several collections whose schemas
+		// share the reverse field, and each membership carries its own rows.
+		self::reindex_targets( array_merge( $added, $removed ), $reverse_id );
 
 		// Conflict resolution rewrote the forward field on rows that used to
 		// point at a reassigned target. Their forward index entries went stale
@@ -579,7 +580,7 @@ final class Relations {
 	 * Removes reverse pointers for every relation field on a deleted row.
 	 *
 	 * @param int   $row_id    Deleted row post ID.
-	 * @param int[] $field_ids Relation candidate fields on the row's collection.
+	 * @param int[] $field_ids Relation candidate fields on the row's collections.
 	 */
 	public static function remove_deleted_row_references( int $row_id, array $field_ids = array() ): void {
 		if ( count( $field_ids ) === 0 ) {
@@ -601,20 +602,15 @@ final class Relations {
 				continue;
 			}
 
-			$targets = array_map( 'intval', self::relation_values( $row_id, $field_id ) );
-			foreach ( $targets as $related_id ) {
-				$reverse_values = self::relation_values( $related_id, $reverse_id );
-				self::set_relation_values(
-					$related_id,
-					$reverse_id,
-					array_values( array_diff( $reverse_values, array( $row_id ) ) ),
-					self::relation_is_multiple( $reverse_id )
-				);
+			$targets = self::relation_values( $row_id, $field_id );
+			if ( count( $targets ) === 0 ) {
+				continue;
 			}
+			self::detach_reverse_pointers( $reverse_id, $row_id, $targets );
 
-			// `set_relation_values` only writes meta; the relation sidecar is
-			// maintained explicitly, so re-index each target's reverse field or
-			// the deleted row lingers in `cortext_field_values`.
+			// The direct DELETE skips the meta hooks that keep the relation
+			// sidecar in sync, so re-index each target's reverse field or the
+			// deleted row lingers in `cortext_field_values`.
 			self::reindex_targets( $targets, $reverse_id );
 		}
 	}

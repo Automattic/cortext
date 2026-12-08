@@ -34,6 +34,7 @@ import {
 	hydrateMentionWpIconMasks,
 	mentionEmojiFromIcon,
 	mentionIconForRecord,
+	mentionIconSnapshotAttributes,
 	mentionWpIconMask,
 	updateMentionSelectionState,
 } from '../../../src/components/mention/icon';
@@ -187,10 +188,44 @@ describe( 'mention icons', () => {
 		expect( mentionIconForRecord( { cortext_defines_trait: true } ) ).toBe(
 			'{"type":"wp","name":"collection"}'
 		);
-		expect( mentionIconForRecord( { crtxt_trait: [ 5 ] } ) ).toBe(
+		expect( mentionIconForRecord( { cortext_in_tree: false } ) ).toBe(
 			'{"type":"wp","name":"listItem"}'
 		);
+		expect(
+			mentionIconForRecord( {
+				crtxt_trait: [ 5 ],
+				cortext_in_tree: true,
+			} )
+		).toBe( '' );
 		expect( mentionIconForRecord( {} ) ).toBe( '' );
+	} );
+
+	it( 'masks an svg icon from its checked paths, in its color', () => {
+		const { attributes, style } = mentionIconSnapshotAttributes(
+			JSON.stringify( {
+				type: 'svg',
+				viewBox: '0 0 20 20',
+				paths: [ { d: 'M1 1h2v2z', fill: '#337ea9' } ],
+				color: 'blue',
+			} )
+		);
+
+		expect( attributes ).toEqual( {} );
+		expect( style ).toEqual( {
+			'--cortext-mention-icon-mask': `url("data:image/svg+xml,${ encodeURIComponent(
+				'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="M1 1h2v2z"/></svg>'
+			) }")`,
+			'--cortext-mention-icon-color': '#3b82f6',
+		} );
+		expect(
+			mentionIconSnapshotAttributes(
+				JSON.stringify( {
+					type: 'svg',
+					viewBox: '0 0 20 20',
+					paths: [ { d: '"/><script>alert(1)</script>' } ],
+				} )
+			)
+		).toEqual( { attributes: {}, style: {} } );
 	} );
 
 	it( 'builds wp icon masks without currentColor in the data URI', () => {
@@ -230,7 +265,7 @@ describe( 'mention icons', () => {
 		await hydrateMentionIcons( document );
 
 		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/wp/v2/crtxt_documents/33?context=edit&_fields=id,meta,cortext_defines_trait,crtxt_trait',
+			path: '/wp/v2/crtxt_documents/33?context=edit&_fields=id,meta,cortext_defines_trait,cortext_in_tree',
 		} );
 		expect( anchor.getAttribute( 'data-crtxt-icon-wp' ) ).toBe(
 			'chartBar'
@@ -423,7 +458,7 @@ describe( 'mention icons', () => {
 		} );
 
 		expect( apiFetch ).toHaveBeenCalledWith( {
-			path: '/wp/v2/crtxt_documents/289?context=edit&_fields=id,meta,cortext_defines_trait,crtxt_trait',
+			path: '/wp/v2/crtxt_documents/289?context=edit&_fields=id,meta,cortext_defines_trait,cortext_in_tree',
 		} );
 		expect( anchor.getAttribute( 'data-crtxt-icon-color' ) ).toBe(
 			'purple'

@@ -13,13 +13,18 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
 use Cortext\Fields\FieldDefaults;
+use Cortext\Fields\FieldOptions;
 use Cortext\Fields\FieldTypeConverter;
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\Fields\OptionGroups;
+use Cortext\Fields\UniqueIdField;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
 use Cortext\Formula\Materializer as FormulaMaterializer;
-use Cortext\OptionPalette;
+use Cortext\MetaJson;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\Field;
 use Cortext\Relations;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -68,10 +73,51 @@ final class FieldsController {
 		'date_range',
 	);
 
+	/**
+	 * Target field meta copied onto a rollup, keyed by the source meta key.
+	 * The target's `type` is handled separately because it lands under a name
+	 * that does not follow the same pattern.
+	 *
+	 * @var array<string,string>
+	 */
+	private const ROLLUP_TARGET_META_MAP = array(
+		'options'               => 'rollup_target_options',
+		'number_format'         => 'rollup_target_number_format',
+		'date_format'           => 'rollup_target_date_format',
+		'related_collection_id' => 'rollup_target_related_collection_id',
+		'relation_multiple'     => 'rollup_target_relation_multiple',
+	);
+
 	public function register(): void {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
 		add_filter( 'rest_pre_insert_' . Field::POST_TYPE, array( $this, 'guard_core_field_write' ), 5, 2 );
 		add_filter( 'rest_dispatch_request', array( $this, 'guard_core_field_delete' ), 10, 4 );
+		foreach ( array( 'added_post_meta', 'updated_post_meta', 'deleted_post_meta' ) as $hook ) {
+			add_action( $hook, array( $this, 'refresh_rollups_on_target_format_change' ), 10, 3 );
+		}
+	}
+
+	/**
+	 * Keeps rollup snapshots in step when a target field's format changes.
+	 *
+	 * Formats are written straight to meta by the format popover rather than
+	 * through a Cortext route, so there is no handler to hang the refresh on.
+	 * Only the source keys are watched, which is also what keeps the refresh's
+	 * own `rollup_target_*` writes from coming back around.
+	 *
+	 * @param mixed  $meta_id   Meta row ID, or IDs on delete. Unused.
+	 * @param int    $object_id Post the meta belongs to.
+	 * @param string $meta_key  Meta key that changed.
+	 */
+	public function refresh_rollups_on_target_format_change( mixed $meta_id, int $object_id, string $meta_key ): void {
+		if ( ! in_array( $meta_key, array( 'number_format', 'date_format' ), true ) ) {
+			return;
+		}
+		if ( Field::POST_TYPE !== get_post_type( $object_id ) ) {
+			return;
+		}
+
+		$this->refresh_rollup_snapshots_for_target( $object_id );
 	}
 
 	public function register_routes(): void {
@@ -106,8 +152,14 @@ final class FieldsController {
 									'value' => array( 'type' => 'string' ),
 									'label' => array( 'type' => 'string' ),
 									'color' => array( 'type' => 'string' ),
+									'group' => array( 'type' => 'string' ),
+									'icon'  => array( 'type' => 'string' ),
 								),
 							),
+						),
+						'status_groups'            => array(
+							'type'     => 'boolean',
+							'required' => false,
 						),
 						'related_collection_id'    => array(
 							'type'     => 'integer',
@@ -141,6 +193,10 @@ final class FieldsController {
 							'enum'     => self::ROLLUP_AGGREGATORS,
 						),
 						'expression'               => array(
+							'type'     => 'string',
+							'required' => false,
+						),
+						'id_prefix'                => array(
 							'type'     => 'string',
 							'required' => false,
 						),
@@ -195,6 +251,37 @@ final class FieldsController {
 
 		register_rest_route(
 			self::NAMESPACE,
+			'/fields/(?P<field_id>\d+)/rollup',
+			array(
+				array(
+					'methods'             => 'POST',
+					'callback'            => array( $this, 'update_rollup' ),
+					'permission_callback' => array( $this, 'can_edit_field' ),
+					'args'                => array(
+						'field_id'                 => array(
+							'type'     => 'integer',
+							'required' => true,
+						),
+						'rollup_relation_field_id' => array(
+							'type'     => 'integer',
+							'required' => true,
+						),
+						'rollup_target_field_id'   => array(
+							'type'     => 'integer',
+							'required' => false,
+						),
+						'rollup_aggregator'        => array(
+							'type'     => 'string',
+							'required' => true,
+							'enum'     => self::ROLLUP_AGGREGATORS,
+						),
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
 			'/fields/(?P<field_id>\d+)/options',
 			array(
 				array(
@@ -215,6 +302,8 @@ final class FieldsController {
 									'value' => array( 'type' => 'string' ),
 									'label' => array( 'type' => 'string' ),
 									'color' => array( 'type' => 'string' ),
+									'group' => array( 'type' => 'string' ),
+									'icon'  => array( 'type' => 'string' ),
 								),
 							),
 						),
@@ -247,14 +336,19 @@ final class FieldsController {
 					'callback'            => array( $this, 'convert' ),
 					'permission_callback' => array( $this, 'can_edit_field' ),
 					'args'                => array(
-						'field_id' => array(
+						'field_id'      => array(
 							'type'     => 'integer',
 							'required' => true,
 						),
-						'type'     => array(
+						'type'          => array(
 							'type'     => 'string',
 							'required' => true,
 							'enum'     => FieldTypeRegistry::types(),
+						),
+						'status_groups' => array(
+							'type'     => 'boolean',
+							'required' => false,
+							'default'  => false,
 						),
 					),
 				),
@@ -302,7 +396,7 @@ final class FieldsController {
 			return false;
 		}
 
-		return $this->archived_collection_error( $collection_id ) ?? true;
+		return $this->read_only_collection_error( $collection_id ) ?? true;
 	}
 
 	public function can_edit_field( WP_REST_Request $request ): bool|WP_Error {
@@ -320,9 +414,9 @@ final class FieldsController {
 		}
 
 		if ( ! in_array( $request->get_method(), array( 'GET', 'HEAD' ), true ) ) {
-			$archive_error = $this->archived_collection_error_for_fields( array( $field_id ) );
-			if ( $archive_error instanceof WP_Error ) {
-				return $archive_error;
+			$read_only_error = $this->read_only_collection_error_for_fields( array( $field_id ) );
+			if ( $read_only_error instanceof WP_Error ) {
+				return $read_only_error;
 			}
 		}
 
@@ -330,7 +424,7 @@ final class FieldsController {
 	}
 
 	/**
-	 * Blocks core REST updates to fields in archived collections.
+	 * Blocks core REST updates to fields in read-only collections.
 	 *
 	 * @param mixed           $prepared_post Prepared field post.
 	 * @param WP_REST_Request $request       Incoming core REST request.
@@ -347,11 +441,11 @@ final class FieldsController {
 			return $prepared_post;
 		}
 
-		return $this->archived_collection_error_for_fields( array( $field_id ) ) ?? $prepared_post;
+		return $this->read_only_collection_error_for_fields( array( $field_id ) ) ?? $prepared_post;
 	}
 
 	/**
-	 * Blocks core REST deletes that would change an archived collection's schema,
+	 * Blocks core REST deletes that would change a read-only collection's schema,
 	 * including reverse fields and dependent fields.
 	 *
 	 * @param mixed           $dispatch_result Result supplied by an earlier filter.
@@ -385,25 +479,29 @@ final class FieldsController {
 			? ( new Field() )->deletion_cascade_ids( $field_id )
 			: array( $field_id );
 
-		return $this->archived_collection_error_for_fields( $affected_field_ids )
+		return $this->read_only_collection_error_for_fields( $affected_field_ids )
 			?? $dispatch_result;
 	}
 
 	public function create( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		$collection_id = (int) $request->get_param( 'collection_id' );
 
-		// Loose check: the document only needs to exist; adding the first
-		// field is what promotes it to a collection.
+		// Loose check: adding the first field is what promotes a page to a
+		// collection, so a page that can become one is enough.
 		$collection_or_error = $this->require_collection_document( $collection_id );
 		if ( is_wp_error( $collection_or_error ) ) {
 			return $collection_or_error;
+		}
+		$conversion_error = Document::collection_conversion_error( $collection_id );
+		if ( $conversion_error instanceof WP_Error ) {
+			return $conversion_error;
 		}
 
 		$title = trim( sanitize_text_field( (string) $request->get_param( 'title' ) ) );
 		if ( '' === $title ) {
 			return new WP_Error(
 				'cortext_field_title_required',
-				__( 'Field name is required.', 'cortext' ),
+				__( 'Property name is required.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -423,12 +521,29 @@ final class FieldsController {
 			return $this->create_formula( $request, $collection_id, $title );
 		}
 
-		$meta = array( 'type' => $type );
+		$meta      = array( 'type' => $type );
+		$is_status = 'select' === $type && true === $request->get_param( 'status_groups' );
+		if ( $is_status ) {
+			$meta[ OptionGroups::META_KEY ] = '1';
+		}
 		if ( $this->type_supports_options( $type ) && is_array( $options ) ) {
-			$meta['options'] = wp_json_encode( $this->normalize_options( $options ) );
+			$options = OptionGroups::assign( FieldOptions::normalize( $options ), $is_status );
+
+			$meta['options'] = MetaJson::encode( $options );
+			if ( $is_status && count( $options ) > 0 ) {
+				$meta[ FieldDefaults::META_KEY ] = OptionGroups::default_meta( $options );
+			}
+		}
+		if ( UniqueIdField::TYPE === $type ) {
+			$meta[ UniqueIdField::PREFIX_META ] = UniqueIdField::sanitize_prefix( $request->get_param( 'id_prefix' ) );
+			$meta[ UniqueIdField::LAST_META ]   = '0';
 		}
 
-		return $this->insert_and_attach( $collection_id, $title, $meta );
+		$response = $this->insert_and_attach( $collection_id, $title, $meta );
+		if ( ! is_wp_error( $response ) && UniqueIdField::TYPE === $type ) {
+			UniqueIdField::number_existing_rows( $collection_id, (int) $response->get_data()['id'] );
+		}
+		return $response;
 	}
 
 	public function update_formula( WP_REST_Request $request ): WP_REST_Response|WP_Error {
@@ -445,7 +560,7 @@ final class FieldsController {
 		if ( 'formula' !== (string) get_post_meta( $field_id, 'type', true ) ) {
 			return new WP_Error(
 				'cortext_field_type_unsupported',
-				__( 'This field is not a formula.', 'cortext' ),
+				__( 'This property isn\'t a formula.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -454,7 +569,7 @@ final class FieldsController {
 		if ( $collection_id < 1 ) {
 			return new WP_Error(
 				'cortext_field_collection_missing',
-				__( 'We couldn\'t find this field\'s collection.', 'cortext' ),
+				__( 'Couldn\'t find this property\'s collection.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -463,7 +578,7 @@ final class FieldsController {
 		if ( '' === trim( $expression ) ) {
 			return $this->formula_expression_required_error();
 		}
-		$compiled = $this->compile_formula_or_error( $expression, $collection_id, $field_id, $this->stored_formula_refs( $field_id ) );
+		$compiled = $this->compile_formula_or_error( $expression, $collection_id, $field_id, FormulaCompiler::stored_refs( $field_id ) );
 		if ( is_wp_error( $compiled ) ) {
 			return $compiled;
 		}
@@ -473,9 +588,9 @@ final class FieldsController {
 			return $dependent_compiled;
 		}
 
-		$this->persist_formula( $field_id, $expression, $compiled );
+		FormulaCompiler::persist( $field_id, $expression, $compiled );
 		foreach ( $dependent_compiled as $dependent_field_id => $dependent ) {
-			$this->persist_formula( (int) $dependent_field_id, $dependent['expression'], $dependent['compiled'] );
+			FormulaCompiler::persist( (int) $dependent_field_id, $dependent['expression'], $dependent['compiled'] );
 		}
 		FormulaMaterializer::recompute_collection( $collection_id );
 
@@ -548,6 +663,7 @@ final class FieldsController {
 				'description',
 				FieldDefaults::META_KEY,
 				'options',
+				OptionGroups::META_KEY,
 				'number_format',
 				'date_format',
 				'expression',
@@ -567,6 +683,8 @@ final class FieldsController {
 				'rollup_target_date_format',
 				'rollup_target_related_collection_id',
 				'rollup_target_relation_multiple',
+				'rollup_invalid',
+				UniqueIdField::PREFIX_META,
 			) as $key
 		) {
 			$value = get_post_meta( $field_id, $key, true );
@@ -579,7 +697,64 @@ final class FieldsController {
 		if ( ! is_wp_error( $response ) && 'formula' === $source_type ) {
 			FormulaMaterializer::recompute_collection( $collection_id );
 		}
+		if ( ! is_wp_error( $response ) && UniqueIdField::TYPE === $source_type ) {
+			UniqueIdField::number_existing_rows( $collection_id, (int) $response->get_data()['id'] );
+		}
 		return $response;
+	}
+
+	/**
+	 * Reconfigures an existing rollup: which relation it follows, which field
+	 * of the related collection it reads, and how it aggregates. Runs the same
+	 * checks as creating one, then rebuilds the rollup's copy of its target
+	 * and clears any flag left by an earlier change to that target.
+	 *
+	 * @param WP_REST_Request $request Request carrying the rollup settings.
+	 */
+	public function update_rollup( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$field_id = (int) $request->get_param( 'field_id' );
+		if ( 'rollup' !== (string) get_post_meta( $field_id, 'type', true ) ) {
+			return new WP_Error(
+				'cortext_field_not_rollup',
+				__( 'This property isn\'t a rollup.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$relation_field_id = (int) $request->get_param( 'rollup_relation_field_id' );
+		$target_field_id   = (int) $request->get_param( 'rollup_target_field_id' );
+		$aggregator        = (string) $request->get_param( 'rollup_aggregator' );
+
+		$validation = $this->validate_rollup_config(
+			$this->collection_id_for_field( $field_id ),
+			$relation_field_id,
+			$target_field_id,
+			$aggregator
+		);
+		if ( is_wp_error( $validation ) ) {
+			return $validation;
+		}
+
+		update_post_meta( $field_id, 'rollup_relation_field_id', (string) $relation_field_id );
+		update_post_meta( $field_id, 'rollup_aggregator', $aggregator );
+		if ( $target_field_id > 0 ) {
+			update_post_meta( $field_id, 'rollup_target_field_id', (string) $target_field_id );
+			$this->write_rollup_target_snapshot( $field_id, $this->rollup_target_meta( $target_field_id ) );
+		} else {
+			delete_post_meta( $field_id, 'rollup_target_field_id' );
+			$this->write_rollup_target_snapshot( $field_id, array() );
+		}
+		delete_post_meta( $field_id, 'rollup_invalid' );
+
+		return new WP_REST_Response(
+			array(
+				'id'                       => $field_id,
+				'rollup_relation_field_id' => $relation_field_id,
+				'rollup_target_field_id'   => $target_field_id,
+				'rollup_aggregator'        => $aggregator,
+			),
+			200
+		);
 	}
 
 	public function update_options( WP_REST_Request $request ): WP_REST_Response|WP_Error {
@@ -597,7 +772,7 @@ final class FieldsController {
 		if ( ! $this->type_supports_options( $type ) ) {
 			return new WP_Error(
 				'cortext_field_type_unsupported',
-				__( 'This field type does not support options.', 'cortext' ),
+				__( 'This property type doesn\'t support options.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -606,7 +781,10 @@ final class FieldsController {
 		if ( ! is_array( $options ) ) {
 			$options = array();
 		}
-		$normalized = $this->normalize_options( $options );
+		$normalized = OptionGroups::assign(
+			FieldOptions::normalize( $options ),
+			OptionGroups::is_status( $field_id )
+		);
 
 		$migrations = $request->get_param( 'migrations' );
 		$migrated   = array();
@@ -631,8 +809,9 @@ final class FieldsController {
 			}
 		}
 
-		update_post_meta( $field_id, 'options', wp_json_encode( $normalized ) );
+		update_post_meta( $field_id, 'options', wp_slash( MetaJson::encode( $normalized ) ) );
 		$this->reconcile_option_default( $field_id, $type, $normalized, is_array( $migrations ) ? $migrations : array() );
+		$this->refresh_rollup_snapshots_for_target( $field_id );
 
 		return new WP_REST_Response(
 			array(
@@ -669,9 +848,12 @@ final class FieldsController {
 	/**
 	 * Changes a field's type without touching row meta. Text-like values can
 	 * add options when moving to select or multiselect, and date fields keep
-	 * their old display format when moving to text.
+	 * their old display format when moving to text. With `status_groups` a
+	 * select target becomes a Status, its options all in To-do; any other
+	 * target leaves a Status a plain property. Between select and Status only
+	 * the groups change.
 	 *
-	 * @param WP_REST_Request $request Request carrying `field_id` and target `type`.
+	 * @param WP_REST_Request $request Request carrying `field_id`, target `type` and `status_groups`.
 	 */
 	public function convert( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		$field_id    = (int) $request->get_param( 'field_id' );
@@ -686,10 +868,30 @@ final class FieldsController {
 			);
 		}
 
+		$to_status   = 'select' === $target_type && true === $request->get_param( 'status_groups' );
+		$from_status = OptionGroups::is_status( $field_id );
+
+		// A select becomes a Status, or a Status a plain select, without
+		// changing its type: rows, options and default all stay.
+		if ( 'select' === $source_type && 'select' === $target_type && $to_status !== $from_status ) {
+			$this->set_status_groups( $field_id, $to_status );
+			$this->refresh_rollup_snapshots_for_target( $field_id );
+			return new WP_REST_Response(
+				array(
+					'id'          => $field_id,
+					'type'        => $target_type,
+					'from'        => $source_type,
+					'new_options' => array(),
+					'options'     => $this->existing_options( $field_id ),
+				),
+				200
+			);
+		}
+
 		if ( ! FieldTypeConverter::supports( $source_type, $target_type ) ) {
 			return new WP_Error(
 				'cortext_field_conversion_unsupported',
-				__( 'This type change is not supported.', 'cortext' ),
+				__( 'This type change isn\'t supported.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -716,7 +918,7 @@ final class FieldsController {
 				}
 				if ( count( $additions ) > 0 ) {
 					$merged = array_merge( $existing, $additions );
-					update_post_meta( $field_id, 'options', wp_json_encode( $merged ) );
+					update_post_meta( $field_id, 'options', wp_slash( MetaJson::encode( $merged ) ) );
 				}
 			}
 		}
@@ -730,17 +932,49 @@ final class FieldsController {
 			);
 		}
 
+		if ( $from_status || $to_status ) {
+			$this->set_status_groups( $field_id, $to_status );
+		}
+
 		delete_post_meta( $field_id, FieldDefaults::META_KEY );
 		update_post_meta( $field_id, 'type', $target_type );
+		if ( PlaceValue::TYPE === $source_type ) {
+			// Only a place has coordinates; the text stays as the value.
+			delete_post_meta_by_key( PlaceValue::coords_key( $field_id ) );
+		}
+		$this->refresh_rollup_snapshots_for_target( $field_id );
 
-		return new WP_REST_Response(
-			array(
-				'id'          => $field_id,
-				'type'        => $target_type,
-				'from'        => $source_type,
-				'new_options' => $new_options,
-			),
-			200
+		$response = array(
+			'id'          => $field_id,
+			'type'        => $target_type,
+			'from'        => $source_type,
+			'new_options' => $new_options,
+		);
+		// Hosts that keep a copy of the options swap it for the stored list.
+		if ( $this->type_supports_options( $target_type ) ) {
+			$response['options'] = $this->existing_options( $field_id );
+		}
+
+		return new WP_REST_Response( $response, 200 );
+	}
+
+	/**
+	 * Turns a field into a Status, with every option in To-do until someone
+	 * moves it, or back into a plain property without groups or icons.
+	 *
+	 * @param int  $field_id  Field post ID.
+	 * @param bool $is_status Whether the field becomes a Status.
+	 */
+	private function set_status_groups( int $field_id, bool $is_status ): void {
+		if ( $is_status ) {
+			update_post_meta( $field_id, OptionGroups::META_KEY, '1' );
+		} else {
+			delete_post_meta( $field_id, OptionGroups::META_KEY );
+		}
+		update_post_meta(
+			$field_id,
+			'options',
+			wp_slash( MetaJson::encode( OptionGroups::assign( $this->existing_options( $field_id ), $is_status ) ) )
 		);
 	}
 
@@ -759,7 +993,7 @@ final class FieldsController {
 			if ( $trait_term_id < 1 ) {
 				return new WP_Error(
 					'cortext_field_collection_missing',
-					__( 'We couldn\'t find this field\'s collection.', 'cortext' ),
+					__( 'Couldn\'t find this property\'s collection.', 'cortext' ),
 					array( 'status' => 400 )
 				);
 			}
@@ -865,11 +1099,12 @@ final class FieldsController {
 	}
 
 	/**
-	 * Returns an error when a request would change an archived collection's schema.
+	 * Returns an error when a request would change the schema of an archived,
+	 * trashed or frozen collection.
 	 *
 	 * @param int $collection_id Collection document ID.
 	 */
-	private function archived_collection_error( int $collection_id ): ?WP_Error {
+	private function read_only_collection_error( int $collection_id ): ?WP_Error {
 		if ( $collection_id < 1 ) {
 			return null;
 		}
@@ -879,33 +1114,55 @@ final class FieldsController {
 			return null;
 		}
 
-		$is_archived = Documents::STATUS_ARCHIVED === $collection->post_status;
-		if ( Documents::STATUS_TRASH === $collection->post_status ) {
-			$is_archived = Documents::STATUS_ARCHIVED
-				=== (string) get_post_meta( $collection_id, '_wp_trash_meta_status', true );
-		}
-		if ( ! $is_archived ) {
-			return null;
+		$is_archived = Documents::STATUS_ARCHIVED === $collection->post_status
+			|| (
+				Documents::STATUS_TRASH === $collection->post_status
+				&& Documents::STATUS_ARCHIVED === (string) get_post_meta( $collection_id, '_wp_trash_meta_status', true )
+			);
+		if ( $is_archived ) {
+			return new WP_Error(
+				'cortext_collection_archived',
+				__( 'Unarchive this collection before changing its properties.', 'cortext' ),
+				array(
+					'status'        => 409,
+					'collection_id' => $collection_id,
+				)
+			);
 		}
 
-		return new WP_Error(
-			'cortext_collection_archived',
-			__( 'Restore this collection from Archive before changing its fields.', 'cortext' ),
-			array(
-				'status'        => 409,
-				'collection_id' => $collection_id,
-			)
-		);
+		if ( Documents::STATUS_TRASH === $collection->post_status ) {
+			return new WP_Error(
+				'cortext_collection_in_trash',
+				__( 'Restore this collection from Trash before changing its properties.', 'cortext' ),
+				array(
+					'status'        => 409,
+					'collection_id' => $collection_id,
+				)
+			);
+		}
+
+		if ( DocumentFreeze::is_frozen( $collection_id ) ) {
+			return new WP_Error(
+				'cortext_collection_frozen',
+				__( 'Unlock this collection before changing its properties.', 'cortext' ),
+				array(
+					'status'        => 409,
+					'collection_id' => $collection_id,
+				)
+			);
+		}
+
+		return null;
 	}
 
 	/**
-	 * Checks each field's collection for Archive status.
+	 * Checks whether any field's collection is read-only.
 	 *
 	 * @param int[] $field_ids Field post IDs.
 	 */
-	private function archived_collection_error_for_fields( array $field_ids ): ?WP_Error {
+	private function read_only_collection_error_for_fields( array $field_ids ): ?WP_Error {
 		foreach ( array_unique( array_map( 'intval', $field_ids ) ) as $field_id ) {
-			$error = $this->archived_collection_error( $this->collection_id_for_field( $field_id ) );
+			$error = $this->read_only_collection_error( $this->collection_id_for_field( $field_id ) );
 			if ( $error instanceof WP_Error ) {
 				return $error;
 			}
@@ -929,7 +1186,7 @@ final class FieldsController {
 		if ( ! is_array( $decoded ) ) {
 			return array();
 		}
-		return $this->normalize_options( $decoded );
+		return FieldOptions::normalize( $decoded );
 	}
 
 	/**
@@ -995,7 +1252,7 @@ final class FieldsController {
 			'mode'  => 'value',
 			'value' => 'multiselect' === $type ? $values : $values[0],
 		);
-		update_post_meta( $field_id, FieldDefaults::META_KEY, FieldDefaults::encode( $next_config ) );
+		update_post_meta( $field_id, FieldDefaults::META_KEY, wp_slash( FieldDefaults::encode( $next_config ) ) );
 	}
 
 	/**
@@ -1040,7 +1297,7 @@ final class FieldsController {
 		foreach ( $row_ids as $row_id ) {
 			$row_id = (int) $row_id;
 			if ( 'clear' === $action ) {
-				if ( delete_post_meta( $row_id, $meta_key, $from ) ) {
+				if ( delete_post_meta( $row_id, $meta_key, wp_slash( $from ) ) ) {
 					++$touched;
 				}
 				continue;
@@ -1050,13 +1307,13 @@ final class FieldsController {
 			if ( $is_multivalue ) {
 				$existing = get_post_meta( $row_id, $meta_key, false );
 				$has_to   = is_array( $existing ) && in_array( $to, $existing, true );
-				if ( delete_post_meta( $row_id, $meta_key, $from ) ) {
+				if ( delete_post_meta( $row_id, $meta_key, wp_slash( $from ) ) ) {
 					++$touched;
 				}
 				if ( ! $has_to ) {
-					add_post_meta( $row_id, $meta_key, $to );
+					add_post_meta( $row_id, $meta_key, wp_slash( $to ) );
 				}
-			} elseif ( update_post_meta( $row_id, $meta_key, $to ) ) {
+			} elseif ( update_post_meta( $row_id, $meta_key, wp_slash( $to ) ) ) {
 					++$touched;
 			}
 		}
@@ -1100,9 +1357,17 @@ final class FieldsController {
 				array( 'status' => 400 )
 			);
 		}
-		$target_archive_error = $this->archived_collection_error( $target_collection_id );
-		if ( $target_archive_error instanceof WP_Error ) {
-			return $target_archive_error;
+		// The relation adds a reverse property to the target collection.
+		if ( ! current_user_can( 'edit_post', $target_collection_id ) ) {
+			return new WP_Error(
+				'cortext_relation_target_forbidden',
+				__( 'Sorry, you are not allowed to link to this collection.', 'cortext' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
+		}
+		$target_read_only_error = $this->read_only_collection_error( $target_collection_id );
+		if ( $target_read_only_error instanceof WP_Error ) {
+			return $target_read_only_error;
 		}
 
 		$source_collection = get_post( $collection_id );
@@ -1235,7 +1500,7 @@ final class FieldsController {
 			return $compiled;
 		}
 
-		$this->persist_formula( (int) $field_id, $expression, $compiled );
+		FormulaCompiler::persist( (int) $field_id, $expression, $compiled );
 		FormulaMaterializer::recompute_collection( $collection_id );
 
 		return $this->field_response( (int) $field_id, $title, 'formula' );
@@ -1295,7 +1560,7 @@ final class FieldsController {
 				$expression,
 				$collection_id,
 				$dependent_field_id,
-				$this->stored_formula_refs( $dependent_field_id ),
+				FormulaCompiler::stored_refs( $dependent_field_id ),
 				$compiled_by_id
 			);
 			if ( is_wp_error( $compiled ) ) {
@@ -1307,7 +1572,7 @@ final class FieldsController {
 					'cortext_formula_dependent_invalid',
 					sprintf(
 						/* translators: 1: dependent formula field title, 2: formula error message. */
-						__( 'Changing this would break "%1$s": %2$s', 'cortext' ),
+						__( 'Changing this would break “%1$s”: %2$s', 'cortext' ),
 						$title,
 						$compiled->get_error_message()
 					),
@@ -1391,37 +1656,6 @@ final class FieldsController {
 	}
 
 	/**
-	 * Stores the compiled formula metadata on a field post.
-	 *
-	 * @param int    $field_id   Formula field post ID.
-	 * @param string $expression Formula expression text.
-	 * @param array  $compiled   Compiled formula.
-	 */
-	private function persist_formula( int $field_id, string $expression, array $compiled ): void {
-		update_post_meta( $field_id, 'expression', $expression );
-		update_post_meta( $field_id, 'formula_result_type', $compiled['result_type'] );
-		update_post_meta( $field_id, 'formula_ast', wp_json_encode( $compiled['ast'] ) );
-		update_post_meta( $field_id, 'formula_dep_field_ids', wp_json_encode( $compiled['deps'] ) );
-		update_post_meta( $field_id, 'formula_resolved_refs', wp_json_encode( $compiled['refs'] ) );
-		update_post_meta( $field_id, 'formula_is_volatile', ! empty( $compiled['volatile'] ) ? '1' : '0' );
-	}
-
-	/**
-	 * Reads previously resolved formula references for rename resilience.
-	 *
-	 * @param int $field_id Formula field post ID.
-	 * @return array<string,array<string,mixed>>
-	 */
-	private function stored_formula_refs( int $field_id ): array {
-		$raw = (string) get_post_meta( $field_id, 'formula_resolved_refs', true );
-		if ( '' === $raw ) {
-			return array();
-		}
-		$decoded = json_decode( $raw, true );
-		return is_array( $decoded ) ? $decoded : array();
-	}
-
-	/**
 	 * Reads stored formula dependency field IDs.
 	 *
 	 * @param int $field_id Formula field post ID.
@@ -1450,15 +1684,7 @@ final class FieldsController {
 			$meta['rollup_target_type'] = $target_type;
 		}
 
-		foreach (
-			array(
-				'options'               => 'rollup_target_options',
-				'number_format'         => 'rollup_target_number_format',
-				'date_format'           => 'rollup_target_date_format',
-				'related_collection_id' => 'rollup_target_related_collection_id',
-				'relation_multiple'     => 'rollup_target_relation_multiple',
-			) as $source_key => $rollup_key
-		) {
+		foreach ( self::ROLLUP_TARGET_META_MAP as $source_key => $rollup_key ) {
 			$value = get_post_meta( $target_field_id, $source_key, true );
 			if ( '' !== $value && null !== $value ) {
 				$meta[ $rollup_key ] = (string) $value;
@@ -1466,6 +1692,83 @@ final class FieldsController {
 		}
 
 		return $meta;
+	}
+
+	/**
+	 * Rebuilds the cached target snapshot on every rollup that reads a field,
+	 * and records whether each one still has a workable configuration.
+	 *
+	 * A rollup copies its target's type, options, and formats at configuration
+	 * time so rendering a row does not have to fetch the target field. Changing
+	 * that target's type or options leaves the copy describing a shape the
+	 * field no longer has, which is how a rollup ends up formatting values it
+	 * never held.
+	 *
+	 * @param int $target_field_id Field whose type or options just changed.
+	 */
+	private function refresh_rollup_snapshots_for_target( int $target_field_id ): void {
+		$dependents = ( new Field() )->rollup_ids_targeting( $target_field_id );
+		if ( count( $dependents ) === 0 ) {
+			return;
+		}
+
+		$fresh = $this->rollup_target_meta( $target_field_id );
+		foreach ( $dependents as $rollup_id ) {
+			$this->write_rollup_target_snapshot( $rollup_id, $fresh );
+			$this->record_rollup_validity( $rollup_id );
+		}
+	}
+
+	/**
+	 * Replaces a rollup's copy of its target's setup. Keys missing from the
+	 * fresh copy are deleted, so nothing from a previous target lingers.
+	 *
+	 * @param int                  $rollup_id Rollup field post ID.
+	 * @param array<string,string> $fresh     Output of `rollup_target_meta()`.
+	 */
+	private function write_rollup_target_snapshot( int $rollup_id, array $fresh ): void {
+		$snapshot_keys = array_merge(
+			array( 'rollup_target_type' ),
+			array_values( self::ROLLUP_TARGET_META_MAP )
+		);
+		foreach ( $snapshot_keys as $key ) {
+			if ( isset( $fresh[ $key ] ) ) {
+				update_post_meta( $rollup_id, $key, wp_slash( $fresh[ $key ] ) );
+				continue;
+			}
+			delete_post_meta( $rollup_id, $key );
+		}
+	}
+
+	/**
+	 * Flags a rollup whose stored configuration stopped validating, so the read
+	 * path can render it empty and the field editor can offer a repair instead
+	 * of aggregating over a target that changed shape underneath it. The flag
+	 * holds the reason (the validation error code without its
+	 * `cortext_rollup_` prefix) so the hint can say what to fix.
+	 *
+	 * @param int $rollup_id Rollup field post ID.
+	 */
+	private function record_rollup_validity( int $rollup_id ): void {
+		// A rollup stored without an aggregator reads as a count.
+		$aggregator = (string) get_post_meta( $rollup_id, 'rollup_aggregator', true );
+		$valid      = $this->validate_rollup_config(
+			$this->collection_id_for_field( $rollup_id ),
+			(int) get_post_meta( $rollup_id, 'rollup_relation_field_id', true ),
+			(int) get_post_meta( $rollup_id, 'rollup_target_field_id', true ),
+			'' === $aggregator ? 'count' : $aggregator
+		);
+
+		if ( is_wp_error( $valid ) ) {
+			update_post_meta(
+				$rollup_id,
+				'rollup_invalid',
+				(string) preg_replace( '/^cortext_rollup_/', '', (string) $valid->get_error_code() )
+			);
+			return;
+		}
+
+		delete_post_meta( $rollup_id, 'rollup_invalid' );
 	}
 
 	private function validate_rollup_config(
@@ -1519,11 +1822,29 @@ final class FieldsController {
 			);
 		}
 
-		$target_type = (string) get_post_meta( $target_field_id, 'type', true );
+		$error = self::rollup_target_error( $aggregator, (string) get_post_meta( $target_field_id, 'type', true ) );
+		return $error ?? true;
+	}
+
+	/**
+	 * Why a rollup's calculation can't read a property of this type, or
+	 * null when it can. Imports check this before creating a rollup too.
+	 *
+	 * @param string $aggregator  Rollup aggregator.
+	 * @param string $target_type Type of the property it reads.
+	 */
+	public static function rollup_target_error( string $aggregator, string $target_type ): ?WP_Error {
 		if ( 'rollup' === $target_type ) {
 			return new WP_Error(
 				'cortext_rollup_of_rollup_unsupported',
 				__( 'Rollups cannot target other rollups.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+		if ( 'files' === $target_type ) {
+			return new WP_Error(
+				'cortext_rollup_of_files_unsupported',
+				__( 'Rollups cannot target files properties.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -1543,7 +1864,7 @@ final class FieldsController {
 			);
 		}
 
-		return true;
+		return null;
 	}
 
 	/**
@@ -1593,7 +1914,8 @@ final class FieldsController {
 				'post_type'   => Field::POST_TYPE,
 				'post_status' => 'private',
 				'post_title'  => $title,
-				'meta_input'  => $meta,
+				// `meta_input` unslashes every value, JSON escapes included.
+				'meta_input'  => wp_slash( $meta ),
 			),
 			true
 		);
@@ -1713,41 +2035,5 @@ final class FieldsController {
 
 	private function type_supports_options( string $type ): bool {
 		return 'select' === $type || 'multiselect' === $type;
-	}
-
-	/**
-	 * Trims and rejects empty entries; preserves order. Keeps an optional
-	 * `color` when it names a palette entry, drops it otherwise.
-	 *
-	 * @param array<int,array<string,mixed>> $options Raw option records.
-	 * @return array<int,array{value:string,label:string,color?:string}>
-	 */
-	private function normalize_options( array $options ): array {
-		$normalized = array();
-		foreach ( $options as $option ) {
-			$value = isset( $option['value'] ) ? trim( (string) $option['value'] ) : '';
-			$label = isset( $option['label'] ) ? trim( (string) $option['label'] ) : '';
-			if ( '' === $value && '' === $label ) {
-				continue;
-			}
-			if ( '' === $value ) {
-				$value = $label;
-			}
-			if ( '' === $label ) {
-				$label = $value;
-			}
-			$record = array(
-				'value' => $value,
-				'label' => $label,
-			);
-			if ( isset( $option['color'] ) ) {
-				$color = trim( (string) $option['color'] );
-				if ( '' !== $color && OptionPalette::is_valid( $color ) ) {
-					$record['color'] = $color;
-				}
-			}
-			$normalized[] = $record;
-		}
-		return $normalized;
 	}
 }

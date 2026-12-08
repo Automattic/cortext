@@ -9,7 +9,9 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\FieldValues\PlaceValue;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Relations;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -79,6 +81,19 @@ final class Test_Post_Type_Field_Cleanup extends BaseTestCase {
 
 		$this->assertSame( '', get_post_meta( $row_a, "field-{$field_id}", true ) );
 		$this->assertSame( '', get_post_meta( $row_b, "field-{$field_id}", true ) );
+	}
+
+	public function test_place_field_delete_clears_row_coordinates(): void {
+		$collection_id = $this->create_collection();
+		$field_id      = $this->attach_field( $collection_id, PlaceValue::TYPE );
+		$row_id        = $this->create_row( $collection_id );
+		update_post_meta( $row_id, "field-{$field_id}", 'Madrid' );
+		update_post_meta( $row_id, PlaceValue::coords_key( $field_id ), '40.4168,-3.7038' );
+
+		wp_delete_post( $field_id, true );
+
+		$this->assertSame( array(), get_post_meta( $row_id, "field-{$field_id}", false ) );
+		$this->assertSame( array(), get_post_meta( $row_id, PlaceValue::coords_key( $field_id ), false ) );
 	}
 
 	public function test_field_delete_keeps_other_field_meta_on_same_row(): void {
@@ -220,6 +235,7 @@ final class Test_Post_Type_Field_Cleanup extends BaseTestCase {
 		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
 		if ( $term_id > 0 ) {
 			wp_set_object_terms( $row_id, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
+			DocumentPlacement::place_outside_tree( $row_id );
 		}
 		return $row_id;
 	}

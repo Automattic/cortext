@@ -1,6 +1,7 @@
 import {
 	DEFAULT_GRID_PREVIEW_SIZE,
 	adaptViewForDataViews,
+	changeLayoutType,
 	mergeDataViewsChange,
 } from '../../../src/components/dataViewAdapter';
 
@@ -304,6 +305,7 @@ describe( 'dataViewAdapter', () => {
 		expect( tableCanonical.fieldsByType ).toEqual( {
 			grid: [],
 			list: [],
+			board: [],
 		} );
 	} );
 
@@ -485,5 +487,99 @@ describe( 'dataViewAdapter', () => {
 
 		expect( listCanonical.infiniteScrollEnabled ).toBeUndefined();
 		expect( listCanonical.startPosition ).toBeUndefined();
+	} );
+
+	describe( 'board', () => {
+		const boardView = {
+			...canonicalView,
+			type: 'board',
+			layout: {
+				previewSize: 260,
+				groupField: 'field-2',
+				statusColumns: 'groups',
+			},
+			layoutByType: {
+				...canonicalView.layoutByType,
+				board: {
+					previewSize: 260,
+					groupField: 'field-2',
+					statusColumns: 'groups',
+				},
+			},
+			fieldsByType: {
+				...canonicalView.fieldsByType,
+				board: [ 'field-1' ],
+			},
+			groupBy: { field: 'field-1', direction: 'asc' },
+		};
+
+		it( 'hands DataViews an unpaged, ungrouped grid', () => {
+			const view = adaptViewForDataViews( boardView );
+
+			expect( view.type ).toBe( 'grid' );
+			expect( view.layout ).toEqual( { previewSize: 260 } );
+			expect( view.fields ).toEqual( [ 'field-1' ] );
+			expect( view.mediaField ).toBe( 'cover' );
+			expect( view.groupBy ).toBeUndefined();
+			expect( view.page ).toBeUndefined();
+			expect( view.perPage ).toBeUndefined();
+		} );
+
+		it( 'keeps a grid change from DataViews on the board', () => {
+			const next = mergeDataViewsChange( boardView, {
+				...adaptViewForDataViews( boardView ),
+				fields: [ 'field-1', 'field-2' ],
+				layout: { previewSize: 320, density: 'compact' },
+			} );
+
+			expect( next.type ).toBe( 'board' );
+			expect( next.layout ).toEqual( {
+				previewSize: 320,
+				density: 'compact',
+				groupField: 'field-2',
+				statusColumns: 'groups',
+			} );
+			expect( next.layoutByType.board ).toEqual( next.layout );
+			expect( next.fieldsByType.board ).toEqual( [
+				'field-1',
+				'field-2',
+			] );
+			expect( next.fieldsByType.grid ).toEqual( [] );
+			expect( next.groupBy ).toEqual( boardView.groupBy );
+			expect( next.page ).toBe( 2 );
+			expect( next.perPage ).toBe( 25 );
+		} );
+
+		it( 'switches between the board and the grid without mixing their settings', () => {
+			const grid = changeLayoutType( boardView, 'grid' );
+
+			expect( grid.type ).toBe( 'grid' );
+			expect( grid.layout ).toEqual( {
+				previewSize: 290,
+				badgeFields: [ 'field-2' ],
+			} );
+			expect( grid.layoutByType.board.groupField ).toBe( 'field-2' );
+
+			const board = changeLayoutType( grid, 'board' );
+
+			expect( board.type ).toBe( 'board' );
+			expect( board.layout ).toEqual( boardView.layout );
+			expect( board.fieldsByType.board ).toEqual( [ 'field-1' ] );
+		} );
+
+		it( 'drops board settings it does not know', () => {
+			const next = changeLayoutType(
+				{
+					...canonicalView,
+					layoutByType: {
+						...canonicalView.layoutByType,
+						board: { groupField: '', statusColumns: 'rows' },
+					},
+				},
+				'board'
+			);
+
+			expect( next.layout ).toEqual( { previewSize: 230 } );
+		} );
 	} );
 } );

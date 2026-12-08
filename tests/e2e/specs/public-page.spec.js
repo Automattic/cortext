@@ -39,19 +39,10 @@ async function createPublishedCollection( requestUtils, title ) {
 
 	const field = await requestUtils.rest( {
 		method: 'POST',
-		path: '/wp/v2/crtxt_fields',
+		path: `/cortext/v1/collections/${ collection.id }/fields`,
 		data: {
 			title: 'Notes',
-			status: 'private',
-			meta: { type: 'text' },
-		},
-	} );
-
-	await requestUtils.rest( {
-		method: 'POST',
-		path: `/wp/v2/crtxt_documents/${ collection.id }`,
-		data: {
-			meta: { cortext_fields: [ String( field.id ) ] },
+			type: 'text',
 		},
 	} );
 
@@ -394,6 +385,121 @@ test.describe( 'Public page rendering', () => {
 		}
 	} );
 
+	test( 'published board shows rows in their status columns for anonymous visitors', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+
+		try {
+			Object.assign(
+				fixture,
+				await createPublishedCollectionWithRows( requestUtils )
+			);
+			fixture.status = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+				data: {
+					title: 'Stage',
+					type: 'select',
+					status_groups: true,
+					options: [
+						{ value: 'Todo', label: 'Todo', group: 'todo' },
+						{
+							value: 'Doing',
+							label: 'Doing',
+							group: 'in_progress',
+						},
+						{ value: 'Done', label: 'Done', group: 'done' },
+					],
+				},
+			} );
+			const statusKey = `field-${ fixture.status.id }`;
+			for ( const [ row, stage ] of [
+				[ fixture.rows[ 0 ], 'Doing' ],
+				[ fixture.rows[ 1 ], 'Done' ],
+				[ fixture.rows[ 2 ], 'Doing' ],
+			] ) {
+				await requestUtils.rest( {
+					method: 'POST',
+					path: `/wp/v2/crtxt_documents/${ row.id }`,
+					data: { meta: { [ statusKey ]: stage } },
+				} );
+			}
+
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `Public board ${ Date.now()
+						.toString( 36 )
+						.slice( -4 ) }`,
+					status: 'publish',
+					content: createDataViewBlockMarkup( fixture.collection.id, {
+						type: 'board',
+						layout: { groupField: statusKey },
+						layoutByType: { board: { groupField: statusKey } },
+					} ),
+				},
+			} );
+
+			await page.context().clearCookies( { name: /^wordpress_/ } );
+			const response = await page.goto(
+				`/cortext/${ fixture.page.slug }/`
+			);
+
+			expect( response?.status() ).toBe( 200 );
+			await expect
+				.poll( () =>
+					page
+						.locator( '.cortext-board__column' )
+						.evaluateAll( ( columns ) =>
+							columns.map( ( column ) => [
+								column.getAttribute( 'aria-label' ),
+								column.querySelectorAll(
+									'.cortext-board__card'
+								).length,
+							] )
+						)
+				)
+				.toEqual( [
+					[ 'Todo', 0 ],
+					[ 'Doing', 2 ],
+					[ 'Done', 1 ],
+				] );
+			await expect(
+				page
+					.getByRole( 'region', { name: 'Doing' } )
+					.getByText( 'Gamma Public Manual', { exact: true } )
+			).toBeVisible();
+			await expect(
+				page.locator( '.cortext-board__card-handle' )
+			).toHaveCount( 0 );
+		} finally {
+			for ( const row of fixture.rows ?? [] ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_documents/${ row.id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			for ( const field of [ fixture.field, fixture.status ] ) {
+				await deleteIfCreated(
+					requestUtils,
+					field && `/wp/v2/crtxt_fields/${ field.id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
 	test( 'keeps an unsized public title column within a mobile viewport', async ( {
 		page,
 		requestUtils,
@@ -433,13 +539,17 @@ test.describe( 'Public page rendering', () => {
 				page.getByText( 'Alpha Public Manual', { exact: true } )
 			).toBeVisible();
 
+			// DataViews scrolls the table inside its own container, so compare
+			// the table itself with the block instead of the block's overflow.
 			const widths = await dataView.evaluate( ( element ) => ( {
-				clientWidth: element.clientWidth,
-				scrollWidth: element.scrollWidth,
+				blockWidth: element.clientWidth,
+				tableWidth: element
+					.querySelector( '.dataviews-view-table' )
+					.getBoundingClientRect().width,
 			} ) );
-			expect( widths.clientWidth ).toBeGreaterThan( 0 );
-			expect( widths.scrollWidth ).toBeLessThanOrEqual(
-				widths.clientWidth + 1
+			expect( widths.blockWidth ).toBeGreaterThan( 0 );
+			expect( widths.tableWidth ).toBeLessThanOrEqual(
+				widths.blockWidth + 1
 			);
 		} finally {
 			for ( const row of fixture.rows ?? [] ) {

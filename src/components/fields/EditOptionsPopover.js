@@ -6,6 +6,10 @@ import {
 	MenuItem,
 	Notice,
 	Popover,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalToggleGroupControl as ToggleGroupControl,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalToggleGroupControlOption as ToggleGroupControlOption,
 } from '@wordpress/components';
 import {
 	useCallback,
@@ -35,6 +39,10 @@ import Chip from './Chip';
 import OptionMenu from './OptionMenu';
 import { isOptionColorName, pickNextOptionColor } from './optionPalette';
 import DeleteOptionDialog from './DeleteOptionDialog';
+import {
+	useIsSchemaFrozen,
+	useOptionGroups,
+} from '../collectionFieldsContextObject';
 import {
 	useFlushFieldRecord,
 	useUpdateFieldOptions,
@@ -73,6 +81,8 @@ function uniqueValue( base, taken ) {
 
 function SortableOptionRow( {
 	option,
+	groups,
+	isLocked,
 	isMenuOpen,
 	isSelected,
 	onPick,
@@ -80,10 +90,12 @@ function SortableOptionRow( {
 	onCloseMenu,
 	onLabelChange,
 	onColorChange,
+	onGroupChange,
+	onIconChange,
 	onDelete,
 } ) {
 	const { attributes, listeners, setNodeRef, transform, transition } =
-		useSortable( { id: option.value } );
+		useSortable( { id: option.value, disabled: isLocked } );
 	const moreRef = useRef( null );
 	const style = {
 		transform: transformToString( transform ),
@@ -103,15 +115,17 @@ function SortableOptionRow( {
 				( isSelected ? ' is-selected' : '' )
 			}
 		>
-			<button
-				type="button"
-				className="cortext-edit-options-popover__handle"
-				aria-label={ __( 'Reorder option', 'cortext' ) }
-				{ ...attributes }
-				{ ...listeners }
-			>
-				<Icon icon={ dragHandle } size={ 18 } />
-			</button>
+			{ ! isLocked && (
+				<button
+					type="button"
+					className="cortext-edit-options-popover__handle"
+					aria-label={ __( 'Reorder option', 'cortext' ) }
+					{ ...attributes }
+					{ ...listeners }
+				>
+					<Icon icon={ dragHandle } size={ 18 } />
+				</button>
+			) }
 			{ isPickable ? (
 				<button
 					type="button"
@@ -119,24 +133,36 @@ function SortableOptionRow( {
 					onClick={ onPick }
 					aria-pressed={ isSelected }
 				>
-					<Chip label={ option.label } color={ displayColor } />
+					<Chip
+						label={ option.label }
+						color={ displayColor }
+						group={ option.group }
+						statusIcon={ option.icon }
+					/>
 				</button>
 			) : (
 				<span className="cortext-edit-options-popover__row-chip">
-					<Chip label={ option.label } color={ displayColor } />
+					<Chip
+						label={ option.label }
+						color={ displayColor }
+						group={ option.group }
+						statusIcon={ option.icon }
+					/>
 				</span>
 			) }
-			<Button
-				ref={ moreRef }
-				icon={ moreHorizontal }
-				size="small"
-				className="cortext-edit-options-popover__more"
-				label={ __( 'Edit option', 'cortext' ) }
-				onClick={ onToggleMenu }
-				aria-haspopup="menu"
-				aria-expanded={ isMenuOpen }
-			/>
-			{ isMenuOpen ? (
+			{ ! isLocked && (
+				<Button
+					ref={ moreRef }
+					icon={ moreHorizontal }
+					size="small"
+					className="cortext-edit-options-popover__more"
+					label={ __( 'Edit option', 'cortext' ) }
+					onClick={ onToggleMenu }
+					aria-haspopup="menu"
+					aria-expanded={ isMenuOpen }
+				/>
+			) }
+			{ isMenuOpen && ! isLocked ? (
 				<Popover
 					anchor={ moreRef.current }
 					placement="right-start"
@@ -146,6 +172,9 @@ function SortableOptionRow( {
 				>
 					<OptionMenu
 						option={ option }
+						groups={ groups }
+						onGroupChange={ onGroupChange }
+						onIconChange={ onIconChange }
 						onLabelChange={ onLabelChange }
 						onColorChange={ onColorChange }
 						onDelete={ onDelete }
@@ -153,6 +182,29 @@ function SortableOptionRow( {
 					/>
 				</Popover>
 			) : null }
+		</div>
+	);
+}
+
+const GROUP_DROP_PREFIX = 'group:';
+
+// Title above a Status group's options. It is a drop target but never
+// dragged itself: dropping an option on it moves the option to the top of
+// this group, which is also how an option gets into an empty group.
+function GroupHeading( { group } ) {
+	const { setNodeRef, transform, transition, isOver } = useSortable( {
+		id: GROUP_DROP_PREFIX + group.id,
+	} );
+	return (
+		<div
+			ref={ setNodeRef }
+			style={ { transform: transformToString( transform ), transition } }
+			className={
+				'cortext-edit-options-popover__group' +
+				( isOver ? ' is-drop-target' : '' )
+			}
+		>
+			{ group.label }
 		</div>
 	);
 }
@@ -184,6 +236,9 @@ export default function EditOptionsPopover( {
 	const update = useUpdateFieldOptions();
 	const flush = useFlushFieldRecord();
 	const [ options, setOptions ] = useState( () => initialOptions || [] );
+	const groups = useOptionGroups( recordId );
+	// The group a new Status option goes into. Starts at the first group.
+	const [ createGroupIndex, setCreateGroupIndex ] = useState( 0 );
 	const [ deleting, setDeleting ] = useState( null );
 	const [ search, setSearch ] = useState( '' );
 	const [ openMenuValue, setOpenMenuValue ] = useState( null );
@@ -191,6 +246,7 @@ export default function EditOptionsPopover( {
 	const popoverRef = useRef( null );
 	const lastInitialRef = useRef( initialOptions );
 	const dirtyRef = useRef( false );
+	const commitSeqRef = useRef( 0 );
 
 	useEffect( () => {
 		if ( lastInitialRef.current !== initialOptions ) {
@@ -260,6 +316,7 @@ export default function EditOptionsPopover( {
 
 	const commit = useCallback(
 		async ( nextOptions, migration ) => {
+			const seq = ++commitSeqRef.current;
 			setOptions( nextOptions );
 			const migrations = migration ? [ migration ] : undefined;
 			try {
@@ -272,10 +329,17 @@ export default function EditOptionsPopover( {
 				const savedOptions = Array.isArray( result?.options )
 					? result.options
 					: nextOptions;
-				if ( migration ) {
-					onOptionsSaved?.( savedOptions, migration );
-				} else {
-					onOptionsSaved?.( savedOptions );
+				// The server files options into groups and orders them by
+				// group, so take its list back, here and in the host, unless
+				// a newer edit has already replaced it. Rows a migration
+				// changed need a refresh either way.
+				if ( seq === commitSeqRef.current ) {
+					setOptions( savedOptions );
+					if ( migration ) {
+						onOptionsSaved?.( savedOptions, migration );
+					} else {
+						onOptionsSaved?.( savedOptions );
+					}
 				}
 				if ( migration ) {
 					onRowsChanged?.();
@@ -311,6 +375,31 @@ export default function EditOptionsPopover( {
 		await commit( next );
 	};
 
+	// An option that changes group takes the new group's default icon.
+	const withGroup = ( option, group ) => {
+		if ( option.group === group ) {
+			return option;
+		}
+		const { icon: _icon, ...rest } = option;
+		return { ...rest, group };
+	};
+
+	const handleGroupChange = ( optionValue, group ) => {
+		commit(
+			options.map( ( o ) =>
+				o.value === optionValue ? withGroup( o, group ) : o
+			)
+		);
+	};
+
+	const handleIconChange = ( optionValue, icon ) => {
+		commit(
+			options.map( ( o ) =>
+				o.value === optionValue ? { ...o, icon } : o
+			)
+		);
+	};
+
 	const handleAdd = async ( rawLabel ) => {
 		const label = ( rawLabel ?? search ).trim();
 		if ( ! label ) {
@@ -320,12 +409,16 @@ export default function EditOptionsPopover( {
 		const newValue = uniqueValue( slugify( label ), taken );
 		const color = pickNextOptionColor( options );
 		const created = { value: newValue, label, color };
+		if ( groups.length > 0 ) {
+			created.group = groups[ createGroupIndex ]?.id ?? groups[ 0 ].id;
+		}
 		const didSave = await commit( [ ...options, created ] );
 		if ( ! didSave ) {
 			setOptions( options );
 			return null;
 		}
 		setSearch( '' );
+		setCreateGroupIndex( 0 );
 		return created;
 	};
 
@@ -335,11 +428,48 @@ export default function EditOptionsPopover( {
 			return;
 		}
 		const from = options.findIndex( ( o ) => o.value === active.id );
-		const to = options.findIndex( ( o ) => o.value === over.id );
-		if ( from < 0 || to < 0 ) {
+		if ( from < 0 ) {
 			return;
 		}
-		commit( arrayMove( options, from, to ) );
+		const overId = String( over.id );
+		if ( overId.startsWith( GROUP_DROP_PREFIX ) ) {
+			// Land where the preview showed it: dragging down onto a title
+			// opens a gap below it (top of that group), dragging up opens one
+			// above it (end of the group before).
+			let groupIndex = groups.findIndex(
+				( g ) => GROUP_DROP_PREFIX + g.id === overId
+			);
+			const movingUp =
+				sortableIds.indexOf( active.id ) >
+				sortableIds.indexOf( overId );
+			const atEnd = movingUp && groupIndex > 0;
+			if ( atEnd ) {
+				groupIndex -= 1;
+			}
+			const group = groups[ groupIndex ].id;
+			const rest = options.filter( ( _, index ) => index !== from );
+			const rank = ( o ) => groups.findIndex( ( g ) => g.id === o.group );
+			const before = rest.filter( ( o ) =>
+				atEnd ? rank( o ) <= groupIndex : rank( o ) < groupIndex
+			);
+			const after = rest.filter( ( o ) => ! before.includes( o ) );
+			commit( [
+				...before,
+				withGroup( options[ from ], group ),
+				...after,
+			] );
+			return;
+		}
+		const to = options.findIndex( ( o ) => o.value === over.id );
+		if ( to < 0 ) {
+			return;
+		}
+		const moved = arrayMove( options, from, to );
+		// Dropping onto another group's option moves it into that group.
+		if ( groups.length > 0 ) {
+			moved[ to ] = withGroup( moved[ to ], options[ to ].group );
+		}
+		commit( moved );
 	};
 
 	const handleDeleteRequest = ( option ) => {
@@ -364,11 +494,6 @@ export default function EditOptionsPopover( {
 		}
 	};
 
-	const sortableIds = useMemo(
-		() => options.map( ( o ) => o.value ),
-		[ options ]
-	);
-
 	const trimmedSearch = search.trim();
 	const lowerSearch = trimmedSearch.toLowerCase();
 	const filteredOptions = useMemo( () => {
@@ -386,7 +511,37 @@ export default function EditOptionsPopover( {
 			),
 		[ options, lowerSearch ]
 	);
-	const canCreate = trimmedSearch && ! exactMatch;
+	const isSchemaFrozen = useIsSchemaFrozen();
+	// With groups, every group gets a heading, even an empty one, unless a
+	// search is hiding its options.
+	const sections = useMemo( () => {
+		if ( groups.length === 0 ) {
+			return [ { group: null, options: filteredOptions } ];
+		}
+		return groups
+			.map( ( group ) => ( {
+				group,
+				options: filteredOptions.filter(
+					( o ) => ( o.group ?? groups[ 0 ].id ) === group.id
+				),
+			} ) )
+			.filter(
+				( section ) => ! trimmedSearch || section.options.length > 0
+			);
+	}, [ filteredOptions, groups, trimmedSearch ] );
+	// Drag order follows what is on screen, group titles included, so an
+	// option can be dropped on a title.
+	const sortableIds = useMemo(
+		() =>
+			sections.flatMap( ( section ) => [
+				...( section.group
+					? [ GROUP_DROP_PREFIX + section.group.id ]
+					: [] ),
+				...section.options.map( ( o ) => o.value ),
+			] ),
+		[ sections ]
+	);
+	const canCreate = trimmedSearch && ! exactMatch && ! isSchemaFrozen;
 	const previewColor = useMemo(
 		() => ( canCreate ? pickNextOptionColor( options ) : null ),
 		[ canCreate, options ]
@@ -445,7 +600,7 @@ export default function EditOptionsPopover( {
 			{ update.error ? (
 				<Notice status="error" isDismissible={ false }>
 					{ update.error?.message ||
-						__( 'Could not save options.', 'cortext' ) }
+						__( "Couldn't save options.", 'cortext' ) }
 				</Notice>
 			) : null }
 			<div
@@ -467,6 +622,8 @@ export default function EditOptionsPopover( {
 							key={ opt.value }
 							label={ opt.label }
 							color={ opt.color }
+							group={ opt.group }
+							statusIcon={ opt.icon }
 							onRemove={ () => handleRemoveSelected( opt.value ) }
 						/>
 					) ) }
@@ -483,6 +640,21 @@ export default function EditOptionsPopover( {
 					aria-label={ inputPrompt }
 					onChange={ ( event ) => setSearch( event.target.value ) }
 					onKeyDown={ ( event ) => {
+						if (
+							canCreate &&
+							groups.length > 0 &&
+							( event.key === 'ArrowDown' ||
+								event.key === 'ArrowUp' )
+						) {
+							event.preventDefault();
+							const step = event.key === 'ArrowDown' ? 1 : -1;
+							setCreateGroupIndex(
+								( index ) =>
+									( index + step + groups.length ) %
+									groups.length
+							);
+							return;
+						}
 						if ( event.key === 'Enter' && canCreate ) {
 							event.preventDefault();
 							if ( isPickMode ) {
@@ -507,7 +679,9 @@ export default function EditOptionsPopover( {
 					} }
 				/>
 			</div>
-			{ filteredOptions.length === 0 && ! canCreate ? (
+			{ filteredOptions.length === 0 &&
+			! canCreate &&
+			( groups.length === 0 || trimmedSearch ) ? (
 				<p className="cortext-edit-options-popover__empty">
 					{ trimmedSearch
 						? __( 'No matching options.', 'cortext' )
@@ -524,47 +698,77 @@ export default function EditOptionsPopover( {
 						strategy={ verticalListSortingStrategy }
 					>
 						<div className="cortext-edit-options-popover__list">
-							{ filteredOptions.map( ( option ) => (
-								<SortableOptionRow
-									key={ option.value }
-									option={ option }
-									isSelected={ selectedValues.has(
-										option.value
-									) }
-									isMenuOpen={
-										openMenuValue === option.value
-									}
-									onPick={
-										isPickMode
-											? () =>
-													handlePickExisting(
-														option.value
-													)
-											: undefined
-									}
-									onToggleMenu={ () =>
-										setOpenMenuValue( ( prev ) =>
-											prev === option.value
-												? null
-												: option.value
-										)
-									}
-									onCloseMenu={ () =>
-										setOpenMenuValue( ( prev ) =>
-											prev === option.value ? null : prev
-										)
-									}
-									onLabelChange={ ( label ) =>
-										handleLabelChange( option.value, label )
-									}
-									onColorChange={ ( color ) =>
-										handleColorChange( option.value, color )
-									}
-									onDelete={ () =>
-										handleDeleteRequest( option )
-									}
-								/>
-							) ) }
+							{ sections.flatMap( ( section ) => [
+								section.group ? (
+									<GroupHeading
+										key={ `group-${ section.group.id }` }
+										group={ section.group }
+									/>
+								) : null,
+								...section.options.map( ( option ) => (
+									<SortableOptionRow
+										key={ option.value }
+										option={ option }
+										groups={ groups }
+										isLocked={ isSchemaFrozen }
+										isSelected={ selectedValues.has(
+											option.value
+										) }
+										isMenuOpen={
+											openMenuValue === option.value
+										}
+										onPick={
+											isPickMode
+												? () =>
+														handlePickExisting(
+															option.value
+														)
+												: undefined
+										}
+										onToggleMenu={ () =>
+											setOpenMenuValue( ( prev ) =>
+												prev === option.value
+													? null
+													: option.value
+											)
+										}
+										onCloseMenu={ () =>
+											setOpenMenuValue( ( prev ) =>
+												prev === option.value
+													? null
+													: prev
+											)
+										}
+										onLabelChange={ ( label ) =>
+											handleLabelChange(
+												option.value,
+												label
+											)
+										}
+										onColorChange={ ( color ) =>
+											handleColorChange(
+												option.value,
+												color
+											)
+										}
+										onGroupChange={ ( group ) =>
+											handleGroupChange(
+												option.value,
+												group
+											)
+										}
+										onIconChange={ ( icon ) =>
+											handleIconChange(
+												option.value,
+												icon
+											)
+										}
+										onDelete={ () =>
+											handleDeleteRequest( option )
+										}
+									/>
+								) ),
+							] ) }
 						</div>
 					</SortableContext>
 				</DndContext>
@@ -573,15 +777,50 @@ export default function EditOptionsPopover( {
 				<MenuGroup>
 					<MenuItem
 						className="cortext-edit-options-popover__create"
-						onClick={
-							isPickMode ? handleCreateAndPick : () => handleAdd()
+						onClick={ () =>
+							isPickMode ? handleCreateAndPick() : handleAdd()
 						}
 					>
 						<span className="cortext-edit-options-popover__create-label">
 							{ __( 'Create', 'cortext' ) }
 						</span>
-						<Chip label={ trimmedSearch } color={ previewColor } />
+						<Chip
+							label={ trimmedSearch }
+							color={ previewColor }
+							group={ groups[ createGroupIndex ]?.id }
+						/>
 					</MenuItem>
+					{ groups.length > 0 ? (
+						<div className="cortext-edit-options-popover__create-groups">
+							<ToggleGroupControl
+								label={ __( 'Group', 'cortext' ) }
+								hideLabelFromVision
+								value={ groups[ createGroupIndex ]?.id }
+								onChange={ ( groupId ) => {
+									setCreateGroupIndex(
+										Math.max(
+											0,
+											groups.findIndex(
+												( g ) => g.id === groupId
+											)
+										)
+									);
+									searchInputRef.current?.focus();
+								} }
+								isBlock
+								__next40pxDefaultSize={ false }
+								__nextHasNoMarginBottom
+							>
+								{ groups.map( ( group ) => (
+									<ToggleGroupControlOption
+										key={ group.id }
+										value={ group.id }
+										label={ group.label }
+									/>
+								) ) }
+							</ToggleGroupControl>
+						</div>
+					) : null }
 				</MenuGroup>
 			) : null }
 			{ deleting ? (

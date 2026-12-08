@@ -167,7 +167,11 @@ export default function Edit( { context, clientId } ) {
 								}
 								label={ __( 'Change icon', 'cortext' ) }
 							>
-								<DocumentIcon icon={ iconMeta } size={ 56 } />
+								<DocumentIcon
+									icon={ iconMeta }
+									size={ 56 }
+									loading="eager"
+								/>
 							</Button>
 						) : (
 							<Button

@@ -11,10 +11,17 @@ namespace Cortext\Tests;
 
 use Cortext\Documents;
 use Cortext\Documents\DocumentDuplicator;
+use Cortext\Fields\UniqueIdField;
+use Cortext\FieldValues\PlaceValue;
+use Cortext\Formula\Compiler as FormulaCompiler;
+use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
+use Cortext\Relations;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_Error;
@@ -22,16 +29,19 @@ use WP_Post;
 
 final class Test_Document_Duplicator extends BaseTestCase {
 
+	use DatabaseSlashing;
 	use InMemoryPostsQuery;
 	use InMemoryTermStore;
 
 	private Documents $documents;
 	private DocumentDuplicator $duplicator;
+	private Document $document_type;
 
 	public function set_up(): void {
 		parent::set_up();
 
-		( new Document() )->register_post_type();
+		$this->document_type = new Document();
+		$this->document_type->register_post_type();
 		( new ArchiveCascade() )->register_status();
 		( new DocumentIdentity() )->register();
 		$trait_taxonomy = new TraitTaxonomy();
@@ -50,6 +60,8 @@ final class Test_Document_Duplicator extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
+		$this->uninstall_database_slashing();
+		remove_filter( 'wp_insert_post_data', array( $this->document_type, 'strip_foreign_root_data_views' ), 10 );
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 		wp_set_current_user( 0 );
@@ -178,6 +190,18 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$this->assertSame( 409, $result->get_error_data()['status'] );
 	}
 
+	public function test_duplicate_keeps_the_place_of_the_source(): void {
+		$collection_id = $this->create_collection_with_fields( array() );
+		$row_id        = $this->create_row( $collection_id, 'Row' );
+		$page_id       = $this->create_page( 'Page' );
+
+		$row_copy  = $this->duplicator->duplicate( get_post( $row_id ) );
+		$page_copy = $this->duplicator->duplicate( get_post( $page_id ) );
+
+		$this->assertFalse( DocumentPlacement::is_in_tree( (int) $row_copy['document']->ID ) );
+		$this->assertTrue( DocumentPlacement::is_in_tree( (int) $page_copy['document']->ID ) );
+	}
+
 	public function test_duplicate_rejects_row_in_archived_collection(): void {
 		$collection_id = $this->create_collection_with_fields( array() );
 		$row_id        = $this->create_row( $collection_id, 'Active row' );
@@ -192,6 +216,24 @@ final class Test_Document_Duplicator extends BaseTestCase {
 
 		$this->assertInstanceOf( WP_Error::class, $result );
 		$this->assertSame( 'cortext_duplicate_archived_container', $result->get_error_code() );
+	}
+
+	public function test_duplicate_allows_a_tree_page_whose_collection_is_archived(): void {
+		$collection_id = $this->create_collection_with_fields( array() );
+		$page_id       = $this->create_page( 'Reading list' );
+		wp_set_object_terms( $page_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY );
+		wp_update_post(
+			array(
+				'ID'          => $collection_id,
+				'post_status' => Documents::STATUS_ARCHIVED,
+			)
+		);
+
+		$result = $this->duplicator->duplicate( get_post( $page_id ) );
+
+		$this->assertIsArray( $result );
+		$this->assertTrue( DocumentPlacement::is_in_tree( (int) $result['document']->ID ) );
+		$this->assertSame( array(), ( new Documents() )->membership_ids( (int) $result['document']->ID ) );
 	}
 
 	public function test_duplicate_allows_independently_archived_row_in_active_collection(): void {
@@ -317,6 +359,37 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		);
 	}
 
+	public function test_duplicate_collection_keeps_a_flagged_rollup_flagged(): void {
+		$collection_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Metrics',
+			)
+		);
+		$rollup_id     = (int) wp_insert_post(
+			array(
+				'post_type'   => Field::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Total',
+				'meta_input'  => array(
+					'type'               => 'rollup',
+					'rollup_aggregator'  => 'sum',
+					'rollup_target_type' => 'text',
+					'rollup_invalid'     => 'target_must_be_number',
+				),
+			)
+		);
+		add_post_meta( $collection_id, 'cortext_fields', (string) $rollup_id );
+
+		$result = $this->duplicator->duplicate( get_post( $collection_id ) );
+
+		$this->assertIsArray( $result );
+		$cloned_field_ids = array_map( 'intval', $this->stored_collection_field_ids( (int) $result['document']->ID ) );
+		$this->assertCount( 1, $cloned_field_ids );
+		$this->assertSame( 'target_must_be_number', get_post_meta( $cloned_field_ids[0], 'rollup_invalid', true ) );
+	}
+
 	public function test_duplicate_row_keeps_trait_and_copies_field_values(): void {
 		$collection_id = $this->create_collection_with_fields(
 			array( array( 'Status', 'text' ) )
@@ -341,6 +414,22 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$this->assertTrue( has_term( $term_id, TraitTaxonomy::TAXONOMY, $new_row_id ) );
 	}
 
+	public function test_duplicate_row_copies_a_places_coordinates(): void {
+		$collection_id = $this->create_collection_with_fields(
+			array( array( 'Office', PlaceValue::TYPE ) )
+		);
+		$field_id      = Document::collection_field_ids( $collection_id )[0];
+		$row_id        = $this->create_row( $collection_id, 'First' );
+		update_post_meta( $row_id, "field-{$field_id}", 'Madrid' );
+		update_post_meta( $row_id, PlaceValue::coords_key( $field_id ), '40.4168,-3.7038' );
+
+		$result = $this->duplicator->duplicate( get_post( $row_id ) );
+
+		$new_row_id = (int) $result['document']->ID;
+		$this->assertSame( 'Madrid', get_post_meta( $new_row_id, "field-{$field_id}", true ) );
+		$this->assertSame( '40.4168,-3.7038', get_post_meta( $new_row_id, PlaceValue::coords_key( $field_id ), true ) );
+	}
+
 	public function test_duplicate_row_copies_multiselect_values_as_multi_meta(): void {
 		$collection_id = (int) wp_insert_post(
 			array(
@@ -361,6 +450,178 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$values     = array_map( 'strval', get_post_meta( $new_row_id, "field-{$field_id}", false ) );
 		sort( $values );
 		$this->assertSame( array( 'blue', 'red' ), $values );
+	}
+
+	public function test_duplicate_row_keeps_backslashes_in_field_values(): void {
+		$this->install_database_slashing();
+
+		$collection_id = $this->create_collection_with_fields( array( array( 'Path', 'text' ) ) );
+		$text_id       = Document::collection_field_ids( $collection_id )[0];
+		$tags_id       = $this->attach_field( $collection_id, 'Tags', 'multiselect' );
+		$row_id        = $this->create_row( $collection_id, 'Row' );
+		update_post_meta( $row_id, "field-{$text_id}", wp_slash( 'C:\Notes' ) );
+		add_post_meta( $row_id, "field-{$tags_id}", wp_slash( 'a\b' ) );
+		$this->assertSame( 'C:\Notes', get_post_meta( $row_id, "field-{$text_id}", true ) );
+
+		$result = $this->duplicator->duplicate( get_post( $row_id ) );
+
+		$this->assertIsArray( $result );
+		$new_row_id = (int) $result['document']->ID;
+		$this->assertSame( 'C:\Notes', get_post_meta( $new_row_id, "field-{$text_id}", true ) );
+		$this->assertSame( array( 'a\b' ), get_post_meta( $new_row_id, "field-{$tags_id}", false ) );
+	}
+
+	public function test_duplicate_row_preserves_all_memberships_and_each_collections_values(): void {
+		$collection_a = $this->create_collection_with_fields( array( array( 'Status', 'text' ) ) );
+		$collection_b = $this->create_collection_with_fields( array( array( 'Score', 'number' ) ) );
+		$field_a      = Document::collection_field_ids( $collection_a )[0];
+		$field_b      = Document::collection_field_ids( $collection_b )[0];
+		$row_id       = $this->create_row( $collection_a, 'Shared row' );
+		$this->add_membership( $row_id, $collection_b );
+		update_post_meta( $row_id, Relations::meta_key( $field_a ), 'active' );
+		update_post_meta( $row_id, Relations::meta_key( $field_b ), '42' );
+
+		$result = $this->duplicator->duplicate( get_post( $row_id ) );
+
+		$this->assertIsArray( $result );
+		$new_row_id  = (int) $result['document']->ID;
+		$memberships = wp_get_object_terms( $new_row_id, TraitTaxonomy::TAXONOMY, array( 'fields' => 'slugs' ) );
+		$memberships = is_array( $memberships ) ? array_map( 'intval', $memberships ) : array();
+		sort( $memberships );
+		$expected = array( $collection_a, $collection_b );
+		sort( $expected );
+		$this->assertSame( $expected, $memberships );
+		$this->assertSame( 'active', (string) get_post_meta( $new_row_id, Relations::meta_key( $field_a ), true ) );
+		$this->assertSame( '42', (string) get_post_meta( $new_row_id, Relations::meta_key( $field_b ), true ) );
+	}
+
+	public function test_duplicate_row_joins_only_the_collections_the_source_lives_in(): void {
+		$trashed_collection  = $this->create_collection_with_fields( array() );
+		$archived_collection = $this->create_collection_with_fields( array() );
+		$live_collection     = $this->create_collection_with_fields( array() );
+		$row_id              = $this->create_row( $trashed_collection, 'Shared row' );
+		$this->add_membership( $row_id, $archived_collection );
+		$this->add_membership( $row_id, $live_collection );
+		wp_trash_post( $trashed_collection );
+		wp_update_post(
+			array(
+				'ID'          => $archived_collection,
+				'post_status' => Documents::STATUS_ARCHIVED,
+			)
+		);
+
+		$result = $this->duplicator->duplicate( get_post( $row_id ) );
+
+		$this->assertIsArray( $result );
+		$this->assertSame( $live_collection, $result['collection_id'] );
+		$memberships = wp_get_object_terms(
+			(int) $result['document']->ID,
+			TraitTaxonomy::TAXONOMY,
+			array( 'fields' => 'slugs' )
+		);
+		$memberships = is_array( $memberships ) ? array_map( 'intval', $memberships ) : array();
+		$this->assertSame( array( $live_collection ), $memberships );
+	}
+
+	public function test_duplicate_row_keeps_an_archived_collection_its_trait_is_a_kind_of(): void {
+		$people   = $this->create_collection_with_fields( array() );
+		$authors  = $this->create_collection_with_fields( array() );
+		$email_id = $this->attach_field( $people, 'Email', 'text' );
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		$row_id = $this->create_row( $authors, 'Ursula' );
+		$this->add_membership( $row_id, $people );
+		update_post_meta( $row_id, Relations::meta_key( $email_id ), 'ursula@example.com' );
+		wp_update_post(
+			array(
+				'ID'          => $people,
+				'post_status' => Documents::STATUS_ARCHIVED,
+			)
+		);
+
+		$result = $this->duplicator->duplicate( get_post( $row_id ) );
+
+		$this->assertIsArray( $result );
+		$copy_id = (int) $result['document']->ID;
+		$this->assertSame( array( $authors, $people ), ( new Documents() )->membership_ids( $copy_id ) );
+		$this->assertSame( 'ursula@example.com', get_post_meta( $copy_id, Relations::meta_key( $email_id ), true ) );
+	}
+
+	public function test_duplicate_row_copies_a_field_shared_by_two_schemas_only_once(): void {
+		$collection_a = $this->create_collection_with_fields( array( array( 'Tags', 'multiselect' ) ) );
+		$collection_b = $this->create_collection_with_fields( array() );
+		$field_id     = Document::collection_field_ids( $collection_a )[0];
+		add_post_meta( $collection_b, 'cortext_fields', (string) $field_id );
+
+		$row_id = $this->create_row( $collection_a, 'Shared schema row' );
+		$this->add_membership( $row_id, $collection_b );
+		add_post_meta( $row_id, Relations::meta_key( $field_id ), 'red' );
+		add_post_meta( $row_id, Relations::meta_key( $field_id ), 'blue' );
+
+		$result = $this->duplicator->duplicate( get_post( $row_id ) );
+
+		$this->assertIsArray( $result );
+		$values = array_map(
+			'strval',
+			get_post_meta( (int) $result['document']->ID, Relations::meta_key( $field_id ), false )
+		);
+		sort( $values );
+		$this->assertSame( array( 'blue', 'red' ), $values );
+	}
+
+	public function test_duplicate_row_copies_relation_values_from_a_secondary_membership(): void {
+		$collection_a      = $this->create_collection_with_fields( array() );
+		$collection_b      = $this->create_collection_with_fields( array() );
+		$target_collection = $this->create_collection_with_fields( array() );
+		$forward_field     = $this->attach_field( $collection_b, 'Related', 'relation' );
+		$reverse_field     = $this->attach_field( $target_collection, 'Backlinks', 'relation' );
+		update_post_meta( $forward_field, 'relation_multiple', '1' );
+		update_post_meta( $forward_field, 'related_collection_id', (string) $target_collection );
+		update_post_meta( $forward_field, 'relation_reverse_field_id', (string) $reverse_field );
+		update_post_meta( $reverse_field, 'relation_multiple', '1' );
+		update_post_meta( $reverse_field, 'related_collection_id', (string) $collection_b );
+		update_post_meta( $reverse_field, 'relation_reverse_field_id', (string) $forward_field );
+
+		$row_id    = $this->create_row( $collection_a, 'Shared relation row' );
+		$target_id = $this->create_row( $target_collection, 'Target' );
+		$this->add_membership( $row_id, $collection_b );
+		add_post_meta( $row_id, Relations::meta_key( $forward_field ), (string) $target_id );
+		add_post_meta( $target_id, Relations::meta_key( $reverse_field ), (string) $row_id );
+
+		// The production query uses `post_status => any`; the WorDBless query shim
+		// treats that literal as a status, so normalize it to the fixture's status.
+		$normalize_status = static function ( \WP_Query $query ): void {
+			if ( 'any' === $query->get( 'post_status' ) ) {
+				$query->set( 'post_status', array( 'private' ) );
+			}
+		};
+		add_action( 'pre_get_posts', $normalize_status );
+		try {
+			$result = $this->duplicator->duplicate( get_post( $row_id ) );
+		} finally {
+			remove_action( 'pre_get_posts', $normalize_status );
+		}
+
+		$this->assertIsArray( $result );
+		$new_row_id = (int) $result['document']->ID;
+		$this->assertSame( array( $target_id ), Relations::relation_values( $new_row_id, $forward_field ) );
+	}
+
+	public function test_duplicate_row_recomputes_formula_values_in_a_secondary_membership(): void {
+		$collection_a  = $this->create_collection_with_fields( array() );
+		$collection_b  = $this->create_collection_with_fields( array( array( 'Score', 'number' ) ) );
+		$score_field   = Document::collection_field_ids( $collection_b )[0];
+		$formula_field = $this->attach_formula_field( $collection_b, 'Double score', 'field("Score") * 2' );
+		$row_id        = $this->create_row( $collection_a, 'Formula row' );
+		$this->add_membership( $row_id, $collection_b );
+		update_post_meta( $row_id, Relations::meta_key( $score_field ), '4' );
+		update_post_meta( $row_id, Relations::meta_key( $formula_field ), '999' );
+
+		$result = $this->duplicator->duplicate( get_post( $row_id ) );
+
+		$this->assertIsArray( $result );
+		$new_row_id = (int) $result['document']->ID;
+		$this->assertSame( '4', (string) get_post_meta( $new_row_id, Relations::meta_key( $score_field ), true ) );
+		$this->assertSame( 8.0, (float) get_post_meta( $new_row_id, Relations::meta_key( $formula_field ), true ) );
 	}
 
 	public function test_duplicate_row_skips_relation_when_reverse_is_not_multiple(): void {
@@ -430,6 +691,30 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$this->assertSame( '', (string) get_post_meta( $new_row_id, "field-{$rollup_id}", true ) );
 	}
 
+	public function test_duplicate_row_gets_its_own_id(): void {
+		$numbering     = new UniqueIdField();
+		$collection_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Tickets',
+			)
+		);
+		$field_id      = $this->attach_field( $collection_id, 'ID', UniqueIdField::TYPE );
+		$numbering->register();
+
+		try {
+			$row_id = $this->create_row( $collection_id, 'A ticket' );
+			$result = $this->duplicator->duplicate( get_post( $row_id ) );
+		} finally {
+			remove_action( 'set_object_terms', array( $numbering, 'number_new_members' ), 20 );
+		}
+
+		$this->assertIsArray( $result );
+		$this->assertSame( '1', (string) get_post_meta( $row_id, "field-{$field_id}", true ) );
+		$this->assertSame( '2', (string) get_post_meta( (int) $result['document']->ID, "field-{$field_id}", true ) );
+	}
+
 	public function test_duplicate_hybrid_document_clones_schema_and_keeps_membership(): void {
 		// A document that's BOTH a collection (has cortext_fields) and a row
 		// (carries a trait term of some OTHER collection). This is an edge
@@ -495,6 +780,303 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$this->assertStringContainsString( 'pending', (string) get_post_meta( $cloned_field_id, 'default_value', true ) );
 	}
 
+	public function test_duplicate_collection_keeps_a_status_a_status(): void {
+		$collection_id = $this->create_collection_with_fields( array( array( 'Stage', 'select' ) ) );
+		$field_id      = Document::collection_field_ids( $collection_id )[0];
+		update_post_meta( $field_id, 'status_groups', '1' );
+
+		$result = $this->duplicator->duplicate( get_post( $collection_id ) );
+
+		$this->assertIsArray( $result );
+		$cloned_field_id = (int) $this->stored_collection_field_ids( (int) $result['document']->ID )[0];
+		$this->assertSame( '1', get_post_meta( $cloned_field_id, 'status_groups', true ) );
+	}
+
+	public function test_duplicate_collection_keeps_what_it_is_a_kind_of(): void {
+		$people  = $this->create_collection_with_fields( array( array( 'Email', 'email' ) ) );
+		$authors = $this->create_collection_with_fields( array( array( 'Pen name', 'text' ) ) );
+		TraitHierarchy::set_parents( $authors, array( $people ) );
+
+		$result = $this->duplicator->duplicate( get_post( $authors ) );
+
+		$this->assertIsArray( $result );
+		$copy_id = (int) $result['document']->ID;
+		$this->assertSame( array( $people ), TraitHierarchy::parents( $copy_id ) );
+
+		$document_id = $this->create_page( 'Ursula' );
+		$joined      = $this->documents->set_memberships( $document_id, array( $copy_id ) );
+		$this->assertIsArray( $joined );
+		$this->assertEqualsCanonicalizing( array( $copy_id, $people ), $joined );
+	}
+
+	public function test_duplicate_collection_keeps_its_singular_name(): void {
+		$collection_id = $this->create_collection_with_fields( array( array( 'Email', 'email' ) ) );
+		update_post_meta( $collection_id, Document::SINGULAR_NAME_META, 'Person' );
+
+		$result = $this->duplicator->duplicate( get_post( $collection_id ) );
+
+		$this->assertIsArray( $result );
+		$this->assertSame( 'Person', get_post_meta( (int) $result['document']->ID, Document::SINGULAR_NAME_META, true ) );
+	}
+
+	public function test_duplicate_collection_keeps_backslashes_in_property_and_singular_names(): void {
+		$this->install_database_slashing();
+
+		$collection_id = $this->create_collection_with_fields( array( array( wp_slash( 'Ruta C:\\' ), 'text' ) ) );
+		update_post_meta( $collection_id, Document::SINGULAR_NAME_META, wp_slash( 'C:\\Persona' ) );
+		$this->assertSame( 'Ruta C:\\', get_post( Document::collection_field_ids( $collection_id )[0] )->post_title );
+
+		$result = $this->duplicator->duplicate( get_post( $collection_id ) );
+
+		$this->assertIsArray( $result );
+		$copy_id  = (int) $result['document']->ID;
+		$field_id = (int) $this->stored_collection_field_ids( $copy_id )[0];
+		$this->assertSame( 'Copy of Ruta C:\\', get_post( $field_id )->post_title );
+		$this->assertSame( 'C:\\Persona', get_post_meta( $copy_id, Document::SINGULAR_NAME_META, true ) );
+	}
+
+	public function test_duplicate_keeps_an_icon_with_escaped_characters(): void {
+		$this->install_database_slashing();
+
+		$source_id = $this->create_page( 'Quoted icon' );
+		$icon      = (string) wp_json_encode(
+			array(
+				'type'  => 'emoji',
+				'value' => '"\\',
+			),
+			JSON_UNESCAPED_UNICODE
+		);
+		update_post_meta( $source_id, DocumentIdentity::META_KEY, wp_slash( $icon ) );
+		$this->assertSame( $icon, get_post_meta( $source_id, DocumentIdentity::META_KEY, true ) );
+
+		$result = $this->duplicator->duplicate( get_post( $source_id ) );
+
+		$this->assertIsArray( $result );
+		$this->assertSame( $icon, get_post_meta( (int) $result['document']->ID, DocumentIdentity::META_KEY, true ) );
+	}
+
+	public function test_duplicate_collection_points_its_detail_layout_at_the_cloned_fields(): void {
+		$collection_id   = $this->create_collection_with_fields(
+			array(
+				array( 'Owner', 'text' ),
+				array( 'Due', 'date' ),
+			)
+		);
+		[ $owner, $due ] = Document::collection_field_ids( $collection_id );
+		update_post_meta(
+			$collection_id,
+			'cortext_detail_layout',
+			array(
+				'fields' => array(
+					array(
+						'field'   => 'field-' . $due,
+						'visible' => true,
+					),
+					array(
+						'field'   => 'field-' . $owner,
+						'visible' => false,
+					),
+				),
+			)
+		);
+
+		$result = $this->duplicator->duplicate( get_post( $collection_id ) );
+
+		$this->assertIsArray( $result );
+		[ $new_owner, $new_due ] = array_map( 'intval', $this->stored_collection_field_ids( (int) $result['document']->ID ) );
+		$this->assertSame(
+			array(
+				'fields' => array(
+					array(
+						'field'   => 'field-' . $new_due,
+						'visible' => true,
+					),
+					array(
+						'field'   => 'field-' . $new_owner,
+						'visible' => false,
+					),
+				),
+			),
+			get_post_meta( (int) $result['document']->ID, 'cortext_detail_layout', true )
+		);
+	}
+
+	public function test_duplicate_collection_keeps_its_view_pointed_at_the_cloned_fields(): void {
+		// Drop foreign views from collection bodies like the plugin does.
+		$this->install_database_slashing();
+		add_filter( 'wp_insert_post_data', array( $this->document_type, 'strip_foreign_root_data_views' ), 10, 2 );
+
+		$collection_id = $this->create_collection_with_fields( array( array( 'Owner', 'text' ) ) );
+		$owner         = Document::collection_field_ids( $collection_id )[0];
+		$owner_key     = 'field-' . $owner;
+		wp_update_post(
+			array(
+				'ID'           => $collection_id,
+				'post_content' => '<!-- wp:paragraph --><p>Intro</p><!-- /wp:paragraph -->' . serialize_block(
+					array(
+						'blockName'    => 'cortext/data-view',
+						'attrs'        => array(
+							'collectionId' => $collection_id,
+							'view'         => array(
+								'type'         => 'grid',
+								'fields'       => array( 'title', $owner_key ),
+								'sort'         => array(
+									'field'     => $owner_key,
+									'direction' => 'desc',
+								),
+								'filters'      => array(
+									array(
+										'field'    => $owner_key,
+										'operator' => 'is',
+										'value'    => 'Ana',
+									),
+								),
+								'calculations' => array( $owner_key => 'count' ),
+							),
+						),
+						'innerBlocks'  => array(),
+						'innerHTML'    => '',
+						'innerContent' => array(),
+					)
+				) . '<!-- wp:cortext/data-view {"collectionId":' . $collection_id . ',"view":{"type":"list","fields":["title","' . $owner_key . '"]}} /-->',
+			)
+		);
+
+		$result = $this->duplicator->duplicate( get_post( $collection_id ) );
+
+		$this->assertIsArray( $result );
+		$copy_id    = (int) $result['document']->ID;
+		$new_key    = 'field-' . (int) $this->stored_collection_field_ids( $copy_id )[0];
+		$data_views = array_values(
+			array_filter(
+				parse_blocks( (string) get_post( $copy_id )->post_content ),
+				static fn( array $block ): bool => 'cortext/data-view' === $block['blockName']
+			)
+		);
+		$this->assertCount( 2, $data_views );
+		$this->assertSame( $copy_id, $data_views[0]['attrs']['collectionId'] );
+		$this->assertSame( $copy_id, $data_views[1]['attrs']['collectionId'] );
+		$this->assertSame( array( 'title', $new_key ), $data_views[1]['attrs']['view']['fields'] );
+		$view = $data_views[0]['attrs']['view'];
+		$this->assertSame( 'grid', $view['type'] );
+		$this->assertSame( array( 'title', $new_key ), $view['fields'] );
+		$this->assertSame( $new_key, $view['sort']['field'] );
+		$this->assertSame( $new_key, $view['filters'][0]['field'] );
+		$this->assertSame( array( $new_key => 'count' ), $view['calculations'] );
+	}
+
+	public function test_duplicate_collection_keeps_its_formulas_working(): void {
+		$collection_id = $this->create_collection_with_fields( array( array( 'Score', 'number' ) ) );
+		$this->attach_formula_field( $collection_id, 'Double score', 'field("Score") * 2' );
+		$this->attach_formula_field( $collection_id, 'Plus one', 'field("Double score") + 1' );
+
+		$result = $this->duplicator->duplicate( get_post( $collection_id ) );
+
+		$this->assertIsArray( $result );
+		$this->assertSame( array(), $result['skipped_fields'] );
+		$copy_id                        = (int) $result['document']->ID;
+		[ $score, $doubled, $plus_one ] = array_map( 'intval', $this->stored_collection_field_ids( $copy_id ) );
+		$row_id                         = $this->create_row( $copy_id, 'Copied row' );
+		update_post_meta( $row_id, Relations::meta_key( $score ), '4' );
+		FormulaMaterializer::recompute_row( $copy_id, $row_id );
+
+		$this->assertSame( 8.0, (float) get_post_meta( $row_id, Relations::meta_key( $doubled ), true ) );
+		$this->assertSame( 9.0, (float) get_post_meta( $row_id, Relations::meta_key( $plus_one ), true ) );
+	}
+
+	public function test_duplicate_collection_keeps_backslashes_in_formulas(): void {
+		$this->install_database_slashing();
+
+		$collection_id = $this->create_collection_with_fields( array( array( 'Name', 'text' ) ) );
+		$this->attach_formula_field( $collection_id, 'Greeting', 'concat("say \\"hi\\" ", field("Name"))' );
+
+		$result = $this->duplicator->duplicate( get_post( $collection_id ) );
+
+		$this->assertIsArray( $result );
+		$copy_id          = (int) $result['document']->ID;
+		[ $name, $greet ] = array_map( 'intval', $this->stored_collection_field_ids( $copy_id ) );
+		$this->assertSame( 'concat("say \\"hi\\" ", field("Name"))', get_post_meta( $greet, 'expression', true ) );
+		$row_id = $this->create_row( $copy_id, 'Copied row' );
+		update_post_meta( $row_id, Relations::meta_key( $name ), 'Ana' );
+		FormulaMaterializer::recompute_row( $copy_id, $row_id );
+
+		$this->assertSame( 'say "hi" Ana', get_post_meta( $row_id, Relations::meta_key( $greet ), true ) );
+	}
+
+	public function test_duplicate_page_keeps_backslashes_in_title_content_and_excerpt(): void {
+		$this->install_database_slashing();
+		// Without `unfiltered_html`, kses rewrites the `&` in the markup.
+		wp_set_current_user(
+			(int) wp_insert_user(
+				array(
+					'user_login' => 'duplicator_admin',
+					'user_pass'  => 'password',
+					'role'       => 'administrator',
+				)
+			)
+		);
+
+		$url     = 'https://example.com/watch?v=1&t=2';
+		$value   = 'say "hi" <b>';
+		$content = serialize_block(
+			array(
+				'blockName'    => 'core/embed',
+				'attrs'        => array( 'url' => $url ),
+				'innerBlocks'  => array(),
+				'innerHTML'    => '',
+				'innerContent' => array(),
+			)
+		) . serialize_block(
+			array(
+				'blockName'    => 'cortext/data-view',
+				'attrs'        => array(
+					'collectionId' => 123,
+					'view'         => array(
+						'filters' => array(
+							array(
+								'field'    => 'title',
+								'operator' => 'is',
+								'value'    => $value,
+							),
+						),
+					),
+				),
+				'innerBlocks'  => array(),
+				'innerHTML'    => '',
+				'innerContent' => array(),
+			)
+		);
+		$this->assertStringContainsString( '\u0026', $content );
+		$this->assertStringContainsString( '\u0022', $content );
+
+		$source_id = (int) wp_insert_post(
+			wp_slash(
+				array(
+					'post_type'    => Document::POST_TYPE,
+					'post_status'  => 'private',
+					'post_title'   => 'C:\Notes',
+					'post_content' => $content,
+					'post_excerpt' => 'Back\slash',
+				)
+			)
+		);
+		$source    = get_post( $source_id );
+		$this->assertSame( 'C:\Notes', $source->post_title );
+		$this->assertStringEndsWith( $content, $source->post_content );
+
+		$result = $this->duplicator->duplicate( $source );
+
+		$this->assertIsArray( $result );
+		$copy = get_post( (int) $result['document']->ID );
+		$this->assertSame( 'Copy of C:\Notes', $copy->post_title );
+		$this->assertSame( $source->post_content, $copy->post_content );
+		$this->assertSame( 'Back\slash', $copy->post_excerpt );
+
+		$blocks = array_column( parse_blocks( $copy->post_content ), 'attrs', 'blockName' );
+		$this->assertSame( $url, $blocks['core/embed']['url'] );
+		$this->assertSame( $value, $blocks['cortext/data-view']['view']['filters'][0]['value'] );
+	}
+
 	private function create_page( string $title ): int {
 		$id = (int) wp_insert_post(
 			array(
@@ -547,6 +1129,19 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		return $field_id;
 	}
 
+	/**
+	 * Attaches a compiled formula field to a collection.
+	 *
+	 * @param int    $collection_id Collection document id.
+	 * @param string $title         Formula title.
+	 * @param string $expression    Formula expression.
+	 */
+	private function attach_formula_field( int $collection_id, string $title, string $expression ): int {
+		$field_id = $this->attach_field( $collection_id, $title, 'formula' );
+		FormulaCompiler::persist( $field_id, $expression, ( new FormulaCompiler() )->compile( $expression, $collection_id, $field_id ) );
+		return $field_id;
+	}
+
 	private function create_row( int $collection_id, string $title ): int {
 		$id      = (int) wp_insert_post(
 			array(
@@ -558,7 +1153,27 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
 		$this->assertGreaterThan( 0, $term_id );
 		wp_set_object_terms( $id, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
+		DocumentPlacement::place_outside_tree( $id );
 		return $id;
+	}
+
+	/**
+	 * Adds a collection membership without dropping the row's existing ones.
+	 *
+	 * @param int $row_id        Row document id.
+	 * @param int $collection_id Collection document id.
+	 */
+	private function add_membership( int $row_id, int $collection_id ): void {
+		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
+		$this->assertGreaterThan( 0, $term_id );
+		$existing = wp_get_object_terms( $row_id, TraitTaxonomy::TAXONOMY, array( 'fields' => 'ids' ) );
+		$existing = is_array( $existing ) ? array_map( 'intval', $existing ) : array();
+		wp_set_object_terms(
+			$row_id,
+			array_values( array_unique( array_merge( $existing, array( $term_id ) ) ) ),
+			TraitTaxonomy::TAXONOMY,
+			false
+		);
 	}
 
 	/**

@@ -9,6 +9,7 @@ import apiFetch from '@wordpress/api-fetch';
 import useCollectionRows, {
 	buildQueryArgs,
 	buildQueryPlan,
+	recordToRow,
 } from '../../../src/hooks/useCollectionRows';
 import { notifyCollectionRowsChanged } from '../../../src/hooks/rowInvalidation';
 
@@ -789,6 +790,73 @@ describe( 'useCollectionRows', () => {
 		expect( plan.args[ 'sort[direction]' ] ).toBeUndefined();
 	} );
 
+	it( 'sends the grouped field ahead of the sort in server mode', () => {
+		const plan = buildQueryPlan(
+			7,
+			{
+				groupBy: { field: 'field-60', direction: 'desc' },
+				sort: { field: 'created_at', direction: 'asc' },
+				page: 2,
+				perPage: 5,
+			},
+			baseFields
+		);
+
+		expect( plan.mode ).toBe( 'server' );
+		expect( plan.args ).toMatchObject( {
+			'group[field]': 'field-60',
+			'group[direction]': 'desc',
+			'sort[field]': 'created_at',
+			'sort[direction]': 'asc',
+			page: 2,
+			per_page: 5,
+		} );
+	} );
+
+	it( 'groups ahead of the manual order', () => {
+		const plan = buildQueryPlan(
+			7,
+			{
+				groupBy: { field: 'field-50' },
+				sort: { field: 'manual', direction: 'asc' },
+			},
+			baseFields
+		);
+
+		expect( plan.mode ).toBe( 'server' );
+		expect( plan.args[ 'group[field]' ] ).toBe( 'field-50' );
+		expect( plan.args[ 'group[direction]' ] ).toBe( 'asc' );
+		expect( plan.args[ 'sort[field]' ] ).toBeUndefined();
+	} );
+
+	it( 'falls back to client mode when the server cannot order the grouped field', () => {
+		const plan = buildQueryPlan(
+			7,
+			{
+				groupBy: { field: 'field-30', direction: 'asc' },
+				sort: { field: 'created_at', direction: 'asc' },
+			},
+			baseFields
+		);
+
+		expect( plan.mode ).toBe( 'client' );
+		expect( plan.args[ 'group[field]' ] ).toBeUndefined();
+	} );
+
+	it( 'does not serialize unsupported groups in direct query args', () => {
+		const args = buildQueryArgs(
+			7,
+			{
+				groupBy: { field: 'field-30', direction: 'asc' },
+				sort: { field: 'created_at', direction: 'asc' },
+			},
+			baseFields
+		);
+
+		expect( args[ 'group[field]' ] ).toBeUndefined();
+		expect( args[ 'sort[field]' ] ).toBe( 'created_at' );
+	} );
+
 	it( 'uses default row order in forced client mode fetches', () => {
 		const plan = buildQueryPlan(
 			7,
@@ -909,6 +977,130 @@ describe( 'useCollectionRows', () => {
 		expect( lastRequestPath() ).toContain( 'trait=7' );
 	} );
 
+	it( 'shapes a saved REST record like a rows row', () => {
+		const record = {
+			id: 5,
+			title: { raw: 'Raw & title', rendered: 'Raw &amp; title' },
+			status: 'private',
+			created_at: '2026-01-01T00:00:00Z',
+			modified_at: '2026-01-02T00:00:00Z',
+			created_by: 'Ana',
+			modified_by: 'Bo',
+			featured_media: 0,
+			cover: null,
+			content: { raw: '<p>Body</p>' },
+			meta: { 'field-10': 'stored', 'field-30': '[1]' },
+			cortext_hydrated_meta: {
+				'field-30': [ { id: 1, title: 'Linked' } ],
+				'field-40': 3,
+			},
+		};
+
+		expect( recordToRow( record ) ).toEqual( {
+			id: 5,
+			title: { raw: 'Raw & title', rendered: 'Raw & title' },
+			status: 'private',
+			created_at: '2026-01-01T00:00:00Z',
+			modified_at: '2026-01-02T00:00:00Z',
+			created_by: 'Ana',
+			modified_by: 'Bo',
+			featured_media: 0,
+			cover: null,
+			meta: {
+				'field-10': 'stored',
+				'field-30': [ { id: 1, title: 'Linked' } ],
+				'field-40': 3,
+			},
+		} );
+	} );
+
+	it( 'patches a row from a saved record', async () => {
+		apiFetch.mockResolvedValue( {
+			rows: [
+				{ id: 1, title: { raw: 'One' }, meta: { 'field-10': 'a' } },
+				{ id: 2, title: { raw: 'Two' }, meta: { 'field-10': 'b' } },
+			],
+			total: 2,
+			totalPages: 1,
+		} );
+		const view = { type: 'table', filters: [], page: 1, perPage: 25 };
+		const { result } = renderHook( () =>
+			useCollectionRows( 7, view, baseFields )
+		);
+		await waitFor( () =>
+			expect( result.current.hasResolved ).toBe( true )
+		);
+		const untouched = result.current.data[ 1 ];
+
+		act( () => {
+			result.current.patchRow( {
+				id: 1,
+				title: { raw: 'One' },
+				meta: { 'field-10': 'saved' },
+			} );
+		} );
+
+		expect( result.current.data[ 0 ].meta[ 'field-10' ] ).toBe( 'saved' );
+		expect( result.current.data[ 1 ] ).toBe( untouched );
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'keeps a patched row over a read that started before the save returned', async () => {
+		const staleRead = {
+			rows: [
+				{ id: 1, title: { raw: 'One' }, meta: { 'field-10': 'a' } },
+			],
+			total: 1,
+			totalPages: 1,
+		};
+		let resolveRead;
+		apiFetch.mockResolvedValueOnce( staleRead );
+		const view = { type: 'table', filters: [], page: 1, perPage: 25 };
+		const { result } = renderHook( () =>
+			useCollectionRows( 7, view, baseFields )
+		);
+		await waitFor( () =>
+			expect( result.current.hasResolved ).toBe( true )
+		);
+
+		apiFetch.mockReturnValueOnce(
+			new Promise( ( resolve ) => {
+				resolveRead = resolve;
+			} )
+		);
+		act( () => {
+			result.current.refresh();
+		} );
+		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 2 ) );
+		act( () => {
+			result.current.patchRow( {
+				id: 1,
+				title: { raw: 'One' },
+				meta: { 'field-10': 'saved' },
+			} );
+		} );
+		await act( async () => {
+			resolveRead( staleRead );
+		} );
+		expect( result.current.data[ 0 ].meta[ 'field-10' ] ).toBe( 'saved' );
+
+		// A read that starts after the save trusts the server again.
+		apiFetch.mockResolvedValueOnce( {
+			...staleRead,
+			rows: [
+				{ id: 1, title: { raw: 'One' }, meta: { 'field-10': 'later' } },
+			],
+		} );
+		act( () => {
+			result.current.refresh();
+		} );
+		await waitFor( () =>
+			expect( result.current.data[ 0 ].meta[ 'field-10' ] ).toBe(
+				'later'
+			)
+		);
+	} );
+
 	it( 'serializes visible fields in a stable order', () => {
 		const args = buildQueryArgs(
 			7,
@@ -922,6 +1114,40 @@ describe( 'useCollectionRows', () => {
 		expect( args[ 'fields[0]' ] ).toBe( 'field-10' );
 		expect( args[ 'fields[1]' ] ).toBe( 'field-20' );
 		expect( args[ 'fields[2]' ] ).toBe( 'title' );
+	} );
+
+	it( 'requests the files property behind a card preview', () => {
+		const view = {
+			type: 'grid',
+			fields: [ 'title' ],
+			mediaField: 'preview-field-20',
+		};
+
+		const args = buildQueryArgs( 7, view, baseFields );
+		const tableArgs = buildQueryArgs(
+			7,
+			{ ...view, type: 'table' },
+			baseFields
+		);
+
+		expect( args[ 'fields[0]' ] ).toBe( 'field-20' );
+		expect( args[ 'fields[1]' ] ).toBe( 'title' );
+		expect( tableArgs[ 'fields[0]' ] ).toBe( 'title' );
+		expect( tableArgs[ 'fields[1]' ] ).toBeUndefined();
+	} );
+
+	it( 'requests the property rows are grouped by when its column is hidden', () => {
+		const args = buildQueryArgs(
+			7,
+			{
+				fields: [ 'title' ],
+				groupBy: { field: 'field-20', direction: 'asc' },
+			},
+			baseFields
+		);
+
+		expect( args[ 'fields[0]' ] ).toBe( 'field-20' );
+		expect( args[ 'fields[1]' ] ).toBe( 'title' );
 	} );
 
 	it( 'includes active layout fields in the server projection', () => {

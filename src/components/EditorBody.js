@@ -1,7 +1,7 @@
 /**
  * Shared editor body for Cortext documents (pages, collections, and rows). Runs inside
  * an existing `EditorProvider` and renders the block-editor-owned document
- * body: cover -> icon -> locked title -> block content. Owns the trash banner,
+ * body: cover -> icon -> locked title -> block content. Owns the lifecycle banner,
  * the identity controls above the title, and the layout effect that keeps the
  * locked header blocks present in `post_content`.
  *
@@ -11,17 +11,22 @@
 
 import createEmotionCache from '@emotion/cache';
 import { CacheProvider } from '@emotion/react';
-import apiFetch from '@wordpress/api-fetch';
 import {
 	BlockCanvas,
 	BlockList,
 	Inserter,
+	MediaUploadCheck,
 	store as blockEditorStore,
 	useSettings,
 } from '@wordpress/block-editor';
-import { createBlock } from '@wordpress/blocks';
-import { Button, Disabled, Notice } from '@wordpress/components';
-import { useEntityProp, useEntityRecord } from '@wordpress/core-data';
+import { createBlock, parse } from '@wordpress/blocks';
+import { Button, Disabled } from '@wordpress/components';
+import {
+	store as coreStore,
+	useEntityBlockEditor,
+	useEntityProp,
+	useEntityRecord,
+} from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import { __ } from '@wordpress/i18n';
@@ -35,6 +40,8 @@ import {
 	useState,
 } from '@wordpress/element';
 
+import projectIframeRectToParent from './projectIframeRectToParent';
+import AddFirstTraitAction from './AddFirstTraitAction';
 import DocumentIdentityControls from './DocumentIdentityControls';
 import { CanvasReadyProvider } from './CanvasReadyContext';
 import { useDocumentPropertiesContext } from './DocumentPropertiesContext';
@@ -43,7 +50,7 @@ import {
 	getCanvasOwnerBlockNameForRecord,
 	getCanvasOwnerInitialAttributesForRecord,
 } from './CanvasOwnerInspector';
-import MediaPicker, { MediaUploadCheck } from './MediaPicker';
+import MediaPicker from './MediaPicker';
 import { parseDocumentIcon } from './DocumentIcon';
 import { isSurfaceFocusOriginCurrent } from './collectionSurfaceFocus';
 import afterNextPaint from '../hooks/afterNextPaint';
@@ -51,12 +58,23 @@ import RevisionDiffStyles from './RevisionDiffStyles';
 import { unlock } from '../lock-unlock';
 import { useRevisionedDocumentIdentity } from '../hooks/useRevisions';
 import { whenViewTransitionsSettled } from '../hooks/viewTransition';
+import {
+	READ_ONLY_ARCHIVED,
+	READ_ONLY_FROZEN,
+	READ_ONLY_TRASHED,
+} from '../documents/readOnly';
+import { selectCurrentPostReadOnlyState } from '../documents/readOnlyStore';
+import LifecycleNotice from './lifecycle/LifecycleNotice';
+import PasteAsMenu from '../blocks/bookmark/PasteAsMenu';
+import { ARCHIVED, TRASH } from './lifecycle/lifecycleStates';
 
 const DOCUMENT_ICON_BLOCK = 'cortext/document-icon';
+const HIDDEN_IDENTITY_ACTIONS_STYLE = { visibility: 'hidden' };
 const DOCUMENT_COVER_BLOCK = 'cortext/document-cover';
 const DOCUMENT_PROPERTIES_BLOCK = 'cortext/document-properties';
 const POST_TITLE_BLOCK = 'core/post-title';
 const ROOT_BLOCK_LIST = '';
+const CANVAS_LOCK_STYLE = { display: 'contents' };
 const DISABLE_HEADER_BOUNDARY_MOVE_UP_CLASS =
 	'cortext-disable-header-boundary-move-up';
 const DISABLED_BY_HEADER_BOUNDARY_ATTR =
@@ -164,48 +182,6 @@ export function rectsOverlap( firstRect, secondRect ) {
 		firstRect.top < secondRect.bottom &&
 		firstRect.bottom > secondRect.top
 	);
-}
-
-export function projectIframeRectToParent( rect, frameElement, iframeWindow ) {
-	const frameRect = frameElement.getBoundingClientRect();
-	const layoutWidth = frameElement.offsetWidth || frameRect.width;
-	const layoutHeight = frameElement.offsetHeight || frameRect.height;
-	if ( ! layoutWidth || ! layoutHeight ) {
-		return null;
-	}
-
-	const frameScaleX = frameRect.width / layoutWidth;
-	const frameScaleY = frameRect.height / layoutHeight;
-	const contentLeft = frameRect.left + frameElement.clientLeft * frameScaleX;
-	const contentTop = frameRect.top + frameElement.clientTop * frameScaleY;
-	const contentWidth = frameElement.clientWidth * frameScaleX;
-	const contentHeight = frameElement.clientHeight * frameScaleY;
-	const viewportWidth = iframeWindow.innerWidth || frameElement.clientWidth;
-	const viewportHeight =
-		iframeWindow.innerHeight || frameElement.clientHeight;
-	if (
-		! contentWidth ||
-		! contentHeight ||
-		! viewportWidth ||
-		! viewportHeight
-	) {
-		return null;
-	}
-
-	const scaleX = contentWidth / viewportWidth;
-	const scaleY = contentHeight / viewportHeight;
-	const left = Math.max( contentLeft, contentLeft + rect.left * scaleX );
-	const top = Math.max( contentTop, contentTop + rect.top * scaleY );
-	const right = Math.min(
-		contentLeft + contentWidth,
-		contentLeft + rect.right * scaleX
-	);
-	const bottom = Math.min(
-		contentTop + contentHeight,
-		contentTop + rect.bottom * scaleY
-	);
-
-	return { left, top, right, bottom };
 }
 
 // tech-debt.md#td-wp-menu-popover-limitations: an iframe menu's z-index cannot
@@ -505,10 +481,10 @@ export function collectCollectionBodyClientIdsToRemove(
 
 export function getEditorBodyMutationPermissions( {
 	isLocked = false,
+	isReadOnlyDocument = false,
 	isRevisionsMode = false,
-	isTrashed = false,
 } ) {
-	const canMaintainBodyStructure = ! isTrashed && ! isRevisionsMode;
+	const canMaintainBodyStructure = ! isReadOnlyDocument && ! isRevisionsMode;
 
 	return {
 		canMaintainBodyStructure,
@@ -529,26 +505,37 @@ export function areCanvasReadyRequirementsMet( {
 	needsOwner = false,
 	hasOwner = false,
 	isOwnerContentReady = true,
+	canRepairHeader = true,
 } ) {
+	// Trashed and archived documents skip header repair, so a block that only
+	// repair would insert cannot hold back the ready signal.
+	const isBlockReady = ( needsBlock, hasBlock ) =>
+		! needsBlock || hasBlock || ! canRepairHeader;
 	return (
 		hasTitle &&
-		( ! needsCover || hasCover ) &&
-		( ! needsIcon || hasIcon ) &&
+		isBlockReady( needsCover, hasCover ) &&
+		isBlockReady( needsIcon, hasIcon ) &&
 		isCoverRecordReady &&
 		! isPropertiesResolving &&
-		( ! needsProperties || hasProperties ) &&
-		( ! needsOwner || ( hasOwner && isOwnerContentReady ) )
+		isBlockReady( needsProperties, hasProperties ) &&
+		isBlockReady( needsOwner, hasOwner ) &&
+		( ! needsOwner || ! hasOwner || isOwnerContentReady )
 	);
 }
 
+// The editor store can hold the post before the block list has been synced
+// into the block editor store. Repairing the header in that gap reads an empty
+// document and writes it over the real content.
 export function isEditorPostReadyForHeaderRepair(
 	currentEditorPostId,
-	targetPostId
+	targetPostId,
+	{ storeBlockCount = 0, editorBlockCount = 0 } = {}
 ) {
 	return (
 		currentEditorPostId !== null &&
 		currentEditorPostId !== undefined &&
-		Number( currentEditorPostId ) === Number( targetPostId )
+		Number( currentEditorPostId ) === Number( targetPostId ) &&
+		! ( storeBlockCount === 0 && editorBlockCount > 0 )
 	);
 }
 
@@ -764,8 +751,8 @@ function DocumentIdentityActions( { isLocked = false, postId, postType } ) {
 	const actionsRef = useRef( null );
 	const [ meta ] = useEntityProp( 'postType', postType, 'meta', postId );
 	const iconMeta = meta?.cortext_document_icon ?? '';
-	const { hasIcon, hasCover, isTrashed, selectedBlockName } = useSelect(
-		( select ) => {
+	const { hasIcon, hasCover, isReadOnlyDocument, selectedBlockName } =
+		useSelect( ( select ) => {
 			const store = select( blockEditorStore );
 			const blocks = store.getBlocks();
 			const selectedClientId = store.getSelectedBlockClientId();
@@ -776,22 +763,18 @@ function DocumentIdentityActions( { isLocked = false, postId, postType } ) {
 				hasIcon: blocks.some(
 					( block ) => block.name === DOCUMENT_ICON_BLOCK
 				),
-				isTrashed:
-					select( editorStore ).getCurrentPostAttribute(
-						'status'
-					) === 'trash',
+				isReadOnlyDocument:
+					selectCurrentPostReadOnlyState( select ) !== null,
 				selectedBlockName: selectedClientId
 					? store.getBlockName( selectedClientId )
 					: null,
 			};
-		},
-		[]
-	);
+		}, [] );
 	const { insertBlocks } = useDispatch( blockEditorStore );
 	const { editEntityRecord, saveEditedEntityRecord } = useDispatch( 'core' );
 
 	useEffect( () => {
-		if ( isTrashed || isLocked || hasCover ) {
+		if ( isReadOnlyDocument || isLocked || hasCover ) {
 			return undefined;
 		}
 		const node = actionsRef.current;
@@ -843,11 +826,14 @@ function DocumentIdentityActions( { isLocked = false, postId, postType } ) {
 				focusFirstActionFromTitle,
 				true
 			);
-	}, [ hasCover, isLocked, isTrashed, selectedBlockName ] );
+	}, [ hasCover, isLocked, isReadOnlyDocument, selectedBlockName ] );
 
-	if ( isTrashed || isLocked || hasCover ) {
+	if ( hasCover ) {
 		return null;
 	}
+	// A read-only or briefly locked document keeps the bar's space, invisible
+	// and inert, so the title doesn't shift when the state toggles.
+	const isHidden = isReadOnlyDocument || isLocked;
 
 	const ensureIconBlock = () => {
 		if ( hasIcon || isLocked ) {
@@ -885,6 +871,9 @@ function DocumentIdentityActions( { isLocked = false, postId, postType } ) {
 			className="cortext-canvas__identity-actions"
 			role="group"
 			aria-label={ __( 'Identity actions', 'cortext' ) }
+			aria-hidden={ isHidden || undefined }
+			inert={ isHidden ? '' : undefined }
+			style={ isHidden ? HIDDEN_IDENTITY_ACTIONS_STYLE : undefined }
 		>
 			{ ! hasIcon && ! hasCover && (
 				<DocumentIdentityControls
@@ -921,6 +910,22 @@ function DocumentIdentityActions( { isLocked = false, postId, postType } ) {
 					/>
 				</MediaUploadCheck>
 			) }
+			<AddFirstTraitAction
+				postId={ postId }
+				postType={ postType }
+				renderToggle={ ( { ref, isOpen, onToggle, disabled } ) => (
+					<Button
+						ref={ ref }
+						className="cortext-canvas__identity-action"
+						variant="tertiary"
+						aria-expanded={ isOpen }
+						disabled={ disabled }
+						onClick={ onToggle }
+					>
+						{ __( 'Add trait', 'cortext' ) }
+					</Button>
+				) }
+			/>
 		</div>
 	);
 }
@@ -950,10 +955,10 @@ function EnsureHeaderBlocks( {
 	const propertiesContextStable = ! (
 		propertiesCtx?.isSchemaResolving ?? propertiesCtx?.isResolving
 	);
-	const hasSchema =
-		propertiesContextStable &&
-		Array.isArray( propertiesCtx?.fields ) &&
-		propertiesCtx.fields.length > 0;
+	// Every row carries the properties block, even when its collection has no
+	// fields yet; the block renders nothing then.
+	const isRow =
+		propertiesContextStable && Boolean( propertiesCtx?.collectionId );
 	const record = useDocumentRecord( postType, postId );
 	const ownerBlockName = getCanvasOwnerBlockNameForRecord( record );
 	const {
@@ -964,7 +969,6 @@ function EnsureHeaderBlocks( {
 		hasTitle,
 		hasProperties,
 		hasOwner,
-		propertiesClientId,
 		headerEndIndex,
 		bodyBlockBeforeTitleId,
 		shouldHideHeaderInsertionPoint,
@@ -974,7 +978,7 @@ function EnsureHeaderBlocks( {
 		protectedLockRepairs,
 		collectionBodyClientIds,
 		lockedCollectionBodyClientIds,
-		isTrashed,
+		isReadOnlyDocument,
 	} = useSelect(
 		( select ) => {
 			const store = select( blockEditorStore );
@@ -1066,18 +1070,14 @@ function EnsureHeaderBlocks( {
 					} );
 				}
 			} );
-			const propertiesBlock = blocks.find(
-				( block ) => block.name === DOCUMENT_PROPERTIES_BLOCK
-			);
 			return {
 				coverIndex: names.indexOf( DOCUMENT_COVER_BLOCK ),
 				titleIndex: currentTitleIndex,
 				hasCover: names.includes( DOCUMENT_COVER_BLOCK ),
 				hasIcon: names.includes( DOCUMENT_ICON_BLOCK ),
 				hasTitle: names.includes( POST_TITLE_BLOCK ),
-				hasProperties: !! propertiesBlock,
+				hasProperties: names.includes( DOCUMENT_PROPERTIES_BLOCK ),
 				hasOwner: ownerBlockName ? !! ownerBlock : true,
-				propertiesClientId: propertiesBlock?.clientId ?? null,
 				headerEndIndex: currentHeaderEndIndex,
 				bodyBlockBeforeTitleId: currentBodyBlockBeforeTitleId,
 				shouldSeedEmptyBodyBlock:
@@ -1098,10 +1098,8 @@ function EnsureHeaderBlocks( {
 					insertionPointRootClientId === ROOT_BLOCK_LIST &&
 					insertionPointIndex <= currentHeaderEndIndex,
 				duplicateHeaderIds: duplicateIds,
-				isTrashed:
-					select( editorStore ).getCurrentPostAttribute(
-						'status'
-					) === 'trash',
+				isReadOnlyDocument:
+					selectCurrentPostReadOnlyState( select ) !== null,
 				protectedLockRepairs: lockRepairs,
 				collectionBodyClientIds: bodyClientIds,
 				lockedCollectionBodyClientIds: lockedBodyClientIds,
@@ -1121,16 +1119,23 @@ function EnsureHeaderBlocks( {
 	const { canMaintainBodyStructure, canRepairUnlockedStructure } =
 		getEditorBodyMutationPermissions( {
 			isLocked,
+			isReadOnlyDocument,
 			isRevisionsMode,
-			isTrashed,
 		} );
-	const currentEditorPostId = useSelect(
-		( select ) => select( editorStore ).getCurrentPostId(),
-		[]
-	);
+	const { currentEditorPostId, storeBlockCount, editorBlockCount } =
+		useSelect(
+			( select ) => ( {
+				currentEditorPostId: select( editorStore ).getCurrentPostId(),
+				storeBlockCount: select( blockEditorStore ).getBlockCount(),
+				editorBlockCount:
+					select( editorStore ).getEditorBlocks().length,
+			} ),
+			[]
+		);
 	const isEditorPostReady = isEditorPostReadyForHeaderRepair(
 		currentEditorPostId,
-		postId
+		postId,
+		{ storeBlockCount, editorBlockCount }
 	);
 
 	useLayoutEffect( () => {
@@ -1191,32 +1196,15 @@ function EnsureHeaderBlocks( {
 			}
 			updateBlockAttributes( clientId, { lock } );
 		} );
-
-		// Keep the properties block only on rows whose collection has fields.
-		// If schema disappears, remove the block so post_content does not keep
-		// an empty marker. Skip this while the provider is switching rows.
-		if (
-			propertiesContextStable &&
-			hasProperties &&
-			! hasSchema &&
-			propertiesClientId
-		) {
-			updateBlockAttributes( propertiesClientId, { lock: {} } );
-			removeBlock( propertiesClientId, false );
-		}
 	}, [
 		canMaintainBodyStructure,
 		canRepairUnlockedStructure,
 		duplicateHeaderIds,
 		collectionBodyClientIds,
-		hasProperties,
-		hasSchema,
 		hasOwner,
 		hasTitle,
 		lockedCollectionBodyClientIds,
 		ownerBlockName,
-		propertiesClientId,
-		propertiesContextStable,
 		postId,
 		postType,
 		protectedLockRepairs,
@@ -1247,7 +1235,7 @@ function EnsureHeaderBlocks( {
 			( featuredId > 0 && ! hasCover ) ||
 			( iconMeta && ! hasIcon ) ||
 			! hasTitle ||
-			( hasSchema && ! hasProperties )
+			( isRow && ! hasProperties )
 		) {
 			return;
 		}
@@ -1266,7 +1254,7 @@ function EnsureHeaderBlocks( {
 		hasCover,
 		hasIcon,
 		hasProperties,
-		hasSchema,
+		isRow,
 		hasTitle,
 		iconMeta,
 		insertBlocks,
@@ -1297,7 +1285,7 @@ function EnsureHeaderBlocks( {
 		const needsCover = featuredId > 0 && ! hasCover;
 		const needsIcon = iconMeta && ! hasIcon;
 		const needsTitle = ! hasTitle;
-		const needsProperties = hasSchema && ! hasProperties;
+		const needsProperties = isRow && ! hasProperties;
 		const needsOwner = !! ownerBlockName && ! hasOwner;
 		if (
 			! needsCover &&
@@ -1396,7 +1384,7 @@ function EnsureHeaderBlocks( {
 		hasIcon,
 		hasOwner,
 		hasProperties,
-		hasSchema,
+		isRow,
 		hasTitle,
 		iconMeta,
 		insertBlocks,
@@ -1418,7 +1406,7 @@ function EnsureHeaderBlocks( {
 			( featuredId > 0 && ! hasCover ) ||
 			( iconMeta && ! hasIcon ) ||
 			! hasTitle ||
-			( hasSchema && ! hasProperties )
+			( isRow && ! hasProperties )
 		) {
 			return;
 		}
@@ -1441,7 +1429,7 @@ function EnsureHeaderBlocks( {
 		hasCover,
 		hasIcon,
 		hasProperties,
-		hasSchema,
+		isRow,
 		hasTitle,
 		headerEndIndex,
 		iconMeta,
@@ -1664,50 +1652,6 @@ function HeaderAwareRootAppender( { ownerBlockName, postId, record } ) {
 	);
 }
 
-function TrashedNotice( { postId, postType, onRestored } ) {
-	const [ isRestoring, setIsRestoring ] = useState( false );
-	const [ error, setError ] = useState( null );
-
-	const restore = async () => {
-		setError( null );
-		setIsRestoring( true );
-		try {
-			const response = await apiFetch( {
-				path: `/cortext/v1/documents/${ postId }/restore`,
-				method: 'POST',
-			} );
-			onRestored?.( postId, postType, response );
-		} catch ( err ) {
-			setError(
-				err?.message ??
-					__( 'Could not restore this document.', 'cortext' )
-			);
-		} finally {
-			setIsRestoring( false );
-		}
-	};
-
-	return (
-		<Notice
-			className="cortext-canvas__notice"
-			status="warning"
-			isDismissible={ false }
-			actions={ [
-				{
-					label: __( 'Restore', 'cortext' ),
-					onClick: restore,
-					disabled: isRestoring,
-					variant: 'primary',
-				},
-			] }
-		>
-			{ error
-				? error
-				: __( 'This document is in the Trash.', 'cortext' ) }
-		</Notice>
-	);
-}
-
 function coverSource( media ) {
 	return (
 		media?.media_details?.sizes?.large?.source_url ??
@@ -1716,7 +1660,7 @@ function coverSource( media ) {
 	);
 }
 
-function waitForImageReady( image ) {
+export function waitForImageReady( image ) {
 	const ownerWindow = image.ownerDocument?.defaultView ?? window;
 	const isLoaded = image.complete && image.naturalWidth > 0;
 	const waitForLoad = isLoaded
@@ -1736,7 +1680,13 @@ function waitForImageReady( image ) {
 				image.addEventListener( 'error', cleanup, { once: true } );
 		  } );
 
-	return waitForLoad.then( () => image.decode?.().catch( () => {} ) );
+	// decode() on an image that never loaded, like a deferred lazy one, stays
+	// pending, so only decode once the bytes are in.
+	return waitForLoad.then( () =>
+		image.complete && image.naturalWidth > 0
+			? image.decode?.().catch( () => {} )
+			: undefined
+	);
 }
 
 function imageMatchesSource( image, expectedSource ) {
@@ -1751,7 +1701,10 @@ function imageMatchesSource( image, expectedSource ) {
 }
 
 const COVER_IMAGE_SELECTOR = '.cortext-document-cover-block__image';
-const ICON_IMAGE_SELECTOR = '.cortext-document-icon--image';
+// Scoped to the header icon block, so a row icon in an embedded collection
+// can't stand in for it.
+const ICON_IMAGE_SELECTOR =
+	'.cortext-document-icon-block .cortext-document-icon--image';
 
 function findImageNode( ownerDocument, selector, expectedSource ) {
 	const images = [ ...ownerDocument.querySelectorAll( selector ) ];
@@ -1963,6 +1916,7 @@ function CanvasReadyEffect( {
 	postType,
 	canvasRootRef,
 	ownerContentReady = true,
+	isReadOnlyLifecycle = false,
 	onReady,
 } ) {
 	const [ featuredId ] = useEntityProp(
@@ -1986,9 +1940,7 @@ function CanvasReadyEffect( {
 	const propertiesCtx = useDocumentPropertiesContext();
 	const isPropertiesResolving = Boolean( propertiesCtx?.isResolving );
 	const needsProperties =
-		! isPropertiesResolving &&
-		Array.isArray( propertiesCtx?.fields ) &&
-		propertiesCtx.fields.length > 0;
+		! isPropertiesResolving && Boolean( propertiesCtx?.collectionId );
 	const record = useDocumentRecord( postType, postId );
 	const ownerBlockName = getCanvasOwnerBlockNameForRecord( record );
 	const needsOwner = Boolean( ownerBlockName );
@@ -2040,6 +1992,7 @@ function CanvasReadyEffect( {
 		needsOwner,
 		hasOwner,
 		isOwnerContentReady: ownerContentReady,
+		canRepairHeader: ! isReadOnlyLifecycle,
 	} );
 
 	useLayoutEffect( () => {
@@ -2080,6 +2033,82 @@ function CanvasReadyEffect( {
 	return null;
 }
 
+// core-data parses a post's blocks when it resolves the record and caches
+// them by content. A record resolved before the editor chunk registered the
+// block types caches an empty list, and the block editor keeps using it while
+// the content is unchanged. Parse again once the block types exist; `blocks`
+// is a transient edit, so this does not mark the post as changed.
+function useRepairStaleParsedBlocks( postType, postId ) {
+	const [ blocks ] = useEntityBlockEditor( 'postType', postType, {
+		id: postId,
+	} );
+	const content = useSelect(
+		( select ) => {
+			const record = select( coreStore ).getEditedEntityRecord(
+				'postType',
+				postType,
+				postId
+			);
+			return typeof record?.content === 'string' ? record.content : '';
+		},
+		[ postType, postId ]
+	);
+	const { editEntityRecord } = useDispatch( coreStore );
+
+	useLayoutEffect( () => {
+		if ( ! postId || blocks?.length || ! content ) {
+			return;
+		}
+		const parsed = parse( content );
+		if ( parsed.length === 0 ) {
+			return;
+		}
+		editEntityRecord(
+			'postType',
+			postType,
+			postId,
+			{ blocks: parsed },
+			{ undoIgnore: true }
+		);
+	}, [ blocks, content, editEntityRecord, postId, postType ] );
+}
+
+/**
+ * Freezes every block of a frozen collection's canvas except the owner
+ * data-view, which keeps its rows editable and locks its own schema and view
+ * controls.
+ *
+ * @param {Object} props
+ * @param {string} props.ownerBlockName Block name of the collection's owner block.
+ */
+function FrozenCollectionHeader( { ownerBlockName } ) {
+	const ownerClientId = useSelect(
+		( select ) =>
+			select( blockEditorStore )
+				.getBlocks()
+				.find( ( block ) => block.name === ownerBlockName )?.clientId ??
+			null,
+		[ ownerBlockName ]
+	);
+	const { setBlockEditingMode, unsetBlockEditingMode } =
+		useDispatch( blockEditorStore );
+
+	useEffect( () => {
+		setBlockEditingMode( '', 'disabled' );
+		if ( ownerClientId ) {
+			setBlockEditingMode( ownerClientId, 'default' );
+		}
+		return () => {
+			unsetBlockEditingMode( '' );
+			if ( ownerClientId ) {
+				unsetBlockEditingMode( ownerClientId );
+			}
+		};
+	}, [ ownerClientId, setBlockEditingMode, unsetBlockEditingMode ] );
+
+	return null;
+}
+
 export default function EditorBody( {
 	featuredMedia,
 	isActive = true,
@@ -2095,6 +2124,7 @@ export default function EditorBody( {
 	onReady,
 	onRestored,
 } ) {
+	useRepairStaleParsedBlocks( postType, postId );
 	const baseStyles = useSelect(
 		( select ) => select( editorStore ).getEditorSettings().styles,
 		[]
@@ -2131,25 +2161,32 @@ export default function EditorBody( {
 		.filter( Boolean )
 		.join( ' ' );
 	const blockCanvasRef = useRef( null );
+	// The canvas iframe outlives a document switch, so without this the next
+	// document opens at the scroll position the previous one was left at.
+	useLayoutEffect( () => {
+		blockCanvasRef.current
+			?.querySelector( 'iframe' )
+			?.contentWindow?.scrollTo( 0, 0 );
+	}, [ postId ] );
 	const [ readyOwnerKey, setReadyOwnerKey ] = useState( null );
-	const isTrashed = useSelect(
-		( select ) =>
-			select( editorStore ).getCurrentPostAttribute( 'status' ) ===
-			'trash',
-		[]
-	);
+	const readOnlyState = useSelect( selectCurrentPostReadOnlyState, [] );
 	const isRevisionsMode = useSelect(
 		( select ) =>
 			unlock( select( editorStore ) ).isRevisionsMode?.() ?? false,
 		[]
 	);
+	const record = useDocumentRecord( postType, postId );
+	const ownerBlockName = getCanvasOwnerBlockNameForRecord( record );
+	// A frozen collection keeps its header, schema and views, but its rows
+	// stay editable, so the canvas stays live and only the header is frozen.
+	const isFrozenCollection =
+		readOnlyState === READ_ONLY_FROZEN && Boolean( ownerBlockName );
+	const isCanvasDisabled =
+		( readOnlyState !== null && ! isFrozenCollection ) || isLocked;
 	// A revision is a preview, so header repairs and surface focus treat it as
 	// read-only. The canvas skips the Disabled wrapper because the editor
 	// already renders the block list in preview mode.
-	const isReadOnly = isTrashed || isLocked || isRevisionsMode;
-	const isCanvasDisabled = isTrashed || isLocked;
-	const record = useDocumentRecord( postType, postId );
-	const ownerBlockName = getCanvasOwnerBlockNameForRecord( record );
+	const isReadOnly = isCanvasDisabled || isRevisionsMode;
 	const ownerKey = ownerBlockName ? `${ postType }:${ postId }` : null;
 	const ownerContentReady = ! ownerKey || readyOwnerKey === ownerKey;
 	const signalCollectionReady = useCallback(
@@ -2214,6 +2251,7 @@ export default function EditorBody( {
 					<BlockCanvasStyleProvider>
 						<RevisionDiffStyles />
 						<CanvasMenuToolbarGuard />
+						{ ! isReadOnly && <PasteAsMenu /> }
 						<DocumentIdentityActions
 							isLocked={ isReadOnly }
 							postId={ postId }
@@ -2234,9 +2272,14 @@ export default function EditorBody( {
 							postType={ postType }
 							canvasRootRef={ blockCanvasRef }
 						/>
+						{ isFrozenCollection && (
+							<FrozenCollectionHeader
+								ownerBlockName={ ownerBlockName }
+							/>
+						) }
 						<HeaderPrefixToolbarGuard
 							isActive={ isActive }
-							isLocked={ isReadOnly }
+							isLocked={ isReadOnly || isFrozenCollection }
 							postId={ postId }
 							postType={ postType }
 							toolbarRootRef={ blockCanvasRef }
@@ -2277,6 +2320,7 @@ export default function EditorBody( {
 							postType={ postType }
 							canvasRootRef={ blockCanvasRef }
 							ownerContentReady={ ownerContentReady }
+							isReadOnlyLifecycle={ readOnlyState !== null }
 							onReady={ onReady }
 						/>
 					</BlockCanvasStyleProvider>
@@ -2287,20 +2331,27 @@ export default function EditorBody( {
 
 	return (
 		<div className="cortext-canvas__visual">
-			{ isTrashed && (
-				<TrashedNotice
+			{ ( readOnlyState === READ_ONLY_TRASHED ||
+				readOnlyState === READ_ONLY_ARCHIVED ) && (
+				<LifecycleNotice
+					state={
+						readOnlyState === READ_ONLY_TRASHED ? TRASH : ARCHIVED
+					}
 					postId={ postId }
 					postType={ postType }
 					onRestored={ onRestored }
 				/>
 			) }
-			{ isCanvasDisabled ? (
-				<Disabled className="cortext-canvas__locked">
-					{ blockCanvas }
-				</Disabled>
-			) : (
-				blockCanvas
-			) }
+			{ /* Always mounted, so locking and unlocking keep the canvas iframe
+			and its selection. `display: contents` leaves the canvas layout
+			to the surrounding flex containers. */ }
+			<Disabled
+				isDisabled={ isCanvasDisabled }
+				className="cortext-canvas__locked"
+				style={ CANVAS_LOCK_STYLE }
+			>
+				{ blockCanvas }
+			</Disabled>
 		</div>
 	);
 }

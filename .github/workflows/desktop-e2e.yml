@@ -9,6 +9,9 @@ concurrency:
     group: ${{ github.workflow }}-${{ github.ref }}
     cancel-in-progress: true
 
+permissions:
+    contents: read
+
 jobs:
     changes:
         name: Detect changed paths
@@ -72,7 +75,6 @@ jobs:
 
             - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
               with:
-                  version: 11.0.8
                   standalone: true
 
             - uses: actions/setup-node@v7
@@ -148,9 +150,12 @@ jobs:
 
             - run: composer install --no-interaction --prefer-dist --no-dev
 
+            # The action bootstraps its own pnpm build, then switches to
+            # packageManager by renaming the running pnpm.exe, which Windows
+            # sometimes refuses with EBUSY. Keep packageManager on the version
+            # this action release bootstraps so no switch happens.
             - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
               with:
-                  version: 11.0.8
                   standalone: true
 
             - uses: actions/setup-node@v7

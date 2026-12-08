@@ -13,6 +13,8 @@ namespace Cortext\Formula;
 // phpcs:disable Squiz.Commenting.FunctionComment.MissingParamTag,Squiz.Commenting.FunctionComment.ParamNameNoMatch,Squiz.Commenting.FunctionComment.IncorrectTypeHint,Squiz.Commenting.FunctionCommentThrowTag.Missing,Squiz.Commenting.FunctionComment.SpacingAfterParamType
 // phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
 
+use Cortext\Fields\DateValue;
+use Cortext\PostType\DocumentLastEditor;
 use Cortext\Relations;
 use WP_Post;
 
@@ -43,7 +45,7 @@ final class Evaluator {
 			'call' => $this->evaluate_call( $node, $row ),
 			default => throw new FormulaEvalError(
 				'cortext_formula_invalid_ast',
-				__( 'We couldn\'t calculate this formula.', 'cortext' )
+				__( 'Couldn\'t calculate this formula.', 'cortext' )
 			),
 		};
 	}
@@ -61,6 +63,8 @@ final class Evaluator {
 					'title' => $row->post_title,
 					'created_at' => $this->format_gmt_date( $row->post_date_gmt ),
 					'modified_at' => $this->format_gmt_date( $row->post_modified_gmt ),
+					'created_by' => $this->display_name( (int) $row->post_author ),
+					'modified_by' => $this->display_name( DocumentLastEditor::user_id( $row ) ),
 					default => null,
 				},
 				'type'  => $type,
@@ -72,6 +76,15 @@ final class Evaluator {
 			return array(
 				'value' => null,
 				'type'  => $type,
+			);
+		}
+		if ( 'date' === $type || 'datetime' === $type ) {
+			// A range reads as its start. `end` rides along for dateEnd().
+			$parts = DateValue::parse( get_post_meta( $row->ID, Relations::meta_key( $field_id ), true ), $type );
+			return array(
+				'value' => $parts['start'] ?? null,
+				'type'  => $type,
+				'end'   => $parts['end'] ?? null,
 			);
 		}
 		return array(
@@ -133,7 +146,7 @@ final class Evaluator {
 		if ( '/' === $operator && 0.0 === $b ) {
 			throw new FormulaEvalError(
 				'cortext_formula_divide_by_zero',
-				__( 'You cannot divide by zero.', 'cortext' )
+				__( 'You can\'t divide by zero.', 'cortext' )
 			);
 		}
 
@@ -193,10 +206,15 @@ final class Evaluator {
 		$result    = $this->evaluate_node( (array) $branch, $row );
 		$type      = (string) ( $node['type'] ?? $result['type'] );
 
-		return array(
+		$value = array(
 			'value' => $result['value'] ?? null,
 			'type'  => '' !== $type ? $type : (string) $result['type'],
 		);
+		// Keep a date range's end so dateEnd() still reads it through if().
+		if ( isset( $result['end'] ) ) {
+			$value['end'] = $result['end'];
+		}
+		return $value;
 	}
 
 	/**
@@ -237,10 +255,13 @@ final class Evaluator {
 		return match ( $type ) {
 			'number' => is_numeric( $value ) ? (float) $value : null,
 			'checkbox' => Relations::is_truthy( $value ),
-			'date' => false === strtotime( (string) $value ) ? null : gmdate( 'Y-m-d', (int) strtotime( (string) $value ) ),
-			'datetime' => false === strtotime( (string) $value ) ? null : gmdate( DATE_RFC3339, (int) strtotime( (string) $value ) ),
 			default => (string) $value,
 		};
+	}
+
+	private function display_name( int $user_id ): string {
+		$user = $user_id > 0 ? get_userdata( $user_id ) : false;
+		return $user ? (string) $user->display_name : '';
 	}
 
 	private function format_gmt_date( ?string $mysql_gmt ): string {

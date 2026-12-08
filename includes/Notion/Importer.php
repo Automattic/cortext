@@ -2,26 +2,53 @@
 /**
  * Server-side Notion → Cortext importer.
  *
- * Lives in two halves the controller drives separately:
- *   - `create_collection`: takes a Notion data-source payload and creates
- *     the Cortext collection document + per-property fields, then designates
- *     the document a collection (its mirror trait term), and stores Notion
- *     UUIDs in postmeta as breadcrumbs for v2 work.
- *   - `import_rows`: takes a batch of Notion `/query` results and inserts
- *     them as row documents tagged with the collection's trait term, with
- *     their property values mapped to `field-<id>` postmeta.
+ * The controller drives it in steps:
+ *   - `find_collection`: the collection an earlier import of the same data
+ *     source created, if any.
+ *   - `create_collection` / `update_collection`: create the collection
+ *     document and its per-property fields, or add the properties Notion
+ *     gained since and refresh their options. Notion UUIDs are stored in
+ *     postmeta so a later import can find what it brought in.
+ *   - `create_relations`: once every collection of an import exists,
+ *     creates the relation pairs between them, and with collections earlier
+ *     imports made of the data sources they point to.
+ *   - `create_formulas`: creates the formulas, translated when Cortext can
+ *     run them and as their calculated values otherwise.
+ *   - `create_rollups`: then creates the rollups that read through those
+ *     relations.
+ *   - `create_page`: creates a document in the page tree for a standalone
+ *     Notion page, under the document its Notion parent became.
+ *   - `import_rows`: takes a batch of Notion `/query` results and creates
+ *     or updates the row documents tagged with the collection's trait term,
+ *     with their property values mapped to `field-<id>` postmeta.
+ *   - `import_relation`: once every row exists, links a row to the rows
+ *     its Notion relation points to.
+ *   - `import_content`: takes a page's or row's fetched Notion block tree
+ *     and writes it as the document's body, after the header blocks, when
+ *     it changed.
+ *   - `retire_missing_rows`: takes the rows Notion no longer has out of the
+ *     collection, to Trash when they live nowhere else.
+ *
+ * When a database or page is imported again, what came from Notion follows
+ * Notion: its titles, values and bodies are written again. Properties, rows
+ * and pages added in Cortext have no Notion id, so no import touches them.
  *
  * Everything is a `crtxt_document`: a collection is a document designated by
  * its mirror term in the `crtxt_trait` taxonomy (its schema lives in
  * `cortext_fields`), and a row is a document tagged with that term (its values
  * live in `field-<id>` meta). Creation routes through `Documents::save` and
- * `Field::save` so the importer never reimplements the document/field write
- * paths.
+ * `Field::save`, and relations through the fields endpoint, so the importer
+ * never reimplements the document/field write paths.
  *
- * Field mapping is intentionally conservative — relations, rollups,
- * people, files etc. are skipped at v1. Breadcrumbs on the collection
- * (data-source id) and on each field (Notion property id + original
- * Notion type) let a future pass enrich the schema without a re-import.
+ * Field mapping is intentionally conservative: properties with no match
+ * are skipped and recorded in the import's `Report`, like rows that fail to
+ * save, people come across as their names, unique IDs as ID properties that
+ * keep Notion's numbers, and files as copies in the media library. The
+ * times a page was created and last edited in Notion become the document's
+ * own dates, which Created and Last edited show. Breadcrumbs on the
+ * collection (data-source id) and on each field (Notion property id +
+ * original Notion type) let a future pass enrich the schema without a
+ * re-import.
  *
  * @package Cortext
  */
@@ -32,9 +59,28 @@ namespace Cortext\Notion;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Block\DataView;
 use Cortext\Documents;
+use Cortext\Editor\DocumentCoverBlock;
+use Cortext\Editor\DocumentIconBlock;
+use Cortext\Editor\DocumentPropertiesBlock;
+use Cortext\FieldValues\DateTimeValue;
+use Cortext\FieldValues\FieldValueStore;
+use Cortext\Fields\DateValue;
+use Cortext\Fields\OptionGroups;
+use Cortext\Fields\UniqueIdField;
+use Cortext\FieldValues\PlaceValue;
+use Cortext\Formula\Compiler;
+use Cortext\Formula\Materializer as FormulaMaterializer;
+use Cortext\Import\Report;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentFreeze;
+use Cortext\PostType\DocumentPlacement;
+use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
+use Cortext\Relations;
+use Cortext\Taxonomy\TraitHierarchy;
+use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 
 final class Importer {
@@ -47,56 +93,116 @@ final class Importer {
 	public const META_ROW_PAGE_ID         = 'cortext_notion_page_id';
 
 	/**
-	 * Hook breadcrumb meta keys onto `init` so they're visible via REST. All
-	 * three subjects (collection, field, row) live on static post types now,
-	 * so every key registers here.
+	 * How the ids a source makes up for rows it can't name start; no Notion
+	 * id looks like one. Such a row is found again by its title, which its
+	 * id comes from, and it's never taken for one Notion deleted, since the
+	 * source can't tell.
 	 */
-	public function register(): void {
-		add_action( 'init', array( $this, 'register_breadcrumb_meta' ) );
-	}
+	public const MADE_UP_ID_PREFIX = 'made-up-';
+
+	/*
+	 * Bookkeeping for importing again. Nothing in it is particular to
+	 * Notion, so the keys aren't either and any other source can keep the
+	 * same records.
+	 */
+
+	/** Import run the collection or imported page was last started with. */
+	public const META_COLLECTION_RUN = '_cortext_sync_current_run';
+
+	/** Import run that last saw the row, page or collection in its source. */
+	public const META_ROW_SYNC_RUN = '_cortext_sync_run';
 
 	/**
-	 * Register the breadcrumb meta keys so REST consumers can read them.
-	 * Collection and row breadcrumbs both live on `crtxt_document`; field
-	 * breadcrumbs live on `crtxt_field`.
+	 * Import that brought the document in: the collection for a row, and
+	 * the page the import started from for a page or collection in its
+	 * tree (the innermost one, when a page in the tree was imported on its
+	 * own too). Only that import, or the import of a page around it, takes
+	 * the document out when its source no longer has it.
 	 */
-	public function register_breadcrumb_meta(): void {
-		foreach (
-			array(
-				self::META_COLLECTION_DS_ID,
-				self::META_COLLECTION_DB_ID,
-				self::META_COLLECTION_IMPORTED,
-				self::META_ROW_PAGE_ID,
-			) as $key
-		) {
-			register_post_meta(
-				Document::POST_TYPE,
-				$key,
-				array(
-					'type'         => 'string',
-					'single'       => true,
-					'show_in_rest' => true,
-				)
-			);
-		}
+	public const META_SYNC_OWNER = '_cortext_sync_owner';
 
-		foreach (
-			array(
-				self::META_FIELD_PROPERTY_ID,
-				self::META_FIELD_NOTION_TYPE,
-			) as $key
-		) {
-			register_post_meta(
-				Field::POST_TYPE,
-				$key,
-				array(
-					'type'         => 'string',
-					'single'       => true,
-					'show_in_rest' => true,
-				)
-			);
-		}
-	}
+	/** When the row was last edited in its source, as of the last import. */
+	public const META_ROW_EDITED_TIME = '_cortext_source_edited_time';
+
+	/** The source's edit time the row's body was fetched at. */
+	public const META_ROW_CONTENT_TIME = '_cortext_source_content_time';
+
+	/** Hash of the body last brought in from the source. */
+	public const META_ROW_CONTENT_HASH = '_cortext_source_content_hash';
+
+	/**
+	 * Hash of the view settings an import last wrote on a collection, to
+	 * tell whether they were changed in Cortext since.
+	 */
+	public const META_COLLECTION_VIEW_HASH = '_cortext_source_view_hash';
+
+	/**
+	 * Keys of a data view an import of a Notion view sets.
+	 */
+	private const IMPORTED_VIEW_KEYS = array( 'type', 'fields', 'fieldsByType', 'sort', 'filters', 'groupBy', 'mediaField' );
+
+	/**
+	 * Notion property types created once every collection of an import
+	 * exists, since they read another collection or another property
+	 * created then.
+	 */
+	public const PROPERTIES_PHASE_TYPES = array( 'relation', 'rollup', 'formula' );
+
+	/**
+	 * Cortext rollup aggregator for each Notion rollup function Cortext
+	 * can calculate. The rest, like `checked` or `count_per_group`, aren't
+	 * imported.
+	 */
+	private const ROLLUP_AGGREGATORS = array(
+		'count'             => 'count',
+		'count_values'      => 'count_values',
+		'unique'            => 'count_unique',
+		'show_unique'       => 'show_unique',
+		'show_original'     => 'show_original',
+		'empty'             => 'empty',
+		'not_empty'         => 'not_empty',
+		'percent_empty'     => 'percent_empty',
+		'percent_not_empty' => 'percent_not_empty',
+		'sum'               => 'sum',
+		'average'           => 'avg',
+		'median'            => 'median',
+		'min'               => 'min',
+		'max'               => 'max',
+		'range'             => 'range',
+		'earliest_date'     => 'earliest',
+		'latest_date'       => 'latest',
+		'date_range'        => 'date_range',
+	);
+
+	/**
+	 * Documents found by Notion id during this request.
+	 *
+	 * @var array<string,int>
+	 */
+	private array $imported_documents = array();
+
+	/**
+	 * Rows from the last `import_rows` batch whose icon (other than an
+	 * emoji) or cover still has to be brought in.
+	 *
+	 * @var int[]
+	 */
+	private array $rows_needing_identity = array();
+
+	/**
+	 * Links of the last batch of rows, waiting for every row to exist.
+	 *
+	 * @var array[]
+	 */
+	private array $pending_links = array();
+
+	/**
+	 * Files values of the last batch of rows with files not yet in the
+	 * media library.
+	 *
+	 * @var array[]
+	 */
+	private array $pending_files = array();
 
 	/**
 	 * Build a Cortext collection from a Notion data-source object.
@@ -105,10 +211,14 @@ final class Importer {
 	 * collection by attaching the field schema (which seeds the mirror trait
 	 * term and the locked data-view body).
 	 *
-	 * @param array $data_source The full `/data_sources/{id}` payload.
-	 * @return int|WP_Error      Collection document ID or error.
+	 * @param array  $data_source The full `/data_sources/{id}` payload.
+	 * @param Report $report      Collects the properties that can't come
+	 *                            across.
+	 * @param int    $parent_id   Document to nest the collection under, 0
+	 *                            for the top of the page tree.
+	 * @return int|WP_Error       Collection document ID or error.
 	 */
-	public function create_collection( array $data_source ) {
+	public function create_collection( array $data_source, Report $report, int $parent_id = 0 ) {
 		$title     = $this->data_source_title( $data_source );
 		$documents = new Documents();
 
@@ -116,6 +226,7 @@ final class Importer {
 			array(
 				'title'  => $title,
 				'status' => 'private',
+				'parent' => $parent_id,
 				'meta'   => array(
 					self::META_COLLECTION_DS_ID    => (string) ( $data_source['id'] ?? '' ),
 					self::META_COLLECTION_DB_ID    => (string) ( $data_source['parent']['database_id'] ?? '' ),
@@ -142,6 +253,8 @@ final class Importer {
 			}
 			if ( $field_id > 0 ) {
 				$field_ids[] = $field_id;
+			} else {
+				$this->report_unsupported_property( $report, (int) $collection_id, (string) $name, $prop );
 			}
 		}
 
@@ -158,8 +271,1066 @@ final class Importer {
 			$this->discard_partial_collection( (int) $collection_id, $field_ids );
 			return $designated;
 		}
+		// The default view counts as one the import wrote, so an import
+		// that stops before the views phase still brings the view in next
+		// time.
+		update_post_meta( (int) $collection_id, self::META_COLLECTION_VIEW_HASH, self::view_hash( DataView::default_view() ) );
 
 		return (int) $collection_id;
+	}
+
+	/**
+	 * The collection an earlier import of this data source created, or 0.
+	 * See `pick_copy` for which one when there are several.
+	 * When there are several, for example from importing a page that holds
+	 * the database more than once, the newest, which is the one links to
+	 * the database point to. Collections in Trash don't count, so importing
+	 * again starts over.
+	 *
+	 * @param string $data_source_id Notion data source id.
+	 * @param int    $root_id        Page a page import started from, or 0.
+	 */
+	public function find_collection( string $data_source_id, int $root_id = 0 ): int {
+		return $this->pick_copy(
+			get_posts(
+				array(
+					'post_type'      => Document::POST_TYPE,
+					'post_status'    => array_keys( get_post_stati() ),
+					'meta_key'       => self::META_COLLECTION_DS_ID, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+					'meta_value'     => $data_source_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+					'fields'         => 'ids',
+					'orderby'        => 'ID',
+					'order'          => 'DESC',
+					'posts_per_page' => -1,
+					'no_found_rows'  => true,
+				)
+			),
+			$root_id
+		);
+	}
+
+	/**
+	 * The documents importing these Notion pages or data sources again
+	 * would update, keyed by Notion id, in one query: the newest copy that
+	 * isn't in Trash, as `find_page` and `find_collection` pick without a
+	 * root. Ids never imported are left out.
+	 *
+	 * @param string[] $notion_ids Notion page or data source ids.
+	 * @param bool     $pages      Whether the ids are pages in the page tree,
+	 *                             rather than data sources.
+	 * @return array<string,int> Document ID by Notion id.
+	 */
+	public function find_imported( array $notion_ids, bool $pages ): array {
+		if ( array() === $notion_ids ) {
+			return array();
+		}
+		$key        = $pages ? self::META_ROW_PAGE_ID : self::META_COLLECTION_DS_ID;
+		$meta_query = array(
+			array(
+				'key'     => $key,
+				'value'   => array_values( $notion_ids ),
+				'compare' => 'IN',
+			),
+		);
+		if ( $pages ) {
+			$meta_query[] = DocumentPlacement::in_tree_meta_clause();
+		}
+		$posts = get_posts(
+			array(
+				'post_type'      => Document::POST_TYPE,
+				'post_status'    => array_values( array_diff( array_keys( get_post_stati() ), array( Documents::STATUS_TRASH ) ) ),
+				'meta_query'     => $meta_query, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+				'orderby'        => 'ID',
+				'order'          => 'DESC',
+				'posts_per_page' => -1,
+				'no_found_rows'  => true,
+			)
+		);
+
+		$found = array();
+		foreach ( $posts as $post ) {
+			$notion_id = (string) get_post_meta( $post->ID, $key, true );
+			if ( ! isset( $found[ $notion_id ] ) ) {
+				$found[ $notion_id ] = (int) $post->ID;
+			}
+		}
+		return $found;
+	}
+
+	/**
+	 * Which of the copies earlier imports made of one Notion item an import
+	 * works with. Under `$root_id`, the page a page import started from, a
+	 * copy already in that tree comes first, even in Trash, where it stays;
+	 * otherwise a copy that isn't in Trash; the newest of each, which is the
+	 * one links point to. Without a root, a copy in Trash never counts, so
+	 * importing again starts over.
+	 *
+	 * @param int[] $ids     Copies, newest first.
+	 * @param int   $root_id Page the import started from, or 0.
+	 * @return int The copy, or 0.
+	 */
+	private function pick_copy( array $ids, int $root_id ): int {
+		$live = array();
+		foreach ( array_map( 'intval', $ids ) as $id ) {
+			$in_trash = Documents::STATUS_TRASH === get_post_status( $id );
+			if ( $root_id > 0 && in_array( $root_id, get_post_ancestors( $id ), true ) ) {
+				return $id;
+			}
+			if ( ! $in_trash ) {
+				$live[] = $id;
+			}
+		}
+		return $live[0] ?? 0;
+	}
+
+	/**
+	 * Brings an imported collection's schema up to date with Notion: a
+	 * property Notion gained becomes a new field after the existing ones,
+	 * and select options are refreshed. Fields keep the name and type they
+	 * have in Cortext, and a property gone from Notion keeps its field and
+	 * values.
+	 *
+	 * @param int    $collection_id Collection document ID.
+	 * @param array  $data_source   The full `/data_sources/{id}` payload.
+	 * @param Report $report        Collects the properties that can't come
+	 *                              across.
+	 * @return int|WP_Error Collection document ID or error.
+	 */
+	public function update_collection( int $collection_id, array $data_source, Report $report ) {
+		$field_map = $this->build_field_map( $collection_id );
+		$added     = array();
+		foreach ( ( $data_source['properties'] ?? array() ) as $name => $prop ) {
+			if ( ! is_array( $prop ) ) {
+				continue;
+			}
+			$prop_id = $this->decode_property_id( (string) ( $prop['id'] ?? '' ) );
+			if ( isset( $field_map[ $prop_id ] ) ) {
+				$this->refresh_options( $field_map[ $prop_id ]['id'], $prop );
+				continue;
+			}
+			$field_id = $this->create_field( (string) $name, $prop );
+			if ( $field_id instanceof WP_Error ) {
+				$this->discard_fields( $added );
+				return $field_id;
+			}
+			if ( $field_id > 0 ) {
+				$added[] = $field_id;
+			} else {
+				$this->report_unsupported_property( $report, $collection_id, (string) $name, $prop );
+			}
+		}
+
+		if ( array() !== $added ) {
+			$saved = ( new Documents() )->save(
+				array(
+					'id'     => $collection_id,
+					'fields' => array_merge( Document::collection_field_ids( $collection_id ), $added ),
+				)
+			);
+			if ( $saved instanceof WP_Error ) {
+				$this->discard_fields( $added );
+				return $saved;
+			}
+		}
+
+		update_post_meta( $collection_id, self::META_COLLECTION_IMPORTED, gmdate( 'c' ) );
+
+		return $collection_id;
+	}
+
+	/**
+	 * Records a Notion property that has no Cortext field type. The title
+	 * isn't one: it becomes the document's title. Neither are the types
+	 * created once every collection exists, which may still come in, nor
+	 * the ones a built-in property shows.
+	 *
+	 * @param Report $report        The import's report.
+	 * @param int    $collection_id Collection the property belongs to.
+	 * @param string $name          Property name.
+	 * @param array  $prop          Notion property schema.
+	 */
+	private function report_unsupported_property( Report $report, int $collection_id, string $name, array $prop ): void {
+		if ( self::is_unsupported_property( $prop ) ) {
+			$report->add( Report::UNSUPPORTED_PROPERTY, (string) ( $prop['type'] ?? '' ), $collection_id, 1, $name );
+		}
+	}
+
+	/**
+	 * Whether a Notion property can't come in, because Cortext has no
+	 * field type for it. The title becomes the document's title, the types
+	 * created once every collection exists report for themselves, and the
+	 * ones a built-in property shows aren't needed.
+	 *
+	 * @param array $prop Notion property schema.
+	 */
+	public static function is_unsupported_property( array $prop ): bool {
+		$type = (string) ( $prop['type'] ?? '' );
+		return null === self::cortext_type_for( $type )
+			&& 'title' !== $type
+			&& ! in_array( $type, self::PROPERTIES_PHASE_TYPES, true )
+			&& ! isset( ViewTranslator::BUILT_IN_COLUMNS[ $type ] );
+	}
+
+	/**
+	 * Adds the options a select property gained in Notion and takes the
+	 * color of the ones it already has, and for a Status their group too, so
+	 * an option moved between groups in Cortext goes back to Notion's. Options
+	 * are matched by value, the text rows store, so one renamed in Notion
+	 * comes in as a new option and options added in Cortext stay.
+	 *
+	 * @param int   $field_id Field ID.
+	 * @param array $prop     Notion property schema.
+	 */
+	private function refresh_options( int $field_id, array $prop ): void {
+		$type = (string) ( $prop['type'] ?? '' );
+		if ( ! in_array( $type, array( 'select', 'status', 'multi_select' ), true ) ) {
+			return;
+		}
+
+		$current = json_decode( (string) get_post_meta( $field_id, 'options', true ), true );
+		$current = is_array( $current ) ? $current : array();
+		$merged  = $current;
+
+		// A Status keeps each option in the group Notion has it in now.
+		$is_status     = 'status' === $type && OptionGroups::is_status( $field_id );
+		$group_by_name = $is_status ? $this->status_groups_by_name( (array) ( $prop['status'] ?? array() ) ) : array();
+
+		foreach ( $this->map_options( (array) ( $prop[ $type ]['options'] ?? array() ) ) as $option ) {
+			if ( isset( $group_by_name[ $option['value'] ] ) ) {
+				$option['group'] = $group_by_name[ $option['value'] ];
+			}
+			$index = array_search( $option['value'], array_column( $merged, 'value' ), true );
+			if ( false === $index ) {
+				$merged[] = $option;
+				continue;
+			}
+			$merged[ $index ]['color'] = $option['color'];
+			if ( isset( $option['group'] ) ) {
+				$merged[ $index ]['group'] = $option['group'];
+			}
+		}
+		if ( $is_status ) {
+			$merged = OptionGroups::assign( $merged, true );
+		}
+
+		if ( $merged !== $current ) {
+			Field::save(
+				array(
+					'id'      => $field_id,
+					'options' => $merged,
+				)
+			);
+		}
+	}
+
+	/**
+	 * Creates the relation properties of every collection in an import.
+	 * Each Notion relation becomes a Cortext pair: a two-way relation
+	 * keeps both of its Notion names, and a one-way relation gets a reverse
+	 * property on the target named after the source collection. A relation
+	 * to a data source outside the import pairs with the collection an
+	 * earlier import made of it, when `$linkable` has one; otherwise it isn't
+	 * created, and the returned notes say so.
+	 *
+	 * @param array<string,array{collection_id:int,schema:array}> $sources  Imported
+	 *        collections and their Notion schemas, keyed by data source id.
+	 * @param array<string,int>                                   $linkable Collections
+	 *        earlier imports made of data sources outside this one, keyed by
+	 *        data source id.
+	 * @return array<string,array[]>|WP_Error Notes keyed by data source id,
+	 *         each `{ property, type, reason, target }`, or the first save
+	 *         error.
+	 */
+	public function create_relations( array $sources, array $linkable = array() ) {
+		$plan = $this->plan_relations( $sources, $linkable );
+		foreach ( $plan['pairs'] as $pair ) {
+			$field_id = $this->create_relation_pair(
+				(int) $sources[ $pair['data_source_id'] ]['collection_id'],
+				$pair['name'],
+				$pair['prop'],
+				$pair['in_job'] ? (int) $sources[ $pair['target'] ]['collection_id'] : $pair['collection_id'],
+				$pair['reverse']
+			);
+			if ( $field_id instanceof WP_Error ) {
+				return $field_id;
+			}
+		}
+
+		return $plan['notes'];
+	}
+
+	/**
+	 * Decides, without writing anything, which relations of an import
+	 * become pairs and which can't come in. See `create_relations()`.
+	 *
+	 * @param array<string,array{collection_id:int,schema:array}> $sources  Imported
+	 *        collections and their Notion schemas, keyed by data source id;
+	 *        `collection_id` is 0 for one that doesn't exist yet.
+	 * @param array<string,int>                                   $linkable Collections
+	 *        earlier imports made of data sources outside this one.
+	 * @return array{pairs:array[],notes:array<string,array[]>} Pairs to create,
+	 *         each `{ data_source_id, name, prop, prop_id, target, in_job,
+	 *         collection_id, reverse }` (`collection_id` is the target's when
+	 *         it's outside the import), and the notes `create_relations()`
+	 *         returns.
+	 */
+	public function plan_relations( array $sources, array $linkable = array() ): array {
+		$notes = array_fill_keys( array_keys( $sources ), array() );
+		$pairs = array();
+
+		// A relation already in place, from a tick that stopped partway,
+		// isn't created again; both sides carry their Notion id.
+		$created = array();
+		foreach ( $sources as $data_source_id => $source ) {
+			foreach ( array_keys( $this->build_field_map( (int) $source['collection_id'] ) ) as $prop_id ) {
+				$created[ "{$data_source_id}:{$prop_id}" ] = true;
+			}
+		}
+
+		foreach ( $sources as $data_source_id => $source ) {
+			foreach ( (array) ( $source['schema']['properties'] ?? array() ) as $name => $prop ) {
+				if ( ! is_array( $prop ) || 'relation' !== ( $prop['type'] ?? '' ) ) {
+					continue;
+				}
+				$config    = (array) ( $prop['relation'] ?? array() );
+				$target_ds = (string) ( $config['data_source_id'] ?? '' );
+				$prop_id   = self::decode_property_id( (string) ( $prop['id'] ?? '' ) );
+				if ( isset( $created[ "{$data_source_id}:{$prop_id}" ] ) ) {
+					continue;
+				}
+				$in_job    = isset( $sources[ $target_ds ] );
+				$target_id = $in_job ? 0 : (int) ( $linkable[ $target_ds ] ?? 0 );
+				$available = $in_job || $target_id > 0;
+
+				$reverse = null;
+				if ( $available && 'dual_property' === ( $config['type'] ?? '' ) ) {
+					$synced_id = self::decode_property_id( (string) ( $config['dual_property']['synced_property_id'] ?? '' ) );
+					if ( $in_job ) {
+						$reverse = $this->find_property( $sources[ $target_ds ]['schema'], $synced_id );
+					} elseif ( isset( $this->build_field_map( $target_id )[ $synced_id ] ) ) {
+						// Paired already, with another copy of this collection.
+						$available = false;
+					} else {
+						// The target's schema isn't in the import, so its
+						// side allows several links.
+						$reverse = array(
+							'id'   => $synced_id,
+							'name' => (string) ( $config['dual_property']['synced_property_name'] ?? '' ),
+							'prop' => array(),
+						);
+					}
+				}
+
+				if ( ! $available ) {
+					$notes[ $data_source_id ][] = array(
+						'property' => (string) $name,
+						'type'     => 'relation',
+						'reason'   => 'relation_target_not_imported',
+						'target'   => $target_ds,
+					);
+					continue;
+				}
+
+				$pairs[] = array(
+					'data_source_id' => (string) $data_source_id,
+					'name'           => (string) $name,
+					'prop'           => $prop,
+					'prop_id'        => $prop_id,
+					'target'         => $target_ds,
+					'in_job'         => $in_job,
+					'collection_id'  => $target_id,
+					'reverse'        => $reverse,
+				);
+
+				$created[ "{$data_source_id}:{$prop_id}" ] = true;
+				if ( null !== $reverse ) {
+					$created[ "{$target_ds}:{$reverse['id']}" ] = true;
+				}
+			}
+		}
+
+		return array(
+			'pairs' => $pairs,
+			'notes' => $notes,
+		);
+	}
+
+	/**
+	 * Creates one relation pair through the fields endpoint, which links the
+	 * two properties, and marks each side with the Notion property it came
+	 * from.
+	 *
+	 * @param int        $collection_id        Source collection.
+	 * @param string     $name                 Source property name.
+	 * @param array      $prop                 Source Notion property.
+	 * @param int        $target_collection_id Target collection.
+	 * @param array|null $reverse              The other side of a two-way
+	 *                                         relation (`id`, `name`,
+	 *                                         `prop`), or null.
+	 * @return int|WP_Error Source field id, or the save error.
+	 */
+	private function create_relation_pair( int $collection_id, string $name, array $prop, int $target_collection_id, ?array $reverse ) {
+		$field_id = $this->create_through_endpoint(
+			$collection_id,
+			$prop,
+			array(
+				'title'                 => self::property_title( $name ),
+				'type'                  => 'relation',
+				'related_collection_id' => $target_collection_id,
+				'relation_multiple'     => ! self::relation_is_single( $prop ),
+				'reverse_title'         => null === $reverse ? '' : self::property_title( $reverse['name'] ),
+				'reverse_multiple'      => null === $reverse || ! self::relation_is_single( $reverse['prop'] ),
+			)
+		);
+		if ( $field_id instanceof WP_Error ) {
+			return $field_id;
+		}
+
+		if ( null !== $reverse ) {
+			$reverse_id = (int) get_post_meta( $field_id, 'relation_reverse_field_id', true );
+			update_post_meta( $reverse_id, self::META_FIELD_PROPERTY_ID, $reverse['id'] );
+			update_post_meta( $reverse_id, self::META_FIELD_NOTION_TYPE, 'relation' );
+		}
+
+		return $field_id;
+	}
+
+	/**
+	 * Creates a field through the fields endpoint, which does the linking,
+	 * validation and caching the field type needs, and marks it with the
+	 * Notion property it came from.
+	 *
+	 * @param int   $collection_id Collection document ID.
+	 * @param array $prop          Notion property.
+	 * @param array $params        Endpoint body.
+	 * @return int|WP_Error Field id, or the endpoint's error.
+	 */
+	private function create_through_endpoint( int $collection_id, array $prop, array $params ) {
+		$request = new \WP_REST_Request( 'POST', "/cortext/v1/collections/{$collection_id}/fields" );
+		$request->set_body_params( $params );
+		$response = rest_do_request( $request );
+		if ( $response->is_error() ) {
+			return $response->as_error();
+		}
+
+		$field_id = (int) ( $response->get_data()['id'] ?? 0 );
+		update_post_meta( $field_id, self::META_FIELD_PROPERTY_ID, $this->decode_property_id( (string) ( $prop['id'] ?? '' ) ) );
+		update_post_meta( $field_id, self::META_FIELD_NOTION_TYPE, (string) ( $prop['type'] ?? '' ) );
+
+		return $field_id;
+	}
+
+	/**
+	 * Creates the formula properties of every collection in an import. A
+	 * formula whose expression Cortext can run comes in as a formula;
+	 * otherwise it comes in as a property of the type it returns, holding
+	 * the values Notion calculated, and the returned notes say so.
+	 *
+	 * A formula can read another one, so it may only compile once that one
+	 * exists: each round creates what it can, and when a round adds
+	 * nothing, the formulas that failed for another reason than a missing
+	 * property become values, which lets the rest try again.
+	 *
+	 * @param array<string,array{collection_id:int,schema:array}> $sources Imported
+	 *        collections and their Notion schemas, keyed by data source id.
+	 * @param array<string,array>                                 $samples Some rows
+	 *        of each data source with formulas, to read the type each formula
+	 *        returns.
+	 * @return array<string,array[]>|WP_Error Notes keyed by data source id,
+	 *         each `{ property, type, reason }`, or the first save error.
+	 */
+	public function create_formulas( array $sources, array $samples ) {
+		$notes = array_fill_keys( array_keys( $sources ), array() );
+
+		foreach ( $sources as $data_source_id => $source ) {
+			$collection_id = (int) $source['collection_id'];
+			$settled       = self::settle_formulas(
+				self::pending_formulas( $source['schema'], $this->build_field_map( $collection_id ) ),
+				fn( string $name, array $formula ) => $this->create_through_endpoint(
+					$collection_id,
+					$formula['prop'],
+					array(
+						'title'      => self::property_title( $name ),
+						'type'       => 'formula',
+						'expression' => $formula['expression'],
+					)
+				),
+				function ( array $giving_up ) use ( $collection_id, $samples, $data_source_id, &$notes ) {
+					$static_ids = array();
+					foreach ( $giving_up as $name => $formula ) {
+						$field_id = $this->create_field( (string) $name, $formula['prop'], self::formula_result_type( $formula['prop'], $samples[ $data_source_id ] ?? array() ) );
+						if ( $field_id instanceof WP_Error ) {
+							return $field_id;
+						}
+						$static_ids[]               = $field_id;
+						$notes[ $data_source_id ][] = self::static_formula_note( (string) $name, $formula['prop'] );
+					}
+					$saved = ( new Documents() )->save(
+						array(
+							'id'     => $collection_id,
+							'fields' => array_merge( Document::collection_field_ids( $collection_id ), $static_ids ),
+						)
+					);
+					return $saved instanceof WP_Error ? $saved : null;
+				}
+			);
+			if ( $settled instanceof WP_Error ) {
+				return $settled;
+			}
+		}
+
+		return $notes;
+	}
+
+	/**
+	 * The formulas of a Notion schema still to create, each with its
+	 * expression translated for Cortext (null when it can't be). A formula
+	 * already in place, from a tick that stopped partway, isn't created
+	 * again.
+	 *
+	 * @param array $schema   Notion data source.
+	 * @param array $existing The collection's field map.
+	 * @return array<string,array{prop:array,expression:?string,waiting:bool}> Keyed by property name.
+	 */
+	public static function pending_formulas( array $schema, array $existing ): array {
+		$translator = new FormulaTranslator( $schema );
+		$pending    = array();
+		foreach ( (array) ( $schema['properties'] ?? array() ) as $name => $prop ) {
+			if ( is_array( $prop ) && 'formula' === ( $prop['type'] ?? '' ) && ! isset( $existing[ self::decode_property_id( (string) ( $prop['id'] ?? '' ) ) ] ) ) {
+				$pending[ (string) $name ] = array(
+					'prop'       => $prop,
+					'expression' => $translator->translate( (string) ( $prop['formula']['expression'] ?? '' ) ),
+					'waiting'    => false,
+				);
+			}
+		}
+		return $pending;
+	}
+
+	/**
+	 * Works through a collection's formulas in rounds. A formula can read
+	 * another one, so it may only compile once that one exists: each round
+	 * compiles what it can, and when a round adds nothing, the formulas that
+	 * failed for another reason than a missing property are given up on,
+	 * becoming values, which lets the rest try again.
+	 *
+	 * @param array    $pending  From `pending_formulas()`.
+	 * @param callable $compile  `( name, formula )`: compiles one formula,
+	 *                           returning anything but a WP_Error when it did.
+	 * @param callable $give_up  `( formulas by name )`: makes these values,
+	 *                           returning a WP_Error to stop.
+	 * @return WP_Error|null The error `$give_up` stopped with.
+	 */
+	public static function settle_formulas( array $pending, callable $compile, callable $give_up ): ?WP_Error {
+		while ( array() !== $pending ) {
+			foreach ( $pending as $name => $formula ) {
+				if ( null === $formula['expression'] ) {
+					continue;
+				}
+				$compiled = $compile( (string) $name, $formula );
+				if ( $compiled instanceof WP_Error ) {
+					$pending[ $name ]['waiting'] = 'cortext_formula_unknown_prop' === $compiled->get_error_code();
+					continue;
+				}
+				unset( $pending[ $name ] );
+				continue 2;
+			}
+
+			// Nothing compiled this round. Formulas still waiting for a
+			// property get another try once the others are values; when
+			// every one left is waiting, none of them will compile.
+			$giving_up = array_filter( $pending, static fn( array $formula ): bool => ! $formula['waiting'] );
+			if ( array() === $giving_up ) {
+				$giving_up = $pending;
+			}
+			$stopped = $give_up( $giving_up );
+			if ( $stopped instanceof WP_Error ) {
+				return $stopped;
+			}
+			$pending = array_diff_key( $pending, $giving_up );
+		}
+		return null;
+	}
+
+	/**
+	 * Note for a formula that came in as the values Notion calculated.
+	 *
+	 * @param string $name Property name.
+	 * @param array  $prop Notion formula property.
+	 * @return array{property:string,type:string,reason:string}
+	 */
+	public static function static_formula_note( string $name, array $prop ): array {
+		return array(
+			'property' => $name,
+			'type'     => 'formula',
+			// An export gives a formula's or a rollup's values without how
+			// it calculates them.
+			'reason'   => empty( $prop['formula']['values_only'] ) ? 'formula_static' : 'values_only',
+		);
+	}
+
+	/**
+	 * Cortext type for the values a Notion formula returns, read from rows
+	 * since Notion's schema doesn't say. A date becomes a date and time
+	 * when any row has a time. Text when no row has a value to read.
+	 *
+	 * @param array   $prop    Notion formula property.
+	 * @param array[] $samples Rows of its data source.
+	 */
+	public static function formula_result_type( array $prop, array $samples ): string {
+		$type     = '';
+		$has_time = false;
+		foreach ( $samples as $sample ) {
+			foreach ( (array) ( $sample['properties'] ?? array() ) as $row_prop ) {
+				if ( ! is_array( $row_prop ) || ( $row_prop['id'] ?? null ) !== ( $prop['id'] ?? '' ) ) {
+					continue;
+				}
+				$value    = (array) ( $row_prop['formula'] ?? array() );
+				$type     = (string) ( $value['type'] ?? $type );
+				$has_time = $has_time || strlen( (string) ( $value['date']['start'] ?? '' ) ) > 10;
+			}
+		}
+
+		switch ( $type ) {
+			case 'number':
+				return 'number';
+			case 'boolean':
+				return 'checkbox';
+			case 'date':
+				return $has_time ? 'datetime' : 'date';
+			default:
+				return 'text';
+		}
+	}
+
+	/**
+	 * Creates the rollup properties of every collection in an import, once
+	 * its relations exist. A rollup comes in when Cortext can calculate
+	 * it; otherwise the returned notes say why it didn't: its relation or
+	 * the property it reads wasn't imported, or Cortext has no matching
+	 * calculation.
+	 *
+	 * @param array<string,array{collection_id:int,schema:array}> $sources Imported
+	 *        collections and their Notion schemas, keyed by data source id.
+	 * @return array<string,array[]> Notes keyed by data source id, each
+	 *         `{ property, type, reason, detail }`.
+	 */
+	public function create_rollups( array $sources ): array {
+		$notes  = array_fill_keys( array_keys( $sources ), array() );
+		$fields = array();
+		foreach ( $sources as $data_source_id => $source ) {
+			$fields[ $data_source_id ] = $this->build_field_map( (int) $source['collection_id'] );
+		}
+
+		foreach ( $sources as $data_source_id => $source ) {
+			foreach ( (array) ( $source['schema']['properties'] ?? array() ) as $name => $prop ) {
+				if ( ! is_array( $prop ) || 'rollup' !== ( $prop['type'] ?? '' ) ) {
+					continue;
+				}
+				// Already in place, from a tick that stopped partway.
+				if ( isset( $fields[ $data_source_id ][ $this->decode_property_id( (string) ( $prop['id'] ?? '' ) ) ] ) ) {
+					continue;
+				}
+				$note = $this->create_rollup( $sources, $fields, (string) $data_source_id, (string) $name, $prop );
+				if ( null !== $note ) {
+					$notes[ $data_source_id ][] = array(
+						'property' => (string) $name,
+						'type'     => 'rollup',
+					) + $note;
+				}
+			}
+		}
+
+		return $notes;
+	}
+
+	/**
+	 * Creates one rollup, or explains why it can't.
+	 *
+	 * @param array  $sources        Imported collections and schemas.
+	 * @param array  $fields         Each collection's field map, keyed by
+	 *                               data source id.
+	 * @param string $data_source_id The rollup's data source.
+	 * @param string $name           Rollup property name.
+	 * @param array  $prop           Notion rollup property.
+	 * @return array|null `{ reason, detail }` when it wasn't created.
+	 */
+	private function create_rollup( array $sources, array $fields, string $data_source_id, string $name, array $prop ): ?array {
+		$plan = self::rollup_plan( $fields[ $data_source_id ], $prop, $this->related_fields( $sources, $fields ) );
+		if ( isset( $plan['reason'] ) ) {
+			return $plan;
+		}
+
+		$params = array(
+			'title'                    => self::property_title( $name ),
+			'type'                     => 'rollup',
+			'rollup_relation_field_id' => $plan['relation']['id'],
+			'rollup_aggregator'        => $plan['aggregator'],
+		);
+		if ( null !== $plan['target'] ) {
+			$params['rollup_target_field_id'] = $plan['target']['id'];
+		}
+
+		// The endpoint turns down calculations that don't fit the property
+		// they read, like a sum of text.
+		$field_id = $this->create_through_endpoint( (int) $sources[ $data_source_id ]['collection_id'], $prop, $params );
+		if ( $field_id instanceof WP_Error ) {
+			return self::rollup_note( 'rollup_target_type', $prop );
+		}
+
+		return null;
+	}
+
+	/**
+	 * Decides, without writing anything, what a Notion rollup becomes: the
+	 * relation and property it reads and its Cortext calculation, or why it
+	 * can't come in. Whether the calculation fits the property it reads is
+	 * left to the fields endpoint, or to `FieldsController::rollup_target_error()`.
+	 *
+	 * @param array    $fields         Field map of the rollup's collection.
+	 * @param array    $prop           Notion rollup property.
+	 * @param callable $related_fields `( relation field )`: field map of the
+	 *                                 collection it links to.
+	 * @return array `{ relation, aggregator, target }`, with a null target
+	 *               for a count, or `{ reason, detail }` when it can't come in.
+	 */
+	public static function rollup_plan( array $fields, array $prop, callable $related_fields ): array {
+		$config      = (array) ( $prop['rollup'] ?? array() );
+		$function    = (string) ( $config['function'] ?? '' );
+		$relation_id = self::decode_property_id( (string) ( $config['relation_property_id'] ?? '' ) );
+		$relation    = $fields[ $relation_id ] ?? null;
+		if ( null === $relation || 'relation' !== $relation['type'] ) {
+			return array(
+				'reason' => 'rollup_relation_skipped',
+				'detail' => (string) ( $config['relation_property_name'] ?? '' ),
+			);
+		}
+
+		$aggregator = self::ROLLUP_AGGREGATORS[ $function ] ?? null;
+		if ( null === $aggregator ) {
+			return array(
+				'reason' => 'rollup_unsupported',
+				'detail' => $function,
+			);
+		}
+
+		// Counting the related rows needs no property to read, which also
+		// covers a count of their titles. Anything else reads a field.
+		$target = null;
+		if ( 'count' !== $aggregator ) {
+			$target_id = self::decode_property_id( (string) ( $config['rollup_property_id'] ?? '' ) );
+			if ( 'title' === $target_id ) {
+				// Titles aren't properties in Cortext, so only a count of
+				// them can come in.
+				return self::rollup_note( 'rollup_reads_title', $prop );
+			}
+			$target = $related_fields( $relation )[ $target_id ] ?? null;
+			if ( null === $target ) {
+				return self::rollup_note( 'rollup_target_not_imported', $prop );
+			}
+		}
+
+		return array(
+			'relation'   => $relation,
+			'aggregator' => $aggregator,
+			'target'     => $target,
+		);
+	}
+
+	/**
+	 * Why a rollup didn't come in, naming the property it reads.
+	 *
+	 * @param string $reason Reason.
+	 * @param array  $prop   Notion rollup property.
+	 * @return array{reason:string,detail:string}
+	 */
+	public static function rollup_note( string $reason, array $prop ): array {
+		return array(
+			'reason' => $reason,
+			'detail' => (string) ( $prop['rollup']['rollup_property_name'] ?? '' ),
+		);
+	}
+
+	/**
+	 * Finds the field map of the collection a relation field links to:
+	 * one in the import, as `$fields` has it, or one imported before.
+	 *
+	 * @param array $sources Imported collections and schemas.
+	 * @param array $fields  Field maps of the imported collections, keyed by
+	 *                       data source id.
+	 * @return callable `( relation field )`: its target's field map.
+	 */
+	public function related_fields( array $sources, array $fields ): callable {
+		return function ( array $relation ) use ( $sources, $fields ): array {
+			$target_collection = (int) get_post_meta( (int) $relation['id'], 'related_collection_id', true );
+			foreach ( $sources as $id => $source ) {
+				if ( (int) $source['collection_id'] === $target_collection ) {
+					return $fields[ $id ] ?? array();
+				}
+			}
+			return $this->build_field_map( $target_collection );
+		};
+	}
+
+	/**
+	 * Whether a Notion relation property holds at most one page.
+	 *
+	 * @param array $prop Notion relation property.
+	 */
+	public static function relation_is_single( array $prop ): bool {
+		return 1 === (int) ( $prop['relation']['limit'] ?? 0 );
+	}
+
+	/**
+	 * A property of a Notion schema by its decoded id, as `{ id, name,
+	 * prop }`, or null.
+	 *
+	 * @param array  $schema  Notion data source.
+	 * @param string $prop_id Decoded property id.
+	 */
+	private function find_property( array $schema, string $prop_id ): ?array {
+		foreach ( (array) ( $schema['properties'] ?? array() ) as $name => $prop ) {
+			if ( is_array( $prop ) && $this->decode_property_id( (string) ( $prop['id'] ?? '' ) ) === $prop_id ) {
+				return array(
+					'id'   => $prop_id,
+					'name' => (string) $name,
+					'prop' => $prop,
+				);
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Puts a collection's properties in the order of its Notion schema,
+	 * since properties that need other collections are created after the
+	 * rest. Properties Notion doesn't have, like the reverse side of a
+	 * one-way relation, go last.
+	 *
+	 * @param int   $collection_id Collection document ID.
+	 * @param array $schema        Its Notion data source.
+	 */
+	public function order_fields( int $collection_id, array $schema ): void {
+		$position = array();
+		foreach ( array_values( (array) ( $schema['properties'] ?? array() ) ) as $index => $prop ) {
+			if ( is_array( $prop ) ) {
+				$position[ $this->decode_property_id( (string) ( $prop['id'] ?? '' ) ) ] = $index;
+			}
+		}
+
+		$field_ids = Document::collection_field_ids( $collection_id );
+		$ordered   = $field_ids;
+		usort(
+			$ordered,
+			function ( int $a, int $b ) use ( $position ): int {
+				return ( $position[ (string) get_post_meta( $a, self::META_FIELD_PROPERTY_ID, true ) ] ?? PHP_INT_MAX )
+					<=> ( $position[ (string) get_post_meta( $b, self::META_FIELD_PROPERTY_ID, true ) ] ?? PHP_INT_MAX );
+			}
+		);
+		if ( $ordered !== $field_ids ) {
+			( new Documents() )->save(
+				array(
+					'id'     => $collection_id,
+					'fields' => $ordered,
+				)
+			);
+		}
+	}
+
+	/**
+	 * Shows a collection the way its Notion view does, as far as a data
+	 * view can (see `ViewTranslator`). An import of a collection imported
+	 * before only does so when its view still has the settings an import
+	 * wrote; a view changed in Cortext, or a collection imported before
+	 * imports brought views in, is left as it is.
+	 *
+	 * @param int   $collection_id Collection document ID.
+	 * @param array $view          Full `/views/{id}` payload.
+	 * @param array $schema        The collection's Notion data source.
+	 * @param bool  $updating      Whether an earlier import made the
+	 *                             collection.
+	 * @return array[] What didn't come across, as import notes.
+	 */
+	public function apply_view( int $collection_id, array $view, array $schema, bool $updating ): array {
+		$blocks = parse_blocks( (string) get_post_field( 'post_content', $collection_id ) );
+		$index  = null;
+		foreach ( $blocks as $i => $block ) {
+			if ( DataView::BLOCK_NAME === $block['blockName'] && (int) ( $block['attrs']['collectionId'] ?? 0 ) === $collection_id ) {
+				$index = $i;
+				break;
+			}
+		}
+		if ( null === $index ) {
+			return array();
+		}
+
+		$current = is_array( $blocks[ $index ]['attrs']['view'] ?? null ) ? $blocks[ $index ]['attrs']['view'] : DataView::default_view();
+		if ( $updating && get_post_meta( $collection_id, self::META_COLLECTION_VIEW_HASH, true ) !== self::view_hash( $current ) ) {
+			return array();
+		}
+
+		$translated = $this->translate_view( $collection_id, $view, $schema );
+		$next       = self::with_view_settings( $current, $translated['view'] );
+		if ( $next !== $current ) {
+			$blocks[ $index ]['attrs']['view'] = self::view_for_json( $next );
+			$saved                             = ( new Documents() )->save(
+				array(
+					'id'      => $collection_id,
+					// `wp_update_post` expects slashed content.
+					'content' => wp_slash( serialize_blocks( $blocks ) ),
+				)
+			);
+			if ( $saved instanceof WP_Error ) {
+				return array();
+			}
+		}
+		update_post_meta( $collection_id, self::META_COLLECTION_VIEW_HASH, self::view_hash( $next ) );
+
+		return $translated['notes'];
+	}
+
+	/**
+	 * The view a collection view block on a page shows for a Notion view of
+	 * its collection: the block's default view with the settings the Notion
+	 * view translated to.
+	 *
+	 * @param int   $collection_id Collection document ID.
+	 * @param array $view          Full `/views/{id}` payload.
+	 * @param array $properties    Properties of the data source the view
+	 *                             shows, as Notion lists them.
+	 * @return array{view:array,notes:array[]} The block's view, and what
+	 *                                         didn't come across, as
+	 *                                         import notes.
+	 */
+	public function block_view( int $collection_id, array $view, array $properties ): array {
+		$translated = $this->translate_view( $collection_id, $view, array( 'properties' => $properties ) );
+		return array(
+			'view'  => self::view_for_json( self::with_view_settings( DataView::default_view(), $translated['view'] ) ),
+			'notes' => $translated['notes'],
+		);
+	}
+
+	/**
+	 * `ViewTranslator::translate()` for a collection's fields.
+	 *
+	 * @param int   $collection_id Collection document ID.
+	 * @param array $view          Full `/views/{id}` payload.
+	 * @param array $schema        The Notion data source the view shows.
+	 * @return array{view:array,notes:array[]}
+	 */
+	private function translate_view( int $collection_id, array $view, array $schema ): array {
+		return ViewTranslator::translate( $view, $schema, $this->build_field_map( $collection_id ), Document::collection_field_ids( $collection_id ) );
+	}
+
+	/**
+	 * A data view with the settings a Notion view translated to. Its other
+	 * settings, like the page size, stay.
+	 *
+	 * @param array $view     Data view.
+	 * @param array $settings `ViewTranslator::translate()['view']`.
+	 */
+	private static function with_view_settings( array $view, array $settings ): array {
+		$type = $settings['type'];
+		foreach ( self::IMPORTED_VIEW_KEYS as $key ) {
+			if ( 'fieldsByType' === $key ) {
+				$view[ $key ] = array_merge( (array) ( $view[ $key ] ?? array() ), $settings[ $key ] ?? array() );
+			} elseif ( null === ( $settings[ $key ] ?? null ) && in_array( $key, array( 'groupBy', 'mediaField' ), true ) ) {
+				unset( $view[ $key ] );
+			} else {
+				$view[ $key ] = $settings[ $key ];
+			}
+		}
+
+		// The data view keeps each layout's settings apart and shows the
+		// active one's as `layout`; see tech-debt.md#td-dataviews-view-state-shape.
+		$buckets = (array) ( $view['layoutByType'] ?? array() );
+		$layout  = (array) ( $buckets[ $type ] ?? array() );
+		unset( $layout['styles'] );
+		if ( array() !== $settings['styles'] ) {
+			$layout['styles'] = $settings['styles'];
+		}
+		if ( isset( $settings['board'] ) ) {
+			unset( $layout['groupField'], $layout['statusColumns'] );
+			$layout = array_merge( $layout, $settings['board'] );
+		}
+		$buckets[ $type ]     = $layout;
+		$view['layoutByType'] = $buckets;
+		$view['layout']       = $layout;
+		$view['page']         = 1;
+
+		return $view;
+	}
+
+	/**
+	 * A data view with its empty settings objects as objects, which an
+	 * array would turn into an empty list in the block's JSON.
+	 *
+	 * @param array $view Data view.
+	 */
+	private static function view_for_json( array $view ): array {
+		foreach ( array( 'layout', 'calculations' ) as $key ) {
+			if ( array() === ( $view[ $key ] ?? null ) ) {
+				$view[ $key ] = new \stdClass();
+			}
+		}
+		foreach ( (array) ( $view['layoutByType'] ?? array() ) as $type => $layout ) {
+			if ( array() === $layout ) {
+				$view['layoutByType'][ $type ] = new \stdClass();
+			}
+		}
+		return $view;
+	}
+
+	/**
+	 * Hash of the settings of a data view an import of a Notion view sets.
+	 *
+	 * @param array $view Data view.
+	 */
+	private static function view_hash( array $view ): string {
+		$settings           = array_intersect_key( $view, array_flip( self::IMPORTED_VIEW_KEYS ) );
+		$settings['styles'] = $view['layout']['styles'] ?? array();
+		if ( 'board' === ( $view['type'] ?? '' ) ) {
+			$settings['board'] = array_intersect_key( (array) ( $view['layoutByType']['board'] ?? array() ), array_flip( array( 'groupField', 'statusColumns' ) ) );
+		}
+		return md5( (string) wp_json_encode( self::sorted_keys( $settings ) ) );
+	}
+
+	/**
+	 * A value with its keys sorted at every level, so the same settings
+	 * hash the same whatever order they were saved in.
+	 *
+	 * @param mixed $value Value.
+	 * @return mixed
+	 */
+	private static function sorted_keys( $value ) {
+		if ( ! is_array( $value ) ) {
+			return $value;
+		}
+		$value = array_map( array( self::class, 'sorted_keys' ), $value );
+		ksort( $value );
+		return $value;
+	}
+
+	/**
+	 * Deletes fields created for an update that failed.
+	 *
+	 * @param int[] $field_ids Field documents to delete.
+	 */
+	private function discard_fields( array $field_ids ): void {
+		foreach ( $field_ids as $field_id ) {
+			wp_delete_post( (int) $field_id, true );
+		}
+	}
+
+	/**
+	 * Removes an imported collection that has no rows yet, along with its
+	 * fields. Used when a later collection of the same import fails to
+	 * save.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 */
+	public function discard_collection( int $collection_id ): void {
+		$this->discard_partial_collection( $collection_id, Document::collection_field_ids( $collection_id ) );
 	}
 
 	/**
@@ -171,41 +1342,404 @@ final class Importer {
 	 * @param int[] $field_ids     Field documents created before the failure.
 	 */
 	private function discard_partial_collection( int $collection_id, array $field_ids ): void {
-		foreach ( $field_ids as $field_id ) {
-			wp_delete_post( (int) $field_id, true );
-		}
+		$this->discard_fields( $field_ids );
 		wp_delete_post( $collection_id, true );
 	}
 
 	/**
-	 * Insert a batch of Notion rows into a Cortext collection.
+	 * Creates the document a standalone Notion page becomes, in the page
+	 * tree under `$parent_id`. Its icon, cover and content come later.
 	 *
-	 * @param int   $collection_id Cortext collection document ID.
-	 * @param array $raw_rows      Notion `/query` results (page objects).
-	 * @return int                 Number of rows successfully inserted.
+	 * @param string $title        Page title.
+	 * @param string $notion_id    Notion page id.
+	 * @param int    $parent_id    Parent document, 0 for the top of the tree.
+	 * @param string $created_time Notion's `created_time`.
+	 * @param string $edited_time  Notion's `last_edited_time`.
+	 * @return int|WP_Error Document ID or error.
 	 */
-	public function import_rows( int $collection_id, array $raw_rows ): int {
-		if ( ! Document::is_collection( $collection_id ) ) {
-			return 0;
+	public function create_page( string $title, string $notion_id, int $parent_id, string $created_time, string $edited_time ) {
+		return ( new Documents() )->save(
+			array(
+				// Saving unslashes the title.
+				'title'    => wp_slash( trim( $title ) ),
+				'status'   => 'private',
+				'parent'   => $parent_id,
+				'date_gmt' => self::gmt( $created_time ),
+				'meta'     => array(
+					self::META_ROW_PAGE_ID     => $notion_id,
+					self::META_ROW_EDITED_TIME => $edited_time,
+				),
+			)
+		);
+	}
+
+	/**
+	 * The page tree document an earlier import made of a Notion page, or 0.
+	 * See `pick_copy` for which one when there are several.
+	 *
+	 * @param string $notion_id Notion page id.
+	 * @param int    $root_id   Page the import started from, or 0.
+	 */
+	public function find_page( string $notion_id, int $root_id = 0 ): int {
+		return $this->pick_copy(
+			get_posts(
+				array(
+					'post_type'      => Document::POST_TYPE,
+					'post_status'    => array_keys( get_post_stati() ),
+					'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+						array(
+							'key'   => self::META_ROW_PAGE_ID,
+							'value' => $notion_id,
+						),
+						DocumentPlacement::in_tree_meta_clause(),
+					),
+					'fields'         => 'ids',
+					'orderby'        => 'ID',
+					'order'          => 'DESC',
+					'posts_per_page' => -1,
+					'no_found_rows'  => true,
+				)
+			),
+			$root_id
+		);
+	}
+
+	/**
+	 * Gives an imported page the title its Notion page has now and moves it
+	 * under `$parent_id`, where Notion has it.
+	 *
+	 * @param int    $document_id Page document ID.
+	 * @param string $title       Title in Notion.
+	 * @param int    $parent_id   Parent document.
+	 * @param string $edited_time Notion's `last_edited_time`.
+	 * @return bool Whether anything changed.
+	 */
+	public function update_page( int $document_id, string $title, int $parent_id, string $edited_time ): bool {
+		// Stored first, so the saves below make it the page's Last edited.
+		update_post_meta( $document_id, self::META_ROW_EDITED_TIME, $edited_time );
+		$title = trim( $title );
+		if ( get_post_field( 'post_title', $document_id ) === $title ) {
+			return $this->move_under( $document_id, $parent_id );
+		}
+		$payload = array(
+			'id'    => $document_id,
+			// Saving unslashes the title.
+			'title' => wp_slash( $title ),
+		);
+		if ( (int) get_post_field( 'post_parent', $document_id ) !== $parent_id ) {
+			$payload['parent'] = $parent_id;
+		}
+		return ! ( ( new Documents() )->save( $payload ) instanceof WP_Error );
+	}
+
+	/**
+	 * Moves an imported page or collection under `$parent_id` when it's
+	 * somewhere else.
+	 *
+	 * @param int $document_id Document ID.
+	 * @param int $parent_id   Parent document.
+	 * @return bool Whether it moved.
+	 */
+	public function move_under( int $document_id, int $parent_id ): bool {
+		if ( (int) get_post_field( 'post_parent', $document_id ) === $parent_id ) {
+			return false;
+		}
+		return ! ( ( new Documents() )->save(
+			array(
+				'id'     => $document_id,
+				'parent' => $parent_id,
+			)
+		) instanceof WP_Error );
+	}
+
+	/**
+	 * Gives the rows and pages an import writes the time they were last
+	 * edited in Notion as their Last edited, instead of the time of the
+	 * write, until `stop_following_notion_edit_times`. Only while an import
+	 * runs, so editing them in Cortext afterwards works as usual.
+	 */
+	public static function follow_notion_edit_times(): void {
+		add_filter( 'wp_insert_post_data', array( self::class, 'notion_edit_time' ), 20, 2 );
+	}
+
+	/**
+	 * Stops `follow_notion_edit_times`.
+	 */
+	public static function stop_following_notion_edit_times(): void {
+		remove_filter( 'wp_insert_post_data', array( self::class, 'notion_edit_time' ), 20 );
+	}
+
+	/**
+	 * Sets a document's modified date to the Notion edit time it's saved
+	 * with, or has from an earlier save. Not when it goes to Trash, which
+	 * lists documents by when they were last modified. A revision of a
+	 * document, which WordPress dates with the document's modified date,
+	 * is dated now instead, so revisions stay in the order they were made
+	 * and saves close together still make one.
+	 *
+	 * @param array $data    Slashed post data about to be written.
+	 * @param array $postarr Sanitized post data passed to `wp_insert_post`.
+	 * @return array
+	 */
+	public static function notion_edit_time( array $data, array $postarr ): array {
+		if ( 'revision' === ( $data['post_type'] ?? '' ) && Document::POST_TYPE === get_post_type( (int) ( $data['post_parent'] ?? 0 ) ) ) {
+			$data['post_date_gmt']     = current_time( 'mysql', true );
+			$data['post_date']         = current_time( 'mysql' );
+			$data['post_modified_gmt'] = $data['post_date_gmt'];
+			$data['post_modified']     = $data['post_date'];
+			return $data;
+		}
+		if ( Document::POST_TYPE !== ( $data['post_type'] ?? '' ) || Documents::STATUS_TRASH === ( $data['post_status'] ?? '' ) ) {
+			return $data;
+		}
+		$edited = (string) ( $postarr['meta_input'][ self::META_ROW_EDITED_TIME ]
+			?? ( empty( $postarr['ID'] ) ? '' : get_post_meta( (int) $postarr['ID'], self::META_ROW_EDITED_TIME, true ) ) );
+		$gmt    = self::gmt( $edited );
+		if ( '' !== $gmt ) {
+			$data['post_modified_gmt'] = $gmt;
+			$data['post_modified']     = get_date_from_gmt( $gmt );
+		}
+		return $data;
+	}
+
+	/**
+	 * The UTC `Y-m-d H:i:s` form of a Notion timestamp, or an empty string
+	 * when there's none.
+	 *
+	 * @param string $time Notion timestamp, such as `2024-05-01T09:30:00.000Z`.
+	 */
+	private static function gmt( string $time ): string {
+		return (string) DateTimeValue::moment( $time )?->format( 'Y-m-d H:i:s' );
+	}
+
+	/**
+	 * Marks a document in a page tree as seen by import run `$run_id`, and
+	 * as brought in by the import of `$root_id`, unless it belongs to a page
+	 * imported on its own that this run went through too.
+	 *
+	 * @param int    $document_id Document ID.
+	 * @param string $run_id      Id of the run.
+	 * @param int    $root_id     Page the import started from.
+	 */
+	public function stamp( int $document_id, string $run_id, int $root_id ): void {
+		if ( ! $this->belongs_to_run( $document_id, $root_id, $run_id ) ) {
+			update_post_meta( $document_id, self::META_SYNC_OWNER, (string) $root_id );
+		}
+		update_post_meta( $document_id, self::META_ROW_SYNC_RUN, $run_id );
+	}
+
+	/**
+	 * Whether run `$run_id` of the import of `$root_id` answers for a
+	 * document in its tree: the import brought it in, or the page that did
+	 * was itself seen by the run, so the run went through all of that page.
+	 *
+	 * @param int    $document_id Document ID.
+	 * @param int    $root_id     Page the import started from.
+	 * @param string $run_id      Id of the run.
+	 */
+	private function belongs_to_run( int $document_id, int $root_id, string $run_id ): bool {
+		$owner = (int) get_post_meta( $document_id, self::META_SYNC_OWNER, true );
+		return $owner > 0 && ( $owner === $root_id || get_post_meta( $owner, self::META_ROW_SYNC_RUN, true ) === $run_id );
+	}
+
+	/**
+	 * Records when a page was last edited in Notion, so its content and look
+	 * are only brought in again once it changes.
+	 *
+	 * @param int    $document_id Page document ID.
+	 * @param string $edited_time Notion's `last_edited_time`.
+	 * @return bool Whether the page changed in Notion since its content was
+	 *              last brought in.
+	 */
+	public function note_edited_time( int $document_id, string $edited_time ): bool {
+		update_post_meta( $document_id, self::META_ROW_EDITED_TIME, $edited_time );
+		return '' === $edited_time || get_post_meta( $document_id, self::META_ROW_CONTENT_TIME, true ) !== $edited_time;
+	}
+
+	/**
+	 * Gives a document the icon and cover of the Notion page or database it
+	 * came from. Emoji icons are stored as they are, and Notion's own icons
+	 * as their SVG drawing; image icons and covers are copied into the media
+	 * library, since the cover shows the featured image and Notion's own
+	 * file links expire.
+	 *
+	 * @param int        $document_id Document ID.
+	 * @param array|null $icon        Notion `icon` object.
+	 * @param array|null $cover       Notion `cover` object.
+	 * @return array<string,array{0:string,1:string}> What couldn't be brought
+	 *         in, `icon` or `cover`, each with its `Report` cause and detail.
+	 */
+	public function apply_identity( int $document_id, ?array $icon, ?array $cover ): array {
+		$skipped   = array();
+		$failed    = array( Report::CAUSE_FILE_FAILED, '' );
+		$has_icon  = false;
+		$has_cover = false;
+
+		$library = new MediaLibrary();
+
+		if ( null !== $icon ) {
+			$value = self::emoji_icon( $icon );
+			if ( NativeIcons::is_native( $icon ) ) {
+				$svg   = NativeIcons::fetch( $icon );
+				$value = null === $svg ? '' : (string) wp_json_encode( $svg );
+			} elseif ( '' === $value ) {
+				$image = $library->copy( $icon, $document_id );
+				if ( $image instanceof WP_Error ) {
+					$failed = MediaLibrary::cause_of( $image );
+				} else {
+					$value = (string) wp_json_encode(
+						array(
+							'type' => 'image',
+							'id'   => $image,
+						)
+					);
+				}
+			}
+			$value = DocumentIdentity::sanitize( $value );
+			if ( '' === $value ) {
+				$skipped['icon'] = $failed;
+			} else {
+				update_post_meta( $document_id, DocumentIdentity::META_KEY, wp_slash( $value ) );
+				$has_icon = true;
+			}
 		}
 
-		$documents = new Documents();
-		$field_map = $this->build_field_map( $collection_id );
+		if ( null !== $cover ) {
+			$image = $library->copy( $cover, $document_id );
+			// Setting the cover it has already reports a failure.
+			if ( is_int( $image ) && ( (int) get_post_thumbnail_id( $document_id ) === $image || set_post_thumbnail( $document_id, $image ) ) ) {
+				$has_cover = true;
+			} else {
+				$skipped['cover'] = $image instanceof WP_Error ? MediaLibrary::cause_of( $image ) : array( Report::CAUSE_FILE_FAILED, '' );
+			}
+		}
 
-		$count = 0;
-		foreach ( $raw_rows as $row ) {
-			if ( ! is_array( $row ) ) {
+		if ( $has_icon || $has_cover ) {
+			$content = (string) get_post_field( 'post_content', $document_id );
+			( new Documents() )->save(
+				array(
+					'id'      => $document_id,
+					'content' => wp_slash( DocumentIdentity::with_identity_blocks( $content, $has_icon, $has_cover ) ),
+				)
+			);
+		}
+
+		return $skipped;
+	}
+
+	/**
+	 * The stored form of a Notion emoji icon, or an empty string for any
+	 * other icon.
+	 *
+	 * @param array $icon Notion `icon` object.
+	 */
+	private static function emoji_icon( array $icon ): string {
+		if ( 'emoji' !== ( $icon['type'] ?? '' ) ) {
+			return '';
+		}
+		return (string) wp_json_encode(
+			array(
+				'type'  => 'emoji',
+				'value' => (string) ( $icon['emoji'] ?? '' ),
+			),
+			JSON_UNESCAPED_UNICODE
+		);
+	}
+
+	/**
+	 * Creates or updates a batch of Notion rows in a Cortext collection. A
+	 * row imported before is found by its Notion page id and updated: its
+	 * title and Notion property values follow Notion, and values Notion
+	 * emptied are cleared. Rows in Trash, archived or locked are left as
+	 * they are.
+	 * Each row the batch writes is stamped with `$run_id` and the collection,
+	 * which is how `retire_missing_rows` tells which rows Notion no longer
+	 * has.
+	 *
+	 * @param int    $collection_id Cortext collection document ID.
+	 * @param array  $raw_rows      Notion `/query` results (page objects).
+	 * @param Report $report        Collects the rows that fail to save.
+	 * @param string $run_id        Id of this import run.
+	 * @return array{seen:int[],created:int[],updated:int[],content:int[]}
+	 *         Rows that are in Cortext as Notion has them now, rows created,
+	 *         rows whose title or values changed, and rows whose body has to
+	 *         be fetched (new ones and ones edited in Notion since).
+	 */
+	public function import_rows( int $collection_id, array $raw_rows, Report $report, string $run_id ): array {
+		$result = array(
+			'seen'    => array(),
+			'created' => array(),
+			'updated' => array(),
+			'content' => array(),
+		);
+		if ( ! Document::is_collection( $collection_id ) ) {
+			return $result;
+		}
+
+		$documents    = new Documents();
+		$field_map    = $this->build_field_map( $collection_id );
+		$has_formulas = in_array( 'formula', array_column( $field_map, 'type' ), true );
+		// Each ID property's counter moves past the numbers this batch
+		// brings before any row is saved, so the numbers it hands out (to
+		// rows whose Notion number is taken, and to documents added later)
+		// never meet one of them. Numbers up to the counter from before
+		// may be taken already, so who has them is read once for the batch.
+		$id_holders = array();
+		foreach ( $field_map as $prop_id => $mapping ) {
+			if ( UniqueIdField::TYPE !== $mapping['type'] ) {
 				continue;
 			}
+			$counter = (int) get_post_meta( $mapping['id'], UniqueIdField::LAST_META, true );
+			$numbers = array();
+			foreach ( $raw_rows as $row ) {
+				foreach ( (array) ( $row['properties'] ?? array() ) as $prop ) {
+					if ( is_array( $prop ) && (string) $prop_id === $this->decode_property_id( (string) ( $prop['id'] ?? '' ) ) ) {
+						$numbers[] = (int) ( $prop['unique_id']['number'] ?? 0 );
+					}
+				}
+			}
+			if ( array() !== $numbers && max( $numbers ) > $counter ) {
+				update_post_meta( $mapping['id'], UniqueIdField::LAST_META, (string) max( $numbers ) );
+			}
+			$id_holders[ $mapping['id'] ] = $this->id_holders(
+				(int) $mapping['id'],
+				array_filter( $numbers, static fn( int $number ): bool => $number > 0 && $number <= $counter )
+			);
+		}
+		$rows      = array_filter( $raw_rows, 'is_array' );
+		$page_ids  = array_map( static fn( array $row ): string => (string) ( $row['id'] ?? '' ), $rows );
+		$existing  = $this->rows_by_page_id( $collection_id, $page_ids );
+		$returning = $this->rows_that_left( $collection_id, array_diff( $page_ids, array_keys( $existing ) ) );
+		$existing += $returning;
+		$this->adopt_made_up_rows( $collection_id, $rows, $existing, $returning );
 
-			$title   = $this->row_title( $row );
-			$page_id = (string) ( $row['id'] ?? '' );
+		$this->rows_needing_identity = array();
+		$this->pending_links         = array();
+		$this->pending_files         = array();
 
-			// Single-valued cell meta rides along on the row create through
+		foreach ( $rows as $row ) {
+			// Saving trims the title, so compare and write it trimmed.
+			$title       = trim( $this->page_title( $row ) );
+			$page_id     = (string) ( $row['id'] ?? '' );
+			$edited_time = (string) ( $row['last_edited_time'] ?? '' );
+			$row_id      = $existing[ $page_id ] ?? 0;
+			$is_new      = 0 === $row_id;
+
+			if ( $row_id > 0 && ( ! Documents::is_live_status( (string) get_post_status( $row_id ) ) || DocumentFreeze::is_frozen( $row_id ) ) ) {
+				continue;
+			}
+			// Notion has a row again that left the collection: it joins back.
+			$rejoined = isset( $returning[ $page_id ] )
+				&& is_array( $documents->change_memberships( $row_id, array_merge( $documents->membership_ids( $row_id ), array( $collection_id ) ) ) );
+
+			// Single-valued cell meta rides along on the row save through
 			// `meta`; multiselect needs one meta row per value, so collect
 			// those and write them after the document exists.
-			$single_meta  = array( self::META_ROW_PAGE_ID => $page_id );
+			$single_meta  = array();
+			$empty_keys   = array();
 			$multi_values = array();
+			$links        = array();
+			$files        = array();
 			foreach ( ( $row['properties'] ?? array() ) as $prop ) {
 				if ( ! is_array( $prop ) ) {
 					continue;
@@ -215,45 +1749,988 @@ final class Importer {
 					continue;
 				}
 				$mapping = $field_map[ $prop_id ];
-				$value   = $this->cell_value( $prop, $mapping['type'] );
-				$key     = "field-{$mapping['id']}";
-
-				if ( 'multiselect' === $mapping['type'] ) {
-					$multi_values[ $key ] = is_array( $value ) ? $value : array();
+				if ( 'relation' === $mapping['type'] ) {
+					$page_ids = array_values( array_filter( array_map( 'strval', array_column( (array) ( $prop['relation'] ?? array() ), 'id' ) ) ) );
+					$more     = empty( $prop['has_more'] ) ? null : (string) $prop['id'];
+					// A row imported before writes its links even when Notion
+					// has none left, so the ones Notion dropped go too.
+					if ( ( $mapping['writes'] || self::other_side_outside_run( $mapping['id'], $run_id ) ) && ( array() !== $page_ids || null !== $more || $row_id > 0 ) ) {
+						$links[] = array(
+							'field_id' => $mapping['id'],
+							'page_ids' => $page_ids,
+							'more'     => $more,
+						);
+					}
 					continue;
 				}
+				if ( 'formula' === $mapping['type'] ) {
+					// Cortext calculates these itself.
+					continue;
+				}
+				if ( 'files' === $mapping['type'] ) {
+					$files[] = array(
+						'field_id' => $mapping['id'],
+						'prop_id'  => (string) $prop['id'],
+						'ids'      => $this->copied_files( self::property_files( $prop ) ),
+					);
+					continue;
+				}
+				$value = $this->cell_value( $prop, $mapping['type'] );
+				$key   = "field-{$mapping['id']}";
+
+				if ( UniqueIdField::TYPE === $mapping['type'] && null !== $value ) {
+					if ( array() !== array_diff( $id_holders[ $mapping['id'] ][ (int) $value ] ?? array(), array( (int) $row_id ) ) ) {
+						// Another document has this number, so the row
+						// keeps the one it has, or gets the next one.
+						continue;
+					}
+				}
+
+				// The field's type can change in Cortext after the first
+				// import, so a list can meet a single-value field and the
+				// other way round. Values are compared as saving stores them.
+				if ( 'multiselect' === $mapping['type'] ) {
+					$items = array();
+					foreach ( is_array( $value ) ? $value : array( $value ) as $item ) {
+						$item = (string) sanitize_meta( $key, $item, 'post', Document::POST_TYPE );
+						if ( '' !== $item ) {
+							$items[] = $item;
+						}
+					}
+					$multi_values[ $key ] = $items;
+					continue;
+				}
+				if ( is_array( $value ) ) {
+					$value = 'select' === $mapping['type']
+						? ( $value[0] ?? null )
+						: implode( ', ', array_map( 'strval', $value ) );
+				}
+				if ( null !== $value ) {
+					$value = sanitize_meta( $key, $value, 'post', Document::POST_TYPE );
+				}
+				if ( PlaceValue::TYPE === $mapping['type'] ) {
+					$coords_key = PlaceValue::coords_key( (int) $mapping['id'] );
+					$coords     = self::place_coords( $prop );
+					if ( '' !== $coords ) {
+						$single_meta[ $coords_key ] = $coords;
+					} elseif ( 'place' === ( $prop['type'] ?? '' )
+						|| (string) get_post_meta( (int) $row_id, $key, true ) !== (string) $value ) {
+						// A property made a place in Cortext keeps the
+						// coordinates looked up for its text until the
+						// text changes in Notion.
+						$empty_keys[] = $coords_key;
+					}
+				}
 				if ( null === $value || '' === $value ) {
+					$empty_keys[] = $key;
 					continue;
 				}
 				$single_meta[ $key ] = $value;
 			}
 
-			$row_id = $documents->save(
-				array(
-					'title'  => $title,
-					'status' => 'private',
-					'trait'  => $collection_id,
-					'meta'   => $single_meta,
-				)
-			);
+			// An emoji icon comes in with the row. Anything else, such as an
+			// image icon or a cover, is a download, left for the content
+			// phase so a batch of rows stays quick.
+			$icon  = is_array( $row['icon'] ?? null ) ? $row['icon'] : null;
+			$emoji = null === $icon ? '' : DocumentIdentity::sanitize( self::emoji_icon( $icon ) );
+			$cover = is_array( $row['cover'] ?? null ) ? $row['cover'] : null;
 
-			if ( $row_id instanceof WP_Error || $row_id < 1 ) {
-				continue;
+			// Like the body, a row's icon and cover follow Notion when its
+			// page was edited there since the last import.
+			$edited_in_notion = '' === $edited_time || get_post_meta( (int) $row_id, self::META_ROW_CONTENT_TIME, true ) !== $edited_time;
+
+			// Saving unslashes the title and values, so they go in slashed
+			// and backslashes survive.
+			$changed = true;
+			$failed  = false;
+			if ( 0 === $row_id ) {
+				$payload = array(
+					'title'    => wp_slash( $title ),
+					'status'   => 'private',
+					'trait'    => $collection_id,
+					'date_gmt' => self::gmt( (string) ( $row['created_time'] ?? '' ) ),
+					'meta'     => wp_slash(
+						array(
+							self::META_ROW_PAGE_ID     => $page_id,
+							self::META_ROW_EDITED_TIME => $edited_time,
+						) + $single_meta
+					),
+				);
+				if ( '' !== $emoji ) {
+					$payload['meta'][ DocumentIdentity::META_KEY ] = wp_slash( $emoji );
+					$payload['content']                            = wp_slash( DocumentIdentity::with_identity_blocks( '', true, false ) );
+				}
+				$row_id = $documents->save( $payload );
+				if ( $row_id instanceof WP_Error || $row_id < 1 ) {
+					$this->report_save_failed( $report, $collection_id, $title, $row_id instanceof WP_Error ? $row_id->get_error_message() : '' );
+					continue;
+				}
+				$result['created'][] = (int) $row_id;
+				$this->write_copied_files( (int) $row_id, $files );
+			} else {
+				// Stored first, so whatever the import saves below makes it
+				// the row's Last edited. The creation date stays.
+				update_post_meta( $row_id, self::META_ROW_EDITED_TIME, $edited_time );
+				$changed = $this->row_differs( $row_id, $title, $single_meta, $empty_keys, $multi_values );
+				if ( $changed ) {
+					// A failed save still counts as seen below, so the row
+					// isn't taken for one Notion deleted.
+					$saved   = $documents->save(
+						array(
+							'id'    => $row_id,
+							'title' => wp_slash( $title ),
+							'meta'  => wp_slash( $single_meta ),
+						)
+					);
+					$changed = ! ( $saved instanceof WP_Error );
+					if ( ! $changed ) {
+						$this->report_save_failed( $report, $collection_id, $title, $saved->get_error_message() );
+						$failed = true;
+					}
+				}
+				if ( $changed ) {
+					foreach ( $empty_keys as $key ) {
+						delete_post_meta( $row_id, $key );
+					}
+				}
+				if ( $this->write_copied_files( (int) $row_id, $files ) ) {
+					$changed = true;
+				}
+				if ( $edited_in_notion && $this->follow_notion_identity( $row_id, $emoji, null === $icon, null === $cover ) ) {
+					$changed = true;
+				}
+				if ( $changed || $rejoined ) {
+					$result['updated'][] = $row_id;
+				}
 			}
+			$row_id = (int) $row_id;
 
-			foreach ( $multi_values as $key => $items ) {
-				delete_post_meta( (int) $row_id, $key );
-				foreach ( $items as $item ) {
-					if ( null !== $item && '' !== $item ) {
-						add_post_meta( (int) $row_id, $key, (string) $item );
+			if ( $changed ) {
+				foreach ( $multi_values as $key => $items ) {
+					delete_post_meta( $row_id, $key );
+					foreach ( $items as $item ) {
+						add_post_meta( $row_id, $key, wp_slash( $item ) );
 					}
 				}
 			}
 
-			++$count;
+			// Translated formulas aren't in Notion's values; Cortext
+			// calculates them from the row's.
+			if ( $has_formulas && $changed ) {
+				FormulaMaterializer::recompute_row( $collection_id, $row_id );
+			}
+
+			if ( ! $failed ) {
+				$result['seen'][] = $row_id;
+			}
+			// A row that failed to save is still in Notion, so it's stamped
+			// and doesn't go to Trash.
+			update_post_meta( $row_id, self::META_ROW_SYNC_RUN, $run_id );
+			update_post_meta( $row_id, self::META_SYNC_OWNER, (string) $collection_id );
+			foreach ( $files as $value ) {
+				if ( null === $value['ids'] ) {
+					$this->pending_files[] = array(
+						'row_id'   => $row_id,
+						'field_id' => $value['field_id'],
+						'prop_id'  => $value['prop_id'],
+						'label'    => (string) get_post_field( 'post_title', $value['field_id'] ),
+						'counted'  => $is_new || $changed || $rejoined,
+					);
+				}
+			}
+			foreach ( $links as $link ) {
+				// A row created or updated already counts as such, so links
+				// that change only count for the others.
+				$this->pending_links[] = $link + array(
+					'row_id'  => $row_id,
+					'counted' => $is_new || $changed || $rejoined,
+				);
+			}
+			if ( $edited_in_notion ) {
+				$result['content'][] = $row_id;
+				// Any other icon or a cover is a download, brought in with the
+				// content.
+				if ( ( null !== $icon && '' === $emoji ) || null !== $cover ) {
+					$this->rows_needing_identity[] = $row_id;
+				}
+			}
 		}
 
-		return $count;
+		return $result;
+	}
+
+	/**
+	 * The documents that have each of these numbers in an ID property,
+	 * in any status, keyed by number.
+	 *
+	 * @param int   $field_id ID property.
+	 * @param int[] $numbers  Numbers to look for.
+	 * @return array<int,int[]>
+	 */
+	private function id_holders( int $field_id, array $numbers ): array {
+		if ( array() === $numbers ) {
+			return array();
+		}
+
+		$key = "field-{$field_id}";
+		$ids = get_posts(
+			array(
+				'post_type'      => Document::POST_TYPE,
+				'post_status'    => array_keys( get_post_stati() ),
+				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+					array(
+						'key'     => $key,
+						'value'   => array_map( 'strval', array_values( $numbers ) ),
+						'compare' => 'IN',
+					),
+				),
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+				'no_found_rows'  => true,
+			)
+		);
+		update_meta_cache( 'post', $ids );
+
+		$holders = array();
+		foreach ( $ids as $id ) {
+			$holders[ (int) get_post_meta( (int) $id, $key, true ) ][] = (int) $id;
+		}
+		return $holders;
+	}
+
+	/**
+	 * Numbers the rows of a collection that have no number in one of its ID
+	 * properties: documents added in Cortext before Notion had the property,
+	 * and rows whose Notion number another document has. Runs once every
+	 * row of the collection is in, so the counter is past Notion's numbers.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 */
+	public function number_unnumbered_rows( int $collection_id ): void {
+		foreach ( $this->build_field_map( $collection_id ) as $mapping ) {
+			if ( UniqueIdField::TYPE === $mapping['type'] ) {
+				UniqueIdField::number_existing_rows( $collection_id, (int) $mapping['id'] );
+			}
+		}
+	}
+
+	/**
+	 * Rows from the last `import_rows` batch whose icon (other than an
+	 * emoji) or cover still has to be brought in with `apply_identity`.
+	 * Notion's file links expire, so the content phase asks Notion for the
+	 * page again first.
+	 *
+	 * @return int[]
+	 */
+	public function rows_needing_identity(): array {
+		return $this->rows_needing_identity;
+	}
+
+	/**
+	 * Records a row that couldn't be saved.
+	 *
+	 * @param Report $report        The import's report.
+	 * @param int    $collection_id Collection the row belongs to.
+	 * @param string $title         Row title.
+	 * @param string $error         Why it couldn't be saved.
+	 */
+	private function report_save_failed( Report $report, int $collection_id, string $title, string $error ): void {
+		$report->add(
+			Report::SAVE_FAILED,
+			'document',
+			$collection_id,
+			1,
+			'' === $title ? __( '(untitled)', 'cortext' ) : $title,
+			Report::CAUSE_SAVE_ERROR,
+			$error
+		);
+	}
+
+	/**
+	 * Brings an imported row's or page's icon and cover in line with its
+	 * Notion page, except for an image or Notion icon or a cover Notion has,
+	 * which `apply_identity` brings in: sets the emoji icon the page has now, and
+	 * takes away the icon or cover the page no longer has, with their
+	 * header blocks.
+	 *
+	 * @param int    $row_id   Row or page document ID.
+	 * @param string $emoji    Stored form of the page's emoji icon, or empty.
+	 * @param bool   $no_icon  Whether the page has no icon.
+	 * @param bool   $no_cover Whether the page has no cover.
+	 * @return bool Whether anything changed.
+	 */
+	public function follow_notion_identity( int $row_id, string $emoji, bool $no_icon, bool $no_cover ): bool {
+		$content = (string) get_post_field( 'post_content', $row_id );
+		$next    = $content;
+		$changed = false;
+
+		if ( '' !== $emoji && get_post_meta( $row_id, DocumentIdentity::META_KEY, true ) !== $emoji ) {
+			update_post_meta( $row_id, DocumentIdentity::META_KEY, wp_slash( $emoji ) );
+			$next    = DocumentIdentity::with_identity_blocks( $next, true, false );
+			$changed = true;
+		}
+		if ( $no_icon && metadata_exists( 'post', $row_id, DocumentIdentity::META_KEY ) ) {
+			delete_post_meta( $row_id, DocumentIdentity::META_KEY );
+			$next    = self::without_block( $next, DocumentIconBlock::BLOCK_NAME );
+			$changed = true;
+		}
+		if ( $no_cover && has_post_thumbnail( $row_id ) ) {
+			delete_post_thumbnail( $row_id );
+			$next    = self::without_block( $next, DocumentCoverBlock::BLOCK_NAME );
+			$changed = true;
+		}
+
+		if ( $next !== $content ) {
+			( new Documents() )->save(
+				array(
+					'id'      => $row_id,
+					'content' => wp_slash( $next ),
+				)
+			);
+		}
+		return $changed;
+	}
+
+	/**
+	 * Content without the first locked header block of a kind, which the
+	 * serializer always writes as a self-closing comment.
+	 *
+	 * @param string $content    Post content.
+	 * @param string $block_name Block to take out.
+	 */
+	private static function without_block( string $content, string $block_name ): string {
+		return (string) preg_replace( '#<!--\s+wp:' . preg_quote( $block_name, '#' ) . '(?=[\s/]).*?/-->#s', '', $content, 1 );
+	}
+
+	/**
+	 * Finds rows a source once had to make up an id for, now that it gives
+	 * them their own: the source names the made-up id along
+	 * (`cortext_made_up_id`). The row takes its own id from then on, so it
+	 * isn't imported a second time. A row that left the collection is found
+	 * too, and joins back like any row that left.
+	 *
+	 * @param int     $collection_id Collection document ID.
+	 * @param array[] $rows          Rows the source gave.
+	 * @param int[]   $existing      Row ids by page id, gaining the rows
+	 *                               found this way.
+	 * @param int[]   $returning     Row ids that left, by page id, gaining
+	 *                               the ones found this way.
+	 */
+	private function adopt_made_up_rows( int $collection_id, array $rows, array &$existing, array &$returning ): void {
+		$made_up = array();
+		foreach ( $rows as $row ) {
+			$page_id = (string) ( $row['id'] ?? '' );
+			$old_id  = (string) ( $row['cortext_made_up_id'] ?? '' );
+			if ( '' !== $old_id && $old_id !== $page_id && ! isset( $existing[ $page_id ] ) ) {
+				$made_up[ $old_id ] = $page_id;
+			}
+		}
+		if ( array() === $made_up ) {
+			return;
+		}
+		$found = $this->rows_by_page_id( $collection_id, array_keys( $made_up ) );
+		$left  = $this->rows_that_left( $collection_id, array_keys( array_diff_key( $made_up, $found ) ) );
+		foreach ( $found + $left as $old_id => $row_id ) {
+			$page_id              = $made_up[ $old_id ];
+			$existing[ $page_id ] = $row_id;
+			if ( isset( $left[ $old_id ] ) ) {
+				$returning[ $page_id ] = $row_id;
+			}
+			update_post_meta( $row_id, self::META_ROW_PAGE_ID, $page_id );
+		}
+	}
+
+	/**
+	 * Rows of the collection imported from these Notion pages, in any
+	 * status, keyed by page id.
+	 *
+	 * @param int      $collection_id Collection document ID.
+	 * @param string[] $page_ids      Notion page ids.
+	 * @return array<string,int>
+	 */
+	private function rows_by_page_id( int $collection_id, array $page_ids ): array {
+		$page_ids = array_values( array_filter( $page_ids ) );
+		if ( array() === $page_ids ) {
+			return array();
+		}
+
+		$ids = get_posts(
+			array(
+				'post_type'      => Document::POST_TYPE,
+				'post_status'    => array_keys( get_post_stati() ),
+				'tax_query'      => $this->collection_tax_query( $collection_id ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+					array(
+						'key'     => self::META_ROW_PAGE_ID,
+						'value'   => $page_ids,
+						'compare' => 'IN',
+					),
+				),
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+				'no_found_rows'  => true,
+			)
+		);
+		update_meta_cache( 'post', $ids );
+
+		$rows = array();
+		foreach ( $ids as $id ) {
+			$page_id = (string) get_post_meta( (int) $id, self::META_ROW_PAGE_ID, true );
+			// The oldest row wins if a page came in twice.
+			if ( ! isset( $rows[ $page_id ] ) || $rows[ $page_id ] > (int) $id ) {
+				$rows[ $page_id ] = (int) $id;
+			}
+		}
+		return $rows;
+	}
+
+	/**
+	 * Rows this collection imported from these Notion pages that no longer
+	 * have its trait, in any status, keyed by page id: rows an import took
+	 * out when Notion dropped them (see `retire_missing_rows`), and rows
+	 * whose trait was taken off in Cortext.
+	 *
+	 * @param int      $collection_id Collection document ID.
+	 * @param string[] $page_ids      Notion page ids.
+	 * @return array<string,int>
+	 */
+	private function rows_that_left( int $collection_id, array $page_ids ): array {
+		$page_ids = array_values( array_filter( $page_ids ) );
+		if ( array() === $page_ids ) {
+			return array();
+		}
+
+		$ids = get_posts(
+			array(
+				'post_type'      => Document::POST_TYPE,
+				'post_status'    => array_keys( get_post_stati() ),
+				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+					array(
+						'key'   => self::META_SYNC_OWNER,
+						'value' => (string) $collection_id,
+					),
+					array(
+						'key'     => self::META_ROW_PAGE_ID,
+						'value'   => $page_ids,
+						'compare' => 'IN',
+					),
+				),
+				'fields'         => 'ids',
+				'orderby'        => 'ID',
+				'order'          => 'ASC',
+				'posts_per_page' => -1,
+				'no_found_rows'  => true,
+			)
+		);
+
+		$rows = array();
+		foreach ( $ids as $id ) {
+			$rows[ (string) get_post_meta( (int) $id, self::META_ROW_PAGE_ID, true ) ] ??= (int) $id;
+		}
+		return $rows;
+	}
+
+	/**
+	 * Files values of the last `import_rows` batch with a file that isn't in
+	 * the media library yet, as `{ row_id, field_id, prop_id, label,
+	 * counted }`. Copying is a download, so it waits for the content phase,
+	 * which asks Notion for the page again since the file links that came
+	 * with the row may have expired by then.
+	 *
+	 * @return array[]
+	 */
+	public function pending_files(): array {
+		return $this->pending_files;
+	}
+
+	/**
+	 * The files of a Notion `files` property value, leaving out any entry
+	 * without an address.
+	 *
+	 * @param array $prop Notion property object on a page.
+	 * @return array[] Notion file objects.
+	 */
+	public static function property_files( array $prop ): array {
+		return array_values(
+			array_filter(
+				(array) ( $prop['files'] ?? array() ),
+				static fn( $file ): bool => is_array( $file ) && '' !== MediaLibrary::file_url( $file )
+			)
+		);
+	}
+
+	/**
+	 * The media library copies of these files, in order, or null when one
+	 * of them hasn't been copied yet.
+	 *
+	 * @param array[] $files Notion file objects.
+	 * @return int[]|null
+	 */
+	private function copied_files( array $files ): ?array {
+		$library = new MediaLibrary();
+		$ids     = array();
+		foreach ( $files as $file ) {
+			$id = $library->find( $file );
+			if ( $id < 1 ) {
+				return null;
+			}
+			$ids[] = $id;
+		}
+		return $ids;
+	}
+
+	/**
+	 * Writes the files values whose files are all in the media library.
+	 *
+	 * @param int     $row_id Row document ID.
+	 * @param array[] $files  Files values, as `import_rows` collects them.
+	 * @return bool Whether any value changed.
+	 */
+	private function write_copied_files( int $row_id, array $files ): bool {
+		$changed = false;
+		foreach ( $files as $value ) {
+			if ( null !== $value['ids'] && $this->write_files( $row_id, (int) $value['field_id'], $value['ids'] ) ) {
+				$changed = true;
+			}
+		}
+		return $changed;
+	}
+
+	/**
+	 * Sets a row's files value to these attachments, in order, unless it
+	 * already has them.
+	 *
+	 * @param int   $row_id   Row document ID.
+	 * @param int   $field_id Files field ID.
+	 * @param int[] $ids      Attachment IDs.
+	 * @return bool Whether the value changed.
+	 */
+	public function write_files( int $row_id, int $field_id, array $ids ): bool {
+		$ids    = array_values( array_unique( array_map( 'intval', $ids ) ) );
+		$stored = array_map( 'intval', get_post_meta( $row_id, "field-{$field_id}", false ) );
+		if ( $stored === $ids ) {
+			return false;
+		}
+		( new FieldValueStore() )->write_value( $row_id, $field_id, 'files', $ids, null, (string) get_post_status( $row_id ) );
+		return true;
+	}
+
+	/**
+	 * Links the rows of the last `import_rows` batch still have to write,
+	 * as `{ row_id, field_id, page_ids, more, counted }`, where `more` is the Notion
+	 * property id when Notion cut the list short. They can't be written
+	 * with the rows, since the rows they point to may not exist yet. When
+	 * both sides of a relation pair came from Notion and are in the run,
+	 * only one side's links come back, since writing them fills in the
+	 * other.
+	 *
+	 * @return array[]
+	 */
+	public function pending_links(): array {
+		return $this->pending_links;
+	}
+
+	/**
+	 * Writes a row's links to other imported rows, replacing the ones it
+	 * had. Notion page ids that don't match a row of the target collection,
+	 * like a page that wasn't shared with the integration, are left out.
+	 *
+	 * @param int      $row_id   Row document ID.
+	 * @param int      $field_id Relation field ID.
+	 * @param string[] $page_ids Linked Notion page ids, in order.
+	 * @return bool|WP_Error Whether the links changed, or the save error.
+	 */
+	public function import_relation( int $row_id, int $field_id, array $page_ids ) {
+		$rows    = $this->rows_by_page_id( (int) get_post_meta( $field_id, 'related_collection_id', true ), $page_ids );
+		$hidden  = get_post_stati( array( 'exclude_from_search' => true ) );
+		$ordered = array();
+		// Keep Notion's order. A row in Trash can't be linked to, so it's
+		// left out rather than failing the row's other links; Notion still
+		// has the link, so importing again after a restore brings it back.
+		foreach ( $page_ids as $page_id ) {
+			if ( isset( $rows[ $page_id ] ) && ! in_array( get_post_status( $rows[ $page_id ] ), $hidden, true ) ) {
+				$ordered[] = $rows[ $page_id ];
+			}
+		}
+
+		// Links that are already as Notion has them aren't written again.
+		if ( Relations::relation_values( $row_id, $field_id ) === Relations::normalize_row_ids( $ordered, Relations::relation_is_multiple( $field_id ) ) ) {
+			return false;
+		}
+		$synced = Relations::sync_relation_value( $row_id, $field_id, $ordered );
+		return $synced instanceof WP_Error ? $synced : true;
+	}
+
+	/**
+	 * Whether a row's title or Notion values differ from what Notion has.
+	 *
+	 * @param int                    $row_id       Row document ID.
+	 * @param string                 $title        Title in Notion.
+	 * @param array<string,mixed>    $single_meta  Values in Notion.
+	 * @param string[]               $empty_keys   Values Notion has empty.
+	 * @param array<string,string[]> $multi_values Multiselect values in Notion.
+	 */
+	private function row_differs( int $row_id, string $title, array $single_meta, array $empty_keys, array $multi_values ): bool {
+		if ( get_post_field( 'post_title', $row_id ) !== $title ) {
+			return true;
+		}
+		foreach ( $single_meta as $key => $value ) {
+			if ( ! metadata_exists( 'post', $row_id, $key ) || (string) get_post_meta( $row_id, $key, true ) !== (string) $value ) {
+				return true;
+			}
+		}
+		foreach ( $empty_keys as $key ) {
+			if ( metadata_exists( 'post', $row_id, $key ) ) {
+				return true;
+			}
+		}
+		foreach ( $multi_values as $key => $items ) {
+			if ( array_map( 'strval', get_post_meta( $row_id, $key, false ) ) !== $items ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Makes `$run_id` the collection's current import run. Only the current
+	 * run moves rows to Trash, so when two imports of the same collection
+	 * overlap, the older one doesn't take the rows the newer one has seen
+	 * for deleted.
+	 *
+	 * @param int    $collection_id Collection document ID.
+	 * @param string $run_id        Id of the run that starts.
+	 */
+	public function begin_run( int $collection_id, string $run_id ): void {
+		update_post_meta( $collection_id, self::META_COLLECTION_RUN, $run_id );
+	}
+
+	/**
+	 * Rows this collection's import brought in that run `$run_id` didn't
+	 * see, because Notion no longer has them, leave the collection: a row
+	 * that still lives in another collection loses only this one's trait,
+	 * the way removing the trait by hand does, and any other row goes to
+	 * Trash. A collection this one is a kind of doesn't count as another
+	 * place, since the row is only in it for being in this one. A row that
+	 * leaves stays this collection's, so it comes back if Notion has it
+	 * again. Rows imported before their collection was recorded count as
+	 * this one's. Documents that got the trait in Cortext, pages in the tree
+	 * included, are left alone, and so are archived and locked rows and rows
+	 * with a made-up id (`MADE_UP_ID_PREFIX`). Nothing moves when a newer
+	 * run of the collection has started. Call it only after a run went
+	 * through every row Notion has.
+	 *
+	 * @param int    $collection_id Collection document ID.
+	 * @param string $run_id        Id of the run that just finished.
+	 * @return array{trashed:int,left:int} Rows moved to Trash, and rows that
+	 *                                     only left the collection.
+	 */
+	public function retire_missing_rows( int $collection_id, string $run_id ): array {
+		$retired = array(
+			'trashed' => 0,
+			'left'    => 0,
+		);
+		if ( get_post_meta( $collection_id, self::META_COLLECTION_RUN, true ) !== $run_id ) {
+			return $retired;
+		}
+
+		$ids = get_posts(
+			array(
+				'post_type'      => Document::POST_TYPE,
+				'post_status'    => 'any',
+				'tax_query'      => $this->collection_tax_query( $collection_id ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+					'relation' => 'AND',
+					array(
+						'key'     => self::META_ROW_PAGE_ID,
+						'compare' => 'EXISTS',
+					),
+					DocumentPlacement::outside_tree_meta_clause(),
+					array(
+						'relation' => 'OR',
+						array(
+							'key'   => self::META_SYNC_OWNER,
+							'value' => (string) $collection_id,
+						),
+						array(
+							'key'     => self::META_SYNC_OWNER,
+							'compare' => 'NOT EXISTS',
+						),
+					),
+					array(
+						'relation' => 'OR',
+						array(
+							'key'     => self::META_ROW_SYNC_RUN,
+							'value'   => $run_id,
+							'compare' => '!=',
+						),
+						array(
+							'key'     => self::META_ROW_SYNC_RUN,
+							'compare' => 'NOT EXISTS',
+						),
+					),
+				),
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+				'no_found_rows'  => true,
+			)
+		);
+
+		$documents = new Documents();
+		foreach ( $ids as $id ) {
+			$id = (int) $id;
+			if ( Documents::STATUS_ARCHIVED === get_post_status( $id ) || DocumentFreeze::is_frozen( $id ) ) {
+				continue;
+			}
+			if ( str_starts_with( (string) get_post_meta( $id, self::META_ROW_PAGE_ID, true ), self::MADE_UP_ID_PREFIX ) ) {
+				continue;
+			}
+			$others = array_values( array_diff( $documents->membership_ids( $id ), array( $collection_id ) ) );
+			if ( self::lives_elsewhere( $others, $collection_id ) ) {
+				$after = $documents->change_memberships( $id, $others );
+				// A collection that's a kind of this one keeps it on the row.
+				if ( is_array( $after ) && ! in_array( $collection_id, $after, true ) ) {
+					update_post_meta( $id, self::META_SYNC_OWNER, (string) $collection_id );
+					++$retired['left'];
+				}
+				continue;
+			}
+			if ( wp_trash_post( $id ) ) {
+				++$retired['trashed'];
+			}
+		}
+		return $retired;
+	}
+
+	/**
+	 * Whether a row's other collections give it a live place besides
+	 * `$collection_id`. The collections `$collection_id` is a kind of don't,
+	 * unless another of them brings them too.
+	 *
+	 * @param int[] $others        The row's other collections.
+	 * @param int   $collection_id Collection the row leaves.
+	 */
+	private static function lives_elsewhere( array $others, int $collection_id ): bool {
+		$own = TraitHierarchy::closure( array_diff( $others, TraitHierarchy::ancestors( $collection_id ) ) );
+		foreach ( $own as $other_id ) {
+			if ( $other_id !== $collection_id && Documents::is_live_status( (string) get_post_status( $other_id ) ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Pages and collections the run answers for (see `belongs_to_run`) that
+	 * it didn't see go to Trash, with what's nested under them. Documents
+	 * another import brought in, or that were made in Cortext, stay where
+	 * they are, and what's under them is still looked at. It
+	 * follows the run's walk of the tree: what the run left alone
+	 * (archived, locked, or that the user can't edit) stays, and so does
+	 * everything under it, and nothing moves when a newer import of the page
+	 * has started. Call it only after a run went through the whole tree.
+	 *
+	 * @param int    $root_id Page the import started from.
+	 * @param string $run_id  Id of the run that just finished.
+	 * @return int Pages and collections moved to Trash.
+	 */
+	public function trash_missing_pages( int $root_id, string $run_id ): int {
+		if ( get_post_meta( $root_id, self::META_COLLECTION_RUN, true ) !== $run_id ) {
+			return 0;
+		}
+
+		$trashed = 0;
+		$parents = array( $root_id );
+		while ( array() !== $parents ) {
+			// Whole posts, so their status and meta come with them.
+			$children = get_posts(
+				array(
+					'post_type'      => Document::POST_TYPE,
+					'post_status'    => 'any',
+					'post_parent'    => array_shift( $parents ),
+					'posts_per_page' => -1,
+					'no_found_rows'  => true,
+				)
+			);
+			foreach ( $children as $child ) {
+				$id = (int) $child->ID;
+				if ( ! $this->belongs_to_run( $id, $root_id, $run_id ) || get_post_meta( $id, self::META_ROW_SYNC_RUN, true ) === $run_id ) {
+					$parents[] = $id;
+					continue;
+				}
+				if (
+					Documents::is_live_status( $child->post_status )
+					&& ! DocumentFreeze::is_frozen( $id )
+					&& current_user_can( 'edit_post', $id )
+					&& wp_trash_post( $id )
+				) {
+					++$trashed;
+				}
+			}
+		}
+		return $trashed;
+	}
+
+	/**
+	 * `tax_query` for the rows of a collection.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 */
+	private function collection_tax_query( int $collection_id ): array {
+		return array(
+			array(
+				'taxonomy' => TraitTaxonomy::TAXONOMY,
+				'field'    => 'term_id',
+				'terms'    => array( TraitTaxonomy::term_id_for_trait( $collection_id ) ),
+			),
+		);
+	}
+
+	/**
+	 * Writes a page's or row's Notion content as its body, after its header
+	 * blocks (cover, icon, title and properties), when it differs from what
+	 * the last import brought in. Notion wins: a body edited in Cortext is
+	 * replaced, after it's saved as a revision so it can be restored.
+	 *
+	 * The body counts as changed when a view of a database on it changed in
+	 * Notion, not when its collection's fields changed in Cortext.
+	 *
+	 * @param int        $row_id Document ID.
+	 * @param array      $blocks The page's Notion blocks, each with its
+	 *                           fetched `children`.
+	 * @param array|null $notes  Set to what didn't come across from the
+	 *                           views of databases linked on the page, as
+	 *                           import notes with the collection they show.
+	 * @param array|null $links  Set to the links to Notion pages that
+	 *                           weren't imported, from
+	 *                           `BlockConverter::links()`.
+	 * @return array<string,array<string,int>>|WP_Error What didn't come
+	 *                                                  across, by `Report`
+	 *                                                  reason then Notion
+	 *                                                  type, or the save
+	 *                                                  error.
+	 */
+	public function import_content( int $row_id, array $blocks, ?array &$notes = null, ?array &$links = null ) {
+		$converter               = new BlockConverter( array( $this, 'find_imported_document' ), array( $this, 'block_view' ) );
+		list( $markup, $source ) = $converter->markups( $blocks );
+		$notes                   = $converter->notes();
+		$links                   = $converter->links();
+		$hash                    = '' === $markup ? '' : md5( self::without_signed_urls( $source ) );
+
+		if ( (string) get_post_meta( $row_id, self::META_ROW_CONTENT_HASH, true ) !== $hash ) {
+			$content = (string) get_post_field( 'post_content', $row_id );
+			$header  = self::header_blocks( $content );
+			if ( $header !== $content ) {
+				// Dated when the body it keeps was written, so the new body
+				// right after still gets a revision of its own.
+				$following = remove_filter( 'wp_insert_post_data', array( self::class, 'notion_edit_time' ), 20 );
+				_wp_put_post_revision( get_post( $row_id ) );
+				if ( $following ) {
+					self::follow_notion_edit_times();
+				}
+			}
+			$saved = ( new Documents() )->save(
+				array(
+					'id'      => $row_id,
+					// `wp_update_post` expects slashed content.
+					'content' => wp_slash( $header . self::with_collection_views( $markup ) ),
+				)
+			);
+			if ( $saved instanceof WP_Error ) {
+				return $saved;
+			}
+			update_post_meta( $row_id, self::META_ROW_CONTENT_HASH, $hash );
+		}
+
+		update_post_meta( $row_id, self::META_ROW_CONTENT_TIME, get_post_meta( $row_id, self::META_ROW_EDITED_TIME, true ) );
+
+		return $converter->skipped();
+	}
+
+	/**
+	 * Markup with each collection view a Notion page shows, which comes in
+	 * bare, showing the columns of the collection's own view, such as
+	 * Created where Notion had it. Added after the body's hash, so a view
+	 * changed in Cortext doesn't count as a change in Notion.
+	 *
+	 * @param string $markup Converted body.
+	 */
+	private static function with_collection_views( string $markup ): string {
+		return (string) preg_replace_callback(
+			'#<!-- wp:cortext/data-view \{"collectionId":(\d+)\} /-->#',
+			static function ( array $found ): string {
+				$collection_id = (int) $found[1];
+				foreach ( parse_blocks( (string) get_post_field( 'post_content', $collection_id ) ) as $block ) {
+					if ( DataView::BLOCK_NAME === $block['blockName'] && (int) ( $block['attrs']['collectionId'] ?? 0 ) === $collection_id && isset( $block['attrs']['view'] ) ) {
+						return '<!-- wp:cortext/data-view ' . serialize_block_attributes(
+							array(
+								'collectionId' => $collection_id,
+								'view'         => self::view_for_json( $block['attrs']['view'] ),
+							)
+						) . ' /-->';
+					}
+				}
+				return $found[0];
+			},
+			$markup
+		);
+	}
+
+	/**
+	 * The header blocks a document's content opens with: everything up to
+	 * the end of its properties block, or nothing when it has none.
+	 *
+	 * @param string $content Post content.
+	 */
+	private static function header_blocks( string $content ): string {
+		if ( ! preg_match( '#<!--\s+wp:' . preg_quote( DocumentPropertiesBlock::BLOCK_NAME, '#' ) . '(?=[\s/]).*?/-->#s', $content, $match, PREG_OFFSET_CAPTURE ) ) {
+			return '';
+		}
+		return substr( $content, 0, $match[0][1] + strlen( $match[0][0] ) );
+	}
+
+	/**
+	 * Markup without the query strings of files Notion hosts, which carry
+	 * a signature that changes on every request.
+	 *
+	 * @param string $markup Converted markup.
+	 */
+	private static function without_signed_urls( string $markup ): string {
+		return (string) preg_replace( '#(https://[^"\s?]*\.amazonaws\.com/[^"\s?]*)\?[^"\s<]*#', '$1', $markup );
+	}
+
+	/**
+	 * The document a Notion page or database was imported as: a page or
+	 * row for a page, a collection for a database or data source. When it
+	 * was imported more than once, the latest copy, which is the one an
+	 * import in progress is writing. 0 when there's none.
+	 *
+	 * @param string $notion_id Dashed lowercase Notion id.
+	 */
+	public function find_imported_document( string $notion_id ): int {
+		if ( ! array_key_exists( $notion_id, $this->imported_documents ) ) {
+			$this->imported_documents[ $notion_id ] = 0;
+			foreach ( array( self::META_ROW_PAGE_ID, self::META_COLLECTION_DB_ID, self::META_COLLECTION_DS_ID ) as $key ) {
+				$ids = get_posts(
+					array(
+						'post_type'      => Document::POST_TYPE,
+						'post_status'    => 'any',
+						'meta_key'       => $key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+						'meta_value'     => $notion_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+						'fields'         => 'ids',
+						'posts_per_page' => 1,
+						'orderby'        => 'ID',
+						'order'          => 'DESC',
+						'no_found_rows'  => true,
+					)
+				);
+				if ( array() !== $ids ) {
+					$this->imported_documents[ $notion_id ] = (int) $ids[0];
+					break;
+				}
+			}
+		}
+		return $this->imported_documents[ $notion_id ];
 	}
 
 	// ---------------------------------------------------------------
@@ -267,7 +2744,7 @@ final class Importer {
 	 *
 	 * @param string $notion_type One of Notion's property types.
 	 */
-	private function cortext_type_for( string $notion_type ): ?string {
+	public static function cortext_type_for( string $notion_type ): ?string {
 		switch ( $notion_type ) {
 			case 'rich_text':
 				return 'text';
@@ -287,10 +2764,20 @@ final class Importer {
 			case 'email':
 				return 'email';
 			case 'phone_number':
+				return 'phone';
+			case 'place':
+				return PlaceValue::TYPE;
+			case 'people':
+			case 'created_by':
+			case 'last_edited_by':
 				return 'text';
-			case 'formula':
-				return 'text';
+			case 'unique_id':
+				return UniqueIdField::TYPE;
+			case 'files':
+				return 'files';
 			default:
+				// Formulas may read properties created after the rest, so
+				// `create_formulas` creates them.
 				return null;
 		}
 	}
@@ -301,23 +2788,25 @@ final class Importer {
 	 * actual save failure. The caller attaches the returned id to the
 	 * collection schema.
 	 *
-	 * @param string $name Property display name.
-	 * @param array  $prop Notion property schema.
+	 * @param string      $name         Property display name.
+	 * @param array       $prop         Notion property schema.
+	 * @param string|null $cortext_type Cortext type, when it doesn't follow
+	 *                                  from the Notion type.
 	 * @return int|WP_Error Field id, 0 on skip, WP_Error on hard failure.
 	 */
-	private function create_field( string $name, array $prop ) {
+	private function create_field( string $name, array $prop, ?string $cortext_type = null ) {
 		$notion_type = (string) ( $prop['type'] ?? '' );
 		if ( '' === $notion_type || 'title' === $notion_type ) {
 			return 0;
 		}
 
-		$cortext_type = $this->cortext_type_for( $notion_type );
+		$cortext_type = $cortext_type ?? $this->cortext_type_for( $notion_type );
 		if ( null === $cortext_type ) {
 			return 0;
 		}
 
 		$payload = array(
-			'title'  => $name,
+			'title'  => self::property_title( $name ),
 			'status' => 'private',
 			'type'   => $cortext_type,
 			'meta'   => array(
@@ -327,11 +2816,17 @@ final class Importer {
 		);
 
 		// Type-specific extras.
-		if ( 'select' === $cortext_type ) {
-			$source             = 'status' === $notion_type ? ( $prop['status'] ?? array() ) : ( $prop['select'] ?? array() );
-			$payload['options'] = $this->map_options( (array) ( $source['options'] ?? array() ) );
+		if ( 'status' === $notion_type ) {
+			$this->add_status_options( $payload, (array) ( $prop['status'] ?? array() ) );
+		} elseif ( 'select' === $cortext_type ) {
+			$payload['options'] = $this->map_options( (array) ( $prop['select']['options'] ?? array() ) );
 		} elseif ( 'multiselect' === $cortext_type ) {
 			$payload['options'] = $this->map_options( (array) ( $prop['multi_select']['options'] ?? array() ) );
+		} elseif ( UniqueIdField::TYPE === $cortext_type ) {
+			// The rows bring their Notion numbers, and the counter catches
+			// up with them as they come in.
+			$payload['meta'][ UniqueIdField::PREFIX_META ] = UniqueIdField::sanitize_prefix( $prop['unique_id']['prefix'] ?? '' );
+			$payload['meta'][ UniqueIdField::LAST_META ]   = '0';
 		} elseif ( 'number' === $cortext_type ) {
 			$format                   = (string) ( $prop['number']['format'] ?? 'number' );
 			$payload['number_format'] = (string) wp_json_encode( array( 'format' => $format ) );
@@ -343,6 +2838,61 @@ final class Importer {
 		}
 
 		return (int) $field_id;
+	}
+
+	/**
+	 * Adds a Notion status property's options to a field payload and marks
+	 * the field as a Status. Notion's three groups (To-do, In progress,
+	 * Complete) are fixed and come in that order, so they map by position;
+	 * each lists the option ids it holds, and an option in no group lands in
+	 * the first one.
+	 *
+	 * @param array $payload Field payload, updated in place.
+	 * @param array $status  Notion `status` property config.
+	 */
+	private function add_status_options( array &$payload, array $status ): void {
+		$raw_options   = (array) ( $status['options'] ?? array() );
+		$group_by_name = $this->status_groups_by_name( $status );
+
+		$options = $this->map_options( $raw_options );
+		foreach ( $options as &$option ) {
+			if ( isset( $group_by_name[ $option['value'] ] ) ) {
+				$option['group'] = $group_by_name[ $option['value'] ];
+			}
+		}
+		unset( $option );
+
+		$payload['options']                = OptionGroups::assign( $options, true );
+		$payload[ OptionGroups::META_KEY ] = '1';
+		if ( count( $options ) > 0 ) {
+			$payload['default'] = OptionGroups::default_meta( $payload['options'] );
+		}
+	}
+
+	/**
+	 * Maps each option of a Notion status property, by name, to the Cortext
+	 * group it sits in. Notion's three groups come in workflow order and each
+	 * lists the option ids it holds; an option in no group is left out.
+	 *
+	 * @param array $status Notion `status` property config.
+	 * @return array<string,string> Option name => group id.
+	 */
+	private function status_groups_by_name( array $status ): array {
+		$groups        = array_values( (array) ( $status['groups'] ?? array() ) );
+		$group_by_name = array();
+		foreach ( (array) ( $status['options'] ?? array() ) as $raw ) {
+			if ( ! is_array( $raw ) ) {
+				continue;
+			}
+			foreach ( OptionGroups::IDS as $index => $group_id ) {
+				$option_ids = array_map( 'strval', (array) ( $groups[ $index ]['option_ids'] ?? array() ) );
+				if ( in_array( (string) ( $raw['id'] ?? '' ), $option_ids, true ) ) {
+					$group_by_name[ (string) ( $raw['name'] ?? '' ) ] = $group_id;
+					break;
+				}
+			}
+		}
+		return $group_by_name;
 	}
 
 	/**
@@ -364,10 +2914,9 @@ final class Importer {
 				continue;
 			}
 			$out[] = array(
-				'value'                    => $name,
-				'label'                    => $name,
-				'color'                    => (string) ( $opt['color'] ?? 'default' ),
-				'cortext_notion_option_id' => (string) ( $opt['id'] ?? '' ),
+				'value' => $name,
+				'label' => $name,
+				'color' => (string) ( $opt['color'] ?? 'default' ),
 			);
 		}
 		return $out;
@@ -384,7 +2933,7 @@ final class Importer {
 	 * @param int $collection_id Collection document ID.
 	 * @return array<string,array{id:int,type:string}>
 	 */
-	private function build_field_map( int $collection_id ): array {
+	public function build_field_map( int $collection_id ): array {
 		$map = array();
 		foreach ( Document::collection_field_ids( $collection_id ) as $field_id ) {
 			$prop_id = (string) get_post_meta( $field_id, self::META_FIELD_PROPERTY_ID, true );
@@ -396,17 +2945,52 @@ final class Importer {
 				continue;
 			}
 			$map[ $prop_id ] = array(
-				'id'   => $field_id,
-				'type' => $type,
+				'id'     => $field_id,
+				'type'   => $type,
+				'writes' => 'relation' === $type && self::writes_relation( $field_id ),
 			);
 		}
 		return $map;
 	}
 
 	/**
+	 * Whether rows write their links through this relation field. When
+	 * both sides of a pair came from Notion, only the side created first
+	 * writes; the other side fills in from it.
+	 *
+	 * @param int $field_id Relation field ID.
+	 */
+	private static function writes_relation( int $field_id ): bool {
+		$reverse_id = (int) get_post_meta( $field_id, 'relation_reverse_field_id', true );
+		return $reverse_id > $field_id || '' === (string) get_post_meta( $reverse_id, self::META_FIELD_PROPERTY_ID, true );
+	}
+
+	/**
+	 * Stored `"lat,lon"` of a Notion place value, or '' when it has none.
+	 *
+	 * @param array $prop Notion property value.
+	 */
+	private static function place_coords( array $prop ): string {
+		$place = is_array( $prop['place'] ?? null ) ? $prop['place'] : array();
+		return PlaceValue::format_coords( $place['lat'] ?? null, $place['lon'] ?? null );
+	}
+
+	/**
+	 * Whether the collection on the other side of a relation isn't being
+	 * imported by this run, so this side writes the links even when the
+	 * other side was created first: a two-way Notion relation holds the
+	 * same links on both sides.
+	 *
+	 * @param int    $field_id Relation field ID.
+	 * @param string $run_id   Id of the import run.
+	 */
+	private static function other_side_outside_run( int $field_id, string $run_id ): bool {
+		$target = (int) get_post_meta( $field_id, 'related_collection_id', true );
+		return get_post_meta( $target, self::META_COLLECTION_RUN, true ) !== $run_id;
+	}
+
+	/**
 	 * Convert a Notion property payload to its Cortext-shaped value.
-	 * Mirrors `cellValue` in `src/components/notionImport.js` so the
-	 * server writes the same shapes the client renders.
 	 *
 	 * @param array  $prop         Notion property object on a row.
 	 * @param string $cortext_type Target Cortext field type.
@@ -435,7 +3019,11 @@ final class Importer {
 			case 'status':
 				return $prop['status']['name'] ?? null;
 			case 'date':
-				return $prop['date']['start'] ?? null;
+				if ( empty( $prop['date']['start'] ) ) {
+					return null;
+				}
+				$value = DateValue::join( (string) $prop['date']['start'], empty( $prop['date']['end'] ) ? null : (string) $prop['date']['end'] );
+				return in_array( $cortext_type, array( 'date', 'datetime' ), true ) ? DateValue::normalize( $value, $cortext_type ) : $value;
 			case 'checkbox':
 				return ! empty( $prop['checkbox'] );
 			case 'url':
@@ -444,6 +3032,24 @@ final class Importer {
 				return $prop['email'] ?? null;
 			case 'phone_number':
 				return $prop['phone_number'] ?? null;
+			case 'place':
+				// The coordinates are read apart, by `place_coords`.
+				$place = is_array( $prop['place'] ?? null ) ? $prop['place'] : array();
+				foreach ( array( $place['name'] ?? '', $place['address'] ?? '' ) as $text ) {
+					if ( '' !== trim( (string) $text ) ) {
+						return (string) $text;
+					}
+				}
+				$coords = self::place_coords( $prop );
+				return '' === $coords ? null : str_replace( ',', ', ', $coords );
+			case 'unique_id':
+				$number = $prop['unique_id']['number'] ?? null;
+				return is_numeric( $number ) ? (string) (int) $number : null;
+			case 'people':
+				return self::person_names( (array) ( $prop['people'] ?? array() ) );
+			case 'created_by':
+			case 'last_edited_by':
+				return self::person_names( array( $prop[ $type ] ?? null ) );
 			case 'formula':
 				$formula = $prop['formula'] ?? array();
 				$inner   = (string) ( $formula['type'] ?? '' );
@@ -451,6 +3057,15 @@ final class Importer {
 					return null;
 				}
 				$value = $formula[ $inner ];
+				switch ( $cortext_type ) {
+					case 'number':
+						return is_numeric( $value ) ? (float) $value : null;
+					case 'checkbox':
+						return (bool) $value;
+					case 'date':
+					case 'datetime':
+						return $value['start'] ?? null;
+				}
 				if ( is_array( $value ) ) {
 					return wp_json_encode( $value );
 				}
@@ -471,6 +3086,38 @@ final class Importer {
 	// ---------------------------------------------------------------
 
 	/**
+	 * The name a Notion property takes in Cortext. One named like a
+	 * built-in property, such as Notion's own Created by, gets a suffix,
+	 * since formulas read that name as the built-in and the property list
+	 * would show it twice.
+	 *
+	 * @param string $name Property name in Notion.
+	 */
+	public static function property_title( string $name ): string {
+		return Compiler::is_system_prop( $name )
+			/* translators: %s: name of a property imported from Notion, such as "Created by". */
+			? sprintf( __( '%s (Notion)', 'cortext' ), $name )
+			: $name;
+	}
+
+	/**
+	 * Names of Notion users, comma-separated. Names only: people in Cortext
+	 * aren't Notion users. Notion leaves the name out of users it can't
+	 * share.
+	 *
+	 * @param array $users Notion user objects.
+	 */
+	private static function person_names( array $users ): string {
+		$names = array();
+		foreach ( $users as $person ) {
+			if ( is_array( $person ) && '' !== (string) ( $person['name'] ?? '' ) ) {
+				$names[] = (string) $person['name'];
+			}
+		}
+		return implode( ', ', $names );
+	}
+
+	/**
 	 * Best-effort title for a Notion data source.
 	 *
 	 * @param array $data_source Notion data-source payload.
@@ -484,12 +3131,13 @@ final class Importer {
 	}
 
 	/**
-	 * Pluck the title from a Notion row's properties.
+	 * Pluck the title from a Notion page's properties. Standalone pages and
+	 * rows both keep it in their one `title` property.
 	 *
-	 * @param array $row Notion page payload.
+	 * @param array $page Notion page payload.
 	 */
-	private function row_title( array $row ): string {
-		foreach ( ( $row['properties'] ?? array() ) as $prop ) {
+	public function page_title( array $page ): string {
+		foreach ( ( $page['properties'] ?? array() ) as $prop ) {
 			if ( is_array( $prop ) && 'title' === ( $prop['type'] ?? '' ) ) {
 				return $this->plain_text( $prop['title'] ?? array() );
 			}
@@ -520,7 +3168,7 @@ final class Importer {
 	 *
 	 * @param string $id URL-encoded property id from Notion.
 	 */
-	private function decode_property_id( string $id ): string {
+	public static function decode_property_id( string $id ): string {
 		if ( '' === $id ) {
 			return '';
 		}

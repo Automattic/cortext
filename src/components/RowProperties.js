@@ -10,8 +10,10 @@
  * autosave.
  */
 
+import apiFetch from '@wordpress/api-fetch';
 import { Button, CheckboxControl } from '@wordpress/components';
-import { useSelect } from '@wordpress/data';
+import { store as coreStore } from '@wordpress/core-data';
+import { useDispatch, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import {
 	Fragment,
@@ -24,7 +26,7 @@ import {
 	useState,
 } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
-import { dragHandle, seen, unseen } from '@wordpress/icons';
+import { dragHandle, external, seen, unseen } from '@wordpress/icons';
 import {
 	DndContext,
 	DragOverlay,
@@ -51,14 +53,18 @@ import {
 } from './EditableCell';
 import { TITLE_FIELD_ID } from './dataViewColumns';
 import FieldActionsMenu from './fields/FieldActionsMenu';
-import { FieldTypeIcon, SystemFieldIcon } from './fields/fieldTypes';
-import { hasSystemFieldIcon } from './fields/systemFieldIconIds';
+import RollupInvalidHint from './fields/RollupInvalidHint';
+import { FieldTypeIcon } from './fields/fieldTypes';
 import Infotip from './Infotip';
 import MultiselectEdit from './MultiselectEdit';
+import FilesEdit from './fields/FilesEdit';
+import PlaceEditor from './fields/PlaceEditor';
 import { toRecordId } from '../hooks/fieldIds';
 import { elementsFromOptions } from '../hooks/optionElements';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
+import useRelationTargetStatuses from '../hooks/useRelationTargetStatuses';
 import { saveRowDocumentField } from './rowDocumentMutations';
+import { useActiveEditor } from './ActiveEditorContext';
 import {
 	isRowDetailFieldEditable,
 	isValidNumberDraft,
@@ -67,9 +73,17 @@ import {
 	rowDetailDisplayFieldType as displayFieldType,
 	rowDetailFieldType as fieldType,
 	splitPropertyPatch,
+	usesHydratedValue,
 	valueForField,
 } from './rowDetailUtils';
 import RelationEditor from './relations/RelationEditor';
+import { withRelationTargetStatuses } from './relations/relationUtils';
+import {
+	isPlaceValue,
+	placeCoordsKey,
+	placeMapUrl,
+	placeText,
+} from '../utils/place';
 
 export const HIDDEN_PROPERTIES_DROP_TARGET =
 	'cortext-row-properties-hidden-drop-target';
@@ -91,8 +105,31 @@ function emptyLabel() {
 	);
 }
 
-function ReadOnlyProperty( { value, type, elements, format } ) {
-	const display = formatDisplay( value, type, { elements, format } );
+function ReadOnlyProperty( {
+	value,
+	coords,
+	type,
+	elements,
+	format,
+	field,
+	collectionId,
+	isStatic = false,
+	onSaved,
+} ) {
+	if ( field?.cortextRollupInvalid ) {
+		return (
+			<div className="cortext-row-detail__readonly">
+				<RollupInvalidHint
+					recordId={ field.cortextRecordId }
+					reason={ field.cortextRollupInvalid }
+					collectionId={ collectionId }
+					isStatic={ isStatic }
+					onSaved={ onSaved }
+				/>
+			</div>
+		);
+	}
+	const display = formatDisplay( value, type, { elements, format, coords } );
 	return (
 		<div className="cortext-row-detail__readonly">
 			{ display === '' ? emptyLabel() : display }
@@ -164,14 +201,7 @@ function RowPropertyDragOverlay( {
 	if ( isCollectionField( field ) ) {
 		propertyIcon = (
 			<FieldTypeIcon
-				type={ type }
-				className="cortext-row-detail__property-type-icon"
-			/>
-		);
-	} else if ( hasInternalFieldIcon( field ) ) {
-		propertyIcon = (
-			<SystemFieldIcon
-				fieldId={ field.id }
+				type={ field.cortextIconType ?? type }
 				className="cortext-row-detail__property-type-icon"
 			/>
 		);
@@ -202,6 +232,8 @@ function RowPropertyDragOverlay( {
 						type={ displayType }
 						elements={ elements }
 						format={ format }
+						field={ field }
+						isStatic
 					/>
 				</div>
 			</div>
@@ -235,10 +267,6 @@ function isCollectionField( field ) {
 	);
 }
 
-function hasInternalFieldIcon( field ) {
-	return hasSystemFieldIcon( field?.id );
-}
-
 function withoutKey( object, key ) {
 	const next = { ...( object ?? {} ) };
 	delete next[ key ];
@@ -246,12 +274,12 @@ function withoutKey( object, key ) {
 }
 
 function saveErrorMessage( error ) {
-	return error?.message || __( 'Could not save property.', 'cortext' );
+	return error?.message || __( "Couldn't save this value.", 'cortext' );
 }
 
 function shouldDebouncePropertySave( field ) {
 	const type = fieldType( field );
-	return [ 'text', 'email', 'url', 'number' ].includes( type );
+	return [ 'text', 'email', 'phone', 'url', 'number' ].includes( type );
 }
 
 function savedMetaValue( updated, fieldId, fallback ) {
@@ -559,11 +587,13 @@ function EditableNumberPropertyText( { label, value, format, onChange } ) {
 
 function PropertyControl( {
 	field,
+	rowId,
 	value,
+	coords,
 	elements,
 	relation,
 	onChange,
-	onRelationChange,
+	onHydratedChange,
 	onOptionsSaved,
 	onRowsChanged,
 } ) {
@@ -649,15 +679,58 @@ function PropertyControl( {
 		);
 	}
 
+	if ( type === 'place' ) {
+		const text = placeText( value );
+		return (
+			<div className="cortext-row-detail__place">
+				<PlaceEditor
+					value={ value }
+					coords={ coords }
+					onCommit={ onChange }
+					label={ label }
+					defaultOpen={ false }
+					triggerClassName="cortext-row-detail__property-trigger cortext-place-edit__toggle"
+					emptyLabel={ __( 'Empty', 'cortext' ) }
+				/>
+				{ text ? (
+					<Button
+						icon={ external }
+						size="small"
+						href={ placeMapUrl(
+							text,
+							isPlaceValue( value ) ? value.coords : coords
+						) }
+						target="_blank"
+						rel="noopener noreferrer"
+						label={ __( 'Open in OpenStreetMap', 'cortext' ) }
+					/>
+				) : null }
+			</div>
+		);
+	}
+
 	if ( type === 'relation' ) {
 		return (
 			<RelationEditor
 				value={ Array.isArray( value ) ? value : [] }
 				relation={ relation }
-				onSave={ onRelationChange }
+				onSave={ onHydratedChange }
 				onCancel={ () => {} }
 				label={ label }
 				defaultOpen={ false }
+			/>
+		);
+	}
+
+	if ( type === 'files' ) {
+		return (
+			<FilesEdit
+				rowId={ rowId }
+				value={ value }
+				onSave={ onHydratedChange }
+				label={ label }
+				defaultOpen={ false }
+				triggerClassName="cortext-row-detail__property-trigger cortext-files-edit__toggle"
 			/>
 		);
 	}
@@ -667,6 +740,8 @@ function PropertyControl( {
 		textInputMode = 'email';
 	} else if ( type === 'url' ) {
 		textInputMode = 'url';
+	} else if ( type === 'phone' ) {
+		textInputMode = 'tel';
 	}
 
 	return (
@@ -711,7 +786,7 @@ function PropertyLabel( {
 
 	const configureLabel = sprintf(
 		/* translators: %s: Field label. */
-		__( 'Configure %s field', 'cortext' ),
+		__( 'Configure %s property', 'cortext' ),
 		field.label
 	);
 
@@ -797,12 +872,14 @@ function RowProperty( {
 	handleFieldFormatSaved,
 	handleFieldOptionsSaved,
 	isLayoutEditing,
+	isSaveLocked,
 	isDragging,
 	isCollapsedForHiddenDrop,
 	localFormatOverrides,
 	localOptionOverrides,
 	onLayoutVisibilityToggle,
 	optionOverrides,
+	refreshComputedValue,
 	refreshRows,
 	reorderAttributes,
 	reorderListeners,
@@ -811,15 +888,25 @@ function RowProperty( {
 	rowStyle,
 	saveError,
 	update,
-	updateRelation,
+	updateHydratedField,
 } ) {
 	const relation = relationConfigForField( field );
 	const editContext = { collectionId, rowId };
-	const isEditable = isRowDetailFieldEditable( field, editContext );
+	const isEditable =
+		! isSaveLocked && isRowDetailFieldEditable( field, editContext );
 	const value = valueForField( field, data );
 	const type = fieldType( field );
 	const displayType = displayFieldType( field );
 	const isVisibleInLayout = field.cortextDetailVisible !== false;
+	// A rollup's value comes from the server, so changing its settings also
+	// refetches this row's value for it.
+	const onFieldChanged =
+		type === 'rollup'
+			? () => {
+					refreshComputedValue?.( field.id );
+					refreshRows?.();
+			  }
+			: refreshRows;
 	const elements =
 		localOptionOverrides?.[ field.id ] ??
 		optionOverrides?.[ field.id ] ??
@@ -845,14 +932,7 @@ function RowProperty( {
 	if ( isCollectionField( field ) ) {
 		propertyIcon = (
 			<FieldTypeIcon
-				type={ type }
-				className="cortext-row-detail__property-type-icon"
-			/>
-		);
-	} else if ( hasInternalFieldIcon( field ) ) {
-		propertyIcon = (
-			<SystemFieldIcon
-				fieldId={ field.id }
+				type={ field.cortextIconType ?? type }
 				className="cortext-row-detail__property-type-icon"
 			/>
 		);
@@ -860,22 +940,30 @@ function RowProperty( {
 	let propertyValue = (
 		<ReadOnlyProperty
 			value={ value }
+			coords={ data.meta?.[ placeCoordsKey( field.id ) ] }
 			type={ displayType }
 			elements={ elements }
 			format={ format }
+			field={ field }
+			collectionId={ collectionId }
+			onSaved={ onFieldChanged }
 		/>
 	);
 	if ( isEditable ) {
 		propertyValue = (
 			<PropertyControl
 				field={ displayField }
+				rowId={ rowId }
 				value={ value }
+				coords={ data.meta?.[ placeCoordsKey( field.id ) ] }
 				elements={ elements }
 				relation={ relation }
 				onChange={ ( next ) =>
 					update( { [ field.id ]: next }, { field } )
 				}
-				onRelationChange={ ( next ) => updateRelation( field, next ) }
+				onHydratedChange={ ( next ) =>
+					updateHydratedField( field, next )
+				}
 				onOptionsSaved={ ( nextOptions ) =>
 					handleFieldOptionsSaved(
 						field.cortextRecordId ?? toRecordId( field.id ),
@@ -927,7 +1015,7 @@ function RowProperty( {
 					field={ displayField }
 					onFieldOptionsSaved={ handleFieldOptionsSaved }
 					onFieldFormatSaved={ handleFieldFormatSaved }
-					onRowsChanged={ refreshRows }
+					onRowsChanged={ onFieldChanged }
 				/>
 			</div>
 			<div className="cortext-row-detail__property-value">
@@ -948,8 +1036,8 @@ function RowProperty( {
 						icon={ isVisibleInLayout ? seen : unseen }
 						label={
 							isVisibleInLayout
-								? __( 'Hide property', 'cortext' )
-								: __( 'Show property', 'cortext' )
+								? __( 'Hide in documents', 'cortext' )
+								: __( 'Show in documents', 'cortext' )
 						}
 						isPressed={ isVisibleInLayout }
 						size="small"
@@ -1010,11 +1098,16 @@ function SortableRowProperty( props ) {
  * tech-debt.md#td-row-properties-public-render for the frontend rendering work.
  *
  * @param {Object}   props
- * @param {number}   props.collectionId The row's parent collection ID.
+ * @param {number}   props.collectionId Collection whose properties this group shows.
  * @param {Array}    props.fields       Fields shown for this row.
  * @param {boolean}  props.isLayoutEditing Whether the user is arranging properties.
+ * @param {boolean}  [props.isSaveLocked] Whether membership removal has locked field saves.
+ * @param {Function} [props.isCollectionSaveLocked] Synchronously reads the
+ *                                               authoritative collection lock.
  * @param {Function} props.onLayoutReorder Reorders fields from the properties list.
  * @param {Function} props.onLayoutVisibilityToggle Shows or hides a field in the layout.
+ * @param {Function} [props.registerPendingSaveFlusher] Registers an async
+ *                                               collection-scoped save barrier.
  * @param {number}   [props.rowId]      The current row ID.
  * @param {Object}   [props.row]        Fallback row record for values outside editor state,
  *                                      such as relations and rollups.
@@ -1023,8 +1116,11 @@ export default function RowProperties( {
 	collectionId,
 	fields,
 	isLayoutEditing = false,
+	isCollectionSaveLocked,
+	isSaveLocked = false,
 	onLayoutReorder,
 	onLayoutVisibilityToggle,
+	registerPendingSaveFlusher,
 	row,
 	rowId: providedRowId,
 } ) {
@@ -1035,6 +1131,7 @@ export default function RowProperties( {
 		updateFieldFormat,
 		refreshRows,
 	} = useContext( RowMutationContext );
+	const { saveEntityRecord } = useDispatch( coreStore );
 	const [ localOptionOverrides, setLocalOptionOverrides ] = useState( {} );
 	const [ localFormatOverrides, setLocalFormatOverrides ] = useState( {} );
 	const [ activeLayoutFieldId, setActiveLayoutFieldId ] = useState( null );
@@ -1050,6 +1147,9 @@ export default function RowProperties( {
 	const propertiesRef = useRef( null );
 	const isMountedRef = useRef( true );
 	const pendingSavesRef = useRef( new Map() );
+	const inFlightSavesRef = useRef( new Set() );
+	const { registerPendingSaves } = useActiveEditor();
+	const failedSavesRef = useRef( new Map() );
 	const saveTimersRef = useRef( new Map() );
 	const fieldSaveVersionsRef = useRef( new Map() );
 	const handleFieldOptionsSaved = useCallback(
@@ -1075,12 +1175,9 @@ export default function RowProperties( {
 		},
 		[ updateFieldFormat ]
 	);
-	// Field edits save as minimal REST patches (see `rowDocumentMutations`)
-	// while the panel still reads from `editorStore`, so this hand-rolled
-	// optimistic layer bridges the two: `local*` holds the in-flight edit and
-	// `committed*` holds a saved value until the live `row` catches up. Rows in
-	// core-data (tech-debt.md#td-rows-not-in-core-data) would let
-	// `saveEntityRecord` do this and delete the block.
+	// Row writes use core-data, but this panel still reads from `editorStore`
+	// and the REST row. Keep in-flight (`local*`) and saved (`committed*`) values
+	// here until row reads move too.
 	const [ committedMeta, setCommittedMeta ] = useState( {} );
 	const [ committedHydratedMeta, setCommittedHydratedMeta ] = useState( {} );
 	const [ committedTitle, setCommittedTitle ] = useState( undefined );
@@ -1089,6 +1186,29 @@ export default function RowProperties( {
 	const [ fieldErrors, setFieldErrors ] = useState( {} );
 	const sourceRowId = providedRowId ?? row?.id;
 	const rowId = sourceRowId;
+	const relationTargetStatuses = useRelationTargetStatuses( rowId );
+	// Rollups are computed when the row is read, so after one changes its
+	// settings the panel asks the row for the new value.
+	const refreshComputedValue = useCallback(
+		async ( fieldId ) => {
+			if ( ! rowId ) {
+				return;
+			}
+			try {
+				const fresh = await apiFetch( {
+					path: `/wp/v2/crtxt_documents/${ rowId }?context=edit&_fields=cortext_hydrated_meta`,
+				} );
+				setCommittedHydratedMeta( ( current ) => ( {
+					...current,
+					[ fieldId ]:
+						fresh?.cortext_hydrated_meta?.[ fieldId ] ?? null,
+				} ) );
+			} catch {
+				// The value catches up the next time the row loads.
+			}
+		},
+		[ rowId ]
+	);
 	const sensors = useSensors(
 		useSensor( PointerSensor, { activationConstraint: { distance: 4 } } ),
 		useSensor( KeyboardSensor, {
@@ -1158,11 +1278,17 @@ export default function RowProperties( {
 				return;
 			}
 
+			// A place's save also returns its coordinates.
+			const coordsKey = placeCoordsKey( fieldId );
 			setCommittedMeta( ( current ) => ( {
 				...current,
 				[ fieldId ]: savedMetaValue( updated, fieldId, entry.value ),
+				...( updated?.meta &&
+				Object.prototype.hasOwnProperty.call( updated.meta, coordsKey )
+					? { [ coordsKey ]: updated.meta[ coordsKey ] }
+					: {} ),
 			} ) );
-			if ( entry.isRelationField ) {
+			if ( entry.hasHydratedValue ) {
 				setCommittedHydratedMeta( ( current ) => ( {
 					...current,
 					[ fieldId ]: savedHydratedMetaValue(
@@ -1180,8 +1306,15 @@ export default function RowProperties( {
 		[]
 	);
 
+	const trackFieldSave = useCallback( ( save ) => {
+		inFlightSavesRef.current.add( save );
+		const forget = () => inFlightSavesRef.current.delete( save );
+		save.then( forget, forget );
+		return save;
+	}, [] );
+
 	const flushQueuedFieldSave = useCallback(
-		async ( fieldId, { rethrow = false } = {} ) => {
+		async ( fieldId, { preserveState = true, rethrow = false } = {} ) => {
 			const entry = pendingSavesRef.current.get( fieldId );
 			if ( ! entry ) {
 				return null;
@@ -1191,12 +1324,19 @@ export default function RowProperties( {
 			clearSaveTimer( fieldId );
 
 			try {
-				const updated = await saveRowDocumentField(
-					entry.rowId,
-					fieldId,
-					entry.value
+				const updated = await trackFieldSave(
+					saveRowDocumentField(
+						saveEntityRecord,
+						entry.rowId,
+						fieldId,
+						entry.value
+					)
 				);
-				if ( ! isMountedRef.current ) {
+				const failedEntry = failedSavesRef.current.get( fieldId );
+				if ( failedEntry?.version === entry.version ) {
+					failedSavesRef.current.delete( fieldId );
+				}
+				if ( ! preserveState || ! isMountedRef.current ) {
 					return updated;
 				}
 				const isLatestSave =
@@ -1215,11 +1355,14 @@ export default function RowProperties( {
 				}
 				return updated;
 			} catch ( error ) {
-				if (
-					isMountedRef.current &&
+				const isLatestSave =
 					fieldSaveVersionsRef.current.get( fieldId ) ===
-						entry.version
-				) {
+					entry.version;
+				if ( preserveState && isMountedRef.current && isLatestSave ) {
+					// Keep the failed value available to the collection-scoped
+					// save barrier. A second removal attempt can retry it instead
+					// of silently discarding the local edit.
+					failedSavesRef.current.set( fieldId, entry );
 					setFieldErrors( ( current ) => ( {
 						...current,
 						[ fieldId ]: saveErrorMessage( error ),
@@ -1237,6 +1380,8 @@ export default function RowProperties( {
 			clearSaveTimer,
 			collectionId,
 			refreshRows,
+			saveEntityRecord,
+			trackFieldSave,
 		]
 	);
 
@@ -1246,7 +1391,11 @@ export default function RowProperties( {
 			value,
 			{ debounce = false, rethrow = false, field = null } = {}
 		) => {
-			if ( ! rowId ) {
+			if (
+				! rowId ||
+				isSaveLocked ||
+				isCollectionSaveLocked?.( collectionId ) === true
+			) {
 				return null;
 			}
 
@@ -1256,12 +1405,12 @@ export default function RowProperties( {
 			const version =
 				( fieldSaveVersionsRef.current.get( fieldId ) ?? 0 ) + 1;
 			fieldSaveVersionsRef.current.set( fieldId, version );
+			failedSavesRef.current.delete( fieldId );
 			pendingSavesRef.current.set( fieldId, {
 				rowId,
 				value,
 				version,
-				isRelationField:
-					fieldType( field ?? { id: fieldId } ) === 'relation',
+				hasHydratedValue: usesHydratedValue( field ?? { id: fieldId } ),
 			} );
 			clearSaveTimer( fieldId );
 
@@ -1276,77 +1425,168 @@ export default function RowProperties( {
 
 			return flushQueuedFieldSave( fieldId, { rethrow } );
 		},
-		[ applyLocalFieldValue, clearSaveTimer, flushQueuedFieldSave, rowId ]
+		[
+			applyLocalFieldValue,
+			clearSaveTimer,
+			collectionId,
+			flushQueuedFieldSave,
+			isCollectionSaveLocked,
+			isSaveLocked,
+			rowId,
+		]
 	);
 
 	const flushAllPendingSaves = useCallback(
-		async ( { preserveState = true } = {} ) => {
-			const entries = Array.from( pendingSavesRef.current.entries() );
-			pendingSavesRef.current.clear();
-			saveTimersRef.current.forEach( ( timer ) => clearTimeout( timer ) );
-			saveTimersRef.current.clear();
+		async ( {
+			preserveState = true,
+			rethrow = false,
+			retryFailed = true,
+		} = {} ) => {
+			// Keep draining until no edit queued while an earlier request was in
+			// flight remains. This is what makes the function a real barrier before
+			// a collection membership (and its fields) can disappear.
+			while ( true ) {
+				saveTimersRef.current.forEach( ( timer ) =>
+					clearTimeout( timer )
+				);
+				saveTimersRef.current.clear();
 
-			for ( const [ fieldId, entry ] of entries ) {
-				try {
-					const updated = await saveRowDocumentField(
-						entry.rowId,
-						fieldId,
-						entry.value
+				// A timer may already have started its request before this barrier
+				// ran. Wait for raw promises so failures also block membership PUTs.
+				const active = Array.from( inFlightSavesRef.current );
+				if ( active.length > 0 ) {
+					const activeResults = await Promise.allSettled( active );
+					const failed = activeResults.find(
+						( result ) => result.status === 'rejected'
 					);
-					if ( preserveState && isMountedRef.current ) {
-						const isLatestSave =
-							fieldSaveVersionsRef.current.get( fieldId ) ===
-							entry.version;
-						if ( isLatestSave ) {
-							applyCommittedFieldValue( fieldId, entry, updated );
-							setFieldErrors( ( current ) =>
-								withoutKey( current, fieldId )
-							);
-							clearLocalFieldValue( fieldId );
+					if ( failed ) {
+						if ( rethrow ) {
+							throw failed.reason;
 						}
-						refreshRows?.();
-						if ( collectionId ) {
-							notifyCollectionRowsChanged( collectionId );
-						}
+						return false;
 					}
-				} catch ( error ) {
+					continue;
+				}
+
+				// Failed values are intentionally retried on a later barrier call.
+				// Callers that opt out leave them queued for that barrier.
+				const entriesByField = new Map(
+					retryFailed ? failedSavesRef.current : undefined
+				);
+				pendingSavesRef.current.forEach( ( entry, fieldId ) =>
+					entriesByField.set( fieldId, entry )
+				);
+				const entries = Array.from( entriesByField.entries() );
+				if ( entries.length === 0 ) {
+					return true;
+				}
+				pendingSavesRef.current.clear();
+				if ( retryFailed ) {
+					failedSavesRef.current.clear();
+				}
+				const errors = [];
+
+				for ( const [ fieldId, entry ] of entries ) {
+					// If the user edited this field after the snapshot, leave the newer
+					// entry queued; the next loop iteration will save it.
 					if (
-						preserveState &&
-						isMountedRef.current &&
-						fieldSaveVersionsRef.current.get( fieldId ) ===
-							entry.version
+						( pendingSavesRef.current.get( fieldId )?.version ??
+							0 ) > entry.version
 					) {
-						setFieldErrors( ( current ) => ( {
-							...current,
-							[ fieldId ]: saveErrorMessage( error ),
-						} ) );
+						continue;
 					}
+					pendingSavesRef.current.set( fieldId, entry );
+					try {
+						await flushQueuedFieldSave( fieldId, {
+							preserveState,
+							rethrow: true,
+						} );
+					} catch ( error ) {
+						errors.push( error );
+					}
+				}
+
+				if ( errors.length > 0 ) {
+					if ( rethrow ) {
+						throw errors[ 0 ];
+					}
+					return false;
 				}
 			}
 		},
-		[
-			applyCommittedFieldValue,
-			clearLocalFieldValue,
-			collectionId,
-			refreshRows,
-		]
+		[ flushQueuedFieldSave ]
+	);
+	const flushAllPendingSavesRef = useRef( flushAllPendingSaves );
+	flushAllPendingSavesRef.current = flushAllPendingSaves;
+	const participatesInParentSaveRegistry = Boolean(
+		collectionId && registerPendingSaveFlusher
+	);
+
+	useEffect( () => {
+		if ( ! participatesInParentSaveRegistry ) {
+			return undefined;
+		}
+		const unregister = registerPendingSaveFlusher( collectionId, () =>
+			flushAllPendingSavesRef.current( { rethrow: true } )
+		);
+		return () => {
+			// Collapsing the properties block unmounts this component. Hand the
+			// resulting flush promise to the parent before unregistering so a
+			// later membership removal cannot overtake the orphaned save.
+			const pendingSave = flushAllPendingSavesRef.current( {
+				preserveState: false,
+				rethrow: true,
+			} );
+			if ( typeof unregister === 'function' ) {
+				unregister( pendingSave );
+			} else {
+				// A third-party registry that does not return an unregister callback
+				// cannot retain the promise; still prevent an unhandled rejection.
+				pendingSave.catch( () => {} );
+			}
+		};
+	}, [
+		collectionId,
+		participatesInParentSaveRegistry,
+		registerPendingSaveFlusher,
+	] );
+
+	// Saves queued or in flight when an action like Archive asks the editor
+	// to flush. Resolves false if any of them fails, so the action can stop.
+	useEffect(
+		() =>
+			registerPendingSaves( async () => {
+				const didFlushQueued = await flushAllPendingSaves();
+				const results = await Promise.allSettled( [
+					...inFlightSavesRef.current,
+				] );
+				return (
+					didFlushQueued &&
+					results.every( ( result ) => result.status === 'fulfilled' )
+				);
+			} ),
+		[ flushAllPendingSaves, registerPendingSaves ]
 	);
 
 	useEffect( () => {
 		isMountedRef.current = true;
 		return () => {
 			isMountedRef.current = false;
-			flushAllPendingSaves( { preserveState: false } );
+			if ( ! participatesInParentSaveRegistry ) {
+				flushAllPendingSavesRef.current( { preserveState: false } );
+			}
 		};
-	}, [ flushAllPendingSaves ] );
+	}, [ participatesInParentSaveRegistry ] );
 
 	useEffect( () => {
+		// Losing focus only flushes edits that have not been sent yet. A value
+		// the server already rejected would be rejected again on every blur.
 		const flushOnExit = () => {
-			flushAllPendingSaves();
+			flushAllPendingSaves( { retryFailed: false } );
 		};
 		const flushOnVisibilityChange = () => {
 			if ( document.visibilityState === 'hidden' ) {
-				flushAllPendingSaves();
+				flushAllPendingSaves( { retryFailed: false } );
 			}
 		};
 		window.addEventListener( 'blur', flushOnExit );
@@ -1448,11 +1688,14 @@ export default function RowProperties( {
 				...committedMeta,
 				...localMeta,
 			},
-			hydratedMeta: {
-				...( storeHydratedMeta ?? {} ),
-				...fallbackHydratedMeta,
-				...committedHydratedMeta,
-			},
+			hydratedMeta: withRelationTargetStatuses(
+				{
+					...( storeHydratedMeta ?? {} ),
+					...fallbackHydratedMeta,
+					...committedHydratedMeta,
+				},
+				relationTargetStatuses
+			),
 			editContext: { collectionId, rowId },
 		};
 	}, [
@@ -1464,6 +1707,7 @@ export default function RowProperties( {
 		localMeta,
 		localTitle,
 		meta,
+		relationTargetStatuses,
 		row,
 		rowId,
 		title,
@@ -1563,7 +1807,7 @@ export default function RowProperties( {
 		blurActiveLayoutChip( propertiesRef.current );
 	}, [] );
 
-	const updateRelation = useCallback(
+	const updateHydratedField = useCallback(
 		async ( field, next ) => {
 			if ( ! collectionId || ! rowId ) {
 				return null;
@@ -1597,9 +1841,11 @@ export default function RowProperties( {
 		activeLayoutOverId === HIDDEN_PROPERTIES_DROP_TARGET;
 	const fieldCountLabel = sprintf(
 		/* translators: %d: Number of row fields. */
-		_n( '%d field', '%d fields', propertyFields.length, 'cortext' ),
+		_n( '%d property', '%d properties', propertyFields.length, 'cortext' ),
 		propertyFields.length
 	);
+	const saveLockedForRender =
+		isSaveLocked || isCollectionSaveLocked?.( collectionId ) === true;
 	const renderProperty = ( field ) =>
 		canReorderLayout ? (
 			<SortableRowProperty
@@ -1617,10 +1863,12 @@ export default function RowProperties( {
 				}
 				isDroppingIntoEmptyHiddenDrop={ isDroppingIntoEmptyHidden }
 				isLayoutEditing={ isLayoutEditing }
+				isSaveLocked={ saveLockedForRender }
 				localFormatOverrides={ localFormatOverrides }
 				localOptionOverrides={ localOptionOverrides }
 				onLayoutVisibilityToggle={ onLayoutVisibilityToggle }
 				optionOverrides={ optionOverrides }
+				refreshComputedValue={ refreshComputedValue }
 				refreshRows={ refreshRows }
 				rowId={ rowId }
 				saveError={ fieldErrors[ field.id ] }
@@ -1628,7 +1876,7 @@ export default function RowProperties( {
 					suppressedDropAnimationFieldId === field.id
 				}
 				update={ update }
-				updateRelation={ updateRelation }
+				updateHydratedField={ updateHydratedField }
 			/>
 		) : (
 			<RowProperty
@@ -1642,15 +1890,17 @@ export default function RowProperties( {
 				handleFieldOptionsSaved={ handleFieldOptionsSaved }
 				isCollapsedForHiddenDrop={ false }
 				isLayoutEditing={ isLayoutEditing }
+				isSaveLocked={ saveLockedForRender }
 				localFormatOverrides={ localFormatOverrides }
 				localOptionOverrides={ localOptionOverrides }
 				onLayoutVisibilityToggle={ onLayoutVisibilityToggle }
 				optionOverrides={ optionOverrides }
+				refreshComputedValue={ refreshComputedValue }
 				refreshRows={ refreshRows }
 				rowId={ rowId }
 				saveError={ fieldErrors[ field.id ] }
 				update={ update }
-				updateRelation={ updateRelation }
+				updateHydratedField={ updateHydratedField }
 			/>
 		);
 
@@ -1659,6 +1909,7 @@ export default function RowProperties( {
 			ref={ propertiesRef }
 			className="cortext-row-detail__properties cortext-row-detail__properties--rows"
 			aria-label={ fieldCountLabel }
+			aria-disabled={ saveLockedForRender || undefined }
 		>
 			{ propertyFields.map( ( field, index ) => {
 				const startsHiddenGroup =

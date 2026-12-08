@@ -1,6 +1,7 @@
 import apiFetch from '@wordpress/api-fetch';
 import { Notice } from '@wordpress/components';
 import { DataViews } from '@wordpress/dataviews/wp';
+import { useDispatch } from '@wordpress/data';
 import {
 	useCallback,
 	useEffect,
@@ -10,7 +11,15 @@ import {
 	useState,
 } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
-import { copy, starEmpty, starFilled, trash } from '@wordpress/icons';
+import {
+	box as archiveIcon,
+	copy,
+	lock,
+	starEmpty,
+	starFilled,
+	trash,
+	unlock,
+} from '@wordpress/icons';
 
 import './CollectionDataViews.scss';
 import './CollectionDataViews.grid.scss';
@@ -27,14 +36,27 @@ import DataViewNewRowButton from './DataViewNewRowButton';
 import DataViewRowReorder from './DataViewRowReorder';
 import {
 	useDocumentPeekActions,
-	useDocumentPeekState,
+	useOpenDocumentId,
 } from './DocumentPeekProvider';
 import { CurrentViewModeProvider } from './CurrentViewModeContext';
-import { RowMutationContext } from './EditableCell';
+import { NESTED_LINK_SELECTOR, RowMutationContext } from './EditableCell';
+import CardPreviewPicker from './CardPreviewPicker';
+import BoardLayout from './board/BoardLayout';
+import BoardSettings from './board/BoardSettings';
+import LayoutSwitcher from './board/LayoutSwitcher';
+import {
+	isBoardGroupField,
+	resolveBoardGroupField,
+} from './board/boardColumns';
+import { placeRow } from './board/boardMoves';
+import { postRowReorder } from './rowsManualOrder';
+import { BOARD_LAYOUT_TYPE, dataViewsLayoutType } from './dataViewLayouts';
+import { filesPreviewField } from './fields/FilesPreview';
 import {
 	COVER_FIELD,
 	OpenRowActionContext,
 	TITLE_FIELD,
+	withRollupInvalidCells,
 } from './CollectionDataViewFields';
 import GridNewRowPortal from './GridNewRowPortal';
 import { CollectionRowsSkeleton } from './Skeleton';
@@ -47,13 +69,13 @@ import allSettledWithConcurrency from './allSettledWithConcurrency';
 import {
 	DEFAULT_LAYOUTS,
 	adaptViewForDataViews,
+	changeLayoutType,
 	mergeDataViewsChange,
 } from './dataViewAdapter';
 import { nextViewAfterRowCreated } from './dataViewCreation';
 import { filterSortAndPaginateWithGroups } from './groupedFilters';
 import TableCalculationsFooter from './TableCalculationsFooter';
 import ColumnHeaderActions from './fields/ColumnHeaderActions';
-import { ROW_DETAIL_MODE_ICONS, ROW_DETAIL_MODE_LABELS } from './RowDetailView';
 import {
 	GHOST_FIELD_ID,
 	MANUAL_SORT_ID,
@@ -69,7 +91,13 @@ import {
 } from './dataViewItemLookup';
 import { scrollToEndQuickly } from './dataViewScroll';
 import { saveRowDocumentField } from './rowDocumentMutations';
-import { getRowDetailMode, withRowDetailMode } from './rowDetailUtils';
+import { useActiveEditor } from './ActiveEditorContext';
+import {
+	ROW_DETAIL_MODE_ICONS,
+	ROW_DETAIL_MODE_OPEN_LABELS,
+	getRowDetailMode,
+	withRowDetailMode,
+} from './rowDetailUtils';
 import {
 	applyVisibleSelectionChange,
 	mergeVisibleSelection,
@@ -85,21 +113,48 @@ import { toDataViewId, toRecordId } from '../hooks/fieldIds';
 import useCollectionRows from '../hooks/useCollectionRows';
 import { useRecents } from '../hooks/useRecents';
 import { filterFavoritesByDeletedIds, useFavoriteToggle } from '../documents';
+import {
+	archiveSaveFailureMessage,
+	archivedMessage,
+	freezeDocument,
+	movedToTrashMessage,
+	restoreDocuments,
+	runWithEditorsLocked,
+	syncLifecycleEntityRecords,
+	trashSaveFailureMessage,
+	unarchiveDocuments,
+	undoAction,
+	unfreezeDocument,
+} from '../documents/actions';
+import { duplicateDocumentRecord } from '../documents/mutations';
+import {
+	afterDocumentTrash,
+	applyInvalidationPack,
+} from '../documents/invalidation';
 import { useFavorites } from '../hooks/useFavorites';
 import { elementsFromOptions } from '../hooks/optionElements';
 import { notifyDocumentTrashChanged } from '../hooks/documentTrashInvalidation';
+import { notifyDocumentArchiveChanged } from '../hooks/documentArchiveInvalidation';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
+import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
 import {
 	getCollectionSurfaceFocusTarget,
 	isCollectionTrulyEmpty,
 	isSurfaceFocusOriginCurrent,
 } from './collectionSurfaceFocus';
 
-const BULK_DELETE_CONCURRENCY = 4;
+// A board has no pages, so its view options leave out the page size.
+const BOARD_DATA_VIEWS_CONFIG = { perPageSizes: [] };
+const BOARD_MOVE_NOTICE_ID = 'cortext-board-move-failed';
+const BULK_LIFECYCLE_CONCURRENCY = 4;
+// Cell saves patch their row from the save response, then the page is read
+// again once edits pause, so totals, order, formulas and other rows catch up.
+const ROW_SAVE_REFRESH_DELAY_MS = 400;
 // tech-debt.md#td-dataviews-list-row-hooks: DataViews ties list focus to its own selection. Cortext
 // uses blank-row clicks and keyboard activation to open the row instead.
 const EMPTY_DATA_VIEW_SELECTION = [];
 const LIST_ROW_EMPTY_CLICK_TARGET_SELECTOR = '.dataviews-view-list__item';
+const CELL_LINK_SELECTOR = `.cortext-editable-cell ${ NESTED_LINK_SELECTOR }`;
 const ignoreDataViewsSelectionChange = () => {};
 
 export default function CollectionDataViews( {
@@ -120,6 +175,10 @@ export default function CollectionDataViews( {
 } ) {
 	const { fields, collection, isResolving, fieldsResolved } =
 		useCollectionFieldsContext();
+	const { invalidateResolution, receiveEntityRecords, saveEntityRecord } =
+		useDispatch( 'core' );
+	const { createErrorNotice, createSuccessNotice } =
+		useDispatch( 'core/notices' );
 	const { touchRecent } = useRecents();
 	// Field IDs from the last schema sync. We use this to auto-show fields
 	// the user just created. `null` on first run means the saved view should
@@ -127,7 +186,14 @@ export default function CollectionDataViews( {
 	const knownFieldIdsRef = useRef( null );
 
 	const availableFields = useMemo(
-		() => [ TITLE_FIELD, COVER_FIELD, ...fields ],
+		() => [
+			TITLE_FIELD,
+			COVER_FIELD,
+			...fields
+				.filter( ( field ) => field.cortextFieldType === 'files' )
+				.map( filesPreviewField ),
+			...withRollupInvalidCells( fields ),
+		],
 		[ fields ]
 	);
 	const dataViewsView = useMemo(
@@ -143,6 +209,17 @@ export default function CollectionDataViews( {
 			mergeDataViewsChange( viewRef.current, nextView )
 		);
 	}, [] );
+	const onChangeLayoutType = useCallback( ( type ) => {
+		onChangeViewRef.current( changeLayoutType( viewRef.current, type ) );
+	}, [] );
+	const onChangeBoardSettings = useCallback(
+		( settings ) =>
+			onDataViewsChange( {
+				...dataViewsView,
+				layout: { ...dataViewsView.layout, ...settings },
+			} ),
+		[ dataViewsView, onDataViewsChange ]
+	);
 
 	// Compute a reconciled view synchronously so that useCollectionRows
 	// never fetches with stale/deleted field references. While fields are
@@ -188,18 +265,23 @@ export default function CollectionDataViews( {
 		error: rowError,
 		refresh,
 		mutateRows,
+		patchRow,
 		queryMode,
 	} = useCollectionRows(
 		isResolving ? null : collectionId,
 		reconciledView,
-		availableFields
+		availableFields,
+		// The board shows every row, so it loads them all and filters and
+		// sorts them here.
+		{ forceClient: view?.type === BOARD_LAYOUT_TYPE }
 	);
 
 	const isTableLayout = view?.type === 'table';
 	const isGridLayout = view?.type === 'grid';
 	const isListLayout = view?.type === 'list';
+	const isBoardLayout = view?.type === BOARD_LAYOUT_TYPE;
 	let skeletonLayout = 'table';
-	if ( isGridLayout ) {
+	if ( isGridLayout || isBoardLayout ) {
 		skeletonLayout = 'grid';
 	} else if ( isListLayout ) {
 		skeletonLayout = 'list';
@@ -566,35 +648,198 @@ export default function CollectionDataViews( {
 		[ dataFiltered, editableVisibleFields ]
 	);
 
+	// Inline field saves still in flight, registered with the active editor so
+	// every archive or trash waits for them instead of racing them to the
+	// server, including one started from the sidebar on this collection.
+	const pendingRowFieldSaves = useRef( new Set() );
+	// Board drops save one at a time on this chain, which never rejects.
+	const boardMovesRef = useRef( Promise.resolve() );
+	const {
+		flushActiveEditor,
+		lockEditors,
+		registerPendingSaves,
+		waitForOpenDocuments,
+	} = useActiveEditor();
+	useEffect(
+		() =>
+			registerPendingSaves( async () => {
+				await boardMovesRef.current;
+				const results = await Promise.allSettled( [
+					...pendingRowFieldSaves.current,
+				] );
+				return results.every(
+					( result ) => result.status === 'fulfilled'
+				);
+			} ),
+		[ registerPendingSaves ]
+	);
+	const rowSaveRefreshTimer = useRef( null );
+	// Board drops still waiting to save. A refresh before they're done would
+	// show their cards back in their old columns. A read already under way
+	// when a drop lands can still do that for a moment; the refresh after the
+	// last drop puts the card back.
+	const pendingBoardMoves = useRef( 0 );
+	const scheduleRowSaveRefresh = useCallback( () => {
+		clearTimeout( rowSaveRefreshTimer.current );
+		rowSaveRefreshTimer.current = setTimeout( () => {
+			rowSaveRefreshTimer.current = null;
+			// The last save to settle schedules the refresh again.
+			if (
+				pendingRowFieldSaves.current.size > 0 ||
+				pendingBoardMoves.current > 0
+			) {
+				return;
+			}
+			refresh();
+			notifyCollectionRowsChanged( collectionId );
+		}, ROW_SAVE_REFRESH_DELAY_MS );
+	}, [ collectionId, refresh ] );
+	useEffect(
+		() => () => {
+			// Other views of this collection still need the refresh this one
+			// was holding back.
+			if ( rowSaveRefreshTimer.current ) {
+				clearTimeout( rowSaveRefreshTimer.current );
+				rowSaveRefreshTimer.current = null;
+				notifyCollectionRowsChanged( collectionId );
+			}
+		},
+		[ collectionId ]
+	);
 	const saveRowField = useCallback(
 		async ( rowId, fieldId, value ) => {
 			if ( ! collectionId || ! rowId ) {
 				return null;
 			}
-			const updated = await saveRowDocumentField( rowId, fieldId, value );
+			const save = saveRowDocumentField(
+				saveEntityRecord,
+				rowId,
+				fieldId,
+				value
+			);
+			pendingRowFieldSaves.current.add( save );
+			const settleSave = () => {
+				pendingRowFieldSaves.current.delete( save );
+				scheduleRowSaveRefresh();
+			};
+			save.then( settleSave, settleSave );
+			const updated = await save;
+			patchRow( updated );
 			touchRecent( {
 				kind: 'row',
 				id: updated?.id ?? rowId,
 				collectionId,
 			} );
-			refresh();
-			notifyCollectionRowsChanged( collectionId );
 			return updated;
 		},
-		[ collectionId, refresh, touchRecent ]
+		[
+			collectionId,
+			patchRow,
+			saveEntityRecord,
+			scheduleRowSaveRefresh,
+			touchRecent,
+		]
 	);
 
-	let dataViewLayoutType = 'table';
-	if ( isGridLayout ) {
-		dataViewLayoutType = 'grid';
-	}
-	if ( isListLayout ) {
-		dataViewLayoutType = 'list';
-	}
+	// Cards keep the place they're dropped at while the view has no sort of
+	// its own.
+	const canPlaceBoardCards =
+		! view?.sort?.field || view.sort.field === MANUAL_SORT_ID;
+	const rowsDataRef = useRef( data );
+	rowsDataRef.current = data;
+	// A card dropped on the board takes its column's value and, when the
+	// view is ordered by hand, the place it was dropped at. The card moves at
+	// once; the saves go out one drop at a time, so each drop's neighbors
+	// already hold the places the drops before it gave them, and the board
+	// reads the rows again only once the last drop is saved. When the value
+	// can't be saved the card goes back; when only the place can't, the card
+	// stays in its new column and that read puts it where the server has it.
+	const moveBoardRow = useCallback(
+		( row, fieldId, value, position ) => {
+			let nextData = rowsDataRef.current;
+			if ( value !== undefined ) {
+				nextData = nextData.map( ( item ) =>
+					item.id === row.id
+						? {
+								...item,
+								meta: { ...item.meta, [ fieldId ]: value },
+						  }
+						: item
+				);
+			}
+			if ( position ) {
+				nextData = placeRow( nextData, row.id, position );
+			}
+			mutateRows( nextData );
+			pendingBoardMoves.current += 1;
+
+			const save = async () => {
+				try {
+					if ( value !== undefined ) {
+						await saveRowField( row.id, fieldId, value );
+					}
+				} catch {
+					const previousValue = row.meta?.[ fieldId ] ?? null;
+					mutateRows( ( rows ) =>
+						rows.map( ( item ) =>
+							item.id === row.id
+								? {
+										...item,
+										meta: {
+											...item.meta,
+											[ fieldId ]: previousValue,
+										},
+								  }
+								: item
+						)
+					);
+					createErrorNotice(
+						__( "Couldn't move the card.", 'cortext' ),
+						{ id: BOARD_MOVE_NOTICE_ID, type: 'snackbar' }
+					);
+					return;
+				}
+				if ( ! position ) {
+					return;
+				}
+				try {
+					await postRowReorder(
+						collectionId,
+						row.id,
+						position,
+						viewRef.current?.sort ?? null
+					);
+				} catch {
+					createErrorNotice(
+						__( "Couldn't keep the card's place.", 'cortext' ),
+						{ id: BOARD_MOVE_NOTICE_ID, type: 'snackbar' }
+					);
+				}
+			};
+			const settle = () => {
+				pendingBoardMoves.current -= 1;
+				scheduleRowSaveRefresh();
+			};
+			boardMovesRef.current = boardMovesRef.current
+				.then( save )
+				.then( settle );
+			return boardMovesRef.current;
+		},
+		[
+			collectionId,
+			createErrorNotice,
+			mutateRows,
+			saveRowField,
+			scheduleRowSaveRefresh,
+		]
+	);
+
+	const dataViewLayoutType = dataViewsLayoutType( view?.type );
 	const mutationContext = useMemo(
 		() => ( {
 			saveRowField,
-			canEditCells: isTableLayout || isGridLayout || isListLayout,
+			canEditCells:
+				isTableLayout || isGridLayout || isListLayout || isBoardLayout,
 			layoutType: dataViewLayoutType,
 			editRequest,
 			clearEditRequest,
@@ -608,6 +853,7 @@ export default function CollectionDataViews( {
 		[
 			saveRowField,
 			dataViewLayoutType,
+			isBoardLayout,
 			isGridLayout,
 			isListLayout,
 			isTableLayout,
@@ -629,12 +875,10 @@ export default function CollectionDataViews( {
 			// sorts make that guess unsafe; refresh in place instead.
 			//
 			// tech-debt.md#td-rows-not-in-core-data: lastPage arithmetic is optimistic against
-			// possibly stale paginationInfo. With rows in core-data this
-			// becomes a useEffect on totalPages.
-			const nextView = nextViewAfterRowCreated(
-				view,
-				activePaginationInfo
-			);
+			// possibly stale paginationInfo. A board has no pages.
+			const nextView = isBoardLayout
+				? view
+				: nextViewAfterRowCreated( view, activePaginationInfo );
 			if ( nextView !== view ) {
 				onChangeView( nextView );
 			} else {
@@ -653,18 +897,35 @@ export default function CollectionDataViews( {
 			refresh,
 			view,
 			activePaginationInfo,
+			isBoardLayout,
 			onChangeView,
 			touchRecent,
 			collectionId,
 		]
 	);
 
+	// The board's columns each create rows with their own value, in place of
+	// the footer's New. A card has no title field to type in, so the new row
+	// opens.
+	const renderBoardNewRow = ( presetMeta ) => (
+		<DataViewNewRowButton
+			collectionId={ collectionId }
+			view={ view }
+			fields={ fields }
+			onCreated={ ( created ) => {
+				onCreated( created );
+				requestOpenRow( created );
+			} }
+			presetMeta={ presetMeta }
+			presentation="board-column"
+		/>
+	);
+
 	const previousVisibleFieldsRef = useRef( null );
 	const savedRowDetailMode = getRowDetailMode( view );
 	const postType = collectionId ? 'crtxt_document' : null;
 	const { openDocument, closeDocument } = useDocumentPeekActions();
-	const { peek } = useDocumentPeekState();
-	const openRowId = peek?.docId ?? null;
+	const openRowId = useOpenDocumentId();
 
 	// Keep the table's row context with the peek. The host uses it for
 	// next/previous, refresh, and writing mode changes back to this view. Refs
@@ -734,13 +995,15 @@ export default function CollectionDataViews( {
 
 	const openRowActionContext = useMemo(
 		() => ( {
-			enabled: isTableLayout || isGridLayout || isListLayout,
+			enabled:
+				isTableLayout || isGridLayout || isListLayout || isBoardLayout,
 			icon: ROW_DETAIL_MODE_ICONS[ savedRowDetailMode ],
 			openRowId,
 			requestOpenRow,
 			showInlineOpen: isTableLayout,
 		} ),
 		[
+			isBoardLayout,
 			isGridLayout,
 			isListLayout,
 			isTableLayout,
@@ -917,6 +1180,16 @@ export default function CollectionDataViews( {
 	);
 	const handleDataViewClickCapture = useCallback(
 		( event ) => {
+			// DataViews turns modifier clicks anywhere in a row into row
+			// selection. On a link inside a cell, they open the link the
+			// browser's way instead (new tab or window).
+			if (
+				( event.metaKey || event.ctrlKey || event.shiftKey ) &&
+				event.target?.closest?.( CELL_LINK_SELECTOR )
+			) {
+				event.stopPropagation();
+				return;
+			}
 			captureSelectionIntent( event );
 			handleDataViewClick( event );
 		},
@@ -962,6 +1235,45 @@ export default function CollectionDataViews( {
 		]
 	);
 
+	const toggleRowFreeze = useCallback(
+		async ( item ) => {
+			if ( ! item?.id ) {
+				return;
+			}
+			try {
+				await ( item.cortext_frozen
+					? unfreezeDocument
+					: freezeDocument )(
+					{ id: item.id },
+					{
+						createErrorNotice,
+						createSuccessNotice,
+						flushActiveEditor,
+						invalidateResolution,
+						lockEditors,
+						receiveEntityRecords,
+					}
+				);
+			} catch ( freezeError ) {
+				setRowActionError(
+					freezeError?.message ??
+						__(
+							"Couldn't change the lock on this document.",
+							'cortext'
+						)
+				);
+			}
+		},
+		[
+			createErrorNotice,
+			createSuccessNotice,
+			flushActiveEditor,
+			invalidateResolution,
+			lockEditors,
+			receiveEntityRecords,
+		]
+	);
+
 	const duplicateRow = useCallback(
 		async ( row ) => {
 			if ( ! collectionId || ! row?.id ) {
@@ -969,10 +1281,10 @@ export default function CollectionDataViews( {
 			}
 			setRowActionError( null );
 			try {
-				const created = await apiFetch( {
-					path: `/cortext/v1/documents/${ row.id }/duplicate`,
-					method: 'POST',
-				} );
+				const created = await duplicateDocumentRecord(
+					row,
+					receiveEntityRecords
+				);
 				if ( created?.id ) {
 					touchRecent( {
 						kind: 'row',
@@ -984,14 +1296,14 @@ export default function CollectionDataViews( {
 			} catch ( apiError ) {
 				setRowActionError(
 					apiError?.message ??
-						__( 'Could not duplicate this document.', 'cortext' )
+						__( "Couldn't duplicate this document.", 'cortext' )
 				);
 			}
 		},
-		[ collectionId, refresh, touchRecent ]
+		[ collectionId, receiveEntityRecords, refresh, touchRecent ]
 	);
 
-	const forgetDeletedRows = useCallback(
+	const forgetLifecycleRows = useCallback(
 		( deletedIds, options = {} ) => {
 			if ( options.clearSelection ) {
 				clearSelection();
@@ -1017,6 +1329,32 @@ export default function CollectionDataViews( {
 		[ clearSelection ]
 	);
 
+	// Stores the new status of each changed row and waits for any open editor
+	// on a cascaded document to reload, so none unlocks on its old status.
+	const syncSettledLifecycleRecords = useCallback(
+		async ( settledRequests, cascadeKey ) => {
+			const results = await settledRequests;
+			const cascadeIds = [];
+			results.forEach( ( result ) => {
+				if ( result.status === 'fulfilled' ) {
+					syncLifecycleEntityRecords(
+						result.value,
+						{ invalidateResolution, receiveEntityRecords },
+						cascadeKey
+					);
+					cascadeIds.push(
+						...( result.value?.[ cascadeKey ] ?? [] )
+					);
+				}
+			} );
+			if ( cascadeIds.length > 0 ) {
+				await waitForOpenDocuments( cascadeIds );
+			}
+			return results;
+		},
+		[ invalidateResolution, receiveEntityRecords, waitForOpenDocuments ]
+	);
+
 	const requestDeleteRows = useCallback(
 		async ( rows, options = {} ) => {
 			const nextRows = ( rows ?? [] ).filter( ( row ) => row?.id );
@@ -1025,22 +1363,45 @@ export default function CollectionDataViews( {
 			}
 
 			setRowActionError( null );
-			const results = await allSettledWithConcurrency(
-				nextRows,
-				BULK_DELETE_CONCURRENCY,
-				( row ) =>
-					apiFetch( {
-						path: `/wp/v2/crtxt_documents/${ row.id }`,
-						method: 'DELETE',
-					} )
-			);
+			let results = false;
+			try {
+				results = await runWithEditorsLocked(
+					{ flushActiveEditor, lockEditors },
+					() =>
+						syncSettledLifecycleRecords(
+							allSettledWithConcurrency(
+								nextRows,
+								BULK_LIFECYCLE_CONCURRENCY,
+								( row ) =>
+									apiFetch( {
+										path: `/wp/v2/crtxt_documents/${ row.id }`,
+										method: 'DELETE',
+									} )
+							),
+							'cascade_deleted'
+						)
+				);
+			} catch {}
+			if ( results === false ) {
+				setRowActionError( trashSaveFailureMessage() );
+				return;
+			}
 
 			const deletedIds = [];
 			const failedRows = [];
 			results.forEach( ( result, index ) => {
 				const row = nextRows[ index ];
 				if ( result.status === 'fulfilled' ) {
-					deletedIds.push( normalizeRowId( row.id ) );
+					const response = result.value;
+					const cascadeIds = new Set( [
+						row.id,
+						...( Array.isArray( response?.cascade_deleted )
+							? response.cascade_deleted
+							: [] ),
+					] );
+					cascadeIds.forEach( ( id ) =>
+						deletedIds.push( normalizeRowId( id ) )
+					);
 				} else {
 					failedRows.push( row );
 				}
@@ -1048,47 +1409,89 @@ export default function CollectionDataViews( {
 
 			if ( deletedIds.length > 0 ) {
 				const deleted = new Set( deletedIds );
+				const deletedDocumentIds = new Set(
+					deletedIds.map( Number ).filter( ( id ) => id > 0 )
+				);
 				if ( openRowId && deleted.has( normalizeRowId( openRowId ) ) ) {
 					closeDocument();
 				}
-				forgetDeletedRows( deletedIds, {
+				forgetLifecycleRows( deletedIds, {
 					clearSelection:
 						failedRows.length === 0 &&
 						( options.clearSelectionOnSuccess ??
 							nextRows.length > 1 ),
 				} );
 				refresh();
+				applyInvalidationPack(
+					invalidateResolution,
+					afterDocumentTrash
+				);
+				notifySidebarTreeChanged();
 				notifyDocumentTrashChanged();
+				notifyDocumentArchiveChanged( { action: 'trash' } );
 				notifyCollectionRowsChanged();
 				// Prune favorites for the documents we just trashed. The server cleans
 				// stale entries on the next read, but doing it here keeps the next
 				// favorites PUT from sending these document ids back.
 				setFavorites( ( current ) =>
-					filterFavoritesByDeletedIds( current, { row: deleted } )
+					filterFavoritesByDeletedIds( current, deletedDocumentIds )
 				).catch( () => {
 					// Keep this quiet. The next favorites read asks the server to
 					// prune stale documents anyway.
 				} );
+
+				const trashedRows = nextRows.filter(
+					( row ) => ! failedRows.includes( row )
+				);
+				const noticeCtx = {
+					createErrorNotice,
+					createSuccessNotice,
+					invalidateResolution,
+					receiveEntityRecords,
+				};
+				createSuccessNotice(
+					trashedRows.length === 1
+						? movedToTrashMessage( deletedIds.length - 1 )
+						: sprintf(
+								/* translators: %d: number of documents moved to Trash */
+								_n(
+									'%d document moved to Trash.',
+									'%d documents moved to Trash.',
+									trashedRows.length,
+									'cortext'
+								),
+								trashedRows.length
+						  ),
+					{
+						id: 'cortext-document-trash-success',
+						type: 'snackbar',
+						actions: undoAction(
+							noticeCtx,
+							() => restoreDocuments( trashedRows, noticeCtx ),
+							'cortext-document-trash-success'
+						),
+					}
+				);
 			}
 
 			if ( failedRows.length > 0 ) {
 				let deleteErrorMessage;
 				if ( nextRows.length === 1 ) {
 					deleteErrorMessage = __(
-						'Could not move document to Trash.',
+						"Couldn't move document to Trash.",
 						'cortext'
 					);
 				} else if ( failedRows.length === nextRows.length ) {
 					deleteErrorMessage = __(
-						'Could not move selected documents to Trash.',
+						"Couldn't move selected documents to Trash.",
 						'cortext'
 					);
 				} else {
 					deleteErrorMessage = sprintf(
 						/* translators: %d: number of documents that failed to move to Trash. */
 						_n(
-							'%d document could not be moved to Trash.',
-							'%d documents could not be moved to Trash.',
+							"%d document couldn't be moved to Trash.",
+							"%d documents couldn't be moved to Trash.",
 							failedRows.length,
 							'cortext'
 						),
@@ -1100,13 +1503,176 @@ export default function CollectionDataViews( {
 		},
 		[
 			closeDocument,
-			forgetDeletedRows,
+			createErrorNotice,
+			createSuccessNotice,
+			flushActiveEditor,
+			forgetLifecycleRows,
+			invalidateResolution,
+			lockEditors,
 			openRowId,
 			postType,
+			receiveEntityRecords,
 			refresh,
 			setFavorites,
+			syncSettledLifecycleRecords,
 		]
 	);
+
+	const requestArchiveRows = useCallback(
+		async ( rows, options = {} ) => {
+			const nextRows = ( rows ?? [] ).filter( ( row ) => row?.id );
+			if ( nextRows.length === 0 || ! postType ) {
+				return;
+			}
+
+			setRowActionError( null );
+			const closesOpenRow =
+				openRowId &&
+				nextRows.some(
+					( row ) =>
+						normalizeRowId( row.id ) === normalizeRowId( openRowId )
+				);
+			let results = false;
+			try {
+				results = await runWithEditorsLocked(
+					{ flushActiveEditor, lockEditors },
+					async () => {
+						if ( closesOpenRow && ! ( await closeDocument() ) ) {
+							return false;
+						}
+						return syncSettledLifecycleRecords(
+							allSettledWithConcurrency(
+								nextRows,
+								BULK_LIFECYCLE_CONCURRENCY,
+								( row ) =>
+									apiFetch( {
+										path: `/cortext/v1/documents/${ row.id }/archive`,
+										method: 'POST',
+									} )
+							),
+							'archived'
+						);
+					}
+				);
+			} catch {}
+			if ( results === false ) {
+				setRowActionError( archiveSaveFailureMessage() );
+				return;
+			}
+
+			const archivedIds = [];
+			const failedRows = [];
+			results.forEach( ( result, index ) => {
+				const row = nextRows[ index ];
+				if ( result.status === 'fulfilled' ) {
+					const response = result.value;
+					const cascadeIds = Array.isArray( response?.archived )
+						? response.archived
+						: [ row.id ];
+					cascadeIds.forEach( ( id ) =>
+						archivedIds.push( normalizeRowId( id ) )
+					);
+				} else {
+					failedRows.push( row );
+				}
+			} );
+
+			if ( archivedIds.length > 0 ) {
+				forgetLifecycleRows( archivedIds, {
+					clearSelection:
+						failedRows.length === 0 &&
+						( options.clearSelectionOnSuccess ??
+							nextRows.length > 1 ),
+				} );
+				refresh();
+				applyInvalidationPack(
+					invalidateResolution,
+					afterDocumentTrash
+				);
+				notifySidebarTreeChanged();
+				notifyDocumentArchiveChanged( { action: 'archive' } );
+				notifyCollectionRowsChanged();
+
+				const archivedRows = nextRows.filter(
+					( row ) => ! failedRows.includes( row )
+				);
+				const noticeCtx = {
+					createErrorNotice,
+					createSuccessNotice,
+					invalidateResolution,
+					receiveEntityRecords,
+				};
+				createSuccessNotice(
+					archivedRows.length === 1
+						? archivedMessage( archivedIds.length - 1 )
+						: sprintf(
+								/* translators: %d: number of documents archived */
+								_n(
+									'%d document archived.',
+									'%d documents archived.',
+									archivedRows.length,
+									'cortext'
+								),
+								archivedRows.length
+						  ),
+					{
+						id: 'cortext-document-archive-success',
+						type: 'snackbar',
+						actions: undoAction(
+							noticeCtx,
+							() => unarchiveDocuments( archivedRows, noticeCtx ),
+							'cortext-document-archive-success'
+						),
+					}
+				);
+			}
+
+			if ( failedRows.length > 0 ) {
+				let archiveErrorMessage;
+				if ( nextRows.length === 1 ) {
+					archiveErrorMessage = __(
+						"Couldn't archive this document.",
+						'cortext'
+					);
+				} else if ( failedRows.length === nextRows.length ) {
+					archiveErrorMessage = __(
+						"Couldn't archive selected documents.",
+						'cortext'
+					);
+				} else {
+					archiveErrorMessage = sprintf(
+						/* translators: %d: number of documents that could not be archived */
+						_n(
+							"%d document couldn't be archived.",
+							"%d documents couldn't be archived.",
+							failedRows.length,
+							'cortext'
+						),
+						failedRows.length
+					);
+				}
+				setRowActionError( archiveErrorMessage );
+			}
+		},
+		[
+			closeDocument,
+			createErrorNotice,
+			createSuccessNotice,
+			flushActiveEditor,
+			forgetLifecycleRows,
+			invalidateResolution,
+			lockEditors,
+			openRowId,
+			postType,
+			receiveEntityRecords,
+			refresh,
+			syncSettledLifecycleRecords,
+		]
+	);
+
+	const requestArchiveSelectedRows = useCallback( () => {
+		requestArchiveRows( selectedRows, { clearSelectionOnSuccess: true } );
+	}, [ requestArchiveRows, selectedRows ] );
 
 	const requestDeleteSelectedRows = useCallback( () => {
 		requestDeleteRows( selectedRows, { clearSelectionOnSuccess: true } );
@@ -1119,11 +1685,7 @@ export default function CollectionDataViews( {
 		for ( const mode of [ 'side', 'modal', 'full' ] ) {
 			actions.push( {
 				id: `open-in-${ mode }`,
-				label: sprintf(
-					/* translators: %s: document detail mode (Side peek, Center modal, Full view). */
-					__( 'Open in %s', 'cortext' ),
-					ROW_DETAIL_MODE_LABELS[ mode ]
-				),
+				label: ROW_DETAIL_MODE_OPEN_LABELS[ mode ],
 				icon: ROW_DETAIL_MODE_ICONS[ mode ],
 				context: 'single',
 				callback: ( items ) => openRowInMode( items?.[ 0 ], mode ),
@@ -1155,6 +1717,33 @@ export default function CollectionDataViews( {
 			callback: ( items ) => toggleRowFavorite( items?.[ 0 ] ),
 		} );
 		actions.push( {
+			id: 'lock-row',
+			label: __( 'Lock', 'cortext' ),
+			icon: lock,
+			context: 'single',
+			isEligible: ( item ) => ! item?.cortext_frozen,
+			callback: ( items ) => toggleRowFreeze( items?.[ 0 ] ),
+		} );
+		actions.push( {
+			id: 'unlock-row',
+			label: __( 'Unlock', 'cortext' ),
+			icon: unlock,
+			context: 'single',
+			isEligible: ( item ) => Boolean( item?.cortext_frozen ),
+			callback: ( items ) => toggleRowFreeze( items?.[ 0 ] ),
+		} );
+		actions.push( {
+			id: 'archive-row',
+			label: __( 'Archive', 'cortext' ),
+			icon: archiveIcon,
+			supportsBulk: true,
+			context: 'single',
+			callback: ( items ) =>
+				requestArchiveRows( items, {
+					clearSelectionOnSuccess: ( items?.length ?? 0 ) > 1,
+				} ),
+		} );
+		actions.push( {
 			id: 'delete-row',
 			label: __( 'Trash', 'cortext' ),
 			icon: trash,
@@ -1172,8 +1761,10 @@ export default function CollectionDataViews( {
 		duplicateRow,
 		isRowFavorite,
 		openRowInMode,
+		requestArchiveRows,
 		requestDeleteRows,
 		toggleRowFavorite,
+		toggleRowFreeze,
 	] );
 
 	const dataViewActions = rowActions;
@@ -1271,6 +1862,29 @@ export default function CollectionDataViews( {
 		isResolving,
 		fieldsResolved,
 		pendingRevealFieldId,
+	] );
+
+	// Only the table scrolls to a new column. Grid and list let go of the
+	// request as soon as the field is in the view, so switching to the table
+	// later doesn't jump to a column created long before.
+	useEffect( () => {
+		if (
+			isTableLayout ||
+			! pendingRevealFieldId ||
+			! ( view?.fields ?? [] ).includes( pendingRevealFieldId )
+		) {
+			return;
+		}
+		if ( localRevealFieldId === pendingRevealFieldId ) {
+			setLocalRevealFieldId( null );
+		}
+		onFieldRevealed?.( pendingRevealFieldId );
+	}, [
+		isTableLayout,
+		pendingRevealFieldId,
+		localRevealFieldId,
+		onFieldRevealed,
+		view?.fields,
 	] );
 
 	useLayoutEffect( () => {
@@ -1585,7 +2199,7 @@ export default function CollectionDataViews( {
 		return (
 			<DataViewStateShell status="error">
 				{ error ?? (
-					<p>{ __( 'Could not load documents.', 'cortext' ) }</p>
+					<p>{ __( "Couldn't load documents.", 'cortext' ) }</p>
 				) }
 			</DataViewStateShell>
 		);
@@ -1601,6 +2215,7 @@ export default function CollectionDataViews( {
 				className="dataviews-bulk-actions-footer__container cortext-table-calculations__bulk-actions"
 				selectedIds={ selectedRowIds }
 				visibleIds={ visibleRowIds }
+				onArchiveSelected={ requestArchiveSelectedRows }
 				onClearSelection={ clearSelection }
 				onDeleteSelected={ requestDeleteSelectedRows }
 				onToggleVisibleSelection={ toggleVisibleRows }
@@ -1613,6 +2228,7 @@ export default function CollectionDataViews( {
 			visibleIds={ visibleRowIds }
 			totalItems={ activePaginationInfo?.totalItems ?? 0 }
 			totalPages={ activePaginationInfo?.totalPages ?? 0 }
+			onArchiveSelected={ requestArchiveSelectedRows }
 			onClearSelection={ clearSelection }
 			onDeleteSelected={ requestDeleteSelectedRows }
 			onToggleVisibleSelection={ toggleVisibleRows }
@@ -1709,10 +2325,96 @@ export default function CollectionDataViews( {
 										isLoading={ showDataViewsLoading }
 										empty={ empty }
 										actions={ dataViewActions }
+										config={
+											isBoardLayout
+												? BOARD_DATA_VIEWS_CONFIG
+												: undefined
+										}
 										{ ...dataViewsSelectionProps }
 									>
 										<DataViewsChrome
 											footer={ dataViewsFooter }
+											layoutSwitcher={
+												<LayoutSwitcher
+													type={ view?.type }
+													canUseBoard={ availableFields.some(
+														isBoardGroupField
+													) }
+													onChange={
+														onChangeLayoutType
+													}
+												/>
+											}
+											layout={
+												isBoardLayout ? (
+													<BoardLayout
+														view={ dataViewsView }
+														layout={ view?.layout }
+														fields={
+															availableFields
+														}
+														rows={ dataFiltered }
+														optionOverrides={
+															optionOverrides
+														}
+														onOpenRow={
+															requestOpenRow
+														}
+														onMoveRow={
+															moveBoardRow
+														}
+														canPlaceByHand={
+															canPlaceBoardCards
+														}
+														renderNewRow={
+															renderBoardNewRow
+														}
+														filters={
+															view?.filters
+														}
+														empty={ empty }
+													/>
+												) : undefined
+											}
+											viewControls={
+												<>
+													{ isBoardLayout ? (
+														<BoardSettings
+															fields={
+																availableFields
+															}
+															groupField={ resolveBoardGroupField(
+																availableFields,
+																view?.layout
+																	?.groupField
+															) }
+															layout={
+																view?.layout
+															}
+															onChange={
+																onChangeBoardSettings
+															}
+														/>
+													) : null }
+													{ isGridLayout ||
+													isBoardLayout ? (
+														<CardPreviewPicker
+															fields={ fields }
+															mediaField={
+																dataViewsView.mediaField
+															}
+															onChange={ (
+																mediaField
+															) =>
+																onChangeView( {
+																	...view,
+																	mediaField,
+																} )
+															}
+														/>
+													) : null }
+												</>
+											}
 										/>
 									</DataViews>
 									{ isGridLayout && (
@@ -1725,18 +2427,21 @@ export default function CollectionDataViews( {
 											hasRows={ dataFiltered.length > 0 }
 										/>
 									) }
-									{ ! dataViewsView?.groupBy?.field && (
-										<DataViewRowReorder
-											wrapperRef={ tableWrapperRef }
-											view={ view }
-											onChangeView={ onChangeView }
-											collectionId={ collectionId }
-											rows={ dataFilteredInRenderOrder }
-											data={ data }
-											mutateRows={ mutateRows }
-											onReordered={ refresh }
-										/>
-									) }
+									{ ! isBoardLayout &&
+										! dataViewsView?.groupBy?.field && (
+											<DataViewRowReorder
+												wrapperRef={ tableWrapperRef }
+												view={ view }
+												onChangeView={ onChangeView }
+												collectionId={ collectionId }
+												rows={
+													dataFilteredInRenderOrder
+												}
+												data={ data }
+												mutateRows={ mutateRows }
+												onReordered={ refresh }
+											/>
+										) }
 									{ isTableLayout && (
 										<TableCalculationsFooter
 											wrapperRef={ tableWrapperRef }
@@ -1782,7 +2487,7 @@ export default function CollectionDataViews( {
 									{ /* tech-debt.md#td-dataviews-layout-slots: table/list render New just
 									   outside DataViews because there is no append
 									   slot in the layout chrome. */ }
-									{ ! isGridLayout && (
+									{ ! isGridLayout && ! isBoardLayout && (
 										<div
 											className={
 												'cortext-data-view__footer' +

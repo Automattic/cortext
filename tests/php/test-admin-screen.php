@@ -63,6 +63,19 @@ final class Test_Admin_Screen extends BaseTestCase {
 		$this->assertStringContainsString( 'type="image/png"', $markup );
 	}
 
+	public function test_editor_canvas_assets_leave_out_the_session_check(): void {
+		wp_scripts();
+		wp_styles();
+		add_action( 'wp_print_footer_scripts', 'wp_auth_check_html', 5 );
+
+		$settings = ( new Screen() )->block_editor_settings();
+
+		$this->assertStringNotContainsString( 'wp-auth-check-wrap', $settings['__unstableResolvedAssets']['scripts'] );
+		$this->assertSame( 5, has_action( 'wp_print_footer_scripts', 'wp_auth_check_html' ) );
+
+		remove_action( 'wp_print_footer_scripts', 'wp_auth_check_html', 5 );
+	}
+
 	public function test_add_body_class_passes_through_on_other_screens(): void {
 		set_current_screen( 'dashboard' );
 

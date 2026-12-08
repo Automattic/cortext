@@ -41,14 +41,20 @@ function rowIds( response ) {
 	return response.rows.map( ( row ) => row.id );
 }
 
-async function createField( requestUtils, title, type ) {
+async function createField(
+	requestUtils,
+	collectionId,
+	title,
+	type,
+	extra = {}
+) {
 	return requestUtils.rest( {
 		method: 'POST',
-		path: '/wp/v2/crtxt_fields',
+		path: `/cortext/v1/collections/${ collectionId }/fields`,
 		data: {
 			title,
-			status: 'private',
-			meta: { type },
+			type,
+			...extra,
 		},
 	} );
 }
@@ -68,36 +74,44 @@ async function createRowsQueryFixture( requestUtils ) {
 	} );
 
 	const fields = {
-		status: await createField( requestUtils, 'Status', 'text' ),
-		notes: await createField( requestUtils, 'Notes', 'text' ),
-		score: await createField( requestUtils, 'Score', 'number' ),
-		due: await createField( requestUtils, 'Due', 'date' ),
-		phase: await createField( requestUtils, 'Phase', 'select' ),
+		status: await createField(
+			requestUtils,
+			collection.id,
+			'Status',
+			'text'
+		),
+		notes: await createField(
+			requestUtils,
+			collection.id,
+			'Notes',
+			'text'
+		),
+		score: await createField(
+			requestUtils,
+			collection.id,
+			'Score',
+			'number'
+		),
+		due: await createField( requestUtils, collection.id, 'Due', 'date' ),
+		// Options out of alphabetical order, so option order is visible.
+		phase: await createField(
+			requestUtils,
+			collection.id,
+			'Phase',
+			'select',
+			{
+				options: [
+					{ value: 'gamma', label: 'Gamma' },
+					{ value: 'alpha', label: 'Alpha' },
+					{ value: 'beta', label: 'Beta' },
+				],
+			}
+		),
 	};
 
-	await requestUtils.rest( {
-		method: 'POST',
-		path: `/wp/v2/crtxt_documents/${ collection.id }`,
-		data: {
-			meta: {
-				cortext_fields: Object.values( fields ).map( ( field ) =>
-					String( field.id )
-				),
-			},
-		},
-	} );
-
 	const rows = {};
+	// Create rows out of title order so ID order never matches a sorted result.
 	for ( const spec of [
-		{
-			key: 'alpha',
-			title: 'Alpha',
-			status: 'red',
-			notes: 'ordinary note',
-			score: '9',
-			due: '2026-02-01',
-			phase: 'beta',
-		},
 		{
 			key: 'bravo',
 			title: 'Bravo',
@@ -115,6 +129,15 @@ async function createRowsQueryFixture( requestUtils ) {
 			score: '2',
 			due: '2026-01-01',
 			phase: 'alpha',
+		},
+		{
+			key: 'alpha',
+			title: 'Alpha',
+			status: 'red',
+			notes: 'ordinary note',
+			score: '9',
+			due: '2026-02-01',
+			phase: 'beta',
 		},
 	] ) {
 		rows[ spec.key ] = await requestUtils.rest( {
@@ -207,9 +230,33 @@ test.describe( 'rows endpoint server query', () => {
 				'sort[direction]': 'asc',
 			} );
 			expect( rowIds( selectSort ) ).toEqual( [
+				rows.bravo.id,
 				rows.charlie.id,
 				rows.alpha.id,
+			] );
+
+			const selectGroup = await queryRows( requestUtils, collection.id, {
+				'group[field]': `field-${ fields.phase.id }`,
+				'group[direction]': 'desc',
+				'sort[field]': 'title',
+				'sort[direction]': 'asc',
+			} );
+			expect( rowIds( selectGroup ) ).toEqual( [
+				rows.alpha.id,
+				rows.charlie.id,
 				rows.bravo.id,
+			] );
+
+			const textGroup = await queryRows( requestUtils, collection.id, {
+				'group[field]': `field-${ fields.status.id }`,
+				'group[direction]': 'asc',
+				'sort[field]': `field-${ fields.score.id }`,
+				'sort[direction]': 'desc',
+			} );
+			expect( rowIds( textGroup ) ).toEqual( [
+				rows.bravo.id,
+				rows.charlie.id,
+				rows.alpha.id,
 			] );
 		} finally {
 			if ( fixture ) {

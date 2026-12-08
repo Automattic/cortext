@@ -58,6 +58,22 @@ final class Test_Rest_Rows_Query_Scope extends BaseTestCase {
 		$this->assertSame( 'original_where', $where_callback( 'original_where', $query ) );
 	}
 
+	public function test_run_puts_the_group_before_the_sort(): void {
+		$scope            = new RowsQueryScope( new RowsFilterQuery(), array(), '', '', array( 'field' => 'title' ), '', null, array( 'field' => 'created_at' ) );
+		$query            = $this->mock_query_with_token( $scope );
+		$clauses_callback = $this->grab_callback( $scope, 'posts_clauses' );
+
+		$clauses = $clauses_callback(
+			array(
+				'join'    => '',
+				'orderby' => 'wp_posts.post_title ASC',
+			),
+			$query
+		);
+
+		$this->assertSame( 'wp_posts.post_date ASC, wp_posts.post_title ASC', $clauses['orderby'] );
+	}
+
 	public function test_run_unregisters_filters_when_done(): void {
 		$scope = $this->build_scope( 'IRRELEVANT', '', null );
 

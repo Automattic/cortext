@@ -9,6 +9,9 @@ concurrency:
     group: ${{ github.workflow }}-${{ github.ref }}
     cancel-in-progress: true
 
+permissions:
+    contents: read
+
 jobs:
     lint:
         name: Lint
@@ -18,8 +21,18 @@ jobs:
 
             - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
               with:
-                  version: 11.0.8
                   standalone: true
+
+            # pnpm/action-setup only creates $PNPM_HOME/bin when it has to switch
+            # from the pnpm it bootstraps to packageManager. On Windows that
+            # switch sometimes fails with EBUSY, so fail here, where it's easy
+            # to see, whenever an action bump brings the switch back.
+            - name: Check pnpm matches the action's bootstrap version
+              run: |
+                  if [ -d "$PNPM_HOME/bin" ]; then
+                    echo "::error::pnpm/action-setup bootstraps a different pnpm than packageManager. Set packageManager in package.json to the version in its src/install-pnpm/bootstrap/exe-lock.json."
+                    exit 1
+                  fi
 
             - uses: actions/setup-node@v7
               with:

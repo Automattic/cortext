@@ -71,7 +71,7 @@ sockets, so a saved port is unlikely to be taken while Cortext is closed. If it
 is taken anyway, Cortext scans the band again and saves the new choice. Profiles
 created by an older build try their previous port once for the same migration
 reason. A forced change creates a new browser origin, so browser-only
-preferences and the local Notion key must be entered again. WordPress settings
+preferences must be set again. WordPress settings
 and uploads survive; blocks that embed uploaded media keep the previous origin
 in their markup and need re-inserting, because content still stores absolute
 URLs.
@@ -181,6 +181,10 @@ ignored, so users only get an update after someone publishes the Release. The
 Cortext app menu includes "Check for Updates..." and a toggle for automatic
 installs. In-place updates require the signed, notarized app running from
 Applications.
+
+Branch builds are versioned `<version>-<sha>` and skip electron-updater. They
+check once on launch and, if a newer Release exists, offer to open the Releases
+page. "Check for Updates..." tells the user to install a release instead.
 
 In desktop, WordPress is bundled runtime code, not a site the user maintains
 through wp-admin. The snapshot disables core, plugin, and theme updates. Each

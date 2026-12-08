@@ -16,7 +16,10 @@ namespace Cortext\Tests;
 use Cortext\Documents;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
+use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
 use Cortext\Rest\DocumentsController;
@@ -51,6 +54,9 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 		$this->install_in_memory_term_store();
 		$this->install_in_memory_posts_query();
 
+		( new DocumentWriteGuard() )->register();
+		( new DocumentFreeze() )->register();
+
 		$archive_cascade = new ArchiveCascade();
 		$archive_cascade->register_status();
 		$archive_cascade->register_meta();
@@ -78,6 +84,7 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 		$this->assertArrayHasKey( '/cortext/v1/documents/(?P<id>\d+)/unarchive', $routes );
 		$this->assertArrayHasKey( '/cortext/v1/documents/(?P<id>\d+)/restore', $routes );
 		$this->assertArrayHasKey( '/cortext/v1/documents/(?P<id>\d+)/permanent-delete', $routes );
+		$this->assertArrayHasKey( '/cortext/v1/documents/empty-trash', $routes );
 	}
 
 	public function test_archive_and_unarchive_return_affected_ids_and_updated_document(): void {
@@ -106,9 +113,42 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 		$this->assertSame( 200, $response->get_status() );
 		$data = $response->get_data();
 		$this->assertEqualsCanonicalizing( array( $parent_id, $child_id ), $data['restored'] );
+		$this->assertSame( array( $child_id ), $data['published'] );
 		$this->assertSame( 'private', get_post_status( $parent_id ) );
 		$this->assertSame( 'publish', get_post_status( $child_id ) );
 		$this->assertSame( 'private', $data['post']['status'] );
+	}
+
+	public function test_unarchive_lists_a_published_root_with_its_published_descendants(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$parent_id = $this->create_page();
+		$child_id  = $this->create_page( array( 'post_parent' => $parent_id ) );
+		$draft_id  = $this->create_page(
+			array(
+				'post_parent' => $parent_id,
+				'post_status' => 'draft',
+			)
+		);
+		$this->archive( $parent_id );
+
+		$data = $this->unarchive( $parent_id )->get_data();
+
+		$this->assertEqualsCanonicalizing( array( $parent_id, $child_id, $draft_id ), $data['restored'] );
+		$this->assertEqualsCanonicalizing( array( $parent_id, $child_id ), $data['published'] );
+	}
+
+	public function test_unarchive_lists_nothing_published_when_no_restored_document_is_public(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$collection_id = $this->create_full_page_collection( 'private-rows' );
+		$row_id        = $this->create_row( $collection_id );
+		$this->archive( $collection_id );
+
+		$data = $this->unarchive( $collection_id )->get_data();
+
+		$this->assertEqualsCanonicalizing( array( $collection_id, $row_id ), $data['restored'] );
+		$this->assertSame( array(), $data['published'] );
 	}
 
 	public function test_updating_status_through_core_rest_archives_document_tree(): void {
@@ -159,10 +199,51 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 
 		$this->assertSame( 409, $response->get_status() );
 		$this->assertSame( 'cortext_document_archived', $response->get_data()['code'] );
+		$this->assertSame( 'Unarchive this document before editing it.', $response->get_data()['message'] );
 		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $post_id ) );
 		$this->assertSame( $before->post_title, get_post( $post_id )->post_title );
 		$this->assertSame( $before->post_content, get_post( $post_id )->post_content );
 		$this->assertSame( $icon, get_post_meta( $post_id, DocumentIdentity::META_KEY, true ) );
+	}
+
+	public function test_core_rest_rejects_writes_to_trashed_documents(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$post_id = $this->create_page(
+			array(
+				'post_title'   => 'Original title',
+				'post_content' => 'Original content',
+			)
+		);
+		$icon    = '{"type":"emoji","value":"A"}';
+		update_post_meta( $post_id, DocumentIdentity::META_KEY, $icon );
+		wp_trash_post( $post_id );
+
+		$request = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $post_id );
+		$request->set_param( 'title', 'Changed title' );
+		$request->set_param( 'content', 'Changed content' );
+		$request->set_param(
+			'meta',
+			array( DocumentIdentity::META_KEY => '{"type":"emoji","value":"B"}' )
+		);
+		$autosave = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents/' . $post_id . '/autosaves' );
+		$autosave->set_param( 'content', 'Autosaved content' );
+
+		foreach ( array( rest_do_request( $request ), rest_do_request( $autosave ) ) as $response ) {
+			$this->assertSame( 409, $response->get_status() );
+			$this->assertSame( 'cortext_document_in_trash', $response->get_data()['code'] );
+		}
+		$this->assertSame( Documents::STATUS_TRASH, get_post_status( $post_id ) );
+		$this->assertSame( 'Original title', get_post( $post_id )->post_title );
+		$this->assertSame( 'Original content', get_post( $post_id )->post_content );
+		$this->assertSame( $icon, get_post_meta( $post_id, DocumentIdentity::META_KEY, true ) );
+
+		$this->assertSame( 200, $this->restore( $post_id )->get_status() );
+		$request = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $post_id );
+		$request->set_param( 'title', 'Edited after restore' );
+
+		$this->assertSame( 200, rest_do_request( $request )->get_status() );
+		$this->assertSame( 'Edited after restore', get_post( $post_id )->post_title );
 	}
 
 	public function test_core_rest_rejects_stale_status_writes_to_archived_documents(): void {
@@ -315,6 +396,38 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 					'post_type'   => Document::POST_TYPE,
 					'post_status' => 'any',
 					'title'       => 'Blocked row',
+					'fields'      => 'ids',
+				)
+			)
+		);
+	}
+
+	public function test_core_rest_rejects_creating_archived_rows_in_archived_collections(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$collection_id = $this->create_full_page_collection( 'archived-status-create-target' );
+		$this->archive( $collection_id );
+		// An archived status skips the archived-container check, so the
+		// membership guard is the one that refuses this create.
+		$guard = array( new Document(), 'validate_membership_update' );
+		add_filter( 'rest_pre_insert_' . Document::POST_TYPE, $guard, 9, 2 );
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'title', 'Blocked archived row' );
+		$request->set_param( 'status', Documents::STATUS_ARCHIVED );
+		$request->set_param( 'cortext_trait', $collection_id );
+
+		$response = rest_do_request( $request );
+		remove_filter( 'rest_pre_insert_' . Document::POST_TYPE, $guard, 9 );
+
+		$this->assertSame( 404, $response->get_status() );
+		$this->assertSame( 'cortext_trait_not_found', $response->get_data()['code'] );
+		$this->assertSame(
+			array(),
+			get_posts(
+				array(
+					'post_type'   => Document::POST_TYPE,
+					'post_status' => 'any',
+					'title'       => 'Blocked archived row',
 					'fields'      => 'ids',
 				)
 			)
@@ -476,24 +589,22 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 		$this->assertSame( (string) $parent_id, (string) get_post_meta( $child_id, ArchiveCascade::PARENT_MARKER_META, true ) );
 	}
 
-	public function test_unarchive_rejects_descendants_that_belong_to_another_archived_container(): void {
+	public function test_unarchive_brings_back_sub_pages_whose_collection_is_archived(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 
 		$parent_id     = $this->create_page();
 		$collection_id = $this->create_full_page_collection( 'overlapping-unarchive' );
-		$row_id        = $this->create_page( array( 'post_parent' => $parent_id ) );
+		$child_id      = $this->create_page( array( 'post_parent' => $parent_id ) );
 		$term_id       = TraitTaxonomy::term_id_for_trait( $collection_id );
-		wp_set_object_terms( $row_id, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
+		wp_set_object_terms( $child_id, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
 		$this->archive( $parent_id );
 		$this->archive( $collection_id );
 
 		$response = $this->unarchive( $parent_id );
 
-		$this->assertSame( 409, $response->get_status() );
-		$this->assertSame( 'cortext_document_archived_container', $response->get_data()['code'] );
-		$this->assertSame( $collection_id, $response->get_data()['data']['container_id'] );
-		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $parent_id ) );
-		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $row_id ) );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertEqualsCanonicalizing( array( $parent_id, $child_id ), $response->get_data()['restored'] );
+		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $collection_id ) );
 	}
 
 	public function test_trashed_document_cannot_be_restored_under_an_archived_parent(): void {
@@ -511,24 +622,23 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 		$this->assertSame( Documents::STATUS_TRASH, get_post_status( $child_id ) );
 	}
 
-	public function test_restore_rejects_descendants_that_belong_to_another_archived_container(): void {
+	public function test_restore_brings_back_sub_pages_whose_collection_is_archived(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 
 		$parent_id     = $this->create_page();
 		$collection_id = $this->create_full_page_collection( 'overlapping-restore' );
-		$row_id        = $this->create_page( array( 'post_parent' => $parent_id ) );
+		$child_id      = $this->create_page( array( 'post_parent' => $parent_id ) );
 		$term_id       = TraitTaxonomy::term_id_for_trait( $collection_id );
-		wp_set_object_terms( $row_id, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
+		wp_set_object_terms( $child_id, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
 		wp_trash_post( $parent_id );
 		$this->archive( $collection_id );
 
 		$response = $this->restore( $parent_id );
 
-		$this->assertSame( 409, $response->get_status() );
-		$this->assertSame( 'cortext_document_archived_container', $response->get_data()['code'] );
-		$this->assertSame( $collection_id, $response->get_data()['data']['container_id'] );
-		$this->assertSame( Documents::STATUS_TRASH, get_post_status( $parent_id ) );
-		$this->assertSame( Documents::STATUS_TRASH, get_post_status( $row_id ) );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertNotSame( Documents::STATUS_TRASH, get_post_status( $parent_id ) );
+		$this->assertNotSame( Documents::STATUS_TRASH, get_post_status( $child_id ) );
+		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $collection_id ) );
 	}
 
 	public function test_core_rest_archive_checks_every_page_in_the_cascade(): void {
@@ -571,7 +681,7 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 
 		$response = rest_do_request( $request );
 
-		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 409, $response->get_status() );
 		$this->assertSame( 'cortext_document_in_trash', $response->get_data()['code'] );
 		$this->assertSame( Documents::STATUS_TRASH, get_post_status( $post_id ) );
 		$this->assertSame( '', (string) get_post_meta( $post_id, ArchiveCascade::STATUS_META, true ) );
@@ -767,6 +877,40 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 		$this->assertContains( $parent_id, $restored );
 		$this->assertContains( $child_id, $restored );
 		$this->assertContains( $grandchild_id, $restored );
+	}
+
+	public function test_restore_lists_the_restored_documents_that_are_published_again(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$parent_id = $this->create_page( array( 'post_status' => 'private' ) );
+		$child_id  = $this->create_page( array( 'post_parent' => $parent_id ) );
+		$draft_id  = $this->create_page(
+			array(
+				'post_parent' => $parent_id,
+				'post_status' => 'draft',
+			)
+		);
+		wp_trash_post( $parent_id );
+
+		$data = $this->restore( $parent_id )->get_data();
+
+		$this->assertEqualsCanonicalizing( array( $parent_id, $child_id, $draft_id ), $data['restored'] );
+		$this->assertSame( array( $child_id ), $data['published'] );
+	}
+
+	public function test_restore_lists_nothing_published_when_documents_return_to_archived(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$parent_id = $this->create_page();
+		$child_id  = $this->create_page( array( 'post_parent' => $parent_id ) );
+		$this->archive( $parent_id );
+		wp_trash_post( $parent_id );
+
+		$data = $this->restore( $parent_id )->get_data();
+
+		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $parent_id ) );
+		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $child_id ) );
+		$this->assertSame( array(), $data['published'] );
 	}
 
 	public function test_restore_omits_descendants_that_were_independently_trashed(): void {
@@ -973,6 +1117,71 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 		$this->assertSame( array( $collection_id ), $response->get_data()['restored'] );
 	}
 
+	public function test_restore_response_includes_shared_row_revived_by_another_collection(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$collection_a = $this->create_full_page_collection( 'shared-a' );
+		$collection_b = $this->create_full_page_collection( 'shared-b' );
+		$row_id       = $this->create_row( $collection_a );
+		$term_id      = TraitTaxonomy::term_id_for_trait( $collection_b );
+		$this->assertGreaterThan( 0, $term_id );
+		wp_set_object_terms( $row_id, array( $term_id ), TraitTaxonomy::TAXONOMY, true );
+
+		wp_trash_post( $collection_a );
+		wp_trash_post( $collection_b );
+		$this->assertSame( 'trash', get_post_status( $row_id ) );
+
+		$response = $this->restore( $collection_a );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertNotSame( 'trash', get_post_status( $row_id ) );
+		$this->assertContains( $collection_a, $response->get_data()['restored'] );
+		$this->assertContains(
+			$row_id,
+			$response->get_data()['restored'],
+			'The response must report a shared row revived through this collection even when another collection owned its trash marker.'
+		);
+	}
+
+	public function test_restore_response_includes_shared_row_archived_with_another_collection(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$collection_a = $this->create_full_page_collection( 'cross-restore-a' );
+		$collection_b = $this->create_full_page_collection( 'cross-restore-b' );
+		$row_id       = $this->create_row( $collection_a );
+		wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( $collection_b ) ), TraitTaxonomy::TAXONOMY, true );
+
+		wp_trash_post( $collection_a );
+		$this->assertSame( 200, $this->archive( $collection_b )->get_status() );
+		$this->assertSame( Documents::STATUS_ARCHIVED, get_post_status( $row_id ) );
+
+		$response = $this->restore( $collection_a );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'private', get_post_status( $row_id ) );
+		$this->assertContains( $row_id, $response->get_data()['restored'] );
+	}
+
+	public function test_unarchive_revives_shared_row_left_in_trash_by_a_deleted_collection(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$collection_a = $this->create_full_page_collection( 'cross-unarchive-a' );
+		$collection_b = $this->create_full_page_collection( 'cross-unarchive-b' );
+		$row_id       = $this->create_row( $collection_a );
+		wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( $collection_b ) ), TraitTaxonomy::TAXONOMY, true );
+
+		$this->assertSame( 200, $this->archive( $collection_b )->get_status() );
+		wp_trash_post( $collection_a );
+		$this->assertSame( 200, $this->permanent_delete( $collection_a )->get_status() );
+		$this->assertSame( 'trash', get_post_status( $row_id ), 'The row is kept for its archived collection.' );
+
+		$response = $this->unarchive( $collection_b );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'private', get_post_status( $row_id ) );
+		$this->assertContains( $row_id, $response->get_data()['restored'] );
+	}
+
 	public function test_permanent_delete_removes_a_trashed_collection_and_its_rows(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 
@@ -1023,6 +1232,399 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( array( $row_id ), $response->get_data()['restored'] );
+	}
+
+	public function test_trash_listing_reports_when_and_by_whom_each_document_was_trashed(): void {
+		$user_id = $this->create_user( 'administrator' );
+		wp_set_current_user( $user_id );
+		wp_update_user(
+			array(
+				'ID'           => $user_id,
+				'display_name' => 'Ada',
+			)
+		);
+
+		$parent_id = $this->create_page();
+		$child_id  = $this->create_page( array( 'post_parent' => $parent_id ) );
+		wp_trash_post( $parent_id );
+
+		$trashed_at = (int) get_post_meta( $parent_id, '_wp_trash_meta_time', true );
+		$by_id      = array_column( $this->listing( 'trash' ), null, 'id' );
+
+		foreach ( array( $parent_id, $child_id ) as $id ) {
+			$this->assertSame(
+				array(
+					'id'   => $user_id,
+					'name' => 'Ada',
+				),
+				$by_id[ $id ]['trashed_by'],
+				'Cascaded children record the same user as their root.'
+			);
+		}
+		$this->assertSame( gmdate( 'c', $trashed_at ), $by_id[ $parent_id ]['trashed_at'] );
+		// Core's `wp_scheduled_delete` cutoff is `time() - EMPTY_TRASH_DAYS days`.
+		$this->assertSame(
+			gmdate( 'c', $trashed_at + EMPTY_TRASH_DAYS * DAY_IN_SECONDS ),
+			$by_id[ $parent_id ]['purge_at']
+		);
+	}
+
+	public function test_trash_listing_has_no_user_for_documents_trashed_without_one(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$page_id = $this->create_page();
+		wp_trash_post( $page_id );
+		delete_post_meta( $page_id, TrashCascade::TRASHED_BY_USER_META );
+
+		$by_id = array_column( $this->listing( 'trash' ), null, 'id' );
+
+		$this->assertNull( $by_id[ $page_id ]['trashed_by'] );
+	}
+
+	public function test_restore_forgets_who_trashed_the_document(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$parent_id = $this->create_page();
+		$child_id  = $this->create_page( array( 'post_parent' => $parent_id ) );
+		wp_trash_post( $parent_id );
+
+		$this->restore( $parent_id );
+
+		$this->assertSame( '', get_post_meta( $parent_id, TrashCascade::TRASHED_BY_USER_META, true ) );
+		$this->assertSame( '', get_post_meta( $child_id, TrashCascade::TRASHED_BY_USER_META, true ) );
+	}
+
+	public function test_archived_listing_reports_when_and_by_whom_each_document_was_archived(): void {
+		$user_id = $this->create_user( 'administrator' );
+		wp_set_current_user( $user_id );
+		wp_update_user(
+			array(
+				'ID'           => $user_id,
+				'display_name' => 'Ada',
+			)
+		);
+
+		$parent_id = $this->create_page();
+		$child_id  = $this->create_page( array( 'post_parent' => $parent_id ) );
+		$this->archive( $parent_id );
+
+		$archived_at = (int) get_post_meta( $parent_id, ArchiveCascade::TIME_META, true );
+		$by_id       = array_column( $this->listing( Documents::STATUS_ARCHIVED ), null, 'id' );
+
+		foreach ( array( $parent_id, $child_id ) as $id ) {
+			$this->assertSame(
+				array(
+					'id'   => $user_id,
+					'name' => 'Ada',
+				),
+				$by_id[ $id ]['archived_by'],
+				'Cascaded children record the same user as their root.'
+			);
+		}
+		$this->assertSame( gmdate( 'c', $archived_at ), $by_id[ $parent_id ]['archived_at'] );
+		$this->assertArrayNotHasKey( 'purge_at', $by_id[ $parent_id ] );
+	}
+
+	public function test_archived_listing_has_no_user_for_documents_archived_without_one(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$page_id = $this->create_page();
+		$this->archive( $page_id );
+		delete_post_meta( $page_id, ArchiveCascade::ARCHIVED_BY_USER_META );
+
+		$by_id = array_column( $this->listing( Documents::STATUS_ARCHIVED ), null, 'id' );
+
+		$this->assertArrayHasKey( 'archived_by', $by_id[ $page_id ] );
+		$this->assertNull( $by_id[ $page_id ]['archived_by'] );
+	}
+
+	public function test_unarchive_forgets_who_archived_the_document(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$parent_id = $this->create_page();
+		$child_id  = $this->create_page( array( 'post_parent' => $parent_id ) );
+		$this->archive( $parent_id );
+
+		$this->unarchive( $parent_id );
+
+		$this->assertSame( '', get_post_meta( $parent_id, ArchiveCascade::ARCHIVED_BY_USER_META, true ) );
+		$this->assertSame( '', get_post_meta( $child_id, ArchiveCascade::ARCHIVED_BY_USER_META, true ) );
+	}
+
+	public function test_empty_trash_deletes_every_trashed_document_and_leaves_active_ones(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$parent_id     = $this->create_page();
+		$child_id      = $this->create_page( array( 'post_parent' => $parent_id ) );
+		$sibling_id    = $this->create_page();
+		$collection_id = $this->create_full_page_collection( 'emptied' );
+		$row_id        = $this->create_row( $collection_id );
+		$lone_row_id   = $this->create_row( $collection_id );
+		$active_id     = $this->create_page();
+
+		// Trashed on its own before its collection, so it is a root with no
+		// marker and the collection's delete removes it first.
+		wp_trash_post( $lone_row_id );
+		wp_trash_post( $sibling_id );
+		wp_trash_post( $parent_id );
+		wp_trash_post( $collection_id );
+
+		$response = $this->empty_trash();
+
+		$this->assertSame( 200, $response->get_status() );
+		$deleted = $response->get_data()['deleted'];
+		foreach ( array( $parent_id, $child_id, $sibling_id, $collection_id, $row_id, $lone_row_id ) as $id ) {
+			$this->assertContains( $id, $deleted );
+			$this->assertNull( get_post( $id ) );
+		}
+		$this->assertCount( 6, $deleted, 'Each deleted document is reported once.' );
+		$this->assertSame( 'publish', get_post_status( $active_id ) );
+	}
+
+	public function test_empty_trash_skips_documents_the_user_cannot_delete(): void {
+		$admin_id  = $this->create_user( 'administrator' );
+		$author_id = $this->create_user( 'author' );
+
+		$others_id = $this->create_page( array( 'post_author' => $admin_id ) );
+		$own_id    = $this->create_page( array( 'post_author' => $author_id ) );
+		wp_trash_post( $others_id );
+		wp_trash_post( $own_id );
+
+		wp_set_current_user( $author_id );
+		$response = $this->empty_trash();
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( $own_id ), $response->get_data()['deleted'] );
+		$this->assertSame( 'trash', get_post_status( $others_id ) );
+	}
+
+	public function test_empty_trash_deletes_own_documents_cascaded_under_someone_elses_root(): void {
+		$editor_id = $this->create_user( 'editor' );
+		$author_id = $this->create_user( 'author' );
+
+		$editors_parent = $this->create_page( array( 'post_author' => $editor_id ) );
+		$authors_child  = $this->create_page(
+			array(
+				'post_author' => $author_id,
+				'post_parent' => $editors_parent,
+			)
+		);
+		wp_set_current_user( $editor_id );
+		wp_trash_post( $editors_parent );
+		$this->assertSame( 'trash', get_post_status( $authors_child ) );
+
+		// The author's trash listing shows the child as a root, because the
+		// editor's page is not theirs, so emptying the trash must delete it.
+		wp_set_current_user( $author_id );
+		$response = $this->empty_trash();
+
+		$this->assertSame( array( $authors_child ), $response->get_data()['deleted'] );
+		$this->assertSame( 'trash', get_post_status( $editors_parent ) );
+	}
+
+	public function test_empty_trash_requires_delete_posts_capability(): void {
+		wp_set_current_user( $this->create_user( 'subscriber' ) );
+
+		$this->assertSame( 403, $this->empty_trash()->get_status() );
+	}
+
+	public function test_freeze_records_who_froze_the_document_and_unfreeze_clears_it(): void {
+		$user_id = $this->create_user( 'editor' );
+		wp_set_current_user( $user_id );
+		$post_id = $this->create_page();
+
+		$response = $this->freeze( $post_id );
+
+		$this->assertSame( 200, $response->get_status() );
+		$frozen = $response->get_data()['post'][ DocumentFreeze::REST_FIELD ];
+		$this->assertSame( $user_id, $frozen['frozen_by']['id'] );
+		$this->assertNotSame( '', $frozen['frozen_at'] );
+		$this->assertTrue( DocumentFreeze::is_frozen( $post_id ) );
+
+		$response = $this->unfreeze( $post_id );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertNull( $response->get_data()['post'][ DocumentFreeze::REST_FIELD ] );
+		$this->assertFalse( DocumentFreeze::is_frozen( $post_id ) );
+		$this->assertSame( '', get_post_meta( $post_id, DocumentFreeze::FROZEN_BY_USER_META, true ) );
+	}
+
+	public function test_freeze_requires_permission_to_edit_the_document(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$post_id = $this->create_page();
+		wp_set_current_user( $this->create_user( 'subscriber' ) );
+
+		$this->assertSame( 403, $this->freeze( $post_id )->get_status() );
+		$this->assertSame( 403, $this->unfreeze( $post_id )->get_status() );
+		$this->assertFalse( DocumentFreeze::is_frozen( $post_id ) );
+		$this->assertSame( 404, $this->freeze( 999999 )->get_status() );
+	}
+
+	public function test_freeze_rejects_archived_and_trashed_documents(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$archived_id = $this->create_page();
+		$this->archive( $archived_id );
+		$trashed_id = $this->create_page();
+		wp_trash_post( $trashed_id );
+
+		$archived = $this->freeze( $archived_id );
+		$trashed  = $this->freeze( $trashed_id );
+
+		$this->assertSame( 409, $archived->get_status() );
+		$this->assertSame( 'cortext_document_archived', $archived->get_data()['code'] );
+		$this->assertSame( 409, $trashed->get_status() );
+		$this->assertSame( 'cortext_document_in_trash', $trashed->get_data()['code'] );
+		$this->assertFalse( DocumentFreeze::is_frozen( $archived_id ) );
+		$this->assertFalse( DocumentFreeze::is_frozen( $trashed_id ) );
+	}
+
+	public function test_core_rest_rejects_writes_to_frozen_documents_until_unfrozen(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_full_page_collection( 'frozen-row-traits' );
+		$post_id       = $this->create_page(
+			array(
+				'post_title'   => 'Original title',
+				'post_content' => 'Original content',
+			)
+		);
+		$icon          = '{"type":"emoji","value":"A"}';
+		update_post_meta( $post_id, DocumentIdentity::META_KEY, $icon );
+		$this->freeze( $post_id );
+
+		$edit = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $post_id );
+		$edit->set_param( 'title', 'Changed title' );
+		$edit->set_param( 'content', 'Changed content' );
+		$meta = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $post_id );
+		$meta->set_param( 'meta', array( DocumentIdentity::META_KEY => '{"type":"emoji","value":"B"}' ) );
+		$trait = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $post_id );
+		$trait->set_param( TraitTaxonomy::TAXONOMY, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ) );
+		$autosave = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents/' . $post_id . '/autosaves' );
+		$autosave->set_param( 'content', 'Autosaved content' );
+
+		foreach ( array( $edit, $meta, $trait, $autosave ) as $request ) {
+			$response = rest_do_request( $request );
+			$this->assertSame( 409, $response->get_status() );
+			$this->assertSame( 'cortext_document_frozen', $response->get_data()['code'] );
+		}
+		$this->assertSame( 'Original title', get_post( $post_id )->post_title );
+		$this->assertSame( 'Original content', get_post( $post_id )->post_content );
+		$this->assertSame( $icon, get_post_meta( $post_id, DocumentIdentity::META_KEY, true ) );
+		$this->assertSame(
+			array(),
+			wp_get_object_terms( $post_id, TraitTaxonomy::TAXONOMY, array( 'fields' => 'ids' ) )
+		);
+
+		$this->unfreeze( $post_id );
+		$edit = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $post_id );
+		$edit->set_param( 'title', 'Edited after unlock' );
+
+		$this->assertSame( 200, rest_do_request( $edit )->get_status() );
+		$this->assertSame( 'Edited after unlock', get_post( $post_id )->post_title );
+		$this->assertSame( 'Original content', get_post( $post_id )->post_content );
+	}
+
+	public function test_frozen_document_can_still_be_moved(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$parent_id = $this->create_page();
+		$post_id   = $this->create_page();
+		$this->freeze( $post_id );
+
+		$request = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $post_id );
+		$request->set_param( 'parent', $parent_id );
+		$request->set_param( 'menu_order', 3 );
+
+		$this->assertSame( 200, rest_do_request( $request )->get_status() );
+		$this->assertSame( $parent_id, (int) get_post( $post_id )->post_parent );
+		$this->assertSame( 3, (int) get_post( $post_id )->menu_order );
+		$this->assertTrue( DocumentFreeze::is_frozen( $post_id ) );
+	}
+
+	public function test_archive_trash_and_restore_keep_a_document_frozen_and_published(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$post_id = $this->create_page( array( 'post_status' => 'publish' ) );
+		$this->freeze( $post_id );
+		$this->assertSame( 'publish', get_post_status( $post_id ) );
+
+		$this->assertSame( 200, $this->archive( $post_id )->get_status() );
+		$this->assertSame( 200, $this->unarchive( $post_id )->get_status() );
+
+		$this->assertSame( 'publish', get_post_status( $post_id ) );
+		$this->assertTrue( DocumentFreeze::is_frozen( $post_id ) );
+
+		$trash = new WP_REST_Request( 'DELETE', '/wp/v2/crtxt_documents/' . $post_id );
+		$this->assertSame( 200, rest_do_request( $trash )->get_status() );
+		$this->assertSame( 200, $this->restore( $post_id )->get_status() );
+
+		$this->assertTrue( DocumentFreeze::is_frozen( $post_id ) );
+	}
+
+	public function test_rows_in_a_frozen_collection_stay_editable(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_full_page_collection( 'frozen-collection' );
+		$this->freeze( $collection_id );
+		$collection    = get_post( $collection_id );
+
+		$create = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+		$create->set_param( 'title', 'New row' );
+		$create->set_param( 'status', 'publish' );
+		$create->set_param( TraitTaxonomy::TAXONOMY, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ) );
+		$created = rest_do_request( $create );
+		$this->assertSame( 201, $created->get_status() );
+		$row_id = (int) $created->get_data()['id'];
+
+		$edit = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $row_id );
+		$edit->set_param( 'title', 'Edited row' );
+		$this->assertSame( 200, rest_do_request( $edit )->get_status() );
+
+		$leave = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $row_id );
+		$leave->set_param( TraitTaxonomy::TAXONOMY, array() );
+		$this->assertSame( 200, rest_do_request( $leave )->get_status() );
+		$this->assertSame(
+			array(),
+			wp_get_object_terms( $row_id, TraitTaxonomy::TAXONOMY, array( 'fields' => 'ids' ) )
+		);
+
+		$trash = new WP_REST_Request( 'DELETE', '/wp/v2/crtxt_documents/' . $row_id );
+		$this->assertSame( 200, rest_do_request( $trash )->get_status() );
+
+		$rename = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $collection_id );
+		$rename->set_param( 'title', 'Renamed collection' );
+		$this->assertSame( 409, rest_do_request( $rename )->get_status() );
+		$this->assertSame( $collection->post_title, get_post( $collection_id )->post_title );
+		$this->assertSame( $collection->post_modified_gmt, get_post( $collection_id )->post_modified_gmt );
+	}
+
+	public function test_duplicating_a_frozen_document_makes_an_unlocked_copy(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$post_id = $this->create_page();
+		$this->freeze( $post_id );
+
+		$request  = new WP_REST_Request( 'POST', '/cortext/v1/documents/' . $post_id . '/duplicate' );
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 201, $response->get_status() );
+		$copy_id = (int) $response->get_data()['id'];
+		$this->assertGreaterThan( 0, $copy_id );
+		$this->assertFalse( DocumentFreeze::is_frozen( $copy_id ) );
+	}
+
+	private function freeze( int $id ) {
+		return rest_do_request( new WP_REST_Request( 'POST', '/cortext/v1/documents/' . $id . '/freeze' ) );
+	}
+
+	private function unfreeze( int $id ) {
+		return rest_do_request( new WP_REST_Request( 'POST', '/cortext/v1/documents/' . $id . '/unfreeze' ) );
+	}
+
+	private function listing( string $status ): array {
+		$request = new WP_REST_Request( 'GET', '/cortext/v1/documents' );
+		$request->set_param( 'status', $status );
+		return rest_do_request( $request )->get_data()['documents'];
+	}
+
+	private function empty_trash() {
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/documents/empty-trash' );
+		return rest_do_request( $request );
 	}
 
 	private function restore( int $id ) {
@@ -1107,6 +1709,7 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
 		$this->assertGreaterThan( 0, $term_id );
 		wp_set_object_terms( $id, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
+		DocumentPlacement::place_outside_tree( $id );
 
 		return $id;
 	}

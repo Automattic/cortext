@@ -3,7 +3,7 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalConfirmDialog as ConfirmDialog,
 } from '@wordpress/components';
-import { useSelect, useDispatch } from '@wordpress/data';
+import { useDispatch, useRegistry, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import { store as blockEditorStore } from '@wordpress/block-editor';
 import { store as coreStore } from '@wordpress/core-data';
@@ -12,7 +12,8 @@ import { useCallback, useState } from '@wordpress/element';
 
 import PublishToggle from './PublishToggle';
 import useCollectionDependentPages from '../hooks/useCollectionDependentPages';
-import { definesTrait, hasTrait } from '../documents/capabilities';
+import { definesTrait, isInTree } from '../documents/capabilities';
+import { getReadOnlyState } from '../documents/readOnly';
 import { isPublicWebAffordancesEnabled } from '../settings';
 
 const CASCADE_PUBLISH_ERROR_NOTICE_ID = 'cortext-document-publish-error';
@@ -37,6 +38,7 @@ function referencedCollectionIds( blocks ) {
 
 export default function DocumentPublishToggle( { disabled = false, postId } ) {
 	const publicWebAffordances = isPublicWebAffordancesEnabled();
+	const registry = useRegistry();
 	const { editPost, savePost } = useDispatch( editorStore );
 	const { saveEntityRecord } = useDispatch( coreStore );
 	const { createErrorNotice, removeNotice } = useDispatch( noticesStore );
@@ -49,7 +51,7 @@ export default function DocumentPublishToggle( { disabled = false, postId } ) {
 		isLocked,
 		blocks,
 		isCollection,
-		carriesTrait,
+		inTree,
 	} = useSelect(
 		( select ) => {
 			const editor = select( editorStore );
@@ -66,30 +68,55 @@ export default function DocumentPublishToggle( { disabled = false, postId } ) {
 				isLocked: editor.isPostLocked?.() ?? false,
 				blocks: select( blockEditorStore ).getBlocks(),
 				isCollection: definesTrait( record ),
-				carriesTrait: hasTrait( record ),
+				inTree: isInTree( record ),
 			};
 		},
 		[ postId ]
 	);
 
 	const isPublic = status === 'publish';
-	const isDisabled = disabled || isLocked;
+	const isDisabled =
+		disabled || isLocked || getReadOnlyState( { status } ) !== null;
 	// A collection can be embedded in other documents through a data-view block,
 	// so unpublishing it may strand public dependents. Identity is the mirror
 	// term (`cortext_defines_trait`), true even for a collection with no custom
 	// fields, so the dependency check keys off that, not a field count.
 	const isReferenceable = isCollection;
-	// A row (carries a trait term but doesn't define one) has no public
-	// properties render yet, so publishing one strands a page with no fields.
-	// Hide the publish affordance for a not-yet-public row. A row that is
-	// already public keeps the control so it can still be unpublished.
-	const isRow = carriesTrait && ! isCollection;
+	// A row (lives only in its collections) has no public properties render
+	// yet, so publishing one strands a page with no fields. Hide the publish
+	// affordance for a not-yet-public row. A row that is already public keeps
+	// the control so it can still be unpublished.
+	const isRow = ! inTree && ! isCollection;
 
 	const [ isConfirming, setIsConfirming ] = useState( false );
 	const { isLoading, dependentPages, error } = useCollectionDependentPages(
 		postId,
 		{ enabled: isConfirming && isReferenceable }
 	);
+	const showCascadePublishError = useCallback( () => {
+		createErrorNotice(
+			__(
+				"Couldn't publish the collections this document references. The document wasn't published.",
+				'cortext'
+			),
+			{
+				id: CASCADE_PUBLISH_ERROR_NOTICE_ID,
+				type: 'snackbar',
+			}
+		);
+	}, [ createErrorNotice ] );
+	const showArchivedReferenceError = useCallback( () => {
+		createErrorNotice(
+			__(
+				"Couldn't publish this document because it references an archived collection. Unarchive the collection first.",
+				'cortext'
+			),
+			{
+				id: CASCADE_PUBLISH_ERROR_NOTICE_ID,
+				type: 'snackbar',
+			}
+		);
+	}, [ createErrorNotice ] );
 
 	const togglePublishStatus = useCallback( async () => {
 		if ( isDisabled ) {
@@ -98,6 +125,42 @@ export default function DocumentPublishToggle( { disabled = false, postId } ) {
 		if ( ! isPublic ) {
 			const collectionIds = referencedCollectionIds( blocks );
 			if ( collectionIds.length > 0 ) {
+				let referencedCollections;
+				try {
+					const core = registry.resolveSelect( coreStore );
+					referencedCollections = await Promise.all(
+						collectionIds.map( ( id ) =>
+							core.getEntityRecord(
+								'postType',
+								'crtxt_document',
+								id
+							)
+						)
+					);
+				} catch {
+					showCascadePublishError();
+					return;
+				}
+
+				if (
+					referencedCollections.some(
+						( collection ) =>
+							collection?.status === 'crtxt_archived'
+					)
+				) {
+					showArchivedReferenceError();
+					return;
+				}
+
+				if (
+					referencedCollections.some(
+						( collection ) => ! collection?.status
+					)
+				) {
+					showCascadePublishError();
+					return;
+				}
+
 				const results = await Promise.allSettled(
 					collectionIds.map( ( id ) =>
 						saveEntityRecord(
@@ -109,16 +172,7 @@ export default function DocumentPublishToggle( { disabled = false, postId } ) {
 					)
 				);
 				if ( results.some( ( r ) => r.status === 'rejected' ) ) {
-					createErrorNotice(
-						__(
-							"Couldn't publish referenced documents that contain rows. The document was not published.",
-							'cortext'
-						),
-						{
-							id: CASCADE_PUBLISH_ERROR_NOTICE_ID,
-							type: 'snackbar',
-						}
-					);
+					showCascadePublishError();
 					return;
 				}
 				removeNotice( CASCADE_PUBLISH_ERROR_NOTICE_ID );
@@ -130,8 +184,10 @@ export default function DocumentPublishToggle( { disabled = false, postId } ) {
 		editPost,
 		savePost,
 		saveEntityRecord,
-		createErrorNotice,
+		showCascadePublishError,
+		showArchivedReferenceError,
 		removeNotice,
+		registry,
 		isPublic,
 		isDisabled,
 		blocks,
@@ -178,7 +234,7 @@ export default function DocumentPublishToggle( { disabled = false, postId } ) {
 					<h2>
 						{ sprintf(
 							/* translators: %s: document title */
-							__( 'Unpublish "%s"?', 'cortext' ),
+							__( 'Unpublish “%s”?', 'cortext' ),
 							title || __( '(untitled)', 'cortext' )
 						) }
 					</h2>
@@ -193,7 +249,7 @@ export default function DocumentPublishToggle( { disabled = false, postId } ) {
 					{ error && (
 						<p>
 							{ __(
-								'Could not check for public dependent documents.',
+								"Couldn't check for public dependent documents.",
 								'cortext'
 							) }
 						</p>

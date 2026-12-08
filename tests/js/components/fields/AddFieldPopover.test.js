@@ -5,8 +5,8 @@ jest.mock( '@wordpress/core-data', () => ( {
 	useEntityRecords: jest.fn(),
 } ) );
 
-jest.mock( '../../../../src/hooks/useCollectionFields', () => ( {
-	__esModule: true,
+jest.mock( '../../../../src/collections', () => ( {
+	...jest.requireActual( '../../../../src/collections' ),
 	buildFieldListQuery: jest.fn( ( ids ) => ( { include: ids } ) ),
 } ) );
 
@@ -84,13 +84,32 @@ describe( 'AddFieldPopover rollup config', () => {
 		).toBeInTheDocument();
 	} );
 
+	it( 'creates a Status as a select with one option per group', async () => {
+		render( <AddFieldPopover collectionId={ 5 } /> );
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Status' } ) );
+
+		await waitFor( () => expect( run ).toHaveBeenCalledTimes( 1 ) );
+		const payload = run.mock.calls[ 0 ][ 0 ];
+		expect( payload ).toMatchObject( {
+			title: 'Status',
+			type: 'select',
+			status_groups: true,
+		} );
+		expect( payload.options.map( ( o ) => o.group ) ).toEqual( [
+			'todo',
+			'in_progress',
+			'done',
+		] );
+	} );
+
 	it( 'orders rollup controls as relation, target field, then calculate', async () => {
 		render( <AddFieldPopover collectionId={ 5 } /> );
 
 		fireEvent.click( screen.getByRole( 'button', { name: 'Rollup' } ) );
 
 		const relation = await screen.findByLabelText( 'Relation' );
-		const target = screen.getByLabelText( 'Target field' );
+		const target = screen.getByLabelText( 'Target property' );
 		const calculate = screen.getByLabelText( 'Calculate' );
 		const controls = screen.getAllByRole( 'combobox' );
 
@@ -105,7 +124,7 @@ describe( 'AddFieldPopover rollup config', () => {
 		fireEvent.click( screen.getByRole( 'button', { name: 'Rollup' } ) );
 
 		await waitFor( () =>
-			expect( screen.getByLabelText( 'Target field' ) ).toHaveValue(
+			expect( screen.getByLabelText( 'Target property' ) ).toHaveValue(
 				'88'
 			)
 		);
@@ -131,7 +150,7 @@ describe( 'AddFieldPopover rollup config', () => {
 		fireEvent.click( screen.getByRole( 'button', { name: 'Rollup' } ) );
 
 		await waitFor( () =>
-			expect( screen.getByLabelText( 'Target field' ) ).toHaveValue(
+			expect( screen.getByLabelText( 'Target property' ) ).toHaveValue(
 				'88'
 			)
 		);
@@ -198,13 +217,13 @@ describe( 'AddFieldPopover rollup config', () => {
 
 		fireEvent.click( screen.getByRole( 'button', { name: 'Rollup' } ) );
 
-		await screen.findByLabelText( 'Target field' );
+		await screen.findByLabelText( 'Target property' );
 		expect( screen.queryByRole( 'option', { name: 'Sum' } ) ).toBeNull();
 		expect(
 			screen.queryByRole( 'option', { name: 'Latest date' } )
 		).toBeNull();
 
-		fireEvent.change( screen.getByLabelText( 'Target field' ), {
+		fireEvent.change( screen.getByLabelText( 'Target property' ), {
 			target: { value: '88' },
 		} );
 
@@ -231,12 +250,12 @@ describe( 'AddFieldPopover rollup config', () => {
 
 		fireEvent.click( screen.getByRole( 'button', { name: 'Rollup' } ) );
 
-		await screen.findByLabelText( 'Target field' );
+		await screen.findByLabelText( 'Target property' );
 		expect(
 			screen.queryByRole( 'option', { name: 'Earliest date' } )
 		).toBeNull();
 
-		fireEvent.change( screen.getByLabelText( 'Target field' ), {
+		fireEvent.change( screen.getByLabelText( 'Target property' ), {
 			target: { value: '89' },
 		} );
 
@@ -250,5 +269,98 @@ describe( 'AddFieldPopover rollup config', () => {
 			screen.getByRole( 'option', { name: 'Date range' } )
 		).toBeTruthy();
 		expect( screen.queryByRole( 'option', { name: 'Sum' } ) ).toBeNull();
+	} );
+} );
+
+describe( 'AddFieldPopover relation config', () => {
+	const collectionRecords = ( search ) =>
+		search === 'Archive'
+			? [ { id: 140, title: { raw: 'Archive', rendered: 'Archive' } } ]
+			: [ { id: 12, title: { raw: 'Clients', rendered: 'Clients' } } ];
+
+	beforeEach( () => {
+		// The combobox scrolls the highlighted suggestion into view; jsdom
+		// does not implement it.
+		window.Element.prototype.scrollIntoView = jest.fn();
+		useEntityRecords.mockImplementation( ( kind, name, query ) => {
+			if ( name === 'crtxt_document' && query?.cortext_collections ) {
+				return {
+					records: collectionRecords( query.search ),
+					isResolving: false,
+					hasResolved: true,
+				};
+			}
+			return { records: [] };
+		} );
+		useEntityRecord.mockImplementation( ( kind, name, id ) => ( {
+			record:
+				name === 'crtxt_document' && id === 5
+					? { id: 5, title: { raw: 'Projects' } }
+					: null,
+		} ) );
+	} );
+
+	it( 'relates to a collection found by search and names the reverse field after the source', async () => {
+		render( <AddFieldPopover collectionId={ 5 } /> );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Relation' } ) );
+
+		const target = screen.getByRole( 'combobox', { name: 'Related to' } );
+		fireEvent.focus( target );
+		fireEvent.change( target, { target: { value: 'Archive' } } );
+
+		const option = await screen.findByRole( 'option', {
+			name: 'Archive',
+		} );
+		fireEvent.click( option );
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Add relation' } )
+		);
+
+		await waitFor( () =>
+			expect( run ).toHaveBeenCalledWith(
+				expect.objectContaining( {
+					type: 'relation',
+					related_collection_id: 140,
+					reverse_title: 'Related Projects',
+				} )
+			)
+		);
+	} );
+} );
+
+describe( 'AddFieldPopover built-in properties', () => {
+	it( 'leaves them out, since they are shown from the view options', () => {
+		render( <AddFieldPopover collectionId={ 5 } /> );
+
+		expect( screen.queryByText( 'Built-in' ) ).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Last edited by' } )
+		).not.toBeInTheDocument();
+	} );
+} );
+
+describe( 'AddFieldPopover ID config', () => {
+	it( 'creates an ID with the typed prefix', async () => {
+		run.mockResolvedValue( { id: 101, type: 'unique_id' } );
+		const onCreate = jest.fn();
+		render( <AddFieldPopover collectionId={ 5 } onCreate={ onCreate } /> );
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'ID' } ) );
+		fireEvent.change( screen.getByLabelText( 'Prefix' ), {
+			target: { value: ' TASK ' },
+		} );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Add ID' } ) );
+
+		await waitFor( () =>
+			expect( run ).toHaveBeenCalledWith( {
+				title: 'ID',
+				type: 'unique_id',
+				id_prefix: 'TASK',
+			} )
+		);
+		expect( onCreate ).toHaveBeenCalledWith( {
+			id: 101,
+			type: 'unique_id',
+		} );
 	} );
 } );

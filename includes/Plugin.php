@@ -11,22 +11,35 @@ namespace Cortext;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Abilities\Abilities;
+use Cortext\Abilities\WriteAbilities;
 use Cortext\Admin\Screen;
+use Cortext\Block\Bookmark;
+use Cortext\Block\Callout;
 use Cortext\Block\DataView;
+use Cortext\Compat\IndexedDefaultMetadata;
+use Cortext\Documents\KindOfBackfill;
 use Cortext\Editor\DocumentCoverBlock;
 use Cortext\Editor\DocumentIconBlock;
 use Cortext\Editor\DocumentPropertiesBlock;
 use Cortext\Editor\RevisionMetaFormat;
 use Cortext\Editor\RevisionThrottle;
+use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\FieldValueIndex;
 use Cortext\Frontend\AdminBar;
 use Cortext\Frontend\Assets;
+use Cortext\Frontend\DesktopDocumentLinks;
 use Cortext\Frontend\MentionRenderer;
 use Cortext\Frontend\Template;
+use Cortext\Frontend\ToDoListRenderer;
 use Cortext\Media\CortextMedia;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentLastEditor;
+use Cortext\PostType\DocumentPlacement;
+use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
 use Cortext\PostType\TrashCascade;
 use Cortext\Rest\BacklinksController;
@@ -35,14 +48,17 @@ use Cortext\Rest\DocumentsController;
 use Cortext\Rest\ExperimentsController;
 use Cortext\Rest\FavoritesController;
 use Cortext\Rest\FieldsController;
-use Cortext\Notion\Importer as NotionImporter;
+use Cortext\Rest\ImportsController;
 use Cortext\Rest\NotionController;
+use Cortext\Rest\NotionExportController;
 use Cortext\Rest\PostLocksController;
 use Cortext\Rest\RecentsController;
 use Cortext\Rest\RestoreRevisionController;
 use Cortext\Rest\RowsController;
 use Cortext\Rest\SampleContentController;
 use Cortext\Rest\SidebarTreePreferencesController;
+use Cortext\Rest\TourController;
+use Cortext\Rest\TraitsController;
 use Cortext\Rest\WorkspaceHomeController;
 use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -60,13 +76,22 @@ final class Plugin {
 	}
 
 	public function boot(): void {
+		( new IndexedDefaultMetadata() )->register();
 		( new Screen() )->register();
 		( new Document() )->register();
 		( new DocumentIdentity() )->register();
+		( new DocumentLastEditor() )->register();
 		( new TraitTaxonomy() )->register();
+		( new UniqueIdField() )->register();
 		( new MentionTaxonomy() )->register();
 		( new Field() )->register();
 		( new FieldValueIndex() )->register();
+
+		( new DocumentWriteGuard() )->register();
+		( new DocumentFreeze() )->register();
+		( new DocumentPlacement() )->register();
+		( new KindOfBackfill() )->register();
+		( new Migrations() )->register();
 
 		$archive_cascade = new ArchiveCascade();
 		$archive_cascade->register();
@@ -83,6 +108,7 @@ final class Plugin {
 		( new DocumentPropertiesBlock() )->register();
 		( new FavoritesController() )->register();
 		( new FieldsController() )->register();
+		( new ImportsController() )->register();
 		( new BacklinksController() )->register();
 		( new DocumentLocatorController() )->register();
 		( new DocumentsController( null, $trash_cascade, $archive_cascade ) )->register();
@@ -93,16 +119,24 @@ final class Plugin {
 		( new RowsController() )->register();
 		( new SampleContentController() )->register();
 		( new SidebarTreePreferencesController() )->register();
+		( new TourController() )->register();
+		( new TraitsController() )->register();
 		( new WorkspaceHomeController() )->register();
 		( new NotionController() )->register();
-		( new NotionImporter() )->register();
+		( new NotionExportController() )->register();
 		( new AdminBar() )->register();
 		( new MentionRenderer() )->register();
+		( new ToDoListRenderer() )->register();
 		( new Template() )->register();
+		( new DesktopDocumentLinks() )->register();
 		( new Assets() )->register();
+		( new Bookmark() )->register();
 		( new DataView() )->register();
+		( new Callout() )->register();
 		( new CortextMedia() )->register();
 		( new Preferences() )->register();
+		( new Abilities() )->register();
+		( new WriteAbilities() )->register();
 	}
 
 	private function __construct() {}

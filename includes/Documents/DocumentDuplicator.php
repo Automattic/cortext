@@ -1,11 +1,13 @@
 <?php
 /**
  * Duplicates a document. The duplicate always inherits title, content,
- * excerpt, status, parent, icon, and thumbnail. If the source has
- * `cortext_fields` meta, its field posts are cloned and rollup references
- * remapped. If the source belongs to a collection (carries a trait term),
- * the term and field values are copied so the duplicate lands in the same
- * collection.
+ * excerpt, status, parent, icon, and thumbnail. If the source is a
+ * collection, its field posts are cloned, and everything that points at them
+ * (rollups, formulas, the row-detail layout and its own view) is moved over
+ * to the clones. It also keeps what the source is a kind of and its singular
+ * name. If the source belongs to collections (carries trait terms), its live
+ * memberships and their field values are copied so the duplicate lands in
+ * every collection the source lives in.
  *
  * @package Cortext
  */
@@ -17,9 +19,17 @@ namespace Cortext\Documents;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Fields\FieldTypeRegistry;
+use Cortext\Fields\OptionGroups;
+use Cortext\FieldValues\PlaceValue;
+use Cortext\Formula\Compiler as FormulaCompiler;
+use Cortext\Formula\FormulaError;
+use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Relations;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 use WP_Post;
@@ -36,9 +46,12 @@ final class DocumentDuplicator {
 		'description',
 		'default_value',
 		'options',
+		OptionGroups::META_KEY,
 		'number_format',
 		'date_format',
 		'expression',
+		'formula_result_type',
+		'formula_is_volatile',
 		'related_collection_id',
 		'relation_multiple',
 		'rollup_relation_field_id',
@@ -50,6 +63,8 @@ final class DocumentDuplicator {
 		'rollup_target_date_format',
 		'rollup_target_related_collection_id',
 		'rollup_target_relation_multiple',
+		'rollup_invalid',
+		'id_prefix',
 	);
 
 	public function __construct( private Documents $documents ) {}
@@ -59,7 +74,7 @@ final class DocumentDuplicator {
 	 *
 	 * @param WP_Post $source Source document post.
 	 *
-	 * @return array{document: WP_Post, collection_id: int, skipped_fields: array<int, array{id: int, title: string, reason: string}>}|WP_Error
+	 * @return array{document: WP_Post, collection_id: int, skipped_fields: array<int, array{id: int, title: string, reason: string}>}|WP_Error The active source remains the legacy collection id.
 	 */
 	public function duplicate( WP_Post $source ): array|WP_Error {
 		if ( Document::POST_TYPE !== $source->post_type ) {
@@ -70,15 +85,25 @@ final class DocumentDuplicator {
 			);
 		}
 
-		$parent          = (int) $source->post_parent > 0 ? get_post( (int) $source->post_parent ) : null;
-		$collection_post = $this->documents->find_trait_for_document( $source );
+		// The copy joins the collections the source lives in and leaves archived
+		// or trashed memberships behind. Without a live collection, an archived
+		// one holds the copy back just like an archived parent.
+		$parent                  = (int) $source->post_parent > 0 ? get_post( (int) $source->post_parent ) : null;
+		$collections             = $this->documents->find_visible_traits_for_document( $source );
+		$has_live_collection     = count( $this->documents->find_live_traits_for_document( $source ) ) > 0;
+		$has_archived_collection = count(
+			array_filter(
+				$collections,
+				static fn( WP_Post $collection ): bool => Documents::STATUS_ARCHIVED === $collection->post_status
+			)
+		) > 0;
 		if (
 			( $parent instanceof WP_Post && Documents::STATUS_ARCHIVED === $parent->post_status )
-			|| ( $collection_post instanceof WP_Post && Documents::STATUS_ARCHIVED === $collection_post->post_status )
+			|| ( ! $has_live_collection && $has_archived_collection )
 		) {
 			return new WP_Error(
 				'cortext_duplicate_archived_container',
-				__( 'Restore the archived parent or collection before making a copy.', 'cortext' ),
+				__( 'Unarchive the parent or collection before making a copy.', 'cortext' ),
 				array( 'status' => 409 )
 			);
 		}
@@ -87,9 +112,9 @@ final class DocumentDuplicator {
 			array(
 				'post_type'    => Document::POST_TYPE,
 				'post_status'  => in_array( $source->post_status, array( 'auto-draft', Documents::STATUS_ARCHIVED ), true ) ? 'private' : $source->post_status,
-				'post_title'   => $this->copy_title( $source ),
-				'post_content' => $source->post_content,
-				'post_excerpt' => $source->post_excerpt,
+				'post_title'   => wp_slash( $this->copy_title( $source ) ),
+				'post_content' => wp_slash( $source->post_content ),
+				'post_excerpt' => wp_slash( $source->post_excerpt ),
 				'post_parent'  => (int) $source->post_parent,
 			),
 			true
@@ -98,23 +123,31 @@ final class DocumentDuplicator {
 			return $new_id;
 		}
 		$new_id = (int) $new_id;
+		if ( ! DocumentPlacement::is_in_tree( (int) $source->ID ) ) {
+			DocumentPlacement::place_outside_tree( $new_id );
+		}
 
 		$skipped_fields = array();
 		if ( Document::is_collection_post( $source ) ) {
-			$skipped_fields = $this->clone_schema( (int) $source->ID, $new_id );
+			[ $skipped_fields, $field_id_map ] = $this->clone_schema( (int) $source->ID, $new_id );
+			$this->copy_collection_settings( $source, $new_id, $field_id_map );
 			// Designate the duplicate a collection through its own mirror term.
 			// Cloning fields creates the term as a side effect of the
 			// `cortext_fields` write, but an empty source (or one whose only
 			// fields are skipped relations) clones no field meta, so create it
-			// explicitly. This also seeds the self-referencing data-view body
-			// and drops the copied source one.
+			// explicitly. It also seeds a self-referencing data-view body when
+			// the source had none to carry over.
 			( new TraitTaxonomy() )->ensure_mirror_term( $new_id );
 		}
 
-		$collection_id = 0;
-		if ( $collection_post instanceof WP_Post ) {
-			$collection_id = (int) $collection_post->ID;
-			$result        = $this->copy_membership_and_values( $source, $new_id, $collection_id );
+		$collection_ids    = array_map(
+			static fn( WP_Post $collection ): int => (int) $collection->ID,
+			$collections
+		);
+		$source_collection = $this->documents->find_trait_for_document( $source );
+		$collection_id     = $source_collection instanceof WP_Post ? (int) $source_collection->ID : 0;
+		if ( count( $collection_ids ) > 0 ) {
+			$result = $this->copy_memberships_and_values( $source, $new_id, $collection_ids );
 			if ( $result instanceof WP_Error ) {
 				$this->delete_partial_duplicate( $new_id );
 				return $result;
@@ -128,7 +161,7 @@ final class DocumentDuplicator {
 		if ( ! $document instanceof WP_Post ) {
 			return new WP_Error(
 				'cortext_duplicate_failed',
-				__( 'Document could not be created.', 'cortext' ),
+				__( 'Couldn\'t create the document.', 'cortext' ),
 				array( 'status' => 500 )
 			);
 		}
@@ -154,12 +187,12 @@ final class DocumentDuplicator {
 
 	/**
 	 * Clones the source's `cortext_fields` schema onto the target. Relations
-	 * are reported in `skipped_fields`; see tech-debt.md#54.
+	 * are reported as skipped; see tech-debt.md#54.
 	 *
 	 * @param int $source_id Source document id.
 	 * @param int $target_id Newly created document id.
 	 *
-	 * @return array<int, array{id: int, title: string, reason: string}>
+	 * @return array{0: array<int, array{id: int, title: string, reason: string}>, 1: array<string, int>} Skipped fields, and the clone of each source field id.
 	 */
 	private function clone_schema( int $source_id, int $target_id ): array {
 		$source_field_ids = Document::collection_field_ids( $source_id );
@@ -188,7 +221,7 @@ final class DocumentDuplicator {
 			foreach ( self::FIELD_META_WHITELIST as $key ) {
 				$value = get_post_meta( $source_field_id, $key, true );
 				if ( '' !== $value && null !== $value ) {
-					$meta[ $key ] = (string) $value;
+					$meta[ $key ] = wp_slash( (string) $value );
 				}
 			}
 
@@ -199,7 +232,7 @@ final class DocumentDuplicator {
 				array(
 					'post_type'   => Field::POST_TYPE,
 					'post_status' => 'private',
-					'post_title'  => $clone_title,
+					'post_title'  => wp_slash( $clone_title ),
 					'meta_input'  => $meta,
 				),
 				true
@@ -218,7 +251,111 @@ final class DocumentDuplicator {
 		}
 
 		$this->remap_rollup_references( $field_id_map );
-		return $skipped;
+		foreach ( $field_id_map as $source_field_id => $new_field_id ) {
+			$this->recompile_formula( (int) $source_field_id, $new_field_id, $target_id, $field_id_map );
+		}
+		return array( $skipped, $field_id_map );
+	}
+
+	/**
+	 * Compiles a cloned formula against the new collection. Its references
+	 * resolve through the source's, moved to the cloned fields, because the
+	 * clones carry new titles. A formula that doesn't compile on the source
+	 * stays uncompiled on the copy too.
+	 *
+	 * @param int               $source_field_id Source field id.
+	 * @param int               $new_field_id    Cloned field id.
+	 * @param int               $target_id       Newly created collection id.
+	 * @param array<string,int> $field_id_map    Clone of each source field id.
+	 */
+	private function recompile_formula( int $source_field_id, int $new_field_id, int $target_id, array $field_id_map ): void {
+		if ( 'formula' !== get_post_meta( $new_field_id, 'type', true ) ) {
+			return;
+		}
+
+		$refs = FormulaCompiler::stored_refs( $source_field_id );
+		foreach ( $refs as $name => $ref ) {
+			if ( isset( $ref['id'] ) && isset( $field_id_map[ (string) $ref['id'] ] ) ) {
+				$refs[ $name ]['id'] = $field_id_map[ (string) $ref['id'] ];
+			}
+		}
+
+		$expression = (string) get_post_meta( $new_field_id, 'expression', true );
+		try {
+			$compiled = ( new FormulaCompiler() )->compile( $expression, $target_id, $new_field_id, $refs );
+		} catch ( FormulaError ) {
+			return;
+		}
+		FormulaCompiler::persist( $new_field_id, $expression, $compiled );
+	}
+
+	/**
+	 * Copies what defines a collection beyond its fields: the collections it
+	 * is a kind of, its singular name, and its row-detail layout and own view
+	 * pointed at the cloned fields.
+	 *
+	 * @param WP_Post           $source       Source collection.
+	 * @param int               $target_id    Newly created collection id.
+	 * @param array<string,int> $field_id_map Clone of each source field id.
+	 */
+	private function copy_collection_settings( WP_Post $source, int $target_id, array $field_id_map ): void {
+		TraitHierarchy::set_parents( $target_id, TraitHierarchy::parents( (int) $source->ID ) );
+
+		$singular_name = (string) get_post_meta( (int) $source->ID, Document::SINGULAR_NAME_META, true );
+		if ( '' !== $singular_name ) {
+			update_post_meta( $target_id, Document::SINGULAR_NAME_META, wp_slash( $singular_name ) );
+		}
+
+		$layout = get_post_meta( (int) $source->ID, 'cortext_detail_layout', true );
+		if ( is_array( $layout ) && array() !== $layout ) {
+			update_post_meta( $target_id, 'cortext_detail_layout', $this->remap_field_keys( $layout, $field_id_map ) );
+		}
+
+		// Rebuild the body from the source's, whose own views point at the
+		// source and would be dropped from the copy as foreign.
+		$blocks   = parse_blocks( $source->post_content );
+		$has_view = false;
+		foreach ( $blocks as $index => $block ) {
+			if ( 'cortext/data-view' !== $block['blockName'] || (int) ( $block['attrs']['collectionId'] ?? 0 ) !== (int) $source->ID ) {
+				continue;
+			}
+			$has_view                                  = true;
+			$blocks[ $index ]['attrs']['collectionId'] = $target_id;
+			if ( isset( $block['attrs']['view'] ) && is_array( $block['attrs']['view'] ) ) {
+				$blocks[ $index ]['attrs']['view'] = $this->remap_field_keys( $block['attrs']['view'], $field_id_map );
+			}
+		}
+		if ( $has_view ) {
+			wp_update_post(
+				array(
+					'ID'           => $target_id,
+					'post_content' => wp_slash( serialize_blocks( $blocks ) ),
+				)
+			);
+		}
+	}
+
+	/**
+	 * Swaps every `field-<id>` key or value for the clone's. Fields that
+	 * weren't cloned keep their key; the editor drops properties a collection
+	 * doesn't have.
+	 *
+	 * @param array<mixed>      $value        Layout or view settings.
+	 * @param array<string,int> $field_id_map Clone of each source field id.
+	 * @return array<mixed>
+	 */
+	private function remap_field_keys( array $value, array $field_id_map ): array {
+		$remap  = static function ( mixed $item ) use ( $field_id_map ): mixed {
+			if ( ! is_string( $item ) || 1 !== preg_match( '/^field-(\d+)$/', $item, $matches ) || ! isset( $field_id_map[ $matches[1] ] ) ) {
+				return $item;
+			}
+			return 'field-' . $field_id_map[ $matches[1] ];
+		};
+		$result = array();
+		foreach ( $value as $key => $item ) {
+			$result[ $remap( $key ) ] = is_array( $item ) ? $this->remap_field_keys( $item, $field_id_map ) : $remap( $item );
+		}
+		return $result;
 	}
 
 	private function remap_rollup_references( array $field_id_map ): void {
@@ -236,24 +373,45 @@ final class DocumentDuplicator {
 	}
 
 	/**
-	 * Reuses the source's trait term so the duplicate joins the same
-	 * collection, then copies each field value defined by that collection.
+	 * Reuses the given trait terms so the duplicate joins the same
+	 * collections, along with every collection those are a kind of, then
+	 * copies every distinct writable field once. Formula values are
+	 * recomputed after their inputs have been copied rather than carrying
+	 * over stale materialized output from the source.
 	 *
-	 * @param WP_Post $source        Source document.
-	 * @param int     $target_id     Newly created document id.
-	 * @param int     $collection_id Collection the source belongs to.
+	 * @param WP_Post $source         Source document.
+	 * @param int     $target_id      Newly created document id.
+	 * @param int[]   $collection_ids Collections the source belongs to.
 	 */
-	private function copy_membership_and_values( WP_Post $source, int $target_id, int $collection_id ): bool|WP_Error {
-		$trait_term_id = Relations::trait_term_id_for_collection( $collection_id );
-		if ( $trait_term_id > 0 ) {
-			wp_set_object_terms( $target_id, array( $trait_term_id ), TraitTaxonomy::TAXONOMY );
+	private function copy_memberships_and_values( WP_Post $source, int $target_id, array $collection_ids ): bool|WP_Error {
+		$collection_ids = TraitHierarchy::closure( $collection_ids );
+		$trait_term_ids = array();
+		$field_ids      = array();
+
+		foreach ( $collection_ids as $collection_id ) {
+			$trait_term_id = Relations::trait_term_id_for_collection( $collection_id );
+			if ( $trait_term_id < 1 ) {
+				return new WP_Error(
+					'cortext_duplicate_membership_missing',
+					__( 'A collection membership could not be copied.', 'cortext' ),
+					array( 'status' => 500 )
+				);
+			}
+			$trait_term_ids[] = $trait_term_id;
+			foreach ( Document::collection_field_ids( $collection_id ) as $field_id ) {
+				$field_ids[ (int) $field_id ] = true;
+			}
 		}
 
-		$field_ids = Document::collection_field_ids( $collection_id );
-		foreach ( $field_ids as $field_id ) {
+		$set = wp_set_object_terms( $target_id, $trait_term_ids, TraitTaxonomy::TAXONOMY, false );
+		if ( $set instanceof WP_Error ) {
+			return $set;
+		}
+
+		foreach ( array_keys( $field_ids ) as $field_id ) {
 			$field_type = (string) get_post_meta( $field_id, 'type', true );
 
-			if ( 'rollup' === $field_type ) {
+			if ( FieldTypeRegistry::is_computed( $field_type ) ) {
 				continue;
 			}
 
@@ -274,19 +432,28 @@ final class DocumentDuplicator {
 			}
 
 			$key = Relations::meta_key( $field_id );
-			if ( 'multiselect' === $field_type ) {
+			if ( in_array( $field_type, array( 'multiselect', 'files' ), true ) ) {
 				foreach ( get_post_meta( (int) $source->ID, $key, false ) as $value ) {
 					if ( '' !== $value && null !== $value ) {
-						add_post_meta( $target_id, $key, $value );
+						add_post_meta( $target_id, $key, wp_slash( $value ) );
 					}
 				}
 				continue;
 			}
 
-			$value = get_post_meta( (int) $source->ID, $key, true );
-			if ( '' !== $value && null !== $value ) {
-				update_post_meta( $target_id, $key, $value );
+			$keys = PlaceValue::TYPE === $field_type
+				? array( $key, PlaceValue::coords_key( $field_id ) )
+				: array( $key );
+			foreach ( $keys as $copy_key ) {
+				$value = get_post_meta( (int) $source->ID, $copy_key, true );
+				if ( '' !== $value && null !== $value ) {
+					update_post_meta( $target_id, $copy_key, wp_slash( $value ) );
+				}
 			}
+		}
+
+		foreach ( $collection_ids as $collection_id ) {
+			FormulaMaterializer::recompute_row( $collection_id, $target_id );
 		}
 
 		return true;
@@ -309,7 +476,7 @@ final class DocumentDuplicator {
 	private function copy_icon( WP_Post $source, int $target_id ): void {
 		$icon = (string) get_post_meta( (int) $source->ID, 'cortext_document_icon', true );
 		if ( '' !== $icon ) {
-			update_post_meta( $target_id, 'cortext_document_icon', $icon );
+			update_post_meta( $target_id, 'cortext_document_icon', wp_slash( $icon ) );
 		}
 	}
 

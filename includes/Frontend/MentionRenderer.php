@@ -15,22 +15,11 @@ use Cortext\Documents;
 use Cortext\Mention\Mention;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
-use Cortext\Taxonomy\TraitTaxonomy;
+use Cortext\PostType\DocumentPlacement;
+use Cortext\PostType\SvgIcon;
 use WP_Post;
 
 final class MentionRenderer {
-
-	private const ICON_COLORS = array(
-		'gray'   => '#9ca3af',
-		'brown'  => '#92400e',
-		'orange' => '#f97316',
-		'yellow' => '#eab308',
-		'green'  => '#22c55e',
-		'blue'   => '#3b82f6',
-		'purple' => '#a855f7',
-		'pink'   => '#ec4899',
-		'red'    => '#ef4444',
-	);
 
 	public function register(): void {
 		add_filter( 'the_content', array( $this, 'refresh_mentions' ), 12 );
@@ -147,10 +136,21 @@ final class MentionRenderer {
 				}
 			}
 
+			// An SVG drawing is the mention's mask, like a library glyph,
+			// painted in its color or the text's.
+			$svg = 'svg' === ( $decoded['type'] ?? '' ) ? SvgIcon::clean( $decoded ) : null;
+			if ( null !== $svg ) {
+				return sprintf(
+					' style="--cortext-mention-icon-mask: url(\'%s\');%s"',
+					esc_attr( 'data:image/svg+xml,' . rawurlencode( SvgIcon::markup( $svg ) ) ),
+					isset( $svg['color'] ) ? ' --cortext-mention-icon-color: ' . esc_attr( DocumentIdentity::ICON_COLORS[ $svg['color'] ] ) . ';' : ''
+				);
+			}
+
 			if ( 'wp' === ( $decoded['type'] ?? '' ) && is_string( $decoded['name'] ?? null ) && '' !== $decoded['name'] ) {
 				$color = is_string( $decoded['color'] ?? null ) ? (string) $decoded['color'] : '';
-				$style = isset( self::ICON_COLORS[ $color ] )
-					? ' style="--cortext-mention-icon-color: ' . esc_attr( self::ICON_COLORS[ $color ] ) . ';"'
+				$style = isset( DocumentIdentity::ICON_COLORS[ $color ] )
+					? ' style="--cortext-mention-icon-color: ' . esc_attr( DocumentIdentity::ICON_COLORS[ $color ] ) . ';"'
 					: '';
 				return sprintf(
 					' data-crtxt-icon-wp="%1$s"%2$s',
@@ -177,8 +177,7 @@ final class MentionRenderer {
 			);
 		}
 
-		$terms = wp_get_object_terms( $post->ID, TraitTaxonomy::TAXONOMY, array( 'fields' => 'ids' ) );
-		if ( is_array( $terms ) && count( $terms ) > 0 ) {
+		if ( ! DocumentPlacement::is_in_tree( (int) $post->ID ) ) {
 			return (string) wp_json_encode(
 				array(
 					'type' => 'wp',

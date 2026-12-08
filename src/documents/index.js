@@ -10,8 +10,8 @@ export {
 	useFavoriteToggle,
 } from './hooks';
 export { useCreateDocument, useCreateCollectionDocument } from './actions';
-export { documentTitle } from './title';
-export { listIconForRecord } from './icons';
+export { collectionHint, documentTitle } from './title';
+export { COLLECTION_ICON, listIconForRecord } from './icons';
 export { documentUri } from './uri';
 export {
 	favoriteKey,

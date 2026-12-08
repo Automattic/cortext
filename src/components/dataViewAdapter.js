@@ -1,9 +1,14 @@
 import { COVER_FIELD_ID, MIN_WIDTHS, TITLE_FIELD_ID } from './dataViewColumns';
+import {
+	BOARD_LAYOUT_TYPE,
+	DATA_VIEW_FIELD_LAYOUT_TYPES,
+	DATA_VIEW_LAYOUT_TYPES,
+	dataViewsLayoutType,
+	normalizeLayoutType,
+} from './dataViewLayouts';
 
 // tech-debt.md#td-dataviews-view-state-shape: DataViews only carries the active layout shape. Cortext keeps
 // per-layout buckets and hydrates the active shape before rendering.
-export const DATA_VIEW_LAYOUT_TYPES = [ 'table', 'grid', 'list' ];
-export const DATA_VIEW_FIELD_LAYOUT_TYPES = [ 'grid', 'list' ];
 export const DEFAULT_GRID_PREVIEW_SIZE = 230;
 
 export const DEFAULT_LAYOUTS = {
@@ -12,6 +17,8 @@ export const DEFAULT_LAYOUTS = {
 	list: {},
 };
 
+export const BOARD_STATUS_COLUMNS = [ 'options', 'groups' ];
+
 const DEFAULT_TABLE_TITLE_WIDTH = 320;
 const UNSUPPORTED_DATAVIEWS_KEYS = [ 'infiniteScrollEnabled', 'startPosition' ];
 
@@ -19,10 +26,6 @@ function isObject( value ) {
 	return Boolean(
 		value && typeof value === 'object' && ! Array.isArray( value )
 	);
-}
-
-function normalizeType( type ) {
-	return DATA_VIEW_LAYOUT_TYPES.includes( type ) ? type : 'table';
 }
 
 function cloneLayout( layout ) {
@@ -141,6 +144,26 @@ function layoutForGridDataViews( layout ) {
 	return nextLayout;
 }
 
+// A board column is as wide as a grid card, so the grid's preview size and
+// density options size the board too. `groupField` and `statusColumns` are the
+// board's own settings, which DataViews never sees.
+function layoutForBoard( layout ) {
+	const sourceLayout = cloneLayout( layout );
+	const nextLayout = layoutForGridDataViews( sourceLayout );
+
+	if (
+		typeof sourceLayout.groupField === 'string' &&
+		sourceLayout.groupField
+	) {
+		nextLayout.groupField = sourceLayout.groupField;
+	}
+	if ( BOARD_STATUS_COLUMNS.includes( sourceLayout.statusColumns ) ) {
+		nextLayout.statusColumns = sourceLayout.statusColumns;
+	}
+
+	return nextLayout;
+}
+
 function defaultLayoutForType( type ) {
 	return cloneLayout( DEFAULT_LAYOUTS[ type ]?.layout );
 }
@@ -153,6 +176,9 @@ export function layoutForType( type, layout ) {
 
 	if ( type === 'grid' ) {
 		return layoutForGridDataViews( nextLayout );
+	}
+	if ( type === BOARD_LAYOUT_TYPE ) {
+		return layoutForBoard( nextLayout );
 	}
 
 	return nextLayout;
@@ -183,7 +209,7 @@ function displayFields( fields = [] ) {
 }
 
 function layoutByTypeFromView( view = {} ) {
-	const currentType = normalizeType( view?.type );
+	const currentType = normalizeLayoutType( view?.type );
 	const buckets = {};
 	const stored = isObject( view?.layoutByType ) ? view.layoutByType : {};
 
@@ -235,15 +261,27 @@ function withActiveLayout( view, type, layoutByType, fieldsByType, options ) {
 
 	next.titleField = TITLE_FIELD_ID;
 	delete next.showTitle;
-	if ( type === 'grid' && ! next.mediaField ) {
+	next.fields = fieldsByType[ type ] ?? [];
+
+	if ( type === BOARD_LAYOUT_TYPE ) {
+		// tech-debt.md#td-dataviews-custom-layouts: DataViews renders the board's
+		// toolbar as a grid. The board shows every row in its columns, so
+		// DataViews gets no page to cut, and no groups: the columns are the
+		// groups.
+		next.type = dataViewsLayoutType( type );
+		next.layout = layoutForGridDataViews( layout );
+		delete next.groupBy;
+		delete next.page;
+		delete next.perPage;
+	}
+	if ( next.type === 'grid' && ! next.mediaField ) {
 		next.mediaField = COVER_FIELD_ID;
 	}
-	next.fields = fieldsByType[ type ] ?? [];
 	return next;
 }
 
 export function adaptViewForDataViews( view = {}, options = {} ) {
-	const type = normalizeType( view?.type );
+	const type = normalizeLayoutType( view?.type );
 	return withActiveLayout(
 		view,
 		type,
@@ -253,9 +291,36 @@ export function adaptViewForDataViews( view = {}, options = {} ) {
 	);
 }
 
+// DataViews reports a board view as a grid. A grid change on a board view is
+// a change to the board.
+function nextTypeFromDataViews( previousType, nextView ) {
+	if (
+		previousType === BOARD_LAYOUT_TYPE &&
+		nextView?.type === dataViewsLayoutType( BOARD_LAYOUT_TYPE )
+	) {
+		return BOARD_LAYOUT_TYPE;
+	}
+	return normalizeLayoutType( nextView?.type );
+}
+
 export function mergeDataViewsChange( previousView = {}, nextView = {} ) {
-	const previousType = normalizeType( previousView?.type );
-	const nextType = normalizeType( nextView?.type );
+	return mergeViewChange(
+		previousView,
+		nextView,
+		nextTypeFromDataViews(
+			normalizeLayoutType( previousView?.type ),
+			nextView
+		)
+	);
+}
+
+// Switches the layout, keeping each layout's own settings.
+export function changeLayoutType( previousView = {}, type ) {
+	return mergeViewChange( previousView, {}, normalizeLayoutType( type ) );
+}
+
+function mergeViewChange( previousView, nextView, nextType ) {
+	const previousType = normalizeLayoutType( previousView?.type );
 	const layoutByType = layoutByTypeFromView( previousView );
 	const fieldsByType = fieldsByTypeFromView( previousView );
 
@@ -276,13 +341,18 @@ export function mergeDataViewsChange( previousView = {}, nextView = {} ) {
 		);
 	}
 	if ( previousType === nextType && isObject( nextView?.layout ) ) {
-		const nextLayout =
-			nextType === 'table'
-				? withoutInjectedTableTitleDefaults(
-						layoutByType[ nextType ],
-						nextView.layout
-				  )
-				: nextView.layout;
+		let nextLayout = nextView.layout;
+		if ( nextType === 'table' ) {
+			nextLayout = withoutInjectedTableTitleDefaults(
+				layoutByType[ nextType ],
+				nextView.layout
+			);
+		} else if ( nextType === BOARD_LAYOUT_TYPE ) {
+			nextLayout = {
+				...layoutByType[ nextType ],
+				...nextView.layout,
+			};
+		}
 		layoutByType[ nextType ] = layoutForType( nextType, nextLayout );
 	}
 

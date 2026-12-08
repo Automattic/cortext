@@ -32,7 +32,7 @@ Shell colors are controlled by CSS custom properties:
   state overlays (so dark mode can override via
   `.cortext-root[data-theme="dark"]`).
 - `src/styles/_tokens-row-detail.scss`: row-detail tokens. Scoped to
-  `.cortext-row-detail, .cortext-row-detail-modal`. Light-only by design;
+  `.cortext-row-detail`. Light-only by design;
   see "current behavior" above.
 
 The tokens are useful for local experiments, but they are not a public
@@ -44,7 +44,7 @@ changes should stay out of scope.
 
 `var(--cortext-accent)` is the brand color for Cortext-rendered UI:
 sidebar primary buttons, popover focus rings, row-detail input focus
-rings, drag/drop indicators, the beta notice icon, cell link color,
+rings, drag/drop indicators, cell link color,
 relation chip focus, format-submenu selected tile, the canvas progress
 bar, and so on.
 

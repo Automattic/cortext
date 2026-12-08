@@ -1,7 +1,9 @@
 <?php
 /**
- * Per-document icon (emoji or uploaded image) for any post type that opts into
- * the `cortext-document` capability.
+ * Per-document icon (emoji, uploaded image, library glyph or SVG drawing)
+ * for any post type that opts into the `cortext-document` capability, plus
+ * the server-seeded header blocks: every document is created with the
+ * locked title and properties blocks.
  *
  * `Document::register_post_type()` calls `register_for_post_type()` right after
  * `register_post_type()` so the `crtxt_document` type opts in. The helper stays
@@ -17,13 +19,27 @@ namespace Cortext\PostType;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Editor\DocumentCoverBlock;
+use Cortext\Editor\DocumentIconBlock;
+use Cortext\Editor\DocumentPropertiesBlock;
+
 final class DocumentIdentity {
 
 	/**
-	 * Stored as a JSON string. Three shapes:
+	 * Lock shared by the header blocks so they cannot be moved or removed.
+	 */
+	private const HEADER_LOCK = array(
+		'move'   => true,
+		'remove' => true,
+	);
+
+	/**
+	 * Stored as a JSON string. Four shapes:
 	 *   - emoji: {"type":"emoji","value":"📘"}
 	 *   - image: {"type":"image","id":123}
 	 *   - wp: {"type":"wp","name":"home","color":"blue"}
+	 *   - svg: {"type":"svg","viewBox":"0 0 20 20","paths":[{"d":"…"}],"color":"blue"},
+	 *     see `SvgIcon`
 	 * Empty string means no icon (each surface picks its own fallback).
 	 *
 	 * Single key keeps the registration simple and lets the React shell
@@ -32,9 +48,28 @@ final class DocumentIdentity {
 	 */
 	public const META_KEY = 'cortext_document_icon';
 
+	/**
+	 * Named colors a library glyph or an SVG drawing can take, the palette
+	 * the React picker exposes (`src/components/iconColors.js`), with the
+	 * CSS each one paints. No color means the text color.
+	 */
+	public const ICON_COLORS = array(
+		'gray'   => '#9ca3af',
+		'brown'  => '#92400e',
+		'orange' => '#f97316',
+		'yellow' => '#eab308',
+		'green'  => '#22c55e',
+		'blue'   => '#3b82f6',
+		'purple' => '#a855f7',
+		'pink'   => '#ec4899',
+		'red'    => '#ef4444',
+	);
+
 	public function register(): void {
-		// Add the locked title block on create so the first editor render
-		// already has it.
+		// Add the locked title and properties blocks on create so the first
+		// editor render already has them. Every document carries the
+		// properties block, so joining or leaving a collection never has to
+		// rewrite the content; outside a collection it renders nothing.
 		add_filter( 'wp_insert_post_data', array( $this, 'prepend_header_blocks' ), 10, 2 );
 		add_filter( 'wp_post_revision_meta_keys', array( $this, 'revision_meta_keys' ), 10, 2 );
 		add_action( 'rest_api_init', array( $this, 'register_revision_rest_fields' ) );
@@ -114,22 +149,16 @@ final class DocumentIdentity {
 
 	/**
 	 * Returns the canonical locked title block markup that should sit
-	 * at the top of every cortext document. Used by the seeder for direct
-	 * inserts and by the wp_insert_post_data filter below.
-	 *
-	 * Note: prepending `core/post-title` to `post_content` makes the
-	 * public template render the title twice (the_title + the block's
-	 * own resolution of `post_title`). See tech-debt.md#td-public-title-double-render for the
-	 * architectural fix that drops the block from content entirely.
+	 * at the top of every cortext document. `with_identity_blocks` and
+	 * `with_properties_block` add it to content that has no title. The
+	 * public template prints no title of its own, so this block is the one
+	 * that renders it there.
 	 */
 	public static function header_blocks_markup(): string {
 		$attrs = array(
 			// Render the title as the page <h1>; the block defaults to <h2>.
 			'level' => 1,
-			'lock'  => array(
-				'move'   => true,
-				'remove' => true,
-			),
+			'lock'  => self::HEADER_LOCK,
 		);
 
 		$blocks = array(
@@ -146,8 +175,118 @@ final class DocumentIdentity {
 	}
 
 	/**
-	 * Adds the locked title block to new Cortext documents unless the content
-	 * already has one. Updates return unchanged.
+	 * Returns the locked `cortext/document-properties` block markup that sits
+	 * right after the title on rows.
+	 */
+	public static function properties_block_markup(): string {
+		return self::locked_block_markup( DocumentPropertiesBlock::BLOCK_NAME );
+	}
+
+	/**
+	 * Returns the locked `cortext/document-icon` block markup that sits right
+	 * before the title, as the editor saves it.
+	 */
+	public static function icon_block_markup(): string {
+		return self::locked_block_markup( DocumentIconBlock::BLOCK_NAME );
+	}
+
+	/**
+	 * Returns the locked `cortext/document-cover` block markup that opens the
+	 * content, as the editor saves it. `align` stays out because `full` is
+	 * its default.
+	 */
+	public static function cover_block_markup(): string {
+		return self::locked_block_markup( DocumentCoverBlock::BLOCK_NAME );
+	}
+
+	private static function locked_block_markup( string $block_name ): string {
+		return serialize_block(
+			array(
+				'blockName'    => $block_name,
+				'attrs'        => array( 'lock' => self::HEADER_LOCK ),
+				'innerBlocks'  => array(),
+				'innerHTML'    => '',
+				'innerContent' => array(),
+			)
+		);
+	}
+
+	/**
+	 * Adds the icon and cover blocks a document with that meta needs, in the
+	 * editor's order: cover, icon, title, properties. Also adds the title and
+	 * properties blocks when missing. Blocks already present stay where they
+	 * are and the rest of the content keeps every byte. Writers that set the
+	 * icon or cover meta without the editor open build content with this, so
+	 * read-only and public views show them.
+	 *
+	 * @param string $content Unslashed post content.
+	 * @param bool   $icon    Whether the document has an icon.
+	 * @param bool   $cover   Whether the document has a cover.
+	 */
+	public static function with_identity_blocks( string $content, bool $icon, bool $cover ): string {
+		$content = self::with_properties_block( $content );
+		if ( null === self::title_block_bounds( $content ) ) {
+			$content = self::header_blocks_markup() . $content;
+		}
+		if ( $icon && ! has_block( DocumentIconBlock::BLOCK_NAME, $content ) ) {
+			$title_start = self::title_block_bounds( $content )[0];
+			$content     = substr( $content, 0, $title_start ) . self::icon_block_markup() . substr( $content, $title_start );
+		}
+		if ( $cover && ! has_block( DocumentCoverBlock::BLOCK_NAME, $content ) ) {
+			$content = self::cover_block_markup() . $content;
+		}
+		return $content;
+	}
+
+	/**
+	 * Adds the properties block right after the title, leaving the rest of the
+	 * content as stored. Content without a title gets both. Writers that skip
+	 * `wp_insert_post` or replace a document's content build it with this.
+	 *
+	 * @param string $content Unslashed post content.
+	 */
+	public static function with_properties_block( string $content ): string {
+		if ( has_block( DocumentPropertiesBlock::BLOCK_NAME, $content ) ) {
+			return $content;
+		}
+		$title = self::title_block_bounds( $content );
+		if ( null === $title ) {
+			return self::header_blocks_markup() . self::properties_block_markup() . $content;
+		}
+		$title_end = $title[1];
+		return substr( $content, 0, $title_end ) . self::properties_block_markup() . substr( $content, $title_end );
+	}
+
+	/**
+	 * Byte offsets where the first `core/post-title` block in serialized
+	 * content starts and ends, or null when there is none. Splicing at these
+	 * offsets leaves the rest of the content byte for byte as stored.
+	 *
+	 * The serializer escapes `--` inside block attributes, so the first `-->`
+	 * after the opener always closes the block comment.
+	 *
+	 * @param string $content Unslashed post content.
+	 * @return array{0:int,1:int}|null Start and end offsets.
+	 */
+	private static function title_block_bounds( string $content ): ?array {
+		if ( ! preg_match( '#<!--\s+wp:(?:core/)?post-title(?=[\s/]).*?(/)?-->#s', $content, $opener, PREG_OFFSET_CAPTURE ) ) {
+			return null;
+		}
+		$opener_start = $opener[0][1];
+		$opener_end   = $opener_start + strlen( $opener[0][0] );
+		if ( ! empty( $opener[1][0] ) ) {
+			return array( $opener_start, $opener_end );
+		}
+		if ( ! preg_match( '#<!--\s+/wp:(?:core/)?post-title\s+-->#', $content, $closer, PREG_OFFSET_CAPTURE, $opener_end ) ) {
+			return null;
+		}
+		return array( $opener_start, $closer[0][1] + strlen( $closer[0][0] ) );
+	}
+
+	/**
+	 * Adds the locked title and properties blocks to new Cortext documents,
+	 * keeping whichever of them the content already has. Updates return
+	 * unchanged.
 	 *
 	 * @param array $data    Slashed post data about to be inserted.
 	 * @param array $postarr Original input passed to wp_insert_post.
@@ -158,22 +297,16 @@ final class DocumentIdentity {
 			return $data;
 		}
 
-		// Only prepend the title on create; updates always carry an `ID`.
+		// Only seed on create; updates always carry an `ID`.
 		if ( ! empty( $postarr['ID'] ) ) {
 			return $data;
 		}
 
-		$content = (string) ( $data['post_content'] ?? '' );
-		// Already has the title marker? Leave it alone; the seeder
-		// may have added it first, and other paths might too.
-		if (
-			str_contains( $content, '<!-- wp:post-title' ) ||
-			str_contains( $content, '<!-- wp:core/post-title' )
-		) {
-			return $data;
+		$content = wp_unslash( (string) ( $data['post_content'] ?? '' ) );
+		$next    = self::with_identity_blocks( $content, false, false );
+		if ( $next !== $content ) {
+			$data['post_content'] = wp_slash( $next );
 		}
-
-		$data['post_content'] = wp_slash( self::header_blocks_markup() ) . $content;
 
 		return $data;
 	}
@@ -241,24 +374,17 @@ final class DocumentIdentity {
 					'type' => 'wp',
 					'name' => $name,
 				);
-				// Optional color, restricted to the named palette the
-				// React picker exposes. `default` is treated as absent.
-				$allowed_colors = array(
-					'gray',
-					'brown',
-					'orange',
-					'yellow',
-					'green',
-					'blue',
-					'purple',
-					'pink',
-					'red',
-				);
-				$color          = isset( $decoded['color'] ) ? (string) $decoded['color'] : '';
-				if ( '' !== $color && in_array( $color, $allowed_colors, true ) ) {
+				// Optional color from the named palette. `default` is
+				// treated as absent.
+				$color = isset( $decoded['color'] ) ? (string) $decoded['color'] : '';
+				if ( isset( self::ICON_COLORS[ $color ] ) ) {
 					$payload['color'] = $color;
 				}
 				return wp_json_encode( $payload );
+
+			case 'svg':
+				$svg = SvgIcon::clean( $decoded );
+				return null === $svg ? '' : (string) wp_json_encode( $svg );
 		}
 
 		return '';

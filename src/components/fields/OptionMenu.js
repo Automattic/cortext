@@ -1,5 +1,14 @@
 import { __ } from '@wordpress/i18n';
-import { Icon, MenuGroup, MenuItem, TextControl } from '@wordpress/components';
+import {
+	Icon,
+	MenuGroup,
+	MenuItem,
+	TextControl,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalToggleGroupControl as ToggleGroupControl,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalToggleGroupControlOptionIcon as ToggleGroupControlOptionIcon,
+} from '@wordpress/components';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { check, trash } from '@wordpress/icons';
 
@@ -10,6 +19,8 @@ import {
 	optionColorVars,
 	resolveDisplayColor,
 } from './optionPalette';
+import StatusGroupIcon from './StatusGroupIcon';
+import { STATUS_ICONS, statusIconFor } from '../../hooks/statusGroups';
 
 const DEFAULT_COLOR = 'default';
 
@@ -59,6 +70,50 @@ export function SwatchSquare( { color } ) {
 	);
 }
 
+// A labelled list of choices with a check on the selected one: the
+// option's group and its color.
+function RadioList( { label, items, selected, onSelect } ) {
+	return (
+		<div className="cortext-option-menu__colors">
+			<div
+				className="cortext-option-menu__colors-label"
+				role="presentation"
+			>
+				{ label }
+			</div>
+			<ul className="cortext-option-menu__color-list" role="menu">
+				{ items.map( ( item ) => {
+					const isSelected = item.id === selected;
+					return (
+						<li key={ item.id } role="none">
+							<button
+								type="button"
+								role="menuitemradio"
+								aria-checked={ isSelected }
+								className={
+									'cortext-option-menu__color-item' +
+									( isSelected ? ' is-selected' : '' )
+								}
+								onClick={ () => onSelect( item.id ) }
+							>
+								<span className="cortext-option-menu__color-check">
+									{ isSelected ? (
+										<Icon icon={ check } size={ 18 } />
+									) : null }
+								</span>
+								{ item.prefix }
+								<span className="cortext-option-menu__color-label">
+									{ item.label }
+								</span>
+							</button>
+						</li>
+					);
+				} ) }
+			</ul>
+		</div>
+	);
+}
+
 // Per-option config menu: rename
 // input at the top, Delete, then a vertical list of named colors with a
 // check on the active one. Owns its own draft label state so typing
@@ -67,6 +122,9 @@ export function SwatchSquare( { color } ) {
 // cell-picker editors so editing chips works the same in either place.
 export default function OptionMenu( {
 	option,
+	groups = [],
+	onGroupChange,
+	onIconChange,
 	onLabelChange,
 	onColorChange,
 	onDelete,
@@ -140,43 +198,53 @@ export default function OptionMenu( {
 					{ __( 'Delete', 'cortext' ) }
 				</MenuItem>
 			</MenuGroup>
-			<div className="cortext-option-menu__colors">
-				<div
-					className="cortext-option-menu__colors-label"
-					role="presentation"
-				>
-					{ __( 'Colors', 'cortext' ) }
+			{ groups.length > 0 && STATUS_ICONS[ option.group ]?.length > 1 ? (
+				<div className="cortext-option-menu__icons">
+					<ToggleGroupControl
+						label={ __( 'Icon', 'cortext' ) }
+						value={ statusIconFor( option.group, option.icon ) }
+						onChange={ onIconChange }
+						__next40pxDefaultSize
+						__nextHasNoMarginBottom
+					>
+						{ STATUS_ICONS[ option.group ].map( ( entry ) => (
+							<ToggleGroupControlOptionIcon
+								key={ entry.id }
+								value={ entry.id }
+								label={ entry.label }
+								icon={
+									<StatusGroupIcon
+										group={ option.group }
+										icon={ entry.id }
+										size={ 16 }
+									/>
+								}
+							/>
+						) ) }
+					</ToggleGroupControl>
 				</div>
-				<ul className="cortext-option-menu__color-list" role="menu">
-					{ OPTION_COLOR_NAMES.map( ( name ) => {
-						const selected = name === current;
-						return (
-							<li key={ name } role="none">
-								<button
-									type="button"
-									role="menuitemradio"
-									aria-checked={ selected }
-									className={
-										'cortext-option-menu__color-item' +
-										( selected ? ' is-selected' : '' )
-									}
-									onClick={ () => onColorChange( name ) }
-								>
-									<span className="cortext-option-menu__color-check">
-										{ selected ? (
-											<Icon icon={ check } size={ 18 } />
-										) : null }
-									</span>
-									<SwatchSquare color={ name } />
-									<span className="cortext-option-menu__color-label">
-										{ colorLabel( name ) }
-									</span>
-								</button>
-							</li>
-						);
-					} ) }
-				</ul>
-			</div>
+			) : null }
+			{ groups.length > 0 ? (
+				<RadioList
+					label={ __( 'Group', 'cortext' ) }
+					items={ groups.map( ( group ) => ( {
+						id: group.id,
+						label: group.label,
+					} ) ) }
+					selected={ option.group }
+					onSelect={ onGroupChange }
+				/>
+			) : null }
+			<RadioList
+				label={ __( 'Colors', 'cortext' ) }
+				items={ OPTION_COLOR_NAMES.map( ( name ) => ( {
+					id: name,
+					label: colorLabel( name ),
+					prefix: <SwatchSquare color={ name } />,
+				} ) ) }
+				selected={ current }
+				onSelect={ onColorChange }
+			/>
 		</div>
 	);
 }

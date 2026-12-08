@@ -1,6 +1,5 @@
-import { useNavigate, useParams } from '@tanstack/react-router';
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useEntityRecords } from '@wordpress/core-data';
-import { useDispatch } from '@wordpress/data';
 import { __ } from '@wordpress/i18n';
 import {
 	lazy,
@@ -32,17 +31,17 @@ import { RowMutationContext } from '../components/EditableCell';
 import ExperimentsPane from '../components/ExperimentsPane';
 import ImportPane from '../components/ImportPane';
 import PublishedDocumentsPane from '../components/PublishedDocumentsPane';
+import TraitsPane from '../components/TraitsPane';
+import LifecycleView from '../components/lifecycle/LifecycleView';
+import { ARCHIVED, TRASH } from '../components/lifecycle/lifecycleStates';
 import { CanvasProgressBar } from '../components/Skeleton';
 import useDelayedFlag from '../hooks/useDelayedFlag';
 import CortextSnackbars from '../components/CortextSnackbars';
 import { useSurfaceFocusIntent } from '../components/SurfaceFocusContext';
+import { useActiveEditor } from '../components/ActiveEditorContext';
 import { isSurfaceFocusOriginCurrent } from '../components/collectionSurfaceFocus';
 import WorkspaceTopBar from '../components/WorkspaceTopBar';
-import {
-	ACTIVE_PAGES_QUERY,
-	POST_TYPE,
-	TRASHED_PAGES_QUERY,
-} from '../components/page-queries';
+import { ACTIVE_PAGES_QUERY, POST_TYPE } from '../components/page-queries';
 import { firstDocumentInTree } from '../components/document-tree';
 import { isPublicWebAffordancesEnabled } from '../settings';
 import afterNextPaint from '../hooks/afterNextPaint';
@@ -53,8 +52,6 @@ import {
 import { useRecents } from '../hooks/useRecents';
 import { useWorkspaceHome } from '../hooks/useWorkspaceHome';
 import useCollectionFields from '../hooks/useCollectionFields';
-import { notifyDocumentTrashChanged } from '../hooks/documentTrashInvalidation';
-import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
 import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
 import EmptyState from './EmptyState';
 import { computeDocumentUri, useResolveDocument } from './useResolveEntity';
@@ -64,6 +61,10 @@ import {
 	rememberRowDocumentContext,
 	rowDocumentContextForEditorPost,
 } from './rowContextCache';
+import {
+	rowSourceCollectionHint,
+	useRowSourceCollectionId,
+} from './rowSourceCollection';
 
 function LoadingPane( { active } ) {
 	const showProgress = useDelayedFlag( active );
@@ -173,6 +174,7 @@ function isContentPane( active ) {
 
 export default function EntityRoute( { history } ) {
 	const params = useParams( { strict: false } );
+	const search = useSearch( { strict: false } );
 	const navigate = useNavigate();
 	const splat = params._splat ?? '';
 	const publicWebAffordances = isPublicWebAffordancesEnabled();
@@ -182,6 +184,7 @@ export default function EntityRoute( { history } ) {
 	);
 	const { home, isResolving: isResolvingHome } = useWorkspaceHome();
 	const { touchRecent } = useRecents();
+	const { registerActiveEditor } = useActiveEditor();
 	const { records: pages, isResolving: isResolvingPages } = useEntityRecords(
 		'postType',
 		POST_TYPE,
@@ -222,7 +225,21 @@ export default function EntityRoute( { history } ) {
 	// even when the visible pane stayed put.
 	const stateRef = useRef( state );
 	stateRef.current = state;
+	// A target change can wait inside a view transition while the URL moves on,
+	// for example when Trash opens and then selects its first item. When the
+	// held change finally runs it must apply the newest target, or it would
+	// overwrite the one dispatched after it.
+	const latestTargetRef = useRef( target );
 	const dispatch = useCallback( ( action ) => {
+		if ( action.type === 'TARGET_CHANGED' ) {
+			latestTargetRef.current = action.target;
+		}
+		const deferredDispatch = () =>
+			rawDispatch(
+				action.type === 'TARGET_CHANGED'
+					? { ...action, target: latestTargetRef.current }
+					: action
+			);
 		const before = stateRef.current;
 		const after = reducer( before, action );
 		const visualChanged =
@@ -246,36 +263,51 @@ export default function EntityRoute( { history } ) {
 			return;
 		}
 		if ( isContentPane( before.active ) && isContentPane( after.active ) ) {
-			withViewTransition( () => rawDispatch( action ), {
+			withViewTransition( deferredDispatch, {
 				mode: 'hold-old-canvas',
 			} );
 			return;
 		}
-		// Settings panes are lightweight and mostly static. A plain fade keeps
+		// Traits, Settings, Trash and Archived panes are lightweight. A plain fade keeps
 		// Chrome's default blend from washing out the transition to white.
 		if (
+			after.active.kind === 'traits' ||
 			after.active.kind === 'experiments' ||
 			after.active.kind === 'import' ||
-			after.active.kind === 'published'
+			after.active.kind === 'published' ||
+			after.active.kind === 'trash' ||
+			after.active.kind === 'archived'
 		) {
-			withViewTransition( () => rawDispatch( action ), {
+			withViewTransition( deferredDispatch, {
 				mode: 'pane-crossfade',
 			} );
 			return;
 		}
-		withViewTransition( () => rawDispatch( action ) );
+		withViewTransition( deferredDispatch );
 	}, [] );
 
 	const documentResolution = useResolveDocument(
 		target.kind === 'document' ? target.tail : ''
 	);
 
-	// For document targets that turn out to be rows, we still need the
-	// row's collection field schema (rendered as the property panel). The
-	// resolver hands us the trait ids the document belongs to. Today only
-	// the first trait drives the row peek's parent collection; multi-trait
-	// UX can use the rest later.
-	const rowParentCollectionId = documentResolution.traitIds?.[ 0 ] ?? null;
+	// For document targets that turn out to be rows, we still need a collection
+	// field schema for the property panel. Prefer the collection the row was
+	// opened from. It is persisted in the URL
+	// so peek -> full navigation and reloads keep the same field/layout context,
+	// but only while the locator still reports it as an active membership.
+	const rowSourceHint = rowSourceCollectionHint( search, target.id );
+	const rowParentCollectionId = useRowSourceCollectionId(
+		target.id,
+		documentResolution.traitIds,
+		rowSourceHint
+	);
+	// The breadcrumb names only a collection the row was really opened from,
+	// never the fallback the property panel uses without a hint.
+	const rowOpenedFromCollectionId =
+		rowParentCollectionId !== null &&
+		rowParentCollectionId === Number( rowSourceHint )
+			? rowParentCollectionId
+			: null;
 	const rowFieldsState = useCollectionFields( rowParentCollectionId );
 	const rowFields = useMemo( () => {
 		if ( ! rowParentCollectionId || ! rowFieldsState?.detailFields ) {
@@ -309,11 +341,18 @@ export default function EntityRoute( { history } ) {
 			...rowFieldsState.allDetailFields,
 		];
 	}, [ rowParentCollectionId, rowFieldsState?.allDetailFields ] );
+	// The resolver hands back the previous document for one render after the
+	// target changes. Describing it then would cache that row without the
+	// collection it was opened from, since the hint belongs to the new target.
 	const targetRowContext = useMemo(
 		() =>
 			makeRowDocumentContext( {
-				documentId: documentResolution.entity?.id,
+				documentId:
+					documentResolution.entity?.id === target.id
+						? target.id
+						: null,
 				collectionId: rowParentCollectionId,
+				openedFromCollectionId: rowOpenedFromCollectionId,
 				fields: rowFields,
 				allFields: rowAllFields,
 				detailLayoutEntries: rowFieldsState.detailLayoutEntries,
@@ -321,12 +360,14 @@ export default function EntityRoute( { history } ) {
 				isResolving: rowFieldsState.isResolving,
 			} ),
 		[
+			target.id,
 			documentResolution.entity,
 			rowFieldsState.isResolving,
 			rowAllFields,
 			rowFields,
 			rowFieldsState.detailLayoutEntries,
 			rowParentCollectionId,
+			rowOpenedFromCollectionId,
 		]
 	);
 	const rowContextCacheRef = useRef( new Map() );
@@ -383,8 +424,18 @@ export default function EntityRoute( { history } ) {
 		} );
 	}, [ target, navigate ] );
 
+	// The reducer drops a resolution for a document it isn't targeting yet. That
+	// happens when TARGET_CHANGED waits inside a view transition while the fetch
+	// finishes first, so hold off until the reducer has the same target.
+	const committedDocumentId =
+		state.target.kind === 'document' ? state.target.id : null;
+
 	useEffect( () => {
-		if ( target.kind !== 'document' || target.id === null ) {
+		if (
+			target.kind !== 'document' ||
+			target.id === null ||
+			committedDocumentId !== target.id
+		) {
 			return;
 		}
 		const {
@@ -401,10 +452,12 @@ export default function EntityRoute( { history } ) {
 				type: 'DOCUMENT_RESOLVED',
 				id: entity.id,
 			} );
-			// Rows touch recents in the row-specific effect below, which has
-			// the parent collection id ready as breadcrumb context. Everything
-			// else (pages, collections) just records the open document by id.
-			if ( ( documentResolution.traitIds?.length ?? 0 ) === 0 ) {
+			// Rows touch recents in the row-specific effect below, which also
+			// passes the collection the row's properties come from. Everything
+			// in the page tree (pages, collections) just records the open
+			// document by id, whatever traits it carries. Browsing Trash or
+			// Archived opens documents that don't belong in Recents.
+			if ( ! target.fromLifecycle && documentResolution.inTree ) {
 				touchRecent( { id: entity.id } );
 			}
 			return;
@@ -415,14 +468,22 @@ export default function EntityRoute( { history } ) {
 				id: target.id,
 			} );
 		}
-	}, [ target, documentResolution, dispatch, touchRecent ] );
+	}, [
+		target,
+		committedDocumentId,
+		documentResolution,
+		dispatch,
+		touchRecent,
+	] );
 
 	useEffect( () => {
 		if (
 			target.kind !== 'document' ||
 			target.id === null ||
+			target.fromLifecycle ||
 			mountedDocumentId !== target.id ||
-			! rowParentCollectionId
+			! rowParentCollectionId ||
+			documentResolution.inTree
 		) {
 			return;
 		}
@@ -433,8 +494,10 @@ export default function EntityRoute( { history } ) {
 	}, [
 		target.kind,
 		target.id,
+		target.fromLifecycle,
 		mountedDocumentId,
 		rowParentCollectionId,
+		documentResolution.inTree,
 		touchRecent,
 	] );
 
@@ -472,50 +535,35 @@ export default function EntityRoute( { history } ) {
 		Number( surfaceFocusRequest.documentId ) === Number( editorPostId )
 			? surfaceFocusRequest
 			: null;
+	// Once the target document has resolved, its own context decides, even
+	// when it no longer has a collection.
+	const resolvedDocumentId = documentResolution.isResolving
+		? null
+		: documentResolution.entity?.id ?? null;
 	const editorRowContext = rowDocumentContextForEditorPost(
 		rowContextCacheRef.current,
 		editorPostId,
-		targetRowContext
+		targetRowContext,
+		resolvedDocumentId
 	);
 	const isRow = Boolean( editorRowContext );
-
-	const { invalidateResolution, receiveEntityRecords } =
-		useDispatch( 'core' );
-
-	// Restore still has two cache paths: pages use core-data for the tree, rows
-	// use collection-scoped queries. Both refresh the Trash list; rows also
-	// notify open collections because relations and rollups can change elsewhere.
-	const onRestoreDocument = useCallback(
-		( postId, postType, response ) => {
-			if ( response?.post && postType ) {
-				receiveEntityRecords( 'postType', postType, [ response.post ] );
-			}
-			// Every document shares one post type, so a restore always re-enters
-			// the workspace tree and leaves the Trash list.
-			invalidateResolution( 'getEntityRecords', [
-				'postType',
-				POST_TYPE,
-				ACTIVE_PAGES_QUERY,
-			] );
-			invalidateResolution( 'getEntityRecords', [
-				'postType',
-				POST_TYPE,
-				TRASHED_PAGES_QUERY,
-			] );
-			notifySidebarTreeChanged( {
-				parentId: Number( response?.post?.parent ?? 0 ),
-				revealId: Number( postId ),
-			} );
-			notifyDocumentTrashChanged();
-			// A restored row lives inside a collection's data view rather than
-			// the tree, and can change rollups and relations elsewhere, so
-			// refresh any open collection views too.
-			if ( isRow ) {
-				notifyCollectionRowsChanged();
-			}
-		},
-		[ invalidateResolution, receiveEntityRecords, isRow ]
+	// The painted row's own context, so the breadcrumb keeps the collection it
+	// was opened from while the URL already points at the next document.
+	const paintedRowContext = rowDocumentContextForEditorPost(
+		rowContextCacheRef.current,
+		paintedDocumentId,
+		targetRowContext,
+		resolvedDocumentId
 	);
+
+	// The lifecycle actions synchronize entity records and invalidate every
+	// affected list. The route adds reveal context for the restored document.
+	const onRestoreDocument = useCallback( ( postId, _postType, response ) => {
+		notifySidebarTreeChanged( {
+			parentId: Number( response?.post?.parent ?? 0 ),
+			revealId: Number( postId ),
+		} );
+	}, [] );
 
 	const editorRecentTarget =
 		isRow && editorPostId !== null && editorRowContext?.collectionId
@@ -545,6 +593,7 @@ export default function EntityRoute( { history } ) {
 					isEditorSurfaceDisplayed={ isEditorSurfaceDisplayed }
 					surfaceFocusRequest={ editorSurfaceFocusRequest }
 					completeSurfaceFocus={ completeSurfaceFocus }
+					onApi={ registerActiveEditor }
 					onRestored={ onRestoreDocument }
 					recentTarget={ editorRecentTarget }
 				/>
@@ -556,6 +605,9 @@ export default function EntityRoute( { history } ) {
 			<WorkspaceTopBar
 				history={ history }
 				paintedDocumentId={ paintedDocumentId }
+				paintedOpenedFromCollectionId={
+					paintedRowContext?.openedFromCollectionId ?? null
+				}
 			/>
 			<div className="cortext-workspace" data-target-kind={ target.kind }>
 				{ showWorkspaceProgress && (
@@ -574,15 +626,34 @@ export default function EntityRoute( { history } ) {
 				) }
 				{ publicWebAffordances ? (
 					<WorkspacePane active={ active.kind === 'published' }>
-						<PublishedDocumentsPane />
+						<PublishedDocumentsPane
+							isActive={ active.kind === 'published' }
+						/>
 					</WorkspacePane>
 				) : null }
+				<WorkspacePane active={ active.kind === 'traits' }>
+					<TraitsPane isActive={ active.kind === 'traits' } />
+				</WorkspacePane>
 				<WorkspacePane active={ active.kind === 'experiments' }>
 					<ExperimentsPane />
 				</WorkspacePane>
 				<WorkspacePane active={ active.kind === 'import' }>
 					<ImportPane />
 				</WorkspacePane>
+				{ [ TRASH, ARCHIVED ].map( ( lifecycle ) => (
+					<WorkspacePane
+						key={ lifecycle.name }
+						active={ active.kind === lifecycle.name }
+					>
+						<LifecycleView
+							state={ lifecycle }
+							isActive={
+								active.kind === lifecycle.name &&
+								target.kind === lifecycle.name
+							}
+						/>
+					</WorkspacePane>
+				) ) }
 				<WorkspacePane active={ active.kind === 'empty' }>
 					<EmptyState isWorkspaceEmpty={ isWorkspaceEmpty } />
 				</WorkspacePane>

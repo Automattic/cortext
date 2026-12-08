@@ -1,8 +1,9 @@
-import apiFetch from '@wordpress/api-fetch';
 import { Button, Notice } from '@wordpress/components';
 import { useCallback, useMemo, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { plus } from '@wordpress/icons';
+
+import { useCreateRowDocument } from './rowDocumentCreation';
 
 // Pull a simple `is` prefill from the active filters. Multi-value operators
 // are ignored for now; this path only handles one scalar value per field.
@@ -36,16 +37,20 @@ function prefillFromFilters( filters, fieldIds ) {
 	return prefill;
 }
 
+// `presetMeta` sets values on the new row ahead of the filter prefill, like
+// the value of the board column the row is created in.
 export default function DataViewNewRowButton( {
 	collectionId,
 	view,
 	fields,
 	onCreated,
 	disabled,
+	presetMeta,
 	presentation = 'footer',
 } ) {
 	const [ isCreating, setIsCreating ] = useState( false );
 	const [ error, setError ] = useState( null );
+	const createRowDocument = useCreateRowDocument();
 
 	const prefillableFieldIds = useMemo(
 		() =>
@@ -63,27 +68,31 @@ export default function DataViewNewRowButton( {
 	const onClick = useCallback( async () => {
 		setIsCreating( true );
 		setError( null );
-		const meta = prefillFromFilters( view?.filters, prefillableFieldIds );
+		const meta = {
+			...prefillFromFilters( view?.filters, prefillableFieldIds ),
+			...presetMeta,
+		};
 		try {
-			const created = await apiFetch( {
-				path: '/wp/v2/crtxt_documents',
-				method: 'POST',
-				data: {
-					status: 'private',
-					title: '',
-					cortext_trait: collectionId,
-					...( Object.keys( meta ).length ? { meta } : {} ),
-				},
+			const created = await createRowDocument( {
+				collectionId,
+				meta,
 			} );
 			onCreated( created );
 		} catch ( err ) {
 			setError(
-				err?.message ?? __( 'Could not create a document.', 'cortext' )
+				err?.message ?? __( "Couldn't create a document.", 'cortext' )
 			);
 		} finally {
 			setIsCreating( false );
 		}
-	}, [ collectionId, view, prefillableFieldIds, onCreated ] );
+	}, [
+		collectionId,
+		view,
+		prefillableFieldIds,
+		presetMeta,
+		onCreated,
+		createRowDocument,
+	] );
 
 	const button = (
 		<Button
@@ -94,6 +103,9 @@ export default function DataViewNewRowButton( {
 					: '' ) +
 				( presentation === 'list-row'
 					? ' cortext-data-view__new-row-list'
+					: '' ) +
+				( presentation === 'board-column'
+					? ' cortext-board__new-row'
 					: '' )
 			}
 			variant="tertiary"

@@ -52,6 +52,10 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 	default: () => Promise.resolve(),
 } ) );
 
+jest.mock( '../../../src/blocks/bookmark/PasteAsMenu', () => ( {
+	__esModule: true,
+	default: () => null,
+} ) );
 jest.mock( '../../../src/components/DocumentIdentityControls', () => ( {
 	__esModule: true,
 	default: () => null,
@@ -88,11 +92,13 @@ const {
 	getDocumentSurfaceFocusClientId,
 	getEditorBodyMutationPermissions,
 	isEditorPostReadyForHeaderRepair,
-	projectIframeRectToParent,
 	rectsOverlap,
 	scheduleDocumentSurfaceFocus,
 	useEditorBodyStyles,
+	waitForImageReady,
 } = require( '../../../src/components/EditorBody' );
+const projectIframeRectToParent =
+	require( '../../../src/components/projectIframeRectToParent' ).default;
 const { renderHook } = require( '@testing-library/react' );
 
 const COLLECTION_ID = 7;
@@ -103,6 +109,28 @@ describe( 'isEditorPostReadyForHeaderRepair', () => {
 		expect( isEditorPostReadyForHeaderRepair( null, 42 ) ).toBe( false );
 		expect( isEditorPostReadyForHeaderRepair( 41, 42 ) ).toBe( false );
 		expect( isEditorPostReadyForHeaderRepair( '42', 42 ) ).toBe( true );
+	} );
+
+	it( 'waits until the block list has been synced into the block editor', () => {
+		expect(
+			isEditorPostReadyForHeaderRepair( 42, 42, {
+				storeBlockCount: 0,
+				editorBlockCount: 2,
+			} )
+		).toBe( false );
+		expect(
+			isEditorPostReadyForHeaderRepair( 42, 42, {
+				storeBlockCount: 2,
+				editorBlockCount: 2,
+			} )
+		).toBe( true );
+		// A document that is really empty still gets its header.
+		expect(
+			isEditorPostReadyForHeaderRepair( 42, 42, {
+				storeBlockCount: 0,
+				editorBlockCount: 0,
+			} )
+		).toBe( true );
 	} );
 } );
 
@@ -438,9 +466,9 @@ describe( 'getEditorBodyMutationPermissions', () => {
 		} );
 	} );
 
-	it( 'prevents every body mutation for trashed documents', () => {
+	it( 'prevents every body mutation for read-only documents', () => {
 		expect(
-			getEditorBodyMutationPermissions( { isTrashed: true } )
+			getEditorBodyMutationPermissions( { isReadOnlyDocument: true } )
 		).toEqual( {
 			canMaintainBodyStructure: false,
 			canRepairUnlockedStructure: false,
@@ -494,6 +522,56 @@ describe( 'areCanvasReadyRequirementsMet', () => {
 				isPropertiesResolving: true,
 			} )
 		).toBe( false );
+	} );
+
+	it( 'does not wait for missing header blocks when the header cannot be repaired', () => {
+		expect(
+			areCanvasReadyRequirementsMet( {
+				hasTitle: true,
+				needsCover: true,
+				needsIcon: true,
+				needsProperties: true,
+				needsOwner: true,
+				canRepairHeader: false,
+			} )
+		).toBe( true );
+	} );
+
+	it( 'still waits for the title and for owner content that is present', () => {
+		expect(
+			areCanvasReadyRequirementsMet( {
+				hasTitle: false,
+				canRepairHeader: false,
+			} )
+		).toBe( false );
+
+		expect(
+			areCanvasReadyRequirementsMet( {
+				hasTitle: true,
+				needsOwner: true,
+				hasOwner: true,
+				isOwnerContentReady: false,
+				canRepairHeader: false,
+			} )
+		).toBe( false );
+	} );
+} );
+
+describe( 'waitForImageReady', () => {
+	afterEach( () => {
+		jest.useRealTimers();
+	} );
+
+	it( 'gives up on an image that never loads instead of decoding it', async () => {
+		jest.useFakeTimers();
+		const image = document.createElement( 'img' );
+		image.decode = jest.fn( () => new Promise( () => {} ) );
+
+		const ready = waitForImageReady( image );
+		jest.advanceTimersByTime( 8000 );
+
+		await expect( ready ).resolves.toBeUndefined();
+		expect( image.decode ).not.toHaveBeenCalled();
 	} );
 } );
 

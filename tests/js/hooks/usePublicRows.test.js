@@ -126,6 +126,34 @@ describe( 'usePublicRows query args', () => {
 		expect( args[ 'sort[direction]' ] ).toBe( 'asc' );
 	} );
 
+	it( 'forwards a supported group ahead of the sort', () => {
+		const args = buildQueryArgs(
+			7,
+			{
+				groupBy: { field: 'field-18', direction: 'desc' },
+				sort: { field: 'field-15', direction: 'asc' },
+			},
+			fieldDefs
+		);
+
+		expect( args ).toMatchObject( {
+			'group[field]': 'field-18',
+			'group[direction]': 'desc',
+			'sort[field]': 'field-15',
+			'sort[direction]': 'asc',
+		} );
+	} );
+
+	it( 'does not forward a group the server cannot order', () => {
+		const args = buildQueryArgs(
+			7,
+			{ groupBy: { field: 'field-21', direction: 'asc' } },
+			fieldDefs
+		);
+
+		expect( args[ 'group[field]' ] ).toBeUndefined();
+	} );
+
 	it( 'keeps public filters local instead of forwarding them to REST', () => {
 		const args = buildQueryArgs(
 			7,

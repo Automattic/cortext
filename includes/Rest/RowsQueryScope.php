@@ -26,6 +26,7 @@ final class RowsQueryScope {
 	private string $where_sql;
 	private string $join_sql;
 	private mixed $sort;
+	private mixed $group;
 	private string $search;
 	private array $field_schema;
 	private RowsFilterQuery $row_query;
@@ -38,13 +39,15 @@ final class RowsQueryScope {
 		string $join_sql,
 		mixed $sort,
 		string $search = '',
-		?int $order_tt_id = null
+		?int $order_tt_id = null,
+		mixed $group = null
 	) {
 		$this->row_query    = $row_query;
 		$this->field_schema = $field_schema;
 		$this->where_sql    = $where_sql;
 		$this->join_sql     = $join_sql;
 		$this->sort         = $sort;
+		$this->group        = $group;
 		$this->search       = $search;
 		$this->order_tt_id  = $order_tt_id;
 		$this->token        = uniqid( 'cortext_rows_', true );
@@ -74,7 +77,8 @@ final class RowsQueryScope {
 			$clauses = $this->row_query->apply_filter_join_clauses( $clauses, $this->join_sql );
 			$clauses = $this->row_query->apply_sort_clauses( $clauses, $this->sort, $this->field_schema );
 			$clauses = $this->row_query->apply_manual_order_clauses( $clauses, $this->sort, $this->order_tt_id );
-			return $this->row_query->apply_search_order_clauses( $clauses, $this->sort, $this->search, $this->order_tt_id );
+			$clauses = $this->row_query->apply_search_order_clauses( $clauses, $this->sort, $this->search, $this->order_tt_id );
+			return $this->row_query->apply_group_clauses( $clauses, $this->group, $this->field_schema );
 		};
 
 		add_filter( 'posts_where', $where_callback, 10, 2 );

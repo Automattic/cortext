@@ -11,8 +11,10 @@ namespace Cortext\FieldValues;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Fields\OptionOrder;
 use Cortext\PostType\Document;
 use Cortext\Relations;
+use Cortext\Rest\RowsSystemFields;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Post;
 
@@ -38,8 +40,9 @@ final class FieldValueReadQuery {
 	 * @param mixed  $sort         Raw REST sort parameter.
 	 * @param string $search       Raw REST search parameter.
 	 * @param bool   $has_include  Whether the request includes include[].
+	 * @param mixed  $group        Raw REST group parameter.
 	 */
-	public function supports_query( array $field_schema, mixed $filters, mixed $sort, string $search = '', bool $has_include = false ): bool {
+	public function supports_query( array $field_schema, mixed $filters, mixed $sort, string $search = '', bool $has_include = false, mixed $group = null ): bool {
 		return null !== $this->build_plan(
 			1,
 			0,
@@ -48,7 +51,8 @@ final class FieldValueReadQuery {
 			$sort,
 			$search,
 			$has_include,
-			self::ACTIVE_STATUSES
+			self::ACTIVE_STATUSES,
+			$group
 		);
 	}
 
@@ -67,6 +71,7 @@ final class FieldValueReadQuery {
 	 * @param int    $page          One-based page number.
 	 * @param int    $per_page      Rows per page.
 	 * @param array  $post_statuses Row post statuses visible to this request.
+	 * @param mixed  $group         Raw REST group parameter.
 	 * @return array{posts:WP_Post[],total:int,totalPages:int}|null
 	 */
 	public function query_rows(
@@ -78,7 +83,8 @@ final class FieldValueReadQuery {
 		bool $has_include,
 		int $page,
 		int $per_page,
-		?array $post_statuses = null
+		?array $post_statuses = null,
+		mixed $group = null
 	): ?array {
 		$plan = $this->plan_for_query(
 			$collection_id,
@@ -87,7 +93,8 @@ final class FieldValueReadQuery {
 			$sort,
 			$search,
 			$has_include,
-			$post_statuses
+			$post_statuses,
+			$group
 		);
 		if ( null === $plan ) {
 			return null;
@@ -143,6 +150,7 @@ final class FieldValueReadQuery {
 	 * @param int    $page          One-based page number.
 	 * @param int    $per_page      Rows per page.
 	 * @param array  $post_statuses Row post statuses visible to this request.
+	 * @param mixed  $group         Raw REST group parameter.
 	 * @return array{ids:int[],total:int,totalPages:int}|null
 	 */
 	public function query_row_ids(
@@ -154,7 +162,8 @@ final class FieldValueReadQuery {
 		bool $has_include,
 		int $page,
 		int $per_page,
-		?array $post_statuses = null
+		?array $post_statuses = null,
+		mixed $group = null
 	): ?array {
 		$plan = $this->plan_for_query(
 			$collection_id,
@@ -163,7 +172,8 @@ final class FieldValueReadQuery {
 			$sort,
 			$search,
 			$has_include,
-			$post_statuses
+			$post_statuses,
+			$group
 		);
 		if ( null === $plan ) {
 			return null;
@@ -186,6 +196,7 @@ final class FieldValueReadQuery {
 	 * @param string $search        Raw REST search parameter.
 	 * @param bool   $has_include   Whether the request includes include[].
 	 * @param array  $post_statuses Row post statuses visible to this request.
+	 * @param mixed  $group         Raw REST group parameter.
 	 * @return array|null
 	 */
 	private function plan_for_query(
@@ -195,7 +206,8 @@ final class FieldValueReadQuery {
 		mixed $sort,
 		string $search,
 		bool $has_include,
-		?array $post_statuses
+		?array $post_statuses,
+		mixed $group
 	): ?array {
 		if ( ! $this->index->can_read() ) {
 			return null;
@@ -214,7 +226,8 @@ final class FieldValueReadQuery {
 			$sort,
 			$search,
 			$has_include,
-			$this->visible_post_statuses( $post_statuses )
+			$this->visible_post_statuses( $post_statuses ),
+			$group
 		);
 		if ( null === $plan ) {
 			return null;
@@ -232,7 +245,8 @@ final class FieldValueReadQuery {
 		mixed $sort,
 		string $search,
 		bool $has_include,
-		array $post_statuses
+		array $post_statuses,
+		mixed $group = null
 	): ?array {
 		if ( $has_include || '' !== trim( $search ) ) {
 			return null;
@@ -268,6 +282,9 @@ final class FieldValueReadQuery {
 			return null;
 		}
 		if ( ! $this->append_sort( $plan, $sort, $field_schema, $collection_id, $alias_counter, $post_statuses ) ) {
+			return null;
+		}
+		if ( ! $this->append_group( $plan, $group, $field_schema, $collection_id, $alias_counter, $post_statuses ) ) {
 			return null;
 		}
 
@@ -343,6 +360,15 @@ final class FieldValueReadQuery {
 			return true;
 		}
 
+		if ( RowsSystemFields::is_system_field( $field_key ) ) {
+			$where = RowsSystemFields::where( $field_key, $operator, $filter['value'] ?? null, 'p' );
+			if ( is_wp_error( $where ) ) {
+				return false;
+			}
+			$plan['where'][] = $where;
+			return true;
+		}
+
 		if ( ! str_starts_with( $field_key, 'field-' ) ) {
 			return false;
 		}
@@ -388,7 +414,7 @@ final class FieldValueReadQuery {
 		}
 
 		$predicate = match ( $type ) {
-			'text', 'email', 'url' => $this->text_filter_predicate( $operator, $value ),
+			'text', 'email', 'phone', 'url' => $this->text_filter_predicate( $operator, $value ),
 			'number' => $this->number_filter_predicate( $operator, $value ),
 			'date', 'datetime' => $this->date_filter_predicate( $type, $operator, $value ),
 			'select' => $this->select_filter_predicate( $operator, $value ),
@@ -477,14 +503,24 @@ final class FieldValueReadQuery {
 		};
 	}
 
+	/**
+	 * `is`/`on` and `between` match any value that overlaps the requested
+	 * day or range, so a range counts when any part of it falls inside.
+	 * `before`/`after` compare the start. A single date has its end set to
+	 * its start, so the overlap checks reduce to the plain comparisons.
+	 *
+	 * @param string $type     `date` or `datetime`.
+	 * @param string $operator Filter operator.
+	 * @param mixed  $value    Raw filter value.
+	 */
 	private function date_filter_predicate( string $type, string $operator, mixed $value ): ?array {
 		if ( in_array( $operator, array( 'is', 'on' ), true ) ) {
-			$range = $this->date_day_range( $value );
+			$range = $this->date_day_range( $value, $type );
 			if ( null === $range ) {
 				return null;
 			}
 			return array(
-				'sql'  => 'fvf_PLACEHOLDER.value_date >= %s AND fvf_PLACEHOLDER.value_date < %s',
+				'sql'  => 'fvf_PLACEHOLDER.value_date_end >= %s AND fvf_PLACEHOLDER.value_date < %s',
 				'args' => $range,
 			);
 		}
@@ -495,7 +531,7 @@ final class FieldValueReadQuery {
 				return null;
 			}
 			return array(
-				'sql'  => 'fvf_PLACEHOLDER.value_date BETWEEN %s AND %s',
+				'sql'  => 'fvf_PLACEHOLDER.value_date_end >= %s AND fvf_PLACEHOLDER.value_date <= %s',
 				'args' => $range,
 			);
 		}
@@ -588,53 +624,90 @@ final class FieldValueReadQuery {
 	private function append_sort( array &$plan, mixed $sort, array $field_schema, int $collection_id, int &$alias_counter, array $post_statuses ): bool {
 		$trait_term_id = Relations::trait_term_id_for_collection( $collection_id );
 
-		if ( ! is_array( $sort ) || empty( $sort['field'] ) ) {
+		if ( ! is_array( $sort ) || empty( $sort['field'] ) || 'manual' === $sort['field'] ) {
 			$plan['orderby'] = $this->manual_orderby( $trait_term_id );
 			return true;
 		}
 
-		$field_key = (string) $sort['field'];
-		$direction = ( $sort['direction'] ?? 'asc' ) === 'desc' ? 'DESC' : 'ASC';
+		$order = $this->field_orderby( $plan, $sort, $field_schema, $collection_id, 'fv_sort_' . ( ++$alias_counter ), $post_statuses );
+		if ( null === $order ) {
+			return false;
+		}
+		$plan['orderby'] = "{$order}, p.ID ASC";
+		return true;
+	}
 
-		if ( 'title' === $field_key ) {
-			$plan['orderby'] = "p.post_title {$direction}, p.ID ASC";
+	/**
+	 * Puts the grouped field ahead of the sort, so each group comes out in one
+	 * run and pages continue it instead of starting over.
+	 *
+	 * @param array $plan          Read plan, extended in place.
+	 * @param mixed $group         Raw REST group parameter.
+	 * @param array $field_schema  Field schema from RowsFilterQuery::field_schema_for().
+	 * @param int   $collection_id Collection (trait) post ID.
+	 * @param int   $alias_counter Join alias counter, advanced in place.
+	 * @param array $post_statuses Row post statuses visible to this request.
+	 * @return bool False when the index can't order by the grouped field.
+	 */
+	private function append_group( array &$plan, mixed $group, array $field_schema, int $collection_id, int &$alias_counter, array $post_statuses ): bool {
+		if ( ! is_array( $group ) || empty( $group['field'] ) ) {
 			return true;
 		}
-		if ( 'manual' === $field_key ) {
-			$plan['orderby'] = $this->manual_orderby( $trait_term_id );
-			return true;
+
+		$order = $this->field_orderby( $plan, $group, $field_schema, $collection_id, 'fv_group_' . ( ++$alias_counter ), $post_statuses );
+		if ( null === $order ) {
+			return false;
 		}
-		if ( 'created_at' === $field_key ) {
-			$plan['orderby'] = "p.post_date {$direction}, p.ID ASC";
-			return true;
+		$plan['orderby'] = "{$order}, {$plan['orderby']}";
+		return true;
+	}
+
+	/**
+	 * ORDER BY terms for one field, without a tie-break, adding the index join
+	 * it needs to the plan. Empty values go last in both directions, and selects
+	 * follow their option order.
+	 *
+	 * @param array  $plan          Read plan, extended in place.
+	 * @param array  $order         Sort or group request value.
+	 * @param array  $field_schema  Field schema from RowsFilterQuery::field_schema_for().
+	 * @param int    $collection_id Collection (trait) post ID.
+	 * @param string $alias         Alias for the joined index row.
+	 * @param array  $post_statuses Row post statuses visible to this request.
+	 * @return string|null Null when the index can't order by this field.
+	 */
+	private function field_orderby( array &$plan, array $order, array $field_schema, int $collection_id, string $alias, array $post_statuses ): ?string {
+		$field_key = (string) $order['field'];
+		$direction = ( $order['direction'] ?? 'asc' ) === 'desc' ? 'DESC' : 'ASC';
+
+		$column = RowsSystemFields::ORDER_COLUMNS[ $field_key ] ?? null;
+		if ( null !== $column ) {
+			return "p.{$column} {$direction}";
 		}
-		if ( 'modified_at' === $field_key ) {
-			$plan['orderby'] = "p.post_modified {$direction}, p.ID ASC";
-			return true;
+		if ( RowsSystemFields::is_person_field( $field_key ) ) {
+			return RowsSystemFields::person_orderby( $field_key, $direction, 'p' );
 		}
 
 		if ( ! isset( $field_schema[ $field_key ] ) || ! str_starts_with( $field_key, 'field-' ) ) {
-			return false;
+			return null;
 		}
 
 		$field = $field_schema[ $field_key ];
 		$type  = (string) ( $field['type'] ?? '' );
 		if ( empty( $field['sortable'] ) ) {
-			return false;
+			return null;
 		}
 		if ( ! in_array( $type, array( 'number', 'date', 'datetime', 'checkbox', 'select' ), true ) ) {
-			return false;
+			return null;
 		}
 
 		$field_id = $this->field_id_from_schema( $field );
 		if ( $field_id <= 0 ) {
-			return false;
+			return null;
 		}
 
 		global $wpdb;
 
 		$table = $this->index->table_name();
-		$alias = 'fv_sort_' . ( ++$alias_counter );
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$plan['joins'][] = $wpdb->prepare(
@@ -648,18 +721,20 @@ final class FieldValueReadQuery {
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
-		if ( 'checkbox' === $type ) {
-			$plan['orderby'] = "CASE WHEN {$alias}.value_number = 1 THEN 1 ELSE 0 END {$direction}, p.ID ASC";
-		} elseif ( 'number' === $type ) {
-			$plan['orderby'] = "CASE WHEN {$alias}.row_id IS NULL OR {$alias}.value_number IS NULL THEN 1 ELSE 0 END ASC, {$alias}.value_number {$direction}, p.ID ASC";
-		} elseif ( 'select' === $type ) {
-			$plan['orderby'] = "CASE WHEN {$alias}.row_id IS NULL OR {$alias}.value_text = '' THEN 1 ELSE 0 END ASC, {$alias}.value_text {$direction}, p.ID ASC";
-		} else {
-			$plan['orderby'] = "CASE WHEN {$alias}.row_id IS NULL OR {$alias}.value_date IS NULL THEN 1 ELSE 0 END ASC, {$alias}.value_date {$direction}, p.ID ASC";
-		}
-
 		$plan['uses_index'] = true;
-		return true;
+
+		if ( 'checkbox' === $type ) {
+			return "CASE WHEN {$alias}.value_number = 1 THEN 1 ELSE 0 END {$direction}";
+		}
+		if ( 'number' === $type ) {
+			return "CASE WHEN {$alias}.row_id IS NULL OR {$alias}.value_number IS NULL THEN 1 ELSE 0 END ASC, {$alias}.value_number {$direction}";
+		}
+		if ( 'select' === $type ) {
+			$rank       = OptionOrder::rank_sql( "{$alias}.value_text", $field_id, FieldValueIndex::TEXT_INDEX_LENGTH );
+			$rank_order = null === $rank ? '' : "{$rank} {$direction}, ";
+			return "CASE WHEN {$alias}.row_id IS NULL OR {$alias}.value_text = '' THEN 1 ELSE 0 END ASC, {$rank_order}{$alias}.value_text {$direction}";
+		}
+		return "CASE WHEN {$alias}.row_id IS NULL OR {$alias}.value_date IS NULL THEN 1 ELSE 0 END ASC, {$alias}.value_date {$direction}";
 	}
 
 	/**
@@ -825,13 +900,11 @@ final class FieldValueReadQuery {
 		if ( null === $text ) {
 			return null;
 		}
-		$timestamp = strtotime( $text );
-		if ( false === $timestamp ) {
-			return null;
+		if ( 'datetime' === $type ) {
+			return DateTimeValue::moment( $text )?->format( 'Y-m-d H:i:s' );
 		}
-		return 'date' === $type
-			? gmdate( 'Y-m-d 00:00:00', $timestamp )
-			: gmdate( 'Y-m-d H:i:s', $timestamp );
+		$timestamp = strtotime( $text );
+		return false === $timestamp ? null : gmdate( 'Y-m-d 00:00:00', $timestamp );
 	}
 
 	private function date_range( mixed $value, string $type ): ?array {
@@ -846,10 +919,25 @@ final class FieldValueReadQuery {
 		return $start <= $end ? array( $start, $end ) : array( $end, $start );
 	}
 
-	private function date_day_range( mixed $value ): ?array {
+	/**
+	 * Returns the stored `value_date` bounds of one day: a calendar day for
+	 * `date` fields, the site's day for `datetime` fields.
+	 *
+	 * @param mixed  $value Filter value.
+	 * @param string $type  Field type.
+	 * @return array{0:string,1:string}|null
+	 */
+	private function date_day_range( mixed $value, string $type ): ?array {
 		$text = $this->string_value( $value );
 		if ( null === $text ) {
 			return null;
+		}
+		if ( 'datetime' === $type ) {
+			$bounds = DateTimeValue::site_day_bounds( $text );
+			return null === $bounds ? null : array(
+				$bounds[0]->format( 'Y-m-d H:i:s' ),
+				$bounds[1]->format( 'Y-m-d H:i:s' ),
+			);
 		}
 		if ( preg_match( '/^(\d{4}-\d{2}-\d{2})/', $text, $matches ) ) {
 			$day = $matches[1];

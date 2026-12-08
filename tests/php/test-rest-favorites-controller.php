@@ -12,8 +12,10 @@ namespace Cortext\Tests;
 use Cortext\Documents;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
 use Cortext\Rest\FavoritesController;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_REST_Request;
@@ -194,6 +196,39 @@ final class Test_Rest_Favorites_Controller extends BaseTestCase {
 			'cortext_document_target_forbidden',
 			$response->get_data()['code']
 		);
+	}
+
+	public function test_accepts_a_row_through_any_collection_the_user_can_edit(): void {
+		$admin_id = $this->create_user( 'administrator' );
+		$user_id  = $this->create_user( 'author' );
+		wp_set_current_user( $admin_id );
+		// The admin's collection is a kind of the author's, so it comes first.
+		$locked_id   = $this->create_collection( 'reviews', 'Reviews', $admin_id );
+		$editable_id = $this->create_collection( 'notes', 'Notes', $user_id );
+		add_post_meta( $locked_id, TraitHierarchy::META_KEY, $editable_id );
+		$row_id = $this->create_row( $locked_id, 'Shared row', $user_id );
+		( new Documents() )->set_memberships( $row_id, array( $locked_id, $editable_id ) );
+		$this->assertSame( array( $locked_id, $editable_id ), ( new Documents() )->membership_ids( $row_id ) );
+
+		wp_set_current_user( $user_id );
+		$response = $this->set_favorites( array( array( 'id' => $row_id ) ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( $row_id ), array_column( $response->get_data()['favorites'], 'id' ) );
+	}
+
+	public function test_rejects_a_row_whose_collections_the_user_cannot_edit(): void {
+		$admin_id = $this->create_user( 'administrator' );
+		$user_id  = $this->create_user( 'author' );
+		wp_set_current_user( $admin_id );
+		$collection_id = $this->create_collection( 'reviews', 'Reviews', $admin_id );
+		$row_id        = $this->create_row( $collection_id, 'Locked row', $user_id );
+
+		wp_set_current_user( $user_id );
+		$response = $this->set_favorites( array( array( 'id' => $row_id ) ) );
+
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertSame( 'cortext_document_target_forbidden', $response->get_data()['code'] );
 	}
 
 	public function test_get_omits_invalid_deleted_trashed_duplicate_and_inaccessible_targets(): void {
@@ -559,13 +594,14 @@ final class Test_Rest_Favorites_Controller extends BaseTestCase {
 		return (int) $id;
 	}
 
-	private function create_collection( string $slug, string $title = '' ): int {
+	private function create_collection( string $slug, string $title = '', int $author_id = 0 ): int {
 		$id = wp_insert_post(
 			array(
 				'post_type'   => Document::POST_TYPE,
-				'post_status' => 'private',
+				'post_status' => $author_id > 0 ? 'publish' : 'private',
 				'post_title'  => '' === $title ? 'Test collection ' . wp_generate_uuid4() : $title,
 				'post_name'   => $slug,
+				'post_author' => $author_id > 0 ? $author_id : get_current_user_id(),
 			)
 		);
 		$this->assertIsInt( $id );
@@ -585,12 +621,13 @@ final class Test_Rest_Favorites_Controller extends BaseTestCase {
 		return (int) $id;
 	}
 
-	private function create_row( int $collection_id, string $title ): int {
+	private function create_row( int $collection_id, string $title, int $author_id = 0 ): int {
 		$id = (int) wp_insert_post(
 			array(
 				'post_type'   => Document::POST_TYPE,
-				'post_status' => 'private',
+				'post_status' => $author_id > 0 ? 'publish' : 'private',
 				'post_title'  => $title,
+				'post_author' => $author_id > 0 ? $author_id : get_current_user_id(),
 			)
 		);
 		$this->assertGreaterThan( 0, $id );
@@ -598,6 +635,7 @@ final class Test_Rest_Favorites_Controller extends BaseTestCase {
 		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
 		$this->assertGreaterThan( 0, $term_id );
 		wp_set_object_terms( $id, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
+		DocumentPlacement::place_outside_tree( $id );
 
 		return $id;
 	}

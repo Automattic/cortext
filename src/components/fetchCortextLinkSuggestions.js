@@ -16,12 +16,14 @@ import { computeDocumentUri } from '../router/useResolveEntity';
 //
 // Same signature as `__experimentalFetchLinkSuggestions`. We ignore `type` and
 // `subtype` from `searchOptions` because the answer is always documents, and
-// link to each document's permalink.
+// link to each document's permalink. `collectionsOnly` narrows the answer to
+// collections whose title or singular name matches, for the `#` trait
+// completer.
 export async function fetchCortextLinkSuggestions(
 	search,
 	searchOptions = {}
 ) {
-	const { isInitialSuggestions, page = 1 } = searchOptions;
+	const { isInitialSuggestions, page = 1, collectionsOnly } = searchOptions;
 	const perPage = searchOptions.perPage ?? ( isInitialSuggestions ? 3 : 20 );
 
 	// `crtxt_documents` is the REST base of the `crtxt_document` post type.
@@ -34,7 +36,8 @@ export async function fetchCortextLinkSuggestions(
 			context: 'edit',
 			status: [ 'draft', 'private', 'publish' ],
 			_fields:
-				'id,link,slug,title,meta,cortext_defines_trait,crtxt_trait',
+				'id,link,slug,title,meta,cortext_defines_trait,cortext_in_tree',
+			...( collectionsOnly ? { cortext_collections: 1 } : {} ),
 		} ),
 	} ).catch( () => [] ); // Fail by returning no suggestions, like core.
 
@@ -45,8 +48,9 @@ export async function fetchCortextLinkSuggestions(
 			path: computeDocumentUri( record ),
 			icon: record.meta?.cortext_document_icon ?? '',
 			cortext_defines_trait: record.cortext_defines_trait,
-			crtxt_trait: record.crtxt_trait,
-			title: record.title?.raw || __( '(no title)', 'cortext' ),
+			cortext_in_tree: record.cortext_in_tree,
+			title: record.title?.raw || __( '(untitled)', 'cortext' ),
+			singular_name: record.meta?.cortext_singular_name ?? '',
 			type: DOCUMENT_POST_TYPE,
 			kind: 'post-type',
 		} ) )

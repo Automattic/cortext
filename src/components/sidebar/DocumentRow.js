@@ -6,21 +6,26 @@ import {
 	MenuItem,
 	TextControl,
 } from '@wordpress/components';
+import { useDispatch } from '@wordpress/data';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import {
 	backup,
+	box as archiveIcon,
 	chevronRight,
 	home as homeIcon,
+	lock,
 	moreVertical,
 	plus,
 	starEmpty,
 	starFilled,
+	unlock,
 } from '@wordpress/icons';
-import { useDispatch } from '@wordpress/data';
 import { store as interfaceStore } from '@wordpress/interface';
+import { store as noticesStore } from '@wordpress/notices';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 
 import { collectionIcon } from '../cortextIcons';
+import FrozenBadge from '../FrozenBadge';
 import { useDocumentActions, useDocumentRecord } from '../../documents';
 import {
 	INSPECTOR_SCOPE,
@@ -90,8 +95,11 @@ export default function DocumentRow( {
 } ) {
 	const { requestFromActivation } = useSurfaceFocusIntent();
 	const { title, icon, features } = useDocumentRecord( record );
-	const { rename, duplicate, trash } = useDocumentActions();
+	const { rename, duplicate, archive, trash, freeze, unfreeze } =
+		useDocumentActions();
+	const isFrozen = Boolean( record.cortext_frozen );
 	const { enableComplementaryArea } = useDispatch( interfaceStore );
+	const { createErrorNotice } = useDispatch( noticesStore );
 
 	const recordId = record.id;
 	const hasLoadedChildren = features.hierarchy && childNodes.length > 0;
@@ -171,6 +179,29 @@ export default function DocumentRow( {
 		setIsRenaming( true );
 	}
 
+	const [ isMenuOpen, setIsMenuOpen ] = useState( false );
+	const [ menuAnchor, setMenuAnchor ] = useState( null );
+
+	// Right-click opens the actions menu at the cursor. The rename input
+	// keeps the browser menu for copy, paste and spellcheck. The menu is
+	// portaled but still bubbles through React, so right-clicks inside it
+	// are swallowed instead of moving it.
+	function openMenuAtPointer( event ) {
+		if ( ! event.currentTarget.contains( event.target ) ) {
+			event.preventDefault();
+			return;
+		}
+		if ( isRenaming ) {
+			return;
+		}
+		event.preventDefault();
+		const { clientX: x, clientY: y } = event;
+		setMenuAnchor( {
+			getBoundingClientRect: () => new window.DOMRect( x, y, 0, 0 ),
+		} );
+		setIsMenuOpen( true );
+	}
+
 	// Drag source. The existing DnD hook still expects page:/collection:
 	// prefixes, so keep that id shape while the row itself stays shared.
 	const {
@@ -212,7 +243,10 @@ export default function DocumentRow( {
 	}
 
 	return (
-		<li className="cortext-sidebar__node">
+		<li
+			className="cortext-sidebar__node"
+			data-cortext-document-id={ recordId }
+		>
 			<div
 				className="cortext-sidebar__row-wrapper"
 				style={ { '--cortext-depth': depth } }
@@ -222,6 +256,7 @@ export default function DocumentRow( {
 					className={ rowClasses.join( ' ' ) }
 					{ ...attributes }
 					{ ...listeners }
+					onContextMenu={ openMenuAtPointer }
 				>
 					{ canExpand ? (
 						<Button
@@ -299,6 +334,8 @@ export default function DocumentRow( {
 						</Button>
 					) }
 
+					<FrozenBadge frozen={ record.cortext_frozen } />
+
 					{ features.canCreateChild && (
 						<Button
 							className="cortext-sidebar__add-child"
@@ -318,7 +355,16 @@ export default function DocumentRow( {
 					) }
 
 					<Dropdown
-						popoverProps={ { placement: 'bottom-end' } }
+						open={ isMenuOpen }
+						onToggle={ setIsMenuOpen }
+						popoverProps={
+							menuAnchor
+								? {
+										placement: 'bottom-start',
+										anchor: menuAnchor,
+								  }
+								: { placement: 'bottom-end' }
+						}
 						renderToggle={ ( { isOpen, onToggle } ) => (
 							<Button
 								className="cortext-sidebar__menu"
@@ -329,7 +375,10 @@ export default function DocumentRow( {
 									__( 'Actions for %s', 'cortext' ),
 									title
 								) }
-								onClick={ onToggle }
+								onClick={ () => {
+									setMenuAnchor( null );
+									onToggle();
+								} }
 								isPressed={ isOpen }
 								aria-expanded={ isOpen }
 								onPointerDown={ ( e ) => e.stopPropagation() }
@@ -392,12 +441,38 @@ export default function DocumentRow( {
 									</MenuItem>
 									<MenuItem
 										icon="edit"
+										disabled={ isFrozen }
 										onClick={ () => {
 											startRename();
 											onClose();
 										} }
 									>
 										{ __( 'Rename', 'cortext' ) }
+									</MenuItem>
+									<MenuItem
+										icon={ isFrozen ? unlock : lock }
+										onClick={ () => {
+											( isFrozen ? unfreeze : freeze )(
+												record
+											).catch( ( error ) =>
+												createErrorNotice(
+													error?.message ??
+														__(
+															"Couldn't change the lock on this document.",
+															'cortext'
+														),
+													{
+														id: 'cortext-document-freeze',
+														type: 'snackbar',
+													}
+												)
+											);
+											onClose();
+										} }
+									>
+										{ isFrozen
+											? __( 'Unlock', 'cortext' )
+											: __( 'Lock', 'cortext' ) }
 									</MenuItem>
 									<MenuItem
 										icon="admin-page"
@@ -420,6 +495,28 @@ export default function DocumentRow( {
 										} }
 									>
 										{ __( 'History', 'cortext' ) }
+									</MenuItem>
+									<MenuItem
+										icon={ archiveIcon }
+										onClick={ () => {
+											archive( record ).catch(
+												( error ) =>
+													createErrorNotice(
+														error?.message ??
+															__(
+																"Couldn't archive this document.",
+																'cortext'
+															),
+														{
+															id: 'cortext-document-archive-error',
+															type: 'snackbar',
+														}
+													)
+											);
+											onClose();
+										} }
+									>
+										{ __( 'Archive', 'cortext' ) }
 									</MenuItem>
 									<MenuItem
 										icon="trash"
@@ -513,7 +610,7 @@ export default function DocumentRow( {
 									role="alert"
 								>
 									{ __(
-										"We couldn't load these documents.",
+										"Couldn't load these documents.",
 										'cortext'
 									) }
 								</p>

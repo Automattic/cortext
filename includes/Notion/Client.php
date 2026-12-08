@@ -17,7 +17,7 @@ defined( 'ABSPATH' ) || exit;
 
 use WP_Error;
 
-final class Client {
+final class Client implements Source {
 
 	private const BASE_URL     = 'https://api.notion.com/v1';
 	private const API_VERSION  = '2026-03-11';
@@ -37,6 +37,78 @@ final class Client {
 	 */
 	public function get( string $path ) {
 		return $this->request( 'GET', $path, null );
+	}
+
+	public function page( string $page_id ) {
+		return $this->get( '/pages/' . rawurlencode( $page_id ) );
+	}
+
+	public function data_source( string $data_source_id ) {
+		return $this->get( '/data_sources/' . rawurlencode( $data_source_id ) );
+	}
+
+	public function database( string $database_id ) {
+		return $this->get( '/databases/' . rawurlencode( $database_id ) );
+	}
+
+	public function query( string $data_source_id, int $page_size, ?string $cursor = null ) {
+		$body = array( 'page_size' => $page_size );
+		if ( null !== $cursor ) {
+			$body['start_cursor'] = $cursor;
+		}
+
+		return $this->post( '/data_sources/' . rawurlencode( $data_source_id ) . '/query', $body );
+	}
+
+	/**
+	 * Unlike data source queries, this endpoint is a GET, so the cursor
+	 * goes in the URL.
+	 *
+	 * @param string      $block_id Block or page id.
+	 * @param string|null $cursor   `next_cursor` from the previous page.
+	 */
+	public function children( string $block_id, ?string $cursor = null ) {
+		$query = array( 'page_size' => 100 );
+		if ( null !== $cursor ) {
+			$query['start_cursor'] = $cursor;
+		}
+
+		return $this->get(
+			add_query_arg(
+				rawurlencode_deep( $query ),
+				'/blocks/' . rawurlencode( $block_id ) . '/children'
+			)
+		);
+	}
+
+	public function property_items( string $page_id, string $property_id, ?string $cursor = null ) {
+		$query = array( 'page_size' => 100 );
+		if ( null !== $cursor ) {
+			$query['start_cursor'] = $cursor;
+		}
+
+		return $this->get(
+			add_query_arg(
+				rawurlencode_deep( $query ),
+				'/pages/' . rawurlencode( $page_id ) . '/properties/' . rawurlencode( rawurldecode( $property_id ) )
+			)
+		);
+	}
+
+	public function views( string $database_id, ?string $cursor = null, int $page_size = 100 ) {
+		$query = array(
+			'database_id' => $database_id,
+			'page_size'   => $page_size,
+		);
+		if ( null !== $cursor ) {
+			$query['start_cursor'] = $cursor;
+		}
+
+		return $this->get( add_query_arg( rawurlencode_deep( $query ), '/views' ) );
+	}
+
+	public function view( string $view_id ) {
+		return $this->get( '/views/' . rawurlencode( $view_id ) );
 	}
 
 	/**

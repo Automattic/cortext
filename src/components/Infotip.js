@@ -16,8 +16,7 @@ const HOVER_CLOSE_DELAY_MS = 200;
 //
 // Mirrors the Gutenberg design system's "Infotip" pattern (Popover with
 // openOnHover on the trigger), reimplemented on top of @wordpress/components
-// since the new @wordpress/ui package isn't a dependency here and is still
-// experimental.
+// while @wordpress/ui is still experimental.
 //
 // @see https://github.com/WordPress/gutenberg/blob/trunk/packages/ui/src/tooltip/stories/usage-guidelines.mdx#infotips
 export default function Infotip( {

@@ -1,5 +1,6 @@
 import {
 	BlockInspector,
+	MediaUploadCheck,
 	store as blockEditorStore,
 } from '@wordpress/block-editor';
 import { createBlock } from '@wordpress/blocks';
@@ -8,12 +9,12 @@ import {
 	Disabled,
 	Notice,
 	PanelBody,
+	TextControl,
 	privateApis as componentsPrivateApis,
 } from '@wordpress/components';
 import {
 	useEntityProp,
 	useEntityRecord,
-	useEntityRecords,
 	store as coreStore,
 } from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
@@ -22,21 +23,24 @@ import {
 	useCallback,
 	useContext,
 	useEffect,
+	useMemo,
 	useRef,
 	useState,
 } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import {
+	box as archiveIcon,
 	home as homeIcon,
+	lock as lockIcon,
 	starEmpty,
 	starFilled,
 	trash,
+	unlock as unlockIcon,
 } from '@wordpress/icons';
 import {
 	ComplementaryArea,
 	store as interfaceStore,
 } from '@wordpress/interface';
-import apiFetch from '@wordpress/api-fetch';
 
 import CanvasOwnerInspector, {
 	useIsCanvasOwnerSelected,
@@ -45,9 +49,11 @@ import './DocumentInspectorSidebar.scss';
 
 import DocumentPropertiesActions from './DocumentPropertiesActions';
 import BacklinksPanel from './BacklinksPanel';
-import MediaPicker, { MediaUploadCheck } from './MediaPicker';
+import TraitsInspectorPanel from './TraitsInspectorPanel';
+import MediaPicker from './MediaPicker';
 import DocumentIcon from './DocumentIcon';
 import DocumentIdentityControls from './DocumentIdentityControls';
+import KindOfPanel from './KindOfPanel';
 import { SkeletonBlock } from './Skeleton';
 import RevisionPropertiesDiff from './RevisionPropertiesDiff';
 import RevisionRestoreChanges from './RevisionRestoreChanges';
@@ -60,23 +66,28 @@ import {
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../hooks/useDelayedFlag';
-import { filterFavoritesForTrashedPage } from './SidebarFavorites';
-import {
-	ACTIVE_PAGES_QUERY,
-	POST_TYPE,
-	TRASHED_PAGES_QUERY,
-} from './page-queries';
-import { DOCUMENT_POST_TYPE, FULL_PAGE_COLLECTION_QUERY } from '../collections';
 import { definesTrait } from '../documents/capabilities';
+import { READ_ONLY_FROZEN } from '../documents/readOnly';
+import {
+	selectCurrentPostReadOnlyState,
+	useIsDocumentFrozen,
+} from '../documents/readOnlyStore';
 import { unlock } from '../lock-unlock';
-import { notifyDocumentTrashChanged } from '../hooks/documentTrashInvalidation';
-import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
 import { useFavorites } from '../hooks/useFavorites';
 import { useWorkspaceHome } from '../hooks/useWorkspaceHome';
 import {
 	useRevisionControls,
 	useRevisionedDocumentIdentity,
 } from '../hooks/useRevisions';
+import {
+	archiveDocument,
+	archiveSaveFailureMessage,
+	freezeDocument,
+	trashDocument,
+	trashSaveFailureMessage,
+	unfreezeDocument,
+} from '../documents/actions';
+import { useActiveEditor } from './ActiveEditorContext';
 
 const { Tabs } = unlock( componentsPrivateApis );
 
@@ -506,7 +517,46 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 	);
 }
 
-function PageIdentityInspectorPanel( { postId, postType, title } ) {
+// What one document of the collection is called, such as "Author" for
+// "Authors". Trait headers and "Add trait" show it in place of the
+// collection's title and keep the title while it is empty, so the title is the
+// placeholder. The edit lands on the collection's record and the editor's
+// autosave writes it. The server trims what it saves, so while the field has
+// focus it shows what was typed: an autosave during a pause after a space
+// would otherwise drop the space before the next word.
+export function CollectionSingularNameControl( { postId, postType } ) {
+	const [ meta ] = useEntityProp( 'postType', postType, 'meta', postId );
+	const [ title ] = useEntityProp( 'postType', postType, 'title', postId );
+	const { editEntityRecord } = useDispatch( coreStore );
+	const [ typed, setTyped ] = useState( null );
+	const label = __( 'Singular name', 'cortext' );
+
+	return (
+		<InspectorToolGroup label={ label }>
+			<TextControl
+				label={ label }
+				hideLabelFromVision
+				value={ typed ?? meta?.cortext_singular_name ?? '' }
+				placeholder={ title }
+				help={ __(
+					'The name of this collection’s trait, like “Author” for “Authors”.',
+					'cortext'
+				) }
+				onChange={ ( value ) => {
+					setTyped( value );
+					editEntityRecord( 'postType', postType, postId, {
+						meta: { cortext_singular_name: value },
+					} );
+				} }
+				onBlur={ () => setTyped( null ) }
+				__next40pxDefaultSize
+				__nextHasNoMarginBottom
+			/>
+		</InspectorToolGroup>
+	);
+}
+
+function PageIdentityInspectorPanel( { postId, postType, title, children } ) {
 	return (
 		<PanelBody title={ title } initialOpen>
 			<div className="cortext-document-inspector__tools">
@@ -518,25 +568,20 @@ function PageIdentityInspectorPanel( { postId, postType, title } ) {
 					postId={ postId }
 					postType={ postType }
 				/>
+				{ children }
 			</div>
 		</PanelBody>
 	);
 }
 
-function PageActionsPanel( { postId } ) {
+export function PageActionsPanel( { postId } ) {
 	const { invalidateResolution, receiveEntityRecords } =
 		useDispatch( coreStore );
-	const { records: pages = [] } = useEntityRecords(
-		'postType',
-		POST_TYPE,
-		ACTIVE_PAGES_QUERY
-	);
-	const { records: collections = [] } = useEntityRecords(
-		'postType',
-		DOCUMENT_POST_TYPE,
-		FULL_PAGE_COLLECTION_QUERY
-	);
+	const { createErrorNotice, createSuccessNotice } =
+		useDispatch( 'core/notices' );
 	const { home, setHome, isUpdating: isHomeUpdating } = useWorkspaceHome();
+	const { flushActiveEditor, lockEditors, waitForOpenDocuments } =
+		useActiveEditor();
 	const {
 		favorites,
 		setFavorites,
@@ -544,7 +589,10 @@ function PageActionsPanel( { postId } ) {
 		isUpdating: isFavoriteUpdating,
 	} = useFavorites();
 	const [ isTrashing, setIsTrashing ] = useState( false );
+	const [ isArchiving, setIsArchiving ] = useState( false );
+	const [ isFreezing, setIsFreezing ] = useState( false );
 	const [ error, setError ] = useState( null );
+	const isFrozen = useIsDocumentFrozen( postId );
 	const isHome = home?.id === postId;
 	const isFavorite = favorites.some( ( favorite ) => favorite.id === postId );
 
@@ -561,7 +609,7 @@ function PageActionsPanel( { postId } ) {
 			} );
 		} catch ( err ) {
 			setError(
-				err?.message ?? __( 'Could not update favorites.', 'cortext' )
+				err?.message ?? __( "Couldn't update favorites.", 'cortext' )
 			);
 		}
 	}, [ postId, setFavorites ] );
@@ -575,76 +623,97 @@ function PageActionsPanel( { postId } ) {
 			await setHome( { id: postId } );
 		} catch ( err ) {
 			setError(
-				err?.message ?? __( 'Could not set as home.', 'cortext' )
+				err?.message ?? __( "Couldn't set as home.", 'cortext' )
 			);
 		}
 	}, [ isHome, postId, setHome ] );
+
+	const lifecycleCtx = useMemo(
+		() => ( {
+			createErrorNotice,
+			createSuccessNotice,
+			flushActiveEditor,
+			lockEditors,
+			waitForOpenDocuments,
+			invalidateResolution,
+			receiveEntityRecords,
+			setFavorites,
+			onFavoritesError: setError,
+		} ),
+		[
+			createErrorNotice,
+			createSuccessNotice,
+			flushActiveEditor,
+			invalidateResolution,
+			lockEditors,
+			receiveEntityRecords,
+			setFavorites,
+			waitForOpenDocuments,
+		]
+	);
 
 	const trashPage = useCallback( async () => {
 		setError( null );
 		setIsTrashing( true );
 		try {
-			const deleted = await apiFetch( {
-				path: `/wp/v2/crtxt_documents/${ postId }`,
-				method: 'DELETE',
-			} );
-			const trashed = deleted?.previous ?? deleted;
-			if ( trashed?.id ) {
-				receiveEntityRecords( 'postType', POST_TYPE, [ trashed ] );
-			}
-			invalidateResolution( 'getEntityRecords', [
-				'postType',
-				POST_TYPE,
-				ACTIVE_PAGES_QUERY,
-			] );
-			invalidateResolution( 'getEntityRecords', [
-				'postType',
-				POST_TYPE,
-				TRASHED_PAGES_QUERY,
-			] );
-			// Page trash can also trash inline-owned and nested full-page
-			// collections, so refresh the full-page list now.
-			invalidateResolution( 'getEntityRecords', [
-				'postType',
-				DOCUMENT_POST_TYPE,
-				FULL_PAGE_COLLECTION_QUERY,
-			] );
-			notifySidebarTreeChanged();
-			notifyDocumentTrashChanged();
-			try {
-				await setFavorites( ( current ) =>
-					filterFavoritesForTrashedPage(
-						current,
-						postId,
-						pages,
-						collections
-					)
-				);
-			} catch ( err ) {
-				setError(
-					err?.message ??
-						__(
-							'Document moved to Trash, but Favorites could not be updated.',
-							'cortext'
-						)
-				);
+			const response = await trashDocument(
+				{ id: postId },
+				lifecycleCtx
+			);
+			if ( response === null ) {
+				setError( trashSaveFailureMessage() );
 			}
 		} catch ( err ) {
 			setError(
 				err?.message ??
-					__( 'Could not move document to Trash.', 'cortext' )
+					__( "Couldn't move document to Trash.", 'cortext' )
 			);
 		} finally {
 			setIsTrashing( false );
 		}
-	}, [
-		invalidateResolution,
-		pages,
-		collections,
-		postId,
-		receiveEntityRecords,
-		setFavorites,
-	] );
+	}, [ lifecycleCtx, postId ] );
+
+	const archivePage = useCallback( async () => {
+		setError( null );
+		setIsArchiving( true );
+		try {
+			const response = await archiveDocument(
+				{ id: postId },
+				lifecycleCtx
+			);
+			if ( response === null ) {
+				setError( archiveSaveFailureMessage() );
+			}
+		} catch ( err ) {
+			setError(
+				err?.message ??
+					__( "Couldn't archive this document.", 'cortext' )
+			);
+		} finally {
+			setIsArchiving( false );
+		}
+	}, [ lifecycleCtx, postId ] );
+
+	const toggleFreeze = useCallback( async () => {
+		setError( null );
+		setIsFreezing( true );
+		try {
+			await ( isFrozen ? unfreezeDocument : freezeDocument )(
+				{ id: postId },
+				lifecycleCtx
+			);
+		} catch ( err ) {
+			setError(
+				err?.message ??
+					__(
+						"Couldn't change the lock on this document.",
+						'cortext'
+					)
+			);
+		} finally {
+			setIsFreezing( false );
+		}
+	}, [ isFrozen, lifecycleCtx, postId ] );
 
 	return (
 		<PanelBody title={ __( 'Actions', 'cortext' ) }>
@@ -689,12 +758,37 @@ function PageActionsPanel( { postId } ) {
 				<Button
 					className="cortext-document-inspector__action-button"
 					variant="secondary"
+					icon={ isFrozen ? unlockIcon : lockIcon }
+					label={
+						isFrozen
+							? __( 'Unlock', 'cortext' )
+							: __( 'Lock', 'cortext' )
+					}
+					onClick={ toggleFreeze }
+					isPressed={ isFrozen }
+					isBusy={ isFreezing }
+					disabled={ isFreezing || ! postId }
+					size="compact"
+				/>
+				<Button
+					className="cortext-document-inspector__action-button"
+					variant="secondary"
+					icon={ archiveIcon }
+					label={ __( 'Archive', 'cortext' ) }
+					onClick={ archivePage }
+					isBusy={ isArchiving }
+					disabled={ isArchiving || isTrashing || ! postId }
+					size="compact"
+				/>
+				<Button
+					className="cortext-document-inspector__action-button"
+					variant="secondary"
 					icon={ trash }
 					label={ __( 'Move to Trash', 'cortext' ) }
 					isDestructive
 					onClick={ trashPage }
 					isBusy={ isTrashing }
-					disabled={ isTrashing || ! postId }
+					disabled={ isTrashing || isArchiving || ! postId }
 					size="compact"
 				/>
 			</div>
@@ -702,32 +796,85 @@ function PageActionsPanel( { postId } ) {
 	);
 }
 
-function DocumentInspectorContent( { postId } ) {
+// One inspector for every document. Each section shows when it applies:
+// Identity for all (plus the singular name on a collection), Traits and the
+// property controls for anything that isn't a collection, Kind of and the
+// data view panels for collections. Actions stay usable on a locked document
+// so it can be unlocked, archived or trashed; the rest is read-only with it.
+// Identity only edits the document, so a read-only one leaves it out.
+export function DocumentInspectorContent( {
+	postId,
+	postType,
+	isCollection,
+	isLocked,
+	areActionsLocked,
+	isReadOnlyDocument,
+	isDimmed,
+} ) {
 	return (
 		<div className="cortext-document-inspector">
-			<PageIdentityInspectorPanel
-				postId={ postId }
-				postType={ POST_TYPE }
-				title={ __( 'Identity', 'cortext' ) }
-			/>
-			<PageActionsPanel postId={ postId } />
-			<BacklinksPanel documentId={ postId } />
+			{ ! isReadOnlyDocument && (
+				<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
+					<PageIdentityInspectorPanel
+						postId={ postId }
+						postType={ postType }
+						title={ __( 'Identity', 'cortext' ) }
+					>
+						{ isCollection && (
+							<CollectionSingularNameControl
+								postId={ postId }
+								postType={ postType }
+							/>
+						) }
+					</PageIdentityInspectorPanel>
+				</InspectorFrame>
+			) }
+			{ ! isCollection && (
+				<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
+					<TraitsInspectorPanel
+						postId={ postId }
+						postType={ postType }
+					/>
+					<DocumentPropertiesActions />
+				</InspectorFrame>
+			) }
+			{ isCollection && (
+				<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
+					<KindOfPanel collectionId={ postId } />
+					<CanvasOwnerInspector.Slot />
+				</InspectorFrame>
+			) }
+			<InspectorFrame isLocked={ areActionsLocked } isDimmed={ isDimmed }>
+				<PageActionsPanel postId={ postId } />
+			</InspectorFrame>
+			<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
+				<BacklinksPanel documentId={ postId } />
+			</InspectorFrame>
 		</div>
 	);
 }
 
-// Collection inspector: identity controls first, then the owner data-view panels.
-function CollectionInspectorContent( { postId, postType } ) {
+// Always mounted, so locking for an archive or trash keeps the panels and
+// their state, such as the message when the request is canceled.
+// `display: contents` leaves the layout to the panels. Lasting read-only
+// states (archived, trashed, locked, someone else editing) also dim the
+// panels; the brief lock during an archive or trash request does not, so
+// it doesn't flash.
+const INSPECTOR_FRAME_STYLE = { display: 'contents' };
+
+export function InspectorFrame( { children, isLocked, isDimmed = false } ) {
 	return (
-		<div className="cortext-document-inspector">
-			<PageIdentityInspectorPanel
-				postId={ postId }
-				postType={ postType }
-				title={ __( 'Identity', 'cortext' ) }
-			/>
-			<CanvasOwnerInspector.Slot />
-			<BacklinksPanel documentId={ postId } />
-		</div>
+		<Disabled
+			isDisabled={ isLocked }
+			className={
+				isLocked && isDimmed
+					? 'cortext-inspector-frame is-locked'
+					: 'cortext-inspector-frame'
+			}
+			style={ INSPECTOR_FRAME_STYLE }
+		>
+			{ children }
+		</Disabled>
 	);
 }
 
@@ -749,23 +896,9 @@ function RevisionInspectorContent( { postId, postType } ) {
 	);
 }
 
-// Row inspector for property actions. Values stay in the document block; the
-// sidebar handles visibility and field creation.
-function RowInspectorContent( { postId } ) {
-	return (
-		<div className="cortext-row-inspector">
-			<DocumentPropertiesActions />
-			<BacklinksPanel documentId={ postId } />
-		</div>
-	);
-}
-
-function InspectorFrame( { children, isLocked } ) {
-	return isLocked ? <Disabled>{ children }</Disabled> : children;
-}
-
 export default function DocumentInspectorSidebar( {
 	isLocked = false,
+	areActionsLocked = isLocked,
 	postId,
 	postType,
 } ) {
@@ -775,25 +908,28 @@ export default function DocumentInspectorSidebar( {
 		postId || 0
 	);
 	const isCollection = definesTrait( currentRecord );
-	const hasTrait =
-		Array.isArray( currentRecord?.crtxt_trait ) &&
-		currentRecord.crtxt_trait.length > 0;
 	const { isRevisionsMode } = useRevisionControls( { postId, postType } );
 	const documentTabLabel = isRevisionsMode
 		? __( 'Revision', 'cortext' )
 		: __( 'Document', 'cortext' );
-	const isTrashed = useSelect(
-		( select ) =>
-			select( editorStore ).getCurrentPostAttribute( 'status' ) ===
-			'trash',
-		[]
-	);
+	const readOnlyState = useSelect( selectCurrentPostReadOnlyState, [] );
 	const isStoreLocked = useSelect(
 		( select ) => select( editorStore ).isPostLocked?.() ?? false,
 		[]
 	);
 	const isReadOnly =
-		isTrashed || isLocked || isStoreLocked || isRevisionsMode;
+		readOnlyState !== null || isLocked || isStoreLocked || isRevisionsMode;
+	const isLastingReadOnly = readOnlyState !== null || isStoreLocked;
+	const isActionsReadOnly =
+		( readOnlyState !== null && readOnlyState !== READ_ONLY_FROZEN ) ||
+		areActionsLocked ||
+		isStoreLocked;
+	const lockProps = {
+		isLocked: isReadOnly,
+		areActionsLocked: isActionsReadOnly,
+		isReadOnlyDocument: readOnlyState !== null,
+		isDimmed: isLastingReadOnly,
+	};
 	const activeArea = useSelect(
 		( select ) => getActiveInspectorArea( select ),
 		[]
@@ -860,29 +996,21 @@ export default function DocumentInspectorSidebar( {
 				isActiveByDefault
 				tabs={ tabs }
 			>
-				<InspectorFrame isLocked={ isReadOnly }>
-					{ isRevisionsMode ? (
+				{ isRevisionsMode ? (
+					<InspectorFrame isLocked isDimmed={ isLastingReadOnly }>
 						<RevisionInspectorContent
 							postId={ postId }
 							postType={ postType }
 						/>
-					) : (
-						<>
-							{ isCollection && (
-								<CollectionInspectorContent
-									postId={ postId }
-									postType={ postType }
-								/>
-							) }
-							{ ! isCollection && hasTrait && (
-								<RowInspectorContent postId={ postId } />
-							) }
-							{ ! isCollection && ! hasTrait && (
-								<DocumentInspectorContent postId={ postId } />
-							) }
-						</>
-					) }
-				</InspectorFrame>
+					</InspectorFrame>
+				) : (
+					<DocumentInspectorContent
+						postId={ postId }
+						postType={ postType }
+						isCollection={ isCollection }
+						{ ...lockProps }
+					/>
+				) }
 			</InspectorComplementaryArea>
 			{ showBlockTab && (
 				<InspectorComplementaryArea
@@ -890,7 +1018,10 @@ export default function DocumentInspectorSidebar( {
 					title={ __( 'Block', 'cortext' ) }
 					tabs={ tabs }
 				>
-					<InspectorFrame isLocked={ isReadOnly }>
+					<InspectorFrame
+						isLocked={ isReadOnly }
+						isDimmed={ isLastingReadOnly }
+					>
 						<BlockInspector />
 					</InspectorFrame>
 				</InspectorComplementaryArea>

@@ -9,12 +9,12 @@
 
 // tech-debt.md#td-command-palette-host-glue: wp-admin does not expose this
 // handle on our screen, so bundle the palette styles here.
-@use "../node_modules/@wordpress/commands/build-style/style.css" as commands;
+@use "@wordpress/commands/build-style/style.css" as commands;
 
 // Same deal for @wordpress/dataviews. Importing via JS would be tree-shaken
 // because the package declares `sideEffects: false`; pulling it through
 // sass-loader side-steps that.
-@use "../node_modules/@wordpress/dataviews/build-style/style.css" as dataviews;
+@use "@wordpress/dataviews/build-style/style.css" as dataviews;
 @use "./styles/global/shell-root";
 @use "./styles/global/scrollbar";
 @use "./styles/global/command-palette";
@@ -26,11 +26,19 @@
 // where the lighter pill in frontend.scss should win.
 @use "./components/fields/Chip";
 
-// Block editor styles for the document-cover and document-icon blocks have
-// to land in `index.css` instead of the lazy editor chunk because the
-// BlockCanvas iframe auto-loads styles enqueued by PHP (which only sees
-// `index.css`), not webpack's lazy chunks. Without this the cover loses
-// its `height: clamp(...)` constraint inside the iframe and the image
-// renders at its intrinsic height.
+// Block editor styles for the document-cover, document-icon and bookmark
+// blocks have to land in `index.css` instead of the lazy editor chunk
+// because the BlockCanvas iframe auto-loads styles enqueued by PHP (which
+// only sees `index.css`), not webpack's lazy chunks. Without this the
+// cover loses its `height: clamp(...)` constraint inside the iframe and
+// the image renders at its intrinsic height.
 @use "./blocks/document-cover/edit" as document-cover;
 @use "./blocks/document-icon/edit" as document-icon;
+
+// The to-do list checkbox lives in the canvas iframe, so it needs the same
+// path as the blocks above.
+@use "./blocks/to-do-list/style" as to-do-list;
+@use "./blocks/callout/style" as callout;
+@use "./blocks/callout/edit" as callout-edit;
+@use "./blocks/bookmark/style" as bookmark;
+@use "./blocks/bookmark/edit" as bookmark-edit;

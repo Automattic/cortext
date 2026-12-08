@@ -9,16 +9,19 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Documents;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
+use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
 use WP_REST_Request;
-use WP_REST_Response;
 
 final class Test_Post_Type_Document extends BaseTestCase {
 
+	use DatabaseSlashing;
 	use InMemoryPostsQuery;
 	use InMemoryTermStore;
 
@@ -40,6 +43,7 @@ final class Test_Post_Type_Document extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
+		$this->uninstall_database_slashing();
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 		wp_set_current_user( 0 );
@@ -138,6 +142,109 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertSame( array(), Document::collection_field_ids( $page_id ) );
 	}
 
+	public function test_prepare_meta_updates_accepts_fields_from_any_membership(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		[ $collection_a ]           = $this->create_collection_with_field();
+		[ $collection_b, $field_b ] = $this->create_collection_with_field();
+		$row_id                     = $this->create_row_in( $collection_a );
+		$this->add_membership( $row_id, $collection_b );
+
+		$request = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $row_id );
+		$request->set_param( 'meta', array( 'field-' . $field_b => 'value from B' ) );
+
+		$result = ( new Document() )->prepare_meta_updates( (object) array( 'ID' => $row_id ), $request );
+
+		$this->assertNotInstanceOf(
+			\WP_Error::class,
+			$result,
+			'A field belonging to a second membership is accepted; the union validation must not 400.'
+		);
+	}
+
+	public function test_prepare_meta_updates_rejects_field_from_unrelated_collection(): void {
+		[ $collection_a ] = $this->create_collection_with_field();
+		$row_id           = $this->create_row_in( $collection_a );
+		[ , $field_c ]    = $this->create_collection_with_field();
+
+		$request = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $row_id );
+		$request->set_param( 'meta', array( 'field-' . $field_c => 'nope' ) );
+
+		$result = ( new Document() )->prepare_meta_updates( (object) array( 'ID' => $row_id ), $request );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_field_not_in_collection', $result->get_error_code() );
+	}
+
+	public function test_prepare_meta_updates_accepts_on_create_a_field_of_a_collection_the_trait_is_a_kind_of(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		[ $tasks, $status ] = $this->create_collection_with_field();
+		[ $bugs ]           = $this->create_collection_with_field();
+		TraitHierarchy::set_parents( $bugs, array( $tasks ) );
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_trait', $bugs );
+		$request->set_param( 'meta', array( 'field-' . $status => 'Open' ) );
+
+		$prepared = new \stdClass();
+		$result   = ( new Document() )->prepare_meta_updates( $prepared, $request );
+
+		$this->assertSame( $prepared, $result );
+	}
+
+	public function test_prepare_meta_updates_rejects_on_create_a_field_of_an_archived_collection_the_trait_is_a_kind_of(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		[ $tasks, $status ] = $this->create_collection_with_field();
+		[ $bugs ]           = $this->create_collection_with_field();
+		TraitHierarchy::set_parents( $bugs, array( $tasks ) );
+		wp_update_post(
+			array(
+				'ID'          => $tasks,
+				'post_status' => Documents::STATUS_ARCHIVED,
+			)
+		);
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_trait', $bugs );
+		$request->set_param( 'meta', array( 'field-' . $status => 'Open' ) );
+
+		$result = ( new Document() )->prepare_meta_updates( new \stdClass(), $request );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_field_not_in_collection', $result->get_error_code() );
+	}
+
+	public function test_prepare_meta_updates_rejects_on_create_a_field_of_an_uneditable_collection_the_trait_is_a_kind_of(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		[ $tasks, $status ] = $this->create_collection_with_field();
+		wp_set_current_user( $this->create_user( 'author' ) );
+		[ $bugs ] = $this->create_collection_with_field();
+		TraitHierarchy::set_parents( $bugs, array( $tasks ) );
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_trait', $bugs );
+		$request->set_param( 'meta', array( 'field-' . $status => 'Open' ) );
+
+		$result = ( new Document() )->prepare_meta_updates( new \stdClass(), $request );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_field_collection_forbidden', $result->get_error_code() );
+	}
+
+	public function test_registered_field_meta_keeps_text_and_links_as_typed(): void {
+		$url_field  = $this->create_field( 'url' );
+		$text_field = $this->create_field( 'text' );
+		$row_id     = $this->create_document();
+		( new Document() )->register_field_meta();
+
+		$url  = 'https://es.wikipedia.org/wiki/Espa%C3%B1a?q=a%20b';
+		$text = "Temp < 5 y 50%de descuento\n";
+		update_post_meta( $row_id, 'field-' . $url_field, $url );
+		update_post_meta( $row_id, 'field-' . $text_field, $text );
+
+		$this->assertSame( $url, get_post_meta( $row_id, 'field-' . $url_field, true ) );
+		$this->assertSame( 'Temp < 5 y 50%de descuento', get_post_meta( $row_id, 'field-' . $text_field, true ) );
+	}
+
 	public function test_register_collection_meta_registers_cortext_fields(): void {
 		( new Document() )->register_collection_meta();
 
@@ -162,6 +269,25 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		);
 	}
 
+	public function test_register_collection_meta_registers_singular_name(): void {
+		( new Document() )->register_collection_meta();
+
+		$registered = get_registered_meta_keys( 'post', Document::POST_TYPE );
+		$this->assertArrayHasKey( Document::SINGULAR_NAME_META, $registered );
+		$this->assertSame( 'string', $registered[ Document::SINGULAR_NAME_META ]['type'] );
+		$this->assertTrue( $registered[ Document::SINGULAR_NAME_META ]['single'] );
+		$this->assertTrue( $registered[ Document::SINGULAR_NAME_META ]['show_in_rest'] );
+	}
+
+	public function test_singular_name_is_saved_as_plain_text(): void {
+		( new Document() )->register_collection_meta();
+		$collection_id = $this->create_collection();
+
+		update_post_meta( $collection_id, Document::SINGULAR_NAME_META, "  <b>Author</b>\n" );
+
+		$this->assertSame( 'Author', get_post_meta( $collection_id, Document::SINGULAR_NAME_META, true ) );
+	}
+
 	public function test_defines_trait_rest_field_reports_collection_state(): void {
 		( new Document() )->register_rest_fields();
 
@@ -173,9 +299,29 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$callback      = $fields['cortext_defines_trait']['get_callback'];
 		$collection_id = $this->create_collection();
 		$page_id       = $this->create_document();
+		$row_id        = $this->create_document();
+		wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY );
 
 		$this->assertTrue( $callback( array( 'id' => $collection_id ) ) );
 		$this->assertFalse( $callback( array( 'id' => $page_id ) ) );
+		$this->assertFalse( $callback( array( 'id' => $row_id ) ) );
+	}
+
+	public function test_defines_trait_rest_field_follows_mirror_term_changes_in_the_same_request(): void {
+		( new Document() )->register_rest_fields();
+		$callback = $GLOBALS['wp_rest_additional_fields'][ Document::POST_TYPE ]['cortext_defines_trait']['get_callback'];
+
+		$collection_id = $this->create_collection();
+		$page_id       = $this->create_document();
+		$this->assertTrue( $callback( array( 'id' => $collection_id ) ) );
+		$this->assertFalse( $callback( array( 'id' => $page_id ) ) );
+
+		( new TraitTaxonomy() )->ensure_mirror_term( $page_id );
+		$this->assertTrue( $callback( array( 'id' => $page_id ) ), 'A term created mid-request is seen on the next read.' );
+
+		wp_delete_term( TraitTaxonomy::term_id_for_trait( $collection_id ), TraitTaxonomy::TAXONOMY );
+		$this->assertFalse( $callback( array( 'id' => $collection_id ) ), 'A term deleted mid-request is seen on the next read.' );
+		$this->assertTrue( $callback( array( 'id' => $page_id ) ) );
 	}
 
 	public function test_tree_children_rest_field_marks_parents_with_visible_children(): void {
@@ -197,19 +343,18 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertFalse( $callback( array( 'id' => $leaf ) ) );
 	}
 
-	public function test_tree_children_rest_field_does_not_count_rows(): void {
+	public function test_tree_children_rest_field_counts_children_that_carry_traits(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		( new Document() )->register_rest_fields();
 
 		$fields     = $GLOBALS['wp_rest_additional_fields'][ Document::POST_TYPE ] ?? array();
 		$callback   = $fields['cortext_has_tree_children']['get_callback'];
-		$parent     = $this->create_document();
 		$collection = $this->create_collection();
-		$row        = $this->create_document( array( 'post_parent' => $parent ) );
-		$term       = TraitTaxonomy::term_id_for_trait( $collection );
-		wp_set_object_terms( $row, array( $term ), TraitTaxonomy::TAXONOMY );
+		$parent     = $this->create_document();
+		$page       = $this->create_document( array( 'post_parent' => $parent ) );
+		wp_set_object_terms( $page, array( TraitTaxonomy::term_id_for_trait( $collection ) ), TraitTaxonomy::TAXONOMY );
 
-		$this->assertFalse( $callback( array( 'id' => $parent ) ) );
+		$this->assertTrue( $callback( array( 'id' => $parent ) ) );
 	}
 
 	public function test_sanitize_detail_layout_accepts_array_with_visible_entries(): void {
@@ -221,7 +366,7 @@ final class Test_Post_Type_Document extends BaseTestCase {
 						'visible' => false,
 					),
 					array(
-						'field'   => 'created_at',
+						'field'   => 'field-13',
 						'visible' => true,
 					),
 				),
@@ -236,7 +381,7 @@ final class Test_Post_Type_Document extends BaseTestCase {
 						'visible' => false,
 					),
 					array(
-						'field'   => 'created_at',
+						'field'   => 'field-13',
 						'visible' => true,
 					),
 				),
@@ -303,10 +448,6 @@ final class Test_Post_Type_Document extends BaseTestCase {
 				array(
 					'field'   => 'field-3',
 					'visible' => true,
-				),
-				array(
-					'field'   => 'modified_by',
-					'visible' => false,
 				),
 			),
 			$sanitized['fields']
@@ -414,6 +555,42 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		// the test reflects what the seed actually wrote.
 		$this->assertStringContainsString( '<!-- wp:cortext/data-view', (string) $collection->post_content );
 		$this->assertStringContainsString( '"collectionId":' . $collection_id, wp_unslash( (string) $collection->post_content ) );
+	}
+
+	public function test_seed_data_view_block_keeps_backslashes_in_existing_content(): void {
+		$this->install_database_slashing();
+		// Without `unfiltered_html`, kses rewrites the `&` in the markup.
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$url           = 'https://example.com/watch?v=1&t=2';
+		$collection_id = (int) wp_insert_post(
+			wp_slash(
+				array(
+					'post_type'    => Document::POST_TYPE,
+					'post_status'  => 'private',
+					'post_title'   => 'Becomes a collection',
+					'post_content' => serialize_block(
+						array(
+							'blockName'    => 'core/embed',
+							'attrs'        => array( 'url' => $url ),
+							'innerBlocks'  => array(),
+							'innerHTML'    => '',
+							'innerContent' => array(),
+						)
+					),
+				)
+			)
+		);
+		$before        = (string) get_post( $collection_id )->post_content;
+		$this->assertStringContainsString( '\u0026', $before );
+
+		Document::seed_data_view_block( $collection_id );
+
+		$after = (string) get_post( $collection_id )->post_content;
+		$this->assertStringStartsWith( $before, $after );
+		$blocks = array_column( parse_blocks( $after ), 'attrs', 'blockName' );
+		$this->assertSame( $url, $blocks['core/embed']['url'] );
+		$this->assertSame( $collection_id, $blocks['cortext/data-view']['collectionId'] );
 	}
 
 	public function test_data_view_owner_markup_locks_move_and_remove(): void {
@@ -650,6 +827,26 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertTrue( has_term( $term_id, TraitTaxonomy::TAXONOMY, $row_id ) );
 	}
 
+	public function test_assign_trait_from_request_brings_the_collections_the_trait_is_a_kind_of(): void {
+		$people  = $this->create_collection();
+		$authors = $this->create_collection();
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		$row_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'New author',
+			)
+		);
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_trait', $authors );
+
+		( new Document() )->assign_trait_from_request( get_post( $row_id ), $request, true );
+
+		$this->assertSame( array( $authors, $people ), ( new Documents() )->membership_ids( $row_id ) );
+	}
+
 	public function test_assign_trait_from_request_designates_collection_from_param(): void {
 		// `cortext_collection` is a transient creation param read straight off
 		// the request body; it is not registered as meta. Setting it designates
@@ -704,6 +901,200 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertSame( array(), $terms );
 	}
 
+	public function test_membership_guard_allows_legacy_trait_on_create(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection();
+		$prepared      = new \stdClass();
+		$request       = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_trait', $collection_id );
+
+		$result = ( new Document() )->validate_membership_update( $prepared, $request );
+
+		$this->assertSame( $prepared, $result );
+	}
+
+	public function test_membership_guard_rejects_missing_trashed_or_archived_trait_on_create(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$trashed_collection = $this->create_collection();
+		wp_update_post(
+			array(
+				'ID'          => $trashed_collection,
+				'post_status' => 'trash',
+			)
+		);
+		$archived_collection = $this->create_collection();
+		wp_update_post(
+			array(
+				'ID'          => $archived_collection,
+				'post_status' => Documents::STATUS_ARCHIVED,
+			)
+		);
+
+		foreach ( array( 99999, $trashed_collection, $archived_collection ) as $collection_id ) {
+			$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+			$request->set_param( 'cortext_trait', $collection_id );
+
+			$result = ( new Document() )->validate_membership_update( new \stdClass(), $request );
+
+			$this->assertInstanceOf( \WP_Error::class, $result );
+			$this->assertSame( 'cortext_trait_not_found', $result->get_error_code() );
+			$this->assertSame( 404, $result->get_error_data()['status'] );
+		}
+	}
+
+	public function test_membership_guard_requires_collection_permission_on_create(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$protected_collection = $this->create_collection();
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_trait', $protected_collection );
+
+		$result = ( new Document() )->validate_membership_update( new \stdClass(), $request );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_membership_collection_forbidden', $result->get_error_code() );
+		$this->assertSame( 403, $result->get_error_data()['status'] );
+	}
+
+	public function test_membership_guard_requires_permission_on_the_collections_a_trait_brings(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$people = $this->create_collection();
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$authors = $this->create_collection();
+		add_post_meta( $authors, TraitHierarchy::META_KEY, $people );
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_trait', $authors );
+
+		$result = ( new Document() )->validate_membership_update( new \stdClass(), $request );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_membership_collection_forbidden', $result->get_error_code() );
+		$this->assertSame( 403, $result->get_error_data()['status'] );
+	}
+
+	public function test_membership_guard_rejects_creating_collection_and_row_together(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$collection_id = $this->create_collection();
+		$request       = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_trait', $collection_id );
+		$request->set_param( 'cortext_collection', true );
+
+		$result = ( new Document() )->validate_membership_update( new \stdClass(), $request );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_membership_unsupported', $result->get_error_code() );
+		$this->assertSame( 400, $result->get_error_data()['status'] );
+	}
+
+	public function test_membership_guard_rejects_legacy_trait_on_update(): void {
+		$prepared = (object) array( 'ID' => 123 );
+		$request  = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/123' );
+		$request->set_param( 'id', 123 );
+		$request->set_param( 'cortext_trait', 456 );
+
+		$result = ( new Document() )->validate_membership_update( $prepared, $request );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_membership_endpoint_required', $result->get_error_code() );
+		$this->assertSame( 400, $result->get_error_data()['status'] );
+	}
+
+	public function test_membership_guard_rejects_direct_taxonomy_writes(): void {
+		foreach (
+			array(
+				array( new \stdClass(), new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents' ) ),
+				array( (object) array( 'ID' => 123 ), new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/123' ) ),
+			) as [ $prepared, $request ]
+		) {
+			$request->set_param( TraitTaxonomy::TAXONOMY, array( 7, 8 ) );
+
+			$result = ( new Document() )->validate_membership_update( $prepared, $request );
+
+			$this->assertInstanceOf( \WP_Error::class, $result );
+			$this->assertSame( 'cortext_membership_endpoint_required', $result->get_error_code() );
+		}
+	}
+
+	/**
+	 * Core REST can make a document a collection through `cortext_collection`
+	 * or by writing `cortext_fields`. Neither may turn a row or a page with
+	 * traits into one.
+	 *
+	 * @dataProvider collection_conversion_params
+	 *
+	 * @param array<string,mixed> $params Request params that make a collection.
+	 */
+	public function test_membership_guard_refuses_turning_a_document_with_traits_into_a_collection( array $params ): void {
+		$collection_id = $this->create_collection();
+		$row_id        = $this->create_row_in( $collection_id );
+		$page_id       = $this->create_document();
+		$this->add_membership( $page_id, $collection_id );
+
+		foreach ( array( $row_id, $page_id ) as $document_id ) {
+			$request = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $document_id );
+			$request->set_param( 'id', $document_id );
+			foreach ( $params as $key => $value ) {
+				$request->set_param( $key, $value );
+			}
+
+			$result = ( new Document() )->validate_membership_update( (object) array( 'ID' => $document_id ), $request );
+
+			$this->assertInstanceOf( \WP_Error::class, $result );
+			$this->assertSame( 'cortext_collection_unsupported', $result->get_error_code() );
+			$this->assertSame( 400, $result->get_error_data()['status'] );
+		}
+	}
+
+	/**
+	 * A page without traits and an existing collection still take a schema.
+	 *
+	 * @dataProvider collection_conversion_params
+	 *
+	 * @param array<string,mixed> $params Request params that make a collection.
+	 */
+	public function test_membership_guard_lets_a_page_without_traits_or_a_collection_take_a_schema( array $params ): void {
+		foreach ( array( $this->create_document(), $this->create_collection() ) as $document_id ) {
+			$prepared = (object) array( 'ID' => $document_id );
+			$request  = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $document_id );
+			$request->set_param( 'id', $document_id );
+			foreach ( $params as $key => $value ) {
+				$request->set_param( $key, $value );
+			}
+
+			$this->assertSame( $prepared, ( new Document() )->validate_membership_update( $prepared, $request ) );
+		}
+	}
+
+	/**
+	 * Request params that make a document a collection.
+	 *
+	 * @return array<string,array{array<string,mixed>}>
+	 */
+	public static function collection_conversion_params(): array {
+		return array(
+			'cortext_collection' => array( array( 'cortext_collection' => true ) ),
+			'cortext_fields'     => array( array( 'meta' => array( 'cortext_fields' => array( '12' ) ) ) ),
+		);
+	}
+
+	public function test_assign_trait_from_request_does_not_change_membership_on_update(): void {
+		$first_collection  = $this->create_collection();
+		$second_collection = $this->create_collection();
+		$row_id            = $this->create_row_in( $first_collection );
+		$request           = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $row_id );
+		$request->set_param( 'cortext_trait', $second_collection );
+
+		( new Document() )->assign_trait_from_request( get_post( $row_id ), $request, false );
+
+		$this->assertSame(
+			array( $first_collection ),
+			array_map(
+				static fn( \WP_Post $collection ): int => (int) $collection->ID,
+				( new \Cortext\Documents() )->find_traits_for_document( get_post( $row_id ) )
+			)
+		);
+	}
+
 	public function test_prepare_meta_updates_rejects_field_from_another_collection(): void {
 		// `field-<id>` is registered globally on `crtxt_document`, so without
 		// an extra check WP REST would accept writes for any field on any
@@ -735,6 +1126,7 @@ final class Test_Post_Type_Document extends BaseTestCase {
 	}
 
 	public function test_prepare_meta_updates_accepts_field_from_the_rows_own_collection(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_collection();
 		$field_id      = (int) get_post_meta( $collection_id, 'cortext_fields', false )[0];
 
@@ -758,7 +1150,26 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertSame( $prepared, $result );
 	}
 
+	public function test_prepare_meta_updates_rejects_field_from_uneditable_membership(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		[ $protected_collection, $protected_field ] = $this->create_collection_with_field();
+		wp_set_current_user( $this->create_user( 'author' ) );
+		[ $own_collection ] = $this->create_collection_with_field();
+		$row_id             = $this->create_row_in( $own_collection );
+		$this->add_membership( $row_id, $protected_collection );
+		$request = new WP_REST_Request( 'PUT', '/wp/v2/crtxt_documents/' . $row_id );
+		$request->set_param( 'id', $row_id );
+		$request->set_param( 'meta', array( 'field-' . $protected_field => 'forbidden' ) );
+
+		$result = ( new Document() )->prepare_meta_updates( (object) array( 'ID' => $row_id ), $request );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_field_collection_forbidden', $result->get_error_code() );
+		$this->assertSame( 403, $result->get_error_data()['status'] );
+	}
+
 	public function test_prepare_meta_updates_ignores_rollup_meta(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_collection();
 		$field_id      = (int) get_post_meta( $collection_id, 'cortext_fields', false )[0];
 		$rollup_field  = $this->create_field( 'rollup' );
@@ -798,93 +1209,113 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertSame( array(), $request->get_param( 'meta' ) );
 	}
 
-	public function test_limit_field_meta_to_collection_keeps_only_the_rows_collection_fields(): void {
+	public function test_rest_field_meta_keys_lists_only_the_rows_collection_fields(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_collection();
 		$own_field_id  = (int) get_post_meta( $collection_id, 'cortext_fields', false )[0];
-		$foreign_field = $this->create_field( 'text' );
+		$this->create_field( 'text' );
 
 		$row_id  = $this->create_document( array( 'post_title' => 'Row' ) );
 		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
 		wp_set_object_terms( $row_id, array( $term_id ), TraitTaxonomy::TAXONOMY );
 
-		$response = new WP_REST_Response(
-			array(
-				'meta' => array(
-					'field-' . $own_field_id  => 'kept',
-					'field-' . $foreign_field => 'dropped',
-					'cortext_fields'          => array(),
-				),
-			)
-		);
-
-		$meta = ( new Document() )
-			->limit_field_meta_to_collection( $response, get_post( $row_id ) )
-			->get_data()['meta'];
-
-		$this->assertArrayHasKey( 'field-' . $own_field_id, $meta );
-		$this->assertArrayNotHasKey( 'field-' . $foreign_field, $meta );
-		$this->assertArrayHasKey( 'cortext_fields', $meta );
+		$this->assertSame( array( 'field-' . $own_field_id ), Document::rest_field_meta_keys( get_post( $row_id ) ) );
 	}
 
-	public function test_limit_field_meta_to_collection_drops_rollup_meta(): void {
+	public function test_rest_field_meta_keys_skips_rollup_and_formula_fields(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_collection();
 		$own_field_id  = (int) get_post_meta( $collection_id, 'cortext_fields', false )[0];
-		$rollup_field  = $this->create_field( 'rollup' );
-		add_post_meta( $collection_id, 'cortext_fields', (string) $rollup_field );
+		add_post_meta( $collection_id, 'cortext_fields', (string) $this->create_field( 'rollup' ) );
+		add_post_meta( $collection_id, 'cortext_fields', (string) $this->create_field( 'formula' ) );
 
 		$row_id  = $this->create_document( array( 'post_title' => 'Row' ) );
 		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
 		wp_set_object_terms( $row_id, array( $term_id ), TraitTaxonomy::TAXONOMY );
 
-		$response = new WP_REST_Response(
+		$this->assertSame( array( 'field-' . $own_field_id ), Document::rest_field_meta_keys( get_post( $row_id ) ) );
+	}
+
+	public function test_rest_field_meta_keys_hides_fields_from_uneditable_membership_in_edit_context(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		[ $protected_collection, $protected_field ] = $this->create_collection_with_field();
+		wp_set_current_user( $this->create_user( 'author' ) );
+		[ $own_collection, $own_field ] = $this->create_collection_with_field();
+
+		$row_id = $this->create_row_in( $own_collection );
+		$this->add_membership( $row_id, $protected_collection );
+
+		$keys = Document::rest_field_meta_keys( get_post( $row_id ), 'edit' );
+
+		$this->assertContains( 'field-' . $own_field, $keys );
+		$this->assertNotContains( 'field-' . $protected_field, $keys );
+	}
+
+	public function test_rest_field_meta_keys_hide_an_archived_membership_of_a_live_row(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		[ $live_collection, $live_field ]         = $this->create_collection_with_field();
+		[ $archived_collection, $archived_field ] = $this->create_collection_with_field();
+		$row_id                                   = $this->create_row_in( $live_collection );
+		$this->add_membership( $row_id, $archived_collection );
+		wp_update_post(
 			array(
-				'meta' => array(
-					'field-' . $own_field_id => 'kept',
-					'field-' . $rollup_field => '',
-				),
+				'ID'          => $archived_collection,
+				'post_status' => Documents::STATUS_ARCHIVED,
 			)
 		);
 
-		$meta = ( new Document() )
-			->limit_field_meta_to_collection( $response, get_post( $row_id ) )
-			->get_data()['meta'];
+		$keys = Document::rest_field_meta_keys( get_post( $row_id ) );
 
-		$this->assertArrayHasKey( 'field-' . $own_field_id, $meta );
-		$this->assertArrayNotHasKey( 'field-' . $rollup_field, $meta );
+		$this->assertContains( 'field-' . $live_field, $keys );
+		$this->assertNotContains( 'field-' . $archived_field, $keys );
 	}
 
-	public function test_limit_field_meta_to_collection_drops_all_field_meta_on_a_page(): void {
-		$field_id = $this->create_field( 'text' );
-		$page_id  = $this->create_document( array( 'post_title' => 'Page' ) );
+	public function test_rest_field_meta_keys_keep_the_fields_of_a_row_retired_with_its_collection(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		[ $collection_id, $field_id ] = $this->create_collection_with_field();
+		$row_id                       = $this->create_row_in( $collection_id );
+		foreach ( array( $collection_id, $row_id ) as $post_id ) {
+			wp_update_post(
+				array(
+					'ID'          => $post_id,
+					'post_status' => 'trash',
+				)
+			);
+		}
 
-		$response = new WP_REST_Response(
-			array(
-				'meta' => array(
-					'field-' . $field_id => 'x',
-					'cortext_fields'     => array(),
-				),
-			)
-		);
-
-		$meta = ( new Document() )
-			->limit_field_meta_to_collection( $response, get_post( $page_id ) )
-			->get_data()['meta'];
-
-		$this->assertArrayNotHasKey( 'field-' . $field_id, $meta );
-		$this->assertArrayHasKey( 'cortext_fields', $meta );
+		$this->assertContains( 'field-' . $field_id, Document::rest_field_meta_keys( get_post( $row_id ) ) );
 	}
 
-	public function test_apply_trait_filters_adds_not_exists_tax_query_for_no_trait(): void {
+	public function test_rest_field_meta_keys_is_empty_for_pages_and_collections(): void {
+		$this->create_field( 'text' );
+		$page_id       = $this->create_document( array( 'post_title' => 'Page' ) );
+		$collection_id = $this->create_collection();
+
+		$this->assertSame( array(), Document::rest_field_meta_keys( get_post( $page_id ) ) );
+		$this->assertSame( array(), Document::rest_field_meta_keys( get_post( $collection_id ) ) );
+	}
+
+	public function test_apply_trait_filters_keeps_only_the_tree_for_in_tree(): void {
 		$request = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
-		$request->set_param( 'cortext_no_trait', '1' );
+		$request->set_param( 'cortext_in_tree', '1' );
 
 		$args = ( new Document() )->apply_trait_filters( array(), $request );
 
-		$this->assertArrayHasKey( 'tax_query', $args );
-		$this->assertArrayNotHasKey( 'meta_query', $args );
-		$clause = $args['tax_query'][0];
-		$this->assertSame( TraitTaxonomy::TAXONOMY, $clause['taxonomy'] );
-		$this->assertSame( 'NOT EXISTS', $clause['operator'] );
+		$this->assertArrayNotHasKey( 'tax_query', $args );
+		$this->assertSame( array( DocumentPlacement::in_tree_meta_clause() ), $args['meta_query'] );
+	}
+
+	public function test_apply_trait_filters_in_tree_keeps_existing_meta_clauses(): void {
+		$request  = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
+		$existing = array(
+			'key'   => 'cortext_seed_slug',
+			'value' => 'books',
+		);
+		$request->set_param( 'cortext_in_tree', '1' );
+
+		$args = ( new Document() )->apply_trait_filters( array( 'meta_query' => array( $existing ) ), $request ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+
+		$this->assertSame( array( $existing, DocumentPlacement::in_tree_meta_clause() ), $args['meta_query'] );
 	}
 
 	public function test_apply_trait_filters_restricts_to_trait_term(): void {
@@ -938,8 +1369,66 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertSame( array( 0 ), $args['post__in'] );
 	}
 
+	public function test_apply_trait_filters_searches_collections_by_title_or_singular_name(): void {
+		$people  = $this->create_collection( 'People' );
+		$authors = $this->create_collection( 'Authors' );
+		update_post_meta( $people, Document::SINGULAR_NAME_META, 'Person' );
+
+		$this->assertSame( array( $people ), $this->search_collections( 'person' ) );
+		$this->assertSame( array( $people ), $this->search_collections( 'Peop' ) );
+		$this->assertSame( array( $authors ), $this->search_collections( 'auth' ) );
+	}
+
+	public function test_apply_trait_filters_collection_search_ignores_case_and_accents(): void {
+		$songs = $this->create_collection( 'Canciones' );
+		update_post_meta( $songs, Document::SINGULAR_NAME_META, 'Canción' );
+
+		$this->assertSame( array( $songs ), $this->search_collections( 'CANCION' ) );
+	}
+
+	public function test_apply_trait_filters_collection_search_needs_every_word(): void {
+		$book_authors = $this->create_collection( 'Book authors' );
+		$this->create_collection( 'Authors' );
+
+		$this->assertSame( array( $book_authors ), $this->search_collections( 'authors  book' ) );
+	}
+
+	public function test_apply_trait_filters_collection_search_without_a_match_returns_nothing(): void {
+		$this->create_collection( 'Authors' );
+
+		$this->assertSame( array( 0 ), $this->search_collections( 'person' ) );
+	}
+
+	public function test_apply_trait_filters_takes_a_collection_search_out_of_the_query(): void {
+		$this->create_collection( 'Authors' );
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_collections', '1' );
+
+		$args = ( new Document() )->apply_trait_filters(
+			array(
+				's'              => 'auth',
+				'search_columns' => array( 'post_title' ),
+			),
+			$request
+		);
+
+		$this->assertArrayNotHasKey( 's', $args );
+		$this->assertArrayNotHasKey( 'search_columns', $args );
+	}
+
+	public function test_apply_trait_filters_leaves_other_searches_to_wordpress(): void {
+		$this->create_collection( 'Authors' );
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
+
+		$args = ( new Document() )->apply_trait_filters( array( 's' => 'auth' ), $request );
+
+		$this->assertSame( array( 's' => 'auth' ), $args );
+	}
+
 	public function test_apply_trait_filters_excludes_collections_for_no_collections(): void {
-		// `cortext_no_trait` only drops rows. A pages-only screen (the trash
+		// `cortext_in_tree` only drops rows. A pages-only screen (the trash
 		// list, the published-documents screen) also drops collections, since a
 		// collection is not a page.
 		$collection_id = $this->create_collection();
@@ -964,17 +1453,16 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertArrayNotHasKey( 'post__not_in', $args );
 	}
 
-	public function test_apply_trait_filters_combines_no_trait_and_no_collections_for_pages(): void {
+	public function test_apply_trait_filters_combines_in_tree_and_no_collections_for_pages(): void {
 		$collection_id = $this->create_collection();
 
 		$request = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
-		$request->set_param( 'cortext_no_trait', '1' );
+		$request->set_param( 'cortext_in_tree', '1' );
 		$request->set_param( 'cortext_no_collections', '1' );
 
 		$args = ( new Document() )->apply_trait_filters( array(), $request );
 
-		$this->assertArrayHasKey( 'tax_query', $args );
-		$this->assertSame( 'NOT EXISTS', $args['tax_query'][0]['operator'] );
+		$this->assertSame( array( DocumentPlacement::in_tree_meta_clause() ), $args['meta_query'] );
 		$this->assertArrayHasKey( 'post__not_in', $args );
 		$this->assertContains( $collection_id, $args['post__not_in'] );
 	}
@@ -1012,8 +1500,8 @@ final class Test_Post_Type_Document extends BaseTestCase {
 	public function test_expose_trait_filter_params_lists_the_filter_params(): void {
 		$params = ( new Document() )->expose_trait_filter_params( array() );
 
-		$this->assertArrayHasKey( 'cortext_no_trait', $params );
-		$this->assertSame( 'boolean', $params['cortext_no_trait']['type'] );
+		$this->assertArrayHasKey( 'cortext_in_tree', $params );
+		$this->assertSame( 'boolean', $params['cortext_in_tree']['type'] );
 
 		$this->assertArrayHasKey( 'cortext_no_collections', $params );
 		$this->assertSame( 'boolean', $params['cortext_no_collections']['type'] );
@@ -1041,12 +1529,68 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		return (int) $id;
 	}
 
-	private function create_collection(): int {
-		$id       = $this->create_document( array( 'post_title' => 'Collection ' . wp_generate_uuid4() ) );
+	/**
+	 * Runs a collection search through the REST query filter and returns the
+	 * ids the query is limited to.
+	 *
+	 * @param string $search Search text.
+	 * @return int[]
+	 */
+	private function search_collections( string $search ): array {
+		$request = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
+		$request->set_param( 'cortext_collections', '1' );
+
+		$args = ( new Document() )->apply_trait_filters( array( 's' => $search ), $request );
+
+		return $args['post__in'];
+	}
+
+	private function create_collection( string $title = '' ): int {
+		$id       = $this->create_document( array( 'post_title' => '' === $title ? 'Collection ' . wp_generate_uuid4() : $title ) );
 		$field_id = $this->create_field( 'text' );
 		add_post_meta( $id, 'cortext_fields', (string) $field_id );
 
 		return $id;
+	}
+
+	/**
+	 * Creates a collection and returns `[collection_id, field_id]` so the test
+	 * can target that field's meta key.
+	 *
+	 * @param string $type Field type for the collection's single field.
+	 * @return array{0:int,1:int}
+	 */
+	private function create_collection_with_field( string $type = 'text' ): array {
+		$collection_id = $this->create_document( array( 'post_title' => 'Collection ' . wp_generate_uuid4() ) );
+		$field_id      = $this->create_field( $type );
+		add_post_meta( $collection_id, 'cortext_fields', (string) $field_id );
+
+		return array( $collection_id, $field_id );
+	}
+
+	private function create_row_in( int $collection_id ): int {
+		$row_id  = $this->create_document();
+		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
+		$this->assertGreaterThan( 0, $term_id );
+		wp_set_object_terms( $row_id, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
+		DocumentPlacement::place_outside_tree( $row_id );
+
+		return $row_id;
+	}
+
+	private function add_membership( int $row_id, int $collection_id ): void {
+		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
+		$this->assertGreaterThan( 0, $term_id );
+
+		$existing = wp_get_object_terms( $row_id, TraitTaxonomy::TAXONOMY, array( 'fields' => 'ids' ) );
+		$existing = is_array( $existing ) ? array_map( 'intval', $existing ) : array();
+
+		wp_set_object_terms(
+			$row_id,
+			array_values( array_unique( array_merge( $existing, array( $term_id ) ) ) ),
+			TraitTaxonomy::TAXONOMY,
+			false
+		);
 	}
 
 	private function create_user( string $role ): int {

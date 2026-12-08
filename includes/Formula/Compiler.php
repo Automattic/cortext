@@ -14,6 +14,7 @@ namespace Cortext\Formula;
 // phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped
 
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\MetaJson;
 use Cortext\PostType\Document;
 use Cortext\PostType\Field;
 use Cortext\Relations;
@@ -25,37 +26,102 @@ final class Compiler {
 	private const MAX_AST_NODES = 512;
 
 	private const SYSTEM_PROPS = array(
-		'Title'       => array(
+		'Title'          => array(
 			'key'  => 'title',
 			'type' => 'text',
 		),
-		'Created'     => array(
+		'Created'        => array(
 			'key'  => 'created_at',
 			'type' => 'datetime',
 		),
-		'Last edited' => array(
+		'Last edited'    => array(
 			'key'  => 'modified_at',
 			'type' => 'datetime',
 		),
+		'Created by'     => array(
+			'key'  => 'created_by',
+			'type' => 'text',
+		),
+		'Last edited by' => array(
+			'key'  => 'modified_by',
+			'type' => 'text',
+		),
 	);
+
+	/**
+	 * Whether formulas read `$name` as a built-in property, which a property
+	 * of that name can't be read past.
+	 *
+	 * @param string $name Property name.
+	 */
+	public static function is_system_prop( string $name ): bool {
+		return isset( self::SYSTEM_PROPS[ $name ] );
+	}
+
+	/**
+	 * Stores the compiled formula metadata on a field post.
+	 *
+	 * @param int    $field_id   Formula field post ID.
+	 * @param string $expression Formula expression text.
+	 * @param array  $compiled   Compiled formula.
+	 */
+	public static function persist( int $field_id, string $expression, array $compiled ): void {
+		update_post_meta( $field_id, 'expression', wp_slash( $expression ) );
+		update_post_meta( $field_id, 'formula_result_type', $compiled['result_type'] );
+		update_post_meta( $field_id, 'formula_ast', wp_slash( MetaJson::encode( $compiled['ast'] ) ) );
+		update_post_meta( $field_id, 'formula_dep_field_ids', wp_slash( MetaJson::encode( $compiled['deps'] ) ) );
+		update_post_meta( $field_id, 'formula_resolved_refs', wp_slash( MetaJson::encode( $compiled['refs'] ) ) );
+		update_post_meta( $field_id, 'formula_is_volatile', ! empty( $compiled['volatile'] ) ? '1' : '0' );
+	}
+
+	/**
+	 * Reads the references a formula resolved last time it was compiled, so a
+	 * renamed property still resolves to the same field.
+	 *
+	 * @param int $field_id Formula field post ID.
+	 * @return array<string,array<string,mixed>>
+	 */
+	public static function stored_refs( int $field_id ): array {
+		$raw = (string) get_post_meta( $field_id, 'formula_resolved_refs', true );
+		if ( '' === $raw ) {
+			return array();
+		}
+		$decoded = json_decode( $raw, true );
+		return is_array( $decoded ) ? $decoded : array();
+	}
 
 	/**
 	 * @return array{ast:array<string,mixed>,deps:int[],result_type:string,volatile:bool,refs:array<string,array<string,mixed>>}
 	 * @throws FormulaParseError When the expression is invalid.
 	 */
 	public function compile( string $expression, int $collection_id, int $self_field_id = 0, array $previous_refs = array(), array $formula_overrides = array() ): array {
+		$compiled = $this->compile_with_fields( $expression, $this->collection_field_map( $collection_id, $formula_overrides ), $self_field_id, $previous_refs );
+		$this->assert_no_cycle( $collection_id, $self_field_id, $compiled['deps'] );
+		return $compiled;
+	}
+
+	/**
+	 * Compiles a formula against fields given in the shape of
+	 * `collection_field_map()`, which may not exist yet, like the ones an
+	 * import preview expects to create. Cycles through stored formulas
+	 * aren't checked, since there may be none to read.
+	 *
+	 * @param string $expression    Formula expression text.
+	 * @param array  $field_map     Fields keyed by id; see `field_entry()`.
+	 * @param int    $self_field_id The formula's own field id, if any.
+	 * @param array  $previous_refs References resolved last time.
+	 * @return array{ast:array<string,mixed>,deps:int[],result_type:string,volatile:bool,refs:array<string,array<string,mixed>>}
+	 * @throws FormulaParseError When the expression is invalid.
+	 */
+	public function compile_with_fields( string $expression, array $field_map, int $self_field_id = 0, array $previous_refs = array() ): array {
 		$tokens  = ( new Lexer() )->tokenize( $expression );
 		$raw_ast = ( new Parser( $tokens ) )->parse();
 		$this->assert_ast_limits( $raw_ast );
-		$field_map = $this->collection_field_map( $collection_id, $formula_overrides );
-		$resolved  = $this->resolve_node( $raw_ast, $field_map, $self_field_id, $previous_refs );
-
-		$deps = array_values( array_unique( array_map( 'intval', $resolved['deps'] ) ) );
-		$this->assert_no_cycle( $collection_id, $self_field_id, $deps );
+		$resolved = $this->resolve_node( $raw_ast, $field_map, $self_field_id, $previous_refs );
 
 		return array(
 			'ast'         => $resolved['node'],
-			'deps'        => $deps,
+			'deps'        => array_values( array_unique( array_map( 'intval', $resolved['deps'] ) ) ),
 			'result_type' => (string) $resolved['type'],
 			'volatile'    => ! empty( $resolved['volatile'] ),
 			'refs'        => $resolved['refs'],
@@ -63,10 +129,36 @@ final class Compiler {
 	}
 
 	/**
+	 * One field as a formula reads it, for `compile_with_fields()`.
+	 *
+	 * @param int    $id          Field id.
+	 * @param string $title       Field title, which `prop()` names.
+	 * @param string $type        Field type.
+	 * @param string $result_type Type of the values it holds: its own type,
+	 *                            except for a formula's result.
+	 * @param bool   $multiple    Whether it holds a list.
+	 * @param bool   $volatile    Whether it's a formula that changes with time.
+	 * @return array{id:int,title:string,type:string,result_type:string,multiple:bool,volatile:bool}
+	 */
+	public static function field_entry( int $id, string $title, string $type, string $result_type, bool $multiple, bool $volatile = false ): array {
+		return array(
+			'id'          => $id,
+			'title'       => $title,
+			'type'        => $type,
+			'result_type' => self::formula_result_type_for_reference( $result_type ),
+			'multiple'    => $multiple,
+			'volatile'    => $volatile,
+		);
+	}
+
+	/**
+	 * A collection's fields as a formula reads them.
+	 *
+	 * @param int                                                $collection_id     Collection post ID.
 	 * @param array<int,array{result_type:string,volatile:bool}> $formula_overrides Compiled formula metadata not yet persisted.
 	 * @return array<int,array{id:int,title:string,type:string,result_type:string,multiple:bool,volatile:bool}>
 	 */
-	private function collection_field_map( int $collection_id, array $formula_overrides = array() ): array {
+	public function collection_field_map( int $collection_id, array $formula_overrides = array() ): array {
 		$map = array();
 		foreach ( Document::collection_field_ids( $collection_id ) as $raw_field_id ) {
 			$field_id = (int) $raw_field_id;
@@ -81,21 +173,22 @@ final class Compiler {
 				$result_type = (string) ( $formula_overrides[ $field_id ]['result_type'] ?? $result_type );
 				$volatile    = ! empty( $formula_overrides[ $field_id ]['volatile'] );
 			}
-			$map[ $field_id ] = array(
-				'id'          => $field_id,
-				'title'       => $field->post_title,
-				'type'        => $type,
-				'result_type' => $this->formula_result_type_for_reference( $result_type ),
-				'multiple'    => 'multiselect' === $type || ( 'relation' === $type && Relations::relation_is_multiple( $field_id ) ),
-				'volatile'    => $volatile,
+			$map[ $field_id ] = self::field_entry(
+				$field_id,
+				$field->post_title,
+				$type,
+				$result_type,
+				in_array( $type, array( 'multiselect', 'files' ), true )
+					|| ( 'relation' === $type && Relations::relation_is_multiple( $field_id ) ),
+				$volatile
 			);
 		}
 		return $map;
 	}
 
-	private function formula_result_type_for_reference( string $type ): string {
+	private static function formula_result_type_for_reference( string $type ): string {
 		return match ( $type ) {
-			'email', 'url', 'select' => 'text',
+			'email', 'phone', 'url', 'select' => 'text',
 			default => $type,
 		};
 	}
@@ -163,7 +256,7 @@ final class Compiler {
 			'call' => $this->resolve_call( $node, $field_map, $self_field_id, $previous_refs ),
 			default => throw new FormulaParseError(
 				'cortext_formula_invalid_ast',
-				__( 'We couldn\'t read this formula.', 'cortext' )
+				__( 'Couldn\'t read this formula.', 'cortext' )
 			),
 		};
 	}
@@ -290,7 +383,7 @@ final class Compiler {
 			throw new FormulaParseError(
 				'cortext_formula_invalid_prop',
 				/* translators: field() and prop() are canonical formula function names and must remain in English. */
-				__( 'Use a quoted field name, like field("Price"). prop("Price") works too.', 'cortext' )
+				__( 'Use a quoted property name, like prop("Price"). field("Price") works too.', 'cortext' )
 			);
 		}
 
@@ -339,7 +432,7 @@ final class Compiler {
 				'cortext_formula_unknown_prop',
 				sprintf(
 					/* translators: %s: referenced field name. */
-					__( 'No field named %s was found.', 'cortext' ),
+					__( 'No property named %s was found.', 'cortext' ),
 					$name
 				)
 			);
@@ -350,7 +443,7 @@ final class Compiler {
 				'cortext_formula_ambiguous_prop',
 				sprintf(
 					/* translators: %s: referenced field name. */
-					__( 'More than one field is named %s. Rename one or use a unique field.', 'cortext' ),
+					__( 'More than one property is named %s. Rename one or use a unique property.', 'cortext' ),
 					$name
 				)
 			);
@@ -361,13 +454,13 @@ final class Compiler {
 		if ( $field_id === $self_field_id ) {
 			throw new FormulaParseError(
 				'cortext_formula_self_reference',
-				__( 'A formula cannot use itself.', 'cortext' )
+				__( 'A formula can\'t use itself.', 'cortext' )
 			);
 		}
 		if ( $field['multiple'] || in_array( $field['type'], array( 'relation', 'rollup' ), true ) ) {
 			throw new FormulaParseError(
 				'cortext_formula_unsupported_target_type',
-				__( 'For now, formulas can only use single-value fields. Multi-select, relation, and rollup fields are not available yet.', 'cortext' )
+				__( 'For now, formulas can only use single-value properties. Multi-select, relation, rollup, and files properties aren\'t available yet.', 'cortext' )
 			);
 		}
 

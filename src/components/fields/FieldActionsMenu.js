@@ -19,6 +19,7 @@ import { chevronRight, cog, copy, pencil, trash } from '@wordpress/icons';
 
 import ChangeFieldTypePopover from './ChangeFieldTypePopover';
 import EditOptionsPopover from './EditOptionsPopover';
+import EditRollupPopover from './EditRollupPopover';
 import FieldFormatPopover from './FieldFormatPopover';
 import FormulaConfig from './FormulaConfig';
 import FieldSettingsPopover from './FieldSettingsPopover';
@@ -27,6 +28,7 @@ import {
 	useCollectionFieldsContext,
 	useMappedField,
 } from '../CollectionFieldsContext';
+import { useIsSchemaFrozen } from '../collectionFieldsContextObject';
 import Infotip from '../Infotip';
 import {
 	useDeleteField,
@@ -44,6 +46,8 @@ const UNCONVERTIBLE_SOURCE_TYPES = new Set( [
 	'relation',
 	'rollup',
 	'formula',
+	'unique_id',
+	'files',
 ] );
 
 export default function FieldActionsMenu( {
@@ -69,6 +73,7 @@ export default function FieldActionsMenu( {
 	const [ isFormatting, setIsFormatting ] = useState( false );
 	const [ isEditingOptions, setIsEditingOptions ] = useState( false );
 	const [ isEditingFormula, setIsEditingFormula ] = useState( false );
+	const [ isEditingRollup, setIsEditingRollup ] = useState( false );
 	const [ isEditingSettings, setIsEditingSettings ] = useState( false );
 	const [ isChangingType, setIsChangingType ] = useState( false );
 	const [ shouldFocusFormat, setShouldFocusFormat ] = useState( false );
@@ -80,6 +85,7 @@ export default function FieldActionsMenu( {
 	const remove = useDeleteField( collectionId );
 	const updateFormula = useUpdateFormulaExpression( collectionId );
 	const { fields } = useCollectionFieldsContext();
+	const isSchemaFrozen = useIsSchemaFrozen();
 	const mappedField = useMappedField( recordId );
 	const activeField = useMemo( () => {
 		const source = mappedField ?? field ?? null;
@@ -105,6 +111,7 @@ export default function FieldActionsMenu( {
 	const canFormat = FORMATTABLE_TYPES.has( fieldType );
 	const supportsOptions = TYPES_WITH_OPTIONS.has( fieldType );
 	const supportsFormula = fieldType === 'formula';
+	const isRollup = fieldType === 'rollup';
 	const canChangeType =
 		Boolean( fieldType ) && ! UNCONVERTIBLE_SOURCE_TYPES.has( fieldType );
 	const initialOptions = useMemo(
@@ -324,6 +331,16 @@ export default function FieldActionsMenu( {
 		);
 	}
 
+	// A frozen collection's field menu only offers view actions. Without any,
+	// show the plain label instead of an empty menu.
+	if (
+		isSchemaFrozen &&
+		! renderBetweenConfigAndLifecycle &&
+		! renderLifecyclePrefix
+	) {
+		return <span className={ className }>{ triggerContent ?? label }</span>;
+	}
+
 	return (
 		<span className={ className } ref={ optionsAnchorRef }>
 			<Menu
@@ -360,100 +377,122 @@ export default function FieldActionsMenu( {
 					hideOnInteractOutside={ hideMenuOnInteractOutside }
 					style={ { minWidth: '240px' } }
 				>
-					<Menu.Group>
-						<Menu.Item
-							prefix={ <Icon icon={ pencil } /> }
-							onClick={ () => setIsRenaming( true ) }
-						>
-							<Menu.ItemLabel>
-								{ __( 'Rename', 'cortext' ) }
-							</Menu.ItemLabel>
-						</Menu.Item>
-						<Menu.Item
-							prefix={ <Icon icon={ cog } /> }
-							onClick={ () => setIsEditingSettings( true ) }
-						>
-							<Menu.ItemLabel>
-								{ __( 'Field settings', 'cortext' ) }
-							</Menu.ItemLabel>
-						</Menu.Item>
-						{ canFormat ? (
+					{ ! isSchemaFrozen && (
+						<Menu.Group>
 							<Menu.Item
-								ref={ formatItemRef }
-								className="cortext-column-header-actions__submenu-item"
-								hideOnClick={ false }
-								suffix={
-									<Icon icon={ chevronRight } size={ 18 } />
-								}
-								onClick={ () => openFormat() }
-								onKeyDown={ openFormatFromKeyboard }
-								onMouseEnter={ () => openFormat() }
-								onMouseLeave={ scheduleClose }
+								prefix={ <Icon icon={ pencil } /> }
+								onClick={ () => setIsRenaming( true ) }
 							>
 								<Menu.ItemLabel>
-									{ __( 'Format', 'cortext' ) }
+									{ __( 'Rename', 'cortext' ) }
 								</Menu.ItemLabel>
 							</Menu.Item>
-						) : null }
-						{ supportsOptions ? (
 							<Menu.Item
-								onClick={ () => setIsEditingOptions( true ) }
+								prefix={ <Icon icon={ cog } /> }
+								onClick={ () => setIsEditingSettings( true ) }
 							>
 								<Menu.ItemLabel>
-									{ __( 'Manage choices', 'cortext' ) }
+									{ __( 'Property settings', 'cortext' ) }
 								</Menu.ItemLabel>
 							</Menu.Item>
-						) : null }
-						{ supportsFormula ? (
-							<Menu.Item
-								onClick={ () => {
-									setFormulaError( '' );
-									setIsEditingFormula( true );
-								} }
-							>
-								<Menu.ItemLabel>
-									{ __( 'Edit formula', 'cortext' ) }
-								</Menu.ItemLabel>
-							</Menu.Item>
-						) : null }
-						{ canChangeType ? (
-							<Menu.Item
-								onClick={ () => setIsChangingType( true ) }
-							>
-								<Menu.ItemLabel>
-									{ __( 'Change type…', 'cortext' ) }
-								</Menu.ItemLabel>
-							</Menu.Item>
-						) : null }
-					</Menu.Group>
+							{ canFormat ? (
+								<Menu.Item
+									ref={ formatItemRef }
+									className="cortext-column-header-actions__submenu-item"
+									hideOnClick={ false }
+									suffix={
+										<Icon
+											icon={ chevronRight }
+											size={ 18 }
+										/>
+									}
+									onClick={ () => openFormat() }
+									onKeyDown={ openFormatFromKeyboard }
+									onMouseEnter={ () => openFormat() }
+									onMouseLeave={ scheduleClose }
+								>
+									<Menu.ItemLabel>
+										{ __( 'Format', 'cortext' ) }
+									</Menu.ItemLabel>
+								</Menu.Item>
+							) : null }
+							{ supportsOptions ? (
+								<Menu.Item
+									onClick={ () =>
+										setIsEditingOptions( true )
+									}
+								>
+									<Menu.ItemLabel>
+										{ __( 'Manage choices', 'cortext' ) }
+									</Menu.ItemLabel>
+								</Menu.Item>
+							) : null }
+							{ supportsFormula ? (
+								<Menu.Item
+									onClick={ () => {
+										setFormulaError( '' );
+										setIsEditingFormula( true );
+									} }
+								>
+									<Menu.ItemLabel>
+										{ __( 'Edit formula', 'cortext' ) }
+									</Menu.ItemLabel>
+								</Menu.Item>
+							) : null }
+							{ isRollup ? (
+								<Menu.Item
+									onClick={ () => setIsEditingRollup( true ) }
+								>
+									<Menu.ItemLabel>
+										{ __( 'Edit rollup', 'cortext' ) }
+									</Menu.ItemLabel>
+								</Menu.Item>
+							) : null }
+							{ canChangeType ? (
+								<Menu.Item
+									onClick={ () => setIsChangingType( true ) }
+								>
+									<Menu.ItemLabel>
+										{ __( 'Change type…', 'cortext' ) }
+									</Menu.ItemLabel>
+								</Menu.Item>
+							) : null }
+						</Menu.Group>
+					) }
 					{ renderBetweenConfigAndLifecycle ? (
 						<>
-							<Menu.Separator />
+							{ ! isSchemaFrozen && <Menu.Separator /> }
 							{ renderBetweenConfigAndLifecycle( menuContext ) }
 						</>
 					) : null }
-					<Menu.Separator />
+					{ ( ! isSchemaFrozen || renderLifecyclePrefix ) && (
+						<Menu.Separator />
+					) }
 					<Menu.Group>
 						{ renderLifecyclePrefix?.( menuContext ) }
-						<Menu.Item
-							prefix={ <Icon icon={ copy } /> }
-							onClick={ onDuplicate }
-						>
-							<Menu.ItemLabel>
-								{ __( 'Duplicate', 'cortext' ) }
-							</Menu.ItemLabel>
-						</Menu.Item>
-						{ /* tech-debt.md#td-wp-menu-popover-limitations: Menu.Item has no destructive
-						     variant, so style Delete with a class. */ }
-						<Menu.Item
-							className="cortext-column-header-actions__destructive-item"
-							prefix={ <Icon icon={ trash } /> }
-							onClick={ () => setConfirmDelete( true ) }
-						>
-							<Menu.ItemLabel>
-								{ __( 'Delete', 'cortext' ) }
-							</Menu.ItemLabel>
-						</Menu.Item>
+						{ ! isSchemaFrozen && (
+							<>
+								<Menu.Item
+									prefix={ <Icon icon={ copy } /> }
+									onClick={ onDuplicate }
+								>
+									<Menu.ItemLabel>
+										{ __( 'Duplicate', 'cortext' ) }
+									</Menu.ItemLabel>
+								</Menu.Item>
+								{ /* tech-debt.md#td-wp-menu-popover-limitations: Menu.Item has no destructive
+								     variant, so style Delete with a class. */ }
+								<Menu.Item
+									className="cortext-column-header-actions__destructive-item"
+									prefix={ <Icon icon={ trash } /> }
+									onClick={ () => setConfirmDelete( true ) }
+								>
+									<Menu.ItemLabel>
+										{ __( 'Delete', 'cortext' ) }
+									</Menu.ItemLabel>
+								</Menu.Item>
+							</>
+						) }
 					</Menu.Group>
 				</Menu.Popover>
 			</Menu>
@@ -481,7 +520,7 @@ export default function FieldActionsMenu( {
 				>
 					<p>
 						{ __(
-							'Delete this field? Existing values for this field will be removed from every entry.',
+							'Delete this property? Existing values for this property will be removed from every document.',
 							'cortext'
 						) }
 					</p>
@@ -573,6 +612,15 @@ export default function FieldActionsMenu( {
 					</div>
 				</Popover>
 			) : null }
+			{ isEditingRollup && isRollup ? (
+				<EditRollupPopover
+					recordId={ recordId }
+					collectionId={ collectionId }
+					anchor={ optionsAnchorRef.current }
+					onClose={ () => setIsEditingRollup( false ) }
+					onSaved={ onRowsChanged }
+				/>
+			) : null }
 			{ isEditingSettings ? (
 				<FieldSettingsPopover
 					recordId={ recordId }
@@ -587,7 +635,10 @@ export default function FieldActionsMenu( {
 					anchor={ optionsAnchorRef.current }
 					collectionId={ collectionId }
 					recordId={ recordId }
-					currentType={ fieldType }
+					currentType={ activeField?.cortextIconType ?? fieldType }
+					onOptionsSaved={ ( nextOptions ) =>
+						onFieldOptionsSaved?.( recordId, nextOptions )
+					}
 					onClose={ () => {
 						setIsChangingType( false );
 						onRowsChanged?.();

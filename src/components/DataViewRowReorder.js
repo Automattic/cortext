@@ -1,4 +1,3 @@
-import apiFetch from '@wordpress/api-fetch';
 import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalConfirmDialog as ConfirmDialog,
@@ -30,6 +29,7 @@ import './DataViewRowReorder.scss';
 
 import RowDragHandle from './RowDragHandle';
 import { DATA_VIEW_LIST_ROW_SELECTOR } from './dataViewItemLookup';
+import { postRowReorder } from './rowsManualOrder';
 
 const DRAG_ACTIVATION_DISTANCE = 5;
 const ROW_REORDER_NOTICE_ID = 'cortext-row-reorder-failed';
@@ -1749,18 +1749,12 @@ export default function DataViewRowReorder( {
 			isPostingRef.current = true;
 			setIsPosting( true );
 			try {
-				await apiFetch( {
-					// The reorder endpoint derives the parent collection from
-					// the row's trait term, so the row id is the only path
-					// param needed.
-					path: `/cortext/v1/documents/${ request.rowId }/reorder`,
-					method: 'POST',
-					data: {
-						before_id: request.before_id,
-						after_id: request.after_id,
-						current_sort: request.currentSort ?? null,
-					},
-				} );
+				await postRowReorder(
+					collectionId,
+					request.rowId,
+					request,
+					request.currentSort ?? null
+				);
 				await request.visualSettled;
 				if ( request.refreshAfterSortClear ) {
 					pendingRefreshAfterSortClearRef.current = true;

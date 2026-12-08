@@ -363,6 +363,8 @@ $list-row-open-background: #f3f3f3;
 	.dataviews-view-list__field-value .cortext-editable-cell > :first-child {
 		position: relative;
 		display: inline-flex;
+		flex-direction: row;
+		align-items: center;
 		max-width: 100%;
 		vertical-align: top;
 		min-height: $grid-unit-30;
@@ -372,6 +374,11 @@ $list-row-open-background: #f3f3f3;
 		transition:
 			background-color 120ms ease,
 			box-shadow 120ms ease;
+	}
+
+	.dataviews-view-list__field-value .cortext-cell-checkbox {
+		min-height: $grid-unit-30;
+		padding-block: 0;
 	}
 
 	.dataviews-view-list__field-value .cortext-editable-cell__shell:hover {
@@ -386,8 +393,27 @@ $list-row-open-background: #f3f3f3;
 		outline: none;
 	}
 
+	// Links fill the whole value, so the pencil is the way to edit them.
+	// It keeps its space while hidden so values don't shift on hover.
 	.dataviews-view-list__field-value .cortext-editable-cell__edit-indicator {
-		display: none;
+		display: block;
+		flex-shrink: 0;
+		margin-inline-start: $grid-unit-05;
+		color: $gray-700;
+		opacity: 0;
+		transition:
+			color 120ms ease,
+			opacity 120ms ease;
+	}
+
+	.dataviews-view-list__field-value
+	.cortext-editable-cell__shell:hover
+	.cortext-editable-cell__edit-indicator,
+	.dataviews-view-list__field-value
+	.cortext-editable-cell__shell:focus-visible
+	.cortext-editable-cell__edit-indicator {
+		color: $gray-900;
+		opacity: 1;
 	}
 
 	.dataviews-view-list__field-value .cortext-editable-cell__display {
@@ -491,7 +517,11 @@ $list-row-open-background: #f3f3f3;
 	.dataviews-view-list__field-value
 	.cortext-multiselect-edit__toggle.components-button,
 	.dataviews-view-list__field-value
-	.cortext-relation-edit__toggle.components-button {
+	.cortext-relation-edit__toggle.components-button,
+	.dataviews-view-list__field-value
+	.cortext-place-edit__toggle.components-button,
+	.dataviews-view-list__field-value
+	.cortext-files-edit__toggle.components-button {
 		width: 100%;
 		min-width: 0;
 		max-width: 100%;
@@ -529,11 +559,11 @@ $list-row-open-background: #f3f3f3;
 
 	@media (min-width: 600px) {
 
+		// The title takes what it needs, up to half the row, so a long
+		// title still leaves room for the fields. The fields get the rest.
 		.dataviews-view-list__field-wrapper {
 			display: grid !important;
-			grid-template-columns:
-				minmax(160px, 1fr) minmax(0, max-content)
-				auto;
+			grid-template-columns: fit-content(50%) minmax(0, 1fr) auto;
 			column-gap: $grid-unit-20;
 			align-items: center;
 			justify-content: stretch;
@@ -547,6 +577,7 @@ $list-row-open-background: #f3f3f3;
 			grid-column: 1;
 			grid-row: 1;
 			width: auto;
+			min-width: 120px;
 			max-width: 100%;
 		}
 
@@ -554,19 +585,73 @@ $list-row-open-background: #f3f3f3;
 			width: 100%;
 		}
 
+		// Fields keep their width and the ones that don't fit are cut at
+		// the end of the row. `safe` keeps them right-aligned while they
+		// fit and starts them after the title once they don't, so the
+		// first fields are the ones that stay visible.
+		// The padding, taken back with a negative margin, leaves room for
+		// the text editor, which reaches past its field on both sides.
 		.dataviews-view-list__fields {
 			grid-column: 2;
 			grid-row: 1;
 			flex-wrap: nowrap;
-			justify-content: flex-end;
+			justify-content: safe flex-end;
 			width: auto;
-			max-width: min(620px, 54vw);
-			margin-top: 0;
+			margin: 0 (-$grid-unit-05) 0 (-$grid-unit-15);
+			padding: 0 $grid-unit-05 0 $grid-unit-15;
 			overflow: hidden;
+		}
+
+		// Stays a clipped scroll container while a field is being edited,
+		// so an editor opened on a cut field, with Tab from the previous
+		// one, scrolls into view instead of opening out of sight.
+		.dataviews-view-list__fields:has(.cortext-editable-cell--editing) {
+			overflow: hidden;
+		}
+
+		// A scroll timeline is only active when the fields overflow, so
+		// rows that fit get no fade. Browsers without scroll timelines
+		// get a hard cut.
+		@supports (animation-timeline: scroll()) {
+
+			.dataviews-view-list__fields {
+				animation: cortext-list-fields-fade linear both;
+				animation-timeline: scroll(self inline);
+
+				&:dir(rtl) {
+					animation-name: cortext-list-fields-fade-rtl;
+				}
+			}
+
+			.dataviews-view-list__fields:has(.cortext-editable-cell--editing) {
+				animation: none;
+			}
+		}
+
+		.dataviews-view-list__field {
+			flex: 0 0 auto;
+			max-width: 350px;
+		}
+
+		.dataviews-view-list__field-value {
+			overflow-wrap: normal;
 		}
 
 		.dataviews-view-list__field-value .cortext-editable-cell__display {
 			white-space: nowrap;
+		}
+
+		.dataviews-view-list__field-value .cortext-cell-readonly {
+			display: block;
+			min-width: 0;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+
+		.dataviews-view-list__field-value .cortext-chips,
+		.dataviews-view-list__field-value .cortext-relation-refs {
+			flex-wrap: nowrap;
 		}
 
 		.dataviews-view-list__item-actions {
@@ -574,5 +659,21 @@ $list-row-open-background: #f3f3f3;
 			grid-row: 1;
 			margin-left: 0;
 		}
+	}
+}
+
+@keyframes cortext-list-fields-fade {
+
+	from,
+	to {
+		mask-image: linear-gradient(to left, transparent, #000 $grid-unit-60);
+	}
+}
+
+@keyframes cortext-list-fields-fade-rtl {
+
+	from,
+	to {
+		mask-image: linear-gradient(to right, transparent, #000 $grid-unit-60);
 	}
 }

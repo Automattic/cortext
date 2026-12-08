@@ -5,10 +5,8 @@
  * The shell addresses any document by id alone (the slug in the URL is
  * cosmetic). Core REST still needs the post type to fetch the record, and
  * pages and rows now share `crtxt_document`. The locator also reports the
- * parent trait id for rows so the shell can mount the right pane without
- * an extra round trip. Whether a document is a page, row, or collection is
- * derived on the client from `trait_id` and the loaded record's
- * capabilities.
+ * collections a document belongs to and whether it lives in the page tree,
+ * so the shell can mount the right pane without an extra round trip.
  *
  * @package Cortext
  */
@@ -19,8 +17,9 @@ namespace Cortext\Rest;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Documents;
 use Cortext\PostType\Document;
-use Cortext\Taxonomy\TraitTaxonomy;
+use Cortext\PostType\DocumentPlacement;
 use WP_Error;
 use WP_Post;
 use WP_REST_Request;
@@ -94,15 +93,15 @@ final class DocumentLocatorController {
 				'rest_base' => $rest_base,
 				'slug'      => $post->post_name,
 				'trait_ids' => $this->trait_ids_for( $post ),
+				'in_tree'   => DocumentPlacement::is_in_tree( (int) $post->ID ),
 			),
 			200
 		);
 	}
 
 	/**
-	 * Returns the collection document ids the post belongs to. Empty array
-	 * when none. The shape is plural so multi-trait consumers don't break the
-	 * API later; single-trait callers just read `[0]`.
+	 * Returns the ids of the collections whose properties the post shows,
+	 * most specific first. Empty array when none.
 	 *
 	 * @param WP_Post $post Document to inspect.
 	 * @return int[]
@@ -111,20 +110,10 @@ final class DocumentLocatorController {
 		if ( Document::POST_TYPE !== $post->post_type ) {
 			return array();
 		}
-		$terms = get_the_terms( $post, TraitTaxonomy::TAXONOMY );
-		if ( ! is_array( $terms ) || empty( $terms ) ) {
-			return array();
-		}
-		$ids = array();
-		foreach ( $terms as $term ) {
-			if ( ! is_object( $term ) || ! isset( $term->slug ) ) {
-				continue;
-			}
-			$trait_id = TraitTaxonomy::trait_id_from_slug( (string) $term->slug );
-			if ( $trait_id > 0 ) {
-				$ids[] = $trait_id;
-			}
-		}
-		return $ids;
+
+		return array_map(
+			static fn( WP_Post $collection ): int => (int) $collection->ID,
+			( new Documents() )->find_visible_traits_for_document( $post )
+		);
 	}
 }

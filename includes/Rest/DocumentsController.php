@@ -19,10 +19,17 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Documents\KindOfBackfill;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
+use Cortext\PostType\DocumentFreeze;
+use Cortext\PostType\DocumentPlacement;
+use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\TrashCascade;
+use Cortext\Relations;
 use Cortext\Rest\RowsManualOrder;
+use Cortext\Taxonomy\TraitHierarchy;
+use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 use WP_Post;
 use WP_REST_Request;
@@ -119,6 +126,21 @@ final class DocumentsController {
 			)
 		);
 
+		foreach ( array( 'freeze', 'unfreeze' ) as $action ) {
+			register_rest_route(
+				self::NAMESPACE,
+				'/documents/(?P<id>\d+)/' . $action,
+				array(
+					array(
+						'methods'             => 'POST',
+						'callback'            => array( $this, $action ),
+						'permission_callback' => array( $this, 'check_freeze_permission' ),
+						'args'                => $id_arg,
+					),
+				)
+			);
+		}
+
 		register_rest_route(
 			self::NAMESPACE,
 			'/documents/(?P<id>\d+)/restore',
@@ -141,6 +163,18 @@ final class DocumentsController {
 					'callback'            => array( $this, 'permanent_delete' ),
 					'permission_callback' => array( $this, 'check_document_post' ),
 					'args'                => $id_arg,
+				),
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/documents/empty-trash',
+			array(
+				array(
+					'methods'             => 'POST',
+					'callback'            => array( $this, 'empty_trash' ),
+					'permission_callback' => array( $this, 'can_empty_trash' ),
 				),
 			)
 		);
@@ -173,6 +207,86 @@ final class DocumentsController {
 
 		register_rest_route(
 			self::NAMESPACE,
+			'/documents/(?P<id>\d+)/traits',
+			array(
+				array(
+					'methods'             => 'GET',
+					'callback'            => array( $this, 'get_traits' ),
+					'permission_callback' => array( $this, 'check_document_membership' ),
+					'args'                => $id_arg,
+				),
+				array(
+					'methods'             => 'PUT',
+					'callback'            => array( $this, 'update_traits' ),
+					'permission_callback' => array( $this, 'check_document_membership' ),
+					'args'                => array(
+						'id'             => array(
+							'type'     => 'integer',
+							'required' => true,
+						),
+						'collection_ids' => array(
+							'type'     => 'array',
+							'required' => true,
+							'items'    => array( 'type' => 'integer' ),
+						),
+					),
+				),
+				array(
+					'methods'             => 'PATCH',
+					'callback'            => array( $this, 'change_traits' ),
+					'permission_callback' => array( $this, 'check_document_membership' ),
+					'args'                => array(
+						'id'     => array(
+							'type'     => 'integer',
+							'required' => true,
+						),
+						'add'    => array(
+							'type'    => 'array',
+							'default' => array(),
+							'items'   => array( 'type' => 'integer' ),
+						),
+						'remove' => array(
+							'type'    => 'array',
+							'default' => array(),
+							'items'   => array( 'type' => 'integer' ),
+						),
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/documents/(?P<id>\d+)/kind-of',
+			array(
+				array(
+					'methods'             => 'GET',
+					'callback'            => array( $this, 'get_kind_of' ),
+					'permission_callback' => array( $this, 'check_collection_kind_of_read' ),
+					'args'                => $id_arg,
+				),
+				array(
+					'methods'             => 'PUT',
+					'callback'            => array( $this, 'update_kind_of' ),
+					'permission_callback' => array( $this, 'check_collection_kind_of' ),
+					'args'                => array(
+						'id'             => array(
+							'type'     => 'integer',
+							'required' => true,
+						),
+						'collection_ids' => array(
+							'type'     => 'array',
+							'required' => true,
+							'items'    => array( 'type' => 'integer' ),
+							'maxItems' => 1,
+						),
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
 			'/documents/(?P<id>\d+)/reorder',
 			array(
 				array(
@@ -180,19 +294,23 @@ final class DocumentsController {
 					'callback'            => array( $this, 'reorder' ),
 					'permission_callback' => array( $this, 'can_reorder' ),
 					'args'                => array(
-						'id'           => array(
+						'id'            => array(
 							'type'     => 'integer',
 							'required' => true,
 						),
-						'before_id'    => array(
+						'collection_id' => array(
+							'type'     => 'integer',
+							'required' => false,
+						),
+						'before_id'     => array(
 							'type'     => array( 'integer', 'null' ),
 							'required' => false,
 						),
-						'after_id'     => array(
+						'after_id'      => array(
 							'type'     => array( 'integer', 'null' ),
 							'required' => false,
 						),
-						'current_sort' => array(
+						'current_sort'  => array(
 							'type'     => array( 'object', 'null' ),
 							'required' => false,
 						),
@@ -326,8 +444,515 @@ final class DocumentsController {
 		$post = get_post( $id );
 		return new WP_REST_Response(
 			array(
-				'restored' => $restored,
-				'post'     => $post instanceof WP_Post ? $this->prepared_post( $post ) : null,
+				'restored'  => $restored,
+				'published' => $this->published_ids( $restored ),
+				'post'      => $post instanceof WP_Post ? $this->prepared_post( $post ) : null,
+			),
+			200
+		);
+	}
+
+	/**
+	 * Checks permission to freeze or unfreeze a document. Anyone who can edit
+	 * the document can toggle it.
+	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 * @return bool|WP_Error
+	 */
+	public function check_freeze_permission( WP_REST_Request $request ) {
+		$id   = (int) $request->get_param( 'id' );
+		$post = get_post( $id );
+
+		if ( ! $post instanceof WP_Post || ! post_type_supports( $post->post_type, 'cortext-document' ) ) {
+			return new WP_Error(
+				'cortext_document_not_found',
+				__( 'Document not found.', 'cortext' ),
+				array( 'status' => 404 )
+			);
+		}
+
+		return current_user_can( 'edit_post', $id );
+	}
+
+	public function freeze( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		return $this->toggle_freeze( (int) $request->get_param( 'id' ), true );
+	}
+
+	public function unfreeze( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		return $this->toggle_freeze( (int) $request->get_param( 'id' ), false );
+	}
+
+	private function toggle_freeze( int $id, bool $frozen ): WP_REST_Response|WP_Error {
+		$post = get_post( $id );
+
+		// Archived and trashed documents are already read-only; restore them first.
+		$lifecycle_error = DocumentWriteGuard::lifecycle_error( $post );
+		if ( $lifecycle_error instanceof WP_Error ) {
+			return $lifecycle_error;
+		}
+
+		if ( $frozen ) {
+			DocumentFreeze::freeze( $id );
+		} else {
+			DocumentFreeze::unfreeze( $id );
+		}
+
+		return new WP_REST_Response( array( 'post' => $this->prepared_post( $post ) ), 200 );
+	}
+
+	/**
+	 * Permission gate for the traits (memberships) endpoint. The document must
+	 * be a `crtxt_document` that is not itself a collection, and the user must be
+	 * able to edit it. A collection cannot be a member of another collection, so
+	 * that returns 400 rather than letting the write through.
+	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 *
+	 * @return bool|WP_Error
+	 */
+	public function check_document_membership( WP_REST_Request $request ) {
+		$id   = (int) $request->get_param( 'id' );
+		$post = get_post( $id );
+
+		if ( ! $post instanceof WP_Post || Document::POST_TYPE !== $post->post_type ) {
+			return new WP_Error(
+				'cortext_document_not_found',
+				__( 'Document not found.', 'cortext' ),
+				array( 'status' => 404 )
+			);
+		}
+
+		if ( Document::is_collection_post( $post ) ) {
+			return new WP_Error(
+				'cortext_membership_unsupported',
+				__( 'Collections cannot belong to collections.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		return current_user_can( 'edit_post', $id );
+	}
+
+	/**
+	 * GET /documents/<id>/traits: the collections a document currently belongs to.
+	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 */
+	public function get_traits( WP_REST_Request $request ): WP_REST_Response {
+		$id = (int) $request->get_param( 'id' );
+
+		return new WP_REST_Response(
+			array( 'collections' => $this->documents->get_memberships( $id ) ),
+			200
+		);
+	}
+
+	/**
+	 * PUT /documents/<id>/traits: replaces a document's collection memberships
+	 * with `collection_ids`. A page in the tree can send an empty set to drop
+	 * every trait; a row is refused one, since it lives only in collections.
+	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 */
+	public function update_traits( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$collection_ids = self::collection_ids_param( $request->get_param( 'collection_ids' ) );
+
+		return $this->write_traits(
+			(int) $request->get_param( 'id' ),
+			static fn(): array => $collection_ids
+		);
+	}
+
+	/**
+	 * PATCH /documents/<id>/traits: adds the `add` collections and takes off
+	 * the `remove` ones, on the memberships the document has when the request
+	 * runs. Clients send what the user changed rather than a whole set, so a
+	 * trait changed elsewhere since their copy loaded stays as it is now.
+	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 */
+	public function change_traits( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$add    = self::collection_ids_param( $request->get_param( 'add' ) );
+		$remove = self::collection_ids_param( $request->get_param( 'remove' ) );
+
+		return $this->write_traits(
+			(int) $request->get_param( 'id' ),
+			static fn( array $before ): array => array_values(
+				array_diff( array_unique( array_merge( $before, $add ) ), $remove )
+			)
+		);
+	}
+
+	/**
+	 * Writes a document's memberships from the set `$next` builds out of the
+	 * current one, then answers with the memberships and what changed:
+	 * `added` and `removed` include the collections a Kind of link brought
+	 * along or took away, so sending them back the other way undoes the write.
+	 *
+	 * After the write it reconciles derived state for the collections that
+	 * actually changed:
+	 *   - Left collections: detach relation reverse pointers their fields hold on
+	 *     other rows (so those rows stop pointing back), then drop the row's
+	 *     field-value index rows for that collection. Forward field meta is kept,
+	 *     so re-adding the collection restores the row's values.
+	 *   - Joined collections: rebuild the index and relation reverse pointers for
+	 *     the row's existing values of that collection's fields, so indexed reads
+	 *     and related rows reflect the membership immediately instead of waiting
+	 *     for a field edit or a full rebuild.
+	 *
+	 * @param int      $id   Document id.
+	 * @param callable $next Gets the current collection ids, returns the new set.
+	 */
+	private function write_traits( int $id, callable $next ): WP_REST_Response|WP_Error {
+		// Archived, trashed and locked documents are read-only, their traits
+		// included.
+		$read_only_error = DocumentWriteGuard::read_only_error( get_post( $id ) );
+		if ( $read_only_error instanceof WP_Error ) {
+			return $read_only_error;
+		}
+
+		// A page in the tree keeps its place with or without traits, so it can
+		// drop them all. A row lives only in its collections and keeps a live one.
+		$before         = $this->documents->membership_ids( $id );
+		$collection_ids = $next( $before );
+		$allowed        = $this->authorize_membership_changes( $before, $collection_ids, ! DocumentPlacement::is_in_tree( $id ) );
+		if ( $allowed instanceof WP_Error ) {
+			return $allowed;
+		}
+
+		$after = $this->documents->change_memberships( $id, $collection_ids );
+		if ( $after instanceof WP_Error ) {
+			return $after;
+		}
+
+		return new WP_REST_Response(
+			array(
+				'collections' => $this->documents->get_memberships( $id ),
+				'added'       => array_values( array_diff( $after, $before ) ),
+				'removed'     => array_values( array_diff( $before, $after ) ),
+			),
+			200
+		);
+	}
+
+	/**
+	 * Positive, unique collection ids from a request parameter.
+	 *
+	 * @param mixed $raw Parameter value.
+	 * @return int[]
+	 */
+	private static function collection_ids_param( mixed $raw ): array {
+		return is_array( $raw )
+			? array_values(
+				array_unique(
+					array_filter(
+						array_map( 'intval', $raw ),
+						static fn( int $collection_id ): bool => $collection_id > 0
+					)
+				)
+			)
+			: array();
+	}
+
+	/**
+	 * Validates every requested membership before a write, then requires edit
+	 * permission for each collection whose membership would actually change,
+	 * counting the ones the requested collections are a kind of.
+	 * Unchanged memberships do not mutate their collection and need no extra
+	 * capability check.
+	 *
+	 * @param int[] $before         Current collection ids.
+	 * @param int[] $collection_ids Requested collection ids.
+	 * @param bool  $requires_live  Whether the document needs a live collection
+	 *                              to stay addressable, as a row does.
+	 * @return true|WP_Error
+	 */
+	private function authorize_membership_changes( array $before, array $collection_ids, bool $requires_live ): bool|WP_Error {
+		$has_live_membership = false;
+		foreach ( $collection_ids as $collection_id ) {
+			$collection = get_post( $collection_id );
+			$is_new     = ! in_array( $collection_id, $before, true );
+			if (
+				$collection instanceof WP_Post
+				&& $is_new
+				&& Documents::STATUS_ARCHIVED === $collection->post_status
+			) {
+				return new WP_Error(
+					'cortext_membership_collection_archived',
+					__( 'Unarchive this collection before adding documents to it.', 'cortext' ),
+					array(
+						'status'        => 409,
+						'collection_id' => $collection_id,
+					)
+				);
+			}
+			if (
+				! $collection instanceof WP_Post
+				|| ( Documents::STATUS_TRASH === $collection->post_status && $is_new )
+				|| ! Document::is_collection_post( $collection )
+				|| TraitTaxonomy::term_id_for_trait( $collection_id ) < 1
+			) {
+				return new WP_Error(
+					'cortext_trait_not_found',
+					__( 'Collection not found.', 'cortext' ),
+					array(
+						'status'        => 404,
+						'collection_id' => $collection_id,
+					)
+				);
+			}
+
+			if ( Documents::is_live_status( $collection->post_status ) ) {
+				$has_live_membership = true;
+			}
+		}
+
+		// A membership kept in an archived or trashed collection is not enough to
+		// keep a live row addressable. Require at least one collection that can
+		// actually surface the row before changing any taxonomy relationships.
+		if ( $requires_live && ! $has_live_membership ) {
+			return Documents::membership_empty_error();
+		}
+
+		// The collections the requested ones are a kind of come along, so they
+		// change too and need the same permission.
+		$after   = TraitHierarchy::closure( $collection_ids );
+		$changed = array_values(
+			array_unique(
+				array_merge(
+					array_diff( $before, $after ),
+					array_diff( $after, $before )
+				)
+			)
+		);
+		foreach ( $changed as $collection_id ) {
+			if ( ! current_user_can( 'edit_post', $collection_id ) ) {
+				if ( ! in_array( $collection_id, $collection_ids, true ) && ! in_array( $collection_id, $before, true ) ) {
+					return new WP_Error(
+						'cortext_membership_collection_forbidden',
+						__( 'Couldn\'t add the trait: it comes with another trait you\'re not allowed to change.', 'cortext' ),
+						array( 'status' => rest_authorization_required_code() )
+					);
+				}
+				return new WP_Error(
+					'cortext_membership_collection_forbidden',
+					__( 'You are not allowed to change membership for this collection.', 'cortext' ),
+					array( 'status' => rest_authorization_required_code() )
+				);
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Permission gate for the kind-of endpoint. Only a collection can be a kind
+	 * of another one, and the user must be able to edit it.
+	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 *
+	 * @return bool|WP_Error
+	 */
+	public function check_collection_kind_of( WP_REST_Request $request ) {
+		$id   = (int) $request->get_param( 'id' );
+		$post = get_post( $id );
+
+		if ( ! $post instanceof WP_Post || Document::POST_TYPE !== $post->post_type ) {
+			return new WP_Error(
+				'cortext_document_not_found',
+				__( 'Document not found.', 'cortext' ),
+				array( 'status' => 404 )
+			);
+		}
+
+		if ( ! Document::is_collection_post( $post ) ) {
+			return new WP_Error(
+				'cortext_kind_of_unsupported',
+				__( 'Only a collection can be a kind of another collection.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		return current_user_can( 'edit_post', $id );
+	}
+
+	/**
+	 * Permission gate for reading what a collection is a kind of: the same
+	 * checks as writing, but reading the collection is enough.
+	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 *
+	 * @return bool|WP_Error
+	 */
+	public function check_collection_kind_of_read( WP_REST_Request $request ) {
+		$allowed = $this->check_collection_kind_of( $request );
+		if ( $allowed instanceof WP_Error || $allowed ) {
+			return $allowed;
+		}
+		return current_user_can( 'read_post', (int) $request->get_param( 'id' ) );
+	}
+
+	/**
+	 * GET /documents/<id>/kind-of: the collections this one is a kind of, and
+	 * how many of its documents are still missing them.
+	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 */
+	public function get_kind_of( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$id = (int) $request->get_param( 'id' );
+
+		return $this->kind_of_response( $id, $this->documents->close_memberships( $id, 0 ) );
+	}
+
+	/**
+	 * PUT /documents/<id>/kind-of: makes the collection a kind of the ones in
+	 * `collection_ids` (an empty list clears it), then brings a batch of its
+	 * documents into them. `remaining` says how many are left, and sending the
+	 * same request again carries on from there. Left alone, the heartbeat
+	 * finishes them (see `KindOfBackfill`).
+	 *
+	 * Clearing or changing the link takes nothing away from documents that
+	 * already joined.
+	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 */
+	public function update_kind_of( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$id        = (int) $request->get_param( 'id' );
+		$requested = array_values(
+			array_unique(
+				array_filter(
+					array_map( 'intval', (array) $request->get_param( 'collection_ids' ) ),
+					static fn( int $collection_id ): bool => $collection_id > 0
+				)
+			)
+		);
+		$current   = TraitHierarchy::parents( $id );
+
+		// Sending the link it already has only carries on with its documents,
+		// which a locked or archived collection can still do.
+		if ( $requested !== $current ) {
+			$read_only_error = DocumentWriteGuard::read_only_error( get_post( $id ) );
+			if ( $read_only_error instanceof WP_Error ) {
+				return $read_only_error;
+			}
+
+			foreach ( array_diff( $requested, $current ) as $parent_id ) {
+				$error = $this->kind_of_error( $id, $parent_id );
+				if ( $error instanceof WP_Error ) {
+					return $error;
+				}
+			}
+
+			TraitHierarchy::set_parents( $id, $requested );
+
+			// Another request can link one of the new collections back to this
+			// one between the check above and the write. Once both links are
+			// stored, whichever request checks last sees the loop and takes
+			// its own link back.
+			if ( TraitHierarchy::in_cycle( $id ) ) {
+				TraitHierarchy::set_parents( $id, $current );
+				return $this->kind_of_cycle_error( array( 'status' => 409 ) );
+			}
+		}
+
+		$remaining = $this->documents->close_memberships( $id, Documents::KIND_OF_BATCH_SIZE );
+		if ( is_int( $remaining ) ) {
+			KindOfBackfill::track( $id, $remaining );
+		}
+
+		return $this->kind_of_response( $id, $remaining );
+	}
+
+	/**
+	 * Returns why a collection can't become a kind of another one, or null when
+	 * it can.
+	 *
+	 * @param int $collection_id Collection that would become more specific.
+	 * @param int $parent_id     Collection it would be a kind of.
+	 */
+	private function kind_of_error( int $collection_id, int $parent_id ): ?WP_Error {
+		$parent = get_post( $parent_id );
+		if ( ! $parent instanceof WP_Post || ! Document::is_collection_post( $parent ) ) {
+			return new WP_Error(
+				'cortext_trait_not_found',
+				__( 'Collection not found.', 'cortext' ),
+				array(
+					'status'        => 404,
+					'collection_id' => $parent_id,
+				)
+			);
+		}
+
+		if ( ! Documents::is_live_status( $parent->post_status ) ) {
+			return new WP_Error(
+				'cortext_kind_of_parent_retired',
+				__( 'Couldn\'t set what this is a kind of: the collection you picked is archived or in Trash. Bring it back first.', 'cortext' ),
+				array(
+					'status'        => 409,
+					'collection_id' => $parent_id,
+				)
+			);
+		}
+
+		if ( ! current_user_can( 'edit_post', $parent_id ) ) {
+			return new WP_Error(
+				'cortext_kind_of_forbidden',
+				__( 'You are not allowed to change the collection you picked.', 'cortext' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
+		}
+
+		// The documents also join every collection the picked one is a kind of.
+		foreach ( TraitHierarchy::ancestors( $parent_id ) as $ancestor_id ) {
+			if ( ! current_user_can( 'edit_post', $ancestor_id ) ) {
+				return new WP_Error(
+					'cortext_kind_of_forbidden',
+					__( 'Couldn\'t set what this is a kind of: the collection you picked is a kind of another one you\'re not allowed to change.', 'cortext' ),
+					array( 'status' => rest_authorization_required_code() )
+				);
+			}
+		}
+
+		if ( TraitHierarchy::would_cycle( $collection_id, $parent_id ) ) {
+			return $this->kind_of_cycle_error(
+				array(
+					'status'        => 400,
+					'collection_id' => $parent_id,
+				)
+			);
+		}
+
+		return null;
+	}
+
+	/**
+	 * Error for a kind-of link that would make a collection a kind of itself.
+	 *
+	 * @param array<string,mixed> $data Error data, with the HTTP status.
+	 */
+	private function kind_of_cycle_error( array $data ): WP_Error {
+		return new WP_Error(
+			'cortext_kind_of_cycle',
+			__( 'Couldn\'t set what this is a kind of: a collection can\'t be a kind of itself, directly or through another collection.', 'cortext' ),
+			$data
+		);
+	}
+
+	/**
+	 * Shapes the kind-of response.
+	 *
+	 * @param int          $collection_id Collection document id.
+	 * @param int|WP_Error $remaining     Documents still missing the collections it is a kind of.
+	 */
+	private function kind_of_response( int $collection_id, int|WP_Error $remaining ): WP_REST_Response|WP_Error {
+		if ( $remaining instanceof WP_Error ) {
+			return $remaining;
+		}
+
+		return new WP_REST_Response(
+			array(
+				'collections' => $this->documents->get_kind_of( $collection_id ),
+				'remaining'   => $remaining,
 			),
 			200
 		);
@@ -340,7 +965,7 @@ final class DocumentsController {
 		if ( 'trash' !== $post->post_status ) {
 			return new WP_Error(
 				'cortext_document_not_trashed',
-				__( 'Document is not in trash.', 'cortext' ),
+				__( 'Document is not in Trash.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -349,7 +974,7 @@ final class DocumentsController {
 		// `untrashed_post` action fires synchronously inside `wp_untrash_post`,
 		// so a post-call query alone could not tell which descendants this
 		// restore brought back versus which were already out of trash.
-		$candidates           = $this->cascade->descendants_for_root( $id );
+		$candidates           = $this->cascade->restore_candidates_for_root( $id );
 		$restoring_active_ids = array_values(
 			array_filter(
 				array_merge( array( $id ), $candidates ),
@@ -369,7 +994,7 @@ final class DocumentsController {
 		if ( ! $result ) {
 			return new WP_Error(
 				'cortext_document_restore_failed',
-				__( 'Document could not be restored.', 'cortext' ),
+				__( 'Couldn\'t restore the document.', 'cortext' ),
 				array( 'status' => 500 )
 			);
 		}
@@ -381,10 +1006,12 @@ final class DocumentsController {
 			}
 		}
 
+		$restored = array_values( array_unique( array_merge( array( $id ), $revived ) ) );
 		return new WP_REST_Response(
 			array(
-				'restored' => array_values( array_unique( array_merge( array( $id ), $revived ) ) ),
-				'post'     => $this->prepared_post( $post ),
+				'restored'  => $restored,
+				'published' => $this->published_ids( $restored ),
+				'post'      => $this->prepared_post( $post ),
 			),
 			200
 		);
@@ -397,15 +1024,121 @@ final class DocumentsController {
 		if ( 'trash' !== $post->post_status ) {
 			return new WP_Error(
 				'cortext_document_not_trashed',
-				__( 'Document is not in trash.', 'cortext' ),
+				__( 'Document is not in Trash.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
 
-		// Hook deleted_post so the response includes every id that
-		// disappeared during this request: explicit page descendants, the
-		// document itself, and posts removed by other cascades (collection
-		// rows or owned collections deleted on before_delete_post).
+		$root_deleted = false;
+		$deleted      = $this->capture_deleted_ids(
+			function () use ( $id, &$root_deleted ): void {
+				$root_deleted = $this->delete_trashed_tree( $id );
+			}
+		);
+
+		if ( ! $root_deleted ) {
+			return new WP_Error(
+				'cortext_document_delete_failed',
+				__( 'Couldn\'t delete the document.', 'cortext' ),
+				array( 'status' => 500 )
+			);
+		}
+
+		return new WP_REST_Response(
+			array(
+				'deleted' => $deleted,
+			),
+			200
+		);
+	}
+
+	public function can_empty_trash(): bool {
+		return current_user_can( 'delete_posts' );
+	}
+
+	/**
+	 * Permanently deletes every trashed document the current user may delete.
+	 * Works root by root, so each cascade is deleted the same way as a single
+	 * permanent delete. Like that endpoint, the capability check covers the
+	 * roots, not each descendant a root's cascade marked.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public function empty_trash(): WP_REST_Response {
+		$deletable_ids = array_values(
+			array_filter(
+				array_map(
+					'intval',
+					get_posts(
+						array(
+							'post_type'      => Document::POST_TYPE,
+							'post_status'    => Documents::STATUS_TRASH,
+							'fields'         => 'ids',
+							'posts_per_page' => -1,
+							'no_found_rows'  => true,
+						)
+					)
+				),
+				static fn( int $post_id ): bool => current_user_can( 'delete_post', $post_id )
+			)
+		);
+		$deletable     = array_flip( $deletable_ids );
+
+		// A document is a root unless its marker points at another document
+		// this user can delete, which takes it along. When the marker points
+		// at someone else's document, the user's own document is a root.
+		$root_ids = array_filter(
+			$deletable_ids,
+			static function ( int $post_id ) use ( $deletable ): bool {
+				foreach ( array( TrashCascade::PARENT_MARKER_META, TrashCascade::COLLECTION_MARKER_META ) as $marker ) {
+					if ( isset( $deletable[ (int) get_post_meta( $post_id, $marker, true ) ] ) ) {
+						return false;
+					}
+				}
+				return true;
+			}
+		);
+
+		$deleted = $this->capture_deleted_ids(
+			function () use ( $root_ids ): void {
+				foreach ( $root_ids as $root_id ) {
+					// An earlier root may have taken this one with it, e.g.
+					// a collection deletes all of its rows.
+					if ( Documents::STATUS_TRASH === get_post_status( $root_id ) ) {
+						$this->delete_trashed_tree( $root_id );
+					}
+				}
+			}
+		);
+
+		return new WP_REST_Response( array( 'deleted' => $deleted ), 200 );
+	}
+
+	/**
+	 * Deletes a trashed document and the descendants its trash cascade marked.
+	 * Descendants go leaves-first so WordPress's hierarchical delete
+	 * reparenting has no non-leaf pages left to move.
+	 *
+	 * @param int $root_id Trashed document.
+	 * @return bool Whether the root itself was deleted.
+	 */
+	private function delete_trashed_tree( int $root_id ): bool {
+		foreach ( array_reverse( $this->cascade->descendants_for_root( $root_id ) ) as $descendant_id ) {
+			wp_delete_post( $descendant_id, true );
+		}
+
+		return (bool) wp_delete_post( $root_id, true );
+	}
+
+	/**
+	 * Runs a delete and returns every post id that disappeared while it ran:
+	 * explicit descendants, the roots, and posts removed by other cascades
+	 * (collection rows or owned collections deleted on `before_delete_post`).
+	 *
+	 * @param callable $delete Performs the deletes.
+	 * @return int[]
+	 */
+	private function capture_deleted_ids( callable $delete ): array {
 		$deleted = array();
 		$capture = static function ( $deleted_post_id ) use ( &$deleted ): void {
 			$deleted[] = (int) $deleted_post_id;
@@ -413,33 +1146,12 @@ final class DocumentsController {
 		add_action( 'deleted_post', $capture );
 
 		try {
-			// Page descendants are deleted leaves-first so WordPress's
-			// hierarchical delete reparenting has no non-leaf pages left to
-			// move.
-			$descendants = $this->cascade->descendants_for_root( $id );
-			foreach ( array_reverse( $descendants ) as $descendant_id ) {
-				wp_delete_post( $descendant_id, true );
-			}
-
-			$root_deleted = wp_delete_post( $id, true );
+			$delete();
 		} finally {
 			remove_action( 'deleted_post', $capture );
 		}
 
-		if ( ! $root_deleted ) {
-			return new WP_Error(
-				'cortext_document_delete_failed',
-				__( 'Document could not be deleted.', 'cortext' ),
-				array( 'status' => 500 )
-			);
-		}
-
-		return new WP_REST_Response(
-			array(
-				'deleted' => array_values( array_unique( $deleted ) ),
-			),
-			200
-		);
+		return array_values( array_unique( $deleted ) );
 	}
 
 	/**
@@ -463,7 +1175,24 @@ final class DocumentsController {
 			);
 		}
 
-		return current_user_can( 'edit_posts' ) && current_user_can( 'edit_post', $id );
+		if ( ! current_user_can( 'edit_posts' ) || ! current_user_can( 'edit_post', $id ) ) {
+			return false;
+		}
+
+		// Duplicating a row creates a new member in every copied collection, so
+		// enforce the same collection capability boundary as PUT /traits on the
+		// collections the copy joins.
+		foreach ( $this->documents->find_visible_traits_for_document( $post ) as $collection ) {
+			if ( ! current_user_can( 'edit_post', $collection->ID ) ) {
+				return new WP_Error(
+					'cortext_duplicate_collection_forbidden',
+					__( 'You are not allowed to duplicate a row into one of its collections.', 'cortext' ),
+					array( 'status' => rest_authorization_required_code() )
+				);
+			}
+		}
+
+		return true;
 	}
 
 	public function duplicate( WP_REST_Request $request ): WP_REST_Response|WP_Error {
@@ -473,61 +1202,45 @@ final class DocumentsController {
 			return $result;
 		}
 
+		// Costs one internal REST request that runs the full row enrichment
+		// (relations, rollups, formula materialization) for the new row. That
+		// buys clients a canonical record they can cache instead of the
+		// envelope, so a null here still leaves the duplicate successful.
+		$post           = get_post( (int) $result['id'] );
+		$result['post'] = $post instanceof WP_Post
+			? $this->prepared_post( $post )
+			: null;
+
 		return new WP_REST_Response( $result, 201 );
 	}
 
 	/**
-	 * Permission gate for reorder. Reorder is row-only: a real document that
-	 * isn't a row returns 400 (unsupported), a missing one 404.
+	 * Permission gate for reorder. Both the row and the resolved collection must
+	 * be editable because manual order mutates their scoped taxonomy relationship
+	 * and may seed state on the collection.
 	 *
 	 * @param WP_REST_Request $request Incoming REST request.
 	 *
 	 * @return bool|WP_Error
 	 */
 	public function can_reorder( WP_REST_Request $request ) {
-		$id   = (int) $request->get_param( 'id' );
-		$post = get_post( $id );
-
-		if ( ! $post instanceof WP_Post || Document::POST_TYPE !== $post->post_type ) {
-			return new WP_Error(
-				'cortext_document_not_found',
-				__( 'Document not found.', 'cortext' ),
-				array( 'status' => 404 )
-			);
+		$scope = $this->validate_reorder_scope( $request );
+		if ( $scope instanceof WP_Error ) {
+			return $scope;
 		}
 
-		$trait = $this->documents->find_trait_for_document( $post );
-		if ( ! $trait instanceof WP_Post ) {
-			return new WP_Error(
-				'cortext_reorder_unsupported',
-				__( 'Reordering is only supported for rows.', 'cortext' ),
-				array( 'status' => 400 )
-			);
-		}
-
-		return current_user_can( 'edit_post', $id );
+		return current_user_can( 'edit_post', $scope['row']->ID )
+			&& current_user_can( 'edit_post', $scope['collection']->ID );
 	}
 
 	public function reorder( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		$row_id = (int) $request->get_param( 'id' );
+		$scope = $this->validate_reorder_scope( $request );
+		if ( $scope instanceof WP_Error ) {
+			return $scope;
+		}
 
-		$row = get_post( $row_id );
-		if ( ! $row instanceof WP_Post ) {
-			return new WP_Error(
-				'cortext_document_not_found',
-				__( 'Document not found.', 'cortext' ),
-				array( 'status' => 404 )
-			);
-		}
-		$collection_post = $this->documents->find_trait_for_document( $row );
-		if ( ! $collection_post instanceof WP_Post ) {
-			return new WP_Error(
-				'cortext_reorder_unsupported',
-				__( 'Reordering is only supported for rows.', 'cortext' ),
-				array( 'status' => 400 )
-			);
-		}
-		$collection_id = (int) $collection_post->ID;
+		$row_id        = (int) $scope['row']->ID;
+		$collection_id = (int) $scope['collection']->ID;
 		$before_id     = $this->nullable_id( $request->get_param( 'before_id' ) );
 		$after_id      = $this->nullable_id( $request->get_param( 'after_id' ) );
 		$current_sort  = $request->get_param( 'current_sort' );
@@ -536,7 +1249,7 @@ final class DocumentsController {
 		if ( null === $before_id && null === $after_id ) {
 			return new WP_Error(
 				'cortext_reorder_neighbor_required',
-				__( 'Choose a position for the row.', 'cortext' ),
+				__( 'Choose a position for the document.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -565,6 +1278,76 @@ final class DocumentsController {
 		}
 
 		return new WP_REST_Response( $result, 200 );
+	}
+
+	/**
+	 * Resolves and validates the collection-scoped row relationship requested by
+	 * a reorder call. New clients send `collection_id` so a shared row can be
+	 * ordered independently in each collection; legacy clients omit it and fall
+	 * back to the row's first active trait.
+	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 * @return array{row:WP_Post,collection:WP_Post}|WP_Error
+	 */
+	private function validate_reorder_scope( WP_REST_Request $request ): array|WP_Error {
+		$row_id = (int) $request->get_param( 'id' );
+		$row    = get_post( $row_id );
+		if ( ! $row instanceof WP_Post || Document::POST_TYPE !== $row->post_type ) {
+			return new WP_Error(
+				'cortext_document_not_found',
+				__( 'Document not found.', 'cortext' ),
+				array( 'status' => 404 )
+			);
+		}
+
+		if ( Document::is_collection_post( $row ) || count( $this->documents->find_traits_for_document( $row ) ) === 0 ) {
+			return new WP_Error(
+				'cortext_reorder_unsupported',
+				__( 'Only documents in a collection can be reordered.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$has_explicit_collection = $request->has_param( 'collection_id' );
+		$collection_id           = (int) $request->get_param( 'collection_id' );
+		// Without an explicit collection, fall back to a hidden membership so the
+		// manual-order service can ask for that collection to be restored.
+		$collection = $has_explicit_collection
+			? get_post( $collection_id )
+			: (
+				$this->documents->find_trait_for_document( $row )
+				?? ( $this->documents->find_traits_for_document( $row )[0] ?? null )
+			);
+		if ( ! $has_explicit_collection && ! $collection instanceof WP_Post ) {
+			return new WP_Error(
+				'cortext_reorder_unsupported',
+				__( 'Only documents in a collection can be reordered.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+		if ( $collection instanceof WP_Post ) {
+			$collection_id = (int) $collection->ID;
+		}
+		if ( ! $collection instanceof WP_Post || ! Document::is_collection_post( $collection ) ) {
+			return new WP_Error(
+				'cortext_collection_not_found',
+				__( 'Collection not found.', 'cortext' ),
+				array( 'status' => 404 )
+			);
+		}
+
+		if ( ! Relations::document_belongs_to_collection( $row_id, $collection_id ) ) {
+			return new WP_Error(
+				'cortext_row_not_found',
+				__( 'Document not found in this collection.', 'cortext' ),
+				array( 'status' => 404 )
+			);
+		}
+
+		return array(
+			'row'        => $row,
+			'collection' => $collection,
+		);
 	}
 
 	private function nullable_id( mixed $value ): ?int {
@@ -707,9 +1490,24 @@ final class DocumentsController {
 	}
 
 	/**
-	 * Runs the standard `WP_REST_Posts_Controller` against the given document
-	 * so the response payload matches what `useEntityRecord` already knows how
-	 * to consume. Lets clients drop a follow-up GET after a successful restore.
+	 * Returns the given document IDs whose status is `publish`.
+	 *
+	 * @param int[] $ids Document IDs.
+	 * @return int[]
+	 */
+	private function published_ids( array $ids ): array {
+		return array_values(
+			array_filter(
+				$ids,
+				static fn( int $post_id ): bool => 'publish' === get_post_status( $post_id )
+			)
+		);
+	}
+
+	/**
+	 * Returns the document in the REST post shape expected by `useEntityRecord`.
+	 * Restore and duplicate responses can include it instead of requiring
+	 * another GET.
 	 *
 	 * @param WP_Post $post Document post to render.
 	 *

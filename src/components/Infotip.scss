@@ -21,7 +21,10 @@
 		}
 	}
 
+	// The popover starts out positioned by transform from the edge of its
+	// container, so without a width it can shrink to a few words per line.
 	&__description {
+		width: max-content;
 		max-width: 280px;
 		padding: $grid-unit-15;
 		font-size: 12px;

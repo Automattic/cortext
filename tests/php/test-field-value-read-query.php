@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\FieldValues\FieldValueReadQuery;
+use Cortext\Rest\RowsSystemFields;
 use WorDBless\BaseTestCase;
 
 final class Test_Field_Value_Read_Query extends BaseTestCase {
@@ -143,6 +144,71 @@ final class Test_Field_Value_Read_Query extends BaseTestCase {
 		);
 	}
 
+	public function test_group_orders_before_the_sort(): void {
+		$plan = $this->plan(
+			array(
+				'field'     => 'field-103',
+				'direction' => 'desc',
+			),
+			array(
+				'field'     => 'field-102',
+				'direction' => 'asc',
+			)
+		);
+
+		$this->assertIsArray( $plan );
+		$this->assertStringContainsString( 'AS fv_group_2', implode( ' ', $plan['joins'] ) );
+		$this->assertStringStartsWith(
+			"CASE WHEN fv_group_2.row_id IS NULL OR fv_group_2.value_text = '' THEN 1 ELSE 0 END ASC, fv_group_2.value_text ASC, ",
+			$plan['orderby']
+		);
+		$this->assertStringEndsWith( 'fv_sort_1.value_date DESC, p.ID ASC', $plan['orderby'] );
+	}
+
+	public function test_group_without_sort_keeps_the_default_order_as_the_tie_break(): void {
+		$plan = $this->plan(
+			null,
+			array(
+				'field'     => 'field-106',
+				'direction' => 'desc',
+			)
+		);
+
+		$this->assertIsArray( $plan );
+		// The plan has no collection term here, so the default order is by ID.
+		$this->assertSame(
+			'CASE WHEN fv_group_1.value_number = 1 THEN 1 ELSE 0 END DESC, p.ID ASC',
+			$plan['orderby']
+		);
+	}
+
+	public function test_groups_the_index_cannot_order_stay_on_postmeta_path(): void {
+		$query  = new FieldValueReadQuery();
+		$schema = $this->field_schema();
+		$sort   = array(
+			'field'     => 'field-101',
+			'direction' => 'asc',
+		);
+
+		foreach ( array( 'field-104', 'field-105' ) as $field ) {
+			$this->assertFalse(
+				$query->supports_query( $schema, array(), $sort, '', false, array( 'field' => $field ) ),
+				"Expected a {$field} group to stay on the postmeta path."
+			);
+		}
+		$this->assertTrue(
+			$query->supports_query( $schema, array(), $sort, '', false, array( 'field' => 'title' ) )
+		);
+	}
+
+	private function plan( ?array $sort, array $group ): ?array {
+		$query  = new FieldValueReadQuery();
+		$method = new \ReflectionMethod( $query, 'build_plan' );
+		$method->setAccessible( true );
+
+		return $method->invoke( $query, 7, 11, $this->field_schema(), array(), $sort, '', false, array( 'publish' ), $group );
+	}
+
 	public function test_rejects_custom_text_sorts_that_need_full_values(): void {
 		$query  = new FieldValueReadQuery();
 		$schema = $this->field_schema();
@@ -262,6 +328,22 @@ final class Test_Field_Value_Read_Query extends BaseTestCase {
 		$this->assertSame( array( 'Cafe', 191 ), $predicate['args'] );
 	}
 
+	public function test_datetime_filters_use_the_site_clock(): void {
+		update_option( 'timezone_string', 'Europe/Madrid' );
+		$query  = new FieldValueReadQuery();
+		$method = new \ReflectionMethod( $query, 'date_filter_predicate' );
+		$method->setAccessible( true );
+
+		$datetime_on = $method->invoke( $query, 'datetime', 'on', '2026-06-02' );
+		$date_on     = $method->invoke( $query, 'date', 'on', '2026-06-02' );
+		$after       = $method->invoke( $query, 'datetime', 'after', '2026-06-02T11:00:00' );
+		delete_option( 'timezone_string' );
+
+		$this->assertSame( array( '2026-06-01 22:00:00', '2026-06-02 22:00:00' ), $datetime_on['args'] );
+		$this->assertSame( array( '2026-06-02 00:00:00', '2026-06-03 00:00:00' ), $date_on['args'] );
+		$this->assertSame( array( '2026-06-02 09:00:00' ), $after['args'] );
+	}
+
 	public function test_title_only_queries_stay_on_postmeta_path_but_can_combine_with_indexed_sort(): void {
 		$query  = new FieldValueReadQuery();
 		$schema = $this->field_schema();
@@ -284,6 +366,62 @@ final class Test_Field_Value_Read_Query extends BaseTestCase {
 				)
 			)
 		);
+	}
+
+	public function test_built_in_filters_and_person_sort_combine_with_indexed_filters(): void {
+		$query  = new FieldValueReadQuery();
+		$schema = $this->field_schema() + RowsSystemFields::schema();
+		$built  = array(
+			array(
+				'field'    => 'created_at',
+				'operator' => 'after',
+				'value'    => '2026-05-24',
+			),
+			array(
+				'field'    => 'modified_by',
+				'operator' => 'isAny',
+				'value'    => array( 2 ),
+			),
+		);
+		$sort   = array(
+			'field'     => 'created_by',
+			'direction' => 'asc',
+		);
+
+		$this->assertFalse( $query->supports_query( $schema, $built, $sort ) );
+		$this->assertTrue(
+			$query->supports_query(
+				$schema,
+				array_merge(
+					$built,
+					array(
+						array(
+							'field'    => 'field-101',
+							'operator' => 'is',
+							'value'    => 50,
+						),
+					)
+				),
+				$sort
+			)
+		);
+	}
+
+	public function test_date_day_and_between_filters_match_overlapping_ranges(): void {
+		$query  = new FieldValueReadQuery();
+		$method = new \ReflectionMethod( $query, 'date_filter_predicate' );
+		$method->setAccessible( true );
+
+		$between = $method->invoke( $query, 'date', 'between', array( '2026-05-24', '2026-05-18' ) );
+		$this->assertSame( 'fvf_PLACEHOLDER.value_date_end >= %s AND fvf_PLACEHOLDER.value_date <= %s', $between['sql'] );
+		$this->assertSame( array( '2026-05-18 00:00:00', '2026-05-24 00:00:00' ), $between['args'] );
+
+		$on = $method->invoke( $query, 'date', 'on', '2026-05-24' );
+		$this->assertSame( 'fvf_PLACEHOLDER.value_date_end >= %s AND fvf_PLACEHOLDER.value_date < %s', $on['sql'] );
+		$this->assertSame( array( '2026-05-24 00:00:00', '2026-05-25 00:00:00' ), $on['args'] );
+
+		$after = $method->invoke( $query, 'date', 'after', '2026-05-24' );
+		$this->assertSame( 'fvf_PLACEHOLDER.value_date > %s', $after['sql'] );
 	}
 
 	private function field_schema(): array {

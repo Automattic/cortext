@@ -1,7 +1,10 @@
 name: Assign Release Milestone
 
 on:
-    pull_request_target:
+    # GitHub blocks `pull_request_target` on public repositories by default.
+    # PRs from branches of this repository get a token that can set the
+    # milestone; this workflow runs no code from the PR.
+    pull_request:
         types: [closed]
 
 permissions:
@@ -10,7 +13,7 @@ permissions:
 
 jobs:
     assign:
-        if: github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main'
+        if: github.event.pull_request.merged == true
         runs-on: ubuntu-latest
         steps:
             - uses: actions/github-script@v9
@@ -28,6 +31,20 @@ jobs:
                         'type: dependencies',
                         'type: code quality',
                       ];
+
+                      // A merged stack lands every PR on main while each PR keeps its parent branch as base.
+                      if ( pr.base.ref !== 'main' ) {
+                        const { data: comparison } = await github.rest.repos.compareCommits( {
+                          owner,
+                          repo,
+                          base: pr.merge_commit_sha,
+                          head: 'main',
+                        } );
+                        if ( ! [ 'ahead', 'identical' ].includes( comparison.status ) ) {
+                          core.info( `Merged into ${ pr.base.ref }, which is not on main yet; skipping.` );
+                          return;
+                        }
+                      }
 
                       if ( labels.includes( 'release: skip' ) ) {
                         core.info( 'Skipping release milestone assignment because release: skip is present.' );

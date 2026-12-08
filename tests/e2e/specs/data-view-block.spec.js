@@ -182,7 +182,7 @@ async function startParentToolbarOverlapFlashLog( page ) {
 		);
 		const iframeDocument = iframe?.contentDocument;
 		if ( ! canvasRoot || ! iframeDocument?.body ) {
-			throw new Error( 'Could not instrument the editor canvas.' );
+			throw new Error( "Couldn't instrument the editor canvas." );
 		}
 
 		let stopped = false;
@@ -359,7 +359,7 @@ async function selectParentDataViewBlock( page ) {
 			.getBlocks()
 			.find( ( block ) => block.name === 'cortext/data-view' );
 		if ( ! dataViewBlock ) {
-			throw new Error( 'Could not find the DataView block.' );
+			throw new Error( "Couldn't find the DataView block." );
 		}
 		window.wp.data
 			.dispatch( 'core/block-editor' )
@@ -374,7 +374,7 @@ async function getParentDataViewAttributes( page ) {
 			.getBlocks()
 			.find( ( block ) => block.name === 'cortext/data-view' );
 		if ( ! dataViewBlock ) {
-			throw new Error( 'Could not find the DataView block.' );
+			throw new Error( "Couldn't find the DataView block." );
 		}
 		return JSON.parse( JSON.stringify( dataViewBlock.attributes ) );
 	} );
@@ -404,7 +404,7 @@ async function expectRowToolbarIsolated( page, detail, blockText ) {
 		page.getByRole( 'button', { name: 'Change collection' } )
 	).toHaveCount( 0 );
 	await expect(
-		page.getByRole( 'button', { name: 'Add field', exact: true } )
+		page.getByRole( 'button', { name: 'Add property', exact: true } )
 	).toHaveCount( 0 );
 	await expect(
 		page.getByRole( 'button', { name: 'View settings' } )
@@ -438,19 +438,10 @@ async function createCollectionFixture( requestUtils ) {
 
 	const field = await requestUtils.rest( {
 		method: 'POST',
-		path: '/wp/v2/crtxt_fields',
+		path: `/cortext/v1/collections/${ collection.id }/fields`,
 		data: {
 			title: 'Author',
-			status: 'private',
-			meta: { type: 'text' },
-		},
-	} );
-
-	await requestUtils.rest( {
-		method: 'POST',
-		path: `/wp/v2/crtxt_documents/${ collection.id }`,
-		data: {
-			meta: { cortext_fields: [ String( field.id ) ] },
+			type: 'text',
 		},
 	} );
 
@@ -491,26 +482,13 @@ async function createCalculationFixture( requestUtils ) {
 	} ) ) {
 		fields[ key ] = await requestUtils.rest( {
 			method: 'POST',
-			path: '/wp/v2/crtxt_fields',
+			path: `/cortext/v1/collections/${ collection.id }/fields`,
 			data: {
 				title: config.title,
-				status: 'private',
-				meta: { type: config.type },
+				type: config.type,
 			},
 		} );
 	}
-
-	await requestUtils.rest( {
-		method: 'POST',
-		path: `/wp/v2/crtxt_documents/${ collection.id }`,
-		data: {
-			meta: {
-				cortext_fields: Object.values( fields ).map( ( field ) =>
-					String( field.id )
-				),
-			},
-		},
-	} );
 
 	const rows = [];
 	for ( const row of [
@@ -575,18 +553,10 @@ async function createManualOrderFixture( requestUtils ) {
 	// without it, `cortext_trait` on row inserts is a silent no-op).
 	const field = await requestUtils.rest( {
 		method: 'POST',
-		path: '/wp/v2/crtxt_fields',
+		path: `/cortext/v1/collections/${ collection.id }/fields`,
 		data: {
 			title: 'Title',
-			status: 'private',
-			meta: { type: 'text' },
-		},
-	} );
-	await requestUtils.rest( {
-		method: 'POST',
-		path: `/wp/v2/crtxt_documents/${ collection.id }`,
-		data: {
-			meta: { cortext_fields: [ String( field.id ) ] },
+			type: 'text',
 		},
 	} );
 
@@ -877,6 +847,70 @@ test.describe( 'Collection view block', () => {
 			await expect(
 				canvas.getByText( 'Ursula K. Le Guin' )
 			).toBeVisible();
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.field && `/wp/v2/crtxt_fields/${ fixture.field.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
+	test( 'keeps a collection page intact when the editor loads after the page record', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+
+		try {
+			Object.assign(
+				fixture,
+				await createCollectionFixture( requestUtils )
+			);
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Late editor page',
+					status: 'private',
+					content: createDataViewBlockMarkup( fixture.collection.id ),
+				},
+			} );
+
+			// Hold the editor chunk so the shell resolves the page record
+			// before the block types are registered.
+			await page.route( '**/build/editor.js*', async ( route ) => {
+				await new Promise( ( resolve ) => setTimeout( resolve, 2500 ) );
+				await route.continue();
+			} );
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			await expect(
+				dataViewTableRow( canvas, 'The Left Hand of Darkness' )
+			).toBeVisible( { timeout: 15_000 } );
+
+			const saved = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ fixture.page.id }`,
+				params: { context: 'edit' },
+			} );
+			expect( saved.content.raw ).toContain( 'wp:cortext/data-view' );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,
@@ -2042,6 +2076,140 @@ test.describe( 'Collection view block', () => {
 		}
 	} );
 
+	test( 'keeps list rows on one line when many properties are visible', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+
+		try {
+			Object.assign(
+				fixture,
+				await createCollectionFixture( requestUtils )
+			);
+			const fieldKeys = [ `field-${ fixture.field.id }` ];
+			const meta = { [ fieldKeys[ 0 ] ]: 'Ursula K. Le Guin' };
+			for ( let index = 1; index <= 10; index++ ) {
+				const field = await requestUtils.rest( {
+					method: 'POST',
+					path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+					data: { title: `Note ${ index }`, type: 'text' },
+				} );
+				const key = `field-${ field.id }`;
+				fieldKeys.push( key );
+				meta[ key ] = `A fairly long note number ${ index }`;
+			}
+			await requestUtils.rest( {
+				method: 'POST',
+				path: `/wp/v2/crtxt_documents/${ fixture.entry.id }`,
+				data: { meta },
+			} );
+
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'DataView list with many properties',
+					status: 'private',
+					content: createDataViewBlockMarkup( fixture.collection.id, {
+						type: 'list',
+						fields: [ 'title', ...fieldKeys ],
+						fieldsByType: { list: fieldKeys },
+					} ),
+				},
+			} );
+
+			await page.setViewportSize( { width: 1440, height: 900 } );
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			const row = canvas
+				.locator( '.dataviews-view-list > [role="row"]' )
+				.filter( { hasText: 'The Left Hand of Darkness' } )
+				.first();
+			await expect( row ).toBeVisible();
+
+			const layout = await row.evaluate( ( element ) => {
+				const wrapper = element.querySelector(
+					'.dataviews-view-list__field-wrapper'
+				);
+				const fields = element.querySelector(
+					'.dataviews-view-list__fields'
+				);
+				return {
+					rowHeight: wrapper.getBoundingClientRect().height,
+					overflows: fields.scrollWidth > fields.clientWidth,
+					tallestField: Math.max(
+						...Array.from(
+							fields.querySelectorAll(
+								'.dataviews-view-list__field'
+							),
+							( field ) => field.getBoundingClientRect().height
+						)
+					),
+				};
+			} );
+			expect( layout.overflows ).toBe( true );
+			expect( layout.rowHeight ).toBeLessThanOrEqual( 32 );
+			expect( layout.tallestField ).toBeLessThanOrEqual( 32 );
+
+			// The last property is cut off; opening it brings its editor
+			// into view. A DOM click skips Playwright's own scrolling.
+			const lastShell = row.getByRole( 'button', {
+				name: 'Note 10',
+				exact: true,
+			} );
+			const shellCutOff = await lastShell.evaluate( ( element ) => {
+				const fields = element
+					.closest( '.dataviews-view-list__fields' )
+					.getBoundingClientRect();
+				return element.getBoundingClientRect().left >= fields.right;
+			} );
+			expect( shellCutOff ).toBe( true );
+			await lastShell.evaluate( ( element ) => element.click() );
+			const input = canvas.getByRole( 'textbox', {
+				name: 'Note 10',
+				exact: true,
+			} );
+			await expect( input ).toBeFocused();
+			const inputInView = await input.evaluate( ( element ) => {
+				const fields = element
+					.closest( '.dataviews-view-list__fields' )
+					.getBoundingClientRect();
+				const rect = element.getBoundingClientRect();
+				// One pixel of slack for subpixel rounding.
+				return (
+					rect.left >= fields.left - 1 &&
+					rect.right <= fields.right + 1
+				);
+			} );
+			expect( inputInView ).toBe( true );
+			await input.press( 'Escape' );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			await deleteCollectionFields(
+				requestUtils,
+				fixture.collection?.id
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
 	for ( const layout of [ 'table', 'list', 'grid' ] ) {
 		test( `manually reorders rows in ${ layout } layout`, async ( {
 			admin,
@@ -2338,38 +2506,25 @@ test.describe( 'Collection view block', () => {
 			} );
 			fixture.relatedField = await requestUtils.rest( {
 				method: 'POST',
-				path: '/wp/v2/crtxt_fields',
+				path: `/cortext/v1/collections/${ fixture.relatedCollection.id }/fields`,
 				data: {
 					title: 'Name',
-					status: 'private',
-					meta: { type: 'text' },
-				},
-			} );
-			await requestUtils.rest( {
-				method: 'POST',
-				path: `/wp/v2/crtxt_documents/${ fixture.relatedCollection.id }`,
-				data: {
-					meta: {
-						cortext_fields: [ String( fixture.relatedField.id ) ],
-					},
+					type: 'text',
 				},
 			} );
 			fixture.statusField = await requestUtils.rest( {
 				method: 'POST',
-				path: '/wp/v2/crtxt_fields',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
 				data: {
 					title: 'Status',
-					status: 'private',
-					meta: {
-						type: 'select',
-						options: JSON.stringify( [
-							{
-								value: 'finished',
-								label: 'Finished',
-								color: 'green',
-							},
-						] ),
-					},
+					type: 'select',
+					options: [
+						{
+							value: 'finished',
+							label: 'Finished',
+							color: 'green',
+						},
+					],
 				},
 			} );
 			fixture.relationField = await requestUtils.rest( {
@@ -2401,20 +2556,6 @@ test.describe( 'Collection view block', () => {
 			const statusFieldKey = `field-${ fixture.statusField.id }`;
 			const relationFieldKey = `field-${ fixture.relationField.id }`;
 			fixture.media = [];
-
-			await requestUtils.rest( {
-				method: 'POST',
-				path: `/wp/v2/crtxt_documents/${ fixture.collection.id }`,
-				data: {
-					meta: {
-						cortext_fields: [
-							String( fixture.field.id ),
-							String( fixture.statusField.id ),
-							String( fixture.relationField.id ),
-						],
-					},
-				},
-			} );
 
 			for ( const row of fixture.rows ) {
 				const media = await uploadCoverMedia(
@@ -2596,37 +2737,21 @@ test.describe( 'Collection view block', () => {
 			);
 			fixture.statusField = await requestUtils.rest( {
 				method: 'POST',
-				path: '/wp/v2/crtxt_fields',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
 				data: {
 					title: 'Status',
-					status: 'private',
-					meta: {
-						type: 'select',
-						options: JSON.stringify( [
-							{
-								value: 'finished',
-								label: 'Finished',
-								color: 'green',
-							},
-						] ),
-					},
+					type: 'select',
+					options: [
+						{
+							value: 'finished',
+							label: 'Finished',
+							color: 'green',
+						},
+					],
 				},
 			} );
 			const fieldKey = `field-${ fixture.statusField.id }`;
 			fixture.media = [];
-
-			await requestUtils.rest( {
-				method: 'POST',
-				path: `/wp/v2/crtxt_documents/${ fixture.collection.id }`,
-				data: {
-					meta: {
-						cortext_fields: [
-							String( fixture.field.id ),
-							String( fixture.statusField.id ),
-						],
-					},
-				},
-			} );
 
 			for ( const row of fixture.rows ) {
 				const media = await uploadCoverMedia(
@@ -2815,7 +2940,7 @@ test.describe( 'Collection view block', () => {
 		}
 	} );
 
-	test( 'trashes a row from the DataViews menu and restores it from Trash', async ( {
+	test( 'trashes a row from the DataViews menu and undoes it from the snackbar', async ( {
 		admin,
 		page,
 		requestUtils,
@@ -2891,25 +3016,160 @@ test.describe( 'Collection view block', () => {
 
 			await expect( rowTitle ).toHaveCount( 0 );
 
-			const sidebar = page.locator( '.cortext-sidebar' );
-			await sidebar.locator( '.cortext-sidebar__trash-footer' ).click();
-			const trashPanel = page.locator( '#cortext-sidebar-trash-panel' );
-			await expect( trashPanel ).toContainText(
-				'The Left Hand of Darkness'
-			);
-			await expect( trashPanel ).toContainText(
-				fixture.collection.title.rendered
-			);
-
-			await trashPanel
-				.getByRole( 'button', { name: 'Restore' } )
-				.click( { force: true } );
+			// The snackbar offers to undo it, which brings the row back
+			// without leaving the collection.
+			const snackbar = page
+				.locator( '.components-snackbar' )
+				.filter( { hasText: 'Document moved to Trash.' } );
+			await snackbar.getByRole( 'button', { name: 'Undo' } ).click();
 
 			await expect( rowTitle ).toBeVisible();
-			await expect( trashPanel ).not.toContainText(
-				'The Left Hand of Darkness'
-			);
 		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.field && `/wp/v2/crtxt_fields/${ fixture.field.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
+	test( 'duplicates a row and keeps its field values after reload', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+		const duplicateTitle = 'Copy of The Left Hand of Darkness';
+
+		try {
+			Object.assign(
+				fixture,
+				await createCollectionFixture( requestUtils )
+			);
+
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Row duplicate test page',
+					status: 'private',
+					content: createDataViewBlockMarkup( fixture.collection.id ),
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+
+			await page.waitForFunction(
+				( postId ) =>
+					window.wp?.data
+						?.select( 'core/editor' )
+						?.getCurrentPostId?.() === postId,
+				fixture.page.id,
+				{ timeout: 15_000 }
+			);
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			const table = canvas.locator( '.dataviews-view-table' );
+			const originalRow = table
+				.locator( 'tbody > tr' )
+				.filter( { hasText: 'The Left Hand of Darkness' } );
+
+			await expect( originalRow ).toBeVisible();
+			await originalRow.hover();
+			await originalRow
+				.getByRole( 'button', { name: 'Actions' } )
+				.click( { force: true } );
+			const duplicateResponsePromise = page.waitForResponse(
+				( response ) =>
+					response.request().method() === 'POST' &&
+					new URL( response.url() ).pathname.endsWith(
+						`/wp-json/cortext/v1/documents/${ fixture.entry.id }/duplicate`
+					)
+			);
+			await canvas.getByRole( 'menuitem', { name: 'Duplicate' } ).click();
+			const duplicateResponse = await duplicateResponsePromise;
+			expect( duplicateResponse.ok() ).toBe( true );
+			const duplicateEnvelope = await duplicateResponse.json();
+			fixture.duplicateId = Number( duplicateEnvelope.id );
+			expect( fixture.duplicateId ).toBeGreaterThan( 0 );
+
+			const duplicateRow = table
+				.locator( 'tbody > tr' )
+				.filter( { hasText: duplicateTitle } );
+			await expect( duplicateRow ).toBeVisible();
+			await expect( duplicateRow ).toContainText( 'Ursula K. Le Guin' );
+
+			const rows = await requestUtils.rest( {
+				path: '/wp/v2/crtxt_documents',
+				params: {
+					context: 'edit',
+					status: 'draft,private,publish',
+					per_page: 100,
+					cortext_trait: fixture.collection.id,
+				},
+			} );
+			const duplicate = rows.find(
+				( row ) => Number( row.id ) === fixture.duplicateId
+			);
+			expect( duplicate ).toBeTruthy();
+			expect( duplicate.title.raw ).toBe( duplicateTitle );
+			expect( duplicate.meta[ `field-${ fixture.field.id }` ] ).toBe(
+				'Ursula K. Le Guin'
+			);
+
+			const cachedDuplicate = await page.evaluate(
+				( { duplicateId, fieldKey } ) => {
+					const record = window.wp.data
+						.select( 'core' )
+						.getEntityRecord(
+							'postType',
+							'crtxt_document',
+							duplicateId
+						);
+					if ( ! record ) {
+						return null;
+					}
+					return {
+						id: record.id,
+						title: record.title?.raw,
+						fieldValue: record.meta?.[ fieldKey ],
+					};
+				},
+				{
+					duplicateId: fixture.duplicateId,
+					fieldKey: `field-${ fixture.field.id }`,
+				}
+			);
+			expect( cachedDuplicate ).toEqual( {
+				id: fixture.duplicateId,
+				title: duplicateTitle,
+				fieldValue: 'Ursula K. Le Guin',
+			} );
+
+			await page.reload();
+			await expect( duplicateRow ).toBeVisible();
+			await expect( duplicateRow ).toContainText( 'Ursula K. Le Guin' );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.duplicateId &&
+					`/wp/v2/crtxt_documents/${ fixture.duplicateId }`
+			);
 			await deleteIfCreated(
 				requestUtils,
 				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
@@ -3111,34 +3371,19 @@ test.describe( 'Collection view block', () => {
 
 			fixture.fieldA = await requestUtils.rest( {
 				method: 'POST',
-				path: '/wp/v2/crtxt_fields',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
 				data: {
 					title: 'Author',
-					status: 'private',
-					meta: { type: 'text' },
+					type: 'text',
 				},
 			} );
 
 			fixture.fieldB = await requestUtils.rest( {
 				method: 'POST',
-				path: '/wp/v2/crtxt_fields',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
 				data: {
 					title: 'Notes',
-					status: 'private',
-					meta: { type: 'text' },
-				},
-			} );
-
-			await requestUtils.rest( {
-				method: 'POST',
-				path: `/wp/v2/crtxt_documents/${ fixture.collection.id }`,
-				data: {
-					meta: {
-						cortext_fields: [
-							String( fixture.fieldA.id ),
-							String( fixture.fieldB.id ),
-						],
-					},
+					type: 'text',
 				},
 			} );
 
@@ -3719,6 +3964,374 @@ test.describe( 'Collection view block', () => {
 		}
 	} );
 
+	test( 'leaves edit mode when a relation cell closes from its own trigger', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+
+		try {
+			Object.assign(
+				fixture,
+				await createCollectionFixture( requestUtils )
+			);
+			fixture.relatedCollection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: { title: 'E2E Publishers', status: 'private' },
+			} );
+			fixture.relatedField = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.relatedCollection.id }/fields`,
+				data: { title: 'Name', type: 'text' },
+			} );
+			fixture.relationField = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+				data: {
+					title: 'Publisher',
+					type: 'relation',
+					related_collection_id: fixture.relatedCollection.id,
+				},
+			} );
+			const relationFieldRecord = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_fields/${ fixture.relationField.id }?context=edit`,
+			} );
+			fixture.reverseRelationFieldId =
+				relationFieldRecord?.meta?.relation_reverse_field_id;
+
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Relation cell toggle',
+					status: 'private',
+					content: createDataViewBlockMarkup( fixture.collection.id, {
+						fields: [
+							'title',
+							`field-${ fixture.relationField.id }`,
+						],
+					} ),
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			const editing = canvas.locator( '.cortext-editable-cell--editing' );
+			await canvas
+				.getByRole( 'cell' )
+				.getByRole( 'button', { name: 'Publisher', exact: true } )
+				.click();
+			await expect( editing ).toHaveCount( 1 );
+
+			await canvas.locator( '.cortext-relation-edit__toggle' ).click();
+
+			await expect( editing ).toHaveCount( 0 );
+		} finally {
+			for ( const path of [
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`,
+				fixture.reverseRelationFieldId &&
+					`/wp/v2/crtxt_fields/${ fixture.reverseRelationFieldId }`,
+				fixture.relationField &&
+					`/wp/v2/crtxt_fields/${ fixture.relationField.id }`,
+				fixture.field && `/wp/v2/crtxt_fields/${ fixture.field.id }`,
+				fixture.relatedField &&
+					`/wp/v2/crtxt_fields/${ fixture.relatedField.id }`,
+				fixture.relatedCollection &&
+					`/wp/v2/crtxt_documents/${ fixture.relatedCollection.id }`,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`,
+			] ) {
+				await deleteIfCreated( requestUtils, path );
+			}
+		}
+	} );
+
+	test( 'queues inline saves while row details are open and shows save errors', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+		const firstStatus = 'First queued value';
+		const successfulStatus = 'Ready for review';
+		const failedStatus = 'This must not persist';
+		const failureMessage = 'Forced row save failure.';
+		let delayedSaveHandler;
+		let failedSaveHandler;
+		let releaseFirstSave = () => {};
+		let rowSavePattern;
+
+		try {
+			Object.assign(
+				fixture,
+				await createCalculationFixture( requestUtils )
+			);
+			const statusKey = `field-${ fixture.fields.status.id }`;
+
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Concurrent inline row saves',
+					status: 'private',
+					content: createDataViewBlockMarkup( fixture.collection.id, {
+						fields: [ 'title', statusKey ],
+					} ),
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+
+			await page.waitForFunction(
+				( postId ) =>
+					window.wp?.data
+						?.select( 'core/editor' )
+						?.getCurrentPostId?.() === postId,
+				fixture.page.id,
+				{ timeout: 15_000 }
+			);
+
+			const canvas = page
+				.getByRole( 'region', { name: 'Content' } )
+				.frameLocator( 'iframe[name="editor-canvas"]' );
+			const table = canvas.locator( '.dataviews-view-table' );
+			const alphaRow = table
+				.locator( 'tbody > tr' )
+				.filter( { hasText: 'Alpha Book' } );
+
+			await expect( alphaRow ).toBeVisible();
+			await alphaRow.hover();
+			await alphaRow.locator( '.cortext-title-cell__open' ).click();
+
+			const detail = page.getByRole( 'dialog', { name: 'Detail' } );
+			await expect( detail ).toBeVisible();
+			await expect(
+				activeRowDetailCanvas( detail )
+					.locator( '[data-type="core/post-title"]' )
+					.first()
+			).toHaveText( 'Alpha Book' );
+
+			rowSavePattern = new RegExp(
+				`/wp-json/wp/v2/crtxt_documents/${ fixture.rows[ 0 ].id }(?:\\?|$)`
+			);
+			const isExpectedMetaSave = ( request, fieldKey, expectedValue ) => {
+				if (
+					request.method() !== 'POST' ||
+					! rowSavePattern.test( request.url() )
+				) {
+					return false;
+				}
+				try {
+					return (
+						request.postDataJSON()?.meta?.[ fieldKey ] ===
+						expectedValue
+					);
+				} catch {
+					return false;
+				}
+			};
+
+			const firstSaveGate = new Promise( ( resolve ) => {
+				releaseFirstSave = resolve;
+			} );
+			delayedSaveHandler = async ( route ) => {
+				if (
+					isExpectedMetaSave(
+						route.request(),
+						statusKey,
+						firstStatus
+					)
+				) {
+					await firstSaveGate;
+				}
+				await route.continue();
+			};
+			await page.route( rowSavePattern, delayedSaveHandler );
+
+			const firstSaveRequest = page.waitForRequest( ( request ) =>
+				isExpectedMetaSave( request, statusKey, firstStatus )
+			);
+			const statusCell = alphaRow.getByText( 'Alpha', {
+				exact: true,
+			} );
+			// The open side peek intercepts pointer events over the canvas. Click
+			// the hidden grid control directly so this test can focus on save
+			// ordering.
+			await statusCell.evaluate( ( cell ) => cell.click() );
+			const statusInput = alphaRow.getByRole( 'textbox', {
+				name: 'Status',
+				exact: true,
+			} );
+			await statusInput.fill( firstStatus, { force: true } );
+			await statusInput.press( 'Enter' );
+			await firstSaveRequest;
+			await expect( statusInput ).toHaveValue( firstStatus );
+
+			await statusInput.fill( successfulStatus, { force: true } );
+			const secondSaveRequest = page.waitForRequest( ( request ) =>
+				isExpectedMetaSave( request, statusKey, successfulStatus )
+			);
+			await statusInput.press( 'Enter' );
+			await expect( statusInput ).toHaveValue( successfulStatus );
+
+			const secondSaveStartedWhileFirstWasPending = await Promise.race( [
+				secondSaveRequest.then( () => true ),
+				page.waitForTimeout( 250 ).then( () => false ),
+			] );
+			expect( secondSaveStartedWhileFirstWasPending ).toBe( false );
+
+			releaseFirstSave();
+			await secondSaveRequest;
+
+			await expect
+				.poll( async () => {
+					const row = await requestUtils.rest( {
+						path: `/wp/v2/crtxt_documents/${ fixture.rows[ 0 ].id }`,
+						params: { context: 'edit' },
+					} );
+					return row.meta[ statusKey ];
+				} )
+				.toBe( successfulStatus );
+			await expect( detail ).toBeVisible();
+
+			await page.unroute( rowSavePattern, delayedSaveHandler );
+			delayedSaveHandler = null;
+			failedSaveHandler = async ( route ) => {
+				if (
+					isExpectedMetaSave(
+						route.request(),
+						statusKey,
+						failedStatus
+					)
+				) {
+					await route.fulfill( {
+						status: 500,
+						contentType: 'application/json',
+						body: JSON.stringify( {
+							code: 'cortext_test_save_failure',
+							message: failureMessage,
+							data: { status: 500 },
+						} ),
+					} );
+					return;
+				}
+				await route.continue();
+			};
+			await page.route( rowSavePattern, failedSaveHandler );
+
+			await expect(
+				alphaRow.getByText( successfulStatus, { exact: true } )
+			).toBeVisible();
+			await alphaRow
+				.getByText( successfulStatus, { exact: true } )
+				.evaluate( ( cell ) => cell.click() );
+			const failingInput = alphaRow.getByRole( 'textbox', {
+				name: 'Status',
+				exact: true,
+			} );
+			await failingInput.fill( failedStatus, { force: true } );
+			const failedSaveRequest = page.waitForRequest( ( request ) =>
+				isExpectedMetaSave( request, statusKey, failedStatus )
+			);
+			await failingInput.press( 'Enter' );
+			await failedSaveRequest;
+
+			// The error floats in a popover outside the editor canvas.
+			await expect(
+				page
+					.locator( '.cortext-editable-cell__error-popover' )
+					.getByText( failureMessage, { exact: true } )
+			).toBeVisible();
+			await expect( failingInput ).toHaveValue( failedStatus );
+			await page.evaluate(
+				() =>
+					new Promise( ( resolve ) =>
+						window.requestAnimationFrame( () =>
+							window.requestAnimationFrame( resolve )
+						)
+					)
+			);
+			const hasAutosaveErrorNotice = await page.evaluate( () =>
+				window.wp.data
+					.select( 'core/notices' )
+					.getNotices()
+					.some(
+						( notice ) => notice.id === 'cortext-autosave-error'
+					)
+			);
+			expect( hasAutosaveErrorNotice ).toBe( false );
+
+			// Leaving the editor takes its error with it.
+			await failingInput.press( 'Escape' );
+			await expect(
+				page.locator( '.cortext-editable-cell__error-popover' )
+			).toHaveCount( 0 );
+
+			const persistedAfterFailure = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ fixture.rows[ 0 ].id }`,
+				params: { context: 'edit' },
+			} );
+			expect( persistedAfterFailure.meta[ statusKey ] ).toBe(
+				successfulStatus
+			);
+
+			await page.unroute( rowSavePattern, failedSaveHandler );
+			failedSaveHandler = null;
+			await page.reload();
+
+			const reloadedCanvas = page
+				.getByRole( 'region', { name: 'Content' } )
+				.frameLocator( 'iframe[name="editor-canvas"]' );
+			const reloadedRow = reloadedCanvas
+				.locator( '.dataviews-view-table tbody > tr' )
+				.filter( { hasText: 'Alpha Book' } );
+			await expect( reloadedRow ).toContainText( successfulStatus );
+		} finally {
+			releaseFirstSave();
+			if ( rowSavePattern && delayedSaveHandler ) {
+				await page
+					.unroute( rowSavePattern, delayedSaveHandler )
+					.catch( () => {} );
+			}
+			if ( rowSavePattern && failedSaveHandler ) {
+				await page
+					.unroute( rowSavePattern, failedSaveHandler )
+					.catch( () => {} );
+			}
+			for ( const row of fixture.rows ?? [] ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_documents/${ row.id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			for ( const field of Object.values( fixture.fields ?? {} ) ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_fields/${ field.id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
 	test( 'row detail toolbar stays separate from the parent DataView toolbar', async ( {
 		admin,
 		page,
@@ -3794,13 +4407,17 @@ test.describe( 'Collection view block', () => {
 				await getParentDataViewAttributes( page );
 			expect( afterSideAttributes ).toEqual( beforeAttributes );
 
-			await detail
-				.getByRole( 'button', { name: 'Center modal' } )
-				.click();
-			const modalDetail = page.locator(
-				'.components-modal__frame.cortext-row-detail-modal'
-			);
+			await detail.getByRole( 'button', { name: 'Center peek' } ).click();
+			const modalDetail = page.locator( '.cortext-row-detail--modal' );
 			await expect( modalDetail ).toBeVisible();
+			// The chosen mode is saved to the view once the panel settles.
+			await expect
+				.poll(
+					async () =>
+						( await getParentDataViewAttributes( page ) ).view
+							?.rowDetailMode
+				)
+				.toBe( 'modal' );
 			await selectParentDataViewBlock( page );
 			const beforeModalAttributes =
 				await getParentDataViewAttributes( page );
@@ -3844,45 +4461,27 @@ test.describe( 'Collection view block', () => {
 
 			fixture.tagsField = await requestUtils.rest( {
 				method: 'POST',
-				path: '/wp/v2/crtxt_fields',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
 				data: {
 					title: 'Tags',
-					status: 'private',
-					meta: {
-						type: 'multiselect',
-						options: JSON.stringify( [
-							{
-								value: 'research',
-								label: 'Research',
-								color: 'blue',
-							},
-							{ value: 'data', label: 'Data', color: 'green' },
-						] ),
-					},
+					type: 'multiselect',
+					options: [
+						{
+							value: 'research',
+							label: 'Research',
+							color: 'blue',
+						},
+						{ value: 'data', label: 'Data', color: 'green' },
+					],
 				},
 			} );
 
 			fixture.yearField = await requestUtils.rest( {
 				method: 'POST',
-				path: '/wp/v2/crtxt_fields',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
 				data: {
 					title: 'Year',
-					status: 'private',
-					meta: { type: 'number' },
-				},
-			} );
-
-			await requestUtils.rest( {
-				method: 'POST',
-				path: `/wp/v2/crtxt_documents/${ fixture.collection.id }`,
-				data: {
-					meta: {
-						cortext_fields: [
-							String( fixture.field.id ),
-							String( fixture.tagsField.id ),
-							String( fixture.yearField.id ),
-						],
-					},
+					type: 'number',
 				},
 			} );
 
@@ -4002,7 +4601,7 @@ test.describe( 'Collection view block', () => {
 				'The Left Hand of Darkness'
 			);
 			const authorLabelButton = detailCanvas.getByRole( 'button', {
-				name: 'Configure Author field',
+				name: 'Configure Author property',
 			} );
 			await expect( authorLabelButton ).toHaveCSS( 'cursor', 'pointer' );
 			await authorLabelButton.click();
@@ -4013,7 +4612,7 @@ test.describe( 'Collection view block', () => {
 			).toBeVisible();
 			await page.keyboard.press( 'Escape' );
 			const yearLabelButton = detailCanvas.getByRole( 'button', {
-				name: 'Configure Year field',
+				name: 'Configure Year property',
 			} );
 			await expect( yearLabelButton ).toHaveCSS( 'cursor', 'pointer' );
 			await yearLabelButton.click();
@@ -4082,8 +4681,20 @@ test.describe( 'Collection view block', () => {
 				)
 				.filter( { hasText: 'Tags' } );
 			await expect( tagsLabel ).toBeVisible();
+			// Who created and edited the row is behind a clock in the peek
+			// toolbar, not in the properties.
+			await expect(
+				page
+					.locator( '.cortext-row-detail__toolbar' )
+					.getByRole( 'button', { name: /^(Created|Edited) / } )
+			).toBeVisible();
+			await expect(
+				detailCanvas
+					.locator( '.cortext-row-detail__property-label' )
+					.filter( { hasText: /^(Created|Last edited)/ } )
+			).toHaveCount( 0 );
 			const tagsLabelButton = detailCanvas.getByRole( 'button', {
-				name: 'Configure Tags field',
+				name: 'Configure Tags property',
 			} );
 			await expect( tagsLabelButton ).toHaveCSS( 'cursor', 'pointer' );
 			await tagsLabelButton.click();
@@ -4142,13 +4753,32 @@ test.describe( 'Collection view block', () => {
 				}
 			};
 			await page.route( delayedSecondRowPattern, delaySecondRow );
+			// Record any spinner while the next row loads; the current row
+			// should stay on screen instead.
+			await detail.evaluate( ( element ) => {
+				window.cortextE2eSpinnerSeen = false;
+				window.cortextE2eSpinnerObserver = new window.MutationObserver(
+					() => {
+						if ( element.querySelector( '.components-spinner' ) ) {
+							window.cortextE2eSpinnerSeen = true;
+						}
+					}
+				);
+				window.cortextE2eSpinnerObserver.observe( element, {
+					childList: true,
+					subtree: true,
+				} );
+			} );
 			await detail.getByRole( 'button', { name: 'Next' } ).click();
-			await expect( detail.locator( '.components-spinner' ) ).toHaveCount(
-				0
-			);
 			// Side and modal panes are local React state, not URL state,
 			// so verify the navigation via the detail title rather than ?row.
 			await expect( detailTitle ).toHaveText( 'Kindred' );
+			expect(
+				await page.evaluate( () => {
+					window.cortextE2eSpinnerObserver.disconnect();
+					return window.cortextE2eSpinnerSeen;
+				} )
+			).toBe( false );
 			// Same collection, same fields, so Tags should still be present.
 			await expect(
 				detailCanvas
@@ -4220,32 +4850,28 @@ test.describe( 'Collection view block', () => {
 			await yearProperty.pressSequentially( '2026' );
 
 			await expect(
-				detail.getByRole( 'button', { name: 'Center modal' } )
+				detail.getByRole( 'button', { name: 'Center peek' } )
 			).toBeVisible();
 			await expect(
-				detail.getByRole( 'button', { name: 'Full view' } )
+				detail.getByRole( 'button', { name: 'Full screen' } )
 			).toBeVisible();
 			await expect(
 				detail.getByRole( 'button', { name: 'Change layout' } )
 			).toHaveCount( 0 );
-			await detail
-				.getByRole( 'button', { name: 'Center modal' } )
-				.click();
-			const modalDetail = page.locator(
-				'.components-modal__frame.cortext-row-detail-modal'
-			);
+			await detail.getByRole( 'button', { name: 'Center peek' } ).click();
+			const modalDetail = page.locator( '.cortext-row-detail--modal' );
 			await expect( modalDetail ).toBeVisible();
 			await expect(
-				modalDetail.getByRole( 'button', { name: 'Center modal' } )
+				modalDetail.getByRole( 'button', { name: 'Center peek' } )
 			).toHaveCount( 0 );
 			await expect(
 				modalDetail.getByRole( 'button', { name: 'Side peek' } )
 			).toBeVisible();
 			await expect(
-				modalDetail.getByRole( 'button', { name: 'Full view' } )
+				modalDetail.getByRole( 'button', { name: 'Full screen' } )
 			).toBeVisible();
 			await modalDetail
-				.getByRole( 'button', { name: 'Full view' } )
+				.getByRole( 'button', { name: 'Full screen' } )
 				.click();
 			await expect( detail ).toBeHidden();
 			await expect(
@@ -4303,9 +4929,8 @@ test.describe( 'Collection view block', () => {
 				path: `/wp/v2/crtxt_documents/${ fixture.page.id }`,
 				params: { context: 'edit' },
 			} );
-			expect( saved.content.raw ).not.toContain(
-				'"rowDetailMode":"full"'
-			);
+			// The last side or modal choice is kept; Full is a one-off jump.
+			expect( saved.content.raw ).toContain( '"rowDetailMode":"modal"' );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,
@@ -4471,14 +5096,14 @@ test.describe( 'Collection view block', () => {
 			} );
 
 			const createField = async ( title, type, options ) => {
-				const meta = { type };
+				const data = { title, type };
 				if ( options ) {
-					meta.options = JSON.stringify( options );
+					data.options = options;
 				}
 				const field = await requestUtils.rest( {
 					method: 'POST',
-					path: '/wp/v2/crtxt_fields',
-					data: { title, status: 'private', meta },
+					path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+					data,
 				} );
 				fixture.fieldIds.push( field.id );
 				return field;
@@ -4495,16 +5120,6 @@ test.describe( 'Collection view block', () => {
 				{ value: 'a', label: 'Alpha', color: '#ddebf1' },
 				{ value: 'b', label: 'Beta', color: '#ddedea' },
 			] );
-
-			await requestUtils.rest( {
-				method: 'POST',
-				path: `/wp/v2/crtxt_documents/${ fixture.collection.id }`,
-				data: {
-					meta: {
-						cortext_fields: fixture.fieldIds.map( String ),
-					},
-				},
-			} );
 
 			fixture.entry = await requestUtils.rest( {
 				method: 'POST',
@@ -4634,6 +5249,465 @@ test.describe( 'Collection view block', () => {
 		}
 	} );
 
+	test( 'follows links in editable cells instead of editing them', async ( {
+		admin,
+		context,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = { fieldIds: [] };
+
+		try {
+			const suffix = Date.now().toString( 36 ).slice( -4 );
+			const createCollection = ( title ) =>
+				requestUtils.rest( {
+					method: 'POST',
+					path: '/wp/v2/crtxt_documents',
+					data: { title, status: 'private' },
+				} );
+			fixture.collection = await createCollection(
+				`Cell links ${ suffix }`
+			);
+			fixture.relatedCollection = await createCollection(
+				`Cell link targets ${ suffix }`
+			);
+
+			const urlField = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+				data: { title: 'Homepage', type: 'url' },
+			} );
+			fixture.fieldIds.push( urlField.id );
+			// A document becomes a relation target once it has a property.
+			const relatedField = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.relatedCollection.id }/fields`,
+				data: { title: 'Name', type: 'text' },
+			} );
+			fixture.fieldIds.push( relatedField.id );
+			const relationField = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+				data: {
+					title: 'Mentor',
+					type: 'relation',
+					related_collection_id: fixture.relatedCollection.id,
+					relation_multiple: true,
+				},
+			} );
+			fixture.fieldIds.push( relationField.id );
+			const relationFieldRecord = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_fields/${ relationField.id }?context=edit`,
+			} );
+			if ( relationFieldRecord?.meta?.relation_reverse_field_id ) {
+				fixture.fieldIds.push(
+					relationFieldRecord.meta.relation_reverse_field_id
+				);
+			}
+
+			fixture.relatedRow = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Ada Lovelace',
+					status: 'private',
+					cortext_trait: fixture.relatedCollection.id,
+				},
+			} );
+			fixture.entry = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Linked row',
+					status: 'private',
+					cortext_trait: fixture.collection.id,
+					meta: {
+						[ `field-${ urlField.id }` ]:
+							'https://example.com/welcome',
+						[ `field-${ relationField.id }` ]: [
+							fixture.relatedRow.id,
+						],
+					},
+				},
+			} );
+
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Cell links page',
+					status: 'private',
+					content: createDataViewBlockMarkup( fixture.collection.id, {
+						fields: [
+							'title',
+							`field-${ urlField.id }`,
+							`field-${ relationField.id }`,
+						],
+					} ),
+				},
+			} );
+
+			await context.route( 'https://example.com/**', ( route ) =>
+				route.fulfill( { status: 200, body: 'external' } )
+			);
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+
+			// The peek mounts a second editor canvas.
+			const canvas = page
+				.frameLocator( '[name="editor-canvas"]' )
+				.first();
+			await expect( canvas.getByText( 'Linked row' ) ).toBeVisible();
+			const editingCell = canvas.locator(
+				'.cortext-editable-cell--editing'
+			);
+
+			const popupPromise = context.waitForEvent( 'page' );
+			await canvas
+				.getByRole( 'link', { name: 'https://example.com/welcome' } )
+				.click();
+			const popup = await popupPromise;
+			expect( popup.url() ).toBe( 'https://example.com/welcome' );
+			await popup.close();
+			await expect( editingCell ).toHaveCount( 0 );
+
+			const chip = canvas.getByRole( 'link', { name: 'Ada Lovelace' } );
+			const tabPromise = context.waitForEvent( 'page' );
+			await chip.click( { modifiers: [ 'ControlOrMeta' ] } );
+			const tab = await tabPromise;
+			await expect
+				.poll( () =>
+					new URL( tab.url() ).searchParams.get( 'collectionRow' )
+				)
+				.toBe( String( fixture.relatedRow.id ) );
+			await tab.close();
+			await expect( editingCell ).toHaveCount( 0 );
+
+			await chip.click();
+			const detail = page.getByRole( 'dialog', { name: 'Detail' } );
+			await expect( detail ).toBeVisible();
+			await expect(
+				detail
+					.frameLocator( '[name="editor-canvas"]' )
+					.getByText( 'Ada Lovelace', { exact: true } )
+			).toBeVisible();
+			await expect( editingCell ).toHaveCount( 0 );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.relatedRow &&
+					`/wp/v2/crtxt_documents/${ fixture.relatedRow.id }`
+			);
+			for ( const fieldId of fixture.fieldIds ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_fields/${ fieldId }`
+				);
+			}
+			for ( const collection of [
+				fixture.collection,
+				fixture.relatedCollection,
+			] ) {
+				await deleteIfCreated(
+					requestUtils,
+					collection && `/wp/v2/crtxt_documents/${ collection.id }`
+				);
+			}
+		}
+	} );
+
+	test( 'opens, removes and reorders files in a files cell', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = { fieldIds: [], media: [] };
+
+		try {
+			const suffix = Date.now().toString( 36 ).slice( -4 );
+			const first = await uploadCoverMedia(
+				requestUtils,
+				`files-first-${ suffix }.png`
+			);
+			const second = await uploadCoverMedia(
+				requestUtils,
+				`files-second-${ suffix }.png`
+			);
+			const third = await uploadCoverMedia(
+				requestUtils,
+				`files-third-${ suffix }.png`
+			);
+			fixture.media.push( first, second, third );
+
+			fixture.collection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: { title: `Files cells ${ suffix }`, status: 'private' },
+			} );
+			const filesField = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+				data: { title: 'Scans', type: 'files' },
+			} );
+			fixture.fieldIds.push( filesField.id );
+			const metaKey = `field-${ filesField.id }`;
+
+			fixture.entry = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Scanned row',
+					status: 'private',
+					cortext_trait: fixture.collection.id,
+					meta: { [ metaKey ]: [ first.id, second.id, third.id ] },
+				},
+			} );
+
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Files cell page',
+					status: 'private',
+					content: createDataViewBlockMarkup( fixture.collection.id, {
+						fields: [ 'title', metaKey ],
+					} ),
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+			await page.waitForFunction(
+				( postId ) =>
+					window.wp?.data
+						?.select( 'core/editor' )
+						?.getCurrentPostId?.() === postId,
+				fixture.page.id,
+				{ timeout: 15_000 }
+			);
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			const cell = tableDataCells(
+				canvas.locator( '.dataviews-view-table tbody > tr' ).first()
+			).nth( 1 );
+			await expect(
+				cell.locator( '.cortext-files__thumbnail' )
+			).toHaveCount( 3 );
+
+			const savedIds = async () => {
+				const row = await requestUtils.rest( {
+					path: `/wp/v2/crtxt_documents/${ fixture.entry.id }`,
+					params: { context: 'edit' },
+				} );
+				return row.meta[ metaKey ];
+			};
+
+			await cell.getByRole( 'button', { name: 'Scans' } ).click();
+			const editor = page.locator( '.cortext-files-edit' );
+			await expect( editor ).toBeVisible();
+
+			const opened = page.waitForEvent( 'popup' );
+			await editor
+				.getByRole( 'link', {
+					name: `Open files-first-${ suffix }.png`,
+				} )
+				.click();
+			const tab = await opened;
+			await expect( tab ).toHaveURL( first.source_url );
+			await tab.close();
+			await expect( editor ).toBeVisible();
+
+			await editor
+				.locator( '.cortext-files-edit__remove' )
+				.nth( 1 )
+				.click();
+			await expect(
+				editor.locator( '.cortext-files-edit__item' )
+			).toHaveCount( 2 );
+			await expect.poll( savedIds ).toEqual( [ first.id, third.id ] );
+
+			const handles = editor.locator( '.cortext-files-edit__handle' );
+			const from = await handles.first().boundingBox();
+			const to = await handles.nth( 1 ).boundingBox();
+			await page.mouse.move(
+				from.x + from.width / 2,
+				from.y + from.height / 2
+			);
+			await page.mouse.down();
+			await page.mouse.move( to.x + to.width / 2, to.y + to.height / 2, {
+				steps: 10,
+			} );
+			await page.mouse.move( to.x + to.width - 2, to.y + to.height / 2, {
+				steps: 5,
+			} );
+			await page.mouse.up();
+			await expect.poll( savedIds ).toEqual( [ third.id, first.id ] );
+
+			await page.keyboard.press( 'Escape' );
+			await page.reload();
+			await expect(
+				tableDataCells(
+					page
+						.frameLocator( '[name="editor-canvas"]' )
+						.locator( '.dataviews-view-table tbody > tr' )
+						.first()
+				)
+					.nth( 1 )
+					.locator( '.cortext-files__thumbnail' )
+			).toHaveCount( 2 );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			for ( const fieldId of fixture.fieldIds ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_fields/${ fieldId }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+			for ( const media of fixture.media ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/media/${ media.id }`
+				);
+			}
+		}
+	} );
+
+	test( "uses a files property's first image as the card preview", async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = { fieldIds: [], media: [] };
+
+		try {
+			const suffix = Date.now().toString( 36 ).slice( -4 );
+			const scan = await uploadCoverMedia(
+				requestUtils,
+				`card-scan-${ suffix }.png`,
+				WIDE_COVER_PNG
+			);
+			fixture.media.push( scan );
+
+			fixture.collection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: { title: `Card preview ${ suffix }`, status: 'private' },
+			} );
+			const filesField = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+				data: { title: 'Scans', type: 'files' },
+			} );
+			fixture.fieldIds.push( filesField.id );
+
+			fixture.entry = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Card row',
+					status: 'private',
+					cortext_trait: fixture.collection.id,
+					meta: { [ `field-${ filesField.id }` ]: [ scan.id ] },
+				},
+			} );
+
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Card preview page',
+					status: 'private',
+					content: createDataViewBlockMarkup( fixture.collection.id, {
+						type: 'grid',
+						mediaField: 'cover',
+						fields: [ 'title' ],
+					} ),
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+			await page.waitForFunction(
+				( postId ) =>
+					window.wp?.data
+						?.select( 'core/editor' )
+						?.getCurrentPostId?.() === postId,
+				fixture.page.id,
+				{ timeout: 15_000 }
+			);
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			const card = canvas
+				.locator( '.dataviews-view-grid__card' )
+				.filter( { hasText: 'Card row' } );
+			await expect( card ).toBeVisible();
+			await expect(
+				card.locator( '.dataviews-view-grid__media img' )
+			).toHaveCount( 0 );
+
+			await canvas
+				.getByRole( 'button', { name: 'Card preview' } )
+				.click();
+			await page.getByRole( 'menuitemradio', { name: 'Scans' } ).click();
+
+			await expect(
+				card.locator( '.dataviews-view-grid__media img' )
+			).toHaveAttribute( 'src', /card-scan-/ );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			for ( const fieldId of fixture.fieldIds ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_fields/${ fieldId }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+			for ( const media of fixture.media ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/media/${ media.id }`
+				);
+			}
+		}
+	} );
 	test( 'navigates the field format panel from the column menu with keyboard', async ( {
 		admin,
 		page,
@@ -4655,19 +5729,10 @@ test.describe( 'Collection view block', () => {
 
 			fixture.field = await requestUtils.rest( {
 				method: 'POST',
-				path: '/wp/v2/crtxt_fields',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
 				data: {
 					title: 'Score',
-					status: 'private',
-					meta: { type: 'number' },
-				},
-			} );
-
-			await requestUtils.rest( {
-				method: 'POST',
-				path: `/wp/v2/crtxt_documents/${ fixture.collection.id }`,
-				data: {
-					meta: { cortext_fields: [ String( fixture.field.id ) ] },
+					type: 'number',
 				},
 			} );
 
@@ -4823,19 +5888,10 @@ test.describe( 'Collection view block', () => {
 
 			fixture.field = await requestUtils.rest( {
 				method: 'POST',
-				path: '/wp/v2/crtxt_fields',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
 				data: {
 					title: 'Note',
-					status: 'private',
-					meta: { type: 'text' },
-				},
-			} );
-
-			await requestUtils.rest( {
-				method: 'POST',
-				path: `/wp/v2/crtxt_documents/${ fixture.collection.id }`,
-				data: {
-					meta: { cortext_fields: [ String( fixture.field.id ) ] },
+					type: 'text',
 				},
 			} );
 
@@ -4890,8 +5946,8 @@ test.describe( 'Collection view block', () => {
 			const readOnlyCells = canvas.locator(
 				'.cortext-data-view td .cortext-cell-readonly'
 			);
-			await expect( readOnlyCells.first() ).toBeVisible();
-			expect( await readOnlyCells.count() ).toBeGreaterThanOrEqual( 4 );
+			// One row, four system columns; the title cell stays editable.
+			await expect( readOnlyCells ).toHaveCount( 4 );
 
 			const createdByCell = readOnlyCells.nth( 1 );
 			await expect( createdByCell ).not.toHaveText( '' );
@@ -5804,7 +6860,7 @@ test.describe( 'Collection view block', () => {
 			const ghostAdd = canvas
 				.locator( 'th' )
 				.last()
-				.getByRole( 'button', { name: 'Add field' } );
+				.getByRole( 'button', { name: 'Add property' } );
 			await ghostAdd.click();
 			const popover = page.locator(
 				'.cortext-data-view-toolbar-popover'
@@ -5865,20 +6921,13 @@ test.describe( 'Collection view block', () => {
 
 			const field = await requestUtils.rest( {
 				method: 'POST',
-				path: '/wp/v2/crtxt_fields',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
 				data: {
 					title: 'Done?',
-					status: 'private',
-					meta: { type: 'checkbox' },
+					type: 'checkbox',
 				},
 			} );
 			fixture.fieldIds.push( field.id );
-
-			await requestUtils.rest( {
-				method: 'POST',
-				path: `/wp/v2/crtxt_documents/${ fixture.collection.id }`,
-				data: { meta: { cortext_fields: [ String( field.id ) ] } },
-			} );
 
 			fixture.entry = await requestUtils.rest( {
 				method: 'POST',
@@ -5940,7 +6989,40 @@ test.describe( 'Collection view block', () => {
 				const buttonRect = el.getBoundingClientRect();
 				const spanRect = span.getBoundingClientRect();
 				const styles = window.getComputedStyle( span );
+				const buttonStyles = window.getComputedStyle( el );
+				const ringWidth =
+					parseFloat( buttonStyles.outlineWidth ) +
+					parseFloat( buttonStyles.outlineOffset );
+				// Any ancestor that clips overflow must leave room for the
+				// whole focus outline around the button.
+				const clippedRingEdges = [];
+				for (
+					let ancestor = el.parentElement;
+					ancestor && ancestor !== document.body;
+					ancestor = ancestor.parentElement
+				) {
+					const ancestorStyles = window.getComputedStyle( ancestor );
+					const rect = ancestor.getBoundingClientRect();
+					if ( ancestorStyles.overflowX !== 'visible' ) {
+						if ( buttonRect.left - ringWidth < rect.left ) {
+							clippedRingEdges.push( 'left' );
+						}
+						if ( buttonRect.right + ringWidth > rect.right ) {
+							clippedRingEdges.push( 'right' );
+						}
+					}
+					if ( ancestorStyles.overflowY !== 'visible' ) {
+						if ( buttonRect.top - ringWidth < rect.top ) {
+							clippedRingEdges.push( 'top' );
+						}
+						if ( buttonRect.bottom + ringWidth > rect.bottom ) {
+							clippedRingEdges.push( 'bottom' );
+						}
+					}
+				}
 				return {
+					ringWidth,
+					clippedRingEdges,
 					buttonLeft: buttonRect.left,
 					buttonRight: buttonRect.right,
 					spanLeft: spanRect.left,
@@ -5952,6 +7034,8 @@ test.describe( 'Collection view block', () => {
 			} );
 
 			const epsilon = 0.5;
+			expect( headerState.ringWidth ).toBeGreaterThan( 0 );
+			expect( headerState.clippedRingEdges ).toEqual( [] );
 			expect( headerState.spanOverflow ).toBe( 'hidden' );
 			expect( headerState.spanTextOverflow ).toBe( 'ellipsis' );
 			expect( headerState.spanWhiteSpace ).toBe( 'nowrap' );
@@ -6086,14 +7170,14 @@ test.describe( 'Collection view block', () => {
 			} );
 
 			const createField = async ( title, type, options ) => {
-				const meta = { type };
+				const data = { title, type };
 				if ( options ) {
-					meta.options = JSON.stringify( options );
+					data.options = options;
 				}
 				const field = await requestUtils.rest( {
 					method: 'POST',
-					path: '/wp/v2/crtxt_fields',
-					data: { title, status: 'private', meta },
+					path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+					data,
 				} );
 				fixture.fieldIds.push( field.id );
 				return field;
@@ -6104,14 +7188,6 @@ test.describe( 'Collection view block', () => {
 				{ value: 'docs', label: 'docs', color: '#e8def8' },
 			] );
 			const dueField = await createField( 'Due', 'date' );
-
-			await requestUtils.rest( {
-				method: 'POST',
-				path: `/wp/v2/crtxt_documents/${ fixture.collection.id }`,
-				data: {
-					meta: { cortext_fields: fixture.fieldIds.map( String ) },
-				},
-			} );
 
 			fixture.entry = await requestUtils.rest( {
 				method: 'POST',
@@ -6233,8 +7309,8 @@ test.describe( 'Collection view block', () => {
 			const createField = async ( title ) => {
 				const f = await requestUtils.rest( {
 					method: 'POST',
-					path: '/wp/v2/crtxt_fields',
-					data: { title, status: 'private', meta: { type: 'text' } },
+					path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+					data: { title, type: 'text' },
 				} );
 				fixture.fieldIds.push( f.id );
 				return f;
@@ -6242,14 +7318,6 @@ test.describe( 'Collection view block', () => {
 
 			const fieldA = await createField( 'Author' );
 			const fieldB = await createField( 'Notes' );
-
-			await requestUtils.rest( {
-				method: 'POST',
-				path: `/wp/v2/crtxt_documents/${ fixture.collection.id }`,
-				data: {
-					meta: { cortext_fields: fixture.fieldIds.map( String ) },
-				},
-			} );
 
 			fixture.entry = await requestUtils.rest( {
 				method: 'POST',
@@ -6487,7 +7555,7 @@ test.describe( 'Collection view block', () => {
 			} );
 
 			await page
-				.getByRole( 'button', { name: 'Add field', exact: true } )
+				.getByRole( 'button', { name: 'Add property', exact: true } )
 				.first()
 				.click();
 			const popover = page.locator(
@@ -6523,7 +7591,7 @@ test.describe( 'Collection view block', () => {
 			await openColumnDropdown( notesHeader, 'Notes' );
 			await columnMenuItem( 'Rename' ).click();
 
-			const renameInput = canvas.getByLabel( 'Field name' );
+			const renameInput = canvas.getByLabel( 'Property name' );
 			await renameInput.fill( 'Description' );
 			await renameInput.press( 'Enter' );
 
@@ -6531,7 +7599,7 @@ test.describe( 'Collection view block', () => {
 				canvas.getByRole( 'columnheader', { name: /Description/ } )
 			).toBeVisible();
 			await expect(
-				canvas.getByRole( 'columnheader', { name: /^Notes$/ } )
+				canvas.getByRole( 'columnheader', { name: /Notes/ } )
 			).toHaveCount( 0 );
 
 			await openColumnDropdown( canvas, 'Description' );
@@ -6554,11 +7622,31 @@ test.describe( 'Collection view block', () => {
 					name: /Copy of Description/,
 				} )
 			).toHaveCount( 0 );
+			// Hiding the column is not enough: the field must leave the
+			// collection on the server.
+			await expect
+				.poll( async () => {
+					const collection = await requestUtils.rest( {
+						path: `/wp/v2/crtxt_documents/${ fixture.collection.id }`,
+						params: { context: 'edit' },
+					} );
+					const fieldIds = collection.meta.cortext_fields ?? [];
+					const fields = await requestUtils.rest( {
+						path: '/wp/v2/crtxt_fields',
+						params: {
+							include: fieldIds.join( ',' ),
+							context: 'edit',
+							per_page: 100,
+						},
+					} );
+					return fields.map( ( field ) => field.title.raw );
+				} )
+				.not.toContain( 'Copy of Description' );
 
 			const ghostAdd = canvas
 				.locator( 'th' )
 				.last()
-				.getByRole( 'button', { name: 'Add field' } );
+				.getByRole( 'button', { name: 'Add property' } );
 			await ghostAdd.click();
 			const ghostPopover = page.locator(
 				'.cortext-data-view-toolbar-popover'

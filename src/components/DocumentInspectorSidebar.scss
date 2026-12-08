@@ -32,6 +32,50 @@
 	text-transform: uppercase;
 }
 
+.cortext-document-inspector__help {
+	margin: 0;
+	color: var(--cortext-text-muted);
+	font-size: $helptext-font-size;
+}
+
+.cortext-document-inspector__traits {
+	display: flex;
+	flex-direction: column;
+	gap: $grid-unit-10;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.cortext-document-inspector__trait {
+	display: flex;
+	align-items: center;
+	gap: $grid-unit-10;
+	margin: 0;
+}
+
+.cortext-document-inspector__trait-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+// An inherited trait's infotip takes the place of the remove button, in the
+// same 24px box.
+.cortext-document-inspector__trait .cortext-infotip__trigger {
+	width: 24px;
+	height: 24px;
+}
+
+.cortext-document-inspector__trait-source {
+	margin-inline-start: $grid-unit-05;
+	color: var(--cortext-text-muted);
+	font-size: 12px;
+	font-style: italic;
+}
+
 .cortext-document-inspector__control-row {
 	display: flex;
 	align-items: center;
@@ -89,4 +133,10 @@
 		height: 100%;
 		border-radius: 0;
 	}
+}
+
+// A read-only frame is inert; dim everything in its panels except the
+// panel titles, so it reads as unavailable at a glance.
+.cortext-inspector-frame.is-locked .components-panel__body > :not(.components-panel__body-title) {
+	opacity: 0.45;
 }

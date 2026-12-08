@@ -32,6 +32,8 @@ export const DATA_VIEW_VARIATIONS = [
 			__( 'table', 'cortext' ),
 			__( 'grid', 'cortext' ),
 			__( 'list', 'cortext' ),
+			__( 'board', 'cortext' ),
+			__( 'kanban', 'cortext' ),
 			__( 'data', 'cortext' ),
 		],
 		icon: collectionIcon,
@@ -44,7 +46,7 @@ export const DATA_VIEW_VARIATIONS = [
 	},
 	{
 		name: 'cortext-collection-linked',
-		title: __( 'Linked collection view', 'cortext' ),
+		title: __( 'Existing collection', 'cortext' ),
 		description: __( 'Show an existing collection here.', 'cortext' ),
 		keywords: [
 			__( 'collection', 'cortext' ),

@@ -38,6 +38,8 @@ import {
 	useOptionUsage,
 	useCreateFieldOption,
 	useFlushFieldRecord,
+	useUpdateRollup,
+	useChangeFieldType,
 } from '../../../src/hooks/useFieldMutations';
 
 beforeEach( () => {
@@ -460,6 +462,59 @@ describe( 'useFlushFieldRecord', () => {
 	} );
 } );
 
+describe( 'useUpdateRollup', () => {
+	it( 'POSTs the rollup settings and refreshes the field record', async () => {
+		const fresh = { id: 12, meta: { rollup_aggregator: 'show_unique' } };
+		apiFetch
+			.mockResolvedValueOnce( { id: 12 } )
+			.mockResolvedValueOnce( fresh );
+
+		const { result } = renderHook( () => useUpdateRollup() );
+		await act( async () => {
+			await result.current.run( 12, {
+				relationFieldId: 77,
+				targetFieldId: 88,
+				aggregator: 'show_unique',
+			} );
+		} );
+
+		expect( apiFetch ).toHaveBeenNthCalledWith( 1, {
+			path: '/cortext/v1/fields/12/rollup',
+			method: 'POST',
+			data: {
+				rollup_relation_field_id: 77,
+				rollup_target_field_id: 88,
+				rollup_aggregator: 'show_unique',
+			},
+		} );
+		expect( mockDispatch.receiveEntityRecords ).toHaveBeenCalledWith(
+			'postType',
+			'crtxt_field',
+			[ fresh ],
+			undefined,
+			true
+		);
+	} );
+
+	it( 'leaves the target out of a count without one', async () => {
+		apiFetch.mockResolvedValue( {} );
+
+		const { result } = renderHook( () => useUpdateRollup() );
+		await act( async () => {
+			await result.current.run( 12, {
+				relationFieldId: 77,
+				targetFieldId: null,
+				aggregator: 'count',
+			} );
+		} );
+
+		expect( apiFetch.mock.calls[ 0 ][ 0 ].data ).toEqual( {
+			rollup_relation_field_id: 77,
+			rollup_aggregator: 'count',
+		} );
+	} );
+} );
+
 describe( 'useOptionUsage', () => {
 	it( 'GETs the per-value usage endpoint with the value URL-encoded', async () => {
 		apiFetch.mockResolvedValueOnce( { count: 3 } );
@@ -486,5 +541,28 @@ describe( 'useOptionUsage', () => {
 			count = await result.current.run( 42, 'x' );
 		} );
 		expect( count ).toBe( 0 );
+	} );
+} );
+
+describe( 'useChangeFieldType', () => {
+	it( 'sends a Status as a select with groups', async () => {
+		apiFetch.mockResolvedValue( { id: 7 } );
+		const { result } = renderHook( () => useChangeFieldType( 5 ) );
+
+		await act( async () => {
+			await result.current.run( 7, 'status' );
+			await result.current.run( 7, 'number' );
+		} );
+
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/cortext/v1/fields/7/convert',
+			method: 'POST',
+			data: { type: 'select', status_groups: true },
+		} );
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/cortext/v1/fields/7/convert',
+			method: 'POST',
+			data: { type: 'number' },
+		} );
 	} );
 } );

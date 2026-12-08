@@ -12,6 +12,9 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Fields\FieldTypeRegistry;
+use Cortext\Fields\OptionGroups;
+use Cortext\Fields\OptionOrder;
+use Cortext\FieldValues\DateTimeValue;
 use WP_Error;
 
 final class RowsFilterQuery {
@@ -37,7 +40,7 @@ final class RowsFilterQuery {
 		}
 
 		$schema = array(
-			'title'       => array(
+			'title'  => array(
 				'id'         => 0,
 				'key'        => 'title',
 				'type'       => 'title',
@@ -46,25 +49,7 @@ final class RowsFilterQuery {
 				'operators'  => FieldTypeRegistry::operators_for( 'text' ),
 				'system'     => true,
 			),
-			'created_at'  => array(
-				'id'         => 0,
-				'key'        => 'created_at',
-				'type'       => 'datetime',
-				'sortable'   => true,
-				'filterable' => false,
-				'operators'  => array(),
-				'system'     => true,
-			),
-			'modified_at' => array(
-				'id'         => 0,
-				'key'        => 'modified_at',
-				'type'       => 'datetime',
-				'sortable'   => true,
-				'filterable' => false,
-				'operators'  => array(),
-				'system'     => true,
-			),
-			'manual'      => array(
+			'manual' => array(
 				'id'         => 0,
 				'key'        => 'manual',
 				'type'       => 'manual',
@@ -73,7 +58,7 @@ final class RowsFilterQuery {
 				'operators'  => array(),
 				'system'     => true,
 			),
-		);
+		) + RowsSystemFields::schema();
 
 		foreach ( get_post_meta( $collection_id, 'cortext_fields', false ) as $raw_field_id ) {
 			$field_id = (int) $raw_field_id;
@@ -160,6 +145,40 @@ final class RowsFilterQuery {
 	}
 
 	/**
+	 * Resolves the group values of Status filters (`group:done`) to the
+	 * options each group holds now. Run it before compiling, so every read
+	 * path sees plain option values. Anything malformed passes through for
+	 * compile_filters() to reject.
+	 *
+	 * @param mixed $filters      Filter list from the request.
+	 * @param array $field_schema Field schema from field_schema_for().
+	 * @return mixed
+	 */
+	public function expand_status_groups( mixed $filters, array $field_schema ): mixed {
+		if ( ! is_array( $filters ) ) {
+			return $filters;
+		}
+		if ( isset( $filters['filters'] ) ) {
+			$filters['filters'] = $this->expand_status_groups( $filters['filters'], $field_schema );
+			return $filters;
+		}
+		if ( isset( $filters['field'] ) ) {
+			$field = $field_schema[ (string) $filters['field'] ] ?? null;
+			if (
+				null !== $field
+				&& 'select' === $field['type']
+				&& in_array( $filters['operator'] ?? '', array( 'isAny', 'isNone' ), true )
+				&& ( is_array( $filters['value'] ?? null ) || is_string( $filters['value'] ?? null ) )
+				&& OptionGroups::is_status( (int) $field['id'] )
+			) {
+				$filters['value'] = OptionGroups::expand_filter_values( (int) $field['id'], (array) $filters['value'] );
+			}
+			return $filters;
+		}
+		return array_map( fn( $filter ) => $this->expand_status_groups( $filter, $field_schema ), $filters );
+	}
+
+	/**
 	 * Compiles split-term search across title plus text-like meta fields.
 	 *
 	 * @param string $search       Search string.
@@ -207,35 +226,119 @@ final class RowsFilterQuery {
 		}
 
 		$field_key = (string) $sort['field'];
-		if ( ! str_starts_with( $field_key, 'field-' ) || empty( $field_schema[ $field_key ] ) ) {
+		// WP_Query orders by these post columns itself (see build_query_args).
+		if ( isset( RowsSystemFields::ORDER_COLUMNS[ $field_key ] ) ) {
+			return $clauses;
+		}
+
+		$order = $this->field_order_sql( $field_key, $this->direction( $sort ), $field_schema, 'cortext_sort_meta' );
+		if ( null === $order ) {
 			return $clauses;
 		}
 
 		global $wpdb;
 
-		$direction = ( $sort['direction'] ?? 'asc' ) === 'desc' ? 'DESC' : 'ASC';
-		$field     = $field_schema[ $field_key ];
-		$alias     = 'cortext_sort_meta';
+		$clauses['join']    = (string) ( $clauses['join'] ?? '' ) . $order['join'];
+		$clauses['orderby'] = "{$order['orderby']}, {$wpdb->posts}.ID ASC";
+		return $clauses;
+	}
+
+	/**
+	 * Puts the grouped field ahead of every other ORDER BY term, so each group
+	 * comes out in one run and pages continue it instead of starting over.
+	 * Runs after the sort, manual and search steps, which it keeps as tie-breaks.
+	 *
+	 * @param array $clauses      WP_Query SQL clauses.
+	 * @param mixed $group        Group request value, shaped like a sort.
+	 * @param array $field_schema Field schema from field_schema_for().
+	 * @return array
+	 */
+	public function apply_group_clauses( array $clauses, mixed $group, array $field_schema ): array {
+		if ( ! is_array( $group ) || empty( $group['field'] ) ) {
+			return $clauses;
+		}
+
+		$order = $this->field_order_sql( (string) $group['field'], $this->direction( $group ), $field_schema, 'cortext_group_meta' );
+		if ( null === $order ) {
+			return $clauses;
+		}
+
+		global $wpdb;
+
+		$rest               = trim( (string) ( $clauses['orderby'] ?? '' ) );
+		$clauses['join']    = (string) ( $clauses['join'] ?? '' ) . $order['join'];
+		$clauses['orderby'] = $order['orderby'] . ', ' . ( '' === $rest ? "{$wpdb->posts}.ID ASC" : $rest );
+		return $clauses;
+	}
+
+	/**
+	 * ORDER BY terms for one field, without a tie-break. Empty values go last
+	 * in both directions, and selects follow their option order.
+	 *
+	 * @param string $field_key    Field key.
+	 * @param string $direction    `ASC` or `DESC`.
+	 * @param array  $field_schema Field schema from field_schema_for().
+	 * @param string $alias        Alias for the joined postmeta row.
+	 * @return array{join:string,orderby:string}|null Null for fields this can't order by.
+	 */
+	private function field_order_sql( string $field_key, string $direction, array $field_schema, string $alias ): ?array {
+		global $wpdb;
+
+		$column = RowsSystemFields::ORDER_COLUMNS[ $field_key ] ?? null;
+		if ( null !== $column ) {
+			return array(
+				'join'    => '',
+				'orderby' => "{$wpdb->posts}.{$column} {$direction}",
+			);
+		}
+		if ( RowsSystemFields::is_person_field( $field_key ) ) {
+			return array(
+				'join'    => '',
+				'orderby' => RowsSystemFields::person_orderby( $field_key, $direction, $wpdb->posts ),
+			);
+		}
+		if ( ! str_starts_with( $field_key, 'field-' ) || empty( $field_schema[ $field_key ] ) ) {
+			return null;
+		}
+
+		$field = $field_schema[ $field_key ];
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$clauses['join'] .= $wpdb->prepare(
+		$join = $wpdb->prepare(
 			" LEFT JOIN {$wpdb->postmeta} AS {$alias} ON ({$alias}.post_id = {$wpdb->posts}.ID AND {$alias}.meta_key = %s)",
 			$field_key
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 		if ( 'checkbox' === $field['type'] ) {
-			$clauses['orderby'] = "CASE WHEN {$alias}.meta_value = '1' THEN 1 ELSE 0 END {$direction}, {$wpdb->posts}.ID ASC";
-			return $clauses;
+			return array(
+				'join'    => $join,
+				'orderby' => "CASE WHEN {$alias}.meta_value = '1' THEN 1 ELSE 0 END {$direction}",
+			);
 		}
 
 		$empty_order = "CASE WHEN {$alias}.meta_id IS NULL OR {$alias}.meta_value = '' THEN 1 ELSE 0 END ASC";
 		$value_expr  = 'number' === $field['type']
 			? "CAST({$alias}.meta_value AS DECIMAL(20,6))"
 			: "{$alias}.meta_value";
+		$rank        = 'select' === $field['type'] ? OptionOrder::rank_sql( "{$alias}.meta_value", (int) $field['id'] ) : null;
+		if ( null !== $rank ) {
+			$value_expr = "{$rank} {$direction}, {$value_expr}";
+		}
 
-		$clauses['orderby'] = "{$empty_order}, {$value_expr} {$direction}, {$wpdb->posts}.ID ASC";
-		return $clauses;
+		return array(
+			'join'    => $join,
+			'orderby' => "{$empty_order}, {$value_expr} {$direction}",
+		);
+	}
+
+	/**
+	 * SQL direction of a sort or group request.
+	 *
+	 * @param array $order Sort or group request value.
+	 */
+	private function direction( array $order ): string {
+		return ( $order['direction'] ?? 'asc' ) === 'desc' ? 'DESC' : 'ASC';
 	}
 
 	/**
@@ -490,9 +593,20 @@ final class RowsFilterQuery {
 		if ( 'title' === $field_key ) {
 			return $this->title_filter_sql( $operator, $value );
 		}
+		if ( RowsSystemFields::is_system_field( $field_key ) ) {
+			global $wpdb;
+			$sql = RowsSystemFields::where( $field_key, $operator, $value, $wpdb->posts );
+			if ( is_wp_error( $sql ) ) {
+				return $sql;
+			}
+			return array(
+				'key'   => RowsMetaQuery::SQL_KEY,
+				'value' => $sql,
+			);
+		}
 
 		return match ( $type ) {
-			'text', 'email', 'url' => $this->text_filter_sql( $field_key, $operator, $value ),
+			'text', 'email', 'phone', 'url' => $this->text_filter_sql( $field_key, $operator, $value ),
 			'number' => $this->number_filter_sql( $field_key, $operator, $value ),
 			'date', 'datetime' => $this->date_filter_sql( $field_key, $type, $operator, $value ),
 			'select' => $this->select_filter_sql( $field_key, $operator, $value ),
@@ -555,6 +669,16 @@ final class RowsFilterQuery {
 		};
 	}
 
+	/**
+	 * `is`/`on` and `between` match values that overlap the requested day or
+	 * range, so ranges count when any part of them falls inside. `before` and
+	 * `after` compare the start, which is the stored string's prefix.
+	 *
+	 * @param string $key      Field meta key.
+	 * @param string $type     `date` or `datetime`.
+	 * @param string $operator Filter operator.
+	 * @param mixed  $value    Raw filter value.
+	 */
 	private function date_filter_sql( string $key, string $type, string $operator, mixed $value ): array|WP_Error {
 		if ( 'isEmpty' === $operator ) {
 			return $this->empty_meta_clause( $key );
@@ -564,18 +688,21 @@ final class RowsFilterQuery {
 			if ( is_wp_error( $range ) ) {
 				return $range;
 			}
-			return $this->meta_clause( $key, 'BETWEEN', $range );
+			return $this->meta_clause( $key, 'OVERLAPS', $range );
+		}
+		if ( ( 'on' === $operator || 'is' === $operator ) && 'datetime' === $type ) {
+			$bounds = $this->site_day_bounds( $value, $operator );
+			if ( is_wp_error( $bounds ) ) {
+				return $bounds;
+			}
+			return $this->meta_clause( $key, 'OVERLAPS', $bounds );
 		}
 		if ( 'on' === $operator || 'is' === $operator ) {
 			$day = $this->date_day_value( $value, $operator );
 			if ( is_wp_error( $day ) ) {
 				return $day;
 			}
-			return array(
-				'relation' => 'OR',
-				$this->meta_clause( $key, '=', $day ),
-				$this->meta_clause( $key, 'STARTS_WITH', $day ),
-			);
+			return $this->meta_clause( $key, 'OVERLAPS', array( $day, $day ) );
 		}
 
 		$date = $this->date_compare_value( $value, $type, $operator );
@@ -585,7 +712,7 @@ final class RowsFilterQuery {
 
 		return match ( $operator ) {
 			'before' => $this->meta_clause( $key, '<', $date ),
-			'after' => $this->meta_clause( $key, '>', $date ),
+			'after' => $this->meta_clause( $key, 'STARTS_AFTER', $date ),
 			default => $this->invalid_filter_operator( $operator, $key ),
 		};
 	}
@@ -868,11 +995,27 @@ final class RowsFilterQuery {
 		if ( is_wp_error( $text ) ) {
 			return $text;
 		}
-		$timestamp = strtotime( $text );
-		if ( false === $timestamp ) {
+		return DateTimeValue::normalize( $text ) ?? $this->invalid_filter( __( 'Datetime filter value must be parseable.', 'cortext' ) );
+	}
+
+	/**
+	 * Returns the stored values of the first and last second of the site's
+	 * day of a datetime filter value, inclusive, for an overlap match.
+	 *
+	 * @param mixed  $value    Filter value.
+	 * @param string $operator Filter operator.
+	 * @return array{0:string,1:string}|WP_Error
+	 */
+	private function site_day_bounds( mixed $value, string $operator ): array|WP_Error {
+		$text = $this->string_value( $value, $operator );
+		if ( is_wp_error( $text ) ) {
+			return $text;
+		}
+		$bounds = DateTimeValue::site_day_bounds( $text );
+		if ( null === $bounds ) {
 			return $this->invalid_filter( __( 'Datetime filter value must be parseable.', 'cortext' ) );
 		}
-		return gmdate( DATE_RFC3339, $timestamp );
+		return array( $bounds[0]->format( DATE_RFC3339 ), $bounds[1]->modify( '-1 second' )->format( DATE_RFC3339 ) );
 	}
 
 	private function invalid_filter( string $message ): WP_Error {

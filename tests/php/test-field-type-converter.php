@@ -32,6 +32,12 @@ final class Test_Field_Type_Converter extends BaseTestCase {
 		$this->assertFalse( FieldTypeConverter::supports( 'formula', 'text' ) );
 	}
 
+	public function test_supports_rejects_files(): void {
+		$this->assertFalse( FieldTypeConverter::supports( 'text', 'files' ) );
+		$this->assertFalse( FieldTypeConverter::supports( 'files', 'text' ) );
+		$this->assertFalse( FieldTypeConverter::supports( 'number', 'files' ) );
+	}
+
 	public function test_supports_accepts_common_pairs(): void {
 		$this->assertTrue( FieldTypeConverter::supports( 'text', 'number' ) );
 		$this->assertTrue( FieldTypeConverter::supports( 'number', 'text' ) );
@@ -72,6 +78,9 @@ final class Test_Field_Type_Converter extends BaseTestCase {
 		$this->assertSame( FieldTypeConverter::STATUS_DISPLAYS, FieldTypeConverter::classify( 'text', 'url', 'https://example.com' ) );
 		$this->assertSame( FieldTypeConverter::STATUS_HIDDEN, FieldTypeConverter::classify( 'text', 'url', 'abc' ) );
 		$this->assertSame( FieldTypeConverter::STATUS_HIDDEN, FieldTypeConverter::classify( 'text', 'url', 'example.com' ) );
+		$this->assertSame( FieldTypeConverter::STATUS_DISPLAYS, FieldTypeConverter::classify( 'text', 'url', 'http://localhost:3000/docs' ) );
+		$this->assertSame( FieldTypeConverter::STATUS_DISPLAYS, FieldTypeConverter::classify( 'text', 'url', 'https://example.com:8443/x' ) );
+		$this->assertSame( FieldTypeConverter::STATUS_DISPLAYS, FieldTypeConverter::classify( 'text', 'url', 'http://192.168.1.20/wiki' ) );
 	}
 
 	public function test_classify_to_checkbox_always_displays(): void {

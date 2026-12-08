@@ -398,6 +398,16 @@ tbody > tr > td:not(:first-child) {
 			background: $gray-100;
 			outline: none;
 		}
+
+		// Locked, archived and trashed rows keep the shell's box but aren't
+		// editable, so they drop the edit affordance.
+		&--readonly {
+			cursor: default;
+
+			&:hover {
+				background: none;
+			}
+		}
 	}
 
 	&__content {
@@ -472,7 +482,9 @@ tbody > tr > td:not(:first-child) {
 	.cortext-select-edit__toggle.components-button,
 	.cortext-date-edit__toggle.components-button,
 	.cortext-multiselect-edit__toggle.components-button,
-	.cortext-relation-edit__toggle.components-button {
+	.cortext-relation-edit__toggle.components-button,
+	.cortext-place-edit__toggle.components-button,
+	.cortext-files-edit__toggle.components-button {
 		width: 100%;
 		height: 100%;
 		justify-content: flex-start;
@@ -495,10 +507,16 @@ tbody > tr > td:not(:first-child) {
 	}
 
 	&__error {
+		margin: 0;
 		color: var(--cortext-danger);
 		font-size: 12px;
-		margin-top: $grid-unit-05;
 	}
+}
+
+// The popover is as wide as its message, up to a comfortable line length.
+.cortext-editable-cell__error-popover .components-popover__content {
+	width: max-content;
+	max-width: 320px;
 }
 
 .cortext-title-cell {
@@ -594,6 +612,18 @@ tbody
 tr:has(.cortext-title-cell--is-opening)
 .cortext-title-cell--with-open-action {
 	padding-inline-end: $grid-unit-10;
+}
+
+// A locked row adds its lock icon between the title and Open. These only set
+// the grid columns, so the padding rules above don't conflict with them.
+/* stylelint-disable-next-line no-descending-specificity */
+.cortext-title-cell--with-open-action:has(.cortext-frozen-badge) {
+	grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+/* stylelint-disable-next-line no-descending-specificity */
+.cortext-title-cell--with-open-action:has(.cortext-title-cell__icon):has(.cortext-frozen-badge) {
+	grid-template-columns: auto minmax(0, 1fr) auto auto;
 }
 
 .cortext-title-cell:focus-within .cortext-title-cell__open.components-button,
@@ -762,6 +792,17 @@ tr:has(.cortext-title-cell--is-opening)
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+// Archived targets keep their chip but drop the fill and switch to a dashed
+// outline, so the state does not rely on color alone. The archive icon and
+// the "Archived" label carry the rest.
+.cortext-relation-ref--archived,
+.cortext-relation-edit__toggle-ref--archived,
+.cortext-relation-edit__selected-pill--archived {
+	border: 1px dashed $gray-600;
+	background: transparent;
+	color: $gray-700;
 }
 
 .cortext-relation-edit-popover .components-popover__content {
@@ -1032,6 +1073,31 @@ tr:has(.cortext-title-cell--is-opening)
 	color: $gray-700;
 }
 
+.cortext-rollup-invalid {
+	color: $gray-700;
+	font-style: italic;
+
+	&--action {
+		padding: 0;
+		border: 0;
+		border-radius: $radius-small;
+		background: none;
+		font: inherit;
+		font-style: italic;
+		text-align: inherit;
+		cursor: pointer;
+
+		&:hover {
+			text-decoration: underline;
+		}
+
+		&:focus-visible {
+			outline: none;
+			box-shadow: 0 0 0 var(--wp-admin-border-width-focus) var(--wp-admin-theme-color);
+		}
+	}
+}
+
 .cortext-data-view-shell {
 	position: relative;
 	display: flex;
@@ -1130,6 +1196,29 @@ tr:has(.cortext-title-cell--is-opening)
 			max-width: 100%;
 		}
 
+		// Links fill the value, so the pencil is the visible way to edit.
+		// Its background matches the hover fill to mask text it overlaps.
+		.cortext-editable-cell__edit-indicator {
+			position: absolute;
+			top: 50%;
+			right: $grid-unit-05;
+			display: block;
+			border-radius: 2px;
+			background: $gray-100;
+			color: $gray-700;
+			opacity: 0;
+			transform: translateY(-50%);
+			transition:
+				color 120ms ease,
+				opacity 120ms ease;
+		}
+
+		.cortext-editable-cell__shell:hover .cortext-editable-cell__edit-indicator,
+		.cortext-editable-cell__shell:focus-visible .cortext-editable-cell__edit-indicator {
+			color: $gray-900;
+			opacity: 1;
+		}
+
 		tfoot.cortext-table-calculations {
 			/* stylelint-disable-next-line no-descending-specificity */
 			td {
@@ -1164,8 +1253,8 @@ tr:has(.cortext-title-cell--is-opening)
 		// When wrapped chips make one cell taller, neighboring editable
 		// shells keep their fixed density height. Paint the td hover/focus
 		// state too so the affordance covers the full row height.
-		tbody > tr > td:has(.cortext-editable-cell):hover,
-		tbody > tr > td:has(.cortext-editable-cell__shell:focus-visible) {
+		tbody > tr > td:has(.cortext-editable-cell__shell:focus-visible),
+		tbody > tr > td:has(.cortext-editable-cell__shell:not(.cortext-editable-cell__shell--readonly)):hover {
 			background: $gray-100;
 		}
 
@@ -1326,5 +1415,38 @@ tr:has(.cortext-title-cell--is-opening)
 			text-overflow: ellipsis;
 			white-space: nowrap;
 		}
+	}
+}
+
+// Date picker with an optional end, shared by table cells and row properties.
+.cortext-date-range__controls {
+	display: flex;
+	flex-direction: column;
+	gap: $grid-unit-15;
+	padding: $grid-unit-15 $grid-unit-10 $grid-unit-05;
+}
+
+.cortext-date-range__calendar {
+	padding: 0 $grid-unit-10 $grid-unit-10;
+}
+
+.cortext-date-range__times {
+	display: flex;
+	flex-direction: column;
+	gap: $grid-unit-10;
+	padding: 0 $grid-unit-10 $grid-unit-15;
+}
+
+// Row properties already pad their popover.
+.cortext-row-detail__date-popover {
+
+	.cortext-date-range__controls {
+		padding: 0 0 $grid-unit-15;
+	}
+
+	.cortext-date-range__calendar,
+	.cortext-date-range__times {
+		padding-left: 0;
+		padding-right: 0;
 	}
 }

@@ -54,7 +54,7 @@ final class RowsManualOrder {
 		if ( null === $before_id && null === $after_id ) {
 			return new WP_Error(
 				'cortext_reorder_neighbor_required',
-				__( 'Choose a position for the row.', 'cortext' ),
+				__( 'Choose a position for the document.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -62,7 +62,7 @@ final class RowsManualOrder {
 		if ( $before_id === $row_id || $after_id === $row_id ) {
 			return new WP_Error(
 				'cortext_reorder_invalid_neighbor',
-				__( 'A row can\'t be moved next to itself.', 'cortext' ),
+				__( 'A document can\'t be moved next to itself.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}
@@ -72,9 +72,36 @@ final class RowsManualOrder {
 			return $tt_id;
 		}
 
-		$row = $this->row_in_collection( $row_id, $collection_id );
+		$hidden_collection = $this->hidden_error(
+			get_post( $collection_id ),
+			'cortext_reorder_collection_hidden',
+			__( 'Unarchive this collection before reordering its documents.', 'cortext' ),
+			__( 'Restore this collection from Trash before reordering its documents.', 'cortext' )
+		);
+		if ( $hidden_collection instanceof WP_Error ) {
+			return $hidden_collection;
+		}
+
+		$row = $this->row_in_collection(
+			$row_id,
+			$collection_id,
+			'cortext_reorder_row_hidden',
+			__( 'Unarchive this document before moving it.', 'cortext' ),
+			__( 'Restore this document from Trash before moving it.', 'cortext' )
+		);
 		if ( is_wp_error( $row ) ) {
 			return $row;
+		}
+
+		$neighbor_archived = __( 'Unarchive the neighboring document before moving another one next to it.', 'cortext' );
+		$neighbor_in_trash = __( 'Restore the neighboring document from Trash before moving another one next to it.', 'cortext' );
+		$before            = null === $before_id ? null : $this->row_in_collection( $before_id, $collection_id, 'cortext_reorder_neighbor_hidden', $neighbor_archived, $neighbor_in_trash );
+		if ( is_wp_error( $before ) ) {
+			return $before;
+		}
+		$after = null === $after_id ? null : $this->row_in_collection( $after_id, $collection_id, 'cortext_reorder_neighbor_hidden', $neighbor_archived, $neighbor_in_trash );
+		if ( is_wp_error( $after ) ) {
+			return $after;
 		}
 
 		$manual_seeded = false;
@@ -89,26 +116,17 @@ final class RowsManualOrder {
 			$reseeded      = true;
 		}
 
-		$before = null === $before_id ? null : $this->row_in_collection( $before_id, $collection_id );
-		if ( is_wp_error( $before ) ) {
-			return $before;
-		}
-		$after = null === $after_id ? null : $this->row_in_collection( $after_id, $collection_id );
-		if ( is_wp_error( $after ) ) {
-			return $after;
-		}
-
 		$before_order = $before instanceof WP_Post ? TraitTaxonomy::member_order( $before->ID, $tt_id ) : null;
 		$after_order  = $after instanceof WP_Post ? TraitTaxonomy::member_order( $after->ID, $tt_id ) : null;
 
-		if ( null !== $before_order && null !== $after_order && $before_order <= $after_order ) {
-			return new WP_Error(
-				'cortext_reorder_invalid_neighbors',
-				__( 'Those row positions are no longer valid.', 'cortext' ),
-				array( 'status' => 400 )
-			);
+		if ( null !== $before_order && null !== $after_order && $before_order < $after_order ) {
+			return $this->invalid_neighbors_error();
 		}
 
+		// Neighbors that share a position (a row restored onto a slot another
+		// row took meanwhile) or sit too close get renumbered first. Lists
+		// break position ties by ID, and so does densify, so the renumbered
+		// order matches what the user saw.
 		if ( null !== $before_order && null !== $after_order && ( $before_order - $after_order ) < 2 ) {
 			$densified = $this->densify( $collection_id );
 			if ( is_wp_error( $densified ) ) {
@@ -118,6 +136,9 @@ final class RowsManualOrder {
 
 			$before_order = null === $before_id ? null : TraitTaxonomy::member_order( $before_id, $tt_id );
 			$after_order  = null === $after_id ? null : TraitTaxonomy::member_order( $after_id, $tt_id );
+			if ( $before_order <= $after_order ) {
+				return $this->invalid_neighbors_error();
+			}
 		}
 
 		$menu_order = $this->menu_order_between( $before_order, $after_order );
@@ -269,7 +290,22 @@ final class RowsManualOrder {
 		return $tt_id;
 	}
 
-	private function row_in_collection( int $row_id, int $collection_id ): WP_Post|WP_Error {
+	/**
+	 * Loads a row of the collection, rejecting archived and trashed rows.
+	 *
+	 * @param int    $row_id           Row post ID.
+	 * @param int    $collection_id    Collection post ID.
+	 * @param string $hidden_code      Error code when the row is archived or trashed.
+	 * @param string $archived_message Error message when the row is archived.
+	 * @param string $trash_message    Error message when the row is in Trash.
+	 */
+	private function row_in_collection(
+		int $row_id,
+		int $collection_id,
+		string $hidden_code,
+		string $archived_message,
+		string $trash_message
+	): WP_Post|WP_Error {
 		$row = get_post( $row_id );
 		if (
 			! $row instanceof WP_Post
@@ -278,12 +314,38 @@ final class RowsManualOrder {
 		) {
 			return new WP_Error(
 				'cortext_row_not_found',
-				__( 'Row not found.', 'cortext' ),
+				__( 'Document not found in this collection.', 'cortext' ),
 				array( 'status' => 404 )
 			);
 		}
 
-		return $row;
+		return $this->hidden_error( $row, $hidden_code, $archived_message, $trash_message ) ?? $row;
+	}
+
+	private function invalid_neighbors_error(): WP_Error {
+		return new WP_Error(
+			'cortext_reorder_invalid_neighbors',
+			__( 'Those positions are no longer valid.', 'cortext' ),
+			array( 'status' => 400 )
+		);
+	}
+
+	/**
+	 * Returns a conflict error for an archived or trashed post, or null.
+	 *
+	 * @param WP_Post|null $post             Post to check.
+	 * @param string       $code             Error code.
+	 * @param string       $archived_message Message when the post is archived.
+	 * @param string       $trash_message    Message when the post is in Trash.
+	 */
+	private function hidden_error( ?WP_Post $post, string $code, string $archived_message, string $trash_message ): ?WP_Error {
+		$message = match ( $post?->post_status ) {
+			Documents::STATUS_ARCHIVED => $archived_message,
+			Documents::STATUS_TRASH    => $trash_message,
+			default                    => null,
+		};
+
+		return null === $message ? null : new WP_Error( $code, $message, array( 'status' => 409 ) );
 	}
 
 	/**
@@ -299,7 +361,7 @@ final class RowsManualOrder {
 		if ( ! TraitTaxonomy::set_member_order( $row_id, $tt_id, $menu_order ) ) {
 			return new WP_Error(
 				'cortext_reorder_update_failed',
-				__( 'Couldn\'t save the row order.', 'cortext' ),
+				__( 'Couldn\'t save the new order.', 'cortext' ),
 				array( 'status' => 500 )
 			);
 		}

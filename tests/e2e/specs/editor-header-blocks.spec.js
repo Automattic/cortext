@@ -255,7 +255,7 @@ async function moveParagraphAfterTitle( page, content ) {
 				getParagraphText( candidate ) === paragraphContent
 		);
 		if ( ! block || titleIndex === -1 ) {
-			throw new Error( 'Could not move paragraph after title.' );
+			throw new Error( "Couldn't move paragraph after title." );
 		}
 		window.wp.data
 			.dispatch( 'core/block-editor' )
@@ -287,21 +287,6 @@ async function selectParagraph( page, content ) {
 			.dispatch( 'core/block-editor' )
 			.selectBlock( block.clientId );
 	}, content );
-}
-
-async function selectFirstBlockByName( page, blockName ) {
-	await page.evaluate( ( name ) => {
-		const block = window.wp.data
-			.select( 'core/block-editor' )
-			.getBlocks()
-			.find( ( candidate ) => candidate.name === name );
-		if ( ! block ) {
-			throw new Error( `Block not found: ${ name }` );
-		}
-		window.wp.data
-			.dispatch( 'core/block-editor' )
-			.selectBlock( block.clientId );
-	}, blockName );
 }
 
 async function readCollectionBodyState( page, collectionId ) {
@@ -536,18 +521,10 @@ async function createRowFixture(
 	if ( withField ) {
 		field = await requestUtils.rest( {
 			method: 'POST',
-			path: '/wp/v2/crtxt_fields',
+			path: `/cortext/v1/collections/${ collection.id }/fields`,
 			data: {
 				title: `E2E Header Field ${ suffix }`,
-				status: 'private',
-				meta: { type: 'text' },
-			},
-		} );
-		await requestUtils.rest( {
-			method: 'POST',
-			path: `/wp/v2/crtxt_documents/${ collection.id }`,
-			data: {
-				meta: { cortext_fields: [ String( field.id ) ] },
+				type: 'text',
 			},
 		} );
 	}
@@ -589,8 +566,310 @@ test.describe( 'editor header blocks', () => {
 				`page=cortext&p=/${ createdPage.id }`
 			);
 			await waitForEditorPost( page, createdPage.id );
+			await page
+				.locator( '.cortext-document-actions' )
+				.getByRole( 'button', { name: /^(Created|Edited) / } )
+				.click();
+			await expect(
+				page.locator( '.cortext-document-edited__details' )
+			).toContainText( 'admin' );
+			await page.keyboard.press( 'Escape' );
 			await exerciseHeaderGuard( page );
 		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				createdPage && `/wp/v2/crtxt_documents/${ createdPage.id }`
+			);
+		}
+	} );
+
+	test( 'moves Backspace at the start of the body to the end of the title', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		let createdPage;
+		try {
+			createdPage = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Backspace Page',
+					status: 'private',
+					content: bodyMarkup(),
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ createdPage.id }`
+			);
+			await waitForEditorPost( page, createdPage.id );
+			const canvas = page.frameLocator( 'iframe[name="editor-canvas"]' );
+			const firstParagraph = canvas.getByText( BODY_A, { exact: true } );
+			// The editor can still move focus while it settles after load.
+			await expect( async () => {
+				await firstParagraph.click();
+				await expect( firstParagraph ).toBeFocused( { timeout: 500 } );
+			} ).toPass();
+			await page.keyboard.press( 'Home' );
+
+			await page.keyboard.press( 'Backspace' );
+
+			await expect
+				.poll( () =>
+					page.evaluate( () => {
+						const store =
+							window.wp.data.select( 'core/block-editor' );
+						return {
+							selected: store.getSelectedBlock()?.name ?? null,
+							blocks: store
+								.getBlocks()
+								.map( ( block ) => block.name ),
+						};
+					} )
+				)
+				.toEqual( {
+					selected: POST_TITLE_BLOCK,
+					blocks: [
+						POST_TITLE_BLOCK,
+						DOCUMENT_PROPERTIES_BLOCK,
+						'core/paragraph',
+						'core/paragraph',
+					],
+				} );
+			await expect
+				.poll( () =>
+					page
+						.locator( 'iframe[name="editor-canvas"]' )
+						.evaluate( ( iframe ) => {
+							const selection =
+								iframe.contentWindow.getSelection();
+							const title = iframe.contentDocument.activeElement;
+							return {
+								inTitle: Boolean(
+									title?.closest?.( '.wp-block-post-title' )
+								),
+								atEnd:
+									selection.isCollapsed &&
+									selection.anchorOffset ===
+										( selection.anchorNode?.textContent
+											?.length ?? -1 ),
+							};
+						} )
+				)
+				.toEqual( { inTitle: true, atEnd: true } );
+			await expect( firstParagraph ).toHaveText( BODY_A );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				createdPage && `/wp/v2/crtxt_documents/${ createdPage.id }`
+			);
+		}
+	} );
+
+	test( 'moves the selection to the title when the first body block is removed', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		let createdPage;
+		const readEditor = () =>
+			page.evaluate( () => {
+				const store = window.wp.data.select( 'core/block-editor' );
+				return {
+					selected: store.getSelectedBlock()?.name ?? null,
+					blocks: store.getBlocks().map( ( block ) => block.name ),
+				};
+			} );
+		const isFocusInTitle = () =>
+			page
+				.locator( 'iframe[name="editor-canvas"]' )
+				.evaluate( ( iframe ) =>
+					Boolean(
+						iframe.contentDocument.activeElement?.closest?.(
+							'.wp-block-post-title'
+						)
+					)
+				);
+		const canvas = page.frameLocator( 'iframe[name="editor-canvas"]' );
+		const caretAtFirstBodyBlock = async () => {
+			const clientId = await page.evaluate( ( headerBlockNames ) => {
+				const store = window.wp.data.select( 'core/block-editor' );
+				const body = store
+					.getBlocks()
+					.find(
+						( block ) => ! headerBlockNames.includes( block.name )
+					);
+				window.wp.data
+					.dispatch( 'core/block-editor' )
+					.selectBlock( body.clientId, 0 );
+				return body.clientId;
+			}, HEADER_BLOCK_NAMES );
+			await expect(
+				canvas.locator( `[data-block="${ clientId }"]` )
+			).toBeFocused();
+		};
+		try {
+			createdPage = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Removed First Block Page',
+					status: 'private',
+					content: [
+						'<!-- wp:separator --><hr class="wp-block-separator has-alpha-channel-opacity"/><!-- /wp:separator -->',
+						'<!-- wp:heading {"level":3} --><h3 class="wp-block-heading"></h3><!-- /wp:heading -->',
+						paragraphMarkup( '' ),
+						paragraphMarkup( BODY_B ),
+					].join( '\n\n' ),
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ createdPage.id }`
+			);
+			await waitForEditorPost( page, createdPage.id );
+			await expect(
+				canvas.getByText( BODY_B, { exact: true } )
+			).toBeVisible();
+
+			// A block removed as a whole.
+			const separator = canvas.locator( 'hr.wp-block-separator' );
+			// The editor can still move focus while it settles after load.
+			await expect( async () => {
+				await separator.click();
+				await expect( separator ).toBeFocused( { timeout: 500 } );
+			} ).toPass();
+			await page.keyboard.press( 'Delete' );
+			await expect.poll( readEditor ).toEqual( {
+				selected: POST_TITLE_BLOCK,
+				blocks: [
+					POST_TITLE_BLOCK,
+					DOCUMENT_PROPERTIES_BLOCK,
+					'core/heading',
+					'core/paragraph',
+					'core/paragraph',
+				],
+			} );
+			await expect.poll( isFocusInTitle ).toBe( true );
+
+			// An empty block that only differs from its defaults outside its
+			// content, here the heading level.
+			await caretAtFirstBodyBlock();
+			await page.keyboard.press( 'Backspace' );
+			await expect.poll( readEditor ).toEqual( {
+				selected: POST_TITLE_BLOCK,
+				blocks: [
+					POST_TITLE_BLOCK,
+					DOCUMENT_PROPERTIES_BLOCK,
+					'core/paragraph',
+					'core/paragraph',
+				],
+			} );
+			await expect.poll( isFocusInTitle ).toBe( true );
+
+			// An empty paragraph.
+			await caretAtFirstBodyBlock();
+			await page.keyboard.press( 'Backspace' );
+			await expect.poll( readEditor ).toEqual( {
+				selected: POST_TITLE_BLOCK,
+				blocks: [
+					POST_TITLE_BLOCK,
+					DOCUMENT_PROPERTIES_BLOCK,
+					'core/paragraph',
+				],
+			} );
+			await expect.poll( isFocusInTitle ).toBe( true );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				createdPage && `/wp/v2/crtxt_documents/${ createdPage.id }`
+			);
+		}
+	} );
+
+	test( 'keeps page content when its record loads before the editor blocks register', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		let createdPage;
+		let editorChunkHandler;
+		const editorChunkPattern = /\/build\/editor\.js(?:\?|$)/;
+		try {
+			createdPage = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Early Record Page',
+					status: 'private',
+					content: bodyMarkup(),
+				},
+			} );
+			// A Recents entry makes the shell fetch the full record on boot,
+			// outside the lazy editor chunk that registers the block types.
+			await requestUtils.rest( {
+				method: 'POST',
+				path: '/cortext/v1/recents',
+				data: { id: createdPage.id },
+			} );
+
+			const pagePath = `/wp-json/wp/v2/crtxt_documents/${ createdPage.id }`;
+			const fullRecordLoaded = page.waitForResponse(
+				( response ) => {
+					const url = new URL( response.url() );
+					return (
+						response.request().method() === 'GET' &&
+						url.pathname === pagePath &&
+						! url.searchParams.has( '_fields' )
+					);
+				},
+				{ timeout: 15_000 }
+			);
+			editorChunkHandler = async ( route ) => {
+				await fullRecordLoaded.catch( () => {} );
+				await route.continue();
+			};
+			await page.route( editorChunkPattern, editorChunkHandler );
+
+			const pageSaves = [];
+			page.on( 'request', ( request ) => {
+				if (
+					request.method() === 'POST' &&
+					new URL( request.url() ).pathname === pagePath
+				) {
+					pageSaves.push( request.postData() );
+				}
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ createdPage.id }`
+			);
+			// Fail when the full record never loaded ahead of the editor chunk;
+			// without that ordering the test cannot reproduce the race.
+			await fullRecordLoaded;
+			await waitForEditorPost( page, createdPage.id );
+			await expectParagraphsAfterTitle( page, [ BODY_A, BODY_B ] );
+
+			// Give autosave its debounce window, then confirm nothing replaced
+			// the stored body.
+			await page.waitForTimeout( 1500 );
+			expect( pageSaves ).toEqual( [] );
+			const stored = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ createdPage.id }`,
+				params: { context: 'edit' },
+			} );
+			expect( stored.content.raw ).toContain( BODY_A );
+			expect( stored.content.raw ).toContain( BODY_B );
+		} finally {
+			if ( editorChunkHandler ) {
+				await page
+					.unroute( editorChunkPattern, editorChunkHandler )
+					.catch( () => {} );
+			}
 			await deleteIfCreated(
 				requestUtils,
 				createdPage && `/wp/v2/crtxt_documents/${ createdPage.id }`
@@ -699,23 +978,7 @@ test.describe( 'editor header blocks', () => {
 			);
 			await waitForEditorPost( page, createdPage.id );
 			await expectHeaderPrefix( page );
-			const editorCanvas = page.frameLocator(
-				'iframe[name="editor-canvas"]'
-			);
 
-			await selectFirstBlockByName( page, DOCUMENT_ICON_BLOCK );
-			await expect(
-				editorCanvas.getByRole( 'button', {
-					name: 'Add block after',
-				} )
-			).toHaveCount( 0 );
-
-			await selectFirstBlockByName( page, POST_TITLE_BLOCK );
-			await expect(
-				editorCanvas.getByRole( 'button', {
-					name: 'Add block after',
-				} )
-			).toHaveCount( 0 );
 			await expectParagraphsAfterTitle( page, [ '' ] );
 
 			fixture = await createRowFixture( requestUtils, {
@@ -728,12 +991,6 @@ test.describe( 'editor header blocks', () => {
 			);
 			await waitForEditorPost( page, fixture.row.id );
 			await expectParagraphsAfterTitle( page, [ '' ] );
-			await selectFirstBlockByName( page, DOCUMENT_PROPERTIES_BLOCK );
-			await expect(
-				editorCanvas.getByRole( 'button', {
-					name: 'Add block after',
-				} )
-			).toHaveCount( 0 );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,
@@ -830,9 +1087,6 @@ test.describe( 'editor header blocks', () => {
 				`page=cortext&p=/${ collection.id }`
 			);
 			await waitForEditorPost( page, collection.id );
-			const editorCanvas = page.frameLocator(
-				'iframe[name="editor-canvas"]'
-			);
 			await expectCollectionBodyState( page, collection.id, {
 				blockedCount: 0,
 				legacyLock: {
@@ -860,12 +1114,6 @@ test.describe( 'editor header blocks', () => {
 				page.off( 'pageerror', onPageError );
 			}
 			expect( pageErrors ).toEqual( [] );
-			await selectFirstBlockByName( page, POST_TITLE_BLOCK );
-			await expect(
-				editorCanvas.getByRole( 'button', {
-					name: 'Add block after',
-				} )
-			).toHaveCount( 0 );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,

@@ -225,10 +225,13 @@ function requestWithoutRuntimeAuth( url ) {
 async function waitForCortextShell( app ) {
 	const window = await app.firstWindow();
 	// The window starts on `loading.html`, then moves to wp-admin once PHP is
-	// ready. Wait for that hop before reading the DOM.
-	await window.waitForURL( /admin\.php\?page=cortext/, {
-		timeout: 90 * 1000,
-	} );
+	// ready. Wait for that hop before reading the DOM. Poll the URL instead
+	// of using waitForURL, which gives up on any failed navigation along the
+	// way even when the window still lands on wp-admin. A real load failure
+	// ends on the error page and times out here.
+	await expect
+		.poll( () => window.url(), { timeout: 90 * 1000 } )
+		.toMatch( /admin\.php\?page=cortext/ );
 	await expect( window.locator( '#cortext-root' ) ).toBeVisible( {
 		timeout: 30 * 1000,
 	} );
@@ -326,12 +329,7 @@ function reloadFirstRuntimeNavigationFromMenu( app ) {
 	} );
 }
 
-function openExternalFromRuntime(
-	app,
-	externalUrl,
-	target,
-	windowUrlSuffix = null
-) {
+function openExternalFromRuntime( app, externalUrl, target ) {
 	return app.evaluate(
 		( { BrowserWindow, shell }, options ) => {
 			return new Promise( ( resolve, reject ) => {
@@ -360,12 +358,10 @@ function openExternalFromRuntime(
 				};
 
 				const targetWindow = BrowserWindow.getAllWindows().find(
-					( candidate ) => {
-						const url = candidate.webContents.getURL();
-						return options.windowUrlSuffix
-							? url.endsWith( options.windowUrlSuffix )
-							: url.startsWith( `${ options.runtimeOrigin }/` );
-					}
+					( candidate ) =>
+						candidate.webContents
+							.getURL()
+							.startsWith( `${ options.runtimeOrigin }/` )
 				);
 				if ( ! targetWindow ) {
 					finish(
@@ -388,7 +384,7 @@ function openExternalFromRuntime(
 					.catch( ( error ) => finish( reject, error ) );
 			} );
 		},
-		{ externalUrl, target, windowUrlSuffix, runtimeOrigin }
+		{ externalUrl, target, runtimeOrigin }
 	);
 }
 
@@ -579,11 +575,11 @@ test( 'opens Cortext and rejects untrusted runtime requests', async () => {
 			home: runtimeOrigin,
 			url: runtimeOrigin,
 		} );
-		const betaNoticeButton = window.getByRole( 'button', {
-			name: 'Got it',
+		const skipTourButton = window.getByRole( 'button', {
+			name: 'Skip the tour',
 		} );
-		if ( await betaNoticeButton.isVisible() ) {
-			await betaNoticeButton.click();
+		if ( await skipTourButton.isVisible() ) {
+			await skipTourButton.click();
 		}
 
 		const redirectedImageStatus = await window.evaluate( ( origin ) => {
@@ -677,7 +673,14 @@ test( 'opens Cortext and rejects untrusted runtime requests', async () => {
 		).resolves.toBe( externalUrl );
 		await expect.poll( () => window.url() ).not.toBe( externalUrl );
 
-		const popupPromise = app.waitForEvent( 'window' );
+		// Local links never open a window. A page that isn't a document
+		// stays closed, whatever features the opener asks for.
+		let openedWindows = 0;
+		const countWindow = () => {
+			openedWindows += 1;
+		};
+		app.on( 'window', countWindow );
+		const appUrlBeforeLinks = window.url();
 		await window.evaluate( () => {
 			window.open(
 				'/wp-json/',
@@ -685,49 +688,82 @@ test( 'opens Cortext and rejects untrusted runtime requests', async () => {
 				'nodeIntegration=yes,contextIsolation=no,sandbox=no,webSecurity=no'
 			);
 		} );
-		const popup = await popupPromise;
-		await popup.waitForURL( `${ runtimeOrigin }/wp-json/` );
-		await expect( popup.locator( 'body' ) ).not.toHaveText( 'Forbidden' );
-		const popupSecurity = await app.evaluate(
-			( { session, webContents } ) => {
-				const runtimeSession =
-					session.fromPartition( 'persist:cortext' );
-				const popupContents = webContents
-					.getAllWebContents()
-					.find( ( candidate ) =>
-						candidate.getURL().endsWith( '/wp-json/' )
-					);
-				if ( ! popupContents ) {
-					throw new Error(
-						'Internal runtime popup WebContents not found.'
-					);
-				}
-				const preferences = popupContents.getLastWebPreferences();
-				return {
-					contextIsolation: preferences.contextIsolation,
-					nodeIntegration: preferences.nodeIntegration,
-					sameSession: popupContents.session === runtimeSession,
-					sandbox: preferences.sandbox,
-					webSecurity: preferences.webSecurity,
-					isPersistent: popupContents.session.isPersistent(),
-				};
-			}
+
+		// Attachments download to Downloads and open in the system app;
+		// scripts are only revealed.
+		const downloadsDir = path.join( e2eTempRoot, 'downloads' );
+		mkdirSync( downloadsDir, { recursive: true } );
+		await app.evaluate( ( { app: electronApp, shell }, dir ) => {
+			electronApp.setPath( 'downloads', dir );
+			globalThis.__cortextE2EOpened = [];
+			globalThis.__cortextE2ERevealed = [];
+			shell.openPath = async ( filePath ) => {
+				globalThis.__cortextE2EOpened.push( filePath );
+				return '';
+			};
+			shell.showItemInFolder = ( filePath ) => {
+				globalThis.__cortextE2ERevealed.push( filePath );
+			};
+		}, downloadsDir );
+		const attachmentUrl = await window.evaluate(
+			async () =>
+				(
+					await window.wp.apiFetch( {
+						path: '/wp/v2/media?per_page=1&_fields=source_url',
+					} )
+				)[ 0 ].source_url
 		);
-		expect( popupSecurity ).toEqual( {
-			contextIsolation: true,
-			nodeIntegration: false,
-			sameSession: true,
-			sandbox: true,
-			webSecurity: true,
-			isPersistent: true,
-		} );
-		await expect(
-			openExternalFromRuntime( app, externalUrl, '_self', '/wp-json/' )
-		).resolves.toBe( externalUrl );
+		const clickLocalLink = ( url ) =>
+			window.evaluate( ( href ) => {
+				const anchor = document.createElement( 'a' );
+				anchor.href = href;
+				anchor.target = '_blank';
+				anchor.rel = 'noreferrer';
+				document.body.append( anchor );
+				anchor.click();
+				anchor.remove();
+			}, url );
+		await clickLocalLink( attachmentUrl );
+		const savedAttachment = path.join(
+			downloadsDir,
+			path.basename( new URL( attachmentUrl ).pathname )
+		);
 		await expect
-			.poll( () => popup.url() )
-			.toBe( `${ runtimeOrigin }/wp-json/` );
-		await popup.close();
+			.poll( () => app.evaluate( () => globalThis.__cortextE2EOpened ) )
+			.toEqual( [ savedAttachment ] );
+		expect( existsSync( savedAttachment ) ).toBe( true );
+		expect( window.url() ).toBe( appUrlBeforeLinks );
+
+		// A document link opens the document in the app.
+		const linkedDocument = await window.evaluate(
+			async () =>
+				(
+					await window.wp.apiFetch( {
+						path: '/wp/v2/crtxt_documents?per_page=1&status=draft,private,publish&_fields=id,link',
+					} )
+				)[ 0 ]
+		);
+		await clickLocalLink( linkedDocument.link );
+		await expect
+			.poll( () => {
+				const url = new URL( window.url() );
+				return (
+					url.pathname === '/wp-admin/admin.php' &&
+					url.searchParams.get( 'page' ) === 'cortext' &&
+					( url.searchParams.get( 'p' ) ?? '' ).endsWith(
+						`-${ linkedDocument.id }`
+					)
+				);
+			} )
+			.toBe( true );
+		await waitForCortextShell( app );
+		expect(
+			await app.evaluate(
+				( { BrowserWindow } ) => BrowserWindow.getAllWindows().length
+			)
+		).toBe( 1 );
+		expect( openedWindows ).toBe( 0 );
+		app.off( 'window', countWindow );
 
 		const untrustedWindowPromise = app.waitForEvent( 'window' );
 		await app.evaluate( async ( { BrowserWindow }, url ) => {

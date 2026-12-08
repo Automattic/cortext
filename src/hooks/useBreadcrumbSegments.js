@@ -1,5 +1,10 @@
 import { __ } from '@wordpress/i18n';
-import { useEntityRecord, useEntityRecords } from '@wordpress/core-data';
+import {
+	store as coreStore,
+	useEntityRecord,
+	useEntityRecords,
+} from '@wordpress/core-data';
+import { useSelect } from '@wordpress/data';
 import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useMemo } from '@wordpress/element';
 
@@ -9,6 +14,8 @@ import {
 } from '../components/page-queries';
 import { COLLECTION_QUERY, DOCUMENT_POST_TYPE } from '../collections';
 import { computeDocumentUri } from '../router/useResolveEntity';
+import { isInTree } from '../documents/capabilities';
+import { rowSourceCollectionSearch } from '../router/rowSourceCollection';
 
 const TRAIT_TAXONOMY = 'crtxt_trait';
 const TRAIT_TERMS_QUERY = { per_page: 100, context: 'view' };
@@ -25,32 +32,92 @@ function titleOf( entity ) {
 	);
 }
 
-function traitTermIdOf( record ) {
-	const terms = record?.crtxt_trait;
-	return Array.isArray( terms ) && terms.length > 0
-		? Number( terms[ 0 ] )
-		: 0;
+function termIdsOf( record ) {
+	return Array.isArray( record?.crtxt_trait ) ? record.crtxt_trait : [];
 }
 
-// Walks one step up the breadcrumb chain. A document's parent is the
-// collection that owns its trait term (if any), then its `post_parent` (if
-// any). Collections, pages, and rows all use the same rule; the difference is
-// which slots are filled.
-function parentOf( record, byId, collectionsByTerm ) {
-	const traitTermId = traitTermIdOf( record );
-	if ( traitTermId > 0 ) {
-		return collectionsByTerm.get( traitTermId ) ?? null;
+const RETIRED_STATUSES = [ 'trash', 'crtxt_archived' ];
+
+// An archived or trashed collection keeps its rows' membership for restore,
+// but it is not a place a live row lives in, so it shows neither in the path
+// nor in the collections menu while the row has a live collection.
+function liveCollectionForTerm( termId, lookup ) {
+	const collection = lookup.collectionForTerm( Number( termId ) );
+	return collection && ! RETIRED_STATUSES.includes( collection.status )
+		? collection
+		: null;
+}
+
+// Every live collection a row belongs to, deduplicated and in term order.
+function collectionsOfRecord( record, lookup ) {
+	const collections = [];
+	const seen = new Set();
+	termIdsOf( record ).forEach( ( termId ) => {
+		const collection = liveCollectionForTerm( termId, lookup );
+		if ( collection && ! seen.has( collection.id ) ) {
+			seen.add( collection.id );
+			collections.push( collection );
+		}
+	} );
+	return collections;
+}
+
+// Walks one step up the breadcrumb chain. A document in the page tree climbs
+// through its `post_parent`, whatever traits it carries. A row's parent is the
+// first live collection among its trait terms, or the first collection at all
+// when the row was retired together with them. `lookup` answers from the
+// cached lists first and falls back to a single-record fetch for anything past
+// their first page.
+function parentOf( record, lookup ) {
+	if ( isInTree( record ) ) {
+		return record?.parent ? lookup.document( record.parent ) : null;
 	}
-	if ( record?.parent ) {
-		return byId.get( record.parent ) ?? null;
+	const termIds = termIdsOf( record );
+	for ( const termId of termIds ) {
+		const collection = liveCollectionForTerm( termId, lookup );
+		if ( collection ) {
+			return collection;
+		}
+	}
+	for ( const termId of termIds ) {
+		const collection = lookup.collectionForTerm( Number( termId ) );
+		if ( collection ) {
+			return collection;
+		}
 	}
 	return null;
+}
+
+function createLookup( select, documentsById, termsById ) {
+	const { getEntityRecord } = select( coreStore );
+	const lookupDocument = ( id ) =>
+		documentsById.get( id ) ??
+		getEntityRecord( 'postType', DOCUMENT_POST_TYPE, id ) ??
+		null;
+	return {
+		document: lookupDocument,
+		collectionForTerm: ( termId ) => {
+			const term =
+				termsById.get( termId ) ??
+				getEntityRecord( 'taxonomy', TRAIT_TAXONOMY, termId, {
+					context: TRAIT_TERMS_QUERY.context,
+				} );
+			const collectionId = Number( term?.slug );
+			return collectionId > 0 ? lookupDocument( collectionId ) : null;
+		},
+	};
 }
 
 // Returns the breadcrumb segments for the currently mounted document.
 // Driven by `paintedDocumentId` (from EntityRoute) rather than the URL so the
 // breadcrumb updates in lockstep with the document-actions Fill.
-export default function useBreadcrumbSegments( paintedDocumentId ) {
+//
+// `openedFromCollectionId` is the collection the painted row was opened from,
+// if any. It only counts while it is one of the row's live collections.
+export default function useBreadcrumbSegments(
+	paintedDocumentId,
+	openedFromCollectionId = null
+) {
 	const navigate = useNavigate();
 	const documentId = paintedDocumentId ?? null;
 
@@ -73,7 +140,7 @@ export default function useBreadcrumbSegments( paintedDocumentId ) {
 		COLLECTION_QUERY
 	);
 	// Pull the mirror terms separately so we can resolve a row's
-	// `crtxt_trait` term IDs back to their owning collection. The taxonomy
+	// `crtxt_trait` term IDs back to the collections they mirror. The taxonomy
 	// uses the collection's post ID as the term slug, so the join is
 	// deterministic: term.slug parses back to collection.id.
 	const { records: traitTerms } = useEntityRecords(
@@ -91,20 +158,13 @@ export default function useBreadcrumbSegments( paintedDocumentId ) {
 		return map;
 	}, [ activePages, allCollections ] );
 
-	const collectionsByTerm = useMemo( () => {
-		const map = new Map();
-		( traitTerms ?? [] ).forEach( ( term ) => {
-			const collectionId = Number( term.slug );
-			if ( ! Number.isFinite( collectionId ) || collectionId < 1 ) {
-				return;
-			}
-			const collection = documentsById.get( collectionId );
-			if ( collection ) {
-				map.set( Number( term.id ), collection );
-			}
-		} );
-		return map;
-	}, [ traitTerms, documentsById ] );
+	const termsById = useMemo(
+		() =>
+			new Map(
+				( traitTerms ?? [] ).map( ( term ) => [ term.id, term ] )
+			),
+		[ traitTerms ]
+	);
 
 	const goToDocument = useCallback(
 		( target ) => {
@@ -116,34 +176,117 @@ export default function useBreadcrumbSegments( paintedDocumentId ) {
 		[ navigate ]
 	);
 
+	// Walk the chain inside `useSelect` so a hop missing from the cached lists
+	// (more than 100 collections, terms, or documents) resolves by id. Those
+	// single-record fetches are not invalidated by document saves, unlike the
+	// lists, so they stay cached once loaded.
+	// Every live collection the current row belongs to. With more than one,
+	// the row has no single owning collection, so the chain climbs into the
+	// one it was opened from, if any, and the others are offered as a switch.
+	// A page in the tree shows only its path; its traits head its property
+	// groups instead.
+	const itemCollections = useSelect(
+		( select ) => {
+			if ( ! documentId || ! document || isInTree( document ) ) {
+				return [];
+			}
+			const collections = collectionsOfRecord(
+				documentsById.get( documentId ) ?? document,
+				createLookup( select, documentsById, termsById )
+			);
+			return collections.length > 1 ? collections : [];
+		},
+		[ documentId, document, documentsById, termsById ]
+	);
+	const isMultiCollection = itemCollections.length > 1;
+	const contextCollection =
+		itemCollections.find(
+			( collection ) => collection.id === openedFromCollectionId
+		) ?? null;
+
+	const chain = useSelect(
+		( select ) => {
+			if ( ! documentId || ! document ) {
+				return [];
+			}
+			const lookup = createLookup( select, documentsById, termsById );
+
+			const nodes = [];
+			const seen = new Set();
+			let cursor = documentsById.get( documentId ) ?? document;
+			let isStart = true;
+			while ( cursor && ! seen.has( cursor.id ) ) {
+				seen.add( cursor.id );
+				nodes.unshift( cursor );
+				// A multi-collection item only climbs into the collection it
+				// was opened from, never an arbitrary one. Without that
+				// context, any page hierarchy above it (via `post_parent`)
+				// still shows.
+				if ( isStart && isMultiCollection ) {
+					if ( contextCollection ) {
+						cursor = contextCollection;
+					} else {
+						cursor = cursor?.parent
+							? lookup.document( cursor.parent )
+							: null;
+					}
+				} else {
+					cursor = parentOf( cursor, lookup );
+				}
+				isStart = false;
+			}
+			return nodes;
+		},
+		[
+			documentId,
+			document,
+			documentsById,
+			termsById,
+			isMultiCollection,
+			contextCollection,
+		]
+	);
+
+	// Reopens the current row from another of its collections, so the
+	// breadcrumb and the properties panel both follow that collection. The
+	// path stays as it is, so a row opened from Trash or Archived stays there.
+	const openFromCollection = useCallback(
+		( collectionId ) => {
+			navigate( {
+				to: '.',
+				search: rowSourceCollectionSearch( documentId, collectionId ),
+			} );
+		},
+		[ navigate, documentId ]
+	);
+
 	return useMemo( () => {
-		if ( ! documentId || ! document ) {
-			return [];
-		}
-
-		const chain = [];
-		const seen = new Set();
-		let cursor = documentsById.get( documentId ) ?? document;
-		while ( cursor && ! seen.has( cursor.id ) ) {
-			seen.add( cursor.id );
-			chain.unshift( cursor );
-			cursor = parentOf( cursor, documentsById, collectionsByTerm );
-		}
-
-		return chain.map( ( node, index ) => {
+		const segments = chain.map( ( node, index ) => {
 			const isCurrent = index === chain.length - 1;
 			return {
 				key: `document:${ node.id }`,
 				label: titleOf( node ),
 				onClick: isCurrent ? null : () => goToDocument( node ),
 				isCurrent,
+				isContextCollection: node.id === contextCollection?.id,
 			};
 		} );
+		const collections = itemCollections
+			.map( ( collection ) => ( {
+				key: `collection:${ collection.id }`,
+				id: collection.id,
+				label: titleOf( collection ),
+				icon: collection.meta?.cortext_document_icon ?? '',
+				isCurrent: collection.id === contextCollection?.id,
+				onClick: () => openFromCollection( collection.id ),
+			} ) )
+			.sort( ( a, b ) => a.label.localeCompare( b.label ) );
+		return { segments, collections };
 	}, [
-		documentId,
-		document,
-		documentsById,
-		collectionsByTerm,
+		chain,
 		goToDocument,
+		itemCollections,
+		contextCollection,
+		openFromCollection,
 	] );
 }

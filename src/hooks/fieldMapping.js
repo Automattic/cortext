@@ -1,10 +1,15 @@
 import { __ } from '@wordpress/i18n';
-import { dateI18n } from '@wordpress/date';
 
-import EditableCell, { formatNumberValue } from '../components/EditableCell';
+import EditableCell, {
+	formatDateValue,
+	formatDisplay,
+	formatNumberValue,
+} from '../components/EditableCell';
 import { SystemFieldIcon } from '../components/fields/fieldTypes';
 import { parseDefaultConfig } from './fieldDefaults';
 import { elementsFromOptions } from './optionElements';
+import { sortByDateRangeStart } from '../utils/dateRange';
+import { STATUS_GROUP_FILTER_ELEMENTS, STATUS_GROUPS } from './statusGroups';
 
 // Re-export for existing call sites. The implementation lives in
 // `optionElements` (a leaf module with no React/component imports) so
@@ -39,16 +44,25 @@ export const EDITABLE_TYPES = new Set( [
 	'text',
 	'number',
 	'email',
+	'phone',
 	'url',
+	'place',
 	'select',
 	'multiselect',
 	'date',
 	'datetime',
 	'checkbox',
 	'relation',
+	'files',
 ] );
 
-const SEARCHABLE_TYPES = new Set( [ 'text', 'email', 'url' ] );
+const SEARCHABLE_TYPES = new Set( [
+	'text',
+	'email',
+	'phone',
+	'url',
+	'place',
+] );
 const DATAVIEWS_TEXT_FILTER_OPERATORS = [
 	'is',
 	'isNot',
@@ -65,16 +79,6 @@ const DATAVIEWS_NUMBER_FILTER_OPERATORS = [
 const DATAVIEWS_DATE_FILTER_OPERATORS = [ 'on', 'before', 'after', 'between' ];
 const DATAVIEWS_DATETIME_FILTER_OPERATORS = [ 'on', 'before', 'after' ];
 const DATAVIEWS_OPTION_FILTER_OPERATORS = [ 'isAny', 'isNone' ];
-const SERVER_SORT_ONLY = {
-	sortable: true,
-	filterable: false,
-	operators: [],
-};
-const NOT_SERVER_QUERYABLE = {
-	sortable: false,
-	filterable: false,
-	operators: [],
-};
 const ROLLUP_VALUE_AGGREGATORS = new Set( [ 'show_original', 'show_unique' ] );
 const ROLLUP_NUMERIC_AGGREGATORS = new Set( [
 	'count',
@@ -119,7 +123,11 @@ function rollupDisplayType( meta ) {
 	}
 	if ( ROLLUP_VALUE_AGGREGATORS.has( aggregator ) ) {
 		const targetType = meta?.rollup_target_type ?? 'text';
-		return targetType === 'select' ? 'multiselect' : targetType;
+		if ( targetType === 'select' ) {
+			return 'multiselect';
+		}
+		// A list of places reads as text: one map link can't hold them all.
+		return targetType === 'place' ? 'text' : targetType;
 	}
 	if ( ! ROLLUP_SCALAR_DATE_AGGREGATORS.has( aggregator ) ) {
 		return 'number';
@@ -243,6 +251,26 @@ function compareEmptyLast( aValue, bValue ) {
 	return null;
 }
 
+// A select sorts by the order of its options, like the server does, when
+// DataViews sorts the rows itself. For a Status that keeps its groups together.
+function sortByOptionOrder( elements ) {
+	const rank = new Map(
+		( elements ?? [] ).map( ( element, index ) => [ element.value, index ] )
+	);
+	return ( av, bv, direction ) => {
+		const emptyCompare = compareEmptyLast( av, bv );
+		if ( emptyCompare !== null ) {
+			return emptyCompare;
+		}
+		// Values outside the options tie on rank and fall back to the stored
+		// value, like the server does.
+		const diff =
+			( rank.get( av ) ?? rank.size ) - ( rank.get( bv ) ?? rank.size ) ||
+			String( av ).localeCompare( String( bv ) );
+		return direction === 'asc' ? diff : -diff;
+	};
+}
+
 function sortNumberValues( av, bv, direction ) {
 	const emptyCompare = compareEmptyLast( av, bv );
 	if ( emptyCompare !== null ) {
@@ -267,7 +295,9 @@ export function dataViewsFilterByForType( type, operators ) {
 	switch ( type ) {
 		case 'text':
 		case 'email':
+		case 'phone':
 		case 'url':
+		case 'place':
 			supported = supportedDataViewsOperators(
 				operators,
 				DATAVIEWS_TEXT_FILTER_OPERATORS
@@ -293,6 +323,7 @@ export function dataViewsFilterByForType( type, operators ) {
 			break;
 		case 'select':
 		case 'multiselect':
+		case 'person':
 			supported = supportedDataViewsOperators(
 				operators,
 				DATAVIEWS_OPTION_FILTER_OPERATORS
@@ -315,104 +346,93 @@ function checkboxFieldValue( item, id ) {
 	return parseBooleanMeta( fieldValue( item, id ), false );
 }
 
-// Returns the four read-only system fields surfaced alongside each
-// collection's custom fields: created at, last edited at, created by,
-// last edited by. The values come straight off the row payload (the
-// REST controller injects them in `format_row`); these definitions just
-// describe how they're rendered and which ones are sortable.
+// The server's operators for the built-in properties. See
+// `RowsSystemFields` in `includes/Rest/RowsSystemFields.php`.
+const SYSTEM_DATE_OPERATORS = [ 'is', 'on', 'before', 'after', 'between' ];
+const SYSTEM_PERSON_OPERATORS = [ 'is', 'isNot', 'isAny', 'isNone' ];
+
+function systemDateField( id, label ) {
+	return {
+		id,
+		label,
+		header: <SystemHeaderLabel fieldId={ id }>{ label }</SystemHeaderLabel>,
+		type: 'datetime',
+		cortextType: 'datetime',
+		cortextFieldType: 'datetime',
+		sortable: true,
+		filterable: true,
+		operators: SYSTEM_DATE_OPERATORS,
+		filterBy: dataViewsFilterByForType( 'datetime', SYSTEM_DATE_OPERATORS ),
+		editable: false,
+		enableSorting: true,
+		getValue: ( { item } ) => item?.[ id ] ?? null,
+		render: ( { item } ) => (
+			<span className="cortext-cell-readonly">
+				{ formatDateValue( item?.[ id ], 'datetime' ) }
+			</span>
+		),
+	};
+}
+
+// Person values are user IDs so filters can match them. The row also
+// carries the display name, which cells show and sorting compares.
+function systemPersonField( id, label, elements ) {
+	const nameOf = ( item ) => String( item?.[ id ] ?? '' );
+	return {
+		id,
+		label,
+		header: <SystemHeaderLabel fieldId={ id }>{ label }</SystemHeaderLabel>,
+		type: 'integer',
+		cortextType: 'person',
+		cortextQueryType: 'person',
+		cortextFieldType: 'person',
+		cortextElements: elements,
+		elements,
+		sortable: true,
+		filterable: true,
+		operators: SYSTEM_PERSON_OPERATORS,
+		filterBy: dataViewsFilterByForType( 'person', SYSTEM_PERSON_OPERATORS ),
+		editable: false,
+		enableSorting: true,
+		getValue: ( { item } ) => item?.[ `${ id }_id` ] ?? null,
+		getValueFormatted: ( { item } ) => nameOf( item ),
+		sort: ( a, b, direction ) => {
+			const diff = nameOf( a ).localeCompare( nameOf( b ) );
+			return direction === 'asc' ? diff : -diff;
+		},
+		render: ( { item } ) => (
+			<span className="cortext-cell-readonly">{ nameOf( item ) }</span>
+		),
+	};
+}
+
+// Returns the four read-only built-in properties shown alongside each
+// collection's own: created at, last edited at, created by, last edited
+// by. The values come straight off the row payload (`format_row` in the
+// REST controller). `people` are the choices for the person filters: the
+// collection's `cortext_people` plus the current user.
 //
 // `editable: false` and no `recordId` keeps them out of the default
-// `view.fields` seed, so they appear in the column visibility menu
-// default-hidden, addable like any other field. Sort is enabled only on
-// the timestamps — sort on display-value
-// properties (Person, Relation, Rollup) is an open architectural
-// decision shared with relations and rollups (tech-debt.md#td-display-value-sort).
-export function systemFields() {
-	const formatDate = ( value ) =>
-		value ? dateI18n( 'M j, Y g:i a', value ) : '';
-	const formatText = ( value ) => ( value ? String( value ) : '' );
-
+// `view.fields` seed, so they start hidden and can be shown from the
+// view options' Properties list.
+export function systemFields( people ) {
+	const elements = ( people ?? [] ).map( ( person ) => ( {
+		value: person.id,
+		label: person.name,
+	} ) );
 	return [
-		{
-			id: 'created_at',
-			label: __( 'Created', 'cortext' ),
-			header: (
-				<SystemHeaderLabel fieldId="created_at">
-					{ __( 'Created', 'cortext' ) }
-				</SystemHeaderLabel>
-			),
-			type: 'datetime',
-			cortextType: 'datetime',
-			...SERVER_SORT_ONLY,
-			editable: false,
-			enableSorting: true,
-			getValue: ( { item } ) => item?.created_at ?? null,
-			render: ( { item } ) => (
-				<span className="cortext-cell-readonly">
-					{ formatDate( item?.created_at ) }
-				</span>
-			),
-		},
-		{
-			id: 'created_by',
-			label: __( 'Created by', 'cortext' ),
-			header: (
-				<SystemHeaderLabel fieldId="created_by">
-					{ __( 'Created by', 'cortext' ) }
-				</SystemHeaderLabel>
-			),
-			type: 'text',
-			cortextType: 'text',
-			...NOT_SERVER_QUERYABLE,
-			editable: false,
-			enableSorting: false,
-			getValue: ( { item } ) => item?.created_by ?? null,
-			render: ( { item } ) => (
-				<span className="cortext-cell-readonly">
-					{ formatText( item?.created_by ) }
-				</span>
-			),
-		},
-		{
-			id: 'modified_at',
-			label: __( 'Last edited', 'cortext' ),
-			header: (
-				<SystemHeaderLabel fieldId="modified_at">
-					{ __( 'Last edited', 'cortext' ) }
-				</SystemHeaderLabel>
-			),
-			type: 'datetime',
-			cortextType: 'datetime',
-			...SERVER_SORT_ONLY,
-			editable: false,
-			enableSorting: true,
-			getValue: ( { item } ) => item?.modified_at ?? null,
-			render: ( { item } ) => (
-				<span className="cortext-cell-readonly">
-					{ formatDate( item?.modified_at ) }
-				</span>
-			),
-		},
-		{
-			id: 'modified_by',
-			label: __( 'Last edited by', 'cortext' ),
-			header: (
-				<SystemHeaderLabel fieldId="modified_by">
-					{ __( 'Last edited by', 'cortext' ) }
-				</SystemHeaderLabel>
-			),
-			type: 'text',
-			cortextType: 'text',
-			...NOT_SERVER_QUERYABLE,
-			editable: false,
-			enableSorting: false,
-			getValue: ( { item } ) => item?.modified_by ?? null,
-			render: ( { item } ) => (
-				<span className="cortext-cell-readonly">
-					{ formatText( item?.modified_by ) }
-				</span>
-			),
-		},
+		systemDateField( 'created_at', __( 'Created', 'cortext' ) ),
+		systemPersonField(
+			'created_by',
+			__( 'Created by', 'cortext' ),
+			elements
+		),
+		systemDateField( 'modified_at', __( 'Last edited', 'cortext' ) ),
+		systemPersonField(
+			'modified_by',
+			__( 'Last edited by', 'cortext' ),
+			elements
+		),
 	];
 }
 
@@ -433,13 +453,21 @@ export function mapField( field ) {
 			? rawFormulaResultType
 			: 'text';
 	}
-	const queryType = type === 'formula' ? formulaResultType : type;
+	let queryType = type;
+	if ( type === 'formula' ) {
+		queryType = formulaResultType;
+	} else if ( type === 'unique_id' ) {
+		// IDs are stored and queried as plain numbers.
+		queryType = 'number';
+	}
 	const rollupTargetType = field.meta?.rollup_target_type;
 	const elements = elementsFromOptions(
 		type === 'rollup'
 			? field.meta?.rollup_target_options
 			: field.meta?.options
 	);
+	const optionGroups =
+		type === 'select' && field.meta?.status_groups ? STATUS_GROUPS : [];
 	const description = field.meta?.description ?? '';
 	const defaultConfig = parseDefaultConfig(
 		field.meta?.default_value,
@@ -449,6 +477,8 @@ export function mapField( field ) {
 	let format;
 	if ( type === 'number' ) {
 		format = parseFormat( field.meta?.number_format );
+	} else if ( type === 'unique_id' ) {
+		format = { id_prefix: field.meta?.id_prefix ?? '' };
 	} else if ( type === 'date' || type === 'datetime' ) {
 		format = parseFormat( field.meta?.date_format );
 	} else if ( type === 'rollup' ) {
@@ -467,6 +497,9 @@ export function mapField( field ) {
 		}
 	}
 	const relation = fieldRelationConfig( field, type, rollupTargetType );
+	// The reason the server flagged this rollup, or '' when it computes.
+	const rollupInvalid =
+		type === 'rollup' ? String( field.meta?.rollup_invalid ?? '' ) : '';
 	const capabilities = field.cortext_capabilities ?? {};
 	const operators = Array.isArray( capabilities.operators )
 		? capabilities.operators
@@ -521,9 +554,14 @@ export function mapField( field ) {
 		editable: EDITABLE_TYPES.has( type ),
 		enableGlobalSearch: SEARCHABLE_TYPES.has( queryType ),
 		cortextFieldType: type,
+		// A select with option groups is a Status property: same storage,
+		// its own icon.
+		cortextIconType: optionGroups.length > 0 ? 'status' : type,
+		cortextOptionGroups: optionGroups,
 		cortextElements: elements,
 		cortextFormat: format,
 		cortextDefaultConfig: defaultConfig,
+		cortextRollupInvalid: rollupInvalid,
 		cortextRecordId: field.id,
 	};
 
@@ -536,12 +574,34 @@ export function mapField( field ) {
 				getValueFormatted: getNumberValueFormatted( format ),
 				sort: sortNumberValues,
 			};
+		case 'unique_id':
+			return {
+				...base,
+				type: 'integer',
+				editable: false,
+				getValueFormatted: ( { item } ) =>
+					formatDisplay( fieldValue( item, id ), type, { format } ),
+			};
 		case 'email':
 			return { ...base, type: 'email' };
+		case 'phone':
+			return { ...base, type: 'telephone' };
 		case 'url':
 			return { ...base, type: 'url', Edit: 'text' };
 		case 'select':
-			return { ...base, type: 'text', elements };
+			return {
+				...base,
+				type: 'text',
+				// A Status lists its groups before its options in the filter.
+				elements:
+					optionGroups.length > 0
+						? [
+								...STATUS_GROUP_FILTER_ELEMENTS,
+								...( elements ?? [] ),
+						  ]
+						: elements,
+				sort: sortByOptionOrder( elements ),
+			};
 		case 'multiselect':
 			return { ...base, type: 'array', elements };
 		case 'checkbox':
@@ -551,6 +611,7 @@ export function mapField( field ) {
 				getValue: ( { item } ) => checkboxFieldValue( item, id ),
 			};
 		case 'relation':
+		case 'files':
 			return {
 				...base,
 				type: 'array',
@@ -624,9 +685,9 @@ export function mapField( field ) {
 			};
 		}
 		case 'date':
-			return { ...base, type: 'date' };
+			return { ...base, type: 'date', sort: sortByDateRangeStart };
 		case 'datetime':
-			return { ...base, type: 'datetime' };
+			return { ...base, type: 'datetime', sort: sortByDateRangeStart };
 		case 'text':
 		default:
 			return { ...base, type: 'text' };

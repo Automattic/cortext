@@ -132,6 +132,16 @@ That makes row reorder sensitive to DataViews DOM changes: density classes, bulk
 
 **Solution.** Stable row ids/refs, a row-handle render prop, keyboard-aware reorder callbacks, a table/list gap model, and row preview/drop indicator hooks. Cortext would keep the REST/manual-order policy and drop the selectors, MutationObserver, portals, and transform bookkeeping.
 
+<a id="td-dataviews-custom-layouts"></a>
+
+**DataViews has no way to add a layout.**
+
+**What.** DataViews renders only its own layouts: it returns nothing for a `view.type` it doesn't know, its layout menu lists only its own layouts, and it doesn't export the context a layout reads. Cortext's board is its own layout. A board view keeps `type: 'board'` with the board's settings in `layoutByType.board` and its card fields in `fieldsByType.board`. DataViews gets a grid view without pages or groups, so search, filters and view options still work, and Cortext renders the columns in place of `DataViews.Layout`. Because the stock layout menu can't offer Board, collection views use a Cortext layout menu for every layout. The board loads every row of the collection in client mode, since its columns can't page.
+
+**Where.** `src/components/dataViewLayouts.js`, the board branches of `withActiveLayout` and `mergeDataViewsChange` in `src/components/dataViewAdapter.js`, `src/components/board/`, the `layout` and `layoutSwitcher` props of `DataViewsChrome` in `src/components/CollectionDataViewChrome.js`, and the board rendering in `src/components/CollectionDataViews.js` and `src/components/PublicDataView.js`.
+
+**Solution.** A layout registry in DataViews (type, label, icon, component, view options) with the context exported, so a layout can read the view, fields and data like the built-in ones. Cortext would register the board, drop the grid stand-in and its own layout menu, and keep the column and move logic.
+
 <a id="td-dataviews-selection-page-local"></a>
 
 **DataViews selection is page-local.**
@@ -158,7 +168,7 @@ That makes row reorder sensitive to DataViews DOM changes: density classes, bulk
 
 **What.** DataViews emits one active `view` shape: one `type`, one `fields` array, and one `layout` object. Cortext needs layout switches to preserve table columns, grid/list display fields, density, card media settings, and query state without one layout overwriting another. The adapter stores Cortext-owned buckets (`layoutByType` and `fieldsByType`) beside the DataViews view, hydrates the active layout before render, and merges DataViews changes back into the canonical view after each change. Block attributes and public DataViews state now carry keys upstream does not know about. When a new layout setting is added, the adapter, normalizer, and public renderer all need to move together.
 
-**Where.** `src/components/dataViewAdapter.js`, `src/components/dataViewViewState.js`, `normalizeView` in `src/components/dataViewColumns.js`, the DataViews mounts in `src/components/CollectionDataViews.js` and `src/components/PublicDataView.js`, and the data-view block attributes in `src/blocks/data-view/block.json`.
+**Where.** `src/components/dataViewAdapter.js`, `src/components/dataViewViewState.js`, `normalizeView` in `src/components/dataViewColumns.js`, the DataViews mounts in `src/components/CollectionDataViews.js` and `src/components/PublicDataView.js`, and the data-view block attributes in `src/blocks/data-view/block.json`. The Notion importer writes the same shape from PHP (`Importer::with_view_settings` in `includes/Notion/Importer.php`) and hashes it to tell later whether the view changed in Cortext, so it has to match what the normalizer keeps; a test in `tests/js/components/dataViewColumns.test.js` guards that.
 
 **Solution.** Native per-layout settings on DataViews would let Cortext map to upstream's shape instead of carrying separate buckets. One cleanup does not need to wait for upstream: move the shared `infiniteScrollEnabled` and `startPosition` key list into `dataViewViewState.js`. Cortext strips both keys in the adapter, the saved-view normalizer, and the public renderer because its data loaders use page-based pagination. Those checks protect different boundaries, but they should not carry separate copies of the contract.
 
@@ -191,6 +201,26 @@ That makes row reorder sensitive to DataViews DOM changes: density classes, bulk
 **Where.** List open/focus handling in `src/components/CollectionDataViews.js`, list row lookup in `src/components/dataViewItemLookup.js`, list reorder decoration in `src/components/DataViewRowReorder.js`, `DataViewNewRowButton`'s `list-row` presentation, and the list rules in `src/components/CollectionDataViews.list.scss`.
 
 **Solution.** Row activation/focus hooks, a way to disable selected-row state without losing focus, a compact metadata list variant, and an append-row/item slot. If the native list never grows that shape, write a small Cortext list layout instead of piling more CSS on DataViews internals.
+
+<a id="td-dataviews-group-by-buckets"></a>
+
+**DataViews groups rows by exact value only.**
+
+**What.** DataViews v18 groups rows by whatever the field's `getValue` returns (`getDataByGroup`), one group per distinct value, and `view.groupBy` only carries `field`, `direction` and `showLabel`. There is no way to put several values in one group, so dates can't group by week, month or year, numbers by range, or text by first letter, and a Status can't group by its Not started / In progress / Done groups, which Cortext already stores on each option. There is no second level of grouping either. A Notion board or table grouped one of those ways therefore comes in without its grouping, with a note in the import.
+
+**Where.** `ViewTranslator::GROUPINGS` in `includes/Notion/ViewTranslator.php`, and the `view_group` and `view_subgroup` notes in `src/components/notionSkippedSummary.js`.
+
+**Solution.** A group key per field that can differ from its value (for example a `getGroupValue` and group label on the field, or a `granularity` on `view.groupBy` for date and number fields), group order taken from the field's `elements` when it has them, and an optional `subGroupBy`. Cortext would then map Notion's date, number, text and status groupings and drop most of `GROUPINGS`, and could offer grouping a Status by its groups in its own views.
+
+<a id="td-dataviews-board-calendar-layouts"></a>
+
+**DataViews has no calendar or timeline layout.**
+
+**What.** DataViews v18 lays out records as a table, grid, list or activity feed. Cortext uses the first three and draws its own board ([td-dataviews-custom-layouts](#td-dataviews-custom-layouts)). Notion views are often boards, calendars or timelines. An import brings a board in as a board, or as a table grouped by its property when the board groups by something other than a Status, Select or Multi-select. A calendar, timeline, chart, map or form comes in as a plain table, with a note saying so. Cortext's own collections can't show calendars or timelines either.
+
+**Where.** `ViewTranslator::LAYOUTS` in `includes/Notion/ViewTranslator.php` and the `view_layout` note in `src/components/notionSkippedSummary.js`.
+
+**Solution.** Calendar and timeline layouts in DataViews, driven by a date or date-range field. Cortext would add them to its layout switcher and map Notion's calendars and timelines onto them instead of onto tables.
 
 ### WordPress components
 
@@ -304,11 +334,11 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 **Block editor controls do not understand Cortext's header boundary.**
 
-**What.** Gutenberg block locks keep cover, icon, title, and row properties from moving, but the root list still has no idea that Cortext's body starts after those blocks. Cortext repairs bad order with block-editor store actions and hides protected insertion points, but two bits of Gutenberg UI still leak through. First, the first body block gets a live "move up" button even though moving it above the title would be wrong; Cortext waits for the toolbar, finds `.block-editor-block-mover-button.is-up-button`, and sets `disabled` / `aria-disabled` itself. Second, Gutenberg only shows the default empty-body appender when the whole root list is empty. A row with title/properties and no body is not empty by that test, so Cortext supplies its own first-block prompt after the header. If Gutenberg renames mover classes or changes the appender contract, this code needs another pass.
+**What.** Gutenberg block locks keep cover, icon, title, and row properties from moving, but the root list still has no idea that Cortext's body starts after those blocks. Cortext repairs bad order with block-editor store actions and hides protected insertion points, but three bits of Gutenberg behavior still leak through. First, the first body block gets a live "move up" button even though moving it above the title would be wrong; Cortext waits for the toolbar, finds `.block-editor-block-mover-button.is-up-button`, and sets `disabled` / `aria-disabled` itself. Second, Gutenberg only shows the default empty-body appender when the whole root list is empty. A row with title/properties and no body is not empty by that test, so Cortext supplies its own first-block prompt after the header. Third, every document carries the properties block, and on pages and in collections without fields it renders nothing. Gutenberg still selects it as the block before the first body block, for example after removing that block or on Backspace at its start, and a block without an element cannot take focus; the properties block hands the selection to the block before it, the title. If Gutenberg renames mover classes or changes the appender contract, this code needs another pass.
 
-**Where.** `HeaderPrefixToolbarGuard`, `syncHeaderBoundaryMoveUpButtons`, `HeaderAwareRootAppender`, and the header-prefix correction in `src/components/EditorBody.js`, with coverage in `tests/e2e/specs/editor-header-blocks.spec.js` and `tests/e2e/specs/data-view-block.spec.js`.
+**Where.** `HeaderPrefixToolbarGuard`, `syncHeaderBoundaryMoveUpButtons`, `HeaderAwareRootAppender`, and the header-prefix correction in `src/components/EditorBody.js`, plus the selection hand-off in `src/blocks/document-properties/edit.js`, with coverage in `tests/e2e/specs/editor-header-blocks.spec.js` and `tests/e2e/specs/data-view-block.spec.js`.
 
-**Solution.** A block-list boundary policy for root lists: a minimum insertion index, a minimum move target, empty-body detection that ignores locked chrome, and mover/appender state from that same boundary. Then Cortext declares "body blocks start after the title/properties prefix" once and drops the toolbar DOM query, the mutation observer, the local button-state restoration, and the custom root appender.
+**Solution.** A block-list boundary policy for root lists: a minimum insertion index, a minimum move target, empty-body detection that ignores locked chrome, selection that skips header blocks without an element, and mover/appender state from that same boundary. Then Cortext declares "body blocks start after the title/properties prefix" once and drops the toolbar DOM query, the mutation observer, the local button-state restoration, the selection hand-off, and the custom root appender.
 
 <a id="td-row-detail-toolbar-isolation"></a>
 
@@ -328,7 +358,7 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 `Canvas` can receive the target record before `EditorProvider` has switched `core/editor` to that post. Header repairs made during that gap update the outgoing editor and disappear when hydration finishes. `EnsureHeaderBlocks` therefore checks the current editor post ID before inserting anything. Surface focus waits for a full paint for a related reason: selection updates can stay batched past a single animation frame.
 
-**Where.** `withViewTransition` in `src/hooks/viewTransition.js`, the `hold-old-canvas`, `reveal-old-canvas`, and `pane-crossfade` rules in `src/styles/global/_view-transitions.scss`, pane switching in `src/router/EntityRoute.js`, document switching in `src/components/Canvas.js`, editor readiness in `src/components/EditorBody.js`, and the navigation lifecycle coverage in `tests/e2e/specs/navigation-lifecycle.spec.js`.
+**Where.** `withViewTransition` in `src/hooks/viewTransition.js`, the `hold-old-canvas`, `reveal-old-canvas`, and `pane-crossfade` rules in `src/styles/global/_view-transitions.scss`, pane switching in `src/router/EntityRoute.js`, document switching in `src/components/Canvas.js`, opening a peek full screen in `src/components/DocumentPeekProvider.js` (the peek joins the route's transition through `joinNextViewTransition` and holds like the old canvas), editor readiness in `src/components/EditorBody.js`, and the navigation lifecycle coverage in `tests/e2e/specs/navigation-lifecycle.spec.js`.
 
 **Solution.** Cortext needs either a first-class hold/release hook in the View Transitions API or a reliable post-scoped "ready and painted" signal from Gutenberg. Either API would let Cortext remove the mode flag, long CSS hold animation, post-ID guard, and extra focus delay.
 
@@ -341,6 +371,26 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 **Where.** No code on the upstream side; the workarounds live in the internal entry linked above.
 
 **Solution.** A dynamic block-template registration that reads attributes from the current post at insert time. Either an option on `register_post_type` (`template_callback`) or a `block-templates`-style API that supports per-post resolved attributes. With that, the post-insert seed, backfill, and editor fallback go away.
+
+<a id="td-color-palette-per-property"></a>
+
+**Block color support has one palette for text and background.**
+
+**What.** A callout carries either a text color or a light background, and the two need different values: a dark readable hue for text, a see-through tint for the box. Core's color support offers one palette for every color property of a block. Cortext registers 18 entries for `cortext/callout` (nine text colors plus nine `-tint` backgrounds), so the sidebar's text picker also lists the tints (under "Default", next to the theme's colors) and its background picker lists the text colors. The tints can't use a `-background` suffix either, because core builds classes as `has-{slug}-background-color` and a `gray-background` slug would produce the same class as the background for `gray`. The toolbar menu splits the list back into Text and Background by the `-tint` suffix, and looks the current color up in every origin so a theme color picked in the sidebar still shows.
+
+**Where.** `Callout::add_palette()` in `includes/Block/Callout.php` and the `TINT_SUFFIX` split in `src/blocks/callout/edit.js`.
+
+**Solution.** Per-property palettes in theme.json and block supports (for example `settings.color.palette` for text and `settings.color.backgroundPalette` for backgrounds, falling back to the shared one), with the color panel reading the right list for each control. Cortext then registers nine text colors and nine backgrounds with plain slugs, and the toolbar reads each list directly instead of splitting by name.
+
+<a id="td-icon-registry-coverage"></a>
+
+**Library icons can't render on the server.**
+
+**What.** Document icons and callouts store icons from `@wordpress/icons` by name, chosen from the full JS set (341 glyphs in 15.4). PHP has no way to turn those names into SVG, so the public page gets an empty marker that `frontend.js` fills in, which means loading the icon library in the browser for one glyph. WordPress 7.0 added a server-side icon registry (`wp_get_icon()`, used by `core/icon`), but it registers 88 icons under `core/` names, so most saved names have no server-side match. Core also has no emoji in `core/icon` and no icon picker component, which is why the callout ships its own emoji and icon picker instead of embedding `core/icon`.
+
+**Where.** The `wp` branch of `DocumentIconBlock::icon_markup()` in `includes/Editor/DocumentIconBlock.php` (shared by `includes/Block/Callout.php`), the marker hydration in `src/frontend.js`, and `IconPicker` in `src/components/DocumentIdentityControls.js`.
+
+**Solution.** Register the full `@wordpress/icons` set in the server registry (or ship a generated PHP map with it), and add an icon picker component to `@wordpress/components` that `core/icon` and plugins share, ideally with an emoji tab. With the registry complete, Cortext renders glyphs with `wp_get_icon()` and drops the public hydration script for icons.
 
 ### Other libraries
 
@@ -372,30 +422,33 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 <a id="td-rows-not-in-core-data"></a>
 
-**Collection row queries bypass `core-data`.**
+**Collection views read rows outside `core-data`.**
 
-**What.** Rows share the static `crtxt_document` post type with pages and collections, but collection views still fetch them through `/cortext/v1/rows`. That endpoint handles field-aware filters, sorting, calculations, relation hydration, and the fallback from paged server queries to bounded client-side queries. As a result, `useCollectionRows` also owns fetch state, race protection, and a manual `refresh()` counter. Mutations save the underlying document with `apiFetch`, then refresh open row queries. Trash and restore use row and document-trash events to refresh collection views and the sidebar. Relation chips add another read path through `useCollectionRowsByIds` so the picker can load selected labels without walking the collection.
+**What.** Collection views (table, grid, list, and board layouts) read their rows from `/cortext/v1/rows`, not from `core-data`. That endpoint is the cheaper read: 25 rows take about 7 ms, while the same 25 `/wp/v2` records take about 35 to 43 ms, even with REST `meta` limited to each document's own fields. Most of that difference is `content.rendered`, which a collection view never shows, and the per-row enrichment in `RowsController::filter_rest_prepare_row`, which the rows endpoint does once per page. Moving the view onto `core-data` would not make its rows collaborative either: records primed from a `getEntityRecords` list do not join real-time sync, and a row opened after being primed that way does not join it at all.
 
-**Where.** `src/hooks/useCollectionRows.js`, `src/hooks/useCollectionRowsByIds.js`, `src/hooks/rowInvalidation.js`, `src/hooks/documentTrashInvalidation.js`, and `src/hooks/useTrashedDocuments.js`, with call sites in `src/components/CollectionDataViews.js`, `src/components/RowProperties.js`, `src/components/EditableCell.js`, `src/components/SidebarTrash.js`, `src/router/EntityRoute.js`, `src/documents/actions.js`, and `src/components/relations/RelationEditor.js`.
+The document someone has open reads through `core-data`, loaded on its own with `getEntityRecord`, which is the load that joins sync. Field saves and row creation go through `saveEntityRecord`; duplicate, trash, and restore put the server's canonical record into `core-data` too.
 
-**Solution.** Keep `/cortext/v1/rows` as the collection-query projection while it provides behavior the standard endpoint cannot express, but use `core-data` as the canonical store for individual `crtxt_document` records and writes. Row query results can prime that store or return document IDs alongside computed field data. `saveEntityRecord` can then update the shared record cache, while the collection-query cache only invalidates projections affected by that record. This would remove several local workarounds:
+`useCollectionRows` owns the fetch state, its `requestId` race guard, the manual `refresh()` counter, and the server/client query planner. After a cell save, the view replaces that row with the save response (the REST record, with `meta` merged with `cortext_hydrated_meta`), so the new value shows as soon as the save returns. It then reads the page again in the background, about 400 ms after the last save and never while a cell save is in flight, so footer calculations, order, filters, formulas, and other rows catch up. A read that started before a save returned keeps the saved row.
 
--   The `refresh()` handles and invalidation events exist only because rows aren't reactive.
--   Half of `RowMutationContext` (also driven by [td-dataviews-inline-editing](#td-dataviews-inline-editing)) exists because cells do not write through the shared `core-data` record.
--   `onCreated` still runs optimistic `lastPage = ceil((totalItems+1)/perPage)` arithmetic for unconstrained views. With reactive pagination Cortext could watch `totalPages` instead of guessing.
--   Relation label lookup can use the shared document records instead of a one-off include query.
+What is left of the manual synchronization:
 
-The query planner, field calculations, and hydrated relation data can remain behind the row endpoint. Document identity and mutations need one owner; product queries can keep the shape they need.
+-   `refresh()` handles, called after row creation, duplicate, trash, archive, select option changes, and the batched refresh after cell saves.
+-   The row, trash, and archive invalidation events in `src/hooks/rowInvalidation.js`, `src/hooks/documentTrashInvalidation.js`, and `src/hooks/documentArchiveInvalidation.js`. They only reach views in the same tab. Another session's edits, including rollups fed by rows in other collections, show up after a reload. A per-collection "collection changed" signal from the server, checked cheaply by the client, would cover those and replace the events.
+-   `RowMutationContext`, which carries the save callback and refresh handle to cells (also driven by [td-dataviews-inline-editing](#td-dataviews-inline-editing)).
+-   The optimistic `lastPage = ceil((totalItems+1)/perPage)` calculation in `onCreated`, which can use stale pagination totals.
+-   `RowProperties` keeps optimistic values because the row it receives can be stale after `core-data` saves a change.
 
-<a id="td-modified-by-plugin-stored"></a>
+`saveEntityRecord` also invalidates every resolved `getEntityRecords` query for `crtxt_document`, including the ones that hold no rows. Each field save and row creation refetches the document lists mounted at the time: the workspace page list, the collections list, and the home fallback. That adds three requests per save, but the cell no longer waits for them. Editor saves cost the same, because `savePost` goes through `saveEntityRecord` too. Duplicate, trash, and restore avoid it: they receive the record without invalidation and then invalidate only the lists in `src/documents/invalidation.js`.
 
-**`_modified_by` has no current writer.**
+The row editor mounts inside a subregistry, which makes it look like row saves are split across two stores. They are not. `withRegistryProvider` in `@wordpress/editor` builds that subregistry with only `core/block-editor` and `core/editor` and passes the root registry as its fallback, so `core` resolves to the root. Property saves, editor autosave, and inline grid saves all reach the same entity store and share its per-record lock, so they serialize against each other. This is worth stating because the subregistry suggests the opposite. Real-time collaboration changes what a partial save sends: when a sync document exists for the row, the post-type pre-persist hook adds it to `meta`, so every partial cell save carries it too.
 
-**What.** WordPress stores when a post changed, but not who changed it. `RowsController` reads `_modified_by` when that meta exists and otherwise falls back to `post_author`. Cortext no longer writes `_modified_by` during normal document saves, so "Last edited by" usually shows the creator and can show stale legacy data.
+**Where.** Writes are in `src/components/rowDocumentMutations.js`, `src/components/rowDocumentCreation.js`, and `src/documents/mutations.js`. The row patch and background refresh are `patchRow` in `src/hooks/useCollectionRows.js` and `saveRowField` in `src/components/CollectionDataViews.js`. Custom reads and manual cache synchronization remain in `src/hooks/useCollectionRows.js`, `src/hooks/useCollectionRowsByIds.js`, `src/hooks/rowInvalidation.js`, `src/hooks/documentTrashInvalidation.js`, `src/hooks/useTrashedDocuments.js`, `src/components/CollectionDataViews.js`, `src/components/RowProperties.js`, `src/components/relations/RelationEditor.js`, `src/components/lifecycle/LifecycleView.js`, and `src/router/EntityRoute.js`.
 
-**Where.** The row response and calculation paths in `includes/Rest/RowsController.php`.
+**Solution.** Keep collection views on `/cortext/v1/rows` and keep the open document on `core-data`. Add a per-collection "collection changed" signal (a last-changed stamp on the server that views check cheaply), and refresh a view's page when it moves. That removes the invalidation events and most `refresh()` calls, and it brings other sessions' edits and cross-collection rollups into open views without a reload. A row that is open renders from its `core-data` record, so local and remote edits to it show up right away.
 
-**Solution.** If the column must identify the last editor, write `_modified_by` for authenticated `crtxt_document` saves and cover both REST and non-REST writes. Otherwise, label the value as the author instead of implying data Cortext does not have.
+The list refetch after each save needs a `core-data` change upstream (WordPress/gutenberg#81321), not a change here. Revisit `/wp/v2` reads for views only if records can skip `content.rendered` without becoming incomplete in `core-data`, the per-row enrichment is batched across a page, and list-loaded records can join sync.
+
+Cross-document views such as Trash can stay behind `/cortext/v1/documents/*` endpoints.
 
 <a id="td-field-meta-global-delete"></a>
 
@@ -413,11 +466,11 @@ The query planner, field calculations, and hydrated relation data can remain beh
 
 **Sorting support is split between REST and client mode.**
 
-**What.** Server sort supports scalar collection fields: title, timestamps, text-like fields, number, date/datetime, select, checkbox, email, and URL. With no explicit sort, REST uses oldest-first ordering so new rows land at the bottom of the table.
+**What.** Server sort supports scalar collection fields: title, timestamps, text-like fields, number, date/datetime, select (in option order), checkbox, email, and URL. A grouped view also sends its grouped field, which REST orders by before the sort. With no explicit sort, REST uses oldest-first ordering so new rows land at the bottom of the table.
 
 The debt is the split brain. The client has an allow-list for server-safe sorts, and `FieldTypeRegistry` / `RowsFilterQuery` own the PHP version of the same story (see [td-dataviews-query-capability-contract](#td-dataviews-query-capability-contract)). Unsupported display-value sorts fall back to client mode: fetch all pages, then let DataViews sort locally. That keeps the result honest, but it is not where sorting should live long-term.
 
-The hard cases are still display-value sorts: users, relations, list-style rollups, files, and any field where the value users see is not the value stored in meta. That broader choice is tracked in [td-display-value-sort](#td-display-value-sort).
+The hard cases are still display-value sorts: relations, list-style rollups, files, and any field where the value users see is not the value stored in meta. That broader choice is tracked in [td-display-value-sort](#td-display-value-sort).
 
 **Where.** The query planner and sort allow-lists in `src/hooks/useCollectionRows.js`, the `onCreated` no-sort branch in `src/components/CollectionDataViews.js`, `FieldTypeRegistry`, and `RowsFilterQuery::validate_sort()`.
 
@@ -429,55 +482,35 @@ The hard cases are still display-value sorts: users, relations, list-style rollu
 
 **What.** Server-side filtering supports the documented operator set, title filters, split-term search, and nested `AND` / `OR` groups through `RowsFilterQuery` and `RowsMetaQuery`. When the server cannot handle a filter, the hook falls back to client mode, fetches all pages, applies grouped filters in a small Cortext wrapper, and lets DataViews handle the remaining flat search/sort/pagination work.
 
-The cost is another split support matrix. The client checks field type, operator, grouping, and value shape before choosing server mode. PHP validates the same contract from the collection schema. System fields are still deferred (see [td-system-field-filtering](#td-system-field-filtering)), display-value fields are still client-only, and grouped filters only go server-side when every descendant is supported. The root cause is the missing capability contract tracked in [td-dataviews-query-capability-contract](#td-dataviews-query-capability-contract); this entry covers the internal consolidation work that follows once that lands.
+The cost is another split support matrix. The client checks field type, operator, grouping, and value shape before choosing server mode. PHP validates the same contract from the collection schema. Display-value fields are still client-only, and grouped filters only go server-side when every descendant is supported. The root cause is the missing capability contract tracked in [td-dataviews-query-capability-contract](#td-dataviews-query-capability-contract); this entry covers the internal consolidation work that follows once that lands.
 
 **Where.** `serverFilterNode` / `buildQueryPlan` in `src/hooks/useCollectionRows.js`, `filterSortAndPaginateWithGroups` in `src/components/groupedFilters.js`, `RowsFilterQuery`, `RowsMetaQuery`, and `prefillFromFilters` in `src/components/CollectionDataViews.js`.
 
-**Solution.** Make the server-owned capability map the only local source of truth, then shrink it if DataViews or WordPress grows a first-class query-capability contract for custom fields. System fields need the date/user handling from [td-system-field-filtering](#td-system-field-filtering), and display-value fields need dedicated query semantics instead of pretending stored meta is the UI value.
-
-<a id="td-system-field-filtering"></a>
-
-**System field filtering is deferred.**
-
-**What.** Filters route through `meta_query`, but system fields (`created_at`, `modified_at`, `created_by`, `modified_by`) live on the post table or in user data, not in post meta. The filter validator rejects all four with a clean 400 rather than silently no-op'ing through the meta_query branch. Users can sort by `created_at` and `modified_at` (free WP_Query orderby) but can't filter on any system field today.
-
-**Where.** `validate_filter_fields` and `build_query_args` in `includes/Rest/RowsController.php`.
-
-**Solution.** Add date-range filter operators with native `date_query` for `created_at` / `modified_at`, and JOIN-to-users filtering for `created_by` / `modified_by` (paired with [td-display-value-sort](#td-display-value-sort), since the JOIN cost is shared with display-value sorting).
+**Solution.** Make the server-owned capability map the only local source of truth, then shrink it if DataViews or WordPress grows a first-class query-capability contract for custom fields. Display-value fields need dedicated query semantics instead of pretending stored meta is the UI value.
 
 <a id="td-display-value-sort"></a>
 
 **Sort on display-value properties is an open architectural decision.**
 
-**What.** `created_by`, `modified_by`, Person-style fields, Relations, relation-backed Rollups, and Files all share the same problem: the stored value is an internal handle, while the useful sort is the displayed value. Sorting by user ID, row ID, or attachment ID is not what users mean. Sorting by display name, related-row title, filename, or a computed rollup value needs either JOINs, denormalized display values, or an in-memory pass.
+**What.** Relations, relation-backed Rollups, and Files share the same problem: the stored value is an internal handle, while the useful sort is the displayed value. Sorting by row ID or attachment ID is not what users mean. Sorting by related-row title, filename, or a computed rollup value needs either JOINs, denormalized display values, or an in-memory pass. The built-in Created by and Last edited by already sort by display name through a correlated `users` subquery in `RowsSystemFields::person_orderby()`, which is one answer to reuse.
 
 Relations and list-style rollups now keep sorting disabled. Scalar rollups can sort in the client while the table has all rows loaded, but the REST query path still cannot order by computed rollup values because they are not stored as row meta. `build_query_args` falls back to the default date ordering if a rollup sort reaches the server.
 
-**Where.** `validate_sort_field` and `build_query_args` in `includes/Rest/RowsController.php`; `enableSorting: false` for display-value fields in `systemFields` and `mapField` (`src/hooks/fieldMapping.js`).
+**Where.** `validate_sort_field` and `build_query_args` in `includes/Rest/RowsController.php`; `enableSorting: false` for display-value fields in `mapField` (`src/hooks/fieldMapping.js`).
 
-**Solution.** Pick one model for display-value sorting: JOIN-and-sort in `build_query_args`, denormalize sortable display values into row meta, or keep fetching all rows and sort in memory. The answer should cover system user fields, Relations, Rollups, Person, and Files at the same time.
-
-<a id="td-select-server-sort-stored"></a>
-
-**Select server sort uses stored values, not option order.**
-
-**What.** Server-side row sorting treats select fields as scalar stored values. That keeps `GET /cortext/v1/rows` sortable without joining or decoding option metadata, but it differs from curated option ordering.
-
-**Where.** `RowsFilterQuery::apply_sort_clauses()` in `includes/Rest/RowsFilterQuery.php`.
-
-**Solution.** If users expect select order to follow the field's configured options, compile select sorts into an option-order `CASE` expression generated from the field schema. Until then, document stored-value sorting as the v1 behavior.
+**Solution.** Pick one model for display-value sorting: JOIN-and-sort in `build_query_args`, denormalize sortable display values into row meta, or keep fetching all rows and sort in memory. The answer should cover Relations, Rollups, and Files at the same time.
 
 ### Public document rendering
 
-<a id="td-public-title-double-render"></a>
+<a id="td-document-header-in-content"></a>
 
-**Public pages render the title twice.**
+**The document header lives in `post_content`.**
 
-**What.** `DocumentIdentity::prepend_header_blocks` slips a locked `core/post-title` block into `post_content` on insert, so the editor canvas can show the title inline as part of the BlockList. The public template still calls `the_title()` immediately before `the_content()`, and `core/post-title` resolves to the same `post_title` again, so every page created after this filter landed renders its title twice publicly. Older pages (no title block in their content) are fine until the editor next persists them.
+**What.** The title, properties, icon, and cover are stored as locked blocks in `post_content`, but their data lives elsewhere: `post_title`, the collection's fields, the `cortext_document_icon` meta, and `_thumbnail_id`. Every writer has to place the blocks that match that data. `DocumentIdentity::prepend_header_blocks` adds the title and properties on insert, the seeder builds the icon and cover with `DocumentIdentity::with_identity_blocks`, and the editor adds whatever is missing when it opens an editable document. A document whose icon or cover meta is set some other way, for example over REST, shows neither in a read-only view or on the public page until someone opens it in the editor and it saves.
 
-**Where.** `prepend_header_blocks` in `includes/PostType/DocumentIdentity.php`, paired with `the_title()` in `templates/single-crtxt_document.php`.
+**Where.** `includes/PostType/DocumentIdentity.php`, the header repair in `src/components/EditorBody.js`, and each writer that sets the icon or cover meta.
 
-**Solution.** Stop baking `core/post-title` into `post_content` and mount the editor's title input as canvas chrome above `BlockCanvas`, the way Gutenberg itself does it. The template keeps `the_title()` as the single source of truth; the editor keeps an inline-editable title; pages already saved with the block get a small migration that strips it.
+**Solution.** Render the header from the document's data instead of from stored blocks: canvas chrome above `BlockCanvas` in the editor, and the template on the public page. Then strip the header blocks from stored content. Until then, any new writer of the icon or cover meta has to write the matching block too.
 
 <a id="td-frontend-cover-icon-styles"></a>
 
@@ -489,27 +522,17 @@ Relations and list-style rollups now keep sorting disabled. Scalar rollups can s
 
 **Solution.** Extract the persisted cover/icon markup rules into a shared partial that both admin/editor and frontend stylesheets `@use`. Keep editor-only chrome, such as hover replace/remove controls and picker popovers, in the block edit partials.
 
-<a id="td-wp-icon-public-blank"></a>
-
-**WP-icon variant renders blank on the public frontend.**
-
-**What.** `DocumentIconBlock::render` emits a marker span (`<span class="cortext-document-icon--wp" data-icon="…">`) for the `wp` icon variant and relies on a frontend hydration step to fill in the SVG. `frontend.js` is CSS-only, so nothing fills it and the icon disappears on the public page; the saved color is also dropped. Emoji and image variants render server-side and are fine.
-
-**Where.** Case `'wp'` in `includes/Editor/DocumentIconBlock.php`, paired with `src/frontend.js` (no hydration).
-
-**Solution.** Either ship the SVG inline server-side (a small build-time generator that reads `@wordpress/icons` and emits a name-to-markup PHP map, refreshed on install) or hydrate from `data-icon` markers in `frontend.js` (smaller PHP surface, adds a public script). The inline-color is a one-line fix in either path. Until then, surface the limitation in the picker copy or restrict the saved variant to emoji + image for public-rendered pages.
-
 <a id="td-row-properties-public-render"></a>
 
 **Row properties have no public render.**
 
-**What.** Row properties live inside the block-editor iframe, between the title and body. They are a locked `cortext/document-properties` block, and `EnsureHeaderBlocks` keeps that block in place when the row's collection has fields. In the editor, the block renders `<RowProperties>` and reads `fields` from `DocumentPropertiesProvider`. The editor also owns inline layout editing, relation saves, hidden-property ordering, and the collapsed/visible state. On the PHP side the block is registered, but its `render_callback` still returns an empty string. Published rows rendered through `the_content()` therefore show body blocks only, without their schema fields.
+**What.** Row properties live inside the block-editor iframe, between the title and body. They are a locked `cortext/document-properties` block that every document is created with; on pages and in collections without fields it renders nothing. In the editor, the block renders `<RowProperties>` and reads `fields` from `DocumentPropertiesProvider`. The editor also owns inline layout editing, relation saves, hidden-property ordering, and the collapsed/visible state. On the PHP side the block is registered, but its `render_callback` still returns an empty string. Published rows rendered through `the_content()` therefore show body blocks only, without their schema fields.
 
 The row-detail layout setting means public rendering cannot just print every field in schema order. PHP has to follow the same cleanup as the editor: drop stale entries, append new fields as visible, keep hidden properties hidden, and leave `title` to `core/post-title`.
 
-**Where.** `src/blocks/document-properties/{block.json,edit.js,index.js}` defines the editor block. `includes/Editor/DocumentPropertiesBlock.php` registers it on the server with the placeholder `render_callback`. `src/components/DocumentPropertiesContext.js` passes `fields`, `allFields`, `detailLayoutEntries`, `fallbackRecord`, `rowId`, visibility state, and layout-edit requests from Canvas or RowEditor. `src/components/RowProperties.js` renders the editor-only property surface and relation controls. `src/components/EditorBody.js` (`EnsureHeaderBlocks`) inserts the block after the title when schema exists and removes it when schema disappears. `detail_layout` is registered by `Document::register_collection_meta()` in `includes/PostType/Document.php`; the editor normalizes it in `src/hooks/detailLayout.js` and threads it through `src/hooks/useCollectionFields.js`. The schema accessor is `Cortext\Rest\RowsFilterQuery::field_schema_for( $collection_id )`; field values are formatted by `RowsController::format_typed_value()`.
+**Where.** `src/blocks/document-properties/{block.json,edit.js,index.js}` defines the editor block. `includes/Editor/DocumentPropertiesBlock.php` registers it on the server with the placeholder `render_callback`. `src/components/DocumentPropertiesContext.js` passes `fields`, `allFields`, `detailLayoutEntries`, `fallbackRecord`, `rowId`, visibility state, and layout-edit requests from Canvas or RowEditor. `src/components/RowProperties.js` renders the editor-only property surface and relation controls. `DocumentIdentity::prepend_header_blocks` in `includes/PostType/DocumentIdentity.php` adds the block after the title when a document is created, and `EnsureHeaderBlocks` in `src/components/EditorBody.js` puts it back on a row that lacks it. `detail_layout` is registered by `Document::register_collection_meta()` in `includes/PostType/Document.php`; the editor normalizes it in `src/hooks/detailLayout.js` and threads it through `src/hooks/useCollectionFields.js`. The schema accessor is `Cortext\Rest\RowsFilterQuery::field_schema_for( $collection_id )`; field values are formatted by `RowsController::format_typed_value()`.
 
-**Solution.** Fill in `DocumentPropertiesBlock::render()` so `the_content()` emits `<div class="cortext-document-properties">...</div>` with formatted values for rows whose collection has fields. Reuse `RowsController::format_typed_value()`, and add a small PHP normalizer for `detail_layout` so public markup follows the editor's field order and visibility. Share the same SCSS through `src/frontend.scss` so public markup matches the editor.
+**Solution.** Fill in `DocumentPropertiesBlock::render()` so `the_content()` emits `<div class="cortext-document-properties">...</div>` with formatted values for rows whose collection has fields, and keeps returning an empty string for every other document, since they all carry the block. Reuse `RowsController::format_typed_value()`, and add a small PHP normalizer for `detail_layout` so public markup follows the editor's field order and visibility. Share the same SCSS through `src/frontend.scss` so public markup matches the editor.
 
 ### Editor and workspace UX
 
@@ -585,7 +608,7 @@ Keep this local for now, but treat it as custom drag-and-drop code. It measures 
 
 **Where.** `src/router/EntityRoute.js`, `src/hooks/useAutosave.js`, `src/components/Sidebar.js`, `src/components/CollectionDataViews.js`, and `src/components/relations/RelationEditor.js`.
 
-**Solution.** If more activity surfaces appear, move this behind a small workspace activity helper or event. Route visits can stay in the router, but writes should eventually report through the same mutation path instead of each component remembering to call `touchRecent`. If rows move into `core-data` ([td-rows-not-in-core-data](#td-rows-not-in-core-data)), that would be a natural time to centralize row touches too.
+**Solution.** If more activity surfaces appear, move this behind a small workspace activity helper or event. Route visits can stay in the router, but writes should eventually report through the same mutation path instead of each component remembering to call `touchRecent`. If row mutations get a single shared path ([td-rows-not-in-core-data](#td-rows-not-in-core-data)), that would be a natural time to centralize row touches too.
 
 <a id="td-document-layer-thin"></a>
 
@@ -593,7 +616,7 @@ Keep this local for now, but treat it as custom drag-and-drop code. It measures 
 
 **What.** Pages, full-page collections, and rows all opt into `cortext-document`. The shared reader (`Cortext\Documents`, `GET /cortext/v1/documents`, `useDocuments`) now gives trash, document lists, and recents the same shape instead of making each screen rebuild its own version. The layer is still thin: pages use the page tree and `core-data`; full-page collections mount in Canvas, but keep `collection/` URLs and collection-shaped recents; rows still use `useCollectionRows`. Restore/delete still fan out through page-tree refresh, row invalidation, collection context refresh, and Trash refresh. Favorites and recents use the document service for row paths, but routing, URL targets, and activity tracking still ask "page, collection, or row?" where they should only need "document." Relation chips open row documents, but still depend on local row URL helpers (`rowRoute` / `rowHref`) and `slug` in relation responses.
 
-**Where.** `includes/Documents.php`, `includes/PostType/Document.php`, `includes/Rest/DocumentsController.php`, `includes/Rest/RecentsController.php`, relation slug hydration and row `kind` output in `includes/Rest/RowsController.php`, `src/components/Canvas.js`, `src/documents/favorites.js`, `useFavoriteToggle` in `src/documents/hooks.js`, `src/hooks/useDocuments.js`, `src/hooks/useTrashedDocuments.js`, `src/components/SidebarTrash.js`, `src/router/useResolveEntity.js`, `src/router/EntityRoute.js`, `src/router/entityRouteReducer.js`, `rowRoute` / `rowHref` in `src/components/relations/relationUtils.js`, `src/hooks/documentTrashInvalidation.js`, and `src/hooks/rowInvalidation.js`.
+**Where.** `includes/Documents.php`, `includes/PostType/Document.php`, `includes/Rest/DocumentsController.php`, `includes/Rest/RecentsController.php`, relation slug hydration and row `kind` output in `includes/Rest/RowsController.php`, `src/components/Canvas.js`, `src/documents/favorites.js`, `useFavoriteToggle` in `src/documents/hooks.js`, `src/hooks/useDocuments.js`, `src/hooks/useTrashedDocuments.js`, `src/components/lifecycle/LifecycleView.js`, `src/router/useResolveEntity.js`, `src/router/EntityRoute.js`, `src/router/entityRouteReducer.js`, `rowRoute` / `rowHref` in `src/components/relations/relationUtils.js`, `src/hooks/documentTrashInvalidation.js`, and `src/hooks/rowInvalidation.js`.
 
 **Solution.** Keep `Cortext\Documents` as the cross-type reader, then move shared document behavior behind it one piece at a time: URL targets, invalidation, activity/recents, and trash refresh. Individual records can still use `core-data` or row endpoints where WordPress models them well. Cross-type views can stay under `/cortext/v1/documents`; shared document features should not rebuild the same page/row branching every time.
 
@@ -736,7 +759,7 @@ WorDBless still cannot run the SQL that Cortext assembles outside `WP_Query`'s n
 
 **Formula values materialize synchronously.**
 
-**What.** Formula output is stored in the same `field-<id>` row meta as normal fields. That keeps rows, exports, filters, sorts, and the field-value index reading one canonical value, but it means Cortext has to keep that stored value fresh. In v0, it does that synchronously: all formulas on a row after row writes, visible rows after list reads, and every row in the collection after a formula is created or edited. Volatile formulas such as `now()` get one extra refresh only when a request sorts or filters by that volatile formula, because SQL and the sidecar index read the materialized meta.
+**What.** Formula output is stored in the same `field-<id>` row meta as normal fields. That keeps rows, exports, filters, sorts, and the field-value index reading one canonical value, but it means Cortext has to keep that stored value fresh. In v0, it does that synchronously: all formulas on a row after row writes, visible rows after list reads, and every row in the collection after a formula is created or edited. Volatile formulas such as `now()` get one extra refresh only when a request sorts, groups or filters by that volatile formula, because SQL and the sidecar index read the materialized meta.
 
 This is fine while collections are small and formulas are few. It becomes the wrong shape for large tables with several dependent formulas, or for sorting thousands of rows by something like `dateBetween(now(), field("Created"), "days")`. The code stores dependency ids already, but it does not yet use them as a dirty graph or background job plan.
 

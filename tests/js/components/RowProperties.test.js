@@ -11,9 +11,9 @@ let mockDndProps;
 let mockSortableContextProps;
 
 const mockEditPost = jest.fn();
+const mockSaveEntityRecord = jest.fn();
 const mockRelationEditorProps = [];
 
-jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 jest.mock( '@wordpress/components', () => {
 	const { createElement, forwardRef } = require( '@wordpress/element' );
 
@@ -66,6 +66,10 @@ jest.mock( '@wordpress/components', () => {
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: jest.fn(),
 	useSelect: jest.fn(),
+} ) );
+
+jest.mock( '@wordpress/core-data', () => ( {
+	store: { name: 'core' },
 } ) );
 
 jest.mock( '@wordpress/editor', () => ( {
@@ -182,7 +186,12 @@ jest.mock( '../../../src/components/relations/RelationEditor', () => ( {
 	},
 } ) );
 
-import apiFetch from '@wordpress/api-fetch';
+const mockRelationTargetStatuses = { current: {} };
+jest.mock( '../../../src/hooks/useRelationTargetStatuses', () => ( {
+	__esModule: true,
+	default: () => mockRelationTargetStatuses.current,
+} ) );
+
 import { useDispatch, useSelect } from '@wordpress/data';
 import { closestCenter, pointerWithin, useDroppable } from '@dnd-kit/core';
 import { useSortable } from '@dnd-kit/sortable';
@@ -190,13 +199,17 @@ import { RowMutationContext } from '../../../src/components/EditableCell';
 import RowProperties, {
 	HIDDEN_PROPERTIES_DROP_TARGET,
 } from '../../../src/components/RowProperties';
+import {
+	ActiveEditorProvider,
+	useActiveEditor,
+} from '../../../src/components/ActiveEditorContext';
 import { COLLECTION_ROWS_CHANGED_EVENT } from '../../../src/hooks/rowInvalidation';
 
 describe( 'RowProperties', () => {
 	beforeEach( () => {
 		mockDndProps = null;
 		mockSortableContextProps = null;
-		apiFetch.mockReset();
+		mockSaveEntityRecord.mockReset();
 		closestCenter.mockReset();
 		pointerWithin.mockReset();
 		useDroppable.mockReturnValue( {
@@ -213,7 +226,10 @@ describe( 'RowProperties', () => {
 		} );
 		mockEditPost.mockReset();
 		mockRelationEditorProps.length = 0;
-		useDispatch.mockReturnValue( { editPost: mockEditPost } );
+		useDispatch.mockReturnValue( {
+			editPost: mockEditPost,
+			saveEntityRecord: mockSaveEntityRecord,
+		} );
 		useSelect.mockReturnValue( {
 			title: 'Current title',
 			meta: { 'field-7': 'Open' },
@@ -221,7 +237,7 @@ describe( 'RowProperties', () => {
 		} );
 	} );
 
-	it( 'shows icons for collection and internal fields, but not title', () => {
+	it( 'shows icons for collection fields, but not title', () => {
 		render(
 			<RowProperties
 				fields={ [
@@ -238,13 +254,6 @@ describe( 'RowProperties', () => {
 						cortextRecordId: 7,
 						editable: true,
 					},
-					{
-						id: 'created_at',
-						label: 'Created',
-						cortextFieldType: 'datetime',
-						editable: false,
-						getValue: () => '2026-05-23T10:00:00',
-					},
 				] }
 				row={ {} }
 			/>
@@ -259,14 +268,6 @@ describe( 'RowProperties', () => {
 			)
 		).toBeInTheDocument();
 
-		const createdLabel = screen
-			.getByText( 'Created' )
-			.closest( '.cortext-row-detail__property-label' );
-		expect(
-			createdLabel.querySelector(
-				'.cortext-row-detail__property-type-icon[data-cortext-system-field="created_at"]'
-			)
-		).toBeInTheDocument();
 		expect( screen.queryByText( 'Title' ) ).not.toBeInTheDocument();
 	} );
 
@@ -351,9 +352,9 @@ describe( 'RowProperties', () => {
 		expect( handle ).not.toHaveFocus();
 	} );
 
-	it( 'keeps text-like properties single-line while saving a minimal row patch', async () => {
+	it( 'keeps text-like properties on one line and saves only the changed field', async () => {
 		jest.useFakeTimers();
-		apiFetch.mockResolvedValue( {
+		mockSaveEntityRecord.mockResolvedValue( {
 			id: 99,
 			title: { raw: 'Current title', rendered: 'Current title' },
 			meta: { 'field-7': 'https://example.com bad' },
@@ -388,7 +389,7 @@ describe( 'RowProperties', () => {
 			} );
 
 			expect( input ).toHaveValue( 'https://example.com bad' );
-			expect( apiFetch ).not.toHaveBeenCalled();
+			expect( mockSaveEntityRecord ).not.toHaveBeenCalled();
 
 			await act( async () => {
 				jest.advanceTimersByTime( 500 );
@@ -396,18 +397,379 @@ describe( 'RowProperties', () => {
 			} );
 
 			await waitFor( () =>
-				expect( apiFetch ).toHaveBeenCalledWith( {
-					path: '/wp/v2/crtxt_documents/99',
-					method: 'POST',
-					data: {
+				expect( mockSaveEntityRecord ).toHaveBeenCalledWith(
+					'postType',
+					'crtxt_document',
+					{
+						id: 99,
 						meta: { 'field-7': 'https://example.com bad' },
 					},
-				} )
+					{ throwOnError: true }
+				)
 			);
 			expect( mockEditPost ).not.toHaveBeenCalled();
 		} finally {
 			jest.useRealTimers();
 		}
+	} );
+
+	function renderUrlProperty() {
+		const captured = {};
+		function CaptureFlush() {
+			captured.flush = useActiveEditor().flushActiveEditor;
+			return null;
+		}
+		render(
+			<ActiveEditorProvider>
+				<CaptureFlush />
+				<RowProperties
+					fields={ [
+						{
+							id: 'field-7',
+							label: 'Website',
+							cortextFieldType: 'url',
+							editable: true,
+						},
+					] }
+					row={ { id: 99 } }
+				/>
+			</ActiveEditorProvider>
+		);
+		fireEvent.change( screen.getByRole( 'textbox', { name: 'Website' } ), {
+			target: { value: 'https://example.com' },
+		} );
+		return () => captured.flush();
+	}
+
+	it( 'saves a debounced property edit when an action flushes pending saves', async () => {
+		mockSaveEntityRecord.mockResolvedValue( { id: 99, meta: {} } );
+		const flushPendingSaves = renderUrlProperty();
+
+		let didFlush;
+		await act( async () => {
+			didFlush = await flushPendingSaves();
+		} );
+		expect( didFlush ).toBe( true );
+		expect( mockSaveEntityRecord ).toHaveBeenCalledWith(
+			'postType',
+			'crtxt_document',
+			{ id: 99, meta: { 'field-7': 'https://example.com' } },
+			{ throwOnError: true }
+		);
+	} );
+
+	it( 'reports a failed property save when an action flushes pending saves', async () => {
+		mockSaveEntityRecord.mockRejectedValue( new Error( 'offline' ) );
+		const flushPendingSaves = renderUrlProperty();
+
+		let didFlush;
+		await act( async () => {
+			didFlush = await flushPendingSaves();
+		} );
+		expect( didFlush ).toBe( false );
+	} );
+
+	it( 'registers a collection save barrier that flushes and retries debounced edits', async () => {
+		jest.useFakeTimers();
+		let flushPendingSaves;
+		const unregister = jest.fn();
+		const registerPendingSaveFlusher = jest.fn( ( id, flush ) => {
+			flushPendingSaves = flush;
+			return unregister;
+		} );
+		mockSaveEntityRecord
+			.mockRejectedValueOnce( new Error( 'Status could not be saved.' ) )
+			.mockResolvedValueOnce( {
+				id: 99,
+				meta: { 'field-7': 'Doing' },
+			} );
+
+		try {
+			const { unmount } = render(
+				<RowProperties
+					collectionId={ 7 }
+					fields={ [
+						{
+							id: 'field-7',
+							label: 'Status',
+							cortextFieldType: 'text',
+							editable: true,
+						},
+					] }
+					registerPendingSaveFlusher={ registerPendingSaveFlusher }
+					row={ { id: 99, meta: { 'field-7': 'Open' } } }
+				/>
+			);
+
+			expect( registerPendingSaveFlusher ).toHaveBeenCalledWith(
+				7,
+				expect.any( Function )
+			);
+			fireEvent.change(
+				screen.getByRole( 'textbox', { name: 'Status' } ),
+				{ target: { value: 'Doing' } }
+			);
+
+			await expect(
+				act( async () => flushPendingSaves() )
+			).rejects.toThrow( 'Status could not be saved.' );
+			expect( mockSaveEntityRecord ).toHaveBeenCalledTimes( 1 );
+			expect(
+				await screen.findByText( 'Status could not be saved.' )
+			).toBeInTheDocument();
+
+			await act( async () => flushPendingSaves() );
+			expect( mockSaveEntityRecord ).toHaveBeenCalledTimes( 2 );
+			act( () => jest.advanceTimersByTime( 500 ) );
+			expect( mockSaveEntityRecord ).toHaveBeenCalledTimes( 2 );
+
+			unmount();
+			expect( unregister ).toHaveBeenCalledWith( expect.any( Promise ) );
+		} finally {
+			jest.useRealTimers();
+		}
+	} );
+
+	it( 'leaves a failed save for the collection barrier when the window loses focus', async () => {
+		jest.useFakeTimers();
+		let flushPendingSaves;
+		const registerPendingSaveFlusher = jest.fn( ( id, flush ) => {
+			flushPendingSaves = flush;
+			return jest.fn();
+		} );
+		mockSaveEntityRecord
+			.mockRejectedValueOnce( new Error( 'Status could not be saved.' ) )
+			.mockResolvedValueOnce( {
+				id: 99,
+				meta: { 'field-7': 'Doing' },
+			} );
+
+		try {
+			render(
+				<RowProperties
+					collectionId={ 7 }
+					fields={ [
+						{
+							id: 'field-7',
+							label: 'Status',
+							cortextFieldType: 'text',
+							editable: true,
+						},
+					] }
+					registerPendingSaveFlusher={ registerPendingSaveFlusher }
+					row={ { id: 99, meta: { 'field-7': 'Open' } } }
+				/>
+			);
+
+			fireEvent.change(
+				screen.getByRole( 'textbox', { name: 'Status' } ),
+				{ target: { value: 'Doing' } }
+			);
+			await act( async () => {
+				jest.advanceTimersByTime( 500 );
+				await Promise.resolve();
+			} );
+			expect(
+				await screen.findByText( 'Status could not be saved.' )
+			).toBeInTheDocument();
+			expect( mockSaveEntityRecord ).toHaveBeenCalledTimes( 1 );
+
+			await act( async () => {
+				window.dispatchEvent( new Event( 'blur' ) );
+				await Promise.resolve();
+			} );
+			expect( mockSaveEntityRecord ).toHaveBeenCalledTimes( 1 );
+
+			await act( async () => flushPendingSaves() );
+			expect( mockSaveEntityRecord ).toHaveBeenCalledTimes( 2 );
+		} finally {
+			jest.useRealTimers();
+		}
+	} );
+
+	it( 'hands its pending flush promise to the parent registry on unmount', async () => {
+		let resolveSave;
+		const unregister = jest.fn();
+		mockSaveEntityRecord.mockImplementation(
+			() =>
+				new Promise( ( resolve ) => {
+					resolveSave = resolve;
+				} )
+		);
+		const { unmount } = render(
+			<RowProperties
+				collectionId={ 7 }
+				fields={ [
+					{
+						id: 'field-7',
+						label: 'Status',
+						cortextFieldType: 'text',
+						editable: true,
+					},
+				] }
+				registerPendingSaveFlusher={ () => unregister }
+				row={ { id: 99, meta: { 'field-7': 'Open' } } }
+			/>
+		);
+
+		fireEvent.change( screen.getByRole( 'textbox', { name: 'Status' } ), {
+			target: { value: 'Doing' },
+		} );
+		unmount();
+
+		expect( mockSaveEntityRecord ).toHaveBeenCalledTimes( 1 );
+		expect( unregister ).toHaveBeenCalledWith( expect.any( Promise ) );
+		const orphanedSave = unregister.mock.calls[ 0 ][ 0 ];
+		let settled = false;
+		orphanedSave.then( () => {
+			settled = true;
+		} );
+		await act( async () => Promise.resolve() );
+		expect( settled ).toBe( false );
+
+		await act( async () => {
+			resolveSave( { id: 99, meta: { 'field-7': 'Doing' } } );
+			await orphanedSave;
+		} );
+		expect( settled ).toBe( true );
+	} );
+
+	it( 'blocks saves synchronously while collection removal owns the lock', async () => {
+		jest.useFakeTimers();
+		let locked = false;
+		const isCollectionSaveLocked = jest.fn( () => locked );
+		mockSaveEntityRecord.mockResolvedValue( {
+			id: 99,
+			meta: { 'field-7': 'Done' },
+		} );
+		const field = {
+			id: 'field-7',
+			label: 'Status',
+			cortextFieldType: 'text',
+			editable: true,
+		};
+
+		try {
+			const { container, rerender } = render(
+				<RowProperties
+					collectionId={ 7 }
+					fields={ [ field ] }
+					isCollectionSaveLocked={ isCollectionSaveLocked }
+					row={ { id: 99, meta: { 'field-7': 'Open' } } }
+				/>
+			);
+
+			// Flip only the authoritative ref read by the callback. This models
+			// the same event turn as the remove click, before React rerenders.
+			locked = true;
+			fireEvent.change(
+				screen.getByRole( 'textbox', { name: 'Status' } ),
+				{ target: { value: 'Blocked' } }
+			);
+			act( () => jest.advanceTimersByTime( 500 ) );
+			expect( mockSaveEntityRecord ).not.toHaveBeenCalled();
+
+			rerender(
+				<RowProperties
+					collectionId={ 7 }
+					fields={ [ field ] }
+					isCollectionSaveLocked={ isCollectionSaveLocked }
+					isSaveLocked
+					row={ { id: 99, meta: { 'field-7': 'Open' } } }
+				/>
+			);
+			expect(
+				screen.queryByRole( 'textbox', { name: 'Status' } )
+			).toBeNull();
+			expect(
+				container.querySelector(
+					'.cortext-row-detail__properties--rows'
+				)
+			).toHaveAttribute( 'aria-disabled', 'true' );
+
+			locked = false;
+			rerender(
+				<RowProperties
+					collectionId={ 7 }
+					fields={ [ field ] }
+					isCollectionSaveLocked={ isCollectionSaveLocked }
+					row={ { id: 99, meta: { 'field-7': 'Open' } } }
+				/>
+			);
+			fireEvent.change(
+				screen.getByRole( 'textbox', { name: 'Status' } ),
+				{ target: { value: 'Done' } }
+			);
+			await act( async () => {
+				jest.advanceTimersByTime( 500 );
+				await Promise.resolve();
+			} );
+			expect( mockSaveEntityRecord ).toHaveBeenCalledTimes( 1 );
+		} finally {
+			jest.useRealTimers();
+		}
+	} );
+
+	it( 'keeps draining edits queued while the save barrier is in flight', async () => {
+		let flushPendingSaves;
+		const requests = [];
+		mockSaveEntityRecord.mockImplementation(
+			() =>
+				new Promise( ( resolve ) => {
+					requests.push( resolve );
+				} )
+		);
+		render(
+			<RowProperties
+				collectionId={ 7 }
+				fields={ [
+					{
+						id: 'field-7',
+						label: 'Status',
+						cortextFieldType: 'text',
+						editable: true,
+					},
+				] }
+				registerPendingSaveFlusher={ ( id, flush ) => {
+					flushPendingSaves = flush;
+					return () => {};
+				} }
+				row={ { id: 99, meta: { 'field-7': 'Open' } } }
+			/>
+		);
+
+		fireEvent.change( screen.getByRole( 'textbox', { name: 'Status' } ), {
+			target: { value: 'Doing' },
+		} );
+		let barrier;
+		act( () => {
+			barrier = flushPendingSaves();
+		} );
+		expect( mockSaveEntityRecord ).toHaveBeenCalledTimes( 1 );
+
+		fireEvent.change( screen.getByRole( 'textbox', { name: 'Status' } ), {
+			target: { value: 'Done' },
+		} );
+		await act( async () => {
+			requests[ 0 ]( { id: 99, meta: { 'field-7': 'Doing' } } );
+			await Promise.resolve();
+		} );
+		await waitFor( () =>
+			expect( mockSaveEntityRecord ).toHaveBeenCalledTimes( 2 )
+		);
+
+		let barrierSettled = false;
+		barrier.then( () => {
+			barrierSettled = true;
+		} );
+		await act( async () => Promise.resolve() );
+		expect( barrierSettled ).toBe( false );
+
+		await act( async () => {
+			requests[ 1 ]( { id: 99, meta: { 'field-7': 'Done' } } );
+			await barrier;
+		} );
+		expect( barrierSettled ).toBe( true );
 	} );
 
 	it( 'shows row meta updates from the table over stale editor meta', () => {
@@ -443,9 +805,9 @@ describe( 'RowProperties', () => {
 		);
 	} );
 
-	it( 'keeps a saved property visible until the row fallback catches up', async () => {
+	it( 'keeps a saved value visible while the row fallback catches up', async () => {
 		jest.useFakeTimers();
-		apiFetch.mockResolvedValue( {
+		mockSaveEntityRecord.mockResolvedValue( {
 			id: 99,
 			meta: { 'field-7': 'Doing' },
 		} );
@@ -516,10 +878,85 @@ describe( 'RowProperties', () => {
 		}
 	} );
 
+	it( 'saves a place with its coordinates and links to where it is', async () => {
+		let resolveSave;
+		mockSaveEntityRecord.mockReturnValue(
+			new Promise( ( resolve ) => {
+				resolveSave = resolve;
+			} )
+		);
+		const fields = [
+			{
+				id: 'field-8',
+				label: 'Office',
+				cortextFieldType: 'place',
+				editable: true,
+			},
+		];
+		render(
+			<RowProperties
+				fields={ fields }
+				row={ {
+					id: 99,
+					meta: {
+						'field-8': 'Madrid',
+						'place-coords-8': '40.4168,-3.7038',
+					},
+				} }
+			/>
+		);
+		// The components mock renders the link button as a button.
+		const mapLink = () =>
+			screen.getByRole( 'button', { name: 'Open in OpenStreetMap' } );
+		expect( mapLink() ).toHaveAttribute(
+			'href',
+			expect.stringContaining( 'mlat=40.4168&mlon=-3.7038' )
+		);
+
+		fireEvent.change(
+			screen.getByRole( 'searchbox', { name: 'Search for a place' } ),
+			{ target: { value: 'Porto' } }
+		);
+		await act( async () => {
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Use “Porto”' } )
+			);
+		} );
+
+		expect( mockSaveEntityRecord ).toHaveBeenCalledWith(
+			'postType',
+			expect.any( String ),
+			{ id: 99, meta: { 'field-8': 'Porto', 'place-coords-8': '' } },
+			{ throwOnError: true }
+		);
+		// While it saves, the link already follows the new place.
+		expect( mapLink() ).toHaveAttribute(
+			'href',
+			'https://www.openstreetmap.org/search?query=Porto'
+		);
+
+		await act( async () => {
+			resolveSave( {
+				id: 99,
+				meta: {
+					'field-8': 'Porto',
+					'place-coords-8': '41.1579,-8.6291',
+				},
+			} );
+		} );
+
+		await waitFor( () =>
+			expect( mapLink() ).toHaveAttribute(
+				'href',
+				expect.stringContaining( 'mlat=41.1579&mlon=-8.6291' )
+			)
+		);
+	} );
+
 	it( 'keeps field save responses from overwriting other edited fields', async () => {
 		jest.useFakeTimers();
 		const resolvers = [];
-		apiFetch.mockImplementation(
+		mockSaveEntityRecord.mockImplementation(
 			() =>
 				new Promise( ( resolve ) => {
 					resolvers.push( resolve );
@@ -569,16 +1006,20 @@ describe( 'RowProperties', () => {
 				await Promise.resolve();
 			} );
 
-			expect( apiFetch ).toHaveBeenNthCalledWith( 1, {
-				path: '/wp/v2/crtxt_documents/99',
-				method: 'POST',
-				data: { meta: { 'field-7': 'Doing' } },
-			} );
-			expect( apiFetch ).toHaveBeenNthCalledWith( 2, {
-				path: '/wp/v2/crtxt_documents/99',
-				method: 'POST',
-				data: { meta: { 'field-8': 'Tagged' } },
-			} );
+			expect( mockSaveEntityRecord ).toHaveBeenNthCalledWith(
+				1,
+				'postType',
+				'crtxt_document',
+				{ id: 99, meta: { 'field-7': 'Doing' } },
+				{ throwOnError: true }
+			);
+			expect( mockSaveEntityRecord ).toHaveBeenNthCalledWith(
+				2,
+				'postType',
+				'crtxt_document',
+				{ id: 99, meta: { 'field-8': 'Tagged' } },
+				{ throwOnError: true }
+			);
 
 			await act( async () => {
 				resolvers[ 1 ]( {
@@ -734,6 +1175,35 @@ describe( 'RowProperties', () => {
 		expect( score ).toHaveValue( '42' );
 	} );
 
+	it( 'explains a flagged rollup instead of showing it as empty', () => {
+		useSelect.mockReturnValue( {
+			title: 'Current title',
+			meta: {},
+			hydratedMeta: { 'field-7': null },
+		} );
+
+		render(
+			<RowProperties
+				fields={ [
+					{
+						id: 'field-7',
+						label: 'Total',
+						cortextFieldType: 'rollup',
+						cortextRecordId: 7,
+						cortextRollupInvalid: 'target_must_be_number',
+						editable: false,
+					},
+				] }
+				row={ {} }
+			/>
+		);
+
+		expect(
+			screen.getByText( 'Target property changed type' )
+		).toBeVisible();
+		expect( screen.queryByText( 'Empty' ) ).toBeNull();
+	} );
+
 	it( 'shows rich number displays until the value is edited', () => {
 		useSelect.mockReturnValue( {
 			title: 'Current title',
@@ -820,14 +1290,15 @@ describe( 'RowProperties', () => {
 		).not.toBeInTheDocument();
 	} );
 
-	it( 'saves relation edits through the row endpoint and updates the displayed chip', async () => {
+	it( 'saves relation edits through core-data and updates the chip from the hydrated response', async () => {
 		const refreshRows = jest.fn();
 		const onRowsChanged = jest.fn();
 		window.addEventListener( COLLECTION_ROWS_CHANGED_EVENT, onRowsChanged );
-		apiFetch.mockResolvedValue( {
+		mockSaveEntityRecord.mockResolvedValue( {
 			id: 99,
 			title: { raw: 'Source row', rendered: 'Source row' },
-			meta: {
+			meta: { 'field-7': [ 456 ] },
+			cortext_hydrated_meta: {
 				'field-7': [
 					{
 						id: 456,
@@ -883,13 +1354,15 @@ describe( 'RowProperties', () => {
 		);
 
 		await waitFor( () =>
-			expect( apiFetch ).toHaveBeenCalledWith( {
-				path: '/wp/v2/crtxt_documents/99',
-				method: 'POST',
-				data: {
+			expect( mockSaveEntityRecord ).toHaveBeenCalledWith(
+				'postType',
+				'crtxt_document',
+				{
+					id: 99,
 					meta: { 'field-7': [ 456 ] },
 				},
-			} )
+				{ throwOnError: true }
+			)
 		);
 		await screen.findByRole( 'button', { name: 'Grace Hopper' } );
 		expect( refreshRows ).toHaveBeenCalled();
@@ -904,6 +1377,94 @@ describe( 'RowProperties', () => {
 			COLLECTION_ROWS_CHANGED_EVENT,
 			onRowsChanged
 		);
+	} );
+
+	it( 'marks archived targets without hiding relation edits saved later', async () => {
+		mockRelationTargetStatuses.current = { 123: 'crtxt_archived' };
+		mockSaveEntityRecord.mockResolvedValue( {
+			id: 99,
+			meta: { 'field-7': [ 456 ] },
+			cortext_hydrated_meta: {
+				'field-7': [
+					{
+						id: 456,
+						title: { raw: 'Grace Hopper' },
+						status: 'private',
+					},
+				],
+			},
+		} );
+		useSelect.mockReturnValue( {
+			title: 'Source row',
+			meta: { 'field-7': [ '123' ] },
+			hydratedMeta: {
+				'field-7': [
+					{
+						id: 123,
+						title: { raw: 'Ada Lovelace' },
+						status: 'private',
+					},
+				],
+			},
+		} );
+		const fields = [
+			{
+				id: 'field-7',
+				label: 'Assignee',
+				cortextFieldType: 'relation',
+				editable: true,
+				relatedCollectionId: 55,
+				relationMultiple: true,
+			},
+		];
+
+		const { rerender } = render(
+			<RowProperties
+				collectionId={ 44 }
+				row={ { id: 99 } }
+				fields={ fields }
+			/>
+		);
+
+		expect( mockRelationEditorProps.at( -1 ).value ).toEqual( [
+			expect.objectContaining( { id: 123, status: 'crtxt_archived' } ),
+		] );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Ada Lovelace' } )
+		);
+		await screen.findByRole( 'button', { name: 'Grace Hopper' } );
+
+		const caughtUpRow = {
+			id: 99,
+			meta: { 'field-7': [ 456 ] },
+			cortext_hydrated_meta: {
+				'field-7': [
+					{
+						id: 456,
+						title: { raw: 'Grace Hopper' },
+						status: 'private',
+					},
+				],
+			},
+		};
+		rerender(
+			<RowProperties
+				collectionId={ 44 }
+				row={ caughtUpRow }
+				fields={ fields }
+			/>
+		);
+
+		await waitFor( () =>
+			expect( mockRelationEditorProps.at( -1 ).value ).toEqual( [
+				expect.objectContaining( { id: 456, status: 'private' } ),
+			] )
+		);
+		expect(
+			screen.getByRole( 'button', { name: 'Grace Hopper' } )
+		).toBeInTheDocument();
+		mockRelationTargetStatuses.current = {};
 	} );
 
 	it( 'uses the explicit row id to enable editable relations', () => {
