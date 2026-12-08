@@ -180,7 +180,7 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( 200, $response->get_status() );
 	}
 
-	public function test_view_context_returns_collection_rows_for_published_collection(): void {
+	public function test_view_context_returns_collection_rows_for_published_collection_except_drafts(): void {
 		wp_set_current_user( 0 );
 
 		$fixture = $this->create_collection_fixture( 'pub-visible-rows', 'text', 'publish' );
@@ -204,9 +204,9 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		);
 		sort( $titles );
 
-		$this->assertSame( 3, $data['total'] );
+		$this->assertSame( 2, $data['total'] );
 		$this->assertSame(
-			array( 'Draft row', 'Private row', 'Visible row' ),
+			array( 'Private row', 'Visible row' ),
 			$titles
 		);
 	}
