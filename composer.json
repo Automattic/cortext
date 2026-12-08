@@ -12,7 +12,8 @@
 		}
 	],
 	"require": {
-		"php": ">=8.1"
+		"php": ">=8.1",
+		"league/commonmark": "^2"
 	},
 	"require-dev": {
 		"automattic/wordbless": "dev-trunk",

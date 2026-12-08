@@ -2,7 +2,7 @@
 
 These are contributor notes for an experiment. They are not public API documentation.
 
-A synced collection gets its rows from a source instead of from people adding them, and keeps them current: GitHub issues and pull requests, or the posts of a post type on this site. The properties the source fills in, and each row's title and content, are read-only. Properties added in Cortext are the collection's own, and syncing never touches them. The whole feature sits behind the `synced-collections` experiment.
+A synced collection gets its rows from a source instead of from people adding them, and keeps them current: GitHub issues and pull requests, Linear issues, or the posts of a post type on this site. The properties the source fills in, and each row's title and content, are read-only. Properties added in Cortext are the collection's own, and syncing never touches them. The whole feature sits behind the `synced-collections` experiment.
 
 ## Storage
 
@@ -50,7 +50,15 @@ A sync asks the source for what changed since the last finished one, unless it's
 
 GitHub lists issues and pull requests together, and a new comment updates its issue. Listings go by creation date, so an item updated while a sync pages through stays on the page it was on instead of jumping past the ones still to read. A first sync lists open items and the ones updated in the last 90 days among the closed, or everything; later syncs list what was updated since the last one. Only a sync of the whole history counts as complete, so only that one takes out deleted issues. When GitHub stops taking the token, the connection is forgotten, and the collection asks whoever created it to connect again.
 
-Properties: Number, State (Open, Draft, Closed or Merged), Type when both kinds sync (stored as `issue` or `pull`, shown translated), Labels (with the nearest option color to GitHub's), Assignees, Milestone, Author, Opened, Updated, Closed and Link. A row's content is the body, then each comment in a group headed by who wrote it and when, all converted from GitHub's rendered HTML by `Cortext\Html\HtmlToBlocks`. That makes them searchable in Cortext. Images keep pointing to GitHub, so attachments in private repositories may not show.
+Properties: Number, State (Open, Draft, Closed or Merged), Type when both kinds sync (stored as `issue` or `pull`, shown translated), Labels (with the nearest option color to GitHub's), Assignees, Milestone, Author, Opened, Updated, Closed and Link. A row's content is the body, then each comment in a group headed by who wrote it and when (`Cortext\Sources\Discussion`), all converted from GitHub's rendered HTML by `Cortext\Html\HtmlToBlocks`. That makes them searchable in Cortext. Images keep pointing to GitHub, so attachments in private repositories may not show.
+
+## Linear issues
+
+`LinearIssues` syncs a Linear team's issues with the creator's Linear connection: a personal API key kept in user meta (`cortext_linear_connection`), checked with a `viewer` query when saved, which keeps the workspace's name, and never returned (`GET|PUT|DELETE /cortext/v1/linear/connection`). Linear takes the key in the `Authorization` header as it is. `GET /cortext/v1/linear/teams` lists the teams the current user's key can read, for the settings step to pick one. Its config is the team's id; `check` keeps the team's key, name, workspace and workflow states, for the label, the link to the team's issues and the Status options. `Cortext\Linear\Client` posts GraphQL to `https://api.linear.app/graphql`; a rate limit (HTTP 429, or a `RATELIMITED` error) waits for `Retry-After` or until `X-RateLimit-Requests-Reset`.
+
+A listing goes by creation date, 50 issues a page, each with its first 50 comments; an issue with more fetches the rest on its own. A first sync, or one that syncs everything, lists every issue the team has, so it's complete and takes out issues deleted or archived in Linear. Later syncs list what was updated since the last one. When Linear stops taking the key, the connection is forgotten, and the collection asks whoever created it to connect again.
+
+Properties: ID (like `ENG-12`), Status (the team's workflow states in Linear's order, with the nearest option color to each state's), Priority (stored as Linear's `0` to `4`, shown as No priority, Urgent, High, Medium and Low), Assignee, Labels and Project (with their colors), Estimate, Due date, Created, Updated, Completed and Link. A row's content is the description, then each comment in a group headed by who wrote it and when, laid out by `Cortext\Sources\Discussion` as for GitHub. Linear writes them in Markdown, which `league/commonmark`'s GitHub-flavored converter turns into HTML (HTML in the Markdown shows as text, and unsafe links lose their address) before `HtmlToBlocks`. Images uploaded to Linear need a signed-in request, so they may not show.
 
 ## Posts on this site
 
@@ -62,4 +70,4 @@ While the experiment is on, `PostTypeSync` keeps the rows current as posts are s
 
 -   Writing back to a source.
 -   Syncing in the background, or from webhooks. A collection syncs when someone opens it.
--   Other sources, like another WordPress site, Linear or Google Sheets.
+-   Other sources, like another WordPress site or Google Sheets.
