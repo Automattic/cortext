@@ -26,6 +26,7 @@ namespace Cortext\Notion;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Block\Callout;
+use Cortext\Block\Markup;
 use Cortext\Import\Report;
 use Cortext\Mention\Mention;
 
@@ -274,22 +275,22 @@ final class BlockConverter {
 				$attrs = $this->color_attributes( $data );
 				$inner = array_merge( array( $this->paragraph( $text() ) ), $this->convert_list( $children ) );
 				return array(
-					$this->block( 'core/quote', $attrs, '<blockquote' . $this->tag_attributes( 'wp-block-quote', $attrs ) . '>', '</blockquote>', $inner ),
+					Markup::block( 'core/quote', $attrs, '<blockquote' . $this->tag_attributes( 'wp-block-quote', $attrs ) . '>', '</blockquote>', $inner ),
 				);
 
 			case 'callout':
 				$body  = $text();
 				$inner = array_merge( '' === $body ? array() : array( $this->paragraph( $body ) ), $this->convert_list( $children ) );
-				return array( $this->block( 'cortext/callout', $this->callout_attributes( $data ), '', '', $inner ) );
+				return array( Markup::block( 'cortext/callout', $this->callout_attributes( $data ), '', '', $inner ) );
 
 			case 'divider':
 				return array(
-					$this->block( 'core/separator', array(), '<hr class="wp-block-separator has-alpha-channel-opacity"/>' ),
+					Markup::block( 'core/separator', array(), '<hr class="wp-block-separator has-alpha-channel-opacity"/>' ),
 				);
 
 			case 'code':
 				return array(
-					$this->block(
+					Markup::block(
 						'core/code',
 						array(),
 						'<pre class="wp-block-code"><code>' . $this->code_html( (array) ( $data['rich_text'] ?? array() ) ) . '</code></pre>'
@@ -304,7 +305,7 @@ final class BlockConverter {
 				// MathML is left empty: the editor renders it from the LaTeX
 				// when the document opens.
 				return array(
-					$this->block( 'core/math', array( 'latex' => $latex ), '<div class="wp-block-math"><math display="block"></math></div>' ),
+					Markup::block( 'core/math', array( 'latex' => $latex ), '<div class="wp-block-math"><math display="block"></math></div>' ),
 				);
 
 			case 'column_list':
@@ -620,7 +621,7 @@ final class BlockConverter {
 
 			$attrs        = ( 'to_do' === $type ? array( 'checked' => (bool) ( $data['checked'] ?? false ) ) : array() )
 				+ $this->color_attributes( $data );
-			$list_items[] = $this->block(
+			$list_items[] = Markup::block(
 				'core/list-item',
 				$attrs,
 				'<li' . $this->tag_attributes( '', $attrs ) . '>' . $this->rich_text_html( (array) ( $data['rich_text'] ?? array() ) ),
@@ -655,7 +656,7 @@ final class BlockConverter {
 	 */
 	private function list( array $list_items, bool $ordered, int $start, string $type, bool $to_do ): array {
 		if ( ! $ordered ) {
-			return $this->block( 'core/list', $to_do ? array( 'toDo' => true ) : array(), '<ul class="wp-block-list">', '</ul>', $list_items );
+			return Markup::block( 'core/list', $to_do ? array( 'toDo' => true ) : array(), '<ul class="wp-block-list">', '</ul>', $list_items );
 		}
 
 		$attrs = array( 'ordered' => true );
@@ -670,7 +671,7 @@ final class BlockConverter {
 		if ( '' !== $type ) {
 			$open .= ' style="list-style-type:' . $type . '"';
 		}
-		return $this->block( 'core/list', $attrs, $open . ' class="wp-block-list">', '</ol>', $list_items );
+		return Markup::block( 'core/list', $attrs, $open . ' class="wp-block-list">', '</ol>', $list_items );
 	}
 
 	/**
@@ -745,13 +746,13 @@ final class BlockConverter {
 			$children = is_array( $column['children'] ?? null ) ? $column['children'] : array();
 			if ( $ratio > 0 ) {
 				$width   = rtrim( rtrim( number_format( $ratio * 100, 2, '.', '' ), '0' ), '.' ) . '%';
-				$inner[] = $this->block( 'core/column', array( 'width' => $width ), '<div class="wp-block-column" style="flex-basis:' . $width . '">', '</div>', $this->convert_list( $children ) );
+				$inner[] = Markup::block( 'core/column', array( 'width' => $width ), '<div class="wp-block-column" style="flex-basis:' . $width . '">', '</div>', $this->convert_list( $children ) );
 			} else {
-				$inner[] = $this->block( 'core/column', array(), '<div class="wp-block-column">', '</div>', $this->convert_list( $children ) );
+				$inner[] = Markup::block( 'core/column', array(), '<div class="wp-block-column">', '</div>', $this->convert_list( $children ) );
 			}
 		}
 
-		return $this->block( 'core/columns', array(), '<div class="wp-block-columns">', '</div>', $inner );
+		return Markup::block( 'core/columns', array(), '<div class="wp-block-columns">', '</div>', $inner );
 	}
 
 	/**
@@ -799,7 +800,7 @@ final class BlockConverter {
 			. ( '' === $body ? '' : '<tbody>' . $body . '</tbody>' )
 			. '</table></figure>';
 
-		return array( $this->block( 'core/table', array(), $table ) );
+		return array( Markup::block( 'core/table', array(), $table ) );
 	}
 
 	/**
@@ -819,7 +820,7 @@ final class BlockConverter {
 		}
 
 		list( $name, $attrs, $html ) = $build( $url, $this->caption( $data ), $id );
-		return array( $this->block( $name, $attrs, $html ) );
+		return array( Markup::block( $name, $attrs, $html ) );
 	}
 
 	/**
@@ -842,7 +843,7 @@ final class BlockConverter {
 		}
 
 		return array(
-			$this->block(
+			Markup::block(
 				'core/file',
 				( 0 === $id ? array() : array( 'id' => $id ) ) + array(
 					'href'               => esc_url_raw( $url ),
@@ -868,7 +869,7 @@ final class BlockConverter {
 		}
 
 		return array(
-			$this->block(
+			Markup::block(
 				'core/embed',
 				array( 'url' => $url ),
 				'<figure class="wp-block-embed"><div class="wp-block-embed__wrapper">' . "\n" . $this->escape( $url ) . "\n" . '</div>' . $this->caption( $data ) . '</figure>'
@@ -965,12 +966,12 @@ final class BlockConverter {
 			}
 			$attrs = array( 'collectionId' => $collection_id );
 			if ( null === $view || null === $this->view_for ) {
-				$out[] = $this->block( 'cortext/data-view', $attrs );
+				$out[] = Markup::block( 'cortext/data-view', $attrs );
 				continue;
 			}
 			$translated              = ( $this->view_for )( $collection_id, $view, (array) ( $data['cortext_properties'] ?? array() ) );
 			$attrs['view']           = $translated['view'];
-			$converted               = $this->block( 'cortext/data-view', $attrs );
+			$converted               = Markup::block( 'cortext/data-view', $attrs );
 			$converted['sourceView'] = $view;
 			$out[]                   = $converted;
 			foreach ( $translated['notes'] as $note ) {
@@ -1079,11 +1080,11 @@ final class BlockConverter {
 	}
 
 	private function paragraph( string $html, array $attrs = array() ): array {
-		return $this->block( 'core/paragraph', $attrs, '<p' . $this->tag_attributes( '', $attrs ) . '>' . $html . '</p>' );
+		return Markup::block( 'core/paragraph', $attrs, '<p' . $this->tag_attributes( '', $attrs ) . '>' . $html . '</p>' );
 	}
 
 	private function heading( string $html, int $level, array $attrs = array() ): array {
-		return $this->block(
+		return Markup::block(
 			'core/heading',
 			( 2 === $level ? array() : array( 'level' => $level ) ) + $attrs,
 			"<h{$level}" . $this->tag_attributes( 'wp-block-heading', $attrs ) . ">{$html}</h{$level}>"
@@ -1100,39 +1101,12 @@ final class BlockConverter {
 	 */
 	private function details( string $summary, array $children, array $attrs = array() ): array {
 		$summary = '' === $summary ? 'Details' : $summary;
-		return $this->block(
+		return Markup::block(
 			'core/details',
 			$attrs,
 			'<details' . $this->tag_attributes( 'wp-block-details', $attrs ) . '><summary>' . $summary . '</summary>',
 			'</details>',
 			$this->convert_list( $children )
-		);
-	}
-
-	/**
-	 * A parsed-block array. `$open` and `$close` wrap the inner blocks; a
-	 * block without inner blocks puts all its HTML in `$open`.
-	 *
-	 * @param string $name   Block name.
-	 * @param array  $attrs  Comment attributes.
-	 * @param string $open   HTML before the inner blocks.
-	 * @param string $close  HTML after the inner blocks.
-	 * @param array  $inner  Inner parsed blocks.
-	 */
-	private function block( string $name, array $attrs = array(), string $open = '', string $close = '', array $inner = array() ): array {
-		$content = array_merge( array( $open ), array_fill( 0, count( $inner ), null ) );
-		if ( '' !== $close ) {
-			$content[] = $close;
-		}
-
-		return array(
-			'blockName'    => $name,
-			'attrs'        => $attrs,
-			'innerBlocks'  => $inner,
-			'innerHTML'    => $open . $close,
-			// A block with no markup of its own, like a callout, is only
-			// its inner blocks.
-			'innerContent' => '' === $open && '' === $close ? array_fill( 0, count( $inner ), null ) : $content,
 		);
 	}
 
@@ -1352,8 +1326,7 @@ final class BlockConverter {
 			}
 		}
 
-		$html = str_replace( '[', '&#91;', $this->escape( $text ) );
-		return (string) preg_replace( '/^(\s*https?:)\/\/([^\s<>"]+\s*)$/m', '$1&#47;&#47;$2', $html );
+		return Markup::code( $this->escape( $text ) );
 	}
 
 	/**
