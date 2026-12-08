@@ -68,8 +68,8 @@ test.describe( 'Synced collections', () => {
 		await page
 			.getByRole( 'menuitem', { name: 'Synced collection…' } )
 			.click();
-		// GitHub is the only source so far, so the dialog opens on it.
 		const dialog = page.getByRole( 'dialog' );
+		await dialog.getByText( 'GitHub', { exact: true } ).click();
 
 		await dialog.getByLabel( 'GitHub token' ).fill( FAKE_TOKEN );
 		await dialog.getByRole( 'button', { name: 'Connect GitHub' } ).click();
