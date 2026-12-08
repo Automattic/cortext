@@ -1208,7 +1208,7 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		add_filter( 'get_post_metadata_by_mid', $row_by_mid, 11, 2 );
 
 		$field = new Field();
-		// XML-RPC custom fields update the existing row without a key.
+		// A write by meta row ID can leave the key out.
 		$this->assertFalse( $field->guard_collection_field_list_by_mid( null, $meta_id, (string) $foreign_field_id, false ) );
 		$this->assertFalse( $field->guard_collection_field_list_by_mid( null, $meta_id, (string) $foreign_field_id, 'cortext_fields' ) );
 		$this->assertNull( $field->guard_collection_field_list_by_mid( null, $meta_id, (string) $own_field_id, false ) );
