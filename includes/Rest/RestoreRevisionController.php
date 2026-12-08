@@ -15,6 +15,8 @@ use Cortext\Editor\RevisionMetaFormat;
 use Cortext\Editor\RevisionThrottle;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\FieldValues\FieldValueIndex;
+use Cortext\FieldValues\PlaceValue;
+use Cortext\FieldValues\TextValue;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
@@ -246,7 +248,7 @@ final class RestoreRevisionController {
 	 *     post:array{post_title:string,post_content:string,post_excerpt:string},
 	 *     schema:array<string,mixed[]>,
 	 *     identity:array<string,mixed[]>,
-	 *     fields:array<int,array{type:string,values:mixed[],collection_id:int,relation?:array}>,
+	 *     fields:array<int,array{type:string,values:mixed[],collection_id:int,relation?:array,coords?:mixed[]|null}>,
 	 *     collections:int[]
 	 * }|WP_Error
 	 */
@@ -318,10 +320,38 @@ final class RestoreRevisionController {
 				}
 				$field['relation'] = $prepared;
 			}
+			if ( PlaceValue::TYPE === $field_type ) {
+				$field['coords'] = $this->place_coords_restore( $post_id, $revision_id, $field_id, $values );
+			}
 			$plan['fields'][ $field_id ] = $field;
 		}
 
 		return $plan;
+	}
+
+	/**
+	 * Returns the coordinates to restore with a place, or null to keep the
+	 * live ones.
+	 *
+	 * Coordinates belong to the place text they were found for, as in
+	 * Document's REST write path. Revisions stored before coordinates were
+	 * revisioned carry none: those keep the live coordinates when the text
+	 * stays the same and clear them when it changes.
+	 *
+	 * @param int     $post_id     Document being restored.
+	 * @param int     $revision_id Revision being restored.
+	 * @param int     $field_id    Place field ID.
+	 * @param mixed[] $values      Place text stored on the revision.
+	 * @return mixed[]|null
+	 */
+	private function place_coords_restore( int $post_id, int $revision_id, int $field_id, array $values ): ?array {
+		$coords = get_post_meta( $revision_id, PlaceValue::coords_key( $field_id ), false );
+		if ( array() !== $coords ) {
+			return $coords;
+		}
+
+		$live_text = (string) get_post_meta( $post_id, Relations::meta_key( $field_id ), true );
+		return TextValue::normalize( $values[0] ?? '' ) === $live_text ? null : array();
 	}
 
 	/**
@@ -403,6 +433,13 @@ final class RestoreRevisionController {
 					Relations::meta_key( $field_id ),
 					$field['values']
 				);
+				if ( isset( $field['coords'] ) ) {
+					$this->replace_meta_values(
+						$post_id,
+						PlaceValue::coords_key( $field_id ),
+						$field['coords']
+					);
+				}
 				++$restored['fields'];
 			}
 

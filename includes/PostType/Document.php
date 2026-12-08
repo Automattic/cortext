@@ -778,6 +778,7 @@ final class Document {
 						'type'              => 'string',
 						'single'            => true,
 						'show_in_rest'      => true,
+						'revisions_enabled' => true,
 						'sanitize_callback' => array( PlaceValue::class, 'normalize_coords' ),
 					)
 				);

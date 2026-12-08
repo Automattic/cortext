@@ -11,6 +11,7 @@ namespace Cortext\Tests;
 
 use Cortext\Documents;
 use Cortext\Editor\RevisionMetaFormat;
+use Cortext\FieldValues\PlaceValue;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
@@ -486,7 +487,7 @@ final class Test_Rest_Restore_Revision_Controller extends BaseTestCase {
 		$formula_id    = $this->create_field(
 			'Doubled',
 			'formula',
-			array( 'expression' => "prop(\"Amount\") * 2" )
+			array( 'expression' => 'prop("Amount") * 2' )
 		);
 		add_post_meta( $collection_id, 'cortext_fields', (string) $number_id );
 		add_post_meta( $collection_id, 'cortext_fields', (string) $formula_id );
@@ -535,6 +536,56 @@ final class Test_Rest_Restore_Revision_Controller extends BaseTestCase {
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( 'Old', get_post_meta( $row_id, Relations::meta_key( $name_id ), true ) );
 		$this->assertSame( '7', (string) get_post_meta( $row_id, Relations::meta_key( $id_field_id ), true ) );
+	}
+
+	/**
+	 * A place keeps the coordinates found for its text.
+	 *
+	 * @dataProvider place_coords_provider
+	 *
+	 * @param string      $revision_text   Place text on the revision.
+	 * @param string|null $revision_coords Coordinates on the revision, or null when it has none.
+	 * @param string      $expected        Coordinates on the row after the restore.
+	 */
+	public function test_restore_keeps_place_coordinates_with_their_text( string $revision_text, ?string $revision_coords, string $expected ): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$collection_id = $this->create_collection();
+		$place_id      = $this->create_field( 'Where', PlaceValue::TYPE );
+		add_post_meta( $collection_id, 'cortext_fields', (string) $place_id );
+		$row_id = $this->create_row( $collection_id );
+		update_post_meta( $row_id, Relations::meta_key( $place_id ), 'Tokyo' );
+		update_post_meta( $row_id, PlaceValue::coords_key( $place_id ), '35.68,139.69' );
+
+		$revision_id = $this->create_revision( $row_id );
+		$this->add_revision_meta( $revision_id, Relations::meta_key( $place_id ), $revision_text );
+		if ( null !== $revision_coords ) {
+			$this->add_revision_meta( $revision_id, PlaceValue::coords_key( $place_id ), $revision_coords );
+		}
+
+		$response = $this->restore_revision( $row_id, $revision_id );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( $revision_text, get_post_meta( $row_id, Relations::meta_key( $place_id ), true ) );
+		$this->assertSame( $expected, get_post_meta( $row_id, PlaceValue::coords_key( $place_id ), true ) );
+	}
+
+	public function test_revisions_store_place_coordinates(): void {
+		$place_id = $this->create_field( 'Where', PlaceValue::TYPE );
+
+		( new Document() )->register_field_meta();
+
+		$keys = wp_post_revision_meta_keys( Document::POST_TYPE );
+		$this->assertContains( Relations::meta_key( $place_id ), $keys );
+		$this->assertContains( PlaceValue::coords_key( $place_id ), $keys );
+	}
+
+	public static function place_coords_provider(): array {
+		return array(
+			'revision carries coordinates'    => array( 'Lisbon', '38.72,-9.14', '38.72,-9.14' ),
+			'older revision, different place' => array( 'Lisbon', null, '' ),
+			'older revision, same place'      => array( 'Tokyo', null, '35.68,139.69' ),
+		);
 	}
 
 	public function test_restore_uses_cached_meta_when_snapshot_prunes_selected_revision(): void {
