@@ -29,7 +29,8 @@ final class FormulaTranslator {
 	/**
 	 * Notion property types a Cortext formula can't read as Notion's do:
 	 * the dates live on the built-in Created and Last edited, which have
-	 * other names, and the people come in as text.
+	 * other names, and the people come in as Person properties, which
+	 * formulas don't read.
 	 */
 	private const UNKEPT_TYPES = array( 'created_time', 'last_edited_time', 'created_by', 'last_edited_by' );
 
