@@ -109,7 +109,12 @@ final class Themes {
 					? $family['palettes'][ array_search( $other, $schemes, true ) ]['slug']
 					: '';
 
-				$palettes[ $palette['slug'] ] = self::derive( $palette, $family['name'], $pair );
+				$palettes[ $palette['slug'] ] = self::derive( $palette, $family['name'], $pair ) + array_filter(
+					array(
+						'group'    => $family['group'],
+						'official' => $palette['official'] ?? '',
+					)
+				);
 			}
 		}
 		return $palettes;
@@ -202,6 +207,8 @@ final class Themes {
 
 		return array() === $palettes ? null : array(
 			'name'     => sanitize_text_field( $family['name'] ),
+			// Cortext's own families, or classic editor themes.
+			'group'    => in_array( $family['group'] ?? null, array( 'cortext', 'classic' ), true ) ? $family['group'] : 'classic',
 			'palettes' => $palettes,
 		);
 	}
@@ -241,6 +248,10 @@ final class Themes {
 			'scheme' => Color::is_light( $colors['surface'] ) ? 'light' : 'dark',
 			'colors' => $colors,
 		);
+		// A classic theme's own name for this side, like "Latte".
+		if ( is_string( $palette['official'] ?? null ) ) {
+			$clean['official'] = sanitize_text_field( $palette['official'] );
+		}
 
 		if ( isset( $palette['sidebarColors'] ) ) {
 			$names   = array_merge( self::SIDEBAR_COLORS, isset( $palette['sidebarColors']['danger'] ) ? array( 'danger' ) : array() );
@@ -341,6 +352,34 @@ final class Themes {
 					'heading-weight' => '800',
 				),
 			),
+		);
+	}
+
+	/**
+	 * The looks, keyed by id: a palette pair, an interface and a document
+	 * style made to go together, named alike. Only the layers are stored;
+	 * the picker infers the look from them.
+	 *
+	 * @return array<string, array{label: string, description: string, palettes: array{light: string, dark: string}, interface: string, style: string}>
+	 */
+	public static function looks(): array {
+		$look = static fn ( string $label, string $description, string $id, string $style ): array => array(
+			'label'       => $label,
+			'description' => $description,
+			'palettes'    => array(
+				'light' => $id . '-light',
+				'dark'  => $id . '-dark',
+			),
+			'interface'   => $id,
+			'style'       => $style,
+		);
+		return array(
+			'cortext'   => $look( __( 'Cortext', 'cortext' ), __( 'The default: quiet, with cyan for the main action', 'cortext' ), 'cortext', 'cortext' ),
+			'wordpress' => $look( __( 'WordPress', 'cortext' ), __( 'Feels like the rest of wp-admin', 'cortext' ), 'wordpress', 'cortext' ),
+			'margin'    => $look( __( 'Margin', 'cortext' ), __( 'A calm notes app: warm grays, soft corners', 'cortext' ), 'margin', 'margin' ),
+			'doodle'    => $look( __( 'Doodle', 'cortext' ), __( 'A whiteboard: drawn lines and handwriting', 'cortext' ), 'doodle', 'doodle' ),
+			'console'   => $look( __( 'Console', 'cortext' ), __( 'A terminal: monospace, phosphor green, square corners', 'cortext' ), 'console', 'console' ),
+			'gazette'   => $look( __( 'Gazette', 'cortext' ), __( 'An old newspaper: newsprint, ink, ruled lines', 'cortext' ), 'gazette', 'gazette' ),
 		);
 	}
 
@@ -847,12 +886,16 @@ final class Themes {
 	}
 
 	/**
-	 * What the pickers show: each palette with its family, scheme, pair and four
-	 * swatches (surface, sidebar, ink, accent), the palettes whose CSS the
-	 * page printed, and each style with the fonts for its specimen.
+	 * What the pickers show: each palette with its family, group, scheme,
+	 * pair, official name and five swatches (surface, sidebar, ink,
+	 * accent, and the sidebar's ink, which differs where the palette paints
+	 * its sidebar apart), the palettes whose CSS the page printed, each
+	 * style with the
+	 * fonts for its specimen, each interface with its tokens for its
+	 * thumbnail, and the looks.
 	 *
 	 * @param int $user_id User whose own palettes come along.
-	 * @return array{palettes: array<int, array<string, mixed>>, printedPalettes: array<string>, styles: array<int, array<string, string>>, interfaces: array<int, array<string, string>>}
+	 * @return array{palettes: array<int, array<string, mixed>>, printedPalettes: array<string>, styles: array<int, array<string, string>>, interfaces: array<int, array<string, mixed>>, looks: array<int, array<string, mixed>>}
 	 */
 	public static function client_data( int $user_id ): array {
 		$palettes = array();
@@ -864,9 +907,11 @@ final class Themes {
 				'family'   => $palette['family'],
 				'scheme'   => $palette['scheme'],
 				'pair'     => $palette['pair'],
+				'group'    => $palette['group'] ?? '',
+				'official' => $palette['official'] ?? '',
 				// Written out in full: they seed new palettes, which store
 				// `#rrggbb`.
-				'swatches' => array_map( array( Color::class, 'long_hex' ), array( $tokens['canvas-surface'], $palette['sidebar']['sidebar-surface'] ?? $tokens['sidebar-surface'], $tokens['text-strong'], $tokens['accent'] ) ),
+				'swatches' => array_map( array( Color::class, 'long_hex' ), array( $tokens['canvas-surface'], $palette['sidebar']['sidebar-surface'] ?? $tokens['sidebar-surface'], $tokens['text-strong'], $tokens['accent'], $palette['sidebar']['text-strong'] ?? $tokens['text-strong'] ) ),
 			);
 			if ( isset( $palette['colors'] ) ) {
 				$entry['colors'] = $palette['colors'];
@@ -892,10 +937,13 @@ final class Themes {
 				'label'       => $interface['label'],
 				'description' => $interface['description'],
 				'corners'     => $interface['corners'],
-				'font'        => $interface['tokens']['shell-font-family'],
-				'radius'      => $interface['tokens']['shell-radius'],
-				'border'      => $interface['tokens']['shell-border-width'],
+				'tokens'      => $interface['tokens'],
 			);
+		}
+
+		$looks = array();
+		foreach ( self::looks() as $id => $look ) {
+			$looks[] = array( 'id' => $id ) + $look;
 		}
 
 		return array(
@@ -903,6 +951,7 @@ final class Themes {
 			'printedPalettes' => self::printed_palettes( $user_id ),
 			'styles'          => $styles,
 			'interfaces'      => $interfaces,
+			'looks'           => $looks,
 		);
 	}
 

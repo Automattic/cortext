@@ -1,9 +1,11 @@
 {
 	"name": "Dracula",
+	"group": "classic",
 	"palettes": [
 		{
 			"slug": "dracula-light",
 			"name": "Dracula light",
+			"official": "Alucard",
 			"colors": {
 				"surface": "#fffbeb",
 				"sidebar": "#f4efdc",
@@ -19,6 +21,7 @@
 		{
 			"slug": "dracula-dark",
 			"name": "Dracula dark",
+			"official": "Dracula",
 			"colors": {
 				"surface": "#282a36",
 				"sidebar": "#21222c",

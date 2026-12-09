@@ -1,5 +1,6 @@
 {
 	"name": "Ink",
+	"group": "cortext",
 	"palettes": [
 		{
 			"slug": "ink-light",

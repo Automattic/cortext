@@ -1,9 +1,11 @@
 {
 	"name": "Solarized",
+	"group": "classic",
 	"palettes": [
 		{
 			"slug": "solarized-light",
 			"name": "Solarized light",
+			"official": "Solarized Light",
 			"colors": {
 				"surface": "#fdf6e3",
 				"sidebar": "#eee8d5",
@@ -19,6 +21,7 @@
 		{
 			"slug": "solarized-dark",
 			"name": "Solarized dark",
+			"official": "Solarized Dark",
 			"colors": {
 				"surface": "#002b36",
 				"sidebar": "#00212b",

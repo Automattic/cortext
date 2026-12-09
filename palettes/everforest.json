@@ -1,9 +1,11 @@
 {
 	"name": "Everforest",
+	"group": "classic",
 	"palettes": [
 		{
 			"slug": "everforest-light",
 			"name": "Everforest light",
+			"official": "Everforest Light",
 			"colors": {
 				"surface": "#fdf6e3",
 				"sidebar": "#f4f0d9",
@@ -19,6 +21,7 @@
 		{
 			"slug": "everforest-dark",
 			"name": "Everforest dark",
+			"official": "Everforest Dark",
 			"colors": {
 				"surface": "#2d353b",
 				"sidebar": "#232a2e",

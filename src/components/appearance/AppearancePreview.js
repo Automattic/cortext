@@ -26,9 +26,6 @@ export default function AppearancePreview() {
 	return (
 		<>
 			<div className="cortext-appearance-preview">
-				<span className="cortext-appearance-preview__label">
-					{ __( 'Preview', 'cortext' ) }
-				</span>
 				<ToggleGroupControl
 					label={ __( 'Preview', 'cortext' ) }
 					hideLabelFromVision

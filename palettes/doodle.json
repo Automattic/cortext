@@ -1,5 +1,6 @@
 {
 	"name": "Doodle",
+	"group": "cortext",
 	"palettes": [
 		{
 			"slug": "doodle-light",

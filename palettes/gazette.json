@@ -1,5 +1,6 @@
 {
 	"name": "Gazette",
+	"group": "cortext",
 	"palettes": [
 		{
 			"slug": "gazette-light",

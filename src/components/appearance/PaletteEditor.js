@@ -41,7 +41,7 @@ function colorsOf( palette ) {
 	return { surface, sidebar, text, accent };
 }
 
-function newId() {
+export function newId() {
 	return `custom-${ Math.random().toString( 36 ).slice( 2, 10 ) }`;
 }
 

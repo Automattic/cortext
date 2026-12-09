@@ -1,5 +1,6 @@
 {
 	"name": "Nord",
+	"group": "classic",
 	"palettes": [
 		{
 			"slug": "nord-light",
@@ -19,6 +20,7 @@
 		{
 			"slug": "nord-dark",
 			"name": "Nord dark",
+			"official": "Nord",
 			"colors": {
 				"surface": "#2e3440",
 				"sidebar": "#2e3440",

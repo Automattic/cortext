@@ -281,6 +281,33 @@ final class Test_Theming_Themes extends BaseTestCase {
 		// Its swatches show the dark sidebar.
 		$palettes = array_column( Themes::client_data( 0 )['palettes'], null, 'id' );
 		$this->assertSame( '#1e1e1e', $palettes['wordpress-light']['swatches'][1] );
+		// And the light ink drawn on it.
+		$this->assertSame( '#ffffff', $palettes['wordpress-light']['swatches'][4] );
+	}
+
+	public function test_every_look_names_a_family_an_interface_and_a_style(): void {
+		$palettes   = Themes::palettes();
+		$interfaces = Themes::interfaces();
+		$styles     = Themes::styles();
+
+		foreach ( Themes::looks() as $id => $look ) {
+			$light = $palettes[ $look['palettes']['light'] ] ?? null;
+			$this->assertNotNull( $light, "$id: no light palette." );
+			$this->assertSame( $look['palettes']['dark'], $light['pair'], "$id: its palettes aren't a family." );
+			$this->assertArrayHasKey( $look['interface'], $interfaces, $id );
+			$this->assertArrayHasKey( $look['style'], $styles, $id );
+		}
+	}
+
+	public function test_client_data_has_what_the_selector_draws(): void {
+		$data     = Themes::client_data( 0 );
+		$palettes = array_column( $data['palettes'], null, 'id' );
+
+		$this->assertSame( array( 'cortext', 'wordpress', 'margin', 'doodle', 'console', 'gazette' ), array_column( $data['looks'], 'id' ) );
+		$this->assertSame( 'classic', $palettes['catppuccin-light']['group'] );
+		$this->assertSame( 'Latte', $palettes['catppuccin-light']['official'] );
+		$this->assertSame( 'cortext', $palettes['margin-dark']['group'] );
+		$this->assertSame( '2px', array_column( $data['interfaces'], null, 'id' )['doodle']['tokens']['shell-border-width'] );
 	}
 
 	public function test_every_interface_style_sets_every_token(): void {

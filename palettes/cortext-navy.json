@@ -1,5 +1,6 @@
 {
 	"name": "Cortext Navy",
+	"group": "cortext",
 	"palettes": [
 		{
 			"slug": "cortext-navy-light",

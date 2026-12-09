@@ -1,5 +1,6 @@
 {
 	"name": "Console",
+	"group": "cortext",
 	"palettes": [
 		{
 			"slug": "console-light",

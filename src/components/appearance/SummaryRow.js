@@ -1,16 +1,35 @@
 import { Button, Icon } from '@wordpress/components';
+import { __ } from '@wordpress/i18n';
 import { chevronRight } from '@wordpress/icons';
 
-// One choice on the Appearance overview: what it is, what's picked, and a
-// way in. Without `onClick` it only reports the choice.
-export default function SummaryRow( { visual, label, value, onClick } ) {
+// One choice on an Appearance screen: what it is, what's picked, and a way
+// in. A dot marks a layer changed from the look. Without `onClick` it
+// only reports the choice.
+export default function SummaryRow( {
+	visual,
+	label,
+	value,
+	isChanged,
+	onClick,
+} ) {
 	const content = (
 		<>
-			<span className="cortext-appearance__summary-visual">
-				{ visual }
-			</span>
+			{ visual ? (
+				<span className="cortext-appearance__summary-visual">
+					{ visual }
+				</span>
+			) : null }
 			<span className="cortext-appearance__summary-label">{ label }</span>
-			<span className="cortext-appearance__summary-value">{ value }</span>
+			<span className="cortext-appearance__summary-value">
+				{ isChanged ? (
+					<span className="cortext-appearance__changed">
+						<span className="screen-reader-text">
+							{ __( 'Changed from the look', 'cortext' ) }
+						</span>
+					</span>
+				) : null }
+				{ value }
+			</span>
 			{ onClick ? <Icon icon={ chevronRight } size={ 20 } /> : null }
 		</>
 	);

@@ -1,12 +1,10 @@
 // A palette at a glance: its surface with a strip of sidebar, a line of ink
 // and a dot of accent.
-export default function PaletteSwatches( { swatches, size } ) {
+export default function PaletteSwatches( { swatches } ) {
 	const [ surface, sidebar, ink, accent ] = swatches;
 	return (
 		<span
-			className={ `cortext-palette-swatches${
-				size === 'large' ? ' is-large' : ''
-			}` }
+			className="cortext-palette-swatches"
 			aria-hidden="true"
 			style={ {
 				'--swatch-surface': surface,

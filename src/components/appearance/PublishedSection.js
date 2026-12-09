@@ -1,17 +1,23 @@
-import { RadioControl, SelectControl } from '@wordpress/components';
+import { RadioControl } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 
-// How published documents look to readers. A site setting.
+import PaletteSelect from './PaletteSelect';
+
+// How published documents look to readers. A site setting, for admins.
 export default function PublishedSection( { value, palettes, onChange } ) {
-	const options = ( scheme ) =>
-		palettes
-			.filter(
-				( palette ) => palette.scheme === scheme && ! palette.colors
-			)
-			.map( ( { id, label } ) => ( { value: id, label } ) );
+	const builtIn = ( scheme ) =>
+		palettes.filter(
+			( palette ) => palette.scheme === scheme && ! palette.colors
+		);
 
 	return (
 		<div className="cortext-appearance__section">
+			<p className="cortext-appearance__description">
+				{ __(
+					'How readers see the documents you publish. Only admins can change this.',
+					'cortext'
+				) }
+			</p>
 			<RadioControl
 				label={ __( 'How published documents look', 'cortext' ) }
 				hideLabelFromVision
@@ -38,24 +44,26 @@ export default function PublishedSection( { value, palettes, onChange } ) {
 			/>
 			{ value.mode === 'cortext' ? (
 				<div className="cortext-appearance__published-palettes">
-					<SelectControl
+					<PaletteSelect
 						label={ __( 'Light palette', 'cortext' ) }
+						palettes={ builtIn( 'light' ) }
 						value={ value.light }
-						options={ options( 'light' ) }
 						onChange={ ( light ) =>
 							onChange( { ...value, light } )
 						}
-						__next40pxDefaultSize
-						__nextHasNoMarginBottom
 					/>
-					<SelectControl
+					<PaletteSelect
 						label={ __( 'Dark palette', 'cortext' ) }
+						palettes={ builtIn( 'dark' ) }
 						value={ value.dark }
-						options={ options( 'dark' ) }
 						onChange={ ( dark ) => onChange( { ...value, dark } ) }
-						__next40pxDefaultSize
-						__nextHasNoMarginBottom
 					/>
+					<p className="cortext-appearance__description">
+						{ __(
+							'Each reader’s device picks light or dark.',
+							'cortext'
+						) }
+					</p>
 				</div>
 			) : null }
 		</div>

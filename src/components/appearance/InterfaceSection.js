@@ -1,83 +1,82 @@
-import { Icon } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
-import { check } from '@wordpress/icons';
 
-// A sample of an interface style: a little button in its font, corners and
-// line width.
-export function InterfaceSpecimen( { entry } ) {
-	return (
-		<span
-			className="cortext-appearance__interface-specimen"
-			aria-hidden="true"
-			style={ {
-				fontFamily: entry?.font,
-				borderRadius: entry?.radius,
-				borderWidth: entry?.border,
-			} }
-		>
-			Aa
-		</span>
-	);
-}
+import AppearanceThumbnail from './AppearanceThumbnail';
+import TileGroup from './TileGroup';
 
 // The interface styles, for each person: how the tool around documents
-// looks, from the sidebar to the editor's buttons and menus.
-export default function InterfaceSection( { interfaces, selected, onPick } ) {
+// looks, from the sidebar to the editor's buttons and menus. Each tile is
+// drawn in the colors in use, so only the interface changes between them.
+// Those a look uses come first.
+export default function InterfaceSection( {
+	interfaces,
+	looks,
+	swatches,
+	selected,
+	onPick,
+} ) {
+	const ofLooks = new Set( looks.map( ( look ) => look.interface ) );
+	const tiles = ( list ) =>
+		list.map( ( entry ) => ( {
+			id: entry.id,
+			label: entry.label,
+			entry,
+			thumbnail: (
+				<AppearanceThumbnail
+					swatches={ swatches }
+					tokens={ entry.tokens }
+				/>
+			),
+		} ) );
+	const groups = [
+		{
+			title: __( 'From the looks', 'cortext' ),
+			list: interfaces.filter( ( entry ) => ofLooks.has( entry.id ) ),
+		},
+		{
+			title: __( 'Any look', 'cortext' ),
+			list: interfaces.filter( ( entry ) => ! ofLooks.has( entry.id ) ),
+		},
+	];
+
 	return (
-		<fieldset className="cortext-appearance__section">
-			<legend className="screen-reader-text">
-				{ __( 'Interface', 'cortext' ) }
-			</legend>
+		<div className="cortext-appearance__section">
 			<p className="cortext-appearance__description">
 				{ __(
-					'How the tool around your documents looks: its font, corners and spacing. Just for you.',
+					'How the tool around your documents looks: font, corners and spacing. Only you see it.',
 					'cortext'
 				) }
 			</p>
-			<div className="cortext-appearance__options">
-				{ interfaces.map( ( entry ) => {
-					const isSelected = entry.id === selected;
-					const id = `cortext-interface-${ entry.id }`;
-					return (
-						<div
-							key={ entry.id }
-							className={ `cortext-appearance__option${
-								isSelected ? ' is-selected' : ''
-							}` }
-						>
-							<input
-								id={ id }
-								type="radio"
-								name="cortext-interface"
-								className="cortext-appearance__radio"
-								checked={ isSelected }
-								onChange={ () => onPick( entry.id ) }
-							/>
-							<label
-								htmlFor={ id }
-								className="cortext-appearance__option-label"
-							>
-								<InterfaceSpecimen entry={ entry } />
-								<span className="cortext-appearance__option-text">
-									<span className="cortext-appearance__option-name">
-										{ entry.label }
-									</span>
-									<span className="cortext-appearance__option-detail">
-										{ entry.description }
-									</span>
-								</span>
-								{ isSelected ? (
-									<Icon
-										icon={ check }
-										size={ 20 }
-										className="cortext-appearance__check"
-									/>
-								) : null }
-							</label>
-						</div>
-					);
-				} ) }
-			</div>
-		</fieldset>
+			{ groups.map( ( group ) =>
+				group.list.length ? (
+					<div
+						key={ group.title }
+						className="cortext-appearance__section"
+					>
+						<h3 className="cortext-appearance__title">
+							{ group.title }
+						</h3>
+						<TileGroup
+							name="interface"
+							legend={ group.title }
+							options={ tiles( group.list ) }
+							selected={ selected }
+							onPick={ ( option ) => onPick( option.id ) }
+						/>
+					</div>
+				) : null
+			) }
+		</div>
+	);
+}
+
+// The interface on the Appearance overview's row: a thumbnail.
+export function InterfaceSpecimen( { entry, swatches } ) {
+	return (
+		<span className="cortext-appearance__row-thumbnail">
+			<AppearanceThumbnail
+				swatches={ swatches }
+				tokens={ entry?.tokens }
+			/>
+		</span>
 	);
 }

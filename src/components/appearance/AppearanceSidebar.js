@@ -8,13 +8,16 @@ import { chevronLeft, globe } from '@wordpress/icons';
 import { store as noticesStore } from '@wordpress/notices';
 
 import ColorSchemeControl from '../ColorSchemeControl';
+import AppearanceThumbnail from './AppearanceThumbnail';
+import ColorsScreen, { FamilySwatches } from './ColorsScreen';
 import InterfaceSection, { InterfaceSpecimen } from './InterfaceSection';
-import PaletteEditor from './PaletteEditor';
-import PaletteScreen from './PaletteScreen';
-import PaletteSwatches from './PaletteSwatches';
+import MixScreen from './MixScreen';
+import OwnPalettesScreen from './OwnPalettesScreen';
+import PaletteEditor, { newId } from './PaletteEditor';
 import PublishedSection from './PublishedSection';
 import StyleSection from './StyleSection';
 import SummaryRow from './SummaryRow';
+import TileGroup from './TileGroup';
 import useAppearance from '../../hooks/useAppearance';
 import { canManageCortextSettings } from '../../settings';
 import {
@@ -22,6 +25,7 @@ import {
 	updateAppearanceState,
 	useAppearanceState,
 } from '../../theming/appearanceStore';
+import { matchLook } from '../../theming/looks';
 
 import './AppearanceSidebar.scss';
 
@@ -147,11 +151,11 @@ function SiteRows( { onOpen } ) {
 			/>
 			<SummaryRow
 				visual={ <Icon icon={ globe } size={ 20 } /> }
-				label={ __( 'Published pages', 'cortext' ) }
+				label={ __( 'Published documents', 'cortext' ) }
 				value={
 					published.mode === 'cortext'
-						? __( 'Cortext', 'cortext' )
-						: __( 'Your site', 'cortext' )
+						? __( 'Like Cortext', 'cortext' )
+						: __( 'Like your site', 'cortext' )
 				}
 				onClick={ () => onOpen( 'published' ) }
 			/>
@@ -189,19 +193,23 @@ function PublishedScreen( { palettes } ) {
 }
 
 // The Appearance view: an overview of every choice, each opening its own
-// screen. The main area previews them as you go.
+// screen. The main area previews them as you go. Everything is personal
+// except the site's group at the end, which only admins see.
 export default function AppearanceSidebar( { onBack } ) {
 	const {
 		lightPalette,
 		darkPalette,
 		interface: shell,
+		shown,
 		setPalette,
 		setPalettes,
 		setInterface,
+		setLook,
 	} = useAppearance();
 	const interfaces = window.cortextBootstrap?.interfaces ?? [];
+	const looks = window.cortextBootstrap?.looks ?? [];
 	const currentInterface = interfaces.find( ( entry ) => entry.id === shell );
-	const { palettes, style } = useAppearanceState();
+	const { palettes } = useAppearanceState();
 	const canManage = canManageCortextSettings();
 	const [ screen, setScreen ] = useState( 'overview' );
 	const [ editing, setEditing ] = useState( null );
@@ -212,42 +220,23 @@ export default function AppearanceSidebar( { onBack } ) {
 	useEffect( () => closeAppearance, [] );
 
 	const selected = { light: lightPalette, dark: darkPalette };
+	const byId = Object.fromEntries(
+		palettes.map( ( palette ) => [ palette.id, palette ] )
+	);
+	const shownSwatches = byId[ shown.palette ]?.swatches;
 
 	const open = ( next ) => {
-		// The overview and the site's screens show what's saved.
-		if ( next !== 'palettes' && next !== 'edit' ) {
+		// Screens other than the palettes' show the scheme Cortext is in.
+		if ( ! [ 'colors', 'mix', 'own', 'edit' ].includes( next ) ) {
 			updateAppearanceState( { previewScheme: null } );
 		}
 		setScreen( next );
 	};
 
-	const previewScheme = ( scheme ) => {
-		if ( screen === 'palettes' ) {
-			updateAppearanceState( { previewScheme: scheme } );
-		}
-	};
+	const previewScheme = ( scheme ) =>
+		updateAppearanceState( { previewScheme: scheme } );
 
-	const savePalette = async ( draft ) => {
-		const entry = {
-			id: draft.id,
-			label: draft.name || __( 'Your palette', 'cortext' ),
-			name: draft.name,
-			family: '',
-			scheme: draft.scheme,
-			pair: '',
-			swatches: [
-				draft.surface,
-				draft.sidebar,
-				draft.text,
-				draft.accent,
-			],
-			colors: {
-				surface: draft.surface,
-				sidebar: draft.sidebar,
-				text: draft.text,
-				accent: draft.accent,
-			},
-		};
+	const putPalette = async ( entry ) => {
 		const current = getAppearanceState().palettes;
 		const next = current.some( ( palette ) => palette.id === entry.id )
 			? current.map( ( palette ) =>
@@ -256,7 +245,53 @@ export default function AppearanceSidebar( { onBack } ) {
 			: [ ...current, entry ];
 		await savePalettes( next );
 		updateAppearanceState( { palettes: next } );
+	};
+
+	const ownEntry = ( draft ) => ( {
+		id: draft.id,
+		label: draft.name || __( 'Your palette', 'cortext' ),
+		name: draft.name,
+		family: '',
+		group: '',
+		official: '',
+		scheme: draft.scheme,
+		pair: '',
+		swatches: [ draft.surface, draft.sidebar, draft.text, draft.accent ],
+		colors: {
+			surface: draft.surface,
+			sidebar: draft.sidebar,
+			text: draft.text,
+			accent: draft.accent,
+		},
+	} );
+
+	const savePalette = async ( draft ) => {
+		const entry = ownEntry( draft );
+		await putPalette( entry );
 		setPalette( entry.id );
+	};
+
+	const duplicatePalette = async ( palette ) => {
+		const name = sprintf(
+			/* translators: %s: palette name. */
+			__( '%s copy', 'cortext' ),
+			palette.label
+		);
+		try {
+			await putPalette(
+				ownEntry( {
+					...palette.colors,
+					id: newId(),
+					name,
+					scheme: palette.scheme,
+				} )
+			);
+		} catch {
+			createErrorNotice(
+				__( 'Couldn’t duplicate the palette.', 'cortext' ),
+				{ type: 'snackbar' }
+			);
+		}
 	};
 
 	const deletePalette = async ( palette ) => {
@@ -302,52 +337,74 @@ export default function AppearanceSidebar( { onBack } ) {
 
 	const titles = {
 		overview: __( 'Appearance', 'cortext' ),
-		palettes: __( 'Palette', 'cortext' ),
+		colors: __( 'Colors', 'cortext' ),
+		mix: __( 'Mix two families', 'cortext' ),
+		own: __( 'Your palettes', 'cortext' ),
 		interface: __( 'Interface', 'cortext' ),
 		style: __( 'Document style', 'cortext' ),
-		published: __( 'Published pages', 'cortext' ),
+		published: __( 'Published documents', 'cortext' ),
 		edit: editing?.palette
 			? __( 'Edit palette', 'cortext' )
 			: __( 'New palette', 'cortext' ),
 	};
 	const backTo = {
+		colors: 'overview',
+		mix: 'colors',
+		own: 'colors',
+		edit: 'own',
 		interface: 'overview',
-		palettes: 'overview',
 		style: 'overview',
 		published: 'overview',
-		edit: 'palettes',
 	};
 
-	const light = palettes.find( ( palette ) => palette.id === lightPalette );
-	const dark = palettes.find( ( palette ) => palette.id === darkPalette );
-	const paletteValue =
-		light && dark && light.pair === dark.id
-			? light.family
-			: sprintf(
-					/* translators: 1: light palette name, 2: dark palette name. */
-					__( '%1$s and %2$s', 'cortext' ),
-					light?.label ?? '',
-					dark?.label ?? ''
-			  );
+	const light = byId[ lightPalette ];
+	const dark = byId[ darkPalette ];
+	const { look, isCustomized, changed } = matchLook( looks, {
+		lightPalette,
+		darkPalette,
+		shell,
+	} );
+	const isFamily = light && dark && light.pair === dark.id;
 
 	let content;
-	if ( screen === 'palettes' ) {
+	if ( screen === 'colors' ) {
 		content = (
-			<PaletteScreen
+			<ColorsScreen
 				palettes={ palettes }
 				lightPalette={ lightPalette }
 				darkPalette={ darkPalette }
 				setPalette={ setPalette }
 				setPalettes={ setPalettes }
 				onPreviewScheme={ previewScheme }
-				onNew={ ( scheme ) => {
-					setEditing( { scheme } );
+				onOpen={ open }
+			/>
+		);
+	} else if ( screen === 'mix' ) {
+		content = (
+			<MixScreen
+				palettes={ palettes }
+				lightPalette={ lightPalette }
+				darkPalette={ darkPalette }
+				setPalette={ setPalette }
+				onPreviewScheme={ previewScheme }
+			/>
+		);
+	} else if ( screen === 'own' ) {
+		content = (
+			<OwnPalettesScreen
+				palettes={ palettes }
+				lightPalette={ lightPalette }
+				darkPalette={ darkPalette }
+				onNew={ () => {
+					setEditing( { scheme: shown.scheme } );
 					setScreen( 'edit' );
 				} }
 				onEdit={ ( palette ) => {
 					setEditing( { palette, scheme: palette.scheme } );
 					setScreen( 'edit' );
 				} }
+				onDuplicate={ duplicatePalette }
+				onDelete={ deletePalette }
 			/>
 		);
 	} else if ( screen === 'edit' ) {
@@ -359,13 +416,15 @@ export default function AppearanceSidebar( { onBack } ) {
 				startFrom={ selected[ editing?.scheme ?? 'light' ] }
 				onSave={ savePalette }
 				onDelete={ deletePalette }
-				onDone={ () => setScreen( 'palettes' ) }
+				onDone={ () => setScreen( 'own' ) }
 			/>
 		);
 	} else if ( screen === 'interface' ) {
 		content = (
 			<InterfaceSection
 				interfaces={ interfaces }
+				looks={ looks }
+				swatches={ shownSwatches }
 				selected={ shell }
 				onPick={ setInterface }
 			/>
@@ -377,64 +436,108 @@ export default function AppearanceSidebar( { onBack } ) {
 	} else {
 		content = (
 			<>
-				<div className="cortext-appearance__group">
-					<h3 className="cortext-appearance__group-title">
-						{ __( 'For you', 'cortext' ) }
-					</h3>
-					<ColorSchemeControl />
-					<SummaryRow
-						visual={
-							<span className="cortext-appearance__pair">
-								{ light ? (
-									<PaletteSwatches
-										swatches={ light.swatches }
-									/>
-								) : null }
-								{ dark ? (
-									<PaletteSwatches
-										swatches={ dark.swatches }
-									/>
-								) : null }
-							</span>
-						}
-						label={ __( 'Palette', 'cortext' ) }
-						value={ paletteValue }
-						onClick={ () => open( 'palettes' ) }
+				<p className="cortext-appearance__description">
+					{ canManage
+						? __(
+								'Only you see these, except the site settings at the end.',
+								'cortext'
+						  )
+						: __( 'Only you see these.', 'cortext' ) }
+				</p>
+				<ColorSchemeControl />
+				<div className="cortext-appearance__section">
+					<div className="cortext-appearance__title-row">
+						<h3 className="cortext-appearance__title">
+							{ __( 'Look', 'cortext' ) }
+						</h3>
+						{ look && isCustomized ? (
+							<Button
+								variant="link"
+								onClick={ () => setLook( look ) }
+							>
+								{ sprintf(
+									/* translators: %s: look name, like "Margin". */
+									__( 'Reset to %s', 'cortext' ),
+									look.label
+								) }
+							</Button>
+						) : null }
+					</div>
+					<TileGroup
+						name="look"
+						legend={ __( 'Look', 'cortext' ) }
+						options={ looks.map( ( entry ) => ( {
+							id: entry.id,
+							label: entry.label,
+							note: isCustomized
+								? __( 'Customized', 'cortext' )
+								: '',
+							thumbnail: (
+								<AppearanceThumbnail
+									swatches={
+										byId[ entry.palettes[ shown.scheme ] ]
+											?.swatches
+									}
+									tokens={
+										interfaces.find(
+											( item ) =>
+												item.id === entry.interface
+										)?.tokens
+									}
+								/>
+							),
+							look: entry,
+						} ) ) }
+						selected={ look?.id }
+						onPick={ ( option ) => setLook( option.look ) }
 					/>
-					<SummaryRow
-						visual={
-							<InterfaceSpecimen entry={ currentInterface } />
-						}
-						label={ __( 'Interface', 'cortext' ) }
-						value={ currentInterface?.label ?? '' }
-						onClick={ () => open( 'interface' ) }
-					/>
-				</div>
-				<div className="cortext-appearance__group cortext-appearance__group--site">
-					<h3 className="cortext-appearance__group-title">
-						{ __( 'For this site', 'cortext' ) }
-					</h3>
-					<p className="cortext-appearance__description">
-						{ canManage
-							? __(
-									'These change documents everyone sees.',
-									'cortext'
-							  )
-							: __(
-									'Your site’s admins pick these.',
-									'cortext'
-							  ) }
-					</p>
-					{ canManage ? (
-						<SiteRows onOpen={ open } />
-					) : (
+					<div className="cortext-appearance__layers">
 						<SummaryRow
-							visual={ <StyleVisual id={ style } /> }
-							label={ __( 'Document style', 'cortext' ) }
-							value={ styleLabel( style ) }
+							visual={
+								light && dark ? (
+									<FamilySwatches
+										light={ light }
+										dark={ dark }
+									/>
+								) : null
+							}
+							label={ __( 'Colors', 'cortext' ) }
+							value={
+								isFamily
+									? light.family
+									: __( 'Mixed', 'cortext' )
+							}
+							isChanged={ isCustomized && changed.colors }
+							onClick={ () => open( 'colors' ) }
 						/>
-					) }
+						<SummaryRow
+							visual={
+								<InterfaceSpecimen
+									entry={ currentInterface }
+									swatches={ shownSwatches }
+								/>
+							}
+							label={ __( 'Interface', 'cortext' ) }
+							value={ currentInterface?.label ?? '' }
+							isChanged={ isCustomized && changed.interface }
+							onClick={ () => open( 'interface' ) }
+						/>
+					</div>
 				</div>
+				{ canManage ? (
+					<div className="cortext-appearance__group cortext-appearance__group--site">
+						<h3 className="cortext-appearance__title">
+							{ __( 'For everyone on this site', 'cortext' ) }
+						</h3>
+						<p className="cortext-appearance__description">
+							{ __(
+								'These change documents everyone sees.',
+								'cortext'
+							) }
+						</p>
+						<SiteRows onOpen={ open } />
+					</div>
+				) : null }
 			</>
 		);
 	}

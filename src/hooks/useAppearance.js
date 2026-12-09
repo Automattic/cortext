@@ -235,6 +235,20 @@ export default function useAppearance() {
 		[ appearance, update ]
 	);
 
+	// Picks a look's layers in one save: both palettes and the interface.
+	const setLook = useCallback(
+		( look ) => {
+			loadPaletteCss( [ look.palettes.light, look.palettes.dark ] );
+			update( {
+				...appearance,
+				lightPalette: look.palettes.light,
+				darkPalette: look.palettes.dark,
+				interface: look.interface,
+			} );
+		},
+		[ appearance, update ]
+	);
+
 	const setInterface = useCallback(
 		( id ) => {
 			const known = ( window.cortextBootstrap?.interfaces ?? [] ).some(
@@ -259,5 +273,6 @@ export default function useAppearance() {
 		setPalette,
 		setPalettes,
 		setInterface,
+		setLook,
 	};
 }

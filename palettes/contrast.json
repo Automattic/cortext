@@ -1,5 +1,6 @@
 {
 	"name": "Contrast",
+	"group": "cortext",
 	"palettes": [
 		{
 			"slug": "contrast-light",

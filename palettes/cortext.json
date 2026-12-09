@@ -1,5 +1,6 @@
 {
 	"name": "Cortext",
+	"group": "cortext",
 	"palettes": [
 		{
 			"slug": "cortext-light",

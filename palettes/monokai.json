@@ -1,9 +1,11 @@
 {
 	"name": "Monokai",
+	"group": "classic",
 	"palettes": [
 		{
 			"slug": "monokai-light",
 			"name": "Monokai light",
+			"official": "Monokai Pro Light",
 			"colors": {
 				"surface": "#faf4f2",
 				"sidebar": "#eee8e6",
@@ -19,6 +21,7 @@
 		{
 			"slug": "monokai-dark",
 			"name": "Monokai dark",
+			"official": "Monokai Pro",
 			"colors": {
 				"surface": "#2d2a2e",
 				"sidebar": "#221f22",

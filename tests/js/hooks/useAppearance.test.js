@@ -214,3 +214,24 @@ it( 'asks once for both sides of a family, and never for printed ones', async ()
 		'/cortext/v1/palette-css?ids%5B0%5D=nord-light&ids%5B1%5D=nord'
 	);
 } );
+
+it( 'picks a look’s palettes and interface in one save', async () => {
+	window.cortextBootstrap.interfaces = [
+		{ id: 'cortext' },
+		{ id: 'margin' },
+	];
+	const { result } = renderHook( () => useAppearance() );
+
+	act( () =>
+		result.current.setLook( {
+			palettes: { light: 'nord-light', dark: 'nord' },
+			interface: 'margin',
+		} )
+	);
+	await settle();
+
+	expect( result.current.lightPalette ).toBe( 'nord-light' );
+	expect( result.current.darkPalette ).toBe( 'nord' );
+	expect( result.current.interface ).toBe( 'margin' );
+	expect( saves() ).toHaveLength( 1 );
+} );

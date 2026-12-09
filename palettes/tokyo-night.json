@@ -1,9 +1,11 @@
 {
 	"name": "Tokyo Night",
+	"group": "classic",
 	"palettes": [
 		{
 			"slug": "tokyo-night-light",
 			"name": "Tokyo Night light",
+			"official": "Tokyo Night Day",
 			"colors": {
 				"surface": "#e1e2e7",
 				"sidebar": "#d0d5e3",
@@ -19,6 +21,7 @@
 		{
 			"slug": "tokyo-night-dark",
 			"name": "Tokyo Night dark",
+			"official": "Tokyo Night",
 			"colors": {
 				"surface": "#1a1b26",
 				"sidebar": "#16161e",

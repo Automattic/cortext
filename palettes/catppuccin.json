@@ -1,9 +1,11 @@
 {
 	"name": "Catppuccin",
+	"group": "classic",
 	"palettes": [
 		{
 			"slug": "catppuccin-light",
 			"name": "Catppuccin light",
+			"official": "Latte",
 			"colors": {
 				"surface": "#eff1f5",
 				"sidebar": "#e6e9ef",
@@ -19,6 +21,7 @@
 		{
 			"slug": "catppuccin-dark",
 			"name": "Catppuccin dark",
+			"official": "Mocha",
 			"colors": {
 				"surface": "#1e1e2e",
 				"sidebar": "#181825",

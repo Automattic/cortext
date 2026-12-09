@@ -24,24 +24,37 @@ them (see "Published pages" below).
 ## Picking them
 
 The Appearance view takes over the sidebar, from Settings or from the
-color scheme menu in the sidebar footer. It opens on an overview: the
-color scheme, your palette and your interface style under "For you", the
-document style and
-published pages under "For this site". Each row opens its own screen. It
-isn't a route: the main area keeps showing the document you were on, as
-the preview, with a bar to switch to a sample document that has something
-of everything a palette or style touches
-(`src/components/appearance/SamplePage.js`), and to preview light or dark.
-When the scheme previewed isn't the one Cortext is in, the bar says so.
-Leaving puts back what's saved. The state they share lives in
-`src/theming/appearanceStore.js`, outside React, so the canvas and sample
-iframes can follow it.
+color scheme menu in the sidebar footer. It isn't a route: the main area
+keeps showing the document you were on, as the preview, with a bar to
+switch to a sample document that has something of everything a palette
+or style touches (`src/components/appearance/SamplePage.js`), and to
+preview light or dark. When the scheme previewed isn't the one Cortext is
+in, the bar says so. Leaving puts back what's saved. The state they share
+lives in `src/theming/appearanceStore.js`, outside React, so the canvas
+and sample iframes can follow it.
 
-The Palette screen lists families, each with its light and dark side, and
-picks both at once. "Use different families" lists the light and dark
-palettes on their own instead; picking a palette that has a pair there
-suggests the pair, and nothing changes until you take it. Palettes of
-your own sit under the families.
+The overview has the color scheme, then the looks (`Themes::looks()`): a
+palette pair, an interface and a document style made to go together and
+named alike (Cortext, WordPress, Margin, Doodle, Console, Gazette), as
+tiles drawn with their own colors and interface
+(`AppearanceThumbnail.js`). Picking one sets its palettes and interface in
+one save. Only the layers are stored: `src/theming/looks.js` reads the
+look back from them, and when some layer differs from the closest look,
+that look shows "Customized", the changed rows a dot, and "Reset to …"
+puts its layers back. The Colors and Interface rows under the tiles open
+their screens. Admins also get "For everyone on this site": the document
+style and published documents.
+
+Colors is one list with a search: palettes of your own under "Yours",
+then Cortext's families and the classics, with their own names for each
+side where they say something ("Latte · Mocha"). Picking a family sets its
+light and dark side at once; picking one of yours sets the side it's for.
+A pair from two families shows under "In use". Two screens sit a level
+further down: "Mix two families", with a select per side and a suggestion
+when a side was made to go with another palette, and "Your palettes",
+where palettes of your own are made, edited, duplicated and deleted.
+Interface lists the interface styles as tiles drawn in the colors in use,
+those of a look first.
 
 The choices are saved to the user's account (the `cortext_appearance` user
 meta, through `/wp/v2/users/me`), so they follow them to any browser. A

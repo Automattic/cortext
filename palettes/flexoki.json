@@ -1,9 +1,11 @@
 {
 	"name": "Flexoki",
+	"group": "classic",
 	"palettes": [
 		{
 			"slug": "flexoki-light",
 			"name": "Flexoki light",
+			"official": "Flexoki Light",
 			"colors": {
 				"surface": "#fffcf0",
 				"sidebar": "#f2f0e5",
@@ -19,6 +21,7 @@
 		{
 			"slug": "flexoki-dark",
 			"name": "Flexoki dark",
+			"official": "Flexoki Dark",
 			"colors": {
 				"surface": "#100f0f",
 				"sidebar": "#1c1b1a",

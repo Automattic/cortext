@@ -1,5 +1,6 @@
 {
 	"name": "Margin",
+	"group": "cortext",
 	"palettes": [
 		{
 			"slug": "margin-light",

@@ -1,9 +1,11 @@
 {
 	"name": "Gruvbox",
+	"group": "classic",
 	"palettes": [
 		{
 			"slug": "gruvbox-light",
 			"name": "Gruvbox light",
+			"official": "Gruvbox Light",
 			"colors": {
 				"surface": "#fbf1c7",
 				"sidebar": "#f2e5bc",
@@ -19,6 +21,7 @@
 		{
 			"slug": "gruvbox-dark",
 			"name": "Gruvbox dark",
+			"official": "Gruvbox Dark",
 			"colors": {
 				"surface": "#282828",
 				"sidebar": "#1d2021",
