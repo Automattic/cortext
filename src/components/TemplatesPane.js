@@ -105,7 +105,9 @@ export default function TemplatesPane( { collectionId = null, isActive } ) {
 					key={ `${ kind }:${ collectionId }` }
 					kind={ kind }
 					collectionId={ collectionId }
-					onEdit={ openTemplate }
+					onEdit={ ( templateId ) =>
+						openTemplate( templateId, { collectionId } )
+					}
 					error={ error }
 					onDismissError={ () => setError( null ) }
 				/>

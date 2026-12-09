@@ -7,8 +7,10 @@ jest.mock( '@wordpress/data', () => ( {
 
 import {
 	ActiveEditorProvider,
+	PendingSavesScope,
 	useActiveEditor,
 	useEditorsLocked,
+	useScopedPendingSaves,
 } from '../../../src/components/ActiveEditorContext';
 
 function wrapper( { children } ) {
@@ -120,5 +122,45 @@ describe( 'ActiveEditorProvider', () => {
 			'crtxt_document',
 			10
 		);
+	} );
+} );
+
+describe( 'PendingSavesScope', () => {
+	function scopedWrapper( { children } ) {
+		return (
+			<ActiveEditorProvider>
+				<PendingSavesScope>{ children }</PendingSavesScope>
+			</ActiveEditorProvider>
+		);
+	}
+
+	it( 'keeps the saves registered inside to itself, and the rest from above', async () => {
+		const save = jest.fn().mockResolvedValue( false );
+		const { result } = renderHook(
+			() => ( {
+				scoped: useActiveEditor(),
+				flushScoped: useScopedPendingSaves(),
+				isLocked: useEditorsLocked(),
+			} ),
+			{ wrapper: scopedWrapper }
+		);
+
+		act( () => {
+			result.current.scoped.registerPendingSaves( save );
+		} );
+
+		await expect( result.current.flushScoped() ).resolves.toBe( false );
+		expect( save ).toHaveBeenCalledTimes( 1 );
+		// The app-level flush doesn't reach the scope.
+		await expect( result.current.scoped.flushActiveEditor() ).resolves.toBe(
+			true
+		);
+		expect( save ).toHaveBeenCalledTimes( 1 );
+
+		// Locking still reaches the editors above.
+		act( () => {
+			result.current.scoped.lockEditors();
+		} );
+		expect( result.current.isLocked ).toBe( true );
 	} );
 } );

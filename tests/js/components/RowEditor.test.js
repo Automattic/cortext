@@ -2,6 +2,7 @@ import { act, render } from '@testing-library/react';
 
 import RowEditor from '../../../src/components/RowEditor';
 import EditorBody from '../../../src/components/EditorBody';
+import { DocumentPropertiesProvider } from '../../../src/components/DocumentPropertiesContext';
 import usePostLock from '../../../src/hooks/usePostLock';
 import useAutosave from '../../../src/hooks/useAutosave';
 import { BACKLINKS_CHANGED_EVENT } from '../../../src/hooks/backlinksInvalidation';
@@ -24,7 +25,9 @@ jest.mock( '@wordpress/editor', () => ( {
 } ) );
 
 jest.mock( '../../../src/components/DocumentPropertiesContext', () => ( {
-	DocumentPropertiesProvider: ( { children } ) => <>{ children }</>,
+	DocumentPropertiesProvider: jest.fn( ( { children } ) => (
+		<>{ children }</>
+	) ),
 } ) );
 
 jest.mock( '../../../src/components/EditorSurfaceContext', () => ( {
@@ -119,6 +122,38 @@ describe( 'RowEditor', () => {
 		EditorBody.mockClear();
 		usePostLock.mockReturnValue( unlockedPostLock );
 		window.cortextEditorSettings = {};
+	} );
+
+	it( "shows a template's properties with its defaults, no lock and its blanks", () => {
+		const traits = [ { id: 7, title: 'Tasks' } ];
+		const propertiesRecord = { id: 318, meta: { 'field-1': 'todo' } };
+
+		renderRowEditor( {
+			detailKey: 'crtxt_template:318',
+			post: { id: 318, type: 'crtxt_template' },
+			postType: 'crtxt_template',
+			propertiesRecord,
+			row: { id: 318 },
+			rowId: 318,
+			traits,
+		} );
+
+		expect( DocumentPropertiesProvider.mock.calls.at( -1 )[ 0 ] ).toEqual(
+			expect.objectContaining( {
+				fallbackRecord: propertiesRecord,
+				traits,
+			} )
+		);
+		expect( usePostLock ).toHaveBeenLastCalledWith(
+			expect.objectContaining( { enabled: false } )
+		);
+		const body = EditorBody.mock.calls.at( -1 )[ 0 ];
+		expect( body.showIdentityActions ).toBe( false );
+		expect(
+			body.extraStyles.some( ( style ) =>
+				style.css.includes( 'data-crtxt-empty' )
+			)
+		).toBe( true );
 	} );
 
 	it( 'marks the pane ready after the editor body has painted', () => {

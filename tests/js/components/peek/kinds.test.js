@@ -1,5 +1,6 @@
 import {
 	DOCUMENT_PEEK_KIND,
+	TEMPLATE_PEEK_KIND,
 	getPeekAddress,
 	getPeekKind,
 	getPeekKindForUri,
@@ -48,5 +49,37 @@ describe( 'getPeekKindForUri', () => {
 		expect( getPeekKindForUri( 'trash' ) ).toBeNull();
 		expect( getPeekKindForUri( 'settings/import' ) ).toBeNull();
 		expect( getPeekKindForUri( 'traits' ) ).toBeNull();
+	} );
+} );
+
+describe( 'TEMPLATE_PEEK_KIND', () => {
+	it( 'opens templates as templates, full screen at their own address', () => {
+		expect( getPeekKind( 'crtxt_template' ) ).toBe( TEMPLATE_PEEK_KIND );
+		expect(
+			getPeekAddress( {
+				docId: 318,
+				postType: 'crtxt_template',
+				collectionId: 7,
+			} )
+		).toBe( 'templates/318' );
+	} );
+
+	it( 'opens centered, unlike rows', () => {
+		expect( TEMPLATE_PEEK_KIND.defaultMode ).toBe( 'modal' );
+		expect( DOCUMENT_PEEK_KIND.defaultMode ).toBe( 'side' );
+	} );
+
+	it( 'shows none of a document toolbar items', () => {
+		expect(
+			Object.values( TEMPLATE_PEEK_KIND.toolbar ).some( Boolean )
+		).toBe( false );
+	} );
+
+	it( 'reads a template address as a template, and the lists as nothing', () => {
+		expect( getPeekKindForUri( 'templates/318' ) ).toBe(
+			TEMPLATE_PEEK_KIND
+		);
+		expect( getPeekKindForUri( 'templates' ) ).toBeNull();
+		expect( getPeekKindForUri( 'tasks-210/templates' ) ).toBeNull();
 	} );
 } );

@@ -51,11 +51,16 @@ jest.mock( '../../../src/components/ActiveEditorContext', () => ( {
 
 const mockOpenTemplate = jest.fn();
 const mockOpenTemplatesList = jest.fn();
-jest.mock( '../../../src/templates', () => ( {
-	...jest.requireActual( '../../../src/templates/actions' ),
+jest.mock( '../../../src/templates/actions', () => ( {
+	...jest.requireActual( '../../../src/templates/constants' ),
 	deleteTemplate: jest.fn(),
 	duplicateTemplate: jest.fn(),
 	setTemplateDefault: jest.fn(),
+} ) );
+jest.mock( '../../../src/templates', () => ( {
+	...jest.requireActual( '../../../src/templates/constants' ),
+	setTemplateDefault: jest.requireMock( '../../../src/templates/actions' )
+		.setTemplateDefault,
 	useOpenTemplate: () => mockOpenTemplate,
 	useOpenTemplatesList: () => mockOpenTemplatesList,
 	useTemplates: jest.fn( () => ( { templates: [] } ) ),
@@ -67,8 +72,8 @@ import {
 	deleteTemplate,
 	duplicateTemplate,
 	setTemplateDefault,
-	useTemplates,
-} from '../../../src/templates';
+} from '../../../src/templates/actions';
+import { useTemplates } from '../../../src/templates';
 
 const collection = { id: 210, slug: 'tasks', title: { raw: 'Tasks' } };
 const template = {

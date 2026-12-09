@@ -11,11 +11,7 @@ import {
 } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
-import {
-	DEFAULT_ROW_DETAIL_MODE,
-	normalizeRowDetailMode,
-	setPeekToFullStage,
-} from './rowDetailUtils';
+import { normalizeRowDetailMode, setPeekToFullStage } from './rowDetailUtils';
 import { getPeekAddress, getPeekKind, getPeekKindForUri } from './peek/kinds';
 import { getPeekRestore } from './peek/restoreKinds';
 import {
@@ -393,7 +389,7 @@ export function DocumentPeekProvider( { children } ) {
 			slug = '',
 			postType = null,
 			collectionId = null,
-			preferredMode = DEFAULT_ROW_DETAIL_MODE,
+			preferredMode = null,
 			source = null,
 		} ) => {
 			if ( ! id ) {
@@ -403,11 +399,14 @@ export function DocumentPeekProvider( { children } ) {
 			const current = peekRef.current;
 			const currentMode = current?.mode;
 			// If a side/modal peek is already open, reuse its mode. Caller
-			// preference only matters for the first open.
+			// preference only matters for the first open; without one, the
+			// kind's own default applies.
 			const isSticky = currentMode === 'side' || currentMode === 'modal';
 			const nextMode = isSticky
 				? currentMode
-				: normalizeRowDetailMode( preferredMode );
+				: normalizeRowDetailMode(
+						preferredMode ?? getPeekKind( postType ).defaultMode
+				  );
 			const preservePin = isSticky && isPinnedRef.current;
 
 			if ( nextMode === 'full' ) {
@@ -598,6 +597,8 @@ export function DocumentPeekProvider( { children } ) {
 		}
 		const known = contextByUriRef.current.get( urlPeek.uri );
 		if ( known ) {
+			const usesSource =
+				known.collectionId && getPeekKind( known.postType ).usesSource;
 			runTransition( {
 				type: 'peek',
 				fromUrl: true,
@@ -605,9 +606,11 @@ export function DocumentPeekProvider( { children } ) {
 				peek: {
 					...known,
 					mode: urlPeek.mode,
-					source: findSource( known.collectionId ),
+					source: usesSource
+						? findSource( known.collectionId )
+						: null,
 					// The table may mount after the peek reopens.
-					adoptableCollectionIds: known.collectionId
+					adoptableCollectionIds: usesSource
 						? [ Number( known.collectionId ) ]
 						: [],
 				},
@@ -633,8 +636,9 @@ export function DocumentPeekProvider( { children } ) {
 			if ( ! pending ) {
 				return;
 			}
+			const { usesSource } = getPeekKind( postType );
 			let source = null;
-			for ( const candidate of sourcesRef.current ) {
+			for ( const candidate of usesSource ? sourcesRef.current : [] ) {
 				if ( traitIds.includes( Number( candidate.collectionId ) ) ) {
 					source = candidate;
 					break;
@@ -654,7 +658,7 @@ export function DocumentPeekProvider( { children } ) {
 				collectionId,
 				mode: pending.mode,
 				source,
-				adoptableCollectionIds: traitIds,
+				adoptableCollectionIds: usesSource ? traitIds : [],
 			};
 			// A stale slug in the address gives way to the current one.
 			const isCanonical = getPeekAddress( nextPeek ) === pending.uri;

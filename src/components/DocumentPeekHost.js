@@ -128,11 +128,22 @@ export default function DocumentPeekHost() {
 	// editor mounted and the shell resizes around it.
 	return (
 		<DetailData peek={ peek }>
-			{ ( { fields, allFields, detailLayoutEntries } ) => (
+			{ ( {
+				fields,
+				allFields,
+				detailLayoutEntries,
+				traits,
+				propertiesRecord,
+				mutationContext: kindMutationContext,
+				banner,
+				actions,
+			} ) => (
 				<DocumentPeekSlot.Fill>
 					<CurrentViewModeProvider value={ peek.mode }>
 						<RowDetailView
+							actions={ actions }
 							allFields={ allFields }
+							banner={ banner }
 							canGoNext={ canGoNext }
 							canGoPrevious={ canGoPrevious }
 							collectionId={ peek.collectionId }
@@ -140,7 +151,9 @@ export default function DocumentPeekHost() {
 							fields={ fields }
 							isPinned={ isPinned }
 							mode={ peek.mode }
-							mutationContext={ mutationContext }
+							mutationContext={
+								kindMutationContext ?? mutationContext
+							}
 							onApi={ setDetailApi }
 							onClose={ closeDocument }
 							onDiscardPending={ discardPendingTransition }
@@ -152,9 +165,11 @@ export default function DocumentPeekHost() {
 							onSaved={ refreshRows }
 							onTogglePin={ togglePin }
 							postType={ peek.postType }
+							propertiesRecord={ propertiesRecord }
 							row={ tentativeRow }
 							rowId={ peek.docId }
 							saveError={ saveError }
+							traits={ traits }
 						/>
 					</CurrentViewModeProvider>
 				</DocumentPeekSlot.Fill>

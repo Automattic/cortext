@@ -1,8 +1,26 @@
 jest.mock( '../../../../src/hooks/useCollectionFields', () => jest.fn() );
+jest.mock( '@wordpress/core-data', () => ( {
+	store: 'core',
+	useEntityRecord: jest.fn(),
+} ) );
+let mockLoadError;
+jest.mock( '@wordpress/data', () => ( {
+	useSelect: ( mapSelect ) =>
+		mapSelect( () => ( { getResolutionError: () => mockLoadError } ) ),
+} ) );
+jest.mock( '../../../../src/templates/useTemplateEditing', () => jest.fn() );
+jest.mock( '../../../../src/components/TemplateBar', () => () => null );
+jest.mock( '../../../../src/components/TemplatePeekActions', () => () => null );
+const mockDismissDocument = jest.fn();
+jest.mock( '../../../../src/components/DocumentPeekProvider', () => ( {
+	useDocumentPeekSurface: () => ( { dismissDocument: mockDismissDocument } ),
+} ) );
 
 import { render } from '@testing-library/react';
 
+import { useEntityRecord } from '@wordpress/core-data';
 import useCollectionFields from '../../../../src/hooks/useCollectionFields';
+import useTemplateEditing from '../../../../src/templates/useTemplateEditing';
 import { getPeekDetailData } from '../../../../src/components/peek/detailData';
 
 describe( 'document peek detail data', () => {
@@ -74,6 +92,89 @@ describe( 'document peek detail data', () => {
 			<DetailData peek={ { collectionId: 7 } }>{ children }</DetailData>
 		);
 
+		expect( children ).not.toHaveBeenCalled();
+	} );
+} );
+
+describe( 'template peek detail data', () => {
+	const DetailData = getPeekDetailData( 'crtxt_template' );
+	const peek = { docId: 318, postType: 'crtxt_template', collectionId: 7 };
+
+	it( "hands over the template's properties, defaults and how they save", () => {
+		const record = { id: 318, type: 'crtxt_template' };
+		const template = {
+			collectionId: 7,
+			collection: { id: 7 },
+			fields: [ { id: 'field-1', label: 'Status' } ],
+			traits: [ { id: 7, title: 'Tasks' } ],
+			fallbackRecord: { id: 318, meta: { 'field-1': 'todo' } },
+			mutationContext: { saveRowField: jest.fn() },
+		};
+		useEntityRecord.mockReturnValue( { record } );
+		useTemplateEditing.mockReturnValue( template );
+		const children = jest.fn( () => null );
+
+		render( <DetailData peek={ peek }>{ children }</DetailData> );
+
+		expect( useTemplateEditing ).toHaveBeenLastCalledWith( record );
+		expect( children ).toHaveBeenLastCalledWith(
+			expect.objectContaining( {
+				fields: template.fields,
+				allFields: template.fields,
+				detailLayoutEntries: [],
+				traits: template.traits,
+				propertiesRecord: template.fallbackRecord,
+				mutationContext: template.mutationContext,
+				banner: expect.anything(),
+				actions: expect.anything(),
+			} )
+		);
+	} );
+
+	it( 'shows the loading pane while the template loads', () => {
+		useEntityRecord.mockReturnValue( {
+			record: undefined,
+			hasResolved: false,
+		} );
+		useTemplateEditing.mockReturnValue( { fields: [] } );
+		const children = jest.fn( () => null );
+
+		render( <DetailData peek={ peek }>{ children }</DetailData> );
+
+		expect( children ).toHaveBeenLastCalledWith( {
+			fields: [],
+			allFields: [],
+			detailLayoutEntries: [],
+			traits: [],
+		} );
+		expect( mockDismissDocument ).not.toHaveBeenCalled();
+	} );
+
+	it( 'stays open when the template failed to load for another reason', () => {
+		mockLoadError = { code: 'internal_error', data: { status: 500 } };
+		useEntityRecord.mockReturnValue( {
+			record: undefined,
+			hasResolved: true,
+		} );
+		useTemplateEditing.mockReturnValue( { fields: [] } );
+
+		render( <DetailData peek={ peek }>{ () => null }</DetailData> );
+
+		expect( mockDismissDocument ).not.toHaveBeenCalled();
+		mockLoadError = undefined;
+	} );
+
+	it( 'closes the peek when the template is gone', () => {
+		useEntityRecord.mockReturnValue( {
+			record: undefined,
+			hasResolved: true,
+		} );
+		useTemplateEditing.mockReturnValue( { fields: [] } );
+
+		const children = jest.fn( () => null );
+		render( <DetailData peek={ peek }>{ children }</DetailData> );
+
+		expect( mockDismissDocument ).toHaveBeenCalled();
 		expect( children ).not.toHaveBeenCalled();
 	} );
 } );

@@ -6,6 +6,7 @@
 // renders synchronously; only this inner stack suspends on first row open.
 import { EditorProvider } from '@wordpress/editor';
 import {
+	Fragment,
 	memo,
 	useCallback,
 	useEffect,
@@ -54,6 +55,21 @@ const ROW_DETAIL_EDITOR_CSS = `
 
 const ROW_DETAIL_EXTRA_STYLES = [ { css: ROW_DETAIL_EDITOR_CSS } ];
 
+// The row canvas styles, plus any the kind adds, built once per kind.
+const extraStylesByKind = new WeakMap();
+function extraStylesFor( kind ) {
+	if ( ! kind.extraStyles ) {
+		return ROW_DETAIL_EXTRA_STYLES;
+	}
+	if ( ! extraStylesByKind.has( kind ) ) {
+		extraStylesByKind.set( kind, [
+			...ROW_DETAIL_EXTRA_STYLES,
+			...kind.extraStyles,
+		] );
+	}
+	return extraStylesByKind.get( kind );
+}
+
 function DetailPaneContent( {
 	collectionId,
 	detailKey,
@@ -74,10 +90,12 @@ function DetailPaneContent( {
 	onSaved,
 	onTogglePropertiesVisible,
 	postType,
+	propertiesRecord,
 	propertiesVisible,
 	row,
 	rowId,
 	shouldAcquirePostLock,
+	traits,
 } ) {
 	const isLifecycleReadOnly = getReadOnlyState( row ) !== null;
 	const postLock = usePostLock( {
@@ -122,7 +140,8 @@ function DetailPaneContent( {
 			fields={ fields }
 			allFields={ allFields }
 			detailLayoutEntries={ detailLayoutEntries }
-			fallbackRecord={ row }
+			fallbackRecord={ propertiesRecord ?? row }
+			traits={ traits }
 			isVisible={ propertiesVisible }
 			isLayoutEditing={ isPropertiesLayoutEditing }
 			layoutEditRequest={ layoutEditRequest }
@@ -140,7 +159,7 @@ function DetailPaneContent( {
 				isLocked={ isReadOnly }
 				postId={ row?.id }
 				postType={ postType }
-				extraStyles={ ROW_DETAIL_EXTRA_STYLES }
+				extraStyles={ extraStylesFor( kind ) }
 				onReady={ handleReady }
 				onRestored={ onRestored }
 				showIdentityActions={ kind.showIdentityActions }
@@ -155,10 +174,11 @@ function DetailPaneContent( {
 		</DocumentPropertiesProvider>
 	);
 
-	const { SaveBridge } = kind;
+	// A kind can scope what the pane registers, such as its property saves.
+	const { SaveBridge, PaneScope = Fragment } = kind;
 
 	return (
-		<>
+		<PaneScope>
 			<SaveBridge
 				collectionId={ collectionId }
 				isActive={ isActive }
@@ -179,7 +199,7 @@ function DetailPaneContent( {
 				aria-hidden={ isHidden ? true : undefined }
 				{ ...( isHidden ? { inert: '' } : {} ) }
 			/>
-		</>
+		</PaneScope>
 	);
 }
 
@@ -203,10 +223,12 @@ function RowEditor( {
 	onTogglePropertiesVisible,
 	post,
 	postType,
+	propertiesRecord,
 	propertiesVisible,
 	row,
 	rowId,
 	shouldAcquirePostLock = false,
+	traits,
 } ) {
 	const kind = getPeekEditorKind( postType );
 	return (
@@ -241,10 +263,12 @@ function RowEditor( {
 						onSaved={ onSaved }
 						onTogglePropertiesVisible={ onTogglePropertiesVisible }
 						postType={ postType }
+						propertiesRecord={ propertiesRecord }
 						propertiesVisible={ propertiesVisible }
 						row={ row }
 						rowId={ rowId }
 						shouldAcquirePostLock={ shouldAcquirePostLock }
+						traits={ traits }
 					/>
 				</EditorSurfaceProvider>
 			</SlotFillProvider>

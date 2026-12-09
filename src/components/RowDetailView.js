@@ -138,7 +138,9 @@ export function ModeControl( { mode, modes, onChangeMode } ) {
 }
 
 function DetailShell( {
+	actions,
 	arePropertiesVisible,
+	banner,
 	children,
 	documentId,
 	fields,
@@ -264,6 +266,7 @@ function DetailShell( {
 						{ toolbar.frozen ? (
 							<FrozenBadge frozen={ frozen } showLabel />
 						) : null }
+						{ actions }
 						<Button
 							className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--close"
 							icon={ closeSmall }
@@ -294,6 +297,7 @@ function DetailShell( {
 					{ saveError }
 				</Notice>
 			) : null }
+			{ banner }
 			<div className="cortext-row-detail__body">{ children }</div>
 		</div>
 	);
@@ -316,7 +320,9 @@ function LoadingDetail( { onClose } ) {
 }
 
 export default function RowDetailView( {
+	actions,
 	allFields,
+	banner,
 	canGoNext,
 	canGoPrevious,
 	collectionId,
@@ -336,9 +342,11 @@ export default function RowDetailView( {
 	onSaved,
 	onTogglePin,
 	postType,
+	propertiesRecord,
 	row,
 	rowId,
 	saveError,
+	traits,
 } ) {
 	const { record } = useEntityRecord( 'postType', postType, rowId ?? 0, {
 		enabled: Boolean( postType && rowId ),
@@ -547,7 +555,9 @@ export default function RowDetailView( {
 			<LoadingDetail onClose={ onClose } />
 		) : (
 			<DetailShell
+				actions={ canUseRowControls ? actions : null }
 				arePropertiesVisible={ arePropertiesVisible }
+				banner={ banner }
 				canGoNext={ canUseRowControls && canGoNext }
 				canGoPrevious={ canUseRowControls && canGoPrevious }
 				documentId={ row?.id ?? rowId }
@@ -656,6 +666,15 @@ export default function RowDetailView( {
 										}
 										row={ paneRow }
 										rowId={ pane.detail.rowId }
+										traits={ traits }
+										// Only the pane of the document the
+										// properties were loaded for.
+										propertiesRecord={
+											String( propertiesRecord?.id ) ===
+											String( pane.detail.rowId )
+												? propertiesRecord
+												: undefined
+										}
 										shouldAcquirePostLock={
 											shouldAcquirePostLock
 										}

@@ -68,13 +68,15 @@ beforeEach( () => {
 } );
 
 describe( 'TemplatesManagerModal', () => {
-	it( 'closes and opens a template full screen', () => {
+	it( "closes and opens the template, in the peek when it's a collection's", () => {
 		const onClose = renderModal();
 
 		fireEvent.click( screen.getByRole( 'button', { name: 'Edit 5' } ) );
 
 		expect( onClose ).toHaveBeenCalled();
-		expect( mockOpenTemplate ).toHaveBeenCalledWith( 5 );
+		expect( mockOpenTemplate ).toHaveBeenCalledWith( 5, {
+			collectionId: 7,
+		} );
 	} );
 
 	it( 'starts a template in its collection and closes', async () => {

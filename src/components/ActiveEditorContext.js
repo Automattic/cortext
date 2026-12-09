@@ -22,6 +22,16 @@ const ActiveEditorContext = createContext( NO_ACTIVE_EDITOR );
 // Kept apart from the API context so locking re-renders only the editors.
 const EditorsLockedContext = createContext( false );
 
+// Runs registered save flushers in turn; false as soon as one fails.
+async function flushEach( flushers ) {
+	for ( const flush of [ ...flushers ] ) {
+		if ( ( await flush() ) === false ) {
+			return false;
+		}
+	}
+	return true;
+}
+
 export function ActiveEditorProvider( { children } ) {
 	const activeEditorApiRef = useRef( null );
 	const peekEditorApiRef = useRef( null );
@@ -54,12 +64,7 @@ export function ActiveEditorProvider( { children } ) {
 				return false;
 			}
 		}
-		for ( const flush of [ ...pendingSaveFlushersRef.current ] ) {
-			if ( ( await flush() ) === false ) {
-				return false;
-			}
-		}
-		return true;
+		return flushEach( pendingSaveFlushersRef.current );
 	}, [] );
 
 	const lockEditors = useCallback( () => {
@@ -128,4 +133,45 @@ export function useActiveEditor() {
 // True while an archive or trash request holds the open editors read-only.
 export function useEditorsLocked() {
 	return useContext( EditorsLockedContext );
+}
+
+const PendingSavesScopeContext = createContext( null );
+
+/**
+ * Keeps the pending saves registered below it to itself, so a peek can wait
+ * for them from its own flush without the app-level flush, which already
+ * calls the peek's, calling back into it. Everything else, such as locking
+ * the editors, still comes from the provider above.
+ *
+ * @param {Object} props
+ * @param {*}      props.children Content.
+ */
+export function PendingSavesScope( { children } ) {
+	const parent = useContext( ActiveEditorContext );
+	const flushersRef = useRef( new Set() );
+	const registerPendingSaves = useCallback( ( flush ) => {
+		flushersRef.current.add( flush );
+		return () => flushersRef.current.delete( flush );
+	}, [] );
+	const flushPendingSaves = useCallback(
+		() => flushEach( flushersRef.current ),
+		[]
+	);
+	const value = useMemo(
+		() => ( { ...parent, registerPendingSaves } ),
+		[ parent, registerPendingSaves ]
+	);
+
+	return (
+		<ActiveEditorContext.Provider value={ value }>
+			<PendingSavesScopeContext.Provider value={ flushPendingSaves }>
+				{ children }
+			</PendingSavesScopeContext.Provider>
+		</ActiveEditorContext.Provider>
+	);
+}
+
+// Flushes the saves of the nearest PendingSavesScope.
+export function useScopedPendingSaves() {
+	return useContext( PendingSavesScopeContext );
 }

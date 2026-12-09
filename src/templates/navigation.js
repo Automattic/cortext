@@ -2,23 +2,37 @@ import { useNavigate } from '@tanstack/react-router';
 import { useCallback } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
+import { useDocumentPeekActions } from '../components/DocumentPeekProvider';
 import { createTemplate } from './actions';
+import { TEMPLATE_POST_TYPE } from './constants';
 import { templateUri, templatesListUri } from './uris';
 
 /**
- * Opens a template full screen.
+ * Opens a template: a collection's in the peek, like its documents, and the
+ * others full screen.
  *
- * @return {Function} Called with the template ID.
+ * @return {Function} Called with the template ID and, for a collection's
+ *                    template, `{ collectionId }`.
  */
 export function useOpenTemplate() {
 	const navigate = useNavigate();
+	const { openDocument } = useDocumentPeekActions();
 	return useCallback(
-		( templateId ) =>
+		( templateId, { collectionId = null } = {} ) => {
+			if ( collectionId ) {
+				openDocument( {
+					id: templateId,
+					postType: TEMPLATE_POST_TYPE,
+					collectionId,
+				} );
+				return;
+			}
 			navigate( {
 				to: '/$',
 				params: { _splat: templateUri( templateId ) },
-			} ),
-		[ navigate ]
+			} );
+		},
+		[ navigate, openDocument ]
 	);
 }
 
@@ -56,7 +70,7 @@ export function useCreateTemplate() {
 				title: __( 'Untitled template', 'cortext' ),
 			} );
 			if ( template?.id ) {
-				openTemplate( template.id );
+				openTemplate( template.id, { collectionId } );
 			}
 			return template;
 		},
