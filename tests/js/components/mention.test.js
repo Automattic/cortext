@@ -81,6 +81,7 @@ import {
 	rewriteMentionSnapshots,
 	rewritePropertySnapshots,
 	selectPropertySnapshots,
+	withPropertySnapshots,
 } from '../../../src/components/mention/CortextMentions';
 import { selectRowPropertyState } from '../../../src/utils/rowPropertyFields';
 import {
@@ -1066,10 +1067,7 @@ describe( 'property snapshots for the open row', () => {
 			return { getBlocks: () => blocks };
 		}
 		if ( store === editorStore ) {
-			return {
-				getCurrentPostId: () => 7,
-				getCurrentPostType: () => 'crtxt_document',
-			};
+			return { getCurrentPostId: () => 7 };
 		}
 		return { getEditedEntityRecord: () => ( { id: 7 } ) };
 	};
@@ -1106,5 +1104,41 @@ describe( 'property snapshots for the open row', () => {
 		selectRowPropertyState.mockReturnValue( null );
 
 		expect( selectPropertySnapshots( select ).size ).toBe( 0 );
+	} );
+} );
+
+describe( 'property references outside the editor', () => {
+	const paragraph = ( content, innerBlocks = [] ) => ( {
+		clientId: `block-${ content.length }-${ innerBlocks.length }`,
+		name: 'core/paragraph',
+		attributes: { content },
+		innerBlocks,
+	} );
+	const reference =
+		'By <span class="cortext-property" data-crtxt-property="12">Old</span>';
+
+	it( 'shows current values in nested blocks and leaves the rest alone', () => {
+		const inner = paragraph( reference );
+		const plain = paragraph( 'No references' );
+		const blocks = [ { ...plain, innerBlocks: [ inner ] } ];
+
+		const result = withPropertySnapshots(
+			blocks,
+			new Map( [ [ '12', { text: 'New', html: 'New', empty: false } ] ] )
+		);
+
+		expect( result[ 0 ].attributes ).toBe( plain.attributes );
+		expect( result[ 0 ].innerBlocks[ 0 ].attributes.content ).toContain(
+			'>New</span>'
+		);
+		expect( blocks[ 0 ].innerBlocks[ 0 ].attributes.content ).toBe(
+			reference
+		);
+	} );
+
+	it( 'returns the same blocks when nothing changes', () => {
+		const blocks = [ paragraph( reference ) ];
+
+		expect( withPropertySnapshots( blocks, new Map() ) ).toBe( blocks );
 	} );
 } );
