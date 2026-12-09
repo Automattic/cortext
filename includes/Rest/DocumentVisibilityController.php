@@ -12,6 +12,7 @@ namespace Cortext\Rest;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Membership;
 use Cortext\PostType\Document;
 use WP_Error;
 use WP_Post;
@@ -88,11 +89,10 @@ final class DocumentVisibilityController {
 
 		$users = get_users(
 			array(
-				'number'     => self::MAX_USERS + 1,
-				'capability' => Document::CAPABILITY,
-				'orderby'    => 'display_name',
-				'order'      => 'ASC',
-			)
+				'number'  => self::MAX_USERS + 1,
+				'orderby' => 'display_name',
+				'order'   => 'ASC',
+			) + Membership::user_query_args()
 		);
 
 		$truncated = count( $users ) > self::MAX_USERS;
@@ -110,11 +110,11 @@ final class DocumentVisibilityController {
 				continue;
 			}
 
-			$role = $this->primary_role( $user );
+			$role = Membership::primary_role( $user );
 			if ( ! isset( $groups[ $role ] ) ) {
 				$groups[ $role ] = array(
 					'role'  => $role,
-					'label' => $this->role_label( $role ),
+					'label' => Membership::role_label( $role ),
 					'total' => 0,
 					'users' => array(),
 				);
@@ -164,19 +164,6 @@ final class DocumentVisibilityController {
 			}
 		}
 		return $collections;
-	}
-
-	private function primary_role( WP_User $user ): string {
-		$roles = array_values( (array) $user->roles );
-		return isset( $roles[0] ) ? (string) $roles[0] : '';
-	}
-
-	private function role_label( string $role ): string {
-		$names = wp_roles()->get_names();
-		if ( '' === $role || ! isset( $names[ $role ] ) ) {
-			return __( 'No role', 'cortext' );
-		}
-		return translate_user_role( $names[ $role ] );
 	}
 
 	/**

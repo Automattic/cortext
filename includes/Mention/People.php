@@ -12,6 +12,7 @@ namespace Cortext\Mention;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Admin\Screen;
+use Cortext\Membership;
 use WP_User;
 use WP_User_Query;
 
@@ -41,7 +42,6 @@ final class People {
 	 */
 	public function search( string $search, int $document_id, int $limit ): array {
 		$args = array(
-			'capability'  => self::MEMBER_CAPABILITY,
 			'number'      => $limit * self::CANDIDATE_FACTOR,
 			// ID breaks ties so pages never skip or repeat people.
 			'orderby'     => array(
@@ -49,7 +49,7 @@ final class People {
 				'ID'           => 'ASC',
 			),
 			'count_total' => false,
-		);
+		) + Membership::user_query_args();
 
 		$search = trim( $search );
 		if ( '' !== $search ) {

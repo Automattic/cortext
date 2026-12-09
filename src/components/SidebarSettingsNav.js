@@ -1,10 +1,11 @@
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { Button, Icon } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
-import { chevronLeft, globe, plugins, upload } from '@wordpress/icons';
+import { chevronLeft, globe, people, plugins, upload } from '@wordpress/icons';
 
 import {
 	SETTINGS_EXPERIMENTS_URI,
+	SETTINGS_MEMBERS_URI,
 	SETTINGS_IMPORT_URI,
 	SETTINGS_VISIBILITY_URI,
 } from '../router/useResolveEntity';
@@ -26,6 +27,13 @@ const NAV_ITEMS = [
 		icon: globe,
 		label: () => __( 'Visibility', 'cortext' ),
 		isEnabled: isPublicWebAffordancesEnabled,
+	},
+	{
+		key: 'members',
+		uri: SETTINGS_MEMBERS_URI,
+		icon: people,
+		label: () => __( 'Members', 'cortext' ),
+		isEnabled: canManageCortextSettings,
 	},
 	{
 		key: 'experiments',

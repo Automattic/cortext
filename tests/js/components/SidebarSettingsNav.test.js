@@ -32,6 +32,7 @@ jest.mock( '@wordpress/i18n', () => ( {
 jest.mock( '@wordpress/icons', () => ( {
 	chevronLeft: 'chevron-left',
 	globe: 'globe',
+	people: 'people',
 	plugins: 'plugins',
 	upload: 'upload',
 } ) );
@@ -91,6 +92,26 @@ describe( 'SidebarSettingsNav', () => {
 
 		expect(
 			screen.queryByRole( 'button', { name: 'Visibility' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'only shows Members to people who manage settings', () => {
+		const { rerender } = render(
+			<SidebarSettingsNav collapsed={ false } onBack={ jest.fn() } />
+		);
+		fireEvent.click( screen.getByRole( 'button', { name: 'Members' } ) );
+		expect( mockNavigate ).toHaveBeenCalledWith( {
+			to: '/$',
+			params: { _splat: 'settings/members' },
+		} );
+
+		mockCanManageSettings = false;
+		rerender(
+			<SidebarSettingsNav collapsed={ false } onBack={ jest.fn() } />
+		);
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Members' } )
 		).not.toBeInTheDocument();
 	} );
 

@@ -38,7 +38,7 @@ final class Migrations {
 	public const LOCK_OPTION = 'cortext_migrations_lock';
 
 	/** Version of the last migration below. */
-	public const DATA_VERSION = 1;
+	public const DATA_VERSION = 2;
 
 	private const BATCH_SIZE = 1000;
 
@@ -119,6 +119,7 @@ final class Migrations {
 	private function migrations(): array {
 		return array(
 			1 => array( $this, 'place_old_rows_outside_tree' ),
+			2 => array( $this, 'add_current_users_as_members' ),
 		);
 	}
 
@@ -173,6 +174,26 @@ final class Migrations {
 		}
 
 		return count( $query->posts ) >= $this->batch_size;
+	}
+
+	/**
+	 * Makes everyone who could use Cortext before membership a member, so
+	 * nobody loses access on upgrade. Before, anyone who could publish posts
+	 * got in. Administrators are members without being added.
+	 */
+	private function add_current_users_as_members(): bool {
+		$users = get_users(
+			array(
+				'capability'         => Membership::ROLE_CAPABILITY,
+				'capability__not_in' => array( Membership::CAPABILITY, Membership::ALWAYS_MEMBER_CAPABILITY ),
+				'number'             => $this->batch_size,
+				'count_total'        => false,
+			)
+		);
+		foreach ( $users as $user ) {
+			Membership::add( $user );
+		}
+		return count( $users ) >= $this->batch_size;
 	}
 
 	/**

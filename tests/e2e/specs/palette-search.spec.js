@@ -145,8 +145,17 @@ test.describe( 'Command palette search', () => {
 		const bodyText = `Preview body for ${ token }.`;
 		const seeded = [];
 		const idsByTitle = {};
+		let home;
 
 		try {
+			// On an empty site the canvas opens the first document as home,
+			// already loaded, so the preview would never fetch it. Give the
+			// site a home of its own that the search doesn't match.
+			home = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: { title: `Palette home ${ suffix }`, status: 'private' },
+			} );
 			for ( const name of [ 'alpha', 'beta' ] ) {
 				const title = `${ token } ${ name }`;
 				const document = await requestUtils.rest( {
@@ -274,7 +283,7 @@ test.describe( 'Command palette search', () => {
 					.getByText( bodyText )
 			).toBeVisible( { timeout: 15000 } );
 		} finally {
-			for ( const document of seeded ) {
+			for ( const document of [ ...seeded, home ].filter( Boolean ) ) {
 				await deleteIfCreated(
 					requestUtils,
 					`/wp/v2/crtxt_documents/${ document.id }`

@@ -28,6 +28,7 @@ use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\TextValue;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Mention\People;
+use Cortext\Membership;
 use Cortext\Relations;
 use Cortext\Rest\DocumentsPostsController;
 use Cortext\Taxonomy\TraitHierarchy;
@@ -55,11 +56,9 @@ final class Document {
 	public const PUBLIC_ROWS_META = 'cortext_public_rows';
 
 	/**
-	 * Capability needed to use Cortext at all. Documents are private by
-	 * default and creating private posts needs `publish_posts`, so roles
-	 * without it (Contributor) can't work in Cortext.
+	 * Capability needed to use Cortext at all: workspace membership.
 	 */
-	public const CAPABILITY = 'publish_posts';
+	public const CAPABILITY = Membership::CAPABILITY;
 
 	/**
 	 * Primitive caps that differ from core `post` caps. Shared with fields so

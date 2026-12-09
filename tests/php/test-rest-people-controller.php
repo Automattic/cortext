@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Membership;
 use Cortext\PostType\Document;
 use Cortext\Rest\PeopleController;
 use WorDBless\BaseTestCase;
@@ -68,7 +69,7 @@ final class Test_Rest_People_Controller extends BaseTestCase {
 		$this->assertSame( 'Jane Doe', $data[0]['name'] );
 		$this->assertNotSame( '', $data[0]['avatar'] );
 		$this->assertSame( array( 'display_name' ), $this->last_query_vars['search_columns'] );
-		$this->assertSame( Document::CAPABILITY, $this->last_query_vars['capability'] );
+		$this->assertSame( Membership::user_query_args()['capability__in'], $this->last_query_vars['capability__in'] );
 	}
 
 	public function test_search_leaves_out_people_who_cannot_read_the_document(): void {
@@ -252,7 +253,7 @@ final class Test_Rest_People_Controller extends BaseTestCase {
 		$vars                  = $query->query_vars;
 		$this->last_query_vars = array_filter(
 			array(
-				'capability'     => $vars['capability'] ?? null,
+				'capability__in' => $vars['capability__in'] ?? null,
 				'search_columns' => $vars['search_columns'] ?? array(),
 				'orderby'        => $vars['orderby'] ?? null,
 			)
@@ -266,7 +267,7 @@ final class Test_Rest_People_Controller extends BaseTestCase {
 			if ( ! $user instanceof WP_User ) {
 				continue;
 			}
-			if ( ! empty( $vars['capability'] ) && ! user_can( $user, $vars['capability'] ) ) {
+			if ( ! empty( $vars['capability__in'] ) && ! array_filter( (array) $vars['capability__in'], static fn( $cap ) => user_can( $user, $cap ) ) ) {
 				continue;
 			}
 			if ( '' !== $needle ) {

@@ -2,6 +2,7 @@ import {
 	IMPORT_URI,
 	LEGACY_PUBLISHED_URIS,
 	SETTINGS_EXPERIMENTS_URI,
+	SETTINGS_MEMBERS_URI,
 	SETTINGS_IMPORT_URI,
 	SETTINGS_VISIBILITY_URI,
 	SETTINGS_URI,
@@ -31,6 +32,9 @@ export function parseTarget( splat, options = {} ) {
 	}
 	if ( splat === SETTINGS_EXPERIMENTS_URI ) {
 		return { kind: 'experiments', tail: '' };
+	}
+	if ( splat === SETTINGS_MEMBERS_URI ) {
+		return { kind: 'members', tail: '' };
 	}
 	if ( splat === SETTINGS_VISIBILITY_URI ) {
 		if ( ! publicWebAffordances ) {
@@ -95,6 +99,8 @@ export function reducer( state, action ) {
 				active = { kind: 'traits' };
 			} else if ( target.kind === 'experiments' ) {
 				active = { kind: 'experiments' };
+			} else if ( target.kind === 'members' ) {
+				active = { kind: 'members' };
 			} else if ( target.kind === 'import' ) {
 				active = { kind: 'import' };
 			} else if ( isLifecyclePane( target ) ) {
@@ -175,6 +181,8 @@ export function init( target ) {
 		active = { kind: 'traits' };
 	} else if ( target.kind === 'experiments' ) {
 		active = { kind: 'experiments' };
+	} else if ( target.kind === 'members' ) {
+		active = { kind: 'members' };
 	} else if ( target.kind === 'import' ) {
 		active = { kind: 'import' };
 	} else if ( isLifecyclePane( target ) ) {
