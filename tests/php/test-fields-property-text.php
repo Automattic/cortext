@@ -82,6 +82,34 @@ final class Test_Fields_Property_Text extends BaseTestCase {
 		$this->assertSame( $test_case['expected'], str_replace( "\u{202F}", ' ', $text ) );
 	}
 
+	/**
+	 * Markup cases shared with `tests/js/utils/propertyMarkup.test.js`.
+	 *
+	 * @return array<string,array{0:array}>
+	 */
+	public function shared_markup_cases(): array {
+		$fixture = json_decode(
+			(string) file_get_contents( dirname( __DIR__ ) . '/fixtures/property-markup.json' ), // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local fixture file.
+			true
+		);
+		$cases   = array();
+		foreach ( $fixture['cases'] as $case ) {
+			$cases[ $case['name'] ] = array( $case );
+		}
+		return $cases;
+	}
+
+	/**
+	 * Builds each shared case's markup the way the editor does.
+	 *
+	 * @dataProvider shared_markup_cases
+	 *
+	 * @param array $test_case Fixture case.
+	 */
+	public function test_builds_shared_markup_cases( array $test_case ): void {
+		$this->assertSame( $test_case['expected'], PropertyText::format_markup( $test_case['value'], $test_case['config'] ) );
+	}
+
 	public function test_reads_a_row_property(): void {
 		$collection_id = $this->create_collection( 'Books' );
 		$field_id      = $this->add_field( $collection_id, 'Pages', 'number', array( 'number_format' => '{"style":"comma"}' ) );

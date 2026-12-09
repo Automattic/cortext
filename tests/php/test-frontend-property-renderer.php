@@ -60,6 +60,55 @@ final class Test_Frontend_Property_Renderer extends BaseTestCase {
 		);
 	}
 
+	public function test_draws_options_as_colored_chips(): void {
+		[ $row_id, $field_id ] = $this->create_row_with_field( 'night' );
+		update_post_meta( $field_id, 'type', 'select' );
+		update_post_meta(
+			$field_id,
+			'options',
+			wp_json_encode(
+				array(
+					array(
+						'value' => 'night',
+						'label' => 'Nocturnal',
+						'color' => 'purple',
+					),
+				)
+			)
+		);
+
+		// The editor saves the chip markup too; it must be replaced whole.
+		$saved    = sprintf(
+			'<p>Mood: <span class="cortext-property" data-crtxt-property="%d"><span class="cortext-chip cortext-chip--gray">Old</span> <span class="cortext-chip cortext-chip--red">Older</span></span> today.</p>',
+			$field_id
+		);
+		$rendered = $this->render_for( $row_id, $saved );
+
+		$this->assertSame(
+			sprintf(
+				'<p>Mood: <span class="cortext-property" data-crtxt-property="%d"><span class="cortext-chip cortext-chip--purple">Nocturnal</span></span> today.</p>',
+				$field_id
+			),
+			$rendered
+		);
+	}
+
+	public function test_replaces_a_saved_check_or_link_whole(): void {
+		[ $row_id, $field_id ] = $this->create_row_with_field( 'Ada' );
+		$saved                 = sprintf(
+			'<p><span class="cortext-property" data-crtxt-property="%1$d"><span class="cortext-property__check is-checked"><span class="cortext-property__hidden">Yes</span></span></span> and <span class="cortext-property" data-crtxt-property="%1$d"><a class="cortext-property__link" href="https://old.example">https://old.example</a></span>.</p>',
+			$field_id
+		);
+
+		$this->assertSame(
+			sprintf(
+				'<p><span class="cortext-property" data-crtxt-property="%1$d">Ada</span> and <span class="cortext-property" data-crtxt-property="%1$d">Ada</span>.</p>',
+				$field_id
+			),
+			$this->render_for( $row_id, $saved )
+		);
+	}
+
 	public function test_renders_nothing_for_an_empty_property(): void {
 		[ $row_id, $field_id ] = $this->create_row_with_field( '' );
 

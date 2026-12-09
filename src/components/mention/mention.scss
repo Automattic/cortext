@@ -1,6 +1,7 @@
 @use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 @use "./person-mention";
+@use "../../styles/property-reference";
 
 $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4'/%3E%3Cpath d='M10 9H8'/%3E%3Cpath d='M16 13H8'/%3E%3Cpath d='M16 17H8'/%3E%3C/svg%3E");
 
@@ -152,6 +153,12 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 		text-align: right;
 		padding-left: $grid-unit-10;
 		opacity: 0.6;
+
+		// Chips, the check and links keep their own colors; plain text
+		// stays faded.
+		&:has(.cortext-chip, .cortext-property__relation, .cortext-property__check, .cortext-property__link) {
+			opacity: 1;
+		}
 	}
 }
 

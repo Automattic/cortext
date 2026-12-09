@@ -220,7 +220,7 @@ describe( 'mention completer', () => {
 			getMentionCompletion( {
 				kind: 'property',
 				key: '12',
-				text: 'Ada Lovelace',
+				html: 'Ada Lovelace',
 				empty: false,
 			} )
 		);
@@ -237,7 +237,7 @@ describe( 'mention completer', () => {
 			getMentionCompletion( {
 				kind: 'property',
 				key: 'created_by',
-				text: 'Created by',
+				html: 'Created by',
 				empty: true,
 			} )
 		);
@@ -966,7 +966,7 @@ describe( 'property snapshot rewrite helper', () => {
 	it( 'puts the current value in place of an old snapshot', () => {
 		const result = rewritePropertySnapshots(
 			reference( 'Old' ),
-			new Map( [ [ '12', { text: 'Ada', empty: false } ] ] )
+			new Map( [ [ '12', { html: 'Ada', empty: false } ] ] )
 		);
 
 		expect( result.changed ).toBe( true );
@@ -976,7 +976,7 @@ describe( 'property snapshot rewrite helper', () => {
 	it( 'flags a property that became empty and shows its name', () => {
 		const result = rewritePropertySnapshots(
 			reference( 'Ada' ),
-			new Map( [ [ '12', { text: 'Author', empty: true } ] ] )
+			new Map( [ [ '12', { html: 'Author', empty: true } ] ] )
 		);
 
 		expect( result.html ).toContain( 'data-crtxt-empty="true"' );
@@ -986,7 +986,7 @@ describe( 'property snapshot rewrite helper', () => {
 	it( 'drops the flag once the property has a value again', () => {
 		const result = rewritePropertySnapshots(
 			reference( 'Author', ' data-crtxt-empty="true"' ),
-			new Map( [ [ '12', { text: 'Ada', empty: false } ] ] )
+			new Map( [ [ '12', { html: 'Ada', empty: false } ] ] )
 		);
 
 		expect( result.html ).not.toContain( 'data-crtxt-empty' );
@@ -1006,11 +1006,30 @@ describe( 'property snapshot rewrite helper', () => {
 	it( 'brings a missing property back once the row has it again', () => {
 		const result = rewritePropertySnapshots(
 			reference( 'Ada', ' data-crtxt-missing="true"' ),
-			new Map( [ [ '12', { text: 'Grace', empty: false } ] ] )
+			new Map( [ [ '12', { html: 'Grace', empty: false } ] ] )
 		);
 
 		expect( result.html ).not.toContain( 'data-crtxt-missing' );
 		expect( result.html ).toContain( '>Grace</span>' );
+	} );
+
+	it( 'settles after one pass with chips, a check and a link', () => {
+		const snapshots = new Map( [
+			[
+				'12',
+				{
+					html: '<span class="cortext-chip cortext-chip--purple">Nocturnal</span> <span class="cortext-property__check is-checked"><span class="cortext-property__hidden">Yes</span></span> <a class="cortext-property__link" href="https://example.com/?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">https://example.com/?a=1&amp;b=2</a>',
+					empty: false,
+				},
+			],
+		] );
+
+		const first = rewritePropertySnapshots( reference( 'Old' ), snapshots );
+		const second = rewritePropertySnapshots( first.html, snapshots );
+
+		expect( first.changed ).toBe( true );
+		expect( first.html ).toContain( 'cortext-chip--purple' );
+		expect( second ).toEqual( { html: first.html, changed: false } );
 	} );
 
 	it( 'leaves current snapshots and unknown properties alone', () => {
@@ -1019,7 +1038,7 @@ describe( 'property snapshot rewrite helper', () => {
 		expect(
 			rewritePropertySnapshots(
 				html,
-				new Map( [ [ '12', { text: 'Ada', empty: false } ] ] )
+				new Map( [ [ '12', { html: 'Ada', empty: false } ] ] )
 			)
 		).toEqual( { html, changed: false } );
 		expect( rewritePropertySnapshots( html, new Map() ) ).toEqual( {
@@ -1065,6 +1084,7 @@ describe( 'property snapshots for the open row', () => {
 
 		expect( snapshots.get( 'created_by' ) ).toEqual( {
 			text: 'Created by',
+			html: 'Created by',
 			empty: true,
 		} );
 		expect( snapshots.get( '99' ) ).toEqual( { missing: true } );
