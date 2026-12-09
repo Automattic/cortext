@@ -310,7 +310,22 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertSame( '2px', array_column( $data['interfaces'], null, 'id' )['doodle']['tokens']['shell-border-width'] );
 	}
 
-	public function test_every_interface_style_sets_every_token(): void {
+	public function test_each_person_writes_in_their_own_document_style(): void {
+		update_option( \Cortext\Theming\SiteAppearance::STYLE_OPTION, 'editorial' );
+		$user_id = $this->create_user();
+
+		// Until they pick one, the one readers see.
+		$this->assertSame( 'editorial', Themes::user_appearance( $user_id )['style'] );
+
+		update_user_meta( $user_id, Preferences::META_KEY, array( 'style' => 'gazette' ) );
+		$this->assertSame( 'gazette', Themes::user_appearance( $user_id )['style'] );
+
+		update_user_meta( $user_id, Preferences::META_KEY, array( 'style' => 'gone' ) );
+		$this->assertSame( 'editorial', Themes::user_appearance( $user_id )['style'] );
+		delete_option( \Cortext\Theming\SiteAppearance::STYLE_OPTION );
+	}
+
+		public function test_every_interface_style_sets_every_token(): void {
 		$interfaces = Themes::interfaces();
 		$expected   = array_keys( $interfaces[ Themes::DEFAULT_INTERFACE ]['tokens'] );
 
@@ -375,6 +390,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 				'lightPalette' => 'cortext-light',
 				'darkPalette'  => 'cortext-dark',
 				'interface'    => 'cortext',
+				'style'        => 'cortext',
 				'colorScheme'  => 'auto',
 				'stored'       => false,
 			),

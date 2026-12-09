@@ -1,28 +1,26 @@
-import { Icon } from '@wordpress/components';
+import { Button, Icon, Notice } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 import { check } from '@wordpress/icons';
 
-// The site's document style. It changes documents everyone sees, so only
-// people who manage the site pick it; everyone else sees which one it is.
-export default function StyleSection( { styles, selected, canPick, onPick } ) {
+// The document style to write in, for each person: fonts and headings.
+// Readers see the one published documents use, which the notice names.
+export default function StyleSection( {
+	styles,
+	selected,
+	onPick,
+	readers,
+	onChangeReaders,
+} ) {
 	return (
-		<fieldset
-			className="cortext-appearance__section"
-			disabled={ ! canPick }
-		>
+		<fieldset className="cortext-appearance__section">
 			<legend className="screen-reader-text">
 				{ __( 'Document style', 'cortext' ) }
 			</legend>
 			<p className="cortext-appearance__description">
-				{ canPick
-					? __(
-							'How documents read, for everyone on this site.',
-							'cortext'
-					  )
-					: __(
-							'How documents read on this site. Your site’s admins pick it.',
-							'cortext'
-					  ) }
+				{ __(
+					'How documents read while you write. Only you see it.',
+					'cortext'
+				) }
 			</p>
 			<div className="cortext-appearance__options">
 				{ styles.map( ( style ) => {
@@ -78,6 +76,14 @@ export default function StyleSection( { styles, selected, canPick, onPick } ) {
 					);
 				} ) }
 			</div>
+			<Notice status="info" isDismissible={ false }>
+				{ readers }{ ' ' }
+				{ onChangeReaders ? (
+					<Button variant="link" onClick={ onChangeReaders }>
+						{ __( 'Change', 'cortext' ) }
+					</Button>
+				) : null }
+			</Notice>
 		</fieldset>
 	);
 }

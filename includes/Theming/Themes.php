@@ -1011,7 +1011,7 @@ final class Themes {
 	 * default for its scheme.
 	 *
 	 * @param int $user_id User to read.
-	 * @return array{lightPalette: string, darkPalette: string, interface: string, colorScheme: string, stored: bool}
+	 * @return array{lightPalette: string, darkPalette: string, interface: string, style: string, colorScheme: string, stored: bool}
 	 */
 	public static function user_appearance( int $user_id ): array {
 		$stored    = get_user_meta( $user_id, Preferences::META_KEY, true );
@@ -1023,11 +1023,15 @@ final class Themes {
 		};
 		$scheme    = $stored['colorScheme'] ?? '';
 		$interface = $stored['interface'] ?? '';
+		$style     = $stored['style'] ?? '';
 
 		return array(
 			'lightPalette' => $pick( 'lightPalette', 'light', self::DEFAULT_LIGHT ),
 			'darkPalette'  => $pick( 'darkPalette', 'dark', self::DEFAULT_DARK ),
 			'interface'    => is_string( $interface ) && isset( self::interfaces()[ $interface ] ) ? $interface : self::DEFAULT_INTERFACE,
+			// The document style to write in. Until someone picks one, the
+			// one published documents use.
+			'style'        => is_string( $style ) && isset( self::styles()[ $style ] ) ? $style : SiteAppearance::style(),
 			'colorScheme'  => in_array( $scheme, self::COLOR_SCHEMES, true ) ? $scheme : 'auto',
 			'stored'       => array() !== $stored,
 		);

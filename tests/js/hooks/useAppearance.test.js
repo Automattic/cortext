@@ -1,7 +1,9 @@
 import apiFetch from '@wordpress/api-fetch';
 import { act, renderHook } from '@testing-library/react';
 
-import useAppearance from '../../../src/hooks/useAppearance';
+import useAppearance, {
+	canvasAppearance,
+} from '../../../src/hooks/useAppearance';
 import {
 	getAppearanceState,
 	updateAppearanceState,
@@ -58,10 +60,11 @@ beforeEach( () => {
 	};
 	updateAppearanceState( {
 		palettes: PALETTES,
-		style: 'cortext',
 		previewScheme: null,
 		previewPalettes: {},
 		paletteCss: {},
+		asPublished: false,
+		published: { mode: 'site' },
 	} );
 	window.matchMedia = jest.fn( () => ( {
 		matches: false,
@@ -106,6 +109,7 @@ it( 'picks a palette for the scheme it is made for and saves it', async () => {
 					lightPalette: 'cortext',
 					darkPalette: 'nord',
 					interface: 'cortext',
+					style: 'cortext',
 					colorScheme: 'light',
 				},
 			},
@@ -226,6 +230,7 @@ it( 'picks a look’s palettes and interface in one save', async () => {
 		result.current.setLook( {
 			palettes: { light: 'nord-light', dark: 'nord' },
 			interface: 'margin',
+			style: 'editorial',
 		} )
 	);
 	await settle();
@@ -233,5 +238,50 @@ it( 'picks a look’s palettes and interface in one save', async () => {
 	expect( result.current.lightPalette ).toBe( 'nord-light' );
 	expect( result.current.darkPalette ).toBe( 'nord' );
 	expect( result.current.interface ).toBe( 'margin' );
+	expect( result.current.style ).toBe( 'editorial' );
+	expect( html().cortextStyle ).toBe( 'editorial' );
 	expect( saves() ).toHaveLength( 1 );
+} );
+
+it( 'writes in each person’s own document style', () => {
+	window.cortextBootstrap.styles = [ { id: 'cortext' }, { id: 'gazette' } ];
+	const { result } = renderHook( () => useAppearance() );
+
+	act( () => result.current.setStyle( 'gazette' ) );
+	act( () => result.current.setStyle( 'gone' ) );
+
+	expect( html().cortextStyle ).toBe( 'gazette' );
+	expect( saves()[ 0 ][ 0 ].data.meta.cortext_appearance.style ).toBe(
+		'gazette'
+	);
+	expect( saves() ).toHaveLength( 1 );
+} );
+
+it( 'shows the document as published only with the Cortext look', () => {
+	const shown = {
+		scheme: 'dark',
+		palette: 'cortext-dark',
+		style: 'gazette',
+		interface: 'doodle',
+	};
+	const published = {
+		mode: 'cortext',
+		style: 'editorial',
+		light: 'nord-light',
+		dark: 'nord',
+	};
+
+	updateAppearanceState( { asPublished: true, published } );
+	expect( canvasAppearance( shown ) ).toEqual( {
+		scheme: 'dark',
+		palette: 'nord',
+		style: 'editorial',
+		interface: 'doodle',
+	} );
+
+	updateAppearanceState( { published: { ...published, mode: 'site' } } );
+	expect( canvasAppearance( shown ) ).toBe( shown );
+
+	updateAppearanceState( { asPublished: false, published } );
+	expect( canvasAppearance( shown ) ).toBe( shown );
 } );

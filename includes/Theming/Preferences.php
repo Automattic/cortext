@@ -62,6 +62,10 @@ final class Preferences {
 								'type' => 'string',
 								'enum' => array_keys( Themes::interfaces() ),
 							),
+							'style'        => array(
+								'type' => 'string',
+								'enum' => array_keys( Themes::styles() ),
+							),
 							'colorScheme'  => array(
 								'type' => 'string',
 								'enum' => Themes::COLOR_SCHEMES,
@@ -127,8 +131,9 @@ final class Preferences {
 		$bootstrap  = array( 'appearance' => $appearance )
 			+ Themes::client_data( get_current_user_id() )
 			+ array(
-				'style'  => SiteAppearance::style(),
-				'public' => SiteAppearance::public_appearance(),
+				// What readers see: the site's document style and its look
+				// for published documents.
+				'public' => array( 'style' => SiteAppearance::style() ) + SiteAppearance::public_appearance(),
 			);
 		return 'window.cortextBootstrap = ' . wp_json_encode( $bootstrap ) . ';' . <<<'JS'
 (function () {
@@ -173,7 +178,7 @@ final class Preferences {
 	var html = document.documentElement;
 	html.setAttribute( 'data-cortext-palette', resolved === 'dark' ? appearance.darkPalette : appearance.lightPalette );
 	html.setAttribute( 'data-cortext-scheme', resolved );
-	html.setAttribute( 'data-cortext-style', window.cortextBootstrap.style );
+	html.setAttribute( 'data-cortext-style', appearance.style );
 	html.setAttribute( 'data-cortext-interface', appearance.interface );
 
 	var root = document.getElementById( 'cortext-root' );

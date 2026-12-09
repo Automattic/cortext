@@ -4,7 +4,10 @@
 // The look shown is the one whose layers match. When none matches every
 // layer, it's the one that matches the most, marked customized, with the
 // layers that differ. When none matches any layer, there's no look.
-export function matchLook( looks, { lightPalette, darkPalette, shell } ) {
+export function matchLook(
+	looks,
+	{ lightPalette, darkPalette, shell, style }
+) {
 	let best = null;
 	for ( const look of looks ) {
 		const changed = {
@@ -12,9 +15,11 @@ export function matchLook( looks, { lightPalette, darkPalette, shell } ) {
 				look.palettes.light !== lightPalette ||
 				look.palettes.dark !== darkPalette,
 			interface: look.interface !== shell,
+			style: look.style !== style,
 		};
-		const score =
-			( changed.colors ? 0 : 1 ) + ( changed.interface ? 0 : 1 );
+		const score = Object.values( changed ).filter(
+			( isChanged ) => ! isChanged
+		).length;
 		if ( score > 0 && ( ! best || score > best.score ) ) {
 			best = { look, changed, score };
 		}
@@ -24,7 +29,7 @@ export function matchLook( looks, { lightPalette, darkPalette, shell } ) {
 	}
 	return {
 		look: best.look,
-		isCustomized: best.changed.colors || best.changed.interface,
+		isCustomized: Object.values( best.changed ).some( Boolean ),
 		changed: best.changed,
 	};
 }

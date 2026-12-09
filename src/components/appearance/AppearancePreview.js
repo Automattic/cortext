@@ -1,4 +1,5 @@
 import {
+	Button,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalToggleGroupControl as ToggleGroupControl,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
@@ -15,7 +16,8 @@ const SamplePage = lazy( () => import( './SamplePage' ) );
 // While the Appearance view is open, the main area is its preview: the page
 // you were on, or a sample document with something of everything a palette
 // or style touches, in light or dark. Showing the scheme Cortext isn't in
-// is a preview, and the bar says so.
+// is a preview, and the bar says so. When published documents have the
+// Cortext look, "As published" shows the document as readers see it.
 export default function AppearancePreview() {
 	const { shown, resolved, store } = useAppearance();
 
@@ -45,6 +47,20 @@ export default function AppearancePreview() {
 						label={ __( 'Sample document', 'cortext' ) }
 					/>
 				</ToggleGroupControl>
+				{ store.published?.mode === 'cortext' ? (
+					<Button
+						variant="secondary"
+						isPressed={ store.asPublished }
+						onClick={ () =>
+							updateAppearanceState( {
+								asPublished: ! store.asPublished,
+							} )
+						}
+						__next40pxDefaultSize
+					>
+						{ __( 'As published', 'cortext' ) }
+					</Button>
+				) : null }
 				<div className="cortext-appearance-preview__scheme">
 					{ shown.scheme !== resolved ? (
 						<span className="cortext-appearance-preview__note">

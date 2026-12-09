@@ -58,6 +58,7 @@ import { TEMPLATE_REFERENCES_CSS } from '../templates/editorStyles';
 import DocumentPublishToggle from './DocumentPublishToggle';
 import EditorBody from './EditorBody';
 import { PostLockFailureNotice, PostLockModal } from './PostLockControls';
+import PublishedStyleNotice from './PublishedStyleNotice';
 import { CanvasProgressBar } from './Skeleton';
 import { TopBarActionsFill } from './WorkspaceTopBar';
 import DocumentEditedInfo from './DocumentEditedInfo';
@@ -642,6 +643,7 @@ export function CanvasEditor( {
 							isRetrying={ postLock.isAcquiring }
 							onRetry={ postLock.retry }
 						/>
+						<PublishedStyleNotice postId={ post.id } />
 						<VisualCanvas
 							featuredMedia={ post.featured_media }
 							isTemplate={ isTemplate }

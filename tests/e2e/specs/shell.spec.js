@@ -221,6 +221,55 @@ test.describe( 'Cortext shell', () => {
 		}
 	} );
 
+	test( 'writes in a document style of your own, apart from the site’s', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		try {
+			await setColorScheme( requestUtils, 'light' );
+			await admin.visitAdminPage( 'admin.php', 'page=cortext' );
+			await page
+				.locator( '.cortext-sidebar' )
+				.getByRole( 'button', { name: 'Color scheme' } )
+				.click();
+			await page.getByRole( 'menuitem', { name: 'Appearance…' } ).click();
+			const appearance = page.locator( '.cortext-appearance' );
+			await appearance
+				.getByRole( 'button', { name: /Document style/ } )
+				.click();
+
+			const saved = page.waitForResponse(
+				( response ) =>
+					response.url().includes( 'users/me' ) &&
+					response.request().method() === 'POST' &&
+					response.ok()
+			);
+			await appearance.getByText( 'Gazette', { exact: true } ).click();
+			await saved;
+			await expect( page.locator( 'html' ) ).toHaveAttribute(
+				'data-cortext-style',
+				'gazette'
+			);
+			// The site's style for readers doesn't move.
+			await expect(
+				appearance.getByText( /^Readers see/ )
+			).toBeVisible();
+			const settings = await requestUtils.rest( {
+				path: '/wp/v2/settings',
+			} );
+			expect( settings.cortext_document_style ).toBe( 'cortext' );
+
+			await page.reload();
+			await expect( page.locator( 'html' ) ).toHaveAttribute(
+				'data-cortext-style',
+				'gazette'
+			);
+		} finally {
+			await setColorScheme( requestUtils, 'auto' );
+		}
+	} );
+
 	test( 'makes a palette of your own and keeps it', async ( {
 		admin,
 		page,

@@ -1,10 +1,19 @@
-import { RadioControl } from '@wordpress/components';
+import { RadioControl, SelectControl } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 
 import PaletteSelect from './PaletteSelect';
 
-// How published documents look to readers. A site setting, for admins.
-export default function PublishedSection( { value, palettes, onChange } ) {
+// How published documents look to readers. A site setting, for admins:
+// like the rest of the site, or the Cortext look with a document style and
+// palettes of their own, apart from what anyone writes in.
+export default function PublishedSection( {
+	value,
+	style,
+	styles,
+	palettes,
+	onPickStyle,
+	onChange,
+} ) {
 	const builtIn = ( scheme ) =>
 		palettes.filter(
 			( palette ) => palette.scheme === scheme && ! palette.colors
@@ -36,7 +45,7 @@ export default function PublishedSection( { value, palettes, onChange } ) {
 						value: 'cortext',
 						label: __( 'Like Cortext', 'cortext' ),
 						description: __(
-							'Your document style, in the light or dark palette each reader’s device asks for.',
+							'A document style and palettes of their own, chosen here.',
 							'cortext'
 						),
 					},
@@ -44,6 +53,17 @@ export default function PublishedSection( { value, palettes, onChange } ) {
 			/>
 			{ value.mode === 'cortext' ? (
 				<div className="cortext-appearance__published-palettes">
+					<SelectControl
+						label={ __( 'Document style', 'cortext' ) }
+						value={ style }
+						options={ styles.map( ( entry ) => ( {
+							value: entry.id,
+							label: entry.label,
+						} ) ) }
+						onChange={ onPickStyle }
+						__next40pxDefaultSize
+						__nextHasNoMarginBottom
+					/>
 					<PaletteSelect
 						label={ __( 'Light palette', 'cortext' ) }
 						palettes={ builtIn( 'light' ) }

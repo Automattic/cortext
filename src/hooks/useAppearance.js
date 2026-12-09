@@ -24,10 +24,10 @@ function resolveScheme( preference ) {
 }
 
 // What a document shows: the scheme (a preview wins over the saved one),
-// that scheme's palette (a palette being edited wins), the site's style and
-// the person's interface style.
+// that scheme's palette (a palette being edited wins), and the person's
+// document style and interface style.
 export function shownAppearance( appearance, resolved ) {
-	const { previewScheme, previewPalettes, style } = getAppearanceState();
+	const { previewScheme, previewPalettes } = getAppearanceState();
 	const scheme = previewScheme ?? resolved;
 	return {
 		scheme,
@@ -36,8 +36,23 @@ export function shownAppearance( appearance, resolved ) {
 			( scheme === 'dark'
 				? appearance.darkPalette
 				: appearance.lightPalette ),
-		style,
+		style: appearance.style,
 		interface: appearance.interface,
+	};
+}
+
+// What the document itself shows. "As published" swaps in the style and
+// palettes published documents use, when the site gives them the Cortext
+// look; the tool around it stays as it is.
+export function canvasAppearance( shown ) {
+	const { asPublished, published } = getAppearanceState();
+	if ( ! asPublished || published?.mode !== 'cortext' ) {
+		return shown;
+	}
+	return {
+		...shown,
+		style: published.style,
+		palette: published[ shown.scheme ],
 	};
 }
 
@@ -58,6 +73,7 @@ function save( appearance ) {
 		lightPalette,
 		darkPalette,
 		interface: shell,
+		style,
 		colorScheme,
 	} = appearance;
 	return apiFetch( {
@@ -69,6 +85,7 @@ function save( appearance ) {
 					lightPalette,
 					darkPalette,
 					interface: shell,
+					style,
 					colorScheme,
 				},
 			},
@@ -101,6 +118,7 @@ function seed() {
 		lightPalette: appearance.lightPalette ?? 'cortext-light',
 		darkPalette: appearance.darkPalette ?? 'cortext-dark',
 		interface: appearance.interface ?? 'cortext',
+		style: appearance.style ?? 'cortext',
 		colorScheme: VALUES.includes( appearance.colorScheme )
 			? appearance.colorScheme
 			: 'auto',
@@ -143,7 +161,9 @@ export default function useAppearance() {
 		resolveScheme( appearance.colorScheme )
 	);
 	const store = useAppearanceState();
-	const shown = useReadyAppearance( shownAppearance( appearance, resolved ) );
+	const wanted = shownAppearance( appearance, resolved );
+	const shown = useReadyAppearance( wanted );
+	const canvas = useReadyAppearance( canvasAppearance( wanted ) );
 
 	useEffect( () => {
 		migrateLegacyScheme( window.cortextBootstrap?.appearance );
@@ -235,7 +255,8 @@ export default function useAppearance() {
 		[ appearance, update ]
 	);
 
-	// Picks a look's layers in one save: both palettes and the interface.
+	// Picks a look's layers in one save: both palettes, the interface and
+	// the document style.
 	const setLook = useCallback(
 		( look ) => {
 			loadPaletteCss( [ look.palettes.light, look.palettes.dark ] );
@@ -244,7 +265,20 @@ export default function useAppearance() {
 				lightPalette: look.palettes.light,
 				darkPalette: look.palettes.dark,
 				interface: look.interface,
+				style: look.style,
 			} );
+		},
+		[ appearance, update ]
+	);
+
+	const setStyle = useCallback(
+		( id ) => {
+			const known = ( window.cortextBootstrap?.styles ?? [] ).some(
+				( entry ) => entry.id === id
+			);
+			if ( known ) {
+				update( { ...appearance, style: id } );
+			}
 		},
 		[ appearance, update ]
 	);
@@ -264,15 +298,18 @@ export default function useAppearance() {
 	return {
 		lightPalette: appearance.lightPalette,
 		interface: appearance.interface,
+		style: appearance.style,
 		darkPalette: appearance.darkPalette,
 		preference: appearance.colorScheme,
 		resolved,
 		shown,
+		canvas,
 		store,
 		setPreference,
 		setPalette,
 		setPalettes,
 		setInterface,
+		setStyle,
 		setLook,
 	};
 }

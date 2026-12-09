@@ -12,8 +12,9 @@ palettes from its typography presets:
 - **Interface styles** are how the tool around documents looks: its font,
   corners and spacing, from the sidebar to the editor's buttons and menus.
   Everyone picks their own.
-- **Document styles** are how documents read: fonts and headings. The site
-  picks one, since it changes the documents everyone sees.
+- **Document styles** are how documents read: fonts and headings. Everyone
+  writes in their own, like the theme of a code editor; published
+  documents use the one the site picks for readers.
 
 Palettes and styles paint everything you work in: the shell, the
 WordPress components in it (popovers, dropdowns, modals, the inspector),
@@ -37,13 +38,24 @@ The overview has the color scheme, then the looks (`Themes::looks()`): a
 palette pair, an interface and a document style made to go together and
 named alike (Cortext, WordPress, Margin, Doodle, Console, Gazette), as
 tiles drawn with their own colors and interface
-(`AppearanceThumbnail.js`). Picking one sets its palettes and interface in
-one save. Only the layers are stored: `src/theming/looks.js` reads the
-look back from them, and when some layer differs from the closest look,
-that look shows "Customized", the changed rows a dot, and "Reset to …"
-puts its layers back. The Colors and Interface rows under the tiles open
-their screens. Admins also get "For everyone on this site": the document
-style and published documents.
+(`AppearanceThumbnail.js`). Picking one sets its palettes, interface and
+document style in one save. Only the layers are stored:
+`src/theming/looks.js` reads the look back from them, and when some layer
+differs from the closest look, that look shows "Customized", the changed
+rows a dot, and "Reset to …" puts its layers back. The Colors, Interface
+and Document style rows under the tiles open their screens. Admins also
+get "For everyone on this site": how published documents look.
+
+The document style is saved with the rest of the person's appearance
+(`style` in `cortext_appearance`); until they pick one, it's the one
+published documents use. Since what you write in can differ from what
+readers see, the Document style screen names the published one, the
+preview bar has "As published" when published documents have the Cortext
+look, and a published document whose readers see another style says so
+over the canvas (`PublishedStyleNotice.js`), with a way to show it as
+published. "As published" changes the document only: the canvas and the
+sample document take the published style and palettes
+(`canvasAppearance()` in `useAppearance`), while the tool keeps yours.
 
 Colors is one list with a search: palettes of your own under "Yours",
 then Cortext's families and the classics, with their own names for each
@@ -108,7 +120,8 @@ it (`mirrorDesignTokens`), so collection views in the canvas follow too.
 
 The Appearance view has a site-wide choice for published documents
 (`cortext_public_appearance`): look like the rest of the site (the
-default), or like Cortext, with a light and a dark palette. With Cortext,
+default), or like Cortext, with a document style
+(`cortext_document_style`) and a light and a dark palette. With Cortext,
 `includes/Theming/SiteAppearance.php` applies the same `CanvasStyles` as
 the canvas for that request, drops the stylesheets the theme enqueues from
 its own folder and the Customizer's additional CSS, and prints the site's

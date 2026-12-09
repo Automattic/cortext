@@ -154,8 +154,9 @@ function getBlockCanvasEmotionCache( canvasDocument ) {
 function BlockCanvasStyleProvider( { children } ) {
 	const anchorRef = useRef( null );
 	const [ emotionCache, setEmotionCache ] = useState( null );
+	// The document's own view: "As published" changes it, not the tool.
 	const {
-		shown: { palette, scheme, style, interface: shell },
+		canvas: { palette, scheme, style, interface: shell },
 	} = useAppearance();
 
 	useLayoutEffect( () => {

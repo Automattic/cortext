@@ -3,14 +3,12 @@ import {
 	privateApis as blockEditorPrivateApis,
 } from '@wordpress/block-editor';
 import { createBlock } from '@wordpress/blocks';
-import { useEffect, useMemo, useRef, useState } from '@wordpress/element';
+import { useEffect, useMemo, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
 import Chip from '../fields/Chip';
-import { mirrorDesignTokens } from '../AppearanceProvider';
-import useAppearance, { applyAppearance } from '../../hooks/useAppearance';
+import useStampPreviewFrame from '../../hooks/useStampPreviewFrame';
 import { unlock } from '../../lock-unlock';
-import { followPaletteCss } from '../../theming/paletteStyle';
 
 // The public provider drops the theme and layout settings the preview needs
 // to match the canvas.
@@ -130,59 +128,9 @@ function SampleCollection() {
 	);
 }
 
-// The preview renders in an iframe of its own; give it what the canvas
-// iframe gets: the stamp, the design tokens and palettes made this session.
-function useStampPreviewFrame( containerRef ) {
-	const {
-		shown: { palette, scheme, style },
-	} = useAppearance();
-	const [ frameDocument, setFrameDocument ] = useState( null );
-
-	useEffect( () => {
-		const container = containerRef.current;
-		if ( ! container ) {
-			return undefined;
-		}
-		const find = () => {
-			const frame = container.querySelector( 'iframe' );
-			const doc = frame?.contentDocument;
-			if ( doc?.documentElement && doc.head ) {
-				setFrameDocument( doc );
-			}
-		};
-		find();
-		const observer = new window.MutationObserver( find );
-		observer.observe( container, { childList: true, subtree: true } );
-		container.addEventListener( 'load', find, true );
-		return () => {
-			observer.disconnect();
-			container.removeEventListener( 'load', find, true );
-		};
-	}, [ containerRef ] );
-
-	useEffect( () => {
-		if ( ! frameDocument ) {
-			return undefined;
-		}
-		const stopMirroring = mirrorDesignTokens( document, frameDocument );
-		const stopFollowing = followPaletteCss( frameDocument );
-		return () => {
-			stopMirroring();
-			stopFollowing();
-		};
-	}, [ frameDocument ] );
-
-	useEffect( () => {
-		if ( frameDocument ) {
-			applyAppearance( frameDocument, { palette, scheme, style } );
-		}
-	}, [ frameDocument, palette, scheme, style ] );
-}
-
 export default function SamplePage() {
 	const [ editor, setEditor ] = useState( null );
-	const containerRef = useRef( null );
-	useStampPreviewFrame( containerRef );
+	const containerRef = useStampPreviewFrame();
 
 	useEffect( () => {
 		let cancelled = false;

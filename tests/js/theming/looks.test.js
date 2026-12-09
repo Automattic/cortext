@@ -11,6 +11,7 @@ const look = ( id ) => ( {
 	label: id,
 	palettes: { light: `${ id }-light`, dark: `${ id }-dark` },
 	interface: id,
+	style: id,
 } );
 const LOOKS = [ look( 'cortext' ), look( 'margin' ), look( 'console' ) ];
 
@@ -30,11 +31,12 @@ describe( 'matchLook', () => {
 				lightPalette: 'margin-light',
 				darkPalette: 'margin-dark',
 				shell: 'margin',
+				style: 'margin',
 			} )
 		).toEqual( {
 			look: LOOKS[ 1 ],
 			isCustomized: false,
-			changed: { colors: false, interface: false },
+			changed: { colors: false, interface: false, style: false },
 		} );
 	} );
 
@@ -43,11 +45,16 @@ describe( 'matchLook', () => {
 			lightPalette: 'nord-light',
 			darkPalette: 'nord-dark',
 			shell: 'console',
+			style: 'console',
 		} );
 
 		expect( match.look.id ).toBe( 'console' );
 		expect( match.isCustomized ).toBe( true );
-		expect( match.changed ).toEqual( { colors: true, interface: false } );
+		expect( match.changed ).toEqual( {
+			colors: true,
+			interface: false,
+			style: false,
+		} );
 	} );
 
 	it( 'counts a mix of two families as changed colors', () => {
@@ -55,6 +62,7 @@ describe( 'matchLook', () => {
 			lightPalette: 'cortext-light',
 			darkPalette: 'margin-dark',
 			shell: 'cortext',
+			style: 'cortext',
 		} );
 
 		expect( match.look.id ).toBe( 'cortext' );
@@ -67,8 +75,22 @@ describe( 'matchLook', () => {
 				lightPalette: 'nord-light',
 				darkPalette: 'nord-dark',
 				shell: 'compact',
+				style: 'editorial',
 			} ).look
 		).toBeNull();
+	} );
+
+	it( 'counts the document style as one of the look’s layers', () => {
+		const match = matchLook( LOOKS, {
+			lightPalette: 'margin-light',
+			darkPalette: 'margin-dark',
+			shell: 'margin',
+			style: 'editorial',
+		} );
+
+		expect( match.look.id ).toBe( 'margin' );
+		expect( match.changed.style ).toBe( true );
+		expect( match.isCustomized ).toBe( true );
 	} );
 } );
 

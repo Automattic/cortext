@@ -10,7 +10,10 @@ import { useSyncExternalStore } from '@wordpress/element';
 //   so a dark palette shows even when Cortext is light. Null otherwise.
 // - `previewPalettes`: palettes shown in place of the saved ones, by
 //   scheme, while someone edits a palette of their own.
-// - `style`: the site's document style.
+// - `published`: how readers see published documents: `mode` (`site` or
+//   `cortext`), and with the Cortext look its `style`, `light` and `dark`.
+// - `asPublished`: the document shows as readers see it, in the published
+//   style and palettes, while the tool around it stays as it is.
 // - `palettes`: every palette someone can pick, their own included.
 // - `paletteCss`: CSS for palettes the page didn't print, by id: fetched
 //   when they show, or made or edited since the page loaded.
@@ -20,7 +23,8 @@ let state = {
 	previewTarget: 'page',
 	previewScheme: null,
 	previewPalettes: {},
-	style: window.cortextBootstrap?.style ?? 'cortext',
+	published: window.cortextBootstrap?.public ?? { mode: 'site' },
+	asPublished: false,
 	palettes: window.cortextBootstrap?.palettes ?? [],
 	paletteCss: {},
 };

@@ -42,6 +42,7 @@ export function closeAppearance() {
 		previewTarget: 'page',
 		previewScheme: null,
 		previewPalettes: {},
+		asPublished: false,
 	} );
 }
 
@@ -64,8 +65,9 @@ function savePalettes( palettes ) {
 	} );
 }
 
-// The site's document style and published look, saved as soon as they
-// change. Only people who manage the site get these.
+// How readers see published documents: the site's look for them and, with
+// the Cortext look, their document style. Saved as soon as they change;
+// only people who manage the site get these.
 function useSiteSettings() {
 	const [ style, setStyle ] = useEntityProp(
 		'root',
@@ -100,11 +102,16 @@ function useSiteSettings() {
 				: published ?? DEFAULT_PUBLISHED,
 		pickStyle: ( id ) => {
 			setStyle( id );
-			updateAppearanceState( { style: id } );
+			updateAppearanceState( {
+				published: { ...getAppearanceState().published, style: id },
+			} );
 			save();
 		},
 		setPublished: ( next ) => {
 			setPublished( next );
+			updateAppearanceState( {
+				published: { ...getAppearanceState().published, ...next },
+			} );
 			save();
 		},
 	};
@@ -135,20 +142,14 @@ function StyleVisual( { id } ) {
 	);
 }
 
-// The overview's rows for the site's settings.
+// The overview's row for the site's setting.
 function SiteRows( { onOpen } ) {
-	const { style, published } = useSiteSettings();
-	if ( style === undefined || published === undefined ) {
+	const { published } = useSiteSettings();
+	if ( published === undefined ) {
 		return null;
 	}
 	return (
 		<>
-			<SummaryRow
-				visual={ <StyleVisual id={ style } /> }
-				label={ __( 'Document style', 'cortext' ) }
-				value={ styleLabel( style ) }
-				onClick={ () => onOpen( 'style' ) }
-			/>
 			<SummaryRow
 				visual={ <Icon icon={ globe } size={ 20 } /> }
 				label={ __( 'Published documents', 'cortext' ) }
@@ -163,30 +164,40 @@ function SiteRows( { onOpen } ) {
 	);
 }
 
-function StyleScreen() {
-	const { style, pickStyle } = useSiteSettings();
-	if ( style === undefined ) {
-		return null;
+// The document style to write in, for each person, and what readers see.
+function StyleScreen( { style, setStyle, canManage, onOpen } ) {
+	const { published } = useAppearanceState();
+	let readers = __( 'Readers see your WordPress theme.', 'cortext' );
+	if ( published?.mode === 'cortext' ) {
+		readers = sprintf(
+			/* translators: %s: document style name, like "Editorial". */
+			__( 'Readers see %s.', 'cortext' ),
+			styleLabel( published.style )
+		);
 	}
 	return (
 		<StyleSection
 			styles={ window.cortextBootstrap?.styles ?? [] }
 			selected={ style }
-			canPick
-			onPick={ pickStyle }
+			onPick={ setStyle }
+			readers={ readers }
+			onChangeReaders={ canManage ? () => onOpen( 'published' ) : null }
 		/>
 	);
 }
 
 function PublishedScreen( { palettes } ) {
-	const { published, setPublished } = useSiteSettings();
-	if ( published === undefined ) {
+	const { style, published, pickStyle, setPublished } = useSiteSettings();
+	if ( style === undefined || published === undefined ) {
 		return null;
 	}
 	return (
 		<PublishedSection
 			value={ published }
+			style={ style }
+			styles={ window.cortextBootstrap?.styles ?? [] }
 			palettes={ palettes }
+			onPickStyle={ pickStyle }
 			onChange={ setPublished }
 		/>
 	);
@@ -200,10 +211,12 @@ export default function AppearanceSidebar( { onBack } ) {
 		lightPalette,
 		darkPalette,
 		interface: shell,
+		style,
 		shown,
 		setPalette,
 		setPalettes,
 		setInterface,
+		setStyle,
 		setLook,
 	} = useAppearance();
 	const interfaces = window.cortextBootstrap?.interfaces ?? [];
@@ -363,6 +376,7 @@ export default function AppearanceSidebar( { onBack } ) {
 		lightPalette,
 		darkPalette,
 		shell,
+		style,
 	} );
 	const isFamily = light && dark && light.pair === dark.id;
 
@@ -430,7 +444,14 @@ export default function AppearanceSidebar( { onBack } ) {
 			/>
 		);
 	} else if ( screen === 'style' ) {
-		content = <StyleScreen />;
+		content = (
+			<StyleScreen
+				style={ style }
+				setStyle={ setStyle }
+				canManage={ canManage }
+				onOpen={ open }
+			/>
+		);
 	} else if ( screen === 'published' ) {
 		content = <PublishedScreen palettes={ palettes } />;
 	} else {
@@ -522,6 +543,13 @@ export default function AppearanceSidebar( { onBack } ) {
 							isChanged={ isCustomized && changed.interface }
 							onClick={ () => open( 'interface' ) }
 						/>
+						<SummaryRow
+							visual={ <StyleVisual id={ style } /> }
+							label={ __( 'Document style', 'cortext' ) }
+							value={ styleLabel( style ) }
+							isChanged={ isCustomized && changed.style }
+							onClick={ () => open( 'style' ) }
+						/>
 					</div>
 				</div>
 				{ canManage ? (
@@ -531,7 +559,7 @@ export default function AppearanceSidebar( { onBack } ) {
 						</h3>
 						<p className="cortext-appearance__description">
 							{ __(
-								'These change documents everyone sees.',
+								'How readers see the documents you publish.',
 								'cortext'
 							) }
 						</p>
