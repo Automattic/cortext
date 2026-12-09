@@ -107,6 +107,7 @@ function lastLifecycleViewActive( name ) {
 	return calls[ calls.length - 1 ][ 0 ].isActive;
 }
 jest.mock( '../../../src/router/EmptyState', () => () => null );
+jest.mock( '../../../src/components/DocumentVisibilityHost', () => () => null );
 
 const resolved = ( id ) => ( {
 	entity: { id },
