@@ -68,6 +68,29 @@ const TEMPLATE_EDITOR_CSS = `
 	.editor-styles-wrapper .block-editor-block-list__layout.is-root-container {
 		min-height: 180px;
 	}
+
+	/* A property reference in a template is a blank each row fills in, so
+	   it reads as one: its name in brackets, on a gray pill ($gray-100 and
+	   $gray-700). Rows keep the faded name. */
+	.editor-styles-wrapper .cortext-property[data-crtxt-empty] {
+		opacity: 1;
+		padding: 0.05em 0.45em;
+		border-radius: 1em;
+		background: #f0f0f0;
+		color: #757575;
+		font-size: 0.85em;
+		white-space: nowrap;
+		-webkit-box-decoration-break: clone;
+		box-decoration-break: clone;
+	}
+
+	.editor-styles-wrapper .cortext-property[data-crtxt-empty]::before {
+		content: "[";
+	}
+
+	.editor-styles-wrapper .cortext-property[data-crtxt-empty]::after {
+		content: "]";
+	}
 `;
 
 const TEMPLATE_EXTRA_STYLES = [ { css: TEMPLATE_EDITOR_CSS } ];

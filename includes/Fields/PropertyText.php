@@ -101,6 +101,56 @@ final class PropertyText {
 	}
 
 	/**
+	 * What the editor saves for a reference to one of a row's properties: the
+	 * value's markup, or the property's name and an empty flag when there's
+	 * no value, since the editor drops a reference with no text. Follows
+	 * `propertySnapshot` in `src/components/mention/propertySnapshot.js`,
+	 * except that the name is the property's own: the editor adds the
+	 * collection when two share a name, and rewrites it when the row opens.
+	 * Null when the row has no such property.
+	 *
+	 * @param int    $row_id Row post ID.
+	 * @param string $key    Field post ID, or one of `SYSTEM_KEYS`.
+	 * @return array{html: string, empty: bool}|null
+	 */
+	public function snapshot_for_row( int $row_id, string $key ): ?array {
+		if ( in_array( $key, self::SYSTEM_KEYS, true ) ) {
+			$label = self::system_label( $key );
+		} else {
+			$values = $this->typed_values( $row_id );
+			if ( null === $values || null === $this->field_value( $values, $key ) ) {
+				return null;
+			}
+			$label = (string) get_post_field( 'post_title', (int) $key );
+		}
+
+		$html = $this->markup_for_row( $row_id, $key );
+		return '' === $html
+			? array(
+				'html'  => self::escape_text( $label ),
+				'empty' => true,
+			)
+			: array(
+				'html'  => $html,
+				'empty' => false,
+			);
+	}
+
+	/**
+	 * The name of a system property, as the editor's `systemFields()` calls it.
+	 *
+	 * @param string $key One of `SYSTEM_KEYS`.
+	 */
+	private static function system_label( string $key ): string {
+		return match ( $key ) {
+			'created_at'  => __( 'Created', 'cortext' ),
+			'created_by'  => __( 'Created by', 'cortext' ),
+			'modified_at' => __( 'Last edited', 'cortext' ),
+			default       => __( 'Last edited by', 'cortext' ),
+		};
+	}
+
+	/**
 	 * Builds the markup for a typed value. Mirrors `formatPropertyMarkup` in
 	 * `src/utils/propertyMarkup.js`.
 	 *

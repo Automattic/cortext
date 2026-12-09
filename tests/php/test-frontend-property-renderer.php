@@ -157,6 +157,47 @@ final class Test_Frontend_Property_Renderer extends BaseTestCase {
 		$this->assertSame( array(), MentionTaxonomy::extract_target_ids( $this->reference( 5, 'Ada' ) ) );
 	}
 
+	public function test_saves_a_rows_values_into_its_references(): void {
+		[ $row_id, $field_id ] = $this->create_row_with_field( 'Ada' );
+
+		$this->assertSame(
+			$this->reference( $field_id, 'Ada' ),
+			$this->renderer->with_row_snapshots( $this->reference( $field_id, 'Author', true ), $row_id )
+		);
+	}
+
+	public function test_saves_the_property_name_for_an_empty_value(): void {
+		[ $row_id, $field_id ] = $this->create_row_with_field( '' );
+
+		$this->assertSame(
+			$this->reference( $field_id, 'Author', true ),
+			$this->renderer->with_row_snapshots( $this->reference( $field_id, 'Old value' ), $row_id )
+		);
+	}
+
+	public function test_saves_system_properties(): void {
+		[ $row_id ] = $this->create_row_with_field( 'Ada' );
+		$reference  = static fn( string $key ): string => '<span class="cortext-property" data-crtxt-property="' . $key . '">Old</span>';
+
+		// No one is logged in, so the row has no author: its name stands in.
+		$this->assertSame(
+			'<span class="cortext-property" data-crtxt-property="created_by" data-crtxt-empty="true">Created by</span>',
+			$this->renderer->with_row_snapshots( $reference( 'created_by' ), $row_id )
+		);
+
+		$created = $this->renderer->with_row_snapshots( $reference( 'created_at' ), $row_id );
+		$this->assertStringNotContainsString( 'data-crtxt-empty', $created );
+		$this->assertStringNotContainsString( '>Old<', $created );
+		$this->assertMatchesRegularExpression( '#>[^<]*\d{4}[^<]*</span>$#', $created );
+	}
+
+	public function test_keeps_a_reference_to_a_property_the_row_does_not_have(): void {
+		[ $row_id ] = $this->create_row_with_field( 'Ada' );
+		$reference  = $this->reference( 999999, 'Gone', true );
+
+		$this->assertSame( $reference, $this->renderer->with_row_snapshots( $reference, $row_id ) );
+	}
+
 	private function render_for( int $post_id, string $html ): string {
 		$GLOBALS['post'] = get_post( $post_id ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- `get_the_ID()` reads the current post.
 		return $this->renderer->refresh_properties( $html );

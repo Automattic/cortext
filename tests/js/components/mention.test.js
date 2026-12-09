@@ -28,7 +28,10 @@ jest.mock( '@wordpress/editor', () => {
 		reducer: ( state = 0, action ) =>
 			action.type === 'SET_POST_ID' ? action.id : state,
 		actions: { setPostId: ( id ) => ( { type: 'SET_POST_ID', id } ) },
-		selectors: { getCurrentPostId: ( state ) => state },
+		selectors: {
+			getCurrentPostId: ( state ) => state,
+			getCurrentPostType: () => 'crtxt_document',
+		},
 	} );
 	register( store );
 	return { store };

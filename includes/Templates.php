@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\FieldValues\FieldValueIndex;
 use Cortext\FieldValues\FieldValueStore;
 use Cortext\FieldValues\TextValue;
+use Cortext\Frontend\PropertyRenderer;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentPlacement;
@@ -493,6 +494,21 @@ final class Templates {
 		$this->write_row_field_values( $post_id, $collection_id, $field_values );
 		foreach ( $collection_ids as $member_collection_id ) {
 			Document::materialize_row_formulas( (int) $member_collection_id, $post_id );
+		}
+
+		// The template's property references hold placeholders; give them
+		// this row's values now that it has them.
+		$content = (string) get_post_field( 'post_content', $post_id );
+		$filled  = ( new PropertyRenderer() )->with_row_snapshots( $content, $post_id );
+		if ( $filled !== $content ) {
+			wp_update_post(
+				wp_slash(
+					array(
+						'ID'           => $post_id,
+						'post_content' => $filled,
+					)
+				)
+			);
 		}
 
 		return $this->format_document_post( $post_id );

@@ -1,7 +1,8 @@
 // Reads a row's properties (the fields of every collection it belongs to,
 // plus the system fields) straight from core-data, for code that runs outside
 // React, such as a block bindings source. Uses the same queries as
-// `useCollectionFields`, so both share one cache.
+// `useCollectionFields`, so both share one cache. A row template has the
+// properties of the collection it makes rows for.
 import { store as coreStore } from '@wordpress/core-data';
 
 import {
@@ -10,6 +11,10 @@ import {
 	collectionFieldIds,
 } from '../collections';
 import { mapField, systemFields } from '../hooks/fieldMapping';
+import {
+	TEMPLATE_META_COLLECTION_ID,
+	TEMPLATE_POST_TYPE,
+} from '../templates/actions';
 
 const TRAIT_TAXONOMY = 'crtxt_trait';
 const RETIRED_STATUSES = new Set( [ 'trash', 'crtxt_archived' ] );
@@ -57,12 +62,13 @@ function withTraitsOnCollidingNames( fields, collections ) {
  * while they load. Like `Documents::find_visible_traits_for_document`, a row
  * shows its live collections, or all of them once every one is retired.
  *
- * @param {Function} select Registry `select`.
- * @param {number}   postId Row post ID.
+ * @param {Function} select     Registry `select`.
+ * @param {number}   postId     Row or template post ID.
+ * @param {string}   [postType] Post type of `postId`.
  * @return {{fields: Object[], isPartial: boolean}|null} Fields from
  * `mapField`, followed by `systemFields()`.
  */
-export function selectRowPropertyState( select, postId ) {
+export function selectRowPropertyState( select, postId, postType = POST_TYPE ) {
 	const {
 		getEditedEntityRecord,
 		getEntityRecord,
@@ -73,28 +79,47 @@ export function selectRowPropertyState( select, postId ) {
 	// read: skip it instead of waiting for it forever.
 	const isUnreadable = ( ...args ) =>
 		hasFinishedResolution( 'getEntityRecord', args );
-	const row = getEditedEntityRecord( 'postType', POST_TYPE, postId );
-	if ( ! row?.id ) {
+	const record = getEditedEntityRecord( 'postType', postType, postId );
+	if ( ! record?.id ) {
 		return null;
-	}
-	const termIds = ( row?.crtxt_trait ?? [] ).map( Number ).filter( Boolean );
-	if ( termIds.length === 0 ) {
-		return { fields: NO_FIELDS, isPartial: false };
 	}
 
 	let isPartial = false;
-	const collections = [];
-	for ( const termId of termIds ) {
-		// The mirror term's slug is the collection's post ID.
-		const term = getEntityRecord( 'taxonomy', TRAIT_TAXONOMY, termId );
-		if ( ! term ) {
-			if ( isUnreadable( 'taxonomy', TRAIT_TAXONOMY, termId ) ) {
-				isPartial = true;
-				continue;
-			}
-			return null;
+	const collectionIds = [];
+	if ( postType === TEMPLATE_POST_TYPE ) {
+		// Page templates have no collection, so no properties.
+		const collectionId = Number(
+			record.meta?.[ TEMPLATE_META_COLLECTION_ID ]
+		);
+		if ( ! ( collectionId > 0 ) ) {
+			return { fields: NO_FIELDS, isPartial: false };
 		}
-		const collectionId = Number( term.slug );
+		collectionIds.push( collectionId );
+	} else {
+		const termIds = ( record.crtxt_trait ?? [] )
+			.map( Number )
+			.filter( Boolean );
+		// Pages have no properties. A row whose collections can't be read
+		// still has the system ones.
+		if ( termIds.length === 0 ) {
+			return { fields: NO_FIELDS, isPartial: false };
+		}
+		for ( const termId of termIds ) {
+			// The mirror term's slug is the collection's post ID.
+			const term = getEntityRecord( 'taxonomy', TRAIT_TAXONOMY, termId );
+			if ( ! term ) {
+				if ( isUnreadable( 'taxonomy', TRAIT_TAXONOMY, termId ) ) {
+					isPartial = true;
+					continue;
+				}
+				return null;
+			}
+			collectionIds.push( Number( term.slug ) );
+		}
+	}
+
+	const collections = [];
+	for ( const collectionId of collectionIds ) {
 		const collection = getEntityRecord(
 			'postType',
 			POST_TYPE,
@@ -145,7 +170,9 @@ export function selectRowPropertyState( select, postId ) {
 			owners,
 			fields: withTraitsOnCollidingNames(
 				[
-					...records.map( ( record ) => mapField( record ) ),
+					...records.map( ( fieldRecord ) =>
+						mapField( fieldRecord )
+					),
 					...systemFields(),
 				],
 				collections
@@ -162,10 +189,11 @@ export function selectRowPropertyState( select, postId ) {
  * Returns the row's property fields: an empty list when the document isn't a
  * row, and null while they load.
  *
- * @param {Function} select Registry `select`.
- * @param {number}   postId Row post ID.
+ * @param {Function} select     Registry `select`.
+ * @param {number}   postId     Row or template post ID.
+ * @param {string}   [postType] Post type of `postId`.
  * @return {Object[]|null} Fields from `mapField`, followed by `systemFields()`.
  */
-export function selectRowPropertyFields( select, postId ) {
-	return selectRowPropertyState( select, postId )?.fields ?? null;
+export function selectRowPropertyFields( select, postId, postType ) {
+	return selectRowPropertyState( select, postId, postType )?.fields ?? null;
 }

@@ -38,7 +38,7 @@ jest.mock( '@wordpress/data', () => ( {
 			store === 'core/editor'
 				? {
 						getCurrentPostId: () => 7,
-						getCurrentPostType: () => 'crtxt_document',
+						getCurrentPostType: () => mockPostType,
 				  }
 				: {
 						getEditedEntityRecord: () => ( { id: 7 } ),
@@ -69,7 +69,14 @@ jest.mock( '../../../src/utils/propertyText', () => ( {
 	propertyKey: ( field ) =>
 		field.recordId ? String( field.recordId ) : field.id,
 } ) );
+let mockPostType = 'crtxt_document';
 jest.mock( '../../../src/components/mention/propertySnapshot', () => ( {
+	propertyPlaceholder: ( field ) => ( {
+		text: field.label,
+		html: field.label,
+		empty: true,
+		placeholder: true,
+	} ),
 	propertySnapshot: ( field ) =>
 		field.label === 'Genre'
 			? {
@@ -115,6 +122,7 @@ describe( 'useMentionItems', () => {
 		fetchCortextLinkSuggestions.mockReset();
 		searchPeople.mockReset();
 		searchPeople.mockResolvedValue( [] );
+		mockPostType = 'crtxt_document';
 	} );
 
 	afterEach( () => {
@@ -284,5 +292,25 @@ describe( 'useMentionItems', () => {
 		expect( renderToString( result.current[ 0 ][ 0 ].label ) ).toContain(
 			'<span class="cortext-chip cortext-chip--blue">Fiction</span>'
 		);
+	} );
+
+	it( 'offers placeholders in a template, with no values', async () => {
+		mockPostType = 'crtxt_template';
+		fetchCortextLinkSuggestions.mockResolvedValue( [] );
+
+		const { result } = renderHook( () => useMentionItems( 'genre' ) );
+		await flushSearch();
+
+		const [ item ] = result.current[ 0 ];
+		expect( item.value ).toEqual(
+			expect.objectContaining( {
+				kind: 'property',
+				text: 'Genre',
+				placeholder: true,
+			} )
+		);
+		const html = renderToString( item.label );
+		expect( html ).not.toContain( 'Fiction' );
+		expect( html ).not.toContain( 'Empty' );
 	} );
 } );

@@ -12,6 +12,7 @@ import { propertyKey, SYSTEM_PROPERTY_KEYS } from '../../utils/propertyText';
 import DocumentIcon from '../DocumentIcon';
 import { FieldTypeIcon, SystemFieldIcon } from '../fields/fieldTypes';
 import { selectRowPropertyFields } from '../../utils/rowPropertyFields';
+import { TEMPLATE_POST_TYPE } from '../../templates/actions';
 import { fetchCortextLinkSuggestions } from '../fetchCortextLinkSuggestions';
 import {
 	getMentionCompletion,
@@ -20,7 +21,7 @@ import {
 } from './options';
 import { PROPERTY_CLASS } from './constants';
 import { searchPeople } from './peopleDirectory';
-import { propertySnapshot } from './propertySnapshot';
+import { propertyPlaceholder, propertySnapshot } from './propertySnapshot';
 
 export const MENTION_COMPLETER_NAME = 'cortext/mention';
 
@@ -147,6 +148,24 @@ function propertyName( field ) {
 	);
 }
 
+// The value the way it'll look in the text: chips, the check, a link. A
+// template has no values, so it previews none.
+function propertyPreview( snapshot, hasValues ) {
+	if ( ! hasValues ) {
+		return null;
+	}
+	if ( snapshot.empty ) {
+		return __( 'Empty', 'cortext' );
+	}
+	return (
+		<span
+			className={ PROPERTY_CLASS }
+			// Markup built by `propertyMarkup`, which escapes values.
+			dangerouslySetInnerHTML={ { __html: snapshot.html } }
+		/>
+	);
+}
+
 function propertyIcon( field ) {
 	return SYSTEM_PROPERTY_KEYS.includes( field.id ) ? (
 		<SystemFieldIcon fieldId={ field.id } />
@@ -155,24 +174,29 @@ function propertyIcon( field ) {
 	);
 }
 
-// The open document's properties matching the search, when it's a row.
+// The open document's properties matching the search, when it's a row or a
+// row template. A template has no values of its own, so it gets placeholders.
 function usePropertyItems( search ) {
 	const { fields, record } = useSelect( ( select ) => {
 		const { getCurrentPostId, getCurrentPostType } = select( editorStore );
 		const postId = getCurrentPostId();
+		const postType = getCurrentPostType();
 		const rowFields = postId
-			? selectRowPropertyFields( select, postId )
+			? selectRowPropertyFields( select, postId, postType )
 			: null;
 		if ( ! rowFields?.length ) {
 			return { fields: NO_ITEMS, record: null };
 		}
 		return {
 			fields: rowFields,
-			record: select( coreStore ).getEditedEntityRecord(
-				'postType',
-				getCurrentPostType(),
-				postId
-			),
+			record:
+				postType === TEMPLATE_POST_TYPE
+					? null
+					: select( coreStore ).getEditedEntityRecord(
+							'postType',
+							postType,
+							postId
+					  ),
 		};
 	}, [] );
 
@@ -183,25 +207,18 @@ function usePropertyItems( search ) {
 				.slice( 0, search ? PROPERTY_LIMIT : BARE_PROPERTY_LIMIT )
 				.map( ( field ) => {
 					const key = propertyKey( field );
-					const snapshot = propertySnapshot( field, record );
+					const snapshot = record
+						? propertySnapshot( field, record )
+						: propertyPlaceholder( field );
 					return {
 						key: `property-${ key }`,
 						value: { kind: 'property', key, ...snapshot },
 						labelProps: {
 							icon: propertyIcon( field ),
 							label: propertyName( field ),
-							// The value the way it'll look in the text: chips,
-							// the check, a link.
-							value: snapshot.empty ? (
-								__( 'Empty', 'cortext' )
-							) : (
-								<span
-									className={ PROPERTY_CLASS }
-									// Markup built by `propertyMarkup`, which escapes values.
-									dangerouslySetInnerHTML={ {
-										__html: snapshot.html,
-									} }
-								/>
+							value: propertyPreview(
+								snapshot,
+								Boolean( record )
 							),
 							kind: __( 'Property:', 'cortext' ),
 						},
