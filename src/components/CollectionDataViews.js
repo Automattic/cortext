@@ -951,7 +951,8 @@ export default function CollectionDataViews( {
 	const previousVisibleFieldsRef = useRef( null );
 	const savedRowDetailMode = getRowDetailMode( view );
 	const postType = collectionId ? 'crtxt_document' : null;
-	const { openDocument, closeDocument } = useDocumentPeekActions();
+	const { openDocument, closeDocument, registerPeekSource } =
+		useDocumentPeekActions();
 	const openRowId = useOpenDocumentId();
 
 	// Keep the table's row context with the peek. The host uses it for
@@ -991,6 +992,13 @@ export default function CollectionDataViews( {
 			updateFieldFormat,
 			updateFieldOptions,
 		]
+	);
+
+	// A peek rebuilt from the address picks up this table when it holds the
+	// peeked document.
+	useEffect(
+		() => registerPeekSource( source ),
+		[ registerPeekSource, source ]
 	);
 
 	const requestOpenRow = useCallback(

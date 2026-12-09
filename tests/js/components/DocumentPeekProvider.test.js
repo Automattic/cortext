@@ -3,7 +3,8 @@
  * close, and adjacent-row navigation from the source row list.
  *
  * DocumentPeekHost renders the panel/modal. These tests stay on the provider
- * and mock useNavigate so full-mode transitions are visible.
+ * and mock the router so its navigations are visible. The address-driven side
+ * runs against a real router in DocumentPeekAddress.test.js.
  */
 
 import { act, renderHook } from '@testing-library/react';
@@ -11,6 +12,8 @@ import { act, renderHook } from '@testing-library/react';
 const mockNavigate = jest.fn();
 jest.mock( '@wordpress/route', () => ( {
 	useNavigate: () => mockNavigate,
+	useSearch: () => ( {} ),
+	useParams: () => ( {} ),
 } ) );
 
 import {
@@ -53,6 +56,12 @@ beforeEach( () => {
 	mockNavigate.mockReset();
 } );
 
+// The navigation that left the page, as opposed to the ones that only write
+// the peek into the address.
+function fullScreenNavigation() {
+	return mockNavigate.mock.calls.find( ( [ options ] ) => options.to )?.[ 0 ];
+}
+
 describe( 'DocumentPeekProvider', () => {
 	it( "opens a peek using the caller's mode when none is open", async () => {
 		const { result } = renderHook( useBoth, { wrapper } );
@@ -74,7 +83,14 @@ describe( 'DocumentPeekProvider', () => {
 			collectionId: 7,
 			mode: 'modal',
 		} );
-		expect( mockNavigate ).not.toHaveBeenCalled();
+		expect( mockNavigate ).toHaveBeenCalledTimes( 1 );
+		const { search, replace, to } = mockNavigate.mock.calls[ 0 ][ 0 ];
+		expect( to ).toBeUndefined();
+		expect( replace ).toBe( false );
+		expect( search( { collection: 3 } ) ).toEqual( {
+			collection: 3,
+			peek: 'center:ada-lovelace-12',
+		} );
 	} );
 
 	it( 'keeps the current peek mode when another caller prefers a different one', async () => {
@@ -119,14 +135,15 @@ describe( 'DocumentPeekProvider', () => {
 			params: { _splat: 'about-42' },
 			search: expect.any( Function ),
 		} );
-		const navigateOptions = mockNavigate.mock.calls[ 0 ][ 0 ];
+		const navigateOptions = fullScreenNavigation();
 		expect(
 			navigateOptions.search( {
 				collection: 99,
 				collectionRow: 98,
 				filter: 'open',
+				peek: 'side:other-7',
 			} )
-		).toEqual( { filter: 'open' } );
+		).toEqual( { filter: 'open', peek: undefined } );
 		expect( result.current.state.peek ).toBe( null );
 	} );
 
@@ -240,12 +257,18 @@ describe( 'DocumentPeekProvider', () => {
 			params: { _splat: 'ada-lovelace-12' },
 			search: expect.any( Function ),
 		} );
-		const navigateOptions = mockNavigate.mock.calls[ 0 ][ 0 ];
-		expect( navigateOptions.search( { filter: 'open' } ) ).toEqual( {
+		const navigateOptions = fullScreenNavigation();
+		const nextSearch = navigateOptions.search( {
+			filter: 'open',
+			peek: 'side:ada-lovelace-12',
+		} );
+		expect( nextSearch ).toEqual( {
 			filter: 'open',
 			collection: 7,
 			collectionRow: 12,
 		} );
+		// Explicitly cleared, so a pinned peek isn't carried into the page.
+		expect( Object.hasOwn( nextSearch, 'peek' ) ).toBe( true );
 	} );
 
 	it( 'saves a pending mode before opening full screen', async () => {

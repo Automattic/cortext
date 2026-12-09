@@ -1,5 +1,7 @@
 import { useRef } from '@wordpress/element';
 
+import { PEEK_SEARCH_PARAM } from './peekSearch';
+
 export const ROW_SOURCE_COLLECTION_SEARCH_PARAM = 'collection';
 export const ROW_SOURCE_DOCUMENT_SEARCH_PARAM = 'collectionRow';
 
@@ -43,9 +45,9 @@ export function useRowSourceCollectionId( documentId, activeIds, requestedId ) {
 	return collectionId;
 }
 
-// Search params survive unrelated TanStack navigations by default. Scope the
-// hint to the row that created it so a later row cannot accidentally inherit
-// the same collection context.
+// Navigations that keep the current search (`search: true` or an updater that
+// spreads it) carry the hint along. Scope it to the row that created it so a
+// later row cannot accidentally inherit the same collection context.
 export function rowSourceCollectionHint( search, documentId ) {
 	const hintedDocumentId = normalizeCollectionId(
 		search?.[ ROW_SOURCE_DOCUMENT_SEARCH_PARAM ]
@@ -57,11 +59,13 @@ export function rowSourceCollectionHint( search, documentId ) {
 
 // TanStack's search updater keeps unrelated query state while setting (or
 // explicitly clearing) the source context for a full-page row navigation.
+// The row is a new page, so the peek doesn't come along unless it's pinned.
 export function rowSourceCollectionSearch( documentId, collectionId ) {
 	const normalizedDocumentId = normalizeCollectionId( documentId );
 	const normalizedId = normalizeCollectionId( collectionId );
 	return ( current = {} ) => {
 		const next = { ...current };
+		delete next[ PEEK_SEARCH_PARAM ];
 		if ( normalizedDocumentId && normalizedId ) {
 			next[ ROW_SOURCE_COLLECTION_SEARCH_PARAM ] = normalizedId;
 			next[ ROW_SOURCE_DOCUMENT_SEARCH_PARAM ] = normalizedDocumentId;

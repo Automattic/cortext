@@ -33,16 +33,13 @@ export default function DocumentPeekHost() {
 		retryPendingTransition,
 		discardPendingTransition,
 		togglePin,
+		dismissDocument,
 	} = useDocumentPeekSurface();
 
-	// Side peeks close on route change unless pinned. Modal mode floats over
-	// the route, so it doesn't need the same gate.
 	const params = useParams( { strict: false } );
-	const splat = params?._splat ?? '';
-	const routeDocId = parseIdFromUri( splat );
-	const prevSplatRef = useRef( splat );
-	const peekStateRef = useRef( { peek, isPinned } );
-	peekStateRef.current = { peek, isPinned };
+	const routeDocId = parseIdFromUri( params?._splat ?? '' );
+	const peekRef = useRef( peek );
+	peekRef.current = peek;
 	const [ optionOverrides, setOptionOverrides ] = useState( {} );
 	const [ formatOverrides, setFormatOverrides ] = useState( {} );
 	const [ , setRowListRevision ] = useState( 0 );
@@ -59,10 +56,7 @@ export default function DocumentPeekHost() {
 			...current,
 			[ fieldId ]: elements,
 		} ) );
-		peekStateRef.current.peek?.source?.updateFieldOptions?.(
-			recordId,
-			nextOptions
-		);
+		peekRef.current?.source?.updateFieldOptions?.( recordId, nextOptions );
 	}, [] );
 	const updateFieldFormat = useCallback( ( recordId, nextFormat ) => {
 		const fieldId = `field-${ recordId }`;
@@ -70,13 +64,10 @@ export default function DocumentPeekHost() {
 			...current,
 			[ fieldId ]: nextFormat ?? null,
 		} ) );
-		peekStateRef.current.peek?.source?.updateFieldFormat?.(
-			recordId,
-			nextFormat
-		);
+		peekRef.current?.source?.updateFieldFormat?.( recordId, nextFormat );
 	}, [] );
 	const refreshRows = useCallback( () => {
-		peekStateRef.current.peek?.source?.refresh?.();
+		peekRef.current?.source?.refresh?.();
 	}, [] );
 	const mutationContext = useMemo(
 		() => ( {
@@ -95,23 +86,6 @@ export default function DocumentPeekHost() {
 		]
 	);
 	useEffect( () => {
-		const prev = prevSplatRef.current;
-		prevSplatRef.current = splat;
-		if ( prev === splat ) {
-			return;
-		}
-		const current = peekStateRef.current;
-		if ( ! current.peek || current.peek.mode !== 'side' ) {
-			return;
-		}
-		// Opening full screen closes the peek itself once the page swaps in.
-		if ( current.isPinned || current.peek.isExiting ) {
-			return;
-		}
-		closeDocument();
-	}, [ splat, closeDocument ] );
-
-	useEffect( () => {
 		return peek?.source?.subscribeToRowList?.( () => {
 			setRowListRevision( ( current ) => current + 1 );
 		} );
@@ -119,7 +93,7 @@ export default function DocumentPeekHost() {
 
 	// Opening the doc that is already the background route would mount a second
 	// editor for the same post and loop. Treat it as "go back": close the
-	// redundant peek instead of rendering it. A peek leaving for full screen
+	// redundant peek instead of rendering it, without adding a step. A peek leaving for full screen
 	// points the route at itself on purpose and closes in the route's swap.
 	const isCircular =
 		!! peek &&
@@ -128,9 +102,9 @@ export default function DocumentPeekHost() {
 		String( peek.docId ) === String( routeDocId );
 	useEffect( () => {
 		if ( isCircular ) {
-			closeDocument();
+			dismissDocument();
 		}
-	}, [ isCircular, closeDocument ] );
+	}, [ isCircular, dismissDocument ] );
 
 	if ( ! peek || isCircular ) {
 		return null;

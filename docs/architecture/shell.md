@@ -12,7 +12,7 @@ The plugin bootstraps editor settings on the server and exposes them to the clie
 
 The client entry is `src/index.js`. Routing is handled in the React app, while the browser stays on the Cortext wp-admin page.
 
-The shell has one work surface: every routed entity is a `crtxt_document`, rendered through a block editor canvas. Pages are documents without a schema, collections are documents whose body is the locked `cortext/data-view` block, and rows open as documents too (full page) or as a side peek (inside the collection view they're opened from).
+The shell has one work surface: every routed entity is a `crtxt_document`, rendered through a block editor canvas. Pages are documents without a schema, collections are documents whose body is the locked `cortext/data-view` block, and rows open as documents too (full page) or in a side or center peek (over the collection view they're opened from). The peek is part of the address (`&peek=side:<uri>`), so it survives a reload and Back closes it; see the 2026-12-09 entry in [decisions](../decisions.md).
 
 The sidebar handles page navigation and nesting. Autosave is split between a client debounce and a small server-side revision throttle.
 
