@@ -104,6 +104,8 @@ pnpm exec wp-env run cli wp cortext perf-bench \
 
 The default suite changes benchmark values, so run `perf-seed --reset --force` again before rerunning `row-shapes`. Add `--scenario=<substring>` to either command to run a specific scenario locally. The paired report shows latency, SQL query count, net retained memory, serialized payload size, and the reduction in each metric. For the 1000-ID comparison, each of the ten full pages counts as a separate request. The report sums latency, query counts, and payload sizes across those requests, but uses the largest per-request net retained memory delta.
 
+The budgets in `includes/CLI/perf-budgets.json` cover SQL queries and memory (a scenario can also set a payload size limit). Those numbers only move when the code changes, so the budgets sit just above today's values: the latest CI number plus the larger of 10% or 3 queries, and plus the larger of 25% or 64 KiB of memory, rounded up (memory to the next KiB). A PR that adds queries or memory on purpose raises its budget in the same diff, with the same rule. The job summary suggests the new number, and it also warns when a scenario got cheaper and its limit can come down. Latency is reported (median, MAD and p95) but never gated, because shared CI runners are too noisy for fixed time limits. The workflow runs on pushes to `main` and on pull requests that touch the benchmarked PHP.
+
 These REST scenarios run inside WordPress from the WP-CLI process, so they never cross an HTTP server or the network. Their timings also exclude JSON encoding. Use the results to compare backend work and response size, not end-to-end browser latency.
 
 ### End-to-end tests

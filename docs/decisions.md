@@ -12,7 +12,7 @@ Desktop runtime and packaging decisions live in [desktop decisions](desktop-deci
 
 **Trade-off.** A request sorted or grouped by a Relation stays on the postmeta path, so its filters don't use the field-value index, and the sort can't use an index. Only the first chip counts: two rows that share it tie, and the row ID decides.
 
-**Revisit when.** The `rows_sort_relation_title` benchmark goes over its p95 budget. The field-value index already stores target IDs, so an index branch could join titles from there without changing the order.
+**Revisit when.** The `rows_sort_relation_title` latency in the benchmark summary pulls well away from the other row-page scenarios. The field-value index already stores target IDs, so an index branch could join titles from there without changing the order.
 
 ## 2026-11-30: Where a document lives is stored, not derived from its traits
 
@@ -58,7 +58,7 @@ Desktop runtime and packaging decisions live in [desktop decisions](desktop-deci
 
 **Update.** Since [#266](https://github.com/Automattic/cortext/pull/266), supported row reads use the index when it's ready, and fall back to postmeta otherwise.
 
-**Revisit when.** The materialization suite in `wp cortext perf-bench --suite=materialization` shows a 10x+ filter or sort win at 50K rows, or when real row filters/sorts exceed the documented p95 gate and postmeta becomes the bottleneck.
+**Revisit when.** The materialization suite in `wp cortext perf-bench --suite=materialization` shows a 10x+ filter or sort win at 50K rows, or when real row filters/sorts get slow enough that postmeta becomes the bottleneck.
 
 ## 2026-04-23: Page URLs are id-based, slug is cosmetic
 
