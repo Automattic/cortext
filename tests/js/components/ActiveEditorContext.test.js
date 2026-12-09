@@ -22,8 +22,8 @@ describe( 'ActiveEditorProvider', () => {
 		const { result } = renderHook( () => useActiveEditor(), { wrapper } );
 
 		act( () => {
-			result.current.registerActiveEditor( { flushNow: flushCanvas } );
-			result.current.registerPeekEditor( { flushNow: flushPeek } );
+			result.current.registerActiveEditor( { flush: flushCanvas } );
+			result.current.registerPeekEditor( { flush: flushPeek } );
 		} );
 
 		await expect( result.current.flushActiveEditor() ).resolves.toBe(
@@ -34,11 +34,11 @@ describe( 'ActiveEditorProvider', () => {
 	} );
 
 	it( 'reports a failed editor flush and clears an unmounted editor', async () => {
-		const flushNow = jest.fn().mockResolvedValue( false );
+		const flush = jest.fn().mockResolvedValue( false );
 		const { result } = renderHook( () => useActiveEditor(), { wrapper } );
 
 		act( () => {
-			result.current.registerActiveEditor( { flushNow } );
+			result.current.registerActiveEditor( { flush } );
 		} );
 		await expect( result.current.flushActiveEditor() ).resolves.toBe(
 			false
@@ -48,7 +48,7 @@ describe( 'ActiveEditorProvider', () => {
 		await expect( result.current.flushActiveEditor() ).resolves.toBe(
 			true
 		);
-		expect( flushNow ).toHaveBeenCalledTimes( 1 );
+		expect( flush ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'waits for registered pending saves and reports their failure', async () => {

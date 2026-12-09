@@ -15,13 +15,12 @@ import {
 	normalizeRowDetailMode,
 	setPeekToFullStage,
 } from './rowDetailUtils';
-import { rowRoute } from './relations/relationUtils';
+import { getPeekKind } from './peek/kinds';
 import {
 	DOCUMENT_OPENED_EVENT,
 	notifyProductEvent,
 } from '../hooks/productEvents';
 import { useActiveEditor } from './ActiveEditorContext';
-import { rowSourceCollectionSearch } from '../router/rowSourceCollection';
 import {
 	joinNextViewTransition,
 	whenViewTransitionsSettled,
@@ -201,11 +200,8 @@ export function DocumentPeekProvider( { children } ) {
 				}
 				navigate( {
 					to: '/$',
-					params: { _splat: transition.uri },
-					search: rowSourceCollectionSearch(
-						transition.documentId,
-						transition.collectionId
-					),
+					params: { _splat: transition.location.uri },
+					search: transition.location.search,
 				} );
 			}
 		},
@@ -217,7 +213,7 @@ export function DocumentPeekProvider( { children } ) {
 			const api = detailApiRef.current;
 			setSaveError( null );
 
-			// Capture the open peek's source before flushing. flushNow may
+			// Capture the open peek's source before flushing. flush may
 			// resolve after RowDetailView has already unmounted (close / full),
 			// so its onSaved won't reach us. We trigger source.refresh here
 			// instead, with the same "only when there were pending edits"
@@ -232,8 +228,8 @@ export function DocumentPeekProvider( { children } ) {
 				return true;
 			}
 
-			if ( api?.flushNow ) {
-				const didSave = await api.flushNow();
+			if ( api?.flush ) {
+				const didSave = await api.flush();
 				if ( ! didSave ) {
 					setPendingTransition( transition );
 					setSaveError(
@@ -279,14 +275,11 @@ export function DocumentPeekProvider( { children } ) {
 			const preservePin = isSticky && isPinnedRef.current;
 
 			if ( nextMode === 'full' ) {
-				const uri = rowRoute( { id, slug } );
-				if ( uri ) {
-					runTransition( {
-						type: 'full',
-						uri,
-						documentId: id,
-						collectionId,
-					} );
+				const location = getPeekKind( postType ).getFullScreenLocation(
+					{ id, slug, collectionId }
+				);
+				if ( location ) {
+					runTransition( { type: 'full', location } );
 				}
 				return;
 			}
@@ -319,17 +312,15 @@ export function DocumentPeekProvider( { children } ) {
 				return;
 			}
 			if ( mode === 'full' ) {
-				const uri = rowRoute( {
+				const location = getPeekKind(
+					current.postType
+				).getFullScreenLocation( {
 					id: current.docId,
 					slug: current.slug,
+					collectionId: current.collectionId,
 				} );
-				if ( uri ) {
-					runTransition( {
-						type: 'full',
-						uri,
-						documentId: current.docId,
-						collectionId: current.collectionId,
-					} );
+				if ( location ) {
+					runTransition( { type: 'full', location } );
 				}
 				return;
 			}
