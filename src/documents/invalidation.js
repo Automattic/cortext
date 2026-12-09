@@ -2,7 +2,6 @@ import {
 	ACTIVE_PAGES_QUERY,
 	HOME_FALLBACK_QUERY,
 	POST_TYPE as PAGE_POST_TYPE,
-	PUBLISHED_DOCUMENTS_QUERY,
 	TRASHED_PAGES_QUERY,
 } from '../components/page-queries';
 import {
@@ -42,17 +41,11 @@ const HOME_FALLBACK = [
 	[ 'postType', PAGE_POST_TYPE, HOME_FALLBACK_QUERY ],
 ];
 
-const PUBLISHED_DOCUMENTS = [
-	'getEntityRecords',
-	[ 'postType', PAGE_POST_TYPE, PUBLISHED_DOCUMENTS_QUERY ],
-];
-
 /**
  * A lifecycle change on any document can affect the sidebar document tree (the
  * non-row query that holds pages and collections), the trashed-pages list, the
  * collections lookup that Favorites resolves titles from, the first page of
- * the collection and trait pickers, the Published pane's status-filtered
- * membership, and the first root document used as the home fallback. Refresh
+ * the collection and trait pickers, and the first root document used as the home fallback. Refresh
  * them all after archive, trash, restore, permanent delete, and duplicate.
  */
 export const afterDocumentTrash = [
@@ -61,7 +54,6 @@ export const afterDocumentTrash = [
 	FULL_PAGE_COLLECTIONS,
 	COLLECTION_PICKER,
 	TRAIT_PICKER,
-	PUBLISHED_DOCUMENTS,
 	HOME_FALLBACK,
 ];
 

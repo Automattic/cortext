@@ -52,7 +52,7 @@ trait InMemoryPostsQuery {
 	 * Short-circuits `WP_Query` for queries WorDBless cannot serve from its
 	 * `wpdb` mock. Handles the filter shapes used across the Cortext test
 	 * suite: post_type, post_status (including `trash`), post_parent (0 for
-	 * top level), post__not_in, post_parent__not_in,
+	 * top level), post__in, post__not_in, post_parent__not_in, author__in,
 	 * meta_key+meta_value, `s` search, `title`, `name`, and pagination.
 	 *
 	 * @param mixed    $pre   Existing filter return; passed through when null.
@@ -141,6 +141,14 @@ trait InMemoryPostsQuery {
 			$candidates   = array_filter(
 				$candidates,
 				static fn( WP_Post $post ): bool => in_array( (int) $post->ID, $included_ids, true )
+			);
+		}
+
+		if ( ! empty( $vars['author__in'] ) ) {
+			$author_ids = array_map( 'intval', (array) $vars['author__in'] );
+			$candidates = array_filter(
+				$candidates,
+				static fn( WP_Post $post ): bool => in_array( (int) $post->post_author, $author_ids, true )
 			);
 		}
 

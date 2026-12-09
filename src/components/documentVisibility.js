@@ -72,3 +72,25 @@ export function visibilitySummary( { isPublic, publicThrough = [] } ) {
 		),
 	};
 }
+
+/**
+ * Short label for how the web sees a document, for lists.
+ *
+ * @param {Object}   item            Document from the visibility overview.
+ * @param {string}   item.visibility `public`, `through` or `private`.
+ * @param {Object[]} item.through    Published collections that show it as a row.
+ * @return {string} Label.
+ */
+export function visibilityLabel( { visibility, through = [] } ) {
+	if ( visibility === 'public' ) {
+		return __( 'Public', 'cortext' );
+	}
+	if ( visibility === 'through' ) {
+		return sprintf(
+			/* translators: %s: collection names, comma separated */
+			__( 'Public as a row of %s', 'cortext' ),
+			through.map( ( collection ) => collection.title ).join( ', ' )
+		);
+	}
+	return __( 'Private', 'cortext' );
+}

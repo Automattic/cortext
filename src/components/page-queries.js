@@ -50,11 +50,3 @@ export const HOME_FALLBACK_QUERY = {
 	order: 'asc',
 	_fields: 'id,parent,menu_order,slug',
 };
-
-// The Published documents screen needs every published document, including
-// collection items, so leave trait and collection filters off.
-export const PUBLISHED_DOCUMENTS_QUERY = {
-	per_page: 100,
-	status: 'publish',
-	context: 'edit',
-};

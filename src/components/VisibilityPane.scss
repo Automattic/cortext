@@ -1,7 +1,7 @@
 @use "../styles/list-pane";
 @use "@wordpress/base-styles/variables" as *;
 
-.cortext-published-pane {
+.cortext-visibility-pane {
 
 	@include list-pane.pane;
 

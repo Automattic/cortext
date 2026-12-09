@@ -11,7 +11,7 @@ const documentTarget = ( id ) => ( {
 	tail: `${ id }`,
 } );
 const redirectTarget = ( to ) => ( { kind: 'redirect', to, tail: '' } );
-const publishedTarget = { kind: 'published', tail: '' };
+const visibilityTarget = { kind: 'visibility', tail: '' };
 const importTarget = { kind: 'import', tail: '' };
 const experimentsTarget = { kind: 'experiments', tail: '' };
 const trashTarget = { kind: 'trash', tail: '' };
@@ -29,16 +29,19 @@ function activate( state, target ) {
 
 describe( 'EntityRoute reducer', () => {
 	describe( 'parseTarget', () => {
-		it( 'sends legacy `published` links to settings/published', () => {
+		it( 'sends legacy Published links to settings/visibility', () => {
 			expect( parseTarget( 'published' ) ).toEqual(
-				redirectTarget( 'settings/published' )
+				redirectTarget( 'settings/visibility' )
+			);
+			expect( parseTarget( 'settings/published' ) ).toEqual(
+				redirectTarget( 'settings/visibility' )
 			);
 		} );
 
-		it( 'keeps legacy `published` links on the Published settings page before feature checks', () => {
+		it( 'keeps legacy Published links on the Visibility settings page before feature checks', () => {
 			expect(
 				parseTarget( 'published', { publicWebAffordances: false } )
-			).toEqual( redirectTarget( 'settings/published' ) );
+			).toEqual( redirectTarget( 'settings/visibility' ) );
 		} );
 
 		it( 'does not match `published/<anything>` (falls through to document)', () => {
@@ -122,16 +125,16 @@ describe( 'EntityRoute reducer', () => {
 			} );
 		} );
 
-		it( 'opens Published from settings/published when publishing tools are available', () => {
-			expect( parseTarget( 'settings/published' ) ).toEqual( {
-				kind: 'published',
+		it( 'opens Visibility from settings/visibility when publishing tools are available', () => {
+			expect( parseTarget( 'settings/visibility' ) ).toEqual( {
+				kind: 'visibility',
 				tail: '',
 			} );
 		} );
 
-		it( 'falls back to Import when Published is unavailable', () => {
+		it( 'falls back to Import when Visibility is unavailable', () => {
 			expect(
-				parseTarget( 'settings/published', {
+				parseTarget( 'settings/visibility', {
 					publicWebAffordances: false,
 				} )
 			).toEqual( redirectTarget( 'settings/import' ) );
@@ -182,9 +185,9 @@ describe( 'EntityRoute reducer', () => {
 			expect( init( emptyTarget ).active ).toEqual( { kind: 'empty' } );
 		} );
 
-		it( 'starts a published target on the published pane', () => {
-			expect( init( publishedTarget ).active ).toEqual( {
-				kind: 'published',
+		it( 'starts a visibility target on the visibility pane', () => {
+			expect( init( visibilityTarget ).active ).toEqual( {
+				kind: 'visibility',
 			} );
 		} );
 
@@ -308,16 +311,16 @@ describe( 'EntityRoute reducer', () => {
 			} );
 		} );
 
-		it( 'switches to published immediately', () => {
+		it( 'switches to visibility immediately', () => {
 			const state = activate(
 				init( documentTarget( 1 ) ),
 				documentTarget( 1 )
 			);
 			const next = reducer( state, {
 				type: 'TARGET_CHANGED',
-				target: publishedTarget,
+				target: visibilityTarget,
 			} );
-			expect( next.active ).toEqual( { kind: 'published' } );
+			expect( next.active ).toEqual( { kind: 'visibility' } );
 		} );
 
 		it( 'switches to import immediately', () => {

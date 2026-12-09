@@ -138,7 +138,7 @@ final class DocumentVisibilityController {
 		return new WP_REST_Response(
 			array(
 				'isPublic'      => is_post_publicly_viewable( $post ),
-				'publicThrough' => $this->public_through( $post ),
+				'publicThrough' => self::public_through( $post ),
 				'groups'        => $this->sort_groups( array_values( $groups ) ),
 				'truncated'     => $truncated,
 			),
@@ -153,7 +153,7 @@ final class DocumentVisibilityController {
 	 * @param WP_Post $post Document.
 	 * @return array<int, array{id: int, title: string}>
 	 */
-	private function public_through( WP_Post $post ): array {
+	public static function public_through( WP_Post $post ): array {
 		$collections = array();
 		foreach ( ( new Documents() )->find_live_traits_for_document( $post ) as $collection ) {
 			if ( 'publish' === $collection->post_status && ! Document::shows_only_published_rows( (int) $collection->ID ) ) {
