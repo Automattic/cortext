@@ -361,3 +361,52 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 		pointer-events: none;
 	}
 }
+
+// The views of a published collection, as tabs above it.
+.cortext-public-views__tabs {
+	display: flex;
+	gap: $grid-unit-05;
+	margin-bottom: $grid-unit-10;
+	overflow-x: auto;
+	// Drawn inside the strip, so the scrolling strip has nothing past its
+	// edge to scroll to.
+	box-shadow: inset 0 (-$border-width) 0 $gray-200;
+}
+
+.cortext-public-views__tab {
+	display: inline-flex;
+	flex: 0 0 auto;
+	align-items: center;
+	gap: $grid-unit-05;
+	padding: $grid-unit-10 $grid-unit-15 $grid-unit-10 $grid-unit-05;
+	border: 0;
+	// A border, not a shadow, so high contrast modes still show it.
+	border-bottom: 2px solid transparent;
+	background: none;
+	color: inherit;
+	font: inherit;
+	font-size: 0.875em;
+	opacity: 0.7;
+	white-space: nowrap;
+	cursor: pointer;
+
+	svg {
+		fill: currentcolor;
+	}
+
+	&:hover,
+	&:focus-visible {
+		opacity: 1;
+	}
+
+	&:focus-visible {
+		outline: 2px solid currentcolor;
+		outline-offset: -2px;
+	}
+
+	// Not bolder: the tabs after it would shift on every switch.
+	&[aria-selected="true"] {
+		border-bottom-color: currentcolor;
+		opacity: 1;
+	}
+}

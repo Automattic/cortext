@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { DataViews as mockDataViews } from '@wordpress/dataviews/wp';
 
 import { DEFAULT_GRID_PREVIEW_SIZE } from '../../../src/components/dataViewAdapter';
@@ -56,6 +56,7 @@ jest.mock( '../../../src/hooks/usePublicRows', () => ( {
 } ) );
 
 import PublicDataView, {
+	PublicDataViews,
 	PublicDataViewErrorBoundary,
 	normalizePublicView,
 } from '../../../src/components/PublicDataView';
@@ -659,5 +660,79 @@ describe( 'PublicDataView', () => {
 			"Couldn't load this collection view."
 		);
 		expect( console ).toHaveErrored();
+	} );
+} );
+
+describe( 'PublicDataViews', () => {
+	const tableRows = { mode: 'pages', url: '/rows', query: { per_page: 25 } };
+	const gridRows = { mode: 'all', url: '/rows', query: { per_page: 100 } };
+	const views = [
+		{
+			slug: 'default',
+			title: 'All books',
+			view: { type: 'table' },
+			rows: tableRows,
+		},
+		{
+			slug: 'view-1',
+			title: 'Covers',
+			view: { type: 'grid' },
+			rows: gridRows,
+		},
+	];
+
+	it( 'shows no tabs for a single view', () => {
+		render( <PublicDataViews init={ { views: views.slice( 0, 1 ) } } /> );
+
+		expect( screen.queryByRole( 'tablist' ) ).not.toBeInTheDocument();
+		expect( usePublicRows ).toHaveBeenLastCalledWith( tableRows, 1 );
+	} );
+
+	it( 'opens a page saved with a single view and its rows', () => {
+		render(
+			<PublicDataViews
+				init={ { view: { type: 'table' }, rows: tableRows } }
+			/>
+		);
+
+		expect( screen.getByTestId( 'dataviews' ) ).toBeInTheDocument();
+		expect( usePublicRows ).toHaveBeenLastCalledWith( tableRows, 1 );
+	} );
+
+	it( 'opens on the first view and switches to the others', () => {
+		render( <PublicDataViews init={ { views } } /> );
+
+		const first = screen.getByRole( 'tab', { name: 'All books' } );
+		const second = screen.getByRole( 'tab', { name: 'Covers' } );
+		expect( first ).toHaveAttribute( 'aria-selected', 'true' );
+		expect( usePublicRows ).toHaveBeenLastCalledWith( tableRows, 1 );
+		expect( screen.getByRole( 'tabpanel' ) ).toHaveAttribute(
+			'aria-labelledby',
+			first.id
+		);
+
+		fireEvent.click( second );
+
+		expect( second ).toHaveAttribute( 'aria-selected', 'true' );
+		expect( usePublicRows ).toHaveBeenLastCalledWith( gridRows, 1 );
+		expect( mockDataViews.mock.calls.at( -1 )[ 0 ].view.type ).toBe(
+			'grid'
+		);
+	} );
+
+	it( 'moves between views with the arrow keys', () => {
+		render( <PublicDataViews init={ { views } } /> );
+
+		const first = screen.getByRole( 'tab', { name: 'All books' } );
+		first.focus();
+		fireEvent.keyDown( first, { key: 'ArrowRight' } );
+
+		const second = screen.getByRole( 'tab', { name: 'Covers' } );
+		expect( second ).toHaveAttribute( 'aria-selected', 'true' );
+		expect( second ).toHaveFocus();
+		expect( first ).toHaveAttribute( 'tabindex', '-1' );
+
+		fireEvent.keyDown( second, { key: 'Home' } );
+		expect( first ).toHaveFocus();
 	} );
 } );

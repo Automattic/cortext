@@ -263,6 +263,31 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$this->assertArrayNotHasKey( 'filters', $query );
 	}
 
+	public function test_render_brings_the_first_page_only_for_the_view_that_opens(): void {
+		$html = ( new DataView() )->render(
+			array(
+				'collectionId' => $this->collection_id,
+				'view_list'    => array(
+					array(
+						'slug' => 'default',
+						'view' => array( 'type' => 'table' ),
+					),
+					array(
+						'slug' => 'view-1',
+						'view' => array( 'type' => 'list' ),
+					),
+				),
+			),
+			''
+		);
+		preg_match( '#<script type="application/json" class="cortext-dv-init">(.*)</script>#s', $html, $matches );
+		$views = json_decode( $matches[1], true )['views'];
+
+		$this->assertNotNull( $views[0]['rows']['firstPage'] );
+		$this->assertNull( $views[1]['rows']['firstPage'] );
+		$this->assertSame( 'pages', $views[1]['rows']['mode'] );
+	}
+
 	public function test_render_leaves_the_first_page_to_logged_in_visitors(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 
@@ -326,7 +351,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 			''
 		);
 		$this->assertSame( 1, preg_match( '#<script type="application/json" class="cortext-dv-init">(.*)</script>#s', $html, $matches ) );
-		return json_decode( $matches[1], true );
+		return json_decode( $matches[1], true )['views'][0];
 	}
 
 	private function query_rows( array $params ): \WP_REST_Response {
