@@ -119,6 +119,7 @@ jest.mock( '../../../src/components/Skeleton', () => ( {
 jest.mock( '../../../src/components/WorkspaceTopBar', () => ( {
 	TopBarActionsFill: ( { children } ) => children,
 } ) );
+jest.mock( '../../../src/components/OutlineRail', () => () => null );
 jest.mock( '../../../src/components/DocumentInspectorSidebar', () => ( {
 	__esModule: true,
 	default: jest.fn( () => null ),
