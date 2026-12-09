@@ -1065,15 +1065,23 @@ describe( 'property snapshots for the open row', () => {
 			innerBlocks: [],
 		},
 	];
+	let postType = 'crtxt_document';
 	const select = ( store ) => {
 		if ( store === blockEditorStore ) {
 			return { getBlocks: () => blocks };
 		}
 		if ( store === editorStore ) {
-			return { getCurrentPostId: () => 7 };
+			return {
+				getCurrentPostId: () => 7,
+				getCurrentPostType: () => postType,
+			};
 		}
 		return { getEditedEntityRecord: () => ( { id: 7 } ) };
 	};
+
+	afterEach( () => {
+		postType = 'crtxt_document';
+	} );
 
 	it( 'marks a property the row lacks as missing', () => {
 		selectRowPropertyState.mockReturnValue( {
@@ -1107,6 +1115,14 @@ describe( 'property snapshots for the open row', () => {
 		selectRowPropertyState.mockReturnValue( null );
 
 		expect( selectPropertySnapshots( select ).size ).toBe( 0 );
+	} );
+
+	it( "leaves a template's references as blanks", () => {
+		postType = 'crtxt_template';
+		selectRowPropertyState.mockClear();
+
+		expect( selectPropertySnapshots( select ).size ).toBe( 0 );
+		expect( selectRowPropertyState ).not.toHaveBeenCalled();
 	} );
 } );
 
