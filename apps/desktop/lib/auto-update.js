@@ -185,12 +185,15 @@ function initAutoUpdates( {
 	window = null,
 	onState = null,
 	prepareQuit: prepare = null,
+	platform = process.platform,
 } = {} ) {
 	if ( autoUpdater ) {
 		mainWindow = window ?? mainWindow;
 		return true;
 	}
-	if ( ! app.isPackaged || ! isReleaseBuild() ) {
+	// Only the macOS build publishes an update feed (latest-mac.yml). Other
+	// platforms rely on the notify-only checker, which links to the Release.
+	if ( platform !== 'darwin' || ! app.isPackaged || ! isReleaseBuild() ) {
 		return false;
 	}
 	try {

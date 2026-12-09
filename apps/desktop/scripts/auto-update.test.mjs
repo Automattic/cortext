@@ -59,7 +59,7 @@ test( 'E2E mode skips both update checkers', () => {
 	}
 } );
 
-function loadUpdater( version ) {
+function loadUpdater( version, platform = 'darwin' ) {
 	const calls = { legacy: 0, checks: 0, dialogs: [] };
 	const mocks = {
 		electron: {
@@ -94,7 +94,9 @@ function loadUpdater( version ) {
 		calls,
 		autoUpdater: mocks[ 'electron-updater' ].autoUpdater,
 		scheduleUpdateCheck: () =>
-			withMocks( mocks, updater.scheduleUpdateCheck ),
+			withMocks( mocks, () =>
+				updater.scheduleUpdateCheck( { platform } )
+			),
 		checkForUpdatesInteractive: () =>
 			withMocks( mocks, updater.checkForUpdatesInteractive ),
 	};
@@ -118,6 +120,17 @@ test( 'a release build starts electron-updater', () => {
 
 	assert.equal( calls.legacy, 0 );
 	assert.equal( calls.checks, 1 );
+} );
+
+// Windows releases ship no latest.yml, so electron-updater would fail every
+// check and users would never hear about a new version.
+test( 'a Windows release build leaves updates to the notify-only checker', () => {
+	const { scheduleUpdateCheck, calls } = loadUpdater( '0.2.0', 'win32' );
+
+	scheduleUpdateCheck();
+
+	assert.equal( calls.legacy, 1 );
+	assert.equal( calls.checks, 0 );
 } );
 
 // With allowPrerelease on, electron-updater follows the newest tag, and a

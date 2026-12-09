@@ -6,7 +6,10 @@ import { fileURLToPath } from 'node:url';
 
 import electronFuses from '@electron/fuses';
 
+import executableHelpers from '../lib/executable.js';
+
 const { FuseV1Options, FuseVersion, getCurrentFuseWire } = electronFuses;
+const { runtimeExecutableName } = executableHelpers;
 
 const ENABLED_FUSE_STATE = '1'.charCodeAt( 0 );
 const DISABLED_FUSE_STATE = '0'.charCodeAt( 0 );
@@ -56,7 +59,6 @@ export const EXPECTED_FUSES = Object.freeze( [
 
 export const REQUIRED_RESOURCES = Object.freeze( [
 	'snapshot.zip',
-	'runtime/bin/php',
 	'runtime/router.php',
 	'runtime/bootstrap.php',
 	'runtime/mu-plugins/cortext-update-lock.php',
@@ -176,14 +178,26 @@ export async function verifyPackagedApp(
 	} = {}
 ) {
 	const resolvedAppPath = path.resolve( appPath );
-	if ( path.extname( resolvedAppPath ) !== '.app' ) {
+	const isWindows = platform === 'win32';
+	if ( ! isWindows && path.extname( resolvedAppPath ) !== '.app' ) {
 		throw new Error( `Expected a macOS .app bundle: ${ resolvedAppPath }` );
 	}
 
 	await requireDirectory( resolvedAppPath, 'Application bundle' );
 
-	const resourcesPath = path.join( resolvedAppPath, 'Contents', 'Resources' );
+	// electron-builder writes Windows apps to win-unpacked/, with the fuse wire
+	// in the executable and resources beside it.
+	const resourcesPath = isWindows
+		? path.join( resolvedAppPath, 'resources' )
+		: path.join( resolvedAppPath, 'Contents', 'Resources' );
 	await requireDirectory( resourcesPath, 'Resources directory' );
+
+	const fuseTarget = isWindows
+		? path.join( resolvedAppPath, 'Cortext.exe' )
+		: resolvedAppPath;
+	if ( isWindows ) {
+		await requireFile( fuseTarget, 'Cortext.exe' );
+	}
 
 	const appAsarPath = path.join( resourcesPath, 'app.asar' );
 	await requireFile( appAsarPath, 'app.asar' );
@@ -207,11 +221,25 @@ export async function verifyPackagedApp(
 		);
 	}
 
-	const phpPath = path.join( resourcesPath, 'runtime', 'bin', 'php' );
-	try {
-		await access( phpPath, fsConstants.X_OK );
-	} catch {
-		throw new Error( `Bundled PHP is not executable: ${ phpPath }` );
+	const runtimeBinPath = path.join( resourcesPath, 'runtime', 'bin' );
+	const phpPath = path.join(
+		runtimeBinPath,
+		runtimeExecutableName( 'php', platform )
+	);
+	await requireFile( phpPath, 'Bundled PHP' );
+	if ( isWindows ) {
+		// The runtime only looks for php.exe, so a stray macOS binary means the
+		// wrong resource mapping ran.
+		await requireAbsent(
+			path.join( runtimeBinPath, 'php' ),
+			'extensionless PHP'
+		);
+	} else {
+		try {
+			await access( phpPath, fsConstants.X_OK );
+		} catch {
+			throw new Error( `Bundled PHP is not executable: ${ phpPath }` );
+		}
 	}
 
 	let phpArchitectures = [];
@@ -229,15 +257,18 @@ export async function verifyPackagedApp(
 		}
 	}
 
-	const fuseCount = await verifyFuseStates( resolvedAppPath, readFuseWire );
+	const fuseCount = await verifyFuseStates( fuseTarget, readFuseWire );
 
 	return {
 		appPath: resolvedAppPath,
 		fuseCount,
 		phpArchitectures,
-		resources: REQUIRED_RESOURCES.map( ( relativePath ) =>
-			path.join( resourcesPath, relativePath )
-		),
+		resources: [
+			...REQUIRED_RESOURCES.map( ( relativePath ) =>
+				path.join( resourcesPath, relativePath )
+			),
+			phpPath,
+		],
 	};
 }
 
@@ -258,7 +289,7 @@ export function parseArguments( args ) {
 			}
 			appPath = args[ index + 1 ];
 			if ( ! appPath || appPath.startsWith( '--' ) ) {
-				throw new Error( '--app requires a path to a .app bundle' );
+				throw new Error( '--app requires a path to the packaged app' );
 			}
 			index += 1;
 			continue;
@@ -270,7 +301,7 @@ export function parseArguments( args ) {
 			}
 			appPath = argument.slice( '--app='.length );
 			if ( ! appPath ) {
-				throw new Error( '--app requires a path to a .app bundle' );
+				throw new Error( '--app requires a path to the packaged app' );
 			}
 			continue;
 		}
@@ -279,14 +310,14 @@ export function parseArguments( args ) {
 	}
 
 	if ( ! help && ! appPath ) {
-		throw new Error( '--app requires a path to a .app bundle' );
+		throw new Error( '--app requires a path to the packaged app' );
 	}
 
 	return { appPath, help };
 }
 
 function usage() {
-	return 'Usage: npm run verify:app -- --app <path-to-Cortext.app>';
+	return 'Usage: npm run verify:app -- --app <path-to-Cortext.app-or-win-unpacked>';
 }
 
 async function main() {

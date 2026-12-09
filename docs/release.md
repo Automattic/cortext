@@ -145,12 +145,13 @@ commit. The tag job uses the same deploy key and `GitHub Releases` environment
 as the version bump, so the run asks for a second approval before tagging.
 Until someone approves it, there is no tag and no desktop build.
 
-Buildkite builds the macOS desktop app from that tag while the Release
-is still a draft: it signs, notarizes, and staples the app, then attaches the
-DMG and the auto-update feed (see [Desktop app](#desktop-app)). That takes about
-15 minutes. Publishing the Release later reuses the tag, so it doesn't start a
-second build. If you throw a draft away, delete its tag too; preparing the same
-version again fails if the tag points at a different commit.
+Buildkite builds the desktop apps from that tag while the Release is still a
+draft. The macOS build signs, notarizes, and staples the app, then attaches the
+DMG and the auto-update feed. That takes about 15 minutes. The Windows build
+signs and attaches the installer (see [Desktop app](#desktop-app)). Publishing
+the Release later reuses the tag, so it doesn't start a second build. If you
+throw a draft away, delete its tag too; preparing the same version again fails
+if the tag points at a different commit.
 
 If the desktop app needs to be rebuilt, rerun the Buildkite release tag build
 rather than starting a GitHub Actions workflow.
@@ -158,9 +159,9 @@ rather than starting a GitHub Actions workflow.
 Both systems write to the same Release by tag, but only Buildkite uploads the
 desktop files. The GitHub Actions run owns the title, notes, and plugin ZIP.
 
-Wait until the draft has all the desktop files, then publish it. Publishing
-earlier means installed apps find a Release without its update feed and can't
-update. Don't leave the draft waiting either: Cortext 0.4.0 and earlier treat
+Wait until the draft has all the desktop files, macOS and Windows, then
+publish it. Publishing earlier means installed apps find a Release without its
+update feed and can't update. Don't leave the draft waiting either: Cortext 0.4.0 and earlier treat
 the new tag as the latest version, so their update checks fail until the
 Release is published. Publishing a stable Release starts the WordPress.org
 deploy.
@@ -248,12 +249,13 @@ builds run the same check and keep the files as Buildkite artifacts, but
 upload nothing. On a tag build, the binaries go up first and `latest-mac.yml`
 last, so apps never see a feed that points at files that aren't there yet.
 
-Uploading needs a GitHub token that can write to `Automattic/cortext`. The mac
-agent gets `GITHUB_TOKEN` from the pipeline's secrets, which Apps Infra manages
-in `mobile-secrets` (`CI/secrets/cortext/env`). Never pass it through a build's
-environment variables form. Tag builds check before installing anything: if
-there's no token, or no Release for the tag yet, the build fails in seconds with
-a message saying which.
+Uploading needs a GitHub token that can write to `Automattic/cortext`, on both
+the mac and Windows agents. The mac agent gets `GITHUB_TOKEN` from the
+pipeline's secrets, which Apps Infra manages in `mobile-secrets`
+(`CI/secrets/cortext/env`). Never pass it through a build's environment
+variables form. Tag builds check before installing anything: if there's no
+token, or no Release for the tag yet, the build fails in seconds with a message
+saying which.
 
 If a tag build fails after the app was built, retry the upload without
 rebuilding. Download the four files from the build's Artifacts tab, then upload
@@ -272,3 +274,21 @@ background and asks the user to restart. Drafts and prereleases are ignored, and
 so is a tag whose Release isn't published yet. After an app
 update, Cortext refreshes the bundled WordPress and plugin code in the user's
 extracted site while keeping the database and uploads.
+
+### Windows
+
+The Windows release builds an x64 NSIS installer, signed with Azure Trusted
+Signing: `Cortext-<version>-x64-setup.exe`. Windows has no update feed. The
+installed app checks the latest published Release on launch and offers to open
+the Releases page.
+
+Before uploading, the build checks that the installer, `Cortext.exe`, and the
+bundled `php.exe` carry valid signatures from `Automattic Inc.`, then runs the
+packaged-app verifier. Branch and PR builds keep the installer as a Buildkite
+artifact. To retry a failed tag upload, download the installer from the build's
+Artifacts tab and run:
+
+```bash
+gh release upload <version> Cortext-<version>-x64-setup.exe \
+  --repo Automattic/cortext --clobber
+```
