@@ -1451,6 +1451,22 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertSame( array(), Document::rest_field_meta_keys( get_post( $collection_id ) ) );
 	}
 
+	public function test_edit_context_lists_only_the_authors_own_documents(): void {
+		$document = new Document();
+		$edit     = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
+		$edit->set_param( 'context', 'edit' );
+		$view = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
+		$view->set_param( 'context', 'view' );
+
+		$author_id = $this->create_user( 'author' );
+		wp_set_current_user( $author_id );
+		$this->assertSame( array( $author_id ), $document->list_only_editable_documents( array(), $edit )['author__in'] );
+		$this->assertArrayNotHasKey( 'author__in', $document->list_only_editable_documents( array(), $view ) );
+
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$this->assertArrayNotHasKey( 'author__in', $document->list_only_editable_documents( array(), $edit ) );
+	}
+
 	public function test_apply_trait_filters_keeps_only_the_tree_for_in_tree(): void {
 		$request = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents' );
 		$request->set_param( 'cortext_in_tree', '1' );

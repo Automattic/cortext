@@ -38,6 +38,7 @@ export function useResolveDocument( uri ) {
 		inTree: true,
 		isResolving: true,
 		notFound: false,
+		forbidden: false,
 		id,
 	} );
 	const invalidateLocator = useCallback(
@@ -85,7 +86,7 @@ export function useResolveDocument( uri ) {
 		const requestId = ++requestIdRef.current;
 		const isCurrentRequest = () =>
 			! cancelled && requestId === requestIdRef.current;
-		const finishFailedResolution = () => {
+		const finishFailedResolution = ( error ) => {
 			if ( ! isCurrentRequest() ) {
 				return;
 			}
@@ -98,6 +99,7 @@ export function useResolveDocument( uri ) {
 							inTree: true,
 							isResolving: false,
 							notFound: true,
+							forbidden: isForbiddenError( error ),
 							id,
 					  }
 			);
@@ -141,8 +143,8 @@ export function useResolveDocument( uri ) {
 							id,
 						} );
 					}
-				} catch {
-					finishFailedResolution();
+				} catch ( error ) {
+					finishFailedResolution( error );
 				}
 			} )
 			.catch( finishFailedResolution );
@@ -155,6 +157,12 @@ export function useResolveDocument( uri ) {
 	}, [ fetchKey ] );
 
 	return state;
+}
+
+// The document exists but the current user can't open it.
+export function isForbiddenError( error ) {
+	const status = error?.data?.status;
+	return status === 401 || status === 403;
 }
 
 // Builds the URL segment: `<slug>-<id>` when a slug exists, or bare `<id>`

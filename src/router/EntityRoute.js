@@ -76,10 +76,14 @@ function LoadingPane( { active } ) {
 	);
 }
 
-function NotFoundPane() {
+function NotFoundPane( { forbidden = false } ) {
 	return (
 		<div className="cortext-canvas__empty">
-			<p>{ __( "That document doesn't exist.", 'cortext' ) }</p>
+			<p>
+				{ forbidden
+					? __( "You don't have access to this document.", 'cortext' )
+					: __( "That document doesn't exist.", 'cortext' ) }
+			</p>
 		</div>
 	);
 }
@@ -442,6 +446,7 @@ export default function EntityRoute( { history } ) {
 			entity,
 			isResolving,
 			notFound,
+			forbidden,
 			id: resolvedFor,
 		} = documentResolution;
 		if ( resolvedFor !== target.id ) {
@@ -466,6 +471,7 @@ export default function EntityRoute( { history } ) {
 			dispatch( {
 				type: 'DOCUMENT_NOT_FOUND',
 				id: target.id,
+				forbidden,
 			} );
 		}
 	}, [
@@ -661,7 +667,7 @@ export default function EntityRoute( { history } ) {
 					active={ active.kind === 'document-not-found' }
 					paneRef={ notFoundPaneRef }
 				>
-					<NotFoundPane />
+					<NotFoundPane forbidden={ Boolean( active.forbidden ) } />
 				</WorkspacePane>
 				<WorkspacePane active={ active.kind === 'loading' }>
 					<LoadingPane active={ active.kind === 'loading' } />

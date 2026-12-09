@@ -7,6 +7,7 @@ import {
 	useCallback,
 	useEffect,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 } from '@wordpress/element';
@@ -28,6 +29,7 @@ import {
 import './DataViewRowReorder.scss';
 
 import RowDragHandle from './RowDragHandle';
+import { canEditRow } from '../documents/readOnly';
 import { DATA_VIEW_LIST_ROW_SELECTOR } from './dataViewItemLookup';
 import { postRowReorder } from './rowsManualOrder';
 
@@ -1633,6 +1635,16 @@ export default function DataViewRowReorder( {
 	rowsRef.current = rows;
 	const dataRef = useRef( data );
 	dataRef.current = data;
+	// Moving a row saves its position, which needs edit access to it.
+	const lockedRowIds = useMemo(
+		() =>
+			new Set(
+				( data ?? [] )
+					.filter( ( item ) => ! canEditRow( item ) )
+					.map( ( item ) => Number( item.id ) )
+			),
+		[ data ]
+	);
 	const mutateRowsRef = useRef( mutateRows );
 	mutateRowsRef.current = mutateRows;
 	const pendingDropAnimationRef = useRef( null );
@@ -2188,7 +2200,11 @@ export default function DataViewRowReorder( {
 					keyboardFocusable={ view?.type !== 'list' }
 					activateFromRow={ usesGridItems( view ) }
 					renderHandle={ ! usesGridItems( view ) }
-					disabled={ isPosting || isDropAnimating }
+					disabled={
+						isPosting ||
+						isDropAnimating ||
+						lockedRowIds.has( row.rowId )
+					}
 				/>
 			) ) }
 			{ rowGaps.map( ( gap ) => (
