@@ -9,7 +9,7 @@
  * Notion's created and edited properties (an import doesn't keep those
  * dates or authors) and properties named like a Cortext built-in.
  * Whether the rest means the same is up to Cortext's compiler; an
- * expression it rejects, for example one that reads a relation, comes
+ * expression it rejects, for example one that reads a rollup, comes
  * in as the values Notion calculated instead.
  *
  * @package Cortext
@@ -73,9 +73,18 @@ final class FormulaTranslator {
 	public function translate( string $expression ): ?string {
 		$translatable = true;
 		$translated   = (string) preg_replace_callback(
-			'/\bprop\(\s*"((?:[^"\\\\]|\\\\.)*)"\s*\)/',
+			'/(\.\s*)?\bprop\(\s*"((?:[^"\\\\]|\\\\.)*)"\s*\)/',
 			function ( array $matches ) use ( &$translatable ): string {
-				$name = str_replace( array( '\\"', '\\\\' ), array( '"', '\\' ), $matches[1] );
+				$name = str_replace( array( '\\"', '\\\\' ), array( '"', '\\' ), $matches[2] );
+				// `current.prop("Name")` reads a linked document, whose
+				// properties aren't this data source's. One named like a
+				// built-in comes in renamed, so the name would read the built-in.
+				if ( '' !== $matches[1] ) {
+					if ( Compiler::is_system_prop( $name ) ) {
+						$translatable = false;
+					}
+					return $matches[0];
+				}
 				if ( in_array( $name, $this->unreadable, true ) ) {
 					$translatable = false;
 				}

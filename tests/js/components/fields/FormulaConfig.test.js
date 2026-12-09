@@ -190,11 +190,12 @@ describe( 'FormulaConfig functions', () => {
 		expect( tokens( 'unknown' ) ).toEqual( [ 'nope' ] );
 	} );
 
-	it( 'suggests multi-select properties but not relations', () => {
+	it( 'suggests multi-select and relation properties but not rollups', () => {
 		useCollectionFieldsContext.mockReturnValue( {
 			fields: [
 				{ cortextType: 'multiselect', label: 'Tags', recordId: 7 },
 				{ cortextType: 'relation', label: 'Tasks', recordId: 8 },
+				{ cortextType: 'rollup', label: 'Task count', recordId: 9 },
 			],
 		} );
 		render( <FormulaConfig onBack={ jest.fn() } onSubmit={ jest.fn() } /> );
@@ -207,7 +208,10 @@ describe( 'FormulaConfig functions', () => {
 			screen.getByRole( 'option', { name: /Tags/ } )
 		).toBeInTheDocument();
 		expect(
-			screen.queryByRole( 'option', { name: /Tasks/ } )
+			screen.getByRole( 'option', { name: /^Tasks/ } )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'option', { name: /Task count/ } )
 		).not.toBeInTheDocument();
 	} );
 

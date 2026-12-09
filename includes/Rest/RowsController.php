@@ -485,19 +485,19 @@ final class RowsController {
 			$total_pages = (int) $query->max_num_pages;
 		}
 
+		// Prime related rows once before formatting. Relation chips need post
+		// objects, and rollups and formulas reading a relation need post meta.
+		$related_ids = $this->collect_related_row_ids( $posts, $formatted_field_ids, $ctx );
+		if ( count( $related_ids ) > 0 ) {
+			_prime_post_caches( $related_ids, false, true );
+		}
+
 		FormulaMaterializer::recompute_posts( $collection_id, $posts );
 
 		// Prime the user object cache once before mapping rows so per-row
 		// display name lookups in format_row hit the cache instead of
 		// running N+1 queries.
 		$this->prime_user_cache( $posts, $ctx );
-
-		// Prime related rows once before formatting. Relation chips need post
-		// objects, and rollups need post meta.
-		$related_ids = $this->collect_related_row_ids( $posts, $formatted_field_ids, $ctx );
-		if ( count( $related_ids ) > 0 ) {
-			_prime_post_caches( $related_ids, false, true );
-		}
 
 		$rows = array_map(
 			function ( WP_Post $post ) use ( $formatted_field_ids, $multi_field_ids, $ctx ) {

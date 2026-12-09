@@ -739,7 +739,9 @@ WorDBless still cannot run the SQL that Cortext assembles outside `WP_Query`'s n
 
 **What.** Formula output is stored in the same `field-<id>` row meta as normal fields. That keeps rows, exports, filters, sorts, and the field-value index reading one canonical value, but it means Cortext has to keep that stored value fresh. In v0, it does that synchronously: all formulas on a row after row writes, visible rows after list reads, and every row in the collection after a formula is created or edited. Volatile formulas such as `now()` get one extra refresh only when a request sorts, groups or filters by that volatile formula, because SQL and the sidecar index read the materialized meta.
 
-This is fine while collections are small and formulas are few. It becomes the wrong shape for large tables with several dependent formulas, or for sorting thousands of rows by something like `dateBetween(now(), field("Created"), "days")`. The code stores dependency ids already, but it does not yet use them as a dirty graph or background job plan.
+Formulas that read a relation are volatile too, since the documents they link to change without the row changing. Until a list read refreshes them, their stored values (in exports, rollups and the index) can be out of date, and each refresh reads every linked document. They read the linked documents' stored values, so two formulas that read each other through relations, in one collection or two, only settle after some reads, or keep changing.
+
+This is fine while collections are small and formulas are few. It becomes the wrong shape for large tables with several dependent formulas, or for sorting thousands of rows by something like `dateBetween(now(), field("Created"), "days")` or `prop("Tasks").map(current.prop("Hours")).sum()`. The code stores dependency ids already, but it does not yet use them as a dirty graph or background job plan.
 
 Archived rows remain part of these collection-wide passes because relations and rollups still include their values. As an archive grows, formula edits and volatile sort or filter requests therefore spend more time updating rows that regular collection views do not show.
 

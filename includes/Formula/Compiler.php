@@ -17,7 +17,6 @@ use Cortext\Fields\FieldTypeRegistry;
 use Cortext\MetaJson;
 use Cortext\PostType\Document;
 use Cortext\PostType\Field;
-use Cortext\Relations;
 use WP_Post;
 
 final class Compiler {
@@ -60,6 +59,15 @@ final class Compiler {
 	 * Property types a formula reads as a list of text.
 	 */
 	private const LIST_PROPERTY_TYPES = array( 'multiselect', 'files' );
+
+	/**
+	 * Fields of the collections relations link to, keyed like the type of
+	 * the documents they hold (`page:<key>`), read the first time a formula
+	 * asks for one of their properties.
+	 *
+	 * @var array<string,callable():array>
+	 */
+	private array $related_fields = array();
 
 	private const SYSTEM_PROPS = array(
 		'Title'          => array(
@@ -154,8 +162,9 @@ final class Compiler {
 		$raw_ast = ( new Parser( $tokens ) )->parse();
 		$this->assert_ast_limits( $raw_ast );
 		$resolved = $this->resolve_node( $raw_ast, $field_map, $self_field_id, $previous_refs );
-		if ( Functions::is_list( $resolved['type'] ) ) {
-			// A property shows one value, so a list ends up as its items in a line.
+		if ( Functions::is_list( $resolved['type'] ) || Functions::is_page( $resolved['type'] ) ) {
+			// A property shows one value, so a list ends up as its items in a
+			// line, and a document as its title.
 			$resolved['node'] = array(
 				'node' => 'call',
 				'name' => 'format',
@@ -182,18 +191,20 @@ final class Compiler {
 	 * @param string $type        Field type.
 	 * @param string $result_type Type of the values it holds: its own type,
 	 *                            except for a formula's result.
-	 * @param bool   $multiple    Whether it holds a list.
-	 * @param bool   $volatile    Whether it's a formula that changes with time.
-	 * @return array{id:int,title:string,type:string,result_type:string,multiple:bool,volatile:bool}
+	 * @param bool          $volatile       Whether it's a formula that changes with time.
+	 * @param string        $related_key    For a relation, a key for the collection it links to.
+	 * @param callable|null $related_fields For a relation, gives that collection's fields in this shape.
+	 * @return array{id:int,title:string,type:string,result_type:string,volatile:bool,related_key:string,related_fields:callable|null}
 	 */
-	public static function field_entry( int $id, string $title, string $type, string $result_type, bool $multiple, bool $volatile = false ): array {
+	public static function field_entry( int $id, string $title, string $type, string $result_type, bool $volatile = false, string $related_key = '', ?callable $related_fields = null ): array {
 		return array(
-			'id'          => $id,
-			'title'       => $title,
-			'type'        => $type,
-			'result_type' => self::formula_result_type_for_reference( $result_type ),
-			'multiple'    => $multiple,
-			'volatile'    => $volatile,
+			'id'             => $id,
+			'title'          => $title,
+			'type'           => $type,
+			'result_type'    => self::formula_result_type_for_reference( $result_type ),
+			'volatile'       => $volatile,
+			'related_key'    => $related_key,
+			'related_fields' => $related_fields,
 		);
 	}
 
@@ -202,7 +213,7 @@ final class Compiler {
 	 *
 	 * @param int                                                $collection_id     Collection post ID.
 	 * @param array<int,array{result_type:string,volatile:bool}> $formula_overrides Compiled formula metadata not yet persisted.
-	 * @return array<int,array{id:int,title:string,type:string,result_type:string,multiple:bool,volatile:bool}>
+	 * @return array<int,array{id:int,title:string,type:string,result_type:string,volatile:bool}>
 	 */
 	public function collection_field_map( int $collection_id, array $formula_overrides = array() ): array {
 		$map = array();
@@ -219,14 +230,15 @@ final class Compiler {
 				$result_type = (string) ( $formula_overrides[ $field_id ]['result_type'] ?? $result_type );
 				$volatile    = ! empty( $formula_overrides[ $field_id ]['volatile'] );
 			}
+			$related_id       = 'relation' === $type ? (int) get_post_meta( $field_id, 'related_collection_id', true ) : 0;
 			$map[ $field_id ] = self::field_entry(
 				$field_id,
 				$field->post_title,
 				$type,
 				$result_type,
-				in_array( $type, array( 'multiselect', 'files', 'person' ), true )
-					|| ( 'relation' === $type && Relations::relation_is_multiple( $field_id ) ),
-				$volatile
+				$volatile,
+				$related_id > 0 ? (string) $related_id : '',
+				$related_id > 0 ? fn(): array => $this->collection_field_map( $related_id ) : null
 			);
 		}
 		return $map;
@@ -283,7 +295,7 @@ final class Compiler {
 
 	/**
 	 * @param array<string,mixed>                                                                $node
-	 * @param array<int,array{id:int,title:string,type:string,result_type:string,multiple:bool,volatile:bool}> $field_map
+	 * @param array<int,array{id:int,title:string,type:string,result_type:string,volatile:bool}> $field_map
 	 * @return array{node:array<string,mixed>,type:string,deps:int[],volatile:bool,refs:array<string,array<string,mixed>>}
 	 */
 	private function resolve_node( array $node, array $field_map, int $self_field_id, array $previous_refs ): array {
@@ -680,6 +692,9 @@ final class Compiler {
 	 * @return array{node:array<string,mixed>,type:string,deps:int[],volatile:bool,refs:array<string,array<string,mixed>>}
 	 */
 	private function resolve_prop( array $args, array $field_map, int $self_field_id, array $previous_refs ): array {
+		if ( 2 === count( $args ) ) {
+			return $this->resolve_related_prop( $args, $field_map, $self_field_id, $previous_refs );
+		}
 		if ( 1 !== count( $args ) || 'literal' !== ( $args[0]['node'] ?? '' ) || 'text' !== ( $args[0]['type'] ?? '' ) ) {
 			throw new FormulaParseError(
 				'cortext_formula_invalid_prop',
@@ -758,37 +773,160 @@ final class Compiler {
 				__( 'A formula can\'t use itself.', 'cortext' )
 			);
 		}
-		$is_list = in_array( $field['type'], self::LIST_PROPERTY_TYPES, true );
-		if ( ! $is_list && ( $field['multiple'] || in_array( $field['type'], array( 'relation', 'rollup', 'person' ), true ) ) ) {
-			throw new FormulaParseError(
-				'cortext_formula_unsupported_target_type',
-				__( 'For now, formulas can\'t use relation, rollup, and person properties.', 'cortext' )
-			);
-		}
-
-		$type     = $is_list ? Functions::list_of( 'text' ) : $field['result_type'];
-		$volatile = 'formula' === $field['type'] && ! empty( $field['volatile'] );
-		$node     = array(
-			'node'     => 'prop',
-			'source'   => 'field',
-			'field_id' => $field_id,
-			'name'     => $name,
-			'type'     => $type,
-		);
-		if ( $is_list ) {
-			$node['field_type'] = $field['type'];
-		}
+		$resolved = $this->field_prop( $field, $name );
 		return array(
-			'node'     => $node,
-			'type'     => $type,
+			'node'     => $resolved['node'],
+			'type'     => $resolved['type'],
 			'deps'     => array( $field_id ),
-			'volatile' => $volatile,
+			'volatile' => $resolved['volatile'],
 			'refs'     => array(
 				$name => array(
 					'source' => 'field',
 					'id'     => $field_id,
 				),
 			),
+		);
+	}
+
+	/**
+	 * The prop node for a field, the type of its value, and whether it can
+	 * change without its document changing, like a formula with `now()` or
+	 * the documents a relation links to.
+	 *
+	 * @param array<string,mixed> $field Field entry; see `field_entry()`.
+	 * @return array{node:array<string,mixed>,type:string,volatile:bool}
+	 */
+	private function field_prop( array $field, string $name ): array {
+		$field_type = (string) $field['type'];
+		if ( in_array( $field_type, array( 'rollup', 'person' ), true ) || ( 'relation' === $field_type && '' === (string) ( $field['related_key'] ?? '' ) ) ) {
+			throw new FormulaParseError(
+				'cortext_formula_unsupported_target_type',
+				__( 'For now, formulas can\'t use rollup and person properties.', 'cortext' )
+			);
+		}
+
+		$type     = (string) $field['result_type'];
+		$volatile = 'formula' === $field_type && ! empty( $field['volatile'] );
+		if ( in_array( $field_type, self::LIST_PROPERTY_TYPES, true ) ) {
+			$type = Functions::list_of( 'text' );
+		} elseif ( 'relation' === $field_type ) {
+			$type = Functions::list_of( 'page:' . $field['related_key'] );
+			$this->related_fields[ 'page:' . $field['related_key'] ] = $field['related_fields'] ?? static fn(): array => array();
+			// The linked documents change without this one changing.
+			$volatile = true;
+		}
+
+		$node = array(
+			'node'     => 'prop',
+			'source'   => 'field',
+			'field_id' => (int) $field['id'],
+			'name'     => $name,
+			'type'     => $type,
+		);
+		if ( $type !== $field['result_type'] ) {
+			$node['field_type'] = $field_type;
+		}
+		return array(
+			'node'     => $node,
+			'type'     => $type,
+			'volatile' => $volatile,
+		);
+	}
+
+	/**
+	 * Resolves `prop(document, "Name")`, written `current.prop("Name")`,
+	 * which reads a property of a document a relation links to.
+	 *
+	 * @param array<int,array<string,mixed>> $args Raw arguments.
+	 * @return array{node:array<string,mixed>,type:string,deps:int[],volatile:bool,refs:array<string,array<string,mixed>>}
+	 */
+	private function resolve_related_prop( array $args, array $field_map, int $self_field_id, array $previous_refs ): array {
+		$document = $this->resolve_node( $args[0], $field_map, $self_field_id, $previous_refs );
+		if ( ! Functions::is_page( $document['type'] ) || ! isset( $this->related_fields[ $document['type'] ] ) ) {
+			throw new FormulaParseError(
+				'cortext_formula_type_mismatch',
+				/* translators: prop() and current are canonical formula names and must remain in English. */
+				__( 'Read another document\'s property from a relation, like prop("Tasks").map(current.prop("Status")).', 'cortext' )
+			);
+		}
+		if ( 'literal' !== ( $args[1]['node'] ?? '' ) || 'text' !== ( $args[1]['type'] ?? '' ) ) {
+			throw new FormulaParseError(
+				'cortext_formula_invalid_prop',
+				/* translators: prop() is a canonical formula function name and must remain in English. */
+				__( 'Use a quoted property name, like prop("Price"). field("Price") works too.', 'cortext' )
+			);
+		}
+
+		$name = (string) $args[1]['value'];
+		$refs = array();
+		if ( isset( self::SYSTEM_PROPS[ $name ] ) ) {
+			$system   = self::SYSTEM_PROPS[ $name ];
+			$resolved = array(
+				'node'     => array(
+					'node'   => 'prop',
+					'source' => 'system',
+					'key'    => $system['key'],
+					'name'   => $name,
+					'type'   => $system['type'],
+				),
+				'type'     => $system['type'],
+				'volatile' => false,
+			);
+		} else {
+			// Keyed apart from this collection's names, so a linked property
+			// renamed since still resolves to the same field.
+			$ref_key     = $document['type'] . ':' . $name;
+			$fields      = ( $this->related_fields[ $document['type'] ] )();
+			$matches     = array();
+			$previous_id = (int) ( $previous_refs[ $ref_key ]['id'] ?? 0 );
+			if ( isset( $fields[ $previous_id ] ) ) {
+				$matches = array( $fields[ $previous_id ] );
+			}
+			if ( array() === $matches ) {
+				$matches = array_values(
+					array_filter(
+						$fields,
+						static fn( array $field ): bool => $field['title'] === $name
+					)
+				);
+			}
+			if ( 1 !== count( $matches ) ) {
+				throw new FormulaParseError(
+					count( $matches ) > 1 ? 'cortext_formula_ambiguous_prop' : 'cortext_formula_unknown_prop',
+					sprintf(
+						count( $matches ) > 1
+							/* translators: %s: referenced field name. */
+							? __( 'More than one property is named “%s”. Rename one or use a unique property.', 'cortext' )
+							/* translators: %s: referenced field name. */
+							: __( 'The linked documents have no property named “%s”.', 'cortext' ),
+						$name
+					)
+				);
+			}
+			if ( (int) $matches[0]['id'] === $self_field_id ) {
+				throw new FormulaParseError(
+					'cortext_formula_self_reference',
+					__( 'A formula can\'t use itself.', 'cortext' )
+				);
+			}
+			$resolved = $this->field_prop( $matches[0], $name );
+			$refs     = array(
+				$ref_key => array(
+					'source' => 'field',
+					'id'     => (int) $matches[0]['id'],
+				),
+			);
+		}
+
+		$resolved['node']['of'] = $document['node'];
+		return array(
+			'node'     => $resolved['node'],
+			'type'     => $resolved['type'],
+			// The linked document's properties belong to its collection, so
+			// they don't order this one's formulas.
+			'deps'     => $document['deps'],
+			'volatile' => $document['volatile'] || $resolved['volatile'],
+			'refs'     => array_merge( $document['refs'], $refs ),
 		);
 	}
 

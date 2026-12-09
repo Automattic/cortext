@@ -40,6 +40,13 @@ final class Test_Notion_Formula_Translator extends BaseTestCase {
 		);
 	}
 
+	public function test_a_linked_documents_properties_are_left_alone(): void {
+		$this->assertSame(
+			'prop("Title").length() + prop("Tasks").map(current.prop("Task \\"main\\"")).length()',
+			$this->translator->translate( 'prop("Task \\"main\\"").length() + prop("Tasks").map(current.prop("Task \\"main\\"")).length()' )
+		);
+	}
+
 	public function test_text_that_looks_like_a_reference_is_left_alone(): void {
 		$this->assertSame(
 			'"prop(\"Made\")" + prop("Budget (€)")',
@@ -64,6 +71,7 @@ final class Test_Notion_Formula_Translator extends BaseTestCase {
 			'created time'          => array( 'dateBetween(now(), prop("Made"), "days")' ),
 			'edited by'             => array( 'prop("Changed by")' ),
 			'named like a built-in' => array( 'prop("Created") + "!"' ),
+			'linked built-in name'  => array( 'prop("Tasks").map(current.prop("Created by"))' ),
 		);
 	}
 
