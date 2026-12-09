@@ -10,12 +10,16 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\PostType\Document;
+use Cortext\Taxonomy\TraitTaxonomy;
 use Cortext\Rest\DocumentVisibilityController;
 use WorDBless\BaseTestCase;
 use WP_REST_Request;
 use WP_REST_Server;
 
 final class Test_Rest_Document_Visibility_Controller extends BaseTestCase {
+
+	use InMemoryPostsQuery;
+	use InMemoryTermStore;
 
 	/**
 	 * Users the next user query returns. WorDBless can't run WP_User_Query,
@@ -36,6 +40,9 @@ final class Test_Rest_Document_Visibility_Controller extends BaseTestCase {
 		parent::set_up();
 
 		( new Document() )->register_post_type();
+		( new TraitTaxonomy() )->register_taxonomy();
+		$this->install_in_memory_term_store();
+		$this->install_in_memory_posts_query();
 		add_filter( 'users_pre_query', array( $this, 'answer_user_query' ), 10, 2 );
 
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
@@ -44,6 +51,8 @@ final class Test_Rest_Document_Visibility_Controller extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
+		$this->uninstall_in_memory_posts_query();
+		$this->uninstall_in_memory_term_store();
 		remove_filter( 'users_pre_query', array( $this, 'answer_user_query' ), 10 );
 		wp_set_current_user( 0 );
 		parent::tear_down();
@@ -177,6 +186,24 @@ final class Test_Rest_Document_Visibility_Controller extends BaseTestCase {
 	private function sorted( array $values ): array {
 		ksort( $values );
 		return $values;
+	}
+
+	public function test_a_private_row_of_a_published_collection_is_public_through_it(): void {
+		$author_id        = $this->create_user( 'author', 'Ann' );
+		$this->site_users = array( $author_id );
+		wp_set_current_user( $author_id );
+
+		$collection_id = $this->create_document( $author_id, 'publish' );
+		( new TraitTaxonomy() )->ensure_mirror_term( $collection_id );
+		$row_id = $this->create_document( $author_id, 'private' );
+		wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY );
+
+		$data = $this->visibility( $row_id )->get_data();
+		$this->assertFalse( $data['isPublic'] );
+		$this->assertSame( array( $collection_id ), array_column( $data['publicThrough'], 'id' ) );
+
+		update_post_meta( $collection_id, Document::PUBLIC_ROWS_META, 'published' );
+		$this->assertSame( array(), $this->visibility( $row_id )->get_data()['publicThrough'] );
 	}
 
 	private function create_document( int $author_id, string $status ): int {

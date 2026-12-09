@@ -71,6 +71,14 @@ final class SeedDummyCollections {
 	/**
 	 * What one document of each sample collection is called, by seed slug.
 	 */
+	/**
+	 * Sample collections that show only the rows published one by one once
+	 * they're published, so the setting has an example.
+	 */
+	private const PUBLIC_ROWS = array(
+		'notes' => 'published',
+	);
+
 	private const SINGULAR_NAMES = array(
 		'authors'         => 'Author',
 		'publishers'      => 'Publisher',
@@ -6086,6 +6094,9 @@ final class SeedDummyCollections {
 		// it already has.
 		if ( isset( self::SINGULAR_NAMES[ $slug ] ) && ! metadata_exists( 'post', (int) $collection_id, Document::SINGULAR_NAME_META ) ) {
 			update_post_meta( (int) $collection_id, Document::SINGULAR_NAME_META, self::SINGULAR_NAMES[ $slug ] );
+		}
+		if ( isset( self::PUBLIC_ROWS[ $slug ] ) && ! metadata_exists( 'post', (int) $collection_id, Document::PUBLIC_ROWS_META ) ) {
+			update_post_meta( (int) $collection_id, Document::PUBLIC_ROWS_META, self::PUBLIC_ROWS[ $slug ] );
 		}
 		if ( ! empty( $spec['icon'] ) && ! metadata_exists( 'post', (int) $collection_id, DocumentIdentity::META_KEY ) ) {
 			$icon_meta = $this->serialize_icon_meta( $spec['icon'] );

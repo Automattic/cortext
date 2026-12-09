@@ -11,6 +11,7 @@ namespace Cortext\Rest;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Documents;
 use Cortext\PostType\Document;
 use WP_Error;
 use WP_Post;
@@ -136,12 +137,33 @@ final class DocumentVisibilityController {
 
 		return new WP_REST_Response(
 			array(
-				'isPublic'  => is_post_publicly_viewable( $post ),
-				'groups'    => $this->sort_groups( array_values( $groups ) ),
-				'truncated' => $truncated,
+				'isPublic'      => is_post_publicly_viewable( $post ),
+				'publicThrough' => $this->public_through( $post ),
+				'groups'        => $this->sort_groups( array_values( $groups ) ),
+				'truncated'     => $truncated,
 			),
 			200
 		);
+	}
+
+	/**
+	 * Published collections that show this document on the web as one of their
+	 * rows, whatever its own status.
+	 *
+	 * @param WP_Post $post Document.
+	 * @return array<int, array{id: int, title: string}>
+	 */
+	private function public_through( WP_Post $post ): array {
+		$collections = array();
+		foreach ( ( new Documents() )->find_live_traits_for_document( $post ) as $collection ) {
+			if ( 'publish' === $collection->post_status && ! Document::shows_only_published_rows( (int) $collection->ID ) ) {
+				$collections[] = array(
+					'id'    => (int) $collection->ID,
+					'title' => $collection->post_title,
+				);
+			}
+		}
+		return $collections;
 	}
 
 	private function primary_role( WP_User $user ): string {

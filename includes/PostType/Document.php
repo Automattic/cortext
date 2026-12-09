@@ -48,6 +48,13 @@ final class Document {
 	public const SINGULAR_NAME_META = 'cortext_singular_name';
 
 	/**
+	 * Meta key for which rows of a published collection show on the web:
+	 * every row (empty or `all`) or only the rows published one by one
+	 * (`published`).
+	 */
+	public const PUBLIC_ROWS_META = 'cortext_public_rows';
+
+	/**
 	 * Capability needed to use Cortext at all. Documents are private by
 	 * default and creating private posts needs `publish_posts`, so roles
 	 * without it (Contributor) can't work in Cortext.
@@ -381,6 +388,33 @@ final class Document {
 				},
 			)
 		);
+
+		register_post_meta(
+			self::POST_TYPE,
+			self::PUBLIC_ROWS_META,
+			array(
+				'type'              => 'string',
+				'single'            => true,
+				'default'           => 'all',
+				'show_in_rest'      => array(
+					'schema' => array(
+						'type' => 'string',
+						'enum' => array( 'all', 'published' ),
+					),
+				),
+				'sanitize_callback' => static fn( $value ): string => 'published' === $value ? 'published' : 'all',
+				'auth_callback'     => static fn( $allowed, $meta_key, $post_id ): bool => current_user_can( 'edit_post', (int) $post_id ),
+			)
+		);
+	}
+
+	/**
+	 * Whether a published collection shows only the rows published one by one.
+	 *
+	 * @param int $collection_id Collection document ID.
+	 */
+	public static function shows_only_published_rows( int $collection_id ): bool {
+		return 'published' === get_post_meta( $collection_id, self::PUBLIC_ROWS_META, true );
 	}
 
 	/**
