@@ -25,6 +25,12 @@ async function createPerson( requestUtils, first, role ) {
 		path: `/wp/v2/users/${ user.id }`,
 		data: { name: `${ first } Person` },
 	} );
+	// Only workspace members can be mentioned.
+	await requestUtils.rest( {
+		method: 'POST',
+		path: '/cortext/v1/members',
+		data: { user_id: user.id },
+	} );
 	return user;
 }
 
