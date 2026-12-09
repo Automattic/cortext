@@ -116,6 +116,23 @@ headings, buttons). The iframe gets the same `<html>` attributes as the
 app, and the variables the app's ThemeProvider writes are mirrored into
 it (`mirrorDesignTokens`), so collection views in the canvas follow too.
 
+Document styles also set the canvas's sizes and spacing through those
+theme.json styles (body size, line height, heading sizes and tracking,
+the gap between blocks, link colors), and draw blocks their own way:
+quotes, code, lists, separators, tables, captions, the drop cap and
+buttons. `Themes::block_css()` turns each style's choices into rules under
+`.editor-styles-wrapper` in the canvas and under
+`.cortext-public-page__body` on published pages; styles that make the
+same choice share a rule. A block style variation the author picked
+(`is-style-*`) keeps its look, drawn in the document's colors, and a
+block's own color and typography settings win over both.
+
+In collections, a style's `label-font` picks the font of row titles and
+chips: the body font, or the display one, as in Doodle. They're short
+labels that are the writer's own. Column headers and property names
+repeat on every document and get scanned rather than read, so they keep
+the interface's font, in the canvas too (`_labels.scss`).
+
 ## Published pages
 
 The Appearance view has a site-wide choice for published documents

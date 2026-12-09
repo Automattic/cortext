@@ -61,7 +61,7 @@ Your content stays in WordPress as posts and post meta. Deactivating Cortext, or
 
 = Which fonts does Cortext bundle? =
 
-Cortext's interface and document styles use Inter Tight, Newsreader, Virgil (by Ellinor Rapp) and mononoki (by Matthias Tellen), bundled in `assets/fonts/` so nothing loads from a font service. All four are under the SIL Open Font License 1.1; the license texts sit next to the files.
+Cortext's interface and document styles use Inter Tight, Newsreader, Virgil (by Ellinor Rapp), mononoki (by Matthias Tellen) and Manrope (by Mikhail Sharanda), bundled in `assets/fonts/` so nothing loads from a font service. All five are under the SIL Open Font License 1.1; the license texts sit next to the files.
 
 = How do I report a bug or send feedback? =
 

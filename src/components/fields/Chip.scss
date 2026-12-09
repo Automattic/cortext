@@ -2,10 +2,14 @@
 @use "@wordpress/base-styles/variables" as *;
 
 // Single chip used by select cells; flex container for multiselect cells.
-// Background and foreground come from inline styles when an option color
-// is present; the neutral modifier covers options without one.
+// Its colors come inline as `--cortext-chip-bg` and `--cortext-chip-fg`
+// when an option color is present; the neutral modifier covers options
+// without one. The document style may draw it outlined or in brackets
+// instead (`Themes::chip_css()`).
 .cortext-chip {
 	display: inline-flex;
+	background-color: var(--cortext-chip-bg);
+	color: var(--cortext-chip-fg);
 	align-items: center;
 	box-sizing: border-box;
 	gap: 4px;
@@ -25,8 +29,8 @@
 	// rather than "no color" (which would be visually identical to the
 	// neutral gray of an unconfigured chip).
 	&--neutral {
-		background-color: var(--cortext-gray-700);
-		color: var(--cortext-canvas-surface);
+		--cortext-chip-bg: var(--cortext-gray-700);
+		--cortext-chip-fg: var(--cortext-canvas-surface);
 
 		// The done glyph cuts its check out of the chip color.
 		--cortext-status-check: var(--cortext-gray-700);

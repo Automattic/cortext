@@ -232,8 +232,10 @@ final class Test_Theming_Themes extends BaseTestCase {
 		foreach ( Themes::palettes() as $id => $palette ) {
 			$this->assertArrayNotHasKey( 'font-body', $palette['tokens'], $id );
 		}
+		$expected = array_keys( Themes::styles()[ Themes::DEFAULT_STYLE ]['tokens'] );
 		foreach ( Themes::styles() as $id => $style ) {
-			$this->assertSame( array( 'font-body', 'font-display', 'heading-weight' ), array_keys( $style['tokens'] ), $id );
+			$this->assertSame( $expected, array_keys( $style['tokens'] ), $id );
+			$this->assertArrayNotHasKey( 'accent', $style['tokens'], $id );
 		}
 	}
 
@@ -325,7 +327,70 @@ final class Test_Theming_Themes extends BaseTestCase {
 		delete_option( \Cortext\Theming\SiteAppearance::STYLE_OPTION );
 	}
 
-		public function test_every_interface_style_sets_every_token(): void {
+		public function test_document_styles_draw_blocks_their_own_way(): void {
+		$css = Themes::css();
+
+		// Choices become rules, shared by the styles that make them.
+		$this->assertStringContainsString( ':root[data-cortext-style="gazette"] .editor-styles-wrapper .wp-block-separator:not([class*="is-style-"])::before{content:"\\2042"', $css );
+		$this->assertMatchesRegularExpression( '/:root\[data-cortext-style="console"\] \.editor-styles-wrapper \.wp-block-quote:not\(\[class\*="is-style-"\]\)::before\{content:">"/', $css );
+		// A style variation the author picked keeps its look.
+		$this->assertStringContainsString( '.wp-block-quote.is-style-plain{', $css );
+		// Values become tokens, choices don't.
+		$this->assertStringContainsString( '--cortext-h1-size:2.8em;', $css );
+		$this->assertStringNotContainsString( '--cortext-quote-style:', $css );
+		// Collection views in the canvas keep their own tables and links.
+		$this->assertStringNotContainsString( '.editor-styles-wrapper :is(th,td){', $css );
+		$this->assertStringContainsString( ':not(.dataviews-wrapper *){text-decoration:underline', $css );
+	}
+
+	public function test_labels_in_collections_take_the_styles_label_font(): void {
+		$css = Themes::css();
+
+		$this->assertMatchesRegularExpression( '/:root\[data-cortext-style="doodle"\][^{]*\{[^}]*--cortext-label-font-family:var\(--cortext-font-display\);/', $css );
+		$this->assertMatchesRegularExpression( '/:root\[data-cortext-style="gazette"\][^{]*\{[^}]*--cortext-label-font-family:var\(--cortext-font-body\);/', $css );
+		$this->assertStringNotContainsString( '--cortext-label-font:', $css );
+	}
+
+	public function test_the_wordpress_look_writes_like_ipsum(): void {
+		$this->assertSame( 'wordpress', Themes::looks()['wordpress']['style'] );
+
+		$css    = Themes::css();
+		$quote  = ':root[data-cortext-style="wordpress"] .editor-styles-wrapper .wp-block-quote:not([class*="is-style-"])';
+		$bullet = ':root[data-cortext-style="wordpress"] .editor-styles-wrapper ul.wp-block-list>li::marker';
+		$this->assertStringContainsString( $quote . '{padding:1.5em 1em;border-radius:5px;', $css );
+		$this->assertStringContainsString( $quote . '::before{content:"\\275D"/"";', $css );
+		$this->assertStringContainsString( $bullet . '{font-family:Manrope,', $css );
+		$this->assertStringContainsString( '@font-face{font-family:"Manrope";', $css );
+	}
+
+	public function test_doodle_draws_wavy_links_and_rules(): void {
+		$doodle = Themes::styles()['doodle']['tokens'];
+		$this->assertStringStartsWith( 'Virgil', $doodle['font-body'] );
+
+		$css = Themes::css();
+		$this->assertStringContainsString( ':root[data-cortext-style="doodle"]{', $css );
+		$this->assertStringContainsString( '--cortext-link-decoration-style:wavy', $css );
+		$this->assertStringContainsString( ':root[data-cortext-style="doodle"] .editor-styles-wrapper .wp-block-separator:not([class*="is-style-"]){height:.5em;border:0;', $css );
+	}
+
+	public function test_published_pages_draw_blocks_in_the_sites_style(): void {
+		$css = Themes::visitor_css( 'gazette', 'cortext-light', 'cortext-dark' );
+
+		$this->assertStringContainsString( '.cortext-public-page__body .wp-block-quote:not([class*="is-style-"]){padding:.7em 0;', $css );
+		$this->assertStringNotContainsString( 'data-cortext-style', $css );
+	}
+
+	public function test_document_styles_shape_select_chips(): void {
+		$css = Themes::css();
+		$this->assertStringContainsString( ':root[data-cortext-style="doodle"] .cortext-chip{background:transparent;box-shadow:inset 0 0 0 1px currentcolor}', $css );
+		$this->assertStringContainsString( ':root[data-cortext-style="console"] .cortext-chip::before{content:"["}', $css );
+		$this->assertStringNotContainsString( ':root[data-cortext-style="cortext"] .cortext-chip', $css );
+
+		$public = Themes::visitor_css( 'gazette', 'cortext-light', 'cortext-dark' );
+		$this->assertStringContainsString( '.cortext-public-page__body .cortext-chip{background:transparent;', $public );
+	}
+
+	public function test_every_interface_style_sets_every_token(): void {
 		$interfaces = Themes::interfaces();
 		$expected   = array_keys( $interfaces[ Themes::DEFAULT_INTERFACE ]['tokens'] );
 
@@ -390,7 +455,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertSame( 'dracula-light', $palettes['dracula-dark']['pair'] );
 		// Short hex is written out, since swatches seed new palettes.
 		$this->assertSame( '#ffffff', $palettes['cortext-light']['swatches'][0] );
-		$this->assertSame( array( 'cortext', 'editorial', 'margin', 'doodle', 'console', 'gazette' ), array_column( $data['styles'], 'id' ) );
+		$this->assertSame( array( 'cortext', 'wordpress', 'editorial', 'margin', 'doodle', 'console', 'gazette' ), array_column( $data['styles'], 'id' ) );
 	}
 
 	public function test_user_appearance_defaults_when_nothing_is_stored(): void {

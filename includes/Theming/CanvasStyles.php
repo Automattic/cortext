@@ -91,14 +91,23 @@ final class CanvasStyles {
 	 * @return array<string, mixed>
 	 */
 	private static function styles(): array {
-		$heading = array(
+		// Every heading takes the style's font; the first three its sizes.
+		$heading = static fn ( string $size = '' ): array => array(
 			'color'      => array( 'text' => 'var(--cortext-text-strong)' ),
-			'typography' => array(
-				'fontFamily' => 'var(--cortext-font-display)',
-				'fontWeight' => 'var(--cortext-heading-weight)',
+			'typography' => array_filter(
+				array(
+					'fontFamily'    => 'var(--cortext-font-display)',
+					'fontWeight'    => 'var(--cortext-heading-weight)',
+					'fontSize'      => $size,
+					'letterSpacing' => 'var(--cortext-heading-tracking)',
+					'lineHeight'    => '1.15',
+				)
 			),
 		);
 
+		// The document style's sizes and spacing. How it draws each block
+		// (quotes, code, separators, tables…) comes with the theme CSS
+		// (Themes::block_css()).
 		return array(
 			'color'      => array(
 				'background' => 'var(--cortext-canvas-surface)',
@@ -106,45 +115,22 @@ final class CanvasStyles {
 			),
 			'typography' => array(
 				'fontFamily' => 'var(--cortext-content-font-family)',
-				'lineHeight' => '1.6',
+				'fontSize'   => 'var(--cortext-body-size)',
+				'lineHeight' => 'var(--cortext-line-height)',
 			),
+			'spacing'    => array( 'blockGap' => 'var(--cortext-block-gap)' ),
 			'elements'   => array(
 				'link'    => array(
-					'color' => array( 'text' => 'var(--cortext-text-strong)' ),
+					'color' => array( 'text' => 'var(--cortext-link-color)' ),
 				),
-				'heading' => $heading,
+				'heading' => $heading(),
+				'h1'      => $heading( 'var(--cortext-h1-size)' ),
+				'h2'      => $heading( 'var(--cortext-h2-size)' ),
+				'h3'      => $heading( 'var(--cortext-h3-size)' ),
 				'button'  => array(
 					'color' => array(
 						'background' => 'var(--cortext-button-primary-surface)',
 						'text'       => 'var(--cortext-button-primary-text)',
-					),
-				),
-			),
-			// Quotes and code read as what they are without the theme's
-			// styles: a rule beside the quote, a tinted panel behind code.
-			'blocks'     => array(
-				'core/quote' => array(
-					'border'  => array(
-						'left' => array(
-							'color' => 'var(--cortext-chrome-border)',
-							'style' => 'solid',
-							'width' => '3px',
-						),
-					),
-					'spacing' => array(
-						'padding' => array( 'left' => '1em' ),
-					),
-				),
-				'core/code'  => array(
-					'color'   => array( 'background' => 'var(--cortext-gray-100)' ),
-					'border'  => array( 'radius' => '6px' ),
-					'spacing' => array(
-						'padding' => array(
-							'top'    => '0.75em',
-							'right'  => '1em',
-							'bottom' => '0.75em',
-							'left'   => '1em',
-						),
 					),
 				),
 			),

@@ -58,9 +58,10 @@ function RemoveButton( { onRemove, foreground } ) {
 	);
 }
 
-// Two color shapes are accepted: a palette name (`'blue'`) resolved
-// through the Cortext shell tokens so chips re-skin under light/dark, or
-// a raw CSS color (legacy seeds or imported data). The `'default'` palette
+// Its colors go to `--cortext-chip-bg` and `--cortext-chip-fg`, which the
+// document style draws as a fill, an outline or brackets. Two color shapes
+// are accepted: a palette name (`'blue'`) resolved through the Cortext
+// shell tokens so chips re-skin under light/dark, or a raw CSS color (legacy seeds or imported data). The `'default'` palette
 // name renders as the neutral chip so saved options can opt out of color
 // without dropping the field. When `onRemove` is provided, a `×` button
 // is rendered inside the pill so dismiss controls live with the chip
@@ -89,8 +90,8 @@ export default function Chip( { label, color, group, statusIcon, onRemove } ) {
 			<span
 				className={ `cortext-chip cortext-chip--${ effective }` }
 				style={ {
-					backgroundColor: vars.background,
-					color: vars.foreground,
+					'--cortext-chip-bg': vars.background,
+					'--cortext-chip-fg': vars.foreground,
 				} }
 			>
 				{ icon }
@@ -107,9 +108,9 @@ export default function Chip( { label, color, group, statusIcon, onRemove } ) {
 
 	const background = effective.trim();
 	const foreground = foregroundFor( background );
-	const style = { backgroundColor: background };
+	const style = { '--cortext-chip-bg': background };
 	if ( foreground ) {
-		style.color = foreground;
+		style[ '--cortext-chip-fg' ] = foreground;
 	}
 	return (
 		<span className="cortext-chip" style={ style }>
