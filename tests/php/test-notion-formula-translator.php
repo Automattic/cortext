@@ -61,19 +61,29 @@ final class Test_Notion_Formula_Translator extends BaseTestCase {
 
 	public static function untranslated_expressions(): array {
 		return array(
-			'created time'                => array( 'dateBetween(now(), prop("Made"), "days")' ),
-			'edited by'                   => array( 'prop("Changed by")' ),
-			'named like a built-in'       => array( 'prop("Created") + "!"' ),
-			'formatDate tokens'           => array( 'formatDate(prop("Due"), "dddd, MMMM Do")' ),
-			'dateBetween in quarters'     => array( 'dateBetween(prop("Due"), now(), "quarters")' ),
-			'dateBetween in milliseconds' => array( 'dateBetween(prop("Due"), now(), "Milliseconds")' ),
+			'created time'          => array( 'dateBetween(now(), prop("Made"), "days")' ),
+			'edited by'             => array( 'prop("Changed by")' ),
+			'named like a built-in' => array( 'prop("Created") + "!"' ),
 		);
 	}
 
-	public function test_date_between_in_units_cortext_has_is_translated(): void {
-		$this->assertSame(
-			'dateBetween(prop("Due"), now(), "weeks")',
-			$this->translator->translate( 'dateBetween(prop("Due"), now(), "weeks")' )
+	/**
+	 * Date tokens and units Cortext reads as Notion does.
+	 *
+	 * @dataProvider translated_date_expressions
+	 *
+	 * @param string $expression Notion expression.
+	 */
+	public function test_date_formats_and_units_are_translated( string $expression ): void {
+		$this->assertSame( $expression, $this->translator->translate( $expression ) );
+	}
+
+	public static function translated_date_expressions(): array {
+		return array(
+			'formatDate tokens'           => array( 'formatDate(prop("Due"), "dddd, MMMM Do")' ),
+			'dateBetween in weeks'        => array( 'dateBetween(prop("Due"), now(), "weeks")' ),
+			'dateBetween in quarters'     => array( 'dateBetween(prop("Due"), now(), "quarters")' ),
+			'dateBetween in milliseconds' => array( 'dateBetween(prop("Due"), now(), "Milliseconds")' ),
 		);
 	}
 }

@@ -994,6 +994,8 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 
 		$formula = $this->field_id_by_title( $meetings_id, 'Length (minutes)' );
 		$this->assertSame( 90.0, (float) get_post_meta( $meeting, "field-{$formula}", true ) );
+		$starts = $this->field_id_by_title( $meetings_id, 'Starts' );
+		$this->assertSame( 'Tue, Jun 2nd at 10:00 AM', get_post_meta( $meeting, "field-{$starts}", true ) );
 	}
 
 	public function test_seed_lifecycle_examples_archive_and_lock_once(): void {

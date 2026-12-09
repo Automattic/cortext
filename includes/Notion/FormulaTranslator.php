@@ -7,10 +7,9 @@
  * title references at Cortext's `Title`. Expressions that would compile in
  * Cortext but mean something else aren't translated: references to
  * Notion's created and edited properties (an import doesn't keep those
- * dates or authors), properties named like a Cortext built-in, `formatDate`
- * (its date tokens differ) and `dateBetween` units Cortext doesn't have.
+ * dates or authors) and properties named like a Cortext built-in.
  * Whether the rest means the same is up to Cortext's compiler; an
- * expression it rejects, for example one using `and` or a relation, comes
+ * expression it rejects, for example one using a list or a relation, comes
  * in as the values Notion calculated instead.
  *
  * @package Cortext
@@ -33,11 +32,6 @@ final class FormulaTranslator {
 	 * formulas don't read.
 	 */
 	private const UNKEPT_TYPES = array( 'created_time', 'last_edited_time', 'created_by', 'last_edited_by' );
-
-	/**
-	 * `dateBetween` units Notion has and Cortext doesn't.
-	 */
-	private const UNSUPPORTED_UNITS = array( 'quarter', 'quarters', 'second', 'seconds', 'millisecond', 'milliseconds' );
 
 	/**
 	 * Notion's title property name.
@@ -77,16 +71,6 @@ final class FormulaTranslator {
 	 * @param string $expression Notion formula expression.
 	 */
 	public function translate( string $expression ): ?string {
-		if ( preg_match( '/\bformatDate\s*\(/i', $expression ) ) {
-			return null;
-		}
-		if ( preg_match( '/\bdateBetween\s*\(/i', $expression ) ) {
-			preg_match_all( '/"((?:[^"\\\\]|\\\\.)*)"/', $expression, $strings );
-			if ( array_intersect( array_map( 'strtolower', $strings[1] ), self::UNSUPPORTED_UNITS ) ) {
-				return null;
-			}
-		}
-
 		$translatable = true;
 		$translated   = (string) preg_replace_callback(
 			'/\bprop\(\s*"((?:[^"\\\\]|\\\\.)*)"\s*\)/',

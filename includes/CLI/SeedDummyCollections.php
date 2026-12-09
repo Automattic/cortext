@@ -6423,8 +6423,8 @@ final class SeedDummyCollections {
 
 	/**
 	 * Adds formula properties to the samples: Books label each book a long or
-	 * short read from its page count, and Meetings show how long each one
-	 * runs from the start and end of its date.
+	 * short read from its page count, and Meetings show when each one starts
+	 * and how long it runs from the start and end of its date.
 	 *
 	 * @param array<string,int> $collection_ids Collection IDs keyed by slug.
 	 */
@@ -6432,6 +6432,7 @@ final class SeedDummyCollections {
 		$formulas = array(
 			array( 'books', 'Reading time', 'if(prop("Pages") > 350, "Long read", "Short read")' ),
 			array( 'meetings', 'Length (minutes)', 'dateBetween(dateEnd(prop("Date")), dateStart(prop("Date")), "minutes")' ),
+			array( 'meetings', 'Starts', 'prop("Date").dateStart().formatDate("ddd, MMM Do [at] h:mm A")' ),
 		);
 
 		foreach ( $formulas as list( $slug, $title, $expression ) ) {
