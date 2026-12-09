@@ -159,8 +159,8 @@ final class Test_Rest_Traits_Controller extends BaseTestCase {
 	}
 
 	public function test_hides_collections_the_user_cannot_read(): void {
-		$author_id = $this->create_user( 'contributor' );
-		$other_id  = $this->create_user( 'contributor' );
+		$author_id = $this->create_user( 'author' );
+		$other_id  = $this->create_user( 'author' );
 		$mine      = $this->create_collection( 'Mine', $author_id );
 		$theirs    = $this->create_collection( 'Theirs', $other_id );
 		$this->create_row_in( array( $mine, $theirs ) );

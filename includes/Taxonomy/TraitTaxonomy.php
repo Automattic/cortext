@@ -43,6 +43,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
 use Cortext\PostType\Document;
+use Cortext\Rest\TraitTermsController;
 use WP_Post;
 
 final class TraitTaxonomy {
@@ -89,21 +90,30 @@ final class TraitTaxonomy {
 			self::TAXONOMY,
 			array( Document::POST_TYPE ),
 			array(
-				'labels'             => array(
+				'labels'                => array(
 					'name'          => __( 'Collections', 'cortext' ),
 					'singular_name' => __( 'Collection', 'cortext' ),
 				),
-				'public'             => false,
-				'publicly_queryable' => false,
-				'hierarchical'       => false,
-				'show_ui'            => false,
-				'show_in_menu'       => false,
-				'show_in_nav_menus'  => false,
-				'show_in_rest'       => true,
-				'rest_base'          => 'crtxt_trait',
-				'show_admin_column'  => false,
-				'show_tagcloud'      => false,
-				'rewrite'            => false,
+				'public'                => false,
+				'publicly_queryable'    => false,
+				'hierarchical'          => false,
+				'show_ui'               => false,
+				'show_in_menu'          => false,
+				'show_in_nav_menus'     => false,
+				'show_in_rest'          => true,
+				'rest_base'             => 'crtxt_trait',
+				'rest_controller_class' => TraitTermsController::class,
+				// Terms mirror collections, so the plugin creates, renames and
+				// deletes them itself. Nobody writes them directly.
+				'capabilities'          => array(
+					'manage_terms' => 'do_not_allow',
+					'edit_terms'   => 'do_not_allow',
+					'delete_terms' => 'do_not_allow',
+					'assign_terms' => 'do_not_allow',
+				),
+				'show_admin_column'     => false,
+				'show_tagcloud'         => false,
+				'rewrite'               => false,
 			)
 		);
 	}
