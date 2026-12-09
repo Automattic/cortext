@@ -392,6 +392,16 @@ Edits made while `savePost()` is in flight can disappear. When the request finis
 
 **Solution.** Register the full `@wordpress/icons` set in the server registry (or ship a generated PHP map with it), and add an icon picker component to `@wordpress/components` that `core/icon` and plugins share, ideally with an emoji tab. With the registry complete, Cortext renders glyphs with `wp_get_icon()` and drops the public hydration script for icons.
 
+<a id="td-list-view-drop-preview"></a>
+
+**List View keeps its drop target to itself.**
+
+**What.** Dragging a block in List View shows where it lands only in the tree. The target lives in local state inside `useListViewDropZone`, so the canvas can't draw its insertion line or scroll to the spot. Cortext reads the preview row List View paints for the drop (`.block-editor-list-view-drop-indicator--preview`), works out the parent and position from its `aria-level` and the rows around it, and calls `showInsertionPoint`. That depends on List View's markup: if it changes, the canvas line stops showing (it never shows a wrong spot, since a sibling that isn't in the parent from the store hides it), and the e2e test fails.
+
+**Where.** `readTreeDropTarget()` and `useCanvasDropPreview()` in `src/hooks/useCanvasDropPreview.js`, used by `CortextListViewSidebar` in `src/components/CortextListViewSidebar.js`.
+
+**Solution.** Have `useListViewDropZone` call `showInsertionPoint` (and `hideInsertionPoint` when the drag ends) with the real target, so every editor's canvas follows a List View drag. Then delete the hook and use the plain `ListView`.
+
 ### Other libraries
 
 <a id="td-dnd-kit-inert"></a>
