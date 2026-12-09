@@ -1,0 +1,98 @@
+// The `cortext/property` block bindings source: fills a block attribute with
+// one of the row's properties, such as an image from a URL property or a
+// button's link. Values update as the property changes.
+//
+// The server registers the same source in `includes/Editor/PropertyBindings.php`.
+import { store as blockEditorStore } from '@wordpress/block-editor';
+import { getBlockType, registerBlockBindingsSource } from '@wordpress/blocks';
+import { store as coreStore } from '@wordpress/core-data';
+import { useSelect } from '@wordpress/data';
+import { store as editorStore } from '@wordpress/editor';
+import { escapeHTML } from '@wordpress/escape-html';
+import { __ } from '@wordpress/i18n';
+
+import { parseDocumentIcon } from '../components/DocumentIcon';
+import { propertyKey, propertyText } from '../utils/propertyText';
+import { selectRowPropertyFields } from '../utils/rowPropertyFields';
+
+export const PROPERTY_BINDINGS_SOURCE = 'cortext/property';
+
+// Attributes that take the stored value as is, since locale formatting would
+// break a link. Matches `PropertyBindings::RAW_ATTRIBUTES`.
+const RAW_ATTRIBUTES = new Set( [ 'url', 'linkTarget', 'rel' ] );
+
+// Rich text attributes read their value as HTML, so a value like
+// `Fix <input> focus` has to be escaped to show as written.
+function isRichText( blockName, attribute ) {
+	const definition = getBlockType( blockName )?.attributes?.[ attribute ];
+	return (
+		definition?.type === 'rich-text' ||
+		[ 'html', 'rich-text' ].includes( definition?.source )
+	);
+}
+
+// The picker takes plain text, so a property whose name another collection of
+// the row also uses gets its collection's name, and its icon when that's an
+// emoji: "Status (🐞 Bugs)".
+export function propertyFieldLabel( field ) {
+	const trait = field.propertyTrait;
+	if ( ! trait ) {
+		return field.label;
+	}
+	const icon = parseDocumentIcon( trait.icon );
+	const emoji = icon?.type === 'emoji' ? `${ icon.value } ` : '';
+	return `${ field.label } (${ emoji }${ trait.title })`;
+}
+
+export const propertyBindingsSource = {
+	name: PROPERTY_BINDINGS_SOURCE,
+	label: __( 'Document property', 'cortext' ),
+	usesContext: [ 'postId', 'postType' ],
+	getValues( { select, context, clientId, bindings } ) {
+		const fields = selectRowPropertyFields( select, context?.postId );
+		const blockName = select( blockEditorStore ).getBlockName( clientId );
+		const record = select( coreStore ).getEditedEntityRecord(
+			'postType',
+			context?.postType,
+			context?.postId
+		);
+		const values = {};
+		for ( const [ attribute, binding ] of Object.entries( bindings ) ) {
+			const field = fields.find(
+				( entry ) => propertyKey( entry ) === binding.args?.key
+			);
+			const text = field
+				? propertyText( field, record, {
+						raw: RAW_ATTRIBUTES.has( attribute ),
+				  } )
+				: '';
+			values[ attribute ] = isRichText( blockName, attribute )
+				? escapeHTML( text )
+				: text;
+		}
+		return values;
+	},
+	canUserEditValue: () => false,
+	getFieldsList( { select, context } ) {
+		return selectRowPropertyFields( select, context?.postId ).map(
+			( field ) => ( {
+				label: propertyFieldLabel( field ),
+				type: 'string',
+				args: { key: propertyKey( field ) },
+			} )
+		);
+	},
+};
+
+registerBlockBindingsSource( propertyBindingsSource );
+
+// Loads the open row's properties as soon as the editor opens. Core caches
+// the bindings picker's field list without watching the stores it reads, so
+// a picker opened before the fields load would stay empty.
+export function PropertyBindingsFields() {
+	useSelect( ( select ) => {
+		const postId = select( editorStore ).getCurrentPostId();
+		return postId ? selectRowPropertyFields( select, postId ) : null;
+	}, [] );
+	return null;
+}

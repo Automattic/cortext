@@ -22,6 +22,7 @@ use Cortext\Documents\KindOfBackfill;
 use Cortext\Editor\DocumentCoverBlock;
 use Cortext\Editor\DocumentIconBlock;
 use Cortext\Editor\DocumentPropertiesBlock;
+use Cortext\Editor\PropertyBindings;
 use Cortext\Editor\RevisionThrottle;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\FieldValueIndex;
@@ -109,6 +110,7 @@ final class Plugin {
 		( new DocumentIconBlock() )->register();
 		( new DocumentCoverBlock() )->register();
 		( new DocumentPropertiesBlock() )->register();
+		( new PropertyBindings() )->register();
 		( new FavoritesController() )->register();
 		( new FieldsController() )->register();
 		( new ImportsController() )->register();

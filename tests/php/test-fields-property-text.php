@@ -1,0 +1,310 @@
+<?php
+/**
+ * Tests for Cortext\Fields\PropertyText and the `cortext/property` bindings source.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\Tests;
+
+use Cortext\Editor\PropertyBindings;
+use Cortext\Fields\PropertyText;
+use Cortext\PostType\Document;
+use Cortext\PostType\DocumentIdentity;
+use Cortext\PostType\Field;
+use Cortext\Taxonomy\TraitTaxonomy;
+use WorDBless\BaseTestCase;
+use WP_Block;
+
+final class Test_Fields_Property_Text extends BaseTestCase {
+
+	use InMemoryPostsQuery;
+	use InMemoryTermStore;
+
+	public function set_up(): void {
+		parent::set_up();
+
+		( new Document() )->register_post_type();
+		( new DocumentIdentity() )->register();
+		( new TraitTaxonomy() )->register_taxonomy();
+		$trait_taxonomy = new TraitTaxonomy();
+		add_action( 'added_post_meta', array( $trait_taxonomy, 'sync_term_on_meta_change' ), 10, 4 );
+		add_action( 'updated_post_meta', array( $trait_taxonomy, 'sync_term_on_meta_change' ), 10, 4 );
+		add_action( 'deleted_post_meta', array( $trait_taxonomy, 'sync_term_on_meta_change' ), 10, 4 );
+		( new Field() )->register_post_type();
+
+		$this->install_in_memory_term_store();
+		$this->install_in_memory_posts_query();
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+	}
+
+	public function tear_down(): void {
+		$this->uninstall_in_memory_posts_query();
+		$this->uninstall_in_memory_term_store();
+		wp_set_current_user( 0 );
+
+		parent::tear_down();
+	}
+
+	/**
+	 * Cases shared with `tests/js/utils/propertyText.test.js`.
+	 *
+	 * @return array<string,array{0:array}>
+	 */
+	public function shared_cases(): array {
+		$fixture = json_decode(
+			(string) file_get_contents( dirname( __DIR__ ) . '/fixtures/property-text.json' ), // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local fixture file.
+			true
+		);
+		$cases   = array();
+		foreach ( $fixture['cases'] as $case ) {
+			$cases[ $case['name'] ] = array( $case );
+		}
+		return $cases;
+	}
+
+	/**
+	 * Formats each shared case the way the editor does.
+	 *
+	 * @dataProvider shared_cases
+	 *
+	 * @param array $test_case Fixture case.
+	 */
+	public function test_formats_shared_cases( array $test_case ): void {
+		if ( ! class_exists( \NumberFormatter::class ) ) {
+			$this->markTestSkipped( 'The shared cases expect intl formatting.' );
+		}
+
+		$text = PropertyText::format( $test_case['value'], $test_case['config'] );
+
+		$this->assertSame( $test_case['expected'], str_replace( "\u{202F}", ' ', $text ) );
+	}
+
+	public function test_reads_a_row_property(): void {
+		$collection_id = $this->create_collection( 'Books' );
+		$field_id      = $this->add_field( $collection_id, 'Pages', 'number', array( 'number_format' => '{"style":"comma"}' ) );
+		$row_id        = $this->create_row( $collection_id, 'Dune' );
+		update_post_meta( $row_id, "field-{$field_id}", '1200' );
+
+		$this->assertSame( '1,200', $this->property_text()->for_row( $row_id, (string) $field_id ) );
+		$this->assertSame( '1200', $this->property_text()->for_row( $row_id, (string) $field_id, true ) );
+	}
+
+	public function test_reads_system_properties(): void {
+		$collection_id = $this->create_collection( 'Books' );
+		$this->add_field( $collection_id, 'Pages', 'number' );
+		$row_id = $this->create_row( $collection_id, 'Dune' );
+		$author = 'Ada Lovelace';
+		wp_update_user(
+			array(
+				'ID'           => get_current_user_id(),
+				'display_name' => $author,
+			)
+		);
+
+		$this->assertSame( $author, $this->property_text()->for_row( $row_id, 'created_by' ) );
+		$this->assertSame( $author, $this->property_text()->for_row( $row_id, 'modified_by' ) );
+		if ( class_exists( \NumberFormatter::class ) ) {
+			wp_update_post(
+				array(
+					'ID'            => $row_id,
+					'post_date'     => '2026-11-21 15:04:00',
+					'post_date_gmt' => '2026-11-21 15:04:00',
+				)
+			);
+			// Same format as the properties panel.
+			$this->assertSame(
+				'11/21/2026, 03:04 PM',
+				str_replace( "\u{202F}", ' ', $this->property_text()->for_row( $row_id, 'created_at' ) )
+			);
+		}
+	}
+
+	public function test_ignores_fields_outside_the_row_collection(): void {
+		$collection_id = $this->create_collection( 'Books' );
+		$other_id      = $this->create_collection( 'Films' );
+		$field_id      = $this->add_field( $other_id, 'Director', 'text' );
+		$row_id        = $this->create_row( $collection_id, 'Dune' );
+		update_post_meta( $row_id, "field-{$field_id}", 'Villeneuve' );
+
+		$this->assertSame( '', $this->property_text()->for_row( $row_id, (string) $field_id ) );
+		$this->assertSame( '', $this->property_text()->for_row( $row_id, 'not-a-field' ) );
+	}
+
+	public function test_reads_properties_from_every_collection_of_the_row(): void {
+		$books_id   = $this->create_collection( 'Books' );
+		$films_id   = $this->create_collection( 'Films' );
+		$pages_id   = $this->add_field( $books_id, 'Pages', 'number' );
+		$runtime_id = $this->add_field( $films_id, 'Runtime', 'number' );
+		$row_id     = $this->create_row( $books_id, 'Dune' );
+		wp_set_object_terms( $row_id, TraitTaxonomy::term_id_for_trait( $films_id ), TraitTaxonomy::TAXONOMY, true );
+		update_post_meta( $row_id, "field-{$pages_id}", '412' );
+		update_post_meta( $row_id, "field-{$runtime_id}", '155' );
+
+		$this->assertSame( '412', $this->property_text()->for_row( $row_id, (string) $pages_id ) );
+		$this->assertSame( '155', $this->property_text()->for_row( $row_id, (string) $runtime_id ) );
+	}
+
+	public function test_hides_properties_of_private_collections_from_visitors(): void {
+		$collection_id = $this->create_document( 'Diary', 'private' );
+		$field_id      = $this->add_field( $collection_id, 'Mood', 'text' );
+		$row_id        = $this->create_row( $collection_id, 'Monday' );
+		update_post_meta( $row_id, "field-{$field_id}", 'Calm' );
+
+		$this->assertSame( 'Calm', $this->property_text()->for_row( $row_id, (string) $field_id ) );
+
+		wp_set_current_user( 0 );
+
+		$this->assertSame( '', $this->property_text()->for_row( $row_id, (string) $field_id ) );
+	}
+
+	public function test_returns_nothing_for_pages(): void {
+		$page_id = $this->create_document( 'Notes', 'publish' );
+
+		$this->assertSame( '', $this->property_text()->for_row( $page_id, 'created_by' ) );
+	}
+
+	public function test_shows_relation_titles_from_a_published_collection_to_visitors(): void {
+		[ $row_id, $field_id ] = $this->create_row_with_authors( 'publish' );
+
+		wp_set_current_user( 0 );
+
+		// Rows are private by default; a published collection makes them public.
+		$this->assertSame( 'Frank Herbert, Brian Herbert', $this->property_text()->for_row( $row_id, (string) $field_id ) );
+	}
+
+	public function test_hides_relation_titles_from_an_unpublished_collection_from_visitors(): void {
+		[ $row_id, $field_id ] = $this->create_row_with_authors( 'private' );
+
+		$this->assertSame( 'Frank Herbert, Brian Herbert', $this->property_text()->for_row( $row_id, (string) $field_id ) );
+
+		wp_set_current_user( 0 );
+
+		$this->assertSame( '', $this->property_text()->for_row( $row_id, (string) $field_id ) );
+	}
+
+	public function test_bindings_source_fills_attributes(): void {
+		$collection_id = $this->create_collection( 'Books' );
+		$url_field     = $this->add_field( $collection_id, 'Cover', 'url' );
+		$title_field   = $this->add_field( $collection_id, 'Working title', 'text' );
+		$row_id        = $this->create_row( $collection_id, 'Dune' );
+		update_post_meta( $row_id, "field-{$url_field}", 'https://example.com/dune.jpg?a=1&b=2' );
+		update_post_meta( $row_id, "field-{$title_field}", 'Fix <input> focus' );
+
+		// A content attribute read as HTML, like a paragraph's, and a plain one.
+		register_block_type(
+			'cortext-test/bound',
+			array(
+				'attributes' => array(
+					'content' => array(
+						'type'   => 'rich-text',
+						'source' => 'rich-text',
+					),
+					'url'     => array( 'type' => 'string' ),
+				),
+			)
+		);
+		$bindings       = new PropertyBindings();
+		$block          = new WP_Block(
+			array(
+				'blockName' => 'cortext-test/bound',
+				'attrs'     => array(),
+			)
+		);
+		$block->context = array(
+			'postId'   => $row_id,
+			'postType' => Document::POST_TYPE,
+		);
+
+		try {
+			$this->assertSame(
+				'https://example.com/dune.jpg?a=1&b=2',
+				$bindings->get_value( array( 'key' => (string) $url_field ), $block, 'url' )
+			);
+			$this->assertSame(
+				'Fix &lt;input&gt; focus',
+				$bindings->get_value( array( 'key' => (string) $title_field ), $block, 'content' )
+			);
+			$this->assertNull( $bindings->get_value( array(), $block, 'content' ) );
+		} finally {
+			unregister_block_type( 'cortext-test/bound' );
+		}
+	}
+
+	/**
+	 * Creates a published Dune row related to two private-status authors.
+	 *
+	 * @param string $authors_status Status of the Authors collection.
+	 * @return array{0:int,1:int} Row ID and relation field ID.
+	 */
+	private function create_row_with_authors( string $authors_status ): array {
+		$collection_id = $this->create_collection( 'Books' );
+		$authors_id    = $this->create_document( 'Authors', $authors_status );
+		$this->add_field( $authors_id, 'Born', 'number' );
+		$field_id = $this->add_field( $collection_id, 'Author', 'relation', array( 'related_collection_id' => (string) $authors_id ) );
+		$row_id   = $this->create_row( $collection_id, 'Dune' );
+		foreach ( array( 'Frank Herbert', 'Brian Herbert' ) as $name ) {
+			add_post_meta( $row_id, "field-{$field_id}", $this->create_row( $authors_id, $name, 'private' ) );
+		}
+		return array( $row_id, $field_id );
+	}
+
+	private function property_text(): PropertyText {
+		return new PropertyText();
+	}
+
+	private function create_document( string $title, string $status = 'private' ): int {
+		return (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => $status,
+				'post_title'  => $title,
+				'post_author' => get_current_user_id(),
+			)
+		);
+	}
+
+	/**
+	 * A document becomes a collection once it lists a field, so callers add
+	 * at least one field.
+	 *
+	 * @param string $title Collection title.
+	 */
+	private function create_collection( string $title ): int {
+		return $this->create_document( $title, 'publish' );
+	}
+
+	private function add_field( int $collection_id, string $title, string $type, array $meta = array() ): int {
+		$field_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Field::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => $title,
+				'meta_input'  => array_merge( array( 'type' => $type ), $meta ),
+			)
+		);
+		add_post_meta( $collection_id, 'cortext_fields', (string) $field_id );
+		return $field_id;
+	}
+
+	private function create_row( int $collection_id, string $title, string $status = 'publish' ): int {
+		$row_id  = $this->create_document( $title, $status );
+		$term_id = TraitTaxonomy::term_id_for_trait( $collection_id );
+		if ( $term_id > 0 ) {
+			wp_set_object_terms( $row_id, array( $term_id ), TraitTaxonomy::TAXONOMY, false );
+		}
+		return $row_id;
+	}
+
+	private function create_user( string $role ): int {
+		return (int) wp_insert_user(
+			array(
+				'user_login' => uniqid( 'cortext_', false ),
+				'user_pass'  => 'password',
+				'role'       => $role,
+			)
+		);
+	}
+}
