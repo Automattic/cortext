@@ -41,6 +41,13 @@ setLocaleData( {
 } );
 
 export { COLLECTIONS_BLOCK_CATEGORY };
+// For the command palette preview, which shows a row's blocks outside the
+// editor and needs its property references current.
+export {
+	propertySnapshotsSignature,
+	selectRowPropertySnapshots,
+	withPropertySnapshots,
+} from './mention';
 
 // Blocks allowed in a Cortext document. Most are user-insertable; a few are
 // inserted by Cortext itself. Blocks outside this list, including late

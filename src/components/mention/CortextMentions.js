@@ -507,21 +507,17 @@ export function rewritePropertySnapshots( html, snapshots ) {
 	};
 }
 
-// Snapshots for every property the open row's text references. Empty until
-// the row's properties load; then a reference to a property the row lacks
-// gets a `missing` snapshot. When a collection is left out because this user
-// can't read it, an unknown property may just live there, so those references
-// stay as they are rather than being struck out for everyone.
-export function selectPropertySnapshots( select ) {
+// Snapshots for every property a row's blocks reference. Empty until the
+// row's properties load; then a reference to a property the row lacks gets a
+// `missing` snapshot. When a collection is left out because this user can't
+// read it, an unknown property may just live there, so those references stay
+// as they are rather than being struck out for everyone.
+export function selectRowPropertySnapshots( select, blocks, postId ) {
 	const snapshots = new Map();
-	const keys = collectEditorMentionIds(
-		collectBlocks( select( blockEditorStore ).getBlocks() )
-	).properties;
+	const keys = collectEditorMentionIds( collectBlocks( blocks ) ).properties;
 	if ( keys.length === 0 ) {
 		return snapshots;
 	}
-	const { getCurrentPostId, getCurrentPostType } = select( editorStore );
-	const postId = getCurrentPostId();
 	const state = selectRowPropertyState( select, postId );
 	if ( ! state ) {
 		return snapshots;
@@ -529,7 +525,7 @@ export function selectPropertySnapshots( select ) {
 	const { fields, isPartial } = state;
 	const record = select( coreStore ).getEditedEntityRecord(
 		'postType',
-		getCurrentPostType(),
+		DOCUMENT_POST_TYPE,
 		postId
 	);
 	keys.forEach( ( key ) => {
@@ -541,6 +537,58 @@ export function selectPropertySnapshots( select ) {
 		}
 	} );
 	return snapshots;
+}
+
+// Snapshots for the row open in the editor.
+export function selectPropertySnapshots( select ) {
+	return selectRowPropertySnapshots(
+		select,
+		select( blockEditorStore ).getBlocks(),
+		select( editorStore ).getCurrentPostId()
+	);
+}
+
+// A string that changes only when the snapshots do, for `useSelect`.
+export function propertySnapshotsSignature( snapshots ) {
+	return [ ...snapshots ]
+		.map(
+			( [ key, snapshot ] ) =>
+				`${ key }:${ snapshot.missing ? 'missing' : '' }:${
+					snapshot.empty ? 1 : 0
+				}:${ snapshot.html ?? '' }`
+		)
+		.join( '|' );
+}
+
+/**
+ * Returns parsed blocks with their property references showing `snapshots`,
+ * for blocks shown outside an editor, such as a preview.
+ *
+ * @param {Object[]} blocks    Parsed blocks.
+ * @param {Map}      snapshots From `selectRowPropertySnapshots`.
+ * @return {Object[]} The same blocks, or copies where a reference changed.
+ */
+export function withPropertySnapshots( blocks, snapshots ) {
+	if ( snapshots.size === 0 ) {
+		return blocks;
+	}
+	const changes = new Map(
+		rewriteBlockMentions( collectBlocks( blocks ), 'properties', ( html ) =>
+			rewritePropertySnapshots( html, snapshots )
+		).map( ( { clientId, attributes } ) => [ clientId, attributes ] )
+	);
+	if ( changes.size === 0 ) {
+		return blocks;
+	}
+	const apply = ( list ) =>
+		list.map( ( block ) => ( {
+			...block,
+			attributes: changes.has( block.clientId )
+				? { ...block.attributes, ...changes.get( block.clientId ) }
+				: block.attributes,
+			innerBlocks: apply( block.innerBlocks ),
+		} ) );
+	return apply( blocks );
 }
 
 // Keeps person mentions showing each person's current name.
@@ -681,14 +729,7 @@ export default function CortextMentions() {
 	// Property references follow the row's values the same way.
 	const propertySignature = useSelect(
 		( select ) =>
-			[ ...selectPropertySnapshots( select ) ]
-				.map(
-					( [ key, snapshot ] ) =>
-						`${ key }:${ snapshot.missing ? 'missing' : '' }:${
-							snapshot.empty ? 1 : 0
-						}:${ snapshot.html ?? '' }`
-				)
-				.join( '|' ),
+			propertySnapshotsSignature( selectPropertySnapshots( select ) ),
 		[]
 	);
 
