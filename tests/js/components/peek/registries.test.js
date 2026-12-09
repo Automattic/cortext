@@ -6,8 +6,9 @@ jest.mock( '@wordpress/editor', () => ( { store: {} } ) );
 import { PEEK_KINDS } from '../../../../src/components/peek/kinds';
 import { PEEK_DETAIL_DATA } from '../../../../src/components/peek/detailData';
 import { PEEK_EDITOR_KINDS } from '../../../../src/components/peek/editorKinds';
+import { PEEK_RESTORE_KINDS } from '../../../../src/components/peek/restoreKinds';
 
-// A kind lives in three modules, split by bundle. Each must register the same
+// A kind lives in four modules, split by bundle. Each must register the same
 // post types, or a peek of that kind fails when it opens.
 describe( 'peek kind registries', () => {
 	const kinds = Object.keys( PEEK_KINDS ).sort();
@@ -18,5 +19,9 @@ describe( 'peek kind registries', () => {
 
 	it( 'gives every kind its editor side', () => {
 		expect( Object.keys( PEEK_EDITOR_KINDS ).sort() ).toEqual( kinds );
+	} );
+
+	it( 'lets every kind find its content from the address', () => {
+		expect( Object.keys( PEEK_RESTORE_KINDS ).sort() ).toEqual( kinds );
 	} );
 } );

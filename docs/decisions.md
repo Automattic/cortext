@@ -4,6 +4,14 @@ Significant design decisions, newest first. Each entry says why, so you can tell
 
 Desktop runtime and packaging decisions live in [desktop decisions](desktop-decisions.md).
 
+## 2026-12-09: The peek lives in the address
+
+**Decision.** The peek is part of the address: `?page=cortext&p=/<page>&peek=side:<uri>`, or `center:` for a centered peek, where `<uri>` is the document's full-screen address. `src/router/peekSearch.js` reads and writes it. The parameter can repeat, one per peek in the order they stack; only the last one opens for now. Opening and closing a peek add a history step, while switching modes and moving to the previous or next row replace it. Navigating to another page drops `peek` unless the side peek is pinned, and the pin itself stays out of the address. On a reload or a link, the peek is rebuilt: it uses the page's table when that table holds the document, then the page itself when it's one of the document's collections, then the document's first collection. A document that's gone, in the Trash or out of reach leaves the page without a peek.
+
+**Why.** Reloading closed the peek, Back skipped past it, and there was no way to link to a page with a document open next to it ([#809](https://github.com/Automattic/cortext/issues/809)). With the address as the source of truth, Back, Forward and reloads go through the same transitions as the buttons, including saving the open editor before the peek closes.
+
+**Trade-off.** What the peek held only in memory has to be worked out again from the address: a reload fetches the document to find its collections, and previous and next only come back once the page's table has mounted. A centered peek now closes when you move to another page, like an unpinned side peek. Rows opened from a table write their bare id, since table rows don't carry a slug; a reload rewrites it to `<slug>-<id>`.
+
 ## 2026-12-08: Relations sort by their first chip's live title
 
 **Decision.** A Relation sorts by the title of its first chip: the earliest stored target that isn't in the Trash, read live from the target row. The postmeta row query orders by a correlated subquery per row, the same shape as the Created by and Last edited by sorts, so grouping by a Relation uses it too. Rows with no visible target sort last in both directions, and an untitled target sorts by the `#id` label its chip shows. Rollups and Files keep their current sorting.
