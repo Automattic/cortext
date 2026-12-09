@@ -973,7 +973,7 @@ test.describe( 'editor header blocks', () => {
 		}
 	} );
 
-	test( 'adds the first empty body block after page and row headers', async ( {
+	test( 'offers a place to start writing after page and row headers', async ( {
 		admin,
 		page,
 		requestUtils,
@@ -1010,7 +1010,18 @@ test.describe( 'editor header blocks', () => {
 				`page=cortext&p=/${ fixture.row.id }`
 			);
 			await waitForEditorPost( page, fixture.row.id );
+			const appender = page
+				.frameLocator( 'iframe[name="editor-canvas"]' )
+				.getByRole( 'button', { name: 'Add default block' } );
+			await expect( appender ).toBeVisible();
+			await expectParagraphsAfterTitle( page, [] );
+			await appender.focus();
 			await expectParagraphsAfterTitle( page, [ '' ] );
+			expect(
+				await page.evaluate( () =>
+					window.wp.data.select( 'core/editor' ).isEditedPostDirty()
+				)
+			).toBe( false );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,
@@ -1080,6 +1091,102 @@ test.describe( 'editor header blocks', () => {
 			await deleteIfCreated(
 				requestUtils,
 				fixture?.field && `/wp/v2/crtxt_fields/${ fixture.field.id }`
+			);
+		}
+	} );
+
+	test( 'opens a legacy row without saving and persists its header with the first edit', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = await createRowFixture( requestUtils, { content: '' } );
+		const rowPath = `/wp/v2/crtxt_documents/${ fixture.row.id }`;
+		const readRow = () =>
+			requestUtils.rest( { path: rowPath, params: { context: 'edit' } } );
+		const readRevisions = () =>
+			requestUtils.rest( { path: `${ rowPath }/revisions` } );
+
+		try {
+			const created = await readRow();
+			expect( created.content.raw ).toContain(
+				'wp:cortext/document-properties'
+			);
+			await requestUtils.rest( {
+				method: 'PUT',
+				path: rowPath,
+				data: {
+					content: created.content.raw.replace(
+						/<!-- wp:cortext\/document-properties .*?\/-->/,
+						''
+					),
+				},
+			} );
+			const before = await readRow();
+			expect( before.content.raw ).not.toContain(
+				'wp:cortext/document-properties'
+			);
+			const revisionsBefore = await readRevisions();
+			const writes = [];
+			page.on( 'request', ( request ) => {
+				const url = new URL( request.url() );
+				if (
+					[ 'POST', 'PUT', 'PATCH' ].includes( request.method() ) &&
+					( url.pathname.endsWith( rowPath ) ||
+						url.searchParams.get( 'rest_route' ) === rowPath )
+				) {
+					writes.push( request );
+				}
+			} );
+
+			const openRow = async () => {
+				await admin.visitAdminPage(
+					'admin.php',
+					`page=cortext&p=/${ fixture.row.id }`
+				);
+				await waitForEditorPost( page, fixture.row.id );
+				await page.waitForFunction(
+					( blockName ) =>
+						window.wp.data
+							.select( 'core/block-editor' )
+							.getBlocks()
+							.some( ( block ) => block.name === blockName ),
+					DOCUMENT_PROPERTIES_BLOCK,
+					{ timeout: 30_000 }
+				);
+			};
+			await openRow();
+			expect(
+				await page.evaluate( () =>
+					window.wp.data.select( 'core/editor' ).isEditedPostDirty()
+				)
+			).toBe( false );
+			await admin.visitAdminPage( 'admin.php', 'page=cortext' );
+			expect( writes ).toHaveLength( 0 );
+			expect( ( await readRow() ).modified_gmt ).toBe(
+				before.modified_gmt
+			);
+			expect(
+				( await readRevisions() ).map( ( revision ) => revision.id )
+			).toEqual( revisionsBefore.map( ( revision ) => revision.id ) );
+
+			await openRow();
+			await insertParagraphAt( page, INSERTED_BODY );
+			await expect
+				.poll( async () => ( await readRow() ).content.raw )
+				.toContain( INSERTED_BODY );
+			const saved = await readRow();
+			expect( saved.content.raw ).toContain(
+				'wp:cortext/document-properties'
+			);
+			expect(
+				saved.content.raw.match( /<!-- wp:paragraph/g )
+			).toHaveLength( 1 );
+		} finally {
+			await deleteIfCreated( requestUtils, rowPath );
+			await deleteIfCreated(
+				requestUtils,
+				`/wp/v2/crtxt_documents/${ fixture.collection.id }`
 			);
 		}
 	} );

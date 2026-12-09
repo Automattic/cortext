@@ -1109,6 +1109,7 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 	);
 	const {
 		insertBlocks,
+		__unstableMarkNextChangeAsNotPersistent,
 		moveBlocksToPosition,
 		removeBlock,
 		hideInsertionPoint,
@@ -1226,12 +1227,13 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		if (
 			isReadOnlyDocument ||
 			ownerBlockName ||
+			! propertiesContextStable ||
+			isRow ||
 			! shouldSeedEmptyBodyBlock ||
 			duplicateHeaderIds.length > 0 ||
 			( featuredId > 0 && ! hasCover ) ||
 			( iconMeta && ! hasIcon ) ||
-			! hasTitle ||
-			( isRow && ! hasProperties )
+			! hasTitle
 		) {
 			return;
 		}
@@ -1248,13 +1250,13 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		featuredId,
 		hasCover,
 		hasIcon,
-		hasProperties,
 		isRow,
 		hasTitle,
 		iconMeta,
 		insertBlocks,
 		isReadOnlyDocument,
 		ownerBlockName,
+		propertiesContextStable,
 		shouldSeedEmptyBodyBlock,
 	] );
 
@@ -1274,7 +1276,12 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		// post before EditorProvider hydrates it into core/editor. Header blocks
 		// inserted during that gap are overwritten, so wait for the store to
 		// identify the target post.
-		if ( ! isEditorPostReady || isReadOnlyDocument || isLocked ) {
+		if (
+			! isEditorPostReady ||
+			! propertiesContextStable ||
+			isReadOnlyDocument ||
+			isLocked
+		) {
 			return;
 		}
 
@@ -1295,15 +1302,22 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 
 		startTyping();
 
+		// Keep restored row headers in the editor until a real edit is saved.
+		const insertHeaderBlock = ( block, index ) => {
+			if ( isRow ) {
+				__unstableMarkNextChangeAsNotPersistent( {
+					history: 'ignore',
+				} );
+			}
+			insertBlocks( block, index, undefined, false );
+		};
 		if ( needsCover ) {
-			insertBlocks(
+			insertHeaderBlock(
 				createBlock( DOCUMENT_COVER_BLOCK, {
 					align: 'full',
 					lock: PROTECTED_HEADER_LOCK,
 				} ),
-				0,
-				undefined,
-				false
+				0
 			);
 		}
 		if ( needsIcon ) {
@@ -1313,25 +1327,21 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 			} else if ( featuredId > 0 ) {
 				iconIndex = 1;
 			}
-			insertBlocks(
+			insertHeaderBlock(
 				createBlock( DOCUMENT_ICON_BLOCK, {
 					lock: PROTECTED_HEADER_LOCK,
 				} ),
-				iconIndex,
-				undefined,
-				false
+				iconIndex
 			);
 		}
 		const computedTitleIndex =
 			( featuredId > 0 ? 1 : 0 ) + ( iconMeta ? 1 : 0 );
 		if ( needsTitle ) {
-			insertBlocks(
+			insertHeaderBlock(
 				createBlock( POST_TITLE_BLOCK, {
 					lock: PROTECTED_HEADER_LOCK,
 				} ),
-				computedTitleIndex,
-				undefined,
-				false
+				computedTitleIndex
 			);
 		}
 		if ( needsProperties ) {
@@ -1344,13 +1354,11 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 			const anchorTitleIndex = needsTitle
 				? computedTitleIndex
 				: titleIndex + ( needsCover ? 1 : 0 ) + ( needsIcon ? 1 : 0 );
-			insertBlocks(
+			insertHeaderBlock(
 				createBlock( DOCUMENT_PROPERTIES_BLOCK, {
 					lock: PROTECTED_HEADER_LOCK,
 				} ),
-				anchorTitleIndex + 1,
-				undefined,
-				false
+				anchorTitleIndex + 1
 			);
 		}
 		if ( needsOwner ) {
@@ -1388,10 +1396,12 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		isReadOnlyDocument,
 		ownerBlockName,
 		postId,
+		propertiesContextStable,
 		record,
 		startTyping,
 		stopTyping,
 		titleIndex,
+		__unstableMarkNextChangeAsNotPersistent,
 	] );
 
 	useLayoutEffect( () => {
@@ -1631,13 +1641,19 @@ function HeaderAwareRootAppender( { ownerBlockName, postId, record } ) {
 		},
 		[ ownerBlockName, postId, record ]
 	);
-	const { insertDefaultBlock, startTyping } = useDispatch( blockEditorStore );
+	const {
+		insertDefaultBlock,
+		startTyping,
+		__unstableMarkNextChangeAsNotPersistent,
+	} = useDispatch( blockEditorStore );
 
 	if ( ! bodyEmpty ) {
 		return null;
 	}
 
 	const onAppend = () => {
+		// Focusing the appender should not save an empty paragraph.
+		__unstableMarkNextChangeAsNotPersistent( { history: 'ignore' } );
 		insertDefaultBlock( undefined, ROOT_BLOCK_LIST, insertionIndex );
 		startTyping();
 	};
