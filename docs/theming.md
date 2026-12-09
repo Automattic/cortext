@@ -151,15 +151,37 @@ way.
   `data-cortext-style`. With no attributes, the default palette and style
   apply.
 - Interface styles (`Themes::interfaces()`) set the shell's font, font
-  size, corners (`--cortext-shell-radius` for controls,
-  `--cortext-surface-radius` for popovers and modals), line width
-  (`--cortext-shell-border-width`), the shadows of popovers and modals,
-  top bar height and row height, keyed off `data-cortext-interface`. Their `corners` value is
-  the WordPress design system's corner preset, passed to the root
-  ThemeProvider, so components that read the design tokens follow; the
-  many that paint a fixed 2px are set in `_wp-components.scss`, in the app
-  and in the canvas. Menus that DataViews draws with its own component keep
-  their corners for now.
+  size, title font, corners (`--cortext-shell-radius` for controls,
+  `--cortext-surface-radius` for popovers and modals, row and button
+  radii), line width, shadows, top bar and row heights, keyed off
+  `data-cortext-interface`. They also make choices: how the top bar looks
+  (the document's surface, or the sidebar's ink) and the line under it,
+  how the current item in the sidebar is marked (a tint, a solid accent,
+  a bar, a pill, an outline or an underline), how section titles read,
+  how WordPress's secondary buttons, fields and menus look, how a toggle
+  that's on looks (filled in the strong ink, or tinted with a ring and
+  icon in the accent, since a tint alone doesn't reach 3:1), and whether
+  control labels are in sentence case or WordPress's small capitals.
+  Every button takes one role: primary, secondary, tertiary, toggle or
+  destructive, which keeps its role's shape in the palette's red. In the
+  inspector, panel titles are section titles, like the sidebar's, and
+  control labels sit below them.
+  `Themes::interface_tokens()` turns each choice into the values it draws
+  (`--cortext-row-selected-surface`, `--cortext-topbar-border`,
+  `--cortext-secondary-ring`…), declared on `<html>` and again on the
+  sidebar and the top bar so they resolve against a palette's sidebar
+  colors; nothing needs an attribute of its own. The sidebar and top bar
+  read them through Cortext's own classes. WordPress components read them
+  in `_wp-components.scss` through their class names, which aren't a
+  public API, so check those rules on every WordPress release. The
+  WordPress interface leaves WordPress's components alone, since its point
+  is to look like wp-admin; they keep only the palette's colors, the
+  palette's red on destructive surfaces, a pressed look for a toggle that
+  can't be turned off, and a readable current item in the command
+  palette. The
+  `corners` value is the WordPress design system's corner preset, passed
+  to the root ThemeProvider. Menus that DataViews draws with its own
+  component keep their corners for now.
 - `includes/Theming/Color.php`: the color math, including whether a
   surface reads as light (OKLCH lightness of at least 0.6).
 - `src/styles/_tokens.scss`: tokens derived from the palette (button and

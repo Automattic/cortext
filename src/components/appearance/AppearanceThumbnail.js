@@ -8,6 +8,8 @@ export default function AppearanceThumbnail( { swatches, tokens } ) {
 		<span
 			className="cortext-thumbnail"
 			aria-hidden="true"
+			data-topbar={ tokens?.[ 'topbar-style' ] }
+			data-current={ tokens?.[ 'selected-style' ] }
 			style={ {
 				'--thumb-surface': surface,
 				'--thumb-sidebar': sidebar,
@@ -18,8 +20,10 @@ export default function AppearanceThumbnail( { swatches, tokens } ) {
 				'--thumb-radius': tokens?.[ 'shell-radius' ],
 				'--thumb-border': tokens?.[ 'shell-border-width' ],
 				'--thumb-shadow': tokens?.[ 'popover-shadow' ],
+				'--thumb-title-font': tokens?.[ 'title-font-family' ],
 			} }
 		>
+			<span className="cortext-thumbnail__topbar" />
 			<span className="cortext-thumbnail__sidebar">
 				<span className="cortext-thumbnail__item" />
 				<span className="cortext-thumbnail__item is-current" />

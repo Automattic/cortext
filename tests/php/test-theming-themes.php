@@ -349,8 +349,17 @@ final class Test_Theming_Themes extends BaseTestCase {
 	public function test_interface_styles_set_the_shell_and_default_without_attributes(): void {
 		$css = Themes::css();
 
-		$this->assertStringContainsString( ':root,:root[data-cortext-interface="cortext"]{--cortext-shell-font-family:', $css );
-		$this->assertMatchesRegularExpression( '/:root\[data-cortext-interface="rounded"\]\{[^}]*--cortext-shell-radius:10px;/', $css );
+		$this->assertStringContainsString( ':root,:root[data-cortext-interface="cortext"],:root[data-cortext-interface="cortext"] :is(.cortext-sidebar,.cortext-topbar){--cortext-shell-font-family:', $css );
+		// A choice becomes what it draws.
+		$this->assertMatchesRegularExpression( '/:root\[data-cortext-interface="compact"\][^{]*\{[^}]*--cortext-row-selected-shadow:inset 3px 0 0 var\(--cortext-accent\);/', $css );
+		$this->assertStringNotContainsString( '--cortext-selected-style:', $css );
+		$this->assertMatchesRegularExpression( '/:root\[data-cortext-interface="rounded"\][^{]*\{[^}]*--cortext-shell-radius:10px;/', $css );
+		// A toggle that's on is filled, or tinted with a ring in the accent.
+		$this->assertMatchesRegularExpression( '/:root\[data-cortext-interface="console"\][^{]*\{[^}]*--cortext-toggle-text:var\(--cortext-on-strong\);/', $css );
+		$this->assertMatchesRegularExpression( '/:root\[data-cortext-interface="cortext"\][^{]*\{[^}]*--cortext-toggle-ring:inset 0 0 0 1\.5px var\(--cortext-accent\);/', $css );
+		// Only WordPress labels its controls in capitals.
+		$this->assertMatchesRegularExpression( '/:root\[data-cortext-interface="wordpress"\][^{]*\{[^}]*--cortext-control-label-transform:uppercase;/', $css );
+		$this->assertMatchesRegularExpression( '/:root\[data-cortext-interface="doodle"\][^{]*\{[^}]*--cortext-control-label-transform:none;/', $css );
 
 		$interfaces = array_column( Themes::client_data( 0 )['interfaces'], null, 'id' );
 		$this->assertSame( 'pronounced', $interfaces['rounded']['corners'] );

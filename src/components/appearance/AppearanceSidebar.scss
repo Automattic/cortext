@@ -3,6 +3,7 @@
 // Sidebar, top bar, a current item and a document, in a palette's colors
 // and an interface's font, corners, line width and shadow.
 .cortext-thumbnail {
+	box-sizing: border-box;
 	display: flex;
 	width: 100%;
 	aspect-ratio: 16 / 10;
@@ -29,7 +30,44 @@
 		background: color-mix(in srgb, var(--thumb-sidebar-ink) 22%, transparent);
 
 		&.is-current {
-			background: var(--thumb-accent);
+			background: color-mix(in srgb, var(--thumb-accent) 55%, transparent);
+		}
+	}
+
+	// How the interface marks the current item.
+	&[data-current="accent"] &__item.is-current {
+		background: var(--thumb-accent);
+	}
+
+	&[data-current="bar"] &__item.is-current {
+		box-shadow: -3px 0 0 var(--thumb-accent);
+	}
+
+	&[data-current="outline"] &__item.is-current,
+	&[data-current="underline"] &__item.is-current {
+		background: transparent;
+		box-shadow: inset 0 0 0 1px var(--thumb-sidebar-ink);
+	}
+
+	// A bar across the top in the sidebar's colors, for interfaces whose top
+	// bar takes them. It sits inside the thumbnail's box, so every tile keeps
+	// the same shape.
+	&__topbar {
+		display: none;
+	}
+
+	// Both sizes come from the width, since vertical padding percentages
+	// do: 7.5% of the width is 12% of the 16:10 height.
+	&[data-topbar="ink"] {
+		position: relative;
+		padding-top: 7.5%;
+
+		.cortext-thumbnail__topbar {
+			position: absolute;
+			inset: 0 0 auto;
+			display: block;
+			aspect-ratio: 100 / 7.5;
+			background: var(--thumb-sidebar);
 		}
 	}
 
@@ -44,6 +82,7 @@
 	}
 
 	&__title {
+		font-family: var(--thumb-title-font, inherit);
 		font-size: 11px;
 		font-weight: 650;
 		line-height: 1;

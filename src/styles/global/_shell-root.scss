@@ -6,8 +6,12 @@
 // footer) would only matter where it has its own `position: fixed` and a
 // higher z-index: #wpadminbar and #adminmenumain. Hide them so
 // they don't paint on top of the canvas; #wpfooter joins the same rule
-// to keep the React DevTools panel uncluttered.
+// to keep the React DevTools panel uncluttered. The app's text is smoothed
+// in grayscale, popovers on the body included: without it, macOS draws
+// Inter Tight and the system font heavier than their weight.
 body.cortext-fullscreen {
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
 
 	#wpadminbar,
 	#adminmenumain,
@@ -183,14 +187,19 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 	}
 	/* stylelint-enable no-descending-specificity */
 
-	// Title text brightens whenever the row is hovered, focused, or selected.
-	// Lives in this block so its specificity sits above the button :hover/:focus
-	// color rule above (which would otherwise pin the title to default text).
-	.cortext-sidebar__row:hover .cortext-sidebar__title.components-button,
-	.cortext-sidebar__row:focus-within .cortext-sidebar__title.components-button,
-	.cortext-sidebar__row:hover .cortext-sidebar__favorite-title,
-	.cortext-sidebar__row:focus-within .cortext-sidebar__favorite-title,
+	// Title text takes the interface style's color on the current row, which
+	// may sit on a solid accent, and brightens on any other row while it's
+	// hovered or focused. Lives in this block so its specificity sits above
+	// the button :hover/:focus color rule above (which would otherwise pin
+	// the title to default text).
 	.cortext-sidebar__row.is-selected .cortext-sidebar__title.components-button {
+		color: var(--cortext-row-selected-text);
+	}
+
+	.cortext-sidebar__row:not(.is-selected):hover .cortext-sidebar__title.components-button,
+	.cortext-sidebar__row:not(.is-selected):focus-within .cortext-sidebar__title.components-button,
+	.cortext-sidebar__row:hover .cortext-sidebar__favorite-title,
+	.cortext-sidebar__row:focus-within .cortext-sidebar__favorite-title {
 		color: var(--cortext-text-strong);
 	}
 
