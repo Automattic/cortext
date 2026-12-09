@@ -1,8 +1,14 @@
+import apiFetch from '@wordpress/api-fetch';
+import { useDispatch } from '@wordpress/data';
 import { useCallback, useEffect, useState } from '@wordpress/element';
+import { __ } from '@wordpress/i18n';
+import { store as noticesStore } from '@wordpress/notices';
 
-const STORAGE_KEY = 'cortext.colorScheme';
 const VALUES = [ 'auto', 'light', 'dark' ];
 const CHANGED_EVENT = 'cortext:color-scheme-changed';
+
+// The pickers share a queue so fast changes reach the account in click order.
+let pendingSave = Promise.resolve();
 
 function resolveScheme( preference ) {
 	if ( preference === 'light' || preference === 'dark' ) {
@@ -39,9 +45,9 @@ function applyToRoot( resolved ) {
 // Single source of truth for shell color scheme. The PHP bootstrap script
 // (see Cortext\Theming\Preferences) stamps `data-theme` on the root before
 // React mounts to avoid a flash; this hook takes over after mount and
-// listens for system-preference changes while in 'auto'. Persistence is
-// localStorage for phase 1 so we don't need a REST round-trip on load.
+// listens for system-preference changes while in 'auto'.
 export default function useColorScheme() {
+	const { createErrorNotice } = useDispatch( noticesStore );
 	const [ preference, setPreferenceState ] = useState( () => {
 		const seeded = window.cortextBootstrap?.colorScheme;
 		return VALUES.includes( seeded ) ? seeded : 'auto';
@@ -76,21 +82,35 @@ export default function useColorScheme() {
 		return () => window.removeEventListener( CHANGED_EVENT, onChanged );
 	}, [] );
 
-	const setPreference = useCallback( ( value ) => {
-		if ( ! VALUES.includes( value ) ) {
-			return;
-		}
-		setPreferenceState( value );
-		window.dispatchEvent(
-			new CustomEvent( CHANGED_EVENT, { detail: value } )
-		);
-		try {
-			window.localStorage.setItem( STORAGE_KEY, value );
-		} catch {
-			// Storage denied (private mode, quota); preference still applies
-			// to this session.
-		}
-	}, [] );
+	const setPreference = useCallback(
+		( value ) => {
+			if ( ! VALUES.includes( value ) ) {
+				return;
+			}
+			if ( window.cortextBootstrap ) {
+				window.cortextBootstrap.colorScheme = value;
+			}
+			setPreferenceState( value );
+			window.dispatchEvent(
+				new CustomEvent( CHANGED_EVENT, { detail: value } )
+			);
+			pendingSave = pendingSave
+				.then( () =>
+					apiFetch( {
+						path: '/cortext/v1/color-scheme',
+						method: 'PUT',
+						data: { colorScheme: value },
+					} )
+				)
+				.catch( () => {
+					createErrorNotice(
+						__( "Couldn't save the color scheme.", 'cortext' ),
+						{ type: 'snackbar', id: 'cortext-color-scheme-save' }
+					);
+				} );
+		},
+		[ createErrorNotice ]
+	);
 
 	return {
 		preference,

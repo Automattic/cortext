@@ -56,6 +56,8 @@ final class Screen {
 
 	public function render(): void {
 		echo '<div id="cortext-root" class="cortext-root"></div>';
+		// Apply the theme as soon as the shell exists, before footer scripts load.
+		wp_print_inline_script_tag( ( new Preferences() )->get_bootstrap_js() );
 	}
 
 	public function render_favicon(): void {
@@ -161,15 +163,6 @@ final class Screen {
 		wp_add_inline_script(
 			self::SCRIPT_HANDLE,
 			'window.cortextSettings = ' . wp_json_encode( $this->client_settings() ) . ';',
-			'before'
-		);
-
-		// Shell color-scheme pre-mount script: stamps `data-theme` on
-		// `#cortext-root` before React mounts so the first paint matches
-		// the user's preference without a flash.
-		wp_add_inline_script(
-			self::SCRIPT_HANDLE,
-			( new Preferences() )->get_bootstrap_js(),
 			'before'
 		);
 
