@@ -10,6 +10,7 @@ import {
 } from '@wordpress/components';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
+import { isComposingEvent } from '../utils/keyboard';
 
 // Confirmation dialog for destructive actions that need a typed
 // acknowledgement, usually the target's title.
@@ -65,6 +66,9 @@ export default function TypeToConfirmDialog( {
 							value={ value }
 							onChange={ setValue }
 							onKeyDown={ ( event ) => {
+								if ( isComposingEvent( event ) ) {
+									return;
+								}
 								if (
 									event.key === 'Enter' &&
 									matches &&

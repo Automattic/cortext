@@ -1,21 +1,15 @@
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { addQueryArgs } from '@wordpress/url';
-import apiFetch from '@wordpress/api-fetch';
+
+import { fetchRemainingRows } from './fetchRemainingRows';
 
 const MANUAL_SORT_ID = 'manual';
-const PUBLIC_PER_PAGE = 100;
-const SYSTEM_SORT_FIELDS = new Set( [ 'title', 'created_at', 'modified_at' ] );
-const SORTABLE_FIELD_TYPES = new Set( [
-	'text',
-	'email',
-	'phone',
-	'url',
-	'place',
-	'number',
-	'date',
-	'datetime',
-	'checkbox',
-	'select',
+const SYSTEM_SORT_FIELDS = new Set( [
+	'title',
+	'created_at',
+	'modified_at',
+	'created_by',
+	'modified_by',
 ] );
 
 export function isPublicSortSupported( sort, fields = [] ) {
@@ -36,149 +30,124 @@ export function isPublicSortSupported( sort, fields = [] ) {
 
 	const fieldId = Number( match[ 1 ] );
 	const field = fields.find( ( candidate ) => candidate?.id === fieldId );
-	return SORTABLE_FIELD_TYPES.has( field?.type );
+	return field?.sortable === true;
 }
 
-// Shapes a saved sort or groupBy for the rows endpoint, or null when the
-// server can't order by that field.
-function orderForServer( order, fields = [] ) {
-	if (
-		! order?.field ||
-		order.field === MANUAL_SORT_ID ||
-		! isPublicSortSupported( order, fields )
-	) {
-		return null;
-	}
-
-	return {
-		field: order.field,
-		direction: order.direction === 'desc' ? 'desc' : 'asc',
-	};
-}
-
-export function buildQueryArgs( collectionId, view, fields = [], page = 1 ) {
-	const args = {
-		trait: collectionId,
-		context: 'view',
-		page,
-		per_page: PUBLIC_PER_PAGE,
-	};
-
-	const sort = orderForServer( view?.sort, fields );
-	if ( sort ) {
-		args[ 'sort[field]' ] = sort.field;
-		args[ 'sort[direction]' ] = sort.direction;
-	}
-
-	// Public fields don't sort in the browser, so the rows have to come
-	// grouped from the server for each group to show up in one run.
-	const group = orderForServer( view?.groupBy, fields );
-	if ( group ) {
-		args[ 'group[field]' ] = group.field;
-		args[ 'group[direction]' ] = group.direction;
-	}
-
-	return args;
-}
+const EMPTY_STATE = {
+	data: [],
+	fields: [],
+	paginationInfo: { totalItems: 0, totalPages: 0 },
+	isLoading: false,
+};
 
 function totalPagesNumber( value ) {
 	const number = Number( value );
 	return Number.isFinite( number ) && number >= 1 ? Math.floor( number ) : 1;
 }
 
-function fetchRowsPage( args ) {
-	return apiFetch( {
-		path: addQueryArgs( '/cortext/v1/rows', args ),
-	} );
+function stateFromBody( body, rows = body.rows ) {
+	return {
+		data: Array.isArray( rows ) ? rows : [],
+		fields: Array.isArray( body.fields ) ? body.fields : [],
+		paginationInfo: {
+			totalItems: Number( body.total ) || 0,
+			totalPages: Number( body.totalPages ) || 0,
+		},
+		isLoading: false,
+	};
 }
 
-export default function usePublicRows( collectionId, view ) {
-	const [ state, setState ] = useState( {
-		data: [],
-		fields: [],
-		paginationInfo: { totalItems: 0, totalPages: 0 },
-		isLoading: true,
+// No nonce and no cookies. The rows are public, a cached page keeps an
+// expired nonce, and core answers an expired nonce with a 403 even when
+// there's no session. Without them the URL is the same for every visitor,
+// so caches can share the response.
+async function fetchRowsPage( url, args ) {
+	const response = await window.fetch( addQueryArgs( url, args ), {
+		credentials: 'omit',
 	} );
+	if ( ! response.ok ) {
+		throw new Error( `Rows request failed with ${ response.status }` );
+	}
+	return response.json();
+}
 
+// Loads the rows of a published view as the server planned them in
+// `rowsInit` (see DataView::rows_init()). In `pages` mode the hook fetches
+// the page asked for, starting from the page that came with the HTML. In
+// `all` mode it loads every row once and the view filters and pages them.
+export default function usePublicRows( rowsInit, page = 1 ) {
+	const mode = rowsInit?.mode;
+	const embeddedPage =
+		mode === 'pages' && rowsInit.firstPage ? rowsInit.firstPage : null;
+	const [ state, setState ] = useState( () =>
+		embeddedPage?.page === page
+			? stateFromBody( embeddedPage )
+			: { ...EMPTY_STATE, isLoading: Boolean( rowsInit ) }
+	);
+	const skipFetchRef = useRef( embeddedPage?.page === page );
 	const requestIdRef = useRef( 0 );
-	const queryKey = collectionId
-		? JSON.stringify( buildQueryArgs( collectionId, view, state.fields ) )
-		: null;
+	const requestKey = mode === 'pages' ? page : mode;
 
 	useEffect( () => {
-		if ( ! collectionId ) {
-			setState( {
-				data: [],
-				fields: [],
-				paginationInfo: { totalItems: 0, totalPages: 0 },
-				isLoading: false,
-			} );
+		if ( skipFetchRef.current ) {
+			skipFetchRef.current = false;
+			return;
+		}
+		if ( ! rowsInit ) {
+			setState( EMPTY_STATE );
 			return;
 		}
 
 		const requestId = ++requestIdRef.current;
-		const baseArgs = buildQueryArgs( collectionId, view, state.fields );
+		const isCurrent = () => requestId === requestIdRef.current;
+		const { url, query } = rowsInit;
 
 		setState( ( prev ) => ( { ...prev, isLoading: true } ) );
 
 		async function loadRows() {
 			try {
-				const firstPage = await fetchRowsPage( baseArgs );
-				if ( requestId !== requestIdRef.current ) {
-					return;
-				}
-
-				const rows = Array.isArray( firstPage.rows )
-					? [ ...firstPage.rows ]
-					: [];
-				const totalPages = totalPagesNumber( firstPage.totalPages );
-				const remainingPages = Array.from(
-					{ length: totalPages - 1 },
-					( _, index ) => index + 2
-				);
-				const remainingPageBodies = await Promise.all(
-					remainingPages.map( ( page ) =>
-						fetchRowsPage( { ...baseArgs, page } )
-					)
-				);
-				if ( requestId !== requestIdRef.current ) {
-					return;
-				}
-
-				remainingPageBodies.forEach( ( body ) => {
-					if ( Array.isArray( body?.rows ) ) {
-						rows.push( ...body.rows );
+				if ( mode === 'pages' ) {
+					const body = await fetchRowsPage( url, { ...query, page } );
+					if ( isCurrent() ) {
+						setState( stateFromBody( body ) );
 					}
-				} );
-
-				setState( {
-					data: rows,
-					fields: Array.isArray( firstPage.fields )
-						? firstPage.fields
-						: [],
-					paginationInfo: {
-						totalItems: firstPage.total ?? rows.length,
-						totalPages,
-					},
-					isLoading: false,
-				} );
-			} catch {
-				if ( requestId !== requestIdRef.current ) {
 					return;
 				}
-				setState( {
-					data: [],
-					fields: [],
-					paginationInfo: { totalItems: 0, totalPages: 0 },
-					isLoading: false,
+
+				const firstPage = await fetchRowsPage( url, {
+					...query,
+					page: 1,
 				} );
+				if ( ! isCurrent() ) {
+					return;
+				}
+				const remainingRows = await fetchRemainingRows(
+					( nextPage ) =>
+						fetchRowsPage( url, { ...query, page: nextPage } ),
+					totalPagesNumber( firstPage.totalPages ),
+					isCurrent
+				);
+				if ( isCurrent() ) {
+					setState(
+						stateFromBody( firstPage, [
+							...( Array.isArray( firstPage.rows )
+								? firstPage.rows
+								: [] ),
+							...remainingRows,
+						] )
+					);
+				}
+			} catch {
+				if ( isCurrent() ) {
+					setState( EMPTY_STATE );
+				}
 			}
 		}
 
 		loadRows();
 
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [ collectionId, queryKey ] );
+	}, [ rowsInit, requestKey ] );
 
 	return state;
 }

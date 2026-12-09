@@ -192,6 +192,12 @@ final class RowsController {
 							'default' => 'edit',
 							'enum'    => array( 'view', 'edit' ),
 						),
+						// SavedViewToken::PARAM: a published view's saved search
+						// and filters, signed when the page rendered.
+						'saved_view'   => array(
+							'type'    => 'string',
+							'default' => '',
+						),
 					),
 				),
 			)
@@ -276,6 +282,11 @@ final class RowsController {
 			);
 		}
 
+		$saved_view = $this->apply_saved_view( $request, $collection_id );
+		if ( is_wp_error( $saved_view ) ) {
+			return $saved_view;
+		}
+
 		$field_ids           = Document::collection_field_ids( $collection->ID );
 		$requested_fields    = $request->get_param( 'fields' );
 		$formatted_field_ids = is_array( $requested_fields )
@@ -283,12 +294,11 @@ final class RowsController {
 			: $field_ids;
 		$row_query           = new RowsFilterQuery();
 		$field_schema        = $row_query->field_schema_for( $collection_id );
-		$fields              = $this->field_definitions( $field_ids );
+		$fields              = $this->field_definitions( $field_ids, $field_schema );
 
 		$calculation_requests = $this->validated_calculations(
 			$request->get_param( 'calculations' ),
-			$field_schema,
-			$collection_id
+			$field_schema
 		);
 		if ( is_wp_error( $calculation_requests ) ) {
 			return $calculation_requests;
@@ -330,10 +340,7 @@ final class RowsController {
 					$field_schema
 				);
 			}
-			return new WP_REST_Response(
-				$response,
-				200
-			);
+			return $this->with_public_cache_headers( new WP_REST_Response( $response, 200 ), $request );
 		}
 
 		$sort_validation = $row_query->validate_sort(
@@ -520,7 +527,46 @@ final class RowsController {
 			);
 		}
 
-		return new WP_REST_Response( $response, 200 );
+		return $this->with_public_cache_headers( new WP_REST_Response( $response, 200 ), $request );
+	}
+
+	/**
+	 * Swaps in the search and filters of a signed saved view, so every read
+	 * path below sees them as if the request had sent them.
+	 *
+	 * @param WP_REST_Request $request       Full request object.
+	 * @param int             $collection_id Collection post ID.
+	 * @return true|WP_Error
+	 */
+	private function apply_saved_view( WP_REST_Request $request, int $collection_id ): bool|WP_Error {
+		$token = (string) $request->get_param( SavedViewToken::PARAM );
+		if ( '' === $token ) {
+			return true;
+		}
+
+		$saved = SavedViewToken::read( $collection_id, $token );
+		if ( is_wp_error( $saved ) ) {
+			return $saved;
+		}
+
+		$request->set_param( 'search', $saved['search'] );
+		$request->set_param( 'filters', $saved['filters'] );
+		return true;
+	}
+
+	/**
+	 * Lets browsers and page caches keep a logged-out visitor's rows for a
+	 * short while. Logged-in requests keep core's no-cache headers.
+	 *
+	 * @param WP_REST_Response $response Rows response.
+	 * @param WP_REST_Request  $request  Full request object.
+	 * @return WP_REST_Response
+	 */
+	private function with_public_cache_headers( WP_REST_Response $response, WP_REST_Request $request ): WP_REST_Response {
+		if ( 'view' === $request->get_param( 'context' ) && ! is_user_logged_in() ) {
+			$response->header( 'Cache-Control', 'public, max-age=60, stale-while-revalidate=300' );
+		}
+		return $response;
 	}
 
 	/**
@@ -690,7 +736,26 @@ final class RowsController {
 			$request->get_param( 'group' )
 		);
 
-		return $scope->run( $query_args );
+		$query = $scope->run( $query_args );
+
+		// WP_Query skips the count when the page is empty, so a page past the
+		// end reports 0 rows in total. Count on the first page instead, as
+		// core's posts controller does, so the client can step back.
+		if ( $query->found_posts < 1 && $query_args['paged'] > 1 ) {
+			$count_query          = $scope->run(
+				array_merge(
+					$query_args,
+					array(
+						'paged'  => 1,
+						'fields' => 'ids',
+					)
+				)
+			);
+			$query->found_posts   = $count_query->found_posts;
+			$query->max_num_pages = $count_query->max_num_pages;
+		}
+
+		return $query;
 	}
 
 	/**
@@ -846,12 +911,14 @@ final class RowsController {
 	/**
 	 * Validates the requested `calculations[field-id]=operation` map.
 	 *
-	 * @param mixed $raw           Raw request value.
-	 * @param array $field_schema  Field schema from RowsFilterQuery.
-	 * @param int   $collection_id Collection post ID for errors.
+	 * Drops calculations for unknown fields and calculations the field's
+	 * type does not offer.
+	 *
+	 * @param mixed $raw          Raw request value.
+	 * @param array $field_schema Field schema from RowsFilterQuery.
 	 * @return array<string,string>|WP_Error
 	 */
-	private function validated_calculations( mixed $raw, array $field_schema, int $collection_id ): array|WP_Error {
+	private function validated_calculations( mixed $raw, array $field_schema ): array|WP_Error {
 		if ( null === $raw || array() === $raw || '' === $raw ) {
 			return array();
 		}
@@ -869,30 +936,13 @@ final class RowsController {
 			$field_key   = (string) $field_key;
 			$calculation = (string) $calculation;
 
-			if ( ! isset( $schema[ $field_key ] ) ) {
-				return new WP_Error(
-					'cortext_invalid_calculation_field',
-					sprintf(
-						/* translators: 1: field key, 2: collection ID */
-						__( 'Field "%1$s" cannot be calculated for collection %2$d.', 'cortext' ),
-						$field_key,
-						$collection_id
-					),
-					array( 'status' => 400 )
-				);
-			}
-
-			if ( ! $this->is_calculation_available( $schema[ $field_key ], $calculation ) ) {
-				return new WP_Error(
-					'cortext_invalid_calculation',
-					sprintf(
-						/* translators: 1: calculation key, 2: field key */
-						__( 'Calculation "%1$s" is not available for field "%2$s".', 'cortext' ),
-						$calculation,
-						$field_key
-					),
-					array( 'status' => 400 )
-				);
+			// A saved view can keep a calculation its column no longer
+			// offers. Leave it out rather than fail the whole read.
+			if (
+				! isset( $schema[ $field_key ] ) ||
+				! $this->is_calculation_available( $schema[ $field_key ], $calculation )
+			) {
+				continue;
 			}
 
 			$requests[ $field_key ] = $calculation;
@@ -2475,10 +2525,11 @@ final class RowsController {
 	/**
 	 * Builds lightweight field definitions for the response.
 	 *
-	 * @param int[] $field_ids Field post IDs.
-	 * @return array<int, array{id: int, label: string, type: string, description: string, options: string|null, formulaResultType: ?string, idPrefix: ?string, statusGroups: bool}>
+	 * @param int[] $field_ids    Field post IDs.
+	 * @param array $field_schema Row-query schema, for each field's sort support.
+	 * @return array<int, array{id: int, label: string, type: string, description: string, options: string|null, formulaResultType: ?string, idPrefix: ?string, statusGroups: bool, sortable: bool}>
 	 */
-	private function field_definitions( array $field_ids ): array {
+	private function field_definitions( array $field_ids, array $field_schema ): array {
 		$definitions = array();
 		foreach ( $field_ids as $field_id ) {
 			$field = get_post( $field_id );
@@ -2497,6 +2548,7 @@ final class RowsController {
 				'formulaResultType' => 'formula' === $type ? $this->formula_result_type_for( $field_id ) : null,
 				'idPrefix'          => UniqueIdField::TYPE === $type ? (string) get_post_meta( $field_id, UniqueIdField::PREFIX_META, true ) : null,
 				'statusGroups'      => 'select' === $type && OptionGroups::is_status( $field_id ),
+				'sortable'          => ! empty( $field_schema[ "field-{$field_id}" ]['sortable'] ),
 			);
 		}
 		return $definitions;

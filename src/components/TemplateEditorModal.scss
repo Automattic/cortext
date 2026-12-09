@@ -1,0 +1,101 @@
+@use "@wordpress/base-styles/variables" as *;
+
+.cortext-template-editor-modal {
+	width: min(960px, calc(100vw - 48px));
+	height: min(820px, calc(100vh - 48px));
+	border-radius: 6px;
+	box-shadow: 0 18px 48px rgba(0, 0, 0, 0.22);
+	overflow: hidden;
+	font-size: 13px;
+	line-height: 1.4;
+
+	.components-modal__content {
+		display: flex;
+		flex-direction: column;
+		height: 100%;
+		min-height: 0;
+		margin-top: 0;
+		padding: 0;
+
+		> div {
+			display: flex;
+			flex: 1 1 auto;
+			flex-direction: column;
+			min-height: 0;
+		}
+	}
+
+	.cortext-row-detail__header {
+		gap: $grid-unit-15;
+		padding:
+			$grid-unit-20 var(--cortext-row-detail-field-inset)
+			$grid-unit-15;
+	}
+}
+
+// Opened on its own, the editor opens like the center peek it looks like,
+// with the peek's keyframes from RowDetailView.scss.
+.components-modal__frame.cortext-template-editor-modal:not(.is-stacked) {
+	animation-name: cortext-row-detail-center-open;
+	animation-timing-function: cubic-bezier(0.6, 0, 0.4, 1);
+
+	.components-modal__screen-overlay.is-animating-out & {
+		animation-name: cortext-row-detail-center-close;
+		animation-timing-function: cubic-bezier(0.6, 0, 0.4, 1);
+	}
+}
+
+// Opened from the templates list, the editor slides in over it and back out,
+// so it reads as one level deeper rather than a second window.
+.cortext-template-editor-modal.is-stacked {
+	animation-name: cortext-template-editor-push;
+
+	&.is-leaving,
+	.components-modal__screen-overlay.is-animating-out & {
+		animation-name: cortext-template-editor-pop;
+	}
+}
+
+@media not (prefers-reduced-motion) {
+
+	.cortext-template-editor-modal.is-stacked {
+		animation-duration: 200ms;
+	}
+
+	.cortext-template-editor-overlay.is-leaving {
+		animation: cortext-template-editor-overlay-out 200ms ease-in forwards;
+	}
+}
+
+@keyframes cortext-template-editor-push {
+
+	from {
+		opacity: 0;
+		transform: translateX(48px);
+	}
+
+	to {
+		opacity: 1;
+		transform: translateX(0);
+	}
+}
+
+@keyframes cortext-template-editor-pop {
+
+	from {
+		opacity: 1;
+		transform: translateX(0);
+	}
+
+	to {
+		opacity: 0;
+		transform: translateX(48px);
+	}
+}
+
+@keyframes cortext-template-editor-overlay-out {
+
+	to {
+		opacity: 0;
+	}
+}

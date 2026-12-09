@@ -1,3 +1,10 @@
+// Electron serves the shell pages with Node's fetch classes, which read the
+// global `performance` once, the first time they load. In some CI launches
+// that global was undefined by then, so every shell page failed with
+// ERR_UNEXPECTED for the rest of the session. Load them now, while it's set.
+globalThis.performance ??= require( 'node:perf_hooks' ).performance;
+void globalThis.Response;
+
 const {
 	app,
 	BrowserWindow,
@@ -32,6 +39,7 @@ const {
 	ERROR_URL,
 	LOADING_URL,
 	installShellProtocol,
+	loadShellPage,
 	registerShellScheme,
 } = require( './lib/shell-protocol' );
 const { secureWebPreferences } = require( './lib/web-preferences' );
@@ -299,6 +307,17 @@ function createWindow( runtimeSession ) {
 		event.preventDefault();
 		void quitAfterRuntimeStops();
 	} );
+	win.webContents.on(
+		'did-fail-load',
+		( event, errorCode, errorDescription, validatedURL, isMainFrame ) => {
+			// ERR_ABORTED (-3) is a navigation replaced by another one.
+			if ( isMainFrame && errorCode !== -3 ) {
+				console.error(
+					`[cortext-desktop] failed to load ${ validatedURL }: ${ errorDescription } (${ errorCode })`
+				);
+			}
+		}
+	);
 	// On quit, PHP stops before the window closes, so a page asking to stay
 	// can't be answered: Stay would leave a window with no site behind it.
 	// Let that unload through, as a browser tab's Leave would.
@@ -316,22 +335,30 @@ async function loadSite( win, runtimeOrigin ) {
 		await win.loadURL(
 			`${ runtimeOrigin }/wp-admin/admin.php?page=cortext`
 		);
-		if ( ! app.isPackaged && process.env.CORTEXT_DEVTOOLS !== '0' ) {
-			win.webContents.openDevTools( { mode: 'detach' } );
-		}
-		scheduleUpdateCheck( {
-			window: win,
-			onState: refreshMenu,
-			prepareQuit: () => {
-				updaterQuitRequested = true;
-				quitting = true;
-			},
-			autoDownload: settings.get( 'autoInstallUpdates' ),
-		} );
 	} catch ( err ) {
-		console.error( '[cortext-desktop] failed to reach PHP server:', err );
-		await win.loadURL( ERROR_URL );
+		// ERR_ABORTED means another navigation, such as a reload, replaced this
+		// one; the window is still on its way to the site.
+		if ( err?.code !== 'ERR_ABORTED' ) {
+			console.error(
+				'[cortext-desktop] failed to reach PHP server:',
+				err
+			);
+			await loadShellPage( win, ERROR_URL );
+			return;
+		}
 	}
+	if ( ! app.isPackaged && process.env.CORTEXT_DEVTOOLS !== '0' ) {
+		win.webContents.openDevTools( { mode: 'detach' } );
+	}
+	scheduleUpdateCheck( {
+		window: win,
+		onState: refreshMenu,
+		prepareQuit: () => {
+			updaterQuitRequested = true;
+			quitting = true;
+		},
+		autoDownload: settings.get( 'autoInstallUpdates' ),
+	} );
 }
 
 async function startDesktop() {
@@ -365,7 +392,10 @@ async function startDesktop() {
 		} );
 		// Load the loading screen before any site refresh so users never stare at
 		// a blank window.
-		await win.loadURL( LOADING_URL );
+		await loadShellPage( win, LOADING_URL );
+		if ( quitting ) {
+			return;
+		}
 
 		const siteRoot = getSiteRoot();
 		recoverInterruptedSwap( siteRoot );
@@ -450,7 +480,7 @@ async function startDesktop() {
 		}
 		console.error( '[cortext-desktop]', err );
 		if ( win ) {
-			win.loadURL( ERROR_URL );
+			void loadShellPage( win, ERROR_URL );
 		} else {
 			app.quit();
 		}

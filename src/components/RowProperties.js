@@ -65,6 +65,7 @@ import { elementsFromOptions } from '../hooks/optionElements';
 import { notifyCollectionRowsChanged } from '../hooks/rowInvalidation';
 import useRelationTargetStatuses from '../hooks/useRelationTargetStatuses';
 import { saveRowDocumentField } from './rowDocumentMutations';
+import { isComposingEvent } from '../utils/keyboard';
 import { useActiveEditor } from './ActiveEditorContext';
 import {
 	isRowDetailFieldEditable,
@@ -434,7 +435,7 @@ function EditablePropertyText( { label, inputMode, value, onChange } ) {
 			} }
 			onFocus={ () => setIsFocused( true ) }
 			onKeyDown={ ( event ) => {
-				if ( event.key === 'Enter' ) {
+				if ( event.key === 'Enter' && ! isComposingEvent( event ) ) {
 					event.preventDefault();
 				}
 			} }
@@ -788,7 +789,7 @@ function PropertyLabel( {
 					<Infotip
 						description={ description }
 						label={ sprintf(
-							/* translators: %s: field label */
+							/* translators: %s: property name */
 							__( 'About %s', 'cortext' ),
 							field.label
 						) }
@@ -800,7 +801,7 @@ function PropertyLabel( {
 	}
 
 	const configureLabel = sprintf(
-		/* translators: %s: Field label. */
+		/* translators: %s: property name. */
 		__( 'Configure %s property', 'cortext' ),
 		field.label
 	);
@@ -1140,6 +1141,7 @@ export default function RowProperties( {
 	rowId: providedRowId,
 } ) {
 	const {
+		saveRowField,
 		optionOverrides,
 		updateFieldOptions,
 		formatOverrides,
@@ -1320,6 +1322,18 @@ export default function RowProperties( {
 		},
 		[]
 	);
+	const persistFieldValue = useCallback(
+		( nextRowId, fieldId, value ) =>
+			saveRowField
+				? saveRowField( nextRowId, fieldId, value )
+				: saveRowDocumentField(
+						saveEntityRecord,
+						nextRowId,
+						fieldId,
+						value
+				  ),
+		[ saveEntityRecord, saveRowField ]
+	);
 
 	const trackFieldSave = useCallback( ( save ) => {
 		inFlightSavesRef.current.add( save );
@@ -1340,12 +1354,7 @@ export default function RowProperties( {
 
 			try {
 				const updated = await trackFieldSave(
-					saveRowDocumentField(
-						saveEntityRecord,
-						entry.rowId,
-						fieldId,
-						entry.value
-					)
+					persistFieldValue( entry.rowId, fieldId, entry.value )
 				);
 				const failedEntry = failedSavesRef.current.get( fieldId );
 				if ( failedEntry?.version === entry.version ) {
@@ -1394,8 +1403,8 @@ export default function RowProperties( {
 			clearLocalFieldValue,
 			clearSaveTimer,
 			collectionId,
+			persistFieldValue,
 			refreshRows,
-			saveEntityRecord,
 			trackFieldSave,
 		]
 	);
@@ -1855,7 +1864,7 @@ export default function RowProperties( {
 		activeLayoutFieldId &&
 		activeLayoutOverId === HIDDEN_PROPERTIES_DROP_TARGET;
 	const fieldCountLabel = sprintf(
-		/* translators: %d: Number of row fields. */
+		/* translators: %d: number of properties on the document. */
 		_n( '%d property', '%d properties', propertyFields.length, 'cortext' ),
 		propertyFields.length
 	);

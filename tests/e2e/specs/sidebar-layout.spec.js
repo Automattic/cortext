@@ -375,7 +375,7 @@ test.describe( 'Sidebar layout controls', () => {
 			);
 
 			const settings = page.locator(
-				'.cortext-document-actions .components-button[aria-label="Settings"]'
+				'.cortext-document-actions .components-button[aria-label="Document details"]'
 			);
 			await expect( settings ).toBeVisible();
 

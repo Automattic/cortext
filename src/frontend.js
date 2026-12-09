@@ -65,10 +65,7 @@ document.querySelectorAll( '[data-cortext-data-view]' ).forEach( ( el ) => {
 
 	root.render(
 		<PublicDataViewErrorBoundary>
-			<PublicDataView
-				collectionId={ init.collectionId }
-				view={ init.view }
-			/>
+			<PublicDataView rows={ init.rows } view={ init.view } />
 		</PublicDataViewErrorBoundary>
 	);
 } );

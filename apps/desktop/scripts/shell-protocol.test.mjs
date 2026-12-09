@@ -11,6 +11,7 @@ const {
 	LOADING_URL,
 	SHELL_SCHEME,
 	installShellProtocol,
+	loadShellPage,
 	registerShellScheme,
 } = require( '../lib/shell-protocol' );
 
@@ -84,4 +85,16 @@ test( 'serves only the loading and error pages with the shell CSP', async () => 
 	} finally {
 		rmSync( tempRoot, { recursive: true, force: true } );
 	}
+} );
+
+test( 'logs a shell page that fails to load instead of throwing', async ( t ) => {
+	const logged = t.mock.method( console, 'error', () => {} );
+	const win = {
+		loadURL: async () => {
+			throw new Error( 'ERR_UNEXPECTED (-9)' );
+		},
+	};
+
+	await loadShellPage( win, LOADING_URL );
+	assert.equal( logged.mock.callCount(), 1 );
 } );

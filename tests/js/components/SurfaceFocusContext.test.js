@@ -49,6 +49,33 @@ describe( 'SurfaceFocusProvider', () => {
 		} );
 	} );
 
+	it( 'creates a request from code that focus moves do not cancel', () => {
+		const elsewhere = document.createElement( 'button' );
+		document.body.append( elsewhere );
+		const { result } = renderHook( () => useSurfaceFocusIntent(), {
+			wrapper,
+		} );
+
+		let token;
+		act( () => {
+			token = result.current.requestForDocument( 43 );
+		} );
+		act( () => {
+			elsewhere.focus();
+		} );
+		expect( result.current.request ).toEqual( {
+			token,
+			documentId: 43,
+			originElement: null,
+		} );
+
+		act( () => {
+			document.dispatchEvent( new Event( 'pointerdown' ) );
+		} );
+		expect( result.current.request ).toBeNull();
+		elsewhere.remove();
+	} );
+
 	it( 'cancels a pending request on pointer activation', () => {
 		const origin = document.createElement( 'button' );
 		const { result } = renderHook( () => useSurfaceFocusIntent(), {

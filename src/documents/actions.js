@@ -81,9 +81,10 @@ function invalidateDocumentLifecycle( ctx ) {
 
 export function restoredDocumentStatusMessage(
 	status,
-	publicDescendantCount = 0
+	publicDescendantCount = 0,
+	rootMessage = restoredRootStatusMessage
 ) {
-	const message = restoredRootStatusMessage( status );
+	const message = rootMessage( status );
 	if ( publicDescendantCount < 1 ) {
 		return message;
 	}
@@ -112,33 +113,31 @@ function restoredRootStatusMessage( status ) {
 		);
 	}
 
-	let label;
 	switch ( status ) {
 		case 'private':
-			label = __( 'private', 'cortext' );
-			break;
+			return __( 'Document restored as private.', 'cortext' );
 		case 'draft':
-			label = __( 'draft', 'cortext' );
-			break;
+			return __( 'Document restored as a draft.', 'cortext' );
 		default:
-			label = status || __( 'its previous status', 'cortext' );
+			return __( 'Document restored.', 'cortext' );
 	}
-
-	return sprintf(
-		/* translators: %s: restored document status, such as published or private */
-		__( 'Document restored as %s.', 'cortext' ),
-		label
-	);
 }
 
-function notifyRestored( response, ctx, noticeId, actions ) {
+function unarchivedRootStatusMessage( status ) {
+	return status === 'publish'
+		? __( 'Document unarchived and is public again.', 'cortext' )
+		: __( 'Document unarchived.', 'cortext' );
+}
+
+function notifyRestored( response, ctx, noticeId, actions, rootMessage ) {
 	const publicDescendantCount = ( response?.published ?? [] ).filter(
 		( id ) => id !== response?.post?.id
 	).length;
 	ctx.createSuccessNotice?.(
 		restoredDocumentStatusMessage(
 			response?.post?.status,
-			publicDescendantCount
+			publicDescendantCount,
+			rootMessage
 		),
 		{
 			id: noticeId,
@@ -150,6 +149,8 @@ function notifyRestored( response, ctx, noticeId, actions ) {
 
 // Snackbar action that reverses a lifecycle change. A failed undo reports
 // itself in the same snackbar slot, since the snackbar that offered it is gone.
+// Undos that run an action with its own failure snackbar (trash, archive,
+// lock) swallow the error, so the failure shows once.
 export function undoAction( ctx, run, noticeId ) {
 	return [
 		{
@@ -163,6 +164,18 @@ export function undoAction( ctx, run, noticeId ) {
 				),
 		},
 	];
+}
+
+// A document action that fails says so in one snackbar, whichever surface
+// ran it. The error still reaches the caller, so it can reset its own state.
+function reportFailure( ctx, noticeId, fallbackMessage ) {
+	return ( error ) => {
+		ctx.createErrorNotice?.( error?.message ?? fallbackMessage, {
+			id: noticeId,
+			type: 'snackbar',
+		} );
+		throw error;
+	};
 }
 
 // How many requests run at once when undoing a bulk trash or archive,
@@ -254,7 +267,7 @@ export function unarchiveDocuments( records, ctx ) {
 			),
 		successMessage: ( count ) =>
 			sprintf(
-				/* translators: %d: number of documents restored from Archived */
+				/* translators: %d: number of documents unarchived */
 				_n(
 					'%d document unarchived.',
 					'%d documents unarchived.',
@@ -378,11 +391,17 @@ export async function renameDocument( record, title, ctx ) {
 	if ( record.status === 'draft' ) {
 		payload.status = 'private';
 	}
-	const updated = await ctx.saveEntityRecord(
-		'postType',
-		DOCUMENT_POST_TYPE,
-		payload
-	);
+	const updated = await ctx
+		.saveEntityRecord( 'postType', DOCUMENT_POST_TYPE, payload, {
+			throwOnError: true,
+		} )
+		.catch(
+			reportFailure(
+				ctx,
+				'cortext-document-rename-error',
+				__( "Couldn't rename this document.", 'cortext' )
+			)
+		);
 	notifySidebarTreeChanged( {
 		parentId: Number( updated?.parent ?? record.parent ?? 0 ),
 	} );
@@ -393,6 +412,12 @@ export async function duplicateDocument( record, ctx ) {
 	const created = await duplicateDocumentRecord(
 		record,
 		ctx.receiveEntityRecords
+	).catch(
+		reportFailure(
+			ctx,
+			'cortext-document-duplicate-error',
+			__( "Couldn't duplicate this document.", 'cortext' )
+		)
 	);
 	applyInvalidationPack( ctx.invalidateResolution, afterDocumentTrash );
 	notifySidebarTreeChanged( {
@@ -404,7 +429,7 @@ export async function duplicateDocument( record, ctx ) {
 	if ( skipped.length > 0 ) {
 		ctx.onDuplicateNotice?.(
 			sprintf(
-				/* translators: %d: number of fields skipped while duplicating a collection. */
+				/* translators: %d: number of properties skipped while duplicating a collection. */
 				_n(
 					"%d property wasn't copied to the new collection. Add it again if you need it.",
 					"%d properties weren't copied to the new collection. Add them again if you need them.",
@@ -429,15 +454,28 @@ export async function duplicateDocument( record, ctx ) {
 
 // Saves and locks the open editors, runs `request`, and syncs its response.
 // Resolves the response, or null after telling the user when the save fails.
+// A failed request is reported too, then rethrown. `ctx.beforeRequest` runs
+// once the editors are saved and cancels like a failed save when it resolves
+// false, as when a document open in a peek can't close.
 async function runDocumentLifecycle(
 	record,
 	ctx,
-	{ request, cascadeKey, saveFailureMessage, noticeId }
+	{
+		request,
+		cascadeKey,
+		saveFailureMessage,
+		noticeId,
+		failureMessage,
+		failureNoticeId,
+	}
 ) {
 	const lifecycleFocusIntent =
 		ctx.captureLifecycleFocusIntent?.( record ) ?? null;
 	try {
 		const response = await runWithEditorsLocked( ctx, async () => {
+			if ( ( await ctx.beforeRequest?.() ) === false ) {
+				return false;
+			}
 			const result = await request();
 			await syncLifecycleRecordsForEditors( result, ctx, cascadeKey );
 			return result;
@@ -453,7 +491,7 @@ async function runDocumentLifecycle(
 		return { response, lifecycleFocusIntent };
 	} catch ( error ) {
 		ctx.cancelLifecycleFocusIntent?.( lifecycleFocusIntent );
-		throw error;
+		reportFailure( ctx, failureNoticeId, failureMessage )( error );
 	}
 }
 
@@ -470,6 +508,11 @@ export async function trashDocument( record, ctx ) {
 		cascadeKey: 'cascade_deleted',
 		saveFailureMessage: trashSaveFailureMessage(),
 		noticeId: 'cortext-document-trash-save-error',
+		failureMessage: __(
+			"Couldn't move this document to Trash.",
+			'cortext'
+		),
+		failureNoticeId: 'cortext-document-trash-error',
 	} );
 	if ( ! result ) {
 		return null;
@@ -479,6 +522,7 @@ export async function trashDocument( record, ctx ) {
 	notifySidebarTreeChanged();
 	notifyDocumentTrashChanged();
 	notifyDocumentArchiveChanged( { action: 'trash' } );
+	notifyCollectionRowsChanged();
 	await cascadeFavorites(
 		ctx,
 		collectCascadeIds( record, deleted?.cascade_deleted ),
@@ -520,7 +564,7 @@ export async function restoreDocument( record, ctx ) {
 		'cortext-document-restore-success',
 		undoAction(
 			ctx,
-			() => trashDocument( record, ctx ),
+			() => trashDocument( record, ctx ).catch( () => {} ),
 			'cortext-document-restore-success'
 		)
 	);
@@ -537,6 +581,8 @@ export async function archiveDocument( record, ctx ) {
 		cascadeKey: 'archived',
 		saveFailureMessage: archiveSaveFailureMessage(),
 		noticeId: 'cortext-document-archive-save-error',
+		failureMessage: __( "Couldn't archive this document.", 'cortext' ),
+		failureNoticeId: 'cortext-document-archive-error',
 	} );
 	if ( ! result ) {
 		return null;
@@ -575,9 +621,10 @@ export async function unarchiveDocument( record, ctx ) {
 		'cortext-document-unarchive-success',
 		undoAction(
 			ctx,
-			() => archiveDocument( record, ctx ),
+			() => archiveDocument( record, ctx ).catch( () => {} ),
 			'cortext-document-unarchive-success'
-		)
+		),
+		unarchivedRootStatusMessage
 	);
 	return response;
 }
@@ -603,7 +650,25 @@ export async function permanentlyDeleteDocument( record, ctx ) {
 	notifySidebarTreeChanged();
 	notifyDocumentTrashChanged();
 	notifyCollectionRowsChanged();
+	ctx.createSuccessNotice?.(
+		__( 'Document deleted permanently.', 'cortext' ),
+		{ id: 'cortext-document-delete-success', type: 'snackbar' }
+	);
 	return response;
+}
+
+// Makes a document the workspace home. `ctx.setHome` is the setter from
+// `useWorkspaceHome()`.
+export function setHomeDocument( ident, ctx ) {
+	return ctx
+		.setHome( ident )
+		.catch(
+			reportFailure(
+				ctx,
+				'cortext-document-home-error',
+				__( "Couldn't set as home.", 'cortext' )
+			)
+		);
 }
 
 const FREEZE_NOTICE_ID = 'cortext-document-freeze';
@@ -623,10 +688,21 @@ async function setDocumentFrozen( record, ctx, frozen ) {
 		} );
 		receiveLifecyclePost( result, ctx );
 		return result;
-	} );
+	} ).catch(
+		reportFailure(
+			ctx,
+			FREEZE_NOTICE_ID,
+			__( "Couldn't change the lock on this document.", 'cortext' )
+		)
+	);
 	if ( response === false ) {
 		ctx.createErrorNotice?.(
-			__( "Couldn't save changes. Lock was canceled.", 'cortext' ),
+			frozen
+				? __( "Couldn't save changes. Lock was canceled.", 'cortext' )
+				: __(
+						"Couldn't save changes. Unlock was canceled.",
+						'cortext'
+				  ),
 			{ id: FREEZE_NOTICE_ID, type: 'snackbar' }
 		);
 		return null;
@@ -642,7 +718,10 @@ async function setDocumentFrozen( record, ctx, frozen ) {
 			type: 'snackbar',
 			actions: undoAction(
 				ctx,
-				() => setDocumentFrozen( record, ctx, ! frozen ),
+				() =>
+					setDocumentFrozen( record, ctx, ! frozen ).catch(
+						() => {}
+					),
 				FREEZE_NOTICE_ID
 			),
 		}

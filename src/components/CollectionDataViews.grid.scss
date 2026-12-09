@@ -27,12 +27,27 @@ $grid-card-content-hover-background: #f3f3f3;
 	}
 
 	&__new-row-card-wrapper {
+		position: relative;
 		box-sizing: border-box;
 		width: 100%;
 		height: 100%;
 		min-height: var(--cortext-grid-card-height, 220px);
 		min-width: 0;
 		order: 1;
+	}
+
+	&__new-row-card-wrapper &__new-row-controls {
+		position: relative;
+		height: 100%;
+	}
+
+	&__new-row-card-wrapper &__new-row-template-menu.components-button {
+		position: absolute;
+		top: $grid-unit-10;
+		right: $grid-unit-10;
+		z-index: 1;
+		background: rgba(255, 255, 255, 0.86);
+		box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 	}
 
 	&__new-row-card.components-button {
@@ -345,9 +360,9 @@ $grid-card-content-hover-background: #f3f3f3;
 	}
 
 	.dataviews-view-grid__card > .dataviews-view-grid__title-actions + * > :not(
-	.dataviews-view-grid__badge-fields,
-	.dataviews-view-grid__fields
-) {
+		.dataviews-view-grid__badge-fields,
+		.dataviews-view-grid__fields
+	) {
 		padding-right: $grid-unit-20;
 		padding-left: $grid-unit-20;
 	}
@@ -445,22 +460,15 @@ $grid-card-content-hover-background: #f3f3f3;
 		top: $grid-unit-10;
 		left: $grid-unit-10;
 		z-index: 3;
-		width: max-content;
-		min-width: 0;
 		margin: 0;
 		opacity: 0;
 		pointer-events: none;
 		transition: opacity 120ms ease;
 	}
 
-	.dataviews-view-grid__card > .dataviews-selection-checkbox
-	.components-base-control__field {
-		margin: 0;
-	}
-
 	.dataviews-view-grid__card:hover > .dataviews-selection-checkbox,
 	.dataviews-view-grid__card:focus-within > .dataviews-selection-checkbox,
-	.dataviews-view-grid__card:has(.dataviews-selection-checkbox input:checked) > .dataviews-selection-checkbox {
+	.dataviews-view-grid__card.is-selected > .dataviews-selection-checkbox {
 		opacity: 1;
 		pointer-events: auto;
 	}

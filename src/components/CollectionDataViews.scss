@@ -51,7 +51,9 @@ col[class^="dataviews-view-table__col-"]:not(
 	.dataviews-view-table__col-checkbox
 ):not(.dataviews-view-table__col-first-data):not(
 	.dataviews-view-table__col-actions
-):not(.dataviews-view-table__col-expand) {
+):not(.dataviews-view-table__col-expand):not(
+	.dataviews-view-table__col-scroll-fade
+) {
 	width: var(--cortext-table-column-default-width);
 }
 
@@ -166,7 +168,7 @@ th.dataviews-view-table__checkbox-column {
 .cortext-data-view
 .dataviews-view-table
 thead
-th.dataviews-view-table__checkbox-column > .dataviews-view-table-selection-checkbox {
+th.dataviews-view-table__checkbox-column [role="checkbox"] {
 	margin-left: 10px;
 	margin-inline-start: 10px;
 }
@@ -183,7 +185,7 @@ thead > tr > th.dataviews-view-table__checkbox-column {
 :is(
 	thead
 	th.dataviews-view-table__checkbox-column
-	> .dataviews-view-table-selection-checkbox,
+	[role="checkbox"],
 	tbody
 	td.dataviews-view-table__checkbox-column
 	.dataviews-selection-checkbox
@@ -198,18 +200,24 @@ thead > tr > th.dataviews-view-table__checkbox-column {
 :is(
 	thead
 	th.dataviews-view-table__checkbox-column:focus-within
-	> .dataviews-view-table-selection-checkbox,
+	[role="checkbox"],
 	tbody
 	tr:is(:hover, .is-hovered, :focus-within, .is-selected)
 	td.dataviews-view-table__checkbox-column
 	.dataviews-selection-checkbox
-),
-.cortext-data-view
-.dataviews-view-table:has(tbody tr.is-selected)
-thead
-th.dataviews-view-table__checkbox-column > .dataviews-view-table-selection-checkbox {
+) {
 	opacity: 1;
 	pointer-events: auto;
+}
+
+// tech-debt.md#td-dataviews-selection-page-local: DataViews' header toolbar
+// only sees the current page. The footer controls act on the whole selection.
+.cortext-data-view
+:is(
+	.dataviews-view-table__bulk-actions-overlay,
+	.dataviews-view-grid__bulk-actions-header
+) {
+	display: none;
 }
 
 // Touch users cannot reveal controls that only appear on hover, so follow
@@ -221,7 +229,7 @@ th.dataviews-view-table__checkbox-column > .dataviews-view-table-selection-check
 	:is(
 		thead
 		th.dataviews-view-table__checkbox-column
-		> .dataviews-view-table-selection-checkbox,
+		[role="checkbox"],
 		tbody
 		td.dataviews-view-table__checkbox-column
 		.dataviews-selection-checkbox
@@ -229,6 +237,18 @@ th.dataviews-view-table__checkbox-column > .dataviews-view-table-selection-check
 		opacity: 1;
 		pointer-events: auto;
 	}
+}
+
+// tech-debt.md#td-dataviews-selection-page-local: once rows are selected,
+// DataViews makes the header checkbox inert and expects its hidden toolbar to
+// take over. The footer has the same checkbox next to the selection count.
+.cortext-data-view
+.dataviews-view-table
+thead
+th.dataviews-view-table__checkbox-column > [aria-hidden="true"]
+[role="checkbox"] {
+	opacity: 0;
+	pointer-events: none;
 }
 
 // The add-field button is portaled into DataViews' actions column header.
@@ -651,7 +671,7 @@ tr:has(.cortext-title-cell--is-opening)
 // into two shades. A pointer-focused Open button is not an edit, so it leaves
 // the row background alone; the title editor and keyboard focus still tint.
 .cortext-title-cell:focus-within:has(
-.cortext-title-cell__open:focus:not(:focus-visible)
+	.cortext-title-cell__open:focus:not(:focus-visible)
 ) {
 	background: transparent;
 }
@@ -1074,6 +1094,147 @@ tr:has(.cortext-title-cell--is-opening)
 	color: $gray-700;
 }
 
+.cortext-collection-view-surface {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	background: var(--cortext-canvas-frame-surface, #{$white});
+	color: var(--cortext-text, #{$gray-900});
+
+	&__notice.components-notice {
+		flex: 0 0 auto;
+		margin: 0;
+	}
+}
+
+.cortext-data-view .dataviews__view-actions:has(.cortext-collection-view-toolbar) {
+	align-items: center;
+	gap: $grid-unit-05;
+	justify-content: flex-start;
+}
+
+.cortext-data-view .dataviews__view-actions:has(.cortext-collection-view-toolbar) > .dataviews__search {
+	order: 10;
+	margin-inline-start: auto;
+}
+
+.cortext-data-view .dataviews__view-actions:has(.cortext-collection-view-toolbar) > :not(.dataviews__search, .cortext-collection-view-toolbar) {
+	flex: 0 0 auto;
+	order: 20;
+}
+
+.cortext-collection-view-bar {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	gap: $grid-unit-05;
+	min-width: 0;
+
+	&.cortext-collection-view-toolbar {
+		order: 0;
+		max-width: min(42vw, 520px);
+		margin-inline-end: $grid-unit-05;
+	}
+
+	&__tabs {
+		flex: 1 1 auto;
+		min-width: 0;
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-05;
+		overflow-x: auto;
+	}
+
+	&__tab.components-button {
+		flex: 0 1 auto;
+		min-width: 0;
+		max-width: 180px;
+		height: $grid-unit-40;
+		padding: 0 $grid-unit-15 0 $grid-unit-10;
+		border-radius: var(--cortext-shell-radius, #{$radius-small});
+		background: transparent;
+		box-shadow: none;
+		color: var(--cortext-button-text, #{$gray-700});
+		font-size: 13px;
+		font-weight: 400;
+		justify-content: flex-start;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+
+		&:focus:not(:focus-visible) {
+			box-shadow: none;
+			outline: none;
+		}
+
+		&:not([aria-pressed="true"]):hover:not(:disabled),
+		&:not([aria-pressed="true"]):focus-visible:not(:disabled) {
+			background: var(--cortext-state-hover, rgba(0, 0, 0, 0.07));
+			color: var(--cortext-text-strong, #{$gray-900});
+		}
+
+		&[aria-pressed="true"],
+		&[aria-pressed="true"]:hover:not(:disabled, [aria-disabled="true"]) {
+			background: var(--cortext-state-selected, rgba(0, 0, 0, 0.09));
+			box-shadow:
+				inset 0 1px 0
+				var(--cortext-state-selected-highlight, rgba(255, 255, 255, 0.6));
+			color: var(--cortext-text-strong, #{$gray-900});
+			font-weight: 500;
+		}
+	}
+
+	&__icon.components-button {
+		flex: 0 0 auto;
+		width: $grid-unit-40;
+		min-width: $grid-unit-40;
+		height: $grid-unit-40;
+		padding: 0;
+		border-radius: var(--cortext-shell-radius, #{$radius-small});
+		background: transparent;
+		box-shadow: none;
+		color: var(--cortext-button-text, #{$gray-700});
+		justify-content: center;
+
+		&:focus:not(:focus-visible) {
+			box-shadow: none;
+			outline: none;
+		}
+
+		&:hover:not(:disabled),
+		&:focus-visible:not(:disabled),
+		&.is-pressed {
+			background: var(--cortext-state-hover, rgba(0, 0, 0, 0.07));
+			color: var(--cortext-text-strong, #{$gray-900});
+		}
+	}
+}
+
+.cortext-collection-view-actions {
+	display: grid;
+	gap: $grid-unit-05;
+	min-width: 260px;
+	padding: $grid-unit-15;
+
+	&__rename.components-button {
+		justify-content: flex-start;
+		width: 100%;
+		height: $grid-unit-40;
+		color: var(--cortext-button-text, #{$gray-700});
+
+		&:hover:not(:disabled),
+		&:focus-visible:not(:disabled) {
+			background: var(--cortext-state-hover, rgba(0, 0, 0, 0.07));
+			box-shadow: none;
+			color: var(--cortext-text-strong, #{$gray-900});
+		}
+	}
+
+	.components-menu-group {
+		margin-top: $grid-unit-05;
+	}
+}
+
 .cortext-rollup-invalid {
 	color: $gray-700;
 	font-style: italic;
@@ -1283,9 +1444,44 @@ tr:has(.cortext-title-cell--is-opening)
 		padding: $grid-unit-05 $grid-unit-10;
 	}
 
-	&__new-row.components-button {
-		justify-content: flex-start;
+	&__new-row-controls {
+		display: flex;
+		align-items: stretch;
+		gap: $grid-unit-05;
 		width: 100%;
+		min-width: 0;
+	}
+
+	&__new-row-controls--footer {
+		display: inline-flex;
+		width: auto;
+		max-width: 100%;
+	}
+
+	&__new-row.components-button {
+		flex: 1 1 auto;
+		justify-content: flex-start;
+		min-width: 0;
+		width: 100%;
+		color: $gray-700;
+		text-decoration: none;
+
+		.cortext-data-view__new-row-controls--footer & {
+			flex: 0 0 auto;
+			width: auto;
+		}
+
+		&:hover:not(:disabled) {
+			background: $gray-100;
+			color: $gray-900;
+		}
+	}
+
+	&__new-row-template-menu.components-button {
+		flex: 0 0 $grid-unit-40;
+		justify-content: center;
+		width: $grid-unit-40;
+		min-width: $grid-unit-40;
 		color: $gray-700;
 		text-decoration: none;
 
@@ -1326,9 +1522,28 @@ tr:has(.cortext-title-cell--is-opening)
 	}
 }
 
-// Embedded blocks have no fixed-height parent, so `height: 100%` would
-// collapse the shell. Let content drive height in block context until
-// #23 gives authors a per-instance viewport.
+.cortext-collection-view-surface > .cortext-data-view-shell {
+	flex: 1 1 auto;
+	min-width: 0;
+	min-height: 0;
+}
+
+// Per-context heights. The shared rules above stay context-agnostic; each
+// render path provides its own height.
+
+.cortext-canvas__table .cortext-collection-view-surface {
+	height: 100%;
+}
+
+.cortext-canvas__table .cortext-data-view-shell,
+.cortext-canvas__table .cortext-data-view {
+	height: 100%;
+}
+
+// Embedded blocks do not have a fixed-height parent. With the shared
+// `height: 100%`, the shell collapses and the table disappears. In block
+// mode, let content set the height until #23 gives authors an explicit
+// per-instance viewport.
 .wp-block-cortext-data-view .cortext-data-view-shell {
 	height: auto;
 }

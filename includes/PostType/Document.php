@@ -17,6 +17,7 @@ namespace Cortext\PostType;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
 use Cortext\Fields\DateValue;
 use Cortext\Fields\FieldTypeRegistry;
@@ -322,6 +323,22 @@ final class Document {
 				'sanitize_callback' => 'sanitize_text_field',
 			)
 		);
+
+		// Named collection views go through Cortext's collection-views
+		// endpoint, not the generic post meta REST path. Keep the stored value
+		// private so there is only one write API for this config.
+		register_post_meta(
+			self::POST_TYPE,
+			ViewConfig::META_KEY,
+			array(
+				'type'          => 'string',
+				'single'        => true,
+				'show_in_rest'  => false,
+				'auth_callback' => static function () {
+					return false;
+				},
+			)
+		);
 	}
 
 	/**
@@ -509,12 +526,13 @@ final class Document {
 	 * A document is a collection when it defines a trait, that is when its
 	 * mirror term (slug = document id) exists. Identity lives in the term, not
 	 * in a meta marker, so a collection with no custom fields still reads as a
-	 * collection. `term_id_for_trait` resolves the term.
+	 * collection. The lookup reads the memoized set of collection ids, so a
+	 * loop over many documents costs one term query.
 	 *
 	 * @param int $document_id Document post id.
 	 */
 	public static function is_collection( int $document_id ): bool {
-		return TraitTaxonomy::term_id_for_trait( $document_id ) > 0;
+		return TraitTaxonomy::is_trait_id( $document_id );
 	}
 
 	/**
@@ -719,7 +737,7 @@ final class Document {
 			if ( ! current_user_can( 'edit_post', $joined_id ) ) {
 				return new WP_Error(
 					'cortext_membership_collection_forbidden',
-					__( 'You are not allowed to create a row in this collection.', 'cortext' ),
+					__( 'You are not allowed to add documents to this collection.', 'cortext' ),
 					array( 'status' => rest_authorization_required_code() )
 				);
 			}
@@ -897,7 +915,7 @@ final class Document {
 			if ( isset( $owned[ $field_id ] ) ) {
 				return new WP_Error(
 					'cortext_field_collection_forbidden',
-					__( 'You are not allowed to edit fields from this collection.', 'cortext' ),
+					__( 'You are not allowed to edit properties from this collection.', 'cortext' ),
 					array(
 						'status' => rest_authorization_required_code(),
 						'key'    => $key,
@@ -1321,12 +1339,24 @@ final class Document {
 		// formulas for every membership so edits to a secondary collection's
 		// inputs cannot leave its display, filters, or sort index stale.
 		foreach ( $trait_posts as $trait_post ) {
-			$collection_id = (int) $trait_post->ID;
-			FormulaMaterializer::recompute_row( $collection_id, $row_id );
-			foreach ( self::collection_field_ids( $collection_id ) as $field_id ) {
-				if ( 'formula' === (string) get_post_meta( $field_id, 'type', true ) ) {
-					$index->index_row_field( $row_id, $field_id, $collection_id );
-				}
+			self::materialize_row_formulas( (int) $trait_post->ID, $row_id );
+		}
+	}
+
+	/**
+	 * Computes a row's formula values for one collection and indexes them, so
+	 * filters and sorts on formula fields see the row without waiting for a
+	 * later read.
+	 *
+	 * @param int $collection_id Collection the row belongs to.
+	 * @param int $row_id        Row document id.
+	 */
+	public static function materialize_row_formulas( int $collection_id, int $row_id ): void {
+		FormulaMaterializer::recompute_row( $collection_id, $row_id );
+		$index = new FieldValueIndex();
+		foreach ( self::collection_field_ids( $collection_id ) as $field_id ) {
+			if ( 'formula' === (string) get_post_meta( $field_id, 'type', true ) ) {
+				$index->index_row_field( $row_id, $field_id, $collection_id );
 			}
 		}
 	}

@@ -229,9 +229,7 @@ async function startParentToolbarOverlapFlashLog( page ) {
 				)
 			).filter( ( toolbar ) => isVisible( toolbar, window ) );
 			const menus = Array.from(
-				iframeDocument.querySelectorAll(
-					'[data-dialog][role="menu"][data-open]'
-				)
+				iframeDocument.querySelectorAll( '[role="menu"][data-open]' )
 			).filter( ( menu ) =>
 				isVisible( menu, iframeDocument.defaultView )
 			);
@@ -378,6 +376,12 @@ async function getParentDataViewAttributes( page ) {
 		}
 		return JSON.parse( JSON.stringify( dataViewBlock.attributes ) );
 	} );
+}
+
+function activeNamedView( attributes ) {
+	return attributes.view_list?.find(
+		( entry ) => entry.slug === attributes.active_view
+	)?.view;
 }
 
 function activeRowDetailCanvas( detail ) {
@@ -579,44 +583,44 @@ async function createManualOrderFixture( requestUtils ) {
 }
 
 function createDataViewBlockMarkup( collectionId, viewOverrides = {} ) {
+	return createNamedDataViewBlockMarkup( collectionId, {
+		active_view: 'default',
+		view_list: [
+			{
+				slug: 'default',
+				title: 'Table',
+				view: {
+					type: 'table',
+					fields: [],
+					sort: null,
+					filters: [],
+					calculations: {},
+					perPage: 25,
+					search: '',
+					layout: {},
+					...viewOverrides,
+				},
+			},
+		],
+	} );
+}
+
+function createNamedDataViewBlockMarkup( collectionId, viewConfig ) {
 	const attributes = {
 		collectionId,
-		view: {
-			type: 'table',
-			fields: [],
-			sort: null,
-			filters: [],
-			calculations: {},
-			perPage: 25,
-			page: 1,
-			search: '',
-			layout: {},
-			...viewOverrides,
-		},
+		default_view: viewConfig.default_view,
+		default_layouts: viewConfig.default_layouts,
+		active_view: viewConfig.active_view,
+		view_list: viewConfig.view_list,
 	};
 
 	return `<!-- wp:cortext/data-view ${ JSON.stringify( attributes ) } /-->`;
 }
 
-function createOwnerDataViewBlockMarkup( collectionId, viewOverrides = {} ) {
-	const attributes = {
-		collectionId,
-		align: 'full',
-		view: {
-			type: 'table',
-			fields: [],
-			sort: null,
-			filters: [],
-			calculations: {},
-			perPage: 25,
-			page: 1,
-			search: '',
-			layout: {},
-			...viewOverrides,
-		},
-	};
-
-	return `<!-- wp:cortext/data-view ${ JSON.stringify( attributes ) } /-->`;
+function columnHeaderLabel( scope, label ) {
+	return scope
+		.locator( '.cortext-column-header-label' )
+		.filter( { hasText: new RegExp( `^${ label }$` ) } );
 }
 
 function createEmptyDataViewBlockMarkup() {
@@ -836,6 +840,8 @@ test.describe( 'Collection view block', () => {
 			expect( saved.content.raw ).toContain(
 				`"collectionId":${ fixture.collection.id }`
 			);
+			expect( saved.content.raw ).toContain( '"active_view":"default"' );
+			expect( saved.content.raw ).toContain( '"view_list"' );
 			expect( saved.content.raw ).toContain(
 				`"field-${ fixture.field.id }"`
 			);
@@ -855,6 +861,570 @@ test.describe( 'Collection view block', () => {
 			await deleteIfCreated(
 				requestUtils,
 				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.field && `/wp/v2/crtxt_fields/${ fixture.field.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
+	test( 'opens a block saved with a single view as its first named view', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+
+		try {
+			Object.assign(
+				fixture,
+				await createCollectionFixture( requestUtils )
+			);
+
+			const fieldKey = `field-${ fixture.field.id }`;
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Single view page',
+					status: 'private',
+					content: `<!-- wp:cortext/data-view ${ JSON.stringify( {
+						collectionId: fixture.collection.id,
+						view: {
+							type: 'table',
+							fields: [ 'title', fieldKey ],
+							sort: null,
+							filters: [],
+							perPage: 25,
+							search: '',
+							layout: {},
+						},
+					} ) } /-->`,
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			await expect(
+				canvas.getByRole( 'button', { name: 'Table', exact: true } )
+			).toHaveAttribute( 'aria-pressed', 'true', { timeout: 15_000 } );
+			await expect( columnHeaderLabel( canvas, 'Author' ) ).toBeVisible();
+
+			await canvas.getByRole( 'button', { name: 'New view' } ).click();
+			await expect(
+				canvas.getByRole( 'button', { name: 'View', exact: true } )
+			).toHaveAttribute( 'aria-pressed', 'true' );
+
+			const attributes = await getParentDataViewAttributes( page );
+			expect(
+				attributes.view_list.map( ( entry ) => entry.title )
+			).toEqual( [ 'Table', 'View' ] );
+			expect( attributes.view_list[ 0 ].view.fields ).toEqual( [
+				'title',
+				fieldKey,
+			] );
+
+			// Wait for Cortext's own autosave of the block change.
+			await expect
+				.poll(
+					async () => {
+						const saved = await requestUtils.rest( {
+							path: `/wp/v2/crtxt_documents/${ fixture.page.id }`,
+							params: { context: 'edit' },
+						} );
+						const match = saved.content.raw.match(
+							/<!-- wp:cortext\/data-view (\{.*\}) \/-->/
+						);
+						const savedAttributes = JSON.parse( match[ 1 ] );
+						return {
+							views: savedAttributes.view_list?.length ?? 0,
+							hasSingleView: 'view' in savedAttributes,
+						};
+					},
+					{ timeout: 15_000 }
+				)
+				.toEqual( { views: 2, hasSingleView: false } );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.field && `/wp/v2/crtxt_fields/${ fixture.field.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
+	test( 'switches and persists independent named views in inline blocks', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+
+		try {
+			Object.assign(
+				fixture,
+				await createCollectionFixture( requestUtils )
+			);
+
+			const fieldKey = `field-${ fixture.field.id }`;
+			const viewConfig = {
+				default_view: {
+					type: 'table',
+					fields: [],
+					sort: null,
+					filters: [],
+					calculations: {},
+					perPage: 25,
+					layout: { density: 'compact' },
+					rowDetailMode: 'side',
+				},
+				default_layouts: {
+					table: { layout: { density: 'compact' } },
+					grid: { layout: { previewSize: 230 } },
+					list: {},
+				},
+				active_view: 'default',
+				view_list: [
+					{
+						slug: 'default',
+						title: 'Authors',
+						view: {
+							type: 'table',
+							fields: [ 'title', fieldKey ],
+							sort: { field: fieldKey, direction: 'asc' },
+							filters: [],
+							calculations: {},
+							perPage: 25,
+							search: 'Le Guin',
+							layout: {
+								density: 'compact',
+								styles: {
+									[ fieldKey ]: { width: 260 },
+								},
+							},
+							rowDetailMode: 'side',
+						},
+					},
+					{
+						slug: 'view-1',
+						title: 'Titles',
+						view: {
+							type: 'table',
+							fields: [ 'title' ],
+							sort: null,
+							filters: [],
+							calculations: {},
+							perPage: 25,
+							layout: { density: 'compact' },
+							rowDetailMode: 'modal',
+						},
+					},
+				],
+			};
+
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Named inline views page',
+					status: 'private',
+					content: createNamedDataViewBlockMarkup(
+						fixture.collection.id,
+						viewConfig
+					),
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+
+			await page.waitForFunction(
+				( postId ) =>
+					window.wp?.data
+						?.select( 'core/editor' )
+						?.getCurrentPostId?.() === postId,
+				fixture.page.id,
+				{ timeout: 15_000 }
+			);
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			await expect(
+				canvas.getByRole( 'button', { name: 'Authors', exact: true } )
+			).toHaveAttribute( 'aria-pressed', 'true' );
+			await expect( columnHeaderLabel( canvas, 'Author' ) ).toBeVisible();
+			await expect(
+				canvas.getByText( 'Ursula K. Le Guin' )
+			).toBeVisible();
+
+			await canvas
+				.getByRole( 'button', { name: 'Titles', exact: true } )
+				.click();
+			await expect(
+				canvas.getByRole( 'button', { name: 'Titles', exact: true } )
+			).toHaveAttribute( 'aria-pressed', 'true' );
+			await expect(
+				columnHeaderLabel( canvas, 'Author' )
+			).not.toBeVisible();
+
+			await canvas
+				.getByRole( 'button', { name: 'Actions for Titles' } )
+				.click();
+			await page.getByLabel( 'View name' ).fill( 'Short list' );
+			await page.getByRole( 'button', { name: 'Rename' } ).click();
+			await expect(
+				canvas.getByRole( 'button', {
+					name: 'Short list',
+					exact: true,
+				} )
+			).toHaveAttribute( 'aria-pressed', 'true' );
+
+			await canvas
+				.getByRole( 'button', { name: 'Actions for Short list' } )
+				.click();
+			await page.getByRole( 'menuitem', { name: 'Duplicate' } ).click();
+			await expect(
+				canvas.getByRole( 'button', {
+					name: 'Copy of Short list',
+					exact: true,
+				} )
+			).toHaveAttribute( 'aria-pressed', 'true' );
+
+			await canvas
+				.getByRole( 'button', {
+					name: 'Actions for Copy of Short list',
+				} )
+				.click();
+			await page.getByRole( 'menuitem', { name: 'Delete' } ).click();
+			await expect(
+				canvas.getByRole( 'button', {
+					name: 'Copy of Short list',
+					exact: true,
+				} )
+			).toHaveCount( 0 );
+
+			await canvas
+				.getByRole( 'button', { name: 'Actions for Short list' } )
+				.click();
+			await page.getByRole( 'menuitem', { name: 'Move left' } ).click();
+			const tabs = canvas.locator( '.cortext-collection-view-bar__tab' );
+			await expect( tabs.nth( 0 ) ).toContainText( 'Short list' );
+			await expect( tabs.nth( 1 ) ).toContainText( 'Authors' );
+
+			// Cortext autosaves block changes. Wait for that save instead of
+			// starting a second one that can race it with an older view list.
+			await expect
+				.poll(
+					async () => {
+						const saved = await requestUtils.rest( {
+							path: `/wp/v2/crtxt_documents/${ fixture.page.id }`,
+							params: { context: 'edit' },
+						} );
+						const raw = saved.content.raw;
+						return {
+							active: raw.includes( '"active_view":"view-1"' ),
+							order:
+								raw.indexOf( '"Short list"' ) <
+								raw.indexOf( '"Authors"' ),
+							field: raw.includes( fieldKey ),
+						};
+					},
+					{ timeout: 15_000 }
+				)
+				.toEqual( { active: true, order: true, field: true } );
+
+			await page.reload();
+			await expect(
+				canvas.getByRole( 'button', {
+					name: 'Short list',
+					exact: true,
+				} )
+			).toHaveAttribute( 'aria-pressed', 'true', { timeout: 15_000 } );
+			await expect(
+				columnHeaderLabel( canvas, 'Author' )
+			).not.toBeVisible();
+
+			await canvas
+				.getByRole( 'button', { name: 'Authors', exact: true } )
+				.click();
+			await expect( columnHeaderLabel( canvas, 'Author' ) ).toBeVisible();
+			await expect(
+				canvas.getByText( 'Ursula K. Le Guin' )
+			).toBeVisible();
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.field && `/wp/v2/crtxt_fields/${ fixture.field.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
+	test( 'opens rows with the row detail mode of the active named view', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+
+		try {
+			Object.assign(
+				fixture,
+				await createCollectionFixture( requestUtils )
+			);
+
+			const fieldKey = `field-${ fixture.field.id }`;
+			const namedView = ( slug, title, rowDetailMode ) => ( {
+				slug,
+				title,
+				view: {
+					type: 'table',
+					fields: [ 'title', fieldKey ],
+					sort: null,
+					filters: [],
+					perPage: 25,
+					layout: { density: 'compact' },
+					rowDetailMode,
+				},
+			} );
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Named views row detail page',
+					status: 'private',
+					content: createNamedDataViewBlockMarkup(
+						fixture.collection.id,
+						{
+							active_view: 'default',
+							view_list: [
+								namedView( 'default', 'Peek', 'side' ),
+								namedView( 'view-1', 'Focus', 'modal' ),
+							],
+						}
+					),
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.page.id }`
+			);
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			const row = dataViewTableRow( canvas, 'The Left Hand of Darkness' );
+			const modalDetail = page.locator( '.cortext-row-detail--modal' );
+			const openRow = async () => {
+				await expect( row ).toBeVisible( { timeout: 15_000 } );
+				await row.hover();
+				await row.locator( '.cortext-title-cell__open' ).click();
+			};
+
+			await openRow();
+			const sideDetail = page.getByRole( 'dialog', { name: 'Detail' } );
+			await expect( sideDetail ).toBeVisible();
+			await expect( modalDetail ).toHaveCount( 0 );
+			await sideDetail
+				.getByRole( 'button', { name: 'Close' } )
+				.first()
+				.click();
+			await expect( sideDetail ).toBeHidden();
+
+			await canvas
+				.getByRole( 'button', { name: 'Focus', exact: true } )
+				.click();
+			await expect(
+				canvas.getByRole( 'button', { name: 'Focus', exact: true } )
+			).toHaveAttribute( 'aria-pressed', 'true' );
+			await openRow();
+			await expect( modalDetail ).toBeVisible();
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.field && `/wp/v2/crtxt_fields/${ fixture.field.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
+	test( 'persists full-page named views through the collection views endpoint', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+
+		try {
+			Object.assign(
+				fixture,
+				await createCollectionFixture( requestUtils )
+			);
+
+			const fieldKey = `field-${ fixture.field.id }`;
+			await requestUtils.rest( {
+				method: 'PUT',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/views`,
+				data: {
+					active_view: 'default',
+					view_list: [
+						{
+							slug: 'default',
+							title: 'Full authors',
+							view: {
+								type: 'table',
+								fields: [ 'title', fieldKey ],
+								sort: null,
+								filters: [],
+								calculations: {},
+								perPage: 25,
+								layout: { density: 'compact' },
+								rowDetailMode: 'side',
+							},
+						},
+						{
+							slug: 'view-1',
+							title: 'Full titles',
+							view: {
+								type: 'table',
+								fields: [ 'title' ],
+								sort: null,
+								filters: [],
+								calculations: {},
+								perPage: 25,
+								layout: { density: 'compact' },
+								rowDetailMode: 'modal',
+							},
+						},
+					],
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.collection.slug }-${ fixture.collection.id }`
+			);
+
+			await page.waitForFunction(
+				( postId ) =>
+					window.wp?.data
+						?.select( 'core/editor' )
+						?.getCurrentPostId?.() === postId,
+				fixture.collection.id,
+				{ timeout: 15_000 }
+			);
+
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			await expect(
+				canvas.getByRole( 'button', {
+					name: 'Full authors',
+					exact: true,
+				} )
+			).toHaveAttribute( 'aria-pressed', 'true', { timeout: 15_000 } );
+			await expect( columnHeaderLabel( canvas, 'Author' ) ).toBeVisible();
+
+			await canvas
+				.getByRole( 'button', { name: 'Full titles', exact: true } )
+				.click();
+			await expect(
+				canvas.getByRole( 'button', {
+					name: 'Full titles',
+					exact: true,
+				} )
+			).toHaveAttribute( 'aria-pressed', 'true' );
+			await expect(
+				columnHeaderLabel( canvas, 'Author' )
+			).not.toBeVisible();
+
+			await canvas
+				.getByRole( 'button', { name: 'Actions for Full titles' } )
+				.click();
+			await page.getByLabel( 'View name' ).fill( 'Short full list' );
+			await page.keyboard.press( 'Tab' );
+			await expect(
+				canvas.getByRole( 'button', {
+					name: 'Short full list',
+					exact: true,
+				} )
+			).toHaveAttribute( 'aria-pressed', 'true' );
+			await expect
+				.poll( async () => {
+					const stored = await requestUtils.rest( {
+						path: `/cortext/v1/collections/${ fixture.collection.id }/views`,
+					} );
+					return {
+						activeView: stored.active_view,
+						activeTitle:
+							stored.view_list.find(
+								( view ) => view.slug === stored.active_view
+							)?.title ?? '',
+					};
+				} )
+				.toEqual( {
+					activeView: 'view-1',
+					activeTitle: 'Short full list',
+				} );
+
+			await page.reload();
+			await expect(
+				canvas.getByRole( 'button', {
+					name: 'Short full list',
+					exact: true,
+				} )
+			).toHaveAttribute( 'aria-pressed', 'true', { timeout: 15_000 } );
+			await expect(
+				columnHeaderLabel( canvas, 'Author' )
+			).not.toBeVisible();
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
 			);
 			await deleteIfCreated(
 				requestUtils,
@@ -932,7 +1502,7 @@ test.describe( 'Collection view block', () => {
 		}
 	} );
 
-	test( 'hides the parent toolbar only when it overlaps a DataViews menu in the iframe', async ( {
+	test( 'hides the parent toolbar only when it overlaps a field menu in the iframe', async ( {
 		admin,
 		page,
 		requestUtils,
@@ -940,7 +1510,7 @@ test.describe( 'Collection view block', () => {
 		const fixture = {};
 
 		try {
-			await page.setViewportSize( { width: 1440, height: 1200 } );
+			await page.setViewportSize( { width: 1100, height: 1200 } );
 			Object.assign(
 				fixture,
 				await createCollectionFixture( requestUtils )
@@ -982,18 +1552,42 @@ test.describe( 'Collection view block', () => {
 			const parentToolbar = page.locator(
 				'.cortext-canvas__block-canvas .block-editor-block-contextual-toolbar'
 			);
-			const titleHeader = dataViews
-				.first()
-				.getByRole( 'columnheader', { name: /Title/ } );
-			const titleDragHandle = titleHeader.locator(
-				'.cortext-column-drag-handle'
-			);
-			const openMenu = canvas
-				.locator( '[data-dialog][role="menu"][data-open]' )
+			const selectDataViewBlock = ( blockIndex ) =>
+				page.evaluate( ( index ) => {
+					const dataViewBlocks = window.wp.data
+						.select( 'core/block-editor' )
+						.getBlocks()
+						.filter(
+							( block ) => block.name === 'cortext/data-view'
+						);
+					if ( dataViewBlocks.length !== 2 ) {
+						throw new Error(
+							'Expected exactly two DataView blocks.'
+						);
+					}
+					window.wp.data
+						.dispatch( 'core/block-editor' )
+						.selectBlock( dataViewBlocks[ index ].clientId );
+				}, blockIndex );
+			// Cortext's field menus render inside the editor iframe, where the
+			// parent toolbar can cover them. DataViews menus render in the
+			// parent document's overlay slot, above the toolbar.
+			const fieldMenu = canvas
+				.locator( '[role="menu"][data-open]' )
 				.first();
+			const dataViewsMenu = page
+				.locator(
+					'[data-wp-compat-overlay-slot] [role="menu"][data-open]'
+				)
+				.first();
+			const upperAuthorTrigger = dataViews
+				.first()
+				.getByRole( 'columnheader', { name: /Author/ } )
+				.locator( '.cortext-column-header-trigger' );
 
-			// Start with no selection. This real click selects the block and opens
-			// its native menu, matching the reported path.
+			// Select the lower block, then open the upper field menu with a
+			// synthetic click so the selection stays put. The lower block's
+			// toolbar overlaps the menu, matching the screenshot.
 			await page.evaluate( () => {
 				window.wp.data
 					.dispatch( 'core/block-editor' )
@@ -1001,53 +1595,67 @@ test.describe( 'Collection view block', () => {
 			} );
 			await expect( parentToolbar ).toBeHidden();
 			await startParentToolbarOverlapFlashLog( page );
-			await titleDragHandle.click();
-			await expect( openMenu ).toBeVisible();
-			await expect( parentToolbar ).toHaveCount( 1 );
-			expect(
-				await toolbarMenuGeometry( parentToolbar, openMenu )
-			).toMatchObject( { overlaps: false } );
+			await selectDataViewBlock( 1 );
 			await expect( parentToolbar ).toBeVisible();
-
-			// Keep the menu open and select the lower block. Its toolbar now overlaps
-			// the upper menu, matching the screenshot.
-			await page.evaluate( () => {
-				const dataViewBlocks = window.wp.data
-					.select( 'core/block-editor' )
-					.getBlocks()
-					.filter( ( block ) => block.name === 'cortext/data-view' );
-				if ( dataViewBlocks.length !== 2 ) {
-					throw new Error( 'Expected exactly two DataView blocks.' );
-				}
-				window.wp.data
-					.dispatch( 'core/block-editor' )
-					.selectBlock( dataViewBlocks[ 1 ].clientId );
-			} );
-			await expect( openMenu ).toBeVisible();
+			await upperAuthorTrigger.dispatchEvent( 'click' );
+			await expect( fieldMenu ).toBeVisible();
 			await expect( parentToolbar ).toHaveCount( 1 );
 			expect(
-				await toolbarMenuGeometry( parentToolbar, openMenu )
+				await toolbarMenuGeometry( parentToolbar, fieldMenu )
 			).toMatchObject( { overlaps: true } );
 			await expect( parentToolbar ).toBeHidden();
 			expect( await stopParentToolbarOverlapFlashLog( page ) ).toEqual(
 				[]
 			);
 
-			await openMenu.press( 'Escape' );
-			await expect( openMenu ).toHaveCount( 0 );
+			await fieldMenu.press( 'Escape' );
+			await expect( fieldMenu ).toHaveCount( 0 );
 			await expect( parentToolbar ).toBeVisible();
+
+			// The same overlap with a DataViews menu keeps the toolbar, because
+			// the menu paints above it.
+			await dataViews
+				.first()
+				.getByRole( 'columnheader', { name: /Title/ } )
+				.locator( '.cortext-column-drag-handle' )
+				.click();
+			await expect( dataViewsMenu ).toBeVisible();
+			await selectDataViewBlock( 1 );
+			await expect( dataViewsMenu ).toBeVisible();
+			const dataViewsMenuGeometry = await toolbarMenuGeometry(
+				parentToolbar,
+				dataViewsMenu
+			);
+			expect( dataViewsMenuGeometry ).toMatchObject( { overlaps: true } );
+			await expect( parentToolbar ).toBeVisible();
+			expect(
+				await page.evaluate( ( { menuBox, toolbarBox } ) => {
+					const left = Math.max( menuBox.x, toolbarBox.x );
+					const right = Math.min(
+						menuBox.x + menuBox.width,
+						toolbarBox.x + toolbarBox.width
+					);
+					const top = Math.max( menuBox.y, toolbarBox.y );
+					const bottom = Math.min(
+						menuBox.y + menuBox.height,
+						toolbarBox.y + toolbarBox.height
+					);
+					return Boolean(
+						document
+							.elementFromPoint(
+								( left + right ) / 2,
+								( top + bottom ) / 2
+							)
+							?.closest( '[role="menu"]' )
+					);
+				}, dataViewsMenuGeometry )
+			).toBe( true );
+			await dataViewsMenu.press( 'Escape' );
+			await expect( dataViewsMenu ).toHaveCount( 0 );
 
 			// Select the upper block and open the lower custom menu. They are far
 			// enough apart that the toolbar should stay visible.
-			await page.evaluate( () => {
-				const dataViewBlocks = window.wp.data
-					.select( 'core/block-editor' )
-					.getBlocks()
-					.filter( ( block ) => block.name === 'cortext/data-view' );
-				window.wp.data
-					.dispatch( 'core/block-editor' )
-					.selectBlock( dataViewBlocks[ 0 ].clientId );
-			} );
+			await selectDataViewBlock( 0 );
 			await expect( parentToolbar ).toBeVisible();
 
 			const authorTrigger = dataViews
@@ -1058,17 +1666,17 @@ test.describe( 'Collection view block', () => {
 			// Use a synthetic click so the upper block stays selected.
 			await authorTrigger.dispatchEvent( 'click' );
 
-			await expect( openMenu ).toBeVisible();
+			await expect( fieldMenu ).toBeVisible();
 			await expect(
-				openMenu.getByRole( 'menuitem', { name: 'Rename' } )
+				fieldMenu.getByRole( 'menuitem', { name: 'Rename' } )
 			).toBeVisible();
 			expect(
-				await toolbarMenuGeometry( parentToolbar, openMenu )
+				await toolbarMenuGeometry( parentToolbar, fieldMenu )
 			).toMatchObject( { overlaps: false } );
 			await expect( parentToolbar ).toBeVisible();
 
-			await openMenu.press( 'Escape' );
-			await expect( openMenu ).toHaveCount( 0 );
+			await fieldMenu.press( 'Escape' );
+			await expect( fieldMenu ).toHaveCount( 0 );
 			await expect( parentToolbar ).toBeVisible();
 		} finally {
 			await page.evaluate( () => {
@@ -1400,8 +2008,9 @@ test.describe( 'Collection view block', () => {
 					const attributes =
 						await getParentDataViewAttributes( page );
 					return {
-						active: attributes.view?.layout?.density,
-						stored: attributes.view?.layoutByType?.grid?.density,
+						active: activeNamedView( attributes )?.layout?.density,
+						stored: activeNamedView( attributes )?.layoutByType
+							?.grid?.density,
 					};
 				} )
 				.toEqual( { active: 'comfortable', stored: 'comfortable' } );
@@ -1442,8 +2051,9 @@ test.describe( 'Collection view block', () => {
 					const attributes =
 						await getParentDataViewAttributes( page );
 					return {
-						active: attributes.view?.layout?.density,
-						stored: attributes.view?.layoutByType?.grid?.density,
+						active: activeNamedView( attributes )?.layout?.density,
+						stored: activeNamedView( attributes )?.layoutByType
+							?.grid?.density,
 					};
 				} )
 				.toEqual( { active: 'comfortable', stored: 'comfortable' } );
@@ -1534,7 +2144,7 @@ test.describe( 'Collection view block', () => {
 
 			await alphaCard.hover();
 			const alphaCheckbox = alphaCard.locator(
-				'> .dataviews-selection-checkbox input'
+				'> .dataviews-selection-checkbox'
 			);
 			await expect( alphaCheckbox ).toBeVisible();
 			await alphaCheckbox.check();
@@ -1545,7 +2155,7 @@ test.describe( 'Collection view block', () => {
 
 			await betaCard.hover();
 			const betaCheckbox = betaCard.locator(
-				'> .dataviews-selection-checkbox input'
+				'> .dataviews-selection-checkbox'
 			);
 			await expect( betaCheckbox ).toBeVisible();
 			await betaCheckbox.check();
@@ -1657,7 +2267,7 @@ test.describe( 'Collection view block', () => {
 				const selectionControls = [
 					tableView
 						.locator(
-							'thead .dataviews-view-table-selection-checkbox'
+							'thead .dataviews-view-table__checkbox-column [role="checkbox"]'
 						)
 						.first(),
 					tableView
@@ -1676,13 +2286,11 @@ test.describe( 'Collection view block', () => {
 						'pointer-events',
 						'auto'
 					);
-					await expect( control.locator( 'input' ) ).toBeVisible();
+					await expect( control ).toBeVisible();
 				}
 
-				const tableRowCheckbox =
-					selectionControls[ 1 ].locator( 'input' );
-				const gridCardCheckbox =
-					selectionControls[ 2 ].locator( 'input' );
+				const tableRowCheckbox = selectionControls[ 1 ];
+				const gridCardCheckbox = selectionControls[ 2 ];
 				await tableRowCheckbox.check();
 				await gridCardCheckbox.check();
 				await expect( tableRowCheckbox ).toBeChecked();
@@ -2381,13 +2989,22 @@ test.describe( 'Collection view block', () => {
 						window.wp.data
 							.dispatch( 'core/block-editor' )
 							.updateBlockAttributes( block.clientId, {
-								view: {
-									...block.attributes.view,
-									sort: {
-										field: 'title',
-										direction: 'asc',
-									},
-								},
+								view_list: block.attributes.view_list.map(
+									( entry ) =>
+										entry.slug ===
+										block.attributes.active_view
+											? {
+													...entry,
+													view: {
+														...entry.view,
+														sort: {
+															field: 'title',
+															direction: 'asc',
+														},
+													},
+											  }
+											: entry
+								),
 							} );
 					} );
 					await expect
@@ -2988,10 +3605,13 @@ test.describe( 'Collection view block', () => {
 			await tableRow
 				.getByRole( 'button', { name: 'Actions' } )
 				.click( { force: true } );
-			const actionsMenu = canvas
-				.locator( '[data-dialog][role="menu"][data-open]' )
+			// DataViews menus render in the parent document's overlay slot.
+			const actionsMenu = page
+				.locator(
+					'[data-wp-compat-overlay-slot] [role="menu"][data-open]'
+				)
 				.first();
-			const trashMenuItem = canvas.getByRole( 'menuitem', {
+			const trashMenuItem = actionsMenu.getByRole( 'menuitem', {
 				name: 'Trash',
 			} );
 			await expect( actionsMenu ).toBeVisible();
@@ -3101,7 +3721,12 @@ test.describe( 'Collection view block', () => {
 						`/wp-json/cortext/v1/documents/${ fixture.entry.id }/duplicate`
 					)
 			);
-			await canvas.getByRole( 'menuitem', { name: 'Duplicate' } ).click();
+			await page
+				.locator(
+					'[data-wp-compat-overlay-slot] [role="menu"][data-open]'
+				)
+				.getByRole( 'menuitem', { name: 'Duplicate' } )
+				.click();
 			const duplicateResponse = await duplicateResponsePromise;
 			expect( duplicateResponse.ok() ).toBe( true );
 			const duplicateEnvelope = await duplicateResponse.json();
@@ -3235,7 +3860,7 @@ test.describe( 'Collection view block', () => {
 
 			await expect( canvas.getByText( 'No results' ) ).toBeVisible();
 			await expect(
-				canvas.getByRole( 'button', { name: 'New' } )
+				canvas.getByRole( 'button', { name: 'New', exact: true } )
 			).toBeVisible();
 
 			// The placeholder creates the collection document immediately and
@@ -3410,10 +4035,10 @@ test.describe( 'Collection view block', () => {
 				search: 'preserved',
 				layout: { density: 'comfortable' },
 			};
-			const blockMarkup = `<!-- wp:cortext/data-view ${ JSON.stringify( {
-				collectionId: fixture.collection.id,
-				view: staleView,
-			} ) } /-->`;
+			const blockMarkup = createDataViewBlockMarkup(
+				fixture.collection.id,
+				staleView
+			);
 
 			fixture.page = await requestUtils.rest( {
 				method: 'POST',
@@ -3689,18 +4314,17 @@ test.describe( 'Collection view block', () => {
 				const selector = element.querySelector(
 					'.dataviews-pagination__page-select'
 				);
-				const [ pageLabel, currentPage, totalLabel ] =
-					selector.children;
-				const buttons = element.querySelector( ':scope > :last-child' );
-				const select = element.querySelector(
-					'.components-select-control__input'
+				const pageLabel = selector.firstElementChild;
+				const totalLabel = selector.lastElementChild;
+				const currentPage = selector.querySelector(
+					'.dataviews-pagination__page-select-trigger'
 				);
-				const container = element.querySelector(
-					'.components-input-control__container'
+				const buttons = element.querySelector(
+					'.dataviews-pagination__page-navigation'
 				);
-				const suffix = element.querySelector(
-					'.components-input-control__suffix'
-				);
+				const container = currentPage;
+				const select = currentPage.querySelector( '[role="combobox"]' );
+				const suffix = select.querySelector( 'svg' );
 				const lineCount = ( node ) => {
 					const range = node.ownerDocument.createRange();
 					range.selectNodeContents( node );
@@ -3785,16 +4409,12 @@ test.describe( 'Collection view block', () => {
 			);
 
 			await alphaRow.hover();
-			await alphaRow
-				.locator( '.dataviews-selection-checkbox input' )
-				.check();
+			await alphaRow.locator( '.dataviews-selection-checkbox' ).check();
 			await expect(
 				canvas.getByText( '1 document selected' )
 			).toBeVisible();
 			await betaRow.hover();
-			await betaRow
-				.locator( '.dataviews-selection-checkbox input' )
-				.check();
+			await betaRow.locator( '.dataviews-selection-checkbox' ).check();
 			await expect(
 				canvas.getByText( '2 documents selected' )
 			).toBeVisible();
@@ -4414,8 +5034,9 @@ test.describe( 'Collection view block', () => {
 			await expect
 				.poll(
 					async () =>
-						( await getParentDataViewAttributes( page ) ).view
-							?.rowDetailMode
+						activeNamedView(
+							await getParentDataViewAttributes( page )
+						)?.rowDetailMode
 				)
 				.toBe( 'modal' );
 			await selectParentDataViewBlock( page );
@@ -4700,7 +5321,7 @@ test.describe( 'Collection view block', () => {
 			await tagsLabelButton.click();
 			await expect(
 				detailCanvas.getByRole( 'menuitem', {
-					name: 'Manage choices',
+					name: 'Edit options…',
 				} )
 			).toBeVisible();
 			await expect(
@@ -6493,9 +7114,9 @@ test.describe( 'Collection view block', () => {
 					headerEl.parentElement.children
 				).indexOf( headerEl );
 				const col =
-					tableEl?.querySelector( 'colgroup' )?.children?.[
-						headerIndex
-					] ?? null;
+					tableEl?.querySelectorAll(
+						'colgroup > col:not(.dataviews-view-table__col-scroll-fade)'
+					)[ headerIndex ] ?? null;
 				const bodyCell =
 					tableEl?.querySelector(
 						`tbody > tr > *:nth-child(${ headerIndex + 1 })`
@@ -6590,25 +7211,30 @@ test.describe( 'Collection view block', () => {
 			const fieldKey = `field-${ fixture.field.id }`;
 
 			await requestUtils.rest( {
-				method: 'POST',
-				path: `/wp/v2/crtxt_documents/${ fixture.collection.id }`,
+				method: 'PUT',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/views`,
 				data: {
-					content: createOwnerDataViewBlockMarkup(
-						fixture.collection.id,
+					active_view: 'default',
+					view_list: [
 						{
-							fields: [ 'title', fieldKey ],
-							layout: {
-								density: 'compact',
-								styles: {
-									[ fieldKey ]: {
-										width: 80,
-										minWidth: 80,
-										maxWidth: 80,
+							slug: 'default',
+							title: 'Table',
+							view: {
+								type: 'table',
+								fields: [ 'title', fieldKey ],
+								layout: {
+									density: 'compact',
+									styles: {
+										[ fieldKey ]: {
+											width: 80,
+											minWidth: 80,
+											maxWidth: 80,
+										},
 									},
 								},
 							},
-						}
-					),
+						},
+					],
 				},
 			} );
 
@@ -6656,27 +7282,21 @@ test.describe( 'Collection view block', () => {
 				)
 				.toBeGreaterThan( initialRenderedWidth + 100 );
 
-			await page.evaluate( async () => {
-				await window.wp.data.dispatch( 'core/editor' ).savePost();
-			} );
-			await page.waitForFunction(
-				() => ! window.wp.data.select( 'core/editor' ).isSavingPost()
-			);
-
-			const saved = await requestUtils.rest( {
-				path: `/wp/v2/crtxt_documents/${ fixture.collection.id }`,
-				params: { context: 'edit' },
-			} );
-			const widthMatch = saved.content.raw.match(
-				new RegExp( `"${ fieldKey }":\\{[^}]*"width":(\\d+)` )
-			);
-			expect( widthMatch ).not.toBeNull();
-			expect( Number( widthMatch[ 1 ] ) ).toBeGreaterThan( 80 );
-			const maxWidthMatch = saved.content.raw.match(
-				new RegExp( `"${ fieldKey }":\\{[^}]*"maxWidth":(\\d+)` )
-			);
-			expect( maxWidthMatch ).not.toBeNull();
-			expect( Number( maxWidthMatch[ 1 ] ) ).toBe( 1200 );
+			// Full-page collections keep their views in collection meta, saved
+			// through the collection views endpoint rather than post content.
+			const storedStyle = async () => {
+				const stored = await requestUtils.rest( {
+					path: `/cortext/v1/collections/${ fixture.collection.id }/views`,
+				} );
+				return (
+					activeNamedView( stored )?.layout?.styles?.[ fieldKey ] ??
+					{}
+				);
+			};
+			await expect
+				.poll( async () => ( await storedStyle() ).width ?? 0 )
+				.toBeGreaterThan( 80 );
+			expect( ( await storedStyle() ).maxWidth ).toBe( 1200 );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,

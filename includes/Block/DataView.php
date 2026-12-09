@@ -13,10 +13,18 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Frontend\Assets;
 use Cortext\PostType\Document;
+use Cortext\Collections\ViewConfig;
+use Cortext\Rest\RowsFilterQuery;
+use Cortext\Rest\SavedViewToken;
+use WP_Block;
+use WP_REST_Request;
 
 final class DataView {
 
 	public const BLOCK_NAME = 'cortext/data-view';
+
+	private const ROWS_ROUTE   = '/cortext/v1/rows';
+	private const MAX_PER_PAGE = 100;
 
 	public function register(): void {
 		add_action( 'init', array( $this, 'register_block' ) );
@@ -54,12 +62,13 @@ final class DataView {
 	 * Outputs a container div with the block attributes as inline JSON.
 	 * The frontend JS hydrates an interactive DataViews instance into it.
 	 *
-	 * @param array  $attributes Block attributes.
-	 * @param string $content    Inner block content (unused).
+	 * @param array         $attributes Block attributes.
+	 * @param string        $content    Inner block content (unused).
+	 * @param WP_Block|null $block      Block instance, for the post context.
 	 * @return string HTML output.
 	 */
-	// phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed
-	public function render( array $attributes, string $content ): string {
+	// phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundBeforeLastUsed
+	public function render( array $attributes, string $content, ?WP_Block $block = null ): string {
 		$collection_id = $attributes['collectionId'] ?? 0;
 		if ( ! $collection_id ) {
 			return '';
@@ -76,12 +85,14 @@ final class DataView {
 
 		Assets::enqueue_frontend_runtime();
 
-		// Escape <, >, and & so a `view` attribute containing `</script>` can't
-		// break out of the inline JSON island below.
+		$view = $this->public_view( $attributes, $block );
+
+		// Escape <, >, and & so a saved view or a row containing
+		// `</script>` can't break out of the inline JSON island below.
 		$init_data = wp_json_encode(
 			array(
-				'collectionId' => $collection_id,
-				'view'         => $attributes['view'] ?? array(),
+				'view' => $view,
+				'rows' => self::rows_init( (int) $collection_id, $view ),
 			),
 			JSON_HEX_TAG | JSON_HEX_AMP
 		);
@@ -95,5 +106,140 @@ final class DataView {
 			$wrapper_attributes,
 			$init_data
 		);
+	}
+
+	/**
+	 * How the public view loads its rows, worked out here so the browser's
+	 * first request is already the right one.
+	 *
+	 * `pages` asks the server for one page at a time, with the saved search
+	 * and filters signed into `query`. `all` loads every row and leaves the
+	 * rest to the browser: the board shows every row, and a group or filter
+	 * the server can't run needs them all.
+	 *
+	 * For logged-out visitors the first page comes along, so the view paints
+	 * without waiting for the network. Logged-in visitors fetch it instead:
+	 * rows can show relations they can read and visitors can't, and the page
+	 * HTML may end up in a cache.
+	 *
+	 * @param int   $collection_id Collection post ID.
+	 * @param array $view          The block's saved view.
+	 * @return array{url:string,mode:string,query:array,firstPage:array|null}
+	 */
+	private static function rows_init( int $collection_id, array $view ): array {
+		$row_query = new RowsFilterQuery();
+		$schema    = $row_query->field_schema_for( $collection_id );
+		$query     = array(
+			'trait'   => $collection_id,
+			'context' => 'view',
+		);
+
+		$sort = self::server_order( $view['sort'] ?? null, $schema );
+		if ( null !== $sort ) {
+			$query['sort'] = $sort;
+		}
+		$group_by = $view['groupBy'] ?? null;
+		$group    = self::server_order( $group_by, $schema );
+		if ( null !== $group ) {
+			$query['group'] = $group;
+		}
+
+		$saved_view = SavedViewToken::args_for( $collection_id, $view );
+		$filters    = $row_query->expand_status_groups( $view['filters'] ?? array(), $schema );
+		$loads_all  = 'board' === ( $view['type'] ?? '' )
+			|| ( ! empty( $group_by['field'] ) && null === $group )
+			|| is_wp_error( $row_query->compile_filters( $filters, $schema, $collection_id ) );
+
+		if ( $loads_all ) {
+			return array(
+				'url'       => rest_url( ltrim( self::ROWS_ROUTE, '/' ) ),
+				'mode'      => 'all',
+				'query'     => $query + array( 'per_page' => self::MAX_PER_PAGE ),
+				'firstPage' => null,
+			);
+		}
+
+		$query += $saved_view + array(
+			'per_page' => min( self::MAX_PER_PAGE, max( 1, (int) ( $view['perPage'] ?? 25 ) ) ),
+		);
+
+		return array(
+			'url'       => rest_url( ltrim( self::ROWS_ROUTE, '/' ) ),
+			'mode'      => 'pages',
+			'query'     => $query,
+			'firstPage' => is_user_logged_in()
+				? null
+				: self::fetch_page( $query + array( 'page' => max( 1, (int) ( $view['page'] ?? 1 ) ) ) ),
+		);
+	}
+
+	/**
+	 * A saved sort or group as the rows endpoint takes it, or null when the
+	 * server can't order by that field. Manual order is the default.
+	 *
+	 * @param mixed $order  Saved `sort` or `groupBy`.
+	 * @param array $schema Field schema from RowsFilterQuery::field_schema_for().
+	 * @return array{field:string,direction:string}|null
+	 */
+	private static function server_order( mixed $order, array $schema ): ?array {
+		$field = is_array( $order ) ? (string) ( $order['field'] ?? '' ) : '';
+		if ( '' === $field || 'manual' === $field || empty( $schema[ $field ]['sortable'] ) ) {
+			return null;
+		}
+
+		return array(
+			'field'     => $field,
+			'direction' => 'desc' === ( $order['direction'] ?? '' ) ? 'desc' : 'asc',
+		);
+	}
+
+	/**
+	 * One page of rows through the REST server, the way core preloads
+	 * editor data, so it matches what the browser would get.
+	 *
+	 * @param array $query Rows request args.
+	 * @return array|null The page, or null when the request fails.
+	 */
+	private static function fetch_page( array $query ): ?array {
+		$request = new WP_REST_Request( 'GET', self::ROWS_ROUTE );
+		$request->set_query_params( $query );
+		$response = rest_do_request( $request );
+		if ( $response->is_error() ) {
+			return null;
+		}
+
+		$data = $response->get_data();
+		return array(
+			'page'       => $query['page'],
+			'rows'       => $data['rows'] ?? array(),
+			'total'      => $data['total'] ?? 0,
+			'totalPages' => $data['totalPages'] ?? 0,
+			'fields'     => $data['fields'] ?? array(),
+		);
+	}
+
+	/**
+	 * The view a visitor sees: the active named view. The collection's owner
+	 * block keeps its views in collection meta; other blocks keep them in
+	 * their attributes. A block saved before named views shows its single
+	 * `view`.
+	 *
+	 * @param array         $attributes Block attributes.
+	 * @param WP_Block|null $block      Block instance, for the post context.
+	 * @return array
+	 */
+	private function public_view( array $attributes, ?WP_Block $block ): array {
+		$collection_id = (int) $attributes['collectionId'];
+		$post_id       = (int) ( $block->context['postId'] ?? 0 );
+
+		if ( $collection_id === $post_id ) {
+			return ViewConfig::active_view( ViewConfig::for_collection( $collection_id ) );
+		}
+		if ( ! isset( $attributes['view_list'] ) && is_array( $attributes['view'] ?? null ) ) {
+			return $attributes['view'];
+		}
+
+		$view_config = ViewConfig::normalize( $attributes, false );
+		return ViewConfig::active_view( is_wp_error( $view_config ) ? ViewConfig::defaults() : $view_config );
 	}
 }

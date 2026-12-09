@@ -22,18 +22,24 @@ async function deleteIfCreated( requestUtils, path ) {
 function dataViewBlockMarkup( collectionId, view ) {
 	return `<!-- wp:cortext/data-view ${ JSON.stringify( {
 		collectionId,
-		view: {
-			type: 'table',
-			fields: [],
-			sort: { field: 'title', direction: 'asc' },
-			filters: [],
-			calculations: {},
-			perPage: 25,
-			page: 1,
-			search: '',
-			layout: {},
-			...view,
-		},
+		active_view: 'default',
+		view_list: [
+			{
+				slug: 'default',
+				title: 'Table',
+				view: {
+					type: 'table',
+					fields: [],
+					sort: { field: 'title', direction: 'asc' },
+					filters: [],
+					calculations: {},
+					perPage: 25,
+					search: '',
+					layout: {},
+					...view,
+				},
+			},
+		],
 	} ) } /-->`;
 }
 
@@ -162,7 +168,11 @@ async function dataViewAttributes( page ) {
 			.select( 'core/block-editor' )
 			.getBlocks()
 			.find( ( entry ) => entry.name === 'cortext/data-view' );
-		return JSON.parse( JSON.stringify( block.attributes ) );
+		const attributes = JSON.parse( JSON.stringify( block.attributes ) );
+		const active = attributes.view_list?.find(
+			( entry ) => entry.slug === attributes.active_view
+		);
+		return { ...attributes, view: active?.view };
 	} );
 }
 

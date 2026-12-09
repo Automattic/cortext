@@ -5,13 +5,13 @@ import apiFetch from '@wordpress/api-fetch';
 import { sanitizeCalculations } from '../components/tableCalculations';
 import { filesFieldIdFromPreview } from '../components/fields/filesPreviewIds';
 import { useCollectionRowsInvalidation } from './rowInvalidation';
+import { fetchRemainingRows } from './fetchRemainingRows';
 
 // tech-debt.md#td-rows-not-in-core-data: collection views read rows from
 // `/cortext/v1/rows`, outside core-data, so this hook manages its own fetch
 // state, exposes a manual refresh() handle, and patches rows from saves.
 
 const CLIENT_PER_PAGE = 100;
-const CLIENT_PAGE_FETCH_CONCURRENCY = 4;
 const MANUAL_SORT_ID = 'manual';
 
 function serverFieldInfo( field ) {
@@ -544,6 +544,7 @@ export default function useCollectionRows(
 		collection: null,
 		calculations: {},
 		paginationInfo: { totalItems: 0, totalPages: 0 },
+		lastValidPage: null,
 		isLoading: false,
 		hasResolved: false,
 		error: null,
@@ -554,6 +555,7 @@ export default function useCollectionRows(
 	stateRef.current = state;
 	const requestIdRef = useRef( 0 );
 	const querySnapshotRef = useRef( null );
+	const loadedQueryKeyRef = useRef( null );
 	const patchSeqRef = useRef( 0 );
 	const patchesRef = useRef( [] );
 	const queryPlan = collectionId
@@ -617,11 +619,13 @@ export default function useCollectionRows(
 	useEffect( () => {
 		if ( ! collectionId ) {
 			querySnapshotRef.current = null;
+			loadedQueryKeyRef.current = null;
 			setState( {
 				data: [],
 				collection: null,
 				calculations: {},
 				paginationInfo: { totalItems: 0, totalPages: 0 },
+				lastValidPage: null,
 				isLoading: false,
 				hasResolved: false,
 				error: null,
@@ -647,6 +651,7 @@ export default function useCollectionRows(
 
 		if ( canReuseRows ) {
 			requestIdRef.current += 1;
+			loadedQueryKeyRef.current = queryKey;
 			setState( ( prev ) => ( {
 				...prev,
 				isLoading: false,
@@ -661,6 +666,7 @@ export default function useCollectionRows(
 
 		setState( ( prev ) => ( {
 			...prev,
+			lastValidPage: null,
 			isLoading: true,
 			hasResolved: false,
 			error: null,
@@ -679,47 +685,16 @@ export default function useCollectionRows(
 					const rows = Array.isArray( firstPage.rows )
 						? [ ...firstPage.rows ]
 						: [];
-					const remainingPages = Array.from(
-						{ length: totalPages - 1 },
-						( _, index ) => index + 2
-					);
-					const remainingPageBodies = [];
-					let nextPageIndex = 0;
-
-					async function fetchNextPages() {
-						while (
-							nextPageIndex < remainingPages.length &&
-							requestId === requestIdRef.current
-						) {
-							const index = nextPageIndex++;
-							const page = remainingPages[ index ];
-							const nextPage = await fetchRowsPage( {
-								...activeQueryPlan.args,
-								page,
-							} );
-							if ( requestId !== requestIdRef.current ) {
-								return;
-							}
-							remainingPageBodies[ index ] = nextPage;
-						}
-					}
-
-					const workerCount = Math.min(
-						CLIENT_PAGE_FETCH_CONCURRENCY,
-						remainingPages.length
-					);
-					await Promise.all(
-						Array.from( { length: workerCount }, fetchNextPages )
+					const remainingRows = await fetchRemainingRows(
+						( page ) =>
+							fetchRowsPage( { ...activeQueryPlan.args, page } ),
+						totalPages,
+						() => requestId === requestIdRef.current
 					);
 					if ( requestId !== requestIdRef.current ) {
 						return;
 					}
-
-					remainingPageBodies.forEach( ( nextPage ) => {
-						if ( Array.isArray( nextPage?.rows ) ) {
-							rows.push( ...nextPage.rows );
-						}
-					} );
+					rows.push( ...remainingRows );
 
 					body = { ...firstPage, rows };
 				}
@@ -728,9 +703,12 @@ export default function useCollectionRows(
 				patchesRef.current = patches.filter(
 					( patch ) => patch.seq > patchSeqAtStart
 				);
+				const rows = Array.isArray( body.rows ) ? body.rows : [];
+				const requestedPage = pageNumber( activeQueryPlan.args.page );
+				loadedQueryKeyRef.current = queryKey;
 				setState( {
 					data: withRowsPatchedSince(
-						Array.isArray( body.rows ) ? body.rows : [],
+						rows,
 						patches,
 						patchSeqAtStart
 					),
@@ -745,6 +723,17 @@ export default function useCollectionRows(
 						totalItems: body.total ?? 0,
 						totalPages: body.totalPages ?? 1,
 					},
+					// A page past the end comes back empty, for example after
+					// its last row moved to Trash.
+					lastValidPage:
+						activeQueryPlan.mode === 'server' &&
+						rows.length === 0 &&
+						requestedPage > 1
+							? Math.min(
+									requestedPage - 1,
+									totalPagesNumber( body.totalPages )
+							  )
+							: null,
 					isLoading: false,
 					hasResolved: true,
 					error: null,
@@ -753,11 +742,23 @@ export default function useCollectionRows(
 				if ( requestId !== requestIdRef.current ) {
 					return;
 				}
+				// A failed refresh keeps the rows already on screen.
+				if ( loadedQueryKeyRef.current === queryKey ) {
+					setState( ( prev ) => ( {
+						...prev,
+						isLoading: false,
+						hasResolved: true,
+						error,
+					} ) );
+					return;
+				}
+				loadedQueryKeyRef.current = null;
 				setState( {
 					data: [],
 					collection: null,
 					calculations: {},
 					paginationInfo: { totalItems: 0, totalPages: 0 },
+					lastValidPage: null,
 					isLoading: false,
 					hasResolved: true,
 					error,

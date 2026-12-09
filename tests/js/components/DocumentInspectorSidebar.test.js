@@ -11,6 +11,7 @@ const mockFlushActiveEditor = jest.fn();
 const mockUnlockEditors = jest.fn();
 const mockLockEditors = jest.fn( () => mockUnlockEditors );
 const mockSetFavorites = jest.fn();
+const mockCreateErrorNotice = jest.fn();
 const mockSetHome = jest.fn();
 
 jest.mock( '@wordpress/block-editor', () => ( {
@@ -83,6 +84,7 @@ jest.mock( '@wordpress/core-data', () => ( {
 
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: () => ( {
+		createErrorNotice: mockCreateErrorNotice,
 		disableComplementaryArea: mockDisableComplementaryArea,
 		editEntityRecord: mockEditEntityRecord,
 		enableComplementaryArea: mockEnableComplementaryArea,
@@ -229,6 +231,7 @@ describe( 'PageActionsPanel', () => {
 		mockUnlockEditors.mockClear();
 		mockSetFavorites.mockReset();
 		mockSetHome.mockReset();
+		mockCreateErrorNotice.mockReset();
 	} );
 
 	it( 'removes the trashed page and its cascade from Favorites', async () => {
@@ -275,7 +278,7 @@ describe( 'PageActionsPanel', () => {
 		);
 	} );
 
-	it( 'explains when Trash is canceled because saving failed', async () => {
+	it( 'explains once when Trash is canceled because saving failed', async () => {
 		mockFlushActiveEditor.mockResolvedValue( false );
 		render( <PageActionsPanel postId={ 7 } /> );
 
@@ -283,11 +286,18 @@ describe( 'PageActionsPanel', () => {
 			screen.getByRole( 'button', { name: 'Move to Trash' } )
 		);
 
+		await waitFor( () =>
+			expect( mockCreateErrorNotice ).toHaveBeenCalledWith(
+				"Couldn't save changes. Move to Trash was canceled.",
+				expect.objectContaining( { type: 'snackbar' } )
+			)
+		);
+		expect( mockCreateErrorNotice ).toHaveBeenCalledTimes( 1 );
 		expect(
-			await screen.findByText(
+			screen.queryByText(
 				"Couldn't save changes. Move to Trash was canceled."
 			)
-		).toBeInTheDocument();
+		).not.toBeInTheDocument();
 		expect( apiFetch ).not.toHaveBeenCalled();
 		await waitFor( () =>
 			expect(
@@ -296,17 +306,42 @@ describe( 'PageActionsPanel', () => {
 		);
 	} );
 
-	it( 'explains when Archive is canceled because saving failed', async () => {
+	it( 'says in a snackbar, and only there, when Trash fails', async () => {
+		mockFlushActiveEditor.mockResolvedValue( true );
+		apiFetch.mockRejectedValueOnce( new Error( 'Trash failed.' ) );
+		render( <PageActionsPanel postId={ 7 } /> );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Move to Trash' } )
+		);
+
+		await waitFor( () =>
+			expect( mockCreateErrorNotice ).toHaveBeenCalledWith(
+				'Trash failed.',
+				{ id: 'cortext-document-trash-error', type: 'snackbar' }
+			)
+		);
+		expect( screen.queryByText( 'Trash failed.' ) ).not.toBeInTheDocument();
+		await waitFor( () =>
+			expect(
+				screen.getByRole( 'button', { name: 'Move to Trash' } )
+			).toBeEnabled()
+		);
+	} );
+
+	it( 'explains once when Archive is canceled because saving failed', async () => {
 		mockFlushActiveEditor.mockResolvedValue( false );
 		render( <PageActionsPanel postId={ 7 } /> );
 
 		fireEvent.click( screen.getByRole( 'button', { name: 'Archive' } ) );
 
-		expect(
-			await screen.findByText(
-				"Couldn't save changes. Archive was canceled."
+		await waitFor( () =>
+			expect( mockCreateErrorNotice ).toHaveBeenCalledWith(
+				"Couldn't save changes. Archive was canceled.",
+				expect.objectContaining( { type: 'snackbar' } )
 			)
-		).toBeInTheDocument();
+		);
+		expect( mockCreateErrorNotice ).toHaveBeenCalledTimes( 1 );
 		await waitFor( () =>
 			expect(
 				screen.getByRole( 'button', { name: 'Archive' } )

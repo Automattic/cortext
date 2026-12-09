@@ -232,7 +232,7 @@ export default function PersonEdit( {
 						results !== null &&
 						suggestions.length === 0 ? (
 							<p className="cortext-person-edit__empty">
-								{ __( 'No people found.', 'cortext' ) }
+								{ __( 'No people match.', 'cortext' ) }
 							</p>
 						) : null }
 					</div>

@@ -12,6 +12,7 @@ namespace Cortext\CLI;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\CLI\Dev\SeedImageFetcher;
+use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
 use Cortext\FieldValues\FieldValueStore;
 use Cortext\FieldValues\PersonGuests;
@@ -31,9 +32,11 @@ use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
+use Cortext\PostType\Template;
 use Cortext\Relations;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
+use Cortext\Templates;
 
 final class SeedDummyCollections {
 
@@ -44,7 +47,7 @@ final class SeedDummyCollections {
 	 * trait, an archive, a lock), so someone who undoes it keeps it undone.
 	 */
 	private const SEEDED_ONCE_META          = '_cortext_seeded_once';
-	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-03-svg-icons';
+	private const PAGE_CONTENT_VERSION      = 'public-beta-page-seed-2026-12-08-child-page-links';
 	private const ENTRY_CONTENT_VERSION     = 'public-beta-row-seed-2026-06-02-humanized';
 	private const SEED_LOOKUP_POST_STATUSES = array(
 		'draft',
@@ -262,7 +265,9 @@ final class SeedDummyCollections {
 		}
 
 		$workspace_page_id = $this->seed_pages( $collection_ids );
+		$this->seed_collection_views( $collection_ids );
 		$this->nest_collections_under_pages( $collection_ids );
+		$this->seed_templates( $collection_ids );
 		$this->seed_page_traits( $collection_ids );
 		$this->seed_lifecycle_examples();
 		$this->seed_workspace_home( $seed_user_id, $workspace_page_id );
@@ -4344,13 +4349,12 @@ final class SeedDummyCollections {
 	 * @return int Seeded Workspace page ID.
 	 */
 	private function seed_pages( array $collection_ids ): int {
-		$banner = CORTEXT_PATH . 'assets/brand/banner.png';
-		$tree   = array(
+		$tree = array(
 			array(
 				'title'          => 'Welcome to Cortext',
 				'workspace_home' => true,
 				'icon'           => '🏠',
-				'cover'          => $banner,
+				'cover'          => CORTEXT_PATH . 'seed-assets/covers/page-welcome.jpg',
 				'content'        => $this->page_content(
 					array(
 						$this->paragraph( 'Welcome to Cortext. This workspace is intentionally small: a few pages, a handful of collections, and enough links to show how writing and structured data sit together.' ),
@@ -4447,9 +4451,11 @@ final class SeedDummyCollections {
 						),
 						'children' => array(
 							array(
-								'title'    => 'Modeling guide',
-								'icon'     => '📐',
-								'content'  => $this->page_content(
+								'title'       => 'Modeling guide',
+								'icon'        => '📐',
+								// Ends with links to its subpages, like pages made with /page.
+								'child_links' => true,
+								'content'     => $this->page_content(
 									array(
 										$this->paragraph( 'The model is intentionally plain: make collections for things you would open, link records when one thing really belongs to another, and let rollups do the counting.' ),
 										$this->heading( 'How to read this', 2 ),
@@ -4461,9 +4467,10 @@ final class SeedDummyCollections {
 												'Rollups keep summaries close to the record without copying the underlying rows.',
 											)
 										),
+										$this->heading( 'Examples', 2 ),
 									)
 								),
-								'children' => array(
+								'children'    => array(
 									array(
 										'title'   => 'Relation examples',
 										'icon'    => '🔗',
@@ -4718,6 +4725,9 @@ final class SeedDummyCollections {
 										),
 									)
 								),
+							),
+							array(
+								array( 'title' => 'Table' ),
 							)
 						),
 					),
@@ -4757,20 +4767,20 @@ final class SeedDummyCollections {
 				( isset( $node['content'] ) && self::PAGE_CONTENT_VERSION !== $content_version )
 			);
 
-			$rewrites_content = $needs_update && isset( $node['content'] );
+			$writes_content = $needs_update && isset( $node['content'] );
 			if ( $needs_update ) {
 				$update = array(
 					'ID'          => $page_id,
 					'post_title'  => $node['title'],
 					'post_parent' => $parent_id,
 				);
-				if ( $rewrites_content ) {
+				if ( $writes_content ) {
 					$update['post_content'] = DocumentIdentity::with_identity_blocks( (string) $node['content'], $has_icon, $has_cover );
 				}
 				wp_update_post( $update );
 				$this->log( "Updated page '{$node['title']}' with current sample content." );
 			}
-			if ( ! $rewrites_content ) {
+			if ( ! $writes_content ) {
 				$this->add_missing_identity_blocks( (int) $page_id, $has_icon, $has_cover );
 			}
 		} else {
@@ -4790,6 +4800,7 @@ final class SeedDummyCollections {
 			}
 
 			$this->log( "Created page '{$node['title']}' (ID {$page_id})." );
+			$writes_content = true;
 		}
 
 		if ( $has_icon ) {
@@ -4812,8 +4823,26 @@ final class SeedDummyCollections {
 			ArchiveCascade::PARENT_MARKER_META
 		);
 
+		$links_children = $writes_content && ! empty( $node['child_links'] );
+		$child_links    = '';
 		foreach ( $node['children'] ?? array() as $child ) {
-			$this->seed_page_tree( $child, (int) $page_id );
+			$child_id = $this->seed_page_tree( $child, (int) $page_id );
+			if ( $links_children ) {
+				$child_links .= sprintf(
+					'<!-- wp:paragraph --><p>%s</p><!-- /wp:paragraph -->',
+					$this->mention_anchor( $child_id, (string) $child['title'] )
+				);
+			}
+		}
+		// Children get their ids after the page is written, so their links go
+		// in afterwards, only when this run wrote the content.
+		if ( '' !== $child_links ) {
+			wp_update_post(
+				array(
+					'ID'           => $page_id,
+					'post_content' => wp_slash( get_post_field( 'post_content', $page_id, 'raw' ) . $child_links ),
+				)
+			);
 		}
 
 		return (int) $page_id;
@@ -5447,6 +5476,21 @@ final class SeedDummyCollections {
 	}
 
 	/**
+	 * An `@` mention of a document, in the markup the editor saves.
+	 *
+	 * @param int    $id    Document ID.
+	 * @param string $title Title to show.
+	 */
+	private function mention_anchor( int $id, string $title ): string {
+		return sprintf(
+			'<a class="cortext-mention" data-crtxt-mention="%d" href="%s">%s</a>',
+			$id,
+			esc_url( (string) get_permalink( $id ) ),
+			esc_html( $title )
+		);
+	}
+
+	/**
 	 * Builds a paragraph that links sample rows with `@` mentions. Each `%s`
 	 * in the text is replaced by the next mention.
 	 *
@@ -5457,14 +5501,7 @@ final class SeedDummyCollections {
 		$mentions = array();
 		foreach ( $targets as list( $slug, $title ) ) {
 			$id         = $this->entry_id_by_title( $slug, $title );
-			$mentions[] = $id > 0
-				? sprintf(
-					'<a class="cortext-mention" data-crtxt-mention="%d" href="%s">%s</a>',
-					$id,
-					esc_url( (string) get_permalink( $id ) ),
-					esc_html( $title )
-				)
-				: esc_html( $title );
+			$mentions[] = $id > 0 ? $this->mention_anchor( $id, $title ) : esc_html( $title );
 		}
 
 		return sprintf(
@@ -5701,11 +5738,97 @@ final class SeedDummyCollections {
 		};
 	}
 
-	private function data_view_block( int $collection_id, array $view_overrides = array() ): string {
+	/**
+	 * Gives the Books collection's own page a second view: its table, plus a
+	 * shelf of covers.
+	 *
+	 * @param array<string, int> $collection_ids Seeded collection IDs by slug.
+	 */
+	private function seed_collection_views( array $collection_ids ): void {
+		$books_id = $collection_ids['books'] ?? 0;
+		if ( $books_id < 1 ) {
+			return;
+		}
+
+		$view_config = $this->data_view_config(
+			$books_id,
+			array(
+				array( 'title' => 'All books' ),
+				array(
+					'title' => 'Shelf',
+					'view'  => array(
+						'type'         => 'grid',
+						'mediaField'   => 'cover',
+						'fieldsByType' => array(
+							'grid' => $this->data_view_field_ids_by_titles(
+								$books_id,
+								array( 'Year', 'Genre', 'Rating' )
+							),
+						),
+					),
+				),
+			)
+		);
+		ViewConfig::save( $books_id, ViewConfig::normalize( $view_config, false ) );
+	}
+
+	/**
+	 * Data-view block markup with one named view built from `$view_overrides`,
+	 * plus any `$more_views`, each an array with a `title` and its own `view`
+	 * overrides.
+	 *
+	 * @param int   $collection_id  Collection document ID.
+	 * @param array $view_overrides Overrides for the first view.
+	 * @param array $more_views     Extra named views.
+	 */
+	private function data_view_block( int $collection_id, array $view_overrides = array(), array $more_views = array() ): string {
 		if ( $collection_id <= 0 ) {
 			return '';
 		}
 
+		$attributes = array_merge(
+			array( 'collectionId' => $collection_id ),
+			$this->data_view_config(
+				$collection_id,
+				array_merge(
+					array( array( 'view' => $view_overrides ) ),
+					$more_views
+				)
+			)
+		);
+
+		return sprintf(
+			'<!-- wp:cortext/data-view %s /-->',
+			wp_json_encode( $attributes )
+		);
+	}
+
+	/**
+	 * Named views config, shaped like the collection views endpoint payload.
+	 * The first view is the active one. A view without a `title` is named
+	 * after its layout.
+	 *
+	 * @param int   $collection_id Collection document ID.
+	 * @param array $views         Each an array with an optional `title` and `view` overrides.
+	 */
+	private function data_view_config( int $collection_id, array $views ): array {
+		$view_list = array();
+		foreach ( array_values( $views ) as $index => $named_view ) {
+			$view        = $this->data_view_view( $collection_id, $named_view['view'] ?? array() );
+			$view_list[] = array(
+				'slug'  => 0 === $index ? 'default' : 'view-' . $index,
+				'title' => $named_view['title'] ?? ViewConfig::layout_title( $view['type'] ),
+				'view'  => $view,
+			);
+		}
+
+		return array(
+			'active_view' => 'default',
+			'view_list'   => $view_list,
+		);
+	}
+
+	private function data_view_view( int $collection_id, array $view_overrides ): array {
 		$styles = $this->data_view_layout_styles( $collection_id );
 
 		$view = array(
@@ -5775,15 +5898,10 @@ final class SeedDummyCollections {
 			$view['mediaField'] = 'cover';
 		}
 
-		$attributes = array(
-			'collectionId' => $collection_id,
-			'view'         => $view,
-		);
+		// The current page is not part of a saved view.
+		unset( $view['page'] );
 
-		return sprintf(
-			'<!-- wp:cortext/data-view %s /-->',
-			wp_json_encode( $attributes )
-		);
+		return $view;
 	}
 
 	/**
@@ -7773,6 +7891,202 @@ final class SeedDummyCollections {
 		return $entries ? (int) $entries[0] : 0;
 	}
 
+	/**
+	 * Page and row templates to start documents from.
+	 *
+	 * @return array<int,array<string,mixed>>
+	 */
+	private function template_specs(): array {
+		return array(
+			array(
+				'kind'    => Templates::KIND_ROW,
+				'slug'    => 'tasks',
+				'title'   => 'Bug report',
+				'values'  => array(
+					'Type'   => 'Bug',
+					'Status' => 'Todo',
+				),
+				'content' => array(
+					$this->heading( 'Steps to reproduce' ),
+					$this->list_block( array( 'Open the page', 'Click the button', 'See the error' ), true ),
+					$this->heading( 'Expected' ),
+					$this->paragraph( 'What should happen.' ),
+					$this->heading( 'Actual' ),
+					$this->paragraph( 'What happens instead.' ),
+				),
+			),
+			array(
+				'kind'    => Templates::KIND_ROW,
+				'slug'    => 'tasks',
+				'title'   => 'Feature request',
+				'values'  => array(
+					'Type'   => 'Feature',
+					'Status' => 'Todo',
+				),
+				'content' => array(
+					$this->heading( 'Goal' ),
+					$this->paragraph( 'Who needs this, and what it lets them do.' ),
+					$this->heading( 'Done when' ),
+					$this->list_block( array( 'It works for the people in the goal', 'The docs explain it' ) ),
+				),
+			),
+			array(
+				'kind'    => Templates::KIND_ROW,
+				'slug'    => 'meetings',
+				'title'   => 'Weekly sync',
+				// New in Meetings starts from the agenda.
+				'default' => true,
+				'values'  => array( 'Type' => 'Weekly sync' ),
+				'content' => array(
+					$this->heading( 'Agenda' ),
+					$this->list_block( array( 'What shipped', 'What is blocked', 'What is next' ) ),
+					$this->heading( 'Decisions' ),
+					$this->paragraph( 'Write down anything the team agreed on.' ),
+					$this->heading( 'Action items' ),
+					$this->list_block( array( 'Who does what, by when' ) ),
+				),
+			),
+			array(
+				'kind'    => Templates::KIND_ROW,
+				'slug'    => 'authors',
+				'title'   => 'Author profile',
+				'values'  => array(),
+				'content' => array(
+					$this->heading( 'Bio' ),
+					$this->paragraph( 'Where they grew up and what they write about.' ),
+					$this->heading( 'Best known for' ),
+					$this->list_block( array( 'Their most read book' ) ),
+				),
+			),
+			array(
+				'kind'    => Templates::KIND_PAGE,
+				'title'   => 'Project brief',
+				'content' => array(
+					$this->heading( 'Goal' ),
+					$this->paragraph( 'The problem this project solves, in one or two sentences.' ),
+					$this->heading( 'Scope' ),
+					$this->list_block( array( 'In', 'Out' ) ),
+					$this->heading( 'Timeline' ),
+					$this->paragraph( 'Key dates and who owns each one.' ),
+				),
+			),
+			array(
+				'kind'    => Templates::KIND_PAGE,
+				'title'   => 'Decision record',
+				'content' => array(
+					$this->heading( 'Context' ),
+					$this->paragraph( 'What made this decision necessary.' ),
+					$this->heading( 'Decision' ),
+					$this->paragraph( 'What we chose, and the options we left out.' ),
+					$this->heading( 'Consequences' ),
+					$this->paragraph( 'What changes because of it.' ),
+				),
+			),
+		);
+	}
+
+	/**
+	 * Seeds the templates in `template_specs()`. Skips a template that already
+	 * exists, matched by kind, collection and title.
+	 *
+	 * @param array<string,int> $collection_ids Seeded collections by slug.
+	 */
+	private function seed_templates( array $collection_ids ): void {
+		$created = 0;
+		foreach ( $this->template_specs() as $spec ) {
+			$collection_id = 0;
+			if ( Templates::KIND_ROW === $spec['kind'] ) {
+				$collection_id = (int) ( $collection_ids[ $spec['slug'] ] ?? 0 );
+				if ( $collection_id < 1 ) {
+					continue;
+				}
+			}
+			if ( $this->find_template( $spec['kind'], $collection_id, $spec['title'] ) > 0 ) {
+				continue;
+			}
+
+			$template_id = wp_insert_post(
+				wp_slash(
+					array(
+						'post_type'    => Template::POST_TYPE,
+						'post_status'  => 'private',
+						'post_title'   => $spec['title'],
+						'post_content' => $this->page_content( $spec['content'] ),
+						'meta_input'   => array(
+							Template::META_KIND          => $spec['kind'],
+							Template::META_COLLECTION_ID => $collection_id,
+							Template::META_FIELD_VALUES  => $this->template_field_values( $collection_id, $spec['values'] ?? array() ),
+						) + ( empty( $spec['default'] ) ? array() : array( Template::META_IS_DEFAULT => '1' ) ),
+					)
+				),
+				true
+			);
+			if ( is_wp_error( $template_id ) ) {
+				$this->warning( "Could not seed the '{$spec['title']}' template: " . $template_id->get_error_message() );
+				continue;
+			}
+			++$created;
+		}
+
+		if ( $created > 0 ) {
+			$this->log( sprintf( 'Seeded %d templates.', $created ) );
+		}
+	}
+
+	private function find_template( string $kind, int $collection_id, string $title ): int {
+		$templates = get_posts(
+			array(
+				'post_type'   => Template::POST_TYPE,
+				'post_status' => 'any',
+				'numberposts' => -1,
+				'fields'      => 'ids',
+			)
+		);
+		foreach ( $templates as $template_id ) {
+			$template_id = (int) $template_id;
+			if (
+				get_post_field( 'post_title', $template_id ) === $title
+				&& (string) get_post_meta( $template_id, Template::META_KIND, true ) === $kind
+				&& (int) get_post_meta( $template_id, Template::META_COLLECTION_ID, true ) === $collection_id
+			) {
+				return $template_id;
+			}
+		}
+		return 0;
+	}
+
+	/**
+	 * Turns property titles into the `field-<id>` keys a template stores.
+	 * Titles the collection doesn't have are left out.
+	 *
+	 * @param int                 $collection_id Collection the template is for.
+	 * @param array<string,mixed> $values        Values by property title.
+	 * @return array<string,mixed>
+	 */
+	private function template_field_values( int $collection_id, array $values ): array {
+		if ( $collection_id < 1 || array() === $values ) {
+			return array();
+		}
+		$ids_by_title = array();
+		foreach ( Document::collection_field_ids( $collection_id ) as $field_id ) {
+			$ids_by_title[ (string) get_post_field( 'post_title', (int) $field_id ) ] = (int) $field_id;
+		}
+		$field_values = array();
+		foreach ( $values as $title => $value ) {
+			if ( isset( $ids_by_title[ $title ] ) ) {
+				$field_values[ 'field-' . $ids_by_title[ $title ] ] = $value;
+			}
+		}
+		return $field_values;
+	}
+
+	private function register_collection_entries( int $collection_id ): void {
+		// No-op in the universal-document model. The single `crtxt_document`
+		// CPT is registered on `init`; rows are assigned to a collection via
+		// the `crtxt_trait` taxonomy.
+		unset( $collection_id );
+	}
+
 	private function reset(): void {
 		// 1. Delete entries for each collection.
 		$collections = get_posts(
@@ -7859,6 +8173,24 @@ final class SeedDummyCollections {
 
 		if ( $pages ) {
 			$this->log( sprintf( 'Deleted %d pages.', count( $pages ) ) );
+		}
+
+		// 5. Delete all templates.
+		$templates = get_posts(
+			array(
+				'post_type'   => Template::POST_TYPE,
+				'post_status' => 'any',
+				'numberposts' => -1,
+				'fields'      => 'ids',
+			)
+		);
+
+		foreach ( $templates as $template_id ) {
+			wp_delete_post( (int) $template_id, true );
+		}
+
+		if ( $templates ) {
+			$this->log( sprintf( 'Deleted %d templates.', count( $templates ) ) );
 		}
 
 		if ( delete_metadata( 'user', 0, self::WORKSPACE_HOME_META_KEY, '', true ) ) {

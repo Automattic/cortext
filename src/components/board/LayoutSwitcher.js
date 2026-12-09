@@ -12,20 +12,20 @@ import {
 	formatListBulletsRTL,
 } from '@wordpress/icons';
 
-import { BOARD_LAYOUT_TYPE } from '../dataViewLayouts';
+import { BOARD_LAYOUT_TYPE, layoutLabel } from '../dataViewLayouts';
 
 function layoutChoices() {
 	return [
-		{ value: 'table', label: __( 'Table', 'cortext' ), icon: blockTable },
-		{ value: 'grid', label: __( 'Grid', 'cortext' ), icon: category },
+		{ value: 'table', label: layoutLabel( 'table' ), icon: blockTable },
+		{ value: 'grid', label: layoutLabel( 'grid' ), icon: category },
 		{
 			value: 'list',
-			label: __( 'List', 'cortext' ),
+			label: layoutLabel( 'list' ),
 			icon: isRTL() ? formatListBulletsRTL : formatListBullets,
 		},
 		{
 			value: BOARD_LAYOUT_TYPE,
-			label: __( 'Board', 'cortext' ),
+			label: layoutLabel( BOARD_LAYOUT_TYPE ),
 			icon: columns,
 		},
 	];

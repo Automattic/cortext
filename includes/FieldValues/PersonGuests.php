@@ -115,18 +115,54 @@ final class PersonGuests {
 	}
 
 	/**
+	 * The one workspace member with exactly this display name, when they can
+	 * open the document. Nobody when no member or several have it, since a
+	 * name alone can't tell them apart.
+	 *
+	 * @param string $name        Display name.
+	 * @param int    $document_id Document the person goes on.
+	 */
+	public static function member_for_name( string $name, int $document_id ): ?WP_User {
+		$name = trim( $name );
+		if ( '' === $name ) {
+			return null;
+		}
+		$members = array_values(
+			array_filter(
+				get_users(
+					array(
+						'search'         => $name,
+						'search_columns' => array( 'display_name' ),
+						'capability'     => People::MEMBER_CAPABILITY,
+						'count_total'    => false,
+					)
+				),
+				static fn( WP_User $user ): bool => 0 === strcasecmp( trim( $user->display_name ), $name )
+			)
+		);
+		return 1 === count( $members ) && People::can_open( $members[0], $document_id ) ? $members[0] : null;
+	}
+
+	/**
 	 * Splits guests into the users their emails belong to and the ones that
-	 * stay guests.
+	 * stay guests. With `$by_name`, a guest without an email also matches
+	 * the one member with their exact name; imports use it, since a guest
+	 * someone types in stays a guest.
 	 *
 	 * @param array<int,array{name:string,email?:string}> $guests      Guests.
 	 * @param int                                         $document_id Document the people go on.
+	 * @param callable|null                               $by_name     Given a name and the document,
+	 *                                                                 the member it matches, or null.
 	 * @return array{users:int[],guests:array<int,array{name:string,email?:string}>}
 	 */
-	public static function match_users( array $guests, int $document_id ): array {
+	public static function match_users( array $guests, int $document_id, ?callable $by_name = null ): array {
 		$users = array();
 		$left  = array();
 		foreach ( $guests as $guest ) {
-			$user = self::member_for_email( $guest['email'] ?? '', $document_id );
+			$email = $guest['email'] ?? '';
+			$user  = '' === $email && null !== $by_name
+				? $by_name( $guest['name'], $document_id )
+				: self::member_for_email( $email, $document_id );
 			if ( null === $user ) {
 				$left[] = $guest;
 			} else {

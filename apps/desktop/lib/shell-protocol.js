@@ -45,10 +45,20 @@ function installShellProtocol( runtimeSession, { loadingPage, errorPage } ) {
 	} );
 }
 
+// A shell page that fails to load must not stop Cortext from starting.
+async function loadShellPage( win, url ) {
+	try {
+		await win.loadURL( url );
+	} catch ( error ) {
+		console.error( `[cortext-desktop] failed to load ${ url }:`, error );
+	}
+}
+
 module.exports = {
 	ERROR_URL,
 	LOADING_URL,
 	SHELL_SCHEME,
 	installShellProtocol,
+	loadShellPage,
 	registerShellScheme,
 };

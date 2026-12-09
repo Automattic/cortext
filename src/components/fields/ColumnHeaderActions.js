@@ -72,7 +72,10 @@ export default function ColumnHeaderActions( {
 				.querySelectorAll( '[data-cortext-field-marker]' )
 				.forEach( ( marker ) => {
 					const th = marker.closest( 'th' );
-					if ( ! th ) {
+					// While rows are selected, DataViews renders a visually
+					// hidden copy of each header label, so a header can hold
+					// two markers. Mount one set of actions per header.
+					if ( ! th || next.some( ( target ) => target.th === th ) ) {
 						return;
 					}
 					const recordId = Number(
@@ -190,6 +193,7 @@ function FieldActions( {
 		return { ...mappedField, cortextFormat: formatOverride };
 	}, [ formatOverride, mappedField ] );
 	const fieldType = effectiveField?.cortextType;
+	const canSort = effectiveField?.enableSorting !== false;
 
 	// Match the field-format submenu: leave a small grace window while the
 	// pointer crosses the gap between the row and the flyout.
@@ -354,28 +358,32 @@ function FieldActions( {
 						{ __( 'Calculate', 'cortext' ) }
 					</Menu.ItemLabel>
 				</Menu.Item>
-				<Menu.RadioItem
-					name={ sortRadioGroupName }
-					value="asc"
-					checked={ isSorted && sortDirection === 'asc' }
-					hideOnClick
-					onChange={ () => dispatchSort( 'asc' ) }
-				>
-					<Menu.ItemLabel>
-						{ __( 'Sort ascending', 'cortext' ) }
-					</Menu.ItemLabel>
-				</Menu.RadioItem>
-				<Menu.RadioItem
-					name={ sortRadioGroupName }
-					value="desc"
-					checked={ isSorted && sortDirection === 'desc' }
-					hideOnClick
-					onChange={ () => dispatchSort( 'desc' ) }
-				>
-					<Menu.ItemLabel>
-						{ __( 'Sort descending', 'cortext' ) }
-					</Menu.ItemLabel>
-				</Menu.RadioItem>
+				{ canSort ? (
+					<>
+						<Menu.RadioItem
+							name={ sortRadioGroupName }
+							value="asc"
+							checked={ isSorted && sortDirection === 'asc' }
+							hideOnClick
+							onChange={ () => dispatchSort( 'asc' ) }
+						>
+							<Menu.ItemLabel>
+								{ __( 'Sort ascending', 'cortext' ) }
+							</Menu.ItemLabel>
+						</Menu.RadioItem>
+						<Menu.RadioItem
+							name={ sortRadioGroupName }
+							value="desc"
+							checked={ isSorted && sortDirection === 'desc' }
+							hideOnClick
+							onChange={ () => dispatchSort( 'desc' ) }
+						>
+							<Menu.ItemLabel>
+								{ __( 'Sort descending', 'cortext' ) }
+							</Menu.ItemLabel>
+						</Menu.RadioItem>
+					</>
+				) : null }
 				<Menu.Item
 					prefix={ <Icon icon={ unseen } /> }
 					onClick={ () => {
@@ -390,6 +398,7 @@ function FieldActions( {
 			</Menu.Group>
 		),
 		[
+			canSort,
 			dataViewId,
 			dispatchHide,
 			dispatchSort,

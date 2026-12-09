@@ -194,9 +194,7 @@ describe( 'NotionPicker', () => {
 			target: { value: 'nope' },
 		} );
 
-		expect(
-			screen.getByText( 'Nothing matches that search.' )
-		).toBeVisible();
+		expect( screen.getByText( 'No pages match.' ) ).toBeVisible();
 	} );
 
 	describe( 'checking first', () => {
@@ -307,7 +305,7 @@ describe( 'NotionPicker', () => {
 							...preview.collections[ 0 ],
 							updating: true,
 							blocked:
-								'Projects was imported before and is archived. Unarchive it to import it again.',
+								'“Projects” was imported before and is archived. Unarchive it to import it again.',
 						},
 					],
 					skipped: [],
@@ -325,7 +323,7 @@ describe( 'NotionPicker', () => {
 			expect(
 				(
 					await screen.findAllByText(
-						'Projects was imported before and is archived. Unarchive it to import it again.'
+						'“Projects” was imported before and is archived. Unarchive it to import it again.'
 					)
 				)[ 0 ]
 			).toBeVisible();

@@ -19,6 +19,7 @@ use Cortext\PostType\TrashCascade;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
+use WP_Query;
 
 final class Test_Documents extends BaseTestCase {
 
@@ -587,60 +588,135 @@ final class Test_Documents extends BaseTestCase {
 		$viewer_id = $this->create_user( 'contributor' );
 
 		wp_set_current_user( $owner_id );
-		$this->create_page(
-			array(
-				'post_author'       => $owner_id,
-				'post_title'        => 'Other newest',
-				'post_modified'     => '2025-01-05 00:00:00',
-				'post_modified_gmt' => '2025-01-05 00:00:00',
-			)
+		$this->create_page( array( 'post_author' => $owner_id ) );
+		$this->create_page( array( 'post_author' => $owner_id ) );
+		$editable_ids = array(
+			$this->create_page( array( 'post_author' => $viewer_id ) ),
+			$this->create_page( array( 'post_author' => $viewer_id ) ),
+			$this->create_page( array( 'post_author' => $viewer_id ) ),
 		);
-		$this->create_page(
+
+		wp_set_current_user( $viewer_id );
+
+		$page_one = $this->documents->list( array( 'per_page' => 2 ) );
+		$page_two = $this->documents->list(
 			array(
-				'post_author'       => $owner_id,
-				'post_title'        => 'Other newer',
-				'post_modified'     => '2025-01-04 00:00:00',
-				'post_modified_gmt' => '2025-01-04 00:00:00',
+				'per_page' => 2,
+				'page'     => 2,
 			)
 		);
 
+		$this->assertSame( 3, $page_one['total'] );
+		$this->assertSame( 3, $page_two['total'] );
+		$this->assertCount( 2, $page_one['documents'] );
+		$this->assertCount( 1, $page_two['documents'] );
+		$listed_ids = array_map(
+			static fn ( array $doc ): int => $doc['id'],
+			array_merge( $page_one['documents'], $page_two['documents'] )
+		);
+		sort( $listed_ids );
+		$this->assertSame( $editable_ids, $listed_ids );
+	}
+
+	public function test_list_search_pages_never_overlap_when_dates_tie(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$date = '2025-01-01 00:00:00';
+		$ids  = array();
+		for ( $i = 0; $i < 5; $i++ ) {
+			$ids[] = $this->create_page(
+				array(
+					'post_title'    => "Meeting {$i}",
+					'post_date'     => $date,
+					'post_date_gmt' => $date,
+				)
+			);
+		}
+
+		$orders  = array();
+		$capture = static function ( $pre, WP_Query $query ) use ( &$orders ) {
+			// Only the search query ranks by a CASE.
+			if ( str_contains( (string) $query->request, 'CASE' ) ) {
+				$orders[] = substr( (string) $query->request, (int) strrpos( (string) $query->request, 'END)' ) );
+			}
+			return $pre;
+		};
+		add_filter( 'posts_pre_query', $capture, 1, 2 );
+		$listed = array();
+		for ( $page = 1; $page <= 3; $page++ ) {
+			$result = $this->documents->list(
+				array(
+					'search'   => 'meeting',
+					'per_page' => 2,
+					'page'     => $page,
+				)
+			);
+			$listed = array_merge( $listed, array_map( static fn ( array $doc ): int => $doc['id'], $result['documents'] ) );
+		}
+		remove_filter( 'posts_pre_query', $capture, 1 );
+
+		global $wpdb;
+		$this->assertCount( 3, $orders );
+		$this->assertStringStartsWith( "END), {$wpdb->posts}.post_date DESC, {$wpdb->posts}.ID DESC", $orders[0] );
+		$this->assertSame( array_reverse( $ids ), $listed );
+	}
+
+	public function test_list_skips_per_document_checks_for_users_who_edit_everything(): void {
+		$owner_id = $this->create_user( 'author' );
+		wp_set_current_user( $owner_id );
+		for ( $i = 0; $i < 3; $i++ ) {
+			$this->create_page( array( 'post_author' => $owner_id ) );
+		}
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$checks = 0;
+		$count  = static function ( array $caps, string $cap ) use ( &$checks ): array {
+			if ( 'edit_post' === $cap ) {
+				++$checks;
+			}
+			return $caps;
+		};
+		add_filter( 'map_meta_cap', $count, 10, 2 );
+		$result = $this->documents->list( array( 'per_page' => 2 ) );
+		remove_filter( 'map_meta_cap', $count, 10 );
+
+		$this->assertSame( 0, $checks );
+		$this->assertSame( 3, $result['total'] );
+		$this->assertCount( 2, $result['documents'] );
+	}
+
+	public function test_list_filters_documents_a_user_cannot_edit_before_paging(): void {
+		$owner_id  = $this->create_user( 'administrator' );
+		$viewer_id = $this->create_user( 'editor' );
+		get_userdata( $viewer_id )->add_cap( 'edit_private_posts', false );
+
+		wp_set_current_user( $owner_id );
+		$this->create_page(
+			array(
+				'post_author' => $owner_id,
+				'post_status' => 'private',
+			)
+		);
 		$editable_ids = array(
 			$this->create_page(
 				array(
-					'post_author'       => $viewer_id,
-					'post_title'        => 'Mine one',
-					'post_modified'     => '2025-01-03 00:00:00',
-					'post_modified_gmt' => '2025-01-03 00:00:00',
+					'post_author' => $owner_id,
+					'post_status' => 'draft',
 				)
 			),
 			$this->create_page(
 				array(
-					'post_author'       => $viewer_id,
-					'post_title'        => 'Mine two',
-					'post_modified'     => '2025-01-02 00:00:00',
-					'post_modified_gmt' => '2025-01-02 00:00:00',
-				)
-			),
-			$this->create_page(
-				array(
-					'post_author'       => $viewer_id,
-					'post_title'        => 'Mine three',
-					'post_modified'     => '2025-01-01 00:00:00',
-					'post_modified_gmt' => '2025-01-01 00:00:00',
+					'post_author' => $viewer_id,
+					'post_status' => 'private',
 				)
 			),
 		);
 
 		wp_set_current_user( $viewer_id );
+		$result = $this->documents->list( array( 'per_page' => 1 ) );
 
-		$result = $this->documents->list( array( 'per_page' => 2 ) );
-
-		$this->assertSame( 3, $result['total'] );
-		$this->assertCount( 2, $result['documents'] );
-		$this->assertSame(
-			array_slice( $editable_ids, 0, 2 ),
-			array_map( static fn ( array $doc ): int => $doc['id'], $result['documents'] )
-		);
+		$this->assertSame( 2, $result['total'] );
+		$this->assertCount( 1, $result['documents'] );
+		$this->assertContains( $result['documents'][0]['id'], $editable_ids );
 	}
 
 	public function test_list_attaches_parent_collection_to_each_row(): void {

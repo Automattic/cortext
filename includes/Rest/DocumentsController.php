@@ -736,7 +736,7 @@ final class DocumentsController {
 				}
 				return new WP_Error(
 					'cortext_membership_collection_forbidden',
-					__( 'You are not allowed to change membership for this collection.', 'cortext' ),
+					__( 'You are not allowed to add or remove this trait.', 'cortext' ),
 					array( 'status' => rest_authorization_required_code() )
 				);
 			}
@@ -990,6 +990,14 @@ final class DocumentsController {
 			return $container_error;
 		}
 
+		// A document restored on its own while its parent or collection stays
+		// in Trash would be live but visible nowhere, and deleted with that
+		// container later.
+		$trashed_container_error = $this->cascade->restore_container_error( $id );
+		if ( $trashed_container_error instanceof WP_Error ) {
+			return $trashed_container_error;
+		}
+
 		$result = wp_untrash_post( $id );
 		if ( ! $result ) {
 			return new WP_Error(
@@ -1186,7 +1194,7 @@ final class DocumentsController {
 			if ( ! current_user_can( 'edit_post', $collection->ID ) ) {
 				return new WP_Error(
 					'cortext_duplicate_collection_forbidden',
-					__( 'You are not allowed to duplicate a row into one of its collections.', 'cortext' ),
+					__( 'You are not allowed to duplicate this document into one of its collections.', 'cortext' ),
 					array( 'status' => rest_authorization_required_code() )
 				);
 			}

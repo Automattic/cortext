@@ -24,7 +24,7 @@ describe( 'notesSummary', () => {
 				true
 			)
 		).toEqual( [
-			'People came in by name only: Notion didn’t share their emails, so nobody could be matched to an account here.',
+			'Notion didn’t share some people’s emails, so they were matched by name: to the one member with that exact name, or as a guest when there isn’t one.',
 		] );
 	} );
 

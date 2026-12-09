@@ -622,6 +622,84 @@ final class Test_Rest_Documents_Controller_Mutations extends BaseTestCase {
 		$this->assertSame( Documents::STATUS_TRASH, get_post_status( $child_id ) );
 	}
 
+	public function test_archived_parent_in_trash_asks_to_unarchive_before_restoring_its_child(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$parent_id = $this->create_page();
+		$child_id  = $this->create_page( array( 'post_parent' => $parent_id ) );
+		wp_trash_post( $child_id );
+		$this->archive( $parent_id );
+		wp_trash_post( $parent_id );
+
+		$response = $this->restore( $child_id );
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'cortext_document_archived_container', $response->get_data()['code'] );
+		$this->assertSame( Documents::STATUS_TRASH, get_post_status( $child_id ) );
+	}
+
+	public function test_row_cannot_be_restored_while_its_only_collection_is_in_trash(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$collection_id = $this->create_full_page_collection( 'trashed-home' );
+		$row_id        = $this->create_row( $collection_id );
+		wp_trash_post( $row_id );
+		wp_trash_post( $collection_id );
+
+		$response = $this->restore( $row_id );
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'cortext_document_trashed_container', $response->get_data()['code'] );
+		$this->assertSame( "Couldn't restore this document. Restore its collection first.", $response->get_data()['message'] );
+		$this->assertSame( Documents::STATUS_TRASH, get_post_status( $row_id ) );
+	}
+
+	public function test_row_is_restored_while_another_of_its_collections_is_live(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$trashed_id = $this->create_full_page_collection( 'trashed-membership' );
+		$live_id    = $this->create_full_page_collection( 'live-membership' );
+		$row_id     = $this->create_row( $trashed_id );
+		wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( $live_id ) ), TraitTaxonomy::TAXONOMY, true );
+		wp_trash_post( $row_id );
+		wp_trash_post( $trashed_id );
+
+		$response = $this->restore( $row_id );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertNotSame( Documents::STATUS_TRASH, get_post_status( $row_id ) );
+	}
+
+	public function test_page_cannot_be_restored_while_its_parent_is_in_trash(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$parent_id = $this->create_page();
+		$child_id  = $this->create_page( array( 'post_parent' => $parent_id ) );
+		wp_trash_post( $child_id );
+		wp_trash_post( $parent_id );
+
+		$response = $this->restore( $child_id );
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( "Couldn't restore this document. Restore its parent first.", $response->get_data()['message'] );
+		$this->assertSame( Documents::STATUS_TRASH, get_post_status( $child_id ) );
+	}
+
+	public function test_restoring_a_collection_still_brings_back_its_rows(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$collection_id = $this->create_full_page_collection( 'cascade-home' );
+		$row_id        = $this->create_row( $collection_id );
+		wp_trash_post( $collection_id );
+		$this->assertSame( Documents::STATUS_TRASH, get_post_status( $row_id ) );
+
+		$response = $this->restore( $collection_id );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertContains( $row_id, $response->get_data()['restored'] );
+		$this->assertNotSame( Documents::STATUS_TRASH, get_post_status( $row_id ) );
+	}
+
 	public function test_restore_brings_back_sub_pages_whose_collection_is_archived(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 

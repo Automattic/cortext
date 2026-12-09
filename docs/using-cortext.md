@@ -14,7 +14,7 @@ This page covers the main pieces and what you can do with them. Cortext is in be
 
 Each **document in a collection** has its own values for its trait's properties. It is a document like any other, so you can open it and write longer content below its properties.
 
-**Layouts** are the ways to look at a collection. The same documents can show as a table, a grid of cards, or a list. Changing the layout or the sort order does not change the underlying data.
+**Layouts** are the ways to look at a collection. The same documents can show as a table, a grid of cards, or a list. Changing the layout or the sort order does not change the underlying data. A **view** saves a layout under a name, together with its visible properties, sort, filters, and search, so you can keep several and switch between them.
 
 **Relations** connect documents across collections. A Relation property on Books that points at People lets you link each book to its author, and the link works from both sides.
 
@@ -34,6 +34,7 @@ Each **document in a collection** has its own values for its trait's properties.
 - **Add documents to a collection.** Add one from the table and fill in its properties inline, or open it to edit it in full.
 - **Give a date an end.** Turn on "End date" in the date picker to set a start and an end, like a trip or a project. Filters for a day or a stretch of days match any range that overlaps them.
 - **Switch layout.** Toggle between table, grid, list, and board to see the same documents differently. A board puts each document in a column by its Status, Select, or Multi-select value.
+- **Save views.** Switch views from their names above a collection, and use the menu next to them to add, rename, duplicate, reorder, or delete one. A collection's own page and each place that embeds it keep their own views.
 - **Link documents.** Add a Relation property, pick the collection it points to, then connect documents from either side.
 - **Summarize with a rollup.** Add a Rollup property on top of a relation to count or total the related documents.
 - **Add a trait.** Open a document and choose "Add trait" to give it that trait's properties; it shows up in the trait's collection too. You can also type `#` in the text and pick a trait. That leaves a mention behind; deleting the mention keeps the trait.
@@ -42,10 +43,43 @@ Each **document in a collection** has its own values for its trait's properties.
 - **Make a trait a kind of another.** Open the collection, find "Kind of" in the settings sidebar, and pick the other trait. Every document with this trait gets that one too, including the ones that have it already. A trait that comes this way shows as "inherited from Author" and comes off only after the trait that brings it.
 - **See every trait.** Open the Traits view from the sidebar to list the traits in your workspace, with how many documents have each one. Open a trait to go to its collection.
 - **Make a to-do list.** Type `[]` and a space at the start of a line, or insert "To-do list". Click a checkbox or press Cmd+Enter (Ctrl+Enter on Windows) to tick it. Press Tab to nest an item. "Transform" in the list's block menu turns it back into a plain list. Published pages show which items are ticked.
+- **Add a subpage.** Type `/page` in a page to create a page inside it. A link to it stays where you typed, and the new page opens so you can name it. Deleting the link keeps the page. Rows and collections can't hold pages.
 - **Embed a collection.** Inside a document, insert the "Collection view" block to show a collection's documents in place.
 - **Make something stand out.** Type `/callout` (or pick Note, Tip, or Warning) to add a tinted box with an icon. Change the icon and color from the toolbar, and put any blocks inside it.
 - **Bookmark a link.** Paste a link on an empty line and pick Bookmark in the "Paste as" menu to show it as a card with the page's title, description and image. You can also insert the "Bookmark" block and paste the link there.
 - **Publish.** Publish a document to render it on your public site with the active WordPress theme.
+
+## Getting around
+
+- **Home.** Home opens the document you set as your workspace home. Pick one with "Set as home" in its menu.
+- **Favorites and recents.** Star a document with "Add to favorites" to keep it at the top of the sidebar. Recents lists the last five documents you opened. Both are yours alone: other people on the site have their own.
+- **Search and commands.** Press Cmd+K (Ctrl+K on Windows), or click "Search or run a command", to find a document or run an action. The highlighted result shows a preview.
+- **Mentions.** Type `@` in a document to link another document, or a person. Type `#` to give the document a trait.
+- **Backlinks.** A document's backlinks button lists every document that mentions it.
+- **The tour.** New workspaces start with a short tour. Skip it, or run "Take the tour" from the command palette later. An empty workspace offers sample content to play with.
+
+## Archive, Lock and Trash
+
+- **Archive** a document when you're done with it but want to keep it. It becomes read only and leaves the sidebar and search, and so do the documents inside it. Find it again in the Archived view, at the bottom of the sidebar, and choose "Unarchive" to bring it back.
+- **Lock** a document to stop accidental edits. Anyone who can edit it can unlock it.
+- **Move to Trash** takes a document, and the documents inside it, out of the workspace. Trash, at the bottom of the sidebar, lets you restore them or delete them for good. Moving a collection to Trash takes its documents with it.
+
+## Import from Notion
+
+Open Settings, then Import, and pick how to bring your Notion content in:
+
+- **Connect Notion** with an integration token, then pick the pages and databases to import. Pages come in as documents and databases as collections, with their properties, views, icons, covers, files and dates.
+- **Upload a Notion export**, if you can't add an integration. Export from Notion as HTML (Markdown exports aren't supported), upload the ZIP, and pick what to import.
+
+"Check first" shows what the picked collections would leave out before anything is written. Once an import finishes, Imports lists what came in and what didn't, and why. Importing the same pages again updates what came in before instead of making copies.
+
+## Experiments
+
+Settings, then Experiments, lists features that aren't ready for everyone yet. Site admins can turn them on for the whole site. An experiment can change or go away between releases.
+
+## The desktop app
+
+The Mac app runs Cortext on its own copy of WordPress, so there's nothing to set up. Your workspace lives in `~/Library/Application Support/cortext-desktop/site/`. The app checks for updates on launch and every few hours, and asks before restarting to apply one. Keep it in Applications, since updates need that.
 
 ## Where your data lives
 

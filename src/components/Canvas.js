@@ -33,7 +33,11 @@ import useMediaQuery from '../hooks/useMediaQuery';
 import usePostLock from '../hooks/usePostLock';
 import { withViewTransition } from '../hooks/viewTransition';
 import { notifyBacklinksChanged } from '../hooks/backlinksInvalidation';
-import { definesTrait, isInTree } from '../documents/capabilities';
+import {
+	definesTrait,
+	documentFeatures,
+	isInTree,
+} from '../documents/capabilities';
 import {
 	READ_ONLY_ARCHIVED,
 	READ_ONLY_FROZEN,
@@ -183,7 +187,7 @@ function DocumentActions( {
 					className="cortext-document-actions__settings"
 					icon={ cog }
 					size="compact"
-					label={ __( 'Settings', 'cortext' ) }
+					label={ __( 'Document details', 'cortext' ) }
 					isPressed={ isInspectorOpen }
 					onClick={ () =>
 						isInspectorOpen
@@ -346,7 +350,7 @@ export function CanvasInterfaceSkeleton( {
 						<div
 							className="interface-interface-skeleton__sidebar"
 							role="region"
-							aria-label={ __( 'Settings', 'cortext' ) }
+							aria-label={ __( 'Document details', 'cortext' ) }
 						>
 							{ sidebar }
 						</div>
@@ -817,7 +821,10 @@ export default function Canvas( {
 			) }
 			<EditorProvider
 				post={ renderedPost }
-				settings={ getEditorSettings() }
+				settings={ getEditorSettings( {
+					canCreateChild:
+						documentFeatures( renderedPost ).canCreateChild,
+				} ) }
 				useSubRegistry={ useSubRegistry }
 			>
 				<CortextLinkSuggestions allowCreate />

@@ -179,7 +179,7 @@ describe( 'PlaceEditor', () => {
 
 		await searchFor( 'Nowhere at all' );
 
-		expect( screen.getByText( 'No places found.' ) ).toBeInTheDocument();
+		expect( screen.getByText( 'No places match.' ) ).toBeInTheDocument();
 	} );
 
 	it( 'says when OpenStreetMap could not be reached', async () => {

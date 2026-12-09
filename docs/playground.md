@@ -2,16 +2,16 @@
 
 Cortext has two WordPress Playground blueprints:
 
--   `assets/wordpress-org/blueprints/blueprint.json` is the demo linked from the
-    README and the blueprint copied to WordPress.org for the plugin Preview
-    button. It installs the latest stable Cortext release from WordPress.org.
--   `playground/gallery/blueprint.json` is for the `WordPress/blueprints` gallery
-    PR. It installs a bundled `./cortext.zip`, because gallery submissions need to
-    include every file they reference.
+-   `assets/wordpress-org/blueprints/blueprint.json` installs the latest stable
+    Cortext release from WordPress.org. The README's "latest release" link and the
+    plugin's Preview button on WordPress.org use it.
+-   `playground/gallery/blueprint.json` installs a bundled `./cortext.zip`. The
+    README's "main" link, PR previews and the `WordPress/blueprints` gallery use
+    it, since each of them ships its own build of the plugin.
 
-## README demo
+## Latest release
 
-The README link loads:
+The README's "latest release" link loads:
 
 ```text
 https://playground.wordpress.net/?blueprint-url=https://raw.githubusercontent.com/Automattic/cortext/main/assets/wordpress-org/blueprints/blueprint.json
@@ -37,6 +37,20 @@ WordPress.org assets.
 
 After the file is live, enable the public Preview button from the plugin's
 Advanced view.
+
+## Development version
+
+The README's "main" link opens the newest build of `main`:
+
+```text
+https://playground.wordpress.net/?blueprint-url=https://playground.wordpress.net/plugin-proxy.php?org=Automattic&repo=cortext&workflow=Playground%20Preview&artifact=cortext-playground-main&branch=main
+```
+
+(The README URL-encodes the `blueprint-url` value.) The `Playground Preview`
+workflow runs on every push to `main` and uploads the bundle as
+`cortext-playground-main`, kept for 90 days. PR builds use a different artifact
+name on purpose: the proxy finds the `main` build by branch name, and a PR
+opened from a fork's own `main` branch would otherwise match it.
 
 ## PR previews
 

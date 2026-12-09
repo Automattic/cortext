@@ -22,11 +22,44 @@ jest.mock( '../../../src/components/DocumentPeekProvider', () => ( {
 	} ),
 } ) );
 
-// The real editor needs the data stores; these tests only check whether
-// the cell opens it.
-jest.mock( '../../../src/components/relations/RelationEditor', () => () => (
-	<div data-testid="relation-editor" />
-) );
+// The real editor needs the data stores; these tests check whether the
+// cell opens it and what the cell does with its saves.
+jest.mock(
+	'../../../src/components/relations/RelationEditor',
+	() =>
+		( { onSave, onCancel } ) => (
+			<div data-testid="relation-editor">
+				<button type="button" onClick={ () => onSave( [ 5 ] ) }>
+					Link document 5
+				</button>
+				<button type="button" onClick={ onCancel }>
+					Close relation picker
+				</button>
+			</div>
+		)
+);
+
+// Option buttons stand in for the picker; these tests only check what a
+// pick does to the cell.
+jest.mock( '../../../src/components/fields/EditOptionsPopover', () => ( {
+	...jest.requireActual(
+		'../../../src/components/fields/EditOptionsPopover'
+	),
+	__esModule: true,
+	default: ( { initialOptions, onPick } ) => (
+		<div>
+			{ initialOptions.map( ( option ) => (
+				<button
+					key={ option.value }
+					type="button"
+					onClick={ () => onPick( option.value ) }
+				>
+					{ option.label }
+				</button>
+			) ) }
+		</div>
+	),
+} ) );
 
 beforeEach( () => {
 	delete window.cortextRouter;
@@ -1174,4 +1207,247 @@ describe( 'EditableCell checkbox save error', () => {
 
 		expect( errorText() ).toBeNull();
 	} );
+} );
+
+describe( 'EditableCell text editor', () => {
+	it( 'keeps editing through the Enter that accepts an IME conversion', async () => {
+		const saveRowField = jest.fn().mockResolvedValue( {} );
+		render(
+			<RowMutationContext.Provider
+				value={ { saveRowField, canEditCells: true } }
+			>
+				<EditableCell
+					item={ { id: 1, meta: { name: '' } } }
+					fieldId="name"
+					fieldType="text"
+					label="Name"
+				/>
+			</RowMutationContext.Provider>
+		);
+		fireEvent.click( screen.getByRole( 'button', { name: 'Name' } ) );
+		const input = screen.getByRole( 'textbox', { name: 'Name' } );
+		fireEvent.change( input, { target: { value: 'nihongo' } } );
+
+		await act( async () => {
+			fireEvent.keyDown( input, { key: 'Enter', isComposing: true } );
+			fireEvent.keyDown( input, { key: 'Enter', keyCode: 229 } );
+		} );
+		expect( saveRowField ).not.toHaveBeenCalled();
+
+		fireEvent.change( input, { target: { value: '日本語' } } );
+		await act( async () => {
+			fireEvent.keyDown( input, { key: 'Enter' } );
+		} );
+		expect( saveRowField ).toHaveBeenCalledWith( 1, 'name', '日本語' );
+	} );
+} );
+
+describe( 'EditableCell editor save errors', () => {
+	const options = [
+		{ value: 'todo', label: 'To do' },
+		{ value: 'done', label: 'Done' },
+	];
+
+	function renderCell( { fieldType, value, saveRowField, layoutType } ) {
+		render(
+			<RowMutationContext.Provider
+				value={ { saveRowField, canEditCells: true, layoutType } }
+			>
+				<EditableCell
+					item={ { id: 1, meta: { status: value } } }
+					fieldId="status"
+					fieldType={ fieldType }
+					elements={ options }
+					label="Status"
+				/>
+			</RowMutationContext.Provider>
+		);
+		fireEvent.click( screen.getByRole( 'button', { name: 'Status' } ) );
+	}
+
+	const errorText = ( message ) =>
+		screen.queryByText( message, {
+			selector: '.components-notice__content',
+		} );
+
+	it( 'keeps a select picker open with the error when the pick fails', async () => {
+		const saveRowField = jest
+			.fn()
+			.mockRejectedValue( new Error( 'Could not save.' ) );
+		renderCell( { fieldType: 'select', value: 'todo', saveRowField } );
+
+		await act( async () => {
+			fireEvent.click( screen.getByRole( 'button', { name: 'Done' } ) );
+		} );
+
+		expect( saveRowField ).toHaveBeenCalledWith( 1, 'status', 'done' );
+		expect( errorText( 'Could not save.' ) ).not.toBeNull();
+		expect(
+			screen.getByRole( 'button', { name: 'Done' } )
+		).toBeInTheDocument();
+	} );
+
+	it( 'shows the error when a relation pick fails', async () => {
+		const saveRowField = jest
+			.fn()
+			.mockRejectedValue( new Error( 'Could not save.' ) );
+		renderCell( { fieldType: 'relation', value: [], saveRowField } );
+
+		await act( async () => {
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Link document 5' } )
+			);
+		} );
+
+		expect( saveRowField ).toHaveBeenCalledWith( 1, 'status', [ 5 ] );
+		expect( errorText( 'Could not save.' ) ).not.toBeNull();
+	} );
+
+	it( 'drops the error of a save that fails after the editor closed', async () => {
+		let fail;
+		const saveRowField = jest.fn(
+			() =>
+				new Promise( ( resolve, reject ) => {
+					fail = reject;
+				} )
+		);
+		renderCell( { fieldType: 'relation', value: [], saveRowField } );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Link document 5' } )
+		);
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Close relation picker' } )
+		);
+		await act( async () => fail( new Error( 'Could not save.' ) ) );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Status' } ) );
+
+		expect( screen.getByTestId( 'relation-editor' ) ).toBeInTheDocument();
+		expect( errorText( 'Could not save.' ) ).toBeNull();
+	} );
+
+	it( 'clears the error once a later pick saves', async () => {
+		const settle = [];
+		const saveRowField = jest.fn(
+			() =>
+				new Promise( ( resolve, reject ) =>
+					settle.push( { resolve, reject } )
+				)
+		);
+		renderCell( {
+			fieldType: 'multiselect',
+			value: [],
+			saveRowField,
+		} );
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'To do' } ) );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Done' } ) );
+		await act( async () =>
+			settle[ 0 ].reject( new Error( 'Could not save.' ) )
+		);
+		expect( errorText( 'Could not save.' ) ).not.toBeNull();
+		await act( async () => settle[ 1 ].resolve( {} ) );
+
+		expect( saveRowField ).toHaveBeenLastCalledWith( 1, 'status', [
+			'todo',
+			'done',
+		] );
+		expect( errorText( 'Could not save.' ) ).toBeNull();
+	} );
+
+	it( 'leaves an untouched number in exponent form as it is', async () => {
+		const saveRowField = jest.fn().mockResolvedValue( {} );
+		renderCell( {
+			fieldType: 'number',
+			value: 1e-7,
+			saveRowField,
+			layoutType: 'list',
+		} );
+		const input = screen.getByRole( 'textbox', { name: 'Status' } );
+
+		await act( async () => {
+			fireEvent.keyDown( input, { key: 'Enter' } );
+		} );
+
+		expect( saveRowField ).not.toHaveBeenCalled();
+		expect(
+			screen.queryByRole( 'textbox', { name: 'Status' } )
+		).toBeNull();
+	} );
+
+	it( 'shows the error when a multiselect toggle fails', async () => {
+		const saveRowField = jest
+			.fn()
+			.mockRejectedValue( new Error( 'Could not save.' ) );
+		renderCell( {
+			fieldType: 'multiselect',
+			value: [ 'todo' ],
+			saveRowField,
+		} );
+
+		await act( async () => {
+			fireEvent.click( screen.getByRole( 'button', { name: 'Done' } ) );
+		} );
+
+		expect( saveRowField ).toHaveBeenCalledWith( 1, 'status', [
+			'todo',
+			'done',
+		] );
+		expect( errorText( 'Could not save.' ) ).not.toBeNull();
+	} );
+
+	it.each( [ '1,5', '-', 'abc' ] )(
+		'keeps the list number editor open without saving %p',
+		async ( draft ) => {
+			const saveRowField = jest.fn().mockResolvedValue( {} );
+			renderCell( {
+				fieldType: 'number',
+				value: 12,
+				saveRowField,
+				layoutType: 'list',
+			} );
+			const input = screen.getByRole( 'textbox', { name: 'Status' } );
+
+			fireEvent.change( input, { target: { value: draft } } );
+			await act( async () => {
+				fireEvent.keyDown( input, { key: 'Enter' } );
+			} );
+
+			expect( saveRowField ).not.toHaveBeenCalled();
+			expect(
+				errorText(
+					"Couldn't save this number. Use digits and a dot for decimals, like 1.5."
+				)
+			).not.toBeNull();
+		}
+	);
+
+	it.each( [
+		[ '1.5', 1.5 ],
+		[ ' 3 ', 3 ],
+		[ ' ', null ],
+	] )(
+		'saves %p from the list number editor as %p',
+		async ( draft, expected ) => {
+			const saveRowField = jest.fn().mockResolvedValue( {} );
+			renderCell( {
+				fieldType: 'number',
+				value: 12,
+				saveRowField,
+				layoutType: 'list',
+			} );
+			const input = screen.getByRole( 'textbox', { name: 'Status' } );
+
+			fireEvent.change( input, { target: { value: draft } } );
+			await act( async () => {
+				fireEvent.keyDown( input, { key: 'Enter' } );
+			} );
+
+			expect( saveRowField ).toHaveBeenCalledWith(
+				1,
+				'status',
+				expected
+			);
+		}
+	);
 } );

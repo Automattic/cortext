@@ -74,6 +74,7 @@ use Cortext\FieldValues\PlaceValue;
 use Cortext\Formula\Compiler;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Import\Report;
+use Cortext\Mention\People;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentPlacement;
@@ -83,6 +84,7 @@ use Cortext\Relations;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
+use WP_User;
 
 final class Importer {
 
@@ -218,6 +220,14 @@ final class Importer {
 	 * @var array<string,string>
 	 */
 	private array $user_emails = array();
+
+	/**
+	 * The one member each display name belongs to, or null, by lowercased
+	 * name. Rows repeat the same people, so each name is looked up once.
+	 *
+	 * @var array<string,WP_User|null>
+	 */
+	private array $members_by_name = array();
 
 	/**
 	 * Build a Cortext collection from a Notion data-source object.
@@ -1989,7 +1999,7 @@ final class Importer {
 			}
 		}
 
-		// Without access to emails nobody can be matched to an account.
+		// Without emails, people were matched by name only.
 		$result['people_by_name'] = $missing_email;
 
 		return $result;
@@ -2001,14 +2011,18 @@ final class Importer {
 	 * document; anyone else, bots and groups included, comes in as a guest
 	 * by name, with their email when Notion shares it.
 	 *
-	 * @param array $prop          Notion property value.
+	 * @param array $prop          Notion people, created by or last edited
+	 *                             by property value.
 	 * @param int   $document_id   Document the people go on.
 	 * @param bool  $missing_email Set when Notion left out someone's email.
 	 * @return array{users:int[],guests:array<int,array{name:string,email?:string}>}
 	 */
 	private function notion_people( array $prop, int $document_id, bool &$missing_email ): array {
+		$people = self::is_single_person_property( $prop )
+			? array( $prop[ $prop['type'] ] ?? null )
+			: (array) ( $prop['people'] ?? array() );
 		$guests = array();
-		foreach ( (array) ( $prop['people'] ?? array() ) as $person ) {
+		foreach ( $people as $person ) {
 			if ( ! is_array( $person ) ) {
 				continue;
 			}
@@ -2033,7 +2047,7 @@ final class Importer {
 			);
 		}
 
-		$matched = PersonGuests::match_users( $guests, $document_id );
+		$matched = PersonGuests::match_users( $guests, $document_id, array( $this, 'member_for_name' ) );
 		return array(
 			'users'  => array_values( array_unique( $matched['users'] ) ),
 			'guests' => $matched['guests'],
@@ -2695,7 +2709,7 @@ final class Importer {
 		$converter               = new BlockConverter(
 			array( $this, 'find_imported_document' ),
 			array( $this, 'block_view' ),
-			fn( array $user ): int => (int) ( PersonGuests::member_for_email( $this->user_email( $user ), $row_id )?->ID ?? 0 )
+			fn( array $user ): int => (int) ( $this->member_for_user( $user, $row_id )?->ID ?? 0 )
 		);
 		list( $markup, $source ) = $converter->markups( $blocks );
 		$notes                   = $converter->notes();
@@ -2769,6 +2783,47 @@ final class Importer {
 	 */
 	public function look_up_users_with( Client $client ): void {
 		$this->users_client = $client;
+	}
+
+	/**
+	 * Whether a Notion property holds one person, as Created by and Last
+	 * edited by do.
+	 *
+	 * @param array $prop Notion property schema or value.
+	 */
+	public static function is_single_person_property( array $prop ): bool {
+		return in_array( $prop['type'] ?? '', array( 'created_by', 'last_edited_by' ), true );
+	}
+
+	/**
+	 * The member a Notion user is, by email, or by name when Notion doesn't
+	 * share the email, as long as they can open the document.
+	 *
+	 * @param array $user        Notion user object.
+	 * @param int   $document_id Document the person goes on.
+	 */
+	private function member_for_user( array $user, int $document_id ): ?WP_User {
+		$email = $this->user_email( $user );
+		return '' === $email
+			? $this->member_for_name( (string) ( $user['name'] ?? '' ), $document_id )
+			: PersonGuests::member_for_email( $email, $document_id );
+	}
+
+	/**
+	 * The one member with this display name, when they can open the
+	 * document. Exports and connections without access to emails only give
+	 * names.
+	 *
+	 * @param string $name        Display name.
+	 * @param int    $document_id Document the person goes on.
+	 */
+	public function member_for_name( string $name, int $document_id ): ?WP_User {
+		$key = strtolower( trim( $name ) );
+		if ( ! array_key_exists( $key, $this->members_by_name ) ) {
+			$this->members_by_name[ $key ] = PersonGuests::member_for_name( $name, 0 );
+		}
+		$member = $this->members_by_name[ $key ];
+		return null !== $member && People::can_open( $member, $document_id ) ? $member : null;
 	}
 
 	/**
@@ -2893,10 +2948,9 @@ final class Importer {
 			case 'place':
 				return PlaceValue::TYPE;
 			case 'people':
-				return 'person';
 			case 'created_by':
 			case 'last_edited_by':
-				return 'text';
+				return 'person';
 			case 'unique_id':
 				return UniqueIdField::TYPE;
 			case 'files':
@@ -2956,6 +3010,8 @@ final class Importer {
 		} elseif ( 'number' === $cortext_type ) {
 			$format                   = (string) ( $prop['number']['format'] ?? 'number' );
 			$payload['number_format'] = (string) wp_json_encode( array( 'format' => $format ) );
+		} elseif ( self::is_single_person_property( $prop ) ) {
+			$payload['meta'][ Field::PERSON_SINGLE_META ] = '1';
 		}
 
 		$field_id = Field::save( $payload );

@@ -12,6 +12,7 @@ import { box as archiveIcon, closeSmall, trash } from '@wordpress/icons';
 // `layout` replaces DataViews' own layout, for layouts Cortext renders itself.
 export function DataViewsChrome( {
 	footer,
+	header,
 	viewControls = null,
 	layoutSwitcher,
 	layout = <DataViews.Layout />,
@@ -24,6 +25,7 @@ export function DataViewsChrome( {
 				className="dataviews__view-actions"
 				spacing={ 1 }
 			>
+				{ header }
 				<HStack
 					justify="start"
 					expanded={ false }

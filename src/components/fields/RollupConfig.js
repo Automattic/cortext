@@ -172,7 +172,7 @@ export default function RollupConfig( {
 		const aggregatorLabel = rollupAggregatorLabel( aggregator );
 		if ( selectedTargetField ) {
 			return sprintf(
-				/* translators: 1: collection title, 2: field title, 3: rollup aggregation label */
+				/* translators: 1: collection title, 2: property title, 3: rollup aggregation label */
 				__( '%1$s / %2$s (%3$s)', 'cortext' ),
 				collectionLabel,
 				titleOf( selectedTargetField ),
