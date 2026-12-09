@@ -336,19 +336,37 @@ export function setActiveView( viewConfig, slug ) {
 	return { ...normalized, active_view: slug };
 }
 
-export function addNamedView( viewConfig ) {
+// A fresh view with the given layout, which fills in its own columns the
+// first time it shows.
+function createLayoutView( type ) {
+	const view = createDefaultView();
+	if ( type === view.type ) {
+		return view;
+	}
+	return { ...view, type, layout: { ...view.layoutByType[ type ] } };
+}
+
+// Adds a view with the given layout and selects it. Without a name it is
+// named after its layout.
+export function addNamedView(
+	viewConfig,
+	{ type = 'table', title = '' } = {}
+) {
 	const normalized = normalizeViewConfig( viewConfig );
 	const slug = nextViewSlug( normalized.view_list );
-	const title = uniqueViewTitle(
-		__( 'View', 'cortext' ),
-		normalized.view_list
-	);
 	return {
 		...normalized,
 		active_view: slug,
 		view_list: [
 			...normalized.view_list,
-			{ slug, title, view: stripViewRuntimeState( createDefaultView() ) },
+			{
+				slug,
+				title: uniqueViewTitle(
+					trimTitle( title, type ),
+					normalized.view_list
+				),
+				view: stripViewRuntimeState( createLayoutView( type ) ),
+			},
 		],
 	};
 }
@@ -447,12 +465,11 @@ export function restoreView( viewConfig, viewEntry, index ) {
 	return { ...normalized, active_view: slug, view_list: viewList };
 }
 
-export function moveActiveView( viewConfig, direction ) {
+export function moveView( viewConfig, slug, to ) {
 	const normalized = normalizeViewConfig( viewConfig );
 	const from = normalized.view_list.findIndex(
-		( viewEntry ) => viewEntry.slug === normalized.active_view
+		( viewEntry ) => viewEntry.slug === slug
 	);
-	const to = from + direction;
 	if ( from < 0 || to < 0 || to >= normalized.view_list.length ) {
 		return normalized;
 	}

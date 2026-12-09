@@ -7,7 +7,7 @@ import {
 	getActiveView,
 	restoreView,
 	getActiveViewEntry,
-	moveActiveView,
+	moveView,
 	normalizeViewConfig,
 	normalizeViewConfigForFields,
 	prepareViewConfigForStorage,
@@ -185,6 +185,43 @@ describe( 'collection view config', () => {
 		expect( getActiveView( next ).fields ).toEqual( [] );
 	} );
 
+	it( 'adds a view with the layout picked, named after it unless named', () => {
+		const board = addNamedView( createDefaultViewConfig(), {
+			type: 'board',
+		} );
+		const named = addNamedView( board, { type: 'grid', title: 'Shelf' } );
+		const table = addNamedView( named );
+
+		expect( named.view_list.map( ( entry ) => entry.title ) ).toEqual( [
+			'Table',
+			'Board',
+			'Shelf',
+		] );
+		expect( getActiveView( named ).type ).toBe( 'grid' );
+		expect( getActiveView( named ).layout ).toEqual(
+			createDefaultView().layoutByType.grid
+		);
+		expect( getActiveView( table ).fields ).toEqual( [] );
+		expect( getActiveViewEntry( table ).title ).toBe( 'Table 2' );
+	} );
+
+	it( 'moves a view to another place', () => {
+		const viewConfig = addNamedView(
+			addNamedView( createDefaultViewConfig() )
+		);
+
+		const next = moveView( viewConfig, 'view-2', 0 );
+
+		expect( next.view_list.map( ( entry ) => entry.slug ) ).toEqual( [
+			'view-2',
+			'default',
+			'view-1',
+		] );
+		expect( moveView( viewConfig, 'view-2', 3 ) ).toEqual(
+			normalizeViewConfig( viewConfig )
+		);
+	} );
+
 	it( 'renames the active view', () => {
 		const next = renameActiveView( createDefaultViewConfig(), 'Planning' );
 
@@ -241,21 +278,6 @@ describe( 'collection view config', () => {
 			'view-1',
 		] );
 		expect( restored.active_view ).toBe( 'view-2' );
-	} );
-
-	it( 'moves the active view in the ordered list', () => {
-		const viewConfig = setActiveView(
-			addNamedView( addNamedView( createDefaultViewConfig() ) ),
-			'view-1'
-		);
-		const next = moveActiveView( viewConfig, 1 );
-
-		expect( next.view_list.map( ( view ) => view.slug ) ).toEqual( [
-			'default',
-			'view-2',
-			'view-1',
-		] );
-		expect( next.active_view ).toBe( 'view-1' );
 	} );
 
 	it( 'strips the view on screen, the current page and the search before storage', () => {

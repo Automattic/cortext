@@ -378,6 +378,12 @@ async function getParentDataViewAttributes( page ) {
 	} );
 }
 
+function viewMenuName( page ) {
+	return page
+		.locator( '.cortext-collection-view-actions' )
+		.getByLabel( 'Name' );
+}
+
 function firstNamedView( attributes ) {
 	return attributes.view_list?.[ 0 ]?.view;
 }
@@ -911,19 +917,23 @@ test.describe( 'Collection view block', () => {
 
 			const canvas = page.frameLocator( '[name="editor-canvas"]' );
 			await expect(
-				canvas.getByRole( 'button', { name: 'Table', exact: true } )
-			).toHaveAttribute( 'aria-pressed', 'true', { timeout: 15_000 } );
+				canvas.getByRole( 'tab', { name: 'Table', exact: true } )
+			).toHaveAttribute( 'aria-selected', 'true', { timeout: 15_000 } );
 			await expect( columnHeaderLabel( canvas, 'Author' ) ).toBeVisible();
 
 			await canvas.getByRole( 'button', { name: 'New view' } ).click();
+			await page
+				.locator( '.cortext-collection-view-new' )
+				.getByRole( 'button', { name: 'Table', exact: true } )
+				.click();
 			await expect(
-				canvas.getByRole( 'button', { name: 'View', exact: true } )
-			).toHaveAttribute( 'aria-pressed', 'true' );
+				canvas.getByRole( 'tab', { name: 'Table 2', exact: true } )
+			).toHaveAttribute( 'aria-selected', 'true' );
 
 			const attributes = await getParentDataViewAttributes( page );
 			expect(
 				attributes.view_list.map( ( entry ) => entry.title )
-			).toEqual( [ 'Table', 'View' ] );
+			).toEqual( [ 'Table', 'Table 2' ] );
 			expect( attributes.view_list[ 0 ].view.fields ).toEqual( [
 				'title',
 				fieldKey,
@@ -1067,61 +1077,64 @@ test.describe( 'Collection view block', () => {
 
 			const canvas = page.frameLocator( '[name="editor-canvas"]' );
 			await expect(
-				canvas.getByRole( 'button', { name: 'Authors', exact: true } )
-			).toHaveAttribute( 'aria-pressed', 'true' );
+				canvas.getByRole( 'tab', { name: 'Authors', exact: true } )
+			).toHaveAttribute( 'aria-selected', 'true' );
 			await expect( columnHeaderLabel( canvas, 'Author' ) ).toBeVisible();
 			await expect(
 				canvas.getByText( 'Ursula K. Le Guin' )
 			).toBeVisible();
 
 			await canvas
-				.getByRole( 'button', { name: 'Titles', exact: true } )
+				.getByRole( 'tab', { name: 'Titles', exact: true } )
 				.click();
 			await expect(
-				canvas.getByRole( 'button', { name: 'Titles', exact: true } )
-			).toHaveAttribute( 'aria-pressed', 'true' );
+				canvas.getByRole( 'tab', { name: 'Titles', exact: true } )
+			).toHaveAttribute( 'aria-selected', 'true' );
 			await expect(
 				columnHeaderLabel( canvas, 'Author' )
 			).not.toBeVisible();
 
+			// The open view's tab opens its menu, with its name first.
 			await canvas
-				.getByRole( 'button', { name: 'Actions for Titles' } )
+				.getByRole( 'tab', { name: 'Titles', exact: true } )
 				.click();
-			await page.getByLabel( 'View name' ).fill( 'Short list' );
-			await page.getByRole( 'button', { name: 'Rename' } ).click();
+			await viewMenuName( page ).fill( 'Short list' );
+			await viewMenuName( page ).press( 'Enter' );
 			await expect(
-				canvas.getByRole( 'button', {
+				canvas.getByRole( 'tab', {
 					name: 'Short list',
 					exact: true,
 				} )
-			).toHaveAttribute( 'aria-pressed', 'true' );
+			).toHaveAttribute( 'aria-selected', 'true' );
 
 			await canvas
-				.getByRole( 'button', { name: 'Actions for Short list' } )
+				.getByRole( 'tab', { name: 'Short list', exact: true } )
 				.click();
 			await page.getByRole( 'menuitem', { name: 'Duplicate' } ).click();
 			await expect(
-				canvas.getByRole( 'button', {
+				canvas.getByRole( 'tab', {
 					name: 'Copy of Short list',
 					exact: true,
 				} )
-			).toHaveAttribute( 'aria-pressed', 'true' );
+			).toHaveAttribute( 'aria-selected', 'true' );
 
+			// Right-clicking a view opens its menu too.
 			await canvas
-				.getByRole( 'button', {
-					name: 'Actions for Copy of Short list',
-				} )
-				.click();
+				.getByRole( 'tab', { name: 'Copy of Short list', exact: true } )
+				.click( { button: 'right' } );
 			await page.getByRole( 'menuitem', { name: 'Delete' } ).click();
 			await expect(
-				canvas.getByRole( 'button', {
+				canvas.getByRole( 'tab', {
 					name: 'Copy of Short list',
 					exact: true,
 				} )
 			).toHaveCount( 0 );
 
+			await expect(
+				canvas.getByRole( 'tab', { name: 'Short list', exact: true } )
+			).toHaveAttribute( 'aria-selected', 'true' );
 			await canvas
-				.getByRole( 'button', { name: 'Actions for Short list' } )
+				.getByRole( 'tab', { name: 'Short list', exact: true } )
 				.click();
 			await page.getByRole( 'menuitem', { name: 'Move left' } ).click();
 			const tabs = canvas.locator( '.cortext-collection-view-bar__tab' );
@@ -1152,17 +1165,17 @@ test.describe( 'Collection view block', () => {
 
 			await page.reload();
 			await expect(
-				canvas.getByRole( 'button', {
+				canvas.getByRole( 'tab', {
 					name: 'Short list',
 					exact: true,
 				} )
-			).toHaveAttribute( 'aria-pressed', 'true', { timeout: 15_000 } );
+			).toHaveAttribute( 'aria-selected', 'true', { timeout: 15_000 } );
 			await expect(
 				columnHeaderLabel( canvas, 'Author' )
 			).not.toBeVisible();
 
 			await canvas
-				.getByRole( 'button', { name: 'Authors', exact: true } )
+				.getByRole( 'tab', { name: 'Authors', exact: true } )
 				.click();
 			await expect( columnHeaderLabel( canvas, 'Author' ) ).toBeVisible();
 			await expect(
@@ -1259,11 +1272,11 @@ test.describe( 'Collection view block', () => {
 			await expect( sideDetail ).toBeHidden();
 
 			await canvas
-				.getByRole( 'button', { name: 'Focus', exact: true } )
+				.getByRole( 'tab', { name: 'Focus', exact: true } )
 				.click();
 			await expect(
-				canvas.getByRole( 'button', { name: 'Focus', exact: true } )
-			).toHaveAttribute( 'aria-pressed', 'true' );
+				canvas.getByRole( 'tab', { name: 'Focus', exact: true } )
+			).toHaveAttribute( 'aria-selected', 'true' );
 			await openRow();
 			await expect( modalDetail ).toBeVisible();
 		} finally {
@@ -1354,37 +1367,37 @@ test.describe( 'Collection view block', () => {
 
 			const canvas = page.frameLocator( '[name="editor-canvas"]' );
 			await expect(
-				canvas.getByRole( 'button', {
+				canvas.getByRole( 'tab', {
 					name: 'Full authors',
 					exact: true,
 				} )
-			).toHaveAttribute( 'aria-pressed', 'true', { timeout: 15_000 } );
+			).toHaveAttribute( 'aria-selected', 'true', { timeout: 15_000 } );
 			await expect( columnHeaderLabel( canvas, 'Author' ) ).toBeVisible();
 
 			await canvas
-				.getByRole( 'button', { name: 'Full titles', exact: true } )
+				.getByRole( 'tab', { name: 'Full titles', exact: true } )
 				.click();
 			await expect(
-				canvas.getByRole( 'button', {
+				canvas.getByRole( 'tab', {
 					name: 'Full titles',
 					exact: true,
 				} )
-			).toHaveAttribute( 'aria-pressed', 'true' );
+			).toHaveAttribute( 'aria-selected', 'true' );
 			await expect(
 				columnHeaderLabel( canvas, 'Author' )
 			).not.toBeVisible();
 
 			await canvas
-				.getByRole( 'button', { name: 'Actions for Full titles' } )
+				.getByRole( 'tab', { name: 'Full titles', exact: true } )
 				.click();
-			await page.getByLabel( 'View name' ).fill( 'Short full list' );
+			await viewMenuName( page ).fill( 'Short full list' );
 			await page.keyboard.press( 'Tab' );
 			await expect(
-				canvas.getByRole( 'button', {
+				canvas.getByRole( 'tab', {
 					name: 'Short full list',
 					exact: true,
 				} )
-			).toHaveAttribute( 'aria-pressed', 'true' );
+			).toHaveAttribute( 'aria-selected', 'true' );
 			// The rename is saved; which view is on screen isn't. It lives in
 			// the address and in this browser.
 			await expect
@@ -1407,11 +1420,11 @@ test.describe( 'Collection view block', () => {
 
 			await page.reload();
 			await expect(
-				canvas.getByRole( 'button', {
+				canvas.getByRole( 'tab', {
 					name: 'Short full list',
 					exact: true,
 				} )
-			).toHaveAttribute( 'aria-pressed', 'true', { timeout: 15_000 } );
+			).toHaveAttribute( 'aria-selected', 'true', { timeout: 15_000 } );
 			await expect(
 				columnHeaderLabel( canvas, 'Author' )
 			).not.toBeVisible();
@@ -1423,11 +1436,111 @@ test.describe( 'Collection view block', () => {
 				`page=cortext&p=/${ fixture.collection.slug }-${ fixture.collection.id }`
 			);
 			await expect(
-				canvas.getByRole( 'button', {
+				canvas.getByRole( 'tab', {
 					name: 'Short full list',
 					exact: true,
 				} )
-			).toHaveAttribute( 'aria-pressed', 'true', { timeout: 15_000 } );
+			).toHaveAttribute( 'aria-selected', 'true', { timeout: 15_000 } );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.entry && `/wp/v2/crtxt_documents/${ fixture.entry.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.field && `/wp/v2/crtxt_fields/${ fixture.field.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
+	test( 'reorders full-page named views by dragging their tabs', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+
+		try {
+			Object.assign(
+				fixture,
+				await createCollectionFixture( requestUtils )
+			);
+			await requestUtils.rest( {
+				method: 'PUT',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/views`,
+				data: {
+					view_list: [ 'One', 'Two', 'Three' ].map(
+						( title, index ) => ( {
+							slug: index === 0 ? 'default' : `view-${ index }`,
+							title,
+							view: { type: 'table', fields: [ 'title' ] },
+						} )
+					),
+				},
+			} );
+
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ fixture.collection.slug }-${ fixture.collection.id }`
+			);
+			await page.waitForFunction(
+				( postId ) =>
+					window.wp?.data
+						?.select( 'core/editor' )
+						?.getCurrentPostId?.() === postId,
+				fixture.collection.id,
+				{ timeout: 15_000 }
+			);
+			const canvas = page.frameLocator( '[name="editor-canvas"]' );
+			await expect(
+				canvas.getByText( 'The Left Hand of Darkness' )
+			).toBeVisible( { timeout: 15_000 } );
+			const tabs = canvas.locator(
+				'.cortext-collection-view-bar__tabs [role="tab"]'
+			);
+			await expect( tabs ).toHaveText( [ 'One', 'Two', 'Three' ] );
+
+			const dragTab = async ( from, to, finish ) => {
+				const start = await tabs.nth( from ).boundingBox();
+				const end = await tabs.nth( to ).boundingBox();
+				await page.mouse.move( start.x + 10, start.y + 10 );
+				await page.mouse.down();
+				for ( let step = 1; step <= 10; step++ ) {
+					await page.mouse.move(
+						start.x + 10 + ( ( end.x - start.x ) * step ) / 10,
+						start.y + 10
+					);
+				}
+				await finish();
+			};
+			const storedTitles = async () => {
+				const stored = await requestUtils.rest( {
+					path: `/cortext/v1/collections/${ fixture.collection.id }/views`,
+				} );
+				return stored.view_list.map( ( view ) => view.title );
+			};
+
+			await dragTab( 2, 0, () => page.mouse.up() );
+			await expect( tabs ).toHaveText( [ 'Three', 'One', 'Two' ] );
+			// The view on screen stays the one that was, now second.
+			await expect( tabs.nth( 1 ) ).toHaveAttribute(
+				'aria-selected',
+				'true'
+			);
+			await expect
+				.poll( storedTitles, { timeout: 15_000 } )
+				.toEqual( [ 'Three', 'One', 'Two' ] );
+
+			// Escape cancels a drag and leaves the order as it was.
+			await dragTab( 0, 2, () => page.keyboard.press( 'Escape' ) );
+			await page.mouse.up();
+			await expect( tabs ).toHaveText( [ 'Three', 'One', 'Two' ] );
+			expect( await storedTitles() ).toEqual( [ 'Three', 'One', 'Two' ] );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,
