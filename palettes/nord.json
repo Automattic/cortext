@@ -12,7 +12,8 @@
 				"muted": "#4c566a",
 				"line": "#d8dee9",
 				"accent": "#5578a3",
-				"on-accent": "#fff"
+				"on-accent": "#fff",
+				"danger": "#a74c56"
 			}
 		},
 		{
@@ -26,7 +27,8 @@
 				"muted": "#8f9db8",
 				"line": "#3b4252",
 				"accent": "#88c0d0",
-				"on-accent": "#2e3440"
+				"on-accent": "#2e3440",
+				"danger": "#e17f87"
 			}
 		}
 	]

@@ -110,20 +110,25 @@ way.
 
 - `includes/Theming/Themes.php`: the registry. Palettes come in
   families, one JSON file each in `palettes/` (see "Palette files"
-  below): Cortext, which every document falls back to, then classic editor
-  themes with their official colors, adjusted where a pair fell short of
-  the contrast rules (Dracula, Solarized, Nord, Tokyo Night). Styles set
-  `--cortext-font-body`, `--cortext-font-display` and
-  `--cortext-heading-weight`; Inter Tight and Newsreader ship in
-  `assets/fonts/`. Tokens are printed inline as `--cortext-*` custom
+  below). Cortext's own: Cortext, which every document falls back to,
+  Cortext Gray and Cortext Navy; WordPress, Margin, Doodle, Console and
+  Gazette, which go with the interface and document style of the same
+  name; Contrast (everything at 7:1 or more) and Ink (monochrome). Then
+  classic editor themes with their official colors, adjusted where a pair
+  fell short of the contrast rules: Dracula, Solarized, Nord, Tokyo Night,
+  Catppuccin, Gruvbox, Everforest, Rosé Pine, Flexoki and Monokai. Styles
+  set `--cortext-font-body`, `--cortext-font-display` and
+  `--cortext-heading-weight`; Inter Tight, Newsreader, Virgil and mononoki
+  ship in `assets/fonts/`. Tokens are printed inline as `--cortext-*` custom
   properties keyed off `<html>` attributes: `data-cortext-palette` (the
   palette for the scheme shown), `data-cortext-scheme` and
   `data-cortext-style`. With no attributes, the default palette and style
   apply.
 - Interface styles (`Themes::interfaces()`) set the shell's font, font
   size, corners (`--cortext-shell-radius` for controls,
-  `--cortext-surface-radius` for popovers and modals), top bar height and
-  row height, keyed off `data-cortext-interface`. Their `corners` value is
+  `--cortext-surface-radius` for popovers and modals), line width
+  (`--cortext-shell-border-width`), the shadows of popovers and modals,
+  top bar height and row height, keyed off `data-cortext-interface`. Their `corners` value is
   the WordPress design system's corner preset, passed to the root
   ThemeProvider, so components that read the design tokens follow; the
   many that paint a fixed 2px are set in `_wp-components.scss`, in the app
@@ -156,7 +161,12 @@ Colors are hex or `rgba()`; `surface`, `strong` and `accent` must be hex,
 since the grays and overlays are mixed from them. A palette may add
 `selection`, the tint behind the selected sidebar item, and a `primary`
 and `on-primary` pair for primary buttons, which otherwise take the
-accent; that pair must be hex.
+accent; that pair must be hex. `danger`, hex too, is its red for
+destructive actions and errors; without it, WordPress's own red for the
+scheme applies. A palette whose sidebar and top bar take colors of their
+own, as WordPress light's dark one, adds `sidebarColors`: `surface`,
+`strong`, `text`, `muted`, `line`, `hover` and `selected`, and `danger`
+when the palette's red doesn't read on that surface.
 
 Slugs are the family's name with `-light` or `-dark`, and names say the
 side ("Nord light"). Whether a palette is light or dark follows from its
@@ -164,8 +174,8 @@ surface, and a family with one of each pairs them. Palette names are
 names, not translated. `palettes/cortext.json` is the default, and the
 filter below never sees it. A PHPUnit test checks every palette's
 contrast: text and muted text at 4.5:1 on the surface and the sidebar,
-the accent at 3:1, and the text on the accent and on primary buttons at
-4.5:1.
+the accent at 3:1, the text on the accent and on primary buttons at
+4.5:1, and the red and its hover at 4.5:1 on the surface and the sidebar.
 
 ```json
 {
@@ -234,10 +244,13 @@ editor-owned or needs to track the editor's chrome.
 
 ## Destructive signal
 
-`var(--cortext-danger)` is the Cortext-owned destructive red, with
-`var(--cortext-danger-strong)` for hover/active states. Same value as
-WordPress's destructive red so the visual stays familiar. Both come from
-the theme.
+`var(--cortext-danger)` is the destructive red, with
+`var(--cortext-danger-strong)` for hover and active states. Each palette
+names its own (`danger`), since WordPress's fixed `#cc1818` falls to
+2.5:1 on dark surfaces; the hover mixes 15% of the strong ink into it,
+which moves it away from the surface in either scheme. WordPress's own
+destructive buttons and notices take it through the generated color
+overrides.
 
 ## Where this leaves us
 

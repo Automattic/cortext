@@ -165,8 +165,20 @@ final class Test_Theming_Themes extends BaseTestCase {
 			'an uppercase slug'        => array( array_replace( $good, array( 'slug' => 'Broken' ) ) ),
 			'a slug for own palettes'  => array( array_replace( $good, array( 'slug' => 'custom-broken' ) ) ),
 			'a slug already taken'     => array( array_replace( $good, array( 'slug' => 'nord-dark' ) ) ),
+			'a bad sidebar color'      => array( $good + array( 'sidebarColors' => array( 'surface' => '#000' ) ) ),
 			'half a primary pair'      => array( array_replace_recursive( $good, array( 'colors' => array( 'primary' => '#55e6ff' ) ) ) ),
-			'an rgba primary'          => array( array_replace_recursive( $good, array( 'colors' => array( 'primary' => 'rgba(0, 0, 0, 0.5)', 'on-primary' => '#ffffff' ) ) ) ),
+			'an rgba primary'          => array(
+				array_replace_recursive(
+					$good,
+					array(
+						'colors' => array(
+							'primary'    => 'rgba(0, 0, 0, 0.5)',
+							'on-primary' => '#ffffff',
+						),
+					)
+				),
+			),
+			'an rgba danger'           => array( array_replace_recursive( $good, array( 'colors' => array( 'danger' => 'rgba(204, 24, 24, 0.9)' ) ) ) ),
 		);
 	}
 
@@ -228,14 +240,18 @@ final class Test_Theming_Themes extends BaseTestCase {
 	public function test_every_palette_reads_well(): void {
 		$failures = array();
 		foreach ( Themes::palettes() as $id => $palette ) {
-			$tokens = $palette['tokens'];
-			$pairs  = array(
-				'text'       => array( $tokens['text'], $tokens['canvas-surface'], 4.5 ),
-				'muted'      => array( $tokens['text-muted'], $tokens['canvas-surface'], 4.5 ),
-				'accent'     => array( $tokens['accent'], $tokens['canvas-surface'], 3.0 ),
-				'on-accent'  => array( $tokens['accent-contrast'], $tokens['accent'], 4.5 ),
-				'on-primary' => array( $tokens['button-primary-text'], $tokens['button-primary-surface'], 4.5 ),
-				'sidebar'    => array( $tokens['text-muted'], $tokens['sidebar-surface'], 4.5 ),
+			$tokens  = $palette['tokens'];
+			$sidebar = $palette['sidebar'] ?? $tokens;
+			$pairs   = array(
+				'text'            => array( $tokens['text'], $tokens['canvas-surface'], 4.5 ),
+				'muted'           => array( $tokens['text-muted'], $tokens['canvas-surface'], 4.5 ),
+				'accent'          => array( $tokens['accent'], $tokens['canvas-surface'], 3.0 ),
+				'on-accent'       => array( $tokens['accent-contrast'], $tokens['accent'], 4.5 ),
+				'on-primary'      => array( $tokens['button-primary-text'], $tokens['button-primary-surface'], 4.5 ),
+				'sidebar'         => array( $sidebar['text-muted'], $sidebar['sidebar-surface'], 4.5 ),
+				'danger'          => array( $tokens['danger'], $tokens['canvas-surface'], 4.5 ),
+				'danger on hover' => array( $tokens['danger-strong'], $tokens['canvas-surface'], 4.5 ),
+				'sidebar danger'  => array( $sidebar['danger'] ?? $tokens['danger'], $sidebar['sidebar-surface'], 4.5 ),
 			);
 			foreach ( $pairs as $name => list( $ink, $ground, $minimum ) ) {
 				if ( Color::contrast( $ink, $ground ) < $minimum ) {
@@ -254,6 +270,26 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertSame( '#e1e4e9', $tokens['gray-100'] );
 		// The accent at 14%, half again as strong on hover.
 		$this->assertSame( 'rgba(85, 120, 163, 0.21)', $tokens['state-selected-hover'] );
+	}
+
+	public function test_only_palettes_with_their_own_sidebar_restyle_it(): void {
+		$css = implode( '', Themes::palettes_css( array( 'wordpress-light', 'nord-light' ), 0 ) );
+
+		// WordPress's sidebar is dark on a light palette, like the dashboard's menu.
+		$this->assertMatchesRegularExpression( '/:root\[data-cortext-palette="wordpress-light"\] :is\(\.cortext-sidebar,\.cortext-topbar\)\{color-scheme:dark;--cortext-sidebar-surface:#1e1e1e;/', $css );
+		$this->assertStringNotContainsString( ':root[data-cortext-palette="nord-light"] :is(', $css );
+		// Its swatches show the dark sidebar.
+		$palettes = array_column( Themes::client_data( 0 )['palettes'], null, 'id' );
+		$this->assertSame( '#1e1e1e', $palettes['wordpress-light']['swatches'][1] );
+	}
+
+	public function test_every_interface_style_sets_every_token(): void {
+		$interfaces = Themes::interfaces();
+		$expected   = array_keys( $interfaces[ Themes::DEFAULT_INTERFACE ]['tokens'] );
+
+		foreach ( $interfaces as $id => $interface ) {
+			$this->assertSame( $expected, array_keys( $interface['tokens'] ), $id );
+		}
 	}
 
 	public function test_a_palette_may_name_its_selection_and_primary_buttons(): void {
@@ -283,6 +319,8 @@ final class Test_Theming_Themes extends BaseTestCase {
 
 		$this->assertStringContainsString( '@font-face{font-family:"Inter Tight";font-style:normal;font-weight:100 900;', $css );
 		$this->assertStringContainsString( 'assets/fonts/newsreader-latin-wght-italic.woff2', $css );
+		$this->assertStringContainsString( '@font-face{font-family:"Virgil";font-style:normal;font-weight:400;', $css );
+		$this->assertStringContainsString( '@font-face{font-family:"mononoki";font-style:normal;font-weight:700;', $css );
 	}
 
 	public function test_visitor_css_shows_the_dark_palette_behind_the_readers_preference(): void {
@@ -301,7 +339,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertSame( 'dracula-light', $palettes['dracula-dark']['pair'] );
 		// Short hex is written out, since swatches seed new palettes.
 		$this->assertSame( '#ffffff', $palettes['cortext-light']['swatches'][0] );
-		$this->assertSame( array( 'cortext', 'editorial' ), array_column( $data['styles'], 'id' ) );
+		$this->assertSame( array( 'cortext', 'editorial', 'margin', 'doodle', 'console', 'gazette' ), array_column( $data['styles'], 'id' ) );
 	}
 
 	public function test_user_appearance_defaults_when_nothing_is_stored(): void {

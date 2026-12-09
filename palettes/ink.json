@@ -1,0 +1,35 @@
+{
+	"name": "Ink",
+	"palettes": [
+		{
+			"slug": "ink-light",
+			"name": "Ink light",
+			"colors": {
+				"surface": "#fbfbfa",
+				"sidebar": "#f3f3f1",
+				"strong": "#111",
+				"text": "#2b2b2b",
+				"muted": "#6b6b6b",
+				"line": "#e4e4e1",
+				"accent": "#111",
+				"on-accent": "#fbfbfa",
+				"danger": "#cc1818"
+			}
+		},
+		{
+			"slug": "ink-dark",
+			"name": "Ink dark",
+			"colors": {
+				"surface": "#161616",
+				"sidebar": "#111",
+				"strong": "#f2f2f2",
+				"text": "#d6d6d6",
+				"muted": "#949494",
+				"line": "#2a2a2a",
+				"accent": "#f2f2f2",
+				"on-accent": "#161616",
+				"danger": "#f86368"
+			}
+		}
+	]
+}

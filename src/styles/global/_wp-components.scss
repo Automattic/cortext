@@ -95,9 +95,27 @@
 		border-radius: var(--cortext-shell-radius);
 	}
 
-	.components-popover__content,
+	.components-popover:not(.block-editor-block-popover) > .components-popover__content,
 	.components-modal__frame,
 	.components-dropdown-menu__menu {
 		border-radius: var(--cortext-surface-radius);
+	}
+
+	// Lines and shadows: fields take the style's line width, and popovers
+	// and modals its shadows. The toolbar variant keeps its own border,
+	// and block popovers (the inserter between blocks, drop zones) have
+	// none, as in WordPress.
+	.components-input-control__backdrop,
+	.components-text-control__input,
+	.components-textarea-control__input {
+		border-width: var(--cortext-shell-border-width);
+	}
+
+	.components-popover:not(.is-alternate, .block-editor-block-popover) > .components-popover__content {
+		box-shadow: var(--cortext-popover-shadow);
+	}
+
+	.components-modal__frame {
+		box-shadow: var(--cortext-modal-shadow);
 	}
 }

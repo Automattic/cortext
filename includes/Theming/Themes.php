@@ -54,9 +54,24 @@ final class Themes {
 
 	/**
 	 * Colors a palette of a family may add: the tint behind the selected
-	 * sidebar item, and a pair for primary buttons other than the accent.
+	 * sidebar item, a pair for primary buttons other than the accent, and
+	 * its red for destructive actions and errors.
 	 */
-	private const OPTIONAL_COLORS = array( 'selection', 'primary', 'on-primary' );
+	private const OPTIONAL_COLORS = array( 'selection', 'primary', 'on-primary', 'danger' );
+
+	/**
+	 * The red for destructive actions and errors where a palette names none,
+	 * by scheme: WordPress's own, which reads at 4.5:1 on its grays.
+	 */
+	private const DANGER = array(
+		'light' => '#cc1818',
+		'dark'  => '#f86368',
+	);
+
+	/**
+	 * The colors of a sidebar and top bar painted apart from the palette.
+	 */
+	private const SIDEBAR_COLORS = array( 'surface', 'strong', 'text', 'muted', 'line', 'hover', 'selected' );
 
 
 	/**
@@ -71,6 +86,12 @@ final class Themes {
 	private const NEWSREADER = 'Newsreader, Charter, Georgia, serif';
 
 	private const UI_ROUNDED = 'ui-rounded, ' . self::INTER_TIGHT;
+
+	private const UI_SANS = 'ui-sans-serif, ' . self::SYSTEM_FONT;
+
+	private const VIRGIL = 'Virgil, "Comic Sans MS", "Segoe Print", ' . self::SYSTEM_FONT;
+
+	private const MONONOKI = 'mononoki, ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 
 	/**
 	 * Every built-in palette, keyed by id, with its tokens.
@@ -110,7 +131,7 @@ final class Themes {
 		 * Each family is an array shaped like the files in Cortext's
 		 * `palettes/` folder: a `name` and a list of `palettes`, each with a
 		 * `slug`, a `name` and eight `colors`, plus optional `selection`,
-		 * `primary` and `on-primary`.
+		 * `primary`, `on-primary` and `danger`, and optional `sidebarColors`.
 		 * Whether a palette is light or dark follows from its surface.
 		 *
 		 * @param array $families Families, as decoded from their JSON.
@@ -192,7 +213,7 @@ final class Themes {
 	 * must be hex.
 	 *
 	 * @param mixed $palette Palette as decoded.
-	 * @return array{slug: string, name: string, scheme: string, colors: array<string, string>}|null
+	 * @return array{slug: string, name: string, scheme: string, colors: array<string, string>, sidebarColors?: array<string, string>}|null
 	 */
 	private static function sanitize_family_palette( $palette ): ?array {
 		if (
@@ -207,7 +228,7 @@ final class Themes {
 
 		$colors   = self::sanitize_colors( $palette['colors'] ?? null, self::FAMILY_COLORS, array( 'surface', 'strong', 'accent' ) );
 		$optional = array_intersect_key( (array) ( $palette['colors'] ?? array() ), array_flip( self::OPTIONAL_COLORS ) );
-		$extra    = self::sanitize_colors( $optional, array_keys( $optional ), array( 'primary', 'on-primary' ) );
+		$extra    = self::sanitize_colors( $optional, array_keys( $optional ), array( 'primary', 'on-primary', 'danger' ) );
 		// The primary pair comes whole or not at all.
 		if ( null === $colors || null === $extra || isset( $extra['primary'] ) !== isset( $extra['on-primary'] ) ) {
 			return null;
@@ -220,6 +241,15 @@ final class Themes {
 			'scheme' => Color::is_light( $colors['surface'] ) ? 'light' : 'dark',
 			'colors' => $colors,
 		);
+
+		if ( isset( $palette['sidebarColors'] ) ) {
+			$names   = array_merge( self::SIDEBAR_COLORS, isset( $palette['sidebarColors']['danger'] ) ? array( 'danger' ) : array() );
+			$sidebar = self::sanitize_colors( $palette['sidebarColors'], $names, array( 'surface', 'strong', 'danger' ) );
+			if ( null === $sidebar ) {
+				return null;
+			}
+			$clean['sidebarColors'] = $sidebar;
+		}
 
 		return $clean;
 	}
@@ -275,6 +305,42 @@ final class Themes {
 					'heading-weight' => '500',
 				),
 			),
+			'margin'            => array(
+				'label'       => __( 'Margin', 'cortext' ),
+				'description' => __( 'Plain sans, semibold titles', 'cortext' ),
+				'tokens'      => array(
+					'font-body'      => self::UI_SANS,
+					'font-display'   => self::UI_SANS,
+					'heading-weight' => '600',
+				),
+			),
+			'doodle'            => array(
+				'label'       => __( 'Doodle', 'cortext' ),
+				'description' => __( 'Virgil headings, Inter Tight text', 'cortext' ),
+				'tokens'      => array(
+					'font-body'      => self::INTER_TIGHT,
+					'font-display'   => self::VIRGIL,
+					'heading-weight' => '400',
+				),
+			),
+			'console'           => array(
+				'label'       => __( 'Console', 'cortext' ),
+				'description' => __( 'mononoki throughout', 'cortext' ),
+				'tokens'      => array(
+					'font-body'      => self::MONONOKI,
+					'font-display'   => self::MONONOKI,
+					'heading-weight' => '700',
+				),
+			),
+			'gazette'           => array(
+				'label'       => __( 'Gazette', 'cortext' ),
+				'description' => __( 'Newsreader throughout, heavy headlines', 'cortext' ),
+				'tokens'      => array(
+					'font-body'      => self::NEWSREADER,
+					'font-display'   => self::NEWSREADER,
+					'heading-weight' => '800',
+				),
+			),
 		);
 	}
 
@@ -292,12 +358,95 @@ final class Themes {
 				'description' => __( 'Inter Tight, soft corners', 'cortext' ),
 				'corners'     => 'moderate',
 				'tokens'      => array(
-					'shell-font-family' => self::INTER_TIGHT,
-					'shell-font-size'   => '13.5px',
-					'shell-radius'      => '6px',
-					'surface-radius'    => '10px',
-					'topbar-height'     => '52px',
-					'row-height'        => '32px',
+					'shell-font-family'  => self::INTER_TIGHT,
+					'shell-font-size'    => '13.5px',
+					'shell-radius'       => '6px',
+					'surface-radius'     => '10px',
+					'topbar-height'      => '52px',
+					'row-height'         => '32px',
+					'shell-border-width' => '1px',
+					'popover-shadow'     => '0 0 0 1px var(--cortext-chrome-border), 0 4px 12px rgba(0, 0, 0, 0.06), 0 12px 32px rgba(0, 0, 0, 0.08)',
+					'modal-shadow'       => '0 0 0 1px var(--cortext-chrome-border), 0 16px 48px rgba(0, 0, 0, 0.16)',
+				),
+			),
+			'wordpress'             => array(
+				'label'       => __( 'WordPress', 'cortext' ),
+				'description' => __( 'The dashboard’s sizes, square corners', 'cortext' ),
+				'corners'     => 'none',
+				'tokens'      => array(
+					'shell-font-family'  => self::SYSTEM_FONT,
+					'shell-font-size'    => '13px',
+					'shell-radius'       => '2px',
+					'surface-radius'     => '4px',
+					'topbar-height'      => '46px',
+					'row-height'         => '36px',
+					'shell-border-width' => '1px',
+					'popover-shadow'     => '0 0 0 1px var(--cortext-chrome-border), 0 3px 8px rgba(0, 0, 0, 0.1)',
+					'modal-shadow'       => '0 5px 15px rgba(0, 0, 0, 0.08), 0 15px 27px rgba(0, 0, 0, 0.07), 0 30px 36px rgba(0, 0, 0, 0.04), 0 50px 43px rgba(0, 0, 0, 0.02)',
+				),
+			),
+			'margin'                => array(
+				'label'       => __( 'Margin', 'cortext' ),
+				'description' => __( 'Roomy text, gentle corners', 'cortext' ),
+				'corners'     => 'moderate',
+				'tokens'      => array(
+					'shell-font-family'  => self::UI_SANS,
+					'shell-font-size'    => '14px',
+					'shell-radius'       => '6px',
+					'surface-radius'     => '10px',
+					'topbar-height'      => '44px',
+					'row-height'         => '30px',
+					'shell-border-width' => '1px',
+					'popover-shadow'     => '0 0 0 1px var(--cortext-chrome-border), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2)',
+					'modal-shadow'       => '0 0 0 1px var(--cortext-chrome-border), 0 5px 10px rgba(15, 15, 15, 0.1), 0 15px 40px rgba(15, 15, 15, 0.2)',
+				),
+			),
+			'doodle'                => array(
+				'label'       => __( 'Doodle', 'cortext' ),
+				'description' => __( 'Thick lines, drawn shadows', 'cortext' ),
+				'corners'     => 'moderate',
+				'tokens'      => array(
+					'shell-font-family'  => self::SYSTEM_FONT,
+					'shell-font-size'    => '14px',
+					'shell-radius'       => '8px',
+					'surface-radius'     => '12px',
+					'topbar-height'      => '56px',
+					'row-height'         => '36px',
+					'shell-border-width' => '2px',
+					'popover-shadow'     => '0 0 0 2px var(--cortext-text-strong), 3px 3px 0 2px var(--cortext-text-strong)',
+					'modal-shadow'       => '0 0 0 2px var(--cortext-text-strong), 6px 6px 0 2px var(--cortext-text-strong)',
+				),
+			),
+			'console'               => array(
+				'label'       => __( 'Console', 'cortext' ),
+				'description' => __( 'Monospace, square corners', 'cortext' ),
+				'corners'     => 'none',
+				'tokens'      => array(
+					'shell-font-family'  => self::MONONOKI,
+					'shell-font-size'    => '13px',
+					'shell-radius'       => '0',
+					'surface-radius'     => '0',
+					'topbar-height'      => '40px',
+					'row-height'         => '26px',
+					'shell-border-width' => '1px',
+					'popover-shadow'     => '0 0 0 1px var(--cortext-text-muted)',
+					'modal-shadow'       => '0 0 0 1px var(--cortext-text-muted), 6px 6px 0 rgba(0, 0, 0, 0.25)',
+				),
+			),
+			'gazette'               => array(
+				'label'       => __( 'Gazette', 'cortext' ),
+				'description' => __( 'Serif type, ruled edges', 'cortext' ),
+				'corners'     => 'none',
+				'tokens'      => array(
+					'shell-font-family'  => self::NEWSREADER,
+					'shell-font-size'    => '15px',
+					'shell-radius'       => '0',
+					'surface-radius'     => '0',
+					'topbar-height'      => '56px',
+					'row-height'         => '32px',
+					'shell-border-width' => '1px',
+					'popover-shadow'     => '0 0 0 1px var(--cortext-text-strong), 4px 4px 0 var(--cortext-chrome-border)',
+					'modal-shadow'       => '0 0 0 1px var(--cortext-text-strong), 0 0 0 5px var(--cortext-surface), 0 0 0 6px var(--cortext-text-strong)',
 				),
 			),
 			'compact'               => array(
@@ -305,12 +454,15 @@ final class Themes {
 				'description' => __( 'Smaller text, dense rows', 'cortext' ),
 				'corners'     => 'subtle',
 				'tokens'      => array(
-					'shell-font-family' => self::SYSTEM_FONT,
-					'shell-font-size'   => '12px',
-					'shell-radius'      => '3px',
-					'surface-radius'    => '4px',
-					'topbar-height'     => '36px',
-					'row-height'        => '24px',
+					'shell-font-family'  => self::SYSTEM_FONT,
+					'shell-font-size'    => '12px',
+					'shell-radius'       => '3px',
+					'surface-radius'     => '4px',
+					'topbar-height'      => '36px',
+					'row-height'         => '24px',
+					'shell-border-width' => '1px',
+					'popover-shadow'     => '0 0 0 1px var(--cortext-chrome-border), 0 2px 6px rgba(0, 0, 0, 0.08)',
+					'modal-shadow'       => '0 0 0 1px var(--cortext-chrome-border), 0 8px 20px rgba(0, 0, 0, 0.12)',
 				),
 			),
 			'rounded'               => array(
@@ -318,14 +470,18 @@ final class Themes {
 				'description' => __( 'Rounded type, round corners, roomy', 'cortext' ),
 				'corners'     => 'pronounced',
 				'tokens'      => array(
-					'shell-font-family' => self::UI_ROUNDED,
-					'shell-font-size'   => '14px',
-					'shell-radius'      => '10px',
-					'surface-radius'    => '18px',
-					'topbar-height'     => '60px',
-					'row-height'        => '36px',
+					'shell-font-family'  => self::UI_ROUNDED,
+					'shell-font-size'    => '14px',
+					'shell-radius'       => '10px',
+					'surface-radius'     => '18px',
+					'topbar-height'      => '60px',
+					'row-height'         => '36px',
+					'shell-border-width' => '1px',
+					'popover-shadow'     => '0 0 0 1px var(--cortext-chrome-border), 0 12px 32px rgba(0, 0, 0, 0.12)',
+					'modal-shadow'       => '0 24px 64px rgba(0, 0, 0, 0.18)',
 				),
 			),
+
 		);
 	}
 
@@ -388,21 +544,50 @@ final class Themes {
 	 * Grays and opaque hover surfaces mix the strong ink into the surface;
 	 * hover and selected overlays come from the scheme and the accent,
 	 * unless the palette names its `selection`. Primary buttons take the
-	 * accent, or the palette's `primary` pair.
+	 * accent, or the palette's `primary` pair. A sidebar and top bar in
+	 * colors of their own, such as a dark sidebar on a light palette, come
+	 * in `sidebarColors`.
 	 *
-	 * @param array{name: string, scheme: string, colors: array<string, string>} $palette Palette with its scheme.
-	 * @param string                                                             $family  Family name.
-	 * @param string                                                             $pair    Its pair in the other scheme, or ''.
-	 * @return array{label: string, family: string, scheme: string, pair: string, tokens: array<string, string>}
+	 * @param array{name: string, scheme: string, colors: array<string, string>, sidebarColors?: array<string, string>} $palette Palette with its scheme.
+	 * @param string                                                                                                    $family  Family name.
+	 * @param string                                                                                                    $pair    Its pair in the other scheme, or ''.
+	 * @return array{label: string, family: string, scheme: string, pair: string, tokens: array<string, string>, sidebar?: array<string, string>}
 	 */
 	private static function derive( array $palette, string $family, string $pair ): array {
-		return array(
+		$derived = array(
 			'label'  => $palette['name'],
 			'family' => $family,
 			'scheme' => $palette['scheme'],
 			'pair'   => $pair,
 			'tokens' => self::tokens( $palette['colors'], 'dark' === $palette['scheme'] ),
 		);
+
+		if ( isset( $palette['sidebarColors'] ) ) {
+			$ink = $palette['sidebarColors'];
+
+			$derived['sidebar'] = array(
+				'sidebar-surface'      => $ink['surface'],
+				'text-strong'          => $ink['strong'],
+				'text'                 => $ink['text'],
+				'text-muted'           => $ink['muted'],
+				'button-text'          => $ink['muted'],
+				'chrome-border'        => $ink['line'],
+				'state-hover'          => $ink['hover'],
+				'state-hover-strong'   => Color::scale_alpha( $ink['hover'], 1.4 ),
+				'state-selected'       => $ink['selected'],
+				'state-selected-hover' => Color::scale_alpha( $ink['selected'], 1.5 ),
+				'scrollbar-thumb'      => 'rgba(255, 255, 255, 0.16)',
+				'control-surface'      => Color::mix( $ink['strong'], $ink['surface'], 8 ),
+				'keycap-surface'       => Color::mix( $ink['strong'], $ink['surface'], 12 ),
+			);
+			// A red of its own where the palette's doesn't read on this
+			// surface.
+			if ( isset( $ink['danger'] ) ) {
+				$derived['sidebar'] += self::danger_tokens( $ink['danger'], $ink['strong'] );
+			}
+		}
+
+		return $derived;
 	}
 
 	/**
@@ -422,6 +607,7 @@ final class Themes {
 		$selected = $colors['selection'] ?? Color::rgba( $colors['accent'], $dark ? 0.18 : 0.14 );
 		$primary  = $colors['primary'] ?? $colors['accent'];
 		$on       = $colors['on-primary'] ?? $colors['on-accent'];
+		$danger   = $colors['danger'] ?? self::DANGER[ $dark ? 'dark' : 'light' ];
 
 		$mix = static fn ( int $percent ): string => Color::mix( $strong, $surface, $percent );
 
@@ -433,8 +619,6 @@ final class Themes {
 			'button-primary-surface'       => $primary,
 			'button-primary-hover-surface' => Color::mix( $on, $primary, 12 ),
 			'button-primary-text'          => $on,
-			'danger'                       => '#cc1818',
-			'danger-strong'                => '#b32d2e',
 			'shell-surface'                => $surface,
 			'sidebar-surface'              => $colors['sidebar'],
 			'canvas-surface'               => $surface,
@@ -467,7 +651,23 @@ final class Themes {
 			'row-detail-border'            => $line,
 			'row-detail-hover-surface'     => $mix( 3 ),
 			'row-detail-pressed-surface'   => $mix( 7 ),
-		) + self::option_tokens( $dark );
+		) + self::danger_tokens( $danger, $strong ) + self::option_tokens( $dark );
+	}
+
+	/**
+	 * The red for destructive actions and errors, and its hover: the red
+	 * with some of the strong ink, which moves it away from the surface in
+	 * either scheme, so its contrast only goes up.
+	 *
+	 * @param string $danger Red, hex.
+	 * @param string $strong Strong ink, hex.
+	 * @return array<string, string>
+	 */
+	private static function danger_tokens( string $danger, string $strong ): array {
+		return array(
+			'danger'        => $danger,
+			'danger-strong' => Color::mix( $strong, $danger, 15 ),
+		);
 	}
 
 	/**
@@ -619,7 +819,16 @@ final class Themes {
 	public static function palette_css( string $id, array $palette ): string {
 		$selector = ':root[data-cortext-palette="' . $id . '"]';
 		$css      = ( self::DEFAULT_LIGHT === $id ? ':root,' . $selector : $selector ) . '{' . self::declarations( $palette['tokens'] ) . '}';
-		return $css . $selector . '{color-scheme:' . $palette['scheme'] . '}';
+		$css     .= $selector . '{color-scheme:' . $palette['scheme'] . '}';
+		if ( isset( $palette['sidebar'] ) ) {
+			// The sidebar and the top bar share their surface. Tokens derived
+			// from the overridden ones are declared again so they resolve
+			// against the sidebar's values.
+			$css .= $selector . ' :is(.cortext-sidebar,.cortext-topbar){color-scheme:dark;'
+				. self::declarations( $palette['sidebar'] )
+				. '--cortext-button-hover-surface:var(--cortext-state-hover);--cortext-button-pressed-surface:var(--cortext-state-selected);--cortext-control-hover-surface:var(--cortext-control-surface);--cortext-control-highlight:var(--cortext-state-selected-highlight)}';
+		}
+		return $css;
 	}
 
 	/**
@@ -657,7 +866,7 @@ final class Themes {
 				'pair'     => $palette['pair'],
 				// Written out in full: they seed new palettes, which store
 				// `#rrggbb`.
-				'swatches' => array_map( array( Color::class, 'long_hex' ), array( $tokens['canvas-surface'], $tokens['sidebar-surface'], $tokens['text-strong'], $tokens['accent'] ) ),
+				'swatches' => array_map( array( Color::class, 'long_hex' ), array( $tokens['canvas-surface'], $palette['sidebar']['sidebar-surface'] ?? $tokens['sidebar-surface'], $tokens['text-strong'], $tokens['accent'] ) ),
 			);
 			if ( isset( $palette['colors'] ) ) {
 				$entry['colors'] = $palette['colors'];
@@ -685,6 +894,7 @@ final class Themes {
 				'corners'     => $interface['corners'],
 				'font'        => $interface['tokens']['shell-font-family'],
 				'radius'      => $interface['tokens']['shell-radius'],
+				'border'      => $interface['tokens']['shell-border-width'],
 			);
 		}
 
@@ -710,6 +920,16 @@ final class Themes {
 			foreach ( array( 'normal', 'italic' ) as $style ) {
 				$css .= '@font-face{font-family:"' . $family . '";font-style:' . $style . ';font-weight:' . $weights . ';font-display:swap;src:url(' . CORTEXT_URL . 'assets/fonts/' . $file . '-latin-wght-' . $style . '.woff2) format("woff2")}';
 			}
+		}
+		// Fonts with fixed weights, one file each.
+		$faces = array(
+			array( 'Virgil', 'normal', 400, 'virgil-latin-400-normal' ),
+			array( 'mononoki', 'normal', 400, 'mononoki-latin-400-normal' ),
+			array( 'mononoki', 'normal', 700, 'mononoki-latin-700-normal' ),
+			array( 'mononoki', 'italic', 400, 'mononoki-latin-400-italic' ),
+		);
+		foreach ( $faces as list( $family, $style, $weight, $file ) ) {
+			$css .= '@font-face{font-family:"' . $family . '";font-style:' . $style . ';font-weight:' . $weight . ';font-display:swap;src:url(' . CORTEXT_URL . 'assets/fonts/' . $file . '.woff2) format("woff2")}';
 		}
 		return $css;
 	}

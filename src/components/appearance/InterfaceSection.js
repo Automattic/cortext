@@ -2,13 +2,18 @@ import { Icon } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 import { check } from '@wordpress/icons';
 
-// A sample of an interface style: a little button in its font and corners.
+// A sample of an interface style: a little button in its font, corners and
+// line width.
 export function InterfaceSpecimen( { entry } ) {
 	return (
 		<span
 			className="cortext-appearance__interface-specimen"
 			aria-hidden="true"
-			style={ { fontFamily: entry?.font, borderRadius: entry?.radius } }
+			style={ {
+				fontFamily: entry?.font,
+				borderRadius: entry?.radius,
+				borderWidth: entry?.border,
+			} }
 		>
 			Aa
 		</span>

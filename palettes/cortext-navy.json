@@ -1,0 +1,39 @@
+{
+	"name": "Cortext Navy",
+	"palettes": [
+		{
+			"slug": "cortext-navy-light",
+			"name": "Cortext Navy light",
+			"colors": {
+				"surface": "#fff",
+				"sidebar": "#f2f5fb",
+				"strong": "#0a1530",
+				"text": "#1a2236",
+				"muted": "#5d6780",
+				"line": "#dbe1ec",
+				"accent": "#16307a",
+				"on-accent": "#fff",
+				"selection": "rgba(10, 21, 48, 0.08)",
+				"primary": "#0a1530",
+				"on-primary": "#55e6ff",
+				"danger": "#cc1818"
+			}
+		},
+		{
+			"slug": "cortext-navy-dark",
+			"name": "Cortext Navy dark",
+			"colors": {
+				"surface": "#0b1428",
+				"sidebar": "#070e1f",
+				"strong": "#f5faff",
+				"text": "#c8d4e4",
+				"muted": "#9fb4cc",
+				"line": "#1d2944",
+				"accent": "#55e6ff",
+				"on-accent": "#04101f",
+				"selection": "rgba(85, 230, 255, 0.12)",
+				"danger": "#f86368"
+			}
+		}
+	]
+}

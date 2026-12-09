@@ -1,0 +1,35 @@
+{
+	"name": "Contrast",
+	"palettes": [
+		{
+			"slug": "contrast-light",
+			"name": "Contrast light",
+			"colors": {
+				"surface": "#fff",
+				"sidebar": "#f2f2f2",
+				"strong": "#000",
+				"text": "#000",
+				"muted": "#404040",
+				"line": "#595959",
+				"accent": "#0039b3",
+				"on-accent": "#fff",
+				"danger": "#a00000"
+			}
+		},
+		{
+			"slug": "contrast-dark",
+			"name": "Contrast dark",
+			"colors": {
+				"surface": "#000",
+				"sidebar": "#0f0f0f",
+				"strong": "#fff",
+				"text": "#fff",
+				"muted": "#c4c4c4",
+				"line": "#a3a3a3",
+				"accent": "#ffd60a",
+				"on-accent": "#000",
+				"danger": "#ff9a9a"
+			}
+		}
+	]
+}

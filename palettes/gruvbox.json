@@ -1,0 +1,35 @@
+{
+	"name": "Gruvbox",
+	"palettes": [
+		{
+			"slug": "gruvbox-light",
+			"name": "Gruvbox light",
+			"colors": {
+				"surface": "#fbf1c7",
+				"sidebar": "#f2e5bc",
+				"strong": "#282828",
+				"text": "#3c3836",
+				"muted": "#665c54",
+				"line": "#ebdbb2",
+				"accent": "#af3a03",
+				"on-accent": "#fbf1c7",
+				"danger": "#c91f1a"
+			}
+		},
+		{
+			"slug": "gruvbox-dark",
+			"name": "Gruvbox dark",
+			"colors": {
+				"surface": "#282828",
+				"sidebar": "#1d2021",
+				"strong": "#fbf1c7",
+				"text": "#ebdbb2",
+				"muted": "#a89984",
+				"line": "#3c3836",
+				"accent": "#fe8019",
+				"on-accent": "#282828",
+				"danger": "#ff4f39"
+			}
+		}
+	]
+}

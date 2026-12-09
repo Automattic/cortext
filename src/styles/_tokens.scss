@@ -44,9 +44,9 @@
 	--cortext-data-view-row-height-balanced: #{variables.$grid-unit-50 + 2 * variables.$grid-unit-15};
 	--cortext-data-view-row-height-comfortable: #{variables.$grid-unit-50 + 2 * variables.$grid-unit-20};
 
-	// The shell's font, font size, corners, top bar and row heights come
-	// from the interface style (includes/Theming/Themes.php).
-	--cortext-shell-border-width: #{variables.$border-width};
+	// The shell's font, font size, corners, line width, shadows, top bar
+	// and row heights come from the interface style
+	// (includes/Theming/Themes.php).
 
 	// Sidebar widths. Min/max also live in useSidebarLayout and in
 	// Theming\Preferences; keep the three in sync.
