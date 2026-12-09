@@ -19,13 +19,16 @@ const MAX_SEGMENTS = 4;
 
 // Collapses [root, a, b, c, ..., last] down to [root, …, parent, last] when the
 // chain gets too long. The ellipsis is non-interactive (no popover in this
-// pass) — the issue only asks for overflow protection.
-function truncate( segments ) {
-	if ( segments.length <= MAX_SEGMENTS ) {
+// pass) — the issue only asks for overflow protection. A template's trail
+// keeps one more segment, so its collection stays in front of
+// "Templates / title".
+export function truncate( segments, { isTemplate = false } = {} ) {
+	const extra = isTemplate ? 1 : 0;
+	if ( segments.length <= MAX_SEGMENTS + extra ) {
 		return segments;
 	}
 	const first = segments[ 0 ];
-	const tail = segments.slice( -2 );
+	const tail = segments.slice( -( 2 + extra ) );
 	return [
 		first,
 		{
@@ -125,7 +128,9 @@ export default function Breadcrumbs( {
 		openedFromCollectionId,
 		{ postType, templatesList }
 	);
-	const segments = truncate( rawSegments );
+	const segments = truncate( rawSegments, {
+		isTemplate: postType === TEMPLATE_POST_TYPE,
+	} );
 	const frozen = useFrozenDetails(
 		postType === TEMPLATE_POST_TYPE ? null : paintedDocumentId
 	);
