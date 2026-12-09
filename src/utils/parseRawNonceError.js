@@ -4,7 +4,7 @@ export function parseRawNonceError( options, next ) {
 	}
 
 	return next( options ).catch( async ( error ) => {
-		if ( error?.status === 403 && typeof error.clone === 'function' ) {
+		if ( error?.status === 403 ) {
 			// apiFetch refreshes the nonce when it can read the REST error code.
 			// Inspect a copy so callers can still read unrelated 403 responses.
 			let data;
