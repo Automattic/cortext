@@ -54,6 +54,8 @@ import MediaPicker from './MediaPicker';
 import DocumentIcon from './DocumentIcon';
 import DocumentIdentityControls from './DocumentIdentityControls';
 import KindOfPanel from './KindOfPanel';
+import TemplateInspectorPanel from './TemplateInspectorPanel';
+import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import { SkeletonBlock } from './Skeleton';
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
@@ -842,7 +844,10 @@ export default function DocumentInspectorSidebar( {
 		postId || 0
 	);
 	const isCollection = definesTrait( currentRecord );
-	const documentTabLabel = __( 'Document', 'cortext' );
+	const isTemplate = postType === TEMPLATE_POST_TYPE;
+	const documentTabLabel = isTemplate
+		? __( 'Template', 'cortext' )
+		: __( 'Document', 'cortext' );
 	const readOnlyState = useSelect( selectCurrentPostReadOnlyState, [] );
 	const isStoreLocked = useSelect(
 		( select ) => select( editorStore ).isPostLocked?.() ?? false,
@@ -923,12 +928,22 @@ export default function DocumentInspectorSidebar( {
 				isActiveByDefault
 				tabs={ tabs }
 			>
-				<DocumentInspectorContent
-					postId={ postId }
-					postType={ postType }
-					isCollection={ isCollection }
-					{ ...lockProps }
-				/>
+				{ isTemplate ? (
+					<TemplateInspectorPanel
+						// One template's busy state or error never carries
+						// over to the next one opened in this editor.
+						key={ postId }
+						templateId={ postId }
+						isLocked={ isReadOnly }
+					/>
+				) : (
+					<DocumentInspectorContent
+						postId={ postId }
+						postType={ postType }
+						isCollection={ isCollection }
+						{ ...lockProps }
+					/>
+				) }
 			</InspectorComplementaryArea>
 			{ showBlockTab && (
 				<InspectorComplementaryArea

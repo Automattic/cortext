@@ -1,6 +1,5 @@
 import {
 	Button,
-	Modal,
 	Notice,
 	Spinner,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
@@ -14,12 +13,11 @@ import { DataViews, filterSortAndPaginate } from '@wordpress/dataviews/wp';
 import { humanTimeDiff } from '@wordpress/date';
 import { useMemo, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
-import { copy, pencil, plus, trash } from '@wordpress/icons';
+import { copy, pencil, trash } from '@wordpress/icons';
 
-import './TemplatesManagerModal.scss';
+import './TemplatesList.scss';
 
-import ShellStyleProvider from './ShellStyleProvider';
-
+import useCollectionFields from '../hooks/useCollectionFields';
 import {
 	TEMPLATE_KIND_ROW,
 	deleteTemplate,
@@ -92,40 +90,31 @@ function DeleteTemplateModal( { items, closeModal, onDelete } ) {
 
 /**
  * Lists the templates of one kind (and, for rows, one collection) with ways
- * to edit, duplicate and delete them, and to start a new one.
+ * to edit, duplicate and delete them. The modal and the templates page both
+ * show it.
  *
  * @param {Object}   props
- * @param {string}   props.kind         Template kind, page or row.
- * @param {?number}  props.collectionId Collection, for row templates.
- * @param {Array}    props.fields       The collection's fields, to name defaults.
- * @param {Function} props.onEdit       Called with a template id to open it.
- * @param {Function} props.onCreate     Starts a new template.
- * @param {Function} props.onClose      Closes the list.
- * @param {*}        props.children     The template editor, when one is open,
- *                                      so it nests in this modal.
+ * @param {string}   props.kind           Template kind, page or row.
+ * @param {?number}  props.collectionId   Collection, for row templates.
+ * @param {Function} props.onEdit         Called with a template id to open it.
+ * @param {?string}  props.error          A failed create, from the caller.
+ * @param {Function} props.onDismissError Clears `error`.
  */
-export default function TemplatesManagerModal( {
+export default function TemplatesList( {
 	kind,
 	collectionId = null,
-	fields = [],
 	onEdit,
-	onCreate,
-	onClose,
-	children,
+	error: createError = null,
+	onDismissError,
 } ) {
 	const isRow = kind === TEMPLATE_KIND_ROW;
 	const { templates, isResolving } = useTemplates( { kind, collectionId } );
-	const [ error, setError ] = useState( null );
-	const create = async () => {
+	const { fields } = useCollectionFields( isRow ? collectionId : null );
+	const [ actionError, setError ] = useState( null );
+	const error = actionError ?? createError;
+	const dismissError = () => {
 		setError( null );
-		try {
-			await onCreate();
-		} catch ( caught ) {
-			setError(
-				caught?.message ??
-					__( "Couldn't create the template.", 'cortext' )
-			);
-		}
+		onDismissError?.();
 	};
 	const [ view, setView ] = useState( () => ( {
 		type: 'table',
@@ -140,7 +129,10 @@ export default function TemplatesManagerModal( {
 	} ) );
 
 	const fieldLabels = useMemo(
-		() => new Map( fields.map( ( field ) => [ field.id, field.label ] ) ),
+		() =>
+			new Map(
+				( fields ?? [] ).map( ( field ) => [ field.id, field.label ] )
+			),
 		[ fields ]
 	);
 
@@ -153,16 +145,16 @@ export default function TemplatesManagerModal( {
 				enableGlobalSearch: true,
 				getValue: ( { item } ) => templateTitle( item ),
 				render: ( { item } ) => (
-					<span className="cortext-templates-manager__name">
+					<span className="cortext-templates-list__name">
 						<Button
-							className="cortext-templates-manager__title"
+							className="cortext-templates-list__title"
 							variant="link"
 							onClick={ () => onEdit( item.id ) }
 						>
 							{ templateTitle( item ) }
 						</Button>
 						{ item.is_default ? (
-							<span className="cortext-templates-manager__default">
+							<span className="cortext-templates-list__default">
 								{ __( 'Default', 'cortext' ) }
 							</span>
 						) : null }
@@ -284,56 +276,38 @@ export default function TemplatesManagerModal( {
 	);
 
 	return (
-		<ShellStyleProvider>
-			<Modal
-				className="cortext-templates-manager"
-				title={ __( 'Templates', 'cortext' ) }
-				onRequestClose={ onClose }
-				size="large"
-				headerActions={
-					<Button
-						icon={ plus }
-						variant="secondary"
-						size="compact"
-						onClick={ create }
-					>
-						{ __( 'New template', 'cortext' ) }
-					</Button>
-				}
-			>
-				{ error ? (
-					<Notice status="error" onRemove={ () => setError( null ) }>
-						{ error }
-					</Notice>
-				) : null }
-				{ isResolving && ! templates.length ? (
-					<div className="cortext-templates-manager__loading">
-						<Spinner />
-					</div>
-				) : (
-					<DataViews
-						data={ data }
-						fields={ viewFields }
-						view={ view }
-						onChangeView={ setView }
-						actions={ actions }
-						paginationInfo={ paginationInfo }
-						defaultLayouts={ DEFAULT_LAYOUTS }
-						getItemId={ ( item ) => `${ item.id }` }
-						empty={
-							<Text variant="muted">
-								{ templates.length
-									? __( 'No templates match.', 'cortext' )
-									: __(
-											'No templates yet. Start one with New template.',
-											'cortext'
-									  ) }
-							</Text>
-						}
-					/>
-				) }
-				{ children }
-			</Modal>
-		</ShellStyleProvider>
+		<>
+			{ error ? (
+				<Notice status="error" onRemove={ dismissError }>
+					{ error }
+				</Notice>
+			) : null }
+			{ isResolving && ! templates.length ? (
+				<div className="cortext-templates-list__loading">
+					<Spinner />
+				</div>
+			) : (
+				<DataViews
+					data={ data }
+					fields={ viewFields }
+					view={ view }
+					onChangeView={ setView }
+					actions={ actions }
+					paginationInfo={ paginationInfo }
+					defaultLayouts={ DEFAULT_LAYOUTS }
+					getItemId={ ( item ) => `${ item.id }` }
+					empty={
+						<Text variant="muted">
+							{ templates.length
+								? __( 'No templates match.', 'cortext' )
+								: __(
+										'No templates yet. Start one with New template.',
+										'cortext'
+								  ) }
+						</Text>
+					}
+				/>
+			) }
+		</>
 	);
 }

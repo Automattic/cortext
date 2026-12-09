@@ -16,9 +16,15 @@ jest.mock( '@wordpress/date', () => ( {
 	humanTimeDiff: () => '2 hours ago',
 } ) );
 
-jest.mock( '../../../src/components/ShellStyleProvider', () => ( {
+jest.mock( '../../../src/hooks/useCollectionFields', () => ( {
 	__esModule: true,
-	default: ( { children } ) => <>{ children }</>,
+	default: jest.fn( () => ( {
+		fields: [
+			{ id: 'field-9', label: 'Era' },
+			{ id: 'field-10', label: 'Status' },
+			{ id: 'field-11', label: 'Tags' },
+		],
+	} ) ),
 } ) );
 
 jest.mock( '@wordpress/components', () => ( {
@@ -28,13 +34,14 @@ jest.mock( '@wordpress/components', () => ( {
 			{ children ?? label }
 		</button>
 	),
-	Modal: ( { children, title, headerActions } ) => (
-		<div role="dialog" aria-label={ title }>
-			{ headerActions }
+	Notice: ( { children, onRemove } ) => (
+		<div role="alert">
 			{ children }
+			<button type="button" onClick={ onRemove }>
+				Dismiss
+			</button>
 		</div>
 	),
-	Notice: ( { children } ) => <div role="alert">{ children }</div>,
 	Spinner: () => <div>Loading</div>,
 	__experimentalHStack: ( { children } ) => <div>{ children }</div>,
 	__experimentalText: ( { children } ) => <p>{ children }</p>,
@@ -108,7 +115,8 @@ jest.mock( '../../../src/templates', () => ( {
 	useTemplates: jest.fn(),
 } ) );
 
-import TemplatesManagerModal from '../../../src/components/TemplatesManagerModal';
+import TemplatesList from '../../../src/components/TemplatesList';
+import useCollectionFields from '../../../src/hooks/useCollectionFields';
 import {
 	deleteTemplate,
 	duplicateTemplate,
@@ -136,21 +144,15 @@ const templates = [
 	},
 ];
 
-function renderModal( props = {} ) {
+function renderList( props = {} ) {
 	const handlers = {
 		onEdit: jest.fn(),
-		onCreate: jest.fn(),
-		onClose: jest.fn(),
+		onDismissError: jest.fn(),
 	};
 	render(
-		<TemplatesManagerModal
+		<TemplatesList
 			kind="row"
 			collectionId={ 7 }
-			fields={ [
-				{ id: 'field-9', label: 'Era' },
-				{ id: 'field-10', label: 'Status' },
-				{ id: 'field-11', label: 'Tags' },
-			] }
 			{ ...handlers }
 			{ ...props }
 		/>
@@ -165,14 +167,15 @@ beforeEach( () => {
 	useTemplates.mockReturnValue( { templates, isResolving: false } );
 } );
 
-describe( 'TemplatesManagerModal', () => {
+describe( 'TemplatesList', () => {
 	it( 'lists the templates with the properties they set', () => {
-		renderModal();
+		renderList();
 
 		expect( useTemplates ).toHaveBeenCalledWith( {
 			kind: 'row',
 			collectionId: 7,
 		} );
+		expect( useCollectionFields ).toHaveBeenCalledWith( 7 );
 		expect( screen.getByTestId( 'row-1' ) ).toHaveTextContent( 'Brief' );
 		expect( screen.getByTestId( 'row-1' ) ).toHaveTextContent( 'Era' );
 		// Cleared defaults keep their keys but aren't set.
@@ -186,7 +189,7 @@ describe( 'TemplatesManagerModal', () => {
 	} );
 
 	it( 'opens a template from its title and from Edit', () => {
-		const { onEdit } = renderModal();
+		const { onEdit } = renderList();
 
 		fireEvent.click( screen.getByRole( 'button', { name: 'Brief' } ) );
 		fireEvent.click( screen.getByRole( 'button', { name: 'Edit 2' } ) );
@@ -195,19 +198,9 @@ describe( 'TemplatesManagerModal', () => {
 		expect( onEdit ).toHaveBeenNthCalledWith( 2, 2 );
 	} );
 
-	it( 'starts a new template from the header', () => {
-		const { onCreate } = renderModal();
-
-		fireEvent.click(
-			screen.getByRole( 'button', { name: 'New template' } )
-		);
-
-		expect( onCreate ).toHaveBeenCalled();
-	} );
-
 	it( 'duplicates a template', async () => {
 		duplicateTemplate.mockResolvedValueOnce( { id: 3 } );
-		renderModal();
+		renderList();
 
 		await act( async () => {
 			fireEvent.click(
@@ -220,7 +213,7 @@ describe( 'TemplatesManagerModal', () => {
 
 	it( 'deletes a template only after confirming', async () => {
 		deleteTemplate.mockResolvedValueOnce();
-		renderModal();
+		renderList();
 
 		fireEvent.click( screen.getByRole( 'button', { name: 'Delete 1' } ) );
 		expect( screen.getByText( /Delete “Brief”\?/ ) ).toBeInTheDocument();
@@ -233,23 +226,23 @@ describe( 'TemplatesManagerModal', () => {
 		expect( deleteTemplate ).toHaveBeenCalledWith( 1 );
 	} );
 
-	it( 'shows an error when a new template cannot be created', async () => {
-		renderModal( {
-			onCreate: jest.fn().mockRejectedValue( new Error( 'Nope' ) ),
-		} );
-
-		await act( async () => {
-			fireEvent.click(
-				screen.getByRole( 'button', { name: 'New template' } )
-			);
-		} );
+	it( "shows the caller's error and lets it be dismissed", () => {
+		const { onDismissError } = renderList( { error: 'Nope' } );
 
 		expect( screen.getByRole( 'alert' ) ).toHaveTextContent( 'Nope' );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Dismiss' } ) );
+		expect( onDismissError ).toHaveBeenCalled();
+	} );
+
+	it( "doesn't load properties for the sidebar's templates", () => {
+		renderList( { kind: 'page', collectionId: null } );
+
+		expect( useCollectionFields ).toHaveBeenLastCalledWith( null );
 	} );
 
 	it( 'shows an error when deleting fails', async () => {
 		deleteTemplate.mockRejectedValueOnce( new Error( 'Nope' ) );
-		renderModal();
+		renderList();
 
 		fireEvent.click( screen.getByRole( 'button', { name: 'Delete 1' } ) );
 		await act( async () => {
@@ -263,7 +256,7 @@ describe( 'TemplatesManagerModal', () => {
 
 	it( 'says when there are no templates yet', () => {
 		useTemplates.mockReturnValue( { templates: [], isResolving: false } );
-		renderModal();
+		renderList();
 
 		expect(
 			screen.getByText( 'No templates yet. Start one with New template.' )
@@ -272,7 +265,7 @@ describe( 'TemplatesManagerModal', () => {
 
 	it( 'marks the default template and offers to switch it', async () => {
 		setTemplateDefault.mockResolvedValue( {} );
-		renderModal();
+		renderList();
 
 		expect( screen.getByTestId( 'row-2' ) ).toHaveTextContent( 'Default' );
 		expect( screen.getByTestId( 'row-1' ) ).not.toHaveTextContent(

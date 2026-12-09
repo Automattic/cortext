@@ -68,29 +68,24 @@ jest.mock( '@wordpress/components', () => {
 	};
 } );
 
+const mockCreateTemplate = jest.fn();
 jest.mock( '../../../src/templates', () => ( {
 	__esModule: true,
-	createTemplate: jest.fn(),
 	instantiateTemplate: jest.fn(),
 	refreshTemplateLists: jest.fn(),
 	TEMPLATE_KIND_ROW: 'row',
+	useCreateTemplate: () => mockCreateTemplate,
 	useTemplates: jest.fn(),
 } ) );
 
 jest.mock( '../../../src/components/TemplatesManagerModal', () => ( props ) => (
 	<div data-testid="templates-manager">
 		{ props.kind } { props.collectionId }
-		{ props.children }
 	</div>
-) );
-
-jest.mock( '../../../src/components/TemplateEditorModal', () => ( props ) => (
-	<div data-testid="template-editor-modal">{ props.templateId }</div>
 ) );
 
 import DataViewNewRowButton from '../../../src/components/DataViewNewRowButton';
 import {
-	createTemplate,
 	instantiateTemplate,
 	refreshTemplateLists,
 	useTemplates,
@@ -105,7 +100,7 @@ const fields = [
 
 beforeEach( () => {
 	mockCreateRowDocument.mockReset();
-	createTemplate.mockReset();
+	mockCreateTemplate.mockReset();
 	instantiateTemplate.mockReset();
 	refreshTemplateLists.mockReset();
 	useTemplates.mockReset();
@@ -318,8 +313,8 @@ describe( 'DataViewNewRowButton templates', () => {
 		expect( instantiateTemplate ).not.toHaveBeenCalled();
 	} );
 
-	it( 'creates a template and opens it in the template editor', async () => {
-		createTemplate.mockResolvedValueOnce( { id: 123 } );
+	it( 'creates a template and opens it', async () => {
+		mockCreateTemplate.mockResolvedValueOnce( { id: 123 } );
 
 		renderButton();
 
@@ -335,15 +330,31 @@ describe( 'DataViewNewRowButton templates', () => {
 		);
 
 		await waitFor( () =>
-			expect( createTemplate ).toHaveBeenCalledWith( {
+			expect( mockCreateTemplate ).toHaveBeenCalledWith( {
 				kind: 'row',
-				collection_id: 7,
-				title: 'Untitled template',
+				collectionId: 7,
 			} )
 		);
+	} );
+
+	it( "says so when a template can't be created", async () => {
+		mockCreateTemplate.mockRejectedValueOnce(
+			new Error( "Couldn't create the template." )
+		);
+
+		renderButton();
+		fireEvent.click(
+			screen.getByRole( 'button', {
+				name: 'Choose how to create a document',
+			} )
+		);
+		fireEvent.click(
+			screen.getByRole( 'menuitem', { name: 'New template' } )
+		);
+
 		expect(
-			await screen.findByTestId( 'template-editor-modal' )
-		).toHaveTextContent( '123' );
+			await screen.findByText( "Couldn't create the template." )
+		).toBeInTheDocument();
 	} );
 
 	it( 'opens the template list from Manage templates', () => {

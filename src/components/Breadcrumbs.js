@@ -8,6 +8,7 @@ import './Breadcrumbs.scss';
 import useBreadcrumbSegments from '../hooks/useBreadcrumbSegments';
 import { useFrozenDetails } from '../documents/readOnlyStore';
 import FrozenBadge from './FrozenBadge';
+import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import DocumentIcon from './DocumentIcon';
 import { collectionIcon } from './cortextIcons';
 
@@ -116,13 +117,18 @@ function Segment( { segment } ) {
 export default function Breadcrumbs( {
 	paintedDocumentId,
 	openedFromCollectionId,
+	postType = null,
+	templatesList = null,
 } ) {
 	const { segments: rawSegments, collections } = useBreadcrumbSegments(
 		paintedDocumentId,
-		openedFromCollectionId
+		openedFromCollectionId,
+		{ postType, templatesList }
 	);
 	const segments = truncate( rawSegments );
-	const frozen = useFrozenDetails( paintedDocumentId );
+	const frozen = useFrozenDetails(
+		postType === TEMPLATE_POST_TYPE ? null : paintedDocumentId
+	);
 	if ( segments.length === 0 ) {
 		return null;
 	}

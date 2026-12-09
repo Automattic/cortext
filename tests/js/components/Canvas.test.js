@@ -89,6 +89,7 @@ jest.mock( '../../../src/documents/capabilities', () => ( {
 		.hasTrait,
 	isInTree: jest.requireActual( '../../../src/documents/capabilities' )
 		.isInTree,
+	documentFeatures: () => ( { canCreateChild: true } ),
 } ) );
 jest.mock( '../../../src/components/page-queries', () => ( {
 	POST_TYPE: 'crtxt_document',
@@ -96,7 +97,9 @@ jest.mock( '../../../src/components/page-queries', () => ( {
 jest.mock( '../../../src/components/CortextInserterSidebar', () =>
 	jest.fn( () => null )
 );
-jest.mock( '../../../src/components/CortextLinkSuggestions', () => () => null );
+jest.mock( '../../../src/components/CortextLinkSuggestions', () =>
+	jest.fn( () => null )
+);
 jest.mock( '../../../src/components/mention', () => ( {
 	CortextMentions: () => null,
 } ) );
@@ -131,12 +134,16 @@ jest.mock( '../../../src/router/rowContextCache', () => ( {
 	rememberRowDocumentContext: jest.fn(),
 	rowDocumentContextForEditorPost: jest.fn(),
 } ) );
+jest.mock( '../../../src/templates/useTemplateEditing', () => jest.fn() );
+jest.mock( '../../../src/components/TemplateBar', () => jest.fn( () => null ) );
 
-import {
+import Canvas, {
 	AnimatedSecondarySidebar,
 	CanvasEditor,
 	CanvasInterfaceSkeleton,
 } from '../../../src/components/Canvas';
+import { useEntityRecord } from '@wordpress/core-data';
+import CortextLinkSuggestions from '../../../src/components/CortextLinkSuggestions';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { definesTrait } from '../../../src/documents/capabilities';
 import useAutosave from '../../../src/hooks/useAutosave';
@@ -146,6 +153,8 @@ import EditorBody from '../../../src/components/EditorBody';
 import DocumentInspectorSidebar from '../../../src/components/DocumentInspectorSidebar';
 import CortextInserterSidebar from '../../../src/components/CortextInserterSidebar';
 import { DocumentPropertiesProvider } from '../../../src/components/DocumentPropertiesContext';
+import TemplateBar from '../../../src/components/TemplateBar';
+import useTemplateEditing from '../../../src/templates/useTemplateEditing';
 import {
 	ActiveEditorProvider,
 	useActiveEditor,
@@ -332,6 +341,7 @@ describe( 'CanvasEditor', () => {
 		} );
 		usePostLock.mockReturnValue( unlockedPostLock );
 		definesTrait.mockReturnValue( false );
+		useTemplateEditing.mockReturnValue( { isTemplate: false } );
 		DocumentPublishToggle.mockClear();
 		EditorBody.mockClear();
 		DocumentInspectorSidebar.mockClear();
@@ -364,6 +374,72 @@ describe( 'CanvasEditor', () => {
 			postId: 7,
 			postType: 'crtxt_document',
 		} );
+	} );
+
+	it( "edits a template with its collection's properties and no lock, publish or Recents", () => {
+		const fields = [ { id: 'field-5', label: 'Status' } ];
+		const traits = [ { id: 210, title: 'Tasks', singular_name: 'Task' } ];
+		const fallbackRecord = { id: 318, meta: { 'field-5': 'todo' } };
+		const collection = { id: 210, title: { raw: 'Tasks' } };
+		useTemplateEditing.mockReturnValue( {
+			isTemplate: true,
+			collectionId: 210,
+			collection,
+			fields,
+			traits,
+			fallbackRecord,
+			mutationContext: { saveRowField: jest.fn() },
+		} );
+
+		render(
+			<CanvasEditor
+				{ ...editorProps }
+				postType="crtxt_template"
+				post={ { id: 318, status: 'private', type: 'crtxt_template' } }
+			/>
+		);
+
+		expect( DocumentPropertiesProvider.mock.calls.at( -1 )[ 0 ] ).toEqual(
+			expect.objectContaining( {
+				collectionId: 210,
+				rowId: 318,
+				fields,
+				allFields: fields,
+				traits,
+				fallbackRecord,
+			} )
+		);
+		expect( usePostLock ).toHaveBeenLastCalledWith(
+			expect.objectContaining( { enabled: false } )
+		);
+		expect( useAutosave ).toHaveBeenLastCalledWith( {
+			recentTarget: null,
+		} );
+		expect( DocumentPublishToggle ).not.toHaveBeenCalled();
+		expect( TemplateBar ).toHaveBeenLastCalledWith( { collection }, {} );
+		expect( EditorBody.mock.calls.at( -1 )[ 0 ] ).toEqual(
+			expect.objectContaining( { showIdentityActions: false } )
+		);
+	} );
+
+	it( "doesn't offer to create pages from a template's links", () => {
+		useEntityRecord.mockReturnValue( {
+			record: { id: 318, status: 'private', type: 'crtxt_template' },
+		} );
+		render( <Canvas postId={ 318 } postType="crtxt_template" isActive /> );
+		expect( CortextLinkSuggestions ).toHaveBeenLastCalledWith(
+			{ allowCreate: false },
+			{}
+		);
+
+		useEntityRecord.mockReturnValue( {
+			record: { id: 7, status: 'publish', type: 'crtxt_document' },
+		} );
+		render( <Canvas postId={ 7 } postType="crtxt_document" isActive /> );
+		expect( CortextLinkSuggestions ).toHaveBeenLastCalledWith(
+			{ allowCreate: true },
+			{}
+		);
 	} );
 
 	it( 'passes no row id to the properties block on a collection', () => {
