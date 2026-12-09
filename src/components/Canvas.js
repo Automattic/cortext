@@ -627,7 +627,7 @@ export function CanvasEditor( {
 			onToggleVisible={ togglePropertiesVisible }
 		>
 			<CortextMentions />
-			{ ! isTemplate && <PropertyBindingsFields /> }
+			<PropertyBindingsFields />
 			<DocumentActions
 				disabled={ isReadOnly }
 				isRetired={ isTrashed || isArchived }

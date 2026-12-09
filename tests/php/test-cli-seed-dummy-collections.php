@@ -1207,6 +1207,77 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertStringContainsString( 'Steps to reproduce', $bug->post_content );
 	}
 
+	public function test_seed_templates_binds_the_bug_report_button_to_the_url_property(): void {
+		$tasks_id = $this->seed_fixture_collection(
+			'tasks',
+			array(
+				'Status' => 'text',
+				'URL'    => 'url',
+			),
+			array()
+		);
+
+		$this->invoke_seeder_method( 'seed_templates', array( 'tasks' => $tasks_id ) );
+
+		$bug    = current(
+			array_filter(
+				get_posts(
+					array(
+						'post_type'   => Template::POST_TYPE,
+						'post_status' => 'any',
+						'numberposts' => -1,
+					)
+				),
+				static fn( $post ) => 'Bug report' === $post->post_title
+			)
+		);
+		$url_id = 0;
+		foreach ( Document::collection_field_ids( $tasks_id ) as $field_id ) {
+			if ( 'URL' === get_post_field( 'post_title', (int) $field_id ) ) {
+				$url_id = (int) $field_id;
+			}
+		}
+		// WorDBless keeps inserted content slashed.
+		$buttons = array_values(
+			array_filter(
+				parse_blocks( wp_unslash( $bug->post_content ) ),
+				static fn( array $block ): bool => 'core/buttons' === $block['blockName']
+			)
+		);
+
+		$this->assertCount( 1, $buttons );
+		$this->assertSame(
+			array(
+				'url' => array(
+					'source' => 'cortext/property',
+					'args'   => array( 'key' => (string) $url_id ),
+				),
+			),
+			$buttons[0]['innerBlocks'][0]['attrs']['metadata']['bindings']
+		);
+		// The property references next to it survive the rewrite.
+		$this->assertStringContainsString( 'data-crtxt-property=', $bug->post_content );
+	}
+
+	public function test_seed_templates_leaves_the_button_unbound_without_a_url_property(): void {
+		$tasks_id = $this->seed_fixture_collection( 'tasks', array( 'Status' => 'text' ), array() );
+
+		$this->invoke_seeder_method( 'seed_templates', array( 'tasks' => $tasks_id ) );
+
+		$bug = get_posts(
+			array(
+				'post_type'   => Template::POST_TYPE,
+				'post_status' => 'any',
+				'title'       => 'Bug report',
+				'numberposts' => 1,
+			)
+		)[0];
+		$this->assertStringNotContainsString( 'property:', $bug->post_content );
+		$this->assertStringNotContainsString( 'cortext/property', $bug->post_content );
+		// A plain button, with nothing left over from the binding.
+		$this->assertStringContainsString( '<!-- wp:button -->', wp_unslash( $bug->post_content ) );
+	}
+
 	public function test_seed_templates_makes_weekly_sync_the_meetings_default(): void {
 		$meetings_id = $this->seed_fixture_collection( 'meetings', array( 'Type' => 'text' ), array() );
 
