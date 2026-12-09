@@ -37,7 +37,7 @@ function latestSnackbar() {
 }
 
 function tab( name ) {
-	return screen.getByRole( 'button', { name, exact: true } );
+	return screen.getByRole( 'tab', { name, exact: true } );
 }
 
 beforeEach( () => {
@@ -79,15 +79,14 @@ function renderSurface( props = {} ) {
 }
 
 describe( 'CollectionViewSurface', () => {
-	it( 'offers the view list controls by default', () => {
+	it( 'offers the view list controls by default', async () => {
 		renderSurface();
 
 		expect(
 			screen.getByRole( 'button', { name: 'New view' } )
 		).toBeInTheDocument();
-		expect(
-			screen.getByRole( 'button', { name: 'Actions for Peek' } )
-		).toBeInTheDocument();
+		await act( async () => fireEvent.click( tab( 'Peek' ) ) );
+		expect( screen.getByLabelText( 'Name' ) ).toHaveValue( 'Peek' );
 	} );
 
 	it( 'hides the view list controls when read only but still switches views', () => {
@@ -96,13 +95,12 @@ describe( 'CollectionViewSurface', () => {
 		expect(
 			screen.queryByRole( 'button', { name: 'New view' } )
 		).not.toBeInTheDocument();
-		expect(
-			screen.queryByRole( 'button', { name: 'Actions for Peek' } )
-		).not.toBeInTheDocument();
+		fireEvent.click( tab( 'Peek' ) );
+		expect( screen.queryByLabelText( 'Name' ) ).not.toBeInTheDocument();
 
 		fireEvent.click( tab( 'Focus' ) );
 
-		expect( tab( 'Focus' ) ).toHaveAttribute( 'aria-pressed', 'true' );
+		expect( tab( 'Focus' ) ).toHaveAttribute( 'aria-selected', 'true' );
 	} );
 
 	it( 'switches views without saving them', () => {
@@ -110,7 +108,7 @@ describe( 'CollectionViewSurface', () => {
 
 		fireEvent.click( tab( 'Focus' ) );
 
-		expect( tab( 'Focus' ) ).toHaveAttribute( 'aria-pressed', 'true' );
+		expect( tab( 'Focus' ) ).toHaveAttribute( 'aria-selected', 'true' );
 		expect( onChangeViewConfig ).not.toHaveBeenCalled();
 		expect( window.location.search ).toBe( '' );
 	} );
@@ -142,7 +140,7 @@ describe( 'CollectionViewSurface', () => {
 				isCollectionPage
 			/>
 		);
-		expect( tab( 'Focus' ) ).toHaveAttribute( 'aria-pressed', 'true' );
+		expect( tab( 'Focus' ) ).toHaveAttribute( 'aria-selected', 'true' );
 		unmount();
 
 		window.history.replaceState( null, '', COLLECTION_PAGE );
@@ -157,7 +155,7 @@ describe( 'CollectionViewSurface', () => {
 				isCollectionPage
 			/>
 		);
-		expect( tab( 'Focus' ) ).toHaveAttribute( 'aria-pressed', 'true' );
+		expect( tab( 'Focus' ) ).toHaveAttribute( 'aria-selected', 'true' );
 	} );
 
 	it.each( [
@@ -187,25 +185,14 @@ describe( 'CollectionViewSurface', () => {
 		}
 		render( <Harness /> );
 
-		await act( async () =>
-			fireEvent.click(
-				screen.getByRole( 'button', { name: 'Actions for Peek' } )
-			)
-		);
+		await act( async () => fireEvent.click( tab( 'Peek' ) ) );
 		fireEvent.click(
 			screen.getByRole( 'menuitem', { name: 'Move right' } )
 		);
 
-		expect( tab( 'Peek' ) ).toHaveAttribute( 'aria-pressed', 'true' );
+		expect( tab( 'Peek' ) ).toHaveAttribute( 'aria-selected', 'true' );
 		expect(
-			screen
-				.getAllByRole( 'button' )
-				.filter( ( button ) =>
-					button.classList.contains(
-						'cortext-collection-view-bar__tab'
-					)
-				)
-				.map( ( button ) => button.textContent )
+			screen.getAllByRole( 'tab' ).map( ( item ) => item.textContent )
 		).toEqual( [ 'Focus', 'Peek' ] );
 	} );
 
@@ -217,7 +204,7 @@ describe( 'CollectionViewSurface', () => {
 		);
 		renderSurface( { isCollectionPage: true } );
 
-		expect( tab( 'Peek' ) ).toHaveAttribute( 'aria-pressed', 'true' );
+		expect( tab( 'Peek' ) ).toHaveAttribute( 'aria-selected', 'true' );
 	} );
 
 	it( 'leaves the address alone when the collection opens in a peek', async () => {
@@ -225,13 +212,9 @@ describe( 'CollectionViewSurface', () => {
 		window.history.replaceState( null, '', pagePeekedFrom );
 		renderSurface( { isCollectionPage: true } );
 
-		expect( tab( 'Peek' ) ).toHaveAttribute( 'aria-pressed', 'true' );
+		expect( tab( 'Peek' ) ).toHaveAttribute( 'aria-selected', 'true' );
 		fireEvent.click( tab( 'Focus' ) );
-		await act( async () =>
-			fireEvent.click(
-				screen.getByRole( 'button', { name: 'Actions for Focus' } )
-			)
-		);
+		await act( async () => fireEvent.click( tab( 'Focus' ) ) );
 
 		expect( window.location.pathname + window.location.search ).toBe(
 			pagePeekedFrom
@@ -250,20 +233,13 @@ describe( 'CollectionViewSurface', () => {
 		window.history.replaceState( null, '', COLLECTION_PAGE );
 		renderSurface( { isCollectionPage: true } );
 
-		const copyLink = async () => {
-			await act( async () =>
-				fireEvent.click(
-					screen.getByRole( 'button', { name: 'Actions for Focus' } )
-				)
-			);
-			await act( async () =>
-				fireEvent.click(
-					screen.getByRole( 'menuitem', { name: 'Copy link' } )
-				)
-			);
-		};
 		fireEvent.click( tab( 'Focus' ) );
-		await copyLink();
+		await act( async () => fireEvent.click( tab( 'Focus' ) ) );
+		await act( async () =>
+			fireEvent.click(
+				screen.getByRole( 'menuitem', { name: 'Copy link' } )
+			)
+		);
 
 		expect(
 			new URL( writeText.mock.calls[ 0 ][ 0 ] ).searchParams.get( 'view' )
@@ -271,11 +247,16 @@ describe( 'CollectionViewSurface', () => {
 		expect( latestSnackbar() ).toBe( 'Link copied.' );
 
 		writeText.mockRejectedValue( new Error( 'Not allowed' ) );
-		await copyLink();
+		await act( async () => fireEvent.click( tab( 'Focus' ) ) );
+		await act( async () =>
+			fireEvent.click(
+				screen.getByRole( 'menuitem', { name: 'Copy link' } )
+			)
+		);
 		expect( latestSnackbar() ).toBe( "Couldn't copy the link." );
 	} );
 
-	it( 'offers to undo deleting a view', () => {
+	it( 'offers to undo deleting a view', async () => {
 		let saved = null;
 		function Harness() {
 			const [ config, setConfig ] = useState( viewConfig );
@@ -292,9 +273,7 @@ describe( 'CollectionViewSurface', () => {
 		}
 		render( <Harness /> );
 
-		fireEvent.click(
-			screen.getByRole( 'button', { name: 'Actions for Peek' } )
-		);
+		await act( async () => fireEvent.click( tab( 'Peek' ) ) );
 		fireEvent.click( screen.getByRole( 'menuitem', { name: 'Delete' } ) );
 
 		expect( saved.view_list.map( ( entry ) => entry.title ) ).toEqual( [
@@ -306,16 +285,21 @@ describe( 'CollectionViewSurface', () => {
 		expect( notice.content ).toBe( '“Peek” deleted.' );
 
 		// A change made while the snackbar shows stays after the undo.
-		fireEvent.click( screen.getByRole( 'button', { name: 'New view' } ) );
+		await act( async () =>
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'New view' } )
+			)
+		);
+		fireEvent.click( screen.getByRole( 'button', { name: 'Grid' } ) );
 		act( () => notice.actions[ 0 ].onClick() );
 
 		expect( saved.view_list.map( ( entry ) => entry.title ) ).toEqual( [
 			'Peek',
 			'Focus',
-			'View',
+			'Grid',
 		] );
 		expect( saved ).not.toHaveProperty( 'active_view' );
-		expect( tab( 'Peek' ) ).toHaveAttribute( 'aria-pressed', 'true' );
+		expect( tab( 'Peek' ) ).toHaveAttribute( 'aria-selected', 'true' );
 		dispatch( noticesStore ).removeNotice( notice.id );
 	} );
 
