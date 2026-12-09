@@ -170,4 +170,116 @@ test.describe( 'Document overview', () => {
 		await pageUtils.pressKeys( 'access+o' );
 		await expect( overview( page ) ).toBeHidden();
 	} );
+
+	test( 'shows on the canvas where a block dragged in the tree lands', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const paragraph = ( text ) =>
+			`<!-- wp:paragraph --><p>${ text }</p><!-- /wp:paragraph -->`;
+		doc = await openDocument(
+			{ admin, page, requestUtils },
+			[
+				paragraph( 'Drag first' ),
+				`<!-- wp:columns --><div class="wp-block-columns"><!-- wp:column --><div class="wp-block-column">${ paragraph(
+					'Left A'
+				) }${ paragraph(
+					'Left B'
+				) }</div><!-- /wp:column --></div><!-- /wp:columns -->`,
+				paragraph( 'Drag me' ),
+			].join( '\n\n' )
+		);
+		const blockId = ( text ) =>
+			page.evaluate( ( start ) => {
+				const find = ( blocks ) => {
+					for ( const block of blocks ) {
+						if (
+							String( block.attributes.content ?? '' ).startsWith(
+								start
+							)
+						) {
+							return block.clientId;
+						}
+						const nested = find( block.innerBlocks );
+						if ( nested ) {
+							return nested;
+						}
+					}
+				};
+				return find(
+					window.wp.data.select( 'core/block-editor' ).getBlocks()
+				);
+			}, text );
+		const leftB = await blockId( 'Left B' );
+		const dragged = await blockId( 'Drag me' );
+
+		// Selecting Left B makes the tree show its column.
+		await page.evaluate(
+			( clientId ) =>
+				window.wp.data
+					.dispatch( 'core/block-editor' )
+					.selectBlock( clientId ),
+			leftB
+		);
+		await overviewButton( page ).click();
+
+		const row = ( clientId ) =>
+			overview( page ).locator(
+				`.block-editor-list-view-leaf[data-block="${ clientId }"] a`
+			);
+		const from = await row( dragged ).boundingBox();
+		const to = await row( leftB ).boundingBox();
+		await page.mouse.move( from.x + 40, from.y + from.height / 2 );
+		await page.mouse.down();
+		await page.mouse.move( from.x + 40, from.y + from.height / 2 - 10, {
+			steps: 5,
+		} );
+		await page.mouse.move( to.x + 40, to.y + to.height * 0.25, {
+			steps: 20,
+		} );
+
+		// The canvas shows the line between Left A and Left B.
+		await expect
+			.poll( () =>
+				page.evaluate( () => {
+					const store = window.wp.data.select( 'core/block-editor' );
+					const point = store.getBlockInsertionPoint();
+					return (
+						store.isBlockInsertionPointVisible() &&
+						`${ store.getBlockName( point.rootClientId ) }:${
+							point.index
+						}`
+					);
+				} )
+			)
+			.toBe( 'core/column:1' );
+		// Block popovers render in the admin page, over the canvas.
+		await expect(
+			page.locator(
+				'.block-editor-block-list__insertion-point-indicator'
+			)
+		).toBeVisible();
+
+		await page.mouse.up();
+		// The block lands where the line was, and the line goes away.
+		await expect
+			.poll( () =>
+				page.evaluate(
+					( clientId ) =>
+						window.wp.data
+							.select( 'core/block-editor' )
+							.getBlockIndex( clientId ),
+					dragged
+				)
+			)
+			.toBe( 1 );
+		expect(
+			await page.evaluate( () =>
+				window.wp.data
+					.select( 'core/block-editor' )
+					.isBlockInsertionPointVisible()
+			)
+		).toBe( false );
+	} );
 } );
