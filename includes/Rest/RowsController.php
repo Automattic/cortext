@@ -192,8 +192,8 @@ final class RowsController {
 							'default' => 'edit',
 							'enum'    => array( 'view', 'edit' ),
 						),
-						// SavedViewToken::PARAM: a published view's saved search
-						// and filters, signed when the page rendered.
+						// SavedViewToken::PARAM: a published view's saved
+						// filters, signed when the page rendered.
 						'saved_view'   => array(
 							'type'    => 'string',
 							'default' => '',
@@ -531,8 +531,8 @@ final class RowsController {
 	}
 
 	/**
-	 * Swaps in the search and filters of a signed saved view, so every read
-	 * path below sees them as if the request had sent them.
+	 * Swaps in the filters of a signed saved view, so every read path below
+	 * sees them as if the request had sent them.
 	 *
 	 * @param WP_REST_Request $request       Full request object.
 	 * @param int             $collection_id Collection post ID.
@@ -549,7 +549,6 @@ final class RowsController {
 			return $saved;
 		}
 
-		$request->set_param( 'search', $saved['search'] );
 		$request->set_param( 'filters', $saved['filters'] );
 		return true;
 	}

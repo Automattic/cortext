@@ -572,7 +572,7 @@ The row-detail layout setting means public rendering cannot just print every fie
 
 **A collection's views save as one whole config.**
 
-**What.** Every change to a full-page collection's views (switching the active view, sorting, searching, adding or deleting a view) sends the whole named-view config, and the last request wins. Two sessions open on the same collection overwrite each other: a session loaded before another one added a view drops that view on its next change, without an error. Embedded blocks behave the same way through post content, but there the change only lands when the document saves. The same goes for a second data-view block on a collection's own page that points at that collection: it shares the collection's saved views, so the two overwrite each other.
+**What.** Every change to a full-page collection's views (sorting, filtering, adding or deleting a view) sends the whole named-view config, and the last request wins. Two sessions open on the same collection overwrite each other: a session loaded before another one added a view drops that view on its next change, without an error. Embedded blocks behave the same way through post content, but there the change only lands when the document saves. The same goes for a second data-view block on a collection's own page that points at that collection: it shares the collection's saved views, so the two overwrite each other.
 
 **Where.** `src/hooks/useCollectionViews.js` sends the config; `PUT /cortext/v1/collections/{id}/views` in `includes/Rest/CollectionsController.php` stores it through `includes/Collections/ViewConfig.php`.
 

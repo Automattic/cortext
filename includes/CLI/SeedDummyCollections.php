@@ -5805,8 +5805,8 @@ final class SeedDummyCollections {
 
 	/**
 	 * Named views config, shaped like the collection views endpoint payload.
-	 * The first view is the active one. A view without a `title` is named
-	 * after its layout.
+	 * Visitors and anyone opening it for the first time see the first view. A
+	 * view without a `title` is named after its layout.
 	 *
 	 * @param int   $collection_id Collection document ID.
 	 * @param array $views         Each an array with an optional `title` and `view` overrides.
@@ -5823,8 +5823,7 @@ final class SeedDummyCollections {
 		}
 
 		return array(
-			'active_view' => 'default',
-			'view_list'   => $view_list,
+			'view_list' => $view_list,
 		);
 	}
 
@@ -5838,8 +5837,6 @@ final class SeedDummyCollections {
 			'filters'       => array(),
 			'calculations'  => array(),
 			'perPage'       => 25,
-			'page'          => 1,
-			'search'        => '',
 			'layout'        => array(
 				'density' => 'compact',
 			),

@@ -109,7 +109,6 @@ async function createCollectionFixture( requestUtils ) {
 function createDataViewBlockMarkup( collectionId ) {
 	const attributes = {
 		collectionId,
-		active_view: 'default',
 		view_list: [
 			{
 				slug: 'default',
