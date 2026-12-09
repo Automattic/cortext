@@ -355,7 +355,7 @@ describe( 'DocumentPeekProvider', () => {
 
 	it( 'refreshes the source after a close that flushed pending edits', async () => {
 		const refresh = jest.fn();
-		const flushNow = jest.fn().mockResolvedValue( true );
+		const flush = jest.fn().mockResolvedValue( true );
 		const hasPendingEdits = jest.fn().mockReturnValue( true );
 		const { result } = renderHook(
 			() => ( {
@@ -376,7 +376,7 @@ describe( 'DocumentPeekProvider', () => {
 		} );
 		act( () => {
 			result.current.surface.setDetailApi( {
-				flushNow,
+				flush,
 				discard: jest.fn(),
 				hasPendingEdits,
 			} );
@@ -385,26 +385,26 @@ describe( 'DocumentPeekProvider', () => {
 			await result.current.actions.closeDocument();
 		} );
 
-		expect( flushNow ).toHaveBeenCalled();
+		expect( flush ).toHaveBeenCalled();
 		expect( refresh ).toHaveBeenCalled();
 	} );
 
 	it( 'registers the open peek for archive preflight flushes', async () => {
-		const flushNow = jest.fn().mockResolvedValue( true );
+		const flush = jest.fn().mockResolvedValue( true );
 		const { result } = renderHook( useHarness, { wrapper } );
 
 		act( () => {
-			result.current.surface.setDetailApi( { flushNow } );
+			result.current.surface.setDetailApi( { flush } );
 		} );
 		await expect(
 			result.current.activeEditor.flushActiveEditor()
 		).resolves.toBe( true );
 
-		expect( flushNow ).toHaveBeenCalledTimes( 1 );
+		expect( flush ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'keeps the peek open when its flush reports a real failure', async () => {
-		const flushNow = jest.fn().mockResolvedValue( false );
+		const flush = jest.fn().mockResolvedValue( false );
 		const { result } = renderHook( useHarness, { wrapper } );
 
 		await act( async () => {
@@ -417,7 +417,7 @@ describe( 'DocumentPeekProvider', () => {
 		} );
 		act( () => {
 			result.current.surface.setDetailApi( {
-				flushNow,
+				flush,
 				discard: jest.fn(),
 				hasPendingEdits: jest.fn().mockReturnValue( true ),
 			} );

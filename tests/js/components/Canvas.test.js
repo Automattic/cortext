@@ -339,6 +339,33 @@ describe( 'CanvasEditor', () => {
 		DocumentPropertiesProvider.mockClear();
 	} );
 
+	it( 'hands the active editor a flush that saves the document', () => {
+		const flushNow = jest.fn();
+		useAutosave.mockReturnValue( {
+			flushNow,
+			isDirty: false,
+			isSaving: false,
+			lastSavedAt: null,
+			status: 'idle',
+		} );
+		const onApi = jest.fn();
+
+		render(
+			<CanvasEditor
+				{ ...editorProps }
+				onApi={ onApi }
+				post={ { id: 7, status: 'publish', type: 'crtxt_document' } }
+			/>
+		);
+
+		expect( onApi ).toHaveBeenLastCalledWith( {
+			flush: flushNow,
+			discard: expect.any( Function ),
+			postId: 7,
+			postType: 'crtxt_document',
+		} );
+	} );
+
 	it( 'passes no row id to the properties block on a collection', () => {
 		definesTrait.mockReturnValue( true );
 		render(

@@ -435,7 +435,7 @@ export function CanvasEditor( {
 	const editorPostType = post.type ?? postType;
 	useEffect( () => {
 		onApi?.( {
-			flushNow,
+			flush: flushNow,
 			discard,
 			postId: post.id,
 			postType: editorPostType,

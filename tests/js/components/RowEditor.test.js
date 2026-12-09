@@ -3,6 +3,8 @@ import { act, render } from '@testing-library/react';
 import RowEditor from '../../../src/components/RowEditor';
 import EditorBody from '../../../src/components/EditorBody';
 import usePostLock from '../../../src/hooks/usePostLock';
+import useAutosave from '../../../src/hooks/useAutosave';
+import { BACKLINKS_CHANGED_EVENT } from '../../../src/hooks/backlinksInvalidation';
 import {
 	ActiveEditorProvider,
 	useActiveEditor,
@@ -131,6 +133,55 @@ describe( 'RowEditor', () => {
 		} );
 
 		expect( onPaneReady ).toHaveBeenCalledWith( 'crtxt_tasks:20' );
+	} );
+
+	it( 'hands the peek a flush that saves the row', () => {
+		const autosave = useAutosave.getMockImplementation();
+		const flushNow = jest.fn();
+		useAutosave.mockImplementation( () => ( {
+			...autosave(),
+			flushNow,
+		} ) );
+		const onApi = jest.fn();
+
+		try {
+			renderRowEditor( { onApi } );
+		} finally {
+			useAutosave.mockImplementation( autosave );
+		}
+
+		expect( onApi ).toHaveBeenLastCalledWith( {
+			flush: flushNow,
+			discard: expect.any( Function ),
+			hasPendingEdits: expect.any( Function ),
+			postId: 20,
+			postType: 'crtxt_tasks',
+		} );
+	} );
+
+	it( 'refreshes backlinks and the source once after a save', () => {
+		const autosave = useAutosave.getMockImplementation();
+		useAutosave.mockImplementation( () => ( {
+			...autosave(),
+			lastSavedAt: 123,
+			status: 'saved',
+		} ) );
+		const onBacklinksChanged = jest.fn();
+		window.addEventListener( BACKLINKS_CHANGED_EVENT, onBacklinksChanged );
+		const onSaved = jest.fn();
+
+		try {
+			renderRowEditor( { onSaved } );
+		} finally {
+			useAutosave.mockImplementation( autosave );
+			window.removeEventListener(
+				BACKLINKS_CHANGED_EVENT,
+				onBacklinksChanged
+			);
+		}
+
+		expect( onBacklinksChanged ).toHaveBeenCalledTimes( 1 );
+		expect( onSaved ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'keeps full-page document spacing out of row details', () => {

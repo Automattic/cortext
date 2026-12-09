@@ -23,6 +23,7 @@ import {
 import BacklinksToolbarButton from './BacklinksToolbarButton';
 import DocumentEditedInfo from './DocumentEditedInfo';
 import FrozenBadge from './FrozenBadge';
+import { getPeekKind } from './peek/kinds';
 
 import './RowDetailView.scss';
 
@@ -114,14 +115,12 @@ function settleDetailPanes( panes ) {
 	return panes.filter( ( pane ) => pane.state !== 'covered' );
 }
 
-export function ModeControl( { mode, onChangeMode } ) {
-	const modes = Object.keys( ROW_DETAIL_MODE_LABELS ).filter(
-		( nextMode ) => nextMode !== mode
-	);
+export function ModeControl( { mode, modes, onChangeMode } ) {
+	const otherModes = modes.filter( ( nextMode ) => nextMode !== mode );
 
 	return (
 		<>
-			{ modes.map( ( nextMode ) => (
+			{ otherModes.map( ( nextMode ) => (
 				<Button
 					key={ nextMode }
 					className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--icon"
@@ -146,6 +145,7 @@ function DetailShell( {
 	frozen,
 	isPinned,
 	isPropertiesLayoutEditing,
+	kind,
 	mode,
 	onClose,
 	onDiscardPending,
@@ -160,6 +160,7 @@ function DetailShell( {
 	canGoPrevious,
 	setArePropertiesVisible,
 } ) {
+	const { toolbar } = kind;
 	const fieldCountLabel = sprintf(
 		/* translators: %d: number of properties on the document. */
 		_n( '%d property', '%d properties', fields.length, 'cortext' ),
@@ -193,41 +194,49 @@ function DetailShell( {
 								)
 							}
 						/>
-						<Button
-							className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--icon"
-							icon={ pencil }
-							label={
-								isPropertiesLayoutEditing
-									? __( 'Done customizing', 'cortext' )
-									: __( 'Customize properties', 'cortext' )
-							}
-							isPressed={ isPropertiesLayoutEditing }
-							onClick={ onRequestLayoutEdit }
-						/>
+						{ toolbar.customizeProperties ? (
+							<Button
+								className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--icon"
+								icon={ pencil }
+								label={
+									isPropertiesLayoutEditing
+										? __( 'Done customizing', 'cortext' )
+										: __(
+												'Customize properties',
+												'cortext'
+										  )
+								}
+								isPressed={ isPropertiesLayoutEditing }
+								onClick={ onRequestLayoutEdit }
+							/>
+						) : null }
 					</div>
-					<div className="cortext-row-detail__toolbar-group">
-						<Button
-							className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--icon"
-							icon={ chevronUp }
-							label={ __( 'Previous', 'cortext' ) }
-							onClick={ onPrevious }
-							disabled={ ! canGoPrevious }
-						/>
-						<Button
-							className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--icon"
-							icon={ chevronDown }
-							label={ __( 'Next', 'cortext' ) }
-							onClick={ onNext }
-							disabled={ ! canGoNext }
-						/>
-					</div>
+					{ toolbar.adjacent ? (
+						<div className="cortext-row-detail__toolbar-group">
+							<Button
+								className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--icon"
+								icon={ chevronUp }
+								label={ __( 'Previous', 'cortext' ) }
+								onClick={ onPrevious }
+								disabled={ ! canGoPrevious }
+							/>
+							<Button
+								className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--icon"
+								icon={ chevronDown }
+								label={ __( 'Next', 'cortext' ) }
+								onClick={ onNext }
+								disabled={ ! canGoNext }
+							/>
+						</div>
+					) : null }
 					<div className="cortext-row-detail__toolbar-group">
 						<ModeControl
 							mode={ mode }
+							modes={ kind.modes }
 							onChangeMode={ onModeChange }
 						/>
 					</div>
-					{ mode === 'side' && onTogglePin ? (
+					{ toolbar.pin && mode === 'side' && onTogglePin ? (
 						<div className="cortext-row-detail__toolbar-group">
 							<Button
 								className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--icon"
@@ -242,13 +251,19 @@ function DetailShell( {
 							/>
 						</div>
 					) : null }
-					<BacklinksToolbarButton documentId={ documentId } />
+					{ toolbar.backlinks ? (
+						<BacklinksToolbarButton documentId={ documentId } />
+					) : null }
 					<div className="cortext-row-detail__toolbar-group cortext-row-detail__toolbar-group--end">
-						<DocumentEditedInfo
-							postId={ documentId }
-							className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--icon"
-						/>
-						<FrozenBadge frozen={ frozen } showLabel />
+						{ toolbar.editedInfo ? (
+							<DocumentEditedInfo
+								postId={ documentId }
+								className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--icon"
+							/>
+						) : null }
+						{ toolbar.frozen ? (
+							<FrozenBadge frozen={ frozen } showLabel />
+						) : null }
 						<Button
 							className="cortext-row-detail__toolbar-button cortext-row-detail__toolbar-button--close"
 							icon={ closeSmall }
@@ -540,6 +555,7 @@ export default function RowDetailView( {
 				frozen={ targetDetail?.record?.cortext_frozen }
 				isPinned={ isPinned }
 				isPropertiesLayoutEditing={ isPropertiesLayoutEditing }
+				kind={ getPeekKind( postType ) }
 				mode={ normalizedMode }
 				onClose={ onClose }
 				onDiscardPending={ onDiscardPending }

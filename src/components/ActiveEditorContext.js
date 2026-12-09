@@ -50,7 +50,7 @@ export function ActiveEditorProvider( { children } ) {
 			activeEditorApiRef.current,
 			peekEditorApiRef.current,
 		] ) {
-			if ( api?.flushNow && ( await api.flushNow() ) === false ) {
+			if ( api?.flush && ( await api.flush() ) === false ) {
 				return false;
 			}
 		}
