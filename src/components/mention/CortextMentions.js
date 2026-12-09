@@ -17,6 +17,7 @@ import {
 	PROPERTY_MISSING_ATTRIBUTE,
 } from './constants';
 import { propertySnapshot } from './propertySnapshot';
+import { retainCaretOutsideNonEditable } from './caret';
 import { retainMentionIconHydrator } from './icon';
 import { handleMentionNavigationEvent } from './navigation';
 import {
@@ -287,12 +288,14 @@ function setUpEditorDocumentBindings( rootDocument, navigate ) {
 		}
 		const releaseIconHydrator = retainMentionIconHydrator( ownerDocument );
 		const releaseAvatarStyles = retainPersonAvatarStyles( ownerDocument );
+		const releaseCaret = retainCaretOutsideNonEditable( ownerDocument );
 		const releaseNavigation = navigate
 			? retainMentionNavigationHandler( ownerDocument, navigate )
 			: () => {};
 		releases.set( ownerDocument, () => {
 			releaseIconHydrator();
 			releaseAvatarStyles();
+			releaseCaret();
 			releaseNavigation();
 		} );
 	}

@@ -102,6 +102,14 @@ test.describe( 'Property references', () => {
 			const reference = canvas.locator( '.cortext-property' );
 			await expect( reference ).toHaveText( 'Ursula K. Le Guin' );
 
+			// Removing the space after the reference and typing on still
+			// works: the caret must not stay inside the reference.
+			await page.keyboard.press( 'Backspace' );
+			await page.keyboard.type( '. Then' );
+			await expect(
+				canvas.locator( '[data-type="core/paragraph"]' ).last()
+			).toContainText( 'Ursula K. Le Guin. Then' );
+
 			await page.evaluate(
 				( { rowId, key } ) =>
 					window.wp.data
