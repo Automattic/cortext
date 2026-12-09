@@ -48,6 +48,13 @@ final class Evaluator {
 				'type'  => (string) ( $node['type'] ?? 'text' ),
 			),
 			'prop' => $this->evaluate_prop( $node, $row ),
+			'list' => array(
+				'value' => array_map(
+					fn( array $item ): mixed => $this->evaluate_node( $item, $row )['value'],
+					array_values( (array) ( $node['items'] ?? array() ) )
+				),
+				'type'  => (string) ( $node['type'] ?? 'list:any' ),
+			),
 			'var' => $this->scope[ (string) ( $node['name'] ?? '' ) ] ?? array(
 				'value' => null,
 				'type'  => (string) ( $node['type'] ?? 'text' ),
@@ -87,6 +94,12 @@ final class Evaluator {
 		if ( $field_id < 1 ) {
 			return array(
 				'value' => null,
+				'type'  => $type,
+			);
+		}
+		if ( Functions::is_list( $type ) ) {
+			return array(
+				'value' => $this->list_field_values( $row->ID, $field_id, (string) ( $node['field_type'] ?? '' ) ),
 				'type'  => $type,
 			);
 		}
@@ -160,7 +173,7 @@ final class Evaluator {
 
 		if ( '+' === $operator && ( 'text' === $left['type'] || 'text' === $right['type'] ) ) {
 			return array(
-				'value' => $this->value_to_text( $left['value'] ?? null ) . $this->value_to_text( $right['value'] ?? null ),
+				'value' => Functions::to_text( $left ) . Functions::to_text( $right ),
 				'type'  => 'text',
 			);
 		}
@@ -195,16 +208,6 @@ final class Evaluator {
 		);
 	}
 
-	private function value_to_text( mixed $value ): string {
-		if ( null === $value ) {
-			return '';
-		}
-		if ( is_bool( $value ) ) {
-			return $value ? 'true' : 'false';
-		}
-		return (string) $value;
-	}
-
 	/**
 	 * @param array<string,mixed> $node
 	 * @return array{value:mixed,type:string}
@@ -219,6 +222,9 @@ final class Evaluator {
 		}
 		if ( 'lets' === $name ) {
 			return $this->evaluate_lets_call( $node, $row );
+		}
+		if ( in_array( $name, array( 'map', 'filter', 'find', 'findindex', 'some', 'every' ), true ) ) {
+			return $this->evaluate_item_call( $name, $node, $row );
 		}
 		if ( 'id' === $name ) {
 			return array(
@@ -293,6 +299,73 @@ final class Evaluator {
 	}
 
 	/**
+	 * Runs the second argument for each item of the list in the first, with
+	 * the item as `current` and its position as `index`.
+	 *
+	 * @param array<string,mixed> $node
+	 * @return array{value:mixed,type:string}
+	 */
+	private function evaluate_item_call( string $name, array $node, WP_Post $row ): array {
+		$args      = array_values( (array) ( $node['args'] ?? array() ) );
+		$list      = $this->evaluate_node( (array) $args[0], $row );
+		$item_type = Functions::item_type( (string) $list['type'] );
+		$type      = (string) ( $node['type'] ?? 'text' );
+		$items     = is_array( $list['value'] ) ? array_values( $list['value'] ) : array();
+		$outer     = $this->scope;
+		$results   = array();
+		try {
+			foreach ( $items as $index => $item ) {
+				$this->scope['current'] = array(
+					'value' => $item,
+					'type'  => $item_type,
+				);
+				$this->scope['index']   = array(
+					'value' => (float) $index,
+					'type'  => 'number',
+				);
+				$result                 = $this->evaluate_node( (array) $args[1], $row )['value'];
+				if ( 'map' === $name ) {
+					$results[] = $result;
+					continue;
+				}
+				$matches = ! empty( $result );
+				if ( $matches && in_array( $name, array( 'find', 'findindex', 'some' ), true ) ) {
+					return array(
+						'value' => match ( $name ) {
+							'find' => $item,
+							'findindex' => (float) $index,
+							default => true,
+						},
+						'type'  => $type,
+					);
+				}
+				if ( ! $matches && 'every' === $name ) {
+					return array(
+						'value' => false,
+						'type'  => $type,
+					);
+				}
+				if ( $matches ) {
+					$results[] = $item;
+				}
+			}
+		} finally {
+			$this->scope = $outer;
+		}
+
+		return array(
+			'value' => match ( $name ) {
+				'map', 'filter' => $results,
+				'findindex' => -1.0,
+				'some' => false,
+				'every' => true,
+				default => null,
+			},
+			'type'  => $type,
+		);
+	}
+
+	/**
 	 * Binds each name to its value in turn, then runs the last argument.
 	 *
 	 * @param array<string,mixed> $node
@@ -352,6 +425,31 @@ final class Evaluator {
 			'checkbox' => Relations::is_truthy( $value ),
 			default => (string) $value,
 		};
+	}
+
+	/**
+	 * A multi-select's options, or the file names of a files property.
+	 *
+	 * @return string[]
+	 */
+	private function list_field_values( int $row_id, int $field_id, string $field_type ): array {
+		$values = array_values(
+			array_filter(
+				(array) get_post_meta( $row_id, Relations::meta_key( $field_id ), false ),
+				static fn( mixed $value ): bool => '' !== $value && null !== $value
+			)
+		);
+		if ( 'files' !== $field_type ) {
+			return array_map( 'strval', $values );
+		}
+		return array_values(
+			array_filter(
+				array_map(
+					static fn( mixed $id ): string => wp_basename( (string) get_attached_file( (int) $id ) ),
+					$values
+				)
+			)
+		);
 	}
 
 	private function display_name( int $user_id ): string {

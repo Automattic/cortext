@@ -43,7 +43,6 @@ final class Functions {
 	 * @var array<string,array{0:string[],1:int,2:string}>
 	 */
 	private const SIGNATURES = array(
-		'length'        => array( array( 'text' ), 1, 'number' ),
 		'upper'         => array( array( 'text' ), 1, 'text' ),
 		'lower'         => array( array( 'text' ), 1, 'text' ),
 		'trim'          => array( array( 'text' ), 1, 'text' ),
@@ -81,7 +80,21 @@ final class Functions {
 		'year'          => array( array( 'date' ), 1, 'number' ),
 		'timestamp'     => array( array( 'date' ), 1, 'number' ),
 		'fromtimestamp' => array( array( 'number' ), 1, 'datetime' ),
+		'split'         => array( array( 'text', 'text' ), 2, 'list:text' ),
+		'match'         => array( array( 'text', 'text' ), 2, 'list:text' ),
+		'join'          => array( array( 'list', 'text' ), 2, 'text' ),
+		'includes'      => array( array( 'list', 'any' ), 2, 'checkbox' ),
 	);
+
+	/**
+	 * List functions that return a list of the same type as the one they take.
+	 */
+	private const SAME_LIST_FUNCTIONS = array( 'sort', 'reverse', 'unique', 'slice' );
+
+	/**
+	 * List functions that return one of the list's items.
+	 */
+	private const ITEM_OF_LIST_FUNCTIONS = array( 'at', 'first', 'last' );
 
 	/**
 	 * Moment.js date tokens `formatDate()` reads, longest first, and text
@@ -153,9 +166,36 @@ final class Functions {
 			);
 		}
 
+		if ( in_array( $name, self::SAME_LIST_FUNCTIONS, true ) || in_array( $name, self::ITEM_OF_LIST_FUNCTIONS, true ) ) {
+			$list_type = (string) ( $args[0]['type'] ?? '' );
+			$expected  = match ( $name ) {
+				'at' => array( 'list', 'number' ),
+				'slice' => array( 'list', 'number', 'number' ),
+				default => array( 'list' ),
+			};
+			return array(
+				'type'     => self::require_types(
+					$name,
+					$args,
+					$expected,
+					in_array( $name, self::SAME_LIST_FUNCTIONS, true ) ? $list_type : self::item_type( $list_type ),
+					'slice' === $name ? 2 : null
+				),
+				'volatile' => $volatile,
+			);
+		}
+
 		return match ( $name ) {
 			'concat' => array(
-				'type'     => self::require_min_arity( $name, $arity, 1, 'text' ),
+				'type'     => self::infer_concat( $args ),
+				'volatile' => $volatile,
+			),
+			'length' => array(
+				'type'     => self::require_types( $name, $args, array( self::is_list( (string) ( $args[0]['type'] ?? '' ) ) ? 'list' : 'text' ), 'number' ),
+				'volatile' => $volatile,
+			),
+			'flat' => array(
+				'type'     => self::require_types( $name, $args, array( 'list' ), self::flat_type( (string) ( $args[0]['type'] ?? '' ) ) ),
 				'volatile' => $volatile,
 			),
 			'style', 'unstyle' => array(
@@ -163,7 +203,7 @@ final class Functions {
 				'volatile' => $volatile,
 			),
 			'min', 'max', 'sum', 'mean', 'median' => array(
-				'type'     => self::require_all( $name, $args, 'number', 'number' ),
+				'type'     => self::require_all( $name, $args, 'numbers', 'number' ),
 				'volatile' => $volatile,
 			),
 			'if' => self::infer_if( $args, $volatile ),
@@ -226,13 +266,62 @@ final class Functions {
 		$number = static fn( int $index ): ?float => self::to_number( $args[ $index ] ?? array( 'value' => null ) );
 
 		return match ( $name ) {
-			'concat' => array(
-				'value' => implode( '', array_map( static fn( array $arg ): string => self::to_text( $arg ), $args ) ),
+			'concat' => self::concat( $args ),
+			'length' => array(
+				'value' => is_array( $args[0]['value'] ?? null ) ? count( $args[0]['value'] ) : mb_strlen( $text( 0 ), 'UTF-8' ),
+				'type'  => 'number',
+			),
+			'at', 'first', 'last' => array(
+				'value' => self::item_at(
+					self::items( $args[0] ?? array() ),
+					match ( $name ) {
+					'first' => 0,
+					'last' => -1,
+					default => (int) $number( 1 ),
+					}
+				),
+				'type'  => self::item_type( (string) ( $args[0]['type'] ?? '' ) ),
+			),
+			'slice' => array(
+				'value' => self::slice( self::items( $args[0] ?? array() ), (int) $number( 1 ), isset( $args[2] ) ? (int) $number( 2 ) : null ),
+				'type'  => (string) ( $args[0]['type'] ?? '' ),
+			),
+			'sort' => array(
+				'value' => self::sorted( self::items( $args[0] ?? array() ) ),
+				'type'  => (string) ( $args[0]['type'] ?? '' ),
+			),
+			'reverse' => array(
+				'value' => array_reverse( self::items( $args[0] ?? array() ) ),
+				'type'  => (string) ( $args[0]['type'] ?? '' ),
+			),
+			'unique' => array(
+				'value' => self::unique( self::items( $args[0] ?? array() ) ),
+				'type'  => (string) ( $args[0]['type'] ?? '' ),
+			),
+			'flat' => array(
+				'value' => array_merge( array(), ...array_map( static fn( mixed $item ): array => is_array( $item ) ? $item : array( $item ), self::items( $args[0] ?? array() ) ) ),
+				'type'  => self::flat_type( (string) ( $args[0]['type'] ?? '' ) ),
+			),
+			'join' => array(
+				'value' => implode( $text( 1 ), array_map( static fn( mixed $item ): string => self::to_text( array( 'value' => $item ) ), self::items( $args[0] ?? array() ) ) ),
 				'type'  => 'text',
 			),
-			'length' => array(
-				'value' => mb_strlen( self::to_text( $args[0] ?? array( 'value' => '' ) ), 'UTF-8' ),
-				'type'  => 'number',
+			'includes' => array(
+				'value' => array() !== array_filter( self::items( $args[0] ?? array() ), static fn( mixed $item ): bool => self::same_value( $item, $args[1]['value'] ?? null ) ),
+				'type'  => 'checkbox',
+			),
+			'split' => array(
+				'value' => self::split( $text( 0 ), $text( 1 ) ),
+				'type'  => 'list:text',
+			),
+			'match' => array(
+				'value' => self::regex(
+					static function ( string $pattern ) use ( $text ): array|false {
+						return false === preg_match_all( $pattern, $text( 0 ), $matches ) ? false : $matches[0];
+					},
+					$text( 1 )
+				),
+				'type'  => 'list:text',
 			),
 			'upper' => array(
 				'value' => mb_strtoupper( $text( 0 ), 'UTF-8' ),
@@ -283,7 +372,7 @@ final class Functions {
 				'type'  => 'number',
 			),
 			'empty' => array(
-				'value' => in_array( $args[0]['value'] ?? null, array( null, '', false, 0, 0.0 ), true ),
+				'value' => in_array( $args[0]['value'] ?? null, array( null, '', false, 0, 0.0, array() ), true ),
 				'type'  => 'checkbox',
 			),
 			'abs', 'ceil', 'floor', 'sqrt', 'cbrt', 'exp', 'ln', 'log10', 'log2', 'sign' => array(
@@ -303,7 +392,7 @@ final class Functions {
 				'type'  => 'number',
 			),
 			'min', 'max', 'sum', 'mean', 'median' => array(
-				'value' => self::aggregate( $name, array_values( array_filter( array_map( array( self::class, 'to_number' ), $args ), 'is_float' ) ) ),
+				'value' => self::aggregate( $name, self::numbers( $args ) ),
 				'type'  => 'number',
 			),
 			'today' => array(
@@ -457,6 +546,8 @@ final class Functions {
 			'number' => _x( 'a number', 'formula value type', 'cortext' ),
 			'checkbox' => _x( 'true or false', 'formula value type', 'cortext' ),
 			'date' => _x( 'a date', 'formula value type', 'cortext' ),
+			'list' => _x( 'a list', 'formula value type', 'cortext' ),
+			'numbers' => _x( 'a number or a list of numbers', 'formula value type', 'cortext' ),
 			default => $type,
 		};
 	}
@@ -633,20 +724,208 @@ final class Functions {
 		return (string) $args[0]['type'];
 	}
 
+	/**
+	 * Whether a value of type `$actual` can go where `$expected` is asked
+	 * for. `list` takes any list, `numbers` a number or a list of numbers,
+	 * and a list written empty, `[]`, goes for any list.
+	 */
 	private static function type_matches( string $actual, string $expected ): bool {
 		if ( $actual === $expected || 'any' === $expected ) {
 			return true;
+		}
+		if ( 'list' === $expected || ( self::is_list( $expected ) && self::list_of( 'any' ) === $actual ) ) {
+			return self::is_list( $actual );
+		}
+		if ( 'numbers' === $expected ) {
+			return in_array( $actual, array( 'number', self::list_of( 'number' ), self::list_of( 'any' ) ), true );
 		}
 		return 'date' === $expected && in_array( $actual, array( 'date', 'datetime' ), true );
 	}
 
 	/**
+	 * Whether a value type is a list, like `list:text`.
+	 */
+	public static function is_list( string $type ): bool {
+		return str_starts_with( $type, 'list:' );
+	}
+
+	/**
+	 * The type of a list of `$type` values.
+	 */
+	public static function list_of( string $type ): string {
+		return 'list:' . $type;
+	}
+
+	/**
+	 * The type of the items in a list type.
+	 */
+	public static function item_type( string $list_type ): string {
+		return self::is_list( $list_type ) ? substr( $list_type, strlen( 'list:' ) ) : 'any';
+	}
+
+	/**
+	 * What `flat()` returns: the items of the inner lists, or the list as it
+	 * is when its items aren't lists.
+	 */
+	private static function flat_type( string $list_type ): string {
+		$item = self::item_type( $list_type );
+		return self::is_list( $item ) ? $item : $list_type;
+	}
+
+	/**
+	 * Types `concat()`: lists joined into one list, or any other values
+	 * joined into text.
+	 *
+	 * @param array<int,array<string,mixed>> $args
+	 */
+	private static function infer_concat( array $args ): string {
+		self::require_min_arity( 'concat', count( $args ), 1, 'text' );
+		$types = array_map( static fn( array $arg ): string => (string) $arg['type'], $args );
+		$lists = array_filter( $types, array( self::class, 'is_list' ) );
+		if ( array() === $lists ) {
+			return 'text';
+		}
+		$items = array_values( array_unique( array_diff( array_map( array( self::class, 'item_type' ), $lists ), array( 'any' ) ) ) );
+		if ( count( $lists ) !== count( $types ) || count( $items ) > 1 ) {
+			throw new FormulaParseError(
+				'cortext_formula_type_mismatch',
+				/* translators: concat() is a canonical formula function name and must remain in English. */
+				__( 'concat() joins lists of one type, or values into text.', 'cortext' )
+			);
+		}
+		return self::list_of( $items[0] ?? 'any' );
+	}
+
+	/**
+	 * @param array<int,array{value:mixed,type:string}> $args
+	 * @return array{value:mixed,type:string}
+	 */
+	private static function concat( array $args ): array {
+		if ( array() !== $args && self::is_list( (string) ( $args[0]['type'] ?? '' ) ) ) {
+			return array(
+				'value' => array_merge( array(), ...array_map( array( self::class, 'items' ), $args ) ),
+				'type'  => (string) $args[0]['type'],
+			);
+		}
+		return array(
+			'value' => implode( '', array_map( static fn( array $arg ): string => self::to_text( $arg ), $args ) ),
+			'type'  => 'text',
+		);
+	}
+
+	/**
+	 * The items of a list value.
+	 *
+	 * @param array<string,mixed> $arg Runtime value.
+	 * @return array<int,mixed>
+	 */
+	private static function items( array $arg ): array {
+		return is_array( $arg['value'] ?? null ) ? array_values( $arg['value'] ) : array();
+	}
+
+	/**
+	 * Numbers from arguments that are numbers or lists of them.
+	 *
+	 * @param array<int,array{value:mixed,type:string}> $args
+	 * @return float[]
+	 */
+	private static function numbers( array $args ): array {
+		$numbers = array();
+		foreach ( $args as $arg ) {
+			$values = is_array( $arg['value'] ?? null ) ? $arg['value'] : array( $arg['value'] ?? null );
+			foreach ( $values as $value ) {
+				$number = self::to_number( array( 'value' => $value ) );
+				if ( null !== $number ) {
+					$numbers[] = $number;
+				}
+			}
+		}
+		return $numbers;
+	}
+
+	/**
+	 * The item at a position, counting from the end when it's negative.
+	 *
+	 * @param array<int,mixed> $items
+	 */
+	private static function item_at( array $items, int $position ): mixed {
+		return $items[ $position < 0 ? count( $items ) + $position : $position ] ?? null;
+	}
+
+	/**
+	 * Items from `start` up to `end`, which is left out. As in JavaScript,
+	 * negative positions count from the end.
+	 *
+	 * @param array<int,mixed> $items
+	 * @return array<int,mixed>
+	 */
+	private static function slice( array $items, int $start, ?int $end ): array {
+		$count = count( $items );
+		$from  = $start < 0 ? max( 0, $count + $start ) : min( $start, $count );
+		$until = null === $end ? $count : ( $end < 0 ? max( 0, $count + $end ) : min( $end, $count ) );
+		return array_slice( $items, $from, max( 0, $until - $from ) );
+	}
+
+	/**
+	 * @param array<int,mixed> $items
+	 * @return array<int,mixed>
+	 */
+	private static function sorted( array $items ): array {
+		usort(
+			$items,
+			static fn( mixed $a, mixed $b ): int => is_numeric( $a ) && is_numeric( $b )
+				? (float) $a <=> (float) $b
+				: strnatcasecmp( self::to_text( array( 'value' => $a ) ), self::to_text( array( 'value' => $b ) ) )
+		);
+		return $items;
+	}
+
+	/**
+	 * @param array<int,mixed> $items
+	 * @return array<int,mixed>
+	 */
+	private static function unique( array $items ): array {
+		$unique = array();
+		foreach ( $items as $item ) {
+			if ( array() === array_filter( $unique, static fn( mixed $kept ): bool => self::same_value( $kept, $item ) ) ) {
+				$unique[] = $item;
+			}
+		}
+		return $unique;
+	}
+
+	/**
+	 * Whether two values are equal, with numbers compared as numbers.
+	 */
+	private static function same_value( mixed $a, mixed $b ): bool {
+		if ( is_numeric( $a ) && is_numeric( $b ) ) {
+			return (float) $a === (float) $b;
+		}
+		return $a === $b;
+	}
+
+	/**
+	 * Text split at each separator, or into characters with an empty one.
+	 *
+	 * @return string[]
+	 */
+	private static function split( string $text, string $separator ): array {
+		if ( '' === $text ) {
+			return array();
+		}
+		return '' === $separator ? mb_str_split( $text, 1, 'UTF-8' ) : explode( $separator, $text );
+	}
+
+	/**
 	 * @param array{value:mixed,type?:string} $arg
 	 */
-	private static function to_text( array $arg ): string {
+	public static function to_text( array $arg ): string {
 		$value = $arg['value'] ?? '';
 		if ( null === $value ) {
 			return '';
+		}
+		if ( is_array( $value ) ) {
+			return implode( ', ', array_map( static fn( mixed $item ): string => self::to_text( array( 'value' => $item ) ), $value ) );
 		}
 		if ( is_bool( $value ) ) {
 			return $value ? 'true' : 'false';

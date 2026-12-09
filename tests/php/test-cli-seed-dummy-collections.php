@@ -984,6 +984,19 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertSame( 'Long read', get_post_meta( $this->invoke_seeder_method( 'entry_id_by_title', 'books', 'Middlemarch' ), "field-{$formula}", true ) );
 	}
 
+	public function test_seed_formula_examples_list_author_genres(): void {
+		$authors_id = $this->seed_fixture_collection( 'authors', array( 'Genres' => 'multiselect' ), array( 'Ada' ) );
+		$genres     = $this->field_id_by_title( $authors_id, 'Genres' );
+		$author     = $this->invoke_seeder_method( 'entry_id_by_title', 'authors', 'Ada' );
+		add_post_meta( $author, "field-{$genres}", 'Poetry' );
+		add_post_meta( $author, "field-{$genres}", 'Essays' );
+
+		$this->invoke_seeder_method( 'seed_formula_examples', array( 'authors' => $authors_id ) );
+
+		$formula = $this->field_id_by_title( $authors_id, 'Writes' );
+		$this->assertSame( 'poetry, essays', get_post_meta( $author, "field-{$formula}", true ) );
+	}
+
 	public function test_seed_formula_examples_time_meetings_from_their_range(): void {
 		$meetings_id = $this->seed_fixture_collection( 'meetings', array( 'Date' => 'datetime' ), array( 'Kickoff' ) );
 		$date        = $this->field_id_by_title( $meetings_id, 'Date' );

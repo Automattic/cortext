@@ -190,6 +190,27 @@ describe( 'FormulaConfig functions', () => {
 		expect( tokens( 'unknown' ) ).toEqual( [ 'nope' ] );
 	} );
 
+	it( 'suggests multi-select properties but not relations', () => {
+		useCollectionFieldsContext.mockReturnValue( {
+			fields: [
+				{ cortextType: 'multiselect', label: 'Tags', recordId: 7 },
+				{ cortextType: 'relation', label: 'Tasks', recordId: 8 },
+			],
+		} );
+		render( <FormulaConfig onBack={ jest.fn() } onSubmit={ jest.fn() } /> );
+
+		fireEvent.change( screen.getByLabelText( 'Formula' ), {
+			target: { value: 'prop("Ta', selectionStart: 8 },
+		} );
+
+		expect(
+			screen.getByRole( 'option', { name: /Tags/ } )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'option', { name: /Tasks/ } )
+		).not.toBeInTheDocument();
+	} );
+
 	it( 'lists every function in the reference by section', () => {
 		render( <FormulaConfig onBack={ jest.fn() } onSubmit={ jest.fn() } /> );
 
@@ -207,5 +228,10 @@ describe( 'FormulaConfig functions', () => {
 				.getByRole( 'heading', { name: 'Dates' } )
 				.closest( 'section' )
 		).toHaveTextContent( 'dateAdd(date, amount, "days")' );
+		expect(
+			screen
+				.getByRole( 'heading', { name: 'Lists' } )
+				.closest( 'section' )
+		).toHaveTextContent( 'filter(list, condition)' );
 	} );
 } );

@@ -69,6 +69,7 @@ const FORMULA_TYPE_LABELS = {
 	alias: __( 'Alias', 'cortext' ),
 	field: __( 'Property', 'cortext' ),
 	'same type': __( 'Same type', 'cortext' ),
+	list: __( 'List', 'cortext' ),
 };
 
 function typeLabel( type ) {
@@ -76,10 +77,8 @@ function typeLabel( type ) {
 }
 
 const UNSUPPORTED_FIELD_REF_TYPES = new Set( [
-	'multiselect',
 	'relation',
 	'rollup',
-	'files',
 	'person',
 ] );
 
@@ -125,6 +124,7 @@ const FUNCTION_CATEGORIES = [
 	{ key: 'number', title: __( 'Numbers', 'cortext' ) },
 	{ key: 'logic', title: __( 'Conditionals', 'cortext' ) },
 	{ key: 'date', title: __( 'Dates', 'cortext' ) },
+	{ key: 'list', title: __( 'Lists', 'cortext' ) },
 	{ key: 'other', title: __( 'Other', 'cortext' ) },
 ];
 
@@ -173,14 +173,20 @@ const FORMULA_FUNCTIONS = [
 		signature: 'concat(value, ...)',
 		type: 'text',
 		category: 'text',
-		description: __( 'Join values.', 'cortext' ),
+		description: __(
+			'Join values into text, or lists into one list.',
+			'cortext'
+		),
 		common: true,
 	} ),
 	formulaFunction( {
-		signature: 'length(text)',
+		signature: 'length(value)',
 		type: 'number',
 		category: 'text',
-		description: __( 'Count characters.', 'cortext' ),
+		description: __(
+			'Count the characters of text or the items of a list.',
+			'cortext'
+		),
 		common: true,
 	} ),
 	formulaFunction( {
@@ -684,6 +690,144 @@ const FORMULA_FUNCTIONS = [
 		),
 	} ),
 	formulaFunction( {
+		signature: 'split(text, separator)',
+		type: 'list',
+		category: 'list',
+		description: __( 'Split text into a list.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'match(text, pattern)',
+		type: 'list',
+		category: 'list',
+		description: __(
+			'Every match of a regular expression, as a list.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'join(list, separator)',
+		insertText: 'join(, ", ")',
+		type: 'text',
+		category: 'list',
+		description: __( 'Join the items of a list into text.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'at(list, position)',
+		type: 'same type',
+		category: 'list',
+		description: __(
+			'The item at a position. Positions start at 0, and negative ones count from the end.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'first(list)',
+		type: 'same type',
+		category: 'list',
+		description: __( 'The first item.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'last(list)',
+		type: 'same type',
+		category: 'list',
+		description: __( 'The last item.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'slice(list, start, end)',
+		type: 'list',
+		category: 'list',
+		description: __(
+			'The items from a position up to another.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'sort(list)',
+		type: 'list',
+		category: 'list',
+		description: __( 'The items in order.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'reverse(list)',
+		type: 'list',
+		category: 'list',
+		description: __( 'The items the other way around.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'unique(list)',
+		type: 'list',
+		category: 'list',
+		description: __( 'The items without repeats.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'flat(list)',
+		type: 'list',
+		category: 'list',
+		description: __( 'The items of lists inside a list.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'includes(list, value)',
+		type: 'checkbox',
+		category: 'list',
+		description: __( 'Check whether a list has a value.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'map(list, formula)',
+		type: 'list',
+		category: 'list',
+		description: __(
+			/* translators: current and index are canonical formula names and must remain in English. */
+			'Run a formula on each item. The formula reads the item as current and its position as index.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'filter(list, condition)',
+		type: 'list',
+		category: 'list',
+		description: __(
+			/* translators: current is a canonical formula name and must remain in English. */
+			'The items the condition is true for, reading each as current.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'find(list, condition)',
+		type: 'same type',
+		category: 'list',
+		description: __(
+			'The first item the condition is true for.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'findIndex(list, condition)',
+		type: 'number',
+		category: 'list',
+		description: __(
+			'The position of the first item the condition is true for, or -1.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'some(list, condition)',
+		type: 'checkbox',
+		category: 'list',
+		description: __(
+			'Check whether the condition is true for any item.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'every(list, condition)',
+		type: 'checkbox',
+		category: 'list',
+		description: __(
+			'Check whether the condition is true for every item.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
 		signature: 'id()',
 		type: 'text',
 		category: 'other',
@@ -844,7 +988,7 @@ function formulaTokens( value ) {
 			continue;
 		}
 
-		if ( [ '(', ')', ',', '.', '?', ':' ].includes( char ) ) {
+		if ( [ '(', ')', '[', ']', ',', '.', '?', ':' ].includes( char ) ) {
 			tokens.push( { text: char, type: 'punctuation' } );
 			index += 1;
 			continue;
@@ -1327,7 +1471,7 @@ function FormulaReference() {
 				/>
 				<p>
 					{ __(
-						"Use single-value properties, formulas, and built-in properties. Multi-select, relation, rollup, files, and person properties aren't available in v0.",
+						'Multi-select and files properties read as lists of text, like ["Poetry", "Essays"]. A formula that ends in a list shows its items joined with commas. Relation, rollup, and person properties aren\'t available yet.',
 						'cortext'
 					) }
 				</p>
