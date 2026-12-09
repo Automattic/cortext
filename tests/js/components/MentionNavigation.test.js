@@ -1,3 +1,6 @@
+// The real package pulls in ESM-only code Jest can't parse; the mention
+// modules only read its store key.
+jest.mock( '@wordpress/editor', () => ( { store: 'core/editor' } ) );
 jest.mock( '@wordpress/api-fetch', () => ( {
 	__esModule: true,
 	default: jest.fn(),

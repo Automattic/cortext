@@ -49,7 +49,7 @@ export const propertyBindingsSource = {
 	label: __( 'Document property', 'cortext' ),
 	usesContext: [ 'postId', 'postType' ],
 	getValues( { select, context, clientId, bindings } ) {
-		const fields = selectRowPropertyFields( select, context?.postId );
+		const fields = selectRowPropertyFields( select, context?.postId ) ?? [];
 		const blockName = select( blockEditorStore ).getBlockName( clientId );
 		const record = select( coreStore ).getEditedEntityRecord(
 			'postType',
@@ -74,7 +74,7 @@ export const propertyBindingsSource = {
 	},
 	canUserEditValue: () => false,
 	getFieldsList( { select, context } ) {
-		return selectRowPropertyFields( select, context?.postId ).map(
+		return ( selectRowPropertyFields( select, context?.postId ) ?? [] ).map(
 			( field ) => ( {
 				label: propertyFieldLabel( field ),
 				type: 'string',

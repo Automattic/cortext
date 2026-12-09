@@ -17,6 +17,7 @@ const RETIRED_STATUSES = new Set( [ 'trash', 'crtxt_archived' ] );
 // Mapped fields per field-record list, so repeated selects return the same
 // array until core-data hands back new records or the collections change.
 const mappedFieldsByRecords = new WeakMap();
+const NO_FIELDS = [];
 
 // Two collections of a row can each have a property with the same name.
 // Those properties carry their collection (`propertyTrait`, its title and
@@ -51,15 +52,17 @@ function withTraitsOnCollidingNames( fields, collections ) {
 }
 
 /**
- * Returns the row's property fields, or an empty list while they resolve or
- * when the document isn't a row. Like `Documents::find_visible_traits_for_document`,
- * a row shows its live collections, or all of them once every one is retired.
+ * Returns the row's property fields, and whether they're all of them: a
+ * collection the user can't read, or that failed to load, is left out. Null
+ * while they load. Like `Documents::find_visible_traits_for_document`, a row
+ * shows its live collections, or all of them once every one is retired.
  *
  * @param {Function} select Registry `select`.
  * @param {number}   postId Row post ID.
- * @return {Object[]} Fields from `mapField`, followed by `systemFields()`.
+ * @return {{fields: Object[], isPartial: boolean}|null} Fields from
+ * `mapField`, followed by `systemFields()`.
  */
-export function selectRowPropertyFields( select, postId ) {
+export function selectRowPropertyState( select, postId ) {
 	const {
 		getEditedEntityRecord,
 		getEntityRecord,
@@ -71,20 +74,25 @@ export function selectRowPropertyFields( select, postId ) {
 	const isUnreadable = ( ...args ) =>
 		hasFinishedResolution( 'getEntityRecord', args );
 	const row = getEditedEntityRecord( 'postType', POST_TYPE, postId );
+	if ( ! row?.id ) {
+		return null;
+	}
 	const termIds = ( row?.crtxt_trait ?? [] ).map( Number ).filter( Boolean );
 	if ( termIds.length === 0 ) {
-		return [];
+		return { fields: NO_FIELDS, isPartial: false };
 	}
 
+	let isPartial = false;
 	const collections = [];
 	for ( const termId of termIds ) {
 		// The mirror term's slug is the collection's post ID.
 		const term = getEntityRecord( 'taxonomy', TRAIT_TAXONOMY, termId );
 		if ( ! term ) {
 			if ( isUnreadable( 'taxonomy', TRAIT_TAXONOMY, termId ) ) {
+				isPartial = true;
 				continue;
 			}
-			return [];
+			return null;
 		}
 		const collectionId = Number( term.slug );
 		const collection = getEntityRecord(
@@ -94,9 +102,10 @@ export function selectRowPropertyFields( select, postId ) {
 		);
 		if ( ! collection ) {
 			if ( isUnreadable( 'postType', POST_TYPE, collectionId ) ) {
+				isPartial = true;
 				continue;
 			}
-			return [];
+			return null;
 		}
 		collections.push( collection );
 	}
@@ -120,7 +129,7 @@ export function selectRowPropertyFields( select, postId ) {
 			  )
 			: [];
 	if ( ! Array.isArray( records ) ) {
-		return [];
+		return null;
 	}
 	const owners = collections
 		.map(
@@ -143,5 +152,20 @@ export function selectRowPropertyFields( select, postId ) {
 			),
 		} );
 	}
-	return mappedFieldsByRecords.get( records ).fields;
+	return {
+		fields: mappedFieldsByRecords.get( records ).fields,
+		isPartial,
+	};
+}
+
+/**
+ * Returns the row's property fields: an empty list when the document isn't a
+ * row, and null while they load.
+ *
+ * @param {Function} select Registry `select`.
+ * @param {number}   postId Row post ID.
+ * @return {Object[]|null} Fields from `mapField`, followed by `systemFields()`.
+ */
+export function selectRowPropertyFields( select, postId ) {
+	return selectRowPropertyState( select, postId )?.fields ?? null;
 }

@@ -1,7 +1,13 @@
 import { renderToString } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
-import { PERSON_ATTRIBUTE, PERSON_CLASS } from './constants';
+import {
+	PERSON_ATTRIBUTE,
+	PERSON_CLASS,
+	PROPERTY_ATTRIBUTE,
+	PROPERTY_CLASS,
+	PROPERTY_EMPTY_ATTRIBUTE,
+} from './constants';
 
 // What a picked `@` option saves, and how it reads in the list. Kept apart
 // from the completer so other completers can reuse it without loading the
@@ -10,6 +16,24 @@ export function getMentionCompletion( option ) {
 	// Trailing space so the caret lands on a text position after the atomic
 	// mention. Without it the caret cannot sit after a `contentEditable=false`
 	// node at the end of a block, and typing stops.
+	if ( option?.kind === 'property' ) {
+		return (
+			<>
+				<span
+					className={ PROPERTY_CLASS }
+					{ ...{
+						[ PROPERTY_ATTRIBUTE ]: option.key,
+						...( option.empty
+							? { [ PROPERTY_EMPTY_ATTRIBUTE ]: 'true' }
+							: {} ),
+					} }
+				>
+					{ option.text }
+				</span>{ ' ' }
+			</>
+		);
+	}
+
 	if ( option?.kind === 'person' ) {
 		return (
 			<>
