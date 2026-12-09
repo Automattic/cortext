@@ -7907,6 +7907,8 @@ final class SeedDummyCollections {
 					'Status' => 'Todo',
 				),
 				'content' => array(
+					// Each `{Property}` becomes a reference that new rows fill in.
+					$this->paragraph( 'Status {Status}, due {Due}, assigned to {Assignee}.' ),
 					$this->heading( 'Steps to reproduce' ),
 					$this->list_block( array( 'Open the page', 'Click the button', 'See the error' ), true ),
 					$this->heading( 'Expected' ),
@@ -8011,7 +8013,7 @@ final class SeedDummyCollections {
 						'post_type'    => Template::POST_TYPE,
 						'post_status'  => 'private',
 						'post_title'   => $spec['title'],
-						'post_content' => $this->page_content( $spec['content'] ),
+						'post_content' => $this->with_property_references( $this->page_content( $spec['content'] ), $collection_id ),
 						'meta_input'   => array(
 							Template::META_KIND          => $spec['kind'],
 							Template::META_COLLECTION_ID => $collection_id,
@@ -8031,6 +8033,33 @@ final class SeedDummyCollections {
 		if ( $created > 0 ) {
 			$this->log( sprintf( 'Seeded %d templates.', $created ) );
 		}
+	}
+
+	/**
+	 * Turns each `{Property}` in a row template's content into a reference to
+	 * that property of the collection, saved as the editor saves one in a
+	 * template: the property's name, faded. Names the collection doesn't have
+	 * stay as text.
+	 *
+	 * @param string $content       Template content.
+	 * @param int    $collection_id Collection the template is for.
+	 */
+	private function with_property_references( string $content, int $collection_id ): string {
+		if ( $collection_id < 1 ) {
+			return $content;
+		}
+		$ids_by_title = $this->attached_fields_by_title( $collection_id );
+		return (string) preg_replace_callback(
+			'/\{([^{}]+)\}/',
+			static fn( array $matches ): string => isset( $ids_by_title[ $matches[1] ] )
+				? sprintf(
+					'<span class="cortext-property" data-crtxt-property="%d" data-crtxt-empty="true">%s</span>',
+					$ids_by_title[ $matches[1] ],
+					esc_html( $matches[1] )
+				)
+				: $matches[0],
+			$content
+		);
 	}
 
 	private function find_template( string $kind, int $collection_id, string $title ): int {

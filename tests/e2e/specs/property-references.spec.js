@@ -153,4 +153,147 @@ test.describe( 'Property references', () => {
 			);
 		}
 	} );
+
+	test( "fills a template's references in the rows made from it", async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		const templateTitle = `E2E Book template ${ suffix }`;
+		let collection;
+		let field;
+		let template;
+		let rowId;
+
+		try {
+			collection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: { title: `E2E Shelf ${ suffix }`, status: 'publish' },
+			} );
+			field = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ collection.id }/fields`,
+				data: { title: 'Author', type: 'text' },
+			} );
+			template = (
+				await requestUtils.rest( {
+					method: 'POST',
+					path: '/cortext/v1/templates',
+					data: {
+						kind: 'row',
+						collection_id: collection.id,
+						title: templateTitle,
+						content:
+							'<!-- wp:paragraph --><p>Written by </p><!-- /wp:paragraph -->',
+					},
+				} )
+			).template;
+
+			// In the template, `@` offers the collection's properties and
+			// inserts each one as a placeholder with its name.
+			await page.goto(
+				`/wp-admin/admin.php?page=cortext&p=${ encodeURIComponent(
+					`/${ collection.slug }-${ collection.id }`
+				) }`
+			);
+			const canvas = page.frameLocator( 'iframe[name="editor-canvas"]' );
+			await canvas
+				.getByRole( 'button', {
+					name: 'Choose how to create a document',
+				} )
+				.click();
+			await page
+				.getByRole( 'menuitem', { name: 'Manage templates…' } )
+				.click();
+			await page
+				.locator( '.cortext-templates-manager' )
+				.getByRole( 'button', { name: templateTitle } )
+				.click();
+			const editor = page.locator( '.cortext-template-editor-modal' );
+			const editorCanvas = editor.frameLocator( 'iframe' ).first();
+			const paragraph = editorCanvas
+				.locator( '[data-type="core/paragraph"]' )
+				.first();
+			await paragraph.click();
+			await page.keyboard.press( 'End' );
+			await page.keyboard.type( '@Aut' );
+			const option = await inEditor( page, editorCanvas, ( root ) =>
+				root.getByRole( 'option', { name: /^Property: Author/ } )
+			);
+			await expect( option ).toHaveAttribute( 'aria-selected', 'true' );
+			await page.keyboard.press( 'Enter' );
+			const placeholder = editorCanvas.locator( '.cortext-property' );
+			await expect( placeholder ).toHaveText( 'Author' );
+			await expect( placeholder ).toHaveAttribute(
+				'data-crtxt-empty',
+				'true'
+			);
+			await expect( async () => {
+				const stored = await requestUtils.rest( {
+					path: `/wp/v2/crtxt_templates/${ template.id }`,
+					params: { context: 'edit' },
+				} );
+				expect( stored.content.raw ).toContain(
+					`data-crtxt-property="${ field.id }"`
+				);
+			} ).toPass( { timeout: 10_000 } );
+			await editor.getByRole( 'button', { name: 'Close' } ).click();
+
+			// A row made from it gets its own value in the saved text.
+			rowId = (
+				await requestUtils.rest( {
+					method: 'POST',
+					path: `/cortext/v1/templates/${ template.id }/instantiate`,
+					data: {
+						field_values: {
+							[ `field-${ field.id }` ]: 'Ursula K. Le Guin',
+						},
+					},
+				} )
+			).document.id;
+			const row = await requestUtils.rest( {
+				method: 'POST',
+				path: `/wp/v2/crtxt_documents/${ rowId }`,
+				data: { status: 'publish' },
+			} );
+			const saved = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ rowId }`,
+				params: { context: 'edit' },
+			} );
+			expect( saved.content.raw ).toContain(
+				'>Ursula K. Le Guin</span>'
+			);
+			expect( saved.content.raw ).not.toContain( 'data-crtxt-empty' );
+
+			await page.goto( `/wp-admin/admin.php?page=cortext&p=/${ rowId }` );
+			await expect(
+				page
+					.frameLocator( '[name="editor-canvas"]' )
+					.locator( '.cortext-property' )
+			).toHaveText( 'Ursula K. Le Guin' );
+
+			await page.goto( row.link );
+			await expect( page.locator( '.cortext-property' ) ).toHaveText(
+				'Ursula K. Le Guin'
+			);
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				rowId && `/wp/v2/crtxt_documents/${ rowId }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				template && `/wp/v2/crtxt_templates/${ template.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				field && `/wp/v2/crtxt_fields/${ field.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				collection && `/wp/v2/crtxt_documents/${ collection.id }`
+			);
+		}
+	} );
 } );

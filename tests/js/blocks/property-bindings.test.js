@@ -317,4 +317,67 @@ describe( 'cortext/property bindings source', () => {
 	it( 'never lets a bound block edit the property', () => {
 		expect( propertyBindingsSource.canUserEditValue() ).toBe( false );
 	} );
+
+	it( "keeps the system properties when none of the row's collections can be read", () => {
+		const state = selectRowPropertyState(
+			makeSelect( { ...row, crtxt_trait: [ 999 ] } ),
+			ROW_ID
+		);
+
+		expect( state.isPartial ).toBe( true );
+		expect( state.fields.map( ( field ) => field.id ) ).toEqual( [
+			'created_at',
+			'created_by',
+			'modified_at',
+			'modified_by',
+		] );
+	} );
+
+	describe( 'in a template', () => {
+		const TEMPLATE_ID = 90;
+		const templateSelect = ( collectionId ) => {
+			const store = makeSelect( row )();
+			return () => ( {
+				...store,
+				getEditedEntityRecord: ( kind, name, id ) =>
+					name === 'crtxt_template' && id === TEMPLATE_ID
+						? {
+								id: TEMPLATE_ID,
+								meta: {
+									cortext_template_collection_id:
+										collectionId,
+								},
+						  }
+						: undefined,
+			} );
+		};
+
+		it( 'gives a row template the properties of its collection', () => {
+			const state = selectRowPropertyState(
+				templateSelect( COLLECTION_ID ),
+				TEMPLATE_ID,
+				'crtxt_template'
+			);
+
+			expect( state.isPartial ).toBe( false );
+			expect( state.fields.map( ( field ) => field.label ) ).toEqual( [
+				'Website',
+				'Pages',
+				'Created',
+				'Created by',
+				'Last edited',
+				'Last edited by',
+			] );
+		} );
+
+		it( 'gives a page template none', () => {
+			expect(
+				selectRowPropertyState(
+					templateSelect( 0 ),
+					TEMPLATE_ID,
+					'crtxt_template'
+				)
+			).toEqual( { fields: [], isPartial: false } );
+		} );
+	} );
 } );
