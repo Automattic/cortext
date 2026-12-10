@@ -13,7 +13,7 @@ import {
 } from '@wordpress/data';
 import { useNavigate } from '@tanstack/react-router';
 import { __, sprintf } from '@wordpress/i18n';
-import { home as homeIcon, tag, tip } from '@wordpress/icons';
+import { home as homeIcon, share, tag, tip } from '@wordpress/icons';
 import {
 	useCallback,
 	useEffect,
@@ -36,7 +36,8 @@ import {
 } from '../hooks/productEvents';
 import { useTour } from '../tour/TourContext';
 import { collectionHint, listIconForRecord } from '../documents';
-import { TRAITS_URI } from '../router/useResolveEntity';
+import { GRAPH_URI, TRAITS_URI } from '../router/useResolveEntity';
+import { isExperimentEnabled } from '../settings';
 
 const OPEN_COMMAND_PALETTE_EVENT = 'cortext:open-command-palette';
 const DEFAULT_COMMAND_CONTEXT = 'root';
@@ -140,6 +141,32 @@ function TraitsCommandRegistration() {
 		context: DEFAULT_COMMAND_CONTEXT,
 		icon: tag,
 		callback: goToTraits,
+	} );
+	return null;
+}
+
+function GraphCommandRegistration() {
+	const navigate = useNavigate();
+	const goToGraph = useCallback(
+		( { close } ) => {
+			navigate( { to: '/$', params: { _splat: GRAPH_URI } } );
+			close();
+		},
+		[ navigate ]
+	);
+
+	useCommand( {
+		name: 'cortext/graph',
+		label: __( 'Open the graph', 'cortext' ),
+		keywords: [
+			__( 'connections', 'cortext' ),
+			__( 'map', 'cortext' ),
+			__( 'links', 'cortext' ),
+			__( 'backlinks', 'cortext' ),
+		],
+		context: DEFAULT_COMMAND_CONTEXT,
+		icon: share,
+		callback: goToGraph,
 	} );
 	return null;
 }
@@ -450,6 +477,9 @@ function CommandPaletteContents( {
 				isResolvingHomePath={ isResolvingHomePath }
 			/>
 			<TraitsCommandRegistration />
+			{ isExperimentEnabled( 'graph' ) ? (
+				<GraphCommandRegistration />
+			) : null }
 			<TourCommandRegistration />
 			{ recents.map( ( recent ) => (
 				<RecentCommandRegistration

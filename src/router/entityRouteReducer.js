@@ -1,4 +1,5 @@
 import {
+	GRAPH_URI,
 	IMPORT_URI,
 	PUBLISHED_DOCUMENTS_URI,
 	SETTINGS_EXPERIMENTS_URI,
@@ -20,6 +21,7 @@ const STATIC_PANES = new Set( [
 	'empty',
 	'published',
 	'traits',
+	'graph',
 	'experiments',
 	'usage-stats',
 	'import',
@@ -29,7 +31,7 @@ const STATIC_PANES = new Set( [
 ] );
 
 export function parseTarget( splat, options = {} ) {
-	const { publicWebAffordances = true } = options;
+	const { publicWebAffordances = true, graph = true } = options;
 	if ( splat === PUBLISHED_DOCUMENTS_URI ) {
 		return { kind: 'redirect', to: SETTINGS_PUBLISHED_URI, tail: '' };
 	}
@@ -38,6 +40,11 @@ export function parseTarget( splat, options = {} ) {
 	}
 	if ( splat === TRAITS_URI ) {
 		return { kind: 'traits', tail: '' };
+	}
+	if ( splat === GRAPH_URI ) {
+		return graph
+			? { kind: 'graph', tail: '' }
+			: { kind: 'empty', tail: '' };
 	}
 	if ( splat === SETTINGS_URI ) {
 		return { kind: 'redirect', to: SETTINGS_IMPORT_URI, tail: '' };

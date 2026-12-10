@@ -27,6 +27,7 @@ import {
 	page,
 	plus,
 	search,
+	share,
 	tag,
 	wordpress,
 } from '@wordpress/icons';
@@ -96,6 +97,7 @@ import {
 	parseIdFromUri,
 	parseSplatUri,
 	SETTINGS_URI,
+	GRAPH_URI,
 	TRAITS_URI,
 } from '../router/useResolveEntity';
 import { DOCUMENT_POST_TYPE, FULL_PAGE_COLLECTION_QUERY } from '../collections';
@@ -139,7 +141,10 @@ import useSidebarTree, { ROOT_PARENT_ID } from './sidebar/useSidebarTree';
 import DocumentRow, { DocumentRowDragCopy } from './sidebar/DocumentRow';
 import { useDocumentRecordInvalidation } from '../hooks/documentRecordInvalidation';
 import MoveDocumentModal from './sidebar/MoveDocumentModal';
-import { isWordPressAffordancesEnabled } from '../settings';
+import {
+	isExperimentEnabled,
+	isWordPressAffordancesEnabled,
+} from '../settings';
 import BrandMark from './BrandMark';
 import { useSurfaceFocusIntent } from './SurfaceFocusContext';
 import useLifecycleTabFocusIntent from './useLifecycleTabFocusIntent';
@@ -265,6 +270,11 @@ export default function Sidebar( {
 	const isTraitsActive = routeUri === TRAITS_URI;
 	const openTraits = useCallback( () => {
 		navigate( { to: '/$', params: { _splat: TRAITS_URI } } );
+	}, [ navigate ] );
+	const hasGraph = isExperimentEnabled( 'graph' );
+	const isGraphActive = routeUri === GRAPH_URI;
+	const openGraph = useCallback( () => {
+		navigate( { to: '/$', params: { _splat: GRAPH_URI } } );
 	}, [ navigate ] );
 	const { isSelected: isRowSelected, selectRecord: onRowSelect } =
 		useDocumentSelection( { selectedId, selectedCollectionId } );
@@ -905,6 +915,19 @@ export default function Sidebar( {
 								<span>{ __( 'Traits', 'cortext' ) }</span>
 							) }
 						</Button>
+						{ hasGraph ? (
+							<Button
+								className="cortext-sidebar__quick-action cortext-sidebar__quick-action--graph"
+								label={ __( 'Graph', 'cortext' ) }
+								isPressed={ isGraphActive }
+								onClick={ openGraph }
+							>
+								<Icon icon={ share } size={ 16 } />
+								{ ! collapsed && (
+									<span>{ __( 'Graph', 'cortext' ) }</span>
+								) }
+							</Button>
+						) : null }
 					</div>
 					{ ! collapsed && (
 						<DocumentsProvider { ...documentsHandlers }>

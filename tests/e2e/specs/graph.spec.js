@@ -1,0 +1,204 @@
+/**
+ * E2E coverage for the graph: the links the endpoint reads from the database
+ * (a mention, a two-way relation and a subpage), and the workspace map
+ * opened from the sidebar.
+ */
+
+const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
+
+const SUFFIX = `${ Date.now().toString( 36 ).slice( -5 ) }${ Math.random()
+	.toString( 36 )
+	.slice( 2, 4 ) }`;
+const HUB_TITLE = `E2E Graph Hub ${ SUFFIX }`;
+const MENTIONED_TITLE = `E2E Graph Mentioned ${ SUFFIX }`;
+const SUBPAGE_TITLE = `E2E Graph Subpage ${ SUFFIX }`;
+
+async function setGraphExperiment( requestUtils, enabled ) {
+	await requestUtils.rest( {
+		method: 'PUT',
+		path: '/cortext/v1/experiments',
+		data: { enabled: { graph: enabled } },
+	} );
+}
+
+async function deleteIfCreated( requestUtils, id ) {
+	try {
+		await requestUtils.rest( {
+			method: 'DELETE',
+			path: `/wp/v2/crtxt_documents/${ id }`,
+			params: { force: true },
+		} );
+	} catch {
+		// Best-effort cleanup; failures here should not mask the test result.
+	}
+}
+
+function mentionParagraph( id, title ) {
+	return `<!-- wp:paragraph --><p><a class="cortext-mention" data-crtxt-mention="${ id }" href="#">${ title }</a></p><!-- /wp:paragraph -->`;
+}
+
+function edgeKeys( graph ) {
+	return graph.edges.map(
+		( { type, source, target } ) => `${ type }:${ source }-${ target }`
+	);
+}
+
+test.describe( 'Graph', () => {
+	const created = [];
+
+	test.beforeAll( async ( { requestUtils } ) => {
+		await setGraphExperiment( requestUtils, true );
+	} );
+
+	test.afterAll( async ( { requestUtils } ) => {
+		await setGraphExperiment( requestUtils, false );
+	} );
+
+	test.afterEach( async ( { requestUtils } ) => {
+		for ( const id of created.splice( 0 ).reverse() ) {
+			await deleteIfCreated( requestUtils, id );
+		}
+	} );
+
+	test( 'maps mentions, relations and subpages, and opens a document', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const post = ( path, data ) =>
+			requestUtils.rest( { method: 'POST', path, data } );
+
+		const mentioned = await post( '/wp/v2/crtxt_documents', {
+			title: MENTIONED_TITLE,
+			status: 'private',
+		} );
+		created.push( mentioned.id );
+		const hub = await post( '/wp/v2/crtxt_documents', {
+			title: HUB_TITLE,
+			status: 'private',
+			content: mentionParagraph( mentioned.id, MENTIONED_TITLE ),
+		} );
+		created.push( hub.id );
+		const subpage = await post( '/wp/v2/crtxt_documents', {
+			title: SUBPAGE_TITLE,
+			status: 'private',
+			parent: hub.id,
+		} );
+		created.push( subpage.id );
+		// Adding a subpage leaves a mention of it in the parent, like this.
+		await post( `/wp/v2/crtxt_documents/${ hub.id }`, {
+			content:
+				mentionParagraph( mentioned.id, MENTIONED_TITLE ) +
+				mentionParagraph( subpage.id, SUBPAGE_TITLE ),
+		} );
+
+		const tasks = await post( '/wp/v2/crtxt_documents', {
+			title: `E2E Graph Tasks ${ SUFFIX }`,
+			status: 'private',
+		} );
+		created.push( tasks.id );
+		const people = await post( '/wp/v2/crtxt_documents', {
+			title: `E2E Graph People ${ SUFFIX }`,
+			status: 'private',
+		} );
+		created.push( people.id );
+		// A field makes the page a collection a relation can point at.
+		await post( `/cortext/v1/collections/${ people.id }/fields`, {
+			title: 'Role',
+			type: 'text',
+		} );
+		const owner = await post(
+			`/cortext/v1/collections/${ tasks.id }/fields`,
+			{
+				title: 'Owner',
+				type: 'relation',
+				related_collection_id: people.id,
+			}
+		);
+		const person = await post( '/wp/v2/crtxt_documents', {
+			title: `E2E Graph Person ${ SUFFIX }`,
+			status: 'private',
+			cortext_trait: people.id,
+		} );
+		created.push( person.id );
+		const task = await post( '/wp/v2/crtxt_documents', {
+			title: `E2E Graph Task ${ SUFFIX }`,
+			status: 'private',
+			cortext_trait: tasks.id,
+		} );
+		created.push( task.id );
+		await post( `/wp/v2/crtxt_documents/${ task.id }`, {
+			meta: { [ `field-${ owner.id }` ]: [ person.id ] },
+		} );
+
+		const around = ( center ) =>
+			requestUtils.rest( {
+				path: '/cortext/v1/graph',
+				params: { center },
+			} );
+
+		// The mention and the subpage hang off the hub. The mention of its own
+		// subpage isn't a second link: the subpage link already joins them.
+		const hubGraph = await around( hub.id );
+		expect( hubGraph.nodes.map( ( node ) => node.id ).sort() ).toEqual(
+			[ hub.id, mentioned.id, subpage.id ].sort()
+		);
+		expect( edgeKeys( hubGraph ).sort() ).toEqual(
+			[
+				`mention:${ hub.id }-${ mentioned.id }`,
+				`parent:${ hub.id }-${ subpage.id }`,
+			].sort()
+		);
+
+		// Two links away from the mentioned page, the hub's subpage shows up.
+		const wider = await requestUtils.rest( {
+			path: '/cortext/v1/graph',
+			params: { center: mentioned.id, depth: 2 },
+		} );
+		expect( wider.nodes.map( ( node ) => node.id ).sort() ).toEqual(
+			[ hub.id, mentioned.id, subpage.id ].sort()
+		);
+
+		// Without a center, it's the whole workspace.
+		const workspace = await requestUtils.rest( {
+			path: '/cortext/v1/graph',
+		} );
+		expect( workspace.nodes.map( ( node ) => node.id ) ).toEqual(
+			expect.arrayContaining( [ hub.id, task.id, person.id ] )
+		);
+
+		// The relation is stored on both rows but comes back as one link.
+		const taskGraph = await around( task.id );
+		expect( edgeKeys( taskGraph ) ).toHaveLength( 1 );
+		expect( taskGraph.edges[ 0 ].type ).toBe( 'relation' );
+		expect( taskGraph.nodes.map( ( node ) => node.id ).sort() ).toEqual(
+			[ task.id, person.id ].sort()
+		);
+
+		await admin.visitAdminPage( 'admin.php', 'page=cortext' );
+		await page
+			.getByRole( 'button', { name: 'Graph', exact: true } )
+			.click();
+
+		const pane = page.locator( '.cortext-graph-pane' );
+		await expect(
+			pane.getByRole( 'img', { name: 'Graph of linked documents' } )
+		).toBeVisible();
+
+		// Finding a document brings it into focus; the button opens it.
+		const search = pane.getByRole( 'searchbox', {
+			name: 'Find a document',
+		} );
+		await search.fill( MENTIONED_TITLE );
+		await search.press( 'Enter' );
+		await pane
+			.getByRole( 'button', {
+				name: `Open “${ MENTIONED_TITLE }”`,
+				exact: true,
+			} )
+			.click();
+		await expect( page ).toHaveURL(
+			new RegExp( `p=%2F[^&]*-${ mentioned.id }` )
+		);
+	} );
+} );
