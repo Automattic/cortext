@@ -577,3 +577,263 @@ test.describe( 'bookmark block', () => {
 		}
 	} );
 } );
+
+test.describe( 'paste a document link as a mention', () => {
+	async function createDocument( requestUtils, data ) {
+		return requestUtils.rest( {
+			method: 'POST',
+			path: '/wp/v2/crtxt_documents',
+			data: { status: 'private', content: '', ...data },
+		} );
+	}
+
+	// The address the workspace shows for a document, as people copy it.
+	function workspaceAddress( page, doc ) {
+		return page.evaluate(
+			( { slug, id } ) =>
+				`${ window.cortextSettings.adminUrl }admin.php?page=cortext&p=/${ slug }-${ id }`,
+			{ slug: doc.slug, id: doc.id }
+		);
+	}
+
+	async function pasteLink( pageUtils, url ) {
+		pageUtils.setClipboardData( { plainText: url } );
+		await pageUtils.pressKeys( 'primary+v' );
+	}
+
+	async function saveAndReadBacklinks( page, requestUtils, source, target ) {
+		await page.evaluate( () =>
+			window.wp.data.dispatch( 'core/editor' ).savePost()
+		);
+		await expect
+			.poll( async () => {
+				const backlinks = await requestUtils.rest( {
+					path: `/cortext/v1/documents/${ target.id }/backlinks`,
+				} );
+				return backlinks.sources.map( ( { id } ) => id );
+			} )
+			.toEqual( [ source.id ] );
+	}
+
+	test( 'mentions a document pasted on an empty line', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let source;
+		let target;
+		try {
+			target = await createDocument( requestUtils, {
+				title: 'E2E Paste Mention Target',
+			} );
+			source = await createDocument( requestUtils, {
+				title: 'E2E Paste Mention Source',
+			} );
+			await openDocument( { admin, page }, source.id );
+			await editor.canvas
+				.locator( '[data-type="core/paragraph"]' )
+				.last()
+				.click();
+			await pasteLink(
+				pageUtils,
+				await workspaceAddress( page, target )
+			);
+
+			const menu = pasteAsMenu( editor );
+			await expect( menu.getByRole( 'option' ) ).toHaveText( [
+				'Mention',
+				'Link',
+				'Bookmark',
+				'Embed',
+			] );
+			await expect(
+				menu.getByRole( 'option', { selected: true } )
+			).toHaveText( 'Mention' );
+			await page.keyboard.press( 'Enter' );
+
+			const mention = editor.canvas.locator(
+				`a.cortext-mention[data-crtxt-mention="${ target.id }"]`
+			);
+			await expect( mention ).toHaveText( 'E2E Paste Mention Target' );
+			expect( await readBodyBlockNames( page ) ).toEqual( [
+				'core/paragraph',
+			] );
+
+			await saveAndReadBacklinks( page, requestUtils, source, target );
+		} finally {
+			for ( const doc of [ source, target ] ) {
+				await deleteIfCreated(
+					requestUtils,
+					doc && `/wp/v2/crtxt_documents/${ doc.id }`
+				);
+			}
+		}
+	} );
+
+	test( 'mentions a document pasted inside text', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let source;
+		let target;
+		try {
+			target = await createDocument( requestUtils, {
+				title: 'E2E Paste Mention Inline Target',
+			} );
+			source = await createDocument( requestUtils, {
+				title: 'E2E Paste Mention Inline Source',
+				content:
+					'<!-- wp:paragraph --><p>Before after</p><!-- /wp:paragraph -->',
+			} );
+			await openDocument( { admin, page }, source.id );
+			await editor.canvas
+				.locator( '[data-type="core/paragraph"]', {
+					hasText: 'Before after',
+				} )
+				.click();
+			await page.keyboard.press( 'Home' );
+			for ( let i = 0; i < 'Before '.length; i++ ) {
+				await page.keyboard.press( 'ArrowRight' );
+			}
+			await pasteLink(
+				pageUtils,
+				await workspaceAddress( page, target )
+			);
+
+			// Bookmark and Embed are blocks, so inside text they're left out.
+			await expect(
+				pasteAsMenu( editor ).getByRole( 'option' )
+			).toHaveText( [ 'Mention', 'Link' ] );
+			await pasteAs( editor, 'Mention' );
+
+			const paragraph = editor.canvas.locator(
+				'[data-type="core/paragraph"]',
+				{ has: page.locator( 'a.cortext-mention' ) }
+			);
+			// The caret lands after the mention's trailing space.
+			await page.keyboard.type( 'and ' );
+			await expect( paragraph ).toHaveText(
+				'Before E2E Paste Mention Inline Target and after'
+			);
+			await expect(
+				paragraph.locator(
+					`a.cortext-mention[data-crtxt-mention="${ target.id }"]`
+				)
+			).toBeVisible();
+
+			await saveAndReadBacklinks( page, requestUtils, source, target );
+		} finally {
+			for ( const doc of [ source, target ] ) {
+				await deleteIfCreated(
+					requestUtils,
+					doc && `/wp/v2/crtxt_documents/${ doc.id }`
+				);
+			}
+		}
+	} );
+
+	test( 'offers no mention for a document in the trash', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let source;
+		let target;
+		try {
+			target = await createDocument( requestUtils, {
+				title: 'E2E Paste Mention Trashed',
+			} );
+			await requestUtils.rest( {
+				method: 'DELETE',
+				path: `/wp/v2/crtxt_documents/${ target.id }`,
+			} );
+			source = await createDocument( requestUtils, {
+				title: 'E2E Paste Mention Trash Source',
+			} );
+			await openDocument( { admin, page }, source.id );
+			await editor.canvas
+				.locator( '[data-type="core/paragraph"]' )
+				.last()
+				.click();
+			await pasteLink(
+				pageUtils,
+				await workspaceAddress( page, target )
+			);
+
+			const menu = pasteAsMenu( editor );
+			await expect( menu.getByRole( 'option' ) ).toHaveText( [
+				'Link',
+				'Bookmark',
+				'Embed',
+			] );
+		} finally {
+			for ( const doc of [ source, target ] ) {
+				await deleteIfCreated(
+					requestUtils,
+					doc && `/wp/v2/crtxt_documents/${ doc.id }`
+				);
+			}
+		}
+	} );
+
+	test( 'keeps the link when a document pasted inside text is in the trash', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let source;
+		let target;
+		try {
+			target = await createDocument( requestUtils, {
+				title: 'E2E Paste Mention Trashed Inline',
+			} );
+			await requestUtils.rest( {
+				method: 'DELETE',
+				path: `/wp/v2/crtxt_documents/${ target.id }`,
+			} );
+			source = await createDocument( requestUtils, {
+				title: 'E2E Paste Mention Trash Inline Source',
+				content:
+					'<!-- wp:paragraph --><p>Before after</p><!-- /wp:paragraph -->',
+			} );
+			await openDocument( { admin, page }, source.id );
+			await editor.canvas
+				.locator( '[data-type="core/paragraph"]', {
+					hasText: 'Before after',
+				} )
+				.click();
+			await page.keyboard.press( 'Home' );
+			for ( let i = 0; i < 'Before '.length; i++ ) {
+				await page.keyboard.press( 'ArrowRight' );
+			}
+			const address = await workspaceAddress( page, target );
+			await pasteLink( pageUtils, address );
+
+			const paragraph = editor.canvas.locator(
+				'[data-type="core/paragraph"]',
+				{ has: page.locator( 'a' ) }
+			);
+			await expect(
+				paragraph.locator( `a[href="${ address }"]` )
+			).toHaveText( address );
+			await expect( pasteAsMenu( editor ) ).toBeHidden();
+			await expect( paragraph ).toHaveText( `Before ${ address }after` );
+		} finally {
+			for ( const doc of [ source, target ] ) {
+				await deleteIfCreated(
+					requestUtils,
+					doc && `/wp/v2/crtxt_documents/${ doc.id }`
+				);
+			}
+		}
+	} );
+} );

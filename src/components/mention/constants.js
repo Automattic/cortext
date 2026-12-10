@@ -1,6 +1,12 @@
 export const MENTION_FORMAT = 'cortext/mention';
 export const MENTION_CLASS = 'cortext-mention';
 export const MENTION_ATTRIBUTE = 'data-crtxt-mention';
+// How a mentioned document is loaded, so every caller shares one cached
+// record. `status` tells which documents can still be mentioned.
+export const MENTION_TARGET_QUERY = {
+	context: 'edit',
+	_fields: 'id,link,status,title',
+};
 export const PERSON_FORMAT = 'cortext/person-mention';
 export const PERSON_CLASS = 'cortext-person-mention';
 export const PERSON_ATTRIBUTE = 'data-crtxt-user';

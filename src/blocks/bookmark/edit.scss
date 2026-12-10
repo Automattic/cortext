@@ -26,6 +26,7 @@
 
 .cortext-paste-as__option.components-button {
 	display: flex;
+	gap: $grid-unit-10;
 	width: 100%;
 	height: auto;
 	padding: $grid-unit-05 $grid-unit-10;
