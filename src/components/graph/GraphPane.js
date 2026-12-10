@@ -1,5 +1,5 @@
 import { __, _n, sprintf } from '@wordpress/i18n';
-import { useCallback, useMemo, useState } from '@wordpress/element';
+import { useCallback, useEffect, useMemo, useState } from '@wordpress/element';
 import {
 	Button,
 	CheckboxControl,
@@ -23,6 +23,7 @@ import './GraphPane.scss';
 import useGraph, { GRAPH_LINK_TYPES } from '../../hooks/useGraph';
 import { DOCUMENT_POST_TYPE } from '../../collections';
 import { useDocumentPeekActions } from '../DocumentPeekProvider';
+import { GRAPH_URI } from '../../router/useResolveEntity';
 import GraphCanvas from './GraphCanvas';
 import {
 	buildGroups,
@@ -39,7 +40,10 @@ const GRAPH_LINK_LABELS = {
 
 // Every linked document in the workspace as one map: mentions, relations
 // and subpages. Opening a document goes there.
-export default function GraphPane( { isActive } ) {
+export default function GraphPane( {
+	isActive,
+	focusId: requestedFocusId = null,
+} ) {
 	const navigate = useNavigate();
 	const [ types, setTypes ] = useState( GRAPH_LINK_TYPES );
 	const [ hiddenGroups, setHiddenGroups ] = useState( () => new Set() );
@@ -55,6 +59,20 @@ export default function GraphPane( { isActive } ) {
 		enabled: isActive,
 		types,
 	} );
+	// Arriving at `graph/<id>` brings that document into focus. Filters are
+	// cleared so it's on the map, and the address goes back to `graph`, so
+	// Back doesn't ask for it again.
+	useEffect( () => {
+		if ( ! requestedFocusId ) {
+			return;
+		}
+		setSearch( '' );
+		setHiddenGroups( new Set() );
+		setTypes( GRAPH_LINK_TYPES );
+		setFocusId( requestedFocusId );
+		setFocusKey( ( key ) => key + 1 );
+		navigate( { to: '/$', params: { _splat: GRAPH_URI }, replace: true } );
+	}, [ requestedFocusId, navigate ] );
 	const groups = useMemo( () => buildGroups( fullGraph ), [ fullGraph ] );
 	const graph = useMemo(
 		() => visibleGraph( fullGraph, hiddenGroups ),

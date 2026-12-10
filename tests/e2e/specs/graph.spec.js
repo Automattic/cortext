@@ -1,7 +1,7 @@
 /**
  * E2E coverage for the graph: the links the endpoint reads from the database
- * (a mention, a two-way relation and a subpage), and the workspace map
- * opened from the sidebar.
+ * (a mention, a two-way relation and a subpage), the workspace map opened
+ * from the sidebar, and the map around one document in the inspector.
  */
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
@@ -200,5 +200,16 @@ test.describe( 'Graph', () => {
 		await expect( page ).toHaveURL(
 			new RegExp( `p=%2F[^&]*-${ mentioned.id }` )
 		);
+
+		// The inspector maps the documents around the open one.
+		const inspector = page.locator( '.cortext-document-inspector' );
+		await inspector
+			.getByRole( 'button', { name: 'Graph', exact: true } )
+			.click();
+		await expect(
+			page.getByRole( 'img', {
+				name: 'Graph of documents linked to this one',
+			} )
+		).toBeVisible();
 	} );
 } );

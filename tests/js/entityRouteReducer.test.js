@@ -115,6 +115,15 @@ describe( 'EntityRoute reducer', () => {
 			expect( parseTarget( 'graph' ) ).toEqual( {
 				kind: 'graph',
 				tail: '',
+				focusId: null,
+			} );
+		} );
+
+		it( 'opens the graph on a document from `graph/<id>`', () => {
+			expect( parseTarget( 'graph/42' ) ).toEqual( {
+				kind: 'graph',
+				tail: '',
+				focusId: 42,
 			} );
 		} );
 
