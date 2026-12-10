@@ -141,6 +141,18 @@ beforeEach( () => {
 				  } )
 				: Promise.reject( { code: 'cortext_document_not_found' } );
 		}
+		const template = path.match( /^\/wp\/v2\/crtxt_templates\/(\d+)/ );
+		if ( template ) {
+			return Number( template[ 1 ] ) === 318
+				? Promise.resolve( {
+						id: 318,
+						meta: {
+							cortext_template_kind: 'row',
+							cortext_template_collection_id: 8,
+						},
+				  } )
+				: Promise.reject( { code: 'rest_post_invalid_id' } );
+		}
 		const record = path.match( /^\/wp\/v2\/crtxt_document\/(\d+)/ );
 		const id = Number( record[ 1 ] );
 		return Promise.resolve( {
@@ -283,6 +295,67 @@ describe( 'the peek in the address', () => {
 		} );
 		expect( harness.state.peek.source ).toBe( table );
 		expect( address() ).toBe( '/tasks-8?peek=side:launch-plan-838' );
+	} );
+
+	it( "rebuilds a template peek over its collection, without the page's table", async () => {
+		const table = makeSource( 8 );
+		renderApp( '/tasks-8?peek=side:templates/318', {
+			tables: [ table ],
+		} );
+
+		await waitFor( () => expect( harness?.state.peek ).toBeTruthy() );
+		expect( harness.state.peek ).toMatchObject( {
+			docId: 318,
+			postType: 'crtxt_template',
+			collectionId: 8,
+			mode: 'side',
+		} );
+		// A template isn't one of the table's rows: no previous and next, no
+		// refreshes, and its mode isn't the view's.
+		expect( harness.state.peek.source ).toBeNull();
+		expect( address() ).toBe( '/tasks-8?peek=side:templates/318' );
+	} );
+
+	it( 'opens a template centered, and a row on the side, unless asked otherwise', async () => {
+		renderApp( '/tasks-8' );
+		await waitFor( () => expect( harness ).toBeTruthy() );
+
+		await act( async () => {
+			harness.actions.openDocument( {
+				id: 318,
+				postType: 'crtxt_template',
+				collectionId: 8,
+			} );
+		} );
+		await settle();
+		expect( harness.state.peek ).toMatchObject( {
+			docId: 318,
+			mode: 'modal',
+		} );
+		expect( address() ).toBe( '/tasks-8?peek=center:templates/318' );
+
+		await act( async () => harness.actions.closeDocument() );
+		await settle();
+		await act( async () => {
+			harness.actions.openDocument( {
+				id: 839,
+				slug: 'budget',
+				postType: 'crtxt_document',
+				collectionId: 7,
+			} );
+		} );
+		await settle();
+		expect( harness.state.peek ).toMatchObject( {
+			docId: 839,
+			mode: 'side',
+		} );
+	} );
+
+	it( 'drops a template peek whose template is gone', async () => {
+		renderApp( '/tasks-8?peek=side:templates/999' );
+
+		await waitFor( () => expect( address() ).toBe( '/tasks-8' ) );
+		expect( harness.state.peek ).toBeNull();
 	} );
 
 	it( 'opens a centered peek from a link', async () => {

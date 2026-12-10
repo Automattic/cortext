@@ -52,7 +52,7 @@ beforeEach( () => {
 } );
 
 describe( 'TemplatesPane', () => {
-	it( "lists a collection's templates and opens them full screen", () => {
+	it( "lists a collection's templates and opens them in the peek", () => {
 		render( <TemplatesPane collectionId={ 210 } isActive /> );
 
 		expect( screen.getByTestId( 'list' ) ).toHaveTextContent( 'row 210' );
@@ -61,9 +61,10 @@ describe( 'TemplatesPane', () => {
 				'Documents you add to Tasks can start from one of these.'
 			)
 		).toBeInTheDocument();
-		expect( TemplatesList.mock.calls.at( -1 )[ 0 ].onEdit ).toBe(
-			mockOpenTemplate
-		);
+		TemplatesList.mock.calls.at( -1 )[ 0 ].onEdit( 5 );
+		expect( mockOpenTemplate ).toHaveBeenCalledWith( 5, {
+			collectionId: 210,
+		} );
 	} );
 
 	it( "lists the sidebar's templates without a collection", () => {

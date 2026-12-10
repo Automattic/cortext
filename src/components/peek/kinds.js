@@ -1,7 +1,9 @@
 import { parseTarget } from '../../router/entityRouteReducer';
 import { rowSourceCollectionSearch } from '../../router/rowSourceCollection';
 import { rowRoute } from '../relations/relationUtils';
-import { ROW_DETAIL_MODES } from '../rowDetailUtils';
+import { DEFAULT_ROW_DETAIL_MODE, ROW_DETAIL_MODES } from '../rowDetailUtils';
+import { TEMPLATE_POST_TYPE } from '../../templates/constants';
+import { templateUri } from '../../templates/uris';
 
 // A peek kind describes how the peek opens one kind of content: where full
 // screen goes and which modes and toolbar items it offers. The rest of a kind
@@ -17,6 +19,11 @@ export const DOCUMENT_PEEK_KIND = {
 	postType: 'crtxt_document',
 	// The route target (see parseTarget) whose URIs open in this kind.
 	targetKind: 'document',
+	// A row rebuilt from the address takes its collection's table as its
+	// source again: previous and next, refreshes and the saved mode.
+	usesSource: true,
+	// The mode a peek opens in when the caller doesn't ask for one.
+	defaultMode: DEFAULT_ROW_DETAIL_MODE,
 	modes: ROW_DETAIL_MODES,
 	// The full-screen address, or null when there is none to go to.
 	getFullScreenLocation( { id, slug, collectionId } ) {
@@ -36,8 +43,35 @@ export const DOCUMENT_PEEK_KIND = {
 	},
 };
 
+// A collection's template: its properties are the defaults new documents
+// start from, and it has none of a document's links, history or lock.
+export const TEMPLATE_PEEK_KIND = {
+	postType: TEMPLATE_POST_TYPE,
+	targetKind: 'document',
+	usesSource: false,
+	// Centered, where the templates list sits, so opening one from it keeps
+	// the window in place instead of jumping to the side.
+	defaultMode: 'modal',
+	modes: ROW_DETAIL_MODES,
+	getFullScreenLocation( { id } ) {
+		return {
+			uri: templateUri( id ),
+			search: rowSourceCollectionSearch( null, null ),
+		};
+	},
+	toolbar: {
+		customizeProperties: false,
+		adjacent: false,
+		pin: false,
+		backlinks: false,
+		editedInfo: false,
+		frozen: false,
+	},
+};
+
 export const PEEK_KINDS = {
 	[ DOCUMENT_PEEK_KIND.postType ]: DOCUMENT_PEEK_KIND,
+	[ TEMPLATE_PEEK_KIND.postType ]: TEMPLATE_PEEK_KIND,
 };
 
 // Rows of custom collections and callers that don't name a post type open as
@@ -66,9 +100,11 @@ export function getPeekKindForUri( uri ) {
 	if ( target.kind === 'document' && target.id === null ) {
 		return null;
 	}
+	const postType = target.postType ?? DOCUMENT_PEEK_KIND.postType;
 	return (
 		Object.values( PEEK_KINDS ).find(
-			( kind ) => kind.targetKind === target.kind
+			( kind ) =>
+				kind.targetKind === target.kind && kind.postType === postType
 		) ?? null
 	);
 }

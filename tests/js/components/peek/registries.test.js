@@ -2,6 +2,10 @@ jest.mock( '../../../../src/hooks/useCollectionFields', () => jest.fn() );
 jest.mock( '../../../../src/hooks/useAutosave', () => jest.fn() );
 jest.mock( '@wordpress/data', () => ( { useDispatch: jest.fn() } ) );
 jest.mock( '@wordpress/editor', () => ( { store: {} } ) );
+jest.mock( '@wordpress/core-data', () => ( { useEntityRecord: jest.fn() } ) );
+jest.mock( '../../../../src/templates/useTemplateEditing', () => jest.fn() );
+jest.mock( '../../../../src/components/TemplateBar', () => () => null );
+jest.mock( '../../../../src/components/TemplatePeekActions', () => () => null );
 
 import { PEEK_KINDS } from '../../../../src/components/peek/kinds';
 import { PEEK_DETAIL_DATA } from '../../../../src/components/peek/detailData';

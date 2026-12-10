@@ -218,12 +218,12 @@ test.describe( 'Property references', () => {
 				.locator( '.cortext-templates-manager' )
 				.getByRole( 'button', { name: templateTitle } )
 				.click();
+			// A collection's template opens in the peek.
+			const peek = page.locator( '.cortext-row-detail' );
 			await expect(
-				page.locator( '.cortext-template-bar' )
+				peek.locator( '.cortext-template-bar' )
 			).toBeVisible();
-			const editorCanvas = page
-				.frameLocator( 'iframe[name="editor-canvas"]' )
-				.first();
+			const editorCanvas = peek.frameLocator( 'iframe' ).first();
 			const paragraph = editorCanvas
 				.locator( '[data-type="core/paragraph"]' )
 				.first();

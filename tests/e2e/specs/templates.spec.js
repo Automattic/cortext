@@ -155,7 +155,7 @@ test.describe( 'Templates', () => {
 			);
 		}
 	} );
-	test( 'edits a template full screen and creates a document from it', async ( {
+	test( 'edits a template in the peek and full screen, and creates a document from it', async ( {
 		page,
 		requestUtils,
 	} ) => {
@@ -217,7 +217,8 @@ test.describe( 'Templates', () => {
 				name: 'Choose how to create a document',
 			} );
 
-			// The list opens a template full screen, at its own address.
+			// The list opens a collection's template in the peek, centered
+			// where the list was, with its own address.
 			await menuToggle.click();
 			await page
 				.getByRole( 'menuitem', { name: 'Manage templates…' } )
@@ -226,33 +227,58 @@ test.describe( 'Templates', () => {
 				.locator( '.cortext-templates-manager' )
 				.getByRole( 'button', { name: templateTitle } )
 				.click();
-			await expect( page ).toHaveURL(
-				new RegExp( `templates%2F${ fixture.templateId }` )
-			);
+			const peek = page.locator( '.cortext-row-detail' );
 			await expect(
-				page.locator( '.cortext-template-bar' )
+				peek.locator( '.cortext-template-bar' )
 			).toContainText( "You're editing a template for" );
+			await expect( page ).toHaveURL(
+				new RegExp(
+					`peek=center%3Atemplates%2F${ fixture.templateId }`
+				)
+			);
+			const valueIn = ( frame, label ) =>
+				frame
+					.locator( '.cortext-row-detail__property', {
+						has: frame.locator(
+							'.cortext-row-detail__property-label-text',
+							{ hasText: new RegExp( `^${ label }$` ) }
+						),
+					} )
+					.locator( '.cortext-row-detail__property-value' );
+			const peekCanvas = peek.frameLocator( 'iframe' ).first();
+
+			// Its properties save as defaults.
+			await valueIn( peekCanvas, 'Status' ).click();
+			await page.keyboard.type( 'hello' );
+			await page.keyboard.press( 'Enter' );
+			await expect( valueIn( peekCanvas, 'Status' ) ).toContainText(
+				'hello'
+			);
+			await expect
+				.poll(
+					async () =>
+						( await stored() ).meta.cortext_template_field_values
+				)
+				.toEqual( { [ `field-${ statusField.id }` ]: 'hello' } );
+
+			// A reload keeps the peek open on the template.
+			await page.reload();
+			await expect( valueIn( peekCanvas, 'Status' ) ).toContainText(
+				'hello'
+			);
+
+			// Full screen goes to its own address.
+			await peek.getByRole( 'button', { name: 'Full screen' } ).click();
+			await expect( page ).toHaveURL(
+				new RegExp( `p=%2Ftemplates%2F${ fixture.templateId }` )
+			);
 			const templateCanvas = page
 				.frameLocator( 'iframe[name="editor-canvas"]' )
 				.first();
 			await expect(
 				templateCanvas.locator( '.wp-block-post-title' )
 			).toHaveText( templateTitle );
-
-			// Its properties save as defaults.
-			const valueOf = ( label ) =>
-				templateCanvas
-					.locator( '.cortext-row-detail__property', {
-						has: templateCanvas.locator(
-							'.cortext-row-detail__property-label-text',
-							{ hasText: new RegExp( `^${ label }$` ) }
-						),
-					} )
-					.locator( '.cortext-row-detail__property-value' );
-			await valueOf( 'Status' ).click();
-			await page.keyboard.type( 'hello' );
-			await page.keyboard.press( 'Enter' );
-			await expect( valueOf( 'Status' ) ).toContainText( 'hello' );
+			const valueOf = ( label ) => valueIn( templateCanvas, label );
 
 			// Block settings are there, like in any document.
 			await templateCanvas
@@ -347,6 +373,112 @@ test.describe( 'Templates', () => {
 					`/wp/v2/crtxt_fields/${ fieldId }`
 				);
 			}
+		}
+	} );
+	test( 'duplicates and deletes a template from the peek', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		const fixture = {};
+
+		try {
+			const collection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `E2E Peek Templates ${ suffix }`,
+					status: 'private',
+				},
+			} );
+			fixture.collectionId = collection.id;
+			// A property makes it a collection, which a row template needs.
+			fixture.fieldId = (
+				await requestUtils.rest( {
+					method: 'POST',
+					path: `/cortext/v1/collections/${ collection.id }/fields`,
+					data: { title: 'Status', type: 'text' },
+				} )
+			).id;
+			fixture.templateId = (
+				await requestUtils.rest( {
+					method: 'POST',
+					path: '/cortext/v1/templates',
+					data: {
+						kind: 'row',
+						collection_id: collection.id,
+						title: `E2E Peek Template ${ suffix }`,
+					},
+				} )
+			).template.id;
+			const templatesOf = async () =>
+				(
+					await requestUtils.rest( {
+						path: '/wp/v2/crtxt_templates',
+						params: {
+							status: 'private',
+							context: 'edit',
+							cortext_collection: collection.id,
+						},
+					} )
+				).map( ( template ) => template.id );
+
+			// A template in the address opens in the peek over its collection.
+			await page.goto(
+				`/wp-admin/admin.php?page=cortext&p=${ encodeURIComponent(
+					`/${ collection.id }`
+				) }&peek=${ encodeURIComponent(
+					`side:templates/${ fixture.templateId }`
+				) }`
+			);
+			const peek = page.locator( '.cortext-row-detail' );
+			await expect(
+				peek.locator( '.cortext-template-bar' )
+			).toBeVisible();
+
+			// The copy opens in the peek.
+			await peek
+				.getByRole( 'button', { name: 'Duplicate template' } )
+				.click();
+			await expect
+				.poll( async () => ( await templatesOf() ).length )
+				.toBe( 2 );
+			fixture.copyId = ( await templatesOf() ).find(
+				( id ) => id !== fixture.templateId
+			);
+			await expect( page ).toHaveURL(
+				new RegExp( `peek=side%3Atemplates%2F${ fixture.copyId }` )
+			);
+
+			// Deleting it closes the peek.
+			await peek
+				.getByRole( 'button', { name: 'Delete template' } )
+				.click();
+			await page
+				.getByRole( 'dialog' )
+				.filter( { hasText: 'can’t be undone' } )
+				.getByRole( 'button', { name: 'Delete', exact: true } )
+				.click();
+			await expect( peek ).toBeHidden();
+			await expect
+				.poll( async () => await templatesOf() )
+				.toEqual( [ fixture.templateId ] );
+		} finally {
+			for ( const id of [ fixture.copyId, fixture.templateId ] ) {
+				await deleteIfCreated(
+					requestUtils,
+					id && `/wp/v2/crtxt_templates/${ id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collectionId &&
+					`/wp/v2/crtxt_documents/${ fixture.collectionId }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.fieldId && `/wp/v2/crtxt_fields/${ fixture.fieldId }`
+			);
 		}
 	} );
 } );

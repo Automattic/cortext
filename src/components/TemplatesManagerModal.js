@@ -39,7 +39,7 @@ export default function TemplatesManagerModal( {
 
 	const edit = ( templateId ) => {
 		onClose();
-		openTemplate( templateId );
+		openTemplate( templateId, { collectionId } );
 	};
 	const create = async () => {
 		setError( null );

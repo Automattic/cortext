@@ -5,26 +5,22 @@ import {
 	ToggleControl,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalHStack as HStack,
-	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
-	__experimentalConfirmDialog as ConfirmDialog,
 } from '@wordpress/components';
-import { store as coreStore, useEntityRecord } from '@wordpress/core-data';
-import { useDispatch } from '@wordpress/data';
-import { useEffect, useState } from '@wordpress/element';
+import { useEntityRecord } from '@wordpress/core-data';
+import { useCallback, useEffect, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 
-import { useActiveEditor } from './ActiveEditorContext';
+import TemplateDeleteDialog from './TemplateDeleteDialog';
 import {
 	TEMPLATE_META_KIND,
 	TEMPLATE_POST_TYPE,
-	deleteTemplate,
-	duplicateTemplate,
 	setTemplateDefault,
 	templateCollectionId,
 	useOpenTemplate,
 	useOpenTemplatesList,
 	useTemplates,
 } from '../templates';
+import useTemplateActions from '../templates/useTemplateActions';
 
 /**
  * The template's own settings in the sidebar: whether New starts from it,
@@ -57,14 +53,21 @@ export default function TemplateInspectorPanel( { templateId, isLocked } ) {
 		collectionId ?? 0,
 		{ enabled: Boolean( collectionId ) }
 	);
-	const { flushActiveEditor } = useActiveEditor();
-	const { clearEntityRecordEdits } = useDispatch( coreStore );
 	const openTemplate = useOpenTemplate();
 	const openTemplatesList = useOpenTemplatesList();
+	const { run, duplicate, remove, isBusy, error, dismissError } =
+		useTemplateActions( templateId, {
+			onDuplicated: useCallback(
+				( copied ) => openTemplate( copied.id ),
+				[ openTemplate ]
+			),
+			onDeleted: useCallback(
+				() => openTemplatesList( collection ?? collectionId ),
+				[ collection, collectionId, openTemplatesList ]
+			),
+		} );
 	const [ isDefault, setIsDefault ] = useState( false );
-	const [ isBusy, setIsBusy ] = useState( false );
 	const [ isConfirmingDelete, setIsConfirmingDelete ] = useState( false );
-	const [ error, setError ] = useState( null );
 
 	// A change made here shows right away, before the list reloads.
 	const savedIsDefault = Boolean(
@@ -72,55 +75,14 @@ export default function TemplateInspectorPanel( { templateId, isLocked } ) {
 	);
 	useEffect( () => setIsDefault( savedIsDefault ), [ savedIsDefault ] );
 
-	const toggleDefault = async ( next ) => {
-		setError( null );
-		setIsBusy( true );
-		try {
-			await setTemplateDefault( templateId, next );
-			setIsDefault( next );
-		} catch {
-			setError(
-				__( "Couldn't change the default template.", 'cortext' )
-			);
-		} finally {
-			setIsBusy( false );
-		}
-	};
-
-	// Saves first, so the copy has what's on screen, then opens the copy.
-	const duplicate = async () => {
-		setError( null );
-		setIsBusy( true );
-		try {
-			if ( ( await flushActiveEditor() ) === false ) {
-				throw new Error();
-			}
-			const copied = await duplicateTemplate( templateId );
-			if ( copied?.id ) {
-				openTemplate( copied.id );
-			}
-		} catch {
-			setError( __( "Couldn't duplicate the template.", 'cortext' ) );
-		} finally {
-			setIsBusy( false );
-		}
-	};
-
-	const remove = async () => {
-		setIsConfirmingDelete( false );
-		setError( null );
-		setIsBusy( true );
-		try {
-			await deleteTemplate( templateId );
-		} catch {
-			setError( __( "Couldn't delete the template.", 'cortext' ) );
-			setIsBusy( false );
-			return;
-		}
-		// Nothing left to save once the template is gone.
-		clearEntityRecordEdits( 'postType', TEMPLATE_POST_TYPE, templateId );
-		openTemplatesList( collection ?? collectionId );
-	};
+	const toggleDefault = ( next ) =>
+		run(
+			async () => {
+				await setTemplateDefault( templateId, next );
+				setIsDefault( next );
+			},
+			__( "Couldn't change the default template.", 'cortext' )
+		);
 
 	const collectionTitle =
 		collection?.title?.raw || __( 'this collection', 'cortext' );
@@ -128,7 +90,7 @@ export default function TemplateInspectorPanel( { templateId, isLocked } ) {
 	return (
 		<PanelBody title={ __( 'Template', 'cortext' ) }>
 			{ error ? (
-				<Notice status="error" onRemove={ () => setError( null ) }>
+				<Notice status="error" onRemove={ dismissError }>
 					{ error }
 				</Notice>
 			) : null }
@@ -174,22 +136,14 @@ export default function TemplateInspectorPanel( { templateId, isLocked } ) {
 				</Button>
 			</HStack>
 			{ isConfirmingDelete ? (
-				<ConfirmDialog
-					size="small"
-					onConfirm={ remove }
+				<TemplateDeleteDialog
+					title={ template?.title?.raw }
+					onConfirm={ () => {
+						setIsConfirmingDelete( false );
+						remove();
+					} }
 					onCancel={ () => setIsConfirmingDelete( false ) }
-					confirmButtonText={ __( 'Delete', 'cortext' ) }
-				>
-					{ sprintf(
-						/* translators: %s: template title */
-						__(
-							'Delete “%s”? It disappears from every New menu, and documents created from it keep their content. This can’t be undone.',
-							'cortext'
-						),
-						template?.title?.raw ||
-							__( 'Untitled template', 'cortext' )
-					) }
-				</ConfirmDialog>
+				/>
 			) : null }
 		</PanelBody>
 	);

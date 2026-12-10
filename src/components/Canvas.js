@@ -54,6 +54,7 @@ import { RowMutationContext } from './EditableCell';
 import TemplateBar from './TemplateBar';
 import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import useTemplateEditing from '../templates/useTemplateEditing';
+import { TEMPLATE_REFERENCES_CSS } from '../templates/editorStyles';
 import DocumentPublishToggle from './DocumentPublishToggle';
 import EditorBody from './EditorBody';
 import { PostLockFailureNotice, PostLockModal } from './PostLockControls';
@@ -216,35 +217,11 @@ function DocumentActions( {
 }
 
 // A template has no icon or cover, so the room their buttons take above a
-// document's title stays empty instead. A property reference in a template is
-// a blank each row fills in, so it reads as one: its name in brackets, on a
-// gray pill ($gray-100 and $gray-700). Rows keep the faded name.
-const TEMPLATE_CANVAS_CSS = `
-	.editor-styles-wrapper {
-		padding-top: 48px;
-	}
-
-	.editor-styles-wrapper .cortext-property[data-crtxt-empty] {
-		opacity: 1;
-		padding: 0.05em 0.45em;
-		border-radius: 1em;
-		background: #f0f0f0;
-		color: #757575;
-		font-size: 0.85em;
-		white-space: nowrap;
-		-webkit-box-decoration-break: clone;
-		box-decoration-break: clone;
-	}
-
-	.editor-styles-wrapper .cortext-property[data-crtxt-empty]::before {
-		content: "[";
-	}
-
-	.editor-styles-wrapper .cortext-property[data-crtxt-empty]::after {
-		content: "]";
-	}
-`;
-const TEMPLATE_CANVAS_STYLES = [ { css: TEMPLATE_CANVAS_CSS } ];
+// document's title stays empty instead.
+const TEMPLATE_CANVAS_STYLES = [
+	{ css: '.editor-styles-wrapper { padding-top: 48px; }' },
+	{ css: TEMPLATE_REFERENCES_CSS },
+];
 
 function VisualCanvas( {
 	featuredMedia,
