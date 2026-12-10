@@ -24,16 +24,13 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 
-	// `default` renders as a dark gray pill so the explicit "Default"
-	// choice in the per-option color menu reads as a deliberate color
-	// rather than "no color" (which would be visually identical to the
-	// neutral gray of an unconfigured chip).
+	// `default` is the palette's neutral chip.
 	&--neutral {
-		--cortext-chip-bg: var(--cortext-gray-700);
-		--cortext-chip-fg: var(--cortext-canvas-surface);
+		--cortext-chip-bg: var(--cortext-option-default-bg);
+		--cortext-chip-fg: var(--cortext-option-default-fg);
 
 		// The done glyph cuts its check out of the chip color.
-		--cortext-status-check: var(--cortext-gray-700);
+		--cortext-status-check: var(--cortext-chip-bg);
 	}
 
 	&__status-icon {

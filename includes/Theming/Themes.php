@@ -28,6 +28,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Theming;
 
+use Cortext\OptionPalette;
 use Cortext\PostType\Document;
 
 defined( 'ABSPATH' ) || exit;
@@ -350,6 +351,19 @@ final class Themes {
 				return null;
 			}
 			$clean['spectrum'] = array_values( $spectrum );
+		}
+		// Its colors for select chips, a background and a text color for
+		// each name a chip may take, all of them.
+		if ( isset( $palette['options'] ) ) {
+			$chips = array();
+			foreach ( OptionPalette::names() as $name ) {
+				$chip = self::sanitize_colors( $palette['options'][ $name ] ?? null, array( 'bg', 'fg' ), array( 'bg', 'fg' ) );
+				if ( null === $chip ) {
+					return null;
+				}
+				$chips[ $name ] = $chip;
+			}
+			$clean['options'] = $chips;
 		}
 		// A variant's id names an accent and a depth by name alone.
 		if ( array() !== array_intersect_key( $clean['accents'] ?? array(), $clean['depths'] ?? array() ) ) {
@@ -1044,9 +1058,25 @@ final class Themes {
 	}
 
 	/**
-	 * Option chip colors, shared by every theme. Names mirror
-	 * OptionPalette::names() and the JS `OPTION_COLOR_NAMES`; `default` has
-	 * no color and renders as the neutral chip.
+	 * A palette's own select chip colors, as the tokens option_tokens() sets
+	 * for palettes without them.
+	 *
+	 * @param array<string, array{bg: string, fg: string}> $options Chip colors by name.
+	 * @return array<string, string>
+	 */
+	private static function chip_tokens( array $options ): array {
+		$tokens = array();
+		foreach ( $options as $name => $chip ) {
+			$tokens[ "option-$name-bg" ] = $chip['bg'];
+			$tokens[ "option-$name-fg" ] = $chip['fg'];
+		}
+		return $tokens;
+	}
+
+	/**
+	 * Option chip colors for palettes without their own, such as the ones
+	 * people make. Names mirror OptionPalette::names() and the JS
+	 * `OPTION_COLOR_NAMES`; `default` is the neutral chip, a dark gray.
 	 *
 	 * @param bool $dark Dark scheme.
 	 * @return array<string, string>
@@ -1054,45 +1084,49 @@ final class Themes {
 	private static function option_tokens( bool $dark ): array {
 		if ( $dark ) {
 			return array(
-				'option-gray-bg'   => '#3a3a3a',
-				'option-gray-fg'   => '#b4b4b4',
-				'option-brown-bg'  => '#4a3a30',
-				'option-brown-fg'  => '#d0a58a',
-				'option-orange-bg' => '#54402c',
-				'option-orange-fg' => '#e5a366',
-				'option-yellow-bg' => '#544a2a',
-				'option-yellow-fg' => '#e0c068',
-				'option-green-bg'  => '#2b4a40',
-				'option-green-fg'  => '#7cc4a8',
-				'option-blue-bg'   => '#2a4256',
-				'option-blue-fg'   => '#82b6e0',
-				'option-purple-bg' => '#3f3456',
-				'option-purple-fg' => '#b59ae0',
-				'option-pink-bg'   => '#4f3443',
-				'option-pink-fg'   => '#e092b8',
-				'option-red-bg'    => '#553433',
-				'option-red-fg'    => '#ec8f8a',
+				'option-default-bg' => 'var(--cortext-gray-700)',
+				'option-default-fg' => 'var(--cortext-canvas-surface)',
+				'option-gray-bg'    => '#3a3a3a',
+				'option-gray-fg'    => '#b4b4b4',
+				'option-brown-bg'   => '#4a3a30',
+				'option-brown-fg'   => '#d0a58a',
+				'option-orange-bg'  => '#54402c',
+				'option-orange-fg'  => '#e5a366',
+				'option-yellow-bg'  => '#544a2a',
+				'option-yellow-fg'  => '#e0c068',
+				'option-green-bg'   => '#2b4a40',
+				'option-green-fg'   => '#7cc4a8',
+				'option-blue-bg'    => '#2a4256',
+				'option-blue-fg'    => '#82b6e0',
+				'option-purple-bg'  => '#3f3456',
+				'option-purple-fg'  => '#b59ae0',
+				'option-pink-bg'    => '#4f3443',
+				'option-pink-fg'    => '#e092b8',
+				'option-red-bg'     => '#553433',
+				'option-red-fg'     => '#ec8f8a',
 			);
 		}
 		return array(
-			'option-gray-bg'   => '#ebeced',
-			'option-gray-fg'   => '#5a5a5a',
-			'option-brown-bg'  => '#f4eee5',
-			'option-brown-fg'  => '#774f3a',
-			'option-orange-bg' => '#fbecdd',
-			'option-orange-fg' => '#a8642a',
-			'option-yellow-bg' => '#fbf3db',
-			'option-yellow-fg' => '#8a6018',
-			'option-green-bg'  => '#ddedea',
-			'option-green-fg'  => '#2a6b5b',
-			'option-blue-bg'   => '#ddebf1',
-			'option-blue-fg'   => '#2a5a82',
-			'option-purple-bg' => '#eae4f2',
-			'option-purple-fg' => '#5e4691',
-			'option-pink-bg'   => '#f4dfeb',
-			'option-pink-fg'   => '#94476c',
-			'option-red-bg'    => '#fbe4e4',
-			'option-red-fg'    => '#98403d',
+			'option-default-bg' => 'var(--cortext-gray-700)',
+			'option-default-fg' => 'var(--cortext-canvas-surface)',
+			'option-gray-bg'    => '#ebeced',
+			'option-gray-fg'    => '#5a5a5a',
+			'option-brown-bg'   => '#f4eee5',
+			'option-brown-fg'   => '#774f3a',
+			'option-orange-bg'  => '#fbecdd',
+			'option-orange-fg'  => '#a8642a',
+			'option-yellow-bg'  => '#fbf3db',
+			'option-yellow-fg'  => '#8a6018',
+			'option-green-bg'   => '#ddedea',
+			'option-green-fg'   => '#2a6b5b',
+			'option-blue-bg'    => '#ddebf1',
+			'option-blue-fg'    => '#2a5a82',
+			'option-purple-bg'  => '#eae4f2',
+			'option-purple-fg'  => '#5e4691',
+			'option-pink-bg'    => '#f4dfeb',
+			'option-pink-fg'    => '#94476c',
+			'option-red-bg'     => '#fbe4e4',
+			'option-red-fg'     => '#98403d',
 		);
 	}
 
@@ -1117,7 +1151,7 @@ final class Themes {
 			'family' => $family,
 			'scheme' => $palette['scheme'],
 			'pair'   => $pair,
-			'tokens' => self::tokens( $palette['colors'], 'dark' === $palette['scheme'] ) + self::collection_tokens( $palette['spectrum'] ?? array() ),
+			'tokens' => self::tokens( $palette['colors'], 'dark' === $palette['scheme'], $palette['options'] ?? array() ) + self::collection_tokens( $palette['spectrum'] ?? array() ),
 		);
 
 		if ( isset( $palette['sidebarColors'] ) ) {
@@ -1152,11 +1186,12 @@ final class Themes {
 	/**
 	 * Tokens for a derived palette.
 	 *
-	 * @param array<string, string> $colors Named colors, as in derive().
-	 * @param bool                  $dark   Dark scheme.
+	 * @param array<string, string>                        $colors  Named colors, as in derive().
+	 * @param bool                                         $dark    Dark scheme.
+	 * @param array<string, array{bg: string, fg: string}> $options Its select chip colors, or none.
 	 * @return array<string, string>
 	 */
-	private static function tokens( array $colors, bool $dark ): array {
+	private static function tokens( array $colors, bool $dark, array $options = array() ): array {
 		$surface  = $colors['surface'];
 		$strong   = $colors['strong'];
 		$text     = $colors['text'];
@@ -1212,7 +1247,7 @@ final class Themes {
 			'row-detail-border'            => $line,
 			'row-detail-hover-surface'     => $mix( 3 ),
 			'row-detail-pressed-surface'   => $mix( 7 ),
-		) + self::danger_tokens( $danger, $strong ) + self::option_tokens( $dark );
+		) + self::danger_tokens( $danger, $strong ) + ( $options ? self::chip_tokens( $options ) : self::option_tokens( $dark ) );
 	}
 
 	/**

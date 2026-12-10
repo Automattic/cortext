@@ -42,7 +42,10 @@ tiles drawn with their own colors and interface
 document style in one save. Only the layers are stored:
 `src/theming/looks.js` reads the look back from them, and when some layer
 differs from the closest look, that look shows "Customized", the changed
-rows a dot, and "Reset to …" puts its layers back. The Colors, Interface
+rows a dot, and "Reset to …" puts its layers back. A look may come in
+color `variants`, other palette pairs that are still the look: Cortext's
+are Cortext, Gray and Navy, round swatches under its tile when it's
+picked. The Colors, Interface
 and Document style rows under the tiles open their screens. Admins also
 get "For everyone on this site": how published documents look.
 
@@ -137,6 +140,21 @@ chips: the body font, or the display one, as in Doodle. They're short
 labels that are the writer's own. Column headers and property names
 repeat on every document and get scanned rather than read, so they keep
 the interface's font, in the canvas too (`_labels.scss`).
+
+## Select chip colors
+
+A select or status option stores the name of its color (`default`, gray,
+brown, orange, yellow, green, blue, purple, pink or red), and chips draw it
+from `--cortext-option-<name>-bg` and `-fg`. Each palette gives all ten in
+`options`, a background and a text color per name, picked from its own
+colors so Gruvbox's yellow is Gruvbox's. Text meets 4.5:1 on its
+background in every palette, which a test checks. Your own palettes have
+no `options` and take a neutral set for light or dark
+(`Themes::option_tokens()`). The colors come with the palette; the chip's
+shape comes with the document style, since chips are content readers see
+too: `chip-style` draws them filled, outlined in their text color, or in
+brackets (`Themes::chip_css()`), from the `--cortext-chip-bg` and `-fg`
+each chip carries.
 
 ## Collection colors
 

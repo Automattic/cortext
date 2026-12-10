@@ -471,7 +471,8 @@ final class Test_Theming_Themes extends BaseTestCase {
 	}
 
 	public function test_the_wordpress_look_writes_like_ipsum(): void {
-		$this->assertSame( 'wordpress', Themes::looks()['wordpress']['style'] );
+		$look = Themes::looks()['wordpress'];
+		$this->assertSame( $look['interface'], $look['style'] );
 
 		$css    = Themes::css();
 		$quote  = ':root[data-cortext-style="wordpress"] .editor-styles-wrapper .wp-block-quote:not([class*="is-style-"])';
@@ -507,6 +508,21 @@ final class Test_Theming_Themes extends BaseTestCase {
 
 		$public = Themes::visitor_css( 'gazette', 'cortext-light', 'cortext-dark' );
 		$this->assertStringContainsString( '.cortext-public-page__body .cortext-chip{background:transparent;', $public );
+	}
+
+	public function test_a_palette_colors_its_select_chips(): void {
+		$nord = Themes::palettes()['nord-light']['tokens'];
+		$this->assertSame( '#d6e2ee', $nord['option-blue-bg'] );
+		$this->assertSame( '#395877', $nord['option-blue-fg'] );
+
+		foreach ( Themes::palettes() as $id => $palette ) {
+			foreach ( \Cortext\OptionPalette::names() as $name ) {
+				$bg = $palette['tokens'][ "option-$name-bg" ] ?? null;
+				$fg = $palette['tokens'][ "option-$name-fg" ] ?? null;
+				$this->assertNotNull( $bg, "$id $name" );
+				$this->assertGreaterThanOrEqual( 4.5, \Cortext\Theming\Color::contrast( $fg, $bg ), "$id $name" );
+			}
+		}
 	}
 
 	public function test_every_interface_style_sets_every_token(): void {
