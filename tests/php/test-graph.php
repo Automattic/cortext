@@ -1,0 +1,455 @@
+<?php
+/**
+ * Tests for Cortext\Graph\Graph and Cortext\Rest\GraphController.
+ *
+ * The link queries are SQL that WorDBless can't run, so these tests feed
+ * the links in through a stand-in `GraphEdges`. The e2e suite runs the real
+ * queries.
+ *
+ * @package Cortext
+ */
+
+declare( strict_types=1 );
+
+namespace Cortext\Tests;
+
+use Cortext\Graph\Graph;
+use Cortext\Graph\GraphEdges;
+use Cortext\PostType\Document;
+use Cortext\PostType\DocumentPlacement;
+use Cortext\PostType\Field;
+use Cortext\Rest\GraphController;
+use Cortext\Taxonomy\TraitTaxonomy;
+use WorDBless\BaseTestCase;
+use WP_REST_Request;
+use WP_REST_Server;
+
+final class Test_Graph extends BaseTestCase {
+
+	use InMemoryPostsQuery;
+	use InMemoryTermStore;
+
+	private TraitTaxonomy $traits;
+
+	/**
+	 * Links the stand-in `GraphEdges` returns, by type.
+	 *
+	 * @var array<string,array<int,array{0:int,1:int}>>
+	 */
+	private array $links = array();
+
+	public function set_up(): void {
+		parent::set_up();
+
+		( new Document() )->register_post_type();
+		( new Field() )->register_post_type();
+		$this->traits = new TraitTaxonomy();
+		$this->traits->register_taxonomy();
+		$this->install_in_memory_term_store();
+		$this->install_in_memory_posts_query();
+
+		$this->links = array(
+			GraphEdges::TYPE_MENTION  => array(),
+			GraphEdges::TYPE_RELATION => array(),
+			GraphEdges::TYPE_PARENT   => array(),
+		);
+
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+	}
+
+	public function tear_down(): void {
+		remove_all_filters( 'cortext_experiments' );
+		$this->uninstall_in_memory_posts_query();
+		$this->uninstall_in_memory_term_store();
+		wp_set_current_user( 0 );
+		parent::tear_down();
+	}
+
+	public function test_workspace_returns_each_link_once(): void {
+		$a = $this->create_document( 'A' );
+		$b = $this->create_document( 'B' );
+		$c = $this->create_document( 'C' );
+
+		// Two mentions of B from A, a two-way relation stored on both sides,
+		// and a mention plus a subpage between the same two pages.
+		$this->link( GraphEdges::TYPE_MENTION, $a, $b );
+		$this->link( GraphEdges::TYPE_MENTION, $a, $b );
+		$this->link( GraphEdges::TYPE_RELATION, $b, $c );
+		$this->link( GraphEdges::TYPE_RELATION, $c, $b );
+		$this->link( GraphEdges::TYPE_MENTION, $c, $a );
+		$this->link( GraphEdges::TYPE_PARENT, $c, $a );
+
+		$graph = $this->graph()->workspace( GraphEdges::TYPES, 100 );
+
+		$this->assertFalse( $graph['truncated'] );
+		$this->assertEqualsCanonicalizing(
+			array(
+				"mention:{$a}-{$b}",
+				"relation:{$b}-{$c}",
+				"mention:{$c}-{$a}",
+				"parent:{$c}-{$a}",
+			),
+			$this->edge_keys( $graph )
+		);
+		$this->assertSame(
+			array(
+				$a => 3,
+				$b => 2,
+				$c => 3,
+			),
+			$this->degrees( $graph )
+		);
+
+		$node = $this->node( $graph, $a );
+		$this->assertSame( 'A', $node['title'] );
+		$this->assertSame( 'page', $node['kind'] );
+		$this->assertNull( $node['collection'] );
+	}
+
+	public function test_rows_carry_their_collection(): void {
+		$collection = $this->create_collection( 'Tasks' );
+		update_post_meta( $collection, Document::COLLECTION_COLOR_META, 4 );
+		$row  = $this->create_row( $collection, 'Write tests' );
+		$page = $this->create_document( 'Plan' );
+		$this->link( GraphEdges::TYPE_MENTION, $page, $row );
+
+		$graph = $this->graph()->workspace( GraphEdges::TYPES, 100 );
+
+		$node = $this->node( $graph, $row );
+		$this->assertSame( 'row', $node['kind'] );
+		$this->assertSame( $collection, $node['collection'] );
+		// The map lists the collections it shows, so they can be told apart.
+		$this->assertSame(
+			array(
+				array(
+					'id'    => $collection,
+					'title' => 'Tasks',
+					'color' => 4,
+				),
+			),
+			$graph['collections']
+		);
+	}
+
+	public function test_lists_a_collection_shown_on_its_own_and_skips_dropped_ones(): void {
+		$tasks  = $this->create_collection( 'Tasks' );
+		$people = $this->create_collection( 'People' );
+		$page   = $this->create_document( 'Plan' );
+		$alone  = $this->create_row( $people, 'Nobody links here' );
+		$this->link( GraphEdges::TYPE_MENTION, $page, $tasks );
+		$this->create_document( 'Unrelated' );
+
+		$graph = $this->graph()->workspace( GraphEdges::TYPES, 100 );
+
+		// The collection node lists itself; People has no linked document.
+		$this->assertNotContains( $alone, array_column( $graph['nodes'], 'id' ) );
+		$this->assertSame( array( $tasks ), array_column( $graph['collections'], 'id' ) );
+	}
+
+	public function test_only_includes_the_requested_types(): void {
+		$a = $this->create_document( 'A' );
+		$b = $this->create_document( 'B' );
+		$c = $this->create_document( 'C' );
+		$this->link( GraphEdges::TYPE_MENTION, $a, $b );
+		$this->link( GraphEdges::TYPE_PARENT, $b, $c );
+
+		$graph = $this->graph()->workspace( array( GraphEdges::TYPE_PARENT ), 100 );
+
+		$this->assertSame( array( "parent:{$b}-{$c}" ), $this->edge_keys( $graph ) );
+		$this->assertEqualsCanonicalizing( array( $b, $c ), array_column( $graph['nodes'], 'id' ) );
+	}
+
+	public function test_leaves_out_documents_the_viewer_cannot_read(): void {
+		$admin   = get_current_user_id();
+		$public  = $this->create_document( 'Public' );
+		$other   = $this->create_document( 'Other' );
+		$private = $this->create_document( 'Private', 'private', $admin );
+		$this->link( GraphEdges::TYPE_MENTION, $public, $private );
+		$this->link( GraphEdges::TYPE_MENTION, $public, $other );
+
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$graph = $this->graph()->workspace( GraphEdges::TYPES, 100 );
+
+		$this->assertEqualsCanonicalizing( array( $public, $other ), array_column( $graph['nodes'], 'id' ) );
+		$this->assertSame( array( "mention:{$public}-{$other}" ), $this->edge_keys( $graph ) );
+		// The hidden link doesn't count toward the degree either.
+		$this->assertSame( 1, $this->node( $graph, $public )['degree'] );
+	}
+
+	public function test_leaves_out_trashed_documents_and_the_ones_left_alone(): void {
+		$a       = $this->create_document( 'A' );
+		$trashed = $this->create_document( 'Trashed' );
+		$this->link( GraphEdges::TYPE_MENTION, $a, $trashed );
+		wp_trash_post( $trashed );
+
+		$graph = $this->graph()->workspace( GraphEdges::TYPES, 100 );
+
+		// A's only link went to the trashed page, so A has nothing to show.
+		$this->assertSame( array(), $graph['nodes'] );
+		$this->assertSame( array(), $graph['edges'] );
+	}
+
+	public function test_limit_keeps_the_most_linked_documents(): void {
+		$hub    = $this->create_document( 'Hub' );
+		$spokes = array();
+		for ( $i = 0; $i < 4; $i++ ) {
+			$spokes[] = $this->create_document( "Spoke {$i}" );
+			$this->link( GraphEdges::TYPE_MENTION, end( $spokes ), $hub );
+		}
+		$this->link( GraphEdges::TYPE_MENTION, $spokes[0], $spokes[1] );
+
+		$graph = $this->graph()->workspace( GraphEdges::TYPES, 3 );
+
+		$this->assertTrue( $graph['truncated'] );
+		$this->assertEqualsCanonicalizing( array( $hub, $spokes[0], $spokes[1] ), array_column( $graph['nodes'], 'id' ) );
+	}
+
+	public function test_around_goes_as_deep_as_asked(): void {
+		$center = $this->create_document( 'Center' );
+		$near   = $this->create_document( 'Near' );
+		$far    = $this->create_document( 'Far' );
+		$this->create_document( 'Elsewhere' );
+		$this->link( GraphEdges::TYPE_MENTION, $center, $near );
+		$this->link( GraphEdges::TYPE_RELATION, $near, $far );
+
+		$one = $this->graph()->around( $center, 1, GraphEdges::TYPES, 100 );
+		$two = $this->graph()->around( $center, 2, GraphEdges::TYPES, 100 );
+
+		$this->assertEqualsCanonicalizing( array( $center, $near ), array_column( $one['nodes'], 'id' ) );
+		$this->assertEqualsCanonicalizing( array( $center, $near, $far ), array_column( $two['nodes'], 'id' ) );
+		$this->assertEqualsCanonicalizing(
+			array( "mention:{$center}-{$near}", "relation:{$near}-{$far}" ),
+			$this->edge_keys( $two )
+		);
+	}
+
+	public function test_around_keeps_the_center_without_links(): void {
+		$center = $this->create_document( 'Alone' );
+
+		$graph = $this->graph()->around( $center, 1, GraphEdges::TYPES, 100 );
+
+		$this->assertSame( array( $center ), array_column( $graph['nodes'], 'id' ) );
+		$this->assertSame( 0, $graph['nodes'][0]['degree'] );
+	}
+
+	public function test_around_does_not_go_through_unreadable_documents(): void {
+		$admin   = get_current_user_id();
+		$center  = $this->create_document( 'Center' );
+		$private = $this->create_document( 'Private', 'private', $admin );
+		$beyond  = $this->create_document( 'Beyond' );
+		$this->link( GraphEdges::TYPE_MENTION, $center, $private );
+		$this->link( GraphEdges::TYPE_MENTION, $private, $beyond );
+
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$graph = $this->graph()->around( $center, 2, GraphEdges::TYPES, 100 );
+
+		$this->assertSame( array( $center ), array_column( $graph['nodes'], 'id' ) );
+		$this->assertSame( array(), $graph['edges'] );
+	}
+
+	public function test_around_marks_a_cut_neighborhood(): void {
+		$center = $this->create_document( 'Center' );
+		for ( $i = 0; $i < 3; $i++ ) {
+			$this->link( GraphEdges::TYPE_MENTION, $center, $this->create_document( "Near {$i}" ) );
+		}
+
+		$graph = $this->graph()->around( $center, 1, GraphEdges::TYPES, 3 );
+
+		$this->assertTrue( $graph['truncated'] );
+		$this->assertCount( 3, $graph['nodes'] );
+		$this->assertCount( 2, $graph['edges'] );
+	}
+
+	public function test_route_needs_the_experiment(): void {
+		$this->register_route( false );
+
+		$response = rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/graph' ) );
+
+		$this->assertSame( 404, $response->get_status() );
+	}
+
+	public function test_route_returns_the_graph(): void {
+		$a = $this->create_document( 'A' );
+		$b = $this->create_document( 'B' );
+		$this->link( GraphEdges::TYPE_MENTION, $a, $b );
+		$this->register_route( true );
+
+		$request = new WP_REST_Request( 'GET', '/cortext/v1/graph' );
+		$request->set_param( 'center', $a );
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertEqualsCanonicalizing( array( $a, $b ), array_column( $response->get_data()['nodes'], 'id' ) );
+	}
+
+	public function test_route_refuses_people_without_workspace_access(): void {
+		$this->register_route( true );
+		wp_set_current_user( $this->create_user( 'subscriber' ) );
+
+		$response = rest_do_request( new WP_REST_Request( 'GET', '/cortext/v1/graph' ) );
+
+		$this->assertSame( 403, $response->get_status() );
+	}
+
+	public function test_route_returns_404_for_an_unknown_center(): void {
+		$this->register_route( true );
+
+		$request = new WP_REST_Request( 'GET', '/cortext/v1/graph' );
+		$request->set_param( 'center', 99999 );
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 404, $response->get_status() );
+	}
+
+	public function test_route_hides_an_unreadable_center(): void {
+		$center = $this->create_document( 'Private', 'private', get_current_user_id() );
+		$this->register_route( true );
+		wp_set_current_user( $this->create_user( 'author' ) );
+
+		$request = new WP_REST_Request( 'GET', '/cortext/v1/graph' );
+		$request->set_param( 'center', $center );
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 403, $response->get_status() );
+	}
+
+	private function graph(): Graph {
+		return new Graph( $this->edges() );
+	}
+
+	/**
+	 * A `GraphEdges` that answers from the links added so far, filtered the
+	 * way the SQL filters them.
+	 */
+	private function edges(): GraphEdges {
+		return new class( $this->links ) extends GraphEdges {
+			/**
+			 * Keeps the links to answer with.
+			 *
+			 * @param array<string,array<int,array{0:int,1:int}>> $links Links by type.
+			 */
+			public function __construct( private array $links ) {}
+
+			public function mentions( ?array $ids ): array {
+				return $this->touching( GraphEdges::TYPE_MENTION, $ids );
+			}
+
+			public function relations( ?array $ids ): array {
+				return $this->touching( GraphEdges::TYPE_RELATION, $ids );
+			}
+
+			public function parents( ?array $ids ): array {
+				return $this->touching( GraphEdges::TYPE_PARENT, $ids );
+			}
+
+			private function touching( string $type, ?array $ids ): array {
+				if ( null === $ids ) {
+					return $this->links[ $type ];
+				}
+				return array_values(
+					array_filter(
+						$this->links[ $type ],
+						static fn( array $pair ): bool => in_array( $pair[0], $ids, true ) || in_array( $pair[1], $ids, true )
+					)
+				);
+			}
+		};
+	}
+
+	private function register_route( bool $enabled ): void {
+		add_filter(
+			'cortext_experiments',
+			static fn( array $experiments ): array => array_merge(
+				$experiments,
+				array(
+					array(
+						'id'      => Graph::EXPERIMENT_ID,
+						'default' => $enabled,
+					),
+				)
+			)
+		);
+		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
+		( new GraphController( $this->graph() ) )->register();
+		do_action( 'rest_api_init' );
+	}
+
+	private function link( string $type, int $source, int $target ): void {
+		$this->links[ $type ][] = array( $source, $target );
+	}
+
+	/**
+	 * Each link as `type:source-target`.
+	 *
+	 * @param array{edges:array<int,array{source:int,target:int,type:string}>} $graph Graph payload.
+	 * @return string[]
+	 */
+	private function edge_keys( array $graph ): array {
+		return array_map(
+			static fn( array $edge ): string => "{$edge['type']}:{$edge['source']}-{$edge['target']}",
+			$graph['edges']
+		);
+	}
+
+	/**
+	 * Link count of each node, by id.
+	 *
+	 * @param array{nodes:array<int,array<string,mixed>>} $graph Graph payload.
+	 * @return array<int,int>
+	 */
+	private function degrees( array $graph ): array {
+		$degrees = array_column( $graph['nodes'], 'degree', 'id' );
+		ksort( $degrees );
+		return $degrees;
+	}
+
+	/**
+	 * The node for a document.
+	 *
+	 * @param array{nodes:array<int,array<string,mixed>>} $graph Graph payload.
+	 * @param int                                         $id    Document id.
+	 * @return array<string,mixed>
+	 */
+	private function node( array $graph, int $id ): array {
+		foreach ( $graph['nodes'] as $node ) {
+			if ( $id === $node['id'] ) {
+				return $node;
+			}
+		}
+		$this->fail( "Node {$id} is not in the graph." );
+	}
+
+	private function create_document( string $title, string $status = 'publish', int $author = 0 ): int {
+		return (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => $status,
+				'post_title'  => $title,
+				'post_author' => $author > 0 ? $author : get_current_user_id(),
+			)
+		);
+	}
+
+	private function create_collection( string $title ): int {
+		$collection = $this->create_document( $title );
+		$this->traits->ensure_mirror_term( $collection );
+		return $collection;
+	}
+
+	private function create_row( int $collection, string $title ): int {
+		$row = $this->create_document( $title );
+		wp_set_object_terms( $row, array( TraitTaxonomy::term_id_for_trait( $collection ) ), TraitTaxonomy::TAXONOMY, false );
+		DocumentPlacement::place_outside_tree( $row );
+		return $row;
+	}
+
+	private function create_user( string $role ): int {
+		return (int) wp_insert_user(
+			array(
+				'user_login' => uniqid( 'cortext_', false ),
+				'user_pass'  => 'password',
+				'role'       => $role,
+			)
+		);
+	}
+}

@@ -30,7 +30,7 @@ One post type, instead of one per collection, keeps the per-request boot cost fl
 
 ## Mentions
 
-`crtxt_mention` is a private taxonomy that mirrors the `@` mentions in a document's content: each mentioned document gets a term whose slug is its id, and saving a document syncs its terms. Backlinks are a query on that taxonomy. `wp cortext backfill-mentions` rebuilds it for content saved before it existed.
+`crtxt_mention` is a private taxonomy that mirrors the `@` mentions in a document's content: each mentioned document gets a term whose slug is its id, and saving a document syncs its terms. Backlinks and the Graph view's mention links are queries on that taxonomy. `wp cortext backfill-mentions` rebuilds it for content saved before it existed.
 
 ## Media
 

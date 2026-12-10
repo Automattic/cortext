@@ -36,6 +36,7 @@ use Cortext\Frontend\MentionRenderer;
 use Cortext\Frontend\PropertyRenderer;
 use Cortext\Frontend\Template;
 use Cortext\Frontend\ToDoListRenderer;
+use Cortext\Graph\Graph;
 use Cortext\Media\CortextMedia;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
@@ -54,6 +55,7 @@ use Cortext\Rest\DocumentsController;
 use Cortext\Rest\ExperimentsController;
 use Cortext\Rest\FavoritesController;
 use Cortext\Rest\FieldsController;
+use Cortext\Rest\GraphController;
 use Cortext\Rest\ImportsController;
 use Cortext\Rest\NotionController;
 use Cortext\Rest\NotionExportController;
@@ -87,7 +89,7 @@ final class Plugin {
 	}
 
 	public function boot(): void {
-
+		add_filter( 'cortext_experiments', array( $this, 'register_experiments' ) );
 		( new IndexedDefaultMetadata() )->register();
 		( new Screen() )->register();
 		( new Document() )->register();
@@ -124,6 +126,7 @@ final class Plugin {
 		( new PropertyBindings( $property_text ) )->register();
 		( new FavoritesController() )->register();
 		( new FieldsController() )->register();
+		( new GraphController() )->register();
 		( new ImportsController() )->register();
 		( new BacklinksController() )->register();
 		( new PeopleController() )->register();
@@ -160,6 +163,18 @@ final class Plugin {
 		( new SiteAppearance() )->register();
 		( new Abilities() )->register();
 		( new WriteAbilities() )->register();
+	}
+
+	public function register_experiments( array $experiments ): array {
+		$experiments[] = array(
+			'id'          => Graph::EXPERIMENT_ID,
+			'label'       => __( 'Graph', 'cortext' ),
+			'description' => __( 'See how your documents link to each other, as a graph.', 'cortext' ),
+			'group'       => __( 'Content', 'cortext' ),
+			'default'     => false,
+		);
+
+		return $experiments;
 	}
 
 	private function __construct() {}
