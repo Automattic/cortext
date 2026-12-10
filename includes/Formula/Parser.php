@@ -20,6 +20,10 @@ final class Parser {
 
 	private int $index = 0;
 
+	private const TERNARY_PRECEDENCE = 2;
+
+	private const UNARY_PRECEDENCE = 40;
+
 	/**
 	 * @param array<int,array{type:string,value:mixed,pos:int}> $tokens Formula tokens.
 	 */
@@ -46,22 +50,41 @@ final class Parser {
 	 * @return array<string,mixed>
 	 */
 	private function parse_expression( int $min_precedence = 0 ): array {
-		$left = $this->parse_prefix();
+		$left = $this->parse_unary();
 
 		while ( true ) {
-			$token = $this->peek();
-			if ( 'operator' !== $token['type'] ) {
+			if ( $this->check_punct( '?' ) ) {
+				if ( self::TERNARY_PRECEDENCE < $min_precedence ) {
+					break;
+				}
+				$this->advance();
+				$then = $this->parse_expression();
+				$this->consume_punct(
+					':',
+					__( 'Add the : that separates the two values after ?.', 'cortext' )
+				);
+				$else = $this->parse_expression( self::TERNARY_PRECEDENCE );
+				$left = array(
+					'node' => 'call',
+					'name' => 'if',
+					'args' => array( $left, $then, $else ),
+				);
+				continue;
+			}
+
+			$operator = $this->infix_operator( $this->peek() );
+			if ( null === $operator ) {
 				break;
 			}
 
-			$operator   = (string) $token['value'];
 			$precedence = $this->precedence( $operator );
 			if ( $precedence < $min_precedence ) {
 				break;
 			}
 
 			$this->advance();
-			$right = $this->parse_expression( $precedence + 1 );
+			// `^` groups to the right, so 2 ^ 3 ^ 2 is 2 ^ 9.
+			$right = $this->parse_expression( '^' === $operator ? $precedence : $precedence + 1 );
 			$left  = array(
 				'node'     => 'binary',
 				'operator' => $operator,
@@ -74,9 +97,110 @@ final class Parser {
 	}
 
 	/**
+	 * The binary operator a token stands for, if any. `and` and `or` are
+	 * written as words too.
+	 *
+	 * @param array{type:string,value:mixed,pos:int} $token Formula token.
+	 */
+	private function infix_operator( array $token ): ?string {
+		if ( 'operator' === $token['type'] && '!' !== $token['value'] ) {
+			return (string) $token['value'];
+		}
+		if ( 'identifier' === $token['type'] ) {
+			$word = strtolower( (string) $token['value'] );
+			if ( 'and' === $word || 'or' === $word ) {
+				return $word;
+			}
+		}
+		return null;
+	}
+
+	/**
 	 * @return array<string,mixed>
 	 */
-	private function parse_prefix(): array {
+	private function parse_unary(): array {
+		$token = $this->peek();
+
+		if ( 'operator' === $token['type'] && '-' === $token['value'] ) {
+			$this->advance();
+			return array(
+				'node'     => 'unary',
+				'operator' => '-',
+				// Binds looser than ^, so -2 ^ 2 is -4.
+				'argument' => $this->parse_expression( $this->precedence( '^' ) ),
+			);
+		}
+
+		if ( 'operator' === $token['type'] && '!' === $token['value'] ) {
+			$this->advance();
+			return array(
+				'node'     => 'unary',
+				'operator' => 'not',
+				'argument' => $this->parse_expression( self::UNARY_PRECEDENCE ),
+			);
+		}
+
+		if ( 'identifier' === $token['type'] && 'not' === strtolower( (string) $token['value'] ) ) {
+			$this->advance();
+			return array(
+				'node'     => 'unary',
+				'operator' => 'not',
+				// Reads the comparison after it, so not a == b is not (a == b).
+				'argument' => $this->parse_expression( $this->precedence( '==' ) ),
+			);
+		}
+
+		return $this->parse_postfix( $this->parse_primary() );
+	}
+
+	/**
+	 * Reads method calls after a value: `x.f(a)` is `f(x, a)`.
+	 *
+	 * @param array<string,mixed> $node Value the calls apply to.
+	 * @return array<string,mixed>
+	 */
+	private function parse_postfix( array $node ): array {
+		while ( $this->match_punct( '.' ) ) {
+			$token = $this->advance();
+			if ( 'identifier' !== $token['type'] || ! $this->check_punct( '(' ) ) {
+				throw new FormulaParseError(
+					'cortext_formula_unexpected_token',
+					__( 'Add a function call after the dot, like .length().', 'cortext' )
+				);
+			}
+			$this->advance();
+			$node = array(
+				'node' => 'call',
+				'name' => strtolower( (string) $token['value'] ),
+				'args' => array_merge( array( $node ), $this->parse_call_args() ),
+			);
+		}
+		return $node;
+	}
+
+	/**
+	 * Reads a call's arguments after its opening parenthesis.
+	 *
+	 * @return array<int,array<string,mixed>>
+	 */
+	private function parse_call_args(): array {
+		$args = array();
+		if ( ! $this->check_punct( ')' ) ) {
+			do {
+				$args[] = $this->parse_expression();
+			} while ( $this->match_punct( ',' ) );
+		}
+		$this->consume_punct(
+			')',
+			__( 'Add the closing parenthesis for this function.', 'cortext' )
+		);
+		return $args;
+	}
+
+	/**
+	 * @return array<string,mixed>
+	 */
+	private function parse_primary(): array {
 		$token = $this->advance();
 
 		if ( 'number' === $token['type'] ) {
@@ -107,38 +231,34 @@ final class Parser {
 			}
 
 			if ( $this->match_punct( '(' ) ) {
-				$args = array();
-				if ( ! $this->check_punct( ')' ) ) {
-					do {
-						$args[] = $this->parse_expression();
-					} while ( $this->match_punct( ',' ) );
-				}
-				$this->consume_punct(
-					')',
-					__( 'Add the closing parenthesis for this function.', 'cortext' )
-				);
 				return array(
 					'node' => 'call',
 					'name' => $lower,
-					'args' => $args,
+					'args' => $this->parse_call_args(),
 				);
 			}
 
-			throw new FormulaParseError(
-				'cortext_formula_unknown_identifier',
-				sprintf(
-					/* translators: %s: unknown formula identifier. */
-					__( 'Unknown name: %s', 'cortext' ),
-					$name
-				)
+			// A name a let() or lets() binds; the compiler checks it.
+			return array(
+				'node' => 'var',
+				'name' => $name,
 			);
 		}
 
-		if ( 'operator' === $token['type'] && '-' === $token['value'] ) {
+		if ( 'punct' === $token['type'] && '[' === $token['value'] ) {
+			$items = array();
+			if ( ! $this->check_punct( ']' ) ) {
+				do {
+					$items[] = $this->parse_expression();
+				} while ( $this->match_punct( ',' ) );
+			}
+			$this->consume_punct(
+				']',
+				__( 'Add the closing bracket for this list.', 'cortext' )
+			);
 			return array(
-				'node'     => 'unary',
-				'operator' => '-',
-				'argument' => $this->parse_expression( 40 ),
+				'node'  => 'list',
+				'items' => $items,
 			);
 		}
 
@@ -159,9 +279,12 @@ final class Parser {
 
 	private function precedence( string $operator ): int {
 		return match ( $operator ) {
+			'or' => 4,
+			'and' => 6,
 			'=', '==', '!=', '>', '<', '>=', '<=' => 10,
 			'+', '-' => 20,
-			'*', '/' => 30,
+			'*', '/', '%' => 30,
+			'^' => 35,
 			default => -1,
 		};
 	}

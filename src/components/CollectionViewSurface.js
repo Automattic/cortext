@@ -1,11 +1,4 @@
-import {
-	Button,
-	Dropdown,
-	MenuGroup,
-	MenuItem,
-	Notice,
-	TextControl,
-} from '@wordpress/components';
+import { Notice } from '@wordpress/components';
 import {
 	useCallback,
 	useEffect,
@@ -15,10 +8,12 @@ import {
 } from '@wordpress/element';
 import { useDispatch } from '@wordpress/data';
 import { __, sprintf } from '@wordpress/i18n';
-import { moreVertical, plus } from '@wordpress/icons';
 import { store as noticesStore } from '@wordpress/notices';
 
+import useActiveViewSlug, { viewUrl } from '../hooks/useActiveViewSlug';
+import { isBoardGroupField } from './board/boardColumns';
 import CollectionDataViews from './CollectionDataViews';
+import CollectionViewTabs from './CollectionViewTabs';
 import { useCollectionFieldsContext } from './CollectionFieldsContext';
 import { collectionViewFields } from './CollectionDataViewFields';
 import {
@@ -29,7 +24,7 @@ import {
 	getActiveViewEntry,
 	getViewRuntimeState,
 	getActiveView,
-	moveActiveView,
+	moveView,
 	normalizeViewConfig,
 	normalizeViewConfigForFields,
 	prepareViewConfigForStorage,
@@ -46,15 +41,26 @@ export default function CollectionViewSurface( {
 	legacyView,
 	onChangeViewConfig,
 	saveError = null,
-	// Locked collections can still switch views, but only for this session,
-	// so the controls that change the view list stay hidden.
+	// A locked collection's views change for this session only, so the
+	// controls that change the view list stay hidden.
 	isReadOnly = false,
+	// A collection's own page keeps the view on screen in its address and
+	// remembers it for next time.
+	isCollectionPage = false,
 	renderViewControls = null,
 	...dataViewProps
 } ) {
+	const [ activeSlug, selectSlug, viewInUrl ] = useActiveViewSlug(
+		collectionId,
+		isCollectionPage
+	);
 	const normalizedViewConfig = useMemo(
-		() => normalizeViewConfig( viewConfig, { legacyView } ),
-		[ viewConfig, legacyView ]
+		() =>
+			normalizeViewConfig(
+				{ ...viewConfig, active_view: activeSlug },
+				{ legacyView }
+			),
+		[ viewConfig, legacyView, activeSlug ]
 	);
 	// Several changes can land in one effect pass, such as the table seeding
 	// columns and the property cleanup below. Each builds on the one before,
@@ -76,32 +82,34 @@ export default function CollectionViewSurface( {
 		() => applyViewRuntimeState( storedActiveView, runtimeViewState ),
 		[ storedActiveView, runtimeViewState ]
 	);
-	const activeIndex = normalizedViewConfig.view_list.findIndex(
-		( viewEntry ) => viewEntry.slug === normalizedViewConfig.active_view
-	);
-	const [ draftTitle, setDraftTitle ] = useState( activeViewEntry.title );
-	const draftTitleRef = useRef( activeViewEntry.title );
-	const lastCommittedTitleRef = useRef( activeViewEntry.title );
 
-	// `update` receives the latest config and returns the next one.
+	const activeSlugRef = useRef( activeSlug );
+	activeSlugRef.current = activeSlug;
+
+	// `update` receives the latest config and returns the next one. Only a
+	// change to the views themselves is saved; picking another view isn't.
+	// Until someone picks a view the first one shows, so a change of order
+	// keeps the one on screen picked rather than showing the new first.
 	const changeViewConfig = useCallback(
 		( update ) => {
 			const current = latestViewConfigRef.current;
-			const next = prepareViewConfigForStorage( update( current ) );
-			if ( viewConfigsEqual( next, current ) ) {
-				return;
-			}
+			const next = normalizeViewConfig( update( current ) );
 			latestViewConfigRef.current = next;
-			onChangeViewConfig?.( next );
+			const slugs = ( config ) =>
+				config.view_list.map( ( entry ) => entry.slug ).join();
+			if (
+				next.active_view !== current.active_view ||
+				( ! activeSlugRef.current &&
+					slugs( next ) !== slugs( current ) )
+			) {
+				selectSlug( next.active_view );
+			}
+			if ( ! viewConfigsEqual( next, current ) ) {
+				onChangeViewConfig?.( prepareViewConfigForStorage( next ) );
+			}
 		},
-		[ onChangeViewConfig ]
+		[ onChangeViewConfig, selectSlug ]
 	);
-
-	useEffect( () => {
-		setDraftTitle( activeViewEntry.title );
-		draftTitleRef.current = activeViewEntry.title;
-		lastCommittedTitleRef.current = activeViewEntry.title;
-	}, [ activeViewEntry.slug, activeViewEntry.title ] );
 
 	// Selecting a different view (tab, duplicate, delete, move) goes through
 	// changeViewConfig and never touches runtimeViewState, so reset the
@@ -150,22 +158,8 @@ export default function CollectionViewSurface( {
 		},
 		[ changeViewConfig ]
 	);
-	const commitRename = useCallback(
-		( title ) => {
-			const nextTitle = getActiveViewEntry(
-				renameActiveView( latestViewConfigRef.current, title )
-			).title;
-			if ( nextTitle === lastCommittedTitleRef.current ) {
-				return;
-			}
-			lastCommittedTitleRef.current = nextTitle;
-			changeViewConfig( ( current ) =>
-				renameActiveView( current, title )
-			);
-		},
-		[ changeViewConfig ]
-	);
-	const { createSuccessNotice, removeNotice } = useDispatch( noticesStore );
+	const { createErrorNotice, createSuccessNotice, removeNotice } =
+		useDispatch( noticesStore );
 	// Undo only makes sense while the views it restores are on screen.
 	useEffect(
 		() => () => removeNotice( 'cortext-collection-view-deleted' ),
@@ -200,176 +194,55 @@ export default function CollectionViewSurface( {
 			}
 		);
 	}, [ changeViewConfig, createSuccessNotice ] );
-	const renameView = useCallback(
-		( onClose ) => {
-			commitRename( draftTitleRef.current );
-			onClose?.();
-		},
-		[ commitRename ]
-	);
+	const copyViewLink = useCallback( async () => {
+		try {
+			await window.navigator.clipboard.writeText(
+				viewUrl( activeViewEntry.slug )
+			);
+			createSuccessNotice( __( 'Link copied.', 'cortext' ), {
+				type: 'snackbar',
+			} );
+		} catch {
+			// The clipboard needs a secure (https) site.
+			createErrorNotice( __( "Couldn't copy the link.", 'cortext' ), {
+				type: 'snackbar',
+			} );
+		}
+	}, [ activeViewEntry.slug, createErrorNotice, createSuccessNotice ] );
 	const viewControls = renderViewControls?.( {
 		view: activeView,
 		onChangeView: changeActiveView,
 	} );
 
 	const viewToolbar = (
-		<div className="cortext-collection-view-bar cortext-collection-view-toolbar">
-			<div
-				className="cortext-collection-view-bar__tabs"
-				role="group"
-				aria-label={ __( 'Views', 'cortext' ) }
-			>
-				{ normalizedViewConfig.view_list.map( ( viewEntry ) => {
-					const isActive =
-						viewEntry.slug === normalizedViewConfig.active_view;
-					return (
-						<Button
-							key={ viewEntry.slug }
-							className="cortext-collection-view-bar__tab"
-							variant="tertiary"
-							isPressed={ isActive }
-							onClick={ () =>
-								changeViewConfig( ( current ) =>
-									setActiveView( current, viewEntry.slug )
-								)
-							}
-						>
-							{ viewEntry.title }
-						</Button>
-					);
-				} ) }
-			</div>
-			{ ! isReadOnly && (
-				<>
-					<Button
-						className="cortext-collection-view-bar__icon"
-						icon={ plus }
-						label={ __( 'New view', 'cortext' ) }
-						onClick={ () =>
-							changeViewConfig( ( current ) =>
-								addNamedView( current )
-							)
-						}
-					/>
-					<Dropdown
-						contentClassName="cortext-collection-view-actions-popover"
-						popoverProps={ { placement: 'bottom-end' } }
-						renderToggle={ ( { isOpen, onToggle } ) => (
-							<Button
-								className="cortext-collection-view-bar__icon"
-								icon={ moreVertical }
-								label={ sprintf(
-									/* translators: %s: view name */
-									__( 'Actions for %s', 'cortext' ),
-									activeViewEntry.title
-								) }
-								onClick={ onToggle }
-								isPressed={ isOpen }
-								aria-expanded={ isOpen }
-							/>
-						) }
-						renderContent={ ( { onClose } ) => (
-							<div className="cortext-collection-view-actions">
-								<TextControl
-									label={ __( 'View name', 'cortext' ) }
-									value={ draftTitle }
-									onChange={ ( nextTitle ) => {
-										draftTitleRef.current = nextTitle;
-										setDraftTitle( nextTitle );
-									} }
-									onBlur={ ( event ) =>
-										commitRename(
-											event.currentTarget.value
-										)
-									}
-									onKeyDown={ ( event ) => {
-										if ( event.key === 'Enter' ) {
-											renameView( onClose );
-										}
-									} }
-									__next40pxDefaultSize
-									__nextHasNoMarginBottom
-								/>
-								<Button
-									className="cortext-collection-view-actions__rename"
-									variant="tertiary"
-									onClick={ () => renameView( onClose ) }
-								>
-									{ __( 'Rename', 'cortext' ) }
-								</Button>
-								<MenuGroup>
-									<MenuItem
-										icon={ plus }
-										onClick={ () => {
-											changeViewConfig( ( current ) =>
-												addNamedView( current )
-											);
-											onClose();
-										} }
-									>
-										{ __( 'New view', 'cortext' ) }
-									</MenuItem>
-									<MenuItem
-										icon="admin-page"
-										onClick={ () => {
-											changeViewConfig( ( current ) =>
-												duplicateActiveView( current )
-											);
-											onClose();
-										} }
-									>
-										{ __( 'Duplicate', 'cortext' ) }
-									</MenuItem>
-									<MenuItem
-										icon="arrow-left-alt2"
-										disabled={ activeIndex <= 0 }
-										onClick={ () => {
-											changeViewConfig( ( current ) =>
-												moveActiveView( current, -1 )
-											);
-											onClose();
-										} }
-									>
-										{ __( 'Move left', 'cortext' ) }
-									</MenuItem>
-									<MenuItem
-										icon="arrow-right-alt2"
-										disabled={
-											activeIndex >=
-											normalizedViewConfig.view_list
-												.length -
-												1
-										}
-										onClick={ () => {
-											changeViewConfig( ( current ) =>
-												moveActiveView( current, 1 )
-											);
-											onClose();
-										} }
-									>
-										{ __( 'Move right', 'cortext' ) }
-									</MenuItem>
-									<MenuItem
-										icon="trash"
-										isDestructive
-										disabled={
-											normalizedViewConfig.view_list
-												.length <= 1
-										}
-										onClick={ () => {
-											deleteView();
-											onClose();
-										} }
-									>
-										{ __( 'Delete', 'cortext' ) }
-									</MenuItem>
-								</MenuGroup>
-							</div>
-						) }
-					/>
-				</>
-			) }
-		</div>
+		<CollectionViewTabs
+			viewList={ normalizedViewConfig.view_list }
+			activeSlug={ activeViewEntry.slug }
+			isReadOnly={ isReadOnly }
+			canCopyLink={ viewInUrl }
+			canUseBoard={ availableFields.some( isBoardGroupField ) }
+			onSelect={ ( slug ) =>
+				changeViewConfig( ( current ) =>
+					setActiveView( current, slug )
+				)
+			}
+			onCreate={ ( options ) =>
+				changeViewConfig( ( current ) =>
+					addNamedView( current, options )
+				)
+			}
+			onDuplicate={ () => changeViewConfig( duplicateActiveView ) }
+			onRename={ ( title ) =>
+				changeViewConfig( ( current ) =>
+					renameActiveView( current, title )
+				)
+			}
+			onMove={ ( slug, to ) =>
+				changeViewConfig( ( current ) => moveView( current, slug, to ) )
+			}
+			onDelete={ deleteView }
+			onCopyLink={ copyViewLink }
+		/>
 	);
 
 	return (

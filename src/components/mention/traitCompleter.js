@@ -47,7 +47,9 @@ function traitName( result ) {
 function useTraitOptions( search ) {
 	// Any document with at least one trait offers `#`, rows and pages alike.
 	// A page without traits gets its first one from "Add trait" by its title.
-	const rowId = useDocumentPropertiesContext()?.rowId ?? null;
+	// A surface with fixed traits, like a template, can't take new ones.
+	const properties = useDocumentPropertiesContext();
+	const rowId = properties?.traits ? null : properties?.rowId ?? null;
 	const hasTraits = useSelect(
 		( select ) =>
 			Boolean( rowId ) &&

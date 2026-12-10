@@ -36,7 +36,7 @@ export async function fetchCortextLinkSuggestions(
 			context: 'edit',
 			status: [ 'draft', 'private', 'publish' ],
 			_fields:
-				'id,link,slug,title,meta,cortext_defines_trait,cortext_in_tree',
+				'id,link,slug,title,meta,parent,cortext_row_collection,cortext_defines_trait,cortext_in_tree',
 			...( collectionsOnly ? { cortext_collections: 1 } : {} ),
 		} ),
 	} ).catch( () => [] ); // Fail by returning no suggestions, like core.
@@ -49,6 +49,10 @@ export async function fetchCortextLinkSuggestions(
 			icon: record.meta?.cortext_document_icon ?? '',
 			cortext_defines_trait: record.cortext_defines_trait,
 			cortext_in_tree: record.cortext_in_tree,
+			// Where the document lives: its collection when it's a row, else
+			// its parent page.
+			parent: record.parent ?? 0,
+			collectionId: record.cortext_row_collection || 0,
 			title: record.title?.raw || __( '(untitled)', 'cortext' ),
 			singular_name: record.meta?.cortext_singular_name ?? '',
 			type: DOCUMENT_POST_TYPE,

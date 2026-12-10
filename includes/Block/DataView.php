@@ -85,15 +85,24 @@ final class DataView {
 
 		Assets::enqueue_frontend_runtime();
 
-		$view = $this->public_view( $attributes, $block );
+		// Visitors can switch between every view of the block, as tabs. Only
+		// the first, which opens, brings its first page of rows along.
+		$row_query = new RowsFilterQuery();
+		$schema    = $row_query->field_schema_for( (int) $collection_id );
+		$views     = array();
+		foreach ( $this->public_views( $attributes, $block ) as $index => $view_entry ) {
+			$views[] = array(
+				'slug'  => $view_entry['slug'],
+				'title' => $view_entry['title'],
+				'view'  => $view_entry['view'],
+				'rows'  => self::rows_init( (int) $collection_id, $view_entry['view'], $row_query, $schema, 0 === $index ),
+			);
+		}
 
 		// Escape <, >, and & so a saved view or a row containing
 		// `</script>` can't break out of the inline JSON island below.
 		$init_data = wp_json_encode(
-			array(
-				'view' => $view,
-				'rows' => self::rows_init( (int) $collection_id, $view ),
-			),
+			array( 'views' => $views ),
 			JSON_HEX_TAG | JSON_HEX_AMP
 		);
 
@@ -112,24 +121,25 @@ final class DataView {
 	 * How the public view loads its rows, worked out here so the browser's
 	 * first request is already the right one.
 	 *
-	 * `pages` asks the server for one page at a time, with the saved search
-	 * and filters signed into `query`. `all` loads every row and leaves the
+	 * `pages` asks the server for one page at a time, with the saved filters
+	 * signed into `query`. `all` loads every row and leaves the
 	 * rest to the browser: the board shows every row, and a group or filter
 	 * the server can't run needs them all.
 	 *
-	 * For logged-out visitors the first page comes along, so the view paints
-	 * without waiting for the network. Logged-in visitors fetch it instead:
-	 * rows can show relations they can read and visitors can't, and the page
-	 * HTML may end up in a cache.
+	 * For logged-out visitors the first page of the view that opens comes
+	 * along, so it paints without waiting for the network. Logged-in visitors
+	 * fetch it instead: rows can show relations they can read and visitors
+	 * can't, and the page HTML may end up in a cache.
 	 *
-	 * @param int   $collection_id Collection post ID.
-	 * @param array $view          The block's saved view.
+	 * @param int             $collection_id Collection post ID.
+	 * @param array           $view          A saved view of the block.
+	 * @param RowsFilterQuery $row_query     Row filter compiler.
+	 * @param array           $schema        Field schema from RowsFilterQuery::field_schema_for().
+	 * @param bool            $opens         Whether this view opens with the page.
 	 * @return array{url:string,mode:string,query:array,firstPage:array|null}
 	 */
-	private static function rows_init( int $collection_id, array $view ): array {
-		$row_query = new RowsFilterQuery();
-		$schema    = $row_query->field_schema_for( $collection_id );
-		$query     = array(
+	private static function rows_init( int $collection_id, array $view, RowsFilterQuery $row_query, array $schema, bool $opens ): array {
+		$query = array(
 			'trait'   => $collection_id,
 			'context' => 'view',
 		);
@@ -167,7 +177,7 @@ final class DataView {
 			'url'       => rest_url( ltrim( self::ROWS_ROUTE, '/' ) ),
 			'mode'      => 'pages',
 			'query'     => $query,
-			'firstPage' => is_user_logged_in()
+			'firstPage' => ! $opens || is_user_logged_in()
 				? null
 				: self::fetch_page( $query + array( 'page' => max( 1, (int) ( $view['page'] ?? 1 ) ) ) ),
 		);
@@ -219,27 +229,36 @@ final class DataView {
 	}
 
 	/**
-	 * The view a visitor sees: the active named view. The collection's owner
-	 * block keeps its views in collection meta; other blocks keep them in
-	 * their attributes. A block saved before named views shows its single
-	 * `view`.
+	 * The views visitors can switch between, the first one opening. The
+	 * collection's owner block keeps its views in collection meta; other
+	 * blocks keep them in their attributes. A block saved before named views
+	 * has its single `view`.
 	 *
 	 * @param array         $attributes Block attributes.
 	 * @param WP_Block|null $block      Block instance, for the post context.
-	 * @return array
+	 * @return array<int,array{slug:string,title:string,view:array}>
 	 */
-	private function public_view( array $attributes, ?WP_Block $block ): array {
+	private function public_views( array $attributes, ?WP_Block $block ): array {
 		$collection_id = (int) $attributes['collectionId'];
 		$post_id       = (int) ( $block->context['postId'] ?? 0 );
 
 		if ( $collection_id === $post_id ) {
-			return ViewConfig::active_view( ViewConfig::for_collection( $collection_id ) );
+			return ViewConfig::for_collection( $collection_id )['view_list'];
 		}
 		if ( ! isset( $attributes['view_list'] ) && is_array( $attributes['view'] ?? null ) ) {
-			return $attributes['view'];
+			// A search is only for the moment, here as in the editor.
+			$view = $attributes['view'];
+			unset( $view['search'] );
+			return array(
+				array(
+					'slug'  => 'default',
+					'title' => ViewConfig::layout_title( (string) ( $view['type'] ?? '' ) ),
+					'view'  => $view,
+				),
+			);
 		}
 
 		$view_config = ViewConfig::normalize( $attributes, false );
-		return ViewConfig::active_view( is_wp_error( $view_config ) ? ViewConfig::defaults() : $view_config );
+		return ( is_wp_error( $view_config ) ? ViewConfig::defaults() : $view_config )['view_list'];
 	}
 }

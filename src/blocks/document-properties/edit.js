@@ -88,14 +88,14 @@ export default function Edit( { clientId, isSelected } ) {
 	);
 	const record = useSelect(
 		( select ) =>
-			rowId
+			rowId && ! fixedTraits
 				? select( coreStore ).getEntityRecord(
 						'postType',
 						'crtxt_document',
 						rowId
 				  )
 				: null,
-		[ rowId ]
+		[ rowId, fixedTraits ]
 	);
 	// A template isn't a document, so it is never in the tree.
 	const isDocumentInTree =

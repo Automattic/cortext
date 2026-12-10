@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\CLI\Dev\SeedImageFetcher;
 use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
+use Cortext\Editor\PropertyBindings;
 use Cortext\FieldValues\FieldValueStore;
 use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
@@ -42,6 +43,11 @@ final class SeedDummyCollections {
 
 	private const WORKSPACE_HOME_META_KEY = 'cortext_workspace_home';
 	private const FAVORITES_META_KEY      = 'cortext_favorites';
+
+	// Marks a binding key that names a property instead of its ID, until the
+	// template knows its collection.
+	private const BOUND_PROPERTY_PREFIX = 'property:';
+
 	/**
 	 * Marks a sample example the seeder applies only once (a default, a
 	 * trait, an archive, a lock), so someone who undoes it keeps it undone.
@@ -5805,8 +5811,8 @@ final class SeedDummyCollections {
 
 	/**
 	 * Named views config, shaped like the collection views endpoint payload.
-	 * The first view is the active one. A view without a `title` is named
-	 * after its layout.
+	 * Visitors and anyone opening it for the first time open on the first view.
+	 * A view without a `title` is named after its layout.
 	 *
 	 * @param int   $collection_id Collection document ID.
 	 * @param array $views         Each an array with an optional `title` and `view` overrides.
@@ -5823,8 +5829,7 @@ final class SeedDummyCollections {
 		}
 
 		return array(
-			'active_view' => 'default',
-			'view_list'   => $view_list,
+			'view_list' => $view_list,
 		);
 	}
 
@@ -5838,8 +5843,6 @@ final class SeedDummyCollections {
 			'filters'       => array(),
 			'calculations'  => array(),
 			'perPage'       => 25,
-			'page'          => 1,
-			'search'        => '',
 			'layout'        => array(
 				'density' => 'compact',
 			),
@@ -6423,15 +6426,19 @@ final class SeedDummyCollections {
 
 	/**
 	 * Adds formula properties to the samples: Books label each book a long or
-	 * short read from its page count, and Meetings show how long each one
-	 * runs from the start and end of its date.
+	 * short read from its page count, Authors list their genres in a line
+	 * and their books over 350 pages, and Meetings show when each one starts
+	 * and how long it runs from the start and end of its date.
 	 *
 	 * @param array<string,int> $collection_ids Collection IDs keyed by slug.
 	 */
 	private function seed_formula_examples( array $collection_ids ): void {
 		$formulas = array(
 			array( 'books', 'Reading time', 'if(prop("Pages") > 350, "Long read", "Short read")' ),
+			array( 'authors', 'Writes', 'prop("Genres").map(current.lower()).join(", ")' ),
+			array( 'authors', 'Long reads', 'prop("Books").filter(current.prop("Pages") > 350).join(", ")' ),
 			array( 'meetings', 'Length (minutes)', 'dateBetween(dateEnd(prop("Date")), dateStart(prop("Date")), "minutes")' ),
+			array( 'meetings', 'Starts', 'prop("Date").dateStart().formatDate("ddd, MMM Do [at] h:mm A")' ),
 		);
 
 		foreach ( $formulas as list( $slug, $title, $expression ) ) {
@@ -7907,6 +7914,10 @@ final class SeedDummyCollections {
 					'Status' => 'Todo',
 				),
 				'content' => array(
+					// Each `{Property}` becomes a reference that new rows fill in.
+					$this->paragraph( 'Status {Status}, due {Due}, assigned to {Assignee}.' ),
+					// Links to each new bug's own URL.
+					$this->bound_button( 'Open the page', 'URL' ),
 					$this->heading( 'Steps to reproduce' ),
 					$this->list_block( array( 'Open the page', 'Click the button', 'See the error' ), true ),
 					$this->heading( 'Expected' ),
@@ -8011,7 +8022,10 @@ final class SeedDummyCollections {
 						'post_type'    => Template::POST_TYPE,
 						'post_status'  => 'private',
 						'post_title'   => $spec['title'],
-						'post_content' => $this->page_content( $spec['content'] ),
+						'post_content' => $this->with_property_bindings(
+							$this->with_property_references( $this->page_content( $spec['content'] ), $collection_id ),
+							$collection_id
+						),
 						'meta_input'   => array(
 							Template::META_KIND          => $spec['kind'],
 							Template::META_COLLECTION_ID => $collection_id,
@@ -8031,6 +8045,97 @@ final class SeedDummyCollections {
 		if ( $created > 0 ) {
 			$this->log( sprintf( 'Seeded %d templates.', $created ) );
 		}
+	}
+
+	/**
+	 * Turns each `{Property}` in a row template's content into a reference to
+	 * that property of the collection, saved as the editor saves one in a
+	 * template: the property's name, faded. Names the collection doesn't have
+	 * stay as text.
+	 *
+	 * @param string $content       Template content.
+	 * @param int    $collection_id Collection the template is for.
+	 */
+	private function with_property_references( string $content, int $collection_id ): string {
+		if ( $collection_id < 1 ) {
+			return $content;
+		}
+		$ids_by_title = $this->attached_fields_by_title( $collection_id );
+		return (string) preg_replace_callback(
+			'/\{([^{}]+)\}/',
+			static fn( array $matches ): string => isset( $ids_by_title[ $matches[1] ] )
+				? sprintf(
+					'<span class="cortext-property" data-crtxt-property="%d" data-crtxt-empty="true">%s</span>',
+					$ids_by_title[ $matches[1] ],
+					esc_html( $matches[1] )
+				)
+				: $matches[0],
+			$content
+		);
+	}
+
+	/**
+	 * A button whose link is one of the row's properties, for a row template.
+	 * `with_property_bindings()` swaps the property's name for its ID.
+	 *
+	 * @param string $text     Button text.
+	 * @param string $property Name of the property the link comes from.
+	 */
+	private function bound_button( string $text, string $property ): string {
+		$attributes = array(
+			'metadata' => array(
+				'bindings' => array(
+					'url' => array(
+						'source' => PropertyBindings::SOURCE,
+						'args'   => array( 'key' => self::BOUND_PROPERTY_PREFIX . $property ),
+					),
+				),
+			),
+		);
+		return sprintf(
+			'<!-- wp:buttons --><div class="wp-block-buttons"><!-- wp:button %s --><div class="wp-block-button"><a class="wp-block-button__link wp-element-button">%s</a></div><!-- /wp:button --></div><!-- /wp:buttons -->',
+			wp_json_encode( $attributes, JSON_UNESCAPED_SLASHES ),
+			esc_html( $text )
+		);
+	}
+
+	/**
+	 * Points each binding from `bound_button()` at the property of the
+	 * collection with that name. A name the collection doesn't have leaves
+	 * the block unbound.
+	 *
+	 * @param string $content       Template content.
+	 * @param int    $collection_id Collection the template is for.
+	 */
+	private function with_property_bindings( string $content, int $collection_id ): string {
+		if ( ! str_contains( $content, self::BOUND_PROPERTY_PREFIX ) ) {
+			return $content;
+		}
+		$ids_by_title = $collection_id > 0 ? $this->attached_fields_by_title( $collection_id ) : array();
+		$blocks       = parse_blocks( $content );
+		$resolve      = static function ( array $block ) use ( &$resolve, $ids_by_title ): array {
+			foreach ( $block['attrs']['metadata']['bindings'] ?? array() as $attribute => $binding ) {
+				$key = (string) ( $binding['args']['key'] ?? '' );
+				if ( ! str_starts_with( $key, self::BOUND_PROPERTY_PREFIX ) ) {
+					continue;
+				}
+				$title = substr( $key, strlen( self::BOUND_PROPERTY_PREFIX ) );
+				if ( isset( $ids_by_title[ $title ] ) ) {
+					$block['attrs']['metadata']['bindings'][ $attribute ]['args']['key'] = (string) $ids_by_title[ $title ];
+				} else {
+					unset( $block['attrs']['metadata']['bindings'][ $attribute ] );
+				}
+			}
+			if ( isset( $block['attrs']['metadata'] ) && empty( $block['attrs']['metadata']['bindings'] ) ) {
+				unset( $block['attrs']['metadata']['bindings'] );
+				if ( empty( $block['attrs']['metadata'] ) ) {
+					unset( $block['attrs']['metadata'] );
+				}
+			}
+			$block['innerBlocks'] = array_map( $resolve, $block['innerBlocks'] );
+			return $block;
+		};
+		return serialize_blocks( array_map( $resolve, $blocks ) );
 	}
 
 	private function find_template( string $kind, int $collection_id, string $title ): int {

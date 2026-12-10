@@ -1,27 +1,35 @@
-import { useNavigate } from '@wordpress/route';
+import { useNavigate, useParams, useSearch } from '@wordpress/route';
 import {
 	createContext,
 	useCallback,
 	useContext,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
 } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
+import { normalizeRowDetailMode, setPeekToFullStage } from './rowDetailUtils';
+import { getPeekAddress, getPeekKind, getPeekKindForUri } from './peek/kinds';
+import { getPeekRestore } from './peek/restoreKinds';
 import {
-	DEFAULT_ROW_DETAIL_MODE,
-	normalizeRowDetailMode,
-	setPeekToFullStage,
-} from './rowDetailUtils';
-import { rowRoute } from './relations/relationUtils';
+	PEEK_SEARCH_PARAM,
+	lastPeek,
+	parsePeekParam,
+	setPinnedPeekCarry,
+	withPeeks,
+	withoutPeeks,
+} from '../router/peekSearch';
+import { parseTarget } from '../router/entityRouteReducer';
 import {
 	DOCUMENT_OPENED_EVENT,
 	notifyProductEvent,
 } from '../hooks/productEvents';
 import { useActiveEditor } from './ActiveEditorContext';
-import { rowSourceCollectionSearch } from '../router/rowSourceCollection';
+import { useDocumentTrashInvalidation } from '../hooks/documentTrashInvalidation';
+import { useDocumentArchiveInvalidation } from '../hooks/documentArchiveInvalidation';
 import {
 	joinNextViewTransition,
 	whenViewTransitionsSettled,
@@ -40,6 +48,7 @@ const NO_PEEK_ACTIONS = {
 	openDocument: () => {},
 	closeDocument: () => {},
 	requestMode: () => {},
+	registerPeekSource: () => () => {},
 };
 const NO_PEEK_STATE = { peek: null, isPinned: false };
 
@@ -78,24 +87,74 @@ const PEEK_TO_FULL_FALLBACK_MS = 2000;
 // Matches the shell's resize transition in RowDetailView.scss.
 const PEEK_RESIZE_MS = 280;
 
-// Keep peek state at app scope. A row opened from one collection can stay open
-// while the route changes. DocumentPeekHost renders the heavy RowDetailView
-// stack separately, so action-only callers do not import it.
+function peekKey( peek ) {
+	return peek ? `${ peek.mode }:${ peek.uri }` : '';
+}
+
+function openPeekKey( peek ) {
+	return peek && ! peek.isExiting
+		? peekKey( { mode: peek.mode, uri: getPeekAddress( peek ) } )
+		: '';
+}
+
+// Keep peek state at app scope. The address says which document is peeked
+// and how (see router/peekSearch.js): user actions write it, and Back,
+// Forward, reloads and links read it, both through the same flush-first
+// transitions. DocumentPeekHost renders the heavy RowDetailView stack
+// separately, so action-only callers do not import it.
 export function DocumentPeekProvider( { children } ) {
 	const navigate = useNavigate();
 	const { registerPeekEditor } = useActiveEditor();
+	const search = useSearch( { strict: false } );
+	const params = useParams( { strict: false } );
+	const pageUriRef = useRef( '' );
+	pageUriRef.current = params?._splat ?? '';
+	const urlPeek = lastPeek( parsePeekParam( search?.[ PEEK_SEARCH_PARAM ] ) );
+	const urlKey = peekKey( urlPeek );
+	const urlKeyRef = useRef( urlKey );
+	urlKeyRef.current = urlKey;
 
-	// peek: null | { docId, slug, postType, collectionId, mode, source }
-	// source is the caller's optional context: { collectionId, getRowList, refresh, onModeChange }
+	// peek: null | { docId, slug, postType, collectionId, mode, source, adoptableCollectionIds }
+	// source is the table behind the peek: { collectionId, getRowList, refresh, onModeChange }
+	// adoptableCollectionIds, on a peek opened from the address, lists the
+	// collections whose table can take it over once the table mounts.
 	const [ peek, setPeek ] = useState( null );
 	const peekRef = useRef( peek );
 	peekRef.current = peek;
+
+	// A peek in the address that still has to find its document:
+	// null | { uri, mode, kind }
+	const [ restoring, setRestoring ] = useState( null );
+	const restoringRef = useRef( restoring );
+	restoringRef.current = restoring;
+
+	// What each address opened last, so Back and Forward reopen a peek without
+	// fetching it again. The table behind it comes from the registry below.
+	// Moving documents to or from the Trash or the archive forgets it all, so
+	// Back checks a removed document again like a reload would.
+	const contextByUriRef = useRef( new Map() );
+	const forgetOpenedDocuments = useCallback(
+		() => contextByUriRef.current.clear(),
+		[]
+	);
+	useDocumentTrashInvalidation( forgetOpenedDocuments );
+	useDocumentArchiveInvalidation( forgetOpenedDocuments );
+
+	// Every mounted table, so a peek rebuilt from the address can use the
+	// page's table for its properties and previous/next.
+	const sourcesRef = useRef( new Set() );
 
 	// The pin lives in memory. Closing the peek or opening it full-page clears
 	// it, but row-to-row moves keep it so a pinned peek stays put.
 	const [ isPinned, setIsPinned ] = useState( false );
 	const isPinnedRef = useRef( isPinned );
 	isPinnedRef.current = isPinned;
+	useLayoutEffect( () => {
+		setPinnedPeekCarry(
+			isPinned && peek?.mode === 'side' && ! peek?.isExiting
+		);
+	}, [ isPinned, peek?.mode, peek?.isExiting ] );
+	useEffect( () => () => setPinnedPeekCarry( false ), [] );
 
 	// RowDetailView exposes flush/discard through onApi. Run it before close or
 	// row switches so unsaved edits do not vanish.
@@ -173,6 +232,23 @@ export function DocumentPeekProvider( { children } ) {
 		[ saveModeNow ]
 	);
 
+	// Transitions that come from the address (Back, Forward, a reload) only
+	// update the peek; the rest write the address too.
+	const writePeekAddress = useCallback(
+		( nextPeek, { replace = false } = {} ) => {
+			const uri = nextPeek ? getPeekAddress( nextPeek ) : null;
+			navigate( {
+				search: ( current ) =>
+					withPeeks(
+						current,
+						uri ? [ { mode: nextPeek.mode, uri } ] : []
+					),
+				replace,
+			} );
+		},
+		[ navigate ]
+	);
+
 	const applyTransition = useCallback(
 		( transition ) => {
 			setSaveError( null );
@@ -180,36 +256,74 @@ export function DocumentPeekProvider( { children } ) {
 			cancelPendingFullExit();
 			if ( transition.type !== 'mode' ) {
 				saveModeNow();
+				setRestoring( null );
 			}
+			const write = ! transition.fromUrl;
 
 			if ( transition.type === 'close' ) {
 				setPeek( null );
 				setIsPinned( false );
+				if ( write ) {
+					writePeekAddress( null, { replace: transition.replace } );
+				}
+			} else if ( transition.type === 'restore' ) {
+				setPeek( null );
+				setIsPinned( false );
+				setRestoring( transition.restoring );
 			} else if ( transition.type === 'peek' ) {
-				setPeek( transition.peek );
+				const nextPeek = transition.peek;
+				const uri = getPeekAddress( nextPeek );
+				if ( uri ) {
+					contextByUriRef.current.set( uri, {
+						docId: nextPeek.docId,
+						slug: nextPeek.slug,
+						postType: nextPeek.postType,
+						collectionId: nextPeek.collectionId,
+					} );
+				}
+				// Reopening what's already open doesn't add a step.
+				const isSame =
+					openPeekKey( peekRef.current ) === openPeekKey( nextPeek );
+				setPeek( nextPeek );
 				setIsPinned( ( current ) =>
 					transition.preservePin ? current : false
 				);
+				if ( write ) {
+					writePeekAddress( nextPeek, {
+						replace: transition.replace || isSame,
+					} );
+				}
 			} else if ( transition.type === 'mode' ) {
 				setPeek( ( current ) =>
 					current ? { ...current, mode: transition.mode } : current
 				);
+				if ( write && peekRef.current ) {
+					writePeekAddress(
+						{ ...peekRef.current, mode: transition.mode },
+						{ replace: true }
+					);
+				}
 			} else if ( transition.type === 'full' ) {
 				setIsPinned( false );
 				if ( peekRef.current ) {
 					exitToFull();
 				}
+				const { uri, search: locationSearch } = transition.location;
 				navigate( {
 					to: '/$',
-					params: { _splat: transition.uri },
-					search: rowSourceCollectionSearch(
-						transition.documentId,
-						transition.collectionId
-					),
+					params: { _splat: uri },
+					search: ( current ) =>
+						withoutPeeks( locationSearch( current ) ),
 				} );
 			}
 		},
-		[ cancelPendingFullExit, exitToFull, navigate, saveModeNow ]
+		[
+			cancelPendingFullExit,
+			exitToFull,
+			navigate,
+			saveModeNow,
+			writePeekAddress,
+		]
 	);
 
 	const runTransition = useCallback(
@@ -217,23 +331,33 @@ export function DocumentPeekProvider( { children } ) {
 			const api = detailApiRef.current;
 			setSaveError( null );
 
-			// Capture the open peek's source before flushing. flushNow may
+			// Capture the open peek's source before flushing. flush may
 			// resolve after RowDetailView has already unmounted (close / full),
 			// so its onSaved won't reach us. We trigger source.refresh here
 			// instead, with the same "only when there were pending edits"
 			// signal the old CDV runDetailTransition used.
 			const refreshAfterFlush = api?.hasPendingEdits?.() ?? false;
 			const sourceToRefresh = peekRef.current?.source ?? null;
+			// A transition read from the address is dropped when the address
+			// moved on while the editor saved, like Forward right after Back.
+			// The newer address already matches the open peek.
+			const isStale = () =>
+				transition.fromUrl && transition.urlKey !== urlKeyRef.current;
 
 			if ( options.discard ) {
 				api?.discard?.();
+				if ( isStale() ) {
+					setSaveError( null );
+					setPendingTransition( null );
+					return true;
+				}
 				applyTransition( transition );
 				sourceToRefresh?.refresh?.();
 				return true;
 			}
 
-			if ( api?.flushNow ) {
-				const didSave = await api.flushNow();
+			if ( api?.flush ) {
+				const didSave = await api.flush();
 				if ( ! didSave ) {
 					setPendingTransition( transition );
 					setSaveError(
@@ -246,6 +370,10 @@ export function DocumentPeekProvider( { children } ) {
 				}
 			}
 
+			if ( isStale() ) {
+				setPendingTransition( null );
+				return true;
+			}
 			applyTransition( transition );
 			if ( refreshAfterFlush ) {
 				sourceToRefresh?.refresh?.();
@@ -261,7 +389,7 @@ export function DocumentPeekProvider( { children } ) {
 			slug = '',
 			postType = null,
 			collectionId = null,
-			preferredMode = DEFAULT_ROW_DETAIL_MODE,
+			preferredMode = null,
 			source = null,
 		} ) => {
 			if ( ! id ) {
@@ -271,22 +399,22 @@ export function DocumentPeekProvider( { children } ) {
 			const current = peekRef.current;
 			const currentMode = current?.mode;
 			// If a side/modal peek is already open, reuse its mode. Caller
-			// preference only matters for the first open.
+			// preference only matters for the first open; without one, the
+			// kind's own default applies.
 			const isSticky = currentMode === 'side' || currentMode === 'modal';
 			const nextMode = isSticky
 				? currentMode
-				: normalizeRowDetailMode( preferredMode );
+				: normalizeRowDetailMode(
+						preferredMode ?? getPeekKind( postType ).defaultMode
+				  );
 			const preservePin = isSticky && isPinnedRef.current;
 
 			if ( nextMode === 'full' ) {
-				const uri = rowRoute( { id, slug } );
-				if ( uri ) {
-					runTransition( {
-						type: 'full',
-						uri,
-						documentId: id,
-						collectionId,
-					} );
+				const location = getPeekKind( postType ).getFullScreenLocation(
+					{ id, slug, collectionId }
+				);
+				if ( location ) {
+					runTransition( { type: 'full', location } );
 				}
 				return;
 			}
@@ -312,6 +440,12 @@ export function DocumentPeekProvider( { children } ) {
 		[ runTransition ]
 	);
 
+	// Closes without adding a step, for a peek that should never have opened.
+	const dismissDocument = useCallback(
+		() => runTransition( { type: 'close', replace: true } ),
+		[ runTransition ]
+	);
+
 	const requestMode = useCallback(
 		( mode ) => {
 			const current = peekRef.current;
@@ -319,17 +453,15 @@ export function DocumentPeekProvider( { children } ) {
 				return;
 			}
 			if ( mode === 'full' ) {
-				const uri = rowRoute( {
+				const location = getPeekKind(
+					current.postType
+				).getFullScreenLocation( {
 					id: current.docId,
 					slug: current.slug,
+					collectionId: current.collectionId,
 				} );
-				if ( uri ) {
-					runTransition( {
-						type: 'full',
-						uri,
-						documentId: current.docId,
-						collectionId: current.collectionId,
-					} );
+				if ( location ) {
+					runTransition( { type: 'full', location } );
 				}
 				return;
 			}
@@ -362,9 +494,12 @@ export function DocumentPeekProvider( { children } ) {
 			if ( ! nextRow?.id ) {
 				return;
 			}
+			// Moving through the table replaces the step, so Back still
+			// closes the peek.
 			runTransition( {
 				type: 'peek',
 				preservePin: true,
+				replace: true,
 				peek: {
 					...current,
 					docId: nextRow.id,
@@ -391,9 +526,166 @@ export function DocumentPeekProvider( { children } ) {
 		setIsPinned( ( current ) => ! current );
 	}, [] );
 
+	const findSource = useCallback( ( collectionId ) => {
+		for ( const source of sourcesRef.current ) {
+			if ( String( source.collectionId ) === String( collectionId ) ) {
+				return source;
+			}
+		}
+		return null;
+	}, [] );
+
+	// A table holding a rebuilt peek's document takes it over: the peek shows
+	// that table's properties and walks its rows.
+	const registerPeekSource = useCallback( ( source ) => {
+		if ( ! source?.collectionId ) {
+			return () => {};
+		}
+		sourcesRef.current.add( source );
+		setPeek( ( current ) =>
+			current?.adoptableCollectionIds &&
+			! current.source &&
+			current.adoptableCollectionIds.includes(
+				Number( source.collectionId )
+			)
+				? {
+						...current,
+						collectionId: source.collectionId,
+						source,
+				  }
+				: current
+		);
+		return () => {
+			sourcesRef.current.delete( source );
+		};
+	}, [] );
+
+	// Read the address. This runs when the peek in it changes, not when the
+	// peek state does, so the render between a write and its arrival doesn't
+	// undo the write.
+	useEffect( () => {
+		const current = peekRef.current;
+		if ( urlKey === openPeekKey( current ) ) {
+			if ( ! urlPeek ) {
+				setRestoring( null );
+			}
+			return;
+		}
+		if ( ! urlPeek ) {
+			setRestoring( null );
+			if ( current && ! current.isExiting ) {
+				runTransition( { type: 'close', fromUrl: true, urlKey } );
+			}
+			return;
+		}
+		if (
+			current &&
+			! current.isExiting &&
+			getPeekAddress( current ) === urlPeek.uri
+		) {
+			applyTransition( {
+				type: 'mode',
+				mode: urlPeek.mode,
+				fromUrl: true,
+			} );
+			return;
+		}
+		const kind = getPeekKindForUri( urlPeek.uri );
+		if ( ! kind ) {
+			navigate( { search: withoutPeeks, replace: true } );
+			return;
+		}
+		const known = contextByUriRef.current.get( urlPeek.uri );
+		if ( known ) {
+			const usesSource =
+				known.collectionId && getPeekKind( known.postType ).usesSource;
+			runTransition( {
+				type: 'peek',
+				fromUrl: true,
+				urlKey,
+				peek: {
+					...known,
+					mode: urlPeek.mode,
+					source: usesSource
+						? findSource( known.collectionId )
+						: null,
+					// The table may mount after the peek reopens.
+					adoptableCollectionIds: usesSource
+						? [ Number( known.collectionId ) ]
+						: [],
+				},
+			} );
+			return;
+		}
+		runTransition( {
+			type: 'restore',
+			fromUrl: true,
+			urlKey,
+			restoring: { uri: urlPeek.uri, mode: urlPeek.mode, kind },
+		} );
+		// Only a new peek in the address should start a transition.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [ urlKey ] );
+
+	// Pick the collection a rebuilt peek shows: the page's table holding the
+	// document, then the page itself when it's one of the document's
+	// collections, then the document's first collection.
+	const onRestored = useCallback(
+		( { docId, slug, postType, traitIds } ) => {
+			const pending = restoringRef.current;
+			if ( ! pending ) {
+				return;
+			}
+			const { usesSource } = getPeekKind( postType );
+			let source = null;
+			for ( const candidate of usesSource ? sourcesRef.current : [] ) {
+				if ( traitIds.includes( Number( candidate.collectionId ) ) ) {
+					source = candidate;
+					break;
+				}
+			}
+			const pageId = parseTarget( pageUriRef.current ).id ?? null;
+			let collectionId = traitIds[ 0 ] ?? null;
+			if ( source ) {
+				collectionId = source.collectionId;
+			} else if ( pageId && traitIds.includes( pageId ) ) {
+				collectionId = pageId;
+			}
+			const nextPeek = {
+				docId,
+				slug,
+				postType,
+				collectionId,
+				mode: pending.mode,
+				source,
+				adoptableCollectionIds: usesSource ? traitIds : [],
+			};
+			// A stale slug in the address gives way to the current one.
+			const isCanonical = getPeekAddress( nextPeek ) === pending.uri;
+			applyTransition( {
+				type: 'peek',
+				peek: nextPeek,
+				fromUrl: isCanonical,
+				replace: true,
+			} );
+		},
+		[ applyTransition ]
+	);
+
+	// A document that's gone or out of reach leaves the page without a peek.
+	const onRestoreMissing = useCallback( () => {
+		setRestoring( null );
+		navigate( { search: withoutPeeks, replace: true } );
+	}, [ navigate ] );
+
 	const actions = useMemo(
-		() => ( { openDocument, closeDocument, requestMode } ),
-		[ openDocument, closeDocument, requestMode ]
+		() => ( {
+			openDocument,
+			closeDocument,
+			requestMode,
+			registerPeekSource,
+		} ),
+		[ openDocument, closeDocument, requestMode, registerPeekSource ]
 	);
 	const state = useMemo( () => ( { peek, isPinned } ), [ peek, isPinned ] );
 	const surface = useMemo(
@@ -404,8 +696,10 @@ export function DocumentPeekProvider( { children } ) {
 			retryPendingTransition,
 			discardPendingTransition,
 			togglePin,
+			dismissDocument,
 		} ),
 		[
+			dismissDocument,
 			saveError,
 			setDetailApi,
 			goToAdjacentDocument,
@@ -415,11 +709,21 @@ export function DocumentPeekProvider( { children } ) {
 		]
 	);
 
+	const Restore = restoring ? getPeekRestore( restoring.kind ) : null;
+
 	return (
 		<PeekActionsContext.Provider value={ actions }>
 			<PeekStateContext.Provider value={ state }>
 				<PeekOpenIdContext.Provider value={ peek?.docId ?? null }>
 					<PeekSurfaceContext.Provider value={ surface }>
+						{ Restore && (
+							<Restore
+								key={ restoring.uri }
+								uri={ restoring.uri }
+								onResolved={ onRestored }
+								onMissing={ onRestoreMissing }
+							/>
+						) }
 						{ children }
 					</PeekSurfaceContext.Provider>
 				</PeekOpenIdContext.Provider>

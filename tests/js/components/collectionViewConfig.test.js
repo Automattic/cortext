@@ -7,7 +7,7 @@ import {
 	getActiveView,
 	restoreView,
 	getActiveViewEntry,
-	moveActiveView,
+	moveView,
 	normalizeViewConfig,
 	normalizeViewConfigForFields,
 	prepareViewConfigForStorage,
@@ -32,10 +32,9 @@ describe( 'collection view config', () => {
 		const viewConfig = normalizeViewConfig( null, { legacyView } );
 
 		expect( viewConfig.active_view ).toBe( 'default' );
-		expect( viewConfig.default_view.search ).toBe( '' );
 		expect( viewConfig.view_list ).toHaveLength( 1 );
 		expect( viewConfig.view_list[ 0 ].title ).toBe( 'Table' );
-		expect( viewConfig.view_list[ 0 ].view.search ).toBe( 'books' );
+		expect( viewConfig.view_list[ 0 ].view.search ).toBeUndefined();
 		expect( viewConfig.view_list[ 0 ].view.rowDetailMode ).toBe( 'modal' );
 		expect( viewConfig.default_view ).toEqual(
 			createDefaultViewConfig().default_view
@@ -170,11 +169,11 @@ describe( 'collection view config', () => {
 
 		const next = updateActiveView(
 			viewConfig,
-			createDefaultView( { search: 'active only' } )
+			createDefaultView( { rowDetailMode: 'modal' } )
 		);
 
-		expect( next.view_list[ 0 ].view.search ).toBe( '' );
-		expect( next.view_list[ 1 ].view.search ).toBe( 'active only' );
+		expect( next.view_list[ 0 ].view.rowDetailMode ).toBe( 'side' );
+		expect( next.view_list[ 1 ].view.rowDetailMode ).toBe( 'modal' );
 		expect( getActiveView( next ).fields ).toEqual( [] );
 	} );
 
@@ -184,6 +183,43 @@ describe( 'collection view config', () => {
 		expect( next.view_list ).toHaveLength( 2 );
 		expect( next.active_view ).toBe( 'view-1' );
 		expect( getActiveView( next ).fields ).toEqual( [] );
+	} );
+
+	it( 'adds a view with the layout picked, named after it unless named', () => {
+		const board = addNamedView( createDefaultViewConfig(), {
+			type: 'board',
+		} );
+		const named = addNamedView( board, { type: 'grid', title: 'Shelf' } );
+		const table = addNamedView( named );
+
+		expect( named.view_list.map( ( entry ) => entry.title ) ).toEqual( [
+			'Table',
+			'Board',
+			'Shelf',
+		] );
+		expect( getActiveView( named ).type ).toBe( 'grid' );
+		expect( getActiveView( named ).layout ).toEqual(
+			createDefaultView().layoutByType.grid
+		);
+		expect( getActiveView( table ).fields ).toEqual( [] );
+		expect( getActiveViewEntry( table ).title ).toBe( 'Table 2' );
+	} );
+
+	it( 'moves a view to another place', () => {
+		const viewConfig = addNamedView(
+			addNamedView( createDefaultViewConfig() )
+		);
+
+		const next = moveView( viewConfig, 'view-2', 0 );
+
+		expect( next.view_list.map( ( entry ) => entry.slug ) ).toEqual( [
+			'view-2',
+			'default',
+			'view-1',
+		] );
+		expect( moveView( viewConfig, 'view-2', 3 ) ).toEqual(
+			normalizeViewConfig( viewConfig )
+		);
 	} );
 
 	it( 'renames the active view', () => {
@@ -244,25 +280,10 @@ describe( 'collection view config', () => {
 		expect( restored.active_view ).toBe( 'view-2' );
 	} );
 
-	it( 'moves the active view in the ordered list', () => {
-		const viewConfig = setActiveView(
-			addNamedView( addNamedView( createDefaultViewConfig() ) ),
-			'view-1'
-		);
-		const next = moveActiveView( viewConfig, 1 );
-
-		expect( next.view_list.map( ( view ) => view.slug ) ).toEqual( [
-			'default',
-			'view-2',
-			'view-1',
-		] );
-		expect( next.active_view ).toBe( 'view-1' );
-	} );
-
-	it( 'keeps search but strips the current page before storage', () => {
+	it( 'strips the view on screen, the current page and the search before storage', () => {
 		const next = prepareViewConfigForStorage(
 			updateActiveView(
-				createDefaultViewConfig(),
+				addNamedView( createDefaultViewConfig() ),
 				createDefaultView( {
 					page: 3,
 					search: 'draft',
@@ -271,12 +292,13 @@ describe( 'collection view config', () => {
 			)
 		);
 
-		expect( next.view_list[ 0 ].view.page ).toBeUndefined();
-		expect( next.view_list[ 0 ].view.search ).toBe( 'draft' );
-		expect( next.view_list[ 0 ].view.rowDetailMode ).toBe( 'full' );
+		expect( next ).not.toHaveProperty( 'active_view' );
+		expect( next.view_list[ 1 ].view.page ).toBeUndefined();
+		expect( next.view_list[ 1 ].view.search ).toBeUndefined();
+		expect( next.view_list[ 1 ].view.rowDetailMode ).toBe( 'full' );
 	} );
 
-	it( 'treats page-only changes as the same stored config', () => {
+	it( 'treats view on screen, page and search changes as the same stored config', () => {
 		const viewConfig = updateActiveView(
 			createDefaultViewConfig(),
 			createDefaultView( { fields: [ 'title' ] } )
@@ -289,21 +311,26 @@ describe( 'collection view config', () => {
 					view: {
 						...viewConfig.view_list[ 0 ].view,
 						page: 4,
+						search: 'passing',
 					},
 				},
 			],
 		};
+		const withSecondView = addNamedView( viewConfig );
 
 		expect( viewConfigsEqual( viewConfig, runtimeOnly ) ).toBe( true );
+		expect(
+			viewConfigsEqual(
+				withSecondView,
+				setActiveView( withSecondView, 'default' )
+			)
+		).toBe( true );
 		expect(
 			viewConfigsEqual(
 				viewConfig,
 				updateActiveView(
 					viewConfig,
-					createDefaultView( {
-						fields: [ 'title' ],
-						search: 'saved',
-					} )
+					createDefaultView( { fields: [ 'title', 'status' ] } )
 				)
 			)
 		).toBe( false );

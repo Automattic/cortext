@@ -1,5 +1,5 @@
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { useEntityRecords } from '@wordpress/core-data';
+import { useEntityRecord, useEntityRecords } from '@wordpress/core-data';
 import { __ } from '@wordpress/i18n';
 import {
 	lazy,
@@ -31,6 +31,7 @@ import { RowMutationContext } from '../components/EditableCell';
 import ExperimentsPane from '../components/ExperimentsPane';
 import ImportPane from '../components/ImportPane';
 import PublishedDocumentsPane from '../components/PublishedDocumentsPane';
+import TemplatesPane from '../components/TemplatesPane';
 import TraitsPane from '../components/TraitsPane';
 import LifecycleView from '../components/lifecycle/LifecycleView';
 import { ARCHIVED, TRASH } from '../components/lifecycle/lifecycleStates';
@@ -53,6 +54,7 @@ import { useRecents } from '../hooks/useRecents';
 import { useWorkspaceHome } from '../hooks/useWorkspaceHome';
 import useCollectionFields from '../hooks/useCollectionFields';
 import { notifySidebarTreeChanged } from '../hooks/sidebarTreeInvalidation';
+import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import EmptyState from './EmptyState';
 import { computeDocumentUri, useResolveDocument } from './useResolveEntity';
 import { init, parseTarget, reducer } from './entityRouteReducer';
@@ -197,7 +199,17 @@ export default function EntityRoute( { history } ) {
 	const isWorkspaceEmpty = ! isResolvingPages && ( pages?.length ?? 0 ) === 0;
 
 	const [ state, rawDispatch ] = useReducer( reducer, target, init );
-	const { active, mountedDocumentId, displayedDocumentId } = state;
+	const {
+		active,
+		mountedDocumentId,
+		mountedPostType,
+		displayedDocumentId,
+		displayedPostType,
+	} = state;
+	// A template opens in the same canvas as a document, but it's loaded as
+	// it is: it has no place in the tree or collections to look up.
+	const isTemplateTarget =
+		target.kind === 'document' && target.postType === TEMPLATE_POST_TYPE;
 	const { request: surfaceFocusRequest, consume: consumeSurfaceFocus } =
 		useSurfaceFocusIntent();
 	const completeSurfaceFocus = useCallback(
@@ -274,6 +286,7 @@ export default function EntityRoute( { history } ) {
 			after.active.kind === 'traits' ||
 			after.active.kind === 'experiments' ||
 			after.active.kind === 'import' ||
+			after.active.kind === 'templates' ||
 			after.active.kind === 'published' ||
 			after.active.kind === 'trash' ||
 			after.active.kind === 'archived'
@@ -287,8 +300,15 @@ export default function EntityRoute( { history } ) {
 	}, [] );
 
 	const documentResolution = useResolveDocument(
-		target.kind === 'document' ? target.tail : ''
+		target.kind === 'document' && ! isTemplateTarget ? target.tail : ''
 	);
+	const { record: targetTemplate, hasResolved: hasTemplateResolved } =
+		useEntityRecord(
+			'postType',
+			TEMPLATE_POST_TYPE,
+			isTemplateTarget ? target.id : 0,
+			{ enabled: isTemplateTarget }
+		);
 
 	// For document targets that turn out to be rows, we still need a collection
 	// field schema for the property panel. Prefer the collection the row was
@@ -433,6 +453,7 @@ export default function EntityRoute( { history } ) {
 	useEffect( () => {
 		if (
 			target.kind !== 'document' ||
+			isTemplateTarget ||
 			target.id === null ||
 			committedDocumentId !== target.id
 		) {
@@ -451,6 +472,7 @@ export default function EntityRoute( { history } ) {
 			dispatch( {
 				type: 'DOCUMENT_RESOLVED',
 				id: entity.id,
+				postType: POST_TYPE,
 			} );
 			// Rows touch recents in the row-specific effect below, which also
 			// passes the collection the row's properties come from. Everything
@@ -470,10 +492,33 @@ export default function EntityRoute( { history } ) {
 		}
 	}, [
 		target,
+		isTemplateTarget,
 		committedDocumentId,
 		documentResolution,
 		dispatch,
 		touchRecent,
+	] );
+
+	useEffect( () => {
+		if ( ! isTemplateTarget || committedDocumentId !== target.id ) {
+			return;
+		}
+		if ( targetTemplate?.id === target.id ) {
+			dispatch( {
+				type: 'DOCUMENT_RESOLVED',
+				id: target.id,
+				postType: TEMPLATE_POST_TYPE,
+			} );
+		} else if ( hasTemplateResolved ) {
+			dispatch( { type: 'DOCUMENT_NOT_FOUND', id: target.id } );
+		}
+	}, [
+		isTemplateTarget,
+		committedDocumentId,
+		target.id,
+		targetTemplate?.id,
+		hasTemplateResolved,
+		dispatch,
 	] );
 
 	useEffect( () => {
@@ -502,8 +547,8 @@ export default function EntityRoute( { history } ) {
 	] );
 
 	const handleDocumentDisplayed = useCallback(
-		( id ) => {
-			dispatch( { type: 'DOCUMENT_DISPLAYED', id } );
+		( id, postType ) => {
+			dispatch( { type: 'DOCUMENT_DISPLAYED', id, postType } );
 		},
 		[ dispatch ]
 	);
@@ -577,7 +622,7 @@ export default function EntityRoute( { history } ) {
 			<Suspense fallback={ <CanvasSkeleton /> }>
 				<Canvas
 					postId={ editorPostId }
-					postType={ POST_TYPE }
+					postType={ mountedPostType ?? POST_TYPE }
 					collectionId={ editorRowContext?.collectionId }
 					fields={ editorRowContext?.fields }
 					allFields={ editorRowContext?.allFields }
@@ -608,6 +653,15 @@ export default function EntityRoute( { history } ) {
 				paintedOpenedFromCollectionId={
 					paintedRowContext?.openedFromCollectionId ?? null
 				}
+				paintedPostType={
+					paintedDocumentId !== null ? displayedPostType : null
+				}
+				templatesList={
+					active.kind === 'templates' &&
+					state.target.kind === 'templates'
+						? { collectionId: state.target.collectionId }
+						: null
+				}
 			/>
 			<div className="cortext-workspace" data-target-kind={ target.kind }>
 				{ showWorkspaceProgress && (
@@ -633,6 +687,16 @@ export default function EntityRoute( { history } ) {
 				) : null }
 				<WorkspacePane active={ active.kind === 'traits' }>
 					<TraitsPane isActive={ active.kind === 'traits' } />
+				</WorkspacePane>
+				<WorkspacePane active={ active.kind === 'templates' }>
+					<TemplatesPane
+						isActive={ active.kind === 'templates' }
+						collectionId={
+							state.target.kind === 'templates'
+								? state.target.collectionId
+								: null
+						}
+					/>
 				</WorkspacePane>
 				<WorkspacePane active={ active.kind === 'experiments' }>
 					<ExperimentsPane />

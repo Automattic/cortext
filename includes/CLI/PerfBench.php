@@ -200,7 +200,7 @@ final class PerfBench {
 	 * Summarizes measured samples.
 	 *
 	 * @param array<int,array{latency_ms:float,sql_queries:int,memory_bytes:int,payload_bytes:int}> $samples Samples.
-	 * @return array<string,int|float>
+	 * @return array<string,int|float|array<int,float>>
 	 */
 	public static function summarize_samples( array $samples ): array {
 		$latencies = array_column( $samples, 'latency_ms' );
@@ -210,6 +210,7 @@ final class PerfBench {
 
 		return array(
 			'runs'              => count( $samples ),
+			'latencies_ms'      => array_map( static fn( $latency ) => round( (float) $latency, 3 ), $latencies ),
 			'p50_ms'            => round( (float) self::percentile( $latencies, 50 ), 3 ),
 			'p95_ms'            => round( (float) self::percentile( $latencies, 95 ), 3 ),
 			'mad_ms'            => round( (float) self::mad( $latencies ), 3 ),
@@ -225,8 +226,8 @@ final class PerfBench {
 	/**
 	 * Checks each summary against its budget.
 	 *
-	 * @param array<string,array<string,int|float|string>> $scenarios Scenario summaries keyed by scenario ID.
-	 * @param array<string,mixed>                          $budget    Decoded budget file.
+	 * @param array<string,array<string,mixed>> $scenarios Scenario summaries keyed by scenario ID.
+	 * @param array<string,mixed>               $budget    Decoded budget file.
 	 * @return array{scenarios:array<string,array<string,mixed>>,passed:bool,failures:array<int,array<string,mixed>>}
 	 */
 	public static function apply_budgets( array $scenarios, array $budget ): array {
@@ -242,7 +243,8 @@ final class PerfBench {
 				: array();
 			$scenario_failure = array();
 
-			foreach ( array( 'p95_ms', 'sql_queries_p95', 'memory_bytes_p95', 'payload_bytes_p95' ) as $metric ) {
+			// Latency depends on the runner, so it is reported but never gated.
+			foreach ( array( 'sql_queries_p95', 'memory_bytes_p95', 'payload_bytes_p95' ) as $metric ) {
 				if ( ! isset( $limits[ $metric ], $summary[ $metric ] ) ) {
 					continue;
 				}

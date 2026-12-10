@@ -238,7 +238,7 @@ export function formatDateValue( value, type, format ) {
 // Formats a start and an optional end, collapsing to one date when the
 // two read the same. A range with times inside one day names the day once,
 // like a meeting from 10:00 AM to 11:00 AM.
-function formatDateRangeValue( start, end, type, format ) {
+export function formatDateRangeValue( start, end, type, format ) {
 	const from = start ? formatDateValue( start, type, format ) : '';
 	const to = end ? formatDateValue( end, type, format ) : '';
 	if ( ! from || ! to || from === to ) {

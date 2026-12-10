@@ -138,3 +138,104 @@ describe( 'FormulaConfig localized system field suggestions', () => {
 		}
 	} );
 } );
+
+describe( 'FormulaConfig functions', () => {
+	let originalRequestAnimationFrame;
+
+	beforeEach( () => {
+		useCollectionFieldsContext.mockReturnValue( { fields: [] } );
+		originalRequestAnimationFrame = window.requestAnimationFrame;
+		window.requestAnimationFrame = ( callback ) => callback();
+	} );
+
+	afterEach( () => {
+		window.requestAnimationFrame = originalRequestAnimationFrame;
+	} );
+
+	it( 'completes a function called on a value', () => {
+		render( <FormulaConfig onBack={ jest.fn() } onSubmit={ jest.fn() } /> );
+
+		const editor = screen.getByLabelText( 'Formula' );
+		fireEvent.change( editor, {
+			target: { value: '"7".padS', selectionStart: 8 },
+		} );
+		fireEvent.mouseDown(
+			screen.getByRole( 'option', { name: /padStart/ } )
+		);
+
+		expect( editor ).toHaveValue( '"7".padStart()' );
+	} );
+
+	it( 'highlights word operators and names a formula binds', () => {
+		const { container } = render(
+			<FormulaConfig onBack={ jest.fn() } onSubmit={ jest.fn() } />
+		);
+
+		fireEvent.change( screen.getByLabelText( 'Formula' ), {
+			target: {
+				value: 'let(x, 1, x > 0 and nope(x))',
+				selectionStart: 0,
+			},
+		} );
+
+		const tokens = ( type ) =>
+			Array.from(
+				container.querySelectorAll(
+					`.cortext-formula-token--${ type }`
+				)
+			).map( ( token ) => token.textContent );
+		expect( tokens( 'operator' ) ).toContain( 'and' );
+		expect( tokens( 'function' ) ).toContain( 'let' );
+		expect( tokens( 'plain' ) ).toContain( 'x' );
+		expect( tokens( 'unknown' ) ).toEqual( [ 'nope' ] );
+	} );
+
+	it( 'suggests multi-select and relation properties but not rollups', () => {
+		useCollectionFieldsContext.mockReturnValue( {
+			fields: [
+				{ cortextType: 'multiselect', label: 'Tags', recordId: 7 },
+				{ cortextType: 'relation', label: 'Tasks', recordId: 8 },
+				{ cortextType: 'rollup', label: 'Task count', recordId: 9 },
+			],
+		} );
+		render( <FormulaConfig onBack={ jest.fn() } onSubmit={ jest.fn() } /> );
+
+		fireEvent.change( screen.getByLabelText( 'Formula' ), {
+			target: { value: 'prop("Ta', selectionStart: 8 },
+		} );
+
+		expect(
+			screen.getByRole( 'option', { name: /Tags/ } )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'option', { name: /^Tasks/ } )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'option', { name: /Task count/ } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'lists every function in the reference by section', () => {
+		render( <FormulaConfig onBack={ jest.fn() } onSubmit={ jest.fn() } /> );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Show formula reference' } )
+		);
+
+		const numbers = screen
+			.getByRole( 'heading', { name: 'Numbers' } )
+			.closest( 'section' );
+		expect( numbers ).toHaveTextContent( 'round(number, decimals)' );
+		expect( numbers ).not.toHaveTextContent( 'dateAdd' );
+		expect(
+			screen
+				.getByRole( 'heading', { name: 'Dates' } )
+				.closest( 'section' )
+		).toHaveTextContent( 'dateAdd(date, amount, "days")' );
+		expect(
+			screen
+				.getByRole( 'heading', { name: 'Lists' } )
+				.closest( 'section' )
+		).toHaveTextContent( 'filter(list, condition)' );
+	} );
+} );
