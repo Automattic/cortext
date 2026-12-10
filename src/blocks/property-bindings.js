@@ -9,11 +9,12 @@ import { store as coreStore } from '@wordpress/core-data';
 import { useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import { escapeHTML } from '@wordpress/escape-html';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 
 import { parseDocumentIcon } from '../components/DocumentIcon';
 import { propertyKey, propertyText } from '../utils/propertyText';
 import { selectRowPropertyFields } from '../utils/rowPropertyFields';
+import { TEMPLATE_POST_TYPE } from '../templates/actions';
 
 export const PROPERTY_BINDINGS_SOURCE = 'cortext/property';
 
@@ -49,23 +50,39 @@ export const propertyBindingsSource = {
 	label: __( 'Document property', 'cortext' ),
 	usesContext: [ 'postId', 'postType' ],
 	getValues( { select, context, clientId, bindings } ) {
-		const fields = selectRowPropertyFields( select, context?.postId ) ?? [];
+		const fields =
+			selectRowPropertyFields(
+				select,
+				context?.postId,
+				context?.postType
+			) ?? [];
 		const blockName = select( blockEditorStore ).getBlockName( clientId );
-		const record = select( coreStore ).getEditedEntityRecord(
-			'postType',
-			context?.postType,
-			context?.postId
-		);
+		// A template has no values of its own: each row fills in its own, so
+		// text shows the property's name as a blank, and links stay empty.
+		const isTemplate = context?.postType === TEMPLATE_POST_TYPE;
+		const record = isTemplate
+			? null
+			: select( coreStore ).getEditedEntityRecord(
+					'postType',
+					context?.postType,
+					context?.postId
+			  );
 		const values = {};
 		for ( const [ attribute, binding ] of Object.entries( bindings ) ) {
 			const field = fields.find(
 				( entry ) => propertyKey( entry ) === binding.args?.key
 			);
-			const text = field
-				? propertyText( field, record, {
-						raw: RAW_ATTRIBUTES.has( attribute ),
-				  } )
-				: '';
+			let text = '';
+			if ( field && isTemplate ) {
+				text = RAW_ATTRIBUTES.has( attribute )
+					? ''
+					: /* translators: %s: property name. */
+					  sprintf( __( '[%s]', 'cortext' ), field.label );
+			} else if ( field ) {
+				text = propertyText( field, record, {
+					raw: RAW_ATTRIBUTES.has( attribute ),
+				} );
+			}
 			values[ attribute ] = isRichText( blockName, attribute )
 				? escapeHTML( text )
 				: text;
@@ -74,13 +91,17 @@ export const propertyBindingsSource = {
 	},
 	canUserEditValue: () => false,
 	getFieldsList( { select, context } ) {
-		return ( selectRowPropertyFields( select, context?.postId ) ?? [] ).map(
-			( field ) => ( {
-				label: propertyFieldLabel( field ),
-				type: 'string',
-				args: { key: propertyKey( field ) },
-			} )
-		);
+		return (
+			selectRowPropertyFields(
+				select,
+				context?.postId,
+				context?.postType
+			) ?? []
+		).map( ( field ) => ( {
+			label: propertyFieldLabel( field ),
+			type: 'string',
+			args: { key: propertyKey( field ) },
+		} ) );
 	},
 };
 
@@ -91,8 +112,11 @@ registerBlockBindingsSource( propertyBindingsSource );
 // a picker opened before the fields load would stay empty.
 export function PropertyBindingsFields() {
 	useSelect( ( select ) => {
-		const postId = select( editorStore ).getCurrentPostId();
-		return postId ? selectRowPropertyFields( select, postId ) : null;
+		const { getCurrentPostId, getCurrentPostType } = select( editorStore );
+		const postId = getCurrentPostId();
+		return postId
+			? selectRowPropertyFields( select, postId, getCurrentPostType() )
+			: null;
 	}, [] );
 	return null;
 }

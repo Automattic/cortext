@@ -379,5 +379,40 @@ describe( 'cortext/property bindings source', () => {
 				)
 			).toEqual( { fields: [], isPartial: false } );
 		} );
+
+		const templateContext = {
+			postId: TEMPLATE_ID,
+			postType: 'crtxt_template',
+		};
+
+		it( "lists the collection's properties in the picker", () => {
+			const fields = propertyBindingsSource.getFieldsList( {
+				select: templateSelect( COLLECTION_ID ),
+				context: templateContext,
+			} );
+
+			expect( fields.map( ( field ) => field.label ) ).toEqual( [
+				'Website',
+				'Pages',
+				'Created',
+				'Created by',
+				'Last edited',
+				'Last edited by',
+			] );
+		} );
+
+		it( 'shows each property as a blank, and leaves links empty', () => {
+			const values = propertyBindingsSource.getValues( {
+				select: templateSelect( COLLECTION_ID ),
+				context: templateContext,
+				clientId: BLOCK_CLIENT_ID,
+				bindings: {
+					content: { args: { key: '12' } },
+					url: { args: { key: '11' } },
+				},
+			} );
+
+			expect( values ).toEqual( { content: '[Pages]', url: '' } );
+		} );
 	} );
 } );

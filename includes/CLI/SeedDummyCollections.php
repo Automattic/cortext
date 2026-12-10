@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit;
 use Cortext\CLI\Dev\SeedImageFetcher;
 use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
+use Cortext\Editor\PropertyBindings;
 use Cortext\FieldValues\FieldValueStore;
 use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
@@ -42,6 +43,11 @@ final class SeedDummyCollections {
 
 	private const WORKSPACE_HOME_META_KEY = 'cortext_workspace_home';
 	private const FAVORITES_META_KEY      = 'cortext_favorites';
+
+	// Marks a binding key that names a property instead of its ID, until the
+	// template knows its collection.
+	private const BOUND_PROPERTY_PREFIX = 'property:';
+
 	/**
 	 * Marks a sample example the seeder applies only once (a default, a
 	 * trait, an archive, a lock), so someone who undoes it keeps it undone.
@@ -7910,6 +7916,8 @@ final class SeedDummyCollections {
 				'content' => array(
 					// Each `{Property}` becomes a reference that new rows fill in.
 					$this->paragraph( 'Status {Status}, due {Due}, assigned to {Assignee}.' ),
+					// Links to each new bug's own URL.
+					$this->bound_button( 'Open the page', 'URL' ),
 					$this->heading( 'Steps to reproduce' ),
 					$this->list_block( array( 'Open the page', 'Click the button', 'See the error' ), true ),
 					$this->heading( 'Expected' ),
@@ -8014,7 +8022,10 @@ final class SeedDummyCollections {
 						'post_type'    => Template::POST_TYPE,
 						'post_status'  => 'private',
 						'post_title'   => $spec['title'],
-						'post_content' => $this->with_property_references( $this->page_content( $spec['content'] ), $collection_id ),
+						'post_content' => $this->with_property_bindings(
+							$this->with_property_references( $this->page_content( $spec['content'] ), $collection_id ),
+							$collection_id
+						),
 						'meta_input'   => array(
 							Template::META_KIND          => $spec['kind'],
 							Template::META_COLLECTION_ID => $collection_id,
@@ -8061,6 +8072,70 @@ final class SeedDummyCollections {
 				: $matches[0],
 			$content
 		);
+	}
+
+	/**
+	 * A button whose link is one of the row's properties, for a row template.
+	 * `with_property_bindings()` swaps the property's name for its ID.
+	 *
+	 * @param string $text     Button text.
+	 * @param string $property Name of the property the link comes from.
+	 */
+	private function bound_button( string $text, string $property ): string {
+		$attributes = array(
+			'metadata' => array(
+				'bindings' => array(
+					'url' => array(
+						'source' => PropertyBindings::SOURCE,
+						'args'   => array( 'key' => self::BOUND_PROPERTY_PREFIX . $property ),
+					),
+				),
+			),
+		);
+		return sprintf(
+			'<!-- wp:buttons --><div class="wp-block-buttons"><!-- wp:button %s --><div class="wp-block-button"><a class="wp-block-button__link wp-element-button">%s</a></div><!-- /wp:button --></div><!-- /wp:buttons -->',
+			wp_json_encode( $attributes, JSON_UNESCAPED_SLASHES ),
+			esc_html( $text )
+		);
+	}
+
+	/**
+	 * Points each binding from `bound_button()` at the property of the
+	 * collection with that name. A name the collection doesn't have leaves
+	 * the block unbound.
+	 *
+	 * @param string $content       Template content.
+	 * @param int    $collection_id Collection the template is for.
+	 */
+	private function with_property_bindings( string $content, int $collection_id ): string {
+		if ( ! str_contains( $content, self::BOUND_PROPERTY_PREFIX ) ) {
+			return $content;
+		}
+		$ids_by_title = $collection_id > 0 ? $this->attached_fields_by_title( $collection_id ) : array();
+		$blocks       = parse_blocks( $content );
+		$resolve      = static function ( array $block ) use ( &$resolve, $ids_by_title ): array {
+			foreach ( $block['attrs']['metadata']['bindings'] ?? array() as $attribute => $binding ) {
+				$key = (string) ( $binding['args']['key'] ?? '' );
+				if ( ! str_starts_with( $key, self::BOUND_PROPERTY_PREFIX ) ) {
+					continue;
+				}
+				$title = substr( $key, strlen( self::BOUND_PROPERTY_PREFIX ) );
+				if ( isset( $ids_by_title[ $title ] ) ) {
+					$block['attrs']['metadata']['bindings'][ $attribute ]['args']['key'] = (string) $ids_by_title[ $title ];
+				} else {
+					unset( $block['attrs']['metadata']['bindings'][ $attribute ] );
+				}
+			}
+			if ( isset( $block['attrs']['metadata'] ) && empty( $block['attrs']['metadata']['bindings'] ) ) {
+				unset( $block['attrs']['metadata']['bindings'] );
+				if ( empty( $block['attrs']['metadata'] ) ) {
+					unset( $block['attrs']['metadata'] );
+				}
+			}
+			$block['innerBlocks'] = array_map( $resolve, $block['innerBlocks'] );
+			return $block;
+		};
+		return serialize_blocks( array_map( $resolve, $blocks ) );
 	}
 
 	private function find_template( string $kind, int $collection_id, string $title ): int {
