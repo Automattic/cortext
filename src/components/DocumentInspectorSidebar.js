@@ -77,6 +77,7 @@ import {
 	unfreezeDocument,
 } from '../documents/actions';
 import { useActiveEditor } from './ActiveEditorContext';
+import { CollectionColorControl } from './CollectionColor';
 
 const { Tabs } = unlock( componentsPrivateApis );
 
@@ -778,10 +779,16 @@ export function DocumentInspectorContent( {
 						title={ __( 'Identity', 'cortext' ) }
 					>
 						{ isCollection && (
-							<CollectionSingularNameControl
-								postId={ postId }
-								postType={ postType }
-							/>
+							<>
+								<CollectionSingularNameControl
+									postId={ postId }
+									postType={ postType }
+								/>
+								<CollectionColorControl
+									postId={ postId }
+									postType={ postType }
+								/>
+							</>
 						) }
 					</PageIdentityInspectorPanel>
 				</InspectorFrame>

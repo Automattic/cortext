@@ -138,6 +138,27 @@ labels that are the writer's own. Column headers and property names
 repeat on every document and get scanned rather than read, so they keep
 the interface's font, in the canvas too (`_labels.scss`).
 
+## Collection colors
+
+Each collection takes one of the palette's six hues (`spectrum`, in order:
+pink, amber, green, cyan, blue, violet), stored as an index in its
+`cortext_collection_color` meta so it follows the palette. Every way of
+making a collection ends in `TraitTaxonomy::ensure_mirror_term()`, which
+gives a new one the next hue in order (the `cortext_next_collection_color`
+option); a duplicate is a new collection and gets the next one too. A
+collection from before colors has none stored, and its id picks one
+(`Document::collection_color()`), so nothing needs migrating.
+
+The palette prints the hues as `--cortext-collection-0` to `5` and the
+band's height as `--cortext-collection-band`. A palette without hues clears
+them (`initial`), so the default palette's on `:root` don't show through:
+collections keep neutral chips and have no band, and there's no color to
+pick. The color shows as a band at the top of the collection
+(`CollectionColor.js`), on the chips of a relation's linked documents (the
+color of the relation's collection, `collectionColor` in each reference)
+and on the collection's icon in the Traits view. It's changed from
+"Collection color" in the inspector, or from "Color" beside the title.
+
 ## Published pages
 
 The Appearance view has a site-wide choice for published documents

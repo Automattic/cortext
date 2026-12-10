@@ -15,7 +15,15 @@
 				"accent": "#1a7f37",
 				"on-accent": "#fff",
 				"danger": "#cc1818"
-			}
+			},
+			"spectrum": [
+				"#e9615c",
+				"#b28607",
+				"#3ba045",
+				"#019ca3",
+				"#478ee6",
+				"#c56ebe"
+			]
 		},
 		{
 			"slug": "console-dark",
@@ -30,7 +38,15 @@
 				"accent": "#4ade80",
 				"on-accent": "#0b0d0b",
 				"danger": "#f86368"
-			}
+			},
+			"spectrum": [
+				"#f66d67",
+				"#c69612",
+				"#54b85b",
+				"#2bb3b9",
+				"#59a0f9",
+				"#d179ca"
+			]
 		}
 	]
 }

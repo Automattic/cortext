@@ -16,7 +16,15 @@
 				"on-accent": "#fff",
 				"selection": "rgba(0, 0, 0, 0.06)",
 				"danger": "#cc1818"
-			}
+			},
+			"spectrum": [
+				"#ec5a7f",
+				"#c37f00",
+				"#09a079",
+				"#0099c0",
+				"#6686f7",
+				"#a078e9"
+			]
 		},
 		{
 			"slug": "cortext-gray-dark",
@@ -32,7 +40,15 @@
 				"on-accent": "#0a1530",
 				"selection": "rgba(255, 255, 255, 0.08)",
 				"danger": "#f86368"
-			}
+			},
+			"spectrum": [
+				"#ff8fa8",
+				"#ffc46b",
+				"#6fdcb6",
+				"#5fd3f5",
+				"#8da5ff",
+				"#c6a6ff"
+			]
 		}
 	]
 }

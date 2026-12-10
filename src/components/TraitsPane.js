@@ -23,6 +23,7 @@ import TemplatesManagerModal from './TemplatesManagerModal';
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../hooks/useDelayedFlag';
+import { collectionColorStyle } from '../documents/collectionColor';
 
 // The two counts are short, so they get narrow columns and the text columns
 // keep the room.
@@ -130,6 +131,7 @@ function TraitChips( { traits, openPath, labelFor } ) {
 				<Button
 					key={ trait.id }
 					className="cortext-traits-pane__link"
+					style={ collectionColorStyle( trait.color ) }
 					label={ labelFor?.( trait ) }
 					showTooltip={ !! labelFor }
 					onClick={ () => openPath( trait.path ) }

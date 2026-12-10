@@ -17,6 +17,14 @@
 				"on-accent": "#fff",
 				"danger": "#c4295e"
 			},
+			"spectrum": [
+				"#e14775",
+				"#e16032",
+				"#cb7908",
+				"#269d69",
+				"#1c8ca8",
+				"#7058be"
+			],
 			"accents": {
 				"yellow": {
 					"accent": "#aa6506",
@@ -59,6 +67,14 @@
 				"on-accent": "#2d2a2e",
 				"danger": "#ff6188"
 			},
+			"spectrum": [
+				"#ff6188",
+				"#fc9867",
+				"#ffd866",
+				"#a9dc76",
+				"#78dce8",
+				"#ab9df2"
+			],
 			"accents": {
 				"yellow": {
 					"accent": "#ffd866",

@@ -190,6 +190,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 					),
 				),
 			),
+			'five hues'                            => array( $good + array( 'spectrum' => array( '#ec5a7f', '#c37f00', '#09a079', '#0099c0', '#6686f7' ) ) ),
 			'a depth with no label'                => array( $good + array( 'depths' => array( 'deep' => array( 'colors' => array( 'surface' => '#000000' ) ) ) ) ),
 			'an accent and a depth sharing a name' => array(
 				$good + array(
@@ -289,6 +290,20 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertSame( array(), self::contrast_failures( $variants ) );
 	}
 
+	public function test_palettes_with_hues_color_collections(): void {
+		$cortext = Themes::palettes()['cortext-light']['tokens'];
+		$nord    = Themes::palettes()['nord-light']['tokens'];
+
+		$this->assertSame( '#ec5a7f', $cortext['collection-0'] );
+		$this->assertSame( '#a078e9', $cortext['collection-5'] );
+		$this->assertSame( '4px', $cortext['collection-band'] );
+		// Without hues, they're cleared, and there's no band.
+		$this->assertSame( 'initial', $nord['collection-0'] );
+		$this->assertSame( '0px', $nord['collection-band'] );
+		// A variant keeps its palette's hues.
+		$this->assertSame( '#ec5a7f', Themes::palette( 'cortext-light--teal' )['tokens']['collection-0'] );
+	}
+
 	public function test_a_variant_repaints_the_accent_and_the_depth(): void {
 		$teal = Themes::palette( 'cortext-dark--teal' )['tokens'];
 		$deep = Themes::palette( 'cortext-dark--teal--deep' )['tokens'];
@@ -351,6 +366,11 @@ final class Test_Theming_Themes extends BaseTestCase {
 				'danger on hover' => array( $tokens['danger-strong'], $tokens['canvas-surface'], 4.5 ),
 				'sidebar danger'  => array( $sidebar['danger'] ?? $tokens['danger'], $sidebar['sidebar-surface'], 4.5 ),
 			);
+			// Each collection hue, where the palette has them, at 3:1 on the
+			// surface its chips and band sit on. The sidebar shows none.
+			for ( $index = 0; 'initial' !== ( $tokens[ 'collection-' . $index ] ?? 'initial' ); $index++ ) {
+				$pairs[ "hue $index" ] = array( $tokens[ 'collection-' . $index ], $tokens['canvas-surface'], 3.0 );
+			}
 			foreach ( $pairs as $name => list( $ink, $ground, $minimum ) ) {
 				if ( Color::contrast( $ink, $ground ) < $minimum ) {
 					$failures[] = "$id $name";

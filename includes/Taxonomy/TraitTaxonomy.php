@@ -278,11 +278,15 @@ final class TraitTaxonomy {
 		}
 		$slug = self::term_slug_for_trait( $document_id );
 		if ( ! get_term_by( 'slug', $slug, self::TAXONOMY ) ) {
-			wp_insert_term(
+			$term = wp_insert_term(
 				self::term_name_for_trait( $document_id ),
 				self::TAXONOMY,
 				array( 'slug' => $slug )
 			);
+			// Every way of making a collection ends here once.
+			if ( ! is_wp_error( $term ) ) {
+				Document::assign_collection_color( $document_id );
+			}
 		}
 		Document::seed_data_view_block( $document_id );
 	}

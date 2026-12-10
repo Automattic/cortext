@@ -74,6 +74,7 @@ import {
 	rememberRowDocumentContext,
 	rowDocumentContextForEditorPost,
 } from '../router/rowContextCache';
+import { CollectionBand } from './CollectionColor';
 
 function InserterToggle( { disabled = false } ) {
 	const isOpen = useSelect(
@@ -631,6 +632,12 @@ export function CanvasEditor( {
 					.join( ' ' ) }
 				content={
 					<>
+						{ isCollection ? (
+							<CollectionBand
+								postId={ post.id }
+								postType={ post.type ?? postType }
+							/>
+						) : null }
 						{ isTemplate ? (
 							<TemplateBar collection={ template.collection } />
 						) : (

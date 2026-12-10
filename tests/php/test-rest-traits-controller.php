@@ -28,6 +28,7 @@ final class Test_Rest_Traits_Controller extends BaseTestCase {
 		parent::set_up();
 
 		( new Document() )->register_post_type();
+		( new Document() )->register_collection_meta();
 		( new TraitTaxonomy() )->register_taxonomy();
 
 		$this->install_in_memory_term_store();
@@ -43,6 +44,34 @@ final class Test_Rest_Traits_Controller extends BaseTestCase {
 		$this->uninstall_in_memory_term_store();
 		wp_set_current_user( 0 );
 		parent::tear_down();
+	}
+
+	public function test_new_collections_take_the_hues_in_order(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		delete_option( Document::NEXT_COLLECTION_COLOR_OPTION );
+		$stored = array();
+		$shown  = array();
+		for ( $index = 0; $index < 7; $index++ ) {
+			$collection = $this->create_collection( "Collection $index" );
+			$stored[]   = get_post_meta( $collection, Document::COLLECTION_COLOR_META, true );
+			$shown[]    = $this->trait_by_id( $collection )['color'];
+		}
+
+		// Six hues, then around again, stored with each collection.
+		$this->assertSame( array( 0, 1, 2, 3, 4, 5, 0 ), array_map( 'intval', $stored ) );
+		$this->assertSame( array( 0, 1, 2, 3, 4, 5, 0 ), $shown );
+	}
+
+	public function test_a_collection_keeps_its_color_and_one_from_before_takes_its_ids(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$tasks = $this->create_collection( 'Tasks' );
+		update_post_meta( $tasks, Document::COLLECTION_COLOR_META, 4 );
+		// Making it a collection again doesn't pick another.
+		( new TraitTaxonomy() )->ensure_mirror_term( $tasks );
+		$this->assertSame( 4, $this->trait_by_id( $tasks )['color'] );
+
+		delete_post_meta( $tasks, Document::COLLECTION_COLOR_META );
+		$this->assertSame( $tasks % 6, $this->trait_by_id( $tasks )['color'] );
 	}
 
 	public function test_counts_documents_in_every_live_status(): void {

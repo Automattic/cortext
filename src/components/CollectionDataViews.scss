@@ -784,10 +784,13 @@ tr:has(.cortext-title-cell--is-opening)
 .cortext-relation-ref {
 	gap: $grid-unit-05;
 	text-decoration: none;
+	// Tinted with the linked document's collection color, where the palette
+	// has hues; gray otherwise, since the variable is then unset.
+	background: color-mix(in srgb, var(--cortext-ref-color, var(--cortext-gray-100)) 18%, var(--cortext-gray-100));
 
 	&:hover,
 	&:focus {
-		background: var(--cortext-gray-200);
+		background: color-mix(in srgb, var(--cortext-ref-color, var(--cortext-gray-200)) 28%, var(--cortext-gray-200));
 		box-shadow: none;
 		color: var(--cortext-gray-900);
 		outline: 0;
@@ -804,7 +807,7 @@ tr:has(.cortext-title-cell--is-opening)
 	flex: 0 0 auto;
 	width: 14px;
 	height: 14px;
-	color: var(--cortext-gray-700);
+	color: var(--cortext-ref-color, var(--cortext-gray-700));
 }
 
 .cortext-relation-ref__title {

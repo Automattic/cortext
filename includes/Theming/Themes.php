@@ -28,6 +28,8 @@ declare( strict_types=1 );
 
 namespace Cortext\Theming;
 
+use Cortext\PostType\Document;
+
 defined( 'ABSPATH' ) || exit;
 
 final class Themes {
@@ -337,6 +339,17 @@ final class Themes {
 				}
 				$clean[ $key ] = $options;
 			}
+		}
+		// Six hues for collections, in order: pink, amber, green, cyan, blue,
+		// violet.
+		if ( isset( $palette['spectrum'] ) ) {
+			$spectrum = is_array( $palette['spectrum'] ) && 6 === count( $palette['spectrum'] )
+				? self::sanitize_colors( array_values( $palette['spectrum'] ), range( 0, 5 ), range( 0, 5 ) )
+				: null;
+			if ( null === $spectrum ) {
+				return null;
+			}
+			$clean['spectrum'] = array_values( $spectrum );
 		}
 		// A variant's id names an accent and a depth by name alone.
 		if ( array() !== array_intersect_key( $clean['accents'] ?? array(), $clean['depths'] ?? array() ) ) {
@@ -1104,7 +1117,7 @@ final class Themes {
 			'family' => $family,
 			'scheme' => $palette['scheme'],
 			'pair'   => $pair,
-			'tokens' => self::tokens( $palette['colors'], 'dark' === $palette['scheme'] ),
+			'tokens' => self::tokens( $palette['colors'], 'dark' === $palette['scheme'] ) + self::collection_tokens( $palette['spectrum'] ?? array() ),
 		);
 
 		if ( isset( $palette['sidebarColors'] ) ) {
@@ -1200,6 +1213,24 @@ final class Themes {
 			'row-detail-hover-surface'     => $mix( 3 ),
 			'row-detail-pressed-surface'   => $mix( 7 ),
 		) + self::danger_tokens( $danger, $strong ) + self::option_tokens( $dark );
+	}
+
+	/**
+	 * A collection's color for each of the palette's six hues, and the band
+	 * that shows it at the top of the collection. Palettes without hues clear
+	 * them, so those of the default palette on `:root` don't show through:
+	 * collections keep their neutral chips and have no band.
+	 *
+	 * @param array<int, string> $spectrum Six hex colors, or none.
+	 * @return array<string, string>
+	 */
+	private static function collection_tokens( array $spectrum ): array {
+		$tokens = array( 'collection-band' => array() === $spectrum ? '0px' : '4px' );
+		for ( $index = 0; $index < Document::COLLECTION_COLORS; $index++ ) {
+			// `initial` leaves a custom property unset, so readers fall back.
+			$tokens[ 'collection-' . $index ] = $spectrum[ $index ] ?? 'initial';
+		}
+		return $tokens;
 	}
 
 	/**

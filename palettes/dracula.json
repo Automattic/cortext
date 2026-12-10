@@ -17,6 +17,14 @@
 				"on-accent": "#fffbeb",
 				"danger": "#c83727"
 			},
+			"spectrum": [
+				"#cb3a2a",
+				"#a34d14",
+				"#846e15",
+				"#14710a",
+				"#036a96",
+				"#644ac9"
+			],
 			"accents": {
 				"pink": {
 					"accent": "#a3144d",
@@ -55,6 +63,14 @@
 				"on-accent": "#282a36",
 				"danger": "#ff5555"
 			},
+			"spectrum": [
+				"#ff5555",
+				"#ffb86c",
+				"#f1fa8c",
+				"#50fa7b",
+				"#8be9fd",
+				"#bd93f9"
+			],
 			"accents": {
 				"pink": {
 					"accent": "#ff79c6",

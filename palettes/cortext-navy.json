@@ -18,7 +18,15 @@
 				"primary": "#0a1530",
 				"on-primary": "#55e6ff",
 				"danger": "#cc1818"
-			}
+			},
+			"spectrum": [
+				"#eb597e",
+				"#c27e00",
+				"#059f79",
+				"#0098bf",
+				"#6585f6",
+				"#9f77e8"
+			]
 		},
 		{
 			"slug": "cortext-navy-dark",
@@ -34,7 +42,15 @@
 				"on-accent": "#04101f",
 				"selection": "rgba(85, 230, 255, 0.12)",
 				"danger": "#f86368"
-			}
+			},
+			"spectrum": [
+				"#ff8fa8",
+				"#ffc46b",
+				"#6fdcb6",
+				"#5fd3f5",
+				"#8da5ff",
+				"#c6a6ff"
+			]
 		}
 	]
 }

@@ -10,6 +10,7 @@ import {
 } from './relationUtils';
 import { useDocumentPeekActions } from '../DocumentPeekProvider';
 import { useCurrentViewMode } from '../CurrentViewModeContext';
+import { collectionColorStyle } from '../../documents/collectionColor';
 
 export default function RelationReferences( { value } ) {
 	const { openDocument } = useDocumentPeekActions();
@@ -42,6 +43,7 @@ export default function RelationReferences( { value } ) {
 								: undefined
 						}
 						href={ rowHref( ref ) }
+						style={ collectionColorStyle( ref.collectionColor ) }
 						target="_top"
 						onClick={ ( event ) => {
 							event.stopPropagation();
