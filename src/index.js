@@ -1,3 +1,4 @@
+import apiFetch from '@wordpress/api-fetch';
 import { createRoot } from '@wordpress/element';
 
 import './index.scss';
@@ -5,9 +6,11 @@ import './components/registerBlocks';
 import './components/dataViewsFieldTerms';
 
 import { router, RouterProvider } from './router';
+import { parseRawNonceError } from './utils/parseRawNonceError';
 
 const root = document.getElementById( 'cortext-root' );
 if ( root ) {
+	apiFetch.use( parseRawNonceError );
 	window.cortextRouter = router;
 	createRoot( root ).render( <RouterProvider router={ router } /> );
 
