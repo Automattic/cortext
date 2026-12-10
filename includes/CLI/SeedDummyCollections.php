@@ -5811,8 +5811,8 @@ final class SeedDummyCollections {
 
 	/**
 	 * Named views config, shaped like the collection views endpoint payload.
-	 * Visitors and anyone opening it for the first time see the first view. A
-	 * view without a `title` is named after its layout.
+	 * Visitors and anyone opening it for the first time open on the first view.
+	 * A view without a `title` is named after its layout.
 	 *
 	 * @param int   $collection_id Collection document ID.
 	 * @param array $views         Each an array with an optional `title` and `view` overrides.

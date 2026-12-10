@@ -7,7 +7,7 @@
  * `default_layouts` and `view_list`, whose entries are `{ slug, title, view }`.
  * An embedded data-view block keeps it in its attributes; a collection's own
  * page keeps it in post meta. Which view is on screen belongs to each person
- * looking and isn't saved, so visitors see the first.
+ * looking and isn't saved, so everyone opens on the first.
  *
  * @package Cortext
  */
@@ -72,16 +72,6 @@ final class ViewConfig {
 
 		update_post_meta( $collection_id, self::META_KEY, wp_slash( $encoded ) );
 		return true;
-	}
-
-	/**
-	 * The first view of a normalized config, which visitors see.
-	 *
-	 * @param array $view_config Normalized view config.
-	 * @return array
-	 */
-	public static function first_view( array $view_config ): array {
-		return $view_config['view_list'][0]['view'];
 	}
 
 	/**
