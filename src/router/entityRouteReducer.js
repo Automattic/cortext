@@ -11,6 +11,20 @@ import {
 	parseIdFromUri,
 	parseSplatUri,
 } from './useResolveEntity';
+import { TEMPLATE_POST_TYPE } from '../templates/constants';
+import { parseTemplatesUri } from '../templates/uris';
+
+// Panes that paint right away, with nothing to resolve first.
+const STATIC_PANES = new Set( [
+	'empty',
+	'published',
+	'traits',
+	'experiments',
+	'import',
+	'templates',
+	'trash',
+	'archived',
+] );
 
 export function parseTarget( splat, options = {} ) {
 	const { publicWebAffordances = true } = options;
@@ -37,6 +51,22 @@ export function parseTarget( splat, options = {} ) {
 			return { kind: 'redirect', to: SETTINGS_IMPORT_URI, tail: '' };
 		}
 		return { kind: 'published', tail: '' };
+	}
+	const templates = parseTemplatesUri( splat );
+	if ( templates?.list ) {
+		return {
+			kind: 'templates',
+			collectionId: templates.collectionId,
+			tail: '',
+		};
+	}
+	if ( templates?.templateId ) {
+		return {
+			kind: 'document',
+			id: templates.templateId,
+			tail: '',
+			postType: TEMPLATE_POST_TYPE,
+		};
 	}
 	// `trash/<id>` and `archived/<id>` open that document in the canvas while
 	// the sidebar lists its view. `trash` and `archived` alone are the panes
@@ -70,10 +100,6 @@ function lifecycleOfUri( splat ) {
 	return null;
 }
 
-function isLifecyclePane( target ) {
-	return target.kind === 'trash' || target.kind === 'archived';
-}
-
 function isContentPane( active ) {
 	return active.kind === 'document';
 }
@@ -87,17 +113,7 @@ export function reducer( state, action ) {
 			const { target } = action;
 			let active = state.active;
 
-			if ( target.kind === 'empty' ) {
-				active = { kind: 'empty' };
-			} else if ( target.kind === 'published' ) {
-				active = { kind: 'published' };
-			} else if ( target.kind === 'traits' ) {
-				active = { kind: 'traits' };
-			} else if ( target.kind === 'experiments' ) {
-				active = { kind: 'experiments' };
-			} else if ( target.kind === 'import' ) {
-				active = { kind: 'import' };
-			} else if ( isLifecyclePane( target ) ) {
+			if ( STATIC_PANES.has( target.kind ) ) {
 				active = { kind: target.kind };
 			} else if ( target.kind === 'document' ) {
 				if ( target.id === null ) {
@@ -125,6 +141,7 @@ export function reducer( state, action ) {
 			const next = {
 				...state,
 				mountedDocumentId: action.id,
+				mountedPostType: action.postType ?? null,
 			};
 			if ( state.displayedDocumentId === action.id ) {
 				next.active = { kind: 'document', id: action.id };
@@ -146,7 +163,11 @@ export function reducer( state, action ) {
 		}
 
 		case 'DOCUMENT_DISPLAYED': {
-			const next = { ...state, displayedDocumentId: action.id };
+			const next = {
+				...state,
+				displayedDocumentId: action.id,
+				displayedPostType: action.postType ?? null,
+			};
 			if (
 				state.target.kind === 'document' &&
 				state.target.id === action.id &&
@@ -164,17 +185,7 @@ export function reducer( state, action ) {
 
 export function init( target ) {
 	let active;
-	if ( target.kind === 'empty' ) {
-		active = { kind: 'empty' };
-	} else if ( target.kind === 'published' ) {
-		active = { kind: 'published' };
-	} else if ( target.kind === 'traits' ) {
-		active = { kind: 'traits' };
-	} else if ( target.kind === 'experiments' ) {
-		active = { kind: 'experiments' };
-	} else if ( target.kind === 'import' ) {
-		active = { kind: 'import' };
-	} else if ( isLifecyclePane( target ) ) {
+	if ( STATIC_PANES.has( target.kind ) ) {
 		active = { kind: target.kind };
 	} else if ( target.kind === 'redirect' ) {
 		active = { kind: 'loading' };
@@ -187,6 +198,8 @@ export function init( target ) {
 		target,
 		active,
 		mountedDocumentId: null,
+		mountedPostType: null,
 		displayedDocumentId: null,
+		displayedPostType: null,
 	};
 }

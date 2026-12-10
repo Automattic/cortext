@@ -218,8 +218,12 @@ test.describe( 'Property references', () => {
 				.locator( '.cortext-templates-manager' )
 				.getByRole( 'button', { name: templateTitle } )
 				.click();
-			const editor = page.locator( '.cortext-template-editor-modal' );
-			const editorCanvas = editor.frameLocator( 'iframe' ).first();
+			await expect(
+				page.locator( '.cortext-template-bar' )
+			).toBeVisible();
+			const editorCanvas = page
+				.frameLocator( 'iframe[name="editor-canvas"]' )
+				.first();
 			const paragraph = editorCanvas
 				.locator( '[data-type="core/paragraph"]' )
 				.first();
@@ -246,7 +250,6 @@ test.describe( 'Property references', () => {
 					`data-crtxt-property="${ field.id }"`
 				);
 			} ).toPass( { timeout: 10_000 } );
-			await editor.getByRole( 'button', { name: 'Close' } ).click();
 
 			// A row made from it gets its own value in the saved text.
 			rowId = (

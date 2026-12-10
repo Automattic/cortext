@@ -155,20 +155,20 @@ test.describe( 'Templates', () => {
 			);
 		}
 	} );
-	test( 'keeps property defaults when a template is reopened', async ( {
+	test( 'edits a template full screen and creates a document from it', async ( {
 		page,
 		requestUtils,
 	} ) => {
 		const fixture = {};
 		const suffix = Date.now().toString( 36 ).slice( -4 );
-		const templateTitle = `E2E Reopen Template ${ suffix }`;
+		const templateTitle = `E2E Full Screen Template ${ suffix }`;
 
 		try {
 			const collection = await requestUtils.rest( {
 				method: 'POST',
 				path: '/wp/v2/crtxt_documents',
 				data: {
-					title: `E2E Reopen Rows ${ suffix }`,
+					title: `E2E Template Rows ${ suffix }`,
 					status: 'private',
 				},
 			} );
@@ -191,76 +191,146 @@ test.describe( 'Templates', () => {
 					kind: 'row',
 					collection_id: fixture.collectionId,
 					title: templateTitle,
+					content:
+						'<!-- wp:paragraph --><p>Steps to reproduce</p><!-- /wp:paragraph -->',
 				},
 			} );
 			fixture.templateId = template.template.id;
+			const stored = () =>
+				requestUtils.rest( {
+					path: `/wp/v2/crtxt_templates/${ fixture.templateId }`,
+					params: { context: 'edit' },
+				} );
 
 			const saved = await requestUtils.rest( {
 				path: `/wp/v2/crtxt_documents/${ fixture.collectionId }`,
 				params: { context: 'edit' },
 			} );
+			const collectionUri = `/${ saved.slug }-${ fixture.collectionId }`;
 			await page.goto(
 				`/wp-admin/admin.php?page=cortext&p=${ encodeURIComponent(
-					`/${ saved.slug }-${ fixture.collectionId }`
+					collectionUri
 				) }`
 			);
 			const canvas = page.frameLocator( 'iframe[name="editor-canvas"]' );
 			const menuToggle = canvas.getByRole( 'button', {
 				name: 'Choose how to create a document',
 			} );
-			const editor = page.locator( '.cortext-template-editor-modal' );
-			const editorCanvas = editor.frameLocator( 'iframe' ).first();
+
+			// The list opens a template full screen, at its own address.
+			await menuToggle.click();
+			await page
+				.getByRole( 'menuitem', { name: 'Manage templates…' } )
+				.click();
+			await page
+				.locator( '.cortext-templates-manager' )
+				.getByRole( 'button', { name: templateTitle } )
+				.click();
+			await expect( page ).toHaveURL(
+				new RegExp( `templates%2F${ fixture.templateId }` )
+			);
+			await expect(
+				page.locator( '.cortext-template-bar' )
+			).toContainText( "You're editing a template for" );
+			const templateCanvas = page
+				.frameLocator( 'iframe[name="editor-canvas"]' )
+				.first();
+			await expect(
+				templateCanvas.locator( '.wp-block-post-title' )
+			).toHaveText( templateTitle );
+
+			// Its properties save as defaults.
 			const valueOf = ( label ) =>
-				editorCanvas
+				templateCanvas
 					.locator( '.cortext-row-detail__property', {
-						has: editorCanvas.locator(
+						has: templateCanvas.locator(
 							'.cortext-row-detail__property-label-text',
 							{ hasText: new RegExp( `^${ label }$` ) }
 						),
 					} )
 					.locator( '.cortext-row-detail__property-value' );
-			const list = page.locator( '.cortext-templates-manager' );
-			const openTemplate = async () => {
-				if ( ! ( await list.isVisible() ) ) {
-					await menuToggle.click();
-					await page
-						.getByRole( 'menuitem', { name: 'Manage templates…' } )
-						.click();
-				}
-				await list
-					.getByRole( 'button', { name: templateTitle } )
-					.click();
-				await expect(
-					editorCanvas.locator( '.wp-block-post-title' )
-				).toHaveText( templateTitle );
-			};
-			const setValue = async ( label, value ) => {
-				await valueOf( label ).click();
-				await page.keyboard.type( value );
-				await page.keyboard.press( 'Enter' );
-				await expect( valueOf( label ) ).toContainText( value );
-			};
-
-			await openTemplate();
-			await setValue( 'Status', 'hello' );
-			await editor.getByRole( 'button', { name: 'Close' } ).click();
-			await expect( editor ).toBeHidden();
-
-			await openTemplate();
+			await valueOf( 'Status' ).click();
+			await page.keyboard.type( 'hello' );
+			await page.keyboard.press( 'Enter' );
 			await expect( valueOf( 'Status' ) ).toContainText( 'hello' );
-			await setValue( 'Owner', 'ada' );
-			await editor.getByRole( 'button', { name: 'Close' } ).click();
-			await expect( editor ).toBeHidden();
 
-			const stored = await requestUtils.rest( {
-				path: `/wp/v2/crtxt_templates/${ fixture.templateId }`,
+			// Block settings are there, like in any document.
+			await templateCanvas
+				.locator( 'p', { hasText: 'Steps to reproduce' } )
+				.click();
+			await page.evaluate( () =>
+				window.wp.data
+					.dispatch( 'core/interface' )
+					.enableComplementaryArea(
+						'cortext',
+						'cortext/block-inspector'
+					)
+			);
+			await expect(
+				page.getByRole( 'tab', { name: 'Template' } )
+			).toBeVisible();
+			await page.getByRole( 'button', { name: 'Advanced' } ).click();
+			await page
+				.getByLabel( 'Additional CSS class(es)' )
+				.fill( 'e2e-from-template' );
+
+			await expect
+				.poll( async () => ( await stored() ).content.raw )
+				.toContain( 'e2e-from-template' );
+			expect(
+				( await stored() ).meta.cortext_template_field_values
+			).toEqual( { [ `field-${ statusField.id }` ]: 'hello' } );
+
+			// A reload keeps both, and the breadcrumb leads to the list.
+			await page.reload();
+			await expect( valueOf( 'Status' ) ).toContainText( 'hello' );
+			await page
+				.locator( '.cortext-breadcrumbs' )
+				.getByRole( 'button', { name: 'Templates' } )
+				.click();
+			await expect(
+				page
+					.locator( '.cortext-templates-pane' )
+					.getByRole( 'button', { name: templateTitle } )
+			).toBeVisible();
+
+			// A document created from it gets both.
+			await page.goto(
+				`/wp-admin/admin.php?page=cortext&p=${ encodeURIComponent(
+					collectionUri
+				) }`
+			);
+			await menuToggle.click();
+			const instantiated = page.waitForResponse(
+				( response ) =>
+					response
+						.url()
+						.includes(
+							`templates%2F${ fixture.templateId }%2Finstantiate`
+						) ||
+					response
+						.url()
+						.includes(
+							`templates/${ fixture.templateId }/instantiate`
+						)
+			);
+			await page
+				.getByRole( 'menuitem', {
+					name: `Create from “${ templateTitle }”`,
+				} )
+				.click();
+			fixture.rowId = ( await ( await instantiated ).json() ).document.id;
+			const row = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ fixture.rowId }`,
 				params: { context: 'edit' },
 			} );
-			expect( stored.meta.cortext_template_field_values ).toEqual( {
-				[ `field-${ statusField.id }` ]: 'hello',
-				[ `field-${ ownerField.id }` ]: 'ada',
-			} );
+			expect( row.content.raw ).toContain( 'e2e-from-template' );
+			expect( row.meta[ `field-${ statusField.id }` ] ).toBe( 'hello' );
 		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				fixture.rowId && `/wp/v2/crtxt_documents/${ fixture.rowId }`
+			);
 			await deleteIfCreated(
 				requestUtils,
 				fixture.templateId &&

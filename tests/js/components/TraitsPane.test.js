@@ -86,16 +86,11 @@ jest.mock( '../../../src/templates', () => ( {
 	useTemplates: jest.fn(),
 } ) );
 
-jest.mock( '../../../src/hooks/useCollectionFields', () => ( {
+jest.mock( '../../../src/components/TemplatesManagerModal', () => ( {
 	__esModule: true,
-	default: jest.fn( () => ( { fields: [ { id: 'field-1' } ] } ) ),
-} ) );
-
-jest.mock( '../../../src/components/RowTemplatesManager', () => ( {
-	__esModule: true,
-	default: ( { collectionId, fields, onClose } ) => (
+	default: ( { kind, collectionId, onClose } ) => (
 		<div data-testid="row-templates">
-			{ collectionId } { fields.length }
+			{ kind } { collectionId }
 			<button type="button" onClick={ onClose }>
 				Close templates
 			</button>
@@ -237,7 +232,7 @@ describe( 'TraitsPane', () => {
 			within( screen.getByTestId( '13-templates' ) ).getByRole( 'button' )
 		);
 		expect( screen.getByTestId( 'row-templates' ) ).toHaveTextContent(
-			'13 1'
+			'row 13'
 		);
 
 		fireEvent.click( screen.getByText( 'Close templates' ) );

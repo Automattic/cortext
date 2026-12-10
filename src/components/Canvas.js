@@ -50,6 +50,10 @@ import CortextLinkSuggestions from './CortextLinkSuggestions';
 import { CortextMentions } from './mention';
 import { PropertyBindingsFields } from '../blocks/property-bindings';
 import { DocumentPropertiesProvider } from './DocumentPropertiesContext';
+import { RowMutationContext } from './EditableCell';
+import TemplateBar from './TemplateBar';
+import { TEMPLATE_POST_TYPE } from '../templates/actions';
+import useTemplateEditing from '../templates/useTemplateEditing';
 import DocumentPublishToggle from './DocumentPublishToggle';
 import EditorBody from './EditorBody';
 import { PostLockFailureNotice, PostLockModal } from './PostLockControls';
@@ -103,6 +107,7 @@ function DocumentActions( {
 	disabled = false,
 	isRetired = false,
 	isReadOnlyDocument = false,
+	isTemplate = false,
 	canInsertBlocks = true,
 	isActive,
 	postId,
@@ -134,7 +139,9 @@ function DocumentActions( {
 	return (
 		<TopBarActionsFill>
 			<div className="cortext-document-actions">
-				<DocumentEditedInfo postId={ postId } size="compact" />
+				{ ! isTemplate && (
+					<DocumentEditedInfo postId={ postId } size="compact" />
+				) }
 				{ /* Adding blocks, publishing, and the properties layout don't
 				apply to a trashed or archived document, so only Settings stays.
 				A locked document keeps Publish to show whether it's public, but
@@ -143,7 +150,7 @@ function DocumentActions( {
 					<InserterToggle disabled={ disabled } />
 				) : null }
 				{ ! isRetired && topBarActions }
-				{ ! isRetired && (
+				{ ! isRetired && ! isTemplate && (
 					<DocumentPublishToggle
 						postId={ postId }
 						disabled={ disabled }
@@ -164,7 +171,7 @@ function DocumentActions( {
 							disabled={ disabled }
 							onClick={ onTogglePropertiesVisible }
 						/>
-						{ ! isReadOnlyDocument && (
+						{ ! isReadOnlyDocument && ! isTemplate && (
 							<Button
 								className="cortext-document-actions__fields"
 								icon={ pencil }
@@ -188,7 +195,11 @@ function DocumentActions( {
 					className="cortext-document-actions__settings"
 					icon={ cog }
 					size="compact"
-					label={ __( 'Document details', 'cortext' ) }
+					label={
+						isTemplate
+							? __( 'Template details', 'cortext' )
+							: __( 'Document details', 'cortext' )
+					}
 					isPressed={ isInspectorOpen }
 					onClick={ () =>
 						isInspectorOpen
@@ -204,8 +215,40 @@ function DocumentActions( {
 	);
 }
 
+// A template has no icon or cover, so the room their buttons take above a
+// document's title stays empty instead. A property reference in a template is
+// a blank each row fills in, so it reads as one: its name in brackets, on a
+// gray pill ($gray-100 and $gray-700). Rows keep the faded name.
+const TEMPLATE_CANVAS_CSS = `
+	.editor-styles-wrapper {
+		padding-top: 48px;
+	}
+
+	.editor-styles-wrapper .cortext-property[data-crtxt-empty] {
+		opacity: 1;
+		padding: 0.05em 0.45em;
+		border-radius: 1em;
+		background: #f0f0f0;
+		color: #757575;
+		font-size: 0.85em;
+		white-space: nowrap;
+		-webkit-box-decoration-break: clone;
+		box-decoration-break: clone;
+	}
+
+	.editor-styles-wrapper .cortext-property[data-crtxt-empty]::before {
+		content: "[";
+	}
+
+	.editor-styles-wrapper .cortext-property[data-crtxt-empty]::after {
+		content: "]";
+	}
+`;
+const TEMPLATE_CANVAS_STYLES = [ { css: TEMPLATE_CANVAS_CSS } ];
+
 function VisualCanvas( {
 	featuredMedia,
+	isTemplate = false,
 	isActive,
 	isEditorSurfaceDisplayed,
 	isLocked = false,
@@ -225,6 +268,8 @@ function VisualCanvas( {
 			isDocumentCanvas
 			isLocked={ isLocked }
 			isSurfaceFocusPending={ isSurfaceFocusPending }
+			showIdentityActions={ ! isTemplate }
+			extraStyles={ isTemplate ? TEMPLATE_CANVAS_STYLES : undefined }
 			postId={ postId }
 			postType={ postType }
 			surfaceFocusRequest={ surfaceFocusRequest }
@@ -395,14 +440,21 @@ export function CanvasEditor( {
 	recentTarget,
 } ) {
 	const isCollection = definesTrait( post );
+	const template = useTemplateEditing(
+		post.type === TEMPLATE_POST_TYPE ? post : null
+	);
+	const { isTemplate } = template;
 	const readOnlyState = getReadOnlyState( post );
 	const isTrashed = readOnlyState === READ_ONLY_TRASHED;
 	const isArchived = readOnlyState === READ_ONLY_ARCHIVED;
 	const isLifecycleReadOnly = readOnlyState !== null;
 	// A row's recent names the collection it was opened from; anything in the
 	// page tree is recorded by id alone, whatever traits it carries.
+	// Templates stay out of Recents.
 	let autosaveRecentTarget = recentTarget ?? null;
-	if ( isInTree( post ) ) {
+	if ( isTemplate ) {
+		autosaveRecentTarget = null;
+	} else if ( isInTree( post ) ) {
 		autosaveRecentTarget =
 			post?.id && ! isCollection ? { id: post.id } : null;
 	}
@@ -414,8 +466,9 @@ export function CanvasEditor( {
 		postType: post.type ?? postType,
 		// The lock endpoint rejects trashed, archived and frozen posts. Disable
 		// the lock as soon as one of those applies; the restore notices and
-		// the Locked badge handle the read-only state from there.
-		enabled: isActive && ! isLifecycleReadOnly,
+		// the Locked badge handle the read-only state from there. Templates
+		// aren't documents, so the endpoint doesn't take them either.
+		enabled: isActive && ! isLifecycleReadOnly && ! isTemplate,
 	} );
 	const isEditorsLocked = useEditorsLocked();
 	const isReadOnly =
@@ -519,7 +572,9 @@ export function CanvasEditor( {
 		setIsInserterOpened,
 	] );
 
-	const hasProperties = Array.isArray( fields ) && fields.length > 0;
+	const propertiesFields = isTemplate ? template.fields : fields;
+	const hasProperties =
+		Array.isArray( propertiesFields ) && propertiesFields.length > 0;
 	const [ arePropertiesVisible, setArePropertiesVisible ] = useState( true );
 	const [ isPropertiesLayoutEditing, setIsPropertiesLayoutEditing ] =
 		useState( false );
@@ -535,7 +590,20 @@ export function CanvasEditor( {
 		setLayoutEditRequest( ( current ) => current + 1 );
 	}, [ isPropertiesLayoutEditing ] );
 
-	return (
+	// A template shows its collection's properties with its own defaults.
+	const templateProperties = isTemplate
+		? {
+				collectionId: template.collectionId,
+				rowId: post.id,
+				fields: template.fields,
+				allFields: template.fields,
+				detailLayoutEntries: [],
+				fallbackRecord: template.fallbackRecord,
+				traits: template.traits,
+		  }
+		: null;
+
+	const editor = (
 		<DocumentPropertiesProvider
 			collectionId={ collectionId }
 			// A page without traits gets one too, so the properties block
@@ -545,6 +613,7 @@ export function CanvasEditor( {
 			allFields={ allFields }
 			detailLayoutEntries={ detailLayoutEntries }
 			fallbackRecord={ row }
+			{ ...templateProperties }
 			isResolving={ propertiesResolving }
 			// During a document switch, only the header repair pass should
 			// wait. The visible row properties can stay on screen until the
@@ -558,11 +627,12 @@ export function CanvasEditor( {
 			onToggleVisible={ togglePropertiesVisible }
 		>
 			<CortextMentions />
-			<PropertyBindingsFields />
+			{ ! isTemplate && <PropertyBindingsFields /> }
 			<DocumentActions
 				disabled={ isReadOnly }
 				isRetired={ isTrashed || isArchived }
 				isReadOnlyDocument={ isLifecycleReadOnly }
+				isTemplate={ isTemplate }
 				canInsertBlocks={ ! isCollection }
 				isActive={ isActive }
 				postId={ post.id }
@@ -583,7 +653,11 @@ export function CanvasEditor( {
 					.join( ' ' ) }
 				content={
 					<>
-						{ notice }
+						{ isTemplate ? (
+							<TemplateBar collection={ template.collection } />
+						) : (
+							notice
+						) }
 						<PostLockFailureNotice
 							error={
 								isLifecycleReadOnly ? null : postLock.error
@@ -593,6 +667,7 @@ export function CanvasEditor( {
 						/>
 						<VisualCanvas
 							featuredMedia={ post.featured_media }
+							isTemplate={ isTemplate }
 							isActive={ isActive }
 							isEditorSurfaceDisplayed={
 								isEditorSurfaceDisplayed
@@ -634,6 +709,15 @@ export function CanvasEditor( {
 				postType={ postType }
 			/>
 		</DocumentPropertiesProvider>
+	);
+
+	// A template's properties save into the template as defaults.
+	return isTemplate ? (
+		<RowMutationContext.Provider value={ template.mutationContext }>
+			{ editor }
+		</RowMutationContext.Provider>
+	) : (
+		editor
 	);
 }
 
@@ -749,7 +833,7 @@ export default function Canvas( {
 				pendingDisplayResolversRef.current.delete( key );
 				pending.resolve();
 			}
-			onDisplayedPost?.( id );
+			onDisplayedPost?.( id, type );
 		},
 		[ onDisplayedPost ]
 	);
@@ -825,11 +909,16 @@ export default function Canvas( {
 				post={ renderedPost }
 				settings={ getEditorSettings( {
 					canCreateChild:
+						renderedPost.type !== TEMPLATE_POST_TYPE &&
 						documentFeatures( renderedPost ).canCreateChild,
 				} ) }
 				useSubRegistry={ useSubRegistry }
 			>
-				<CortextLinkSuggestions allowCreate />
+				{ /* A page created from a template's link picker would land
+				under the template, outside the tree. */ }
+				<CortextLinkSuggestions
+					allowCreate={ renderedPost.type !== TEMPLATE_POST_TYPE }
+				/>
 				<CanvasEditor
 					post={ renderedPost }
 					postType={ renderedPost.type ?? postType }

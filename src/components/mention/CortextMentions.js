@@ -10,6 +10,7 @@ import { DOCUMENT_POST_TYPE } from '../../collections';
 import { documentTitle } from '../../documents/title';
 import { propertyKey } from '../../utils/propertyText';
 import { selectRowPropertyState } from '../../utils/rowPropertyFields';
+import { TEMPLATE_POST_TYPE } from '../../templates/actions';
 import {
 	MENTION_ATTRIBUTE,
 	PROPERTY_ATTRIBUTE,
@@ -542,8 +543,14 @@ export function selectRowPropertySnapshots( select, blocks, postId ) {
 	return snapshots;
 }
 
-// Snapshots for the row open in the editor.
+const NO_SNAPSHOTS = new Map();
+
+// Snapshots for the row open in the editor. A template's references stay the
+// blanks they were inserted as: each row made from it fills in its own.
 export function selectPropertySnapshots( select ) {
+	if ( select( editorStore ).getCurrentPostType() === TEMPLATE_POST_TYPE ) {
+		return NO_SNAPSHOTS;
+	}
 	return selectRowPropertySnapshots(
 		select,
 		select( blockEditorStore ).getBlocks(),

@@ -140,3 +140,7 @@
 .cortext-inspector-frame.is-locked .components-panel__body > :not(.components-panel__body-title) {
 	opacity: 0.45;
 }
+
+.cortext-template-inspector__actions {
+	margin-top: $grid-unit-20;
+}
