@@ -12,7 +12,6 @@ export function createDefaultView( overrides = {} ) {
 		fields: [],
 		sort: null,
 		filters: [],
-		search: '',
 		calculations: {},
 		perPage: 25,
 		layout: { density: 'compact' },
@@ -121,23 +120,31 @@ function toPage( value ) {
 	return Number.isFinite( page ) && page > 0 ? page : 1;
 }
 
-// The current page is the only view state that is not saved: every view
-// opens on its first page. Search is part of the saved view.
+// The current page and the search are not saved: every view opens on its
+// first page with no search, as a search is a passing lookup.
 export function stripViewRuntimeState( view ) {
 	if ( ! isPlainObject( view ) ) {
 		return view;
 	}
 	const next = { ...view };
 	delete next.page;
+	delete next.search;
 	return next;
 }
 
 export function getViewRuntimeState( view ) {
-	return { page: toPage( view?.page ) };
+	return {
+		page: toPage( view?.page ),
+		search: typeof view?.search === 'string' ? view.search : '',
+	};
 }
 
 export function applyViewRuntimeState( view, runtimeState = {} ) {
-	return { ...view, page: toPage( runtimeState.page ?? view?.page ) };
+	return {
+		...view,
+		page: toPage( runtimeState.page ?? view?.page ),
+		search: runtimeState.search ?? view?.search ?? '',
+	};
 }
 
 export function nextViewSlug( viewList = [] ) {
@@ -278,8 +285,11 @@ export function normalizeViewConfig( rawViewConfig, options = {} ) {
 	};
 }
 
+// `active_view` is the view on screen. It belongs to whoever is looking, so
+// it is never saved: everyone else opens on the first view.
 export function prepareViewConfigForStorage( viewConfig ) {
-	const normalized = normalizeViewConfig( viewConfig );
+	const { active_view: activeView, ...normalized } =
+		normalizeViewConfig( viewConfig );
 	return {
 		...normalized,
 		default_view: stripViewRuntimeState( normalized.default_view ),
@@ -326,19 +336,37 @@ export function setActiveView( viewConfig, slug ) {
 	return { ...normalized, active_view: slug };
 }
 
-export function addNamedView( viewConfig ) {
+// A fresh view with the given layout, which fills in its own columns the
+// first time it shows.
+function createLayoutView( type ) {
+	const view = createDefaultView();
+	if ( type === view.type ) {
+		return view;
+	}
+	return { ...view, type, layout: { ...view.layoutByType[ type ] } };
+}
+
+// Adds a view with the given layout and selects it. Without a name it is
+// named after its layout.
+export function addNamedView(
+	viewConfig,
+	{ type = 'table', title = '' } = {}
+) {
 	const normalized = normalizeViewConfig( viewConfig );
 	const slug = nextViewSlug( normalized.view_list );
-	const title = uniqueViewTitle(
-		__( 'View', 'cortext' ),
-		normalized.view_list
-	);
 	return {
 		...normalized,
 		active_view: slug,
 		view_list: [
 			...normalized.view_list,
-			{ slug, title, view: stripViewRuntimeState( createDefaultView() ) },
+			{
+				slug,
+				title: uniqueViewTitle(
+					trimTitle( title, type ),
+					normalized.view_list
+				),
+				view: stripViewRuntimeState( createLayoutView( type ) ),
+			},
 		],
 	};
 }
@@ -437,12 +465,11 @@ export function restoreView( viewConfig, viewEntry, index ) {
 	return { ...normalized, active_view: slug, view_list: viewList };
 }
 
-export function moveActiveView( viewConfig, direction ) {
+export function moveView( viewConfig, slug, to ) {
 	const normalized = normalizeViewConfig( viewConfig );
 	const from = normalized.view_list.findIndex(
-		( viewEntry ) => viewEntry.slug === normalized.active_view
+		( viewEntry ) => viewEntry.slug === slug
 	);
-	const to = from + direction;
 	if ( from < 0 || to < 0 || to >= normalized.view_list.length ) {
 		return normalized;
 	}

@@ -195,7 +195,8 @@ final class DocumentDuplicator {
 
 	/**
 	 * Clones the source's `cortext_fields` schema onto the target. Relations
-	 * are reported as skipped; see tech-debt.md#54.
+	 * are reported as skipped; see tech-debt.md#54. So are formulas that read
+	 * one, or read a formula that does, since they can't work without it.
 	 *
 	 * @param int $source_id Source document id.
 	 * @param int $target_id Newly created document id.
@@ -206,6 +207,7 @@ final class DocumentDuplicator {
 		$source_field_ids = Document::collection_field_ids( $source_id );
 		$field_id_map     = array();
 		$skipped          = array();
+		$left_out         = $this->formulas_reading_relations( $source_field_ids );
 
 		foreach ( $source_field_ids as $source_field_id ) {
 			$source_field = get_post( $source_field_id );
@@ -221,6 +223,15 @@ final class DocumentDuplicator {
 					'id'     => $source_field_id,
 					'title'  => $source_field->post_title,
 					'reason' => 'relation_unsupported',
+				);
+				continue;
+			}
+
+			if ( isset( $left_out[ (int) $source_field_id ] ) ) {
+				$skipped[] = array(
+					'id'     => (int) $source_field_id,
+					'title'  => $source_field->post_title,
+					'reason' => 'formula_reads_relation',
 				);
 				continue;
 			}
@@ -263,6 +274,45 @@ final class DocumentDuplicator {
 			$this->recompile_formula( (int) $source_field_id, $new_field_id, $target_id, $field_id_map );
 		}
 		return array( $skipped, $field_id_map );
+	}
+
+	/**
+	 * The formulas among the fields that read a relation, directly or
+	 * through other formulas, keyed by field id.
+	 *
+	 * @param array<int|string> $field_ids Source collection field ids.
+	 * @return array<int,true>
+	 */
+	private function formulas_reading_relations( array $field_ids ): array {
+		$relations = array();
+		$reads     = array();
+		foreach ( $field_ids as $field_id ) {
+			$field_id = (int) $field_id;
+			$type     = (string) get_post_meta( $field_id, 'type', true );
+			if ( 'relation' === $type ) {
+				$relations[ $field_id ] = true;
+			} elseif ( 'formula' === $type ) {
+				$reads[ $field_id ] = array_map( 'intval', array_filter( array_column( FormulaCompiler::stored_refs( $field_id ), 'id' ) ) );
+			}
+		}
+
+		$left_out = array();
+		do {
+			$added = false;
+			foreach ( $reads as $field_id => $ids ) {
+				if ( isset( $left_out[ $field_id ] ) ) {
+					continue;
+				}
+				foreach ( $ids as $id ) {
+					if ( isset( $relations[ $id ] ) || isset( $left_out[ $id ] ) ) {
+						$left_out[ $field_id ] = true;
+						$added                 = true;
+						break;
+					}
+				}
+			}
+		} while ( $added );
+		return $left_out;
 	}
 
 	/**

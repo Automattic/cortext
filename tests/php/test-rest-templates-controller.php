@@ -352,6 +352,42 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$this->assertSame( array(), Relations::relation_values( (int) $unlinked->get_data()['document']['id'], $owner_id ) );
 	}
 
+	public function test_row_from_template_fills_its_property_references(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		// WorDBless keeps posts slashed; unslash first, as in the backslash test.
+		add_filter( 'wp_insert_post_data', 'wp_unslash', 9 );
+		$collection_id = $this->create_collection( 'Bugs' );
+		$severity_id   = $this->attach_field( $collection_id, 'Severity', 'text' );
+		$notes_id      = $this->attach_field( $collection_id, 'Notes', 'text' );
+		$reference     = static fn( int $id, string $name ): string => sprintf(
+			'<span class="cortext-property" data-crtxt-property="%d" data-crtxt-empty="true">%s</span>',
+			$id,
+			$name
+		);
+		$template_id   = $this->create_template(
+			array(
+				'kind'          => Templates::KIND_ROW,
+				'collection_id' => $collection_id,
+				'title'         => 'Bug report',
+				'content'       => '<!-- wp:paragraph --><p>Severity ' . $reference( $severity_id, 'Severity' ) . ', notes ' . $reference( $notes_id, 'Notes' ) . '</p><!-- /wp:paragraph -->',
+				'field_values'  => array( 'field-' . $severity_id => 'Major' ),
+			)
+		);
+
+		$response = $this->request( 'POST', '/cortext/v1/templates/' . $template_id . '/instantiate' );
+
+		remove_filter( 'wp_insert_post_data', 'wp_unslash', 9 );
+
+		$this->assertSame( 201, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$content = get_post( (int) $response->get_data()['document']['id'] )->post_content;
+		$this->assertStringContainsString(
+			'<span class="cortext-property" data-crtxt-property="' . $severity_id . '">Major</span>',
+			$content
+		);
+		// Notes has no value, so it keeps its name as a placeholder.
+		$this->assertStringContainsString( $reference( $notes_id, 'Notes' ), $content );
+	}
+
 	public function test_instantiate_row_template_computes_formula_values(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_collection( 'Tasks' );

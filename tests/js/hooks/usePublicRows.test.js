@@ -208,6 +208,22 @@ describe( 'usePublicRows', () => {
 		} );
 	} );
 
+	it( 'stops loading the pages of a view that goes away', async () => {
+		mockFetchPages( 9 );
+		const init = rowsInit( {
+			mode: 'all',
+			query: { trait: 7, context: 'view', per_page: 100 },
+		} );
+
+		const { unmount } = renderHook( () => usePublicRows( init, 1 ) );
+		unmount();
+		await act( async () => {
+			await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+		} );
+
+		expect( window.fetch ).toHaveBeenCalledTimes( 1 );
+	} );
+
 	it( 'shows no rows when the request fails', async () => {
 		window.fetch = jest.fn( () =>
 			Promise.resolve( { ok: false, status: 403 } )

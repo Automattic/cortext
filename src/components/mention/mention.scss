@@ -1,6 +1,7 @@
 @use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 @use "./person-mention";
+@use "../../styles/property-reference";
 
 $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4'/%3E%3Cpath d='M10 9H8'/%3E%3Cpath d='M16 13H8'/%3E%3Cpath d='M16 17H8'/%3E%3C/svg%3E");
 
@@ -93,10 +94,30 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 	}
 }
 
+// An empty property shows its name as a placeholder. Opacity rather than a
+// gray keeps it readable on dark editing themes too.
+.cortext-property[data-crtxt-empty] {
+	opacity: 0.5;
+}
+
+// A reference to a property the row doesn't have, like a missing mention.
+.cortext-property[data-crtxt-missing] {
+	opacity: 0.5;
+	text-decoration: line-through;
+}
+
 .cortext-mention-option {
-	display: inline-flex;
+	display: flex;
 	align-items: center;
 	gap: $grid-unit-10;
+	width: 100%;
+	max-width: 320px;
+	min-width: 0;
+
+	.cortext-field-type-icon,
+	.cortext-document-icon {
+		flex: none;
+	}
 
 	&__avatar {
 		flex: none;
@@ -104,6 +125,71 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 		height: 20px;
 		border-radius: 50%;
 		background: $gray-300;
+	}
+
+	&__label,
+	&__value {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	// The name keeps its room; the value gives way first.
+	&__label {
+		flex: 0 0 auto;
+		max-width: 70%;
+	}
+
+	&__trait {
+		display: inline-flex;
+		align-items: center;
+		gap: 2px;
+		vertical-align: bottom;
+	}
+
+	&__value {
+		flex: 1 1 auto;
+		min-width: 0;
+		text-align: right;
+		padding-left: $grid-unit-10;
+		opacity: 0.6;
+
+		// Chips, the check and links keep their own colors; plain text
+		// stays faded.
+		&:has(.cortext-chip, .cortext-property__relation, .cortext-property__check, .cortext-property__link) {
+			opacity: 1;
+		}
+	}
+}
+
+// Group headings sit above the first option of each group, outside its
+// highlight. Core's autocomplete has no headings of its own.
+.components-autocomplete__result:has(.cortext-mention-option__group) {
+	position: relative;
+	margin-top: 26px;
+
+	&:has(.is-divided) {
+		margin-top: 38px;
+	}
+}
+
+.cortext-mention-option__group {
+	position: absolute;
+	right: 0;
+	bottom: 100%;
+	left: 0;
+	padding: 0 10px 6px;
+	color: $gray-700;
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-align: left;
+	text-transform: uppercase;
+	pointer-events: none;
+
+	&.is-divided {
+		padding-top: 10px;
+		border-top: 1px solid $gray-200;
 	}
 }
 

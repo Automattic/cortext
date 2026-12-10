@@ -2,13 +2,9 @@ import apiFetch from '@wordpress/api-fetch';
 import { store as coreStore } from '@wordpress/core-data';
 import { dispatch } from '@wordpress/data';
 
-export const TEMPLATE_POST_TYPE = 'crtxt_template';
-export const TEMPLATE_KIND_PAGE = 'page';
-export const TEMPLATE_KIND_ROW = 'row';
+import { TEMPLATE_POST_TYPE, TEMPLATE_META_FIELD_VALUES } from './constants';
 
-export const TEMPLATE_META_KIND = 'cortext_template_kind';
-export const TEMPLATE_META_COLLECTION_ID = 'cortext_template_collection_id';
-export const TEMPLATE_META_FIELD_VALUES = 'cortext_template_field_values';
+export * from './constants';
 
 // Creating, duplicating and marking a default go through the templates
 // endpoint, which core-data doesn't see, so every list of templates reloads.

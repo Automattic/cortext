@@ -4,9 +4,10 @@
  * where a collection keeps it.
  *
  * The shape follows core's entity view config: `default_view`,
- * `default_layouts`, `active_view` and `view_list`, whose entries are
- * `{ slug, title, view }`. An embedded data-view block keeps it in its
- * attributes; a collection's own page keeps it in post meta.
+ * `default_layouts` and `view_list`, whose entries are `{ slug, title, view }`.
+ * An embedded data-view block keeps it in its attributes; a collection's own
+ * page keeps it in post meta. Which view is on screen belongs to each person
+ * looking and isn't saved, so everyone opens on the first.
  *
  * @package Cortext
  */
@@ -71,21 +72,6 @@ final class ViewConfig {
 
 		update_post_meta( $collection_id, self::META_KEY, wp_slash( $encoded ) );
 		return true;
-	}
-
-	/**
-	 * The active view of a normalized config.
-	 *
-	 * @param array $view_config Normalized view config.
-	 * @return array
-	 */
-	public static function active_view( array $view_config ): array {
-		$active = array_filter(
-			$view_config['view_list'],
-			static fn( array $view_entry ): bool => $view_entry['slug'] === $view_config['active_view']
-		);
-
-		return reset( $active )['view'];
 	}
 
 	/**
@@ -211,17 +197,9 @@ final class ViewConfig {
 				: self::defaults();
 		}
 
-		$active_view = isset( $payload['active_view'] )
-			? sanitize_key( (string) $payload['active_view'] )
-			: '';
-		if ( ! isset( $slugs[ $active_view ] ) ) {
-			$active_view = $view_list[0]['slug'];
-		}
-
 		return array(
 			'default_view'    => $default_view,
 			'default_layouts' => $default_layouts,
-			'active_view'     => $active_view,
 			'view_list'       => $view_list,
 		);
 	}
@@ -251,7 +229,6 @@ final class ViewConfig {
 		return array(
 			'default_view'    => $default_view,
 			'default_layouts' => self::default_layouts(),
-			'active_view'     => self::DEFAULT_VIEW_SLUG,
 			'view_list'       => array(
 				array(
 					'slug'  => self::DEFAULT_VIEW_SLUG,
@@ -316,8 +293,9 @@ final class ViewConfig {
 	}
 
 	private static function strip_runtime_state( array $view ): array {
-		// The current page is the only view state that is not saved.
-		unset( $view['page'] );
+		// The current page and the search are not saved: every view opens on
+		// its first page with no search.
+		unset( $view['page'], $view['search'] );
 		return $view;
 	}
 
@@ -372,7 +350,6 @@ final class ViewConfig {
 			'fields'        => array(),
 			'sort'          => null,
 			'filters'       => array(),
-			'search'        => '',
 			'calculations'  => array(),
 			'perPage'       => 25,
 			'layout'        => array( 'density' => 'compact' ),

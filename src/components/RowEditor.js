@@ -4,9 +4,9 @@
 // panel stay off the initial admin bundle. The row peek's chrome
 // (toolbar, modal frame, navigation buttons) lives in RowDetailView and
 // renders synchronously; only this inner stack suspends on first row open.
-import { useDispatch } from '@wordpress/data';
-import { EditorProvider, store as editorStore } from '@wordpress/editor';
+import { EditorProvider } from '@wordpress/editor';
 import {
+	Fragment,
 	memo,
 	useCallback,
 	useEffect,
@@ -15,9 +15,7 @@ import {
 } from '@wordpress/element';
 import { SlotFillProvider } from '@wordpress/components';
 
-import useAutosave from '../hooks/useAutosave';
 import usePostLock from '../hooks/usePostLock';
-import { notifyBacklinksChanged } from '../hooks/backlinksInvalidation';
 import { getReadOnlyState } from '../documents/readOnly';
 import { getEditorSettings } from './initEditor';
 import { useEditorsLocked } from './ActiveEditorContext';
@@ -28,6 +26,7 @@ import { PostLockFailureNotice, PostLockModal } from './PostLockControls';
 import CortextLinkSuggestions from './CortextLinkSuggestions';
 import { CortextMentions } from './mention';
 import { RowMutationContext } from './EditableCell';
+import { getPeekEditorKind } from './peek/editorKinds';
 
 const ROW_DETAIL_EDITOR_CSS = `
 	body {
@@ -56,62 +55,19 @@ const ROW_DETAIL_EDITOR_CSS = `
 
 const ROW_DETAIL_EXTRA_STYLES = [ { css: ROW_DETAIL_EDITOR_CSS } ];
 
-function RowAutosaveBridge( {
-	isActive = true,
-	onApi,
-	onSaved,
-	postId,
-	postType,
-	recentTarget,
-} ) {
-	const { status, lastSavedAt, flushNow, isDirty, isSaving } = useAutosave( {
-		debounceMs: 0,
-		minSaveIntervalMs: 0,
-		recentTarget,
-	} );
-	const { resetPost } = useDispatch( editorStore );
-	const discard = useCallback( () => resetPost(), [ resetPost ] );
-	const lastNotifiedSaveRef = useRef( null );
-	const autosaveStateRef = useRef( { isDirty, isSaving } );
-	autosaveStateRef.current = { isDirty, isSaving };
-	const hasPendingEdits = useCallback(
-		() =>
-			autosaveStateRef.current.isDirty ||
-			autosaveStateRef.current.isSaving,
-		[]
-	);
-
-	useEffect( () => {
-		if ( ! isActive ) {
-			return undefined;
-		}
-		onApi?.( { flushNow, discard, hasPendingEdits, postId, postType } );
-		return () => onApi?.( null );
-	}, [
-		discard,
-		flushNow,
-		hasPendingEdits,
-		isActive,
-		onApi,
-		postId,
-		postType,
-	] );
-
-	useEffect( () => {
-		if (
-			! isActive ||
-			status !== 'saved' ||
-			! lastSavedAt ||
-			lastNotifiedSaveRef.current === lastSavedAt
-		) {
-			return;
-		}
-		lastNotifiedSaveRef.current = lastSavedAt;
-		notifyBacklinksChanged();
-		onSaved?.();
-	}, [ isActive, lastSavedAt, onSaved, status ] );
-
-	return null;
+// The row canvas styles, plus any the kind adds, built once per kind.
+const extraStylesByKind = new WeakMap();
+function extraStylesFor( kind ) {
+	if ( ! kind.extraStyles ) {
+		return ROW_DETAIL_EXTRA_STYLES;
+	}
+	if ( ! extraStylesByKind.has( kind ) ) {
+		extraStylesByKind.set( kind, [
+			...ROW_DETAIL_EXTRA_STYLES,
+			...kind.extraStyles,
+		] );
+	}
+	return extraStylesByKind.get( kind );
 }
 
 function DetailPaneContent( {
@@ -123,6 +79,7 @@ function DetailPaneContent( {
 	isActive,
 	isHidden,
 	isPropertiesLayoutEditing,
+	kind,
 	layoutEditRequest,
 	mutationContext,
 	onApi,
@@ -133,16 +90,19 @@ function DetailPaneContent( {
 	onSaved,
 	onTogglePropertiesVisible,
 	postType,
+	propertiesRecord,
 	propertiesVisible,
 	row,
 	rowId,
 	shouldAcquirePostLock,
+	traits,
 } ) {
 	const isLifecycleReadOnly = getReadOnlyState( row ) !== null;
 	const postLock = usePostLock( {
 		postId: row?.id ?? rowId,
 		postType,
-		enabled: shouldAcquirePostLock && ! isLifecycleReadOnly,
+		enabled:
+			kind.usesPostLock && shouldAcquirePostLock && ! isLifecycleReadOnly,
 	} );
 	const isEditorsLocked = useEditorsLocked();
 	const isReadOnly =
@@ -180,7 +140,8 @@ function DetailPaneContent( {
 			fields={ fields }
 			allFields={ allFields }
 			detailLayoutEntries={ detailLayoutEntries }
-			fallbackRecord={ row }
+			fallbackRecord={ propertiesRecord ?? row }
+			traits={ traits }
 			isVisible={ propertiesVisible }
 			isLayoutEditing={ isPropertiesLayoutEditing }
 			layoutEditRequest={ layoutEditRequest }
@@ -198,9 +159,10 @@ function DetailPaneContent( {
 				isLocked={ isReadOnly }
 				postId={ row?.id }
 				postType={ postType }
-				extraStyles={ ROW_DETAIL_EXTRA_STYLES }
+				extraStyles={ extraStylesFor( kind ) }
 				onReady={ handleReady }
 				onRestored={ onRestored }
+				showIdentityActions={ kind.showIdentityActions }
 			/>
 			<PostLockModal
 				isOpen={ ! isLifecycleReadOnly && postLock.isLocked }
@@ -212,17 +174,19 @@ function DetailPaneContent( {
 		</DocumentPropertiesProvider>
 	);
 
+	// A kind can scope what the pane registers, such as its property saves.
+	const { SaveBridge, PaneScope = Fragment } = kind;
+
 	return (
-		<>
-			<RowAutosaveBridge
+		<PaneScope>
+			<SaveBridge
+				collectionId={ collectionId }
 				isActive={ isActive }
 				onApi={ onApi }
 				onSaved={ onSaved }
 				postId={ row?.id ?? rowId }
 				postType={ postType }
-				recentTarget={
-					rowId && collectionId ? { id: rowId, collectionId } : null
-				}
+				rowId={ rowId }
 			/>
 			{ mutationContext ? (
 				<RowMutationContext.Provider value={ mutationContext }>
@@ -235,7 +199,7 @@ function DetailPaneContent( {
 				aria-hidden={ isHidden ? true : undefined }
 				{ ...( isHidden ? { inert: '' } : {} ) }
 			/>
-		</>
+		</PaneScope>
 	);
 }
 
@@ -259,21 +223,22 @@ function RowEditor( {
 	onTogglePropertiesVisible,
 	post,
 	postType,
+	propertiesRecord,
 	propertiesVisible,
 	row,
 	rowId,
 	shouldAcquirePostLock = false,
+	traits,
 } ) {
+	const kind = getPeekEditorKind( postType );
 	return (
 		<EditorProvider
 			post={ post }
-			// Rows can't hold pages, and a page open in a peek would have to
-			// leave the peek to open its new subpage, so /page stays out.
-			settings={ getEditorSettings( { canCreateChild: false } ) }
+			settings={ getEditorSettings( kind.editorSettings ) }
 			useSubRegistry
 		>
 			<CortextLinkSuggestions />
-			<CortextMentions />
+			{ kind.hasMentions ? <CortextMentions /> : null }
 			{ /* tech-debt.md#td-row-detail-toolbar-isolation: row detail owns these SlotFills while
 			     peek/modal are open. */ }
 			<SlotFillProvider>
@@ -287,6 +252,7 @@ function RowEditor( {
 						isActive={ isActive }
 						isHidden={ isHidden }
 						isPropertiesLayoutEditing={ isPropertiesLayoutEditing }
+						kind={ kind }
 						layoutEditRequest={ layoutEditRequest }
 						mutationContext={ mutationContext }
 						onApi={ onApi }
@@ -297,10 +263,12 @@ function RowEditor( {
 						onSaved={ onSaved }
 						onTogglePropertiesVisible={ onTogglePropertiesVisible }
 						postType={ postType }
+						propertiesRecord={ propertiesRecord }
 						propertiesVisible={ propertiesVisible }
 						row={ row }
 						rowId={ rowId }
 						shouldAcquirePostLock={ shouldAcquirePostLock }
+						traits={ traits }
 					/>
 				</EditorSurfaceProvider>
 			</SlotFillProvider>

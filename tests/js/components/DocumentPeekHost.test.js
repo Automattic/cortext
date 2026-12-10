@@ -3,6 +3,8 @@ import { act, render, screen } from '@testing-library/react';
 const mockNavigate = jest.fn();
 jest.mock( '@wordpress/route', () => ( {
 	useNavigate: () => mockNavigate,
+	useSearch: () => ( {} ),
+	useParams: () => ( { _splat: '' } ),
 } ) );
 
 jest.mock( '@tanstack/react-router', () => ( {

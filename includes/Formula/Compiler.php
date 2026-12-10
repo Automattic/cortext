@@ -17,13 +17,57 @@ use Cortext\Fields\FieldTypeRegistry;
 use Cortext\MetaJson;
 use Cortext\PostType\Document;
 use Cortext\PostType\Field;
-use Cortext\Relations;
 use WP_Post;
 
 final class Compiler {
 
 	private const MAX_AST_DEPTH = 64;
 	private const MAX_AST_NODES = 512;
+
+	/**
+	 * Functions that are another name for an operator, like `add(a, b)`
+	 * for `a + b`.
+	 */
+	private const OPERATOR_FUNCTIONS = array(
+		'add'      => '+',
+		'subtract' => '-',
+		'multiply' => '*',
+		'divide'   => '/',
+		'mod'      => '%',
+		'pow'      => '^',
+		'equal'    => '==',
+		'unequal'  => '!=',
+		'and'      => 'and',
+		'or'       => 'or',
+	);
+
+	/**
+	 * Types of the names `let()` and `lets()` bind where the compiler is.
+	 *
+	 * @var array<string,string>
+	 */
+	private array $scope = array();
+
+	/**
+	 * Functions that run their second argument once for each item of the
+	 * list in their first, which reads the item as `current` and its
+	 * position as `index`.
+	 */
+	private const ITEM_FUNCTIONS = array( 'map', 'filter', 'find', 'findindex', 'some', 'every' );
+
+	/**
+	 * Property types a formula reads as a list of text.
+	 */
+	private const LIST_PROPERTY_TYPES = array( 'multiselect', 'files' );
+
+	/**
+	 * Fields of the collections relations link to, keyed like the type of
+	 * the documents they hold (`page:<key>`), read the first time a formula
+	 * asks for one of their properties.
+	 *
+	 * @var array<string,callable():array>
+	 */
+	private array $related_fields = array();
 
 	private const SYSTEM_PROPS = array(
 		'Title'          => array(
@@ -118,6 +162,17 @@ final class Compiler {
 		$raw_ast = ( new Parser( $tokens ) )->parse();
 		$this->assert_ast_limits( $raw_ast );
 		$resolved = $this->resolve_node( $raw_ast, $field_map, $self_field_id, $previous_refs );
+		if ( Functions::is_list( $resolved['type'] ) || Functions::is_page( $resolved['type'] ) ) {
+			// A property shows one value, so a list ends up as its items in a
+			// line, and a document as its title.
+			$resolved['node'] = array(
+				'node' => 'call',
+				'name' => 'format',
+				'args' => array( $resolved['node'] ),
+				'type' => 'text',
+			);
+			$resolved['type'] = 'text';
+		}
 
 		return array(
 			'ast'         => $resolved['node'],
@@ -136,18 +191,20 @@ final class Compiler {
 	 * @param string $type        Field type.
 	 * @param string $result_type Type of the values it holds: its own type,
 	 *                            except for a formula's result.
-	 * @param bool   $multiple    Whether it holds a list.
-	 * @param bool   $volatile    Whether it's a formula that changes with time.
-	 * @return array{id:int,title:string,type:string,result_type:string,multiple:bool,volatile:bool}
+	 * @param bool          $volatile       Whether it's a formula that changes with time.
+	 * @param string        $related_key    For a relation, a key for the collection it links to.
+	 * @param callable|null $related_fields For a relation, gives that collection's fields in this shape.
+	 * @return array{id:int,title:string,type:string,result_type:string,volatile:bool,related_key:string,related_fields:callable|null}
 	 */
-	public static function field_entry( int $id, string $title, string $type, string $result_type, bool $multiple, bool $volatile = false ): array {
+	public static function field_entry( int $id, string $title, string $type, string $result_type, bool $volatile = false, string $related_key = '', ?callable $related_fields = null ): array {
 		return array(
-			'id'          => $id,
-			'title'       => $title,
-			'type'        => $type,
-			'result_type' => self::formula_result_type_for_reference( $result_type ),
-			'multiple'    => $multiple,
-			'volatile'    => $volatile,
+			'id'             => $id,
+			'title'          => $title,
+			'type'           => $type,
+			'result_type'    => self::formula_result_type_for_reference( $result_type ),
+			'volatile'       => $volatile,
+			'related_key'    => $related_key,
+			'related_fields' => $related_fields,
 		);
 	}
 
@@ -156,7 +213,7 @@ final class Compiler {
 	 *
 	 * @param int                                                $collection_id     Collection post ID.
 	 * @param array<int,array{result_type:string,volatile:bool}> $formula_overrides Compiled formula metadata not yet persisted.
-	 * @return array<int,array{id:int,title:string,type:string,result_type:string,multiple:bool,volatile:bool}>
+	 * @return array<int,array{id:int,title:string,type:string,result_type:string,volatile:bool}>
 	 */
 	public function collection_field_map( int $collection_id, array $formula_overrides = array() ): array {
 		$map = array();
@@ -173,14 +230,15 @@ final class Compiler {
 				$result_type = (string) ( $formula_overrides[ $field_id ]['result_type'] ?? $result_type );
 				$volatile    = ! empty( $formula_overrides[ $field_id ]['volatile'] );
 			}
+			$related_id       = 'relation' === $type ? (int) get_post_meta( $field_id, 'related_collection_id', true ) : 0;
 			$map[ $field_id ] = self::field_entry(
 				$field_id,
 				$field->post_title,
 				$type,
 				$result_type,
-				in_array( $type, array( 'multiselect', 'files', 'person' ), true )
-					|| ( 'relation' === $type && Relations::relation_is_multiple( $field_id ) ),
-				$volatile
+				$volatile,
+				$related_id > 0 ? (string) $related_id : '',
+				$related_id > 0 ? fn(): array => $this->collection_field_map( $related_id ) : null
 			);
 		}
 		return $map;
@@ -226,20 +284,18 @@ final class Compiler {
 			}
 		}
 
-		if ( ! isset( $node['args'] ) || ! is_array( $node['args'] ) ) {
-			return;
-		}
-
-		foreach ( $node['args'] as $arg ) {
-			if ( is_array( $arg ) ) {
-				$this->walk_ast_limits( $arg, $depth + 1, $count );
+		foreach ( array( 'args', 'items' ) as $children_key ) {
+			foreach ( (array) ( $node[ $children_key ] ?? array() ) as $child ) {
+				if ( is_array( $child ) ) {
+					$this->walk_ast_limits( $child, $depth + 1, $count );
+				}
 			}
 		}
 	}
 
 	/**
 	 * @param array<string,mixed>                                                                $node
-	 * @param array<int,array{id:int,title:string,type:string,result_type:string,multiple:bool,volatile:bool}> $field_map
+	 * @param array<int,array{id:int,title:string,type:string,result_type:string,volatile:bool}> $field_map
 	 * @return array{node:array<string,mixed>,type:string,deps:int[],volatile:bool,refs:array<string,array<string,mixed>>}
 	 */
 	private function resolve_node( array $node, array $field_map, int $self_field_id, array $previous_refs ): array {
@@ -251,6 +307,8 @@ final class Compiler {
 				'volatile' => false,
 				'refs'     => array(),
 			),
+			'var' => $this->resolve_var( $node ),
+			'list' => $this->resolve_list( $node, $field_map, $self_field_id, $previous_refs ),
 			'unary' => $this->resolve_unary( $node, $field_map, $self_field_id, $previous_refs ),
 			'binary' => $this->resolve_binary( $node, $field_map, $self_field_id, $previous_refs ),
 			'call' => $this->resolve_call( $node, $field_map, $self_field_id, $previous_refs ),
@@ -265,22 +323,167 @@ final class Compiler {
 	 * @param array<string,mixed> $node
 	 * @return array{node:array<string,mixed>,type:string,deps:int[],volatile:bool,refs:array<string,array<string,mixed>>}
 	 */
-	private function resolve_unary( array $node, array $field_map, int $self_field_id, array $previous_refs ): array {
-		$arg = $this->resolve_node( (array) $node['argument'], $field_map, $self_field_id, $previous_refs );
-		if ( 'number' !== $arg['type'] ) {
+	private function resolve_var( array $node ): array {
+		$name = (string) ( $node['name'] ?? '' );
+		if ( ! isset( $this->scope[ $name ] ) ) {
+			throw new FormulaParseError(
+				'cortext_formula_unknown_identifier',
+				sprintf(
+					/* translators: %s: unknown formula identifier. */
+					__( 'Unknown name: %s', 'cortext' ),
+					$name
+				)
+			);
+		}
+		$type = $this->scope[ $name ];
+		return array(
+			'node'     => array(
+				'node' => 'var',
+				'name' => $name,
+				'type' => $type,
+			),
+			'type'     => $type,
+			'deps'     => array(),
+			'volatile' => false,
+			'refs'     => array(),
+		);
+	}
+
+	/**
+	 * Resolves a list written out, like `[1, 2, 3]`. Its items share a type.
+	 *
+	 * @param array<string,mixed> $node
+	 * @return array{node:array<string,mixed>,type:string,deps:int[],volatile:bool,refs:array<string,array<string,mixed>>}
+	 */
+	private function resolve_list( array $node, array $field_map, int $self_field_id, array $previous_refs ): array {
+		$items = array_map(
+			fn( array $item ): array => $this->resolve_node( $item, $field_map, $self_field_id, $previous_refs ),
+			array_values( (array) ( $node['items'] ?? array() ) )
+		);
+		$types = array_values( array_unique( array_column( $items, 'type' ) ) );
+		if ( count( $types ) > 1 ) {
+			throw new FormulaParseError(
+				'cortext_formula_mixed_list',
+				__( 'Put values of one type in a list.', 'cortext' )
+			);
+		}
+		$type = Functions::list_of( $types[0] ?? 'any' );
+		return array(
+			'node'     => array(
+				'node'  => 'list',
+				'items' => array_column( $items, 'node' ),
+				'type'  => $type,
+			),
+			'type'     => $type,
+			'deps'     => $this->merge_child_values( $items, 'deps' ),
+			'volatile' => in_array( true, array_column( $items, 'volatile' ), true ),
+			'refs'     => $this->merge_child_values( $items, 'refs' ),
+		);
+	}
+
+	/**
+	 * Resolves `map()`, `filter()`, `find()`, `findIndex()`, `some()` and
+	 * `every()`, whose second argument reads each item as `current` and its
+	 * position as `index`.
+	 *
+	 * @param array<int,array<string,mixed>> $args Raw arguments.
+	 * @return array{node:array<string,mixed>,type:string,deps:int[],volatile:bool,refs:array<string,array<string,mixed>>}
+	 */
+	private function resolve_item_call( string $name, array $args, array $field_map, int $self_field_id, array $previous_refs ): array {
+		if ( 2 !== count( $args ) ) {
+			throw new FormulaParseError(
+				'cortext_formula_invalid_arity',
+				sprintf(
+					/* translators: %s: formula function name, like map or filter, which must remain in English. */
+					__( '%s() needs a list and a formula to run on each item.', 'cortext' ),
+					$name
+				)
+			);
+		}
+		$list = $this->resolve_node( $args[0], $field_map, $self_field_id, $previous_refs );
+		if ( ! Functions::is_list( $list['type'] ) ) {
 			throw new FormulaParseError(
 				'cortext_formula_type_mismatch',
-				__( 'The minus sign can only be used with a number.', 'cortext' )
+				sprintf(
+					/* translators: %s: formula function name, like map or filter, which must remain in English. */
+					__( 'Value 1 in %s() must be a list.', 'cortext' ),
+					$name
+				)
+			);
+		}
+
+		$outer       = $this->scope;
+		$this->scope = array_merge(
+			$this->scope,
+			array(
+				'current' => Functions::item_type( $list['type'] ),
+				'index'   => 'number',
+			)
+		);
+		try {
+			$each = $this->resolve_node( $args[1], $field_map, $self_field_id, $previous_refs );
+		} finally {
+			$this->scope = $outer;
+		}
+
+		if ( 'map' !== $name && 'checkbox' !== $each['type'] ) {
+			throw new FormulaParseError(
+				'cortext_formula_type_mismatch',
+				sprintf(
+					/* translators: %s: formula function name, like filter, which must remain in English. */
+					__( 'The condition in %s() must be true or false.', 'cortext' ),
+					$name
+				)
+			);
+		}
+
+		$type = match ( $name ) {
+			'map' => Functions::list_of( $each['type'] ),
+			'filter' => $list['type'],
+			'find' => Functions::item_type( $list['type'] ),
+			'findindex' => 'number',
+			default => 'checkbox',
+		};
+		$children = array( $list, $each );
+		return array(
+			'node'     => array(
+				'node' => 'call',
+				'name' => $name,
+				'args' => array( $list['node'], $each['node'] ),
+				'type' => $type,
+			),
+			'type'     => $type,
+			'deps'     => $this->merge_child_values( $children, 'deps' ),
+			'volatile' => $list['volatile'] || $each['volatile'],
+			'refs'     => $this->merge_child_values( $children, 'refs' ),
+		);
+	}
+
+	/**
+	 * @param array<string,mixed> $node
+	 * @return array{node:array<string,mixed>,type:string,deps:int[],volatile:bool,refs:array<string,array<string,mixed>>}
+	 */
+	private function resolve_unary( array $node, array $field_map, int $self_field_id, array $previous_refs ): array {
+		$arg      = $this->resolve_node( (array) $node['argument'], $field_map, $self_field_id, $previous_refs );
+		$operator = 'not' === ( $node['operator'] ?? '-' ) ? 'not' : '-';
+		$type     = 'not' === $operator ? 'checkbox' : 'number';
+		if ( $type !== $arg['type'] ) {
+			throw new FormulaParseError(
+				'cortext_formula_type_mismatch',
+				'not' === $operator
+					/* translators: not is a canonical formula operator and must remain in English. */
+					? __( 'not can only be used with true or false.', 'cortext' )
+					: __( 'The minus sign can only be used with a number.', 'cortext' )
 			);
 		}
 		return array(
 			'node'     => array(
 				'node'     => 'unary',
-				'operator' => '-',
+				'operator' => $operator,
 				'argument' => $arg['node'],
-				'type'     => 'number',
+				'type'     => $type,
 			),
-			'type'     => 'number',
+			'type'     => $type,
 			'deps'     => $arg['deps'],
 			'volatile' => $arg['volatile'],
 			'refs'     => $arg['refs'],
@@ -302,6 +505,15 @@ final class Compiler {
 				throw new FormulaParseError(
 					'cortext_formula_type_mismatch',
 					__( 'Compare values of the same kind.', 'cortext' )
+				);
+			}
+			$type = 'checkbox';
+		} elseif ( 'and' === $operator || 'or' === $operator ) {
+			if ( 'checkbox' !== $left['type'] || 'checkbox' !== $right['type'] ) {
+				throw new FormulaParseError(
+					'cortext_formula_type_mismatch',
+					/* translators: and and or are canonical formula operators and must remain in English. */
+					__( 'and and or only work with true or false.', 'cortext' )
 				);
 			}
 			$type = 'checkbox';
@@ -338,6 +550,36 @@ final class Compiler {
 		if ( in_array( $name, array( 'field', 'prop' ), true ) ) {
 			return $this->resolve_prop( (array) $node['args'], $field_map, $self_field_id, $previous_refs );
 		}
+		if ( isset( self::OPERATOR_FUNCTIONS[ $name ] ) ) {
+			$args = array_values( (array) $node['args'] );
+			if ( 2 !== count( $args ) ) {
+				throw new FormulaParseError(
+					'cortext_formula_invalid_arity',
+					sprintf(
+						/* translators: 1: function name, 2: value count. */
+						__( '%1$s() needs %2$d values.', 'cortext' ),
+						$name,
+						2
+					)
+				);
+			}
+			return $this->resolve_binary(
+				array(
+					'operator' => self::OPERATOR_FUNCTIONS[ $name ],
+					'left'     => $args[0],
+					'right'    => $args[1],
+				),
+				$field_map,
+				$self_field_id,
+				$previous_refs
+			);
+		}
+		if ( in_array( $name, self::ITEM_FUNCTIONS, true ) ) {
+			return $this->resolve_item_call( $name, array_values( (array) $node['args'] ), $field_map, $self_field_id, $previous_refs );
+		}
+		if ( 'let' === $name || 'lets' === $name ) {
+			return $this->resolve_let( $name, array_values( (array) $node['args'] ), $field_map, $self_field_id, $previous_refs );
+		}
 
 		$args     = array_map(
 			fn( array $arg ): array => $this->resolve_node( $arg, $field_map, $self_field_id, $previous_refs ),
@@ -361,6 +603,77 @@ final class Compiler {
 	}
 
 	/**
+	 * Resolves `let(name, value, expression)` and
+	 * `lets(name1, value1, name2, value2, ..., expression)`. Each value can
+	 * use the names bound before it.
+	 *
+	 * @param array<int,array<string,mixed>> $args Raw arguments.
+	 * @return array{node:array<string,mixed>,type:string,deps:int[],volatile:bool,refs:array<string,array<string,mixed>>}
+	 */
+	private function resolve_let( string $name, array $args, array $field_map, int $self_field_id, array $previous_refs ): array {
+		$count = count( $args );
+		if ( $count < 3 || 0 === $count % 2 || ( 'let' === $name && 3 !== $count ) ) {
+			throw new FormulaParseError(
+				'cortext_formula_invalid_arity',
+				'let' === $name
+					/* translators: let() is a canonical formula function name and must remain in English. */
+					? __( 'let() needs a name, a value, and a formula that uses it.', 'cortext' )
+					/* translators: lets() is a canonical formula function name and must remain in English. */
+					: __( 'lets() needs pairs of names and values, then a formula that uses them.', 'cortext' )
+			);
+		}
+
+		$outer    = $this->scope;
+		$resolved = array();
+		try {
+			for ( $i = 0; $i < $count - 1; $i += 2 ) {
+				$variable = (string) ( $args[ $i ]['name'] ?? '' );
+				if ( 'var' !== ( $args[ $i ]['node'] ?? '' ) ) {
+					throw new FormulaParseError(
+						'cortext_formula_invalid_variable',
+						sprintf(
+							/* translators: %s: let() or lets(), canonical formula function names that must remain in English. */
+							__( 'Name each value in %s() with a word, like x.', 'cortext' ),
+							$name
+						)
+					);
+				}
+				$value                    = $this->resolve_node( $args[ $i + 1 ], $field_map, $self_field_id, $previous_refs );
+				$this->scope[ $variable ] = $value['type'];
+				$resolved[]               = array(
+					'node'     => array(
+						'node' => 'var',
+						'name' => $variable,
+						'type' => $value['type'],
+					),
+					'type'     => $value['type'],
+					'deps'     => array(),
+					'volatile' => false,
+					'refs'     => array(),
+				);
+				$resolved[]               = $value;
+			}
+			$body = $this->resolve_node( $args[ $count - 1 ], $field_map, $self_field_id, $previous_refs );
+		} finally {
+			$this->scope = $outer;
+		}
+		$resolved[] = $body;
+
+		return array(
+			'node'     => array(
+				'node' => 'call',
+				'name' => 'lets',
+				'args' => array_column( $resolved, 'node' ),
+				'type' => $body['type'],
+			),
+			'type'     => $body['type'],
+			'deps'     => $this->merge_child_values( $resolved, 'deps' ),
+			'volatile' => in_array( true, array_column( $resolved, 'volatile' ), true ),
+			'refs'     => $this->merge_child_values( $resolved, 'refs' ),
+		);
+	}
+
+	/**
 	 * @param array<int,array<string,mixed>> $args Resolved child expressions.
 	 * @return array<int|string,mixed>
 	 */
@@ -379,6 +692,9 @@ final class Compiler {
 	 * @return array{node:array<string,mixed>,type:string,deps:int[],volatile:bool,refs:array<string,array<string,mixed>>}
 	 */
 	private function resolve_prop( array $args, array $field_map, int $self_field_id, array $previous_refs ): array {
+		if ( 2 === count( $args ) ) {
+			return $this->resolve_related_prop( $args, $field_map, $self_field_id, $previous_refs );
+		}
 		if ( 1 !== count( $args ) || 'literal' !== ( $args[0]['node'] ?? '' ) || 'text' !== ( $args[0]['type'] ?? '' ) ) {
 			throw new FormulaParseError(
 				'cortext_formula_invalid_prop',
@@ -457,31 +773,160 @@ final class Compiler {
 				__( 'A formula can\'t use itself.', 'cortext' )
 			);
 		}
-		if ( $field['multiple'] || in_array( $field['type'], array( 'relation', 'rollup' ), true ) ) {
-			throw new FormulaParseError(
-				'cortext_formula_unsupported_target_type',
-				__( 'For now, formulas can only use single-value properties. Multi-select, relation, rollup, files, and person properties aren\'t available yet.', 'cortext' )
-			);
-		}
-
-		$volatile = 'formula' === $field['type'] && ! empty( $field['volatile'] );
+		$resolved = $this->field_prop( $field, $name );
 		return array(
-			'node'     => array(
-				'node'     => 'prop',
-				'source'   => 'field',
-				'field_id' => $field_id,
-				'name'     => $name,
-				'type'     => $field['result_type'],
-			),
-			'type'     => $field['result_type'],
+			'node'     => $resolved['node'],
+			'type'     => $resolved['type'],
 			'deps'     => array( $field_id ),
-			'volatile' => $volatile,
+			'volatile' => $resolved['volatile'],
 			'refs'     => array(
 				$name => array(
 					'source' => 'field',
 					'id'     => $field_id,
 				),
 			),
+		);
+	}
+
+	/**
+	 * The prop node for a field, the type of its value, and whether it can
+	 * change without its document changing, like a formula with `now()` or
+	 * the documents a relation links to.
+	 *
+	 * @param array<string,mixed> $field Field entry; see `field_entry()`.
+	 * @return array{node:array<string,mixed>,type:string,volatile:bool}
+	 */
+	private function field_prop( array $field, string $name ): array {
+		$field_type = (string) $field['type'];
+		if ( in_array( $field_type, array( 'rollup', 'person' ), true ) || ( 'relation' === $field_type && '' === (string) ( $field['related_key'] ?? '' ) ) ) {
+			throw new FormulaParseError(
+				'cortext_formula_unsupported_target_type',
+				__( 'For now, formulas can\'t use rollup and person properties.', 'cortext' )
+			);
+		}
+
+		$type     = (string) $field['result_type'];
+		$volatile = 'formula' === $field_type && ! empty( $field['volatile'] );
+		if ( in_array( $field_type, self::LIST_PROPERTY_TYPES, true ) ) {
+			$type = Functions::list_of( 'text' );
+		} elseif ( 'relation' === $field_type ) {
+			$type = Functions::list_of( 'page:' . $field['related_key'] );
+			$this->related_fields[ 'page:' . $field['related_key'] ] = $field['related_fields'] ?? static fn(): array => array();
+			// The linked documents change without this one changing.
+			$volatile = true;
+		}
+
+		$node = array(
+			'node'     => 'prop',
+			'source'   => 'field',
+			'field_id' => (int) $field['id'],
+			'name'     => $name,
+			'type'     => $type,
+		);
+		if ( $type !== $field['result_type'] ) {
+			$node['field_type'] = $field_type;
+		}
+		return array(
+			'node'     => $node,
+			'type'     => $type,
+			'volatile' => $volatile,
+		);
+	}
+
+	/**
+	 * Resolves `prop(document, "Name")`, written `current.prop("Name")`,
+	 * which reads a property of a document a relation links to.
+	 *
+	 * @param array<int,array<string,mixed>> $args Raw arguments.
+	 * @return array{node:array<string,mixed>,type:string,deps:int[],volatile:bool,refs:array<string,array<string,mixed>>}
+	 */
+	private function resolve_related_prop( array $args, array $field_map, int $self_field_id, array $previous_refs ): array {
+		$document = $this->resolve_node( $args[0], $field_map, $self_field_id, $previous_refs );
+		if ( ! Functions::is_page( $document['type'] ) || ! isset( $this->related_fields[ $document['type'] ] ) ) {
+			throw new FormulaParseError(
+				'cortext_formula_type_mismatch',
+				/* translators: prop() and current are canonical formula names and must remain in English. */
+				__( 'Read another document\'s property from a relation, like prop("Tasks").map(current.prop("Status")).', 'cortext' )
+			);
+		}
+		if ( 'literal' !== ( $args[1]['node'] ?? '' ) || 'text' !== ( $args[1]['type'] ?? '' ) ) {
+			throw new FormulaParseError(
+				'cortext_formula_invalid_prop',
+				/* translators: prop() is a canonical formula function name and must remain in English. */
+				__( 'Use a quoted property name, like prop("Price"). field("Price") works too.', 'cortext' )
+			);
+		}
+
+		$name = (string) $args[1]['value'];
+		$refs = array();
+		if ( isset( self::SYSTEM_PROPS[ $name ] ) ) {
+			$system   = self::SYSTEM_PROPS[ $name ];
+			$resolved = array(
+				'node'     => array(
+					'node'   => 'prop',
+					'source' => 'system',
+					'key'    => $system['key'],
+					'name'   => $name,
+					'type'   => $system['type'],
+				),
+				'type'     => $system['type'],
+				'volatile' => false,
+			);
+		} else {
+			// Keyed apart from this collection's names, so a linked property
+			// renamed since still resolves to the same field.
+			$ref_key     = $document['type'] . ':' . $name;
+			$fields      = ( $this->related_fields[ $document['type'] ] )();
+			$matches     = array();
+			$previous_id = (int) ( $previous_refs[ $ref_key ]['id'] ?? 0 );
+			if ( isset( $fields[ $previous_id ] ) ) {
+				$matches = array( $fields[ $previous_id ] );
+			}
+			if ( array() === $matches ) {
+				$matches = array_values(
+					array_filter(
+						$fields,
+						static fn( array $field ): bool => $field['title'] === $name
+					)
+				);
+			}
+			if ( 1 !== count( $matches ) ) {
+				throw new FormulaParseError(
+					count( $matches ) > 1 ? 'cortext_formula_ambiguous_prop' : 'cortext_formula_unknown_prop',
+					sprintf(
+						count( $matches ) > 1
+							/* translators: %s: referenced field name. */
+							? __( 'More than one property is named “%s”. Rename one or use a unique property.', 'cortext' )
+							/* translators: %s: referenced field name. */
+							: __( 'The linked documents have no property named “%s”.', 'cortext' ),
+						$name
+					)
+				);
+			}
+			if ( (int) $matches[0]['id'] === $self_field_id ) {
+				throw new FormulaParseError(
+					'cortext_formula_self_reference',
+					__( 'A formula can\'t use itself.', 'cortext' )
+				);
+			}
+			$resolved = $this->field_prop( $matches[0], $name );
+			$refs     = array(
+				$ref_key => array(
+					'source' => 'field',
+					'id'     => (int) $matches[0]['id'],
+				),
+			);
+		}
+
+		$resolved['node']['of'] = $document['node'];
+		return array(
+			'node'     => $resolved['node'],
+			'type'     => $resolved['type'],
+			// The linked document's properties belong to its collection, so
+			// they don't order this one's formulas.
+			'deps'     => $document['deps'],
+			'volatile' => $document['volatile'] || $resolved['volatile'],
+			'refs'     => array_merge( $document['refs'], $refs ),
 		);
 	}
 

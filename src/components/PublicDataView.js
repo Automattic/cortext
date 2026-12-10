@@ -18,6 +18,7 @@ import {
 	normalizeLayoutType,
 } from './dataViewLayouts';
 import PublicBoard from './board/PublicBoard';
+import PublicViewTabs from './PublicViewTabs';
 import { resolveBoardGroupField } from './board/boardColumns';
 import { filterSortAndPaginateWithGroups } from './groupedFilters';
 
@@ -196,6 +197,44 @@ export class PublicDataViewErrorBoundary extends Component {
 
 		return this.props.children;
 	}
+}
+
+// Every view of a published collection, the first one open. A page saved
+// before views were published as tabs has only `view` and `rows`.
+export function PublicDataViews( { init } ) {
+	const views = Array.isArray( init?.views )
+		? init.views
+		: [
+				{
+					slug: 'default',
+					title: '',
+					view: init?.view,
+					rows: init?.rows,
+				},
+		  ];
+	const [ activeSlug, setActiveSlug ] = useState( views[ 0 ]?.slug );
+	const active =
+		views.find( ( entry ) => entry.slug === activeSlug ) ?? views[ 0 ];
+	const dataView = (
+		<PublicDataView
+			key={ active.slug }
+			rows={ active.rows }
+			view={ active.view }
+		/>
+	);
+
+	if ( views.length < 2 ) {
+		return dataView;
+	}
+	return (
+		<PublicViewTabs
+			views={ views }
+			activeSlug={ active.slug }
+			onSelect={ setActiveSlug }
+		>
+			{ dataView }
+		</PublicViewTabs>
+	);
 }
 
 export default function PublicDataView( {

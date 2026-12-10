@@ -18,9 +18,8 @@ import './TraitsPane.scss';
 import { listIconForRecord } from '../documents';
 import { traitLabel } from '../documents/traits';
 import useTraits from '../hooks/useTraits';
-import useCollectionFields from '../hooks/useCollectionFields';
 import { TEMPLATE_KIND_ROW, useTemplates } from '../templates';
-import RowTemplatesManager from './RowTemplatesManager';
+import TemplatesManagerModal from './TemplatesManagerModal';
 import useDelayedFlag, {
 	SKELETON_MIN_VISIBLE_MS,
 } from '../hooks/useDelayedFlag';
@@ -111,18 +110,6 @@ function templatesLabel( item ) {
 		__( '%1$s. New starts from “%2$s”.', 'cortext' ),
 		count,
 		defaultTemplate.title || __( 'Untitled template', 'cortext' )
-	);
-}
-
-// Loads the collection's properties, which the list and the editor show.
-function TraitTemplates( { collectionId, onClose } ) {
-	const { fields } = useCollectionFields( collectionId );
-	return (
-		<RowTemplatesManager
-			collectionId={ collectionId }
-			fields={ fields }
-			onClose={ onClose }
-		/>
 	);
 }
 
@@ -383,7 +370,8 @@ export default function TraitsPane( { isActive } ) {
 			</VStack>
 			{ content }
 			{ managingTemplatesOf ? (
-				<TraitTemplates
+				<TemplatesManagerModal
+					kind={ TEMPLATE_KIND_ROW }
 					collectionId={ managingTemplatesOf }
 					onClose={ () => setManagingTemplatesOf( null ) }
 				/>

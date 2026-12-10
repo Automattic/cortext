@@ -61,11 +61,10 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 		$data     = $response->get_data();
 
 		$this->assertSame( 200, $response->get_status() );
-		$this->assertSame( 'default', $data['active_view'] );
+		$this->assertArrayNotHasKey( 'active_view', $data );
 		$this->assertSame( 'table', $data['default_view']['type'] );
 		$this->assertArrayNotHasKey( 'page', $data['default_view'] );
-		$this->assertSame( '', $data['default_view']['search'] );
-		$this->assertArrayNotHasKey( 'page', $data['default_view'] );
+		$this->assertArrayNotHasKey( 'search', $data['default_view'] );
 		$this->assertSame( 'compact', $data['default_layouts']['table']['layout']['density'] );
 		$this->assertSame( 230, $data['default_layouts']['grid']['layout']['previewSize'] );
 		$this->assertCount( 1, $data['view_list'] );
@@ -133,11 +132,11 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 		$data     = $response->get_data();
 
 		$this->assertSame( 200, $response->get_status() );
-		$this->assertSame( 'view-2', $data['active_view'] );
+		$this->assertArrayNotHasKey( 'active_view', $data );
 		$this->assertSame( 'Filtered', $data['view_list'][1]['title'] );
 		$this->assertSame( 'modal', $data['view_list'][1]['view']['rowDetailMode'] );
 		$this->assertArrayNotHasKey( 'page', $data['view_list'][1]['view'] );
-		$this->assertSame( 'open', $data['view_list'][1]['view']['search'] );
+		$this->assertArrayNotHasKey( 'search', $data['view_list'][1]['view'] );
 
 		$stored = json_decode( get_post_meta( $collection_id, 'cortext_view_config', true ), true );
 		$this->assertSame( $data, $stored );
@@ -154,8 +153,7 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 			'cortext_view_config',
 			wp_json_encode(
 				array(
-					'active_view' => 'default',
-					'view_list'   => array(
+					'view_list' => array(
 						array(
 							'slug'  => 'default',
 							'title' => 'Initial',
@@ -168,8 +166,7 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 		);
 
 		$payload = array(
-			'active_view' => 'default',
-			'view_list'   => array(
+			'view_list' => array(
 				array(
 					'slug'  => 'default',
 					'title' => 'Quotes "and" slash \\ view',
@@ -273,8 +270,7 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 		$response = $this->update_collection_views(
 			$collection_id,
 			array(
-				'active_view' => 'default',
-				'view_list'   => array(),
+				'view_list' => array(),
 			)
 		);
 
@@ -288,8 +284,7 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 		$response = $this->update_collection_views(
 			$collection_id,
 			array(
-				'active_view' => 'default',
-				'view_list'   => array(
+				'view_list' => array(
 					array(
 						'slug'  => 'default',
 						'title' => 'Broken',
@@ -309,8 +304,7 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 		$response = $this->update_collection_views(
 			$collection_id,
 			array(
-				'active_view' => 'default',
-				'view_list'   => array(
+				'view_list' => array(
 					array(
 						'slug'  => 'default',
 						'title' => 'One',
@@ -338,7 +332,6 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 		$data     = $response->get_data();
 
 		$this->assertSame( 200, $response->get_status() );
-		$this->assertSame( 'default', $data['active_view'] );
 		$this->assertCount( 1, $data['view_list'] );
 		$this->assertSame( 'Table', $data['view_list'][0]['title'] );
 	}
@@ -352,8 +345,7 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 			'cortext_view_config',
 			wp_json_encode(
 				array(
-					'active_view' => 'view-2',
-					'view_list'   => array(
+					'view_list' => array(
 						array(
 							'slug'  => 'view-2',
 							'title' => 'First',
@@ -379,14 +371,15 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 
 		$this->assertCount( 3, $slugs );
 		$this->assertSame( $slugs, array_values( array_unique( $slugs ) ) );
-		$this->assertSame( 'view-2', $data['active_view'] );
+		$this->assertSame( 'view-2', $slugs[0] );
 	}
 
-	public function test_render_shows_active_named_view_from_block_attributes(): void {
+	public function test_render_shows_the_first_named_view_from_block_attributes(): void {
 		wp_set_current_user( $this->create_user( 'author' ) );
 		$collection_id = $this->create_collection( 'Inline Views', 'publish' );
 		$page_id       = $this->create_collection( 'Host Page', 'publish' );
 
+		// A block saved while `active_view` was stored still shows its first.
 		$view = $this->rendered_view(
 			array(
 				'collectionId' => $collection_id,
@@ -394,16 +387,16 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 				'view_list'    => array(
 					array(
 						'slug'  => 'default',
-						'title' => 'Table',
-						'view'  => array( 'fields' => array( 'title' ) ),
-					),
-					array(
-						'slug'  => 'view-1',
 						'title' => 'Wide',
 						'view'  => array(
 							'type'   => 'grid',
 							'fields' => array( 'title', 'field-1' ),
 						),
+					),
+					array(
+						'slug'  => 'view-1',
+						'title' => 'Table',
+						'view'  => array( 'fields' => array( 'title' ) ),
 					),
 				),
 			),
@@ -414,60 +407,111 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 		$this->assertSame( array( 'title', 'field-1' ), $view['fields'] );
 	}
 
-	public function test_render_owner_block_shows_active_view_from_collection_meta(): void {
+	public function test_render_lists_every_view_of_the_block_for_visitors(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$collection_id = $this->create_collection( 'Tabbed Views', 'publish' );
+		$page_id       = $this->create_collection( 'Tabbed Page', 'publish' );
+		$filters       = array(
+			array(
+				'field'    => 'title',
+				'operator' => 'contains',
+				'value'    => 'needle',
+			),
+		);
+
+		$views = $this->rendered_views(
+			array(
+				'collectionId' => $collection_id,
+				'view_list'    => array(
+					array(
+						'slug'  => 'default',
+						'title' => 'All',
+						'view'  => array( 'type' => 'table' ),
+					),
+					array(
+						'slug'  => 'view-1',
+						'title' => 'Covers',
+						'view'  => array(
+							'type'    => 'grid',
+							'filters' => $filters,
+						),
+					),
+				),
+			),
+			$page_id
+		);
+
+		$this->assertSame( array( 'default', 'view-1' ), array_column( $views, 'slug' ) );
+		$this->assertSame( array( 'All', 'Covers' ), array_column( $views, 'title' ) );
+		$this->assertSame( 'grid', $views[1]['view']['type'] );
+		// Each view signs its own filters; visitors can't send any.
+		$this->assertArrayNotHasKey( SavedViewToken::PARAM, $views[0]['rows']['query'] );
+		$this->assertArrayNotHasKey( 'filters', $views[1]['rows']['query'] );
+		$this->assertSame(
+			array( 'filters' => $filters ),
+			SavedViewToken::read( $collection_id, $views[1]['rows']['query'][ SavedViewToken::PARAM ] )
+		);
+	}
+
+	public function test_render_owner_block_lists_the_views_from_collection_meta(): void {
 		wp_set_current_user( $this->create_user( 'author' ) );
 		$collection_id = $this->create_collection( 'Owner Views', 'publish' );
 		$this->update_collection_views(
 			$collection_id,
 			array(
-				'active_view' => 'view-1',
-				'view_list'   => array(
-					array(
-						'slug'  => 'default',
-						'title' => 'Table',
-						'view'  => array( 'type' => 'table' ),
-					),
+				'view_list' => array(
 					array(
 						'slug'  => 'view-1',
-						'title' => 'Board',
+						'title' => 'List',
 						'view'  => array(
 							'type'   => 'list',
 							'fields' => array( 'title', 'field-2' ),
 						),
 					),
+					array(
+						'slug'  => 'default',
+						'title' => 'Table',
+						'view'  => array( 'type' => 'table' ),
+					),
 				),
 			)
 		);
 
-		$view = $this->rendered_view(
+		$views = $this->rendered_views(
 			array(
 				'collectionId' => $collection_id,
 			),
 			$collection_id
 		);
 
-		$this->assertSame( 'list', $view['type'] );
-		$this->assertSame( array( 'title', 'field-2' ), $view['fields'] );
+		$this->assertSame( array( 'view-1', 'default' ), array_column( $views, 'slug' ) );
+		$this->assertSame( 'list', $views[0]['view']['type'] );
+		$this->assertSame( array( 'title', 'field-2' ), $views[0]['view']['fields'] );
 	}
 
-	public function test_render_loads_rows_with_the_search_of_the_active_named_view(): void {
+	public function test_render_loads_rows_with_the_filters_of_the_first_view(): void {
 		wp_set_current_user( $this->create_user( 'author' ) );
-		$collection_id = $this->create_collection( 'Searched Views', 'publish' );
+		$collection_id = $this->create_collection( 'Filtered Views', 'publish' );
 		$this->update_collection_views(
 			$collection_id,
 			array(
-				'active_view' => 'view-1',
-				'view_list'   => array(
+				'view_list' => array(
 					array(
 						'slug' => 'default',
-						'view' => array( 'type' => 'table' ),
+						'view' => array(
+							'type'    => 'table',
+							'filters' => array(
+								array(
+									'field'    => 'title',
+									'operator' => 'contains',
+									'value'    => 'needle',
+								),
+							),
+						),
 					),
 					array(
 						'slug' => 'view-1',
-						'view' => array(
-							'type'   => 'table',
-							'search' => 'needle',
-						),
+						'view' => array( 'type' => 'table' ),
 					),
 				),
 			)
@@ -476,7 +520,7 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 		$init = $this->rendered_init(
 			array(
 				'collectionId' => $collection_id,
-				'view'         => array( 'search' => 'stale' ),
+				'view'         => array( 'filters' => array() ),
 			),
 			$collection_id
 		);
@@ -509,6 +553,7 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 				'view'         => array(
 					'type'   => 'list',
 					'fields' => array( 'title', 'field-1' ),
+					'search' => 'Le Guin',
 				),
 			),
 			$page_id
@@ -516,6 +561,7 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 
 		$this->assertSame( 'list', $view['type'] );
 		$this->assertSame( array( 'title', 'field-1' ), $view['fields'] );
+		$this->assertArrayNotHasKey( 'search', $view );
 	}
 
 	public function test_get_views_opens_the_owner_block_view_of_a_collection_saved_before_named_views(): void {
@@ -533,11 +579,10 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 		$data = $this->get_collection_views( $collection_id )->get_data();
 
 		$this->assertCount( 1, $data['view_list'] );
-		$this->assertSame( 'default', $data['active_view'] );
 		$this->assertSame( 'Grid', $data['view_list'][0]['title'] );
 		$this->assertSame( 'grid', $data['view_list'][0]['view']['type'] );
 		$this->assertSame( array( 'title', 'field-1' ), $data['view_list'][0]['view']['fields'] );
-		$this->assertSame( 'Le Guin', $data['view_list'][0]['view']['search'] );
+		$this->assertArrayNotHasKey( 'search', $data['view_list'][0]['view'] );
 	}
 
 	public function test_get_views_prefers_saved_views_over_the_owner_block_view(): void {
@@ -547,8 +592,7 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 		$this->update_collection_views(
 			$collection_id,
 			array(
-				'active_view' => 'default',
-				'view_list'   => array(
+				'view_list' => array(
 					array(
 						'slug'  => 'default',
 						'title' => 'Saved',
@@ -582,8 +626,7 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 		$response = $this->update_collection_views(
 			$collection_id,
 			array(
-				'active_view' => 'default',
-				'view_list'   => array(
+				'view_list' => array(
 					array(
 						'slug'  => 'default',
 						'title' => 'Renamed',
@@ -619,8 +662,7 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 			$this->update_collection_views(
 				$collection_id,
 				array(
-					'active_view' => 'default',
-					'view_list'   => array(
+					'view_list' => array(
 						array(
 							'slug'  => 'default',
 							'title' => 'Table',
@@ -668,7 +710,23 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 		return $this->rendered_init( $attributes, $post_id )['view'];
 	}
 
+	/**
+	 * The view that opens for visitors, with its rows.
+	 *
+	 * @param array $attributes Block attributes.
+	 * @param int   $post_id    Post the block is in.
+	 */
 	private function rendered_init( array $attributes, int $post_id ): array {
+		return $this->rendered_views( $attributes, $post_id )[0];
+	}
+
+	/**
+	 * Every view visitors can switch between.
+	 *
+	 * @param array $attributes Block attributes.
+	 * @param int   $post_id    Post the block is in.
+	 */
+	private function rendered_views( array $attributes, int $post_id ): array {
 		$registry = WP_Block_Type_Registry::get_instance();
 		if ( ! $registry->is_registered( DataView::BLOCK_NAME ) ) {
 			( new DataView() )->register_block();
@@ -685,7 +743,7 @@ final class Test_Rest_Collections_Controller extends BaseTestCase {
 		$this->assertMatchesRegularExpression( '#<script[^>]*>(.*)</script>#s', $html );
 		preg_match( '#<script[^>]*>(.*)</script>#s', $html, $matches );
 
-		return json_decode( $matches[1], true );
+		return json_decode( $matches[1], true )['views'];
 	}
 
 	private function set_owner_block_view( int $collection_id, array $view ): void {

@@ -2,8 +2,6 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 import { useEntityRecords } from '@wordpress/core-data';
 import { useDispatch } from '@wordpress/data';
 import {
-	lazy,
-	Suspense,
 	useState,
 	useMemo,
 	useCallback,
@@ -110,9 +108,9 @@ import {
 } from '../documents';
 import { setHomeDocument } from '../documents/actions';
 import {
-	createTemplate,
 	refreshTemplateLists,
 	TEMPLATE_KIND_PAGE,
+	useCreateTemplate,
 	useInstantiateTemplate,
 	useTemplates,
 } from '../templates';
@@ -125,10 +123,6 @@ import { useSurfaceFocusIntent } from './SurfaceFocusContext';
 import useLifecycleTabFocusIntent from './useLifecycleTabFocusIntent';
 
 import TemplatesManagerModal from './TemplatesManagerModal';
-
-const TemplateEditorModal = lazy( () =>
-	import( /* webpackChunkName: "editor" */ './TemplateEditorModal' )
-);
 
 export default function Sidebar( {
 	collapsed = false,
@@ -259,7 +253,6 @@ export default function Sidebar( {
 	const [ duplicateNotice, setDuplicateNotice ] = useState( null );
 	const [ createError, setCreateError ] = useState( null );
 	const [ isCreatingTemplate, setIsCreatingTemplate ] = useState( false );
-	const [ editingTemplateId, setEditingTemplateId ] = useState( null );
 	const [ isManagingTemplates, setIsManagingTemplates ] = useState( false );
 	const [ settingsReturnUri, setSettingsReturnUri ] = useState( null );
 	const [ lifecycleReturnUri, setLifecycleReturnUri ] = useState( null );
@@ -646,17 +639,12 @@ export default function Sidebar( {
 		( parentId ) => createCollectionAndOpen( { parent: parentId } ),
 		[ createCollectionAndOpen ]
 	);
+	const createTemplate = useCreateTemplate();
 	const createPageTemplate = useCallback( async () => {
 		setIsCreatingTemplate( true );
 		setCreateError( null );
 		try {
-			const template = await createTemplate( {
-				kind: TEMPLATE_KIND_PAGE,
-				title: __( 'Untitled template', 'cortext' ),
-			} );
-			if ( template?.id ) {
-				setEditingTemplateId( template.id );
-			}
+			await createTemplate( { kind: TEMPLATE_KIND_PAGE } );
 		} catch ( error ) {
 			setCreateError(
 				error?.message ??
@@ -665,7 +653,7 @@ export default function Sidebar( {
 		} finally {
 			setIsCreatingTemplate( false );
 		}
-	}, [] );
+	}, [ createTemplate ] );
 
 	// Props shared by every DocumentRow in the Pages tree.
 	const rowChrome = {
@@ -1223,37 +1211,8 @@ export default function Sidebar( {
 			{ isManagingTemplates ? (
 				<TemplatesManagerModal
 					kind={ TEMPLATE_KIND_PAGE }
-					onEdit={ setEditingTemplateId }
-					onCreate={ createPageTemplate }
 					onClose={ () => setIsManagingTemplates( false ) }
-				>
-					{ editingTemplateId ? (
-						<Suspense fallback={ null }>
-							<TemplateEditorModal
-								key={ editingTemplateId }
-								kind={ TEMPLATE_KIND_PAGE }
-								templateId={ editingTemplateId }
-								onBack={ () => setEditingTemplateId( null ) }
-								onClose={ () => {
-									setEditingTemplateId( null );
-									setIsManagingTemplates( false );
-								} }
-								onOpenTemplate={ setEditingTemplateId }
-							/>
-						</Suspense>
-					) : null }
-				</TemplatesManagerModal>
-			) : null }
-			{ ! isManagingTemplates && editingTemplateId ? (
-				<Suspense fallback={ null }>
-					<TemplateEditorModal
-						key={ editingTemplateId }
-						kind={ TEMPLATE_KIND_PAGE }
-						templateId={ editingTemplateId }
-						onClose={ () => setEditingTemplateId( null ) }
-						onOpenTemplate={ setEditingTemplateId }
-					/>
-				</Suspense>
+				/>
 			) : null }
 		</aside>
 	);

@@ -192,8 +192,8 @@ final class RowsController {
 							'default' => 'edit',
 							'enum'    => array( 'view', 'edit' ),
 						),
-						// SavedViewToken::PARAM: a published view's saved search
-						// and filters, signed when the page rendered.
+						// SavedViewToken::PARAM: a published view's saved
+						// filters, signed when the page rendered.
 						'saved_view'   => array(
 							'type'    => 'string',
 							'default' => '',
@@ -485,19 +485,19 @@ final class RowsController {
 			$total_pages = (int) $query->max_num_pages;
 		}
 
+		// Prime related rows once before formatting. Relation chips need post
+		// objects, and rollups and formulas reading a relation need post meta.
+		$related_ids = $this->collect_related_row_ids( $posts, $formatted_field_ids, $ctx );
+		if ( count( $related_ids ) > 0 ) {
+			_prime_post_caches( $related_ids, false, true );
+		}
+
 		FormulaMaterializer::recompute_posts( $collection_id, $posts );
 
 		// Prime the user object cache once before mapping rows so per-row
 		// display name lookups in format_row hit the cache instead of
 		// running N+1 queries.
 		$this->prime_user_cache( $posts, $ctx );
-
-		// Prime related rows once before formatting. Relation chips need post
-		// objects, and rollups need post meta.
-		$related_ids = $this->collect_related_row_ids( $posts, $formatted_field_ids, $ctx );
-		if ( count( $related_ids ) > 0 ) {
-			_prime_post_caches( $related_ids, false, true );
-		}
 
 		$rows = array_map(
 			function ( WP_Post $post ) use ( $formatted_field_ids, $multi_field_ids, $ctx ) {
@@ -531,8 +531,8 @@ final class RowsController {
 	}
 
 	/**
-	 * Swaps in the search and filters of a signed saved view, so every read
-	 * path below sees them as if the request had sent them.
+	 * Swaps in the filters of a signed saved view, so every read path below
+	 * sees them as if the request had sent them.
 	 *
 	 * @param WP_REST_Request $request       Full request object.
 	 * @param int             $collection_id Collection post ID.
@@ -549,7 +549,6 @@ final class RowsController {
 			return $saved;
 		}
 
-		$request->set_param( 'search', $saved['search'] );
 		$request->set_param( 'filters', $saved['filters'] );
 		return true;
 	}
@@ -1959,6 +1958,41 @@ final class RowsController {
 
 		$response->set_data( $data );
 		return $response;
+	}
+
+	/**
+	 * Returns a row's typed values: one entry per field of every collection
+	 * the row shows, keyed by field id, plus the system fields. They are the
+	 * values the row REST response carries, read through the same filter, for
+	 * server-side callers such as property bindings.
+	 *
+	 * @param WP_Post $post    Row post.
+	 * @param string  $context `view` for public output, `edit` for editors.
+	 * @return array{fields:array<int,mixed>,system:array<string,string>}|null
+	 *         Null when the post is not a row the viewer can read fields of.
+	 */
+	public function typed_values_for_row( WP_Post $post, string $context = 'view' ): ?array {
+		$request = new WP_REST_Request( 'GET' );
+		$request->set_param( 'context', $context );
+		$data = $this->filter_rest_prepare_row( new WP_REST_Response( array() ), $post, $request )->get_data();
+		if ( ! isset( $data['created_at'] ) || ! array_key_exists( 'cover', $data ) ) {
+			return null;
+		}
+
+		$fields = array();
+		foreach ( $data['cortext_hydrated_meta'] ?? array() as $key => $value ) {
+			$fields[ (int) substr( (string) $key, strlen( 'field-' ) ) ] = $value;
+		}
+
+		return array(
+			'fields' => $fields,
+			'system' => array(
+				'created_at'  => (string) $data['created_at'],
+				'modified_at' => (string) $data['modified_at'],
+				'created_by'  => (string) $data['created_by'],
+				'modified_by' => (string) $data['modified_by'],
+			),
+		);
 	}
 
 	/**

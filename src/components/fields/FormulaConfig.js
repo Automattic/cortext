@@ -69,21 +69,44 @@ const FORMULA_TYPE_LABELS = {
 	alias: __( 'Alias', 'cortext' ),
 	field: __( 'Property', 'cortext' ),
 	'same type': __( 'Same type', 'cortext' ),
+	list: __( 'List', 'cortext' ),
 };
 
 function typeLabel( type ) {
 	return FORMULA_TYPE_LABELS[ type ] ?? fieldTypeLabel( type ) ?? type;
 }
 
-const UNSUPPORTED_FIELD_REF_TYPES = new Set( [
-	'multiselect',
-	'relation',
-	'rollup',
-	'files',
-	'person',
-] );
+const UNSUPPORTED_FIELD_REF_TYPES = new Set( [ 'rollup', 'person' ] );
 
-const OPERATORS = [ '+', '-', '*', '/', '=', '!=', '>', '<', '>=', '<=' ];
+const OPERATORS = [
+	'+',
+	'-',
+	'*',
+	'/',
+	'%',
+	'^',
+	'=',
+	'!=',
+	'>',
+	'<',
+	'>=',
+	'<=',
+	'and',
+	'or',
+	'not',
+	'? :',
+];
+const OPERATOR_WORDS = new Set( [ 'and', 'or', 'not' ] );
+const MULTI_CHAR_OPERATORS = [
+	'===',
+	'!==',
+	'==',
+	'!=',
+	'>=',
+	'<=',
+	'&&',
+	'||',
+];
 const AUTOCOMPLETE_CONTROL_KEYS = new Set( [
 	'ArrowDown',
 	'ArrowUp',
@@ -91,16 +114,725 @@ const AUTOCOMPLETE_CONTROL_KEYS = new Set( [
 	'Tab',
 	'Escape',
 ] );
-const FUNCTIONS = [
-	'concat()',
-	'length()',
-	'upper()',
-	'lower()',
-	'contains()',
-	'if()',
-	'now()',
-	'dateBetween()',
-	'formatDate()',
+
+const FUNCTION_CATEGORIES = [
+	{ key: 'text', title: __( 'Text', 'cortext' ) },
+	{ key: 'number', title: __( 'Numbers', 'cortext' ) },
+	{ key: 'logic', title: __( 'Conditionals', 'cortext' ) },
+	{ key: 'date', title: __( 'Dates', 'cortext' ) },
+	{ key: 'list', title: __( 'Lists', 'cortext' ) },
+	{ key: 'other', title: __( 'Other', 'cortext' ) },
+];
+
+/**
+ * A formula function for autocomplete and the reference.
+ *
+ * @param {Object}  options              Function details.
+ * @param {string}  options.signature    How the function is written, like `upper(text)`.
+ * @param {string}  options.type         Type of value it returns.
+ * @param {string}  options.category     Reference section it belongs to.
+ * @param {string}  options.description  What it does.
+ * @param {string}  [options.insertText] Text to insert, `name()` by default.
+ * @param {string}  [options.reference]  Longer description for the reference.
+ * @param {boolean} [options.common]     Whether the short reference lists it.
+ * @return {Object} Completion.
+ */
+function formulaFunction( {
+	signature,
+	type,
+	category,
+	description,
+	insertText,
+	reference,
+	common = false,
+} ) {
+	const label = signature.slice( 0, signature.indexOf( '(' ) );
+	const text = insertText ?? `${ label }()`;
+	return {
+		label,
+		signature,
+		insertText: text,
+		// Inside the parentheses, or after them when there's nothing to fill.
+		caretOffset: signature.endsWith( '()' )
+			? text.length
+			: label.length + 1,
+		type,
+		category,
+		description,
+		reference: reference ?? description,
+		common,
+	};
+}
+
+const FORMULA_FUNCTIONS = [
+	formulaFunction( {
+		signature: 'concat(value, ...)',
+		type: 'text',
+		category: 'text',
+		description: __(
+			'Join values into text, or lists into one list.',
+			'cortext'
+		),
+		common: true,
+	} ),
+	formulaFunction( {
+		signature: 'length(value)',
+		type: 'number',
+		category: 'text',
+		description: __(
+			'Count the characters of text or the items of a list.',
+			'cortext'
+		),
+		common: true,
+	} ),
+	formulaFunction( {
+		signature: 'upper(text)',
+		type: 'text',
+		category: 'text',
+		description: __( 'Make text uppercase.', 'cortext' ),
+		common: true,
+	} ),
+	formulaFunction( {
+		signature: 'lower(text)',
+		type: 'text',
+		category: 'text',
+		description: __( 'Make text lowercase.', 'cortext' ),
+		common: true,
+	} ),
+	formulaFunction( {
+		signature: 'trim(text)',
+		type: 'text',
+		category: 'text',
+		description: __( 'Remove spaces at the start and end.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'contains(text, search)',
+		insertText: 'contains(, )',
+		type: 'checkbox',
+		category: 'text',
+		description: __( 'Check whether text contains a match.', 'cortext' ),
+		common: true,
+	} ),
+	formulaFunction( {
+		signature: 'test(text, pattern)',
+		insertText: 'test(, "")',
+		type: 'checkbox',
+		category: 'text',
+		description: __(
+			'Check whether text matches a regular expression.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'substring(text, start, end)',
+		type: 'text',
+		category: 'text',
+		description: __(
+			'Part of the text, from a position up to another. Positions start at 0.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'replace(text, pattern, replacement)',
+		type: 'text',
+		category: 'text',
+		description: __(
+			'Replace the first match of a regular expression.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'replaceAll(text, pattern, replacement)',
+		type: 'text',
+		category: 'text',
+		description: __(
+			'Replace every match of a regular expression.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'repeat(text, times)',
+		type: 'text',
+		category: 'text',
+		description: __( 'Repeat text.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'padStart(text, length, padding)',
+		type: 'text',
+		category: 'text',
+		description: __(
+			'Fill the start of text until it reaches a length.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'padEnd(text, length, padding)',
+		type: 'text',
+		category: 'text',
+		description: __(
+			'Fill the end of text until it reaches a length.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'format(value)',
+		type: 'text',
+		category: 'text',
+		description: __( 'Turn any value into text.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'style(text, style, ...)',
+		type: 'text',
+		category: 'text',
+		description: __(
+			"Keep the text as it is. Styles and colors aren't shown yet.",
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'unstyle(text)',
+		type: 'text',
+		category: 'text',
+		description: __( 'Keep the text without styles.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'round(number, decimals)',
+		type: 'number',
+		category: 'number',
+		description: __(
+			'Round to a whole number, or to some decimals.',
+			'cortext'
+		),
+		common: true,
+	} ),
+	formulaFunction( {
+		signature: 'ceil(number)',
+		type: 'number',
+		category: 'number',
+		description: __( 'Round up.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'floor(number)',
+		type: 'number',
+		category: 'number',
+		description: __( 'Round down.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'abs(number)',
+		type: 'number',
+		category: 'number',
+		description: __( 'The number without its sign.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'sign(number)',
+		type: 'number',
+		category: 'number',
+		description: __(
+			'1 for a positive number, -1 for a negative one, and 0 for zero.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'min(number, ...)',
+		type: 'number',
+		category: 'number',
+		description: __( 'The smallest number.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'max(number, ...)',
+		type: 'number',
+		category: 'number',
+		description: __( 'The largest number.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'sum(number, ...)',
+		type: 'number',
+		category: 'number',
+		description: __( 'Add numbers up.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'mean(number, ...)',
+		type: 'number',
+		category: 'number',
+		description: __( 'The average of numbers.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'median(number, ...)',
+		type: 'number',
+		category: 'number',
+		description: __( 'The middle number.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'add(a, b)',
+		type: 'number',
+		category: 'number',
+		description: __( 'Same as a + b.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'subtract(a, b)',
+		type: 'number',
+		category: 'number',
+		description: __( 'Same as a - b.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'multiply(a, b)',
+		type: 'number',
+		category: 'number',
+		description: __( 'Same as a * b.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'divide(a, b)',
+		type: 'number',
+		category: 'number',
+		description: __( 'Same as a / b.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'mod(a, b)',
+		type: 'number',
+		category: 'number',
+		description: __(
+			'What is left after dividing, same as a % b.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'pow(base, exponent)',
+		type: 'number',
+		category: 'number',
+		description: __(
+			'Raise a number to a power, same as a ^ b.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'sqrt(number)',
+		type: 'number',
+		category: 'number',
+		description: __( 'Square root.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'cbrt(number)',
+		type: 'number',
+		category: 'number',
+		description: __( 'Cube root.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'exp(number)',
+		type: 'number',
+		category: 'number',
+		description: __( 'e raised to a number.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'ln(number)',
+		type: 'number',
+		category: 'number',
+		description: __( 'Natural logarithm.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'log10(number)',
+		type: 'number',
+		category: 'number',
+		description: __( 'Base-10 logarithm.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'log2(number)',
+		type: 'number',
+		category: 'number',
+		description: __( 'Base-2 logarithm.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'pi()',
+		type: 'number',
+		category: 'number',
+		description: __( 'The number π.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'e()',
+		type: 'number',
+		category: 'number',
+		description: __( 'The number e.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'toNumber(value)',
+		type: 'number',
+		category: 'number',
+		description: __(
+			'Turn text, a date, or true and false into a number.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'if(condition, then, else)',
+		insertText: 'if(, , )',
+		type: 'same type',
+		category: 'logic',
+		description: __( 'Choose one of two values.', 'cortext' ),
+		reference: __(
+			/* translators: then, else, and v0 are labels in the canonical formula reference shown alongside this text. */
+			'The then and else values must use the same type in v0.',
+			'cortext'
+		),
+		common: true,
+	} ),
+	formulaFunction( {
+		signature: 'ifs(condition, value, ..., else)',
+		type: 'same type',
+		category: 'logic',
+		description: __(
+			'The value of the first condition that is true, or the last value.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'empty(value)',
+		type: 'checkbox',
+		category: 'logic',
+		description: __(
+			'Check whether a value is empty. 0 and false count as empty.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'equal(a, b)',
+		type: 'checkbox',
+		category: 'logic',
+		description: __( 'Same as a == b.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'unequal(a, b)',
+		type: 'checkbox',
+		category: 'logic',
+		description: __( 'Same as a != b.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'and(a, b)',
+		type: 'checkbox',
+		category: 'logic',
+		description: __(
+			/* translators: and is a canonical formula operator and must remain in English. */
+			'Same as a and b.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'or(a, b)',
+		type: 'checkbox',
+		category: 'logic',
+		description: __(
+			/* translators: or is a canonical formula operator and must remain in English. */
+			'Same as a or b.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'let(name, value, formula)',
+		insertText: 'let(, , )',
+		type: 'same type',
+		category: 'logic',
+		description: __(
+			'Give a value a name to use in the formula after it.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'lets(name, value, ..., formula)',
+		type: 'same type',
+		category: 'logic',
+		description: __(
+			'Give several values names to use in the formula after them.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'now()',
+		type: 'datetime',
+		category: 'date',
+		description: __( 'Current date and time.', 'cortext' ),
+		common: true,
+	} ),
+	formulaFunction( {
+		signature: 'today()',
+		type: 'date',
+		category: 'date',
+		description: __( 'Current date.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'dateBetween(a, b, "days")',
+		insertText: 'dateBetween(, , "days")',
+		type: 'number',
+		category: 'date',
+		description: __( 'Difference between two dates.', 'cortext' ),
+		reference: __(
+			/* translators: The units are canonical formula unit values and must remain in English. */
+			'Difference between two dates. Units: milliseconds, seconds, minutes, hours, days, weeks, months, quarters, years.',
+			'cortext'
+		),
+		common: true,
+	} ),
+	formulaFunction( {
+		signature: 'dateAdd(date, amount, "days")',
+		insertText: 'dateAdd(, 1, "days")',
+		type: 'same type',
+		category: 'date',
+		description: __( 'Add time to a date.', 'cortext' ),
+		reference: __(
+			/* translators: The units are canonical formula unit values and must remain in English. */
+			'Add time to a date. Units: minutes, hours, days, weeks, months, quarters, years.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'dateSubtract(date, amount, "days")',
+		insertText: 'dateSubtract(, 1, "days")',
+		type: 'same type',
+		category: 'date',
+		description: __( 'Take time away from a date.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'formatDate(date, format)',
+		insertText: 'formatDate(, "YYYY-MM-DD")',
+		type: 'text',
+		category: 'date',
+		description: __( 'Format a date as text.', 'cortext' ),
+		reference: __(
+			/* translators: The date-format tokens are canonical formula syntax and must remain unchanged. */
+			'Format a date as text. Tokens: YYYY, YY, Q, MMMM, MMM, MM, M, DD, D, Do, dddd, ddd, HH, H, hh, h, mm, ss, A, Z, W. Put other text in [brackets].',
+			'cortext'
+		),
+		common: true,
+	} ),
+	formulaFunction( {
+		signature: 'parseDate(text)',
+		type: 'date',
+		category: 'date',
+		description: __( 'Read a date from ISO 8601 text.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'dateRange(start, end)',
+		type: 'date',
+		category: 'date',
+		description: __( 'A date range from two dates.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'dateStart(date)',
+		type: 'date',
+		category: 'date',
+		description: __( 'First day of a date range.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'dateEnd(date)',
+		type: 'date',
+		category: 'date',
+		description: __( 'Last day of a date range.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'year(date)',
+		type: 'number',
+		category: 'date',
+		description: __( 'The year.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'month(date)',
+		type: 'number',
+		category: 'date',
+		description: __( 'The month, from 1 to 12.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'week(date)',
+		type: 'number',
+		category: 'date',
+		description: __( 'The ISO week of the year.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'date(date)',
+		type: 'number',
+		category: 'date',
+		description: __( 'The day of the month.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'day(date)',
+		type: 'number',
+		category: 'date',
+		description: __(
+			'The day of the week, from 1 for Monday to 7 for Sunday.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'hour(date)',
+		type: 'number',
+		category: 'date',
+		description: __( 'The hour, from 0 to 23.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'minute(date)',
+		type: 'number',
+		category: 'date',
+		description: __( 'The minute, from 0 to 59.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'timestamp(date)',
+		type: 'number',
+		category: 'date',
+		description: __( 'Milliseconds since January 1, 1970.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'fromTimestamp(milliseconds)',
+		type: 'datetime',
+		category: 'date',
+		description: __(
+			'The date and time some milliseconds after January 1, 1970.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'split(text, separator)',
+		type: 'list',
+		category: 'list',
+		description: __( 'Split text into a list.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'match(text, pattern)',
+		type: 'list',
+		category: 'list',
+		description: __(
+			'Every match of a regular expression, as a list.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'join(list, separator)',
+		insertText: 'join(, ", ")',
+		type: 'text',
+		category: 'list',
+		description: __( 'Join the items of a list into text.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'at(list, position)',
+		type: 'same type',
+		category: 'list',
+		description: __(
+			'The item at a position. Positions start at 0, and negative ones count from the end.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'first(list)',
+		type: 'same type',
+		category: 'list',
+		description: __( 'The first item.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'last(list)',
+		type: 'same type',
+		category: 'list',
+		description: __( 'The last item.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'slice(list, start, end)',
+		type: 'list',
+		category: 'list',
+		description: __(
+			'The items from a position up to another.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'sort(list)',
+		type: 'list',
+		category: 'list',
+		description: __( 'The items in order.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'reverse(list)',
+		type: 'list',
+		category: 'list',
+		description: __( 'The items the other way around.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'unique(list)',
+		type: 'list',
+		category: 'list',
+		description: __( 'The items without repeats.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'flat(list)',
+		type: 'list',
+		category: 'list',
+		description: __( 'The items of lists inside a list.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'includes(list, value)',
+		type: 'checkbox',
+		category: 'list',
+		description: __( 'Check whether a list has a value.', 'cortext' ),
+	} ),
+	formulaFunction( {
+		signature: 'map(list, formula)',
+		type: 'list',
+		category: 'list',
+		description: __(
+			/* translators: current and index are canonical formula names and must remain in English. */
+			'Run a formula on each item. The formula reads the item as current and its position as index.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'filter(list, condition)',
+		type: 'list',
+		category: 'list',
+		description: __(
+			/* translators: current is a canonical formula name and must remain in English. */
+			'The items the condition is true for, reading each as current.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'find(list, condition)',
+		type: 'same type',
+		category: 'list',
+		description: __(
+			'The first item the condition is true for.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'findIndex(list, condition)',
+		type: 'number',
+		category: 'list',
+		description: __(
+			'The position of the first item the condition is true for, or -1.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'some(list, condition)',
+		type: 'checkbox',
+		category: 'list',
+		description: __(
+			'Check whether the condition is true for any item.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'every(list, condition)',
+		type: 'checkbox',
+		category: 'list',
+		description: __(
+			'Check whether the condition is true for every item.',
+			'cortext'
+		),
+	} ),
+	formulaFunction( {
+		signature: 'id(document)',
+		insertText: 'id()',
+		type: 'text',
+		category: 'other',
+		description: __(
+			'The ID of this document, or of a linked one.',
+			'cortext'
+		),
+	} ),
 ];
 
 const FUNCTION_COMPLETIONS = [
@@ -124,111 +856,16 @@ const FUNCTION_COMPLETIONS = [
 			'cortext'
 		),
 	},
-	{
-		label: 'concat',
-		signature: 'concat(value, ...)',
-		insertText: 'concat()',
-		caretOffset: 'concat('.length,
-		type: 'text',
-		description: __( 'Join values.', 'cortext' ),
-	},
-	{
-		label: 'length',
-		signature: 'length(text)',
-		insertText: 'length()',
-		caretOffset: 'length('.length,
-		type: 'number',
-		description: __( 'Count characters.', 'cortext' ),
-	},
-	{
-		label: 'upper',
-		signature: 'upper(text)',
-		insertText: 'upper()',
-		caretOffset: 'upper('.length,
-		type: 'text',
-		description: __( 'Make text uppercase.', 'cortext' ),
-	},
-	{
-		label: 'lower',
-		signature: 'lower(text)',
-		insertText: 'lower()',
-		caretOffset: 'lower('.length,
-		type: 'text',
-		description: __( 'Make text lowercase.', 'cortext' ),
-	},
-	{
-		label: 'contains',
-		signature: 'contains(text, search)',
-		insertText: 'contains(, )',
-		caretOffset: 'contains('.length,
-		type: 'checkbox',
-		description: __( 'Check whether text contains a match.', 'cortext' ),
-	},
-	{
-		label: 'if',
-		signature: 'if(condition, then, else)',
-		insertText: 'if(, , )',
-		caretOffset: 'if('.length,
-		type: 'same type',
-		description: __( 'Choose one of two values.', 'cortext' ),
-	},
-	{
-		label: 'now',
-		signature: 'now()',
-		insertText: 'now()',
-		caretOffset: 'now()'.length,
-		type: 'datetime',
-		description: __( 'Current date and time.', 'cortext' ),
-	},
-	{
-		label: 'dateBetween',
-		signature: 'dateBetween(a, b, "days")',
-		insertText: 'dateBetween(, , "days")',
-		caretOffset: 'dateBetween('.length,
-		type: 'number',
-		description: __( 'Difference between two dates.', 'cortext' ),
-	},
-	{
-		label: 'formatDate',
-		signature: 'formatDate(date, format)',
-		insertText: 'formatDate(, "YYYY-MM-DD")',
-		caretOffset: 'formatDate('.length,
-		type: 'text',
-		description: __( 'Format a date as text.', 'cortext' ),
-	},
-	{
-		label: 'dateStart',
-		signature: 'dateStart(date)',
-		insertText: 'dateStart()',
-		caretOffset: 'dateStart('.length,
-		type: 'date',
-		description: __( 'First day of a date range.', 'cortext' ),
-	},
-	{
-		label: 'dateEnd',
-		signature: 'dateEnd(date)',
-		insertText: 'dateEnd()',
-		caretOffset: 'dateEnd('.length,
-		type: 'date',
-		description: __( 'Last day of a date range.', 'cortext' ),
-	},
+	...FORMULA_FUNCTIONS,
 ];
 
-const HIGHLIGHT_FUNCTIONS = new Set( [
-	'field',
-	'prop',
-	'concat',
-	'length',
-	'upper',
-	'lower',
-	'contains',
-	'if',
-	'now',
-	'datebetween',
-	'formatdate',
-	'datestart',
-	'dateend',
-] );
+const FUNCTIONS = FORMULA_FUNCTIONS.filter( ( { common } ) => common ).map(
+	( { label } ) => `${ label }()`
+);
+
+const HIGHLIGHT_FUNCTIONS = new Set(
+	FUNCTION_COMPLETIONS.map( ( { label } ) => label.toLowerCase() )
+);
 
 function isNameStart( char ) {
 	return /[A-Za-z_]/.test( char );
@@ -284,7 +921,8 @@ function formulaTokens( value ) {
 			while ( index < value.length ) {
 				const current = value[ index ];
 				if ( current === '.' ) {
-					if ( hasDot ) {
+					// A dot not followed by a digit calls a method, as in `2.pow(3)`.
+					if ( hasDot || ! /\d/.test( value[ index + 1 ] ?? '' ) ) {
 						break;
 					}
 					hasDot = true;
@@ -315,32 +953,42 @@ function formulaTokens( value ) {
 			while ( /\s/.test( value[ lookahead ] ?? '' ) ) {
 				lookahead += 1;
 			}
-			const isFunction =
-				value[ lookahead ] === '(' && HIGHLIGHT_FUNCTIONS.has( lower );
-			let type = 'unknown';
+			const isCall = value[ lookahead ] === '(';
+			// A name without parentheses is one let() or lets() binds.
+			let type = 'plain';
 			if ( lower === 'true' || lower === 'false' ) {
 				type = 'boolean';
-			} else if ( isFunction ) {
-				type = 'function';
+			} else if ( OPERATOR_WORDS.has( lower ) ) {
+				type = 'operator';
+			} else if ( isCall ) {
+				type = HIGHLIGHT_FUNCTIONS.has( lower )
+					? 'function'
+					: 'unknown';
 			}
 			tokens.push( { text, type } );
 			continue;
 		}
 
-		const two = char + next;
-		if ( [ '==', '!=', '>=', '<=' ].includes( two ) ) {
-			tokens.push( { text: two, type: 'operator' } );
-			index += 2;
+		const operator = MULTI_CHAR_OPERATORS.find( ( text ) =>
+			value.startsWith( text, index )
+		);
+		if ( operator ) {
+			tokens.push( { text: operator, type: 'operator' } );
+			index += operator.length;
 			continue;
 		}
 
-		if ( [ '+', '-', '*', '/', '=', '>', '<' ].includes( char ) ) {
+		if (
+			[ '+', '-', '*', '/', '%', '^', '=', '>', '<', '!' ].includes(
+				char
+			)
+		) {
 			tokens.push( { text: char, type: 'operator' } );
 			index += 1;
 			continue;
 		}
 
-		if ( [ '(', ')', ',' ].includes( char ) ) {
+		if ( [ '(', ')', '[', ']', ',', '.', '?', ':' ].includes( char ) ) {
 			tokens.push( { text: char, type: 'punctuation' } );
 			index += 1;
 			continue;
@@ -814,6 +1462,14 @@ function FormulaReference() {
 					) }
 				/>
 				<FormulaReferenceRow
+					code={ 'current.prop("Age")' }
+					text={ __(
+						/* translators: map() and current are canonical formula names and must remain in English. */
+						'Read a property of a linked document, like the current one in map().',
+						'cortext'
+					) }
+				/>
+				<FormulaReferenceRow
 					code={ 'prop("Title")' }
 					text={ __(
 						/* translators: Title, Created, Last edited, Created by, and Last edited by are canonical formula property names and must remain in English. */
@@ -823,7 +1479,7 @@ function FormulaReference() {
 				/>
 				<p>
 					{ __(
-						"Use single-value properties, formulas, and built-in properties. Multi-select, relation, rollup, files, and person properties aren't available in v0.",
+						'Multi-select and files properties read as lists of text, like ["Poetry", "Essays"]. A relation reads as a list of the linked documents. A formula that ends in a list shows its items joined with commas, and one that ends in a document shows its title. Rollup and person properties aren\'t available yet.',
 						'cortext'
 					) }
 				</p>
@@ -859,6 +1515,13 @@ function FormulaReference() {
 					text={ __( 'Group parts of a formula.', 'cortext' ) }
 				/>
 				<FormulaReferenceRow
+					code={ '%  ^' }
+					text={ __(
+						'What is left after dividing, and raising to a power.',
+						'cortext'
+					) }
+				/>
+				<FormulaReferenceRow
 					code={ '=  ==  !=  >  <  >=  <=' }
 					text={ __(
 						/* translators: true and false are canonical formula literals and must remain in English. */
@@ -866,64 +1529,44 @@ function FormulaReference() {
 						'cortext'
 					) }
 				/>
-			</FormulaReferenceSection>
-			<FormulaReferenceSection title={ __( 'Text', 'cortext' ) }>
 				<FormulaReferenceRow
-					code={ 'concat(a, b, ...)' }
-					text={ __( 'Join values.', 'cortext' ) }
-				/>
-				<FormulaReferenceRow
-					code={ 'length(text)' }
-					text={ __( 'Count characters.', 'cortext' ) }
-				/>
-				<FormulaReferenceRow
-					code={ 'upper(text)' }
-					text={ __( 'Make text uppercase.', 'cortext' ) }
-				/>
-				<FormulaReferenceRow
-					code={ 'lower(text)' }
-					text={ __( 'Make text lowercase.', 'cortext' ) }
-				/>
-				<FormulaReferenceRow
-					code={ 'contains(text, search)' }
+					code={ 'and  or  not' }
 					text={ __(
-						'Check whether text contains a match.',
-						'cortext'
-					) }
-				/>
-			</FormulaReferenceSection>
-			<FormulaReferenceSection title={ __( 'Conditionals', 'cortext' ) }>
-				<FormulaReferenceRow
-					code={ 'if(condition, then, else)' }
-					text={ __(
-						/* translators: then, else, and v0 are labels in the canonical formula reference shown alongside this text. */
-						'The then and else values must use the same type in v0.',
-						'cortext'
-					) }
-				/>
-			</FormulaReferenceSection>
-			<FormulaReferenceSection title={ __( 'Dates', 'cortext' ) }>
-				<FormulaReferenceRow
-					code={ 'now()' }
-					text={ __( 'Current date and time.', 'cortext' ) }
-				/>
-				<FormulaReferenceRow
-					code={ 'dateBetween(a, b, "days")' }
-					text={ __(
-						/* translators: minutes, hours, days, weeks, months, and years are canonical formula unit values and must remain in English. */
-						'Difference between two dates. Units: minutes, hours, days, weeks, months, years.',
+						/* translators: &&, ||, and ! are canonical formula operators and must remain unchanged. */
+						'Combine true and false values. &&, ||, and ! work too.',
 						'cortext'
 					) }
 				/>
 				<FormulaReferenceRow
-					code={ 'formatDate(d, "YYYY-MM-DD")' }
+					code={ 'a ? b : c' }
 					text={ __(
-						/* translators: The date-format tokens are canonical formula syntax and must remain unchanged. */
-						'Format a date as text. Tokens: YYYY, Y, MMMM, MMM, MM, DD, D, h, mm, A.',
+						/* translators: if() is a canonical formula function name and must remain in English. */
+						'Same as if(a, b, c).',
+						'cortext'
+					) }
+				/>
+				<FormulaReferenceRow
+					code={ 'prop("Name").upper()' }
+					text={ __(
+						/* translators: upper() is a canonical formula function name and must remain in English. */
+						'Call a function on a value: the same as upper(prop("Name")).',
 						'cortext'
 					) }
 				/>
 			</FormulaReferenceSection>
+			{ FUNCTION_CATEGORIES.map( ( { key, title } ) => (
+				<FormulaReferenceSection key={ key } title={ title }>
+					{ FORMULA_FUNCTIONS.filter(
+						( { category } ) => category === key
+					).map( ( { signature, reference } ) => (
+						<FormulaReferenceRow
+							key={ signature }
+							code={ signature }
+							text={ reference }
+						/>
+					) ) }
+				</FormulaReferenceSection>
+			) ) }
 		</div>
 	);
 }
