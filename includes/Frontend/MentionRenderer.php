@@ -271,6 +271,8 @@ final class MentionRenderer {
 		if ( ! post_type_supports( $post->post_type, 'cortext-document' ) ) {
 			return false;
 		}
-		return current_user_can( 'read_post', $id );
+		// `read_post` maps a published post to the `read` capability, which
+		// logged-out visitors lack, so check public visibility first.
+		return is_post_publicly_viewable( $post ) || current_user_can( 'read_post', $id );
 	}
 }

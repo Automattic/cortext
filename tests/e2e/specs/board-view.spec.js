@@ -22,7 +22,6 @@ async function deleteIfCreated( requestUtils, path ) {
 function dataViewBlockMarkup( collectionId, view ) {
 	return `<!-- wp:cortext/data-view ${ JSON.stringify( {
 		collectionId,
-		active_view: 'default',
 		view_list: [
 			{
 				slug: 'default',
@@ -169,10 +168,7 @@ async function dataViewAttributes( page ) {
 			.getBlocks()
 			.find( ( entry ) => entry.name === 'cortext/data-view' );
 		const attributes = JSON.parse( JSON.stringify( block.attributes ) );
-		const active = attributes.view_list?.find(
-			( entry ) => entry.slug === attributes.active_view
-		);
-		return { ...attributes, view: active?.view };
+		return { ...attributes, view: attributes.view_list?.[ 0 ]?.view };
 	} );
 }
 

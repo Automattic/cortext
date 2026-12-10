@@ -288,8 +288,7 @@ final class Test_Document_Duplicator extends BaseTestCase {
 			$collection_id,
 			ViewConfig::normalize(
 				array(
-					'active_view' => 'view-1',
-					'view_list'   => array(
+					'view_list' => array(
 						array(
 							'slug'  => 'default',
 							'title' => 'Everything',
@@ -317,7 +316,6 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$copy_id     = (int) $result['document']->ID;
 		$clone_field = 'field-' . $this->stored_collection_field_ids( $copy_id )[0];
 		$views       = ViewConfig::saved( $copy_id );
-		$this->assertSame( 'view-1', $views['active_view'] );
 		$this->assertSame( array( 'Everything', 'By owner' ), array_column( $views['view_list'], 'title' ) );
 		$this->assertSame( array( 'title', $clone_field ), $views['view_list'][0]['view']['fields'] );
 		$this->assertSame( $clone_field, $views['view_list'][1]['view']['sort']['field'] );
@@ -353,6 +351,46 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$cloned_field_ids = $this->stored_collection_field_ids( (int) $result['document']->ID );
 		// Only the scalar field is copied.
 		$this->assertCount( 1, $cloned_field_ids );
+	}
+
+	public function test_duplicate_collection_leaves_out_formulas_that_read_a_relation(): void {
+		$collection_id = $this->create_collection_with_fields( array( array( 'Label', 'text' ) ) );
+		$tasks_id      = $this->create_collection_with_fields( array() );
+		$relation_id   = (int) wp_insert_post(
+			array(
+				'post_type'   => Field::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Tasks',
+				'meta_input'  => array(
+					'type'                  => 'relation',
+					'related_collection_id' => (string) $tasks_id,
+				),
+			)
+		);
+		add_post_meta( $collection_id, 'cortext_fields', (string) $relation_id );
+		$count_id   = $this->attach_formula_field( $collection_id, 'Task count', 'prop("Tasks").length()' );
+		$doubled_id = $this->attach_formula_field( $collection_id, 'Doubled', 'prop("Task count") * 2' );
+		$this->attach_formula_field( $collection_id, 'Shout', 'upper(prop("Label"))' );
+		// Task count moved after Doubled, which reads it, as when a formula
+		// is edited to read one added later.
+		delete_post_meta( $collection_id, 'cortext_fields', (string) $count_id );
+		add_post_meta( $collection_id, 'cortext_fields', (string) $count_id );
+
+		$result = $this->duplicator->duplicate( get_post( $collection_id ) );
+
+		$this->assertSame(
+			array(
+				$relation_id => 'relation_unsupported',
+				$doubled_id  => 'formula_reads_relation',
+				$count_id    => 'formula_reads_relation',
+			),
+			array_column( $result['skipped_fields'], 'reason', 'id' ),
+			'A formula reading a relation, or reading one that does, has nothing to read in the copy.'
+		);
+		$this->assertSame(
+			array( 'Copy of Label', 'Copy of Shout' ),
+			array_map( static fn( int $id ): string => (string) get_post_field( 'post_title', $id ), $this->stored_collection_field_ids( (int) $result['document']->ID ) )
+		);
 	}
 
 	public function test_duplicate_collection_remaps_rollup_references_to_new_field_ids(): void {

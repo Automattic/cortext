@@ -1124,42 +1124,63 @@ tr:has(.cortext-title-cell--is-opening)
 }
 
 .cortext-collection-view-bar {
-	flex: 0 0 auto;
+	position: relative;
+	flex: 0 1 auto;
 	display: flex;
 	align-items: center;
 	gap: $grid-unit-05;
 	min-width: 0;
 
+	// A set width that only shrinks with the row, not the tabs' own width,
+	// so the tabs that fit don't change the room they are measured against.
 	&.cortext-collection-view-toolbar {
 		order: 0;
-		max-width: min(42vw, 520px);
+		flex: 0 1 520px;
+		// Room for the open view's icon, the "more" button and "+".
+		min-width: 152px;
 		margin-inline-end: $grid-unit-05;
 	}
 
 	&__tabs {
-		flex: 1 1 auto;
-		min-width: 0;
+		flex: 0 1 auto;
+		min-width: $grid-unit-40;
 		display: flex;
 		align-items: center;
 		gap: $grid-unit-05;
-		overflow-x: auto;
+		overflow: hidden;
 	}
 
-	&__tab.components-button {
+	&__tab-wrapper {
 		flex: 0 1 auto;
-		min-width: 0;
-		max-width: 180px;
+		min-width: $grid-unit-40;
+		display: flex;
+	}
+
+	// Copies of every tab, laid out but never shown, to measure which fit.
+	&__measure {
+		position: absolute;
+		top: 0;
+		inset-inline-start: 0;
+		display: flex;
+		gap: $grid-unit-05;
+		visibility: hidden;
+		pointer-events: none;
+		white-space: nowrap;
+
+		> * {
+			flex: 0 0 auto;
+		}
+	}
+
+	&__tab.components-button,
+	&__more.components-button {
 		height: $grid-unit-40;
-		padding: 0 $grid-unit-15 0 $grid-unit-10;
 		border-radius: var(--cortext-shell-radius, #{$radius-small});
 		background: transparent;
 		box-shadow: none;
 		color: var(--cortext-button-text, #{$gray-700});
 		font-size: 13px;
 		font-weight: 400;
-		justify-content: flex-start;
-		overflow: hidden;
-		text-overflow: ellipsis;
 		white-space: nowrap;
 
 		&:focus:not(:focus-visible) {
@@ -1167,14 +1188,26 @@ tr:has(.cortext-title-cell--is-opening)
 			outline: none;
 		}
 
-		&:not([aria-pressed="true"]):hover:not(:disabled),
-		&:not([aria-pressed="true"]):focus-visible:not(:disabled) {
+		&:hover:not(:disabled),
+		&:focus-visible:not(:disabled) {
 			background: var(--cortext-state-hover, rgba(0, 0, 0, 0.07));
 			color: var(--cortext-text-strong, #{$gray-900});
 		}
+	}
 
-		&[aria-pressed="true"],
-		&[aria-pressed="true"]:hover:not(:disabled, [aria-disabled="true"]) {
+	&__tab.components-button {
+		max-width: 180px;
+		min-width: $grid-unit-40;
+		padding: 0 $grid-unit-15 0 $grid-unit-05;
+		gap: $grid-unit-05;
+		justify-content: flex-start;
+
+		svg {
+			flex: 0 0 auto;
+		}
+
+		&[aria-selected="true"],
+		&[aria-selected="true"]:hover:not(:disabled) {
 			background: var(--cortext-state-selected, rgba(0, 0, 0, 0.09));
 			box-shadow:
 				inset 0 1px 0
@@ -1182,6 +1215,25 @@ tr:has(.cortext-title-cell--is-opening)
 			color: var(--cortext-text-strong, #{$gray-900});
 			font-weight: 500;
 		}
+
+		&.is-dragging {
+			position: relative;
+			z-index: 1;
+			background: var(--cortext-canvas-surface, #{$white});
+			box-shadow: $elevation-small;
+			cursor: grabbing;
+		}
+	}
+
+	&__tab-label {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	&__more.components-button {
+		flex: 0 0 auto;
+		padding: 0 $grid-unit-05 0 $grid-unit-10;
 	}
 
 	&__icon.components-button {
@@ -1210,29 +1262,49 @@ tr:has(.cortext-title-cell--is-opening)
 	}
 }
 
-.cortext-collection-view-actions {
+.cortext-collection-view-actions,
+.cortext-collection-view-new {
 	display: grid;
 	gap: $grid-unit-05;
 	min-width: 260px;
 	padding: $grid-unit-15;
 
-	&__rename.components-button {
-		justify-content: flex-start;
-		width: 100%;
-		height: $grid-unit-40;
-		color: var(--cortext-button-text, #{$gray-700});
-
-		&:hover:not(:disabled),
-		&:focus-visible:not(:disabled) {
-			background: var(--cortext-state-hover, rgba(0, 0, 0, 0.07));
-			box-shadow: none;
-			color: var(--cortext-text-strong, #{$gray-900});
-		}
-	}
-
 	.components-menu-group {
 		margin-top: $grid-unit-05;
 	}
+}
+
+.cortext-collection-view-new__layouts {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: $grid-unit-05;
+	margin-top: $grid-unit-10;
+}
+
+.cortext-collection-view-new__layout.components-button {
+	justify-content: flex-start;
+	height: $grid-unit-50;
+	gap: $grid-unit-10;
+	border-radius: var(--cortext-shell-radius, #{$radius-small});
+	box-shadow: inset 0 0 0 1px var(--cortext-canvas-border, #{$gray-200});
+	color: var(--cortext-button-text, #{$gray-700});
+
+	&:hover:not(:disabled, [aria-disabled="true"]),
+	&:focus-visible {
+		background: var(--cortext-state-hover, rgba(0, 0, 0, 0.07));
+		color: var(--cortext-text-strong, #{$gray-900});
+	}
+
+	&[aria-disabled="true"] {
+		opacity: 0.4;
+		cursor: default;
+	}
+}
+
+.cortext-collection-view-new__hint {
+	margin: 0;
+	color: var(--cortext-text-muted, #{$gray-700});
+	font-size: 12px;
 }
 
 .cortext-rollup-invalid {

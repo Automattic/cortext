@@ -341,4 +341,69 @@ test.describe( 'Command palette search', () => {
 			);
 		}
 	} );
+
+	test( "shows a row's current property values in the preview", async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		const token = `palprop${ suffix }`;
+		let collection;
+		let field;
+		let row;
+
+		try {
+			collection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: { title: `Palette books ${ suffix }`, status: 'private' },
+			} );
+			field = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ collection.id }/fields`,
+				data: { title: 'Author', type: 'text' },
+			} );
+			// The saved text says "Old author"; the property, changed outside
+			// the editor, says "New author".
+			row = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `${ token } row`,
+					status: 'private',
+					cortext_trait: collection.id,
+					content: `<!-- wp:paragraph --><p>By <span class="cortext-property" data-crtxt-property="${ field.id }">Old author</span></p><!-- /wp:paragraph -->`,
+					meta: { [ `field-${ field.id }` ]: 'New author' },
+				},
+			} );
+
+			await admin.visitAdminPage( 'admin.php', 'page=cortext' );
+			await openPalette( page );
+			await page
+				.getByPlaceholder( 'Search or run a command' )
+				.fill( token );
+
+			const body = page
+				.locator( '.cortext-command-palette__preview' )
+				.frameLocator( 'iframe' );
+			await expect( body.locator( '.cortext-property' ) ).toHaveText(
+				'New author',
+				{ timeout: 15000 }
+			);
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				row && `/wp/v2/crtxt_documents/${ row.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				field && `/wp/v2/crtxt_fields/${ field.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				collection && `/wp/v2/crtxt_documents/${ collection.id }`
+			);
+		}
+	} );
 } );

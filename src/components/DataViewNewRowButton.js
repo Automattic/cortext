@@ -5,30 +5,20 @@ import {
 	MenuItem,
 	Notice,
 } from '@wordpress/components';
-import {
-	lazy,
-	Suspense,
-	useCallback,
-	useMemo,
-	useState,
-} from '@wordpress/element';
+import { useCallback, useMemo, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import { chevronDown, cog, layout, page, plus } from '@wordpress/icons';
 
 import {
-	createTemplate,
 	instantiateTemplate,
 	refreshTemplateLists,
 	TEMPLATE_KIND_ROW,
+	useCreateTemplate,
 	useTemplates,
 } from '../templates';
 import { useCreateRowDocument } from './rowDocumentCreation';
 
-import RowTemplatesManager from './RowTemplatesManager';
-
-const TemplateEditorModal = lazy( () =>
-	import( /* webpackChunkName: "editor" */ './TemplateEditorModal' )
-);
+import TemplatesManagerModal from './TemplatesManagerModal';
 
 // Only scalar `is` filters can be copied without changing their meaning.
 // Filtering itself remains server-side.
@@ -73,7 +63,6 @@ export default function DataViewNewRowButton( {
 } ) {
 	const [ isCreating, setIsCreating ] = useState( false );
 	const [ isCreatingTemplate, setIsCreatingTemplate ] = useState( false );
-	const [ editingTemplateId, setEditingTemplateId ] = useState( null );
 	const [ isManagingTemplates, setIsManagingTemplates ] = useState( false );
 	const [ error, setError ] = useState( null );
 	const { templates, isResolving: areTemplatesResolving } = useTemplates( {
@@ -81,6 +70,7 @@ export default function DataViewNewRowButton( {
 		collectionId,
 	} );
 	const createRowDocument = useCreateRowDocument();
+	const createTemplate = useCreateTemplate();
 	// New starts from the collection's default template, if it has one. The
 	// menu keeps a blank option next to the templates.
 	const defaultTemplate = useMemo(
@@ -156,14 +146,7 @@ export default function DataViewNewRowButton( {
 		setIsCreatingTemplate( true );
 		setError( null );
 		try {
-			const template = await createTemplate( {
-				kind: TEMPLATE_KIND_ROW,
-				collection_id: collectionId,
-				title: __( 'Untitled template', 'cortext' ),
-			} );
-			if ( template?.id ) {
-				setEditingTemplateId( template.id );
-			}
+			await createTemplate( { kind: TEMPLATE_KIND_ROW, collectionId } );
 		} catch ( err ) {
 			setError(
 				err?.message ?? __( "Couldn't create the template.", 'cortext' )
@@ -171,7 +154,7 @@ export default function DataViewNewRowButton( {
 		} finally {
 			setIsCreatingTemplate( false );
 		}
-	}, [ collectionId ] );
+	}, [ collectionId, createTemplate ] );
 
 	const primaryClassName =
 		'cortext-data-view__new-row' +
@@ -292,23 +275,10 @@ export default function DataViewNewRowButton( {
 			{ error }
 		</Notice>
 	) : null;
-	const templateEditor = editingTemplateId ? (
-		<Suspense fallback={ null }>
-			<TemplateEditorModal
-				key={ editingTemplateId }
-				collectionId={ collectionId }
-				fields={ fields ?? [] }
-				kind={ TEMPLATE_KIND_ROW }
-				templateId={ editingTemplateId }
-				onClose={ () => setEditingTemplateId( null ) }
-				onOpenTemplate={ setEditingTemplateId }
-			/>
-		</Suspense>
-	) : null;
 	const templatesManager = isManagingTemplates ? (
-		<RowTemplatesManager
+		<TemplatesManagerModal
+			kind={ TEMPLATE_KIND_ROW }
 			collectionId={ collectionId }
-			fields={ fields ?? [] }
 			onClose={ () => setIsManagingTemplates( false ) }
 		/>
 	) : null;
@@ -318,7 +288,7 @@ export default function DataViewNewRowButton( {
 			<div className="cortext-data-view__new-row-card-wrapper">
 				{ controls }
 				{ notice }
-				{ templatesManager ?? templateEditor }
+				{ templatesManager }
 			</div>
 		);
 	}
@@ -327,7 +297,7 @@ export default function DataViewNewRowButton( {
 		<>
 			{ controls }
 			{ notice }
-			{ templatesManager ?? templateEditor }
+			{ templatesManager }
 		</>
 	);
 }

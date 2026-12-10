@@ -20,6 +20,22 @@ final class Lexer {
 	private const MAX_TOKENS            = 512;
 
 	/**
+	 * Operators longer than one character, longest first, with the operator
+	 * each one stands for. `===` and `!==` read as `==` and `!=`, and `&&`
+	 * and `||` as `and` and `or`.
+	 */
+	private const MULTI_CHAR_OPERATORS = array(
+		'===' => '==',
+		'!==' => '!=',
+		'=='  => '==',
+		'!='  => '!=',
+		'>='  => '>=',
+		'<='  => '<=',
+		'&&'  => 'and',
+		'||'  => 'or',
+	);
+
+	/**
 	 * @return array<int,array{type:string,value:mixed,pos:int}>
 	 * @throws FormulaParseError When the expression contains invalid syntax.
 	 */
@@ -48,7 +64,8 @@ final class Lexer {
 				while ( $i < $length ) {
 					$current = $expression[ $i ];
 					if ( '.' === $current ) {
-						if ( $seen_dot ) {
+						// A dot not followed by a digit calls a method, as in `2.pow(3)`.
+						if ( $seen_dot || $i + 1 >= $length || ! ctype_digit( $expression[ $i + 1 ] ) ) {
 							break;
 						}
 						$seen_dot = true;
@@ -132,21 +149,22 @@ final class Lexer {
 				continue;
 			}
 
-			$two = $i + 1 < $length ? substr( $expression, $i, 2 ) : '';
-			if ( in_array( $two, array( '==', '!=', '>=', '<=' ), true ) ) {
-				$this->append_token(
-					$tokens,
-					array(
-						'type'  => 'operator',
-						'value' => $two,
-						'pos'   => $i,
-					)
-				);
-				$i += 2;
-				continue;
+			foreach ( self::MULTI_CHAR_OPERATORS as $text => $operator ) {
+				if ( substr( $expression, $i, strlen( $text ) ) === $text ) {
+					$this->append_token(
+						$tokens,
+						array(
+							'type'  => 'operator',
+							'value' => $operator,
+							'pos'   => $i,
+						)
+					);
+					$i += strlen( $text );
+					continue 2;
+				}
 			}
 
-			if ( in_array( $char, array( '+', '-', '*', '/', '=', '>', '<' ), true ) ) {
+			if ( in_array( $char, array( '+', '-', '*', '/', '%', '^', '=', '>', '<', '!' ), true ) ) {
 				$this->append_token(
 					$tokens,
 					array(
@@ -159,7 +177,7 @@ final class Lexer {
 				continue;
 			}
 
-			if ( in_array( $char, array( '(', ')', ',' ), true ) ) {
+			if ( in_array( $char, array( '(', ')', '[', ']', ',', '.', '?', ':' ), true ) ) {
 				$this->append_token(
 					$tokens,
 					array(

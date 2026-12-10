@@ -11,6 +11,27 @@ jest.mock( '@wordpress/hooks', () => ( {
 	addFilter: jest.fn(),
 } ) );
 
+// The `@` completer this one shares its markup with also reads row
+// properties. None of that runs here, and the real modules need stores this
+// test mocks away.
+jest.mock( '@wordpress/editor', () => ( { store: 'core/editor' } ) );
+jest.mock( '../../../src/utils/propertyText', () => ( {
+	propertyKey: jest.fn(),
+} ) );
+jest.mock( '../../../src/utils/rowPropertyFields', () => ( {
+	selectRowPropertyFields: jest.fn(),
+} ) );
+jest.mock( '../../../src/components/mention/propertySnapshot', () => ( {
+	propertySnapshot: jest.fn(),
+} ) );
+jest.mock( '../../../src/components/fields/fieldTypes', () => ( {
+	FieldTypeIcon: () => null,
+	SystemFieldIcon: () => null,
+} ) );
+jest.mock( '@wordpress/components', () => ( {
+	VisuallyHidden: ( { children } ) => children,
+} ) );
+
 jest.mock( '@wordpress/core-data', () => ( {
 	store: 'core',
 } ) );

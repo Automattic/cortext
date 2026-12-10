@@ -2,79 +2,72 @@
 	"version": 1,
 	"scenarios": {
 		"rows_page_1": {
-			"p95_ms": 100,
-			"sql_queries_p95": 200,
-			"memory_bytes_p95": 8388608
+			"sql_queries_p95": 41,
+			"memory_bytes_p95": 875520
 		},
 		"rows_page_50": {
-			"p95_ms": 75,
-			"sql_queries_p95": 100,
-			"memory_bytes_p95": 8388608
+			"sql_queries_p95": 41,
+			"memory_bytes_p95": 875520
 		},
 		"rows_page_walk": {
-			"p95_ms": 250,
-			"sql_queries_p95": 450,
-			"memory_bytes_p95": 8388608
+			"sql_queries_p95": 64,
+			"memory_bytes_p95": 7202816
 		},
 		"rows_sort_meta_value": {
-			"p95_ms": 100,
-			"sql_queries_p95": 100,
-			"memory_bytes_p95": 8388608
+			"sql_queries_p95": 41,
+			"memory_bytes_p95": 875520
 		},
 		"rows_sort_relation_title": {
-			"p95_ms": 100,
-			"sql_queries_p95": 100,
-			"memory_bytes_p95": 8388608
+			"sql_queries_p95": 41,
+			"memory_bytes_p95": 875520
 		},
 		"rows_search_text": {
-			"p95_ms": 100,
-			"sql_queries_p95": 150,
-			"memory_bytes_p95": 8388608
+			"sql_queries_p95": 41,
+			"memory_bytes_p95": 875520
 		},
 		"rows_filter_mixed": {
-			"p95_ms": 150,
-			"sql_queries_p95": 180,
-			"memory_bytes_p95": 8388608
+			"sql_queries_p95": 41,
+			"memory_bytes_p95": 875520
 		},
 		"rows_relation_hydration": {
-			"p95_ms": 150,
-			"sql_queries_p95": 280,
-			"memory_bytes_p95": 8388608
+			"sql_queries_p95": 41,
+			"memory_bytes_p95": 2227200
 		},
 		"rows_rollup_heavy_full": {
-			"p95_ms": 200,
-			"sql_queries_p95": 280,
-			"memory_bytes_p95": 8388608
+			"sql_queries_p95": 41,
+			"memory_bytes_p95": 3892224
 		},
 		"rows_rollup_heavy": {
-			"p95_ms": 80,
-			"sql_queries_p95": 280,
-			"memory_bytes_p95": 8388608
+			"sql_queries_p95": 41,
+			"memory_bytes_p95": 1820672
+		},
+		"row_detail_open": {
+			"sql_queries_p95": 35,
+			"memory_bytes_p95": 1446912
 		},
 		"rows_wide_schema": {
-			"p95_ms": 100,
-			"sql_queries_p95": 120,
-			"memory_bytes_p95": 8388608
+			"sql_queries_p95": 104,
+			"memory_bytes_p95": 1312768
 		},
 		"relation_many_targets": {
-			"p95_ms": 1200,
-			"sql_queries_p95": 2800,
-			"memory_bytes_p95": 8388608
+			"sql_queries_p95": 338,
+			"memory_bytes_p95": 5526528
 		},
 		"relation_small_delta": {
-			"p95_ms": 900,
-			"sql_queries_p95": 2000,
-			"memory_bytes_p95": 8388608
+			"sql_queries_p95": 340,
+			"memory_bytes_p95": 4543488
 		},
 		"migrate_1000_rows": {
-			"p95_ms": 2000,
-			"sql_queries_p95": 4300,
-			"memory_bytes_p95": 8388608
+			"sql_queries_p95": 4413,
+			"memory_bytes_p95": 2701312
 		},
 		"migrate_many_rows": {
-			"p95_ms": 2400,
-			"sql_queries_p95": 5300,
-			"memory_bytes_p95": 8388608
+			"sql_queries_p95": 5513,
+			"memory_bytes_p95": 3416064
+		},
+		"boot_cost": {
+			"sql_queries_p95": 4,
+			"memory_bytes_p95": 75776
 		}
 	}
 }

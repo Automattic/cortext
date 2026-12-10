@@ -15,6 +15,7 @@ jest.mock( '../../../src/components/rowDocumentMutations', () => ( {
 const mockDataViewRowReorder = jest.fn( () => null );
 const mockSetFavorites = jest.fn();
 const mockOpenDocument = jest.fn();
+const mockRegisterPeekSource = jest.fn( () => () => {} );
 const mockCloseDocument = jest.fn();
 // Mirrors the provider: flushing waits for every registered pending save.
 const mockPendingSaveFlushers = new Set();
@@ -95,6 +96,7 @@ jest.mock( '../../../src/components/DocumentPeekProvider', () => ( {
 	useDocumentPeekActions: jest.fn( () => ( {
 		openDocument: mockOpenDocument,
 		closeDocument: mockCloseDocument,
+		registerPeekSource: mockRegisterPeekSource,
 	} ) ),
 	useOpenDocumentId: jest.fn( () => null ),
 } ) );
@@ -741,9 +743,11 @@ describe( 'CollectionDataViews archive actions', () => {
 		mockOpenDocument.mockReset();
 		mockCloseDocument.mockReset();
 		mockCloseDocument.mockResolvedValue( true );
+		mockRegisterPeekSource.mockClear();
 		useDocumentPeekActions.mockReturnValue( {
 			openDocument: mockOpenDocument,
 			closeDocument: mockCloseDocument,
+			registerPeekSource: mockRegisterPeekSource,
 		} );
 		useOpenDocumentId.mockReturnValue( null );
 		mockFlushActiveEditor.mockReset();
@@ -1364,6 +1368,15 @@ describe( 'CollectionDataViews archive actions', () => {
 			.getNotices()
 			.find( ( notice ) => notice.id === id );
 	}
+
+	it( 'offers its rows to a peek opened from the address', () => {
+		const rows = [ { id: 1 }, { id: 2 } ];
+		renderRowActions( rows );
+
+		const source = mockRegisterPeekSource.mock.calls.at( -1 )[ 0 ];
+		expect( source.collectionId ).toBe( 7 );
+		expect( source.getRowList() ).toEqual( rows );
+	} );
 
 	it( 'lists the shared row actions in the same order as the sidebar', () => {
 		const { actions } = renderRowActions( [ { id: 1 } ] );

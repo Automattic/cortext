@@ -146,6 +146,10 @@ export default function usePublicRows( rowsInit, page = 1 ) {
 
 		loadRows();
 
+		// A view that's gone, such as a tab the visitor left, stops loading.
+		return () => {
+			requestIdRef.current++;
+		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [ rowsInit, requestKey ] );
 

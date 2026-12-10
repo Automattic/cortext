@@ -52,7 +52,6 @@ async function createPublishedCollection( requestUtils, title ) {
 function createDataViewBlockMarkup( collectionId, viewOverrides = {} ) {
 	const attributes = {
 		collectionId,
-		active_view: 'default',
 		view_list: [
 			{
 				slug: 'default',
@@ -347,9 +346,15 @@ test.describe( 'Public page rendering', () => {
 					content: createDataViewBlockMarkup( fixture.collection.id, {
 						perPage: 2,
 						sort: { field: 'title', direction: 'asc' },
-						// Every row matches; the search still has to reach
+						// Every row matches; the filter still has to reach
 						// the server, signed, for the page count to hold.
-						search: 'note',
+						filters: [
+							{
+								field: `field-${ fixture.field.id }`,
+								operator: 'contains',
+								value: 'note',
+							},
+						],
 					} ),
 				},
 			} );
@@ -385,7 +390,7 @@ test.describe( 'Public page rendering', () => {
 			const params = new URL( request.url() ).searchParams;
 			expect( params.get( 'page' ) ).toBe( '2' );
 			expect( params.get( 'per_page' ) ).toBe( '2' );
-			expect( params.get( 'saved_view' ) ).toContain( '"search":"note"' );
+			expect( params.get( 'saved_view' ) ).toContain( '"value":"note"' );
 			expect( await request.allHeaders() ).not.toHaveProperty(
 				'x-wp-nonce'
 			);
@@ -418,7 +423,123 @@ test.describe( 'Public page rendering', () => {
 		}
 	} );
 
-	test( 'published DataView applies saved search and filters for anonymous visitors', async ( {
+	test( 'published DataView lets visitors switch between its views', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+
+		try {
+			Object.assign(
+				fixture,
+				await createPublishedCollectionWithRows( requestUtils )
+			);
+			const notes = `field-${ fixture.field.id }`;
+			const view = ( overrides ) => ( {
+				type: 'table',
+				fields: [ 'title', notes ],
+				sort: null,
+				filters: [],
+				perPage: 25,
+				layout: { density: 'compact' },
+				...overrides,
+			} );
+
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `Public tabbed DataView ${ Date.now()
+						.toString( 36 )
+						.slice( -4 ) }`,
+					status: 'publish',
+					content: `<!-- wp:cortext/data-view ${ JSON.stringify( {
+						collectionId: fixture.collection.id,
+						view_list: [
+							{
+								slug: 'default',
+								title: 'Visible',
+								view: view( {
+									filters: [
+										{
+											field: notes,
+											operator: 'contains',
+											value: 'visible',
+										},
+									],
+								} ),
+							},
+							{
+								slug: 'view-1',
+								title: 'Archived',
+								view: view( {
+									type: 'list',
+									filters: [
+										{
+											field: notes,
+											operator: 'contains',
+											value: 'archived',
+										},
+									],
+								} ),
+							},
+						],
+					} ) } /-->`,
+				},
+			} );
+
+			await page.context().clearCookies( { name: /^wordpress_/ } );
+			await page.goto( `/cortext/${ fixture.page.slug }/` );
+
+			const visible = page.getByRole( 'tab', { name: 'Visible' } );
+			const archived = page.getByRole( 'tab', { name: 'Archived' } );
+			await expect( visible ).toHaveAttribute( 'aria-selected', 'true' );
+			await expect(
+				page.getByText( 'Alpha Public Manual', { exact: true } )
+			).toBeVisible();
+			await expect(
+				page.getByText( 'Beta Public Manual', { exact: true } )
+			).toBeHidden();
+
+			await archived.click();
+
+			await expect( archived ).toHaveAttribute( 'aria-selected', 'true' );
+			await expect(
+				page.getByText( 'Beta Public Manual', { exact: true } )
+			).toBeVisible();
+			await expect(
+				page.getByText( 'Alpha Public Manual', { exact: true } )
+			).toBeHidden();
+
+			await archived.press( 'ArrowLeft' );
+			await expect( visible ).toBeFocused();
+			await expect(
+				page.getByText( 'Alpha Public Manual', { exact: true } )
+			).toBeVisible();
+		} finally {
+			for ( const row of fixture.rows ?? [] ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_documents/${ row.id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.field && `/wp/v2/crtxt_fields/${ fixture.field.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
+	test( 'published DataView applies saved filters for anonymous visitors', async ( {
 		page,
 		requestUtils,
 	} ) => {
@@ -440,8 +561,12 @@ test.describe( 'Public page rendering', () => {
 					status: 'publish',
 					content: createDataViewBlockMarkup( fixture.collection.id, {
 						fields: [ 'title', `field-${ fixture.field.id }` ],
-						search: 'needle',
 						filters: [
+							{
+								field: `field-${ fixture.field.id }`,
+								operator: 'contains',
+								value: 'needle',
+							},
 							{
 								field: `field-${ fixture.field.id }`,
 								operator: 'contains',

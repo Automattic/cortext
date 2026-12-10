@@ -572,7 +572,7 @@ The row-detail layout setting means public rendering cannot just print every fie
 
 **A collection's views save as one whole config.**
 
-**What.** Every change to a full-page collection's views (switching the active view, sorting, searching, adding or deleting a view) sends the whole named-view config, and the last request wins. Two sessions open on the same collection overwrite each other: a session loaded before another one added a view drops that view on its next change, without an error. Embedded blocks behave the same way through post content, but there the change only lands when the document saves. The same goes for a second data-view block on a collection's own page that points at that collection: it shares the collection's saved views, so the two overwrite each other.
+**What.** Every change to a full-page collection's views (sorting, filtering, adding or deleting a view) sends the whole named-view config, and the last request wins. Two sessions open on the same collection overwrite each other: a session loaded before another one added a view drops that view on its next change, without an error. Embedded blocks behave the same way through post content, but there the change only lands when the document saves. The same goes for a second data-view block on a collection's own page that points at that collection: it shares the collection's saved views, so the two overwrite each other.
 
 **Where.** `src/hooks/useCollectionViews.js` sends the config; `PUT /cortext/v1/collections/{id}/views` in `includes/Rest/CollectionsController.php` stores it through `includes/Collections/ViewConfig.php`.
 
@@ -692,7 +692,7 @@ Keep this local for now, but treat it as custom drag-and-drop code. It measures 
 
 **Collection duplication cannot clone relation schema.**
 
-**What.** Duplicating a full-page collection creates another `crtxt_document`, gives it its own `crtxt_trait` mirror term, and copies field posts that stand on their own. It skips relations because a relation is really a pair: the forward field plus the reverse field on another collection. A safe copy has to create or update both sides, keep the cardinality, and remap IDs without touching the original relation. Until that exists, the REST response lists skipped fields and the sidebar tells the user the copy is missing columns. Rollups that read through a skipped relation belong in the same bucket; they are not useful until the copied schema has its own relation target.
+**What.** Duplicating a full-page collection creates another `crtxt_document`, gives it its own `crtxt_trait` mirror term, and copies field posts that stand on their own. It skips relations because a relation is really a pair: the forward field plus the reverse field on another collection. A safe copy has to create or update both sides, keep the cardinality, and remap IDs without touching the original relation. Until that exists, the REST response lists skipped fields and the sidebar tells the user the copy is missing columns. Rollups that read through a skipped relation belong in the same bucket; they are not useful until the copied schema has its own relation target. Formulas that read a skipped relation, or read a formula that does, are skipped and listed too.
 
 **Where.** `DocumentDuplicator::duplicate()`, `clone_schema()`, and `remap_rollup_references()` in `includes/Documents/DocumentDuplicator.php`; the notice flows through `src/documents/actions.js` and `src/components/Sidebar.js`. Coverage lives in `tests/php/test-document-duplicator.php` and `tests/php/test-rest-collections.php`.
 
@@ -739,7 +739,9 @@ WorDBless still cannot run the SQL that Cortext assembles outside `WP_Query`'s n
 
 **What.** Formula output is stored in the same `field-<id>` row meta as normal fields. That keeps rows, exports, filters, sorts, and the field-value index reading one canonical value, but it means Cortext has to keep that stored value fresh. In v0, it does that synchronously: all formulas on a row after row writes, visible rows after list reads, and every row in the collection after a formula is created or edited. Volatile formulas such as `now()` get one extra refresh only when a request sorts, groups or filters by that volatile formula, because SQL and the sidecar index read the materialized meta.
 
-This is fine while collections are small and formulas are few. It becomes the wrong shape for large tables with several dependent formulas, or for sorting thousands of rows by something like `dateBetween(now(), field("Created"), "days")`. The code stores dependency ids already, but it does not yet use them as a dirty graph or background job plan.
+Formulas that read a relation are volatile too, since the documents they link to change without the row changing. Until a list read refreshes them, their stored values (in exports, rollups and the index) can be out of date, and each refresh reads every linked document. They read the linked documents' stored values, so two formulas that read each other through relations, in one collection or two, only settle after some reads, or keep changing.
+
+This is fine while collections are small and formulas are few. It becomes the wrong shape for large tables with several dependent formulas, or for sorting thousands of rows by something like `dateBetween(now(), field("Created"), "days")` or `prop("Tasks").map(current.prop("Hours")).sum()`. The code stores dependency ids already, but it does not yet use them as a dirty graph or background job plan.
 
 Archived rows remain part of these collection-wide passes because relations and rollups still include their values. As an archive grows, formula edits and volatile sort or filter requests therefore spend more time updating rows that regular collection views do not show.
 

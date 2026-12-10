@@ -14,29 +14,4 @@
 	.components-modal__content {
 		padding-top: 0;
 	}
-
-	.cortext-templates-manager__loading {
-		display: flex;
-		justify-content: center;
-	}
-
-	.cortext-templates-manager__title {
-		text-decoration: none;
-		font-weight: 500;
-	}
-
-	.cortext-templates-manager__name {
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-	}
-
-	.cortext-templates-manager__default {
-		padding: 0 6px;
-		border-radius: 2px;
-		background: #f0f0f0;
-		color: #1e1e1e;
-		font-size: 11px;
-		line-height: 18px;
-	}
 }
