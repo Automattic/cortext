@@ -1,8 +1,9 @@
 // "Paste as" menu. Pasting a lone link on an empty line keeps it as a link
 // and offers to show it as a Bookmark card or an Embed instead. Without it,
 // core turns every pasted link into an embed, which fails for most pages.
-// A link to a Cortext document can also become a mention, which counts as a
-// backlink, there or inside text.
+// Any link can also become a mention, there or inside text: a link to a
+// Cortext document becomes a document mention, which counts as a backlink,
+// and a link to another site a chip with the page's title and the site's icon.
 //
 // Core's rich-text paste listener sits on the window so that a parent can
 // claim the paste first; this one sits on the canvas document. While the
@@ -27,12 +28,17 @@ import { RichTextData, create, insert } from '@wordpress/rich-text';
 
 import { DOCUMENT_POST_TYPE } from '../../collections';
 import { MENTION_TARGET_QUERY } from '../../components/mention/constants';
+import {
+	fillPendingLinkMention,
+	getLinkMentionHtml,
+} from '../../components/mention/linkMention';
 import { getMentionHtml } from '../../components/mention/options';
 import {
 	getDefaultPasteAsOption,
 	getDocumentIdFromLink,
 	getPasteAsOptions,
 	getPastedLink,
+	isWorkspaceLink,
 } from './pasteAs';
 
 const LABELS = {
@@ -106,6 +112,17 @@ function replaceRange( block, start, end, html ) {
 	);
 }
 
+// A page's title and icon, or null when they couldn't be read. Core caches
+// the response per link, so the bookmark card reuses it.
+function fetchLinkDetails( registry, url ) {
+	const fetchRichUrlData = registry
+		.select( blockEditorStore )
+		.getSettings().__experimentalFetchRichUrlData;
+	return fetchRichUrlData
+		? fetchRichUrlData( url ).catch( () => null )
+		: Promise.resolve( null );
+}
+
 // The pasted document, or null when it can't be mentioned: missing,
 // unreadable, or in the trash.
 async function loadMentionTarget( registry, id ) {
@@ -133,6 +150,7 @@ export default function PasteAsMenu() {
 		selectionChange,
 		updateBlockAttributes,
 		__unstableMarkLastChangeAsPersistent,
+		__unstableMarkNextChangeAsNotPersistent,
 	} = useDispatch( blockEditorStore );
 	const selectedClientId = useSelect(
 		( select ) => select( blockEditorStore ).getSelectedBlockClientId(),
@@ -141,6 +159,35 @@ export default function PasteAsMenu() {
 
 	const close = useCallback( () => setMenu( null ), [] );
 
+	// Swaps the link a chip shows while loading for the page's title and
+	// icon. It joins the pick's undo step.
+	const fillLinkMention = useCallback(
+		( clientId, url, details ) => {
+			const block = registry
+				.select( blockEditorStore )
+				.getBlock( clientId );
+			const value =
+				block &&
+				fillPendingLinkMention(
+					block.attributes.content,
+					url,
+					details
+				);
+			if ( ! value ) {
+				return;
+			}
+			__unstableMarkNextChangeAsNotPersistent();
+			updateBlockAttributes( clientId, {
+				content: new RichTextData( value ),
+			} );
+		},
+		[
+			registry,
+			updateBlockAttributes,
+			__unstableMarkNextChangeAsNotPersistent,
+		]
+	);
+
 	const choose = useCallback(
 		( option ) => {
 			setMenu( null );
@@ -148,12 +195,15 @@ export default function PasteAsMenu() {
 				return;
 			}
 			if ( option === 'mention' ) {
-				const { clientId, start, end, target } = menu;
-				const html = getMentionHtml( {
-					id: target.id,
-					title: target.title?.raw,
-					url: target.link,
-				} );
+				const { clientId, start, end, target, url } = menu;
+				// A link to another site shows itself until its title is in.
+				const html = target
+					? getMentionHtml( {
+							id: target.id,
+							title: target.title?.raw,
+							url: target.link,
+					  } )
+					: getLinkMentionHtml( url, undefined );
 				const block = registry
 					.select( blockEditorStore )
 					.getBlock( clientId );
@@ -164,6 +214,11 @@ export default function PasteAsMenu() {
 				// length isn't its title's.
 				const caret = start + create( { html } ).text.length;
 				selectionChange( clientId, 'content', caret, caret );
+				if ( ! target ) {
+					fetchLinkDetails( registry, url ).then( ( details ) =>
+						fillLinkMention( clientId, url, details )
+					);
+				}
 				return;
 			}
 			replaceBlocks(
@@ -176,6 +231,7 @@ export default function PasteAsMenu() {
 		[
 			menu,
 			registry,
+			fillLinkMention,
 			replaceBlocks,
 			selectionChange,
 			updateBlockAttributes,
@@ -202,11 +258,14 @@ export default function PasteAsMenu() {
 			const end = editor.getSelectionEnd();
 			const emptyParagraph = isEmptyParagraph( block );
 			const documentId = getDocumentIdFromLink( url );
-			// Inside text, only a document link gets the menu, and only at a
-			// caret: pasting over a selection links it, as core does.
+			// Any other workspace address (settings, traits) can't be a
+			// mention of either kind.
+			const mentionable = !! documentId || ! isWorkspaceLink( url );
+			// Inside text the menu opens only at a caret: pasting over a
+			// selection links it, as core does.
 			const inText =
 				! emptyParagraph &&
-				!! documentId &&
+				mentionable &&
 				isLinkableText( block, start.attributeKey ) &&
 				start.clientId === block.clientId &&
 				end.clientId === block.clientId &&
@@ -237,7 +296,7 @@ export default function PasteAsMenu() {
 				url,
 				inText,
 			};
-			const open = ( target ) =>
+			const open = ( target, mention = !! target ) =>
 				setMenu( ( current ) =>
 					current?.pasted !== pasted
 						? current
@@ -246,11 +305,11 @@ export default function PasteAsMenu() {
 								pasted,
 								target,
 								options: getPasteAsOptions( {
-									mention: !! target,
+									mention,
 									inText,
 								} ),
 								active: getDefaultPasteAsOption( url, {
-									mention: !! target,
+									mention,
 								} ),
 						  }
 				);
@@ -259,7 +318,7 @@ export default function PasteAsMenu() {
 			// move once shown. Typing or moving away meanwhile cancels it.
 			setMenu( { ...pasted, pasted, loading: true } );
 			if ( ! documentId ) {
-				open( null );
+				open( null, mentionable );
 				return;
 			}
 			loadMentionTarget( registry, documentId ).then( ( target ) => {

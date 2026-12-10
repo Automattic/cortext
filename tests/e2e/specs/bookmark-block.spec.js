@@ -167,14 +167,19 @@ test.describe( 'bookmark block', () => {
 			);
 
 			// The link stays as a link until something is picked, and the
-			// menu starts on Bookmark.
+			// menu starts on Mention.
 			const menu = pasteAsMenu( editor );
 			await expect(
 				menu.getByRole( 'option', { selected: true } )
-			).toHaveText( 'Bookmark' );
+			).toHaveText( 'Mention' );
 			expect( await readBodyParagraphs( page ) ).toEqual( [
 				`<a href="${ ARTICLE_URL }">${ ARTICLE_URL }</a>`,
 			] );
+			await page.keyboard.press( 'ArrowDown' );
+			await page.keyboard.press( 'ArrowDown' );
+			await expect(
+				menu.getByRole( 'option', { selected: true } )
+			).toHaveText( 'Bookmark' );
 			await page.keyboard.press( 'Enter' );
 
 			await expect
@@ -342,7 +347,8 @@ test.describe( 'bookmark block', () => {
 			);
 			await expect( pasteAsMenu( editor ) ).toBeVisible();
 
-			await page.keyboard.press( 'ArrowDown' );
+			// Up from the first option wraps to the last, Embed.
+			await page.keyboard.press( 'ArrowUp' );
 			await page.keyboard.press( 'Enter' );
 
 			await expect
@@ -834,6 +840,221 @@ test.describe( 'paste a document link as a mention', () => {
 					doc && `/wp/v2/crtxt_documents/${ doc.id }`
 				);
 			}
+		}
+	} );
+} );
+
+test.describe( 'paste a link as a mention', () => {
+	test( 'shows a pasted link as a chip with its title and icon', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let doc;
+		try {
+			doc = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Link Mention Page',
+					status: 'publish',
+					content: '',
+				},
+			} );
+			await openDocumentAndPasteLink(
+				{ admin, editor, page, pageUtils },
+				doc.id
+			);
+
+			const menu = pasteAsMenu( editor );
+			await expect( menu.getByRole( 'option' ) ).toHaveText( [
+				'Mention',
+				'Link',
+				'Bookmark',
+				'Embed',
+			] );
+			await expect(
+				menu.getByRole( 'option', { selected: true } )
+			).toHaveText( 'Mention' );
+			await page.keyboard.press( 'Enter' );
+
+			const chip = editor.canvas.locator(
+				`a.cortext-link-mention[href="${ ARTICLE_URL }"]`
+			);
+			await expect( chip ).toHaveText( DETAILS.title );
+			await expect( chip ).toHaveAttribute(
+				'data-crtxt-link-icon',
+				DETAILS.icon
+			);
+			expect( await readBodyBlockNames( page ) ).toEqual( [
+				'core/paragraph',
+			] );
+
+			// A click opens the page in a new tab and leaves the editor be.
+			await page.context().route( ARTICLE_URL, ( route ) =>
+				route.fulfill( {
+					contentType: 'text/html',
+					body: '<title>Fixture</title>',
+				} )
+			);
+			const popupOpened = page.waitForEvent( 'popup' );
+			await chip.click();
+			const popup = await popupOpened;
+			await expect( popup ).toHaveURL( ARTICLE_URL );
+			await popup.close();
+			await expect( chip ).toBeVisible();
+
+			await page.evaluate( () =>
+				window.wp.data.dispatch( 'core/editor' ).savePost()
+			);
+			await expect
+				.poll( async () => {
+					const saved = await requestUtils.rest( {
+						path: `/wp/v2/crtxt_documents/${ doc.id }`,
+						params: { context: 'edit' },
+					} );
+					return saved.content.raw;
+				} )
+				.toContain( 'cortext-link-mention' );
+			const saved = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ doc.id }`,
+				params: { context: 'edit' },
+			} );
+			// A plain link for readers and feeds, never a backlink.
+			expect( saved.content.raw ).not.toContain( 'data-crtxt-mention' );
+			expect( saved.content.raw ).not.toContain( 'style=' );
+
+			await page.goto( `/cortext/${ doc.slug }/` );
+			const publicChip = page.locator( 'a.cortext-link-mention' );
+			await expect( publicChip ).toHaveAttribute( 'href', ARTICLE_URL );
+			await expect( publicChip ).toHaveText( DETAILS.title );
+			await expect( publicChip ).toHaveAttribute(
+				'style',
+				`--cortext-link-mention-icon: url("${ DETAILS.icon }");`
+			);
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				doc && `/wp/v2/crtxt_documents/${ doc.id }`
+			);
+		}
+	} );
+
+	test( 'shows the link inside text until the title arrives', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let doc;
+		try {
+			doc = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Link Mention Inline Page',
+					status: 'private',
+					content:
+						'<!-- wp:paragraph --><p>Before after</p><!-- /wp:paragraph -->',
+				},
+			} );
+			await openDocument( { admin, page }, doc.id );
+			// Hold url-details until the chip has been seen with its link.
+			let releaseDetails;
+			const detailsHeld = new Promise( ( resolve ) => {
+				releaseDetails = resolve;
+			} );
+			await page.route(
+				/wp-block-editor\/v1\/url-details/,
+				async ( route ) => {
+					await detailsHeld;
+					await route.fulfill( {
+						status: 200,
+						contentType: 'application/json',
+						body: JSON.stringify( DETAILS ),
+					} );
+				}
+			);
+			await editor.canvas
+				.locator( '[data-type="core/paragraph"]', {
+					hasText: 'Before after',
+				} )
+				.click();
+			await page.keyboard.press( 'Home' );
+			for ( let i = 0; i < 'Before '.length; i++ ) {
+				await page.keyboard.press( 'ArrowRight' );
+			}
+			pageUtils.setClipboardData( { plainText: ARTICLE_URL } );
+			await pageUtils.pressKeys( 'primary+v' );
+
+			await expect(
+				pasteAsMenu( editor ).getByRole( 'option' )
+			).toHaveText( [ 'Mention', 'Link' ] );
+			await pasteAs( editor, 'Mention' );
+
+			const chip = editor.canvas.locator( 'a.cortext-link-mention' );
+			await expect( chip ).toHaveText( ARTICLE_URL );
+			// The caret sits after the chip's trailing space.
+			await page.keyboard.type( 'and ' );
+			releaseDetails();
+
+			await expect( chip ).toHaveText( DETAILS.title );
+			const paragraph = editor.canvas.locator(
+				'[data-type="core/paragraph"]',
+				{ has: chip }
+			);
+			await expect( paragraph ).toHaveText(
+				`Before ${ DETAILS.title } and after`
+			);
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				doc && `/wp/v2/crtxt_documents/${ doc.id }`
+			);
+		}
+	} );
+
+	test( 'offers no mention for a workspace address that is not a document', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let doc;
+		try {
+			doc = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Link Mention Workspace Page',
+					status: 'private',
+					content: '',
+				},
+			} );
+			await openDocument( { admin, page }, doc.id );
+			await editor.canvas
+				.locator( '[data-type="core/paragraph"]' )
+				.last()
+				.click();
+			const address = await page.evaluate(
+				() =>
+					`${ window.cortextSettings.adminUrl }admin.php?page=cortext&p=/traits`
+			);
+			pageUtils.setClipboardData( { plainText: address } );
+			await pageUtils.pressKeys( 'primary+v' );
+
+			await expect(
+				pasteAsMenu( editor ).getByRole( 'option' )
+			).toHaveText( [ 'Link', 'Bookmark', 'Embed' ] );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				doc && `/wp/v2/crtxt_documents/${ doc.id }`
+			);
 		}
 	} );
 } );
