@@ -9,9 +9,8 @@ import { store as noticesStore } from '@wordpress/notices';
 
 import ColorSchemeControl from '../ColorSchemeControl';
 import AppearanceThumbnail from './AppearanceThumbnail';
-import ColorsScreen, { FamilySwatches } from './ColorsScreen';
+import ColorsScreen, { accentName, FamilySwatches } from './ColorsScreen';
 import InterfaceSection, { InterfaceSpecimen } from './InterfaceSection';
-import MixScreen from './MixScreen';
 import OwnPalettesScreen from './OwnPalettesScreen';
 import PaletteEditor, { newId } from './PaletteEditor';
 import PublishedSection from './PublishedSection';
@@ -26,6 +25,7 @@ import {
 	useAppearanceState,
 } from '../../theming/appearanceStore';
 import { matchLook } from '../../theming/looks';
+import { resolvePalette } from '../../theming/variants';
 
 import './AppearanceSidebar.scss';
 
@@ -203,6 +203,68 @@ function PublishedScreen( { palettes } ) {
 	);
 }
 
+// A look's color variants, like Cortext's Gray and Navy, as small round
+// swatches under its tile, half light and half dark. Picking one keeps the
+// look.
+function LookVariants( {
+	look,
+	paletteOf,
+	lightPalette,
+	darkPalette,
+	onPick,
+} ) {
+	return (
+		<fieldset className="cortext-appearance__variants">
+			<legend className="screen-reader-text">
+				{ sprintf(
+					/* translators: %s: look name, like "Cortext". */
+					__( '%s colors', 'cortext' ),
+					look.label
+				) }
+			</legend>
+			{ look.variants.map( ( variant ) => {
+				const light = paletteOf( variant.palettes.light );
+				const dark = paletteOf( variant.palettes.dark );
+				const id = `cortext-variant-${ variant.palettes.light }`;
+				const isSelected =
+					variant.palettes.light === lightPalette &&
+					variant.palettes.dark === darkPalette;
+				return light && dark ? (
+					<span key={ id } className="cortext-appearance__variant">
+						<input
+							id={ id }
+							type="radio"
+							name={ `cortext-variant-${ look.id }` }
+							className="cortext-appearance__radio"
+							checked={ isSelected }
+							onChange={ () =>
+								onPick(
+									variant.palettes.light,
+									variant.palettes.dark
+								)
+							}
+						/>
+						<label htmlFor={ id } title={ variant.label }>
+							<span
+								className="cortext-appearance__variant-swatch"
+								aria-hidden="true"
+								style={ {
+									'--variant-light': light.swatches[ 0 ],
+									'--variant-dark': dark.swatches[ 0 ],
+									'--variant-accent': light.swatches[ 3 ],
+								} }
+							/>
+							<span className="screen-reader-text">
+								{ variant.label }
+							</span>
+						</label>
+					</span>
+				) : null;
+			} ) }
+		</fieldset>
+	);
+}
+
 // The Appearance view: an overview of every choice, each opening its own
 // screen. The main area previews them as you go. Everything is personal
 // except the site's group at the end, which only admins see.
@@ -210,6 +272,7 @@ export default function AppearanceSidebar( { onBack } ) {
 	const {
 		lightPalette,
 		darkPalette,
+		preference,
 		interface: shell,
 		style,
 		shown,
@@ -233,14 +296,13 @@ export default function AppearanceSidebar( { onBack } ) {
 	useEffect( () => closeAppearance, [] );
 
 	const selected = { light: lightPalette, dark: darkPalette };
-	const byId = Object.fromEntries(
-		palettes.map( ( palette ) => [ palette.id, palette ] )
-	);
-	const shownSwatches = byId[ shown.palette ]?.swatches;
+	const paletteOf = ( id ) => resolvePalette( palettes, id );
+	const shownSwatches = paletteOf( shown.palette )?.swatches;
+	const shownPrimary = paletteOf( shown.palette )?.primary;
 
 	const open = ( next ) => {
 		// Screens other than the palettes' show the scheme Cortext is in.
-		if ( ! [ 'colors', 'mix', 'own', 'edit' ].includes( next ) ) {
+		if ( ! [ 'colors', 'own', 'edit' ].includes( next ) ) {
 			updateAppearanceState( { previewScheme: null } );
 		}
 		setScreen( next );
@@ -351,7 +413,6 @@ export default function AppearanceSidebar( { onBack } ) {
 	const titles = {
 		overview: __( 'Appearance', 'cortext' ),
 		colors: __( 'Colors', 'cortext' ),
-		mix: __( 'Mix two families', 'cortext' ),
 		own: __( 'Your palettes', 'cortext' ),
 		interface: __( 'Interface', 'cortext' ),
 		style: __( 'Document style', 'cortext' ),
@@ -362,7 +423,6 @@ export default function AppearanceSidebar( { onBack } ) {
 	};
 	const backTo = {
 		colors: 'overview',
-		mix: 'colors',
 		own: 'colors',
 		edit: 'own',
 		interface: 'overview',
@@ -370,15 +430,19 @@ export default function AppearanceSidebar( { onBack } ) {
 		published: 'overview',
 	};
 
-	const light = byId[ lightPalette ];
-	const dark = byId[ darkPalette ];
+	const light = paletteOf( lightPalette );
+	const dark = paletteOf( darkPalette );
 	const { look, isCustomized, changed } = matchLook( looks, {
 		lightPalette,
 		darkPalette,
 		shell,
 		style,
 	} );
-	const isFamily = light && dark && light.pair === dark.id;
+	const isFamily = light && dark && light.pair === ( dark.base ?? dark.id );
+	// "Cortext · Cyan": the family and its accent, when it has a name.
+	const colorsValue = isFamily
+		? [ light.family, accentName( light ) ].filter( Boolean ).join( ' · ' )
+		: __( 'Mixed', 'cortext' );
 
 	let content;
 	if ( screen === 'colors' ) {
@@ -387,20 +451,12 @@ export default function AppearanceSidebar( { onBack } ) {
 				palettes={ palettes }
 				lightPalette={ lightPalette }
 				darkPalette={ darkPalette }
+				preference={ preference }
 				setPalette={ setPalette }
 				setPalettes={ setPalettes }
 				onPreviewScheme={ previewScheme }
+				shownScheme={ shown.scheme }
 				onOpen={ open }
-			/>
-		);
-	} else if ( screen === 'mix' ) {
-		content = (
-			<MixScreen
-				palettes={ palettes }
-				lightPalette={ lightPalette }
-				darkPalette={ darkPalette }
-				setPalette={ setPalette }
-				onPreviewScheme={ previewScheme }
 			/>
 		);
 	} else if ( screen === 'own' ) {
@@ -439,6 +495,7 @@ export default function AppearanceSidebar( { onBack } ) {
 				interfaces={ interfaces }
 				looks={ looks }
 				swatches={ shownSwatches }
+				primary={ shownPrimary }
 				selected={ shell }
 				onPick={ setInterface }
 			/>
@@ -496,8 +553,14 @@ export default function AppearanceSidebar( { onBack } ) {
 							thumbnail: (
 								<AppearanceThumbnail
 									swatches={
-										byId[ entry.palettes[ shown.scheme ] ]
-											?.swatches
+										paletteOf(
+											entry.palettes[ shown.scheme ]
+										)?.swatches
+									}
+									primary={
+										paletteOf(
+											entry.palettes[ shown.scheme ]
+										)?.primary
 									}
 									tokens={
 										interfaces.find(
@@ -508,6 +571,15 @@ export default function AppearanceSidebar( { onBack } ) {
 								/>
 							),
 							look: entry,
+							below: entry.variants ? (
+								<LookVariants
+									look={ entry }
+									paletteOf={ paletteOf }
+									lightPalette={ lightPalette }
+									darkPalette={ darkPalette }
+									onPick={ setPalettes }
+								/>
+							) : null,
 						} ) ) }
 						selected={ look?.id }
 						onPick={ ( option ) => setLook( option.look ) }
@@ -523,11 +595,7 @@ export default function AppearanceSidebar( { onBack } ) {
 								) : null
 							}
 							label={ __( 'Colors', 'cortext' ) }
-							value={
-								isFamily
-									? light.family
-									: __( 'Mixed', 'cortext' )
-							}
+							value={ colorsValue }
 							isChanged={ isCustomized && changed.colors }
 							onClick={ () => open( 'colors' ) }
 						/>
@@ -536,6 +604,7 @@ export default function AppearanceSidebar( { onBack } ) {
 								<InterfaceSpecimen
 									entry={ currentInterface }
 									swatches={ shownSwatches }
+									primary={ shownPrimary }
 								/>
 							}
 							label={ __( 'Interface', 'cortext' ) }

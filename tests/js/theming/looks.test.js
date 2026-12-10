@@ -40,6 +40,28 @@ describe( 'matchLook', () => {
 		} );
 	} );
 
+	it( 'takes a color variant of a look as the look', () => {
+		const cortext = {
+			...look( 'cortext' ),
+			variants: [
+				{
+					label: 'Gray',
+					palettes: {
+						light: 'cortext-gray-light',
+						dark: 'cortext-gray-dark',
+					},
+				},
+			],
+		};
+		const match = matchLook( [ cortext ], {
+			lightPalette: 'cortext-gray-light',
+			darkPalette: 'cortext-gray-dark',
+			shell: 'cortext',
+			style: 'cortext',
+		} );
+		expect( match.isCustomized ).toBe( false );
+	} );
+
 	it( 'marks the closest look customized, with the layers that differ', () => {
 		const match = matchLook( LOOKS, {
 			lightPalette: 'nord-light',
@@ -128,10 +150,20 @@ describe( 'palette families', () => {
 		expect( catppuccin.dark.id ).toBe( 'catppuccin-dark' );
 	} );
 
-	it( 'shows official names only when they say something new', () => {
-		expect( officialNames( catppuccin ) ).toBe( 'Latte · Mocha' );
-		expect( officialNames( gruvbox ) ).toBe( '' );
-		expect( officialNames( cortext ) ).toBe( '' );
+	it( 'gives both official names when either says something new', () => {
+		expect( officialNames( catppuccin ) ).toEqual( {
+			light: 'Latte',
+			dark: 'Mocha',
+		} );
+		expect(
+			officialNames( {
+				name: 'Dracula',
+				light: { official: 'Alucard' },
+				dark: { official: 'Dracula' },
+			} )
+		).toEqual( { light: 'Alucard', dark: 'Dracula' } );
+		expect( officialNames( gruvbox ) ).toBe( null );
+		expect( officialNames( cortext ) ).toBe( null );
 	} );
 
 	it( 'finds families by name or official name', () => {

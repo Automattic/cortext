@@ -2,7 +2,8 @@
 // and a document, drawn with a palette's swatches and an interface's font,
 // corners, line width and shadow, so looks and interfaces can be told
 // apart at a glance.
-export default function AppearanceThumbnail( { swatches, tokens } ) {
+// Its button takes the palette's own primary when it has one.
+export default function AppearanceThumbnail( { swatches, primary, tokens } ) {
 	const [ surface, sidebar, ink, accent, sidebarInk = ink ] = swatches ?? [];
 	return (
 		<span
@@ -16,6 +17,7 @@ export default function AppearanceThumbnail( { swatches, tokens } ) {
 				'--thumb-sidebar-ink': sidebarInk,
 				'--thumb-ink': ink,
 				'--thumb-accent': accent,
+				'--thumb-primary': primary ?? accent,
 				'--thumb-font': tokens?.[ 'shell-font-family' ],
 				'--thumb-radius': tokens?.[ 'shell-radius' ],
 				'--thumb-border': tokens?.[ 'shell-border-width' ],

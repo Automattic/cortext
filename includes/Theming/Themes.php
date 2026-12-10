@@ -43,6 +43,12 @@ final class Themes {
 	public const COLOR_SCHEMES = array( 'auto', 'light', 'dark' );
 
 	/**
+	 * Separates a palette's id from the accent and depth picked for it.
+	 * Palette slugs can't hold it, since they never repeat a hyphen.
+	 */
+	public const VARIANT_SEPARATOR = '--';
+
+	/**
 	 * The colors someone picks for a palette of their own.
 	 */
 	public const PALETTE_COLORS = array( 'surface', 'sidebar', 'text', 'accent' );
@@ -102,6 +108,54 @@ final class Themes {
 	 */
 	public static function palettes(): array {
 		$palettes = array();
+		foreach ( self::palette_sources() as $slug => $source ) {
+			$palettes[ $slug ] = self::from_source( $source, $source['palette'] );
+		}
+		return $palettes;
+	}
+
+	/**
+	 * A built-in palette by id, or one of its variants: the palette's id,
+	 * then the accent and the depth picked, each after `--`, as in
+	 * `cortext-dark--teal--deep`. Null for anything else.
+	 *
+	 * @param string $id Palette id.
+	 * @return array<string, mixed>|null
+	 */
+	public static function palette( string $id ): ?array {
+		$parts  = explode( self::VARIANT_SEPARATOR, $id );
+		$source = self::palette_sources()[ array_shift( $parts ) ] ?? null;
+		if ( null === $source || count( $parts ) > 2 ) {
+			return null;
+		}
+
+		$palette = $source['palette'];
+		$accent  = isset( $parts[0], $palette['accents'][ $parts[0] ] ) ? array_shift( $parts ) : null;
+		$depth   = isset( $parts[0], $palette['depths'][ $parts[0] ] ) ? array_shift( $parts ) : null;
+		// Anything left over isn't the palette's, or is out of order.
+		if ( array() !== $parts ) {
+			return null;
+		}
+
+		// The depth first, since a few repaint the accent too; the accent
+		// picked wins over it.
+		if ( null !== $depth ) {
+			$palette['colors'] = $palette['depths'][ $depth ]['colors'] + $palette['colors'];
+		}
+		if ( null !== $accent ) {
+			$palette['colors'] = $palette['accents'][ $accent ] + $palette['colors'];
+		}
+		return self::from_source( $source, $palette );
+	}
+
+	/**
+	 * The built-in palettes as their families name them, keyed by slug,
+	 * with the family's name and group and the palette's pair.
+	 *
+	 * @return array<string, array{palette: array<string, mixed>, family: string, group: string, pair: string}>
+	 */
+	private static function palette_sources(): array {
+		$sources = array();
 		foreach ( self::families() as $family ) {
 			$schemes = array_column( $family['palettes'], 'scheme' );
 			foreach ( $family['palettes'] as $palette ) {
@@ -111,15 +165,34 @@ final class Themes {
 					? $family['palettes'][ array_search( $other, $schemes, true ) ]['slug']
 					: '';
 
-				$palettes[ $palette['slug'] ] = self::derive( $palette, $family['name'], $pair ) + array_filter(
-					array(
-						'group'    => $family['group'],
-						'official' => $palette['official'] ?? '',
-					)
+				$sources[ $palette['slug'] ] = array(
+					'palette' => $palette,
+					'family'  => $family['name'],
+					'group'   => $family['group'],
+					'pair'    => $pair,
 				);
 			}
 		}
-		return $palettes;
+		return $sources;
+	}
+
+	/**
+	 * A palette derived from its family's source, with the accents and
+	 * depths it offers.
+	 *
+	 * @param array<string, mixed> $source  Entry from palette_sources().
+	 * @param array<string, mixed> $palette Its palette, maybe with an accent or depth applied.
+	 * @return array<string, mixed>
+	 */
+	private static function from_source( array $source, array $palette ): array {
+		return self::derive( $palette, $source['family'], $source['pair'] ) + array_filter(
+			array(
+				'group'    => $source['group'],
+				'official' => $palette['official'] ?? '',
+				'accents'  => $palette['accents'] ?? array(),
+				'depths'   => $palette['depths'] ?? array(),
+			)
+		);
 	}
 
 	/**
@@ -138,8 +211,9 @@ final class Themes {
 		 * Each family is an array shaped like the files in Cortext's
 		 * `palettes/` folder: a `name` and a list of `palettes`, each with a
 		 * `slug`, a `name` and eight `colors`, plus optional `selection`,
-		 * `primary`, `on-primary` and `danger`, and optional `sidebarColors`.
-		 * Whether a palette is light or dark follows from its surface.
+		 * `primary`, `on-primary` and `danger`, and optional `sidebarColors`,
+		 * `accents` and `depths`. Whether a palette is light or dark follows
+		 * from its surface.
 		 *
 		 * @param array $families Families, as decoded from their JSON.
 		 */
@@ -255,6 +329,20 @@ final class Themes {
 			$clean['official'] = sanitize_text_field( $palette['official'] );
 		}
 
+		foreach ( array( 'accents', 'depths' ) as $key ) {
+			if ( isset( $palette[ $key ] ) ) {
+				$options = self::sanitize_palette_options( $key, $palette[ $key ] );
+				if ( null === $options ) {
+					return null;
+				}
+				$clean[ $key ] = $options;
+			}
+		}
+		// A variant's id names an accent and a depth by name alone.
+		if ( array() !== array_intersect_key( $clean['accents'] ?? array(), $clean['depths'] ?? array() ) ) {
+			return null;
+		}
+
 		if ( isset( $palette['sidebarColors'] ) ) {
 			$names   = array_merge( self::SIDEBAR_COLORS, isset( $palette['sidebarColors']['danger'] ) ? array( 'danger' ) : array() );
 			$sidebar = self::sanitize_colors( $palette['sidebarColors'], $names, array( 'surface', 'strong', 'danger' ) );
@@ -264,6 +352,46 @@ final class Themes {
 			$clean['sidebarColors'] = $sidebar;
 		}
 
+		return $clean;
+	}
+
+	/**
+	 * The accents a palette offers, each an `accent` and `on-accent` pair in
+	 * hex, or its depths, each a `label` and some of its colors; keyed by a
+	 * lowercase name. Null if any is off.
+	 *
+	 * @param string $key     `accents` or `depths`.
+	 * @param mixed  $options Options as decoded.
+	 * @return array<string, array<string, mixed>>|null
+	 */
+	private static function sanitize_palette_options( string $key, $options ): ?array {
+		if ( ! is_array( $options ) ) {
+			return null;
+		}
+		$clean = array();
+		foreach ( $options as $name => $option ) {
+			if ( ! is_string( $name ) || ! preg_match( '/^[a-z]+$/', $name ) || ! is_array( $option ) ) {
+				return null;
+			}
+			if ( 'accents' === $key ) {
+				$colors = self::sanitize_colors( $option, array( 'accent', 'on-accent' ), array( 'accent', 'on-accent' ) );
+				if ( null === $colors ) {
+					return null;
+				}
+				$clean[ $name ] = $colors;
+				continue;
+			}
+			$colors = is_array( $option['colors'] ?? null ) ? $option['colors'] : array();
+			$names  = array_intersect( array_merge( self::FAMILY_COLORS, self::OPTIONAL_COLORS ), array_keys( $colors ) );
+			$colors = array() === $names ? null : self::sanitize_colors( $colors, $names, array( 'surface', 'sidebar', 'strong', 'accent', 'danger' ) );
+			if ( null === $colors || ! is_string( $option['label'] ?? null ) ) {
+				return null;
+			}
+			$clean[ $name ] = array(
+				'label'  => sanitize_text_field( $option['label'] ),
+				'colors' => $colors,
+			);
+		}
 		return $clean;
 	}
 
@@ -536,8 +664,31 @@ final class Themes {
 			'interface'   => $id,
 			'style'       => $style,
 		);
+		// Cortext's look comes in three colors, the brand's families. Picking
+		// one is still the look, not a change to it.
+		$cortext             = $look( __( 'Cortext', 'cortext' ), __( 'The default: quiet, with cyan for the main action', 'cortext' ), 'cortext', 'cortext' );
+		$cortext['variants'] = array(
+			array(
+				'label'    => __( 'Cortext', 'cortext' ),
+				'palettes' => $cortext['palettes'],
+			),
+			array(
+				'label'    => __( 'Gray', 'cortext' ),
+				'palettes' => array(
+					'light' => 'cortext-gray-light',
+					'dark'  => 'cortext-gray-dark',
+				),
+			),
+			array(
+				'label'    => __( 'Navy', 'cortext' ),
+				'palettes' => array(
+					'light' => 'cortext-navy-light',
+					'dark'  => 'cortext-navy-dark',
+				),
+			),
+		);
 		return array(
-			'cortext'   => $look( __( 'Cortext', 'cortext' ), __( 'The default: quiet, with cyan for the main action', 'cortext' ), 'cortext', 'cortext' ),
+			'cortext'   => $cortext,
 			'wordpress' => $look( __( 'WordPress', 'cortext' ), __( 'Feels like the rest of wp-admin', 'cortext' ), 'wordpress', 'wordpress' ),
 			'margin'    => $look( __( 'Margin', 'cortext' ), __( 'A calm notes app: warm grays, soft corners', 'cortext' ), 'margin', 'margin' ),
 			'doodle'    => $look( __( 'Doodle', 'cortext' ), __( 'A whiteboard: drawn lines and handwriting', 'cortext' ), 'doodle', 'doodle' ),
@@ -1187,11 +1338,12 @@ final class Themes {
 	 * @return array<string, string>
 	 */
 	public static function palettes_css( array $ids, int $user_id ): array {
-		$known = self::palettes() + self::user_palettes( $user_id );
-		$css   = array();
+		$own = self::user_palettes( $user_id );
+		$css = array();
 		foreach ( array_unique( $ids ) as $id ) {
-			if ( self::DEFAULT_LIGHT !== $id && isset( $known[ $id ] ) ) {
-				$css[ $id ] = self::palette_css( $id, $known[ $id ] );
+			$palette = $own[ $id ] ?? self::palette( $id );
+			if ( self::DEFAULT_LIGHT !== $id && null !== $palette ) {
+				$css[ $id ] = self::palette_css( $id, $palette );
 			}
 		}
 		return $css;
@@ -1287,6 +1439,25 @@ final class Themes {
 			);
 			if ( isset( $palette['colors'] ) ) {
 				$entry['colors'] = $palette['colors'];
+			}
+			// Primary buttons of their own, as Cortext light's cyan.
+			if ( $tokens['button-primary-surface'] !== $tokens['accent'] ) {
+				$entry['primary'] = Color::long_hex( $tokens['button-primary-surface'] );
+			}
+			// What a variant changes, for the picker and its swatches.
+			foreach ( $palette['accents'] ?? array() as $name => $accent ) {
+				$entry['accents'][] = array(
+					'name'  => $name,
+					'color' => Color::long_hex( $accent['accent'] ),
+				);
+			}
+			foreach ( $palette['depths'] ?? array() as $name => $depth ) {
+				$entry['depths'][] = array(
+					'name'    => $name,
+					'label'   => $depth['label'],
+					'surface' => isset( $depth['colors']['surface'] ) ? Color::long_hex( $depth['colors']['surface'] ) : $entry['swatches'][0],
+					'sidebar' => isset( $depth['colors']['sidebar'] ) ? Color::long_hex( $depth['colors']['sidebar'] ) : $entry['swatches'][1],
+				);
 			}
 			$palettes[] = $entry;
 		}
@@ -1389,10 +1560,11 @@ final class Themes {
 	public static function user_appearance( int $user_id ): array {
 		$stored    = get_user_meta( $user_id, Preferences::META_KEY, true );
 		$stored    = is_array( $stored ) ? $stored : array();
-		$known     = self::palettes() + self::user_palettes( $user_id );
-		$pick      = static function ( string $key, string $scheme, string $fallback ) use ( $stored, $known ): string {
-			$id = $stored[ $key ] ?? '';
-			return is_string( $id ) && isset( $known[ $id ] ) && $scheme === $known[ $id ]['scheme'] ? $id : $fallback;
+		$own       = self::user_palettes( $user_id );
+		$pick      = static function ( string $key, string $scheme, string $fallback ) use ( $stored, $own ): string {
+			$id      = $stored[ $key ] ?? '';
+			$palette = is_string( $id ) ? ( $own[ $id ] ?? self::palette( $id ) ) : null;
+			return null !== $palette && $scheme === $palette['scheme'] ? $id : $fallback;
 		};
 		$scheme    = $stored['colorScheme'] ?? '';
 		$interface = $stored['interface'] ?? '';

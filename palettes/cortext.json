@@ -12,12 +12,50 @@
 				"text": "#191e28",
 				"muted": "#6a707d",
 				"line": "#dde0e6",
-				"accent": "#00798d",
+				"accent": "#027dac",
 				"on-accent": "#fff",
-				"selection": "rgba(0, 152, 175, 0.12)",
+				"selection": "rgba(2, 125, 172, 0.12)",
 				"primary": "#55e6ff",
 				"on-primary": "#0a1530",
 				"danger": "#cc1818"
+			},
+			"accents": {
+				"cyan": {
+					"accent": "#027dac",
+					"on-accent": "#fff"
+				},
+				"blue": {
+					"accent": "#3b71d9",
+					"on-accent": "#fff"
+				},
+				"teal": {
+					"accent": "#0a8282",
+					"on-accent": "#fff"
+				},
+				"green": {
+					"accent": "#1a8641",
+					"on-accent": "#fff"
+				},
+				"amber": {
+					"accent": "#a36807",
+					"on-accent": "#fff"
+				},
+				"coral": {
+					"accent": "#c74c3d",
+					"on-accent": "#fff"
+				},
+				"pink": {
+					"accent": "#c04a80",
+					"on-accent": "#fff"
+				},
+				"violet": {
+					"accent": "#835fd2",
+					"on-accent": "#fff"
+				},
+				"periwinkle": {
+					"accent": "#6a8bfc",
+					"on-accent": "#0f1320"
+				}
 			}
 		},
 		{
@@ -34,6 +72,62 @@
 				"on-accent": "#0a1530",
 				"selection": "rgba(90, 217, 255, 0.12)",
 				"danger": "#f86368"
+			},
+			"accents": {
+				"cyan": {
+					"accent": "#5ad9ff",
+					"on-accent": "#0a1530"
+				},
+				"blue": {
+					"accent": "#5890fb",
+					"on-accent": "#272a31"
+				},
+				"teal": {
+					"accent": "#04a3a3",
+					"on-accent": "#272a31"
+				},
+				"green": {
+					"accent": "#42a55e",
+					"on-accent": "#272a31"
+				},
+				"amber": {
+					"accent": "#c68428",
+					"on-accent": "#272a31"
+				},
+				"coral": {
+					"accent": "#ea6c5a",
+					"on-accent": "#272a31"
+				},
+				"pink": {
+					"accent": "#e2699d",
+					"on-accent": "#272a31"
+				},
+				"violet": {
+					"accent": "#a07ef3",
+					"on-accent": "#272a31"
+				},
+				"periwinkle": {
+					"accent": "#8da5ff",
+					"on-accent": "#0f1320"
+				}
+			},
+			"depths": {
+				"deep": {
+					"label": "Deep",
+					"colors": {
+						"surface": "#131416",
+						"sidebar": "#0e0f10",
+						"line": "#25272b"
+					}
+				},
+				"black": {
+					"label": "Black",
+					"colors": {
+						"surface": "#000",
+						"sidebar": "#000",
+						"line": "#2a2c31"
+					}
+				}
 			}
 		}
 	]

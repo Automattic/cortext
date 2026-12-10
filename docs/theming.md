@@ -57,13 +57,18 @@ published. "As published" changes the document only: the canvas and the
 sample document take the published style and palettes
 (`canvasAppearance()` in `useAppearance`), while the tool keeps yours.
 
-Colors is one list with a search: palettes of your own under "Yours",
-then Cortext's families and the classics, with their own names for each
-side where they say something ("Latte · Mocha"). Picking a family sets its
-light and dark side at once; picking one of yours sets the side it's for.
-A pair from two families shows under "In use". Two screens sit a level
-further down: "Mix two families", with a select per side and a suggestion
-when a side was made to go with another palette, and "Your palettes",
+Colors starts with the two palettes in use, Light and Dark, each in its
+own slot, and the accent below them; the slot Cortext shows right now says
+"Now", and with the system's setting a line says so. Under them, every
+family as a large light-and-dark swatch, Cortext's and the classics, with
+a search. Picking a family sets both sides at once. A slot opens its side
+alone: every family's side, each with its versions as tiles of their own
+("Cortext Deep", "Frappé"), and palettes of your own for that side under
+"Yours". Picking one sets only that side, so mixing two families and
+picking a darker version are the same gesture; the preview shows that
+side while it's open. An accent applies to both sides; a side without it
+keeps its own (`PaletteVariantControls.js`). Either one counts as
+changing the look's colors. "Your palettes", a level further down, is
 where palettes of your own are made, edited, duplicated and deleted.
 Interface lists the interface styles as tiles drawn in the colors in use,
 those of a look first.
@@ -233,14 +238,25 @@ own, as WordPress light's dark one, adds `sidebarColors`: `surface`,
 `strong`, `text`, `muted`, `line`, `hover` and `selected`, and `danger`
 when the palette's red doesn't read on that surface.
 
+A palette may also offer other `accents`, each an `accent` and
+`on-accent` pair keyed by a lowercase name ("teal"), and other `depths`,
+each a `label` and the colors it repaints, usually `surface`, `sidebar`
+and `line`, and `danger` where the palette's red doesn't read on it. A
+palette with one of them picked is a variant, with an id of its own: the
+palette's, then the accent and the depth, each after `--`
+(`cortext-dark--teal--deep`). Everything that takes a palette id takes a
+variant's: `Themes::palette()` derives it, its CSS prints and loads like
+any palette's, and it's saved as the light or dark palette.
+
 Slugs are the family's name with `-light` or `-dark`, and names say the
 side ("Nord light"). Whether a palette is light or dark follows from its
 surface, and a family with one of each pairs them. Palette names are
 names, not translated. `palettes/cortext.json` is the default, and the
-filter below never sees it. A PHPUnit test checks every palette's
-contrast: text and muted text at 4.5:1 on the surface and the sidebar,
-the accent at 3:1, the text on the accent and on primary buttons at
-4.5:1, and the red and its hover at 4.5:1 on the surface and the sidebar.
+filter below never sees it. A PHPUnit test checks the contrast of every
+palette and every variant: text and muted text at 4.5:1 on the surface
+and the sidebar, the accent at 3:1, the text on the accent and on primary
+buttons at 4.5:1, and the red and its hover at 4.5:1 on the surface and
+the sidebar.
 
 ```json
 {

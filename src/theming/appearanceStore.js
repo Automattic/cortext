@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from '@wordpress/element';
 
+import { resolvePalette } from './variants';
+
 // What the Appearance view shares with the rest of the app, outside React
 // state so documents it doesn't render (the canvas iframes) can follow it:
 //
@@ -51,5 +53,5 @@ export function useAppearanceState() {
 }
 
 export function findPalette( id ) {
-	return state.palettes.find( ( palette ) => palette.id === id );
+	return resolvePalette( state.palettes, id );
 }

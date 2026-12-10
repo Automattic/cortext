@@ -16,6 +16,40 @@
 				"accent": "#0660ca",
 				"on-accent": "#e1e2e7",
 				"danger": "#bb003a"
+			},
+			"accents": {
+				"blue": {
+					"accent": "#0660ca",
+					"on-accent": "#e1e2e7"
+				},
+				"cyan": {
+					"accent": "#0a6c8f",
+					"on-accent": "#e1e2e7"
+				},
+				"teal": {
+					"accent": "#0b715d",
+					"on-accent": "#e1e2e7"
+				},
+				"green": {
+					"accent": "#506c30",
+					"on-accent": "#e1e2e7"
+				},
+				"yellow": {
+					"accent": "#7e5e30",
+					"on-accent": "#e1e2e7"
+				},
+				"orange": {
+					"accent": "#9a5106",
+					"on-accent": "#e1e2e7"
+				},
+				"red": {
+					"accent": "#c7004b",
+					"on-accent": "#e1e2e7"
+				},
+				"magenta": {
+					"accent": "#823ad7",
+					"on-accent": "#e1e2e7"
+				}
 			}
 		},
 		{
@@ -32,6 +66,52 @@
 				"accent": "#7aa2f7",
 				"on-accent": "#1a1b26",
 				"danger": "#f7768e"
+			},
+			"accents": {
+				"blue": {
+					"accent": "#7aa2f7",
+					"on-accent": "#1a1b26"
+				},
+				"cyan": {
+					"accent": "#7dcfff",
+					"on-accent": "#1a1b26"
+				},
+				"teal": {
+					"accent": "#73daca",
+					"on-accent": "#1a1b26"
+				},
+				"green": {
+					"accent": "#9ece6a",
+					"on-accent": "#1a1b26"
+				},
+				"yellow": {
+					"accent": "#e0af68",
+					"on-accent": "#1a1b26"
+				},
+				"orange": {
+					"accent": "#ff9e64",
+					"on-accent": "#1a1b26"
+				},
+				"red": {
+					"accent": "#f7768e",
+					"on-accent": "#1a1b26"
+				},
+				"magenta": {
+					"accent": "#bb9af7",
+					"on-accent": "#1a1b26"
+				}
+			},
+			"depths": {
+				"storm": {
+					"label": "Storm",
+					"official": true,
+					"colors": {
+						"surface": "#24283b",
+						"sidebar": "#1f2335",
+						"line": "#292e42",
+						"muted": "#868eb7"
+					}
+				}
 			}
 		}
 	]

@@ -30,6 +30,16 @@
 				"accent": "#e5766a",
 				"on-accent": "#1a1814",
 				"danger": "#f86368"
+			},
+			"depths": {
+				"black": {
+					"label": "Black",
+					"colors": {
+						"surface": "#000",
+						"sidebar": "#000",
+						"line": "#27241f"
+					}
+				}
 			}
 		}
 	]

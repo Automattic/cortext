@@ -11,6 +11,7 @@ export default function InterfaceSection( {
 	interfaces,
 	looks,
 	swatches,
+	primary,
 	selected,
 	onPick,
 } ) {
@@ -23,6 +24,7 @@ export default function InterfaceSection( {
 			thumbnail: (
 				<AppearanceThumbnail
 					swatches={ swatches }
+					primary={ primary }
 					tokens={ entry.tokens }
 				/>
 			),
@@ -70,11 +72,12 @@ export default function InterfaceSection( {
 }
 
 // The interface on the Appearance overview's row: a thumbnail.
-export function InterfaceSpecimen( { entry, swatches } ) {
+export function InterfaceSpecimen( { entry, swatches, primary } ) {
 	return (
 		<span className="cortext-appearance__row-thumbnail">
 			<AppearanceThumbnail
 				swatches={ swatches }
+				primary={ primary }
 				tokens={ entry?.tokens }
 			/>
 		</span>

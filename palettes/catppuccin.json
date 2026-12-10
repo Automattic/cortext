@@ -16,6 +16,48 @@
 				"accent": "#8839ef",
 				"on-accent": "#eff1f5",
 				"danger": "#d10c38"
+			},
+			"accents": {
+				"mauve": {
+					"accent": "#8839ef",
+					"on-accent": "#eff1f5"
+				},
+				"pink": {
+					"accent": "#b14196",
+					"on-accent": "#eff1f5"
+				},
+				"red": {
+					"accent": "#d20f39",
+					"on-accent": "#eff1f5"
+				},
+				"peach": {
+					"accent": "#bd4700",
+					"on-accent": "#eff1f5"
+				},
+				"yellow": {
+					"accent": "#9b6008",
+					"on-accent": "#eff1f5"
+				},
+				"green": {
+					"accent": "#207e01",
+					"on-accent": "#eff1f5"
+				},
+				"teal": {
+					"accent": "#00797f",
+					"on-accent": "#eff1f5"
+				},
+				"sapphire": {
+					"accent": "#03788b",
+					"on-accent": "#eff1f5"
+				},
+				"blue": {
+					"accent": "#1a62f1",
+					"on-accent": "#eff1f5"
+				},
+				"lavender": {
+					"accent": "#5262d4",
+					"on-accent": "#eff1f5"
+				}
 			}
 		},
 		{
@@ -32,6 +74,86 @@
 				"accent": "#cba6f7",
 				"on-accent": "#1e1e2e",
 				"danger": "#f38ba8"
+			},
+			"accents": {
+				"mauve": {
+					"accent": "#cba6f7",
+					"on-accent": "#1e1e2e"
+				},
+				"pink": {
+					"accent": "#f5c2e7",
+					"on-accent": "#1e1e2e"
+				},
+				"red": {
+					"accent": "#f38ba8",
+					"on-accent": "#1e1e2e"
+				},
+				"peach": {
+					"accent": "#fab387",
+					"on-accent": "#1e1e2e"
+				},
+				"yellow": {
+					"accent": "#f9e2af",
+					"on-accent": "#1e1e2e"
+				},
+				"green": {
+					"accent": "#a6e3a1",
+					"on-accent": "#1e1e2e"
+				},
+				"teal": {
+					"accent": "#94e2d5",
+					"on-accent": "#1e1e2e"
+				},
+				"sapphire": {
+					"accent": "#74c7ec",
+					"on-accent": "#1e1e2e"
+				},
+				"blue": {
+					"accent": "#89b4fa",
+					"on-accent": "#1e1e2e"
+				},
+				"lavender": {
+					"accent": "#b4befe",
+					"on-accent": "#1e1e2e"
+				}
+			},
+			"depths": {
+				"frappe": {
+					"label": "Frappé",
+					"official": true,
+					"colors": {
+						"surface": "#303446",
+						"sidebar": "#292c3c",
+						"strong": "#c6d0f5",
+						"text": "#b5bfe2",
+						"muted": "#a5adce",
+						"line": "#414559",
+						"accent": "#ca9ee6",
+						"on-accent": "#303446"
+					}
+				},
+				"macchiato": {
+					"label": "Macchiato",
+					"official": true,
+					"colors": {
+						"surface": "#24273a",
+						"sidebar": "#1e2030",
+						"strong": "#cad3f5",
+						"text": "#b8c0e0",
+						"muted": "#a5adcb",
+						"line": "#363a4f",
+						"accent": "#c6a0f6",
+						"on-accent": "#24273a"
+					}
+				},
+				"crust": {
+					"label": "Crust",
+					"colors": {
+						"surface": "#11111b",
+						"sidebar": "#11111b",
+						"line": "#1e1e2e"
+					}
+				}
 			}
 		}
 	]
