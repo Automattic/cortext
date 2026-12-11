@@ -110,6 +110,35 @@ async function calendarWeeks( canvas ) {
 	);
 }
 
+async function rowMeta( requestUtils, rowId, key ) {
+	const record = await requestUtils.rest( {
+		path: `/wp/v2/crtxt_documents/${ rowId }`,
+		params: { context: 'edit' },
+	} );
+	return record.meta?.[ key ];
+}
+
+function dayCell( canvas, date ) {
+	return canvas.locator(
+		`.cortext-calendar__day:not(.is-outside):has(.cortext-calendar__day-number:text-is("${ date }"))`
+	);
+}
+
+// Drags a card by pointer, from `at` (0 to 1 across the card) to a day.
+async function dragCard( page, card, target, { at = 0.5 } = {} ) {
+	const from = await card.boundingBox();
+	const to = await target.boundingBox();
+	const startX = from.x + from.width * at;
+	const startY = from.y + from.height / 2;
+	await page.mouse.move( startX, startY );
+	await page.mouse.down();
+	await page.mouse.move( startX + 10, startY + 10, { steps: 4 } );
+	await page.mouse.move( to.x + to.width / 2, to.y + to.height / 2, {
+		steps: 12,
+	} );
+	await page.mouse.up();
+}
+
 test.describe( 'Calendar view', () => {
 	let fixture;
 
@@ -174,7 +203,10 @@ test.describe( 'Calendar view', () => {
 		const calendar = canvas.locator( '.cortext-calendar' );
 		await expect( calendar ).toBeVisible();
 		await expect(
-			calendar.getByRole( 'button', { name: 'Draft the brief' } )
+			calendar.getByRole( 'button', {
+				name: 'Draft the brief',
+				exact: true,
+			} )
 		).toBeVisible();
 		await expect(
 			calendar.locator( '.cortext-calendar__card', {
@@ -199,7 +231,7 @@ test.describe( 'Calendar view', () => {
 		await canvas.getByRole( 'button', { name: 'Calendar date' } ).click();
 		await page.getByRole( 'menuitemradio', { name: 'Created' } ).click();
 		await expect(
-			calendar.getByRole( 'button', { name: 'Someday' } )
+			calendar.getByRole( 'button', { name: 'Someday', exact: true } )
 		).toBeVisible();
 		const view = await page.evaluate( () => {
 			const block = window.wp.data
@@ -243,5 +275,119 @@ test.describe( 'Calendar view', () => {
 
 		await canvas.getByRole( 'searchbox' ).fill( 'nothing like this' );
 		await expect.poll( () => calendarWeeks( canvas ) ).toEqual( [] );
+	} );
+
+	async function visitCalendar( admin, page, requestUtils ) {
+		const canvas = await visit( admin, page, requestUtils, {
+			type: 'calendar',
+			layout: { dateField: fixture.dueKey },
+			layoutByType: { calendar: { dateField: fixture.dueKey } },
+		} );
+		await expect( canvas.locator( '.cortext-calendar' ) ).toBeVisible();
+		return canvas;
+	}
+
+	test( 'moves a card and a range to other days', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitCalendar( admin, page, requestUtils );
+
+		await dragCard(
+			page,
+			canvas.locator( '.cortext-calendar__card', {
+				hasText: 'Draft the brief',
+			} ),
+			dayCell( canvas, 11 )
+		);
+		await expect
+			.poll( () =>
+				rowMeta( requestUtils, fixture.rows[ 0 ].id, fixture.dueKey )
+			)
+			.toBe( day( 11 ) );
+
+		// Grabbed by its first day, the range keeps its length.
+		await dragCard(
+			page,
+			canvas
+				.locator( '.cortext-calendar__card', {
+					hasText: 'Launch week',
+				} )
+				.first(),
+			dayCell( canvas, 13 ),
+			{ at: 0.05 }
+		);
+		await expect
+			.poll( () =>
+				rowMeta( requestUtils, fixture.rows[ 1 ].id, fixture.dueKey )
+			)
+			.toBe( `${ day( 13 ) }/${ day( 17 ) }` );
+	} );
+
+	test( 'moves a card by keyboard and gives a row without a date its day', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitCalendar( admin, page, requestUtils );
+
+		await canvas
+			.getByRole( 'button', { name: 'Move: Draft the brief' } )
+			.focus();
+		await page.keyboard.press( 'Space' );
+		await page.keyboard.press( 'ArrowDown' );
+		await page.keyboard.press( 'Space' );
+		await expect
+			.poll( () =>
+				rowMeta( requestUtils, fixture.rows[ 0 ].id, fixture.dueKey )
+			)
+			.toBe( day( 17 ) );
+
+		await canvas
+			.getByRole( 'button', { name: '1 without a date' } )
+			.click();
+		await dragCard(
+			page,
+			canvas
+				.getByRole( 'region', { name: 'Without a date' } )
+				.locator( '.cortext-calendar__card' ),
+			dayCell( canvas, 20 ),
+			{ at: 0.2 }
+		);
+		await expect
+			.poll( () =>
+				rowMeta( requestUtils, fixture.rows[ 2 ].id, fixture.dueKey )
+			)
+			.toBe( day( 20 ) );
+	} );
+
+	test( 'creates a document on a day', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitCalendar( admin, page, requestUtils );
+
+		const target = dayCell( canvas, 22 );
+		await target.hover();
+		await target
+			.getByRole( 'button', { name: /^New document on / } )
+			.click();
+
+		const pane = page.locator(
+			'.cortext-row-detail__pane[data-interactive="true"]'
+		);
+		await expect( pane ).toBeVisible();
+		const rowId = Number(
+			new URL( page.url() ).searchParams
+				.get( 'peek' )
+				?.split( ':' )[ 1 ]
+				?.split( '-' )[ 0 ]
+		);
+		fixture.rows.push( { id: rowId } );
+		await expect
+			.poll( () => rowMeta( requestUtils, rowId, fixture.dueKey ) )
+			.toBe( day( 22 ) );
 	} );
 } );

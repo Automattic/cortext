@@ -1,0 +1,142 @@
+/**
+ * Tests for `src/components/calendar/CalendarLayout.js`.
+ */
+import { render, screen } from '@testing-library/react';
+
+import CalendarLayout from '../../../../src/components/calendar/CalendarLayout';
+
+jest.mock( '../../../../src/utils/siteDay', () => ( {
+	...jest.requireActual( '../../../../src/utils/siteDay' ),
+	siteToday: () => '2026-12-10',
+} ) );
+
+const titleField = {
+	id: 'title',
+	label: 'Title',
+	getValue: ( { item } ) => item.title,
+	render: ( { item } ) => <span>{ item.title }</span>,
+};
+const dueField = {
+	id: 'field-1',
+	label: 'Due',
+	type: 'date',
+	getValue: ( { item } ) => item.meta[ 'field-1' ] ?? null,
+};
+const createdField = {
+	id: 'created_at',
+	label: 'Created',
+	type: 'datetime',
+	editable: false,
+	getValue: ( { item } ) => item.created_at,
+};
+const fields = [ titleField, dueField, createdField ];
+const rows = [
+	{
+		id: 1,
+		title: 'Open task',
+		status: 'private',
+		meta: { 'field-1': '2026-12-08' },
+	},
+	{
+		id: 2,
+		title: 'Archived task',
+		status: 'crtxt_archived',
+		meta: { 'field-1': '2026-12-09' },
+	},
+	{
+		id: 3,
+		title: 'Locked task',
+		status: 'private',
+		cortext_frozen: true,
+		meta: { 'field-1': '2026-12-09' },
+	},
+];
+
+function renderLayout( props = {} ) {
+	const renderNewRow = jest.fn( ( presetMeta, label ) => (
+		<button type="button" data-meta={ JSON.stringify( presetMeta ) }>
+			{ label }
+		</button>
+	) );
+	render(
+		<CalendarLayout
+			view={ { fields: [], layout: {} } }
+			layout={ {} }
+			fields={ fields }
+			rows={ rows }
+			onMoveRow={ jest.fn() }
+			renderNewRow={ renderNewRow }
+			{ ...props }
+		/>
+	);
+	return renderNewRow;
+}
+
+describe( 'CalendarLayout', () => {
+	it( 'moves rows that can be edited and leaves locked ones', () => {
+		renderLayout();
+
+		expect(
+			screen.getByRole( 'button', { name: 'Move: Open task' } )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Move: Archived task' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Move: Locked task' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'creates rows on a day with its date', () => {
+		renderLayout();
+
+		const button = screen.getByRole( 'button', {
+			name: 'New document on Thursday, December 10',
+		} );
+		expect( JSON.parse( button.dataset.meta ) ).toEqual( {
+			'field-1': '2026-12-10',
+		} );
+	} );
+
+	it( 'offers no day the view’s filters would hide a new row on', () => {
+		renderLayout( {
+			filters: [
+				{ field: 'field-1', operator: 'after', value: '2026-12-15' },
+			],
+		} );
+
+		expect(
+			screen.queryByRole( 'button', {
+				name: 'New document on Thursday, December 10',
+			} )
+		).not.toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', {
+				name: 'New document on Wednesday, December 16',
+			} )
+		).toBeInTheDocument();
+	} );
+
+	it( 'neither moves nor creates by Created', () => {
+		const renderNewRow = renderLayout( {
+			layout: { dateField: 'created_at' },
+			rows: rows.map( ( row ) => ( {
+				...row,
+				created_at: '2026-12-03T10:00:00+00:00',
+			} ) ),
+		} );
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Move: Open task' } )
+		).not.toBeInTheDocument();
+		expect( renderNewRow ).not.toHaveBeenCalled();
+	} );
+
+	it( 'shows the calendar read-only without `onMoveRow`', () => {
+		renderLayout( { onMoveRow: undefined } );
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Move: Open task' } )
+		).not.toBeInTheDocument();
+	} );
+} );
