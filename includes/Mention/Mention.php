@@ -26,6 +26,12 @@ final class Mention {
 	// Matches a mention anchor's quoted target id; capture group 2 is the id.
 	public const ID_PATTERN = '/' . self::ATTRIBUTE . '=(["\'])(\d+)\1/';
 
+	// A mention of a page outside Cortext: a plain link with the site's icon
+	// in a data attribute. Never a backlink.
+	public const LINK_CLASS = 'cortext-link-mention';
+
+	public const LINK_ICON_ATTRIBUTE = 'data-crtxt-link-icon';
+
 	public const PERSON_ATTRIBUTE = 'data-crtxt-user';
 
 	public const PERSON_CLASS = 'cortext-person-mention';

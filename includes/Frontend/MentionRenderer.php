@@ -29,7 +29,43 @@ final class MentionRenderer {
 	}
 
 	public function refresh_mentions( string $content ): string {
-		return $this->refresh_person_mentions( $this->refresh_document_mentions( $content ) );
+		return $this->render_link_mention_icons(
+			$this->refresh_person_mentions( $this->refresh_document_mentions( $content ) )
+		);
+	}
+
+	/**
+	 * Shows each link mention's site icon. The icon is saved as a data
+	 * attribute, since a saved style would be stripped for authors who can't
+	 * post unfiltered HTML, and set here as the variable the chip draws.
+	 *
+	 * @param string $content Post content.
+	 */
+	private function render_link_mention_icons( string $content ): string {
+		if ( ! str_contains( $content, Mention::LINK_ICON_ATTRIBUTE ) ) {
+			return $content;
+		}
+
+		$tags = new \WP_HTML_Tag_Processor( $content );
+		while (
+			$tags->next_tag(
+				array(
+					'tag_name'   => 'A',
+					'class_name' => Mention::LINK_CLASS,
+				)
+			)
+		) {
+			$icon = $tags->get_attribute( Mention::LINK_ICON_ATTRIBUTE );
+			$url  = is_string( $icon ) ? esc_url_raw( $icon, array( 'http', 'https' ) ) : '';
+			if ( '' === $url ) {
+				// Not a web address: show the link glyph instead.
+				$tags->remove_attribute( Mention::LINK_ICON_ATTRIBUTE );
+				continue;
+			}
+			$tags->set_attribute( 'style', sprintf( '--cortext-link-mention-icon: url("%s");', $url ) );
+		}
+
+		return $tags->get_updated_html();
 	}
 
 	private function refresh_document_mentions( string $content ): string {
