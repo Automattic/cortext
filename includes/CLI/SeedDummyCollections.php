@@ -4453,6 +4453,12 @@ final class SeedDummyCollections {
 										'icon'        => 'https://s.w.org/favicon.ico?2',
 									)
 								),
+								$this->mention_paragraph(
+									'Paste the link of a Cortext document and pick Mention to get a link like %s. The document lists this page in its backlinks.',
+									array(
+										array( 'projects', 'Prepare public beta workspace' ),
+									)
+								),
 							)
 						),
 						'children' => array(
