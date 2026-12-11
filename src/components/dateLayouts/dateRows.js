@@ -31,8 +31,11 @@ export function resolveDateField( fields, dateFieldId ) {
 }
 
 // The days a row covers, `{ start, end, time }`, or null without a date.
-// `time` is the start's time on the site's clock, for datetimes.
-export function rowDays( row, field ) {
+// `time` is the start's time on the site's clock, for datetimes. With
+// `endField`, the range ends on that property's date, or its own end when
+// it has one; otherwise it ends on `field`'s own end. An end before the
+// start counts as the start.
+export function rowDays( row, field, endField = null ) {
 	const type = dateFieldType( field );
 	const range = parseDateRange( field.getValue?.( { item: row } ) );
 	const start = siteParts( range?.start, type );
@@ -40,6 +43,13 @@ export function rowDays( row, field ) {
 		return null;
 	}
 	let end = siteParts( range.end, type );
+	if ( endField ) {
+		const endRange = parseDateRange( endField.getValue?.( { item: row } ) );
+		end = siteParts(
+			endRange?.end ?? endRange?.start,
+			dateFieldType( endField )
+		);
+	}
 	// A range that ends at midnight ends on the day before, unless it starts
 	// at midnight too: that's how whole days are written on a Date and time
 	// property, and they keep their last day.
@@ -55,4 +65,17 @@ export function rowDays( row, field ) {
 		end: end && end.day > start.day ? end.day : start.day,
 		time: start.time,
 	};
+}
+
+// The view's end property for a timeline, when it has one other than its
+// date property.
+export function resolveEndField( fields, endFieldId, dateField ) {
+	if ( ! endFieldId || endFieldId === dateField?.id ) {
+		return null;
+	}
+	return (
+		fields.find(
+			( field ) => field.id === endFieldId && isDateField( field )
+		) ?? null
+	);
 }
