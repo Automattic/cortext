@@ -6,11 +6,17 @@ import {
 import { __ } from '@wordpress/i18n';
 import { scheduled } from '@wordpress/icons';
 
-import { isCalendarDateField } from './calendarGrid';
+import { isDateField } from './dateRows';
 
-// Picks the date property the calendar places rows by: a Date or Date and
-// time property, or when rows were created or last edited.
-export default function CalendarSettings( { fields, dateField, onChange } ) {
+// Picks the date property a calendar or a timeline places rows by: a Date
+// or Date and time property, or when rows were created or last edited.
+// `label` names the menu's button.
+export default function DateFieldSettings( {
+	fields,
+	dateField,
+	label,
+	onChange,
+} ) {
 	if ( ! dateField ) {
 		return null;
 	}
@@ -18,14 +24,14 @@ export default function CalendarSettings( { fields, dateField, onChange } ) {
 	return (
 		<DropdownMenu
 			icon={ scheduled }
-			label={ __( 'Calendar date', 'cortext' ) }
+			label={ label }
 			toggleProps={ { size: 'compact' } }
 		>
 			{ ( { onClose } ) => (
 				<MenuGroup label={ __( 'Show by', 'cortext' ) }>
 					<MenuItemsChoice
 						choices={ fields
-							.filter( isCalendarDateField )
+							.filter( isDateField )
 							.map( ( field ) => ( {
 								value: field.id,
 								label: field.label,

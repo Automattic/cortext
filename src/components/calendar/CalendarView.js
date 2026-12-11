@@ -11,11 +11,11 @@ import BoardCard from '../board/BoardCard';
 import { TITLE_FIELD_ID } from '../dataViewColumns';
 import { CALENDAR_SCALES } from '../dataViewAdapter';
 import { formatDay, siteToday } from '../../utils/siteDay';
+import { resolveDateField } from '../dateLayouts/dateRows';
 import {
 	calendarEntries,
 	calendarWeeks,
 	layoutWeek,
-	resolveCalendarDateField,
 	stepAnchor,
 } from './calendarGrid';
 
@@ -293,7 +293,7 @@ export default function CalendarView( {
 		? layout.scale
 		: CALENDAR_SCALES[ 0 ];
 	const weekStartsOn = getSettings()?.l10n?.startOfWeek ?? 0;
-	const dateField = resolveCalendarDateField( fields, layout?.dateField );
+	const dateField = resolveDateField( fields, layout?.dateField );
 	const fieldsById = useMemo(
 		() => new Map( fields.map( ( field ) => [ field.id, field ] ) ),
 		[ fields ]

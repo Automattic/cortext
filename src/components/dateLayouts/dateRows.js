@@ -1,0 +1,48 @@
+// Where a row sits in time on a calendar or a timeline: the days its date
+// property covers on the site's clock.
+import { parseDateRange } from '../../utils/dateRange';
+import { siteParts } from '../../utils/siteDay';
+
+// The types a layout can place rows in time by.
+const DATE_TYPES = [ 'date', 'datetime' ];
+
+export function isDateField( field ) {
+	return DATE_TYPES.includes( field?.type );
+}
+
+// Whether a date property holds days or moments. Published pages give both
+// kinds the DataViews type `datetime`, so the property's own type decides.
+export function dateFieldType( field ) {
+	return DATE_TYPES.includes( field?.cortextFieldType )
+		? field.cortextFieldType
+		: field?.type;
+}
+
+// The view's date property, or the first one that can be edited, or the
+// first one at all (Created is always there).
+export function resolveDateField( fields, dateFieldId ) {
+	const dateFields = fields.filter( isDateField );
+	return (
+		dateFields.find( ( field ) => field.id === dateFieldId ) ??
+		dateFields.find( ( field ) => field.editable !== false ) ??
+		dateFields[ 0 ] ??
+		null
+	);
+}
+
+// The days a row covers, `{ start, end, time }`, or null without a date.
+// `time` is the start's time on the site's clock, for datetimes.
+export function rowDays( row, field ) {
+	const type = dateFieldType( field );
+	const range = parseDateRange( field.getValue?.( { item: row } ) );
+	const start = siteParts( range?.start, type );
+	if ( ! start ) {
+		return null;
+	}
+	const end = siteParts( range.end, type );
+	return {
+		start: start.day,
+		end: end && end.day > start.day ? end.day : start.day,
+		time: start.time,
+	};
+}

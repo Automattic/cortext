@@ -2,48 +2,14 @@
 // the days of their date property on the site's clock: a date with an end
 // covers every day of its range, and one that crosses into another week
 // shows as a piece in each.
-import { parseDateRange } from '../../utils/dateRange';
 import {
 	addDays,
 	addMonths,
 	daysBetween,
 	firstOfMonth,
-	siteParts,
-	weekday,
+	startOfWeek,
 } from '../../utils/siteDay';
-
-export const CALENDAR_SCALES = [ 'month', 'week' ];
-
-// The date types a calendar can show rows by.
-const DATE_TYPES = [ 'date', 'datetime' ];
-
-export function isCalendarDateField( field ) {
-	return DATE_TYPES.includes( field?.type );
-}
-
-// Whether a date property holds days or moments. Published pages give both
-// kinds the DataViews type `datetime`, so the property's own type decides.
-export function calendarDateType( field ) {
-	return DATE_TYPES.includes( field?.cortextFieldType )
-		? field.cortextFieldType
-		: field?.type;
-}
-
-// The view's date property, or the first one that can be edited, or the
-// first one at all (Created is always there).
-export function resolveCalendarDateField( fields, dateFieldId ) {
-	const dateFields = fields.filter( isCalendarDateField );
-	return (
-		dateFields.find( ( field ) => field.id === dateFieldId ) ??
-		dateFields.find( ( field ) => field.editable !== false ) ??
-		dateFields[ 0 ] ??
-		null
-	);
-}
-
-export function startOfWeek( day, weekStartsOn = 0 ) {
-	return addDays( day, -( ( weekday( day ) - weekStartsOn + 7 ) % 7 ) );
-}
+import { rowDays } from '../dateLayouts/dateRows';
 
 // The weeks on screen: every week that holds a day of `anchor`'s month, or
 // the one week `anchor` is in. Each week is its seven days.
@@ -68,23 +34,6 @@ export function stepAnchor( anchor, scale, step ) {
 	return scale === 'week'
 		? addDays( anchor, step * 7 )
 		: addMonths( anchor, step );
-}
-
-// The days a row covers, `{ start, end, time }`, or null without a date.
-// `time` is the start's time on the site's clock, for datetimes.
-export function rowDays( row, field ) {
-	const type = calendarDateType( field );
-	const range = parseDateRange( field.getValue?.( { item: row } ) );
-	const start = siteParts( range?.start, type );
-	if ( ! start ) {
-		return null;
-	}
-	const end = siteParts( range.end, type );
-	return {
-		start: start.day,
-		end: end && end.day > start.day ? end.day : start.day,
-		time: start.time,
-	};
 }
 
 // Rows with a date, as entries in the order they stack on a day, and rows

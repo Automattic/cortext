@@ -76,6 +76,12 @@ export function weekday( day ) {
 	return new Date( dayToUtc( day ) ).getUTCDay();
 }
 
+// The first day of the week `day` is in, for a week that starts on
+// `weekStartsOn` (0 for Sunday).
+export function startOfWeek( day, weekStartsOn = 0 ) {
+	return addDays( day, -( ( weekday( day ) - weekStartsOn + 7 ) % 7 ) );
+}
+
 export function firstOfMonth( day ) {
 	return `${ day.slice( 0, 7 ) }-01`;
 }

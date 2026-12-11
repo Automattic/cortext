@@ -20,7 +20,7 @@ import {
 } from './dataViewLayouts';
 import PublicBoard from './board/PublicBoard';
 import CalendarView from './calendar/CalendarView';
-import { resolveCalendarDateField } from './calendar/calendarGrid';
+import { resolveDateField } from './dateLayouts/dateRows';
 import PublicViewTabs from './PublicViewTabs';
 import { resolveBoardGroupField } from './board/boardColumns';
 import { filterSortAndPaginateWithGroups } from './groupedFilters';
@@ -346,7 +346,7 @@ export default function PublicDataView( {
 	// a date property left it falls back to the grid.
 	if (
 		reconciledView.type === CALENDAR_LAYOUT_TYPE &&
-		resolveCalendarDateField( fields, reconciledView.layout?.dateField )
+		resolveDateField( fields, reconciledView.layout?.dateField )
 	) {
 		return (
 			<CalendarView
