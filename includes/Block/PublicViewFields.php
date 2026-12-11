@@ -17,10 +17,10 @@ use WP_Post;
 
 final class PublicViewFields {
 
-	private const LAYOUT_TYPES = array( 'table', 'grid', 'list', 'board', 'calendar' );
+	private const LAYOUT_TYPES = array( 'table', 'grid', 'list', 'board', 'calendar', 'timeline' );
 
 	// Layouts that place rows by a date. Their cards show no image.
-	private const DATE_LAYOUT_TYPES = array( 'calendar' );
+	private const DATE_LAYOUT_TYPES = array( 'calendar', 'timeline' );
 
 	private const DATE_TYPES = array( 'date', 'datetime' );
 
@@ -174,7 +174,9 @@ final class PublicViewFields {
 			$keys[] = self::SUB_ITEMS;
 		}
 		if ( $by_date ) {
-			$keys[] = self::date_key( self::layout( $view, $type ), $field_ids );
+			$layout = self::layout( $view, $type );
+			$keys[] = self::date_key( $layout, $field_ids );
+			$keys[] = 'timeline' === $type ? ( $layout['endField'] ?? null ) : null;
 		}
 
 		return array_fill_keys( array_filter( $keys, 'is_string' ), true );
