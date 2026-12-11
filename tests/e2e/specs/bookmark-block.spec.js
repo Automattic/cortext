@@ -39,18 +39,33 @@ async function deleteIfCreated( requestUtils, path ) {
 
 // `detailsError` makes url-details fail with that REST error, e.g.
 // `{ status: 404, code: 'no_response' }` when the linked page refused
-// WordPress.
-async function routeLinkFixtures( page, { detailsError } = {} ) {
+// WordPress. `oembed` is what the oEmbed proxy answers; without it the page
+// can't be embedded.
+const EMBEDDABLE = {
+	type: 'rich',
+	provider_name: 'Example',
+	html: '<iframe src="https://www.example.com/embed" title="Fixture"></iframe>',
+};
+
+async function routeLinkFixtures( page, { detailsError, oembed } = {} ) {
 	await page.route( /oembed\/1\.0\/proxy/, ( route ) =>
-		route.fulfill( {
-			status: 404,
-			contentType: 'application/json',
-			body: JSON.stringify( {
-				code: 'oembed_invalid_url',
-				message: 'Not Found',
-				data: { status: 404 },
-			} ),
-		} )
+		route.fulfill(
+			oembed
+				? {
+						status: 200,
+						contentType: 'application/json',
+						body: JSON.stringify( oembed ),
+				  }
+				: {
+						status: 404,
+						contentType: 'application/json',
+						body: JSON.stringify( {
+							code: 'oembed_invalid_url',
+							message: 'Not Found',
+							data: { status: 404 },
+						} ),
+				  }
+		)
 	);
 	await page.route( /wp-block-editor\/v1\/url-details/, ( route ) =>
 		route.fulfill( {
@@ -343,9 +358,13 @@ test.describe( 'bookmark block', () => {
 			} );
 			await openDocumentAndPasteLink(
 				{ admin, editor, page, pageUtils },
-				doc.id
+				doc.id,
+				{ oembed: EMBEDDABLE }
 			);
-			await expect( pasteAsMenu( editor ) ).toBeVisible();
+			// The page answers oEmbed, so Embed joins the end of the menu.
+			await expect(
+				pasteAsMenu( editor ).getByRole( 'option' )
+			).toHaveText( [ 'Mention', 'Link', 'Bookmark', 'Embed' ] );
 
 			// Up from the first option wraps to the last, Embed.
 			await page.keyboard.press( 'ArrowUp' );
@@ -354,6 +373,93 @@ test.describe( 'bookmark block', () => {
 			await expect
 				.poll( () => readBodyBlockNames( page ) )
 				.toEqual( [ 'core/embed' ] );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				doc && `/wp/v2/crtxt_documents/${ doc.id }`
+			);
+		}
+	} );
+
+	test( 'offers no embed when the page answers without markup', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let doc;
+		try {
+			doc = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Bookmark No Markup Page',
+					status: 'private',
+					content: '',
+				},
+			} );
+			// WordPress drops embed markup it doesn't accept, and answers
+			// with `html: false`.
+			const answered = page.waitForResponse( /oembed\/1\.0\/proxy/ );
+			await openDocumentAndPasteLink(
+				{ admin, editor, page, pageUtils },
+				doc.id,
+				{ oembed: { ...EMBEDDABLE, html: false } }
+			);
+			await answered;
+			// Let the editor finish reading the answer before checking
+			// Embed stayed out.
+			await page.waitForFunction(
+				( url ) =>
+					window.wp.data
+						.select( 'core' )
+						.hasFinishedResolution( 'getEmbedPreview', [ url ] ),
+				ARTICLE_URL
+			);
+
+			await expect(
+				pasteAsMenu( editor ).getByRole( 'option' )
+			).toHaveText( [ 'Mention', 'Link', 'Bookmark' ] );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				doc && `/wp/v2/crtxt_documents/${ doc.id }`
+			);
+		}
+	} );
+
+	test( 'offers embed right away for a known provider', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let doc;
+		try {
+			doc = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Bookmark Provider Page',
+					status: 'private',
+					content: '',
+				},
+			} );
+			await openDocument( { admin, page }, doc.id );
+			await editor.canvas
+				.locator( '[data-type="core/paragraph"]' )
+				.last()
+				.click();
+			pageUtils.setClipboardData( {
+				plainText: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+			} );
+			await pageUtils.pressKeys( 'primary+v' );
+
+			await expect(
+				pasteAsMenu( editor ).getByRole( 'option' )
+			).toHaveText( [ 'Mention', 'Link', 'Bookmark', 'Embed' ] );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,
@@ -652,7 +758,6 @@ test.describe( 'paste a document link as a mention', () => {
 				'Mention',
 				'Link',
 				'Bookmark',
-				'Embed',
 			] );
 			await expect(
 				menu.getByRole( 'option', { selected: true } )
@@ -777,7 +882,6 @@ test.describe( 'paste a document link as a mention', () => {
 			await expect( menu.getByRole( 'option' ) ).toHaveText( [
 				'Link',
 				'Bookmark',
-				'Embed',
 			] );
 		} finally {
 			for ( const doc of [ source, target ] ) {
@@ -873,7 +977,6 @@ test.describe( 'paste a link as a mention', () => {
 				'Mention',
 				'Link',
 				'Bookmark',
-				'Embed',
 			] );
 			await expect(
 				menu.getByRole( 'option', { selected: true } )
@@ -987,6 +1090,12 @@ test.describe( 'paste a link as a mention', () => {
 			for ( let i = 0; i < 'Before '.length; i++ ) {
 				await page.keyboard.press( 'ArrowRight' );
 			}
+			let oembedRequests = 0;
+			page.on( 'request', ( request ) => {
+				if ( /oembed\/1\.0\/proxy/.test( request.url() ) ) {
+					oembedRequests++;
+				}
+			} );
 			pageUtils.setClipboardData( { plainText: ARTICLE_URL } );
 			await pageUtils.pressKeys( 'primary+v' );
 
@@ -1009,6 +1118,8 @@ test.describe( 'paste a link as a mention', () => {
 			await expect( paragraph ).toHaveText(
 				`Before ${ DETAILS.title } and after`
 			);
+			// Embed isn't offered inside text, so the page isn't asked.
+			expect( oembedRequests ).toBe( 0 );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,
@@ -1044,12 +1155,20 @@ test.describe( 'paste a link as a mention', () => {
 				() =>
 					`${ window.cortextSettings.adminUrl }admin.php?page=cortext&p=/traits`
 			);
+			let oembedRequests = 0;
+			page.on( 'request', ( request ) => {
+				if ( /oembed\/1\.0\/proxy/.test( request.url() ) ) {
+					oembedRequests++;
+				}
+			} );
 			pageUtils.setClipboardData( { plainText: address } );
 			await pageUtils.pressKeys( 'primary+v' );
 
 			await expect(
 				pasteAsMenu( editor ).getByRole( 'option' )
-			).toHaveText( [ 'Link', 'Bookmark', 'Embed' ] );
+			).toHaveText( [ 'Link', 'Bookmark' ] );
+			// The workspace can't be embedded, so it isn't asked.
+			expect( oembedRequests ).toBe( 0 );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,

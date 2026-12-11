@@ -9,7 +9,6 @@ jest.mock( '@wordpress/blocks', () => ( {
 } ) );
 
 import {
-	getDefaultPasteAsOption,
 	getDocumentIdFromLink,
 	getPasteAsOptions,
 	getPastedLink,
@@ -51,35 +50,21 @@ describe( 'isKnownEmbed', () => {
 	} );
 } );
 
-describe( 'getDefaultPasteAsOption', () => {
-	it( 'starts on Embed for a known provider', () => {
-		expect(
-			getDefaultPasteAsOption( 'https://youtube.com/watch?v=x' )
-		).toBe( 'embed' );
-	} );
-
-	it( 'starts on Bookmark for other links', () => {
-		expect( getDefaultPasteAsOption( 'https://example.com/post' ) ).toBe(
-			'bookmark'
-		);
-	} );
-
-	it( 'starts on Mention when the link can be one', () => {
-		expect(
-			getDefaultPasteAsOption( 'https://youtube.com/watch?v=x', {
-				mention: true,
-			} )
-		).toBe( 'mention' );
-	} );
-} );
-
 describe( 'getPasteAsOptions', () => {
-	it( 'offers the link and the blocks on an empty line', () => {
-		expect( getPasteAsOptions() ).toEqual( [ 'url', 'bookmark', 'embed' ] );
+	it( 'offers the link and a bookmark on an empty line', () => {
+		expect( getPasteAsOptions() ).toEqual( [ 'url', 'bookmark' ] );
+	} );
+
+	it( 'offers Embed last, only when the page can be embedded', () => {
+		expect( getPasteAsOptions( { embed: true } ) ).toEqual( [
+			'url',
+			'bookmark',
+			'embed',
+		] );
 	} );
 
 	it( 'puts Mention first when the link can be one', () => {
-		expect( getPasteAsOptions( { mention: true } ) ).toEqual( [
+		expect( getPasteAsOptions( { mention: true, embed: true } ) ).toEqual( [
 			'mention',
 			'url',
 			'bookmark',
@@ -88,9 +73,9 @@ describe( 'getPasteAsOptions', () => {
 	} );
 
 	it( 'offers only inline options inside text', () => {
-		expect( getPasteAsOptions( { mention: true, inText: true } ) ).toEqual(
-			[ 'mention', 'url' ]
-		);
+		expect(
+			getPasteAsOptions( { mention: true, inText: true, embed: true } )
+		).toEqual( [ 'mention', 'url' ] );
 	} );
 } );
 

@@ -1,5 +1,6 @@
 // "Paste as" menu. Pasting a lone link on an empty line keeps it as a link
-// and offers to show it as a Bookmark card or an Embed instead. Without it,
+// and offers to show it as a Bookmark card instead, or as an Embed when the
+// page can be embedded. Without it,
 // core turns every pasted link into an embed, which fails for most pages.
 // Any link can also become a mention, there or inside text: a link to a
 // Cortext document becomes a document mention, which counts as a backlink,
@@ -34,10 +35,10 @@ import {
 } from '../../components/mention/linkMention';
 import { getMentionHtml } from '../../components/mention/options';
 import {
-	getDefaultPasteAsOption,
 	getDocumentIdFromLink,
 	getPasteAsOptions,
 	getPastedLink,
+	isKnownEmbed,
 	isWorkspaceLink,
 } from './pasteAs';
 
@@ -121,6 +122,20 @@ function fetchLinkDetails( registry, url ) {
 	return fetchRichUrlData
 		? fetchRichUrlData( url ).catch( () => null )
 		: Promise.resolve( null );
+}
+
+// Whether WordPress can embed the page: the site answers oEmbed. The embed
+// block asks for the same preview, so it reuses this response.
+async function canEmbed( registry, url ) {
+	const preview = await registry
+		.resolveSelect( coreStore )
+		.getEmbedPreview( url );
+	// The same test the embed block makes: the proxy can answer without
+	// markup, when the page's embed isn't one WordPress accepts.
+	return (
+		!! preview?.html &&
+		! registry.select( coreStore ).isPreviewEmbedFallback( url )
+	);
 }
 
 // The pasted document, or null when it can't be mentioned: missing,
@@ -259,8 +274,9 @@ export default function PasteAsMenu() {
 			const emptyParagraph = isEmptyParagraph( block );
 			const documentId = getDocumentIdFromLink( url );
 			// Any other workspace address (settings, traits) can't be a
-			// mention of either kind.
-			const mentionable = !! documentId || ! isWorkspaceLink( url );
+			// mention of either kind, nor embedded.
+			const workspaceLink = isWorkspaceLink( url );
+			const mentionable = !! documentId || ! workspaceLink;
 			// Inside text the menu opens only at a caret: pasting over a
 			// selection links it, as core does.
 			const inText =
@@ -296,6 +312,10 @@ export default function PasteAsMenu() {
 				url,
 				inText,
 			};
+			// Known providers (YouTube, X…) can always be embedded. Other
+			// pages pasted on an empty line are asked, as core's paste does,
+			// and Embed joins the end of the menu once they answer.
+			const knownEmbed = isKnownEmbed( url );
 			const open = ( target, mention = !! target ) =>
 				setMenu( ( current ) =>
 					current?.pasted !== pasted
@@ -307,18 +327,37 @@ export default function PasteAsMenu() {
 								options: getPasteAsOptions( {
 									mention,
 									inText,
+									embed: knownEmbed,
 								} ),
-								active: getDefaultPasteAsOption( url, {
-									mention,
-								} ),
+								// Only a workspace address that isn't a
+								// mentionable document lacks Mention.
+								active: mention ? 'mention' : 'bookmark',
 						  }
 				);
 			// A document link waits for its record, so Mention isn't offered
-			// for a document that can't be mentioned and the options don't
-			// move once shown. Typing or moving away meanwhile cancels it.
+			// for a document that can't be mentioned and appears in its place,
+			// not under the pointer later. Typing or moving away meanwhile
+			// cancels it.
 			setMenu( { ...pasted, pasted, loading: true } );
 			if ( ! documentId ) {
 				open( null, mentionable );
+				if ( ! inText && ! knownEmbed && ! workspaceLink ) {
+					canEmbed( registry, url ).then( ( embeddable ) => {
+						if ( embeddable ) {
+							setMenu( ( current ) =>
+								current?.pasted === pasted
+									? {
+											...current,
+											options: [
+												...current.options,
+												'embed',
+											],
+									  }
+									: current
+							);
+						}
+					} );
+				}
 				return;
 			}
 			loadMentionTarget( registry, documentId ).then( ( target ) => {
@@ -350,14 +389,18 @@ export default function PasteAsMenu() {
 				close();
 				return;
 			}
-			const { options } = menu;
-			const index = options.indexOf( menu.active );
 			const step = { ArrowDown: 1, ArrowUp: -1 }[ event.key ];
 			if ( step ) {
-				const length = options.length;
-				setMenu( {
-					...menu,
-					active: options[ ( index + step + length ) % length ],
+				// From the latest menu: Embed can join it after it opened.
+				setMenu( ( current ) => {
+					const { options } = current;
+					const index = options.indexOf( current.active );
+					return {
+						...current,
+						active: options[
+							( index + step + options.length ) % options.length
+						],
+					};
 				} );
 			} else if ( event.key === 'Enter' ) {
 				choose( menu.active );
@@ -465,7 +508,10 @@ export default function PasteAsMenu() {
 									event.preventDefault()
 								}
 								onMouseEnter={ () =>
-									setMenu( { ...menu, active: option } )
+									setMenu( ( current ) => ( {
+										...current,
+										active: option,
+									} ) )
 								}
 								onClick={ () => choose( option ) }
 							>
