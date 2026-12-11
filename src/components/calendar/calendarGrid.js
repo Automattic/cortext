@@ -19,6 +19,14 @@ export function isCalendarDateField( field ) {
 	return DATE_TYPES.includes( field?.type );
 }
 
+// Whether a date property holds days or moments. Published pages give both
+// kinds the DataViews type `datetime`, so the property's own type decides.
+export function calendarDateType( field ) {
+	return DATE_TYPES.includes( field?.cortextFieldType )
+		? field.cortextFieldType
+		: field?.type;
+}
+
 // The view's date property, or the first one that can be edited, or the
 // first one at all (Created is always there).
 export function resolveCalendarDateField( fields, dateFieldId ) {
@@ -63,12 +71,13 @@ export function stepAnchor( anchor, scale, step ) {
 // The days a row covers, `{ start, end, time }`, or null without a date.
 // `time` is the start's time on the site's clock, for datetimes.
 export function rowDays( row, field ) {
+	const type = calendarDateType( field );
 	const range = parseDateRange( field.getValue?.( { item: row } ) );
-	const start = siteParts( range?.start, field.type );
+	const start = siteParts( range?.start, type );
 	if ( ! start ) {
 		return null;
 	}
-	let end = siteParts( range.end, field.type );
+	let end = siteParts( range.end, type );
 	// A range that ends at midnight ends on the day before.
 	if ( end?.time === '00:00' && end.day > start.day ) {
 		end = { day: addDays( end.day, -1 ), time: '24:00' };
