@@ -4,11 +4,13 @@ import {
 	calendarEntries,
 	calendarWeeks,
 	layoutWeek,
-	resolveCalendarDateField,
-	rowDays,
-	startOfWeek,
 	stepAnchor,
 } from '../../../../src/components/calendar/calendarGrid';
+import { startOfWeek } from '../../../../src/utils/siteDay';
+import {
+	resolveDateField,
+	rowDays,
+} from '../../../../src/components/dateLayouts/dateRows';
 
 const defaultSettings = getSettings();
 
@@ -141,7 +143,7 @@ describe( 'rowDays', () => {
 	} );
 } );
 
-describe( 'resolveCalendarDateField', () => {
+describe( 'resolveDateField', () => {
 	const created = {
 		id: 'created_at',
 		type: 'datetime',
@@ -152,18 +154,14 @@ describe( 'resolveCalendarDateField', () => {
 
 	it( 'keeps the view’s date property', () => {
 		expect(
-			resolveCalendarDateField( [ title, created, due ], 'created_at' )
+			resolveDateField( [ title, created, due ], 'created_at' )
 		).toBe( created );
 	} );
 
 	it( 'falls back to an editable date, then to Created', () => {
-		expect( resolveCalendarDateField( [ created, due ], 'gone' ) ).toBe(
-			due
-		);
-		expect( resolveCalendarDateField( [ title, created ] ) ).toBe(
-			created
-		);
-		expect( resolveCalendarDateField( [ title ] ) ).toBeNull();
+		expect( resolveDateField( [ created, due ], 'gone' ) ).toBe( due );
+		expect( resolveDateField( [ title, created ] ) ).toBe( created );
+		expect( resolveDateField( [ title ] ) ).toBeNull();
 	} );
 } );
 
