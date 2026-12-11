@@ -3,6 +3,7 @@ import {
 	buildGroups,
 	groupColor,
 	searchMatches,
+	subtitlesOf,
 	visibleGraph,
 	withColors,
 } from '../../../../src/components/graph/graphFilters';
@@ -109,5 +110,30 @@ describe( 'searchMatches', () => {
 			matches: [],
 			lit: null,
 		} );
+	} );
+} );
+
+describe( 'subtitlesOf', () => {
+	const sample = {
+		...graph,
+		nodes: [
+			{ ...graph.nodes[ 0 ], degree: 2 },
+			{ id: 10, title: 'Tasks', kind: 'collection', degree: 1 },
+			{ ...graph.nodes[ 3 ], degree: 1 },
+		],
+	};
+
+	it( 'names the collection', () => {
+		expect( [ ...subtitlesOf( sample ).values() ] ).toEqual( [
+			'Tasks',
+			'Collection',
+			'',
+		] );
+	} );
+
+	it( 'adds the link count when asked', () => {
+		expect( [
+			...subtitlesOf( sample, { linkCounts: true } ).values(),
+		] ).toEqual( [ 'Tasks · 2 links', 'Collection · 1 link', '1 link' ] );
 	} );
 } );

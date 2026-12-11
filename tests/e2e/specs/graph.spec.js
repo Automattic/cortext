@@ -182,7 +182,9 @@ test.describe( 'Graph', () => {
 
 		const pane = page.locator( '.cortext-graph-pane' );
 		await expect(
-			pane.getByRole( 'img', { name: 'Graph of linked documents' } )
+			pane.getByRole( 'application', {
+				name: 'Graph of linked documents',
+			} )
 		).toBeVisible();
 
 		// Finding a document brings it into focus; the button opens it.
@@ -207,9 +209,32 @@ test.describe( 'Graph', () => {
 			.getByRole( 'button', { name: 'Graph', exact: true } )
 			.click();
 		await expect(
-			page.getByRole( 'img', {
+			page.getByRole( 'application', {
 				name: 'Graph of documents linked to this one',
 			} )
 		).toBeVisible();
+
+		// From there, the full graph opens on this document.
+		await inspector
+			.getByRole( 'button', { name: 'Open the full graph' } )
+			.click();
+		await expect(
+			pane.getByRole( 'button', {
+				name: `Open “${ MENTIONED_TITLE }”`,
+				exact: true,
+			} )
+		).toBeVisible();
+
+		// The keyboard moves around the map and opens documents in a peek.
+		const map = pane.getByRole( 'application', {
+			name: 'Graph of linked documents',
+		} );
+		await map.focus();
+		await page.keyboard.press( 'ArrowRight' );
+		await expect(
+			pane.locator( '.cortext-graph-canvas [aria-live="polite"]' )
+		).not.toBeEmpty();
+		await page.keyboard.press( 'Enter' );
+		await expect( page ).toHaveURL( /peek=/ );
 	} );
 } );

@@ -29,6 +29,7 @@ import {
 	buildGroups,
 	groupColor,
 	searchMatches,
+	subtitlesOf,
 	visibleGraph,
 } from './graphFilters';
 
@@ -83,6 +84,11 @@ export default function GraphPane( {
 	const hiddenCount = groups.filter( ( group ) =>
 		hiddenGroups.has( group.key )
 	).length;
+	const [ showLinkCounts, setShowLinkCounts ] = useState( false );
+	const subtitles = useMemo(
+		() => subtitlesOf( graph, { linkCounts: showLinkCounts } ),
+		[ graph, showLinkCounts ]
+	);
 	const { matches, lit: highlightIds } = useMemo(
 		() => searchMatches( graph, search ),
 		[ graph, search ]
@@ -184,6 +190,7 @@ export default function GraphPane( {
 				focusId={ focused ? focusId : null }
 				focusKey={ focusKey }
 				highlightIds={ highlightIds }
+				subtitles={ subtitles }
 				showControls
 				onOpen={ peek }
 				label={ __( 'Graph of linked documents', 'cortext' ) }
@@ -432,6 +439,21 @@ export default function GraphPane( {
 										</VStack>
 									</VStack>
 								) : null }
+								<VStack spacing={ 2 }>
+									<Heading level={ 3 } size={ 11 } upperCase>
+										{ __( 'Display', 'cortext' ) }
+									</Heading>
+									<CheckboxControl
+										__nextHasNoMarginBottom
+										label={ __( 'Link counts', 'cortext' ) }
+										help={ __(
+											'Show how many links a document has when you point at it.',
+											'cortext'
+										) }
+										checked={ showLinkCounts }
+										onChange={ setShowLinkCounts }
+									/>
+								</VStack>
 							</VStack>
 						) }
 					/>
