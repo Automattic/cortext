@@ -64,8 +64,8 @@ import {
 } from './board/boardColumns';
 import { placeRow } from './board/boardMoves';
 import CalendarLayout from './calendar/CalendarLayout';
-import CalendarSettings from './calendar/CalendarSettings';
-import { resolveCalendarDateField } from './calendar/calendarGrid';
+import DateFieldSettings from './dateLayouts/DateFieldSettings';
+import { resolveDateField } from './dateLayouts/dateRows';
 import { postRowReorder } from './rowsManualOrder';
 import { countFeature } from '../usageStats';
 import useClaimEditingKeys from '../hooks/useClaimEditingKeys';
@@ -2814,14 +2814,18 @@ export default function CollectionDataViews( {
 														/>
 													) : null }
 													{ isCalendarLayout ? (
-														<CalendarSettings
+														<DateFieldSettings
 															fields={
 																availableFields
 															}
-															dateField={ resolveCalendarDateField(
+															dateField={ resolveDateField(
 																availableFields,
 																view?.layout
 																	?.dateField
+															) }
+															label={ __(
+																'Calendar date',
+																'cortext'
 															) }
 															onChange={
 																onChangeLayoutSettings
