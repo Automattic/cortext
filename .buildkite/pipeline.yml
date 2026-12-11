@@ -7,6 +7,7 @@ env:
 steps:
   - label: ":apple: Build, sign, notarize desktop DMG"
     key: release-desktop
+    skip: "$SKIP_DESKTOP"
     agents:
       queue: mac
     command: .buildkite/commands/release-desktop.sh
@@ -20,11 +21,13 @@ steps:
     notify:
       - github_commit_status:
           context: Build, Sign & Notarize Desktop
+        even-if-skipped: true
 
   # Cortext ships no Windows build yet.
   # This is just a walking skeleton to ensure code signing is at least set up correctly.
   - label: ":windows: Verify Azure Artifact Signing setup"
     key: verify-windows-signing
+    skip: "$SKIP_DESKTOP"
     agents:
       queue: windows
     command: powershell -NoProfile -ExecutionPolicy Bypass -File .buildkite/commands/verify-windows-signing.ps1
