@@ -51,7 +51,7 @@ export function rangeLabel( entry ) {
 }
 
 // Bars narrower than this show their title beside them.
-const BAR_TITLE_MIN_WIDTH = 80;
+export const BAR_TITLE_MIN_WIDTH = 80;
 
 // A row's bar, with its title inside or, when it doesn't fit, beside it.
 // Screen readers get the row and its dates from the list on the side.
@@ -84,8 +84,17 @@ function TimelineBar( { entry, span, title } ) {
 	);
 }
 
-// The pieces the app swaps for ones that move and resize.
-const DEFAULT_COMPONENTS = { Bar: TimelineBar };
+function TimelineTrack( { children } ) {
+	return <div className="cortext-timeline__track">{ children }</div>;
+}
+
+// The pieces the app swaps for bars that move and resize, tracks to draw
+// dates on, and a row at the end of each group to draw new rows in.
+const DEFAULT_COMPONENTS = {
+	Bar: TimelineBar,
+	Track: TimelineTrack,
+	NewRow: null,
+};
 
 function TimelineRow( { row, entry, span, cardProps, components } ) {
 	const { titleField, cardFields, onOpen } = cardProps;
@@ -98,7 +107,7 @@ function TimelineRow( { row, entry, span, cardProps, components } ) {
 		) : (
 			title
 		);
-	const { Bar } = components;
+	const { Bar, Track } = components;
 
 	return (
 		<div className="cortext-timeline__row" role="listitem">
@@ -134,16 +143,17 @@ function TimelineRow( { row, entry, span, cardProps, components } ) {
 					) : null;
 				} ) }
 			</div>
-			<div className="cortext-timeline__track">
+			<Track row={ row } entry={ entry } span={ span }>
 				{ entry ? (
 					<Bar
 						entry={ entry }
 						span={ span }
 						title={ title }
 						row={ row }
+						onOpen={ onOpen }
 					/>
 				) : null }
-			</div>
+			</Track>
 		</div>
 	);
 }
@@ -376,6 +386,12 @@ export default function TimelineView( {
 									/>
 								) ) }
 							</div>
+							{ components.NewRow ? (
+								<components.NewRow
+									group={ group }
+									span={ span }
+								/>
+							) : null }
 						</section>
 					) ) }
 				</div>

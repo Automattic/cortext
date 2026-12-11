@@ -1,0 +1,434 @@
+import {
+	createContext,
+	useCallback,
+	useContext,
+	useMemo,
+	useState,
+} from '@wordpress/element';
+import { Button, VisuallyHidden } from '@wordpress/components';
+import { useInstanceId } from '@wordpress/compose';
+import { speak } from '@wordpress/a11y';
+import { __, isRTL, sprintf } from '@wordpress/i18n';
+import { plus } from '@wordpress/icons';
+
+import { getReadOnlyState } from '../../documents/readOnly';
+import { joinDateRange } from '../../utils/dateRange';
+import { addDays } from '../../utils/siteDay';
+import { TITLE_FIELD_ID } from '../dataViewColumns';
+import {
+	canMoveOnCalendar,
+	dateValueForDay,
+	shiftDateEdge,
+	shiftDateValue,
+} from '../dateLayouts/dateMoves';
+import {
+	dateFieldType,
+	resolveDateField,
+	rowDays,
+} from '../dateLayouts/dateRows';
+import TimelineView, { BAR_TITLE_MIN_WIDTH, rangeLabel } from './TimelineView';
+import { barGeometry, dayAtOffset } from './timelineGeometry';
+
+// A pointer that moves less than this opens the row instead of moving it.
+const CLICK_DISTANCE = 4;
+
+const TimelineEditContext = createContext( {} );
+
+// A range with its start, its end or both (`mode` 'move') moved by `days`,
+// never with its start past its end.
+export function moveRange( entry, mode, days ) {
+	const start = mode === 'end' ? entry.start : addDays( entry.start, days );
+	const end = mode === 'start' ? entry.end : addDays( entry.end, days );
+	if ( start > end ) {
+		return mode === 'start'
+			? { ...entry, start: entry.end }
+			: { ...entry, end: entry.start };
+	}
+	return { ...entry, start, end };
+}
+
+// How far along the track a pointer is, from the first day on screen.
+function trackOffset( event, rect ) {
+	return isRTL() ? rect.right - event.clientX : event.clientX - rect.left;
+}
+
+// A bar that moves when dragged, and whose ends change the start and the
+// end. With the keyboard, the arrows move it or its ends a day at a time,
+// or a week with Shift.
+function EditableBar( { entry, span, title, row, onOpen } ) {
+	const { canMove, change, instructionsId } =
+		useContext( TimelineEditContext );
+	const [ drag, setDrag ] = useState( null );
+	const movable = canMove( row );
+	const shown = drag?.days ? moveRange( entry, drag.mode, drag.days ) : entry;
+	const { offset, width } = barGeometry( span, shown );
+	const fits = width >= BAR_TITLE_MIN_WIDTH;
+	const direction = isRTL() ? -1 : 1;
+
+	const startDrag = ( mode ) => ( event ) => {
+		if ( event.button !== 0 ) {
+			return;
+		}
+		event.stopPropagation();
+		event.currentTarget.setPointerCapture?.( event.pointerId );
+		setDrag( { mode, x: event.clientX, days: 0, distance: 0 } );
+	};
+	const onPointerMove = ( event ) => {
+		if ( ! drag || ! movable ) {
+			return;
+		}
+		const distance = event.clientX - drag.x;
+		const days = Math.round( ( distance * direction ) / span.dayWidth );
+		if ( days !== drag.days || Math.abs( distance ) > drag.distance ) {
+			setDrag( {
+				...drag,
+				days,
+				distance: Math.max( drag.distance, Math.abs( distance ) ),
+			} );
+		}
+	};
+	const endDrag = () => {
+		if ( ! drag ) {
+			return;
+		}
+		setDrag( null );
+		if ( drag.days ) {
+			change( row, drag.mode, drag.days );
+		} else if ( drag.distance < CLICK_DISTANCE && drag.mode === 'move' ) {
+			onOpen?.( row );
+		}
+	};
+	const onKeyDown = ( mode ) => ( event ) => {
+		const step = { ArrowLeft: -1, ArrowRight: 1 }[ event.key ];
+		if ( ! step ) {
+			return;
+		}
+		// The editor's arrow keys move the caret to the next block unless
+		// the key is taken first, in the capture phase.
+		event.preventDefault();
+		change( row, mode, step * direction * ( event.shiftKey ? 7 : 1 ) );
+	};
+
+	let className = 'cortext-timeline__bar';
+	if ( movable ) {
+		className += ' is-editable';
+	}
+	if ( drag?.days ) {
+		className += ' is-dragging';
+	}
+
+	return (
+		<>
+			<div
+				className={ className }
+				style={ { insetInlineStart: offset, width } }
+				onPointerMove={ onPointerMove }
+				onPointerUp={ endDrag }
+				onPointerCancel={ () => setDrag( null ) }
+			>
+				{ movable ? (
+					<button
+						type="button"
+						className="cortext-timeline__handle is-start"
+						aria-label={ sprintf(
+							/* translators: %s: document title */
+							__( 'Start of %s', 'cortext' ),
+							title
+						) }
+						aria-describedby={ instructionsId }
+						onPointerDown={ startDrag( 'start' ) }
+						onKeyDownCapture={ onKeyDown( 'start' ) }
+					/>
+				) : null }
+				<button
+					type="button"
+					className="cortext-timeline__bar-body"
+					// A bar that can't move only repeats the title on the side,
+					// which opens the row for keyboards and screen readers.
+					aria-hidden={ movable ? undefined : true }
+					tabIndex={ movable ? undefined : -1 }
+					aria-label={
+						movable
+							? sprintf(
+									/* translators: %s: document title */
+									__( 'Move %s', 'cortext' ),
+									title
+							  )
+							: undefined
+					}
+					aria-describedby={ movable ? instructionsId : undefined }
+					onPointerDown={ startDrag( 'move' ) }
+					onKeyDownCapture={
+						movable ? onKeyDown( 'move' ) : undefined
+					}
+					onClick={ ( event ) => {
+						// A pointer opens the row on release; Enter and Space
+						// open it here.
+						if ( event.detail === 0 ) {
+							onOpen?.( row );
+						}
+					} }
+				>
+					{ fits ? (
+						<span className="cortext-timeline__bar-title">
+							{ title }
+						</span>
+					) : null }
+				</button>
+				{ movable ? (
+					<button
+						type="button"
+						className="cortext-timeline__handle is-end"
+						aria-label={ sprintf(
+							/* translators: %s: document title */
+							__( 'End of %s', 'cortext' ),
+							title
+						) }
+						aria-describedby={ instructionsId }
+						onPointerDown={ startDrag( 'end' ) }
+						onKeyDownCapture={ onKeyDown( 'end' ) }
+					/>
+				) : null }
+			</div>
+			{ fits ? null : (
+				<span
+					className="cortext-timeline__bar-beside"
+					style={ { insetInlineStart: offset + width } }
+					aria-hidden="true"
+				>
+					{ title }
+				</span>
+			) }
+		</>
+	);
+}
+
+// Draws a range on a track by pressing on one day and letting go on another.
+function useDrawing( span, onDraw ) {
+	const [ drawing, setDrawing ] = useState( null );
+	const dayAt = ( event ) =>
+		dayAtOffset(
+			span,
+			trackOffset( event, event.currentTarget.getBoundingClientRect() )
+		);
+	const handlers = {
+		onPointerDown: ( event ) => {
+			if ( event.button !== 0 || event.target !== event.currentTarget ) {
+				return;
+			}
+			// Otherwise the browser starts dragging the block the timeline is
+			// in, and cancels the pointer.
+			event.preventDefault();
+			event.currentTarget.setPointerCapture?.( event.pointerId );
+			const day = dayAt( event );
+			setDrawing( { from: day, to: day } );
+		},
+		onPointerMove: ( event ) => {
+			if ( drawing ) {
+				const day = dayAt( event );
+				if ( day !== drawing.to ) {
+					setDrawing( { ...drawing, to: day } );
+				}
+			}
+		},
+		onPointerUp: () => {
+			if ( drawing ) {
+				setDrawing( null );
+				const [ start, end ] = [ drawing.from, drawing.to ].sort();
+				onDraw( start, end );
+			}
+		},
+		onPointerCancel: () => setDrawing( null ),
+	};
+	const [ start, end ] = drawing ? [ drawing.from, drawing.to ].sort() : [];
+	const preview = drawing ? (
+		<div
+			className="cortext-timeline__bar is-drawing"
+			style={ ( ( { offset, width } ) => ( {
+				insetInlineStart: offset,
+				width,
+			} ) )( barGeometry( span, { start, end } ) ) }
+			aria-hidden="true"
+		/>
+	) : null;
+	return { handlers, preview };
+}
+
+// The track of a row. One without dates gets them by drawing on it.
+function DrawableTrack( { row, entry, span, children } ) {
+	const { canMove, giveDates } = useContext( TimelineEditContext );
+	const { handlers, preview } = useDrawing( span, ( start, end ) =>
+		giveDates( row, start, end )
+	);
+	const canDraw = ! entry && canMove( row );
+	return (
+		<div
+			className={
+				'cortext-timeline__track' + ( canDraw ? ' is-drawable' : '' )
+			}
+			{ ...( canDraw ? handlers : {} ) }
+		>
+			{ children }
+			{ preview }
+		</div>
+	);
+}
+
+// The row at the end of a group: New makes a document in the group, and
+// drawing on its track makes one with those dates.
+function NewTimelineRow( { group, span } ) {
+	const { create, canCreate } = useContext( TimelineEditContext );
+	const { handlers, preview } = useDrawing( span, ( start, end ) =>
+		create( group, start, end )
+	);
+	if ( ! canCreate ) {
+		return null;
+	}
+	return (
+		<div className="cortext-timeline__row is-new">
+			<div className="cortext-timeline__cell">
+				<Button
+					size="small"
+					variant="tertiary"
+					icon={ plus }
+					onClick={ () => create( group ) }
+				>
+					{ __( 'New', 'cortext' ) }
+				</Button>
+			</div>
+			<div
+				className="cortext-timeline__track is-drawable"
+				{ ...handlers }
+			>
+				{ preview }
+			</div>
+		</div>
+	);
+}
+
+const COMPONENTS = {
+	Bar: EditableBar,
+	Track: DrawableTrack,
+	NewRow: NewTimelineRow,
+};
+
+// The timeline in the app. With `onMoveRow`, bars move, their ends change
+// the start and the end, and rows without dates get them by drawing on
+// their track. With `onCreateRow`, each group ends with a row that creates
+// documents in it, with dates when drawn on. Rows that are locked, archived
+// or in the trash stay, and so does every row when the timeline shows a
+// date nobody edits, like Created.
+export default function TimelineLayout( { onMoveRow, onCreateRow, ...props } ) {
+	const { fields, layout, view } = props;
+	const dateField = resolveDateField( fields, layout?.dateField );
+	const type = dateFieldType( dateField );
+	const editable = canMoveOnCalendar( dateField );
+	const titleField = useMemo(
+		() => fields.find( ( field ) => field.id === TITLE_FIELD_ID ),
+		[ fields ]
+	);
+	const groupField = useMemo(
+		() => fields.find( ( field ) => field.id === view?.groupBy?.field ),
+		[ fields, view?.groupBy?.field ]
+	);
+	const instructionsId = useInstanceId(
+		TimelineLayout,
+		'cortext-timeline-instructions'
+	);
+
+	const canMove = useCallback(
+		( row ) =>
+			Boolean( onMoveRow ) &&
+			editable &&
+			getReadOnlyState( row ) === null,
+		[ editable, onMoveRow ]
+	);
+	const save = useCallback(
+		( row, value ) => {
+			onMoveRow( row, dateField.id, value );
+			const days = rowDays(
+				{ ...row, meta: { ...row.meta, [ dateField.id ]: value } },
+				dateField
+			);
+			const title =
+				titleField?.getValue?.( { item: row } )?.trim?.() ||
+				__( '(untitled)', 'cortext' );
+			if ( days ) {
+				speak(
+					sprintf(
+						/* translators: 1: document title, 2: its dates */
+						__( '%1$s: %2$s.', 'cortext' ),
+						title,
+						rangeLabel( days )
+					)
+				);
+			}
+		},
+		[ dateField, onMoveRow, titleField ]
+	);
+	const rangeValue = useCallback(
+		( start, end ) =>
+			joinDateRange(
+				dateValueForDay( start, type ),
+				dateValueForDay( end, type )
+			),
+		[ type ]
+	);
+	const context = useMemo(
+		() => ( {
+			canMove,
+			instructionsId,
+			canCreate: Boolean( onCreateRow ),
+			change: ( row, mode, days ) => {
+				const value = dateField.getValue( { item: row } );
+				const next =
+					mode === 'move'
+						? shiftDateValue( value, type, days )
+						: shiftDateEdge( value, type, mode, days );
+				if ( next !== value ) {
+					save( row, next );
+				}
+			},
+			giveDates: ( row, start, end ) =>
+				save( row, rangeValue( start, end ) ),
+			create: ( group, start, end ) => {
+				const meta = {};
+				if (
+					groupField &&
+					groupField.editable !== false &&
+					group.value !== null &&
+					group.value !== undefined
+				) {
+					meta[ groupField.id ] = group.value;
+				}
+				if ( start && editable ) {
+					meta[ dateField.id ] = rangeValue( start, end );
+				}
+				onCreateRow( meta );
+			},
+		} ),
+		[
+			canMove,
+			dateField,
+			editable,
+			groupField,
+			instructionsId,
+			onCreateRow,
+			rangeValue,
+			save,
+			type,
+		]
+	);
+
+	return (
+		<TimelineEditContext.Provider value={ context }>
+			<VisuallyHidden id={ instructionsId }>
+				{ __(
+					'Use the left and right arrows to move by a day, or by a week with Shift.',
+					'cortext'
+				) }
+			</VisuallyHidden>
+			<TimelineView { ...props } components={ COMPONENTS } />
+		</TimelineEditContext.Provider>
+	);
+}

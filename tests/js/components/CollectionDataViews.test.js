@@ -127,9 +127,15 @@ jest.mock(
 	'../../../src/components/fields/ColumnHeaderActions',
 	() => () => null
 );
-jest.mock( '../../../src/components/DataViewNewRowButton', () => () => (
-	<button className="cortext-data-view__new-row">New</button>
-) );
+jest.mock( '../../../src/components/DataViewNewRowButton', () => ( {
+	__esModule: true,
+	default: () => <button className="cortext-data-view__new-row">New</button>,
+	useCreateDataViewRow: () => ( {
+		createDefaultRow: jest.fn(),
+		error: null,
+		setError: jest.fn(),
+	} ),
+} ) );
 jest.mock( '../../../src/components/Skeleton', () => ( {
 	CollectionRowsSkeleton: () => <div data-testid="rows-skeleton" />,
 } ) );

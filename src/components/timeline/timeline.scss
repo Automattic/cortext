@@ -149,7 +149,6 @@
 	}
 
 	&__lines &__today {
-		z-index: 1;
 		border-inline-start: 2px solid var(--cortext-accent);
 	}
 
@@ -239,6 +238,77 @@
 		background: $white;
 		box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
 		font-size: $font-size-small;
+	}
+
+	&__bar.is-editable {
+		padding: 0;
+		cursor: grab;
+	}
+
+	&__bar.is-dragging {
+		box-shadow:
+			0 4px 12px rgba(0, 0, 0, 0.12),
+			0 0 0 1px var(--cortext-accent);
+		cursor: grabbing;
+	}
+
+	&__bar.is-drawing {
+		border-style: dashed;
+		border-color: var(--cortext-accent);
+		background: rgba(0, 0, 0, 0.03);
+		pointer-events: none;
+	}
+
+	&__bar-body {
+		display: flex;
+		flex: 1;
+		align-items: center;
+		align-self: stretch;
+		min-width: 0;
+		padding: 0 $grid-unit-10;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-align: start;
+		cursor: inherit;
+
+		&:focus-visible {
+			outline: var(--wp-admin-border-width-focus) solid var(--cortext-accent);
+			outline-offset: -2px;
+		}
+	}
+
+	// The ends of a bar, which change its start and its end.
+	&__handle {
+		flex: 0 0 6px;
+		align-self: stretch;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		cursor: ew-resize;
+
+		&:hover,
+		&:focus-visible {
+			background: var(--cortext-accent);
+		}
+
+		&:focus-visible {
+			outline: none;
+		}
+	}
+
+	&__track.is-drawable {
+		cursor: crosshair;
+		user-select: none;
+	}
+
+	&__row.is-new {
+		border-bottom: 0;
+
+		.cortext-timeline__cell {
+			padding-inline-start: $grid-unit-05;
+		}
 	}
 
 	&__bar-title {

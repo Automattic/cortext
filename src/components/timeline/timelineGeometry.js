@@ -102,7 +102,8 @@ export function timelineHeader( span, scale, weekStartsOn = 0 ) {
 	return { months, units };
 }
 
-// Rows in the groups of the view's group by, each `{ key, label, rows }`,
+// Rows in the groups of the view's group by, each `{ key, value, label,
+// rows }`,
 // in the order of the property's options, or of their labels. A row whose
 // value is empty goes in a group with no value, last. Without a property,
 // every row is in one group with no label.
@@ -123,6 +124,8 @@ export function timelineGroups( rows, field, direction = 'asc' ) {
 		if ( ! groups.has( key ) ) {
 			groups.set( key, {
 				key,
+				// What a row created in the group takes.
+				value: Array.isArray( value ) ? values : values[ 0 ] ?? null,
 				label: values.length ? values.map( labelOf ).join( ', ' ) : '',
 				rows: [],
 				rank: values.length

@@ -37,7 +37,9 @@ import {
 	DataViewsChrome,
 	DataViewsSelectionFooter,
 } from './CollectionDataViewChrome';
-import DataViewNewRowButton from './DataViewNewRowButton';
+import DataViewNewRowButton, {
+	useCreateDataViewRow,
+} from './DataViewNewRowButton';
 import DataViewRowReorder from './DataViewRowReorder';
 import {
 	useDocumentPeekActions,
@@ -55,7 +57,7 @@ import {
 } from './board/boardColumns';
 import { placeRow } from './board/boardMoves';
 import CalendarLayout from './calendar/CalendarLayout';
-import TimelineView from './timeline/TimelineView';
+import TimelineLayout from './timeline/TimelineLayout';
 import DateFieldSettings from './dateLayouts/DateFieldSettings';
 import { resolveDateField } from './dateLayouts/dateRows';
 import { postRowReorder } from './rowsManualOrder';
@@ -789,7 +791,8 @@ export default function CollectionDataViews( {
 		! view?.sort?.field || view.sort.field === MANUAL_SORT_ID;
 	const rowsDataRef = useRef( data );
 	rowsDataRef.current = data;
-	// A card dropped on the calendar takes the dates of the day it lands on.
+	// A card dropped on the calendar takes the dates of the day it lands on,
+	// and a bar moved on the timeline the dates it's moved to.
 	// A card dropped on the board takes its column's value and, when the
 	// view is ordered by hand, the place it was dropped at. The card moves at
 	// once; the saves go out one drop at a time, so each drop's neighbors
@@ -965,6 +968,28 @@ export default function CollectionDataViews( {
 		/>
 	);
 	// A calendar day creates rows on its date, and opens them like the board.
+	// The timeline creates rows from the end of each group, and opens them
+	// like the board.
+	const {
+		createDefaultRow: createTimelineRow,
+		error: timelineCreateError,
+		setError: setTimelineCreateError,
+	} = useCreateDataViewRow( {
+		collectionId,
+		view,
+		fields,
+		onCreated: ( created ) => {
+			onCreated( created );
+			requestOpenRow( created );
+		},
+	} );
+	useEffect( () => {
+		if ( timelineCreateError ) {
+			createErrorNotice( timelineCreateError, { type: 'snackbar' } );
+			setTimelineCreateError( null );
+		}
+	}, [ createErrorNotice, setTimelineCreateError, timelineCreateError ] );
+
 	const renderCalendarNewRow = ( presetMeta, label ) => (
 		<DataViewNewRowButton
 			collectionId={ collectionId }
@@ -2377,13 +2402,15 @@ export default function CollectionDataViews( {
 		);
 	} else if ( isTimelineLayout ) {
 		ownLayout = (
-			<TimelineView
+			<TimelineLayout
 				view={ dataViewsView }
 				layout={ view?.layout }
 				fields={ availableFields }
 				rows={ dataFiltered }
 				onOpenRow={ requestOpenRow }
 				onChangeSettings={ onChangeLayoutSettings }
+				onMoveRow={ moveCardRow }
+				onCreateRow={ createTimelineRow }
 			/>
 		);
 	}

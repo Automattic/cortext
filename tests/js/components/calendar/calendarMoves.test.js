@@ -3,6 +3,7 @@ import { getSettings, setSettings } from '@wordpress/date';
 import {
 	canMoveOnCalendar,
 	dateValueForDay,
+	shiftDateEdge,
 	shiftDateValue,
 } from '../../../../src/components/dateLayouts/dateMoves';
 import { grabbedDay } from '../../../../src/components/calendar/CalendarLayout';
@@ -58,6 +59,46 @@ describe( 'shiftDateValue', () => {
 	it( 'leaves an empty value alone', () => {
 		expect( shiftDateValue( '', 'date', 1 ) ).toBe( '' );
 		expect( shiftDateValue( null, 'date', 1 ) ).toBeNull();
+	} );
+} );
+
+describe( 'shiftDateEdge', () => {
+	afterEach( () => setSettings( defaultSettings ) );
+
+	it( 'moves the start or the end of a range', () => {
+		expect(
+			shiftDateEdge( '2026-12-08/2026-12-12', 'date', 'start', -2 )
+		).toBe( '2026-12-06/2026-12-12' );
+		expect(
+			shiftDateEdge( '2026-12-08/2026-12-12', 'date', 'end', 3 )
+		).toBe( '2026-12-08/2026-12-15' );
+	} );
+
+	it( 'turns a single date into a range', () => {
+		expect( shiftDateEdge( '2026-12-08', 'date', 'end', 2 ) ).toBe(
+			'2026-12-08/2026-12-10'
+		);
+	} );
+
+	it( 'never moves one end past the other', () => {
+		expect(
+			shiftDateEdge( '2026-12-08/2026-12-10', 'date', 'start', 5 )
+		).toBe( '2026-12-10' );
+		expect(
+			shiftDateEdge( '2026-12-08/2026-12-10', 'date', 'end', -9 )
+		).toBe( '2026-12-08' );
+	} );
+
+	it( 'keeps each end’s time on the site’s clock', () => {
+		setTimezone( { string: 'Europe/Madrid', offset: 1 } );
+		expect(
+			shiftDateEdge(
+				'2026-12-08T08:00:00+00:00/2026-12-09T16:00:00+00:00',
+				'datetime',
+				'end',
+				1
+			)
+		).toBe( '2026-12-08T09:00:00/2026-12-10T17:00:00' );
 	} );
 } );
 

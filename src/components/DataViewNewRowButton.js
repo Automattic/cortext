@@ -50,29 +50,23 @@ function prefillFromFilters( filters, fieldIds ) {
 	return prefill;
 }
 
-// `presetMeta` sets values on the new row ahead of the filter prefill, like
-// the value of the board column the row is created in. On a calendar day the
-// button is a small "+" named by `label`, without the templates menu.
-export default function DataViewNewRowButton( {
+// Creates rows in a collection view: blank or from a template, with the
+// values the view's `is` filters ask for, and `presetMeta` ahead of them.
+// Starts from the collection's default template when asked to and it has
+// one.
+export function useCreateDataViewRow( {
 	collectionId,
 	view,
 	fields,
 	onCreated,
-	disabled,
-	presetMeta,
-	presentation = 'footer',
-	label,
 } ) {
 	const [ isCreating, setIsCreating ] = useState( false );
-	const [ isCreatingTemplate, setIsCreatingTemplate ] = useState( false );
-	const [ isManagingTemplates, setIsManagingTemplates ] = useState( false );
 	const [ error, setError ] = useState( null );
 	const { templates, isResolving: areTemplatesResolving } = useTemplates( {
 		kind: TEMPLATE_KIND_ROW,
 		collectionId,
 	} );
 	const createRowDocument = useCreateRowDocument();
-	const createTemplate = useCreateTemplate();
 	// New starts from the collection's default template, if it has one. The
 	// menu keeps a blank option next to the templates.
 	const defaultTemplate = useMemo(
@@ -94,7 +88,10 @@ export default function DataViewNewRowButton( {
 	);
 
 	const createRow = useCallback(
-		async ( template = null, { fallbackToBlank = false } = {} ) => {
+		async (
+			template = null,
+			{ fallbackToBlank = false, presetMeta } = {}
+		) => {
 			setIsCreating( true );
 			setError( null );
 			const meta = {
@@ -135,11 +132,48 @@ export default function DataViewNewRowButton( {
 			collectionId,
 			view,
 			prefillableFieldIds,
-			presetMeta,
 			onCreated,
 			createRowDocument,
 		]
 	);
+
+	return {
+		createRow,
+		createDefaultRow: ( presetMeta ) =>
+			createRow( defaultTemplate, { fallbackToBlank: true, presetMeta } ),
+		isCreating,
+		error,
+		setError,
+		templates,
+		areTemplatesResolving,
+	};
+}
+
+// `presetMeta` sets values on the new row ahead of the filter prefill, like
+// the value of the board column the row is created in. On a calendar day the
+// button is a small "+" named by `label`, without the templates menu.
+export default function DataViewNewRowButton( {
+	collectionId,
+	view,
+	fields,
+	onCreated,
+	disabled,
+	presetMeta,
+	presentation = 'footer',
+	label,
+} ) {
+	const [ isCreatingTemplate, setIsCreatingTemplate ] = useState( false );
+	const [ isManagingTemplates, setIsManagingTemplates ] = useState( false );
+	const {
+		createRow,
+		createDefaultRow,
+		isCreating,
+		error,
+		setError,
+		templates,
+		areTemplatesResolving,
+	} = useCreateDataViewRow( { collectionId, view, fields, onCreated } );
+	const createTemplate = useCreateTemplate();
 
 	const createRowTemplate = useCallback( async () => {
 		if ( ! collectionId ) {
@@ -156,7 +190,7 @@ export default function DataViewNewRowButton( {
 		} finally {
 			setIsCreatingTemplate( false );
 		}
-	}, [ collectionId, createTemplate ] );
+	}, [ collectionId, createTemplate, setError ] );
 
 	const primaryClassName =
 		'cortext-data-view__new-row' +
@@ -173,9 +207,7 @@ export default function DataViewNewRowButton( {
 			className={ primaryClassName }
 			variant="tertiary"
 			icon={ plus }
-			onClick={ () =>
-				createRow( defaultTemplate, { fallbackToBlank: true } )
-			}
+			onClick={ () => createDefaultRow( presetMeta ) }
 			isBusy={ isCreating }
 			disabled={ disabled || isCreating || ! collectionId }
 		>
@@ -209,7 +241,7 @@ export default function DataViewNewRowButton( {
 						<MenuItem
 							icon={ plus }
 							onClick={ () => {
-								createRow();
+								createRow( null, { presetMeta } );
 								onClose();
 							} }
 						>
@@ -220,7 +252,7 @@ export default function DataViewNewRowButton( {
 								key={ template.id }
 								icon={ page }
 								onClick={ () => {
-									createRow( template );
+									createRow( template, { presetMeta } );
 									onClose();
 								} }
 							>
@@ -293,9 +325,7 @@ export default function DataViewNewRowButton( {
 					size="small"
 					icon={ plus }
 					label={ label }
-					onClick={ () =>
-						createRow( defaultTemplate, { fallbackToBlank: true } )
-					}
+					onClick={ () => createDefaultRow( presetMeta ) }
 					isBusy={ isCreating }
 					disabled={ disabled || isCreating || ! collectionId }
 				/>
