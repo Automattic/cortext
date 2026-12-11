@@ -191,6 +191,168 @@ test.describe( 'What an Author can open', () => {
 	} );
 } );
 
+test.describe( "What an Author can do in a kind of someone else's collection", () => {
+	let author;
+	let parent;
+	let collection;
+	let field;
+	let row;
+	let context;
+	let page;
+
+	test.beforeEach( async ( { browser, baseURL, requestUtils } ) => {
+		const suffix = Date.now().toString( 36 );
+		const create = ( data ) =>
+			requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data,
+			} );
+		author = await createUser( requestUtils, 'author' );
+		( { context, page } = await signIn( browser, baseURL, author ) );
+
+		// The Author can open and edit their collection. Its documents also
+		// join the admin's, which the Author can't add to.
+		parent = await create( {
+			title: `Admin plans ${ suffix }`,
+			status: 'publish',
+			cortext_collection: true,
+		} );
+		collection = await page.evaluate(
+			( data ) =>
+				window.wp.apiFetch( {
+					path: '/wp/v2/crtxt_documents',
+					method: 'POST',
+					data,
+				} ),
+			{
+				title: `Author plans ${ suffix }`,
+				status: 'private',
+				cortext_collection: true,
+			}
+		);
+		await requestUtils.rest( {
+			method: 'PUT',
+			path: `/cortext/v1/documents/${ collection.id }/kind-of`,
+			data: { collection_ids: [ parent.id ] },
+		} );
+		field = await requestUtils.rest( {
+			method: 'POST',
+			path: `/cortext/v1/collections/${ collection.id }/fields`,
+			data: { title: 'Due', type: 'date' },
+		} );
+		row = await create( {
+			title: `Admin task ${ suffix }`,
+			status: 'private',
+			cortext_trait: collection.id,
+			meta: {
+				[ `field-${ field.id }` ]: new Date()
+					.toISOString()
+					.slice( 0, 10 ),
+			},
+		} );
+	} );
+
+	test.afterEach( async ( { requestUtils } ) => {
+		await context?.close();
+		for ( const path of [
+			`/wp/v2/crtxt_documents/${ row?.id }`,
+			`/wp/v2/crtxt_fields/${ field?.id }`,
+			`/wp/v2/crtxt_documents/${ collection?.id }`,
+			`/wp/v2/crtxt_documents/${ parent?.id }`,
+		] ) {
+			try {
+				await requestUtils.rest( {
+					method: 'DELETE',
+					path,
+					params: { force: true },
+				} );
+			} catch {
+				// Cleanup is best effort.
+			}
+		}
+		await deleteUser( requestUtils, author );
+	} );
+
+	// Opens a page of the Author's own with a view of the collection.
+	async function openView( type ) {
+		const attributes = {
+			collectionId: collection.id,
+			view_list: [
+				{
+					slug: 'default',
+					title: 'Plans',
+					view: {
+						type,
+						fields: [],
+						layout: { dateField: `field-${ field.id }` },
+					},
+				},
+			],
+		};
+		const own = await page.evaluate(
+			( content ) =>
+				window.wp.apiFetch( {
+					path: '/wp/v2/crtxt_documents',
+					method: 'POST',
+					data: { title: 'My page', status: 'private', content },
+				} ),
+			`<!-- wp:cortext/data-view ${ JSON.stringify( attributes ) } /-->`
+		);
+		await openApp( page, String( own.id ) );
+		return page.frameLocator( '[name="editor-canvas"]' ).first();
+	}
+
+	test( 'refuses moving and adding documents', async () => {
+		const statuses = await page.evaluate(
+			( [ rowId, collectionId, key ] ) =>
+				Promise.all(
+					[
+						[ `/wp/v2/crtxt_documents/${ rowId }`, {} ],
+						[
+							'/wp/v2/crtxt_documents',
+							{ title: 'Mine', cortext_trait: collectionId },
+						],
+					].map( ( [ path, data ] ) =>
+						window.wp
+							.apiFetch( {
+								path,
+								method: 'POST',
+								data: {
+									...data,
+									meta: { [ key ]: '2030-01-01' },
+								},
+							} )
+							.then(
+								() => 200,
+								( error ) => error.data?.status
+							)
+					)
+				),
+			[ row.id, collection.id, `field-${ field.id }` ]
+		);
+		expect( statuses ).toEqual( [ 403, 403 ] );
+	} );
+
+	test( 'offers neither on a calendar', async () => {
+		const canvas = await openView( 'calendar' );
+		const calendar = canvas.locator( '.cortext-calendar' );
+		await expect(
+			calendar.getByText( row.title.raw, { exact: true } )
+		).toBeVisible();
+
+		await expect(
+			calendar.getByRole( 'button', { name: row.title.raw } )
+		).toHaveCount( 0 );
+		await expect(
+			calendar.getByRole( 'button', { name: /^New document/ } )
+		).toHaveCount( 0 );
+		await expect(
+			canvas.getByRole( 'button', { name: 'New', exact: true } )
+		).toHaveCount( 0 );
+	} );
+} );
+
 for ( const role of [ 'contributor', 'subscriber' ] ) {
 	test.describe( `What a ${ role } can open`, () => {
 		let user;

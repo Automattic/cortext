@@ -432,7 +432,7 @@ final class RowsController {
 				'rows'       => array(),
 				'total'      => 0,
 				'totalPages' => 0,
-				'collection' => $this->collection_definition( $collection, $shows_hierarchy ),
+				'collection' => $this->collection_definition( $collection, $shows_hierarchy, $is_edit ),
 				'fields'     => $fields,
 			);
 			if ( null !== $collection_view ) {
@@ -709,7 +709,7 @@ final class RowsController {
 			'rows'       => $rows,
 			'total'      => $total,
 			'totalPages' => $total_pages,
-			'collection' => $this->collection_definition( $collection, $shows_hierarchy ),
+			'collection' => $this->collection_definition( $collection, $shows_hierarchy, $is_edit ),
 			'fields'     => $fields,
 		);
 		if ( null !== $collection_view ) {
@@ -3245,15 +3245,17 @@ final class RowsController {
 	 * Builds collection metadata for row response consumers.
 	 *
 	 * `detail_layout` is the order and visibility of the properties a row
-	 * shows on its page.
+	 * shows on its page. In the app, `can_add_rows` says whether the user can
+	 * create documents in the collection.
 	 *
 	 * @param WP_Post $collection      Collection post.
 	 * @param bool    $shows_hierarchy Whether to name the properties sub-items use.
-	 * @return array{id:int,title:array{raw:string,rendered:string},manual_order_seeded:bool,detail_layout:array,sub_items:array{parent_field:string,children_field:string}|null}
+	 * @param bool    $is_edit         Whether the app reads it, rather than a published page.
+	 * @return array{id:int,title:array{raw:string,rendered:string},manual_order_seeded:bool,detail_layout:array,sub_items:array{parent_field:string,children_field:string}|null,can_add_rows?:bool}
 	 */
-	private function collection_definition( WP_Post $collection, bool $shows_hierarchy ): array {
+	private function collection_definition( WP_Post $collection, bool $shows_hierarchy, bool $is_edit ): array {
 		$manual_order = new RowsManualOrder();
-		return array(
+		$definition   = array(
 			'id'                  => $collection->ID,
 			'title'               => array(
 				'raw'      => $collection->post_title,
@@ -3265,6 +3267,10 @@ final class RowsController {
 			),
 			'sub_items'           => $shows_hierarchy ? SubItems::definition( $collection->ID ) : null,
 		);
+		if ( $is_edit ) {
+			$definition['can_add_rows'] = Document::can_add_rows( $collection->ID );
+		}
+		return $definition;
 	}
 
 	/**
