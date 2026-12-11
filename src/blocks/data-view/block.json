@@ -50,7 +50,8 @@
 				"fieldsByType": {
 					"grid": [],
 					"list": [],
-					"board": []
+					"board": [],
+					"calendar": []
 				},
 				"rowDetailMode": "side"
 			}

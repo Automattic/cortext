@@ -158,11 +158,13 @@ describe( 'normalizePublicView', () => {
 			grid: { previewSize: DEFAULT_GRID_PREVIEW_SIZE },
 			list: {},
 			board: { previewSize: DEFAULT_GRID_PREVIEW_SIZE },
+			calendar: { previewSize: DEFAULT_GRID_PREVIEW_SIZE },
 		} );
 		expect( view.fieldsByType ).toEqual( {
 			grid: [],
 			list: [],
 			board: [],
+			calendar: [],
 		} );
 	} );
 

@@ -212,10 +212,11 @@ final class ViewConfig {
 	 */
 	public static function layout_title( string $type ): string {
 		return match ( $type ) {
-			'grid'  => __( 'Grid', 'cortext' ),
-			'list'  => __( 'List', 'cortext' ),
-			'board' => __( 'Board', 'cortext' ),
-			default => __( 'Table', 'cortext' ),
+			'grid'     => __( 'Grid', 'cortext' ),
+			'list'     => __( 'List', 'cortext' ),
+			'board'    => __( 'Board', 'cortext' ),
+			'calendar' => __( 'Calendar', 'cortext' ),
+			default    => __( 'Table', 'cortext' ),
 		};
 	}
 
