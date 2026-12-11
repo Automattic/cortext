@@ -731,6 +731,109 @@ test.describe( 'Public page rendering', () => {
 		}
 	} );
 
+	test( 'published calendar shows rows on their days for anonymous visitors', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+		// The calendar opens on this month; the test site keeps UTC.
+		const month = new Date().toISOString().slice( 0, 7 );
+
+		try {
+			Object.assign(
+				fixture,
+				await createPublishedCollectionWithRows( requestUtils )
+			);
+			fixture.due = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+				data: { title: 'Due', type: 'date' },
+			} );
+			const dueKey = `field-${ fixture.due.id }`;
+			for ( const [ row, due ] of [
+				[ fixture.rows[ 0 ], `${ month }-10` ],
+				[ fixture.rows[ 1 ], `${ month }-12/${ month }-16` ],
+			] ) {
+				await requestUtils.rest( {
+					method: 'POST',
+					path: `/wp/v2/crtxt_documents/${ row.id }`,
+					data: { meta: { [ dueKey ]: due } },
+				} );
+			}
+
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `Public calendar ${ Date.now()
+						.toString( 36 )
+						.slice( -4 ) }`,
+					status: 'publish',
+					content: createDataViewBlockMarkup( fixture.collection.id, {
+						type: 'calendar',
+						layout: { dateField: dueKey },
+						layoutByType: { calendar: { dateField: dueKey } },
+					} ),
+				},
+			} );
+
+			await page.context().clearCookies( { name: /^wordpress_/ } );
+			const response = await page.goto(
+				`/cortext/${ fixture.page.slug }/`
+			);
+
+			expect( response?.status() ).toBe( 200 );
+			const calendar = page.locator( '.cortext-calendar' );
+			await expect(
+				calendar.getByText( 'Alpha Public Manual', { exact: true } )
+			).toBeVisible();
+			await expect(
+				calendar
+					.locator( '.cortext-calendar__card', {
+						hasText: 'Beta Public Manual',
+					} )
+					.first()
+			).toBeVisible();
+			await expect(
+				calendar.getByRole( 'button', { name: '1 without a date' } )
+			).toBeVisible();
+			await expect(
+				page.locator(
+					'.cortext-board__card-handle, .cortext-calendar__new-row'
+				)
+			).toHaveCount( 0 );
+
+			await calendar
+				.getByRole( 'button', { name: 'Next month' } )
+				.click();
+			await expect(
+				calendar.getByText( 'Alpha Public Manual', { exact: true } )
+			).toHaveCount( 0 );
+		} finally {
+			for ( const row of fixture.rows ?? [] ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_documents/${ row.id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			for ( const field of [ fixture.field, fixture.due ] ) {
+				await deleteIfCreated(
+					requestUtils,
+					field && `/wp/v2/crtxt_fields/${ field.id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
 	test( 'keeps an unsized public title column within a mobile viewport', async ( {
 		page,
 		requestUtils,
