@@ -30,7 +30,7 @@ import {
 	canMoveOnCalendar,
 	dateValueForDay,
 	shiftDateValue,
-} from './calendarMoves';
+} from '../dateLayouts/dateMoves';
 
 const DRAG_ACTIVATION_DISTANCE = 5;
 
