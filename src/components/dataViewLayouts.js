@@ -1,5 +1,5 @@
 // The layouts a collection view can use. Table, grid and list are DataViews
-// layouts. Board and calendar are Cortext's own
+// layouts. Board, calendar and timeline are Cortext's own
 // (tech-debt.md#td-dataviews-custom-layouts): DataViews has no way to
 // register a layout, so these views hand DataViews a grid view for its
 // toolbar (search, filters, view options) and Cortext renders the rest.
@@ -13,11 +13,18 @@ import {
 	formatListBulletsRTL,
 } from '@wordpress/icons';
 
+import { timelineIcon } from './timeline/timelineIcon';
+
 export const BOARD_LAYOUT_TYPE = 'board';
 export const CALENDAR_LAYOUT_TYPE = 'calendar';
+export const TIMELINE_LAYOUT_TYPE = 'timeline';
 
 // Layouts Cortext draws itself. They show every row at once, with no pages.
-const CORTEXT_LAYOUT_TYPES = [ BOARD_LAYOUT_TYPE, CALENDAR_LAYOUT_TYPE ];
+const CORTEXT_LAYOUT_TYPES = [
+	BOARD_LAYOUT_TYPE,
+	CALENDAR_LAYOUT_TYPE,
+	TIMELINE_LAYOUT_TYPE,
+];
 
 export const DATA_VIEW_LAYOUT_TYPES = [
 	'table',
@@ -52,6 +59,8 @@ export function layoutLabel( type ) {
 			return __( 'Board', 'cortext' );
 		case CALENDAR_LAYOUT_TYPE:
 			return __( 'Calendar', 'cortext' );
+		case TIMELINE_LAYOUT_TYPE:
+			return __( 'Timeline', 'cortext' );
 		default:
 			return __( 'Table', 'cortext' );
 	}
@@ -73,6 +82,8 @@ export function layoutIcon( type ) {
 			return columns;
 		case CALENDAR_LAYOUT_TYPE:
 			return calendar;
+		case TIMELINE_LAYOUT_TYPE:
+			return timelineIcon;
 		default:
 			return blockTable;
 	}

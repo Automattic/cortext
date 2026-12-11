@@ -1202,6 +1202,31 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		);
 	}
 
+	public function test_view_with_builds_a_grouped_timeline_from_property_titles(): void {
+		$tasks_id = $this->seed_fixture_collection(
+			'tasks',
+			array(
+				'Status' => 'text',
+				'Due'    => 'date',
+			),
+			array()
+		);
+		$id       = fn( string $title ): string => 'field-' . $this->field_id_by_title( $tasks_id, $title );
+
+		$view = $this->invoke_seeder_method(
+			'view_with',
+			$tasks_id,
+			array(
+				'groupBy'  => 'Status',
+				'timeline' => array( 'dateField' => 'Due' ),
+			)
+		);
+
+		$this->assertSame( 'timeline', $view['type'] );
+		$this->assertSame( array( 'timeline' => array( 'dateField' => $id( 'Due' ) ) ), $view['layoutByType'] );
+		$this->assertSame( $id( 'Status' ), $view['groupBy']['field'] );
+	}
+
 	public function test_data_view_block_keeps_a_calendar_view(): void {
 		$markup = $this->invoke_seeder_method(
 			'data_view_block',

@@ -216,6 +216,7 @@ final class ViewConfig {
 			'list'     => __( 'List', 'cortext' ),
 			'board'    => __( 'Board', 'cortext' ),
 			'calendar' => __( 'Calendar', 'cortext' ),
+			'timeline' => __( 'Timeline', 'cortext' ),
 			default    => __( 'Table', 'cortext' ),
 		};
 	}
