@@ -1,4 +1,4 @@
-import { useMemo, useState } from '@wordpress/element';
+import { forwardRef, useMemo, useState } from '@wordpress/element';
 import { Button, Dropdown, VisuallyHidden } from '@wordpress/components';
 import { useInstanceId } from '@wordpress/compose';
 import { getSettings } from '@wordpress/date';
@@ -22,7 +22,7 @@ import {
 // A month shows this many rows on a day before the rest go behind "more".
 const MONTH_MAX_LANES = 3;
 
-function dayLabel( day ) {
+export function dayLabel( day ) {
 	/* translators: PHP date format for a day in the calendar, see https://www.php.net/manual/datetime.format.php */
 	return formatDay( __( 'l, F j', 'cortext' ), day );
 }
@@ -57,29 +57,63 @@ function titleFor( scale, weeks, anchor ) {
 
 // A row's card on the calendar. A datetime shows its start time, and screen
 // readers hear the days it covers, which the grid only shows by position.
-function CalendarCard( { entry, cardProps } ) {
+// A row without a date has an entry with no days.
+export const CalendarCard = forwardRef( function Card(
+	{ entry, cardProps, isDragging, ...props },
+	ref
+) {
 	return (
 		<BoardCard
+			ref={ ref }
 			item={ entry.row }
-			className="cortext-calendar__card"
+			// While its copy is dragged, the card holds its place as an outline.
+			className={
+				'cortext-calendar__card' +
+				( isDragging
+					? ' cortext-drop-placeholder cortext-drop-placeholder--card'
+					: '' )
+			}
 			before={
-				<>
-					{ entry.time && entry.start === entry.end ? (
-						<span className="cortext-calendar__time">
-							{ formatClock( entry.time, {
-								hour12: cardProps.hour12,
-							} ) }
-						</span>
-					) : null }
-					<VisuallyHidden>{ rangeLabel( entry ) }</VisuallyHidden>
-				</>
+				entry.start ? (
+					<>
+						{ entry.time && entry.start === entry.end ? (
+							<span className="cortext-calendar__time">
+								{ formatClock( entry.time, {
+									hour12: cardProps.hour12,
+								} ) }
+							</span>
+						) : null }
+						<VisuallyHidden>{ rangeLabel( entry ) }</VisuallyHidden>
+					</>
+				) : null
 			}
 			{ ...cardProps }
+			{ ...props }
 		/>
+	);
+} );
+
+function CalendarDay( { className, style, children } ) {
+	return (
+		<div className={ className } style={ style }>
+			{ children }
+		</div>
 	);
 }
 
-function DayMore( { day, more, cardProps } ) {
+// The pieces the app swaps for ones that drag and drop. A card gets a
+// `dragId` unique on screen, since a range shows once per week it crosses,
+// and where it sits: its `segment` of a `week`, or the `day` whose list it
+// is in.
+const DEFAULT_COMPONENTS = {
+	Card: ( { dragId, segment, week, day, ...props } ) => (
+		<CalendarCard { ...props } />
+	),
+	Day: CalendarDay,
+};
+
+function DayMore( { day, more, cardProps, components } ) {
+	const { Card } = components;
 	return (
 		<Dropdown
 			className="cortext-calendar__more"
@@ -115,9 +149,11 @@ function DayMore( { day, more, cardProps } ) {
 						{ dayLabel( day ) }
 					</h3>
 					{ more.entries.map( ( entry ) => (
-						<CalendarCard
+						<Card
 							key={ entry.row.id }
+							dragId={ `more:${ day }:${ entry.row.id }` }
 							entry={ entry }
+							day={ day }
 							cardProps={ cardProps }
 						/>
 					) ) }
@@ -127,7 +163,16 @@ function DayMore( { day, more, cardProps } ) {
 	);
 }
 
-function CalendarWeek( { week, entries, scale, anchor, today, cardProps } ) {
+function CalendarWeek( {
+	week,
+	entries,
+	scale,
+	anchor,
+	today,
+	cardProps,
+	components,
+} ) {
+	const { Card, Day } = components;
 	const { segments, more, lanes } = useMemo(
 		() =>
 			layoutWeek( week, entries, {
@@ -166,8 +211,9 @@ function CalendarWeek( { week, entries, scale, anchor, today, cardProps } ) {
 					className += ' is-outside';
 				}
 				return (
-					<div
+					<Day
 						key={ day }
+						day={ day }
 						className={ className }
 						style={ { gridColumn: column + 1, gridRow: '1 / -1' } }
 					>
@@ -177,7 +223,7 @@ function CalendarWeek( { week, entries, scale, anchor, today, cardProps } ) {
 						>
 							{ formatDay( 'j', day ) }
 						</span>
-					</div>
+					</Day>
 				);
 			} ) }
 			{ segments.map( ( segment ) => {
@@ -199,8 +245,11 @@ function CalendarWeek( { week, entries, scale, anchor, today, cardProps } ) {
 							gridRow: segment.lane + 2,
 						} }
 					>
-						<CalendarCard
+						<Card
+							dragId={ `${ week[ 0 ] }:${ segment.entry.row.id }` }
 							entry={ segment.entry }
+							segment={ segment }
+							week={ week }
 							cardProps={ cardProps }
 						/>
 					</div>
@@ -220,6 +269,7 @@ function CalendarWeek( { week, entries, scale, anchor, today, cardProps } ) {
 							day={ week[ column ] }
 							more={ dayMore }
 							cardProps={ cardProps }
+							components={ components }
 						/>
 					</div>
 				) : null
@@ -234,6 +284,7 @@ function CalendarWeek( { week, entries, scale, anchor, today, cardProps } ) {
 // own settings. Rows without a date wait in a side panel.
 //
 // The month on screen is not part of the view: the calendar opens on today.
+// `components` swaps in cards and days that drag and drop.
 export default function CalendarView( {
 	view,
 	layout,
@@ -241,6 +292,7 @@ export default function CalendarView( {
 	rows,
 	onOpenRow,
 	onChangeSettings,
+	components = DEFAULT_COMPONENTS,
 } ) {
 	const today = siteToday();
 	const [ anchor, setAnchor ] = useState( today );
@@ -382,6 +434,7 @@ export default function CalendarView( {
 							anchor={ anchor }
 							today={ today }
 							cardProps={ cardProps }
+							components={ components }
 						/>
 					) ) }
 				</div>
@@ -395,11 +448,11 @@ export default function CalendarView( {
 							{ __( 'Without a date', 'cortext' ) }
 						</h3>
 						{ undated.map( ( row ) => (
-							<BoardCard
+							<components.Card
 								key={ row.id }
-								item={ row }
-								className="cortext-calendar__card"
-								{ ...cardProps }
+								dragId={ `undated:${ row.id }` }
+								entry={ { row } }
+								cardProps={ cardProps }
 							/>
 						) ) }
 					</section>

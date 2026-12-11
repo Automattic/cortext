@@ -82,6 +82,9 @@
 	}
 
 	&__day {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
 		box-sizing: border-box;
 		padding: $grid-unit-05;
 
@@ -91,6 +94,24 @@
 
 		&.is-outside {
 			background: var(--cortext-gray-100);
+		}
+
+		&.is-drop-target {
+			box-shadow: inset 0 0 0 2px var(--cortext-accent);
+		}
+	}
+
+	// A day's "+" shows on hover, and stays reachable by keyboard.
+	&__new-row.components-button {
+		opacity: 0;
+
+		@media (hover: none) {
+			opacity: 1;
+		}
+
+		&:focus-visible,
+		.cortext-calendar__day:hover & {
+			opacity: 1;
 		}
 	}
 
@@ -162,6 +183,13 @@
 		.cortext-board__card-fields {
 			padding: 0 $grid-unit-10 $grid-unit-05;
 		}
+	}
+
+	// A dragged card's place: only its outline shows.
+	&__card.cortext-board__card.cortext-drop-placeholder {
+		border-color: transparent;
+		background: none;
+		box-shadow: none;
 	}
 
 	&__item.continues-before &__card {

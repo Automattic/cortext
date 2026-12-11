@@ -60,7 +60,7 @@ import {
 	resolveBoardGroupField,
 } from './board/boardColumns';
 import { placeRow } from './board/boardMoves';
-import CalendarView from './calendar/CalendarView';
+import CalendarLayout from './calendar/CalendarLayout';
 import CalendarSettings from './calendar/CalendarSettings';
 import { resolveCalendarDateField } from './calendar/calendarGrid';
 import { postRowReorder } from './rowsManualOrder';
@@ -170,7 +170,7 @@ import {
 // A board or a calendar has no pages, so its view options leave out the page
 // size.
 const CORTEXT_LAYOUT_DATA_VIEWS_CONFIG = { perPageSizes: [] };
-const BOARD_MOVE_NOTICE_ID = 'cortext-board-move-failed';
+const CARD_MOVE_NOTICE_ID = 'cortext-card-move-failed';
 const BULK_LIFECYCLE_CONCURRENCY = 4;
 // Cell saves patch their row from the save response, then the page is read
 // again once edits pause, so totals, order, formulas and other rows catch up.
@@ -693,8 +693,9 @@ export default function CollectionDataViews( {
 	// every archive or trash waits for them instead of racing them to the
 	// server, including one started from the sidebar on this collection.
 	const pendingRowFieldSaves = useRef( new Set() );
-	// Board drops save one at a time on this chain, which never rejects.
-	const boardMovesRef = useRef( Promise.resolve() );
+	// Board and calendar drops save one at a time on this chain, which never
+	// rejects.
+	const cardMovesRef = useRef( Promise.resolve() );
 	const {
 		flushActiveEditor,
 		lockEditors,
@@ -704,7 +705,7 @@ export default function CollectionDataViews( {
 	useEffect(
 		() =>
 			registerPendingSaves( async () => {
-				await boardMovesRef.current;
+				await cardMovesRef.current;
 				const results = await Promise.allSettled( [
 					...pendingRowFieldSaves.current,
 				] );
@@ -715,11 +716,11 @@ export default function CollectionDataViews( {
 		[ registerPendingSaves ]
 	);
 	const rowSaveRefreshTimer = useRef( null );
-	// Board drops still waiting to save. A refresh before they're done would
-	// show their cards back in their old columns. A read already under way
+	// Board and calendar drops still waiting to save. A refresh before
+	// they're done would show their cards back where they were. A read already under way
 	// when a drop lands can still do that for a moment; the refresh after the
 	// last drop puts the card back.
-	const pendingBoardMoves = useRef( 0 );
+	const pendingCardMoves = useRef( 0 );
 	const scheduleRowSaveRefresh = useCallback( () => {
 		clearTimeout( rowSaveRefreshTimer.current );
 		rowSaveRefreshTimer.current = setTimeout( () => {
@@ -727,7 +728,7 @@ export default function CollectionDataViews( {
 			// The last save to settle schedules the refresh again.
 			if (
 				pendingRowFieldSaves.current.size > 0 ||
-				pendingBoardMoves.current > 0
+				pendingCardMoves.current > 0
 			) {
 				return;
 			}
@@ -788,6 +789,7 @@ export default function CollectionDataViews( {
 		! view?.sort?.field || view.sort.field === MANUAL_SORT_ID;
 	const rowsDataRef = useRef( data );
 	rowsDataRef.current = data;
+	// A card dropped on the calendar takes the dates of the day it lands on.
 	// A card dropped on the board takes its column's value and, when the
 	// view is ordered by hand, the place it was dropped at. The card moves at
 	// once; the saves go out one drop at a time, so each drop's neighbors
@@ -795,7 +797,7 @@ export default function CollectionDataViews( {
 	// reads the rows again only once the last drop is saved. When the value
 	// can't be saved the card goes back; when only the place can't, the card
 	// stays in its new column and that read puts it where the server has it.
-	const moveBoardRow = useCallback(
+	const moveCardRow = useCallback(
 		( row, fieldId, value, position ) => {
 			let nextData = rowsDataRef.current;
 			if ( value !== undefined ) {
@@ -812,7 +814,7 @@ export default function CollectionDataViews( {
 				nextData = placeRow( nextData, row.id, position );
 			}
 			mutateRows( nextData );
-			pendingBoardMoves.current += 1;
+			pendingCardMoves.current += 1;
 
 			const save = async () => {
 				try {
@@ -836,7 +838,7 @@ export default function CollectionDataViews( {
 					);
 					createErrorNotice(
 						__( "Couldn't move the card.", 'cortext' ),
-						{ id: BOARD_MOVE_NOTICE_ID, type: 'snackbar' }
+						{ id: CARD_MOVE_NOTICE_ID, type: 'snackbar' }
 					);
 					return;
 				}
@@ -853,18 +855,18 @@ export default function CollectionDataViews( {
 				} catch {
 					createErrorNotice(
 						__( "Couldn't keep the card's place.", 'cortext' ),
-						{ id: BOARD_MOVE_NOTICE_ID, type: 'snackbar' }
+						{ id: CARD_MOVE_NOTICE_ID, type: 'snackbar' }
 					);
 				}
 			};
 			const settle = () => {
-				pendingBoardMoves.current -= 1;
+				pendingCardMoves.current -= 1;
 				scheduleRowSaveRefresh();
 			};
-			boardMovesRef.current = boardMovesRef.current
+			cardMovesRef.current = cardMovesRef.current
 				.then( save )
 				.then( settle );
-			return boardMovesRef.current;
+			return cardMovesRef.current;
 		},
 		[
 			collectionId,
@@ -961,6 +963,21 @@ export default function CollectionDataViews( {
 			} }
 			presetMeta={ presetMeta }
 			presentation="board-column"
+		/>
+	);
+	// A calendar day creates rows on its date, and opens them like the board.
+	const renderCalendarNewRow = ( presetMeta, label ) => (
+		<DataViewNewRowButton
+			collectionId={ collectionId }
+			view={ view }
+			fields={ fields }
+			onCreated={ ( created ) => {
+				onCreated( created );
+				requestOpenRow( created );
+			} }
+			presetMeta={ presetMeta }
+			presentation="calendar-day"
+			label={ label }
 		/>
 	);
 
@@ -2353,7 +2370,7 @@ export default function CollectionDataViews( {
 				rows={ dataFiltered }
 				optionOverrides={ optionOverrides }
 				onOpenRow={ requestOpenRow }
-				onMoveRow={ moveBoardRow }
+				onMoveRow={ moveCardRow }
 				canPlaceByHand={ canPlaceBoardCards }
 				renderNewRow={ renderBoardNewRow }
 				filters={ view?.filters }
@@ -2362,13 +2379,16 @@ export default function CollectionDataViews( {
 		);
 	} else if ( isCalendarLayout ) {
 		ownLayout = (
-			<CalendarView
+			<CalendarLayout
 				view={ dataViewsView }
 				layout={ view?.layout }
 				fields={ availableFields }
 				rows={ dataFiltered }
 				onOpenRow={ requestOpenRow }
 				onChangeSettings={ onChangeLayoutSettings }
+				onMoveRow={ moveCardRow }
+				renderNewRow={ renderCalendarNewRow }
+				filters={ view?.filters }
 			/>
 		);
 	}
