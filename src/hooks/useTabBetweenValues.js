@@ -7,14 +7,14 @@ import { useRefEffect } from '@wordpress/compose';
 // disabled, so they aren't stops.
 const VALUE_SELECTOR =
 	'.cortext-editable-cell__shell[role="button"], .cortext-cell-checkbox input:not([disabled])';
-const CARDS_SELECTOR = '.cortext-board, .cortext-calendar';
+const CARDS_SELECTOR = '.cortext-board, .cortext-calendar, .cortext-timeline';
 const STOP_SELECTOR = `${ VALUE_SELECTOR }, .cortext-title-cell__open`;
 
 /**
  * Moves focus to the editable value before or after an element, in the
  * order they show on screen. The value takes focus without opening.
  *
- * Board and calendar cards leave empty values out and have buttons
+ * Board, calendar and timeline cards leave empty values out and have buttons
  * between the rest, so Tab doesn't jump from value to value there.
  *
  * @param {Element} from      Where to start: a value, or the cell around it.

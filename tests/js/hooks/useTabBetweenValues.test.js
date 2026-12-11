@@ -107,7 +107,11 @@ describe( 'useTabBetweenValues', () => {
 		expect( pressTab( { ctrlKey: true } ) ).toBe( true );
 		unmount();
 
-		for ( const layout of [ 'cortext-board', 'cortext-calendar' ] ) {
+		for ( const layout of [
+			'cortext-board',
+			'cortext-calendar',
+			'cortext-timeline',
+		] ) {
 			const cards = render( <Cards layout={ layout } /> );
 			const one = screen.getByRole( 'button', { name: 'One' } );
 			one.focus();

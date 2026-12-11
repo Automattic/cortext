@@ -307,6 +307,7 @@ describe( 'dataViewAdapter', () => {
 			list: [],
 			board: [],
 			calendar: [],
+			timeline: [],
 		} );
 	} );
 
@@ -641,6 +642,28 @@ describe( 'dataViewAdapter', () => {
 			);
 
 			expect( next.layout ).toEqual( { previewSize: 230 } );
+		} );
+	} );
+	describe( 'timeline', () => {
+		it( 'hands DataViews an unpaged grid that keeps its groups', () => {
+			const view = adaptViewForDataViews( {
+				...canonicalView,
+				type: 'timeline',
+				layout: { dateField: 'field-3', scale: 'quarter' },
+				groupBy: { field: 'field-1', direction: 'asc' },
+			} );
+
+			expect( view.type ).toBe( 'grid' );
+			expect( view.groupBy ).toEqual( {
+				field: 'field-1',
+				direction: 'asc',
+			} );
+			expect( view.page ).toBeUndefined();
+			expect( view.layoutByType.timeline ).toEqual( {
+				previewSize: 230,
+				dateField: 'field-3',
+				scale: 'quarter',
+			} );
 		} );
 	} );
 } );
