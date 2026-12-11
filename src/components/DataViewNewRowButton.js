@@ -51,7 +51,8 @@ function prefillFromFilters( filters, fieldIds ) {
 }
 
 // `presetMeta` sets values on the new row ahead of the filter prefill, like
-// the value of the board column the row is created in.
+// the value of the board column the row is created in. On a calendar day the
+// button is a small "+" named by `label`, without the templates menu.
 export default function DataViewNewRowButton( {
 	collectionId,
 	view,
@@ -60,6 +61,7 @@ export default function DataViewNewRowButton( {
 	disabled,
 	presetMeta,
 	presentation = 'footer',
+	label,
 } ) {
 	const [ isCreating, setIsCreating ] = useState( false );
 	const [ isCreatingTemplate, setIsCreatingTemplate ] = useState( false );
@@ -282,6 +284,25 @@ export default function DataViewNewRowButton( {
 			onClose={ () => setIsManagingTemplates( false ) }
 		/>
 	) : null;
+
+	if ( presentation === 'calendar-day' ) {
+		return (
+			<>
+				<Button
+					className="cortext-calendar__new-row"
+					size="small"
+					icon={ plus }
+					label={ label }
+					onClick={ () =>
+						createRow( defaultTemplate, { fallbackToBlank: true } )
+					}
+					isBusy={ isCreating }
+					disabled={ disabled || isCreating || ! collectionId }
+				/>
+				{ notice }
+			</>
+		);
+	}
 
 	if ( presentation === 'grid-card' ) {
 		return (
