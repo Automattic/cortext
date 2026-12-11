@@ -24,7 +24,7 @@ import { addDays, daysBetween } from '../../utils/siteDay';
 import { TITLE_FIELD_ID } from '../dataViewColumns';
 import { valueMatchesFilters } from '../groupedFilters';
 import CalendarView, { CalendarCard, dayLabel } from './CalendarView';
-import { resolveCalendarDateField } from './calendarGrid';
+import { calendarDateType, resolveCalendarDateField } from './calendarGrid';
 import { calendarKeyboardCoordinates } from './calendarKeyboard';
 import {
 	canMoveOnCalendar,
@@ -164,7 +164,7 @@ export default function CalendarLayout( {
 			if ( ! renderNewRow || ! canMoveOnCalendar( dateField ) ) {
 				return null;
 			}
-			const value = dateValueForDay( day, dateField.type );
+			const value = dateValueForDay( day, calendarDateType( dateField ) );
 			if ( ! valueMatchesFilters( dateField, value, filters ) ) {
 				return null;
 			}
@@ -269,7 +269,7 @@ export default function CalendarLayout( {
 			const { row } = moving.entry;
 			let value;
 			if ( ! moving.from ) {
-				value = dateValueForDay( to, dateField.type );
+				value = dateValueForDay( to, calendarDateType( dateField ) );
 			} else {
 				const days = daysBetween( moving.from, to );
 				if ( days === 0 ) {
@@ -277,7 +277,7 @@ export default function CalendarLayout( {
 				}
 				value = shiftDateValue(
 					dateField.getValue( { item: row } ),
-					dateField.type,
+					calendarDateType( dateField ),
 					days
 				);
 			}

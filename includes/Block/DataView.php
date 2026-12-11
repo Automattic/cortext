@@ -156,7 +156,7 @@ final class DataView {
 
 		$saved_view = SavedViewToken::args_for( $collection_id, $view );
 		$filters    = $row_query->expand_status_groups( $view['filters'] ?? array(), $schema );
-		$loads_all  = 'board' === ( $view['type'] ?? '' )
+		$loads_all  = in_array( $view['type'] ?? '', array( 'board', 'calendar' ), true )
 			|| ( ! empty( $group_by['field'] ) && null === $group )
 			|| is_wp_error( $row_query->compile_filters( $filters, $schema, $collection_id ) );
 

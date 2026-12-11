@@ -24,6 +24,10 @@ jest.mock( '@wordpress/dataviews/wp', () => {
 	};
 } );
 
+jest.mock( '../../../src/utils/siteDay', () => ( {
+	...jest.requireActual( '../../../src/utils/siteDay' ),
+	siteToday: () => '2026-12-10',
+} ) );
 jest.mock( '../../../src/hooks/usePublicRows', () => ( {
 	__esModule: true,
 	default: jest.fn(),
@@ -340,6 +344,37 @@ describe( 'PublicDataView', () => {
 			screen.getByRole( 'region', { name: 'In progress' } )
 		).toHaveTextContent( 'Write spec' );
 		expect( screen.queryByRole( 'button' ) ).toBeNull();
+	} );
+
+	it( 'renders a saved calendar without moving or creating', () => {
+		usePublicRows.mockReturnValue( {
+			data: [
+				{
+					id: 1,
+					title: { rendered: 'Launch' },
+					meta: { 'field-12': '2026-12-08/2026-12-09' },
+				},
+			],
+			fields: [ { id: 12, label: 'Due', type: 'date' } ],
+			isLoading: false,
+		} );
+
+		renderPublicDataView( {
+			type: 'calendar',
+			layout: { dateField: 'field-12' },
+		} );
+
+		expect( mockDataViews ).not.toHaveBeenCalled();
+		expect(
+			screen.getByRole( 'heading', { name: 'December 2026' } )
+		).toBeInTheDocument();
+		expect( screen.getByText( 'Launch' ) ).toBeInTheDocument();
+		expect(
+			screen.getByText( 'Tuesday, December 8 to Wednesday, December 9' )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: /^Move:|^New document/ } )
+		).toBeNull();
 	} );
 
 	it( 'shows a board with nothing to group by as a grid', () => {

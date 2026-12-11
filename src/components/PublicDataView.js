@@ -14,10 +14,13 @@ import {
 import {
 	BOARD_LAYOUT_TYPE,
 	DATA_VIEW_FIELD_LAYOUT_TYPES as DISPLAY_FIELD_LAYOUT_TYPES,
+	CALENDAR_LAYOUT_TYPE,
 	DATA_VIEW_LAYOUT_TYPES as PUBLIC_LAYOUT_TYPES,
 	normalizeLayoutType,
 } from './dataViewLayouts';
 import PublicBoard from './board/PublicBoard';
+import CalendarView from './calendar/CalendarView';
+import { resolveCalendarDateField } from './calendar/calendarGrid';
 import PublicViewTabs from './PublicViewTabs';
 import { resolveBoardGroupField } from './board/boardColumns';
 import { filterSortAndPaginateWithGroups } from './groupedFilters';
@@ -334,6 +337,29 @@ export default function PublicDataView( {
 				layout={ reconciledView.layout }
 				fields={ fields }
 				rows={ dataFiltered }
+			/>
+		);
+	}
+
+	// A calendar shows its saved month or week. Visitors can move between
+	// them and switch the scale, which only changes their own page. Without
+	// a date property left it falls back to the grid.
+	if (
+		reconciledView.type === CALENDAR_LAYOUT_TYPE &&
+		resolveCalendarDateField( fields, reconciledView.layout?.dateField )
+	) {
+		return (
+			<CalendarView
+				view={ dataViewsView }
+				layout={ reconciledView.layout }
+				fields={ fields }
+				rows={ dataFiltered }
+				onChangeSettings={ ( settings ) =>
+					onChangeView( {
+						...dataViewsView,
+						layout: { ...dataViewsView.layout, ...settings },
+					} )
+				}
 			/>
 		);
 	}
