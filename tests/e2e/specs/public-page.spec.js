@@ -834,6 +834,96 @@ test.describe( 'Public page rendering', () => {
 		}
 	} );
 
+	test( 'published timeline shows a bar for each row for anonymous visitors', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		const fixture = {};
+		const day = ( count ) => {
+			const date = new Date();
+			date.setUTCDate( date.getUTCDate() + count );
+			return date.toISOString().slice( 0, 10 );
+		};
+
+		try {
+			Object.assign(
+				fixture,
+				await createPublishedCollectionWithRows( requestUtils )
+			);
+			fixture.dates = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+				data: { title: 'Dates', type: 'date' },
+			} );
+			const datesKey = `field-${ fixture.dates.id }`;
+			await requestUtils.rest( {
+				method: 'POST',
+				path: `/wp/v2/crtxt_documents/${ fixture.rows[ 0 ].id }`,
+				data: {
+					meta: { [ datesKey ]: `${ day( -1 ) }/${ day( 4 ) }` },
+				},
+			} );
+
+			fixture.page = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `Public timeline ${ Date.now()
+						.toString( 36 )
+						.slice( -4 ) }`,
+					status: 'publish',
+					content: createDataViewBlockMarkup( fixture.collection.id, {
+						type: 'timeline',
+						layout: { dateField: datesKey },
+						layoutByType: { timeline: { dateField: datesKey } },
+					} ),
+				},
+			} );
+
+			await page.context().clearCookies( { name: /^wordpress_/ } );
+			const response = await page.goto(
+				`/cortext/${ fixture.page.slug }/`
+			);
+
+			expect( response?.status() ).toBe( 200 );
+			const timeline = page.locator( '.cortext-timeline' );
+			const alpha = timeline
+				.getByRole( 'listitem' )
+				.filter( { hasText: 'Alpha Public Manual' } );
+			await expect(
+				alpha.locator( '.cortext-timeline__bar' )
+			).toBeVisible();
+			await expect( timeline.getByRole( 'listitem' ) ).toHaveCount( 3 );
+			await expect(
+				page.locator(
+					'.cortext-timeline__handle, .cortext-timeline__row.is-new'
+				)
+			).toHaveCount( 0 );
+		} finally {
+			for ( const row of fixture.rows ?? [] ) {
+				await deleteIfCreated(
+					requestUtils,
+					`/wp/v2/crtxt_documents/${ row.id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.page && `/wp/v2/crtxt_documents/${ fixture.page.id }`
+			);
+			for ( const field of [ fixture.field, fixture.dates ] ) {
+				await deleteIfCreated(
+					requestUtils,
+					field && `/wp/v2/crtxt_fields/${ field.id }`
+				);
+			}
+			await deleteIfCreated(
+				requestUtils,
+				fixture.collection &&
+					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
 	test( 'keeps an unsized public title column within a mobile viewport', async ( {
 		page,
 		requestUtils,

@@ -329,6 +329,12 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 					'search' => 'needle',
 				),
 			),
+			'timeline'                => array(
+				array(
+					'type'   => 'timeline',
+					'search' => 'needle',
+				),
+			),
 			'unsortable group'        => array(
 				array(
 					'groupBy' => array( 'field' => 'field-999' ),
