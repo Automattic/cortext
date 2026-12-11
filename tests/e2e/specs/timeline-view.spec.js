@@ -114,6 +114,26 @@ async function savedView( page ) {
 	} );
 }
 
+async function rowMeta( requestUtils, rowId, key ) {
+	const record = await requestUtils.rest( {
+		path: `/wp/v2/crtxt_documents/${ rowId }`,
+		params: { context: 'edit' },
+	} );
+	return record.meta?.[ key ];
+}
+
+// Presses on `target` at `at` (0 to 1 across it) and moves `dx` pixels.
+async function dragBy( page, target, dx, { at = 0.5 } = {} ) {
+	const box = await target.boundingBox();
+	const x = box.x + box.width * at;
+	const y = box.y + box.height / 2;
+	await page.mouse.move( x, y );
+	await page.mouse.down();
+	await page.mouse.move( x + Math.sign( dx ) * 2, y, { steps: 2 } );
+	await page.mouse.move( x + dx, y, { steps: 8 } );
+	await page.mouse.up();
+}
+
 test.describe( 'Timeline view', () => {
 	let fixture;
 
@@ -232,7 +252,95 @@ test.describe( 'Timeline view', () => {
 		await expect(
 			canvas
 				.getByRole( 'region', { name: 'Shipped' } )
-				.getByRole( 'button', { name: 'Old release' } )
+				.getByRole( 'button', { name: 'Old release', exact: true } )
 		).toBeVisible();
+	} );
+
+	async function visitTimeline( admin, page, requestUtils ) {
+		const canvas = await visit( admin, page, requestUtils, {
+			type: 'timeline',
+			layout: { dateField: fixture.datesKey },
+			layoutByType: { timeline: { dateField: fixture.datesKey } },
+		} );
+		await expect( canvas.locator( '.cortext-timeline' ) ).toBeVisible();
+		return canvas;
+	}
+
+	test( 'moves and resizes a bar with the mouse and the keyboard', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitTimeline( admin, page, requestUtils );
+		const review = fixture.rows[ 0 ];
+		const range = ( from, to ) =>
+			`${ daysFromToday( from ) }/${ daysFromToday( to ) }`;
+
+		// The month scale is 16 pixels a day.
+		await dragBy(
+			page,
+			canvas.getByRole( 'button', { name: 'Move Design review' } ),
+			48
+		);
+		await expect
+			.poll( () => rowMeta( requestUtils, review.id, fixture.datesKey ) )
+			.toBe( range( 1, 6 ) );
+
+		await dragBy(
+			page,
+			canvas.getByRole( 'button', { name: 'End of Design review' } ),
+			32
+		);
+		await expect
+			.poll( () => rowMeta( requestUtils, review.id, fixture.datesKey ) )
+			.toBe( range( 1, 8 ) );
+
+		await canvas
+			.getByRole( 'button', { name: 'Start of Design review' } )
+			.focus();
+		await page.keyboard.press( 'ArrowLeft' );
+		await expect
+			.poll( () => rowMeta( requestUtils, review.id, fixture.datesKey ) )
+			.toBe( range( 0, 8 ) );
+		await expect(
+			canvas.getByRole( 'button', { name: 'Start of Design review' } )
+		).toBeFocused();
+
+		await canvas
+			.getByRole( 'button', { name: 'Move Design review' } )
+			.focus();
+		await page.keyboard.press( 'Shift+ArrowLeft' );
+		await expect
+			.poll( () => rowMeta( requestUtils, review.id, fixture.datesKey ) )
+			.toBe( range( -7, 1 ) );
+	} );
+
+	test( 'gives a row without dates the ones drawn on its track', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitTimeline( admin, page, requestUtils );
+		const today = await canvas
+			.locator( '.cortext-timeline__today' )
+			.boundingBox();
+		const someday = await canvas
+			.getByRole( 'listitem' )
+			.filter( { hasText: 'Someday' } )
+			.boundingBox();
+		const y = someday.y + someday.height / 2;
+
+		// From two days after today to four days after.
+		await page.mouse.move( today.x + 2 * 16 + 4, y );
+		await page.mouse.down();
+		await page.mouse.move( today.x + 3 * 16, y, { steps: 3 } );
+		await page.mouse.move( today.x + 4 * 16 + 4, y, { steps: 6 } );
+		await page.mouse.up();
+
+		await expect
+			.poll( () =>
+				rowMeta( requestUtils, fixture.rows[ 3 ].id, fixture.datesKey )
+			)
+			.toBe( `${ daysFromToday( 2 ) }/${ daysFromToday( 4 ) }` );
 	} );
 } );
