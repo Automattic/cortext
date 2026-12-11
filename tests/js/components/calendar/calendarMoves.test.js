@@ -4,6 +4,7 @@ import {
 	canMoveOnCalendar,
 	dateValueForDay,
 	shiftDateEdge,
+	shiftDatePair,
 	shiftDateValue,
 } from '../../../../src/components/dateLayouts/dateMoves';
 import { grabbedDay } from '../../../../src/components/calendar/CalendarLayout';
@@ -99,6 +100,42 @@ describe( 'shiftDateEdge', () => {
 				1
 			)
 		).toBe( '2026-12-08T09:00:00/2026-12-10T17:00:00' );
+	} );
+} );
+
+describe( 'shiftDatePair', () => {
+	const types = { startType: 'date', endType: 'date' };
+	const pair = { start: '2026-12-08', end: '2026-12-12' };
+	const entry = { start: '2026-12-08', end: '2026-12-12' };
+
+	it( 'moves both dates', () => {
+		expect( shiftDatePair( pair, types, entry, 'move', 3 ) ).toEqual( {
+			start: '2026-12-11',
+			end: '2026-12-15',
+		} );
+	} );
+
+	it( 'moves one end, never past the other', () => {
+		expect( shiftDatePair( pair, types, entry, 'start', 9 ) ).toEqual( {
+			start: '2026-12-12',
+			end: '2026-12-12',
+		} );
+		expect( shiftDatePair( pair, types, entry, 'end', -9 ) ).toEqual( {
+			start: '2026-12-08',
+			end: '2026-12-08',
+		} );
+	} );
+
+	it( 'gives an empty end a date when it moves', () => {
+		expect(
+			shiftDatePair(
+				{ start: '2026-12-08', end: null },
+				types,
+				{ start: '2026-12-08', end: '2026-12-08' },
+				'end',
+				2
+			)
+		).toEqual( { start: '2026-12-08', end: '2026-12-10' } );
 	} );
 } );
 

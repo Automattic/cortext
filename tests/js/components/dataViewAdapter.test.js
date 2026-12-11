@@ -649,7 +649,11 @@ describe( 'dataViewAdapter', () => {
 			const view = adaptViewForDataViews( {
 				...canonicalView,
 				type: 'timeline',
-				layout: { dateField: 'field-3', scale: 'quarter' },
+				layout: {
+					dateField: 'field-3',
+					endField: 'field-4',
+					scale: 'quarter',
+				},
 				groupBy: { field: 'field-1', direction: 'asc' },
 			} );
 
@@ -662,6 +666,7 @@ describe( 'dataViewAdapter', () => {
 			expect( view.layoutByType.timeline ).toEqual( {
 				previewSize: 230,
 				dateField: 'field-3',
+				endField: 'field-4',
 				scale: 'quarter',
 			} );
 		} );

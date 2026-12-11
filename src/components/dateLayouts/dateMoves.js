@@ -1,7 +1,12 @@
 // The values a calendar or a timeline writes when a row moves to other days,
 // one end of its range moves, or a row is created on a day.
 import { joinDateRange, parseDateRange } from '../../utils/dateRange';
-import { addDays, partsToValue, siteParts } from '../../utils/siteDay';
+import {
+	addDays,
+	daysBetween,
+	partsToValue,
+	siteParts,
+} from '../../utils/siteDay';
 
 // A row moves on a calendar or a timeline by changing its date, so the date
 // has to be one people can edit: not Created or Last edited, a formula or a
@@ -50,6 +55,42 @@ export function shiftDateEdge( value, type, edge, days ) {
 	return edge === 'start'
 		? joinDateRange( moved, partsToValue( end.day, end.time, type ) )
 		: joinDateRange( partsToValue( start.day, start.time, type ), moved );
+}
+
+// The values of a range kept in two properties, `{ start, end }`, after it
+// moves (`mode` 'move') or one of its ends does by `days`. `entry` holds
+// the days the range covers now. An end that's empty is the start's day,
+// and moving it gives it one.
+export function shiftDatePair(
+	{ start, end },
+	{ startType, endType },
+	entry,
+	mode,
+	days
+) {
+	if ( mode === 'move' ) {
+		return {
+			start: shiftDateValue( start, startType, days ),
+			end: end ? shiftDateValue( end, endType, days ) : end,
+		};
+	}
+	const length = daysBetween( entry.start, entry.end );
+	if ( mode === 'start' ) {
+		return {
+			start: shiftDateValue( start, startType, Math.min( days, length ) ),
+			end,
+		};
+	}
+	const moved = Math.max( days, -length );
+	return {
+		start,
+		end: end
+			? shiftDateValue( end, endType, moved )
+			: dateValueForDay(
+					addDays( entry.start, Math.max( days, 0 ) ),
+					endType
+			  ),
+	};
 }
 
 // The value a row without a date takes when it lands on `day`, or that a

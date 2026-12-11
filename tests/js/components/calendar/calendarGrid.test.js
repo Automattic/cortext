@@ -114,6 +114,44 @@ describe( 'rowDays', () => {
 		).toEqual( { start: '2026-12-03', end: '2026-12-05', time: '23:30' } );
 	} );
 
+	it( 'ends on a second property when there is one', () => {
+		const dueField = {
+			id: 'field-2',
+			type: 'date',
+			getValue: ( { item } ) => item.meta?.[ 'field-2' ],
+		};
+		const kickoff = {
+			id: 7,
+			meta: { 'field-1': '2026-12-03', 'field-2': '2026-12-09' },
+		};
+		expect( rowDays( kickoff, dateField, dueField ) ).toEqual( {
+			start: '2026-12-03',
+			end: '2026-12-09',
+			time: null,
+		} );
+		// An end before the start, or none, is the start.
+		expect(
+			rowDays(
+				{
+					...kickoff,
+					meta: { 'field-1': '2026-12-03', 'field-2': '' },
+				},
+				dateField,
+				dueField
+			).end
+		).toBe( '2026-12-03' );
+		expect(
+			rowDays(
+				{
+					...kickoff,
+					meta: { 'field-1': '2026-12-03', 'field-2': '2026-12-01' },
+				},
+				dateField,
+				dueField
+			).end
+		).toBe( '2026-12-03' );
+	} );
+
 	it( 'skips rows without a date', () => {
 		expect( rowDays( row( 1, '' ), dateField ) ).toBeNull();
 		expect( rowDays( row( 1, undefined ), dateField ) ).toBeNull();

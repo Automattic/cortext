@@ -104,9 +104,10 @@ export function sanitizeLayoutForFields(
 	}
 
 	// A board grouped by a deleted property falls back to its default
-	// grouping, and a calendar by a deleted date to its default date.
+	// grouping, a calendar or timeline by a deleted date to its default
+	// date, and a timeline ending on a deleted date to the start's own end.
 	let propertyChanged = false;
-	for ( const key of [ 'groupField', 'dateField' ] ) {
+	for ( const key of [ 'groupField', 'dateField', 'endField' ] ) {
 		if ( layout[ key ] !== undefined && ! validSet.has( layout[ key ] ) ) {
 			delete nextLayout[ key ];
 			propertyChanged = true;

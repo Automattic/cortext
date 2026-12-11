@@ -11,7 +11,11 @@ import { __, isRTL, sprintf } from '@wordpress/i18n';
 import './timeline.scss';
 import { TITLE_FIELD_ID } from '../dataViewColumns';
 import { TIMELINE_SCALES } from '../dataViewAdapter';
-import { resolveDateField, rowDays } from '../dateLayouts/dateRows';
+import {
+	resolveDateField,
+	resolveEndField,
+	rowDays,
+} from '../dateLayouts/dateRows';
 import { formatDay, siteToday } from '../../utils/siteDay';
 import {
 	barGeometry,
@@ -159,7 +163,8 @@ function TimelineRow( { row, entry, span, cardProps, components } ) {
 }
 
 // Cortext's timeline layout: a row per document with a bar from the first
-// to the last day of its date property, on a week, month or quarter scale,
+// to the last day of its date property, or from its date property to its
+// `endField`, on a week, month or quarter scale,
 // in the groups of the view's group by. `view` is the DataViews view the
 // toolbar edits (properties in the side column, density, sort); `layout`
 // holds the timeline's own settings.
@@ -183,6 +188,7 @@ export default function TimelineView( {
 		: TIMELINE_SCALES[ 1 ];
 	const weekStartsOn = getSettings()?.l10n?.startOfWeek ?? 0;
 	const dateField = resolveDateField( fields, layout?.dateField );
+	const endField = resolveEndField( fields, layout?.endField, dateField );
 	const fieldsById = useMemo(
 		() => new Map( fields.map( ( field ) => [ field.id, field ] ) ),
 		[ fields ]
@@ -192,14 +198,14 @@ export default function TimelineView( {
 		const byRow = new Map();
 		if ( dateField ) {
 			for ( const row of rows ) {
-				const days = rowDays( row, dateField );
+				const days = rowDays( row, dateField, endField );
 				if ( days ) {
 					byRow.set( row.id, { row, ...days } );
 				}
 			}
 		}
 		return byRow;
-	}, [ rows, dateField ] );
+	}, [ rows, dateField, endField ] );
 	const span = useMemo(
 		() =>
 			timelineSpan( [ ...entries.values() ], today, scale, weekStartsOn ),

@@ -188,6 +188,15 @@ function layoutForDates( layout, scales ) {
 	return nextLayout;
 }
 
+// A timeline can also end its bars on a second date property, `endField`.
+function layoutForTimeline( layout ) {
+	const nextLayout = layoutForDates( layout, TIMELINE_SCALES );
+	if ( typeof layout?.endField === 'string' && layout.endField ) {
+		nextLayout.endField = layout.endField;
+	}
+	return nextLayout;
+}
+
 function defaultLayoutForType( type ) {
 	return cloneLayout( DEFAULT_LAYOUTS[ type ]?.layout );
 }
@@ -208,7 +217,7 @@ export function layoutForType( type, layout ) {
 		return layoutForDates( nextLayout, CALENDAR_SCALES );
 	}
 	if ( type === TIMELINE_LAYOUT_TYPE ) {
-		return layoutForDates( nextLayout, TIMELINE_SCALES );
+		return layoutForTimeline( nextLayout );
 	}
 
 	return nextLayout;
