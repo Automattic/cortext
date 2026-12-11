@@ -17,7 +17,12 @@ use WP_Post;
 
 final class PublicViewFields {
 
-	private const LAYOUT_TYPES = array( 'table', 'grid', 'list', 'board' );
+	private const LAYOUT_TYPES = array( 'table', 'grid', 'list', 'board', 'calendar' );
+
+	// Layouts that place rows by a date. Their cards show no image.
+	private const DATE_LAYOUT_TYPES = array( 'calendar' );
+
+	private const DATE_TYPES = array( 'date', 'datetime' );
 
 	private const BOARD_GROUP_TYPES = array( 'select', 'multiselect' );
 
@@ -150,8 +155,9 @@ final class PublicViewFields {
 			);
 		}
 
-		$keys = $columns;
-		if ( 'table' !== $type ) {
+		$keys    = $columns;
+		$by_date = in_array( $type, self::DATE_LAYOUT_TYPES, true );
+		if ( 'table' !== $type && ! $by_date ) {
 			$media  = $view['mediaField'] ?? ( in_array( $type, array( 'grid', 'board' ), true ) ? 'cover' : null );
 			$keys[] = is_string( $media ) && str_starts_with( $media, self::PREVIEW_PREFIX )
 				? substr( $media, strlen( self::PREVIEW_PREFIX ) )
@@ -167,8 +173,42 @@ final class PublicViewFields {
 		if ( self::can_nest( $view ) ) {
 			$keys[] = self::SUB_ITEMS;
 		}
+		if ( $by_date ) {
+			$keys[] = self::date_key( self::layout( $view, $type ), $field_ids );
+		}
 
 		return array_fill_keys( array_filter( $keys, 'is_string' ), true );
+	}
+
+	/**
+	 * A view's settings for its layout.
+	 *
+	 * @param array  $view Saved view.
+	 * @param string $type Layout type.
+	 */
+	private static function layout( array $view, string $type ): array {
+		$layout = $view['layout'] ?? $view['layoutByType'][ $type ] ?? null;
+		return is_array( $layout ) ? $layout : array();
+	}
+
+	/**
+	 * The date a layout places rows by: its saved one, otherwise the
+	 * collection's first date property, otherwise when rows were created.
+	 * Mirrors `resolveDateField`.
+	 *
+	 * @param array $layout    Settings of the layout.
+	 * @param int[] $field_ids The collection's field IDs.
+	 */
+	private static function date_key( array $layout, array $field_ids ): string {
+		if ( is_string( $layout['dateField'] ?? null ) ) {
+			return $layout['dateField'];
+		}
+		foreach ( $field_ids as $field_id ) {
+			if ( in_array( (string) get_post_meta( $field_id, 'type', true ), self::DATE_TYPES, true ) ) {
+				return "field-{$field_id}";
+			}
+		}
+		return 'created_at';
 	}
 
 	/**
@@ -198,7 +238,7 @@ final class PublicViewFields {
 	 * @param int[] $field_ids The collection's field IDs.
 	 */
 	private static function board_group_key( array $view, array $field_ids ): ?string {
-		$layout = is_array( $view['layout'] ?? null ) ? $view['layout'] : ( $view['layoutByType']['board'] ?? array() );
+		$layout = self::layout( $view, 'board' );
 		$saved  = $layout['groupField'] ?? null;
 		$status = null;
 		$select = null;
