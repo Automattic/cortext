@@ -4,7 +4,7 @@ import {
 	canMoveOnCalendar,
 	dateValueForDay,
 	shiftDateValue,
-} from '../../../../src/components/calendar/calendarMoves';
+} from '../../../../src/components/dateLayouts/dateMoves';
 import { grabbedDay } from '../../../../src/components/calendar/CalendarLayout';
 import { nextDayRect } from '../../../../src/components/calendar/calendarKeyboard';
 
