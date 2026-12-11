@@ -138,6 +138,26 @@ final class Test_Public_View_Fields extends BaseTestCase {
 		);
 	}
 
+	public function test_a_calendar_shows_its_cards_and_the_date_it_goes_by(): void {
+		$text  = $this->create_field( 'text' );
+		$start = $this->create_field( 'date' );
+		$due   = $this->create_field( 'datetime' );
+		$ids   = array( $text, $start, $due );
+		$view  = array(
+			'type'         => 'calendar',
+			'mediaField'   => 'cover',
+			'fieldsByType' => array( 'calendar' => array( "field-{$text}" ) ),
+		);
+
+		$this->assertSame(
+			array( 'title', "field-{$text}", "field-{$due}" ),
+			$this->keys_shown( $view + array( 'layout' => array( 'dateField' => "field-{$due}" ) ), $ids )
+		);
+		// Without a saved date it goes by the first one, or by Created.
+		$this->assertSame( array( 'title', "field-{$text}", "field-{$start}" ), $this->keys_shown( $view, $ids ) );
+		$this->assertSame( array( 'title', "field-{$text}", 'created_at' ), $this->keys_shown( $view, array( $text ) ) );
+	}
+
 	public function test_cards_show_their_files_preview_and_a_list_shows_no_cover_by_default(): void {
 		$source_id = $this->create_document(
 			$this->data_view(
@@ -211,6 +231,11 @@ final class Test_Public_View_Fields extends BaseTestCase {
 	private function enter_password( string $password ): void {
 		require_once ABSPATH . WPINC . '/class-phpass.php';
 		$_COOKIE[ 'wp-postpass_' . COOKIEHASH ] = ( new \PasswordHash( 8, true ) )->HashPassword( $password );
+	}
+
+	private function keys_shown( array $view, array $field_ids ): array {
+		$source = $this->create_document( $this->data_view( self::COLLECTION_ID, $view ) );
+		return array_keys( PublicViewFields::for_source( PublicViewFields::source_token( $source ), self::COLLECTION_ID, $field_ids ) );
 	}
 
 	private function create_user( string $role ): int {
