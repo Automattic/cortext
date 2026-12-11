@@ -1,9 +1,11 @@
 import { COVER_FIELD_ID, MIN_WIDTHS, TITLE_FIELD_ID } from './dataViewColumns';
 import {
 	BOARD_LAYOUT_TYPE,
+	CALENDAR_LAYOUT_TYPE,
 	DATA_VIEW_FIELD_LAYOUT_TYPES,
 	DATA_VIEW_LAYOUT_TYPES,
 	dataViewsLayoutType,
+	isCortextLayout,
 	normalizeLayoutType,
 } from './dataViewLayouts';
 
@@ -18,6 +20,7 @@ export const DEFAULT_LAYOUTS = {
 };
 
 export const BOARD_STATUS_COLUMNS = [ 'options', 'groups' ];
+export const CALENDAR_SCALES = [ 'month', 'week' ];
 
 const DEFAULT_TABLE_TITLE_WIDTH = 320;
 const UNSUPPORTED_DATAVIEWS_KEYS = [ 'infiniteScrollEnabled', 'startPosition' ];
@@ -164,6 +167,25 @@ function layoutForBoard( layout ) {
 	return nextLayout;
 }
 
+// `dateField` and `scale` are the calendar's own settings. The grid's
+// density sets the space around its cards.
+function layoutForCalendar( layout ) {
+	const sourceLayout = cloneLayout( layout );
+	const nextLayout = layoutForGridDataViews( sourceLayout );
+
+	if (
+		typeof sourceLayout.dateField === 'string' &&
+		sourceLayout.dateField
+	) {
+		nextLayout.dateField = sourceLayout.dateField;
+	}
+	if ( CALENDAR_SCALES.includes( sourceLayout.scale ) ) {
+		nextLayout.scale = sourceLayout.scale;
+	}
+
+	return nextLayout;
+}
+
 function defaultLayoutForType( type ) {
 	return cloneLayout( DEFAULT_LAYOUTS[ type ]?.layout );
 }
@@ -179,6 +201,9 @@ export function layoutForType( type, layout ) {
 	}
 	if ( type === BOARD_LAYOUT_TYPE ) {
 		return layoutForBoard( nextLayout );
+	}
+	if ( type === CALENDAR_LAYOUT_TYPE ) {
+		return layoutForCalendar( nextLayout );
 	}
 
 	return nextLayout;
@@ -263,11 +288,11 @@ function withActiveLayout( view, type, layoutByType, fieldsByType, options ) {
 	delete next.showTitle;
 	next.fields = fieldsByType[ type ] ?? [];
 
-	if ( type === BOARD_LAYOUT_TYPE ) {
-		// tech-debt.md#td-dataviews-custom-layouts: DataViews renders the board's
-		// toolbar as a grid. The board shows every row in its columns, so
-		// DataViews gets no page to cut, and no groups: the columns are the
-		// groups.
+	if ( isCortextLayout( type ) ) {
+		// tech-debt.md#td-dataviews-custom-layouts: DataViews renders the
+		// toolbar of a board or a calendar as a grid. Both show every row,
+		// so DataViews gets no page to cut, and no groups: a board's columns
+		// are its groups, and a calendar's days are its.
 		next.type = dataViewsLayoutType( type );
 		next.layout = layoutForGridDataViews( layout );
 		delete next.groupBy;
@@ -291,14 +316,14 @@ export function adaptViewForDataViews( view = {}, options = {} ) {
 	);
 }
 
-// DataViews reports a board view as a grid. A grid change on a board view is
-// a change to the board.
+// DataViews reports a board or calendar view as a grid. A grid change on
+// one of those views is a change to it.
 function nextTypeFromDataViews( previousType, nextView ) {
 	if (
-		previousType === BOARD_LAYOUT_TYPE &&
-		nextView?.type === dataViewsLayoutType( BOARD_LAYOUT_TYPE )
+		isCortextLayout( previousType ) &&
+		nextView?.type === dataViewsLayoutType( previousType )
 	) {
-		return BOARD_LAYOUT_TYPE;
+		return previousType;
 	}
 	return normalizeLayoutType( nextView?.type );
 }
@@ -347,7 +372,7 @@ function mergeViewChange( previousView, nextView, nextType ) {
 				layoutByType[ nextType ],
 				nextView.layout
 			);
-		} else if ( nextType === BOARD_LAYOUT_TYPE ) {
+		} else if ( isCortextLayout( nextType ) ) {
 			nextLayout = {
 				...layoutByType[ nextType ],
 				...nextView.layout,

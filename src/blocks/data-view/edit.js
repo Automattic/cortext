@@ -51,7 +51,11 @@ import {
 	ROW_DETAIL_MODE_ICONS,
 	ROW_DETAIL_MODE_LABELS,
 } from '../../components/rowDetailUtils';
-import { BOARD_LAYOUT_TYPE } from '../../components/dataViewLayouts';
+import {
+	BOARD_LAYOUT_TYPE,
+	CALENDAR_LAYOUT_TYPE,
+	isCortextLayout,
+} from '../../components/dataViewLayouts';
 import {
 	createDefaultViewConfig,
 	normalizeViewConfig,
@@ -258,9 +262,12 @@ function CollectionInspectorControls( {
 	};
 	const defaultDensity =
 		activeLayoutType === 'table' ? 'compact' : 'balanced';
-	const showDensityControl = [ 'table', 'grid', BOARD_LAYOUT_TYPE ].includes(
-		activeLayoutType
-	);
+	const showDensityControl = [
+		'table',
+		'grid',
+		BOARD_LAYOUT_TYPE,
+		CALENDAR_LAYOUT_TYPE,
+	].includes( activeLayoutType );
 
 	// Checked fields follow the table order. Unchecked fields keep schema order.
 	const visibleFieldsInOrder = visibleFieldIds
@@ -460,7 +467,7 @@ function CollectionInspectorControls( {
 								__nextHasNoMarginBottom
 							/>
 						) }
-						{ activeLayoutType !== BOARD_LAYOUT_TYPE && (
+						{ ! isCortextLayout( activeLayoutType ) && (
 							<SelectControl
 								label={ __( 'Per page', 'cortext' ) }
 								value={ String( view?.perPage ?? 25 ) }

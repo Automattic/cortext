@@ -23,6 +23,7 @@ use Cortext\PostType\Field;
 use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
+use DateTimeImmutable;
 use ReflectionClassConstant;
 use ReflectionMethod;
 use WorDBless\BaseTestCase;
@@ -1161,6 +1162,72 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertSame( 'board', $view['type'] );
 		$this->assertSame( array( 'groupField' => 'field-3' ), $view['layout'] );
 		$this->assertSame( 'cover', $view['mediaField'] );
+	}
+
+	public function test_view_with_builds_a_calendar_from_property_titles(): void {
+		$meetings_id = $this->seed_fixture_collection(
+			'meetings',
+			array(
+				'Date' => 'datetime',
+				'Type' => 'text',
+			),
+			array()
+		);
+		$id          = fn( string $title ): string => 'field-' . $this->field_id_by_title( $meetings_id, $title );
+
+		$view = $this->invoke_seeder_method(
+			'view_with',
+			$meetings_id,
+			array(
+				'calendar' => array(
+					'dateField' => 'Date',
+					'scale'     => 'week',
+					'cards'     => array( 'Type' ),
+				),
+			)
+		);
+
+		$this->assertSame(
+			array(
+				'type'         => 'calendar',
+				'layoutByType' => array(
+					'calendar' => array(
+						'dateField' => $id( 'Date' ),
+						'scale'     => 'week',
+					),
+				),
+				'fieldsByType' => array( 'calendar' => array( $id( 'Type' ) ) ),
+			),
+			$view
+		);
+	}
+
+	public function test_data_view_block_keeps_a_calendar_view(): void {
+		$markup = $this->invoke_seeder_method(
+			'data_view_block',
+			7,
+			array(
+				'type'         => 'calendar',
+				'layoutByType' => array( 'calendar' => array( 'dateField' => 'field-3' ) ),
+			)
+		);
+		$view   = parse_blocks( $markup )[0]['attrs']['view_list'][0]['view'];
+
+		$this->assertSame( 'calendar', $view['type'] );
+		$this->assertSame( array( 'dateField' => 'field-3' ), $view['layout'] );
+		$this->assertArrayNotHasKey( 'mediaField', $view );
+	}
+
+	public function test_sample_dates_move_to_the_current_week(): void {
+		$today  = new DateTimeImmutable( wp_date( 'Y-m-d' ) );
+		$monday = $today->modify( '-' . ( (int) $today->format( 'N' ) - 1 ) . ' days' );
+
+		$this->assertSame( $monday->format( 'Y-m-d' ), $this->invoke_seeder_method( 'seed_date', '2026-06-15' ) );
+
+		$ends = explode( '/', $this->invoke_seeder_method( 'seed_date', '2026-06-09T09:30:00/2026-06-10T10:00:00' ) );
+		$this->assertSame( $monday->modify( '-6 days' )->format( 'Y-m-d' ) . 'T09:30:00', $ends[0] );
+		$this->assertSame( $monday->modify( '-5 days' )->format( 'Y-m-d' ) . 'T10:00:00', $ends[1] );
+		$this->assertSame( '', $this->invoke_seeder_method( 'seed_date', '' ) );
 	}
 
 	private function field_id_by_title( int $collection_id, string $title ): int {
