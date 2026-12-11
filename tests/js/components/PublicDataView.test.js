@@ -379,6 +379,49 @@ describe( 'PublicDataView', () => {
 		).toBeNull();
 	} );
 
+	it( 'renders a saved timeline in its groups without moving rows', () => {
+		usePublicRows.mockReturnValue( {
+			data: [
+				{
+					id: 1,
+					title: { rendered: 'Launch' },
+					meta: {
+						'field-12': '2026-12-08/2026-12-20',
+						'field-13': 'Planned',
+					},
+				},
+			],
+			fields: [
+				{ id: 12, label: 'Dates', type: 'date' },
+				{
+					id: 13,
+					label: 'Stage',
+					type: 'select',
+					options: JSON.stringify( [
+						{ value: 'Planned', label: 'Planned' },
+					] ),
+				},
+			],
+			isLoading: false,
+		} );
+
+		renderPublicDataView( {
+			type: 'timeline',
+			layout: { dateField: 'field-12' },
+			groupBy: { field: 'field-13', direction: 'asc' },
+		} );
+
+		expect( mockDataViews ).not.toHaveBeenCalled();
+		const planned = screen.getByRole( 'region', { name: 'Planned' } );
+		expect( planned ).toHaveTextContent( 'Launch' );
+		expect(
+			screen.getByText( 'December 8, 2026 to December 20, 2026' )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: /^Move|^New$/ } )
+		).toBeNull();
+	} );
+
 	it( 'shows a board with nothing to group by as a grid', () => {
 		renderPublicDataView( {
 			type: 'board',

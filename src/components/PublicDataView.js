@@ -16,10 +16,12 @@ import {
 	DATA_VIEW_FIELD_LAYOUT_TYPES as DISPLAY_FIELD_LAYOUT_TYPES,
 	CALENDAR_LAYOUT_TYPE,
 	DATA_VIEW_LAYOUT_TYPES as PUBLIC_LAYOUT_TYPES,
+	TIMELINE_LAYOUT_TYPE,
 	normalizeLayoutType,
 } from './dataViewLayouts';
 import PublicBoard from './board/PublicBoard';
 import CalendarView from './calendar/CalendarView';
+import TimelineView from './timeline/TimelineView';
 import { resolveDateField } from './dateLayouts/dateRows';
 import PublicViewTabs from './PublicViewTabs';
 import { resolveBoardGroupField } from './board/boardColumns';
@@ -341,15 +343,19 @@ export default function PublicDataView( {
 		);
 	}
 
-	// A calendar shows its saved month or week. Visitors can move between
-	// them and switch the scale, which only changes their own page. Without
-	// a date property left it falls back to the grid.
+	// A calendar or a timeline shows as saved. Visitors can move around and
+	// switch the scale, which only changes their own page. Without a date
+	// property left they fall back to the grid.
+	const DateLayout = {
+		[ CALENDAR_LAYOUT_TYPE ]: CalendarView,
+		[ TIMELINE_LAYOUT_TYPE ]: TimelineView,
+	}[ reconciledView.type ];
 	if (
-		reconciledView.type === CALENDAR_LAYOUT_TYPE &&
+		DateLayout &&
 		resolveDateField( fields, reconciledView.layout?.dateField )
 	) {
 		return (
-			<CalendarView
+			<DateLayout
 				view={ dataViewsView }
 				layout={ reconciledView.layout }
 				fields={ fields }
