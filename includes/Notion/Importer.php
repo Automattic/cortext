@@ -164,6 +164,15 @@ final class Importer {
 	private const IMPORTED_VIEW_KEYS = array( 'type', 'fields', 'fieldsByType', 'sort', 'filters', 'groupBy', 'mediaField' );
 
 	/**
+	 * The layout settings an import writes for each layout type, so a
+	 * reimport can tell when they were changed in Cortext.
+	 */
+	private const IMPORTED_LAYOUT_KEYS = array(
+		'board'    => array( 'groupField', 'statusColumns' ),
+		'calendar' => array( 'dateField', 'scale' ),
+	);
+
+	/**
 	 * Notion property types created once every collection of an import
 	 * exists, since they read another collection or another property
 	 * created then.
@@ -1568,6 +1577,10 @@ final class Importer {
 			unset( $layout['groupField'], $layout['statusColumns'] );
 			$layout = array_merge( $layout, $settings['board'] );
 		}
+		if ( isset( $settings['calendar'] ) ) {
+			unset( $layout['dateField'], $layout['scale'] );
+			$layout = array_merge( $layout, $settings['calendar'] );
+		}
 		$buckets[ $type ]     = $layout;
 		$view['layoutByType'] = $buckets;
 		$view['layout']       = $layout;
@@ -1604,8 +1617,9 @@ final class Importer {
 	private static function view_hash( array $view ): string {
 		$settings           = array_intersect_key( $view, array_flip( self::IMPORTED_VIEW_KEYS ) );
 		$settings['styles'] = $view['layout']['styles'] ?? array();
-		if ( 'board' === ( $view['type'] ?? '' ) ) {
-			$settings['board'] = array_intersect_key( (array) ( $view['layoutByType']['board'] ?? array() ), array_flip( array( 'groupField', 'statusColumns' ) ) );
+		$type               = $view['type'] ?? '';
+		if ( isset( self::IMPORTED_LAYOUT_KEYS[ $type ] ) ) {
+			$settings[ $type ] = array_intersect_key( (array) ( $view['layoutByType'][ $type ] ?? array() ), array_flip( self::IMPORTED_LAYOUT_KEYS[ $type ] ) );
 		}
 		return md5( (string) wp_json_encode( self::sorted_keys( $settings ) ) );
 	}
