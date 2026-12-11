@@ -4601,7 +4601,21 @@ final class SeedDummyCollections {
 									)
 								),
 								$this->heading( 'Timeline', 2 ),
-								$this->paragraph( 'The same tasks on a timeline, from when each starts to when it is due, grouped by status.' ),
+								$this->paragraph( 'Projects from kickoff to due date, and tasks across the days they are due, grouped by status. Drag a bar to move it, or its ends to change its dates.' ),
+								$this->data_view_block(
+									$collection_ids['projects'] ?? 0,
+									$this->view_with(
+										$collection_ids['projects'] ?? 0,
+										array(
+											'groupBy'  => 'Status',
+											'timeline' => array(
+												'dateField' => 'Kickoff',
+												'endField' => 'Due',
+												'cards'    => array( 'Priority' ),
+											),
+										)
+									)
+								),
 								$this->data_view_block(
 									$collection_ids['tasks'] ?? 0,
 									$this->view_with(
@@ -5480,7 +5494,7 @@ final class SeedDummyCollections {
 	 *                                           `calendar` (`dateField` title, optional
 	 *                                           `scale` and `cards` titles),
 	 *                                           `timeline` (`dateField` title, optional
-	 *                                           `scale` and `cards` titles).
+	 *                                           `endField`, `scale` and `cards` titles).
 	 * @return array<string,mixed>
 	 */
 	private function view_with( int $collection_id, array $spec ): array {
@@ -5505,6 +5519,9 @@ final class SeedDummyCollections {
 				continue;
 			}
 			$layout = array( 'dateField' => $id( $spec[ $type ]['dateField'] ) );
+			if ( isset( $spec[ $type ]['endField'] ) ) {
+				$layout['endField'] = $id( $spec[ $type ]['endField'] );
+			}
 			if ( isset( $spec[ $type ]['scale'] ) ) {
 				$layout['scale'] = $spec[ $type ]['scale'];
 			}

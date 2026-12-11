@@ -1206,8 +1206,9 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$tasks_id = $this->seed_fixture_collection(
 			'tasks',
 			array(
-				'Status' => 'text',
-				'Due'    => 'date',
+				'Status'  => 'text',
+				'Kickoff' => 'date',
+				'Due'     => 'date',
 			),
 			array()
 		);
@@ -1218,12 +1219,23 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 			$tasks_id,
 			array(
 				'groupBy'  => 'Status',
-				'timeline' => array( 'dateField' => 'Due' ),
+				'timeline' => array(
+					'dateField' => 'Kickoff',
+					'endField'  => 'Due',
+				),
 			)
 		);
 
 		$this->assertSame( 'timeline', $view['type'] );
-		$this->assertSame( array( 'timeline' => array( 'dateField' => $id( 'Due' ) ) ), $view['layoutByType'] );
+		$this->assertSame(
+			array(
+				'timeline' => array(
+					'dateField' => $id( 'Kickoff' ),
+					'endField'  => $id( 'Due' ),
+				),
+			),
+			$view['layoutByType']
+		);
 		$this->assertSame( $id( 'Status' ), $view['groupBy']['field'] );
 	}
 
