@@ -2027,6 +2027,61 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		$this->assertSame( $before, $after );
 	}
 
+	public function test_checkbox_rollups_count_checked_and_unchecked_rows(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$target      = $this->create_collection_fixture( 'checkroll-target', 'checkbox' );
+		$source      = $this->create_collection_fixture( 'checkroll-source', 'text' );
+		$relation_id = $this->add_field_to_collection(
+			$source['collection_id'],
+			'relation',
+			array(
+				'related_collection_id' => (string) $target['collection_id'],
+				'relation_multiple'     => '1',
+			)
+		);
+		$rollups     = array();
+		foreach ( array( 'checked', 'unchecked', 'percent_checked', 'percent_unchecked' ) as $aggregator ) {
+			$rollups[ $aggregator ] = $this->add_field_to_collection(
+				$source['collection_id'],
+				'rollup',
+				array(
+					'rollup_relation_field_id' => (string) $relation_id,
+					'rollup_target_field_id'   => (string) $target['field_id'],
+					'rollup_aggregator'        => $aggregator,
+				)
+			);
+		}
+
+		$done_key   = "field-{$target['field_id']}";
+		$source_row = $this->create_row_fixture( $source['collection_id'], 'Source', 'private' );
+		$related    = array(
+			$this->create_row_fixture( $target['collection_id'], 'Checked', 'private', array( $done_key => '1' ) ),
+			$this->create_row_fixture( $target['collection_id'], 'Unchecked', 'private', array( $done_key => '' ) ),
+			// A box never set counts as unchecked.
+			$this->create_row_fixture( $target['collection_id'], 'Never set', 'private' ),
+			$this->create_row_fixture( $target['collection_id'], 'Also checked', 'private', array( $done_key => '1' ) ),
+		);
+		$trashed    = $this->create_row_fixture( $target['collection_id'], 'Trashed', 'private', array( $done_key => '1' ) );
+		wp_trash_post( $trashed );
+		foreach ( array_merge( $related, array( $trashed ) ) as $target_id ) {
+			add_post_meta( $source_row, "field-{$relation_id}", (string) $target_id );
+		}
+
+		$response = $this->query_rows(
+			array(
+				'trait'   => $source['collection_id'],
+				'context' => 'edit',
+			)
+		);
+		$this->assertSame( 200, $response->get_status() );
+		$meta = array_column( $response->get_data()['rows'], null, 'id' )[ $source_row ]['meta'];
+
+		$this->assertSame( 2, $meta[ "field-{$rollups['checked']}" ] );
+		$this->assertSame( 2, $meta[ "field-{$rollups['unchecked']}" ] );
+		$this->assertSame( 0.5, $meta[ "field-{$rollups['percent_checked']}" ] );
+		$this->assertSame( 0.5, $meta[ "field-{$rollups['percent_unchecked']}" ] );
+	}
+
 	public function test_relation_refs_and_rollups_hide_a_target_collection_the_user_cannot_read(): void {
 		$editor_id = $this->create_user( 'editor' );
 		$author_id = $this->create_user( 'author' );

@@ -153,8 +153,7 @@ final class Importer {
 
 	/**
 	 * Cortext rollup aggregator for each Notion rollup function Cortext
-	 * can calculate. The rest, like `checked` or `count_per_group`, aren't
-	 * imported.
+	 * can calculate. The rest, like `count_per_group`, aren't imported.
 	 */
 	private const ROLLUP_AGGREGATORS = array(
 		'count'             => 'count',
@@ -166,6 +165,10 @@ final class Importer {
 		'not_empty'         => 'not_empty',
 		'percent_empty'     => 'percent_empty',
 		'percent_not_empty' => 'percent_not_empty',
+		'checked'           => 'checked',
+		'unchecked'         => 'unchecked',
+		'percent_checked'   => 'percent_checked',
+		'percent_unchecked' => 'percent_unchecked',
 		'sum'               => 'sum',
 		'average'           => 'avg',
 		'median'            => 'median',

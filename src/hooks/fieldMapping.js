@@ -90,6 +90,10 @@ const ROLLUP_NUMERIC_AGGREGATORS = new Set( [
 	'not_empty',
 	'percent_empty',
 	'percent_not_empty',
+	'checked',
+	'unchecked',
+	'percent_checked',
+	'percent_unchecked',
 	'sum',
 	'avg',
 	'median',
@@ -98,6 +102,12 @@ const ROLLUP_NUMERIC_AGGREGATORS = new Set( [
 	'range',
 ] );
 const ROLLUP_SCALAR_DATE_AGGREGATORS = new Set( [ 'earliest', 'latest' ] );
+const ROLLUP_PERCENT_AGGREGATORS = new Set( [
+	'percent_empty',
+	'percent_not_empty',
+	'percent_checked',
+	'percent_unchecked',
+] );
 const FORMULA_RESULT_TYPES = new Set( [
 	'text',
 	'number',
@@ -520,10 +530,7 @@ export function mapField( field, people = [] ) {
 			rollup_aggregator: aggregator,
 			rollup_target_type: rollupTargetType,
 		};
-		if (
-			aggregator === 'percent_empty' ||
-			aggregator === 'percent_not_empty'
-		) {
+		if ( ROLLUP_PERCENT_AGGREGATORS.has( aggregator ) ) {
 			format.style = 'percent';
 			format.decimals = format.decimals ?? 0;
 		}
