@@ -88,14 +88,14 @@ describe( 'useTabBetweenValues', () => {
 		expect( pressTab( { shiftKey: true } ) ).toBe( true );
 	} );
 
-	it( 'leaves browser shortcuts and board cards alone', () => {
-		function Board() {
+	it( 'leaves browser shortcuts and cards alone', () => {
+		function Cards( { layout } ) {
 			return (
 				<div
 					className="cortext-data-view"
 					ref={ useTabBetweenValues() }
 				>
-					<div className="cortext-board">
+					<div className={ layout }>
 						<Value>One</Value>
 						<Value>Two</Value>
 					</div>
@@ -107,9 +107,13 @@ describe( 'useTabBetweenValues', () => {
 		expect( pressTab( { ctrlKey: true } ) ).toBe( true );
 		unmount();
 
-		render( <Board /> );
-		screen.getByRole( 'button', { name: 'One' } ).focus();
-		expect( pressTab() ).toBe( true );
-		expect( screen.getByRole( 'button', { name: 'One' } ) ).toHaveFocus();
+		for ( const layout of [ 'cortext-board', 'cortext-calendar' ] ) {
+			const cards = render( <Cards layout={ layout } /> );
+			const one = screen.getByRole( 'button', { name: 'One' } );
+			one.focus();
+			expect( pressTab() ).toBe( true );
+			expect( one ).toHaveFocus();
+			cards.unmount();
+		}
 	} );
 } );
