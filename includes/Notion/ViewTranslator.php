@@ -3,10 +3,11 @@
  * Turns a Notion database view into the settings of a Cortext data view.
  *
  * Only what a Cortext view can already show comes across: a table, list,
- * grid or board, the properties it shows with their order and widths, one
- * grouping, one sort and the filters the filter bar can show and edit. A
- * board grouped by a property Cortext's board can't sort cards by comes in
- * as a table grouped by it, and layouts Cortext doesn't have as a table. A
+ * grid, board or calendar, the properties it shows with their order and
+ * widths, one grouping, one sort and the filters the filter bar can show and
+ * edit. A board grouped by a property Cortext's board can't sort cards by
+ * comes in as a table grouped by it, a calendar by a date that didn't come
+ * across as a table, and layouts Cortext doesn't have as a table. A
  * filter comes across whole or not at all, since a filter that only partly
  * matches Notion's would hide rows Notion shows.
  *
@@ -29,10 +30,11 @@ final class ViewTranslator {
 	 * tech-debt.md#td-dataviews-board-calendar-layouts.
 	 */
 	private const LAYOUTS = array(
-		'table'   => 'table',
-		'board'   => 'board',
-		'list'    => 'list',
-		'gallery' => 'grid',
+		'table'    => 'table',
+		'board'    => 'board',
+		'list'     => 'list',
+		'gallery'  => 'grid',
+		'calendar' => 'calendar',
 	);
 
 	/**
@@ -46,6 +48,12 @@ final class ViewTranslator {
 	 * `GROUP_FIELD_TYPES` in `src/components/board/boardColumns.js`.
 	 */
 	private const BOARD_FIELD_TYPES = array( 'select', 'multiselect' );
+
+	/**
+	 * Cortext field types a calendar can place rows by, as
+	 * `isCalendarDateField` in `src/components/calendar/calendarGrid.js`.
+	 */
+	private const CALENDAR_FIELD_TYPES = array( 'date', 'datetime' );
 
 	/**
 	 * Notion groupings a data view can do, by Notion property type: the
@@ -147,9 +155,10 @@ final class ViewTranslator {
 	 *                         views that don't say which to show.
 	 * @return array{view:array,notes:array[]} The settings, with `groupBy`
 	 *                                         and `mediaField` null when the
-	 *                                         view has none and `board` set
-	 *                                         for a board, and what didn't
-	 *                                         come across, as import notes.
+	 *                                         view has none, `board` set for
+	 *                                         a board and `calendar` for a
+	 *                                         calendar, and what didn't come
+	 *                                         across, as import notes.
 	 */
 	public static function translate( array $view, array $schema, array $fields, array $field_ids ): array {
 		$name   = (string) ( $view['name'] ?? '' );
@@ -161,6 +170,7 @@ final class ViewTranslator {
 		if ( 'board' === $layout && null === $board ) {
 			$layout = 'table';
 		}
+		$calendar = 'calendar' === $layout ? self::calendar( $config, $schema, $fields ) : null;
 
 		$note = static function ( string $reason, string $detail = '' ) use ( &$notes, $name, $type ): void {
 			$notes[] = array(
@@ -174,6 +184,13 @@ final class ViewTranslator {
 			$note( 'view_layout', $type );
 			// Its settings belong to a layout Cortext doesn't have.
 			$config = array();
+		} elseif ( 'calendar' === $layout && null === $calendar ) {
+			$note( 'view_calendar_date' );
+			$layout = 'table';
+			$config = array();
+		}
+		if ( null !== $calendar && false === ( $config['show_weekends'] ?? true ) ) {
+			$note( 'view_weekends' );
 		}
 
 		$resolve = static fn( $reference ): ?array => self::field( (string) $reference, $schema, $fields );
@@ -182,9 +199,9 @@ final class ViewTranslator {
 		$visible = null;
 		$styles  = array();
 		// A view nobody configured lists no properties: a table, like a
-		// database's first view, shows them all, and a list, board or
-		// gallery only the title.
-		if ( in_array( $type, self::TITLE_ONLY_TYPES, true ) ) {
+		// database's first view, shows them all, and a list, board, gallery
+		// or calendar only the title.
+		if ( null !== $calendar || in_array( $type, self::TITLE_ONLY_TYPES, true ) ) {
 			$visible = array();
 		}
 		if ( is_array( $config['properties'] ?? null ) && array() !== $config['properties'] ) {
@@ -214,6 +231,9 @@ final class ViewTranslator {
 		);
 		if ( null !== $board ) {
 			$result['board'] = $board;
+		}
+		if ( null !== $calendar ) {
+			$result['calendar'] = $calendar;
 		}
 		if ( 'table' !== $layout ) {
 			$result['fieldsByType'] = array( $layout => $visible ?? $all );
@@ -312,6 +332,27 @@ final class ViewTranslator {
 			$board['statusColumns'] = 'group' === ( $group_by['group_by'] ?? '' ) ? 'groups' : 'options';
 		}
 		return $board;
+	}
+
+	/**
+	 * The calendar settings for a Notion calendar, or null when the date it
+	 * places rows by didn't come across. One that opens on a week keeps it.
+	 *
+	 * @param array $config Notion view configuration.
+	 * @param array $schema The data source the view shows.
+	 * @param array $fields Cortext fields by decoded Notion property id.
+	 * @return array{dateField:string,scale?:string}|null
+	 */
+	private static function calendar( array $config, array $schema, array $fields ): ?array {
+		$field = self::field( (string) ( $config['date_property_id'] ?? '' ), $schema, $fields );
+		if ( null === $field || ! in_array( $field['type'], self::CALENDAR_FIELD_TYPES, true ) ) {
+			return null;
+		}
+		$calendar = array( 'dateField' => $field['id'] );
+		if ( 'week' === ( $config['view_range'] ?? '' ) ) {
+			$calendar['scale'] = 'week';
+		}
+		return $calendar;
 	}
 
 	/**

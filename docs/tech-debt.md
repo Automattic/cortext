@@ -218,11 +218,11 @@ DataViews also places its own bulk actions toolbar in the table and grid headers
 
 **DataViews has no calendar or timeline layout.**
 
-**What.** DataViews (v22.2, when this was last checked) lays out records as a table, grid, list or activity feed, with no calendar or timeline and no experiment for one. Its only calendar is `Calendar` in `@wordpress/ui`, a date picker whose days are buttons with no room for cards ([WordPress/gutenberg#86538](https://github.com/WordPress/gutenberg/issues/86538) discusses marking days, not filling them). Cortext uses the first three layouts and draws its own board and calendar ([td-dataviews-custom-layouts](#td-dataviews-custom-layouts)). Notion views are often boards, calendars or timelines. An import brings a board in as a board, or as a table grouped by its property when the board groups by something other than a Status, Select or Multi-select. A calendar, timeline, chart, map or form comes in as a plain table, with a note saying so. Cortext's own collections can't show timelines either.
+**What.** DataViews (v22.2, when this was last checked) lays out records as a table, grid, list or activity feed, with no calendar or timeline and no experiment for one. Its only calendar is `Calendar` in `@wordpress/ui`, a date picker whose days are buttons with no room for cards ([WordPress/gutenberg#86538](https://github.com/WordPress/gutenberg/issues/86538) discusses marking days, not filling them). Cortext uses the first three layouts and draws its own board and calendar ([td-dataviews-custom-layouts](#td-dataviews-custom-layouts)). Notion views are often boards, calendars or timelines. An import brings a board in as a board, or as a table grouped by its property when the board groups by something other than a Status, Select or Multi-select, and a calendar as a calendar. A timeline, chart, map or form comes in as a plain table, with a note saying so. Cortext's own collections can't show timelines either.
 
 **Where.** `ViewTranslator::LAYOUTS` in `includes/Notion/ViewTranslator.php` and the `view_layout` note in `src/components/notionSkippedSummary.js`.
 
-**Solution.** Calendar and timeline layouts in DataViews, driven by a date or date-range field. Cortext would move its calendar onto DataViews', add the timeline to its layout switcher, and map Notion's calendars and timelines onto them instead of onto tables.
+**Solution.** Calendar and timeline layouts in DataViews, driven by a date or date-range field. Cortext would move its calendar onto DataViews', add the timeline to its layout switcher, and map Notion's timelines onto it instead of onto tables.
 
 ### WordPress components
 
