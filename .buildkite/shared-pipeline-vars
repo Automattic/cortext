@@ -9,3 +9,16 @@ XCODE_VERSION=$(sed -E 's/^~> ?//' .xcode-version)
 export IMAGE_ID="xcode-$XCODE_VERSION"
 export CI_TOOLKIT_PLUGIN="automattic/a8c-ci-toolkit#$CI_TOOLKIT_PLUGIN_VERSION"
 export NVM_PLUGIN="automattic/nvm#$NVM_PLUGIN_VERSION"
+
+# Decide on the upload agent. An empty diff or a failed comparison runs the jobs.
+SKIP_DESKTOP=''
+case "${BUILDKITE_PULL_REQUEST:-false}" in
+  ''|*[!0-9]*) ;;
+  *)
+    if [ "${BUILDKITE_SOURCE:-}" = webhook ] && [ -z "${BUILDKITE_TAG:-}" ] &&
+       pr_changed_files --all-match 'README.md' 'docs/*.md'; then
+      SKIP_DESKTOP='Only documentation outside the desktop snapshot changed'
+    fi
+    ;;
+esac
+export SKIP_DESKTOP
