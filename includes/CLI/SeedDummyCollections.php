@@ -6787,6 +6787,7 @@ final class SeedDummyCollections {
 		$task_fields = $this->attached_fields_by_title( $tasks_id );
 		$this->ensure_rollup_field( $projects_id, 'Task count', $task_project_relation['reverse_id'], 0, 'count' );
 		$this->ensure_rollup_field( $projects_id, 'Task effort', $task_project_relation['reverse_id'], $task_fields['Effort'] ?? 0, 'sum' );
+		$this->ensure_rollup_field( $projects_id, 'Tasks done', $task_project_relation['reverse_id'], $task_fields['Done?'] ?? 0, 'percent_checked' );
 		$this->ensure_rollup_field( $projects_id, 'Task statuses', $task_project_relation['reverse_id'], $task_fields['Status'] ?? 0, 'show_unique' );
 		$this->ensure_rollup_field( $projects_id, 'Latest task due', $task_project_relation['reverse_id'], $task_fields['Due'] ?? 0, 'latest' );
 		$this->ensure_rollup_field( $projects_id, 'Task due range', $task_project_relation['reverse_id'], $task_fields['Due'] ?? 0, 'date_range' );

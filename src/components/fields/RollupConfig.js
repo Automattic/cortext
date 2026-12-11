@@ -33,6 +33,13 @@ const ROLLUP_DATE_AGGREGATORS = [
 	{ value: 'date_range', label: __( 'Date range', 'cortext' ) },
 ];
 
+const ROLLUP_CHECKBOX_AGGREGATORS = [
+	{ value: 'checked', label: __( 'Checked', 'cortext' ) },
+	{ value: 'unchecked', label: __( 'Unchecked', 'cortext' ) },
+	{ value: 'percent_checked', label: __( 'Percent checked', 'cortext' ) },
+	{ value: 'percent_unchecked', label: __( 'Percent unchecked', 'cortext' ) },
+];
+
 export function titleOf( record ) {
 	return record?.title?.raw || record?.title?.rendered || `#${ record?.id }`;
 }
@@ -43,6 +50,7 @@ function rollupAggregatorLabel( aggregator ) {
 			...ROLLUP_AGGREGATORS,
 			...ROLLUP_NUMBER_AGGREGATORS,
 			...ROLLUP_DATE_AGGREGATORS,
+			...ROLLUP_CHECKBOX_AGGREGATORS,
 		].find( ( option ) => option.value === aggregator )?.label ?? aggregator
 	);
 }
@@ -54,6 +62,9 @@ function rollupAggregatorOptionsForTarget( type ) {
 	}
 	if ( type === 'date' || type === 'datetime' ) {
 		options.push( ...ROLLUP_DATE_AGGREGATORS );
+	}
+	if ( type === 'checkbox' ) {
+		options.push( ...ROLLUP_CHECKBOX_AGGREGATORS );
 	}
 	return options;
 }

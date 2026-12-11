@@ -2898,7 +2898,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				array(
 					'cause'  => 'rollup_unsupported',
 					'label'  => 'Done',
-					'detail' => 'percent_checked',
+					'detail' => 'count_per_group',
 				),
 				array(
 					'cause'  => 'rollup_target_not_imported',
@@ -2920,6 +2920,26 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		);
 
 		$this->assertSame( 'done', $this->tick_until_done( $started['job_id'] )['status'] );
+	}
+
+	public function test_checkbox_rollups_keep_their_calculation(): void {
+		$relation = array(
+			'id'   => 7,
+			'type' => 'relation',
+		);
+		$done     = array(
+			'id'   => 8,
+			'type' => 'checkbox',
+		);
+		foreach ( array( 'checked', 'unchecked', 'percent_checked', 'percent_unchecked' ) as $function ) {
+			$plan = Importer::rollup_plan(
+				array( 'rel' => $relation ),
+				self::rollup_property( 'r', $function, 'rel', 'Tasks', 'ck', 'Done' ),
+				static fn(): array => array( 'ck' => $done )
+			);
+			$this->assertSame( $function, $plan['aggregator'] ?? null, $function );
+			$this->assertSame( $done, $plan['target'] );
+		}
 	}
 
 	public function test_a_properties_step_that_runs_again_creates_nothing_twice(): void {
@@ -4331,7 +4351,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 						'Tasks'          => self::relation_property( 'Lb%3E%5D', self::DATA_SOURCE_ID, 'SB%5Bu' ),
 						'Task count'     => self::rollup_property( 'Zi%7DF', 'count', 'Lb>]', 'Tasks', 'title', 'Task' ),
 						'Total estimate' => self::rollup_property( 'qZ%5Bg', 'sum', 'Lb>]', 'Tasks', 'y]kq', 'Estimate' ),
-						'Done'           => self::rollup_property( 'dn%3Fx', 'percent_checked', 'Lb>]', 'Tasks', 'ck', 'Done' ),
+						'Done'           => self::rollup_property( 'dn%3Fx', 'count_per_group', 'Lb>]', 'Tasks', 'ck', 'Done' ),
 						'Files'          => self::rollup_property( 'as%3Ag', 'show_original', 'Lb>]', 'Tasks', 'w[OI', 'Attachments' ),
 						'Task names'     => self::rollup_property( 'tn', 'show_original', 'Lb>]', 'Tasks', 'title', 'Name' ),
 						'Notes total'    => self::rollup_property( 'nt', 'sum', 'Lb>]', 'Tasks', 'nts', 'Notes' ),

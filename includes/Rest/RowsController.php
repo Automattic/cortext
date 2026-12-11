@@ -1526,6 +1526,10 @@ final class RowsController {
 			return $this->count_rollup_value( $related_ids, $target_field_id, $aggregator, $ctx );
 		}
 
+		if ( in_array( $aggregator, array( 'checked', 'unchecked', 'percent_checked', 'percent_unchecked' ), true ) ) {
+			return $this->checkbox_rollup_value( $related_ids, $target_field_id, $aggregator );
+		}
+
 		if ( in_array( $aggregator, array( 'earliest', 'latest' ), true ) ) {
 			return $this->date_extrema_rollup_value( $related_ids, $target_field_id, 'earliest' === $aggregator ? 'min' : 'max' );
 		}
@@ -1655,6 +1659,31 @@ final class RowsController {
 			'percent_empty' => $total > 0 ? $empty / $total : 0,
 			'percent_not_empty' => $total > 0 ? $not_empty / $total : 0,
 			default => 0,
+		};
+	}
+
+	/**
+	 * Counts the related rows whose checkbox is checked or unchecked, or
+	 * their share as a fraction. A box never set counts as unchecked.
+	 *
+	 * @param int[]  $row_ids         Related row IDs.
+	 * @param int    $target_field_id Checkbox field post ID.
+	 * @param string $aggregator      `checked`, `unchecked`, `percent_checked` or `percent_unchecked`.
+	 */
+	private function checkbox_rollup_value( array $row_ids, int $target_field_id, string $aggregator ): int|float {
+		$total   = count( $row_ids );
+		$checked = count(
+			array_filter(
+				$row_ids,
+				static fn( int $row_id ): bool => Relations::is_truthy( get_post_meta( $row_id, Relations::meta_key( $target_field_id ), true ) )
+			)
+		);
+
+		return match ( $aggregator ) {
+			'checked' => $checked,
+			'unchecked' => $total - $checked,
+			'percent_checked' => $checked / $total,
+			default => ( $total - $checked ) / $total,
 		};
 	}
 

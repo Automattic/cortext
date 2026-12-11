@@ -22,7 +22,7 @@ Each **document in a collection** has its own values for its trait's properties.
 
 **Person** properties hold people from your workspace, shown with their avatars. Search by name to add someone; only people who can open the document show up. Someone without an account on the site can go in too: type their name and pick "Add". They show with their initials. People imported with an email become that person once they have an account here. A Person property takes several people unless you limit it to one in its settings. Filter by who is on a document, or sort by name.
 
-**Rollups** summarize what a relation points to. A Rollup property can pull a value from the related documents, such as counting them or adding up one of their number properties.
+**Rollups** summarize what a relation points to. A Rollup property can pull a value from the related documents, such as counting them, adding up one of their number properties, or showing how many of their checkboxes are checked.
 
 **Traits** give documents their properties. Every collection has one, named in singular (Author for Authors), and the documents that share it make up the collection. A document with several traits shows up in several collections and is still one document. A trait can also be a kind of another one. If Author is a kind of Person, every author is a person too.
 

@@ -47,6 +47,10 @@ final class FieldsController {
 		'not_empty',
 		'percent_empty',
 		'percent_not_empty',
+		'checked',
+		'unchecked',
+		'percent_checked',
+		'percent_unchecked',
 		'sum',
 		'avg',
 		'median',
@@ -71,6 +75,13 @@ final class FieldsController {
 		'earliest',
 		'latest',
 		'date_range',
+	);
+
+	private const ROLLUP_CHECKBOX_AGGREGATORS = array(
+		'checked',
+		'unchecked',
+		'percent_checked',
+		'percent_unchecked',
 	);
 
 	/**
@@ -1866,6 +1877,13 @@ final class FieldsController {
 			return new WP_Error(
 				'cortext_rollup_target_must_be_date',
 				__( 'Date rollups need a date property.', 'cortext' ),
+				array( 'status' => 400 )
+			);
+		}
+		if ( in_array( $aggregator, self::ROLLUP_CHECKBOX_AGGREGATORS, true ) && 'checkbox' !== $target_type ) {
+			return new WP_Error(
+				'cortext_rollup_target_must_be_checkbox',
+				__( 'Checkbox rollups need a checkbox property.', 'cortext' ),
 				array( 'status' => 400 )
 			);
 		}

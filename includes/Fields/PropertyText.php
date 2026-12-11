@@ -35,7 +35,7 @@ final class PropertyText {
 	private const FORMULA_RESULT_TYPES       = array( 'text', 'number', 'date', 'datetime', 'checkbox' );
 	private const ROLLUP_VALUE_AGGREGATORS   = array( 'show_original', 'show_unique' );
 	private const ROLLUP_DATE_AGGREGATORS    = array( 'earliest', 'latest' );
-	private const ROLLUP_PERCENT_AGGREGATORS = array( 'percent_empty', 'percent_not_empty' );
+	private const ROLLUP_PERCENT_AGGREGATORS = array( 'percent_empty', 'percent_not_empty', 'percent_checked', 'percent_unchecked' );
 	private const SYSTEM_DATE_KEYS           = array( 'created_at', 'modified_at' );
 	private const MAX_DECIMALS               = 6;
 	private const DEFAULT_DECIMAL_PRECISION  = 3;

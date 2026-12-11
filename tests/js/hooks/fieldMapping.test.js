@@ -534,6 +534,24 @@ describe( 'mapField', () => {
 		).toBe( '12.3' );
 	} );
 
+	it( 'shows a share of checked boxes as a percent', () => {
+		const mapped = mapField(
+			baseField( {
+				type: 'rollup',
+				rollup_aggregator: 'percent_checked',
+				rollup_target_type: 'checkbox',
+			} )
+		);
+		expect( mapped.type ).toBe( 'number' );
+		expect( mapped.enableSorting ).toBe( true );
+		expect(
+			mapped.getValueFormatted( {
+				item: { 'field-5': 0.5 },
+				field: mapped,
+			} )
+		).toBe( '50%' );
+	} );
+
 	it( 'carries the reason the server flagged a rollup', () => {
 		const mapped = mapField(
 			baseField( {
