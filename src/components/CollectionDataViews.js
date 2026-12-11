@@ -65,7 +65,7 @@ import { placeRow } from './board/boardMoves';
 import CalendarLayout from './calendar/CalendarLayout';
 import TimelineLayout from './timeline/TimelineLayout';
 import DateFieldSettings from './dateLayouts/DateFieldSettings';
-import { resolveDateField } from './dateLayouts/dateRows';
+import { resolveDateField, resolveEndField } from './dateLayouts/dateRows';
 import { postRowReorder } from './rowsManualOrder';
 import { countFeature } from '../usageStats';
 import useClaimEditingKeys from '../hooks/useClaimEditingKeys';
@@ -820,6 +820,9 @@ export default function CollectionDataViews( {
 				nextData = placeRow( nextData, row.id, position );
 			}
 			mutateRows( nextData );
+			// A timeline bar with its start and end in two properties moves
+			// both at once; the second change builds on the first.
+			rowsDataRef.current = nextData;
 			pendingCardMoves.current += 1;
 
 			const save = async () => {
@@ -2625,6 +2628,19 @@ export default function CollectionDataViews( {
 																			'cortext'
 																	  )
 															}
+															withEnd={
+																isTimelineLayout
+															}
+															endField={ resolveEndField(
+																availableFields,
+																view?.layout
+																	?.endField,
+																resolveDateField(
+																	availableFields,
+																	view?.layout
+																		?.dateField
+																)
+															) }
 															onChange={
 																onChangeLayoutSettings
 															}

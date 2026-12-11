@@ -19,11 +19,13 @@ import {
 	canMoveOnCalendar,
 	dateValueForDay,
 	shiftDateEdge,
+	shiftDatePair,
 	shiftDateValue,
 } from '../dateLayouts/dateMoves';
 import {
 	dateFieldType,
 	resolveDateField,
+	resolveEndField,
 	rowDays,
 } from '../dateLayouts/dateRows';
 import TimelineView, { BAR_TITLE_MIN_WIDTH, rangeLabel } from './TimelineView';
@@ -313,7 +315,7 @@ const COMPONENTS = {
 };
 
 // The timeline in the app. With `onMoveRow`, bars move, their ends change
-// the start and the end, and rows without dates get them by drawing on
+// the start and the end (in one property, or in two with `endField`), and rows without dates get them by drawing on
 // their track. With `onCreateRow`, each group ends with a row that creates
 // documents in it, with dates when drawn on. Rows that are locked, archived
 // or in the trash stay, and so does every row when the timeline shows a
@@ -321,8 +323,12 @@ const COMPONENTS = {
 export default function TimelineLayout( { onMoveRow, onCreateRow, ...props } ) {
 	const { fields, layout, view } = props;
 	const dateField = resolveDateField( fields, layout?.dateField );
+	const endField = resolveEndField( fields, layout?.endField, dateField );
 	const type = dateFieldType( dateField );
-	const editable = canMoveOnCalendar( dateField );
+	const endType = dateFieldType( endField );
+	const editable =
+		canMoveOnCalendar( dateField ) &&
+		( ! endField || canMoveOnCalendar( endField ) );
 	const titleField = useMemo(
 		() => fields.find( ( field ) => field.id === TITLE_FIELD_ID ),
 		[ fields ]
@@ -343,12 +349,23 @@ export default function TimelineLayout( { onMoveRow, onCreateRow, ...props } ) {
 			getReadOnlyState( row ) === null,
 		[ editable, onMoveRow ]
 	);
+	// Saves the values that changed, one property at a time, and says the
+	// row's new dates.
 	const save = useCallback(
-		( row, value ) => {
-			onMoveRow( row, dateField.id, value );
+		( row, values ) => {
+			const changed = Object.entries( values ).filter(
+				( [ fieldId, value ] ) => row.meta?.[ fieldId ] !== value
+			);
+			if ( changed.length === 0 ) {
+				return;
+			}
+			for ( const [ fieldId, value ] of changed ) {
+				onMoveRow( row, fieldId, value );
+			}
 			const days = rowDays(
-				{ ...row, meta: { ...row.meta, [ dateField.id ]: value } },
-				dateField
+				{ ...row, meta: { ...row.meta, ...values } },
+				dateField,
+				endField
 			);
 			const title =
 				titleField?.getValue?.( { item: row } )?.trim?.() ||
@@ -364,15 +381,23 @@ export default function TimelineLayout( { onMoveRow, onCreateRow, ...props } ) {
 				);
 			}
 		},
-		[ dateField, onMoveRow, titleField ]
+		[ dateField, endField, onMoveRow, titleField ]
 	);
-	const rangeValue = useCallback(
+	// The values for a range from `start` to `end`.
+	const rangeValues = useCallback(
 		( start, end ) =>
-			joinDateRange(
-				dateValueForDay( start, type ),
-				dateValueForDay( end, type )
-			),
-		[ type ]
+			endField
+				? {
+						[ dateField.id ]: dateValueForDay( start, type ),
+						[ endField.id ]: dateValueForDay( end, endType ),
+				  }
+				: {
+						[ dateField.id ]: joinDateRange(
+							dateValueForDay( start, type ),
+							dateValueForDay( end, type )
+						),
+				  },
+		[ dateField, endField, endType, type ]
 	);
 	const context = useMemo(
 		() => ( {
@@ -380,17 +405,31 @@ export default function TimelineLayout( { onMoveRow, onCreateRow, ...props } ) {
 			instructionsId,
 			canCreate: Boolean( onCreateRow ),
 			change: ( row, mode, days ) => {
-				const value = dateField.getValue( { item: row } );
-				const next =
-					mode === 'move'
-						? shiftDateValue( value, type, days )
-						: shiftDateEdge( value, type, mode, days );
-				if ( next !== value ) {
-					save( row, next );
+				const start = dateField.getValue( { item: row } );
+				if ( ! endField ) {
+					save( row, {
+						[ dateField.id ]:
+							mode === 'move'
+								? shiftDateValue( start, type, days )
+								: shiftDateEdge( start, type, mode, days ),
+					} );
+					return;
 				}
+				const entry = rowDays( row, dateField, endField );
+				const next = shiftDatePair(
+					{ start, end: endField.getValue( { item: row } ) },
+					{ startType: type, endType },
+					entry,
+					mode,
+					days
+				);
+				save( row, {
+					[ dateField.id ]: next.start,
+					[ endField.id ]: next.end,
+				} );
 			},
 			giveDates: ( row, start, end ) =>
-				save( row, rangeValue( start, end ) ),
+				save( row, rangeValues( start, end ) ),
 			create: ( group, start, end ) => {
 				const meta = {};
 				if (
@@ -402,7 +441,7 @@ export default function TimelineLayout( { onMoveRow, onCreateRow, ...props } ) {
 					meta[ groupField.id ] = group.value;
 				}
 				if ( start && editable ) {
-					meta[ dateField.id ] = rangeValue( start, end );
+					Object.assign( meta, rangeValues( start, end ) );
 				}
 				onCreateRow( meta );
 			},
@@ -411,10 +450,12 @@ export default function TimelineLayout( { onMoveRow, onCreateRow, ...props } ) {
 			canMove,
 			dateField,
 			editable,
+			endField,
+			endType,
 			groupField,
 			instructionsId,
 			onCreateRow,
-			rangeValue,
+			rangeValues,
 			save,
 			type,
 		]

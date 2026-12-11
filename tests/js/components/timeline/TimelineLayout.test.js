@@ -182,4 +182,48 @@ describe( 'TimelineLayout', () => {
 			expect.objectContaining( { id: 1 } )
 		);
 	} );
+	it( 'moves a start and an end kept in two properties', () => {
+		const dueField = {
+			id: 'field-3',
+			label: 'Due',
+			type: 'date',
+			getValue: ( { item } ) => item.meta[ 'field-3' ] ?? null,
+		};
+		const { onMoveRow } = renderLayout( {
+			fields: [ ...fields, dueField ],
+			layout: { dateField: 'field-1', endField: 'field-3' },
+			rows: [
+				{
+					id: 5,
+					title: 'Project',
+					status: 'private',
+					meta: {
+						'field-1': '2026-12-08',
+						'field-2': 'planned',
+						'field-3': '2026-12-20',
+					},
+				},
+			],
+		} );
+
+		fireEvent.keyDown(
+			screen.getByRole( 'button', { name: 'Move Project' } ),
+			{ key: 'ArrowRight' }
+		);
+		expect(
+			onMoveRow.mock.calls.map( ( call ) => call.slice( 1 ) )
+		).toEqual( [
+			[ 'field-1', '2026-12-09' ],
+			[ 'field-3', '2026-12-21' ],
+		] );
+
+		onMoveRow.mockClear();
+		fireEvent.keyDown(
+			screen.getByRole( 'button', { name: 'End of Project' } ),
+			{ key: 'ArrowLeft' }
+		);
+		expect(
+			onMoveRow.mock.calls.map( ( call ) => call.slice( 1 ) )
+		).toEqual( [ [ 'field-3', '2026-12-19' ] ] );
+	} );
 } );

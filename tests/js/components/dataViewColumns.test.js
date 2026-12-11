@@ -698,6 +698,23 @@ describe( 'normalizeView', () => {
 		} );
 	} );
 
+	it( 'drops a timeline end that was removed', () => {
+		const view = {
+			...baseView(),
+			layoutByType: {
+				timeline: { dateField: 'field-1', endField: 'field-removed' },
+			},
+		};
+		const next = normalizeView(
+			view,
+			new Set( [ TITLE_FIELD_ID, 'field-1' ] )
+		);
+
+		expect( next.layoutByType ).toEqual( {
+			timeline: { dateField: 'field-1' },
+		} );
+	} );
+
 	it( 'prunes stale fields from fieldsByType buckets', () => {
 		const view = {
 			...baseView(),
