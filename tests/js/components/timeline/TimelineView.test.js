@@ -1,0 +1,135 @@
+/**
+ * Tests for `src/components/timeline/TimelineView.js`.
+ */
+import { fireEvent, render, screen, within } from '@testing-library/react';
+
+import TimelineView from '../../../../src/components/timeline/TimelineView';
+
+jest.mock( '../../../../src/utils/siteDay', () => ( {
+	...jest.requireActual( '../../../../src/utils/siteDay' ),
+	siteToday: () => '2026-12-10',
+} ) );
+
+const titleField = {
+	id: 'title',
+	label: 'Title',
+	getValue: ( { item } ) => item.title,
+	render: ( { item } ) => <span>{ item.title }</span>,
+};
+const dueField = {
+	id: 'field-1',
+	label: 'Due',
+	type: 'date',
+	getValue: ( { item } ) => item.meta[ 'field-1' ] ?? null,
+};
+const statusField = {
+	id: 'field-2',
+	label: 'Status',
+	type: 'text',
+	elements: [
+		{ value: 'todo', label: 'Todo' },
+		{ value: 'done', label: 'Done' },
+	],
+	getValue: ( { item } ) => item.meta[ 'field-2' ] ?? null,
+	render: ( { item } ) => <em>{ item.meta[ 'field-2' ] }</em>,
+};
+const fields = [ titleField, dueField, statusField ];
+const rows = [
+	{
+		id: 1,
+		title: 'Launch',
+		meta: { 'field-1': '2026-12-08/2026-12-20', 'field-2': 'todo' },
+	},
+	{
+		id: 2,
+		title: 'Retro',
+		meta: { 'field-1': '2026-12-21', 'field-2': 'done' },
+	},
+	{ id: 3, title: 'Someday', meta: { 'field-2': 'todo' } },
+];
+
+function renderTimeline( props = {} ) {
+	const onChangeSettings = jest.fn();
+	const onOpenRow = jest.fn();
+	render(
+		<TimelineView
+			view={ { fields: [ 'field-2' ], layout: {} } }
+			layout={ {} }
+			fields={ fields }
+			rows={ rows }
+			onOpenRow={ onOpenRow }
+			onChangeSettings={ onChangeSettings }
+			{ ...props }
+		/>
+	);
+	return { onChangeSettings, onOpenRow };
+}
+
+describe( 'TimelineView', () => {
+	it( 'lists every row with its dates and a bar where it has them', () => {
+		const { onOpenRow } = renderTimeline();
+
+		const items = screen.getAllByRole( 'listitem' );
+		expect( items.map( ( item ) => item.textContent ) ).toEqual( [
+			expect.stringContaining( 'Launch' ),
+			expect.stringContaining( 'Retro' ),
+			expect.stringContaining( 'Someday' ),
+		] );
+		expect(
+			within( items[ 0 ] ).getByText(
+				'December 8, 2026 to December 20, 2026'
+			)
+		).toBeInTheDocument();
+		expect(
+			within( items[ 2 ] ).getByText( 'No dates' )
+		).toBeInTheDocument();
+		expect(
+			items[ 2 ].querySelector( '.cortext-timeline__bar' )
+		).toBeNull();
+
+		const bar = items[ 0 ].querySelector( '.cortext-timeline__bar' );
+		// The month scale opens two months before today, at 16px a day.
+		expect( bar.style.insetInlineStart ).toBe( `${ 68 * 16 }px` );
+		expect( bar.style.width ).toBe( `${ 13 * 16 }px` );
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Launch' } ) );
+		expect( onOpenRow ).toHaveBeenCalledWith(
+			expect.objectContaining( { id: 1 } )
+		);
+	} );
+
+	it( 'groups rows by the view’s group by', () => {
+		renderTimeline( {
+			view: {
+				fields: [],
+				layout: {},
+				groupBy: { field: 'field-2', direction: 'asc' },
+			},
+		} );
+
+		const todo = screen.getByRole( 'region', { name: 'Todo' } );
+		expect(
+			within( todo )
+				.getAllByRole( 'listitem' )
+				.map( ( item ) => item.textContent )
+		).toEqual( [
+			expect.stringContaining( 'Launch' ),
+			expect.stringContaining( 'Someday' ),
+		] );
+		expect(
+			within( screen.getByRole( 'region', { name: 'Done' } ) ).getByRole(
+				'button',
+				{ name: 'Retro' }
+			)
+		).toBeInTheDocument();
+	} );
+
+	it( 'saves the scale', () => {
+		const { onChangeSettings } = renderTimeline();
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Quarter' } ) );
+		expect( onChangeSettings ).toHaveBeenCalledWith( {
+			scale: 'quarter',
+		} );
+	} );
+} );

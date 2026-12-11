@@ -3,6 +3,7 @@ import {
 	BOARD_LAYOUT_TYPE,
 	CALENDAR_LAYOUT_TYPE,
 	DATA_VIEW_FIELD_LAYOUT_TYPES,
+	TIMELINE_LAYOUT_TYPE,
 	DATA_VIEW_LAYOUT_TYPES,
 	dataViewsLayoutType,
 	isCortextLayout,
@@ -21,6 +22,7 @@ export const DEFAULT_LAYOUTS = {
 
 export const BOARD_STATUS_COLUMNS = [ 'options', 'groups' ];
 export const CALENDAR_SCALES = [ 'month', 'week' ];
+export const TIMELINE_SCALES = [ 'week', 'month', 'quarter' ];
 
 const DEFAULT_TABLE_TITLE_WIDTH = 320;
 const UNSUPPORTED_DATAVIEWS_KEYS = [ 'infiniteScrollEnabled', 'startPosition' ];
@@ -167,9 +169,9 @@ function layoutForBoard( layout ) {
 	return nextLayout;
 }
 
-// `dateField` and `scale` are the calendar's own settings. The grid's
-// density sets the space around its cards.
-function layoutForCalendar( layout ) {
+// `dateField` and `scale` are the calendar's or the timeline's own
+// settings. The grid's density sets the space around their cards and rows.
+function layoutForDates( layout, scales ) {
 	const sourceLayout = cloneLayout( layout );
 	const nextLayout = layoutForGridDataViews( sourceLayout );
 
@@ -179,7 +181,7 @@ function layoutForCalendar( layout ) {
 	) {
 		nextLayout.dateField = sourceLayout.dateField;
 	}
-	if ( CALENDAR_SCALES.includes( sourceLayout.scale ) ) {
+	if ( scales.includes( sourceLayout.scale ) ) {
 		nextLayout.scale = sourceLayout.scale;
 	}
 
@@ -203,7 +205,10 @@ export function layoutForType( type, layout ) {
 		return layoutForBoard( nextLayout );
 	}
 	if ( type === CALENDAR_LAYOUT_TYPE ) {
-		return layoutForCalendar( nextLayout );
+		return layoutForDates( nextLayout, CALENDAR_SCALES );
+	}
+	if ( type === TIMELINE_LAYOUT_TYPE ) {
+		return layoutForDates( nextLayout, TIMELINE_SCALES );
 	}
 
 	return nextLayout;
@@ -290,12 +295,15 @@ function withActiveLayout( view, type, layoutByType, fieldsByType, options ) {
 
 	if ( isCortextLayout( type ) ) {
 		// tech-debt.md#td-dataviews-custom-layouts: DataViews renders the
-		// toolbar of a board or a calendar as a grid. Both show every row,
-		// so DataViews gets no page to cut, and no groups: a board's columns
-		// are its groups, and a calendar's days are its.
+		// toolbar of a board, a calendar or a timeline as a grid. They show
+		// every row, so DataViews gets no page to cut. A board's columns are
+		// its groups and a calendar's days are its, so they get no groups;
+		// a timeline keeps its group by, which its rows follow.
 		next.type = dataViewsLayoutType( type );
 		next.layout = layoutForGridDataViews( layout );
-		delete next.groupBy;
+		if ( type !== TIMELINE_LAYOUT_TYPE ) {
+			delete next.groupBy;
+		}
 		delete next.page;
 		delete next.perPage;
 	}

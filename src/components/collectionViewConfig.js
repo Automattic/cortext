@@ -25,6 +25,7 @@ export function createDefaultView( overrides = {} ) {
 			list: [],
 			board: [],
 			calendar: [],
+			timeline: [],
 		},
 		rowDetailMode: 'side',
 		...overrides,

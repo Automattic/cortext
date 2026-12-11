@@ -9,7 +9,7 @@
 > [!WARNING]
 > Cortext is an early beta. Try it somewhere low-stakes first, and don't make it the only home for important work yet.
 
-Cortext is a knowledge base that lives in WordPress. You write nested documents in the block editor, keep structured records in collections with typed properties, link them with relations and rollups, and see them as a table, grid, list, board or calendar. Anything you write can go public through your site's theme.
+Cortext is a knowledge base that lives in WordPress. You write nested documents in the block editor, keep structured records in collections with typed properties, link them with relations and rollups, and see them as a table, grid, list, board, calendar or timeline. Anything you write can go public through your site's theme.
 
 ## Why WordPress
 

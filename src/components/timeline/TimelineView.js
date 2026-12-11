@@ -1,0 +1,385 @@
+import {
+	useCallback,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+} from '@wordpress/element';
+import { Button, VisuallyHidden } from '@wordpress/components';
+import { getSettings } from '@wordpress/date';
+import { __, isRTL, sprintf } from '@wordpress/i18n';
+
+import './timeline.scss';
+import { TITLE_FIELD_ID } from '../dataViewColumns';
+import { TIMELINE_SCALES } from '../dataViewAdapter';
+import { resolveDateField, rowDays } from '../dateLayouts/dateRows';
+import { formatDay, siteToday } from '../../utils/siteDay';
+import {
+	barGeometry,
+	dayOffset,
+	timelineGroups,
+	timelineHeader,
+	timelineSpan,
+} from './timelineGeometry';
+
+const SCALE_LABELS = {
+	week: () => __( 'Week', 'cortext' ),
+	month: () => __( 'Month', 'cortext' ),
+	quarter: () => __( 'Quarter', 'cortext' ),
+};
+
+// How each scale labels the days or weeks under the months.
+const UNIT_FORMATS = {
+	/* translators: PHP date format for a day on the timeline's week scale */
+	week: () => __( 'D j', 'cortext' ),
+	/* translators: PHP date format for the start of a week on the timeline's month scale */
+	month: () => __( 'M j', 'cortext' ),
+	quarter: () => 'j',
+};
+
+export function rangeLabel( entry ) {
+	/* translators: PHP date format for a day on the timeline */
+	const format = __( 'F j, Y', 'cortext' );
+	if ( entry.end === entry.start ) {
+		return formatDay( format, entry.start );
+	}
+	return sprintf(
+		/* translators: 1: first day of a date range, 2: last day */
+		__( '%1$s to %2$s', 'cortext' ),
+		formatDay( format, entry.start ),
+		formatDay( format, entry.end )
+	);
+}
+
+// Bars narrower than this show their title beside them.
+const BAR_TITLE_MIN_WIDTH = 80;
+
+// A row's bar, with its title inside or, when it doesn't fit, beside it.
+// Screen readers get the row and its dates from the list on the side.
+function TimelineBar( { entry, span, title } ) {
+	const { offset, width } = barGeometry( span, entry );
+	const fits = width >= BAR_TITLE_MIN_WIDTH;
+	return (
+		<>
+			<div
+				className="cortext-timeline__bar"
+				style={ { insetInlineStart: offset, width } }
+				aria-hidden="true"
+			>
+				{ fits ? (
+					<span className="cortext-timeline__bar-title">
+						{ title }
+					</span>
+				) : null }
+			</div>
+			{ fits ? null : (
+				<span
+					className="cortext-timeline__bar-beside"
+					style={ { insetInlineStart: offset + width } }
+					aria-hidden="true"
+				>
+					{ title }
+				</span>
+			) }
+		</>
+	);
+}
+
+// The pieces the app swaps for ones that move and resize.
+const DEFAULT_COMPONENTS = { Bar: TimelineBar };
+
+function TimelineRow( { row, entry, span, cardProps, components } ) {
+	const { titleField, cardFields, onOpen } = cardProps;
+	const savedTitle = titleField?.getValue?.( { item: row } )?.trim?.();
+	const title = savedTitle || __( '(untitled)', 'cortext' );
+	const TitleRender = titleField?.render;
+	const titleContent =
+		TitleRender && savedTitle ? (
+			<TitleRender item={ row } field={ titleField } />
+		) : (
+			title
+		);
+	const { Bar } = components;
+
+	return (
+		<div className="cortext-timeline__row" role="listitem">
+			<div className="cortext-timeline__cell">
+				{ onOpen ? (
+					<button
+						type="button"
+						className="cortext-timeline__title"
+						onClick={ () => onOpen( row ) }
+					>
+						{ titleContent }
+					</button>
+				) : (
+					<span className="cortext-timeline__title">
+						{ titleContent }
+					</span>
+				) }
+				<VisuallyHidden>
+					{ entry
+						? rangeLabel( entry )
+						: __( 'No dates', 'cortext' ) }
+				</VisuallyHidden>
+				{ cardFields.map( ( field ) => {
+					const Render = field.render;
+					return Render ? (
+						<span
+							key={ field.id }
+							className="cortext-timeline__field dataviews-view-grid__field-value"
+							title={ field.label }
+						>
+							<Render item={ row } field={ field } />
+						</span>
+					) : null;
+				} ) }
+			</div>
+			<div className="cortext-timeline__track">
+				{ entry ? (
+					<Bar
+						entry={ entry }
+						span={ span }
+						title={ title }
+						row={ row }
+					/>
+				) : null }
+			</div>
+		</div>
+	);
+}
+
+// Cortext's timeline layout: a row per document with a bar from the first
+// to the last day of its date property, on a week, month or quarter scale,
+// in the groups of the view's group by. `view` is the DataViews view the
+// toolbar edits (properties in the side column, density, sort); `layout`
+// holds the timeline's own settings.
+//
+// Where it's scrolled to is not part of the view: it opens on today.
+// `components` swaps in bars that move and resize.
+export default function TimelineView( {
+	view,
+	layout,
+	fields,
+	rows,
+	onOpenRow,
+	onChangeSettings,
+	components = DEFAULT_COMPONENTS,
+} ) {
+	const today = siteToday();
+	const scrollerRef = useRef();
+	const cellRef = useRef();
+	const scale = TIMELINE_SCALES.includes( layout?.scale )
+		? layout.scale
+		: TIMELINE_SCALES[ 1 ];
+	const weekStartsOn = getSettings()?.l10n?.startOfWeek ?? 0;
+	const dateField = resolveDateField( fields, layout?.dateField );
+	const fieldsById = useMemo(
+		() => new Map( fields.map( ( field ) => [ field.id, field ] ) ),
+		[ fields ]
+	);
+	const groupField = fieldsById.get( view?.groupBy?.field );
+	const entries = useMemo( () => {
+		const byRow = new Map();
+		if ( dateField ) {
+			for ( const row of rows ) {
+				const days = rowDays( row, dateField );
+				if ( days ) {
+					byRow.set( row.id, { row, ...days } );
+				}
+			}
+		}
+		return byRow;
+	}, [ rows, dateField ] );
+	const span = useMemo(
+		() =>
+			timelineSpan( [ ...entries.values() ], today, scale, weekStartsOn ),
+		[ entries, today, scale, weekStartsOn ]
+	);
+	const header = useMemo(
+		() => timelineHeader( span, scale, weekStartsOn ),
+		[ span, scale, weekStartsOn ]
+	);
+	const groups = useMemo(
+		() => timelineGroups( rows, groupField, view?.groupBy?.direction ),
+		[ rows, groupField, view?.groupBy?.direction ]
+	);
+	const cardProps = {
+		titleField: fieldsById.get( TITLE_FIELD_ID ),
+		cardFields: ( view?.fields ?? [] )
+			.map( ( id ) => fieldsById.get( id ) )
+			.filter( Boolean ),
+		onOpen: onOpenRow,
+	};
+	const width = span.days * span.dayWidth;
+	const todayOffset = dayOffset( span, today );
+
+	// Brings today into view, a third of the way across the days.
+	const scrollToToday = useCallback( () => {
+		const scroller = scrollerRef.current;
+		if ( ! scroller?.clientWidth ) {
+			return false;
+		}
+		const visible =
+			scroller.clientWidth - ( cellRef.current?.offsetWidth ?? 0 );
+		const left = Math.max( 0, todayOffset - visible / 3 );
+		scroller.scrollLeft = isRTL() ? -left : left;
+		return true;
+	}, [ todayOffset ] );
+	// Today comes into view once the timeline is on screen, and again when
+	// the scale or the days on screen change.
+	const scrolledTo = useRef( null );
+	useLayoutEffect( () => {
+		const key = `${ scale }:${ span.start }`;
+		if ( scrolledTo.current !== key && scrollToToday() ) {
+			scrolledTo.current = key;
+		}
+	} );
+
+	if ( ! dateField ) {
+		return (
+			<div className="cortext-timeline cortext-timeline--empty">
+				<p>
+					{ __(
+						'Add a Date property to place documents on a timeline.',
+						'cortext'
+					) }
+				</p>
+			</div>
+		);
+	}
+
+	const density = view?.layout?.density;
+	const unitFormat = UNIT_FORMATS[ scale ]();
+
+	return (
+		<div
+			className={
+				'cortext-timeline' +
+				` cortext-timeline--${ scale }` +
+				( density ? ` cortext-timeline--${ density }` : '' )
+			}
+		>
+			<div className="cortext-timeline__header">
+				<Button
+					size="compact"
+					variant="secondary"
+					onClick={ scrollToToday }
+				>
+					{ __( 'Today', 'cortext' ) }
+				</Button>
+				<div
+					className="cortext-timeline__scale"
+					role="group"
+					aria-label={ __( 'Show', 'cortext' ) }
+				>
+					{ TIMELINE_SCALES.map( ( value ) => (
+						<Button
+							key={ value }
+							size="compact"
+							isPressed={ scale === value }
+							onClick={ () =>
+								onChangeSettings?.( { scale: value } )
+							}
+						>
+							{ SCALE_LABELS[ value ]() }
+						</Button>
+					) ) }
+				</div>
+			</div>
+			<div
+				className="cortext-timeline__scroller"
+				ref={ scrollerRef }
+				style={ { '--cortext-timeline-width': `${ width }px` } }
+			>
+				<div className="cortext-timeline__head" aria-hidden="true">
+					<div className="cortext-timeline__cell" ref={ cellRef } />
+					<div className="cortext-timeline__axis">
+						<div className="cortext-timeline__months">
+							{ header.months.map( ( month ) => (
+								<span
+									key={ month.day }
+									style={ {
+										insetInlineStart: month.offset,
+										width: month.width,
+									} }
+								>
+									<span className="cortext-timeline__month-label">
+										{ formatDay( 'F Y', month.day ) }
+									</span>
+								</span>
+							) ) }
+						</div>
+						<div className="cortext-timeline__units">
+							{ header.units.map( ( unit ) => (
+								<span
+									key={ unit.day }
+									className={
+										unit.day === today ? 'is-today' : ''
+									}
+									style={ {
+										insetInlineStart: unit.offset,
+										width: unit.width,
+									} }
+								>
+									{ formatDay( unitFormat, unit.day ) }
+								</span>
+							) ) }
+						</div>
+					</div>
+				</div>
+				<div className="cortext-timeline__body">
+					<div className="cortext-timeline__lines" aria-hidden="true">
+						{ header.units.map( ( unit ) => (
+							<span
+								key={ unit.day }
+								style={ { insetInlineStart: unit.offset } }
+							/>
+						) ) }
+						<span
+							className="cortext-timeline__today"
+							style={ {
+								insetInlineStart:
+									todayOffset + span.dayWidth / 2,
+							} }
+						/>
+					</div>
+					{ groups.map( ( group ) => (
+						<section
+							key={ group.key }
+							className="cortext-timeline__group"
+							aria-label={
+								group.label === null
+									? undefined
+									: group.label || __( 'No value', 'cortext' )
+							}
+						>
+							{ group.label === null ? null : (
+								<h3 className="cortext-timeline__group-title">
+									<span className="cortext-timeline__cell">
+										{ group.label ||
+											__( 'No value', 'cortext' ) }
+										<span className="cortext-timeline__group-count">
+											{ group.rows.length }
+										</span>
+									</span>
+								</h3>
+							) }
+							<div role="list">
+								{ group.rows.map( ( row ) => (
+									<TimelineRow
+										key={ row.id }
+										row={ row }
+										entry={ entries.get( row.id ) }
+										span={ span }
+										cardProps={ cardProps }
+										components={ components }
+									/>
+								) ) }
+							</div>
+						</section>
+					) ) }
+				</div>
+			</div>
+		</div>
+	);
+}

@@ -1,0 +1,262 @@
+@use "@wordpress/base-styles/colors" as *;
+@use "@wordpress/base-styles/variables" as *;
+
+// A row per document: its title and properties in a column that stays put,
+// and its bar on a track that scrolls sideways with the header.
+.cortext-timeline {
+	--cortext-timeline-cell-width: 280px;
+	--cortext-timeline-row-height: 36px;
+
+	display: flex;
+	flex-direction: column;
+	gap: $grid-unit-15;
+	padding: 0 $grid-unit-20 $grid-unit-20;
+
+	&--compact {
+		--cortext-timeline-row-height: 32px;
+	}
+
+	&--comfortable {
+		--cortext-timeline-row-height: 44px;
+	}
+
+	&--empty {
+		color: $gray-700;
+	}
+
+	&__header {
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-10;
+	}
+
+	&__scale {
+		display: flex;
+		gap: $grid-unit-05;
+		margin-inline-start: auto;
+	}
+
+	&__scroller {
+		overflow-x: auto;
+		border: $border-width solid $gray-200;
+		border-radius: 6px;
+	}
+
+	&__head,
+	&__row,
+	&__group-title {
+		display: flex;
+		width: calc(var(--cortext-timeline-cell-width) + var(--cortext-timeline-width));
+	}
+
+	// The side column stays in view while the days scroll under it.
+	&__cell {
+		display: flex;
+		position: sticky;
+		z-index: 2;
+		inset-inline-start: 0;
+		flex: 0 0 var(--cortext-timeline-cell-width);
+		align-items: center;
+		gap: $grid-unit-10;
+		box-sizing: border-box;
+		min-width: 0;
+		padding: 0 $grid-unit-15;
+		border-inline-end: $border-width solid $gray-200;
+		background: $white;
+	}
+
+	&__head {
+		position: relative;
+		border-bottom: $border-width solid $gray-200;
+		color: $gray-700;
+		font-size: $font-size-small;
+	}
+
+	&__axis {
+		position: relative;
+		flex: 0 0 var(--cortext-timeline-width);
+		height: 48px;
+	}
+
+	&__months,
+	&__units {
+		position: relative;
+		height: 24px;
+
+		> span {
+			display: flex;
+			position: absolute;
+			top: 0;
+			bottom: 0;
+			align-items: center;
+			box-sizing: border-box;
+			overflow: hidden;
+			padding: 0 $grid-unit-05;
+			white-space: nowrap;
+		}
+	}
+
+	// Clipped without `overflow`, which would stop the label sticking.
+	&__months > span {
+		overflow: visible;
+		clip-path: inset(0);
+		border-inline-start: $border-width solid $gray-200;
+		color: $gray-900;
+		font-weight: 500;
+	}
+
+	// A month's name stays in view while any of its days are.
+	&__month-label {
+		position: sticky;
+		inset-inline-start: calc(var(--cortext-timeline-cell-width) + #{$grid-unit-05});
+		white-space: nowrap;
+	}
+
+	&__units span {
+		justify-content: center;
+		font-variant-numeric: tabular-nums;
+
+		&.is-today {
+			color: var(--cortext-accent);
+			font-weight: 600;
+		}
+	}
+
+	&--quarter &__units span,
+	&--month &__units span {
+		justify-content: flex-start;
+	}
+
+	&__body {
+		position: relative;
+	}
+
+	// The lines between days or weeks, and today, behind the bars.
+	&__lines {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		inset-inline-start: var(--cortext-timeline-cell-width);
+		width: var(--cortext-timeline-width);
+		pointer-events: none;
+
+		span {
+			position: absolute;
+			top: 0;
+			bottom: 0;
+			border-inline-start: $border-width solid $gray-100;
+		}
+	}
+
+	&__lines &__today {
+		z-index: 1;
+		border-inline-start: 2px solid var(--cortext-accent);
+	}
+
+	&__group-title {
+		margin: 0;
+		border-bottom: $border-width solid $gray-200;
+		background: $gray-100;
+		font-size: $font-size-small;
+		font-weight: 600;
+
+		.cortext-timeline__cell {
+			height: var(--cortext-timeline-row-height);
+			background: $gray-100;
+		}
+	}
+
+	&__group-count {
+		color: $gray-700;
+		font-weight: 400;
+		font-variant-numeric: tabular-nums;
+	}
+
+	&__row {
+		height: var(--cortext-timeline-row-height);
+		border-bottom: $border-width solid $gray-100;
+
+		&:hover .cortext-timeline__cell {
+			background: $gray-100;
+		}
+	}
+
+	&__title {
+		overflow: hidden;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		font-weight: 500;
+		text-align: start;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+
+		&:is(button) {
+			cursor: pointer;
+		}
+
+		&:focus-visible {
+			outline: var(--wp-admin-border-width-focus) solid var(--cortext-accent);
+		}
+
+		.cortext-title-cell,
+		.cortext-title-cell > *,
+		.cortext-cell-readonly {
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+	}
+
+	&__field {
+		flex-shrink: 0;
+		max-width: 40%;
+		overflow: hidden;
+		color: $gray-700;
+		font-size: $font-size-small;
+		white-space: nowrap;
+	}
+
+	&__track {
+		position: relative;
+		flex: 0 0 var(--cortext-timeline-width);
+	}
+
+	&__bar {
+		display: flex;
+		position: absolute;
+		top: 6px;
+		bottom: 6px;
+		align-items: center;
+		box-sizing: border-box;
+		min-width: 6px;
+		overflow: hidden;
+		padding: 0 $grid-unit-10;
+		border: $border-width solid $gray-300;
+		border-radius: 4px;
+		background: $white;
+		box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+		font-size: $font-size-small;
+	}
+
+	&__bar-title {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	&__bar-beside {
+		display: flex;
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		align-items: center;
+		padding-inline-start: $grid-unit-10;
+		color: $gray-700;
+		font-size: $font-size-small;
+		white-space: nowrap;
+		pointer-events: none;
+	}
+}
