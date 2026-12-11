@@ -1278,6 +1278,10 @@ final class Importer {
 			unset( $layout['groupField'], $layout['statusColumns'] );
 			$layout = array_merge( $layout, $settings['board'] );
 		}
+		if ( isset( $settings['calendar'] ) ) {
+			unset( $layout['dateField'], $layout['scale'] );
+			$layout = array_merge( $layout, $settings['calendar'] );
+		}
 		$buckets[ $type ]     = $layout;
 		$view['layoutByType'] = $buckets;
 		$view['layout']       = $layout;

@@ -667,10 +667,10 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 	public function test_a_layout_cortext_doesnt_have_comes_in_as_a_table(): void {
 		$result = $this->translate(
 			array(
-				'name'          => 'Calendar',
-				'type'          => 'calendar',
+				'name'          => 'Roadmap',
+				'type'          => 'timeline',
 				'configuration' => array(
-					'type'             => 'calendar',
+					'type'             => 'timeline',
 					'date_property_id' => 'du',
 					'properties'       => array(
 						array(
@@ -683,15 +683,112 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 		);
 
 		$this->assertSame( 'table', $result['view']['type'] );
-		// Its card settings don't make columns.
+		// Its settings don't make columns.
+		$this->assertCount( 10, $result['view']['fields'] );
+		$this->assertSame(
+			array(
+				array(
+					'property' => 'Roadmap',
+					'type'     => 'timeline',
+					'reason'   => 'view_layout',
+					'detail'   => 'timeline',
+				),
+			),
+			$result['notes']
+		);
+	}
+
+	public function test_a_calendar_comes_in_as_a_calendar_by_its_date(): void {
+		$result = $this->translate(
+			array(
+				'name'          => 'Calendar',
+				'type'          => 'calendar',
+				'configuration' => array(
+					'type'             => 'calendar',
+					'date_property_id' => 'du',
+					'view_range'       => 'week',
+					'properties'       => array(
+						array(
+							'property_id' => 'hr',
+							'visible'     => true,
+						),
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 'calendar', $result['view']['type'] );
+		$this->assertSame(
+			array(
+				'dateField' => 'field-15',
+				'scale'     => 'week',
+			),
+			$result['view']['calendar']
+		);
+		$this->assertSame( array( 'calendar' => array( 'field-14' ) ), $result['view']['fieldsByType'] );
+		$this->assertNull( $result['view']['mediaField'] );
+		$this->assertSame( array(), $result['notes'] );
+	}
+
+	public function test_a_calendar_by_when_rows_were_created_keeps_it(): void {
+		$result = ViewTranslator::translate(
+			array(
+				'type'          => 'calendar',
+				'configuration' => array(
+					'type'             => 'calendar',
+					'date_property_id' => 'ct',
+				),
+			),
+			self::schema_with_times(),
+			self::FIELDS,
+			self::FIELD_IDS
+		);
+
+		$this->assertSame( 'calendar', $result['view']['type'] );
+		$this->assertSame( array( 'dateField' => 'created_at' ), $result['view']['calendar'] );
+		// Nobody picked card properties, so cards show the title.
+		$this->assertSame( array( 'calendar' => array() ), $result['view']['fieldsByType'] );
+	}
+
+	public function test_a_calendar_without_weekends_notes_them(): void {
+		$result = $this->translate(
+			array(
+				'name'          => 'Workdays',
+				'type'          => 'calendar',
+				'configuration' => array(
+					'type'             => 'calendar',
+					'date_property_id' => 'du',
+					'show_weekends'    => false,
+				),
+			)
+		);
+
+		$this->assertSame( 'calendar', $result['view']['type'] );
+		$this->assertSame( array( 'view_weekends' ), array_column( $result['notes'], 'reason' ) );
+	}
+
+	public function test_a_calendar_by_a_date_that_didnt_come_across_comes_in_as_a_table(): void {
+		$result = $this->translate(
+			array(
+				'name'          => 'Calendar',
+				'type'          => 'calendar',
+				'configuration' => array(
+					'type'             => 'calendar',
+					'date_property_id' => 'hr',
+					'show_weekends'    => false,
+				),
+			)
+		);
+
+		$this->assertSame( 'table', $result['view']['type'] );
+		$this->assertArrayNotHasKey( 'calendar', $result['view'] );
 		$this->assertCount( 10, $result['view']['fields'] );
 		$this->assertSame(
 			array(
 				array(
 					'property' => 'Calendar',
 					'type'     => 'calendar',
-					'reason'   => 'view_layout',
-					'detail'   => 'calendar',
+					'reason'   => 'view_calendar_date',
 				),
 			),
 			$result['notes']

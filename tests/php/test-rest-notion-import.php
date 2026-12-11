@@ -4109,6 +4109,38 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( 'field-0', self::stored_view( $tasks )['layoutByType']['board']['groupField'], 'A board regrouped in Cortext stays as it is.' );
 	}
 
+	public function test_a_calendar_comes_in_as_a_calendar_by_its_date(): void {
+		$this->install_database_slashing();
+		$this->query_pages = 1;
+		$this->schema      = self::task_properties() + array(
+			'Due' => array(
+				'id'   => 'du',
+				'type' => 'date',
+				'date' => new \stdClass(),
+			),
+		);
+		$this->views       = array(
+			array(
+				'id'             => 'v-calendar',
+				'name'           => 'Calendar',
+				'type'           => 'calendar',
+				'data_source_id' => self::DATA_SOURCE_ID,
+				'configuration'  => array(
+					'type'             => 'calendar',
+					'date_property_id' => 'du',
+					'view_range'       => 'week',
+				),
+			),
+		);
+
+		$tasks = $this->import_all()['document_id'];
+		$view  = self::stored_view( $tasks );
+		$this->assertSame( 'calendar', $view['type'] );
+		$this->assertSame( 'field-' . $this->field_named( $tasks, 'Due' ), $view['layout']['dateField'] );
+		$this->assertSame( 'week', $view['layout']['scale'] );
+		$this->assertSame( $view['layout'], $view['layoutByType']['calendar'] );
+	}
+
 	public function test_a_reimport_leaves_the_view_of_a_collection_imported_before_views_came_in(): void {
 		$this->install_database_slashing();
 		$this->query_pages = 1;
