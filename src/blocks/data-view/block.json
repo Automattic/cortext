@@ -51,7 +51,8 @@
 					"grid": [],
 					"list": [],
 					"board": [],
-					"calendar": []
+					"calendar": [],
+					"timeline": []
 				},
 				"rowDetailMode": "side"
 			}

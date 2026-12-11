@@ -3814,7 +3814,7 @@ final class SeedDummyCollections {
 						'Status'   => 'Doing',
 						'Type'     => 'Feature',
 						'Effort'   => 5,
-						'Due'      => '2026-06-09',
+						'Due'      => '2026-06-09/2026-06-12',
 						'Reminder' => '',
 						'Tags'     => array( 'api', 'testing' ),
 						'Done?'    => false,
@@ -3831,7 +3831,7 @@ final class SeedDummyCollections {
 						'Status'   => 'Todo',
 						'Type'     => 'Feature',
 						'Effort'   => 5,
-						'Due'      => '2026-06-10',
+						'Due'      => '2026-06-10/2026-06-15',
 						'Reminder' => '',
 						'Tags'     => array( 'api', 'content' ),
 						'Done?'    => false,
@@ -3843,7 +3843,7 @@ final class SeedDummyCollections {
 						'Status'   => 'Doing',
 						'Type'     => 'Docs',
 						'Effort'   => 4,
-						'Due'      => '2026-06-11',
+						'Due'      => '2026-06-11/2026-06-16',
 						'Reminder' => '2026-06-10T09:30:00',
 						'Tags'     => array( 'content', 'ui' ),
 						'Done?'    => false,
@@ -3938,7 +3938,7 @@ final class SeedDummyCollections {
 						'Status'   => 'Blocked',
 						'Type'     => 'Research',
 						'Effort'   => 5,
-						'Due'      => '2026-06-21',
+						'Due'      => '2026-06-17/2026-06-23',
 						'Reminder' => '',
 						'Tags'     => array( 'blocked', 'api' ),
 						'Done?'    => false,
@@ -4620,6 +4620,21 @@ final class SeedDummyCollections {
 											'calendar' => array(
 												'dateField' => 'Due',
 												'cards' => array( 'Status' ),
+											),
+										)
+									)
+								),
+								$this->heading( 'Timeline', 2 ),
+								$this->paragraph( 'The same tasks on a timeline, from when each starts to when it is due, grouped by status.' ),
+								$this->data_view_block(
+									$collection_ids['tasks'] ?? 0,
+									$this->view_with(
+										$collection_ids['tasks'] ?? 0,
+										array(
+											'groupBy'  => 'Status',
+											'timeline' => array(
+												'dateField' => 'Due',
+												'cards' => array( 'Assignee' ),
 											),
 										)
 									)
@@ -5549,6 +5564,8 @@ final class SeedDummyCollections {
 	 *                                           `board` (`groupBy` title, optional
 	 *                                           `statusColumns` and `cards` titles),
 	 *                                           `calendar` (`dateField` title, optional
+	 *                                           `scale` and `cards` titles),
+	 *                                           `timeline` (`dateField` title, optional
 	 *                                           `scale` and `cards` titles).
 	 * @return array<string,mixed>
 	 */
@@ -5569,15 +5586,18 @@ final class SeedDummyCollections {
 			);
 		}
 
-		if ( isset( $spec['calendar'] ) ) {
-			$calendar = array( 'dateField' => $id( $spec['calendar']['dateField'] ) );
-			if ( isset( $spec['calendar']['scale'] ) ) {
-				$calendar['scale'] = $spec['calendar']['scale'];
+		foreach ( array( 'calendar', 'timeline' ) as $type ) {
+			if ( ! isset( $spec[ $type ] ) ) {
+				continue;
 			}
-			$view['type']         = 'calendar';
-			$view['layoutByType'] = array( 'calendar' => $calendar );
+			$layout = array( 'dateField' => $id( $spec[ $type ]['dateField'] ) );
+			if ( isset( $spec[ $type ]['scale'] ) ) {
+				$layout['scale'] = $spec[ $type ]['scale'];
+			}
+			$view['type']         = $type;
+			$view['layoutByType'] = array( $type => $layout );
 			$view['fieldsByType'] = array(
-				'calendar' => array_map( $id, $spec['calendar']['cards'] ?? array() ),
+				$type => array_map( $id, $spec[ $type ]['cards'] ?? array() ),
 			);
 		}
 
@@ -6033,12 +6053,14 @@ final class SeedDummyCollections {
 				'list'     => array(),
 				'board'    => array(),
 				'calendar' => array(),
+				'timeline' => array(),
 			),
 			'fieldsByType'  => array(
 				'grid'     => array(),
 				'list'     => array(),
 				'board'    => array(),
 				'calendar' => array(),
+				'timeline' => array(),
 			),
 			'rowDetailMode' => 'side',
 		);
@@ -6067,7 +6089,7 @@ final class SeedDummyCollections {
 		}
 
 		$type = 'table';
-		if ( isset( $view['type'] ) && in_array( $view['type'], array( 'table', 'grid', 'list', 'board', 'calendar' ), true ) ) {
+		if ( isset( $view['type'] ) && in_array( $view['type'], array( 'table', 'grid', 'list', 'board', 'calendar', 'timeline' ), true ) ) {
 			$type = $view['type'];
 		}
 

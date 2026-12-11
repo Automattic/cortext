@@ -64,6 +64,7 @@ import {
 } from './board/boardColumns';
 import { placeRow } from './board/boardMoves';
 import CalendarLayout from './calendar/CalendarLayout';
+import TimelineView from './timeline/TimelineView';
 import DateFieldSettings from './dateLayouts/DateFieldSettings';
 import { resolveDateField } from './dateLayouts/dateRows';
 import { postRowReorder } from './rowsManualOrder';
@@ -74,6 +75,7 @@ import useCellGrid from '../hooks/useCellGrid';
 import {
 	BOARD_LAYOUT_TYPE,
 	CALENDAR_LAYOUT_TYPE,
+	TIMELINE_LAYOUT_TYPE,
 	dataViewsLayoutType,
 	isCortextLayout,
 } from './dataViewLayouts';
@@ -178,8 +180,8 @@ import {
 	withGroupBucketField,
 } from '../utils/groupBuckets';
 
-// A board or a calendar has no pages, so its view options leave out the page
-// size.
+// A board, a calendar or a timeline has no pages, so its view options leave
+// out the page size.
 const CORTEXT_LAYOUT_DATA_VIEWS_CONFIG = { perPageSizes: [] };
 const CARD_MOVE_NOTICE_ID = 'cortext-card-move-failed';
 const BULK_LIFECYCLE_CONCURRENCY = 4;
@@ -341,8 +343,8 @@ export default function CollectionDataViews( {
 		reconciledView,
 		availableFields,
 		{
-			// A board or a calendar shows every row, so it loads them all and
-			// filters and sorts them here.
+			// A board, a calendar or a timeline shows every row, so it loads
+			// them all and filters and sorts them here.
 			forceClient: isCortextLayout( view?.type ),
 			topLevel: canNest,
 		}
@@ -362,7 +364,8 @@ export default function CollectionDataViews( {
 	const isListLayout = view?.type === 'list';
 	const isBoardLayout = view?.type === BOARD_LAYOUT_TYPE;
 	const isCalendarLayout = view?.type === CALENDAR_LAYOUT_TYPE;
-	const isOwnLayout = isBoardLayout || isCalendarLayout;
+	const isTimelineLayout = view?.type === TIMELINE_LAYOUT_TYPE;
+	const isOwnLayout = isBoardLayout || isCalendarLayout || isTimelineLayout;
 	// The server refuses new rows in a collection the user can't edit.
 	const canAddRows = rowsCollection?.can_add_rows === true;
 	let skeletonLayout = 'table';
@@ -1012,8 +1015,8 @@ export default function CollectionDataViews( {
 			// sorts make that guess unsafe; refresh in place instead.
 			//
 			// tech-debt.md#td-rows-not-in-core-data: lastPage arithmetic is optimistic against
-			// possibly stale paginationInfo. A board or a calendar has no
-			// pages.
+			// possibly stale paginationInfo. A board, a calendar or a timeline
+			// has no pages.
 			const nextView = isOwnLayout
 				? view
 				: nextViewAfterRowCreated( view, activePaginationInfo );
@@ -2597,8 +2600,8 @@ export default function CollectionDataViews( {
 			onToggleVisibleSelection={ toggleVisibleRows }
 		/>
 	);
-	// Cortext draws the board and the calendar in place of the DataViews
-	// layout.
+	// Cortext draws the board, the calendar and the timeline in place of the
+	// DataViews layout.
 	let ownLayout;
 	if ( isBoardLayout ) {
 		ownLayout = (
@@ -2628,6 +2631,17 @@ export default function CollectionDataViews( {
 				onMoveRow={ moveCardRow }
 				renderNewRow={ canAddRows ? renderCalendarNewRow : undefined }
 				filters={ view?.filters }
+			/>
+		);
+	} else if ( isTimelineLayout ) {
+		ownLayout = (
+			<TimelineView
+				view={ dataViewsView }
+				layout={ view?.layout }
+				fields={ availableFields }
+				rows={ dataFiltered }
+				onOpenRow={ requestOpenRow }
+				onChangeSettings={ onChangeLayoutSettings }
 			/>
 		);
 	}
@@ -2755,7 +2769,9 @@ export default function CollectionDataViews( {
 											footer={ dataViewsFooter }
 											header={ header }
 											newButton={
-												isCalendarLayout && ! canAddRows
+												( isCalendarLayout ||
+													isTimelineLayout ) &&
+												! canAddRows
 													? undefined
 													: toolbarNewRow
 											}
@@ -2782,7 +2798,8 @@ export default function CollectionDataViews( {
 											layout={ ownLayout }
 											viewControls={
 												<>
-													{ isOwnLayout ? null : (
+													{ isBoardLayout ||
+													isCalendarLayout ? null : (
 														<GroupSettings
 															fields={
 																availableFields
@@ -2813,7 +2830,8 @@ export default function CollectionDataViews( {
 															}
 														/>
 													) : null }
-													{ isCalendarLayout ? (
+													{ isCalendarLayout ||
+													isTimelineLayout ? (
 														<DateFieldSettings
 															fields={
 																availableFields
@@ -2823,10 +2841,17 @@ export default function CollectionDataViews( {
 																view?.layout
 																	?.dateField
 															) }
-															label={ __(
-																'Calendar date',
-																'cortext'
-															) }
+															label={
+																isCalendarLayout
+																	? __(
+																			'Calendar date',
+																			'cortext'
+																	  )
+																	: __(
+																			'Timeline date',
+																			'cortext'
+																	  )
+															}
 															onChange={
 																onChangeLayoutSettings
 															}

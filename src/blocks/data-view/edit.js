@@ -60,6 +60,7 @@ import {
 import {
 	BOARD_LAYOUT_TYPE,
 	CALENDAR_LAYOUT_TYPE,
+	TIMELINE_LAYOUT_TYPE,
 	isCortextLayout,
 } from '../../components/dataViewLayouts';
 import {
@@ -283,6 +284,7 @@ function CollectionInspectorControls( {
 		'grid',
 		BOARD_LAYOUT_TYPE,
 		CALENDAR_LAYOUT_TYPE,
+		TIMELINE_LAYOUT_TYPE,
 	].includes( activeLayoutType );
 
 	// Checked fields follow the table order. Unchecked fields keep schema order.
