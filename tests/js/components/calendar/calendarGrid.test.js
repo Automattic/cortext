@@ -114,6 +114,15 @@ describe( 'rowDays', () => {
 		).toEqual( { start: '2026-12-03', end: '2026-12-05', time: '23:30' } );
 	} );
 
+	it( 'keeps the last day of whole days on a datetime property', () => {
+		expect(
+			rowDays(
+				row( 1, '2026-12-01T00:00:00+00:00/2026-12-03T00:00:00+00:00' ),
+				datetimeField
+			)
+		).toMatchObject( { start: '2026-12-01', end: '2026-12-03' } );
+	} );
+
 	it( 'ends a range that ends at midnight on the day before', () => {
 		expect(
 			rowDays(

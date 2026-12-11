@@ -40,8 +40,14 @@ export function rowDays( row, field ) {
 		return null;
 	}
 	let end = siteParts( range.end, type );
-	// A range that ends at midnight ends on the day before.
-	if ( end?.time === '00:00' && end.day > start.day ) {
+	// A range that ends at midnight ends on the day before, unless it starts
+	// at midnight too: that's how whole days are written on a Date and time
+	// property, and they keep their last day.
+	if (
+		end?.time === '00:00' &&
+		start.time !== '00:00' &&
+		end.day > start.day
+	) {
 		end = { day: addDays( end.day, -1 ), time: '24:00' };
 	}
 	return {
