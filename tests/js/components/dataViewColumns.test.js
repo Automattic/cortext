@@ -237,7 +237,7 @@ describe( 'normalizeView', () => {
 					grid: { previewSize: 230 },
 					list: {},
 				},
-				fieldsByType: { grid: [], list: [], board: [] },
+				fieldsByType: { grid: [], list: [], board: [], calendar: [] },
 			},
 		],
 		[
@@ -252,7 +252,12 @@ describe( 'normalizeView', () => {
 					grid: { previewSize: 230 },
 					list: {},
 				},
-				fieldsByType: { grid: [ 'field-2' ], list: [], board: [] },
+				fieldsByType: {
+					grid: [ 'field-2' ],
+					list: [],
+					board: [],
+					calendar: [],
+				},
 			},
 		],
 		[
@@ -276,7 +281,12 @@ describe( 'normalizeView', () => {
 						statusColumns: 'groups',
 					},
 				},
-				fieldsByType: { grid: [], list: [], board: [ 'field-2' ] },
+				fieldsByType: {
+					grid: [],
+					list: [],
+					board: [ 'field-2' ],
+					calendar: [],
+				},
 			},
 		],
 		[
@@ -291,7 +301,12 @@ describe( 'normalizeView', () => {
 					grid: { previewSize: 230 },
 					list: {},
 				},
-				fieldsByType: { grid: [ 'field-1' ], list: [], board: [] },
+				fieldsByType: {
+					grid: [ 'field-1' ],
+					list: [],
+					board: [],
+					calendar: [],
+				},
 			},
 		],
 	] )(
@@ -654,6 +669,23 @@ describe( 'normalizeView', () => {
 
 		expect( next.layoutByType ).toEqual( {
 			board: { statusColumns: 'groups' },
+		} );
+	} );
+
+	it( 'drops a calendar date that was removed', () => {
+		const view = {
+			...baseView(),
+			layoutByType: {
+				calendar: { dateField: 'field-removed', scale: 'week' },
+			},
+		};
+		const next = normalizeView(
+			view,
+			new Set( [ TITLE_FIELD_ID, 'field-1' ] )
+		);
+
+		expect( next.layoutByType ).toEqual( {
+			calendar: { scale: 'week' },
 		} );
 	} );
 

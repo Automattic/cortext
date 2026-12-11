@@ -37,6 +37,7 @@ import { getReadOnlyState } from '../documents/readOnly';
 import { formatInSiteTimeZone, siteLocale } from '../utils/siteDate';
 import RelationReferences from './relations/RelationReferences';
 import { joinDateRange, parseDateRange } from '../utils/dateRange';
+import { partsToValue, siteParts } from '../utils/siteDay';
 import PlaceEditor from './fields/PlaceEditor';
 import { parseNumberPropertyValue } from './rowDetailUtils';
 import {
@@ -979,37 +980,7 @@ export function DateEditor( {
 	);
 }
 
-const OFFSET_PATTERN = /(?:z|[+-]\d{2}:?\d{2})$/i;
-const NAIVE_DATETIME_PATTERN = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/;
 const pad2 = ( number ) => String( number ).padStart( 2, '0' );
-
-// A value's day (`YYYY-MM-DD`) and, for datetimes, its time (`HH:mm`) on the
-// site's clock. Stored datetimes are moments in UTC; a just-picked one has no
-// offset yet and is already on the site's clock.
-function siteParts( value, type ) {
-	if ( ! value ) {
-		return null;
-	}
-	if ( type === 'date' ) {
-		return DATE_ONLY_PATTERN.test( value )
-			? { day: value, time: null }
-			: null;
-	}
-	if ( ! OFFSET_PATTERN.test( value ) ) {
-		const match = NAIVE_DATETIME_PATTERN.exec( value );
-		return match
-			? { day: match[ 1 ], time: `${ match[ 2 ] }:${ match[ 3 ] }` }
-			: null;
-	}
-	const moment = getDate( value );
-	if ( Number.isNaN( moment.getTime() ) ) {
-		return null;
-	}
-	return {
-		day: dateI18n( 'Y-m-d', value ),
-		time: dateI18n( 'H:i', value ),
-	};
-}
 
 // The calendar works with local `Date`s; only the day matters to it.
 function dayToDate( day ) {
@@ -1021,12 +992,6 @@ function dateToDay( date ) {
 	return `${ date.getFullYear() }-${ pad2( date.getMonth() + 1 ) }-${ pad2(
 		date.getDate()
 	) }`;
-}
-
-// A date is saved as its day; a datetime as a time on the site's clock with
-// no offset, which the server stores as a moment in UTC.
-function partsToValue( day, time, type ) {
-	return type === 'date' ? day : `${ day }T${ time ?? '00:00' }:00`;
 }
 
 // One calendar, or a range calendar once "End date" is on. A single date

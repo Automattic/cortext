@@ -616,7 +616,7 @@ final class SeedDummyCollections {
 				'How we write UI copy',
 				'Sample data checklist',
 				'Public beta kickoff',
-				'Weekly sync, June 9',
+				'Team weekly sync',
 				'Relation polish retro',
 			),
 		);
@@ -802,7 +802,7 @@ final class SeedDummyCollections {
 			),
 			array(
 				'slug'   => 'notes',
-				'title'  => 'Weekly sync, June 9',
+				'title'  => 'Team weekly sync',
 				'traits' => array(
 					'meetings' => array(
 						'Date' => '2026-06-09T09:30:00/2026-06-09T10:00:00',
@@ -4302,7 +4302,7 @@ final class SeedDummyCollections {
 				),
 			),
 			array(
-				'title'   => 'Weekly sync, June 9',
+				'title'   => 'Team weekly sync',
 				'Tags'    => array(),
 				'Pinned?' => false,
 				'body'    => array(
@@ -4570,6 +4570,32 @@ final class SeedDummyCollections {
 											'board' => array(
 												'groupBy' => 'Status',
 												'cards'   => array( 'Priority' ),
+											),
+										)
+									)
+								),
+								$this->heading( 'Calendars', 2 ),
+								$this->paragraph( 'Meetings by date, and tasks by when they are due. Use the arrows to move between months, or switch to a week.' ),
+								$this->data_view_block(
+									$collection_ids['meetings'] ?? 0,
+									$this->view_with(
+										$collection_ids['meetings'] ?? 0,
+										array(
+											'calendar' => array(
+												'dateField' => 'Date',
+												'cards' => array( 'Type' ),
+											),
+										)
+									)
+								),
+								$this->data_view_block(
+									$collection_ids['tasks'] ?? 0,
+									$this->view_with(
+										$collection_ids['tasks'] ?? 0,
+										array(
+											'calendar' => array(
+												'dateField' => 'Due',
+												'cards' => array( 'Status' ),
 											),
 										)
 									)
@@ -5435,7 +5461,9 @@ final class SeedDummyCollections {
 	 *                                           `filters` (title => [operator, value]),
 	 *                                           `calculations` (title => calculation),
 	 *                                           `board` (`groupBy` title, optional
-	 *                                           `statusColumns` and `cards` titles).
+	 *                                           `statusColumns` and `cards` titles),
+	 *                                           `calendar` (`dateField` title, optional
+	 *                                           `scale` and `cards` titles).
 	 * @return array<string,mixed>
 	 */
 	private function view_with( int $collection_id, array $spec ): array {
@@ -5452,6 +5480,18 @@ final class SeedDummyCollections {
 			$view['layoutByType'] = array( 'board' => $board );
 			$view['fieldsByType'] = array(
 				'board' => array_map( $id, $spec['board']['cards'] ?? array() ),
+			);
+		}
+
+		if ( isset( $spec['calendar'] ) ) {
+			$calendar = array( 'dateField' => $id( $spec['calendar']['dateField'] ) );
+			if ( isset( $spec['calendar']['scale'] ) ) {
+				$calendar['scale'] = $spec['calendar']['scale'];
+			}
+			$view['type']         = 'calendar';
+			$view['layoutByType'] = array( 'calendar' => $calendar );
+			$view['fieldsByType'] = array(
+				'calendar' => array_map( $id, $spec['calendar']['cards'] ?? array() ),
 			);
 		}
 
@@ -5847,17 +5887,19 @@ final class SeedDummyCollections {
 				'density' => 'compact',
 			),
 			'layoutByType'  => array(
-				'table' => array(
+				'table'    => array(
 					'density' => 'compact',
 				),
-				'grid'  => array(),
-				'list'  => array(),
-				'board' => array(),
+				'grid'     => array(),
+				'list'     => array(),
+				'board'    => array(),
+				'calendar' => array(),
 			),
 			'fieldsByType'  => array(
-				'grid'  => array(),
-				'list'  => array(),
-				'board' => array(),
+				'grid'     => array(),
+				'list'     => array(),
+				'board'    => array(),
+				'calendar' => array(),
 			),
 			'rowDetailMode' => 'side',
 		);
@@ -5886,7 +5928,7 @@ final class SeedDummyCollections {
 		}
 
 		$type = 'table';
-		if ( isset( $view['type'] ) && in_array( $view['type'], array( 'table', 'grid', 'list', 'board' ), true ) ) {
+		if ( isset( $view['type'] ) && in_array( $view['type'], array( 'table', 'grid', 'list', 'board', 'calendar' ), true ) ) {
 			$type = $view['type'];
 		}
 
@@ -6274,6 +6316,35 @@ final class SeedDummyCollections {
 	}
 
 	/**
+	 * The week the sample dates are written for. Each run moves them by whole
+	 * weeks so that week is the current one, and calendars open on them.
+	 */
+	private const SAMPLE_DATES_WEEK = '2026-06-15';
+
+	/**
+	 * A sample date, or each end of a range, moved by whole weeks from
+	 * `SAMPLE_DATES_WEEK` to the site's current week. Weekdays and times stay.
+	 *
+	 * @param mixed $value Sample date value.
+	 * @return mixed
+	 */
+	private static function seed_date( $value ) {
+		if ( ! is_string( $value ) || '' === $value ) {
+			return $value;
+		}
+		$today   = new \DateTimeImmutable( wp_date( 'Y-m-d' ) );
+		$weekday = (int) $today->format( 'N' ) - 1;
+		$days    = (int) ( new \DateTimeImmutable( self::SAMPLE_DATES_WEEK ) )->diff( $today->modify( "-{$weekday} days" ) )->format( '%r%a' );
+
+		$ends = array();
+		foreach ( explode( '/', $value ) as $end ) {
+			$day    = \DateTimeImmutable::createFromFormat( '!Y-m-d', substr( $end, 0, 10 ) );
+			$ends[] = $day ? $day->modify( "{$days} days" )->format( 'Y-m-d' ) . substr( $end, 10 ) : $end;
+		}
+		return implode( '/', $ends );
+	}
+
+	/**
 	 * Writes a row's values for a collection's fields. Fields the entry does
 	 * not mention are left alone.
 	 *
@@ -6316,7 +6387,7 @@ final class SeedDummyCollections {
 			// sanitize callback that normalizes dates and stores datetimes in
 			// UTC doesn't run.
 			if ( in_array( $field_types[ $field_name ], array( 'date', 'datetime' ), true ) ) {
-				$value = DateValue::normalize( $value, $field_types[ $field_name ] );
+				$value = DateValue::normalize( self::seed_date( $value ), $field_types[ $field_name ] );
 			}
 
 			update_post_meta( $entry_id, "field-{$field_id}", $value );
@@ -7416,7 +7487,7 @@ final class SeedDummyCollections {
 	private function meeting_attendee_relations(): array {
 		return array(
 			'Public beta kickoff'   => array( 'Miguel Fonseca', 'Hector Prieto', 'Nora Singh' ),
-			'Weekly sync, June 9'   => array( 'Hector Prieto', 'Nora Singh' ),
+			'Team weekly sync'      => array( 'Hector Prieto', 'Nora Singh' ),
 			'Relation polish retro' => array( 'Hector Prieto', 'Miguel Fonseca' ),
 		);
 	}

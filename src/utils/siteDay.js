@@ -1,0 +1,92 @@
+/**
+ * Days on the site's clock, as `YYYY-MM-DD` strings.
+ *
+ * A date property holds a day. A datetime holds a moment in UTC, shown on
+ * the site's clock, so its day is the site's day at that moment. Day
+ * arithmetic runs on the strings in UTC, where every day has 24 hours.
+ *
+ * Kept free of editor imports: the public bundle uses it too.
+ */
+import { dateI18n, getDate } from '@wordpress/date';
+
+const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const OFFSET_PATTERN = /(?:z|[+-]\d{2}:?\d{2})$/i;
+const NAIVE_DATETIME_PATTERN = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/;
+const DAY_IN_MS = 24 * 60 * 60 * 1000;
+
+// A value's day (`YYYY-MM-DD`) and, for datetimes, its time (`HH:mm`) on the
+// site's clock. Stored datetimes are moments in UTC; a just-picked one has no
+// offset yet and is already on the site's clock.
+export function siteParts( value, type ) {
+	if ( ! value ) {
+		return null;
+	}
+	if ( type === 'date' ) {
+		return DATE_ONLY_PATTERN.test( value )
+			? { day: value, time: null }
+			: null;
+	}
+	if ( ! OFFSET_PATTERN.test( value ) ) {
+		const match = NAIVE_DATETIME_PATTERN.exec( value );
+		return match
+			? { day: match[ 1 ], time: `${ match[ 2 ] }:${ match[ 3 ] }` }
+			: null;
+	}
+	const moment = getDate( value );
+	if ( Number.isNaN( moment.getTime() ) ) {
+		return null;
+	}
+	return {
+		day: dateI18n( 'Y-m-d', value ),
+		time: dateI18n( 'H:i', value ),
+	};
+}
+
+// A date is saved as its day; a datetime as a time on the site's clock with
+// no offset, which the server stores as a moment in UTC.
+export function partsToValue( day, time, type ) {
+	return type === 'date' ? day : `${ day }T${ time ?? '00:00' }:00`;
+}
+
+// Today on the site's clock.
+export function siteToday() {
+	return dateI18n( 'Y-m-d', new Date() );
+}
+
+function dayToUtc( day ) {
+	const [ year, month, date ] = day.split( '-' ).map( Number );
+	return Date.UTC( year, month - 1, date );
+}
+
+function utcToDay( time ) {
+	return new Date( time ).toISOString().slice( 0, 10 );
+}
+
+export function addDays( day, count ) {
+	return utcToDay( dayToUtc( day ) + count * DAY_IN_MS );
+}
+
+// Whole days from `from` to `to`, negative when `to` comes first.
+export function daysBetween( from, to ) {
+	return Math.round( ( dayToUtc( to ) - dayToUtc( from ) ) / DAY_IN_MS );
+}
+
+// 0 for Sunday through 6 for Saturday.
+export function weekday( day ) {
+	return new Date( dayToUtc( day ) ).getUTCDay();
+}
+
+export function firstOfMonth( day ) {
+	return `${ day.slice( 0, 7 ) }-01`;
+}
+
+// The first day of the month `count` months after the one `day` is in.
+export function addMonths( day, count ) {
+	const [ year, month ] = day.split( '-' ).map( Number );
+	return utcToDay( Date.UTC( year, month - 1 + count, 1 ) );
+}
+
+// Formats a day with a PHP date format, in UTC so the day stays the same.
+export function formatDay( format, day ) {
+	return dateI18n( format, `${ day }T00:00:00Z`, 'UTC' );
+}

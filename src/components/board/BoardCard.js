@@ -27,9 +27,10 @@ function isCardGrabTarget( target ) {
 	return ! interactive || interactive.matches( GRAB_CONTROLS_SELECTOR );
 }
 
-// One row on the board. With `onOpen`, the title opens the row, and so does a
-// click anywhere on the card outside its editable values. Empty values are
-// left off the card.
+// One row on the board, or on the calendar. With `onOpen`, the title opens
+// the row, and so does a click anywhere on the card outside its editable
+// values. Empty values are left off the card. `before` goes ahead of the
+// title, like a calendar card's time.
 //
 // A movable card is dragged from anywhere on it with a mouse, and from its
 // handle with a finger, a pen or the keyboard, so a swipe on the card scrolls.
@@ -41,6 +42,8 @@ const BoardCard = forwardRef( function Card(
 		cardFields,
 		onOpen,
 		drag,
+		before,
+		className: extraClassName,
 		isDragging = false,
 		isOverlay = false,
 	},
@@ -93,6 +96,9 @@ const BoardCard = forwardRef( function Card(
 	if ( isOverlay ) {
 		className += ' is-overlay';
 	}
+	if ( extraClassName ) {
+		className += ` ${ extraClassName }`;
+	}
 
 	return (
 		// The title button is the keyboard path to the row; the card click
@@ -111,6 +117,7 @@ const BoardCard = forwardRef( function Card(
 				</div>
 			) : null }
 			<div className="cortext-board__card-header">
+				{ before }
 				{ canOpen ? (
 					<button
 						type="button"
