@@ -945,7 +945,7 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 		$this->assertSame( array( 'calendar' => array() ), $result['view']['fieldsByType'] );
 	}
 
-	public function test_a_calendar_without_weekends_notes_them(): void {
+	public function test_a_calendar_without_weekends_hides_them(): void {
 		$result = $this->translate(
 			array(
 				'name'          => 'Workdays',
@@ -958,8 +958,14 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 			)
 		);
 
-		$this->assertSame( 'calendar', $result['view']['type'] );
-		$this->assertSame( array( 'view_weekends' ), array_column( $result['notes'], 'reason' ) );
+		$this->assertSame(
+			array(
+				'dateField' => 'field-15',
+				'weekends'  => false,
+			),
+			$result['view']['calendar']
+		);
+		$this->assertSame( array(), $result['notes'] );
 	}
 
 	public function test_a_calendar_by_a_date_that_didnt_come_across_comes_in_as_a_table(): void {

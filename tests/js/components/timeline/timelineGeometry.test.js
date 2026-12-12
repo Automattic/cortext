@@ -5,6 +5,7 @@ import {
 	timelineGroups,
 	timelineHeader,
 	timelineSpan,
+	timelineWeekends,
 } from '../../../../src/components/timeline/timelineGeometry';
 
 describe( 'timelineSpan', () => {
@@ -153,5 +154,19 @@ describe( 'timelineGroups', () => {
 		expect( timelineGroups( rows, undefined ) ).toEqual( [
 			{ key: '', label: null, rows },
 		] );
+	} );
+} );
+
+describe( 'timelineWeekends', () => {
+	it( 'shades each Saturday and Sunday as one span', () => {
+		const span = timelineSpan( [], '2026-12-10', 'week', 1 );
+		const weekends = timelineWeekends( span );
+		expect( weekends[ 0 ] ).toEqual( {
+			day: '2026-11-28',
+			end: '2026-11-29',
+			offset: 5 * 48,
+			width: 2 * 48,
+		} );
+		expect( weekends ).toHaveLength( 5 );
 	} );
 } );

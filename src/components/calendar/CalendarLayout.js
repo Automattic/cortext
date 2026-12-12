@@ -63,7 +63,8 @@ export function grabbedDay( { entry, segment, week, day }, pointerX, rect ) {
 			Math.floor( ( isRTL() ? 1 - ratio : ratio ) * segment.span )
 		)
 	);
-	return addDays( first, offset );
+	// The week's shown days, which skip a hidden weekend.
+	return week[ segment.column + offset ];
 }
 
 function DraggableCard( { dragId, entry, segment, week, day, cardProps } ) {
