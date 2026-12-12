@@ -27,6 +27,7 @@ import {
 	plus,
 	search,
 	tag,
+	update,
 	wordpress,
 } from '@wordpress/icons';
 
@@ -119,6 +120,11 @@ import useSidebarNavigation from './sidebar/useSidebarNavigation';
 import useSidebarTree, { ROOT_PARENT_ID } from './sidebar/useSidebarTree';
 import DocumentRow from './sidebar/DocumentRow';
 import { isWordPressAffordancesEnabled } from '../settings';
+import {
+	useCreateSyncedCollection,
+	useSyncedCollectionSources,
+} from '../sources/api';
+import SyncedCollectionModal from '../sources/SyncedCollectionModal';
 import { useSurfaceFocusIntent } from './SurfaceFocusContext';
 import useLifecycleTabFocusIntent from './useLifecycleTabFocusIntent';
 
@@ -254,6 +260,9 @@ export default function Sidebar( {
 	const [ createError, setCreateError ] = useState( null );
 	const [ isCreatingTemplate, setIsCreatingTemplate ] = useState( false );
 	const [ isManagingTemplates, setIsManagingTemplates ] = useState( false );
+	const [ isSyncedCollectionModalOpen, setIsSyncedCollectionModalOpen ] =
+		useState( false );
+	const syncedCollectionSources = useSyncedCollectionSources();
 	const [ settingsReturnUri, setSettingsReturnUri ] = useState( null );
 	const [ lifecycleReturnUri, setLifecycleReturnUri ] = useState( null );
 	const {
@@ -574,6 +583,22 @@ export default function Sidebar( {
 				__( "Couldn't create the collection.", 'cortext' )
 			),
 		[ createCollection, createAndOpenWith ]
+	);
+	// A synced collection already has its source's name, so it opens without
+	// the rename. The modal shows why creating it failed.
+	const createSyncedCollection = useCreateSyncedCollection();
+	const createSyncedCollectionAndOpen = useCallback(
+		async ( input ) => {
+			const created = await createSyncedCollection( input );
+			refreshBranch( created?.parent ?? ROOT_PARENT_ID );
+			if ( created?.id ) {
+				navigate( {
+					to: '/$',
+					params: { _splat: computeDocumentUri( created ) },
+				} );
+			}
+		},
+		[ createSyncedCollection, navigate, refreshBranch ]
 	);
 	const createRootPage = useCallback(
 		() => createAndOpen( {} ),
@@ -1014,6 +1039,25 @@ export default function Sidebar( {
 																		'cortext'
 																	) }
 																</MenuItem>
+																{ syncedCollectionSources.length >
+																0 ? (
+																	<MenuItem
+																		icon={
+																			update
+																		}
+																		onClick={ () => {
+																			setIsSyncedCollectionModalOpen(
+																				true
+																			);
+																			onClose();
+																		} }
+																	>
+																		{ __(
+																			'Synced collection…',
+																			'cortext'
+																		) }
+																	</MenuItem>
+																) : null }
 															</MenuGroup>
 														</>
 													) }
@@ -1201,6 +1245,13 @@ export default function Sidebar( {
 					) }
 				</div>
 			</div>
+			{ isSyncedCollectionModalOpen ? (
+				<SyncedCollectionModal
+					sources={ syncedCollectionSources }
+					onCreate={ createSyncedCollectionAndOpen }
+					onClose={ () => setIsSyncedCollectionModalOpen( false ) }
+				/>
+			) : null }
 			{ ! collapsed && (
 				<SidebarResizeHandle
 					width={ width }

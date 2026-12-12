@@ -5,7 +5,7 @@
 
 import apiFetch from '@wordpress/api-fetch';
 
-import { retryWait, sleep } from './notionImport';
+import { retryWait, sleep } from '../utils/tickLoop';
 
 const EXPORTS_PATH = '/cortext/v1/notion/exports';
 

@@ -23,6 +23,8 @@ export default function Infotip( {
 	description,
 	label = __( 'More information', 'cortext' ),
 	placement = 'top',
+	icon = info,
+	className,
 } ) {
 	const [ isOpen, setIsOpen ] = useState( false );
 	const triggerRef = useRef( null );
@@ -80,7 +82,11 @@ export default function Infotip( {
 			<button
 				ref={ triggerRef }
 				type="button"
-				className="cortext-infotip__trigger"
+				className={
+					className
+						? `cortext-infotip__trigger ${ className }`
+						: 'cortext-infotip__trigger'
+				}
 				aria-label={ label }
 				aria-expanded={ isOpen }
 				aria-describedby={ isOpen ? descriptionId : undefined }
@@ -90,7 +96,7 @@ export default function Infotip( {
 				onBlur={ closeNow }
 				onKeyDown={ onKeyDown }
 			>
-				<Icon icon={ info } size={ 18 } />
+				<Icon icon={ icon } size={ 18 } />
 			</button>
 			{ isOpen && (
 				<Popover

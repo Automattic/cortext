@@ -60,7 +60,10 @@ import {
 	READ_ONLY_FROZEN,
 	READ_ONLY_TRASHED,
 } from '../documents/readOnly';
-import { selectCurrentPostReadOnlyState } from '../documents/readOnlyStore';
+import {
+	selectCurrentPostIsSynced,
+	selectCurrentPostReadOnlyState,
+} from '../documents/readOnlyStore';
 import LifecycleNotice from './lifecycle/LifecycleNotice';
 import PasteAsMenu from '../blocks/bookmark/PasteAsMenu';
 import { ARCHIVED, TRASH } from './lifecycle/lifecycleStates';
@@ -2123,6 +2126,37 @@ function FrozenCollectionHeader( { ownerBlockName } ) {
 	return null;
 }
 
+// A row a synced collection's source keeps up to date gets its title and body
+// from the source, but the properties added in Cortext stay editable, so the
+// whole canvas is disabled except for the properties block.
+function SyncedRowHeader() {
+	const propertiesClientId = useSelect(
+		( select ) =>
+			select( blockEditorStore )
+				.getBlocks()
+				.find( ( block ) => block.name === DOCUMENT_PROPERTIES_BLOCK )
+				?.clientId ?? null,
+		[]
+	);
+	const { setBlockEditingMode, unsetBlockEditingMode } =
+		useDispatch( blockEditorStore );
+
+	useEffect( () => {
+		setBlockEditingMode( '', 'disabled' );
+		if ( propertiesClientId ) {
+			setBlockEditingMode( propertiesClientId, 'default' );
+		}
+		return () => {
+			unsetBlockEditingMode( '' );
+			if ( propertiesClientId ) {
+				unsetBlockEditingMode( propertiesClientId );
+			}
+		};
+	}, [ propertiesClientId, setBlockEditingMode, unsetBlockEditingMode ] );
+
+	return null;
+}
+
 export default function EditorBody( {
 	featuredMedia,
 	isActive = true,
@@ -2193,6 +2227,10 @@ export default function EditorBody( {
 		readOnlyState === READ_ONLY_FROZEN && Boolean( ownerBlockName );
 	const isReadOnly =
 		( readOnlyState !== null && ! isFrozenCollection ) || isLocked;
+	// A synced row keeps its properties editable, and nothing else.
+	const isSynced = useSelect( selectCurrentPostIsSynced, [] );
+	const isSyncedRowLive = isSynced && ! isReadOnly;
+	const isContentReadOnly = isReadOnly || isSynced;
 	const ownerKey = ownerBlockName ? `${ postType }:${ postId }` : null;
 	const ownerContentReady = ! ownerKey || readyOwnerKey === ownerKey;
 	const signalCollectionReady = useCallback(
@@ -2209,13 +2247,13 @@ export default function EditorBody( {
 			surfaceFocusRequest,
 			isEditorSurfaceDisplayed,
 			isSurfaceFocusPending,
-			isSurfaceFocusReadOnly: isReadOnly,
+			isSurfaceFocusReadOnly: isContentReadOnly,
 			completeSurfaceFocus,
 		} ),
 		[
 			completeSurfaceFocus,
 			isEditorSurfaceDisplayed,
-			isReadOnly,
+			isContentReadOnly,
 			isSurfaceFocusPending,
 			signalCollectionReady,
 			surfaceFocusRequest,
@@ -2237,7 +2275,7 @@ export default function EditorBody( {
 		[ ownerBlockName, postId, record ]
 	);
 	const renderAppender =
-		shouldUseHeaderAwareAppender && ! isReadOnly
+		shouldUseHeaderAwareAppender && ! isContentReadOnly
 			? () => (
 					<HeaderAwareRootAppender
 						ownerBlockName={ ownerBlockName }
@@ -2256,16 +2294,16 @@ export default function EditorBody( {
 				<BlockCanvas height="100%" styles={ styles }>
 					<BlockCanvasStyleProvider>
 						<CanvasMenuToolbarGuard />
-						{ ! isReadOnly && <PasteAsMenu /> }
+						{ ! isContentReadOnly && <PasteAsMenu /> }
 						{ showIdentityActions ? (
 							<DocumentIdentityActions
-								isLocked={ isReadOnly }
+								isLocked={ isContentReadOnly }
 								postId={ postId }
 								postType={ postType }
 							/>
 						) : null }
 						<EnsureHeaderBlocks
-							isLocked={ isReadOnly }
+							isLocked={ isContentReadOnly }
 							postId={ postId }
 							postType={ postType }
 						/>
@@ -2283,9 +2321,10 @@ export default function EditorBody( {
 								ownerBlockName={ ownerBlockName }
 							/>
 						) }
+						{ isSyncedRowLive && <SyncedRowHeader /> }
 						<HeaderPrefixToolbarGuard
 							isActive={ isActive }
-							isLocked={ isReadOnly || isFrozenCollection }
+							isLocked={ isContentReadOnly || isFrozenCollection }
 							postId={ postId }
 							postType={ postType }
 							toolbarRootRef={ blockCanvasRef }
@@ -2311,7 +2350,7 @@ export default function EditorBody( {
 							isEditorSurfaceDisplayed={
 								isEditorSurfaceDisplayed
 							}
-							isReadOnly={ isReadOnly }
+							isReadOnly={ isContentReadOnly }
 							isSurfaceFocusPending={ isSurfaceFocusPending }
 							postId={ postId }
 							ownerBlockName={ ownerBlockName }
