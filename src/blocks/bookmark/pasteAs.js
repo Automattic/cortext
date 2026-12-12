@@ -27,7 +27,7 @@ export function getPastedLink( text ) {
 
 /**
  * Whether a provider the embed block knows (YouTube, X…) recognizes the
- * link. The menu then suggests Embed first instead of Bookmark.
+ * link. The menu then offers Embed right away, without asking the page.
  *
  * @param {string} url Pasted link.
  * @return {boolean} True for a known embed provider.
@@ -121,24 +121,17 @@ export function getDocumentIdFromLink( url, settings ) {
  * @param {Object}  options
  * @param {boolean} options.mention Whether the link can become a mention.
  * @param {boolean} options.inText  Whether it was pasted inside text.
+ * @param {boolean} options.embed   Whether the page can be embedded.
  * @return {string[]} Options, in menu order.
  */
-export function getPasteAsOptions( { mention = false, inText = false } = {} ) {
+export function getPasteAsOptions( {
+	mention = false,
+	inText = false,
+	embed = false,
+} = {} ) {
 	const inline = mention ? [ 'mention', 'url' ] : [ 'url' ];
-	return inText ? inline : [ ...inline, 'bookmark', 'embed' ];
-}
-
-/**
- * The option the menu starts on.
- *
- * @param {string}  url             Pasted link.
- * @param {Object}  options
- * @param {boolean} options.mention Whether the link can become a mention.
- * @return {string} One of the options from `getPasteAsOptions`.
- */
-export function getDefaultPasteAsOption( url, { mention = false } = {} ) {
-	if ( mention ) {
-		return 'mention';
+	if ( inText ) {
+		return inline;
 	}
-	return isKnownEmbed( url ) ? 'embed' : 'bookmark';
+	return [ ...inline, 'bookmark', ...( embed ? [ 'embed' ] : [] ) ];
 }
