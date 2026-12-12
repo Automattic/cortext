@@ -411,3 +411,26 @@ $mention-document-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 		opacity: 1;
 	}
 }
+
+// -- Document properties (PHP-rendered markup) ----------------------------
+// A plain label/value list. Type and colors come from the theme; values use
+// the same chips and links as the collection view.
+.cortext-document-properties {
+	display: grid;
+	grid-template-columns: minmax(8em, max-content) 1fr;
+	gap: 0.25em 1.5em;
+	margin: 0 0 1.5em;
+
+	.cortext-document-properties__item {
+		display: contents;
+	}
+
+	dt {
+		opacity: 0.7;
+	}
+
+	dd {
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+}

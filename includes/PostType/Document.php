@@ -596,6 +596,39 @@ final class Document {
 	}
 
 	/**
+	 * Returns the collection's fields in row-detail order, without the hidden
+	 * ones. Matches `normalizeDetailLayout()` in the editor: layout entries for
+	 * fields the collection no longer has are dropped, and fields the layout
+	 * doesn't list yet are appended as visible.
+	 *
+	 * @param int $collection_id Collection document id.
+	 * @return int[]
+	 */
+	public static function detail_layout_visible_field_ids( int $collection_id ): array {
+		$field_ids = self::collection_field_ids( $collection_id );
+		$known     = array_flip( $field_ids );
+		$layout    = self::sanitize_detail_layout( get_post_meta( $collection_id, 'cortext_detail_layout', true ) );
+		$seen      = array();
+		$visible   = array();
+		foreach ( $layout['fields'] as $entry ) {
+			$field_id = (int) substr( $entry['field'], strlen( 'field-' ) );
+			if ( ! isset( $known[ $field_id ] ) ) {
+				continue;
+			}
+			$seen[ $field_id ] = true;
+			if ( $entry['visible'] ) {
+				$visible[] = $field_id;
+			}
+		}
+		foreach ( $field_ids as $field_id ) {
+			if ( ! isset( $seen[ $field_id ] ) ) {
+				$visible[] = $field_id;
+			}
+		}
+		return $visible;
+	}
+
+	/**
 	 * Returns the field ids (`crtxt_field` post ids) that make up a
 	 * collection's schema. Empty array for non-collection documents.
 	 *
