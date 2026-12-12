@@ -67,8 +67,11 @@ jest.mock( '@wordpress/interface', () => ( {
 jest.mock( '@wordpress/date', () => ( {
 	__esModule: true,
 	dateI18n: ( format, value ) => String( value ),
-	getDate: ( value ) => value,
-	getSettings: () => ( { formats: { datetimeAbbreviated: 'M j' } } ),
+	getDate: ( value ) => new Date( value ),
+	getSettings: () => ( {
+		formats: { datetimeAbbreviated: 'M j' },
+		timezone: { string: 'UTC', offset: 0 },
+	} ),
 } ) );
 
 jest.mock( '@wordpress/icons', () => ( {
@@ -122,7 +125,7 @@ describe( 'RevisionsHeader', () => {
 	it( 'leaves the revision date to the History list while it is open', () => {
 		renderHeader();
 
-		expect( screen.queryByText( /^Revision saved/ ) ).toBeNull();
+		expect( screen.queryByText( /^Jun 1/ ) ).toBeNull();
 	} );
 
 	it( 'says which revision is open while the History list is closed', () => {
@@ -130,7 +133,7 @@ describe( 'RevisionsHeader', () => {
 
 		renderHeader();
 
-		expect( screen.getByText( /^Revision saved/ ) ).toBeInTheDocument();
+		expect( screen.getByText( /^Jun 1/ ) ).toBeInTheDocument();
 	} );
 
 	it( 'enables Restore on a clean document', () => {

@@ -48,6 +48,7 @@ jest.mock( '@wordpress/date', () => ( {
 	getDate: ( value ) => new Date( value ?? '2026-07-14T12:00:00.000Z' ),
 	getSettings: () => ( {
 		formats: { datetime: 'full', datetimeAbbreviated: 'short' },
+		timezone: { string: 'UTC', offset: 0 },
 	} ),
 	humanTimeDiff: () => 'recently',
 } ) );

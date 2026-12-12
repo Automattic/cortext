@@ -3,10 +3,9 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalConfirmDialog as ConfirmDialog,
 } from '@wordpress/components';
-import { dateI18n, getDate, getSettings } from '@wordpress/date';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { useState } from '@wordpress/element';
-import { __, sprintf } from '@wordpress/i18n';
+import { __ } from '@wordpress/i18n';
 import { backup, cog, seen, unseen } from '@wordpress/icons';
 import { store as interfaceStore } from '@wordpress/interface';
 
@@ -16,23 +15,12 @@ import {
 	READ_ONLY_TRASHED,
 } from '../documents/readOnly';
 import { useRevisionControls } from '../hooks/useRevisions';
+import { fullRevisionDate, shortRevisionDate } from '../utils/revisionDate';
 import {
 	DOCUMENT_INSPECTOR,
 	INSPECTOR_SCOPE,
 	REVISION_HISTORY_PANEL,
 } from './editorPanelConstants';
-
-function revisionLabel( revision ) {
-	const date = revision?.date ?? revision?.modified;
-	if ( ! date ) {
-		return __( 'Viewing revision', 'cortext' );
-	}
-	return sprintf(
-		/* translators: %s: revision date. */
-		__( 'Revision saved %s', 'cortext' ),
-		dateI18n( getSettings().formats.datetimeAbbreviated, getDate( date ) )
-	);
-}
 
 export default function RevisionsHeader( {
 	isReadOnly = false,
@@ -61,6 +49,7 @@ export default function RevisionsHeader( {
 		restoreRevision,
 		toggleDiff,
 	} = useRevisionControls( { isReadOnly, postId, postType } );
+	const revisionDate = currentRevision?.date ?? currentRevision?.modified;
 
 	let restoreReason = __( 'Restore revision', 'cortext' );
 	if ( readOnlyState === READ_ONLY_TRASHED ) {
@@ -131,9 +120,12 @@ export default function RevisionsHeader( {
 			</div>
 			{ /* The History list already says which version is open; with
 			the list closed, the bar is the only place that does. */ }
-			{ activeArea !== REVISION_HISTORY_PANEL ? (
-				<span className="cortext-revisions-header__label">
-					{ revisionLabel( currentRevision ) }
+			{ activeArea !== REVISION_HISTORY_PANEL && revisionDate ? (
+				<span
+					className="cortext-revisions-header__label"
+					title={ fullRevisionDate( revisionDate ) }
+				>
+					{ shortRevisionDate( revisionDate ) }
 				</span>
 			) : null }
 			<div className="cortext-revisions-header__actions">

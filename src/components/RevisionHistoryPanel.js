@@ -1,6 +1,6 @@
 import { Button, Spinner } from '@wordpress/components';
 import { useEntityRecord } from '@wordpress/core-data';
-import { dateI18n, getDate, getSettings, humanTimeDiff } from '@wordpress/date';
+import { getDate } from '@wordpress/date';
 import { useSelect } from '@wordpress/data';
 import {
 	createInterpolateElement,
@@ -25,32 +25,15 @@ import {
 	useRevisions,
 } from '../hooks/useRevisions';
 
+import { fullRevisionDate, shortRevisionDate } from '../utils/revisionDate';
+
 export { REVISION_HISTORY_PANEL } from './editorPanelConstants';
 
-const DAY_IN_MILLISECONDS = 86400000;
 // WordPress saves a revision when a document is created, a moment after it.
 const CREATION_REVISION_MS = 60000;
 
 function revisionId( revision, revisionKey ) {
 	return revision?.[ revisionKey ] ?? revision?.id;
-}
-
-function formatRevisionTime( dateValue ) {
-	if ( ! dateValue ) {
-		return '';
-	}
-	const date = getDate( dateValue );
-	const now = getDate( null );
-	if ( now.getTime() - date.getTime() > DAY_IN_MILLISECONDS ) {
-		return dateI18n( getSettings().formats.datetimeAbbreviated, date );
-	}
-	return humanTimeDiff( date );
-}
-
-function fullRevisionTime( dateValue ) {
-	return dateValue
-		? dateI18n( getSettings().formats.datetime, getDate( dateValue ) )
-		: '';
 }
 
 function RevisionAuthor( { authorId } ) {
@@ -73,7 +56,7 @@ function RevisionRow( {
 } ) {
 	const id = revisionId( revision, revisionKey );
 	const date = revision?.date ?? revision?.modified;
-	const label = fullRevisionTime( date );
+	const label = fullRevisionDate( date );
 
 	return (
 		<li
@@ -97,7 +80,7 @@ function RevisionRow( {
 						dateTime={ date }
 						title={ label }
 					>
-						{ formatRevisionTime( date ) }
+						{ shortRevisionDate( date ) }
 					</time>
 					{ badgeLabel ? (
 						<span className="cortext-revision-history__badge">
@@ -124,7 +107,7 @@ function RevisionRow( {
 function CreatedNote( { created } ) {
 	const time = (
 		<time dateTime={ created.iso } title={ created.full }>
-			{ formatRevisionTime( created.iso ) }
+			{ shortRevisionDate( created.iso ) }
 		</time>
 	);
 	return (
