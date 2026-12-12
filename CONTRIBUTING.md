@@ -14,6 +14,8 @@ Start the title with a [Conventional Commits](https://www.conventionalcommits.or
 
 Use `Feat`, `Fix`, `Perf`, `Refactor`, `Docs`, `Test`, `Build`, `CI`, `Chore`, `Style`, or `Revert`. A scope is optional, as in `Build(deps):`. Areas like `Desktop:` or `tooling:` are not types; use the `area:` and `type:` labels for those.
 
+Every pull request also needs exactly one `type:*` label, or CI blocks the merge. [PR labels](docs/release.md#pr-labels) lists them.
+
 ## Interface text
 
 Use the words in the [Glossary](docs/glossary.md), and write them like this:

@@ -13,6 +13,7 @@ use Cortext\PostType\Document;
 use Cortext\PostType\TrashCascade;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
+use WP_Error;
 
 final class Test_Page_Trash_Cascade extends BaseTestCase {
 
@@ -174,6 +175,27 @@ final class Test_Page_Trash_Cascade extends BaseTestCase {
 		wp_untrash_post( $parent_id );
 		$this->assertNotSame( 'trash', get_post_status( $child_id ) );
 		$this->assertNotSame( 'trash', get_post_status( $parent_id ) );
+	}
+
+	public function test_restore_is_rejected_while_the_parent_is_in_trash(): void {
+		$parent_id = $this->create_page();
+		$child_id  = $this->create_page( array( 'post_parent' => $parent_id ) );
+		wp_trash_post( $child_id );
+		wp_trash_post( $parent_id );
+
+		$error = ( new TrashCascade() )->restore_container_error( $child_id );
+
+		$this->assertInstanceOf( WP_Error::class, $error );
+		$this->assertSame( 409, $error->get_error_data()['status'] );
+		$this->assertSame( "Couldn't restore this document. Restore its parent first.", $error->get_error_message() );
+	}
+
+	public function test_restore_is_allowed_while_the_parent_is_live(): void {
+		$parent_id = $this->create_page();
+		$child_id  = $this->create_page( array( 'post_parent' => $parent_id ) );
+		wp_trash_post( $child_id );
+
+		$this->assertNull( ( new TrashCascade() )->restore_container_error( $child_id ) );
 	}
 
 	private function create_page( array $args = array() ): int {

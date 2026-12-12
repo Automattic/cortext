@@ -24,12 +24,17 @@ import apiFetch from '@wordpress/api-fetch';
 import {
 	archiveDocument,
 	createDocument,
+	duplicateDocument,
 	emptyTrash,
+	freezeDocument,
+	renameDocument,
 	restoreDocument,
+	setHomeDocument,
 	restoreDocuments,
 	trashDocument,
 	unarchiveDocument,
 	unarchiveDocuments,
+	unfreezeDocument,
 	useCreateCollectionDocument,
 	useCreateDocument,
 } from '../../../src/documents/actions';
@@ -407,7 +412,7 @@ describe( 'document archive lifecycle', () => {
 		expect( onArchiveChanged ).toHaveBeenCalledTimes( 1 );
 		expect( onTrashChanged ).toHaveBeenCalledTimes( 1 );
 		expect( ctx.createSuccessNotice ).toHaveBeenCalledWith(
-			'Document restored as published and is public again.',
+			'Document unarchived and is public again.',
 			expect.objectContaining( {
 				id: 'cortext-document-unarchive-success',
 				type: 'snackbar',
@@ -424,7 +429,7 @@ describe( 'document archive lifecycle', () => {
 				published: [ 10 ],
 				post: { id: 9, status: 'private' },
 			},
-			'Document restored as private. 1 nested document is public again.',
+			'Document unarchived. 1 nested document is public again.',
 		],
 		[
 			'a private root with several published descendants',
@@ -433,7 +438,7 @@ describe( 'document archive lifecycle', () => {
 				published: [ 10, 11 ],
 				post: { id: 9, status: 'private' },
 			},
-			'Document restored as private. 2 nested documents are public again.',
+			'Document unarchived. 2 nested documents are public again.',
 		],
 		[
 			'a published root with published descendants',
@@ -442,7 +447,7 @@ describe( 'document archive lifecycle', () => {
 				published: [ 9, 10, 11 ],
 				post: { id: 9, status: 'publish' },
 			},
-			'Document restored as published and is public again. 2 nested documents are public again.',
+			'Document unarchived and is public again. 2 nested documents are public again.',
 		],
 		[
 			'a root with no published descendants',
@@ -451,10 +456,10 @@ describe( 'document archive lifecycle', () => {
 				published: [],
 				post: { id: 9, status: 'private' },
 			},
-			'Document restored as private.',
+			'Document unarchived.',
 		],
 	] )(
-		'says which restored documents are public again for %s',
+		'says which unarchived documents are public again for %s',
 		async ( _label, response, message ) => {
 			const ctx = makeCtx();
 			apiFetch.mockResolvedValue( response );
@@ -730,7 +735,7 @@ describe( 'document archive lifecycle', () => {
 				published: [],
 				post: { id: 9, status: 'draft' },
 			},
-			'Document restored as draft.',
+			'Document restored as a draft.',
 		],
 	] )(
 		'says which documents restored from Trash are public again for %s',
@@ -826,7 +831,7 @@ describe( 'Trash snackbars', () => {
 		} );
 	} );
 
-	it( 'reports a failed Undo in the same snackbar slot', async () => {
+	it( 'reports a failed Undo once, from the action it ran', async () => {
 		const ctx = makeCtx();
 		apiFetch.mockResolvedValueOnce( {
 			restored: [ 9 ],
@@ -837,8 +842,24 @@ describe( 'Trash snackbars', () => {
 		apiFetch.mockRejectedValueOnce( new Error( 'Nope' ) );
 		await act( () => undoFrom( ctx.createSuccessNotice ).onClick() );
 
+		expect( ctx.createErrorNotice ).toHaveBeenCalledTimes( 1 );
 		expect( ctx.createErrorNotice ).toHaveBeenCalledWith( 'Nope', {
-			id: 'cortext-document-restore-success',
+			id: 'cortext-document-trash-error',
+			type: 'snackbar',
+		} );
+	} );
+
+	it( 'reports a failed move to Trash once, and lets the caller know', async () => {
+		const ctx = makeCtx();
+		apiFetch.mockRejectedValueOnce( new Error( 'Nope' ) );
+
+		await expect( trashDocument( { id: 9 }, ctx ) ).rejects.toThrow(
+			'Nope'
+		);
+
+		expect( ctx.createErrorNotice ).toHaveBeenCalledTimes( 1 );
+		expect( ctx.createErrorNotice ).toHaveBeenCalledWith( 'Nope', {
+			id: 'cortext-document-trash-error',
 			type: 'snackbar',
 		} );
 	} );
@@ -1049,6 +1070,97 @@ describe( 'Archive snackbars', () => {
 		expect( ctx.createErrorNotice ).toHaveBeenCalledWith(
 			"1 of 2 documents couldn't be unarchived.",
 			{ id: 'cortext-document-restore-success', type: 'snackbar' }
+		);
+	} );
+} );
+
+describe( 'document lock', () => {
+	beforeEach( () => {
+		apiFetch.mockReset();
+	} );
+
+	it.each( [
+		[ 'lock', freezeDocument, "Couldn't save changes. Lock was canceled." ],
+		[
+			'unlock',
+			unfreezeDocument,
+			"Couldn't save changes. Unlock was canceled.",
+		],
+	] )(
+		'names the %s that a failed save canceled',
+		async ( _label, run, message ) => {
+			const ctx = makeCtx( {
+				flushActiveEditor: jest.fn().mockResolvedValue( false ),
+			} );
+
+			await run( { id: 9 }, ctx );
+
+			expect( apiFetch ).not.toHaveBeenCalled();
+			expect( ctx.createErrorNotice ).toHaveBeenCalledWith(
+				message,
+				expect.objectContaining( { type: 'snackbar' } )
+			);
+		}
+	);
+} );
+
+describe( 'failure snackbars', () => {
+	beforeEach( () => {
+		apiFetch.mockReset();
+	} );
+
+	async function expectReportedOnce( run, ctx, id ) {
+		await expect( run ).rejects.toThrow( 'Nope' );
+		expect( ctx.createErrorNotice ).toHaveBeenCalledTimes( 1 );
+		expect( ctx.createErrorNotice ).toHaveBeenCalledWith( 'Nope', {
+			id,
+			type: 'snackbar',
+		} );
+	}
+
+	it( 'reports a failed rename', async () => {
+		const ctx = makeCtx( {
+			saveEntityRecord: jest
+				.fn()
+				.mockRejectedValue( new Error( 'Nope' ) ),
+			touchRecent: jest.fn(),
+		} );
+
+		await expectReportedOnce(
+			renameDocument( { id: 7, status: 'private' }, 'New name', ctx ),
+			ctx,
+			'cortext-document-rename-error'
+		);
+		expect( ctx.saveEntityRecord ).toHaveBeenCalledWith(
+			'postType',
+			DOCUMENT_POST_TYPE,
+			{ id: 7, title: 'New name' },
+			{ throwOnError: true }
+		);
+		expect( ctx.touchRecent ).not.toHaveBeenCalled();
+	} );
+
+	it( 'reports a failed duplicate', async () => {
+		const ctx = makeCtx( { navigate: jest.fn() } );
+		apiFetch.mockRejectedValueOnce( new Error( 'Nope' ) );
+
+		await expectReportedOnce(
+			duplicateDocument( { id: 7 }, ctx ),
+			ctx,
+			'cortext-document-duplicate-error'
+		);
+		expect( ctx.navigate ).not.toHaveBeenCalled();
+	} );
+
+	it( 'reports a failed set as home', async () => {
+		const ctx = makeCtx( {
+			setHome: jest.fn().mockRejectedValue( new Error( 'Nope' ) ),
+		} );
+
+		await expectReportedOnce(
+			setHomeDocument( { id: 7 }, ctx ),
+			ctx,
+			'cortext-document-home-error'
 		);
 	} );
 } );

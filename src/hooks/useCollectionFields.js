@@ -61,7 +61,7 @@ export default function useCollectionFields( collectionId ) {
 
 	const liveFields = useMemo( () => {
 		const custom = Array.isArray( fieldRecords )
-			? fieldRecords.map( mapField )
+			? fieldRecords.map( ( record ) => mapField( record, people ) )
 			: [];
 		// System fields (created/modified timestamps + authors) sit at
 		// the bottom of the column visibility menu, default-hidden via

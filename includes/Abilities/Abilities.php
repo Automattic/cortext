@@ -198,7 +198,8 @@ final class Abilities {
 
 	/**
 	 * Same gate as the `/cortext/v1/documents` and `/cortext/v1/rows` editor
-	 * reads. Each document is still checked on its own when listed.
+	 * reads. `Documents::list()` relies on it before skipping per-document
+	 * checks for users who can edit every document.
 	 */
 	public function can_read(): bool {
 		return current_user_can( 'edit_posts' );

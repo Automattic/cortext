@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\FieldValues\PlaceValue;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
@@ -330,6 +331,36 @@ final class Test_Document_Meta_Fields extends BaseTestCase {
 
 		unregister_meta_key( 'post', $key, Document::POST_TYPE );
 		unregister_meta_key( 'post', $coords, Document::POST_TYPE );
+	}
+
+	public function test_guest_emails_reach_editors_only(): void {
+		$field_id = $this->create_field( 'person' );
+		add_post_meta( $this->ids['collection_a'], 'cortext_fields', (string) $field_id );
+		( new Document() )->register_field_meta();
+		$guests = PersonGuests::key( $field_id );
+		update_post_meta(
+			$this->ids['row_a'],
+			$guests,
+			wp_slash(
+				PersonGuests::normalize(
+					array(
+						array(
+							'name'  => 'Rosa',
+							'email' => 'rosa@example.org',
+						),
+					)
+				)
+			)
+		);
+
+		$this->assertStringContainsString( 'rosa@example.org', $this->get( $this->ids['row_a'] )->get_data()['meta'][ $guests ] );
+
+		$request = new WP_REST_Request( 'GET', '/wp/v2/crtxt_documents/' . $this->ids['row_a'] );
+		$request->set_param( 'context', 'view' );
+		$this->assertArrayNotHasKey( $guests, rest_do_request( $request )->get_data()['meta'] );
+
+		unregister_meta_key( 'post', 'field-' . $field_id, Document::POST_TYPE );
+		unregister_meta_key( 'post', $guests, Document::POST_TYPE );
 	}
 
 	public function test_foreign_place_coordinates_are_rejected(): void {

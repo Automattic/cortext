@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from '@wordpress/element';
 
 import { searchPlaces } from '../../utils/geocode';
 import { placeText } from '../../utils/place';
+import { isComposingEvent } from '../../utils/keyboard';
 import './PlaceEditor.scss';
 
 const SEARCH_IDLE = 'idle';
@@ -39,7 +40,7 @@ function SearchResults( { search, onPick, disabled } ) {
 	if ( search.results.length === 0 ) {
 		return (
 			<div className="cortext-relation-edit__empty">
-				{ __( 'No places found.', 'cortext' ) }
+				{ __( 'No places match.', 'cortext' ) }
 			</div>
 		);
 	}
@@ -158,8 +159,7 @@ function PlaceSearch( { text, coords, onCommit, onClose } ) {
 						// Enter that ends an IME composition isn't a search.
 						if (
 							event.key === 'Enter' &&
-							! event.nativeEvent.isComposing &&
-							event.keyCode !== 229
+							! isComposingEvent( event )
 						) {
 							event.preventDefault();
 							runSearch();

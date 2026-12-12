@@ -779,6 +779,24 @@ final class HtmlBlocks {
 					if ( HtmlTree::has_class( $child, 'icon' ) ) {
 						continue 2;
 					}
+					// An exported mention of a person only has their name.
+					if ( HtmlTree::has_class( $child, 'user' ) ) {
+						$text        = HtmlTree::text( $child );
+						$fragments[] = array(
+							'type'        => 'mention',
+							'mention'     => array(
+								'type' => 'user',
+								'user' => array(
+									'object' => 'user',
+									'name'   => trim( ltrim( $text, '@' ) ),
+								),
+							),
+							'annotations' => $annotations,
+							'plain_text'  => $text,
+							'href'        => null,
+						);
+						continue 2;
+					}
 					$latex = HtmlTree::attribute( $child, 'data-notion-inline-equation' );
 					if ( '' !== $latex ) {
 						$fragments[] = array(

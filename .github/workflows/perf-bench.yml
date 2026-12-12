@@ -3,26 +3,31 @@ name: Performance benchmark
 on:
     push:
         branches: [main]
-        paths:
+        paths: &bench-paths
+            - cortext.php
             - includes/**
-            - src/**
+            - composer.lock
+            - .wp-env.json
             - .github/workflows/perf-bench.yml
             - .github/scripts/write-perf-bench-summary.php
+    pull_request:
+        paths: *bench-paths
     workflow_dispatch:
 
 permissions:
     actions: read
     contents: read
 
+# A PR only needs its latest run. On main every commit gets its own group,
+# because a shared group would drop queued runs during a merge burst.
 concurrency:
-    group: ${{ github.workflow }}-${{ github.ref }}
+    group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
     cancel-in-progress: true
 
 jobs:
-    main-perf:
-        name: Performance benchmark on main
+    perf:
+        name: Performance benchmark
         runs-on: ubuntu-latest
-        continue-on-error: true
         timeout-minutes: 40
         steps:
             - uses: actions/checkout@v7.0.1
@@ -55,6 +60,14 @@ jobs:
             - name: Start wp-env
               run: pnpm run env:start
 
+            # Write scenarios wait on fsync, and the runner's disk adds seconds of
+            # noise to them. Skipping the flush on every commit keeps the timings
+            # about the code.
+            - name: Relax MySQL durability
+              run: >
+                  pnpm exec wp-env run cli wp db query
+                  "SET GLOBAL innodb_flush_log_at_trx_commit = 2"
+
             - name: Seed dataset
               run: >
                   pnpm exec wp-env run cli wp cortext perf-seed
@@ -84,35 +97,13 @@ jobs:
                   set -euo pipefail
                   mkdir -p artifacts
 
-                  run_benchmark() {
-                    local output_path="$1"
+                  pnpm exec wp-env run cli wp cortext perf-bench \
+                    --iterations=10 \
+                    --warmup=1 \
+                    --budget=includes/CLI/perf-budgets.json \
+                    --fail-on-budget \
+                    --pretty | tee artifacts/perf-bench.json
 
-                    pnpm exec wp-env run cli wp cortext perf-bench \
-                      --iterations=10 \
-                      --warmup=1 \
-                      --budget=includes/CLI/perf-budgets.json \
-                      --fail-on-budget \
-                      --pretty | tee "$output_path"
-                    local status="${PIPESTATUS[0]}"
-
-                    return "$status"
-                  }
-
-                  set +e
-                  run_benchmark artifacts/perf-bench.json
-                  status="$?"
-                  set -e
-
-                  if [ "$status" -ne 0 ] && php .github/scripts/write-perf-bench-summary.php --current=artifacts/perf-bench.json --failures-only-metric=p95_ms; then
-                    echo "Only p95 latency budgets missed; retrying the benchmark once."
-                    cp artifacts/perf-bench.json artifacts/perf-bench-first.json
-                    set +e
-                    run_benchmark artifacts/perf-bench.json
-                    status="$?"
-                    set -e
-                  fi
-
-                  exit "$status"
             - name: Write benchmark summaries
               if: always()
               run: |

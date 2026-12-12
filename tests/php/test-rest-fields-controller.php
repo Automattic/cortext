@@ -11,6 +11,7 @@ namespace Cortext\Tests;
 
 use Cortext\Documents;
 use Cortext\Editor\RevisionMetaFormat;
+use Cortext\Formula\Materializer;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\PostType\ArchiveCascade;
@@ -18,6 +19,7 @@ use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
+use Cortext\Relations;
 use Cortext\Rest\FieldsController;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
@@ -2196,28 +2198,157 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 
 	public function test_formula_rejects_invalid_refs_and_rolls_back_field(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
-		$collection_id = $this->create_collection_with_slug( 'Tags', 'form-tags' );
+		$collection_id = $this->create_collection_with_slug( 'Projects', 'form-projects' );
+		$tasks_id      = $this->create_collection_with_slug( 'Tasks', 'form-tasks' );
 
+		$relation_id = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'                 => 'Tasks',
+				'type'                  => 'relation',
+				'related_collection_id' => $tasks_id,
+			)
+		)->get_data()['id'];
 		$this->create_field(
 			$collection_id,
 			array(
-				'title' => 'Tags',
-				'type'  => 'multiselect',
+				'title'                    => 'Task count',
+				'type'                     => 'rollup',
+				'rollup_relation_field_id' => $relation_id,
+				'rollup_aggregator'        => 'count',
 			)
 		);
 
 		$response = $this->create_field(
 			$collection_id,
 			array(
-				'title'      => 'Tag count',
+				'title'      => 'Twice the tasks',
 				'type'       => 'formula',
-				'expression' => 'length(prop("Tags"))',
+				'expression' => 'prop("Task count") * 2',
 			)
 		);
 
 		$this->assertSame( 400, $response->get_status() );
 		$this->assertSame( 'cortext_formula_unsupported_target_type', $response->get_data()['code'] );
-		$this->assertCount( 1, $this->stored_collection_field_ids( $collection_id ) );
+		$this->assertCount( 2, $this->stored_collection_field_ids( $collection_id ) );
+	}
+
+	public function test_formula_reads_the_documents_a_relation_links_to(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->rollup_fixture( 'formula' );
+		$project = $this->create_member_row( $fixture['source'], 'Launch', '2026-12-01 10:00:00' );
+		$small   = $this->create_member_row( $fixture['target'], 'Small invoice', '2026-12-01 10:00:00' );
+		$large   = $this->create_member_row( $fixture['target'], 'Large invoice', '2026-12-01 10:00:00' );
+		$gone    = $this->create_member_row( $fixture['target'], 'Trashed invoice', '2026-12-01 10:00:00' );
+		update_post_meta( $small, "field-{$fixture['amount']}", 50 );
+		update_post_meta( $large, "field-{$fixture['amount']}", 500 );
+		update_post_meta( $gone, "field-{$fixture['amount']}", 1000 );
+		Relations::set_relation_values( $project, $fixture['relation'], array( $small, $large, $gone ), true );
+		wp_trash_post( $gone );
+
+		$response = $this->create_field(
+			$fixture['source'],
+			array(
+				'title'      => 'Big invoices',
+				'type'       => 'formula',
+				'expression' => 'prop("Invoices").filter(current.prop("Amount") > 100).join(", ") + " of " + prop("Invoices").map(current.prop("Amount")).sum()',
+			)
+		);
+
+		$this->assertSame( 201, $response->get_status() );
+		$formula_id = (int) $response->get_data()['id'];
+		$this->assertSame( '1', get_post_meta( $formula_id, 'formula_is_volatile', true ), 'Linked documents change without this one changing.' );
+		$this->assertSame( 'Large invoice of 550', Materializer::formula_value( get_post( $project ), $formula_id ) );
+
+		update_post_meta( $small, "field-{$fixture['amount']}", 200 );
+		$this->assertSame( 'Small invoice, Large invoice of 700', Materializer::formula_value( get_post( $project ), $formula_id ) );
+
+		$first = (int) $this->create_field(
+			$fixture['source'],
+			array(
+				'title'      => 'First invoice',
+				'type'       => 'formula',
+				'expression' => 'prop("Invoices").first()',
+			)
+		)->get_data()['id'];
+		$this->assertSame( 'text', get_post_meta( $first, 'formula_result_type', true ) );
+		$this->assertSame( 'Small invoice', Materializer::formula_value( get_post( $project ), $first ), 'A document shows as its title.' );
+
+		// A linked property renamed since still resolves to the same field.
+		wp_update_post(
+			array(
+				'ID'         => $fixture['amount'],
+				'post_title' => 'Net amount',
+			)
+		);
+		$expression = (string) get_post_meta( $formula_id, 'expression', true );
+		$this->assertSame( 200, $this->update_formula( $formula_id, array( 'expression' => $expression ) )->get_status() );
+	}
+
+	public function test_formula_cant_read_itself_through_a_relation(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Parts', 'form-parts' );
+		$this->create_field(
+			$collection_id,
+			array(
+				'title'                 => 'Sub-parts',
+				'type'                  => 'relation',
+				'related_collection_id' => $collection_id,
+			)
+		);
+		$total_id = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'      => 'Total',
+				'type'       => 'formula',
+				'expression' => '1',
+			)
+		)->get_data()['id'];
+
+		$response = $this->update_formula( $total_id, array( 'expression' => 'prop("Sub-parts").map(current.prop("Total")).sum()' ) );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_formula_self_reference', $response->get_data()['code'] );
+	}
+
+	public function test_formula_reads_nothing_from_an_empty_relation(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->rollup_fixture( 'formula-empty' );
+		$project = $this->create_member_row( $fixture['source'], 'No invoices yet', '2026-12-01 10:00:00' );
+
+		$formula_id = (int) $this->create_field(
+			$fixture['source'],
+			array(
+				'title'      => 'First invoice',
+				'type'       => 'formula',
+				'expression' => 'prop("Invoices").first().prop("Title") + id(prop("Invoices").first())',
+			)
+		)->get_data()['id'];
+
+		// What a page embedding the collection would set.
+		$GLOBALS['post'] = get_post( $project );
+		try {
+			$this->assertSame( '', Materializer::formula_value( get_post( $project ), $formula_id ) );
+		} finally {
+			unset( $GLOBALS['post'] );
+		}
+	}
+
+	public function test_formula_reads_only_properties_the_linked_documents_have(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->rollup_fixture( 'formula-unknown' );
+
+		$response = $this->create_field(
+			$fixture['source'],
+			array(
+				'title'      => 'Missing',
+				'type'       => 'formula',
+				'expression' => 'prop("Invoices").map(current.prop("Price"))',
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_formula_unknown_prop', $response->get_data()['code'] );
 	}
 
 	public function test_formula_rejects_excessive_input_before_storage(): void {
@@ -2382,6 +2513,33 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 			get_post_meta( (int) $source_id, 'options', true ),
 			get_post_meta( $copy_id, 'options', true )
 		);
+	}
+
+	public function test_person_field_can_start_limited_to_one_and_keeps_it_when_duplicated(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Person', 'person-single' );
+
+		$many = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title' => 'Reviewers',
+				'type'  => 'person',
+			)
+		)->get_data()['id'];
+		$one  = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'         => 'Owner',
+				'type'          => 'person',
+				'person_single' => true,
+			)
+		)->get_data()['id'];
+		$copy = (int) $this->duplicate_field( $collection_id, $one )->get_data()['id'];
+
+		$this->assertFalse( Field::person_is_single( $many ) );
+		$this->assertTrue( Field::person_is_single( $one ) );
+		$this->assertSame( 'person', get_post_meta( $copy, 'type', true ) );
+		$this->assertTrue( Field::person_is_single( $copy ) );
 	}
 
 	public function test_duplicate_clones_format_meta(): void {

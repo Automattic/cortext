@@ -1,7 +1,6 @@
 import { __, sprintf } from '@wordpress/i18n';
 import { box as archiveIcon, trash as trashIcon } from '@wordpress/icons';
 
-import ArchivedTrashConfirmDialog from './ArchivedTrashConfirmDialog';
 import EmptyTrashButton from './EmptyTrashButton';
 import TrashConfirmDialog from './TrashConfirmDialog';
 import { archivedLabel, deletionLabel } from './lifecycleItems';
@@ -20,7 +19,10 @@ import {
  *
  * - `restore` and `secondary` pick the action from `useDocumentActions()`.
  * - `SecondaryConfirmDialog` confirms `secondary` with
- *   `{ record, counts, onConfirm, onCancel }`.
+ *   `{ record, counts, onConfirm, onCancel }`. Without one, `secondary` runs
+ *   straight away, and its Undo takes it back.
+ * - `copy().secondaryError` is left out when `secondary` reports its own
+ *   failure.
  * - `secondaryRemovesDocument` says whether the document is gone afterwards,
  *   so a canvas showing it from outside the view has to leave.
  * - `copy()` returns the strings, translated at call time.
@@ -53,18 +55,17 @@ export const TRASH = {
 		listLabel: __( 'Documents in Trash', 'cortext' ),
 		searchLabel: __( 'Search Trash', 'cortext' ),
 		loadError: __( "Couldn't load Trash.", 'cortext' ),
-		emptyList: __( 'Trash is empty.', 'cortext' ),
-		primaryShortcut: __( 'restore', 'cortext' ),
-		secondaryShortcut: __( 'delete', 'cortext' ),
+		primaryShortcut: __( 'Restore', 'cortext' ),
+		secondaryShortcut: __( 'Delete permanently', 'cortext' ),
 		restoreLabel: ( parentTitle ) =>
 			parentTitle
 				? sprintf(
 						/* translators: %s: title of the page or collection the document is restored into */
-						__( 'Restore to %s', 'cortext' ),
+						__( 'Restore to “%s”', 'cortext' ),
 						parentTitle
 				  )
 				: __( 'Restore', 'cortext' ),
-		secondaryLabel: __( 'Delete permanently', 'cortext' ),
+		secondaryLabel: __( 'Delete permanently…', 'cortext' ),
 		restoreError: __( "Couldn't restore this document.", 'cortext' ),
 		secondaryError: __( "Couldn't delete this document.", 'cortext' ),
 		noticeTitle: __( 'This document is in Trash.', 'cortext' ),
@@ -93,7 +94,7 @@ export const ARCHIVED = {
 	noticeStatus: 'info',
 	restore: ( actions ) => actions.unarchive,
 	secondary: ( actions ) => actions.trash,
-	SecondaryConfirmDialog: ArchivedTrashConfirmDialog,
+	SecondaryConfirmDialog: null,
 	secondaryRemovesDocument: false,
 	HeaderAction: null,
 	copy: () => ( {
@@ -101,23 +102,18 @@ export const ARCHIVED = {
 		listLabel: __( 'Archived documents', 'cortext' ),
 		searchLabel: __( 'Search Archived', 'cortext' ),
 		loadError: __( "Couldn't load archived documents.", 'cortext' ),
-		emptyList: __( 'No archived documents.', 'cortext' ),
-		primaryShortcut: __( 'unarchive', 'cortext' ),
-		secondaryShortcut: __( 'trash', 'cortext' ),
+		primaryShortcut: __( 'Unarchive', 'cortext' ),
+		secondaryShortcut: __( 'Move to Trash', 'cortext' ),
 		restoreLabel: () => __( 'Unarchive', 'cortext' ),
 		secondaryLabel: __( 'Move to Trash', 'cortext' ),
 		restoreError: __( "Couldn't unarchive this document.", 'cortext' ),
-		secondaryError: __(
-			"Couldn't move this document to Trash.",
-			'cortext'
-		),
 		noticeTitle: __(
 			'This document is archived and read only.',
 			'cortext'
 		),
 		emptyTitle: __( 'Nothing archived', 'cortext' ),
 		emptyBody: __(
-			'Documents you archive show up here with where they came from. They stay out of the sidebar and search until you restore them.',
+			'Documents you archive show up here with where they came from. They stay out of the sidebar and search until you unarchive them.',
 			'cortext'
 		),
 	} ),

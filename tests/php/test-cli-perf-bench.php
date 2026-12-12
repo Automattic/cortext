@@ -59,6 +59,7 @@ final class Test_CLI_Perf_Bench extends BaseTestCase {
 		$this->assertSame(
 			array(
 				'runs',
+				'latencies_ms',
 				'p50_ms',
 				'p95_ms',
 				'mad_ms',
@@ -72,6 +73,7 @@ final class Test_CLI_Perf_Bench extends BaseTestCase {
 			array_keys( $summary )
 		);
 		$this->assertSame( 3, $summary['runs'] );
+		$this->assertSame( array( 30.123, 10.111, 20.988 ), $summary['latencies_ms'] );
 		$this->assertSame( 20.988, $summary['p50_ms'] );
 		$this->assertSame( 30.123, $summary['p95_ms'] );
 		$this->assertSame( 9.136, $summary['mad_ms'] );
@@ -153,6 +155,7 @@ final class Test_CLI_Perf_Bench extends BaseTestCase {
 			array(
 				'label',
 				'runs',
+				'latencies_ms',
 				'p50_ms',
 				'p95_ms',
 				'mad_ms',
@@ -263,8 +266,7 @@ final class Test_CLI_Perf_Bench extends BaseTestCase {
 				'version'   => 1,
 				'scenarios' => array(
 					'rows_page_1' => array(
-						'p95_ms'           => 20,
-						'sql_queries_p95'  => 10,
+						'sql_queries_p95'  => 6,
 						'memory_bytes_p95' => 4096,
 					),
 				),
@@ -274,7 +276,29 @@ final class Test_CLI_Perf_Bench extends BaseTestCase {
 		$this->assertFalse( $result['passed'] );
 		$this->assertFalse( $result['scenarios']['rows_page_1']['passed'] );
 		$this->assertSame( 'rows_page_1', $result['failures'][0]['scenario'] );
-		$this->assertSame( 'p95_ms', $result['failures'][0]['metric'] );
+		$this->assertSame( 'sql_queries_p95', $result['failures'][0]['metric'] );
+	}
+
+	public function test_apply_budgets_never_gates_latency(): void {
+		$result = PerfBench::apply_budgets(
+			array(
+				'rows_page_1' => array(
+					'p95_ms'          => 500.0,
+					'sql_queries_p95' => 8,
+				),
+			),
+			array(
+				'scenarios' => array(
+					'rows_page_1' => array(
+						'p95_ms'          => 20,
+						'sql_queries_p95' => 10,
+					),
+				),
+			)
+		);
+
+		$this->assertTrue( $result['passed'] );
+		$this->assertSame( array(), $result['failures'] );
 	}
 
 	public function test_apply_budgets_supports_payload_limits(): void {

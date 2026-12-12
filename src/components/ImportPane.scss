@@ -347,8 +347,39 @@
 		margin-block-start: $grid-unit-05;
 	}
 
+	&__state {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: $grid-unit-05;
+		margin-block-start: $grid-unit-05;
+
+		svg {
+			flex: none;
+			fill: currentcolor;
+		}
+	}
+
+	// What the person can act on, set apart from the rest of the card.
+	&__attention {
+		margin-block-start: $grid-unit-15;
+		padding: $grid-unit-15;
+		background: var(--cortext-pane-background);
+		border: $border-width solid var(--cortext-pane-border);
+		border-inline-start: 3px solid $alert-yellow;
+		border-radius: $radius-medium;
+	}
+
+	&__info {
+		padding-inline-start: $grid-unit-30;
+	}
+
 	&__reason {
 		margin-block-start: $grid-unit-20;
+	}
+
+	&__attention > &__reason:first-child {
+		margin-block-start: 0;
 	}
 
 	&__reason-label {

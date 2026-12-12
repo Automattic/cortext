@@ -127,7 +127,7 @@ function viewNoteLine( reason, name, detail ) {
 			return sprintf(
 				/* translators: 1: view name, 2: kind of view, like "calendar" */
 				__(
-					'%1$s is a %2$s, which Cortext doesn’t have yet, so it came in as a table.',
+					'%1$s is a %2$s, which Cortext doesn’t have yet, so it was imported as a table.',
 					'cortext'
 				),
 				name,
@@ -137,7 +137,7 @@ function viewNoteLine( reason, name, detail ) {
 			return sprintf(
 				/* translators: %s: view name */
 				__(
-					'%s came in without its groups: Cortext can’t group by that property.',
+					'%s was imported without its groups: Cortext can’t group by that property.',
 					'cortext'
 				),
 				name
@@ -146,7 +146,7 @@ function viewNoteLine( reason, name, detail ) {
 			return sprintf(
 				/* translators: %s: view name */
 				__(
-					'%s came in with its columns in the order of the property’s options.',
+					'%s was imported with its columns in the order of the property’s options.',
 					'cortext'
 				),
 				name
@@ -155,7 +155,7 @@ function viewNoteLine( reason, name, detail ) {
 			return sprintf(
 				/* translators: %s: view name */
 				__(
-					'%s came in without its subgroups: Cortext groups by one property.',
+					'%s was imported without its subgroups: Cortext groups by one property.',
 					'cortext'
 				),
 				name
@@ -172,7 +172,7 @@ function viewNoteLine( reason, name, detail ) {
 		case 'view_sort':
 			return sprintf(
 				/* translators: 1: view name, 2: comma-separated property names */
-				__( '%1$s came in without sorting by %2$s.', 'cortext' ),
+				__( '%1$s was imported without sorting by %2$s.', 'cortext' ),
 				name,
 				detail
 			);
@@ -180,7 +180,7 @@ function viewNoteLine( reason, name, detail ) {
 			return sprintf(
 				/* translators: %s: view name */
 				__(
-					'%s came in without its filter, so it shows every row: Cortext can’t filter the same way yet.',
+					'%s was imported without its filter, so it shows every row: Cortext can’t filter the same way yet.',
 					'cortext'
 				),
 				name
@@ -189,7 +189,7 @@ function viewNoteLine( reason, name, detail ) {
 			return sprintf(
 				/* translators: %s: view name */
 				__(
-					'%s wasn’t imported: Cortext brings in the first view of each database.',
+					'%s wasn’t imported: Cortext imports the first view of each database.',
 					'cortext'
 				),
 				name
@@ -199,7 +199,8 @@ function viewNoteLine( reason, name, detail ) {
 
 /**
  * One line per Notion view an import couldn't bring across as it was,
- * saying why. What properties left out is in the import's report.
+ * saying why, and one when people came in by name only. What properties
+ * left out is in the import's report.
  *
  * @param {Array<Object>} notes           Notes from the import, each
  *                                        `{ property, collection?,
@@ -244,8 +245,8 @@ export function notesSummary( notes, nameCollections = false ) {
 					? sprintf(
 							/* translators: 1: number of views, 2: collection name */
 							_n(
-								'%1$d other view of %2$s wasn’t imported: Cortext brings in the first view of each database.',
-								'%1$d other views of %2$s weren’t imported: Cortext brings in the first view of each database.',
+								'%1$d other view of %2$s wasn’t imported: Cortext imports the first view of each database.',
+								'%1$d other views of %2$s weren’t imported: Cortext imports the first view of each database.',
 								viewCount,
 								'cortext'
 							),
@@ -255,13 +256,19 @@ export function notesSummary( notes, nameCollections = false ) {
 					: sprintf(
 							/* translators: %d: number of views */
 							_n(
-								'%d other view wasn’t imported: Cortext brings in the first view of each database.',
-								'%d other views weren’t imported: Cortext brings in the first view of each database.',
+								'%d other view wasn’t imported: Cortext imports the first view of each database.',
+								'%d other views weren’t imported: Cortext imports the first view of each database.',
 								viewCount,
 								'cortext'
 							),
 							viewCount
 					  );
+			}
+			if ( reason === 'people_by_name' ) {
+				return __(
+					'Notion didn’t share some people’s emails, so they were matched by name: to the one member with that exact name, or as a guest when there isn’t one.',
+					'cortext'
+				);
 			}
 			if ( reason === 'view_unreadable' ) {
 				return nameCollections && collection

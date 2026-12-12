@@ -337,3 +337,86 @@ describe( 'useBreadcrumbSegments', () => {
 		} );
 	} );
 } );
+
+describe( 'useBreadcrumbSegments for templates', () => {
+	const rowTemplate = {
+		id: 318,
+		title: { raw: 'Bug report' },
+		meta: {
+			cortext_template_kind: 'row',
+			cortext_template_collection_id: 10,
+		},
+	};
+
+	function renderTemplateTrail( { template = null, templatesList = null } ) {
+		useEntityRecord.mockImplementation( ( _kind, name, id ) => ( {
+			record: name === 'crtxt_template' ? template : byId.postType[ id ],
+		} ) );
+		return renderHook( () =>
+			useBreadcrumbSegments( template?.id ?? null, null, {
+				postType: template ? 'crtxt_template' : null,
+				templatesList,
+			} )
+		).result.current.segments;
+	}
+
+	it( "follows a row template's collection, then Templates and its title", () => {
+		const segments = renderTemplateTrail( { template: rowTemplate } );
+
+		expect( labelsOf( segments ) ).toEqual( [
+			'Workspace',
+			'Invoices',
+			'Templates',
+			'Bug report',
+		] );
+		expect( segments.at( -1 ).isCurrent ).toBe( true );
+
+		// The collection and its templates list both lead somewhere.
+		segments.at( -3 ).onClick();
+		expect( mockNavigate ).toHaveBeenLastCalledWith( {
+			to: '/$',
+			params: { _splat: '10' },
+		} );
+		segments.at( -2 ).onClick();
+		expect( mockNavigate ).toHaveBeenLastCalledWith( {
+			to: '/$',
+			params: { _splat: '10/templates' },
+		} );
+	} );
+
+	it( 'puts a sidebar template under Templates alone', () => {
+		const segments = renderTemplateTrail( {
+			template: {
+				id: 322,
+				title: { raw: 'Project brief' },
+				meta: { cortext_template_kind: 'page' },
+			},
+		} );
+
+		expect( labelsOf( segments ) ).toEqual( [
+			'Templates',
+			'Project brief',
+		] );
+		segments[ 0 ].onClick();
+		expect( mockNavigate ).toHaveBeenLastCalledWith( {
+			to: '/$',
+			params: { _splat: 'templates' },
+		} );
+	} );
+
+	it( "ends a collection's templates list on Templates", () => {
+		const segments = renderTemplateTrail( {
+			templatesList: { collectionId: 10 },
+		} );
+
+		expect( labelsOf( segments ) ).toEqual( [
+			'Workspace',
+			'Invoices',
+			'Templates',
+		] );
+		expect( segments.at( -1 ) ).toEqual(
+			expect.objectContaining( { isCurrent: true, onClick: null } )
+		);
+		expect( segments.at( -2 ).onClick ).toEqual( expect.any( Function ) );
+	} );
+} );

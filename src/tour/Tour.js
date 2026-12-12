@@ -62,7 +62,9 @@ function useTourContext() {
 			} ),
 		[ splat ]
 	);
-	const documentId = target.kind === 'document' ? target.id : null;
+	// A template opens in the document canvas but isn't a document.
+	const documentId =
+		target.kind === 'document' && ! target.postType ? target.id : null;
 	const isCollection = useSelect(
 		( select ) => {
 			const record = documentId

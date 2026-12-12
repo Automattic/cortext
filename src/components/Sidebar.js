@@ -22,6 +22,7 @@ import {
 	chevronDown,
 	cog,
 	home as homeIcon,
+	layout,
 	page,
 	plus,
 	search,
@@ -109,6 +110,14 @@ import {
 	afterDocumentIdentityChange,
 	applyInvalidationPack,
 } from '../documents/invalidation';
+import { setHomeDocument } from '../documents/actions';
+import {
+	refreshTemplateLists,
+	TEMPLATE_KIND_PAGE,
+	useCreateTemplate,
+	useInstantiateTemplate,
+	useTemplates,
+} from '../templates';
 import useSidebarDnd from './sidebar/useSidebarDnd';
 import useSidebarNavigation from './sidebar/useSidebarNavigation';
 import useSidebarTree, { ROOT_PARENT_ID } from './sidebar/useSidebarTree';
@@ -117,6 +126,8 @@ import { useDocumentRecordInvalidation } from '../hooks/documentRecordInvalidati
 import { isWordPressAffordancesEnabled } from '../settings';
 import { useSurfaceFocusIntent } from './SurfaceFocusContext';
 import useLifecycleTabFocusIntent from './useLifecycleTabFocusIntent';
+
+import TemplatesManagerModal from './TemplatesManagerModal';
 
 export default function Sidebar( {
 	collapsed = false,
@@ -173,6 +184,7 @@ export default function Sidebar( {
 		isResolving: isResolvingFavorites,
 	} = useFavorites();
 	const { saveEntityRecord, invalidateResolution } = useDispatch( 'core' );
+	const { createErrorNotice } = useDispatch( 'core/notices' );
 	const {
 		tree,
 		pages,
@@ -234,6 +246,11 @@ export default function Sidebar( {
 	const commandPaletteShortcut = displayShortcut.primary( 'k' );
 	const brandLabel = __( 'Cortext', 'cortext' );
 	const isSettingsMode = isSettingsUri( routeUri );
+	const { templates: pageTemplates } = useTemplates( {
+		kind: TEMPLATE_KIND_PAGE,
+	} );
+	const instantiateTemplate = useInstantiateTemplate();
+
 	// Trash and Archived take over the sidebar like Settings does.
 	const lifecycleState =
 		[ TRASH, ARCHIVED ].find( ( state ) => state.isUri( routeUri ) ) ??
@@ -251,6 +268,8 @@ export default function Sidebar( {
 	const [ favoritesError, setFavoritesError ] = useState( null );
 	const [ duplicateNotice, setDuplicateNotice ] = useState( null );
 	const [ createError, setCreateError ] = useState( null );
+	const [ isCreatingTemplate, setIsCreatingTemplate ] = useState( false );
+	const [ isManagingTemplates, setIsManagingTemplates ] = useState( false );
 	const [ settingsReturnUri, setSettingsReturnUri ] = useState( null );
 	const [ lifecycleReturnUri, setLifecycleReturnUri ] = useState( null );
 	const {
@@ -394,7 +413,7 @@ export default function Sidebar( {
 	const archivedButtonLabel =
 		archivedCount > 0
 			? sprintf(
-					/* translators: %d: number of archived items */
+					/* translators: %d: number of archived documents */
 					_n(
 						'Archived, %d document',
 						'Archived, %d documents',
@@ -464,10 +483,10 @@ export default function Sidebar( {
 				return;
 			}
 			try {
-				await setHome( ident );
+				await setHomeDocument( ident, { setHome, createErrorNotice } );
 			} catch {}
 		},
-		[ setHome ]
+		[ createErrorNotice, setHome ]
 	);
 
 	const isRowHome = useCallback(
@@ -550,6 +569,19 @@ export default function Sidebar( {
 			),
 		[ create, createAndOpenWith ]
 	);
+	const createFromTemplateAndOpen = useCallback(
+		( template, input = {} ) => {
+			if ( ! template?.id ) {
+				return createAndOpen( input );
+			}
+			return createAndOpenWith(
+				( nextInput ) => instantiateTemplate( template.id, nextInput ),
+				input,
+				__( "Couldn't create a document.", 'cortext' )
+			);
+		},
+		[ createAndOpen, createAndOpenWith, instantiateTemplate ]
+	);
 	const createCollectionAndOpen = useCallback(
 		( input ) =>
 			createAndOpenWith(
@@ -571,10 +603,73 @@ export default function Sidebar( {
 		( parentId ) => createAndOpen( { parent: parentId } ),
 		[ createAndOpen ]
 	);
+	// The quick New buttons start from the default page template, if any.
+	// The menus keep a blank option next to the templates.
+	const defaultPageTemplate = useMemo(
+		() => pageTemplates.find( ( template ) => template.is_default ) ?? null,
+		[ pageTemplates ]
+	);
+	const createFromDefaultAndOpen = useCallback(
+		( input = {} ) => {
+			if ( ! defaultPageTemplate?.id ) {
+				return createAndOpen( input );
+			}
+			return createAndOpenWith(
+				async ( nextInput ) => {
+					try {
+						return await instantiateTemplate(
+							defaultPageTemplate.id,
+							nextInput
+						);
+					} catch ( error ) {
+						if ( error?.code !== 'cortext_template_not_found' ) {
+							throw error;
+						}
+						// The default was deleted elsewhere. Refresh the menus
+						// and start this one blank.
+						refreshTemplateLists();
+						return create( nextInput );
+					}
+				},
+				input,
+				__( "Couldn't create a document.", 'cortext' )
+			);
+		},
+		[
+			create,
+			createAndOpen,
+			createAndOpenWith,
+			defaultPageTemplate,
+			instantiateTemplate,
+		]
+	);
+	const createDefaultRootPage = useCallback(
+		() => createFromDefaultAndOpen(),
+		[ createFromDefaultAndOpen ]
+	);
+	const createDefaultChildPage = useCallback(
+		( parentId ) => createFromDefaultAndOpen( { parent: parentId } ),
+		[ createFromDefaultAndOpen ]
+	);
 	const createChildCollection = useCallback(
 		( parentId ) => createCollectionAndOpen( { parent: parentId } ),
 		[ createCollectionAndOpen ]
 	);
+	const createTemplate = useCreateTemplate();
+	const createPageTemplate = useCallback( async () => {
+		setIsCreatingTemplate( true );
+		setCreateError( null );
+		try {
+			await createTemplate( { kind: TEMPLATE_KIND_PAGE } );
+		} catch ( error ) {
+			setCreateError(
+				error?.message ??
+					__( "Couldn't create the template.", 'cortext' )
+			);
+		} finally {
+			setIsCreatingTemplate( false );
+		}
+	}, [ createTemplate ] );
 
 	// Props shared by every DocumentRow in the Pages tree.
 	const rowChrome = {
@@ -593,7 +688,13 @@ export default function Sidebar( {
 		isHomeUpdating,
 		autoRenameId,
 		onAutoRenameConsumed: () => setAutoRenameId( null ),
-		onCreateChild: createChildPage,
+		onCreateChild: createDefaultChildPage,
+		onCreateBlankChild: createChildPage,
+		pageTemplates,
+		onCreateChildFromTemplate: ( parentId, template ) =>
+			createFromTemplateAndOpen( template, {
+				parent: parentId,
+			} ),
 		onCreateChildCollection: createChildCollection,
 	};
 
@@ -802,7 +903,9 @@ export default function Sidebar( {
 														'New document',
 														'cortext'
 													) }
-													onClick={ createRootPage }
+													onClick={
+														createDefaultRootPage
+													}
 												/>
 												<Dropdown
 													contentClassName="cortext-sidebar__create-menu"
@@ -818,7 +921,7 @@ export default function Sidebar( {
 															icon={ chevronDown }
 															size="small"
 															label={ __(
-																'Create a document or collection',
+																'New document or collection',
 																'cortext'
 															) }
 															onClick={ onToggle }
@@ -831,34 +934,104 @@ export default function Sidebar( {
 													renderContent={ ( {
 														onClose,
 													} ) => (
-														<MenuGroup>
-															<MenuItem
-																icon={ page }
-																onClick={ () => {
-																	createRootPage();
-																	onClose();
-																} }
-															>
-																{ __(
-																	'New document',
-																	'cortext'
+														<>
+															<MenuGroup>
+																<MenuItem
+																	icon={
+																		page
+																	}
+																	onClick={ () => {
+																		createRootPage();
+																		onClose();
+																	} }
+																>
+																	{ __(
+																		'Blank document',
+																		'cortext'
+																	) }
+																</MenuItem>
+																{ pageTemplates.map(
+																	(
+																		template
+																	) => (
+																		<MenuItem
+																			key={
+																				template.id
+																			}
+																			icon={
+																				page
+																			}
+																			onClick={ () => {
+																				createFromTemplateAndOpen(
+																					template
+																				);
+																				onClose();
+																			} }
+																		>
+																			{ sprintf(
+																				/* translators: %s: template title */
+																				__(
+																					'Create from “%s”',
+																					'cortext'
+																				),
+																				template.title ||
+																					__(
+																						'Untitled template',
+																						'cortext'
+																					)
+																			) }
+																		</MenuItem>
+																	)
 																) }
-															</MenuItem>
-															<MenuItem
-																icon={
-																	collectionIcon
-																}
-																onClick={ () => {
-																	createRootCollection();
-																	onClose();
-																} }
-															>
-																{ __(
-																	'New collection',
-																	'cortext'
-																) }
-															</MenuItem>
-														</MenuGroup>
+																<MenuItem
+																	icon={
+																		layout
+																	}
+																	disabled={
+																		isCreatingTemplate
+																	}
+																	onClick={ () => {
+																		createPageTemplate();
+																		onClose();
+																	} }
+																>
+																	{ __(
+																		'New template',
+																		'cortext'
+																	) }
+																</MenuItem>
+																<MenuItem
+																	icon={ cog }
+																	onClick={ () => {
+																		setIsManagingTemplates(
+																			true
+																		);
+																		onClose();
+																	} }
+																>
+																	{ __(
+																		'Manage templates…',
+																		'cortext'
+																	) }
+																</MenuItem>
+															</MenuGroup>
+															<MenuGroup>
+																<MenuItem
+																	icon={
+																		collectionIcon
+																	}
+																	onClick={ () => {
+																		createRootCollection();
+																		onClose();
+																	} }
+																>
+																	{ __(
+																		'New collection',
+																		'cortext'
+																	) }
+																</MenuItem>
+															</MenuGroup>
+														</>
 													) }
 												/>
 											</div>
@@ -1051,6 +1224,12 @@ export default function Sidebar( {
 					onToggleCollapsed={ onToggleCollapsed }
 				/>
 			) }
+			{ isManagingTemplates ? (
+				<TemplatesManagerModal
+					kind={ TEMPLATE_KIND_PAGE }
+					onClose={ () => setIsManagingTemplates( false ) }
+				/>
+			) : null }
 		</aside>
 	);
 }

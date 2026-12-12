@@ -163,7 +163,13 @@ function getColumnElement( headerEl ) {
 	if ( colIndex < 0 || ! tableEl ) {
 		return null;
 	}
-	return tableEl.querySelector( 'colgroup' )?.children?.[ colIndex ] ?? null;
+	// DataViews puts a scroll-fade `col` before the first column; it has no
+	// header cell.
+	return (
+		tableEl.querySelectorAll(
+			'colgroup > col:not(.dataviews-view-table__col-scroll-fade)'
+		)[ colIndex ] ?? null
+	);
 }
 
 function toCssSize( width ) {

@@ -1,0 +1,6 @@
+@use "../styles/list-pane";
+
+.cortext-templates-pane {
+
+	@include list-pane.pane;
+}

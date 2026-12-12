@@ -13,6 +13,7 @@ namespace Cortext\Formula;
 // phpcs:disable Squiz.Commenting.FunctionComment.MissingParamTag,Squiz.Commenting.FunctionComment.ParamNameNoMatch,Squiz.Commenting.FunctionComment.IncorrectTypeHint,Squiz.Commenting.FunctionCommentThrowTag.Missing,Squiz.Commenting.FunctionComment.SpacingAfterParamType
 
 use Cortext\Documents;
+use Cortext\Fields\DateValue;
 use Cortext\PostType\Document;
 use Cortext\Relations;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -74,6 +75,10 @@ final class Materializer {
 		}
 		try {
 			$result = ( new Evaluator() )->evaluate( $ast, $row );
+			// A date range keeps its end, stored the way date properties store one.
+			if ( null !== $result['value'] && ! empty( $result['end'] ) ) {
+				return DateValue::join( (string) $result['value'], (string) $result['end'] );
+			}
 			return $result['value'];
 		} catch ( FormulaEvalError ) {
 			return null;

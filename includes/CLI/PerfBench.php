@@ -200,7 +200,7 @@ final class PerfBench {
 	 * Summarizes measured samples.
 	 *
 	 * @param array<int,array{latency_ms:float,sql_queries:int,memory_bytes:int,payload_bytes:int}> $samples Samples.
-	 * @return array<string,int|float>
+	 * @return array<string,int|float|array<int,float>>
 	 */
 	public static function summarize_samples( array $samples ): array {
 		$latencies = array_column( $samples, 'latency_ms' );
@@ -210,6 +210,7 @@ final class PerfBench {
 
 		return array(
 			'runs'              => count( $samples ),
+			'latencies_ms'      => array_map( static fn( $latency ) => round( (float) $latency, 3 ), $latencies ),
 			'p50_ms'            => round( (float) self::percentile( $latencies, 50 ), 3 ),
 			'p95_ms'            => round( (float) self::percentile( $latencies, 95 ), 3 ),
 			'mad_ms'            => round( (float) self::mad( $latencies ), 3 ),
@@ -225,8 +226,8 @@ final class PerfBench {
 	/**
 	 * Checks each summary against its budget.
 	 *
-	 * @param array<string,array<string,int|float|string>> $scenarios Scenario summaries keyed by scenario ID.
-	 * @param array<string,mixed>                          $budget    Decoded budget file.
+	 * @param array<string,array<string,mixed>> $scenarios Scenario summaries keyed by scenario ID.
+	 * @param array<string,mixed>               $budget    Decoded budget file.
 	 * @return array{scenarios:array<string,array<string,mixed>>,passed:bool,failures:array<int,array<string,mixed>>}
 	 */
 	public static function apply_budgets( array $scenarios, array $budget ): array {
@@ -242,7 +243,8 @@ final class PerfBench {
 				: array();
 			$scenario_failure = array();
 
-			foreach ( array( 'p95_ms', 'sql_queries_p95', 'memory_bytes_p95', 'payload_bytes_p95' ) as $metric ) {
+			// Latency depends on the runner, so it is reported but never gated.
+			foreach ( array( 'sql_queries_p95', 'memory_bytes_p95', 'payload_bytes_p95' ) as $metric ) {
 				if ( ! isset( $limits[ $metric ], $summary[ $metric ] ) ) {
 					continue;
 				}
@@ -343,12 +345,13 @@ final class PerfBench {
 			return;
 		}
 
-		foreach ( $manifest['collections'] ?? array() as $collection ) {
-			$collection_id = (int) ( $collection['id'] ?? 0 );
-			if ( $collection_id > 0 ) {
-				$index->rebuild_collection( $collection_id );
-			}
-		}
+		$collection_ids = array_filter(
+			array_map(
+				static fn( array $collection ): int => (int) ( $collection['id'] ?? 0 ),
+				$manifest['collections'] ?? array()
+			)
+		);
+		$index->rebuild_collections( $collection_ids, true );
 	}
 
 	/**
@@ -2083,7 +2086,7 @@ final class PerfBench {
 			// This is the first thing users hit when opening a collection:
 			// first-page query, field lookup, row formatting, relations, rollups,
 			// and user names.
-			'rows_page_1'             => array(
+			'rows_page_1'              => array(
 				'label' => 'Open the first rows page',
 				'run'   => fn() => $this->rest_request(
 					'GET',
@@ -2097,7 +2100,7 @@ final class PerfBench {
 			),
 			// Page 50 makes the default dataset large enough for pagination costs
 			// to show up instead of hiding behind the first-page path.
-			'rows_page_50'            => array(
+			'rows_page_50'             => array(
 				'label' => 'Open rows page 50',
 				'run'   => fn() => $this->rest_request(
 					'GET',
@@ -2112,7 +2115,7 @@ final class PerfBench {
 			// A short page walk is closer to normal navigation than a single
 			// request. It catches repeated field loading and relation/rollup
 			// formatting while keeping the CI run cheap.
-			'rows_page_walk'          => array(
+			'rows_page_walk'           => array(
 				'label' => 'Visit rows pages 1, 2, 3, and 50',
 				'run'   => fn() => array_map(
 					fn( int $page ) => $this->rest_request(
@@ -2129,7 +2132,7 @@ final class PerfBench {
 			),
 			// Sorting by a custom field goes through the postmeta join and the
 			// ORDER BY meta_value path.
-			'rows_sort_meta_value'    => array(
+			'rows_sort_meta_value'     => array(
 				'label' => 'Sort rows by a custom field',
 				'run'   => fn() => $this->rest_request(
 					'GET',
@@ -2145,8 +2148,34 @@ final class PerfBench {
 					)
 				),
 			),
+			// Relation sorts order by the first chip's title through a
+			// subquery per row, and keep the request on the postmeta path even
+			// with an indexed filter alongside.
+			'rows_sort_relation_title' => array(
+				'label' => 'Filter and sort rows by a related row title',
+				'run'   => fn() => $this->rest_request(
+					'GET',
+					'/cortext/v1/rows',
+					array(
+						'trait'    => $primary_collection_id,
+						'page'     => 1,
+						'per_page' => self::PAGE_SIZE,
+						'sort'     => array(
+							'field'     => Relations::meta_key( $relation_field_id ),
+							'direction' => 'asc',
+						),
+						'filters'  => array(
+							array(
+								'field'    => Relations::meta_key( $number_field_id ),
+								'operator' => 'greaterThan',
+								'value'    => '500',
+							),
+						),
+					)
+				),
+			),
 			// Text search takes its own SQL path across titles and text fields.
-			'rows_search_text'        => array(
+			'rows_search_text'         => array(
 				'label' => 'Search rows by text',
 				'run'   => fn() => $this->rest_request(
 					'GET',
@@ -2161,7 +2190,7 @@ final class PerfBench {
 			),
 			// Mixed filters exercise grouped filter SQL. Multi-value, number,
 			// select, and date clauses each take different branches.
-			'rows_filter_mixed'       => array(
+			'rows_filter_mixed'        => array(
 				'label' => 'Filter rows across tags, number, select, and date',
 				'run'   => fn() => $this->rest_request(
 					'GET',
@@ -2207,7 +2236,7 @@ final class PerfBench {
 			),
 			// Page 2 is seeded with many related rows per row, so relation
 			// formatting has enough work to show up.
-			'rows_relation_hydration' => array(
+			'rows_relation_hydration'  => array(
 				'label' => 'Load rows with many related records',
 				'run'   => fn() => $this->rest_request(
 					'GET',
@@ -2222,7 +2251,7 @@ final class PerfBench {
 			// Page 3 sits in the heavy-rollup slice. Keep the normal response
 			// and the rollup-only projection side by side so regressions show up
 			// in either path.
-			'rows_rollup_heavy_full'  => array(
+			'rows_rollup_heavy_full'   => array(
 				'label' => 'Load heavy rollup rows (all fields)',
 				'run'   => fn() => $this->rest_request(
 					'GET',
@@ -2234,7 +2263,7 @@ final class PerfBench {
 					)
 				),
 			),
-			'rows_rollup_heavy'       => array(
+			'rows_rollup_heavy'        => array(
 				'label' => 'Load heavy rollup rows (rollup field)',
 				'run'   => fn() => $this->rest_request(
 					'GET',
@@ -2253,7 +2282,7 @@ final class PerfBench {
 			// to a rest_base, then core REST returns the record with
 			// cortext_hydrated_meta. Keep both timings so resolver cost does
 			// not hide inside hydrate if it grows.
-			'row_detail_open'         => array(
+			'row_detail_open'          => array(
 				'label' => 'Open a row detail (resolve and hydrate)',
 				'steps' => array(
 					'resolve' => fn() => $this->rest_request(
@@ -2273,7 +2302,7 @@ final class PerfBench {
 			),
 			// The third collection is wide on purpose. It measures field loading
 			// and per-row meta formatting with many columns.
-			'rows_wide_schema'        => array(
+			'rows_wide_schema'         => array(
 				'label' => 'Load rows with a wide schema',
 				'run'   => fn() => $this->rest_request(
 					'GET',
@@ -2287,7 +2316,7 @@ final class PerfBench {
 			),
 			// Replacing a large relation list has to sync many reverse pointers.
 			// This is the expensive relation picker write case.
-			'relation_many_targets'   => array(
+			'relation_many_targets'    => array(
 				'label'   => 'Replace 250 related records',
 				'prepare' => fn() => Relations::set_relation_values( $relation_row_id, $relation_field_id, $relation_source_targets, true ),
 				'run'     => fn() => $this->rest_request(
@@ -2302,7 +2331,7 @@ final class PerfBench {
 			),
 			// Changing one target in a large relation list should stay much
 			// cheaper than replacing the whole list.
-			'relation_small_delta'    => array(
+			'relation_small_delta'     => array(
 				'label'   => 'Change one related record',
 				'prepare' => fn() => Relations::set_relation_values( $relation_row_id, $relation_field_id, $relation_source_targets, true ),
 				'run'     => fn() => $this->rest_request(
@@ -2318,7 +2347,7 @@ final class PerfBench {
 			// The issue calls out a 1000-row migration line. There is no runtime
 			// branch on either side of 1000 today, so one exact-cap scenario keeps
 			// the signal focused without paying for duplicate boundary runs.
-			'migrate_1000_rows'       => array(
+			'migrate_1000_rows'        => array(
 				'label'   => 'Migrate 1000 select values',
 				'prepare' => fn() => $this->prepare_migration(
 					(int) $manifest['migration_field_id'],
@@ -2330,7 +2359,7 @@ final class PerfBench {
 			),
 			// This is the migration number to watch right now: the whole primary
 			// collection on the code path we have today.
-			'migrate_many_rows'       => array(
+			'migrate_many_rows'        => array(
 				'label'   => 'Migrate every primary row',
 				'prepare' => fn() => $this->prepare_migration(
 					(int) $manifest['migration_field_id'],
@@ -2345,7 +2374,7 @@ final class PerfBench {
 			// the slice of init most sensitive to the number of declared
 			// types. Re-runs the registration each iteration so the scenario
 			// always measures the same fresh path.
-			'boot_cost'               => array(
+			'boot_cost'                => array(
 				'label' => 'Cold-start: register document types',
 				'run'   => function () {
 					unregister_post_type( Document::POST_TYPE );

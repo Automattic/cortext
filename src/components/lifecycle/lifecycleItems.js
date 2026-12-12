@@ -82,69 +82,90 @@ function daysUntilPurge( record ) {
 	return Math.max( 0, Math.ceil( remaining / DAY_IN_MS ) );
 }
 
-function deletedAgoLabel( record, byName ) {
-	const ago = humanTimeDiff( record.trashed_at );
-	return byName
-		? sprintf(
-				/* translators: 1: how long ago the document was deleted, e.g. "2 hours ago", 2: name of who deleted it */
-				__( 'Deleted %1$s by %2$s', 'cortext' ),
-				ago,
-				byName
-		  )
-		: sprintf(
-				/* translators: %s: how long ago the document was deleted, e.g. "2 hours ago" */
-				__( 'Deleted %s', 'cortext' ),
-				ago
-		  );
-}
-
-function purgeLabel( record ) {
-	const days = daysUntilPurge( record );
+function trashedByLabel( ago, byName, days ) {
 	if ( days === null ) {
-		return '';
+		return sprintf(
+			/* translators: 1: how long ago the document was moved to Trash, e.g. "2 hours ago", 2: name of who moved it */
+			__( 'Moved to Trash %1$s by %2$s', 'cortext' ),
+			ago,
+			byName
+		);
 	}
 	if ( days === 0 ) {
-		return __( 'permanently within a day', 'cortext' );
+		return sprintf(
+			/* translators: 1: how long ago the document was moved to Trash, e.g. "2 hours ago", 2: name of who moved it */
+			__(
+				'Moved to Trash %1$s by %2$s, deleted for good within a day',
+				'cortext'
+			),
+			ago,
+			byName
+		);
 	}
 	return sprintf(
-		/* translators: %d: days left before a trashed document is deleted permanently */
+		/* translators: 1: how long ago the document was moved to Trash, e.g. "2 hours ago", 2: name of who moved it, 3: days left before it is deleted for good */
 		_n(
-			'permanently in %d day',
-			'permanently in %d days',
+			'Moved to Trash %1$s by %2$s, deleted for good in %3$d day',
+			'Moved to Trash %1$s by %2$s, deleted for good in %3$d days',
 			days,
 			'cortext'
 		),
+		ago,
+		byName,
+		days
+	);
+}
+
+function trashedLabel( ago, days ) {
+	if ( days === null ) {
+		return sprintf(
+			/* translators: %s: how long ago the document was moved to Trash, e.g. "2 hours ago" */
+			__( 'Moved to Trash %s', 'cortext' ),
+			ago
+		);
+	}
+	if ( days === 0 ) {
+		return sprintf(
+			/* translators: %s: how long ago the document was moved to Trash, e.g. "2 hours ago" */
+			__( 'Moved to Trash %s, deleted for good within a day', 'cortext' ),
+			ago
+		);
+	}
+	return sprintf(
+		/* translators: 1: how long ago the document was moved to Trash, e.g. "2 hours ago", 2: days left before it is deleted for good */
+		_n(
+			'Moved to Trash %1$s, deleted for good in %2$d day',
+			'Moved to Trash %1$s, deleted for good in %2$d days',
+			days,
+			'cortext'
+		),
+		ago,
 		days
 	);
 }
 
 /**
- * When a trashed document was deleted and when it goes away for good, e.g.
- * "Deleted 2 hours ago by maria, permanently in 28 days".
+ * When a trashed document was moved to Trash and when it goes away for good,
+ * e.g. "Moved to Trash 2 hours ago by maria, deleted for good in 28 days".
  *
  * @param {Object} record Trashed document from the Trash list.
- * @param {string} byName Who deleted it, or empty to leave it out.
- * @return {string} The label, or empty when the deletion time is unknown.
+ * @param {string} byName Who moved it to Trash, or empty to leave it out.
+ * @return {string} The label, or empty when the time it was trashed is unknown.
  */
 export function deletionLabel( record, byName ) {
 	if ( ! record.trashed_at ) {
 		return '';
 	}
-	const deleted = deletedAgoLabel( record, byName );
-	const purge = purgeLabel( record );
-	return purge
-		? sprintf(
-				/* translators: 1: when the document was deleted, e.g. "Deleted 2 hours ago", 2: when it is deleted permanently, e.g. "permanently in 28 days" */
-				__( '%1$s, %2$s', 'cortext' ),
-				deleted,
-				purge
-		  )
-		: deleted;
+	const ago = humanTimeDiff( record.trashed_at );
+	const days = daysUntilPurge( record );
+	return byName
+		? trashedByLabel( ago, byName, days )
+		: trashedLabel( ago, days );
 }
 
 /**
  * When an archived document was archived and by whom, e.g. "Archived 2 hours
- * ago by maria". Archived documents stay until someone restores or trashes
+ * ago by maria". Archived documents stay until someone unarchives or trashes
  * them, so there is no purge date.
  *
  * @param {Object} record Archived document from the Archived list.

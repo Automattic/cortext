@@ -30,6 +30,21 @@ trait FakeNotionFiles {
 	private array $expired_files = array();
 
 	/**
+	 * File names Notion answers with a 404, as it does for a file it lost.
+	 *
+	 * @var string[]
+	 */
+	private array $lost_files = array();
+
+	/**
+	 * File names served as the error page an export holds in place of a
+	 * file Notion lost.
+	 *
+	 * @var string[]
+	 */
+	private array $damaged_files = array();
+
+	/**
 	 * Temporary files the downloads were written to.
 	 *
 	 * @var string[]
@@ -55,6 +70,8 @@ trait FakeNotionFiles {
 	private function install_fake_notion_files(): void {
 		$this->file_downloads   = array();
 		$this->expired_files    = array();
+		$this->lost_files       = array();
+		$this->damaged_files    = array();
 		$this->download_targets = array();
 		$this->icon_downloads   = array();
 		$this->missing_icons    = array();
@@ -150,7 +167,24 @@ trait FakeNotionFiles {
 			}
 		}
 
-		if ( str_contains( (string) $url, '.pdf?' ) ) {
+		foreach ( $this->lost_files as $name ) {
+			if ( str_contains( (string) $url, "/{$name}?" ) ) {
+				return array(
+					'headers'  => array(),
+					'body'     => '',
+					'response' => array(
+						'code'    => 404,
+						'message' => 'Not Found',
+					),
+					'cookies'  => array(),
+				);
+			}
+		}
+
+		$damaged = array_filter( $this->damaged_files, static fn( string $name ): bool => str_contains( (string) $url, "/{$name}?" ) );
+		if ( array() !== $damaged ) {
+			$body = '<?xml version="1.0" encoding="UTF-8"?><Error><Code>NoSuchKey</Code></Error>';
+		} elseif ( str_contains( (string) $url, '.pdf?' ) ) {
 			$body = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n";
 		} elseif ( str_contains( (string) $url, '.exe?' ) ) {
 			$body = "MZ\x90\x00\x03\x00\x00\x00";

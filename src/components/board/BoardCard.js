@@ -139,7 +139,7 @@ const BoardCard = forwardRef( function Card(
 						className="cortext-board__card-handle"
 						{ ...drag.attributes }
 						aria-label={ sprintf(
-							/* translators: %s: row title */
+							/* translators: %s: document title */
 							__( 'Move: %s', 'cortext' ),
 							title
 						) }

@@ -383,6 +383,80 @@ describe( 'mapField', () => {
 		expect( mapped.isMultiple ).toBeUndefined();
 	} );
 
+	it( 'maps person to user ID values with the collection people as choices', () => {
+		const people = [
+			{ id: 3, name: 'Bo' },
+			{ id: 7, name: 'Ana' },
+		];
+		const mapped = mapField(
+			{ ...baseField( { type: 'person', person_single: true } ) },
+			people
+		);
+		const item = {
+			meta: {
+				'field-5': [
+					{ id: 3, name: 'Bo', avatar: '' },
+					{ id: 7, name: 'Ana', avatar: '' },
+				],
+			},
+		};
+
+		expect( mapped.type ).toBe( 'array' );
+		expect( mapped.editable ).toBe( true );
+		expect( mapped.cortextFormat ).toEqual( { person_single: true } );
+		expect( mapped.elements ).toEqual( [
+			{ value: 3, label: 'Bo' },
+			{ value: 7, label: 'Ana' },
+		] );
+		expect( mapped.getValue( { item } ) ).toEqual( [ 3, 7 ] );
+		expect( mapped.getValueFormatted( { item } ) ).toBe( 'Bo, Ana' );
+	} );
+
+	it( 'counts a guest-only person row as not empty but filters it as nobody', () => {
+		const mapped = mapField( baseField( { type: 'person' } ) );
+		const item = {
+			meta: { 'field-5': [ { id: 0, guest: true, name: 'Rosa' } ] },
+		};
+
+		expect( mapped.getCalculationValue( { item } ) ).toHaveLength( 1 );
+		expect( mapped.getValue( { item } ) ).toEqual( [] );
+	} );
+
+	it( 'leaves guests out of the person sort, like the server', () => {
+		const mapped = mapField( baseField( { type: 'person' } ) );
+		const zedAndGuest = {
+			meta: {
+				'field-5': [
+					{ id: 1, name: 'Zed' },
+					{ id: 0, guest: true, name: 'Ana' },
+				],
+			},
+		};
+		const bo = { meta: { 'field-5': [ { id: 2, name: 'Bo' } ] } };
+
+		expect( mapped.sort( zedAndGuest, bo, 'asc' ) ).toBe( 1 );
+		expect( mapped.getValue( { item: zedAndGuest } ) ).toEqual( [ 1 ] );
+	} );
+
+	it( 'sorts person rows by their alphabetically first name', () => {
+		const mapped = mapField( baseField( { type: 'person' } ) );
+		const row = ( ...names ) => ( {
+			meta: {
+				'field-5': names.map( ( name, index ) => ( {
+					id: index + 1,
+					name,
+				} ) ),
+			},
+		} );
+
+		expect( mapped.sort( row( 'Zoe', 'Ana' ), row( 'Bo' ), 'asc' ) ).toBe(
+			-1
+		);
+		expect( mapped.sort( row( 'Zoe', 'Ana' ), row( 'Bo' ), 'desc' ) ).toBe(
+			1
+		);
+	} );
+
 	it( "maps files to an editable, non-sortable DataViews 'array'", () => {
 		const mapped = mapField( baseField( { type: 'files' } ) );
 		expect( mapped.type ).toBe( 'array' );
@@ -391,20 +465,50 @@ describe( 'mapField', () => {
 		expect( mapped.filterBy ).toBe( false );
 	} );
 
-	it( "maps relation to a non-sortable DataViews 'array'", () => {
-		const mapped = mapField(
-			baseField( {
+	it( "maps relation to a sortable DataViews 'array'", () => {
+		const mapped = mapField( {
+			...baseField( {
 				type: 'relation',
 				related_collection_id: '9',
 				relation_multiple: '0',
-			} )
-		);
+			} ),
+			cortext_capabilities: {
+				sortable: true,
+				filterable: false,
+				operators: [],
+			},
+		} );
 		expect( mapped.type ).toBe( 'array' );
 		expect( mapped.editable ).toBe( true );
-		expect( mapped.enableSorting ).toBe( false );
+		expect( mapped.sortable ).toBe( true );
+		expect( mapped.enableSorting ).toBeUndefined();
 		expect( mapped.filterBy ).toBe( false );
 		expect( mapped.relatedCollectionId ).toBe( 9 );
 		expect( mapped.relationMultiple ).toBe( false );
+	} );
+
+	it( 'sorts relations by the first chip title, ignoring case, with empty values last', () => {
+		const { sort } = mapField( baseField( { type: 'relation' } ) );
+		const mangoThenApple = [
+			{ id: 30, title: { raw: 'Mango' } },
+			{ id: 10, title: { raw: 'Apple' } },
+		];
+		const zebra = [ { id: 40, title: { raw: 'zebra' } } ];
+
+		expect( sort( mangoThenApple, zebra, 'asc' ) ).toBeLessThan( 0 );
+		expect( sort( mangoThenApple, zebra, 'desc' ) ).toBeGreaterThan( 0 );
+		expect(
+			sort(
+				[ { id: 10, title: { raw: 'Apple' } } ],
+				[ { id: 11, title: { raw: 'apple' } } ],
+				'asc'
+			)
+		).toBe( 0 );
+		expect( sort( [], zebra, 'asc' ) ).toBeGreaterThan( 0 );
+		expect( sort( [], zebra, 'desc' ) ).toBeGreaterThan( 0 );
+		expect(
+			sort( [ { id: 12, title: { raw: '' } } ], zebra, 'asc' )
+		).toBeLessThan( 0 );
 	} );
 
 	it( "maps numeric rollups to read-only DataViews 'number' fields", () => {

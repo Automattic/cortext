@@ -120,6 +120,26 @@ final class Test_Notion_Media_Library extends BaseTestCase {
 		$this->assertSame( 0, $this->library->find( self::notion_file( 'photo.png' ) ) );
 	}
 
+	public function test_a_file_notion_lost_is_damaged(): void {
+		$this->lost_files = array( 'photo.png' );
+
+		$result = $this->library->copy( self::notion_file( 'photo.png' ), $this->document_id );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_notion_media_damaged', $result->get_error_code() );
+		$this->assertSame( array( 'file_damaged', '' ), MediaLibrary::cause_of( $result ) );
+	}
+
+	public function test_a_file_that_is_not_what_its_name_says_is_damaged(): void {
+		$this->damaged_files = array( 'cover.png' );
+
+		$result = $this->library->copy( self::notion_file( 'cover.png' ), $this->document_id );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_notion_media_damaged', $result->get_error_code() );
+		$this->assertFileDoesNotExist( $this->download_targets[0] );
+	}
+
 	public function test_a_file_over_the_upload_limit_is_an_error(): void {
 		add_filter( 'upload_size_limit', static fn(): int => 10 );
 

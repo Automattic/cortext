@@ -135,7 +135,7 @@ export default function NotionExportUpload( {
 				>
 					<Text variant="muted">
 						{ __(
-							'Open the page you want to bring, then ••• → Export. For everything, use Settings → Export all workspace content.',
+							'Open the page you want to import, then ••• → Export. For everything, use Settings → Export all workspace content.',
 							'cortext'
 						) }
 					</Text>
@@ -200,13 +200,13 @@ function ExportPicker( {
 		<VStack spacing={ 4 }>
 			<VStack spacing={ 2 } alignment="left">
 				<Heading level={ 2 }>
-					{ __( 'What should we bring over?', 'cortext' ) }
+					{ __( 'What should we import?', 'cortext' ) }
 				</Heading>
 				<Text variant="muted">
 					{ sprintf(
 						/* translators: 1: pages, 2: collections, 3: documents in the collections, each with its count */
 						__(
-							'The export holds %1$s and %2$s with %3$s. Picking a page brings everything inside it.',
+							'The export holds %1$s and %2$s with %3$s. Picking a page imports everything inside it.',
 							'cortext'
 						),
 						sprintf(

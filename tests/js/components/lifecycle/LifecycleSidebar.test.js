@@ -283,9 +283,12 @@ describe( 'LifecycleSidebar as Trash', () => {
 		expect( onBack ).toHaveBeenCalled();
 	} );
 
-	it( 'says when Trash is empty', () => {
+	it( 'lists nothing when Trash is empty, and lets the canvas say so', () => {
 		renderTrash();
-		expect( screen.getByText( 'Trash is empty.' ) ).toBeInTheDocument();
+		expect(
+			screen.queryByText( 'Nothing in Trash' )
+		).not.toBeInTheDocument();
+		expect( screen.queryByRole( 'listbox' ) ).not.toBeInTheDocument();
 		expect(
 			screen.queryByLabelText( 'Search Trash' )
 		).not.toBeInTheDocument();
@@ -420,11 +423,17 @@ describe( 'LifecycleSidebar as Trash', () => {
 			path: '/cortext/v1/documents/1/permanent-delete',
 			method: 'POST',
 		} );
+		expect( dispatch.createSuccessNotice ).toHaveBeenLastCalledWith(
+			'Document deleted permanently.',
+			{ id: 'cortext-document-delete-success', type: 'snackbar' }
+		);
 	} );
 
 	it( 'shows how many items there are and empties Trash after confirming', async () => {
 		setTrash( [ page( 1, 'Notes' ), page( 2, 'Ideas' ) ] );
-		apiFetch.mockResolvedValue( { deleted: [ 1, 2 ] } );
+		// The nested documents and the collection's own records go too, but
+		// the snackbar counts the same items as the dialog.
+		apiFetch.mockResolvedValue( { deleted: [ 1, 2, 3, 4, 5 ] } );
 		renderTrash( 1 );
 
 		expect(
@@ -476,11 +485,12 @@ describe( 'LifecycleSidebar as Trash', () => {
 } );
 
 describe( 'LifecycleSidebar as Archived', () => {
-	it( 'says when nothing is archived', () => {
+	it( 'lists nothing when nothing is archived, and lets the canvas say so', () => {
 		renderView( ARCHIVED );
 		expect(
-			screen.getByText( 'No archived documents.' )
-		).toBeInTheDocument();
+			screen.queryByText( 'Nothing archived' )
+		).not.toBeInTheDocument();
+		expect( screen.queryByRole( 'listbox' ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'shows how many items there are, with no way to empty the view', () => {
@@ -538,7 +548,7 @@ describe( 'LifecycleSidebar as Archived', () => {
 		expect( option( 'Mine' ) ).not.toHaveTextContent( 'admin' );
 	} );
 
-	it( 'unarchives with Enter and moves to Trash with Backspace after confirming', async () => {
+	it( 'unarchives with Enter and moves to Trash with Backspace, without asking', async () => {
 		setTrash( [ archivedPage( 1, 'Notes' ), archivedPage( 2, 'Ideas' ) ] );
 		apiFetch.mockResolvedValue( {
 			restored: [ 1 ],
@@ -555,12 +565,11 @@ describe( 'LifecycleSidebar as Archived', () => {
 			method: 'POST',
 		} );
 
-		fireEvent.keyDown( listbox, { key: 'Backspace' } );
-		expect( screen.getByRole( 'dialog' ) ).toHaveTextContent( '30 days' );
 		apiFetch.mockResolvedValue( { cascade_deleted: [] } );
 		await act( async () => {
-			fireEvent.click( screen.getByTestId( 'confirm-dialog-confirm' ) );
+			fireEvent.keyDown( listbox, { key: 'Backspace' } );
 		} );
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
 		expect( apiFetch ).toHaveBeenLastCalledWith( {
 			path: '/wp/v2/crtxt_documents/1',
 			method: 'DELETE',

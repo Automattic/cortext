@@ -24,6 +24,9 @@ import './prioritizeCortextInserterBlocks';
 // Register Cortext's inline mention format and @ completer.
 import './mention';
 
+// Register the `cortext/property` block bindings source.
+import '../blocks/property-bindings';
+
 // Our link picker's "Create" action makes a Cortext document, not a WordPress
 // page, so relabel Gutenberg's create button. "Create: %s" (text and image
 // links) and "Create page: %s" (the button block) are core default-domain
@@ -38,6 +41,13 @@ setLocaleData( {
 } );
 
 export { COLLECTIONS_BLOCK_CATEGORY };
+// For the command palette preview, which shows a row's blocks outside the
+// editor and needs its property references current.
+export {
+	propertySnapshotsSignature,
+	selectRowPropertySnapshots,
+	withPropertySnapshots,
+} from './mention';
 
 // Blocks allowed in a Cortext document. Most are user-insertable; a few are
 // inserted by Cortext itself. Blocks outside this list, including late
@@ -116,21 +126,36 @@ export const ALLOWED_BLOCK_TYPES = [
 	'cortext/document-cover',
 	'cortext/document-properties',
 	'cortext/bookmark',
+	'cortext/page',
 ];
+
+// Blocks that create a child document. Documents that can't have children
+// (rows and collections) leave them out of the list.
+const CHILD_DOCUMENT_BLOCK_TYPES = [ 'cortext/page' ];
 
 // EditorProvider treats a new settings object as a settings change and
 // re-renders every block. The page sets `cortextEditorSettings` once, so
-// build the object once and hand out the same one until the source changes.
+// build each variant once and hand out the same one until the source changes.
 let cachedSettings = null;
 let cachedSource;
-export function getEditorSettings() {
+export function getEditorSettings( { canCreateChild = true } = {} ) {
 	const source = window.cortextEditorSettings;
 	if ( ! cachedSettings || source !== cachedSource ) {
 		cachedSource = source;
 		cachedSettings = {
-			...( source ?? {} ),
-			allowedBlockTypes: ALLOWED_BLOCK_TYPES,
+			withChildren: {
+				...( source ?? {} ),
+				allowedBlockTypes: ALLOWED_BLOCK_TYPES,
+			},
+			withoutChildren: {
+				...( source ?? {} ),
+				allowedBlockTypes: ALLOWED_BLOCK_TYPES.filter(
+					( name ) => ! CHILD_DOCUMENT_BLOCK_TYPES.includes( name )
+				),
+			},
 		};
 	}
-	return cachedSettings;
+	return canCreateChild
+		? cachedSettings.withChildren
+		: cachedSettings.withoutChildren;
 }

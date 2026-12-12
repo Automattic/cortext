@@ -1,6 +1,12 @@
 import { __ } from '@wordpress/i18n';
 import { Button, Popover } from '@wordpress/components';
-import { useEffect, useMemo, useRef, useState } from '@wordpress/element';
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from '@wordpress/element';
 
 import Chip from './fields/Chip';
 import EditOptionsPopover from './fields/EditOptionsPopover';
@@ -41,21 +47,44 @@ export default function MultiselectEdit( {
 		Array.isArray( value ) ? value : []
 	);
 	const currentRef = useRef( current );
+	const valueRef = useRef( value );
+	const pendingSavesRef = useRef( 0 );
 
-	useEffect( () => {
-		const next = Array.isArray( value ) ? value : [];
+	const syncFromValue = useCallback( () => {
+		const next = Array.isArray( valueRef.current ) ? valueRef.current : [];
 		currentRef.current = next;
 		setCurrent( next );
-	}, [ value ] );
+	}, [] );
 
-	const handleToggle = ( optionValue ) => {
+	// A save response can land between two quick toggles. Taking `value`
+	// then would drop the later toggle, so the picks stay local until every
+	// save settles.
+	useEffect( () => {
+		valueRef.current = value;
+		if ( pendingSavesRef.current === 0 ) {
+			syncFromValue();
+		}
+	}, [ value, syncFromValue ] );
+
+	const handleToggle = async ( optionValue ) => {
 		const selected = currentRef.current;
 		const next = selected.includes( optionValue )
 			? selected.filter( ( v ) => v !== optionValue )
 			: [ ...selected, optionValue ];
 		currentRef.current = next;
 		setCurrent( next );
-		onSave( next );
+		pendingSavesRef.current += 1;
+		let didSave;
+		try {
+			didSave = ( await onSave( next ) ) !== false;
+		} catch {
+			didSave = false;
+		}
+		pendingSavesRef.current -= 1;
+		// After a failed save, show what's stored again.
+		if ( pendingSavesRef.current === 0 && ! didSave ) {
+			syncFromValue();
+		}
 	};
 
 	const triggerContent = current.length ? (

@@ -51,7 +51,9 @@ col[class^="dataviews-view-table__col-"]:not(
 	.dataviews-view-table__col-checkbox
 ):not(.dataviews-view-table__col-first-data):not(
 	.dataviews-view-table__col-actions
-):not(.dataviews-view-table__col-expand) {
+):not(.dataviews-view-table__col-expand):not(
+	.dataviews-view-table__col-scroll-fade
+) {
 	width: var(--cortext-table-column-default-width);
 }
 
@@ -502,7 +504,8 @@ tbody > tr > td:not(:first-child) {
 	.cortext-multiselect-edit__toggle.components-button,
 	.cortext-relation-edit__toggle.components-button,
 	.cortext-place-edit__toggle.components-button,
-	.cortext-files-edit__toggle.components-button {
+	.cortext-files-edit__toggle.components-button,
+	.cortext-person-edit__toggle.components-button {
 		width: 100%;
 		height: 100%;
 		justify-content: flex-start;
@@ -1091,6 +1094,219 @@ tr:has(.cortext-title-cell--is-opening)
 	color: $gray-700;
 }
 
+.cortext-collection-view-surface {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	background: var(--cortext-canvas-frame-surface, #{$white});
+	color: var(--cortext-text, #{$gray-900});
+
+	&__notice.components-notice {
+		flex: 0 0 auto;
+		margin: 0;
+	}
+}
+
+.cortext-data-view .dataviews__view-actions:has(.cortext-collection-view-toolbar) {
+	align-items: center;
+	gap: $grid-unit-05;
+	justify-content: flex-start;
+}
+
+.cortext-data-view .dataviews__view-actions:has(.cortext-collection-view-toolbar) > .dataviews__search {
+	order: 10;
+	margin-inline-start: auto;
+}
+
+.cortext-data-view .dataviews__view-actions:has(.cortext-collection-view-toolbar) > :not(.dataviews__search, .cortext-collection-view-toolbar) {
+	flex: 0 0 auto;
+	order: 20;
+}
+
+.cortext-collection-view-bar {
+	position: relative;
+	flex: 0 1 auto;
+	display: flex;
+	align-items: center;
+	gap: $grid-unit-05;
+	min-width: 0;
+
+	// A set width that only shrinks with the row, not the tabs' own width,
+	// so the tabs that fit don't change the room they are measured against.
+	&.cortext-collection-view-toolbar {
+		order: 0;
+		flex: 0 1 520px;
+		// Room for the open view's icon, the "more" button and "+".
+		min-width: 152px;
+		margin-inline-end: $grid-unit-05;
+	}
+
+	&__tabs {
+		flex: 0 1 auto;
+		min-width: $grid-unit-40;
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-05;
+		overflow: hidden;
+	}
+
+	&__tab-wrapper {
+		flex: 0 1 auto;
+		min-width: $grid-unit-40;
+		display: flex;
+	}
+
+	// Copies of every tab, laid out but never shown, to measure which fit.
+	&__measure {
+		position: absolute;
+		top: 0;
+		inset-inline-start: 0;
+		display: flex;
+		gap: $grid-unit-05;
+		visibility: hidden;
+		pointer-events: none;
+		white-space: nowrap;
+
+		> * {
+			flex: 0 0 auto;
+		}
+	}
+
+	&__tab.components-button,
+	&__more.components-button {
+		height: $grid-unit-40;
+		border-radius: var(--cortext-shell-radius, #{$radius-small});
+		background: transparent;
+		box-shadow: none;
+		color: var(--cortext-button-text, #{$gray-700});
+		font-size: 13px;
+		font-weight: 400;
+		white-space: nowrap;
+
+		&:focus:not(:focus-visible) {
+			box-shadow: none;
+			outline: none;
+		}
+
+		&:hover:not(:disabled),
+		&:focus-visible:not(:disabled) {
+			background: var(--cortext-state-hover, rgba(0, 0, 0, 0.07));
+			color: var(--cortext-text-strong, #{$gray-900});
+		}
+	}
+
+	&__tab.components-button {
+		max-width: 180px;
+		min-width: $grid-unit-40;
+		padding: 0 $grid-unit-15 0 $grid-unit-05;
+		gap: $grid-unit-05;
+		justify-content: flex-start;
+
+		svg {
+			flex: 0 0 auto;
+		}
+
+		&[aria-selected="true"],
+		&[aria-selected="true"]:hover:not(:disabled) {
+			background: var(--cortext-state-selected, rgba(0, 0, 0, 0.09));
+			box-shadow:
+				inset 0 1px 0
+				var(--cortext-state-selected-highlight, rgba(255, 255, 255, 0.6));
+			color: var(--cortext-text-strong, #{$gray-900});
+			font-weight: 500;
+		}
+
+		&.is-dragging {
+			position: relative;
+			z-index: 1;
+			background: var(--cortext-canvas-surface, #{$white});
+			box-shadow: $elevation-small;
+			cursor: grabbing;
+		}
+	}
+
+	&__tab-label {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	&__more.components-button {
+		flex: 0 0 auto;
+		padding: 0 $grid-unit-05 0 $grid-unit-10;
+	}
+
+	&__icon.components-button {
+		flex: 0 0 auto;
+		width: $grid-unit-40;
+		min-width: $grid-unit-40;
+		height: $grid-unit-40;
+		padding: 0;
+		border-radius: var(--cortext-shell-radius, #{$radius-small});
+		background: transparent;
+		box-shadow: none;
+		color: var(--cortext-button-text, #{$gray-700});
+		justify-content: center;
+
+		&:focus:not(:focus-visible) {
+			box-shadow: none;
+			outline: none;
+		}
+
+		&:hover:not(:disabled),
+		&:focus-visible:not(:disabled),
+		&.is-pressed {
+			background: var(--cortext-state-hover, rgba(0, 0, 0, 0.07));
+			color: var(--cortext-text-strong, #{$gray-900});
+		}
+	}
+}
+
+.cortext-collection-view-actions,
+.cortext-collection-view-new {
+	display: grid;
+	gap: $grid-unit-05;
+	min-width: 260px;
+	padding: $grid-unit-15;
+
+	.components-menu-group {
+		margin-top: $grid-unit-05;
+	}
+}
+
+.cortext-collection-view-new__layouts {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: $grid-unit-05;
+	margin-top: $grid-unit-10;
+}
+
+.cortext-collection-view-new__layout.components-button {
+	justify-content: flex-start;
+	height: $grid-unit-50;
+	gap: $grid-unit-10;
+	border-radius: var(--cortext-shell-radius, #{$radius-small});
+	box-shadow: inset 0 0 0 1px var(--cortext-canvas-border, #{$gray-200});
+	color: var(--cortext-button-text, #{$gray-700});
+
+	&:hover:not(:disabled, [aria-disabled="true"]),
+	&:focus-visible {
+		background: var(--cortext-state-hover, rgba(0, 0, 0, 0.07));
+		color: var(--cortext-text-strong, #{$gray-900});
+	}
+
+	&[aria-disabled="true"] {
+		opacity: 0.4;
+		cursor: default;
+	}
+}
+
+.cortext-collection-view-new__hint {
+	margin: 0;
+	color: var(--cortext-text-muted, #{$gray-700});
+	font-size: 12px;
+}
+
 .cortext-rollup-invalid {
 	color: $gray-700;
 	font-style: italic;
@@ -1300,9 +1516,44 @@ tr:has(.cortext-title-cell--is-opening)
 		padding: $grid-unit-05 $grid-unit-10;
 	}
 
-	&__new-row.components-button {
-		justify-content: flex-start;
+	&__new-row-controls {
+		display: flex;
+		align-items: stretch;
+		gap: $grid-unit-05;
 		width: 100%;
+		min-width: 0;
+	}
+
+	&__new-row-controls--footer {
+		display: inline-flex;
+		width: auto;
+		max-width: 100%;
+	}
+
+	&__new-row.components-button {
+		flex: 1 1 auto;
+		justify-content: flex-start;
+		min-width: 0;
+		width: 100%;
+		color: $gray-700;
+		text-decoration: none;
+
+		.cortext-data-view__new-row-controls--footer & {
+			flex: 0 0 auto;
+			width: auto;
+		}
+
+		&:hover:not(:disabled) {
+			background: $gray-100;
+			color: $gray-900;
+		}
+	}
+
+	&__new-row-template-menu.components-button {
+		flex: 0 0 $grid-unit-40;
+		justify-content: center;
+		width: $grid-unit-40;
+		min-width: $grid-unit-40;
 		color: $gray-700;
 		text-decoration: none;
 
@@ -1343,9 +1594,28 @@ tr:has(.cortext-title-cell--is-opening)
 	}
 }
 
-// Embedded blocks have no fixed-height parent, so `height: 100%` would
-// collapse the shell. Let content drive height in block context until
-// #23 gives authors a per-instance viewport.
+.cortext-collection-view-surface > .cortext-data-view-shell {
+	flex: 1 1 auto;
+	min-width: 0;
+	min-height: 0;
+}
+
+// Per-context heights. The shared rules above stay context-agnostic; each
+// render path provides its own height.
+
+.cortext-canvas__table .cortext-collection-view-surface {
+	height: 100%;
+}
+
+.cortext-canvas__table .cortext-data-view-shell,
+.cortext-canvas__table .cortext-data-view {
+	height: 100%;
+}
+
+// Embedded blocks do not have a fixed-height parent. With the shared
+// `height: 100%`, the shell collapses and the table disappears. In block
+// mode, let content set the height until #23 gives authors an explicit
+// per-instance viewport.
 .wp-block-cortext-data-view .cortext-data-view-shell {
 	height: auto;
 }

@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\FieldValues\PlaceValue;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
@@ -81,6 +82,17 @@ final class Test_Post_Type_Field_Cleanup extends BaseTestCase {
 
 		$this->assertSame( '', get_post_meta( $row_a, "field-{$field_id}", true ) );
 		$this->assertSame( '', get_post_meta( $row_b, "field-{$field_id}", true ) );
+	}
+
+	public function test_person_field_delete_clears_row_guests(): void {
+		$collection_id = $this->create_collection();
+		$field_id      = $this->attach_field( $collection_id, 'person' );
+		$row_id        = $this->create_row( $collection_id );
+		update_post_meta( $row_id, PersonGuests::key( $field_id ), '[{"name":"Rosa"}]' );
+
+		wp_delete_post( $field_id, true );
+
+		$this->assertSame( array(), get_post_meta( $row_id, PersonGuests::key( $field_id ), false ) );
 	}
 
 	public function test_place_field_delete_clears_row_coordinates(): void {

@@ -10,11 +10,13 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\CLI\SeedDummyCollections;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\Documents;
 use Cortext\Fields\FieldDefaults;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
+use Cortext\PostType\Template;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
@@ -27,6 +29,7 @@ use WorDBless\BaseTestCase;
 
 final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 
+	use DatabaseSlashing;
 	use InMemoryPostsQuery;
 	use InMemoryTermStore;
 
@@ -52,10 +55,32 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 	}
 
 	public function tear_down(): void {
+		$this->uninstall_database_slashing();
 		$this->uninstall_in_memory_posts_query();
 		$this->uninstall_in_memory_term_store();
 
 		parent::tear_down();
+	}
+
+	public function test_person_mention_paragraph_mentions_the_user_by_name(): void {
+		$user_id = $this->create_user();
+		wp_update_user(
+			array(
+				'ID'           => $user_id,
+				'display_name' => 'Ada Admin',
+			)
+		);
+
+		$html = $this->invoke_seeder_method( 'person_mention_paragraph', 'Ask %s.', $user_id );
+
+		$this->assertStringContainsString(
+			sprintf( '<span class="cortext-person-mention" data-crtxt-user="%d">Ada Admin</span>', $user_id ),
+			$html
+		);
+		$this->assertStringContainsString(
+			'Ask the team.',
+			$this->invoke_seeder_method( 'person_mention_paragraph', 'Ask %s.', 987654 )
+		);
 	}
 
 	public function test_seed_page_tree_reuses_archived_page(): void {
@@ -379,6 +404,38 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->archive_cascade->unarchive( $parent_id );
 
 		$this->assertSame( 'private', get_post_status( $child_id ) );
+	}
+
+	public function test_seed_page_tree_links_children_once(): void {
+		$this->install_database_slashing();
+		$node = array(
+			'title'       => 'Guide',
+			'child_links' => true,
+			'content'     => '<!-- wp:paragraph --><p>Intro</p><!-- /wp:paragraph -->',
+			'children'    => array(
+				array( 'title' => 'First example' ),
+				array( 'title' => 'Second example' ),
+			),
+		);
+
+		$page_id = $this->invoke_seeder_method( 'seed_page_tree', $node, 0 );
+		$this->invoke_seeder_method( 'seed_page_tree', $node, 0 );
+
+		$content   = (string) get_post_field( 'post_content', $page_id );
+		$child_ids = get_posts(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'any',
+				'post_parent' => $page_id,
+				'orderby'     => 'ID',
+				'order'       => 'ASC',
+				'fields'      => 'ids',
+			)
+		);
+		$this->assertSame( array_map( 'intval', $child_ids ), MentionTaxonomy::extract_target_ids( $content ) );
+		$this->assertStringContainsString( '>First example</a></p>', $content );
+		$this->assertSame( 1, substr_count( $content, '>Second example</a>' ) );
+		$this->assertStringContainsString( '<!-- wp:post-title {"level":1', $content );
 	}
 
 	public function test_seed_collection_archives_new_row_with_archived_collection(): void {
@@ -825,6 +882,32 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertSame( array( $collection_ids['bugs'] ), ( new Documents() )->membership_ids( $bug ) );
 	}
 
+	public function test_seed_person_value_writes_users_then_guests(): void {
+		$user_id  = $this->create_user();
+		$entry_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Review author rollups',
+			)
+		);
+		$this->invoke_seeder_method(
+			'write_entry_field_values',
+			$entry_id,
+			array(
+				'Reviewer' => array(
+					'users'  => array( $user_id ),
+					'guests' => array( array( 'name' => 'Rosa Ortega' ) ),
+				),
+			),
+			array( 'Reviewer' => 42 ),
+			array( 'Reviewer' => 'person' )
+		);
+
+		$this->assertSame( array( $user_id ), array_map( 'intval', get_post_meta( $entry_id, 'field-42', false ) ) );
+		$this->assertSame( array( array( 'name' => 'Rosa Ortega' ) ), PersonGuests::read( $entry_id, 42 ) );
+	}
+
 	/**
 	 * Seeds an empty Tasks collection and a Bugs collection holding one row
 	 * that is not a task yet.
@@ -901,6 +984,19 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertSame( 'Long read', get_post_meta( $this->invoke_seeder_method( 'entry_id_by_title', 'books', 'Middlemarch' ), "field-{$formula}", true ) );
 	}
 
+	public function test_seed_formula_examples_list_author_genres(): void {
+		$authors_id = $this->seed_fixture_collection( 'authors', array( 'Genres' => 'multiselect' ), array( 'Ada' ) );
+		$genres     = $this->field_id_by_title( $authors_id, 'Genres' );
+		$author     = $this->invoke_seeder_method( 'entry_id_by_title', 'authors', 'Ada' );
+		add_post_meta( $author, "field-{$genres}", 'Poetry' );
+		add_post_meta( $author, "field-{$genres}", 'Essays' );
+
+		$this->invoke_seeder_method( 'seed_formula_examples', array( 'authors' => $authors_id ) );
+
+		$formula = $this->field_id_by_title( $authors_id, 'Writes' );
+		$this->assertSame( 'poetry, essays', get_post_meta( $author, "field-{$formula}", true ) );
+	}
+
 	public function test_seed_formula_examples_time_meetings_from_their_range(): void {
 		$meetings_id = $this->seed_fixture_collection( 'meetings', array( 'Date' => 'datetime' ), array( 'Kickoff' ) );
 		$date        = $this->field_id_by_title( $meetings_id, 'Date' );
@@ -911,6 +1007,8 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 
 		$formula = $this->field_id_by_title( $meetings_id, 'Length (minutes)' );
 		$this->assertSame( 90.0, (float) get_post_meta( $meeting, "field-{$formula}", true ) );
+		$starts = $this->field_id_by_title( $meetings_id, 'Starts' );
+		$this->assertSame( 'Tue, Jun 2nd at 10:00 AM', get_post_meta( $meeting, "field-{$starts}", true ) );
 	}
 
 	public function test_seed_lifecycle_examples_archive_and_lock_once(): void {
@@ -1058,7 +1156,7 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 				'layoutByType' => array( 'board' => array( 'groupField' => 'field-3' ) ),
 			)
 		);
-		$view   = parse_blocks( $markup )[0]['attrs']['view'];
+		$view   = parse_blocks( $markup )[0]['attrs']['view_list'][0]['view'];
 
 		$this->assertSame( 'board', $view['type'] );
 		$this->assertSame( array( 'groupField' => 'field-3' ), $view['layout'] );
@@ -1067,6 +1165,137 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 
 	private function field_id_by_title( int $collection_id, string $title ): int {
 		return (int) ( $this->invoke_seeder_method( 'attached_fields_by_title', $collection_id )[ $title ] ?? 0 );
+	}
+
+	public function test_seed_templates_fills_defaults_by_property_title_once(): void {
+		$tasks_id = $this->seed_fixture_collection(
+			'tasks',
+			array(
+				'Status' => 'text',
+				'Type'   => 'text',
+			),
+			array()
+		);
+
+		$this->invoke_seeder_method( 'seed_templates', array( 'tasks' => $tasks_id ) );
+		$this->invoke_seeder_method( 'seed_templates', array( 'tasks' => $tasks_id ) );
+
+		$templates = get_posts(
+			array(
+				'post_type'   => Template::POST_TYPE,
+				'post_status' => 'any',
+				'numberposts' => -1,
+			)
+		);
+		$titles    = array_map( static fn( $post ) => $post->post_title, $templates );
+		sort( $titles );
+		$this->assertSame( array( 'Bug report', 'Decision record', 'Feature request', 'Project brief' ), $titles );
+
+		$bug = current( array_filter( $templates, static fn( $post ) => 'Bug report' === $post->post_title ) );
+		$ids = array();
+		foreach ( Document::collection_field_ids( $tasks_id ) as $field_id ) {
+			$ids[ (string) get_post_field( 'post_title', (int) $field_id ) ] = (int) $field_id;
+		}
+		$this->assertSame(
+			array(
+				'field-' . $ids['Type']   => 'Bug',
+				'field-' . $ids['Status'] => 'Todo',
+			),
+			get_post_meta( $bug->ID, Template::META_FIELD_VALUES, true )
+		);
+		$this->assertSame( $tasks_id, (int) get_post_meta( $bug->ID, Template::META_COLLECTION_ID, true ) );
+		$this->assertStringContainsString( 'Steps to reproduce', $bug->post_content );
+	}
+
+	public function test_seed_templates_binds_the_bug_report_button_to_the_url_property(): void {
+		$tasks_id = $this->seed_fixture_collection(
+			'tasks',
+			array(
+				'Status' => 'text',
+				'URL'    => 'url',
+			),
+			array()
+		);
+
+		$this->invoke_seeder_method( 'seed_templates', array( 'tasks' => $tasks_id ) );
+
+		$bug    = current(
+			array_filter(
+				get_posts(
+					array(
+						'post_type'   => Template::POST_TYPE,
+						'post_status' => 'any',
+						'numberposts' => -1,
+					)
+				),
+				static fn( $post ) => 'Bug report' === $post->post_title
+			)
+		);
+		$url_id = 0;
+		foreach ( Document::collection_field_ids( $tasks_id ) as $field_id ) {
+			if ( 'URL' === get_post_field( 'post_title', (int) $field_id ) ) {
+				$url_id = (int) $field_id;
+			}
+		}
+		// WorDBless keeps inserted content slashed.
+		$buttons = array_values(
+			array_filter(
+				parse_blocks( wp_unslash( $bug->post_content ) ),
+				static fn( array $block ): bool => 'core/buttons' === $block['blockName']
+			)
+		);
+
+		$this->assertCount( 1, $buttons );
+		$this->assertSame(
+			array(
+				'url' => array(
+					'source' => 'cortext/property',
+					'args'   => array( 'key' => (string) $url_id ),
+				),
+			),
+			$buttons[0]['innerBlocks'][0]['attrs']['metadata']['bindings']
+		);
+		// The property references next to it survive the rewrite.
+		$this->assertStringContainsString( 'data-crtxt-property=', $bug->post_content );
+	}
+
+	public function test_seed_templates_leaves_the_button_unbound_without_a_url_property(): void {
+		$tasks_id = $this->seed_fixture_collection( 'tasks', array( 'Status' => 'text' ), array() );
+
+		$this->invoke_seeder_method( 'seed_templates', array( 'tasks' => $tasks_id ) );
+
+		$bug = get_posts(
+			array(
+				'post_type'   => Template::POST_TYPE,
+				'post_status' => 'any',
+				'title'       => 'Bug report',
+				'numberposts' => 1,
+			)
+		)[0];
+		$this->assertStringNotContainsString( 'property:', $bug->post_content );
+		$this->assertStringNotContainsString( 'cortext/property', $bug->post_content );
+		// A plain button, with nothing left over from the binding.
+		$this->assertStringContainsString( '<!-- wp:button -->', wp_unslash( $bug->post_content ) );
+	}
+
+	public function test_seed_templates_makes_weekly_sync_the_meetings_default(): void {
+		$meetings_id = $this->seed_fixture_collection( 'meetings', array( 'Type' => 'text' ), array() );
+
+		$this->invoke_seeder_method( 'seed_templates', array( 'meetings' => $meetings_id ) );
+
+		$defaults = array();
+		foreach ( get_posts(
+			array(
+				'post_type'   => Template::POST_TYPE,
+				'post_status' => 'any',
+				'numberposts' => -1,
+			)
+		) as $template ) {
+			$defaults[ $template->post_title ] = '1' === get_post_meta( $template->ID, Template::META_IS_DEFAULT, true );
+		}
+		$this->assertTrue( $defaults['Weekly sync'] );
+		$this->assertFalse( $defaults['Project brief'] );
+		$this->assertFalse( $defaults['Decision record'] );
 	}
 
 	/**

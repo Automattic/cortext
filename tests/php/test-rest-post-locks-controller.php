@@ -144,6 +144,116 @@ final class Test_Rest_Post_Locks_Controller extends BaseTestCase {
 		$this->assertSame( 403, $response->get_status() );
 	}
 
+	public function test_heartbeat_refreshes_every_held_lock_and_names_each_post(): void {
+		$owner_id = $this->create_user( 'administrator', 'Current Editor' );
+		$other_id = $this->create_user( 'administrator', 'Second Editor' );
+		$page_id  = $this->create_document();
+		$row_id   = $this->create_document();
+		wp_set_current_user( $other_id );
+		wp_set_post_lock( $row_id );
+		wp_set_current_user( $owner_id );
+		$page_lock = implode( ':', wp_set_post_lock( $page_id ) );
+
+		$response = apply_filters(
+			'heartbeat_received',
+			array(),
+			array(
+				PostLocksController::HEARTBEAT_KEY => array(
+					array(
+						'post_id' => (string) $page_id,
+						'lock'    => $page_lock,
+					),
+					array(
+						'post_id' => (string) $row_id,
+						'lock'    => 'stale:' . $owner_id,
+					),
+				),
+			),
+			'toplevel_page_cortext'
+		);
+		$replies = $response[ PostLocksController::HEARTBEAT_KEY ];
+
+		$this->assertCount( 2, $replies );
+		$this->assertSame( $page_id, $replies[0]['post_id'] );
+		$this->assertStringEndsWith( ':' . $owner_id, $replies[0]['new_lock'] );
+		$this->assertArrayNotHasKey( 'lock_error', $replies[0] );
+		$this->assertSame( $row_id, $replies[1]['post_id'] );
+		$this->assertSame( 'Second Editor', $replies[1]['lock_error']['name'] );
+		$this->assertArrayNotHasKey( 'new_lock', $replies[1] );
+	}
+
+	public function test_heartbeat_skips_posts_the_user_cannot_edit_or_that_are_not_documents(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$document_id = $this->create_document();
+		$plain_id    = (int) wp_insert_post(
+			array(
+				'post_type'   => 'post',
+				'post_status' => 'private',
+				'post_title'  => 'Plain post',
+			)
+		);
+
+		wp_set_current_user( $this->create_user( 'subscriber' ) );
+		$response = apply_filters(
+			'heartbeat_received',
+			array(),
+			array(
+				PostLocksController::HEARTBEAT_KEY => array(
+					array(
+						'post_id' => (string) $document_id,
+						'lock'    => 'x',
+					),
+				),
+			),
+			'toplevel_page_cortext'
+		);
+		$this->assertSame( array(), $response[ PostLocksController::HEARTBEAT_KEY ] );
+		$this->assertSame( '', (string) get_post_meta( $document_id, '_edit_lock', true ) );
+
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$response = apply_filters(
+			'heartbeat_received',
+			array(),
+			array(
+				PostLocksController::HEARTBEAT_KEY => array(
+					array(
+						'post_id' => (string) $plain_id,
+						'lock'    => 'x',
+					),
+				),
+			),
+			'toplevel_page_cortext'
+		);
+		$this->assertSame( array(), $response[ PostLocksController::HEARTBEAT_KEY ] );
+		$this->assertSame( '', (string) get_post_meta( $plain_id, '_edit_lock', true ) );
+	}
+
+	public function test_heartbeat_refreshes_at_most_twenty_locks(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$entries = array();
+		for ( $i = 0; $i < 25; $i++ ) {
+			$entries[] = array(
+				'post_id' => (string) $this->create_document(),
+				'lock'    => 'x',
+			);
+		}
+
+		$response = apply_filters(
+			'heartbeat_received',
+			array(),
+			array( PostLocksController::HEARTBEAT_KEY => $entries ),
+			'toplevel_page_cortext'
+		);
+
+		$this->assertCount( 20, $response[ PostLocksController::HEARTBEAT_KEY ] );
+	}
+
+	public function test_heartbeat_without_held_locks_is_left_alone(): void {
+		$response = apply_filters( 'heartbeat_received', array( 'other' => true ), array(), 'toplevel_page_cortext' );
+
+		$this->assertSame( array( 'other' => true ), $response );
+	}
+
 	private function lock( int $post_id, array $params = array() ) {
 		$request = new WP_REST_Request( 'POST', '/cortext/v1/documents/' . $post_id . '/lock' );
 		foreach ( $params as $key => $value ) {

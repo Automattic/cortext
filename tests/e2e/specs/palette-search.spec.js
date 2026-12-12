@@ -167,9 +167,11 @@ test.describe( 'Command palette search', () => {
 			// The preview prefetches the listed documents in one request, so
 			// moving the highlight needs no request of its own. Count only the
 			// preview's single-document requests: on an empty site the canvas
-			// opens a seeded document as home and loads it too. Decode the URL
-			// because plain permalinks send the route in `rest_route`.
+			// opens a seeded document as home, and the palette can preview it
+			// from its list before the search runs. Decode the URL because
+			// plain permalinks send the route in `rest_route`.
 			const recordRequests = [];
+			const loadedIds = new Set();
 			const seededIds = seeded.map( ( document ) => document.id );
 			page.on( 'request', ( request ) => {
 				if ( request.method() !== 'GET' ) {
@@ -185,18 +187,25 @@ test.describe( 'Command palette search', () => {
 					recordRequests.push( Number( match[ 1 ] ) );
 				}
 			} );
+			// Note every seeded document whose preview fields have landed, on
+			// their own or through a prefetch of several.
+			page.on( 'response', ( response ) => {
+				const url = decodeURIComponent( response.url() );
+				if ( ! response.ok() || ! url.includes( 'content.raw' ) ) {
+					return;
+				}
+				const single = url.match( /crtxt_documents\/(\d+)/ );
+				const ids = single
+					? [ single[ 1 ] ]
+					: [ ...url.matchAll( /include\[\d*\]=(\d+)/g ) ].map(
+							( found ) => found[ 1 ]
+					  );
+				for ( const id of ids ) {
+					loadedIds.add( Number( id ) );
+				}
+			} );
 
 			await openPalette( page );
-			const prefetched = page.waitForResponse( ( response ) => {
-				const url = decodeURIComponent( response.url() );
-				// The first result can land before the prefetch, which then
-				// asks only for the rest.
-				return (
-					/crtxt_documents(?!\/)/.test( url ) &&
-					url.includes( 'include' ) &&
-					seededIds.some( ( id ) => url.includes( `${ id }` ) )
-				);
-			} );
 			await page
 				.getByPlaceholder( 'Search or run a command' )
 				.fill( token );
@@ -226,7 +235,12 @@ test.describe( 'Command palette search', () => {
 				.nth( 1 )
 				.locator( '.commands-command-menu__item-label' )
 				.innerText();
-			expect( ( await prefetched ).ok() ).toBe( true );
+			// The first result can land before the prefetch, which then asks
+			// only for the rest. Wait until the second one is stored.
+			await expect
+				.poll( () => loadedIds.has( idsByTitle[ secondLabel ] ) )
+				.toBe( true );
+			const requestsBeforeMoving = recordRequests.length;
 			await page.keyboard.press( 'ArrowDown' );
 
 			await expect( previewTitle ).toHaveText( secondLabel );
@@ -242,9 +256,14 @@ test.describe( 'Command palette search', () => {
 				preview.frameLocator( 'iframe' ).getByText( bodyText )
 			).toBeVisible( { timeout: 15000 } );
 
-			// Only the first preview may race the prefetch.
-			expect( recordRequests ).not.toContain( idsByTitle[ secondLabel ] );
-			expect( recordRequests.length ).toBeLessThanOrEqual( 1 );
+			// Moving the highlight reused stored records, and no document was
+			// fetched on its own twice.
+			expect( recordRequests.slice( requestsBeforeMoving ) ).toEqual(
+				[]
+			);
+			expect( new Set( recordRequests ).size ).toBe(
+				recordRequests.length
+			);
 
 			// The preview stores a partial record. Opening the document must
 			// still load the full one into the editor.
@@ -319,6 +338,71 @@ test.describe( 'Command palette search', () => {
 				requestUtils,
 				fixture.collection &&
 					`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+			);
+		}
+	} );
+
+	test( "shows a row's current property values in the preview", async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const suffix = Date.now().toString( 36 ).slice( -4 );
+		const token = `palprop${ suffix }`;
+		let collection;
+		let field;
+		let row;
+
+		try {
+			collection = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: { title: `Palette books ${ suffix }`, status: 'private' },
+			} );
+			field = await requestUtils.rest( {
+				method: 'POST',
+				path: `/cortext/v1/collections/${ collection.id }/fields`,
+				data: { title: 'Author', type: 'text' },
+			} );
+			// The saved text says "Old author"; the property, changed outside
+			// the editor, says "New author".
+			row = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: `${ token } row`,
+					status: 'private',
+					cortext_trait: collection.id,
+					content: `<!-- wp:paragraph --><p>By <span class="cortext-property" data-crtxt-property="${ field.id }">Old author</span></p><!-- /wp:paragraph -->`,
+					meta: { [ `field-${ field.id }` ]: 'New author' },
+				},
+			} );
+
+			await admin.visitAdminPage( 'admin.php', 'page=cortext' );
+			await openPalette( page );
+			await page
+				.getByPlaceholder( 'Search or run a command' )
+				.fill( token );
+
+			const body = page
+				.locator( '.cortext-command-palette__preview' )
+				.frameLocator( 'iframe' );
+			await expect( body.locator( '.cortext-property' ) ).toHaveText(
+				'New author',
+				{ timeout: 15000 }
+			);
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				row && `/wp/v2/crtxt_documents/${ row.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				field && `/wp/v2/crtxt_fields/${ field.id }`
+			);
+			await deleteIfCreated(
+				requestUtils,
+				collection && `/wp/v2/crtxt_documents/${ collection.id }`
 			);
 		}
 	} );

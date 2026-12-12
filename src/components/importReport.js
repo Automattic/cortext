@@ -74,10 +74,10 @@ export function reasonLabel( reason, count ) {
 			);
 			break;
 		case 'values_only':
-			/* translators: %d: number of Notion formulas that came in as the values Notion calculated */
+			/* translators: %d: number of Notion formulas imported as the values Notion calculated */
 			format = _n(
-				'%d property that came in as plain values',
-				'%d properties that came in as plain values',
+				'%d property imported as plain values',
+				'%d properties imported as plain values',
 				count,
 				'cortext'
 			);
@@ -223,8 +223,70 @@ export function rollupLabel( name ) {
 	return labels[ name ] ?? name;
 }
 
+// Causes of a property imported as the values Notion calculated.
+const VALUES_CAUSES = [ 'formula_static', 'values_only' ];
+
+// Names a line lists before adding up the rest.
+const NAMES_SHOWN = 3;
+
 /**
- * Why a property didn't come in, or came in as plain values.
+ * Property names as one phrase, like "“A”, “B” and 2 more".
+ *
+ * @param {string[]} names Names, quoted.
+ * @return {string} Phrase.
+ */
+function namesPhrase( names ) {
+	if ( names.length === 1 ) {
+		return names[ 0 ];
+	}
+	if ( names.length > NAMES_SHOWN ) {
+		const more = names.length - NAMES_SHOWN;
+		return sprintf(
+			/* translators: 1: comma-separated property names, 2: how many more */
+			_n( '%1$s and %2$d more', '%1$s and %2$d more', more, 'cortext' ),
+			names.slice( 0, NAMES_SHOWN ).join( ', ' ),
+			more
+		);
+	}
+	return sprintf(
+		/* translators: 1: comma-separated property names, 2: the last one */
+		__( '%1$s and %2$s', 'cortext' ),
+		names.slice( 0, -1 ).join( ', ' ),
+		names[ names.length - 1 ]
+	);
+}
+
+/**
+ * The line for properties imported as the values Notion calculated.
+ *
+ * @param {string}   cause `formula_static` or `values_only`.
+ * @param {string[]} names Property names.
+ * @return {Object} `{ text }`.
+ */
+function valuesCause( cause, names ) {
+	const phrase = namesPhrase( quoted( names ) );
+	const count = names.length;
+	const format =
+		cause === 'formula_static'
+			? /* translators: %s: formula property names, like "“Overdue”" or "“A”, “B” and 2 more" */
+			  _n(
+					'%s was imported as the values Notion calculated: Cortext can’t run its formula yet.',
+					'%s were imported as the values Notion calculated: Cortext can’t run their formulas yet.',
+					count,
+					'cortext'
+			  )
+			: /* translators: %s: formula or rollup property names, like "“Task count”" or "“A”, “B” and 2 more" */
+			  _n(
+					'%s was imported as the values Notion calculated: the export doesn’t say how to work them out.',
+					'%s were imported as the values Notion calculated: the export doesn’t say how to work them out.',
+					count,
+					'cortext'
+			  );
+	return { text: sprintf( format, phrase ) };
+}
+
+/**
+ * Why a property wasn't imported, or was imported as plain values.
  *
  * @param {string} cause  Cause from the report.
  * @param {string} name   The property, quoted.
@@ -347,28 +409,6 @@ function propertyCause( cause, name, detail ) {
 					rollupLabel( detail )
 				),
 			};
-		case 'formula_static':
-			return {
-				text: sprintf(
-					/* translators: %s: formula property name */
-					__(
-						'%s came in as the values Notion calculated: Cortext can’t run its formula yet.',
-						'cortext'
-					),
-					name
-				),
-			};
-		case 'values_only':
-			return {
-				text: sprintf(
-					/* translators: %s: formula or rollup property name */
-					__(
-						'%s came in as the values Notion calculated: the export doesn’t say how to work them out.',
-						'cortext'
-					),
-					name
-				),
-			};
 		default:
 			return {
 				text: sprintf(
@@ -383,10 +423,16 @@ function propertyCause( cause, name, detail ) {
 /**
  * What to do about something that may work on a second try.
  *
+ * @param {number} count How many things it's about.
  * @return {string} The action.
  */
-function tryAgain() {
-	return __( 'Import again to give it another try.', 'cortext' );
+function tryAgain( count = 1 ) {
+	return _n(
+		'Import again to give it another try.',
+		'Import again to give them another try.',
+		count,
+		'cortext'
+	);
 }
 
 /**
@@ -445,13 +491,20 @@ function lossCause( cause, names, detail, count ) {
 				text: detail
 					? sprintf(
 							/* translators: %s: largest upload the site accepts, like "8 MB" */
-							__(
+							_n(
 								'It’s bigger than this site accepts (up to %s).',
+								'They’re bigger than this site accepts (up to %s).',
+								count,
 								'cortext'
 							),
 							detail
 					  )
-					: __( 'It’s bigger than this site accepts.', 'cortext' ),
+					: _n(
+							'It’s bigger than this site accepts.',
+							'They’re bigger than this site accepts.',
+							count,
+							'cortext'
+					  ),
 			};
 		case 'file_type_not_allowed':
 			return {
@@ -462,9 +515,31 @@ function lossCause( cause, names, detail, count ) {
 			};
 		case 'file_not_in_export':
 			return {
-				text: __( 'The export file doesn’t include it.', 'cortext' ),
-				action: __(
-					'Connect to Notion and import from there to bring it in.',
+				text: _n(
+					'The export file doesn’t include it.',
+					'The export file doesn’t include them.',
+					count,
+					'cortext'
+				),
+				action: _n(
+					'Connect to Notion and import it from there.',
+					'Connect to Notion and import them from there.',
+					count,
+					'cortext'
+				),
+			};
+		case 'file_damaged':
+			return {
+				text: _n(
+					'Notion no longer has the file, or it’s damaged there.',
+					'Notion no longer has the files, or they’re damaged there.',
+					count,
+					'cortext'
+				),
+				action: _n(
+					'Upload it again in Notion, then import again.',
+					'Upload them again in Notion, then import again.',
+					count,
 					'cortext'
 				),
 			};
@@ -472,12 +547,22 @@ function lossCause( cause, names, detail, count ) {
 			return {
 				text: detail
 					? sprintf(
-							/* translators: %s: why the file couldn't be copied */
-							__( 'Couldn’t copy it: %s', 'cortext' ),
+							/* translators: %s: why the files couldn't be copied */
+							_n(
+								'Couldn’t copy it: %s',
+								'Couldn’t copy them: %s',
+								count,
+								'cortext'
+							),
 							detail
 					  )
-					: __( 'Couldn’t copy it.', 'cortext' ),
-				action: tryAgain(),
+					: _n(
+							'Couldn’t copy it.',
+							'Couldn’t copy them.',
+							count,
+							'cortext'
+					  ),
+				action: tryAgain( count ),
 			};
 		case 'save_error':
 			if ( ! detail ) {
@@ -526,8 +611,27 @@ function lossCause( cause, names, detail, count ) {
 export function causeLines( reason, document ) {
 	const causes = document.causes ?? [];
 	if ( reason === 'property_not_imported' || reason === 'values_only' ) {
-		return causes.map( ( { cause, label, detail } ) =>
-			propertyCause( cause, quote( label ?? '' ), detail ?? '' )
+		// Properties imported as values for the same reason share a
+		// line, so a collection full of formulas doesn't repeat it.
+		const shared = new Map();
+		const lines = [];
+		for ( const { cause, label, detail } of causes ) {
+			if ( ! VALUES_CAUSES.includes( cause ) ) {
+				lines.push(
+					propertyCause( cause, quote( label ?? '' ), detail ?? '' )
+				);
+				continue;
+			}
+			if ( ! shared.has( cause ) ) {
+				shared.set( cause, [] );
+				lines.push( cause );
+			}
+			shared.get( cause ).push( label ?? '' );
+		}
+		return lines.map( ( line ) =>
+			typeof line === 'string'
+				? valuesCause( line, shared.get( line ) )
+				: line
 		);
 	}
 
@@ -549,7 +653,9 @@ export function causeLines( reason, document ) {
 				cause,
 				quoted( names ),
 				detail,
-				documentCount( document )
+				// A count only fits a line that covers everything on the
+				// document.
+				groups.size === 1 ? documentCount( document ) : 1
 			) ?? []
 	);
 }

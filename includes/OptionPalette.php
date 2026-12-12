@@ -43,4 +43,34 @@ final class OptionPalette {
 	public static function is_valid( string $name ): bool {
 		return in_array( $name, self::NAMES, true );
 	}
+
+	/**
+	 * The palette name a chip shows: the option's own color, or one picked
+	 * from its label when it has none or a legacy raw color. Mirrors
+	 * `resolveDisplayColor` in `src/components/fields/optionPalette.js`,
+	 * including its hash over UTF-16 code units.
+	 *
+	 * @param string $color Stored option color.
+	 * @param string $label Option label.
+	 */
+	public static function display_color( string $color, string $label ): string {
+		if ( self::is_valid( $color ) ) {
+			return $color;
+		}
+		$palette = array_values( array_diff( self::NAMES, array( 'default' ) ) );
+		if ( '' === $label ) {
+			return $palette[0];
+		}
+		// Without mbstring the hash runs over bytes, so a label with accents or
+		// emoji may get a different color than the editor gives it. Plain
+		// ASCII labels match either way.
+		$units = function_exists( 'mb_convert_encoding' )
+			? (array) unpack( 'n*', (string) mb_convert_encoding( $label, 'UTF-16BE', 'UTF-8' ) )
+			: array_map( 'ord', str_split( $label ) );
+		$hash  = 0;
+		foreach ( $units as $unit ) {
+			$hash = ( $hash * 31 + (int) $unit ) % 2147483647;
+		}
+		return $palette[ $hash % count( $palette ) ];
+	}
 }

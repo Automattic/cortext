@@ -157,7 +157,13 @@ test.describe( 'Document lock', () => {
 				title: `E2E Lock Rows Page ${ SUFFIX }`,
 				content: `<!-- wp:cortext/data-view ${ JSON.stringify( {
 					collectionId: collection.id,
-					view: { type: 'table', fields: [], perPage: 25, page: 1 },
+					view_list: [
+						{
+							slug: 'default',
+							title: 'Table',
+							view: { type: 'table', fields: [], perPage: 25 },
+						},
+					],
 				} ) } /-->`,
 			} );
 

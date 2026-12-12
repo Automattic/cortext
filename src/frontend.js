@@ -9,7 +9,8 @@ import './frontend.scss';
 
 import { createRoot } from '@wordpress/element';
 
-import PublicDataView, {
+import {
+	PublicDataViews,
 	PublicDataViewErrorBoundary,
 	PublicDataViewErrorFallback,
 } from './components/PublicDataView';
@@ -65,10 +66,7 @@ document.querySelectorAll( '[data-cortext-data-view]' ).forEach( ( el ) => {
 
 	root.render(
 		<PublicDataViewErrorBoundary>
-			<PublicDataView
-				collectionId={ init.collectionId }
-				view={ init.view }
-			/>
+			<PublicDataViews init={ init } />
 		</PublicDataViewErrorBoundary>
 	);
 } );

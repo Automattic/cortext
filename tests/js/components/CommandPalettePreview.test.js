@@ -6,6 +6,7 @@ const mockHasEntityRecord = jest.fn();
 const mockGetEntityRecords = jest.fn();
 const mockBlockPreview = jest.fn();
 const mockParse = jest.fn();
+const mockSnapshots = jest.fn();
 
 jest.mock( '@wordpress/core-data', () => ( {
 	store: { name: 'core' },
@@ -58,9 +59,18 @@ jest.mock( '@wordpress/date', () => ( {
 	getSettings: () => ( { formats: { date: 'F j, Y' } } ),
 } ) );
 
+// A row with property references gets the snapshots `mockSnapshots` returns.
 jest.mock( '../../../src/components/initEditor', () => ( {
 	__esModule: true,
 	getEditorSettings: () => ( { styles: [] } ),
+	selectRowPropertySnapshots: ( select, blocks, postId ) =>
+		mockSnapshots( postId ),
+	propertySnapshotsSignature: ( snapshots ) => [ ...snapshots.keys() ].join(),
+	withPropertySnapshots: ( blocks, snapshots ) =>
+		blocks.map( ( entry ) => ( {
+			...entry,
+			attributes: { content: snapshots.get( '12' ).text },
+		} ) ),
 } ) );
 
 jest.mock( '../../../src/components/DocumentIcon', () => () => null );
@@ -111,6 +121,8 @@ beforeEach( () => {
 	mockBlockPreview.mockReset();
 	mockParse.mockReset();
 	mockParse.mockReturnValue( [ block( 'core/paragraph' ) ] );
+	mockSnapshots.mockReset();
+	mockSnapshots.mockReturnValue( new Map() );
 } );
 
 afterEach( () => {
@@ -186,6 +198,28 @@ describe( 'CommandPalettePreview', () => {
 		).toBeInTheDocument();
 		expect( mockBlockPreview ).toHaveBeenCalledWith(
 			expect.objectContaining( { blocks: [ block( 'core/paragraph' ) ] } )
+		);
+	} );
+
+	it( "shows a row's current property values instead of the saved ones", async () => {
+		mockDocumentRecord.mockReturnValue( recordFor( 42 ) );
+		mockSnapshots.mockReturnValue(
+			new Map( [ [ '12', { text: 'Doing', empty: false } ] ] )
+		);
+
+		await renderPreview();
+
+		expect( mockSnapshots ).toHaveBeenCalledWith( 42 );
+		expect( mockBlockPreview ).toHaveBeenCalledWith(
+			expect.objectContaining( {
+				blocks: [
+					{
+						name: 'core/paragraph',
+						attributes: { content: 'Doing' },
+						innerBlocks: [],
+					},
+				],
+			} )
 		);
 	} );
 

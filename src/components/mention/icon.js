@@ -183,7 +183,7 @@ export async function fetchMentionIconImageUrl( icon ) {
 	}
 }
 
-function cssUrl( value ) {
+export function cssUrl( value ) {
 	return `url("${ String( value ).replace( /["\\\n\r]/g, '\\$&' ) }")`;
 }
 

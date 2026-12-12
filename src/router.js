@@ -25,6 +25,7 @@ import { WorkspaceHomeProvider } from './hooks/useWorkspaceHome';
 import Tour from './tour/Tour';
 import { TourProvider } from './tour/TourContext';
 import { unlock } from './lock-unlock';
+import { carryPinnedPeek, stringifySearch } from './router/peekSearch';
 
 const {
 	createRouter,
@@ -101,7 +102,10 @@ function RootLayout() {
 	);
 }
 
-const rootRoute = createRootRoute( { component: RootLayout } );
+const rootRoute = createRootRoute( {
+	component: RootLayout,
+	search: { middlewares: [ carryPinnedPeek ] },
+} );
 
 const indexRoute = createRoute( {
 	getParentRoute: () => rootRoute,
@@ -135,15 +139,20 @@ function createHref( appHref ) {
 	const url = new URL( appHref, 'http://_app_/' );
 	// `URLSearchParams.toString()` encodes slashes in `p`, which is ugly
 	// but round-trips correctly via `URLSearchParams.get` on the next read.
-	const params = new URLSearchParams( url.search );
-	params.set( 'page', MENU_SLUG );
-	params.set( 'p', url.pathname );
+	// The page comes first, then what's open over it, like the peek.
+	const params = new URLSearchParams( { page: MENU_SLUG, p: url.pathname } );
+	new URLSearchParams( url.search ).forEach( ( value, key ) => {
+		if ( key !== 'page' && key !== 'p' ) {
+			params.append( key, value );
+		}
+	} );
 	return `${ ADMIN_PATH }admin.php?${ params.toString() }${ url.hash }`;
 }
 
 export const router = createRouter( {
 	routeTree,
 	history: createBrowserHistory( { parseLocation, createHref } ),
+	stringifySearch,
 } );
 
 export { RouterProvider };

@@ -3,7 +3,7 @@
  * Duplicates a document. The duplicate always inherits title, content,
  * excerpt, status, parent, icon, and thumbnail. If the source is a
  * collection, its field posts are cloned, and everything that points at them
- * (rollups, formulas, the row-detail layout and its own view) is moved over
+ * (rollups, formulas, the row-detail layout and its views) is moved over
  * to the clones. It also keeps what the source is a kind of and its singular
  * name. If the source belongs to collections (carries trait terms), its live
  * memberships and their field values are copied so the duplicate lands in
@@ -18,9 +18,11 @@ namespace Cortext\Documents;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Collections\ViewConfig;
 use Cortext\Documents;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\Formula\Compiler as FormulaCompiler;
 use Cortext\Formula\FormulaError;
@@ -173,10 +175,16 @@ final class DocumentDuplicator {
 		);
 	}
 
+	/**
+	 * The copy of an untitled document stays untitled, so the interface shows
+	 * it as `(untitled)` like any other.
+	 *
+	 * @param WP_Post $source Document being copied.
+	 */
 	private function copy_title( WP_Post $source ): string {
 		$source_title = trim( (string) $source->post_title );
 		if ( '' === $source_title ) {
-			return __( 'Copy of Untitled', 'cortext' );
+			return '';
 		}
 		return sprintf(
 			/* translators: %s: source document title */
@@ -187,7 +195,8 @@ final class DocumentDuplicator {
 
 	/**
 	 * Clones the source's `cortext_fields` schema onto the target. Relations
-	 * are reported as skipped; see tech-debt.md#54.
+	 * are reported as skipped; see tech-debt.md#54. So are formulas that read
+	 * one, or read a formula that does, since they can't work without it.
 	 *
 	 * @param int $source_id Source document id.
 	 * @param int $target_id Newly created document id.
@@ -198,6 +207,7 @@ final class DocumentDuplicator {
 		$source_field_ids = Document::collection_field_ids( $source_id );
 		$field_id_map     = array();
 		$skipped          = array();
+		$left_out         = $this->formulas_reading_relations( $source_field_ids );
 
 		foreach ( $source_field_ids as $source_field_id ) {
 			$source_field = get_post( $source_field_id );
@@ -217,6 +227,15 @@ final class DocumentDuplicator {
 				continue;
 			}
 
+			if ( isset( $left_out[ (int) $source_field_id ] ) ) {
+				$skipped[] = array(
+					'id'     => (int) $source_field_id,
+					'title'  => $source_field->post_title,
+					'reason' => 'formula_reads_relation',
+				);
+				continue;
+			}
+
 			$meta = array();
 			foreach ( self::FIELD_META_WHITELIST as $key ) {
 				$value = get_post_meta( $source_field_id, $key, true );
@@ -225,7 +244,7 @@ final class DocumentDuplicator {
 				}
 			}
 
-			/* translators: %s: source field title */
+			/* translators: %s: source property title */
 			$clone_title = trim( sprintf( __( 'Copy of %s', 'cortext' ), $source_field->post_title ) );
 
 			$new_field_id = wp_insert_post(
@@ -255,6 +274,45 @@ final class DocumentDuplicator {
 			$this->recompile_formula( (int) $source_field_id, $new_field_id, $target_id, $field_id_map );
 		}
 		return array( $skipped, $field_id_map );
+	}
+
+	/**
+	 * The formulas among the fields that read a relation, directly or
+	 * through other formulas, keyed by field id.
+	 *
+	 * @param array<int|string> $field_ids Source collection field ids.
+	 * @return array<int,true>
+	 */
+	private function formulas_reading_relations( array $field_ids ): array {
+		$relations = array();
+		$reads     = array();
+		foreach ( $field_ids as $field_id ) {
+			$field_id = (int) $field_id;
+			$type     = (string) get_post_meta( $field_id, 'type', true );
+			if ( 'relation' === $type ) {
+				$relations[ $field_id ] = true;
+			} elseif ( 'formula' === $type ) {
+				$reads[ $field_id ] = array_map( 'intval', array_filter( array_column( FormulaCompiler::stored_refs( $field_id ), 'id' ) ) );
+			}
+		}
+
+		$left_out = array();
+		do {
+			$added = false;
+			foreach ( $reads as $field_id => $ids ) {
+				if ( isset( $left_out[ $field_id ] ) ) {
+					continue;
+				}
+				foreach ( $ids as $id ) {
+					if ( isset( $relations[ $id ] ) || isset( $left_out[ $id ] ) ) {
+						$left_out[ $field_id ] = true;
+						$added                 = true;
+						break;
+					}
+				}
+			}
+		} while ( $added );
+		return $left_out;
 	}
 
 	/**
@@ -291,7 +349,7 @@ final class DocumentDuplicator {
 
 	/**
 	 * Copies what defines a collection beyond its fields: the collections it
-	 * is a kind of, its singular name, and its row-detail layout and own view
+	 * is a kind of, its singular name, and its row-detail layout and views
 	 * pointed at the cloned fields.
 	 *
 	 * @param WP_Post           $source       Source collection.
@@ -309,6 +367,14 @@ final class DocumentDuplicator {
 		$layout = get_post_meta( (int) $source->ID, 'cortext_detail_layout', true );
 		if ( is_array( $layout ) && array() !== $layout ) {
 			update_post_meta( $target_id, 'cortext_detail_layout', $this->remap_field_keys( $layout, $field_id_map ) );
+		}
+
+		$view_config = ViewConfig::saved( (int) $source->ID );
+		if ( null !== $view_config ) {
+			$view_config = ViewConfig::normalize( $this->remap_field_keys( $view_config, $field_id_map ), false );
+			if ( ! is_wp_error( $view_config ) ) {
+				ViewConfig::save( $target_id, $view_config );
+			}
 		}
 
 		// Rebuild the body from the source's, whose own views point at the
@@ -393,7 +459,7 @@ final class DocumentDuplicator {
 			if ( $trait_term_id < 1 ) {
 				return new WP_Error(
 					'cortext_duplicate_membership_missing',
-					__( 'A collection membership could not be copied.', 'cortext' ),
+					__( 'Couldn\'t copy one of the document\'s traits.', 'cortext' ),
 					array( 'status' => 500 )
 				);
 			}
@@ -416,8 +482,7 @@ final class DocumentDuplicator {
 			}
 
 			if ( 'relation' === $field_type ) {
-				$reverse_id = (int) get_post_meta( $field_id, 'relation_reverse_field_id', true );
-				if ( $reverse_id < 1 || ! Relations::relation_is_multiple( $reverse_id ) ) {
+				if ( ! Relations::reverse_accepts_many( $field_id ) ) {
 					continue;
 				}
 				$values = Relations::relation_values( (int) $source->ID, $field_id );
@@ -432,11 +497,15 @@ final class DocumentDuplicator {
 			}
 
 			$key = Relations::meta_key( $field_id );
-			if ( in_array( $field_type, array( 'multiselect', 'files' ), true ) ) {
+			if ( in_array( $field_type, array( 'multiselect', 'files', 'person' ), true ) ) {
 				foreach ( get_post_meta( (int) $source->ID, $key, false ) as $value ) {
 					if ( '' !== $value && null !== $value ) {
 						add_post_meta( $target_id, $key, wp_slash( $value ) );
 					}
+				}
+				$guests = 'person' === $field_type ? (string) get_post_meta( (int) $source->ID, PersonGuests::key( $field_id ), true ) : '';
+				if ( '' !== $guests ) {
+					update_post_meta( $target_id, PersonGuests::key( $field_id ), wp_slash( $guests ) );
 				}
 				continue;
 			}

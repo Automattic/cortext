@@ -13,6 +13,10 @@ defined( 'ABSPATH' ) || exit;
 
 final class Features {
 
+	public const PERSON_MENTIONS_AVATAR = 'avatar';
+	public const PERSON_MENTIONS_NAME   = 'name';
+	public const PERSON_MENTIONS_TEXT   = 'text';
+
 	public function is_desktop(): bool {
 		return defined( 'CORTEXT_DESKTOP' ) && (bool) CORTEXT_DESKTOP;
 	}
@@ -43,6 +47,25 @@ final class Features {
 		 * @param bool $enabled Whether WordPress links are enabled.
 		 */
 		return (bool) apply_filters( 'cortext_wordpress_affordances_enabled', $enabled );
+	}
+
+	public function public_person_mentions(): string {
+		/**
+		 * Filters how person mentions render on published pages.
+		 *
+		 * - `avatar`: the person's current name and avatar.
+		 * - `name`: the person's current name, no avatar.
+		 * - `text`: the name saved when they were mentioned, untouched.
+		 *
+		 * Avatars also follow the site's "Show Avatars" setting.
+		 *
+		 * @param string $mode One of `avatar`, `name` or `text`.
+		 */
+		$mode = apply_filters( 'cortext_public_person_mentions', self::PERSON_MENTIONS_AVATAR );
+
+		return in_array( $mode, array( self::PERSON_MENTIONS_NAME, self::PERSON_MENTIONS_TEXT ), true )
+			? $mode
+			: self::PERSON_MENTIONS_AVATAR;
 	}
 
 	/**

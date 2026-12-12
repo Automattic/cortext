@@ -9,16 +9,18 @@
 
 declare(strict_types=1);
 
-$args                 = parse_args( $argv );
-$current_path         = $args['current'] ?? 'artifacts/perf-bench.json';
-$summary_path         = $args['summary'] ?? getenv( 'GITHUB_STEP_SUMMARY' );
-$failures_only_metric = $args['failures-only-metric'] ?? '';
-
-if ( '' !== $failures_only_metric ) {
-	exit( failures_are_only_metric( $current_path, $failures_only_metric ) ? 0 : 1 );
-}
+$args         = parse_args( $argv );
+$current_path = $args['current'] ?? 'artifacts/perf-bench.json';
+$summary_path = $args['summary'] ?? getenv( 'GITHUB_STEP_SUMMARY' );
 
 $output = build_output( $current_path );
+
+// Annotations go to stdout only, so they show on the PR without cluttering the summary.
+$current = load_report( $current_path, 'benchmark' );
+foreach ( null === $current['report'] ? array() : loose_limits( $current['report'] ) as $loose ) {
+	echo '::warning title=Performance budget can be tightened::' . $loose . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- GitHub workflow command.
+}
+
 // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CLI markdown output for GitHub summaries stays unescaped.
 echo $output;
 
@@ -54,26 +56,6 @@ function build_output( string $current_path ): string {
 	}
 
 	return implode( "\n", benchmark_summary_lines( $current['report'] ) ) . "\n";
-}
-
-function failures_are_only_metric( string $current_path, string $metric ): bool {
-	$current = load_report( $current_path, 'benchmark' );
-	if ( null === $current['report'] ) {
-		return false;
-	}
-
-	$failures = $current['report']['failures'] ?? null;
-	if ( ! is_array( $failures ) || count( $failures ) === 0 ) {
-		return false;
-	}
-
-	foreach ( $failures as $failure ) {
-		if ( ! is_array( $failure ) || ( $failure['metric'] ?? '' ) !== $metric ) {
-			return false;
-		}
-	}
-
-	return true;
 }
 
 /**
@@ -159,45 +141,75 @@ function extract_json_object( string $raw ): ?string {
  */
 function benchmark_summary_lines( array $report ): array {
 	$iterations = is_array( $report['iterations'] ?? null ) ? $report['iterations'] : array();
-	$lines      = array(
-		'## Performance benchmark',
-		'',
-		'- Suite: ' . escape_cell( $report['suite'] ?? 'default' ),
-		'- Result: ' . ( ! empty( $report['passed'] ) ? 'passed' : 'failed' ),
-		'- Total time: ' . number_value( $report['elapsedMs'] ?? null ) . ' ms',
-		'- Runs: ' . integer_value( $iterations['measured'] ?? null ) . ' measured, ' . integer_value( $iterations['warmup'] ?? null ) . ' warm-up',
-		'',
-	);
+	$scenarios  = is_array( $report['scenarios'] ?? null ) ? $report['scenarios'] : array();
+	$passed     = ! empty( $report['passed'] );
+	$runs       = 'Each scenario ran ' . integer_value( $iterations['measured'] ?? null ) . ' times after ' . integer_value( $iterations['warmup'] ?? null ) . ' warm-up.';
+
+	// Only the default suite has budgets. The others are reference numbers,
+	// so they stay folded.
+	$suite = (string) ( $report['suite'] ?? 'default' );
+	$lines = 'default' === $suite
+		? array(
+			'## Performance benchmark: ' . ( $passed ? 'passed' : 'failed' ),
+			'',
+			"Fails when a scenario goes over its SQL or memory limit. Time is only a reference, because it depends on the runner. {$runs}",
+			'',
+		)
+		: array(
+			'<details><summary>Reference numbers: ' . escape_cell( $suite ) . ' suite</summary>',
+			'',
+			"Nothing here fails the job. {$runs}",
+			'',
+		);
+
+	foreach ( (array) ( $report['failures'] ?? array() ) as $failure ) {
+		if ( ! is_array( $failure ) ) {
+			continue;
+		}
+
+		$scenario_id = (string) ( $failure['scenario'] ?? '' );
+		$label       = $scenarios[ $scenario_id ]['label'] ?? $scenario_id;
+		$metric      = (string) ( $failure['metric'] ?? '' );
+		$lines[]     = '- ' . escape_cell( $label ) . ': ' . failure_metric_name( $metric ) . ' ' . failure_value( $metric, $failure['actual'] ?? null ) . ', limit ' . failure_value( $metric, $failure['budget'] ?? null ) . '. If that is expected, raise the limit to ' . failure_value( $metric, budget_for( $metric, (float) ( $failure['actual'] ?? 0 ) ) ) . '.';
+	}
+
+	$loose = loose_limits( $report );
+	if ( count( $loose ) > 0 ) {
+		if ( ! $passed ) {
+			$lines[] = '';
+		}
+		$lines[] = 'These limits have more room than they need. Lower them in `includes/CLI/perf-budgets.json` so a regression back to the old numbers fails:';
+		$lines[] = '';
+		foreach ( $loose as $message ) {
+			$lines[] = '- ' . $message;
+		}
+	}
+
+	if ( ! $passed || count( $loose ) > 0 ) {
+		$lines[] = '';
+	}
 
 	$scenario_rows = array();
-	foreach ( (array) ( $report['scenarios'] ?? array() ) as $scenario ) {
+	foreach ( $scenarios as $scenario ) {
 		if ( ! is_array( $scenario ) ) {
 			continue;
 		}
 
 		$budget          = is_array( $scenario['budget'] ?? null ) ? $scenario['budget'] : array();
 		$scenario_rows[] = array(
-			! empty( $scenario['passed'] ) ? 'pass' : 'fail',
+			array() === $budget ? '' : ( ! empty( $scenario['passed'] ) ? '✅' : '❌' ),
 			escape_cell( $scenario['label'] ?? '' ),
-			number_value( $scenario['p50_ms'] ?? null ),
-			number_value( $scenario['p95_ms'] ?? null ),
-			number_value( $budget['p95_ms'] ?? null ),
-			integer_value( $scenario['sql_queries_p50'] ?? null ),
-			integer_value( $scenario['sql_queries_p95'] ?? null ),
-			integer_value( $budget['sql_queries_p95'] ?? null ),
-			memory_value( $scenario['memory_bytes_p95'] ?? null ),
-			memory_value( $budget['memory_bytes_p95'] ?? null ),
-			payload_value( $scenario['payload_bytes_p50'] ?? null ),
-			payload_value( $scenario['payload_bytes_p95'] ?? null ),
-			payload_value( $budget['payload_bytes_p95'] ?? null ),
+			with_limit( integer_value( $scenario['sql_queries_p95'] ?? null ), isset( $budget['sql_queries_p95'] ) ? integer_value( $budget['sql_queries_p95'] ) : null ),
+			with_limit( bytes_value( $scenario['memory_bytes_p95'] ?? null ), isset( $budget['memory_bytes_p95'] ) ? bytes_value( $budget['memory_bytes_p95'] ) : null ),
+			number_value( $scenario['p50_ms'] ?? null, 1 ) . ' ms ± ' . number_value( $scenario['mad_ms'] ?? null, 1 ),
 		);
 	}
 
 	$lines = array_merge(
 		$lines,
 		markdown_table(
-			array( 'Status', 'Scenario', 'p50 ms', 'p95 ms', 'p95 limit', 'SQL p50', 'SQL p95', 'SQL limit', 'Memory p95', 'Memory limit', 'Payload p50', 'Payload p95', 'Payload limit' ),
-			array( 'left', 'left', 'right', 'right', 'right', 'right', 'right', 'right', 'right', 'right', 'right', 'right', 'right' ),
+			array( '', 'Scenario', 'SQL / limit', 'Memory / limit', 'Time (median ± MAD)' ),
+			array( 'left', 'left', 'right', 'right', 'right' ),
 			$scenario_rows
 		)
 	);
@@ -233,13 +245,13 @@ function benchmark_summary_lines( array $report ): array {
 					integer_value( $comparison['sql_queries_p95_reduction'] ?? null )
 				),
 				comparison_value(
-					memory_value( $comparison['full_memory_bytes_p95'] ?? null ),
-					memory_value( $comparison['ids_memory_bytes_p95'] ?? null ),
+					bytes_value( $comparison['full_memory_bytes_p95'] ?? null ),
+					bytes_value( $comparison['ids_memory_bytes_p95'] ?? null ),
 					percentage_value( $comparison['memory_p95_reduction_pct'] ?? null )
 				),
 				comparison_value(
-					payload_value( $comparison['full_payload_bytes_p95'] ?? null ),
-					payload_value( $comparison['ids_payload_bytes_p95'] ?? null ),
+					bytes_value( $comparison['full_payload_bytes_p95'] ?? null ),
+					bytes_value( $comparison['ids_payload_bytes_p95'] ?? null ),
 					percentage_value( $comparison['payload_p95_reduction_pct'] ?? null )
 				),
 			);
@@ -286,13 +298,13 @@ function benchmark_summary_lines( array $report ): array {
 					integer_value( $comparison['sql_queries_p95_reduction'] ?? null )
 				),
 				comparison_value(
-					memory_value( $comparison['forced_memory_bytes_p95'] ?? null ),
-					memory_value( $comparison['projected_memory_bytes_p95'] ?? null ),
+					bytes_value( $comparison['forced_memory_bytes_p95'] ?? null ),
+					bytes_value( $comparison['projected_memory_bytes_p95'] ?? null ),
 					percentage_value( $comparison['memory_p95_reduction_pct'] ?? null )
 				),
 				comparison_value(
-					payload_value( $comparison['forced_payload_bytes_p95'] ?? null ),
-					payload_value( $comparison['projected_payload_bytes_p95'] ?? null ),
+					bytes_value( $comparison['forced_payload_bytes_p95'] ?? null ),
+					bytes_value( $comparison['projected_payload_bytes_p95'] ?? null ),
 					percentage_value( $comparison['payload_p95_reduction_pct'] ?? null )
 				),
 			);
@@ -308,34 +320,9 @@ function benchmark_summary_lines( array $report ): array {
 		);
 	}
 
-	if ( ! empty( $report['failures'] ) ) {
+	if ( 'default' !== $suite ) {
 		$lines[] = '';
-		$lines[] = '### Budget misses';
-		$lines[] = '';
-
-		$failure_rows = array();
-		foreach ( (array) $report['failures'] as $failure ) {
-			if ( ! is_array( $failure ) ) {
-				continue;
-			}
-
-			$metric         = (string) ( $failure['metric'] ?? '' );
-			$failure_rows[] = array(
-				escape_cell( $failure['scenario'] ?? '' ),
-				escape_cell( $metric ),
-				failure_value( $metric, $failure['actual'] ?? null ),
-				failure_value( $metric, $failure['budget'] ?? null ),
-			);
-		}
-
-		$lines = array_merge(
-			$lines,
-			markdown_table(
-				array( 'Scenario', 'Metric', 'Actual', 'Budget' ),
-				array( 'left', 'left', 'right', 'right' ),
-				$failure_rows
-			)
-		);
+		$lines[] = '</details>';
 	}
 
 	return $lines;
@@ -353,11 +340,11 @@ function integer_value( mixed $value ): string {
 	return is_numeric( $value ) ? (string) (int) $value : 'n/a';
 }
 
-function memory_value( mixed $value ): string {
-	return is_numeric( $value ) ? number_format( (float) $value / 1048576, 1, '.', '' ) . ' MiB' : 'n/a';
+function with_limit( string $actual, ?string $limit ): string {
+	return null === $limit ? $actual : "{$actual} / {$limit}";
 }
 
-function payload_value( mixed $value ): string {
+function bytes_value( mixed $value ): string {
 	if ( ! is_numeric( $value ) ) {
 		return 'n/a';
 	}
@@ -382,20 +369,58 @@ function comparison_value( string $full, string $ids, string $reduction ): strin
 	return "{$full} -> {$ids} ({$reduction})";
 }
 
-function failure_value( string $metric, mixed $value ): string {
-	if ( 'memory_bytes_p95' === $metric ) {
-		return memory_value( $value );
-	}
-
-	if ( 'payload_bytes_p95' === $metric ) {
-		return payload_value( $value );
-	}
-
+/**
+ * The limit a scenario should have for a measured value: the value plus the
+ * larger of 10% or 3 queries, or of 25% or 64 KiB of memory, rounded up.
+ * docs/getting-started.md describes the same rule.
+ */
+function budget_for( string $metric, float $actual ): int {
 	if ( str_starts_with( $metric, 'sql_queries_' ) ) {
-		return integer_value( $value );
+		return (int) max( ceil( $actual * 1.1 ), $actual + 3 );
 	}
 
-	return number_value( $value );
+	return (int) ( ceil( max( $actual * 1.25, $actual + 65536 ) / 1024 ) * 1024 );
+}
+
+/**
+ * Lists limits that leave more than twice the margin the rule gives, which
+ * happens when a change makes a scenario cheaper and nobody lowers its limit.
+ *
+ * @param array<string,mixed> $report Benchmark report.
+ * @return array<int,string>
+ */
+function loose_limits( array $report ): array {
+	$messages = array();
+	foreach ( (array) ( $report['scenarios'] ?? array() ) as $scenario ) {
+		$budget = is_array( $scenario['budget'] ?? null ) ? $scenario['budget'] : array();
+		foreach ( array( 'sql_queries_p95', 'memory_bytes_p95' ) as $metric ) {
+			if ( ! isset( $budget[ $metric ], $scenario[ $metric ] ) ) {
+				continue;
+			}
+
+			$actual    = (float) $scenario[ $metric ];
+			$suggested = budget_for( $metric, $actual );
+			if ( (float) $budget[ $metric ] - $actual > 2 * ( $suggested - $actual ) ) {
+				$messages[] = escape_cell( $scenario['label'] ?? '' ) . ': ' . failure_metric_name( $metric ) . ' limit ' . failure_value( $metric, $budget[ $metric ] ) . ' can drop to ' . failure_value( $metric, $suggested ) . '.';
+			}
+		}
+	}
+
+	return $messages;
+}
+
+function failure_metric_name( string $metric ): string {
+	$names = array(
+		'sql_queries_p95'   => 'SQL queries',
+		'memory_bytes_p95'  => 'memory',
+		'payload_bytes_p95' => 'payload',
+	);
+
+	return $names[ $metric ] ?? $metric;
+}
+
+function failure_value( string $metric, mixed $value ): string {
+	return str_starts_with( $metric, 'sql_queries_' ) ? integer_value( $value ) : bytes_value( $value );
 }
 
 /**

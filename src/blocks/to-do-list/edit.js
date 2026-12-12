@@ -9,6 +9,7 @@ import { __ } from '@wordpress/i18n';
 import { createHigherOrderComponent } from '@wordpress/compose';
 import {
 	BlockControls,
+	privateApis as blockEditorPrivateApis,
 	store as blockEditorStore,
 } from '@wordpress/block-editor';
 import { registerBlockVariation } from '@wordpress/blocks';
@@ -21,6 +22,9 @@ import { isKeyboardEvent } from '@wordpress/keycodes';
 
 import { isToDo } from '.';
 import { toDoIcon, toDoListIcon } from '../../components/cortextIcons';
+import { unlock } from '../../lock-unlock';
+
+const { useBlockElement } = unlock( blockEditorPrivateApis );
 
 /**
  * The list item Enter added next to a to-do. Depending on where the caret
@@ -136,7 +140,6 @@ function useToggleChecked( clientId, checked ) {
 }
 
 function useToDoItemProps( clientId, checked ) {
-	const registry = useRegistry();
 	const toggle = useToggleChecked( clientId, checked );
 
 	return {
@@ -158,15 +161,23 @@ function useToDoItemProps( clientId, checked ) {
 			event.preventDefault();
 			toggle();
 		},
-		// Capture, because rich text handles Enter on the editable element
-		// itself, before the event bubbles up to the item.
-		onKeyDownCapture( event ) {
-			// Nested items sit inside this one, and capture reaches the
-			// outermost item first; only the item's own text counts.
-			if (
-				event.defaultPrevented ||
-				event.target.closest( '[data-block]' ) !== event.currentTarget
-			) {
+	};
+}
+
+// The canvas body is the editable root, so key events target it rather than
+// the item. Listen on the canvas document while the item is selected, in the
+// capture phase to run before rich text handles Enter.
+function useToDoItemKeys( clientId, checked, isSelected ) {
+	const registry = useRegistry();
+	const toggle = useToggleChecked( clientId, checked );
+	const element = useBlockElement( clientId );
+
+	useEffect( () => {
+		if ( ! isSelected || ! element ) {
+			return;
+		}
+		function onKeyDown( event ) {
+			if ( event.defaultPrevented ) {
 				return;
 			}
 			if ( isKeyboardEvent.primary( event, 'enter' ) ) {
@@ -204,13 +215,18 @@ function useToDoItemProps( clientId, checked ) {
 				__unstableMarkNextChangeAsNotPersistent();
 				updateBlockAttributes( added, { checked: false } );
 			} );
-		},
-	};
+		}
+		const { ownerDocument } = element;
+		ownerDocument.addEventListener( 'keydown', onKeyDown, true );
+		return () =>
+			ownerDocument.removeEventListener( 'keydown', onKeyDown, true );
+	}, [ registry, clientId, element, isSelected, toggle ] );
 }
 
 function ToDoItemBlock( { BlockListBlock, ...props } ) {
-	const { clientId, attributes, wrapperProps } = props;
+	const { clientId, attributes, isSelected, wrapperProps } = props;
 	const toDoProps = useToDoItemProps( clientId, attributes.checked );
+	useToDoItemKeys( clientId, attributes.checked, isSelected );
 	return (
 		<BlockListBlock
 			{ ...props }

@@ -521,11 +521,11 @@ function ImportBody( {
 		<VStack spacing={ 4 }>
 			<VStack spacing={ 2 }>
 				<Heading level={ 2 }>
-					{ __( 'What should we bring over?', 'cortext' ) }
+					{ __( 'What should we import?', 'cortext' ) }
 				</Heading>
 				<Text variant="muted">
 					{ __(
-						'Picking a page brings everything inside it.',
+						'Picking a page imports everything inside it.',
 						'cortext'
 					) }
 				</Text>
@@ -568,7 +568,7 @@ function NothingShared( { onRetry } ) {
 			</Heading>
 			<Text variant="muted">
 				{ __(
-					'In Notion, open each top-level page you want to bring, then ••• → Connections and pick your integration. Come back here once that’s done.',
+					'In Notion, open each top-level page you want to import, then ••• → Connections and pick your integration. Come back here once that’s done.',
 					'cortext'
 				) }
 			</Text>

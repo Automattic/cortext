@@ -13,6 +13,8 @@ import documentIconMetadata from './document-icon/block.json';
 import DocumentIconEdit from './document-icon/edit';
 import documentPropertiesMetadata from './document-properties/block.json';
 import DocumentPropertiesEdit from './document-properties/edit';
+import pageMetadata from './page/block.json';
+import PageEdit from './page/edit';
 
 // The to-do list extends core's list blocks instead of adding its own.
 import './to-do-list/edit';
@@ -24,4 +26,5 @@ setBlockEdits( {
 	[ documentCoverMetadata.name ]: DocumentCoverEdit,
 	[ documentIconMetadata.name ]: DocumentIconEdit,
 	[ documentPropertiesMetadata.name ]: DocumentPropertiesEdit,
+	[ pageMetadata.name ]: PageEdit,
 } );

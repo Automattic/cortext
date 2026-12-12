@@ -1,0 +1,14 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "cortext/page",
+	"title": "Page",
+	"category": "text",
+	"description": "Create a page inside this one and link to it here.",
+	"keywords": [ "page", "subpage", "child", "document", "nested" ],
+	"textdomain": "cortext",
+	"supports": {
+		"html": false,
+		"reusable": false
+	}
+}

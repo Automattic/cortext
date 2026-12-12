@@ -116,7 +116,7 @@ export default function KindOfPanel( { collectionId } ) {
 							remaining > 0
 								? [
 										{
-											label: __( 'Try again', 'cortext' ),
+											label: __( 'Retry', 'cortext' ),
 											onClick: () =>
 												setKindOf(
 													collections.map(

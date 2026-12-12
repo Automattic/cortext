@@ -1,0 +1,627 @@
+import {
+	closestCenter,
+	DndContext,
+	PointerSensor,
+	useSensor,
+	useSensors,
+} from '@dnd-kit/core';
+import {
+	horizontalListSortingStrategy,
+	SortableContext,
+	useSortable,
+} from '@dnd-kit/sortable';
+import {
+	Button,
+	Dropdown,
+	MenuGroup,
+	MenuItem,
+	TextControl,
+} from '@wordpress/components';
+import { useInstanceId } from '@wordpress/compose';
+import {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from '@wordpress/element';
+import { __, _n, isRTL, sprintf } from '@wordpress/i18n';
+import {
+	arrowLeft,
+	arrowRight,
+	chevronDown,
+	copy,
+	link,
+	plus,
+	trash,
+} from '@wordpress/icons';
+
+import {
+	BOARD_LAYOUT_TYPE,
+	layoutChoices,
+	layoutIcon,
+} from './dataViewLayouts';
+
+// Matches the `$grid-unit-05` gap and the 32px icon buttons of the bar.
+const GAP = 4;
+const ICON_BUTTON_WIDTH = 32;
+
+function moreLabel( count ) {
+	return sprintf(
+		/* translators: %d: number of views not shown as tabs */
+		_n( '%d more', '%d more', count, 'cortext' ),
+		count
+	);
+}
+
+// The views whose tabs fit in `available` pixels, in their order. When some
+// don't fit, room is kept for the "more" button, and the active view always
+// keeps its tab.
+export function fitTabs( slugs, widths, available, activeSlug, moreWidth ) {
+	const total =
+		widths.reduce( ( sum, width ) => sum + width, 0 ) +
+		GAP * Math.max( slugs.length - 1, 0 );
+	if ( total <= available ) {
+		return slugs;
+	}
+
+	const activeIndex = Math.max( slugs.indexOf( activeSlug ), 0 );
+	const room = available - moreWidth - GAP;
+	const shown = new Set( [ slugs[ activeIndex ] ] );
+	let used = widths[ activeIndex ];
+	for ( let index = 0; index < slugs.length; index++ ) {
+		if ( index === activeIndex ) {
+			continue;
+		}
+		if ( used + GAP + widths[ index ] > room ) {
+			break;
+		}
+		used += GAP + widths[ index ];
+		shown.add( slugs[ index ] );
+	}
+	return slugs.filter( ( slug ) => shown.has( slug ) );
+}
+
+function ViewMenu( {
+	entry,
+	canCopyLink,
+	canMoveLeft,
+	canMoveRight,
+	canDelete,
+	onRename,
+	onDuplicate,
+	onCopyLink,
+	onMove,
+	onDelete,
+	onClose,
+} ) {
+	const [ title, setTitle ] = useState( entry.title );
+	const run = ( action ) => () => {
+		action();
+		onClose();
+	};
+
+	return (
+		<div className="cortext-collection-view-actions">
+			<TextControl
+				label={ __( 'Name', 'cortext' ) }
+				value={ title }
+				onChange={ setTitle }
+				onFocus={ ( event ) => event.target.select() }
+				onBlur={ () => onRename( title ) }
+				onKeyDown={ ( event ) => {
+					if ( event.key === 'Enter' ) {
+						onRename( title );
+						onClose();
+					}
+				} }
+				__next40pxDefaultSize
+				__nextHasNoMarginBottom
+			/>
+			<MenuGroup>
+				<MenuItem icon={ copy } onClick={ run( onDuplicate ) }>
+					{ __( 'Duplicate', 'cortext' ) }
+				</MenuItem>
+				{ canCopyLink && (
+					<MenuItem icon={ link } onClick={ run( onCopyLink ) }>
+						{ __( 'Copy link', 'cortext' ) }
+					</MenuItem>
+				) }
+				<MenuItem
+					icon={ isRTL() ? arrowRight : arrowLeft }
+					disabled={ ! canMoveLeft }
+					onClick={ run( () => onMove( -1 ) ) }
+				>
+					{ __( 'Move left', 'cortext' ) }
+				</MenuItem>
+				<MenuItem
+					icon={ isRTL() ? arrowLeft : arrowRight }
+					disabled={ ! canMoveRight }
+					onClick={ run( () => onMove( 1 ) ) }
+				>
+					{ __( 'Move right', 'cortext' ) }
+				</MenuItem>
+			</MenuGroup>
+			<MenuGroup>
+				<MenuItem
+					icon={ trash }
+					isDestructive
+					disabled={ ! canDelete }
+					onClick={ run( onDelete ) }
+				>
+					{ __( 'Delete', 'cortext' ) }
+				</MenuItem>
+			</MenuGroup>
+		</div>
+	);
+}
+
+function NewViewForm( { canUseBoard, onCreate, onDuplicate, onClose } ) {
+	const [ title, setTitle ] = useState( '' );
+	const hintId = useInstanceId( NewViewForm, 'cortext-new-view-hint' );
+	const create = ( type ) => {
+		onCreate( { type, title } );
+		onClose();
+	};
+
+	return (
+		<div className="cortext-collection-view-new">
+			<TextControl
+				label={ __( 'Name', 'cortext' ) }
+				value={ title }
+				onChange={ setTitle }
+				onKeyDown={ ( event ) => {
+					if ( event.key === 'Enter' ) {
+						create( 'table' );
+					}
+				} }
+				__next40pxDefaultSize
+				__nextHasNoMarginBottom
+			/>
+			<div
+				className="cortext-collection-view-new__layouts"
+				role="group"
+				aria-label={ __( 'Layout', 'cortext' ) }
+			>
+				{ layoutChoices().map( ( choice ) => {
+					const isUnavailable =
+						choice.value === BOARD_LAYOUT_TYPE && ! canUseBoard;
+					return (
+						<Button
+							key={ choice.value }
+							className="cortext-collection-view-new__layout"
+							icon={ choice.icon }
+							disabled={ isUnavailable }
+							accessibleWhenDisabled
+							aria-describedby={
+								isUnavailable ? hintId : undefined
+							}
+							onClick={ () => create( choice.value ) }
+						>
+							{ choice.label }
+						</Button>
+					);
+				} ) }
+			</div>
+			{ ! canUseBoard && (
+				<p id={ hintId } className="cortext-collection-view-new__hint">
+					{ __(
+						'A board needs a Status, Select or Multi-select property.',
+						'cortext'
+					) }
+				</p>
+			) }
+			<MenuGroup>
+				<MenuItem
+					icon={ copy }
+					onClick={ () => {
+						onDuplicate();
+						onClose();
+					} }
+				>
+					{ __( 'Duplicate this view', 'cortext' ) }
+				</MenuItem>
+			</MenuGroup>
+		</div>
+	);
+}
+
+function ViewTab( {
+	entry,
+	isActive,
+	isMenuOpen,
+	isReadOnly,
+	setTabRef,
+	onClick,
+	onContextMenu,
+	onKeyDown,
+	onMenuToggle,
+	renderMenu,
+} ) {
+	const { listeners, setNodeRef, transform, transition, isDragging } =
+		useSortable( { id: entry.slug, disabled: isReadOnly } );
+	const setRef = useCallback(
+		( node ) => {
+			setNodeRef( node );
+			setTabRef( entry.slug, node );
+		},
+		[ entry.slug, setNodeRef, setTabRef ]
+	);
+
+	return (
+		<Dropdown
+			className="cortext-collection-view-bar__tab-wrapper"
+			contentClassName="cortext-collection-view-actions-popover"
+			popoverProps={ { placement: 'bottom-start' } }
+			open={ isActive && isMenuOpen }
+			onToggle={ onMenuToggle }
+			renderToggle={ () => (
+				<Button
+					ref={ setRef }
+					{ ...listeners }
+					className={
+						'cortext-collection-view-bar__tab' +
+						( isDragging ? ' is-dragging' : '' )
+					}
+					role="tab"
+					aria-selected={ isActive }
+					aria-haspopup={
+						isActive && ! isReadOnly ? 'menu' : undefined
+					}
+					aria-expanded={
+						isActive && ! isReadOnly ? isMenuOpen : undefined
+					}
+					tabIndex={ isActive ? 0 : -1 }
+					icon={ layoutIcon( entry.view.type ) }
+					style={ {
+						transform: transform
+							? `translate3d(${ transform.x }px, 0, 0)`
+							: undefined,
+						transition,
+					} }
+					onClick={ () => onClick( entry.slug ) }
+					onContextMenu={ ( event ) =>
+						onContextMenu( event, entry.slug )
+					}
+					onKeyDown={ ( event ) => onKeyDown( event, entry.slug ) }
+				>
+					<span className="cortext-collection-view-bar__tab-label">
+						{ entry.title }
+					</span>
+				</Button>
+			) }
+			renderContent={ renderMenu }
+		/>
+	);
+}
+
+// The views of a collection as tabs. Clicking the open view, or right-clicking
+// any view, opens its menu; "+" adds a view with the layout picked. Tabs that
+// don't fit go into a "more" menu.
+export default function CollectionViewTabs( {
+	viewList,
+	activeSlug,
+	isReadOnly,
+	canCopyLink,
+	canUseBoard,
+	onSelect,
+	onCreate,
+	onDuplicate,
+	onRename,
+	onMove,
+	onDelete,
+	onCopyLink,
+} ) {
+	const [ isMenuOpen, setIsMenuOpen ] = useState( false );
+	const barRef = useRef( null );
+	const measureRef = useRef( null );
+	const tabRefs = useRef( new Map() );
+	const focusSlugRef = useRef( null );
+	const isDraggingRef = useRef( false );
+	const [ barWidth, setBarWidth ] = useState( 0 );
+	const [ tabWidths, setTabWidths ] = useState( [] );
+
+	const slugs = viewList.map( ( entry ) => entry.slug );
+	const activeIndex = slugs.indexOf( activeSlug );
+	const tabsKey = viewList
+		.map( ( entry ) => `${ entry.view.type }:${ entry.title }` )
+		.join( '\n' );
+
+	const setTabRef = useCallback( ( slug, node ) => {
+		if ( node ) {
+			tabRefs.current.set( slug, node );
+		} else {
+			tabRefs.current.delete( slug );
+		}
+	}, [] );
+
+	// Reads the bar's width and, from the hidden copies, each tab's and the
+	// "more" button's (the last copy). They change with the titles, and also
+	// when the canvas first shows or its styles load, so a size change on
+	// either measures again.
+	const measure = useCallback( () => {
+		const bar = barRef.current;
+		if ( ! bar ) {
+			return;
+		}
+		setBarWidth( bar.clientWidth );
+		const widths = Array.from(
+			measureRef.current?.children ?? [],
+			( child ) => child.offsetWidth
+		);
+		setTabWidths( ( current ) =>
+			current.join() === widths.join() ? current : widths
+		);
+	}, [] );
+
+	useEffect( () => {
+		const bar = barRef.current;
+		const ResizeObserver = bar?.ownerDocument?.defaultView?.ResizeObserver;
+		if ( ! ResizeObserver ) {
+			return undefined;
+		}
+		const observer = new ResizeObserver( measure );
+		observer.observe( bar );
+		observer.observe( measureRef.current );
+		return () => observer.disconnect();
+	}, [ measure ] );
+
+	useLayoutEffect( measure, [ measure, tabsKey ] );
+
+	// Arrow keys move to another view; once it's on screen, its tab takes the
+	// focus, even if it was in the "more" menu before.
+	useEffect( () => {
+		if ( focusSlugRef.current === activeSlug ) {
+			focusSlugRef.current = null;
+			tabRefs.current.get( activeSlug )?.focus();
+		}
+	}, [ activeSlug ] );
+
+	const controlsWidth = isReadOnly ? 0 : ICON_BUTTON_WIDTH + GAP;
+	// Before the bar has a width (or where nothing is laid out), every tab
+	// shows.
+	const shownSlugs =
+		barWidth > 0 && tabWidths.length === slugs.length + 1
+			? fitTabs(
+					slugs,
+					tabWidths.slice( 0, -1 ),
+					barWidth - controlsWidth,
+					activeSlug,
+					tabWidths[ slugs.length ]
+			  )
+			: slugs;
+	const shownSet = new Set( shownSlugs );
+	const hiddenViews = viewList.filter(
+		( entry ) => ! shownSet.has( entry.slug )
+	);
+
+	const selectAndFocus = ( slug ) => {
+		focusSlugRef.current = slug;
+		if ( slug === activeSlug ) {
+			tabRefs.current.get( slug )?.focus();
+			return;
+		}
+		onSelect( slug );
+	};
+
+	const onTabClick = ( slug ) => {
+		if ( isDraggingRef.current ) {
+			return;
+		}
+		if ( slug !== activeSlug ) {
+			setIsMenuOpen( false );
+			onSelect( slug );
+			return;
+		}
+		if ( ! isReadOnly ) {
+			setIsMenuOpen( ( open ) => ! open );
+		}
+	};
+
+	const onTabContextMenu = ( event, slug ) => {
+		if ( isReadOnly ) {
+			return;
+		}
+		event.preventDefault();
+		onSelect( slug );
+		setIsMenuOpen( true );
+	};
+
+	const onTabKeyDown = ( event, slug ) => {
+		const index = slugs.indexOf( slug );
+		const forward = isRTL() ? 'ArrowLeft' : 'ArrowRight';
+		const backward = isRTL() ? 'ArrowRight' : 'ArrowLeft';
+		let next = null;
+		if ( event.key === forward ) {
+			next = slugs[ ( index + 1 ) % slugs.length ];
+		} else if ( event.key === backward ) {
+			next = slugs[ ( index - 1 + slugs.length ) % slugs.length ];
+		} else if ( event.key === 'Home' ) {
+			next = slugs[ 0 ];
+		} else if ( event.key === 'End' ) {
+			next = slugs[ slugs.length - 1 ];
+		} else if (
+			! isReadOnly &&
+			slug === activeSlug &&
+			( event.key === 'ContextMenu' ||
+				( event.shiftKey && event.key === 'F10' ) )
+		) {
+			event.preventDefault();
+			setIsMenuOpen( true );
+			return;
+		}
+		if ( next ) {
+			event.preventDefault();
+			setIsMenuOpen( false );
+			selectAndFocus( next );
+		}
+	};
+
+	const sensors = useSensors(
+		useSensor( PointerSensor, { activationConstraint: { distance: 5 } } )
+	);
+	const onDragStart = () => {
+		isDraggingRef.current = true;
+		setIsMenuOpen( false );
+	};
+	// The click that ends a drag must not open the menu.
+	const onDragCancel = () => {
+		setTimeout( () => {
+			isDraggingRef.current = false;
+		} );
+	};
+	const onDragEnd = ( { active, over } ) => {
+		onDragCancel();
+		if ( over && active.id !== over.id ) {
+			onMove( active.id, slugs.indexOf( over.id ) );
+		}
+	};
+
+	const activeEntry = viewList[ activeIndex ] ?? viewList[ 0 ];
+	const renderMenu = ( { onClose } ) => (
+		<ViewMenu
+			entry={ activeEntry }
+			canCopyLink={ canCopyLink }
+			canMoveLeft={ activeIndex > 0 }
+			canMoveRight={ activeIndex < slugs.length - 1 }
+			canDelete={ slugs.length > 1 }
+			onRename={ onRename }
+			onDuplicate={ onDuplicate }
+			onCopyLink={ onCopyLink }
+			onMove={ ( direction ) =>
+				onMove( activeEntry.slug, activeIndex + direction )
+			}
+			onDelete={ onDelete }
+			onClose={ onClose }
+		/>
+	);
+
+	return (
+		<div
+			ref={ barRef }
+			className="cortext-collection-view-bar cortext-collection-view-toolbar"
+		>
+			<div
+				ref={ measureRef }
+				className="cortext-collection-view-bar__measure"
+				aria-hidden="true"
+				inert=""
+			>
+				{ viewList.map( ( entry ) => (
+					<Button
+						key={ entry.slug }
+						className="cortext-collection-view-bar__tab"
+						icon={ layoutIcon( entry.view.type ) }
+						tabIndex={ -1 }
+					>
+						<span className="cortext-collection-view-bar__tab-label">
+							{ entry.title }
+						</span>
+					</Button>
+				) ) }
+				<Button
+					className="cortext-collection-view-bar__more"
+					icon={ chevronDown }
+					iconPosition="right"
+					tabIndex={ -1 }
+				>
+					{ moreLabel( viewList.length ) }
+				</Button>
+			</div>
+			<DndContext
+				sensors={ sensors }
+				collisionDetection={ closestCenter }
+				onDragStart={ onDragStart }
+				onDragCancel={ onDragCancel }
+				onDragEnd={ onDragEnd }
+			>
+				<SortableContext
+					items={ shownSlugs }
+					strategy={ horizontalListSortingStrategy }
+				>
+					<div
+						className="cortext-collection-view-bar__tabs"
+						role="tablist"
+						aria-label={ __( 'Views', 'cortext' ) }
+					>
+						{ viewList
+							.filter( ( entry ) => shownSet.has( entry.slug ) )
+							.map( ( entry ) => (
+								<ViewTab
+									key={ entry.slug }
+									entry={ entry }
+									isActive={ entry.slug === activeSlug }
+									isMenuOpen={ isMenuOpen }
+									isReadOnly={ isReadOnly }
+									setTabRef={ setTabRef }
+									onClick={ onTabClick }
+									onContextMenu={ onTabContextMenu }
+									onKeyDown={ onTabKeyDown }
+									onMenuToggle={ setIsMenuOpen }
+									renderMenu={ renderMenu }
+								/>
+							) ) }
+					</div>
+				</SortableContext>
+			</DndContext>
+			{ hiddenViews.length > 0 && (
+				<Dropdown
+					contentClassName="cortext-collection-view-more-popover"
+					popoverProps={ { placement: 'bottom-start' } }
+					renderToggle={ ( { isOpen, onToggle } ) => (
+						<Button
+							className="cortext-collection-view-bar__more"
+							icon={ chevronDown }
+							iconPosition="right"
+							onClick={ onToggle }
+							aria-expanded={ isOpen }
+						>
+							{ moreLabel( hiddenViews.length ) }
+						</Button>
+					) }
+					renderContent={ ( { onClose } ) => (
+						<MenuGroup label={ __( 'Views', 'cortext' ) }>
+							{ hiddenViews.map( ( entry ) => (
+								<MenuItem
+									key={ entry.slug }
+									icon={ layoutIcon( entry.view.type ) }
+									iconPosition="left"
+									onClick={ () => {
+										focusSlugRef.current = entry.slug;
+										onSelect( entry.slug );
+										onClose();
+									} }
+								>
+									{ entry.title }
+								</MenuItem>
+							) ) }
+						</MenuGroup>
+					) }
+				/>
+			) }
+			{ ! isReadOnly && (
+				<Dropdown
+					contentClassName="cortext-collection-view-new-popover"
+					popoverProps={ { placement: 'bottom-start' } }
+					renderToggle={ ( { isOpen, onToggle } ) => (
+						<Button
+							className="cortext-collection-view-bar__icon"
+							icon={ plus }
+							label={ __( 'New view', 'cortext' ) }
+							onClick={ onToggle }
+							aria-expanded={ isOpen }
+						/>
+					) }
+					renderContent={ ( { onClose } ) => (
+						<NewViewForm
+							canUseBoard={ canUseBoard }
+							onCreate={ onCreate }
+							onDuplicate={ onDuplicate }
+							onClose={ onClose }
+						/>
+					) }
+				/>
+			) }
+		</div>
+	);
+}

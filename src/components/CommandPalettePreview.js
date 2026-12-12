@@ -213,14 +213,44 @@ function PreviewSkeleton() {
 	);
 }
 
-function PreviewBody( { content, postId, getEditorSettings } ) {
-	const blocks = useMemo(
+function PreviewBody( { content, postId, editorModule } ) {
+	const { getEditorSettings } = editorModule;
+	const registry = useRegistry();
+	const parsed = useMemo(
 		() =>
 			stripPreviewBlocks( parse( content ) ).slice(
 				0,
 				MAX_PREVIEW_BLOCKS
 			),
 		[ content ]
+	);
+	// The saved text of a property reference can be out of date, for example
+	// after a change from a table. Show the row's current values, as the
+	// editor does. Rows without references load nothing more.
+	const signature = useSelect(
+		( select ) =>
+			editorModule.propertySnapshotsSignature(
+				editorModule.selectRowPropertySnapshots(
+					select,
+					parsed,
+					postId
+				)
+			),
+		[ editorModule, parsed, postId ]
+	);
+	const blocks = useMemo(
+		() =>
+			signature
+				? editorModule.withPropertySnapshots(
+						parsed,
+						editorModule.selectRowPropertySnapshots(
+							registry.select,
+							parsed,
+							postId
+						)
+				  )
+				: parsed,
+		[ editorModule, parsed, postId, registry, signature ]
 	);
 	// Memoize settings because the provider reapplies them when the object
 	// changes. Preview mode disables editor shortcuts.
@@ -317,7 +347,7 @@ export default function CommandPalettePreview( {
 					<PreviewBody
 						content={ currentRecord.content.raw }
 						postId={ currentRecord.id }
-						getEditorSettings={ editorModule.getEditorSettings }
+						editorModule={ editorModule }
 					/>
 				) }
 				{ hasFailed && excerpt && (

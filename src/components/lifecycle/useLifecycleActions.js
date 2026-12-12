@@ -52,7 +52,7 @@ export default function useLifecycleActions( state, list ) {
 
 	return {
 		restore,
-		requestSecondary: setPending,
+		requestSecondary: SecondaryConfirmDialog ? setPending : handleSecondary,
 		confirmDialog,
 	};
 }

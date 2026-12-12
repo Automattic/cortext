@@ -8,6 +8,7 @@ import './Breadcrumbs.scss';
 import useBreadcrumbSegments from '../hooks/useBreadcrumbSegments';
 import { useFrozenDetails } from '../documents/readOnlyStore';
 import FrozenBadge from './FrozenBadge';
+import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import DocumentIcon from './DocumentIcon';
 import { collectionIcon } from './cortextIcons';
 
@@ -18,13 +19,16 @@ const MAX_SEGMENTS = 4;
 
 // Collapses [root, a, b, c, ..., last] down to [root, …, parent, last] when the
 // chain gets too long. The ellipsis is non-interactive (no popover in this
-// pass) — the issue only asks for overflow protection.
-function truncate( segments ) {
-	if ( segments.length <= MAX_SEGMENTS ) {
+// pass) — the issue only asks for overflow protection. A template's trail
+// keeps one more segment, so its collection stays in front of
+// "Templates / title".
+export function truncate( segments, { isTemplate = false } = {} ) {
+	const extra = isTemplate ? 1 : 0;
+	if ( segments.length <= MAX_SEGMENTS + extra ) {
 		return segments;
 	}
 	const first = segments[ 0 ];
-	const tail = segments.slice( -2 );
+	const tail = segments.slice( -( 2 + extra ) );
 	return [
 		first,
 		{
@@ -116,13 +120,20 @@ function Segment( { segment } ) {
 export default function Breadcrumbs( {
 	paintedDocumentId,
 	openedFromCollectionId,
+	postType = null,
+	templatesList = null,
 } ) {
 	const { segments: rawSegments, collections } = useBreadcrumbSegments(
 		paintedDocumentId,
-		openedFromCollectionId
+		openedFromCollectionId,
+		{ postType, templatesList }
 	);
-	const segments = truncate( rawSegments );
-	const frozen = useFrozenDetails( paintedDocumentId );
+	const segments = truncate( rawSegments, {
+		isTemplate: postType === TEMPLATE_POST_TYPE,
+	} );
+	const frozen = useFrozenDetails(
+		postType === TEMPLATE_POST_TYPE ? null : paintedDocumentId
+	);
 	if ( segments.length === 0 ) {
 		return null;
 	}

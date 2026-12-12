@@ -6,7 +6,10 @@ function createTableWrapper() {
 	const wrapper = document.createElement( 'div' );
 	wrapper.innerHTML = `
 		<table class="dataviews-view-table">
-			<colgroup><col /></colgroup>
+			<colgroup>
+				<col class="dataviews-view-table__col-scroll-fade" />
+				<col class="dataviews-view-table__col-field" />
+			</colgroup>
 			<thead><tr><th>Field</th></tr></thead>
 			<tbody>
 				<tr><td>One</td></tr>
@@ -55,11 +58,15 @@ describe( 'DataViewColumnInteractions', () => {
 				onChangeView={ jest.fn() }
 			/>
 		);
-		const col = wrapper.querySelector( 'col' );
+		const col = wrapper.querySelector( '.dataviews-view-table__col-field' );
+		const scrollFadeCol = wrapper.querySelector(
+			'.dataviews-view-table__col-scroll-fade'
+		);
 		const header = wrapper.querySelector( 'th' );
 		const bodyCells = wrapper.querySelectorAll( 'td' );
 
 		await waitFor( () => expect( col.style.width ).toBe( '220px' ) );
+		expect( scrollFadeCol.style.width ).toBe( '' );
 		expect( header.style.width ).toBe( '220px' );
 		expect( header.style.maxWidth ).toBe( '220px' );
 		for ( const cell of bodyCells ) {

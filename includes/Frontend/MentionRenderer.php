@@ -13,11 +13,14 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
 use Cortext\Mention\Mention;
+use Cortext\Mention\People;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\SvgIcon;
+use Cortext\Runtime\Features;
 use WP_Post;
+use WP_User;
 
 final class MentionRenderer {
 
@@ -26,6 +29,46 @@ final class MentionRenderer {
 	}
 
 	public function refresh_mentions( string $content ): string {
+		return $this->render_link_mention_icons(
+			$this->refresh_person_mentions( $this->refresh_document_mentions( $content ) )
+		);
+	}
+
+	/**
+	 * Shows each link mention's site icon. The icon is saved as a data
+	 * attribute, since a saved style would be stripped for authors who can't
+	 * post unfiltered HTML, and set here as the variable the chip draws.
+	 *
+	 * @param string $content Post content.
+	 */
+	private function render_link_mention_icons( string $content ): string {
+		if ( ! str_contains( $content, Mention::LINK_ICON_ATTRIBUTE ) ) {
+			return $content;
+		}
+
+		$tags = new \WP_HTML_Tag_Processor( $content );
+		while (
+			$tags->next_tag(
+				array(
+					'tag_name'   => 'A',
+					'class_name' => Mention::LINK_CLASS,
+				)
+			)
+		) {
+			$icon = $tags->get_attribute( Mention::LINK_ICON_ATTRIBUTE );
+			$url  = is_string( $icon ) ? esc_url_raw( $icon, array( 'http', 'https' ) ) : '';
+			if ( '' === $url ) {
+				// Not a web address: show the link glyph instead.
+				$tags->remove_attribute( Mention::LINK_ICON_ATTRIBUTE );
+				continue;
+			}
+			$tags->set_attribute( 'style', sprintf( '--cortext-link-mention-icon: url("%s");', $url ) );
+		}
+
+		return $tags->get_updated_html();
+	}
+
+	private function refresh_document_mentions( string $content ): string {
 		if ( ! str_contains( $content, Mention::ATTRIBUTE ) ) {
 			return $content;
 		}
@@ -49,6 +92,71 @@ final class MentionRenderer {
 		);
 
 		return is_string( $next ) ? $next : $content;
+	}
+
+	private function refresh_person_mentions( string $content ): string {
+		if ( ! str_contains( $content, Mention::PERSON_ATTRIBUTE ) ) {
+			return $content;
+		}
+
+		$mode = ( new Features() )->public_person_mentions();
+		if ( Features::PERSON_MENTIONS_TEXT === $mode ) {
+			return $content;
+		}
+
+		if ( preg_match_all( Mention::USER_ID_PATTERN, $content, $matches ) ) {
+			cache_users( array_values( array_unique( array_map( 'intval', $matches[2] ) ) ) );
+		}
+
+		// Rich text can nest span formats (underline) inside a mention, so
+		// match balanced spans up to the mention's own closing tag.
+		$balanced = '(?P<nested><span\b[^>]*>(?:[^<]++|<(?!/?span\b)|(?&nested))*</span>)';
+		$pattern  = '#<span\b(?=[^>]*\b' . Mention::PERSON_ATTRIBUTE . '=(["\'])(?P<id>\d+)\1)[^>]*>(?P<inner>(?:[^<]++|<(?!/?span\b)|' . $balanced . ')*)</span>#is';
+		$next     = preg_replace_callback(
+			$pattern,
+			fn( array $matches ): string => $this->replace_person( $matches, Features::PERSON_MENTIONS_AVATAR === $mode ),
+			$content
+		);
+
+		return is_string( $next ) ? $next : $content;
+	}
+
+	/**
+	 * Builds current markup for one person mention.
+	 *
+	 * @param array<string,string> $matches     Regex matches.
+	 * @param bool                 $with_avatar Whether to add the avatar.
+	 */
+	private function replace_person( array $matches, bool $with_avatar ): string {
+		$id   = (int) ( $matches['id'] ?? 0 );
+		$user = get_userdata( $id );
+
+		if ( ! $user instanceof WP_User || ! user_can( $user, People::MEMBER_CAPABILITY ) ) {
+			return sprintf(
+				'<span class="%1$s %1$s--missing" %2$s="%3$d">%4$s</span>',
+				Mention::PERSON_CLASS,
+				Mention::PERSON_ATTRIBUTE,
+				$id,
+				esc_html( wp_strip_all_tags( (string) ( $matches['inner'] ?? '' ) ) )
+			);
+		}
+
+		$avatar = $with_avatar ? People::avatar_url( $id ) : '';
+		$class  = Mention::PERSON_CLASS;
+		$style  = '';
+		if ( '' !== $avatar ) {
+			$class .= ' ' . Mention::PERSON_CLASS . '--with-avatar';
+			$style  = sprintf( ' style="--cortext-mention-avatar: url(\'%s\');"', esc_url( $avatar ) );
+		}
+
+		return sprintf(
+			'<span class="%1$s" %2$s="%3$d"%4$s>%5$s</span>',
+			$class,
+			Mention::PERSON_ATTRIBUTE,
+			$id,
+			$style,
+			esc_html( $user->display_name )
+		);
 	}
 
 	/**
@@ -199,6 +307,8 @@ final class MentionRenderer {
 		if ( ! post_type_supports( $post->post_type, 'cortext-document' ) ) {
 			return false;
 		}
-		return current_user_can( 'read_post', $id );
+		// `read_post` maps a published post to the `read` capability, which
+		// logged-out visitors lack, so check public visibility first.
+		return is_post_publicly_viewable( $post ) || current_user_can( 'read_post', $id );
 	}
 }

@@ -111,7 +111,7 @@ describe( 'missingRelations', () => {
 		).toEqual( [] );
 	} );
 
-	it( 'says nothing when the target comes in with a page imported first', () => {
+	it( 'says nothing when the target is imported with a page imported first', () => {
 		const { nodes } = buildTree( pages, [
 			...collections,
 			{
@@ -134,7 +134,7 @@ describe( 'missingRelations', () => {
 		).toEqual( [ [ 'tasks', 'projects', 'handbook' ] ] );
 	} );
 
-	it( 'warns when a one-way target comes in with a page imported later', () => {
+	it( 'warns when a one-way target is imported with a page imported later', () => {
 		const { nodes } = buildTree(
 			[ ...pages, { id: 'archive', title: 'Archive', parent_id: '' } ],
 			[
@@ -173,7 +173,7 @@ describe( 'missingRelations', () => {
 		expect( earlier ).toEqual( [] );
 	} );
 
-	it( 'says nothing when a two-way target comes in later', () => {
+	it( 'says nothing when a two-way target is imported later', () => {
 		const { nodes } = buildTree(
 			pages,
 			collections.map( ( collection ) =>

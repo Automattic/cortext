@@ -63,6 +63,15 @@ const SCALAR_COUNT_TYPES = new Set( [
 ] );
 
 function fieldCalculationType( field ) {
+	// A Person property can hold several people, so it counts like a
+	// multi-select. The built-in Created by and Last edited by hold one.
+	if ( field?.cortextType === 'person' && field?.recordId ) {
+		return 'array';
+	}
+	// A formula calculates like its result, as the server does.
+	if ( field?.cortextType === 'formula' ) {
+		return field.cortextQueryType ?? 'text';
+	}
 	return field?.cortextType ?? field?.type ?? 'text';
 }
 
@@ -181,8 +190,11 @@ export function withColumnCalculation( view, fieldId, calculation ) {
 	return nextView;
 }
 
+// A field can count something other than what it filters on: a person
+// property filters by user ID but counts guests too.
 function valuesForField( rows, field ) {
-	return rows.map( ( item ) => field.getValue( { item } ) );
+	const read = field.getCalculationValue ?? field.getValue;
+	return rows.map( ( item ) => read( { item } ) );
 }
 
 function numericValues( values ) {

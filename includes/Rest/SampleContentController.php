@@ -60,7 +60,7 @@ final class SampleContentController {
 
 		return new WP_REST_Response(
 			array(
-				'message' => __( 'Sample content is ready.', 'cortext' ),
+				'message' => __( 'Demo content is ready.', 'cortext' ),
 				'counts'  => $after,
 				'created' => array(
 					'pages'       => max( 0, $after['pages'] - $before['pages'] ),

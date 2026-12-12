@@ -1,11 +1,11 @@
 # Release process
 
-Cortext builds release notes from GitHub milestones. The process is intentionally
-small for now; we can add more steps once we have a regular release cadence.
+Each release ships the plugin to GitHub Releases and WordPress.org, and the Mac
+app to GitHub Releases. Release notes come from the milestone's merged PRs.
 
 ## Milestones
 
--   Milestone titles are version numbers, starting with `0.1.0`.
+-   Milestone titles are version numbers.
 -   Git tags and GitHub Release names use the same version number, without a
     leading `v`.
 -   Milestones do not need due dates.
@@ -19,21 +19,14 @@ small for now; we can add more steps once we have a regular release cadence.
     commit; PRs merged after that belong to the next milestone, even if the
     draft is still waiting to be published or deployed.
 
-The first milestone is `0.1.0`.
-
 ## Versioning
 
 Use the same version number for the plugin header, `readme.txt` stable tag,
 milestone, Git tag, and GitHub Release name.
 
--   `0.1.0` is the first public beta.
--   `0.1.1` is a patch release for the `0.1` beta line.
--   `0.2.0` is the next beta with larger product changes.
--   `1.0.0` is the first stable release.
--   After `1.0.0`, use major releases such as `2.0.0` for incompatible changes.
-
-While Cortext is in `0.x`, treat minor releases as beta release lines and patch
-releases as fixes to the current beta.
+While Cortext is in `0.x`, a minor release (`0.6.0`) is a new beta line and a
+patch release (`0.6.1`) fixes the current one. `1.0.0` will be the first stable
+release; after it, major releases are for incompatible changes.
 
 ## PR labels
 
@@ -229,9 +222,6 @@ To stage a readme-only correction for an existing release:
 pnpm run deploy:wporg -- --version <version> --readme-only
 ```
 
-When we add another distribution channel, such as a desktop update feed, give it
-its own workflow on the same release event.
-
 ## Desktop app
 
 The desktop release builds a signed, notarized arm64 macOS app with
@@ -246,7 +236,14 @@ plugin ZIP:
 Release notes should tell people to move Cortext to Applications; in-place
 updates depend on that.
 
-Before uploading, every build checks that all four files exist. Branch and PR
+Before uploading, Buildkite verifies the signature, notarization, fuses, bundled
+files and PHP binary, then starts the same `.app` with a temporary profile. That
+smoke test connects only to Chromium's renderer through CDP on loopback. It waits
+for the Cortext canvas, confirms that a request without the token gets `403` and
+that a second launch exits, then quits the app and checks that Electron, PHP and
+the runtime port are gone.
+
+Every build also checks that all four files exist. Branch and PR
 builds run the same check and keep the files as Buildkite artifacts, but
 upload nothing. On a tag build, the binaries go up first and `latest-mac.yml`
 last, so apps never see a feed that points at files that aren't there yet.

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 jest.mock( '@wordpress/components', () => {
 	const { createElement, forwardRef } = require( '@wordpress/element' );
@@ -103,5 +103,64 @@ describe( 'MultiselectEdit', () => {
 		fireEvent.click( screen.getByRole( 'button', { name: 'B' } ) );
 
 		expect( onSave ).toHaveBeenCalledWith( [ 'b' ] );
+	} );
+
+	it( 'keeps a toggle made while an earlier save returns', async () => {
+		const elements = [
+			{ value: 'a', label: 'A' },
+			{ value: 'b', label: 'B' },
+			{ value: 'c', label: 'C' },
+			{ value: 'd', label: 'D' },
+		];
+		const saves = [];
+		const onSave = jest.fn(
+			() => new Promise( ( resolve ) => saves.push( resolve ) )
+		);
+		const props = {
+			recordId: 7,
+			elements,
+			onSave,
+			onCancel: jest.fn(),
+			label: 'Tags',
+		};
+		const { rerender } = render(
+			<MultiselectEdit { ...props } value={ [ 'a' ] } />
+		);
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'B' } ) );
+		fireEvent.click( screen.getByRole( 'button', { name: 'C' } ) );
+		// The first save returns and the row takes its value.
+		rerender( <MultiselectEdit { ...props } value={ [ 'a', 'b' ] } /> );
+		await act( async () => saves[ 0 ]( true ) );
+		fireEvent.click( screen.getByRole( 'button', { name: 'D' } ) );
+
+		expect( onSave ).toHaveBeenLastCalledWith( [ 'a', 'b', 'c', 'd' ] );
+	} );
+
+	it( 'goes back to the saved values when a save fails', async () => {
+		const onSave = jest.fn().mockResolvedValue( false );
+		render(
+			<MultiselectEdit
+				recordId={ 7 }
+				value={ [ 'a' ] }
+				elements={ [
+					{ value: 'a', label: 'A' },
+					{ value: 'b', label: 'B' },
+					{ value: 'c', label: 'C' },
+				] }
+				onSave={ onSave }
+				onCancel={ jest.fn() }
+				label="Tags"
+			/>
+		);
+
+		await act( async () =>
+			fireEvent.click( screen.getByRole( 'button', { name: 'B' } ) )
+		);
+		await act( async () =>
+			fireEvent.click( screen.getByRole( 'button', { name: 'C' } ) )
+		);
+
+		expect( onSave ).toHaveBeenLastCalledWith( [ 'a', 'c' ] );
 	} );
 } );

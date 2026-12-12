@@ -133,10 +133,13 @@ function renderRow( overrides = {}, wrapperProps = {} ) {
 const originalError = console.error;
 beforeEach( () => {
 	mockRename.mockReset();
+	mockRename.mockResolvedValue( null );
 	mockDuplicate.mockReset();
+	mockDuplicate.mockResolvedValue( null );
 	mockArchive.mockReset();
 	mockArchive.mockResolvedValue( null );
 	mockTrash.mockReset();
+	mockTrash.mockResolvedValue( null );
 	mockRequestFromActivation.mockReset();
 	jest.spyOn( console, 'error' ).mockImplementation( ( ...args ) => {
 		const first = args[ 0 ];
@@ -255,7 +258,7 @@ describe( 'DocumentRow (hierarchical mode)', () => {
 		const { props } = renderRow();
 		fireEvent.click(
 			screen.getByRole( 'button', {
-				name: 'Add a document inside Hello',
+				name: 'New document inside “Hello”',
 			} )
 		);
 		expect( props.onCreateChild ).toHaveBeenCalledWith( 1 );
@@ -267,7 +270,7 @@ describe( 'DocumentRow (hierarchical mode)', () => {
 		} );
 		fireEvent.click(
 			screen.getByRole( 'button', {
-				name: 'Add a document inside Hello',
+				name: 'New document inside “Hello”',
 			} )
 		);
 		expect( props.onCreateChild ).toHaveBeenCalledWith( 1 );
@@ -282,6 +285,44 @@ describe( 'DocumentRow (hierarchical mode)', () => {
 			} )
 		);
 		expect( props.onCreateChildCollection ).toHaveBeenCalledWith( 1 );
+	} );
+
+	it( 'creates a child document from a page template in the menu', () => {
+		const template = { id: 9, title: 'Brief' };
+		const { container, props } = renderRow( {
+			onCreateBlankChild: jest.fn(),
+			pageTemplates: [ template ],
+			onCreateChildFromTemplate: jest.fn(),
+		} );
+		fireEvent.click( container.querySelector( '.cortext-sidebar__menu' ) );
+		fireEvent.click(
+			screen.getByRole( 'menuitem', {
+				name: 'Add document from “Brief”',
+			} )
+		);
+		expect( props.onCreateChildFromTemplate ).toHaveBeenCalledWith(
+			1,
+			template
+		);
+	} );
+
+	it( 'hides template actions when the experiment is disabled', () => {
+		const { container } = renderRow( {
+			pageTemplates: [ { id: 9, title: 'Brief' } ],
+			onCreateChildFromTemplate: jest.fn(),
+		} );
+		fireEvent.click( container.querySelector( '.cortext-sidebar__menu' ) );
+
+		expect(
+			screen.queryByRole( 'menuitem', {
+				name: 'Add blank document',
+			} )
+		).toBeNull();
+		expect(
+			screen.queryByRole( 'menuitem', {
+				name: 'Add document from “Brief”',
+			} )
+		).toBeNull();
 	} );
 
 	it( 'does not show the child collection action for collections', () => {
@@ -428,22 +469,26 @@ describe( 'DocumentRow (hierarchical mode)', () => {
 		expect( mockArchive ).toHaveBeenCalledWith( props.record );
 	} );
 
-	it( 'shows an error notice when the archive action fails', async () => {
+	it( 'leaves a failed move to Trash to the snackbar the action shows', async () => {
+		mockTrash.mockRejectedValueOnce( new Error( 'Trash failed.' ) );
+		const { container } = renderRow();
+		fireEvent.click( container.querySelector( '.cortext-sidebar__menu' ) );
+		fireEvent.click(
+			screen.getByRole( 'menuitem', { name: 'Move to Trash' } )
+		);
+
+		await waitFor( () => expect( mockTrash ).toHaveBeenCalled() );
+		expect( select( noticesStore ).getNotices() ).toEqual( [] );
+	} );
+
+	it( 'leaves a failed archive to the snackbar the action shows', async () => {
 		mockArchive.mockRejectedValueOnce( new Error( 'Archive failed.' ) );
 		const { container } = renderRow();
 		fireEvent.click( container.querySelector( '.cortext-sidebar__menu' ) );
 		fireEvent.click( screen.getByRole( 'menuitem', { name: 'Archive' } ) );
 
-		await waitFor( () =>
-			expect( select( noticesStore ).getNotices() ).toEqual( [
-				expect.objectContaining( {
-					id: 'cortext-document-archive-error',
-					status: 'error',
-					type: 'snackbar',
-					content: 'Archive failed.',
-				} ),
-			] )
-		);
+		await waitFor( () => expect( mockArchive ).toHaveBeenCalled() );
+		expect( select( noticesStore ).getNotices() ).toEqual( [] );
 	} );
 
 	it( 'invokes the document layer rename action when the inline editor commits', () => {

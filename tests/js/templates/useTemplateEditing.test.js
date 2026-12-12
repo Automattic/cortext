@@ -1,0 +1,248 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
+
+jest.mock( '@wordpress/core-data', () => ( {
+	useEntityRecord: jest.fn(),
+} ) );
+jest.mock( '../../../src/hooks/useCollectionFields', () => jest.fn() );
+jest.mock( '../../../src/templates/actions', () => ( {
+	...jest.requireActual( '../../../src/templates/actions' ),
+	saveTemplateFieldValues: jest.fn(),
+} ) );
+
+import { useEntityRecord } from '@wordpress/core-data';
+import useCollectionFields from '../../../src/hooks/useCollectionFields';
+import { saveTemplateFieldValues } from '../../../src/templates/actions';
+import useTemplateEditing from '../../../src/templates/useTemplateEditing';
+
+const collection = {
+	id: 210,
+	title: { raw: 'Tasks' },
+	meta: { cortext_singular_name: 'Task' },
+};
+const fields = [
+	{ id: 'field-1', label: 'Status' },
+	{ id: 'field-2', label: 'Priority' },
+	{ id: 'field-3', label: 'Total', editable: false },
+];
+
+function rowTemplate( values = {} ) {
+	return {
+		id: 123,
+		type: 'crtxt_template',
+		title: { raw: 'Bug report' },
+		meta: {
+			cortext_template_kind: 'row',
+			cortext_template_collection_id: 210,
+			cortext_template_field_values: values,
+		},
+	};
+}
+
+beforeEach( () => {
+	useEntityRecord.mockImplementation( ( _kind, _name, id ) => ( {
+		record: id === 210 ? collection : null,
+	} ) );
+	useCollectionFields.mockReturnValue( { fields } );
+	saveTemplateFieldValues.mockReset();
+} );
+
+describe( 'useTemplateEditing', () => {
+	it( 'is off for anything but a template', () => {
+		const { result } = renderHook( () => useTemplateEditing( null ) );
+
+		expect( result.current.isTemplate ).toBe( false );
+		expect( result.current.collectionId ).toBe( null );
+		expect( useCollectionFields ).toHaveBeenLastCalledWith( null );
+	} );
+
+	it( "gives a row template its collection's trait and the properties it can fill in", () => {
+		const template = rowTemplate( { 'field-1': 'todo' } );
+		const { result } = renderHook( () => useTemplateEditing( template ) );
+
+		expect( result.current ).toEqual(
+			expect.objectContaining( {
+				isTemplate: true,
+				isRowTemplate: true,
+				collectionId: 210,
+				collection,
+				traits: [ { id: 210, title: 'Tasks', singular_name: 'Task' } ],
+			} )
+		);
+		// System properties, rollups and formulas can't be filled in.
+		expect( result.current.fields.map( ( field ) => field.id ) ).toEqual( [
+			'field-1',
+			'field-2',
+		] );
+		expect( result.current.fallbackRecord.meta ).toEqual( {
+			'field-1': 'todo',
+		} );
+	} );
+
+	it( 'gives a template of the sidebar no properties or defaults', () => {
+		const { result } = renderHook( () =>
+			useTemplateEditing( {
+				id: 9,
+				type: 'crtxt_template',
+				meta: {
+					cortext_template_kind: 'page',
+					cortext_template_field_values: { 'field-1': 'stale' },
+				},
+			} )
+		);
+
+		expect( result.current.isRowTemplate ).toBe( false );
+		expect( result.current.fields ).toEqual( [] );
+		expect( result.current.traits ).toEqual( [] );
+		expect( result.current.fallbackRecord.meta ).toEqual( {} );
+		expect( result.current.mutationContext.saveRowField ).toBe( null );
+	} );
+
+	it( 'saves property changes in order, each on top of the one before', async () => {
+		let finishFirst;
+		saveTemplateFieldValues
+			.mockImplementationOnce(
+				( _id, values ) =>
+					new Promise( ( resolve ) => {
+						finishFirst = () => resolve( values );
+					} )
+			)
+			.mockImplementation( async ( _id, values ) => values );
+		const template = rowTemplate( { 'field-1': 'todo' } );
+		const { result } = renderHook( () => useTemplateEditing( template ) );
+		const { saveRowField } = result.current.mutationContext;
+
+		let first;
+		let second;
+		act( () => {
+			first = saveRowField( 123, 'field-1', 'open' );
+			second = saveRowField( 123, 'field-2', 'high' );
+		} );
+		await waitFor( () =>
+			expect( saveTemplateFieldValues ).toHaveBeenCalledTimes( 1 )
+		);
+		expect( saveTemplateFieldValues ).toHaveBeenNthCalledWith( 1, 123, {
+			'field-1': 'open',
+		} );
+
+		await act( async () => {
+			finishFirst();
+			await first;
+			await second;
+		} );
+		expect( saveTemplateFieldValues ).toHaveBeenNthCalledWith( 2, 123, {
+			'field-1': 'open',
+			'field-2': 'high',
+		} );
+	} );
+
+	it( 'shows a property being saved before the save lands', async () => {
+		saveTemplateFieldValues.mockReturnValue( new Promise( () => {} ) );
+		const template = rowTemplate( { 'field-1': 'todo' } );
+		const { result } = renderHook( () => useTemplateEditing( template ) );
+
+		act( () => {
+			result.current.mutationContext.saveRowField(
+				123,
+				'field-1',
+				'open'
+			);
+		} );
+
+		await waitFor( () =>
+			expect( result.current.fallbackRecord.meta ).toEqual( {
+				'field-1': 'open',
+			} )
+		);
+	} );
+
+	it( 'keeps saving after a failed save', async () => {
+		saveTemplateFieldValues
+			.mockRejectedValueOnce( new Error( 'Nope' ) )
+			.mockImplementation( async ( _id, values ) => values );
+		const template = rowTemplate();
+		const { result } = renderHook( () => useTemplateEditing( template ) );
+		const { saveRowField } = result.current.mutationContext;
+
+		await act( async () => {
+			await expect(
+				saveRowField( 123, 'field-1', 'open' )
+			).rejects.toThrow( 'Nope' );
+			await saveRowField( 123, 'field-2', 'high' );
+		} );
+
+		// The failed value isn't stored, so the next save leaves it out.
+		expect( saveTemplateFieldValues ).toHaveBeenLastCalledWith( 123, {
+			'field-2': 'high',
+		} );
+		expect( result.current.fallbackRecord.meta ).toEqual( {} );
+	} );
+
+	it( "keeps one template's unsaved values out of the next one", async () => {
+		saveTemplateFieldValues.mockReturnValue( new Promise( () => {} ) );
+		const { result, rerender } = renderHook(
+			( { template } ) => useTemplateEditing( template ),
+			{ initialProps: { template: rowTemplate( { 'field-1': 'todo' } ) } }
+		);
+
+		act( () => {
+			result.current.mutationContext.saveRowField(
+				123,
+				'field-1',
+				'open'
+			);
+		} );
+		await waitFor( () =>
+			expect( result.current.fallbackRecord.meta ).toEqual( {
+				'field-1': 'open',
+			} )
+		);
+
+		rerender( {
+			template: {
+				...rowTemplate( { 'field-2': 'low' } ),
+				id: 456,
+			},
+		} );
+
+		expect( result.current.fallbackRecord.meta ).toEqual( {
+			'field-2': 'low',
+		} );
+	} );
+
+	it( 'drops a failed value saved before switching away', async () => {
+		let failFirst;
+		saveTemplateFieldValues.mockImplementationOnce(
+			() =>
+				new Promise( ( resolve, reject ) => {
+					failFirst = () => reject( new Error( 'Nope' ) );
+				} )
+		);
+		const first = rowTemplate( { 'field-1': 'todo' } );
+		const { result, rerender } = renderHook(
+			( { template } ) => useTemplateEditing( template ),
+			{ initialProps: { template: first } }
+		);
+
+		let request;
+		act( () => {
+			request = result.current.mutationContext.saveRowField(
+				123,
+				'field-1',
+				'open'
+			);
+		} );
+		await waitFor( () =>
+			expect( saveTemplateFieldValues ).toHaveBeenCalled()
+		);
+		rerender( { template: { ...rowTemplate(), id: 456 } } );
+		await act( async () => {
+			failFirst();
+			await expect( request ).rejects.toThrow( 'Nope' );
+		} );
+		rerender( { template: first } );
+
+		expect( result.current.fallbackRecord.meta ).toEqual( {
+			'field-1': 'todo',
+		} );
+	} );
+} );

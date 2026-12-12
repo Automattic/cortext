@@ -22,14 +22,17 @@ use Cortext\Documents\KindOfBackfill;
 use Cortext\Editor\DocumentCoverBlock;
 use Cortext\Editor\DocumentIconBlock;
 use Cortext\Editor\DocumentPropertiesBlock;
+use Cortext\Editor\PropertyBindings;
 use Cortext\Editor\RevisionMetaFormat;
 use Cortext\Editor\RevisionThrottle;
+use Cortext\Fields\PropertyText;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\FieldValueIndex;
 use Cortext\Frontend\AdminBar;
 use Cortext\Frontend\Assets;
 use Cortext\Frontend\DesktopDocumentLinks;
 use Cortext\Frontend\MentionRenderer;
+use Cortext\Frontend\PropertyRenderer;
 use Cortext\Frontend\Template;
 use Cortext\Frontend\ToDoListRenderer;
 use Cortext\Media\CortextMedia;
@@ -41,8 +44,10 @@ use Cortext\PostType\DocumentLastEditor;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\DocumentWriteGuard;
 use Cortext\PostType\Field;
+use Cortext\PostType\Template as TemplatePostType;
 use Cortext\PostType\TrashCascade;
 use Cortext\Rest\BacklinksController;
+use Cortext\Rest\CollectionsController;
 use Cortext\Rest\DocumentLocatorController;
 use Cortext\Rest\DocumentsController;
 use Cortext\Rest\ExperimentsController;
@@ -51,12 +56,14 @@ use Cortext\Rest\FieldsController;
 use Cortext\Rest\ImportsController;
 use Cortext\Rest\NotionController;
 use Cortext\Rest\NotionExportController;
+use Cortext\Rest\PeopleController;
 use Cortext\Rest\PostLocksController;
 use Cortext\Rest\RecentsController;
 use Cortext\Rest\RestoreRevisionController;
 use Cortext\Rest\RowsController;
 use Cortext\Rest\SampleContentController;
 use Cortext\Rest\SidebarTreePreferencesController;
+use Cortext\Rest\TemplatesController;
 use Cortext\Rest\TourController;
 use Cortext\Rest\TraitsController;
 use Cortext\Rest\WorkspaceHomeController;
@@ -76,6 +83,7 @@ final class Plugin {
 	}
 
 	public function boot(): void {
+
 		( new IndexedDefaultMetadata() )->register();
 		( new Screen() )->register();
 		( new Document() )->register();
@@ -85,6 +93,7 @@ final class Plugin {
 		( new UniqueIdField() )->register();
 		( new MentionTaxonomy() )->register();
 		( new Field() )->register();
+		( new TemplatePostType() )->register();
 		( new FieldValueIndex() )->register();
 
 		( new DocumentWriteGuard() )->register();
@@ -106,10 +115,14 @@ final class Plugin {
 		( new DocumentIconBlock() )->register();
 		( new DocumentCoverBlock() )->register();
 		( new DocumentPropertiesBlock() )->register();
+		$property_text = new PropertyText();
+		( new PropertyBindings( $property_text ) )->register();
 		( new FavoritesController() )->register();
 		( new FieldsController() )->register();
 		( new ImportsController() )->register();
 		( new BacklinksController() )->register();
+		( new PeopleController() )->register();
+		( new CollectionsController() )->register();
 		( new DocumentLocatorController() )->register();
 		( new DocumentsController( null, $trash_cascade, $archive_cascade ) )->register();
 		( new RestoreRevisionController() )->register();
@@ -119,6 +132,7 @@ final class Plugin {
 		( new RowsController() )->register();
 		( new SampleContentController() )->register();
 		( new SidebarTreePreferencesController() )->register();
+		( new TemplatesController() )->register();
 		( new TourController() )->register();
 		( new TraitsController() )->register();
 		( new WorkspaceHomeController() )->register();
@@ -126,6 +140,7 @@ final class Plugin {
 		( new NotionExportController() )->register();
 		( new AdminBar() )->register();
 		( new MentionRenderer() )->register();
+		( new PropertyRenderer( $property_text ) )->register();
 		( new ToDoListRenderer() )->register();
 		( new Template() )->register();
 		( new DesktopDocumentLinks() )->register();

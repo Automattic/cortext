@@ -348,12 +348,12 @@ final class Test_Rest_Notion_Page_Import extends BaseTestCase {
 			}
 		}
 		$this->assertGreaterThan( 0, $people );
-		$this->assertSame( 'text', get_post_meta( $people, 'type', true ) );
+		$this->assertSame( 'person', get_post_meta( $people, 'type', true ) );
 
 		$row = $this->document( self::ROW_1 );
 		$this->assertContains( $collection, ( new \Cortext\Documents() )->membership_ids( $row ) );
 		// A person Notion can't name is left out.
-		$this->assertSame( 'Ada, Grace', get_post_meta( $row, "field-{$people}", true ) );
+		$this->assertSame( array( 'Ada', 'Grace' ), array_column( \Cortext\FieldValues\PersonGuests::read( $row, $people ), 'name' ) );
 		$this->assertStringContainsString( '<p>Worth a read.</p>', $this->content( self::ROW_1 ) );
 	}
 

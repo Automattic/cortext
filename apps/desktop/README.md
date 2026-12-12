@@ -24,7 +24,7 @@ below).
 First time, from the repo root:
 
 ```sh
-npm install
+pnpm install
 npm --prefix apps/desktop install
 npm --prefix apps/desktop run snapshot
 ```
@@ -155,7 +155,7 @@ runtime:caddy`. `php-fpm` itself still needs to come from `PATH` or
 
 ## Package it
 
-Build an unsigned macOS DMG:
+Build a macOS DMG. Local builds are unsigned unless you set up a signing environment; release builds are signed and notarized on Buildkite (see [Releasing](#releasing)).
 
 ```sh
 npm --prefix apps/desktop run runtime:php
@@ -170,7 +170,7 @@ and PHP binary first. `CORTEXT_DESKTOP_DISTRIBUTION=1` keeps the autologin and
 update-lock mu-plugins in the snapshot, but drops the timing and runtime-probe
 helpers used for development and benchmarks.
 
-The DMG is not signed, so macOS blocks it on first launch. Open it once from
+An unsigned DMG gets blocked by macOS on first launch. Open it once from
 System Settings > Privacy & Security > "Open Anyway", or run
 `xattr -dr com.apple.quarantine /Applications/Cortext.app`.
 
@@ -194,9 +194,6 @@ Cortext refreshes the bundled files in the extracted site, keeps the user's
 database and uploads, and lets WordPress run any database upgrade on the next
 load.
 
-Release builds are arm64-only, signed, and notarized on Buildkite. Local builds
-remain unsigned unless you provide a signing environment.
-
 Inspect an already built `.app` with:
 
 ```sh
@@ -211,17 +208,7 @@ confirms that the PHP binary is executable and arm64.
 
 ## Releasing
 
-`.github/workflows/release.yml` is the entry point; run it from the Actions tab.
-It builds the plugin ZIP, validates the milestone, writes release notes, and
-creates or updates the draft GitHub Release. Buildkite owns the macOS desktop
-DMG: the release tag build builds the arm64 PHP runtime, builds the distribution
-snapshot, runs electron-builder, signs and notarizes the app, and uploads the
-DMG to the same Release. Before uploading, Buildkite verifies the signature,
-notarization, fuses, bundled files, and PHP binary, then starts the same `.app`
-with a temporary profile. The packaged-app smoke test connects only to
-Chromium's renderer through CDP on loopback. It waits for the Cortext canvas,
-confirms that a request without the token gets `403` and a second launch exits,
-then quits the app and checks that Electron, PHP, and the runtime port are gone.
+Desktop releases ship with the plugin release. [Release process](../../docs/release.md#desktop-app) covers the build, what it uploads, and how to retry an upload.
 
 ## Performance
 
@@ -281,6 +268,13 @@ and canvas rendering.
   extracted site on every launch, so older local sites get the same lock.
 - `mu-plugins/cortext-timing.php`: emits the local `Server-Timing` value
   used by the desktop runtime benchmark.
+- `mu-plugins/cortext-runtime-probe.php`: reports the `php -S` runtime's
+  tuning state, for benchmarks. Left out of distribution builds.
+- `Caddyfile.php-fpm` and `Caddyfile.frankenphp`: Caddy configs for the
+  experimental `php-fpm` and FrankenPHP runtimes.
+- `preload.php`, `preload-manifest.php` and `object-cache-apcu.php`:
+  experiments with OPcache preloading and an APCu object cache, off unless
+  you turn them on (`CORTEXT_DESKTOP_OBJECT_CACHE=apcu` for the cache).
 
 The `sqlite-database-integration` plugin and its `db.php` drop-in are
 downloaded during `npm run snapshot`, not vendored in git.

@@ -24,6 +24,8 @@ use Cortext\Theming\Preferences;
 
 final class Screen {
 
+	// Who can open the workspace. Mentions treat these users as members.
+	public const CAPABILITY     = 'edit_posts';
 	public const MENU_SLUG      = 'cortext';
 	public const HOOK_SUFFIX    = 'toplevel_page_' . self::MENU_SLUG;
 	private const SCRIPT_HANDLE = 'cortext-shell';
@@ -44,7 +46,7 @@ final class Screen {
 		add_menu_page(
 			__( 'Cortext', 'cortext' ),
 			__( 'Cortext', 'cortext' ),
-			'edit_posts',
+			self::CAPABILITY,
 			self::MENU_SLUG,
 			array( $this, 'render' ),
 			'dashicons-welcome-write-blog',
@@ -201,6 +203,10 @@ final class Screen {
 			),
 			$editor_settings['postLockUtils']
 		);
+		// One screen edits every document, so core can't tie block bindings to
+		// a post and turns their picker off. Anyone who can edit documents may
+		// bind their blocks; read-only documents stay locked by the editor.
+		$editor_settings['canUpdateBlockBindings'] = current_user_can( 'edit_posts' );
 
 		// The block editor iframe only sees stylesheets listed in
 		// `editor_settings.styles`. Webpack splits Cortext's CSS into

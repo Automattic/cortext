@@ -27,19 +27,23 @@ use Cortext\Fields\FieldTypeRegistry;
 use Cortext\Fields\OptionGroups;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\FieldValueReadQuery;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\TextValue;
+use Cortext\Mention\People;
 use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentLastEditor;
 use Cortext\Relations;
+use Cortext\Runtime\Features;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
 use WP_Post;
 use WP_Query;
 use WP_REST_Request;
 use WP_REST_Response;
+use WP_User;
 
 final class RowsController {
 
@@ -204,6 +208,12 @@ final class RowsController {
 							'default' => 'edit',
 							'enum'    => array( 'view', 'edit' ),
 						),
+						// SavedViewToken::PARAM: a published view's saved
+						// filters, signed when the page rendered.
+						'saved_view'   => array(
+							'type'    => 'string',
+							'default' => '',
+						),
 					),
 				),
 			)
@@ -288,6 +298,11 @@ final class RowsController {
 			);
 		}
 
+		$saved_view = $this->apply_saved_view( $request, $collection_id );
+		if ( is_wp_error( $saved_view ) ) {
+			return $saved_view;
+		}
+
 		$field_ids           = Document::collection_field_ids( $collection->ID );
 		$requested_fields    = $request->get_param( 'fields' );
 		$formatted_field_ids = is_array( $requested_fields )
@@ -295,12 +310,11 @@ final class RowsController {
 			: $field_ids;
 		$row_query           = new RowsFilterQuery();
 		$field_schema        = $row_query->field_schema_for( $collection_id );
-		$fields              = $this->field_definitions( $field_ids );
+		$fields              = $this->field_definitions( $field_ids, $field_schema );
 
 		$calculation_requests = $this->validated_calculations(
 			$request->get_param( 'calculations' ),
-			$field_schema,
-			$collection_id
+			$field_schema
 		);
 		if ( is_wp_error( $calculation_requests ) ) {
 			return $calculation_requests;
@@ -342,10 +356,7 @@ final class RowsController {
 					$field_schema
 				);
 			}
-			return new WP_REST_Response(
-				$response,
-				200
-			);
+			return $this->with_public_cache_headers( new WP_REST_Response( $response, 200 ), $request );
 		}
 
 		$sort_validation = $row_query->validate_sort(
@@ -450,9 +461,11 @@ final class RowsController {
 
 		// Keep row-formatting metadata local to this rows response. Passing the
 		// context through the helpers avoids stale state in CLI and test runs.
-		$ctx              = new RowFormatContext();
-		$ctx->field_types = $this->field_types_map( $formatted_field_ids );
-		$multi_field_ids  = $this->multi_value_field_ids_from( $ctx->field_types );
+		$ctx                 = new RowFormatContext();
+		$ctx->field_types    = $this->field_types_map( $formatted_field_ids );
+		$ctx->person_avatars = $this->person_avatars_for( $request );
+		$ctx->guest_emails   = 'edit' === (string) $request->get_param( 'context' );
+		$multi_field_ids     = $this->multi_value_field_ids_from( $ctx->field_types );
 
 		$sidecar_result = ( new FieldValueReadQuery() )->query_rows(
 			$collection_id,
@@ -488,19 +501,19 @@ final class RowsController {
 			$total_pages = (int) $query->max_num_pages;
 		}
 
+		// Prime related rows once before formatting. Relation chips need post
+		// objects, and rollups and formulas reading a relation need post meta.
+		$related_ids = $this->collect_related_row_ids( $posts, $formatted_field_ids, $ctx );
+		if ( count( $related_ids ) > 0 ) {
+			_prime_post_caches( $related_ids, false, true );
+		}
+
 		FormulaMaterializer::recompute_posts( $collection_id, $posts );
 
 		// Prime the user object cache once before mapping rows so per-row
 		// display name lookups in format_row hit the cache instead of
 		// running N+1 queries.
-		$this->prime_user_cache( $posts );
-
-		// Prime related rows once before formatting. Relation chips need post
-		// objects, and rollups need post meta.
-		$related_ids = $this->collect_related_row_ids( $posts, $formatted_field_ids, $ctx );
-		if ( count( $related_ids ) > 0 ) {
-			_prime_post_caches( $related_ids, false, true );
-		}
+		$this->prime_user_cache( $posts, $ctx );
 
 		$rows = array_map(
 			function ( WP_Post $post ) use ( $formatted_field_ids, $multi_field_ids, $ctx ) {
@@ -530,7 +543,45 @@ final class RowsController {
 			);
 		}
 
-		return new WP_REST_Response( $response, 200 );
+		return $this->with_public_cache_headers( new WP_REST_Response( $response, 200 ), $request );
+	}
+
+	/**
+	 * Swaps in the filters of a signed saved view, so every read path below
+	 * sees them as if the request had sent them.
+	 *
+	 * @param WP_REST_Request $request       Full request object.
+	 * @param int             $collection_id Collection post ID.
+	 * @return true|WP_Error
+	 */
+	private function apply_saved_view( WP_REST_Request $request, int $collection_id ): bool|WP_Error {
+		$token = (string) $request->get_param( SavedViewToken::PARAM );
+		if ( '' === $token ) {
+			return true;
+		}
+
+		$saved = SavedViewToken::read( $collection_id, $token );
+		if ( is_wp_error( $saved ) ) {
+			return $saved;
+		}
+
+		$request->set_param( 'filters', $saved['filters'] );
+		return true;
+	}
+
+	/**
+	 * Lets browsers and page caches keep a logged-out visitor's rows for a
+	 * short while. Logged-in requests keep core's no-cache headers.
+	 *
+	 * @param WP_REST_Response $response Rows response.
+	 * @param WP_REST_Request  $request  Full request object.
+	 * @return WP_REST_Response
+	 */
+	private function with_public_cache_headers( WP_REST_Response $response, WP_REST_Request $request ): WP_REST_Response {
+		if ( 'view' === $request->get_param( 'context' ) && ! is_user_logged_in() ) {
+			$response->header( 'Cache-Control', 'public, max-age=60, stale-while-revalidate=300' );
+		}
+		return $response;
 	}
 
 	/**
@@ -700,7 +751,26 @@ final class RowsController {
 			$request->get_param( 'group' )
 		);
 
-		return $scope->run( $query_args );
+		$query = $scope->run( $query_args );
+
+		// WP_Query skips the count when the page is empty, so a page past the
+		// end reports 0 rows in total. Count on the first page instead, as
+		// core's posts controller does, so the client can step back.
+		if ( $query->found_posts < 1 && $query_args['paged'] > 1 ) {
+			$count_query          = $scope->run(
+				array_merge(
+					$query_args,
+					array(
+						'paged'  => 1,
+						'fields' => 'ids',
+					)
+				)
+			);
+			$query->found_posts   = $count_query->found_posts;
+			$query->max_num_pages = $count_query->max_num_pages;
+		}
+
+		return $query;
 	}
 
 	/**
@@ -856,12 +926,14 @@ final class RowsController {
 	/**
 	 * Validates the requested `calculations[field-id]=operation` map.
 	 *
-	 * @param mixed $raw           Raw request value.
-	 * @param array $field_schema  Field schema from RowsFilterQuery.
-	 * @param int   $collection_id Collection post ID for errors.
+	 * Drops calculations for unknown fields and calculations the field's
+	 * type does not offer.
+	 *
+	 * @param mixed $raw          Raw request value.
+	 * @param array $field_schema Field schema from RowsFilterQuery.
 	 * @return array<string,string>|WP_Error
 	 */
-	private function validated_calculations( mixed $raw, array $field_schema, int $collection_id ): array|WP_Error {
+	private function validated_calculations( mixed $raw, array $field_schema ): array|WP_Error {
 		if ( null === $raw || array() === $raw || '' === $raw ) {
 			return array();
 		}
@@ -879,30 +951,13 @@ final class RowsController {
 			$field_key   = (string) $field_key;
 			$calculation = (string) $calculation;
 
-			if ( ! isset( $schema[ $field_key ] ) ) {
-				return new WP_Error(
-					'cortext_invalid_calculation_field',
-					sprintf(
-						/* translators: 1: field key, 2: collection ID */
-						__( 'Field "%1$s" cannot be calculated for collection %2$d.', 'cortext' ),
-						$field_key,
-						$collection_id
-					),
-					array( 'status' => 400 )
-				);
-			}
-
-			if ( ! $this->is_calculation_available( $schema[ $field_key ], $calculation ) ) {
-				return new WP_Error(
-					'cortext_invalid_calculation',
-					sprintf(
-						/* translators: 1: calculation key, 2: field key */
-						__( 'Calculation "%1$s" is not available for field "%2$s".', 'cortext' ),
-						$calculation,
-						$field_key
-					),
-					array( 'status' => 400 )
-				);
+			// A saved view can keep a calculation its column no longer
+			// offers. Leave it out rather than fail the whole read.
+			if (
+				! isset( $schema[ $field_key ] ) ||
+				! $this->is_calculation_available( $schema[ $field_key ], $calculation )
+			) {
+				continue;
 			}
 
 			$requests[ $field_key ] = $calculation;
@@ -968,9 +1023,11 @@ final class RowsController {
 
 		$ctx              = new RowFormatContext();
 		$ctx->field_types = $this->field_types_map( $custom_field_ids );
-		$multi_field_ids  = $this->multi_value_field_ids_from( $ctx->field_types );
+		// Calculations only ask whether a row has anyone.
+		$ctx->person_avatars = false;
+		$multi_field_ids     = $this->multi_value_field_ids_from( $ctx->field_types );
 
-		$this->prime_user_cache( $posts );
+		$this->prime_user_cache( $posts, $ctx );
 		$related_ids = $this->collect_related_row_ids( $posts, $custom_field_ids, $ctx );
 		if ( count( $related_ids ) > 0 ) {
 			_prime_post_caches( $related_ids, false, true );
@@ -1052,6 +1109,11 @@ final class RowsController {
 		}
 		if ( 'files' === $field_type ) {
 			return $this->format_files_value( $post->ID, $field_id );
+		}
+		if ( 'person' === $field_type ) {
+			// The people the cell shows, guests included and deleted users
+			// left out, like the person field's `getCalculationValue` in JS.
+			return $this->format_person_value( $post->ID, $field_id, $ctx );
 		}
 		return $this->format_typed_value(
 			$post->ID,
@@ -1734,7 +1796,7 @@ final class RowsController {
 	private function multi_value_field_ids_from( array $field_types ): array {
 		$multi = array();
 		foreach ( $field_types as $field_id => $field_type ) {
-			if ( in_array( $field_type, array( 'multiselect', 'files' ), true )
+			if ( in_array( $field_type, array( 'multiselect', 'files', 'person' ), true )
 				|| ( 'relation' === $field_type && Relations::relation_is_multiple( $field_id ) ) ) {
 				$multi[ $field_id ] = true;
 			}
@@ -1789,7 +1851,7 @@ final class RowsController {
 				}
 			}
 			foreach ( $files_field_ids as $files_field_id ) {
-				foreach ( $this->stored_attachment_ids( $post->ID, $files_field_id ) as $attachment_id ) {
+				foreach ( $this->stored_ids( $post->ID, $files_field_id ) as $attachment_id ) {
 					$ids[ $attachment_id ] = true;
 				}
 			}
@@ -1911,6 +1973,8 @@ final class RowsController {
 					$hydrated[ $key ] = $this->compute_rollup_value( $post->ID, $field_id, $ctx );
 				} elseif ( 'files' === $field_type ) {
 					$hydrated[ $key ] = $this->format_files_value( $post->ID, $field_id );
+				} elseif ( 'person' === $field_type ) {
+					$hydrated[ $key ] = $this->format_person_value( $post->ID, $field_id, $ctx );
 				} elseif ( 'formula' === $field_type ) {
 					$hydrated[ $key ] = $this->format_typed_value(
 						$post->ID,
@@ -1933,6 +1997,41 @@ final class RowsController {
 
 		$response->set_data( $data );
 		return $response;
+	}
+
+	/**
+	 * Returns a row's typed values: one entry per field of every collection
+	 * the row shows, keyed by field id, plus the system fields. They are the
+	 * values the row REST response carries, read through the same filter, for
+	 * server-side callers such as property bindings.
+	 *
+	 * @param WP_Post $post    Row post.
+	 * @param string  $context `view` for public output, `edit` for editors.
+	 * @return array{fields:array<int,mixed>,system:array<string,string>}|null
+	 *         Null when the post is not a row the viewer can read fields of.
+	 */
+	public function typed_values_for_row( WP_Post $post, string $context = 'view' ): ?array {
+		$request = new WP_REST_Request( 'GET' );
+		$request->set_param( 'context', $context );
+		$data = $this->filter_rest_prepare_row( new WP_REST_Response( array() ), $post, $request )->get_data();
+		if ( ! isset( $data['created_at'] ) || ! array_key_exists( 'cover', $data ) ) {
+			return null;
+		}
+
+		$fields = array();
+		foreach ( $data['cortext_hydrated_meta'] ?? array() as $key => $value ) {
+			$fields[ (int) substr( (string) $key, strlen( 'field-' ) ) ] = $value;
+		}
+
+		return array(
+			'fields' => $fields,
+			'system' => array(
+				'created_at'  => (string) $data['created_at'],
+				'modified_at' => (string) $data['modified_at'],
+				'created_by'  => (string) $data['created_by'],
+				'modified_by' => (string) $data['modified_by'],
+			),
+		);
 	}
 
 	/**
@@ -1973,6 +2072,8 @@ final class RowsController {
 				$meta[ $key ] = $this->compute_rollup_value( $post->ID, $field_id, $ctx );
 			} elseif ( 'files' === $field_type ) {
 				$meta[ $key ] = $this->format_files_value( $post->ID, $field_id );
+			} elseif ( 'person' === $field_type ) {
+				$meta[ $key ] = $this->format_person_value( $post->ID, $field_id, $ctx );
 			} elseif ( 'formula' === $field_type ) {
 				$meta[ $key ] = $this->format_typed_value(
 					$post->ID,
@@ -2051,13 +2152,13 @@ final class RowsController {
 	}
 
 	/**
-	 * Reads the attachment IDs stored in a files field, in their saved order.
+	 * Reads the IDs stored in a files or person field, in their saved order.
 	 *
 	 * @param int $row_id   Row post ID.
-	 * @param int $field_id Files field post ID.
+	 * @param int $field_id Files or person field post ID.
 	 * @return int[]
 	 */
-	private function stored_attachment_ids( int $row_id, int $field_id ): array {
+	private function stored_ids( int $row_id, int $field_id ): array {
 		return array_values(
 			array_filter(
 				array_map( 'intval', get_post_meta( $row_id, Relations::meta_key( $field_id ), false ) ),
@@ -2078,7 +2179,7 @@ final class RowsController {
 	 */
 	private function format_files_value( int $row_id, int $field_id ): array {
 		$files = array();
-		foreach ( $this->stored_attachment_ids( $row_id, $field_id ) as $attachment_id ) {
+		foreach ( $this->stored_ids( $row_id, $field_id ) as $attachment_id ) {
 			$attachment = get_post( $attachment_id );
 			if ( ! $attachment instanceof WP_Post
 				|| 'attachment' !== $attachment->post_type
@@ -2108,6 +2209,56 @@ final class RowsController {
 	}
 
 	/**
+	 * Formats a person value as the people it names: users in stored order,
+	 * then guests (people without an account), with `id` 0 and `guest`
+	 * true. Users that no longer exist are left out.
+	 *
+	 * @param int                   $row_id   Row post ID.
+	 * @param int                   $field_id Person field post ID.
+	 * @param RowFormatContext|null $ctx      Formatting context, which says whether avatars show.
+	 * @return array<int,array{id:int,name:string,avatar:string,guest?:bool,email?:string}>
+	 */
+	private function format_person_value( int $row_id, int $field_id, ?RowFormatContext $ctx = null ): array {
+		$avatars = $ctx?->person_avatars ?? true;
+		$people  = array();
+		foreach ( $this->stored_ids( $row_id, $field_id ) as $user_id ) {
+			$user = get_userdata( $user_id );
+			if ( $user instanceof WP_User ) {
+				$people[] = $avatars ? People::format( $user ) : array(
+					'id'     => (int) $user->ID,
+					'name'   => (string) $user->display_name,
+					'avatar' => '',
+				);
+			}
+		}
+		foreach ( PersonGuests::read( $row_id, $field_id ) as $guest ) {
+			$person = array(
+				'id'     => 0,
+				'guest'  => true,
+				'name'   => $guest['name'],
+				'avatar' => '',
+			);
+			if ( ( $ctx?->guest_emails ?? false ) && isset( $guest['email'] ) ) {
+				$person['email'] = $guest['email'];
+			}
+			$people[] = $person;
+		}
+		return $people;
+	}
+
+	/**
+	 * Whether person values in this response carry avatars. The editor always
+	 * shows them; published pages follow the person mentions setting.
+	 *
+	 * @param WP_REST_Request|null $request REST request being answered.
+	 */
+	private function person_avatars_for( ?WP_REST_Request $request ): bool {
+		return null === $request
+			|| 'view' !== (string) $request->get_param( 'context' )
+			|| Features::PERSON_MENTIONS_AVATAR === ( new Features() )->public_person_mentions();
+	}
+
+	/**
 	 * Returns the formatter context shared by rows in one core REST request.
 	 *
 	 * @param WP_REST_Request|null $request       REST request used to prepare the post.
@@ -2123,6 +2274,9 @@ final class RowsController {
 			? $this->rest_prepare_format_contexts[ $request ]
 			: array();
 		$ctx      = $contexts[ $collection_id ] ?? new RowFormatContext();
+
+		$ctx->person_avatars = $this->person_avatars_for( $request );
+		$ctx->guest_emails   = null !== $request && 'edit' === (string) $request->get_param( 'context' );
 		foreach ( $field_ids as $field_id ) {
 			if ( ! isset( $ctx->field_types[ $field_id ] ) ) {
 				$ctx->field_types[ $field_id ] = (string) get_post_meta( $field_id, 'type', true );
@@ -2393,22 +2547,28 @@ final class RowsController {
 	}
 
 	/**
-	 * Pre-populates the user object cache with every author and last-editor
-	 * referenced by the current row page, so per-row `get_userdata` calls in
-	 * `format_row` resolve from cache. Without this, display name lookup is
-	 * N+1 on cold caches; with it, two batch queries cover any row count.
+	 * Pre-populates the user object cache with every author, last editor and
+	 * person value referenced by the current row page, so per-row
+	 * `get_userdata` calls in `format_row` resolve from cache. Without this,
+	 * display name lookup is N+1 on cold caches; with it, two batch queries
+	 * cover any row count.
 	 *
-	 * @param WP_Post[] $posts Posts in the current row page.
+	 * @param WP_Post[]        $posts Posts in the current row page.
+	 * @param RowFormatContext $ctx   Formatting context with the field types.
 	 */
-	private function prime_user_cache( array $posts ): void {
+	private function prime_user_cache( array $posts, RowFormatContext $ctx ): void {
 		if ( count( $posts ) === 0 ) {
 			return;
 		}
 
-		$ids = array();
+		$person_field_ids = array_keys( $ctx->field_types, 'person', true );
+		$ids              = array();
 		foreach ( $posts as $post ) {
 			$ids[] = (int) $post->post_author;
 			$ids[] = DocumentLastEditor::user_id( $post );
+			foreach ( $person_field_ids as $field_id ) {
+				array_push( $ids, ...$this->stored_ids( (int) $post->ID, (int) $field_id ) );
+			}
 		}
 
 		$ids = array_values( array_unique( array_filter( $ids ) ) );
@@ -2438,10 +2598,11 @@ final class RowsController {
 	/**
 	 * Builds lightweight field definitions for the response.
 	 *
-	 * @param int[] $field_ids Field post IDs.
-	 * @return array<int, array{id: int, label: string, type: string, description: string, options: string|null, formulaResultType: ?string, idPrefix: ?string, statusGroups: bool}>
+	 * @param int[] $field_ids    Field post IDs.
+	 * @param array $field_schema Row-query schema, for each field's sort support.
+	 * @return array<int, array{id: int, label: string, type: string, description: string, options: string|null, formulaResultType: ?string, idPrefix: ?string, statusGroups: bool, sortable: bool}>
 	 */
-	private function field_definitions( array $field_ids ): array {
+	private function field_definitions( array $field_ids, array $field_schema ): array {
 		$definitions = array();
 		foreach ( $field_ids as $field_id ) {
 			$field = get_post( $field_id );
@@ -2460,6 +2621,7 @@ final class RowsController {
 				'formulaResultType' => 'formula' === $type ? $this->formula_result_type_for( $field_id ) : null,
 				'idPrefix'          => UniqueIdField::TYPE === $type ? (string) get_post_meta( $field_id, UniqueIdField::PREFIX_META, true ) : null,
 				'statusGroups'      => 'select' === $type && OptionGroups::is_status( $field_id ),
+				'sortable'          => ! empty( $field_schema[ "field-{$field_id}" ]['sortable'] ),
 			);
 		}
 		return $definitions;

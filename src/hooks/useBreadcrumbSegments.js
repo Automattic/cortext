@@ -16,6 +16,8 @@ import { COLLECTION_QUERY, DOCUMENT_POST_TYPE } from '../collections';
 import { computeDocumentUri } from '../router/useResolveEntity';
 import { isInTree } from '../documents/capabilities';
 import { rowSourceCollectionSearch } from '../router/rowSourceCollection';
+import { TEMPLATE_POST_TYPE, templateCollectionId } from '../templates/actions';
+import { templatesListUri } from '../templates/uris';
 
 const TRAIT_TAXONOMY = 'crtxt_trait';
 const TRAIT_TERMS_QUERY = { per_page: 100, context: 'view' };
@@ -114,12 +116,32 @@ function createLookup( select, documentsById, termsById ) {
 //
 // `openedFromCollectionId` is the collection the painted row was opened from,
 // if any. It only counts while it is one of the row's live collections.
+//
+// A template, or a list of templates, follows its collection's path (none for
+// the templates of the sidebar's New menu) with "Templates" and the template's
+// title after it.
 export default function useBreadcrumbSegments(
 	paintedDocumentId,
-	openedFromCollectionId = null
+	openedFromCollectionId = null,
+	{ postType = null, templatesList = null } = {}
 ) {
 	const navigate = useNavigate();
-	const documentId = paintedDocumentId ?? null;
+	const templateId =
+		postType === TEMPLATE_POST_TYPE ? paintedDocumentId ?? null : null;
+	const { record: template } = useEntityRecord(
+		'postType',
+		TEMPLATE_POST_TYPE,
+		templateId ?? 0,
+		{ enabled: Boolean( templateId ) }
+	);
+	const isTemplateTrail = Boolean( templateId || templatesList );
+	let trailCollectionId = templatesList?.collectionId ?? null;
+	if ( templateId ) {
+		trailCollectionId = templateCollectionId( template );
+	}
+	const documentId = isTemplateTrail
+		? trailCollectionId
+		: paintedDocumentId ?? null;
 
 	const { record: document } = useEntityRecord(
 		'postType',
@@ -262,7 +284,7 @@ export default function useBreadcrumbSegments(
 
 	return useMemo( () => {
 		const segments = chain.map( ( node, index ) => {
-			const isCurrent = index === chain.length - 1;
+			const isCurrent = ! isTemplateTrail && index === chain.length - 1;
 			return {
 				key: `document:${ node.id }`,
 				label: titleOf( node ),
@@ -271,6 +293,33 @@ export default function useBreadcrumbSegments(
 				isContextCollection: node.id === contextCollection?.id,
 			};
 		} );
+		if ( isTemplateTrail ) {
+			const listUri = templatesListUri(
+				chain.at( -1 ) ?? trailCollectionId
+			);
+			segments.push( {
+				key: 'templates',
+				label: __( 'Templates', 'cortext' ),
+				onClick: templateId
+					? () =>
+							navigate( {
+								to: '/$',
+								params: { _splat: listUri },
+							} )
+					: null,
+				isCurrent: ! templateId,
+			} );
+			if ( templateId ) {
+				segments.push( {
+					key: `template:${ templateId }`,
+					label:
+						template?.title?.raw?.trim() ||
+						__( 'Untitled template', 'cortext' ),
+					onClick: null,
+					isCurrent: true,
+				} );
+			}
+		}
 		const collections = itemCollections
 			.map( ( collection ) => ( {
 				key: `collection:${ collection.id }`,
@@ -288,5 +337,10 @@ export default function useBreadcrumbSegments(
 		itemCollections,
 		contextCollection,
 		openFromCollection,
+		isTemplateTrail,
+		navigate,
+		template?.title?.raw,
+		templateId,
+		trailCollectionId,
 	] );
 }

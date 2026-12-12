@@ -125,9 +125,7 @@ describe( 'ImportHistory', () => {
 		expect( screen.getByText( '5 documents imported.' ) ).toBeVisible();
 		expect( screen.queryByText( '2 child pages' ) ).not.toBeInTheDocument();
 		fireEvent.click(
-			screen.getByRole( 'button', {
-				name: '6 things weren’t fully imported',
-			} )
+			screen.getByRole( 'button', { name: 'Good to know' } )
 		);
 		expect(
 			screen.getByText( '1 property Cortext doesn’t have yet' )
@@ -194,10 +192,13 @@ describe( 'ImportHistory', () => {
 
 		render( <ImportHistory refreshKey={ 0 } /> );
 
+		expect(
+			await screen.findByText(
+				'Cortext can’t see it in Notion: it isn’t shared with your integration, or it was deleted.'
+			)
+		).toBeVisible();
 		fireEvent.click(
-			await screen.findByRole( 'button', {
-				name: '2 things weren’t fully imported',
-			} )
+			screen.getByRole( 'button', { name: 'Good to know' } )
 		);
 		expect(
 			screen.getByText( '1 property that couldn’t be imported' )
@@ -236,16 +237,121 @@ describe( 'ImportHistory', () => {
 		} );
 
 		render( <ImportHistory refreshKey={ 0 } /> );
-		fireEvent.click(
-			await screen.findByRole( 'button', {
-				name: '1 thing wasn’t fully imported',
-			} )
-		);
 
 		expect(
-			screen.getByText(
+			await screen.findByText(
 				'In documents you can’t open from here, like ones in Trash.'
 			)
+		).toBeVisible();
+	} );
+
+	it( 'shows what needs a look up front, and the rest folded away', async () => {
+		const relation = ( id, title, cause ) => ( {
+			id,
+			title,
+			path: `${ title }-${ id }`,
+			is_collection: true,
+			kinds: { relation: 1 },
+			labels: [],
+			causes: [ { cause, label: 'Owner', detail: 'People' } ],
+		} );
+		apiFetch.mockResolvedValue( {
+			imports: [
+				importWith( {
+					skipped: [
+						{
+							reason: 'property_not_imported',
+							count: 3,
+							kinds: { relation: 3 },
+							documents: [
+								relation(
+									21,
+									'Tasks',
+									'relation_target_not_imported'
+								),
+								relation(
+									22,
+									'Notes',
+									'rollup_relation_skipped'
+								),
+							],
+						},
+					],
+				} ),
+			],
+		} );
+
+		render( <ImportHistory refreshKey={ 0 } /> );
+
+		expect(
+			await screen.findByText( 'Some things need a look.' )
+		).toBeVisible();
+		expect(
+			screen.getByText( '1 property that couldn’t be imported' )
+		).toBeVisible();
+		expect(
+			screen.getByText( 'Import People too, then import this again.' )
+		).toBeVisible();
+		expect(
+			screen.queryByRole( 'button', { name: 'Notes' } )
+		).not.toBeInTheDocument();
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Good to know' } )
+		);
+		expect(
+			screen.getByText( '2 properties that couldn’t be imported' )
+		).toBeVisible();
+		expect( screen.getByRole( 'button', { name: 'Notes' } ) ).toBeVisible();
+		expect(
+			screen.getByText( 'And 1 more not listed here.' )
+		).toBeVisible();
+	} );
+
+	it( 'keeps what isn’t listed with what needs a look', async () => {
+		apiFetch.mockResolvedValue( {
+			imports: [
+				importWith( {
+					skipped: [
+						{
+							reason: 'unsupported_block',
+							count: 1,
+							kinds: { child_page: 1 },
+							documents: [],
+						},
+						{
+							reason: 'link_not_imported',
+							count: 3,
+							kinds: { link: 3 },
+							documents: [
+								{
+									id: 11,
+									title: 'Launch',
+									path: 'launch-11',
+									kinds: { link: 1 },
+									labels: [],
+									causes: [ { cause: 'not_shared' } ],
+								},
+							],
+						},
+					],
+				} ),
+			],
+		} );
+
+		render( <ImportHistory refreshKey={ 0 } /> );
+
+		expect(
+			await screen.findByText( '3 links to pages that weren’t imported' )
+		).toBeVisible();
+		expect(
+			screen.getByText( 'And 2 more not listed here.' )
+		).toBeVisible();
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Good to know' } )
+		);
+		expect(
+			screen.getByText( '1 block Cortext doesn’t have yet' )
 		).toBeVisible();
 	} );
 

@@ -126,6 +126,14 @@ final class MediaLibrary {
 	}
 
 	/**
+	 * The error for a file Notion no longer has, or that isn't what its
+	 * name says.
+	 */
+	private static function damaged(): WP_Error {
+		return new WP_Error( 'cortext_notion_media_damaged', __( 'Notion no longer has the file, or it is damaged there.', 'cortext' ) );
+	}
+
+	/**
 	 * Why a file wasn't copied, as a `Report` cause and its detail.
 	 *
 	 * @param WP_Error $error Error from `copy()`.
@@ -141,6 +149,8 @@ final class MediaLibrary {
 				return array( Report::CAUSE_FILE_TYPE_NOT_ALLOWED, '' );
 			case 'cortext_notion_media_not_in_export':
 				return array( Report::CAUSE_FILE_NOT_IN_EXPORT, '' );
+			case 'cortext_notion_media_damaged':
+				return array( Report::CAUSE_FILE_DAMAGED, '' );
 		}
 		return array( Report::CAUSE_FILE_FAILED, $error->get_error_message() );
 	}
@@ -210,10 +220,16 @@ final class MediaLibrary {
 				$error = $response;
 			} elseif ( 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
 				// Notion's links to the files it keeps run out after an hour,
-				// and the file host then turns them down.
-				$error = self::is_hosted( $file ) && in_array( (int) wp_remote_retrieve_response_code( $response ), array( 400, 403 ), true )
-					? new WP_Error( 'cortext_notion_media_expired', __( 'Notion\'s link to the file ran out.', 'cortext' ) )
-					: new WP_Error( 'cortext_notion_media_unavailable', __( 'The file could not be downloaded.', 'cortext' ) );
+				// and the file host then turns them down. A file it lost
+				// answers as not found however fresh the link.
+				$code = (int) wp_remote_retrieve_response_code( $response );
+				if ( self::is_hosted( $file ) && in_array( $code, array( 400, 403 ), true ) ) {
+					$error = new WP_Error( 'cortext_notion_media_expired', __( 'Notion\'s link to the file ran out.', 'cortext' ) );
+				} elseif ( self::is_hosted( $file ) && 404 === $code ) {
+					$error = self::damaged();
+				} else {
+					$error = new WP_Error( 'cortext_notion_media_unavailable', __( 'The file could not be downloaded.', 'cortext' ) );
+				}
 			}
 		}
 
@@ -233,6 +249,13 @@ final class MediaLibrary {
 			} else {
 				$name = ( '' === $name ? 'notion-image' : $name ) . '.' . $extension;
 			}
+		}
+
+		// A name the site accepts on something that isn't what the name
+		// says, like the error page an export holds for a file Notion lost.
+		// The upload would turn it down with a message about file types.
+		if ( null === $error && ! current_user_can( 'unfiltered_upload' ) && ! wp_check_filetype_and_ext( $temp, $name )['type'] ) {
+			$error = self::damaged();
 		}
 
 		if ( null === $error ) {

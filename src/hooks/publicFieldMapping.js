@@ -17,6 +17,7 @@ import {
 	filesFromValue,
 	filesPreviewField,
 } from '../components/fields/FilesPreview';
+import { peopleFromValue } from '../components/fields/PersonChips';
 
 const PUBLIC_SEARCHABLE_TYPES = new Set( [
 	'text',
@@ -177,6 +178,9 @@ function formatPublicDisplay( value, type, elements, format, coords ) {
 	if ( type === 'files' ) {
 		return formatDisplay( value, type, { linkFiles: true } );
 	}
+	if ( type === 'person' ) {
+		return formatDisplay( value, type );
+	}
 	if ( type === 'rollup' ) {
 		// Date-range rollups arrive as a { start, end } object.
 		if (
@@ -240,6 +244,8 @@ function publicValue( value, type ) {
 			return arrayValue( value );
 		case 'files':
 			return filesFromValue( value ).map( ( file ) => file.filename );
+		case 'person':
+			return peopleFromValue( value ).map( ( person ) => person.name );
 		case 'checkbox':
 			return value === true;
 		case 'number':
@@ -267,11 +273,12 @@ const FORMULA_RESULT_TYPES = new Set( [
 /**
  * Builds a DataViews-compatible field spec from a REST field definition.
  *
- * @param {Object}      fieldDef         Field definition from the REST response.
+ * @param {Object}      fieldDef          Field definition from the REST response.
  * @param {number}      fieldDef.id
  * @param {string}      fieldDef.label
  * @param {string}      fieldDef.type
- * @param {string|null} fieldDef.options JSON-encoded options string.
+ * @param {boolean}     fieldDef.sortable Whether the rows endpoint can sort by it.
+ * @param {string|null} fieldDef.options  JSON-encoded options string.
  * @return {Object} DataViews field spec.
  */
 function mapPublicField( fieldDef ) {
@@ -366,6 +373,7 @@ function mapPublicField( fieldDef ) {
 				filterBy: false,
 			};
 		case 'files':
+		case 'person':
 			return {
 				...base,
 				type: 'array',

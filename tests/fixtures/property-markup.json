@@ -1,0 +1,270 @@
+{
+	"about": "Shared cases for PropertyText::format_markup() and formatPropertyMarkup(). Values avoid quotes and `>`, which the two sides escape differently but display the same.",
+	"cases": [
+		{
+			"name": "select with a color",
+			"config": {
+				"type": "select",
+				"elements": [
+					{
+						"value": "a",
+						"label": "Nocturnal",
+						"color": "purple"
+					}
+				]
+			},
+			"value": "a",
+			"expected": "<span class=\"cortext-chip cortext-chip--purple\">Nocturnal</span>"
+		},
+		{
+			"name": "select with the default color",
+			"config": {
+				"type": "select",
+				"elements": [
+					{
+						"value": "a",
+						"label": "Plain",
+						"color": "default"
+					}
+				]
+			},
+			"value": "a",
+			"expected": "<span class=\"cortext-chip cortext-chip--neutral\">Plain</span>"
+		},
+		{
+			"name": "select without a color",
+			"config": {
+				"type": "select",
+				"elements": [
+					{
+						"value": "b",
+						"label": "Bug"
+					}
+				]
+			},
+			"value": "b",
+			"expected": "<span class=\"cortext-chip cortext-chip--pink\">Bug</span>"
+		},
+		{
+			"name": "color picked from a non-ASCII label",
+			"config": {
+				"type": "select",
+				"elements": []
+			},
+			"value": "Año",
+			"expected": "<span class=\"cortext-chip cortext-chip--gray\">Año</span>"
+		},
+		{
+			"name": "color picked from an emoji label",
+			"config": {
+				"type": "select",
+				"elements": []
+			},
+			"value": "🎷 Jazz",
+			"expected": "<span class=\"cortext-chip cortext-chip--pink\">🎷 Jazz</span>"
+		},
+		{
+			"name": "multiselect",
+			"config": {
+				"type": "multiselect",
+				"elements": [
+					{
+						"value": "a",
+						"label": "Nocturnal",
+						"color": "purple"
+					},
+					{
+						"value": "b",
+						"label": "Bug"
+					}
+				]
+			},
+			"value": [ "a", "b" ],
+			"expected": "<span class=\"cortext-chip cortext-chip--purple\">Nocturnal</span> <span class=\"cortext-chip cortext-chip--pink\">Bug</span>"
+		},
+		{
+			"name": "relation",
+			"config": {
+				"type": "relation"
+			},
+			"value": [
+				{
+					"id": 1,
+					"title": {
+						"raw": "Kind of Blue"
+					}
+				},
+				{
+					"id": 2,
+					"title": {
+						"raw": ""
+					}
+				}
+			],
+			"expected": "<span class=\"cortext-property__relation\">Kind of Blue</span> <span class=\"cortext-property__relation\">(untitled)</span>"
+		},
+		{
+			"name": "checked",
+			"config": {
+				"type": "checkbox"
+			},
+			"value": true,
+			"expected": "<span class=\"cortext-property__check is-checked\"><span class=\"cortext-property__hidden\">Yes</span></span>"
+		},
+		{
+			"name": "unchecked",
+			"config": {
+				"type": "checkbox"
+			},
+			"value": false,
+			"expected": "<span class=\"cortext-property__check\"><span class=\"cortext-property__hidden\">No</span></span>"
+		},
+		{
+			"name": "url",
+			"config": {
+				"type": "url"
+			},
+			"value": "https://example.com/a",
+			"expected": "<a class=\"cortext-property__link\" href=\"https://example.com/a\" target=\"_blank\" rel=\"noopener noreferrer\">https://example.com/a</a>"
+		},
+		{
+			"name": "urls from a rollup",
+			"config": {
+				"type": "url"
+			},
+			"value": [ "https://example.com/a", "example.com" ],
+			"expected": "<a class=\"cortext-property__link\" href=\"https://example.com/a\" target=\"_blank\" rel=\"noopener noreferrer\">https://example.com/a</a>, example.com"
+		},
+		{
+			"name": "date range",
+			"config": {
+				"type": "rollup-date-range",
+				"format": {
+					"rollup_target_type": "date"
+				}
+			},
+			"value": {
+				"start": "2026-01-01",
+				"end": "2026-02-01"
+			},
+			"expected": "01/01/2026 - 02/01/2026"
+		},
+		{
+			"name": "checkboxes from a rollup",
+			"config": {
+				"type": "checkbox"
+			},
+			"value": [ true, false ],
+			"expected": "<span class=\"cortext-property__check is-checked\"><span class=\"cortext-property__hidden\">Yes</span></span>, <span class=\"cortext-property__check\"><span class=\"cortext-property__hidden\">No</span></span>"
+		},
+		{
+			"name": "url that isn't a link",
+			"config": {
+				"type": "url"
+			},
+			"value": "example.com",
+			"expected": "example.com"
+		},
+		{
+			"name": "saved, HTML-encoded text",
+			"config": {
+				"type": "text"
+			},
+			"value": "x &lt; y &amp; z",
+			"expected": "x &lt; y &amp; z"
+		},
+		{
+			"name": "number",
+			"config": {
+				"type": "number",
+				"format": {
+					"style": "comma"
+				}
+			},
+			"value": 1234.5,
+			"expected": "1,234.5"
+		},
+		{
+			"name": "empty",
+			"config": {
+				"type": "text"
+			},
+			"value": "",
+			"expected": ""
+		},
+		{
+			"name": "phone",
+			"config": {
+				"type": "phone"
+			},
+			"value": "+34 600 00 00",
+			"expected": "<a class=\"cortext-property__link\" href=\"tel:+346000000\">+34 600 00 00</a>"
+		},
+		{
+			"name": "phone without digits",
+			"config": {
+				"type": "phone"
+			},
+			"value": "ask me",
+			"expected": "ask me"
+		},
+		{
+			"name": "files",
+			"config": {
+				"type": "files"
+			},
+			"value": [
+				{
+					"id": 1,
+					"filename": "brief.pdf",
+					"url": "https://example.com/brief.pdf"
+				},
+				{
+					"id": 2,
+					"filename": "notes.txt",
+					"url": ""
+				}
+			],
+			"expected": "<a class=\"cortext-property__link\" href=\"https://example.com/brief.pdf\" target=\"_blank\" rel=\"noopener noreferrer\">brief.pdf</a>, notes.txt"
+		},
+		{
+			"name": "unique ID",
+			"config": {
+				"type": "unique_id",
+				"format": {
+					"id_prefix": "TASK"
+				}
+			},
+			"value": 42,
+			"expected": "TASK-42"
+		},
+		{
+			"name": "date range",
+			"config": {
+				"type": "date"
+			},
+			"value": "2026-01-01/2026-02-01",
+			"expected": "01/01/2026 - 02/01/2026"
+		},
+		{
+			"name": "people",
+			"config": {
+				"type": "person"
+			},
+			"value": [
+				{
+					"id": 12,
+					"name": "Ada & Co",
+					"avatar": "https://example.com/a.png"
+				},
+				{
+					"id": 0,
+					"guest": true,
+					"name": "Bob",
+					"avatar": ""
+				}
+			],
+			"expected": "Ada &amp; Co, Bob"
+		}
+	]
+}

@@ -150,4 +150,9 @@ describe( 'isSurfaceFocusOriginCurrent', () => {
 		origin.remove();
 		other.remove();
 	} );
+
+	it( 'treats a request from code, with no origin, as current', () => {
+		expect( isSurfaceFocusOriginCurrent( null ) ).toBe( true );
+		expect( isSurfaceFocusOriginCurrent( undefined ) ).toBe( false );
+	} );
 } );

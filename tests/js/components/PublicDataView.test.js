@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { DataViews as mockDataViews } from '@wordpress/dataviews/wp';
 
 import { DEFAULT_GRID_PREVIEW_SIZE } from '../../../src/components/dataViewAdapter';
@@ -56,6 +56,7 @@ jest.mock( '../../../src/hooks/usePublicRows', () => ( {
 } ) );
 
 import PublicDataView, {
+	PublicDataViews,
 	PublicDataViewErrorBoundary,
 	normalizePublicView,
 } from '../../../src/components/PublicDataView';
@@ -114,8 +115,8 @@ function renderVisibleFieldCells( { data = [], fields = [], view = {} } ) {
 	);
 }
 
-function renderPublicDataView( view ) {
-	return render( <PublicDataView collectionId={ 7 } view={ view } /> );
+function renderPublicDataView( view, rowsInit = { mode: 'all' } ) {
+	return render( <PublicDataView rows={ rowsInit } view={ view } /> );
 }
 
 beforeEach( () => {
@@ -216,11 +217,9 @@ describe( 'PublicDataView', () => {
 
 		expect( screen.getByTestId( 'dataviews' ) ).toBeInTheDocument();
 
-		const rowRequestView = usePublicRows.mock.calls.at( -1 )[ 1 ];
 		const dataViewsView = mockDataViews.mock.calls.at( -1 )[ 0 ].view;
-		expect( Array.isArray( rowRequestView.fields ) ).toBe( true );
 		expect( Array.isArray( dataViewsView.fields ) ).toBe( true );
-		expect( Array.isArray( rowRequestView.filters ) ).toBe( true );
+		expect( Array.isArray( dataViewsView.filters ) ).toBe( true );
 	} );
 
 	it( 'leaves card previews out of the columns of a view without saved fields', () => {
@@ -241,6 +240,40 @@ describe( 'PublicDataView', () => {
 		);
 		expect( columns ).not.toContain( 'cover' );
 		expect( columns ).not.toContain( 'preview-field-12' );
+	} );
+
+	it( 'shows the page the server cut as it came, and asks for the next one', () => {
+		const rowsInit = { mode: 'pages', url: '/rows', query: {} };
+		usePublicRows.mockReturnValue( {
+			data: rows,
+			fields: fieldDefs,
+			paginationInfo: { totalItems: 60, totalPages: 3 },
+			isLoading: false,
+		} );
+
+		renderPublicDataView(
+			{
+				type: 'table',
+				fields: [ 'title' ],
+				search: 'needle',
+				filters: [
+					{ field: 'field-11', operator: 'contains', value: 'x' },
+				],
+			},
+			rowsInit
+		);
+
+		expect( usePublicRows ).toHaveBeenLastCalledWith( rowsInit, 1 );
+		expect( mockFilterSortAndPaginate ).not.toHaveBeenCalled();
+		const props = mockDataViews.mock.calls.at( -1 )[ 0 ];
+		expect( props.data ).toBe( rows );
+		expect( props.paginationInfo ).toEqual( {
+			totalItems: 60,
+			totalPages: 3,
+		} );
+
+		act( () => props.onChangeView( { ...props.view, page: 2 } ) );
+		expect( usePublicRows ).toHaveBeenLastCalledWith( rowsInit, 2 );
 	} );
 
 	it( 'renders only the read-only layout and pagination', () => {
@@ -460,10 +493,6 @@ describe( 'PublicDataView', () => {
 			expect.objectContaining( { sort: null } ),
 			expect.any( Array )
 		);
-		expect( usePublicRows.mock.calls.at( -1 )[ 1 ].sort ).toEqual( {
-			field: 'field-33',
-			direction: 'asc',
-		} );
 		expect( mockDataViews.mock.calls.at( -1 )[ 0 ].view.sort ).toEqual( {
 			field: 'field-33',
 			direction: 'asc',
@@ -631,5 +660,79 @@ describe( 'PublicDataView', () => {
 			"Couldn't load this collection view."
 		);
 		expect( console ).toHaveErrored();
+	} );
+} );
+
+describe( 'PublicDataViews', () => {
+	const tableRows = { mode: 'pages', url: '/rows', query: { per_page: 25 } };
+	const gridRows = { mode: 'all', url: '/rows', query: { per_page: 100 } };
+	const views = [
+		{
+			slug: 'default',
+			title: 'All books',
+			view: { type: 'table' },
+			rows: tableRows,
+		},
+		{
+			slug: 'view-1',
+			title: 'Covers',
+			view: { type: 'grid' },
+			rows: gridRows,
+		},
+	];
+
+	it( 'shows no tabs for a single view', () => {
+		render( <PublicDataViews init={ { views: views.slice( 0, 1 ) } } /> );
+
+		expect( screen.queryByRole( 'tablist' ) ).not.toBeInTheDocument();
+		expect( usePublicRows ).toHaveBeenLastCalledWith( tableRows, 1 );
+	} );
+
+	it( 'opens a page saved with a single view and its rows', () => {
+		render(
+			<PublicDataViews
+				init={ { view: { type: 'table' }, rows: tableRows } }
+			/>
+		);
+
+		expect( screen.getByTestId( 'dataviews' ) ).toBeInTheDocument();
+		expect( usePublicRows ).toHaveBeenLastCalledWith( tableRows, 1 );
+	} );
+
+	it( 'opens on the first view and switches to the others', () => {
+		render( <PublicDataViews init={ { views } } /> );
+
+		const first = screen.getByRole( 'tab', { name: 'All books' } );
+		const second = screen.getByRole( 'tab', { name: 'Covers' } );
+		expect( first ).toHaveAttribute( 'aria-selected', 'true' );
+		expect( usePublicRows ).toHaveBeenLastCalledWith( tableRows, 1 );
+		expect( screen.getByRole( 'tabpanel' ) ).toHaveAttribute(
+			'aria-labelledby',
+			first.id
+		);
+
+		fireEvent.click( second );
+
+		expect( second ).toHaveAttribute( 'aria-selected', 'true' );
+		expect( usePublicRows ).toHaveBeenLastCalledWith( gridRows, 1 );
+		expect( mockDataViews.mock.calls.at( -1 )[ 0 ].view.type ).toBe(
+			'grid'
+		);
+	} );
+
+	it( 'moves between views with the arrow keys', () => {
+		render( <PublicDataViews init={ { views } } /> );
+
+		const first = screen.getByRole( 'tab', { name: 'All books' } );
+		first.focus();
+		fireEvent.keyDown( first, { key: 'ArrowRight' } );
+
+		const second = screen.getByRole( 'tab', { name: 'Covers' } );
+		expect( second ).toHaveAttribute( 'aria-selected', 'true' );
+		expect( second ).toHaveFocus();
+		expect( first ).toHaveAttribute( 'tabindex', '-1' );
+
+		fireEvent.keyDown( second, { key: 'Home' } );
+		expect( first ).toHaveFocus();
 	} );
 } );

@@ -47,6 +47,7 @@ import {
 	useFlushFieldRecord,
 	useUpdateFieldOptions,
 } from '../../hooks/useFieldMutations';
+import { isComposingEvent } from '../../utils/keyboard';
 
 // Inlined to avoid pulling `@dnd-kit/utilities` into our explicit deps; it
 // only ships `CSS.Transform.toString({x, y, scaleX, scaleY})`.
@@ -209,7 +210,7 @@ function GroupHeading( { group } ) {
 	);
 }
 
-// Unified options popover used by both the column-header "Manage choices"
+// Unified options popover used by both the column-header "Edit options…"
 // surface and the cell editor. When `onPick` is provided, the chip area
 // of each row becomes a click target that commits the option as the
 // cell's value; without `onPick` it is just a label and rows are pure
@@ -640,6 +641,9 @@ export default function EditOptionsPopover( {
 					aria-label={ inputPrompt }
 					onChange={ ( event ) => setSearch( event.target.value ) }
 					onKeyDown={ ( event ) => {
+						if ( isComposingEvent( event ) ) {
+							return;
+						}
 						if (
 							canCreate &&
 							groups.length > 0 &&
@@ -684,7 +688,7 @@ export default function EditOptionsPopover( {
 			( groups.length === 0 || trimmedSearch ) ? (
 				<p className="cortext-edit-options-popover__empty">
 					{ trimmedSearch
-						? __( 'No matching options.', 'cortext' )
+						? __( 'No options match.', 'cortext' )
 						: __( 'No options yet.', 'cortext' ) }
 				</p>
 			) : (

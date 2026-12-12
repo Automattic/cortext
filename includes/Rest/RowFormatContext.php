@@ -37,4 +37,20 @@ final class RowFormatContext {
 	 * @var array<int, array{relation_field_id: int, target_field_id: int, aggregator: string, invalid: bool}>
 	 */
 	public array $rollup_field_meta = array();
+
+	/**
+	 * Whether person values carry avatars. Published pages follow the
+	 * `cortext_public_person_mentions` setting, like person mentions.
+	 *
+	 * @var bool
+	 */
+	public bool $person_avatars = true;
+
+	/**
+	 * Whether guests in person values carry their email. Only editors see
+	 * it, so they can save the guest back without losing it.
+	 *
+	 * @var bool
+	 */
+	public bool $guest_emails = false;
 }

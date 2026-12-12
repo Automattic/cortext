@@ -53,6 +53,8 @@ export default function WorkspaceTopBar( {
 	history,
 	paintedDocumentId,
 	paintedOpenedFromCollectionId,
+	paintedPostType = null,
+	templatesList = null,
 } ) {
 	const { canGoBack, canGoForward } = useHistoryNavigationState( history );
 
@@ -88,6 +90,8 @@ export default function WorkspaceTopBar( {
 				<Breadcrumbs
 					paintedDocumentId={ paintedDocumentId }
 					openedFromCollectionId={ paintedOpenedFromCollectionId }
+					postType={ paintedPostType }
+					templatesList={ templatesList }
 				/>
 			</div>
 			<div className="cortext-topbar__actions">

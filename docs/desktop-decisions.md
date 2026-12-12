@@ -2,7 +2,7 @@
 
 Running log for desktop-specific runtime and packaging decisions. Keep the detailed benchmark numbers in PR comments or artifacts unless they become stable product guidance.
 
-## 2026-07-30 — Harden and test the packaged Electron app
+## 2026-07-30: Harden and test the packaged Electron app
 
 **Decision.** The dedicated `persist:cortext` session denies permissions by
 default. HTTP and HTTPS frames may use fullscreen. Only the exact runtime origin
@@ -45,7 +45,7 @@ and third-party storage. Only the smoke command enables loopback CDP, and the
 test attaches to the renderer. Normal app launches do not open a debugging
 port.
 
-## 2026-07-28 — Give each desktop profile its own runtime origin
+## 2026-07-28: Give each desktop profile its own runtime origin
 
 **Decision.** New desktop profiles take the first free loopback port in the
 9403-9498 band and save it in that profile's settings. Later launches reuse it
@@ -88,7 +88,7 @@ blocks that embed uploaded media keep the previous origin in their markup and
 nothing rewrites them, at save or at render, so those images need re-inserting.
 That is a property of how block content stores URLs, not of the port change.
 
-## 2026-07-24 — Authenticate every local runtime request
+## 2026-07-24: Authenticate every local runtime request
 
 **Decision.** Each Electron launch generates a new random 256-bit token, keeps
 it in memory, and passes it to the local runtime through its environment.
@@ -133,7 +133,7 @@ a WordPress web site.
 partition resets existing browser-only desktop preferences once. The WordPress
 database, documents, uploads, and application settings are unaffected.
 
-## 2026-06-19 — In-place auto-updates over GitHub Releases
+## 2026-06-19: In-place auto-updates over GitHub Releases
 
 **Decision.** The signed desktop app now updates itself from GitHub Releases with `electron-updater`. The mac build ships both `dmg` and `zip`: users download the DMG for first install, while Squirrel.Mac installs the zip. The `github` publish config makes electron-builder write `latest-mac.yml` and `app-update.yml`, and Buildkite uploads the zip, blockmap, and `latest-mac.yml` to the same draft Release as the DMG. The plugin workflow still owns the Release; Buildkite only attaches desktop assets. Drafts remain hidden from the updater. Once a human publishes a Release, the installed app can pick it up. The app menu has one `autoInstallUpdates` checkbox plus a "Check for Updates..." / "Restart to Apply Update" item. On first launch after an app update, Cortext also refreshes the bundled WordPress and plugin code in the extracted site, preserving the SQLite database, uploads, and wp-config. WordPress handles any database upgrade on the next load.
 
@@ -141,25 +141,25 @@ database, documents, uploads, and application settings are unaffected.
 
 **Revisit when.** We ship Intel or universal builds, add beta/nightly channels, need wp-config migrations instead of carrying the old file forward, or replace the checkbox with a real preferences window.
 
-## 2026-06-16 — Buildkite owns the signed macOS DMG
+## 2026-06-16: Buildkite owns the signed macOS DMG
 
 **Decision.** GitHub Actions prepares the plugin ZIP, validates the release milestone, writes release notes, and creates or updates the draft GitHub Release. Buildkite is the only macOS DMG publisher: the release tag build builds the bundled PHP runtime and distribution snapshot, runs electron-builder, signs and notarizes the app, verifies the signed app, and uploads the DMG to the same draft Release.
 
 **Why.** Keeping the desktop artifact in one CI system avoids two automation paths racing to build or upload the same DMG. Buildkite also has the macOS signing and notarization environment needed for the release artifact.
 
-**Revisit when.** Desktop releases need additional architectures, auto-update artifacts, or a different release owner.
+**Revisit when.** Desktop releases need additional architectures or a different release owner.
 
-## 2026-06-02 — Package the desktop app as an unsigned arm64 DMG
+## 2026-06-02: Package the desktop app as an arm64 DMG
 
-**Decision.** `apps/desktop` packages to a macOS DMG with electron-builder. `npm --prefix apps/desktop run dist` runs the build against a `build` block in `package.json`: appId `com.automattic.cortext`, product name `Cortext`, a single arm64 `dmg` target, `identity: null` so it is unsigned, and `snapshot.zip` plus `runtime/bin/php` listed as `extraResources`. The output lands in `apps/desktop/dist`. `main.js` reads the bundled snapshot and PHP from `process.resourcesPath` when `app.isPackaged`, and DevTools stay closed in the packaged build. The distribution snapshot is built with `CORTEXT_DESKTOP_DISTRIBUTION=1`, which ships only the autologin mu-plugin and drops the timing and runtime-probe ones; the autologin mu-plugin is now inert unless `CORTEXT_DESKTOP` is defined.
+**Decision.** `apps/desktop` packages to a macOS DMG with electron-builder. `npm --prefix apps/desktop run dist` runs the build against a `build` block in `package.json`: appId `com.automattic.cortext`, product name `Cortext`, an arm64 target, and `snapshot.zip` plus `runtime/bin/php` listed as `extraResources`. `main.js` reads the bundled snapshot and PHP from `process.resourcesPath` when `app.isPackaged`, and DevTools stay closed in the packaged build. The distribution snapshot is built with `CORTEXT_DESKTOP_DISTRIBUTION=1`, which drops the timing and runtime-probe mu-plugins; the autologin mu-plugin is inert unless `CORTEXT_DESKTOP` is defined.
 
-**Release flow.** This original GitHub Actions desktop release flow was superseded by the 2026-06-16 Buildkite release flow. `release.yml` still handles the release milestone, version bump, plugin ZIP, notes, draft GitHub Release, and milestone finalization. Buildkite is now the only desktop DMG publisher: release tag builds sign, notarize, verify, and upload the DMG to the same Release. The shipped app checks GitHub Releases on launch and links to the download when a newer version exists; installing updates in place is not done, since that needs Squirrel.Mac.
+The first builds were unsigned, for technical testers. Signing and notarization came with the 2026-06-16 entry, and in-place updates with the 2026-06-19 one.
 
-**Why unsigned and arm64 only.** This is an alpha for technical testers, so we skip the Apple Developer ID, signing, and notarization for now and live with the Open Anyway step on first launch. arm64 is the only target because static-php-cli does not cross-compile on macOS, so a second architecture means a second native runner.
+**Why arm64 only.** static-php-cli doesn't cross-compile on macOS, so a second architecture means a second native runner.
 
-**Revisit when.** We have an Apple Developer ID and want a signed, notarized build (which is also what unblocks in-place updates), an Intel or universal build earns its second runner, or a Homebrew cask is worth adding.
+**Revisit when.** An Intel or universal build earns its second runner, or a Homebrew cask is worth adding.
 
-## 2026-05-18 — Desktop startup avoids WordPress work in readiness checks
+## 2026-05-18: Desktop startup avoids WordPress work in readiness checks
 
 **Decision.** The desktop runtime checks readiness with a static WordPress asset, not `wp-admin`. The generated desktop `wp-config.php` also sets `DISABLE_WP_CRON` to `true`.
 
@@ -169,26 +169,7 @@ database, documents, uploads, and application settings are unaffected.
 
 **Revisit when.** Cortext desktop needs scheduled jobs, sync, import/export queues, or any feature that depends on WordPress cron semantics. If that happens, use an explicit job runner or a separate controlled process. Do not hang it off startup readiness.
 
-## 2026-05-18 — Merge the desktop runtime baseline before deeper PHP tuning
-
-**Decision.** Merge the runtime baseline first: bundled-PHP discovery, `php -S` workers, runtime flags, and the benchmark harness. Leave detailed benchmark results in the PR discussion and deeper PHP tuning for follow-up PRs.
-
-**Why.** This branch already changes process lifecycle and packaging assumptions. It is enough to review on its own. The Library workflow bottleneck is request concurrency, and static PHP with `PHP_CLI_SERVER_WORKERS=4` gets the useful win without making FrankenPHP or PHP-FPM the default. The remaining ideas need separate proof: file cache changes cold/warm start behavior, APCu has coherency risk across workers, preload changes boot behavior, and JIT requires a new PHP build because the current static binary was compiled without OPcache JIT.
-
-**Follow-up order.** After merge, measure each idea against the merged baseline:
-
--   OPcache `file_cache` first, because it is runtime-configurable and does not need a PHP rebuild.
--   Request/query profiling for the Library workflow before adding object cache, so we know whether APCu is fixing real repeated reads or just adding cache coherency risk across CLI server workers.
--   Preload or targeted `opcache_compile_file()` only after the hot PHP files are known from profiling.
--   A JIT-enabled PHP rebuild last. If tested, verify `opcache_get_status()['jit']['buffer_used'] > 0` after warmup and measure memory at 4 and 8 workers.
-
-**Not in this branch.** Do not make FrankenPHP the default, do not switch v1 desktop back to Playground/WASM, and do not bundle PHP-FPM/Caddy unless a follow-up benchmark shows a real Library workflow win that justifies the packaging cost.
-
-**Trade-off.** This branch is not the final performance ceiling. Follow-up work should measure each optimization independently and keep only changes that move the real Library workflow. Single-endpoint p50 wins are not enough.
-
-**Revisit when.** The runtime baseline is merged, the PHP bundle build is automated for supported architectures, or the Library workflow is still too slow after worker concurrency is enabled.
-
-## 2026-05-15 — Desktop keeps `php -S`, but PHP bundling needs a tuned build
+## 2026-05-15: Desktop keeps `php -S`, but PHP bundling needs a tuned build
 
 **Decision.** Keep `php -S` as the default desktop runtime. The app and snapshot builder now prefer `apps/desktop/runtime/bin/php` when present, so a signed app can run without PHP installed on the user's machine. The current packaging candidate is a custom static PHP 8.5 CLI bundle with OPcache and `CORTEXT_PHP_CLI_SERVER_WORKERS=4`. FrankenPHP worker mode and PHP-FPM + Caddy stay as spike paths behind `CORTEXT_RUNTIME`.
 
@@ -200,7 +181,7 @@ Reviewers can exercise the bundled paths without committing binaries by running 
 
 **Revisit when.** The custom PHP bundle regresses on another architecture, a WordPress-safe worker adapter exists, FrankenPHP publishes a smaller/checksummed macOS bundle, or a static PHP-FPM bundle proves substantially faster with production-equivalent PHP binaries.
 
-## 2026-05-15 — Desktop app runs on native PHP, not Playground
+## 2026-05-15: Desktop app runs on native PHP, not Playground
 
 **Decision.** The Electron desktop app starts the bundled site with `php -S` and a `wp-content/db.php` SQLite drop-in. It no longer starts `wp-playground-cli`. The build pipeline downloads and installs WordPress directly with wp-cli, then activates the plugin and seeds demo data.
 

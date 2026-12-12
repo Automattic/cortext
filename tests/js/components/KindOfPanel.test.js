@@ -181,7 +181,7 @@ describe( 'KindOfPanel', () => {
 		expect( errorNotice() ).toHaveTextContent(
 			'The site is not responding.'
 		);
-		fireEvent.click( screen.getByRole( 'button', { name: 'Try again' } ) );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Retry' } ) );
 
 		expect( setKindOf ).toHaveBeenCalledWith( [ 2 ] );
 	} );
@@ -195,8 +195,6 @@ describe( 'KindOfPanel', () => {
 		expect( errorNotice() ).toHaveTextContent(
 			"A collection can't be a kind of itself."
 		);
-		expect(
-			screen.queryByRole( 'button', { name: 'Try again' } )
-		).toBeNull();
+		expect( screen.queryByRole( 'button', { name: 'Retry' } ) ).toBeNull();
 	} );
 } );

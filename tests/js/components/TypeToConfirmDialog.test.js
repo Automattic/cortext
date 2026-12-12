@@ -119,6 +119,19 @@ describe( 'TypeToConfirmDialog', () => {
 		expect( onConfirm ).toHaveBeenCalledTimes( 1 );
 	} );
 
+	it( 'ignores the Enter that accepts an IME conversion', () => {
+		const { onConfirm, onCancel } = renderDialog();
+		const input = screen.getByTestId( 'confirm-input' );
+
+		fireEvent.change( input, { target: { value: 'Library' } } );
+		fireEvent.keyDown( input, { key: 'Enter', isComposing: true } );
+		fireEvent.keyDown( input, { key: 'Enter', keyCode: 229 } );
+		fireEvent.keyDown( input, { key: 'Escape', isComposing: true } );
+
+		expect( onConfirm ).not.toHaveBeenCalled();
+		expect( onCancel ).not.toHaveBeenCalled();
+	} );
+
 	it( 'cancels on Escape', () => {
 		const { onCancel } = renderDialog();
 

@@ -11,6 +11,7 @@ import {
 const NO_SURFACE_FOCUS_INTENT = {
 	request: null,
 	requestFromActivation: () => null,
+	requestForDocument: () => null,
 	cancel: () => {},
 	consume: () => false,
 };
@@ -75,13 +76,29 @@ export function SurfaceFocusProvider( { children } ) {
 		[ cancel ]
 	);
 
+	// A request from code, for a document about to open with nothing in the
+	// sidebar behind it: a block that creates a page and opens it.
+	const requestForDocument = useCallback( ( documentId ) => {
+		const nextRequest = {
+			token: ++nextTokenRef.current,
+			documentId,
+			originElement: null,
+		};
+		requestRef.current = nextRequest;
+		setRequest( nextRequest );
+		return nextRequest.token;
+	}, [] );
+
 	useEffect( () => {
 		const handlePopState = () => cancel();
 		const handlePointerDown = () => cancel();
 		const handleWindowBlur = () => cancel();
 		const handleFocusIn = ( event ) => {
 			const pending = requestRef.current;
-			if ( pending && event.target !== pending.originElement ) {
+			if (
+				pending?.originElement &&
+				event.target !== pending.originElement
+			) {
 				cancel();
 			}
 		};
@@ -104,8 +121,14 @@ export function SurfaceFocusProvider( { children } ) {
 	}, [ cancel ] );
 
 	const value = useMemo(
-		() => ( { request, requestFromActivation, cancel, consume } ),
-		[ request, requestFromActivation, cancel, consume ]
+		() => ( {
+			request,
+			requestFromActivation,
+			requestForDocument,
+			cancel,
+			consume,
+		} ),
+		[ request, requestFromActivation, requestForDocument, cancel, consume ]
 	);
 
 	return (

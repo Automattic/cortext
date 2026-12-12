@@ -123,7 +123,7 @@ describe( 'ImportPane', () => {
 
 		expect(
 			await screen.findByText(
-				'The export holds 1 page and 1 collection with 3 documents. Picking a page brings everything inside it.'
+				'The export holds 1 page and 1 collection with 3 documents. Picking a page imports everything inside it.'
 			)
 		).toBeVisible();
 		fireEvent.click( screen.getByRole( 'checkbox', { name: 'Handbook' } ) );

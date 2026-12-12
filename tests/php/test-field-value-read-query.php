@@ -111,6 +111,20 @@ final class Test_Field_Value_Read_Query extends BaseTestCase {
 		}
 	}
 
+	public function test_relation_sort_stays_on_the_postmeta_path(): void {
+		// The index stores target IDs, not the titles the rows sort by.
+		$this->assertFalse(
+			( new FieldValueReadQuery() )->supports_query(
+				$this->field_schema(),
+				array(),
+				array(
+					'field'     => 'field-107',
+					'direction' => 'asc',
+				)
+			)
+		);
+	}
+
 	public function test_index_plan_can_scope_rows_to_published_status(): void {
 		$query  = new FieldValueReadQuery();
 		$schema = $this->field_schema();
@@ -474,6 +488,13 @@ final class Test_Field_Value_Read_Query extends BaseTestCase {
 				'filterable' => true,
 				'sortable'   => true,
 				'operators'  => array( 'isChecked', 'isUnchecked' ),
+			),
+			'field-107' => array(
+				'id'         => 107,
+				'type'       => 'relation',
+				'filterable' => false,
+				'sortable'   => true,
+				'operators'  => array(),
 			),
 		);
 	}

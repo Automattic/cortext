@@ -18,6 +18,7 @@ import {
 	normalizeLayoutType,
 } from './dataViewLayouts';
 import PublicBoard from './board/PublicBoard';
+import PublicViewTabs from './PublicViewTabs';
 import { resolveBoardGroupField } from './board/boardColumns';
 import { filterSortAndPaginateWithGroups } from './groupedFilters';
 
@@ -198,7 +199,48 @@ export class PublicDataViewErrorBoundary extends Component {
 	}
 }
 
-export default function PublicDataView( { collectionId, view: initialView } ) {
+// Every view of a published collection, the first one open. A page saved
+// before views were published as tabs has only `view` and `rows`.
+export function PublicDataViews( { init } ) {
+	const views = Array.isArray( init?.views )
+		? init.views
+		: [
+				{
+					slug: 'default',
+					title: '',
+					view: init?.view,
+					rows: init?.rows,
+				},
+		  ];
+	const [ activeSlug, setActiveSlug ] = useState( views[ 0 ]?.slug );
+	const active =
+		views.find( ( entry ) => entry.slug === activeSlug ) ?? views[ 0 ];
+	const dataView = (
+		<PublicDataView
+			key={ active.slug }
+			rows={ active.rows }
+			view={ active.view }
+		/>
+	);
+
+	if ( views.length < 2 ) {
+		return dataView;
+	}
+	return (
+		<PublicViewTabs
+			views={ views }
+			activeSlug={ active.slug }
+			onSelect={ setActiveSlug }
+		>
+			{ dataView }
+		</PublicViewTabs>
+	);
+}
+
+export default function PublicDataView( {
+	rows: rowsInit,
+	view: initialView,
+} ) {
 	const [ view, setView ] = useState( () =>
 		normalizePublicView( initialView )
 	);
@@ -207,8 +249,11 @@ export default function PublicDataView( { collectionId, view: initialView } ) {
 	const {
 		data,
 		fields: fieldDefs,
+		paginationInfo: serverPaginationInfo,
 		isLoading,
-	} = usePublicRows( collectionId, safeView );
+	} = usePublicRows( rowsInit, safeView.page );
+	// The server already searched, filtered and cut the page.
+	const isServerPaginated = rowsInit?.mode === 'pages';
 
 	const fields = useMemo(
 		() => buildPublicFields( fieldDefs ),
@@ -221,9 +266,9 @@ export default function PublicDataView( { collectionId, view: initialView } ) {
 	// and hide/show controls have a complete list to work from. Skip
 	// reconciliation while the REST response is in flight. The field
 	// list is incomplete then, and seeding against it would lock out
-	// fields that arrive later.
+	// fields that arrive later. A later page keeps the fields it has.
 	const reconciledView = useMemo( () => {
-		if ( isLoading || fieldDefs.length === 0 ) {
+		if ( fieldDefs.length === 0 ) {
 			return safeView;
 		}
 		const validIds = new Set( fields.map( ( f ) => f.id ) );
@@ -245,7 +290,7 @@ export default function PublicDataView( { collectionId, view: initialView } ) {
 			return { ...normalized, sort: null };
 		}
 		return normalized;
-	}, [ safeView, fields, isLoading, fieldDefs ] );
+	}, [ safeView, fields, fieldDefs ] );
 
 	const onChangeView = useCallback( ( next ) => {
 		setView( ( current ) =>
@@ -267,12 +312,14 @@ export default function PublicDataView( { collectionId, view: initialView } ) {
 	);
 	const { data: dataFiltered, paginationInfo } = useMemo(
 		() =>
-			filterSortAndPaginateWithGroups(
-				data,
-				{ ...dataViewsView, sort: null },
-				fields
-			),
-		[ data, dataViewsView, fields ]
+			isServerPaginated
+				? { data, paginationInfo: serverPaginationInfo }
+				: filterSortAndPaginateWithGroups(
+						data,
+						{ ...dataViewsView, sort: null },
+						fields
+				  ),
+		[ isServerPaginated, data, serverPaginationInfo, dataViewsView, fields ]
 	);
 
 	// A board whose grouping property is gone shows its cards as the grid

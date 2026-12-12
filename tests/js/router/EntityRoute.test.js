@@ -1,10 +1,12 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 
 import EntityRoute from '../../../src/router/EntityRoute';
+import TemplatesPane from '../../../src/components/TemplatesPane';
 
 let mockSplat = '';
 let mockSearch = {};
 let mockResolution = null;
+let mockTemplateRecord = { record: null, hasResolved: false };
 // Hooks hand back stable values, as the real ones do, so effects keyed on
 // them don't re-run on every render.
 const mockNavigate = jest.fn();
@@ -23,6 +25,8 @@ jest.mock( '@tanstack/react-router', () => ( {
 
 jest.mock( '@wordpress/core-data', () => ( {
 	useEntityRecords: () => mockPages,
+	useEntityRecord: ( _kind, _name, id ) =>
+		id ? mockTemplateRecord : { record: null, hasResolved: false },
 } ) );
 
 jest.mock( '@wordpress/data', () => ( {
@@ -36,12 +40,16 @@ jest.mock( '../../../src/router/useResolveEntity', () => ( {
 
 jest.mock( '../../../src/components/Canvas', () => ( {
 	__esModule: true,
-	default: function MockCanvas( { postId, onDisplayedPost } ) {
+	default: function MockCanvas( { postId, postType, onDisplayedPost } ) {
 		const { useEffect } = jest.requireActual( '@wordpress/element' );
 		useEffect( () => {
-			onDisplayedPost( postId );
-		}, [ postId, onDisplayedPost ] );
-		return <div data-testid="canvas">{ postId }</div>;
+			onDisplayedPost( postId, postType );
+		}, [ postId, postType, onDisplayedPost ] );
+		return (
+			<div data-testid="canvas" data-post-type={ postType }>
+				{ postId }
+			</div>
+		);
 	},
 } ) );
 
@@ -77,6 +85,9 @@ jest.mock( '../../../src/components/Skeleton', () => ( {
 jest.mock( '../../../src/components/CanvasSkeleton', () => () => null );
 jest.mock( '../../../src/components/PublishedDocumentsPane', () => () => null );
 jest.mock( '../../../src/components/TraitsPane', () => () => null );
+jest.mock( '../../../src/components/TemplatesPane', () =>
+	jest.fn( () => null )
+);
 const mockTopBar = jest.fn( () => null );
 jest.mock(
 	'../../../src/components/WorkspaceTopBar',
@@ -123,6 +134,8 @@ describe( 'EntityRoute', () => {
 	beforeEach( () => {
 		mockSplat = '';
 		mockSearch = {};
+		mockTemplateRecord = { record: null, hasResolved: false };
+		mockRecents.touchRecent.mockClear();
 		mockTopBar.mockClear();
 		mockResolution = {
 			entity: null,
@@ -151,6 +164,61 @@ describe( 'EntityRoute', () => {
 
 	afterEach( () => {
 		delete document.startViewTransition;
+	} );
+
+	it( 'opens a template in the canvas at its own address, out of Recents', async () => {
+		const lastTopBarProps = () => mockTopBar.mock.calls.at( -1 )[ 0 ];
+		mockSplat = 'templates/318';
+		mockTemplateRecord = {
+			record: { id: 318, type: 'crtxt_template' },
+			hasResolved: true,
+		};
+		holdTransitions = false;
+		render( <EntityRoute /> );
+
+		const canvas = await screen.findByTestId( 'canvas' );
+		expect( canvas ).toHaveTextContent( '318' );
+		expect( canvas ).toHaveAttribute( 'data-post-type', 'crtxt_template' );
+		await waitFor( () =>
+			expect( lastTopBarProps() ).toEqual(
+				expect.objectContaining( {
+					paintedDocumentId: 318,
+					paintedPostType: 'crtxt_template',
+				} )
+			)
+		);
+		expect( mockRecents.touchRecent ).not.toHaveBeenCalled();
+	} );
+
+	it( "says a template that doesn't exist isn't there", async () => {
+		mockSplat = 'templates/999';
+		mockTemplateRecord = { record: null, hasResolved: true };
+		holdTransitions = false;
+		render( <EntityRoute /> );
+
+		await waitFor( () =>
+			expect(
+				screen.getByText( "That document doesn't exist." )
+			).toBeVisible()
+		);
+		expect( screen.queryByTestId( 'canvas' ) ).toBeNull();
+	} );
+
+	it( "shows a collection's templates list, with Templates in the breadcrumb", async () => {
+		const lastTopBarProps = () => mockTopBar.mock.calls.at( -1 )[ 0 ];
+		mockSplat = 'tasks-210/templates';
+		holdTransitions = false;
+		render( <EntityRoute /> );
+
+		await waitFor( () =>
+			expect( TemplatesPane.mock.calls.at( -1 )[ 0 ] ).toEqual( {
+				isActive: true,
+				collectionId: 210,
+			} )
+		);
+		expect( lastTopBarProps().templatesList ).toEqual( {
+			collectionId: 210,
+		} );
 	} );
 
 	it( 'opens a document that resolves before the loading pane transition runs', async () => {

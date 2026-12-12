@@ -238,7 +238,7 @@ describe( 'EditRollupPopover', () => {
 
 	it( 'shows why the server rejected the settings', async () => {
 		run.mockRejectedValue(
-			new Error( 'Numeric rollups must target a number field.' )
+			new Error( 'Numeric rollups need a number property.' )
 		);
 
 		render(
@@ -255,7 +255,7 @@ describe( 'EditRollupPopover', () => {
 
 		expect(
 			await screen.findByText(
-				'Numeric rollups must target a number field.',
+				'Numeric rollups need a number property.',
 				{ selector: '.components-notice__content' }
 			)
 		).toBeVisible();
