@@ -2384,6 +2384,20 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( 'Created (Notion)', get_post_field( 'post_title', $this->field_for( (int) $job['document_id'], 'cr' ) ) );
 	}
 
+	public function test_a_property_id_with_a_backslash_keeps_it(): void {
+		$this->install_database_slashing();
+		$this->with_formulas = true;
+		$this->schema        = array( 'Triple' => self::formula_property( 'a%5Cb', 'prop("Hours") * 3' ) );
+		$job                 = $this->import_all();
+		$collection_id       = (int) $job['document_id'];
+		$fields              = Document::collection_field_ids( $collection_id );
+
+		$this->assertSame( 'Triple', get_post_field( 'post_title', $this->field_for( $collection_id, 'a\\b' ) ), 'Notion ids can hold a backslash.' );
+
+		$this->import_all();
+		$this->assertSame( $fields, Document::collection_field_ids( $collection_id ), 'Importing again finds the property by its id.' );
+	}
+
 	public function test_a_notion_view_shows_created_where_it_lists_it_and_sorts_by_it(): void {
 		$this->install_database_slashing();
 		$this->with_formulas = true;

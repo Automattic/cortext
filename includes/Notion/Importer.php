@@ -713,7 +713,8 @@ final class Importer {
 
 		if ( null !== $reverse ) {
 			$reverse_id = (int) get_post_meta( $field_id, 'relation_reverse_field_id', true );
-			update_post_meta( $reverse_id, self::META_FIELD_PROPERTY_ID, $reverse['id'] );
+			// Notion ids can hold a backslash, which saving meta strips.
+			update_post_meta( $reverse_id, self::META_FIELD_PROPERTY_ID, wp_slash( $reverse['id'] ) );
 			update_post_meta( $reverse_id, self::META_FIELD_NOTION_TYPE, 'relation' );
 		}
 
@@ -739,7 +740,8 @@ final class Importer {
 		}
 
 		$field_id = (int) ( $response->get_data()['id'] ?? 0 );
-		update_post_meta( $field_id, self::META_FIELD_PROPERTY_ID, $this->decode_property_id( (string) ( $prop['id'] ?? '' ) ) );
+		// Notion ids can hold a backslash, which saving meta strips.
+		update_post_meta( $field_id, self::META_FIELD_PROPERTY_ID, wp_slash( $this->decode_property_id( (string) ( $prop['id'] ?? '' ) ) ) );
 		update_post_meta( $field_id, self::META_FIELD_NOTION_TYPE, (string) ( $prop['type'] ?? '' ) );
 
 		return $field_id;
