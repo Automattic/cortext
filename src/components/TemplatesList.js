@@ -13,7 +13,7 @@ import { DataViews, filterSortAndPaginate } from '@wordpress/dataviews/wp';
 import { humanTimeDiff } from '@wordpress/date';
 import { useMemo, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
-import { copy, pencil, trash } from '@wordpress/icons';
+import { copy, pencil, plus, trash } from '@wordpress/icons';
 
 import './TemplatesList.scss';
 
@@ -31,6 +31,26 @@ const DEFAULT_LAYOUTS = { table: { layout: TABLE_LAYOUT } };
 
 function templateTitle( template ) {
 	return template.title || __( 'Untitled template', 'cortext' );
+}
+
+// The blank document leads the list. It can't be edited or removed, and it is
+// the default while no template is.
+const BLANK_ID = 'blank';
+
+function blankDocument( templates ) {
+	return {
+		id: BLANK_ID,
+		title: __( 'Blank document', 'cortext' ),
+		is_default: ! templates.some( ( template ) => template.is_default ),
+		isBlank: true,
+	};
+}
+
+function matchesSearch( item, search ) {
+	return (
+		! search ||
+		templateTitle( item ).toLowerCase().includes( search.toLowerCase() )
+	);
 }
 
 function isEmptyValue( value ) {
@@ -93,22 +113,30 @@ function DeleteTemplateModal( { items, closeModal, onDelete } ) {
  * to edit, duplicate and delete them. The modal and the templates page both
  * show it.
  *
- * @param {Object}   props
- * @param {string}   props.kind           Template kind, page or row.
- * @param {?number}  props.collectionId   Collection, for row templates.
- * @param {Function} props.onEdit         Called with a template id to open it.
- * @param {?string}  props.error          A failed create, from the caller.
- * @param {Function} props.onDismissError Clears `error`.
+ * @param {Object}    props
+ * @param {string}    props.kind           Template kind, page or row.
+ * @param {?number}   props.collectionId   Collection, for row templates.
+ * @param {Function}  props.onEdit         Called with a template id to open it.
+ * @param {?Function} props.onUse          Called with a template to create a
+ *                                         document from it, or with null for a
+ *                                         blank one. Clicking a title does
+ *                                         this instead of opening it.
+ * @param {?string}   props.error          A failed create, from the caller.
+ * @param {Function}  props.onDismissError Clears `error`.
  */
 export default function TemplatesList( {
 	kind,
 	collectionId = null,
 	onEdit,
+	onUse = null,
 	error: createError = null,
 	onDismissError,
 } ) {
 	const isRow = kind === TEMPLATE_KIND_ROW;
 	const { templates, isResolving } = useTemplates( { kind, collectionId } );
+	const defaultTemplate = templates.find(
+		( template ) => template.is_default
+	);
 	const { fields } = useCollectionFields( isRow ? collectionId : null );
 	const [ actionError, setError ] = useState( null );
 	const error = actionError ?? createError;
@@ -146,13 +174,23 @@ export default function TemplatesList( {
 				getValue: ( { item } ) => templateTitle( item ),
 				render: ( { item } ) => (
 					<span className="cortext-templates-list__name">
-						<Button
-							className="cortext-templates-list__title"
-							variant="link"
-							onClick={ () => onEdit( item.id ) }
-						>
-							{ templateTitle( item ) }
-						</Button>
+						{ item.isBlank && ! onUse ? (
+							<span className="cortext-templates-list__blank">
+								{ templateTitle( item ) }
+							</span>
+						) : (
+							<Button
+								className="cortext-templates-list__title"
+								variant="link"
+								onClick={ () =>
+									onUse
+										? onUse( item.isBlank ? null : item )
+										: onEdit( item.id )
+								}
+							>
+								{ templateTitle( item ) }
+							</Button>
+						) }
 						{ item.is_default ? (
 							<span className="cortext-templates-list__default">
 								{ __( 'Default', 'cortext' ) }
@@ -180,57 +218,64 @@ export default function TemplatesList( {
 				render: ( { item } ) => editedAgo( item ),
 			},
 		],
-		[ fieldLabels, onEdit ]
+		[ fieldLabels, onEdit, onUse ]
 	);
 
 	const actions = useMemo( () => {
+		const isTemplate = ( item ) => ! item.isBlank;
+		const changeDefault = async ( id, isDefault ) => {
+			setError( null );
+			try {
+				await setTemplateDefault( id, isDefault );
+			} catch {
+				setError(
+					__( "Couldn't change the default template.", 'cortext' )
+				);
+			}
+		};
+		const use = onUse
+			? [
+					{
+						id: 'use',
+						label: __( 'Use template', 'cortext' ),
+						icon: plus,
+						isPrimary: true,
+						callback: ( [ item ] ) =>
+							onUse( item.isBlank ? null : item ),
+					},
+			  ]
+			: [];
 		return [
+			...use,
 			{
 				id: 'edit',
 				label: __( 'Edit', 'cortext' ),
 				icon: pencil,
+				isEligible: isTemplate,
 				callback: ( [ item ] ) => onEdit( item.id ),
 			},
 			{
 				id: 'set-default',
 				label: __( 'Use as default', 'cortext' ),
 				isEligible: ( item ) => ! item.is_default,
-				callback: async ( [ item ] ) => {
-					setError( null );
-					try {
-						await setTemplateDefault( item.id, true );
-					} catch {
-						setError(
-							__(
-								"Couldn't change the default template.",
-								'cortext'
-							)
-						);
-					}
-				},
+				// The blank document becomes the default when the template
+				// that was stops being it.
+				callback: ( [ item ] ) =>
+					item.isBlank
+						? changeDefault( defaultTemplate?.id, false )
+						: changeDefault( item.id, true ),
 			},
 			{
 				id: 'unset-default',
 				label: __( 'Stop using as default', 'cortext' ),
-				isEligible: ( item ) => Boolean( item.is_default ),
-				callback: async ( [ item ] ) => {
-					setError( null );
-					try {
-						await setTemplateDefault( item.id, false );
-					} catch {
-						setError(
-							__(
-								"Couldn't change the default template.",
-								'cortext'
-							)
-						);
-					}
-				},
+				isEligible: ( item ) => isTemplate( item ) && item.is_default,
+				callback: ( [ item ] ) => changeDefault( item.id, false ),
 			},
 			{
 				id: 'duplicate',
 				label: __( 'Duplicate', 'cortext' ),
 				icon: copy,
+				isEligible: isTemplate,
 				callback: async ( [ item ] ) => {
 					setError( null );
 					try {
@@ -248,6 +293,7 @@ export default function TemplatesList( {
 				icon: trash,
 				modalHeader: __( 'Delete template', 'cortext' ),
 				modalSize: 'small',
+				isEligible: isTemplate,
 				RenderModal: ( props ) => (
 					<DeleteTemplateModal
 						{ ...props }
@@ -268,12 +314,15 @@ export default function TemplatesList( {
 				),
 			},
 		];
-	}, [ onEdit ] );
+	}, [ defaultTemplate, onEdit, onUse ] );
 
-	const { data, paginationInfo } = useMemo(
-		() => filterSortAndPaginate( templates, view, viewFields ),
-		[ templates, view, viewFields ]
-	);
+	const { data, paginationInfo } = useMemo( () => {
+		const filtered = filterSortAndPaginate( templates, view, viewFields );
+		const blank = blankDocument( templates );
+		return view.page === 1 && matchesSearch( blank, view.search )
+			? { ...filtered, data: [ blank, ...filtered.data ] }
+			: filtered;
+	}, [ templates, view, viewFields ] );
 
 	return (
 		<>
@@ -298,12 +347,7 @@ export default function TemplatesList( {
 					getItemId={ ( item ) => `${ item.id }` }
 					empty={
 						<Text variant="muted">
-							{ templates.length
-								? __( 'No templates match.', 'cortext' )
-								: __(
-										'No templates yet. Start one with New template.',
-										'cortext'
-								  ) }
+							{ __( 'No templates match.', 'cortext' ) }
 						</Text>
 					}
 				/>

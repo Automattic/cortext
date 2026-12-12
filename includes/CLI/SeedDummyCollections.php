@@ -8030,6 +8030,36 @@ final class SeedDummyCollections {
 					$this->list_block( array( 'It works for the people in the goal', 'The docs explain it' ) ),
 				),
 			),
+			// Tasks has more templates than its New menu lists, so the menu
+			// shows More templates.
+			array(
+				'kind'    => Templates::KIND_ROW,
+				'slug'    => 'tasks',
+				'title'   => 'Chore',
+				'values'  => array(
+					'Type'   => 'Chore',
+					'Status' => 'Todo',
+				),
+				'content' => array(
+					$this->paragraph( 'What needs doing, and why now.' ),
+					$this->list_block( array( 'First step', 'Second step' ), true ),
+				),
+			),
+			array(
+				'kind'    => Templates::KIND_ROW,
+				'slug'    => 'tasks',
+				'title'   => 'Research spike',
+				'values'  => array(
+					'Type'   => 'Research',
+					'Status' => 'Todo',
+				),
+				'content' => array(
+					$this->heading( 'Question' ),
+					$this->paragraph( 'What we want to find out, and by when.' ),
+					$this->heading( 'Findings' ),
+					$this->paragraph( 'What we learned, with links.' ),
+				),
+			),
 			array(
 				'kind'    => Templates::KIND_ROW,
 				'slug'    => 'meetings',

@@ -198,6 +198,31 @@ describe( 'TemplatesList', () => {
 		expect( onEdit ).toHaveBeenNthCalledWith( 2, 2 );
 	} );
 
+	it( 'creates from a template with its title or Use template when picking one', () => {
+		const onUse = jest.fn();
+		const { onEdit } = renderList( { onUse } );
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Brief' } ) );
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Use template 2' } )
+		);
+
+		expect( onUse ).toHaveBeenNthCalledWith( 1, templates[ 0 ] );
+		expect( onUse ).toHaveBeenNthCalledWith( 2, templates[ 1 ] );
+		expect( onEdit ).not.toHaveBeenCalled();
+		expect(
+			screen.getByRole( 'button', { name: 'Edit 1' } )
+		).toBeInTheDocument();
+	} );
+
+	it( 'offers Use template only when picking one', () => {
+		renderList();
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Use template 1' } )
+		).not.toBeInTheDocument();
+	} );
+
 	it( 'duplicates a template', async () => {
 		duplicateTemplate.mockResolvedValueOnce( { id: 3 } );
 		renderList();
@@ -254,13 +279,56 @@ describe( 'TemplatesList', () => {
 		);
 	} );
 
-	it( 'says when there are no templates yet', () => {
+	it( 'lists the blank document first, as the default when no template is', () => {
 		useTemplates.mockReturnValue( { templates: [], isResolving: false } );
 		renderList();
 
+		expect( screen.getByTestId( 'row-blank' ) ).toHaveTextContent(
+			'Blank document'
+		);
+		expect( screen.getByTestId( 'row-blank' ) ).toHaveTextContent(
+			'Default'
+		);
+		// It can't be opened, copied or removed.
 		expect(
-			screen.getByText( 'No templates yet. Start one with New template.' )
-		).toBeInTheDocument();
+			screen.queryByRole( 'button', { name: 'Blank document' } )
+		).not.toBeInTheDocument();
+		for ( const label of [ 'Edit', 'Duplicate', 'Delete' ] ) {
+			expect(
+				screen.queryByRole( 'button', { name: `${ label } blank` } )
+			).not.toBeInTheDocument();
+		}
+	} );
+
+	it( 'makes the blank document the default again', async () => {
+		setTemplateDefault.mockResolvedValue( {} );
+		renderList();
+
+		expect( screen.getByTestId( 'row-blank' ) ).not.toHaveTextContent(
+			'Default'
+		);
+		await act( async () => {
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Use as default blank' } )
+			);
+		} );
+
+		expect( setTemplateDefault ).toHaveBeenCalledWith( 2, false );
+	} );
+
+	it( 'creates a blank document when picking the blank one', () => {
+		const onUse = jest.fn();
+		renderList( { onUse } );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Blank document' } )
+		);
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Use template blank' } )
+		);
+
+		expect( onUse ).toHaveBeenNthCalledWith( 1, null );
+		expect( onUse ).toHaveBeenNthCalledWith( 2, null );
 	} );
 
 	it( 'marks the default template and offers to switch it', async () => {

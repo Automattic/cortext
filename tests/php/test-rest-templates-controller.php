@@ -908,6 +908,54 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		$this->assertTrue( $response->get_data()[ TemplatePostType::IS_DEFAULT_REST_FIELD ] );
 	}
 
+	public function test_instantiate_records_when_the_user_last_used_the_template(): void {
+		$user_id     = $this->create_user( 'administrator' );
+		$other_id    = $this->create_user( 'administrator' );
+		$template_id = $this->create_template_as( $user_id, 'Project brief' );
+		$unused_id   = $this->create_template_as( $user_id, 'Decision record' );
+
+		$before = time();
+		$this->request( 'POST', '/cortext/v1/templates/' . $template_id . '/instantiate' );
+
+		$used = $this->request( 'GET', '/wp/v2/crtxt_templates/' . $template_id, array( 'context' => 'edit' ) );
+		$this->assertGreaterThanOrEqual( $before, $used->get_data()[ TemplatePostType::LAST_USED_REST_FIELD ] );
+		$unused = $this->request( 'GET', '/wp/v2/crtxt_templates/' . $unused_id, array( 'context' => 'edit' ) );
+		$this->assertNull( $unused->get_data()[ TemplatePostType::LAST_USED_REST_FIELD ] );
+
+		wp_set_current_user( $other_id );
+		$theirs = $this->request( 'GET', '/wp/v2/crtxt_templates/' . $template_id, array( 'context' => 'edit' ) );
+		$this->assertNull( $theirs->get_data()[ TemplatePostType::LAST_USED_REST_FIELD ] );
+	}
+
+	public function test_failed_instantiate_is_not_a_use(): void {
+		$user_id     = $this->create_user( 'administrator' );
+		$template_id = $this->create_template_as( $user_id, 'Project brief' );
+
+		$response = $this->request( 'POST', '/cortext/v1/templates/' . $template_id . '/instantiate', array( 'parent' => 999999 ) );
+
+		$this->assertGreaterThanOrEqual( 400, $response->get_status() );
+		$this->assertSame( '', get_user_meta( $user_id, Templates::LAST_USED_META_KEY, true ) );
+	}
+
+	public function test_keeps_only_the_most_recent_uses(): void {
+		$user_id     = $this->create_user( 'administrator' );
+		$template_id = $this->create_template_as( $user_id, 'Project brief' );
+		// 50 older uses of other templates, the oldest at id 1000.
+		$old = array();
+		for ( $i = 0; $i < 50; $i++ ) {
+			$old[ 1000 + $i ] = 1000 + $i;
+		}
+		update_user_meta( $user_id, Templates::LAST_USED_META_KEY, $old );
+
+		$this->request( 'POST', '/cortext/v1/templates/' . $template_id . '/instantiate' );
+
+		$times = get_user_meta( $user_id, Templates::LAST_USED_META_KEY, true );
+		$this->assertCount( 50, $times );
+		$this->assertArrayHasKey( $template_id, $times );
+		$this->assertArrayNotHasKey( 1000, $times );
+		$this->assertArrayHasKey( 1001, $times );
+	}
+
 	public function test_update_drops_defaults_for_fields_removed_from_collection(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$collection_id = $this->create_collection( 'Tasks' );
@@ -1035,6 +1083,16 @@ final class Test_Rest_Templates_Controller extends BaseTestCase {
 		update_post_meta( $field_id, 'formula_ast', wp_json_encode( $compiled['ast'] ) );
 		update_post_meta( $field_id, 'formula_dep_field_ids', wp_json_encode( $compiled['deps'] ) );
 		return $field_id;
+	}
+
+	private function create_template_as( int $user_id, string $title ): int {
+		wp_set_current_user( $user_id );
+		return $this->create_template(
+			array(
+				'kind'  => Templates::KIND_PAGE,
+				'title' => $title,
+			)
+		);
 	}
 
 	private function create_template( array $args ): int {

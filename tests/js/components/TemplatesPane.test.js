@@ -42,6 +42,10 @@ jest.mock( '../../../src/templates', () => ( {
 	TEMPLATE_KIND_ROW: 'row',
 	useCreateTemplate: () => mockCreateTemplate,
 	useOpenTemplate: () => mockOpenTemplate,
+	useTemplatesTitles: ( collectionId ) => ( {
+		manage: collectionId ? 'Task templates' : 'Page templates',
+		pick: 'New page from a template',
+	} ),
 } ) );
 
 import TemplatesPane from '../../../src/components/TemplatesPane';
