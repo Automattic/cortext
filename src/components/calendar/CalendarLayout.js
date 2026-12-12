@@ -19,22 +19,137 @@ import {
 	useSensors,
 } from '@dnd-kit/core';
 
+import { speak } from '@wordpress/a11y';
+import { VisuallyHidden } from '@wordpress/components';
+import { useInstanceId } from '@wordpress/compose';
+
 import { getReadOnlyState } from '../../documents/readOnly';
-import { daysBetween } from '../../utils/siteDay';
+import { joinDateRange } from '../../utils/dateRange';
+import { addDays, daysBetween } from '../../utils/siteDay';
 import { TITLE_FIELD_ID } from '../dataViewColumns';
 import { valueMatchesFilters } from '../groupedFilters';
 import CalendarView, { CalendarCard, dayLabel } from './CalendarView';
-import { dateFieldType, resolveDateField } from '../dateLayouts/dateRows';
+import {
+	dateFieldType,
+	resolveDateField,
+	rowDays,
+} from '../dateLayouts/dateRows';
 import { calendarKeyboardCoordinates } from './calendarKeyboard';
 import {
 	canMoveOnCalendar,
 	dateValueForDay,
+	shiftDateEdge,
 	shiftDateValue,
 } from '../dateLayouts/dateMoves';
 
 const DRAG_ACTIVATION_DISTANCE = 5;
 
 const CalendarDragContext = createContext( {} );
+
+// The day cell under a pointer, which may sit in another day's cell while
+// the pointer is captured. Cards sit over the cells, not in them, so this
+// looks through them.
+export function dayUnder( event ) {
+	const doc = event.currentTarget.ownerDocument;
+	for ( const element of doc.elementsFromPoint(
+		event.clientX,
+		event.clientY
+	) ) {
+		const day = element.closest( '[data-day]' );
+		if ( day ) {
+			return day.getAttribute( 'data-day' );
+		}
+	}
+	return null;
+}
+
+// The ends of a card on the grid: drag them, or use the arrow keys on them,
+// to change the start or the end of the row's dates.
+function CardEdges( { entry, segment, title } ) {
+	const { resize, setPreview, instructionsId } =
+		useContext( CalendarDragContext );
+	const [ dragging, setDragging ] = useState( null );
+	const direction = isRTL() ? -1 : 1;
+
+	const edges = [];
+	if ( ! segment.continuesBefore ) {
+		edges.push( 'start' );
+	}
+	if ( ! segment.continuesAfter ) {
+		edges.push( 'end' );
+	}
+	const edgeDay = ( edge ) => ( edge === 'start' ? entry.start : entry.end );
+
+	return edges.map( ( edge ) => (
+		<button
+			key={ edge }
+			type="button"
+			className={ `cortext-calendar__card-edge is-${ edge }` }
+			aria-label={
+				edge === 'start'
+					? sprintf(
+							/* translators: %s: document title */
+							__( 'Start of %s', 'cortext' ),
+							title
+					  )
+					: sprintf(
+							/* translators: %s: document title */
+							__( 'End of %s', 'cortext' ),
+							title
+					  )
+			}
+			aria-describedby={ instructionsId }
+			onPointerDown={ ( event ) => {
+				if ( event.button !== 0 ) {
+					return;
+				}
+				event.preventDefault();
+				event.stopPropagation();
+				event.currentTarget.setPointerCapture?.( event.pointerId );
+				setDragging( edge );
+			} }
+			onPointerMove={ ( event ) => {
+				if ( dragging ) {
+					setPreview( dayUnder( event ) );
+				}
+			} }
+			onPointerUp={ ( event ) => {
+				if ( ! dragging ) {
+					return;
+				}
+				setDragging( null );
+				setPreview( null );
+				const to = dayUnder( event );
+				if ( to ) {
+					resize(
+						entry.row,
+						edge,
+						daysBetween( edgeDay( edge ), to )
+					);
+				}
+			} }
+			onPointerCancel={ () => {
+				setDragging( null );
+				setPreview( null );
+			} }
+			// The editor's arrow keys move the caret to the next block unless
+			// the key is taken first, in the capture phase.
+			onKeyDownCapture={ ( event ) => {
+				const step = { ArrowLeft: -1, ArrowRight: 1 }[ event.key ];
+				const week = { ArrowUp: -7, ArrowDown: 7 }[ event.key ];
+				if ( ! step && ! week ) {
+					return;
+				}
+				event.preventDefault();
+				resize(
+					entry.row,
+					edge,
+					week ?? step * direction * ( event.shiftKey ? 7 : 1 )
+				);
+			} }
+		/>
+	) );
+}
 
 // The day of a card that was grabbed: the day under the pointer on a range
 // that spans several days, the day of the list the card was in, or the
@@ -66,7 +181,7 @@ export function grabbedDay( { entry, segment, week, day }, pointerX, rect ) {
 }
 
 function DraggableCard( { dragId, entry, segment, week, day, cardProps } ) {
-	const { canMove } = useContext( CalendarDragContext );
+	const { canMove, titleOf } = useContext( CalendarDragContext );
 	const movable = canMove( entry.row );
 	const {
 		attributes,
@@ -80,7 +195,7 @@ function DraggableCard( { dragId, entry, segment, week, day, cardProps } ) {
 		disabled: ! movable,
 	} );
 
-	return (
+	const card = (
 		<CalendarCard
 			ref={ setNodeRef }
 			entry={ entry }
@@ -93,10 +208,31 @@ function DraggableCard( { dragId, entry, segment, week, day, cardProps } ) {
 			}
 		/>
 	);
+	if ( ! movable || ! segment ) {
+		return card;
+	}
+	return (
+		<>
+			{ card }
+			<CardEdges
+				entry={ entry }
+				segment={ segment }
+				title={ titleOf( entry.row ) }
+			/>
+		</>
+	);
 }
 
 function DroppableDay( { day, className, style, children } ) {
-	const { canDrop, dropRange, newRowFor } = useContext( CalendarDragContext );
+	const {
+		canDrop,
+		dropRange,
+		newRowFor,
+		preview,
+		selection,
+		select,
+		canSelect,
+	} = useContext( CalendarDragContext );
 	const { setNodeRef } = useDroppable( {
 		id: `day:${ day }`,
 		data: { day },
@@ -104,15 +240,25 @@ function DroppableDay( { day, className, style, children } ) {
 	} );
 
 	return (
+		// Pressing on a day and letting go on another creates a row with
+		// those dates; the day's "+" is the keyboard path to creating.
 		<div
 			ref={ setNodeRef }
+			data-day={ day }
 			className={
 				className +
-				( dropRange && day >= dropRange.start && day <= dropRange.end
+				( ( dropRange &&
+					day >= dropRange.start &&
+					day <= dropRange.end ) ||
+				preview === day
 					? ' is-drop-target'
+					: '' ) +
+				( selection && day >= selection.start && day <= selection.end
+					? ' is-selected'
 					: '' )
 			}
 			style={ style }
+			{ ...( canSelect ? select( day ) : {} ) }
 		>
 			{ children }
 			{ newRowFor?.( day ) }
@@ -130,14 +276,17 @@ function calendarCollisionDetection( args ) {
 }
 
 // The calendar in the app. With `onMoveRow`, cards move to another day and
-// take its date: a range moves whole, and a row without a date gets the
-// day it lands on. Rows that are locked, archived or in the trash stay,
-// and so does every row when the calendar shows a date nobody edits, like
-// Created. `renderNewRow` renders a day's button that creates a row on it,
-// unless the view's `filters` would hide that row.
+// take its date: a range moves whole, a row without a date gets the day it
+// lands on, and the ends of a card change the start and the end. Rows that
+// are locked, archived or in the trash stay, and so does every row when the
+// calendar shows a date nobody edits, like Created. `renderNewRow` renders
+// a day's button that creates a row on it, unless the view's `filters`
+// would hide that row. With `onCreateRow`, pressing on one day and letting
+// go on another creates a row with those dates.
 export default function CalendarLayout( {
 	onMoveRow,
 	renderNewRow,
+	onCreateRow,
 	filters,
 	...props
 } ) {
@@ -197,17 +346,132 @@ export default function CalendarLayout( {
 			end: addDays( active.entry.end, days ),
 		};
 	}, [ active, overDay ] );
-	const context = useMemo(
-		() => ( { canMove, canDrop, dropRange, newRowFor } ),
-		[ canMove, canDrop, dropRange, newRowFor ]
-	);
-
 	const titleOf = useCallback(
 		( row ) =>
 			titleField?.getValue?.( { item: row } )?.trim?.() ||
 			__( '(untitled)', 'cortext' ),
 		[ titleField ]
 	);
+	const type = dateFieldType( dateField );
+	const instructionsId = useInstanceId(
+		CalendarLayout,
+		'cortext-calendar-instructions'
+	);
+	const [ preview, setPreview ] = useState( null );
+	const [ selecting, setSelecting ] = useState( null );
+	const canSelect = Boolean( onCreateRow ) && canMoveOnCalendar( dateField );
+	const resize = useCallback(
+		( row, edge, days ) => {
+			if ( ! days ) {
+				return;
+			}
+			const value = dateField.getValue( { item: row } );
+			const next = shiftDateEdge( value, type, edge, days );
+			if ( next === value ) {
+				return;
+			}
+			onMoveRow( row, dateField.id, next );
+			const range = rowDays(
+				{ ...row, meta: { ...row.meta, [ dateField.id ]: next } },
+				dateField
+			);
+			speak(
+				sprintf(
+					/* translators: 1: document title, 2: its dates */
+					__( '%1$s: %2$s.', 'cortext' ),
+					titleOf( row ),
+					range.start === range.end
+						? dayLabel( range.start )
+						: sprintf(
+								/* translators: 1: first day, 2: last day */
+								__( '%1$s to %2$s', 'cortext' ),
+								dayLabel( range.start ),
+								dayLabel( range.end )
+						  )
+				)
+			);
+		},
+		[ dateField, onMoveRow, titleOf, type ]
+	);
+	// Pointer handlers for a day: press, drag across days, let go.
+	const select = useCallback(
+		( day ) => ( {
+			onPointerDown: ( event ) => {
+				if (
+					event.button !== 0 ||
+					( event.target !== event.currentTarget &&
+						! event.target.matches?.(
+							'.cortext-calendar__day-number'
+						) )
+				) {
+					return;
+				}
+				// Otherwise the browser starts dragging the block the
+				// calendar is in, and cancels the pointer.
+				event.preventDefault();
+				event.currentTarget.setPointerCapture?.( event.pointerId );
+				setSelecting( { from: day, to: day } );
+			},
+			onPointerMove: ( event ) => {
+				const to = selecting && dayUnder( event );
+				if ( to && to !== selecting.to ) {
+					setSelecting( { ...selecting, to } );
+				}
+			},
+			onPointerUp: () => {
+				if ( ! selecting ) {
+					return;
+				}
+				setSelecting( null );
+				const [ start, end ] = [ selecting.from, selecting.to ].sort();
+				if ( start !== end ) {
+					onCreateRow( {
+						[ dateField.id ]: joinDateRange(
+							dateValueForDay( start, type ),
+							dateValueForDay( end, type )
+						),
+					} );
+				}
+			},
+			onPointerCancel: () => setSelecting( null ),
+		} ),
+		[ dateField, onCreateRow, selecting, type ]
+	);
+	const selection = selecting
+		? ( ( [ start, end ] ) => ( { start, end } ) )(
+				[ selecting.from, selecting.to ].sort()
+		  )
+		: null;
+	const context = useMemo(
+		() => ( {
+			canMove,
+			canDrop,
+			dropRange,
+			newRowFor,
+			titleOf,
+			resize,
+			preview,
+			setPreview,
+			instructionsId,
+			canSelect,
+			select,
+			selection,
+		} ),
+		[
+			canMove,
+			canDrop,
+			dropRange,
+			newRowFor,
+			titleOf,
+			resize,
+			preview,
+			instructionsId,
+			canSelect,
+			select,
+			selection,
+		]
+	);
+
 	const announcements = useMemo( () => {
 		const title = ( item ) => titleOf( item.data.current.entry.row );
 		return {
@@ -318,6 +582,12 @@ export default function CalendarLayout( {
 
 	return (
 		<CalendarDragContext.Provider value={ context }>
+			<VisuallyHidden id={ instructionsId }>
+				{ __(
+					'Use the left and right arrows to move by a day, and up and down to move by a week.',
+					'cortext'
+				) }
+			</VisuallyHidden>
 			<DndContext
 				sensors={ sensors }
 				collisionDetection={ calendarCollisionDetection }
