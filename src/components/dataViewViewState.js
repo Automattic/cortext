@@ -112,9 +112,15 @@ export function sanitizeLayoutForFields(
 
 	// A board grouped by a deleted property falls back to its default
 	// grouping, a calendar or timeline by a deleted date to its default
-	// date, and a timeline ending on a deleted date to the start's own end.
+	// date, a timeline ending on a deleted date to the start's own end, and
+	// cards colored after a deleted property to no color.
 	let propertyChanged = false;
-	for ( const key of [ 'groupField', 'dateField', 'endField' ] ) {
+	for ( const key of [
+		'groupField',
+		'dateField',
+		'endField',
+		'colorField',
+	] ) {
 		if ( layout[ key ] !== undefined && ! validSet.has( layout[ key ] ) ) {
 			delete nextLayout[ key ];
 			propertyChanged = true;

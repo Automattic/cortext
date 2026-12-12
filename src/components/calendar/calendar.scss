@@ -219,6 +219,23 @@
 		background: var(--cortext-canvas-surface);
 	}
 
+	// A card colored after an option takes the option's colors.
+	&__card.is-colored {
+		border-color: transparent;
+		// The option colors are see-through; the surface under them keeps what's
+		// behind from showing.
+		background:
+			linear-gradient(var(--cortext-item-bg), var(--cortext-item-bg)),
+			var(--cortext-canvas-surface);
+		color: var(--cortext-item-fg);
+	}
+
+	&__card.is-colored .cortext-board__card-handle {
+		background:
+			linear-gradient(var(--cortext-item-bg), var(--cortext-item-bg)),
+			var(--cortext-canvas-surface);
+	}
+
 	&__item.continues-before &__card {
 		border-start-start-radius: 0;
 		border-end-start-radius: 0;

@@ -46,6 +46,7 @@ const BoardCard = forwardRef( function Card(
 		drag,
 		before,
 		className: extraClassName,
+		style,
 		isDragging = false,
 		isOverlay = false,
 	},
@@ -110,6 +111,7 @@ const BoardCard = forwardRef( function Card(
 			ref={ ref }
 			className={ className }
 			data-row-id={ item.id }
+			style={ style }
 			onClick={ canOpen ? onCardClick : undefined }
 			onPointerDown={ drag ? onPointerDown : undefined }
 		>

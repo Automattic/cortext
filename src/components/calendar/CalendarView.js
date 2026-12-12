@@ -13,6 +13,11 @@ import { CALENDAR_SCALES } from '../dataViewAdapter';
 import { formatClock, formatDay, siteToday } from '../../utils/siteDay';
 import { resolveDateField } from '../dateLayouts/dateRows';
 import {
+	colorStyle,
+	resolveColorField,
+	rowColor,
+} from '../dateLayouts/colorBy';
+import {
 	agendaDays,
 	calendarEntries,
 	calendarWeeks,
@@ -68,14 +73,18 @@ function titleFor( scale, weeks, anchor ) {
 // readers hear the days it covers, which the grid only shows by position.
 // A row without a date has an entry with no days.
 export const CalendarCard = forwardRef( function Card(
-	{ entry, cardProps, ...props },
+	{ entry, cardProps: { colorField, ...cardProps }, ...props },
 	ref
 ) {
+	const color = rowColor( entry.row, colorField );
 	return (
 		<BoardCard
 			ref={ ref }
 			item={ entry.row }
-			className="cortext-calendar__card"
+			className={
+				'cortext-calendar__card' + ( color ? ' is-colored' : '' )
+			}
+			style={ colorStyle( color ) }
 			before={
 				entry.start ? (
 					<>
@@ -435,6 +444,7 @@ export default function CalendarView( {
 		onOpen: onOpenRow,
 		// Card times follow the property's 12 or 24 hour setting, as cells do.
 		hour12: dateField.cortextFormat?.hour12 ?? true,
+		colorField: resolveColorField( fields, layout?.colorField ),
 	};
 	const undatedId = useInstanceId( CalendarView, 'cortext-calendar-undated' );
 
