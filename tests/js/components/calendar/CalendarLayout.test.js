@@ -5,6 +5,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import CalendarLayout from '../../../../src/components/calendar/CalendarLayout';
 
+jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
 jest.mock( '../../../../src/utils/siteDay', () => ( {
 	...jest.requireActual( '../../../../src/utils/siteDay' ),
 	siteToday: () => '2026-12-10',
@@ -158,5 +159,60 @@ describe( 'CalendarLayout', () => {
 		expect(
 			screen.queryByRole( 'button', { name: 'Move: Open task' } )
 		).not.toBeInTheDocument();
+	} );
+
+	it( 'stretches a card from its ends with the arrow keys', () => {
+		const onMoveRow = jest.fn();
+		renderLayout( { onMoveRow } );
+
+		fireEvent.keyDown(
+			screen.getByRole( 'button', { name: 'End of Open task' } ),
+			{ key: 'ArrowRight' }
+		);
+		expect( onMoveRow ).toHaveBeenLastCalledWith(
+			expect.objectContaining( { id: 1 } ),
+			'field-1',
+			'2026-12-08/2026-12-09'
+		);
+
+		fireEvent.keyDown(
+			screen.getByRole( 'button', { name: 'Start of Open task' } ),
+			{ key: 'ArrowUp' }
+		);
+		expect( onMoveRow ).toHaveBeenLastCalledWith(
+			expect.objectContaining( { id: 1 } ),
+			'field-1',
+			'2026-12-01/2026-12-08'
+		);
+		expect(
+			screen.queryByRole( 'button', { name: 'End of Locked task' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'creates a row over the days dragged across, cards or not', () => {
+		const onCreateRow = jest.fn();
+		renderLayout( { onCreateRow } );
+		const dayCell = ( day ) =>
+			document.querySelector( `[data-day="${ day }"]` );
+		const pointer = ( type, target ) =>
+			fireEvent(
+				target,
+				new window.MouseEvent( type, { bubbles: true, button: 0 } )
+			);
+		// The pointer lets go over a card, which sits over the day's cell.
+		const card = document.querySelector( '.cortext-calendar__card' );
+		document.elementsFromPoint = jest.fn( () => [
+			card,
+			dayCell( '2026-12-11' ),
+		] );
+
+		pointer( 'pointerdown', dayCell( '2026-12-08' ) );
+		pointer( 'pointermove', dayCell( '2026-12-08' ) );
+		pointer( 'pointerup', dayCell( '2026-12-08' ) );
+
+		expect( onCreateRow ).toHaveBeenCalledWith( {
+			'field-1': '2026-12-08/2026-12-11',
+		} );
+		delete document.elementsFromPoint;
 	} );
 } );

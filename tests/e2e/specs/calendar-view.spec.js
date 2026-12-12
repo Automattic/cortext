@@ -384,6 +384,64 @@ test.describe( 'Calendar view', () => {
 			.toBe( day( 20 ) );
 	} );
 
+	test( 'stretches a card and creates one across the days it’s dragged over', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitCalendar( admin, page, requestUtils );
+
+		const card = canvas
+			.locator( '.cortext-calendar__item', {
+				hasText: 'Draft the brief',
+			} )
+			.first();
+		await card.hover();
+		const edge = await card
+			.locator( '.cortext-calendar__card-edge.is-end' )
+			.boundingBox();
+		const target = await dayCell( canvas, 11 ).boundingBox();
+		await page.mouse.move( edge.x + 3, edge.y + edge.height / 2 );
+		await page.mouse.down();
+		await page.mouse.move(
+			target.x + target.width / 2,
+			edge.y + edge.height / 2,
+			{ steps: 10 }
+		);
+		await page.mouse.up();
+		await expect
+			.poll( () =>
+				rowMeta( requestUtils, fixture.rows[ 0 ].id, fixture.dueKey )
+			)
+			.toBe( `${ day( 10 ) }/${ day( 11 ) }` );
+
+		await dayCell( canvas, 24 ).scrollIntoViewIfNeeded();
+		const from = await dayCell( canvas, 22 ).boundingBox();
+		const to = await dayCell( canvas, 24 ).boundingBox();
+		await page.mouse.move(
+			from.x + from.width / 2,
+			from.y + from.height - 12
+		);
+		await page.mouse.down();
+		await page.mouse.move( to.x + to.width / 2, to.y + to.height - 12, {
+			steps: 10,
+		} );
+		await page.mouse.up();
+		await expect(
+			page.locator( '.cortext-row-detail__pane[data-interactive="true"]' )
+		).toBeVisible();
+		const rowId = Number(
+			new URL( page.url() ).searchParams
+				.get( 'peek' )
+				?.split( ':' )[ 1 ]
+				?.split( '-' )[ 0 ]
+		);
+		fixture.rows.push( { id: rowId } );
+		await expect
+			.poll( () => rowMeta( requestUtils, rowId, fixture.dueKey ) )
+			.toBe( `${ day( 22 ) }/${ day( 24 ) }` );
+	} );
+
 	test( 'creates a document on a day', async ( {
 		admin,
 		page,
