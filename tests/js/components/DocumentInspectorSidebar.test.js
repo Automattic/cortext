@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+	within,
+} from '@testing-library/react';
 import { useEffect } from '@wordpress/element';
 
 let mockActiveArea;
@@ -612,6 +618,12 @@ describe( 'DocumentInspectorSidebar', () => {
 		expect(
 			screen.queryByRole( 'button', { name: 'Archive' } )
 		).toBeNull();
+		// The identity it had, with nothing to change.
+		const identity = screen.getByRole( 'region', { name: 'Identity' } );
+		expect( within( identity ).queryAllByRole( 'button' ) ).toHaveLength(
+			0
+		);
+		expect( within( identity ).getAllByText( 'None' ) ).toHaveLength( 2 );
 	} );
 
 	it( 'shows the document panels outside a revision preview', () => {

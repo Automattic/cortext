@@ -591,7 +591,7 @@ test.describe( 'editor header blocks', () => {
 				.getByRole( 'button', { name: 'History', exact: true } );
 			await history.click();
 			await expect(
-				page.locator( '.cortext-revision-history__created' )
+				page.locator( '.cortext-revision-history__item' ).first()
 			).toContainText( 'admin' );
 			// Back to the details sidebar the next tests start from.
 			await page

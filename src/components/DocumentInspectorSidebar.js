@@ -213,6 +213,14 @@ export function InspectorComplementaryArea( {
 	);
 }
 
+function NoneLabel() {
+	return (
+		<span className="cortext-document-inspector__none">
+			{ __( 'None', 'cortext' ) }
+		</span>
+	);
+}
+
 function InspectorToolGroup( { label, children } ) {
 	return (
 		<div className="cortext-document-inspector__tool">
@@ -224,7 +232,7 @@ function InspectorToolGroup( { label, children } ) {
 	);
 }
 
-function DocumentIconInspectorControls( { postId, postType } ) {
+function DocumentIconInspectorControls( { postId, postType, isPreview } ) {
 	const [ meta ] = useEntityProp( 'postType', postType, 'meta', postId );
 	const { iconMeta } = useRevisionedDocumentIdentity( {
 		postId,
@@ -309,17 +317,27 @@ function DocumentIconInspectorControls( { postId, postType } ) {
 		saveEditedEntityRecord,
 	] );
 
+	const iconPreview = iconMeta ? (
+		<span
+			className="cortext-document-inspector__icon-preview"
+			aria-hidden="true"
+		>
+			<DocumentIcon icon={ iconMeta } size={ 24 } />
+		</span>
+	) : null;
+	// A previewed revision shows the icon it had, with nothing to edit.
+	if ( isPreview ) {
+		return (
+			<InspectorToolGroup label={ __( 'Icon', 'cortext' ) }>
+				{ iconPreview ?? <NoneLabel /> }
+			</InspectorToolGroup>
+		);
+	}
+
 	return (
 		<InspectorToolGroup label={ __( 'Icon', 'cortext' ) }>
 			<div className="cortext-document-inspector__control-row">
-				{ iconMeta ? (
-					<span
-						className="cortext-document-inspector__icon-preview"
-						aria-hidden="true"
-					>
-						<DocumentIcon icon={ iconMeta } size={ 24 } />
-					</span>
-				) : null }
+				{ iconPreview }
 				<DocumentIdentityControls
 					postId={ postId }
 					postType={ postType }
@@ -354,7 +372,7 @@ function DocumentIconInspectorControls( { postId, postType } ) {
 	);
 }
 
-function PageFeaturedImageInspectorControls( { postId, postType } ) {
+function PageFeaturedImageInspectorControls( { postId, postType, isPreview } ) {
 	const [ featuredId, setFeaturedId ] = useEntityProp(
 		'postType',
 		postType,
@@ -472,13 +490,24 @@ function PageFeaturedImageInspectorControls( { postId, postType } ) {
 		);
 	}
 
+	const coverPreview =
+		displayFeaturedId > 0 ? (
+			<div className="cortext-document-inspector__featured-image-preview">
+				{ featuredImagePreview }
+			</div>
+		) : null;
+	// A previewed revision shows the cover it had, with nothing to edit.
+	if ( isPreview ) {
+		return (
+			<InspectorToolGroup label={ __( 'Cover', 'cortext' ) }>
+				{ coverPreview ?? <NoneLabel /> }
+			</InspectorToolGroup>
+		);
+	}
+
 	return (
 		<InspectorToolGroup label={ __( 'Cover', 'cortext' ) }>
-			{ displayFeaturedId > 0 ? (
-				<div className="cortext-document-inspector__featured-image-preview">
-					{ featuredImagePreview }
-				</div>
-			) : null }
+			{ coverPreview }
 			<div className="cortext-document-inspector__control-row">
 				<MediaUploadCheck>
 					<MediaPicker
@@ -557,17 +586,25 @@ export function CollectionSingularNameControl( { postId, postType } ) {
 	);
 }
 
-function PageIdentityInspectorPanel( { postId, postType, title, children } ) {
+function PageIdentityInspectorPanel( {
+	postId,
+	postType,
+	title,
+	isPreview = false,
+	children,
+} ) {
 	return (
 		<PanelBody title={ title } initialOpen>
 			<div className="cortext-document-inspector__tools">
 				<DocumentIconInspectorControls
 					postId={ postId }
 					postType={ postType }
+					isPreview={ isPreview }
 				/>
 				<PageFeaturedImageInspectorControls
 					postId={ postId }
 					postType={ postType }
+					isPreview={ isPreview }
 				/>
 				{ children }
 			</div>
@@ -863,6 +900,7 @@ function RevisionInspectorContent( { postId, postType } ) {
 				postId={ postId }
 				postType={ postType }
 				title={ __( 'Identity', 'cortext' ) }
+				isPreview
 			/>
 			<RevisionRestoreChanges />
 			<RevisionPropertiesDiff />

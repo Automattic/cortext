@@ -21,6 +21,7 @@ import {
 } from '@wordpress/element';
 import { store as coreStore } from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
+import { store as editorStore } from '@wordpress/editor';
 import { pencil, seen, unseen } from '@wordpress/icons';
 
 import DocumentPropertiesActions from '../../components/DocumentPropertiesActions';
@@ -28,6 +29,7 @@ import AdditionalCollectionProperties, {
 	TraitPropertyGroup,
 } from '../../components/AdditionalCollectionProperties';
 import AddTraitControl from '../../components/AddTraitControl';
+import { unlock } from '../../lock-unlock';
 import { useDocumentPropertiesContext } from '../../components/DocumentPropertiesContext';
 import { RevisionPropertiesProvider } from '../../components/RevisionPropertiesContext';
 import { useRevisionedProperties } from '../../hooks/useRevisions';
@@ -83,14 +85,17 @@ export default function Edit( { clientId, isSelected } ) {
 		: loadedTraits;
 	const membershipsAreActionable =
 		! membershipsResolving && ! membershipsUnknown;
-	// Archived, trashed and locked rows are read-only, their traits included.
 	// A previewed revision shows the property values it stored.
 	const revisionProperties = useRevisionedProperties( {
 		postId: rowId,
 		postType: 'crtxt_document',
 	} );
+	// Archived, trashed and locked rows are read-only, their traits included,
+	// and so is a previewed revision.
 	const isRowReadOnly = useSelect(
-		( select ) => selectCurrentPostReadOnlyState( select ) !== null,
+		( select ) =>
+			selectCurrentPostReadOnlyState( select ) !== null ||
+			Boolean( unlock( select( editorStore ) ).isRevisionsMode?.() ),
 		[]
 	);
 	const record = useSelect(

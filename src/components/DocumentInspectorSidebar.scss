@@ -96,6 +96,10 @@
 	justify-content: center;
 }
 
+.cortext-document-inspector__none {
+	color: var(--cortext-text-muted);
+}
+
 .cortext-document-inspector__icon-preview {
 	display: inline-flex;
 	align-items: center;

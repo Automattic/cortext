@@ -465,6 +465,10 @@ test.describe( 'Visual revision history', () => {
 			await expect(
 				canvas.locator( '.cortext-canvas__editor' )
 			).toContainText( CURRENT_BODY );
+			// A preview is read-only, so the cover offers nothing to edit.
+			await expect(
+				canvas.locator( '.cortext-document-cover-block__controls' )
+			).toHaveCount( 0 );
 			await expect(
 				canvas.locator( '.cortext-document-cover-block__image' )
 			).toHaveAttribute(

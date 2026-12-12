@@ -12,6 +12,7 @@ let mockCanEditById;
 let mockIsSaving;
 let mockPostStatus;
 let mockPostFrozen;
+let mockIsRevisionsMode = false;
 let mockDocumentRecord;
 let mockSaveEntityRecord;
 let mockRowPropertiesProps;
@@ -148,6 +149,7 @@ jest.mock( '@wordpress/data', () => ( {
 					cortext_frozen: mockPostFrozen,
 				} )[ key ],
 			getPreviousBlockClientId: () => mockPreviousClientId,
+			isRevisionsMode: () => mockIsRevisionsMode,
 			getEntityRecord: () => mockDocumentRecord,
 		} ) ),
 } ) );
@@ -157,6 +159,11 @@ jest.mock( '@wordpress/notices', () => ( {
 	store: 'core/notices',
 } ) );
 
+// The editor store's revision selectors are private; the store mocks here
+// have none.
+jest.mock( '../../../src/lock-unlock', () => ( {
+	unlock: ( value ) => value,
+} ) );
 jest.mock( '@wordpress/editor', () => ( {
 	__esModule: true,
 	store: 'core/editor',
@@ -361,6 +368,7 @@ beforeEach( () => {
 	mockIsSaving = false;
 	mockPostStatus = 'private';
 	mockPostFrozen = null;
+	mockIsRevisionsMode = false;
 	mockDocumentRecord = { id: 123, cortext_in_tree: false };
 	mockSaveEntityRecord = jest.fn().mockResolvedValue( {} );
 	mockRowPropertiesProps = null;
@@ -659,6 +667,15 @@ describe( 'document-properties Customize properties mode', () => {
 			screen.queryByRole( 'button', { name: 'Actions for Projects' } )
 		).toBeNull();
 		expect( mockAdditionalProps[ 88 ].onRemove ).toBeUndefined();
+	} );
+
+	it( 'makes the traits read-only while a revision is previewed', () => {
+		mockIsRevisionsMode = true;
+
+		render( <Edit /> );
+
+		expect( mockTraitArgs.isReadOnly ).toBe( true );
+		expect( screen.queryByTestId( 'add-trait' ) ).toBeNull();
 	} );
 
 	it( 'opens folded groups on a read-only row', () => {

@@ -61,6 +61,7 @@ export default function Edit( { context, clientId } ) {
 		featuredId: displayFeaturedId,
 		featuredMediaChanged,
 		iconMeta,
+		isRevisionsMode,
 	} = useRevisionedDocumentIdentity( {
 		postId,
 		postType,
@@ -203,74 +204,77 @@ export default function Edit( { context, clientId } ) {
 						decoding="async"
 					/>
 				) }
-				<div className="cortext-document-cover-block__controls">
-					{ ! iconMeta && (
-						<DocumentIdentityControls
+				{ /* A previewed revision is read-only: no cover or icon edits. */ }
+				{ ! isRevisionsMode && (
+					<div className="cortext-document-cover-block__controls">
+						{ ! iconMeta && (
+							<DocumentIdentityControls
+								postId={ postId }
+								postType={ postType }
+								currentIcon={ iconMeta }
+								onAfterSave={ ensureIconBlock }
+								renderToggle={ ( { onToggle } ) => (
+									<Button
+										variant="secondary"
+										size="small"
+										onClick={ onToggle }
+									>
+										{ __( 'Add icon', 'cortext' ) }
+									</Button>
+								) }
+							/>
+						) }
+						<AddFirstTraitAction
 							postId={ postId }
 							postType={ postType }
-							currentIcon={ iconMeta }
-							onAfterSave={ ensureIconBlock }
-							renderToggle={ ( { onToggle } ) => (
+							renderToggle={ ( {
+								ref,
+								isOpen,
+								onToggle,
+								disabled,
+							} ) => (
 								<Button
+									ref={ ref }
 									variant="secondary"
 									size="small"
+									aria-expanded={ isOpen }
+									disabled={ disabled }
 									onClick={ onToggle }
 								>
-									{ __( 'Add icon', 'cortext' ) }
+									{ __( 'Add trait', 'cortext' ) }
 								</Button>
 							) }
 						/>
-					) }
-					<AddFirstTraitAction
-						postId={ postId }
-						postType={ postType }
-						renderToggle={ ( {
-							ref,
-							isOpen,
-							onToggle,
-							disabled,
-						} ) => (
+						<MediaUploadCheck>
+							<MediaPicker
+								allowedTypes={ [ 'image' ] }
+								postId={ postId }
+								value={ displayFeaturedId }
+								onSelect={ ( picked ) =>
+									setFeaturedId( picked.id )
+								}
+								render={ ( { open } ) => (
+									<Button
+										variant="secondary"
+										size="small"
+										onClick={ open }
+									>
+										{ __( 'Replace', 'cortext' ) }
+									</Button>
+								) }
+							/>
+						</MediaUploadCheck>
+						{ displayFeaturedId > 0 && (
 							<Button
-								ref={ ref }
 								variant="secondary"
 								size="small"
-								aria-expanded={ isOpen }
-								disabled={ disabled }
-								onClick={ onToggle }
+								onClick={ removeCover }
 							>
-								{ __( 'Add trait', 'cortext' ) }
+								{ __( 'Remove', 'cortext' ) }
 							</Button>
 						) }
-					/>
-					<MediaUploadCheck>
-						<MediaPicker
-							allowedTypes={ [ 'image' ] }
-							postId={ postId }
-							value={ displayFeaturedId }
-							onSelect={ ( picked ) =>
-								setFeaturedId( picked.id )
-							}
-							render={ ( { open } ) => (
-								<Button
-									variant="secondary"
-									size="small"
-									onClick={ open }
-								>
-									{ __( 'Replace', 'cortext' ) }
-								</Button>
-							) }
-						/>
-					</MediaUploadCheck>
-					{ displayFeaturedId > 0 && (
-						<Button
-							variant="secondary"
-							size="small"
-							onClick={ removeCover }
-						>
-							{ __( 'Remove', 'cortext' ) }
-						</Button>
-					) }
-				</div>
+					</div>
+				) }
 			</div>
 		</>
 	);
