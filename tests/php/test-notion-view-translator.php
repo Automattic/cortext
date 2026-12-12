@@ -755,12 +755,11 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 	public function test_a_layout_cortext_doesnt_have_comes_in_as_a_table(): void {
 		$result = $this->translate(
 			array(
-				'name'          => 'Roadmap',
-				'type'          => 'timeline',
+				'name'          => 'Hours chart',
+				'type'          => 'chart',
 				'configuration' => array(
-					'type'             => 'timeline',
-					'date_property_id' => 'du',
-					'properties'       => array(
+					'type'       => 'chart',
+					'properties' => array(
 						array(
 							'property_id' => 'hr',
 							'visible'     => true,
@@ -776,14 +775,122 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 		$this->assertSame(
 			array(
 				array(
-					'property' => 'Roadmap',
-					'type'     => 'timeline',
+					'property' => 'Hours chart',
+					'type'     => 'chart',
 					'reason'   => 'view_layout',
-					'detail'   => 'timeline',
+					'detail'   => 'chart',
 				),
 			),
 			$result['notes']
 		);
+	}
+
+	public function test_a_timeline_comes_in_as_a_timeline_by_its_dates(): void {
+		$result = ViewTranslator::translate(
+			array(
+				'name'          => 'Roadmap',
+				'type'          => 'timeline',
+				'configuration' => array(
+					'type'                 => 'timeline',
+					'date_property_id'     => 'du',
+					'end_date_property_id' => 'et',
+					'properties'           => array(
+						array(
+							'property_id' => 'hr',
+							'visible'     => true,
+						),
+					),
+				),
+			),
+			self::schema_with_times(),
+			self::FIELDS,
+			self::FIELD_IDS
+		);
+
+		$this->assertSame( 'timeline', $result['view']['type'] );
+		$this->assertSame(
+			array(
+				'dateField' => 'field-15',
+				'endField'  => 'modified_at',
+			),
+			$result['view']['timeline']
+		);
+		$this->assertSame( array( 'timeline' => array( 'field-14' ) ), $result['view']['fieldsByType'] );
+		$this->assertSame( array(), $result['notes'] );
+	}
+
+	public function test_a_timeline_keeps_its_grouping(): void {
+		$result = $this->translate(
+			array(
+				'type'          => 'timeline',
+				'configuration' => array(
+					'type'             => 'timeline',
+					'date_property_id' => 'du',
+					'group_by'         => array(
+						'type'        => 'status',
+						'property_id' => 'st%3Fx',
+						'group_by'    => 'option',
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 'timeline', $result['view']['type'] );
+		$this->assertSame( array( 'dateField' => 'field-15' ), $result['view']['timeline'] );
+		$this->assertSame( 'field-11', $result['view']['groupBy']['field'] );
+		// Nobody picked properties, so the side column shows the title.
+		$this->assertSame( array( 'timeline' => array() ), $result['view']['fieldsByType'] );
+	}
+
+	public function test_a_timeline_ending_on_a_property_that_didnt_come_across_notes_it(): void {
+		$result = $this->translate(
+			array(
+				'name'          => 'Roadmap',
+				'type'          => 'timeline',
+				'configuration' => array(
+					'type'                 => 'timeline',
+					'date_property_id'     => 'du',
+					'end_date_property_id' => 'hr',
+				),
+			)
+		);
+
+		$this->assertSame( array( 'dateField' => 'field-15' ), $result['view']['timeline'] );
+		$this->assertSame( array( 'view_timeline_end' ), array_column( $result['notes'], 'reason' ) );
+	}
+
+	public function test_a_timeline_ending_on_its_own_date_property_notes_nothing(): void {
+		$result = $this->translate(
+			array(
+				'name'          => 'Roadmap',
+				'type'          => 'timeline',
+				'configuration' => array(
+					'type'                 => 'timeline',
+					'date_property_id'     => 'du',
+					'end_date_property_id' => 'du',
+				),
+			)
+		);
+
+		$this->assertSame( array( 'dateField' => 'field-15' ), $result['view']['timeline'] );
+		$this->assertSame( array(), $result['notes'] );
+	}
+
+	public function test_a_timeline_by_a_date_that_didnt_come_across_comes_in_as_a_table(): void {
+		$result = $this->translate(
+			array(
+				'name'          => 'Roadmap',
+				'type'          => 'timeline',
+				'configuration' => array(
+					'type'             => 'timeline',
+					'date_property_id' => 'nt',
+				),
+			)
+		);
+
+		$this->assertSame( 'table', $result['view']['type'] );
+		$this->assertArrayNotHasKey( 'timeline', $result['view'] );
+		$this->assertSame( array( 'view_timeline_date' ), array_column( $result['notes'], 'reason' ) );
 	}
 
 	public function test_a_calendar_comes_in_as_a_calendar_by_its_date(): void {

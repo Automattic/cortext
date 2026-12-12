@@ -4398,6 +4398,48 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( 'month', self::stored_view( $tasks )['layoutByType']['calendar']['scale'], 'A calendar changed in Cortext stays as it is.' );
 	}
 
+	public function test_a_timeline_comes_in_as_a_timeline_from_its_start_to_its_end(): void {
+		$this->install_database_slashing();
+		$this->query_pages = 1;
+		$this->schema      = self::task_properties() + array(
+			'Kickoff' => array(
+				'id'   => 'ko',
+				'type' => 'date',
+				'date' => new \stdClass(),
+			),
+			'Due'     => array(
+				'id'   => 'du',
+				'type' => 'date',
+				'date' => new \stdClass(),
+			),
+		);
+		$this->views       = array(
+			array(
+				'id'             => 'v-timeline',
+				'name'           => 'Roadmap',
+				'type'           => 'timeline',
+				'data_source_id' => self::DATA_SOURCE_ID,
+				'configuration'  => array(
+					'type'                 => 'timeline',
+					'date_property_id'     => 'ko',
+					'end_date_property_id' => 'du',
+				),
+			),
+		);
+
+		$tasks = $this->import_all()['document_id'];
+		$view  = self::stored_view( $tasks );
+		$this->assertSame( 'timeline', $view['type'] );
+		$this->assertSame( 'field-' . $this->field_named( $tasks, 'Kickoff' ), $view['layout']['dateField'] );
+		$this->assertSame( 'field-' . $this->field_named( $tasks, 'Due' ), $view['layout']['endField'] );
+		$this->assertSame( $view['layout'], $view['layoutByType']['timeline'] );
+
+		unset( $view['layout']['endField'], $view['layoutByType']['timeline']['endField'] );
+		self::store_view( $tasks, $view );
+		$this->import_all();
+		$this->assertArrayNotHasKey( 'endField', self::stored_view( $tasks )['layoutByType']['timeline'], 'A timeline changed in Cortext stays as it is.' );
+	}
+
 	public function test_a_reimport_leaves_the_view_of_a_collection_imported_before_views_came_in(): void {
 		$this->install_database_slashing();
 		$this->query_pages = 1;
