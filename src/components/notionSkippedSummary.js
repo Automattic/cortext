@@ -226,6 +226,24 @@ function viewNoteLine( reason, name, detail ) {
 				),
 				name
 			);
+		case 'view_timeline_date':
+			return sprintf(
+				/* translators: %s: view name */
+				__(
+					'%s is a timeline by a date that wasn’t imported, so it was imported as a table.',
+					'cortext'
+				),
+				name
+			);
+		case 'view_timeline_end':
+			return sprintf(
+				/* translators: %s: view name */
+				__(
+					'%s ends its bars on a date that wasn’t imported, so each bar ends on its start’s own end.',
+					'cortext'
+				),
+				name
+			);
 		case 'view_weekends':
 			return sprintf(
 				/* translators: %s: view name */

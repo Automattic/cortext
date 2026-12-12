@@ -32,10 +32,12 @@ describe( 'notesSummary', () => {
 		expect(
 			notesSummary( [
 				{
-					property: 'Roadmap',
+					property: 'Hours',
 					reason: 'view_layout',
-					detail: 'timeline',
+					detail: 'chart',
 				},
+				{ property: 'Roadmap', reason: 'view_timeline_date' },
+				{ property: 'Roadmap', reason: 'view_timeline_end' },
 				{ property: 'Calendar', reason: 'view_calendar_date' },
 				{ property: 'Calendar', reason: 'view_weekends' },
 				{ property: 'Board', reason: 'view_group' },
@@ -56,7 +58,9 @@ describe( 'notesSummary', () => {
 				{ property: '', reason: 'view_unreadable' },
 			] )
 		).toEqual( [
-			'“Roadmap” is a timeline, which Cortext doesn’t have yet, so it was imported as a table.',
+			'“Hours” is a chart, which Cortext doesn’t have yet, so it was imported as a table.',
+			'“Roadmap” is a timeline by a date that wasn’t imported, so it was imported as a table.',
+			'“Roadmap” ends its bars on a date that wasn’t imported, so each bar ends on its start’s own end.',
 			'“Calendar” is a calendar by a date that wasn’t imported, so it was imported as a table.',
 			'“Calendar” shows weekends, which it hid in Notion: Cortext’s calendar always shows them.',
 			'“Board” was imported without its groups: Cortext can’t group by that property.',
