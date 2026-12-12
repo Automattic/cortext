@@ -8,7 +8,10 @@ import {
 	propertyText,
 	propertyTextConfig,
 } from '../../../src/utils/propertyText';
-import { mapField, systemFields } from '../../../src/hooks/fieldMapping';
+import {
+	propertyField,
+	systemPropertyFields,
+} from '../../../src/utils/propertyFields';
 
 function normalizeSpaces( text ) {
 	return text.replace( / /g, ' ' );
@@ -26,7 +29,7 @@ describe( 'formatPropertyText', () => {
 } );
 
 describe( 'propertyText', () => {
-	const numberField = mapField( {
+	const numberField = propertyField( {
 		id: 12,
 		title: { raw: 'Pages' },
 		meta: { type: 'number', number_format: '{"style":"comma"}' },
@@ -42,7 +45,7 @@ describe( 'propertyText', () => {
 	} );
 
 	it( 'reads computed values from hydrated meta', () => {
-		const rollup = mapField( {
+		const rollup = propertyField( {
 			id: 13,
 			title: { raw: 'Total' },
 			meta: { type: 'rollup', rollup_aggregator: 'sum' },
@@ -58,7 +61,7 @@ describe( 'propertyText', () => {
 	} );
 
 	it( 'uses the formula result type', () => {
-		const formula = mapField( {
+		const formula = propertyField( {
 			id: 14,
 			title: { raw: 'Done' },
 			meta: { type: 'formula', formula_result_type: 'checkbox' },
@@ -72,7 +75,7 @@ describe( 'propertyText', () => {
 	} );
 
 	it( 'reads system fields from the record', () => {
-		const createdBy = systemFields().find(
+		const createdBy = systemPropertyFields().find(
 			( field ) => field.id === 'created_by'
 		);
 
@@ -83,7 +86,7 @@ describe( 'propertyText', () => {
 	} );
 
 	it( 'shows system dates like the properties panel', () => {
-		const createdAt = systemFields().find(
+		const createdAt = systemPropertyFields().find(
 			( field ) => field.id === 'created_at'
 		);
 
@@ -98,6 +101,8 @@ describe( 'propertyText', () => {
 
 	it( 'keys custom fields by post ID and system fields by name', () => {
 		expect( propertyKey( numberField ) ).toBe( '12' );
-		expect( propertyKey( systemFields()[ 0 ] ) ).toBe( 'created_at' );
+		expect( propertyKey( systemPropertyFields()[ 0 ] ) ).toBe(
+			'created_at'
+		);
 	} );
 } );

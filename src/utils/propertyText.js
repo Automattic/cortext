@@ -15,7 +15,7 @@ import { filesFromValue } from '../components/fields/FilesPreview';
 import { peopleFromValue } from '../components/fields/PersonChips';
 import { parseDateRange } from './dateRange';
 import { placeText } from './place';
-import { rollupDisplayType } from '../hooks/fieldMapping';
+import { rollupDisplayType } from './propertyFields';
 import { valueForField } from '../components/rowDetailUtils';
 
 export const SYSTEM_PROPERTY_KEYS = [
@@ -144,10 +144,10 @@ export function formatPropertyText( value, config ) {
 }
 
 /**
- * Builds the `formatPropertyText` config for a mapped DataViews field, the
- * same display type `fieldMapping`'s cell renderer uses.
+ * Builds the `formatPropertyText` config for a property, with the same
+ * display type the table's cell uses.
  *
- * @param {Object} field Field from `mapField`.
+ * @param {Object} field Property from `propertyField`, or a table column built on one.
  * @return {Object} Format config.
  */
 export function propertyTextConfig( field ) {
@@ -168,7 +168,7 @@ export function propertyTextConfig( field ) {
 /**
  * A row's typed value for one of its properties.
  *
- * @param {Object} field  Field from `mapField` or `systemFields`.
+ * @param {Object} field  Property from `propertyField` or `systemPropertyFields`, or a table column built on one.
  * @param {Object} record Edited row record.
  * @return {*} Typed value.
  */
@@ -183,7 +183,7 @@ export function propertyValue( field, record ) {
 /**
  * Display text for one of a row's properties.
  *
- * @param {Object}  field         Field from `mapField` or `systemFields`.
+ * @param {Object}  field         Property from `propertyField` or `systemPropertyFields`, or a table column built on one.
  * @param {Object}  record        Edited row record.
  * @param {Object}  [options]
  * @param {boolean} [options.raw] Skip locale formatting, for attributes
@@ -228,7 +228,7 @@ export function propertyText( field, record, { raw = false } = {} ) {
  * The key a property reference stores: the field's post ID, or the system
  * field key.
  *
- * @param {Object} field Field from `mapField` or `systemFields`.
+ * @param {Object} field Property from `propertyField` or `systemPropertyFields`, or a table column built on one.
  * @return {string} Property key.
  */
 export function propertyKey( field ) {

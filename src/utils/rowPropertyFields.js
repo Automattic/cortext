@@ -10,7 +10,7 @@ import {
 	buildFieldListQuery,
 	collectionFieldIds,
 } from '../collections';
-import { mapField, systemFields } from '../hooks/fieldMapping';
+import { propertyField, systemPropertyFields } from './propertyFields';
 import {
 	TEMPLATE_META_COLLECTION_ID,
 	TEMPLATE_POST_TYPE,
@@ -65,8 +65,8 @@ function withTraitsOnCollidingNames( fields, collections ) {
  * @param {Function} select     Registry `select`.
  * @param {number}   postId     Row or template post ID.
  * @param {string}   [postType] Post type of `postId`.
- * @return {{fields: Object[], isPartial: boolean}|null} Fields from
- * `mapField`, followed by `systemFields()`.
+ * @return {{fields: Object[], isPartial: boolean}|null} Properties from
+ * `propertyField`, followed by `systemPropertyFields()`.
  */
 export function selectRowPropertyState( select, postId, postType = POST_TYPE ) {
 	const {
@@ -171,9 +171,9 @@ export function selectRowPropertyState( select, postId, postType = POST_TYPE ) {
 			fields: withTraitsOnCollidingNames(
 				[
 					...records.map( ( fieldRecord ) =>
-						mapField( fieldRecord )
+						propertyField( fieldRecord )
 					),
-					...systemFields(),
+					...systemPropertyFields(),
 				],
 				collections
 			),
@@ -192,7 +192,7 @@ export function selectRowPropertyState( select, postId, postType = POST_TYPE ) {
  * @param {Function} select     Registry `select`.
  * @param {number}   postId     Row or template post ID.
  * @param {string}   [postType] Post type of `postId`.
- * @return {Object[]|null} Fields from `mapField`, followed by `systemFields()`.
+ * @return {Object[]|null} Properties from `propertyField`, followed by `systemPropertyFields()`.
  */
 export function selectRowPropertyFields( select, postId, postType ) {
 	return selectRowPropertyState( select, postId, postType )?.fields ?? null;

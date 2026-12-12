@@ -145,7 +145,7 @@ export function formatPropertyMarkup( value, config ) {
 /**
  * The markup for one of a row's properties.
  *
- * @param {Object} field  Field from `mapField` or `systemFields`.
+ * @param {Object} field  Property from `propertyField` or `systemPropertyFields`, or a table column built on one.
  * @param {Object} record Edited row record.
  * @return {string} Markup, or '' for an empty value.
  */
