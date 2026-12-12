@@ -12,6 +12,7 @@ namespace Cortext\Tests;
 use Cortext\CLI\SeedDummyCollections;
 use Cortext\FieldValues\PersonGuests;
 use Cortext\Documents;
+use Cortext\Relations;
 use Cortext\Fields\FieldDefaults;
 use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
@@ -1009,6 +1010,31 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertSame( 90.0, (float) get_post_meta( $meeting, "field-{$formula}", true ) );
 		$starts = $this->field_id_by_title( $meetings_id, 'Starts' );
 		$this->assertSame( 'Tue, Jun 2nd at 10:00 AM', get_post_meta( $meeting, "field-{$starts}", true ) );
+	}
+
+	public function test_seed_formula_examples_work_out_effort_per_task_from_rollups(): void {
+		// Rollups count what the user can read; the seed runs as an admin.
+		wp_set_current_user( $this->create_user() );
+		$tasks_id    = $this->seed_fixture_collection( 'tasks', array( 'Effort' => 'number' ), array( 'Draft', 'Review' ) );
+		$projects_id = $this->seed_fixture_collection( 'projects', array(), array( 'Launch' ) );
+		$relation    = $this->invoke_seeder_method( 'ensure_relation_pair', $tasks_id, 'Project', $projects_id, 'Tasks', false, true );
+		$effort      = $this->field_id_by_title( $tasks_id, 'Effort' );
+		$this->invoke_seeder_method( 'ensure_rollup_field', $projects_id, 'Task count', $relation['reverse_id'], 0, 'count' );
+		$this->invoke_seeder_method( 'ensure_rollup_field', $projects_id, 'Task effort', $relation['reverse_id'], $effort, 'sum' );
+		$project = $this->invoke_seeder_method( 'entry_id_by_title', 'projects', 'Launch' );
+		$tasks   = array(
+			$this->invoke_seeder_method( 'entry_id_by_title', 'tasks', 'Draft' ),
+			$this->invoke_seeder_method( 'entry_id_by_title', 'tasks', 'Review' ),
+		);
+		update_post_meta( $tasks[0], "field-{$effort}", 2 );
+		update_post_meta( $tasks[1], "field-{$effort}", 5 );
+		Relations::set_relation_values( $project, $relation['reverse_id'], $tasks, true );
+
+		$this->invoke_seeder_method( 'seed_formula_examples', array( 'projects' => $projects_id ) );
+
+		$formula = $this->field_id_by_title( $projects_id, 'Effort per task' );
+		$this->assertSame( 'number', get_post_meta( $formula, 'formula_result_type', true ) );
+		$this->assertSame( 3.5, (float) get_post_meta( $project, "field-{$formula}", true ) );
 	}
 
 	public function test_seed_lifecycle_examples_archive_and_lock_once(): void {

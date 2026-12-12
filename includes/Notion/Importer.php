@@ -12,10 +12,11 @@
  *   - `create_relations`: once every collection of an import exists,
  *     creates the relation pairs between them, and with collections earlier
  *     imports made of the data sources they point to.
+ *   - `create_rollups`: then creates the rollups that read through those
+ *     relations, leaving for last the ones that read a formula still to
+ *     come.
  *   - `create_formulas`: creates the formulas, translated when Cortext can
  *     run them and as their calculated values otherwise.
- *   - `create_rollups`: then creates the rollups that read through those
- *     relations.
  *   - `create_page`: creates a document in the page tree for a standalone
  *     Notion page, under the document its Notion parent became.
  *   - `import_rows`: takes a batch of Notion `/query` results and creates
@@ -180,6 +181,14 @@ final class Importer {
 		'latest_date'       => 'latest',
 		'date_range'        => 'date_range',
 	);
+
+	/**
+	 * Rollups that came in as values during this request, which the rollups
+	 * after the formulas don't try again.
+	 *
+	 * @var array<int,true>
+	 */
+	private array $rollups_as_values = array();
 
 	/**
 	 * Documents found by Notion id during this request.
@@ -961,11 +970,14 @@ final class Importer {
 	 *        collections and their Notion schemas, keyed by data source id.
 	 * @param array<string,array>                                 $samples Some rows
 	 *        of each data source with rollups, to read the type of their values.
+	 * @param bool                                                $formulas_in   Whether
+	 *        the formulas are in. Until they are, a rollup that reads one still
+	 *        to come waits, so formulas can read the rest.
 	 * @return array<string,array[]>|WP_Error Notes keyed by data source id, each
 	 *         `{ property, type, reason, detail }`, or the first field that
 	 *         couldn't be saved.
 	 */
-	public function create_rollups( array $sources, array $samples ) {
+	public function create_rollups( array $sources, array $samples, bool $formulas_in = true ) {
 		$notes  = array_fill_keys( array_keys( $sources ), array() );
 		$fields = array();
 		foreach ( $sources as $data_source_id => $source ) {
@@ -983,9 +995,12 @@ final class Importer {
 					// partway. One that came in as values becomes a rollup
 					// once Cortext can calculate it, like when the collection
 					// it reads was imported since.
-					if ( 'rollup' !== $existing['type'] ) {
+					if ( 'rollup' !== $existing['type'] && ! isset( $this->rollups_as_values[ $existing['id'] ] ) ) {
 						$this->create_rollup( $sources, $fields, (string) $data_source_id, (string) $name, $prop, (int) $existing['id'] );
 					}
+					continue;
+				}
+				if ( ! $formulas_in && self::reads_formula_to_come( $sources, $fields, (array) $source['schema'], $prop ) ) {
 					continue;
 				}
 				$note = $this->create_rollup( $sources, $fields, (string) $data_source_id, (string) $name, $prop );
@@ -999,7 +1014,8 @@ final class Importer {
 				// Attached the way the fields endpoint attaches the rollups
 				// Cortext calculates.
 				add_post_meta( (int) $source['collection_id'], 'cortext_fields', (string) $field_id );
-				$notes[ $data_source_id ][] = array(
+				$this->rollups_as_values[ $field_id ] = true;
+				$notes[ $data_source_id ][]           = array(
 					'property' => (string) $name,
 					'type'     => 'rollup',
 				) + $note;
@@ -1049,6 +1065,37 @@ final class Importer {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Whether a rollup reads a formula of a collection in the import that
+	 * isn't there yet.
+	 *
+	 * @param array $sources Imported collections and schemas.
+	 * @param array $fields  Field maps of the imported collections, keyed by
+	 *                       data source id.
+	 * @param array $schema  Notion data source the rollup belongs to.
+	 * @param array $prop    Notion rollup property.
+	 */
+	public static function reads_formula_to_come( array $sources, array $fields, array $schema, array $prop ): bool {
+		$config      = (array) ( $prop['rollup'] ?? array() );
+		$relation_id = self::decode_property_id( (string) ( $config['relation_property_id'] ?? '' ) );
+		$target_id   = self::decode_property_id( (string) ( $config['rollup_property_id'] ?? '' ) );
+		foreach ( (array) ( $schema['properties'] ?? array() ) as $relation ) {
+			if ( ! is_array( $relation ) || self::decode_property_id( (string) ( $relation['id'] ?? '' ) ) !== $relation_id ) {
+				continue;
+			}
+			$target_ds = (string) ( $relation['relation']['data_source_id'] ?? '' );
+			if ( isset( $fields[ $target_ds ][ $target_id ] ) ) {
+				return false;
+			}
+			foreach ( (array) ( $sources[ $target_ds ]['schema']['properties'] ?? array() ) as $target ) {
+				if ( is_array( $target ) && 'formula' === ( $target['type'] ?? '' ) && self::decode_property_id( (string) ( $target['id'] ?? '' ) ) === $target_id ) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	/**

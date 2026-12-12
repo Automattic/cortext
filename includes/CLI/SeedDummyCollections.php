@@ -6462,8 +6462,9 @@ final class SeedDummyCollections {
 	/**
 	 * Adds formula properties to the samples: Books label each book a long or
 	 * short read from its page count, Authors list their genres in a line
-	 * and their books over 350 pages, and Meetings show when each one starts
-	 * and how long it runs from the start and end of its date.
+	 * and their books over 350 pages, Meetings show when each one starts
+	 * and how long it runs from the start and end of its date, and Projects
+	 * work out the effort per task from their rollups.
 	 *
 	 * @param array<string,int> $collection_ids Collection IDs keyed by slug.
 	 */
@@ -6474,6 +6475,7 @@ final class SeedDummyCollections {
 			array( 'authors', 'Long reads', 'prop("Books").filter(current.prop("Pages") > 350).join(", ")' ),
 			array( 'meetings', 'Length (minutes)', 'dateBetween(dateEnd(prop("Date")), dateStart(prop("Date")), "minutes")' ),
 			array( 'meetings', 'Starts', 'prop("Date").dateStart().formatDate("ddd, MMM Do [at] h:mm A")' ),
+			array( 'projects', 'Effort per task', 'if(prop("Task count") > 0, round(prop("Task effort") / prop("Task count"), 1), 0)' ),
 		);
 
 		foreach ( $formulas as list( $slug, $title, $expression ) ) {

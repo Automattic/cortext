@@ -9,8 +9,8 @@
  * Notion's created and edited properties (an import doesn't keep those
  * dates or authors) and properties named like a Cortext built-in.
  * Whether the rest means the same is up to Cortext's compiler; an
- * expression it rejects, for example one that reads a rollup, comes
- * in as the values Notion calculated instead.
+ * expression it rejects, for example one that reads a rollup listing
+ * several values, comes in as the values Notion calculated instead.
  *
  * @package Cortext
  */

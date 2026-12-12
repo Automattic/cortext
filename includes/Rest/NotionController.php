@@ -1145,13 +1145,14 @@ final class NotionController {
 	/**
 	 * Properties phase of a tick: once every collection of the job exists,
 	 * creates the properties that read another collection or another of
-	 * these properties: relations, formulas, then rollups, which can read
-	 * both. Then puts each collection's properties in Notion's order. What
-	 * can't come in goes to the report, with why.
+	 * these properties: relations, rollups, formulas, which can read both,
+	 * then the rollups that read a formula. Then puts each collection's
+	 * properties in Notion's order. What can't come in goes to the report,
+	 * with why.
 	 *
-	 * Notion's schema doesn't say what a formula returns, and some can only
-	 * come in as their values, so it first reads some rows of each data
-	 * source with formulas, within the time budget.
+	 * Notion's schema doesn't say what a formula or rollup returns, and some
+	 * can only come in as their values, so it first reads some rows of each
+	 * data source with formulas or rollups, within the time budget.
 	 *
 	 * @param Source $notion Where the content comes from.
 	 * @param string $job_id Job identifier.
@@ -1190,21 +1191,23 @@ final class NotionController {
 			);
 		}
 
-		// Formulas can read each other, and rollups read through relations
-		// and may read formulas, so they come last.
+		// Rollups read through relations, and formulas can read rollups and
+		// each other. A rollup can read a formula too, so one that does
+		// waits for the formulas.
 		$notes = $importer->create_relations( $sources, $this->linkable_collections( $importer, $sources ) );
 		if ( is_wp_error( $notes ) ) {
 			return $notes;
 		}
-		$formula_notes = $importer->create_formulas( $sources, $state['samples'] ?? array() );
-		if ( is_wp_error( $formula_notes ) ) {
-			return $formula_notes;
+		$samples = $state['samples'] ?? array();
+		foreach ( array( 'rollups', 'formulas', 'rollups_after' ) as $step ) {
+			$step_notes = 'formulas' === $step
+				? $importer->create_formulas( $sources, $samples )
+				: $importer->create_rollups( $sources, $samples, 'rollups_after' === $step );
+			if ( is_wp_error( $step_notes ) ) {
+				return $step_notes;
+			}
+			$notes = array_merge_recursive( $notes, $step_notes );
 		}
-		$rollup_notes = $importer->create_rollups( $sources, $state['samples'] ?? array() );
-		if ( is_wp_error( $rollup_notes ) ) {
-			return $rollup_notes;
-		}
-		$notes = array_merge_recursive( $notes, $formula_notes, $rollup_notes );
 
 		$report = new Report( $job['skipped'] );
 		$titles = array();
