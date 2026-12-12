@@ -55,7 +55,7 @@ jest.mock( '@wordpress/date', () => ( {
 jest.mock( '@wordpress/i18n', () => ( {
 	__esModule: true,
 	__: ( text ) => text,
-	sprintf: ( text, value ) => text.replace( '%d', value ),
+	sprintf: ( text, value ) => text.replace( /%[ds]/, value ),
 } ) );
 
 jest.mock( '@wordpress/interface', () => ( {
@@ -146,15 +146,12 @@ describe( 'RevisionHistoryPanel', () => {
 		} );
 		expect( within( list ).getAllByRole( 'button' ) ).toHaveLength( 3 );
 		expect( screen.getByText( 'Current' ) ).toBeInTheDocument();
-		expect( screen.getByText( 'Latest revision' ) ).toBeInTheDocument();
 		expect( screen.queryByRole( 'listbox' ) ).not.toBeInTheDocument();
 
 		fireEvent.click( screen.getByText( 'Current' ).closest( 'button' ) );
 		expect( mockExitRevisions ).toHaveBeenCalled();
 
-		fireEvent.click(
-			screen.getByText( 'Latest revision' ).closest( 'button' )
-		);
+		fireEvent.click( within( list ).getAllByRole( 'button' )[ 1 ] );
 		expect( mockSelectRevision ).toHaveBeenCalledWith( 11 );
 	} );
 
@@ -193,7 +190,7 @@ describe( 'RevisionHistoryPanel', () => {
 		expect( screen.getByText( 'Loading' ) ).toBeInTheDocument();
 	} );
 
-	it( 'says who edited the current version and closes with who created the document', () => {
+	it( 'says who edited the current version, and who created the document under the list', () => {
 		render(
 			<RevisionHistoryPanel postId={ 7 } postType="crtxt_document" />
 		);
@@ -202,32 +199,12 @@ describe( 'RevisionHistoryPanel', () => {
 			name: 'Versions for document 7',
 		} );
 		const rows = within( list ).getAllByRole( 'listitem' );
+		expect( rows ).toHaveLength( 3 );
 		expect( within( rows[ 0 ] ).getByText( 'Ada' ) ).toBeInTheDocument();
-		const created = rows[ rows.length - 1 ];
-		expect( within( created ).getByText( 'Created' ) ).toBeInTheDocument();
-		expect( within( created ).getByText( 'Grace' ) ).toBeInTheDocument();
-		expect( within( created ).queryByRole( 'button' ) ).toBeNull();
-	} );
-
-	it( 'drops the latest-revision label when it was saved with the current state', () => {
-		mockUseRevisions.mockReturnValue( {
-			...mockUseRevisions(),
-			data: [
-				revision( 11, '2026-07-14T11:55:01.000Z', 3 ),
-				revision( 10, '2026-07-13T11:00:00.000Z', 2 ),
-			],
-		} );
-
-		render(
-			<RevisionHistoryPanel postId={ 7 } postType="crtxt_document" />
-		);
-
-		expect( screen.queryByText( 'Latest revision' ) ).toBeNull();
-		expect(
-			within(
-				screen.getByRole( 'list', { name: 'Versions for document 7' } )
-			).getAllByRole( 'button' )
-		).toHaveLength( 3 );
+		const created = screen.getByText( /^Created/ );
+		expect( created ).toHaveTextContent( /by Grace$/ );
+		expect( list ).not.toContainElement( created );
+		expect( created.closest( 'button' ) ).toBeNull();
 	} );
 
 	it( 'leaves the history unrequested while its sidebar is closed', () => {

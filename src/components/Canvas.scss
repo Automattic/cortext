@@ -177,13 +177,11 @@
 		margin: 0;
 	}
 
-	// Not a version to open, so it sits like a row without being a button.
 	&__created {
-		display: flex;
-		align-items: flex-start;
-		flex-direction: column;
-		padding: $grid-unit-10;
+		margin: 0;
+		padding: 0 $grid-unit-20 $grid-unit-20;
 		color: var(--cortext-text-muted);
+		font-size: 12px;
 	}
 
 	&__button.components-button {

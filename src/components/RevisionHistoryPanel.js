@@ -2,7 +2,11 @@ import { Button, Spinner } from '@wordpress/components';
 import { useEntityRecord } from '@wordpress/core-data';
 import { dateI18n, getDate, getSettings, humanTimeDiff } from '@wordpress/date';
 import { useSelect } from '@wordpress/data';
-import { useEffect, useRef } from '@wordpress/element';
+import {
+	createInterpolateElement,
+	useEffect,
+	useRef,
+} from '@wordpress/element';
 import {
 	ComplementaryArea,
 	store as interfaceStore,
@@ -24,7 +28,6 @@ import {
 export { REVISION_HISTORY_PANEL } from './editorPanelConstants';
 
 const DAY_IN_MILLISECONDS = 86400000;
-const SAME_SAVE_MS = 2000;
 
 function revisionId( revision, revisionKey ) {
 	return revision?.[ revisionKey ] ?? revision?.id;
@@ -113,44 +116,31 @@ function RevisionRow( {
 	);
 }
 
-// When the document was created and by whom, closing the list. It isn't a
-// version anyone can open, so it isn't a button.
-function CreatedRow( { created } ) {
-	return (
-		<li className="cortext-revision-history__item cortext-revision-history__created">
-			<span className="cortext-revision-history__main">
-				<time
-					className="cortext-revision-history__date"
-					dateTime={ created.iso }
-					title={ created.full }
-				>
-					{ formatRevisionTime( created.iso ) }
-				</time>
-				<span className="cortext-revision-history__badge">
-					{ __( 'Created', 'cortext' ) }
-				</span>
-			</span>
-			{ created.by ? (
-				<span className="cortext-revision-history__author">
-					{ created.by }
-				</span>
-			) : null }
-		</li>
+// When the document was created and by whom, as a note under the versions.
+// It isn't a version anyone can open, so it doesn't look like one.
+function CreatedNote( { created } ) {
+	const time = (
+		<time dateTime={ created.iso } title={ created.full }>
+			{ formatRevisionTime( created.iso ) }
+		</time>
 	);
-}
-
-// The newest revision is usually saved with the current state, a moment
-// after it. Calling it "Latest revision" then reads as a second copy of
-// "Current", so the label only shows once the document has changed since.
-function isSavedWithCurrent( revision, currentModified ) {
-	if ( ! revision?.date || ! currentModified ) {
-		return false;
-	}
 	return (
-		Math.abs(
-			getDate( revision.date ).getTime() -
-				getDate( currentModified ).getTime()
-		) < SAME_SAVE_MS
+		<p className="cortext-revision-history__created">
+			{ created.by
+				? createInterpolateElement(
+						sprintf(
+							/* translators: %s: name of who created the document. "<time />" is when, e.g. "2 hours ago". */
+							__( 'Created <time /> by %s', 'cortext' ),
+							created.by
+						),
+						{ time }
+				  )
+				: createInterpolateElement(
+						/* translators: "<time />" is when the document was created, e.g. "2 hours ago". */
+						__( 'Created <time />', 'cortext' ),
+						{ time }
+				  ) }
+		</p>
 	);
 }
 
@@ -179,12 +169,6 @@ function RevisionHistoryList( {
 	};
 	const currentAuthor =
 		editedInfo?.edited?.by || editedInfo?.created?.by || null;
-	const latestRevisionId = isSavedWithCurrent(
-		data[ 0 ],
-		currentRecord?.modified
-	)
-		? null
-		: revisionId( data[ 0 ], revisionKey );
 	// Only the first load shows a spinner. Each save reloads the list, and
 	// what's shown stays put until the new list is in, so the panel doesn't
 	// jump while someone types.
@@ -236,11 +220,6 @@ function RevisionHistoryList( {
 							return (
 								<RevisionRow
 									key={ id }
-									badgeLabel={
-										id === latestRevisionId
-											? __( 'Latest revision', 'cortext' )
-											: null
-									}
 									revision={ revision }
 									revisionKey={ revisionKey }
 									isSelected={ id === currentRevisionId }
@@ -249,10 +228,10 @@ function RevisionHistoryList( {
 							);
 					  } )
 					: null }
-				{ editedInfo ? (
-					<CreatedRow created={ editedInfo.created } />
-				) : null }
 			</ul>
+			{ editedInfo ? (
+				<CreatedNote created={ editedInfo.created } />
+			) : null }
 		</>
 	);
 }
