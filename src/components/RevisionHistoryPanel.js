@@ -2,7 +2,7 @@ import { Button, Spinner } from '@wordpress/components';
 import { useEntityRecord } from '@wordpress/core-data';
 import { dateI18n, getDate, getSettings, humanTimeDiff } from '@wordpress/date';
 import { useSelect } from '@wordpress/data';
-import { useEffect } from '@wordpress/element';
+import { useEffect, useRef } from '@wordpress/element';
 import {
 	ComplementaryArea,
 	store as interfaceStore,
@@ -132,10 +132,19 @@ function RevisionHistoryList( {
 		modified: currentRecord?.modified,
 	};
 	const latestRevisionId = revisionId( data[ 0 ], revisionKey );
+	// Only the first load shows a spinner. Each save reloads the list, and
+	// what's shown stays put until the new list is in, so the panel doesn't
+	// jump while someone types.
+	const loadedPostIdRef = useRef( null );
+	if ( hasResolved ) {
+		loadedPostIdRef.current = postId;
+	}
+	const isFirstLoad =
+		isLoading && ! hasResolved && loadedPostIdRef.current !== postId;
 
 	return (
 		<>
-			{ isLoading && ! hasResolved ? (
+			{ isFirstLoad ? (
 				<div className="cortext-revision-history__loading">
 					<Spinner />
 				</div>

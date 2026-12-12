@@ -145,6 +145,41 @@ describe( 'RevisionHistoryPanel', () => {
 		expect( mockSelectRevision ).toHaveBeenCalledWith( 11 );
 	} );
 
+	it( 'keeps the versions in place while a save reloads them', () => {
+		const { rerender } = render(
+			<RevisionHistoryPanel postId={ 7 } postType="crtxt_document" />
+		);
+		mockUseRevisions.mockReturnValue( {
+			data: [],
+			error: null,
+			hasResolved: false,
+			isLoading: true,
+			revisionKey: 'id',
+		} );
+
+		rerender(
+			<RevisionHistoryPanel postId={ 7 } postType="crtxt_document" />
+		);
+
+		expect( screen.queryByText( 'Loading' ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'shows a spinner while the first list loads', () => {
+		mockUseRevisions.mockReturnValue( {
+			data: [],
+			error: null,
+			hasResolved: false,
+			isLoading: true,
+			revisionKey: 'id',
+		} );
+
+		render(
+			<RevisionHistoryPanel postId={ 7 } postType="crtxt_document" />
+		);
+
+		expect( screen.getByText( 'Loading' ) ).toBeInTheDocument();
+	} );
+
 	it( 'leaves the history unrequested while its sidebar is closed', () => {
 		mockIsAreaOpen = false;
 		mockUseSelect.mockReturnValue( DOCUMENT_INSPECTOR );
