@@ -137,6 +137,32 @@ describe( 'TimelineLayout', () => {
 		);
 	} );
 
+	it( 'stretches a milestone into a range from its end', () => {
+		const { onMoveRow } = renderLayout( {
+			rows: [
+				{
+					id: 3,
+					title: 'Demo day',
+					status: 'private',
+					meta: { 'field-1': '2026-12-09', 'field-2': 'planned' },
+				},
+			],
+		} );
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Start of Demo day' } )
+		).not.toBeInTheDocument();
+		fireEvent.keyDown(
+			screen.getByRole( 'button', { name: 'End of Demo day' } ),
+			{ key: 'ArrowRight' }
+		);
+		expect( onMoveRow ).toHaveBeenLastCalledWith(
+			expect.objectContaining( { id: 3 } ),
+			'field-1',
+			'2026-12-09/2026-12-10'
+		);
+	} );
+
 	it( 'leaves locked, archived and trashed rows where they are', () => {
 		renderLayout();
 

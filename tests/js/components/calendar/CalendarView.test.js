@@ -261,4 +261,19 @@ describe( 'CalendarView', () => {
 		expect( screen.getByText( 'Fri' ) ).toBeInTheDocument();
 		expect( week( 'Monday, December 7' ) ).toBeInTheDocument();
 	} );
+
+	it( 'lists the month as an agenda', () => {
+		renderCalendar( {
+			layout: { scale: 'agenda' },
+			rows: [ row( 1, 'Write spec', '2026-12-08' ) ],
+		} );
+
+		const day = screen.getByRole( 'region', {
+			name: 'Tuesday, December 8',
+		} );
+		expect( day ).toHaveTextContent( 'Write spec' );
+		expect(
+			screen.queryByRole( 'group', { name: /^Week of/ } )
+		).not.toBeInTheDocument();
+	} );
 } );

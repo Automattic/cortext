@@ -37,6 +37,26 @@ export function shownDays( week, { weekends = true } = {} ) {
 		: week.filter( ( day ) => ! [ 0, 6 ].includes( weekday( day ) ) );
 }
 
+// The days of `anchor`'s month that have entries, each with the entries
+// that cover it, for the agenda. A range shows on every day it covers.
+export function agendaDays( entries, anchor, { weekends = true } = {} ) {
+	const first = firstOfMonth( anchor );
+	const last = addDays( addMonths( anchor, 1 ), -1 );
+	const days = [];
+	for ( let day = first; day <= last; day = addDays( day, 1 ) ) {
+		if ( shownDays( [ day ], { weekends } ).length === 0 ) {
+			continue;
+		}
+		const covering = entries.filter(
+			( entry ) => entry.start <= day && entry.end >= day
+		);
+		if ( covering.length > 0 ) {
+			days.push( { day, entries: covering } );
+		}
+	}
+	return days;
+}
+
 // The day `step` months or weeks away from `anchor`.
 export function stepAnchor( anchor, scale, step ) {
 	return scale === 'week'
