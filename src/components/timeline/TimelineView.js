@@ -25,6 +25,7 @@ import {
 	timelineGroups,
 	timelineHeader,
 	timelineSpan,
+	timelineWeekends,
 } from './timelineGeometry';
 
 const SCALE_LABELS = {
@@ -350,6 +351,18 @@ export default function TimelineView( {
 				</div>
 				<div className="cortext-timeline__body">
 					<div className="cortext-timeline__lines" aria-hidden="true">
+						{ scale === 'quarter'
+							? null
+							: timelineWeekends( span ).map( ( weekend ) => (
+									<span
+										key={ weekend.day }
+										className="cortext-timeline__weekend"
+										style={ {
+											insetInlineStart: weekend.offset,
+											width: weekend.width,
+										} }
+									/>
+							  ) ) }
 						{ header.units.map( ( unit ) => (
 							<span
 								key={ unit.day }

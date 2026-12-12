@@ -5,6 +5,7 @@ import {
 	calendarWeeks,
 	layoutWeek,
 	layoutWeekWithDrop,
+	shownDays,
 	stepAnchor,
 } from '../../../../src/components/calendar/calendarGrid';
 import { startOfWeek } from '../../../../src/utils/siteDay';
@@ -395,6 +396,43 @@ describe( 'layoutWeek', () => {
 			expect.objectContaining( { hidden: 1, lane: 2 } )
 		);
 		expect( lanes ).toBe( 3 );
+	} );
+} );
+
+describe( 'weekends', () => {
+	const week = calendarWeeks( '2026-12-07', 'week', 1 )[ 0 ];
+
+	it( 'shows Monday to Friday without them', () => {
+		expect( shownDays( week, { weekends: false } ) ).toEqual( [
+			'2026-12-07',
+			'2026-12-08',
+			'2026-12-09',
+			'2026-12-10',
+			'2026-12-11',
+		] );
+		expect( shownDays( week ) ).toHaveLength( 7 );
+	} );
+
+	it( 'keeps a range across hidden days and drops one only on them', () => {
+		const { entries } = calendarEntries(
+			[
+				row( 1, '2026-12-10/2026-12-15' ),
+				row( 2, '2026-12-12/2026-12-13' ),
+			],
+			dateField
+		);
+		const { segments } = layoutWeek(
+			shownDays( week, { weekends: false } ),
+			entries
+		);
+		expect( segments ).toEqual( [
+			expect.objectContaining( {
+				column: 3,
+				span: 2,
+				continuesBefore: false,
+				continuesAfter: true,
+			} ),
+		] );
 	} );
 } );
 

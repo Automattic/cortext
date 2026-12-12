@@ -65,7 +65,7 @@
 
 	&__weekdays {
 		display: grid;
-		grid-template-columns: repeat(7, minmax(0, 1fr));
+		grid-template-columns: repeat(var(--cortext-calendar-columns, 7), minmax(0, 1fr));
 		border-bottom: $border-width solid var(--cortext-gray-200);
 		color: var(--cortext-gray-700);
 		font-size: $font-size-small;
@@ -79,7 +79,7 @@
 	&__week {
 		display: grid;
 		position: relative;
-		grid-template-columns: repeat(7, minmax(0, 1fr));
+		grid-template-columns: repeat(var(--cortext-calendar-columns, 7), minmax(0, 1fr));
 		row-gap: var(--cortext-calendar-gap);
 		min-height: 7.5rem;
 		padding-bottom: $grid-unit-05;

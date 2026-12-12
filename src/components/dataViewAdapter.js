@@ -170,8 +170,8 @@ function layoutForBoard( layout ) {
 	return nextLayout;
 }
 
-// `dateField` and `scale` are the calendar's or the timeline's own
-// settings. The grid's density sets the space around their cards and rows.
+// `dateField`, `scale` and `weekends` are the calendar's or the timeline's
+// own settings. The grid's density sets the space around their cards and rows.
 function layoutForDates( layout, scales ) {
 	const sourceLayout = cloneLayout( layout );
 	const nextLayout = layoutForGridDataViews( sourceLayout );
@@ -184,6 +184,10 @@ function layoutForDates( layout, scales ) {
 	}
 	if ( scales.includes( sourceLayout.scale ) ) {
 		nextLayout.scale = sourceLayout.scale;
+	}
+	// Weekends show unless the view hides them.
+	if ( sourceLayout.weekends === false ) {
+		nextLayout.weekends = false;
 	}
 
 	return nextLayout;

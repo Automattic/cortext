@@ -203,9 +203,6 @@ final class ViewTranslator {
 		if ( null !== $timeline && '' !== $end_id && ( $config['date_property_id'] ?? '' ) !== $end_id && ! isset( $timeline['endField'] ) ) {
 			$note( 'view_timeline_end' );
 		}
-		if ( null !== $calendar && false === ( $config['show_weekends'] ?? true ) ) {
-			$note( 'view_weekends' );
-		}
 
 		$resolve = static fn( $reference ): ?array => self::field( (string) $reference, $schema, $fields );
 
@@ -379,12 +376,13 @@ final class ViewTranslator {
 
 	/**
 	 * The calendar settings for a Notion calendar, or null when the date it
-	 * places rows by didn't come across. One that opens on a week keeps it.
+	 * places rows by didn't come across. One that opens on a week, or hides
+	 * weekends, keeps it.
 	 *
 	 * @param array $config Notion view configuration.
 	 * @param array $schema The data source the view shows.
 	 * @param array $fields Cortext fields by decoded Notion property id.
-	 * @return array{dateField:string,scale?:string}|null
+	 * @return array{dateField:string,scale?:string,weekends?:bool}|null
 	 */
 	private static function calendar( array $config, array $schema, array $fields ): ?array {
 		$field = self::field( (string) ( $config['date_property_id'] ?? '' ), $schema, $fields );
@@ -394,6 +392,9 @@ final class ViewTranslator {
 		$calendar = array( 'dateField' => $field['id'] );
 		if ( 'week' === ( $config['view_range'] ?? '' ) ) {
 			$calendar['scale'] = 'week';
+		}
+		if ( false === ( $config['show_weekends'] ?? true ) ) {
+			$calendar['weekends'] = false;
 		}
 		return $calendar;
 	}
