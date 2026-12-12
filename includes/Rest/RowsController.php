@@ -1488,6 +1488,16 @@ final class RowsController {
 		return $ids;
 	}
 
+	/**
+	 * A row's value for a rollup, as the row shows it to the current user.
+	 *
+	 * @param int $row_id   Row post ID.
+	 * @param int $field_id Rollup field post ID.
+	 */
+	public function rollup_value( int $row_id, int $field_id ): mixed {
+		return $this->compute_rollup_value( $row_id, $field_id );
+	}
+
 	private function compute_rollup_value( int $row_id, int $field_id, ?RowFormatContext $ctx = null ): mixed {
 		$rollup_meta = $this->rollup_field_meta_for( $field_id, $ctx );
 		// The target changed shape under this rollup, so the stored aggregator

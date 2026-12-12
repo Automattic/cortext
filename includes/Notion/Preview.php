@@ -84,7 +84,7 @@ final class Preview {
 	 *        earlier imports made of data sources outside these, that can take
 	 *        links.
 	 * @param array<string,array>                                 $samples  Some rows of
-	 *        each data source with formulas.
+	 *        each data source with formulas or rollups.
 	 * @param Report                                              $report   Collects the
 	 *        properties Cortext has no type for.
 	 * @param string[]                                            $context  Data sources in
@@ -116,8 +116,11 @@ final class Preview {
 			}
 		}
 
+		// In the order the properties phase creates them.
 		$notes = $this->relations( $sources, $linkable );
-		$notes = array_merge_recursive( $notes, $this->formulas( $sources, $samples ), $this->rollups( $sources, $samples ) );
+		$notes = array_merge_recursive( $notes, $this->rollups( $sources, $samples, false ) );
+		$notes = array_merge_recursive( $notes, $this->formulas( $sources, $samples ) );
+		$notes = array_merge_recursive( $notes, $this->rollups( $sources, $samples, true ) );
 		return array_diff_key( $notes, array_flip( $context ) );
 	}
 
@@ -202,14 +205,15 @@ final class Preview {
 	}
 
 	/**
-	 * Rollups, as `Importer::create_rollups()` would create them once every
-	 * relation and formula is in, or as the values Notion calculated.
+	 * Rollups, as `Importer::create_rollups()` would create them, or as the
+	 * values Notion calculated.
 	 *
 	 * @param array $sources Collections to import.
 	 * @param array $samples Some rows of each data source with rollups.
+	 * @param bool  $formulas_in   Whether the formulas are in.
 	 * @return array<string,array[]> Notes keyed by data source id.
 	 */
-	private function rollups( array $sources, array $samples ): array {
+	private function rollups( array $sources, array $samples, bool $formulas_in ): array {
 		$notes   = array_fill_keys( array_keys( $sources ), array() );
 		$fields  = $this->fields;
 		$saved   = $this->importer->related_fields( $sources, $fields );
@@ -229,17 +233,23 @@ final class Preview {
 				if ( ! is_array( $prop ) || 'rollup' !== ( $prop['type'] ?? '' ) || isset( $fields[ $data_source_id ][ Importer::decode_property_id( (string) ( $prop['id'] ?? '' ) ) ] ) ) {
 					continue;
 				}
+				if ( ! $formulas_in && Importer::reads_formula_to_come( $sources, $fields, (array) $source['schema'], $prop ) ) {
+					continue;
+				}
 				$plan = Importer::rollup_plan( $fields[ $data_source_id ], $prop, $related );
 				if ( ! isset( $plan['reason'] ) && null !== $plan['target'] && null !== FieldsController::rollup_target_error( $plan['aggregator'], (string) $plan['target']['type'] ) ) {
 					$plan = Importer::rollup_note( 'rollup_target_type', $prop );
 				}
-				if ( isset( $plan['reason'] ) ) {
-					$this->add_field( (string) $data_source_id, $prop, (string) $name, Importer::values_type( $prop, $samples[ $data_source_id ] ?? array() ) );
-					$notes[ $data_source_id ][] = array(
-						'property' => (string) $name,
-						'type'     => 'rollup',
-					) + $plan;
+				if ( ! isset( $plan['reason'] ) ) {
+					// Formulas can read the value it gives.
+					$this->add_field( (string) $data_source_id, $prop, (string) $name, 'rollup', array(), Compiler::rollup_result_type( $plan['aggregator'], (string) ( $plan['target']['type'] ?? '' ) ) );
+					continue;
 				}
+				$this->add_field( (string) $data_source_id, $prop, (string) $name, Importer::values_type( $prop, $samples[ $data_source_id ] ?? array() ) );
+				$notes[ $data_source_id ][] = array(
+					'property' => (string) $name,
+					'type'     => 'rollup',
+				) + $plan;
 			}
 		}
 		return $notes;

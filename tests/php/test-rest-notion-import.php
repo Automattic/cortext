@@ -11,6 +11,7 @@ namespace Cortext\Tests;
 
 use Cortext\Documents;
 use Cortext\Editor\RevisionThrottle;
+use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\Fields\UniqueIdField;
 use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
@@ -29,6 +30,7 @@ use Cortext\PostType\TrashCascade;
 use Cortext\Relations;
 use Cortext\Rest\FieldsController;
 use Cortext\Rest\NotionController;
+use Cortext\Rest\RowsController;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
@@ -3117,7 +3119,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( '', (string) get_post_meta( $project_1, Relations::meta_key( $estimate ), true ), 'Cortext calculates it from then on.' );
 	}
 
-	public function test_values_a_formula_reads_stay_values_until_formulas_can_read_rollups(): void {
+	public function test_values_a_formula_reads_become_a_rollup_the_formula_keeps_reading(): void {
 		$this->with_relations = true;
 		$this->query_pages    = 1;
 		$projects_job         = $this->start_import( array( self::PROJECTS_SOURCE_ID ) );
@@ -3134,10 +3136,22 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		);
 		$this->assertSame( 201, rest_do_request( $request )->get_status() );
 
-		$this->tick_until_done( $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) )['job_id'] );
+		$both = $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
+		$this->tick_until_done( $both['job_id'] );
 
-		$this->assertSame( 'number', get_post_meta( $estimate, 'type', true ), 'Turning it into a rollup would break the formula reading it.' );
-		$this->assertEquals( 6, get_post_meta( $this->row_id( 'project-1' ), Relations::meta_key( $estimate ), true ) );
+		$this->assertSame( 'rollup', get_post_meta( $estimate, 'type', true ) );
+		$twice = $this->field_named( $projects, 'Twice the estimate' );
+		$this->assertSame( '1', get_post_meta( $twice, 'formula_is_volatile', true ), 'The formula now reads the rollup.' );
+		$hours = $this->field_named( $both['collections'][0]['document_id'], 'Estimate' );
+		update_post_meta( $this->row_id( self::row_page_id( 1, 1 ) ), Relations::meta_key( $hours ), 3 );
+		update_post_meta( $this->row_id( self::row_page_id( 1, 2 ) ), Relations::meta_key( $hours ), 4 );
+		$project = get_post( $this->row_id( 'project-1' ) );
+		// WorDBless doesn't run the SQL that fills in the Projects side.
+		foreach ( array( self::row_page_id( 1, 1 ), self::row_page_id( 1, 2 ) ) as $task ) {
+			add_post_meta( $project->ID, Relations::meta_key( $this->field_named( $projects, 'Tasks' ) ), (string) $this->row_id( $task ) );
+		}
+		$this->assertEquals( 7, ( new RowsController() )->rollup_value( $project->ID, $estimate ) );
+		$this->assertEquals( 14, FormulaMaterializer::formula_value( $project, $twice ), 'It follows the tasks the rollup reads.' );
 	}
 
 	public function test_a_collection_imported_later_pairs_with_one_imported_before(): void {
@@ -3548,6 +3562,35 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		);
 		$this->assertNotContains( 'Estimated', $labels, 'A formula reading the linked Tasks compiles.' );
 		$this->assertContains( 'Task titles', $labels, 'The linked title keeps its Notion name, so this one keeps its values.' );
+	}
+
+	public function test_formulas_read_rollups_and_rollups_read_formulas(): void {
+		$this->with_relations         = true;
+		$this->with_formulas          = true;
+		$this->with_relation_formulas = true;
+		$this->query_pages            = 1;
+
+		$preview = $this->preview( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
+		$started = $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) );
+		$this->tick_until_done( $started['job_id'] );
+		$tasks    = $started['collections'][0]['document_id'];
+		$projects = $started['collections'][1]['document_id'];
+
+		$twice = $this->field_named( $projects, 'Twice the estimate' );
+		$this->assertSame( 'formula', get_post_meta( $twice, 'type', true ), 'A formula reading a rollup comes in live.' );
+		$this->assertSame( 'number', get_post_meta( $twice, 'formula_result_type', true ) );
+		$doubles = $this->field_named( $projects, 'Doubles' );
+		$this->assertSame( 'rollup', get_post_meta( $doubles, 'type', true ), 'A rollup reading a formula waits for it.' );
+		$this->assertSame( (string) $this->field_named( $tasks, 'Double' ), (string) get_post_meta( $doubles, 'rollup_target_field_id', true ) );
+
+		$labels = array_column( $this->property_causes( $started['job_id'], $projects, Report::VALUES_ONLY ), 'label' );
+		$this->assertNotContains( 'Twice the estimate', $labels );
+		$this->assertNotContains( 'Doubles', $labels );
+		$this->assertSame(
+			$this->property_losses( $this->job_report( $started['job_id'] ), array_flip( array_column( $started['collections'], 'document_id', 'data_source_id' ) ) ),
+			$this->previewed_losses( $preview ),
+			'The preview creates them in the same order.'
+		);
 	}
 
 	public function test_a_preview_of_an_update_starts_from_the_fields_the_collection_has(): void {
@@ -4438,9 +4481,14 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 							),
 						),
 					) : array() ) + ( $this->with_relation_formulas ? array(
-						'Estimated'   => self::formula_property( 'es', 'prop("Tasks").map(current.prop("Estimate")).sum()' ),
+						'Estimated'          => self::formula_property( 'es', 'prop("Tasks").map(current.prop("Estimate")).sum()' ),
 						// Cortext names the title Title, so this one keeps its values.
-						'Task titles' => self::formula_property( 'tt', 'prop("Tasks").map(current.prop("Name")).join(", ")' ),
+						'Task titles'        => self::formula_property( 'tt', 'prop("Tasks").map(current.prop("Name")).join(", ")' ),
+						// Reads a rollup, so it comes after the rollups.
+						'Twice the estimate' => self::formula_property( 'te', 'prop("Total estimate") * 2' ),
+						// Reads the Tasks formula Double, so it comes after the
+						// formulas.
+						'Doubles'            => self::rollup_property( 'ds', 'count_values', 'Lb>]', 'Tasks', 'db', 'Double' ),
 					) : array() ),
 				)
 			);

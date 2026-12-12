@@ -76,7 +76,20 @@ function typeLabel( type ) {
 	return FORMULA_TYPE_LABELS[ type ] ?? fieldTypeLabel( type ) ?? type;
 }
 
-const UNSUPPORTED_FIELD_REF_TYPES = new Set( [ 'rollup', 'person' ] );
+// Formulas can't read person properties yet, nor rollups that give several
+// values, which map to a list type instead of a number or a date.
+function canReference( field ) {
+	if ( field.cortextType === 'person' ) {
+		return false;
+	}
+	if ( field.cortextType !== 'rollup' ) {
+		return true;
+	}
+	return (
+		! field.cortextRollupInvalid &&
+		[ 'number', 'date', 'datetime' ].includes( field.type )
+	);
+}
 
 const OPERATORS = [
 	'+',
@@ -1065,7 +1078,7 @@ function uniqueProperties( fields, excludeRecordId ) {
 		if (
 			field.recordId === excludeRecordId ||
 			! field.label ||
-			UNSUPPORTED_FIELD_REF_TYPES.has( field.cortextType )
+			! canReference( field )
 		) {
 			return;
 		}
@@ -1073,7 +1086,11 @@ function uniqueProperties( fields, excludeRecordId ) {
 			return;
 		}
 		seen.add( field.label );
-		const type = field.formulaResultType ?? field.cortextType ?? 'text';
+		// A rollup reads as the number or date it shows.
+		const type =
+			field.cortextType === 'rollup'
+				? field.type
+				: field.formulaResultType ?? field.cortextType ?? 'text';
 		options.push( {
 			label: field.label,
 			referenceName: field.label,
@@ -1479,7 +1496,7 @@ function FormulaReference() {
 				/>
 				<p>
 					{ __(
-						'Multi-select and files properties read as lists of text, like ["Poetry", "Essays"]. A relation reads as a list of the linked documents. A formula that ends in a list shows its items joined with commas, and one that ends in a document shows its title. Rollup and person properties aren\'t available yet.',
+						'Multi-select and files properties read as lists of text, like ["Poetry", "Essays"]. A relation reads as a list of the linked documents. A formula that ends in a list shows its items joined with commas, and one that ends in a document shows its title. A rollup reads as the number or date it shows; rollups that show several values and person properties aren\'t available yet.',
 						'cortext'
 					) }
 				</p>
