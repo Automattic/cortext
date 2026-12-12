@@ -146,3 +146,12 @@ export function subtitlesOf( graph, { linkCounts = false } = {} ) {
 	} );
 	return subtitles;
 }
+
+// What a relation is called as seen from `fromId`: the fields that document
+// holds for it, or the other side's when it holds none.
+export function relationName( edge, fromId ) {
+	const names = edge.names ?? {};
+	const own = names[ fromId ];
+	const other = Object.values( names )[ 0 ];
+	return ( own ?? other ?? [] ).join( ', ' );
+}

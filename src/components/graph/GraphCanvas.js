@@ -13,6 +13,7 @@ import {
 } from 'd3-force';
 
 import { COLLECTION_COLORS } from '../../documents/collectionColor';
+import { relationName } from './graphFilters';
 import { closestToward } from './graphNavigation';
 
 const MIN_ZOOM = 0.1;
@@ -55,6 +56,10 @@ const TITLE_HEIGHT = 15;
 const SUBTITLE_FONT =
 	'11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 const SUBTITLE_HEIGHT = 14;
+// A relation's name sits this far along its line from the document in
+// focus, and needs this much more line than its own width.
+const RELATION_AT = 0.65;
+const RELATION_ROOM = 48;
 // A document the keyboard moves to is brought into view when it lands
 // this close to an edge.
 const KEY_MARGIN = 60;
@@ -246,6 +251,7 @@ export default function GraphCanvas( {
 	highlightIds = null,
 	subtitles,
 	showControls = false,
+	relationNames = false,
 	onOpen,
 	label,
 } ) {
@@ -693,6 +699,89 @@ export default function GraphCanvas( {
 						context.font = FONT;
 					}
 				} );
+
+			// The relations of the document in focus say what they are, read
+			// from its side, on a small card toward the other end, where a
+			// star of links has room. A name that doesn't fit its line, or
+			// would cover a document or a title, is left out.
+			if ( scene.relationNames && activeId ) {
+				context.font = SUBTITLE_FONT;
+				context.textBaseline = 'middle';
+				const toScreen = ( node ) => [ x + node.x * k, y + node.y * k ];
+				// The documents at either end count as taken.
+				const dots = [];
+				frontLinks.forEach( ( { link } ) =>
+					[ link.source, link.target ].forEach( ( node ) => {
+						const [ nx, ny ] = toScreen( node );
+						const r = nodeRadius( node ) * k + 2;
+						dots.push( {
+							left: nx - r,
+							right: nx + r,
+							top: ny - r,
+							bottom: ny + r,
+						} );
+					} )
+				);
+				const overlapsAny = ( box, boxes ) =>
+					boxes.some(
+						( other ) =>
+							box.left < other.right &&
+							box.right > other.left &&
+							box.top < other.bottom &&
+							box.bottom > other.top
+					);
+				frontLinks.forEach( ( { link } ) => {
+					const name = relationName( link, activeId );
+					if ( ! name ) {
+						return;
+					}
+					const from =
+						link.source.id === activeId ? link.source : link.target;
+					const to = from === link.source ? link.target : link.source;
+					const [ fx, fy ] = toScreen( from );
+					const [ tx, ty ] = toScreen( to );
+					const nameWidth = context.measureText( name ).width;
+					const length = Math.hypot( tx - fx, ty - fy );
+					if ( length < nameWidth + RELATION_ROOM ) {
+						return;
+					}
+					const mx = fx + ( tx - fx ) * RELATION_AT;
+					const my = fy + ( ty - fy ) * RELATION_AT;
+					const box = {
+						left: mx - nameWidth / 2 - TITLE_GAP,
+						right: mx + nameWidth / 2 + TITLE_GAP,
+						top: my - SUBTITLE_HEIGHT / 2 - 1,
+						bottom: my + SUBTITLE_HEIGHT / 2 + 1,
+					};
+					if (
+						overlapsAny( box, placed ) ||
+						overlapsAny( box, dots )
+					) {
+						return;
+					}
+					placed.push( box );
+					context.globalAlpha = link.shownActive ?? 1;
+					context.fillStyle = colors.surface;
+					context.beginPath();
+					context.roundRect(
+						box.left,
+						box.top,
+						box.right - box.left,
+						box.bottom - box.top,
+						3
+					);
+					context.fill();
+					context.lineWidth = 1;
+					context.strokeStyle = colors.accent;
+					context.globalAlpha = ( link.shownActive ?? 1 ) * 0.35;
+					context.stroke();
+					context.globalAlpha = link.shownActive ?? 1;
+					context.fillStyle = colors.accent;
+					context.fillText( name, mx, my );
+				} );
+				context.font = FONT;
+				context.textBaseline = 'top';
+			}
 			context.globalAlpha = 1;
 
 			if ( moving || fading ) {
@@ -1310,6 +1399,12 @@ export default function GraphCanvas( {
 		scene.subtitles = subtitles;
 		scene.draw();
 	}, [ subtitles ] );
+
+	useEffect( () => {
+		const scene = sceneRef.current;
+		scene.relationNames = relationNames;
+		scene.draw();
+	}, [ relationNames ] );
 
 	const zoomFromCenter = ( factor ) => {
 		const { size } = sceneRef.current;

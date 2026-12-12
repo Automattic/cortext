@@ -39,6 +39,20 @@ final class Graph {
 	 */
 	private array $collections = array();
 
+	/**
+	 * Relation field titles by id.
+	 *
+	 * @var array<int,string>
+	 */
+	private array $field_titles = array();
+
+	/**
+	 * Whether the person can see each relation field, by id.
+	 *
+	 * @var array<int,bool>
+	 */
+	private array $visible_fields = array();
+
 	public static function is_enabled(): bool {
 		return ( new Experiments() )->is_enabled( self::EXPERIMENT_ID );
 	}
@@ -54,7 +68,7 @@ final class Graph {
 	 *
 	 * @param string[] $types Link types to include.
 	 * @param int      $limit Most documents to return.
-	 * @return array{nodes:array<int,array<string,mixed>>,edges:array<int,array{source:int,target:int,type:string}>,collections:array<int,array<string,mixed>>,truncated:bool}
+	 * @return array{nodes:array<int,array<string,mixed>>,edges:array<int,array{source:int,target:int,type:string,names?:array<int,string[]>}>,collections:array<int,array<string,mixed>>,truncated:bool}
 	 */
 	public function workspace( array $types, int $limit ): array {
 		$this->collections = array();
@@ -77,7 +91,7 @@ final class Graph {
 	 * @param int      $depth  How many links away to go.
 	 * @param string[] $types  Link types to include.
 	 * @param int      $limit  Most documents to return.
-	 * @return array{nodes:array<int,array<string,mixed>>,edges:array<int,array{source:int,target:int,type:string}>,collections:array<int,array<string,mixed>>,truncated:bool}
+	 * @return array{nodes:array<int,array<string,mixed>>,edges:array<int,array{source:int,target:int,type:string,names?:array<int,string[]>}>,collections:array<int,array<string,mixed>>,truncated:bool}
 	 */
 	public function around( int $center, int $depth, array $types, int $limit ): array {
 		$this->collections = array();
@@ -125,8 +139,13 @@ final class Graph {
 
 		$edges = array();
 		foreach ( array_intersect( GraphEdges::TYPES, $types ) as $type ) {
-			foreach ( call_user_func( $readers[ $type ], $ids ) as list( $source, $target ) ) {
-				$key = $type . ':' . min( $source, $target ) . '-' . max( $source, $target );
+			$pairs = call_user_func( $readers[ $type ], $ids );
+			if ( GraphEdges::TYPE_RELATION === $type ) {
+				$pairs = $this->visible_relations( $pairs );
+			}
+			foreach ( $pairs as $pair ) {
+				list( $source, $target ) = $pair;
+				$key                     = $type . ':' . min( $source, $target ) . '-' . max( $source, $target );
 				if ( ! isset( $edges[ $key ] ) ) {
 					$edges[ $key ] = array(
 						'source' => $source,
@@ -134,9 +153,59 @@ final class Graph {
 						'type'   => $type,
 					);
 				}
+				// A relation is named by its field, as seen from the document
+				// that holds it: Books on a publisher, Publisher on a book.
+				$name = isset( $pair[2] ) ? $this->field_title( $pair[2] ) : '';
+				if ( '' !== $name && ! in_array( $name, $edges[ $key ]['names'][ $source ] ?? array(), true ) ) {
+					$edges[ $key ]['names'][ $source ][] = $name;
+				}
 			}
 		}
 		return $edges;
+	}
+
+	/**
+	 * Drops relations held in properties of collections the person can't see,
+	 * so neither the link nor the property's name gives them away.
+	 *
+	 * @param array<int,array{0:int,1:int,2?:int}> $pairs Relation pairs with their field.
+	 * @return array<int,array{0:int,1:int,2?:int}>
+	 */
+	private function visible_relations( array $pairs ): array {
+		$field_ids = array_diff(
+			array_unique( array_column( $pairs, 2 ) ),
+			array_keys( $this->visible_fields )
+		);
+		if ( array() !== $field_ids ) {
+			$owners = $this->edges->field_collections( $field_ids );
+			if ( array() !== $owners ) {
+				_prime_post_caches( array_unique( array_merge( ...array_values( $owners ) ) ), false, false );
+			}
+			foreach ( $field_ids as $field_id ) {
+				$this->visible_fields[ $field_id ] = array() !== array_filter(
+					array_map( 'get_post', $owners[ $field_id ] ?? array() ),
+					static fn( ?WP_Post $collection ): bool => $collection instanceof WP_Post
+						&& Document::can_access_collection_fields( $collection, 'view' )
+				);
+			}
+		}
+
+		return array_filter(
+			$pairs,
+			fn( array $pair ): bool => $this->visible_fields[ $pair[2] ?? 0 ] ?? false
+		);
+	}
+
+	/**
+	 * The title of a relation field, looked up once per request.
+	 *
+	 * @param int $field_id Relation field id.
+	 */
+	private function field_title( int $field_id ): string {
+		if ( ! isset( $this->field_titles[ $field_id ] ) ) {
+			$this->field_titles[ $field_id ] = trim( (string) get_post_field( 'post_title', $field_id ) );
+		}
+		return $this->field_titles[ $field_id ];
 	}
 
 	/**
@@ -218,7 +287,7 @@ final class Graph {
 	 * @param array<string,array{source:int,target:int,type:string}> $edges         Candidate links.
 	 * @param bool                                                   $truncated     Whether nodes were left out.
 	 * @param bool                                                   $drop_isolated Whether to leave out nodes with no links.
-	 * @return array{nodes:array<int,array<string,mixed>>,edges:array<int,array{source:int,target:int,type:string}>,collections:array<int,array<string,mixed>>,truncated:bool}
+	 * @return array{nodes:array<int,array<string,mixed>>,edges:array<int,array{source:int,target:int,type:string,names?:array<int,string[]>}>,collections:array<int,array<string,mixed>>,truncated:bool}
 	 */
 	private function shape( array $nodes, array $edges, bool $truncated, bool $drop_isolated ): array {
 		$edges  = array_values(
