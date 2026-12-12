@@ -1,7 +1,7 @@
 /**
  * Tests for `src/components/timeline/TimelineLayout.js`.
  */
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import TimelineLayout, {
 	moveRange,
@@ -251,5 +251,185 @@ describe( 'TimelineLayout', () => {
 		expect(
 			onMoveRow.mock.calls.map( ( call ) => call.slice( 1 ) )
 		).toEqual( [ [ 'field-3', '2026-12-19' ] ] );
+	} );
+} );
+
+describe( 'TimelineLayout dependencies', () => {
+	const blockedBy = {
+		id: 'field-7',
+		label: 'Blocked by',
+		getValue: ( { item } ) => item.meta[ 'field-7' ] ?? null,
+	};
+	const planned = [
+		{
+			id: 1,
+			title: 'Design',
+			status: 'private',
+			meta: { 'field-1': '2026-12-01/2026-12-04' },
+		},
+		{
+			id: 3,
+			title: 'Build',
+			status: 'private',
+			meta: {
+				'field-1': '2026-12-07/2026-12-11',
+				'field-7': [ { id: 4, title: { raw: 'Research' } } ],
+			},
+		},
+		{
+			id: 4,
+			title: 'Research',
+			status: 'private',
+			meta: { 'field-1': '2026-11-20/2026-11-28' },
+		},
+		{
+			id: 2,
+			title: 'Archived plan',
+			status: 'crtxt_archived',
+			meta: { 'field-1': '2026-12-09' },
+		},
+	];
+
+	function renderWithDependencies( config = {} ) {
+		const onChangeDependencies = jest.fn();
+		const field = { ...blockedBy, ...config };
+		renderLayout( {
+			view: { fields: [], layout: {} },
+			fields: [ ...fields, field ],
+			rows: planned,
+			dependencyField: field,
+			onChangeDependencies,
+		} );
+		return { onChangeDependencies };
+	}
+
+	// The popover places itself after it opens.
+	async function openList( name ) {
+		fireEvent.click( screen.getByRole( 'button', { name } ) );
+		await act( async () => {} );
+	}
+
+	it( 'lists what a document waits on and adds another', async () => {
+		const { onChangeDependencies } = renderWithDependencies();
+		// A locked or archived document has no dot to link from.
+		expect(
+			screen.queryByRole( 'button', {
+				name: 'What Archived plan waits on',
+			} )
+		).toBeNull();
+
+		await openList( 'What Build waits on' );
+		expect(
+			screen.getByRole( 'list', { name: 'Blocked by' } )
+		).toHaveTextContent( 'Research' );
+
+		const add = screen.getByRole( 'combobox', {
+			name: 'Add a document it waits on',
+		} );
+		// The combobox scrolls the highlighted suggestion into view; jsdom
+		// does not implement it.
+		window.Element.prototype.scrollIntoView = jest.fn();
+		fireEvent.focus( add );
+		fireEvent.change( add, { target: { value: 'Des' } } );
+		fireEvent.click(
+			await screen.findByRole( 'option', { name: 'Design' } )
+		);
+		expect( onChangeDependencies ).toHaveBeenCalledWith(
+			expect.objectContaining( { id: 3 } ),
+			'field-7',
+			[
+				{ id: 4, title: { raw: 'Research' } },
+				{ id: 1, title: { raw: 'Design', rendered: 'Design' } },
+			]
+		);
+	} );
+
+	it( 'makes the bar dropped on wait on the one dragged from', () => {
+		// jsdom has no PointerEvent, so pointer events would lose their
+		// button and coordinates.
+		window.PointerEvent ??= class extends window.MouseEvent {};
+		const { onChangeDependencies } = renderWithDependencies();
+		const drag = ( targetId ) => {
+			const target = document.querySelector(
+				`[data-row-id="${ targetId }"]`
+			);
+			document.elementFromPoint = jest.fn( () => target );
+			const dot = screen.getByRole( 'button', {
+				name: 'What Design waits on',
+			} );
+			fireEvent.pointerDown( dot, {
+				button: 0,
+				clientX: 10,
+				clientY: 10,
+			} );
+			fireEvent.pointerMove( dot, { clientX: 60, clientY: 40 } );
+			fireEvent.pointerUp( dot, { clientX: 60, clientY: 40 } );
+		};
+
+		// An archived document can't change what it waits on.
+		drag( 2 );
+		expect( onChangeDependencies ).not.toHaveBeenCalled();
+
+		drag( 3 );
+		expect( onChangeDependencies ).toHaveBeenCalledWith(
+			expect.objectContaining( { id: 3 } ),
+			'field-7',
+			[
+				{ id: 4, title: { raw: 'Research' } },
+				{ id: 1, title: { raw: 'Design', rendered: 'Design' } },
+			]
+		);
+	} );
+
+	it( 'replaces the document a relation limited to one waits on', async () => {
+		const { onChangeDependencies } = renderWithDependencies( {
+			relationMultiple: false,
+		} );
+		await openList( 'What Build waits on' );
+		window.Element.prototype.scrollIntoView = jest.fn();
+		const add = screen.getByRole( 'combobox', {
+			name: 'Add a document it waits on',
+		} );
+		fireEvent.focus( add );
+		fireEvent.change( add, { target: { value: 'Des' } } );
+		fireEvent.click(
+			await screen.findByRole( 'option', { name: 'Design' } )
+		);
+		expect( onChangeDependencies ).toHaveBeenCalledWith(
+			expect.objectContaining( { id: 3 } ),
+			'field-7',
+			[ { id: 1, title: { raw: 'Design', rendered: 'Design' } } ]
+		);
+	} );
+
+	it( 'stops waiting on a document', async () => {
+		const { onChangeDependencies } = renderWithDependencies();
+		await openList( 'What Build waits on' );
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Remove Research' } )
+		);
+		expect( onChangeDependencies ).toHaveBeenCalledWith(
+			expect.objectContaining( { id: 3 } ),
+			'field-7',
+			[]
+		);
+	} );
+
+	it( 'removes the dependency an arrow stands for', async () => {
+		const { onChangeDependencies } = renderWithDependencies();
+		const target = document.querySelector(
+			'.cortext-timeline__arrow-target'
+		);
+		fireEvent.click( target );
+		await act( async () => {} );
+		expect(
+			screen.getByText( 'Build waits on Research.' )
+		).toBeInTheDocument();
+		fireEvent.click( screen.getByRole( 'button', { name: 'Remove' } ) );
+		expect( onChangeDependencies ).toHaveBeenCalledWith(
+			expect.objectContaining( { id: 3 } ),
+			'field-7',
+			[]
+		);
 	} );
 } );

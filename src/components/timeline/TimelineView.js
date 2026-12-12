@@ -185,10 +185,12 @@ function TimelineTrack( { children } ) {
 
 // The pieces the app swaps for bars that move and resize, tracks to draw
 // dates on, and a row at the end of each group to draw new rows in.
+// `ArrowMenu`, when there is one, opens on a click on an arrow between bars.
 const DEFAULT_COMPONENTS = {
 	Bar: TimelineBar,
 	Track: TimelineTrack,
 	NewRow: null,
+	ArrowMenu: null,
 };
 
 // An arrow at the edge of the days on screen, toward a bar outside them,
@@ -472,6 +474,8 @@ export default function TimelineView( {
 	// editor's frame laying out late all move them.
 	const bodyRef = useRef();
 	const [ rowPlaces, setRowPlaces ] = useState( () => new Map() );
+	// The arrow clicked on, with the line to open its menu at.
+	const [ selectedArrow, setSelectedArrow ] = useState( null );
 	const hasLinks = links.length > 0;
 	useLayoutEffect( () => {
 		const body = bodyRef.current;
@@ -632,6 +636,19 @@ export default function TimelineView( {
 							rows={ rowPlaces }
 							span={ span }
 							hiddenUntil={ visible?.from }
+							onSelect={
+								components.ArrowMenu
+									? ( link, anchor ) =>
+											setSelectedArrow( { link, anchor } )
+									: undefined
+							}
+						/>
+					) : null }
+					{ selectedArrow && components.ArrowMenu ? (
+						<components.ArrowMenu
+							link={ selectedArrow.link }
+							anchor={ selectedArrow.anchor }
+							onClose={ () => setSelectedArrow( null ) }
 						/>
 					) : null }
 					{ groups.map( ( group ) => (

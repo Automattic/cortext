@@ -29,14 +29,16 @@ export function arrowPath( from, to, rowHeight ) {
 // before `hiddenUntil` are scrolled under the side column, which the arrows
 // are cut at.
 //
+// With `onSelect`, a click on an arrow passes it on, `( link, element )`.
 // The arrows only repeat what each row's label says, so they're hidden from
-// screen readers.
+// screen readers, and each row has its own way to change them by keyboard.
 export default function TimelineArrows( {
 	links,
 	entries,
 	rows,
 	span,
 	hiddenUntil = 0,
+	onSelect,
 } ) {
 	const markerId = useInstanceId( TimelineArrows, 'cortext-timeline-arrow' );
 	const paths = links
@@ -88,17 +90,31 @@ export default function TimelineArrows( {
 				) ) }
 			</defs>
 			{ paths.map( ( path ) => (
-				<path
-					key={ `${ path.from }:${ path.to }` }
-					className={
-						'cortext-timeline__arrow' +
-						( path.late ? ' is-late' : '' )
-					}
-					d={ path.d }
-					markerEnd={ `url(#${ markerId }-${
-						path.late ? 'late' : 'on-time'
-					})` }
-				/>
+				<g key={ `${ path.from }:${ path.to }` }>
+					<path
+						className={
+							'cortext-timeline__arrow' +
+							( path.late ? ' is-late' : '' )
+						}
+						d={ path.d }
+						markerEnd={ `url(#${ markerId }-${
+							path.late ? 'late' : 'on-time'
+						})` }
+					/>
+					{ onSelect ? (
+						// A wider line to click on than the one drawn.
+						<path
+							className="cortext-timeline__arrow-target"
+							d={ path.d }
+							onClick={ ( event ) =>
+								onSelect(
+									{ from: path.from, to: path.to },
+									event.currentTarget
+								)
+							}
+						/>
+					) : null }
+				</g>
 			) ) }
 		</svg>
 	);

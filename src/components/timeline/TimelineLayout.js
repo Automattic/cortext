@@ -3,13 +3,19 @@ import {
 	useCallback,
 	useContext,
 	useMemo,
+	useRef,
 	useState,
 } from '@wordpress/element';
-import { Button, VisuallyHidden } from '@wordpress/components';
+import {
+	Button,
+	ComboboxControl,
+	Popover,
+	VisuallyHidden,
+} from '@wordpress/components';
 import { useInstanceId } from '@wordpress/compose';
 import { speak } from '@wordpress/a11y';
 import { __, isRTL, sprintf } from '@wordpress/i18n';
-import { plus } from '@wordpress/icons';
+import { closeSmall, plus } from '@wordpress/icons';
 
 import { getReadOnlyState } from '../../documents/readOnly';
 import { joinDateRange } from '../../utils/dateRange';
@@ -35,6 +41,7 @@ import TimelineView, {
 	rangeLabel,
 } from './TimelineView';
 import { barGeometry, dayAtOffset } from './timelineGeometry';
+import { blockersOf } from './timelineDependencies';
 import { colorStyle } from '../dateLayouts/colorBy';
 
 // A pointer that moves less than this opens the row instead of moving it.
@@ -60,11 +67,236 @@ function trackOffset( event, rect ) {
 	return isRTL() ? rect.right - event.clientX : event.clientX - rect.left;
 }
 
+// What a document waits on, by keyboard or pointer: the documents it waits
+// on, each with a button to stop waiting on it, and a list of the others on
+// the timeline to add.
+function DependencyPopover( { row, anchor, onClose } ) {
+	const { dependencyField, rowsById, titleOf, link, unlink } =
+		useContext( TimelineEditContext );
+	const labelId = useInstanceId(
+		DependencyPopover,
+		'cortext-timeline-dependencies'
+	);
+	const blockers = blockersOf( row, dependencyField );
+	const options = [ ...rowsById.values() ]
+		.filter(
+			( other ) =>
+				other.id !== row.id &&
+				! blockers.some( ( ref ) => ref.id === other.id )
+		)
+		.map( ( other ) => ( {
+			value: String( other.id ),
+			label: titleOf( other ),
+		} ) );
+	return (
+		<Popover
+			anchor={ anchor }
+			placement="bottom-start"
+			onClose={ onClose }
+			focusOnMount="firstElement"
+			className="cortext-timeline__dependencies"
+		>
+			<div className="cortext-timeline__dependencies-body">
+				<h3 className="cortext-timeline__dependencies-title">
+					{ titleOf( row ) }
+				</h3>
+				{ blockers.length ? (
+					<p
+						id={ labelId }
+						className="cortext-timeline__dependencies-label"
+					>
+						{ dependencyField.label }
+					</p>
+				) : null }
+				{ blockers.length ? (
+					<ul
+						className="cortext-timeline__dependencies-list"
+						aria-labelledby={ labelId }
+					>
+						{ blockers.map( ( ref ) => {
+							const blockerTitle =
+								ref.title?.raw?.trim() ||
+								__( '(untitled)', 'cortext' );
+							return (
+								<li key={ ref.id }>
+									<span>{ blockerTitle }</span>
+									<Button
+										size="small"
+										icon={ closeSmall }
+										label={ sprintf(
+											/* translators: %s: document title */
+											__( 'Remove %s', 'cortext' ),
+											blockerTitle
+										) }
+										onClick={ () => unlink( row, ref.id ) }
+									/>
+								</li>
+							);
+						} ) }
+					</ul>
+				) : null }
+				<ComboboxControl
+					label={ __( 'Add a document it waits on', 'cortext' ) }
+					options={ options }
+					value={ null }
+					onChange={ ( value ) => {
+						const blocker = rowsById.get( Number( value ) );
+						if ( blocker ) {
+							link( row, blocker );
+						}
+					} }
+					__next40pxDefaultSize
+					__nextHasNoMarginBottom
+				/>
+			</div>
+		</Popover>
+	);
+}
+
+// The menu of an arrow between two bars: what waits on what, and a button
+// to stop it.
+function ArrowMenu( { link: arrow, anchor, onClose } ) {
+	const { rowsById, titleOf, canLink, unlink } =
+		useContext( TimelineEditContext );
+	const blocked = rowsById.get( arrow.to );
+	const blocker = rowsById.get( arrow.from );
+	if ( ! blocked || ! blocker ) {
+		return null;
+	}
+	return (
+		<Popover
+			anchor={ anchor }
+			placement="bottom"
+			onClose={ onClose }
+			className="cortext-timeline__dependencies"
+		>
+			<div className="cortext-timeline__dependencies-body">
+				<p>
+					{ sprintf(
+						/* translators: 1: document title, 2: the title of the document it waits on */
+						__( '%1$s waits on %2$s.', 'cortext' ),
+						titleOf( blocked ),
+						titleOf( blocker )
+					) }
+				</p>
+				{ canLink( blocked ) ? (
+					<Button
+						variant="secondary"
+						size="compact"
+						isDestructive
+						onClick={ () => {
+							unlink( blocked, blocker.id );
+							onClose();
+						} }
+					>
+						{ __( 'Remove', 'cortext' ) }
+					</Button>
+				) : null }
+			</div>
+		</Popover>
+	);
+}
+
+// The dot at the end of a bar. Dragged onto another bar, that one waits on
+// this one; clicked, or with Enter, it lists what this one waits on.
+function LinkHandle( { row, title, style } ) {
+	const { canLink, link, rowsById } = useContext( TimelineEditContext );
+	const [ drag, setDrag ] = useState( null );
+	const [ anchor, setAnchor ] = useState( null );
+	const buttonRef = useRef();
+
+	const end = ( event ) => {
+		if ( ! drag ) {
+			return;
+		}
+		setDrag( null );
+		const moved = Math.hypot( drag.x - drag.fromX, drag.y - drag.fromY );
+		if ( moved < CLICK_DISTANCE ) {
+			setAnchor( buttonRef.current );
+			return;
+		}
+		const target = event.currentTarget.ownerDocument
+			.elementFromPoint( event.clientX, event.clientY )
+			?.closest( '[data-row-id]' );
+		// The one dropped on is the one written: it waits on this one.
+		const blocked = rowsById.get( Number( target?.dataset.rowId ) );
+		if ( blocked && blocked.id !== row.id && canLink( blocked ) ) {
+			link( blocked, row );
+		}
+	};
+
+	return (
+		<>
+			<button
+				ref={ buttonRef }
+				type="button"
+				className={
+					'cortext-timeline__link' + ( drag ? ' is-linking' : '' )
+				}
+				aria-label={ sprintf(
+					/* translators: %s: document title */
+					__( 'What %s waits on', 'cortext' ),
+					title
+				) }
+				style={ style }
+				aria-expanded={ Boolean( anchor ) }
+				onPointerDown={ ( event ) => {
+					if ( event.button !== 0 ) {
+						return;
+					}
+					event.stopPropagation();
+					event.preventDefault();
+					event.currentTarget.setPointerCapture?.( event.pointerId );
+					setDrag( {
+						fromX: event.clientX,
+						fromY: event.clientY,
+						x: event.clientX,
+						y: event.clientY,
+					} );
+				} }
+				onPointerMove={ ( event ) =>
+					drag &&
+					setDrag( { ...drag, x: event.clientX, y: event.clientY } )
+				}
+				onPointerUp={ end }
+				onPointerCancel={ () => setDrag( null ) }
+				onClick={ ( event ) => {
+					// A pointer opens the list on release; Enter and Space
+					// open it here.
+					if ( event.detail === 0 ) {
+						setAnchor( buttonRef.current );
+					}
+				} }
+			/>
+			{ drag ? (
+				<svg
+					className="cortext-timeline__link-preview"
+					aria-hidden="true"
+				>
+					<line
+						x1={ drag.fromX }
+						y1={ drag.fromY }
+						x2={ drag.x }
+						y2={ drag.y }
+					/>
+				</svg>
+			) : null }
+			{ anchor ? (
+				<DependencyPopover
+					row={ row }
+					anchor={ anchor }
+					onClose={ () => setAnchor( null ) }
+				/>
+			) : null }
+		</>
+	);
+}
+
 // A bar that moves when dragged, and whose ends change the start and the
 // end. With the keyboard, the arrows move it or its ends a day at a time,
 // or a week with Shift.
 function EditableBar( { entry, span, title, label, row, onOpen, color } ) {
-	const { canMove, change, instructionsId } =
+	const { canMove, canLink, change, instructionsId } =
 		useContext( TimelineEditContext );
 	const [ drag, setDrag ] = useState( null );
 	const movable = canMove( row );
@@ -217,6 +449,13 @@ function EditableBar( { entry, span, title, label, row, onOpen, color } ) {
 					{ label }
 				</span>
 			) }
+			{ canLink( row ) ? (
+				<LinkHandle
+					row={ row }
+					title={ title }
+					style={ { insetInlineStart: offset + width } }
+				/>
+			) : null }
 		</>
 	);
 }
@@ -328,6 +567,7 @@ const COMPONENTS = {
 	Bar: EditableBar,
 	Track: DrawableTrack,
 	NewRow: NewTimelineRow,
+	ArrowMenu,
 };
 
 // The timeline in the app. With `onMoveRow`, bars move, their ends change
@@ -336,8 +576,13 @@ const COMPONENTS = {
 // documents in it, with dates when drawn on. Rows that are locked, archived
 // or in the trash stay, and so does every row when the timeline shows a
 // date nobody edits, like Created.
-export default function TimelineLayout( { onMoveRow, onCreateRow, ...props } ) {
-	const { fields, layout, view } = props;
+export default function TimelineLayout( {
+	onMoveRow,
+	onCreateRow,
+	onChangeDependencies,
+	...props
+} ) {
+	const { fields, layout, view, rows, dependencyField } = props;
 	const dateField = resolveDateField( fields, layout?.dateField );
 	const endField = resolveEndField( fields, layout?.endField, dateField );
 	const type = dateFieldType( dateField );
@@ -358,6 +603,73 @@ export default function TimelineLayout( { onMoveRow, onCreateRow, ...props } ) {
 		'cortext-timeline-instructions'
 	);
 
+	const rowsById = useMemo(
+		() => new Map( rows.map( ( row ) => [ row.id, row ] ) ),
+		[ rows ]
+	);
+	const titleOf = useCallback(
+		( row ) =>
+			titleField?.getValue?.( { item: row } )?.trim?.() ||
+			__( '(untitled)', 'cortext' ),
+		[ titleField ]
+	);
+	// Documents wait on others, by a pointer or a keyboard, when the
+	// collection has dependencies and the document can be edited.
+	const canLink = useCallback(
+		( row ) =>
+			Boolean( onChangeDependencies && dependencyField ) &&
+			getReadOnlyState( row ) === null,
+		[ dependencyField, onChangeDependencies ]
+	);
+	const link = useCallback(
+		( blocked, blocker ) => {
+			const refs = blockersOf( blocked, dependencyField );
+			if ( refs.some( ( ref ) => ref.id === blocker.id ) ) {
+				return;
+			}
+			const blockerTitle = titleOf( blocker );
+			onChangeDependencies( blocked, dependencyField.id, [
+				// A relation limited to one document takes the new one.
+				...( dependencyField.relationMultiple === false ? [] : refs ),
+				{
+					id: blocker.id,
+					title: { raw: blockerTitle, rendered: blockerTitle },
+				},
+			] );
+			speak(
+				sprintf(
+					/* translators: 1: document title, 2: the title of the document it waits on */
+					__( '%1$s waits on %2$s.', 'cortext' ),
+					titleOf( blocked ),
+					blockerTitle
+				)
+			);
+		},
+		[ dependencyField, onChangeDependencies, titleOf ]
+	);
+	const unlink = useCallback(
+		( blocked, blockerId ) => {
+			const refs = blockersOf( blocked, dependencyField );
+			onChangeDependencies(
+				blocked,
+				dependencyField.id,
+				refs.filter( ( ref ) => ref.id !== blockerId )
+			);
+			const blocker = rowsById.get( blockerId );
+			speak(
+				sprintf(
+					/* translators: 1: document title, 2: the title of the document it waited on */
+					__( '%1$s no longer waits on %2$s.', 'cortext' ),
+					titleOf( blocked ),
+					blocker
+						? titleOf( blocker )
+						: refs.find( ( ref ) => ref.id === blockerId )?.title
+								?.raw ?? ''
+				)
+			);
+		},
+		[ dependencyField, onChangeDependencies, rowsById, titleOf ]
+	);
 	const canMove = useCallback(
 		( row ) =>
 			Boolean( onMoveRow ) &&
@@ -418,6 +730,12 @@ export default function TimelineLayout( { onMoveRow, onCreateRow, ...props } ) {
 	const context = useMemo(
 		() => ( {
 			canMove,
+			canLink,
+			dependencyField,
+			rowsById,
+			titleOf,
+			link,
+			unlink,
 			instructionsId,
 			canCreate: Boolean( onCreateRow ),
 			change: ( row, mode, days ) => {
@@ -463,8 +781,14 @@ export default function TimelineLayout( { onMoveRow, onCreateRow, ...props } ) {
 			},
 		} ),
 		[
+			canLink,
 			canMove,
 			dateField,
+			dependencyField,
+			link,
+			rowsById,
+			titleOf,
+			unlink,
 			editable,
 			endField,
 			endType,

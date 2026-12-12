@@ -315,6 +315,36 @@
 		}
 	}
 
+	// The dot after a bar to drag onto another bar, which then waits on it.
+	// It shows on the row under the pointer, and when it has focus.
+	&__link {
+		position: absolute;
+		z-index: 1;
+		top: 50%;
+		width: 12px;
+		height: 12px;
+		margin-inline-start: 2px;
+		padding: 0;
+		transform: translateY(-50%);
+		border: 2px solid var(--cortext-accent);
+		border-radius: 50%;
+		background: var(--cortext-canvas-surface);
+		cursor: crosshair;
+		opacity: 0;
+
+		&:focus-visible {
+			outline: 2px solid var(--cortext-accent);
+			outline-offset: 1px;
+		}
+	}
+
+	&__row:hover &__link,
+	&__link:focus-visible,
+	&__link.is-linking,
+	&__link[aria-expanded="true"] {
+		opacity: 1;
+	}
+
 	&__track.is-drawable {
 		cursor: crosshair;
 		user-select: none;
@@ -441,10 +471,85 @@
 	}
 }
 
+// A wider, unseen line over each arrow to click on.
+.cortext-timeline__arrow-target {
+	fill: none;
+	stroke: transparent;
+	stroke-width: 12;
+	cursor: pointer;
+	pointer-events: stroke;
+}
+
+.cortext-timeline__arrows g:hover .cortext-timeline__arrow {
+	stroke-width: 2.5;
+}
+
 .cortext-timeline__arrowhead {
 	fill: var(--cortext-gray-600);
 
 	&.is-late {
 		fill: var(--cortext-danger);
 	}
+}
+
+// The line from a bar's dot to the pointer while it's dragged to another bar.
+.cortext-timeline__link-preview {
+	position: fixed;
+	z-index: 100000;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+
+	line {
+		stroke: var(--cortext-accent);
+		stroke-width: 1.5;
+		stroke-dasharray: 4 3;
+	}
+}
+
+.cortext-timeline__dependencies-body {
+	display: flex;
+	flex-direction: column;
+	gap: $grid-unit-15;
+	width: 280px;
+	padding: $grid-unit-15;
+
+	p {
+		margin: 0;
+	}
+
+	.components-button {
+		align-self: flex-start;
+	}
+}
+
+.cortext-timeline__dependencies-title {
+	margin: 0;
+	color: var(--cortext-gray-900);
+	font-size: $font-size-medium;
+	font-weight: 600;
+}
+
+.cortext-timeline__dependencies-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+
+	li {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: $grid-unit-10;
+		min-height: 32px;
+	}
+}
+
+// The property's name over the documents it lists, like the combobox label.
+.cortext-timeline__dependencies-body .cortext-timeline__dependencies-label {
+	margin-bottom: -$grid-unit-10;
+	color: var(--cortext-gray-900);
+	font-size: 11px;
+	font-weight: 500;
+	text-transform: uppercase;
 }

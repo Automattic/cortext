@@ -791,6 +791,42 @@ export default function CollectionDataViews( {
 		]
 	);
 
+	// What a document waits on, changed on the timeline. It changes at once
+	// and goes back, with the server's reason, when it can't be saved: for
+	// one, when documents would end up waiting on each other.
+	const saveRowDependencies = useCallback(
+		async ( row, fieldId, refs ) => {
+			const withValue = ( value ) => ( rows ) =>
+				rows.map( ( item ) =>
+					item.id === row.id
+						? {
+								...item,
+								meta: { ...item.meta, [ fieldId ]: value },
+						  }
+						: item
+				);
+			mutateRows( withValue( refs ) );
+			try {
+				await saveRowField(
+					row.id,
+					fieldId,
+					refs.map( ( ref ) => ref.id )
+				);
+			} catch ( saveError ) {
+				mutateRows( withValue( row.meta?.[ fieldId ] ?? [] ) );
+				createErrorNotice(
+					saveError?.message ||
+						__(
+							"Couldn't change what this document waits on.",
+							'cortext'
+						),
+					{ type: 'snackbar' }
+				);
+			}
+		},
+		[ createErrorNotice, mutateRows, saveRowField ]
+	);
+
 	// Cards keep the place they're dropped at while the view has no sort of
 	// its own.
 	const canPlaceBoardCards =
@@ -2451,6 +2487,7 @@ export default function CollectionDataViews( {
 						? null
 						: dependencyField
 				}
+				onChangeDependencies={ saveRowDependencies }
 			/>
 		);
 	}

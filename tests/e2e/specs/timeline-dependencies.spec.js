@@ -285,6 +285,98 @@ test.describe( 'Timeline dependencies', () => {
 		}
 	} );
 
+	test( 'links documents by dragging and unlinks them from the arrow', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		fixture = await createFixture( requestUtils, { dependencies: true } );
+		const [ design, , launch ] = fixture.rows;
+		await admin.visitAdminPage(
+			'admin.php',
+			`page=cortext&p=/${ fixture.page.id }`
+		);
+		const canvas = page.frameLocator( '[name="editor-canvas"]' );
+		const timeline = canvas.locator( '.cortext-timeline' );
+		await expect(
+			timeline.locator( '.cortext-timeline__arrow' )
+		).toHaveCount( 2 );
+
+		// Launch waits on Design too, dragged from Design's dot.
+		const designRow = timeline.locator( `[data-row-id="${ design.id }"]` );
+		// Design's bar a little in from the side column, with room after it,
+		// once the timeline has scrolled to today, which would undo it.
+		const scroller = timeline.locator( '.cortext-timeline__scroller' );
+		await expect
+			.poll( () =>
+				scroller.evaluate( ( element ) => element.scrollLeft )
+			)
+			.toBeGreaterThan( 0 );
+		await scroller.evaluate( ( element, id ) => {
+			const bar = element.querySelector(
+				`[data-row-id="${ id }"] .cortext-timeline__bar`
+			);
+			element.scrollLeft = parseFloat( bar.style.insetInlineStart ) - 60;
+		}, design.id );
+		// Hovering the row itself would scroll its middle, months away, into
+		// view.
+		await designRow.locator( '.cortext-timeline__bar' ).hover();
+		const dot = await designRow
+			.locator( '.cortext-timeline__link' )
+			.boundingBox();
+		const target = await timeline
+			.locator( `[data-row-id="${ launch.id }"] .cortext-timeline__bar` )
+			.boundingBox();
+		await page.mouse.move( dot.x + 6, dot.y + 6 );
+		await page.mouse.down();
+		await page.mouse.move( dot.x + 20, dot.y + 20, { steps: 4 } );
+		await page.mouse.move( target.x + 10, target.y + target.height / 2, {
+			steps: 8,
+		} );
+		await page.mouse.up();
+		await expect(
+			timeline.locator( '.cortext-timeline__arrow' )
+		).toHaveCount( 3 );
+		const blockedBy = `field-${ fixture.fields[ 1 ].id }`;
+		const blockerIds = async () => {
+			const record = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ launch.id }`,
+				params: { context: 'edit' },
+			} );
+			return ( record.meta[ blockedBy ] ?? [] )
+				.map( ( ref ) => Number( ref.id ?? ref ) )
+				.sort();
+		};
+		await expect
+			.poll( blockerIds )
+			.toEqual( [ design.id, fixture.rows[ 1 ].id ].sort() );
+
+		// Clicking that arrow offers to remove it.
+		const frame = await page
+			.locator( '[name="editor-canvas"]' )
+			.boundingBox();
+		const middle = await timeline
+			.locator( '.cortext-timeline__arrow-target' )
+			.nth( 2 )
+			.evaluate( ( path ) => {
+				const point = path.getPointAtLength(
+					path.getTotalLength() / 2
+				);
+				const svg = path.ownerSVGElement.getBoundingClientRect();
+				return { x: svg.x + point.x, y: svg.y + point.y };
+			} );
+		await page.mouse.click( frame.x + middle.x, frame.y + middle.y );
+		const menu = page.locator( '.cortext-timeline__dependencies' );
+		await expect( menu ).toContainText( 'Launch waits on Design.' );
+		await menu
+			.getByRole( 'button', { name: 'Remove', exact: true } )
+			.click();
+		await expect(
+			timeline.locator( '.cortext-timeline__arrow' )
+		).toHaveCount( 2 );
+		await expect.poll( blockerIds ).toEqual( [ fixture.rows[ 1 ].id ] );
+	} );
+
 	test( 'turns dependencies on from the timeline', async ( {
 		admin,
 		page,
