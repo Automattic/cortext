@@ -229,14 +229,16 @@
 		color: rgba(255, 255, 255, 0.78);
 	}
 
+	// A quiet label beside the date, the same whether or not the row is
+	// selected.
 	&__badge {
 		flex: 0 0 auto;
-		padding: 0 6px;
-		border-radius: 999px;
-		background: var(--cortext-canvas-frame-surface);
 		color: var(--cortext-text-muted);
-		font-size: 11px;
-		line-height: 18px;
+		font-size: 12px;
+	}
+
+	&__item.is-selected &__badge {
+		color: rgba(255, 255, 255, 0.78);
 	}
 }
 
