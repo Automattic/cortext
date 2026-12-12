@@ -122,17 +122,8 @@ describe( 'RevisionsHeader', () => {
 		mockActiveArea = 'cortext/revision-history';
 	} );
 
-	it( 'leaves the revision date to the History list while it is open', () => {
+	it( 'says which revision is open, whichever panel is showing', () => {
 		renderHeader();
-
-		expect( screen.queryByText( /^Jun 1/ ) ).toBeNull();
-	} );
-
-	it( 'says which revision is open while the History list is closed', () => {
-		mockActiveArea = 'cortext/document-inspector';
-
-		renderHeader();
-
 		expect( screen.getByText( /^Jun 1/ ) ).toBeInTheDocument();
 	} );
 

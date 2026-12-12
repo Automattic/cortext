@@ -118,9 +118,7 @@ export default function RevisionsHeader( {
 					size="compact"
 				/>
 			</div>
-			{ /* The History list already says which version is open; with
-			the list closed, the bar is the only place that does. */ }
-			{ activeArea !== REVISION_HISTORY_PANEL && revisionDate ? (
+			{ revisionDate ? (
 				<span
 					className="cortext-revisions-header__label"
 					title={ fullRevisionDate( revisionDate ) }
