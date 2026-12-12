@@ -8,7 +8,8 @@
 
 import { __ } from '@wordpress/i18n';
 
-import { dataViewsFilterByForType, elementsFromOptions } from './fieldMapping';
+import { dataViewsFilterByForType } from '../utils/propertyFields';
+import { elementsFromOptions } from './optionElements';
 import { STATUS_GROUPS } from './statusGroups';
 import { sortByDateRangeStart } from '../utils/dateRange';
 import { formatDisplay } from '../utils/formatDisplay';

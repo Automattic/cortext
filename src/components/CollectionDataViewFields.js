@@ -14,7 +14,7 @@ import FrozenBadge from './FrozenBadge';
 import RowAction from './RowAction';
 import { ROW_DETAIL_MODE_ICONS } from './rowDetailUtils';
 import { COVER_FIELD_ID, TITLE_FIELD_ID } from './dataViewColumns';
-import { dataViewsFilterByForType } from '../hooks/fieldMapping';
+import { dataViewsFilterByForType } from '../utils/propertyFields';
 import { toRecordId } from '../hooks/fieldIds';
 import CollectionFieldsContext from './collectionFieldsContextObject';
 import RollupInvalidHint from './fields/RollupInvalidHint';

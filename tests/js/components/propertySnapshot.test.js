@@ -3,9 +3,9 @@
  */
 
 import { propertySnapshot } from '../../../src/components/mention/propertySnapshot';
-import { mapField } from '../../../src/hooks/fieldMapping';
+import { propertyField } from '../../../src/utils/propertyFields';
 
-const notes = mapField( {
+const notes = propertyField( {
 	id: 237,
 	title: { raw: 'Notes' },
 	meta: { type: 'text' },
@@ -33,7 +33,7 @@ describe( 'propertySnapshot', () => {
 	} );
 
 	it( 'draws an option as a chip with its color', () => {
-		const mood = mapField( {
+		const mood = propertyField( {
 			id: 240,
 			title: { raw: 'Mood' },
 			meta: {
