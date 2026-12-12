@@ -166,6 +166,8 @@ export const TITLE_FIELD = {
 			: title?.raw ?? title?.rendered ?? '';
 	},
 	render: ( { item } ) => <TitleCell item={ item } />,
+	// Cards show the icon alone for documents without a title.
+	rendersIcon: true,
 	editable: true,
 	cortextType: 'title',
 	sortable: true,
