@@ -177,6 +177,9 @@
 	}
 
 	&__card-title {
+		// Keeps the hidden "(untitled)" inside the card. Otherwise a card
+		// scrolled out of view makes the page around the board scroll too.
+		position: relative;
 		display: block;
 		flex: 1 1 auto;
 		min-width: 0;
