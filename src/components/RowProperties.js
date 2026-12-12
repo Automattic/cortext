@@ -963,6 +963,22 @@ function RowProperty( {
 			/>
 		);
 	}
+	// With changes shown, a property that changed since the revision before
+	// also shows what it held then, crossed out like removed text. Relations,
+	// files and people only kept IDs then, so they keep just the outline.
+	let previousDisplay = null;
+	if ( isRevisionModified && ! usesHydratedValue( field ) ) {
+		const previousMeta = revisionProperties.previousMeta;
+		previousDisplay = formatDisplay(
+			previousMeta[ field.id ] ?? null,
+			displayType,
+			{
+				elements,
+				format,
+				coords: previousMeta[ placeCoordsKey( field.id ) ],
+			}
+		);
+	}
 	let propertyValue = (
 		<ReadOnlyProperty
 			value={ value }
@@ -1047,7 +1063,18 @@ function RowProperty( {
 			</div>
 			<div className="cortext-row-detail__property-value">
 				<div className="cortext-row-detail__property-value-content">
-					{ propertyValue }
+					{ previousDisplay !== null ? (
+						<div className="cortext-row-detail__revision-change">
+							<del className="cortext-row-detail__revision-previous revision-diff-removed">
+								{ previousDisplay === ''
+									? __( 'Empty', 'cortext' )
+									: previousDisplay }
+							</del>
+							{ propertyValue }
+						</div>
+					) : (
+						propertyValue
+					) }
 					{ saveError ? (
 						<div
 							className="cortext-row-detail__property-error"

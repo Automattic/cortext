@@ -843,6 +843,7 @@ describe( 'RowProperties', () => {
 			'Idea'
 		);
 		expect( container.querySelector( '.is-revision-modified' ) ).toBeNull();
+		expect( container.querySelector( 'del' ) ).toBeNull();
 
 		rerender( preview( { 'field-7': 'Planning', 'field-8': 'Ana' } ) );
 
@@ -852,6 +853,11 @@ describe( 'RowProperties', () => {
 			'data-cortext-property-id',
 			'field-7'
 		);
+		// What it held in the revision before, crossed out.
+		const previous = container.querySelectorAll( 'del' );
+		expect( previous ).toHaveLength( 1 );
+		expect( previous[ 0 ] ).toHaveTextContent( 'Planning' );
+		expect( modified[ 0 ] ).toContainElement( previous[ 0 ] );
 	} );
 
 	it( 'keeps a saved value visible while the row fallback catches up', async () => {
