@@ -1,7 +1,7 @@
 import { privateApis as blockEditorPrivateApis } from '@wordpress/block-editor';
 import { useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
-import { useEffect } from '@wordpress/element';
+import { useEffect, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
 import { unlock } from '../lock-unlock';
@@ -140,11 +140,34 @@ export default function RevisionDiffStyles() {
 		};
 	}, [] );
 
-	const showDiff = useSelect(
-		( select ) =>
-			unlock( select( editorStore ) ).isShowingRevisionDiff?.() ?? false,
-		[]
-	);
+	// With no revision before it to compare against (the oldest one, or while
+	// that one loads), the editor marks the whole document as added. That
+	// says nothing, and switching to and from such a revision flashes the
+	// page green, so the highlights only show when there is a comparison.
+	const hasComparison = useSelect( ( select ) => {
+		const editor = unlock( select( editorStore ) );
+		return Boolean(
+			editor.isShowingRevisionDiff?.() && editor.getPreviousRevision?.()
+		);
+	}, [] );
+	// The editor swaps the previewed blocks a frame after the selection
+	// changes, so turning the highlights on right away would paint the old
+	// blocks' marks for that frame. They turn off at once.
+	const [ showDiff, setShowDiff ] = useState( false );
+	useEffect( () => {
+		if ( ! hasComparison ) {
+			setShowDiff( false );
+			return undefined;
+		}
+		let second;
+		const first = window.requestAnimationFrame( () => {
+			second = window.requestAnimationFrame( () => setShowDiff( true ) );
+		} );
+		return () => {
+			window.cancelAnimationFrame( first );
+			window.cancelAnimationFrame( second );
+		};
+	}, [ hasComparison ] );
 
 	usePrivateStyleOverride( {
 		css: showDiff ? REVISION_DIFF_STYLES : '',
