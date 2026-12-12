@@ -49,6 +49,19 @@ jest.mock( '@wordpress/components', () => {
 		PanelBody: ( { title, children } ) => (
 			<section aria-label={ title }>{ children }</section>
 		),
+		SelectControl: ( { label, onChange, options, value } ) => (
+			<select
+				aria-label={ label }
+				value={ value }
+				onChange={ ( event ) => onChange( event.target.value ) }
+			>
+				{ options.map( ( option ) => (
+					<option key={ option.value } value={ option.value }>
+						{ option.label }
+					</option>
+				) ) }
+			</select>
+		),
 		TextControl: ( {
 			help,
 			label,
@@ -546,6 +559,21 @@ describe( 'DocumentInspectorContent', () => {
 		expect( screen.getByTestId( 'properties-panel' ) ).toBeInTheDocument();
 		expect( screen.queryByTestId( 'kind-of-panel' ) ).toBeNull();
 		expect( screen.queryByLabelText( 'Singular name' ) ).toBeNull();
+	} );
+
+	it( 'lets a collection choose which rows show on the web', () => {
+		renderContent( { isCollection: true } );
+
+		const select = screen.getByLabelText( 'Public rows' );
+		expect( select ).toHaveValue( 'all' );
+		fireEvent.change( select, { target: { value: 'published' } } );
+
+		expect( mockEditEntityRecord ).toHaveBeenCalledWith(
+			'postType',
+			'crtxt_document',
+			7,
+			{ meta: { cortext_public_rows: 'published' } }
+		);
 	} );
 
 	it( 'gives a collection its singular name and Kind of instead of traits', () => {

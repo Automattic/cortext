@@ -53,4 +53,11 @@ final class RowFormatContext {
 	 * @var bool
 	 */
 	public bool $guest_emails = false;
+
+	/**
+	 * Whether the rows are read for the web (`context=view`).
+	 *
+	 * @var bool
+	 */
+	public bool $public_view = false;
 }
