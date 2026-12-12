@@ -4459,6 +4459,17 @@ final class SeedDummyCollections {
 										array( 'projects', 'Prepare public beta workspace' ),
 									)
 								),
+								sprintf(
+									'<!-- wp:paragraph --><p>%s</p><!-- /wp:paragraph -->',
+									sprintf(
+										esc_html( 'Any other link becomes a chip with the page title and the site icon, like %s. Those never count as backlinks.' ),
+										$this->link_mention_anchor(
+											'https://wordpress.org/documentation/',
+											'Documentation | WordPress.org',
+											'https://s.w.org/favicon.ico?2'
+										)
+									)
+								),
 							)
 						),
 						'children' => array(
@@ -5485,6 +5496,24 @@ final class SeedDummyCollections {
 		}
 
 		return $view;
+	}
+
+	/**
+	 * A mention of a page outside Cortext, in the markup the editor saves.
+	 *
+	 * @param string $url   Linked page.
+	 * @param string $title Page title.
+	 * @param string $icon  Site icon.
+	 */
+	private function link_mention_anchor( string $url, string $title, string $icon ): string {
+		return sprintf(
+			'<a class="%s" href="%s" %s="%s">%s</a>',
+			Mention::LINK_CLASS,
+			esc_url( $url ),
+			Mention::LINK_ICON_ATTRIBUTE,
+			esc_url( $icon ),
+			esc_html( $title )
+		);
 	}
 
 	/**

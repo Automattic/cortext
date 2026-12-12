@@ -7,6 +7,12 @@ export const MENTION_TARGET_QUERY = {
 	context: 'edit',
 	_fields: 'id,link,status,title',
 };
+// A mention of a page outside Cortext: a plain link shown as a chip with the
+// site's icon. It has no `data-crtxt-mention`, so it never counts as a
+// backlink.
+export const LINK_MENTION_FORMAT = 'cortext/link-mention';
+export const LINK_MENTION_CLASS = 'cortext-link-mention';
+export const LINK_MENTION_ICON_ATTRIBUTE = 'data-crtxt-link-icon';
 export const PERSON_FORMAT = 'cortext/person-mention';
 export const PERSON_CLASS = 'cortext-person-mention';
 export const PERSON_ATTRIBUTE = 'data-crtxt-user';

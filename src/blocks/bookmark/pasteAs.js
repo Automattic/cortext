@@ -41,18 +41,16 @@ export function isKnownEmbed( url ) {
 }
 
 /**
- * The id of the Cortext document a link opens in the workspace, like
- * `…/wp-admin/admin.php?page=cortext&p=/notes-42`, else null. The path is
- * read the way the router reads it. Public permalinks are left out: they
- * hold no id, only the slugs of the page and its parents.
+ * The path a link opens in the Cortext workspace, like `/notes-42` for
+ * `…/wp-admin/admin.php?page=cortext&p=/notes-42`, else null.
  *
  * @param {string} url               Pasted link.
  * @param {Object} settings          Defaults to `cortextSettings`.
  * @param {string} settings.adminUrl The site's wp-admin address.
  * @param {string} settings.menuSlug The workspace's admin page.
- * @return {?number} Document id.
+ * @return {?string} Path without the leading slash.
  */
-export function getDocumentIdFromLink(
+function getWorkspacePath(
 	url,
 	{
 		adminUrl = '/wp-admin/',
@@ -80,9 +78,35 @@ export function getDocumentIdFromLink(
 	) {
 		return null;
 	}
-	const target = parseTarget(
-		( link.searchParams.get( 'p' ) ?? '' ).replace( /^\//, '' )
-	);
+	return ( link.searchParams.get( 'p' ) ?? '' ).replace( /^\//, '' );
+}
+
+/**
+ * Whether a link opens the Cortext workspace, whatever it shows there.
+ *
+ * @param {string} url      Pasted link.
+ * @param {Object} settings Defaults to `cortextSettings`.
+ * @return {boolean} True for a workspace address.
+ */
+export function isWorkspaceLink( url, settings ) {
+	return getWorkspacePath( url, settings ) !== null;
+}
+
+/**
+ * The id of the Cortext document a link opens in the workspace, else null.
+ * The path is read the way the router reads it. Public permalinks are left
+ * out: they hold no id, only the slugs of the page and its parents.
+ *
+ * @param {string} url      Pasted link.
+ * @param {Object} settings Defaults to `cortextSettings`.
+ * @return {?number} Document id.
+ */
+export function getDocumentIdFromLink( url, settings ) {
+	const path = getWorkspacePath( url, settings );
+	if ( path === null ) {
+		return null;
+	}
+	const target = parseTarget( path );
 	return target.kind === 'document' &&
 		target.id &&
 		target.postType !== TEMPLATE_POST_TYPE

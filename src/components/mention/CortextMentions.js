@@ -21,6 +21,10 @@ import {
 import { propertySnapshot } from './propertySnapshot';
 import { retainCaretOutsideNonEditable } from './caret';
 import { retainMentionIconHydrator } from './icon';
+import {
+	retainLinkMentionClicks,
+	retainLinkMentionIconStyles,
+} from './linkMention';
 import { handleMentionNavigationEvent } from './navigation';
 import {
 	collectPersonIdsFromHTML,
@@ -286,6 +290,8 @@ function setUpEditorDocumentBindings( rootDocument, navigate ) {
 		}
 		const releaseIconHydrator = retainMentionIconHydrator( ownerDocument );
 		const releaseAvatarStyles = retainPersonAvatarStyles( ownerDocument );
+		const releaseLinkIcons = retainLinkMentionIconStyles( ownerDocument );
+		const releaseLinkClicks = retainLinkMentionClicks( ownerDocument );
 		const releaseCaret = retainCaretOutsideNonEditable( ownerDocument );
 		const releaseNavigation = navigate
 			? retainMentionNavigationHandler( ownerDocument, navigate )
@@ -293,6 +299,8 @@ function setUpEditorDocumentBindings( rootDocument, navigate ) {
 		releases.set( ownerDocument, () => {
 			releaseIconHydrator();
 			releaseAvatarStyles();
+			releaseLinkIcons();
+			releaseLinkClicks();
 			releaseCaret();
 			releaseNavigation();
 		} );

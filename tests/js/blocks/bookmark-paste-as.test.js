@@ -14,6 +14,7 @@ import {
 	getPasteAsOptions,
 	getPastedLink,
 	isKnownEmbed,
+	isWorkspaceLink,
 } from '../../../src/blocks/bookmark/pasteAs';
 
 describe( 'getPastedLink', () => {
@@ -156,5 +157,39 @@ describe( 'getDocumentIdFromLink', () => {
 				{ adminUrl: '/wp-admin', menuSlug: 'cortext' }
 			)
 		).toBe( 42 );
+	} );
+} );
+
+describe( 'isWorkspaceLink', () => {
+	const settings = {
+		adminUrl: 'https://site.test/wp-admin/',
+		menuSlug: 'cortext',
+	};
+
+	it( 'is true for any workspace address, document or not', () => {
+		expect(
+			isWorkspaceLink(
+				'https://site.test/wp-admin/admin.php?page=cortext&p=/settings',
+				settings
+			)
+		).toBe( true );
+		expect(
+			isWorkspaceLink(
+				'https://site.test/wp-admin/admin.php?page=cortext&p=/notes-42',
+				settings
+			)
+		).toBe( true );
+	} );
+
+	it( 'is false for other pages and sites', () => {
+		expect(
+			isWorkspaceLink(
+				'https://site.test/wp-admin/admin.php?page=other',
+				settings
+			)
+		).toBe( false );
+		expect( isWorkspaceLink( 'https://example.com/post', settings ) ).toBe(
+			false
+		);
 	} );
 } );
