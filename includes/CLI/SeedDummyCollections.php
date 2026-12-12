@@ -4575,7 +4575,7 @@ final class SeedDummyCollections {
 									)
 								),
 								$this->heading( 'Calendars', 2 ),
-								$this->paragraph( 'Meetings by date, and tasks by when they are due. Use the arrows to move between months, or switch to a week.' ),
+								$this->paragraph( 'Meetings by date on weekdays, and tasks by when they are due. Use the arrows to move between months, or switch to a week.' ),
 								$this->data_view_block(
 									$collection_ids['meetings'] ?? 0,
 									$this->view_with(
@@ -4583,7 +4583,8 @@ final class SeedDummyCollections {
 										array(
 											'calendar' => array(
 												'dateField' => 'Date',
-												'cards' => array( 'Type' ),
+												'weekends' => false,
+												'cards'    => array( 'Type' ),
 											),
 										)
 									)
@@ -5492,7 +5493,7 @@ final class SeedDummyCollections {
 	 *                                           `board` (`groupBy` title, optional
 	 *                                           `statusColumns` and `cards` titles),
 	 *                                           `calendar` (`dateField` title, optional
-	 *                                           `scale` and `cards` titles),
+	 *                                           `scale`, `weekends` and `cards` titles),
 	 *                                           `timeline` (`dateField` title, optional
 	 *                                           `endField`, `scale` and `cards` titles).
 	 * @return array<string,mixed>
@@ -5524,6 +5525,9 @@ final class SeedDummyCollections {
 			}
 			if ( isset( $spec[ $type ]['scale'] ) ) {
 				$layout['scale'] = $spec[ $type ]['scale'];
+			}
+			if ( false === ( $spec[ $type ]['weekends'] ?? true ) ) {
+				$layout['weekends'] = false;
 			}
 			$view['type']         = $type;
 			$view['layoutByType'] = array( $type => $layout );

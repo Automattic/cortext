@@ -2597,6 +2597,14 @@ export default function CollectionDataViews( {
 															withEnd={
 																isTimelineLayout
 															}
+															withWeekends={
+																isCalendarLayout
+															}
+															weekends={
+																view?.layout
+																	?.weekends !==
+																false
+															}
 															endField={ resolveEndField(
 																availableFields,
 																view?.layout

@@ -199,6 +199,28 @@ describe( 'grabbedDay', () => {
 		);
 	} );
 
+	it( 'skips a hidden weekend inside a range', () => {
+		// A week from Wednesday without its weekend.
+		const shown = [
+			'2026-12-09',
+			'2026-12-10',
+			'2026-12-11',
+			'2026-12-14',
+			'2026-12-15',
+		];
+		expect(
+			grabbedDay(
+				{
+					entry: { ...entry, start: '2026-12-10', end: '2026-12-14' },
+					segment: { column: 1, span: 3 },
+					week: shown,
+				},
+				490,
+				rect
+			)
+		).toBe( '2026-12-14' );
+	} );
+
 	it( 'falls back to the first day shown without a pointer', () => {
 		expect( grabbedDay( { entry, segment, week } ) ).toBe( '2026-12-08' );
 	} );

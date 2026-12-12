@@ -146,6 +146,12 @@
 		}
 	}
 
+	// Weekends are shaded on the scales that show days.
+	&__lines &__weekend {
+		border: 0;
+		background: rgba(0, 0, 0, 0.025);
+	}
+
 	&__lines &__today {
 		border-inline-start: 2px solid var(--cortext-accent);
 	}

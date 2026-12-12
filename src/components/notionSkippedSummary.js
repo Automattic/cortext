@@ -160,15 +160,6 @@ function viewNoteLine( reason, name, detail ) {
 				),
 				name
 			);
-		case 'view_weekends':
-			return sprintf(
-				/* translators: %s: view name */
-				__(
-					'%s shows weekends, which it hid in Notion: Cortext’s calendar always shows them.',
-					'cortext'
-				),
-				name
-			);
 		case 'view_group':
 			return sprintf(
 				/* translators: %s: view name */

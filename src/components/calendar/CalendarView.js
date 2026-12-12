@@ -16,6 +16,7 @@ import {
 	calendarEntries,
 	calendarWeeks,
 	layoutWeek,
+	shownDays,
 	stepAnchor,
 } from './calendarGrid';
 
@@ -295,6 +296,7 @@ export default function CalendarView( {
 		? layout.scale
 		: CALENDAR_SCALES[ 0 ];
 	const weekStartsOn = getSettings()?.l10n?.startOfWeek ?? 0;
+	const weekends = layout?.weekends !== false;
 	const dateField = resolveDateField( fields, layout?.dateField );
 	const fieldsById = useMemo(
 		() => new Map( fields.map( ( field ) => [ field.id, field ] ) ),
@@ -337,6 +339,7 @@ export default function CalendarView( {
 				` cortext-calendar--${ scale }` +
 				( density ? ` cortext-calendar--${ density }` : '' )
 			}
+			style={ { '--cortext-calendar-columns': weekends ? 7 : 5 } }
 		>
 			<div className="cortext-calendar__header">
 				<h2 className="cortext-calendar__title" aria-live="polite">
@@ -415,14 +418,18 @@ export default function CalendarView( {
 						className="cortext-calendar__weekdays"
 						aria-hidden="true"
 					>
-						{ weeks[ 0 ].map( ( day ) => (
-							<span key={ day }>{ formatDay( 'D', day ) }</span>
-						) ) }
+						{ shownDays( weeks[ 0 ], { weekends } ).map(
+							( day ) => (
+								<span key={ day }>
+									{ formatDay( 'D', day ) }
+								</span>
+							)
+						) }
 					</div>
 					{ weeks.map( ( week ) => (
 						<CalendarWeek
 							key={ week[ 0 ] }
-							week={ week }
+							week={ shownDays( week, { weekends } ) }
 							entries={ entries }
 							scale={ scale }
 							anchor={ anchor }

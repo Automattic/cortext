@@ -629,6 +629,26 @@ describe( 'dataViewAdapter', () => {
 			expect( next.fieldsByType.board ).toEqual( [] );
 		} );
 
+		it( 'keeps hidden weekends and forgets shown ones', () => {
+			const hidden = changeLayoutType(
+				{
+					...canonicalView,
+					layoutByType: {
+						...canonicalView.layoutByType,
+						calendar: { weekends: false },
+					},
+				},
+				'calendar'
+			);
+			expect( hidden.layout.weekends ).toBe( false );
+
+			const shown = mergeDataViewsChange( hidden, {
+				...adaptViewForDataViews( hidden ),
+				layout: { weekends: true },
+			} );
+			expect( shown.layout.weekends ).toBeUndefined();
+		} );
+
 		it( 'drops calendar settings it does not know', () => {
 			const next = changeLayoutType(
 				{

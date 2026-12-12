@@ -5,9 +5,9 @@
 import {
 	addDays,
 	addMonths,
-	daysBetween,
 	firstOfMonth,
 	startOfWeek,
+	weekday,
 } from '../../utils/siteDay';
 import { rowDays } from '../dateLayouts/dateRows';
 
@@ -27,6 +27,14 @@ export function calendarWeeks( anchor, scale, weekStartsOn = 0 ) {
 		);
 	}
 	return weeks;
+}
+
+// The days of `week` a calendar shows: all of them, or Monday to Friday
+// when it hides the weekend.
+export function shownDays( week, { weekends = true } = {} ) {
+	return weekends
+		? week
+		: week.filter( ( day ) => ! [ 0, 6 ].includes( weekday( day ) ) );
 }
 
 // The day `step` months or weeks away from `anchor`.
@@ -75,47 +83,51 @@ export function calendarEntries( rows, field, { byTime = false } = {} ) {
 	return { entries, undated };
 }
 
-// Lays out one week. Each entry that touches it becomes a segment from
-// `column` over `span` days, on the lowest `lane` free on all of them.
-// `continuesBefore` and `continuesAfter` say the range goes on in the
-// week before or after.
+// Lays out one week, given as the days it shows: seven, or five without
+// the weekend. Each entry that covers a shown day becomes a segment from
+// `column` over `span` shown days, on the lowest `lane` free on all of
+// them. `continuesBefore` and `continuesAfter` say the range goes on past
+// the first or the last day of the segment.
 //
 // With `maxLanes`, a day keeps that many lanes, or one fewer and a "more"
 // for the rest when it holds more. A segment shows only when every day it
 // covers has room for it; otherwise it counts in each of those days' `more`.
 // A day's `more` lists all its entries, for the list it opens.
 export function layoutWeek( week, entries, { maxLanes = Infinity } = {} ) {
-	const first = week[ 0 ];
-	const last = week[ week.length - 1 ];
 	const lanes = [];
-	const segments = entries
-		.filter( ( entry ) => entry.start <= last && entry.end >= first )
-		.map( ( entry ) => {
-			const from = entry.start < first ? first : entry.start;
-			const to = entry.end > last ? last : entry.end;
-			const column = daysBetween( first, from );
-			const span = daysBetween( from, to ) + 1;
-			let lane = 0;
-			while (
-				lanes[ lane ]?.some(
-					( taken ) => taken >= column && taken < column + span
-				)
-			) {
-				lane += 1;
-			}
-			lanes[ lane ] = [
-				...( lanes[ lane ] ?? [] ),
-				...Array.from( { length: span }, ( _, i ) => column + i ),
-			];
-			return {
-				entry,
-				column,
-				span,
-				lane,
-				continuesBefore: entry.start < first,
-				continuesAfter: entry.end > last,
-			};
+	const segments = [];
+	for ( const entry of entries ) {
+		const columns = week
+			.map( ( day, column ) =>
+				day >= entry.start && day <= entry.end ? column : null
+			)
+			.filter( ( column ) => column !== null );
+		if ( columns.length === 0 ) {
+			continue;
+		}
+		const column = columns[ 0 ];
+		const span = columns[ columns.length - 1 ] - column + 1;
+		let lane = 0;
+		while (
+			lanes[ lane ]?.some(
+				( taken ) => taken >= column && taken < column + span
+			)
+		) {
+			lane += 1;
+		}
+		lanes[ lane ] = [
+			...( lanes[ lane ] ?? [] ),
+			...Array.from( { length: span }, ( _, i ) => column + i ),
+		];
+		segments.push( {
+			entry,
+			column,
+			span,
+			lane,
+			continuesBefore: entry.start < week[ column ],
+			continuesAfter: entry.end > week[ column + span - 1 ],
 		} );
+	}
 
 	const perDay = week.map( ( _, column ) =>
 		segments.filter(
