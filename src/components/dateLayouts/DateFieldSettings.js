@@ -7,17 +7,21 @@ import {
 import { __ } from '@wordpress/i18n';
 import { check, scheduled } from '@wordpress/icons';
 
+import { isColorField } from './colorBy';
 import { isDateField } from './dateRows';
 
 // The choice for a timeline whose bars end on the start's own end date.
 const OWN_END = '';
+// The choice for cards and bars without a color.
+const NO_COLOR = '';
 
 // Picks the date property a calendar or a timeline places rows by: a Date
 // or Date and time property, or when rows were created or last edited.
 // `label` names the menu's button. With `withEnd`, it also picks the
 // property a timeline's bars end on, or none for the start's own end. With
 // `withWeekends`, it shows or hides Saturdays and Sundays; `weekends` is
-// whether they show.
+// whether they show. It also picks the option property cards and bars take
+// their color from, `colorField`, or none.
 export default function DateFieldSettings( {
 	fields,
 	dateField,
@@ -25,6 +29,7 @@ export default function DateFieldSettings( {
 	withEnd = false,
 	withWeekends = false,
 	weekends = true,
+	colorField = null,
 	label,
 	onChange,
 } ) {
@@ -86,6 +91,27 @@ export default function DateFieldSettings( {
 							/>
 						</MenuGroup>
 					) : null }
+					<MenuGroup label={ __( 'Color by', 'cortext' ) }>
+						<MenuItemsChoice
+							choices={ [
+								{
+									value: NO_COLOR,
+									label: __( 'No color', 'cortext' ),
+								},
+								...fields
+									.filter( isColorField )
+									.map( ( field ) => ( {
+										value: field.id,
+										label: field.label,
+									} ) ),
+							] }
+							value={ colorField?.id ?? NO_COLOR }
+							onSelect={ ( colorFieldId ) => {
+								onChange( { colorField: colorFieldId } );
+								onClose();
+							} }
+						/>
+					</MenuGroup>
 					{ withWeekends ? (
 						<MenuGroup>
 							<MenuItem

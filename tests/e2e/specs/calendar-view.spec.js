@@ -442,6 +442,27 @@ test.describe( 'Calendar view', () => {
 			.toBe( `${ day( 22 ) }/${ day( 24 ) }` );
 	} );
 
+	test( 'colors cards after an option property', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitCalendar( admin, page, requestUtils );
+
+		await canvas.getByRole( 'button', { name: 'Calendar date' } ).click();
+		await page.getByRole( 'menuitemradio', { name: 'Priority' } ).click();
+		const card = canvas
+			.locator( '.cortext-calendar__card', {
+				hasText: 'Draft the brief',
+			} )
+			.first();
+		await expect( card ).toHaveClass( /is-colored/ );
+		await expect( card ).toHaveAttribute(
+			'style',
+			/--cortext-item-bg: var\(--cortext-option-red-bg\)/
+		);
+	} );
+
 	test( 'creates a document on a day', async ( {
 		admin,
 		page,

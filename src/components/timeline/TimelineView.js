@@ -22,6 +22,11 @@ import {
 } from '../dateLayouts/dateRows';
 import { daysBetween, formatDay, siteToday } from '../../utils/siteDay';
 import {
+	colorStyle,
+	resolveColorField,
+	rowColor,
+} from '../dateLayouts/colorBy';
+import {
 	barGeometry,
 	dayOffset,
 	timelineGroups,
@@ -72,23 +77,28 @@ export function barShowsTitle( entry, width ) {
 	return ! isMilestone( entry ) && width >= BAR_TITLE_MIN_WIDTH;
 }
 
-export function barClassName( entry ) {
+export function barClassName( entry, color ) {
 	return (
 		'cortext-timeline__bar' +
-		( isMilestone( entry ) ? ' is-milestone' : '' )
+		( isMilestone( entry ) ? ' is-milestone' : '' ) +
+		( color ? ' is-colored' : '' )
 	);
 }
 
 // A row's bar, with its title inside or, when it doesn't fit, beside it.
 // Screen readers get the row and its dates from the list on the side.
-function TimelineBar( { entry, span, label } ) {
+function TimelineBar( { entry, span, label, color } ) {
 	const { offset, width } = barGeometry( span, entry );
 	const fits = barShowsTitle( entry, width );
 	return (
 		<>
 			<div
-				className={ barClassName( entry ) }
-				style={ { insetInlineStart: offset, width } }
+				className={ barClassName( entry, color ) }
+				style={ {
+					insetInlineStart: offset,
+					width,
+					...colorStyle( color ),
+				} }
 				aria-hidden="true"
 			>
 				{ fits ? (
@@ -166,7 +176,7 @@ function TimelineRow( {
 	visible,
 	onScrollTo,
 } ) {
-	const { titleField, cardFields, onOpen } = cardProps;
+	const { titleField, cardFields, onOpen, colorField } = cardProps;
 	const savedTitle = titleField?.getValue?.( { item: row } )?.trim?.();
 	const title = savedTitle || __( '(untitled)', 'cortext' );
 	const titleContent = <CardTitle item={ row } titleField={ titleField } />;
@@ -224,6 +234,7 @@ function TimelineRow( {
 						label={ titleContent }
 						row={ row }
 						onOpen={ onOpen }
+						color={ rowColor( row, colorField ) }
 					/>
 				) : null }
 				{ offscreen ? (
@@ -306,6 +317,7 @@ export default function TimelineView( {
 			.map( ( id ) => fieldsById.get( id ) )
 			.filter( Boolean ),
 		onOpen: onOpenRow,
+		colorField: resolveColorField( fields, layout?.colorField ),
 	};
 	const width = span.days * span.dayWidth;
 	const todayOffset = dayOffset( span, today );

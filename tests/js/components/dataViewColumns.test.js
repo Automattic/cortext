@@ -698,6 +698,21 @@ describe( 'normalizeView', () => {
 		} );
 	} );
 
+	it( 'drops a color property that was removed', () => {
+		const view = {
+			...baseView(),
+			layoutByType: {
+				calendar: { colorField: 'field-removed' },
+			},
+		};
+		const next = normalizeView(
+			view,
+			new Set( [ TITLE_FIELD_ID, 'field-1' ] )
+		);
+
+		expect( next.layoutByType ).toEqual( { calendar: {} } );
+	} );
+
 	it( 'drops a timeline end that was removed', () => {
 		const view = {
 			...baseView(),
