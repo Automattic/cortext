@@ -13,12 +13,19 @@ import { CALENDAR_SCALES } from '../dataViewAdapter';
 import { formatClock, formatDay, siteToday } from '../../utils/siteDay';
 import { resolveDateField } from '../dateLayouts/dateRows';
 import {
+	agendaDays,
 	calendarEntries,
 	calendarWeeks,
 	layoutWeek,
 	shownDays,
 	stepAnchor,
 } from './calendarGrid';
+
+const SCALE_LABELS = {
+	month: () => __( 'Month', 'cortext' ),
+	week: () => __( 'Week', 'cortext' ),
+	agenda: () => __( 'Agenda', 'cortext' ),
+};
 
 // A month shows this many rows on a day before the rest go behind "more".
 const MONTH_MAX_LANES = 3;
@@ -161,6 +168,48 @@ function DayMore( { day, more, cardProps, components } ) {
 				</div>
 			) }
 		/>
+	);
+}
+
+// The month as a list: each day that has documents, with their cards.
+function CalendarAgenda( { entries, anchor, today, weekends, cardProps } ) {
+	const days = agendaDays( entries, anchor, { weekends } );
+	if ( days.length === 0 ) {
+		return (
+			<p className="cortext-calendar__agenda-empty">
+				{ __( 'Nothing on these days.', 'cortext' ) }
+			</p>
+		);
+	}
+	return (
+		<div className="cortext-calendar__agenda">
+			{ days.map( ( { day, entries: dayEntries } ) => (
+				<section
+					key={ day }
+					className={
+						'cortext-calendar__agenda-day' +
+						( day === today ? ' is-today' : '' )
+					}
+					aria-label={ dayLabel( day ) }
+				>
+					<h3 className="cortext-calendar__agenda-date">
+						<span className="cortext-calendar__day-number">
+							{ formatDay( 'j', day ) }
+						</span>
+						{ formatDay( 'l', day ) }
+					</h3>
+					<div className="cortext-calendar__agenda-cards">
+						{ dayEntries.map( ( entry ) => (
+							<CalendarCard
+								key={ entry.row.id }
+								entry={ entry }
+								cardProps={ cardProps }
+							/>
+						) ) }
+					</div>
+				</section>
+			) ) }
+		</div>
 	);
 }
 
@@ -390,9 +439,7 @@ export default function CalendarView( {
 								onChangeSettings?.( { scale: value } )
 							}
 						>
-							{ value === 'week'
-								? __( 'Week', 'cortext' )
-								: __( 'Month', 'cortext' ) }
+							{ SCALE_LABELS[ value ]() }
 						</Button>
 					) ) }
 				</div>
@@ -419,32 +466,42 @@ export default function CalendarView( {
 				) : null }
 			</div>
 			<div className="cortext-calendar__body">
-				<div className="cortext-calendar__grid">
-					<div
-						className="cortext-calendar__weekdays"
-						aria-hidden="true"
-					>
-						{ shownDays( weeks[ 0 ], { weekends } ).map(
-							( day ) => (
-								<span key={ day }>
-									{ formatDay( 'D', day ) }
-								</span>
-							)
-						) }
+				{ scale === 'agenda' ? (
+					<CalendarAgenda
+						entries={ entries }
+						anchor={ anchor }
+						today={ today }
+						weekends={ weekends }
+						cardProps={ cardProps }
+					/>
+				) : (
+					<div className="cortext-calendar__grid">
+						<div
+							className="cortext-calendar__weekdays"
+							aria-hidden="true"
+						>
+							{ shownDays( weeks[ 0 ], { weekends } ).map(
+								( day ) => (
+									<span key={ day }>
+										{ formatDay( 'D', day ) }
+									</span>
+								)
+							) }
+						</div>
+						{ weeks.map( ( week ) => (
+							<CalendarWeek
+								key={ week[ 0 ] }
+								week={ shownDays( week, { weekends } ) }
+								entries={ entries }
+								scale={ scale }
+								anchor={ anchor }
+								today={ today }
+								cardProps={ cardProps }
+								components={ components }
+							/>
+						) ) }
 					</div>
-					{ weeks.map( ( week ) => (
-						<CalendarWeek
-							key={ week[ 0 ] }
-							week={ shownDays( week, { weekends } ) }
-							entries={ entries }
-							scale={ scale }
-							anchor={ anchor }
-							today={ today }
-							cardProps={ cardProps }
-							components={ components }
-						/>
-					) ) }
-				</div>
+				) }
 				{ showUndated && undated.length > 0 ? (
 					<section
 						id={ undatedId }

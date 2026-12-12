@@ -328,6 +328,56 @@
 		}
 	}
 
+	// A milestone is a diamond in the middle of its day.
+	&__bar.is-milestone {
+		min-width: 0;
+		padding: 0;
+		border: 0;
+		background: none;
+		box-shadow: none;
+
+		&::before {
+			content: "";
+			position: absolute;
+			top: 50%;
+			left: 50%;
+			width: 10px;
+			height: 10px;
+			border: $border-width solid var(--cortext-gray-700);
+			border-radius: 2px;
+			background: var(--cortext-canvas-surface);
+			transform: translate(-50%, -50%) rotate(45deg);
+		}
+	}
+
+	// Arrows toward bars off screen sit at the edge of the days on screen.
+	&__offscreen {
+		display: flex;
+		position: absolute;
+		z-index: 1;
+		top: 50%;
+		align-items: center;
+		justify-content: center;
+		width: $grid-unit-30;
+		height: $grid-unit-30;
+		padding: 0;
+		border: $border-width solid var(--cortext-gray-300);
+		border-radius: 50%;
+		background: var(--cortext-canvas-surface);
+		color: var(--cortext-gray-700);
+		cursor: pointer;
+		transform: translateY(-50%);
+
+		&:hover {
+			border-color: var(--cortext-gray-600);
+			color: var(--cortext-gray-900);
+		}
+
+		svg {
+			fill: currentcolor;
+		}
+	}
+
 	&__bar-title {
 		overflow: hidden;
 		text-overflow: ellipsis;

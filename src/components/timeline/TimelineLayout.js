@@ -28,7 +28,12 @@ import {
 	resolveEndField,
 	rowDays,
 } from '../dateLayouts/dateRows';
-import TimelineView, { BAR_TITLE_MIN_WIDTH, rangeLabel } from './TimelineView';
+import TimelineView, {
+	barClassName,
+	barShowsTitle,
+	isMilestone,
+	rangeLabel,
+} from './TimelineView';
 import { barGeometry, dayAtOffset } from './timelineGeometry';
 
 // A pointer that moves less than this opens the row instead of moving it.
@@ -64,7 +69,9 @@ function EditableBar( { entry, span, title, label, row, onOpen } ) {
 	const movable = canMove( row );
 	const shown = drag?.days ? moveRange( entry, drag.mode, drag.days ) : entry;
 	const { offset, width } = barGeometry( span, shown );
-	const fits = width >= BAR_TITLE_MIN_WIDTH;
+	const fits = barShowsTitle( entry, width );
+	// A milestone has no start to drag; its end stretches it into a range.
+	const resizable = movable && ! isMilestone( entry );
 	const direction = isRTL() ? -1 : 1;
 
 	const startDrag = ( mode ) => ( event ) => {
@@ -111,7 +118,10 @@ function EditableBar( { entry, span, title, label, row, onOpen } ) {
 		change( row, mode, step * direction * ( event.shiftKey ? 7 : 1 ) );
 	};
 
-	let className = 'cortext-timeline__bar';
+	// A milestone being stretched shows as the bar it becomes.
+	let className = barClassName(
+		shown.end > entry.end ? { ...shown, hasEnd: true } : entry
+	);
 	if ( movable ) {
 		className += ' is-editable';
 	}
@@ -128,7 +138,7 @@ function EditableBar( { entry, span, title, label, row, onOpen } ) {
 				onPointerUp={ endDrag }
 				onPointerCancel={ () => setDrag( null ) }
 			>
-				{ movable ? (
+				{ resizable ? (
 					<button
 						type="button"
 						className="cortext-timeline__handle is-start"

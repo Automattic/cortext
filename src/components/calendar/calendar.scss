@@ -246,4 +246,57 @@
 		border-radius: 6px;
 		background: var(--cortext-gray-100);
 	}
+
+	// The agenda lists the days that have documents, one under the other.
+	&__agenda {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		min-width: 0;
+		border: $border-width solid var(--cortext-gray-200);
+		border-radius: 6px;
+	}
+
+	&__agenda-day {
+		display: grid;
+		grid-template-columns: 10rem minmax(0, 1fr);
+		gap: $grid-unit-15;
+		padding: $grid-unit-15;
+
+		& + & {
+			border-top: $border-width solid var(--cortext-gray-200);
+		}
+	}
+
+	&__agenda-date {
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-10;
+		margin: 0;
+		color: var(--cortext-gray-700);
+		font-size: $font-size-medium;
+		font-weight: 400;
+	}
+
+	&__agenda-day.is-today &__day-number {
+		background: var(--cortext-accent);
+		color: var(--cortext-accent-contrast);
+		font-weight: 600;
+	}
+
+	&__agenda-cards {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+		gap: $grid-unit-10;
+	}
+
+	&__agenda-empty {
+		flex: 1;
+		margin: 0;
+		padding: $grid-unit-30;
+		border: $border-width dashed var(--cortext-gray-300);
+		border-radius: 6px;
+		color: var(--cortext-gray-700);
+		text-align: center;
+	}
 }
