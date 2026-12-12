@@ -412,4 +412,31 @@ test.describe( 'Calendar view', () => {
 			.poll( () => rowMeta( requestUtils, rowId, fixture.dueKey ) )
 			.toBe( day( 22 ) );
 	} );
+	test( 'hides weekends and lists the month as an agenda', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		const canvas = await visitCalendar( admin, page, requestUtils );
+
+		await canvas.getByRole( 'button', { name: 'Calendar date' } ).click();
+		await page
+			.getByRole( 'menuitemcheckbox', { name: 'Show weekends' } )
+			.click();
+		await page.keyboard.press( 'Escape' );
+		await expect(
+			canvas.locator( '.cortext-calendar__weekdays span' )
+		).toHaveCount( 5 );
+
+		await canvas
+			.getByRole( 'button', { name: 'Agenda', exact: true } )
+			.click();
+		const agenda = canvas.locator( '.cortext-calendar__agenda' );
+		await expect(
+			agenda.getByRole( 'button', {
+				name: 'Draft the brief',
+				exact: true,
+			} )
+		).toBeVisible();
+	} );
 } );
