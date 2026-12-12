@@ -232,7 +232,7 @@ function DocumentActions( {
 					</>
 				) : null }
 				{ /* The name stays "History"; the tooltip also says who edited
-				the document last, as the panel does. Templates have neither. */ }
+				the document last, as the History list does. Templates have neither. */ }
 				{ ! isTemplate && (
 					<Tooltip
 						text={

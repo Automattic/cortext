@@ -165,11 +165,6 @@
 		color: var(--cortext-text-muted);
 	}
 
-	&__edited {
-		padding: $grid-unit-15 $grid-unit-20;
-		border-bottom: $border-width solid var(--cortext-chrome-border);
-	}
-
 	&__list {
 		display: flex;
 		flex-direction: column;
@@ -180,6 +175,15 @@
 
 	&__item {
 		margin: 0;
+	}
+
+	// Not a version to open, so it sits like a row without being a button.
+	&__created {
+		display: flex;
+		align-items: flex-start;
+		flex-direction: column;
+		padding: $grid-unit-10;
+		color: var(--cortext-text-muted);
 	}
 
 	&__button.components-button {

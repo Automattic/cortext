@@ -10,6 +10,7 @@ const mockUseRevisionControls = jest.fn();
 const mockUseRevisions = jest.fn();
 const mockUseSelect = jest.fn();
 let mockIsAreaOpen = true;
+let mockEditedInfo = null;
 
 jest.mock( '@wordpress/components', () => ( {
 	__esModule: true,
@@ -70,6 +71,10 @@ jest.mock( '@wordpress/interface', () => ( {
 	store: {},
 } ) );
 
+jest.mock( '../../../src/components/DocumentEditedInfo', () => ( {
+	useDocumentEditedInfo: () => mockEditedInfo,
+} ) );
+
 jest.mock( '../../../src/hooks/useRevisions', () => ( {
 	__esModule: true,
 	useRevisionAuthor: ( authorId ) => ( {
@@ -90,6 +95,14 @@ function revision( id, date, author ) {
 }
 
 function setDefaults( overrides = {} ) {
+	mockEditedInfo = {
+		edited: { by: 'Ada', iso: '2026-07-14T11:55:00.000Z' },
+		created: {
+			by: 'Grace',
+			iso: '2026-07-01T09:00:00.000Z',
+			full: 'July 1, 2026 9:00 am',
+		},
+	};
 	mockUseEntityRecord.mockReturnValue( {
 		record: {
 			author: 3,
@@ -178,6 +191,43 @@ describe( 'RevisionHistoryPanel', () => {
 		);
 
 		expect( screen.getByText( 'Loading' ) ).toBeInTheDocument();
+	} );
+
+	it( 'says who edited the current version and closes with who created the document', () => {
+		render(
+			<RevisionHistoryPanel postId={ 7 } postType="crtxt_document" />
+		);
+
+		const list = screen.getByRole( 'list', {
+			name: 'Versions for document 7',
+		} );
+		const rows = within( list ).getAllByRole( 'listitem' );
+		expect( within( rows[ 0 ] ).getByText( 'Ada' ) ).toBeInTheDocument();
+		const created = rows[ rows.length - 1 ];
+		expect( within( created ).getByText( 'Created' ) ).toBeInTheDocument();
+		expect( within( created ).getByText( 'Grace' ) ).toBeInTheDocument();
+		expect( within( created ).queryByRole( 'button' ) ).toBeNull();
+	} );
+
+	it( 'drops the latest-revision label when it was saved with the current state', () => {
+		mockUseRevisions.mockReturnValue( {
+			...mockUseRevisions(),
+			data: [
+				revision( 11, '2026-07-14T11:55:01.000Z', 3 ),
+				revision( 10, '2026-07-13T11:00:00.000Z', 2 ),
+			],
+		} );
+
+		render(
+			<RevisionHistoryPanel postId={ 7 } postType="crtxt_document" />
+		);
+
+		expect( screen.queryByText( 'Latest revision' ) ).toBeNull();
+		expect(
+			within(
+				screen.getByRole( 'list', { name: 'Versions for document 7' } )
+			).getAllByRole( 'button' )
+		).toHaveLength( 3 );
 	} );
 
 	it( 'leaves the history unrequested while its sidebar is closed', () => {

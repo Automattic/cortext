@@ -9,10 +9,7 @@ import {
 } from '@wordpress/interface';
 import { __, sprintf } from '@wordpress/i18n';
 
-import {
-	DocumentEditedDetails,
-	useDocumentEditedInfo,
-} from './DocumentEditedInfo';
+import { useDocumentEditedInfo } from './DocumentEditedInfo';
 import {
 	INSPECTOR_SCOPE,
 	DOCUMENT_INSPECTOR,
@@ -27,6 +24,7 @@ import {
 export { REVISION_HISTORY_PANEL } from './editorPanelConstants';
 
 const DAY_IN_MILLISECONDS = 86400000;
+const SAME_SAVE_MS = 2000;
 
 function revisionId( revision, revisionKey ) {
 	return revision?.[ revisionKey ] ?? revision?.id;
@@ -60,6 +58,7 @@ function RevisionAuthor( { authorId } ) {
 }
 
 function RevisionRow( {
+	authorName,
 	badgeLabel,
 	isCurrent,
 	isSelected,
@@ -101,11 +100,57 @@ function RevisionRow( {
 						</span>
 					) : null }
 				</span>
-				{ revision?.author ? (
+				{ authorName ? (
+					<span className="cortext-revision-history__author">
+						{ authorName }
+					</span>
+				) : null }
+				{ ! authorName && revision?.author ? (
 					<RevisionAuthor authorId={ revision.author } />
 				) : null }
 			</Button>
 		</li>
+	);
+}
+
+// When the document was created and by whom, closing the list. It isn't a
+// version anyone can open, so it isn't a button.
+function CreatedRow( { created } ) {
+	return (
+		<li className="cortext-revision-history__item cortext-revision-history__created">
+			<span className="cortext-revision-history__main">
+				<time
+					className="cortext-revision-history__date"
+					dateTime={ created.iso }
+					title={ created.full }
+				>
+					{ formatRevisionTime( created.iso ) }
+				</time>
+				<span className="cortext-revision-history__badge">
+					{ __( 'Created', 'cortext' ) }
+				</span>
+			</span>
+			{ created.by ? (
+				<span className="cortext-revision-history__author">
+					{ created.by }
+				</span>
+			) : null }
+		</li>
+	);
+}
+
+// The newest revision is usually saved with the current state, a moment
+// after it. Calling it "Latest revision" then reads as a second copy of
+// "Current", so the label only shows once the document has changed since.
+function isSavedWithCurrent( revision, currentModified ) {
+	if ( ! revision?.date || ! currentModified ) {
+		return false;
+	}
+	return (
+		Math.abs(
+			getDate( revision.date ).getTime() -
+				getDate( currentModified ).getTime()
+		) < SAME_SAVE_MS
 	);
 }
 
@@ -126,12 +171,20 @@ function RevisionHistoryList( {
 		postId
 	);
 
+	const editedInfo = useDocumentEditedInfo( postId );
+
 	const currentRow = {
 		id: `current-${ postId }`,
-		author: currentRecord?.author,
 		modified: currentRecord?.modified,
 	};
-	const latestRevisionId = revisionId( data[ 0 ], revisionKey );
+	const currentAuthor =
+		editedInfo?.edited?.by || editedInfo?.created?.by || null;
+	const latestRevisionId = isSavedWithCurrent(
+		data[ 0 ],
+		currentRecord?.modified
+	)
+		? null
+		: revisionId( data[ 0 ], revisionKey );
 	// Only the first load shows a spinner. Each save reloads the list, and
 	// what's shown stays put until the new list is in, so the panel doesn't
 	// jump while someone types.
@@ -169,6 +222,7 @@ function RevisionHistoryList( {
 				) }
 			>
 				<RevisionRow
+					authorName={ currentAuthor }
 					badgeLabel={ __( 'Current', 'cortext' ) }
 					isCurrent
 					isSelected={ ! currentRevisionId }
@@ -195,19 +249,12 @@ function RevisionHistoryList( {
 							);
 					  } )
 					: null }
+				{ editedInfo ? (
+					<CreatedRow created={ editedInfo.created } />
+				) : null }
 			</ul>
 		</>
 	);
-}
-
-// Who created the document and who edited it last, above its versions.
-function RevisionHistoryEditedDetails( { postId } ) {
-	const info = useDocumentEditedInfo( postId );
-	return info ? (
-		<div className="cortext-revision-history__edited">
-			<DocumentEditedDetails info={ info } />
-		</div>
-	) : null;
 }
 
 export default function RevisionHistoryPanel( { postId, postType } ) {
@@ -253,7 +300,6 @@ export default function RevisionHistoryPanel( { postId, postType } ) {
 				</div>
 			}
 		>
-			<RevisionHistoryEditedDetails postId={ postId } />
 			<RevisionHistoryList
 				currentRevisionId={ currentRevisionId }
 				exitRevisions={ exitRevisions }

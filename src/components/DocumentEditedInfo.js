@@ -150,7 +150,7 @@ export function useDocumentEditedInfo( postId ) {
  * @param {Object} props
  * @param {Object} props.info Output of `documentEditedInfo()`.
  */
-export function DocumentEditedDetails( { info } ) {
+function DocumentEditedDetails( { info } ) {
 	return (
 		<dl className="cortext-document-edited__details">
 			{ info.edited ? (
@@ -171,7 +171,7 @@ export function DocumentEditedDetails( { info } ) {
  * Clock button for the peek's top bar. Its tooltip says when the document was
  * last edited and by whom; clicking it shows who created it and who edited it
  * last. The editor's top bar has the History button instead, which carries
- * the same tooltip and details.
+ * the same tooltip, and its list shows who edited and created the document.
  *
  * @param {Object} props
  * @param {number} props.postId    Document ID.
