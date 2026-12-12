@@ -60,6 +60,10 @@ Each **document in a collection** has its own values for its trait's properties.
 - **Backlinks.** A document's backlinks button lists every document that mentions it.
 - **The tour.** New workspaces start with a short tour. Skip it, or run "Take the tour" from the command palette later. An empty workspace offers sample content to play with.
 
+## History
+
+Cortext keeps earlier versions of each document, at most one every 10 minutes while you edit. The clock in the top bar opens them: pick one to see the document as it was, properties included, with what changed highlighted. Restore brings it back and keeps the version you replaced, so you can return to it the same way. A trashed, archived or locked document has to be editable again before you restore a version.
+
 ## Archive, Lock and Trash
 
 - **Archive** a document when you're done with it but want to keep it. It becomes read only and leaves the sidebar and search, and so do the documents inside it. Find it again in the Archived view, at the bottom of the sidebar, and choose "Unarchive" to bring it back.
