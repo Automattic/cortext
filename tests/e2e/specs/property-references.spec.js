@@ -284,10 +284,12 @@ test.describe( 'Property references', () => {
 					.locator( '.cortext-property' )
 			).toHaveText( 'Ursula K. Le Guin' );
 
+			// The reference in the text, not the same value in the
+			// properties above it.
 			await page.goto( row.link );
-			await expect( page.locator( '.cortext-property' ) ).toHaveText(
-				'Ursula K. Le Guin'
-			);
+			await expect(
+				page.locator( '.cortext-property[data-crtxt-property]' )
+			).toHaveText( 'Ursula K. Le Guin' );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,

@@ -113,8 +113,8 @@ final class Plugin {
 		( new RevisionThrottle() )->register();
 		( new DocumentIconBlock() )->register();
 		( new DocumentCoverBlock() )->register();
-		( new DocumentPropertiesBlock() )->register();
 		$property_text = new PropertyText();
+		( new DocumentPropertiesBlock( $property_text ) )->register();
 		( new PropertyBindings( $property_text ) )->register();
 		( new FavoritesController() )->register();
 		( new FieldsController() )->register();

@@ -242,7 +242,25 @@ final class Document {
 	 * @return string[]
 	 */
 	public static function rest_field_meta_keys( WP_Post $post, string $context = 'edit' ): array {
-		return self::field_meta_keys_for_collections( ( new Documents() )->find_visible_traits_for_document( $post ), $context );
+		return self::field_meta_keys_for_collections(
+			( new Documents() )->find_visible_traits_for_document( $post ),
+			$context,
+			self::shows_own_values( $post, $context )
+		);
+	}
+
+	/**
+	 * Whether a public view of a document shows its own property values
+	 * whatever its collections' status: the document is published, or the
+	 * user may read it. Publishing a row publishes its values, even when its
+	 * collection stays private.
+	 *
+	 * @param WP_Post $document Document.
+	 * @param string  $context  REST context (`edit` or `view`).
+	 */
+	public static function shows_own_values( WP_Post $document, string $context ): bool {
+		return 'view' === $context
+			&& ( is_post_publicly_viewable( $document ) || current_user_can( 'read_post', (int) $document->ID ) );
 	}
 
 	/**
@@ -250,14 +268,17 @@ final class Document {
 	 * showing the given collections carries in REST `meta`: the settable fields
 	 * of each collection the request may access.
 	 *
-	 * @param WP_Post[] $collections Collections the document shows.
-	 * @param string    $context     REST context (`edit` or `view`).
+	 * @param WP_Post[] $collections      Collections the document shows.
+	 * @param string    $context          REST context (`edit` or `view`).
+	 * @param bool      $shows_own_values Whether the document's own values are
+	 *                                    readable whatever its collections'
+	 *                                    status (see `shows_own_values()`).
 	 * @return string[]
 	 */
-	public static function field_meta_keys_for_collections( array $collections, string $context = 'edit' ): array {
+	public static function field_meta_keys_for_collections( array $collections, string $context = 'edit', bool $shows_own_values = false ): array {
 		$keys = array();
 		foreach ( $collections as $trait_post ) {
-			if ( ! self::can_access_collection_fields( $trait_post, $context ) ) {
+			if ( ! $shows_own_values && ! self::can_access_collection_fields( $trait_post, $context ) ) {
 				continue;
 			}
 			foreach ( self::collection_field_ids( (int) $trait_post->ID ) as $field_id ) {
@@ -282,7 +303,8 @@ final class Document {
 	/**
 	 * Whether the current request may expose a collection's row-property values.
 	 * Editor responses only expose fields the user can also write; public view
-	 * responses may expose fields of a published collection. Which collections
+	 * responses may expose fields of a published collection, and a readable
+	 * document's own values (`shows_own_values()`). Which collections
 	 * a row shows at all comes from `Documents::find_visible_traits_for_document`.
 	 *
 	 * @param WP_Post $collection Collection document.
@@ -691,6 +713,39 @@ final class Document {
 			__( 'Couldn\'t make this a collection: only a page in the sidebar with no traits can become one.', 'cortext' ),
 			array( 'status' => 400 )
 		);
+	}
+
+	/**
+	 * Returns the collection's fields in row-detail order, without the hidden
+	 * ones. Matches `normalizeDetailLayout()` in the editor: layout entries for
+	 * fields the collection no longer has are dropped, and fields the layout
+	 * doesn't list yet are appended as visible.
+	 *
+	 * @param int $collection_id Collection document id.
+	 * @return int[]
+	 */
+	public static function detail_layout_visible_field_ids( int $collection_id ): array {
+		$field_ids = self::collection_field_ids( $collection_id );
+		$known     = array_flip( $field_ids );
+		$layout    = self::sanitize_detail_layout( get_post_meta( $collection_id, 'cortext_detail_layout', true ) );
+		$seen      = array();
+		$visible   = array();
+		foreach ( $layout['fields'] as $entry ) {
+			$field_id = (int) substr( $entry['field'], strlen( 'field-' ) );
+			if ( ! isset( $known[ $field_id ] ) ) {
+				continue;
+			}
+			$seen[ $field_id ] = true;
+			if ( $entry['visible'] ) {
+				$visible[] = $field_id;
+			}
+		}
+		foreach ( $field_ids as $field_id ) {
+			if ( ! isset( $seen[ $field_id ] ) ) {
+				$visible[] = $field_id;
+			}
+		}
+		return $visible;
 	}
 
 	/**
