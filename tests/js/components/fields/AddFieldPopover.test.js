@@ -270,6 +270,43 @@ describe( 'AddFieldPopover rollup config', () => {
 		).toBeTruthy();
 		expect( screen.queryByRole( 'option', { name: 'Sum' } ) ).toBeNull();
 	} );
+
+	it( 'adds checkbox calculations only after selecting a checkbox target', async () => {
+		targetFields = [
+			{
+				id: 88,
+				title: { raw: 'Amount', rendered: 'Amount' },
+				meta: { type: 'number' },
+			},
+			{
+				id: 90,
+				title: { raw: 'Done', rendered: 'Done' },
+				meta: { type: 'checkbox' },
+			},
+		];
+		render( <AddFieldPopover collectionId={ 5 } /> );
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Rollup' } ) );
+
+		await screen.findByLabelText( 'Target property' );
+		expect(
+			screen.queryByRole( 'option', { name: 'Percent checked' } )
+		).toBeNull();
+
+		fireEvent.change( screen.getByLabelText( 'Target property' ), {
+			target: { value: '90' },
+		} );
+
+		for ( const name of [
+			'Checked',
+			'Unchecked',
+			'Percent checked',
+			'Percent unchecked',
+		] ) {
+			expect( screen.getByRole( 'option', { name } ) ).toBeTruthy();
+		}
+		expect( screen.queryByRole( 'option', { name: 'Sum' } ) ).toBeNull();
+	} );
 } );
 
 describe( 'AddFieldPopover relation config', () => {

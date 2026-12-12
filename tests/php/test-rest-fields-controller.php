@@ -1209,6 +1209,61 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( 'date', get_post_meta( $rollup_id, 'rollup_target_type', true ) );
 	}
 
+	public function test_create_rollup_accepts_checkbox_calculations_only_for_checkboxes(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$source_collection_id = $this->create_collection_with_slug( 'Projects', 'projects-check-roll' );
+		$target_collection_id = $this->create_collection_with_slug( 'Tasks', 'tasks-check-roll' );
+
+		$relation_id = (int) $this->create_field(
+			$source_collection_id,
+			array(
+				'title'                 => 'Tasks',
+				'type'                  => 'relation',
+				'related_collection_id' => $target_collection_id,
+			)
+		)->get_data()['id'];
+		$done_id     = (int) $this->create_field(
+			$target_collection_id,
+			array(
+				'title' => 'Done',
+				'type'  => 'checkbox',
+			)
+		)->get_data()['id'];
+		$hours_id    = (int) $this->create_field(
+			$target_collection_id,
+			array(
+				'title' => 'Hours',
+				'type'  => 'number',
+			)
+		)->get_data()['id'];
+
+		$response = $this->create_field(
+			$source_collection_id,
+			array(
+				'title'                    => 'Share done',
+				'type'                     => 'rollup',
+				'rollup_relation_field_id' => $relation_id,
+				'rollup_target_field_id'   => $done_id,
+				'rollup_aggregator'        => 'percent_checked',
+			)
+		);
+		$this->assertSame( 201, $response->get_status() );
+		$this->assertSame( 'percent_checked', get_post_meta( (int) $response->get_data()['id'], 'rollup_aggregator', true ) );
+
+		$response = $this->create_field(
+			$source_collection_id,
+			array(
+				'title'                    => 'Hours checked',
+				'type'                     => 'rollup',
+				'rollup_relation_field_id' => $relation_id,
+				'rollup_target_field_id'   => $hours_id,
+				'rollup_aggregator'        => 'checked',
+			)
+		);
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_rollup_target_must_be_checkbox', $response->as_error()->get_error_code() );
+	}
+
 	public function test_create_rollup_rejects_files_target(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$source_collection_id = $this->create_collection_with_slug( 'Projects', 'projects-rof' );
