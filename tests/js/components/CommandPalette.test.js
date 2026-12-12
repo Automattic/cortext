@@ -40,6 +40,7 @@ jest.mock( '@wordpress/data', () => {
 
 jest.mock( '@tanstack/react-router', () => ( {
 	useNavigate: () => mockNavigate,
+	useParams: () => ( {} ),
 } ) );
 
 jest.mock( '../../../src/hooks/useWorkspaceHomePath', () => ( {
@@ -104,6 +105,9 @@ jest.mock( '../../../src/components/CortextCommandMenu', () => {
 } );
 
 jest.mock( '../../../src/components/DocumentIcon', () => () => null );
+jest.mock( '../../../src/components/DocumentVisibilityHost', () => ( {
+	openDocumentVisibility: jest.fn(),
+} ) );
 
 import CommandPalette from '../../../src/components/CommandPalette';
 

@@ -20,6 +20,7 @@ import {
 	box as archiveIcon,
 	copy,
 	lock,
+	people as peopleIcon,
 	starEmpty,
 	starFilled,
 	trash,
@@ -129,6 +130,7 @@ import {
 	unfreezeDocument,
 } from '../documents/actions';
 import { canEditRow } from '../documents/readOnly';
+import { openDocumentVisibility } from './DocumentVisibilityHost';
 import {
 	afterDocumentTrash,
 	applyInvalidationPack,
@@ -1826,6 +1828,14 @@ export default function CollectionDataViews( {
 			context: 'single',
 			isEligible: canEditRow,
 			callback: ( items ) => duplicateRow( items?.[ 0 ] ),
+		} );
+		actions.push( {
+			id: 'row-visibility',
+			label: __( 'Who can see this document?', 'cortext' ),
+			icon: peopleIcon,
+			context: 'single',
+			isEligible: canEditRow,
+			callback: ( items ) => openDocumentVisibility( items?.[ 0 ]?.id ),
 		} );
 		actions.push( {
 			id: 'archive-row',
