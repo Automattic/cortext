@@ -39,14 +39,16 @@ function propertyMeta( meta ) {
 	return Object.fromEntries(
 		Object.entries( meta ?? {} ).filter(
 			( [ key ] ) =>
-				key.startsWith( 'field-' ) || key.startsWith( 'place-coords-' )
+				key.startsWith( 'field-' ) ||
+				key.startsWith( 'place-coords-' ) ||
+				key.startsWith( 'person-guests-' )
 		)
 	);
 }
 
 /**
- * The property values a revision stored: its fields and place coordinates,
- * plus its relations and files formatted for display. Null for revisions
+ * The property values a revision stored: its fields, place coordinates and
+ * guests, plus its relations, files and people formatted for display. Null for revisions
  * saved before properties were kept, which hold no values to show (a restore
  * leaves properties alone for them too).
  *
@@ -65,7 +67,8 @@ export function revisionPropertyValues( revision ) {
 
 /**
  * Selector form for code outside React, like block bindings: the property
- * values of the revision being previewed, or null outside a preview.
+ * values of the revision being previewed, or null outside a preview and for
+ * any document other than the one open in the editor.
  *
  * @param {Function} select   Registry select function.
  * @param {string}   postType Document post type.
@@ -74,7 +77,10 @@ export function revisionPropertyValues( revision ) {
  */
 export function selectRevisionPropertyValues( select, postType, postId ) {
 	const editor = unlock( select( editorStore ) );
-	if ( ! editor.isRevisionsMode?.() ) {
+	if (
+		! editor.isRevisionsMode?.() ||
+		String( editor.getCurrentPostId?.() ) !== String( postId )
+	) {
 		return null;
 	}
 	const core = select( coreStore );

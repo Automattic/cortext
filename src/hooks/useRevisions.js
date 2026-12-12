@@ -22,8 +22,6 @@ import {
 	revisionRecordQuery,
 } from './revisionProperties';
 
-export { revisionRecordQuery };
-
 function hasOwnProperty( object, key ) {
 	return Object.prototype.hasOwnProperty.call( object ?? {}, key );
 }

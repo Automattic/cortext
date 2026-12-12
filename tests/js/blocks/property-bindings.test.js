@@ -90,6 +90,7 @@ function makeSelect(
 	};
 	const store = {
 		isRevisionsMode: () => Boolean( revision ),
+		getCurrentPostId: () => ROW_ID,
 		getCurrentRevision: () => revision,
 		getBlockName: ( clientId ) =>
 			clientId === BLOCK_CLIENT_ID ? 'cortext-test/bound' : null,
@@ -178,6 +179,18 @@ describe( 'cortext/property bindings source', () => {
 			content: '800',
 			url: 'https://example.com/old',
 		} );
+	} );
+
+	it( "keeps another document's values while a revision is previewed", () => {
+		const values = propertyBindingsSource.getValues( {
+			select: makeSelect( row, {
+				revision: { id: 90, meta: { 'field-12': 800 } },
+			} ),
+			context: { ...context, postId: ROW_ID + 1 },
+			bindings: { content: { args: { key: '12' } } },
+		} );
+
+		expect( values.content ).not.toBe( '800' );
 	} );
 
 	it( 'escapes values for attributes read as HTML', () => {

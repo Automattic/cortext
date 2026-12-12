@@ -49,11 +49,11 @@ import {
 	revisionIconChanged,
 	revisionMetaValue,
 	revisionQuery,
-	revisionRecordQuery,
 	useRevisionedProperties,
 	useRevisionControls,
 	useRevisions,
 } from '../../../src/hooks/useRevisions';
+import { revisionRecordQuery } from '../../../src/hooks/revisionProperties';
 
 beforeEach( () => {
 	apiFetch.mockReset();

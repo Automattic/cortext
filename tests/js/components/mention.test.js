@@ -1,5 +1,10 @@
 // The real package pulls in ESM-only code Jest can't parse; only the store
 // key is read here.
+// The editor store's revision selectors are private; the plain store mocks
+// below have none.
+jest.mock( '../../../src/lock-unlock', () => ( {
+	unlock: ( value ) => value,
+} ) );
 jest.mock( '@wordpress/editor', () => ( { store: 'core/editor' } ) );
 jest.mock( '../../../src/utils/rowPropertyFields', () => ( {
 	selectRowPropertyFields: jest.fn( () => null ),
@@ -1081,6 +1086,57 @@ describe( 'property snapshots for the open row', () => {
 
 	afterEach( () => {
 		postType = 'crtxt_document';
+	} );
+
+	it( 'shows the values a previewed revision stored', () => {
+		const status = {
+			id: 'field-12',
+			recordId: 12,
+			label: 'Status',
+			cortextFieldType: 'text',
+			editable: true,
+		};
+		selectRowPropertyState.mockReturnValue( {
+			fields: [ status ],
+			isPartial: false,
+		} );
+		const statusBlocks = [
+			{
+				clientId: 'b',
+				name: 'core/paragraph',
+				attributes: {
+					content:
+						'<span class="cortext-property" data-crtxt-property="12">Booked</span>',
+				},
+				innerBlocks: [],
+			},
+		];
+		const previewSelect = ( store ) => {
+			if ( store === blockEditorStore ) {
+				return { getBlocks: () => statusBlocks };
+			}
+			if ( store === editorStore ) {
+				return {
+					getCurrentPostId: () => 7,
+					getCurrentPostType: () => postType,
+					isRevisionsMode: () => true,
+					getCurrentRevision: () => ( {
+						id: 90,
+						meta: { 'field-12': 'Planning' },
+					} ),
+				};
+			}
+			return {
+				getEditedEntityRecord: () => ( {
+					id: 7,
+					meta: { 'field-12': 'Booked' },
+				} ),
+			};
+		};
+
+		expect(
+			selectPropertySnapshots( previewSelect ).get( '12' ).text
+		).toBe( 'Planning' );
 	} );
 
 	it( 'marks a property the row lacks as missing', () => {
