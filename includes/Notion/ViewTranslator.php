@@ -3,11 +3,12 @@
  * Turns a Notion database view into the settings of a Cortext data view.
  *
  * Only what a Cortext view can already show comes across: a table, list,
- * grid, board or calendar, the properties it shows with their order and
- * widths, one grouping, one sort and the filters the filter bar can show and
- * edit. A board grouped by a property Cortext's board can't sort cards by
- * comes in as a table grouped by it, a calendar by a date that didn't come
- * across as a table, and layouts Cortext doesn't have as a table. A
+ * grid, board, calendar or timeline, the properties it shows with their
+ * order and widths, one grouping, one sort and the filters the filter bar
+ * can show and edit. A board grouped by a property Cortext's board can't
+ * sort cards by comes in as a table grouped by it, a calendar or timeline by
+ * a date that didn't come across as a table, and layouts Cortext doesn't
+ * have as a table. A
  * filter comes across whole or not at all, since a filter that only partly
  * matches Notion's would hide rows Notion shows.
  *
@@ -35,6 +36,7 @@ final class ViewTranslator {
 		'list'     => 'list',
 		'gallery'  => 'grid',
 		'calendar' => 'calendar',
+		'timeline' => 'timeline',
 	);
 
 	/**
@@ -50,8 +52,8 @@ final class ViewTranslator {
 	private const BOARD_FIELD_TYPES = array( 'select', 'multiselect' );
 
 	/**
-	 * Cortext field types a calendar can place rows by, as
-	 * `isCalendarDateField` in `src/components/calendar/calendarGrid.js`.
+	 * Cortext field types a calendar or a timeline can place rows by, as
+	 * `isDateField` in `src/components/dateLayouts/dateRows.js`.
 	 */
 	private const CALENDAR_FIELD_TYPES = array( 'date', 'datetime' );
 
@@ -156,8 +158,9 @@ final class ViewTranslator {
 	 * @return array{view:array,notes:array[]} The settings, with `groupBy`
 	 *                                         and `mediaField` null when the
 	 *                                         view has none, `board` set for
-	 *                                         a board and `calendar` for a
-	 *                                         calendar, and what didn't come
+	 *                                         a board, `calendar` for a
+	 *                                         calendar and `timeline` for a
+	 *                                         timeline, and what didn't come
 	 *                                         across, as import notes.
 	 */
 	public static function translate( array $view, array $schema, array $fields, array $field_ids ): array {
@@ -171,6 +174,7 @@ final class ViewTranslator {
 			$layout = 'table';
 		}
 		$calendar = 'calendar' === $layout ? self::calendar( $config, $schema, $fields ) : null;
+		$timeline = 'timeline' === $layout ? self::timeline( $config, $schema, $fields ) : null;
 
 		$note = static function ( string $reason, string $detail = '' ) use ( &$notes, $name, $type ): void {
 			$notes[] = array(
@@ -188,6 +192,14 @@ final class ViewTranslator {
 			$note( 'view_calendar_date' );
 			$layout = 'table';
 			$config = array();
+		} elseif ( 'timeline' === $layout && null === $timeline ) {
+			$note( 'view_timeline_date' );
+			$layout = 'table';
+			$config = array();
+		}
+		$end_id = (string) ( $config['end_date_property_id'] ?? '' );
+		if ( null !== $timeline && '' !== $end_id && ( $config['date_property_id'] ?? '' ) !== $end_id && ! isset( $timeline['endField'] ) ) {
+			$note( 'view_timeline_end' );
 		}
 		if ( null !== $calendar && false === ( $config['show_weekends'] ?? true ) ) {
 			$note( 'view_weekends' );
@@ -199,9 +211,9 @@ final class ViewTranslator {
 		$visible = null;
 		$styles  = array();
 		// A view nobody configured lists no properties: a table, like a
-		// database's first view, shows them all, and a list, board, gallery
-		// or calendar only the title.
-		if ( null !== $calendar || in_array( $type, self::TITLE_ONLY_TYPES, true ) ) {
+		// database's first view, shows them all, and a list, board, gallery,
+		// calendar or timeline only the title.
+		if ( null !== $calendar || null !== $timeline || in_array( $type, self::TITLE_ONLY_TYPES, true ) ) {
 			$visible = array();
 		}
 		if ( is_array( $config['properties'] ?? null ) && array() !== $config['properties'] ) {
@@ -234,6 +246,9 @@ final class ViewTranslator {
 		}
 		if ( null !== $calendar ) {
 			$result['calendar'] = $calendar;
+		}
+		if ( null !== $timeline ) {
+			$result['timeline'] = $timeline;
 		}
 		if ( 'table' !== $layout ) {
 			$result['fieldsByType'] = array( $layout => $visible ?? $all );
@@ -353,6 +368,29 @@ final class ViewTranslator {
 			$calendar['scale'] = 'week';
 		}
 		return $calendar;
+	}
+
+	/**
+	 * The timeline settings for a Notion timeline, or null when the date its
+	 * bars start on didn't come across. Bars end on a second date property
+	 * when Notion's do and it came across.
+	 *
+	 * @param array $config Notion view configuration.
+	 * @param array $schema The data source the view shows.
+	 * @param array $fields Cortext fields by decoded Notion property id.
+	 * @return array{dateField:string,endField?:string}|null
+	 */
+	private static function timeline( array $config, array $schema, array $fields ): ?array {
+		$start = self::field( (string) ( $config['date_property_id'] ?? '' ), $schema, $fields );
+		if ( null === $start || ! in_array( $start['type'], self::CALENDAR_FIELD_TYPES, true ) ) {
+			return null;
+		}
+		$timeline = array( 'dateField' => $start['id'] );
+		$end      = self::field( (string) ( $config['end_date_property_id'] ?? '' ), $schema, $fields );
+		if ( null !== $end && $end['id'] !== $start['id'] && in_array( $end['type'], self::CALENDAR_FIELD_TYPES, true ) ) {
+			$timeline['endField'] = $end['id'];
+		}
+		return $timeline;
 	}
 
 	/**

@@ -151,6 +151,7 @@ final class Importer {
 	private const IMPORTED_LAYOUT_KEYS = array(
 		'board'    => array( 'groupField', 'statusColumns' ),
 		'calendar' => array( 'dateField', 'scale' ),
+		'timeline' => array( 'dateField', 'endField', 'scale' ),
 	);
 
 	/**
@@ -1287,9 +1288,11 @@ final class Importer {
 			unset( $layout['groupField'], $layout['statusColumns'] );
 			$layout = array_merge( $layout, $settings['board'] );
 		}
-		if ( isset( $settings['calendar'] ) ) {
-			unset( $layout['dateField'], $layout['scale'] );
-			$layout = array_merge( $layout, $settings['calendar'] );
+		foreach ( array( 'calendar', 'timeline' ) as $dated ) {
+			if ( isset( $settings[ $dated ] ) ) {
+				unset( $layout['dateField'], $layout['endField'], $layout['scale'] );
+				$layout = array_merge( $layout, $settings[ $dated ] );
+			}
 		}
 		$buckets[ $type ]     = $layout;
 		$view['layoutByType'] = $buckets;
