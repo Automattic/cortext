@@ -283,6 +283,11 @@ final class Relations {
 			$desired = array_merge( $desired, self::trashed_row_ids( array_diff( $current, $desired ) ) );
 		}
 
+		$dependency_error = Dependencies::relation_update_error( $row_id, $field_id, $reverse_id, $desired, $current );
+		if ( $dependency_error instanceof WP_Error ) {
+			return $dependency_error;
+		}
+
 		return array(
 			'reverse_id'       => $reverse_id,
 			'multiple'         => $multiple,

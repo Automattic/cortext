@@ -1486,6 +1486,14 @@ final class Document {
 			}
 			$prep = Relations::prepare_relation_update( $post_id, $field_id, $value );
 			if ( $prep instanceof WP_Error ) {
+				// The request fails whole: put back the relations it already
+				// wrote, which would otherwise keep half their link. The
+				// documents come back; one that had been removed comes back
+				// last in its relation's order.
+				foreach ( self::$relation_prepared[ $post_id ] ?? array() as $written_id => $written ) {
+					Relations::fast_write_forward_meta( $post_id, $written_id, $written['desired'], $written['current'] );
+				}
+				unset( self::$relation_prepared[ $post_id ] );
 				return $prep;
 			}
 			self::$relation_prepared[ $post_id ][ $field_id ] = $prep;

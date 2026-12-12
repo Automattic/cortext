@@ -1134,6 +1134,62 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( 0, Dependencies::field_id( $collection_id ) );
 	}
 
+	public function test_dependencies_reject_documents_waiting_on_each_other(): void {
+		$fixture                         = $this->dependencies_fixture( 'cycle' );
+		list( $design, $build, $launch ) = $fixture['rows'];
+		$waits_on                        = $fixture['waits_on'];
+		$waited_by                       = $fixture['waited_by'];
+		// Build waits on Design, and Launch on Build.
+		$this->link_by_hand( $build, $waits_on, $design, $waited_by );
+		$this->link_by_hand( $launch, $waits_on, $build, $waited_by );
+
+		$cases = array(
+			'Design waits on Launch' => array( $design, $waits_on, array( $launch ) ),
+			'Design waits on itself' => array( $design, $waits_on, array( $design ) ),
+			'Launch blocks Design'   => array( $launch, $waited_by, array( $design ) ),
+			'Build waits on Launch'  => array( $build, $waits_on, array( $design, $launch ) ),
+		);
+		foreach ( $cases as $label => list( $row_id, $field_id, $value ) ) {
+			$result = Relations::prepare_relation_update( $row_id, $field_id, $value );
+			$this->assertInstanceOf( \WP_Error::class, $result, $label );
+			$this->assertSame( 'cortext_dependency_cycle', $result->get_error_code(), $label );
+		}
+
+		// Waiting on a document it already waits on through another is fine.
+		$this->assertIsArray( Relations::prepare_relation_update( $launch, $waits_on, array( $build, $design ) ) );
+		$this->assertIsArray( Relations::prepare_relation_update( $design, $waited_by, array( $build, $launch ) ) );
+	}
+
+	public function test_dependencies_catch_a_loop_with_one_half_written(): void {
+		$fixture                = $this->dependencies_fixture( 'half' );
+		list( $design, $build ) = $fixture['rows'];
+		// Design blocks Build, with only Design's side stored so far, as
+		// while a request is still writing its relations.
+		add_post_meta( $design, Relations::meta_key( $fixture['waited_by'] ), (string) $build );
+
+		$result = Relations::prepare_relation_update( $design, $fixture['waits_on'], array( $build ) );
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_dependency_cycle', $result->get_error_code() );
+	}
+
+	public function test_other_relations_to_the_same_collection_can_loop(): void {
+		$fixture                = $this->dependencies_fixture( 'related' );
+		list( $design, $build ) = $fixture['rows'];
+		$related                = (int) $this->create_field(
+			$fixture['collection_id'],
+			array(
+				'title'                 => 'Related',
+				'type'                  => 'relation',
+				'related_collection_id' => $fixture['collection_id'],
+				'reverse_title'         => 'Related to',
+			)
+		)->get_data()['id'];
+		$related_to             = (int) get_post_meta( $related, 'relation_reverse_field_id', true );
+		$this->link_by_hand( $build, $related, $design, $related_to );
+
+		$this->assertIsArray( Relations::prepare_relation_update( $design, $related, array( $build, $design ) ) );
+	}
+
 	public function test_dependencies_meta_keeps_its_shape(): void {
 		$this->assertSame(
 			array( 'field' => 12 ),
@@ -4601,6 +4657,45 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		);
 		wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( $collection_id ) ), TraitTaxonomy::TAXONOMY, false );
 		return $row_id;
+	}
+
+	/**
+	 * A collection with dependencies and three documents in it: Design,
+	 * Build and Launch.
+	 *
+	 * @return array{collection_id:int,waits_on:int,waited_by:int,rows:int[]}
+	 */
+	private function dependencies_fixture( string $slug ): array {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', "tasks-{$slug}" );
+		$waits_on      = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'                 => 'Blocked by',
+				'type'                  => 'relation',
+				'related_collection_id' => $collection_id,
+				'reverse_title'         => 'Blocking',
+				'dependencies'          => true,
+			)
+		)->get_data()['id'];
+		return array(
+			'collection_id' => $collection_id,
+			'waits_on'      => $waits_on,
+			'waited_by'     => (int) get_post_meta( $waits_on, 'relation_reverse_field_id', true ),
+			'rows'          => array_map(
+				fn( string $title ): int => $this->create_member_row( $collection_id, $title, '2026-12-01 00:00:00' ),
+				array( 'Design', 'Build', 'Launch' )
+			),
+		);
+	}
+
+	/**
+	 * Stores both halves of a relation link: WorDBless drops the SQL that
+	 * `Relations` writes the reverse half with.
+	 */
+	private function link_by_hand( int $row_id, int $field_id, int $target_id, int $reverse_id ): void {
+		add_post_meta( $row_id, Relations::meta_key( $field_id ), (string) $target_id );
+		add_post_meta( $target_id, Relations::meta_key( $reverse_id ), (string) $row_id );
 	}
 
 	private function create_field( int $collection_id, array $body ) {

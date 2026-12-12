@@ -206,6 +206,85 @@ test.describe( 'Timeline dependencies', () => {
 		).toHaveCount( 0 );
 	} );
 
+	test( 'refuses documents that would wait on each other', async ( {
+		requestUtils,
+	} ) => {
+		fixture = await createFixture( requestUtils, { dependencies: true } );
+		const [ design, build, launch ] = fixture.rows;
+		const blockedBy = `field-${ fixture.fields[ 1 ].id }`;
+		const record = await requestUtils.rest( {
+			path: `/wp/v2/crtxt_fields/${ fixture.fields[ 1 ].id }`,
+			params: { context: 'edit' },
+		} );
+		const blocking = `field-${ record.meta.relation_reverse_field_id }`;
+
+		// Design would wait on Launch, which waits on Build, which waits on
+		// Design; from either side of the relation, and both in one request.
+		for ( const [ row, meta ] of [
+			[ design, { [ blockedBy ]: [ launch.id ] } ],
+			[ launch, { [ blocking ]: [ design.id ] } ],
+			[
+				design,
+				{ [ blocking ]: [ build.id ], [ blockedBy ]: [ build.id ] },
+			],
+		] ) {
+			await expect(
+				requestUtils.rest( {
+					method: 'POST',
+					path: `/wp/v2/crtxt_documents/${ row.id }`,
+					data: { meta },
+				} )
+			).rejects.toMatchObject( { code: 'cortext_dependency_cycle' } );
+		}
+
+		const stored = await requestUtils.rest( {
+			path: `/wp/v2/crtxt_documents/${ design.id }`,
+			params: { context: 'edit' },
+		} );
+		expect( stored.meta[ blockedBy ] ?? [] ).toEqual( [] );
+
+		// A refused request leaves the other relations it carried as they
+		// were, on both sides.
+		const related = await requestUtils.rest( {
+			method: 'POST',
+			path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+			data: {
+				title: 'Related',
+				type: 'relation',
+				related_collection_id: fixture.collection.id,
+				reverse_title: 'Related to',
+			},
+		} );
+		const relatedKey = `field-${ related.id }`;
+		await expect(
+			requestUtils.rest( {
+				method: 'POST',
+				path: `/wp/v2/crtxt_documents/${ design.id }`,
+				data: {
+					meta: {
+						[ relatedKey ]: [ build.id ],
+						[ blockedBy ]: [ launch.id ],
+					},
+				},
+			} )
+		).rejects.toMatchObject( { code: 'cortext_dependency_cycle' } );
+		const relatedRecord = await requestUtils.rest( {
+			path: `/wp/v2/crtxt_fields/${ related.id }`,
+			params: { context: 'edit' },
+		} );
+		const relatedToKey = `field-${ relatedRecord.meta.relation_reverse_field_id }`;
+		for ( const [ row, key ] of [
+			[ design, relatedKey ],
+			[ build, relatedToKey ],
+		] ) {
+			const record = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ row.id }`,
+				params: { context: 'edit' },
+			} );
+			expect( record.meta[ key ] ?? [] ).toEqual( [] );
+		}
+	} );
+
 	test( 'turns dependencies on from the timeline', async ( {
 		admin,
 		page,
