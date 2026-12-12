@@ -10,10 +10,12 @@ declare( strict_types=1 );
 namespace Cortext\Tests;
 
 use Cortext\Documents;
+use Cortext\PostType\ArchiveCascade;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
+use Cortext\PostType\TrashCascade;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
@@ -65,6 +67,37 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertNotNull( $object );
 		$this->assertFalse( $object->show_ui, 'crtxt_document editing belongs in the Cortext shell, not in core admin screens.' );
 		$this->assertFalse( $object->show_in_menu, 'show_in_menu stays false because navigation lives in the Cortext shell.' );
+	}
+
+	public function test_only_roles_that_can_publish_work_with_documents_and_fields(): void {
+		$expected = array(
+			'subscriber'    => false,
+			'contributor'   => false,
+			'author'        => true,
+			'editor'        => true,
+			'administrator' => true,
+		);
+
+		foreach ( $expected as $role => $allowed ) {
+			$user_id = $this->create_user( $role );
+			wp_set_current_user( $user_id );
+			$own_draft = (int) wp_insert_post(
+				array(
+					'post_type'   => Document::POST_TYPE,
+					'post_status' => 'draft',
+					'post_author' => $user_id,
+				)
+			);
+
+			foreach ( array( Document::POST_TYPE, Field::POST_TYPE ) as $post_type ) {
+				$this->assertSame(
+					$allowed,
+					current_user_can( get_post_type_object( $post_type )->cap->create_posts ),
+					"{$role} creating {$post_type}"
+				);
+			}
+			$this->assertSame( $allowed, current_user_can( 'edit_post', $own_draft ), "{$role} editing their own draft" );
+		}
 	}
 
 	public function test_registered_post_type_supports_cortext_document_capability(): void {
@@ -835,6 +868,48 @@ final class Test_Post_Type_Document extends BaseTestCase {
 		$this->assertSame( wp_slash( $content ), $data['post_content'] );
 	}
 
+	public function test_guard_placement_needs_edit_access_to_a_new_parent(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$others_page = $this->create_document();
+
+		$author_id = $this->create_user( 'author' );
+		wp_set_current_user( $author_id );
+		$own_page = $this->create_document();
+
+		$result = $this->guard_new_document( $others_page );
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_parent_forbidden', $result->get_error_code() );
+
+		$this->assertNotInstanceOf( \WP_Error::class, $this->guard_new_document( $own_page ) );
+
+		// Saving a document that already sits there isn't a move.
+		$child                 = $this->create_document(
+			array(
+				'post_parent' => $others_page,
+				'post_author' => $author_id,
+			)
+		);
+		$prepared              = new \stdClass();
+		$prepared->ID          = $child;
+		$prepared->post_parent = $others_page;
+		$this->assertNotInstanceOf(
+			\WP_Error::class,
+			( new Document() )->guard_placement( $prepared )
+		);
+	}
+
+	/**
+	 * Runs the placement guard for a new document under a parent.
+	 *
+	 * @param int $parent_id Requested parent.
+	 * @return \stdClass|\WP_Error
+	 */
+	private function guard_new_document( int $parent_id ) {
+		$prepared              = new \stdClass();
+		$prepared->post_parent = $parent_id;
+		return ( new Document() )->guard_placement( $prepared );
+	}
+
 	public function test_assign_trait_from_request_attaches_existing_term(): void {
 		$collection_id = $this->create_collection();
 		$row_id        = (int) wp_insert_post(
@@ -1152,6 +1227,58 @@ final class Test_Post_Type_Document extends BaseTestCase {
 
 		$this->assertInstanceOf( \WP_Error::class, $result );
 		$this->assertSame( 'cortext_field_not_in_collection', $result->get_error_code() );
+	}
+
+	public function test_prepare_meta_updates_ignores_the_property_list_and_cascade_markers(): void {
+		$collection_id = $this->create_collection();
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents/' . $collection_id );
+		$request->set_param( 'id', $collection_id );
+		$request->set_param(
+			'meta',
+			array(
+				'cortext_fields'                   => array( '999999' ),
+				TrashCascade::PARENT_MARKER_META   => '123',
+				ArchiveCascade::PARENT_MARKER_META => '123',
+				'cortext_detail_layout'            => array(),
+			)
+		);
+
+		( new Document() )->prepare_meta_updates( new \stdClass(), $request );
+
+		$this->assertArrayNotHasKey( 'cortext_fields', $request->get_param( 'meta' ) );
+		$this->assertArrayNotHasKey( TrashCascade::PARENT_MARKER_META, $request->get_param( 'meta' ) );
+		$this->assertArrayNotHasKey( ArchiveCascade::PARENT_MARKER_META, $request->get_param( 'meta' ) );
+		$this->assertArrayHasKey( 'cortext_detail_layout', $request->get_param( 'meta' ) );
+	}
+
+	public function test_prepare_meta_updates_refuses_relations_into_a_collection_the_user_cannot_read(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$target_id = $this->create_collection();
+
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$source_id   = $this->create_collection();
+		$relation_id = $this->create_field( 'relation' );
+		update_post_meta( $relation_id, 'related_collection_id', (string) $target_id );
+		add_post_meta( $source_id, 'cortext_fields', (string) $relation_id );
+
+		$row_id = (int) wp_insert_post(
+			array(
+				'post_type'   => Document::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Source row',
+			)
+		);
+		wp_set_object_terms( $row_id, array( TraitTaxonomy::term_id_for_trait( $source_id ) ), TraitTaxonomy::TAXONOMY );
+
+		$request = new WP_REST_Request( 'POST', '/wp/v2/crtxt_documents/' . $row_id );
+		$request->set_param( 'id', $row_id );
+		$request->set_param( 'meta', array( "field-{$relation_id}" => array( 99999 ) ) );
+
+		$result = ( new Document() )->prepare_meta_updates( new \stdClass(), $request );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'cortext_relation_target_forbidden', $result->get_error_code() );
 	}
 
 	public function test_prepare_meta_updates_accepts_field_from_the_rows_own_collection(): void {

@@ -339,6 +339,19 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertCount( 2, $this->imported_row_ids() );
 	}
 
+	public function test_another_user_cannot_tick_or_finish_a_job(): void {
+		$started = $this->start_import();
+
+		wp_set_current_user( $this->create_admin() );
+		foreach ( array( 'tick', 'finish' ) as $step ) {
+			$request = new WP_REST_Request( 'POST', "/cortext/v1/notion/import/{$started['job_id']}/{$step}" );
+			$request->set_header( 'X-Notion-Key', 'secret' );
+			$request->set_param( 'job_id', $started['job_id'] );
+			$this->assertSame( 404, rest_do_request( $request )->get_status(), $step );
+		}
+		$this->assertCount( 0, $this->imported_row_ids() );
+	}
+
 	/**
 	 * @dataProvider hidden_statuses
 	 *
@@ -907,9 +920,17 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	}
 
 	public function test_files_are_not_copied_for_someone_who_cannot_upload_them(): void {
-		$contributor_id = $this->create_user( 'contributor' );
-		( new Connection( $contributor_id ) )->save( 'secret', 'Workspace' );
-		wp_set_current_user( $contributor_id );
+		// Someone who can use Cortext but can't upload files.
+		$user_id = $this->create_user( 'author' );
+		add_filter(
+			'user_has_cap',
+			static function ( array $allcaps ): array {
+				unset( $allcaps['upload_files'] );
+				return $allcaps;
+			}
+		);
+		( new Connection( $user_id ) )->save( 'secret', 'Workspace' );
+		wp_set_current_user( $user_id );
 
 		$done = $this->import_with_media();
 
@@ -1119,9 +1140,17 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 	}
 
 	public function test_files_are_not_copied_into_a_files_property_for_someone_who_cannot_upload_them(): void {
-		$contributor_id = $this->create_user( 'contributor' );
-		( new Connection( $contributor_id ) )->save( 'secret', 'Workspace' );
-		wp_set_current_user( $contributor_id );
+		// Someone who can use Cortext but can't upload files.
+		$user_id = $this->create_user( 'author' );
+		add_filter(
+			'user_has_cap',
+			static function ( array $allcaps ): array {
+				unset( $allcaps['upload_files'] );
+				return $allcaps;
+			}
+		);
+		( new Connection( $user_id ) )->save( 'secret', 'Workspace' );
+		wp_set_current_user( $user_id );
 		$this->with_files( self::row_page_id( 1, 1 ), array( self::hosted_file( 'contract.pdf' ), self::external_file( 'https://images.test/diagram.png' ) ) );
 
 		$done = $this->import_files();

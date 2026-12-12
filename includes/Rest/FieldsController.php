@@ -1060,7 +1060,19 @@ final class FieldsController {
 		return Relations::trait_term_id_for_collection( $collection_id );
 	}
 
+	/**
+	 * Returns the collection a field belongs to. Fields created by Cortext
+	 * record it in `post_parent`. A field created without one (through core
+	 * REST, for example) is found through the collection that lists it.
+	 *
+	 * @param int $field_id Field post ID.
+	 */
 	private function collection_id_for_field( int $field_id ): int {
+		$parent_id = (int) get_post_field( 'post_parent', $field_id );
+		if ( $parent_id > 0 ) {
+			return $parent_id;
+		}
+
 		$field_id_str = (string) $field_id;
 
 		global $wpdb;
@@ -1920,6 +1932,7 @@ final class FieldsController {
 				'post_type'   => Field::POST_TYPE,
 				'post_status' => 'private',
 				'post_title'  => $title,
+				'post_parent' => $collection_id,
 				// `meta_input` unslashes every value, JSON escapes included.
 				'meta_input'  => wp_slash( $meta ),
 			),

@@ -11,6 +11,7 @@ namespace Cortext\Rest;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\PostType\Document;
 use WP_REST_Request;
 use WP_REST_Response;
 
@@ -52,7 +53,7 @@ final class TourController {
 	}
 
 	public function can_update(): bool {
-		return current_user_can( 'edit_posts' );
+		return current_user_can( Document::CAPABILITY );
 	}
 
 	public function update_state( WP_REST_Request $request ): WP_REST_Response {
