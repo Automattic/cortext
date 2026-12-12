@@ -1264,6 +1264,100 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( 'cortext_rollup_target_must_be_checkbox', $response->as_error()->get_error_code() );
 	}
 
+	public function test_rollups_read_the_related_documents_titles(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->rollup_fixture( 'titles' );
+
+		$response = $this->create_field(
+			$fixture['source'],
+			array(
+				'title'                    => 'Invoice names',
+				'type'                     => 'rollup',
+				'rollup_relation_field_id' => $fixture['relation'],
+				'rollup_target_field_id'   => 'title',
+				'rollup_aggregator'        => 'show_original',
+			)
+		);
+		$this->assertSame( 201, $response->get_status() );
+		$rollup_id = (int) $response->get_data()['id'];
+		$this->assertSame( 'title', get_post_meta( $rollup_id, 'rollup_target_type', true ) );
+		$this->assertSame( '', (string) get_post_meta( $rollup_id, 'rollup_target_field_id', true ) );
+
+		$response = $this->create_field(
+			$fixture['source'],
+			array(
+				'title'                    => 'Title sum',
+				'type'                     => 'rollup',
+				'rollup_relation_field_id' => $fixture['relation'],
+				'rollup_target_field_id'   => 'title',
+				'rollup_aggregator'        => 'sum',
+			)
+		);
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_rollup_target_must_be_number', $response->get_data()['code'] );
+
+		// Switching between a field and the titles keeps the snapshot right.
+		update_post_meta( $fixture['amount'], 'number_format', wp_json_encode( array( 'currency' => 'USD' ) ) );
+		$this->update_rollup(
+			$fixture['rollup'],
+			array(
+				'rollup_relation_field_id' => $fixture['relation'],
+				'rollup_target_field_id'   => $fixture['amount'],
+				'rollup_aggregator'        => 'sum',
+			)
+		);
+		$this->assertNotSame( '', (string) get_post_meta( $fixture['rollup'], 'rollup_target_number_format', true ) );
+		$this->assertSame(
+			200,
+			$this->update_rollup(
+				$fixture['rollup'],
+				array(
+					'rollup_relation_field_id' => $fixture['relation'],
+					'rollup_target_field_id'   => 'title',
+					'rollup_aggregator'        => 'count_unique',
+				)
+			)->get_status()
+		);
+		$this->assertSame( 'title', get_post_meta( $fixture['rollup'], 'rollup_target_type', true ) );
+		$this->assertSame( '', (string) get_post_meta( $fixture['rollup'], 'rollup_target_field_id', true ) );
+		$this->assertSame( '', (string) get_post_meta( $fixture['rollup'], 'rollup_target_number_format', true ), 'The field it read before leaves no copy behind.' );
+		$this->assertSame( '', (string) get_post_meta( $fixture['rollup'], 'rollup_invalid', true ) );
+
+		$this->assertSame(
+			200,
+			$this->update_rollup(
+				$fixture['rollup'],
+				array(
+					'rollup_relation_field_id' => $fixture['relation'],
+					'rollup_target_field_id'   => $fixture['amount'],
+					'rollup_aggregator'        => 'sum',
+				)
+			)->get_status()
+		);
+		$this->assertSame( 'number', get_post_meta( $fixture['rollup'], 'rollup_target_type', true ), 'Back to a field, it reads that field.' );
+		$this->assertSame( (string) $fixture['amount'], (string) get_post_meta( $fixture['rollup'], 'rollup_target_field_id', true ) );
+
+		$this->update_rollup(
+			$fixture['rollup'],
+			array(
+				'rollup_relation_field_id' => $fixture['relation'],
+				'rollup_target_field_id'   => 'title',
+				'rollup_aggregator'        => 'show_original',
+			)
+		);
+		$this->assertSame(
+			200,
+			$this->update_rollup(
+				$fixture['rollup'],
+				array(
+					'rollup_relation_field_id' => $fixture['relation'],
+					'rollup_aggregator'        => 'count',
+				)
+			)->get_status()
+		);
+		$this->assertSame( '', (string) get_post_meta( $fixture['rollup'], 'rollup_target_type', true ), 'A count reads no titles.' );
+	}
+
 	public function test_create_rollup_rejects_files_target(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$source_collection_id = $this->create_collection_with_slug( 'Projects', 'projects-rof' );

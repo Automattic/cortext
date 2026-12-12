@@ -2928,7 +2928,9 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( 'count', get_post_meta( $this->field_named( $tasks, 'Project count' ), 'rollup_aggregator', true ) );
 
 		$names = $this->field_named( $projects, 'Task names' );
-		$this->assertSame( 'text', get_post_meta( $names, 'type', true ), 'A list of titles comes in as text.' );
+		$this->assertSame( 'rollup', get_post_meta( $names, 'type', true ), 'Rollups read the related documents\' titles too.' );
+		$this->assertSame( 'show_original', get_post_meta( $names, 'rollup_aggregator', true ) );
+		$this->assertSame( 'title', get_post_meta( $names, 'rollup_target_type', true ) );
 		$this->assertSame( 'number', get_post_meta( $this->field_named( $projects, 'Notes total' ), 'type', true ) );
 		$this->assertSame(
 			array(
@@ -2943,11 +2945,6 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 					'detail' => 'Attachments',
 				),
 				array(
-					'cause'  => 'rollup_reads_title',
-					'label'  => 'Task names',
-					'detail' => 'Name',
-				),
-				array(
 					'cause'  => 'rollup_target_type',
 					'label'  => 'Notes total',
 					'detail' => 'Notes',
@@ -2959,7 +2956,6 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->assertSame( 'done', $this->tick_until_done( $started['job_id'] )['status'] );
 		$apollo = $this->row_id( 'project-1' );
-		$this->assertSame( sprintf( 'Task %s, Task %s', self::row_page_id( 1, 1 ), self::row_page_id( 1, 2 ) ), get_post_meta( $apollo, Relations::meta_key( $names ), true ) );
 		$this->assertEquals( 4, get_post_meta( $apollo, Relations::meta_key( $this->field_named( $projects, 'Notes total' ) ), true ) );
 		$this->assertSame( '', (string) get_post_meta( $apollo, Relations::meta_key( $this->field_named( $projects, 'Total estimate' ) ), true ), 'A rollup Cortext calculates keeps nothing.' );
 	}
@@ -3084,6 +3080,9 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$estimate = $this->field_named( $projects, 'Total estimate' );
 		$this->assertSame( 'number', get_post_meta( $estimate, 'type', true ), 'Without Tasks, the rollup comes in as its values.' );
 		$this->assertEquals( 4, get_post_meta( $this->row_id( 'project-1' ), Relations::meta_key( $this->field_named( $projects, 'Notes total' ) ), true ) );
+		$names = $this->field_named( $projects, 'Task names' );
+		$this->assertSame( 'text', get_post_meta( $names, 'type', true ), 'A list of titles comes in as text.' );
+		$this->assertSame( sprintf( 'Task %s, Task %s', self::row_page_id( 1, 1 ), self::row_page_id( 1, 2 ) ), get_post_meta( $this->row_id( 'project-1' ), Relations::meta_key( $names ), true ) );
 
 		$started = $this->start_import();
 		$this->assertSame( array(), $this->tick( $started['job_id'] )['notes'] );
@@ -3117,6 +3116,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( 'rollup', get_post_meta( $estimate, 'type', true ) );
 		$this->assertSame( (string) $this->field_named( $tasks, 'Estimate' ), (string) get_post_meta( $estimate, 'rollup_target_field_id', true ) );
 		$this->assertSame( '', (string) get_post_meta( $project_1, Relations::meta_key( $estimate ), true ), 'Cortext calculates it from then on.' );
+		$this->assertSame( 'title', get_post_meta( $names, 'rollup_target_type', true ), 'A rollup of the titles turns live the same way.' );
 	}
 
 	public function test_values_a_formula_reads_become_a_rollup_the_formula_keeps_reading(): void {

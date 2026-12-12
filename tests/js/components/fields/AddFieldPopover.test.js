@@ -174,6 +174,35 @@ describe( 'AddFieldPopover rollup config', () => {
 		);
 	} );
 
+	it( "rolls up the related documents' titles", async () => {
+		render( <AddFieldPopover collectionId={ 5 } /> );
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Rollup' } ) );
+
+		await screen.findByLabelText( 'Target property' );
+		fireEvent.change( screen.getByLabelText( 'Target property' ), {
+			target: { value: 'title' },
+		} );
+		expect( screen.queryByRole( 'option', { name: 'Sum' } ) ).toBeNull();
+		fireEvent.change( screen.getByLabelText( 'Calculate' ), {
+			target: { value: 'count_unique' },
+		} );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Create rollup' } )
+		);
+
+		await waitFor( () =>
+			expect( run ).toHaveBeenCalledWith( {
+				title: 'Invoices / Title (Count unique values)',
+				type: 'rollup',
+				rollup_relation_field_id: 77,
+				rollup_target_field_id: 'title',
+				rollup_aggregator: 'count_unique',
+			} )
+		);
+	} );
+
 	it( 'creates Count all rollups without a target field', async () => {
 		targetFields = [];
 		render( <AddFieldPopover collectionId={ 5 } /> );

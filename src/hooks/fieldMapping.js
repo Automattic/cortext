@@ -135,6 +135,10 @@ export function rollupDisplayType( meta ) {
 	}
 	if ( ROLLUP_VALUE_AGGREGATORS.has( aggregator ) ) {
 		const targetType = meta?.rollup_target_type ?? 'text';
+		// Titles read as text.
+		if ( targetType === 'title' ) {
+			return 'text';
+		}
 		if ( targetType === 'select' ) {
 			return 'multiselect';
 		}
@@ -558,7 +562,12 @@ export function mapField( field, people = [] ) {
 		relationMultiple: relation?.multiple,
 		rollupAggregator: field.meta?.rollup_aggregator,
 		rollupRelationFieldId: Number( field.meta?.rollup_relation_field_id ),
-		rollupTargetFieldId: Number( field.meta?.rollup_target_field_id ),
+		// `title` when the rollup reads the related documents' titles.
+		rollupTargetFieldId:
+			! Number( field.meta?.rollup_target_field_id ) &&
+			field.meta?.rollup_target_type === 'title'
+				? 'title'
+				: Number( field.meta?.rollup_target_field_id ),
 		formulaExpression:
 			formulaMeta.expression ?? field.meta?.expression ?? '',
 		formulaResultType,

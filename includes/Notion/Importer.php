@@ -1164,14 +1164,20 @@ final class Importer {
 		}
 
 		// Counting the related rows needs no property to read, which also
-		// covers a count of their titles. Anything else reads a field.
+		// covers a count of their titles. Anything else reads a field, or the
+		// titles.
 		$target = null;
 		if ( 'count' !== $aggregator ) {
 			$target_id = self::decode_property_id( (string) ( $config['rollup_property_id'] ?? '' ) );
 			if ( 'title' === $target_id ) {
-				// Titles aren't properties in Cortext, so only a count of
-				// them can come in.
-				return self::rollup_note( 'rollup_reads_title', $prop );
+				return array(
+					'relation'   => $relation,
+					'aggregator' => $aggregator,
+					'target'     => array(
+						'id'   => Field::ROLLUP_TITLE_TARGET,
+						'type' => Field::ROLLUP_TITLE_TARGET,
+					),
+				);
 			}
 			$target = $related_fields( $relation )[ $target_id ] ?? null;
 			if ( null === $target ) {

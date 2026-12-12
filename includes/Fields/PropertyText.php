@@ -18,6 +18,7 @@ namespace Cortext\Fields;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\OptionPalette;
+use Cortext\PostType\Field;
 use Cortext\Rest\RowsController;
 use DateTimeZone;
 use IntlDateFormatter;
@@ -451,7 +452,8 @@ final class PropertyText {
 		if ( 'date_range' === $aggregator ) {
 			$type = 'rollup-date-range';
 		} elseif ( in_array( $aggregator, self::ROLLUP_VALUE_AGGREGATORS, true ) ) {
-			$type = '' === $target_type ? 'text' : $target_type;
+			// Titles read as text.
+			$type = '' === $target_type || Field::ROLLUP_TITLE_TARGET === $target_type ? 'text' : $target_type;
 			$type = 'select' === $type ? 'multiselect' : $type;
 		} elseif ( in_array( $aggregator, self::ROLLUP_DATE_AGGREGATORS, true ) ) {
 			$type = 'datetime' === $target_type ? 'datetime' : 'date';
