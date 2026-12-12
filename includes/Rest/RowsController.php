@@ -110,8 +110,8 @@ final class RowsController {
 			10,
 			3
 		);
-		// A revision preview shows the revision's relations and files, which
-		// display linked titles and file details rather than stored IDs.
+		// A revision preview shows the revision's relations, files and people,
+		// which display titles, file details and names rather than stored IDs.
 		register_rest_field(
 			Document::POST_TYPE . '-revision',
 			'cortext_hydrated_meta',
@@ -1360,8 +1360,8 @@ final class RowsController {
 	}
 
 	/**
-	 * Relation and files values a document revision stores, formatted like
-	 * a row's `cortext_hydrated_meta`.
+	 * Relation, files and person values a document revision stores,
+	 * formatted like a row's `cortext_hydrated_meta`.
 	 *
 	 * @param int $revision_id Revision post ID.
 	 * @param int $document_id Document the revision belongs to.
@@ -1376,6 +1376,8 @@ final class RowsController {
 				$hydrated[ $key ] = $this->format_relation_value( $revision_id, $field_id );
 			} elseif ( 'files' === $field_type ) {
 				$hydrated[ $key ] = $this->format_files_value( $revision_id, $field_id );
+			} elseif ( 'person' === $field_type ) {
+				$hydrated[ $key ] = $this->format_person_value( $revision_id, $field_id );
 			}
 		}
 

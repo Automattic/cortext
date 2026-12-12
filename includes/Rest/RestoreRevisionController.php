@@ -15,6 +15,7 @@ use Cortext\Editor\RevisionMetaFormat;
 use Cortext\Editor\RevisionThrottle;
 use Cortext\Fields\FieldTypeRegistry;
 use Cortext\FieldValues\FieldValueIndex;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\FieldValues\TextValue;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -247,7 +248,7 @@ final class RestoreRevisionController {
 	 *     post:array{post_title:string,post_content:string,post_excerpt:string},
 	 *     schema:array<string,mixed[]>,
 	 *     identity:array<string,mixed[]>,
-	 *     fields:array<int,array{type:string,values:mixed[],collection_id:int,relation?:array,coords?:mixed[]|null}>,
+	 *     fields:array<int,array{type:string,values:mixed[],collection_id:int,relation?:array,coords?:mixed[]|null,guests?:mixed[]}>,
 	 *     collections:int[]
 	 * }|WP_Error
 	 */
@@ -321,6 +322,11 @@ final class RestoreRevisionController {
 			}
 			if ( PlaceValue::TYPE === $field_type ) {
 				$field['coords'] = $this->place_coords_restore( $post_id, $revision_id, $field_id, $values );
+			}
+			if ( 'person' === $field_type ) {
+				// Guests live beside the people the field stores, and come back
+				// with them.
+				$field['guests'] = get_post_meta( $revision_id, PersonGuests::key( $field_id ), false );
 			}
 			$plan['fields'][ $field_id ] = $field;
 		}
@@ -437,6 +443,13 @@ final class RestoreRevisionController {
 						$post_id,
 						PlaceValue::coords_key( $field_id ),
 						$field['coords']
+					);
+				}
+				if ( isset( $field['guests'] ) ) {
+					$this->replace_meta_values(
+						$post_id,
+						PersonGuests::key( $field_id ),
+						$field['guests']
 					);
 				}
 				++$restored['fields'];

@@ -11,6 +11,7 @@ namespace Cortext\Tests;
 
 use Cortext\Documents;
 use Cortext\Editor\RevisionMetaFormat;
+use Cortext\FieldValues\PersonGuests;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
@@ -707,6 +708,36 @@ final class Test_Rest_Restore_Revision_Controller extends BaseTestCase {
 		$relation = $response->get_data()['cortext_hydrated_meta'][ Relations::meta_key( $relation_id ) ];
 		$this->assertSame( array( $old_target ), array_column( $relation, 'id' ) );
 		$this->assertSame( 'Old target', $relation[0]['title']['raw'] );
+	}
+
+	public function test_people_and_guests_come_back_with_their_revision(): void {
+		$admin = $this->create_user( 'administrator' );
+		wp_set_current_user( $admin );
+		$collection_id = $this->create_collection();
+		$person_id     = $this->create_field( 'Owner', 'person' );
+		add_post_meta( $collection_id, 'cortext_fields', (string) $person_id );
+		$row_id = $this->create_row( $collection_id );
+		$key    = Relations::meta_key( $person_id );
+		$guests = PersonGuests::key( $person_id );
+		update_post_meta( $row_id, $key, (string) $this->create_user( 'editor' ) );
+		update_post_meta( $row_id, $guests, PersonGuests::normalize( array( array( 'name' => 'New guest' ) ) ) );
+
+		$revision_id = $this->create_revision( $row_id );
+		$this->add_revision_meta( $revision_id, $key, (string) $admin );
+		$this->add_revision_meta( $revision_id, $guests, PersonGuests::normalize( array( array( 'name' => 'Old guest' ) ) ) );
+
+		$request = new WP_REST_Request( 'GET', "/wp/v2/crtxt_documents/$row_id/revisions/$revision_id" );
+		$request->set_param( 'context', 'edit' );
+		$request->set_param( '_fields', 'id,meta,cortext_hydrated_meta' );
+		$people = rest_get_server()->dispatch( $request )->get_data()['cortext_hydrated_meta'][ $key ];
+		$this->assertSame( array( $admin, 0 ), array_column( $people, 'id' ) );
+		$this->assertSame( 'Old guest', $people[1]['name'] );
+
+		$response = $this->restore_revision( $row_id, $revision_id );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( (string) $admin, (string) get_post_meta( $row_id, $key, true ) );
+		$this->assertSame( array( array( 'name' => 'Old guest' ) ), PersonGuests::read( $row_id, $person_id ) );
 	}
 
 	public function test_rejects_revision_from_another_document(): void {
