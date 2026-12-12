@@ -207,6 +207,28 @@ describe( 'RevisionHistoryPanel', () => {
 		expect( created.closest( 'button' ) ).toBeNull();
 	} );
 
+	it( 'marks the revision saved at creation instead of adding a note', () => {
+		mockUseRevisions.mockReturnValue( {
+			...mockUseRevisions(),
+			data: [
+				revision( 11, '2026-07-14T11:00:00.000Z', 3 ),
+				revision( 10, '2026-07-01T09:00:20.000Z', 2 ),
+			],
+		} );
+
+		render(
+			<RevisionHistoryPanel postId={ 7 } postType="crtxt_document" />
+		);
+
+		const rows = within(
+			screen.getByRole( 'list', { name: 'Versions for document 7' } )
+		).getAllByRole( 'button' );
+		expect(
+			within( rows[ 2 ] ).getByText( 'Created' )
+		).toBeInTheDocument();
+		expect( screen.queryByText( /^Created .* by Grace$/ ) ).toBeNull();
+	} );
+
 	it( 'leaves the history unrequested while its sidebar is closed', () => {
 		mockIsAreaOpen = false;
 		mockUseSelect.mockReturnValue( DOCUMENT_INSPECTOR );

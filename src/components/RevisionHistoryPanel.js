@@ -28,6 +28,8 @@ import {
 export { REVISION_HISTORY_PANEL } from './editorPanelConstants';
 
 const DAY_IN_MILLISECONDS = 86400000;
+// WordPress saves a revision when a document is created, a moment after it.
+const CREATION_REVISION_MS = 60000;
 
 function revisionId( revision, revisionKey ) {
 	return revision?.[ revisionKey ] ?? revision?.id;
@@ -116,8 +118,9 @@ function RevisionRow( {
 	);
 }
 
-// When the document was created and by whom, as a note under the versions.
-// It isn't a version anyone can open, so it doesn't look like one.
+// When the document was created and by whom, as a note under the versions,
+// for documents whose first revision is gone (or never existed). It isn't a
+// version anyone can open, so it doesn't look like one.
 function CreatedNote( { created } ) {
 	const time = (
 		<time dateTime={ created.iso } title={ created.full }>
@@ -141,6 +144,21 @@ function CreatedNote( { created } ) {
 						{ time }
 				  ) }
 		</p>
+	);
+}
+
+// Whether a revision is the one WordPress saved when the document was
+// created. It then stands for the creation, and a separate note would repeat
+// it.
+function isCreationRevision( revision, created ) {
+	if ( ! revision?.date || ! created?.iso ) {
+		return false;
+	}
+	return (
+		Math.abs(
+			getDate( revision.date ).getTime() -
+				getDate( created.iso ).getTime()
+		) < CREATION_REVISION_MS
 	);
 }
 
@@ -169,6 +187,13 @@ function RevisionHistoryList( {
 	};
 	const currentAuthor =
 		editedInfo?.edited?.by || editedInfo?.created?.by || null;
+	const oldestRevision = data[ data.length - 1 ];
+	const creationRevisionId = isCreationRevision(
+		oldestRevision,
+		editedInfo?.created
+	)
+		? revisionId( oldestRevision, revisionKey )
+		: null;
 	// Only the first load shows a spinner. Each save reloads the list, and
 	// what's shown stays put until the new list is in, so the panel doesn't
 	// jump while someone types.
@@ -220,6 +245,11 @@ function RevisionHistoryList( {
 							return (
 								<RevisionRow
 									key={ id }
+									badgeLabel={
+										id === creationRevisionId
+											? __( 'Created', 'cortext' )
+											: null
+									}
 									revision={ revision }
 									revisionKey={ revisionKey }
 									isSelected={ id === currentRevisionId }
@@ -229,7 +259,9 @@ function RevisionHistoryList( {
 					  } )
 					: null }
 			</ul>
-			{ editedInfo ? (
+			{ editedInfo &&
+			loadedPostIdRef.current === postId &&
+			! creationRevisionId ? (
 				<CreatedNote created={ editedInfo.created } />
 			) : null }
 		</>

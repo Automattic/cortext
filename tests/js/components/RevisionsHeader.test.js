@@ -119,6 +119,20 @@ describe( 'RevisionsHeader', () => {
 		mockActiveArea = 'cortext/revision-history';
 	} );
 
+	it( 'leaves the revision date to the History list while it is open', () => {
+		renderHeader();
+
+		expect( screen.queryByText( /^Revision saved/ ) ).toBeNull();
+	} );
+
+	it( 'says which revision is open while the History list is closed', () => {
+		mockActiveArea = 'cortext/document-inspector';
+
+		renderHeader();
+
+		expect( screen.getByText( /^Revision saved/ ) ).toBeInTheDocument();
+	} );
+
 	it( 'enables Restore on a clean document', () => {
 		renderHeader();
 		expect( screen.getByText( 'Restore' ) ).toBeEnabled();

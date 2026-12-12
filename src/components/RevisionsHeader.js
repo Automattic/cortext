@@ -129,9 +129,13 @@ export default function RevisionsHeader( {
 					size="compact"
 				/>
 			</div>
-			<span className="cortext-revisions-header__label">
-				{ revisionLabel( currentRevision ) }
-			</span>
+			{ /* The History list already says which version is open; with
+			the list closed, the bar is the only place that does. */ }
+			{ activeArea !== REVISION_HISTORY_PANEL ? (
+				<span className="cortext-revisions-header__label">
+					{ revisionLabel( currentRevision ) }
+				</span>
+			) : null }
 			<div className="cortext-revisions-header__actions">
 				<Button
 					className="cortext-revisions-header__exit"
