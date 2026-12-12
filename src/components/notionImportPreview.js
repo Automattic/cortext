@@ -151,7 +151,6 @@ function propertyCause( cause, name, detail ) {
 			};
 		case 'rollup_relation_skipped':
 		case 'rollup_target_not_imported':
-		case 'rollup_reads_title':
 		case 'rollup_target_type':
 		case 'rollup_unsupported':
 			return {

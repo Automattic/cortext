@@ -33,6 +33,10 @@ const ROLLUP_DATE_AGGREGATORS = [
 	{ value: 'date_range', label: __( 'Date range', 'cortext' ) },
 ];
 
+// What a rollup reading the related documents' titles has instead of a
+// target field id.
+const TITLE_TARGET = 'title';
+
 const ROLLUP_CHECKBOX_AGGREGATORS = [
 	{ value: 'checked', label: __( 'Checked', 'cortext' ) },
 	{ value: 'unchecked', label: __( 'Unchecked', 'cortext' ) },
@@ -130,10 +134,18 @@ export default function RollupConfig( {
 	const selectedTargetField = targetFields?.find(
 		( field ) => String( field.id ) === targetFieldId
 	);
+	// The related documents' titles aren't a field, so they're known without
+	// loading one.
+	const readsTitle = targetFieldId === TITLE_TARGET;
+	const selectedTargetType = readsTitle
+		? TITLE_TARGET
+		: selectedTargetField?.meta?.type;
+	const targetKnown = readsTitle || Boolean( selectedTargetField );
 
 	const targetOptions = useMemo(
 		() => [
 			{ value: '', label: __( 'Choose property…', 'cortext' ) },
+			{ value: TITLE_TARGET, label: __( 'Title', 'cortext' ) },
 			...( targetFields ?? [] )
 				.filter(
 					( field ) =>
@@ -149,13 +161,11 @@ export default function RollupConfig( {
 		[ targetFields ]
 	);
 	const aggregatorOptions = useMemo( () => {
-		const options = rollupAggregatorOptionsForTarget(
-			selectedTargetField?.meta?.type
-		);
+		const options = rollupAggregatorOptionsForTarget( selectedTargetType );
 		// While the target loads, keep a saved number or date calculation in
 		// the list so the select shows it instead of the first option.
 		if (
-			! selectedTargetField &&
+			! targetKnown &&
 			! options.some( ( option ) => option.value === aggregator )
 		) {
 			options.push( {
@@ -164,7 +174,7 @@ export default function RollupConfig( {
 			} );
 		}
 		return options;
-	}, [ aggregator, selectedTargetField ] );
+	}, [ aggregator, selectedTargetType, targetKnown ] );
 	const targetRequired = aggregator !== 'count';
 	const relationOptions = [
 		{ value: '', label: __( 'Choose relation…', 'cortext' ) },
@@ -181,12 +191,14 @@ export default function RollupConfig( {
 			return fallbackTitle;
 		}
 		const aggregatorLabel = rollupAggregatorLabel( aggregator );
-		if ( selectedTargetField ) {
+		if ( targetKnown ) {
 			return sprintf(
 				/* translators: 1: collection title, 2: property title, 3: rollup aggregation label */
 				__( '%1$s / %2$s (%3$s)', 'cortext' ),
 				collectionLabel,
-				titleOf( selectedTargetField ),
+				readsTitle
+					? __( 'Title', 'cortext' )
+					: titleOf( selectedTargetField ),
 				aggregatorLabel
 			);
 		}
@@ -199,9 +211,11 @@ export default function RollupConfig( {
 	}, [
 		aggregator,
 		fallbackTitle,
+		readsTitle,
 		selectedRelation,
 		selectedTargetField,
 		targetCollection,
+		targetKnown,
 	] );
 
 	useEffect( () => {
@@ -216,7 +230,8 @@ export default function RollupConfig( {
 		if ( isEditing || targetFieldId ) {
 			return;
 		}
-		const compatibleTargets = targetOptions.slice( 1 );
+		// The titles are always there, so they don't count as the only pick.
+		const compatibleTargets = targetOptions.slice( 2 );
 		if ( compatibleTargets.length === 1 ) {
 			setTargetFieldId( compatibleTargets[ 0 ].value );
 			setAggregator( 'show_original' );
@@ -226,7 +241,7 @@ export default function RollupConfig( {
 	// Until the target field loads, only the generic calculations are known, so
 	// a saved number or date calculation would look invalid and get replaced.
 	useEffect( () => {
-		if ( ! selectedTargetField ) {
+		if ( ! targetKnown ) {
 			return;
 		}
 		if (
@@ -236,7 +251,7 @@ export default function RollupConfig( {
 		) {
 			setAggregator( 'show_original' );
 		}
-	}, [ aggregator, aggregatorOptions, selectedTargetField ] );
+	}, [ aggregator, aggregatorOptions, targetKnown ] );
 
 	const submit = async () => {
 		if (
@@ -249,7 +264,9 @@ export default function RollupConfig( {
 		try {
 			await onSubmit( {
 				relationFieldId: Number( relationFieldId ),
-				targetFieldId: targetFieldId ? Number( targetFieldId ) : null,
+				targetFieldId: readsTitle
+					? TITLE_TARGET
+					: Number( targetFieldId ) || null,
 				aggregator,
 				defaultTitle: defaultRollupTitle,
 			} );

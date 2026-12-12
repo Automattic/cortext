@@ -195,7 +195,8 @@ final class FieldsController {
 							'required' => false,
 						),
 						'rollup_target_field_id'   => array(
-							'type'     => 'integer',
+							// A field id, or `title` for the related documents' titles.
+							'type'     => array( 'integer', 'string' ),
 							'required' => false,
 						),
 						'rollup_aggregator'        => array(
@@ -282,7 +283,8 @@ final class FieldsController {
 							'required' => true,
 						),
 						'rollup_target_field_id'   => array(
-							'type'     => 'integer',
+							// A field id, or `title` for the related documents' titles.
+							'type'     => array( 'integer', 'string' ),
 							'required' => false,
 						),
 						'rollup_aggregator'        => array(
@@ -723,6 +725,15 @@ final class FieldsController {
 	}
 
 	/**
+	 * A rollup's target as a request sends it: a field id, or the titles.
+	 *
+	 * @param mixed $raw Request value.
+	 */
+	private static function rollup_target_param( mixed $raw ): int|string {
+		return Field::ROLLUP_TITLE_TARGET === $raw ? Field::ROLLUP_TITLE_TARGET : (int) $raw;
+	}
+
+	/**
 	 * A rollup's settings and the snapshot of what it reads, as stored.
 	 *
 	 * @param int $field_id Rollup field post ID.
@@ -757,7 +768,7 @@ final class FieldsController {
 		}
 
 		$relation_field_id = (int) $request->get_param( 'rollup_relation_field_id' );
-		$target_field_id   = (int) $request->get_param( 'rollup_target_field_id' );
+		$target_field_id   = self::rollup_target_param( $request->get_param( 'rollup_target_field_id' ) );
 		$aggregator        = (string) $request->get_param( 'rollup_aggregator' );
 		$collection_id     = $this->collection_id_for_field( $field_id );
 
@@ -774,7 +785,10 @@ final class FieldsController {
 		$previous = self::rollup_meta( $field_id );
 		update_post_meta( $field_id, 'rollup_relation_field_id', (string) $relation_field_id );
 		update_post_meta( $field_id, 'rollup_aggregator', $aggregator );
-		if ( $target_field_id > 0 ) {
+		if ( Field::ROLLUP_TITLE_TARGET === $target_field_id ) {
+			delete_post_meta( $field_id, 'rollup_target_field_id' );
+			$this->write_rollup_target_snapshot( $field_id, array( 'rollup_target_type' => Field::ROLLUP_TITLE_TARGET ) );
+		} elseif ( $target_field_id > 0 ) {
 			update_post_meta( $field_id, 'rollup_target_field_id', (string) $target_field_id );
 			$this->write_rollup_target_snapshot( $field_id, $this->rollup_target_meta( $target_field_id ) );
 		} else {
@@ -1491,7 +1505,7 @@ final class FieldsController {
 		?string $insert_after_id = null
 	): WP_REST_Response|WP_Error {
 		$relation_field_id = (int) $request->get_param( 'rollup_relation_field_id' );
-		$target_field_id   = (int) $request->get_param( 'rollup_target_field_id' );
+		$target_field_id   = self::rollup_target_param( $request->get_param( 'rollup_target_field_id' ) );
 		$aggregator        = (string) $request->get_param( 'rollup_aggregator' );
 		if ( '' === $aggregator ) {
 			$aggregator = 'count';
@@ -1512,7 +1526,9 @@ final class FieldsController {
 			'rollup_relation_field_id' => (string) $relation_field_id,
 			'rollup_aggregator'        => $aggregator,
 		);
-		if ( $target_field_id > 0 ) {
+		if ( Field::ROLLUP_TITLE_TARGET === $target_field_id ) {
+			$meta['rollup_target_type'] = Field::ROLLUP_TITLE_TARGET;
+		} elseif ( $target_field_id > 0 ) {
 			$meta['rollup_target_field_id'] = (string) $target_field_id;
 			$meta                           = array_merge( $meta, $this->rollup_target_meta( $target_field_id ) );
 		}
@@ -1806,7 +1822,7 @@ final class FieldsController {
 		$valid      = $this->validate_rollup_config(
 			$this->collection_id_for_field( $rollup_id ),
 			(int) get_post_meta( $rollup_id, 'rollup_relation_field_id', true ),
-			(int) get_post_meta( $rollup_id, 'rollup_target_field_id', true ),
+			Field::rollup_target( $rollup_id ),
 			'' === $aggregator ? 'count' : $aggregator
 		);
 
@@ -1825,7 +1841,7 @@ final class FieldsController {
 	private function validate_rollup_config(
 		int $collection_id,
 		int $relation_field_id,
-		int $target_field_id,
+		int|string $target_field_id,
 		string $aggregator
 	): bool|WP_Error {
 		if ( ! in_array( $aggregator, self::ROLLUP_AGGREGATORS, true ) ) {
@@ -1852,6 +1868,9 @@ final class FieldsController {
 			);
 		}
 
+		if ( Field::ROLLUP_TITLE_TARGET === $target_field_id ) {
+			return self::rollup_target_error( $aggregator, Field::ROLLUP_TITLE_TARGET ) ?? true;
+		}
 		if ( 'count' === $aggregator && $target_field_id < 1 ) {
 			return true;
 		}
