@@ -65,6 +65,7 @@ use Cortext\Editor\DocumentCoverBlock;
 use Cortext\Editor\DocumentIconBlock;
 use Cortext\Editor\DocumentPropertiesBlock;
 use Cortext\FieldValues\DateTimeValue;
+use Cortext\FieldValues\FieldValueIndex;
 use Cortext\FieldValues\FieldValueStore;
 use Cortext\Fields\DateValue;
 use Cortext\Fields\OptionGroups;
@@ -788,12 +789,12 @@ final class Importer {
 				function ( array $giving_up ) use ( $collection_id, $samples, $data_source_id, &$notes ) {
 					$static_ids = array();
 					foreach ( $giving_up as $name => $formula ) {
-						$field_id = $this->create_field( (string) $name, $formula['prop'], self::formula_result_type( $formula['prop'], $samples[ $data_source_id ] ?? array() ) );
+						$field_id = $this->create_field( (string) $name, $formula['prop'], self::values_type( $formula['prop'], $samples[ $data_source_id ] ?? array() ) );
 						if ( $field_id instanceof WP_Error ) {
 							return $field_id;
 						}
 						$static_ids[]               = $field_id;
-						$notes[ $data_source_id ][] = self::static_formula_note( (string) $name, $formula['prop'] );
+						$notes[ $data_source_id ][] = self::static_formula_note( (string) $name, $formula );
 					}
 					$saved = ( new Documents() )->save(
 						array(
@@ -860,6 +861,7 @@ final class Importer {
 				$compiled = $compile( (string) $name, $formula );
 				if ( $compiled instanceof WP_Error ) {
 					$pending[ $name ]['waiting'] = 'cortext_formula_unknown_prop' === $compiled->get_error_code();
+					$pending[ $name ]['error']   = $compiled->get_error_message();
 					continue;
 				}
 				unset( $pending[ $name ] );
@@ -883,39 +885,54 @@ final class Importer {
 	}
 
 	/**
-	 * Note for a formula that came in as the values Notion calculated.
+	 * Note for a formula that came in as the values Notion calculated,
+	 * with what kept Cortext from running it as the detail.
 	 *
-	 * @param string $name Property name.
-	 * @param array  $prop Notion formula property.
-	 * @return array{property:string,type:string,reason:string}
+	 * @param string $name    Property name.
+	 * @param array  $formula From `pending_formulas()`, with the compiler's
+	 *                        `error` when it tried.
+	 * @return array{property:string,type:string,reason:string,detail?:string}
 	 */
-	public static function static_formula_note( string $name, array $prop ): array {
+	public static function static_formula_note( string $name, array $formula ): array {
+		// An export gives a formula's or a rollup's values without how it
+		// calculates them, so there's nothing to say about the formula.
+		if ( ! empty( $formula['prop']['formula']['values_only'] ) ) {
+			return array(
+				'property' => $name,
+				'type'     => 'formula',
+				'reason'   => 'values_only',
+			);
+		}
+
 		return array(
 			'property' => $name,
 			'type'     => 'formula',
-			// An export gives a formula's or a rollup's values without how
-			// it calculates them.
-			'reason'   => empty( $prop['formula']['values_only'] ) ? 'formula_static' : 'values_only',
+			'reason'   => 'formula_static',
+			'detail'   => null === $formula['expression']
+				? __( 'It reads a Notion property Cortext doesn’t have.', 'cortext' )
+				: (string) ( $formula['error'] ?? '' ),
 		);
 	}
 
 	/**
-	 * Cortext type for the values a Notion formula returns, read from rows
-	 * since Notion's schema doesn't say. A date becomes a date and time
-	 * when any row has a time. Text when no row has a value to read.
+	 * Cortext type for the values a Notion formula or rollup returns, read
+	 * from rows since Notion's schema doesn't say. A date becomes a date and
+	 * time when any row has a time. Text when no row has a value to read,
+	 * or for a list of values.
 	 *
-	 * @param array   $prop    Notion formula property.
+	 * @param array   $prop    Notion formula or rollup property.
 	 * @param array[] $samples Rows of its data source.
 	 */
-	public static function formula_result_type( array $prop, array $samples ): string {
+	public static function values_type( array $prop, array $samples ): string {
 		$type     = '';
 		$has_time = false;
+		$key      = (string) ( $prop['type'] ?? '' );
 		foreach ( $samples as $sample ) {
 			foreach ( (array) ( $sample['properties'] ?? array() ) as $row_prop ) {
 				if ( ! is_array( $row_prop ) || ( $row_prop['id'] ?? null ) !== ( $prop['id'] ?? '' ) ) {
 					continue;
 				}
-				$value    = (array) ( $row_prop['formula'] ?? array() );
+				$value    = (array) ( $row_prop[ $key ] ?? array() );
 				$type     = (string) ( $value['type'] ?? $type );
 				$has_time = $has_time || strlen( (string) ( $value['date']['start'] ?? '' ) ) > 10;
 			}
@@ -936,16 +953,19 @@ final class Importer {
 	/**
 	 * Creates the rollup properties of every collection in an import, once
 	 * its relations exist. A rollup comes in when Cortext can calculate
-	 * it; otherwise the returned notes say why it didn't: its relation or
-	 * the property it reads wasn't imported, or Cortext has no matching
-	 * calculation.
+	 * it; otherwise it comes in as the values Notion calculated, and the
+	 * returned notes say why: its relation or the property it reads wasn't
+	 * imported, or Cortext has no matching calculation.
 	 *
 	 * @param array<string,array{collection_id:int,schema:array}> $sources Imported
 	 *        collections and their Notion schemas, keyed by data source id.
-	 * @return array<string,array[]> Notes keyed by data source id, each
-	 *         `{ property, type, reason, detail }`.
+	 * @param array<string,array>                                 $samples Some rows
+	 *        of each data source with rollups, to read the type of their values.
+	 * @return array<string,array[]>|WP_Error Notes keyed by data source id, each
+	 *         `{ property, type, reason, detail }`, or the first field that
+	 *         couldn't be saved.
 	 */
-	public function create_rollups( array $sources ): array {
+	public function create_rollups( array $sources, array $samples ) {
 		$notes  = array_fill_keys( array_keys( $sources ), array() );
 		$fields = array();
 		foreach ( $sources as $data_source_id => $source ) {
@@ -957,17 +977,32 @@ final class Importer {
 				if ( ! is_array( $prop ) || 'rollup' !== ( $prop['type'] ?? '' ) ) {
 					continue;
 				}
-				// Already in place, from a tick that stopped partway.
-				if ( isset( $fields[ $data_source_id ][ $this->decode_property_id( (string) ( $prop['id'] ?? '' ) ) ] ) ) {
+				$existing = $fields[ $data_source_id ][ $this->decode_property_id( (string) ( $prop['id'] ?? '' ) ) ] ?? null;
+				if ( null !== $existing ) {
+					// In place, from an earlier import or a tick that stopped
+					// partway. One that came in as values becomes a rollup
+					// once Cortext can calculate it, like when the collection
+					// it reads was imported since.
+					if ( 'rollup' !== $existing['type'] ) {
+						$this->create_rollup( $sources, $fields, (string) $data_source_id, (string) $name, $prop, (int) $existing['id'] );
+					}
 					continue;
 				}
 				$note = $this->create_rollup( $sources, $fields, (string) $data_source_id, (string) $name, $prop );
-				if ( null !== $note ) {
-					$notes[ $data_source_id ][] = array(
-						'property' => (string) $name,
-						'type'     => 'rollup',
-					) + $note;
+				if ( null === $note ) {
+					continue;
 				}
+				$field_id = $this->create_field( (string) $name, $prop, self::values_type( $prop, $samples[ $data_source_id ] ?? array() ) );
+				if ( $field_id instanceof WP_Error ) {
+					return $field_id;
+				}
+				// Attached the way the fields endpoint attaches the rollups
+				// Cortext calculates.
+				add_post_meta( (int) $source['collection_id'], 'cortext_fields', (string) $field_id );
+				$notes[ $data_source_id ][] = array(
+					'property' => (string) $name,
+					'type'     => 'rollup',
+				) + $note;
 			}
 		}
 
@@ -983,9 +1018,12 @@ final class Importer {
 	 * @param string $data_source_id The rollup's data source.
 	 * @param string $name           Rollup property name.
 	 * @param array  $prop           Notion rollup property.
+	 * @param int    $values_id      The property it came in as before, with
+	 *                               the values Notion calculated, to turn into
+	 *                               the rollup.
 	 * @return array|null `{ reason, detail }` when it wasn't created.
 	 */
-	private function create_rollup( array $sources, array $fields, string $data_source_id, string $name, array $prop ): ?array {
+	private function create_rollup( array $sources, array $fields, string $data_source_id, string $name, array $prop, int $values_id = 0 ): ?array {
 		$plan = self::rollup_plan( $fields[ $data_source_id ], $prop, $this->related_fields( $sources, $fields ) );
 		if ( isset( $plan['reason'] ) ) {
 			return $plan;
@@ -1003,12 +1041,46 @@ final class Importer {
 
 		// The endpoint turns down calculations that don't fit the property
 		// they read, like a sum of text.
-		$field_id = $this->create_through_endpoint( (int) $sources[ $data_source_id ]['collection_id'], $prop, $params );
-		if ( $field_id instanceof WP_Error ) {
+		$created = $values_id > 0
+			? self::make_rollup( $values_id, $params )
+			: $this->create_through_endpoint( (int) $sources[ $data_source_id ]['collection_id'], $prop, $params );
+		if ( $created instanceof WP_Error ) {
 			return self::rollup_note( 'rollup_target_type', $prop );
 		}
 
 		return null;
+	}
+
+	/**
+	 * Turns a property holding the values of a Notion rollup into the
+	 * rollup, keeping its id so the views showing it still do. The values
+	 * go, since Cortext calculates them from then on. The fields endpoint
+	 * turns it down when a formula reads the property and can't read the
+	 * rollup.
+	 *
+	 * @param int   $field_id Field the rollup came in as.
+	 * @param array $params   Rollup settings, as the fields endpoint takes
+	 *                        them.
+	 * @return true|WP_Error
+	 */
+	private static function make_rollup( int $field_id, array $params ) {
+		$type = (string) get_post_meta( $field_id, 'type', true );
+		update_post_meta( $field_id, 'type', 'rollup' );
+		$request = new \WP_REST_Request( 'POST', "/cortext/v1/fields/{$field_id}/rollup" );
+		$request->set_body_params( $params );
+		$response = rest_do_request( $request );
+		if ( $response->is_error() ) {
+			update_post_meta( $field_id, 'type', $type );
+			return $response->as_error();
+		}
+		delete_post_meta_by_key( Relations::meta_key( $field_id ) );
+		// Deleting by key doesn't tell the index which rows changed, and a
+		// rollup has nothing in it.
+		$index = new FieldValueIndex();
+		if ( $index->can_write() ) {
+			$index->delete_field( $field_id );
+		}
+		return true;
 	}
 
 	/**
@@ -1796,7 +1868,7 @@ final class Importer {
 					}
 					continue;
 				}
-				if ( 'formula' === $mapping['type'] ) {
+				if ( 'formula' === $mapping['type'] || 'rollup' === $mapping['type'] ) {
 					// Cortext calculates these itself.
 					continue;
 				}
@@ -3262,12 +3334,49 @@ final class Importer {
 					return $value ? '1' : '0';
 				}
 				return null === $value ? null : (string) $value;
+			case 'rollup':
+				$rollup = $prop['rollup'] ?? array();
+				switch ( (string) ( $rollup['type'] ?? '' ) ) {
+					case 'number':
+						return is_numeric( $rollup['number'] ?? null ) ? (float) $rollup['number'] : null;
+					case 'date':
+						return $this->cell_value( $rollup, $cortext_type );
+					case 'array':
+						return $this->rollup_list_text( (array) ( $rollup['array'] ?? array() ) );
+				}
+				return null;
+			case 'title':
+				// In a rollup that shows the related rows' titles.
+				return $this->plain_text( $prop['title'] ?? array() );
 		}
 
 		// Defensive default — should never hit for v1 mapped types but
 		// keeps unmapped types from blowing up if mapping changes.
 		unset( $cortext_type );
 		return null;
+	}
+
+	/**
+	 * The values of a rollup that shows each related row's value, like
+	 * their titles, as one line of text. Values Cortext can't name, like
+	 * the pages of a relation, are left out.
+	 *
+	 * @param array $items Notion property values, one per related row.
+	 */
+	private function rollup_list_text( array $items ): ?string {
+		$texts = array();
+		foreach ( $items as $item ) {
+			$value = is_array( $item ) ? $this->cell_value( $item, 'text' ) : null;
+			if ( is_bool( $value ) ) {
+				$value = $value ? __( 'Yes', 'cortext' ) : __( 'No', 'cortext' );
+			}
+			foreach ( (array) $value as $text ) {
+				if ( '' !== trim( (string) $text ) ) {
+					$texts[] = (string) $text;
+				}
+			}
+		}
+		return array() === $texts ? null : implode( ', ', $texts );
 	}
 
 	// ---------------------------------------------------------------

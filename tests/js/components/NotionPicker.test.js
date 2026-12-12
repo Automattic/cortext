@@ -237,7 +237,7 @@ describe( 'NotionPicker', () => {
 								{
 									cause: 'formula_static',
 									label: 'Overdue',
-									detail: '',
+									detail: 'Unknown function: link',
 								},
 							],
 						},
@@ -281,7 +281,7 @@ describe( 'NotionPicker', () => {
 			).toBeVisible();
 			expect(
 				screen.getByText(
-					'“Overdue” will be imported as the values Notion calculated: Cortext can’t run its formula yet.'
+					'“Overdue” will be imported as the values Notion calculated. Cortext can’t run its formula: Unknown function: link'
 				)
 			).toBeVisible();
 

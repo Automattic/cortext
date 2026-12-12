@@ -259,6 +259,23 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->install_in_memory_term_store();
 		$this->install_in_memory_posts_query();
+		// Kept slashed, a collection's data view block isn't found, so each
+		// property added would add the block again and double the content.
+		$this->install_final_post_storage();
+		// WorDBless can't update an option holding text other than ASCII,
+		// and the report keeps why each formula came in as values, which
+		// quotes the names it couldn't find.
+		add_filter(
+			'gettext_cortext',
+			fn( string $text ): string => $this->with_formulas || $this->with_relation_formulas ? strtr(
+				$text,
+				array(
+					'“' => '"',
+					'”' => '"',
+					'’' => "'",
+				)
+			) : $text
+		);
 
 		$trait_taxonomy = new TraitTaxonomy();
 		add_action( 'added_post_meta', array( $trait_taxonomy, 'sync_term_on_meta_change' ), 10, 4 );
@@ -318,6 +335,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		remove_filter( 'pre_http_request', array( $this, 'fake_notion' ), 10 );
 		remove_filter( 'users_pre_query', array( $this, 'answer_user_search' ), 10 );
 		remove_all_filters( 'cortext_notion_content_tick_seconds' );
+		remove_all_filters( 'gettext_cortext' );
 		$this->uninstall_database_slashing();
 		remove_all_actions( 'add_attachment' );
 		$this->uninstall_fake_notion_files();
@@ -2907,6 +2925,9 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( 'number', get_post_meta( $sum, 'rollup_target_type', true ) );
 		$this->assertSame( 'count', get_post_meta( $this->field_named( $tasks, 'Project count' ), 'rollup_aggregator', true ) );
 
+		$names = $this->field_named( $projects, 'Task names' );
+		$this->assertSame( 'text', get_post_meta( $names, 'type', true ), 'A list of titles comes in as text.' );
+		$this->assertSame( 'number', get_post_meta( $this->field_named( $projects, 'Notes total' ), 'type', true ) );
 		$this->assertSame(
 			array(
 				array(
@@ -2930,10 +2951,15 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 					'detail' => 'Notes',
 				),
 			),
-			$this->property_causes( $started['job_id'], $projects )
+			$this->property_causes( $started['job_id'], $projects, Report::VALUES_ONLY ),
+			'Rollups Cortext can’t calculate come in as the values Notion calculated.'
 		);
 
 		$this->assertSame( 'done', $this->tick_until_done( $started['job_id'] )['status'] );
+		$apollo = $this->row_id( 'project-1' );
+		$this->assertSame( sprintf( 'Task %s, Task %s', self::row_page_id( 1, 1 ), self::row_page_id( 1, 2 ) ), get_post_meta( $apollo, Relations::meta_key( $names ), true ) );
+		$this->assertEquals( 4, get_post_meta( $apollo, Relations::meta_key( $this->field_named( $projects, 'Notes total' ) ), true ) );
+		$this->assertSame( '', (string) get_post_meta( $apollo, Relations::meta_key( $this->field_named( $projects, 'Total estimate' ) ), true ), 'A rollup Cortext calculates keeps nothing.' );
 	}
 
 	public function test_checkbox_rollups_keep_their_calculation(): void {
@@ -2992,7 +3018,7 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame( '0', get_post_meta( $parent, 'relation_multiple', true ) );
 		$this->assertSame( (string) $related, (string) get_post_meta( $parent, 'relation_reverse_field_id', true ) );
 		$this->assertSame(
-			array( 'Tasks', 'Task count', 'Total estimate', 'Parent', 'Related Projects' ),
+			array( 'Tasks', 'Task count', 'Total estimate', 'Done', 'Files', 'Task names', 'Notes total', 'Parent', 'Related Projects' ),
 			array_map( static fn( int $id ): string => (string) get_post_field( 'post_title', $id ), Document::collection_field_ids( $projects ) ),
 			'Properties keep the Notion order, with the new reverse property last.'
 		);
@@ -3017,30 +3043,31 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 					'label'  => 'Project',
 					'detail' => 'Projects',
 				),
+			),
+			$this->property_causes( $started['job_id'], $started['document_id'] ),
+			'The relation names the collection it links to.'
+		);
+		$this->assertSame(
+			array(
 				array(
 					'cause'  => 'rollup_relation_skipped',
 					'label'  => 'Project count',
 					'detail' => 'Project',
 				),
 			),
-			$this->property_causes( $started['job_id'], $started['document_id'] ),
-			'The relation names the collection it links to, and the rollup the relation it reads.'
+			$this->property_causes( $started['job_id'], $started['document_id'], Report::VALUES_ONLY ),
+			'The rollup comes in as its values, naming the relation it reads.'
 		);
 		$this->assertSame(
 			array( 'Signed off' ),
 			$this->job_report( $started['job_id'] )[ Report::UNSUPPORTED_PROPERTY ]['documents'][ $started['document_id'] ]['labels'],
 			'Only the property Cortext has no match for is listed as one it doesn\'t have.'
 		);
+		$skipped = (array) $properties_done['collections'][0]['skipped'];
+		$this->assertSame( array( 'relation' => 1 ), $skipped[ Report::PROPERTY_NOT_IMPORTED ]['kinds'], 'They count for the collection too.' );
+		$this->assertSame( array( 'rollup' => 1 ), $skipped[ Report::VALUES_ONLY ]['kinds'] );
 		$this->assertSame(
-			array(
-				'relation' => 1,
-				'rollup'   => 1,
-			),
-			( (array) $properties_done['collections'][0]['skipped'] )[ Report::PROPERTY_NOT_IMPORTED ]['kinds'],
-			'They count for the collection too.'
-		);
-		$this->assertSame(
-			array( 'Estimate', 'Notes' ),
+			array( 'Estimate', 'Notes', 'Project count' ),
 			array_map( static fn( int $id ): string => (string) get_post_field( 'post_title', $id ), Document::collection_field_ids( $started['document_id'] ) )
 		);
 		$this->assertSame( 'content', $this->tick( $started['job_id'] )['phase'], 'No links to write.' );
@@ -3052,6 +3079,9 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$projects_job         = $this->start_import( array( self::PROJECTS_SOURCE_ID ) );
 		$this->tick_until_done( $projects_job['job_id'] );
 		$projects = $projects_job['document_id'];
+		$estimate = $this->field_named( $projects, 'Total estimate' );
+		$this->assertSame( 'number', get_post_meta( $estimate, 'type', true ), 'Without Tasks, the rollup comes in as its values.' );
+		$this->assertEquals( 4, get_post_meta( $this->row_id( 'project-1' ), Relations::meta_key( $this->field_named( $projects, 'Notes total' ) ), true ) );
 
 		$started = $this->start_import();
 		$this->assertSame( array(), $this->tick( $started['job_id'] )['notes'] );
@@ -3081,7 +3111,33 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 
 		$this->assertSame( $fields, Document::collection_field_ids( $tasks ), 'No second pair.' );
 		$this->assertSame( array( $task_1, $task_2 ), Relations::relation_values( $project_1, $tasks_field ) );
-		$this->assertSame( (string) $this->field_named( $tasks, 'Estimate' ), (string) get_post_meta( $this->field_named( $projects, 'Total estimate' ), 'rollup_target_field_id', true ) );
+		$this->assertSame( $estimate, $this->field_named( $projects, 'Total estimate' ), 'The values become the rollup, so views showing them keep it.' );
+		$this->assertSame( 'rollup', get_post_meta( $estimate, 'type', true ) );
+		$this->assertSame( (string) $this->field_named( $tasks, 'Estimate' ), (string) get_post_meta( $estimate, 'rollup_target_field_id', true ) );
+		$this->assertSame( '', (string) get_post_meta( $project_1, Relations::meta_key( $estimate ), true ), 'Cortext calculates it from then on.' );
+	}
+
+	public function test_values_a_formula_reads_stay_values_until_formulas_can_read_rollups(): void {
+		$this->with_relations = true;
+		$this->query_pages    = 1;
+		$projects_job         = $this->start_import( array( self::PROJECTS_SOURCE_ID ) );
+		$this->tick_until_done( $projects_job['job_id'] );
+		$projects = $projects_job['document_id'];
+		$estimate = $this->field_named( $projects, 'Total estimate' );
+		$request  = new WP_REST_Request( 'POST', "/cortext/v1/collections/{$projects}/fields" );
+		$request->set_body_params(
+			array(
+				'title'      => 'Twice the estimate',
+				'type'       => 'formula',
+				'expression' => 'prop("Total estimate") * 2',
+			)
+		);
+		$this->assertSame( 201, rest_do_request( $request )->get_status() );
+
+		$this->tick_until_done( $this->start_import( array( self::DATA_SOURCE_ID, self::PROJECTS_SOURCE_ID ) )['job_id'] );
+
+		$this->assertSame( 'number', get_post_meta( $estimate, 'type', true ), 'Turning it into a rollup would break the formula reading it.' );
+		$this->assertEquals( 6, get_post_meta( $this->row_id( 'project-1' ), Relations::meta_key( $estimate ), true ) );
 	}
 
 	public function test_a_collection_imported_later_pairs_with_one_imported_before(): void {
@@ -3397,16 +3453,18 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$this->assertSame(
 			array(
 				array(
-					'cause' => 'formula_static',
-					'label' => 'Overdue',
+					'cause'  => 'formula_static',
+					'label'  => 'Overdue',
+					'detail' => 'Unknown function: link',
 				),
 				array(
-					'cause' => 'formula_static',
-					'label' => 'Age',
+					'cause'  => 'formula_static',
+					'label'  => 'Age',
+					'detail' => 'It reads a Notion property Cortext doesn\'t have.',
 				),
 			),
 			$this->property_causes( $started['job_id'], $tasks, Report::VALUES_ONLY ),
-			'An import doesn\'t keep when a page was made, so Age keeps its values.'
+			'An import doesn\'t keep when a page was made, so Age keeps its values. Each says why.'
 		);
 		$this->assertNotContains(
 			'formula',
@@ -5115,6 +5173,40 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				'type'     => 'relation',
 				'relation' => array_map( static fn( string $page ): array => array( 'id' => $page ), (array) $parents ),
 				'has_more' => false,
+			);
+			// What Notion calculated for the rollups Cortext can't.
+			$properties['Task names']     = array(
+				'id'     => 'tn',
+				'type'   => 'rollup',
+				'rollup' => array(
+					'type'     => 'array',
+					'function' => 'show_original',
+					'array'    => array_map(
+						static fn( string $page ): array => array(
+							'type'  => 'title',
+							'title' => array( array( 'plain_text' => "Task {$page}" ) ),
+						),
+						$tasks
+					),
+				),
+			);
+			$properties['Total estimate'] = array(
+				'id'     => 'qZ%5Bg',
+				'type'   => 'rollup',
+				'rollup' => array(
+					'type'     => 'number',
+					'function' => 'sum',
+					'number'   => 3 * count( $tasks ),
+				),
+			);
+			$properties['Notes total']    = array(
+				'id'     => 'nt',
+				'type'   => 'rollup',
+				'rollup' => array(
+					'type'     => 'number',
+					'function' => 'sum',
+					'number'   => 2 * count( $tasks ),
+				),
 			);
 		}
 
