@@ -60,6 +60,10 @@ final class FakeSource implements Source {
 		return 'https://example.com/' . $config['name'];
 	}
 
+	public function row_url( array $config, string $id ): string {
+		return '';
+	}
+
 	public function stale_after(): int {
 		return 300;
 	}

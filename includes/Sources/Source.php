@@ -59,6 +59,15 @@ interface Source {
 	public function url( array $config ): string;
 
 	/**
+	 * Where opening a row takes you instead of the row's own page, or an
+	 * empty string to open the row in Cortext.
+	 *
+	 * @param array  $config Settings the collection was created with.
+	 * @param string $id     The row's id in the source.
+	 */
+	public function row_url( array $config, string $id ): string;
+
+	/**
 	 * Seconds after a sync before opening the collection syncs it again, or
 	 * 0 when it never goes stale, as with a source that keeps its rows
 	 * current as they change.
