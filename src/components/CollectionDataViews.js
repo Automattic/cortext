@@ -60,6 +60,7 @@ import CalendarLayout from './calendar/CalendarLayout';
 import TimelineLayout from './timeline/TimelineLayout';
 import DateFieldSettings from './dateLayouts/DateFieldSettings';
 import { resolveDateField, resolveEndField } from './dateLayouts/dateRows';
+import { resolveColorField } from './dateLayouts/colorBy';
 import { postRowReorder } from './rowsManualOrder';
 import {
 	BOARD_LAYOUT_TYPE,
@@ -2601,6 +2602,11 @@ export default function CollectionDataViews( {
 															withWeekends={
 																isCalendarLayout
 															}
+															colorField={ resolveColorField(
+																availableFields,
+																view?.layout
+																	?.colorField
+															) }
 															weekends={
 																view?.layout
 																	?.weekends !==

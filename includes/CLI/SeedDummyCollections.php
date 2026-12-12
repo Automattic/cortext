@@ -4597,7 +4597,8 @@ final class SeedDummyCollections {
 										array(
 											'calendar' => array(
 												'dateField' => 'Due',
-												'cards' => array( 'Status' ),
+												'colorBy' => 'Status',
+												'cards'   => array( 'Status' ),
 											),
 										)
 									)
@@ -4613,6 +4614,7 @@ final class SeedDummyCollections {
 											'timeline' => array(
 												'dateField' => 'Kickoff',
 												'endField' => 'Due',
+												'colorBy'  => 'Priority',
 												'cards'    => array( 'Priority' ),
 											),
 										)
@@ -5494,7 +5496,7 @@ final class SeedDummyCollections {
 	 *                                           `board` (`groupBy` title, optional
 	 *                                           `statusColumns` and `cards` titles),
 	 *                                           `calendar` (`dateField` title, optional
-	 *                                           `scale`, `weekends` and `cards` titles),
+	 *                                           `scale`, `weekends`, `colorBy` and `cards` titles),
 	 *                                           `timeline` (`dateField` title, optional
 	 *                                           `endField`, `scale` and `cards` titles).
 	 * @return array<string,mixed>
@@ -5529,6 +5531,9 @@ final class SeedDummyCollections {
 			}
 			if ( false === ( $spec[ $type ]['weekends'] ?? true ) ) {
 				$layout['weekends'] = false;
+			}
+			if ( isset( $spec[ $type ]['colorBy'] ) ) {
+				$layout['colorField'] = $id( $spec[ $type ]['colorBy'] );
 			}
 			$view['type']         = $type;
 			$view['layoutByType'] = array( $type => $layout );

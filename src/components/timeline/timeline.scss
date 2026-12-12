@@ -323,6 +323,17 @@
 		}
 	}
 
+	// A bar colored after an option takes the option's colors.
+	&__bar.is-colored {
+		border-color: transparent;
+		// The option colors are see-through; white under them keeps what's
+		// behind from showing.
+		background:
+			linear-gradient(var(--cortext-item-bg), var(--cortext-item-bg)),
+			$white;
+		color: var(--cortext-item-fg);
+	}
+
 	// A milestone is a diamond in the middle of its day.
 	&__bar.is-milestone {
 		min-width: 0;
@@ -342,6 +353,11 @@
 			border-radius: 2px;
 			background: $white;
 			transform: translate(-50%, -50%) rotate(45deg);
+		}
+
+		&.is-colored::before {
+			border-color: var(--cortext-item-fg);
+			background: var(--cortext-item-bg);
 		}
 	}
 

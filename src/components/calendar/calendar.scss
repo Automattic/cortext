@@ -187,6 +187,17 @@
 		}
 	}
 
+	// A card colored after an option takes the option's colors.
+	&__card.is-colored {
+		border-color: transparent;
+		// The option colors are see-through; white under them keeps what's
+		// behind from showing.
+		background:
+			linear-gradient(var(--cortext-item-bg), var(--cortext-item-bg)),
+			$white;
+		color: var(--cortext-item-fg);
+	}
+
 	&__item.continues-before &__card {
 		border-start-start-radius: 0;
 		border-end-start-radius: 0;
