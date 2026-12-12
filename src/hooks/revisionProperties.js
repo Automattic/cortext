@@ -1,0 +1,119 @@
+import { store as coreStore } from '@wordpress/core-data';
+import { store as editorStore } from '@wordpress/editor';
+
+import { unlock } from '../lock-unlock';
+
+export const BASE_REVISION_FIELDS = [
+	'id',
+	'date',
+	'modified',
+	'author',
+	'meta',
+	'featured_media',
+	'cortext_carries_meta',
+	'title.raw',
+	'excerpt.raw',
+	'content.raw',
+];
+
+// One revision at a time also carries its relations and files formatted for
+// display; the revisions list leaves them out so it stays cheap.
+export function revisionRecordQuery( revisionKey = 'id' ) {
+	return {
+		context: 'edit',
+		_fields: [
+			...new Set( [
+				...BASE_REVISION_FIELDS,
+				'cortext_hydrated_meta',
+				revisionKey,
+			] ),
+		].join(),
+	};
+}
+
+export function revisionIdentifier( revision, revisionKey = 'id' ) {
+	return revision?.[ revisionKey ] ?? revision?.id;
+}
+
+function propertyMeta( meta ) {
+	return Object.fromEntries(
+		Object.entries( meta ?? {} ).filter(
+			( [ key ] ) =>
+				key.startsWith( 'field-' ) || key.startsWith( 'place-coords-' )
+		)
+	);
+}
+
+/**
+ * The property values a revision stored: its fields and place coordinates,
+ * plus its relations and files formatted for display. Null for revisions
+ * saved before properties were kept, which hold no values to show (a restore
+ * leaves properties alone for them too).
+ *
+ * @param {?Object} revision Revision record.
+ * @return {?Object} `{ meta, hydratedMeta }`, or null.
+ */
+export function revisionPropertyValues( revision ) {
+	if ( ! revision || revision.cortext_carries_meta === false ) {
+		return null;
+	}
+	return {
+		meta: propertyMeta( revision.meta ),
+		hydratedMeta: revision.cortext_hydrated_meta ?? {},
+	};
+}
+
+/**
+ * Selector form for code outside React, like block bindings: the property
+ * values of the revision being previewed, or null outside a preview.
+ *
+ * @param {Function} select   Registry select function.
+ * @param {string}   postType Document post type.
+ * @param {number}   postId   Document ID.
+ * @return {?Object} `{ meta, hydratedMeta }`, or null.
+ */
+export function selectRevisionPropertyValues( select, postType, postId ) {
+	const editor = unlock( select( editorStore ) );
+	if ( ! editor.isRevisionsMode?.() ) {
+		return null;
+	}
+	const core = select( coreStore );
+	const revisionKey =
+		core.getEntityConfig?.( 'postType', postType )?.revisionKey || 'id';
+	const current = editor.getCurrentRevision?.();
+	const revisionId =
+		revisionIdentifier( current, revisionKey ) ??
+		editor.getCurrentRevisionId?.();
+	const record = revisionId
+		? core.getRevision?.(
+				'postType',
+				postType,
+				postId,
+				revisionId,
+				revisionRecordQuery( revisionKey )
+		  )
+		: null;
+	return revisionPropertyValues( record ?? current );
+}
+
+/**
+ * A row record with a previewed revision's property values in place of its
+ * own.
+ *
+ * @param {?Object} record Row record.
+ * @param {?Object} values Output of `revisionPropertyValues()`.
+ * @return {?Object} The record, unchanged when `values` is null.
+ */
+export function withRevisionPropertyValues( record, values ) {
+	if ( ! values ) {
+		return record;
+	}
+	return {
+		...record,
+		meta: { ...record?.meta, ...values.meta },
+		cortext_hydrated_meta: {
+			...record?.cortext_hydrated_meta,
+			...values.hydratedMeta,
+		},
+	};
+}

@@ -15,19 +15,14 @@ import { selectCurrentPostReadOnlyState } from '../documents/readOnlyStore';
 import { notifyBacklinksChanged } from './backlinksInvalidation';
 import { notifyDocumentRecordChanged } from './documentRecordInvalidation';
 import { notifyCollectionRowsChanged } from './rowInvalidation';
+import {
+	BASE_REVISION_FIELDS,
+	revisionIdentifier,
+	revisionPropertyValues,
+	revisionRecordQuery,
+} from './revisionProperties';
 
-const BASE_REVISION_FIELDS = [
-	'id',
-	'date',
-	'modified',
-	'author',
-	'meta',
-	'featured_media',
-	'cortext_carries_meta',
-	'title.raw',
-	'excerpt.raw',
-	'content.raw',
-];
+export { revisionRecordQuery };
 
 function hasOwnProperty( object, key ) {
 	return Object.prototype.hasOwnProperty.call( object ?? {}, key );
@@ -53,21 +48,6 @@ export function revisionFeaturedMedia( revision, fallback = 0 ) {
 		: revisionMetaValue( revision, '_thumbnail_id', fallback );
 
 	return Number( value ) || 0;
-}
-
-// One revision at a time also carries its relations and files formatted for
-// display; the revisions list leaves them out so it stays cheap.
-export function revisionRecordQuery( revisionKey = 'id' ) {
-	return {
-		context: 'edit',
-		_fields: [
-			...new Set( [
-				...BASE_REVISION_FIELDS,
-				'cortext_hydrated_meta',
-				revisionKey,
-			] ),
-		].join(),
-	};
 }
 
 export function revisionIconChanged( currentRevision, previousRevision ) {
@@ -103,10 +83,6 @@ export function revisionIdentityRecord(
 	}
 
 	return currentRevision;
-}
-
-function revisionIdentifier( revision, revisionKey = 'id' ) {
-	return revision?.[ revisionKey ] ?? revision?.id;
 }
 
 function useRevisionRecord( { postId, postType, revisionId, revisionKey } ) {
@@ -218,11 +194,9 @@ export function useRevisionedDocumentIdentity( {
 	};
 }
 
-// The property values to show while a revision is previewed: the fields and
-// place coordinates it stored, and, with changes shown, the values of the
-// revision before it. Null outside a revision preview and for revisions saved
-// before properties were kept, which hold no values to show (a restore leaves
-// properties alone for them too).
+// The property values to show while a revision is previewed, as
+// `revisionPropertyValues()` gives them, and, with changes shown, the values of
+// the revision before it. Null outside a revision preview.
 export function useRevisionedProperties( { postId, postType } = {} ) {
 	const {
 		currentRevision,
@@ -243,32 +217,19 @@ export function useRevisionedProperties( { postId, postType } = {} ) {
 	const revision = record ?? currentRevision;
 
 	return useMemo( () => {
-		if (
-			! isRevisionsMode ||
-			! revision ||
-			revision.cortext_carries_meta === false
-		) {
+		const values = isRevisionsMode
+			? revisionPropertyValues( revision )
+			: null;
+		if ( ! values ) {
 			return null;
 		}
 		return {
-			meta: propertyMeta( revision.meta ),
-			hydratedMeta: revision.cortext_hydrated_meta ?? {},
-			previousMeta:
-				isShowingRevisionDiff &&
-				previousRevision?.cortext_carries_meta !== false
-					? propertyMeta( previousRevision?.meta )
-					: null,
+			...values,
+			previousMeta: isShowingRevisionDiff
+				? revisionPropertyValues( previousRevision )?.meta ?? null
+				: null,
 		};
 	}, [ isRevisionsMode, isShowingRevisionDiff, previousRevision, revision ] );
-}
-
-function propertyMeta( meta ) {
-	return Object.fromEntries(
-		Object.entries( meta ?? {} ).filter(
-			( [ key ] ) =>
-				key.startsWith( 'field-' ) || key.startsWith( 'place-coords-' )
-		)
-	);
 }
 
 export function revisionQuery( revisionKey = 'id', order = 'desc' ) {
