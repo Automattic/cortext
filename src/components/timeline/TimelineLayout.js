@@ -14,7 +14,7 @@ import {
 } from '@wordpress/components';
 import { useInstanceId } from '@wordpress/compose';
 import { speak } from '@wordpress/a11y';
-import { __, isRTL, sprintf } from '@wordpress/i18n';
+import { __, _n, isRTL, sprintf } from '@wordpress/i18n';
 import { closeSmall, plus } from '@wordpress/icons';
 
 import { getReadOnlyState } from '../../documents/readOnly';
@@ -41,7 +41,7 @@ import TimelineView, {
 	rangeLabel,
 } from './TimelineView';
 import { barGeometry, dayAtOffset } from './timelineGeometry';
-import { blockersOf } from './timelineDependencies';
+import { blockedMoves, blockersOf } from './timelineDependencies';
 import { colorStyle } from '../dateLayouts/colorBy';
 
 // A pointer that moves less than this opens the row instead of moving it.
@@ -582,7 +582,15 @@ export default function TimelineLayout( {
 	onChangeDependencies,
 	...props
 } ) {
-	const { fields, layout, view, rows, dependencyField } = props;
+	const {
+		fields,
+		layout,
+		view,
+		rows,
+		dependencyField,
+		dependencyShift,
+		showArrows = true,
+	} = props;
 	const dateField = resolveDateField( fields, layout?.dateField );
 	const endField = resolveEndField( fields, layout?.endField, dateField );
 	const type = dateFieldType( dateField );
@@ -614,12 +622,13 @@ export default function TimelineLayout( {
 		[ titleField ]
 	);
 	// Documents wait on others, by a pointer or a keyboard, when the
-	// collection has dependencies and the document can be edited.
+	// collection has dependencies, the view shows them and the document can
+	// be edited.
 	const canLink = useCallback(
 		( row ) =>
-			Boolean( onChangeDependencies && dependencyField ) &&
+			Boolean( onChangeDependencies && dependencyField && showArrows ) &&
 			getReadOnlyState( row ) === null,
-		[ dependencyField, onChangeDependencies ]
+		[ dependencyField, onChangeDependencies, showArrows ]
 	);
 	const link = useCallback(
 		( blocked, blocker ) => {
@@ -678,9 +687,9 @@ export default function TimelineLayout( {
 		[ editable, onMoveRow ]
 	);
 	// Saves the values that changed, one property at a time, and says the
-	// row's new dates.
+	// row's new dates, then `also`. A `quiet` save says nothing.
 	const save = useCallback(
-		( row, values ) => {
+		( row, values, { quiet = false, also = '' } = {} ) => {
 			const changed = Object.entries( values ).filter(
 				( [ fieldId, value ] ) => row.meta?.[ fieldId ] !== value
 			);
@@ -689,6 +698,9 @@ export default function TimelineLayout( {
 			}
 			for ( const [ fieldId, value ] of changed ) {
 				onMoveRow( row, fieldId, value );
+			}
+			if ( quiet ) {
+				return;
 			}
 			const days = rowDays(
 				{ ...row, meta: { ...row.meta, ...values } },
@@ -700,17 +712,57 @@ export default function TimelineLayout( {
 				__( '(untitled)', 'cortext' );
 			if ( days ) {
 				speak(
-					sprintf(
-						/* translators: 1: document title, 2: its dates */
-						__( '%1$s: %2$s.', 'cortext' ),
-						title,
-						rangeLabel( days )
-					)
+					[
+						sprintf(
+							/* translators: 1: document title, 2: its dates */
+							__( '%1$s: %2$s.', 'cortext' ),
+							title,
+							rangeLabel( days )
+						),
+						also,
+					]
+						.filter( Boolean )
+						.join( ' ' )
 				);
 			}
 		},
 		[ dateField, endField, onMoveRow, titleField ]
 	);
+	// The values of a row moved by `days`, or with one of its ends moved
+	// (`mode` 'start' or 'end').
+	const movedValues = useCallback(
+		( row, mode, days ) => {
+			const start = dateField.getValue( { item: row } );
+			if ( ! endField ) {
+				return {
+					[ dateField.id ]:
+						mode === 'move'
+							? shiftDateValue( start, type, days )
+							: shiftDateEdge( start, type, mode, days ),
+				};
+			}
+			const next = shiftDatePair(
+				{ start, end: endField.getValue( { item: row } ) },
+				{ startType: type, endType },
+				rowDays( row, dateField, endField ),
+				mode,
+				days
+			);
+			return { [ dateField.id ]: next.start, [ endField.id ]: next.end };
+		},
+		[ dateField, endField, endType, type ]
+	);
+	// Each row's days, for the bars that move with the one moved.
+	const entries = useMemo( () => {
+		const byRow = new Map();
+		for ( const row of rows ) {
+			const days = dateField && rowDays( row, dateField, endField );
+			if ( days ) {
+				byRow.set( row.id, days );
+			}
+		}
+		return byRow;
+	}, [ rows, dateField, endField ] );
 	// The values for a range from `start` to `end`.
 	const rangeValues = useCallback(
 		( start, end ) =>
@@ -738,28 +790,42 @@ export default function TimelineLayout( {
 			unlink,
 			instructionsId,
 			canCreate: Boolean( onCreateRow ),
+			// Moves a bar or one of its ends, and the bars that wait on it
+			// as the collection's dependencies say.
 			change: ( row, mode, days ) => {
-				const start = dateField.getValue( { item: row } );
-				if ( ! endField ) {
-					save( row, {
-						[ dateField.id ]:
-							mode === 'move'
-								? shiftDateValue( start, type, days )
-								: shiftDateEdge( start, type, mode, days ),
+				const values = movedValues( row, mode, days );
+				const moves = blockedMoves( {
+					rows,
+					entries,
+					field: dependencyField,
+					movedId: row.id,
+					moved: rowDays(
+						{ ...row, meta: { ...row.meta, ...values } },
+						dateField,
+						endField
+					),
+					mode: dependencyShift,
+					canMove,
+				} );
+				for ( const move of moves ) {
+					const blocked = rowsById.get( move.id );
+					save( blocked, movedValues( blocked, 'move', move.days ), {
+						quiet: true,
 					} );
-					return;
 				}
-				const entry = rowDays( row, dateField, endField );
-				const next = shiftDatePair(
-					{ start, end: endField.getValue( { item: row } ) },
-					{ startType: type, endType },
-					entry,
-					mode,
-					days
-				);
-				save( row, {
-					[ dateField.id ]: next.start,
-					[ endField.id ]: next.end,
+				save( row, values, {
+					also: moves.length
+						? sprintf(
+								/* translators: %d: how many documents moved */
+								_n(
+									'Moved %d document that waits on it.',
+									'Moved %d documents that wait on it.',
+									moves.length,
+									'cortext'
+								),
+								moves.length
+						  )
+						: '',
 				} );
 			},
 			giveDates: ( row, start, end ) =>
@@ -785,19 +851,21 @@ export default function TimelineLayout( {
 			canMove,
 			dateField,
 			dependencyField,
+			dependencyShift,
+			entries,
+			movedValues,
 			link,
+			rows,
 			rowsById,
 			titleOf,
 			unlink,
 			editable,
 			endField,
-			endType,
 			groupField,
 			instructionsId,
 			onCreateRow,
 			rangeValues,
 			save,
-			type,
 		]
 	);
 

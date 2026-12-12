@@ -23,8 +23,19 @@ use WP_Error;
 
 final class Dependencies {
 
-	/** Collection meta: `{ field }`, the relation property that lists what each document waits on. */
+	/**
+	 * Collection meta: `{ field, shift }`. `field` is the relation property
+	 * that lists what each document waits on; `shift` is what happens to the
+	 * documents that wait on one when it moves on the timeline.
+	 */
 	public const META_KEY = 'cortext_dependencies';
+
+	/**
+	 * How the documents that wait on one move with it: pushed only as far as
+	 * they need to start after it ends (the default), moved by as much to
+	 * keep the time between them, or left where they are.
+	 */
+	public const SHIFT_MODES = array( 'overlap', 'keep_gap', 'none' );
 
 	/**
 	 * Returns the property that lists what each document waits on, or 0 when
@@ -133,13 +144,21 @@ final class Dependencies {
 	 * collection to itself is checked where it's read, by `field_id()`.
 	 *
 	 * @param mixed $value Raw meta value.
-	 * @return array{field:int}|array{}
+	 * @return array{field:int,shift?:string}|array{}
 	 */
 	public static function sanitize( mixed $value ): array {
 		if ( is_object( $value ) ) {
 			$value = (array) $value;
 		}
 		$field_id = is_array( $value ) ? absint( $value['field'] ?? 0 ) : 0;
-		return $field_id > 0 ? array( 'field' => $field_id ) : array();
+		if ( $field_id < 1 ) {
+			return array();
+		}
+		$setting = array( 'field' => $field_id );
+		$shift   = $value['shift'] ?? '';
+		if ( in_array( $shift, self::SHIFT_MODES, true ) && 'overlap' !== $shift ) {
+			$setting['shift'] = $shift;
+		}
+		return $setting;
 	}
 }

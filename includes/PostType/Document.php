@@ -436,6 +436,10 @@ final class Document {
 							'field' => array(
 								'type' => 'integer',
 							),
+							'shift' => array(
+								'type' => 'string',
+								'enum' => Dependencies::SHIFT_MODES,
+							),
 						),
 						'additionalProperties' => false,
 					),

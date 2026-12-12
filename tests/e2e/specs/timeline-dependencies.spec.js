@@ -377,6 +377,41 @@ test.describe( 'Timeline dependencies', () => {
 		await expect.poll( blockerIds ).toEqual( [ fixture.rows[ 1 ].id ] );
 	} );
 
+	test( 'pushes what waits on a document when it moves', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		fixture = await createFixture( requestUtils, { dependencies: true } );
+		const [ , build, launch ] = fixture.rows;
+		await admin.visitAdminPage(
+			'admin.php',
+			`page=cortext&p=/${ fixture.page.id }`
+		);
+		const canvas = page.frameLocator( '[name="editor-canvas"]' );
+		const dates = async ( row ) => {
+			const record = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ row.id }`,
+				params: { context: 'edit' },
+			} );
+			return record.meta[ fixture.datesKey ];
+		};
+
+		// A week later, Design ends after Build starts: Build starts the day
+		// after Design ends, and Launch the day after Build ends.
+		await canvas.getByRole( 'button', { name: 'Move Design' } ).focus();
+		await page.keyboard.press( 'Shift+ArrowRight' );
+		await expect
+			.poll( () => dates( build ) )
+			.toBe( `${ daysFromToday( 9 ) }/${ daysFromToday( 13 ) }` );
+		await expect
+			.poll( () => dates( launch ) )
+			.toBe( `${ daysFromToday( 14 ) }/${ daysFromToday( 16 ) }` );
+		await expect(
+			canvas.locator( '.cortext-timeline__arrow.is-late' )
+		).toHaveCount( 0 );
+	} );
+
 	test( 'turns dependencies on from the timeline', async ( {
 		admin,
 		page,

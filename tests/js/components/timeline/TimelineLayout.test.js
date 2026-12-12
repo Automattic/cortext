@@ -280,7 +280,7 @@ describe( 'TimelineLayout dependencies', () => {
 			id: 4,
 			title: 'Research',
 			status: 'private',
-			meta: { 'field-1': '2026-11-20/2026-11-28' },
+			meta: { 'field-1': '2026-11-30/2026-12-05' },
 		},
 		{
 			id: 2,
@@ -413,6 +413,83 @@ describe( 'TimelineLayout dependencies', () => {
 			'field-7',
 			[]
 		);
+	} );
+
+	it( 'pushes what waits on a bar moved past its start', () => {
+		const onMoveRow = jest.fn();
+		renderLayout( {
+			view: { fields: [], layout: {} },
+			fields: [ ...fields, blockedBy ],
+			rows: planned,
+			dependencyField: blockedBy,
+			dependencyShift: 'overlap',
+			onChangeDependencies: jest.fn(),
+			onMoveRow,
+		} );
+		// A week later, Research ends on December 12th, so Build starts the
+		// day after.
+		fireEvent.keyDown(
+			screen.getByRole( 'button', { name: 'Move Research' } ),
+			{ key: 'ArrowRight', shiftKey: true }
+		);
+		expect( onMoveRow ).toHaveBeenCalledWith(
+			expect.objectContaining( { id: 3 } ),
+			'field-1',
+			'2026-12-13/2026-12-17'
+		);
+		expect( onMoveRow ).toHaveBeenCalledWith(
+			expect.objectContaining( { id: 4 } ),
+			'field-1',
+			'2026-12-07/2026-12-12'
+		);
+	} );
+
+	it( 'still pushes what waits on a bar in a view that hides the arrows', () => {
+		const onMoveRow = jest.fn();
+		renderLayout( {
+			view: { fields: [], layout: {} },
+			fields: [ ...fields, blockedBy ],
+			rows: planned,
+			dependencyField: blockedBy,
+			dependencyShift: 'overlap',
+			showArrows: false,
+			onChangeDependencies: jest.fn(),
+			onMoveRow,
+		} );
+		expect(
+			document.querySelector( '.cortext-timeline__arrow' )
+		).toBeNull();
+		expect(
+			screen.queryByRole( 'button', { name: 'What Build waits on' } )
+		).toBeNull();
+
+		fireEvent.keyDown(
+			screen.getByRole( 'button', { name: 'Move Research' } ),
+			{ key: 'ArrowRight', shiftKey: true }
+		);
+		expect( onMoveRow ).toHaveBeenCalledWith(
+			expect.objectContaining( { id: 3 } ),
+			'field-1',
+			'2026-12-13/2026-12-17'
+		);
+	} );
+
+	it( 'leaves what waits on a bar when the collection says so', () => {
+		const onMoveRow = jest.fn();
+		renderLayout( {
+			view: { fields: [], layout: {} },
+			fields: [ ...fields, blockedBy ],
+			rows: planned,
+			dependencyField: blockedBy,
+			dependencyShift: 'none',
+			onChangeDependencies: jest.fn(),
+			onMoveRow,
+		} );
+		fireEvent.keyDown(
+			screen.getByRole( 'button', { name: 'Move Research' } ),
+			{ key: 'ArrowRight', shiftKey: true }
+		);
+		expect( onMoveRow ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'removes the dependency an arrow stands for', async () => {

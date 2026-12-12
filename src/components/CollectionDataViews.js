@@ -65,7 +65,10 @@ import { placeRow } from './board/boardMoves';
 import CalendarLayout from './calendar/CalendarLayout';
 import TimelineLayout from './timeline/TimelineLayout';
 import DependencySettings from './timeline/DependencySettings';
-import { resolveDependencyField } from './timeline/timelineDependencies';
+import {
+	resolveDependencyField,
+	shiftMode,
+} from './timeline/timelineDependencies';
 import DateFieldSettings from './dateLayouts/DateFieldSettings';
 import { resolveDateField, resolveEndField } from './dateLayouts/dateRows';
 import { resolveColorField } from './dateLayouts/colorBy';
@@ -2482,12 +2485,12 @@ export default function CollectionDataViews( {
 				onChangeSettings={ onChangeLayoutSettings }
 				onMoveRow={ moveCardRow }
 				onCreateRow={ createDrawnRow }
-				dependencyField={
-					view?.layout?.dependencies === false
-						? null
-						: dependencyField
-				}
+				dependencyField={ dependencyField }
+				showArrows={ view?.layout?.dependencies !== false }
 				onChangeDependencies={ saveRowDependencies }
+				dependencyShift={ shiftMode(
+					collection?.meta?.cortext_dependencies
+				) }
 			/>
 		);
 	}
@@ -2724,6 +2727,10 @@ export default function CollectionDataViews( {
 															}
 															dependencyField={
 																dependencyField
+															}
+															setting={
+																collection?.meta
+																	?.cortext_dependencies
 															}
 															arrows={
 																view?.layout

@@ -329,7 +329,8 @@ function TimelineRow( {
 // Where it's scrolled to is not part of the view: it opens on today.
 // `components` swaps in bars that move and resize. With `dependencyField`,
 // the collection's relation property that lists what each document waits
-// on, arrows run from each bar to the bars that wait on it.
+// on, arrows run from each bar to the bars that wait on it, unless
+// `showArrows` is false.
 export default function TimelineView( {
 	view,
 	layout,
@@ -339,6 +340,7 @@ export default function TimelineView( {
 	onChangeSettings,
 	components = DEFAULT_COMPONENTS,
 	dependencyField = null,
+	showArrows = true,
 } ) {
 	const today = siteToday();
 	const scrollerRef = useRef();
@@ -394,8 +396,9 @@ export default function TimelineView( {
 		entries,
 	};
 	const links = useMemo(
-		() => dependencyLinks( rows, entries, dependencyField ),
-		[ rows, entries, dependencyField ]
+		() =>
+			showArrows ? dependencyLinks( rows, entries, dependencyField ) : [],
+		[ rows, entries, dependencyField, showArrows ]
 	);
 	const width = span.days * span.dayWidth;
 	const todayOffset = dayOffset( span, today );

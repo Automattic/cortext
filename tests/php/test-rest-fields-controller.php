@@ -1203,6 +1203,37 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( array( 'field' => 12 ), Dependencies::sanitize( (object) array( 'field' => 12 ) ) );
 		$this->assertSame( array(), Dependencies::sanitize( array( 'field' => 0 ) ) );
 		$this->assertSame( array(), Dependencies::sanitize( 'field-12' ) );
+		// Pushing what overlaps is the default, so it isn't stored.
+		$this->assertSame(
+			array( 'field' => 12 ),
+			Dependencies::sanitize(
+				array(
+					'field' => 12,
+					'shift' => 'overlap',
+				)
+			)
+		);
+		$this->assertSame(
+			array(
+				'field' => 12,
+				'shift' => 'keep_gap',
+			),
+			Dependencies::sanitize(
+				array(
+					'field' => 12,
+					'shift' => 'keep_gap',
+				)
+			)
+		);
+		$this->assertSame(
+			array( 'field' => 12 ),
+			Dependencies::sanitize(
+				array(
+					'field' => 12,
+					'shift' => 'later',
+				)
+			)
+		);
 	}
 
 	public function test_create_relation_rejects_a_target_the_user_cannot_edit(): void {

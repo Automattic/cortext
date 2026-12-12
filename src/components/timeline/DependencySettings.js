@@ -13,6 +13,13 @@ import { store as noticesStore } from '@wordpress/notices';
 import { DOCUMENT_POST_TYPE } from '../../collections';
 import { canAddPropertyTo } from '../fields/AddPropertyForm';
 import { useCreateField } from '../../hooks/useFieldMutations';
+import { shiftMode } from './timelineDependencies';
+
+const SHIFT_LABELS = {
+	overlap: () => __( 'Push them when they overlap', 'cortext' ),
+	keep_gap: () => __( 'Move them by as much', 'cortext' ),
+	none: () => __( 'Leave them', 'cortext' ),
+};
 
 // The relation properties that relate a collection to itself, which can list
 // what each of its documents waits on.
@@ -28,11 +35,14 @@ export function selfRelations( fields, collectionId ) {
 // adding a "Blocked by" property and its reverse, "Blocking", or by naming
 // one of its relations to itself; then each timeline of it can show or hide
 // the arrows. `dependencyField` is the collection's property, or null;
-// `arrows` whether this view shows them.
+// `setting` the collection's `cortext_dependencies` meta, which also says
+// how the documents that wait on one move with it; `arrows` whether this
+// view shows them.
 export default function DependencySettings( {
 	collectionId,
 	fields,
 	dependencyField,
+	setting,
 	arrows = true,
 	onChange,
 } ) {
@@ -50,18 +60,15 @@ export default function DependencySettings( {
 
 	const relations = selfRelations( fields, collectionId );
 
-	const save = async ( fieldRecordId ) => {
+	// Saves the collection's setting; `next` null turns dependencies off.
+	const saveSetting = async ( next ) => {
 		try {
 			await saveEntityRecord(
 				'postType',
 				DOCUMENT_POST_TYPE,
 				{
 					id: collectionId,
-					meta: {
-						cortext_dependencies: fieldRecordId
-							? { field: fieldRecordId }
-							: null,
-					},
+					meta: { cortext_dependencies: next },
 				},
 				{ throwOnError: true }
 			);
@@ -72,6 +79,10 @@ export default function DependencySettings( {
 			);
 		}
 	};
+	const save = ( fieldRecordId ) =>
+		saveSetting(
+			fieldRecordId ? { ...setting, field: fieldRecordId } : null
+		);
 	const add = async () => {
 		try {
 			await createField( {
@@ -146,6 +157,26 @@ export default function DependencySettings( {
 										( field ) => field.id === id
 									)?.recordId
 								);
+								onClose();
+							} }
+						/>
+					</MenuGroup>
+					<MenuGroup
+						label={ __(
+							'When a document moves, what waits on it',
+							'cortext'
+						) }
+					>
+						<MenuItemsChoice
+							choices={ Object.entries( SHIFT_LABELS ).map(
+								( [ value, label ] ) => ( {
+									value,
+									label: label(),
+								} )
+							) }
+							value={ shiftMode( setting ) }
+							onSelect={ ( shift ) => {
+								saveSetting( { ...setting, shift } );
 								onClose();
 							} }
 						/>
