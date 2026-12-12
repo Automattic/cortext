@@ -142,7 +142,15 @@ function DocumentActions( {
 	);
 	const { isAvailable: hasRevisionControls, isRevisionsMode } =
 		useRevisionControls( { postId, postType } );
-	const editedInfo = useDocumentEditedInfo( postId );
+	// Templates have no history and no edited-by details.
+	const editedInfo = useDocumentEditedInfo( isTemplate ? null : postId );
+	const isHistoryLeftOpen =
+		isActive && isTemplate && activeArea === REVISION_HISTORY_PANEL;
+	useEffect( () => {
+		if ( isHistoryLeftOpen ) {
+			enableComplementaryArea( INSPECTOR_SCOPE, DOCUMENT_INSPECTOR );
+		}
+	}, [ enableComplementaryArea, isHistoryLeftOpen ] );
 
 	// Canvas stays mounted across route changes (preservePaint keeps the
 	// editor iframe warm). Suppress the Fill when this page isn't the active
@@ -175,9 +183,9 @@ function DocumentActions( {
 			<div className="cortext-document-actions">
 				{ /* Adding blocks, publishing, and the properties layout don't
 				apply to a trashed or archived document, so only History and
-				Settings stay. A locked document keeps Publish to show whether
-				it's public, but can't take new blocks or a new properties
-				layout. */ }
+				the details button stay. A locked document keeps Publish to
+				show whether it's public, but can't take new blocks or a new
+				properties layout. */ }
 				{ canInsertBlocks && ! isReadOnlyDocument ? (
 					<InserterToggle disabled={ disabled } />
 				) : null }
@@ -763,7 +771,12 @@ export function CanvasEditor( {
 				postId={ post.id }
 				postType={ postType }
 			/>
-			<RevisionHistoryPanel postId={ post.id } postType={ postType } />
+			{ ! isTemplate && (
+				<RevisionHistoryPanel
+					postId={ post.id }
+					postType={ postType }
+				/>
+			) }
 		</DocumentPropertiesProvider>
 	);
 
