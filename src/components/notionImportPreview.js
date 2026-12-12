@@ -5,7 +5,7 @@
 
 import { __, _n, sprintf } from '@wordpress/i18n';
 
-import { quote, reasonLabel, rollupLabel } from './importReport';
+import { quote, reasonLabel, rollupValuesWhy } from './importReport';
 import { fetchRetrying } from './notionImport';
 
 /**
@@ -51,7 +51,7 @@ export function previewReasonLabel( reason, count ) {
 	switch ( reason ) {
 		case 'property_not_imported':
 			return sprintf(
-				/* translators: %d: number of Notion relations and rollups an import would leave out */
+				/* translators: %d: number of Notion relations an import would leave out */
 				_n(
 					'%d property that won’t be imported',
 					'%d properties that won’t be imported',
@@ -62,7 +62,7 @@ export function previewReasonLabel( reason, count ) {
 			);
 		case 'values_only':
 			return sprintf(
-				/* translators: %d: number of Notion formulas an import would bring as the values Notion calculated */
+				/* translators: %d: number of Notion formulas and rollups an import would bring as the values Notion calculated */
 				_n(
 					'%d property that will be imported as plain values',
 					'%d properties that will be imported as plain values',
@@ -150,73 +150,31 @@ function propertyCause( cause, name, detail ) {
 				),
 			};
 		case 'rollup_relation_skipped':
-			return {
-				text: sprintf(
-					/* translators: 1: rollup property name, 2: relation property name */
-					__(
-						'%1$s won’t be imported: it rolls up %2$s, which won’t be imported either.',
-						'cortext'
-					),
-					name,
-					quote( detail )
-				),
-			};
 		case 'rollup_target_not_imported':
-			return {
-				text: sprintf(
-					/* translators: 1: rollup property name, 2: name of the property it reads */
-					__(
-						'%1$s won’t be imported: it reads %2$s, which won’t be imported either.',
-						'cortext'
-					),
-					name,
-					quote( detail )
-				),
-			};
 		case 'rollup_reads_title':
-			return {
-				text: sprintf(
-					/* translators: %s: rollup property name */
-					__(
-						'%s won’t be imported: Cortext can only count titles in a rollup for now.',
-						'cortext'
-					),
-					name
-				),
-			};
 		case 'rollup_target_type':
-			return {
-				text: sprintf(
-					/* translators: 1: rollup property name, 2: name of the property it reads */
-					__(
-						'%1$s won’t be imported: Cortext can’t calculate it on %2$s.',
-						'cortext'
-					),
-					name,
-					quote( detail )
-				),
-			};
 		case 'rollup_unsupported':
 			return {
 				text: sprintf(
-					/* translators: 1: rollup property name, 2: calculation name, like "Percent checked" */
+					/* translators: 1: rollup property name, 2: why, as a sentence */
 					__(
-						'%1$s won’t be imported: Cortext can’t calculate “%2$s” yet.',
+						'%1$s will be imported as the values Notion calculated: %2$s',
 						'cortext'
 					),
 					name,
-					rollupLabel( detail )
+					rollupValuesWhy( cause, detail )
 				),
 			};
 		case 'formula_static':
 			return {
 				text: sprintf(
-					/* translators: %s: formula property name */
+					/* translators: 1: formula property name, 2: why, as a sentence */
 					__(
-						'%s will be imported as the values Notion calculated: Cortext can’t run its formula yet.',
+						'%1$s will be imported as the values Notion calculated. Cortext can’t run its formula: %2$s',
 						'cortext'
 					),
-					name
+					name,
+					detail
 				),
 			};
 		case 'values_only':

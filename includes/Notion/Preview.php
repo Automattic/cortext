@@ -117,7 +117,7 @@ final class Preview {
 		}
 
 		$notes = $this->relations( $sources, $linkable );
-		$notes = array_merge_recursive( $notes, $this->formulas( $sources, $samples ), $this->rollups( $sources ) );
+		$notes = array_merge_recursive( $notes, $this->formulas( $sources, $samples ), $this->rollups( $sources, $samples ) );
 		return array_diff_key( $notes, array_flip( $context ) );
 	}
 
@@ -190,9 +190,9 @@ final class Preview {
 				},
 				function ( array $giving_up ) use ( $samples, $data_source_id, &$notes ): ?WP_Error {
 					foreach ( $giving_up as $name => $formula ) {
-						$type = Importer::formula_result_type( $formula['prop'], $samples[ $data_source_id ] ?? array() );
+						$type = Importer::values_type( $formula['prop'], $samples[ $data_source_id ] ?? array() );
 						$this->add_field( $data_source_id, $formula['prop'], (string) $name, $type );
-						$notes[ $data_source_id ][] = Importer::static_formula_note( (string) $name, $formula['prop'] );
+						$notes[ $data_source_id ][] = Importer::static_formula_note( (string) $name, $formula );
 					}
 					return null;
 				}
@@ -203,12 +203,13 @@ final class Preview {
 
 	/**
 	 * Rollups, as `Importer::create_rollups()` would create them once every
-	 * relation and formula is in.
+	 * relation and formula is in, or as the values Notion calculated.
 	 *
 	 * @param array $sources Collections to import.
+	 * @param array $samples Some rows of each data source with rollups.
 	 * @return array<string,array[]> Notes keyed by data source id.
 	 */
-	private function rollups( array $sources ): array {
+	private function rollups( array $sources, array $samples ): array {
 		$notes   = array_fill_keys( array_keys( $sources ), array() );
 		$fields  = $this->fields;
 		$saved   = $this->importer->related_fields( $sources, $fields );
@@ -233,6 +234,7 @@ final class Preview {
 					$plan = Importer::rollup_note( 'rollup_target_type', $prop );
 				}
 				if ( isset( $plan['reason'] ) ) {
+					$this->add_field( (string) $data_source_id, $prop, (string) $name, Importer::values_type( $prop, $samples[ $data_source_id ] ?? array() ) );
 					$notes[ $data_source_id ][] = array(
 						'property' => (string) $name,
 						'type'     => 'rollup',
