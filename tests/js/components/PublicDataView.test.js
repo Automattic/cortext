@@ -442,6 +442,69 @@ describe( 'PublicDataView', () => {
 		);
 	} );
 
+	it( 'draws the collection’s dependencies on a saved timeline', () => {
+		usePublicRows.mockReturnValue( {
+			data: [
+				{
+					id: 1,
+					title: { rendered: 'Design' },
+					meta: { 'field-12': '2026-12-01/2026-12-04' },
+				},
+				{
+					id: 2,
+					title: { rendered: 'Launch' },
+					meta: {
+						'field-12': '2026-12-08/2026-12-20',
+						'field-14': [ { id: 1, title: { raw: 'Design' } } ],
+					},
+				},
+			],
+			fields: [
+				{ id: 12, label: 'Dates', type: 'date' },
+				{ id: 14, label: 'Blocked by', type: 'relation' },
+			],
+			isLoading: false,
+		} );
+		const view = { type: 'timeline', layout: { dateField: 'field-12' } };
+		const { rerender } = render(
+			<PublicDataView
+				rows={ { mode: 'all' } }
+				view={ view }
+				dependencyFieldId="field-14"
+			/>
+		);
+
+		expect(
+			document.querySelectorAll( '.cortext-timeline__arrow' )
+		).toHaveLength( 1 );
+		expect(
+			screen.getByText( /Blocked by: Design\./ )
+		).toBeInTheDocument();
+		// Visitors can't change them.
+		expect(
+			document.querySelector( '.cortext-timeline__arrow-target' )
+		).toBeNull();
+
+		// A view that hides them still says what each document waits on.
+		rerender(
+			<PublicDataView
+				key="hidden"
+				rows={ { mode: 'all' } }
+				view={ {
+					...view,
+					layout: { ...view.layout, dependencies: false },
+				} }
+				dependencyFieldId="field-14"
+			/>
+		);
+		expect(
+			document.querySelectorAll( '.cortext-timeline__arrow' )
+		).toHaveLength( 0 );
+		expect(
+			screen.getByText( /Blocked by: Design\./ )
+		).toBeInTheDocument();
+	} );
+
 	it( 'shows a board with nothing to group by as a grid', () => {
 		renderPublicDataView( {
 			type: 'board',

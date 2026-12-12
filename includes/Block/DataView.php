@@ -11,9 +11,11 @@ namespace Cortext\Block;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Dependencies;
 use Cortext\Frontend\Assets;
 use Cortext\PostType\Document;
 use Cortext\Collections\ViewConfig;
+use Cortext\Relations;
 use Cortext\Rest\RowsFilterQuery;
 use Cortext\Rest\SavedViewToken;
 use WP_Block;
@@ -99,10 +101,17 @@ final class DataView {
 			);
 		}
 
+		// The relation a timeline draws arrows for, when the collection has
+		// dependencies.
+		$dependencies = Dependencies::field_id( (int) $collection_id );
+
 		// Escape <, >, and & so a saved view or a row containing
 		// `</script>` can't break out of the inline JSON island below.
 		$init_data = wp_json_encode(
-			array( 'views' => $views ),
+			array(
+				'views'           => $views,
+				'dependencyField' => $dependencies > 0 ? Relations::meta_key( $dependencies ) : null,
+			),
 			JSON_HEX_TAG | JSON_HEX_AMP
 		);
 

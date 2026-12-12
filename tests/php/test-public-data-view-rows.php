@@ -13,6 +13,7 @@ namespace Cortext\Tests;
 
 use Cortext\Block\DataView;
 use Cortext\Collections\ViewConfig;
+use Cortext\Dependencies;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentPlacement;
 use Cortext\PostType\Field;
@@ -470,6 +471,29 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$this->assertNull( $rows['firstPage'] );
 	}
 
+	public function test_render_names_the_collections_dependencies(): void {
+		$this->assertNull( $this->render_data( array( 'type' => 'timeline' ) )['dependencyField'] );
+
+		$blocked_by = (int) wp_insert_post(
+			array(
+				'post_type'   => Field::POST_TYPE,
+				'post_status' => 'private',
+				'post_title'  => 'Blocked by',
+				'meta_input'  => array(
+					'type'                  => 'relation',
+					'related_collection_id' => (string) $this->collection_id,
+				),
+			)
+		);
+		add_post_meta( $this->collection_id, 'cortext_fields', (string) $blocked_by );
+		Dependencies::turn_on( $this->collection_id, $blocked_by );
+
+		$this->assertSame(
+			"field-{$blocked_by}",
+			$this->render_data( array( 'type' => 'timeline' ) )['dependencyField']
+		);
+	}
+
 	/**
 	 * Boards, unsortable groups and filters the server can't run load every row.
 	 *
@@ -528,6 +552,10 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 	}
 
 	private function render_init( array $view ): array {
+		return $this->render_data( $view )['views'][0];
+	}
+
+	private function render_data( array $view ): array {
 		$html = ( new DataView() )->render(
 			array(
 				'collectionId' => $this->collection_id,
@@ -536,7 +564,7 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 			''
 		);
 		$this->assertSame( 1, preg_match( '#<script type="application/json" class="cortext-dv-init">(.*)</script>#s', $html, $matches ) );
-		return json_decode( $matches[1], true )['views'][0];
+		return json_decode( $matches[1], true );
 	}
 
 	/**

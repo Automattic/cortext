@@ -48,13 +48,16 @@ function daysFromToday( count ) {
 	return date.toISOString().slice( 0, 10 );
 }
 
-async function createFixture( requestUtils, { dependencies } ) {
+async function createFixture(
+	requestUtils,
+	{ dependencies, status = 'private' }
+) {
 	const suffix = Date.now().toString( 36 ).slice( -5 );
 	const fixture = { rows: [], fields: [] };
 	fixture.collection = await requestUtils.rest( {
 		method: 'POST',
 		path: '/wp/v2/crtxt_documents',
-		data: { title: `E2E Dependencies ${ suffix }`, status: 'private' },
+		data: { title: `E2E Dependencies ${ suffix }`, status },
 	} );
 	const dates = await requestUtils.rest( {
 		method: 'POST',
@@ -74,7 +77,7 @@ async function createFixture( requestUtils, { dependencies } ) {
 				path: '/wp/v2/crtxt_documents',
 				data: {
 					title,
-					status: 'private',
+					status,
 					cortext_trait: fixture.collection.id,
 					meta: { [ fixture.datesKey ]: range },
 				},
@@ -114,7 +117,7 @@ async function createFixture( requestUtils, { dependencies } ) {
 		path: '/wp/v2/crtxt_documents',
 		data: {
 			title: 'Dependencies page',
-			status: 'private',
+			status,
 			content: timelineBlockMarkup(
 				fixture.collection.id,
 				fixture.datesKey
@@ -409,6 +412,31 @@ test.describe( 'Timeline dependencies', () => {
 			.toBe( `${ daysFromToday( 14 ) }/${ daysFromToday( 16 ) }` );
 		await expect(
 			canvas.locator( '.cortext-timeline__arrow.is-late' )
+		).toHaveCount( 0 );
+	} );
+
+	test( 'draws the arrows on a published page', async ( {
+		page,
+		requestUtils,
+	} ) => {
+		fixture = await createFixture( requestUtils, {
+			dependencies: true,
+			status: 'publish',
+		} );
+		await page.goto( `/cortext/${ fixture.page.slug }/` );
+
+		const timeline = page.locator( '.cortext-timeline' );
+		await expect(
+			timeline.locator( '.cortext-timeline__arrow' )
+		).toHaveCount( 2 );
+		await expect(
+			timeline.locator( '.cortext-timeline__arrow.is-late' )
+		).toHaveCount( 1 );
+		await expect(
+			timeline.getByRole( 'listitem' ).filter( { hasText: 'Launch' } )
+		).toContainText( 'Starts before Build ends.' );
+		await expect(
+			timeline.locator( '.cortext-timeline__link' )
 		).toHaveCount( 0 );
 	} );
 

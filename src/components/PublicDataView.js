@@ -226,6 +226,7 @@ export function PublicDataViews( { init } ) {
 			key={ active.slug }
 			rows={ active.rows }
 			view={ active.view }
+			dependencyFieldId={ init?.dependencyField }
 		/>
 	);
 
@@ -246,6 +247,7 @@ export function PublicDataViews( { init } ) {
 export default function PublicDataView( {
 	rows: rowsInit,
 	view: initialView,
+	dependencyFieldId = null,
 } ) {
 	const [ view, setView ] = useState( () =>
 		normalizePublicView( initialView )
@@ -280,6 +282,7 @@ export default function PublicDataView( {
 			isServerPaginated={ rowsInit?.mode === 'pages' }
 			isLoading={ isLoading }
 			onChangeView={ onChangeView }
+			dependencyFieldId={ dependencyFieldId }
 		/>
 	);
 }
@@ -289,14 +292,15 @@ export default function PublicDataView( {
  * unless turned off, the page controls.
  *
  * @param {Object}   props
- * @param {Object}   props.view              View from normalizePublicView().
- * @param {Object[]} props.fieldDefs         Field definitions from the rows endpoint.
- * @param {Object[]} props.data              Rows.
- * @param {Object}   props.paginationInfo    Totals from the rows endpoint.
- * @param {boolean}  props.isServerPaginated Whether `data` is already one page.
- * @param {boolean}  props.isLoading         Whether rows are on their way.
- * @param {Function} props.onChangeView      Called with DataViews' view changes.
- * @param {boolean}  [props.showPagination]  Whether to show the page controls.
+ * @param {Object}   props.view                View from normalizePublicView().
+ * @param {Object[]} props.fieldDefs           Field definitions from the rows endpoint.
+ * @param {Object[]} props.data                Rows.
+ * @param {Object}   props.paginationInfo      Totals from the rows endpoint.
+ * @param {boolean}  props.isServerPaginated   Whether `data` is already one page.
+ * @param {boolean}  props.isLoading           Whether rows are on their way.
+ * @param {Function} props.onChangeView        Called with DataViews' view changes.
+ * @param {boolean}  [props.showPagination]    Whether to show the page controls.
+ * @param {string}   [props.dependencyFieldId] Relation a timeline draws arrows for.
  */
 export function ReadOnlyDataView( {
 	view: safeView,
@@ -307,11 +311,26 @@ export function ReadOnlyDataView( {
 	isLoading,
 	onChangeView,
 	showPagination = true,
+	dependencyFieldId = null,
 } ) {
 	const fields = useMemo(
 		() => buildPublicFields( fieldDefs ),
 		[ fieldDefs ]
 	);
+	// The relation the timeline draws arrows for. Its public field reads as
+	// titles, so this one reads the documents it lists.
+	const dependencyField = useMemo( () => {
+		const field = fields.find(
+			( entry ) => entry.id === dependencyFieldId
+		);
+		return field
+			? {
+					id: field.id,
+					label: field.label,
+					getValue: ( { item } ) => item?.meta?.[ field.id ] ?? null,
+			  }
+			: null;
+	}, [ fields, dependencyFieldId ] );
 
 	// Reconcile view.fields against the live field set: drop stale IDs
 	// and pin title first. When view.fields is empty (no saved field
@@ -414,6 +433,8 @@ export function ReadOnlyDataView( {
 				layout={ reconciledView.layout }
 				fields={ fields }
 				rows={ dataFiltered }
+				dependencyField={ dependencyField }
+				showArrows={ reconciledView.layout?.dependencies !== false }
 				onChangeSettings={ ( settings ) =>
 					onChangeView( {
 						...dataViewsView,
