@@ -128,6 +128,29 @@ final class Test_Rest_Rows_Controller extends BaseTestCase {
 		}
 	}
 
+	public function test_rows_say_whether_the_user_can_edit_them(): void {
+		$author_id = $this->create_user( 'author' );
+		wp_set_current_user( $author_id );
+		$fixture = $this->create_collection_fixture( 'author-rows' );
+		$own_row = $this->create_row_fixture( $fixture['collection_id'], 'Mine', 'private' );
+
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$editor_row = $this->create_row_fixture( $fixture['collection_id'], 'Added by an Editor', 'private' );
+
+		wp_set_current_user( $author_id );
+		$response = $this->query_rows(
+			array(
+				'trait'   => $fixture['collection_id'],
+				'context' => 'edit',
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$rows = array_column( $response->get_data()['rows'], 'cortext_can_edit', 'id' );
+		$this->assertTrue( $rows[ $own_row ] );
+		$this->assertFalse( $rows[ $editor_row ] );
+	}
+
 	public function test_edit_context_lets_an_editor_read_another_users_private_collection(): void {
 		wp_set_current_user( $this->create_user( 'author' ) );
 		$fixture = $this->create_collection_fixture( 'author-private' );
