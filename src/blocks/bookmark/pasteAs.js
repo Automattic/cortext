@@ -3,6 +3,9 @@
 import { getBlockVariations } from '@wordpress/blocks';
 import { isURL } from '@wordpress/url';
 
+import { parseTarget } from '../../router/entityRouteReducer';
+import { TEMPLATE_POST_TYPE } from '../../templates/constants';
+
 /**
  * The pasted text when it is a single http(s) link, else null.
  *
@@ -37,14 +40,81 @@ export function isKnownEmbed( url ) {
 	);
 }
 
-export const PASTE_AS_OPTIONS = [ 'url', 'bookmark', 'embed' ];
+/**
+ * The id of the Cortext document a link opens in the workspace, like
+ * `…/wp-admin/admin.php?page=cortext&p=/notes-42`, else null. The path is
+ * read the way the router reads it. Public permalinks are left out: they
+ * hold no id, only the slugs of the page and its parents.
+ *
+ * @param {string} url               Pasted link.
+ * @param {Object} settings          Defaults to `cortextSettings`.
+ * @param {string} settings.adminUrl The site's wp-admin address.
+ * @param {string} settings.menuSlug The workspace's admin page.
+ * @return {?number} Document id.
+ */
+export function getDocumentIdFromLink(
+	url,
+	{
+		adminUrl = '/wp-admin/',
+		menuSlug = 'cortext',
+	} = window.cortextSettings ?? {}
+) {
+	let link;
+	let admin;
+	try {
+		link = new URL( url );
+		admin = new URL(
+			'admin.php',
+			new URL(
+				adminUrl.endsWith( '/' ) ? adminUrl : `${ adminUrl }/`,
+				window.location.origin
+			)
+		);
+	} catch {
+		return null;
+	}
+	if (
+		link.origin !== admin.origin ||
+		link.pathname !== admin.pathname ||
+		link.searchParams.get( 'page' ) !== menuSlug
+	) {
+		return null;
+	}
+	const target = parseTarget(
+		( link.searchParams.get( 'p' ) ?? '' ).replace( /^\//, '' )
+	);
+	return target.kind === 'document' &&
+		target.id &&
+		target.postType !== TEMPLATE_POST_TYPE
+		? target.id
+		: null;
+}
+
+/**
+ * What the menu offers. Inside text only the inline options make sense:
+ * Bookmark and Embed are blocks of their own.
+ *
+ * @param {Object}  options
+ * @param {boolean} options.mention Whether the link can become a mention.
+ * @param {boolean} options.inText  Whether it was pasted inside text.
+ * @return {string[]} Options, in menu order.
+ */
+export function getPasteAsOptions( { mention = false, inText = false } = {} ) {
+	const inline = mention ? [ 'mention', 'url' ] : [ 'url' ];
+	return inText ? inline : [ ...inline, 'bookmark', 'embed' ];
+}
 
 /**
  * The option the menu starts on.
  *
- * @param {string} url Pasted link.
- * @return {string} One of PASTE_AS_OPTIONS.
+ * @param {string}  url             Pasted link.
+ * @param {Object}  options
+ * @param {boolean} options.mention Whether the link can become a mention.
+ * @return {string} One of the options from `getPasteAsOptions`.
  */
-export function getDefaultPasteAsOption( url ) {
+export function getDefaultPasteAsOption( url, { mention = false } = {} ) {
+	if ( mention ) {
+		return 'mention';
+	}
 	return isKnownEmbed( url ) ? 'embed' : 'bookmark';
 }

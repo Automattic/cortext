@@ -46,6 +46,7 @@ Each **document in a collection** has its own values for its trait's properties.
 - **Add a subpage.** Type `/page` in a page to create a page inside it. A link to it stays where you typed, and the new page opens so you can name it. Deleting the link keeps the page. Rows and collections can't hold pages.
 - **Embed a collection.** Inside a document, insert the "Collection view" block to show a collection's documents in place.
 - **Make something stand out.** Type `/callout` (or pick Note, Tip, or Warning) to add a tinted box with an icon. Change the icon and color from the toolbar, and put any blocks inside it.
+- **Mention a document by its link.** Paste a document's address from your browser and pick Mention in the "Paste as" menu, on an empty line or inside text. It becomes a mention, and the document lists yours in its backlinks.
 - **Bookmark a link.** Paste a link on an empty line and pick Bookmark in the "Paste as" menu to show it as a card with the page's title, description and image. You can also insert the "Bookmark" block and paste the link there.
 - **Publish.** Publish a document to render it on your public site with the active WordPress theme.
 

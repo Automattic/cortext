@@ -13,6 +13,7 @@ import { selectRowPropertyState } from '../../utils/rowPropertyFields';
 import { TEMPLATE_POST_TYPE } from '../../templates/actions';
 import {
 	MENTION_ATTRIBUTE,
+	MENTION_TARGET_QUERY as TARGET_QUERY,
 	PROPERTY_ATTRIBUTE,
 	PROPERTY_EMPTY_ATTRIBUTE,
 	PROPERTY_MISSING_ATTRIBUTE,
@@ -30,10 +31,6 @@ import { getPerson, loadPeople, subscribeToPeople } from './peopleDirectory';
 
 const MENTION_PATTERN = /data-crtxt-mention=(["'])(\d+)\1/g;
 const PROPERTY_PATTERN = /data-crtxt-property=(["'])([\w-]+)\1/g;
-const TARGET_QUERY = {
-	context: 'edit',
-	_fields: 'id,link,title',
-};
 const SNAPSHOT_ICON_ATTRIBUTES = [
 	'data-crtxt-icon-emoji',
 	'data-crtxt-icon-image',
