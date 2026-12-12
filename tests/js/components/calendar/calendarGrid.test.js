@@ -1,6 +1,7 @@
 import { getSettings, setSettings } from '@wordpress/date';
 
 import {
+	agendaDays,
 	calendarEntries,
 	calendarWeeks,
 	layoutWeek,
@@ -84,26 +85,38 @@ describe( 'rowDays', () => {
 	afterEach( () => setSettings( defaultSettings ) );
 
 	it( 'reads a date and a date with an end', () => {
-		expect( rowDays( row( 1, '2026-12-03' ), dateField ) ).toEqual( {
+		expect( rowDays( row( 1, '2026-12-03' ), dateField ) ).toMatchObject( {
 			start: '2026-12-03',
 			end: '2026-12-03',
 			time: null,
 		} );
 		expect(
 			rowDays( row( 1, '2026-12-03/2026-12-09' ), dateField )
-		).toEqual( { start: '2026-12-03', end: '2026-12-09', time: null } );
+		).toMatchObject( {
+			start: '2026-12-03',
+			end: '2026-12-09',
+			time: null,
+		} );
 	} );
 
 	it( 'puts a datetime on the site’s day', () => {
 		setTimezone( { string: 'Pacific/Auckland', offset: 13 } );
 		expect(
 			rowDays( row( 1, '2026-12-31T20:00:00+00:00' ), datetimeField )
-		).toEqual( { start: '2027-01-01', end: '2027-01-01', time: '09:00' } );
+		).toMatchObject( {
+			start: '2027-01-01',
+			end: '2027-01-01',
+			time: '09:00',
+		} );
 
 		setTimezone( { string: 'America/Los_Angeles', offset: -8 } );
 		expect(
 			rowDays( row( 1, '2027-01-01T03:00:00+00:00' ), datetimeField )
-		).toEqual( { start: '2026-12-31', end: '2026-12-31', time: '19:00' } );
+		).toMatchObject( {
+			start: '2026-12-31',
+			end: '2026-12-31',
+			time: '19:00',
+		} );
 	} );
 
 	it( 'spans the site days a datetime range covers', () => {
@@ -113,7 +126,11 @@ describe( 'rowDays', () => {
 				row( 1, '2026-12-03T22:30:00+00:00/2026-12-04T23:30:00+00:00' ),
 				datetimeField
 			)
-		).toEqual( { start: '2026-12-03', end: '2026-12-05', time: '23:30' } );
+		).toMatchObject( {
+			start: '2026-12-03',
+			end: '2026-12-05',
+			time: '23:30',
+		} );
 	} );
 
 	it( 'keeps the last day of whole days on a datetime property', () => {
@@ -158,7 +175,7 @@ describe( 'rowDays', () => {
 			id: 7,
 			meta: { 'field-1': '2026-12-03', 'field-2': '2026-12-09' },
 		};
-		expect( rowDays( kickoff, dateField, dueField ) ).toEqual( {
+		expect( rowDays( kickoff, dateField, dueField ) ).toMatchObject( {
 			start: '2026-12-03',
 			end: '2026-12-09',
 			time: null,
@@ -184,6 +201,15 @@ describe( 'rowDays', () => {
 				dueField
 			).end
 		).toBe( '2026-12-03' );
+	} );
+
+	it( 'says whether the date has an end', () => {
+		expect( rowDays( row( 1, '2026-12-03' ), dateField ).hasEnd ).toBe(
+			false
+		);
+		expect(
+			rowDays( row( 1, '2026-12-03/2026-12-04' ), dateField ).hasEnd
+		).toBe( true );
 	} );
 
 	it( 'skips rows without a date', () => {
@@ -433,6 +459,38 @@ describe( 'weekends', () => {
 				continuesAfter: true,
 			} ),
 		] );
+	} );
+} );
+
+describe( 'agendaDays', () => {
+	it( 'lists the days of the month with documents, ranges on each day', () => {
+		const { entries } = calendarEntries(
+			[
+				row( 1, '2026-12-04/2026-12-07' ),
+				row( 2, '2026-12-20' ),
+				row( 3, '2027-01-02' ),
+			],
+			dateField
+		);
+		expect(
+			agendaDays( entries, '2026-12-10' ).map(
+				( { day, entries: e } ) => [
+					day,
+					e.map( ( entry ) => entry.row.id ),
+				]
+			)
+		).toEqual( [
+			[ '2026-12-04', [ 1 ] ],
+			[ '2026-12-05', [ 1 ] ],
+			[ '2026-12-06', [ 1 ] ],
+			[ '2026-12-07', [ 1 ] ],
+			[ '2026-12-20', [ 2 ] ],
+		] );
+		expect(
+			agendaDays( entries, '2026-12-10', { weekends: false } ).map(
+				( { day } ) => day
+			)
+		).toEqual( [ '2026-12-04', '2026-12-07' ] );
 	} );
 } );
 
