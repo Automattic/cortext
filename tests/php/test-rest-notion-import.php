@@ -11,6 +11,7 @@ namespace Cortext\Tests;
 
 use Cortext\Block\DataView;
 use Cortext\Collections\ViewConfig;
+use Cortext\Dependencies;
 use Cortext\Documents;
 use Cortext\Editor\RevisionThrottle;
 use Cortext\Formula\Materializer as FormulaMaterializer;
@@ -4593,6 +4594,180 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 				array( 'Overview', 'view_not_imported' ),
 				array( '', 'view_unreadable' ),
 			),
+			array_map( static fn( array $note ): array => array( $note['property'], $note['reason'] ), $done['notes'] )
+		);
+	}
+
+	public function test_a_timeline_with_arrows_turns_on_the_collections_dependencies(): void {
+		$this->query_pages = 1;
+		$this->schema      = array(
+			'Due'        => array(
+				'id'   => 'du',
+				'type' => 'date',
+				'date' => array(),
+			),
+			'Blocked by' => self::relation_property( 'bb', self::DATA_SOURCE_ID, 'bk' ),
+			'Blocking'   => self::relation_property( 'bk', self::DATA_SOURCE_ID, 'bb' ),
+		);
+		$this->views       = array(
+			array(
+				'id'             => 'v-timeline',
+				'name'           => 'Roadmap',
+				'type'           => 'timeline',
+				'data_source_id' => self::DATA_SOURCE_ID,
+				'configuration'  => array(
+					'type'             => 'timeline',
+					'date_property_id' => 'du',
+					'arrows_by'        => array( 'property_id' => 'bb' ),
+				),
+			),
+		);
+
+		// Without the slashing harness, which keeps a relation from a
+		// collection to itself from linking under WorDBless.
+		$done  = $this->import_all();
+		$tasks = $done['document_id'];
+
+		$this->assertSame( $this->field_named( $tasks, 'Blocked by' ), Dependencies::field_id( $tasks ) );
+		$this->assertSame( array(), array_column( $done['notes'], 'reason' ) );
+
+		// Turned off in Cortext, they stay off.
+		delete_post_meta( $tasks, Dependencies::META_KEY );
+		$this->import_all();
+		$this->assertSame( 0, Dependencies::field_id( $tasks ) );
+	}
+
+	public function test_dependencies_come_in_once_and_only_where_the_user_can_edit(): void {
+		$this->query_pages = 1;
+		$this->schema      = array(
+			'Due'        => array(
+				'id'   => 'du',
+				'type' => 'date',
+				'date' => array(),
+			),
+			'Blocked by' => self::relation_property( 'bb', self::DATA_SOURCE_ID, 'bk' ),
+			'Blocking'   => self::relation_property( 'bk', self::DATA_SOURCE_ID, 'bb' ),
+		);
+		$timeline          = static fn( string $arrows ): array => array(
+			'id'             => "v-{$arrows}",
+			'name'           => "Along {$arrows}",
+			'type'           => 'timeline',
+			'data_source_id' => self::DATA_SOURCE_ID,
+			'configuration'  => array(
+				'type'             => 'timeline',
+				'date_property_id' => 'du',
+				'arrows_by'        => array( 'property_id' => $arrows ),
+			),
+		);
+		$tasks             = $this->import_all()['document_id'];
+		$importer          = new Importer();
+		$reasons           = fn( string $arrows ): array => array_column( $importer->block_view( $tasks, $timeline( $arrows ), $this->schema )['notes'], 'reason' );
+		$editor            = get_current_user_id();
+
+		// A linked timeline on a page of someone who can't edit the collection.
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$this->assertSame( array( 'view_timeline_dependencies' ), $reasons( 'bb' ) );
+		$this->assertSame( 0, Dependencies::field_id( $tasks ) );
+
+		// The first timeline decides; one along another relation says so.
+		wp_set_current_user( $editor );
+		$this->assertSame( array(), $reasons( 'bb' ) );
+		$this->assertSame( array( 'view_timeline_dependencies' ), $reasons( 'bk' ) );
+		$this->assertSame( $this->field_named( $tasks, 'Blocked by' ), Dependencies::field_id( $tasks ) );
+
+		// Turned off in Cortext, no timeline turns them on again.
+		delete_post_meta( $tasks, Dependencies::META_KEY );
+		$reasons( 'bb' );
+		$reasons( 'bk' );
+		$this->assertSame( 0, Dependencies::field_id( $tasks ) );
+	}
+
+	public function test_documents_waiting_on_each_other_in_notion_keep_their_links(): void {
+		$this->query_pages = 1;
+		$this->schema      = array(
+			'Due'        => array(
+				'id'   => 'du',
+				'type' => 'date',
+				'date' => array(),
+			),
+			'Blocked by' => self::relation_property( 'bb', self::DATA_SOURCE_ID, 'bk' ),
+			'Blocking'   => self::relation_property( 'bk', self::DATA_SOURCE_ID, 'bb' ),
+		);
+		$this->views       = array(
+			array(
+				'id'             => 'v-timeline',
+				'name'           => 'Roadmap',
+				'type'           => 'timeline',
+				'data_source_id' => self::DATA_SOURCE_ID,
+				'configuration'  => array(
+					'type'             => 'timeline',
+					'date_property_id' => 'du',
+					'arrows_by'        => array( 'property_id' => 'bb' ),
+				),
+			),
+		);
+		// Each row waits on the other, as Notion lets them.
+		$first  = self::row_page_id( 1, 1 );
+		$second = self::row_page_id( 1, 2 );
+		foreach ( array(
+			$first  => $second,
+			$second => $first,
+		) as $row => $other ) {
+			$this->values[ $row ] = array(
+				'Blocked by' => array(
+					'id'       => 'bb',
+					'type'     => 'relation',
+					'relation' => array( array( 'id' => $other ) ),
+				),
+				'Blocking'   => array(
+					'id'       => 'bk',
+					'type'     => 'relation',
+					'relation' => array( array( 'id' => $other ) ),
+				),
+			);
+		}
+
+		$done       = $this->import_all();
+		$blocked_by = $this->field_named( $done['document_id'], 'Blocked by' );
+		$rows       = $this->imported_row_ids();
+
+		$this->assertSame( $blocked_by, Dependencies::field_id( $done['document_id'] ) );
+		$this->assertCount( 2, $rows );
+		foreach ( $rows as $row_id ) {
+			$this->assertCount( 1, Relations::relation_values( $row_id, $blocked_by ), "Row {$row_id} lost its link." );
+		}
+		$this->assertSame( array(), array_column( $done['notes'], 'reason' ) );
+	}
+
+	public function test_a_timeline_with_arrows_along_a_relation_that_cant_be_dependencies_notes_it(): void {
+		$this->query_pages = 1;
+		$this->schema      = array(
+			'Due'      => array(
+				'id'   => 'du',
+				'type' => 'date',
+				'date' => array(),
+			),
+			'Projects' => self::relation_property( 'pj', 'ds-elsewhere', 'tk' ),
+		);
+		$this->views       = array(
+			array(
+				'id'             => 'v-timeline',
+				'name'           => 'Roadmap',
+				'type'           => 'timeline',
+				'data_source_id' => self::DATA_SOURCE_ID,
+				'configuration'  => array(
+					'type'             => 'timeline',
+					'date_property_id' => 'du',
+					'arrows_by'        => array( 'property_id' => 'pj' ),
+				),
+			),
+		);
+
+		$done = $this->import_all();
+
+		$this->assertSame( 0, Dependencies::field_id( $done['document_id'] ) );
+		$this->assertContains(
+			array( 'Roadmap', 'view_timeline_dependencies' ),
 			array_map( static fn( array $note ): array => array( $note['property'], $note['reason'] ), $done['notes'] )
 		);
 	}

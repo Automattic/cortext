@@ -221,13 +221,16 @@ final class Relations {
 	 * restoring one brings its link back. A single value is replaced as sent,
 	 * and an empty one clears it.
 	 *
-	 * @param int   $row_id   Row post ID being edited.
-	 * @param int   $field_id Relation field post ID.
-	 * @param mixed $value    Incoming relation value.
+	 * @param int   $row_id      Row post ID being edited.
+	 * @param int   $field_id    Relation field post ID.
+	 * @param mixed $value       Incoming relation value.
+	 * @param bool  $allow_loops Whether documents may end up waiting on each
+	 *                           other through the collection's dependencies,
+	 *                           as data copied from elsewhere can.
 	 *
 	 * @return array{reverse_id:int,multiple:bool,reverse_multiple:bool,desired:int[],current:int[]}|WP_Error
 	 */
-	public static function prepare_relation_update( int $row_id, int $field_id, mixed $value ): array|WP_Error {
+	public static function prepare_relation_update( int $row_id, int $field_id, mixed $value, bool $allow_loops = false ): array|WP_Error {
 		$field = get_post( $field_id );
 		if ( ! $field instanceof WP_Post || Field::POST_TYPE !== $field->post_type ) {
 			return new WP_Error(
@@ -283,7 +286,7 @@ final class Relations {
 			$desired = array_merge( $desired, self::trashed_row_ids( array_diff( $current, $desired ) ) );
 		}
 
-		$dependency_error = Dependencies::relation_update_error( $row_id, $field_id, $reverse_id, $desired, $current );
+		$dependency_error = $allow_loops ? null : Dependencies::relation_update_error( $row_id, $field_id, $reverse_id, $desired, $current );
 		if ( $dependency_error instanceof WP_Error ) {
 			return $dependency_error;
 		}
@@ -600,13 +603,14 @@ final class Relations {
 	 * callers (CLI seeds, DocumentDuplicator) use this. The REST autosave path
 	 * splits the two halves around WP's own meta write.
 	 *
-	 * @param int   $row_id   Row post ID being edited.
-	 * @param int   $field_id Relation field post ID.
-	 * @param mixed $value    Incoming relation value.
+	 * @param int   $row_id      Row post ID being edited.
+	 * @param int   $field_id    Relation field post ID.
+	 * @param mixed $value       Incoming relation value.
+	 * @param bool  $allow_loops See `prepare_relation_update()`.
 	 * @return true|WP_Error
 	 */
-	public static function sync_relation_value( int $row_id, int $field_id, mixed $value ): bool|WP_Error {
-		$prepared = self::prepare_relation_update( $row_id, $field_id, $value );
+	public static function sync_relation_value( int $row_id, int $field_id, mixed $value, bool $allow_loops = false ): bool|WP_Error {
+		$prepared = self::prepare_relation_update( $row_id, $field_id, $value, $allow_loops );
 		if ( $prepared instanceof WP_Error ) {
 			return $prepared;
 		}

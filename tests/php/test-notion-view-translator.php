@@ -876,6 +876,58 @@ final class Test_Notion_View_Translator extends BaseTestCase {
 		$this->assertSame( array(), $result['notes'] );
 	}
 
+	public function test_a_timeline_with_arrows_names_its_relation_as_dependencies(): void {
+		$result = $this->translate(
+			array(
+				'type'          => 'timeline',
+				'configuration' => array(
+					'type'             => 'timeline',
+					'date_property_id' => 'du',
+					'arrows_by'        => array( 'property_id' => 'pr' ),
+				),
+			)
+		);
+
+		$this->assertSame( 'field-18', $result['view']['dependencies'] );
+		$this->assertSame( array( 'dateField' => 'field-15' ), $result['view']['timeline'] );
+		$this->assertSame( array(), $result['notes'] );
+	}
+
+	public function test_a_timeline_without_arrows_has_no_dependencies(): void {
+		$result = $this->translate(
+			array(
+				'type'          => 'timeline',
+				'configuration' => array(
+					'type'             => 'timeline',
+					'date_property_id' => 'du',
+					'arrows_by'        => array( 'property_id' => null ),
+				),
+			)
+		);
+
+		$this->assertArrayNotHasKey( 'dependencies', $result['view'] );
+		$this->assertSame( array(), $result['notes'] );
+	}
+
+	public function test_a_timeline_with_arrows_along_something_else_notes_it(): void {
+		foreach ( array( 'hr', 'gone' ) as $property ) {
+			$result = $this->translate(
+				array(
+					'name'          => 'Roadmap',
+					'type'          => 'timeline',
+					'configuration' => array(
+						'type'             => 'timeline',
+						'date_property_id' => 'du',
+						'arrows_by'        => array( 'property_id' => $property ),
+					),
+				)
+			);
+
+			$this->assertArrayNotHasKey( 'dependencies', $result['view'], $property );
+			$this->assertSame( array( 'view_timeline_dependencies' ), array_column( $result['notes'], 'reason' ), $property );
+		}
+	}
+
 	public function test_a_timeline_by_a_date_that_didnt_come_across_comes_in_as_a_table(): void {
 		$result = $this->translate(
 			array(

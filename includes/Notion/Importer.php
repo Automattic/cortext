@@ -62,6 +62,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Block\DataView;
 use Cortext\Collections\ViewConfig;
+use Cortext\Dependencies;
 use Cortext\Documents;
 use Cortext\Editor\DocumentCoverBlock;
 use Cortext\Editor\DocumentIconBlock;
@@ -157,6 +158,12 @@ final class Importer {
 	 * in Cortext since.
 	 */
 	public const META_COLLECTION_VIEWS = '_cortext_source_views';
+
+	/**
+	 * The relation an import turned a collection's dependencies on along, so
+	 * a later import doesn't turn them on again once they're off in Cortext.
+	 */
+	public const META_COLLECTION_DEPENDENCIES = '_cortext_source_dependencies';
 
 	/**
 	 * Keys of a data view an import of a Notion view sets.
@@ -1384,7 +1391,7 @@ final class Importer {
 			}
 
 			$translated = $this->translate_view( $collection_id, $view, $schema );
-			$notes      = array_merge( $notes, $translated['notes'] );
+			$notes      = array_merge( $notes, $translated['notes'], self::import_dependencies( $collection_id, $translated, $title ) );
 			if ( false !== $index ) {
 				$entries[ $index ]['title'] = $title;
 				$entries[ $index ]['view']  = self::with_view_settings( $entries[ $index ]['view'], $translated['view'] );
@@ -1506,8 +1513,62 @@ final class Importer {
 		$translated = $this->translate_view( $collection_id, $view, array( 'properties' => $properties ) );
 		return array(
 			'view'  => self::view_for_json( self::with_view_settings( DataView::default_view(), $translated['view'] ) ),
-			'notes' => $translated['notes'],
+			'notes' => array_merge(
+				$translated['notes'],
+				self::import_dependencies( $collection_id, $translated, (string) ( $view['name'] ?? '' ) )
+			),
 		);
+	}
+
+	/**
+	 * Whether an import may update a page or collection an earlier import
+	 * made: it isn't in Trash, archived or locked, and the user can edit it.
+	 *
+	 * @param int $document_id Page or collection.
+	 */
+	public static function can_follow_notion( int $document_id ): bool {
+		return Documents::is_live_status( (string) get_post_status( $document_id ) )
+			&& ! DocumentFreeze::is_frozen( $document_id )
+			&& current_user_can( 'edit_post', $document_id );
+	}
+
+	/**
+	 * Turns on the collection's dependencies along the relation a Notion
+	 * timeline draws arrows by. The first timeline that has one decides, and
+	 * only once: dependencies turned off or changed in Cortext stay that way
+	 * in later imports. A note says when a timeline's arrows go along another
+	 * relation or one that links to another collection, or the collection
+	 * can't be changed.
+	 *
+	 * @param int    $collection_id Collection document ID.
+	 * @param array  $translated    `ViewTranslator::translate()`.
+	 * @param string $name          The Notion view's name, for the note.
+	 * @return array[] That note, when there is one.
+	 */
+	private static function import_dependencies( int $collection_id, array $translated, string $name ): array {
+		$field_id = (int) substr( $translated['view']['dependencies'] ?? '', strlen( 'field-' ) );
+		$imported = (int) get_post_meta( $collection_id, self::META_COLLECTION_DEPENDENCIES, true );
+		if ( $field_id < 1 || $imported === $field_id ) {
+			return array();
+		}
+		$current = Dependencies::field_id( $collection_id );
+		if ( $imported > 0
+			|| ! in_array( $current, array( 0, $field_id ), true )
+			|| ! Dependencies::is_self_relation( $collection_id, $field_id )
+			|| ! self::can_follow_notion( $collection_id ) ) {
+			return $current === $field_id ? array() : array(
+				array(
+					'property' => $name,
+					'type'     => 'timeline',
+					'reason'   => 'view_timeline_dependencies',
+				),
+			);
+		}
+		if ( 0 === $current ) {
+			Dependencies::turn_on( $collection_id, $field_id );
+		}
+		update_post_meta( $collection_id, self::META_COLLECTION_DEPENDENCIES, $field_id );
+		return array();
 	}
 
 	/**
@@ -2739,7 +2800,9 @@ final class Importer {
 		if ( $wanted === $current || array_values( array_diff( $current, Relations::trashed_row_ids( $current ) ) ) === $wanted ) {
 			return false;
 		}
-		$synced = Relations::sync_relation_value( $row_id, $field_id, $ordered );
+		// Notion's links come in as they are, even documents that wait on
+		// each other through the collection's dependencies.
+		$synced = Relations::sync_relation_value( $row_id, $field_id, $ordered, true );
 		return $synced instanceof WP_Error ? $synced : true;
 	}
 

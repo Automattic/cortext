@@ -491,7 +491,8 @@ final class DocumentDuplicator {
 				if ( count( $values ) === 0 ) {
 					continue;
 				}
-				$synced = Relations::sync_relation_value( $target_id, $field_id, $values );
+				// Documents that wait on each other can be copied as they are.
+				$synced = Relations::sync_relation_value( $target_id, $field_id, $values, true );
 				if ( $synced instanceof WP_Error ) {
 					return $synced;
 				}

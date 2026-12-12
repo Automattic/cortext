@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Dependencies;
 use Cortext\Documents;
 use Cortext\Collections\ViewConfig;
 use Cortext\Documents\DocumentDuplicator;
@@ -319,6 +320,28 @@ final class Test_Document_Duplicator extends BaseTestCase {
 		$this->assertSame( array( 'Everything', 'By owner' ), array_column( $views['view_list'], 'title' ) );
 		$this->assertSame( array( 'title', $clone_field ), $views['view_list'][0]['view']['fields'] );
 		$this->assertSame( $clone_field, $views['view_list'][1]['view']['sort']['field'] );
+	}
+
+	public function test_duplicate_row_that_waits_on_another_and_blocks_it_keeps_both_links(): void {
+		$collection_id = $this->create_collection_with_fields( array() );
+		$waits_on      = $this->attach_field( $collection_id, 'Blocked by', 'relation' );
+		$waited_by     = $this->attach_field( $collection_id, 'Blocking', 'relation' );
+		foreach ( array( $waits_on => $waited_by, $waited_by => $waits_on ) as $field_id => $reverse_id ) {
+			update_post_meta( $field_id, 'related_collection_id', (string) $collection_id );
+			update_post_meta( $field_id, 'relation_reverse_field_id', (string) $reverse_id );
+		}
+		Dependencies::turn_on( $collection_id, $waits_on );
+		$row_id   = $this->create_row( $collection_id, 'Build' );
+		$other_id = $this->create_row( $collection_id, 'Test' );
+		add_post_meta( $row_id, Relations::meta_key( $waits_on ), (string) $other_id );
+		add_post_meta( $row_id, Relations::meta_key( $waited_by ), (string) $other_id );
+
+		$result = $this->duplicator->duplicate( get_post( $row_id ) );
+
+		$this->assertIsArray( $result );
+		$copy_id = (int) $result['document']->ID;
+		$this->assertSame( array( $other_id ), Relations::relation_values( $copy_id, $waits_on ) );
+		$this->assertSame( array( $other_id ), Relations::relation_values( $copy_id, $waited_by ) );
 	}
 
 	public function test_duplicate_collection_reports_relation_fields_as_skipped(): void {

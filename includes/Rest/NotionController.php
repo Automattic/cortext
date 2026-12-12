@@ -649,7 +649,7 @@ final class NotionController {
 			$existing = $importer->find_collection( $data_source_id );
 			// One that can't follow Notion stays as it is, so links to it
 			// wait, as the relations phase decides.
-			if ( ! $is_picked && $existing > 0 && ! $this->can_follow_notion( $existing ) ) {
+			if ( ! $is_picked && $existing > 0 && ! Importer::can_follow_notion( $existing ) ) {
 				continue;
 			}
 
@@ -1436,7 +1436,7 @@ final class NotionController {
 
 			// Writing a link fills in the other side too, so a collection
 			// that can't follow Notion keeps its links as they are.
-			if ( ! $this->can_follow_notion( (int) get_post_meta( (int) $link['field_id'], 'related_collection_id', true ) ) ) {
+			if ( ! Importer::can_follow_notion( (int) get_post_meta( (int) $link['field_id'], 'related_collection_id', true ) ) ) {
 				array_shift( $state['links'] );
 				continue;
 			}
@@ -1780,7 +1780,7 @@ final class NotionController {
 				$document_id = $job['updating'] ? $importer->find_page( (string) $block['id'], $owner ) : 0;
 				if ( $document_id > 0 ) {
 					$block['child_page']['cortext_document'] = $document_id;
-					if ( ! $this->can_follow_notion( $document_id ) ) {
+					if ( ! Importer::can_follow_notion( $document_id ) ) {
 						// Left as it is, with what's under it.
 						continue;
 					}
@@ -1823,7 +1823,7 @@ final class NotionController {
 						continue;
 					}
 					$existing = $job['updating'] ? $importer->find_collection( $data_source_id, $owner ) : 0;
-					if ( $existing > 0 && ! $this->can_follow_notion( $existing ) ) {
+					if ( $existing > 0 && ! Importer::can_follow_notion( $existing ) ) {
 						$collections[] = $existing;
 						continue;
 					}
@@ -1914,18 +1914,6 @@ final class NotionController {
 			$job['touched'][] = $document_id;
 			++$job['updated'];
 		}
-	}
-
-	/**
-	 * Whether an import may update a page or collection an earlier import
-	 * made: it isn't in Trash, archived or locked, and the user can edit it.
-	 *
-	 * @param int $document_id Page or collection.
-	 */
-	private function can_follow_notion( int $document_id ): bool {
-		return Documents::is_live_status( (string) get_post_status( $document_id ) )
-			&& ! DocumentFreeze::is_frozen( $document_id )
-			&& current_user_can( 'edit_post', $document_id );
 	}
 
 	/**
@@ -2829,7 +2817,7 @@ final class NotionController {
 					continue;
 				}
 				$existing = $importer->find_collection( $target_ds );
-				if ( $existing > 0 && $this->can_follow_notion( $existing ) && ! $this->rows_pending_elsewhere( $existing ) ) {
+				if ( $existing > 0 && Importer::can_follow_notion( $existing ) && ! $this->rows_pending_elsewhere( $existing ) ) {
 					$linkable[ $target_ds ] = $existing;
 				}
 			}

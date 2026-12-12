@@ -244,6 +244,15 @@ function viewNoteLine( reason, name, detail ) {
 				),
 				name
 			);
+		case 'view_timeline_dependencies':
+			return sprintf(
+				/* translators: %s: view name */
+				__(
+					'%s draws arrows along a relation that isn’t this collection’s dependencies, so those arrows weren’t imported.',
+					'cortext'
+				),
+				name
+			);
 		case 'view_group': {
 			if ( ! detail ) {
 				return sprintf(

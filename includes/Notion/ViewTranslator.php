@@ -162,8 +162,10 @@ final class ViewTranslator {
 	 *                                         view has none, `board` set for
 	 *                                         a board, `calendar` for a
 	 *                                         calendar and `timeline` for a
-	 *                                         timeline, and what didn't come
-	 *                                         across, as import notes.
+	 *                                         timeline, `dependencies` for
+	 *                                         the relation a timeline draws
+	 *                                         arrows along, and what didn't
+	 *                                         come across, as import notes.
 	 */
 	public static function translate( array $view, array $schema, array $fields, array $field_ids ): array {
 		$name   = (string) ( $view['name'] ?? '' );
@@ -202,6 +204,14 @@ final class ViewTranslator {
 		$end_id = (string) ( $config['end_date_property_id'] ?? '' );
 		if ( null !== $timeline && '' !== $end_id && ( $config['date_property_id'] ?? '' ) !== $end_id && ! isset( $timeline['endField'] ) ) {
 			$note( 'view_timeline_end' );
+		}
+		// A timeline draws arrows along a relation, which in Cortext is the
+		// collection's dependencies.
+		$arrows_by    = null !== $timeline && is_array( $config['arrows_by'] ?? null ) ? (string) ( $config['arrows_by']['property_id'] ?? '' ) : '';
+		$dependencies = '' === $arrows_by ? null : self::field( $arrows_by, $schema, $fields );
+		if ( '' !== $arrows_by && 'relation' !== ( $dependencies['type'] ?? '' ) ) {
+			$note( 'view_timeline_dependencies' );
+			$dependencies = null;
 		}
 
 		$resolve = static fn( $reference ): ?array => self::field( (string) $reference, $schema, $fields );
@@ -248,6 +258,9 @@ final class ViewTranslator {
 		}
 		if ( null !== $timeline ) {
 			$result['timeline'] = $timeline;
+		}
+		if ( null !== $dependencies ) {
+			$result['dependencies'] = $dependencies['id'];
 		}
 		if ( 'table' !== $layout ) {
 			$result['fieldsByType'] = array( $layout => $visible ?? $all );
