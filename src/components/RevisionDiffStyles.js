@@ -46,6 +46,13 @@ const REVISION_DIFF_STYLES = `
 		outline: 2px solid color-mix(in srgb, currentColor 30%, #dba617 70%) !important;
 		outline-offset: 2px;
 	}
+	/* Property rows sit flush against each other, where outlines would
+	   overlap: a changed one gets a tint instead. */
+	.cortext-row-detail__property.is-revision-modified {
+		outline: none !important;
+		border-radius: 4px;
+		background: color-mix(in srgb, currentColor 5%, #dba617 15%);
+	}
 	.revision-diff-added {
 		background-color: color-mix(in srgb, currentColor 5%, #00a32a 15%);
 		text-decoration: none;
