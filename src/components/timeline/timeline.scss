@@ -413,3 +413,38 @@
 		pointer-events: none;
 	}
 }
+
+// Arrows from each bar to the bars that wait on it, over the bars and under
+// the side column.
+.cortext-timeline__arrows {
+	position: absolute;
+	z-index: 1;
+	top: 0;
+	inset-inline-start: var(--cortext-timeline-cell-width);
+	height: 100%;
+	overflow: visible;
+	pointer-events: none;
+
+	// Drawn from the left; mirrored with the days in right-to-left languages.
+	[dir="rtl"] & {
+		transform: scaleX(-1);
+	}
+}
+
+.cortext-timeline__arrow {
+	fill: none;
+	stroke: var(--cortext-gray-600);
+	stroke-width: 1.5;
+
+	&.is-late {
+		stroke: var(--cortext-danger);
+	}
+}
+
+.cortext-timeline__arrowhead {
+	fill: var(--cortext-gray-600);
+
+	&.is-late {
+		fill: var(--cortext-danger);
+	}
+}

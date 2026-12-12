@@ -199,11 +199,16 @@ function layoutForDates( layout, scales ) {
 	return nextLayout;
 }
 
-// A timeline can also end its bars on a second date property, `endField`.
+// A timeline can also end its bars on a second date property, `endField`,
+// and hide the arrows between bars with `dependencies: false`.
 function layoutForTimeline( layout ) {
 	const nextLayout = layoutForDates( layout, TIMELINE_SCALES );
 	if ( typeof layout?.endField === 'string' && layout.endField ) {
 		nextLayout.endField = layout.endField;
+	}
+	// Arrows between bars show unless the view hides them.
+	if ( layout?.dependencies === false ) {
+		nextLayout.dependencies = false;
 	}
 	return nextLayout;
 }

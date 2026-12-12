@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\CLI\Dev\SeedImageFetcher;
 use Cortext\Collections\ViewConfig;
+use Cortext\Dependencies;
 use Cortext\Documents;
 use Cortext\Editor\PropertyBindings;
 use Cortext\Editor\RevisionThrottle;
@@ -3659,7 +3660,7 @@ final class SeedDummyCollections {
 						'title'       => 'Row detail editing',
 						'Status'      => 'Planned',
 						'Priority'    => 'High',
-						'Kickoff'     => '2026-06-10',
+						'Kickoff'     => '2026-06-22',
 						'Due'         => '2026-07-03',
 						'Tags'        => array( 'editor', 'data' ),
 						'Progress'    => 25,
@@ -7167,6 +7168,18 @@ final class SeedDummyCollections {
 		$this->set_relations_from_title_map( 'tasks', $task_project_relation['source_id'], $this->task_project_relations() );
 		$this->set_relations_from_title_map( 'tasks', $task_assignee_relation['source_id'], $this->task_assignee_relations() );
 		$this->set_relations_from_title_map( 'projects', $project_owner_relation['source_id'], $this->project_owner_relations() );
+
+		// Projects wait on each other, which the timeline draws as arrows.
+		$project_dependencies = $this->ensure_relation_pair(
+			$projects_id,
+			'Blocked by',
+			$projects_id,
+			'Blocking',
+			true,
+			true
+		);
+		Dependencies::turn_on( $projects_id, $project_dependencies['source_id'] );
+		$this->set_relations_from_title_map( 'projects', $project_dependencies['source_id'], $this->project_dependencies() );
 	}
 
 	/**
@@ -7680,6 +7693,19 @@ final class SeedDummyCollections {
 			'DataViews saved views'         => 'Priya Shah',
 			'Public collection templates'   => 'Mina Park',
 			'Performance baseline'          => 'Rae Kim',
+		);
+	}
+
+	/**
+	 * Returns the projects each project waits on: one starts after the other
+	 * ends, and one started before the other ends, which the timeline flags.
+	 *
+	 * @return array<string,string>
+	 */
+	private function project_dependencies(): array {
+		return array(
+			'Row detail editing'            => 'Relation field polish',
+			'Prepare public beta workspace' => 'Relation field polish',
 		);
 	}
 

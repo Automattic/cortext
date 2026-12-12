@@ -26,6 +26,7 @@ use Cortext\MetaJson;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\Field;
+use Cortext\Dependencies;
 use Cortext\Relations;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WP_Error;
@@ -189,6 +190,14 @@ final class FieldsController {
 							'type'     => 'boolean',
 							'required' => false,
 							'default'  => true,
+						),
+						// Makes a relation to the same collection its dependencies:
+						// the new property lists what each document waits on
+						// and its reverse what waits on it.
+						'dependencies'             => array(
+							'type'     => 'boolean',
+							'required' => false,
+							'default'  => false,
 						),
 						'rollup_relation_field_id' => array(
 							'type'     => 'integer',
@@ -1458,8 +1467,22 @@ final class FieldsController {
 		$reverse_multiple_param = $request->get_param( 'reverse_multiple' );
 		$source_multiple        = null === $source_multiple_param ? true : Relations::is_truthy( $source_multiple_param );
 		$reverse_multiple       = null === $reverse_multiple_param ? true : Relations::is_truthy( $reverse_multiple_param );
-		$source_description     = sanitize_textarea_field( (string) $request->get_param( 'description' ) );
-		$reverse_description    = sanitize_textarea_field( (string) $request->get_param( 'reverse_description' ) );
+
+		$is_dependencies = true === $request->get_param( 'dependencies' );
+		if ( $is_dependencies ) {
+			if ( $target_collection_id !== $collection_id ) {
+				return new WP_Error(
+					'cortext_dependencies_other_collection',
+					__( 'Couldn\'t turn on dependencies: they relate a collection to itself.', 'cortext' ),
+					array( 'status' => 400 )
+				);
+			}
+			// A document can wait on several others, and several can wait on it.
+			$source_multiple  = true;
+			$reverse_multiple = true;
+		}
+		$source_description  = sanitize_textarea_field( (string) $request->get_param( 'description' ) );
+		$reverse_description = sanitize_textarea_field( (string) $request->get_param( 'reverse_description' ) );
 
 		$source_meta  = array(
 			'type'                  => 'relation',
@@ -1502,6 +1525,10 @@ final class FieldsController {
 				__( 'Couldn\'t link the relation properties.', 'cortext' ),
 				array( 'status' => 500 )
 			);
+		}
+
+		if ( $is_dependencies ) {
+			Dependencies::turn_on( $collection_id, $source_id );
 		}
 
 		return $this->field_response( $source_id, $title, 'relation' );

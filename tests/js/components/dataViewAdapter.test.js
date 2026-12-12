@@ -649,6 +649,26 @@ describe( 'dataViewAdapter', () => {
 			expect( shown.layout.weekends ).toBeUndefined();
 		} );
 
+		it( 'keeps timeline arrows hidden and forgets them shown', () => {
+			const hidden = changeLayoutType(
+				{
+					...canonicalView,
+					layoutByType: {
+						...canonicalView.layoutByType,
+						timeline: { dependencies: false },
+					},
+				},
+				'timeline'
+			);
+			expect( hidden.layout.dependencies ).toBe( false );
+
+			const shown = mergeDataViewsChange( hidden, {
+				...adaptViewForDataViews( hidden ),
+				layout: { dependencies: true },
+			} );
+			expect( shown.layout.dependencies ).toBeUndefined();
+		} );
+
 		it( 'drops calendar settings it does not know', () => {
 			const next = changeLayoutType(
 				{

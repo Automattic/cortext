@@ -18,6 +18,7 @@ namespace Cortext\PostType;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Collections\ViewConfig;
+use Cortext\Dependencies;
 use Cortext\Documents;
 use Cortext\Fields\DateValue;
 use Cortext\Fields\FieldTypeRegistry;
@@ -342,8 +343,9 @@ final class Document {
 	 * `cortext_fields` (schema definition), `cortext_detail_layout`
 	 * (row-detail layout settings), `cortext_kind_of` (the collections it is
 	 * a kind of, kept out of REST so the link only changes where it is
-	 * validated) and `cortext_singular_name` (what one of its documents is
-	 * called).
+	 * validated), `cortext_singular_name` (what one of its documents is
+	 * called) and `cortext_dependencies` (the relation property that lists
+	 * what each document waits on).
 	 */
 	public function register_collection_meta(): void {
 		register_post_meta(
@@ -418,6 +420,30 @@ final class Document {
 				'single'            => true,
 				'show_in_rest'      => true,
 				'sanitize_callback' => 'sanitize_text_field',
+			)
+		);
+
+		register_post_meta(
+			self::POST_TYPE,
+			Dependencies::META_KEY,
+			array(
+				'type'              => 'object',
+				'single'            => true,
+				'show_in_rest'      => array(
+					'schema' => array(
+						'type'                 => 'object',
+						'properties'           => array(
+							'field' => array(
+								'type' => 'integer',
+							),
+						),
+						'additionalProperties' => false,
+					),
+				),
+				'sanitize_callback' => array( Dependencies::class, 'sanitize' ),
+				'auth_callback'     => static function ( $allowed, $meta_key, $post_id ): bool {
+					return current_user_can( 'edit_post', (int) $post_id );
+				},
 			)
 		);
 

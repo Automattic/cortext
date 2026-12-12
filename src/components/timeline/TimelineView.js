@@ -34,6 +34,12 @@ import {
 	timelineSpan,
 	timelineWeekends,
 } from './timelineGeometry';
+import TimelineArrows from './TimelineArrows';
+import {
+	blockersOf,
+	dependencyLinks,
+	startsTooSoon,
+} from './timelineDependencies';
 
 const SCALE_LABELS = {
 	week: () => __( 'Week', 'cortext' ),
@@ -83,6 +89,52 @@ export function barClassName( entry, color ) {
 		( isMilestone( entry ) ? ' is-milestone' : '' ) +
 		( color ? ' is-colored' : '' )
 	);
+}
+
+function samePlaces( first, second ) {
+	return (
+		first.size === second.size &&
+		[ ...second ].every( ( [ id, place ] ) => {
+			const other = first.get( id );
+			return (
+				other?.center === place.center && other?.height === place.height
+			);
+		} )
+	);
+}
+
+// What a row waits on, for screen readers: the documents its dependencies
+// property lists, and which of them it starts before they end.
+function dependencyLabel( row, entry, field, entries ) {
+	const blockers = blockersOf( row, field );
+	if ( ! blockers.length ) {
+		return null;
+	}
+	const titleOf = ( ref ) =>
+		ref.title?.raw?.trim() || __( '(untitled)', 'cortext' );
+	const late = entry
+		? blockers.filter( ( ref ) => {
+				const blocker = entries.get( ref.id );
+				return blocker && startsTooSoon( blocker, entry );
+		  } )
+		: [];
+	return [
+		sprintf(
+			/* translators: 1: name of the dependencies property, like "Blocked by", 2: titles of the documents it lists */
+			__( '%1$s: %2$s.', 'cortext' ),
+			field.label,
+			blockers.map( titleOf ).join( ', ' )
+		),
+		late.length
+			? sprintf(
+					/* translators: %s: titles of the documents a document waits on */
+					__( 'Starts before %s ends.', 'cortext' ),
+					late.map( titleOf ).join( ', ' )
+			  )
+			: null,
+	]
+		.filter( Boolean )
+		.join( ' ' );
 }
 
 // A row's bar, with its title inside or, when it doesn't fit, beside it.
@@ -176,11 +228,21 @@ function TimelineRow( {
 	visible,
 	onScrollTo,
 } ) {
-	const { titleField, cardFields, onOpen, colorField } = cardProps;
+	const {
+		titleField,
+		cardFields,
+		onOpen,
+		colorField,
+		dependencyField,
+		entries,
+	} = cardProps;
 	const savedTitle = titleField?.getValue?.( { item: row } )?.trim?.();
 	const title = savedTitle || __( '(untitled)', 'cortext' );
 	const titleContent = <CardTitle item={ row } titleField={ titleField } />;
 	const { Bar, Track } = components;
+	const waitsOn = dependencyField
+		? dependencyLabel( row, entry, dependencyField, entries )
+		: null;
 	let offscreen = null;
 	if ( entry && visible ) {
 		const { offset, width } = barGeometry( span, entry );
@@ -192,7 +254,11 @@ function TimelineRow( {
 	}
 
 	return (
-		<div className="cortext-timeline__row" role="listitem">
+		<div
+			className="cortext-timeline__row"
+			role="listitem"
+			data-row-id={ row.id }
+		>
 			<div className="cortext-timeline__cell">
 				{ onOpen ? (
 					<button
@@ -211,6 +277,7 @@ function TimelineRow( {
 					{ entry
 						? rangeLabel( entry )
 						: __( 'No dates', 'cortext' ) }
+					{ waitsOn ? ` ${ waitsOn }` : null }
 				</VisuallyHidden>
 				{ cardFields.map( ( field ) => {
 					const Render = field.render;
@@ -258,7 +325,9 @@ function TimelineRow( {
 // holds the timeline's own settings.
 //
 // Where it's scrolled to is not part of the view: it opens on today.
-// `components` swaps in bars that move and resize.
+// `components` swaps in bars that move and resize. With `dependencyField`,
+// the collection's relation property that lists what each document waits
+// on, arrows run from each bar to the bars that wait on it.
 export default function TimelineView( {
 	view,
 	layout,
@@ -267,6 +336,7 @@ export default function TimelineView( {
 	onOpenRow,
 	onChangeSettings,
 	components = DEFAULT_COMPONENTS,
+	dependencyField = null,
 } ) {
 	const today = siteToday();
 	const scrollerRef = useRef();
@@ -318,7 +388,13 @@ export default function TimelineView( {
 			.filter( Boolean ),
 		onOpen: onOpenRow,
 		colorField: resolveColorField( fields, layout?.colorField ),
+		dependencyField,
+		entries,
 	};
+	const links = useMemo(
+		() => dependencyLinks( rows, entries, dependencyField ),
+		[ rows, entries, dependencyField ]
+	);
 	const width = span.days * span.dayWidth;
 	const todayOffset = dayOffset( span, today );
 
@@ -391,6 +467,37 @@ export default function TimelineView( {
 		},
 		[ span ]
 	);
+	// Where each row sits, for the arrows, measured once the rows are laid
+	// out and again when their size changes: group titles, density and the
+	// editor's frame laying out late all move them.
+	const bodyRef = useRef();
+	const [ rowPlaces, setRowPlaces ] = useState( () => new Map() );
+	const hasLinks = links.length > 0;
+	useLayoutEffect( () => {
+		const body = bodyRef.current;
+		if ( ! hasLinks || ! body ) {
+			return;
+		}
+		const measure = () => {
+			const places = new Map();
+			for ( const element of body.querySelectorAll( '[data-row-id]' ) ) {
+				places.set( Number( element.dataset.rowId ), {
+					center: element.offsetTop + element.offsetHeight / 2,
+					height: element.offsetHeight,
+				} );
+			}
+			setRowPlaces( ( current ) =>
+				samePlaces( current, places ) ? current : places
+			);
+		};
+		measure();
+		const frameWindow = body.ownerDocument.defaultView;
+		const observer = frameWindow?.ResizeObserver
+			? new frameWindow.ResizeObserver( measure )
+			: null;
+		observer?.observe( body );
+		return () => observer?.disconnect();
+	}, [ hasLinks, groups, view?.layout?.density ] );
 	// Today comes into view once the timeline is on screen, and again when
 	// the scale changes. When the span grows or shrinks at its start, as a
 	// bar moves past it, the days on screen stay where they are.
@@ -492,7 +599,7 @@ export default function TimelineView( {
 						</div>
 					</div>
 				</div>
-				<div className="cortext-timeline__body">
+				<div className="cortext-timeline__body" ref={ bodyRef }>
 					<div className="cortext-timeline__lines" aria-hidden="true">
 						{ weekends.map( ( weekend ) => (
 							<span
@@ -518,6 +625,15 @@ export default function TimelineView( {
 							} }
 						/>
 					</div>
+					{ links.length ? (
+						<TimelineArrows
+							links={ links }
+							entries={ entries }
+							rows={ rowPlaces }
+							span={ span }
+							hiddenUntil={ visible?.from }
+						/>
+					) : null }
 					{ groups.map( ( group ) => (
 						<section
 							key={ group.key }

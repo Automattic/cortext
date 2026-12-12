@@ -718,6 +718,23 @@ final class Test_CLI_Seed_Dummy_Collections extends BaseTestCase {
 		$this->assertSame( 'private', get_post_status( $prince ) );
 	}
 
+	public function test_project_dependencies_name_compact_projects_with_dates(): void {
+		$compact  = $this->invoke_seeder_method( 'compact_seed_entry_titles' )['projects'];
+		$projects = array();
+		foreach ( $this->invoke_seeder_method( 'work_collections' ) as $collection ) {
+			if ( 'projects' === $collection['slug'] ) {
+				$projects = array_column( $collection['entries'], 'Kickoff', 'title' );
+			}
+		}
+
+		foreach ( $this->invoke_seeder_method( 'project_dependencies' ) as $project => $blocker ) {
+			$this->assertNotEmpty( $projects[ $project ] ?? '', "{$project} has no kickoff." );
+			$this->assertNotEmpty( $projects[ $blocker ] ?? '', "{$blocker} has no kickoff." );
+			$this->assertContains( $project, $compact );
+			$this->assertContains( $blocker, $compact );
+		}
+	}
+
 	public function test_compact_relations_keep_a_shared_row_as_a_target(): void {
 		$collection_ids = $this->seed_musicians_and_authors();
 		$field_id       = (int) wp_insert_post(

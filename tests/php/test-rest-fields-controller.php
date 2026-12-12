@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Dependencies;
 use Cortext\Documents;
 use Cortext\Editor\RevisionMetaFormat;
 use Cortext\Formula\Materializer;
@@ -1053,6 +1054,99 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		);
 		$this->assertSame( '0', get_post_meta( $source_field_id, 'relation_multiple', true ) );
 		$this->assertSame( '1', get_post_meta( $reverse_field_id, 'relation_multiple', true ) );
+	}
+
+	public function test_create_relation_with_dependencies_turns_them_on(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'tasks-dependencies' );
+
+		$response = $this->create_field(
+			$collection_id,
+			array(
+				'title'                 => 'Blocked by',
+				'type'                  => 'relation',
+				'related_collection_id' => $collection_id,
+				'relation_multiple'     => false,
+				'reverse_title'         => 'Blocking',
+				'reverse_multiple'      => false,
+				'dependencies'          => true,
+			)
+		);
+
+		$this->assertSame( 201, $response->get_status() );
+		$field_id   = (int) $response->get_data()['id'];
+		$reverse_id = (int) get_post_meta( $field_id, 'relation_reverse_field_id', true );
+		$this->assertSame( $field_id, Dependencies::field_id( $collection_id ) );
+		// Both sides hold any number of documents, whatever was asked.
+		$this->assertSame( '1', get_post_meta( $field_id, 'relation_multiple', true ) );
+		$this->assertSame( '1', get_post_meta( $reverse_id, 'relation_multiple', true ) );
+	}
+
+	public function test_create_relation_with_dependencies_rejects_another_collection(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id = $this->create_collection_with_slug( 'Tasks', 'tasks-dependencies-other' );
+		$other_id      = $this->create_collection_with_slug( 'People', 'people-dependencies-other' );
+
+		$response = $this->create_field(
+			$collection_id,
+			array(
+				'title'                 => 'Blocked by',
+				'type'                  => 'relation',
+				'related_collection_id' => $other_id,
+				'dependencies'          => true,
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_dependencies_other_collection', $response->get_data()['code'] );
+		$this->assertSame( array(), $this->stored_collection_field_ids( $collection_id ) );
+		$this->assertSame( 0, Dependencies::field_id( $collection_id ) );
+	}
+
+	public function test_dependencies_turn_off_when_their_property_leaves_the_collection(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$collection_id  = $this->create_collection_with_slug( 'Tasks', 'tasks-dependencies-off' );
+		$other_id       = $this->create_collection_with_slug( 'People', 'people-dependencies-off' );
+		$field_id       = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'                 => 'Blocked by',
+				'type'                  => 'relation',
+				'related_collection_id' => $collection_id,
+				'dependencies'          => true,
+			)
+		)->get_data()['id'];
+		$other_field_id = (int) $this->create_field(
+			$collection_id,
+			array(
+				'title'                 => 'Owner',
+				'type'                  => 'relation',
+				'related_collection_id' => $other_id,
+			)
+		)->get_data()['id'];
+
+		// Pointed at a relation to another collection, they're off.
+		Dependencies::turn_on( $collection_id, $other_field_id );
+		$this->assertSame( 0, Dependencies::field_id( $collection_id ) );
+
+		Dependencies::turn_on( $collection_id, $field_id );
+		delete_post_meta( $collection_id, 'cortext_fields', (string) $field_id );
+		$this->assertSame( 0, Dependencies::field_id( $collection_id ) );
+	}
+
+	public function test_dependencies_meta_keeps_its_shape(): void {
+		$this->assertSame(
+			array( 'field' => 12 ),
+			Dependencies::sanitize(
+				array(
+					'field' => '12',
+					'other' => 'x',
+				)
+			)
+		);
+		$this->assertSame( array( 'field' => 12 ), Dependencies::sanitize( (object) array( 'field' => 12 ) ) );
+		$this->assertSame( array(), Dependencies::sanitize( array( 'field' => 0 ) ) );
+		$this->assertSame( array(), Dependencies::sanitize( 'field-12' ) );
 	}
 
 	public function test_create_relation_rejects_a_target_the_user_cannot_edit(): void {

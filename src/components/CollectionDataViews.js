@@ -64,6 +64,8 @@ import {
 import { placeRow } from './board/boardMoves';
 import CalendarLayout from './calendar/CalendarLayout';
 import TimelineLayout from './timeline/TimelineLayout';
+import DependencySettings from './timeline/DependencySettings';
+import { resolveDependencyField } from './timeline/timelineDependencies';
 import DateFieldSettings from './dateLayouts/DateFieldSettings';
 import { resolveDateField, resolveEndField } from './dateLayouts/dateRows';
 import { resolveColorField } from './dateLayouts/colorBy';
@@ -2390,6 +2392,15 @@ export default function CollectionDataViews( {
 			onToggleVisibleSelection={ toggleVisibleRows }
 		/>
 	);
+	// The collection's property that lists what each document waits on,
+	// which the timeline draws as arrows.
+	const dependencyField = isTimelineLayout
+		? resolveDependencyField(
+				availableFields,
+				collection?.meta?.cortext_dependencies,
+				collectionId
+		  )
+		: null;
 	// Cortext draws the board, the calendar and the timeline in place of the
 	// DataViews layout.
 	let ownLayout;
@@ -2435,6 +2446,11 @@ export default function CollectionDataViews( {
 				onChangeSettings={ onChangeLayoutSettings }
 				onMoveRow={ moveCardRow }
 				onCreateRow={ createDrawnRow }
+				dependencyField={
+					view?.layout?.dependencies === false
+						? null
+						: dependencyField
+				}
 			/>
 		);
 	}
@@ -2656,6 +2672,27 @@ export default function CollectionDataViews( {
 																		?.dateField
 																)
 															) }
+															onChange={
+																onChangeLayoutSettings
+															}
+														/>
+													) : null }
+													{ isTimelineLayout ? (
+														<DependencySettings
+															collectionId={
+																collectionId
+															}
+															fields={
+																availableFields
+															}
+															dependencyField={
+																dependencyField
+															}
+															arrows={
+																view?.layout
+																	?.dependencies !==
+																false
+															}
 															onChange={
 																onChangeLayoutSettings
 															}

@@ -98,6 +98,72 @@ describe( 'TimelineView', () => {
 		);
 	} );
 
+	it( 'draws an arrow to each bar that waits on another and says so', () => {
+		const blockedBy = {
+			id: 'field-7',
+			label: 'Blocked by',
+			getValue: ( { item } ) => item.meta[ 'field-7' ] ?? null,
+		};
+		const launch = { id: 1, title: { raw: 'Launch' } };
+		renderTimeline( {
+			fields: [ ...fields, blockedBy ],
+			dependencyField: blockedBy,
+			rows: [
+				rows[ 0 ],
+				// Starts the day after Launch ends.
+				{
+					...rows[ 1 ],
+					meta: { ...rows[ 1 ].meta, 'field-7': [ launch ] },
+				},
+				// No dates, so no arrow, but it still says what it waits on.
+				{
+					...rows[ 2 ],
+					meta: { ...rows[ 2 ].meta, 'field-7': [ launch ] },
+				},
+			],
+		} );
+
+		const items = screen.getAllByRole( 'listitem' );
+		expect(
+			within( items[ 1 ] ).getByText( /Blocked by: Launch\./ )
+		).toBeInTheDocument();
+		expect( items[ 1 ].textContent ).not.toContain( 'Starts before' );
+		expect(
+			within( items[ 2 ] ).getByText( /Blocked by: Launch\./ )
+		).toBeInTheDocument();
+		const arrows = document.querySelectorAll( '.cortext-timeline__arrow' );
+		expect( arrows ).toHaveLength( 1 );
+		expect( arrows[ 0 ] ).not.toHaveClass( 'is-late' );
+	} );
+
+	it( 'draws the arrow red and says so when a bar starts too soon', () => {
+		const blockedBy = {
+			id: 'field-7',
+			label: 'Blocked by',
+			getValue: ( { item } ) => item.meta[ 'field-7' ] ?? null,
+		};
+		renderTimeline( {
+			dependencyField: blockedBy,
+			rows: [
+				rows[ 1 ],
+				{
+					...rows[ 0 ],
+					meta: {
+						...rows[ 0 ].meta,
+						'field-7': [ { id: 2, title: { raw: 'Retro' } } ],
+					},
+				},
+			],
+		} );
+
+		expect(
+			screen.getByText( /Starts before Retro ends\./ )
+		).toBeInTheDocument();
+		expect(
+			document.querySelector( '.cortext-timeline__arrow' )
+		).toHaveClass( 'is-late' );
+	} );
+
 	it( 'groups rows by the view’s group by', () => {
 		renderTimeline( {
 			view: {

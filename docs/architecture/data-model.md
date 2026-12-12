@@ -10,6 +10,7 @@ Everything is one post type, `crtxt_document`. A document's role comes from its 
 -   A document carrying a collection's `crtxt_trait` term **belongs to that collection** and shows in its table, wherever it lives.
 -   Where a document lives is stored apart from its traits. A **page** lives in the page tree, where `post_parent` carries the hierarchy. A **row** lives only in its collections: it has `_cortext_outside_tree` meta, no parent, and keeps at least one trait.
 -   `cortext_kind_of` meta on a collection holds the id of the collection it's a kind of. A document with a trait also carries the `crtxt_trait` term of every collection that trait is a kind of.
+-   `cortext_dependencies` meta on a collection, `{ field }`, names the relation from the collection to itself that lists what each document waits on ("Blocked by"; its reverse is "Blocking"). The timeline draws it as arrows. It counts only while that property relates the collection to itself.
 
 One post type, instead of one per collection, keeps the per-request boot cost flat as collections grow. It also keeps every document in `wp_posts`, so the block editor, revisions, REST, search and post locks work without special cases. The [decision log](../decisions.md) has the reasoning.
 

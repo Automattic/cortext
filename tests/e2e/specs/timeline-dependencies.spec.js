@@ -1,0 +1,242 @@
+/**
+ * E2E coverage for dependencies between documents on the timeline.
+ */
+
+const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
+
+async function deleteIfCreated( requestUtils, path ) {
+	if ( ! path ) {
+		return;
+	}
+	try {
+		await requestUtils.rest( {
+			method: 'DELETE',
+			path,
+			params: { force: true },
+		} );
+	} catch {
+		// Best-effort cleanup; failures here should not mask the test result.
+	}
+}
+
+function timelineBlockMarkup( collectionId, datesKey ) {
+	return `<!-- wp:cortext/data-view ${ JSON.stringify( {
+		collectionId,
+		view_list: [
+			{
+				slug: 'default',
+				title: 'Timeline',
+				view: {
+					type: 'timeline',
+					fields: [],
+					sort: null,
+					filters: [],
+					calculations: {},
+					perPage: 25,
+					search: '',
+					layout: { dateField: datesKey },
+				},
+			},
+		],
+	} ) } /-->`;
+}
+
+// Days around today; the test site keeps UTC.
+function daysFromToday( count ) {
+	const date = new Date();
+	date.setUTCDate( date.getUTCDate() + count );
+	return date.toISOString().slice( 0, 10 );
+}
+
+async function createFixture( requestUtils, { dependencies } ) {
+	const suffix = Date.now().toString( 36 ).slice( -5 );
+	const fixture = { rows: [], fields: [] };
+	fixture.collection = await requestUtils.rest( {
+		method: 'POST',
+		path: '/wp/v2/crtxt_documents',
+		data: { title: `E2E Dependencies ${ suffix }`, status: 'private' },
+	} );
+	const dates = await requestUtils.rest( {
+		method: 'POST',
+		path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+		data: { title: 'Dates', type: 'date' },
+	} );
+	fixture.fields.push( dates );
+	fixture.datesKey = `field-${ dates.id }`;
+	for ( const [ title, range ] of [
+		[ 'Design', `${ daysFromToday( -3 ) }/${ daysFromToday( 1 ) }` ],
+		[ 'Build', `${ daysFromToday( 2 ) }/${ daysFromToday( 6 ) }` ],
+		[ 'Launch', `${ daysFromToday( 5 ) }/${ daysFromToday( 7 ) }` ],
+	] ) {
+		fixture.rows.push(
+			await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title,
+					status: 'private',
+					cortext_trait: fixture.collection.id,
+					meta: { [ fixture.datesKey ]: range },
+				},
+			} )
+		);
+	}
+	if ( dependencies ) {
+		const blockedBy = await requestUtils.rest( {
+			method: 'POST',
+			path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+			data: {
+				title: 'Blocked by',
+				type: 'relation',
+				related_collection_id: fixture.collection.id,
+				reverse_title: 'Blocking',
+				dependencies: true,
+			},
+		} );
+		fixture.fields.push( blockedBy );
+		const [ design, build, launch ] = fixture.rows;
+		// Build starts after Design ends; Launch starts before Build ends.
+		for ( const [ row, blocker ] of [
+			[ build, design ],
+			[ launch, build ],
+		] ) {
+			await requestUtils.rest( {
+				method: 'POST',
+				path: `/wp/v2/crtxt_documents/${ row.id }`,
+				data: {
+					meta: { [ `field-${ blockedBy.id }` ]: [ blocker.id ] },
+				},
+			} );
+		}
+	}
+	fixture.page = await requestUtils.rest( {
+		method: 'POST',
+		path: '/wp/v2/crtxt_documents',
+		data: {
+			title: 'Dependencies page',
+			status: 'private',
+			content: timelineBlockMarkup(
+				fixture.collection.id,
+				fixture.datesKey
+			),
+		},
+	} );
+	return fixture;
+}
+
+test.describe( 'Timeline dependencies', () => {
+	let fixture;
+
+	test.afterEach( async ( { requestUtils } ) => {
+		for ( const doc of [ fixture.page, ...fixture.rows ] ) {
+			await deleteIfCreated(
+				requestUtils,
+				doc && `/wp/v2/crtxt_documents/${ doc.id }`
+			);
+		}
+		const record = await requestUtils
+			.rest( {
+				path: `/wp/v2/crtxt_documents/${ fixture.collection.id }`,
+				params: { context: 'edit' },
+			} )
+			.catch( () => null );
+		for ( const id of record?.meta?.cortext_fields ?? [] ) {
+			await deleteIfCreated(
+				requestUtils,
+				`/wp/v2/crtxt_fields/${ id }`
+			);
+		}
+		await deleteIfCreated(
+			requestUtils,
+			`/wp/v2/crtxt_documents/${ fixture.collection.id }`
+		);
+	} );
+
+	test( 'draws an arrow to each document that waits on another', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		fixture = await createFixture( requestUtils, { dependencies: true } );
+		await admin.visitAdminPage(
+			'admin.php',
+			`page=cortext&p=/${ fixture.page.id }`
+		);
+		const canvas = page.frameLocator( '[name="editor-canvas"]' );
+		const timeline = canvas.locator( '.cortext-timeline' );
+
+		await expect(
+			timeline.locator( '.cortext-timeline__arrow' )
+		).toHaveCount( 2 );
+		await expect(
+			timeline.locator( '.cortext-timeline__arrow.is-late' )
+		).toHaveCount( 1 );
+		const launch = timeline
+			.getByRole( 'listitem' )
+			.filter( { hasText: 'Launch' } );
+		await expect( launch ).toContainText( 'Blocked by: Build.' );
+		await expect( launch ).toContainText( 'Starts before Build ends.' );
+
+		// The arrow ends at the start of Build's bar, in the middle of its row.
+		const gap = await timeline
+			.locator( '.cortext-timeline__arrow:not(.is-late)' )
+			.evaluate( ( path, rowId ) => {
+				const point = path.getPointAtLength( path.getTotalLength() );
+				const svg = path.ownerSVGElement.getBoundingClientRect();
+				const bar = path.ownerDocument
+					.querySelector(
+						`[data-row-id="${ rowId }"] .cortext-timeline__bar`
+					)
+					.getBoundingClientRect();
+				return {
+					x: Math.abs( svg.x + point.x - bar.x ),
+					y: Math.abs( svg.y + point.y - ( bar.y + bar.height / 2 ) ),
+				};
+			}, fixture.rows[ 1 ].id );
+		expect( gap.x ).toBeLessThan( 2 );
+		expect( gap.y ).toBeLessThan( 2 );
+
+		// The view can hide them.
+		await canvas.getByRole( 'button', { name: 'Dependencies' } ).click();
+		await page
+			.getByRole( 'menuitemcheckbox', { name: 'Show arrows' } )
+			.click();
+		await expect(
+			timeline.locator( '.cortext-timeline__arrow' )
+		).toHaveCount( 0 );
+	} );
+
+	test( 'turns dependencies on from the timeline', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		fixture = await createFixture( requestUtils, { dependencies: false } );
+		await admin.visitAdminPage(
+			'admin.php',
+			`page=cortext&p=/${ fixture.page.id }`
+		);
+		const canvas = page.frameLocator( '[name="editor-canvas"]' );
+		await expect( canvas.locator( '.cortext-timeline' ) ).toBeVisible();
+
+		await canvas.getByRole( 'button', { name: 'Dependencies' } ).click();
+		await page
+			.getByRole( 'menuitem', { name: 'Add Blocked by and Blocking' } )
+			.click();
+
+		await expect
+			.poll( async () => {
+				const record = await requestUtils.rest( {
+					path: `/wp/v2/crtxt_documents/${ fixture.collection.id }`,
+					params: { context: 'edit' },
+				} );
+				return record.meta?.cortext_dependencies?.field ?? 0;
+			} )
+			.toBeGreaterThan( 0 );
+
+		await canvas.getByRole( 'button', { name: 'Dependencies' } ).click();
+		await expect(
+			page.getByRole( 'menuitemcheckbox', { name: 'Show arrows' } )
+		).toBeVisible();
+	} );
+} );
