@@ -1069,12 +1069,12 @@ export default function CollectionDataViews( {
 			presentation="board-column"
 		/>
 	);
-	// The timeline creates rows from the end of each group, and opens them
-	// like the board.
+	// The timeline and the calendar create rows with the dates drawn on
+	// them, and open them like the board.
 	const {
-		createDefaultRow: createTimelineRow,
-		error: timelineCreateError,
-		setError: setTimelineCreateError,
+		createDefaultRow: createDrawnRow,
+		error: drawnRowError,
+		setError: setDrawnRowError,
 	} = useCreateDataViewRow( {
 		collectionId,
 		view,
@@ -1085,11 +1085,11 @@ export default function CollectionDataViews( {
 		},
 	} );
 	useEffect( () => {
-		if ( timelineCreateError ) {
-			createErrorNotice( timelineCreateError, { type: 'snackbar' } );
-			setTimelineCreateError( null );
+		if ( drawnRowError ) {
+			createErrorNotice( drawnRowError, { type: 'snackbar' } );
+			setDrawnRowError( null );
 		}
-	}, [ createErrorNotice, setTimelineCreateError, timelineCreateError ] );
+	}, [ createErrorNotice, setDrawnRowError, drawnRowError ] );
 
 	// A calendar day creates rows on its date, and opens them like the board.
 	const renderCalendarNewRow = ( presetMeta, label ) => (
@@ -2658,6 +2658,7 @@ export default function CollectionDataViews( {
 				onChangeSettings={ onChangeLayoutSettings }
 				onMoveRow={ moveCardRow }
 				renderNewRow={ canAddRows ? renderCalendarNewRow : undefined }
+				onCreateRow={ canAddRows ? createDrawnRow : undefined }
 				filters={ view?.filters }
 			/>
 		);
@@ -2671,7 +2672,7 @@ export default function CollectionDataViews( {
 				onOpenRow={ requestOpenRow }
 				onChangeSettings={ onChangeLayoutSettings }
 				onMoveRow={ moveCardRow }
-				onCreateRow={ canAddRows ? createTimelineRow : undefined }
+				onCreateRow={ canAddRows ? createDrawnRow : undefined }
 			/>
 		);
 	}

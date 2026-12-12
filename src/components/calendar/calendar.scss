@@ -94,6 +94,7 @@
 	}
 
 	&__day {
+		position: relative;
 		display: flex;
 		align-items: flex-start;
 		justify-content: space-between;
@@ -106,6 +107,17 @@
 
 		&.is-outside {
 			background: var(--cortext-gray-100);
+		}
+
+		// The day a card's end is dragged to, over the cards.
+		&.is-drop-target::before {
+			content: "";
+			position: absolute;
+			z-index: 2;
+			inset: 0;
+			border: 2px solid var(--cortext-accent);
+			border-radius: var(--cortext-card-radius, 6px);
+			pointer-events: none;
 		}
 	}
 
@@ -147,6 +159,7 @@
 
 	// Cards sit over the day cells, a little in from the lines.
 	&__item {
+		position: relative;
 		z-index: 1;
 		min-width: 0;
 		padding: 0 $grid-unit-05;
@@ -216,6 +229,38 @@
 		border-start-end-radius: 0;
 		border-end-end-radius: 0;
 		border-inline-end-style: dashed;
+	}
+
+	// The ends of a card, to drag its start or its end to another day.
+	&__card-edge {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		width: 6px;
+		padding: 0;
+		border: 0;
+		border-radius: 3px;
+		background: transparent;
+		cursor: ew-resize;
+
+		&.is-start {
+			inset-inline-start: $grid-unit-05;
+		}
+
+		&.is-end {
+			inset-inline-end: $grid-unit-05;
+		}
+
+		&:hover,
+		&:focus-visible {
+			outline: none;
+			background: var(--cortext-accent);
+		}
+	}
+
+	&__day.is-selected {
+		background: var(--cortext-state-hover);
+		box-shadow: inset 0 0 0 1px var(--cortext-accent);
 	}
 
 	&__time {
