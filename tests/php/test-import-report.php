@@ -169,7 +169,7 @@ final class Test_Import_Report extends BaseTestCase {
 		$report = new Report( $saved );
 		$this->assertSame( $saved, $report->to_array() );
 
-		$report->add( Report::UNSUPPORTED_PROPERTY, 'rollup', 5, 1, 'Sum', 'rollup_unsupported', 'percent_checked' );
+		$report->add( Report::UNSUPPORTED_PROPERTY, 'rollup', 5, 1, 'Sum', 'rollup_unsupported', 'count_per_group' );
 		$document = $report->to_array()[ Report::UNSUPPORTED_PROPERTY ]['documents'][5];
 		$this->assertSame( array( 'Total', 'Sum' ), $document['labels'] );
 		$this->assertSame( array( 'rollup_unsupported' ), array_column( $document['causes'], 'cause' ), 'Only what came with a cause has one.' );

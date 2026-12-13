@@ -1575,10 +1575,15 @@ final class FieldValueIndex {
 		);
 	}
 
-	private function delete_field( int $field_id ): void {
+	/**
+	 * Drops a field's rows from the index, in every status.
+	 *
+	 * @param int $field_id Field post id.
+	 */
+	public function delete_field( int $field_id ): void {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Deletes derived index rows for a deleted field.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Deletes a field's derived index rows.
 		$wpdb->delete(
 			$this->table_name(),
 			array( 'field_id' => $field_id ),

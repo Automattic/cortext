@@ -2,6 +2,9 @@ import { registerFormatType } from '@wordpress/rich-text';
 import { __ } from '@wordpress/i18n';
 
 import {
+	LINK_MENTION_CLASS,
+	LINK_MENTION_FORMAT,
+	LINK_MENTION_ICON_ATTRIBUTE,
 	MENTION_ATTRIBUTE,
 	MENTION_CLASS,
 	MENTION_FORMAT,
@@ -23,6 +26,21 @@ registerFormatType( MENTION_FORMAT, {
 		iconWp: 'data-crtxt-icon-wp',
 		path: 'data-crtxt-path',
 		style: 'style',
+	},
+	contentEditable: false,
+	interactive: true,
+	edit: () => null,
+} );
+
+// The site's icon is saved as a link, not a style: the editor and the public
+// page add it from a stylesheet (see linkMention.js and MentionRenderer.php).
+registerFormatType( LINK_MENTION_FORMAT, {
+	title: __( 'Link mention', 'cortext' ),
+	tagName: 'a',
+	className: LINK_MENTION_CLASS,
+	attributes: {
+		href: 'href',
+		icon: LINK_MENTION_ICON_ATTRIBUTE,
 	},
 	contentEditable: false,
 	interactive: true,

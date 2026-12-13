@@ -62,6 +62,27 @@ final class Test_Frontend_Mention_Renderer extends BaseTestCase {
 		$this->assertStringNotContainsString( 'Old title', $rendered );
 	}
 
+	public function test_link_mention_gets_its_icon_and_stays_a_link(): void {
+		$html = '<p>Read <a class="cortext-link-mention" href="https://example.com/post" data-crtxt-link-icon="https://example.com/favicon.ico?v=2">Post title</a>.</p>';
+
+		$rendered = $this->renderer->refresh_mentions( $html );
+
+		$this->assertStringContainsString( 'href="https://example.com/post"', $rendered );
+		$this->assertStringContainsString( 'style="--cortext-link-mention-icon: url(&quot;https://example.com/favicon.ico?v=2&quot;);"', $rendered );
+		$this->assertStringContainsString( '>Post title</a>', $rendered );
+		$this->assertStringNotContainsString( 'data-crtxt-mention', $rendered );
+	}
+
+	public function test_link_mention_drops_an_icon_that_is_not_a_web_address(): void {
+		$html = '<p><a class="cortext-link-mention" href="https://example.com/" data-crtxt-link-icon="javascript:alert(1)">Example</a></p>';
+
+		$rendered = $this->renderer->refresh_mentions( $html );
+
+		$this->assertStringNotContainsString( 'data-crtxt-link-icon', $rendered );
+		$this->assertStringNotContainsString( 'style=', $rendered );
+		$this->assertStringContainsString( '>Example</a>', $rendered );
+	}
+
 	public function test_renders_wordpress_icon_marker(): void {
 		$target = $this->create_document( 'Icon target' );
 		update_post_meta(

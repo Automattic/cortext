@@ -90,6 +90,10 @@ const ROLLUP_NUMERIC_AGGREGATORS = new Set( [
 	'not_empty',
 	'percent_empty',
 	'percent_not_empty',
+	'checked',
+	'unchecked',
+	'percent_checked',
+	'percent_unchecked',
 	'sum',
 	'avg',
 	'median',
@@ -98,6 +102,12 @@ const ROLLUP_NUMERIC_AGGREGATORS = new Set( [
 	'range',
 ] );
 const ROLLUP_SCALAR_DATE_AGGREGATORS = new Set( [ 'earliest', 'latest' ] );
+const ROLLUP_PERCENT_AGGREGATORS = new Set( [
+	'percent_empty',
+	'percent_not_empty',
+	'percent_checked',
+	'percent_unchecked',
+] );
 const FORMULA_RESULT_TYPES = new Set( [
 	'text',
 	'number',
@@ -125,6 +135,10 @@ export function rollupDisplayType( meta ) {
 	}
 	if ( ROLLUP_VALUE_AGGREGATORS.has( aggregator ) ) {
 		const targetType = meta?.rollup_target_type ?? 'text';
+		// Titles read as text.
+		if ( targetType === 'title' ) {
+			return 'text';
+		}
 		if ( targetType === 'select' ) {
 			return 'multiselect';
 		}
@@ -520,10 +534,7 @@ export function mapField( field, people = [] ) {
 			rollup_aggregator: aggregator,
 			rollup_target_type: rollupTargetType,
 		};
-		if (
-			aggregator === 'percent_empty' ||
-			aggregator === 'percent_not_empty'
-		) {
+		if ( ROLLUP_PERCENT_AGGREGATORS.has( aggregator ) ) {
 			format.style = 'percent';
 			format.decimals = format.decimals ?? 0;
 		}
@@ -551,7 +562,12 @@ export function mapField( field, people = [] ) {
 		relationMultiple: relation?.multiple,
 		rollupAggregator: field.meta?.rollup_aggregator,
 		rollupRelationFieldId: Number( field.meta?.rollup_relation_field_id ),
-		rollupTargetFieldId: Number( field.meta?.rollup_target_field_id ),
+		// `title` when the rollup reads the related documents' titles.
+		rollupTargetFieldId:
+			! Number( field.meta?.rollup_target_field_id ) &&
+			field.meta?.rollup_target_type === 'title'
+				? 'title'
+				: Number( field.meta?.rollup_target_field_id ),
 		formulaExpression:
 			formulaMeta.expression ?? field.meta?.expression ?? '',
 		formulaResultType,

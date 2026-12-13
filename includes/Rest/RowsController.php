@@ -35,6 +35,7 @@ use Cortext\Formula\Materializer as FormulaMaterializer;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentLastEditor;
+use Cortext\PostType\Field;
 use Cortext\Relations;
 use Cortext\Runtime\Features;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -46,6 +47,12 @@ use WP_REST_Response;
 use WP_User;
 
 final class RowsController {
+
+	/**
+	 * Stands for the related documents' titles where a rollup's target field
+	 * id goes, since no field holds them.
+	 */
+	private const TITLE_TARGET_ID = -1;
 
 	private const NAMESPACE                   = 'cortext/v1';
 	private const COUNT_CALCULATIONS          = array(
@@ -1417,16 +1424,18 @@ final class RowsController {
 	 *
 	 * @param int                   $field_id Rollup field post ID.
 	 * @param RowFormatContext|null $ctx      Optional formatting context.
-	 * @return array{relation_field_id: int, target_field_id: int, aggregator: string, invalid: bool}
+	 * @return array{relation_field_id: int, target_field_id: int, aggregator: string, invalid: bool} The
+	 *         target is `TITLE_TARGET_ID` for a rollup of the related documents' titles.
 	 */
 	private function rollup_field_meta_for( int $field_id, ?RowFormatContext $ctx ): array {
 		if ( null !== $ctx && isset( $ctx->rollup_field_meta[ $field_id ] ) ) {
 			return $ctx->rollup_field_meta[ $field_id ];
 		}
 		$aggregator = (string) get_post_meta( $field_id, 'rollup_aggregator', true );
+		$target     = Field::rollup_target( $field_id );
 		$entry      = array(
 			'relation_field_id' => (int) get_post_meta( $field_id, 'rollup_relation_field_id', true ),
-			'target_field_id'   => (int) get_post_meta( $field_id, 'rollup_target_field_id', true ),
+			'target_field_id'   => Field::ROLLUP_TITLE_TARGET === $target ? self::TITLE_TARGET_ID : $target,
 			'aggregator'        => '' === $aggregator ? 'count' : $aggregator,
 			'invalid'           => '' !== (string) get_post_meta( $field_id, 'rollup_invalid', true ),
 		);
@@ -1488,6 +1497,16 @@ final class RowsController {
 		return $ids;
 	}
 
+	/**
+	 * A row's value for a rollup, as the row shows it to the current user.
+	 *
+	 * @param int $row_id   Row post ID.
+	 * @param int $field_id Rollup field post ID.
+	 */
+	public function rollup_value( int $row_id, int $field_id ): mixed {
+		return $this->compute_rollup_value( $row_id, $field_id );
+	}
+
 	private function compute_rollup_value( int $row_id, int $field_id, ?RowFormatContext $ctx = null ): mixed {
 		$rollup_meta = $this->rollup_field_meta_for( $field_id, $ctx );
 		// The target changed shape under this rollup, so the stored aggregator
@@ -1513,7 +1532,7 @@ final class RowsController {
 		if ( 'count' === $aggregator ) {
 			return count( $related_ids );
 		}
-		if ( $target_field_id < 1 || count( $related_ids ) === 0 ) {
+		if ( ( $target_field_id < 1 && self::TITLE_TARGET_ID !== $target_field_id ) || count( $related_ids ) === 0 ) {
 			return 'sum' === $aggregator ? 0 : null;
 		}
 
@@ -1524,6 +1543,10 @@ final class RowsController {
 
 		if ( in_array( $aggregator, array( 'count_values', 'count_unique', 'empty', 'not_empty', 'percent_empty', 'percent_not_empty' ), true ) ) {
 			return $this->count_rollup_value( $related_ids, $target_field_id, $aggregator, $ctx );
+		}
+
+		if ( in_array( $aggregator, array( 'checked', 'unchecked', 'percent_checked', 'percent_unchecked' ), true ) ) {
+			return $this->checkbox_rollup_value( $related_ids, $target_field_id, $aggregator );
 		}
 
 		if ( in_array( $aggregator, array( 'earliest', 'latest' ), true ) ) {
@@ -1585,6 +1608,11 @@ final class RowsController {
 	 * @return array<int,mixed>
 	 */
 	private function rollup_values_for_row( int $row_id, int $target_field_id, ?RowFormatContext $ctx = null ): array {
+		if ( self::TITLE_TARGET_ID === $target_field_id ) {
+			// Read as the relation's chips read it.
+			$title = (string) get_post( $row_id )?->post_title;
+			return '' === $title ? array() : array( $title );
+		}
 		$type = $this->target_field_type_for( $target_field_id, $ctx );
 		if ( 'relation' === $type ) {
 			return $this->format_relation_value( $row_id, $target_field_id, $ctx );
@@ -1655,6 +1683,31 @@ final class RowsController {
 			'percent_empty' => $total > 0 ? $empty / $total : 0,
 			'percent_not_empty' => $total > 0 ? $not_empty / $total : 0,
 			default => 0,
+		};
+	}
+
+	/**
+	 * Counts the related rows whose checkbox is checked or unchecked, or
+	 * their share as a fraction. A box never set counts as unchecked.
+	 *
+	 * @param int[]  $row_ids         Related row IDs.
+	 * @param int    $target_field_id Checkbox field post ID.
+	 * @param string $aggregator      `checked`, `unchecked`, `percent_checked` or `percent_unchecked`.
+	 */
+	private function checkbox_rollup_value( array $row_ids, int $target_field_id, string $aggregator ): int|float {
+		$total   = count( $row_ids );
+		$checked = count(
+			array_filter(
+				$row_ids,
+				static fn( int $row_id ): bool => Relations::is_truthy( get_post_meta( $row_id, Relations::meta_key( $target_field_id ), true ) )
+			)
+		);
+
+		return match ( $aggregator ) {
+			'checked' => $checked,
+			'unchecked' => $total - $checked,
+			'percent_checked' => $checked / $total,
+			default => ( $total - $checked ) / $total,
 		};
 	}
 

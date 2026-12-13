@@ -3,6 +3,9 @@
 import { getBlockVariations } from '@wordpress/blocks';
 import { isURL } from '@wordpress/url';
 
+import { parseTarget } from '../../router/entityRouteReducer';
+import { TEMPLATE_POST_TYPE } from '../../templates/constants';
+
 /**
  * The pasted text when it is a single http(s) link, else null.
  *
@@ -24,7 +27,7 @@ export function getPastedLink( text ) {
 
 /**
  * Whether a provider the embed block knows (YouTube, X…) recognizes the
- * link. The menu then suggests Embed first instead of Bookmark.
+ * link. The menu then offers Embed right away, without asking the page.
  *
  * @param {string} url Pasted link.
  * @return {boolean} True for a known embed provider.
@@ -37,14 +40,98 @@ export function isKnownEmbed( url ) {
 	);
 }
 
-export const PASTE_AS_OPTIONS = [ 'url', 'bookmark', 'embed' ];
+/**
+ * The path a link opens in the Cortext workspace, like `/notes-42` for
+ * `…/wp-admin/admin.php?page=cortext&p=/notes-42`, else null.
+ *
+ * @param {string} url               Pasted link.
+ * @param {Object} settings          Defaults to `cortextSettings`.
+ * @param {string} settings.adminUrl The site's wp-admin address.
+ * @param {string} settings.menuSlug The workspace's admin page.
+ * @return {?string} Path without the leading slash.
+ */
+function getWorkspacePath(
+	url,
+	{
+		adminUrl = '/wp-admin/',
+		menuSlug = 'cortext',
+	} = window.cortextSettings ?? {}
+) {
+	let link;
+	let admin;
+	try {
+		link = new URL( url );
+		admin = new URL(
+			'admin.php',
+			new URL(
+				adminUrl.endsWith( '/' ) ? adminUrl : `${ adminUrl }/`,
+				window.location.origin
+			)
+		);
+	} catch {
+		return null;
+	}
+	if (
+		link.origin !== admin.origin ||
+		link.pathname !== admin.pathname ||
+		link.searchParams.get( 'page' ) !== menuSlug
+	) {
+		return null;
+	}
+	return ( link.searchParams.get( 'p' ) ?? '' ).replace( /^\//, '' );
+}
 
 /**
- * The option the menu starts on.
+ * Whether a link opens the Cortext workspace, whatever it shows there.
  *
- * @param {string} url Pasted link.
- * @return {string} One of PASTE_AS_OPTIONS.
+ * @param {string} url      Pasted link.
+ * @param {Object} settings Defaults to `cortextSettings`.
+ * @return {boolean} True for a workspace address.
  */
-export function getDefaultPasteAsOption( url ) {
-	return isKnownEmbed( url ) ? 'embed' : 'bookmark';
+export function isWorkspaceLink( url, settings ) {
+	return getWorkspacePath( url, settings ) !== null;
+}
+
+/**
+ * The id of the Cortext document a link opens in the workspace, else null.
+ * The path is read the way the router reads it. Public permalinks are left
+ * out: they hold no id, only the slugs of the page and its parents.
+ *
+ * @param {string} url      Pasted link.
+ * @param {Object} settings Defaults to `cortextSettings`.
+ * @return {?number} Document id.
+ */
+export function getDocumentIdFromLink( url, settings ) {
+	const path = getWorkspacePath( url, settings );
+	if ( path === null ) {
+		return null;
+	}
+	const target = parseTarget( path );
+	return target.kind === 'document' &&
+		target.id &&
+		target.postType !== TEMPLATE_POST_TYPE
+		? target.id
+		: null;
+}
+
+/**
+ * What the menu offers. Inside text only the inline options make sense:
+ * Bookmark and Embed are blocks of their own.
+ *
+ * @param {Object}  options
+ * @param {boolean} options.mention Whether the link can become a mention.
+ * @param {boolean} options.inText  Whether it was pasted inside text.
+ * @param {boolean} options.embed   Whether the page can be embedded.
+ * @return {string[]} Options, in menu order.
+ */
+export function getPasteAsOptions( {
+	mention = false,
+	inText = false,
+	embed = false,
+} = {} ) {
+	const inline = mention ? [ 'mention', 'url' ] : [ 'url' ];
+	if ( inText ) {
+		return inline;
+	}
+	return [ ...inline, 'bookmark', ...( embed ? [ 'embed' ] : [] ) ];
 }

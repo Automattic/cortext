@@ -30,6 +30,9 @@ describe( 'rollupInvalidLabel', () => {
 		expect( rollupInvalidLabel( 'target_must_be_date' ) ).toBe(
 			'Target property changed type'
 		);
+		expect( rollupInvalidLabel( 'target_must_be_checkbox' ) ).toBe(
+			'Target property changed type'
+		);
 		expect( rollupInvalidLabel( 'relation_invalid' ) ).toBe(
 			'Relation is in another collection'
 		);

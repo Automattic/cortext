@@ -1209,6 +1209,155 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( 'date', get_post_meta( $rollup_id, 'rollup_target_type', true ) );
 	}
 
+	public function test_create_rollup_accepts_checkbox_calculations_only_for_checkboxes(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$source_collection_id = $this->create_collection_with_slug( 'Projects', 'projects-check-roll' );
+		$target_collection_id = $this->create_collection_with_slug( 'Tasks', 'tasks-check-roll' );
+
+		$relation_id = (int) $this->create_field(
+			$source_collection_id,
+			array(
+				'title'                 => 'Tasks',
+				'type'                  => 'relation',
+				'related_collection_id' => $target_collection_id,
+			)
+		)->get_data()['id'];
+		$done_id     = (int) $this->create_field(
+			$target_collection_id,
+			array(
+				'title' => 'Done',
+				'type'  => 'checkbox',
+			)
+		)->get_data()['id'];
+		$hours_id    = (int) $this->create_field(
+			$target_collection_id,
+			array(
+				'title' => 'Hours',
+				'type'  => 'number',
+			)
+		)->get_data()['id'];
+
+		$response = $this->create_field(
+			$source_collection_id,
+			array(
+				'title'                    => 'Share done',
+				'type'                     => 'rollup',
+				'rollup_relation_field_id' => $relation_id,
+				'rollup_target_field_id'   => $done_id,
+				'rollup_aggregator'        => 'percent_checked',
+			)
+		);
+		$this->assertSame( 201, $response->get_status() );
+		$this->assertSame( 'percent_checked', get_post_meta( (int) $response->get_data()['id'], 'rollup_aggregator', true ) );
+
+		$response = $this->create_field(
+			$source_collection_id,
+			array(
+				'title'                    => 'Hours checked',
+				'type'                     => 'rollup',
+				'rollup_relation_field_id' => $relation_id,
+				'rollup_target_field_id'   => $hours_id,
+				'rollup_aggregator'        => 'checked',
+			)
+		);
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_rollup_target_must_be_checkbox', $response->as_error()->get_error_code() );
+	}
+
+	public function test_rollups_read_the_related_documents_titles(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->rollup_fixture( 'titles' );
+
+		$response = $this->create_field(
+			$fixture['source'],
+			array(
+				'title'                    => 'Invoice names',
+				'type'                     => 'rollup',
+				'rollup_relation_field_id' => $fixture['relation'],
+				'rollup_target_field_id'   => 'title',
+				'rollup_aggregator'        => 'show_original',
+			)
+		);
+		$this->assertSame( 201, $response->get_status() );
+		$rollup_id = (int) $response->get_data()['id'];
+		$this->assertSame( 'title', get_post_meta( $rollup_id, 'rollup_target_type', true ) );
+		$this->assertSame( '', (string) get_post_meta( $rollup_id, 'rollup_target_field_id', true ) );
+
+		$response = $this->create_field(
+			$fixture['source'],
+			array(
+				'title'                    => 'Title sum',
+				'type'                     => 'rollup',
+				'rollup_relation_field_id' => $fixture['relation'],
+				'rollup_target_field_id'   => 'title',
+				'rollup_aggregator'        => 'sum',
+			)
+		);
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_rollup_target_must_be_number', $response->get_data()['code'] );
+
+		// Switching between a field and the titles keeps the snapshot right.
+		update_post_meta( $fixture['amount'], 'number_format', wp_json_encode( array( 'currency' => 'USD' ) ) );
+		$this->update_rollup(
+			$fixture['rollup'],
+			array(
+				'rollup_relation_field_id' => $fixture['relation'],
+				'rollup_target_field_id'   => $fixture['amount'],
+				'rollup_aggregator'        => 'sum',
+			)
+		);
+		$this->assertNotSame( '', (string) get_post_meta( $fixture['rollup'], 'rollup_target_number_format', true ) );
+		$this->assertSame(
+			200,
+			$this->update_rollup(
+				$fixture['rollup'],
+				array(
+					'rollup_relation_field_id' => $fixture['relation'],
+					'rollup_target_field_id'   => 'title',
+					'rollup_aggregator'        => 'count_unique',
+				)
+			)->get_status()
+		);
+		$this->assertSame( 'title', get_post_meta( $fixture['rollup'], 'rollup_target_type', true ) );
+		$this->assertSame( '', (string) get_post_meta( $fixture['rollup'], 'rollup_target_field_id', true ) );
+		$this->assertSame( '', (string) get_post_meta( $fixture['rollup'], 'rollup_target_number_format', true ), 'The field it read before leaves no copy behind.' );
+		$this->assertSame( '', (string) get_post_meta( $fixture['rollup'], 'rollup_invalid', true ) );
+
+		$this->assertSame(
+			200,
+			$this->update_rollup(
+				$fixture['rollup'],
+				array(
+					'rollup_relation_field_id' => $fixture['relation'],
+					'rollup_target_field_id'   => $fixture['amount'],
+					'rollup_aggregator'        => 'sum',
+				)
+			)->get_status()
+		);
+		$this->assertSame( 'number', get_post_meta( $fixture['rollup'], 'rollup_target_type', true ), 'Back to a field, it reads that field.' );
+		$this->assertSame( (string) $fixture['amount'], (string) get_post_meta( $fixture['rollup'], 'rollup_target_field_id', true ) );
+
+		$this->update_rollup(
+			$fixture['rollup'],
+			array(
+				'rollup_relation_field_id' => $fixture['relation'],
+				'rollup_target_field_id'   => 'title',
+				'rollup_aggregator'        => 'show_original',
+			)
+		);
+		$this->assertSame(
+			200,
+			$this->update_rollup(
+				$fixture['rollup'],
+				array(
+					'rollup_relation_field_id' => $fixture['relation'],
+					'rollup_aggregator'        => 'count',
+				)
+			)->get_status()
+		);
+		$this->assertSame( '', (string) get_post_meta( $fixture['rollup'], 'rollup_target_type', true ), 'A count reads no titles.' );
+	}
+
 	public function test_create_rollup_rejects_files_target(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$source_collection_id = $this->create_collection_with_slug( 'Projects', 'projects-rof' );
@@ -1788,6 +1937,46 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( 'target_must_be_number', get_post_meta( $fixture['rollup'], 'rollup_invalid', true ) );
 	}
 
+	public function test_update_rollup_keeps_the_formulas_that_read_it_working(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->rollup_fixture( 'rollup-deps' );
+		$project = $this->create_member_row( $fixture['source'], 'Launch', '2026-12-01 10:00:00' );
+		$invoice = $this->create_member_row( $fixture['target'], 'Invoice', '2026-12-01 10:00:00' );
+		update_post_meta( $invoice, "field-{$fixture['amount']}", 40 );
+		Relations::set_relation_values( $project, $fixture['relation'], array( $invoice ), true );
+		$twice = (int) $this->create_field(
+			$fixture['source'],
+			array(
+				'title'      => 'Twice the total',
+				'type'       => 'formula',
+				'expression' => 'prop("Total") * 2',
+			)
+		)->get_data()['id'];
+
+		$response = $this->update_rollup(
+			$fixture['rollup'],
+			array(
+				'rollup_relation_field_id' => $fixture['relation'],
+				'rollup_target_field_id'   => $fixture['amount'],
+				'rollup_aggregator'        => 'show_original',
+			)
+		);
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'cortext_formula_dependent_invalid', $response->get_data()['code'] );
+		$this->assertSame( 'sum', get_post_meta( $fixture['rollup'], 'rollup_aggregator', true ), 'A list would break the formula, so the rollup stays as it was.' );
+		$this->assertSame( 'number', get_post_meta( $fixture['rollup'], 'rollup_target_type', true ) );
+
+		$response = $this->update_rollup(
+			$fixture['rollup'],
+			array(
+				'rollup_relation_field_id' => $fixture['relation'],
+				'rollup_aggregator'        => 'count',
+			)
+		);
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertEquals( 2, get_post_meta( $project, "field-{$twice}", true ), 'The formula reads the new calculation.' );
+	}
+
 	public function test_update_rollup_switches_to_a_count_without_a_target(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
 		$fixture = $this->rollup_fixture( 'count' );
@@ -2153,41 +2342,127 @@ final class Test_Rest_Fields_Controller extends BaseTestCase {
 		$this->assertSame( $price_id, $ast['left']['field_id'] );
 	}
 
-	public function test_formula_rejects_invalid_refs_and_rolls_back_field(): void {
+	public function test_formula_rejects_a_rollup_with_several_values_and_rolls_back_field(): void {
 		wp_set_current_user( $this->create_user( 'editor' ) );
-		$collection_id = $this->create_collection_with_slug( 'Projects', 'form-projects' );
-		$tasks_id      = $this->create_collection_with_slug( 'Tasks', 'form-tasks' );
-
-		$relation_id = (int) $this->create_field(
-			$collection_id,
-			array(
-				'title'                 => 'Tasks',
-				'type'                  => 'relation',
-				'related_collection_id' => $tasks_id,
-			)
-		)->get_data()['id'];
+		$fixture = $this->rollup_fixture( 'form-list' );
 		$this->create_field(
-			$collection_id,
+			$fixture['source'],
 			array(
-				'title'                    => 'Task count',
+				'title'                    => 'Amounts',
 				'type'                     => 'rollup',
-				'rollup_relation_field_id' => $relation_id,
-				'rollup_aggregator'        => 'count',
+				'rollup_relation_field_id' => $fixture['relation'],
+				'rollup_target_field_id'   => $fixture['amount'],
+				'rollup_aggregator'        => 'show_original',
 			)
 		);
+		$fields = $this->stored_collection_field_ids( $fixture['source'] );
 
 		$response = $this->create_field(
-			$collection_id,
+			$fixture['source'],
 			array(
-				'title'      => 'Twice the tasks',
+				'title'      => 'Amount list',
 				'type'       => 'formula',
-				'expression' => 'prop("Task count") * 2',
+				'expression' => 'prop("Amounts")',
 			)
 		);
 
 		$this->assertSame( 400, $response->get_status() );
 		$this->assertSame( 'cortext_formula_unsupported_target_type', $response->get_data()['code'] );
-		$this->assertCount( 2, $this->stored_collection_field_ids( $collection_id ) );
+		$this->assertSame( $fields, $this->stored_collection_field_ids( $fixture['source'] ) );
+	}
+
+	public function test_a_formula_reading_a_rollup_through_a_relation_reads_nothing_once_it_gives_a_list(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->rollup_fixture( 'form-cross' );
+		$project = $this->create_member_row( $fixture['source'], 'Launch', '2026-12-01 10:00:00' );
+		$invoice = $this->create_member_row( $fixture['target'], 'Invoice', '2026-12-01 10:00:00' );
+		update_post_meta( $invoice, "field-{$fixture['amount']}", 40 );
+		Relations::set_relation_values( $project, $fixture['relation'], array( $invoice ), true );
+		$reverse = (int) get_post_meta( $fixture['relation'], 'relation_reverse_field_id', true );
+		add_post_meta( $invoice, "field-{$reverse}", (string) $project );
+		$response = $this->create_field(
+			$fixture['target'],
+			array(
+				'title'      => 'Project total',
+				'type'       => 'formula',
+				'expression' => 'prop("' . get_post_field( 'post_title', $reverse ) . '").map(current.prop("Total")).first()',
+			)
+		);
+		$this->assertSame( 201, $response->get_status() );
+		$formula = (int) $response->get_data()['id'];
+		$this->assertEquals( 40, Materializer::formula_value( get_post( $invoice ), $formula ) );
+
+		$this->assertSame(
+			200,
+			$this->update_rollup(
+				$fixture['rollup'],
+				array(
+					'rollup_relation_field_id' => $fixture['relation'],
+					'rollup_target_field_id'   => $fixture['amount'],
+					'rollup_aggregator'        => 'show_original',
+				)
+			)->get_status(),
+			'Formulas of other collections aren\'t compiled again.'
+		);
+		$this->assertNull( Materializer::formula_value( get_post( $invoice ), $formula ), 'A list where it expects a number reads as empty.' );
+	}
+
+	public function test_formula_reads_the_value_a_rollup_gives(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$fixture = $this->rollup_fixture( 'form-rollup' );
+		$due     = (int) $this->create_field(
+			$fixture['target'],
+			array(
+				'title' => 'Due',
+				'type'  => 'date',
+			)
+		)->get_data()['id'];
+		$this->create_field(
+			$fixture['source'],
+			array(
+				'title'                    => 'Last due',
+				'type'                     => 'rollup',
+				'rollup_relation_field_id' => $fixture['relation'],
+				'rollup_target_field_id'   => $due,
+				'rollup_aggregator'        => 'latest',
+			)
+		);
+		$project = $this->create_member_row( $fixture['source'], 'Launch', '2026-12-01 10:00:00' );
+		$small   = $this->create_member_row( $fixture['target'], 'Small invoice', '2026-12-01 10:00:00' );
+		$large   = $this->create_member_row( $fixture['target'], 'Large invoice', '2026-12-01 10:00:00' );
+		update_post_meta( $small, "field-{$fixture['amount']}", 50 );
+		update_post_meta( $large, "field-{$fixture['amount']}", 500 );
+		update_post_meta( $small, "field-{$due}", '2026-12-10' );
+		update_post_meta( $large, "field-{$due}", '2026-12-20' );
+		Relations::set_relation_values( $project, $fixture['relation'], array( $small, $large ), true );
+
+		$response = $this->create_field(
+			$fixture['source'],
+			array(
+				'title'      => 'Twice the total',
+				'type'       => 'formula',
+				'expression' => 'prop("Total") * 2',
+			)
+		);
+		$this->assertSame( 201, $response->get_status() );
+		$twice = (int) $response->get_data()['id'];
+		$this->assertSame( 'number', get_post_meta( $twice, 'formula_result_type', true ) );
+		$this->assertSame( '1', get_post_meta( $twice, 'formula_is_volatile', true ), 'A rollup changes with the documents it reads.' );
+		$this->assertEquals( 1100, Materializer::formula_value( get_post( $project ), $twice ) );
+
+		update_post_meta( $small, "field-{$fixture['amount']}", 150 );
+		$this->assertEquals( 1300, Materializer::formula_value( get_post( $project ), $twice ), 'It follows the documents the rollup reads.' );
+
+		$days = (int) $this->create_field(
+			$fixture['source'],
+			array(
+				'title'      => 'Days to last due',
+				'type'       => 'formula',
+				'expression' => 'dateBetween(prop("Last due"), parseDate("2026-12-01"), "days")',
+			)
+		)->get_data()['id'];
+		$this->assertSame( 'number', get_post_meta( $days, 'formula_result_type', true ) );
+		$this->assertEquals( 19, Materializer::formula_value( get_post( $project ), $days ), 'A latest date reads as a date.' );
 	}
 
 	public function test_formula_reads_the_documents_a_relation_links_to(): void {
