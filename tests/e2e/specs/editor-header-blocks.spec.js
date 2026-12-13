@@ -973,7 +973,7 @@ test.describe( 'editor header blocks', () => {
 		}
 	} );
 
-	test( 'offers a place to start writing after page and row headers', async ( {
+	test( 'adds the first empty body block after page and row headers', async ( {
 		admin,
 		page,
 		requestUtils,
@@ -1010,13 +1010,11 @@ test.describe( 'editor header blocks', () => {
 				`page=cortext&p=/${ fixture.row.id }`
 			);
 			await waitForEditorPost( page, fixture.row.id );
-			const appender = page
-				.frameLocator( 'iframe[name="editor-canvas"]' )
-				.getByRole( 'button', { name: 'Add default block' } );
-			await expect( appender ).toBeVisible();
-			await expectParagraphsAfterTitle( page, [] );
-			await appender.focus();
 			await expectParagraphsAfterTitle( page, [ '' ] );
+			await page
+				.frameLocator( 'iframe[name="editor-canvas"]' )
+				.getByRole( 'document', { name: /^Empty block/ } )
+				.click();
 			expect(
 				await page.evaluate( () =>
 					window.wp.data.select( 'core/editor' ).isEditedPostDirty()
@@ -1171,7 +1169,11 @@ test.describe( 'editor header blocks', () => {
 			).toEqual( revisionsBefore.map( ( revision ) => revision.id ) );
 
 			await openRow();
-			await insertParagraphAt( page, INSERTED_BODY );
+			await page
+				.frameLocator( 'iframe[name="editor-canvas"]' )
+				.getByRole( 'document', { name: /^Empty block/ } )
+				.click();
+			await page.keyboard.type( INSERTED_BODY );
 			await expect
 				.poll( async () => ( await readRow() ).content.raw )
 				.toContain( INSERTED_BODY );

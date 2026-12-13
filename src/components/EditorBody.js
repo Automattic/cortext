@@ -1223,26 +1223,37 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		shouldHideHeaderInsertionPoint,
 	] );
 
+	// Row scaffolding belongs in the editor until the first real edit.
+	const insertInitialBlock = useCallback(
+		( block, index ) => {
+			if ( isRow ) {
+				__unstableMarkNextChangeAsNotPersistent( {
+					history: 'ignore',
+				} );
+			}
+			insertBlocks( block, index, undefined, false );
+		},
+		[ isRow, insertBlocks, __unstableMarkNextChangeAsNotPersistent ]
+	);
+
 	useLayoutEffect( () => {
 		if (
 			isReadOnlyDocument ||
 			ownerBlockName ||
 			! propertiesContextStable ||
-			isRow ||
 			! shouldSeedEmptyBodyBlock ||
 			duplicateHeaderIds.length > 0 ||
 			( featuredId > 0 && ! hasCover ) ||
 			( iconMeta && ! hasIcon ) ||
-			! hasTitle
+			! hasTitle ||
+			( isRow && ! hasProperties )
 		) {
 			return;
 		}
 
-		insertBlocks(
+		insertInitialBlock(
 			createBlock( 'core/paragraph' ),
-			emptyBodyInsertionIndex,
-			undefined,
-			false
+			emptyBodyInsertionIndex
 		);
 	}, [
 		duplicateHeaderIds.length,
@@ -1250,10 +1261,11 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		featuredId,
 		hasCover,
 		hasIcon,
+		hasProperties,
 		isRow,
 		hasTitle,
 		iconMeta,
-		insertBlocks,
+		insertInitialBlock,
 		isReadOnlyDocument,
 		ownerBlockName,
 		propertiesContextStable,
@@ -1302,17 +1314,8 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 
 		startTyping();
 
-		// Keep restored row headers in the editor until a real edit is saved.
-		const insertHeaderBlock = ( block, index ) => {
-			if ( isRow ) {
-				__unstableMarkNextChangeAsNotPersistent( {
-					history: 'ignore',
-				} );
-			}
-			insertBlocks( block, index, undefined, false );
-		};
 		if ( needsCover ) {
-			insertHeaderBlock(
+			insertInitialBlock(
 				createBlock( DOCUMENT_COVER_BLOCK, {
 					align: 'full',
 					lock: PROTECTED_HEADER_LOCK,
@@ -1327,7 +1330,7 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 			} else if ( featuredId > 0 ) {
 				iconIndex = 1;
 			}
-			insertHeaderBlock(
+			insertInitialBlock(
 				createBlock( DOCUMENT_ICON_BLOCK, {
 					lock: PROTECTED_HEADER_LOCK,
 				} ),
@@ -1337,7 +1340,7 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		const computedTitleIndex =
 			( featuredId > 0 ? 1 : 0 ) + ( iconMeta ? 1 : 0 );
 		if ( needsTitle ) {
-			insertHeaderBlock(
+			insertInitialBlock(
 				createBlock( POST_TITLE_BLOCK, {
 					lock: PROTECTED_HEADER_LOCK,
 				} ),
@@ -1354,7 +1357,7 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 			const anchorTitleIndex = needsTitle
 				? computedTitleIndex
 				: titleIndex + ( needsCover ? 1 : 0 ) + ( needsIcon ? 1 : 0 );
-			insertHeaderBlock(
+			insertInitialBlock(
 				createBlock( DOCUMENT_PROPERTIES_BLOCK, {
 					lock: PROTECTED_HEADER_LOCK,
 				} ),
@@ -1391,6 +1394,7 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		hasTitle,
 		iconMeta,
 		insertBlocks,
+		insertInitialBlock,
 		isEditorPostReady,
 		isLocked,
 		isReadOnlyDocument,
@@ -1401,7 +1405,6 @@ function EnsureHeaderBlocks( { isLocked = false, postId, postType } ) {
 		startTyping,
 		stopTyping,
 		titleIndex,
-		__unstableMarkNextChangeAsNotPersistent,
 	] );
 
 	useLayoutEffect( () => {
@@ -1641,19 +1644,13 @@ function HeaderAwareRootAppender( { ownerBlockName, postId, record } ) {
 		},
 		[ ownerBlockName, postId, record ]
 	);
-	const {
-		insertDefaultBlock,
-		startTyping,
-		__unstableMarkNextChangeAsNotPersistent,
-	} = useDispatch( blockEditorStore );
+	const { insertDefaultBlock, startTyping } = useDispatch( blockEditorStore );
 
 	if ( ! bodyEmpty ) {
 		return null;
 	}
 
 	const onAppend = () => {
-		// Focusing the appender should not save an empty paragraph.
-		__unstableMarkNextChangeAsNotPersistent( { history: 'ignore' } );
 		insertDefaultBlock( undefined, ROOT_BLOCK_LIST, insertionIndex );
 		startTyping();
 	};
