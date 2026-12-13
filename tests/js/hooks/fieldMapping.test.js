@@ -6,6 +6,7 @@ import {
 	elementsFromOptions,
 	mapField,
 	parseFormat,
+	rollupDisplayType,
 	systemFields,
 } from '../../../src/hooks/fieldMapping';
 
@@ -532,6 +533,41 @@ describe( 'mapField', () => {
 				field: mapped,
 			} )
 		).toBe( '12.3' );
+	} );
+
+	it( 'shows a rollup of the related titles as text', () => {
+		const mapped = mapField(
+			baseField( {
+				type: 'rollup',
+				rollup_aggregator: 'show_original',
+				rollup_target_type: 'title',
+			} )
+		);
+		expect( mapped.rollupTargetFieldId ).toBe( 'title' );
+		expect(
+			rollupDisplayType( {
+				rollup_aggregator: 'show_original',
+				rollup_target_type: 'title',
+			} )
+		).toBe( 'text' );
+	} );
+
+	it( 'shows a share of checked boxes as a percent', () => {
+		const mapped = mapField(
+			baseField( {
+				type: 'rollup',
+				rollup_aggregator: 'percent_checked',
+				rollup_target_type: 'checkbox',
+			} )
+		);
+		expect( mapped.type ).toBe( 'number' );
+		expect( mapped.enableSorting ).toBe( true );
+		expect(
+			mapped.getValueFormatted( {
+				item: { 'field-5': 0.5 },
+				field: mapped,
+			} )
+		).toBe( '50%' );
 	} );
 
 	it( 'carries the reason the server flagged a rollup', () => {

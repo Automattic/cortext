@@ -12,6 +12,7 @@ export function rollupInvalidLabel( reason ) {
 	switch ( reason ) {
 		case 'target_must_be_number':
 		case 'target_must_be_date':
+		case 'target_must_be_checkbox':
 			return __( 'Target property changed type', 'cortext' );
 		case 'relation_invalid':
 		case 'source_not_relation':

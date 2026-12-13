@@ -152,26 +152,32 @@ describe( 'previewCauseLines', () => {
 		] );
 	} );
 
-	it( 'says why a rollup or formula won’t be imported as it is', () => {
+	it( 'says why a rollup or formula will be imported as values', () => {
 		expect(
-			previewCauseLines( 'property_not_imported', {
+			previewCauseLines( 'values_only', {
 				causes: [
 					{
 						cause: 'rollup_unsupported',
-						label: 'Done',
-						detail: 'percent_checked',
+						label: 'Per stage',
+						detail: 'count_per_group',
 					},
 				],
 			} )[ 0 ].text
 		).toBe(
-			'“Done” won’t be imported: Cortext can’t calculate “Percent checked” yet.'
+			'“Per stage” will be imported as the values Notion calculated: Cortext can’t calculate “Count per group” yet.'
 		);
 		expect(
 			previewCauseLines( 'values_only', {
-				causes: [ { cause: 'formula_static', label: 'Overdue' } ],
+				causes: [
+					{
+						cause: 'formula_static',
+						label: 'Overdue',
+						detail: 'Cortext doesn’t have the function “link”.',
+					},
+				],
 			} )[ 0 ].text
 		).toBe(
-			'“Overdue” will be imported as the values Notion calculated: Cortext can’t run its formula yet.'
+			'“Overdue” will be imported as the values Notion calculated. Cortext can’t run its formula: Cortext doesn’t have the function “link”.'
 		);
 	} );
 

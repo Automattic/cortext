@@ -13,6 +13,7 @@ import { selectRowPropertyState } from '../../utils/rowPropertyFields';
 import { TEMPLATE_POST_TYPE } from '../../templates/actions';
 import {
 	MENTION_ATTRIBUTE,
+	MENTION_TARGET_QUERY as TARGET_QUERY,
 	PROPERTY_ATTRIBUTE,
 	PROPERTY_EMPTY_ATTRIBUTE,
 	PROPERTY_MISSING_ATTRIBUTE,
@@ -20,6 +21,10 @@ import {
 import { propertySnapshot } from './propertySnapshot';
 import { retainCaretOutsideNonEditable } from './caret';
 import { retainMentionIconHydrator } from './icon';
+import {
+	retainLinkMentionClicks,
+	retainLinkMentionIconStyles,
+} from './linkMention';
 import { handleMentionNavigationEvent } from './navigation';
 import {
 	collectPersonIdsFromHTML,
@@ -30,10 +35,6 @@ import { getPerson, loadPeople, subscribeToPeople } from './peopleDirectory';
 
 const MENTION_PATTERN = /data-crtxt-mention=(["'])(\d+)\1/g;
 const PROPERTY_PATTERN = /data-crtxt-property=(["'])([\w-]+)\1/g;
-const TARGET_QUERY = {
-	context: 'edit',
-	_fields: 'id,link,title',
-};
 const SNAPSHOT_ICON_ATTRIBUTES = [
 	'data-crtxt-icon-emoji',
 	'data-crtxt-icon-image',
@@ -289,6 +290,8 @@ function setUpEditorDocumentBindings( rootDocument, navigate ) {
 		}
 		const releaseIconHydrator = retainMentionIconHydrator( ownerDocument );
 		const releaseAvatarStyles = retainPersonAvatarStyles( ownerDocument );
+		const releaseLinkIcons = retainLinkMentionIconStyles( ownerDocument );
+		const releaseLinkClicks = retainLinkMentionClicks( ownerDocument );
 		const releaseCaret = retainCaretOutsideNonEditable( ownerDocument );
 		const releaseNavigation = navigate
 			? retainMentionNavigationHandler( ownerDocument, navigate )
@@ -296,6 +299,8 @@ function setUpEditorDocumentBindings( rootDocument, navigate ) {
 		releases.set( ownerDocument, () => {
 			releaseIconHydrator();
 			releaseAvatarStyles();
+			releaseLinkIcons();
+			releaseLinkClicks();
 			releaseCaret();
 			releaseNavigation();
 		} );

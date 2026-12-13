@@ -224,7 +224,9 @@ final class Compiler {
 				continue;
 			}
 			$type        = (string) get_post_meta( $field_id, 'type', true );
-			$result_type = FieldTypeRegistry::effective_type_for_field( $field_id, $type );
+			$result_type = 'rollup' === $type
+				? self::rollup_result_type( (string) get_post_meta( $field_id, 'rollup_aggregator', true ), (string) get_post_meta( $field_id, 'rollup_target_type', true ), '' !== (string) get_post_meta( $field_id, 'rollup_invalid', true ) )
+				: FieldTypeRegistry::effective_type_for_field( $field_id, $type );
 			$volatile    = 'formula' === $type && $this->field_is_volatile( $field_id );
 			if ( 'formula' === $type && isset( $formula_overrides[ $field_id ] ) ) {
 				$result_type = (string) ( $formula_overrides[ $field_id ]['result_type'] ?? $result_type );
@@ -242,6 +244,26 @@ final class Compiler {
 			);
 		}
 		return $map;
+	}
+
+	/**
+	 * The type a formula reads a rollup as: a number for counts, shares and
+	 * the number calculations, a date for the earliest or latest one.
+	 * `rollup` for one that gives several values, like its related titles
+	 * or a date range, or that needs a fix, which formulas can't read.
+	 *
+	 * @param string $aggregator  Rollup calculation; empty is a count.
+	 * @param string $target_type Type of the property it reads.
+	 * @param bool   $invalid     Whether the rollup needs a fix.
+	 */
+	public static function rollup_result_type( string $aggregator, string $target_type, bool $invalid = false ): string {
+		if ( $invalid || in_array( $aggregator, array( 'show_original', 'show_unique', 'date_range' ), true ) ) {
+			return 'rollup';
+		}
+		if ( in_array( $aggregator, array( 'earliest', 'latest' ), true ) ) {
+			return 'datetime' === $target_type ? 'datetime' : 'date';
+		}
+		return 'number';
 	}
 
 	private static function formula_result_type_for_reference( string $type ): string {
@@ -798,15 +820,23 @@ final class Compiler {
 	 */
 	private function field_prop( array $field, string $name ): array {
 		$field_type = (string) $field['type'];
-		if ( in_array( $field_type, array( 'rollup', 'person' ), true ) || ( 'relation' === $field_type && '' === (string) ( $field['related_key'] ?? '' ) ) ) {
+		if ( 'person' === $field_type || ( 'relation' === $field_type && '' === (string) ( $field['related_key'] ?? '' ) ) ) {
 			throw new FormulaParseError(
 				'cortext_formula_unsupported_target_type',
-				__( 'For now, formulas can\'t use rollup and person properties.', 'cortext' )
+				__( 'For now, formulas can\'t use person properties.', 'cortext' )
+			);
+		}
+		if ( 'rollup' === $field_type && 'rollup' === $field['result_type'] ) {
+			throw new FormulaParseError(
+				'cortext_formula_unsupported_target_type',
+				__( 'For now, formulas can only use rollups that give one value, like a sum, a count or a date.', 'cortext' )
 			);
 		}
 
-		$type     = (string) $field['result_type'];
-		$volatile = 'formula' === $field_type && ! empty( $field['volatile'] );
+		$type = (string) $field['result_type'];
+		// A rollup changes with the documents it reads, without this one
+		// changing.
+		$volatile = ( 'formula' === $field_type && ! empty( $field['volatile'] ) ) || 'rollup' === $field_type;
 		if ( in_array( $field_type, self::LIST_PROPERTY_TYPES, true ) ) {
 			$type = Functions::list_of( 'text' );
 		} elseif ( 'relation' === $field_type ) {
@@ -823,7 +853,7 @@ final class Compiler {
 			'name'     => $name,
 			'type'     => $type,
 		);
-		if ( $type !== $field['result_type'] ) {
+		if ( $type !== $field['result_type'] || 'rollup' === $field_type ) {
 			$node['field_type'] = $field_type;
 		}
 		return array(
