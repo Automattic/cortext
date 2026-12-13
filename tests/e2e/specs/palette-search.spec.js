@@ -162,17 +162,24 @@ test.describe( 'Command palette search', () => {
 				idsByTitle[ title ] = document.id;
 			}
 
-			await admin.visitAdminPage( 'admin.php', 'page=cortext' );
+			// Opening either result as home puts its full record in the editor
+			// cache, so the palette has no reason to prefetch it.
+			const home = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: { title: 'Palette home', status: 'private' },
+			} );
+			seeded.push( home );
+			await admin.visitAdminPage(
+				'admin.php',
+				`page=cortext&p=/${ home.id }`
+			);
 
-			// The preview prefetches the listed documents in one request, so
-			// moving the highlight needs no request of its own. Count only the
-			// preview's single-document requests: on an empty site the canvas
-			// opens a seeded document as home, and the palette can preview it
-			// from its list before the search runs. Decode the URL because
-			// plain permalinks send the route in `rest_route`.
+			// Count only preview requests for the two results. Decode the URL
+			// because plain permalinks send the route in `rest_route`.
 			const recordRequests = [];
 			const loadedIds = new Set();
-			const seededIds = seeded.map( ( document ) => document.id );
+			const seededIds = Object.values( idsByTitle );
 			page.on( 'request', ( request ) => {
 				if ( request.method() !== 'GET' ) {
 					return;
