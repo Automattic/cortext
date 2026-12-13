@@ -115,6 +115,45 @@ describe( 'EditRollupPopover', () => {
 		expect( onClose ).toHaveBeenCalled();
 	} );
 
+	it( 'starts from a rollup of the titles and keeps it', async () => {
+		useMappedField.mockReturnValue( {
+			recordId: 12,
+			cortextType: 'rollup',
+			rollupRelationFieldId: 77,
+			rollupTargetFieldId: 'title',
+			rollupAggregator: 'count_unique',
+		} );
+		render(
+			<EditRollupPopover
+				recordId={ 12 }
+				collectionId={ 5 }
+				onClose={ jest.fn() }
+			/>
+		);
+
+		expect( screen.getByLabelText( 'Target property' ) ).toHaveValue(
+			'title'
+		);
+		expect( screen.getByLabelText( 'Calculate' ) ).toHaveValue(
+			'count_unique'
+		);
+		expect( screen.queryByRole( 'option', { name: 'Sum' } ) ).toBeNull();
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Save rollup' } )
+		);
+
+		await waitFor( () =>
+			expect( run ).toHaveBeenCalledWith(
+				12,
+				expect.objectContaining( {
+					targetFieldId: 'title',
+					aggregator: 'count_unique',
+				} )
+			)
+		);
+	} );
+
 	it( 'keeps a saved number calculation while the target loads', async () => {
 		useMappedField.mockReturnValue( {
 			recordId: 12,

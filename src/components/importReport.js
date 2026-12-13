@@ -74,7 +74,7 @@ export function reasonLabel( reason, count ) {
 			);
 			break;
 		case 'values_only':
-			/* translators: %d: number of Notion formulas imported as the values Notion calculated */
+			/* translators: %d: number of Notion formulas and rollups imported as the values Notion calculated */
 			format = _n(
 				'%d property imported as plain values',
 				'%d properties imported as plain values',
@@ -223,7 +223,56 @@ export function rollupLabel( name ) {
 	return labels[ name ] ?? name;
 }
 
-// Causes of a property imported as the values Notion calculated.
+/**
+ * Why Cortext can't calculate a Notion rollup itself, for a rollup imported
+ * as the values Notion calculated.
+ *
+ * @param {string} cause  Cause from the report.
+ * @param {string} detail What the cause refers to.
+ * @return {string} The reason, as a sentence.
+ */
+export function rollupValuesWhy( cause, detail ) {
+	switch ( cause ) {
+		case 'rollup_relation_skipped':
+			return sprintf(
+				/* translators: %s: relation property name */
+				__(
+					'Cortext can’t calculate it without %s, the relation it rolls up.',
+					'cortext'
+				),
+				quote( detail )
+			);
+		case 'rollup_target_not_imported':
+			return sprintf(
+				/* translators: %s: name of the property the rollup reads */
+				__(
+					'Cortext can’t calculate it without %s, the property it reads.',
+					'cortext'
+				),
+				quote( detail )
+			);
+		case 'rollup_reads_title':
+			return __(
+				'Cortext can only count titles in a rollup for now.',
+				'cortext'
+			);
+		case 'rollup_target_type':
+			return sprintf(
+				/* translators: %s: name of the property the rollup reads */
+				__( 'Cortext can’t calculate it on %s.', 'cortext' ),
+				quote( detail )
+			);
+		default:
+			return sprintf(
+				/* translators: %s: calculation name, like "Count per group" */
+				__( 'Cortext can’t calculate “%s” yet.', 'cortext' ),
+				rollupLabel( detail )
+			);
+	}
+}
+
+// Causes of a property imported as the values Notion calculated that
+// several properties can share.
 const VALUES_CAUSES = [ 'formula_static', 'values_only' ];
 
 // Names a line lists before adding up the rest.
@@ -259,13 +308,29 @@ function namesPhrase( names ) {
 /**
  * The line for properties imported as the values Notion calculated.
  *
- * @param {string}   cause `formula_static` or `values_only`.
- * @param {string[]} names Property names.
+ * @param {string}   cause  `formula_static` or `values_only`.
+ * @param {string[]} names  Property names.
+ * @param {string}   detail What kept Cortext from running their formulas.
  * @return {Object} `{ text }`.
  */
-function valuesCause( cause, names ) {
+function valuesCause( cause, names, detail ) {
 	const phrase = namesPhrase( quoted( names ) );
 	const count = names.length;
+	if ( cause === 'formula_static' && detail ) {
+		return {
+			text: sprintf(
+				/* translators: 1: formula property names, like "“Overdue”" or "“A”, “B” and 2 more", 2: why, as a sentence */
+				_n(
+					'%1$s was imported as the values Notion calculated. Cortext can’t run its formula: %2$s',
+					'%1$s were imported as the values Notion calculated. Cortext can’t run their formulas: %2$s',
+					count,
+					'cortext'
+				),
+				phrase,
+				detail
+			),
+		};
+	}
 	const format =
 		cause === 'formula_static'
 			? /* translators: %s: formula property names, like "“Overdue”" or "“A”, “B” and 2 more" */
@@ -615,24 +680,39 @@ export function causeLines( reason, document ) {
 		// line, so a collection full of formulas doesn't repeat it.
 		const shared = new Map();
 		const lines = [];
-		for ( const { cause, label, detail } of causes ) {
+		for ( const { cause, label, detail = '' } of causes ) {
 			if ( ! VALUES_CAUSES.includes( cause ) ) {
 				lines.push(
-					propertyCause( cause, quote( label ?? '' ), detail ?? '' )
+					reason === 'values_only'
+						? {
+								text: sprintf(
+									/* translators: 1: rollup property name, 2: why, as a sentence */
+									__(
+										'%1$s was imported as the values Notion calculated: %2$s',
+										'cortext'
+									),
+									quote( label ?? '' ),
+									rollupValuesWhy( cause, detail )
+								),
+						  }
+						: propertyCause( cause, quote( label ?? '' ), detail )
 				);
 				continue;
 			}
-			if ( ! shared.has( cause ) ) {
-				shared.set( cause, [] );
-				lines.push( cause );
+			const key = `${ cause }\n${ detail }`;
+			if ( ! shared.has( key ) ) {
+				shared.set( key, { cause, detail, names: [] } );
+				lines.push( key );
 			}
-			shared.get( cause ).push( label ?? '' );
+			shared.get( key ).names.push( label ?? '' );
 		}
-		return lines.map( ( line ) =>
-			typeof line === 'string'
-				? valuesCause( line, shared.get( line ) )
-				: line
-		);
+		return lines.map( ( line ) => {
+			if ( typeof line !== 'string' ) {
+				return line;
+			}
+			const { cause, detail, names } = shared.get( line );
+			return valuesCause( cause, names, detail );
+		} );
 	}
 
 	const groups = new Map();

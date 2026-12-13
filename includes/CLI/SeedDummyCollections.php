@@ -4453,6 +4453,23 @@ final class SeedDummyCollections {
 										'icon'        => 'https://s.w.org/favicon.ico?2',
 									)
 								),
+								$this->mention_paragraph(
+									'Paste the link of a Cortext document and pick Mention to get a link like %s. The document lists this page in its backlinks.',
+									array(
+										array( 'projects', 'Prepare public beta workspace' ),
+									)
+								),
+								sprintf(
+									'<!-- wp:paragraph --><p>%s</p><!-- /wp:paragraph -->',
+									sprintf(
+										esc_html( 'Any other link becomes a chip with the page title and the site icon, like %s. Those never count as backlinks.' ),
+										$this->link_mention_anchor(
+											'https://wordpress.org/documentation/',
+											'Documentation | WordPress.org',
+											'https://s.w.org/favicon.ico?2'
+										)
+									)
+								),
 							)
 						),
 						'children' => array(
@@ -5482,6 +5499,24 @@ final class SeedDummyCollections {
 	}
 
 	/**
+	 * A mention of a page outside Cortext, in the markup the editor saves.
+	 *
+	 * @param string $url   Linked page.
+	 * @param string $title Page title.
+	 * @param string $icon  Site icon.
+	 */
+	private function link_mention_anchor( string $url, string $title, string $icon ): string {
+		return sprintf(
+			'<a class="%s" href="%s" %s="%s">%s</a>',
+			Mention::LINK_CLASS,
+			esc_url( $url ),
+			Mention::LINK_ICON_ATTRIBUTE,
+			esc_url( $icon ),
+			esc_html( $title )
+		);
+	}
+
+	/**
 	 * An `@` mention of a document, in the markup the editor saves.
 	 *
 	 * @param int    $id    Document ID.
@@ -6427,8 +6462,9 @@ final class SeedDummyCollections {
 	/**
 	 * Adds formula properties to the samples: Books label each book a long or
 	 * short read from its page count, Authors list their genres in a line
-	 * and their books over 350 pages, and Meetings show when each one starts
-	 * and how long it runs from the start and end of its date.
+	 * and their books over 350 pages, Meetings show when each one starts
+	 * and how long it runs from the start and end of its date, and Projects
+	 * work out the effort per task from their rollups.
 	 *
 	 * @param array<string,int> $collection_ids Collection IDs keyed by slug.
 	 */
@@ -6439,6 +6475,7 @@ final class SeedDummyCollections {
 			array( 'authors', 'Long reads', 'prop("Books").filter(current.prop("Pages") > 350).join(", ")' ),
 			array( 'meetings', 'Length (minutes)', 'dateBetween(dateEnd(prop("Date")), dateStart(prop("Date")), "minutes")' ),
 			array( 'meetings', 'Starts', 'prop("Date").dateStart().formatDate("ddd, MMM Do [at] h:mm A")' ),
+			array( 'projects', 'Effort per task', 'if(prop("Task count") > 0, round(prop("Task effort") / prop("Task count"), 1), 0)' ),
 		);
 
 		foreach ( $formulas as list( $slug, $title, $expression ) ) {
@@ -6787,7 +6824,10 @@ final class SeedDummyCollections {
 		$task_fields = $this->attached_fields_by_title( $tasks_id );
 		$this->ensure_rollup_field( $projects_id, 'Task count', $task_project_relation['reverse_id'], 0, 'count' );
 		$this->ensure_rollup_field( $projects_id, 'Task effort', $task_project_relation['reverse_id'], $task_fields['Effort'] ?? 0, 'sum' );
+		$this->ensure_rollup_field( $projects_id, 'Tasks done', $task_project_relation['reverse_id'], $task_fields['Done?'] ?? 0, 'percent_checked' );
 		$this->ensure_rollup_field( $projects_id, 'Task statuses', $task_project_relation['reverse_id'], $task_fields['Status'] ?? 0, 'show_unique' );
+		$task_names = $this->ensure_rollup_field( $projects_id, 'Task names', $task_project_relation['reverse_id'], 0, 'show_original' );
+		update_post_meta( $task_names, 'rollup_target_type', Field::ROLLUP_TITLE_TARGET );
 		$this->ensure_rollup_field( $projects_id, 'Latest task due', $task_project_relation['reverse_id'], $task_fields['Due'] ?? 0, 'latest' );
 		$this->ensure_rollup_field( $projects_id, 'Task due range', $task_project_relation['reverse_id'], $task_fields['Due'] ?? 0, 'date_range' );
 		$this->ensure_rollup_field( $people_id, 'Assigned task count', $task_assignee_relation['reverse_id'], 0, 'count' );

@@ -232,6 +232,74 @@ describe( 'causeLines', () => {
 		] );
 	} );
 
+	it( 'says why Cortext couldn’t run each formula imported as values', () => {
+		const unknown = 'No property named “Hours total” was found.';
+		expect(
+			causeLines( 'values_only', {
+				causes: [
+					{
+						cause: 'formula_static',
+						label: 'Double hours',
+						detail: unknown,
+					},
+					{
+						cause: 'formula_static',
+						label: 'Owner name',
+						detail: 'For now, formulas can’t use person properties.',
+					},
+					{
+						cause: 'formula_static',
+						label: 'Triple hours',
+						detail: unknown,
+					},
+				],
+			} ).map( ( { text } ) => text )
+		).toEqual( [
+			'“Double hours” and “Triple hours” were imported as the values Notion calculated. Cortext can’t run their formulas: No property named “Hours total” was found.',
+			'“Owner name” was imported as the values Notion calculated. Cortext can’t run its formula: For now, formulas can’t use person properties.',
+		] );
+	} );
+
+	it( 'says why each rollup was imported as values', () => {
+		expect(
+			causeLines( 'values_only', {
+				causes: [
+					{
+						cause: 'rollup_relation_skipped',
+						label: 'Task count',
+						detail: 'Tasks',
+					},
+					{
+						cause: 'rollup_target_not_imported',
+						label: 'Files',
+						detail: 'Attachments',
+					},
+					{
+						cause: 'rollup_reads_title',
+						label: 'Task names',
+						detail: 'Name',
+					},
+					{
+						cause: 'rollup_target_type',
+						label: 'Notes total',
+						detail: 'Notes',
+					},
+					{
+						cause: 'rollup_unsupported',
+						label: 'Per stage',
+						detail: 'count_per_group',
+					},
+				],
+			} ).map( ( { text } ) => text )
+		).toEqual( [
+			'“Task count” was imported as the values Notion calculated: Cortext can’t calculate it without “Tasks”, the relation it rolls up.',
+			'“Files” was imported as the values Notion calculated: Cortext can’t calculate it without “Attachments”, the property it reads.',
+			'“Task names” was imported as the values Notion calculated: Cortext can only count titles in a rollup for now.',
+			'“Notes total” was imported as the values Notion calculated: Cortext can’t calculate it on “Notes”.',
+			'“Per stage” was imported as the values Notion calculated: Cortext can’t calculate “Count per group” yet.',
+		] );
+	} );
+
 	it( 'tells a page that isn’t shared from one Notion won’t let it read', () => {
 		expect(
 			causeLines( 'unreadable', {

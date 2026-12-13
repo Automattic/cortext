@@ -17,9 +17,17 @@ use Cortext\Fields\DateValue;
 use Cortext\FieldValues\DateTimeValue;
 use Cortext\PostType\DocumentLastEditor;
 use Cortext\Relations;
+use Cortext\Rest\RowsController;
 use WP_Post;
 
 final class Evaluator {
+
+	/**
+	 * Reads rollups, which formulas read as the value they give.
+	 *
+	 * @var RowsController|null
+	 */
+	private ?RowsController $rows_controller = null;
 
 	/**
 	 * Values the `lets()` being evaluated bound, by name.
@@ -115,6 +123,21 @@ final class Evaluator {
 		if ( Functions::is_list( $type ) ) {
 			return array(
 				'value' => $this->list_field_values( $row->ID, $field_id, (string) ( $node['field_type'] ?? '' ) ),
+				'type'  => $type,
+			);
+		}
+		if ( 'rollup' === ( $node['field_type'] ?? '' ) ) {
+			// Calculated when read, like the rollup shows it. A number or a
+			// date: the compiler leaves out rollups with several values. A
+			// formula in another collection isn't compiled again when the
+			// rollup changes, so one that now gives a list reads as empty.
+			$this->rows_controller ??= new RowsController();
+			$value                   = $this->rows_controller->rollup_value( $row->ID, $field_id );
+			if ( ! is_scalar( $value ) ) {
+				$value = null;
+			}
+			return array(
+				'value' => 'number' === $type && is_numeric( $value ) ? (float) $value : $value,
 				'type'  => $type,
 			);
 		}

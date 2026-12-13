@@ -33,6 +33,12 @@ final class Field {
 	public const PERSON_SINGLE_META = 'person_single';
 
 	/**
+	 * What a rollup that reads the related documents' titles has instead of
+	 * a target field id: its target type, and its target in requests.
+	 */
+	public const ROLLUP_TITLE_TARGET = 'title';
+
+	/**
 	 * Field IDs whose paired reverse deletion is already in progress, so the
 	 * cascade does not bounce back when `wp_delete_post` fires on the reverse.
 	 *
@@ -298,6 +304,19 @@ final class Field {
 			$this->detach_from_collections( $rollup_id );
 			wp_delete_post( $rollup_id, true );
 		}
+	}
+
+	/**
+	 * What a saved rollup reads: a field id, the titles, or 0 for nothing.
+	 *
+	 * @param int $rollup_id Rollup field post ID.
+	 */
+	public static function rollup_target( int $rollup_id ): int|string {
+		$target_id = (int) get_post_meta( $rollup_id, 'rollup_target_field_id', true );
+		if ( $target_id < 1 && self::ROLLUP_TITLE_TARGET === (string) get_post_meta( $rollup_id, 'rollup_target_type', true ) ) {
+			return self::ROLLUP_TITLE_TARGET;
+		}
+		return $target_id;
 	}
 
 	/**

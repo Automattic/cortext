@@ -39,18 +39,33 @@ async function deleteIfCreated( requestUtils, path ) {
 
 // `detailsError` makes url-details fail with that REST error, e.g.
 // `{ status: 404, code: 'no_response' }` when the linked page refused
-// WordPress.
-async function routeLinkFixtures( page, { detailsError } = {} ) {
+// WordPress. `oembed` is what the oEmbed proxy answers; without it the page
+// can't be embedded.
+const EMBEDDABLE = {
+	type: 'rich',
+	provider_name: 'Example',
+	html: '<iframe src="https://www.example.com/embed" title="Fixture"></iframe>',
+};
+
+async function routeLinkFixtures( page, { detailsError, oembed } = {} ) {
 	await page.route( /oembed\/1\.0\/proxy/, ( route ) =>
-		route.fulfill( {
-			status: 404,
-			contentType: 'application/json',
-			body: JSON.stringify( {
-				code: 'oembed_invalid_url',
-				message: 'Not Found',
-				data: { status: 404 },
-			} ),
-		} )
+		route.fulfill(
+			oembed
+				? {
+						status: 200,
+						contentType: 'application/json',
+						body: JSON.stringify( oembed ),
+				  }
+				: {
+						status: 404,
+						contentType: 'application/json',
+						body: JSON.stringify( {
+							code: 'oembed_invalid_url',
+							message: 'Not Found',
+							data: { status: 404 },
+						} ),
+				  }
+		)
 	);
 	await page.route( /wp-block-editor\/v1\/url-details/, ( route ) =>
 		route.fulfill( {
@@ -167,14 +182,19 @@ test.describe( 'bookmark block', () => {
 			);
 
 			// The link stays as a link until something is picked, and the
-			// menu starts on Bookmark.
+			// menu starts on Mention.
 			const menu = pasteAsMenu( editor );
 			await expect(
 				menu.getByRole( 'option', { selected: true } )
-			).toHaveText( 'Bookmark' );
+			).toHaveText( 'Mention' );
 			expect( await readBodyParagraphs( page ) ).toEqual( [
 				`<a href="${ ARTICLE_URL }">${ ARTICLE_URL }</a>`,
 			] );
+			await page.keyboard.press( 'ArrowDown' );
+			await page.keyboard.press( 'ArrowDown' );
+			await expect(
+				menu.getByRole( 'option', { selected: true } )
+			).toHaveText( 'Bookmark' );
 			await page.keyboard.press( 'Enter' );
 
 			await expect
@@ -338,16 +358,108 @@ test.describe( 'bookmark block', () => {
 			} );
 			await openDocumentAndPasteLink(
 				{ admin, editor, page, pageUtils },
-				doc.id
+				doc.id,
+				{ oembed: EMBEDDABLE }
 			);
-			await expect( pasteAsMenu( editor ) ).toBeVisible();
+			// The page answers oEmbed, so Embed joins the end of the menu.
+			await expect(
+				pasteAsMenu( editor ).getByRole( 'option' )
+			).toHaveText( [ 'Mention', 'Link', 'Bookmark', 'Embed' ] );
 
-			await page.keyboard.press( 'ArrowDown' );
+			// Up from the first option wraps to the last, Embed.
+			await page.keyboard.press( 'ArrowUp' );
 			await page.keyboard.press( 'Enter' );
 
 			await expect
 				.poll( () => readBodyBlockNames( page ) )
 				.toEqual( [ 'core/embed' ] );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				doc && `/wp/v2/crtxt_documents/${ doc.id }`
+			);
+		}
+	} );
+
+	test( 'offers no embed when the page answers without markup', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let doc;
+		try {
+			doc = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Bookmark No Markup Page',
+					status: 'private',
+					content: '',
+				},
+			} );
+			// WordPress drops embed markup it doesn't accept, and answers
+			// with `html: false`.
+			const answered = page.waitForResponse( /oembed\/1\.0\/proxy/ );
+			await openDocumentAndPasteLink(
+				{ admin, editor, page, pageUtils },
+				doc.id,
+				{ oembed: { ...EMBEDDABLE, html: false } }
+			);
+			await answered;
+			// Let the editor finish reading the answer before checking
+			// Embed stayed out.
+			await page.waitForFunction(
+				( url ) =>
+					window.wp.data
+						.select( 'core' )
+						.hasFinishedResolution( 'getEmbedPreview', [ url ] ),
+				ARTICLE_URL
+			);
+
+			await expect(
+				pasteAsMenu( editor ).getByRole( 'option' )
+			).toHaveText( [ 'Mention', 'Link', 'Bookmark' ] );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				doc && `/wp/v2/crtxt_documents/${ doc.id }`
+			);
+		}
+	} );
+
+	test( 'offers embed right away for a known provider', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let doc;
+		try {
+			doc = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Bookmark Provider Page',
+					status: 'private',
+					content: '',
+				},
+			} );
+			await openDocument( { admin, page }, doc.id );
+			await editor.canvas
+				.locator( '[data-type="core/paragraph"]' )
+				.last()
+				.click();
+			pageUtils.setClipboardData( {
+				plainText: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+			} );
+			await pageUtils.pressKeys( 'primary+v' );
+
+			await expect(
+				pasteAsMenu( editor ).getByRole( 'option' )
+			).toHaveText( [ 'Mention', 'Link', 'Bookmark', 'Embed' ] );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,
@@ -569,6 +681,494 @@ test.describe( 'bookmark block', () => {
 					title: 'Other page',
 					siteName: 'other.example.com',
 				} );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				doc && `/wp/v2/crtxt_documents/${ doc.id }`
+			);
+		}
+	} );
+} );
+
+test.describe( 'paste a document link as a mention', () => {
+	async function createDocument( requestUtils, data ) {
+		return requestUtils.rest( {
+			method: 'POST',
+			path: '/wp/v2/crtxt_documents',
+			data: { status: 'private', content: '', ...data },
+		} );
+	}
+
+	// The address the workspace shows for a document, as people copy it.
+	function workspaceAddress( page, doc ) {
+		return page.evaluate(
+			( { slug, id } ) =>
+				`${ window.cortextSettings.adminUrl }admin.php?page=cortext&p=/${ slug }-${ id }`,
+			{ slug: doc.slug, id: doc.id }
+		);
+	}
+
+	async function pasteLink( pageUtils, url ) {
+		pageUtils.setClipboardData( { plainText: url } );
+		await pageUtils.pressKeys( 'primary+v' );
+	}
+
+	async function saveAndReadBacklinks( page, requestUtils, source, target ) {
+		await page.evaluate( () =>
+			window.wp.data.dispatch( 'core/editor' ).savePost()
+		);
+		await expect
+			.poll( async () => {
+				const backlinks = await requestUtils.rest( {
+					path: `/cortext/v1/documents/${ target.id }/backlinks`,
+				} );
+				return backlinks.sources.map( ( { id } ) => id );
+			} )
+			.toEqual( [ source.id ] );
+	}
+
+	test( 'mentions a document pasted on an empty line', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let source;
+		let target;
+		try {
+			target = await createDocument( requestUtils, {
+				title: 'E2E Paste Mention Target',
+			} );
+			source = await createDocument( requestUtils, {
+				title: 'E2E Paste Mention Source',
+			} );
+			await openDocument( { admin, page }, source.id );
+			await editor.canvas
+				.locator( '[data-type="core/paragraph"]' )
+				.last()
+				.click();
+			await pasteLink(
+				pageUtils,
+				await workspaceAddress( page, target )
+			);
+
+			const menu = pasteAsMenu( editor );
+			await expect( menu.getByRole( 'option' ) ).toHaveText( [
+				'Mention',
+				'Link',
+				'Bookmark',
+			] );
+			await expect(
+				menu.getByRole( 'option', { selected: true } )
+			).toHaveText( 'Mention' );
+			await page.keyboard.press( 'Enter' );
+
+			const mention = editor.canvas.locator(
+				`a.cortext-mention[data-crtxt-mention="${ target.id }"]`
+			);
+			await expect( mention ).toHaveText( 'E2E Paste Mention Target' );
+			expect( await readBodyBlockNames( page ) ).toEqual( [
+				'core/paragraph',
+			] );
+
+			await saveAndReadBacklinks( page, requestUtils, source, target );
+		} finally {
+			for ( const doc of [ source, target ] ) {
+				await deleteIfCreated(
+					requestUtils,
+					doc && `/wp/v2/crtxt_documents/${ doc.id }`
+				);
+			}
+		}
+	} );
+
+	test( 'mentions a document pasted inside text', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let source;
+		let target;
+		try {
+			target = await createDocument( requestUtils, {
+				title: 'E2E Paste Mention Inline Target',
+			} );
+			source = await createDocument( requestUtils, {
+				title: 'E2E Paste Mention Inline Source',
+				content:
+					'<!-- wp:paragraph --><p>Before after</p><!-- /wp:paragraph -->',
+			} );
+			await openDocument( { admin, page }, source.id );
+			await editor.canvas
+				.locator( '[data-type="core/paragraph"]', {
+					hasText: 'Before after',
+				} )
+				.click();
+			await page.keyboard.press( 'Home' );
+			for ( let i = 0; i < 'Before '.length; i++ ) {
+				await page.keyboard.press( 'ArrowRight' );
+			}
+			await pasteLink(
+				pageUtils,
+				await workspaceAddress( page, target )
+			);
+
+			// Bookmark and Embed are blocks, so inside text they're left out.
+			await expect(
+				pasteAsMenu( editor ).getByRole( 'option' )
+			).toHaveText( [ 'Mention', 'Link' ] );
+			await pasteAs( editor, 'Mention' );
+
+			const paragraph = editor.canvas.locator(
+				'[data-type="core/paragraph"]',
+				{ has: page.locator( 'a.cortext-mention' ) }
+			);
+			// The caret lands after the mention's trailing space.
+			await page.keyboard.type( 'and ' );
+			await expect( paragraph ).toHaveText(
+				'Before E2E Paste Mention Inline Target and after'
+			);
+			await expect(
+				paragraph.locator(
+					`a.cortext-mention[data-crtxt-mention="${ target.id }"]`
+				)
+			).toBeVisible();
+
+			await saveAndReadBacklinks( page, requestUtils, source, target );
+		} finally {
+			for ( const doc of [ source, target ] ) {
+				await deleteIfCreated(
+					requestUtils,
+					doc && `/wp/v2/crtxt_documents/${ doc.id }`
+				);
+			}
+		}
+	} );
+
+	test( 'offers no mention for a document in the trash', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let source;
+		let target;
+		try {
+			target = await createDocument( requestUtils, {
+				title: 'E2E Paste Mention Trashed',
+			} );
+			await requestUtils.rest( {
+				method: 'DELETE',
+				path: `/wp/v2/crtxt_documents/${ target.id }`,
+			} );
+			source = await createDocument( requestUtils, {
+				title: 'E2E Paste Mention Trash Source',
+			} );
+			await openDocument( { admin, page }, source.id );
+			await editor.canvas
+				.locator( '[data-type="core/paragraph"]' )
+				.last()
+				.click();
+			await pasteLink(
+				pageUtils,
+				await workspaceAddress( page, target )
+			);
+
+			const menu = pasteAsMenu( editor );
+			await expect( menu.getByRole( 'option' ) ).toHaveText( [
+				'Link',
+				'Bookmark',
+			] );
+		} finally {
+			for ( const doc of [ source, target ] ) {
+				await deleteIfCreated(
+					requestUtils,
+					doc && `/wp/v2/crtxt_documents/${ doc.id }`
+				);
+			}
+		}
+	} );
+
+	test( 'keeps the link when a document pasted inside text is in the trash', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let source;
+		let target;
+		try {
+			target = await createDocument( requestUtils, {
+				title: 'E2E Paste Mention Trashed Inline',
+			} );
+			await requestUtils.rest( {
+				method: 'DELETE',
+				path: `/wp/v2/crtxt_documents/${ target.id }`,
+			} );
+			source = await createDocument( requestUtils, {
+				title: 'E2E Paste Mention Trash Inline Source',
+				content:
+					'<!-- wp:paragraph --><p>Before after</p><!-- /wp:paragraph -->',
+			} );
+			await openDocument( { admin, page }, source.id );
+			await editor.canvas
+				.locator( '[data-type="core/paragraph"]', {
+					hasText: 'Before after',
+				} )
+				.click();
+			await page.keyboard.press( 'Home' );
+			for ( let i = 0; i < 'Before '.length; i++ ) {
+				await page.keyboard.press( 'ArrowRight' );
+			}
+			const address = await workspaceAddress( page, target );
+			await pasteLink( pageUtils, address );
+
+			const paragraph = editor.canvas.locator(
+				'[data-type="core/paragraph"]',
+				{ has: page.locator( 'a' ) }
+			);
+			await expect(
+				paragraph.locator( `a[href="${ address }"]` )
+			).toHaveText( address );
+			await expect( pasteAsMenu( editor ) ).toBeHidden();
+			await expect( paragraph ).toHaveText( `Before ${ address }after` );
+		} finally {
+			for ( const doc of [ source, target ] ) {
+				await deleteIfCreated(
+					requestUtils,
+					doc && `/wp/v2/crtxt_documents/${ doc.id }`
+				);
+			}
+		}
+	} );
+} );
+
+test.describe( 'paste a link as a mention', () => {
+	test( 'shows a pasted link as a chip with its title and icon', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let doc;
+		try {
+			doc = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Link Mention Page',
+					status: 'publish',
+					content: '',
+				},
+			} );
+			await openDocumentAndPasteLink(
+				{ admin, editor, page, pageUtils },
+				doc.id
+			);
+
+			const menu = pasteAsMenu( editor );
+			await expect( menu.getByRole( 'option' ) ).toHaveText( [
+				'Mention',
+				'Link',
+				'Bookmark',
+			] );
+			await expect(
+				menu.getByRole( 'option', { selected: true } )
+			).toHaveText( 'Mention' );
+			await page.keyboard.press( 'Enter' );
+
+			const chip = editor.canvas.locator(
+				`a.cortext-link-mention[href="${ ARTICLE_URL }"]`
+			);
+			await expect( chip ).toHaveText( DETAILS.title );
+			await expect( chip ).toHaveAttribute(
+				'data-crtxt-link-icon',
+				DETAILS.icon
+			);
+			expect( await readBodyBlockNames( page ) ).toEqual( [
+				'core/paragraph',
+			] );
+
+			// A click opens the page in a new tab and leaves the editor be.
+			await page.context().route( ARTICLE_URL, ( route ) =>
+				route.fulfill( {
+					contentType: 'text/html',
+					body: '<title>Fixture</title>',
+				} )
+			);
+			const popupOpened = page.waitForEvent( 'popup' );
+			await chip.click();
+			const popup = await popupOpened;
+			await expect( popup ).toHaveURL( ARTICLE_URL );
+			await popup.close();
+			await expect( chip ).toBeVisible();
+
+			await page.evaluate( () =>
+				window.wp.data.dispatch( 'core/editor' ).savePost()
+			);
+			await expect
+				.poll( async () => {
+					const saved = await requestUtils.rest( {
+						path: `/wp/v2/crtxt_documents/${ doc.id }`,
+						params: { context: 'edit' },
+					} );
+					return saved.content.raw;
+				} )
+				.toContain( 'cortext-link-mention' );
+			const saved = await requestUtils.rest( {
+				path: `/wp/v2/crtxt_documents/${ doc.id }`,
+				params: { context: 'edit' },
+			} );
+			// A plain link for readers and feeds, never a backlink.
+			expect( saved.content.raw ).not.toContain( 'data-crtxt-mention' );
+			expect( saved.content.raw ).not.toContain( 'style=' );
+
+			await page.goto( `/cortext/${ doc.slug }/` );
+			const publicChip = page.locator( 'a.cortext-link-mention' );
+			await expect( publicChip ).toHaveAttribute( 'href', ARTICLE_URL );
+			await expect( publicChip ).toHaveText( DETAILS.title );
+			await expect( publicChip ).toHaveAttribute(
+				'style',
+				`--cortext-link-mention-icon: url("${ DETAILS.icon }");`
+			);
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				doc && `/wp/v2/crtxt_documents/${ doc.id }`
+			);
+		}
+	} );
+
+	test( 'shows the link inside text until the title arrives', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let doc;
+		try {
+			doc = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Link Mention Inline Page',
+					status: 'private',
+					content:
+						'<!-- wp:paragraph --><p>Before after</p><!-- /wp:paragraph -->',
+				},
+			} );
+			await openDocument( { admin, page }, doc.id );
+			// Hold url-details until the chip has been seen with its link.
+			let releaseDetails;
+			const detailsHeld = new Promise( ( resolve ) => {
+				releaseDetails = resolve;
+			} );
+			await page.route(
+				/wp-block-editor\/v1\/url-details/,
+				async ( route ) => {
+					await detailsHeld;
+					await route.fulfill( {
+						status: 200,
+						contentType: 'application/json',
+						body: JSON.stringify( DETAILS ),
+					} );
+				}
+			);
+			await editor.canvas
+				.locator( '[data-type="core/paragraph"]', {
+					hasText: 'Before after',
+				} )
+				.click();
+			await page.keyboard.press( 'Home' );
+			for ( let i = 0; i < 'Before '.length; i++ ) {
+				await page.keyboard.press( 'ArrowRight' );
+			}
+			let oembedRequests = 0;
+			page.on( 'request', ( request ) => {
+				if ( /oembed\/1\.0\/proxy/.test( request.url() ) ) {
+					oembedRequests++;
+				}
+			} );
+			pageUtils.setClipboardData( { plainText: ARTICLE_URL } );
+			await pageUtils.pressKeys( 'primary+v' );
+
+			await expect(
+				pasteAsMenu( editor ).getByRole( 'option' )
+			).toHaveText( [ 'Mention', 'Link' ] );
+			await pasteAs( editor, 'Mention' );
+
+			const chip = editor.canvas.locator( 'a.cortext-link-mention' );
+			await expect( chip ).toHaveText( ARTICLE_URL );
+			// The caret sits after the chip's trailing space.
+			await page.keyboard.type( 'and ' );
+			releaseDetails();
+
+			await expect( chip ).toHaveText( DETAILS.title );
+			const paragraph = editor.canvas.locator(
+				'[data-type="core/paragraph"]',
+				{ has: chip }
+			);
+			await expect( paragraph ).toHaveText(
+				`Before ${ DETAILS.title } and after`
+			);
+			// Embed isn't offered inside text, so the page isn't asked.
+			expect( oembedRequests ).toBe( 0 );
+		} finally {
+			await deleteIfCreated(
+				requestUtils,
+				doc && `/wp/v2/crtxt_documents/${ doc.id }`
+			);
+		}
+	} );
+
+	test( 'offers no mention for a workspace address that is not a document', async ( {
+		admin,
+		editor,
+		page,
+		pageUtils,
+		requestUtils,
+	} ) => {
+		let doc;
+		try {
+			doc = await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'E2E Link Mention Workspace Page',
+					status: 'private',
+					content: '',
+				},
+			} );
+			await openDocument( { admin, page }, doc.id );
+			await editor.canvas
+				.locator( '[data-type="core/paragraph"]' )
+				.last()
+				.click();
+			const address = await page.evaluate(
+				() =>
+					`${ window.cortextSettings.adminUrl }admin.php?page=cortext&p=/traits`
+			);
+			let oembedRequests = 0;
+			page.on( 'request', ( request ) => {
+				if ( /oembed\/1\.0\/proxy/.test( request.url() ) ) {
+					oembedRequests++;
+				}
+			} );
+			pageUtils.setClipboardData( { plainText: address } );
+			await pageUtils.pressKeys( 'primary+v' );
+
+			await expect(
+				pasteAsMenu( editor ).getByRole( 'option' )
+			).toHaveText( [ 'Link', 'Bookmark' ] );
+			// The workspace can't be embedded, so it isn't asked.
+			expect( oembedRequests ).toBe( 0 );
 		} finally {
 			await deleteIfCreated(
 				requestUtils,

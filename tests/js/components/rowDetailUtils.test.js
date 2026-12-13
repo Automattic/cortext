@@ -242,6 +242,33 @@ describe( 'row detail display field types', () => {
 		).toBe( 'rollup-date-range' );
 	} );
 
+	it( 'shows a rollup that gives one number or date like one', () => {
+		expect(
+			rowDetailDisplayFieldType( {
+				id: 'field-12',
+				cortextFieldType: 'rollup',
+				rollupAggregator: 'percent_checked',
+				type: 'number',
+			} )
+		).toBe( 'number' );
+		expect(
+			rowDetailDisplayFieldType( {
+				id: 'field-13',
+				cortextFieldType: 'rollup',
+				rollupAggregator: 'latest',
+				type: 'date',
+			} )
+		).toBe( 'date' );
+		expect(
+			rowDetailDisplayFieldType( {
+				id: 'field-14',
+				cortextFieldType: 'rollup',
+				rollupAggregator: 'show_original',
+				type: 'array',
+			} )
+		).toBe( 'rollup' );
+	} );
+
 	it( 'keeps other field types unchanged', () => {
 		expect(
 			rowDetailDisplayFieldType( {
