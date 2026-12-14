@@ -691,7 +691,10 @@
 		overflow: visible;
 		color: var(--cortext-row-detail-layout-affordance-color);
 		cursor: default;
-		font-size: 12px;
+		// Property names are the tool's, so they take the interface's text
+		// size, not the document's: they stay a step under the values,
+		// which scale with the document style.
+		font-size: var(--cortext-shell-font-size, 13px);
 		font-weight: 400;
 		line-height: 1.3;
 	}

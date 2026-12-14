@@ -271,9 +271,9 @@
 	// every WordPress release. Colors already come through the design
 	// tokens and `--wp-admin-theme-color`.
 	// The sidebar's rows and section titles, and a document's property
-	// values, are tertiary buttons with weights of their own.
+	// names and values, are tertiary buttons with weights of their own.
 	.components-button:is(.is-primary, .is-secondary),
-	.components-button.is-tertiary:not(.cortext-sidebar *, .cortext-row-detail__property-value *) {
+	.components-button.is-tertiary:not(.cortext-sidebar *, .cortext-row-detail__property-label *, .cortext-row-detail__property-value *) {
 		font-weight: var(--cortext-button-weight);
 	}
 
