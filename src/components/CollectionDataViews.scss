@@ -333,11 +333,11 @@ thead > tr > th:not(.dataviews-view-table__checkbox-column):hover {
 	padding-left: 4px;
 }
 
-.cortext-data-view .dataviews-view-table tbody tr:is(:hover, .is-hovered) > td,
+.cortext-data-view .dataviews-view-table tbody tr:is(:hover, .is-hovered):not(.is-selected) > td,
 .cortext-data-view
 .dataviews-view-table
 tbody
-tr:is(:hover, .is-hovered) > td.dataviews-view-table__actions-column {
+tr:is(:hover, .is-hovered):not(.is-selected) > td.dataviews-view-table__actions-column {
 	background-color: $table-row-hover-background;
 }
 
@@ -698,17 +698,30 @@ tr:has(.cortext-title-cell--is-opening)
 }
 
 // Selected rows take the color WordPress derives from the accent, toned
-// down into the canvas: some accents, as Console's green, come out loud.
-// The sticky actions column takes it too, opaque so rows scroll under it.
-.cortext-data-view .dataviews-view-table tbody tr.is-selected,
-.cortext-data-view .dataviews-view-table tbody tr.is-selected .dataviews-view-table__actions-column--sticky,
-.cortext-data-view .dataviews-view-table.has-bulk-actions tbody tr.is-selected:hover .dataviews-view-table__actions-column--sticky {
-	background-color: color-mix(in srgb, var(--wpds-color-background-interactive-brand-weak-active) 45%, var(--cortext-canvas-surface));
+// down into the canvas in light schemes: some accents, as Console's green,
+// come out loud there. Dark schemes keep it whole, already faint on a dark
+// surface. The sticky actions column takes it too, opaque so rows scroll
+// under it.
+:root {
+	--cortext-selected-row-strength: 45%;
+	--cortext-selected-row-line-strength: 35%;
+}
+
+:root[data-cortext-scheme="dark"] {
+	--cortext-selected-row-strength: 100%;
+	--cortext-selected-row-line-strength: 70%;
 }
 
 .cortext-data-view .dataviews-view-table tbody tr.is-selected,
 .cortext-data-view .dataviews-view-table tbody tr.is-selected + tr {
-	border-top-color: color-mix(in srgb, var(--wpds-color-stroke-surface-brand) 35%, var(--cortext-chrome-border));
+	border-top-color: color-mix(in srgb, var(--wpds-color-stroke-surface-brand) var(--cortext-selected-row-line-strength), var(--cortext-chrome-border));
+}
+
+.cortext-data-view .dataviews-view-table tbody tr.is-selected,
+.cortext-data-view .dataviews-view-table.has-bulk-actions tbody tr.is-selected:hover,
+.cortext-data-view .dataviews-view-table tbody tr.is-selected .dataviews-view-table__actions-column--sticky,
+.cortext-data-view .dataviews-view-table.has-bulk-actions tbody tr.is-selected:hover .dataviews-view-table__actions-column--sticky {
+	background-color: color-mix(in srgb, var(--wpds-color-background-interactive-brand-weak-active) var(--cortext-selected-row-strength), var(--cortext-canvas-surface));
 }
 
 .cortext-cell-readonly {
