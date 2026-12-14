@@ -298,7 +298,7 @@ final class SCFController {
 				if ( array() === $batch ) {
 					break;
 				}
-				$written = $this->importer->import_rows( $collection['document_id'], $collection['post_type'], $batch, $job_id, $report );
+				$written = $this->importer->import_rows( $collection['document_id'], $collection['post_type'], $batch, $job_id, $report, array_column( $job['collections'], 'post_type' ) );
 
 				$collection['last_id']    = (int) end( $batch );
 				$collection['processed'] += count( $batch );

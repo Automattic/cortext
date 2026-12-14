@@ -487,16 +487,17 @@ final class Importer {
 	 * rows, rows of posts that changed since the last import are written
 	 * again, and every row is marked as seen by the run.
 	 *
-	 * @param int    $collection_id Collection ID.
-	 * @param string $post_type     Post type.
-	 * @param int[]  $post_ids      Posts of the batch.
-	 * @param string $run_id        Id of the run.
-	 * @param Report $report        Collects the rows that fail to save.
+	 * @param int      $collection_id Collection ID.
+	 * @param string   $post_type     Post type.
+	 * @param int[]    $post_ids      Posts of the batch.
+	 * @param string   $run_id        Id of the run.
+	 * @param Report   $report        Collects the rows that fail to save.
+	 * @param string[] $together    Post types imported in the same run.
 	 * @return array{created:int,updated:int,links:array[]} Rows made and
 	 *         changed, and the links to write once every row exists, as
 	 *         `{ row_id, field_id, post_ids }`.
 	 */
-	public function import_rows( int $collection_id, string $post_type, array $post_ids, string $run_id, Report $report ): array {
+	public function import_rows( int $collection_id, string $post_type, array $post_ids, string $run_id, Report $report, array $together = array() ): array {
 		$result    = array(
 			'created' => 0,
 			'updated' => 0,
@@ -614,7 +615,7 @@ final class Importer {
 
 			$this->ledger()->mark_seen( $row_id, $run_id, $collection_id );
 			foreach ( $links as $field_id => $linked ) {
-				if ( self::writes_relation( $field_id ) ) {
+				if ( self::writes_relation( $field_id, $together ) ) {
 					$result['links'][] = array(
 						'row_id'   => $row_id,
 						'field_id' => $field_id,
@@ -748,14 +749,20 @@ final class Importer {
 
 	/**
 	 * Whether rows write their links through this relation property. When
-	 * both sides of a pair came from SCF, only the side made first writes;
-	 * the other fills in from it.
+	 * both sides of a pair came from SCF and import together, only the side
+	 * made first writes, and the other fills in from it. A side imported
+	 * without the other writes its own.
 	 *
-	 * @param int $field_id Relation property ID.
+	 * @param int      $field_id Relation property ID.
+	 * @param string[] $together Post types imported in the same run.
 	 */
-	private static function writes_relation( int $field_id ): bool {
+	private static function writes_relation( int $field_id, array $together ): bool {
 		$reverse_id = (int) get_post_meta( $field_id, 'relation_reverse_field_id', true );
-		return $reverse_id > $field_id || '' === (string) get_post_meta( $reverse_id, self::META_FIELD, true );
+		if ( '' === (string) get_post_meta( $reverse_id, self::META_FIELD, true ) ) {
+			return true;
+		}
+		$target = (string) get_post_meta( (int) get_post_meta( $field_id, 'related_collection_id', true ), self::META_COLLECTION, true );
+		return ! in_array( $target, $together, true ) || $reverse_id > $field_id;
 	}
 
 	/**
