@@ -1,9 +1,11 @@
 @use "@wordpress/base-styles/colors" as *;
 @use "@wordpress/base-styles/variables" as *;
 
+// Property values are the writer's own, so they scale with the document
+// style's text, a step under it; their names keep the interface's size.
 .cortext-row-detail {
 	z-index: 2;
-	font-size: 13px;
+	font-size: calc(var(--cortext-body-size, 16px) * 0.875);
 	line-height: 1.4;
 	min-width: 0;
 	min-height: 0;
@@ -1644,3 +1646,8 @@ body.cortext-row-detail-sidebar-resizing .cortext-row-detail-sidebar-shell {
 	}
 }
 
+// Chips and linked documents among the properties, and the buttons that
+// hold them, scale with the values; in tables they keep their fixed size.
+.cortext-row-detail__property-value :is(.components-button, .cortext-chip, [class*="cortext-relation-"]) {
+	font-size: inherit;
+}
