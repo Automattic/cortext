@@ -31,7 +31,7 @@ import {
 	updateAppearanceState,
 	useAppearanceState,
 } from '../../theming/appearanceStore';
-import { matchLook } from '../../theming/looks';
+import { matchLook, styleLabel } from '../../theming/looks';
 import { resolvePalette } from '../../theming/variants';
 
 import './AppearanceSidebar.scss';
@@ -127,14 +127,6 @@ function useSiteSettings() {
 			save();
 		},
 	};
-}
-
-function styleLabel( id ) {
-	return (
-		( window.cortextBootstrap?.styles ?? [] ).find(
-			( style ) => style.id === id
-		)?.label ?? ''
-	);
 }
 
 function StyleVisual( { id } ) {

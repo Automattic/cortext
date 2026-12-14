@@ -155,6 +155,16 @@ labels that are the writer's own. Column headers and property names
 repeat on every document and get scanned rather than read, so they keep
 the interface's font, in the canvas too (`_labels.scss`).
 
+A style can come in versions, as palettes do: an entry whose `base` names
+the style and whose `version` names what it changes, with an id like
+`doodle--titles`. The base sets `versionsLabel` ("Handwriting") and
+`versionsDefault` ("Everything"), and the Document style screen offers the
+versions in line under the base when it's picked. A version shares the
+base's block rules and still counts as the look's style; it's named
+"Doodle · Titles" wherever a style's name shows (`styleName()` in
+`src/theming/looks.js`). Doodle's Titles version keeps Virgil for titles
+and quotes and sets the text in Inter Tight.
+
 ## Select chip colors
 
 A select or status option stores the name of its color (`default`, gray,

@@ -531,6 +531,7 @@
 	&__option {
 		position: relative;
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		border-radius: $radius-small;
 
@@ -540,6 +541,11 @@
 
 		&.is-selected {
 			background: var(--cortext-state-selected);
+		}
+
+		// A style's versions, on a line of their own under it.
+		> .cortext-appearance__variants {
+			flex: 1 0 100%;
 		}
 	}
 

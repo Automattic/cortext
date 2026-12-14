@@ -327,6 +327,16 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertNull( Themes::palette( 'cortext-dark--teal--deep--black' ) );
 	}
 
+	public function test_doodle_offers_its_handwriting_on_titles_only(): void {
+		$titles = Themes::styles()['doodle--titles'];
+
+		$this->assertSame( 'doodle', $titles['base'] );
+		// Hand-lettered titles, plain text.
+		$this->assertStringStartsWith( 'Virgil', $titles['tokens']['font-display'] );
+		$this->assertStringStartsWith( '"Inter Tight"', $titles['tokens']['font-body'] );
+		$this->assertStringContainsString( ':root[data-cortext-style="doodle--titles"]', Themes::css() );
+	}
+
 	public function test_versions_say_what_they_change(): void {
 		$palettes = array_column( Themes::client_data( get_current_user_id() )['palettes'], null, 'id' );
 
@@ -502,7 +512,8 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$css = Themes::css();
 		$this->assertStringContainsString( ':root[data-cortext-style="doodle"]{', $css );
 		$this->assertStringContainsString( '--cortext-link-decoration-style:wavy', $css );
-		$this->assertStringContainsString( ':root[data-cortext-style="doodle"] .editor-styles-wrapper .wp-block-separator:not([class*="is-style-"]){height:.5em;border:0;', $css );
+		// Its version on titles only draws the same rules, in one rule.
+		$this->assertStringContainsString( ':root[data-cortext-style="doodle"] .editor-styles-wrapper .wp-block-separator:not([class*="is-style-"]),:root[data-cortext-style="doodle--titles"] .editor-styles-wrapper .wp-block-separator:not([class*="is-style-"]){height:.5em;border:0;', $css );
 	}
 
 	public function test_published_pages_draw_blocks_in_the_sites_style(): void {
@@ -603,7 +614,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertSame( 'dracula-light', $palettes['dracula-dark']['pair'] );
 		// Short hex is written out, since swatches seed new palettes.
 		$this->assertSame( '#ffffff', $palettes['cortext-light']['swatches'][0] );
-		$this->assertSame( array( 'cortext', 'wordpress', 'editorial', 'margin', 'doodle', 'console', 'gazette' ), array_column( $data['styles'], 'id' ) );
+		$this->assertSame( array( 'cortext', 'wordpress', 'editorial', 'margin', 'doodle', 'console', 'gazette', 'doodle--titles' ), array_column( $data['styles'], 'id' ) );
 	}
 
 	public function test_user_appearance_defaults_when_nothing_is_stored(): void {

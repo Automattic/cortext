@@ -470,7 +470,7 @@ final class Themes {
 	 * @return array<string, array{label: string, description: string, tokens: array<string, string>}>
 	 */
 	public static function styles(): array {
-		return array(
+		$styles = array(
 			self::DEFAULT_STYLE => array(
 				'label'       => __( 'Cortext', 'cortext' ),
 				'description' => __( 'Inter Tight throughout, firm titles', 'cortext' ),
@@ -680,6 +680,29 @@ final class Themes {
 			),
 
 		);
+
+		// Doodle's handwriting on titles only: the document's title, its
+		// headings and quotes stay hand-lettered, its text and labels take a
+		// sans that reads at length. A version of Doodle, picked under it.
+		$styles['doodle']['versionsLabel']   = __( 'Handwriting', 'cortext' );
+		$styles['doodle']['versionsDefault'] = __( 'Everything', 'cortext' );
+		$styles['doodle--titles']            = array(
+			'label'       => __( 'Doodle', 'cortext' ),
+			'description' => __( 'Hand-lettered titles and quotes, plain text', 'cortext' ),
+			'base'        => 'doodle',
+			'version'     => __( 'Titles', 'cortext' ),
+			'tokens'      => array_merge(
+				$styles['doodle']['tokens'],
+				array(
+					'font-body'   => self::INTER_TIGHT,
+					'label-font'  => 'body',
+					'body-size'   => '16px',
+					'line-height' => '1.6',
+				)
+			),
+		);
+
+		return $styles;
 	}
 
 	/**
@@ -1467,6 +1490,15 @@ final class Themes {
 				'description' => $style['description'],
 				'fontDisplay' => $style['tokens']['font-display'],
 				'weight'      => $style['tokens']['heading-weight'],
+			) + array_filter(
+				array(
+					// A version of another style, and what it's called
+					// among that style's versions.
+					'base'            => $style['base'] ?? '',
+					'version'         => $style['version'] ?? '',
+					'versionsLabel'   => $style['versionsLabel'] ?? '',
+					'versionsDefault' => $style['versionsDefault'] ?? '',
+				)
 			);
 		}
 
