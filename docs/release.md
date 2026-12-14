@@ -41,8 +41,8 @@ Every PR needs exactly one `type:*` label:
 -   `type: code quality` for refactors, cleanup, tests, and internal structure
 
 Use `release: skip` for PRs that should not be assigned to the active release
-milestone. It only skips milestone assignment; the PR still needs one `type:*`
-label.
+milestone. It skips milestone assignment and the milestone check in "Prepare
+release"; the PR still needs one `type:*` label.
 
 Dependabot adds `type: dependencies` to its PRs, which groups them under the
 Dependencies section in release notes.
@@ -75,6 +75,11 @@ If there is no open non-patch milestone, or more than one, the workflow comments
 on the PR and fails. Patch and hotfix PRs should be assigned to their patch
 milestone manually before merge.
 
+Some merged PRs never get a milestone this way: PRs from forks, whose workflow
+token can't edit the PR, and stacked PRs merged into their parent's branch
+before the parent reached `main`. "Prepare release" stops on them, so add the
+milestone by hand.
+
 `.github/workflows/enforce-pr-labels.yml` also checks open PRs before merge. It
 fails if a ready PR has zero release-note type labels or more than one.
 
@@ -103,6 +108,17 @@ Preview the full milestone changelog when you want an internal audit:
 pnpm run release:notes -- --milestone 0.1.0 --version 0.1.0 --strict --full
 ```
 
+Check that every PR merged since the last release has the milestone:
+
+```bash
+pnpm run release:notes -- --milestone 0.2.0 --version 0.2.0 --strict --since 0.1.0
+```
+
+It fails with the PRs that have no milestone or a different one, unless they
+have `release: skip` or come from a bot. A patch release also accepts PRs with
+a later milestone, since those are listed in that release's notes. `--until`
+sets the last commit to check and defaults to `HEAD`.
+
 Use `--strict` before drafting a release. It fails if any milestone PR is
 missing a `type:*` label or has more than one.
 
@@ -117,6 +133,10 @@ uploads the release notes without creating a commit, tag, or Release, and
 without closing the milestone or creating a next milestone. Turn `dry_run` off
 to commit the version bump, push it to the selected branch, and publish a draft
 Release.
+
+Before it writes the release notes, "Prepare release" checks the PRs merged
+since the previous release tag, as `--since` does above, and stops if any is
+missing the milestone. This also happens on a dry run.
 
 Leave `prerelease` off for a normal release. A Release marked as a prerelease
 isn't deployed to WordPress.org and isn't offered to installed desktop apps;

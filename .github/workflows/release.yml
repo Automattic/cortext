@@ -50,6 +50,8 @@ jobs:
               with:
                   ref: ${{ github.ref_name }}
                   ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+                  # The milestone check reads the commits since the last release tag.
+                  fetch-depth: 0
 
             - uses: actions/setup-node@v7
               with:
@@ -91,6 +93,21 @@ jobs:
                       core.setOutput( 'should_create_next_milestone', String( shouldCreateNextMilestone ) );
                       core.setOutput( 'next_milestone', nextMilestone );
 
+            - name: Find existing draft
+              id: draft
+              if: ${{ ! inputs.dry_run }}
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  VERSION: ${{ steps.milestone.outputs.version }}
+              run: |
+                  # Reuse an existing draft's pinned commit so reruns keep the
+                  # cut at the version-bump commit instead of advancing to
+                  # commits merged after it.
+                  ref="$(gh release view "$VERSION" --json isDraft,targetCommitish \
+                    --jq 'select(.isDraft) | .targetCommitish' 2>/dev/null || true)"
+                  [ -z "$ref" ] || echo "Reusing existing draft commit $ref for $VERSION."
+                  echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
             - name: Update release metadata
               env:
                   VERSION: ${{ steps.milestone.outputs.version }}
@@ -102,12 +119,20 @@ jobs:
                   MILESTONE: ${{ steps.milestone.outputs.title }}
                   REPOSITORY: ${{ github.repository }}
                   VERSION: ${{ steps.milestone.outputs.version }}
+                  DRAFT_REF: ${{ steps.draft.outputs.ref }}
               run: |
+                  # Every PR merged since the last release needs this milestone
+                  # or the release: skip label, so none is left out of the notes.
+                  head="${DRAFT_REF:-HEAD}"
+                  previous="$(git describe --tags --abbrev=0 \
+                    --match '[0-9]*.[0-9]*.[0-9]*' --exclude "$VERSION" "$head")"
                   mkdir -p .context
                   node scripts/release-notes.mjs \
                     --repo "$REPOSITORY" \
                     --milestone "$MILESTONE" \
                     --version "$VERSION" \
+                    --since "$previous" \
+                    --until "$head" \
                     --strict > .context/release-notes.md
                   node scripts/update-readme-changelog.mjs \
                     "$VERSION" \
@@ -141,20 +166,9 @@ jobs:
             - name: Set release ref
               id: release-ref
               env:
-                  GH_TOKEN: ${{ github.token }}
-                  VERSION: ${{ steps.milestone.outputs.version }}
-                  DRY_RUN: ${{ inputs.dry_run }}
+                  DRAFT_REF: ${{ steps.draft.outputs.ref }}
               run: |
-                  ref=""
-                  if [ "$DRY_RUN" != "true" ]; then
-                    # Reuse an existing draft's pinned commit so reruns keep the
-                    # cut at the version-bump commit instead of advancing to
-                    # commits merged after it.
-                    ref="$(gh release view "$VERSION" --json isDraft,targetCommitish \
-                      --jq 'select(.isDraft) | .targetCommitish' 2>/dev/null || true)"
-                    [ -z "$ref" ] || echo "Reusing existing draft commit $ref for $VERSION."
-                  fi
-                  [ -n "$ref" ] || ref="$(git rev-parse HEAD)"
+                  ref="${DRAFT_REF:-$(git rev-parse HEAD)}"
                   echo "ref=$ref" >> "$GITHUB_OUTPUT"
 
     plugin:
