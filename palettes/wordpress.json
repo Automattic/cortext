@@ -18,12 +18,12 @@
 			},
 			"sidebarColors": {
 				"surface": "#1e1e1e",
-				"strong": "#fff",
-				"text": "#fff",
-				"muted": "#bcbcbc",
+				"strong": "#f0f0f0",
+				"text": "#b4b4b4",
+				"muted": "#949494",
 				"line": "rgba(255, 255, 255, 0.1)",
-				"hover": "rgba(255, 255, 255, 0.08)",
-				"selected": "#3858e9",
+				"hover": "rgba(255, 255, 255, 0.04)",
+				"selected": "#2e2e2e",
 				"danger": "#f86368"
 			},
 			"accents": {

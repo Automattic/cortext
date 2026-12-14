@@ -429,14 +429,14 @@ final class Test_Theming_Themes extends BaseTestCase {
 	public function test_only_palettes_with_their_own_sidebar_restyle_it(): void {
 		$css = implode( '', Themes::palettes_css( array( 'wordpress-light', 'nord-light' ), 0 ) );
 
-		// WordPress's sidebar is dark on a light palette, like the dashboard's menu.
+		// WordPress's sidebar is dark on a light palette, like the Site Editor's.
 		$this->assertMatchesRegularExpression( '/:root\[data-cortext-palette="wordpress-light"\] :is\(\.cortext-sidebar,\.cortext-topbar\)\{color-scheme:dark;--cortext-sidebar-surface:#1e1e1e;/', $css );
 		$this->assertStringNotContainsString( ':root[data-cortext-palette="nord-light"] :is(', $css );
 		// Its swatches show the dark sidebar.
 		$palettes = array_column( Themes::client_data( 0 )['palettes'], null, 'id' );
 		$this->assertSame( '#1e1e1e', $palettes['wordpress-light']['swatches'][1] );
 		// And the light ink drawn on it.
-		$this->assertSame( '#ffffff', $palettes['wordpress-light']['swatches'][4] );
+		$this->assertSame( '#f0f0f0', $palettes['wordpress-light']['swatches'][4] );
 	}
 
 	public function test_every_look_names_a_family_an_interface_and_a_style(): void {

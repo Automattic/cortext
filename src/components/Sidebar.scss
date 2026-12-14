@@ -90,7 +90,10 @@
 		text-align: start;
 	}
 
+	// The search is a field, so it takes the interface's control height,
+	// not its rows'.
 	&__quick-action--search.components-button {
+		height: var(--cortext-control-height, var(--cortext-row-height));
 		border: var(--cortext-shell-border-width) solid var(--cortext-chrome-border);
 		background: var(--cortext-control-surface);
 		box-shadow: inset 0 1px 0 var(--cortext-control-highlight);
