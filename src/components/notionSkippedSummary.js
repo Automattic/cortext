@@ -186,14 +186,22 @@ function viewNoteLine( reason, name, detail ) {
 				name
 			);
 		default:
-			return sprintf(
-				/* translators: %s: view name */
-				__(
-					'%s wasn’t imported: Cortext imports the first view of each database.',
-					'cortext'
-				),
-				name
-			);
+			// A dashboard shows no data source of its own. Imports before
+			// every view came in noted the views after the first too.
+			return detail === 'dashboard'
+				? sprintf(
+						/* translators: %s: view name */
+						__(
+							'%s is a dashboard, which Cortext doesn’t have yet, so it wasn’t imported.',
+							'cortext'
+						),
+						name
+				  )
+				: sprintf(
+						/* translators: %s: view name */
+						__( '%s wasn’t imported.', 'cortext' ),
+						name
+				  );
 	}
 }
 
@@ -203,67 +211,18 @@ function viewNoteLine( reason, name, detail ) {
  * left out is in the import's report.
  *
  * @param {Array<Object>} notes           Notes from the import, each
- *                                        `{ property, collection?,
- *                                        collection_id?, reason, detail? }`,
- *                                        where `property` is the view name.
+ *                                        `{ property, collection?, reason,
+ *                                        type?, detail? }`, where `property`
+ *                                        is the view name and `type` its
+ *                                        Notion type.
  * @param {boolean}       nameCollections Whether to say which collection each
  *                                        view belongs to, for an import that
  *                                        brought in several.
- * @return {string[]} The lines, in the order of the notes; the views a
- *                    database left out share one line.
+ * @return {string[]} The lines, in the order of the notes.
  */
 export function notesSummary( notes, nameCollections = false ) {
-	// Every view after the first is left out, so a database with many views
-	// gets one line for them all rather than one each.
-	const skippedViews = new Map();
-	for ( const note of notes ?? [] ) {
-		if ( note.reason === 'view_not_imported' ) {
-			const key = note.collection_id;
-			skippedViews.set( key, ( skippedViews.get( key ) ?? 0 ) + 1 );
-		}
-	}
-	const grouped = new Set();
-
 	return ( notes ?? [] ).flatMap(
-		( {
-			property,
-			collection,
-			collection_id: collectionId,
-			reason,
-			detail,
-		} ) => {
-			const viewCount =
-				reason === 'view_not_imported'
-					? skippedViews.get( collectionId )
-					: 0;
-			if ( viewCount > 1 ) {
-				if ( grouped.has( collectionId ) ) {
-					return [];
-				}
-				grouped.add( collectionId );
-				return nameCollections && collection
-					? sprintf(
-							/* translators: 1: number of views, 2: collection name */
-							_n(
-								'%1$d other view of %2$s wasn’t imported: Cortext imports the first view of each database.',
-								'%1$d other views of %2$s weren’t imported: Cortext imports the first view of each database.',
-								viewCount,
-								'cortext'
-							),
-							viewCount,
-							collection
-					  )
-					: sprintf(
-							/* translators: %d: number of views */
-							_n(
-								'%d other view wasn’t imported: Cortext imports the first view of each database.',
-								'%d other views weren’t imported: Cortext imports the first view of each database.',
-								viewCount,
-								'cortext'
-							),
-							viewCount
-					  );
-			}
+		( { property, collection, reason, type, detail } ) => {
 			if ( reason === 'people_by_name' ) {
 				return __(
 					'Notion didn’t share some people’s emails, so they were matched by name: to the one member with that exact name, or as a guest when there isn’t one.',
@@ -301,7 +260,7 @@ export function notesSummary( notes, nameCollections = false ) {
 								collection
 						  )
 						: view,
-					detail
+					reason === 'view_not_imported' ? type : detail
 				);
 			}
 			return [];

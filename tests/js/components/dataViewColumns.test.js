@@ -216,8 +216,8 @@ describe( 'normalizeView', () => {
 		expect( next ).toBe( view );
 	} );
 
-	// `Importer::apply_view` hashes the view it writes to tell later whether
-	// it changed in Cortext, so opening the collection mustn't rewrite it.
+	// `Importer::apply_views` hashes the views it writes to tell later whether
+	// each changed in Cortext, so opening the collection mustn't rewrite it.
 	it.each( [
 		[
 			'table',
