@@ -78,6 +78,21 @@ describe( 'calendarWeeks', () => {
 		expect( stepAnchor( '2026-12-28', 'week', 1 ) ).toBe( '2027-01-04' );
 		expect( startOfWeek( '2027-01-01', 1 ) ).toBe( '2026-12-28' );
 	} );
+
+	it( 'steps a day over a hidden weekend', () => {
+		const weekends = false;
+		// Friday, December 11, to Monday and back.
+		expect( stepAnchor( '2026-12-11', 'day', 1, { weekends } ) ).toBe(
+			'2026-12-14'
+		);
+		expect( stepAnchor( '2026-12-14', 'day', -1, { weekends } ) ).toBe(
+			'2026-12-11'
+		);
+		// A Saturday shows the Monday after it.
+		expect( stepAnchor( '2026-12-12', 'day', 0, { weekends } ) ).toBe(
+			'2026-12-14'
+		);
+	} );
 } );
 
 describe( 'rowDays', () => {

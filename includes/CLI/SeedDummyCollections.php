@@ -4598,7 +4598,7 @@ final class SeedDummyCollections {
 									)
 								),
 								$this->heading( 'Calendars', 2 ),
-								$this->paragraph( 'Meetings as an agenda of weekdays, and tasks by when they are due. Use the arrows to move between months, or switch to a week.' ),
+								$this->paragraph( 'Meetings on the hours of the week, and tasks by when they are due. Drag a meeting to another time, or switch to a month or an agenda.' ),
 								$this->data_view_block(
 									$collection_ids['meetings'] ?? 0,
 									$this->view_with(
@@ -4607,7 +4607,7 @@ final class SeedDummyCollections {
 											'calendar' => array(
 												'dateField' => 'Date',
 												'weekends' => false,
-												'scale'    => 'agenda',
+												'scale'    => 'week',
 												'cards'    => array( 'Type' ),
 											),
 										)

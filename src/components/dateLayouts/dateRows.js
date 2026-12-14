@@ -30,9 +30,10 @@ export function resolveDateField( fields, dateFieldId ) {
 	);
 }
 
-// The days a row covers, `{ start, end, time, hasEnd }`, or null without a
-// date. `time` is the start's time on the site's clock, for datetimes, and
-// `hasEnd` whether the date has an end at all. With
+// The days a row covers, `{ start, end, time, endTime, hasEnd }`, or null
+// without a date. `time` is the start's time on the site's clock, for
+// datetimes, `endTime` the end's when it's on the same day, and `hasEnd`
+// whether the date has an end at all. With
 // `endField`, the range ends on that property's date, or its own end when
 // it has one; otherwise it ends on `field`'s own end. An end before the
 // start counts as the start.
@@ -61,10 +62,13 @@ export function rowDays( row, field, endField = null ) {
 	) {
 		end = { day: addDays( end.day, -1 ), time: '24:00' };
 	}
+	const endsLater = end && end.day > start.day;
 	return {
 		start: start.day,
-		end: end && end.day > start.day ? end.day : start.day,
+		end: endsLater ? end.day : start.day,
 		time: start.time,
+		// The end's time, when it ends on the start's day.
+		endTime: end?.day === start.day ? end.time : null,
 		hasEnd: Boolean( end ),
 	};
 }

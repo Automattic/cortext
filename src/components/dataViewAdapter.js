@@ -22,7 +22,7 @@ export const DEFAULT_LAYOUTS = {
 };
 
 export const BOARD_STATUS_COLUMNS = [ 'options', 'groups' ];
-export const CALENDAR_SCALES = [ 'month', 'week', 'agenda' ];
+export const CALENDAR_SCALES = [ 'month', 'week', 'day', 'agenda' ];
 export const TIMELINE_SCALES = [ 'week', 'month', 'quarter' ];
 
 const DEFAULT_TABLE_TITLE_WIDTH = 320;

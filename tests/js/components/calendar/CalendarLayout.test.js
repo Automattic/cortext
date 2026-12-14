@@ -189,6 +189,58 @@ describe( 'CalendarLayout', () => {
 		).not.toBeInTheDocument();
 	} );
 
+	it( 'opens rows that can’t move from the hours', () => {
+		const onOpenRow = jest.fn();
+		renderLayout( {
+			layout: { dateField: 'created_at', scale: 'week' },
+			onOpenRow,
+			rows: rows.map( ( row ) => ( {
+				...row,
+				created_at: '2026-12-08T10:00:00+00:00',
+			} ) ),
+		} );
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Open task' } ) );
+		expect( onOpenRow ).toHaveBeenCalledWith(
+			expect.objectContaining( { id: 1 } )
+		);
+	} );
+
+	it( 'tells how the keys move a row on the hours', () => {
+		const when = {
+			id: 'field-9',
+			label: 'When',
+			type: 'datetime',
+			getValue: ( { item } ) => item.meta[ 'field-9' ] ?? null,
+		};
+		renderLayout( {
+			fields: [ ...fields, when ],
+			layout: { dateField: 'field-9', scale: 'week' },
+			rows: [
+				{
+					id: 1,
+					title: 'Standup',
+					status: 'private',
+					meta: {
+						'field-9':
+							'2026-12-08T09:00:00+00:00/2026-12-08T09:30:00+00:00',
+					},
+				},
+			],
+		} );
+
+		expect(
+			screen.getByRole( 'button', { name: 'Move: Standup' } )
+		).toHaveAccessibleDescription(
+			expect.stringContaining( 'a quarter of an hour' )
+		);
+		expect(
+			screen.getByRole( 'button', { name: 'End of Standup' } )
+		).toHaveAccessibleDescription(
+			expect.stringContaining( 'change when it ends' )
+		);
+	} );
+
 	it( 'creates a row over the days dragged across, cards or not', () => {
 		const onCreateRow = jest.fn();
 		renderLayout( { onCreateRow } );
