@@ -503,7 +503,7 @@ const SOURCE_GROUPS = [
 	{ key: 'scf', title: () => __( 'Secure Custom Fields', 'cortext' ) },
 ];
 
-function ImportSources( { isConnected, scfActive, onPick } ) {
+export function ImportSources( { isConnected, scfActive, onPick } ) {
 	const available = SOURCES.filter(
 		( source ) => source.group !== 'scf' || scfActive
 	);

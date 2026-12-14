@@ -115,7 +115,7 @@ These are all the counts, each split between the desktop app and the plugin wher
 | `cortext-docs` | The first time Cortext opens each week | How many documents there are: none, 1 to 9, 10 to 99, 100 to 999, or 1000 and more |
 | `cortext-version` | The first time Cortext opens each day | Cortext version |
 | `cortext-tour` | Someone finishes a tour step, or turns the tour off | Step |
-| `cortext-import` | A Notion import finishes | Notion API or export, done or error |
+| `cortext-import` | An import finishes | Notion API, Notion export or Secure Custom Fields; done or error |
 | `cortext-feature` | The first time each day someone uses a feature | Table, board, grid or list view; a template; adding a trait; a mention or link mention; a property in text; publishing; a new formula or relation property; loading the demo content |
 
 Every count goes through one class, [`UsageStats`](../includes/Runtime/UsageStats.php), which only sends these counters.
