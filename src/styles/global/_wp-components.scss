@@ -116,6 +116,14 @@
 	/* stylelint-disable-next-line plugin-wpds/no-setting-wpds-custom-properties */
 	--wpds-color-background-surface-neutral-strong: var(--cortext-shell-surface) !important;
 
+	// A destructive icon or text button darkens to a fixed red on hover,
+	// nearly black on a dark surface: it takes the palette's stronger red,
+	// lighter in dark schemes. Its class twice, to outweigh WordPress's
+	// chain of `:not()`.
+	.components-button.components-button.is-destructive:not(.is-primary, .is-secondary, .is-tertiary, .is-link):hover:not(:disabled) {
+		color: var(--cortext-danger-strong);
+	}
+
 	.components-button.is-destructive.is-primary:not(:disabled) {
 		background: var(--cortext-danger);
 		color: var(--cortext-shell-surface);
