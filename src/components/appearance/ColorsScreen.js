@@ -19,13 +19,13 @@ import { check, plus } from '@wordpress/icons';
 
 import { AccentControl } from './PaletteVariantControls';
 import SummaryRow from './SummaryRow';
+import { peekAt, previewSide, stopPeeking } from './peek';
 import { moonIcon, sunIcon } from '../colorSchemeOptions';
 import {
 	familyMatches,
 	paletteFamilies,
 	sortFamilies,
 } from '../../theming/looks';
-import { updateAppearanceState } from '../../theming/appearanceStore';
 import { baseId, resolvePalette, variantId } from '../../theming/variants';
 
 // The accent's name for the home row, as "Teal", or none when the palette
@@ -79,7 +79,16 @@ export function FamilySwatches( { light, dark } ) {
 
 // One row of a list, as a radio: a swatch, the name, and a check when it's
 // the one in use.
-function Choice( { name, id, label, sides, isSelected, onPick, children } ) {
+function Choice( {
+	name,
+	id,
+	label,
+	sides,
+	isSelected,
+	onPick,
+	peek = {},
+	children,
+} ) {
 	return (
 		<Item
 			className={ `cortext-appearance__choice${
@@ -93,8 +102,15 @@ function Choice( { name, id, label, sides, isSelected, onPick, children } ) {
 				className="cortext-appearance__radio"
 				checked={ isSelected }
 				onChange={ onPick }
+				onFocus={ peek.onFocus }
+				onBlur={ peek.onBlur }
 			/>
-			<label htmlFor={ id } className="cortext-appearance__choice-label">
+			<label
+				htmlFor={ id }
+				className="cortext-appearance__choice-label"
+				onMouseEnter={ peek.onMouseEnter }
+				onMouseLeave={ peek.onMouseLeave }
+			>
 				<ListSwatch sides={ sides } />
 				<span className="cortext-appearance__choice-text">
 					<span className="cortext-appearance__choice-name">
@@ -201,69 +217,6 @@ export function isOneFamily( light, dark ) {
 
 const SIDES = [ 'light', 'dark' ];
 
-const previewSide = ( scheme, palette ) =>
-	updateAppearanceState( {
-		previewScheme: scheme,
-		previewPalettes: palette ? { [ scheme ]: palette } : {},
-	} );
-
-// How long the pointer rests on a side's controls before they preview it,
-// so crossing the list on the way somewhere else doesn't flash the app; and
-// how long a preview outlasts leaving them, so moving across the gap to the
-// next one doesn't flash it back either.
-const PEEK_DELAY = 300;
-const UNPEEK_DELAY = 200;
-
-const peek = { isOn: false, enter: null, leave: null };
-
-const stopPeeking = () => {
-	clearTimeout( peek.enter );
-	clearTimeout( peek.leave );
-	peek.isOn = false;
-};
-
-const showPeek = ( scheme, palette ) => {
-	clearTimeout( peek.enter );
-	clearTimeout( peek.leave );
-	peek.isOn = true;
-	previewSide( scheme, palette );
-};
-
-const leavePeek = () => {
-	clearTimeout( peek.enter );
-	clearTimeout( peek.leave );
-	peek.leave = setTimeout( () => {
-		peek.isOn = false;
-		previewSide( null );
-	}, UNPEEK_DELAY );
-};
-
-// A side's own controls preview it while the pointer rests on them or the
-// focus is in them: the palette a sun or a moon would use, or the side in
-// use for its versions. Once previewing, the next control previews at once.
-// The preview goes back to the mode Cortext is in when you leave them,
-// whether you picked something or not.
-const peekAt = ( scheme, palette ) => ( {
-	onMouseEnter: () => {
-		if ( peek.isOn ) {
-			showPeek( scheme, palette );
-			return;
-		}
-		clearTimeout( peek.leave );
-		peek.enter = setTimeout(
-			() => showPeek( scheme, palette ),
-			PEEK_DELAY
-		);
-	},
-	onMouseLeave: leavePeek,
-	onFocus: () => showPeek( scheme, palette ),
-	onBlur: ( event ) => {
-		if ( ! event.currentTarget.contains( event.relatedTarget ) ) {
-			leavePeek();
-		}
-	},
-} );
-
 // What a family's versions change, named for each side, as the control's
 // label: "Dark background", "Contrast in light".
 const VARIANT_LABELS = {
@@ -316,26 +269,25 @@ function Variants( { scheme, palette, palettes, onPick } ) {
 		label: labels[ scheme ],
 		hideLabelFromVision: true,
 		value: palette.version || OWN_FORM,
-		onChange: ( version ) =>
-			onPick(
-				variantId(
-					base,
-					palette.accent ?? '',
-					version === OWN_FORM ? '' : version
-				)
-			),
+		onChange: ( version ) => onPick( idOf( version ) ),
 		__next40pxDefaultSize: true,
 		__nextHasNoMarginBottom: true,
 	};
 	// Side by side while the names fit the sidebar, as Cortext's do; long
 	// ones, as Catppuccin's flavors, go in a select.
+	const idOf = ( value ) =>
+		variantId(
+			base,
+			palette.accent ?? '',
+			value === OWN_FORM ? '' : value
+		);
 	const fits =
 		options.reduce(
 			( length, option ) => length + option.label.length,
 			0
 		) <= MAX_SIDE_BY_SIDE;
 	return (
-		<div className="cortext-appearance__variants" { ...peekAt( scheme ) }>
+		<div className="cortext-appearance__variants">
 			{ /* The control's name is text; the side's icon goes beside it. */ }
 			<span
 				className="cortext-appearance__variant-label"
@@ -354,11 +306,14 @@ function Variants( { scheme, palette, palettes, onPick } ) {
 							key={ option.value }
 							value={ option.value }
 							label={ option.label }
+							{ ...peekAt( scheme, idOf( option.value ) ) }
 						/>
 					) ) }
 				</ToggleGroupControl>
 			) : (
-				<SelectControl { ...control } options={ options } />
+				<div { ...peekAt( scheme ) }>
+					<SelectControl { ...control } options={ options } />
+				</div>
 			) }
 		</div>
 	);
@@ -621,6 +576,12 @@ export default function ColorsScreen( {
 					setPalettes( family.light.id, family.dark.id );
 					previewSide( null );
 				} }
+				peek={ peekAt(
+					resolved,
+					ids[ resolved ] === family[ resolved ].id
+						? inUse[ resolved ].id
+						: family[ resolved ].id
+				) }
 			>
 				{ isSelected ? variantsOf( family ) : null }
 			</Choice>

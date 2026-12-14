@@ -71,16 +71,21 @@ per side, named for what they change: the family's `versionsKind` (`background`,
 dark", and `versionsDefault` names the side's own form ("Mocha").
 "Mix light and dark" picks each side apart instead: every row gets a sun
 and a moon. Palettes of your own, made for one side, are always listed
-with only theirs, and using one turns Mix on. A side's own controls (its
-versions, a sun or a moon) preview that side, with the palette a sun or
-a moon would use, once the pointer rests on them (300 ms) or the focus is
-in them; moving on to the next one previews it at once, with "Previewing
-dark while you choose" in the preview bar, and the preview goes back to
-the mode Cortext is in as soon as you leave them. With Mode set to Light or Dark only that side ever shows, so
-Colors leaves out Mix and the other side's versions and palettes of your
-own, and says so; picking a palette still sets both sides. Any of these counts as changing the look's colors. "New palette"
-starts one of your own; "Manage your palettes", a level down, edits,
-duplicates and deletes them.
+with only theirs, and using one turns Mix on.
+
+Whatever you rest on previews in the whole app (`peek.js`): a palette in
+the mode Cortext is in, one of its accents or versions, or the palette a
+sun or a moon would use on its side, with "Previewing dark while you
+choose" in the preview bar when that's the other side. It waits for the
+pointer to rest (300 ms), previews at once with the focus, moves straight
+to the next thing without flashing back, and goes back to what's in use
+when you leave, whether you picked or not.
+
+With Mode set to Light or Dark only that side ever shows, so Colors
+leaves out Mix and the other side's versions and palettes of your own,
+and says so; picking a palette still sets both sides. Any of these counts
+as changing the look's colors. "New palette" starts one of your own;
+"Manage your palettes", a level down, edits, duplicates and deletes them.
 Interface lists the six interface styles, one per look, as tiles drawn
 in the colors in use.
 
