@@ -693,13 +693,20 @@
 }
 
 // The main area's preview bar and sample page while Appearance is open.
+// The preview bar has a set height, which the sample document, beside it
+// in the canvas, starts under.
+.cortext-shell__canvas {
+	--cortext-preview-bar-height: 56px;
+}
+
 .cortext-appearance-preview {
 	display: flex;
 	flex: 0 0 auto;
 	align-items: center;
 	gap: $grid-unit-15;
-	min-height: 56px;
-	padding: $grid-unit-10 $grid-unit-20;
+	box-sizing: border-box;
+	height: var(--cortext-preview-bar-height);
+	padding: 0 $grid-unit-20;
 	border-bottom: $border-width solid var(--cortext-chrome-border);
 	background: var(--cortext-sidebar-surface);
 	color: var(--cortext-text);
@@ -731,7 +738,7 @@
 
 	&__sample {
 		position: absolute;
-		inset: 56px 0 0;
+		inset: var(--cortext-preview-bar-height) 0 0;
 		z-index: 2;
 		overflow-y: auto;
 		background: var(--cortext-canvas-surface);
