@@ -27,7 +27,7 @@ steps:
   # This is just a walking skeleton to ensure code signing is at least set up correctly.
   - label: ":windows: Verify Azure Artifact Signing setup"
     key: verify-windows-signing
-    skip: "$SKIP_DESKTOP"
+    skip: "$SKIP_WINDOWS"
     agents:
       queue: windows
     command: powershell -NoProfile -ExecutionPolicy Bypass -File .buildkite/commands/verify-windows-signing.ps1

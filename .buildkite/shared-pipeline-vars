@@ -11,14 +11,33 @@ export CI_TOOLKIT_PLUGIN="automattic/a8c-ci-toolkit#$CI_TOOLKIT_PLUGIN_VERSION"
 export NVM_PLUGIN="automattic/nvm#$NVM_PLUGIN_VERSION"
 
 # Decide on the upload agent. An empty diff or a failed comparison runs the jobs.
+#
+# The Mac job skips when every changed file is outside what it builds and packages
+# (see PLUGIN_INCLUDES in apps/desktop/scripts/build-snapshot.mjs). A path missing
+# from this list still runs the job. Keep scripts/strip-emoji-cdn-loader.js out:
+# webpack loads it.
+#
+# The Windows job reads nothing from the repository but .buildkite/.
 SKIP_DESKTOP=''
+SKIP_WINDOWS=''
 case "${BUILDKITE_PULL_REQUEST:-false}" in
   ''|*[!0-9]*) ;;
   *)
-    if [ "${BUILDKITE_SOURCE:-}" = webhook ] && [ -z "${BUILDKITE_TAG:-}" ] &&
-       pr_changed_files --all-match 'README.md' 'docs/*.md'; then
-      SKIP_DESKTOP='Only documentation outside the desktop snapshot changed'
+    if [ "${BUILDKITE_SOURCE:-}" = webhook ] && [ -z "${BUILDKITE_TAG:-}" ]; then
+      if pr_changed_files --all-match \
+        '*.md' 'docs/*' 'tests/*' '.github/*' 'playground/*' 'assets/wordpress-org/*' \
+        'apps/desktop/tests/*' 'apps/desktop/scripts/*.test.mjs' 'apps/desktop/playwright.config.js' \
+        '.distignore' '.prettierignore' '.prettierrc.js' '.wp-env*.json' '.wp-env-plugins/*' \
+        'jest.config.js' 'phpcs.xml.dist' 'phpunit.xml.dist' 'playwright.config.js' \
+        'scripts/*.sh' 'scripts/bump-release-version.mjs' 'scripts/release-notes.mjs' \
+        'scripts/update-readme-changelog.mjs' 'scripts/wp-env-seed.mjs'; then
+        SKIP_DESKTOP='No change to what the desktop app builds or packages'
+      fi
+      if pr_changed_files &&
+         [ "$(pr_changed_files --stdout --any-match '.buildkite/*')" = false ]; then
+        SKIP_WINDOWS='No change to the Buildkite setup'
+      fi
     fi
     ;;
 esac
-export SKIP_DESKTOP
+export SKIP_DESKTOP SKIP_WINDOWS
