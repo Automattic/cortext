@@ -5,6 +5,7 @@ import { createInterpolateElement, useRef } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 
 import { useDocumentEditedInfo } from './DocumentEditedInfo';
+import RevisionChanges from './RevisionChanges';
 import { useRevisionAuthor, useRevisions } from '../hooks/useRevisions';
 import { fullRevisionDate, shortRevisionDate } from '../utils/revisionDate';
 
@@ -27,6 +28,7 @@ function RevisionAuthor( { authorId } ) {
 function RevisionRow( {
 	authorName,
 	badgeLabel,
+	children,
 	isCurrent,
 	isSelected,
 	onSelect,
@@ -76,6 +78,7 @@ function RevisionRow( {
 					<RevisionAuthor authorId={ revision.author } />
 				) : null }
 			</Button>
+			{ children }
 		</li>
 	);
 }
@@ -203,8 +206,9 @@ export function RevisionHistoryList( {
 					revisionKey="id"
 				/>
 				{ data.length > 0
-					? data.map( ( revision ) => {
+					? data.map( ( revision, index ) => {
 							const id = revisionId( revision, revisionKey );
+							const isSelected = id === currentRevisionId;
 							return (
 								<RevisionRow
 									key={ id }
@@ -215,9 +219,19 @@ export function RevisionHistoryList( {
 									}
 									revision={ revision }
 									revisionKey={ revisionKey }
-									isSelected={ id === currentRevisionId }
+									isSelected={ isSelected }
 									onSelect={ selectRevision }
-								/>
+								>
+									{ isSelected ? (
+										<RevisionChanges
+											isOldest={
+												index === data.length - 1
+											}
+											postId={ postId }
+											postType={ postType }
+										/>
+									) : null }
+								</RevisionRow>
 							);
 					  } )
 					: null }

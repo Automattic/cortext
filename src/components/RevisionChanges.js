@@ -1,0 +1,260 @@
+import { Button } from '@wordpress/components';
+import { useEntityRecord } from '@wordpress/core-data';
+import { useState } from '@wordpress/element';
+import { __, sprintf, _n } from '@wordpress/i18n';
+
+import DocumentIcon from './DocumentIcon';
+import { formatDisplay } from './EditableCell';
+import { useDocumentPropertiesContext } from './DocumentPropertiesContext';
+import { changedProperties } from './revisionPropertyChanges';
+import { rowDetailDisplayFieldType, usesHydratedValue } from './rowDetailUtils';
+import {
+	revisionFeaturedMedia,
+	revisionFeaturedMediaChanged,
+	revisionIconChanged,
+	revisionMetaValue,
+	useRevisionedDocumentIdentity,
+} from '../hooks/useRevisions';
+import { placeCoordsKey } from '../utils/place';
+
+const SHOWN_LIMIT = 5;
+
+// The icon and cover blocks only mark where those show; their values live
+// apart, so adding or removing one is an icon or cover change, not text.
+const IDENTITY_BLOCKS =
+	/<!-- wp:cortext\/document-(?:icon|cover)\b[\s\S]*?\/-->/g;
+
+function bodyText( revision ) {
+	return ( revision?.content?.raw ?? '' )
+		.replace( IDENTITY_BLOCKS, '' )
+		.trim();
+}
+
+function propertyDisplay( field, meta ) {
+	return formatDisplay(
+		meta?.[ field.id ] ?? null,
+		rowDetailDisplayFieldType( field ),
+		{
+			elements: field.cortextElements ?? field.elements ?? [],
+			format: field.cortextFormat,
+			coords: meta?.[ placeCoordsKey( field.id ) ],
+		}
+	);
+}
+
+/**
+ * What a revision changed against the one before it, as lines to list:
+ * title, icon, cover, each property and the text.
+ *
+ * @param {Object} args
+ * @param {Object} args.current  The revision.
+ * @param {Object} args.previous The revision before it.
+ * @param {Array}  args.fields   The document's property fields.
+ * @return {Array} One entry per change.
+ */
+export function revisionChangeLines( { current, previous, fields } ) {
+	const lines = [];
+	const titleBefore = previous?.title?.raw ?? '';
+	const titleAfter = current?.title?.raw ?? '';
+	if ( titleBefore !== titleAfter ) {
+		lines.push( {
+			key: 'title',
+			label: __( 'Title', 'cortext' ),
+			before: titleBefore,
+			after: titleAfter,
+		} );
+	}
+	if ( revisionIconChanged( current, previous ) ) {
+		lines.push( {
+			key: 'icon',
+			kind: 'icon',
+			label: __( 'Icon', 'cortext' ),
+			before: revisionMetaValue( previous, 'cortext_document_icon', '' ),
+			after: revisionMetaValue( current, 'cortext_document_icon', '' ),
+		} );
+	}
+	if ( revisionFeaturedMediaChanged( current, previous ) ) {
+		lines.push( {
+			key: 'cover',
+			kind: 'cover',
+			label: __( 'Cover', 'cortext' ),
+			before: revisionFeaturedMedia( previous, 0 ),
+			after: revisionFeaturedMedia( current, 0 ),
+		} );
+	}
+	// A revision saved before properties were kept says nothing about them.
+	if ( current?.cortext_carries_meta !== false ) {
+		changedProperties( fields, previous?.meta, current?.meta ).forEach(
+			( { field } ) => {
+				// Relations, files and people only kept IDs then.
+				if ( usesHydratedValue( field ) ) {
+					lines.push( {
+						key: field.id,
+						label: field.label,
+						note: __( 'Changed', 'cortext' ),
+					} );
+					return;
+				}
+				lines.push( {
+					key: field.id,
+					label: field.label,
+					before: propertyDisplay( field, previous?.meta ),
+					after: propertyDisplay( field, current?.meta ),
+				} );
+			}
+		);
+	}
+	if ( bodyText( current ) !== bodyText( previous ) ) {
+		lines.push( {
+			key: 'text',
+			label: __( 'Text', 'cortext' ),
+			note: __( 'Changed', 'cortext' ),
+		} );
+	}
+	return lines;
+}
+
+function CoverThumbnail( { mediaId } ) {
+	const { record: media } = useEntityRecord( 'root', 'media', mediaId );
+	const src =
+		media?.media_details?.sizes?.thumbnail?.source_url ??
+		media?.source_url ??
+		null;
+	return (
+		<span className="cortext-revision-changes__cover">
+			{ src ? <img src={ src } alt="" /> : null }
+		</span>
+	);
+}
+
+function Empty() {
+	return (
+		<span className="cortext-revision-changes__empty">
+			{ __( 'Empty', 'cortext' ) }
+		</span>
+	);
+}
+
+function LineValue( { kind, value } ) {
+	if ( kind === 'icon' ) {
+		return value ? (
+			<span className="cortext-revision-changes__icon">
+				<DocumentIcon icon={ value } size={ 14 } />
+			</span>
+		) : (
+			<Empty />
+		);
+	}
+	if ( kind === 'cover' ) {
+		return value > 0 ? <CoverThumbnail mediaId={ value } /> : <Empty />;
+	}
+	if ( value === '' || value === null || value === undefined ) {
+		return <Empty />;
+	}
+	return (
+		<span
+			className="cortext-revision-changes__text"
+			title={ typeof value === 'string' ? value : undefined }
+		>
+			{ value }
+		</span>
+	);
+}
+
+function ChangeLine( { line } ) {
+	return (
+		<li className="cortext-revision-changes__line">
+			<span className="cortext-revision-changes__label">
+				{ line.label }
+			</span>
+			{ line.note ? (
+				<span className="cortext-revision-changes__text">
+					{ line.note }
+				</span>
+			) : (
+				<>
+					<del className="cortext-revision-changes__before">
+						<LineValue kind={ line.kind } value={ line.before } />
+					</del>
+					<span
+						className="cortext-revision-changes__arrow"
+						aria-hidden="true"
+					>
+						→
+					</span>
+					<ins className="cortext-revision-changes__after">
+						<LineValue kind={ line.kind } value={ line.after } />
+					</ins>
+				</>
+			) }
+		</li>
+	);
+}
+
+// What the open revision changed, listed under it in History.
+export default function RevisionChanges( { isOldest, postId, postType } ) {
+	const properties = useDocumentPropertiesContext();
+	const { currentRevision, previousRevision } = useRevisionedDocumentIdentity(
+		{ postId, postType }
+	);
+	const [ showAll, setShowAll ] = useState( false );
+
+	// The oldest revision has nothing before it to compare against.
+	if ( isOldest ) {
+		return (
+			<p className="cortext-revision-changes__none">
+				{ __( 'The first version saved.', 'cortext' ) }
+			</p>
+		);
+	}
+	// The one before it is still loading.
+	if ( ! currentRevision || ! previousRevision ) {
+		return null;
+	}
+
+	const lines = revisionChangeLines( {
+		current: currentRevision,
+		previous: previousRevision,
+		fields: Array.isArray( properties?.fields ) ? properties.fields : [],
+	} );
+	if ( lines.length === 0 ) {
+		return (
+			<p className="cortext-revision-changes__none">
+				{ __( 'No changes to show.', 'cortext' ) }
+			</p>
+		);
+	}
+	const shown = showAll ? lines : lines.slice( 0, SHOWN_LIMIT );
+	const hidden = lines.length - shown.length;
+
+	return (
+		<div className="cortext-revision-changes">
+			<ul
+				className="cortext-revision-changes__list"
+				aria-label={ __( 'Changes in this version', 'cortext' ) }
+			>
+				{ shown.map( ( line ) => (
+					<ChangeLine key={ line.key } line={ line } />
+				) ) }
+			</ul>
+			{ hidden > 0 ? (
+				<Button
+					className="cortext-revision-changes__more"
+					variant="link"
+					onClick={ () => setShowAll( true ) }
+				>
+					{ sprintf(
+						/* translators: %d: number of changes not listed yet. */
+						_n(
+							'%d more change',
+							'%d more changes',
+							hidden,
+							'cortext'
+						),
+						hidden
+					) }
+				</Button>
+			) : null }
+		</div>
+	);
+}

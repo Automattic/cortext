@@ -305,14 +305,13 @@ async function deleteRowWithHistory( requestUtils, fixture ) {
 }
 
 /**
- * Opens a document, selects its oldest revision and switches the sidebar to
- * the Revision tab.
+ * Opens a document and selects its oldest revision.
  *
  * @param {Object} admin      Playwright admin helper.
  * @param {Object} page       Playwright page.
  * @param {number} documentId Document to open.
  */
-async function openOldestRevisionProperties( admin, page, documentId ) {
+async function openOldestRevision( admin, page, documentId ) {
 	await admin.visitAdminPage(
 		'admin.php',
 		`page=cortext&p=/${ documentId }`
@@ -340,18 +339,19 @@ async function openOldestRevisionProperties( admin, page, documentId ) {
 
 	const header = page.locator( '.cortext-revisions-header' );
 	await expect( header ).toBeVisible();
-	await page.getByRole( 'tab', { name: /^Revision/ } ).click();
-
-	const restoreChanges = page
-		.locator( '.cortext-document-inspector .components-panel__body' )
-		.filter( { hasText: 'Restoring will change' } );
-	return { header, restoreChanges };
+	return header;
 }
 
-async function restoreSelectedRevision( page, header ) {
+// Opens the Restore confirmation, which says what the restore will change.
+async function openRestoreConfirmation( page, header ) {
 	await header.getByRole( 'button', { name: 'Restore revision' } ).click();
-	await page
-		.getByRole( 'dialog' )
+	const dialog = page.getByRole( 'dialog' );
+	await expect( dialog ).toBeVisible();
+	return dialog;
+}
+
+async function confirmRestore( dialog ) {
+	await dialog
 		.getByRole( 'button', { name: 'Restore', exact: true } )
 		.click();
 }
@@ -465,6 +465,22 @@ test.describe( 'Visual revision history', () => {
 			await expect(
 				canvas.locator( '.cortext-canvas__editor' )
 			).toContainText( CURRENT_BODY );
+			// Under the open version, what it changed since the one before.
+			const changes = panel.getByRole( 'list', {
+				name: 'Changes in this version',
+			} );
+			await expect(
+				changes.locator( '.cortext-revision-changes__label' )
+			).toHaveText( [ 'Title', 'Icon', 'Cover', 'Text' ] );
+			const titleChange = changes
+				.getByRole( 'listitem' )
+				.filter( { hasText: 'Title' } );
+			await expect( titleChange.locator( 'del' ) ).toHaveText(
+				OLD_TITLE
+			);
+			await expect( titleChange.locator( 'ins' ) ).toHaveText(
+				CURRENT_TITLE
+			);
 			// A preview is read-only, so the cover offers nothing to edit.
 			await expect(
 				canvas.locator( '.cortext-document-cover-block__controls' )
@@ -507,24 +523,6 @@ test.describe( 'Visual revision history', () => {
 				'src',
 				new RegExp( `history-cover-old-${ SUFFIX }` )
 			);
-
-			// The revision inspector carries the identity the revision held, so
-			// pages without property fields still get a populated tab.
-			await page.getByRole( 'tab', { name: /^Revision/ } ).click();
-			const revisionInspector = page.locator(
-				'.cortext-document-inspector'
-			);
-			await expect( revisionInspector ).toContainText( 'Identity' );
-			await expect(
-				revisionInspector.locator(
-					'.cortext-document-inspector__featured-image-preview img'
-				)
-			).toHaveAttribute(
-				'src',
-				new RegExp( `history-cover-old-${ SUFFIX }` )
-			);
-
-			await page.getByRole( 'tab', { name: 'History' } ).click();
 
 			await header
 				.getByRole( 'button', { name: 'Restore revision' } )
@@ -662,27 +660,20 @@ test.describe( 'Visual revision history', () => {
 
 		try {
 			fixture = await createRowWithHistory( requestUtils );
-			const { header, restoreChanges } =
-				await openOldestRevisionProperties(
-					admin,
-					page,
-					fixture.row.id
-				);
+			const header = await openOldestRevision(
+				admin,
+				page,
+				fixture.row.id
+			);
 
 			// Only Status differs between the row and the selected revision.
+			const dialog = await openRestoreConfirmation( page, header );
 			await expect(
-				restoreChanges.getByRole( 'button', {
-					name: 'Restoring will change (1)',
-				} )
-			).toBeVisible();
-			const statusChange = restoreChanges
-				.locator( '.cortext-revision-properties__field' )
-				.filter( { hasText: 'Status' } );
-			await expect( statusChange.locator( 'del' ) ).toHaveText( 'Done' );
-			await expect( statusChange.locator( 'ins' ) ).toHaveText( 'Todo' );
+				dialog.locator( '.cortext-revisions-header__restore-change' )
+			).toHaveText( [ 'Status: Done → Todo' ] );
 
-			// The restore then does what the list announced.
-			await restoreSelectedRevision( page, header );
+			// The restore then does what the confirmation announced.
+			await confirmRestore( dialog );
 			await expect
 				.poll( async () => {
 					const restored = await requestUtils.rest( {
@@ -720,24 +711,19 @@ test.describe( 'Visual revision history', () => {
 				`delete_metadata( 'post', ${ oldestId }, '_cortext_revision_meta' );`,
 			] );
 
-			const { header, restoreChanges } =
-				await openOldestRevisionProperties(
-					admin,
-					page,
-					fixture.row.id
-				);
-
-			await expect(
-				restoreChanges.getByRole( 'button', {
-					name: 'Restoring will change (0)',
-				} )
-			).toBeVisible();
-			await expect( restoreChanges ).toContainText(
-				'This version predates property history'
+			const header = await openOldestRevision(
+				admin,
+				page,
+				fixture.row.id
 			);
 
+			const dialog = await openRestoreConfirmation( page, header );
+			await expect(
+				dialog.locator( '.cortext-revisions-header__restore-summary' )
+			).toHaveCount( 0 );
+
 			// Content comes back; the row keeps its current Status.
-			await restoreSelectedRevision( page, header );
+			await confirmRestore( dialog );
 			await expect
 				.poll( async () => {
 					const restored = await requestUtils.rest( {

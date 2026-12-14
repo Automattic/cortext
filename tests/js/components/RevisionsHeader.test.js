@@ -15,10 +15,8 @@ let mockRestoreChanges = [];
 let mockActiveArea = 'cortext/revision-history';
 
 jest.mock( '../../../src/components/RevisionRestoreChanges', () => ( {
-	useRestoreChanges: () => ( { changes: mockRestoreChanges } ),
-} ) );
-jest.mock( '../../../src/components/RevisionPropertiesDiff', () => ( {
 	displayValues: ( values ) => values.join( ', ' ),
+	useRestoreChanges: () => ( { changes: mockRestoreChanges } ),
 } ) );
 jest.mock( '../../../src/hooks/useRevisions', () => ( {
 	__esModule: true,

@@ -27,7 +27,7 @@ import {
 	useRef,
 	useState,
 } from '@wordpress/element';
-import { __, sprintf } from '@wordpress/i18n';
+import { __ } from '@wordpress/i18n';
 import {
 	box as archiveIcon,
 	home as homeIcon,
@@ -57,10 +57,6 @@ import KindOfPanel from './KindOfPanel';
 import TemplateInspectorPanel from './TemplateInspectorPanel';
 import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import { SkeletonBlock } from './Skeleton';
-import RevisionPropertiesDiff from './RevisionPropertiesDiff';
-import RevisionRestoreChanges, {
-	useRestoreChanges,
-} from './RevisionRestoreChanges';
 import { RevisionHistoryList } from './RevisionHistoryPanel';
 import {
 	BLOCK_INSPECTOR,
@@ -82,10 +78,6 @@ import { unlock } from '../lock-unlock';
 import { useFavorites } from '../hooks/useFavorites';
 import { useWorkspaceHome } from '../hooks/useWorkspaceHome';
 import {
-	revisionFeaturedMedia,
-	revisionFeaturedMediaChanged,
-	revisionIconChanged,
-	revisionMetaValue,
 	useRevisionControls,
 	useRevisionedDocumentIdentity,
 } from '../hooks/useRevisions';
@@ -224,22 +216,9 @@ export function InspectorComplementaryArea( {
 	);
 }
 
-function NoneLabel() {
+function InspectorToolGroup( { label, children } ) {
 	return (
-		<span className="cortext-document-inspector__none">
-			{ __( 'None', 'cortext' ) }
-		</span>
-	);
-}
-
-function InspectorToolGroup( { label, isChanged = false, children } ) {
-	return (
-		<div
-			className={
-				'cortext-document-inspector__tool' +
-				( isChanged ? ' is-revision-modified' : '' )
-			}
-		>
+		<div className="cortext-document-inspector__tool">
 			<div className="cortext-document-inspector__tool-label">
 				{ label }
 			</div>
@@ -248,38 +227,13 @@ function InspectorToolGroup( { label, isChanged = false, children } ) {
 	);
 }
 
-// A previewed revision's identity next to what it was in the revision before:
-// the earlier one faded, then the one this revision set.
-function RevisionIdentityChange( { before, after, isWide = false } ) {
-	return (
-		<div
-			className={
-				'cortext-document-inspector__revision-change' +
-				( isWide ? ' is-wide' : '' )
-			}
-		>
-			<del className="cortext-document-inspector__revision-previous">
-				{ before }
-			</del>
-			<span
-				className="cortext-document-inspector__revision-arrow"
-				aria-hidden="true"
-			>
-				→
-			</span>
-			{ after }
-		</div>
-	);
-}
-
-function DocumentIconInspectorControls( { postId, postType, isPreview } ) {
+function DocumentIconInspectorControls( { postId, postType } ) {
 	const [ meta ] = useEntityProp( 'postType', postType, 'meta', postId );
-	const { iconMeta, currentRevision, previousRevision } =
-		useRevisionedDocumentIdentity( {
-			postId,
-			postType,
-			meta,
-		} );
+	const { iconMeta } = useRevisionedDocumentIdentity( {
+		postId,
+		postType,
+		meta,
+	} );
 	const { coverIndex, hasCoverBlock, iconBlockId } = useSelect(
 		( select ) => {
 			const blocks = select( blockEditorStore ).getBlocks();
@@ -358,47 +312,14 @@ function DocumentIconInspectorControls( { postId, postType, isPreview } ) {
 		saveEditedEntityRecord,
 	] );
 
-	const renderIcon = ( icon ) =>
-		icon ? (
-			<span
-				className="cortext-document-inspector__icon-preview"
-				aria-hidden="true"
-			>
-				<DocumentIcon icon={ icon } size={ 24 } />
-			</span>
-		) : null;
-	const iconPreview = renderIcon( iconMeta );
-	// A previewed revision shows the icon it had, with nothing to edit, and
-	// the one before it when the icon changed.
-	if ( isPreview ) {
-		const isChanged = revisionIconChanged(
-			currentRevision,
-			previousRevision
-		);
-		return (
-			<InspectorToolGroup
-				label={ __( 'Icon', 'cortext' ) }
-				isChanged={ isChanged }
-			>
-				{ isChanged ? (
-					<RevisionIdentityChange
-						before={
-							renderIcon(
-								revisionMetaValue(
-									previousRevision,
-									'cortext_document_icon',
-									''
-								)
-							) ?? <NoneLabel />
-						}
-						after={ iconPreview ?? <NoneLabel /> }
-					/>
-				) : (
-					iconPreview ?? <NoneLabel />
-				) }
-			</InspectorToolGroup>
-		);
-	}
+	const iconPreview = iconMeta ? (
+		<span
+			className="cortext-document-inspector__icon-preview"
+			aria-hidden="true"
+		>
+			<DocumentIcon icon={ iconMeta } size={ 24 } />
+		</span>
+	) : null;
 
 	return (
 		<InspectorToolGroup label={ __( 'Icon', 'cortext' ) }>
@@ -478,18 +399,14 @@ function CoverPreview( { mediaId } ) {
 	);
 }
 
-function PageFeaturedImageInspectorControls( { postId, postType, isPreview } ) {
+function PageFeaturedImageInspectorControls( { postId, postType } ) {
 	const [ featuredId, setFeaturedId ] = useEntityProp(
 		'postType',
 		postType,
 		'featured_media',
 		postId
 	);
-	const {
-		featuredId: displayFeaturedId,
-		currentRevision,
-		previousRevision,
-	} = useRevisionedDocumentIdentity( {
+	const { featuredId: displayFeaturedId } = useRevisionedDocumentIdentity( {
 		postId,
 		postType,
 		featuredId,
@@ -571,38 +488,6 @@ function PageFeaturedImageInspectorControls( { postId, postType, isPreview } ) {
 		displayFeaturedId > 0 ? (
 			<CoverPreview mediaId={ displayFeaturedId } />
 		) : null;
-	// A previewed revision shows the cover it had, with nothing to edit, and
-	// the one before it when the cover changed.
-	if ( isPreview ) {
-		const isChanged = revisionFeaturedMediaChanged(
-			currentRevision,
-			previousRevision
-		);
-		const previousId = revisionFeaturedMedia( previousRevision, 0 );
-		return (
-			<InspectorToolGroup
-				label={ __( 'Cover', 'cortext' ) }
-				isChanged={ isChanged }
-			>
-				{ isChanged ? (
-					<RevisionIdentityChange
-						isWide
-						before={
-							previousId > 0 ? (
-								<CoverPreview mediaId={ previousId } />
-							) : (
-								<NoneLabel />
-							)
-						}
-						after={ coverPreview ?? <NoneLabel /> }
-					/>
-				) : (
-					coverPreview ?? <NoneLabel />
-				) }
-			</InspectorToolGroup>
-		);
-	}
-
 	return (
 		<InspectorToolGroup label={ __( 'Cover', 'cortext' ) }>
 			{ coverPreview }
@@ -684,25 +569,17 @@ export function CollectionSingularNameControl( { postId, postType } ) {
 	);
 }
 
-function PageIdentityInspectorPanel( {
-	postId,
-	postType,
-	title,
-	isPreview = false,
-	children,
-} ) {
+function PageIdentityInspectorPanel( { postId, postType, title, children } ) {
 	return (
 		<PanelBody title={ title } initialOpen>
 			<div className="cortext-document-inspector__tools">
 				<DocumentIconInspectorControls
 					postId={ postId }
 					postType={ postType }
-					isPreview={ isPreview }
 				/>
 				<PageFeaturedImageInspectorControls
 					postId={ postId }
 					postType={ postType }
-					isPreview={ isPreview }
 				/>
 				{ children }
 			</div>
@@ -987,25 +864,6 @@ export function InspectorFrame( { children, isLocked, isDimmed = false } ) {
 	);
 }
 
-// Revision inspector: the identity the revision carried, what a restore would
-// overwrite on the row, then the properties that changed against the previous
-// revision. Documents without property fields still get the identity panel,
-// so the tab is never empty.
-function RevisionInspectorContent( { postId, postType } ) {
-	return (
-		<div className="cortext-document-inspector">
-			<PageIdentityInspectorPanel
-				postId={ postId }
-				postType={ postType }
-				title={ __( 'Identity', 'cortext' ) }
-				isPreview
-			/>
-			<RevisionRestoreChanges />
-			<RevisionPropertiesDiff />
-		</div>
-	);
-}
-
 export default function DocumentInspectorSidebar( {
 	isLocked = false,
 	areActionsLocked = isLocked,
@@ -1028,19 +886,8 @@ export default function DocumentInspectorSidebar( {
 	const isTemplate = postType === TEMPLATE_POST_TYPE;
 	// Templates have no history.
 	const hasHistory = hasRevisionControls && ! isTemplate;
-	const { changes: restoreChanges } = useRestoreChanges();
 	let documentTabLabel = __( 'Document', 'cortext' );
-	if ( isRevisionsMode ) {
-		// The count says there is something to look at before restoring.
-		documentTabLabel =
-			restoreChanges.length > 0
-				? sprintf(
-						/* translators: %d: number of properties a restore would change. */
-						__( 'Revision (%d)', 'cortext' ),
-						restoreChanges.length
-				  )
-				: __( 'Revision', 'cortext' );
-	} else if ( isTemplate ) {
+	if ( isTemplate ) {
 		documentTabLabel = __( 'Template', 'cortext' );
 	}
 	const readOnlyState = useSelect( selectCurrentPostReadOnlyState, [] );
@@ -1068,16 +915,7 @@ export default function DocumentInspectorSidebar( {
 			{ ...lockProps }
 		/>
 	);
-	if ( isRevisionsMode ) {
-		documentTabContent = (
-			<InspectorFrame isLocked isDimmed={ isLastingReadOnly }>
-				<RevisionInspectorContent
-					postId={ postId }
-					postType={ postType }
-				/>
-			</InspectorFrame>
-		);
-	} else if ( isTemplate ) {
+	if ( isTemplate ) {
 		documentTabContent = (
 			<TemplateInspectorPanel
 				// One template's busy state or error never carries over to the
@@ -1130,6 +968,15 @@ export default function DocumentInspectorSidebar( {
 			enableComplementaryArea( INSPECTOR_SCOPE, DOCUMENT_INSPECTOR );
 		}
 	}, [ activeArea, enableComplementaryArea, showBlockTab ] );
+	// An open revision is read in History, where each version lists what it
+	// changed, so the document panels make way for it.
+	const isDocumentAreaHidden =
+		isRevisionsMode && hasHistory && activeArea === DOCUMENT_INSPECTOR;
+	useEffect( () => {
+		if ( isDocumentAreaHidden ) {
+			enableComplementaryArea( INSPECTOR_SCOPE, REVISION_HISTORY_PANEL );
+		}
+	}, [ enableComplementaryArea, isDocumentAreaHidden ] );
 	const selectTab = useCallback(
 		( nextTabId ) => {
 			if (
@@ -1142,26 +989,16 @@ export default function DocumentInspectorSidebar( {
 		[ enableComplementaryArea ]
 	);
 
-	// While a revision is open, the sidebar has two tabs: the versions, and
-	// what the open one changes. Outside it, History is a sidebar of its own.
-	const historyTab = {
-		id: REVISION_HISTORY_PANEL,
-		label: __( 'History', 'cortext' ),
-	};
-	const revisionTabs = [
-		historyTab,
-		{ id: DOCUMENT_INSPECTOR, label: documentTabLabel },
+	// History is a sidebar of its own, with just its list.
+	const historyTabs = [
+		{ id: REVISION_HISTORY_PANEL, label: __( 'History', 'cortext' ) },
 	];
-	const historyTabs = isRevisionsMode ? revisionTabs : [ historyTab ];
-	let tabs = showBlockTab
+	const tabs = showBlockTab
 		? [
 				{ id: DOCUMENT_INSPECTOR, label: documentTabLabel },
 				{ id: BLOCK_INSPECTOR, label: __( 'Block', 'cortext' ) },
 		  ]
 		: [ { id: DOCUMENT_INSPECTOR, label: documentTabLabel } ];
-	if ( isRevisionsMode && hasHistory ) {
-		tabs = revisionTabs;
-	}
 
 	return (
 		<Tabs

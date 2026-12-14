@@ -1,17 +1,10 @@
 /**
  * Tests for `src/components/RevisionRestoreChanges.js`.
  *
- * The panel compares the row's current values with the selected revision's,
- * which is what a restore overwrites.
+ * The hook compares the row's current values with the selected revision's,
+ * which is what a restore overwrites. The Restore confirmation lists them.
  */
-import { render, screen } from '@testing-library/react';
-
-jest.mock( '@wordpress/components', () => ( {
-	__esModule: true,
-	PanelBody: ( { children, title } ) => (
-		<section aria-label={ title }>{ children }</section>
-	),
-} ) );
+import { renderHook } from '@testing-library/react';
 
 jest.mock( '@wordpress/i18n', () => ( {
 	__esModule: true,
@@ -50,7 +43,15 @@ jest.mock( '../../../src/components/DocumentPropertiesContext', () => ( {
 		mockUseDocumentPropertiesContext( ...args ),
 } ) );
 
-import RevisionRestoreChanges from '../../../src/components/RevisionRestoreChanges';
+import {
+	displayValues,
+	useRestoreChanges,
+} from '../../../src/components/RevisionRestoreChanges';
+import {
+	isBlank,
+	metaValues,
+	valuesEqual,
+} from '../../../src/components/revisionPropertyChanges';
 
 const FIELDS = [
 	{ id: 'field-1', label: 'Status', cortextFieldType: 'text' },
@@ -58,7 +59,12 @@ const FIELDS = [
 	{ id: 'field-3', label: 'Total', cortextFieldType: 'rollup' },
 ];
 
-describe( 'RevisionRestoreChanges', () => {
+function changedLabels() {
+	const { result } = renderHook( () => useRestoreChanges() );
+	return result.current.changes.map( ( { field } ) => field.label );
+}
+
+describe( 'useRestoreChanges', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
 		mockEditorMeta = {};
@@ -74,18 +80,13 @@ describe( 'RevisionRestoreChanges', () => {
 			},
 		} );
 
-		render( <RevisionRestoreChanges /> );
+		const { result } = renderHook( () => useRestoreChanges() );
 
-		expect(
-			screen.getByRole( 'region', { name: 'Restoring will change (1)' } )
-		).toBeInTheDocument();
-		expect( screen.getByText( 'Status' ) ).toBeInTheDocument();
-		// The row's value goes, the revision's value comes back.
-		expect( screen.getByText( 'Done' ).tagName ).toBe( 'DEL' );
-		expect( screen.getByText( 'Todo' ).tagName ).toBe( 'INS' );
-		// Unchanged and computed properties stay out.
-		expect( screen.queryByText( 'Owner' ) ).not.toBeInTheDocument();
-		expect( screen.queryByText( 'Total' ) ).not.toBeInTheDocument();
+		// The row's value goes, the revision's value comes back. Unchanged
+		// and computed properties stay out.
+		expect( result.current.changes ).toEqual( [
+			{ field: FIELDS[ 0 ], before: [ 'Done' ], after: [ 'Todo' ] },
+		] );
 	} );
 
 	it( 'reads the row record ahead of the editor copy', () => {
@@ -101,13 +102,7 @@ describe( 'RevisionRestoreChanges', () => {
 			},
 		} );
 
-		render( <RevisionRestoreChanges /> );
-
-		expect(
-			screen.getByText(
-				'Restoring this revision leaves properties as they are.'
-			)
-		).toBeInTheDocument();
+		expect( changedLabels() ).toEqual( [] );
 	} );
 
 	it( 'reports no changes for a revision that restores content only', () => {
@@ -120,26 +115,54 @@ describe( 'RevisionRestoreChanges', () => {
 			},
 		} );
 
-		render( <RevisionRestoreChanges /> );
-
-		expect(
-			screen.getByRole( 'region', { name: 'Restoring will change (0)' } )
-		).toBeInTheDocument();
-		expect(
-			screen.getByText(
-				'This version predates property history, so restoring it leaves properties as they are.'
-			)
-		).toBeInTheDocument();
-		expect( screen.queryByText( 'Status' ) ).not.toBeInTheDocument();
+		expect( changedLabels() ).toEqual( [] );
 	} );
 
-	it( 'renders nothing without fields or a revision', () => {
+	it( 'reports nothing without fields or a revision', () => {
 		mockUseDocumentPropertiesContext.mockReturnValue( { fields: [] } );
 		mockUseRevisionControls.mockReturnValue( {
 			currentRevision: { meta: {} },
 		} );
 
-		const { container } = render( <RevisionRestoreChanges /> );
-		expect( container ).toBeEmptyDOMElement();
+		expect( changedLabels() ).toEqual( [] );
+	} );
+} );
+
+describe( 'revision value helpers', () => {
+	it( 'normalizes meta to an array', () => {
+		expect( metaValues( { 'field-1': 'a' }, 'field-1' ) ).toEqual( [
+			'a',
+		] );
+		expect( metaValues( { 'field-1': [ 'a', 'b' ] }, 'field-1' ) ).toEqual(
+			[ 'a', 'b' ]
+		);
+		expect( metaValues( {}, 'field-1' ) ).toEqual( [] );
+		expect( metaValues( null, 'field-1' ) ).toEqual( [] );
+	} );
+
+	it( 'compares values by content', () => {
+		expect( valuesEqual( [ 'a' ], [ 'a' ] ) ).toBe( true );
+		expect( valuesEqual( [ 'a' ], [ 'b' ] ) ).toBe( false );
+		expect( valuesEqual( undefined, [] ) ).toBe( true );
+	} );
+
+	it( 'treats missing values and REST defaults as blank', () => {
+		expect( isBlank( [] ) ).toBe( true );
+		expect( isBlank( [ '' ] ) ).toBe( true );
+		expect( isBlank( [ 0 ] ) ).toBe( true );
+		expect( isBlank( [ false ] ) ).toBe( true );
+		expect( isBlank( [ 'a' ] ) ).toBe( false );
+		expect( isBlank( [ 3 ] ) ).toBe( false );
+	} );
+
+	it( 'formats empty, list, and checkbox values', () => {
+		expect( displayValues( [], {} ) ).toBe( 'Empty' );
+		expect( displayValues( [ 'a', 'b' ], {} ) ).toBe( 'a, b' );
+		expect(
+			displayValues( [ '1' ], { cortextFieldType: 'checkbox' } )
+		).toBe( 'Yes' );
+		expect(
+			displayValues( [ '' ], { cortextFieldType: 'checkbox' } )
+		).toBe( 'No' );
 	} );
 } );

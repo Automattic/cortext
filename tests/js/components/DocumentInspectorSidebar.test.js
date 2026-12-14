@@ -1,18 +1,10 @@
-import {
-	fireEvent,
-	render,
-	screen,
-	waitFor,
-	within,
-} from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useEffect } from '@wordpress/element';
 
 let mockActiveArea;
 let mockIsSmall;
 let mockEntityProps = {};
 let mockIsRevisionsMode = false;
-let mockRestoreChanges = [];
-let mockRevisionPair = {};
 const mockEditEntityRecord = jest.fn();
 const mockEnableComplementaryArea = jest.fn();
 const mockDisableComplementaryArea = jest.fn();
@@ -173,14 +165,6 @@ jest.mock(
 	'../../../src/components/DocumentIdentityControls',
 	() => () => null
 );
-jest.mock( '../../../src/components/RevisionPropertiesDiff', () => () => (
-	<div data-testid="revision-properties-diff" />
-) );
-jest.mock( '../../../src/components/RevisionRestoreChanges', () => ( {
-	__esModule: true,
-	default: () => <div data-testid="revision-restore-changes" />,
-	useRestoreChanges: () => ( { changes: mockRestoreChanges } ),
-} ) );
 jest.mock( '../../../src/components/RevisionHistoryPanel', () => ( {
 	RevisionHistoryList: () => <div data-testid="history-list" />,
 } ) );
@@ -234,16 +218,6 @@ jest.mock( '../../../src/components/ActiveEditorContext', () => ( {
 	} ),
 } ) );
 jest.mock( '../../../src/hooks/useRevisions', () => ( {
-	revisionMetaValue: ( revision, key, fallback ) =>
-		revision?.meta?.[ key ] ?? fallback,
-	revisionFeaturedMedia: ( revision ) => revision?.featured_media ?? 0,
-	revisionIconChanged: ( current, previous ) =>
-		Boolean( current && previous ) &&
-		current.meta.cortext_document_icon !==
-			previous.meta.cortext_document_icon,
-	revisionFeaturedMediaChanged: ( current, previous ) =>
-		Boolean( current && previous ) &&
-		current.featured_media !== previous.featured_media,
 	useRevisionControls: () => ( {
 		isAvailable: true,
 		isRevisionsMode: mockIsRevisionsMode,
@@ -252,13 +226,8 @@ jest.mock( '../../../src/hooks/useRevisions', () => ( {
 		selectRevision: jest.fn(),
 	} ),
 	useRevisionedDocumentIdentity: ( { featuredId, meta } ) => ( {
-		featuredId: mockRevisionPair.current?.featured_media ?? featuredId,
-		iconMeta:
-			mockRevisionPair.current?.meta?.cortext_document_icon ??
-			meta?.cortext_document_icon ??
-			'',
-		currentRevision: mockRevisionPair.current,
-		previousRevision: mockRevisionPair.previous,
+		featuredId,
+		iconMeta: meta?.cortext_document_icon ?? '',
 	} ),
 } ) );
 
@@ -271,6 +240,7 @@ import DocumentInspectorSidebar, {
 	InspectorFrame,
 	PageActionsPanel,
 } from '../../../src/components/DocumentInspectorSidebar';
+import { REVISION_HISTORY_PANEL } from '../../../src/components/editorPanelConstants';
 
 const defaultProps = {
 	identifier: DOCUMENT_INSPECTOR,
@@ -627,90 +597,19 @@ describe( 'DocumentInspectorContent', () => {
 } );
 
 describe( 'DocumentInspectorSidebar', () => {
+	beforeEach( () => {
+		mockActiveArea = REVISION_HISTORY_PANEL;
+		mockEnableComplementaryArea.mockClear();
+	} );
+
 	afterEach( () => {
 		mockIsRevisionsMode = false;
-		mockRevisionPair = {};
-	} );
-
-	it( 'shows a previewed revision read-only, without document actions', () => {
-		mockIsRevisionsMode = true;
-
-		render( <DocumentInspectorSidebar postId={ 7 } postType="page" /> );
-
-		const diff = screen.getByTestId( 'revision-properties-diff' );
-		expect( diff.closest( '[data-disabled]' ) ).toHaveAttribute(
-			'data-disabled',
-			'true'
-		);
-		expect(
-			screen.getByTestId( 'revision-restore-changes' )
-		).toBeInTheDocument();
-		expect( screen.getAllByText( 'Revision' ).length ).toBeGreaterThan( 0 );
-		expect( screen.queryByTestId( 'traits-panel' ) ).toBeNull();
-		expect(
-			screen.queryByRole( 'button', { name: 'Archive' } )
-		).toBeNull();
-		// The identity it had, with nothing to change.
-		const identity = screen.getByRole( 'region', { name: 'Identity' } );
-		expect( within( identity ).queryAllByRole( 'button' ) ).toHaveLength(
-			0
-		);
-		expect( within( identity ).getAllByText( 'None' ) ).toHaveLength( 2 );
-	} );
-
-	it( "shows a previewed revision's icon and cover next to the ones before it", () => {
-		mockIsRevisionsMode = true;
-		mockRevisionPair = {
-			current: {
-				featured_media: 0,
-				meta: { cortext_document_icon: 'emoji:😘' },
-			},
-			previous: {
-				featured_media: 5,
-				meta: { cortext_document_icon: '' },
-			},
-		};
-
-		render( <DocumentInspectorSidebar postId={ 7 } postType="page" /> );
-
-		const identity = screen.getByRole( 'region', { name: 'Identity' } );
-		const [ icon, cover ] = identity.querySelectorAll(
-			'.cortext-document-inspector__tool.is-revision-modified'
-		);
-		// No icon before; the cover was removed.
-		expect( within( icon ).getByText( 'None' ).closest( 'del' ) ).not.toBe(
-			null
-		);
-		expect(
-			cover.querySelector(
-				'del .cortext-document-inspector__featured-image-preview'
-			)
-		).not.toBeNull();
-		expect( within( cover ).getByText( 'None' ).closest( 'del' ) ).toBe(
-			null
-		);
-	} );
-
-	it( 'marks nothing when the identity stayed the same', () => {
-		mockIsRevisionsMode = true;
-		const revision = {
-			featured_media: 0,
-			meta: { cortext_document_icon: '' },
-		};
-		mockRevisionPair = { current: revision, previous: revision };
-
-		render( <DocumentInspectorSidebar postId={ 7 } postType="page" /> );
-
-		const identity = screen.getByRole( 'region', { name: 'Identity' } );
-		expect( identity.querySelector( 'del' ) ).toBeNull();
-		expect( identity.querySelector( '.is-revision-modified' ) ).toBeNull();
 	} );
 
 	it( 'shows the document panels outside a revision preview', () => {
 		render( <DocumentInspectorSidebar postId={ 7 } postType="page" /> );
 
 		expect( screen.getByTestId( 'traits-panel' ) ).toBeInTheDocument();
-		expect( screen.queryByTestId( 'revision-properties-diff' ) ).toBeNull();
 		// History is a sidebar of its own, with just its list.
 		expect( screen.getByTestId( 'history-list' ) ).toBeInTheDocument();
 		expect(
@@ -718,20 +617,30 @@ describe( 'DocumentInspectorSidebar', () => {
 		).toHaveLength( 1 );
 	} );
 
-	it( 'puts the versions and the open revision side by side as tabs', () => {
+	it( 'keeps History on its own while a revision is open', () => {
 		mockIsRevisionsMode = true;
-		mockRestoreChanges = [ {}, {} ];
 
 		render( <DocumentInspectorSidebar postId={ 7 } postType="page" /> );
 
-		// Both areas carry the same two tabs.
+		expect( screen.getByTestId( 'history-list' ) ).toBeInTheDocument();
 		expect(
 			screen.getAllByRole( 'button', { name: 'History' } )
-		).toHaveLength( 2 );
-		expect(
-			screen.getAllByRole( 'button', { name: 'Revision (2)' } )
-		).toHaveLength( 2 );
-		expect( screen.getByTestId( 'history-list' ) ).toBeInTheDocument();
-		mockRestoreChanges = [];
+		).toHaveLength( 1 );
+		expect( screen.queryByRole( 'button', { name: /^Revision/ } ) ).toBe(
+			null
+		);
+		expect( mockEnableComplementaryArea ).not.toHaveBeenCalled();
+	} );
+
+	it( 'turns the document panels into History when a revision opens', () => {
+		mockIsRevisionsMode = true;
+		mockActiveArea = DOCUMENT_INSPECTOR;
+
+		render( <DocumentInspectorSidebar postId={ 7 } postType="page" /> );
+
+		expect( mockEnableComplementaryArea ).toHaveBeenCalledWith(
+			'cortext',
+			REVISION_HISTORY_PANEL
+		);
 	} );
 } );

@@ -96,43 +96,6 @@
 	justify-content: center;
 }
 
-.cortext-document-inspector__none {
-	color: var(--cortext-text-muted);
-}
-
-// A previewed revision's icon or cover that changed: tinted like the changed
-// properties in the canvas, the earlier one faded before the new one.
-.cortext-document-inspector__tool.is-revision-modified {
-	margin: (-$grid-unit-10);
-	padding: $grid-unit-10;
-	border-radius: 4px;
-	background: color-mix(in srgb, currentColor 5%, #dba617 15%);
-}
-
-.cortext-document-inspector__revision-change {
-	display: flex;
-	align-items: center;
-	gap: $grid-unit-10;
-
-	// Two covers share the row half and half.
-	&.is-wide > :not(.cortext-document-inspector__revision-arrow) {
-		flex: 1 1 0;
-		min-width: 0;
-	}
-}
-
-.cortext-document-inspector__revision-previous {
-	display: flex;
-	opacity: 0.5;
-	filter: grayscale(1);
-	text-decoration: line-through;
-}
-
-.cortext-document-inspector__revision-arrow {
-	flex: 0 0 auto;
-	color: var(--cortext-text-muted);
-}
-
 .cortext-document-inspector__icon-preview {
 	display: inline-flex;
 	align-items: center;

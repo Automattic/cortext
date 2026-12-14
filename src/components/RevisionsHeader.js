@@ -14,8 +14,7 @@ import {
 	READ_ONLY_FROZEN,
 	READ_ONLY_TRASHED,
 } from '../documents/readOnly';
-import { displayValues } from './RevisionPropertiesDiff';
-import { useRestoreChanges } from './RevisionRestoreChanges';
+import { displayValues, useRestoreChanges } from './RevisionRestoreChanges';
 import { useRevisionControls } from '../hooks/useRevisions';
 import { fullRevisionDate, shortRevisionDate } from '../utils/revisionDate';
 import {

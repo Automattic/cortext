@@ -58,6 +58,17 @@ jest.mock( '@wordpress/i18n', () => ( {
 	sprintf: ( text, value ) => text.replace( /%[ds]/, value ),
 } ) );
 
+jest.mock(
+	'../../../src/components/RevisionChanges',
+	() =>
+		( { isOldest } ) => (
+			<div
+				data-testid="revision-changes"
+				data-oldest={ String( isOldest ) }
+			/>
+		)
+);
+
 jest.mock( '../../../src/components/DocumentEditedInfo', () => ( {
 	useDocumentEditedInfo: () => mockEditedInfo,
 } ) );
@@ -237,5 +248,25 @@ describe( 'RevisionHistoryList', () => {
 			within( rows[ 2 ] ).getByText( 'Created' )
 		).toBeInTheDocument();
 		expect( screen.queryByText( /^Created .* by Grace$/ ) ).toBeNull();
+	} );
+
+	it( 'lists what the open version changed under it, and only there', () => {
+		setDefaults( { currentRevisionId: 10 } );
+
+		render( <HistoryList /> );
+
+		const rows = within(
+			screen.getByRole( 'list', { name: 'Versions for document 7' } )
+		).getAllByRole( 'listitem' );
+		expect( screen.getAllByTestId( 'revision-changes' ) ).toHaveLength( 1 );
+		expect(
+			within( rows[ 2 ] ).getByTestId( 'revision-changes' )
+		).toHaveAttribute( 'data-oldest', 'true' );
+	} );
+
+	it( 'lists no changes under the current version', () => {
+		render( <HistoryList /> );
+
+		expect( screen.queryByTestId( 'revision-changes' ) ).toBeNull();
 	} );
 } );
