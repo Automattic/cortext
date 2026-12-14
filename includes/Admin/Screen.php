@@ -37,6 +37,7 @@ final class Screen {
 	public function register(): void {
 		add_action( 'admin_menu', array( $this, 'register_menu' ) );
 		add_action( 'admin_head-' . self::HOOK_SUFFIX, array( $this, 'render_favicon' ) );
+		add_action( 'admin_head-' . self::HOOK_SUFFIX, array( $this, 'render_preferences' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 		// tech-debt.md#td-command-palette-host-glue: core adds this late; run after it so this
 		// screen only has one palette.
@@ -65,6 +66,15 @@ final class Screen {
 			'<link rel="icon" href="%s" sizes="256x256" type="image/png" />' . "\n",
 			esc_url( $this->icon_url() )
 		);
+	}
+
+	/**
+	 * Stamps the look on `<html>` from the head. The app's scripts load in
+	 * the footer, after the browser has painted the page once, so from
+	 * there a dark look would first show wp-admin's light gray.
+	 */
+	public function render_preferences(): void {
+		wp_print_inline_script_tag( ( new Preferences() )->get_bootstrap_js() );
 	}
 
 	public function icon_url(): string {
@@ -178,15 +188,6 @@ final class Screen {
 		wp_add_inline_script(
 			self::SCRIPT_HANDLE,
 			'window.cortextSettings = ' . wp_json_encode( $this->client_settings() ) . ';',
-			'before'
-		);
-
-		// Pre-mount script: stamps the theme and color scheme on `<html>`
-		// before React mounts so the first paint matches the user's
-		// preference without a flash.
-		wp_add_inline_script(
-			self::SCRIPT_HANDLE,
-			( new Preferences() )->get_bootstrap_js(),
 			'before'
 		);
 

@@ -8,8 +8,11 @@
 // they don't paint on top of the canvas; #wpfooter joins the same rule
 // to keep the React DevTools panel uncluttered. The app's text is smoothed
 // in grayscale, popovers on the body included: without it, macOS draws
-// Inter Tight and the system font heavier than their weight.
+// Inter Tight and the system font heavier than their weight. Until the
+// browser reaches the shell, the body shows, in the shell's surface and
+// not wp-admin's light gray.
 body.cortext-fullscreen {
+	background: var(--cortext-shell-surface);
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;
 

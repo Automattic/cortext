@@ -2,8 +2,8 @@
 /**
  * Shell preferences bootstrap.
  *
- * Emits a pre-mount script that stamps the user's shell preferences
- * before the React hooks mount, so the first paint matches them without a
+ * Emits a script for the head that stamps the user's shell preferences
+ * before the body paints, so the first paint matches them without a
  * flash. The palettes and color scheme come from user meta, so they
  * follow the user across browsers, and land on `<html>` with the site's
  * document style (see Themes). Sidebar
@@ -129,7 +129,7 @@ final class Preferences {
 	}
 
 	/**
-	 * JS that runs before the React bundle mounts.
+	 * JS that runs in the head, before the body paints.
 	 */
 	public function get_bootstrap_js(): string {
 		$appearance = Themes::user_appearance( get_current_user_id() );
@@ -185,12 +185,6 @@ final class Preferences {
 	html.setAttribute( 'data-cortext-scheme', resolved );
 	html.setAttribute( 'data-cortext-style', appearance.style );
 	html.setAttribute( 'data-cortext-interface', appearance.interface );
-
-	var root = document.getElementById( 'cortext-root' );
-	if ( root ) {
-		root.setAttribute( 'data-sidebar-collapsed', sidebarCollapsed ? 'true' : 'false' );
-		root.style.setProperty( '--cortext-sidebar-width', sidebarWidth + 'px' );
-	}
 
 	window.cortextBootstrap.sidebar = { collapsed: sidebarCollapsed, width: sidebarWidth };
 })();

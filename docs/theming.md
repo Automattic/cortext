@@ -390,8 +390,9 @@ for both its sides at once. Fetched CSS joins the CSS of palettes being
 edited in `paletteCss` (`src/theming/paletteStyle.js`). Published pages
 print `css()` and, with the Cortext look, the site's two palettes.
 
-The pre-mount script in `includes/Theming/Preferences.php` stamps the
-attributes before React mounts, so the first paint has the right colors.
+The script in `includes/Theming/Preferences.php` runs in the head and
+stamps the attributes before the body paints, so the first paint has the
+right colors. The app's scripts load in the footer, too late for that.
 `useAppearance` takes over after mount.
 
 The tokens are useful for local experiments, but they are not a public
