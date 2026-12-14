@@ -1361,8 +1361,11 @@ tr:has(.cortext-title-cell--is-opening)
 	}
 }
 
+// Isolated, so the table's sticky header and actions column stack inside
+// the view and the outline of a selected block draws over them.
 .cortext-data-view-shell {
 	position: relative;
+	isolation: isolate;
 	display: flex;
 	flex-direction: column;
 	height: 100%;
