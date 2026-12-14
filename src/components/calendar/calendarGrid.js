@@ -57,8 +57,17 @@ export function agendaDays( entries, anchor, { weekends = true } = {} ) {
 	return days;
 }
 
-// The day `step` months or weeks away from `anchor`.
-export function stepAnchor( anchor, scale, step ) {
+// The day `step` months, weeks or days away from `anchor`.
+// A day without weekends steps over them; `step` 0 gives the first day
+// shown from `anchor` on.
+export function stepAnchor( anchor, scale, step, { weekends = true } = {} ) {
+	if ( scale === 'day' ) {
+		let day = addDays( anchor, step );
+		while ( shownDays( [ day ], { weekends } ).length === 0 ) {
+			day = addDays( day, step < 0 ? -1 : 1 );
+		}
+		return day;
+	}
 	return scale === 'week'
 		? addDays( anchor, step * 7 )
 		: addMonths( anchor, step );

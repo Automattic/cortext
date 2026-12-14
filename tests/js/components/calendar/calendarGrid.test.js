@@ -79,6 +79,21 @@ describe( 'calendarWeeks', () => {
 		expect( stepAnchor( '2026-12-28', 'week', 1 ) ).toBe( '2027-01-04' );
 		expect( startOfWeek( '2027-01-01', 1 ) ).toBe( '2026-12-28' );
 	} );
+
+	it( 'steps a day over a hidden weekend', () => {
+		const weekends = false;
+		// Friday, December 11, to Monday and back.
+		expect( stepAnchor( '2026-12-11', 'day', 1, { weekends } ) ).toBe(
+			'2026-12-14'
+		);
+		expect( stepAnchor( '2026-12-14', 'day', -1, { weekends } ) ).toBe(
+			'2026-12-11'
+		);
+		// A Saturday shows the Monday after it.
+		expect( stepAnchor( '2026-12-12', 'day', 0, { weekends } ) ).toBe(
+			'2026-12-14'
+		);
+	} );
 } );
 
 describe( 'rowDays', () => {
@@ -140,6 +155,18 @@ describe( 'rowDays', () => {
 				datetimeField
 			)
 		).toMatchObject( { start: '2026-12-01', end: '2026-12-03' } );
+	} );
+
+	it( 'reads midnight with no end as a day without a time', () => {
+		expect(
+			rowDays( row( 1, '2026-12-03T00:00:00+00:00' ), datetimeField )
+		).toMatchObject( { start: '2026-12-03', time: null } );
+		expect(
+			rowDays(
+				row( 1, '2026-12-03T00:00:00+00:00/2026-12-03T01:00:00+00:00' ),
+				datetimeField
+			)
+		).toMatchObject( { time: '00:00', endTime: '01:00' } );
 	} );
 
 	it( 'ends a range that ends at midnight on the day before', () => {

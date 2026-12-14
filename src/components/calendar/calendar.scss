@@ -1,4 +1,5 @@
 @use "@wordpress/base-styles/variables" as *;
+@use "../../styles/shadows" as shadow;
 
 // Calendar cards are board cards, kept to a line or two so a month fits.
 .cortext-calendar {
@@ -375,6 +376,157 @@
 		border-radius: 6px;
 		color: var(--cortext-gray-700);
 		text-align: center;
+	}
+
+	// A week or a day on the hours: an all-day row on top, then a column of
+	// hours per day that scrolls, with the hours down the side.
+	&__hours {
+		--cortext-calendar-gutter: 4rem;
+
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		min-width: 0;
+		overflow: hidden;
+		border: $border-width solid var(--cortext-gray-200);
+		border-radius: 6px;
+	}
+
+	&__hours-top,
+	&__hours-grid {
+		display: grid;
+		grid-template-columns: var(--cortext-calendar-gutter) minmax(0, 1fr);
+	}
+
+	&__hours-top {
+		border-bottom: $border-width solid var(--cortext-gray-200);
+
+		.cortext-calendar__week {
+			min-height: 0;
+		}
+	}
+
+	&__hours-label {
+		display: block;
+		padding: $grid-unit-10 $grid-unit-05;
+		color: var(--cortext-gray-700);
+		font-size: $font-size-small;
+		text-align: end;
+	}
+
+	&__hours-body {
+		max-height: 32rem;
+		overflow-y: auto;
+	}
+
+	&__hours-gutter {
+		position: relative;
+		border-inline-end: $border-width solid var(--cortext-gray-200);
+	}
+
+	&__hour-label {
+		position: absolute;
+		inset-inline-end: $grid-unit-05;
+		color: var(--cortext-gray-700);
+		font-size: $font-size-x-small;
+		transform: translateY(-50%);
+	}
+
+	&__hour-columns {
+		display: grid;
+		grid-template-columns: repeat(var(--cortext-calendar-columns, 7), minmax(0, 1fr));
+	}
+
+	&__hour-column {
+		position: relative;
+		background-image: linear-gradient(to bottom, var(--cortext-gray-100) 1px, transparent 1px);
+		background-size: 100% 48px;
+
+		& + & {
+			border-inline-start: $border-width solid var(--cortext-gray-200);
+		}
+	}
+
+	&__event {
+		position: absolute;
+		z-index: 1;
+		box-sizing: border-box;
+		padding: 1px 2px;
+
+		.cortext-calendar__card {
+			height: 100%;
+			overflow: hidden;
+		}
+
+		// The title takes the whole width, and the time goes under it when
+		// the event is tall enough.
+		.cortext-board__card-header {
+			flex-direction: column;
+			align-items: stretch;
+			gap: 0;
+		}
+
+		.cortext-board__card-title {
+			flex: none;
+		}
+
+		.cortext-calendar__time {
+			order: 1;
+		}
+	}
+
+	&__event-body {
+		position: relative;
+		height: 100%;
+		cursor: grab;
+
+		// Not `is-dragging`: the block editor fades anything with that class
+		// in its canvas.
+		&.is-moving {
+			z-index: 3;
+			cursor: grabbing;
+
+			.cortext-calendar__card {
+				box-shadow:
+					0 4px 12px shadow.tint(100%),
+					0 0 0 1px var(--cortext-accent);
+			}
+		}
+	}
+
+	&__event-preview {
+		position: absolute;
+		z-index: 2;
+		inset-inline: 2px;
+		border: $border-width dashed var(--cortext-accent);
+		border-radius: 4px;
+		background: var(--cortext-state-hover);
+		pointer-events: none;
+	}
+
+	&__event-edge {
+		position: absolute;
+		inset-inline: 0;
+		bottom: 0;
+		height: 6px;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		cursor: ns-resize;
+
+		&:hover,
+		&:focus-visible {
+			outline: none;
+			background: var(--cortext-accent);
+		}
+	}
+
+	&__now {
+		position: absolute;
+		z-index: 2;
+		inset-inline: 0;
+		border-top: 2px solid var(--cortext-accent);
+		pointer-events: none;
 	}
 }
 

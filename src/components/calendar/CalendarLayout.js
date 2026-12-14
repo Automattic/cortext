@@ -2,6 +2,7 @@ import {
 	createContext,
 	useCallback,
 	useContext,
+	useEffect,
 	useLayoutEffect,
 	useMemo,
 	useRef,
@@ -30,7 +31,8 @@ import { useInstanceId } from '@wordpress/compose';
 
 import { getReadOnlyState } from '../../documents/readOnly';
 import { joinDateRange } from '../../utils/dateRange';
-import { daysBetween } from '../../utils/siteDay';
+import { addDays, daysBetween, formatClock } from '../../utils/siteDay';
+import { isCardGrabTarget } from '../board/BoardCard';
 import { TITLE_FIELD_ID } from '../dataViewColumns';
 import dragAnnouncements from '../dragAnnouncements';
 import draggedCardBoxes, { DRAGGED_CARD_MEASURING } from '../draggedCardBoxes';
@@ -49,8 +51,11 @@ import {
 	canMoveOnCalendar,
 	dateValueForDay,
 	shiftDateEdge,
+	shiftDateTime,
 	shiftDateValue,
+	timeRangeValue,
 } from '../dateLayouts/dateMoves';
+import { HOUR_HEIGHT, SNAP_MINUTES, snap, timeOf } from './hours';
 import cancelOnEscape from '../dateLayouts/cancelOnEscape';
 
 const DRAG_ACTIVATION_DISTANCE = 5;
@@ -299,7 +304,278 @@ function DroppableDay( { day, className, style, children } ) {
 	);
 }
 
-const COMPONENTS = { Card: DraggableCard, Day: DroppableDay };
+// Turns a pointer's travel into days across the hour columns and minutes
+// down them, in steps of a quarter of an hour.
+function travel( event, start, columnWidth ) {
+	const direction = isRTL() ? -1 : 1;
+	return {
+		days: Math.round(
+			( ( event.clientX - start.x ) * direction ) / columnWidth
+		),
+		minutes: snap( ( ( event.clientY - start.y ) / HOUR_HEIGHT ) * 60 ),
+		distance: Math.hypot(
+			event.clientX - start.x,
+			event.clientY - start.y
+		),
+	};
+}
+
+// A row on the hours that moves to another time or day when dragged, and
+// whose bottom edge changes when it ends. With the keyboard, on its handle,
+// up and down move it a quarter of an hour (an hour with Shift), left and
+// right a day, and Enter opens it; on its bottom edge, up and down change
+// when it ends.
+function EditableTimedEvent( { event, cardProps } ) {
+	const {
+		canMove,
+		moveTime,
+		titleOf,
+		hoursInstructionsId,
+		endInstructionsId,
+		refocus,
+	} = useContext( CalendarDragContext );
+	const { row } = event.entry;
+	const movable = canMove( row );
+	const [ drag, setDrag ] = useState( null );
+	const bodyRef = useRef( null );
+
+	// A row moved to another day with the keyboard comes back here, in that
+	// day's column: its handle takes the focus again.
+	useEffect( () => {
+		if ( movable && refocus.current === row.id ) {
+			refocus.current = null;
+			bodyRef.current
+				?.querySelector( '.cortext-board__card-handle' )
+				?.focus();
+		}
+	}, [ movable, refocus, row.id ] );
+
+	if ( ! movable ) {
+		return <CalendarCard entry={ event.entry } cardProps={ cardProps } />;
+	}
+
+	const start = ( mode ) => ( pointer ) => {
+		if (
+			pointer.button !== 0 ||
+			( mode === 'move' && ! isCardGrabTarget( pointer.target ) )
+		) {
+			return;
+		}
+		pointer.preventDefault();
+		pointer.stopPropagation();
+		const column = pointer.currentTarget.closest(
+			'.cortext-calendar__hour-column'
+		);
+		pointer.currentTarget.setPointerCapture?.( pointer.pointerId );
+		setDrag( {
+			mode,
+			x: pointer.clientX,
+			y: pointer.clientY,
+			width: column?.offsetWidth || 1,
+			days: 0,
+			minutes: 0,
+			distance: 0,
+		} );
+		cancelOnEscape( pointer, () => setDrag( null ) );
+	};
+	const move = ( pointer ) => {
+		if ( drag ) {
+			setDrag( { ...drag, ...travel( pointer, drag, drag.width ) } );
+		}
+	};
+	const end = () => {
+		if ( ! drag ) {
+			return;
+		}
+		setDrag( null );
+		if ( drag.days || drag.minutes ) {
+			moveTime(
+				row,
+				drag.mode,
+				drag.mode === 'move' ? drag.days : 0,
+				drag.minutes
+			);
+		} else if ( drag.distance < 4 && drag.mode === 'move' ) {
+			cardProps.onOpen?.( row );
+		}
+	};
+	const keys = ( mode ) => ( key ) => {
+		if ( key.key === 'Enter' && mode === 'move' ) {
+			key.preventDefault();
+			cardProps.onOpen?.( row );
+			return;
+		}
+		const minutes = { ArrowUp: -1, ArrowDown: 1 }[ key.key ];
+		const days = { ArrowLeft: -1, ArrowRight: 1 }[ key.key ];
+		if ( ! minutes && ( ! days || mode === 'end' ) ) {
+			return;
+		}
+		// Taken in the capture phase, or the editor moves the caret.
+		key.preventDefault();
+		key.stopPropagation();
+		const step = ( days ?? 0 ) * ( isRTL() ? -1 : 1 );
+		if ( step ) {
+			// Only to a day on screen, where the row and its focus can follow.
+			const target = addDays( event.entry.start, step );
+			if (
+				! bodyRef.current
+					?.closest( '.cortext-calendar' )
+					?.querySelector(
+						`.cortext-calendar__hour-column[data-day="${ target }"]`
+					)
+			) {
+				return;
+			}
+			refocus.current = row.id;
+		}
+		moveTime(
+			row,
+			mode,
+			step,
+			( minutes ?? 0 ) * ( key.shiftKey ? 60 : SNAP_MINUTES )
+		);
+	};
+
+	let style;
+	if ( drag?.mode === 'move' ) {
+		style = {
+			transform: `translate(${
+				drag.days * drag.width * ( isRTL() ? -1 : 1 )
+			}px, ${ ( drag.minutes / 60 ) * HOUR_HEIGHT }px)`,
+		};
+	} else if ( drag?.mode === 'end' ) {
+		style = {
+			height: `calc(100% + ${ ( drag.minutes / 60 ) * HOUR_HEIGHT }px)`,
+		};
+	}
+
+	return (
+		<div
+			ref={ bodyRef }
+			className={
+				'cortext-calendar__event-body' + ( drag ? ' is-moving' : '' )
+			}
+			style={ style }
+			onPointerDown={ start( 'move' ) }
+			onPointerMove={ move }
+			onPointerUp={ end }
+			onPointerCancel={ () => setDrag( null ) }
+			onKeyDownCapture={ ( key ) => {
+				if ( key.target.closest?.( '.cortext-board__card-handle' ) ) {
+					keys( 'move' )( key );
+				}
+			} }
+		>
+			<CalendarCard
+				entry={ event.entry }
+				cardProps={ { ...cardProps, onOpen: undefined } }
+				drag={ {
+					attributes: {
+						'aria-describedby': hoursInstructionsId,
+					},
+					listeners: {},
+					setActivatorNodeRef: () => {},
+				} }
+			/>
+			<button
+				type="button"
+				className="cortext-calendar__event-edge"
+				aria-label={ sprintf(
+					/* translators: %s: document title */
+					__( 'End of %s', 'cortext' ),
+					titleOf( row )
+				) }
+				aria-describedby={ endInstructionsId }
+				onPointerDown={ start( 'end' ) }
+				onKeyDownCapture={ keys( 'end' ) }
+			/>
+		</div>
+	);
+}
+
+// A day's column of hours. Pressing on an hour and letting go on a later
+// one creates a row from one to the other.
+function EditableHourColumn( { day, label, children } ) {
+	const { canSelect, createAtTimes } = useContext( CalendarDragContext );
+	const [ selecting, setSelecting ] = useState( null );
+	const minuteAt = ( pointer ) => {
+		const rect = pointer.currentTarget.getBoundingClientRect();
+		return snap( ( ( pointer.clientY - rect.top ) / HOUR_HEIGHT ) * 60 );
+	};
+	const handlers = canSelect
+		? {
+				onPointerDown: ( pointer ) => {
+					if (
+						pointer.button !== 0 ||
+						pointer.target !== pointer.currentTarget
+					) {
+						return;
+					}
+					// Otherwise the browser starts dragging the block the
+					// calendar is in, and cancels the pointer.
+					pointer.preventDefault();
+					pointer.currentTarget.setPointerCapture?.(
+						pointer.pointerId
+					);
+					const minute = minuteAt( pointer );
+					setSelecting( { from: minute, to: minute } );
+					cancelOnEscape( pointer, () => setSelecting( null ) );
+				},
+				onPointerMove: ( pointer ) => {
+					if ( selecting ) {
+						setSelecting( {
+							...selecting,
+							to: minuteAt( pointer ),
+						} );
+					}
+				},
+				onPointerUp: () => {
+					if ( ! selecting ) {
+						return;
+					}
+					setSelecting( null );
+					const [ from, to ] = [ selecting.from, selecting.to ].sort(
+						( a, b ) => a - b
+					);
+					if ( to - from >= SNAP_MINUTES ) {
+						createAtTimes( day, timeOf( from ), timeOf( to ) );
+					}
+				},
+				onPointerCancel: () => setSelecting( null ),
+		  }
+		: {};
+	const [ top, bottom ] = selecting
+		? [ selecting.from, selecting.to ].sort( ( a, b ) => a - b )
+		: [];
+
+	return (
+		<div
+			className="cortext-calendar__hour-column"
+			role="group"
+			aria-label={ label }
+			data-day={ day }
+			{ ...handlers }
+		>
+			{ children }
+			{ selecting ? (
+				<div
+					className="cortext-calendar__event-preview"
+					style={ {
+						top: ( top / 60 ) * HOUR_HEIGHT,
+						height: ( ( bottom - top ) / 60 ) * HOUR_HEIGHT,
+					} }
+				/>
+			) : null }
+		</div>
+	);
+}
+
+const COMPONENTS = {
+	Card: DraggableCard,
+	Day: DroppableDay,
+	Event: EditableTimedEvent,
+	Slot: EditableHourColumn,
+};
 
 // A week grows to make room for the drop, which moves the ones below it, so
 // the days are measured again.
@@ -422,6 +698,17 @@ export default function CalendarLayout( {
 		CalendarLayout,
 		'cortext-calendar-instructions'
 	);
+	const hoursInstructionsId = useInstanceId(
+		CalendarLayout,
+		'cortext-calendar-hours-instructions'
+	);
+	const endInstructionsId = useInstanceId(
+		CalendarLayout,
+		'cortext-calendar-end-instructions'
+	);
+	// The row whose handle takes the focus back after a keyboard move to
+	// another day remounts it.
+	const refocus = useRef( null );
 	const [ preview, setPreview ] = useState( null );
 	const [ selecting, setSelecting ] = useState( null );
 	const canSelect = Boolean( onCreateRow ) && canMoveOnCalendar( dateField );
@@ -508,6 +795,39 @@ export default function CalendarLayout( {
 				[ selecting.from, selecting.to ].sort()
 		  )
 		: null;
+	const hour12 = dateField.cortextFormat?.hour12 ?? true;
+	const moveTime = useCallback(
+		( row, mode, days, minutes ) => {
+			const value = dateField.getValue( { item: row } );
+			const next = shiftDateTime( value, mode, days, minutes );
+			if ( next === value ) {
+				return;
+			}
+			onMoveRow( row, dateField.id, next );
+			const range = rowDays(
+				{ ...row, meta: { ...row.meta, [ dateField.id ]: next } },
+				dateField
+			);
+			speak(
+				sprintf(
+					/* translators: 1: document title, 2: a day, 3: a time, 4: a time */
+					__( '%1$s: %2$s, %3$s to %4$s.', 'cortext' ),
+					titleOf( row ),
+					dayLabel( range.start ),
+					formatClock( range.time, { hour12 } ),
+					formatClock( range.endTime ?? range.time, { hour12 } )
+				)
+			);
+		},
+		[ dateField, hour12, onMoveRow, titleOf ]
+	);
+	const createAtTimes = useCallback(
+		( day, from, to ) =>
+			onCreateRow( {
+				[ dateField.id ]: timeRangeValue( day, from, to ),
+			} ),
+		[ dateField, onCreateRow ]
+	);
 	// The value the dragged row takes on a day, or undefined where it would
 	// keep the one it has.
 	const valueOn = useCallback(
@@ -547,6 +867,8 @@ export default function CalendarLayout( {
 	}, [ active, overDay, valueOn, dateField ] );
 	const context = useMemo(
 		() => ( {
+			moveTime,
+			createAtTimes,
 			canMove,
 			canDrop,
 			draggedId: active?.dragId,
@@ -556,11 +878,16 @@ export default function CalendarLayout( {
 			preview,
 			setPreview,
 			instructionsId,
+			hoursInstructionsId,
+			endInstructionsId,
+			refocus,
 			canSelect,
 			select,
 			selection,
 		} ),
 		[
+			moveTime,
+			createAtTimes,
 			canMove,
 			canDrop,
 			active?.dragId,
@@ -569,6 +896,8 @@ export default function CalendarLayout( {
 			resize,
 			preview,
 			instructionsId,
+			hoursInstructionsId,
+			endInstructionsId,
 			canSelect,
 			select,
 			selection,
@@ -745,6 +1074,18 @@ export default function CalendarLayout( {
 			<VisuallyHidden id={ instructionsId }>
 				{ __(
 					'Use the left and right arrows to move by a day, and up and down to move by a week.',
+					'cortext'
+				) }
+			</VisuallyHidden>
+			<VisuallyHidden id={ hoursInstructionsId }>
+				{ __(
+					'Use the up and down arrows to move by a quarter of an hour, or an hour with Shift, the left and right arrows to move by a day, and Enter to open.',
+					'cortext'
+				) }
+			</VisuallyHidden>
+			<VisuallyHidden id={ endInstructionsId }>
+				{ __(
+					'Use the up and down arrows to change when it ends by a quarter of an hour, or an hour with Shift.',
 					'cortext'
 				) }
 			</VisuallyHidden>

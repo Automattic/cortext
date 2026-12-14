@@ -22,7 +22,9 @@ function hasValue( field, item ) {
 
 // The title and the handle are buttons but still places to grab the card;
 // other controls on the card keep their own clicks.
-function isCardGrabTarget( target ) {
+// Whether a press on `target` grabs the card, rather than one of its
+// editable values.
+export function isCardGrabTarget( target ) {
 	const interactive = target?.closest?.(
 		INTERACTIVE_DATA_VIEW_ITEM_IGNORE_SELECTOR
 	);
