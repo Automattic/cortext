@@ -616,10 +616,13 @@
 
 	// Rows are plain text, like the favorites: WordPress sets its buttons
 	// in its emphasis weight. Only the current row changes (`.is-selected`).
+	// The name sits as far from its icon as a favorite's does, without the
+	// button's own padding on that side.
 	/* stylelint-disable-next-line no-descending-specificity */
 	&__title.components-button {
 		flex: 1 1 auto;
 		min-width: 0;
+		padding-inline-start: $grid-unit-05;
 		font-weight: 400;
 		justify-content: flex-start;
 		text-align: start;
