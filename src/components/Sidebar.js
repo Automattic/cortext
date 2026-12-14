@@ -497,7 +497,9 @@ export default function Sidebar( {
 				// Fields you type in keep Escape; choices like radios don't.
 				targetElement?.closest(
 					'input:not([type="radio"]):not([type="checkbox"]), textarea, select'
-				)
+				) ||
+				// A popover or dialog open over the view closes on its own.
+				targetElement?.closest( '.components-popover, [role="dialog"]' )
 			) {
 				return;
 			}
