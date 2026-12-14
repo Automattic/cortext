@@ -20,6 +20,14 @@ body.cortext-fullscreen {
 	}
 }
 
+// When the canvas bounces past its ends, it shows its root, transparent,
+// and the frame behind it, a light WordPress gray: both take the canvas's
+// surface, so only the document shows.
+html.block-editor-iframe__html,
+iframe[name="editor-canvas"] {
+	background-color: var(--cortext-canvas-surface);
+}
+
 // The admin color scheme sets WordPress's accent again on `body`, in the
 // app and in the editor canvas's frame, so the modals and popovers mounted
 // there, and the outline of the selected block, would take its blue. Keep
