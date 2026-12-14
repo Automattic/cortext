@@ -17,10 +17,7 @@ export default function StyleSection( {
 				{ __( 'Document style', 'cortext' ) }
 			</legend>
 			<p className="cortext-appearance__description">
-				{ __(
-					'How documents read while you write. Only you see it.',
-					'cortext'
-				) }
+				{ __( 'How documents read while you write.', 'cortext' ) }
 			</p>
 			<div className="cortext-appearance__options">
 				{ styles.map( ( style ) => {

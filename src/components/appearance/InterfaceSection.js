@@ -30,7 +30,7 @@ export default function InterfaceSection( {
 		<div className="cortext-appearance__section">
 			<p className="cortext-appearance__description">
 				{ __(
-					'How the tool around your documents looks: font, corners and spacing. Only you see it.',
+					'How the tool around your documents looks: font, corners and spacing.',
 					'cortext'
 				) }
 			</p>

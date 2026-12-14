@@ -1,6 +1,7 @@
 import { Button, Icon, SearchControl } from '@wordpress/components';
 import { useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
+import { check, chevronRight } from '@wordpress/icons';
 
 import PaletteSwatches from './PaletteSwatches';
 import { AccentControl } from './PaletteVariantControls';
@@ -8,6 +9,7 @@ import SummaryRow from './SummaryRow';
 import { moonIcon, sunIcon } from '../colorSchemeOptions';
 import {
 	familyMatches,
+	officialNames,
 	paletteFamilies,
 	sortFamilies,
 } from '../../theming/looks';
@@ -23,7 +25,7 @@ export function FamilySwatches( { light, dark } ) {
 	);
 }
 
-// The accent's name for the home row, as "Cyan", or none when the palette
+// The accent's name for the home row, as "Teal", or none when the palette
 // keeps one without a name.
 export function accentName( palette ) {
 	const color = palette?.swatches?.[ 3 ];
@@ -35,39 +37,49 @@ export function accentName( palette ) {
 		: '';
 }
 
-// A large swatch: each side's surface with a line of its text and a bar of
-// its accent, light then dark for a family.
-function TileSwatch( { sides } ) {
+// A palette at a glance, for lists: each side's surface with a band of its
+// sidebar and a dot of its accent, light then dark for a family.
+function ListSwatch( { sides } ) {
 	return (
-		<span
-			className="cortext-appearance__palette-tile-swatch"
-			aria-hidden="true"
-		>
-			{ sides.map( ( [ surface, ink, accent ], index ) => (
+		<span className="cortext-appearance__list-swatch" aria-hidden="true">
+			{ sides.map( ( [ surface, sidebar, accent ], index ) => (
 				<span
 					key={ index }
-					className="cortext-appearance__palette-tile-side"
 					style={ {
-						'--tile-surface': surface,
-						'--tile-ink': ink,
-						'--tile-accent': accent,
+						'--side-surface': surface,
+						'--side-sidebar': sidebar,
+						'--side-accent': accent,
 					} }
-				>
-					<span className="cortext-appearance__palette-tile-ink" />
-					<span className="cortext-appearance__palette-tile-accent" />
-				</span>
+				/>
 			) ) }
 		</span>
 	);
 }
 
-// One tile of a grid, as a radio: the swatch, then its name.
-function Tile( { name, id, label, sides, isSelected, onPick } ) {
+const sideColors = ( swatches ) => [
+	swatches[ 0 ],
+	swatches[ 1 ],
+	swatches[ 3 ],
+];
+
+// One row of a list, as a radio: a swatch, the name, and a check when it's
+// the one in use.
+function Choice( {
+	name,
+	id,
+	label,
+	detail,
+	spoken,
+	sides,
+	isSelected,
+	isVersion,
+	onPick,
+} ) {
 	return (
 		<div
-			className={ `cortext-appearance__palette-tile${
+			className={ `cortext-appearance__choice${
 				isSelected ? ' is-selected' : ''
-			}` }
+			}${ isVersion ? ' is-version' : '' }` }
 		>
 			<input
 				id={ id }
@@ -77,36 +89,76 @@ function Tile( { name, id, label, sides, isSelected, onPick } ) {
 				checked={ isSelected }
 				onChange={ onPick }
 			/>
-			<label
-				htmlFor={ id }
-				className="cortext-appearance__palette-tile-label"
-			>
-				<TileSwatch sides={ sides } />
-				<span className="cortext-appearance__palette-tile-name">
-					{ label }
+			<label htmlFor={ id } className="cortext-appearance__choice-label">
+				<ListSwatch sides={ sides } />
+				<span className="cortext-appearance__choice-text">
+					<span className="cortext-appearance__choice-name">
+						{ label }
+						{ spoken ? (
+							<span className="screen-reader-text">
+								{ spoken }
+							</span>
+						) : null }
+					</span>
+					{ detail ? (
+						<span
+							className="cortext-appearance__choice-detail"
+							aria-hidden={ spoken ? 'true' : undefined }
+						>
+							{ detail }
+						</span>
+					) : null }
 				</span>
+				{ isSelected ? (
+					<Icon
+						icon={ check }
+						size={ 20 }
+						className="cortext-appearance__check"
+					/>
+				) : null }
 			</label>
 		</div>
 	);
 }
 
-function Grid( { title, children } ) {
+function Group( { title, children } ) {
 	return (
-		<div className="cortext-appearance__section">
-			<h3 className="cortext-appearance__title">{ title }</h3>
-			<div className="cortext-appearance__palette-tiles">
-				{ children }
-			</div>
+		<div className="cortext-appearance__list-group">
+			<h4 className="cortext-appearance__subtitle">{ title }</h4>
+			<div className="cortext-appearance__choices">{ children }</div>
 		</div>
 	);
 }
 
-// A side's colors as a tile draws them, with a version's surface when it's
-// one.
-const sideColors = ( palette, version ) => {
-	const swatches = version?.swatches ?? palette.swatches;
-	return [ swatches[ 0 ], swatches[ 2 ], swatches[ 3 ] ];
-};
+// What a search found nothing for, and the way back.
+function NoMatch( { search, onClear } ) {
+	return (
+		<div className="cortext-appearance__empty">
+			<p>
+				{ sprintf(
+					/* translators: %s: what was searched for. */
+					__( 'No palettes match “%s”.', 'cortext' ),
+					search.trim()
+				) }
+			</p>
+			<p className="cortext-appearance__description">
+				{ __(
+					'Try a color, like “green”, or a theme name, like “Nord”.',
+					'cortext'
+				) }
+			</p>
+			<Button variant="link" onClick={ onClear }>
+				{ __( 'Clear search', 'cortext' ) }
+			</Button>
+		</div>
+	);
+}
+
+const GROUPS = () => [
+	[ 'yours', __( 'Yours', 'cortext' ) ],
+	[ 'cortext', __( 'Made for Cortext', 'cortext' ) ],
+	[ 'classic', __( 'Classics', 'cortext' ) ],
+];
 
 // A version's name: on its own when the family names its sides apart
 // ("Frappé", next to "Mocha"), or after the family's ("Cortext Deep",
@@ -121,48 +173,9 @@ const versionName = ( family, side, version ) =>
 				version.label
 		  );
 
-// Every palette one side can take: your own for that side, then each
-// family's side and its versions (Deep, Black; Frappé…).
-function sideChoices( families, own, scheme ) {
-	const choices = own
-		.filter( ( palette ) => palette.scheme === scheme )
-		.map( ( palette ) => ( {
-			group: 'yours',
-			base: palette,
-			label: palette.label,
-		} ) );
-	families.forEach( ( family ) => {
-		const side = family[ scheme ];
-		choices.push( {
-			group: family.group === 'cortext' ? 'cortext' : 'classic',
-			family,
-			base: side,
-			label:
-				side.official ||
-				( scheme === 'light'
-					? sprintf(
-							/* translators: %s: palette family name. */
-							__( '%s light', 'cortext' ),
-							family.name
-					  )
-					: family.name ),
-		} );
-		( side.versions ?? [] ).forEach( ( version ) =>
-			choices.push( {
-				group: family.group === 'cortext' ? 'cortext' : 'classic',
-				family,
-				base: side,
-				version,
-				label: versionName( family, side, version ),
-			} )
-		);
-	} );
-	return choices;
-}
-
 // The name a slot shows for its palette: a classic's own name, the
 // family's, or the version's.
-function slotName( palette, families ) {
+export function slotName( palette, families ) {
 	const family = families.find(
 		( entry ) =>
 			entry[ palette.scheme ].id === ( palette.base ?? palette.id )
@@ -174,222 +187,161 @@ function slotName( palette, families ) {
 	const version = side.versions?.find(
 		( entry ) => entry.name === palette.version
 	);
-	if ( version ) {
-		return versionName( family, side, version );
-	}
-	return side.official || family.name;
+	return version
+		? versionName( family, side, version )
+		: side.official || family.name;
 }
 
-// Colors: the two palettes in use, light and dark, with the accent, then
-// every family to pick both at once. A slot opens the palettes of its side
-// alone, versions and your own included, so mixing two families and
-// picking a darker version are one gesture.
+export function useFamilies( palettes ) {
+	return sortFamilies(
+		paletteFamilies( palettes ),
+		window.cortextBootstrap?.looks ?? []
+	);
+}
+
+// Whether both sides come from one family, so one accent serves both.
+export function isOneFamily( light, dark ) {
+	return Boolean( light && dark && light.pair === ( dark.base ?? dark.id ) );
+}
+
+// Colors: the two palettes in use, each opening the list of its side, the
+// accent, and every family, which sets both sides at once.
 export default function ColorsScreen( {
 	palettes,
 	lightPalette,
 	darkPalette,
 	preference,
+	resolved,
 	setPalette,
 	setPalettes,
-	onPreviewScheme,
 	shownScheme,
 	onOpen,
 } ) {
 	const [ search, setSearch ] = useState( '' );
-	const [ slot, setSlot ] = useState( null );
-	const families = sortFamilies(
-		paletteFamilies( palettes ),
-		window.cortextBootstrap?.looks ?? []
-	);
+	const families = useFamilies( palettes );
 	const own = palettes.filter( ( palette ) => palette.colors );
 	const light = resolvePalette( palettes, lightPalette );
 	const dark = resolvePalette( palettes, darkPalette );
-	const current = { light, dark };
-	const needle = search.trim().toLowerCase();
+	const sameFamily = isOneFamily( light, dark );
 
-	// The preview shows the side being picked, and goes back after.
-	const toggleSlot = ( scheme ) => {
-		const next = slot === scheme ? null : scheme;
-		setSlot( next );
-		setSearch( '' );
-		onPreviewScheme( next );
-	};
-
-	const slotButton = ( scheme, palette, label ) => (
+	const slot = ( scheme, palette ) => (
 		<button
 			type="button"
 			className="cortext-appearance__slot"
-			aria-pressed={ slot === scheme }
-			onClick={ () => toggleSlot( scheme ) }
+			data-opens={ scheme }
+			onClick={ () => onOpen( scheme ) }
 		>
-			<span
-				className="cortext-appearance__slot-swatch"
-				aria-hidden="true"
-				style={ {
-					'--tile-surface': palette?.swatches[ 0 ],
-					'--tile-accent': palette?.swatches[ 3 ],
-				} }
-			/>
-			<span className="cortext-appearance__slot-text">
+			<ListSwatch sides={ [ sideColors( palette.swatches ) ] } />
+			<span className="cortext-appearance__choice-text">
 				<span className="cortext-appearance__slot-side">
 					<Icon
 						icon={ scheme === 'light' ? sunIcon : moonIcon }
 						size={ 12 }
 					/>
-					{ label }
-					{ preference === scheme ? (
-						<strong>
-							{
-								/* translators: Marks the palette Cortext uses right now. */
-								__( '· Now', 'cortext' )
-							}
-						</strong>
-					) : null }
+					{ scheme === 'light'
+						? __( 'Light', 'cortext' )
+						: __( 'Dark', 'cortext' ) }
 				</span>
-				<span className="cortext-appearance__slot-name">
-					{ palette ? slotName( palette, families ) : '' }
+				<span className="cortext-appearance__choice-name">
+					{ slotName( palette, families ) }
 				</span>
 			</span>
+			{ resolved === scheme ? (
+				<span className="cortext-appearance__now">
+					{
+						/* translators: Marks the palette Cortext uses right now. */
+						__( 'Now', 'cortext' )
+					}
+				</span>
+			) : null }
+			<Icon icon={ chevronRight } size={ 20 } />
 		</button>
 	);
 
-	let list;
-	if ( slot ) {
-		const selected = current[ slot ];
-		const selectedKey = selected
-			? `${ selected.base ?? selected.id }|${ selected.version ?? '' }`
-			: '';
-		const choices = sideChoices( families, own, slot ).filter(
-			( choice ) =>
-				! needle ||
-				choice.label.toLowerCase().includes( needle ) ||
-				( choice.family?.name ?? '' ).toLowerCase().includes( needle )
+	const needle = search.trim().toLowerCase();
+	const isPicked = ( family ) =>
+		family.light.id === baseId( palettes, lightPalette ) &&
+		family.dark.id === baseId( palettes, darkPalette );
+	const familyChoice = ( family ) => {
+		const isSelected = isPicked( family );
+		const names = officialNames( family );
+		return (
+			<Choice
+				key={ family.light.id }
+				name="cortext-family"
+				id={ `cortext-family-${ family.light.id }` }
+				label={ family.name }
+				detail={
+					names
+						? [ names.light, names.dark ]
+								.filter( Boolean )
+								.join( ' · ' )
+						: ''
+				}
+				spoken={
+					names
+						? sprintf(
+								/* translators: 1: official name of the light side, 2: of the dark side. */
+								__( ', light %1$s, dark %2$s', 'cortext' ),
+								names.light || family.name,
+								names.dark || family.name
+						  )
+						: ''
+				}
+				sides={ [
+					sideColors(
+						( isSelected ? light : family.light ).swatches
+					),
+					sideColors( ( isSelected ? dark : family.dark ).swatches ),
+				] }
+				isSelected={ isSelected }
+				onPick={ () => setPalettes( family.light.id, family.dark.id ) }
+			/>
 		);
-		const tile = ( choice ) => {
-			const key = `${ choice.base.id }|${ choice.version?.name ?? '' }`;
-			// A version keeps the accent picked, when its family has it.
-			const id = choice.family
-				? variantId(
-						choice.base,
-						selected?.accent ?? '',
-						choice.version?.name ?? ''
-				  )
-				: choice.base.id;
-			return (
-				<Tile
-					key={ key }
-					name={ `cortext-${ slot }-palette` }
-					id={ `cortext-${ slot }-${ key.replace( '|', '-' ) }` }
-					label={ choice.label }
-					sides={ [ sideColors( choice.base, choice.version ) ] }
-					isSelected={ key === selectedKey }
-					onPick={ () => setPalette( id ) }
-				/>
-			);
-		};
-		const groups = [
-			[ 'yours', __( 'Yours', 'cortext' ) ],
-			[ 'cortext', __( 'Cortext', 'cortext' ) ],
-			[ 'classic', __( 'Classics', 'cortext' ) ],
-		];
-		list = (
-			<>
-				<div className="cortext-appearance__slot-notice">
-					<span>
-						{ slot === 'dark'
-							? __(
-									'Picking the dark palette alone, from any family or version.',
-									'cortext'
-							  )
-							: __(
-									'Picking the light palette alone, from any family.',
-									'cortext'
-							  ) }
-					</span>
-					<Button variant="link" onClick={ () => toggleSlot( slot ) }>
-						{ __( 'Done', 'cortext' ) }
-					</Button>
-				</div>
-				{ groups.map( ( [ group, title ] ) => {
-					const inGroup = choices.filter(
-						( choice ) => choice.group === group
-					);
-					return inGroup.length ? (
-						<Grid key={ group } title={ title }>
-							{ inGroup.map( tile ) }
-						</Grid>
-					) : null;
-				} ) }
-			</>
-		);
-	} else {
-		const isPicked = ( family ) =>
-			family.light.id === baseId( palettes, lightPalette ) &&
-			family.dark.id === baseId( palettes, darkPalette );
-		const found = families.filter( ( family ) =>
-			familyMatches( family, search )
-		);
-		const tile = ( family ) => {
-			const isSelected = isPicked( family );
-			return (
-				<Tile
-					key={ family.light.id }
-					name="cortext-family"
-					id={ `cortext-family-${ family.light.id }` }
-					label={ family.name }
-					sides={ [
-						sideColors( isSelected ? light : family.light ),
-						sideColors( isSelected ? dark : family.dark ),
-					] }
-					isSelected={ isSelected }
-					onPick={ () => {
-						if ( ! isSelected ) {
-							setPalettes( family.light.id, family.dark.id );
-						}
-					} }
-				/>
-			);
-		};
-		const cortext = found.filter(
-			( family ) => family.group === 'cortext'
-		);
-		const classics = found.filter(
-			( family ) => family.group !== 'cortext'
-		);
-		list = (
-			<>
-				{ cortext.length ? (
-					<Grid title={ __( 'Cortext', 'cortext' ) }>
-						{ cortext.map( tile ) }
-					</Grid>
-				) : null }
-				{ classics.length ? (
-					<Grid title={ __( 'Classics', 'cortext' ) }>
-						{ classics.map( tile ) }
-					</Grid>
-				) : null }
-				{ needle && ! found.length ? (
-					<p className="cortext-appearance__description">
-						{ sprintf(
-							/* translators: %s: what was searched for. */
-							__( 'No palettes match “%s”.', 'cortext' ),
-							search.trim()
-						) }
-					</p>
-				) : null }
-			</>
-		);
-	}
+	};
+	const ownChoice = ( palette ) => (
+		<Choice
+			key={ palette.id }
+			name={ `cortext-own-${ palette.scheme }` }
+			id={ `cortext-own-${ palette.id }` }
+			label={ palette.label }
+			detail={
+				palette.scheme === 'dark'
+					? __( 'Dark only', 'cortext' )
+					: __( 'Light only', 'cortext' )
+			}
+			sides={ [ sideColors( palette.swatches ) ] }
+			isSelected={
+				( palette.scheme === 'dark' ? darkPalette : lightPalette ) ===
+				palette.id
+			}
+			onPick={ () => setPalette( palette.id ) }
+		/>
+	);
+	const found = {
+		yours: own.filter(
+			( palette ) =>
+				! needle || palette.label.toLowerCase().includes( needle )
+		),
+		cortext: families.filter(
+			( family ) =>
+				family.group === 'cortext' && familyMatches( family, search )
+		),
+		classic: families.filter(
+			( family ) =>
+				family.group !== 'cortext' && familyMatches( family, search )
+		),
+	};
+	const count =
+		found.yours.length + found.cortext.length + found.classic.length;
 
 	return (
 		<>
-			<p className="cortext-appearance__description">
-				{ __(
-					'Colors for Cortext and the documents you open. Only you see them.',
-					'cortext'
-				) }
-			</p>
-			<div className="cortext-appearance__slots-card">
+			<div className="cortext-appearance__section">
+				<div className="cortext-appearance__slots">
+					{ light ? slot( 'light', light ) : null }
+					{ dark ? slot( 'dark', dark ) : null }
+				</div>
 				{ preference === 'auto' ? (
 					<p className="cortext-appearance__description">
 						{ __(
@@ -398,20 +350,21 @@ export default function ColorsScreen( {
 						) }
 					</p>
 				) : null }
-				<div className="cortext-appearance__slots">
-					{ slotButton( 'light', light, __( 'Light', 'cortext' ) ) }
-					{ slotButton( 'dark', dark, __( 'Dark', 'cortext' ) ) }
-				</div>
-				{ light?.accents?.length || dark?.accents?.length ? (
-					<AccentControl
-						palettes={ palettes }
-						lightPalette={ lightPalette }
-						darkPalette={ darkPalette }
-						scheme={ shownScheme }
-						setPalettes={ setPalettes }
-					/>
+				{ ! sameFamily ? (
+					<p className="cortext-appearance__description">
+						{ __( 'Each side has its own accent.', 'cortext' ) }
+					</p>
 				) : null }
 			</div>
+			{ sameFamily && light?.accents?.length ? (
+				<AccentControl
+					palettes={ palettes }
+					lightPalette={ lightPalette }
+					darkPalette={ darkPalette }
+					scheme={ shownScheme }
+					setPalettes={ setPalettes }
+				/>
+			) : null }
 			<SearchControl
 				label={ __( 'Search palettes', 'cortext' ) }
 				placeholder={ __( 'Search palettes', 'cortext' ) }
@@ -420,14 +373,191 @@ export default function ColorsScreen( {
 				size="compact"
 				__nextHasNoMarginBottom
 			/>
-			{ list }
+			<div className="cortext-appearance__section">
+				<h3 className="cortext-appearance__title">
+					{ __( 'Palettes', 'cortext' ) }
+				</h3>
+				<p className="cortext-appearance__description">
+					{ __( 'Each one sets light and dark.', 'cortext' ) }
+				</p>
+				{ count ? (
+					GROUPS().map( ( [ group, title ] ) =>
+						found[ group ].length ? (
+							<Group key={ group } title={ title }>
+								{ group === 'yours'
+									? found.yours.map( ownChoice )
+									: found[ group ].map( familyChoice ) }
+							</Group>
+						) : null
+					)
+				) : (
+					<NoMatch
+						search={ search }
+						onClear={ () => setSearch( '' ) }
+					/>
+				) }
+			</div>
 			<div className="cortext-appearance__footer">
 				<SummaryRow
 					label={ __( 'Your palettes', 'cortext' ) }
 					value={ own.length ? String( own.length ) : '' }
+					opens="own"
 					onClick={ () => onOpen( 'own' ) }
 				/>
 			</div>
+		</>
+	);
+}
+
+// Light palette, or Dark palette: that side of every family, with its
+// versions under it, and your own palettes for that side. Picking one sets
+// only that side; the preview shows it meanwhile.
+export function SlotScreen( {
+	scheme,
+	palettes,
+	lightPalette,
+	darkPalette,
+	setPalette,
+} ) {
+	const [ search, setSearch ] = useState( '' );
+	const families = useFamilies( palettes );
+	const light = resolvePalette( palettes, lightPalette );
+	const dark = resolvePalette( palettes, darkPalette );
+	const selected = scheme === 'dark' ? dark : light;
+	const selectedId = scheme === 'dark' ? darkPalette : lightPalette;
+	const selectedKey = selected
+		? `${ selected.base ?? selected.id }|${ selected.version ?? '' }`
+		: '';
+	const needle = search.trim().toLowerCase();
+	const matches = ( ...texts ) =>
+		! needle ||
+		texts.some( ( text ) => text?.toLowerCase().includes( needle ) );
+
+	const rows = ( group ) => {
+		if ( group === 'yours' ) {
+			return palettes
+				.filter(
+					( palette ) =>
+						palette.colors &&
+						palette.scheme === scheme &&
+						matches( palette.label )
+				)
+				.map( ( palette ) => (
+					<Choice
+						key={ palette.id }
+						name={ `cortext-${ scheme }-palette` }
+						id={ `cortext-${ scheme }-${ palette.id }` }
+						label={ palette.label }
+						sides={ [ sideColors( palette.swatches ) ] }
+						isSelected={ selectedId === palette.id }
+						onPick={ () => setPalette( palette.id ) }
+					/>
+				) );
+		}
+		return families
+			.filter( ( family ) =>
+				group === 'cortext'
+					? family.group === 'cortext'
+					: family.group !== 'cortext'
+			)
+			.flatMap( ( family ) => {
+				const side = family[ scheme ];
+				const entries = [
+					{
+						key: `${ side.id }|`,
+						label:
+							side.official ||
+							( scheme === 'light'
+								? sprintf(
+										/* translators: %s: palette family name. */
+										__( '%s light', 'cortext' ),
+										family.name
+								  )
+								: family.name ),
+						swatches: side.swatches,
+						version: '',
+					},
+					...( side.versions ?? [] ).map( ( version ) => ( {
+						key: `${ side.id }|${ version.name }`,
+						label: versionName( family, side, version ),
+						swatches: version.swatches,
+						version: version.name,
+						isVersion: true,
+					} ) ),
+				];
+				return entries
+					.filter( ( entry ) => matches( entry.label, family.name ) )
+					.map( ( entry ) => (
+						<Choice
+							key={ entry.key }
+							name={ `cortext-${ scheme }-palette` }
+							id={ `cortext-${ scheme }-${ entry.key.replace(
+								'|',
+								'-'
+							) }` }
+							label={ entry.label }
+							sides={ [ sideColors( entry.swatches ) ] }
+							isSelected={ entry.key === selectedKey }
+							isVersion={ entry.isVersion }
+							onPick={ () =>
+								// A version keeps the accent picked, when its
+								// family has it.
+								setPalette(
+									variantId(
+										side,
+										selected?.accent ?? '',
+										entry.version
+									)
+								)
+							}
+						/>
+					) );
+			} );
+	};
+	const groups = GROUPS()
+		.map( ( [ group, title ] ) => [ group, title, rows( group ) ] )
+		.filter( ( [ , , list ] ) => list.length );
+
+	return (
+		<>
+			<p className="cortext-appearance__description">
+				{ scheme === 'dark'
+					? __(
+							'Only the dark side changes. The preview shows it while you pick.',
+							'cortext'
+					  )
+					: __(
+							'Only the light side changes. The preview shows it while you pick.',
+							'cortext'
+					  ) }
+			</p>
+			{ ! isOneFamily( light, dark ) && selected?.accents?.length ? (
+				<AccentControl
+					palettes={ palettes }
+					lightPalette={ lightPalette }
+					darkPalette={ darkPalette }
+					scheme={ scheme }
+					side={ scheme }
+					setPalette={ setPalette }
+				/>
+			) : null }
+			<SearchControl
+				label={ __( 'Search palettes', 'cortext' ) }
+				placeholder={ __( 'Search palettes', 'cortext' ) }
+				value={ search }
+				onChange={ setSearch }
+				size="compact"
+				__nextHasNoMarginBottom
+			/>
+			{ groups.length ? (
+				groups.map( ( [ group, title, list ] ) => (
+					<Group key={ group } title={ title }>
+						{ list }
+					</Group>
+				) )
+			) : (
+				<NoMatch search={ search } onClear={ () => setSearch( '' ) } />
+			) }
 		</>
 	);
 }

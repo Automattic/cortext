@@ -2,14 +2,18 @@ import apiFetch from '@wordpress/api-fetch';
 import { Button, Icon } from '@wordpress/components';
 import { store as coreStore, useEntityProp } from '@wordpress/core-data';
 import { useDispatch } from '@wordpress/data';
-import { useEffect, useState } from '@wordpress/element';
+import { useEffect, useRef, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import { chevronLeft, globe } from '@wordpress/icons';
 import { store as noticesStore } from '@wordpress/notices';
 
 import ColorSchemeControl from '../ColorSchemeControl';
 import AppearanceThumbnail from './AppearanceThumbnail';
-import ColorsScreen, { accentName, FamilySwatches } from './ColorsScreen';
+import ColorsScreen, {
+	accentName,
+	FamilySwatches,
+	SlotScreen,
+} from './ColorsScreen';
 import InterfaceSection, { InterfaceSpecimen } from './InterfaceSection';
 import OwnPalettesScreen from './OwnPalettesScreen';
 import PaletteEditor, { newId } from './PaletteEditor';
@@ -158,6 +162,7 @@ function SiteRows( { onOpen } ) {
 						? __( 'Like Cortext', 'cortext' )
 						: __( 'Like your site', 'cortext' )
 				}
+				opens="published"
 				onClick={ () => onOpen( 'published' ) }
 			/>
 		</>
@@ -211,6 +216,7 @@ export default function AppearanceSidebar( { onBack } ) {
 		lightPalette,
 		darkPalette,
 		preference,
+		resolved,
 		interface: shell,
 		style,
 		shown,
@@ -238,16 +244,44 @@ export default function AppearanceSidebar( { onBack } ) {
 	const shownSwatches = paletteOf( shown.palette )?.swatches;
 	const shownPrimary = paletteOf( shown.palette )?.primary;
 
+	// The light and dark palette screens preview their side; every other
+	// screen shows the scheme Cortext is in, but the editor, which previews
+	// the palette it edits.
 	const open = ( next ) => {
-		// Screens other than the palettes' show the scheme Cortext is in.
-		if ( ! [ 'colors', 'own', 'edit' ].includes( next ) ) {
+		if ( [ 'light', 'dark' ].includes( next ) ) {
+			updateAppearanceState( { previewScheme: next } );
+		} else if ( next !== 'edit' ) {
 			updateAppearanceState( { previewScheme: null } );
 		}
 		setScreen( next );
 	};
 
-	const previewScheme = ( scheme ) =>
-		updateAppearanceState( { previewScheme: scheme } );
+	// Entering a screen moves focus to its title; coming back, to the row
+	// that opened the screen left. After a click it shows no ring, which
+	// would read as something left selected; the next key brings it back.
+	const viewRef = useRef();
+	const previous = useRef( screen );
+	const byPointer = useRef( false );
+	useEffect( () => {
+		const left = previous.current;
+		previous.current = screen;
+		if ( left === screen || ! viewRef.current ) {
+			return;
+		}
+		const target =
+			viewRef.current.querySelector( `[data-opens="${ left }"]` ) ??
+			viewRef.current.querySelector( 'h2' );
+		if ( ! target ) {
+			return;
+		}
+		if ( byPointer.current ) {
+			target.setAttribute( 'data-quiet-focus', '' );
+			const speak = () => target.removeAttribute( 'data-quiet-focus' );
+			target.addEventListener( 'blur', speak, { once: true } );
+			target.addEventListener( 'keydown', speak, { once: true } );
+		}
+		target.focus( { preventScroll: true } );
+	}, [ screen ] );
 
 	const putPalette = async ( entry ) => {
 		const current = getAppearanceState().palettes;
@@ -351,6 +385,8 @@ export default function AppearanceSidebar( { onBack } ) {
 	const titles = {
 		overview: __( 'Appearance', 'cortext' ),
 		colors: __( 'Colors', 'cortext' ),
+		light: __( 'Light palette', 'cortext' ),
+		dark: __( 'Dark palette', 'cortext' ),
 		own: __( 'Your palettes', 'cortext' ),
 		interface: __( 'Interface', 'cortext' ),
 		style: __( 'Document style', 'cortext' ),
@@ -361,6 +397,8 @@ export default function AppearanceSidebar( { onBack } ) {
 	};
 	const backTo = {
 		colors: 'overview',
+		light: 'colors',
+		dark: 'colors',
 		own: 'colors',
 		edit: 'own',
 		interface: 'overview',
@@ -390,11 +428,21 @@ export default function AppearanceSidebar( { onBack } ) {
 				lightPalette={ lightPalette }
 				darkPalette={ darkPalette }
 				preference={ preference }
+				resolved={ resolved }
 				setPalette={ setPalette }
 				setPalettes={ setPalettes }
-				onPreviewScheme={ previewScheme }
 				shownScheme={ shown.scheme }
 				onOpen={ open }
+			/>
+		);
+	} else if ( screen === 'light' || screen === 'dark' ) {
+		content = (
+			<SlotScreen
+				scheme={ screen }
+				palettes={ palettes }
+				lightPalette={ lightPalette }
+				darkPalette={ darkPalette }
+				setPalette={ setPalette }
 			/>
 		);
 	} else if ( screen === 'own' ) {
@@ -459,7 +507,7 @@ export default function AppearanceSidebar( { onBack } ) {
 						  )
 						: __( 'Only you see these.', 'cortext' ) }
 				</p>
-				<ColorSchemeControl />
+				<ColorSchemeControl label={ __( 'Mode', 'cortext' ) } isShort />
 				<div className="cortext-appearance__section">
 					<div className="cortext-appearance__title-row">
 						<h3 className="cortext-appearance__title">
@@ -525,6 +573,7 @@ export default function AppearanceSidebar( { onBack } ) {
 							label={ __( 'Colors', 'cortext' ) }
 							value={ colorsValue }
 							isChanged={ isCustomized && changed.colors }
+							opens="colors"
 							onClick={ () => open( 'colors' ) }
 						/>
 						<SummaryRow
@@ -538,6 +587,7 @@ export default function AppearanceSidebar( { onBack } ) {
 							label={ __( 'Interface', 'cortext' ) }
 							value={ currentInterface?.label ?? '' }
 							isChanged={ isCustomized && changed.interface }
+							opens="interface"
 							onClick={ () => open( 'interface' ) }
 						/>
 						<SummaryRow
@@ -545,6 +595,7 @@ export default function AppearanceSidebar( { onBack } ) {
 							label={ __( 'Document style', 'cortext' ) }
 							value={ styleLabel( style ) }
 							isChanged={ isCustomized && changed.style }
+							opens="style"
 							onClick={ () => open( 'style' ) }
 						/>
 					</div>
@@ -568,7 +619,12 @@ export default function AppearanceSidebar( { onBack } ) {
 	}
 
 	return (
-		<div className="cortext-appearance">
+		<div
+			className="cortext-appearance"
+			ref={ viewRef }
+			onPointerDownCapture={ () => ( byPointer.current = true ) }
+			onKeyDownCapture={ () => ( byPointer.current = false ) }
+		>
 			<div className="cortext-appearance__header">
 				<Button
 					className="cortext-sidebar__quick-action cortext-sidebar__settings-back"
@@ -590,7 +646,7 @@ export default function AppearanceSidebar( { onBack } ) {
 							: titles[ backTo[ screen ] ] }
 					</span>
 				</Button>
-				<h2 className="cortext-appearance__heading">
+				<h2 className="cortext-appearance__heading" tabIndex={ -1 }>
 					{ titles[ screen ] }
 				</h2>
 			</div>

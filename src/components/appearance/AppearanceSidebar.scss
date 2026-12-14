@@ -246,13 +246,15 @@
 		box-shadow: 0 0 0 $border-width var(--cortext-text-muted);
 	}
 
+	// The one way a picked swatch or tile is marked: a ring in the strong
+	// ink, apart from it.
 	&__tile.is-selected .cortext-thumbnail {
-		box-shadow: 0 0 0 2px var(--cortext-accent);
+		box-shadow: 0 0 0 2px var(--cortext-sidebar-surface), 0 0 0 4px var(--cortext-text-strong);
 	}
 
 	&__radio:focus-visible + &__tile-label .cortext-thumbnail {
 		outline: 2px solid var(--wp-admin-theme-color, var(--cortext-accent));
-		outline-offset: 2px;
+		outline-offset: 5px;
 	}
 
 	&__tile-name {
@@ -296,25 +298,6 @@
 		vertical-align: middle;
 	}
 
-	&__officials {
-		display: flex;
-		flex-wrap: wrap;
-		column-gap: $grid-unit-10;
-	}
-
-	&__official {
-		display: inline-flex;
-		align-items: center;
-		gap: 2px;
-
-		svg {
-			flex: 0 0 auto;
-			fill: currentcolor;
-		}
-	}
-
-
-	// The advanced screens, under the list on Colors.
 	&__footer {
 		display: flex;
 		flex-direction: column;
@@ -335,76 +318,36 @@
 		gap: 2px;
 	}
 
-	// Colors: the two palettes in use and the accent, in a card.
-	&__slots-card {
+	// Colors: the slots, each a row that opens its side.
+	&__slots {
 		display: flex;
 		flex-direction: column;
-		gap: $grid-unit-15;
-		padding: $grid-unit-15;
-		border-radius: $radius-medium;
-		background: var(--cortext-shell-surface);
-		box-shadow: inset 0 0 0 $border-width var(--cortext-chrome-border);
 	}
 
-	&__slots {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
+	&__slot,
+	&__choice-label {
+		display: flex;
+		align-items: center;
 		gap: $grid-unit-10;
+		min-width: 0;
+		min-height: 40px;
+		padding: $grid-unit-05 $grid-unit-10;
+		border-radius: $radius-small;
+		color: var(--cortext-text-strong);
+		cursor: pointer;
 	}
 
 	&__slot {
-		display: flex;
-		align-items: center;
-		gap: $grid-unit-10;
-		min-width: 0;
-		padding: 6px $grid-unit-10;
+		width: 100%;
 		border: 0;
-		border-radius: $radius-small;
 		background: transparent;
-		box-shadow: inset 0 0 0 $border-width var(--cortext-chrome-border);
-		color: var(--cortext-text-strong);
 		font: inherit;
 		text-align: start;
-		cursor: pointer;
 
-		&:hover {
-			background: var(--cortext-state-hover);
+		svg {
+			flex: none;
+			fill: currentcolor;
 		}
-
-		&[aria-pressed="true"] {
-			box-shadow: inset 0 0 0 2px var(--cortext-text-strong);
-		}
-
-		&:focus-visible {
-			outline: 2px solid var(--wp-admin-theme-color, var(--cortext-accent));
-			outline-offset: 1px;
-		}
-	}
-
-	&__slot-swatch {
-		display: flex;
-		flex: none;
-		align-items: center;
-		justify-content: center;
-		width: 22px;
-		height: 22px;
-		border-radius: 5px;
-		background: var(--tile-surface);
-		box-shadow: inset 0 0 0 $border-width rgba(127, 127, 127, 0.4);
-
-		&::after {
-			content: "";
-			width: 8px;
-			height: 8px;
-			border-radius: 50%;
-			background: var(--tile-accent);
-		}
-	}
-
-	&__slot-text {
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
 	}
 
 	&__slot-side {
@@ -413,117 +356,143 @@
 		gap: 4px;
 		color: var(--cortext-text-muted);
 		font-size: 11px;
-
-		svg {
-			fill: currentcolor;
-		}
-
-		strong {
-			color: var(--cortext-text-strong);
-			font-weight: 600;
-		}
 	}
 
-	&__slot-name {
-		overflow: hidden;
-		font-size: 12px;
+	&__now {
+		flex: none;
+		margin-inline-start: auto;
+		padding: 1px 6px;
+		border-radius: 9px;
+		background: var(--cortext-state-selected);
+		font-size: 11px;
 		font-weight: 600;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 	}
 
-	&__slot-notice {
-		display: flex;
-		align-items: flex-start;
-		gap: $grid-unit-10;
-		padding: $grid-unit-10;
-		border-radius: $radius-small;
-		background: color-mix(in srgb, var(--cortext-accent) 12%, var(--cortext-shell-surface));
-		color: var(--cortext-text-strong);
-		font-size: 12px;
-
-		span {
-			flex: 1;
-		}
-	}
-
-	// Palettes as tiles, two per row: a large swatch, then the name.
-	&__palette-tiles {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: $grid-unit-10;
-	}
-
-	&__palette-tile {
-		position: relative;
-		min-width: 0;
-	}
-
-	&__palette-tile-label {
+	// Lists of palettes: rows picked with a tint and a check, as every row.
+	&__list-group {
 		display: flex;
 		flex-direction: column;
-		gap: 4px;
-		padding: 2px;
-		border-radius: $radius-small;
-		color: var(--cortext-text-strong);
+		gap: 2px;
+	}
+
+	&__subtitle {
+		margin: $grid-unit-10 0 2px;
+		color: var(--cortext-text-muted);
 		font-size: 12px;
-		cursor: pointer;
+		font-weight: 500;
 	}
 
-	&__palette-tile.is-selected &__palette-tile-label {
-		font-weight: 600;
-	}
-
-	&__palette-tile-swatch {
+	&__choices {
 		display: flex;
-		height: 36px;
-		overflow: hidden;
-		border-radius: 5px;
-		box-shadow: 0 0 0 $border-width rgba(127, 127, 127, 0.35);
+		flex-direction: column;
 	}
 
-	&__palette-tile:hover &__palette-tile-swatch {
-		box-shadow: 0 0 0 $border-width var(--cortext-text-muted);
+	&__choice {
+		position: relative;
+
+		&.is-version {
+			padding-inline-start: $grid-unit-30;
+		}
 	}
 
-	&__palette-tile.is-selected &__palette-tile-swatch {
-		box-shadow: 0 0 0 2px var(--cortext-sidebar-surface), 0 0 0 4px var(--cortext-text-strong);
-	}
-
-	&__palette-tile-side {
+	&__choice-text {
 		display: flex;
 		flex: 1;
 		flex-direction: column;
-		justify-content: center;
-		gap: 4px;
-		padding-inline: $grid-unit-10;
-		background: var(--tile-surface);
+		min-width: 0;
 	}
 
-	&__palette-tile-ink {
-		width: 60%;
-		height: 2px;
-		border-radius: 1px;
-		background: var(--tile-ink);
-		opacity: 0.55;
-	}
-
-	&__palette-tile-accent {
-		width: 40%;
-		height: 4px;
-		border-radius: 2px;
-		background: var(--tile-accent);
-	}
-
-	&__palette-tile-name {
+	&__choice-name {
 		overflow: hidden;
+		font-size: 13px;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
-	&__radio:focus-visible + &__palette-tile-label {
+	&__choice-detail {
+		color: var(--cortext-text-muted);
+		font-size: 11.5px;
+	}
+
+	&__choice.is-selected &__choice-label {
+		background: var(--cortext-state-selected);
+	}
+
+	&__radio:focus-visible + &__choice-label {
 		outline: 2px solid var(--wp-admin-theme-color, var(--cortext-accent));
-		outline-offset: 2px;
+		outline-offset: -2px;
+	}
+
+	&__slot:focus-visible {
+		outline: 2px solid var(--wp-admin-theme-color, var(--cortext-accent));
+		outline-offset: -2px;
+	}
+
+	// Hover is lighter than the pick.
+	@media (hover: hover) {
+
+		&__slot:hover,
+		&__choice:not(.is-selected) &__choice-label:hover {
+			background: var(--cortext-state-hover);
+		}
+	}
+
+	// A palette's swatch: each side's surface with a band of its sidebar
+	// and a dot of its accent.
+	&__list-swatch {
+		display: flex;
+		flex: none;
+		width: 40px;
+		height: 24px;
+		overflow: hidden;
+		border-radius: 5px;
+		// Over the halves, so a white side keeps its edge.
+		outline: 1px solid rgba(127, 127, 127, 0.35);
+		outline-offset: -1px;
+
+		> span {
+			display: flex;
+			flex: 1;
+			align-items: center;
+			justify-content: center;
+			border-inline-start: 6px solid var(--side-sidebar);
+			background: var(--side-surface);
+
+			&::after {
+				content: "";
+				width: 10px;
+				height: 10px;
+				border-radius: 50%;
+				background: var(--side-accent);
+			}
+		}
+	}
+
+	&__choice.is-version &__list-swatch {
+		width: 28px;
+	}
+
+	// The accent: round dots, its name beside the label.
+	// The accent row, bordered like Global Styles' color rows.
+	&__accent {
+		border: $border-width solid var(--cortext-chrome-border);
+		border-radius: $radius-small;
+	}
+
+	&__accent-name {
+		margin-inline-start: auto;
+		color: var(--cortext-text-muted);
+	}
+
+	&__empty {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: $grid-unit-05;
+
+		p {
+			margin: 0;
+		}
 	}
 
 	&__option {
@@ -753,20 +722,17 @@
 		min-width: 320px;
 	}
 
-	&__scheme {
+	&__note {
 		display: flex;
 		align-items: center;
-		gap: $grid-unit-15;
+		gap: 4px;
 		margin-inline-start: auto;
-
-		.components-toggle-group-control {
-			min-width: 140px;
-		}
-	}
-
-	&__note {
 		color: var(--cortext-text-muted);
 		font-size: 12px;
+
+		svg {
+			fill: currentcolor;
+		}
 	}
 
 	&__sample {
@@ -843,4 +809,10 @@
 	border-radius: 3px;
 	background: linear-gradient(90deg, var(--swatch-sidebar) 0 30%, var(--swatch-surface) 30% 75%, var(--swatch-accent) 75%);
 	box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.35);
+}
+
+// Focus moved for a click: no ring until a key is pressed.
+.cortext-appearance [data-quiet-focus]:focus-visible {
+	outline: none;
+	box-shadow: none;
 }

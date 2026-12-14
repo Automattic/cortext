@@ -114,7 +114,9 @@
 		flex: 1 1 auto;
 		min-height: 0;
 		display: grid;
-		overflow: hidden;
+		// Clip, not hidden: focusing something mid-slide would scroll the
+		// views sideways and leave them shifted.
+		overflow: clip;
 	}
 
 	&__view {
@@ -898,4 +900,16 @@
 body.cortext-sidebar-resizing {
 	cursor: col-resize;
 	user-select: none;
+}
+
+// Chevrons turn and sections and branches fold with a short movement; with
+// reduced motion, they change at once.
+@media (prefers-reduced-motion: reduce) {
+
+	.cortext-sidebar .cortext-sidebar__chevron svg,
+	.cortext-sidebar .cortext-sidebar__section-title-button.components-button svg,
+	.cortext-sidebar .cortext-sidebar__section-body-wrapper,
+	.cortext-sidebar .cortext-sidebar__children-wrapper {
+		transition: none;
+	}
 }

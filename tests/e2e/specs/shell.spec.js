@@ -171,12 +171,6 @@ test.describe( 'Cortext shell', () => {
 				.getByRole( 'radio', { name: 'Dracula', exact: true } )
 				.click();
 			await saved;
-			await expect(
-				appearance.getByRole( 'button', { name: /^Dark/ } )
-			).toHaveText( /Dracula/ );
-			await expect(
-				appearance.getByRole( 'button', { name: /^Light/ } )
-			).toHaveText( /Cortext/ );
 
 			// Cortext is light, but the dark palette shows while you pick it.
 			const html = page.locator( 'html' );
@@ -195,7 +189,23 @@ test.describe( 'Cortext shell', () => {
 			).toBe( '#282a36' );
 			await expect(
 				page.locator( '.cortext-appearance-preview__note' )
-			).toHaveText( 'Cortext is light now' );
+			).toHaveText( 'Showing dark' );
+
+			// Back on Colors, the slots say what each side has, and the
+			// preview is Cortext as it is.
+			await appearance
+				.getByRole( 'button', { name: 'Colors', exact: true } )
+				.click();
+			await expect(
+				appearance.getByRole( 'button', { name: /^Dark/ } )
+			).toHaveText( /Dracula/ );
+			await expect(
+				appearance.getByRole( 'button', { name: /^Light/ } )
+			).toHaveText( /Cortext/ );
+			await expect( html ).toHaveAttribute(
+				'data-cortext-palette',
+				'cortext-light'
+			);
 
 			// Leaving shows what's saved for the scheme Cortext is in.
 			await appearance.getByRole( 'heading', { level: 2 } ).click();
@@ -240,7 +250,8 @@ test.describe( 'Cortext shell', () => {
 						response.ok()
 				);
 			let saved = saving();
-			await appearance.getByRole( 'option', { name: 'Teal' } ).click();
+			await appearance.getByRole( 'button', { name: /^Accent/ } ).click();
+			await page.getByRole( 'option', { name: 'Teal' } ).click();
 			await saved;
 			await appearance.getByRole( 'button', { name: /^Dark/ } ).click();
 			saved = saving();
@@ -268,7 +279,9 @@ test.describe( 'Cortext shell', () => {
 				'#131416'
 			);
 			// The family stays picked.
-			await appearance.getByRole( 'button', { name: 'Done' } ).click();
+			await appearance
+				.getByRole( 'button', { name: 'Colors', exact: true } )
+				.click();
 			await expect(
 				appearance.getByRole( 'radio', {
 					name: 'Cortext',
