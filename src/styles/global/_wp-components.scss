@@ -137,7 +137,8 @@
 	.components-button.is-next-40px-default-size:not(.has-icon:not(.has-text), .components-circular-option-picker__option),
 	.components-text-control__input,
 	.components-select-control__input,
-	.components-input-control__input {
+	.components-input-control__input,
+	.components-toggle-group-control {
 		height: var(--cortext-control-height, 40px);
 		min-height: var(--cortext-control-height, 40px);
 	}
