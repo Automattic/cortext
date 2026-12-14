@@ -606,11 +606,6 @@
 		fill: currentcolor;
 	}
 
-	&__new.components-button {
-		align-self: flex-start;
-		color: var(--cortext-button-text);
-	}
-
 	// The overview: two groups, yours and the site's.
 	&__group {
 		display: flex;
@@ -655,10 +650,12 @@
 		fill: currentcolor;
 	}
 
-	// In a narrow sidebar the pictures go, so the names and values fit.
+	// In a narrow sidebar the pictures go, so the names and values fit,
+	// and a palette of your own's "Dark only" goes too: its moon says as much.
 	@container (max-width: 240px) {
 
-		&__summary-visual {
+		&__summary-visual,
+		&__mix-row &__choice-detail {
 			display: none;
 		}
 	}

@@ -84,8 +84,9 @@ when you leave, whether you picked or not.
 With Mode set to Light or Dark only that side ever shows, so Colors
 leaves out Mix and the other side's versions and palettes of your own,
 and says so; picking a palette still sets both sides. Any of these counts
-as changing the look's colors. "New palette" starts one of your own;
-"Manage your palettes", a level down, edits, duplicates and deletes them.
+as changing the look's colors. "New palette" starts one of your own, and
+each one's menu edits, duplicates or deletes it; the editor goes back to
+Colors.
 Interface lists the six interface styles, one per look, as tiles drawn
 in the colors in use.
 

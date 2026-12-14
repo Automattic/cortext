@@ -438,10 +438,11 @@ test.describe( 'Cortext shell', () => {
 				.getByRole( 'button', { name: 'Save palette' } )
 				.click();
 			await saved;
-			// It's managed under Your palettes, and on Colors it's in use for
-			// its side, mixed with the other.
-			await expect( appearance.getByText( 'Paper' ) ).toBeVisible();
-			await appearance.getByRole( 'button', { name: 'Back' } ).click();
+			// Saving goes back to Colors, where it's in use for its side,
+			// mixed with the other, with its actions on its row.
+			await expect(
+				appearance.getByRole( 'button', { name: 'Actions for Paper' } )
+			).toBeVisible();
 			await expect(
 				appearance.getByRole( 'checkbox', {
 					name: 'Mix light and dark',

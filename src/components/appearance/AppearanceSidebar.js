@@ -19,7 +19,6 @@ import SidebarScreenHeader from '../SidebarScreenHeader';
 import AppearanceThumbnail from './AppearanceThumbnail';
 import ColorsScreen, { accentName, FamilySwatches } from './ColorsScreen';
 import InterfaceSection, { InterfaceSpecimen } from './InterfaceSection';
-import OwnPalettesScreen from './OwnPalettesScreen';
 import PaletteEditor, { newId } from './PaletteEditor';
 import PublishedSection from './PublishedSection';
 import StyleSection from './StyleSection';
@@ -237,7 +236,7 @@ function Screen( { title, onLeave, children } ) {
 function PreviewFollowsScreen() {
 	const { location } = useNavigator();
 	useEffect( () => {
-		if ( location.path !== '/colors/own/edit' ) {
+		if ( location.path !== '/colors/edit' ) {
 			updateAppearanceState( {
 				previewScheme: null,
 				previewPalettes: {},
@@ -574,31 +573,14 @@ export default function AppearanceSidebar( { onBack } ) {
 									setPalettes={ setPalettes }
 									onNew={ () => {
 										setEditing( { scheme: resolved } );
-										goTo( '/colors/own/edit' );
-									} }
-								/>
-							) }
-						</WithNavigator>
-					</Screen>
-				</Navigator.Screen>
-				<Navigator.Screen path="/colors/own">
-					<Screen title={ __( 'Your palettes', 'cortext' ) }>
-						<WithNavigator>
-							{ ( { goTo } ) => (
-								<OwnPalettesScreen
-									palettes={ palettes }
-									lightPalette={ lightPalette }
-									darkPalette={ darkPalette }
-									onNew={ () => {
-										setEditing( { scheme: resolved } );
-										goTo( '/colors/own/edit' );
+										goTo( '/colors/edit' );
 									} }
 									onEdit={ ( palette ) => {
 										setEditing( {
 											palette,
 											scheme: palette.scheme,
 										} );
-										goTo( '/colors/own/edit' );
+										goTo( '/colors/edit' );
 									} }
 									onDuplicate={ duplicatePalette }
 									onDelete={ deletePalette }
@@ -607,7 +589,7 @@ export default function AppearanceSidebar( { onBack } ) {
 						</WithNavigator>
 					</Screen>
 				</Navigator.Screen>
-				<Navigator.Screen path="/colors/own/edit">
+				<Navigator.Screen path="/colors/edit">
 					<Screen
 						title={
 							editing?.palette

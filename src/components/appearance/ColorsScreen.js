@@ -1,5 +1,6 @@
 import {
 	Button,
+	DropdownMenu,
 	Icon,
 	SearchControl,
 	SelectControl,
@@ -15,10 +16,16 @@ import {
 } from '@wordpress/components';
 import { useEffect, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
-import { check, plus } from '@wordpress/icons';
+import {
+	check,
+	copy,
+	moreVertical,
+	pencil,
+	plus,
+	trash,
+} from '@wordpress/icons';
 
 import { AccentControl } from './PaletteVariantControls';
-import SummaryRow from './SummaryRow';
 import { peekAt, previewSide, stopPeeking } from './peek';
 import { moonIcon, sunIcon } from '../colorSchemeOptions';
 import {
@@ -329,6 +336,7 @@ function MixRow( {
 	onUse,
 	previews,
 	schemes = SIDES,
+	actions,
 	children,
 } ) {
 	return (
@@ -380,6 +388,7 @@ function MixRow( {
 						/>
 					)
 				) }
+				{ actions }
 			</div>
 			{ children }
 		</Item>
@@ -399,6 +408,9 @@ export default function ColorsScreen( {
 	setPalette,
 	setPalettes,
 	onNew,
+	onEdit,
+	onDuplicate,
+	onDelete,
 } ) {
 	const [ search, setSearch ] = useState( '' );
 	const families = useFamilies( palettes );
@@ -606,6 +618,34 @@ export default function ColorsScreen( {
 			} }
 			onUse={ () => setPalette( palette.id ) }
 			previews={ { [ palette.scheme ]: palette.id } }
+			actions={
+				<DropdownMenu
+					icon={ moreVertical }
+					label={ sprintf(
+						/* translators: %s: palette name. */
+						__( 'Actions for %s', 'cortext' ),
+						palette.label
+					) }
+					controls={ [
+						{
+							title: __( 'Edit', 'cortext' ),
+							icon: pencil,
+							onClick: () => onEdit( palette ),
+						},
+						{
+							title: __( 'Duplicate', 'cortext' ),
+							icon: copy,
+							onClick: () => onDuplicate( palette ),
+						},
+						{
+							title: __( 'Delete', 'cortext' ),
+							icon: trash,
+							onClick: () => onDelete( palette ),
+						},
+					] }
+					toggleProps={ { size: 'small' } }
+				/>
+			}
 		/>
 	);
 
@@ -669,13 +709,6 @@ export default function ColorsScreen( {
 						</Button>
 					</Item>
 					{ found.yours.map( ownRow ) }
-					{ own.length ? (
-						<SummaryRow
-							path="/colors/own"
-							label={ __( 'Manage your palettes', 'cortext' ) }
-							value={ String( own.length ) }
-						/>
-					) : null }
 				</Group>
 				{ count ? (
 					GROUPS()
