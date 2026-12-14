@@ -1112,20 +1112,23 @@ final class Themes {
 			$ink = $palette['sidebarColors'];
 
 			$derived['sidebar'] = array(
-				'sidebar-surface'      => $ink['surface'],
-				'text-strong'          => $ink['strong'],
-				'on-strong'            => $ink['surface'],
-				'text'                 => $ink['text'],
-				'text-muted'           => $ink['muted'],
-				'button-text'          => $ink['muted'],
-				'chrome-border'        => $ink['line'],
-				'state-hover'          => $ink['hover'],
-				'state-hover-strong'   => Color::scale_alpha( $ink['hover'], 1.4 ),
-				'state-selected'       => $ink['selected'],
-				'state-selected-hover' => Color::scale_alpha( $ink['selected'], 1.5 ),
-				'scrollbar-thumb'      => 'rgba(255, 255, 255, 0.16)',
-				'control-surface'      => Color::mix( $ink['strong'], $ink['surface'], 8 ),
-				'keycap-surface'       => Color::mix( $ink['strong'], $ink['surface'], 12 ),
+				'sidebar-surface'          => $ink['surface'],
+				'text-strong'              => $ink['strong'],
+				'on-strong'                => $ink['surface'],
+				'text'                     => $ink['text'],
+				'text-muted'               => $ink['muted'],
+				'button-text'              => $ink['muted'],
+				'chrome-border'            => $ink['line'],
+				'state-hover'              => $ink['hover'],
+				'state-hover-strong'       => Color::scale_alpha( $ink['hover'], 1.4 ),
+				'state-selected'           => $ink['selected'],
+				'state-selected-hover'     => Color::scale_alpha( $ink['selected'], 1.5 ),
+				// The sidebar is dark, so it takes a dark scheme's faint
+				// highlight, not the light palette's bright one.
+				'state-selected-highlight' => 'rgba(255, 255, 255, 0.06)',
+				'scrollbar-thumb'          => 'rgba(255, 255, 255, 0.16)',
+				'control-surface'          => Color::mix( $ink['strong'], $ink['surface'], 8 ),
+				'keycap-surface'           => Color::mix( $ink['strong'], $ink['surface'], 12 ),
 			);
 			// A red of its own where the palette's doesn't read on this
 			// surface.

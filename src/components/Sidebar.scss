@@ -75,7 +75,8 @@
 		flex-direction: column;
 		align-items: center;
 		gap: $grid-unit-05;
-		padding: 0 $grid-unit-20 $grid-unit-10;
+		// A little room under the header, so a taller search doesn't touch it.
+		padding: $grid-unit-05 $grid-unit-20 $grid-unit-10;
 	}
 
 	&__quick-action.components-button {
