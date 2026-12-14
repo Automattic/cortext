@@ -471,7 +471,7 @@ test.describe( 'Visual revision history', () => {
 			} );
 			await expect(
 				changes.locator( '.cortext-revision-changes__label' )
-			).toHaveText( [ 'Title', 'Icon', 'Cover', 'Text' ] );
+			).toHaveText( [ 'Title', 'Icon', 'Cover' ] );
 			const titleChange = changes
 				.getByRole( 'listitem' )
 				.filter( { hasText: 'Title' } );

@@ -1,8 +1,9 @@
 import { Button, Spinner } from '@wordpress/components';
 import { useEntityRecord } from '@wordpress/core-data';
 import { getDate } from '@wordpress/date';
-import { createInterpolateElement, useRef } from '@wordpress/element';
+import { createInterpolateElement, useRef, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
+import { chevronDown, chevronUp } from '@wordpress/icons';
 
 import { useDocumentEditedInfo } from './DocumentEditedInfo';
 import RevisionChanges from './RevisionChanges';
@@ -26,9 +27,11 @@ function RevisionAuthor( { authorId } ) {
 }
 
 function RevisionRow( {
+	areChangesOpen,
 	authorName,
 	badgeLabel,
 	children,
+	onToggleChanges,
 	isCurrent,
 	isSelected,
 	onSelect,
@@ -78,6 +81,20 @@ function RevisionRow( {
 					<RevisionAuthor authorId={ revision.author } />
 				) : null }
 			</Button>
+			{ onToggleChanges ? (
+				<Button
+					className="cortext-revision-history__toggle"
+					icon={ areChangesOpen ? chevronUp : chevronDown }
+					label={
+						areChangesOpen
+							? __( 'Hide what this version changed', 'cortext' )
+							: __( 'Show what this version changed', 'cortext' )
+					}
+					aria-expanded={ areChangesOpen }
+					size="small"
+					onClick={ onToggleChanges }
+				/>
+			) : null }
 			{ children }
 		</li>
 	);
@@ -145,6 +162,9 @@ export function RevisionHistoryList( {
 	);
 
 	const editedInfo = useDocumentEditedInfo( postId );
+	// Whether the open version lists what it changed. It stays as set while
+	// moving between versions.
+	const [ areChangesOpen, setAreChangesOpen ] = useState( true );
 
 	const currentRow = {
 		id: `current-${ postId }`,
@@ -221,8 +241,17 @@ export function RevisionHistoryList( {
 									revisionKey={ revisionKey }
 									isSelected={ isSelected }
 									onSelect={ selectRevision }
+									areChangesOpen={ areChangesOpen }
+									onToggleChanges={
+										isSelected
+											? () =>
+													setAreChangesOpen(
+														( open ) => ! open
+													)
+											: undefined
+									}
 								>
-									{ isSelected ? (
+									{ isSelected && areChangesOpen ? (
 										<RevisionChanges
 											isOldest={
 												index === data.length - 1

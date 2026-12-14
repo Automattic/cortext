@@ -71,12 +71,9 @@ jest.mock( '../../../src/hooks/useRevisions', () => ( {
 
 import RevisionChanges from '../../../src/components/RevisionChanges';
 
-const ICON = '<!-- wp:cortext/document-icon {"lock":{"move":true}} /-->';
-
 function makeRevision( overrides = {} ) {
 	return {
 		title: { raw: 'Lisbon' },
-		content: { raw: `${ ICON }<p>Two nights.</p>` },
 		featured_media: 0,
 		meta: {},
 		...overrides,
@@ -103,7 +100,6 @@ describe( 'RevisionChanges', () => {
 			previous: makeRevision( { meta: { 'field-1': 'Idea' } } ),
 			current: makeRevision( {
 				title: { raw: 'Long weekend in Lisbon' },
-				content: { raw: `${ ICON }<p>Three nights.</p>` },
 				meta: {
 					'field-1': 'Planning',
 					'field-2': [ 4 ],
@@ -121,29 +117,11 @@ describe( 'RevisionChanges', () => {
 			'StatusIdea→Planning',
 			// Relations only kept IDs then, and computed values aren't kept.
 			'TripChanged',
-			'TextChanged',
 		] );
 		expect( screen.getByText( 'Idea' ).closest( 'del' ) ).not.toBeNull();
 		expect(
 			screen.getByText( 'Planning' ).closest( 'ins' )
 		).not.toBeNull();
-	} );
-
-	it( 'leaves the text out when only the icon block moved', () => {
-		mockRevisions = {
-			previous: makeRevision( {
-				content: { raw: '<p>Two nights.</p>' },
-			} ),
-			current: makeRevision( {
-				meta: { cortext_document_icon: 'emoji:🧳' },
-			} ),
-		};
-
-		render( <RevisionChanges postId={ 7 } postType="crtxt_document" /> );
-
-		expect( lines().map( ( line ) => line.textContent ) ).toEqual( [
-			'IconEmpty→emoji:🧳',
-		] );
 	} );
 
 	it( 'shows five changes and opens the rest on request', () => {

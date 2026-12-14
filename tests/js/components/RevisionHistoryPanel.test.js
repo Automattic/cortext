@@ -15,12 +15,16 @@ jest.mock( '@wordpress/components', () => ( {
 	__esModule: true,
 	Button: ( {
 		'aria-current': ariaCurrent,
+		'aria-expanded': ariaExpanded,
 		children,
 		isPressed,
+		label,
 		onClick,
 	} ) => (
 		<button
 			aria-current={ ariaCurrent }
+			aria-expanded={ ariaExpanded }
+			aria-label={ label }
 			aria-pressed={ isPressed ? 'true' : 'false' }
 			onClick={ onClick }
 			type="button"
@@ -29,6 +33,12 @@ jest.mock( '@wordpress/components', () => ( {
 		</button>
 	),
 	Spinner: () => <span>Loading</span>,
+} ) );
+
+jest.mock( '@wordpress/icons', () => ( {
+	__esModule: true,
+	chevronDown: 'chevron-down',
+	chevronUp: 'chevron-up',
 } ) );
 
 jest.mock( '@wordpress/core-data', () => ( {
@@ -268,5 +278,28 @@ describe( 'RevisionHistoryList', () => {
 		render( <HistoryList /> );
 
 		expect( screen.queryByTestId( 'revision-changes' ) ).toBeNull();
+	} );
+
+	it( 'closes and opens what the open version changed, and keeps it closed on the next one', () => {
+		setDefaults( { currentRevisionId: 11 } );
+		const { rerender } = render( <HistoryList /> );
+
+		fireEvent.click(
+			screen.getByRole( 'button', {
+				name: 'Hide what this version changed',
+			} )
+		);
+		expect( screen.queryByTestId( 'revision-changes' ) ).toBeNull();
+
+		setDefaults( { currentRevisionId: 10 } );
+		rerender( <HistoryList /> );
+		expect( screen.queryByTestId( 'revision-changes' ) ).toBeNull();
+		const toggle = screen.getByRole( 'button', {
+			name: 'Show what this version changed',
+		} );
+		expect( toggle ).toHaveAttribute( 'aria-expanded', 'false' );
+
+		fireEvent.click( toggle );
+		expect( screen.getByTestId( 'revision-changes' ) ).toBeInTheDocument();
 	} );
 } );

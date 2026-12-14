@@ -19,17 +19,6 @@ import { placeCoordsKey } from '../utils/place';
 
 const SHOWN_LIMIT = 5;
 
-// The icon and cover blocks only mark where those show; their values live
-// apart, so adding or removing one is an icon or cover change, not text.
-const IDENTITY_BLOCKS =
-	/<!-- wp:cortext\/document-(?:icon|cover)\b[\s\S]*?\/-->/g;
-
-function bodyText( revision ) {
-	return ( revision?.content?.raw ?? '' )
-		.replace( IDENTITY_BLOCKS, '' )
-		.trim();
-}
-
 function propertyDisplay( field, meta ) {
 	return formatDisplay(
 		meta?.[ field.id ] ?? null,
@@ -44,7 +33,7 @@ function propertyDisplay( field, meta ) {
 
 /**
  * What a revision changed against the one before it, as lines to list:
- * title, icon, cover, each property and the text.
+ * title, icon, cover and each property. The canvas shows the text changes.
  *
  * @param {Object} args
  * @param {Object} args.current  The revision.
@@ -103,13 +92,6 @@ export function revisionChangeLines( { current, previous, fields } ) {
 				} );
 			}
 		);
-	}
-	if ( bodyText( current ) !== bodyText( previous ) ) {
-		lines.push( {
-			key: 'text',
-			label: __( 'Text', 'cortext' ),
-			note: __( 'Changed', 'cortext' ),
-		} );
 	}
 	return lines;
 }
