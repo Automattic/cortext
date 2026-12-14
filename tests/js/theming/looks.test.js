@@ -40,25 +40,14 @@ describe( 'matchLook', () => {
 		} );
 	} );
 
-	it( 'takes a color variant of a look as the look', () => {
-		const cortext = {
-			...look( 'cortext' ),
-			variants: [
-				{
-					label: 'Gray',
-					palettes: {
-						light: 'cortext-gray-light',
-						dark: 'cortext-gray-dark',
-					},
-				},
-			],
-		};
-		const match = matchLook( [ cortext ], {
-			lightPalette: 'cortext-gray-light',
-			darkPalette: 'cortext-gray-dark',
+	it( 'takes another version or accent of the look’s family as the look', () => {
+		const match = matchLook( LOOKS, {
+			lightPalette: 'cortext-light--teal--gray',
+			darkPalette: 'cortext-dark--deep',
 			shell: 'cortext',
 			style: 'cortext',
 		} );
+		expect( match.look.id ).toBe( 'cortext' );
 		expect( match.isCustomized ).toBe( false );
 	} );
 

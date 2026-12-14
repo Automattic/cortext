@@ -13,8 +13,17 @@ const dark = {
 		{ name: 'cyan', color: '#5ad9ff' },
 		{ name: 'teal', color: '#04a3a3' },
 	],
-	depths: [
-		{ name: 'deep', label: 'Deep', surface: '#131416', sidebar: '#0e0f10' },
+	versions: [
+		{
+			name: 'deep',
+			label: 'Deep',
+			swatches: [ '#131416', '#0e0f10', '#f6f8fd', '#5ad9ff', '#f6f8fd' ],
+		},
+		{
+			name: 'navy',
+			label: 'Navy',
+			swatches: [ '#0b1428', '#070e1f', '#f5faff', '#55e6ff', '#f5faff' ],
+		},
 	],
 };
 const palettes = [ dark, { id: 'ink-dark', swatches: [] } ];
@@ -24,14 +33,14 @@ describe( 'resolvePalette', () => {
 		expect( resolvePalette( palettes, 'cortext-dark' ) ).toBe( dark );
 	} );
 
-	it( 'draws a variant with its accent and depth', () => {
+	it( 'draws a variant with its accent and version', () => {
 		const variant = resolvePalette( palettes, 'cortext-dark--teal--deep' );
 
 		expect( variant ).toMatchObject( {
 			id: 'cortext-dark--teal--deep',
 			base: 'cortext-dark',
 			accent: 'teal',
-			depth: 'deep',
+			version: 'deep',
 			scheme: 'dark',
 			pair: 'cortext-light',
 		} );
@@ -44,10 +53,11 @@ describe( 'resolvePalette', () => {
 		] );
 	} );
 
-	it( 'takes a depth alone', () => {
-		expect(
-			resolvePalette( palettes, 'cortext-dark--deep' )
-		).toMatchObject( { accent: '', depth: 'deep' } );
+	it( 'takes a version alone, with every color it repaints', () => {
+		const navy = resolvePalette( palettes, 'cortext-dark--navy' );
+		expect( navy ).toMatchObject( { accent: '', version: 'navy' } );
+		expect( navy.swatches[ 2 ] ).toBe( '#f5faff' );
+		expect( navy.swatches[ 3 ] ).toBe( '#55e6ff' );
 	} );
 
 	it( 'knows nothing out of order, unknown or of another palette', () => {
@@ -67,7 +77,7 @@ describe( 'resolvePalette', () => {
 } );
 
 describe( 'variantId', () => {
-	it( 'names the accent and the depth after the palette', () => {
+	it( 'names the accent and the version after the palette', () => {
 		expect( variantId( dark, 'teal', 'deep' ) ).toBe(
 			'cortext-dark--teal--deep'
 		);

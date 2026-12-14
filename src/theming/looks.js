@@ -1,3 +1,8 @@
+import { VARIANT_SEPARATOR } from './variants';
+
+// A variant's palette: `cortext-light` for `cortext-light--teal--gray`.
+const familyPalette = ( id ) => id?.split( VARIANT_SEPARATOR )[ 0 ];
+
 // A look is a palette pair, an interface and a document style made to go
 // together. Only the layers are stored; the look is read back from them.
 //
@@ -10,16 +15,12 @@ export function matchLook(
 ) {
 	let best = null;
 	for ( const look of looks ) {
-		// A look's color variants, like Cortext's Gray, are the look too.
-		const pairs = [
-			look.palettes,
-			...( look.variants ?? [] ).map( ( variant ) => variant.palettes ),
-		];
+		// Its family in another version or accent, as Cortext's Gray, is
+		// still the look.
 		const changed = {
-			colors: ! pairs.some(
-				( pair ) =>
-					pair.light === lightPalette && pair.dark === darkPalette
-			),
+			colors:
+				look.palettes.light !== familyPalette( lightPalette ) ||
+				look.palettes.dark !== familyPalette( darkPalette ),
 			interface: look.interface !== shell,
 			style: look.style !== style,
 		};

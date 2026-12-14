@@ -1,6 +1,5 @@
 // Tiles two across, as a radio group: each a thumbnail and a name. Arrow
-// keys move between them, as in any radio group. The picked tile may show
-// more under it, as a look's color variants.
+// keys move between them, as in any radio group.
 export default function TileGroup( {
 	name,
 	legend,
@@ -43,7 +42,6 @@ export default function TileGroup( {
 								</span>
 							) : null }
 						</label>
-						{ isSelected ? option.below : null }
 					</div>
 				);
 			} ) }

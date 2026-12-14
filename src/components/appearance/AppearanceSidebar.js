@@ -203,68 +203,6 @@ function PublishedScreen( { palettes } ) {
 	);
 }
 
-// A look's color variants, like Cortext's Gray and Navy, as small round
-// swatches under its tile, half light and half dark. Picking one keeps the
-// look.
-function LookVariants( {
-	look,
-	paletteOf,
-	lightPalette,
-	darkPalette,
-	onPick,
-} ) {
-	return (
-		<fieldset className="cortext-appearance__variants">
-			<legend className="screen-reader-text">
-				{ sprintf(
-					/* translators: %s: look name, like "Cortext". */
-					__( '%s colors', 'cortext' ),
-					look.label
-				) }
-			</legend>
-			{ look.variants.map( ( variant ) => {
-				const light = paletteOf( variant.palettes.light );
-				const dark = paletteOf( variant.palettes.dark );
-				const id = `cortext-variant-${ variant.palettes.light }`;
-				const isSelected =
-					variant.palettes.light === lightPalette &&
-					variant.palettes.dark === darkPalette;
-				return light && dark ? (
-					<span key={ id } className="cortext-appearance__variant">
-						<input
-							id={ id }
-							type="radio"
-							name={ `cortext-variant-${ look.id }` }
-							className="cortext-appearance__radio"
-							checked={ isSelected }
-							onChange={ () =>
-								onPick(
-									variant.palettes.light,
-									variant.palettes.dark
-								)
-							}
-						/>
-						<label htmlFor={ id } title={ variant.label }>
-							<span
-								className="cortext-appearance__variant-swatch"
-								aria-hidden="true"
-								style={ {
-									'--variant-light': light.swatches[ 0 ],
-									'--variant-dark': dark.swatches[ 0 ],
-									'--variant-accent': light.swatches[ 3 ],
-								} }
-							/>
-							<span className="screen-reader-text">
-								{ variant.label }
-							</span>
-						</label>
-					</span>
-				) : null;
-			} ) }
-		</fieldset>
-	);
-}
-
 // The Appearance view: an overview of every choice, each opening its own
 // screen. The main area previews them as you go. Everything is personal
 // except the site's group at the end, which only admins see.
@@ -571,15 +509,6 @@ export default function AppearanceSidebar( { onBack } ) {
 								/>
 							),
 							look: entry,
-							below: entry.variants ? (
-								<LookVariants
-									look={ entry }
-									paletteOf={ paletteOf }
-									lightPalette={ lightPalette }
-									darkPalette={ darkPalette }
-									onPick={ setPalettes }
-								/>
-							) : null,
 						} ) ) }
 						selected={ look?.id }
 						onPick={ ( option ) => setLook( option.look ) }

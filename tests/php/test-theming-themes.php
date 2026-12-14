@@ -31,7 +31,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 	public function test_css_paints_the_default_palette_and_style_without_attributes(): void {
 		$css = Themes::css();
 
-		$this->assertStringContainsString( '}:root,:root[data-cortext-palette="cortext-light"]{--cortext-accent:#027dac;', $css );
+		$this->assertStringContainsString( '}:root,:root[data-cortext-palette="cortext-light"]{--cortext-accent:#0371e0;', $css );
 		$this->assertStringContainsString( ':root,:root[data-cortext-style="cortext"]{--cortext-font-body:', $css );
 	}
 
@@ -159,15 +159,15 @@ final class Test_Theming_Themes extends BaseTestCase {
 			'colors' => self::colors( '#ffffff', '#111111' ),
 		);
 		return array(
-			'css in a color'                       => array( array_replace_recursive( $good, array( 'colors' => array( 'line' => 'red;}body{display:none' ) ) ) ),
-			'rgba where hex is needed'             => array( array_replace_recursive( $good, array( 'colors' => array( 'surface' => 'rgba(0, 0, 0, 0.5)' ) ) ) ),
-			'a color missing'                      => array( array_replace( $good, array( 'colors' => array_slice( $good['colors'], 1 ) ) ) ),
-			'an uppercase slug'                    => array( array_replace( $good, array( 'slug' => 'Broken' ) ) ),
-			'a slug for own palettes'              => array( array_replace( $good, array( 'slug' => 'custom-broken' ) ) ),
-			'a slug already taken'                 => array( array_replace( $good, array( 'slug' => 'nord-dark' ) ) ),
-			'a bad sidebar color'                  => array( $good + array( 'sidebarColors' => array( 'surface' => '#000' ) ) ),
-			'half a primary pair'                  => array( array_replace_recursive( $good, array( 'colors' => array( 'primary' => '#55e6ff' ) ) ) ),
-			'an rgba primary'                      => array(
+			'css in a color'                         => array( array_replace_recursive( $good, array( 'colors' => array( 'line' => 'red;}body{display:none' ) ) ) ),
+			'rgba where hex is needed'               => array( array_replace_recursive( $good, array( 'colors' => array( 'surface' => 'rgba(0, 0, 0, 0.5)' ) ) ) ),
+			'a color missing'                        => array( array_replace( $good, array( 'colors' => array_slice( $good['colors'], 1 ) ) ) ),
+			'an uppercase slug'                      => array( array_replace( $good, array( 'slug' => 'Broken' ) ) ),
+			'a slug for own palettes'                => array( array_replace( $good, array( 'slug' => 'custom-broken' ) ) ),
+			'a slug already taken'                   => array( array_replace( $good, array( 'slug' => 'nord-dark' ) ) ),
+			'a bad sidebar color'                    => array( $good + array( 'sidebarColors' => array( 'surface' => '#000' ) ) ),
+			'half a primary pair'                    => array( array_replace_recursive( $good, array( 'colors' => array( 'primary' => '#55e6ff' ) ) ) ),
+			'an rgba primary'                        => array(
 				array_replace_recursive(
 					$good,
 					array(
@@ -178,9 +178,9 @@ final class Test_Theming_Themes extends BaseTestCase {
 					)
 				),
 			),
-			'an rgba danger'                       => array( array_replace_recursive( $good, array( 'colors' => array( 'danger' => 'rgba(204, 24, 24, 0.9)' ) ) ) ),
-			'an accent missing a color'            => array( $good + array( 'accents' => array( 'teal' => array( 'accent' => '#0a8282' ) ) ) ),
-			'an accent with a bad name'            => array(
+			'an rgba danger'                         => array( array_replace_recursive( $good, array( 'colors' => array( 'danger' => 'rgba(204, 24, 24, 0.9)' ) ) ) ),
+			'an accent missing a color'              => array( $good + array( 'accents' => array( 'teal' => array( 'accent' => '#0a8282' ) ) ) ),
+			'an accent with a bad name'              => array(
 				$good + array(
 					'accents' => array(
 						'Teal' => array(
@@ -190,17 +190,17 @@ final class Test_Theming_Themes extends BaseTestCase {
 					),
 				),
 			),
-			'five hues'                            => array( $good + array( 'spectrum' => array( '#ec5a7f', '#c37f00', '#09a079', '#0099c0', '#6686f7' ) ) ),
-			'a depth with no label'                => array( $good + array( 'depths' => array( 'deep' => array( 'colors' => array( 'surface' => '#000000' ) ) ) ) ),
-			'an accent and a depth sharing a name' => array(
+			'five hues'                              => array( $good + array( 'spectrum' => array( '#ec5a7f', '#c37f00', '#09a079', '#0099c0', '#6686f7' ) ) ),
+			'a version with no label'                => array( $good + array( 'versions' => array( 'deep' => array( 'colors' => array( 'surface' => '#000000' ) ) ) ) ),
+			'an accent and a version sharing a name' => array(
 				$good + array(
-					'accents' => array(
+					'accents'  => array(
 						'deep' => array(
 							'accent'    => '#0a8282',
 							'on-accent' => '#ffffff',
 						),
 					),
-					'depths'  => array(
+					'versions' => array(
 						'deep' => array(
 							'label'  => 'Deep',
 							'colors' => array( 'surface' => '#000000' ),
@@ -272,20 +272,20 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertSame( array(), self::contrast_failures( Themes::palettes() ) );
 	}
 
-	public function test_every_accent_and_depth_reads_well(): void {
+	public function test_every_accent_and_version_reads_well(): void {
 		$variants = array();
 		foreach ( Themes::palettes() as $id => $palette ) {
-			$accents = array_merge( array( '' ), array_keys( $palette['accents'] ?? array() ) );
-			$depths  = array_merge( array( '' ), array_keys( $palette['depths'] ?? array() ) );
+			$accents  = array_merge( array( '' ), array_keys( $palette['accents'] ?? array() ) );
+			$versions = array_merge( array( '' ), array_keys( $palette['versions'] ?? array() ) );
 			foreach ( $accents as $accent ) {
-				foreach ( $depths as $depth ) {
-					$variant              = implode( Themes::VARIANT_SEPARATOR, array_filter( array( $id, $accent, $depth ) ) );
+				foreach ( $versions as $version ) {
+					$variant              = implode( Themes::VARIANT_SEPARATOR, array_filter( array( $id, $accent, $version ) ) );
 					$variants[ $variant ] = Themes::palette( $variant );
 				}
 			}
 		}
 
-		$this->assertGreaterThan( 300, count( $variants ) );
+		$this->assertGreaterThan( 100, count( $variants ) );
 		$this->assertNotContains( null, $variants );
 		$this->assertSame( array(), self::contrast_failures( $variants ) );
 	}
@@ -304,7 +304,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertSame( '#ec5a7f', Themes::palette( 'cortext-light--teal' )['tokens']['collection-0'] );
 	}
 
-	public function test_a_variant_repaints_the_accent_and_the_depth(): void {
+	public function test_a_variant_repaints_the_accent_and_the_version(): void {
 		$teal = Themes::palette( 'cortext-dark--teal' )['tokens'];
 		$deep = Themes::palette( 'cortext-dark--teal--deep' )['tokens'];
 
@@ -312,9 +312,14 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertSame( '#272a31', $teal['canvas-surface'] );
 		$this->assertSame( '#04a3a3', $deep['accent'] );
 		$this->assertSame( '#131416', $deep['canvas-surface'] );
-		// A depth that repaints the accent, then the accent picked over it.
+		// A version that repaints the accent, then the accent picked over it.
 		$this->assertSame( '#ca9ee6', Themes::palette( 'catppuccin-dark--frappe' )['tokens']['accent'] );
 		$this->assertNotSame( '#ca9ee6', Themes::palette( 'catppuccin-dark--pink--frappe' )['tokens']['accent'] );
+		// Cortext light's Gray repaints the accent and the button too.
+		$gray = Themes::palette( 'cortext-light--gray' )['tokens'];
+		$this->assertSame( '#2f3e5c', $gray['accent'] );
+		$this->assertSame( '#2f3e5c', $gray['button-primary-surface'] );
+		$this->assertSame( '#f6f6f4', $gray['sidebar-surface'] );
 		// Out of order, unknown, or another palette's.
 		$this->assertNull( Themes::palette( 'cortext-dark--deep--teal' ) );
 		$this->assertNull( Themes::palette( 'cortext-dark--magenta' ) );
@@ -413,11 +418,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 			$this->assertSame( $look['palettes']['dark'], $light['pair'], "$id: its palettes aren't a family." );
 			$this->assertArrayHasKey( $look['interface'], $interfaces, $id );
 			$this->assertArrayHasKey( $look['style'], $styles, $id );
-			foreach ( $look['variants'] ?? array() as $variant ) {
-				$this->assertSame( $variant['palettes']['dark'], $palettes[ $variant['palettes']['light'] ]['pair'] ?? null, "$id: a variant isn't a family." );
-			}
 		}
-		$this->assertCount( 3, Themes::looks()['cortext']['variants'] );
 	}
 
 	public function test_client_data_has_what_the_selector_draws(): void {
@@ -538,7 +539,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$light = Themes::palettes()['cortext-light']['tokens'];
 		$nord  = Themes::palettes()['nord-light']['tokens'];
 
-		$this->assertSame( 'rgba(2, 125, 172, 0.12)', $light['state-selected'] );
+		$this->assertSame( 'rgba(3, 113, 224, 0.12)', $light['state-selected'] );
 		$this->assertSame( '#55e6ff', $light['button-primary-surface'] );
 		$this->assertSame( '#0a1530', $light['button-primary-text'] );
 		// Without a primary pair, primary buttons take the accent.

@@ -103,23 +103,22 @@ function Grid( { title, children } ) {
 
 // A side's colors as a tile draws them, with a version's surface when it's
 // one.
-const sideColors = ( palette, depth ) => [
-	depth?.surface ?? palette.swatches[ 0 ],
-	palette.swatches[ 2 ],
-	palette.swatches[ 3 ],
-];
+const sideColors = ( palette, version ) => {
+	const swatches = version?.swatches ?? palette.swatches;
+	return [ swatches[ 0 ], swatches[ 2 ], swatches[ 3 ] ];
+};
 
 // A version's name: on its own when the family names its sides apart
 // ("Frappé", next to "Mocha"), or after the family's ("Cortext Deep",
 // "Gruvbox Soft").
-const versionName = ( family, side, depth ) =>
+const versionName = ( family, side, version ) =>
 	side.official && ! side.official.startsWith( family.name )
-		? depth.label
+		? version.label
 		: sprintf(
 				/* translators: 1: palette family name, 2: a version of it, like "Deep". */
 				__( '%1$s %2$s', 'cortext' ),
 				family.name,
-				depth.label
+				version.label
 		  );
 
 // Every palette one side can take: your own for that side, then each
@@ -148,13 +147,13 @@ function sideChoices( families, own, scheme ) {
 					  )
 					: family.name ),
 		} );
-		( side.depths ?? [] ).forEach( ( depth ) =>
+		( side.versions ?? [] ).forEach( ( version ) =>
 			choices.push( {
 				group: family.group === 'cortext' ? 'cortext' : 'classic',
 				family,
 				base: side,
-				depth,
-				label: versionName( family, side, depth ),
+				version,
+				label: versionName( family, side, version ),
 			} )
 		);
 	} );
@@ -172,11 +171,11 @@ function slotName( palette, families ) {
 		return palette.label;
 	}
 	const side = family[ palette.scheme ];
-	const depth = side.depths?.find(
-		( entry ) => entry.name === palette.depth
+	const version = side.versions?.find(
+		( entry ) => entry.name === palette.version
 	);
-	if ( depth ) {
-		return versionName( family, side, depth );
+	if ( version ) {
+		return versionName( family, side, version );
 	}
 	return side.official || family.name;
 }
@@ -258,7 +257,7 @@ export default function ColorsScreen( {
 	if ( slot ) {
 		const selected = current[ slot ];
 		const selectedKey = selected
-			? `${ selected.base ?? selected.id }|${ selected.depth ?? '' }`
+			? `${ selected.base ?? selected.id }|${ selected.version ?? '' }`
 			: '';
 		const choices = sideChoices( families, own, slot ).filter(
 			( choice ) =>
@@ -267,13 +266,13 @@ export default function ColorsScreen( {
 				( choice.family?.name ?? '' ).toLowerCase().includes( needle )
 		);
 		const tile = ( choice ) => {
-			const key = `${ choice.base.id }|${ choice.depth?.name ?? '' }`;
+			const key = `${ choice.base.id }|${ choice.version?.name ?? '' }`;
 			// A version keeps the accent picked, when its family has it.
 			const id = choice.family
 				? variantId(
 						choice.base,
 						selected?.accent ?? '',
-						choice.depth?.name ?? ''
+						choice.version?.name ?? ''
 				  )
 				: choice.base.id;
 			return (
@@ -282,7 +281,7 @@ export default function ColorsScreen( {
 					name={ `cortext-${ slot }-palette` }
 					id={ `cortext-${ slot }-${ key.replace( '|', '-' ) }` }
 					label={ choice.label }
-					sides={ [ sideColors( choice.base, choice.depth ) ] }
+					sides={ [ sideColors( choice.base, choice.version ) ] }
 					isSelected={ key === selectedKey }
 					onPick={ () => setPalette( id ) }
 				/>

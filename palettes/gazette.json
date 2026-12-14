@@ -73,16 +73,6 @@
 				"on-accent": "#1a1814",
 				"danger": "#f86368"
 			},
-			"depths": {
-				"black": {
-					"label": "Black",
-					"colors": {
-						"surface": "#000",
-						"sidebar": "#000",
-						"line": "#27241f"
-					}
-				}
-			},
 			"options": {
 				"default": {
 					"bg": "#2d2b26",

@@ -42,10 +42,9 @@ tiles drawn with their own colors and interface
 document style in one save. Only the layers are stored:
 `src/theming/looks.js` reads the look back from them, and when some layer
 differs from the closest look, that look shows "Customized", the changed
-rows a dot, and "Reset to …" puts its layers back. A look may come in
-color `variants`, other palette pairs that are still the look: Cortext's
-are Cortext, Gray and Navy, round swatches under its tile when it's
-picked. The Colors, Interface
+rows a dot, and "Reset to …" puts its layers back. The look's family in
+another version or accent, as Cortext's Gray, is still the look. The
+Colors, Interface
 and Document style rows under the tiles open their screens. Admins also
 get "For everyone on this site": how published documents look.
 
@@ -198,7 +197,7 @@ way.
 - `includes/Theming/Themes.php`: the registry. Palettes come in
   families, one JSON file each in `palettes/` (see "Palette files"
   below). Cortext's own: Cortext, which every document falls back to,
-  Cortext Gray and Cortext Navy; WordPress, Margin, Doodle, Console and
+  with Gray and Navy as versions; WordPress, Margin, Doodle, Console and
   Gazette, which go with the interface and document style of the same
   name; Contrast (everything at 7:1 or more) and Ink (monochrome). Then
   classic editor themes with their official colors, adjusted where a pair
@@ -278,11 +277,15 @@ own, as WordPress light's dark one, adds `sidebarColors`: `surface`,
 when the palette's red doesn't read on that surface.
 
 A palette may also offer other `accents`, each an `accent` and
-`on-accent` pair keyed by a lowercase name ("teal"), and other `depths`,
-each a `label` and the colors it repaints, usually `surface`, `sidebar`
-and `line`, and `danger` where the palette's red doesn't read on it. A
-palette with one of them picked is a variant, with an id of its own: the
-palette's, then the accent and the depth, each after `--`
+`on-accent` pair keyed by a lowercase name ("teal"), and `versions`, each
+a `label` and the colors it repaints: a deeper background (`surface`,
+`sidebar`, `line`), or a whole other take, as Cortext light's Gray, with
+its own grays, accent and button. Classics have only their official
+versions (Catppuccin's Frappé, Tokyo Night's Storm), and only Cortext,
+Margin, WordPress and Catppuccin offer accents: a classic's accent is part
+of who it is. A palette with one of them picked is a variant, with an id
+of its own: the palette's, then the accent and the version, each after
+`--`
 (`cortext-dark--teal--deep`). Everything that takes a palette id takes a
 variant's: `Themes::palette()` derives it, its CSS prints and loads like
 any palette's, and it's saved as the light or dark palette.

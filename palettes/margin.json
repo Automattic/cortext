@@ -17,10 +17,6 @@
 				"danger": "#cc1818"
 			},
 			"accents": {
-				"blue": {
-					"accent": "#3b71d9",
-					"on-accent": "#fff"
-				},
 				"teal": {
 					"accent": "#0a8282",
 					"on-accent": "#fff"
@@ -44,10 +40,6 @@
 				"violet": {
 					"accent": "#835fd2",
 					"on-accent": "#fff"
-				},
-				"periwinkle": {
-					"accent": "#6a8bfc",
-					"on-accent": "#0f1320"
 				}
 			},
 			"options": {
@@ -108,10 +100,6 @@
 				"danger": "#f86368"
 			},
 			"accents": {
-				"blue": {
-					"accent": "#4980ea",
-					"on-accent": "#191919"
-				},
 				"teal": {
 					"accent": "#079292",
 					"on-accent": "#191919"
@@ -135,20 +123,6 @@
 				"violet": {
 					"accent": "#916ee2",
 					"on-accent": "#191919"
-				},
-				"periwinkle": {
-					"accent": "#8da5ff",
-					"on-accent": "#0f1320"
-				}
-			},
-			"depths": {
-				"black": {
-					"label": "Black",
-					"colors": {
-						"surface": "#000",
-						"sidebar": "#000",
-						"line": "#1e1e1e"
-					}
 				}
 			},
 			"options": {

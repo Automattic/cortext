@@ -1,13 +1,14 @@
-// A palette with another of its accents or a deeper background is a variant
-// with an id of its own: the palette's id, then the accent and the depth,
-// each after `--`, as in `cortext-dark--teal--deep`. Everything that takes a
+// A palette with another of its accents or versions (a deeper background,
+// Cortext's Gray) is a variant with an id of its own: the palette's id, then
+// the accent and the version, each after `--`, as in
+// `cortext-dark--teal--deep`. Everything that takes a
 // palette id takes a variant's too; the server derives its CSS
 // (Themes::palette()).
 export const VARIANT_SEPARATOR = '--';
 
 // The palette an id names, a variant included, or undefined. A variant is
-// its palette with the accent and depth applied to its swatches, plus the
-// `base` id and the `accent` and `depth` names.
+// its palette with the version's swatches and the accent applied, plus the
+// `base` id and the `accent` and `version` names.
 export function resolvePalette( palettes, id ) {
 	const exact = palettes.find( ( palette ) => palette.id === id );
 	if ( exact || typeof id !== 'string' ) {
@@ -23,38 +24,36 @@ export function resolvePalette( palettes, id ) {
 	if ( accent ) {
 		parts.shift();
 	}
-	const depth = base.depths?.find( ( entry ) => entry.name === parts[ 0 ] );
-	if ( depth ) {
+	const version = base.versions?.find(
+		( entry ) => entry.name === parts[ 0 ]
+	);
+	if ( version ) {
 		parts.shift();
 	}
 	if ( parts.length ) {
 		return undefined;
 	}
 
-	const [ surface, sidebar, ink, color, sidebarInk ] = base.swatches;
+	// The version's swatches, then the accent picked over them.
+	const [ surface, sidebar, ink, color, sidebarInk ] =
+		version?.swatches ?? base.swatches;
 	return {
 		...base,
 		id,
 		base: baseOf,
 		accent: accent?.name ?? '',
-		depth: depth?.name ?? '',
-		swatches: [
-			depth?.surface ?? surface,
-			depth?.sidebar ?? sidebar,
-			ink,
-			accent?.color ?? color,
-			sidebarInk,
-		],
+		version: version?.name ?? '',
+		swatches: [ surface, sidebar, ink, accent?.color ?? color, sidebarInk ],
 	};
 }
 
-// The id of a palette with an accent and a depth, either left out when
+// The id of a palette with an accent and a version, either left out when
 // empty. An accent that is the palette's own is no variant.
-export function variantId( base, accent = '', depth = '' ) {
+export function variantId( base, accent = '', version = '' ) {
 	const own = base.swatches?.[ 3 ];
 	const picked = base.accents?.find( ( entry ) => entry.name === accent );
 	const keepsAccent = picked && picked.color !== own;
-	return [ base.id, keepsAccent ? accent : '', depth ]
+	return [ base.id, keepsAccent ? accent : '', version ]
 		.filter( Boolean )
 		.join( VARIANT_SEPARATOR );
 }

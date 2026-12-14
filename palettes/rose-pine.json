@@ -17,32 +17,6 @@
 				"on-accent": "#faf4ed",
 				"danger": "#a7586f"
 			},
-			"accents": {
-				"iris": {
-					"accent": "#7c6794",
-					"on-accent": "#faf4ed"
-				},
-				"rose": {
-					"accent": "#a85855",
-					"on-accent": "#faf4ed"
-				},
-				"love": {
-					"accent": "#a6576e",
-					"on-accent": "#faf4ed"
-				},
-				"gold": {
-					"accent": "#9d6301",
-					"on-accent": "#faf4ed"
-				},
-				"pine": {
-					"accent": "#286983",
-					"on-accent": "#faf4ed"
-				},
-				"foam": {
-					"accent": "#3a7883",
-					"on-accent": "#faf4ed"
-				}
-			},
 			"options": {
 				"default": {
 					"bg": "#e1e0e8",
@@ -100,32 +74,6 @@
 				"accent": "#c4a7e7",
 				"on-accent": "#191724",
 				"danger": "#eb6f92"
-			},
-			"accents": {
-				"iris": {
-					"accent": "#c4a7e7",
-					"on-accent": "#191724"
-				},
-				"rose": {
-					"accent": "#ebbcba",
-					"on-accent": "#191724"
-				},
-				"love": {
-					"accent": "#eb6f92",
-					"on-accent": "#191724"
-				},
-				"gold": {
-					"accent": "#f6c177",
-					"on-accent": "#191724"
-				},
-				"pine": {
-					"accent": "#488aa5",
-					"on-accent": "#191724"
-				},
-				"foam": {
-					"accent": "#9ccfd8",
-					"on-accent": "#191724"
-				}
 			},
 			"options": {
 				"default": {

@@ -159,7 +159,7 @@
 					"on-accent": "#1e1e2e"
 				}
 			},
-			"depths": {
+			"versions": {
 				"frappe": {
 					"label": "Frappé",
 					"official": true,

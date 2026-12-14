@@ -17,36 +17,6 @@
 				"on-accent": "#fdf6e3",
 				"danger": "#cf2a30"
 			},
-			"accents": {
-				"aqua": {
-					"accent": "#07805a",
-					"on-accent": "#fdf6e3"
-				},
-				"green": {
-					"accent": "#687800",
-					"on-accent": "#fdf6e3"
-				},
-				"blue": {
-					"accent": "#1378a7",
-					"on-accent": "#fdf6e3"
-				},
-				"purple": {
-					"accent": "#b74495",
-					"on-accent": "#fdf6e3"
-				},
-				"red": {
-					"accent": "#d43034",
-					"on-accent": "#fdf6e3"
-				},
-				"orange": {
-					"accent": "#b55502",
-					"on-accent": "#fdf6e3"
-				},
-				"yellow": {
-					"accent": "#936803",
-					"on-accent": "#fdf6e3"
-				}
-			},
 			"options": {
 				"default": {
 					"bg": "#dce4e8",
@@ -105,37 +75,7 @@
 				"on-accent": "#2d353b",
 				"danger": "#e67e80"
 			},
-			"accents": {
-				"green": {
-					"accent": "#a7c080",
-					"on-accent": "#2d353b"
-				},
-				"aqua": {
-					"accent": "#83c092",
-					"on-accent": "#2d353b"
-				},
-				"blue": {
-					"accent": "#7fbbb3",
-					"on-accent": "#2d353b"
-				},
-				"purple": {
-					"accent": "#d699b6",
-					"on-accent": "#2d353b"
-				},
-				"red": {
-					"accent": "#e77f81",
-					"on-accent": "#2d353b"
-				},
-				"orange": {
-					"accent": "#e69875",
-					"on-accent": "#2d353b"
-				},
-				"yellow": {
-					"accent": "#dbbc7f",
-					"on-accent": "#2d353b"
-				}
-			},
-			"depths": {
+			"versions": {
 				"soft": {
 					"label": "Soft",
 					"official": true,

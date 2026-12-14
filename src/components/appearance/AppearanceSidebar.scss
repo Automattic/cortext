@@ -335,50 +335,6 @@
 		gap: 2px;
 	}
 
-	// A look's color variants, under its tile.
-	&__variants {
-		display: flex;
-		gap: $grid-unit-05;
-		margin: $grid-unit-05 0 0;
-		padding: 0;
-		border: 0;
-	}
-
-	&__variant label {
-		display: flex;
-		padding: 3px;
-		border-radius: 50%;
-		cursor: pointer;
-	}
-
-	&__variant-swatch {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		width: 20px;
-		height: 20px;
-		border-radius: 50%;
-		background: linear-gradient(90deg, var(--variant-light) 50%, var(--variant-dark) 50%);
-		box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.4);
-
-		&::after {
-			content: "";
-			width: 6px;
-			height: 6px;
-			border-radius: 50%;
-			background: var(--variant-accent);
-		}
-	}
-
-	&__variant .cortext-appearance__radio:checked + label {
-		box-shadow: inset 0 0 0 2px var(--cortext-text-strong);
-	}
-
-	&__variant .cortext-appearance__radio:focus-visible + label {
-		outline: 2px solid var(--wp-admin-theme-color, var(--cortext-accent));
-		outline-offset: 1px;
-	}
-
 	// Colors: the two palettes in use and the accent, in a card.
 	&__slots-card {
 		display: flex;

@@ -159,16 +159,6 @@
 					"on-accent": "#1e1e1e"
 				}
 			},
-			"depths": {
-				"black": {
-					"label": "Black",
-					"colors": {
-						"surface": "#000",
-						"sidebar": "#000",
-						"line": "#1e1e1e"
-					}
-				}
-			},
 			"options": {
 				"default": {
 					"bg": "#313131",

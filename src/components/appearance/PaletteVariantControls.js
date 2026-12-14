@@ -40,7 +40,7 @@ export function AccentControl( {
 
 	const sideWith = ( side, accent ) => {
 		const base = resolvePalette( palettes, side.base ?? side.id );
-		return variantId( base, accent, side.depth );
+		return variantId( base, accent, side.version );
 	};
 
 	return (
