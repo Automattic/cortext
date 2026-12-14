@@ -5,6 +5,11 @@ const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
 const { setColorScheme } = require( '../utils' );
 
+const COVER_PNG = Buffer.from(
+	'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAGklEQVR42mP8z8BQz0AEYBxVSFUBAAAcZgP9vyv3NwAAAABJRU5ErkJggg==',
+	'base64'
+);
+
 async function waitForEditorPost( page, postId ) {
 	await page.waitForFunction(
 		( expectedPostId ) =>
@@ -22,6 +27,7 @@ test.describe( 'Collection color', () => {
 		requestUtils,
 	} ) => {
 		let collection;
+		let cover;
 		try {
 			await setColorScheme( requestUtils, 'light' );
 			collection = await requestUtils.rest( {
@@ -90,8 +96,32 @@ test.describe( 'Collection color', () => {
 				params: { context: 'edit' },
 			} );
 			expect( stored.meta.cortext_collection_color ).toBe( other );
+
+			// A cover takes the band's place.
+			cover = await requestUtils.uploadMedia( {
+				name: 'collection-cover.png',
+				mimeType: 'image/png',
+				buffer: COVER_PNG,
+			} );
+			await page.evaluate(
+				( [ id, media ] ) =>
+					window.wp.data
+						.dispatch( 'core' )
+						.editEntityRecord( 'postType', 'crtxt_document', id, {
+							featured_media: media,
+						} ),
+				[ collection.id, cover.id ]
+			);
+			await expect( band ).toHaveCount( 0 );
 		} finally {
 			await setColorScheme( requestUtils, 'auto' );
+			if ( cover ) {
+				await requestUtils.rest( {
+					method: 'DELETE',
+					path: `/wp/v2/media/${ cover.id }`,
+					params: { force: true },
+				} );
+			}
 			if ( collection ) {
 				await requestUtils.rest( {
 					method: 'DELETE',

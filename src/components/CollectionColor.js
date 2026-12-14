@@ -69,9 +69,18 @@ export function CollectionColorControl( { postId, postType } ) {
 }
 
 // The band at the top of a collection, in its color. Palettes without hues
-// set no band height, so it takes no room then.
+// set no band height, so it takes no room then. A cover takes its place.
 export function CollectionBand( { postId, postType } ) {
 	const [ index ] = useCollectionColor( postId, postType );
+	const [ cover ] = useEntityProp(
+		'postType',
+		postType,
+		'featured_media',
+		postId
+	);
+	if ( Number( cover ) > 0 ) {
+		return null;
+	}
 	return (
 		<div
 			className="cortext-collection-band"
