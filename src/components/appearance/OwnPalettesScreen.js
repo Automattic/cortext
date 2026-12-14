@@ -1,6 +1,13 @@
 import { Button, DropdownMenu, Icon } from '@wordpress/components';
 import { __, sprintf } from '@wordpress/i18n';
-import { check, moreVertical, plus } from '@wordpress/icons';
+import {
+	check,
+	copy,
+	moreVertical,
+	pencil,
+	plus,
+	trash,
+} from '@wordpress/icons';
 
 import PaletteSwatches from './PaletteSwatches';
 
@@ -81,6 +88,7 @@ export default function OwnPalettesScreen( {
 										controls={ [
 											{
 												title: __( 'Edit', 'cortext' ),
+												icon: pencil,
 												onClick: () =>
 													onEdit( palette ),
 											},
@@ -89,6 +97,7 @@ export default function OwnPalettesScreen( {
 													'Duplicate',
 													'cortext'
 												),
+												icon: copy,
 												onClick: () =>
 													onDuplicate( palette ),
 											},
@@ -97,6 +106,7 @@ export default function OwnPalettesScreen( {
 													'Delete',
 													'cortext'
 												),
+												icon: trash,
 												onClick: () =>
 													onDelete( palette ),
 											},
