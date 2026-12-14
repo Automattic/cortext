@@ -15,7 +15,7 @@ export NVM_PLUGIN="automattic/nvm#$NVM_PLUGIN_VERSION"
 # The Mac job skips when every changed file is outside what it builds and packages
 # (see PLUGIN_INCLUDES in apps/desktop/scripts/build-snapshot.mjs). A path missing
 # from this list still runs the job. Keep scripts/strip-emoji-cdn-loader.js out:
-# webpack loads it.
+# webpack loads it. The snapshot also includes Markdown in seed-assets/.
 #
 # The Windows job reads nothing from the repository but .buildkite/.
 SKIP_DESKTOP=''
@@ -25,7 +25,8 @@ case "${BUILDKITE_PULL_REQUEST:-false}" in
   *)
     if [ "${BUILDKITE_SOURCE:-}" = webhook ] && [ -z "${BUILDKITE_TAG:-}" ]; then
       if pr_changed_files --all-match \
-        '*.md' 'docs/*' 'tests/*' '.github/*' 'playground/*' 'assets/wordpress-org/*' \
+        'README.md' 'CONTRIBUTING.md' 'SECURITY.md' 'apps/desktop/README.md' \
+        'docs/*' 'tests/*' '.github/*' 'playground/*' 'assets/wordpress-org/*' \
         'apps/desktop/tests/*' 'apps/desktop/scripts/*.test.mjs' 'apps/desktop/playwright.config.js' \
         '.distignore' '.prettierignore' '.prettierrc.js' '.wp-env*.json' '.wp-env-plugins/*' \
         'jest.config.js' 'phpcs.xml.dist' 'phpunit.xml.dist' 'playwright.config.js' \
