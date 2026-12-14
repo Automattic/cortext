@@ -69,21 +69,6 @@ export function familyMatches( family, search ) {
 	);
 }
 
-// A classic family's own names for its sides, as "Latte" and "Mocha", when
-// either says something the family's name doesn't; then both show, even
-// one that matches it ("Alucard" and "Dracula"). Null for "Gruvbox Light"
-// and "Gruvbox Dark".
-export function officialNames( family ) {
-	const light = family.light.official;
-	const dark = family.dark.official;
-	const isNew = ( name, scheme ) =>
-		name &&
-		! [ family.name, `${ family.name } ${ scheme }` ].includes( name );
-	return isNew( light, 'Light' ) || isNew( dark, 'Dark' )
-		? { light, dark }
-		: null;
-}
-
 // Cortext's families first, then those of a look, in the looks' order,
 // then the rest by name.
 export function sortFamilies( families, looks ) {

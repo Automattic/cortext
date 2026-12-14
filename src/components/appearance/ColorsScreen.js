@@ -2,6 +2,7 @@ import {
 	Button,
 	Icon,
 	SearchControl,
+	SelectControl,
 	ToggleControl,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalToggleGroupControl as ToggleGroupControl,
@@ -21,7 +22,6 @@ import SummaryRow from './SummaryRow';
 import { moonIcon, sunIcon } from '../colorSchemeOptions';
 import {
 	familyMatches,
-	officialNames,
 	paletteFamilies,
 	sortFamilies,
 } from '../../theming/looks';
@@ -79,17 +79,7 @@ export function FamilySwatches( { light, dark } ) {
 
 // One row of a list, as a radio: a swatch, the name, and a check when it's
 // the one in use.
-function Choice( {
-	name,
-	id,
-	label,
-	detail,
-	spoken,
-	sides,
-	isSelected,
-	onPick,
-	children,
-} ) {
+function Choice( { name, id, label, sides, isSelected, onPick, children } ) {
 	return (
 		<Item
 			className={ `cortext-appearance__choice${
@@ -109,20 +99,7 @@ function Choice( {
 				<span className="cortext-appearance__choice-text">
 					<span className="cortext-appearance__choice-name">
 						{ label }
-						{ spoken ? (
-							<span className="screen-reader-text">
-								{ spoken }
-							</span>
-						) : null }
 					</span>
-					{ detail ? (
-						<span
-							className="cortext-appearance__choice-detail"
-							aria-hidden={ spoken ? 'true' : undefined }
-						>
-							{ detail }
-						</span>
-					) : null }
 				</span>
 				{ isSelected ? (
 					<Icon
@@ -253,6 +230,10 @@ const VARIANT_LABELS = {
 // The side's own form among its versions has no version name.
 const OWN_FORM = 'default';
 
+// How many letters the options' names may add up to and still fit side by
+// side in the sidebar.
+const MAX_SIDE_BY_SIDE = 22;
+
 // The versions of the palette in use on a side, under its row: the side's
 // own form first ("Default", "Mocha"), then "Deep", "Black"... Changing one
 // keeps the accent picked.
@@ -263,9 +244,41 @@ function Variants( { scheme, palette, palettes, onPick } ) {
 	}
 	const labels =
 		VARIANT_LABELS[ base.versionsKind ] ?? VARIANT_LABELS.background;
+	const options = [
+		{
+			value: OWN_FORM,
+			label: base.versionsDefault || __( 'Default', 'cortext' ),
+		},
+		...base.versions.map( ( version ) => ( {
+			value: version.name,
+			label: version.label,
+		} ) ),
+	];
+	const control = {
+		label: labels[ scheme ],
+		hideLabelFromVision: true,
+		value: palette.version || OWN_FORM,
+		onChange: ( version ) =>
+			onPick(
+				variantId(
+					base,
+					palette.accent ?? '',
+					version === OWN_FORM ? '' : version
+				)
+			),
+		__next40pxDefaultSize: true,
+		__nextHasNoMarginBottom: true,
+	};
+	// Side by side while the names fit the sidebar, as Cortext's do; long
+	// ones, as Catppuccin's flavors, go in a select.
+	const fits =
+		options.reduce(
+			( length, option ) => length + option.label.length,
+			0
+		) <= MAX_SIDE_BY_SIDE;
 	return (
 		<div className="cortext-appearance__variants">
-			{ /* The group's name is text; the side's icon goes beside it. */ }
+			{ /* The control's name is text; the side's icon goes beside it. */ }
 			<span
 				className="cortext-appearance__variant-label"
 				aria-hidden="true"
@@ -276,35 +289,19 @@ function Variants( { scheme, palette, palettes, onPick } ) {
 				/>
 				{ labels[ scheme ] }
 			</span>
-			<ToggleGroupControl
-				label={ labels[ scheme ] }
-				hideLabelFromVision
-				value={ palette.version || OWN_FORM }
-				onChange={ ( version ) =>
-					onPick(
-						variantId(
-							base,
-							palette.accent ?? '',
-							version === OWN_FORM ? '' : version
-						)
-					)
-				}
-				isBlock
-				__next40pxDefaultSize
-				__nextHasNoMarginBottom
-			>
-				<ToggleGroupControlOption
-					value={ OWN_FORM }
-					label={ base.versionsDefault || __( 'Default', 'cortext' ) }
-				/>
-				{ base.versions.map( ( version ) => (
-					<ToggleGroupControlOption
-						key={ version.name }
-						value={ version.name }
-						label={ version.label }
-					/>
-				) ) }
-			</ToggleGroupControl>
+			{ fits ? (
+				<ToggleGroupControl { ...control } isBlock>
+					{ options.map( ( option ) => (
+						<ToggleGroupControlOption
+							key={ option.value }
+							value={ option.value }
+							label={ option.label }
+						/>
+					) ) }
+				</ToggleGroupControl>
+			) : (
+				<SelectControl { ...control } options={ options } />
+			) }
 		</div>
 	);
 }
@@ -478,12 +475,6 @@ export default function ColorsScreen( {
 	const count =
 		found.yours.length + found.cortext.length + found.classic.length;
 
-	const detailOf = ( family ) => {
-		const names = officialNames( family );
-		return names
-			? [ names.light, names.dark ].filter( Boolean ).join( ' · ' )
-			: '';
-	};
 	// A family's sides as they'd look: the ones in use keep their version
 	// and accent.
 	const sidesOf = ( family ) =>
@@ -519,7 +510,6 @@ export default function ColorsScreen( {
 				<MixRow
 					key={ family.light.id }
 					label={ family.name }
-					detail={ detailOf( family ) }
 					sides={ sidesOf( family ) }
 					pressed={ {
 						light: ids.light === family.light.id,
@@ -537,24 +527,12 @@ export default function ColorsScreen( {
 		const isSelected = shownSides.every(
 			( scheme ) => ids[ scheme ] === family[ scheme ].id
 		);
-		const names = officialNames( family );
 		return (
 			<Choice
 				key={ family.light.id }
 				name="cortext-family"
 				id={ `cortext-family-${ family.light.id }` }
 				label={ family.name }
-				detail={ detailOf( family ) }
-				spoken={
-					names
-						? sprintf(
-								/* translators: 1: official name of the light side, 2: of the dark side. */
-								__( ', light %1$s, dark %2$s', 'cortext' ),
-								names.light || family.name,
-								names.dark || family.name
-						  )
-						: ''
-				}
 				sides={ sidesOf( family ) }
 				isSelected={ isSelected }
 				onPick={ () => {
