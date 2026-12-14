@@ -552,9 +552,9 @@ final class Test_Theming_Themes extends BaseTestCase {
 
 		$this->assertStringContainsString( ':root,:root[data-cortext-interface="cortext"],:root[data-cortext-interface="cortext"] :is(.cortext-sidebar,.cortext-topbar){--cortext-shell-font-family:', $css );
 		// A choice becomes what it draws.
-		$this->assertMatchesRegularExpression( '/:root\[data-cortext-interface="compact"\][^{]*\{[^}]*--cortext-row-selected-shadow:inset 3px 0 0 var\(--cortext-accent\);/', $css );
+		$this->assertMatchesRegularExpression( '/:root\[data-cortext-interface="gazette"\][^{]*\{[^}]*--cortext-row-selected-decoration:underline 2px var\(--cortext-accent\);/', $css );
 		$this->assertStringNotContainsString( '--cortext-selected-style:', $css );
-		$this->assertMatchesRegularExpression( '/:root\[data-cortext-interface="rounded"\][^{]*\{[^}]*--cortext-shell-radius:10px;/', $css );
+		$this->assertMatchesRegularExpression( '/:root\[data-cortext-interface="margin"\][^{]*\{[^}]*--cortext-shell-radius:6px;/', $css );
 		// A toggle that's on is filled, or tinted with a ring in the accent.
 		$this->assertMatchesRegularExpression( '/:root\[data-cortext-interface="console"\][^{]*\{[^}]*--cortext-toggle-text:var\(--cortext-on-strong\);/', $css );
 		$this->assertMatchesRegularExpression( '/:root\[data-cortext-interface="cortext"\][^{]*\{[^}]*--cortext-toggle-ring:inset 0 0 0 1\.5px var\(--cortext-accent\);/', $css );
@@ -563,7 +563,8 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertMatchesRegularExpression( '/:root\[data-cortext-interface="doodle"\][^{]*\{[^}]*--cortext-control-label-transform:none;/', $css );
 
 		$interfaces = array_column( Themes::client_data( 0 )['interfaces'], null, 'id' );
-		$this->assertSame( 'pronounced', $interfaces['rounded']['corners'] );
+		$this->assertSame( 'none', $interfaces['console']['corners'] );
+		$this->assertSame( array( 'cortext', 'wordpress', 'margin', 'doodle', 'console', 'gazette' ), array_keys( $interfaces ) );
 	}
 
 	public function test_bundled_fonts_are_declared(): void {

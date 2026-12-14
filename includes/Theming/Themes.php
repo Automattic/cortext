@@ -94,8 +94,6 @@ final class Themes {
 
 	private const NEWSREADER = 'Newsreader, Charter, Georgia, serif';
 
-	private const UI_ROUNDED = 'ui-rounded, ' . self::INTER_TIGHT;
-
 	private const UI_SANS = 'ui-sans-serif, ' . self::SYSTEM_FONT;
 
 	private const VIRGIL = 'Virgil, "Comic Sans MS", "Segoe Print", ' . self::SYSTEM_FONT;
@@ -950,87 +948,6 @@ final class Themes {
 					'scrim'                   => 'rgba(20, 18, 15, 0.45)',
 				),
 			),
-			'compact'               => array(
-				'label'       => __( 'Compact', 'cortext' ),
-				'description' => __( 'Dense rows, an accent bar on the current item', 'cortext' ),
-				'corners'     => 'subtle',
-				'tokens'      => array(
-					'shell-font-family'       => self::SYSTEM_FONT,
-					'shell-font-size'         => '12px',
-					'title-font-family'       => self::SYSTEM_FONT,
-					'title-weight'            => '600',
-					'shell-radius'            => '3px',
-					'surface-radius'          => '4px',
-					'row-radius'              => '0',
-					'button-radius'           => '3px',
-					'topbar-height'           => '36px',
-					'row-height'              => '24px',
-					'shell-border-width'      => '1px',
-					'topbar-style'            => 'surface',
-					'topbar-divider'          => 'line',
-					'selected-style'          => 'bar',
-					'selected-weight'         => '600',
-					'selected-icon'           => 'inherit',
-					'section-title-transform' => 'uppercase',
-					'section-title-size'      => '10px',
-					'section-title-weight'    => '700',
-					'section-title-tracking'  => '0.08em',
-					'section-title-color'     => 'muted',
-					'section-title-font'      => 'shell',
-					'control-label'           => 'sentence',
-					'panel-title'             => 'section',
-					'button-secondary'        => 'tint',
-					'button-weight'           => '500',
-					'button-toggle'           => 'tint',
-					'button-shadow'           => 'none',
-					'field-style'             => 'outline',
-					'menu-highlight'          => 'accent',
-					'popover-shadow'          => '0 0 0 1px var(--cortext-chrome-border), 0 2px 6px rgba(0, 0, 0, 0.08)',
-					'modal-shadow'            => '0 0 0 1px var(--cortext-chrome-border), 0 8px 20px rgba(0, 0, 0, 0.12)',
-					'scrim'                   => 'rgba(0, 0, 0, 0.2)',
-				),
-			),
-			'rounded'               => array(
-				'label'       => __( 'Rounded', 'cortext' ),
-				'description' => __( 'Rounded type, pill buttons and current item, roomy', 'cortext' ),
-				'corners'     => 'pronounced',
-				'tokens'      => array(
-					'shell-font-family'       => self::UI_ROUNDED,
-					'shell-font-size'         => '14px',
-					'title-font-family'       => self::UI_ROUNDED,
-					'title-weight'            => '650',
-					'shell-radius'            => '10px',
-					'surface-radius'          => '18px',
-					'row-radius'              => '999px',
-					'button-radius'           => '999px',
-					'topbar-height'           => '60px',
-					'row-height'              => '36px',
-					'shell-border-width'      => '1px',
-					'topbar-style'            => 'surface',
-					'topbar-divider'          => 'none',
-					'selected-style'          => 'pill',
-					'selected-weight'         => '600',
-					'selected-icon'           => 'inherit',
-					'section-title-transform' => 'none',
-					'section-title-size'      => '13px',
-					'section-title-weight'    => '650',
-					'section-title-tracking'  => '0',
-					'section-title-color'     => 'strong',
-					'section-title-font'      => 'shell',
-					'control-label'           => 'sentence',
-					'panel-title'             => 'section',
-					'button-secondary'        => 'tint',
-					'button-weight'           => '600',
-					'button-toggle'           => 'tint',
-					'button-shadow'           => 'none',
-					'field-style'             => 'fill',
-					'menu-highlight'          => 'tint',
-					'popover-shadow'          => '0 0 0 1px var(--cortext-chrome-border), 0 12px 32px rgba(0, 0, 0, 0.12)',
-					'modal-shadow'            => '0 24px 64px rgba(0, 0, 0, 0.18)',
-					'scrim'                   => 'rgba(0, 0, 0, 0.3)',
-				),
-			),
-
 		);
 	}
 
@@ -1894,8 +1811,6 @@ final class Themes {
 		$selected = array(
 			'fill'      => array( 'var(--cortext-state-selected)', $strong, 'inset 0 1px 0 var(--cortext-state-selected-highlight)', 'none' ),
 			'accent'    => array( $accent, 'var(--cortext-accent-contrast)', 'none', 'none' ),
-			'bar'       => array( 'var(--cortext-state-hover)', $strong, 'inset 3px 0 0 ' . $accent, 'none' ),
-			'pill'      => array( 'color-mix(in srgb, var(--cortext-accent) 18%, transparent)', $strong, 'none', 'none' ),
 			'underline' => array( 'transparent', $strong, 'none', 'underline 2px ' . $accent ),
 			'outline'   => array( 'transparent', $strong, "inset 0 0 0 $line $strong", 'none' ),
 		);

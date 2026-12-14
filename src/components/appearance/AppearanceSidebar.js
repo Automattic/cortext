@@ -431,7 +431,6 @@ export default function AppearanceSidebar( { onBack } ) {
 		content = (
 			<InterfaceSection
 				interfaces={ interfaces }
-				looks={ looks }
 				swatches={ shownSwatches }
 				primary={ shownPrimary }
 				selected={ shell }

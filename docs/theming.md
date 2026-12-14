@@ -72,8 +72,8 @@ side while it's open. An accent applies to both sides; a side without it
 keeps its own (`PaletteVariantControls.js`). Either one counts as
 changing the look's colors. "Your palettes", a level further down, is
 where palettes of your own are made, edited, duplicated and deleted.
-Interface lists the interface styles as tiles drawn in the colors in use,
-those of a look first.
+Interface lists the six interface styles, one per look, as tiles drawn
+in the colors in use.
 
 The choices are saved to the user's account (the `cortext_appearance` user
 meta, through `/wp/v2/users/me`), so they follow them to any browser. A
@@ -217,7 +217,7 @@ way.
   `data-cortext-interface`. They also make choices: how the top bar looks
   (the document's surface, or the sidebar's ink) and the line under it,
   how the current item in the sidebar is marked (a tint, a solid accent,
-  a bar, a pill, an outline or an underline), how section titles read,
+  an outline or an underline), how section titles read,
   how WordPress's secondary buttons, fields and menus look, how a toggle
   that's on looks (filled in the strong ink, or tinted with a ring and
   icon in the accent, since a tint alone doesn't reach 3:1), and whether
