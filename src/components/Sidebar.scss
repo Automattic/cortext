@@ -168,8 +168,21 @@
 		align-items: stretch;
 	}
 
-	&__settings-title {
-		width: 100%;
+	// A view's header: the way back beside its title, as in Global Styles.
+	&__screen-header {
+		min-height: $grid-unit-50;
+		padding: $grid-unit-10 $grid-unit-05 0;
+	}
+
+	&__screen-title {
+		margin: 0;
+		overflow: hidden;
+		color: var(--cortext-text-strong);
+		font-size: 15px;
+		font-weight: 600;
+		line-height: 1.4;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	&__quick-action-label {

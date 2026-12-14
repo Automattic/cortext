@@ -1,8 +1,9 @@
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { Button, Icon } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
-import { brush, chevronLeft, globe, plugins, upload } from '@wordpress/icons';
+import { brush, globe, plugins, upload } from '@wordpress/icons';
 
+import SidebarScreenHeader from './SidebarScreenHeader';
 import {
 	SETTINGS_EXPERIMENTS_URI,
 	SETTINGS_IMPORT_URI,
@@ -73,19 +74,11 @@ export default function SidebarSettingsNav( {
 			className="cortext-sidebar__quick-actions cortext-sidebar__settings-nav"
 			aria-label={ __( 'Settings', 'cortext' ) }
 		>
-			<Button
-				className="cortext-sidebar__quick-action cortext-sidebar__settings-back"
-				label={ __( 'Back', 'cortext' ) }
-				onClick={ onBack }
-			>
-				<Icon icon={ chevronLeft } size={ 16 } />
-				{ ! collapsed && <span>{ __( 'Back', 'cortext' ) }</span> }
-			</Button>
-			{ ! collapsed && (
-				<h2 className="cortext-sidebar__section-title cortext-sidebar__settings-title">
-					{ __( 'Settings', 'cortext' ) }
-				</h2>
-			) }
+			<SidebarScreenHeader
+				title={ __( 'Settings', 'cortext' ) }
+				onBack={ onBack }
+				isCollapsed={ collapsed }
+			/>
 			{ items.slice( 0, 1 ).map( renderItem ) }
 			{ /* Appearance opens over the page you were on, not as a route. */ }
 			<Button

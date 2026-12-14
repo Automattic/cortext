@@ -193,9 +193,7 @@ test.describe( 'Cortext shell', () => {
 
 			// Back on Colors, the slots say what each side has, and the
 			// preview is Cortext as it is.
-			await appearance
-				.getByRole( 'button', { name: 'Colors', exact: true } )
-				.click();
+			await appearance.getByRole( 'button', { name: 'Back' } ).click();
 			await expect(
 				appearance.getByRole( 'button', { name: /^Dark/ } )
 			).toHaveText( /Dracula/ );
@@ -279,9 +277,7 @@ test.describe( 'Cortext shell', () => {
 				'#131416'
 			);
 			// The family stays picked.
-			await appearance
-				.getByRole( 'button', { name: 'Colors', exact: true } )
-				.click();
+			await appearance.getByRole( 'button', { name: 'Back' } ).click();
 			await expect(
 				appearance.getByRole( 'radio', {
 					name: 'Cortext',
@@ -405,7 +401,7 @@ test.describe( 'Cortext shell', () => {
 			// It's managed under Your palettes, and on Colors it fills its
 			// side's slot and is listed when the slot opens.
 			await expect( appearance.getByText( 'Paper' ) ).toBeVisible();
-			await appearance.getByRole( 'button', { name: 'Colors' } ).click();
+			await appearance.getByRole( 'button', { name: 'Back' } ).click();
 			const slot = appearance.getByRole( 'button', { name: /Paper/ } );
 			await expect( slot ).toBeVisible();
 			await slot.click();

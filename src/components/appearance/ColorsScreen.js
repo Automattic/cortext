@@ -1,7 +1,15 @@
-import { Button, Icon, SearchControl } from '@wordpress/components';
+import {
+	Button,
+	Icon,
+	SearchControl,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalItem as Item,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalItemGroup as ItemGroup,
+} from '@wordpress/components';
 import { useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
-import { check, chevronRight } from '@wordpress/icons';
+import { check } from '@wordpress/icons';
 
 import { AccentControl } from './PaletteVariantControls';
 import SummaryRow from './SummaryRow';
@@ -77,7 +85,7 @@ function Choice( {
 	onPick,
 } ) {
 	return (
-		<div
+		<Item
 			className={ `cortext-appearance__choice${
 				isSelected ? ' is-selected' : ''
 			}${ isVersion ? ' is-version' : '' }` }
@@ -118,7 +126,7 @@ function Choice( {
 					/>
 				) : null }
 			</label>
-		</div>
+		</Item>
 	);
 }
 
@@ -126,7 +134,9 @@ function Group( { title, children } ) {
 	return (
 		<div className="cortext-appearance__list-group">
 			<h4 className="cortext-appearance__subtitle">{ title }</h4>
-			<div className="cortext-appearance__choices">{ children }</div>
+			<ItemGroup className="cortext-appearance__choices">
+				{ children }
+			</ItemGroup>
 		</div>
 	);
 }
@@ -216,7 +226,6 @@ export default function ColorsScreen( {
 	setPalette,
 	setPalettes,
 	shownScheme,
-	onOpen,
 } ) {
 	const [ search, setSearch ] = useState( '' );
 	const families = useFamilies( palettes );
@@ -226,37 +235,38 @@ export default function ColorsScreen( {
 	const sameFamily = isOneFamily( light, dark );
 
 	const slot = ( scheme, palette ) => (
-		<button
-			type="button"
-			className="cortext-appearance__slot"
-			data-opens={ scheme }
-			onClick={ () => onOpen( scheme ) }
-		>
-			<ListSwatch sides={ [ sideColors( palette.swatches ) ] } />
-			<span className="cortext-appearance__choice-text">
-				<span className="cortext-appearance__slot-side">
-					<Icon
-						icon={ scheme === 'light' ? sunIcon : moonIcon }
-						size={ 12 }
-					/>
-					{ scheme === 'light'
-						? __( 'Light', 'cortext' )
-						: __( 'Dark', 'cortext' ) }
+		<SummaryRow
+			path={ `/colors/${ scheme }` }
+			visual={
+				<ListSwatch sides={ [ sideColors( palette.swatches ) ] } />
+			}
+			label={
+				<span className="cortext-appearance__slot-text">
+					<span className="cortext-appearance__slot-side">
+						<Icon
+							icon={ scheme === 'light' ? sunIcon : moonIcon }
+							size={ 12 }
+						/>
+						{ scheme === 'light'
+							? __( 'Light', 'cortext' )
+							: __( 'Dark', 'cortext' ) }
+					</span>
+					<span className="cortext-appearance__slot-name">
+						{ slotName( palette, families ) }
+					</span>
 				</span>
-				<span className="cortext-appearance__choice-name">
-					{ slotName( palette, families ) }
-				</span>
-			</span>
-			{ resolved === scheme ? (
-				<span className="cortext-appearance__now">
-					{
-						/* translators: Marks the palette Cortext uses right now. */
-						__( 'Now', 'cortext' )
-					}
-				</span>
-			) : null }
-			<Icon icon={ chevronRight } size={ 20 } />
-		</button>
+			}
+			badge={
+				resolved === scheme ? (
+					<span className="cortext-appearance__now">
+						{
+							/* translators: Marks the palette Cortext uses right now. */
+							__( 'Now', 'cortext' )
+						}
+					</span>
+				) : null
+			}
+		/>
 	);
 
 	const needle = search.trim().toLowerCase();
@@ -339,10 +349,10 @@ export default function ColorsScreen( {
 	return (
 		<>
 			<div className="cortext-appearance__section">
-				<div className="cortext-appearance__slots">
+				<ItemGroup className="cortext-appearance__slots">
 					{ light ? slot( 'light', light ) : null }
 					{ dark ? slot( 'dark', dark ) : null }
-				</div>
+				</ItemGroup>
 				{ preference === 'auto' ? (
 					<p className="cortext-appearance__description">
 						{ __(
@@ -398,14 +408,13 @@ export default function ColorsScreen( {
 					/>
 				) }
 			</div>
-			<div className="cortext-appearance__footer">
+			<ItemGroup>
 				<SummaryRow
+					path="/colors/own"
 					label={ __( 'Your palettes', 'cortext' ) }
 					value={ own.length ? String( own.length ) : '' }
-					opens="own"
-					onClick={ () => onOpen( 'own' ) }
 				/>
-			</div>
+			</ItemGroup>
 		</>
 	);
 }
