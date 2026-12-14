@@ -16,4 +16,18 @@
 	.components-circular-option-picker__swatches {
 		gap: $grid-unit-10;
 	}
+
+	// WordPress sets the 24px check 2px in, to center it on its 28px
+	// swatch; on these it fills the swatch.
+	.components-circular-option-picker__option-wrapper > svg {
+		top: 0;
+		left: 0;
+	}
+
+	// WordPress rings a swatch on any focus, a click's too, and at this
+	// size the ring outweighs the swatch. Only the keyboard's focus shows
+	// it; the check marks the one picked.
+	.components-circular-option-picker__option:focus:not(:focus-visible)::after {
+		content: none;
+	}
 }
