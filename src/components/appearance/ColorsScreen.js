@@ -201,10 +201,26 @@ export function isOneFamily( light, dark ) {
 
 const SIDES = [ 'light', 'dark' ];
 
-// While you're on Colors, the preview shows the side you last changed, or
-// what's in use when a change touches both.
-const previewSide = ( scheme ) =>
-	updateAppearanceState( { previewScheme: scheme } );
+const previewSide = ( scheme, palette ) =>
+	updateAppearanceState( {
+		previewScheme: scheme,
+		previewPalettes: palette ? { [ scheme ]: palette } : {},
+	} );
+
+// A side's own controls preview it while the pointer is over them or the
+// focus is in them: the palette a sun or a moon would use, or the side in
+// use for its versions. The preview goes back to the mode Cortext is in as
+// soon as you leave them, whether you picked something or not.
+const peekAt = ( scheme, palette ) => ( {
+	onMouseEnter: () => previewSide( scheme, palette ),
+	onMouseLeave: () => previewSide( null ),
+	onFocus: () => previewSide( scheme, palette ),
+	onBlur: ( event ) => {
+		if ( ! event.currentTarget.contains( event.relatedTarget ) ) {
+			previewSide( null );
+		}
+	},
+} );
 
 // What a family's versions change, named for each side, as the control's
 // label: "Dark background", "Contrast in light".
@@ -277,7 +293,7 @@ function Variants( { scheme, palette, palettes, onPick } ) {
 			0
 		) <= MAX_SIDE_BY_SIDE;
 	return (
-		<div className="cortext-appearance__variants">
+		<div className="cortext-appearance__variants" { ...peekAt( scheme ) }>
 			{ /* The control's name is text; the side's icon goes beside it. */ }
 			<span
 				className="cortext-appearance__variant-label"
@@ -314,6 +330,7 @@ function MixRow( {
 	sides,
 	pressed,
 	onUse,
+	previews,
 	schemes = SIDES,
 	children,
 } ) {
@@ -357,6 +374,7 @@ function MixRow( {
 							}
 							isPressed={ pressed[ scheme ] }
 							onClick={ () => onUse( scheme ) }
+							{ ...peekAt( scheme, previews[ scheme ] ) }
 						/>
 					) : (
 						<span
@@ -497,10 +515,7 @@ export default function ColorsScreen( {
 					scheme={ scheme }
 					palette={ inUse[ scheme ] }
 					palettes={ palettes }
-					onPick={ ( id ) => {
-						setPalette( id );
-						previewSide( scheme );
-					} }
+					onPick={ setPalette }
 				/>
 			) );
 
@@ -515,9 +530,16 @@ export default function ColorsScreen( {
 						light: ids.light === family.light.id,
 						dark: ids.dark === family.dark.id,
 					} }
-					onUse={ ( scheme ) => {
-						setPalette( family[ scheme ].id );
-						previewSide( scheme );
+					onUse={ ( scheme ) => setPalette( family[ scheme ].id ) }
+					previews={ {
+						light:
+							ids.light === family.light.id
+								? lightPalette
+								: family.light.id,
+						dark:
+							ids.dark === family.dark.id
+								? darkPalette
+								: family.dark.id,
 					} }
 				>
 					{ variantsOf( family ) }
@@ -561,10 +583,8 @@ export default function ColorsScreen( {
 						? darkPalette
 						: lightPalette ) === palette.id,
 			} }
-			onUse={ ( scheme ) => {
-				setPalette( palette.id );
-				previewSide( scheme );
-			} }
+			onUse={ () => setPalette( palette.id ) }
+			previews={ { [ palette.scheme ]: palette.id } }
 		/>
 	);
 

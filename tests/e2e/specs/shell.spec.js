@@ -193,7 +193,7 @@ test.describe( 'Cortext shell', () => {
 			).toBe( '#282a36' );
 			await expect(
 				page.locator( '.cortext-appearance-preview__note' )
-			).toHaveText( 'Showing dark' );
+			).toHaveText( 'Previewing dark while you choose' );
 
 			await expect(
 				appearance.locator( '.cortext-appearance__description' ).first()

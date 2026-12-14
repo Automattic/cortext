@@ -71,8 +71,10 @@ named for what they change: the family's `versionsKind` (`background`,
 dark", and `versionsDefault` names the side's own form ("Mocha").
 "Mix light and dark" picks each side apart instead: every row gets a sun
 and a moon. Palettes of your own, made for one side, are always listed
-with only theirs, and using one turns Mix on. While you're on Colors the preview shows the side you last
-changed. With Mode set to Light or Dark only that side ever shows, so
+with only theirs, and using one turns Mix on. A side's own controls (its versions, a sun or a moon) preview that side
+while the pointer is over them or the focus is in them, with "Previewing
+dark while you choose" in the preview bar, and the preview goes back to
+the mode Cortext is in as soon as you leave them. With Mode set to Light or Dark only that side ever shows, so
 Colors leaves out Mix and the other side's versions and palettes of your
 own, and says so; picking a palette still sets both sides. Any of these counts as changing the look's colors. "New palette"
 starts one of your own; "Manage your palettes", a level down, edits,

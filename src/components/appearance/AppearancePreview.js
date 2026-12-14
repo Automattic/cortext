@@ -22,7 +22,9 @@ const SamplePage = lazy( () => import( './SamplePage' ) );
 // When published documents have the Cortext look, "As published" shows the
 // document as readers see it.
 export default function AppearancePreview() {
-	const { store } = useAppearance();
+	const { store, resolved } = useAppearance();
+	// Only a preview of the side Cortext isn't in says so.
+	const isPeeking = store.previewScheme && store.previewScheme !== resolved;
 
 	if ( ! store.isOpen ) {
 		return null;
@@ -64,7 +66,7 @@ export default function AppearancePreview() {
 						{ __( 'As published', 'cortext' ) }
 					</Button>
 				) : null }
-				{ store.previewScheme ? (
+				{ isPeeking ? (
 					<span className="cortext-appearance-preview__note">
 						<Icon
 							icon={
@@ -75,8 +77,14 @@ export default function AppearancePreview() {
 							size={ 16 }
 						/>
 						{ store.previewScheme === 'dark'
-							? __( 'Showing dark', 'cortext' )
-							: __( 'Showing light', 'cortext' ) }
+							? __(
+									'Previewing dark while you choose',
+									'cortext'
+							  )
+							: __(
+									'Previewing light while you choose',
+									'cortext'
+							  ) }
 					</span>
 				) : null }
 			</div>

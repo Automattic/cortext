@@ -233,7 +233,10 @@ function PreviewFollowsScreen() {
 	const { location } = useNavigator();
 	useEffect( () => {
 		if ( location.path !== '/colors/own/edit' ) {
-			updateAppearanceState( { previewScheme: null } );
+			updateAppearanceState( {
+				previewScheme: null,
+				previewPalettes: {},
+			} );
 		}
 	}, [ location.path ] );
 	return null;
@@ -565,7 +568,7 @@ export default function AppearanceSidebar( { onBack } ) {
 									setPalette={ setPalette }
 									setPalettes={ setPalettes }
 									onNew={ () => {
-										setEditing( { scheme: shown.scheme } );
+										setEditing( { scheme: resolved } );
 										goTo( '/colors/own/edit' );
 									} }
 								/>
@@ -582,7 +585,7 @@ export default function AppearanceSidebar( { onBack } ) {
 									lightPalette={ lightPalette }
 									darkPalette={ darkPalette }
 									onNew={ () => {
-										setEditing( { scheme: shown.scheme } );
+										setEditing( { scheme: resolved } );
 										goTo( '/colors/own/edit' );
 									} }
 									onEdit={ ( palette ) => {
