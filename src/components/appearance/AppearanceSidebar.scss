@@ -676,6 +676,16 @@
 		}
 	}
 
+	// The site's theme, as it presents itself, for "Like your site".
+	&__theme-shot {
+		display: block;
+		width: 100%;
+		max-width: 200px;
+		margin-inline-start: $grid-unit-30;
+		border-radius: $radius-small;
+		box-shadow: 0 0 0 $border-width var(--cortext-chrome-border);
+	}
+
 	&__published-palettes {
 		display: flex;
 		flex-direction: column;
