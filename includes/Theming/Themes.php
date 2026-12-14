@@ -799,7 +799,7 @@ final class Themes {
 			),
 			'margin'                => array(
 				'label'       => __( 'Margin', 'cortext' ),
-				'description' => __( 'Soft and borderless: filled fields, quiet headings', 'cortext' ),
+				'description' => __( 'Soft and quiet: filled fields, outlined buttons, gray selection', 'cortext' ),
 				'corners'     => 'moderate',
 				'tokens'      => array(
 					'shell-font-family'       => self::UI_SANS,
@@ -825,7 +825,7 @@ final class Themes {
 					'section-title-color'     => 'muted',
 					'control-label'           => 'sentence',
 					'panel-title'             => 'plain',
-					'button-secondary'        => 'ghost',
+					'button-secondary'        => 'outline-soft',
 					'button-weight'           => '500',
 					'button-toggle'           => 'tint',
 					'button-shadow'           => 'none',
@@ -877,7 +877,7 @@ final class Themes {
 			),
 			'console'               => array(
 				'label'       => __( 'Console', 'cortext' ),
-				'description' => __( 'Monospace, square corners, solid accent on the current item', 'cortext' ),
+				'description' => __( 'Monospace, square corners, a tint on the current item', 'cortext' ),
 				'corners'     => 'none',
 				'tokens'      => array(
 					'shell-font-family'       => self::MONONOKI,
@@ -893,7 +893,7 @@ final class Themes {
 					'shell-border-width'      => '1px',
 					'topbar-style'            => 'surface',
 					'topbar-divider'          => 'line',
-					'selected-style'          => 'accent',
+					'selected-style'          => 'fill',
 					'selected-weight'         => '700',
 					'selected-icon'           => 'inherit',
 					'section-title-transform' => 'none',
@@ -944,7 +944,7 @@ final class Themes {
 					'panel-title'             => 'section',
 					'button-secondary'        => 'outline',
 					'button-weight'           => '600',
-					'button-toggle'           => 'fill',
+					'button-toggle'           => 'tint',
 					'button-shadow'           => 'none',
 					'field-style'             => 'underline',
 					'menu-highlight'          => 'tint',
@@ -1645,7 +1645,7 @@ final class Themes {
 			),
 			'quote-style'     => array(
 				'bar'       => array( $quote => "padding-left:1em;border-left:3px solid $strong" ),
-				'accent'    => array( $quote => "padding-left:1em;border-left:2px solid $accent;font-size:1.15em;line-height:1.45" ),
+				'accent'    => array( $quote => "padding-left:1em;border-left:2px solid $accent" ),
 				'marks'     => array(
 					$quote           => 'position:relative;padding-left:1.4em',
 					"$quote::before" => "content:\"\\201C\";position:absolute;left:0;top:-.15em;font-family:var(--cortext-font-display);font-size:2.6em;line-height:1;color:$accent;font-style:normal",
@@ -1737,6 +1737,8 @@ final class Themes {
 
 		// What every style shares, then the choices, then the variations.
 		$base       = array(
+			// Room under the document's title before its first block.
+			'.wp-block-post-title'                    => 'margin-block-end:.75em',
 			$quote                                    => "margin-inline:0;border:0;padding:0;color:$strong",
 			":is($inline,$pre)"                       => 'font-family:' . self::MONONOKI . ';font-size:.88em',
 			$pre                                      => 'padding:.8em 1em;overflow:auto;border-radius:min(var(--cortext-image-radius),6px)',
@@ -1847,7 +1849,14 @@ final class Themes {
 			'tint'           => array( $mix( 6 ), $strong, 'inset 0 0 0 1px var(--cortext-chrome-border)', $mix( 10 ) ),
 			'outline'        => array( 'transparent', $strong, "inset 0 0 0 $line $strong", $mix( 8 ) ),
 			'outline-accent' => array( 'transparent', $accent, "inset 0 0 0 $line $accent", $mix( 8 ) ),
+			'outline-soft'   => array( 'transparent', $strong, 'inset 0 0 0 1px ' . $mix( 16 ), $mix( 8 ) ),
 			'ghost'          => array( 'transparent', $strong, 'none', $mix( 8 ) ),
+		);
+		// A destructive one keeps its role's shape: drawn outlines turn red,
+		// a tint or a soft outline keeps its own line, and its text is red.
+		$danger_rings = array(
+			'outline'        => "inset 0 0 0 $line var(--cortext-danger)",
+			'outline-accent' => "inset 0 0 0 $line var(--cortext-danger)",
 		);
 		// A toggle that's on: filled in the strong ink, or tinted with a ring
 		// and icon in the accent, since a tint alone doesn't reach the 3:1 a
@@ -1920,7 +1929,7 @@ final class Themes {
 			'secondary-ring'          => 'none' === $button_ring ? $no_shadow : $button_ring,
 			'secondary-hover-surface' => $button_hover,
 			// Destructive ones keep the shape and take the red.
-			'secondary-danger-ring'   => 'none' === $button_ring ? $no_shadow : "inset 0 0 0 $line var(--cortext-danger)",
+			'secondary-danger-ring'   => $danger_rings[ $tokens['button-secondary'] ] ?? ( 'none' === $button_ring ? $no_shadow : $button_ring ),
 			'toggle-surface'          => $toggle_surface,
 			'toggle-hover-surface'    => $toggle_hover,
 			'toggle-text'             => $toggle_text,
