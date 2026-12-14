@@ -1,14 +1,5 @@
-import {
-	Button,
-	ColorIndicator,
-	ColorPalette,
-	Dropdown,
-	FlexItem,
-	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
-	__experimentalDropdownContentWrapper as DropdownContentWrapper,
-	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
-	__experimentalHStack as HStack,
-} from '@wordpress/components';
+import { ColorPalette } from '@wordpress/components';
+import { useInstanceId } from '@wordpress/compose';
 import { __ } from '@wordpress/i18n';
 
 import { resolvePalette, variantId } from '../../theming/variants';
@@ -18,53 +9,9 @@ import { resolvePalette, variantId } from '../../theming/variants';
 const accentLabel = ( name ) =>
 	name.charAt( 0 ).toUpperCase() + name.slice( 1 );
 
-// A setting on Colors as a row like the color rows of Global Styles: a
-// small picture, the name and what's picked, opening a popover to change
-// it.
-function SettingRow( { className, indicator, label, value, renderContent } ) {
-	return (
-		<Dropdown
-			className={ `${ className } block-editor-tools-panel-color-gradient-settings__dropdown` }
-			popoverProps={ {
-				placement: 'right-start',
-				offset: 36,
-				shift: true,
-			} }
-			renderToggle={ ( { isOpen, onToggle } ) => (
-				<Button
-					className={ [
-						'block-editor-panel-color-gradient-settings__dropdown',
-						isOpen && 'is-open',
-					]
-						.filter( Boolean )
-						.join( ' ' ) }
-					onClick={ onToggle }
-					aria-expanded={ isOpen }
-					__next40pxDefaultSize
-				>
-					<HStack justify="flex-start">
-						{ indicator }
-						<FlexItem className="block-editor-panel-color-gradient-settings__color-name">
-							{ label }
-						</FlexItem>
-						<FlexItem className="cortext-appearance__setting-value">
-							{ value }
-						</FlexItem>
-					</HStack>
-				</Button>
-			) }
-			renderContent={ ( props ) => (
-				<DropdownContentWrapper paddingSize="none">
-					{ renderContent( props ) }
-				</DropdownContentWrapper>
-			) }
-		/>
-	);
-}
-
-// The family's accents in the colors of the side being shown, as a row
-// like the color rows of Global Styles: the one in use and its name, and a
-// popover with WordPress's own palette to pick another. The version's own accent, when no named one
+// The family's accents in the colors of the side being shown, in line
+// under the palette in use, as its versions are: WordPress's own palette,
+// with the one in use named beside the label. The version's own accent, when no named one
 // matches it, comes first as "Default". Picking one applies it to both
 // sides, where a side without it keeps its own.
 export function AccentControl( {
@@ -114,25 +61,27 @@ export function AccentControl( {
 		);
 	};
 
+	const id = useInstanceId( AccentControl, 'cortext-accent' );
 	return (
-		<SettingRow
-			className="cortext-appearance__accent"
-			indicator={ <ColorIndicator colorValue={ shown.swatches[ 3 ] } /> }
-			label={ __( 'Accent', 'cortext' ) }
-			value={ current?.name }
-			renderContent={ () => (
-				<div className="block-editor-panel-color-gradient-settings__dropdown-content">
-					<div className="block-editor-color-gradient-control__panel">
-						<ColorPalette
-							colors={ colors }
-							value={ shown.swatches[ 3 ] }
-							onChange={ pick }
-							disableCustomColors
-							clearable={ false }
-						/>
-					</div>
-				</div>
-			) }
-		/>
+		<div className="cortext-appearance__family-accent">
+			<span
+				id={ `${ id }-label` }
+				className="cortext-appearance__variant-label"
+			>
+				{ __( 'Accent', 'cortext' ) }
+				<span className="cortext-appearance__setting-value">
+					{ current?.name }
+				</span>
+			</span>
+			<div role="group" aria-labelledby={ `${ id }-label` }>
+				<ColorPalette
+					colors={ colors }
+					value={ shown.swatches[ 3 ] }
+					onChange={ pick }
+					disableCustomColors
+					clearable={ false }
+				/>
+			</div>
+		</div>
 	);
 }

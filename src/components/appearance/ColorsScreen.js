@@ -506,8 +506,23 @@ export default function ColorsScreen( {
 		);
 
 	// Under a palette in use, its versions for each side it's used on.
-	const variantsOf = ( family ) =>
-		shownSides
+	// Under a palette in use: its accent, when it has them and is used on
+	// both sides, since an accent applies to both; then its versions for
+	// each side it's used on.
+	const variantsOf = ( family ) => [
+		sameFamily &&
+		ids.light === family.light.id &&
+		light?.accents?.length ? (
+			<AccentControl
+				key="accent"
+				palettes={ palettes }
+				lightPalette={ lightPalette }
+				darkPalette={ darkPalette }
+				scheme={ resolved }
+				setPalettes={ setPalettes }
+			/>
+		) : null,
+		...shownSides
 			.filter( ( scheme ) => ids[ scheme ] === family[ scheme ].id )
 			.map( ( scheme ) => (
 				<Variants
@@ -517,7 +532,8 @@ export default function ColorsScreen( {
 					palettes={ palettes }
 					onPick={ setPalette }
 				/>
-			) );
+			) ),
+	];
 
 	const familyRow = ( family ) => {
 		if ( showsMix ) {
@@ -594,15 +610,6 @@ export default function ColorsScreen( {
 				<p className="cortext-appearance__description">
 					{ [ summary, now ].filter( Boolean ).join( ' ' ) }
 				</p>
-			) : null }
-			{ sameFamily && light?.accents?.length ? (
-				<AccentControl
-					palettes={ palettes }
-					lightPalette={ lightPalette }
-					darkPalette={ darkPalette }
-					scheme={ resolved }
-					setPalettes={ setPalettes }
-				/>
 			) : null }
 			<div className="cortext-appearance__section cortext-appearance__section--palettes">
 				<h3 className="cortext-appearance__title">

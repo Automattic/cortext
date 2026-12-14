@@ -61,17 +61,18 @@ sample document take the published style and palettes
 
 Colors is one screen. A line says what's in use ("Cortext in light and
 dark", or "Margin in light, Nord in dark") and, with the system's
-setting, which side shows now. Under it, the accent when both sides are
-one family, as a row like Global Styles' color rows. An accent applies to both sides; a side without it
-keeps its own (`PaletteVariantControls.js`). Then every palette, Cortext's
-and the classics, with a search. Picking one sets both sides at once.
-The palette in use opens its versions under its name, one choice per side,
-named for what they change: the family's `versionsKind` (`background`,
+setting, which side shows now. Then every palette, Cortext's and the
+classics, with a search. Picking one sets both sides at once. The palette
+in use opens what it offers under its name, in line: its accents, when
+it's used on both sides (an accent applies to both; a side without it
+keeps its own, `PaletteVariantControls.js`), then its versions, one choice
+per side, named for what they change: the family's `versionsKind` (`background`,
 `contrast`, `flavor` or `style`) gives "Dark background" or "Flavor in
 dark", and `versionsDefault` names the side's own form ("Mocha").
 "Mix light and dark" picks each side apart instead: every row gets a sun
 and a moon. Palettes of your own, made for one side, are always listed
-with only theirs, and using one turns Mix on. A side's own controls (its versions, a sun or a moon) preview that side
+with only theirs, and using one turns Mix on. A side's own controls (its
+versions, a sun or a moon) preview that side
 while the pointer is over them or the focus is in them, with "Previewing
 dark while you choose" in the preview bar, and the preview goes back to
 the mode Cortext is in as soon as you leave them. With Mode set to Light or Dark only that side ever shows, so

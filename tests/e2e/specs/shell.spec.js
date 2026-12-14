@@ -249,10 +249,9 @@ test.describe( 'Cortext shell', () => {
 						response.ok()
 				);
 			let saved = saving();
-			await appearance.getByRole( 'button', { name: /^Accent/ } ).click();
-			await page.getByRole( 'option', { name: 'Teal' } ).click();
+			// The palette in use shows its accents under it.
+			await appearance.getByRole( 'option', { name: 'Teal' } ).click();
 			await saved;
-			await page.keyboard.press( 'Escape' );
 			saved = saving();
 			// The palette in use shows its versions under it.
 			await appearance
