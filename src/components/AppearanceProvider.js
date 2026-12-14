@@ -6,9 +6,10 @@ import { followPaletteCss } from '../theming/paletteStyle';
 
 // The theme's CSS is the source of truth: read the seed colors back from
 // it so ThemeProvider derives the WordPress design tokens from the same
-// values the shell paints with. The accent is the theme's when it sets one
-// for components, and the admin color scheme's otherwise.
-function readSeedColors() {
+// values the shell paints with, on the surface named. The accent is the
+// theme's when it sets one for components, and the admin color scheme's
+// otherwise.
+function readSeedColors( surface ) {
 	const style = window.getComputedStyle( document.documentElement );
 	const primary =
 		style.getPropertyValue( '--cortext-components-accent' ).trim() ||
@@ -18,10 +19,25 @@ function readSeedColors() {
 			.trim();
 	return {
 		primary: primary || undefined,
-		background:
-			style.getPropertyValue( '--cortext-shell-surface' ).trim() ||
-			undefined,
+		background: style.getPropertyValue( surface ).trim() || undefined,
 	};
+}
+
+// The seed colors for a surface and the interface's corners, read again
+// whenever what's shown changes. Runs after useAppearance's own effect has
+// stamped what's shown. A palette being edited changes its CSS without
+// changing its id.
+function useThemeSettings( surface ) {
+	const { shown, store, interface: shell } = useAppearance();
+	const corners =
+		( window.cortextBootstrap?.interfaces ?? [] ).find(
+			( entry ) => entry.id === shell
+		)?.corners ?? 'subtle';
+	const [ color, setColor ] = useState( () => readSeedColors( surface ) );
+	useEffect( () => {
+		setColor( readSeedColors( surface ) );
+	}, [ surface, shown.palette, shown.scheme, store.paletteCss ] );
+	return { color, corners };
 }
 
 // Root ThemeProvider for the app. As a root provider it writes the design
@@ -29,23 +45,24 @@ function readSeedColors() {
 // so components WordPress portals to body (popovers, dropdowns, modals) pick
 // them up too.
 export default function AppearanceProvider( { children } ) {
-	const { shown, store, interface: shell } = useAppearance();
-	const corners =
-		( window.cortextBootstrap?.interfaces ?? [] ).find(
-			( entry ) => entry.id === shell
-		)?.corners ?? 'subtle';
-	const [ color, setColor ] = useState( readSeedColors );
+	const { color, corners } = useThemeSettings( '--cortext-shell-surface' );
 
 	useEffect( () => followPaletteCss( document ), [] );
 
-	// Runs after useAppearance's own effect has stamped what's shown. A
-	// palette being edited changes its CSS without changing its id.
-	useEffect( () => {
-		setColor( readSeedColors() );
-	}, [ shown.palette, shown.scheme, store.paletteCss ] );
-
 	return (
 		<ThemeProvider isRoot color={ color } cornerRadius={ corners }>
+			{ children }
+		</ThemeProvider>
+	);
+}
+
+// What sits on the sidebar's color, the sidebar and the preview bar, gets
+// WordPress's controls derived from that color, not the document's: a
+// palette can pair a black sidebar with a blue document.
+export function SidebarThemeProvider( { children } ) {
+	const { color, corners } = useThemeSettings( '--cortext-sidebar-surface' );
+	return (
+		<ThemeProvider color={ color } cornerRadius={ corners }>
 			{ children }
 		</ThemeProvider>
 	);
