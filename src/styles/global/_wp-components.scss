@@ -217,6 +217,22 @@
 		border-color: var(--wp-components-color-accent-inverted);
 	}
 
+	// "Browse all" stays filled, as in WordPress, but in the palette's
+	// ink: WordPress's fixed near-black reads as a hole in a dark popover.
+	.block-editor-inserter__quick-inserter-expand.components-button {
+
+		&,
+		&:active {
+			background: var(--cortext-text-strong);
+			color: var(--cortext-shell-surface);
+		}
+
+		&:hover:not(:disabled) {
+			background: color-mix(in srgb, var(--cortext-text-strong) 85%, var(--cortext-shell-surface));
+			color: var(--cortext-shell-surface);
+		}
+	}
+
 	// The inserter between blocks sits on its line, so it stays solid in
 	// the line's color, open or not: tinted, the line shows through it, and
 	// WordPress's near-black hover breaks the line with a dark square. It
@@ -369,6 +385,22 @@
 		svg {
 			color: var(--cortext-toggle-icon);
 		}
+	}
+
+	// The inserter's block tiles are as dense as the rest of the interface,
+	// with less air around their icons, and name their blocks in the
+	// regular weight, as the app's other names.
+	.block-editor-block-types-list__item.components-button {
+		padding: 6px 4px;
+	}
+
+	.block-editor-block-types-list__item-icon {
+		padding: 4px;
+	}
+
+	.block-editor-block-types-list__item-title {
+		padding-top: 2px;
+		font-weight: 400;
 	}
 
 	// Fields: outlined, filled or underlined.
