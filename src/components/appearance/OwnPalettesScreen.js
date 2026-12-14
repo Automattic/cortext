@@ -18,8 +18,8 @@ export default function OwnPalettesScreen( {
 	const own = palettes.filter( ( palette ) => palette.colors );
 	const selected = { light: lightPalette, dark: darkPalette };
 	const groups = [
-		{ scheme: 'dark', title: __( 'Dark', 'cortext' ) },
-		{ scheme: 'light', title: __( 'Light', 'cortext' ) },
+		{ scheme: 'dark', title: __( 'For dark mode', 'cortext' ) },
+		{ scheme: 'light', title: __( 'For light mode', 'cortext' ) },
 	];
 
 	return (
@@ -27,11 +27,11 @@ export default function OwnPalettesScreen( {
 			<p className="cortext-appearance__description">
 				{ own.length
 					? __(
-							'Made from four colors. Pick them on Colors, under “Yours”.',
+							'Each one is for light or dark mode, from its background color. Pick them on Colors, under “Yours”.',
 							'cortext'
 					  )
 					: __(
-							'Make a palette from four colors: background, sidebar, text and accent.',
+							'Make a palette from four colors: background, sidebar, text and accent. Its background decides whether it’s for light or dark mode.',
 							'cortext'
 					  ) }
 			</p>
