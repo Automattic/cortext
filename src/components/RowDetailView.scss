@@ -1647,7 +1647,9 @@ body.cortext-row-detail-sidebar-resizing .cortext-row-detail-sidebar-shell {
 }
 
 // Chips and linked documents among the properties, and the buttons that
-// hold them, scale with the values; in tables they keep their fixed size.
+// hold them, take the values' size and weight; in tables they keep their
+// fixed size.
 .cortext-row-detail__property-value :is(.components-button, .cortext-chip, [class*="cortext-relation-"]) {
 	font-size: inherit;
+	font-weight: inherit;
 }
