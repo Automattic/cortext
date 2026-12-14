@@ -197,7 +197,8 @@
 	}
 
 	// One heading level: sentence case, 12px, semibold. Labels of
-	// WordPress controls here read the same.
+	// WordPress controls here read the same, with WordPress's room under
+	// them.
 	&__title,
 	.components-base-control__label,
 	.components-input-control__label {
@@ -208,6 +209,11 @@
 		font-weight: 600;
 		line-height: 1.4;
 		text-transform: none;
+	}
+
+	.components-base-control__label,
+	.components-input-control__label {
+		margin-bottom: $grid-unit-10;
 	}
 
 	&__title-row {
@@ -682,9 +688,15 @@
 		width: 100%;
 	}
 
-	&__color-button.components-button {
+	// In the strong ink, over the sidebar's muted button text.
+	.cortext-sidebar & &__color-button.components-button {
 		gap: $grid-unit-10;
 		color: var(--cortext-text-strong);
+	}
+
+	// An edge, so a color close to the sidebar's still shows.
+	.component-color-indicator {
+		box-shadow: inset 0 0 0 $border-width rgba(127, 127, 127, 0.45);
 	}
 
 	&__color-label {
