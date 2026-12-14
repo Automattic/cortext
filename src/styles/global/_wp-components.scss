@@ -90,6 +90,17 @@
 
 }
 
+// Popovers that open in the editor canvas, as a property's menu or a
+// collection's filters, are the tool, not the content: they take the
+// interface's font, as those outside the canvas do, not the document's.
+.block-editor-iframe__body :is(.components-popover, [role="menu"], [role="listbox"], [role="dialog"]) {
+	font-family: var(--cortext-shell-font-family);
+
+	[class*="components-"]:not(svg):not(path) {
+		font-family: inherit;
+	}
+}
+
 // What follows the palette rather than the interface style, so it holds
 // in the WordPress interface too: red surfaces carry text that reads on
 // the palette's red, a toggle that can't be turned off stays pressed
