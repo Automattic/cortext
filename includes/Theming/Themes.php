@@ -800,7 +800,7 @@ final class Themes {
 					'row-radius'              => '2px',
 					'button-radius'           => '2px',
 					'topbar-height'           => '46px',
-					'row-height'              => '40px',
+					'row-height'              => '32px',
 					'shell-border-width'      => '1px',
 					'topbar-style'            => 'ink',
 					'topbar-divider'          => 'none',

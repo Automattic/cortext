@@ -637,8 +637,10 @@
 		white-space: nowrap;
 	}
 
+	// Lined up with the favorites' icons.
 	&__recent-icon {
 		flex: 0 0 $grid-unit-30;
+		margin-inline-start: $grid-unit-15;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
