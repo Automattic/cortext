@@ -154,9 +154,11 @@ same choice share a rule. A block style variation the author picked
 (`is-style-*`) keeps its look, drawn in the document's colors, and a
 block's own color and typography settings win over both.
 
-In collections, a style's `label-font` picks the font of row titles and
-chips: the body font, or the display one, as in Doodle. They're short
-labels that are the writer's own. Column headers and property names
+In collections, a style's `label-font` picks the font of row titles,
+chips, property values and a view's cells: the body font, or the display
+one, as in Cortext and Doodle. They're short labels that are the writer's
+own, so only running text takes the body font: Cortext reads in Inter and
+sets titles, properties and views in Inter Tight. Column headers and property names
 repeat on every document and get scanned rather than read, so they keep
 the interface's font, in the canvas too (`_labels.scss`).
 
@@ -261,8 +263,8 @@ way.
   fell short of the contrast rules: Dracula, Solarized, Nord, Tokyo Night,
   Catppuccin, Gruvbox, Everforest, Rosé Pine, Flexoki and Monokai. Styles
   set `--cortext-font-body`, `--cortext-font-display` and
-  `--cortext-heading-weight`; Inter Tight, Newsreader, Virgil and mononoki
-  ship in `assets/fonts/`. Tokens are printed inline as `--cortext-*` custom
+  `--cortext-heading-weight`; Inter, Inter Tight, Newsreader, Virgil and
+  mononoki ship in `assets/fonts/`. Tokens are printed inline as `--cortext-*` custom
   properties keyed off `<html>` attributes: `data-cortext-palette` (the
   palette for the scheme shown), `data-cortext-scheme` and
   `data-cortext-style`. With no attributes, the default palette and style

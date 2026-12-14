@@ -612,6 +612,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 	public function test_bundled_fonts_are_declared(): void {
 		$css = Themes::css();
 
+		$this->assertStringContainsString( '@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;', $css );
 		$this->assertStringContainsString( '@font-face{font-family:"Inter Tight";font-style:normal;font-weight:100 900;', $css );
 		$this->assertStringContainsString( 'assets/fonts/newsreader-latin-wght-italic.woff2', $css );
 		$this->assertStringContainsString( '@font-face{font-family:"Virgil";font-style:normal;font-weight:400;', $css );

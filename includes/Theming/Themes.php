@@ -91,6 +91,8 @@ final class Themes {
 
 	private const INTER_TIGHT = '"Inter Tight", ' . self::SYSTEM_FONT;
 
+	private const INTER = 'Inter, ' . self::SYSTEM_FONT;
+
 	private const NEWSREADER = 'Newsreader, Charter, Georgia, serif';
 
 	private const UI_SANS = 'ui-sans-serif, ' . self::SYSTEM_FONT;
@@ -472,12 +474,12 @@ final class Themes {
 		$styles = array(
 			self::DEFAULT_STYLE => array(
 				'label'       => __( 'Cortext', 'cortext' ),
-				'description' => __( 'Inter Tight throughout, firm titles', 'cortext' ),
+				'description' => __( 'Inter to read, Inter Tight for titles and properties', 'cortext' ),
 				'tokens'      => array(
-					'font-body'        => self::INTER_TIGHT,
+					'font-body'        => self::INTER,
 					'font-display'     => self::INTER_TIGHT,
-					'label-font'       => 'body',
-					'heading-weight'   => '650',
+					'label-font'       => 'display',
+					'heading-weight'   => '600',
 					'heading-tracking' => '-0.015em',
 					'body-size'        => '16px',
 					'line-height'      => '1.6',
@@ -1586,6 +1588,7 @@ final class Themes {
 	private static function font_faces(): string {
 		$css   = '';
 		$fonts = array(
+			'Inter'       => array( 'inter', '100 900' ),
 			'Inter Tight' => array( 'inter-tight', '100 900' ),
 			'Newsreader'  => array( 'newsreader', '200 800' ),
 		);
