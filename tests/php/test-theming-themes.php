@@ -525,7 +525,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 
 	public function test_document_styles_shape_select_chips(): void {
 		$css = Themes::css();
-		$this->assertStringContainsString( ':root[data-cortext-style="doodle"] .cortext-chip{background:transparent;box-shadow:inset 0 0 0 1px currentcolor}', $css );
+		$this->assertStringContainsString( ':root[data-cortext-style="doodle"] .cortext-chip{box-shadow:inset 0 0 0 1px color-mix(in srgb,currentcolor 45%,transparent)}', $css );
 		$this->assertStringContainsString( ':root[data-cortext-style="console"] .cortext-chip::before{content:"["}', $css );
 		$this->assertStringNotContainsString( ':root[data-cortext-style="cortext"] .cortext-chip', $css );
 

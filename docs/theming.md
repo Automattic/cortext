@@ -176,7 +176,8 @@ background in every palette, which a test checks. Your own palettes have
 no `options` and take a neutral set for light or dark
 (`Themes::option_tokens()`). The colors come with the palette; the chip's
 shape comes with the document style, since chips are content readers see
-too: `chip-style` draws them filled, outlined in their text color, or in
+too: `chip-style` draws them filled, filled with a faint line of their
+text color round them (Doodle), outlined in that color (Gazette), or in
 brackets (`Themes::chip_css()`), from the `--cortext-chip-bg` and `-fg`
 each chip carries.
 

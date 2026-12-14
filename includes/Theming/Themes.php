@@ -617,7 +617,7 @@ final class Themes {
 					'caption-style'    => 'display',
 					'dropcap-style'    => 'plain',
 					'button-block'     => 'outline',
-					'chip-style'       => 'outline',
+					'chip-style'       => 'drawn',
 				),
 			),
 			'console'           => array(
@@ -1830,12 +1830,14 @@ final class Themes {
 	/**
 	 * How each document style draws select chips under its scopes, in their
 	 * colors (`--cortext-chip-bg` and `-fg`, set on each chip): filled, the
-	 * default, outlined in the chip's text color, or in brackets.
+	 * default, filled and drawn round in a faint line of the chip's text
+	 * color, outlined in that color, or in brackets.
 	 *
 	 * @param array<string, string> $scopes Style id => selector chips sit under.
 	 */
 	private static function chip_css( array $scopes ): string {
 		$shapes = array(
+			'drawn'   => array( '.cortext-chip' => 'box-shadow:inset 0 0 0 1px color-mix(in srgb,currentcolor 45%,transparent)' ),
 			'outline' => array( '.cortext-chip' => 'background:transparent;box-shadow:inset 0 0 0 1px currentcolor' ),
 			'bracket' => array(
 				'.cortext-chip'         => 'background:transparent;padding-inline:0;border-radius:0',
