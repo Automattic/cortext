@@ -108,6 +108,14 @@
 // dark palettes.
 :root[data-cortext-interface] {
 
+	// WordPress's newer menus, as a collection's filters, sit on its
+	// "strong" surface, which ThemeProvider derives from the palette's
+	// background with more of its hue: a gray with a hint of blue comes out
+	// blue. They take the palette's popover surface instead. ThemeProvider
+	// sets it on `<html>`, so only `!important` reaches it.
+	/* stylelint-disable-next-line plugin-wpds/no-setting-wpds-custom-properties */
+	--wpds-color-background-surface-neutral-strong: var(--cortext-shell-surface) !important;
+
 	.components-button.is-destructive.is-primary:not(:disabled) {
 		background: var(--cortext-danger);
 		color: var(--cortext-shell-surface);
