@@ -11,7 +11,9 @@ import BoardCard from '../board/BoardCard';
 import { TITLE_FIELD_ID } from '../dataViewColumns';
 import { CALENDAR_SCALES } from '../dataViewAdapter';
 import { formatClock, formatDay, siteToday } from '../../utils/siteDay';
-import { resolveDateField } from '../dateLayouts/dateRows';
+import { dateFieldType, resolveDateField } from '../dateLayouts/dateRows';
+import CalendarHours from './CalendarHours';
+import { isTimed } from './hours';
 import {
 	colorStyle,
 	resolveColorField,
@@ -29,6 +31,7 @@ import {
 const SCALE_LABELS = {
 	month: () => __( 'Month', 'cortext' ),
 	week: () => __( 'Week', 'cortext' ),
+	day: () => __( 'Day', 'cortext' ),
 	agenda: () => __( 'Agenda', 'cortext' ),
 };
 
@@ -53,6 +56,10 @@ function rangeLabel( entry ) {
 }
 
 function titleFor( scale, weeks, anchor ) {
+	if ( scale === 'day' ) {
+		/* translators: PHP date format for the day a calendar shows */
+		return formatDay( __( 'l, F j, Y', 'cortext' ), anchor );
+	}
 	if ( scale !== 'week' ) {
 		/* translators: PHP date format for the month a calendar shows */
 		return formatDay( __( 'F Y', 'cortext' ), anchor );
@@ -350,12 +357,20 @@ export default function CalendarView( {
 	const today = siteToday();
 	const [ anchor, setAnchor ] = useState( today );
 	const [ showUndated, setShowUndated ] = useState( false );
-	const scale = CALENDAR_SCALES.includes( layout?.scale )
-		? layout.scale
-		: CALENDAR_SCALES[ 0 ];
+	const dateField = resolveDateField( fields, layout?.dateField );
+	// A day only shows more than a week does when it has hours to show.
+	const hasHours = dateFieldType( dateField ) === 'datetime';
+	const scales = hasHours
+		? CALENDAR_SCALES
+		: CALENDAR_SCALES.filter( ( value ) => value !== 'day' );
+	let scale = scales[ 0 ];
+	if ( scales.includes( layout?.scale ) ) {
+		scale = layout.scale;
+	} else if ( layout?.scale === 'day' ) {
+		scale = 'week';
+	}
 	const weekStartsOn = getSettings()?.l10n?.startOfWeek ?? 0;
 	const weekends = layout?.weekends !== false;
-	const dateField = resolveDateField( fields, layout?.dateField );
 	const fieldsById = useMemo(
 		() => new Map( fields.map( ( field ) => [ field.id, field ] ) ),
 		[ fields ]
@@ -382,13 +397,35 @@ export default function CalendarView( {
 	const undatedId = useInstanceId( CalendarView, 'cortext-calendar-undated' );
 
 	const previousLabel =
-		scale === 'week'
-			? __( 'Previous week', 'cortext' )
-			: __( 'Previous month', 'cortext' );
+		{
+			week: __( 'Previous week', 'cortext' ),
+			day: __( 'Previous day', 'cortext' ),
+		}[ scale ] ?? __( 'Previous month', 'cortext' );
 	const nextLabel =
-		scale === 'week'
-			? __( 'Next week', 'cortext' )
-			: __( 'Next month', 'cortext' );
+		{
+			week: __( 'Next week', 'cortext' ),
+			day: __( 'Next day', 'cortext' ),
+		}[ scale ] ?? __( 'Next month', 'cortext' );
+	// A week or a day of a Date and time property goes on the hours.
+	// The day on screen on the day scale, past a hidden weekend.
+	const current =
+		scale === 'day' ? stepAnchor( anchor, scale, 0, { weekends } ) : anchor;
+	const days =
+		scale === 'day' ? [ current ] : shownDays( weeks[ 0 ], { weekends } );
+	const onHours = hasHours && ( scale === 'week' || scale === 'day' );
+	const timedEntries = onHours
+		? entries.filter( ( entry ) => isTimed( entry ) )
+		: [];
+	const allDayEntries = onHours
+		? entries.filter( ( entry ) => ! isTimed( entry ) )
+		: entries;
+	const weekdays = (
+		<div className="cortext-calendar__weekdays" aria-hidden="true">
+			{ days.map( ( day ) => (
+				<span key={ day }>{ formatDay( 'D', day ) }</span>
+			) ) }
+		</div>
+	);
 	const density = view?.layout?.density;
 
 	return (
@@ -398,11 +435,11 @@ export default function CalendarView( {
 				` cortext-calendar--${ scale }` +
 				( density ? ` cortext-calendar--${ density }` : '' )
 			}
-			style={ { '--cortext-calendar-columns': weekends ? 7 : 5 } }
+			style={ { '--cortext-calendar-columns': days.length } }
 		>
 			<div className="cortext-calendar__header">
 				<h2 className="cortext-calendar__title" aria-live="polite">
-					{ titleFor( scale, weeks, anchor ) }
+					{ titleFor( scale, weeks, current ) }
 				</h2>
 				<div className="cortext-calendar__nav">
 					<Button
@@ -410,7 +447,9 @@ export default function CalendarView( {
 						icon={ isRTL() ? chevronRight : chevronLeft }
 						label={ previousLabel }
 						onClick={ () =>
-							setAnchor( stepAnchor( anchor, scale, -1 ) )
+							setAnchor(
+								stepAnchor( current, scale, -1, { weekends } )
+							)
 						}
 					/>
 					<Button
@@ -425,7 +464,9 @@ export default function CalendarView( {
 						icon={ isRTL() ? chevronLeft : chevronRight }
 						label={ nextLabel }
 						onClick={ () =>
-							setAnchor( stepAnchor( anchor, scale, 1 ) )
+							setAnchor(
+								stepAnchor( current, scale, 1, { weekends } )
+							)
 						}
 					/>
 				</div>
@@ -434,7 +475,7 @@ export default function CalendarView( {
 					role="group"
 					aria-label={ __( 'Show', 'cortext' ) }
 				>
-					{ CALENDAR_SCALES.map( ( value ) => (
+					{ scales.map( ( value ) => (
 						<Button
 							key={ value }
 							size="compact"
@@ -478,20 +519,33 @@ export default function CalendarView( {
 						weekends={ weekends }
 						cardProps={ cardProps }
 					/>
-				) : (
+				) : null }
+				{ onHours ? (
+					<CalendarHours
+						days={ days }
+						timedEntries={ timedEntries }
+						today={ today }
+						cardProps={ cardProps }
+						components={ components }
+						allDay={
+							<>
+								{ weekdays }
+								<CalendarWeek
+									week={ days }
+									entries={ allDayEntries }
+									scale="week"
+									anchor={ anchor }
+									today={ today }
+									cardProps={ cardProps }
+									components={ components }
+								/>
+							</>
+						}
+					/>
+				) : null }
+				{ scale !== 'agenda' && ! onHours ? (
 					<div className="cortext-calendar__grid">
-						<div
-							className="cortext-calendar__weekdays"
-							aria-hidden="true"
-						>
-							{ shownDays( weeks[ 0 ], { weekends } ).map(
-								( day ) => (
-									<span key={ day }>
-										{ formatDay( 'D', day ) }
-									</span>
-								)
-							) }
-						</div>
+						{ weekdays }
 						{ weeks.map( ( week ) => (
 							<CalendarWeek
 								key={ week[ 0 ] }
@@ -505,7 +559,7 @@ export default function CalendarView( {
 							/>
 						) ) }
 					</div>
-				) }
+				) : null }
 				{ showUndated && undated.length > 0 ? (
 					<section
 						id={ undatedId }

@@ -158,7 +158,7 @@ test.describe( 'Calendar view', () => {
 				`/wp/v2/crtxt_documents/${ row.id }`
 			);
 		}
-		for ( const field of [ fixture.due, fixture.priority ] ) {
+		for ( const field of [ fixture.due, fixture.priority, fixture.when ] ) {
 			await deleteIfCreated(
 				requestUtils,
 				field && `/wp/v2/crtxt_fields/${ field.id }`
@@ -228,12 +228,15 @@ test.describe( 'Calendar view', () => {
 		await calendar
 			.getByRole( 'button', { name: 'Week', exact: true } )
 			.click();
-		// By when they were created, every row is on today.
+		// By when they were created, every row is on today's hours, and opens
+		// like any card, though the hours may have it out of view.
 		await canvas.getByRole( 'button', { name: 'Calendar date' } ).click();
 		await page.getByRole( 'menuitemradio', { name: 'Created' } ).click();
 		await expect(
-			calendar.getByRole( 'button', { name: 'Someday', exact: true } )
-		).toBeVisible();
+			calendar
+				.locator( '.cortext-calendar__event' )
+				.getByRole( 'button', { name: 'Someday', exact: true } )
+		).toBeAttached();
 		const view = await page.evaluate( () => {
 			const block = window.wp.data
 				.select( 'core/block-editor' )
@@ -461,6 +464,85 @@ test.describe( 'Calendar view', () => {
 			'style',
 			/--cortext-item-bg: var\(--cortext-option-red-bg\)/
 		);
+	} );
+
+	test( 'moves a meeting on the hours and creates one across them', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		fixture.when = await requestUtils.rest( {
+			method: 'POST',
+			path: `/cortext/v1/collections/${ fixture.collection.id }/fields`,
+			data: { title: 'When', type: 'datetime' },
+		} );
+		const whenKey = `field-${ fixture.when.id }`;
+		// Monday of this week, so the week on screen holds it.
+		const monday = new Date();
+		monday.setUTCDate(
+			monday.getUTCDate() - ( ( monday.getUTCDay() + 6 ) % 7 )
+		);
+		const mondayDay = monday.toISOString().slice( 0, 10 );
+		fixture.rows.push(
+			await requestUtils.rest( {
+				method: 'POST',
+				path: '/wp/v2/crtxt_documents',
+				data: {
+					title: 'Standup',
+					status: 'private',
+					cortext_trait: fixture.collection.id,
+					meta: {
+						[ whenKey ]: `${ mondayDay }T09:00:00/${ mondayDay }T09:30:00`,
+					},
+				},
+			} )
+		);
+		const canvas = await visit( admin, page, requestUtils, {
+			type: 'calendar',
+			layout: { dateField: whenKey, scale: 'week' },
+			layoutByType: {
+				calendar: { dateField: whenKey, scale: 'week' },
+			},
+		} );
+
+		await canvas.getByRole( 'button', { name: 'Move: Standup' } ).focus();
+		await page.keyboard.press( 'ArrowDown' );
+		await page.keyboard.press( 'ArrowDown' );
+		await expect
+			.poll( () =>
+				rowMeta( requestUtils, fixture.rows.at( -1 ).id, whenKey )
+			)
+			.toBe(
+				`${ mondayDay }T09:30:00+00:00/${ mondayDay }T10:00:00+00:00`
+			);
+
+		const column = canvas
+			.getByRole( 'group', { name: /^Hours of / } )
+			.first();
+		await column.scrollIntoViewIfNeeded();
+		const box = await column.boundingBox();
+		const y = ( minute ) => box.y + ( minute / 60 ) * 48 + 2;
+		await page.mouse.move( box.x + box.width / 2, y( 10 * 60 + 30 ) );
+		await page.mouse.down();
+		await page.mouse.move( box.x + box.width / 2, y( 11 * 60 + 30 ), {
+			steps: 8,
+		} );
+		await page.mouse.up();
+		await expect(
+			page.locator( '.cortext-row-detail__pane[data-interactive="true"]' )
+		).toBeVisible();
+		const rowId = Number(
+			new URL( page.url() ).searchParams
+				.get( 'peek' )
+				?.split( ':' )[ 1 ]
+				?.split( '-' )[ 0 ]
+		);
+		fixture.rows.push( { id: rowId } );
+		await expect
+			.poll( () => rowMeta( requestUtils, rowId, whenKey ) )
+			.toBe(
+				`${ mondayDay }T10:30:00+00:00/${ mondayDay }T11:30:00+00:00`
+			);
 	} );
 
 	test( 'creates a document on a day', async ( {

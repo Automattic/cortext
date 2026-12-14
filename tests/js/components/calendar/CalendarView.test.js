@@ -41,6 +41,12 @@ const createdField = {
 	getValue: ( { item } ) => item.created_at,
 };
 const fields = [ titleField, dueField, typeField, createdField ];
+const meetingField = {
+	id: 'field-9',
+	label: 'When',
+	type: 'datetime',
+	getValue: ( { item } ) => item.meta[ 'field-9' ] ?? null,
+};
 
 function row( id, title, due, extra = {} ) {
 	return { id, title, meta: { 'field-1': due, ...extra } };
@@ -262,6 +268,30 @@ describe( 'CalendarView', () => {
 		expect( week( 'Monday, December 7' ) ).toBeInTheDocument();
 	} );
 
+	it( 'offers a day only on a Date and time property', () => {
+		renderCalendar( { layout: { scale: 'day' } } );
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Day' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', { name: 'Week' } )
+		).toHaveAttribute( 'aria-pressed', 'true' );
+	} );
+
+	it( 'gives a day the whole width', () => {
+		renderCalendar( {
+			fields: [ ...fields, meetingField ],
+			layout: { dateField: 'field-9', scale: 'day' },
+		} );
+
+		expect(
+			document
+				.querySelector( '.cortext-calendar' )
+				.style.getPropertyValue( '--cortext-calendar-columns' )
+		).toBe( '1' );
+	} );
+
 	it( 'lists the month as an agenda', () => {
 		renderCalendar( {
 			layout: { scale: 'agenda' },
@@ -275,5 +305,45 @@ describe( 'CalendarView', () => {
 		expect(
 			screen.queryByRole( 'group', { name: /^Week of/ } )
 		).not.toBeInTheDocument();
+	} );
+
+	it( 'shows a week of a Date and time property on the hours', () => {
+		renderCalendar( {
+			fields: [ ...fields, meetingField ],
+			layout: { dateField: 'field-9', scale: 'week' },
+			rows: [
+				{
+					id: 1,
+					title: 'Standup',
+					meta: {
+						'field-9':
+							'2026-12-08T09:00:00+00:00/2026-12-08T09:30:00+00:00',
+					},
+				},
+				{
+					id: 2,
+					title: 'Offsite',
+					meta: {
+						'field-9':
+							'2026-12-09T09:00:00+00:00/2026-12-10T17:00:00+00:00',
+					},
+				},
+			],
+		} );
+
+		const tuesday = screen.getByRole( 'group', {
+			name: 'Hours of Tuesday, December 8',
+		} );
+		expect( tuesday ).toHaveTextContent( 'Standup' );
+		expect(
+			tuesday.querySelector( '.cortext-calendar__event' ).style.top
+		).toBe( `${ 9 * 48 }px` );
+		// Over two days, it goes in the all-day row.
+		expect(
+			screen.queryByRole( 'group', {
+				name: 'Hours of Wednesday, December 9',
+			} )
+		).not.toHaveTextContent( 'Offsite' );
+		expect( screen.getByText( 'Offsite' ) ).toBeInTheDocument();
 	} );
 } );

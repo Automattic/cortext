@@ -7,6 +7,9 @@ import {
 	partsToValue,
 	siteParts,
 } from '../../utils/siteDay';
+import { SNAP_MINUTES, minutesOf, timeOf } from '../calendar/hours';
+
+const DAY_MINUTES = 24 * 60;
 
 // A row moves on a calendar or a timeline by changing its date, so the date
 // has to be one people can edit: not Created or Last edited, a formula or a
@@ -95,6 +98,64 @@ export function shiftDatePair(
 					endType
 			  ),
 	};
+}
+
+// One end of a datetime moved by `days` and `minutes` on the site's clock;
+// minutes past midnight carry into the next day.
+function shiftClock( parts, days, minutes ) {
+	const total = minutesOf( parts.time ?? '00:00' ) + minutes;
+	const carry = Math.floor( total / DAY_MINUTES );
+	return partsToValue(
+		addDays( parts.day, days + carry ),
+		timeOf( total - carry * DAY_MINUTES ),
+		'datetime'
+	);
+}
+
+// A datetime `value` moved on the hours: `mode` 'move' shifts the start and
+// the end by `days` and `minutes`; 'end' shifts only the end, which starts
+// an hour after the start when there's none yet. An end stays at least a
+// quarter of an hour after the start, and a row within one day stays in it,
+// so it stays on the hours.
+export function shiftDateTime( value, mode, days, minutes ) {
+	const range = parseDateRange( value );
+	const start = siteParts( range?.start, 'datetime' );
+	if ( ! start ) {
+		return value;
+	}
+	const end = siteParts( range.end, 'datetime' );
+	// The start and the end in minutes from the start's midnight.
+	const from = minutesOf( start.time );
+	const to = end
+		? minutesOf( end.time ) +
+		  daysBetween( start.day, end.day ) * DAY_MINUTES
+		: from + 60;
+	if ( mode === 'move' ) {
+		const shift =
+			to <= DAY_MINUTES
+				? Math.min( Math.max( minutes, -from ), DAY_MINUTES - to )
+				: minutes;
+		return joinDateRange(
+			shiftClock( start, days, shift ),
+			end ? shiftClock( end, days, shift ) : null
+		);
+	}
+	const moved = Math.min(
+		Math.max( to + minutes, from + SNAP_MINUTES ),
+		Math.max( to, DAY_MINUTES )
+	);
+	return joinDateRange(
+		partsToValue( start.day, start.time, 'datetime' ),
+		shiftClock( start, 0, moved - from )
+	);
+}
+
+// A datetime range on `day` from one time to another (`HH:mm`).
+export function timeRangeValue( day, from, to ) {
+	return joinDateRange(
+		partsToValue( day, from, 'datetime' ),
+		partsToValue( day, to, 'datetime' )
+	);
 }
 
 // The value a row without a date takes when it lands on `day`, or that a

@@ -5,7 +5,9 @@ import {
 	dateValueForDay,
 	shiftDateEdge,
 	shiftDatePair,
+	shiftDateTime,
 	shiftDateValue,
+	timeRangeValue,
 } from '../../../../src/components/dateLayouts/dateMoves';
 import { grabbedDay } from '../../../../src/components/calendar/CalendarLayout';
 import { nextDayRect } from '../../../../src/components/calendar/calendarKeyboard';
@@ -145,6 +147,75 @@ describe( 'shiftDatePair', () => {
 				-2
 			)
 		).toEqual( { start: '2026-12-06', end: '2026-12-08' } );
+	} );
+} );
+
+describe( 'shiftDateTime', () => {
+	afterEach( () => setSettings( defaultSettings ) );
+
+	it( 'moves a datetime range by days and minutes on the site’s clock', () => {
+		setTimezone( { string: 'Europe/Madrid', offset: 1 } );
+		expect(
+			shiftDateTime(
+				'2026-12-08T09:00:00+00:00/2026-12-08T10:00:00+00:00',
+				'move',
+				1,
+				-45
+			)
+		).toBe( '2026-12-09T09:15:00/2026-12-09T10:15:00' );
+	} );
+
+	it( 'keeps a row within its day on the hours', () => {
+		expect(
+			shiftDateTime(
+				'2026-12-08T22:00:00/2026-12-08T23:30:00',
+				'move',
+				0,
+				120
+			)
+		).toBe( '2026-12-08T22:30:00/2026-12-09T00:00:00' );
+		expect(
+			shiftDateTime(
+				'2026-12-08T22:00:00/2026-12-08T23:30:00',
+				'end',
+				0,
+				120
+			)
+		).toBe( '2026-12-08T22:00:00/2026-12-09T00:00:00' );
+	} );
+
+	it( 'carries minutes past midnight into the next day', () => {
+		expect( shiftDateTime( '2026-12-08T23:30:00', 'move', 0, 60 ) ).toBe(
+			'2026-12-09T00:30:00'
+		);
+	} );
+
+	it( 'moves the end, never before the start, and gives one an end', () => {
+		expect(
+			shiftDateTime(
+				'2026-12-08T09:00:00/2026-12-08T10:00:00',
+				'end',
+				0,
+				30
+			)
+		).toBe( '2026-12-08T09:00:00/2026-12-08T10:30:00' );
+		expect(
+			shiftDateTime(
+				'2026-12-08T09:00:00/2026-12-08T10:00:00',
+				'end',
+				0,
+				-120
+			)
+		).toBe( '2026-12-08T09:00:00/2026-12-08T09:15:00' );
+		expect( shiftDateTime( '2026-12-08T09:00:00', 'end', 0, 15 ) ).toBe(
+			'2026-12-08T09:00:00/2026-12-08T10:15:00'
+		);
+	} );
+
+	it( 'writes a range of times on a day', () => {
+		expect( timeRangeValue( '2026-12-08', '10:00', '11:30' ) ).toBe(
+			'2026-12-08T10:00:00/2026-12-08T11:30:00'
+		);
 	} );
 } );
 
