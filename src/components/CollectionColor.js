@@ -27,8 +27,7 @@ export function useCollectionColor( postId, postType ) {
 	];
 }
 
-// The six hues to pick a collection's color from. Palettes without hues
-// draw collections without one, so there's nothing to pick then.
+// The six hues to pick a collection's color from, in the palette's shades.
 export function CollectionColorControl( { postId, postType } ) {
 	const id = useInstanceId(
 		CollectionColorControl,
@@ -48,6 +47,7 @@ export function CollectionColorControl( { postId, postType } ) {
 	return (
 		<BaseControl
 			id={ id }
+			className="cortext-collection-color"
 			label={ __( 'Collection color', 'cortext' ) }
 			__nextHasNoMarginBottom
 		>
@@ -68,8 +68,8 @@ export function CollectionColorControl( { postId, postType } ) {
 	);
 }
 
-// The band at the top of a collection, in its color. Palettes without hues
-// set no band height, so it takes no room then. A cover takes its place.
+// The band at the top of a collection, in its color. A cover takes its
+// place.
 export function CollectionBand( { postId, postType } ) {
 	const [ index ] = useCollectionColor( postId, postType );
 	const [ cover ] = useEntityProp(

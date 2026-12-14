@@ -1,4 +1,5 @@
 @use "@wordpress/base-styles/variables" as *;
+@use "../../styles/swatches";
 
 // Sidebar, top bar, a current item and a document, in a palette's colors
 // and an interface's font, corners, line width and shadow.
@@ -363,8 +364,12 @@
 	}
 
 	// A palette in use opens its accent and its versions under its name.
+	// The accents are WordPress's palette at 24px, so seven fit a line;
+	// palettes with more take two.
 	&__family-accent {
 		padding: 0 $grid-unit-10 $grid-unit-10;
+
+		@include swatches.small-swatches;
 	}
 
 	// Its versions: one control per side, its label after the side's sun or
@@ -518,21 +523,6 @@
 	&__setting-value {
 		color: var(--cortext-text-muted);
 		font-weight: 400;
-	}
-
-	// The accents as WordPress's palette, at 24px so seven fit a line;
-	// palettes with more take two.
-	&__family-accent .components-circular-option-picker__option-wrapper,
-	&__family-accent .components-circular-option-picker__option.components-button {
-		width: 24px;
-		min-width: 0;
-		height: 24px;
-		padding: 0;
-		border-radius: 50%;
-	}
-
-	&__family-accent .components-circular-option-picker__swatches {
-		gap: $grid-unit-10;
 	}
 
 	&__empty {

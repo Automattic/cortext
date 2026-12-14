@@ -1,0 +1,19 @@
+@use "@wordpress/base-styles/variables" as *;
+
+// WordPress's color palette with smaller round swatches, 24px, as the
+// accents in Appearance and a collection's colors in the inspector.
+@mixin small-swatches {
+
+	.components-circular-option-picker__option-wrapper,
+	.components-circular-option-picker__option.components-button {
+		width: 24px;
+		min-width: 0;
+		height: 24px;
+		padding: 0;
+		border-radius: 50%;
+	}
+
+	.components-circular-option-picker__swatches {
+		gap: $grid-unit-10;
+	}
+}

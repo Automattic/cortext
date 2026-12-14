@@ -1,4 +1,5 @@
 @use "@wordpress/base-styles/variables" as *;
+@use "../styles/swatches";
 
 // The band at the top of a collection, in its color.
 .cortext-collection-band {
@@ -20,4 +21,11 @@
 
 .cortext-collection-color__popover .components-popover__content {
 	padding: $grid-unit-20;
+}
+
+// The colors to pick in the inspector, as small as the accents in
+// Appearance.
+.cortext-collection-color {
+
+	@include swatches.small-swatches;
 }
