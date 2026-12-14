@@ -181,6 +181,12 @@
 		border-radius: var(--cortext-shell-radius);
 	}
 
+	// The toolbar's last group keeps no divider: on the rounded edge it
+	// shows as a straight line past the corner.
+	.block-editor-block-toolbar > .components-toolbar-group:last-child {
+		border-right: 0;
+	}
+
 	.components-popover:not(.block-editor-block-popover) > .components-popover__content,
 	.components-modal__frame,
 	.components-dropdown-menu__menu {
