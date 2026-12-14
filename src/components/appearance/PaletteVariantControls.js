@@ -2,7 +2,6 @@ import { ColorPalette } from '@wordpress/components';
 import { useInstanceId } from '@wordpress/compose';
 import { __ } from '@wordpress/i18n';
 
-import { enterPeek, focusPeek, leavePeek } from './peek';
 import { resolvePalette, variantId } from '../../theming/variants';
 
 // Accent names are the palette's own words ("teal", "mauve"), shown as
@@ -64,40 +63,6 @@ export function AccentControl( {
 
 	const id = useInstanceId( AccentControl, 'cortext-accent' );
 
-	// Resting on an accent previews it on the side shown. WordPress's
-	// palette takes no props per color, so the group finds the color under
-	// the pointer or the focus by its name.
-	const accentAt = ( target ) => {
-		const option = target.closest?.(
-			'.components-circular-option-picker__option'
-		);
-		const name = option?.getAttribute( 'aria-label' );
-		return colors.find( ( accent ) => accent.name === name );
-	};
-	const peekHandlers = {
-		onMouseOver: ( event ) => {
-			const accent = accentAt( event.target );
-			if ( accent && accent !== peekHandlers.last ) {
-				peekHandlers.last = accent;
-				enterPeek( scheme, sideWith( shown, accent.key ) );
-			}
-		},
-		onMouseLeave: () => {
-			peekHandlers.last = null;
-			leavePeek();
-		},
-		onFocus: ( event ) => {
-			const accent = accentAt( event.target );
-			if ( accent ) {
-				focusPeek( scheme, sideWith( shown, accent.key ) );
-			}
-		},
-		onBlur: ( event ) => {
-			if ( ! event.currentTarget.contains( event.relatedTarget ) ) {
-				leavePeek();
-			}
-		},
-	};
 	return (
 		<div className="cortext-appearance__family-accent">
 			<span
@@ -109,11 +74,7 @@ export function AccentControl( {
 					{ current?.name }
 				</span>
 			</span>
-			<div
-				role="group"
-				aria-labelledby={ `${ id }-label` }
-				{ ...peekHandlers }
-			>
+			<div role="group" aria-labelledby={ `${ id }-label` }>
 				<ColorPalette
 					colors={ colors }
 					value={ shown.swatches[ 3 ] }

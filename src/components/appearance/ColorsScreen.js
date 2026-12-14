@@ -86,16 +86,7 @@ export function FamilySwatches( { light, dark } ) {
 
 // One row of a list, as a radio: a swatch, the name, and a check when it's
 // the one in use.
-function Choice( {
-	name,
-	id,
-	label,
-	sides,
-	isSelected,
-	onPick,
-	peek = {},
-	children,
-} ) {
+function Choice( { name, id, label, sides, isSelected, onPick, children } ) {
 	return (
 		<Item
 			className={ `cortext-appearance__choice${
@@ -109,15 +100,8 @@ function Choice( {
 				className="cortext-appearance__radio"
 				checked={ isSelected }
 				onChange={ onPick }
-				onFocus={ peek.onFocus }
-				onBlur={ peek.onBlur }
 			/>
-			<label
-				htmlFor={ id }
-				className="cortext-appearance__choice-label"
-				onMouseEnter={ peek.onMouseEnter }
-				onMouseLeave={ peek.onMouseLeave }
-			>
+			<label htmlFor={ id } className="cortext-appearance__choice-label">
 				<ListSwatch sides={ sides } />
 				<span className="cortext-appearance__choice-text">
 					<span className="cortext-appearance__choice-name">
@@ -313,7 +297,7 @@ function Variants( { scheme, palette, palettes, onPick } ) {
 							key={ option.value }
 							value={ option.value }
 							label={ option.label }
-							{ ...peekAt( scheme, idOf( option.value ) ) }
+							{ ...peekAt( scheme ) }
 						/>
 					) ) }
 				</ToggleGroupControl>
@@ -334,7 +318,6 @@ function MixRow( {
 	sides,
 	pressed,
 	onUse,
-	previews,
 	schemes = SIDES,
 	actions,
 	children,
@@ -379,7 +362,7 @@ function MixRow( {
 							}
 							isPressed={ pressed[ scheme ] }
 							onClick={ () => onUse( scheme ) }
-							{ ...peekAt( scheme, previews[ scheme ] ) }
+							{ ...peekAt( scheme ) }
 						/>
 					) : (
 						<span
@@ -558,16 +541,6 @@ export default function ColorsScreen( {
 						dark: ids.dark === family.dark.id,
 					} }
 					onUse={ ( scheme ) => setPalette( family[ scheme ].id ) }
-					previews={ {
-						light:
-							ids.light === family.light.id
-								? lightPalette
-								: family.light.id,
-						dark:
-							ids.dark === family.dark.id
-								? darkPalette
-								: family.dark.id,
-					} }
 				>
 					{ variantsOf( family ) }
 				</MixRow>
@@ -588,12 +561,6 @@ export default function ColorsScreen( {
 					setPalettes( family.light.id, family.dark.id );
 					previewSide( null );
 				} }
-				peek={ peekAt(
-					resolved,
-					ids[ resolved ] === family[ resolved ].id
-						? inUse[ resolved ].id
-						: family[ resolved ].id
-				) }
 			>
 				{ isSelected ? variantsOf( family ) : null }
 			</Choice>
@@ -617,7 +584,6 @@ export default function ColorsScreen( {
 						: lightPalette ) === palette.id,
 			} }
 			onUse={ () => setPalette( palette.id ) }
-			previews={ { [ palette.scheme ]: palette.id } }
 			actions={
 				<DropdownMenu
 					icon={ moreVertical }

@@ -1,24 +1,20 @@
 import { updateAppearanceState } from '../../theming/appearanceStore';
 
-// While you choose colors, what you rest on shows in the whole app: a
-// palette, one of its versions or accents, or a side of a mix. The preview
-// waits for the pointer to rest, so crossing the list on the way somewhere
-// else doesn't flash the app; once previewing, the next thing previews at
-// once, and leaving waits a moment, so moving across the gap to the next
-// one doesn't flash it back either. Focus previews at once. The preview
-// goes back to what's in use when you leave, whether you picked or not.
+// Nothing previews on hover: picking applies at once, and picking again
+// undoes it. What shows is context: while you use the controls of a side,
+// light or dark, the app shows that side, in the palette in use. It waits
+// for the pointer to rest, so crossing the list on the way somewhere else
+// doesn't flash the app; once showing, the next side shows at once, and
+// leaving waits a moment, so moving across the gap doesn't flash it back
+// either. Focus shows the side at once.
 const PEEK_DELAY = 300;
 const UNPEEK_DELAY = 200;
 
 const peek = { isOn: false, enter: null, leave: null };
 
-// Shows a side, with a palette in place of the one in use, or nothing
-// in place of either.
-export const previewSide = ( scheme, palette ) =>
-	updateAppearanceState( {
-		previewScheme: scheme,
-		previewPalettes: palette ? { [ scheme ]: palette } : {},
-	} );
+// Shows a side, or the one the mode picks for null.
+export const previewSide = ( scheme ) =>
+	updateAppearanceState( { previewScheme: scheme } );
 
 const clearTimers = () => {
 	clearTimeout( peek.enter );
@@ -30,22 +26,22 @@ export const stopPeeking = () => {
 	peek.isOn = false;
 };
 
-const showPeek = ( scheme, palette ) => {
+const showPeek = ( scheme ) => {
 	clearTimers();
 	peek.isOn = true;
-	previewSide( scheme, palette );
+	previewSide( scheme );
 };
 
-export const enterPeek = ( scheme, palette ) => {
+const enterPeek = ( scheme ) => {
 	if ( peek.isOn ) {
-		showPeek( scheme, palette );
+		showPeek( scheme );
 		return;
 	}
 	clearTimers();
-	peek.enter = setTimeout( () => showPeek( scheme, palette ), PEEK_DELAY );
+	peek.enter = setTimeout( () => showPeek( scheme ), PEEK_DELAY );
 };
 
-export const leavePeek = () => {
+const leavePeek = () => {
 	clearTimers();
 	peek.leave = setTimeout( () => {
 		peek.isOn = false;
@@ -53,13 +49,11 @@ export const leavePeek = () => {
 	}, UNPEEK_DELAY );
 };
 
-export const focusPeek = showPeek;
-
-// The handlers for something that previews a palette on a side.
-export const peekAt = ( scheme, palette ) => ( {
-	onMouseEnter: () => enterPeek( scheme, palette ),
+// The handlers for the controls of a side.
+export const peekAt = ( scheme ) => ( {
+	onMouseEnter: () => enterPeek( scheme ),
 	onMouseLeave: leavePeek,
-	onFocus: () => focusPeek( scheme, palette ),
+	onFocus: () => showPeek( scheme ),
 	onBlur: ( event ) => {
 		if ( ! event.currentTarget.contains( event.relatedTarget ) ) {
 			leavePeek();
