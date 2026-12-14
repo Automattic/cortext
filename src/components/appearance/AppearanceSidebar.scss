@@ -98,24 +98,42 @@
 		}
 	}
 
-	&__button {
-		width: 34%;
-		height: 9px;
+	&__buttons {
+		display: flex;
+		gap: 4px;
 		margin-top: 2px;
-		border-radius: min(var(--thumb-radius), 5px);
-		background: var(--thumb-primary);
 	}
 
-	// A menu open over the document, with the interface's shadow.
-	&__menu {
-		position: absolute;
-		inset-block-end: 10%;
-		inset-inline-end: 8%;
-		width: 34%;
-		height: 26%;
-		border-radius: min(var(--thumb-radius), 6px);
-		background: var(--thumb-surface);
-		box-shadow: var(--thumb-shadow);
+	// The buttons as the interface draws them: the secondary filled with a
+	// tint, outlined in the ink, softly or in the accent, or bare.
+	&__button {
+		width: 30%;
+		height: 9px;
+		border-radius: min(var(--thumb-radius), 5px);
+		background: var(--thumb-primary);
+		box-shadow: var(--thumb-button-shadow, 0 0 transparent);
+
+		&.is-secondary {
+			background: transparent;
+			box-shadow: inset 0 0 0 var(--thumb-border, 1px) var(--thumb-ink), var(--thumb-button-shadow, 0 0 transparent);
+		}
+	}
+
+	&[data-secondary="tint"] &__button.is-secondary {
+		background: color-mix(in srgb, var(--thumb-ink) 12%, var(--thumb-surface));
+		box-shadow: var(--thumb-button-shadow, 0 0 transparent);
+	}
+
+	&[data-secondary="outline-soft"] &__button.is-secondary {
+		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--thumb-ink) 30%, transparent), var(--thumb-button-shadow, 0 0 transparent);
+	}
+
+	&[data-secondary="outline-accent"] &__button.is-secondary {
+		box-shadow: inset 0 0 0 1px var(--thumb-accent), var(--thumb-button-shadow, 0 0 transparent);
+	}
+
+	&[data-secondary="ghost"] &__button.is-secondary {
+		box-shadow: none;
 	}
 }
 
