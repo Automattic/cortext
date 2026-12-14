@@ -160,6 +160,12 @@ labels that are the writer's own. Column headers and property names
 repeat on every document and get scanned rather than read, so they keep
 the interface's font, in the canvas too (`_labels.scss`).
 
+An interface sets the height of buttons, fields and selects too
+(`control-height`): 32px in Cortext, as its sidebar's rows, and in Margin,
+Console and Gazette; 36px in Doodle, whose thick lines need the room; 40px
+in WordPress, as wp-admin. Icon-only buttons and color swatches keep their
+size.
+
 An interface also shapes checkboxes (`checkbox-radius`, and Doodle's
 `checkbox-shadow`): round in Cortext, soft in Margin and Doodle, square in
 WordPress, Console and Gazette, whatever WordPress's version draws.

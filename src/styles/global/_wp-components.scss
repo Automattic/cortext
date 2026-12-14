@@ -131,6 +131,21 @@
 		color: var(--cortext-menu-highlight-text);
 	}
 
+	// Buttons, fields and selects take the interface's height: Cortext's
+	// match its sidebar's rows, WordPress keeps wp-admin's 40px. Icon-only
+	// buttons and color swatches keep their own size.
+	.components-button.is-next-40px-default-size:not(.has-icon:not(.has-text), .components-circular-option-picker__option),
+	.components-text-control__input,
+	.components-select-control__input,
+	.components-input-control__input {
+		height: var(--cortext-control-height, 40px);
+		min-height: var(--cortext-control-height, 40px);
+	}
+
+	.components-button.is-next-40px-default-size:not(.has-icon:not(.has-text), .components-circular-option-picker__option) {
+		padding-block: 0;
+	}
+
 	// A checkbox's shape comes with the interface: round in Cortext, soft
 	// in Margin and Doodle (with Doodle's hard shadow), square in WordPress,
 	// Console and Gazette. WordPress's own depends on its version.
