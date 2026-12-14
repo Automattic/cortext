@@ -216,6 +216,23 @@
 		background-color: var(--wp-components-color-accent-inverted);
 		border-color: var(--wp-components-color-accent-inverted);
 	}
+
+	// The inserter between blocks sits on its line, so it stays solid in
+	// the line's color, open or not: tinted, the line shows through it, and
+	// WordPress's near-black hover breaks the line with a dark square.
+	.block-editor-block-list__insertion-point-inserter .block-editor-inserter__toggle.components-button {
+
+		&,
+		&.is-pressed {
+			background: var(--wp-admin-theme-color);
+			color: var(--wp-components-color-accent-inverted, #fff);
+		}
+
+		&:hover:not(:disabled) {
+			background: var(--wp-admin-theme-color-darker-10);
+			color: var(--wp-components-color-accent-inverted, #fff);
+		}
+	}
 }
 
 // The interface style reaches WordPress's own components, but not in the
@@ -329,10 +346,10 @@
 	}
 
 	// Toggles that are on, filled or tinted by interface. Toolbars draw
-	// their own pressed state, and sidebar rows mark the current item their
-	// own way.
+	// their own pressed state, sidebar rows mark the current item their
+	// own way, and the inserter between blocks stays solid (below).
 	/* stylelint-disable-next-line no-descending-specificity */
-	.components-button.is-pressed:not(.components-toolbar *, .components-accessible-toolbar *, .cortext-sidebar__row *) {
+	.components-button.is-pressed:not(.components-toolbar *, .components-accessible-toolbar *, .cortext-sidebar__row *, .block-editor-block-list__insertion-point-inserter *) {
 
 		&,
 		&:hover:not(:disabled, [aria-disabled="true"]) {
