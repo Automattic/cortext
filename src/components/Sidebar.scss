@@ -226,7 +226,7 @@
 		min-height: $grid-unit-30;
 		padding: 0 $grid-unit-05;
 		justify-content: flex-start;
-		font-family: var(--cortext-section-title-family);
+		font-family: var(--cortext-shell-font-family);
 		font-size: var(--cortext-section-title-size);
 		font-weight: var(--cortext-section-title-weight);
 		text-transform: var(--cortext-section-title-transform);
@@ -388,7 +388,7 @@
 
 	/* stylelint-disable-next-line no-descending-specificity */
 	&__section-title {
-		font-family: var(--cortext-section-title-family);
+		font-family: var(--cortext-shell-font-family);
 		font-size: var(--cortext-section-title-size);
 		font-weight: var(--cortext-section-title-weight);
 		text-transform: var(--cortext-section-title-transform);
