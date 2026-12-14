@@ -12,11 +12,13 @@
 	gap: $grid-unit-05;
 }
 
+// In the property names' size and weight, as it sits under them.
 .cortext-add-trait__button.components-button.is-small {
 	height: 28px;
 	padding-inline: $grid-unit-05 $grid-unit-10;
 	color: var(--cortext-row-detail-muted, #757575);
-	font-size: 12px;
+	font-size: var(--cortext-shell-font-size, 13px);
+	font-weight: 400;
 
 	&:is(:hover, :focus-visible):not(:disabled) {
 		background: var(--cortext-row-detail-hover-surface, #f7f6f3);
