@@ -665,9 +665,11 @@
 		}
 	}
 
+	// Lined up with Home's icon and the section titles above it.
 	&__favorite-icon {
 		flex: 0 0 auto;
 		display: inline-flex;
+		margin-inline-start: $grid-unit-15;
 		align-items: center;
 		justify-content: center;
 		width: $grid-unit-30;

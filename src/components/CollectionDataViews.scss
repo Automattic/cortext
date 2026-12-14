@@ -697,6 +697,20 @@ tr:has(.cortext-title-cell--is-opening)
 	transition: background-color 80ms ease-out;
 }
 
+// Selected rows take the color WordPress derives from the accent, toned
+// down into the canvas: some accents, as Console's green, come out loud.
+// The sticky actions column takes it too, opaque so rows scroll under it.
+.cortext-data-view .dataviews-view-table tbody tr.is-selected,
+.cortext-data-view .dataviews-view-table tbody tr.is-selected .dataviews-view-table__actions-column--sticky,
+.cortext-data-view .dataviews-view-table.has-bulk-actions tbody tr.is-selected:hover .dataviews-view-table__actions-column--sticky {
+	background-color: color-mix(in srgb, var(--wpds-color-background-interactive-brand-weak-active) 45%, var(--cortext-canvas-surface));
+}
+
+.cortext-data-view .dataviews-view-table tbody tr.is-selected,
+.cortext-data-view .dataviews-view-table tbody tr.is-selected + tr {
+	border-top-color: color-mix(in srgb, var(--wpds-color-stroke-surface-brand) 35%, var(--cortext-chrome-border));
+}
+
 .cortext-cell-readonly {
 	color: var(--cortext-gray-700);
 }
