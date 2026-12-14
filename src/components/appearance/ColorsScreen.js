@@ -207,17 +207,59 @@ const previewSide = ( scheme, palette ) =>
 		previewPalettes: palette ? { [ scheme ]: palette } : {},
 	} );
 
-// A side's own controls preview it while the pointer is over them or the
+// How long the pointer rests on a side's controls before they preview it,
+// so crossing the list on the way somewhere else doesn't flash the app; and
+// how long a preview outlasts leaving them, so moving across the gap to the
+// next one doesn't flash it back either.
+const PEEK_DELAY = 300;
+const UNPEEK_DELAY = 200;
+
+const peek = { isOn: false, enter: null, leave: null };
+
+const stopPeeking = () => {
+	clearTimeout( peek.enter );
+	clearTimeout( peek.leave );
+	peek.isOn = false;
+};
+
+const showPeek = ( scheme, palette ) => {
+	clearTimeout( peek.enter );
+	clearTimeout( peek.leave );
+	peek.isOn = true;
+	previewSide( scheme, palette );
+};
+
+const leavePeek = () => {
+	clearTimeout( peek.enter );
+	clearTimeout( peek.leave );
+	peek.leave = setTimeout( () => {
+		peek.isOn = false;
+		previewSide( null );
+	}, UNPEEK_DELAY );
+};
+
+// A side's own controls preview it while the pointer rests on them or the
 // focus is in them: the palette a sun or a moon would use, or the side in
-// use for its versions. The preview goes back to the mode Cortext is in as
-// soon as you leave them, whether you picked something or not.
+// use for its versions. Once previewing, the next control previews at once.
+// The preview goes back to the mode Cortext is in when you leave them,
+// whether you picked something or not.
 const peekAt = ( scheme, palette ) => ( {
-	onMouseEnter: () => previewSide( scheme, palette ),
-	onMouseLeave: () => previewSide( null ),
-	onFocus: () => previewSide( scheme, palette ),
+	onMouseEnter: () => {
+		if ( peek.isOn ) {
+			showPeek( scheme, palette );
+			return;
+		}
+		clearTimeout( peek.leave );
+		peek.enter = setTimeout(
+			() => showPeek( scheme, palette ),
+			PEEK_DELAY
+		);
+	},
+	onMouseLeave: leavePeek,
+	onFocus: () => showPeek( scheme, palette ),
 	onBlur: ( event ) => {
 		if ( ! event.currentTarget.contains( event.relatedTarget ) ) {
-			previewSide( null );
+			leavePeek();
 		}
 	},
 } );
@@ -405,6 +447,8 @@ export default function ColorsScreen( {
 } ) {
 	const [ search, setSearch ] = useState( '' );
 	const families = useFamilies( palettes );
+	// Nothing left to preview once Colors closes.
+	useEffect( () => stopPeeking, [] );
 	const own = palettes.filter( ( palette ) => palette.colors );
 	const light = resolvePalette( palettes, lightPalette );
 	const dark = resolvePalette( palettes, darkPalette );
