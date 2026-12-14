@@ -20,10 +20,11 @@ body.cortext-fullscreen {
 	}
 }
 
-// The admin color scheme sets WordPress's accent again on `body`, so the
-// modals and popovers mounted there would take its blue. Keep the one
-// AppearanceProvider sets on `<html>`.
-html body.cortext-fullscreen {
+// The admin color scheme sets WordPress's accent again on `body`, in the
+// app and in the editor canvas's frame, so the modals and popovers mounted
+// there, and the outline of the selected block, would take its blue. Keep
+// the one AppearanceProvider sets on `<html>`.
+html body:is(.cortext-fullscreen, .block-editor-iframe__body) {
 	--wp-admin-theme-color: inherit;
 	--wp-admin-theme-color--rgb: inherit;
 	--wp-admin-theme-color-darker-10: inherit;
