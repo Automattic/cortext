@@ -257,19 +257,10 @@
 		color: rgba(255, 255, 255, 0.78);
 	}
 
-	// A quiet label beside the date, the same whether or not the row is
-	// selected.
+	// Current and Created, as chips at the end of the date's line.
 	&__badge {
 		flex: 0 0 auto;
 		margin-inline-start: auto;
-		padding-inline-start: $grid-unit-10;
-		color: var(--cortext-text-muted);
-		font-size: 12px;
-		font-weight: 400;
-	}
-
-	&__item.is-selected &__badge {
-		color: rgba(255, 255, 255, 0.78);
 	}
 }
 

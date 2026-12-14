@@ -4,6 +4,7 @@ import { getDate } from '@wordpress/date';
 import { createInterpolateElement, useRef, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import { chevronDown, chevronUp } from '@wordpress/icons';
+import { Badge } from '@wordpress/ui';
 
 import { useDocumentEditedInfo } from './DocumentEditedInfo';
 import RevisionChanges from './RevisionChanges';
@@ -29,6 +30,7 @@ function RevisionAuthor( { authorId } ) {
 function RevisionRow( {
 	areChangesOpen,
 	authorName,
+	badgeIntent,
 	badgeLabel,
 	children,
 	onToggleChanges,
@@ -67,9 +69,12 @@ function RevisionRow( {
 						{ shortRevisionDate( date ) }
 					</time>
 					{ badgeLabel ? (
-						<span className="cortext-revision-history__badge">
+						<Badge
+							className="cortext-revision-history__badge"
+							intent={ badgeIntent }
+						>
 							{ badgeLabel }
-						</span>
+						</Badge>
 					) : null }
 				</span>
 				{ authorName ? (
@@ -218,6 +223,7 @@ export function RevisionHistoryList( {
 			>
 				<RevisionRow
 					authorName={ currentAuthor }
+					badgeIntent="stable"
 					badgeLabel={ __( 'Current', 'cortext' ) }
 					isCurrent
 					isSelected={ ! currentRevisionId }
@@ -232,6 +238,7 @@ export function RevisionHistoryList( {
 							return (
 								<RevisionRow
 									key={ id }
+									badgeIntent="informational"
 									badgeLabel={
 										id === creationRevisionId
 											? __( 'Created', 'cortext' )
