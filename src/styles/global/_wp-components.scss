@@ -131,6 +131,18 @@
 		color: var(--cortext-menu-highlight-text);
 	}
 
+	// A checkbox's shape comes with the interface: round in Cortext, soft
+	// in Margin and Doodle (with Doodle's hard shadow), square in WordPress,
+	// Console and Gazette. WordPress's own depends on its version.
+	.components-checkbox-control__input[type="checkbox"] {
+		border-width: var(--cortext-shell-border-width, 1px);
+		border-radius: var(--cortext-checkbox-radius, 2px);
+
+		&:not(:focus) {
+			box-shadow: var(--cortext-checkbox-shadow, none);
+		}
+	}
+
 	// WordPress draws a checkbox's check, a toggle's knob and a radio's dot
 	// in white, which a light accent, as dark palettes have, washes out.
 	// They take the ink the palette sets to read on its accent instead.

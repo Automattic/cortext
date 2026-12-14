@@ -160,6 +160,10 @@ labels that are the writer's own. Column headers and property names
 repeat on every document and get scanned rather than read, so they keep
 the interface's font, in the canvas too (`_labels.scss`).
 
+An interface also shapes checkboxes (`checkbox-radius`, and Doodle's
+`checkbox-shadow`): round in Cortext, soft in Margin and Doodle, square in
+WordPress, Console and Gazette, whatever WordPress's version draws.
+
 Interfaces come in versions the same way: Doodle's `Handwriting` picks
 between hand-lettered titles only (the interface itself) and `Everything`
 (`doodle--everything`, Virgil in menus, buttons and labels too). A view's
