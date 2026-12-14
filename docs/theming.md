@@ -61,11 +61,14 @@ sample document take the published style and palettes
 
 Colors is one screen. A line says what's in use ("Cortext in light and
 dark", or "Margin in light, Nord in dark") and, with the system's
-setting, which side shows now. Under it, rows like Global Styles' color
-rows: one for each side whose family has versions ("Dark version: Deep"),
-and the accent when both sides are one family. An accent applies to both sides; a side without it
+setting, which side shows now. Under it, the accent when both sides are
+one family, as a row like Global Styles' color rows. An accent applies to both sides; a side without it
 keeps its own (`PaletteVariantControls.js`). Then every palette, Cortext's
 and the classics, with a search. Picking one sets both sides at once.
+The palette in use opens its versions under its name, one choice per side,
+named for what they change: the family's `versionsKind` (`background`,
+`contrast`, `flavor` or `style`) gives "Dark background" or "Flavor in
+dark", and `versionsDefault` names the side's own form ("Mocha").
 "Mix light and dark" picks each side apart instead: every row gets a sun
 and a moon. Palettes of your own, made for one side, are always listed
 with only theirs, and using one turns Mix on. While you're on Colors the preview shows the side you last

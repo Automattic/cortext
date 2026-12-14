@@ -4,6 +4,10 @@ import {
 	SearchControl,
 	ToggleControl,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalToggleGroupControl as ToggleGroupControl,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalToggleGroupControlOption as ToggleGroupControlOption,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalItem as Item,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalItemGroup as ItemGroup,
@@ -12,7 +16,7 @@ import { useEffect, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import { check, plus } from '@wordpress/icons';
 
-import { AccentControl, VersionControl } from './PaletteVariantControls';
+import { AccentControl } from './PaletteVariantControls';
 import SummaryRow from './SummaryRow';
 import { moonIcon, sunIcon } from '../colorSchemeOptions';
 import {
@@ -22,7 +26,7 @@ import {
 	sortFamilies,
 } from '../../theming/looks';
 import { updateAppearanceState } from '../../theming/appearanceStore';
-import { baseId, resolvePalette } from '../../theming/variants';
+import { baseId, resolvePalette, variantId } from '../../theming/variants';
 
 // The accent's name for the home row, as "Teal", or none when the palette
 // keeps one without a name.
@@ -84,6 +88,7 @@ function Choice( {
 	sides,
 	isSelected,
 	onPick,
+	children,
 } ) {
 	return (
 		<Item
@@ -127,6 +132,7 @@ function Choice( {
 					/>
 				) : null }
 			</label>
+			{ children }
 		</Item>
 	);
 }
@@ -223,56 +229,147 @@ const SIDES = [ 'light', 'dark' ];
 const previewSide = ( scheme ) =>
 	updateAppearanceState( { previewScheme: scheme } );
 
+// What a family's versions change, named for each side, as the control's
+// label: "Dark background", "Contrast in light".
+const VARIANT_LABELS = {
+	background: {
+		light: __( 'Light background', 'cortext' ),
+		dark: __( 'Dark background', 'cortext' ),
+	},
+	contrast: {
+		light: __( 'Contrast in light', 'cortext' ),
+		dark: __( 'Contrast in dark', 'cortext' ),
+	},
+	flavor: {
+		light: __( 'Flavor in light', 'cortext' ),
+		dark: __( 'Flavor in dark', 'cortext' ),
+	},
+	style: {
+		light: __( 'Style in light', 'cortext' ),
+		dark: __( 'Style in dark', 'cortext' ),
+	},
+};
+
+// The side's own form among its versions has no version name.
+const OWN_FORM = 'default';
+
+// The versions of the palette in use on a side, under its row: the side's
+// own form first ("Default", "Mocha"), then "Deep", "Black"... Changing one
+// keeps the accent picked.
+function Variants( { scheme, palette, palettes, onPick } ) {
+	const base = resolvePalette( palettes, palette.base ?? palette.id );
+	if ( ! base?.versions?.length ) {
+		return null;
+	}
+	const labels =
+		VARIANT_LABELS[ base.versionsKind ] ?? VARIANT_LABELS.background;
+	return (
+		<div className="cortext-appearance__variants">
+			{ /* The group's name is text; the side's icon goes beside it. */ }
+			<span
+				className="cortext-appearance__variant-label"
+				aria-hidden="true"
+			>
+				<Icon
+					icon={ scheme === 'light' ? sunIcon : moonIcon }
+					size={ 16 }
+				/>
+				{ labels[ scheme ] }
+			</span>
+			<ToggleGroupControl
+				label={ labels[ scheme ] }
+				hideLabelFromVision
+				value={ palette.version || OWN_FORM }
+				onChange={ ( version ) =>
+					onPick(
+						variantId(
+							base,
+							palette.accent ?? '',
+							version === OWN_FORM ? '' : version
+						)
+					)
+				}
+				isBlock
+				__next40pxDefaultSize
+				__nextHasNoMarginBottom
+			>
+				<ToggleGroupControlOption
+					value={ OWN_FORM }
+					label={ base.versionsDefault || __( 'Default', 'cortext' ) }
+				/>
+				{ base.versions.map( ( version ) => (
+					<ToggleGroupControlOption
+						key={ version.name }
+						value={ version.name }
+						label={ version.label }
+					/>
+				) ) }
+			</ToggleGroupControl>
+		</div>
+	);
+}
+
 // A row of the list while mixing: the palette, and a sun and a moon to use
 // it for that side. A palette of your own has only its side.
-function MixRow( { label, detail, sides, pressed, onUse, schemes = SIDES } ) {
+function MixRow( {
+	label,
+	detail,
+	sides,
+	pressed,
+	onUse,
+	schemes = SIDES,
+	children,
+} ) {
 	return (
 		<Item
 			className={ `cortext-appearance__mix-row${
 				pressed.light || pressed.dark ? ' is-selected' : ''
 			}` }
 		>
-			<ListSwatch sides={ sides } />
-			<span className="cortext-appearance__choice-text">
-				<span className="cortext-appearance__choice-name">
-					{ label }
-				</span>
-				{ detail ? (
-					<span className="cortext-appearance__choice-detail">
-						{ detail }
+			<div className="cortext-appearance__mix-line">
+				<ListSwatch sides={ sides } />
+				<span className="cortext-appearance__choice-text">
+					<span className="cortext-appearance__choice-name">
+						{ label }
 					</span>
-				) : null }
-			</span>
-			{ SIDES.map( ( scheme ) =>
-				schemes.includes( scheme ) ? (
-					<Button
-						key={ scheme }
-						className="cortext-appearance__use"
-						size="small"
-						icon={ scheme === 'light' ? sunIcon : moonIcon }
-						label={
-							scheme === 'light'
-								? sprintf(
-										/* translators: %s: palette name. */
-										__( 'Use %s for light', 'cortext' ),
-										label
-								  )
-								: sprintf(
-										/* translators: %s: palette name. */
-										__( 'Use %s for dark', 'cortext' ),
-										label
-								  )
-						}
-						isPressed={ pressed[ scheme ] }
-						onClick={ () => onUse( scheme ) }
-					/>
-				) : (
-					<span
-						key={ scheme }
-						className="cortext-appearance__use-gap"
-					/>
-				)
-			) }
+					{ detail ? (
+						<span className="cortext-appearance__choice-detail">
+							{ detail }
+						</span>
+					) : null }
+				</span>
+				{ SIDES.map( ( scheme ) =>
+					schemes.includes( scheme ) ? (
+						<Button
+							key={ scheme }
+							className="cortext-appearance__use"
+							size="small"
+							icon={ scheme === 'light' ? sunIcon : moonIcon }
+							label={
+								scheme === 'light'
+									? sprintf(
+											/* translators: %s: palette name. */
+											__( 'Use %s for light', 'cortext' ),
+											label
+									  )
+									: sprintf(
+											/* translators: %s: palette name. */
+											__( 'Use %s for dark', 'cortext' ),
+											label
+									  )
+							}
+							isPressed={ pressed[ scheme ] }
+							onClick={ () => onUse( scheme ) }
+						/>
+					) : (
+						<span
+							key={ scheme }
+							className="cortext-appearance__use-gap"
+						/>
+					)
+				) }
+			</div>
+			{ children }
 		</Item>
 	);
 }
@@ -381,6 +478,23 @@ export default function ColorsScreen( {
 			)
 		);
 
+	// Under a palette in use, its versions for each side it's used on.
+	const variantsOf = ( family ) =>
+		SIDES.filter( ( scheme ) => ids[ scheme ] === family[ scheme ].id ).map(
+			( scheme ) => (
+				<Variants
+					key={ scheme }
+					scheme={ scheme }
+					palette={ inUse[ scheme ] }
+					palettes={ palettes }
+					onPick={ ( id ) => {
+						setPalette( id );
+						previewSide( scheme );
+					} }
+				/>
+			)
+		);
+
 	const familyRow = ( family ) => {
 		if ( isMixing ) {
 			return (
@@ -397,7 +511,9 @@ export default function ColorsScreen( {
 						setPalette( family[ scheme ].id );
 						previewSide( scheme );
 					} }
-				/>
+				>
+					{ variantsOf( family ) }
+				</MixRow>
 			);
 		}
 		const isSelected =
@@ -426,7 +542,9 @@ export default function ColorsScreen( {
 					setPalettes( family.light.id, family.dark.id );
 					previewSide( null );
 				} }
-			/>
+			>
+				{ isSelected ? variantsOf( family ) : null }
+			</Choice>
 		);
 	};
 	const ownRow = ( palette ) => (
@@ -460,31 +578,15 @@ export default function ColorsScreen( {
 					{ [ summary, now ].filter( Boolean ).join( ' ' ) }
 				</p>
 			) : null }
-			<div className="cortext-appearance__section cortext-appearance__section--settings">
-				{ SIDES.map( ( scheme ) =>
-					inUse[ scheme ] ? (
-						<VersionControl
-							key={ scheme }
-							scheme={ scheme }
-							palette={ inUse[ scheme ] }
-							palettes={ palettes }
-							onPick={ ( id ) => {
-								setPalette( id );
-								previewSide( scheme );
-							} }
-						/>
-					) : null
-				) }
-				{ sameFamily && light?.accents?.length ? (
-					<AccentControl
-						palettes={ palettes }
-						lightPalette={ lightPalette }
-						darkPalette={ darkPalette }
-						scheme={ resolved }
-						setPalettes={ setPalettes }
-					/>
-				) : null }
-			</div>
+			{ sameFamily && light?.accents?.length ? (
+				<AccentControl
+					palettes={ palettes }
+					lightPalette={ lightPalette }
+					darkPalette={ darkPalette }
+					scheme={ resolved }
+					setPalettes={ setPalettes }
+				/>
+			) : null }
 			<div className="cortext-appearance__section cortext-appearance__section--palettes">
 				<h3 className="cortext-appearance__title">
 					{ __( 'Palettes', 'cortext' ) }

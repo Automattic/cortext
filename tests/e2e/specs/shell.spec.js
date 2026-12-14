@@ -251,11 +251,13 @@ test.describe( 'Cortext shell', () => {
 			await appearance.getByRole( 'button', { name: /^Accent/ } ).click();
 			await page.getByRole( 'option', { name: 'Teal' } ).click();
 			await saved;
+			await page.keyboard.press( 'Escape' );
 			saved = saving();
+			// The palette in use shows its versions under it.
 			await appearance
-				.getByRole( 'button', { name: /^Dark version/ } )
+				.getByRole( 'radiogroup', { name: 'Dark background' } )
+				.getByRole( 'radio', { name: 'Deep' } )
 				.click();
-			await page.getByRole( 'menuitemradio', { name: 'Deep' } ).click();
 			await saved;
 
 			const html = page.locator( 'html' );

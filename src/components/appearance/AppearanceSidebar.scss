@@ -191,11 +191,6 @@
 		display: none;
 	}
 
-	// Colors' settings read as one list of rows.
-	&__section--settings {
-		gap: 0;
-	}
-
 	// Search, Mix and the groups of palettes each get room.
 	&__section--palettes {
 		gap: $grid-unit-20;
@@ -326,16 +321,40 @@
 	// While mixing, each row has a sun and a moon to use it for that side;
 	// a palette of your own leaves the other's place empty.
 	&__mix-row.components-item {
-		display: flex;
-		align-items: center;
-		gap: $grid-unit-10;
-		min-height: 40px;
-		padding: $grid-unit-05 $grid-unit-05 $grid-unit-05 $grid-unit-10;
+		padding: 0;
 		border-radius: $radius-small;
 		color: var(--cortext-text-strong);
 
 		&.is-selected {
 			background: var(--cortext-state-hover);
+		}
+	}
+
+	&__mix-line {
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-10;
+		min-height: 40px;
+		padding: $grid-unit-05 $grid-unit-05 $grid-unit-05 $grid-unit-10;
+	}
+
+	// A palette in use opens its versions under its name, one control per
+	// side, its label after the side's sun or moon.
+	&__variants {
+		padding: 0 $grid-unit-10 $grid-unit-10;
+	}
+
+	&__variant-label {
+		display: flex;
+		align-items: center;
+		gap: $grid-unit-05;
+		margin-bottom: $grid-unit-05;
+		color: var(--cortext-text-strong);
+		font-size: 12px;
+		font-weight: 600;
+
+		svg {
+			fill: currentcolor;
 		}
 	}
 
@@ -416,7 +435,9 @@
 		font-size: 11.5px;
 	}
 
-	&__choice.is-selected &__choice-label {
+	// The tint covers the whole row, its versions included.
+	&__choice.is-selected {
+		border-radius: $radius-small;
 		background: var(--cortext-state-selected);
 	}
 
@@ -464,25 +485,10 @@
 		}
 	}
 
-	// Colors' settings, the versions and the accent, as rows like Global
-	// Styles' color rows, without their box, as every row on Colors.
-	&__accent > .components-button,
-	&__version > .components-button {
+	// The accent, as a row like Global Styles' color rows, without their
+	// box, as every row on Colors.
+	&__accent > .components-button {
 		border-radius: $radius-small;
-	}
-
-	&__list-swatch.is-small {
-		width: 24px;
-		height: 24px;
-
-		> span {
-			border-inline-start-width: 4px;
-		}
-	}
-
-	&__menu {
-		min-width: 200px;
-		padding: $grid-unit-10;
 	}
 
 	&__setting-value {

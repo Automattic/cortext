@@ -17,6 +17,8 @@
 				"on-accent": "#fbf1c7",
 				"danger": "#c91f1a"
 			},
+			"versionsKind": "contrast",
+			"versionsDefault": "Medium",
 			"versions": {
 				"soft": {
 					"label": "Soft",
@@ -96,6 +98,8 @@
 				"on-accent": "#282828",
 				"danger": "#ff4f39"
 			},
+			"versionsKind": "contrast",
+			"versionsDefault": "Medium",
 			"versions": {
 				"soft": {
 					"label": "Soft",

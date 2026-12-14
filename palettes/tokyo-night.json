@@ -75,6 +75,8 @@
 				"on-accent": "#1a1b26",
 				"danger": "#f7768e"
 			},
+			"versionsKind": "style",
+			"versionsDefault": "Night",
 			"versions": {
 				"storm": {
 					"label": "Storm",

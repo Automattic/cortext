@@ -98,6 +98,11 @@ final class Themes {
 
 	private const VIRGIL = 'Virgil, "Comic Sans MS", "Segoe Print", ' . self::SYSTEM_FONT;
 
+	/**
+	 * What a palette's versions may change, for the picker's label.
+	 */
+	private const VERSION_KINDS = array( 'background', 'contrast', 'flavor', 'style' );
+
 	private const MONONOKI = 'mononoki, ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 
 	private const MANROPE = 'Manrope, ' . self::SYSTEM_FONT;
@@ -188,10 +193,12 @@ final class Themes {
 	private static function from_source( array $source, array $palette ): array {
 		return self::derive( $palette, $source['family'], $source['pair'] ) + array_filter(
 			array(
-				'group'    => $source['group'],
-				'official' => $palette['official'] ?? '',
-				'accents'  => $palette['accents'] ?? array(),
-				'versions' => $palette['versions'] ?? array(),
+				'group'           => $source['group'],
+				'official'        => $palette['official'] ?? '',
+				'accents'         => $palette['accents'] ?? array(),
+				'versions'        => $palette['versions'] ?? array(),
+				'versionsKind'    => $palette['versionsKind'] ?? '',
+				'versionsDefault' => $palette['versionsDefault'] ?? '',
 			)
 		);
 	}
@@ -337,6 +344,17 @@ final class Themes {
 					return null;
 				}
 				$clean[ $key ] = $options;
+			}
+		}
+		// What its versions change, so the picker can name the choice: the
+		// background, the contrast, a flavor or a style; and what the side
+		// itself is called among them, like "Mocha".
+		if ( isset( $clean['versions'] ) ) {
+			if ( in_array( $palette['versionsKind'] ?? null, self::VERSION_KINDS, true ) ) {
+				$clean['versionsKind'] = $palette['versionsKind'];
+			}
+			if ( is_string( $palette['versionsDefault'] ?? null ) ) {
+				$clean['versionsDefault'] = sanitize_text_field( $palette['versionsDefault'] );
 			}
 		}
 		// Six hues for collections, in order: pink, amber, green, cyan, blue,
@@ -1408,6 +1426,12 @@ final class Themes {
 					'name'  => $name,
 					'color' => Color::long_hex( $accent['accent'] ),
 				);
+			}
+			if ( isset( $palette['versionsKind'] ) ) {
+				$entry['versionsKind'] = $palette['versionsKind'];
+			}
+			if ( isset( $palette['versionsDefault'] ) ) {
+				$entry['versionsDefault'] = $palette['versionsDefault'];
 			}
 			// A version may repaint any color, as Cortext light's Gray does
 			// its accent, so its swatches come from the version itself.

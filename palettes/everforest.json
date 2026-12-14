@@ -75,6 +75,8 @@
 				"on-accent": "#2d353b",
 				"danger": "#e67e80"
 			},
+			"versionsKind": "contrast",
+			"versionsDefault": "Medium",
 			"versions": {
 				"soft": {
 					"label": "Soft",

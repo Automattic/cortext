@@ -327,6 +327,17 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertNull( Themes::palette( 'cortext-dark--teal--deep--black' ) );
 	}
 
+	public function test_versions_say_what_they_change(): void {
+		$palettes = array_column( Themes::client_data( get_current_user_id() )['palettes'], null, 'id' );
+
+		$this->assertSame( 'background', $palettes['cortext-dark']['versionsKind'] );
+		$this->assertArrayNotHasKey( 'versionsDefault', $palettes['cortext-dark'] );
+		$this->assertSame( 'flavor', $palettes['catppuccin-dark']['versionsKind'] );
+		$this->assertSame( 'Mocha', $palettes['catppuccin-dark']['versionsDefault'] );
+		// A side without versions says nothing about them.
+		$this->assertArrayNotHasKey( 'versionsKind', $palettes['catppuccin-light'] );
+	}
+
 	public function test_variants_print_and_save_like_palettes(): void {
 		$css = Themes::palettes_css( array( 'cortext-dark--teal--deep', 'cortext-dark--nope' ), 0 );
 

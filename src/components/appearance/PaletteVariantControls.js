@@ -4,8 +4,6 @@ import {
 	ColorPalette,
 	Dropdown,
 	FlexItem,
-	MenuGroup,
-	MenuItemsChoice,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalDropdownContentWrapper as DropdownContentWrapper,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
@@ -59,78 +57,6 @@ function SettingRow( { className, indicator, label, value, renderContent } ) {
 				<DropdownContentWrapper paddingSize="none">
 					{ renderContent( props ) }
 				</DropdownContentWrapper>
-			) }
-		/>
-	);
-}
-
-// A side's versions, when its family has them: Default, then "Deep",
-// "Black"... Picking one keeps the accent picked; `onPick` hears the side.
-export function VersionControl( { scheme, palette, palettes, onPick } ) {
-	const base = resolvePalette( palettes, palette.base ?? palette.id );
-	if ( ! base?.versions?.length ) {
-		return null;
-	}
-	const choices = [
-		{ value: '', label: __( 'Default', 'cortext' ) },
-		...base.versions.map( ( version ) => ( {
-			value: version.name,
-			label: version.label,
-		} ) ),
-	];
-	const [ surface, sidebar, , accent ] = palette.swatches;
-	return (
-		<SettingRow
-			className="cortext-appearance__version"
-			indicator={
-				<span
-					className="cortext-appearance__list-swatch is-small"
-					aria-hidden="true"
-				>
-					<span
-						style={ {
-							'--side-surface': surface,
-							'--side-sidebar': sidebar,
-							'--side-accent': accent,
-						} }
-					/>
-				</span>
-			}
-			label={
-				scheme === 'light'
-					? __( 'Light version', 'cortext' )
-					: __( 'Dark version', 'cortext' )
-			}
-			value={
-				choices.find(
-					( choice ) => choice.value === ( palette.version ?? '' )
-				)?.label
-			}
-			renderContent={ ( { onClose } ) => (
-				<div className="cortext-appearance__menu">
-					<MenuGroup
-						label={
-							scheme === 'light'
-								? __( 'Light version', 'cortext' )
-								: __( 'Dark version', 'cortext' )
-						}
-					>
-						<MenuItemsChoice
-							choices={ choices }
-							value={ palette.version ?? '' }
-							onSelect={ ( version ) => {
-								onPick(
-									variantId(
-										base,
-										palette.accent ?? '',
-										version
-									)
-								);
-								onClose();
-							} }
-						/>
-					</MenuGroup>
-				</div>
 			) }
 		/>
 	);
