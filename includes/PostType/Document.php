@@ -158,6 +158,20 @@ final class Document {
 		);
 		register_rest_field(
 			self::POST_TYPE,
+			'cortext_linked_color',
+			array(
+				'get_callback' => static function ( array $record ): ?int {
+					return self::linked_color( (int) $record['id'] );
+				},
+				'schema'       => array(
+					'type'     => array( 'integer', 'null' ),
+					'context'  => array( 'view', 'edit' ),
+					'readonly' => true,
+				),
+			)
+		);
+		register_rest_field(
+			self::POST_TYPE,
 			'cortext_has_tree_children',
 			array(
 				'get_callback' => array( $this, 'has_tree_children_rest_field' ),
@@ -410,6 +424,27 @@ final class Document {
 		return is_numeric( $stored ) && (int) $stored >= 0 && (int) $stored < self::COLLECTION_COLORS
 			? (int) $stored
 			: $collection_id % self::COLLECTION_COLORS;
+	}
+
+	/**
+	 * The color a document shows where it's linked from elsewhere, as in a
+	 * mention: a collection's own, or a row's collection's, the oldest one's
+	 * for a row in several. A document in no collection has none.
+	 *
+	 * @param int $document_id Document id.
+	 */
+	public static function linked_color( int $document_id ): ?int {
+		if ( TraitTaxonomy::is_trait_id( $document_id ) ) {
+			return self::collection_color( $document_id );
+		}
+		$terms = get_the_terms( $document_id, TraitTaxonomy::TAXONOMY );
+		if ( ! is_array( $terms ) ) {
+			return null;
+		}
+		$collections = array_filter(
+			array_map( static fn( \WP_Term $term ): int => TraitTaxonomy::trait_id_from_slug( $term->slug ), $terms )
+		);
+		return $collections ? self::collection_color( min( $collections ) ) : null;
 	}
 
 	/**

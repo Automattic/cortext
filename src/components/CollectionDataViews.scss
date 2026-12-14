@@ -798,8 +798,8 @@ tr:has(.cortext-title-cell--is-opening)
 .cortext-relation-ref {
 	gap: $grid-unit-05;
 	text-decoration: none;
-	// Tinted with the linked document's collection color, where the palette
-	// has hues; gray otherwise, since the variable is then unset.
+	// Tinted with the linked document's collection color; gray where the
+	// page has no Cortext palette, since the variable is then unset.
 	background: color-mix(in srgb, var(--cortext-ref-color, var(--cortext-gray-100)) 18%, var(--cortext-gray-100));
 
 	&:hover,

@@ -206,8 +206,12 @@ text of their select chips, made to read on them
 mixed for cyan, blue, and purple for violet. A test checks every palette
 has them. The color shows as a band at the top of the collection
 (`CollectionColor.js`), on the chips of a relation's linked documents (the
-color of the relation's collection, `collectionColor` in each reference)
-and on the collection's icon in the Traits view. It's changed from
+color of the relation's collection, `collectionColor` in each reference),
+on mentions of a collection or of a row (its collection's, the oldest one's
+for a row in several: `Document::linked_color()`, the
+`cortext_linked_color` REST field and `data-crtxt-collection-color`, which
+the editor and published pages add when they draw the mention and content
+never stores) and on the collection's icon in the Traits view. It's changed from
 "Collection color" in the inspector, or from "Color" beside the title.
 
 ## Published pages
