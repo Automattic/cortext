@@ -77,6 +77,7 @@ use Cortext\Notion\Preview;
 use Cortext\Notion\Source;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentPlacement;
+use Cortext\Sync\RunLedger;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -600,11 +601,11 @@ final class NotionController {
 	 * @param WP_REST_Request $request Incoming request.
 	 */
 	public function start( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		Importer::follow_notion_edit_times();
+		RunLedger::follow_edit_times();
 		try {
 			return $this->start_import( $request );
 		} finally {
-			Importer::stop_following_notion_edit_times();
+			RunLedger::stop_following_edit_times();
 		}
 	}
 
@@ -661,7 +662,7 @@ final class NotionController {
 				'schema'        => $schema,
 			);
 			if ( $is_picked ) {
-				$refused       = $existing > 0 ? $this->refuse_update( $existing, false ) : null;
+				$refused       = $existing > 0 ? $this->jobs->refuse_update( $existing, false ) : null;
 				$collections[] = array(
 					'data_source_id' => $data_source_id,
 					'title'          => $this->data_source_title( $schema ),
@@ -746,7 +747,7 @@ final class NotionController {
 			}
 			$existing = $importer->find_page( (string) ( $page['id'] ?? $page_id ) );
 			if ( $existing > 0 ) {
-				$refused = $this->refuse_update( $existing, true );
+				$refused = $this->jobs->refuse_update( $existing, true );
 				if ( null !== $refused ) {
 					return $refused;
 				}
@@ -791,7 +792,7 @@ final class NotionController {
 				}
 				$existing = $importer->find_collection( $data_source_id );
 				if ( $existing > 0 ) {
-					$refused = $this->refuse_update( $existing, false );
+					$refused = $this->jobs->refuse_update( $existing, false );
 					if ( null !== $refused ) {
 						return $refused;
 					}
@@ -955,11 +956,11 @@ final class NotionController {
 		return $this->jobs->locked(
 			$job_id,
 			function ( array $job ) use ( $notion, $job_id ) {
-				Importer::follow_notion_edit_times();
+				RunLedger::follow_edit_times();
 				try {
 					return $this->run_tick( $notion, $job_id, self::with_defaults( $job ) );
 				} finally {
-					Importer::stop_following_notion_edit_times();
+					RunLedger::stop_following_edit_times();
 				}
 			}
 		);
@@ -3071,27 +3072,29 @@ final class NotionController {
 		$is_page = 'page' === $job['kind'];
 		$ids     = array_merge( array( (int) $job['document_id'] ), array_column( $job['collections'], 'document_id' ) );
 		foreach ( array_unique( $ids ) as $document_id ) {
-			$status = get_post_status( (int) $document_id );
-			if ( Documents::STATUS_ARCHIVED === $status ) {
-				return $is_page
-					? __( 'The page was archived, so the import stopped.', 'cortext' )
-					: sprintf(
-						/* translators: %s: collection title */
-						__( '%s was archived, so the import stopped.', 'cortext' ),
-						get_post_field( 'post_title', (int) $document_id )
-					);
-			}
-			if ( Documents::STATUS_TRASH === $status ) {
-				return $is_page
-					? __( 'The page was moved to Trash, so the import stopped.', 'cortext' )
-					: sprintf(
-						/* translators: %s: collection title */
-						__( '%s was moved to Trash, so the import stopped.', 'cortext' ),
-						get_post_field( 'post_title', (int) $document_id )
-					);
+			$message = $is_page ? self::hidden_page_message( (int) $document_id ) : JobRunner::hidden_collection_message( (int) $document_id );
+			if ( null !== $message ) {
+				return $message;
 			}
 		}
 
+		return null;
+	}
+
+	/**
+	 * Explains why a page import stops when a document it writes into is
+	 * archived or trashed, or returns null while it's active.
+	 *
+	 * @param int $document_id Document the import writes into.
+	 */
+	private static function hidden_page_message( int $document_id ): ?string {
+		$status = get_post_status( $document_id );
+		if ( Documents::STATUS_ARCHIVED === $status ) {
+			return __( 'The page was archived, so the import stopped.', 'cortext' );
+		}
+		if ( Documents::STATUS_TRASH === $status ) {
+			return __( 'The page was moved to Trash, so the import stopped.', 'cortext' );
+		}
 		return null;
 	}
 
@@ -3123,45 +3126,6 @@ final class NotionController {
 		}
 
 		return null;
-	}
-
-	/**
-	 * The error that stops an import from updating what an earlier import
-	 * of the same page or collection made, or null when it can: the user
-	 * has to be able to edit it, and it can't be archived or locked.
-	 *
-	 * @param int  $document_id Page or collection an earlier import made.
-	 * @param bool $is_page     Whether it's a page.
-	 */
-	private function refuse_update( int $document_id, bool $is_page ): ?WP_Error {
-		// An import can pick several collections, so the message names the
-		// one that stops it.
-		$title = (string) get_post_field( 'post_title', $document_id );
-		if ( ! current_user_can( 'edit_post', $document_id ) ) {
-			return new WP_Error(
-				'cortext_notion_import_forbidden',
-				$is_page
-					? __( 'This page was imported before, and you can’t edit it.', 'cortext' )
-					/* translators: %s: collection title */
-					: sprintf( __( '“%s” was imported before, and you can’t edit it.', 'cortext' ), $title ),
-				array( 'status' => rest_authorization_required_code() )
-			);
-		}
-
-		$message = null;
-		if ( Documents::STATUS_ARCHIVED === get_post_status( $document_id ) ) {
-			$message = $is_page
-				? __( 'This page was imported before and is archived. Unarchive it to import it again.', 'cortext' )
-				/* translators: %s: collection title */
-				: sprintf( __( '“%s” was imported before and is archived. Unarchive it to import it again.', 'cortext' ), $title );
-		} elseif ( DocumentFreeze::is_frozen( $document_id ) ) {
-			$message = $is_page
-				? __( 'This page was imported before and is locked. Unlock it to import it again.', 'cortext' )
-				/* translators: %s: collection title */
-				: sprintf( __( '“%s” was imported before and is locked. Unlock it to import it again.', 'cortext' ), $title );
-		}
-
-		return null === $message ? null : new WP_Error( 'cortext_notion_import_collection_blocked', $message, array( 'status' => 409 ) );
 	}
 
 	private function load_job( string $job_id ): ?array {

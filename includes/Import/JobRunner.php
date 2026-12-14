@@ -22,6 +22,8 @@ namespace Cortext\Import;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Documents;
+use Cortext\PostType\DocumentFreeze;
 use Cortext\Runtime\UsageStats;
 use WP_Error;
 
@@ -209,5 +211,69 @@ final class JobRunner {
 		} finally {
 			$this->unlock( $job_id );
 		}
+	}
+
+	/**
+	 * The error that stops an import from updating what an earlier import
+	 * of the same page or collection made, or null when it can: the user
+	 * has to be able to edit it, and it can't be archived or locked.
+	 *
+	 * @param int  $document_id Page or collection an earlier import made.
+	 * @param bool $is_page     Whether it's a page.
+	 */
+	public function refuse_update( int $document_id, bool $is_page ): ?WP_Error {
+		// An import can pick several collections, so the message names the
+		// one that stops it.
+		$title = (string) get_post_field( 'post_title', $document_id );
+		if ( ! current_user_can( 'edit_post', $document_id ) ) {
+			return new WP_Error(
+				$this->error_prefix . '_forbidden',
+				$is_page
+					? __( 'This page was imported before, and you can’t edit it.', 'cortext' )
+					/* translators: %s: collection title */
+					: sprintf( __( '“%s” was imported before, and you can’t edit it.', 'cortext' ), $title ),
+				array( 'status' => rest_authorization_required_code() )
+			);
+		}
+
+		$message = null;
+		if ( Documents::STATUS_ARCHIVED === get_post_status( $document_id ) ) {
+			$message = $is_page
+				? __( 'This page was imported before and is archived. Unarchive it to import it again.', 'cortext' )
+				/* translators: %s: collection title */
+				: sprintf( __( '“%s” was imported before and is archived. Unarchive it to import it again.', 'cortext' ), $title );
+		} elseif ( DocumentFreeze::is_frozen( $document_id ) ) {
+			$message = $is_page
+				? __( 'This page was imported before and is locked. Unlock it to import it again.', 'cortext' )
+				/* translators: %s: collection title */
+				: sprintf( __( '“%s” was imported before and is locked. Unlock it to import it again.', 'cortext' ), $title );
+		}
+
+		return null === $message ? null : new WP_Error( $this->error_prefix . '_collection_blocked', $message, array( 'status' => 409 ) );
+	}
+
+	/**
+	 * Explains why an import stops when the collection it writes into is
+	 * archived or trashed, or returns null while it's active.
+	 *
+	 * @param int $collection_id Collection the import writes into.
+	 */
+	public static function hidden_collection_message( int $collection_id ): ?string {
+		$status = get_post_status( $collection_id );
+		if ( Documents::STATUS_ARCHIVED === $status ) {
+			return sprintf(
+				/* translators: %s: collection title */
+				__( '%s was archived, so the import stopped.', 'cortext' ),
+				get_post_field( 'post_title', $collection_id )
+			);
+		}
+		if ( Documents::STATUS_TRASH === $status ) {
+			return sprintf(
+				/* translators: %s: collection title */
+				__( '%s was moved to Trash, so the import stopped.', 'cortext' ),
+				get_post_field( 'post_title', $collection_id )
+			);
+		}
+		return null;
 	}
 }
