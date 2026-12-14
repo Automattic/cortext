@@ -34,11 +34,11 @@ export default function OwnPalettesScreen( {
 			<p className="cortext-appearance__description">
 				{ own.length
 					? __(
-							'Each one is for light or dark mode, from its background color. Pick them on Colors, under “Yours”.',
+							'Each one is for light or dark mode, as you made it. Use them on Colors, under “Yours”.',
 							'cortext'
 					  )
 					: __(
-							'Make a palette from four colors: background, sidebar, text and accent. Its background decides whether it’s for light or dark mode.',
+							'Make a palette for light or dark mode from four colors: background, sidebar, text and accent.',
 							'cortext'
 					  ) }
 			</p>

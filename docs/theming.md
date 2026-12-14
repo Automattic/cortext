@@ -265,13 +265,16 @@ way.
 - `src/styles/_tokens-row-detail.scss`: row-detail layout tokens. Its
   colors (`--cortext-row-detail-*`) come from the palette.
 
-People can make palettes of their own: a name and four colors (background,
-sidebar, text, accent). Whether one is light or dark follows from its
-background. They're saved in the `cortext_palettes` user meta and derived
+People can make palettes of their own: the mode it's for, a name and
+four colors (background, sidebar, text, accent). The editor asks the mode
+first and starts a new palette from the one in use for it; a palette
+saved without a mode takes the one its background suits
+(`Themes::scheme_of()`, OKLCH lightness 0.6 and up is light). They're saved in the `cortext_palettes` user meta and derived
 like the built-in ones (`Themes::custom_palette()`), with ids starting
 `custom-`, and only exist for their owner. While editing,
 `POST cortext/v1/palette-preview` returns the CSS for the colors so far,
-whether it's light or dark, and how the text and accent contrast with the
+whether its background suits its mode (`fits`, for the editor's warning),
+and how the text and accent contrast with the
 background, so the editor can warn; the color math lives only in PHP.
 
 ## Palette files

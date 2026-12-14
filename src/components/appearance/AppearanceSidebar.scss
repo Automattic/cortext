@@ -372,13 +372,11 @@
 		padding: 0;
 	}
 
-	// A side's version: its label beside the select, in sentence case.
-	// WordPress sets the label's case with a class repeated three times.
-	.cortext-appearance &__version .components-input-control__label.components-input-control__label {
-		min-width: 96px;
-		color: var(--cortext-text);
-		font-size: 13px;
-		font-weight: 400;
+	// Field labels too, which WordPress sets in capitals with a class
+	// repeated three times, so this takes one more.
+	.cortext-appearance &__screen .components-input-control__label.components-input-control__label {
+		font-size: 12px;
+		font-weight: 600;
 		text-transform: none;
 	}
 

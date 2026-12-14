@@ -59,6 +59,16 @@ final class Test_Theming_Palette extends BaseTestCase {
 		$this->assertSame( 'light', Themes::custom_palette( Themes::sanitize_palette( $light ) )['scheme'] );
 	}
 
+	public function test_a_palette_is_for_the_mode_it_says(): void {
+		$chosen           = self::PALETTE;
+		$chosen['scheme'] = 'light';
+		$this->assertSame( 'light', Themes::custom_palette( Themes::sanitize_palette( $chosen ) )['scheme'] );
+
+		$unknown           = self::PALETTE;
+		$unknown['scheme'] = 'sepia';
+		$this->assertArrayNotHasKey( 'scheme', Themes::sanitize_palette( $unknown ) );
+	}
+
 	public function test_palette_css_derives_every_token_under_its_id(): void {
 		$css = Themes::palette_css( 'custom-mine', Themes::custom_palette( Themes::sanitize_palette( self::PALETTE ) ) );
 
@@ -141,7 +151,15 @@ final class Test_Theming_Palette extends BaseTestCase {
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( 'dark', $response->get_data()['scheme'] );
+		$this->assertTrue( $response->get_data()['fits'] );
 		$this->assertStringContainsString( '--cortext-sidebar-surface:#000000;', $response->get_data()['css'] );
+
+		// A dark background for light mode doesn't fit.
+		$light           = self::PALETTE;
+		$light['scheme'] = 'light';
+		$request         = new \WP_REST_Request( 'POST', '/cortext/v1/palette-preview' );
+		$request->set_body_params( array( 'palette' => $light ) );
+		$this->assertFalse( rest_do_request( $request )->get_data()['fits'] );
 
 		$bad           = self::PALETTE;
 		$bad['accent'] = 'url(x)';

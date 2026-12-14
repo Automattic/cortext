@@ -56,7 +56,12 @@ export function closeAppearance() {
 
 // What's stored for a palette of your own.
 function stored( palette ) {
-	return { id: palette.id, name: palette.name, ...palette.colors };
+	return {
+		id: palette.id,
+		name: palette.name,
+		scheme: palette.scheme,
+		...palette.colors,
+	};
 }
 
 function savePalettes( palettes ) {
@@ -616,9 +621,7 @@ export default function AppearanceSidebar( { onBack } ) {
 									key={ editing?.palette?.id ?? 'new' }
 									palette={ editing?.palette }
 									scheme={ editing?.scheme }
-									startFrom={
-										selected[ editing?.scheme ?? 'light' ]
-									}
+									startFrom={ selected }
 									onSave={ savePalette }
 									onDelete={ deletePalette }
 									onDone={ () => goBack() }

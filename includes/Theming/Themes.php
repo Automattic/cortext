@@ -329,7 +329,7 @@ final class Themes {
 		$clean = array(
 			'slug'   => $palette['slug'],
 			'name'   => sanitize_text_field( $palette['name'] ),
-			'scheme' => Color::is_light( $colors['surface'] ) ? 'light' : 'dark',
+			'scheme' => self::scheme_of( $colors['surface'] ),
 			'colors' => $colors,
 		);
 		// A classic theme's own name for this side, like "Latte".
@@ -1204,10 +1204,11 @@ final class Themes {
 
 	/**
 	 * A palette of someone's own with a valid id, a name and every color a
-	 * `#rrggbb` hex, or null.
+	 * `#rrggbb` hex, or null. The mode it's for comes along when it says
+	 * one.
 	 *
 	 * @param mixed $palette Raw palette.
-	 * @return array{id: string, name: string, surface: string, sidebar: string, text: string, accent: string}|null
+	 * @return array{id: string, name: string, surface: string, sidebar: string, text: string, accent: string, scheme?: string}|null
 	 */
 	public static function sanitize_palette( $palette ): ?array {
 		if ( ! is_array( $palette ) || ! is_string( $palette['id'] ?? null ) || ! preg_match( '/' . self::CUSTOM_ID_PATTERN . '/', $palette['id'] ) ) {
@@ -1217,6 +1218,9 @@ final class Themes {
 			'id'   => $palette['id'],
 			'name' => sanitize_text_field( (string) ( $palette['name'] ?? '' ) ),
 		);
+		if ( in_array( $palette['scheme'] ?? null, array( 'light', 'dark' ), true ) ) {
+			$clean['scheme'] = $palette['scheme'];
+		}
 		foreach ( self::PALETTE_COLORS as $color ) {
 			$value = $palette[ $color ] ?? '';
 			if ( ! is_string( $value ) || ! preg_match( '/^#[0-9a-f]{6}$/i', $value ) ) {
@@ -1231,14 +1235,15 @@ final class Themes {
 	 * A palette from four picked colors: the text is the strong ink; body
 	 * and muted text and lines are mixes of it into the surface; the color
 	 * on the accent is whichever of near-white and near-black reads better.
+	 * It's for the mode it says, or the one its background suits.
 	 *
-	 * @param array{id: string, name: string, surface: string, sidebar: string, text: string, accent: string} $palette Sanitized palette.
+	 * @param array{id: string, name: string, surface: string, sidebar: string, text: string, accent: string, scheme?: string} $palette Sanitized palette.
 	 * @return array{label: string, scheme: string, pair: string, tokens: array<string, string>, colors: array<string, string>}
 	 */
 	public static function custom_palette( array $palette ): array {
 		$surface = $palette['surface'];
 		$ink     = $palette['text'];
-		$scheme  = Color::is_light( $surface ) ? 'light' : 'dark';
+		$scheme  = $palette['scheme'] ?? self::scheme_of( $surface );
 		$derived = self::derive(
 			array(
 				'name'   => '' === $palette['name'] ? __( 'Your palette', 'cortext' ) : $palette['name'],
@@ -1260,6 +1265,15 @@ final class Themes {
 
 		$derived['colors'] = array_intersect_key( $palette, array_flip( self::PALETTE_COLORS ) );
 		return $derived;
+	}
+
+	/**
+	 * The mode a background suits: light from an OKLCH lightness of 0.6 up.
+	 *
+	 * @param string $surface The background, as hex.
+	 */
+	public static function scheme_of( string $surface ): string {
+		return Color::is_light( $surface ) ? 'light' : 'dark';
 	}
 
 	/**
