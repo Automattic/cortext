@@ -939,10 +939,3 @@ body.cortext-sidebar-resizing {
 		transition: none;
 	}
 }
-
-// The rows of the sidebar's screens, as Appearance's and Settings', are as
-// dense as its tree: their padding follows the interface's row height
-// around a 20px line.
-.cortext-sidebar .components-item {
-	padding-block: max(2px, calc((var(--cortext-row-height) - 20px) / 2));
-}

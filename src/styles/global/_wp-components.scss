@@ -149,6 +149,13 @@
 		padding-block: 0;
 	}
 
+	// List rows, as the sidebar's screens' and a view's properties, are as
+	// dense as the interface's tree: their padding follows its row height
+	// around a 20px line.
+	.components-item {
+		padding-block: max(2px, calc((var(--cortext-row-height) - 20px) / 2));
+	}
+
 	// The top bar's buttons with a label, as Publish and Copy link, too;
 	// its icon buttons keep WordPress's compact size.
 	.cortext-topbar .components-button.is-compact:not(.has-icon:not(.has-text)) {
