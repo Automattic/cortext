@@ -144,6 +144,15 @@ trait InMemoryPostsQuery {
 			);
 		}
 
+		// The SQL condition `SCF\Importer::source_post_ids` adds.
+		if ( ! empty( $vars['cortext_id_after'] ) ) {
+			$after      = (int) $vars['cortext_id_after'];
+			$candidates = array_filter(
+				$candidates,
+				static fn( WP_Post $post ): bool => (int) $post->ID > $after
+			);
+		}
+
 		if ( ! empty( $statuses ) ) {
 			$candidates = array_filter(
 				$candidates,

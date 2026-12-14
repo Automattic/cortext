@@ -5,12 +5,13 @@
  * The post type becomes a collection, its fields and taxonomies become
  * properties, and each post a row with the post's content as its body.
  * SCF stays the source: importing again updates the rows in place and
- * moves to Trash the rows whose post is gone. The source posts are never
+ * takes out the rows whose post is gone, to Trash or, when a row lives on
+ * in another collection, only out of this one. The source posts are never
  * written.
  *
  * Every collection, property and row carries the SCF post type, field key
  * or post ID it came from, so an import finds what an earlier one made.
- * The run bookkeeping shares its keys with the Notion importer.
+ * Which rows each run saw is kept in the shared `RunLedger`.
  *
  * @package Cortext
  */
@@ -22,16 +23,16 @@ namespace Cortext\SCF;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\Editor\DocumentPropertiesBlock;
 use Cortext\FieldValues\FieldValueStore;
 use Cortext\FieldValues\PlaceValue;
 use Cortext\Import\Report;
-use Cortext\Notion\Importer as NotionImporter;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentIdentity;
 use Cortext\PostType\Field;
 use Cortext\Relations;
-use Cortext\Taxonomy\TraitTaxonomy;
+use Cortext\Sync\RunLedger;
 use WP_Error;
 use WP_Post;
 use WP_REST_Request;
@@ -115,7 +116,7 @@ final class Importer {
 			$types[] = array(
 				'post_type'   => $type->name,
 				'label'       => (string) $type->label,
-				'count'       => count( $this->source_post_ids( $type->name ) ),
+				'count'       => $this->source_post_count( $type->name ),
 				'document_id' => $this->find_collection( $type->name ),
 			);
 		}
@@ -123,26 +124,58 @@ final class Importer {
 	}
 
 	/**
-	 * IDs of the posts of a post type that come in, oldest first.
+	 * How many posts of a post type come in.
 	 *
 	 * @param string $post_type Post type.
-	 * @return int[]
 	 */
-	public function source_post_ids( string $post_type ): array {
-		return array_map(
-			'intval',
-			get_posts(
-				array(
-					'post_type'      => $post_type,
-					'post_status'    => self::POST_STATUSES,
-					'fields'         => 'ids',
-					'posts_per_page' => -1,
-					'orderby'        => 'ID',
-					'order'          => 'ASC',
-					'no_found_rows'  => true,
-				)
+	public function source_post_count( string $post_type ): int {
+		$query = new \WP_Query(
+			array(
+				'post_type'      => $post_type,
+				'post_status'    => self::POST_STATUSES,
+				'fields'         => 'ids',
+				'posts_per_page' => 1,
 			)
 		);
+		return (int) $query->found_posts;
+	}
+
+	/**
+	 * IDs of the next posts of a post type that come in, oldest first.
+	 *
+	 * @param string $post_type Post type.
+	 * @param int    $after     Last post ID already read.
+	 * @param int    $limit     How many to read.
+	 * @return int[]
+	 */
+	public function source_post_ids( string $post_type, int $after, int $limit ): array {
+		// WP_Query has no "ID greater than", so it goes in the SQL.
+		$after_id = static function ( string $where, \WP_Query $query ): string {
+			global $wpdb;
+			$after = (int) $query->get( 'cortext_id_after' );
+			return $after > 0 ? $where . $wpdb->prepare( " AND {$wpdb->posts}.ID > %d", $after ) : $where;
+		};
+		add_filter( 'posts_where', $after_id, 10, 2 );
+		try {
+			return array_map(
+				'intval',
+				get_posts(
+					array(
+						'post_type'        => $post_type,
+						'post_status'      => self::POST_STATUSES,
+						'fields'           => 'ids',
+						'posts_per_page'   => $limit,
+						'orderby'          => 'ID',
+						'order'            => 'ASC',
+						'no_found_rows'    => true,
+						'suppress_filters' => false,
+						'cortext_id_after' => $after,
+					)
+				)
+			);
+		} finally {
+			remove_filter( 'posts_where', $after_id, 10 );
+		}
 	}
 
 	/**
@@ -525,9 +558,8 @@ final class Importer {
 						'date_gmt' => self::date_gmt( $post ),
 						'content'  => wp_slash( DocumentIdentity::with_identity_blocks( $post->post_content, false, $thumbnail > 0 ) ),
 						'meta'     => array(
-							self::META_ROW => (string) $post_id,
-							NotionImporter::META_ROW_EDITED_TIME => self::rfc3339( $post->post_modified_gmt ),
-							NotionImporter::META_SYNC_OWNER => (string) $collection_id,
+							self::META_ROW              => (string) $post_id,
+							RunLedger::META_EDITED_TIME => self::rfc3339( $post->post_modified_gmt ),
 						),
 					)
 				);
@@ -540,8 +572,8 @@ final class Importer {
 			} else {
 				$changed = get_post_meta( $row_id, self::META_ROW_HASH, true ) !== $hash;
 				if ( $changed ) {
-					update_post_meta( $row_id, NotionImporter::META_ROW_EDITED_TIME, self::rfc3339( $post->post_modified_gmt ) );
-					$content = NotionImporter::header_blocks( (string) get_post_field( 'post_content', $row_id ) ) . $post->post_content;
+					update_post_meta( $row_id, RunLedger::META_EDITED_TIME, self::rfc3339( $post->post_modified_gmt ) );
+					$content = DocumentPropertiesBlock::header_blocks( (string) get_post_field( 'post_content', $row_id ) ) . $post->post_content;
 					$saved   = $documents->save(
 						array(
 							'id'      => $row_id,
@@ -580,7 +612,7 @@ final class Importer {
 				update_post_meta( $row_id, self::META_ROW_HASH, $hash );
 			}
 
-			update_post_meta( $row_id, NotionImporter::META_ROW_SYNC_RUN, $run_id );
+			$this->ledger()->mark_seen( $row_id, $run_id, $collection_id );
 			foreach ( $links as $field_id => $linked ) {
 				if ( self::writes_relation( $field_id ) ) {
 					$result['links'][] = array(
@@ -683,46 +715,24 @@ final class Importer {
 	}
 
 	/**
-	 * Moves to Trash the rows this collection imported that run `$run_id`
-	 * didn't see, because their post is gone. Archived and locked rows stay.
-	 * Call it only after the run went through every post.
+	 * Takes out the rows this collection imported that run `$run_id`
+	 * didn't see, because their post is gone (see
+	 * `RunLedger::retire_missing_rows`). Call it only after the run went
+	 * through every post.
 	 *
 	 * @param int    $collection_id Collection ID.
 	 * @param string $run_id        Id of the run.
-	 * @return int Rows moved to Trash.
+	 * @return array{trashed:int,left:int}
 	 */
-	public function trash_missing_rows( int $collection_id, string $run_id ): int {
-		if ( get_post_meta( $collection_id, NotionImporter::META_COLLECTION_RUN, true ) !== $run_id ) {
-			return 0;
-		}
-		$ids     = get_posts(
-			array(
-				'post_type'      => Document::POST_TYPE,
-				'post_status'    => array( 'publish', 'private', 'draft' ),
-				'tax_query'      => self::collection_tax_query( $collection_id ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
-				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-					array(
-						'key'     => self::META_ROW,
-						'compare' => 'EXISTS',
-					),
-					array(
-						'key'     => NotionImporter::META_ROW_SYNC_RUN,
-						'value'   => $run_id,
-						'compare' => '!=',
-					),
-				),
-				'fields'         => 'ids',
-				'posts_per_page' => -1,
-				'no_found_rows'  => true,
-			)
-		);
-		$trashed = 0;
-		foreach ( $ids as $id ) {
-			if ( ! DocumentFreeze::is_frozen( (int) $id ) && wp_trash_post( (int) $id ) ) {
-				++$trashed;
-			}
-		}
-		return $trashed;
+	public function retire_missing_rows( int $collection_id, string $run_id ): array {
+		return $this->ledger()->retire_missing_rows( $collection_id, $run_id );
+	}
+
+	/**
+	 * Keeps the records of which rows each run saw, by source post ID.
+	 */
+	public function ledger(): RunLedger {
+		return new RunLedger( self::META_ROW );
 	}
 
 	/**
@@ -733,34 +743,7 @@ final class Importer {
 	 * @return array<int,int>
 	 */
 	private function rows_by_post_id( int $collection_id, array $post_ids ): array {
-		if ( array() === $post_ids || $collection_id < 1 ) {
-			return array();
-		}
-		$ids  = get_posts(
-			array(
-				'post_type'      => Document::POST_TYPE,
-				'post_status'    => array_keys( get_post_stati() ),
-				'tax_query'      => self::collection_tax_query( $collection_id ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
-				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-					array(
-						'key'     => self::META_ROW,
-						'value'   => array_map( 'strval', $post_ids ),
-						'compare' => 'IN',
-					),
-				),
-				'fields'         => 'ids',
-				'posts_per_page' => -1,
-				'no_found_rows'  => true,
-			)
-		);
-		$rows = array();
-		foreach ( $ids as $id ) {
-			$post_id = (int) get_post_meta( (int) $id, self::META_ROW, true );
-			if ( ! isset( $rows[ $post_id ] ) || $rows[ $post_id ] > (int) $id ) {
-				$rows[ $post_id ] = (int) $id;
-			}
-		}
-		return $rows;
+		return $collection_id < 1 ? array() : $this->ledger()->rows_by_source_id( $collection_id, array_map( 'strval', $post_ids ) );
 	}
 
 	/**
@@ -773,21 +756,6 @@ final class Importer {
 	private static function writes_relation( int $field_id ): bool {
 		$reverse_id = (int) get_post_meta( $field_id, 'relation_reverse_field_id', true );
 		return $reverse_id > $field_id || '' === (string) get_post_meta( $reverse_id, self::META_FIELD, true );
-	}
-
-	/**
-	 * `tax_query` for the rows of a collection.
-	 *
-	 * @param int $collection_id Collection ID.
-	 */
-	private static function collection_tax_query( int $collection_id ): array {
-		return array(
-			array(
-				'taxonomy' => TraitTaxonomy::TAXONOMY,
-				'field'    => 'term_id',
-				'terms'    => array( TraitTaxonomy::term_id_for_trait( $collection_id ) ),
-			),
-		);
 	}
 
 	/**
