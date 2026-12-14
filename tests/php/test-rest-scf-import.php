@@ -480,6 +480,66 @@ final class Test_Rest_SCF_Import extends BaseTestCase {
 		$this->assertSame( 'done', $ticked['status'] );
 	}
 
+	public function test_a_post_deleted_partway_doesnt_make_the_next_ones_skip(): void {
+		$this->scf->fields['book'] = array( $this->field( 'text', 'subtitle' ) );
+		$books                     = array();
+		for ( $i = 0; $i < 30; $i++ ) {
+			$books[] = $this->book( "Book {$i}" );
+		}
+		add_filter( 'cortext_scf_import_tick_seconds', '__return_zero' );
+
+		$started = $this->request( 'POST', '/cortext/v1/scf/import/start', array( 'post_types' => array( 'book' ) ) )->get_data();
+		$this->request( 'POST', "/cortext/v1/scf/import/{$started['job_id']}/tick" );
+		// The job keeps where it got to, not the list of posts.
+		$job = get_option( "cortext_scf_import_{$started['job_id']}" );
+		$this->assertArrayNotHasKey( 'ids', $job['collections'][0] );
+		wp_delete_post( $books[3], true );
+
+		$ticked = $this->request( 'POST', "/cortext/v1/scf/import/{$started['job_id']}/tick" )->get_data();
+		$this->assertSame( 'done', $ticked['status'] );
+		// Reading on from the last post, not from a position, the post right
+		// after the first batch still comes in.
+		$this->row_of( $books[25] );
+		$this->assertCount( 30, $this->rows( 'book' ) );
+	}
+
+	/**
+	 * An import stops partway when its collection is archived or trashed.
+	 *
+	 * @dataProvider hidden_statuses
+	 *
+	 * @param string $status  Status the collection gets partway.
+	 * @param string $message Why the import stopped.
+	 */
+	public function test_an_import_stops_when_its_collection_is_archived_or_trashed( string $status, string $message ): void {
+		$this->scf->fields['book'] = array( $this->field( 'text', 'subtitle' ) );
+		for ( $i = 0; $i < 30; $i++ ) {
+			$this->book( "Book {$i}" );
+		}
+		add_filter( 'cortext_scf_import_tick_seconds', '__return_zero' );
+
+		$started = $this->request( 'POST', '/cortext/v1/scf/import/start', array( 'post_types' => array( 'book' ) ) )->get_data();
+		$this->request( 'POST', "/cortext/v1/scf/import/{$started['job_id']}/tick" );
+		wp_update_post(
+			array(
+				'ID'          => $this->collection( 'book' ),
+				'post_status' => $status,
+			)
+		);
+
+		$ticked = $this->request( 'POST', "/cortext/v1/scf/import/{$started['job_id']}/tick" )->get_data();
+		$this->assertSame( 'error', $ticked['status'] );
+		$this->assertSame( $message, $ticked['message'] );
+		$this->assertSame( 25, $ticked['processed'] );
+	}
+
+	public static function hidden_statuses(): array {
+		return array(
+			'archived' => array( 'crtxt_archived', 'Books was archived, so the import stopped.' ),
+			'trashed'  => array( 'trash', 'Books was moved to Trash, so the import stopped.' ),
+		);
+	}
+
 	// -----------------------------------------------------------------
 	// Helpers
 	// -----------------------------------------------------------------

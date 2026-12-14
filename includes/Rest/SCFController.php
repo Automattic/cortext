@@ -26,9 +26,9 @@ defined( 'ABSPATH' ) || exit;
 
 use Cortext\Import\JobRunner;
 use Cortext\Import\Report;
-use Cortext\Notion\Importer as NotionImporter;
 use Cortext\SCF\Importer;
 use Cortext\SCF\Source;
+use Cortext\Sync\RunLedger;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -192,19 +192,21 @@ final class SCFController {
 			if ( $collection_id instanceof WP_Error ) {
 				return $collection_id;
 			}
-			// Only the newest run moves rows to Trash.
-			update_post_meta( $collection_id, NotionImporter::META_COLLECTION_RUN, $job_id );
+			// Only the newest run takes rows out.
+			$this->importer->ledger()->begin_run( $collection_id, $job_id );
 			$by_type[ $post_type ] = $collection_id;
 			$collections[]         = array(
 				'post_type'     => $post_type,
 				'document_id'   => $collection_id,
 				'document_slug' => (string) get_post_field( 'post_name', $collection_id ),
 				'updating'      => $updating,
-				'ids'           => $this->importer->source_post_ids( $post_type ),
-				'offset'        => 0,
+				'total'         => $this->importer->source_post_count( $post_type ),
+				'last_id'       => 0,
+				'processed'     => 0,
 				'created'       => 0,
 				'updated'       => 0,
 				'trashed'       => 0,
+				'left'          => 0,
 			);
 		}
 		$related = $this->importer->create_relations( $by_type, $report );
@@ -254,12 +256,19 @@ final class SCFController {
 				if ( 'running' !== $job['status'] ) {
 					return $this->job_response( $job_id, $job );
 				}
+				$stopped = $this->hidden_collection_message( $job );
+				if ( null !== $stopped ) {
+					$job['status']  = 'error';
+					$job['message'] = $stopped;
+					$this->jobs->save( $job_id, $job );
+					return $this->job_response( $job_id, $job );
+				}
 				// Rows take the source post's last edit as their Last edited.
-				NotionImporter::follow_notion_edit_times();
+				RunLedger::follow_edit_times();
 				try {
 					$job = 'relations' === $job['phase'] ? $this->tick_relations( $job ) : $this->tick_rows( $job_id, $job );
 				} finally {
-					NotionImporter::stop_following_notion_edit_times();
+					RunLedger::stop_following_edit_times();
 				}
 				$this->jobs->save( $job_id, $job );
 				return $this->job_response( $job_id, $job );
@@ -281,27 +290,35 @@ final class SCFController {
 			if ( ! empty( $collection['retired'] ) ) {
 				continue;
 			}
-			$total = count( $collection['ids'] );
-			while ( $collection['offset'] < $total ) {
+			while ( true ) {
 				if ( $worked && microtime( true ) >= $deadline ) {
 					break 2;
 				}
-				$batch   = array_slice( $collection['ids'], $collection['offset'], self::BATCH_SIZE );
+				$batch = $this->importer->source_post_ids( $collection['post_type'], (int) $collection['last_id'], self::BATCH_SIZE );
+				if ( array() === $batch ) {
+					break;
+				}
 				$written = $this->importer->import_rows( $collection['document_id'], $collection['post_type'], $batch, $job_id, $report );
 
-				$collection['offset']  += count( $batch );
-				$collection['created'] += $written['created'];
-				$collection['updated'] += $written['updated'];
-				$job['processed']      += count( $batch );
-				$job['created']        += $written['created'];
-				$job['updated']        += $written['updated'];
-				$job['links']           = array_merge( $job['links'], $written['links'] );
-				$worked                 = true;
+				$collection['last_id']    = (int) end( $batch );
+				$collection['processed'] += count( $batch );
+				$collection['created']   += $written['created'];
+				$collection['updated']   += $written['updated'];
+				$job['processed']        += count( $batch );
+				$job['created']          += $written['created'];
+				$job['updated']          += $written['updated'];
+				$job['links']             = array_merge( $job['links'], $written['links'] );
+				$worked                   = true;
+				if ( count( $batch ) < self::BATCH_SIZE ) {
+					break;
+				}
 			}
 			// Every post is in, so rows whose post is gone can go.
-			$trashed                = $this->importer->trash_missing_rows( $collection['document_id'], $job_id );
-			$collection['trashed'] += $trashed;
-			$job['trashed']        += $trashed;
+			$retired                = $this->importer->retire_missing_rows( $collection['document_id'], $job_id );
+			$collection['trashed'] += $retired['trashed'];
+			$collection['left']    += $retired['left'];
+			$job['trashed']        += $retired['trashed'];
+			$job['left']           += $retired['left'];
 			$collection['retired']  = true;
 		}
 		unset( $collection );
@@ -375,6 +392,22 @@ final class SCFController {
 	}
 
 	/**
+	 * Why the import stops when a collection it writes into was archived
+	 * or trashed, or null while they're all active.
+	 *
+	 * @param array $job Job state.
+	 */
+	private function hidden_collection_message( array $job ): ?string {
+		foreach ( $job['collections'] as $collection ) {
+			$message = JobRunner::hidden_collection_message( (int) $collection['document_id'] );
+			if ( null !== $message ) {
+				return $message;
+			}
+		}
+		return null;
+	}
+
+	/**
 	 * The job, when it's there and the current user started it.
 	 *
 	 * @param string $job_id Job identifier.
@@ -412,7 +445,7 @@ final class SCFController {
 				'created'       => (int) $job['created'],
 				'updated'       => (int) $job['updated'],
 				'trashed'       => (int) $job['trashed'],
-				'left'          => 0,
+				'left'          => (int) $job['left'],
 				'phase'         => (string) $job['phase'],
 				'content_total' => 0,
 				'content_done'  => 0,
@@ -424,10 +457,11 @@ final class SCFController {
 						'document_id'   => (int) $collection['document_id'],
 						'document_slug' => (string) $collection['document_slug'],
 						'updating'      => (bool) $collection['updating'],
-						'processed'     => min( (int) $collection['offset'], count( $collection['ids'] ) ),
+						'processed'     => (int) $collection['processed'],
 						'created'       => (int) $collection['created'],
 						'updated'       => (int) $collection['updated'],
 						'trashed'       => (int) $collection['trashed'],
+						'left'          => (int) $collection['left'],
 					),
 					$job['collections']
 				),
