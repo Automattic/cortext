@@ -76,6 +76,7 @@ use Cortext\Notion\NativeIcons;
 use Cortext\Notion\Preview;
 use Cortext\Notion\Source;
 use Cortext\PostType\DocumentFreeze;
+use Cortext\Sync\RunLedger;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -599,11 +600,11 @@ final class NotionController {
 	 * @param WP_REST_Request $request Incoming request.
 	 */
 	public function start( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		Importer::follow_notion_edit_times();
+		RunLedger::follow_edit_times();
 		try {
 			return $this->start_import( $request );
 		} finally {
-			Importer::stop_following_notion_edit_times();
+			RunLedger::stop_following_edit_times();
 		}
 	}
 
@@ -954,11 +955,11 @@ final class NotionController {
 		return $this->jobs->locked(
 			$job_id,
 			function ( array $job ) use ( $notion, $job_id ) {
-				Importer::follow_notion_edit_times();
+				RunLedger::follow_edit_times();
 				try {
 					return $this->run_tick( $notion, $job_id, self::with_defaults( $job ) );
 				} finally {
-					Importer::stop_following_notion_edit_times();
+					RunLedger::stop_following_edit_times();
 				}
 			}
 		);
@@ -2916,27 +2917,29 @@ final class NotionController {
 		$is_page = 'page' === $job['kind'];
 		$ids     = array_merge( array( (int) $job['document_id'] ), array_column( $job['collections'], 'document_id' ) );
 		foreach ( array_unique( $ids ) as $document_id ) {
-			$status = get_post_status( (int) $document_id );
-			if ( Documents::STATUS_ARCHIVED === $status ) {
-				return $is_page
-					? __( 'The page was archived, so the import stopped.', 'cortext' )
-					: sprintf(
-						/* translators: %s: collection title */
-						__( '%s was archived, so the import stopped.', 'cortext' ),
-						get_post_field( 'post_title', (int) $document_id )
-					);
-			}
-			if ( Documents::STATUS_TRASH === $status ) {
-				return $is_page
-					? __( 'The page was moved to Trash, so the import stopped.', 'cortext' )
-					: sprintf(
-						/* translators: %s: collection title */
-						__( '%s was moved to Trash, so the import stopped.', 'cortext' ),
-						get_post_field( 'post_title', (int) $document_id )
-					);
+			$message = $is_page ? self::hidden_page_message( (int) $document_id ) : JobRunner::hidden_collection_message( (int) $document_id );
+			if ( null !== $message ) {
+				return $message;
 			}
 		}
 
+		return null;
+	}
+
+	/**
+	 * Explains why a page import stops when a document it writes into is
+	 * archived or trashed, or returns null while it's active.
+	 *
+	 * @param int $document_id Document the import writes into.
+	 */
+	private static function hidden_page_message( int $document_id ): ?string {
+		$status = get_post_status( $document_id );
+		if ( Documents::STATUS_ARCHIVED === $status ) {
+			return __( 'The page was archived, so the import stopped.', 'cortext' );
+		}
+		if ( Documents::STATUS_TRASH === $status ) {
+			return __( 'The page was moved to Trash, so the import stopped.', 'cortext' );
+		}
 		return null;
 	}
 

@@ -1716,56 +1716,6 @@ final class Importer {
 	}
 
 	/**
-	 * Gives the rows and pages an import writes the time they were last
-	 * edited in Notion as their Last edited, instead of the time of the
-	 * write, until `stop_following_notion_edit_times`. Only while an import
-	 * runs, so editing them in Cortext afterwards works as usual.
-	 */
-	public static function follow_notion_edit_times(): void {
-		add_filter( 'wp_insert_post_data', array( self::class, 'notion_edit_time' ), 20, 2 );
-	}
-
-	/**
-	 * Stops `follow_notion_edit_times`.
-	 */
-	public static function stop_following_notion_edit_times(): void {
-		remove_filter( 'wp_insert_post_data', array( self::class, 'notion_edit_time' ), 20 );
-	}
-
-	/**
-	 * Sets a document's modified date to the Notion edit time it's saved
-	 * with, or has from an earlier save. Not when it goes to Trash, which
-	 * lists documents by when they were last modified. A revision of a
-	 * document, which WordPress dates with the document's modified date,
-	 * is dated now instead, so revisions stay in the order they were made
-	 * and saves close together still make one.
-	 *
-	 * @param array $data    Slashed post data about to be written.
-	 * @param array $postarr Sanitized post data passed to `wp_insert_post`.
-	 * @return array
-	 */
-	public static function notion_edit_time( array $data, array $postarr ): array {
-		if ( 'revision' === ( $data['post_type'] ?? '' ) && Document::POST_TYPE === get_post_type( (int) ( $data['post_parent'] ?? 0 ) ) ) {
-			$data['post_date_gmt']     = current_time( 'mysql', true );
-			$data['post_date']         = current_time( 'mysql' );
-			$data['post_modified_gmt'] = $data['post_date_gmt'];
-			$data['post_modified']     = $data['post_date'];
-			return $data;
-		}
-		if ( Document::POST_TYPE !== ( $data['post_type'] ?? '' ) || Documents::STATUS_TRASH === ( $data['post_status'] ?? '' ) ) {
-			return $data;
-		}
-		$edited = (string) ( $postarr['meta_input'][ self::META_ROW_EDITED_TIME ]
-			?? ( empty( $postarr['ID'] ) ? '' : get_post_meta( (int) $postarr['ID'], self::META_ROW_EDITED_TIME, true ) ) );
-		$gmt    = self::gmt( $edited );
-		if ( '' !== $gmt ) {
-			$data['post_modified_gmt'] = $gmt;
-			$data['post_modified']     = get_date_from_gmt( $gmt );
-		}
-		return $data;
-	}
-
-	/**
 	 * The UTC `Y-m-d H:i:s` form of a Notion timestamp, or an empty string
 	 * when there's none.
 	 *
@@ -2779,14 +2729,14 @@ final class Importer {
 
 		if ( (string) get_post_meta( $row_id, self::META_ROW_CONTENT_HASH, true ) !== $hash ) {
 			$content = (string) get_post_field( 'post_content', $row_id );
-			$header  = self::header_blocks( $content );
+			$header  = DocumentPropertiesBlock::header_blocks( $content );
 			if ( $header !== $content ) {
 				// Dated when the body it keeps was written, so the new body
 				// right after still gets a revision of its own.
-				$following = remove_filter( 'wp_insert_post_data', array( self::class, 'notion_edit_time' ), 20 );
+				$following = RunLedger::stop_following_edit_times();
 				_wp_put_post_revision( get_post( $row_id ) );
 				if ( $following ) {
-					self::follow_notion_edit_times();
+					RunLedger::follow_edit_times();
 				}
 			}
 			$saved = ( new Documents() )->save(
@@ -2916,19 +2866,6 @@ final class Importer {
 			$this->user_emails[ $id ] = is_array( $found ) ? (string) ( $found['person']['email'] ?? '' ) : '';
 		}
 		return $this->user_emails[ $id ];
-	}
-
-	/**
-	 * The header blocks a document's content opens with: everything up to
-	 * the end of its properties block, or nothing when it has none.
-	 *
-	 * @param string $content Post content.
-	 */
-	private static function header_blocks( string $content ): string {
-		if ( ! preg_match( '#<!--\s+wp:' . preg_quote( DocumentPropertiesBlock::BLOCK_NAME, '#' ) . '(?=[\s/]).*?/-->#s', $content, $match, PREG_OFFSET_CAPTURE ) ) {
-			return '';
-		}
-		return substr( $content, 0, $match[0][1] + strlen( $match[0][0] ) );
 	}
 
 	/**

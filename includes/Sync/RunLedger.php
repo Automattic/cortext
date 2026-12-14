@@ -21,6 +21,7 @@ namespace Cortext\Sync;
 defined( 'ABSPATH' ) || exit;
 
 use Cortext\Documents;
+use Cortext\FieldValues\DateTimeValue;
 use Cortext\PostType\Document;
 use Cortext\PostType\DocumentFreeze;
 use Cortext\PostType\DocumentPlacement;
@@ -285,6 +286,59 @@ final class RunLedger {
 			}
 		}
 		return $retired;
+	}
+
+	/**
+	 * Gives the rows and pages a run writes the time they were last edited
+	 * in their source, from `META_EDITED_TIME`, as their Last edited,
+	 * instead of the time of the write, until `stop_following_edit_times`.
+	 * Only while a run writes, so editing them in Cortext afterwards works
+	 * as usual.
+	 */
+	public static function follow_edit_times(): void {
+		add_filter( 'wp_insert_post_data', array( self::class, 'source_edit_time' ), 20, 2 );
+	}
+
+	/**
+	 * Stops `follow_edit_times`.
+	 *
+	 * @return bool Whether it was following them.
+	 */
+	public static function stop_following_edit_times(): bool {
+		return remove_filter( 'wp_insert_post_data', array( self::class, 'source_edit_time' ), 20 );
+	}
+
+	/**
+	 * Sets a document's modified date to the source edit time it's saved
+	 * with, or has from an earlier save. Not when it goes to Trash, which
+	 * lists documents by when they were last modified. A revision of a
+	 * document, which WordPress dates with the document's modified date,
+	 * is dated now instead, so revisions stay in the order they were made
+	 * and saves close together still make one.
+	 *
+	 * @param array $data    Slashed post data about to be written.
+	 * @param array $postarr Sanitized post data passed to `wp_insert_post`.
+	 * @return array
+	 */
+	public static function source_edit_time( array $data, array $postarr ): array {
+		if ( 'revision' === ( $data['post_type'] ?? '' ) && Document::POST_TYPE === get_post_type( (int) ( $data['post_parent'] ?? 0 ) ) ) {
+			$data['post_date_gmt']     = current_time( 'mysql', true );
+			$data['post_date']         = current_time( 'mysql' );
+			$data['post_modified_gmt'] = $data['post_date_gmt'];
+			$data['post_modified']     = $data['post_date'];
+			return $data;
+		}
+		if ( Document::POST_TYPE !== ( $data['post_type'] ?? '' ) || Documents::STATUS_TRASH === ( $data['post_status'] ?? '' ) ) {
+			return $data;
+		}
+		$edited = (string) ( $postarr['meta_input'][ self::META_EDITED_TIME ]
+			?? ( empty( $postarr['ID'] ) ? '' : get_post_meta( (int) $postarr['ID'], self::META_EDITED_TIME, true ) ) );
+		$gmt    = (string) DateTimeValue::moment( $edited )?->format( 'Y-m-d H:i:s' );
+		if ( '' !== $gmt ) {
+			$data['post_modified_gmt'] = $gmt;
+			$data['post_modified']     = get_date_from_gmt( $gmt );
+		}
+		return $data;
 	}
 
 	/**

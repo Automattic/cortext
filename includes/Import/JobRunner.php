@@ -22,6 +22,7 @@ namespace Cortext\Import;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Documents;
 use Cortext\Runtime\UsageStats;
 use WP_Error;
 
@@ -209,5 +210,30 @@ final class JobRunner {
 		} finally {
 			$this->unlock( $job_id );
 		}
+	}
+
+	/**
+	 * Explains why an import stops when the collection it writes into is
+	 * archived or trashed, or returns null while it's active.
+	 *
+	 * @param int $collection_id Collection the import writes into.
+	 */
+	public static function hidden_collection_message( int $collection_id ): ?string {
+		$status = get_post_status( $collection_id );
+		if ( Documents::STATUS_ARCHIVED === $status ) {
+			return sprintf(
+				/* translators: %s: collection title */
+				__( '%s was archived, so the import stopped.', 'cortext' ),
+				get_post_field( 'post_title', $collection_id )
+			);
+		}
+		if ( Documents::STATUS_TRASH === $status ) {
+			return sprintf(
+				/* translators: %s: collection title */
+				__( '%s was moved to Trash, so the import stopped.', 'cortext' ),
+				get_post_field( 'post_title', $collection_id )
+			);
+		}
+		return null;
 	}
 }
