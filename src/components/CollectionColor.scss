@@ -1,10 +1,9 @@
 @use "@wordpress/base-styles/variables" as *;
 
-// The band at the top of a collection, in its color. Its height comes from
-// the palette, which sets none when it has no hues for collections.
+// The band at the top of a collection, in its color.
 .cortext-collection-band {
 	flex: none;
-	height: var(--cortext-collection-band, 0);
+	height: $grid-unit-05;
 	background: var(--cortext-ref-color, transparent);
 }
 

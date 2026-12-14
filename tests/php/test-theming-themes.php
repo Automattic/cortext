@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\PostType\Document;
 use Cortext\Theming\Color;
 use Cortext\Theming\Preferences;
 use Cortext\Theming\Themes;
@@ -290,16 +291,26 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertSame( array(), self::contrast_failures( $variants ) );
 	}
 
-	public function test_palettes_with_hues_color_collections(): void {
+	public function test_every_palette_colors_collections(): void {
 		$cortext = Themes::palettes()['cortext-light']['tokens'];
 		$nord    = Themes::palettes()['nord-light']['tokens'];
 
+		// A palette's own hues.
 		$this->assertSame( '#ec5a7f', $cortext['collection-0'] );
 		$this->assertSame( '#a078e9', $cortext['collection-5'] );
-		$this->assertSame( '4px', $cortext['collection-band'] );
-		// Without hues, they're cleared, and there's no band.
-		$this->assertSame( 'initial', $nord['collection-0'] );
-		$this->assertSame( '0px', $nord['collection-band'] );
+		// Without them, its chips' text: pink first, green and blue mixed
+		// for cyan.
+		$this->assertSame( $nord['option-pink-fg'], $nord['collection-0'] );
+		$this->assertSame( Color::mix( $nord['option-green-fg'], $nord['option-blue-fg'], 50 ), $nord['collection-3'] );
+		// Every palette has all six, each a color that stands out from the
+		// document's surface, as a collection's chips need.
+		foreach ( Themes::palettes() as $id => $palette ) {
+			for ( $index = 0; $index < Document::COLLECTION_COLORS; $index++ ) {
+				$hue = $palette['tokens'][ 'collection-' . $index ] ?? '';
+				$this->assertMatchesRegularExpression( '/^#[0-9a-f]{6}$/i', $hue, "$id, hue $index" );
+				$this->assertGreaterThanOrEqual( 3, Color::contrast( $hue, $palette['tokens']['canvas-surface'] ), "$id, hue $index" );
+			}
+		}
 		// A variant keeps its palette's hues.
 		$this->assertSame( '#ec5a7f', Themes::palette( 'cortext-light--teal' )['tokens']['collection-0'] );
 	}

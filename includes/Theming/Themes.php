@@ -29,7 +29,6 @@ declare( strict_types=1 );
 namespace Cortext\Theming;
 
 use Cortext\OptionPalette;
-use Cortext\PostType\Document;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -1068,13 +1067,14 @@ final class Themes {
 	 * @return array{label: string, family: string, scheme: string, pair: string, tokens: array<string, string>, sidebar?: array<string, string>}
 	 */
 	private static function derive( array $palette, string $family, string $pair ): array {
-		$derived = array(
+		$derived            = array(
 			'label'  => $palette['name'],
 			'family' => $family,
 			'scheme' => $palette['scheme'],
 			'pair'   => $pair,
-			'tokens' => self::tokens( $palette['colors'], 'dark' === $palette['scheme'], $palette['options'] ?? array() ) + self::collection_tokens( $palette['spectrum'] ?? array() ),
+			'tokens' => self::tokens( $palette['colors'], 'dark' === $palette['scheme'], $palette['options'] ?? array() ),
 		);
+		$derived['tokens'] += self::collection_tokens( $palette['spectrum'] ?? self::chip_spectrum( $derived['tokens'] ) );
 
 		if ( isset( $palette['sidebarColors'] ) ) {
 			$ink = $palette['sidebarColors'];
@@ -1173,21 +1173,31 @@ final class Themes {
 	}
 
 	/**
-	 * A collection's color for each of the palette's six hues, and the band
-	 * that shows it at the top of the collection. Palettes without hues clear
-	 * them, so those of the default palette on `:root` don't show through:
-	 * collections keep their neutral chips and have no band.
+	 * A collection's color for each of the palette's six hues.
 	 *
-	 * @param array<int, string> $spectrum Six hex colors, or none.
+	 * @param array<int, string> $spectrum Six hex colors.
 	 * @return array<string, string>
 	 */
 	private static function collection_tokens( array $spectrum ): array {
-		$tokens = array( 'collection-band' => array() === $spectrum ? '0px' : '4px' );
-		for ( $index = 0; $index < Document::COLLECTION_COLORS; $index++ ) {
-			// `initial` leaves a custom property unset, so readers fall back.
-			$tokens[ 'collection-' . $index ] = $spectrum[ $index ] ?? 'initial';
+		$tokens = array();
+		foreach ( $spectrum as $index => $hue ) {
+			$tokens[ 'collection-' . $index ] = $hue;
 		}
 		return $tokens;
+	}
+
+	/**
+	 * Six hues for collections, for a palette that doesn't pick its own,
+	 * from the text of its select chips, made to read on it: pink, yellow
+	 * for amber, green, green and blue mixed for cyan, blue, and purple for
+	 * violet.
+	 *
+	 * @param array<string, string> $tokens The palette's tokens, its chips' included.
+	 * @return array<int, string>
+	 */
+	private static function chip_spectrum( array $tokens ): array {
+		$hue = static fn( string $name ): string => $tokens[ "option-$name-fg" ];
+		return array( $hue( 'pink' ), $hue( 'yellow' ), $hue( 'green' ), Color::mix( $hue( 'green' ), $hue( 'blue' ), 50 ), $hue( 'blue' ), $hue( 'purple' ) );
 	}
 
 	/**

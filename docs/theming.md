@@ -197,11 +197,14 @@ option); a duplicate is a new collection and gets the next one too. A
 collection from before colors has none stored, and its id picks one
 (`Document::collection_color()`), so nothing needs migrating.
 
-The palette prints the hues as `--cortext-collection-0` to `5` and the
-band's height as `--cortext-collection-band`. A palette without hues clears
-them (`initial`), so the default palette's on `:root` don't show through:
-collections keep neutral chips and have no band, and there's no color to
-pick. The color shows as a band at the top of the collection
+Every palette has the six hues, printed as `--cortext-collection-0` to
+`5`, so a collection's color shows whatever the palette: the color is the
+collection's, and the palette only picks its shade. A palette can pick its
+own (`spectrum`); the rest, your own palettes included, take them from the
+text of their select chips, made to read on them
+(`Themes::chip_spectrum()`): pink, yellow for amber, green, green and blue
+mixed for cyan, blue, and purple for violet. A test checks every palette
+has them. The color shows as a band at the top of the collection
 (`CollectionColor.js`), on the chips of a relation's linked documents (the
 color of the relation's collection, `collectionColor` in each reference)
 and on the collection's icon in the Traits view. It's changed from
