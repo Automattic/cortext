@@ -54,6 +54,13 @@
 		color: var(--cortext-text-strong);
 	}
 
+	// WordPress parts the inspector from the canvas with a black shadow at
+	// 13%, which doesn't show on a dark surface; the palette's line does.
+	.interface-interface-skeleton__sidebar {
+		box-shadow: none;
+		border-inline-start: 1px solid var(--cortext-chrome-border);
+	}
+
 	.components-form-toggle:not(.is-checked) .components-form-toggle__track,
 	.components-checkbox-control__input[type="checkbox"]:not(:checked),
 	.components-radio-control__input[type="radio"]:not(:checked) {
@@ -104,6 +111,22 @@
 	.commands-command-menu__container [cmdk-item]:is([aria-selected="true"], :active) > div {
 		background: var(--cortext-menu-highlight-surface);
 		color: var(--cortext-menu-highlight-text);
+	}
+
+	// WordPress draws a checkbox's check, a toggle's knob and a radio's dot
+	// in white, which a light accent, as dark palettes have, washes out.
+	// They take the ink the palette sets to read on its accent instead.
+	.components-checkbox-control:not(:has(:disabled)) svg:is(.components-checkbox-control__checked, .components-checkbox-control__indeterminate) {
+		fill: var(--wp-components-color-accent-inverted);
+	}
+
+	.components-form-toggle.is-checked:not(.is-disabled) .components-form-toggle__thumb {
+		background-color: var(--wp-components-color-accent-inverted);
+	}
+
+	.components-radio-control__input[type="radio"]:checked:not(:disabled)::before {
+		background-color: var(--wp-components-color-accent-inverted);
+		border-color: var(--wp-components-color-accent-inverted);
 	}
 }
 

@@ -112,8 +112,13 @@ the command palette and wp-admin's form fields.
 writes `src/styles/global/_wp-colors.generated.scss` (bundled in
 `index.css`) and `_wp-editor-colors.generated.scss` (in the editor chunk),
 which repeat each such rule with the palette token in its place. They're
-scoped with `:where(.cortext-fullscreen)`, so they beat WordPress's rule by
-loading after it without outranking Cortext's own. Colors that are only a
+scoped with `:where(.cortext-fullscreen, .block-editor-iframe__body)`, the
+app and the editor canvas's frame, where collections render WordPress
+components too, so they beat WordPress's rule by loading after it without
+outranking Cortext's own. WordPress also draws a few things in white on the
+accent (a checkbox's check, a toggle's knob, a radio's dot), which a light
+accent washes out; `_wp-components.scss` draws them in the ink the palette
+sets to read on its accent. Colors that are only a
 `var()` fallback are left alone: on Cortext's screen those variables are
 set from the palette, so the more WordPress moves to its design tokens, the
 less there is to generate.
