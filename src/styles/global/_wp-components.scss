@@ -147,6 +147,16 @@
 		padding-block: 0;
 	}
 
+	// WordPress grows checkboxes to 24px under 600px, for touch. In the
+	// canvas that query reads the frame, narrow beside the sidebars on a
+	// desktop, so only a coarse pointer takes the larger box.
+	@media (pointer: fine) {
+
+		.components-checkbox-control__input-container {
+			--checkbox-input-size: 16px;
+		}
+	}
+
 	// A checkbox's shape comes with the interface: round in Cortext, soft
 	// in Margin and Doodle (with Doodle's hard shadow), square in WordPress,
 	// Console and Gazette. WordPress's own depends on its version.
