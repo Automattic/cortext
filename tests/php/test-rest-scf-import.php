@@ -409,6 +409,48 @@ final class Test_Rest_SCF_Import extends BaseTestCase {
 		$this->assertSame( array(), Relations::relation_values( $this->row_of( $frank ), $books ) );
 	}
 
+	public function test_a_side_of_a_two_way_relationship_imported_alone_writes_its_links(): void {
+		$this->scf->fields['book']             = array(
+			$this->field(
+				'relationship',
+				'writers',
+				array(
+					'post_type'            => array( 'person' ),
+					'bidirectional'        => 1,
+					'bidirectional_target' => array( 'field_books' ),
+				)
+			),
+		);
+		$this->scf->fields['person']           = array(
+			$this->field(
+				'relationship',
+				'books',
+				array(
+					'post_type'            => array( 'book' ),
+					'bidirectional'        => 1,
+					'bidirectional_target' => array( 'field_writers' ),
+				)
+			),
+		);
+		$frank                                 = $this->post( 'person', 'Frank Herbert' );
+		$dune                                  = $this->book( 'Dune' );
+		$messiah                               = $this->book( 'Dune Messiah' );
+		$this->scf->values[ $dune ]['writers'] = array( (string) $frank );
+		$this->scf->values[ $frank ]['books']  = array( (string) $dune );
+		$this->import( array( 'book', 'person' ) );
+
+		// SCF keeps both sides in step, so the person's side has the new
+		// book too, and importing only people brings the link.
+		$this->scf->values[ $messiah ]['writers'] = array( (string) $frank );
+		$this->scf->values[ $frank ]['books']     = array( (string) $dune, (string) $messiah );
+		$this->import( array( 'person' ) );
+
+		$this->assertSame(
+			array( $this->row_of( $dune ), $this->row_of( $messiah ) ),
+			Relations::relation_values( $this->row_of( $frank ), $this->property( 'person', 'field_books' ) )
+		);
+	}
+
 	public function test_a_relation_to_a_post_type_not_imported_goes_to_the_report(): void {
 		$this->scf->fields['book'] = array(
 			$this->field(
