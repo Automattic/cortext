@@ -159,8 +159,11 @@ test.describe( 'Cortext shell', () => {
 
 			const appearance = page.locator( '.cortext-appearance' );
 			await appearance.getByRole( 'button', { name: /^Colors/ } ).click();
-			// The Dark slot lists every dark side; picking one sets it alone.
-			await appearance.getByRole( 'button', { name: /^Dark/ } ).click();
+			// Mixing gives each palette a sun and a moon; the moon sets only
+			// the dark side.
+			await appearance
+				.getByRole( 'checkbox', { name: 'Mix light and dark' } )
+				.click();
 			const saved = page.waitForResponse(
 				( response ) =>
 					response.url().includes( 'users/me' ) &&
@@ -168,7 +171,7 @@ test.describe( 'Cortext shell', () => {
 					response.ok()
 			);
 			await appearance
-				.getByRole( 'radio', { name: 'Dracula', exact: true } )
+				.getByRole( 'button', { name: 'Use Dracula for dark' } )
 				.click();
 			await saved;
 
@@ -191,15 +194,12 @@ test.describe( 'Cortext shell', () => {
 				page.locator( '.cortext-appearance-preview__note' )
 			).toHaveText( 'Showing dark' );
 
-			// Back on Colors, the slots say what each side has, and the
-			// preview is Cortext as it is.
+			await expect(
+				appearance.locator( '.cortext-appearance__description' ).first()
+			).toHaveText( /Cortext in light, Dracula in dark\./ );
+
+			// Back on the overview, the preview is Cortext as it is.
 			await appearance.getByRole( 'button', { name: 'Back' } ).click();
-			await expect(
-				appearance.getByRole( 'button', { name: /^Dark/ } )
-			).toHaveText( /Dracula/ );
-			await expect(
-				appearance.getByRole( 'button', { name: /^Light/ } )
-			).toHaveText( /Cortext/ );
 			await expect( html ).toHaveAttribute(
 				'data-cortext-palette',
 				'cortext-light'
@@ -251,11 +251,11 @@ test.describe( 'Cortext shell', () => {
 			await appearance.getByRole( 'button', { name: /^Accent/ } ).click();
 			await page.getByRole( 'option', { name: 'Teal' } ).click();
 			await saved;
-			await appearance.getByRole( 'button', { name: /^Dark/ } ).click();
 			saved = saving();
 			await appearance
-				.getByRole( 'radio', { name: 'Cortext Deep' } )
+				.getByRole( 'button', { name: /^Dark version/ } )
 				.click();
+			await page.getByRole( 'menuitemradio', { name: 'Deep' } ).click();
 			await saved;
 
 			const html = page.locator( 'html' );
@@ -277,7 +277,6 @@ test.describe( 'Cortext shell', () => {
 				'#131416'
 			);
 			// The family stays picked.
-			await appearance.getByRole( 'button', { name: 'Back' } ).click();
 			await expect(
 				appearance.getByRole( 'radio', {
 					name: 'Cortext',
@@ -361,9 +360,6 @@ test.describe( 'Cortext shell', () => {
 			const appearance = page.locator( '.cortext-appearance' );
 			await appearance.getByRole( 'button', { name: /^Colors/ } ).click();
 			await appearance
-				.getByRole( 'button', { name: /^Your palettes/ } )
-				.click();
-			await appearance
 				.getByRole( 'button', { name: 'New palette' } )
 				.click();
 			await appearance.getByLabel( 'Name' ).fill( 'Paper' );
@@ -398,16 +394,20 @@ test.describe( 'Cortext shell', () => {
 				.getByRole( 'button', { name: 'Save palette' } )
 				.click();
 			await saved;
-			// It's managed under Your palettes, and on Colors it fills its
-			// side's slot and is listed when the slot opens.
+			// It's managed under Your palettes, and on Colors it's in use for
+			// its side, mixed with the other.
 			await expect( appearance.getByText( 'Paper' ) ).toBeVisible();
 			await appearance.getByRole( 'button', { name: 'Back' } ).click();
-			const slot = appearance.getByRole( 'button', { name: /Paper/ } );
-			await expect( slot ).toBeVisible();
-			await slot.click();
 			await expect(
-				appearance.getByRole( 'radio', { name: /Paper/ } )
+				appearance.getByRole( 'checkbox', {
+					name: 'Mix light and dark',
+				} )
 			).toBeChecked();
+			await expect(
+				appearance.getByRole( 'button', {
+					name: 'Use Paper for light',
+				} )
+			).toHaveAttribute( 'aria-pressed', 'true' );
 
 			await page.reload();
 			await expect( page.locator( 'html' ) ).toHaveAttribute(

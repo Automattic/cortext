@@ -186,6 +186,21 @@
 		border: 0;
 	}
 
+	// A section with nothing to show takes no gap.
+	&__section:empty {
+		display: none;
+	}
+
+	// Colors' settings read as one list of rows.
+	&__section--settings {
+		gap: 0;
+	}
+
+	// Search, Mix and the groups of palettes each get room.
+	&__section--palettes {
+		gap: $grid-unit-20;
+	}
+
 	// One heading level: sentence case, 12px, semibold. Labels of
 	// WordPress controls here read the same.
 	&__title,
@@ -308,36 +323,43 @@
 		gap: 2px;
 	}
 
-	// Colors' slots: the side with its icon, the palette under it.
-	&__slots .components-item {
-		min-height: 48px;
-		border-radius: $radius-small;
-	}
-
-	&__slot-text {
-		display: flex;
-		flex-direction: column;
-	}
-
-	&__slot-side {
+	// While mixing, each row has a sun and a moon to use it for that side;
+	// a palette of your own leaves the other's place empty.
+	&__mix-row.components-item {
 		display: flex;
 		align-items: center;
-		gap: 4px;
-		color: var(--cortext-text-muted);
-		font-size: 11px;
+		gap: $grid-unit-10;
+		min-height: 40px;
+		padding: $grid-unit-05 $grid-unit-05 $grid-unit-05 $grid-unit-10;
+		border-radius: $radius-small;
+		color: var(--cortext-text-strong);
+
+		&.is-selected {
+			background: var(--cortext-state-hover);
+		}
 	}
 
-	&__slot-name {
-		font-size: 13px;
-	}
-
-	&__now {
+	&__use.components-button,
+	&__use-gap {
 		flex: none;
-		padding: 1px 6px;
-		border-radius: 9px;
-		background: var(--cortext-state-selected);
-		font-size: 11px;
-		font-weight: 600;
+		width: 24px;
+		min-width: 24px;
+		height: 24px;
+		padding: 0;
+	}
+
+	// A side's version: its label beside the select, in sentence case.
+	// WordPress sets the label's case with a class repeated three times.
+	.cortext-appearance &__version .components-input-control__label.components-input-control__label {
+		min-width: 96px;
+		color: var(--cortext-text);
+		font-size: 13px;
+		font-weight: 400;
+		text-transform: none;
+	}
+
+	&__new-row.components-item {
+		padding: 0;
 	}
 
 	// Lists of palettes: radios in an `ItemGroup`, picked with a tint and a
@@ -373,10 +395,6 @@
 
 	&__choice {
 		position: relative;
-	}
-
-	&__choice.is-version &__choice-label {
-		padding-inline-start: $grid-unit-40;
 	}
 
 	&__choice-text {
@@ -446,17 +464,28 @@
 		}
 	}
 
-	&__choice.is-version &__list-swatch {
-		width: 28px;
-	}
-
-	// The accent row, like Global Styles' color rows, without their box,
-	// as every row on Colors.
-	&__accent > .components-button {
+	// Colors' settings, the versions and the accent, as rows like Global
+	// Styles' color rows, without their box, as every row on Colors.
+	&__accent > .components-button,
+	&__version > .components-button {
 		border-radius: $radius-small;
 	}
 
-	&__accent-name {
+	&__list-swatch.is-small {
+		width: 24px;
+		height: 24px;
+
+		> span {
+			border-inline-start-width: 4px;
+		}
+	}
+
+	&__menu {
+		min-width: 200px;
+		padding: $grid-unit-10;
+	}
+
+	&__setting-value {
 		margin-inline-start: auto;
 		color: var(--cortext-text-muted);
 		font-size: 12px;

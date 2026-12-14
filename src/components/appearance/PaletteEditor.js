@@ -160,11 +160,11 @@ export default function PaletteEditor( {
 	const schemeNote =
 		preview.scheme === 'dark'
 			? __(
-					'It’s a dark palette: pick it in Colors, from Dark, under Yours.',
+					'It’s a dark palette: use it for dark mode from Colors, under “Yours”.',
 					'cortext'
 			  )
 			: __(
-					'It’s a light palette: pick it in Colors, from Light, under Yours.',
+					'It’s a light palette: use it for light mode from Colors, under “Yours”.',
 					'cortext'
 			  );
 	const textContrast = preview.contrast?.text;

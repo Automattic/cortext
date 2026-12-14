@@ -2,16 +2,17 @@ import {
 	Button,
 	Icon,
 	SearchControl,
+	ToggleControl,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalItem as Item,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalItemGroup as ItemGroup,
 } from '@wordpress/components';
-import { useState } from '@wordpress/element';
+import { useEffect, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
-import { check } from '@wordpress/icons';
+import { check, plus } from '@wordpress/icons';
 
-import { AccentControl } from './PaletteVariantControls';
+import { AccentControl, VersionControl } from './PaletteVariantControls';
 import SummaryRow from './SummaryRow';
 import { moonIcon, sunIcon } from '../colorSchemeOptions';
 import {
@@ -20,7 +21,8 @@ import {
 	paletteFamilies,
 	sortFamilies,
 } from '../../theming/looks';
-import { baseId, resolvePalette, variantId } from '../../theming/variants';
+import { updateAppearanceState } from '../../theming/appearanceStore';
+import { baseId, resolvePalette } from '../../theming/variants';
 
 // The accent's name for the home row, as "Teal", or none when the palette
 // keeps one without a name.
@@ -81,14 +83,13 @@ function Choice( {
 	spoken,
 	sides,
 	isSelected,
-	isVersion,
 	onPick,
 } ) {
 	return (
 		<Item
 			className={ `cortext-appearance__choice${
 				isSelected ? ' is-selected' : ''
-			}${ isVersion ? ' is-version' : '' }` }
+			}` }
 		>
 			<input
 				id={ id }
@@ -215,8 +216,71 @@ export function isOneFamily( light, dark ) {
 	return Boolean( light && dark && light.pair === ( dark.base ?? dark.id ) );
 }
 
-// Colors: the two palettes in use, each opening the list of its side, the
-// accent, and every family, which sets both sides at once.
+const SIDES = [ 'light', 'dark' ];
+
+// While you're on Colors, the preview shows the side you last changed, or
+// what's in use when a change touches both.
+const previewSide = ( scheme ) =>
+	updateAppearanceState( { previewScheme: scheme } );
+
+// A row of the list while mixing: the palette, and a sun and a moon to use
+// it for that side. A palette of your own has only its side.
+function MixRow( { label, detail, sides, pressed, onUse, schemes = SIDES } ) {
+	return (
+		<Item
+			className={ `cortext-appearance__mix-row${
+				pressed.light || pressed.dark ? ' is-selected' : ''
+			}` }
+		>
+			<ListSwatch sides={ sides } />
+			<span className="cortext-appearance__choice-text">
+				<span className="cortext-appearance__choice-name">
+					{ label }
+				</span>
+				{ detail ? (
+					<span className="cortext-appearance__choice-detail">
+						{ detail }
+					</span>
+				) : null }
+			</span>
+			{ SIDES.map( ( scheme ) =>
+				schemes.includes( scheme ) ? (
+					<Button
+						key={ scheme }
+						className="cortext-appearance__use"
+						size="small"
+						icon={ scheme === 'light' ? sunIcon : moonIcon }
+						label={
+							scheme === 'light'
+								? sprintf(
+										/* translators: %s: palette name. */
+										__( 'Use %s for light', 'cortext' ),
+										label
+								  )
+								: sprintf(
+										/* translators: %s: palette name. */
+										__( 'Use %s for dark', 'cortext' ),
+										label
+								  )
+						}
+						isPressed={ pressed[ scheme ] }
+						onClick={ () => onUse( scheme ) }
+					/>
+				) : (
+					<span
+						key={ scheme }
+						className="cortext-appearance__use-gap"
+					/>
+				)
+			) }
+		</Item>
+	);
+}
+
+// Colors, on one screen: what's in use, each side's version, the accent
+// when both sides share a family, and every palette. A palette sets light
+// and dark at once; "Mix light and dark" picks each side apart, which
+// palettes of your own, made for one side, need.
 export default function ColorsScreen( {
 	palettes,
 	lightPalette,
@@ -225,7 +289,7 @@ export default function ColorsScreen( {
 	resolved,
 	setPalette,
 	setPalettes,
-	shownScheme,
+	onNew,
 } ) {
 	const [ search, setSearch ] = useState( '' );
 	const families = useFamilies( palettes );
@@ -233,102 +297,55 @@ export default function ColorsScreen( {
 	const light = resolvePalette( palettes, lightPalette );
 	const dark = resolvePalette( palettes, darkPalette );
 	const sameFamily = isOneFamily( light, dark );
+	const [ isMixing, setMixing ] = useState( ! sameFamily );
+	// Sides picked apart, as with a palette of your own, are a mix.
+	useEffect( () => {
+		if ( ! sameFamily ) {
+			setMixing( true );
+		}
+	}, [ sameFamily ] );
 
-	const slot = ( scheme, palette ) => (
-		<SummaryRow
-			path={ `/colors/${ scheme }` }
-			visual={
-				<ListSwatch sides={ [ sideColors( palette.swatches ) ] } />
-			}
-			label={
-				<span className="cortext-appearance__slot-text">
-					<span className="cortext-appearance__slot-side">
-						<Icon
-							icon={ scheme === 'light' ? sunIcon : moonIcon }
-							size={ 12 }
-						/>
-						{ scheme === 'light'
-							? __( 'Light', 'cortext' )
-							: __( 'Dark', 'cortext' ) }
-					</span>
-					<span className="cortext-appearance__slot-name">
-						{ slotName( palette, families ) }
-					</span>
-				</span>
-			}
-			badge={
-				resolved === scheme ? (
-					<span className="cortext-appearance__now">
-						{
-							/* translators: Marks the palette Cortext uses right now. */
-							__( 'Now', 'cortext' )
-						}
-					</span>
-				) : null
-			}
-		/>
-	);
+	const inUse = { light, dark };
+	const ids = {
+		light: baseId( palettes, lightPalette ),
+		dark: baseId( palettes, darkPalette ),
+	};
+	const familyOf = ( scheme ) =>
+		families.find( ( family ) => family[ scheme ].id === ids[ scheme ] );
+	// The family both sides take when mixing stops: the light side's, the
+	// dark side's, or Cortext's.
+	const whole = familyOf( 'light' ) ?? familyOf( 'dark' ) ?? families[ 0 ];
+
+	let summary = '';
+	if ( light && dark ) {
+		summary = sameFamily
+			? sprintf(
+					/* translators: %s: palette name, like "Margin". */
+					__( '%s in light and dark.', 'cortext' ),
+					light.family
+			  )
+			: sprintf(
+					/* translators: 1: light palette name, 2: dark palette name. */
+					__( '%1$s in light, %2$s in dark.', 'cortext' ),
+					slotName( light, families ),
+					slotName( dark, families )
+			  );
+	}
+	let now = '';
+	if ( preference === 'auto' ) {
+		now =
+			resolved === 'dark'
+				? __(
+						'It follows your system’s setting, which is dark now.',
+						'cortext'
+				  )
+				: __(
+						'It follows your system’s setting, which is light now.',
+						'cortext'
+				  );
+	}
 
 	const needle = search.trim().toLowerCase();
-	const isPicked = ( family ) =>
-		family.light.id === baseId( palettes, lightPalette ) &&
-		family.dark.id === baseId( palettes, darkPalette );
-	const familyChoice = ( family ) => {
-		const isSelected = isPicked( family );
-		const names = officialNames( family );
-		return (
-			<Choice
-				key={ family.light.id }
-				name="cortext-family"
-				id={ `cortext-family-${ family.light.id }` }
-				label={ family.name }
-				detail={
-					names
-						? [ names.light, names.dark ]
-								.filter( Boolean )
-								.join( ' · ' )
-						: ''
-				}
-				spoken={
-					names
-						? sprintf(
-								/* translators: 1: official name of the light side, 2: of the dark side. */
-								__( ', light %1$s, dark %2$s', 'cortext' ),
-								names.light || family.name,
-								names.dark || family.name
-						  )
-						: ''
-				}
-				sides={ [
-					sideColors(
-						( isSelected ? light : family.light ).swatches
-					),
-					sideColors( ( isSelected ? dark : family.dark ).swatches ),
-				] }
-				isSelected={ isSelected }
-				onPick={ () => setPalettes( family.light.id, family.dark.id ) }
-			/>
-		);
-	};
-	const ownChoice = ( palette ) => (
-		<Choice
-			key={ palette.id }
-			name={ `cortext-own-${ palette.scheme }` }
-			id={ `cortext-own-${ palette.id }` }
-			label={ palette.label }
-			detail={
-				palette.scheme === 'dark'
-					? __( 'Dark only', 'cortext' )
-					: __( 'Light only', 'cortext' )
-			}
-			sides={ [ sideColors( palette.swatches ) ] }
-			isSelected={
-				( palette.scheme === 'dark' ? darkPalette : lightPalette ) ===
-				palette.id
-			}
-			onPick={ () => setPalette( palette.id ) }
-		/>
-	);
 	const found = {
 		yours: own.filter(
 			( palette ) =>
@@ -346,61 +363,194 @@ export default function ColorsScreen( {
 	const count =
 		found.yours.length + found.cortext.length + found.classic.length;
 
+	const detailOf = ( family ) => {
+		const names = officialNames( family );
+		return names
+			? [ names.light, names.dark ].filter( Boolean ).join( ' · ' )
+			: '';
+	};
+	// A family's sides as they'd look: the ones in use keep their version
+	// and accent.
+	const sidesOf = ( family ) =>
+		SIDES.map( ( scheme ) =>
+			sideColors(
+				( ids[ scheme ] === family[ scheme ].id
+					? inUse[ scheme ]
+					: family[ scheme ]
+				).swatches
+			)
+		);
+
+	const familyRow = ( family ) => {
+		if ( isMixing ) {
+			return (
+				<MixRow
+					key={ family.light.id }
+					label={ family.name }
+					detail={ detailOf( family ) }
+					sides={ sidesOf( family ) }
+					pressed={ {
+						light: ids.light === family.light.id,
+						dark: ids.dark === family.dark.id,
+					} }
+					onUse={ ( scheme ) => {
+						setPalette( family[ scheme ].id );
+						previewSide( scheme );
+					} }
+				/>
+			);
+		}
+		const isSelected =
+			ids.light === family.light.id && ids.dark === family.dark.id;
+		const names = officialNames( family );
+		return (
+			<Choice
+				key={ family.light.id }
+				name="cortext-family"
+				id={ `cortext-family-${ family.light.id }` }
+				label={ family.name }
+				detail={ detailOf( family ) }
+				spoken={
+					names
+						? sprintf(
+								/* translators: 1: official name of the light side, 2: of the dark side. */
+								__( ', light %1$s, dark %2$s', 'cortext' ),
+								names.light || family.name,
+								names.dark || family.name
+						  )
+						: ''
+				}
+				sides={ sidesOf( family ) }
+				isSelected={ isSelected }
+				onPick={ () => {
+					setPalettes( family.light.id, family.dark.id );
+					previewSide( null );
+				} }
+			/>
+		);
+	};
+	const ownRow = ( palette ) => (
+		<MixRow
+			key={ palette.id }
+			label={ palette.label }
+			detail={
+				palette.scheme === 'dark'
+					? __( 'Dark only', 'cortext' )
+					: __( 'Light only', 'cortext' )
+			}
+			sides={ [ sideColors( palette.swatches ) ] }
+			schemes={ [ palette.scheme ] }
+			pressed={ {
+				[ palette.scheme ]:
+					( palette.scheme === 'dark'
+						? darkPalette
+						: lightPalette ) === palette.id,
+			} }
+			onUse={ ( scheme ) => {
+				setPalette( palette.id );
+				previewSide( scheme );
+			} }
+		/>
+	);
+
 	return (
 		<>
-			<div className="cortext-appearance__section">
-				<ItemGroup className="cortext-appearance__slots">
-					{ light ? slot( 'light', light ) : null }
-					{ dark ? slot( 'dark', dark ) : null }
-				</ItemGroup>
-				{ preference === 'auto' ? (
-					<p className="cortext-appearance__description">
-						{ __(
-							'Follows your system’s light or dark setting.',
-							'cortext'
-						) }
-					</p>
-				) : null }
-				{ ! sameFamily ? (
-					<p className="cortext-appearance__description">
-						{ __( 'Each side has its own accent.', 'cortext' ) }
-					</p>
+			{ summary || now ? (
+				<p className="cortext-appearance__description">
+					{ [ summary, now ].filter( Boolean ).join( ' ' ) }
+				</p>
+			) : null }
+			<div className="cortext-appearance__section cortext-appearance__section--settings">
+				{ SIDES.map( ( scheme ) =>
+					inUse[ scheme ] ? (
+						<VersionControl
+							key={ scheme }
+							scheme={ scheme }
+							palette={ inUse[ scheme ] }
+							palettes={ palettes }
+							onPick={ ( id ) => {
+								setPalette( id );
+								previewSide( scheme );
+							} }
+						/>
+					) : null
+				) }
+				{ sameFamily && light?.accents?.length ? (
+					<AccentControl
+						palettes={ palettes }
+						lightPalette={ lightPalette }
+						darkPalette={ darkPalette }
+						scheme={ resolved }
+						setPalettes={ setPalettes }
+					/>
 				) : null }
 			</div>
-			{ sameFamily && light?.accents?.length ? (
-				<AccentControl
-					palettes={ palettes }
-					lightPalette={ lightPalette }
-					darkPalette={ darkPalette }
-					scheme={ shownScheme }
-					setPalettes={ setPalettes }
-				/>
-			) : null }
-			<SearchControl
-				label={ __( 'Search palettes', 'cortext' ) }
-				placeholder={ __( 'Search palettes', 'cortext' ) }
-				value={ search }
-				onChange={ setSearch }
-				size="compact"
-				__nextHasNoMarginBottom
-			/>
-			<div className="cortext-appearance__section">
+			<div className="cortext-appearance__section cortext-appearance__section--palettes">
 				<h3 className="cortext-appearance__title">
 					{ __( 'Palettes', 'cortext' ) }
 				</h3>
-				<p className="cortext-appearance__description">
-					{ __( 'Each one sets light and dark.', 'cortext' ) }
-				</p>
+				<SearchControl
+					label={ __( 'Search palettes', 'cortext' ) }
+					placeholder={ __( 'Search palettes', 'cortext' ) }
+					value={ search }
+					onChange={ setSearch }
+					size="compact"
+					__nextHasNoMarginBottom
+				/>
+				<ToggleControl
+					label={ __( 'Mix light and dark', 'cortext' ) }
+					help={
+						isMixing && whole
+							? sprintf(
+									/* translators: %s: palette name, like "Margin". */
+									__(
+										'Turn off to use %s for both.',
+										'cortext'
+									),
+									whole.name
+							  )
+							: __( 'Each palette sets both modes.', 'cortext' )
+					}
+					checked={ isMixing }
+					onChange={ ( on ) => {
+						setMixing( on );
+						if ( ! on && whole && ! sameFamily ) {
+							setPalettes( whole.light.id, whole.dark.id );
+						}
+						previewSide( null );
+					} }
+					__nextHasNoMarginBottom
+				/>
+				<Group title={ __( 'Yours', 'cortext' ) }>
+					<Item className="cortext-appearance__new-row">
+						<Button
+							variant="tertiary"
+							icon={ plus }
+							onClick={ onNew }
+							__next40pxDefaultSize
+						>
+							{ __( 'New palette', 'cortext' ) }
+						</Button>
+					</Item>
+					{ found.yours.map( ownRow ) }
+					{ own.length ? (
+						<SummaryRow
+							path="/colors/own"
+							label={ __( 'Manage your palettes', 'cortext' ) }
+							value={ String( own.length ) }
+						/>
+					) : null }
+				</Group>
 				{ count ? (
-					GROUPS().map( ( [ group, title ] ) =>
-						found[ group ].length ? (
-							<Group key={ group } title={ title }>
-								{ group === 'yours'
-									? found.yours.map( ownChoice )
-									: found[ group ].map( familyChoice ) }
-							</Group>
-						) : null
-					)
+					GROUPS()
+						.filter( ( [ group ] ) => group !== 'yours' )
+						.map( ( [ group, title ] ) =>
+							found[ group ].length ? (
+								<Group key={ group } title={ title }>
+									{ found[ group ].map( familyRow ) }
+								</Group>
+							) : null
+						)
 				) : (
 					<NoMatch
 						search={ search }
@@ -408,166 +558,6 @@ export default function ColorsScreen( {
 					/>
 				) }
 			</div>
-			<ItemGroup>
-				<SummaryRow
-					path="/colors/own"
-					label={ __( 'Your palettes', 'cortext' ) }
-					value={ own.length ? String( own.length ) : '' }
-				/>
-			</ItemGroup>
-		</>
-	);
-}
-
-// Light palette, or Dark palette: that side of every family, with its
-// versions under it, and your own palettes for that side. Picking one sets
-// only that side; the preview shows it meanwhile.
-export function SlotScreen( {
-	scheme,
-	palettes,
-	lightPalette,
-	darkPalette,
-	setPalette,
-} ) {
-	const [ search, setSearch ] = useState( '' );
-	const families = useFamilies( palettes );
-	const light = resolvePalette( palettes, lightPalette );
-	const dark = resolvePalette( palettes, darkPalette );
-	const selected = scheme === 'dark' ? dark : light;
-	const selectedId = scheme === 'dark' ? darkPalette : lightPalette;
-	const selectedKey = selected
-		? `${ selected.base ?? selected.id }|${ selected.version ?? '' }`
-		: '';
-	const needle = search.trim().toLowerCase();
-	const matches = ( ...texts ) =>
-		! needle ||
-		texts.some( ( text ) => text?.toLowerCase().includes( needle ) );
-
-	const rows = ( group ) => {
-		if ( group === 'yours' ) {
-			return palettes
-				.filter(
-					( palette ) =>
-						palette.colors &&
-						palette.scheme === scheme &&
-						matches( palette.label )
-				)
-				.map( ( palette ) => (
-					<Choice
-						key={ palette.id }
-						name={ `cortext-${ scheme }-palette` }
-						id={ `cortext-${ scheme }-${ palette.id }` }
-						label={ palette.label }
-						sides={ [ sideColors( palette.swatches ) ] }
-						isSelected={ selectedId === palette.id }
-						onPick={ () => setPalette( palette.id ) }
-					/>
-				) );
-		}
-		return families
-			.filter( ( family ) =>
-				group === 'cortext'
-					? family.group === 'cortext'
-					: family.group !== 'cortext'
-			)
-			.flatMap( ( family ) => {
-				const side = family[ scheme ];
-				const entries = [
-					{
-						key: `${ side.id }|`,
-						label:
-							side.official ||
-							( scheme === 'light'
-								? sprintf(
-										/* translators: %s: palette family name. */
-										__( '%s light', 'cortext' ),
-										family.name
-								  )
-								: family.name ),
-						swatches: side.swatches,
-						version: '',
-					},
-					...( side.versions ?? [] ).map( ( version ) => ( {
-						key: `${ side.id }|${ version.name }`,
-						label: versionName( family, side, version ),
-						swatches: version.swatches,
-						version: version.name,
-						isVersion: true,
-					} ) ),
-				];
-				return entries
-					.filter( ( entry ) => matches( entry.label, family.name ) )
-					.map( ( entry ) => (
-						<Choice
-							key={ entry.key }
-							name={ `cortext-${ scheme }-palette` }
-							id={ `cortext-${ scheme }-${ entry.key.replace(
-								'|',
-								'-'
-							) }` }
-							label={ entry.label }
-							sides={ [ sideColors( entry.swatches ) ] }
-							isSelected={ entry.key === selectedKey }
-							isVersion={ entry.isVersion }
-							onPick={ () =>
-								// A version keeps the accent picked, when its
-								// family has it.
-								setPalette(
-									variantId(
-										side,
-										selected?.accent ?? '',
-										entry.version
-									)
-								)
-							}
-						/>
-					) );
-			} );
-	};
-	const groups = GROUPS()
-		.map( ( [ group, title ] ) => [ group, title, rows( group ) ] )
-		.filter( ( [ , , list ] ) => list.length );
-
-	return (
-		<>
-			<p className="cortext-appearance__description">
-				{ scheme === 'dark'
-					? __(
-							'Only the dark side changes. The preview shows it while you pick.',
-							'cortext'
-					  )
-					: __(
-							'Only the light side changes. The preview shows it while you pick.',
-							'cortext'
-					  ) }
-			</p>
-			{ ! isOneFamily( light, dark ) && selected?.accents?.length ? (
-				<AccentControl
-					palettes={ palettes }
-					lightPalette={ lightPalette }
-					darkPalette={ darkPalette }
-					scheme={ scheme }
-					side={ scheme }
-					setPalette={ setPalette }
-				/>
-			) : null }
-			<SearchControl
-				label={ __( 'Search palettes', 'cortext' ) }
-				placeholder={ __( 'Search palettes', 'cortext' ) }
-				value={ search }
-				onChange={ setSearch }
-				size="compact"
-				__nextHasNoMarginBottom
-			/>
-			{ groups.length ? (
-				groups.map( ( [ group, title, list ] ) => (
-					<Group key={ group } title={ title }>
-						{ list }
-					</Group>
-				) )
-			) : (
-				<NoMatch search={ search } onClear={ () => setSearch( '' ) } />
-			) }
 		</>
 	);
 }

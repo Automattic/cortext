@@ -59,19 +59,19 @@ published. "As published" changes the document only: the canvas and the
 sample document take the published style and palettes
 (`canvasAppearance()` in `useAppearance`), while the tool keeps yours.
 
-Colors starts with the two palettes in use, Light and Dark, each in its
-own slot, and the accent below them; the slot Cortext shows right now says
-"Now", and with the system's setting a line says so. Under them, every
-family as a large light-and-dark swatch, Cortext's and the classics, with
-a search. Picking a family sets both sides at once. A slot opens its side
-alone: every family's side, each with its versions as tiles of their own
-("Cortext Deep", "Frappé"), and palettes of your own for that side under
-"Yours". Picking one sets only that side, so mixing two families and
-picking a darker version are the same gesture; the preview shows that
-side while it's open. An accent applies to both sides; a side without it
-keeps its own (`PaletteVariantControls.js`). Either one counts as
-changing the look's colors. "Your palettes", a level further down, is
-where palettes of your own are made, edited, duplicated and deleted.
+Colors is one screen. A line says what's in use ("Cortext in light and
+dark", or "Margin in light, Nord in dark") and, with the system's
+setting, which side shows now. Under it, rows like Global Styles' color
+rows: one for each side whose family has versions ("Dark version: Deep"),
+and the accent when both sides are one family. An accent applies to both sides; a side without it
+keeps its own (`PaletteVariantControls.js`). Then every palette, Cortext's
+and the classics, with a search. Picking one sets both sides at once.
+"Mix light and dark" picks each side apart instead: every row gets a sun
+and a moon. Palettes of your own, made for one side, are always listed
+with only theirs, and using one turns Mix on. While you're on Colors the preview shows the side you last
+changed. Any of these counts as changing the look's colors. "New palette"
+starts one of your own; "Manage your palettes", a level down, edits,
+duplicates and deletes them.
 Interface lists the six interface styles, one per look, as tiles drawn
 in the colors in use.
 

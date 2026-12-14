@@ -17,11 +17,7 @@ import { store as noticesStore } from '@wordpress/notices';
 import ColorSchemeControl from '../ColorSchemeControl';
 import SidebarScreenHeader from '../SidebarScreenHeader';
 import AppearanceThumbnail from './AppearanceThumbnail';
-import ColorsScreen, {
-	accentName,
-	FamilySwatches,
-	SlotScreen,
-} from './ColorsScreen';
+import ColorsScreen, { accentName, FamilySwatches } from './ColorsScreen';
 import InterfaceSection, { InterfaceSpecimen } from './InterfaceSection';
 import OwnPalettesScreen from './OwnPalettesScreen';
 import PaletteEditor, { newId } from './PaletteEditor';
@@ -231,18 +227,15 @@ function Screen( { title, onLeave, children } ) {
 	);
 }
 
-// The light and dark palette screens preview their side; every other
-// screen shows the scheme Cortext is in, but the editor, which previews
-// the palette it edits.
+// Each screen opens on the scheme Cortext is in; Colors then previews the
+// side you change. The editor previews the palette it edits.
 function PreviewFollowsScreen() {
 	const { location } = useNavigator();
-	const side = location.path?.match( /^\/colors\/(light|dark)$/ )?.[ 1 ];
-	const isEditor = location.path === '/colors/own/edit';
 	useEffect( () => {
-		if ( ! isEditor ) {
-			updateAppearanceState( { previewScheme: side ?? null } );
+		if ( location.path !== '/colors/own/edit' ) {
+			updateAppearanceState( { previewScheme: null } );
 		}
-	}, [ side, isEditor ] );
+	}, [ location.path ] );
 	return null;
 }
 
@@ -561,40 +554,25 @@ export default function AppearanceSidebar( { onBack } ) {
 				</Navigator.Screen>
 				<Navigator.Screen path="/colors">
 					<Screen title={ __( 'Colors', 'cortext' ) }>
-						<ColorsScreen
-							palettes={ palettes }
-							lightPalette={ lightPalette }
-							darkPalette={ darkPalette }
-							preference={ preference }
-							resolved={ resolved }
-							setPalette={ setPalette }
-							setPalettes={ setPalettes }
-							shownScheme={ shown.scheme }
-						/>
+						<WithNavigator>
+							{ ( { goTo } ) => (
+								<ColorsScreen
+									palettes={ palettes }
+									lightPalette={ lightPalette }
+									darkPalette={ darkPalette }
+									preference={ preference }
+									resolved={ resolved }
+									setPalette={ setPalette }
+									setPalettes={ setPalettes }
+									onNew={ () => {
+										setEditing( { scheme: shown.scheme } );
+										goTo( '/colors/own/edit' );
+									} }
+								/>
+							) }
+						</WithNavigator>
 					</Screen>
 				</Navigator.Screen>
-				{ [ 'light', 'dark' ].map( ( scheme ) => (
-					<Navigator.Screen
-						key={ scheme }
-						path={ `/colors/${ scheme }` }
-					>
-						<Screen
-							title={
-								scheme === 'light'
-									? __( 'Light palette', 'cortext' )
-									: __( 'Dark palette', 'cortext' )
-							}
-						>
-							<SlotScreen
-								scheme={ scheme }
-								palettes={ palettes }
-								lightPalette={ lightPalette }
-								darkPalette={ darkPalette }
-								setPalette={ setPalette }
-							/>
-						</Screen>
-					</Navigator.Screen>
-				) ) }
 				<Navigator.Screen path="/colors/own">
 					<Screen title={ __( 'Your palettes', 'cortext' ) }>
 						<WithNavigator>
