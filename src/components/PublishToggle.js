@@ -3,7 +3,12 @@ import { Button } from '@wordpress/components';
 import { useCallback, useState } from '@wordpress/element';
 import { globe } from '@wordpress/icons';
 
+import useDelayedFlag, {
+	SKELETON_MIN_VISIBLE_MS,
+} from '../hooks/useDelayedFlag';
 import './PublishToggle.scss';
+
+const SAVING_SHOWN_AFTER_MS = 300;
 
 /**
  * Presentational publish toggle. Source-agnostic so it can be reused for
@@ -11,7 +16,8 @@ import './PublishToggle.scss';
  *
  * @param {Object}    props
  * @param {boolean}   props.isPublic           Current public state.
- * @param {boolean}   props.isSaving           Disables the toggle while saving.
+ * @param {boolean}   props.isSaving           Ignores clicks while saving, and
+ *                                             looks disabled when a save runs long.
  * @param {?string}   props.link               Public link, when applicable.
  * @param {Function}  props.onToggle           Called to flip public state.
  * @param {?Function} props.onRequestUnpublish When set, clicking while public
@@ -29,9 +35,17 @@ export default function PublishToggle( {
 	onRequestUnpublish = null,
 } ) {
 	const [ copied, setCopied ] = useState( false );
+	// Autosaves run every few seconds while someone types. The toggle ignores
+	// clicks during any save, but only looks disabled when a save takes long
+	// enough to notice, so it doesn't blink on each autosave.
+	const isSavingShown = useDelayedFlag(
+		isSaving,
+		SAVING_SHOWN_AFTER_MS,
+		SKELETON_MIN_VISIBLE_MS
+	);
 
 	const handleClick = useCallback( () => {
-		if ( disabled ) {
+		if ( disabled || isSaving ) {
 			return;
 		}
 		if ( isPublic && onRequestUnpublish ) {
@@ -39,7 +53,7 @@ export default function PublishToggle( {
 			return;
 		}
 		onToggle();
-	}, [ disabled, isPublic, onRequestUnpublish, onToggle ] );
+	}, [ disabled, isPublic, isSaving, onRequestUnpublish, onToggle ] );
 
 	const copyLink = useCallback( async () => {
 		if ( link && ! disabled ) {
@@ -54,7 +68,7 @@ export default function PublishToggle( {
 			<Button
 				icon={ globe }
 				onClick={ handleClick }
-				disabled={ isSaving || disabled }
+				disabled={ isSavingShown || disabled }
 				variant="tertiary"
 				size="compact"
 				isPressed={ isPublic }
