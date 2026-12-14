@@ -52,6 +52,10 @@ import BacklinksPanel from './BacklinksPanel';
 import TraitsInspectorPanel from './TraitsInspectorPanel';
 import MediaPicker from './MediaPicker';
 import DocumentIcon from './DocumentIcon';
+import {
+	DocumentEditedDetails,
+	useDocumentEditedInfo,
+} from './DocumentEditedInfo';
 import DocumentIdentityControls from './DocumentIdentityControls';
 import KindOfPanel from './KindOfPanel';
 import TemplateInspectorPanel from './TemplateInspectorPanel';
@@ -797,8 +801,14 @@ export function DocumentInspectorContent( {
 	isReadOnlyDocument,
 	isDimmed,
 } ) {
+	const editedInfo = useDocumentEditedInfo( postId );
 	return (
 		<div className="cortext-document-inspector">
+			{ editedInfo ? (
+				<div className="cortext-document-inspector__dates">
+					<DocumentEditedDetails info={ editedInfo } />
+				</div>
+			) : null }
 			{ ! isReadOnlyDocument && (
 				<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
 					<PageIdentityInspectorPanel

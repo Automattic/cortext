@@ -198,7 +198,7 @@ describe( 'RevisionHistoryList', () => {
 		expect( screen.getByText( 'Loading' ) ).toBeInTheDocument();
 	} );
 
-	it( 'says who edited the current version, and who created the document under the list', () => {
+	it( 'says who edited the current version, and leaves who created the document to its details', () => {
 		render( <HistoryList /> );
 
 		const list = screen.getByRole( 'list', {
@@ -207,10 +207,7 @@ describe( 'RevisionHistoryList', () => {
 		const rows = within( list ).getAllByRole( 'listitem' );
 		expect( rows ).toHaveLength( 3 );
 		expect( within( rows[ 0 ] ).getByText( 'Ada' ) ).toBeInTheDocument();
-		const created = screen.getByText( /^Created/ );
-		expect( created ).toHaveTextContent( /by Grace$/ );
-		expect( list ).not.toContainElement( created );
-		expect( created.closest( 'button' ) ).toBeNull();
+		expect( screen.queryByText( /Grace/ ) ).toBeNull();
 	} );
 
 	it( 'says there are no earlier versions under the current one, and nothing about creation it repeats', () => {
@@ -240,7 +237,7 @@ describe( 'RevisionHistoryList', () => {
 		expect( screen.queryByText( /^Created/ ) ).toBeNull();
 	} );
 
-	it( 'marks the revision saved at creation instead of adding a note', () => {
+	it( 'marks the revision saved at creation', () => {
 		mockUseRevisions.mockReturnValue( {
 			...mockUseRevisions(),
 			data: [
@@ -257,7 +254,6 @@ describe( 'RevisionHistoryList', () => {
 		expect(
 			within( rows[ 2 ] ).getByText( 'Created' )
 		).toBeInTheDocument();
-		expect( screen.queryByText( /^Created .* by Grace$/ ) ).toBeNull();
 	} );
 
 	it( 'lists what the open version changed under it, and only there', () => {

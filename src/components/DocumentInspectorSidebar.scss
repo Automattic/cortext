@@ -144,3 +144,15 @@
 .cortext-template-inspector__actions {
 	margin-top: $grid-unit-20;
 }
+
+// When the document was created and last edited, and by whom, above its
+// panels.
+.cortext-document-inspector__dates {
+	padding: $grid-unit-20;
+	border-bottom: $border-width solid var(--cortext-chrome-border);
+
+	.cortext-document-edited__details {
+		min-width: 0;
+		padding: 0;
+	}
+}

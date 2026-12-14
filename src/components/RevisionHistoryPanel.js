@@ -1,7 +1,7 @@
 import { Button, Spinner } from '@wordpress/components';
 import { useEntityRecord } from '@wordpress/core-data';
 import { getDate } from '@wordpress/date';
-import { createInterpolateElement, useRef, useState } from '@wordpress/element';
+import { useRef, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import { chevronDown, chevronUp } from '@wordpress/icons';
 import { Badge } from '@wordpress/ui';
@@ -11,7 +11,8 @@ import RevisionChanges from './RevisionChanges';
 import { useRevisionAuthor, useRevisions } from '../hooks/useRevisions';
 import { fullRevisionDate, shortRevisionDate } from '../utils/revisionDate';
 
-// WordPress saves a revision when a document is created, a moment after it.
+// A revision saved this soon after the document was created stands for its
+// creation.
 const CREATION_REVISION_MS = 60000;
 
 function revisionId( revision, revisionKey ) {
@@ -105,38 +106,8 @@ function RevisionRow( {
 	);
 }
 
-// When the document was created and by whom, as a note under the versions,
-// for documents whose first revision is gone (or never existed). It isn't a
-// version anyone can open, so it doesn't look like one.
-function CreatedNote( { created } ) {
-	const time = (
-		<time dateTime={ created.iso } title={ created.full }>
-			{ shortRevisionDate( created.iso ) }
-		</time>
-	);
-	return (
-		<p className="cortext-revision-history__created">
-			{ created.by
-				? createInterpolateElement(
-						sprintf(
-							/* translators: %s: name of who created the document. "<time />" is when, e.g. "2 hours ago". */
-							__( 'Created <time /> by %s', 'cortext' ),
-							created.by
-						),
-						{ time }
-				  )
-				: createInterpolateElement(
-						/* translators: "<time />" is when the document was created, e.g. "2 hours ago". */
-						__( 'Created <time />', 'cortext' ),
-						{ time }
-				  ) }
-		</p>
-	);
-}
-
-// Whether a revision is the one WordPress saved when the document was
-// created. It then stands for the creation, and a separate note would repeat
-// it.
+// Whether a revision was saved as the document was created, so it gets the
+// Created chip. When and by whom a document was created is in its details.
 function isCreationRevision( revision, created ) {
 	if ( ! revision?.date || ! created?.iso ) {
 		return false;
@@ -193,10 +164,6 @@ export function RevisionHistoryList( {
 	}
 	const hasLoaded = loadedPostIdRef.current === postId;
 	const isEmpty = hasLoaded && ! error && data.length === 0;
-	// Creation only gets its own note when no version stands for it, and it
-	// isn't the current state itself (a document nobody has edited since).
-	const showCreatedNote =
-		Boolean( editedInfo?.edited ) && hasLoaded && ! creationRevisionId;
 	const isFirstLoad =
 		isLoading && ! hasResolved && loadedPostIdRef.current !== postId;
 
@@ -276,9 +243,6 @@ export function RevisionHistoryList( {
 				<p className="cortext-revision-history__created">
 					{ __( 'No earlier versions yet.', 'cortext' ) }
 				</p>
-			) : null }
-			{ showCreatedNote ? (
-				<CreatedNote created={ editedInfo.created } />
 			) : null }
 		</>
 	);

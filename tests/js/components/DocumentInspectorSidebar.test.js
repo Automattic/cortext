@@ -161,6 +161,12 @@ jest.mock( '../../../src/components/MediaPicker', () => ( {
 	default: () => null,
 } ) );
 jest.mock( '../../../src/components/DocumentIcon', () => () => null );
+jest.mock( '../../../src/components/DocumentEditedInfo', () => ( {
+	DocumentEditedDetails: ( { info } ) => (
+		<p>{ `Created by ${ info.created.by }` }</p>
+	),
+	useDocumentEditedInfo: () => ( { created: { by: 'Grace' } } ),
+} ) );
 jest.mock(
 	'../../../src/components/DocumentIdentityControls',
 	() => () => null
@@ -584,6 +590,12 @@ describe( 'DocumentInspectorContent', () => {
 		expect( screen.getByTestId( 'kind-of-panel' ) ).toBeInTheDocument();
 		expect( screen.queryByTestId( 'traits-panel' ) ).toBeNull();
 		expect( screen.queryByTestId( 'properties-panel' ) ).toBeNull();
+	} );
+
+	it( 'says who created the document and when, above its panels', () => {
+		renderContent();
+
+		expect( screen.getByText( 'Created by Grace' ) ).toBeInTheDocument();
 	} );
 
 	it( 'leaves identity out of a read-only document', () => {
