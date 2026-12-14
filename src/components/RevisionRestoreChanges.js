@@ -7,9 +7,14 @@ import { PropertyChangesPanel } from './RevisionPropertiesDiff';
 import { changedProperties } from './revisionPropertyChanges';
 import { useRevisionControls } from '../hooks/useRevisions';
 
-// Lists the property values a restore would overwrite: what the row holds now
-// against what the selected revision holds.
-export default function RevisionRestoreChanges() {
+/**
+ * The property values a restore would overwrite: what the row holds now
+ * against what the selected revision holds. Empty for a revision saved before
+ * properties were kept, which restores content only.
+ *
+ * @return {{changes: Array, carriesMeta: boolean, hasRevision: boolean}} The changes.
+ */
+export function useRestoreChanges() {
 	const properties = useDocumentPropertiesContext();
 	const { currentRevision } = useRevisionControls();
 	const editorMeta = useSelect(
@@ -17,21 +22,30 @@ export default function RevisionRestoreChanges() {
 		[]
 	);
 	const fields = Array.isArray( properties?.fields ) ? properties.fields : [];
-
 	if ( fields.length === 0 || ! currentRevision ) {
-		return null;
+		return { changes: [], carriesMeta: true, hasRevision: false };
 	}
-
-	// A revision without its own metadata restores content only.
 	const carriesMeta = currentRevision.cortext_carries_meta !== false;
 	// The same sources, in the same order, as the values the row displays.
 	const liveMeta = {
 		...( editorMeta ?? {} ),
 		...( properties?.fallbackRecord?.meta ?? {} ),
 	};
-	const changes = carriesMeta
-		? changedProperties( fields, liveMeta, currentRevision.meta )
-		: [];
+	return {
+		changes: carriesMeta
+			? changedProperties( fields, liveMeta, currentRevision.meta )
+			: [],
+		carriesMeta,
+		hasRevision: true,
+	};
+}
+
+export default function RevisionRestoreChanges() {
+	const { changes, carriesMeta, hasRevision } = useRestoreChanges();
+
+	if ( ! hasRevision ) {
+		return null;
+	}
 
 	return (
 		<PropertyChangesPanel

@@ -9,7 +9,6 @@ const mockUseEntityRecord = jest.fn();
 const mockUseRevisionControls = jest.fn();
 const mockUseRevisions = jest.fn();
 const mockUseSelect = jest.fn();
-let mockIsAreaOpen = true;
 let mockEditedInfo = null;
 
 jest.mock( '@wordpress/components', () => ( {
@@ -59,19 +58,6 @@ jest.mock( '@wordpress/i18n', () => ( {
 	sprintf: ( text, value ) => text.replace( /%[ds]/, value ),
 } ) );
 
-jest.mock( '@wordpress/interface', () => ( {
-	__esModule: true,
-	// Like the real area, children mount only while the area is open.
-	ComplementaryArea: ( { children, header } ) =>
-		mockIsAreaOpen ? (
-			<aside>
-				{ header }
-				{ children }
-			</aside>
-		) : null,
-	store: {},
-} ) );
-
 jest.mock( '../../../src/components/DocumentEditedInfo', () => ( {
 	useDocumentEditedInfo: () => mockEditedInfo,
 } ) );
@@ -85,11 +71,7 @@ jest.mock( '../../../src/hooks/useRevisions', () => ( {
 	useRevisions: ( ...args ) => mockUseRevisions( ...args ),
 } ) );
 
-import {
-	DOCUMENT_INSPECTOR,
-	REVISION_HISTORY_PANEL,
-} from '../../../src/components/editorPanelConstants';
-import RevisionHistoryPanel from '../../../src/components/RevisionHistoryPanel';
+import { RevisionHistoryList } from '../../../src/components/RevisionHistoryPanel';
 
 function revision( id, date, author ) {
 	return { id, date, author };
@@ -127,20 +109,30 @@ function setDefaults( overrides = {} ) {
 		selectRevision: mockSelectRevision,
 		...overrides,
 	} );
-	mockUseSelect.mockReturnValue( REVISION_HISTORY_PANEL );
 }
 
-describe( 'RevisionHistoryPanel', () => {
+// The list as the History tab renders it, with the revision controls it gets.
+function HistoryList() {
+	const controls = mockUseRevisionControls();
+	return (
+		<RevisionHistoryList
+			currentRevisionId={ controls.currentRevisionId }
+			exitRevisions={ controls.exitRevisions }
+			postId={ 7 }
+			postType="crtxt_document"
+			selectRevision={ controls.selectRevision }
+		/>
+	);
+}
+
+describe( 'RevisionHistoryList', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
-		mockIsAreaOpen = true;
 		setDefaults();
 	} );
 
 	it( 'represents the live document separately from retained revisions', () => {
-		render(
-			<RevisionHistoryPanel postId={ 7 } postType="crtxt_document" />
-		);
+		render( <HistoryList /> );
 
 		const list = screen.getByRole( 'list', {
 			name: 'Versions for document 7',
@@ -157,9 +149,7 @@ describe( 'RevisionHistoryPanel', () => {
 	} );
 
 	it( 'keeps the versions in place while a save reloads them', () => {
-		const { rerender } = render(
-			<RevisionHistoryPanel postId={ 7 } postType="crtxt_document" />
-		);
+		const { rerender } = render( <HistoryList /> );
 		mockUseRevisions.mockReturnValue( {
 			data: [],
 			error: null,
@@ -168,9 +158,7 @@ describe( 'RevisionHistoryPanel', () => {
 			revisionKey: 'id',
 		} );
 
-		rerender(
-			<RevisionHistoryPanel postId={ 7 } postType="crtxt_document" />
-		);
+		rerender( <HistoryList /> );
 
 		expect( screen.queryByText( 'Loading' ) ).not.toBeInTheDocument();
 	} );
@@ -184,17 +172,13 @@ describe( 'RevisionHistoryPanel', () => {
 			revisionKey: 'id',
 		} );
 
-		render(
-			<RevisionHistoryPanel postId={ 7 } postType="crtxt_document" />
-		);
+		render( <HistoryList /> );
 
 		expect( screen.getByText( 'Loading' ) ).toBeInTheDocument();
 	} );
 
 	it( 'says who edited the current version, and who created the document under the list', () => {
-		render(
-			<RevisionHistoryPanel postId={ 7 } postType="crtxt_document" />
-		);
+		render( <HistoryList /> );
 
 		const list = screen.getByRole( 'list', {
 			name: 'Versions for document 7',
@@ -208,6 +192,33 @@ describe( 'RevisionHistoryPanel', () => {
 		expect( created.closest( 'button' ) ).toBeNull();
 	} );
 
+	it( 'says there are no earlier versions under the current one, and nothing about creation it repeats', () => {
+		mockUseRevisions.mockReturnValue( {
+			...mockUseRevisions(),
+			data: [],
+		} );
+		mockEditedInfo = {
+			edited: null,
+			created: {
+				by: 'Grace',
+				iso: '2026-07-01T09:00:00.000Z',
+				full: 'July 1, 2026 9:00 am',
+			},
+		};
+
+		render( <HistoryList /> );
+
+		const list = screen.getByRole( 'list', {
+			name: 'Versions for document 7',
+		} );
+		const note = screen.getByText( 'No earlier versions yet.' );
+		expect( within( list ).getAllByRole( 'listitem' ) ).toHaveLength( 1 );
+		expect( list.compareDocumentPosition( note ) ).toBe(
+			window.Node.DOCUMENT_POSITION_FOLLOWING
+		);
+		expect( screen.queryByText( /^Created/ ) ).toBeNull();
+	} );
+
 	it( 'marks the revision saved at creation instead of adding a note', () => {
 		mockUseRevisions.mockReturnValue( {
 			...mockUseRevisions(),
@@ -217,9 +228,7 @@ describe( 'RevisionHistoryPanel', () => {
 			],
 		} );
 
-		render(
-			<RevisionHistoryPanel postId={ 7 } postType="crtxt_document" />
-		);
+		render( <HistoryList /> );
 
 		const rows = within(
 			screen.getByRole( 'list', { name: 'Versions for document 7' } )
@@ -228,39 +237,5 @@ describe( 'RevisionHistoryPanel', () => {
 			within( rows[ 2 ] ).getByText( 'Created' )
 		).toBeInTheDocument();
 		expect( screen.queryByText( /^Created .* by Grace$/ ) ).toBeNull();
-	} );
-
-	it( 'leaves the history unrequested while its sidebar is closed', () => {
-		mockIsAreaOpen = false;
-		mockUseSelect.mockReturnValue( DOCUMENT_INSPECTOR );
-
-		render(
-			<RevisionHistoryPanel postId={ 7 } postType="crtxt_document" />
-		);
-
-		expect( mockUseRevisions ).not.toHaveBeenCalled();
-	} );
-
-	it( 'keeps revision mode active while showing property differences', () => {
-		mockUseSelect.mockReturnValue( DOCUMENT_INSPECTOR );
-		setDefaults( { currentRevisionId: 11 } );
-		mockUseSelect.mockReturnValue( DOCUMENT_INSPECTOR );
-
-		render(
-			<RevisionHistoryPanel postId={ 7 } postType="crtxt_document" />
-		);
-
-		expect( mockExitRevisions ).not.toHaveBeenCalled();
-	} );
-
-	it( 'exits revision mode when its sidebar is closed', () => {
-		setDefaults( { currentRevisionId: 11 } );
-		mockUseSelect.mockReturnValue( null );
-
-		render(
-			<RevisionHistoryPanel postId={ 7 } postType="crtxt_document" />
-		);
-
-		expect( mockExitRevisions ).toHaveBeenCalled();
 	} );
 } );

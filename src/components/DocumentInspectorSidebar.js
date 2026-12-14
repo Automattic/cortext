@@ -27,7 +27,7 @@ import {
 	useRef,
 	useState,
 } from '@wordpress/element';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import {
 	box as archiveIcon,
 	home as homeIcon,
@@ -58,11 +58,15 @@ import TemplateInspectorPanel from './TemplateInspectorPanel';
 import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import { SkeletonBlock } from './Skeleton';
 import RevisionPropertiesDiff from './RevisionPropertiesDiff';
-import RevisionRestoreChanges from './RevisionRestoreChanges';
+import RevisionRestoreChanges, {
+	useRestoreChanges,
+} from './RevisionRestoreChanges';
+import { RevisionHistoryList } from './RevisionHistoryPanel';
 import {
 	BLOCK_INSPECTOR,
 	DOCUMENT_INSPECTOR,
 	INSPECTOR_SCOPE,
+	REVISION_HISTORY_PANEL,
 	isInspectorArea,
 } from './editorPanelConstants';
 import useDelayedFlag, {
@@ -168,6 +172,7 @@ function InspectorTabsHeader( { tabs } ) {
 
 export function InspectorComplementaryArea( {
 	children,
+	className,
 	identifier,
 	isActiveByDefault,
 	tabs,
@@ -196,7 +201,9 @@ export function InspectorComplementaryArea( {
 			closeLabel={ __( 'Close document details', 'cortext' ) }
 			isPinnable={ false }
 			isActiveByDefault={ isActiveByDefault }
-			className="editor-sidebar__panel"
+			className={ [ 'editor-sidebar__panel', className ]
+				.filter( Boolean )
+				.join( ' ' ) }
 			headerClassName="editor-sidebar__panel-tabs"
 			header={
 				<Tabs.Context.Provider value={ tabsContextValue }>
@@ -920,11 +927,28 @@ export default function DocumentInspectorSidebar( {
 		postId || 0
 	);
 	const isCollection = definesTrait( currentRecord );
-	const { isRevisionsMode } = useRevisionControls( { postId, postType } );
+	const {
+		isAvailable: hasRevisionControls,
+		isRevisionsMode,
+		currentRevisionId,
+		exitRevisions,
+		selectRevision,
+	} = useRevisionControls( { postId, postType } );
 	const isTemplate = postType === TEMPLATE_POST_TYPE;
+	// Templates have no history.
+	const hasHistory = hasRevisionControls && ! isTemplate;
+	const { changes: restoreChanges } = useRestoreChanges();
 	let documentTabLabel = __( 'Document', 'cortext' );
 	if ( isRevisionsMode ) {
-		documentTabLabel = __( 'Revision', 'cortext' );
+		// The count says there is something to look at before restoring.
+		documentTabLabel =
+			restoreChanges.length > 0
+				? sprintf(
+						/* translators: %d: number of properties a restore would change. */
+						__( 'Revision (%d)', 'cortext' ),
+						restoreChanges.length
+				  )
+				: __( 'Revision', 'cortext' );
 	} else if ( isTemplate ) {
 		documentTabLabel = __( 'Template', 'cortext' );
 	}
@@ -1000,11 +1024,15 @@ export default function DocumentInspectorSidebar( {
 		},
 		[ isCanvasOwnerSelected, isRevisionsMode ]
 	);
-	const selectedTabId =
+	let selectedTabId = DOCUMENT_INSPECTOR;
+	if ( hasHistory && activeArea === REVISION_HISTORY_PANEL ) {
+		selectedTabId = REVISION_HISTORY_PANEL;
+	} else if (
 		isInspectorArea( activeArea ) &&
 		( showBlockTab || activeArea !== BLOCK_INSPECTOR )
-			? activeArea
-			: DOCUMENT_INSPECTOR;
+	) {
+		selectedTabId = activeArea;
+	}
 	const { enableComplementaryArea } = useDispatch( interfaceStore );
 	useEffect( () => {
 		if ( ! showBlockTab && activeArea === BLOCK_INSPECTOR ) {
@@ -1013,19 +1041,36 @@ export default function DocumentInspectorSidebar( {
 	}, [ activeArea, enableComplementaryArea, showBlockTab ] );
 	const selectTab = useCallback(
 		( nextTabId ) => {
-			if ( isInspectorArea( nextTabId ) ) {
+			if (
+				isInspectorArea( nextTabId ) ||
+				nextTabId === REVISION_HISTORY_PANEL
+			) {
 				enableComplementaryArea( INSPECTOR_SCOPE, nextTabId );
 			}
 		},
 		[ enableComplementaryArea ]
 	);
 
-	const tabs = showBlockTab
+	// While a revision is open, the sidebar has two tabs: the versions, and
+	// what the open one changes. Outside it, History is a sidebar of its own.
+	const historyTab = {
+		id: REVISION_HISTORY_PANEL,
+		label: __( 'History', 'cortext' ),
+	};
+	const revisionTabs = [
+		historyTab,
+		{ id: DOCUMENT_INSPECTOR, label: documentTabLabel },
+	];
+	const historyTabs = isRevisionsMode ? revisionTabs : [ historyTab ];
+	let tabs = showBlockTab
 		? [
 				{ id: DOCUMENT_INSPECTOR, label: documentTabLabel },
 				{ id: BLOCK_INSPECTOR, label: __( 'Block', 'cortext' ) },
 		  ]
 		: [ { id: DOCUMENT_INSPECTOR, label: documentTabLabel } ];
+	if ( isRevisionsMode && hasHistory ) {
+		tabs = revisionTabs;
+	}
 
 	return (
 		<Tabs
@@ -1041,6 +1086,22 @@ export default function DocumentInspectorSidebar( {
 			>
 				{ documentTabContent }
 			</InspectorComplementaryArea>
+			{ hasHistory && (
+				<InspectorComplementaryArea
+					identifier={ REVISION_HISTORY_PANEL }
+					title={ __( 'History', 'cortext' ) }
+					tabs={ historyTabs }
+					className="cortext-revision-history"
+				>
+					<RevisionHistoryList
+						currentRevisionId={ currentRevisionId }
+						exitRevisions={ exitRevisions }
+						postId={ postId }
+						postType={ postType }
+						selectRevision={ selectRevision }
+					/>
+				</InspectorComplementaryArea>
+			) }
 			{ showBlockTab && (
 				<InspectorComplementaryArea
 					identifier={ BLOCK_INSPECTOR }

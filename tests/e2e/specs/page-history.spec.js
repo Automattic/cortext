@@ -340,7 +340,7 @@ async function openOldestRevisionProperties( admin, page, documentId ) {
 
 	const header = page.locator( '.cortext-revisions-header' );
 	await expect( header ).toBeVisible();
-	await header.getByRole( 'button', { name: 'Revision properties' } ).click();
+	await page.getByRole( 'tab', { name: /^Revision/ } ).click();
 
 	const restoreChanges = page
 		.locator( '.cortext-document-inspector .components-panel__body' )
@@ -510,9 +510,7 @@ test.describe( 'Visual revision history', () => {
 
 			// The revision inspector carries the identity the revision held, so
 			// pages without property fields still get a populated tab.
-			await header
-				.getByRole( 'button', { name: 'Revision properties' } )
-				.click();
+			await page.getByRole( 'tab', { name: /^Revision/ } ).click();
 			const revisionInspector = page.locator(
 				'.cortext-document-inspector'
 			);
@@ -526,10 +524,7 @@ test.describe( 'Visual revision history', () => {
 				new RegExp( `history-cover-old-${ SUFFIX }` )
 			);
 
-			await page
-				.locator( '.cortext-revisions-header' )
-				.getByRole( 'button', { name: 'Revision history' } )
-				.click();
+			await page.getByRole( 'tab', { name: 'History' } ).click();
 
 			await header
 				.getByRole( 'button', { name: 'Restore revision' } )

@@ -91,6 +91,21 @@
 	}
 }
 
+// What a restore will change, in its confirmation. The dialog's message is
+// an inline element, so these spans lay themselves out as blocks.
+.cortext-revisions-header__restore-summary {
+	display: block;
+	margin-top: $grid-unit-20;
+
+	> span {
+		display: block;
+	}
+}
+
+.cortext-revisions-header__restore-change {
+	padding-inline-start: $grid-unit-10;
+}
+
 .cortext-revisions-header {
 	display: flex;
 	align-items: center;

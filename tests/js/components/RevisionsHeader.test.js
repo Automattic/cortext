@@ -10,8 +10,16 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 
 const mockUseRevisionControls = jest.fn();
 const mockEnableComplementaryArea = jest.fn();
+const mockDisableComplementaryArea = jest.fn();
+let mockRestoreChanges = [];
 let mockActiveArea = 'cortext/revision-history';
 
+jest.mock( '../../../src/components/RevisionRestoreChanges', () => ( {
+	useRestoreChanges: () => ( { changes: mockRestoreChanges } ),
+} ) );
+jest.mock( '../../../src/components/RevisionPropertiesDiff', () => ( {
+	displayValues: ( values ) => values.join( ', ' ),
+} ) );
 jest.mock( '../../../src/hooks/useRevisions', () => ( {
 	__esModule: true,
 	useRevisionControls: ( ...args ) => mockUseRevisionControls( ...args ),
@@ -52,6 +60,7 @@ jest.mock( '@wordpress/data', () => ( {
 	__esModule: true,
 	useDispatch: () => ( {
 		enableComplementaryArea: mockEnableComplementaryArea,
+		disableComplementaryArea: mockDisableComplementaryArea,
 	} ),
 	useSelect: ( callback ) =>
 		callback( () => ( {
@@ -85,7 +94,15 @@ jest.mock( '@wordpress/icons', () => ( {
 jest.mock( '@wordpress/i18n', () => ( {
 	__esModule: true,
 	__: ( text ) => text,
-	sprintf: ( text, value ) => text.replace( '%s', value ),
+	_n: ( single, plural, count ) => ( count === 1 ? single : plural ),
+	sprintf: ( text, ...values ) =>
+		values.reduce(
+			( out, value, index ) =>
+				out
+					.replace( `%${ index + 1 }$s`, value )
+					.replace( /%[sd]/, value ),
+			text
+		),
 } ) );
 
 import RevisionsHeader from '../../../src/components/RevisionsHeader';
@@ -201,19 +218,40 @@ describe( 'RevisionsHeader', () => {
 		expect( value.toggleDiff ).toHaveBeenCalled();
 	} );
 
-	it( 'switches between history and revision properties', () => {
+	it( 'opens the sidebar on the versions and closes it again', () => {
+		mockActiveArea = null;
 		renderHeader();
-
-		fireEvent.click( screen.getByLabelText( 'Revision properties' ) );
-		expect( mockEnableComplementaryArea ).toHaveBeenCalledWith(
-			'cortext',
-			'cortext/document-inspector'
-		);
-
-		fireEvent.click( screen.getByLabelText( 'Revision history' ) );
+		fireEvent.click( screen.getByLabelText( 'Show sidebar' ) );
 		expect( mockEnableComplementaryArea ).toHaveBeenCalledWith(
 			'cortext',
 			'cortext/revision-history'
 		);
+	} );
+
+	it( 'closes the sidebar from either of its tabs', () => {
+		mockActiveArea = 'cortext/document-inspector';
+		renderHeader();
+		fireEvent.click( screen.getByLabelText( 'Hide sidebar' ) );
+		expect( mockDisableComplementaryArea ).toHaveBeenCalledWith(
+			'cortext'
+		);
+	} );
+
+	it( 'says what a restore will change before it happens', () => {
+		mockRestoreChanges = [ 'a', 'b', 'c', 'd' ].map( ( id ) => ( {
+			field: { id, label: `Field ${ id }` },
+			before: [ 'now' ],
+			after: [ 'then' ],
+		} ) );
+		renderHeader();
+
+		fireEvent.click( screen.getByText( 'Restore' ) );
+
+		expect( screen.getByText( 'Field a: now → then' ) ).toBeInTheDocument();
+		expect( screen.queryByText( 'Field d: now → then' ) ).toBeNull();
+		expect(
+			screen.getByText( 'And 1 more property.' )
+		).toBeInTheDocument();
+		mockRestoreChanges = [];
 	} );
 } );

@@ -1,4 +1,4 @@
-import { __, sprintf } from '@wordpress/i18n';
+import { __ } from '@wordpress/i18n';
 import { useEntityRecord } from '@wordpress/core-data';
 import { useSelect, useDispatch } from '@wordpress/data';
 import { EditorProvider, store as editorStore } from '@wordpress/editor';
@@ -9,7 +9,6 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__unstableMotion as motion,
 	Button,
-	Tooltip,
 } from '@wordpress/components';
 import {
 	backup,
@@ -69,7 +68,6 @@ import EditorBody from './EditorBody';
 import { PostLockFailureNotice, PostLockModal } from './PostLockControls';
 import { CanvasProgressBar } from './Skeleton';
 import { TopBarActionsFill } from './WorkspaceTopBar';
-import { useDocumentEditedInfo } from './DocumentEditedInfo';
 import DocumentInspectorSidebar, {
 	INSPECTOR_SCOPE,
 	InspectorSidebarSlot,
@@ -78,7 +76,6 @@ import DocumentInspectorSidebar, {
 	isInspectorArea,
 } from './DocumentInspectorSidebar';
 import { REVISION_HISTORY_PANEL } from './editorPanelConstants';
-import RevisionHistoryPanel from './RevisionHistoryPanel';
 import RevisionsHeader from './RevisionsHeader';
 import { useRevisionControls } from '../hooks/useRevisions';
 import { unlock } from '../lock-unlock';
@@ -142,8 +139,7 @@ function DocumentActions( {
 	);
 	const { isAvailable: hasRevisionControls, isRevisionsMode } =
 		useRevisionControls( { postId, postType } );
-	// Templates have no history and no edited-by details.
-	const editedInfo = useDocumentEditedInfo( isTemplate ? null : postId );
+	// Templates have no history.
 	const isHistoryLeftOpen =
 		isActive && isTemplate && activeArea === REVISION_HISTORY_PANEL;
 	useEffect( () => {
@@ -231,40 +227,24 @@ function DocumentActions( {
 						) }
 					</>
 				) : null }
-				{ /* The name stays "History"; the tooltip also says who edited
-				the document last, as the History list does. Templates have neither. */ }
+				{ /* Templates have no history. */ }
 				{ ! isTemplate && (
-					<Tooltip
-						text={
-							editedInfo
-								? sprintf(
-										/* translators: %s: when the document was last edited and by whom, e.g. "Edited 2 hours ago by Ana" */
-										__( 'History · %s', 'cortext' ),
-										editedInfo.label
+					<Button
+						className="cortext-document-actions__history"
+						icon={ backup }
+						size="compact"
+						label={ __( 'History', 'cortext' ) }
+						isPressed={ isHistoryOpen }
+						disabled={ ! hasRevisionControls }
+						onClick={ () =>
+							isHistoryOpen
+								? disableComplementaryArea( INSPECTOR_SCOPE )
+								: enableComplementaryArea(
+										INSPECTOR_SCOPE,
+										REVISION_HISTORY_PANEL
 								  )
-								: __( 'History', 'cortext' )
 						}
-					>
-						<Button
-							className="cortext-document-actions__history"
-							icon={ backup }
-							size="compact"
-							label={ __( 'History', 'cortext' ) }
-							showTooltip={ false }
-							isPressed={ isHistoryOpen }
-							disabled={ ! hasRevisionControls }
-							onClick={ () =>
-								isHistoryOpen
-									? disableComplementaryArea(
-											INSPECTOR_SCOPE
-									  )
-									: enableComplementaryArea(
-											INSPECTOR_SCOPE,
-											REVISION_HISTORY_PANEL
-									  )
-							}
-						/>
-					</Tooltip>
+					/>
 				) }
 				<Button
 					className="cortext-document-actions__settings"
@@ -771,12 +751,6 @@ export function CanvasEditor( {
 				postId={ post.id }
 				postType={ postType }
 			/>
-			{ ! isTemplate && (
-				<RevisionHistoryPanel
-					postId={ post.id }
-					postType={ postType }
-				/>
-			) }
 		</DocumentPropertiesProvider>
 	);
 

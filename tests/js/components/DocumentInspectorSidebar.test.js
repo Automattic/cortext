@@ -11,6 +11,7 @@ let mockActiveArea;
 let mockIsSmall;
 let mockEntityProps = {};
 let mockIsRevisionsMode = false;
+let mockRestoreChanges = [];
 const mockEditEntityRecord = jest.fn();
 const mockEnableComplementaryArea = jest.fn();
 const mockDisableComplementaryArea = jest.fn();
@@ -118,7 +119,10 @@ jest.mock( '@wordpress/data', () => ( {
 } ) );
 
 jest.mock( '@wordpress/editor', () => ( { store: {} } ) );
-jest.mock( '@wordpress/i18n', () => ( { __: ( value ) => value } ) );
+jest.mock( '@wordpress/i18n', () => ( {
+	__: ( value ) => value,
+	sprintf: ( text, value ) => text.replace( '%d', value ),
+} ) );
 jest.mock( '@wordpress/icons', () => ( {
 	box: 'archive',
 	home: 'home',
@@ -171,9 +175,14 @@ jest.mock(
 jest.mock( '../../../src/components/RevisionPropertiesDiff', () => () => (
 	<div data-testid="revision-properties-diff" />
 ) );
-jest.mock( '../../../src/components/RevisionRestoreChanges', () => () => (
-	<div data-testid="revision-restore-changes" />
-) );
+jest.mock( '../../../src/components/RevisionRestoreChanges', () => ( {
+	__esModule: true,
+	default: () => <div data-testid="revision-restore-changes" />,
+	useRestoreChanges: () => ( { changes: mockRestoreChanges } ),
+} ) );
+jest.mock( '../../../src/components/RevisionHistoryPanel', () => ( {
+	RevisionHistoryList: () => <div data-testid="history-list" />,
+} ) );
 jest.mock( '../../../src/components/Skeleton', () => ( {
 	SkeletonBlock: () => null,
 } ) );
@@ -224,7 +233,13 @@ jest.mock( '../../../src/components/ActiveEditorContext', () => ( {
 	} ),
 } ) );
 jest.mock( '../../../src/hooks/useRevisions', () => ( {
-	useRevisionControls: () => ( { isRevisionsMode: mockIsRevisionsMode } ),
+	useRevisionControls: () => ( {
+		isAvailable: true,
+		isRevisionsMode: mockIsRevisionsMode,
+		currentRevisionId: mockIsRevisionsMode ? 11 : null,
+		exitRevisions: jest.fn(),
+		selectRevision: jest.fn(),
+	} ),
 	useRevisionedDocumentIdentity: ( { featuredId, meta } ) => ( {
 		featuredId,
 		iconMeta: meta?.cortext_document_icon ?? '',
@@ -631,5 +646,27 @@ describe( 'DocumentInspectorSidebar', () => {
 
 		expect( screen.getByTestId( 'traits-panel' ) ).toBeInTheDocument();
 		expect( screen.queryByTestId( 'revision-properties-diff' ) ).toBeNull();
+		// History is a sidebar of its own, with just its list.
+		expect( screen.getByTestId( 'history-list' ) ).toBeInTheDocument();
+		expect(
+			screen.getAllByRole( 'button', { name: 'History' } )
+		).toHaveLength( 1 );
+	} );
+
+	it( 'puts the versions and the open revision side by side as tabs', () => {
+		mockIsRevisionsMode = true;
+		mockRestoreChanges = [ {}, {} ];
+
+		render( <DocumentInspectorSidebar postId={ 7 } postType="page" /> );
+
+		// Both areas carry the same two tabs.
+		expect(
+			screen.getAllByRole( 'button', { name: 'History' } )
+		).toHaveLength( 2 );
+		expect(
+			screen.getAllByRole( 'button', { name: 'Revision (2)' } )
+		).toHaveLength( 2 );
+		expect( screen.getByTestId( 'history-list' ) ).toBeInTheDocument();
+		mockRestoreChanges = [];
 	} );
 } );

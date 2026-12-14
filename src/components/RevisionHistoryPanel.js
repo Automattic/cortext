@@ -1,33 +1,12 @@
 import { Button, Spinner } from '@wordpress/components';
 import { useEntityRecord } from '@wordpress/core-data';
 import { getDate } from '@wordpress/date';
-import { useSelect } from '@wordpress/data';
-import {
-	createInterpolateElement,
-	useEffect,
-	useRef,
-} from '@wordpress/element';
-import {
-	ComplementaryArea,
-	store as interfaceStore,
-} from '@wordpress/interface';
+import { createInterpolateElement, useRef } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 
 import { useDocumentEditedInfo } from './DocumentEditedInfo';
-import {
-	INSPECTOR_SCOPE,
-	DOCUMENT_INSPECTOR,
-	REVISION_HISTORY_PANEL,
-} from './editorPanelConstants';
-import {
-	useRevisionAuthor,
-	useRevisionControls,
-	useRevisions,
-} from '../hooks/useRevisions';
-
+import { useRevisionAuthor, useRevisions } from '../hooks/useRevisions';
 import { fullRevisionDate, shortRevisionDate } from '../utils/revisionDate';
-
-export { REVISION_HISTORY_PANEL } from './editorPanelConstants';
 
 // WordPress saves a revision when a document is created, a moment after it.
 const CREATION_REVISION_MS = 60000;
@@ -145,7 +124,7 @@ function isCreationRevision( revision, created ) {
 	);
 }
 
-function RevisionHistoryList( {
+export function RevisionHistoryList( {
 	currentRevisionId,
 	exitRevisions,
 	postId,
@@ -184,6 +163,12 @@ function RevisionHistoryList( {
 	if ( hasResolved ) {
 		loadedPostIdRef.current = postId;
 	}
+	const hasLoaded = loadedPostIdRef.current === postId;
+	const isEmpty = hasLoaded && ! error && data.length === 0;
+	// Creation only gets its own note when no version stands for it, and it
+	// isn't the current state itself (a document nobody has edited since).
+	const showCreatedNote =
+		Boolean( editedInfo?.edited ) && hasLoaded && ! creationRevisionId;
 	const isFirstLoad =
 		isLoading && ! hasResolved && loadedPostIdRef.current !== postId;
 
@@ -198,11 +183,6 @@ function RevisionHistoryList( {
 				<p className="cortext-revision-history__empty" role="alert">
 					{ error?.message ??
 						__( 'Could not load revisions.', 'cortext' ) }
-				</p>
-			) : null }
-			{ hasResolved && ! error && data.length === 0 ? (
-				<p className="cortext-revision-history__empty">
-					{ __( 'No revisions yet.', 'cortext' ) }
 				</p>
 			) : null }
 			<ul
@@ -242,65 +222,14 @@ function RevisionHistoryList( {
 					  } )
 					: null }
 			</ul>
-			{ editedInfo &&
-			loadedPostIdRef.current === postId &&
-			! creationRevisionId ? (
+			{ isEmpty ? (
+				<p className="cortext-revision-history__created">
+					{ __( 'No earlier versions yet.', 'cortext' ) }
+				</p>
+			) : null }
+			{ showCreatedNote ? (
 				<CreatedNote created={ editedInfo.created } />
 			) : null }
 		</>
-	);
-}
-
-export default function RevisionHistoryPanel( { postId, postType } ) {
-	const { isAvailable, currentRevisionId, exitRevisions, selectRevision } =
-		useRevisionControls( { postId, postType } );
-	const activeArea = useSelect(
-		( select ) =>
-			select( interfaceStore ).getActiveComplementaryArea(
-				INSPECTOR_SCOPE
-			),
-		[]
-	);
-
-	useEffect( () => {
-		if (
-			isAvailable &&
-			currentRevisionId &&
-			activeArea !== REVISION_HISTORY_PANEL &&
-			activeArea !== DOCUMENT_INSPECTOR
-		) {
-			exitRevisions();
-		}
-	}, [ activeArea, currentRevisionId, exitRevisions, isAvailable ] );
-
-	if ( ! isAvailable ) {
-		return null;
-	}
-
-	// The area renders its children only while it is open, so the history is
-	// requested when the panel opens, not with every document.
-	return (
-		<ComplementaryArea
-			scope={ INSPECTOR_SCOPE }
-			identifier={ REVISION_HISTORY_PANEL }
-			title={ __( 'History', 'cortext' ) }
-			closeLabel={ __( 'Close history', 'cortext' ) }
-			isPinnable={ false }
-			className="editor-sidebar__panel cortext-revision-history"
-			headerClassName="cortext-revision-history__header"
-			header={
-				<div className="cortext-revision-history__header-row">
-					<strong>{ __( 'History', 'cortext' ) }</strong>
-				</div>
-			}
-		>
-			<RevisionHistoryList
-				currentRevisionId={ currentRevisionId }
-				exitRevisions={ exitRevisions }
-				postId={ postId }
-				postType={ postType }
-				selectRevision={ selectRevision }
-			/>
-		</ComplementaryArea>
 	);
 }
