@@ -219,8 +219,11 @@
 
 	// The inserter between blocks sits on its line, so it stays solid in
 	// the line's color, open or not: tinted, the line shows through it, and
-	// WordPress's near-black hover breaks the line with a dark square.
-	.block-editor-block-list__insertion-point-inserter .block-editor-inserter__toggle.components-button {
+	// WordPress's near-black hover breaks the line with a dark square. It
+	// takes the checkboxes' shape, the interface's other small square mark;
+	// the class twice to beat the buttons' corners further down.
+	.block-editor-block-list__insertion-point-inserter .block-editor-inserter__toggle.components-button.components-button {
+		border-radius: var(--cortext-checkbox-radius, 2px);
 
 		&,
 		&.is-pressed {

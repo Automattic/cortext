@@ -168,7 +168,8 @@ size.
 
 An interface also shapes checkboxes (`checkbox-radius`, and Doodle's
 `checkbox-shadow`): round in Cortext, soft in Margin and Doodle, square in
-WordPress, Console and Gazette, whatever WordPress's version draws.
+WordPress, Console and Gazette, whatever WordPress's version draws. The
+inserter between blocks takes the same corners.
 
 Interfaces come in versions the same way: Doodle's `Handwriting` picks
 between hand-lettered titles only (the interface itself) and `Everything`
