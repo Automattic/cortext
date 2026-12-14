@@ -444,10 +444,12 @@
 		font-size: 11.5px;
 	}
 
-	// The tint covers the whole row, its versions included.
+	// The tint covers the whole row, its accents and versions included. A
+	// soft one whatever the interface: a solid accent, as WordPress's, would
+	// hide the accent in use and the controls on it.
 	&__choice.is-selected {
 		border-radius: $radius-small;
-		background: var(--cortext-state-selected);
+		background: color-mix(in srgb, var(--cortext-accent) 14%, transparent);
 	}
 
 	&__radio:focus-visible + &__choice-label {
