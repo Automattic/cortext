@@ -66,6 +66,25 @@ describe( 'notesSummary', () => {
 		] );
 	} );
 
+	it( 'says which way of grouping a view lost', () => {
+		expect(
+			notesSummary(
+				[ 'week', 'relative', 'range', 'quarter' ].map(
+					( detail ) => ( {
+						property: 'Due',
+						reason: 'view_group',
+						detail,
+					} )
+				)
+			)
+		).toEqual( [
+			'“Due” was imported without its groups: Cortext doesn’t group by week yet.',
+			'“Due” was imported without its groups: Cortext doesn’t group by relative date yet.',
+			'“Due” was imported without its groups: Cortext doesn’t group numbers in ranges yet.',
+			'“Due” was imported without its groups: Cortext can’t group that way yet.',
+		] );
+	} );
+
 	it( 'names the collection of a view when an import brought in several', () => {
 		expect(
 			notesSummary(
