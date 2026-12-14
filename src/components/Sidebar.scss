@@ -174,12 +174,14 @@
 		padding: $grid-unit-10 $grid-unit-05 0;
 	}
 
+	// In the interface's title font, as the brand and the views' titles.
 	&__screen-title {
 		margin: 0;
 		overflow: hidden;
 		color: var(--cortext-text-strong);
+		font-family: var(--cortext-title-font-family);
 		font-size: 15px;
-		font-weight: 600;
+		font-weight: var(--cortext-title-weight);
 		line-height: 1.4;
 		text-overflow: ellipsis;
 		white-space: nowrap;

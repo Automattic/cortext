@@ -31,7 +31,7 @@ import {
 	updateAppearanceState,
 	useAppearanceState,
 } from '../../theming/appearanceStore';
-import { matchLook, styleLabel } from '../../theming/looks';
+import { matchLook, styleLabel, styleName } from '../../theming/looks';
 import { resolvePalette } from '../../theming/variants';
 
 import './AppearanceSidebar.scss';
@@ -518,7 +518,7 @@ export default function AppearanceSidebar( { onBack } ) {
 										/>
 									}
 									label={ __( 'Interface', 'cortext' ) }
-									value={ currentInterface?.label ?? '' }
+									value={ styleName( currentInterface ) }
 									isChanged={
 										isCustomized && changed.interface
 									}

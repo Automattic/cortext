@@ -597,7 +597,16 @@ final class Test_Theming_Themes extends BaseTestCase {
 
 		$interfaces = array_column( Themes::client_data( 0 )['interfaces'], null, 'id' );
 		$this->assertSame( 'none', $interfaces['console']['corners'] );
-		$this->assertSame( array( 'cortext', 'wordpress', 'margin', 'doodle', 'console', 'gazette' ), array_keys( $interfaces ) );
+		$this->assertSame( array( 'cortext', 'wordpress', 'margin', 'doodle', 'console', 'gazette', 'doodle--everything' ), array_keys( $interfaces ) );
+	}
+
+	public function test_doodle_offers_its_handwriting_everywhere_as_an_interface_version(): void {
+		$interfaces = array_column( Themes::client_data( 0 )['interfaces'], null, 'id' );
+
+		$this->assertSame( 'Handwriting', $interfaces['doodle']['versionsLabel'] );
+		$this->assertSame( 'doodle', $interfaces['doodle--everything']['base'] );
+		$this->assertStringContainsString( 'Virgil', $interfaces['doodle--everything']['tokens']['shell-font-family'] );
+		$this->assertStringContainsString( ':root[data-cortext-interface="doodle--everything"]', Themes::css() );
 	}
 
 	public function test_bundled_fonts_are_declared(): void {

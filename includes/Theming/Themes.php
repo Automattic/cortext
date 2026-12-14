@@ -740,7 +740,7 @@ final class Themes {
 	 * @return array<string, array{label: string, description: string, corners: string, tokens: array<string, string>}>
 	 */
 	public static function interfaces(): array {
-		return array(
+		$interfaces = array(
 			self::DEFAULT_INTERFACE => array(
 				'label'       => __( 'Cortext', 'cortext' ),
 				'description' => __( 'Inter Tight, soft corners, filled secondary buttons', 'cortext' ),
@@ -976,6 +976,20 @@ final class Themes {
 				),
 			),
 		);
+
+		// Doodle's handwriting everywhere, not on titles only: menus, buttons and
+		// labels hand-lettered too. A version of Doodle, picked under it.
+		$interfaces['doodle']['versionsLabel']   = __( 'Handwriting', 'cortext' );
+		$interfaces['doodle']['versionsDefault'] = __( 'Titles', 'cortext' );
+		$interfaces['doodle--everything']        = array(
+			'label'       => __( 'Doodle', 'cortext' ),
+			'description' => __( 'Drawn lines and handwriting everywhere', 'cortext' ),
+			'corners'     => $interfaces['doodle']['corners'],
+			'base'        => 'doodle',
+			'version'     => __( 'Everything', 'cortext' ),
+			'tokens'      => array_merge( $interfaces['doodle']['tokens'], array( 'shell-font-family' => self::VIRGIL ) ),
+		);
+		return $interfaces;
 	}
 
 	/**
@@ -1520,6 +1534,13 @@ final class Themes {
 				'description' => $interface['description'],
 				'corners'     => $interface['corners'],
 				'tokens'      => $interface['tokens'],
+			) + array_filter(
+				array(
+					'base'            => $interface['base'] ?? '',
+					'version'         => $interface['version'] ?? '',
+					'versionsLabel'   => $interface['versionsLabel'] ?? '',
+					'versionsDefault' => $interface['versionsDefault'] ?? '',
+				)
 			);
 		}
 

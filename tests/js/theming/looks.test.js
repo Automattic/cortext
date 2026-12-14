@@ -61,6 +61,17 @@ describe( 'matchLook', () => {
 		expect( match.isCustomized ).toBe( false );
 	} );
 
+	it( 'takes a version of the look’s interface as the look', () => {
+		const match = matchLook( LOOKS, {
+			lightPalette: 'margin-light',
+			darkPalette: 'margin-dark',
+			shell: 'margin--everything',
+			style: 'margin',
+		} );
+		expect( match.look.id ).toBe( 'margin' );
+		expect( match.isCustomized ).toBe( false );
+	} );
+
 	it( 'marks the closest look customized, with the layers that differ', () => {
 		const match = matchLook( LOOKS, {
 			lightPalette: 'nord-light',

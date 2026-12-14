@@ -160,6 +160,12 @@ labels that are the writer's own. Column headers and property names
 repeat on every document and get scanned rather than read, so they keep
 the interface's font, in the canvas too (`_labels.scss`).
 
+Interfaces come in versions the same way: Doodle's `Handwriting` picks
+between hand-lettered titles only (the interface itself) and `Everything`
+(`doodle--everything`, Virgil in menus, buttons and labels too). A view's
+title in the main pane and a sidebar screen's take the interface's title
+font, as the brand does.
+
 A style can come in versions, as palettes do: an entry whose `base` names
 the style and whose `version` names what it changes, with an id like
 `doodle--titles`. The base sets `versionsLabel` ("Handwriting") and

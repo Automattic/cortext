@@ -54,6 +54,13 @@
 		color: var(--cortext-text-strong);
 	}
 
+	// A view's title in the main pane, as Traits or Import, takes the
+	// interface's title font, as the brand and the sidebar's screens do.
+	.cortext-shell__canvas h2.components-heading {
+		font-family: var(--cortext-title-font-family);
+		font-weight: var(--cortext-title-weight);
+	}
+
 	// WordPress parts the inspector from the canvas with a black shadow at
 	// 13%, which doesn't show on a dark surface; the palette's line does.
 	.interface-interface-skeleton__sidebar {

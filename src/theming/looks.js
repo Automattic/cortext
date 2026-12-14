@@ -1,7 +1,7 @@
 import { VARIANT_SEPARATOR } from './variants';
 
-// A variant's palette, or a version's style: `cortext-light` for
-// `cortext-light--teal--gray`, `doodle` for `doodle--titles`.
+// A variant's palette, or a version's style or interface: `cortext-light`
+// for `cortext-light--teal--gray`, `doodle` for `doodle--titles`.
 const familyPalette = ( id ) => id?.split( VARIANT_SEPARATOR )[ 0 ];
 
 // A look is a palette pair, an interface and a document style made to go
@@ -17,12 +17,12 @@ export function matchLook(
 	let best = null;
 	for ( const look of looks ) {
 		// Its family in another version or accent, as Cortext's Gray, is
-		// still the look, and so is its style in another version.
+		// still the look, and so are its interface and style in another version.
 		const changed = {
 			colors:
 				look.palettes.light !== familyPalette( lightPalette ) ||
 				look.palettes.dark !== familyPalette( darkPalette ),
-			interface: look.interface !== shell,
+			interface: look.interface !== familyPalette( shell ),
 			style: look.style !== familyPalette( style ),
 		};
 		const score = Object.values( changed ).filter(
@@ -90,7 +90,8 @@ export function sortFamilies( families, looks ) {
 	);
 }
 
-// A document style's name: "Doodle", or "Doodle · Titles" for a version.
+// The name of a document style or an interface: "Doodle", or
+// "Doodle · Titles" for a version.
 export function styleName( style ) {
 	return style?.version
 		? `${ style.label } · ${ style.version }`

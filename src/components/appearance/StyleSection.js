@@ -1,14 +1,8 @@
-import {
-	Button,
-	Icon,
-	Notice,
-	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
-	__experimentalToggleGroupControl as ToggleGroupControl,
-	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
-	__experimentalToggleGroupControlOption as ToggleGroupControlOption,
-} from '@wordpress/components';
+import { Button, Icon, Notice } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 import { check } from '@wordpress/icons';
+
+import VersionToggle from './VersionToggle';
 
 // The document style to write in, for each person: fonts and headings.
 // Readers see the one published documents use, which the notice names. A
@@ -87,28 +81,12 @@ export default function StyleSection( {
 									) : null }
 								</label>
 								{ isSelected && versions.length ? (
-									<div className="cortext-appearance__variants">
-										<ToggleGroupControl
-											label={ style.versionsLabel }
-											value={ selected }
-											onChange={ onPick }
-											isBlock
-											__next40pxDefaultSize
-											__nextHasNoMarginBottom
-										>
-											<ToggleGroupControlOption
-												value={ style.id }
-												label={ style.versionsDefault }
-											/>
-											{ versions.map( ( entry ) => (
-												<ToggleGroupControlOption
-													key={ entry.id }
-													value={ entry.id }
-													label={ entry.version }
-												/>
-											) ) }
-										</ToggleGroupControl>
-									</div>
+									<VersionToggle
+										entry={ style }
+										versions={ versions }
+										value={ selected }
+										onChange={ onPick }
+									/>
 								) : null }
 							</div>
 						);
