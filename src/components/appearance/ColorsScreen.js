@@ -3,7 +3,6 @@ import { useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 import { check, chevronRight } from '@wordpress/icons';
 
-import PaletteSwatches from './PaletteSwatches';
 import { AccentControl } from './PaletteVariantControls';
 import SummaryRow from './SummaryRow';
 import { moonIcon, sunIcon } from '../colorSchemeOptions';
@@ -14,16 +13,6 @@ import {
 	sortFamilies,
 } from '../../theming/looks';
 import { baseId, resolvePalette, variantId } from '../../theming/variants';
-
-// Both sides of a family, side by side.
-export function FamilySwatches( { light, dark } ) {
-	return (
-		<span className="cortext-appearance__pair">
-			<PaletteSwatches swatches={ light.swatches } />
-			<PaletteSwatches swatches={ dark.swatches } />
-		</span>
-	);
-}
 
 // The accent's name for the home row, as "Teal", or none when the palette
 // keeps one without a name.
@@ -61,6 +50,18 @@ const sideColors = ( swatches ) => [
 	swatches[ 1 ],
 	swatches[ 3 ],
 ];
+
+// A family's two sides, for the home row.
+export function FamilySwatches( { light, dark } ) {
+	return (
+		<ListSwatch
+			sides={ [
+				sideColors( light.swatches ),
+				sideColors( dark.swatches ),
+			] }
+		/>
+	);
+}
 
 // One row of a list, as a radio: a swatch, the name, and a check when it's
 // the one in use.
