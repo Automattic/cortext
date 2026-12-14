@@ -12,6 +12,7 @@ let mockIsSmall;
 let mockEntityProps = {};
 let mockIsRevisionsMode = false;
 let mockRestoreChanges = [];
+let mockRevisionPair = {};
 const mockEditEntityRecord = jest.fn();
 const mockEnableComplementaryArea = jest.fn();
 const mockDisableComplementaryArea = jest.fn();
@@ -233,6 +234,16 @@ jest.mock( '../../../src/components/ActiveEditorContext', () => ( {
 	} ),
 } ) );
 jest.mock( '../../../src/hooks/useRevisions', () => ( {
+	revisionMetaValue: ( revision, key, fallback ) =>
+		revision?.meta?.[ key ] ?? fallback,
+	revisionFeaturedMedia: ( revision ) => revision?.featured_media ?? 0,
+	revisionIconChanged: ( current, previous ) =>
+		Boolean( current && previous ) &&
+		current.meta.cortext_document_icon !==
+			previous.meta.cortext_document_icon,
+	revisionFeaturedMediaChanged: ( current, previous ) =>
+		Boolean( current && previous ) &&
+		current.featured_media !== previous.featured_media,
 	useRevisionControls: () => ( {
 		isAvailable: true,
 		isRevisionsMode: mockIsRevisionsMode,
@@ -241,8 +252,13 @@ jest.mock( '../../../src/hooks/useRevisions', () => ( {
 		selectRevision: jest.fn(),
 	} ),
 	useRevisionedDocumentIdentity: ( { featuredId, meta } ) => ( {
-		featuredId,
-		iconMeta: meta?.cortext_document_icon ?? '',
+		featuredId: mockRevisionPair.current?.featured_media ?? featuredId,
+		iconMeta:
+			mockRevisionPair.current?.meta?.cortext_document_icon ??
+			meta?.cortext_document_icon ??
+			'',
+		currentRevision: mockRevisionPair.current,
+		previousRevision: mockRevisionPair.previous,
 	} ),
 } ) );
 
@@ -613,6 +629,7 @@ describe( 'DocumentInspectorContent', () => {
 describe( 'DocumentInspectorSidebar', () => {
 	afterEach( () => {
 		mockIsRevisionsMode = false;
+		mockRevisionPair = {};
 	} );
 
 	it( 'shows a previewed revision read-only, without document actions', () => {
@@ -639,6 +656,54 @@ describe( 'DocumentInspectorSidebar', () => {
 			0
 		);
 		expect( within( identity ).getAllByText( 'None' ) ).toHaveLength( 2 );
+	} );
+
+	it( "shows a previewed revision's icon and cover next to the ones before it", () => {
+		mockIsRevisionsMode = true;
+		mockRevisionPair = {
+			current: {
+				featured_media: 0,
+				meta: { cortext_document_icon: 'emoji:😘' },
+			},
+			previous: {
+				featured_media: 5,
+				meta: { cortext_document_icon: '' },
+			},
+		};
+
+		render( <DocumentInspectorSidebar postId={ 7 } postType="page" /> );
+
+		const identity = screen.getByRole( 'region', { name: 'Identity' } );
+		const [ icon, cover ] = identity.querySelectorAll(
+			'.cortext-document-inspector__tool.is-revision-modified'
+		);
+		// No icon before; the cover was removed.
+		expect( within( icon ).getByText( 'None' ).closest( 'del' ) ).not.toBe(
+			null
+		);
+		expect(
+			cover.querySelector(
+				'del .cortext-document-inspector__featured-image-preview'
+			)
+		).not.toBeNull();
+		expect( within( cover ).getByText( 'None' ).closest( 'del' ) ).toBe(
+			null
+		);
+	} );
+
+	it( 'marks nothing when the identity stayed the same', () => {
+		mockIsRevisionsMode = true;
+		const revision = {
+			featured_media: 0,
+			meta: { cortext_document_icon: '' },
+		};
+		mockRevisionPair = { current: revision, previous: revision };
+
+		render( <DocumentInspectorSidebar postId={ 7 } postType="page" /> );
+
+		const identity = screen.getByRole( 'region', { name: 'Identity' } );
+		expect( identity.querySelector( 'del' ) ).toBeNull();
+		expect( identity.querySelector( '.is-revision-modified' ) ).toBeNull();
 	} );
 
 	it( 'shows the document panels outside a revision preview', () => {

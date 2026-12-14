@@ -82,6 +82,10 @@ import { unlock } from '../lock-unlock';
 import { useFavorites } from '../hooks/useFavorites';
 import { useWorkspaceHome } from '../hooks/useWorkspaceHome';
 import {
+	revisionFeaturedMedia,
+	revisionFeaturedMediaChanged,
+	revisionIconChanged,
+	revisionMetaValue,
 	useRevisionControls,
 	useRevisionedDocumentIdentity,
 } from '../hooks/useRevisions';
@@ -228,9 +232,14 @@ function NoneLabel() {
 	);
 }
 
-function InspectorToolGroup( { label, children } ) {
+function InspectorToolGroup( { label, isChanged = false, children } ) {
 	return (
-		<div className="cortext-document-inspector__tool">
+		<div
+			className={
+				'cortext-document-inspector__tool' +
+				( isChanged ? ' is-revision-modified' : '' )
+			}
+		>
 			<div className="cortext-document-inspector__tool-label">
 				{ label }
 			</div>
@@ -239,13 +248,38 @@ function InspectorToolGroup( { label, children } ) {
 	);
 }
 
+// A previewed revision's identity next to what it was in the revision before:
+// the earlier one faded, then the one this revision set.
+function RevisionIdentityChange( { before, after, isWide = false } ) {
+	return (
+		<div
+			className={
+				'cortext-document-inspector__revision-change' +
+				( isWide ? ' is-wide' : '' )
+			}
+		>
+			<del className="cortext-document-inspector__revision-previous">
+				{ before }
+			</del>
+			<span
+				className="cortext-document-inspector__revision-arrow"
+				aria-hidden="true"
+			>
+				→
+			</span>
+			{ after }
+		</div>
+	);
+}
+
 function DocumentIconInspectorControls( { postId, postType, isPreview } ) {
 	const [ meta ] = useEntityProp( 'postType', postType, 'meta', postId );
-	const { iconMeta } = useRevisionedDocumentIdentity( {
-		postId,
-		postType,
-		meta,
-	} );
+	const { iconMeta, currentRevision, previousRevision } =
+		useRevisionedDocumentIdentity( {
+			postId,
+			postType,
+			meta,
+		} );
 	const { coverIndex, hasCoverBlock, iconBlockId } = useSelect(
 		( select ) => {
 			const blocks = select( blockEditorStore ).getBlocks();
@@ -324,19 +358,44 @@ function DocumentIconInspectorControls( { postId, postType, isPreview } ) {
 		saveEditedEntityRecord,
 	] );
 
-	const iconPreview = iconMeta ? (
-		<span
-			className="cortext-document-inspector__icon-preview"
-			aria-hidden="true"
-		>
-			<DocumentIcon icon={ iconMeta } size={ 24 } />
-		</span>
-	) : null;
-	// A previewed revision shows the icon it had, with nothing to edit.
+	const renderIcon = ( icon ) =>
+		icon ? (
+			<span
+				className="cortext-document-inspector__icon-preview"
+				aria-hidden="true"
+			>
+				<DocumentIcon icon={ icon } size={ 24 } />
+			</span>
+		) : null;
+	const iconPreview = renderIcon( iconMeta );
+	// A previewed revision shows the icon it had, with nothing to edit, and
+	// the one before it when the icon changed.
 	if ( isPreview ) {
+		const isChanged = revisionIconChanged(
+			currentRevision,
+			previousRevision
+		);
 		return (
-			<InspectorToolGroup label={ __( 'Icon', 'cortext' ) }>
-				{ iconPreview ?? <NoneLabel /> }
+			<InspectorToolGroup
+				label={ __( 'Icon', 'cortext' ) }
+				isChanged={ isChanged }
+			>
+				{ isChanged ? (
+					<RevisionIdentityChange
+						before={
+							renderIcon(
+								revisionMetaValue(
+									previousRevision,
+									'cortext_document_icon',
+									''
+								)
+							) ?? <NoneLabel />
+						}
+						after={ iconPreview ?? <NoneLabel /> }
+					/>
+				) : (
+					iconPreview ?? <NoneLabel />
+				) }
 			</InspectorToolGroup>
 		);
 	}
@@ -379,6 +438,46 @@ function DocumentIconInspectorControls( { postId, postType, isPreview } ) {
 	);
 }
 
+function CoverPreview( { mediaId } ) {
+	const { record: media, isResolving: isResolvingMedia } = useEntityRecord(
+		'root',
+		'media',
+		mediaId
+	);
+	const src =
+		media?.media_details?.sizes?.thumbnail?.source_url ??
+		media?.media_details?.sizes?.medium?.source_url ??
+		media?.source_url ??
+		null;
+	const showMediaSkeleton = useDelayedFlag(
+		isResolvingMedia && ! src,
+		120,
+		SKELETON_MIN_VISIBLE_MS
+	);
+	let featuredImagePreview = (
+		<span>{ __( 'Cover is unavailable.', 'cortext' ) }</span>
+	);
+	if ( isResolvingMedia && ! src ) {
+		featuredImagePreview = showMediaSkeleton ? (
+			<SkeletonBlock className="cortext-document-inspector__featured-image-skeleton" />
+		) : null;
+	} else if ( src ) {
+		featuredImagePreview = (
+			<img
+				src={ src }
+				alt={ media?.alt_text ?? '' }
+				loading="lazy"
+				decoding="async"
+			/>
+		);
+	}
+	return (
+		<div className="cortext-document-inspector__featured-image-preview">
+			{ featuredImagePreview }
+		</div>
+	);
+}
+
 function PageFeaturedImageInspectorControls( { postId, postType, isPreview } ) {
 	const [ featuredId, setFeaturedId ] = useEntityProp(
 		'postType',
@@ -386,16 +485,15 @@ function PageFeaturedImageInspectorControls( { postId, postType, isPreview } ) {
 		'featured_media',
 		postId
 	);
-	const { featuredId: displayFeaturedId } = useRevisionedDocumentIdentity( {
+	const {
+		featuredId: displayFeaturedId,
+		currentRevision,
+		previousRevision,
+	} = useRevisionedDocumentIdentity( {
 		postId,
 		postType,
 		featuredId,
 	} );
-	const { record: media, isResolving: isResolvingMedia } = useEntityRecord(
-		'root',
-		'media',
-		displayFeaturedId || 0
-	);
 	const coverBlockId = useSelect(
 		( select ) =>
 			select( blockEditorStore )
@@ -469,45 +567,38 @@ function PageFeaturedImageInspectorControls( { postId, postType, isPreview } ) {
 		setFeaturedId,
 	] );
 
-	const src =
-		media?.media_details?.sizes?.thumbnail?.source_url ??
-		media?.media_details?.sizes?.medium?.source_url ??
-		media?.source_url ??
-		null;
-	const showMediaSkeleton = useDelayedFlag(
-		isResolvingMedia && ! src,
-		120,
-		SKELETON_MIN_VISIBLE_MS
-	);
-	let featuredImagePreview = (
-		<span>{ __( 'Cover is unavailable.', 'cortext' ) }</span>
-	);
-	if ( isResolvingMedia && ! src ) {
-		featuredImagePreview = showMediaSkeleton ? (
-			<SkeletonBlock className="cortext-document-inspector__featured-image-skeleton" />
-		) : null;
-	} else if ( src ) {
-		featuredImagePreview = (
-			<img
-				src={ src }
-				alt={ media?.alt_text ?? '' }
-				loading="lazy"
-				decoding="async"
-			/>
-		);
-	}
-
 	const coverPreview =
 		displayFeaturedId > 0 ? (
-			<div className="cortext-document-inspector__featured-image-preview">
-				{ featuredImagePreview }
-			</div>
+			<CoverPreview mediaId={ displayFeaturedId } />
 		) : null;
-	// A previewed revision shows the cover it had, with nothing to edit.
+	// A previewed revision shows the cover it had, with nothing to edit, and
+	// the one before it when the cover changed.
 	if ( isPreview ) {
+		const isChanged = revisionFeaturedMediaChanged(
+			currentRevision,
+			previousRevision
+		);
+		const previousId = revisionFeaturedMedia( previousRevision, 0 );
 		return (
-			<InspectorToolGroup label={ __( 'Cover', 'cortext' ) }>
-				{ coverPreview ?? <NoneLabel /> }
+			<InspectorToolGroup
+				label={ __( 'Cover', 'cortext' ) }
+				isChanged={ isChanged }
+			>
+				{ isChanged ? (
+					<RevisionIdentityChange
+						isWide
+						before={
+							previousId > 0 ? (
+								<CoverPreview mediaId={ previousId } />
+							) : (
+								<NoneLabel />
+							)
+						}
+						after={ coverPreview ?? <NoneLabel /> }
+					/>
+				) : (
+					coverPreview ?? <NoneLabel />
+				) }
 			</InspectorToolGroup>
 		);
 	}
