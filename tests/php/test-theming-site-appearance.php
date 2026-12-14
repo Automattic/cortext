@@ -48,21 +48,21 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 		parent::tear_down();
 	}
 
-	public function test_published_pages_keep_the_site_theme_by_default(): void {
-		$this->view( Document::POST_TYPE );
-
-		$this->appearance->maybe_apply();
-
-		$this->assertFalse( has_filter( 'wp_theme_json_data_theme', array( CanvasStyles::class, 'theme_origin' ) ) );
-	}
-
-	public function test_cortext_pages_take_the_cortext_look_when_the_site_picks_it(): void {
-		update_option( SiteAppearance::PUBLIC_OPTION, array( 'mode' => 'cortext' ) );
+	public function test_published_pages_take_the_cortext_look_by_default(): void {
 		$this->view( Document::POST_TYPE );
 
 		$this->appearance->maybe_apply();
 
 		$this->assertNotFalse( has_filter( 'wp_theme_json_data_theme', array( CanvasStyles::class, 'theme_origin' ) ) );
+	}
+
+	public function test_cortext_pages_keep_the_site_theme_when_the_site_picks_it(): void {
+		update_option( SiteAppearance::PUBLIC_OPTION, array( 'mode' => 'site' ) );
+		$this->view( Document::POST_TYPE );
+
+		$this->appearance->maybe_apply();
+
+		$this->assertFalse( has_filter( 'wp_theme_json_data_theme', array( CanvasStyles::class, 'theme_origin' ) ) );
 	}
 
 	public function test_themed_pages_drop_the_theme_stylesheets_and_keep_the_rest(): void {
@@ -96,7 +96,7 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 	public function test_published_look_drops_palettes_that_are_gone_or_for_the_wrong_scheme(): void {
 		$this->assertSame(
 			array(
-				'mode'  => 'site',
+				'mode'  => 'cortext',
 				'light' => 'cortext-light',
 				'dark'  => 'cortext-dark',
 			),

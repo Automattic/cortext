@@ -38,7 +38,7 @@ import './AppearanceSidebar.scss';
 
 const DEFAULT_PALETTE = { light: 'cortext-light', dark: 'cortext-dark' };
 const DEFAULT_PUBLISHED = {
-	mode: 'site',
+	mode: 'cortext',
 	light: DEFAULT_PALETTE.light,
 	dark: DEFAULT_PALETTE.dark,
 };

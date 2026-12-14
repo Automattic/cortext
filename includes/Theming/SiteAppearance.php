@@ -104,20 +104,21 @@ final class SiteAppearance {
 			return is_string( $id ) && isset( $palettes[ $id ] ) && $scheme === $palettes[ $id ]['scheme'] ? $id : $fallback;
 		};
 		return array(
-			'mode'  => 'cortext' === ( $value['mode'] ?? '' ) ? 'cortext' : 'site',
+			'mode'  => 'site' === ( $value['mode'] ?? '' ) ? 'site' : 'cortext',
 			'light' => $pick( 'light', 'light', Themes::DEFAULT_LIGHT ),
 			'dark'  => $pick( 'dark', 'dark', Themes::DEFAULT_DARK ),
 		);
 	}
 
 	/**
-	 * Published pages keep the site's theme until someone picks otherwise.
+	 * Published pages take Cortext's look until someone picks the site's
+	 * theme.
 	 *
 	 * @return array{mode: string, light: string, dark: string}
 	 */
 	private static function default_public(): array {
 		return array(
-			'mode'  => 'site',
+			'mode'  => 'cortext',
 			'light' => Themes::DEFAULT_LIGHT,
 			'dark'  => Themes::DEFAULT_DARK,
 		);

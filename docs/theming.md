@@ -238,9 +238,10 @@ never stores) and on the collection's icon in the Traits view. It's changed from
 ## Published pages
 
 The Appearance view has a site-wide choice for published documents
-(`cortext_public_appearance`): look like the rest of the site (the
-default), or like Cortext, with a document style
-(`cortext_document_style`) and a light and a dark palette. With Cortext,
+(`cortext_public_appearance`): look like Cortext (the default), with a
+document style (`cortext_document_style`) and a light and a dark palette,
+or like the rest of the site, in its WordPress theme, which the screen
+names and shows (`getCurrentTheme()`), since Cortext has no say in it. With Cortext,
 `includes/Theming/SiteAppearance.php` applies the same `CanvasStyles` as
 the canvas for that request, drops the stylesheets the theme enqueues from
 its own folder and the Customizer's additional CSS, and prints the site's
