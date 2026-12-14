@@ -137,7 +137,8 @@ test.describe( 'Cortext shell', () => {
 		requestUtils,
 	} ) => {
 		try {
-			await setColorScheme( requestUtils, 'light' );
+			// Following the system, which is light here, both sides show.
+			await setColorScheme( requestUtils, 'auto' );
 			await admin.visitAdminPage( 'admin.php', 'page=cortext' );
 			await page
 				.locator( '.cortext-sidebar' )
@@ -346,13 +347,55 @@ test.describe( 'Cortext shell', () => {
 		}
 	} );
 
-	test( 'makes a palette of your own and keeps it', async ( {
+	test( 'shows only the side a fixed mode shows', async ( {
 		admin,
 		page,
 		requestUtils,
 	} ) => {
 		try {
 			await setColorScheme( requestUtils, 'light' );
+			await admin.visitAdminPage( 'admin.php', 'page=cortext' );
+			await page
+				.locator( '.cortext-sidebar' )
+				.getByRole( 'button', { name: 'Color scheme' } )
+				.click();
+			await page.getByRole( 'menuitem', { name: 'Appearance…' } ).click();
+			const appearance = page.locator( '.cortext-appearance' );
+			await appearance.getByRole( 'button', { name: /^Colors/ } ).click();
+
+			await expect(
+				appearance.getByText(
+					/^Cortext in light and dark\. Only light/
+				)
+			).toBeVisible();
+			await expect(
+				appearance.getByRole( 'checkbox', {
+					name: 'Mix light and dark',
+				} )
+			).toHaveCount( 0 );
+			await expect(
+				appearance.getByRole( 'radiogroup', {
+					name: 'Light background',
+				} )
+			).toBeVisible();
+			await expect(
+				appearance.getByRole( 'radiogroup', {
+					name: 'Dark background',
+				} )
+			).toHaveCount( 0 );
+		} finally {
+			await setColorScheme( requestUtils, 'auto' );
+		}
+	} );
+
+	test( 'makes a palette of your own and keeps it', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		try {
+			// Following the system, which is light here, both sides show.
+			await setColorScheme( requestUtils, 'auto' );
 			await admin.visitAdminPage( 'admin.php', 'page=cortext' );
 			await page
 				.locator( '.cortext-sidebar' )

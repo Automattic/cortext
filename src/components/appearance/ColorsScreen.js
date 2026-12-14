@@ -402,6 +402,13 @@ export default function ColorsScreen( {
 		}
 	}, [ sameFamily ] );
 
+	// With Mode set to Light or Dark, only that side ever shows: no mixing,
+	// and only that side's versions and palettes of your own. Picking a
+	// palette still sets both, so the other side stays its match.
+	const fixed = preference === 'auto' ? null : preference;
+	const shownSides = fixed ? [ fixed ] : SIDES;
+	const showsMix = ! fixed && isMixing;
+
 	const inUse = { light, dark };
 	const ids = {
 		light: baseId( palettes, lightPalette ),
@@ -429,7 +436,17 @@ export default function ColorsScreen( {
 			  );
 	}
 	let now = '';
-	if ( preference === 'auto' ) {
+	if ( fixed === 'light' ) {
+		now = __(
+			'Only light shows now; set Mode to System or Dark to change dark too.',
+			'cortext'
+		);
+	} else if ( fixed === 'dark' ) {
+		now = __(
+			'Only dark shows now; set Mode to System or Light to change light too.',
+			'cortext'
+		);
+	} else {
 		now =
 			resolved === 'dark'
 				? __(
@@ -446,7 +463,8 @@ export default function ColorsScreen( {
 	const found = {
 		yours: own.filter(
 			( palette ) =>
-				! needle || palette.label.toLowerCase().includes( needle )
+				shownSides.includes( palette.scheme ) &&
+				( ! needle || palette.label.toLowerCase().includes( needle ) )
 		),
 		cortext: families.filter(
 			( family ) =>
@@ -480,8 +498,9 @@ export default function ColorsScreen( {
 
 	// Under a palette in use, its versions for each side it's used on.
 	const variantsOf = ( family ) =>
-		SIDES.filter( ( scheme ) => ids[ scheme ] === family[ scheme ].id ).map(
-			( scheme ) => (
+		shownSides
+			.filter( ( scheme ) => ids[ scheme ] === family[ scheme ].id )
+			.map( ( scheme ) => (
 				<Variants
 					key={ scheme }
 					scheme={ scheme }
@@ -492,11 +511,10 @@ export default function ColorsScreen( {
 						previewSide( scheme );
 					} }
 				/>
-			)
-		);
+			) );
 
 	const familyRow = ( family ) => {
-		if ( isMixing ) {
+		if ( showsMix ) {
 			return (
 				<MixRow
 					key={ family.light.id }
@@ -516,8 +534,9 @@ export default function ColorsScreen( {
 				</MixRow>
 			);
 		}
-		const isSelected =
-			ids.light === family.light.id && ids.dark === family.dark.id;
+		const isSelected = shownSides.every(
+			( scheme ) => ids[ scheme ] === family[ scheme ].id
+		);
 		const names = officialNames( family );
 		return (
 			<Choice
@@ -599,30 +618,35 @@ export default function ColorsScreen( {
 					size="compact"
 					__nextHasNoMarginBottom
 				/>
-				<ToggleControl
-					label={ __( 'Mix light and dark', 'cortext' ) }
-					help={
-						isMixing && whole
-							? sprintf(
-									/* translators: %s: palette name, like "Margin". */
-									__(
-										'Turn off to use %s for both.',
+				{ fixed ? null : (
+					<ToggleControl
+						label={ __( 'Mix light and dark', 'cortext' ) }
+						help={
+							isMixing && whole
+								? sprintf(
+										/* translators: %s: palette name, like "Margin". */
+										__(
+											'Turn off to use %s for both.',
+											'cortext'
+										),
+										whole.name
+								  )
+								: __(
+										'Each palette sets both modes.',
 										'cortext'
-									),
-									whole.name
-							  )
-							: __( 'Each palette sets both modes.', 'cortext' )
-					}
-					checked={ isMixing }
-					onChange={ ( on ) => {
-						setMixing( on );
-						if ( ! on && whole && ! sameFamily ) {
-							setPalettes( whole.light.id, whole.dark.id );
+								  )
 						}
-						previewSide( null );
-					} }
-					__nextHasNoMarginBottom
-				/>
+						checked={ isMixing }
+						onChange={ ( on ) => {
+							setMixing( on );
+							if ( ! on && whole && ! sameFamily ) {
+								setPalettes( whole.light.id, whole.dark.id );
+							}
+							previewSide( null );
+						} }
+						__nextHasNoMarginBottom
+					/>
+				) }
 				<Group title={ __( 'Yours', 'cortext' ) }>
 					<Item className="cortext-appearance__new-row">
 						<Button
