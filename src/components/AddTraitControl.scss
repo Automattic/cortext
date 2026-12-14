@@ -12,20 +12,22 @@
 	gap: $grid-unit-05;
 }
 
-// In the property names' size and weight, as it sits under them.
+// It adds a trait, so it sits at the traits' level, not inside the last
+// one: its plus hangs in the gutter where their chevrons do, and its text
+// starts where their icons do (CollectionPropertyGroup.scss). In the
+// property names' size and weight, as they are its neighbors.
 .cortext-add-trait__button.components-button.is-small {
 	height: 28px;
+	margin-inline-start: -($grid-unit-30 + $grid-unit-05);
 	padding-inline: $grid-unit-05 $grid-unit-10;
 	color: var(--cortext-row-detail-muted, #757575);
 	font-size: var(--cortext-shell-font-size, 13px);
 	font-weight: 400;
 	gap: 6px;
 
-	// A 16px plus, as the trait icons above it, so its text starts where
-	// their names do.
 	svg {
-		width: 16px;
-		height: 16px;
+		width: 24px;
+		height: 24px;
 	}
 
 	&:is(:hover, :focus-visible):not(:disabled) {
