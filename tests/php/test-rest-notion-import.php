@@ -33,6 +33,7 @@ use Cortext\Relations;
 use Cortext\Rest\FieldsController;
 use Cortext\Rest\NotionController;
 use Cortext\Rest\RowsController;
+use Cortext\Runtime\UsageStats;
 use Cortext\Taxonomy\TraitHierarchy;
 use Cortext\Taxonomy\TraitTaxonomy;
 use WorDBless\BaseTestCase;
@@ -416,6 +417,39 @@ final class Test_Rest_Notion_Import extends BaseTestCase {
 		$request->set_param( 'job_id', $started['job_id'] );
 		rest_do_request( $request );
 		$this->assertCount( 1, ReportStore::all(), 'Finishing the job keeps its report.' );
+	}
+
+	public function test_a_finished_import_is_counted_once_when_sharing_is_on(): void {
+		( new UsageStats() )->set_enabled( true );
+		$pixels  = array();
+		$capture = static function ( $pre, $args, $url ) use ( &$pixels ) {
+			if ( str_starts_with( (string) $url, 'https://pixel.wp.com/' ) ) {
+				$pixels[] = $url;
+				return array(
+					'headers'  => array(),
+					'body'     => '',
+					'response' => array(
+						'code'    => 200,
+						'message' => 'OK',
+					),
+				);
+			}
+			return $pre;
+		};
+		add_filter( 'pre_http_request', $capture, 5, 3 );
+
+		$this->query_pages = 1;
+		$started           = $this->start_import();
+		$this->tick( $started['job_id'] );
+		$this->tick( $started['job_id'] );
+		$this->tick( $started['job_id'] );
+
+		remove_filter( 'pre_http_request', $capture, 5 );
+		delete_option( UsageStats::SHARING_OPTION );
+		$this->assertSame(
+			array( 'https://pixel.wp.com/g.gif?v=wpcom-no-pv&x_cortext-import=notion-done' ),
+			$pixels
+		);
 	}
 
 	public function test_a_row_that_fails_to_save_is_reported_on_the_collection(): void {

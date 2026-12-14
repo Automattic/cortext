@@ -11,6 +11,7 @@ namespace Cortext\Rest;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Runtime\UsageStats;
 use WP_REST_Request;
 use WP_REST_Response;
 
@@ -56,15 +57,35 @@ final class TourController {
 	}
 
 	public function update_state( WP_REST_Request $request ): WP_REST_Response {
-		$state = $this->normalize(
+		$state  = $this->normalize(
 			array(
 				'off'  => $request->get_param( 'off' ),
 				'done' => $request->get_param( 'done' ),
 			)
 		);
+		$before = $this->get_state( get_current_user_id() );
 		update_user_meta( get_current_user_id(), self::META_KEY, $state );
+		$this->count_progress( $before, $state );
 
 		return new WP_REST_Response( $state, 200 );
+	}
+
+	/**
+	 * Counts each step this user finishes and turning the tour off, so the
+	 * totals show where people stop. Restarting the tour counts its steps
+	 * again.
+	 *
+	 * @param array{off:bool,done:string[]} $before Progress before the update.
+	 * @param array{off:bool,done:string[]} $after  Progress after it.
+	 */
+	private function count_progress( array $before, array $after ): void {
+		$steps = array_values( array_diff( $after['done'], $before['done'] ) );
+		if ( $after['off'] && ! $before['off'] ) {
+			$steps[] = 'off';
+		}
+		if ( array() !== $steps ) {
+			( new UsageStats() )->send( array( UsageStats::GROUP_TOUR => $steps ) );
+		}
 	}
 
 	/**

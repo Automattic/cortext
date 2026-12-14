@@ -34,6 +34,7 @@ const Canvas = lazy( () =>
 import CanvasSkeleton from '../components/CanvasSkeleton';
 import { RowMutationContext } from '../components/EditableCell';
 import ExperimentsPane from '../components/ExperimentsPane';
+import UsageStatsPane from '../components/UsageStatsPane';
 import ImportPane from '../components/ImportPane';
 import PublishedDocumentsPane from '../components/PublishedDocumentsPane';
 import TemplatesPane from '../components/TemplatesPane';
@@ -290,6 +291,7 @@ export default function EntityRoute( { history } ) {
 		if (
 			after.active.kind === 'traits' ||
 			after.active.kind === 'experiments' ||
+			after.active.kind === 'usage-stats' ||
 			after.active.kind === 'import' ||
 			after.active.kind === 'templates' ||
 			after.active.kind === 'published' ||
@@ -751,6 +753,9 @@ export default function EntityRoute( { history } ) {
 				</WorkspacePane>
 				<WorkspacePane active={ active.kind === 'experiments' }>
 					<ExperimentsPane />
+				</WorkspacePane>
+				<WorkspacePane active={ active.kind === 'usage-stats' }>
+					<UsageStatsPane />
 				</WorkspacePane>
 				<WorkspacePane active={ active.kind === 'import' }>
 					<ImportPane />

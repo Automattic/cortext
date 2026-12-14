@@ -46,6 +46,7 @@ const { secureWebPreferences } = require( './lib/web-preferences' );
 const {
 	scheduleUpdateCheck,
 	checkForUpdatesInteractive,
+	isReleaseBuild,
 	isUpdateReadyToInstall,
 	setAutoDownload,
 } = require( './lib/auto-update' );
@@ -427,6 +428,15 @@ async function startDesktop() {
 			hadExistingSite
 		);
 
+		// Only installed release builds count towards usage statistics; dev
+		// runs, branch builds and the e2e suite don't.
+		if (
+			! app.isPackaged ||
+			! isReleaseBuild() ||
+			process.env.CORTEXT_E2E === '1'
+		) {
+			process.env.CORTEXT_DESKTOP_NO_USAGE_STATS = '1';
+		}
 		runtimeHandle = startRuntime( {
 			appDir: RESOURCES_DIR,
 			authToken,

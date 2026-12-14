@@ -2,6 +2,7 @@ import { __, sprintf } from '@wordpress/i18n';
 import { displayShortcut } from '@wordpress/keycodes';
 
 import TourSettings from './TourSettings';
+import UsageStatsToggle from '../components/UsageStatsToggle';
 import { DOCUMENT_TRAITS_CHANGED_EVENT } from '../hooks/documentTraitsInvalidation';
 import {
 	COMMAND_PALETTE_OPENED_EVENT,
@@ -41,6 +42,7 @@ const STEPS = [
 				'cortext'
 			),
 		link: feedbackLink,
+		settings: UsageStatsToggle,
 		nextLabel: () => __( 'Let’s go', 'cortext' ),
 	},
 	{

@@ -14,6 +14,9 @@
 		"networking": true
 	},
 	"extraLibraries": [ "wp-cli" ],
+	"constants": {
+		"CORTEXT_USAGE_SHARING": false
+	},
 	"landingPage": "/wp-admin/admin.php?page=cortext",
 	"login": true,
 	"steps": [

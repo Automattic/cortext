@@ -65,6 +65,7 @@ use Cortext\Rest\SidebarTreePreferencesController;
 use Cortext\Rest\TemplatesController;
 use Cortext\Rest\TourController;
 use Cortext\Rest\TraitsController;
+use Cortext\Rest\UsageStatsController;
 use Cortext\Rest\WorkspaceHomeController;
 use Cortext\Taxonomy\MentionTaxonomy;
 use Cortext\Taxonomy\TraitTaxonomy;
@@ -133,6 +134,7 @@ final class Plugin {
 		( new PaletteController() )->register();
 		( new TemplatesController() )->register();
 		( new TourController() )->register();
+		( new UsageStatsController() )->register();
 		( new TraitsController() )->register();
 		( new WorkspaceHomeController() )->register();
 		( new NotionController() )->register();
