@@ -6,8 +6,13 @@
 // this file into the editor and frontend.scss into the public page.
 // The canvas is light-only, so the colors are fixed grays like the rest of
 // the document content.
+// The container query below sizes the card by this wrapper's width, which
+// also stops the wrapper from taking its width from the card. It fills the
+// line instead, or it would collapse inside a Row or Stack group.
 .wp-block-cortext-bookmark {
 	position: relative;
+	width: 100%;
+	container-type: inline-size;
 }
 
 .cortext-bookmark {
@@ -69,10 +74,19 @@
 		text-overflow: ellipsis;
 	}
 
+	// Link preview images are usually 1.91:1 (1200x630), so the image box
+	// keeps that shape and crops little. It sits on the right as a thumbnail,
+	// and above the text when the card is narrow, like the wide images in
+	// core's wp-embed card. The query reads the block wrapper's width.
 	&__image {
 		position: relative;
-		flex: 0 0 33%;
-		max-width: 250px;
+		flex: 0 0 auto;
+		align-self: center;
+		width: clamp(160px, 35cqi, 240px);
+		margin: $grid-unit-20 $grid-unit-20 $grid-unit-20 0;
+		overflow: hidden;
+		border-radius: $radius-medium;
+		aspect-ratio: 1.91;
 
 		img {
 			position: absolute;
@@ -80,6 +94,19 @@
 			width: 100%;
 			height: 100%;
 			object-fit: cover;
+			// Portraits lose their bottom rather than the face at the top.
+			object-position: top;
+		}
+	}
+
+	@container (max-width: 480px) {
+		flex-direction: column-reverse;
+
+		&__image {
+			align-self: stretch;
+			width: auto;
+			margin: 0;
+			border-radius: 0;
 		}
 	}
 
