@@ -182,6 +182,13 @@
 		padding-block: 0;
 	}
 
+	// An option group's icon options, as a view's sort direction, keep
+	// WordPress's 40px size and spill out of a shorter group, so their icon
+	// sits low: they fill the group instead.
+	.components-toggle-group-control [role="radio"] {
+		height: 100%;
+	}
+
 	// List rows, as the sidebar's screens' and a view's properties, are as
 	// dense as the interface's tree: their padding follows its row height
 	// around a 20px line.
