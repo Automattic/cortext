@@ -43,6 +43,7 @@ import {
 } from '@wordpress/interface';
 
 import CanvasOwnerInspector, {
+	useHasCanvasOwnerInspector,
 	useIsCanvasOwnerSelected,
 } from './CanvasOwnerInspector';
 import './DocumentInspectorSidebar.scss';
@@ -55,6 +56,7 @@ import DocumentIcon from './DocumentIcon';
 import DocumentIdentityControls from './DocumentIdentityControls';
 import KindOfPanel from './KindOfPanel';
 import TemplateInspectorPanel from './TemplateInspectorPanel';
+import { INSPECTOR_SCOPE } from '../hooks/useInspectorExpected';
 import { TEMPLATE_POST_TYPE } from '../templates/actions';
 import { SkeletonBlock } from './Skeleton';
 import useDelayedFlag, {
@@ -81,7 +83,7 @@ import { CollectionColorControl } from './CollectionColor';
 
 const { Tabs } = unlock( componentsPrivateApis );
 
-export const INSPECTOR_SCOPE = 'cortext';
+export { INSPECTOR_SCOPE };
 export const DOCUMENT_INSPECTOR = 'cortext/document-inspector';
 export const BLOCK_INSPECTOR = 'cortext/block-inspector';
 
@@ -754,6 +756,33 @@ export function PageActionsPanel( { postId } ) {
 	);
 }
 
+// The longest the panels under a collection's own wait for those to land.
+const OWNER_PANELS_WAIT_MS = 2000;
+
+// Whether a collection's panels are still on their way. The data view in the
+// canvas brings them a moment after the inspector mounts, and they would push
+// the panels under them down; those wait for them, or for the cap, once.
+function useAwaitingOwnerPanels( isCollection ) {
+	const hasOwnerPanels = useHasCanvasOwnerInspector();
+	const [ hasWaited, setHasWaited ] = useState( false );
+	const hasLandedRef = useRef( false );
+	if ( hasOwnerPanels ) {
+		hasLandedRef.current = true;
+	}
+	const isAwaiting = isCollection && ! hasLandedRef.current && ! hasWaited;
+	useEffect( () => {
+		if ( ! isAwaiting ) {
+			return undefined;
+		}
+		const handle = setTimeout(
+			() => setHasWaited( true ),
+			OWNER_PANELS_WAIT_MS
+		);
+		return () => clearTimeout( handle );
+	}, [ isAwaiting ] );
+	return isAwaiting;
+}
+
 // One inspector for every document. Each section shows when it applies:
 // Identity for all (plus the singular name on a collection), Traits and the
 // property controls for anything that isn't a collection, Kind of and the
@@ -769,6 +798,7 @@ export function DocumentInspectorContent( {
 	isReadOnlyDocument,
 	isDimmed,
 } ) {
+	const isAwaitingOwnerPanels = useAwaitingOwnerPanels( isCollection );
 	return (
 		<div className="cortext-document-inspector">
 			{ ! isReadOnlyDocument && (
@@ -808,12 +838,22 @@ export function DocumentInspectorContent( {
 					<CanvasOwnerInspector.Slot />
 				</InspectorFrame>
 			) }
-			<InspectorFrame isLocked={ areActionsLocked } isDimmed={ isDimmed }>
-				<PageActionsPanel postId={ postId } />
-			</InspectorFrame>
-			<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
-				<BacklinksPanel documentId={ postId } />
-			</InspectorFrame>
+			<div
+				className={
+					'cortext-document-inspector__after-owner' +
+					( isAwaitingOwnerPanels ? ' is-awaiting' : '' )
+				}
+			>
+				<InspectorFrame
+					isLocked={ areActionsLocked }
+					isDimmed={ isDimmed }
+				>
+					<PageActionsPanel postId={ postId } />
+				</InspectorFrame>
+				<InspectorFrame isLocked={ isLocked } isDimmed={ isDimmed }>
+					<BacklinksPanel documentId={ postId } />
+				</InspectorFrame>
+			</div>
 		</div>
 	);
 }

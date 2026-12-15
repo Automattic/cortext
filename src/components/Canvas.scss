@@ -11,6 +11,12 @@
 .cortext-canvas {
 	// Cross-document navigation keeps the previous post visible until autosave
 	// finishes. Put the progress bar over it while the next document loads.
+	// The inspector's contents land a frame after the editor mounts; hold
+	// its column until then, so the content doesn't widen and narrow back.
+	&.is-inspector-expected .interface-interface-skeleton__sidebar:empty {
+		width: calc(#{$sidebar-width} + 1px);
+	}
+
 	&__pending-progress {
 		position: absolute;
 		top: 0;

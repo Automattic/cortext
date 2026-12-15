@@ -16,6 +16,13 @@
 	min-height: 0;
 	padding-block: $grid-unit-40 $grid-unit-30;
 
+	// Leaves the inspector's column, edge included, so the content is as
+	// wide as the editor's when it replaces this.
+	&.is-inspector-expected {
+		margin-inline-end: $sidebar-width;
+		border-inline-end: 1px solid var(--cortext-chrome-border);
+	}
+
 	&__title {
 		height: $grid-unit-50;
 		max-width: var(--wp--style--global--content-size, 840px);

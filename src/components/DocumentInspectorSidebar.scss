@@ -13,6 +13,15 @@
 	border-bottom-color: var(--cortext-canvas-border);
 }
 
+// Leaves the layout to the panels; hidden while a collection's own land.
+.cortext-document-inspector__after-owner {
+	display: contents;
+
+	&.is-awaiting {
+		visibility: hidden;
+	}
+}
+
 .cortext-document-inspector__tools {
 	display: flex;
 	flex-direction: column;
