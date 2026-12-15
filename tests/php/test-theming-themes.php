@@ -541,6 +541,9 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertStringContainsString( 'p:is(.is-root-container>*,.cortext-public-page__body>*)+p{margin-block-start:0;text-indent:1.2em}', $css );
 		$this->assertStringContainsString( $root . '.wp-block-post-title{padding-bottom:.25em;border-bottom:4px double', $css );
 		$this->assertStringContainsString( '--cortext-heading-leading:1.05;', $css );
+		// The document's date sits under the title; other styles hide it.
+		$this->assertStringContainsString( $root . '.cortext-dateline,', $css );
+		$this->assertStringContainsString( ':root[data-cortext-style="cortext"] .editor-styles-wrapper .cortext-dateline,', $css );
 		// Other styles open as the author writes.
 		$this->assertStringNotContainsString( ':root[data-cortext-style="cortext"] .editor-styles-wrapper ' . $first, $css );
 

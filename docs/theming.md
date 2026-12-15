@@ -164,7 +164,12 @@ as WordPress's own, off while that paragraph is edited.
 `paragraph-style: indent` indents paragraphs that follow one another
 instead of leaving a gap, and `headline-style` sets the title over a double
 rule (`rule`), in smaller capitals too (`rule-caps`), with headings
-balanced over their lines. They reach the document's own paragraphs only,
+balanced over their lines. `dateline: date` shows the document's date
+under its title, small and in capitals: a `<time class="cortext-dateline">`
+the editor adds after the title block (`src/blocks/dateline.js`) and
+published pages in the Cortext look add on the server
+(`SiteAppearance::add_dateline()`), in the site's date format; the other
+styles hide it. They reach the document's own paragraphs only,
 not those in groups, columns or collection views. Gazette uses all of them.
 
 In collections, a style's `label-font` picks the font of row titles,

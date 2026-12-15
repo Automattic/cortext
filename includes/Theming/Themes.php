@@ -519,6 +519,7 @@ final class Themes {
 					'opening'          => 'plain',
 					'paragraph-style'  => 'gap',
 					'headline-style'   => 'plain',
+					'dateline'         => 'none',
 					'button-block'     => 'fill',
 					'chip-style'       => 'fill',
 				),
@@ -556,6 +557,7 @@ final class Themes {
 					'opening'          => 'plain',
 					'paragraph-style'  => 'gap',
 					'headline-style'   => 'plain',
+					'dateline'         => 'none',
 					'button-block'     => 'fill',
 					'chip-style'       => 'fill',
 				),
@@ -589,6 +591,7 @@ final class Themes {
 					'opening'          => 'plain',
 					'paragraph-style'  => 'gap',
 					'headline-style'   => 'plain',
+					'dateline'         => 'none',
 					'button-block'     => 'outline',
 					'chip-style'       => 'fill',
 				),
@@ -622,6 +625,7 @@ final class Themes {
 					'opening'          => 'plain',
 					'paragraph-style'  => 'gap',
 					'headline-style'   => 'plain',
+					'dateline'         => 'none',
 					'button-block'     => 'fill',
 					'chip-style'       => 'fill',
 				),
@@ -655,6 +659,7 @@ final class Themes {
 					'opening'          => 'plain',
 					'paragraph-style'  => 'gap',
 					'headline-style'   => 'plain',
+					'dateline'         => 'none',
 					'button-block'     => 'outline',
 					'chip-style'       => 'drawn',
 				),
@@ -688,6 +693,7 @@ final class Themes {
 					'opening'          => 'plain',
 					'paragraph-style'  => 'gap',
 					'headline-style'   => 'plain',
+					'dateline'         => 'none',
 					'button-block'     => 'outline',
 					'chip-style'       => 'bracket',
 				),
@@ -721,6 +727,7 @@ final class Themes {
 					'opening'          => 'lead-in',
 					'paragraph-style'  => 'indent',
 					'headline-style'   => 'rule',
+					'dateline'         => 'date',
 					'button-block'     => 'outline',
 					'chip-style'       => 'outline',
 				),
@@ -1807,7 +1814,7 @@ final class Themes {
 	 * Which of a document style's tokens are choices about blocks, drawn as
 	 * rules by block_css(), rather than values.
 	 */
-	private const BLOCK_CHOICES = array( 'link-underline', 'quote-style', 'quote-font', 'code-style', 'list-marker', 'separator-style', 'table-style', 'caption-style', 'dropcap-style', 'opening', 'paragraph-style', 'headline-style', 'button-block', 'chip-style' );
+	private const BLOCK_CHOICES = array( 'link-underline', 'quote-style', 'quote-font', 'code-style', 'list-marker', 'separator-style', 'table-style', 'caption-style', 'dropcap-style', 'opening', 'paragraph-style', 'headline-style', 'dateline', 'button-block', 'chip-style' );
 
 	/**
 	 * A document style's values as tokens: its choices about blocks stay
@@ -1979,6 +1986,14 @@ final class Themes {
 					':is(.wp-block-post-title,.wp-block-heading)' => 'text-wrap:balance',
 				),
 			),
+			// The document's date under its title, small and spaced. The
+			// title gives up its margin so the date sits close under it.
+			'dateline'        => array(
+				'date' => array(
+					'.cortext-dateline' => "display:block;margin-block:.55em 1.6em;font-size:.72em;letter-spacing:.14em;text-transform:uppercase;font-weight:600;color:$muted",
+					'.wp-block-post-title:has(+.cortext-dateline)' => 'margin-block-end:0',
+				),
+			),
 			'button-block'    => array(
 				'outline' => array( ':not(.is-style-fill)>.wp-block-button__link' => "background:transparent;color:$strong;border-color:$strong" ),
 			),
@@ -1988,6 +2003,8 @@ final class Themes {
 		$base       = array(
 			// Room under the document's title before its first block.
 			'.wp-block-post-title'                    => 'margin-block-end:.75em',
+			// The dateline is there for the styles that show it.
+			'.cortext-dateline'                       => 'display:none',
 			$quote                                    => "margin-inline:0;border:0;padding:0;color:$strong",
 			":is($inline,$pre)"                       => 'font-family:' . self::MONONOKI . ';font-size:.88em',
 			$pre                                      => 'padding:.8em 1em;overflow:auto;border-radius:min(var(--cortext-image-radius),6px)',

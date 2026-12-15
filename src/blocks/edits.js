@@ -18,6 +18,8 @@ import PageEdit from './page/edit';
 
 // The to-do list extends core's list blocks instead of adding its own.
 import './to-do-list/edit';
+// The title's dateline, which some document styles show.
+import './dateline';
 
 setBlockEdits( {
 	[ bookmarkMetadata.name ]: BookmarkEdit,
