@@ -292,6 +292,35 @@ final class Test_Public_Data_View_Rows extends BaseTestCase {
 		$this->assertArrayNotHasKey( 'view', $response->get_data() );
 	}
 
+	public function test_rows_endpoint_sends_how_row_pages_lay_out_properties(): void {
+		update_post_meta(
+			$this->collection_id,
+			'cortext_detail_layout',
+			array(
+				'fields' => array(
+					array(
+						'field'   => 'field-' . $this->field_id,
+						'visible' => false,
+					),
+				),
+			)
+		);
+
+		$response = $this->query_rows( array( 'context' => 'view' ) );
+
+		$this->assertSame(
+			array(
+				'fields' => array(
+					array(
+						'field'   => 'field-' . $this->field_id,
+						'visible' => false,
+					),
+				),
+			),
+			$response->get_data()['collection']['detail_layout']
+		);
+	}
+
 	public function test_rows_endpoint_without_a_view_sends_none(): void {
 		$response = $this->query_rows( array( 'context' => 'view' ) );
 

@@ -2649,8 +2649,11 @@ final class RowsController {
 	/**
 	 * Builds collection metadata for row response consumers.
 	 *
+	 * `detail_layout` is the order and visibility of the properties a row
+	 * shows on its page.
+	 *
 	 * @param WP_Post $collection Collection post.
-	 * @return array{id:int,title:array{raw:string,rendered:string},manual_order_seeded:bool}
+	 * @return array{id:int,title:array{raw:string,rendered:string},manual_order_seeded:bool,detail_layout:array}
 	 */
 	private function collection_definition( WP_Post $collection ): array {
 		$manual_order = new RowsManualOrder();
@@ -2661,6 +2664,9 @@ final class RowsController {
 				'rendered' => $collection->post_title,
 			),
 			'manual_order_seeded' => $manual_order->is_seeded( $collection->ID ),
+			'detail_layout'       => Document::sanitize_detail_layout(
+				get_post_meta( $collection->ID, 'cortext_detail_layout', true )
+			),
 		);
 	}
 

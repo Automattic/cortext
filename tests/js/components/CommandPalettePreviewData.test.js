@@ -251,6 +251,46 @@ describe( 'PreviewProperties', () => {
 		).not.toBeNull();
 	} );
 
+	it( 'follows the order and hidden properties of the row page', async () => {
+		const body = rowsBody( {
+			fields: [
+				{ id: 1, label: 'Status', type: 'text' },
+				{ id: 2, label: 'Owner', type: 'text' },
+				{ id: 3, label: 'Secret', type: 'text' },
+			],
+			collection: {
+				id: 9,
+				title: { raw: 'Projects' },
+				detail_layout: {
+					fields: [
+						{ field: 'field-2', visible: true },
+						{ field: 'field-3', visible: false },
+						{ field: 'field-1', visible: true },
+					],
+				},
+			},
+		} );
+		body.rows[ 0 ].meta = {
+			'field-1': 'Doing',
+			'field-2': 'Ana',
+			'field-3': 'Hidden',
+		};
+		mockApiFetch.mockResolvedValue( body );
+
+		const { container } = await renderAndFetch(
+			<PreviewProperties collectionId={ 9 } rowId={ 77 } />
+		);
+
+		expect(
+			Array.from(
+				container.querySelectorAll(
+					'.cortext-row-detail__property-label-text'
+				),
+				( node ) => node.textContent
+			)
+		).toEqual( [ 'Owner', 'Status' ] );
+	} );
+
 	it( 'lists at most six', async () => {
 		const fields = Array.from( { length: 8 }, ( _, index ) => ( {
 			id: index + 1,

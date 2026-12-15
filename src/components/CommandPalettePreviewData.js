@@ -6,6 +6,7 @@
 import { useMemo } from '@wordpress/element';
 
 import { rememberedViewSlug } from '../hooks/useActiveViewSlug';
+import { normalizeDetailLayout } from '../hooks/detailLayout';
 import { buildPublicFields } from '../hooks/publicFieldMapping';
 import usePreviewRows from '../hooks/usePreviewRows';
 import { stateFromBody } from '../hooks/usePublicRows';
@@ -142,7 +143,8 @@ export function PreviewTable( { collectionId, attributes } ) {
 }
 
 /**
- * The properties of a row that have a value, as label and value.
+ * The properties of a row that have a value, in the order its page shows
+ * them, leaving out the ones its page hides.
  *
  * @param {Object} props
  * @param {number} props.collectionId The row's collection.
@@ -155,7 +157,15 @@ export function PreviewProperties( { collectionId, rowId } ) {
 	);
 	const { body } = usePreviewRows( args );
 	const fields = useMemo(
-		() => buildPublicFields( body?.fields ?? [] ),
+		() =>
+			normalizeDetailLayout(
+				buildPublicFields( body?.fields ?? [] ).filter(
+					( field ) =>
+						field.id.startsWith( 'field-' ) &&
+						field.type !== 'media'
+				),
+				body?.collection?.detail_layout
+			).fields,
 		[ body ]
 	);
 	const row = body?.rows?.[ 0 ];
@@ -165,10 +175,7 @@ export function PreviewProperties( { collectionId, rowId } ) {
 
 	const shown = fields
 		.filter(
-			( field ) =>
-				field.id.startsWith( 'field-' ) &&
-				field.type !== 'media' &&
-				! isEmptyValue( field.getValue( { item: row } ) )
+			( field ) => ! isEmptyValue( field.getValue( { item: row } ) )
 		)
 		.slice( 0, MAX_PREVIEW_PROPERTIES );
 	if ( shown.length === 0 ) {
