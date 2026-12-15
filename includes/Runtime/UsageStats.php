@@ -17,11 +17,16 @@ namespace Cortext\Runtime;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\PostType\Document;
+
 final class UsageStats {
 
 	public const SHARING_OPTION = 'cortext_usage_sharing';
 	public const STATE_OPTION   = 'cortext_usage_counted';
-	public const CONSTANT       = 'CORTEXT_USAGE_SHARING';
+	// Kept apart from the visit state: the browser reports features in
+	// parallel, and a shared option would let one write undo another.
+	public const FEATURES_OPTION = 'cortext_usage_features';
+	public const CONSTANT        = 'CORTEXT_USAGE_SHARING';
 
 	public const GROUP_FIRST   = 'cortext-first';
 	public const GROUP_ACTIVE  = 'cortext-active';
@@ -29,6 +34,28 @@ final class UsageStats {
 	public const GROUP_VERSION = 'cortext-version';
 	public const GROUP_TOUR    = 'cortext-tour';
 	public const GROUP_IMPORT  = 'cortext-import';
+	public const GROUP_FEATURE = 'cortext-feature';
+	public const GROUP_DOCS    = 'cortext-docs';
+	public const GROUP_MONTH2  = 'cortext-month2';
+
+	/**
+	 * Features counted once a day each when someone uses them.
+	 */
+	public const FEATURES = array(
+		'table',
+		'board',
+		'grid',
+		'list',
+		'template',
+		'trait',
+		'mention',
+		'link-mention',
+		'property-in-text',
+		'publish',
+		'formula',
+		'relation',
+		'sample-content',
+	);
 
 	private const GROUPS    = array(
 		self::GROUP_FIRST,
@@ -37,6 +64,9 @@ final class UsageStats {
 		self::GROUP_VERSION,
 		self::GROUP_TOUR,
 		self::GROUP_IMPORT,
+		self::GROUP_FEATURE,
+		self::GROUP_DOCS,
+		self::GROUP_MONTH2,
 	);
 	private const PIXEL_URL = 'https://pixel.wp.com/g.gif';
 
@@ -68,7 +98,8 @@ final class UsageStats {
 
 	/**
 	 * Counts an open of the Cortext screen: the first one ever, one a day,
-	 * the version in use that day, and a return in the second week.
+	 * the version in use that day, a return in the second week or the
+	 * fifth, and once a week how many documents there are.
 	 *
 	 * The browser loads the returned URL, so opening Cortext doesn't wait on
 	 * it.
@@ -97,12 +128,73 @@ final class UsageStats {
 			$state['week2']                = true;
 			$counts[ self::GROUP_WEEK2 ][] = $surface;
 		}
+		if ( empty( $state['month2'] ) && $days >= 28 && $days < 35 ) {
+			$state['month2']                = true;
+			$counts[ self::GROUP_MONTH2 ][] = $surface;
+		}
+		$week = gmdate( 'o-W' );
+		if ( ( $state['docs'] ?? '' ) !== $week ) {
+			$state['docs']                = $week;
+			$counts[ self::GROUP_DOCS ][] = $this->documents_bucket();
+		}
 		$counts[ self::GROUP_ACTIVE ][]  = $surface;
 		$counts[ self::GROUP_VERSION ][] = CORTEXT_VERSION;
 
 		$state['last'] = $today;
 		update_option( self::STATE_OPTION, $state, false );
 		return $this->url( $counts );
+	}
+
+	/**
+	 * Counts a feature someone used, once a day per feature.
+	 *
+	 * @param string $feature One of FEATURES.
+	 * @return bool Whether it was sent.
+	 */
+	public function count_feature( string $feature ): bool {
+		if ( ! $this->is_enabled() || ! in_array( $feature, self::FEATURES, true ) ) {
+			return false;
+		}
+		$today   = gmdate( 'Y-m-d' );
+		$counted = get_option( self::FEATURES_OPTION, array() );
+		$counted = is_array( $counted ) ? $counted : array();
+		if ( ( $counted[ $feature ] ?? '' ) === $today ) {
+			return false;
+		}
+		$counted[ $feature ] = $today;
+		update_option( self::FEATURES_OPTION, $counted, false );
+		return $this->send( array( self::GROUP_FEATURE => array( $feature ) ) );
+	}
+
+	/**
+	 * Features already counted today, so the browser doesn't report them
+	 * again.
+	 *
+	 * @return string[]
+	 */
+	public function features_counted_today(): array {
+		$counted = get_option( self::FEATURES_OPTION, array() );
+		$today   = gmdate( 'Y-m-d' );
+		return is_array( $counted ) ? array_keys( array_filter( $counted, static fn ( $day ) => $today === $day ) ) : array();
+	}
+
+	/**
+	 * How many documents the site has, as a rough range.
+	 */
+	private function documents_bucket(): string {
+		$counts = (array) wp_count_posts( Document::POST_TYPE );
+		unset( $counts['trash'], $counts['auto-draft'] );
+		$total = (int) array_sum( $counts );
+		if ( 0 === $total ) {
+			return 'docs-0';
+		}
+		if ( $total < 10 ) {
+			return 'docs-1-9';
+		}
+		if ( $total < 100 ) {
+			return 'docs-10-99';
+		}
+		return $total < 1000 ? 'docs-100-999' : 'docs-1000-plus';
 	}
 
 	/**

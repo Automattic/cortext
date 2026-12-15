@@ -108,7 +108,7 @@ final class Screen {
 	/**
 	 * Returns the settings passed to the React shell at startup.
 	 *
-	 * @return array{adminUrl:string,capabilities:array{manageOptions:bool},experiments:array<string,bool>,features:array<string,bool>,iconUrl:string,menuSlug:string,tour:array{off:bool,done:string[]},usageStats:array{enabled:bool,locked:bool,visitUrl:string|null}}
+	 * @return array{adminUrl:string,capabilities:array{manageOptions:bool},experiments:array<string,bool>,features:array<string,bool>,iconUrl:string,menuSlug:string,tour:array{off:bool,done:string[]},usageStats:array{enabled:bool,locked:bool,visitUrl:string|null,featuresToday:string[]}}
 	 */
 	public function client_settings(): array {
 		$usage = new UsageStats();
@@ -122,7 +122,10 @@ final class Screen {
 			'iconUrl'      => $this->icon_url(),
 			'menuSlug'     => self::MENU_SLUG,
 			'tour'         => ( new TourController() )->get_state( get_current_user_id() ),
-			'usageStats'   => $usage->to_client_settings() + array( 'visitUrl' => $usage->visit_url() ),
+			'usageStats'   => $usage->to_client_settings() + array(
+				'visitUrl'      => $usage->visit_url(),
+				'featuresToday' => $usage->features_counted_today(),
+			),
 		);
 	}
 

@@ -15,6 +15,7 @@ import useCollectionDependentPages from '../hooks/useCollectionDependentPages';
 import { definesTrait } from '../documents/capabilities';
 import { getReadOnlyState } from '../documents/readOnly';
 import { isPublicWebAffordancesEnabled } from '../settings';
+import { countFeature } from '../usageStats';
 
 const CASCADE_PUBLISH_ERROR_NOTICE_ID = 'cortext-document-publish-error';
 
@@ -166,6 +167,9 @@ export default function DocumentPublishToggle( { disabled = false, postId } ) {
 		}
 		editPost( { status: isPublic ? 'private' : 'publish' } );
 		savePost();
+		if ( ! isPublic ) {
+			countFeature( 'publish' );
+		}
 	}, [
 		editPost,
 		savePost,

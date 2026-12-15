@@ -41,6 +41,7 @@ import {
 	isKnownEmbed,
 	isWorkspaceLink,
 } from './pasteAs';
+import { countFeature } from '../../usageStats';
 
 const LABELS = {
 	mention: __( 'Mention', 'cortext' ),
@@ -211,6 +212,7 @@ export default function PasteAsMenu() {
 			}
 			if ( option === 'mention' ) {
 				const { clientId, start, end, target, url } = menu;
+				countFeature( target ? 'mention' : 'link-mention' );
 				// A link to another site shows itself until its title is in.
 				const html = target
 					? getMentionHtml( {

@@ -50,9 +50,10 @@ final class Test_Admin_Screen_Client_Settings extends BaseTestCase {
 		);
 		$this->assertSame(
 			array(
-				'enabled'  => false,
-				'locked'   => false,
-				'visitUrl' => null,
+				'enabled'       => false,
+				'locked'        => false,
+				'visitUrl'      => null,
+				'featuresToday' => array(),
 			),
 			$settings['usageStats']
 		);

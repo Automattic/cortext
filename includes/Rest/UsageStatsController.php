@@ -1,6 +1,7 @@
 <?php
 /**
- * REST endpoint for turning anonymous usage statistics on or off.
+ * REST endpoints for turning anonymous usage statistics on or off, and for
+ * counting the features someone uses.
  *
  * @package Cortext
  */
@@ -11,6 +12,7 @@ namespace Cortext\Rest;
 
 defined( 'ABSPATH' ) || exit;
 
+use Cortext\Admin\Screen;
 use Cortext\Runtime\UsageStats;
 use WP_Error;
 use WP_REST_Request;
@@ -48,6 +50,31 @@ final class UsageStatsController {
 				),
 			)
 		);
+		register_rest_route(
+			self::NAMESPACE,
+			'/usage-stats/count',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'count' ),
+				'permission_callback' => array( $this, 'can_count' ),
+				'args'                => array(
+					'feature' => array(
+						'type'     => 'string',
+						'required' => true,
+						'enum'     => UsageStats::FEATURES,
+					),
+				),
+			)
+		);
+	}
+
+	public function can_count(): bool {
+		return current_user_can( Screen::CAPABILITY );
+	}
+
+	public function count( WP_REST_Request $request ): WP_REST_Response {
+		$this->usage->count_feature( (string) $request->get_param( 'feature' ) );
+		return new WP_REST_Response( null, 204 );
 	}
 
 	public function can_manage(): bool {

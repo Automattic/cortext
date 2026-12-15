@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\PostType\Document;
 use Cortext\Rest\TourController;
 use Cortext\Rest\UsageStatsController;
 use Cortext\Runtime\UsageStats;
@@ -34,6 +35,7 @@ final class Test_Usage_Stats extends BaseTestCase {
 		remove_filter( 'pre_http_request', array( $this, 'capture' ), 10 );
 		delete_option( UsageStats::SHARING_OPTION );
 		delete_option( UsageStats::STATE_OPTION );
+		delete_option( UsageStats::FEATURES_OPTION );
 		wp_set_current_user( 0 );
 		parent::tear_down();
 	}
@@ -166,6 +168,7 @@ final class Test_Usage_Stats extends BaseTestCase {
 		$this->assertSame(
 			array(
 				array( UsageStats::GROUP_FIRST, 'plugin' ),
+				array( UsageStats::GROUP_DOCS, 'docs-0' ),
 				array( UsageStats::GROUP_ACTIVE, 'plugin' ),
 				array( UsageStats::GROUP_VERSION, 'test' ),
 			),
@@ -184,6 +187,7 @@ final class Test_Usage_Stats extends BaseTestCase {
 			array(
 				'first' => $week_ago,
 				'last'  => $week_ago,
+				'docs'  => gmdate( 'o-W' ),
 			)
 		);
 
@@ -248,6 +252,124 @@ final class Test_Usage_Stats extends BaseTestCase {
 		);
 	}
 
+	public function test_a_return_in_the_fifth_week_counts_once(): void {
+		$usage = new UsageStats();
+		$usage->set_enabled( true );
+		$first = gmdate( 'Y-m-d', time() - 30 * DAY_IN_SECONDS );
+		update_option(
+			UsageStats::STATE_OPTION,
+			array(
+				'first' => $first,
+				'last'  => $first,
+				'week2' => true,
+				'docs'  => gmdate( 'o-W' ),
+			)
+		);
+
+		$return = $usage->visit_url();
+		update_option( UsageStats::STATE_OPTION, array( 'last' => '2000-01-01' ) + get_option( UsageStats::STATE_OPTION ) );
+
+		$this->assertContains( array( UsageStats::GROUP_MONTH2, 'plugin' ), $this->url_counts( $return ) );
+		$this->assertNotContains( array( UsageStats::GROUP_MONTH2, 'plugin' ), $this->url_counts( $usage->visit_url() ) );
+	}
+
+	/**
+	 * The workspace size goes out once a week, as a range of documents.
+	 *
+	 * @dataProvider workspace_sizes
+	 *
+	 * @param int    $total Documents not in the trash.
+	 * @param string $range Range it counts as.
+	 */
+	public function test_the_workspace_size_counts_once_a_week_as_a_range( int $total, string $range ): void {
+		( new Document() )->register_post_type();
+		$usage = new UsageStats();
+		$usage->set_enabled( true );
+		$counts = static fn () => (object) array(
+			'private' => $total,
+			'trash'   => 50,
+		);
+		add_filter( 'wp_count_posts', $counts );
+
+		$first = $usage->visit_url();
+		update_option( UsageStats::STATE_OPTION, array( 'last' => '2000-01-01' ) + get_option( UsageStats::STATE_OPTION ) );
+		$same_week = $usage->visit_url();
+		remove_filter( 'wp_count_posts', $counts );
+
+		$this->assertContains( array( UsageStats::GROUP_DOCS, $range ), $this->url_counts( $first ) );
+		$this->assertNotContains( array( UsageStats::GROUP_DOCS, $range ), $this->url_counts( $same_week ) );
+	}
+
+	/**
+	 * Document totals and the range each one counts as.
+	 *
+	 * @return array<string,array{0:int,1:string}>
+	 */
+	public function workspace_sizes(): array {
+		return array(
+			'empty'     => array( 0, 'docs-0' ),
+			'a few'     => array( 9, 'docs-1-9' ),
+			'tens'      => array( 10, 'docs-10-99' ),
+			'hundreds'  => array( 999, 'docs-100-999' ),
+			'thousands' => array( 1000, 'docs-1000-plus' ),
+		);
+	}
+
+	public function test_a_feature_counts_once_a_day_and_only_from_the_list(): void {
+		$usage = new UsageStats();
+		$usage->set_enabled( true );
+
+		$this->assertTrue( $usage->count_feature( 'board' ) );
+		$this->assertFalse( $usage->count_feature( 'board' ) );
+		$this->assertFalse( $usage->count_feature( 'not-a-feature' ) );
+		$this->assertTrue( $usage->count_feature( 'formula' ) );
+
+		$this->assertSame(
+			array(
+				array( UsageStats::GROUP_FEATURE, 'board' ),
+				array( UsageStats::GROUP_FEATURE, 'formula' ),
+			),
+			$this->sent
+		);
+	}
+
+	public function test_a_feature_counts_again_the_next_day(): void {
+		$usage = new UsageStats();
+		$usage->set_enabled( true );
+		update_option( UsageStats::FEATURES_OPTION, array( 'board' => gmdate( 'Y-m-d', time() - DAY_IN_SECONDS ) ) );
+
+		$this->assertTrue( $usage->count_feature( 'board' ) );
+		$this->assertSame( array( array( UsageStats::GROUP_FEATURE, 'board' ) ), $this->sent );
+	}
+
+	public function test_the_browser_learns_which_features_were_counted_today(): void {
+		$usage = new UsageStats();
+		$usage->set_enabled( true );
+		update_option( UsageStats::FEATURES_OPTION, array( 'grid' => gmdate( 'Y-m-d', time() - DAY_IN_SECONDS ) ) );
+		$usage->count_feature( 'board' );
+
+		$this->assertSame( array( 'board' ), $usage->features_counted_today() );
+	}
+
+	public function test_features_are_not_counted_while_sharing_is_off(): void {
+		wp_set_current_user( $this->create_user( 'author' ) );
+
+		$this->assertFalse( ( new UsageStats() )->count_feature( 'board' ) );
+		$this->assertSame( 204, $this->post_feature( 'board' )->get_status() );
+		$this->assertSame( array(), $this->sent );
+	}
+
+	public function test_any_cortext_user_can_count_a_feature_but_only_a_listed_one(): void {
+		( new UsageStats() )->set_enabled( true );
+		wp_set_current_user( $this->create_user( 'subscriber' ) );
+		$this->assertSame( 403, $this->post_feature( 'board' )->get_status() );
+
+		wp_set_current_user( $this->create_user( 'author' ) );
+		$this->assertSame( 400, $this->post_feature( 'anything' )->get_status() );
+		$this->assertSame( 204, $this->post_feature( 'board' )->get_status() );
+		$this->assertSame( array( array( UsageStats::GROUP_FEATURE, 'board' ) ), $this->sent );
+	}
+
 	public function test_tour_progress_counts_new_steps_and_turning_it_off(): void {
 		( new UsageStats() )->set_enabled( true );
 		wp_set_current_user( $this->create_user( 'editor' ) );
@@ -284,6 +406,20 @@ final class Test_Usage_Stats extends BaseTestCase {
 			$response->get_data()
 		);
 		$this->assertTrue( ( new UsageStats() )->is_enabled() );
+	}
+
+	/**
+	 * Counts a feature through the REST route.
+	 *
+	 * @param string $feature Feature name.
+	 */
+	private function post_feature( string $feature ): \WP_REST_Response {
+		$GLOBALS['wp_rest_server'] = new \WP_REST_Server();
+		( new UsageStatsController() )->register();
+		do_action( 'rest_api_init' );
+		$request = new WP_REST_Request( 'POST', '/cortext/v1/usage-stats/count' );
+		$request->set_body_params( array( 'feature' => $feature ) );
+		return rest_do_request( $request );
 	}
 
 	/**

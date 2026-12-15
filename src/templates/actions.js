@@ -3,6 +3,7 @@ import { store as coreStore } from '@wordpress/core-data';
 import { dispatch } from '@wordpress/data';
 
 import { TEMPLATE_POST_TYPE, TEMPLATE_META_FIELD_VALUES } from './constants';
+import { countFeature } from '../usageStats';
 
 export * from './constants';
 
@@ -75,5 +76,6 @@ export async function instantiateTemplate( id, data = {} ) {
 		method: 'POST',
 		data,
 	} );
+	countFeature( 'template' );
 	return response?.document ?? null;
 }

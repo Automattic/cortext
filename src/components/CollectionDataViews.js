@@ -55,6 +55,7 @@ import {
 } from './board/boardColumns';
 import { placeRow } from './board/boardMoves';
 import { postRowReorder } from './rowsManualOrder';
+import { countFeature } from '../usageStats';
 import { BOARD_LAYOUT_TYPE, dataViewsLayoutType } from './dataViewLayouts';
 import {
 	OpenRowActionContext,
@@ -286,6 +287,12 @@ export default function CollectionDataViews( {
 		// sorts them here.
 		{ forceClient: view?.type === BOARD_LAYOUT_TYPE }
 	);
+
+	useEffect( () => {
+		if ( view?.type ) {
+			countFeature( view.type );
+		}
+	}, [ view?.type ] );
 
 	const isTableLayout = view?.type === 'table';
 	const isGridLayout = view?.type === 'grid';
