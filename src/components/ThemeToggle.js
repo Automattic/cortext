@@ -1,14 +1,13 @@
 import { __ } from '@wordpress/i18n';
-import {
-	Button,
-	Dropdown,
-	MenuGroup,
-	MenuItem,
-	MenuItemsChoice,
-} from '@wordpress/components';
+import { Button, Dropdown, MenuGroup, MenuItem } from '@wordpress/components';
+import { desktop } from '@wordpress/icons';
 
 import useAppearance from '../hooks/useAppearance';
+import MenuItemsIconChoice from './MenuItemsIconChoice';
 import { colorSchemeOptions, moonIcon, sunIcon } from './colorSchemeOptions';
+
+// Each scheme's icon in this menu; the tour and Appearance list them as text.
+const SCHEME_ICONS = { light: sunIcon, dark: moonIcon, auto: desktop };
 
 function focusChosen( menu ) {
 	menu?.querySelector( '[aria-checked="true"]' )?.focus();
@@ -36,8 +35,13 @@ export default function ThemeToggle( { onOpenAppearance } ) {
 			renderContent={ ( { onClose } ) => (
 				<div ref={ focusChosen }>
 					<MenuGroup>
-						<MenuItemsChoice
-							choices={ colorSchemeOptions() }
+						<MenuItemsIconChoice
+							choices={ colorSchemeOptions().map(
+								( option ) => ( {
+									...option,
+									icon: SCHEME_ICONS[ option.value ],
+								} )
+							) }
 							value={ preference }
 							onSelect={ ( value ) => {
 								setPreference( value );
