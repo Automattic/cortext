@@ -47,7 +47,9 @@
 		display: flex;
 		align-items: center;
 		gap: $grid-unit-10;
-		padding: $grid-unit-10;
+		// A thicker border (Doodle's 2px) comes out of the padding, so the
+		// label keeps its room and "Multi-select" fits on one line.
+		padding: calc(#{$grid-unit-10} + #{$border-width} - var(--cortext-shell-border-width));
 		border: var(--cortext-shell-border-width) solid var(--cortext-chrome-border);
 		border-radius: var(--cortext-shell-radius);
 		background: transparent;
