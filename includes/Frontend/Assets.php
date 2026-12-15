@@ -40,7 +40,7 @@ final class Assets {
 			array( 'wp-block-library', 'wp-components' ),
 			$version
 		);
-		wp_add_inline_style( self::STYLE_HANDLE, Themes::css() );
+		wp_add_inline_style( self::STYLE_HANDLE, Themes::public_css() );
 	}
 
 	public function enqueue(): void {

@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\Frontend\Assets;
 use Cortext\PostType\Document;
 use Cortext\Theming\CanvasStyles;
 use Cortext\Theming\SiteAppearance;
@@ -44,6 +45,7 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 		}
 		wp_deregister_style( 'theme-style' );
 		wp_deregister_style( 'other-style' );
+		wp_deregister_style( 'cortext-frontend' );
 		delete_option( SiteAppearance::PUBLIC_OPTION );
 		delete_option( SiteAppearance::STYLE_OPTION );
 		parent::tear_down();
@@ -95,6 +97,45 @@ final class Test_Theming_Site_Appearance extends BaseTestCase {
 		$this->appearance->maybe_apply();
 
 		$this->assertFalse( has_filter( 'wp_theme_json_data_theme', array( CanvasStyles::class, 'theme_origin' ) ) );
+	}
+
+	public function test_published_pages_in_the_site_theme_print_only_the_default_tokens(): void {
+		update_option( SiteAppearance::PUBLIC_OPTION, array( 'mode' => 'site' ) );
+		update_option( SiteAppearance::STYLE_OPTION, 'editorial' );
+
+		$css = $this->published_css();
+
+		$this->assertStringContainsString( '@font-face{font-family:"Inter";', $css );
+		// Cortext's blocks read the default palette, style and interface.
+		$this->assertMatchesRegularExpression( '/^@font-face[^:]*.*\}:root\{[^}]*--cortext-accent:[^}]*--cortext-font-body:[^}]*--cortext-shell-font-family:/', $css );
+		$this->assertStringNotContainsString( 'Newsreader, ', $css );
+		// Nothing on a published page stamps these, or wraps blocks this way.
+		$this->assertStringNotContainsString( 'data-cortext-', $css );
+		$this->assertStringNotContainsString( '.editor-styles-wrapper', $css );
+	}
+
+	public function test_published_pages_in_the_cortext_look_add_the_site_style(): void {
+		update_option( SiteAppearance::STYLE_OPTION, 'editorial' );
+
+		$css = $this->published_css();
+
+		$this->assertStringContainsString( '@font-face{font-family:"Inter";', $css );
+		$this->assertStringContainsString( '--cortext-font-display:Newsreader', $css );
+		$this->assertStringContainsString( '.cortext-public-page__body .wp-block-quote', $css );
+		$this->assertStringNotContainsString( 'data-cortext-', $css );
+		$this->assertStringNotContainsString( '.editor-styles-wrapper', $css );
+	}
+
+	/**
+	 * The CSS printed inline with the public stylesheet on a published
+	 * document.
+	 */
+	private function published_css(): string {
+		$this->view( Document::POST_TYPE );
+		( new Assets() )->register_style();
+		$this->appearance->maybe_apply();
+		do_action( 'wp_enqueue_scripts' );
+		return implode( '', (array) wp_styles()->get_data( 'cortext-frontend', 'after' ) );
 	}
 
 	public function test_published_look_drops_palettes_that_are_gone_or_for_the_wrong_scheme(): void {
