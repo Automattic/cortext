@@ -171,6 +171,7 @@
 	// it never meets the Current or Created label.
 	&__toggle.components-button {
 		position: absolute;
+		color: var(--cortext-text-muted);
 		inset-block-start: 22px;
 		inset-inline-end: $grid-unit-05;
 	}
@@ -206,7 +207,8 @@
 
 	// The open version is marked like the current item in the sidebar: a
 	// tint, an outline or an underline, as the interface style says.
-	&__item.is-selected &__button.components-button {
+	&__item.is-selected &__button.components-button,
+	&__item.is-selected &__button.components-button:hover:not(:disabled) {
 		background: var(--cortext-row-selected-surface);
 		box-shadow: var(--cortext-row-selected-shadow);
 		color: var(--cortext-row-selected-text);
@@ -234,7 +236,9 @@
 		white-space: nowrap;
 	}
 
+	// Versions read like documents in the sidebar: plain text, not links.
 	&__date {
+		color: var(--cortext-text-strong);
 		font-weight: 500;
 	}
 

@@ -55,7 +55,6 @@ function RevisionRow( {
 		>
 			<Button
 				className="cortext-revision-history__button"
-				variant="tertiary"
 				// The open version is the list's current item, marked like the
 				// current document in the sidebar, not as a pressed toggle.
 				aria-current={ isSelected ? 'true' : undefined }
