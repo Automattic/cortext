@@ -1,6 +1,6 @@
 # Using Cortext
 
-Cortext turns a WordPress site into a knowledge base. You write documents in the block editor, keep structured records in collections, and publish any of it through your theme. Everything is stored as ordinary WordPress content, so nothing is locked away.
+Cortext turns a WordPress site into a knowledge base. You write documents in the block editor, keep structured records in collections, and publish any of it, in Cortext's look or your site's theme. Everything is stored as ordinary WordPress content, so nothing is locked away.
 
 This page covers the main pieces and what you can do with them. Cortext is in beta, so expect some rough edges.
 
@@ -49,7 +49,7 @@ Each **document in a collection** has its own values for its trait's properties.
 - **Mention a document by its link.** Paste a document's address from your browser and pick Mention in the "Paste as" menu, on an empty line or inside text. It becomes a mention, and the document lists yours in its backlinks.
 - **Show a link with its title.** Paste a link to any other page and pick Mention to show it as a chip with the page's title and the site's icon. Click it to open the page in a new tab.
 - **Bookmark a link.** Paste a link on an empty line and pick Bookmark in the "Paste as" menu to show it as a card with the page's title, description and image. Pages that can be embedded, like a YouTube video, also offer Embed. You can also insert the "Bookmark" block and paste the link there.
-- **Publish.** Publish a document to render it on your public site with the active WordPress theme.
+- **Publish.** Publish a document to show it on your public site. Published documents take Cortext's look by default; a site admin can switch them to the site's WordPress theme in Appearance.
 
 ## Getting around
 
@@ -58,6 +58,7 @@ Each **document in a collection** has its own values for its trait's properties.
 - **Search and commands.** Press Cmd+K (Ctrl+K on Windows), or click "Search or run a command", to find a document or run an action. The highlighted result shows a preview.
 - **Mentions.** Type `@` in a document to link another document, or a person. Type `#` to give the document a trait.
 - **Backlinks.** A document's backlinks button lists every document that mentions it.
+- **Appearance.** Open Appearance from Settings, or from the sun or moon at the bottom of the sidebar, to pick a look, light or dark, and the colors, interface and document style you like. Your choices follow you to any browser, and nobody else sees them.
 - **The tour.** New workspaces start with a short tour. Skip it, or run "Take the tour" from the command palette later. An empty workspace offers sample content to play with.
 
 ## Archive, Lock and Trash
