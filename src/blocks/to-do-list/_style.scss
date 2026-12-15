@@ -15,8 +15,10 @@ $check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBo
 	height: 1em;
 	margin: 0;
 	border: 1.5px solid color-mix(in srgb, currentcolor 55%, transparent);
-	border-radius: 0.2em;
+	// The interface's checkbox shape, as every other checkbox in the app.
+	border-radius: var(--cortext-checkbox-radius, 0.2em);
 	background: transparent;
+	box-shadow: var(--cortext-checkbox-shadow, none);
 }
 
 @mixin checkbox-checked {
