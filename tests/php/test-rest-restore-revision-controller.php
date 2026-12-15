@@ -162,7 +162,7 @@ final class Test_Rest_Restore_Revision_Controller extends BaseTestCase {
 
 		$data = $this->restore_revision( $page_id, $revision_id )->get_data();
 
-		$read = static function ( int $id ) use ( $page_id ): array {
+		$read     = static function ( int $id ) use ( $page_id ): array {
 			$request = new WP_REST_Request( 'GET', "/wp/v2/crtxt_documents/$page_id/revisions/$id" );
 			$request->set_param( 'context', 'edit' );
 			$request->set_param( '_fields', 'id,cortext_restored_from,cortext_before_restore' );
@@ -181,6 +181,46 @@ final class Test_Rest_Restore_Revision_Controller extends BaseTestCase {
 		$this->assertFalse( $original['cortext_before_restore'] );
 		// Nothing of it reaches the document.
 		$this->assertSame( '', get_post_meta( $page_id, RestoreRevisionController::RESTORED_FROM_META, true ) );
+	}
+
+	public function test_a_restore_marks_the_version_saved_before_it_when_it_saves_none_first(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$page_id     = $this->create_page( array( 'post_title' => 'Current title' ) );
+		$revision_id = $this->create_revision( $page_id, array( 'post_title' => 'Old title' ) );
+		$saved_id    = (int) RevisionThrottle::with_bypass(
+			static fn() => wp_save_post_revision( $page_id )
+		);
+		// Nothing new to save before the restore, then the restored state is
+		// new; WorDBless doesn't compare revisions on its own.
+		$saves      = 0;
+		$has_change = static function () use ( &$saves ): bool {
+			return ++$saves > 1;
+		};
+		add_filter( 'wp_save_post_revision_post_has_changed', $has_change, PHP_INT_MAX );
+
+		$data = $this->restore_revision( $page_id, $revision_id )->get_data();
+		remove_filter( 'wp_save_post_revision_post_has_changed', $has_change, PHP_INT_MAX );
+
+		$this->assertSame( $saved_id, (int) $data['snapshot'] );
+		$this->assertGreaterThan( 0, (int) $data['restoredSnapshot'] );
+		$this->assertSame( 1, (int) get_metadata( 'post', $saved_id, RestoreRevisionController::BEFORE_RESTORE_META, true ) );
+	}
+
+	public function test_undoing_a_restore_marks_it_as_restored_from_the_version_before(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+
+		$page_id     = $this->create_page( array( 'post_title' => 'Current title' ) );
+		$revision_id = $this->create_revision( $page_id, array( 'post_title' => 'Old title' ) );
+		$restore     = $this->restore_revision( $page_id, $revision_id )->get_data();
+
+		// Undo restores the version saved just before the restore.
+		$undo = $this->restore_revision( $page_id, (int) $restore['snapshot'] )->get_data();
+
+		$this->assertSame( 'Current title', get_post_field( 'post_title', $page_id ) );
+		$this->assertSame( (int) $restore['snapshot'], (int) get_metadata( 'post', (int) $undo['restoredSnapshot'], RestoreRevisionController::RESTORED_FROM_META, true ) );
+		// The restore it undid keeps its own label.
+		$this->assertSame( $revision_id, (int) get_metadata( 'post', (int) $restore['restoredSnapshot'], RestoreRevisionController::RESTORED_FROM_META, true ) );
 	}
 
 	public function test_a_restore_that_changes_nothing_marks_no_version(): void {
