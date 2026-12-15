@@ -89,6 +89,36 @@
 				"#59a0f9",
 				"#d179ca"
 			],
+			"versionsKind": "flavor",
+			"versionsDefault": "Green",
+			"versions": {
+				"amber": {
+					"label": "Amber",
+					"colors": {
+						"surface": "#0e0b06",
+						"sidebar": "#0a0804",
+						"strong": "#ffd690",
+						"text": "#e6b867",
+						"muted": "#a8864f",
+						"line": "#33291a",
+						"accent": "#ffb000",
+						"on-accent": "#0e0b06"
+					}
+				},
+				"white": {
+					"label": "White",
+					"colors": {
+						"surface": "#0c0d10",
+						"sidebar": "#08090b",
+						"strong": "#f5f7fa",
+						"text": "#cdd3dc",
+						"muted": "#8b93a1",
+						"line": "#2b2f36",
+						"accent": "#e8eef7",
+						"on-accent": "#0c0d10"
+					}
+				}
+			},
 			"options": {
 				"default": {
 					"bg": "#262a26",
