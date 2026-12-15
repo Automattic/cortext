@@ -201,6 +201,17 @@
 		}
 	}
 
+	// DataViews selects rows with the newer checkbox of `@wordpress/ui`,
+	// whose corners stop at 2px whatever the corner preset. It takes the
+	// interface's shape too.
+	span[role="checkbox"]:is([data-checked], [data-unchecked], [data-indeterminate]) {
+		border-radius: var(--cortext-checkbox-radius, 2px);
+
+		&:not(:focus) {
+			box-shadow: var(--cortext-checkbox-shadow, none);
+		}
+	}
+
 	// WordPress draws a checkbox's check, a toggle's knob and a radio's dot
 	// in white, which a light accent, as dark palettes have, washes out.
 	// They take the ink the palette sets to read on its accent instead.
