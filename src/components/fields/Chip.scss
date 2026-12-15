@@ -14,9 +14,10 @@
 	box-sizing: border-box;
 	gap: 4px;
 	padding: 0 $grid-unit-10;
-	height: $grid-unit-30;
+	// Taller with a larger data size, so the text keeps its room.
+	height: max(#{$grid-unit-30}, 1.75em);
 	line-height: 1;
-	font-size: $default-font-size;
+	font-size: var(--cortext-data-size, #{$default-font-size});
 	border-radius: $grid-unit-30;
 	min-width: 0;
 	max-width: 100%;
