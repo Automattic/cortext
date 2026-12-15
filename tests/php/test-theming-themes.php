@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Cortext\Tests;
 
+use Cortext\PostType\Document;
 use Cortext\Theming\Color;
 use Cortext\Theming\Preferences;
 use Cortext\Theming\Themes;
@@ -290,16 +291,26 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertSame( array(), self::contrast_failures( $variants ) );
 	}
 
-	public function test_palettes_with_hues_color_collections(): void {
+	public function test_every_palette_colors_collections(): void {
 		$cortext = Themes::palettes()['cortext-light']['tokens'];
 		$nord    = Themes::palettes()['nord-light']['tokens'];
 
+		// A palette's own hues.
 		$this->assertSame( '#ec5a7f', $cortext['collection-0'] );
 		$this->assertSame( '#a078e9', $cortext['collection-5'] );
-		$this->assertSame( '4px', $cortext['collection-band'] );
-		// Without hues, they're cleared, and there's no band.
-		$this->assertSame( 'initial', $nord['collection-0'] );
-		$this->assertSame( '0px', $nord['collection-band'] );
+		// Without them, its chips' text: pink first, green and blue mixed
+		// for cyan.
+		$this->assertSame( $nord['option-pink-fg'], $nord['collection-0'] );
+		$this->assertSame( Color::mix( $nord['option-green-fg'], $nord['option-blue-fg'], 50 ), $nord['collection-3'] );
+		// Every palette has all six, each a color that stands out from the
+		// document's surface, as a collection's chips need.
+		foreach ( Themes::palettes() as $id => $palette ) {
+			for ( $index = 0; $index < Document::COLLECTION_COLORS; $index++ ) {
+				$hue = $palette['tokens'][ 'collection-' . $index ] ?? '';
+				$this->assertMatchesRegularExpression( '/^#[0-9a-f]{6}$/i', $hue, "$id, hue $index" );
+				$this->assertGreaterThanOrEqual( 3, Color::contrast( $hue, $palette['tokens']['canvas-surface'] ), "$id, hue $index" );
+			}
+		}
 		// A variant keeps its palette's hues.
 		$this->assertSame( '#ec5a7f', Themes::palette( 'cortext-light--teal' )['tokens']['collection-0'] );
 	}
@@ -325,6 +336,16 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertNull( Themes::palette( 'cortext-dark--magenta' ) );
 		$this->assertNull( Themes::palette( 'ink-dark--teal' ) );
 		$this->assertNull( Themes::palette( 'cortext-dark--teal--deep--black' ) );
+	}
+
+	public function test_doodle_offers_its_handwriting_on_titles_only(): void {
+		$titles = Themes::styles()['doodle--titles'];
+
+		$this->assertSame( 'doodle', $titles['base'] );
+		// Hand-lettered titles, plain text.
+		$this->assertStringStartsWith( 'Virgil', $titles['tokens']['font-display'] );
+		$this->assertStringStartsWith( '"Inter Tight"', $titles['tokens']['font-body'] );
+		$this->assertStringContainsString( ':root[data-cortext-style="doodle--titles"]', Themes::css() );
 	}
 
 	public function test_versions_say_what_they_change(): void {
@@ -408,14 +429,14 @@ final class Test_Theming_Themes extends BaseTestCase {
 	public function test_only_palettes_with_their_own_sidebar_restyle_it(): void {
 		$css = implode( '', Themes::palettes_css( array( 'wordpress-light', 'nord-light' ), 0 ) );
 
-		// WordPress's sidebar is dark on a light palette, like the dashboard's menu.
+		// WordPress's sidebar is dark on a light palette, like the Site Editor's.
 		$this->assertMatchesRegularExpression( '/:root\[data-cortext-palette="wordpress-light"\] :is\(\.cortext-sidebar,\.cortext-topbar\)\{color-scheme:dark;--cortext-sidebar-surface:#1e1e1e;/', $css );
 		$this->assertStringNotContainsString( ':root[data-cortext-palette="nord-light"] :is(', $css );
 		// Its swatches show the dark sidebar.
 		$palettes = array_column( Themes::client_data( 0 )['palettes'], null, 'id' );
 		$this->assertSame( '#1e1e1e', $palettes['wordpress-light']['swatches'][1] );
 		// And the light ink drawn on it.
-		$this->assertSame( '#ffffff', $palettes['wordpress-light']['swatches'][4] );
+		$this->assertSame( '#f0f0f0', $palettes['wordpress-light']['swatches'][4] );
 	}
 
 	public function test_every_look_names_a_family_an_interface_and_a_style(): void {
@@ -502,7 +523,8 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$css = Themes::css();
 		$this->assertStringContainsString( ':root[data-cortext-style="doodle"]{', $css );
 		$this->assertStringContainsString( '--cortext-link-decoration-style:wavy', $css );
-		$this->assertStringContainsString( ':root[data-cortext-style="doodle"] .editor-styles-wrapper .wp-block-separator:not([class*="is-style-"]){height:.5em;border:0;', $css );
+		// Its version on titles only draws the same rules, in one rule.
+		$this->assertStringContainsString( ':root[data-cortext-style="doodle"] .editor-styles-wrapper .wp-block-separator:not([class*="is-style-"]),:root[data-cortext-style="doodle--titles"] .editor-styles-wrapper .wp-block-separator:not([class*="is-style-"]){height:.5em;border:0;', $css );
 	}
 
 	public function test_published_pages_draw_blocks_in_the_sites_style(): void {
@@ -514,7 +536,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 
 	public function test_document_styles_shape_select_chips(): void {
 		$css = Themes::css();
-		$this->assertStringContainsString( ':root[data-cortext-style="doodle"] .cortext-chip{background:transparent;box-shadow:inset 0 0 0 1px currentcolor}', $css );
+		$this->assertStringContainsString( ':root[data-cortext-style="doodle"] .cortext-chip{box-shadow:inset 0 0 0 1px color-mix(in srgb,currentcolor 45%,transparent)}', $css );
 		$this->assertStringContainsString( ':root[data-cortext-style="console"] .cortext-chip::before{content:"["}', $css );
 		$this->assertStringNotContainsString( ':root[data-cortext-style="cortext"] .cortext-chip', $css );
 
@@ -575,12 +597,22 @@ final class Test_Theming_Themes extends BaseTestCase {
 
 		$interfaces = array_column( Themes::client_data( 0 )['interfaces'], null, 'id' );
 		$this->assertSame( 'none', $interfaces['console']['corners'] );
-		$this->assertSame( array( 'cortext', 'wordpress', 'margin', 'doodle', 'console', 'gazette' ), array_keys( $interfaces ) );
+		$this->assertSame( array( 'cortext', 'wordpress', 'margin', 'doodle', 'console', 'gazette', 'doodle--everything' ), array_keys( $interfaces ) );
+	}
+
+	public function test_doodle_offers_its_handwriting_everywhere_as_an_interface_version(): void {
+		$interfaces = array_column( Themes::client_data( 0 )['interfaces'], null, 'id' );
+
+		$this->assertSame( 'Handwriting', $interfaces['doodle']['versionsLabel'] );
+		$this->assertSame( 'doodle', $interfaces['doodle--everything']['base'] );
+		$this->assertStringContainsString( 'Virgil', $interfaces['doodle--everything']['tokens']['shell-font-family'] );
+		$this->assertStringContainsString( ':root[data-cortext-interface="doodle--everything"]', Themes::css() );
 	}
 
 	public function test_bundled_fonts_are_declared(): void {
 		$css = Themes::css();
 
+		$this->assertStringContainsString( '@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;', $css );
 		$this->assertStringContainsString( '@font-face{font-family:"Inter Tight";font-style:normal;font-weight:100 900;', $css );
 		$this->assertStringContainsString( 'assets/fonts/newsreader-latin-wght-italic.woff2', $css );
 		$this->assertStringContainsString( '@font-face{font-family:"Virgil";font-style:normal;font-weight:400;', $css );
@@ -603,7 +635,7 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$this->assertSame( 'dracula-light', $palettes['dracula-dark']['pair'] );
 		// Short hex is written out, since swatches seed new palettes.
 		$this->assertSame( '#ffffff', $palettes['cortext-light']['swatches'][0] );
-		$this->assertSame( array( 'cortext', 'wordpress', 'editorial', 'margin', 'doodle', 'console', 'gazette' ), array_column( $data['styles'], 'id' ) );
+		$this->assertSame( array( 'cortext', 'wordpress', 'editorial', 'margin', 'doodle', 'console', 'gazette', 'doodle--titles' ), array_column( $data['styles'], 'id' ) );
 	}
 
 	public function test_user_appearance_defaults_when_nothing_is_stored(): void {

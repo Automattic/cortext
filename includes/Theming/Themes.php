@@ -8,8 +8,8 @@
  * the system. Palettes come in families, one JSON file each in
  * `palettes/`; a family's light and dark palettes pair up, and the picker
  * suggests the pair. A style is how documents read: fonts
- * and headings. The site picks one, since it changes the documents
- * everyone sees.
+ * and headings. Each person writes in one of their own; the site's is the
+ * default and the one readers see on published documents.
  *
  * Tokens become `--cortext-<name>` custom properties keyed off attributes on
  * `<html>`: `data-cortext-palette` (the palette for the scheme shown),
@@ -29,7 +29,6 @@ declare( strict_types=1 );
 namespace Cortext\Theming;
 
 use Cortext\OptionPalette;
-use Cortext\PostType\Document;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -88,9 +87,11 @@ final class Themes {
 	 */
 	public const CUSTOM_ID_PATTERN = '^custom-[a-z0-9]{1,24}$';
 
-	private const SYSTEM_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif';
+	private const SYSTEM_FONT = '-apple-system, system-ui, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif';
 
 	private const INTER_TIGHT = '"Inter Tight", ' . self::SYSTEM_FONT;
+
+	private const INTER = 'Inter, ' . self::SYSTEM_FONT;
 
 	private const NEWSREADER = 'Newsreader, Charter, Georgia, serif';
 
@@ -470,15 +471,15 @@ final class Themes {
 	 * @return array<string, array{label: string, description: string, tokens: array<string, string>}>
 	 */
 	public static function styles(): array {
-		return array(
+		$styles = array(
 			self::DEFAULT_STYLE => array(
 				'label'       => __( 'Cortext', 'cortext' ),
-				'description' => __( 'Inter Tight throughout, firm titles', 'cortext' ),
+				'description' => __( 'Inter to read, Inter Tight for titles and properties', 'cortext' ),
 				'tokens'      => array(
-					'font-body'        => self::INTER_TIGHT,
+					'font-body'        => self::INTER,
 					'font-display'     => self::INTER_TIGHT,
-					'label-font'       => 'body',
-					'heading-weight'   => '650',
+					'label-font'       => 'display',
+					'heading-weight'   => '600',
 					'heading-tracking' => '-0.015em',
 					'body-size'        => '16px',
 					'line-height'      => '1.6',
@@ -617,7 +618,7 @@ final class Themes {
 					'caption-style'    => 'display',
 					'dropcap-style'    => 'plain',
 					'button-block'     => 'outline',
-					'chip-style'       => 'outline',
+					'chip-style'       => 'drawn',
 				),
 			),
 			'console'           => array(
@@ -680,6 +681,29 @@ final class Themes {
 			),
 
 		);
+
+		// Doodle's handwriting on titles only: the document's title, its
+		// headings and quotes stay hand-lettered, its text and labels take a
+		// sans that reads at length. A version of Doodle, picked under it.
+		$styles['doodle']['versionsLabel']   = __( 'Handwriting', 'cortext' );
+		$styles['doodle']['versionsDefault'] = __( 'Everything', 'cortext' );
+		$styles['doodle--titles']            = array(
+			'label'       => __( 'Doodle', 'cortext' ),
+			'description' => __( 'Hand-lettered titles and quotes, plain text', 'cortext' ),
+			'base'        => 'doodle',
+			'version'     => __( 'Titles', 'cortext' ),
+			'tokens'      => array_merge(
+				$styles['doodle']['tokens'],
+				array(
+					'font-body'   => self::INTER_TIGHT,
+					'label-font'  => 'body',
+					'body-size'   => '16px',
+					'line-height' => '1.6',
+				)
+			),
+		);
+
+		return $styles;
 	}
 
 	/**
@@ -718,7 +742,7 @@ final class Themes {
 	 * @return array<string, array{label: string, description: string, corners: string, tokens: array<string, string>}>
 	 */
 	public static function interfaces(): array {
-		return array(
+		$interfaces = array(
 			self::DEFAULT_INTERFACE => array(
 				'label'       => __( 'Cortext', 'cortext' ),
 				'description' => __( 'Inter Tight, soft corners, filled secondary buttons', 'cortext' ),
@@ -729,6 +753,9 @@ final class Themes {
 					'title-font-family'       => self::INTER_TIGHT,
 					'title-weight'            => '650',
 					'shell-radius'            => '6px',
+					'checkbox-radius'         => '50%',
+					'checkbox-shadow'         => 'none',
+					'control-height'          => '32px',
 					'surface-radius'          => '10px',
 					'row-radius'              => '6px',
 					'button-radius'           => '6px',
@@ -760,7 +787,7 @@ final class Themes {
 			),
 			'wordpress'             => array(
 				'label'       => __( 'WordPress', 'cortext' ),
-				'description' => __( 'Dark bar across the top, solid accent on the current item', 'cortext' ),
+				'description' => __( 'Like the Site Editor: a dark sidebar, the current item in a lighter gray', 'cortext' ),
 				'corners'     => 'none',
 				'tokens'      => array(
 					'shell-font-family'       => self::SYSTEM_FONT,
@@ -768,19 +795,22 @@ final class Themes {
 					'title-font-family'       => self::SYSTEM_FONT,
 					'title-weight'            => '500',
 					'shell-radius'            => '2px',
+					'checkbox-radius'         => '2px',
+					'checkbox-shadow'         => 'none',
+					'control-height'          => '40px',
 					'surface-radius'          => '4px',
-					'row-radius'              => '0',
+					'row-radius'              => '2px',
 					'button-radius'           => '2px',
 					'topbar-height'           => '46px',
-					'row-height'              => '36px',
+					'row-height'              => '32px',
 					'shell-border-width'      => '1px',
 					'topbar-style'            => 'ink',
 					'topbar-divider'          => 'none',
-					'selected-style'          => 'accent',
-					'selected-weight'         => '400',
+					'selected-style'          => 'fill',
+					'selected-weight'         => '600',
 					'selected-icon'           => 'inherit',
-					'section-title-transform' => 'uppercase',
-					'section-title-size'      => '11px',
+					'section-title-transform' => 'none',
+					'section-title-size'      => '13px',
 					'section-title-weight'    => '500',
 					'section-title-tracking'  => '0',
 					'section-title-color'     => 'muted',
@@ -799,7 +829,7 @@ final class Themes {
 			),
 			'margin'                => array(
 				'label'       => __( 'Margin', 'cortext' ),
-				'description' => __( 'Soft and borderless: filled fields, quiet headings', 'cortext' ),
+				'description' => __( 'Soft and quiet: filled fields, outlined buttons, gray selection', 'cortext' ),
 				'corners'     => 'moderate',
 				'tokens'      => array(
 					'shell-font-family'       => self::UI_SANS,
@@ -807,6 +837,9 @@ final class Themes {
 					'title-font-family'       => self::UI_SANS,
 					'title-weight'            => '600',
 					'shell-radius'            => '6px',
+					'checkbox-radius'         => '4px',
+					'checkbox-shadow'         => 'none',
+					'control-height'          => '32px',
 					'surface-radius'          => '10px',
 					'row-radius'              => '6px',
 					'button-radius'           => '6px',
@@ -825,7 +858,7 @@ final class Themes {
 					'section-title-color'     => 'muted',
 					'control-label'           => 'sentence',
 					'panel-title'             => 'plain',
-					'button-secondary'        => 'ghost',
+					'button-secondary'        => 'outline-soft',
 					'button-weight'           => '500',
 					'button-toggle'           => 'tint',
 					'button-shadow'           => 'none',
@@ -846,11 +879,14 @@ final class Themes {
 					'title-font-family'       => self::VIRGIL,
 					'title-weight'            => '400',
 					'shell-radius'            => '8px',
+					'checkbox-radius'         => '4px',
+					'checkbox-shadow'         => '2px 2px 0 var(--cortext-text-strong)',
+					'control-height'          => '36px',
 					'surface-radius'          => '12px',
 					'row-radius'              => '8px',
 					'button-radius'           => '8px',
 					'topbar-height'           => '56px',
-					'row-height'              => '36px',
+					'row-height'              => '32px',
 					'shell-border-width'      => '2px',
 					'topbar-style'            => 'surface',
 					'topbar-divider'          => 'line',
@@ -858,7 +894,7 @@ final class Themes {
 					'selected-weight'         => '400',
 					'selected-icon'           => 'inherit',
 					'section-title-transform' => 'none',
-					'section-title-size'      => '17px',
+					'section-title-size'      => '14px',
 					'section-title-weight'    => '400',
 					'section-title-tracking'  => '0',
 					'section-title-color'     => 'strong',
@@ -877,7 +913,7 @@ final class Themes {
 			),
 			'console'               => array(
 				'label'       => __( 'Console', 'cortext' ),
-				'description' => __( 'Monospace, square corners, solid accent on the current item', 'cortext' ),
+				'description' => __( 'Monospace, square corners, a tint on the current item', 'cortext' ),
 				'corners'     => 'none',
 				'tokens'      => array(
 					'shell-font-family'       => self::MONONOKI,
@@ -885,6 +921,9 @@ final class Themes {
 					'title-font-family'       => self::MONONOKI,
 					'title-weight'            => '700',
 					'shell-radius'            => '0',
+					'checkbox-radius'         => '0',
+					'checkbox-shadow'         => 'none',
+					'control-height'          => '32px',
 					'surface-radius'          => '0',
 					'row-radius'              => '0',
 					'button-radius'           => '0',
@@ -893,7 +932,7 @@ final class Themes {
 					'shell-border-width'      => '1px',
 					'topbar-style'            => 'surface',
 					'topbar-divider'          => 'line',
-					'selected-style'          => 'accent',
+					'selected-style'          => 'fill',
 					'selected-weight'         => '700',
 					'selected-icon'           => 'inherit',
 					'section-title-transform' => 'none',
@@ -924,6 +963,9 @@ final class Themes {
 					'title-font-family'       => self::NEWSREADER,
 					'title-weight'            => '700',
 					'shell-radius'            => '0',
+					'checkbox-radius'         => '0',
+					'checkbox-shadow'         => 'none',
+					'control-height'          => '32px',
 					'surface-radius'          => '0',
 					'row-radius'              => '0',
 					'button-radius'           => '0',
@@ -944,7 +986,7 @@ final class Themes {
 					'panel-title'             => 'section',
 					'button-secondary'        => 'outline',
 					'button-weight'           => '600',
-					'button-toggle'           => 'fill',
+					'button-toggle'           => 'tint',
 					'button-shadow'           => 'none',
 					'field-style'             => 'underline',
 					'menu-highlight'          => 'tint',
@@ -954,6 +996,20 @@ final class Themes {
 				),
 			),
 		);
+
+		// Doodle's handwriting everywhere, not on titles only: menus, buttons and
+		// labels hand-lettered too. A version of Doodle, picked under it.
+		$interfaces['doodle']['versionsLabel']   = __( 'Handwriting', 'cortext' );
+		$interfaces['doodle']['versionsDefault'] = __( 'Titles', 'cortext' );
+		$interfaces['doodle--everything']        = array(
+			'label'       => __( 'Doodle', 'cortext' ),
+			'description' => __( 'Drawn lines and handwriting everywhere', 'cortext' ),
+			'corners'     => $interfaces['doodle']['corners'],
+			'base'        => 'doodle',
+			'version'     => __( 'Everything', 'cortext' ),
+			'tokens'      => array_merge( $interfaces['doodle']['tokens'], array( 'shell-font-family' => self::VIRGIL ) ),
+		);
+		return $interfaces;
 	}
 
 	/**
@@ -1045,32 +1101,36 @@ final class Themes {
 	 * @return array{label: string, family: string, scheme: string, pair: string, tokens: array<string, string>, sidebar?: array<string, string>}
 	 */
 	private static function derive( array $palette, string $family, string $pair ): array {
-		$derived = array(
+		$derived            = array(
 			'label'  => $palette['name'],
 			'family' => $family,
 			'scheme' => $palette['scheme'],
 			'pair'   => $pair,
-			'tokens' => self::tokens( $palette['colors'], 'dark' === $palette['scheme'], $palette['options'] ?? array() ) + self::collection_tokens( $palette['spectrum'] ?? array() ),
+			'tokens' => self::tokens( $palette['colors'], 'dark' === $palette['scheme'], $palette['options'] ?? array() ),
 		);
+		$derived['tokens'] += self::collection_tokens( $palette['spectrum'] ?? self::chip_spectrum( $derived['tokens'] ) );
 
 		if ( isset( $palette['sidebarColors'] ) ) {
 			$ink = $palette['sidebarColors'];
 
 			$derived['sidebar'] = array(
-				'sidebar-surface'      => $ink['surface'],
-				'text-strong'          => $ink['strong'],
-				'on-strong'            => $ink['surface'],
-				'text'                 => $ink['text'],
-				'text-muted'           => $ink['muted'],
-				'button-text'          => $ink['muted'],
-				'chrome-border'        => $ink['line'],
-				'state-hover'          => $ink['hover'],
-				'state-hover-strong'   => Color::scale_alpha( $ink['hover'], 1.4 ),
-				'state-selected'       => $ink['selected'],
-				'state-selected-hover' => Color::scale_alpha( $ink['selected'], 1.5 ),
-				'scrollbar-thumb'      => 'rgba(255, 255, 255, 0.16)',
-				'control-surface'      => Color::mix( $ink['strong'], $ink['surface'], 8 ),
-				'keycap-surface'       => Color::mix( $ink['strong'], $ink['surface'], 12 ),
+				'sidebar-surface'          => $ink['surface'],
+				'text-strong'              => $ink['strong'],
+				'on-strong'                => $ink['surface'],
+				'text'                     => $ink['text'],
+				'text-muted'               => $ink['muted'],
+				'button-text'              => $ink['muted'],
+				'chrome-border'            => $ink['line'],
+				'state-hover'              => $ink['hover'],
+				'state-hover-strong'       => Color::scale_alpha( $ink['hover'], 1.4 ),
+				'state-selected'           => $ink['selected'],
+				'state-selected-hover'     => Color::scale_alpha( $ink['selected'], 1.5 ),
+				// The sidebar is dark, so it takes a dark scheme's faint
+				// highlight, not the light palette's bright one.
+				'state-selected-highlight' => 'rgba(255, 255, 255, 0.06)',
+				'scrollbar-thumb'          => 'rgba(255, 255, 255, 0.16)',
+				'control-surface'          => Color::mix( $ink['strong'], $ink['surface'], 8 ),
+				'keycap-surface'           => Color::mix( $ink['strong'], $ink['surface'], 12 ),
 			);
 			// A red of its own where the palette's doesn't read on this
 			// surface.
@@ -1141,7 +1201,7 @@ final class Themes {
 			'surface-open'                 => $mix( 5 ),
 			'scrollbar-thumb'              => $dark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(0, 0, 0, 0.12)',
 			'scrollbar-thumb-hover'        => $dark ? 'rgba(255, 255, 255, 0.32)' : 'rgba(0, 0, 0, 0.28)',
-			'row-detail-text'              => $text,
+			'row-detail-text'              => "color-mix(in srgb, $text 85%, $surface)",
 			'row-detail-muted'             => $muted,
 			'row-detail-border'            => $line,
 			'row-detail-hover-surface'     => $mix( 3 ),
@@ -1150,21 +1210,31 @@ final class Themes {
 	}
 
 	/**
-	 * A collection's color for each of the palette's six hues, and the band
-	 * that shows it at the top of the collection. Palettes without hues clear
-	 * them, so those of the default palette on `:root` don't show through:
-	 * collections keep their neutral chips and have no band.
+	 * A collection's color for each of the palette's six hues.
 	 *
-	 * @param array<int, string> $spectrum Six hex colors, or none.
+	 * @param array<int, string> $spectrum Six hex colors.
 	 * @return array<string, string>
 	 */
 	private static function collection_tokens( array $spectrum ): array {
-		$tokens = array( 'collection-band' => array() === $spectrum ? '0px' : '4px' );
-		for ( $index = 0; $index < Document::COLLECTION_COLORS; $index++ ) {
-			// `initial` leaves a custom property unset, so readers fall back.
-			$tokens[ 'collection-' . $index ] = $spectrum[ $index ] ?? 'initial';
+		$tokens = array();
+		foreach ( $spectrum as $index => $hue ) {
+			$tokens[ 'collection-' . $index ] = $hue;
 		}
 		return $tokens;
+	}
+
+	/**
+	 * Six hues for collections, for a palette that doesn't pick its own,
+	 * from the text of its select chips, made to read on it: pink, yellow
+	 * for amber, green, green and blue mixed for cyan, blue, and purple for
+	 * violet.
+	 *
+	 * @param array<string, string> $tokens The palette's tokens, its chips' included.
+	 * @return array<int, string>
+	 */
+	private static function chip_spectrum( array $tokens ): array {
+		$hue = static fn( string $name ): string => $tokens[ "option-$name-fg" ];
+		return array( $hue( 'pink' ), $hue( 'yellow' ), $hue( 'green' ), Color::mix( $hue( 'green' ), $hue( 'blue' ), 50 ), $hue( 'blue' ), $hue( 'purple' ) );
 	}
 
 	/**
@@ -1467,6 +1537,15 @@ final class Themes {
 				'description' => $style['description'],
 				'fontDisplay' => $style['tokens']['font-display'],
 				'weight'      => $style['tokens']['heading-weight'],
+			) + array_filter(
+				array(
+					// A version of another style, and what it's called
+					// among that style's versions.
+					'base'            => $style['base'] ?? '',
+					'version'         => $style['version'] ?? '',
+					'versionsLabel'   => $style['versionsLabel'] ?? '',
+					'versionsDefault' => $style['versionsDefault'] ?? '',
+				)
 			);
 		}
 
@@ -1478,6 +1557,13 @@ final class Themes {
 				'description' => $interface['description'],
 				'corners'     => $interface['corners'],
 				'tokens'      => $interface['tokens'],
+			) + array_filter(
+				array(
+					'base'            => $interface['base'] ?? '',
+					'version'         => $interface['version'] ?? '',
+					'versionsLabel'   => $interface['versionsLabel'] ?? '',
+					'versionsDefault' => $interface['versionsDefault'] ?? '',
+				)
 			);
 		}
 
@@ -1502,6 +1588,7 @@ final class Themes {
 	private static function font_faces(): string {
 		$css   = '';
 		$fonts = array(
+			'Inter'       => array( 'inter', '100 900' ),
 			'Inter Tight' => array( 'inter-tight', '100 900' ),
 			'Newsreader'  => array( 'newsreader', '200 800' ),
 		);
@@ -1644,31 +1731,25 @@ final class Themes {
 				'display' => array( $quote => 'font-family:var(--cortext-font-display);font-style:italic;font-size:1.15em' ),
 			),
 			'quote-style'     => array(
-				'bar'       => array( $quote => "padding-left:1em;border-left:3px solid $strong" ),
-				'accent'    => array( $quote => "padding-left:1em;border-left:2px solid $accent;font-size:1.15em;line-height:1.45" ),
-				'marks'     => array(
+				'bar'      => array( $quote => "padding-left:1em;border-left:3px solid $strong" ),
+				'accent'   => array( $quote => "padding-left:1em;border-left:2px solid $accent" ),
+				'marks'    => array(
 					$quote           => 'position:relative;padding-left:1.4em',
 					"$quote::before" => "content:\"\\201C\";position:absolute;left:0;top:-.15em;font-family:var(--cortext-font-display);font-size:2.6em;line-height:1;color:$accent;font-style:normal",
 				),
-				'indent'    => array(
+				'indent'   => array(
 					$quote           => "position:relative;padding-left:1.5em;color:$muted",
 					"$quote::before" => "content:\">\";position:absolute;left:0;top:0;color:$accent",
 				),
-				'box'       => array( $quote => "padding:.8em 1em;border:var(--cortext-shell-border-width,1px) solid $strong;border-radius:var(--cortext-image-radius)" ),
-				'rule'      => array( $quote => "padding:.7em 0;border-block:1px solid $strong;text-align:center" ),
+				'box'      => array( $quote => "padding:.8em 1em;border:2px solid $strong;border-radius:var(--cortext-image-radius)" ),
+				'rule'     => array( $quote => "padding:.7em 0;border-block:1px solid $strong;text-align:center" ),
 				// Ipsum's, WordPress 7.2's default theme: a soft box with a
 				// large quote mark, and the citation in Manrope after a dash.
-				'mark-box'  => array(
+				'mark-box' => array(
 					$quote                => 'padding:1.5em 1em;border-radius:5px;background:' . $tint( 4 ),
 					"$quote::before"      => 'content:"\\275D"/"";display:block;font-size:1.95em;line-height:1;color:' . $tint( 20 ),
 					"$quote cite"         => 'font-family:' . self::MANROPE . ';font-size:.78em;font-style:normal;font-weight:600',
 					"$quote cite::before" => 'content:"\\2014  "/""',
-				),
-				// Twenty Twenty-Five's: a 2px rule in the text color, light
-				// type, and a small upright citation.
-				'light-bar' => array(
-					$quote        => 'padding:.75em 1.5em;border-left:2px solid currentcolor;font-weight:300',
-					"$quote cite" => "font-size:.8em;font-style:normal;color:$muted",
 				),
 			),
 			'code-style'      => array(
@@ -1692,17 +1773,11 @@ final class Themes {
 					'ul.wp-block-list>li::marker' => 'font-family:' . self::MANROPE . ';color:' . $tint( 20 ),
 					'.wp-block-list>li+li'        => 'margin-top:.5rem',
 				),
-				'square'  => array( 'ul.wp-block-list' => 'list-style:square' ),
 			),
 			'separator-style' => array(
 				'line'     => array( $hr => "border-top:1px solid $line" ),
 				'short'    => array( $hr => "width:4em;margin-inline:auto;border-top:2px solid $strong" ),
-				'double'   => array( $hr => "border-top:4px double $strong" ),
 				'dashed'   => array( $hr => "border-top:1px dashed $muted" ),
-				'dots'     => array(
-					$hr           => "height:auto;text-align:center;color:$muted;letter-spacing:.8em;line-height:1",
-					"$hr::before" => 'content:"\\2022\\2022\\2022"',
-				),
 				// A drawn wave, in the muted ink.
 				'wavy'     => array( $hr => "height:.5em;border:0;background:$muted;-webkit-mask:$wave;mask:$wave" ),
 				'asterism' => array(
@@ -1716,10 +1791,6 @@ final class Themes {
 					'.wp-block-table th' => "border-bottom:2px solid $strong",
 				),
 				'grid'  => array( $cell => "border:1px solid $line" ),
-				'zebra' => array(
-					$cell => 'border:0',
-					'.wp-block-table:not(.is-style-stripes) tbody tr:nth-child(odd)' => 'background:' . $tint( 5 ),
-				),
 			),
 			'caption-style'   => array(
 				'italic'  => array( '.wp-element-caption' => 'font-style:italic;font-family:var(--cortext-font-display)' ),
@@ -1731,12 +1802,13 @@ final class Themes {
 			),
 			'button-block'    => array(
 				'outline' => array( ':not(.is-style-fill)>.wp-block-button__link' => "background:transparent;color:$strong;border-color:$strong" ),
-				'pill'    => array( ':not([class*="is-style-"])>.wp-block-button__link' => 'border-radius:999px' ),
 			),
 		);
 
 		// What every style shares, then the choices, then the variations.
 		$base       = array(
+			// Room under the document's title before its first block.
+			'.wp-block-post-title'                    => 'margin-block-end:.75em',
 			$quote                                    => "margin-inline:0;border:0;padding:0;color:$strong",
 			":is($inline,$pre)"                       => 'font-family:' . self::MONONOKI . ';font-size:.88em',
 			$pre                                      => 'padding:.8em 1em;overflow:auto;border-radius:min(var(--cortext-image-radius),6px)',
@@ -1796,12 +1868,14 @@ final class Themes {
 	/**
 	 * How each document style draws select chips under its scopes, in their
 	 * colors (`--cortext-chip-bg` and `-fg`, set on each chip): filled, the
-	 * default, outlined in the chip's text color, or in brackets.
+	 * default, filled and drawn round in a faint line of the chip's text
+	 * color, outlined in that color, or in brackets.
 	 *
 	 * @param array<string, string> $scopes Style id => selector chips sit under.
 	 */
 	private static function chip_css( array $scopes ): string {
 		$shapes = array(
+			'drawn'   => array( '.cortext-chip' => 'box-shadow:inset 0 0 0 1px color-mix(in srgb,currentcolor 45%,transparent)' ),
 			'outline' => array( '.cortext-chip' => 'background:transparent;box-shadow:inset 0 0 0 1px currentcolor' ),
 			'bracket' => array(
 				'.cortext-chip'         => 'background:transparent;padding-inline:0;border-radius:0',
@@ -1835,7 +1909,6 @@ final class Themes {
 
 		$selected = array(
 			'fill'      => array( 'var(--cortext-state-selected)', $strong, 'inset 0 1px 0 var(--cortext-state-selected-highlight)', 'none' ),
-			'accent'    => array( $accent, 'var(--cortext-accent-contrast)', 'none', 'none' ),
 			'underline' => array( 'transparent', $strong, 'none', 'underline 2px ' . $accent ),
 			'outline'   => array( 'transparent', $strong, "inset 0 0 0 $line $strong", 'none' ),
 		);
@@ -1847,7 +1920,13 @@ final class Themes {
 			'tint'           => array( $mix( 6 ), $strong, 'inset 0 0 0 1px var(--cortext-chrome-border)', $mix( 10 ) ),
 			'outline'        => array( 'transparent', $strong, "inset 0 0 0 $line $strong", $mix( 8 ) ),
 			'outline-accent' => array( 'transparent', $accent, "inset 0 0 0 $line $accent", $mix( 8 ) ),
-			'ghost'          => array( 'transparent', $strong, 'none', $mix( 8 ) ),
+			'outline-soft'   => array( 'transparent', $strong, 'inset 0 0 0 1px ' . $mix( 16 ), $mix( 8 ) ),
+		);
+		// A destructive one keeps its role's shape: drawn outlines turn red,
+		// a tint or a soft outline keeps its own line, and its text is red.
+		$danger_rings = array(
+			'outline'        => "inset 0 0 0 $line var(--cortext-danger)",
+			'outline-accent' => "inset 0 0 0 $line var(--cortext-danger)",
 		);
 		// A toggle that's on: filled in the strong ink, or tinted with a ring
 		// and icon in the accent, since a tint alone doesn't reach the 3:1 a
@@ -1911,7 +1990,7 @@ final class Themes {
 			'row-selected-text'       => $row_text,
 			'row-selected-shadow'     => $row_shadow,
 			'row-selected-decoration' => $row_decoration,
-			'row-selected-icon'       => 'accent' === $tokens['selected-icon'] && 'accent' !== $tokens['selected-style'] ? $accent : 'currentcolor',
+			'row-selected-icon'       => 'accent' === $tokens['selected-icon'] ? $accent : 'currentcolor',
 			// Section titles in the sidebar.
 			'section-title-ink'       => 'strong' === $tokens['section-title-color'] ? $strong : 'var(--cortext-text-muted)',
 			// WordPress's secondary buttons, fields and menus.
@@ -1920,7 +1999,7 @@ final class Themes {
 			'secondary-ring'          => 'none' === $button_ring ? $no_shadow : $button_ring,
 			'secondary-hover-surface' => $button_hover,
 			// Destructive ones keep the shape and take the red.
-			'secondary-danger-ring'   => 'none' === $button_ring ? $no_shadow : "inset 0 0 0 $line var(--cortext-danger)",
+			'secondary-danger-ring'   => $danger_rings[ $tokens['button-secondary'] ] ?? ( 'none' === $button_ring ? $no_shadow : $button_ring ),
 			'toggle-surface'          => $toggle_surface,
 			'toggle-hover-surface'    => $toggle_hover,
 			'toggle-text'             => $toggle_text,

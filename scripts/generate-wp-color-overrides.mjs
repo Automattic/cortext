@@ -255,10 +255,11 @@ function splitOutside( text, separator ) {
 	return parts;
 }
 
-// Scoped to Cortext's screen without adding specificity: these load after
-// WordPress's own rules, so they win, while Cortext's own rules, later
-// still, keep winning over them. Rules for the page itself, or for
-// WordPress's own dark surfaces, are skipped.
+// Scoped to Cortext's screen and the editor canvas's frame, where
+// collections render WordPress components too, without adding specificity:
+// these load after WordPress's own rules, so they win, while Cortext's own
+// rules, later still, keep winning over them. Rules for the page itself, or
+// for WordPress's own dark surfaces, are skipped.
 function scoped( selector ) {
 	const parts = splitOutside( selector, ',' ).filter(
 		( part ) =>
@@ -269,7 +270,10 @@ function scoped( selector ) {
 	);
 	return parts.length
 		? parts
-				.map( ( part ) => `:where(.cortext-fullscreen) ${ part }` )
+				.map(
+					( part ) =>
+						`:where(.cortext-fullscreen, .block-editor-iframe__body) ${ part }`
+				)
 				.join( ',\n' )
 		: null;
 }

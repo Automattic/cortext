@@ -31,7 +31,7 @@ import {
 	updateAppearanceState,
 	useAppearanceState,
 } from '../../theming/appearanceStore';
-import { matchLook } from '../../theming/looks';
+import { matchLook, styleLabel, styleName } from '../../theming/looks';
 import { resolvePalette } from '../../theming/variants';
 
 import './AppearanceSidebar.scss';
@@ -127,14 +127,6 @@ function useSiteSettings() {
 			save();
 		},
 	};
-}
-
-function styleLabel( id ) {
-	return (
-		( window.cortextBootstrap?.styles ?? [] ).find(
-			( style ) => style.id === id
-		)?.label ?? ''
-	);
 }
 
 function StyleVisual( { id } ) {
@@ -526,7 +518,7 @@ export default function AppearanceSidebar( { onBack } ) {
 										/>
 									}
 									label={ __( 'Interface', 'cortext' ) }
-									value={ currentInterface?.label ?? '' }
+									value={ styleName( currentInterface ) }
 									isChanged={
 										isCustomized && changed.interface
 									}

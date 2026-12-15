@@ -1,4 +1,5 @@
 @use "@wordpress/base-styles/variables" as *;
+@use "../../styles/swatches";
 
 // Sidebar, top bar, a current item and a document, in a palette's colors
 // and an interface's font, corners, line width and shadow.
@@ -98,24 +99,42 @@
 		}
 	}
 
-	&__button {
-		width: 34%;
-		height: 9px;
+	&__buttons {
+		display: flex;
+		gap: 4px;
 		margin-top: 2px;
-		border-radius: min(var(--thumb-radius), 5px);
-		background: var(--thumb-primary);
 	}
 
-	// A menu open over the document, with the interface's shadow.
-	&__menu {
-		position: absolute;
-		inset-block-end: 10%;
-		inset-inline-end: 8%;
-		width: 34%;
-		height: 26%;
-		border-radius: min(var(--thumb-radius), 6px);
-		background: var(--thumb-surface);
-		box-shadow: var(--thumb-shadow);
+	// The buttons as the interface draws them: the secondary filled with a
+	// tint, outlined in the ink, softly or in the accent, or bare.
+	&__button {
+		width: 30%;
+		height: 9px;
+		border-radius: min(var(--thumb-radius), 5px);
+		background: var(--thumb-primary);
+		box-shadow: var(--thumb-button-shadow, 0 0 transparent);
+
+		&.is-secondary {
+			background: transparent;
+			box-shadow: inset 0 0 0 var(--thumb-border, 1px) var(--thumb-ink), var(--thumb-button-shadow, 0 0 transparent);
+		}
+	}
+
+	&[data-secondary="tint"] &__button.is-secondary {
+		background: color-mix(in srgb, var(--thumb-ink) 12%, var(--thumb-surface));
+		box-shadow: var(--thumb-button-shadow, 0 0 transparent);
+	}
+
+	&[data-secondary="outline-soft"] &__button.is-secondary {
+		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--thumb-ink) 30%, transparent), var(--thumb-button-shadow, 0 0 transparent);
+	}
+
+	&[data-secondary="outline-accent"] &__button.is-secondary {
+		box-shadow: inset 0 0 0 1px var(--thumb-accent), var(--thumb-button-shadow, 0 0 transparent);
+	}
+
+	&[data-secondary="ghost"] &__button.is-secondary {
+		box-shadow: none;
 	}
 }
 
@@ -345,8 +364,12 @@
 	}
 
 	// A palette in use opens its accent and its versions under its name.
+	// The accents are WordPress's palette at 24px, so seven fit a line;
+	// palettes with more take two.
 	&__family-accent {
 		padding: 0 $grid-unit-10 $grid-unit-10;
+
+		@include swatches.small-swatches;
 	}
 
 	// Its versions: one control per side, its label after the side's sun or
@@ -444,10 +467,12 @@
 		font-size: 11.5px;
 	}
 
-	// The tint covers the whole row, its versions included.
+	// The tint covers the whole row, its accents and versions included. A
+	// soft one whatever the interface: a solid accent, as WordPress's, would
+	// hide the accent in use and the controls on it.
 	&__choice.is-selected {
 		border-radius: $radius-small;
-		background: var(--cortext-state-selected);
+		background: color-mix(in srgb, var(--cortext-accent) 14%, transparent);
 	}
 
 	&__radio:focus-visible + &__choice-label {
@@ -500,21 +525,6 @@
 		font-weight: 400;
 	}
 
-	// The accents as WordPress's palette, at 24px so seven fit a line;
-	// palettes with more take two.
-	&__family-accent .components-circular-option-picker__option-wrapper,
-	&__family-accent .components-circular-option-picker__option.components-button {
-		width: 24px;
-		min-width: 0;
-		height: 24px;
-		padding: 0;
-		border-radius: 50%;
-	}
-
-	&__family-accent .components-circular-option-picker__swatches {
-		gap: $grid-unit-10;
-	}
-
 	&__empty {
 		display: flex;
 		flex-direction: column;
@@ -529,6 +539,7 @@
 	&__option {
 		position: relative;
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		border-radius: $radius-small;
 
@@ -538,6 +549,11 @@
 
 		&.is-selected {
 			background: var(--cortext-state-selected);
+		}
+
+		// A style's versions, on a line of their own under it.
+		> .cortext-appearance__variants {
+			flex: 1 0 100%;
 		}
 	}
 

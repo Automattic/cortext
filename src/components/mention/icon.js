@@ -18,6 +18,7 @@ const ICON_ATTRIBUTES = [
 	'data-crtxt-icon-image',
 	'data-crtxt-icon-wp',
 	'data-crtxt-icon-color',
+	'data-crtxt-collection-color',
 ];
 const ICON_STYLE_PROPERTIES = [
 	'--cortext-mention-icon-image',
@@ -235,7 +236,7 @@ function mentionIdFromAnchor( anchor ) {
 
 function fetchMentionTargetIcon( id ) {
 	if ( ! id ) {
-		return Promise.resolve( { icon: '', imageUrl: '' } );
+		return Promise.resolve( { icon: '', imageUrl: '', color: null } );
 	}
 
 	if ( mentionTargetIconCache.has( id ) ) {
@@ -245,27 +246,36 @@ function fetchMentionTargetIcon( id ) {
 	// Cache icon lookups for this session. A mention keeps the icon found on
 	// first hydration; failed requests are dropped so a later mutation can retry.
 	const promise = apiFetch( {
-		path: `/wp/v2/crtxt_documents/${ id }?context=edit&_fields=id,meta,cortext_defines_trait,cortext_in_tree`,
+		path: `/wp/v2/crtxt_documents/${ id }?context=edit&_fields=id,meta,cortext_defines_trait,cortext_in_tree,cortext_linked_color`,
 	} )
 		.then( async ( record ) => {
 			const icon = mentionIconForRecord( record );
 			const imageUrl = await fetchMentionIconImageUrl( icon );
-			return { icon, imageUrl };
+			return {
+				icon,
+				imageUrl,
+				color: record?.cortext_linked_color ?? null,
+			};
 		} )
 		.catch( () => {
 			mentionTargetIconCache.delete( id );
-			return { icon: '', imageUrl: '' };
+			return { icon: '', imageUrl: '', color: null };
 		} );
 
 	mentionTargetIconCache.set( id, promise );
 	return promise;
 }
 
-function mentionIconDomSnapshot( icon, imageUrl = '' ) {
+// What a mention shows of its target: its icon and, for a collection or a
+// row, the collection's color, which tints it as relation chips are.
+function mentionIconDomSnapshot( icon, imageUrl = '', color = null ) {
 	const { attributes, style } = mentionIconSnapshotAttributes(
 		icon,
 		imageUrl
 	);
+	if ( Number.isInteger( color ) ) {
+		attributes[ 'data-crtxt-collection-color' ] = String( color );
+	}
 	const wpIconName = attributes[ 'data-crtxt-icon-wp' ];
 	if ( wpIconName ) {
 		const mask = mentionWpIconMask( wpIconName );
@@ -276,8 +286,12 @@ function mentionIconDomSnapshot( icon, imageUrl = '' ) {
 	return { attributes, style };
 }
 
-function mentionIconDomSnapshotMatches( anchor, icon, imageUrl = '' ) {
-	const { attributes, style } = mentionIconDomSnapshot( icon, imageUrl );
+function mentionIconDomSnapshotMatches( anchor, icon, imageUrl, color ) {
+	const { attributes, style } = mentionIconDomSnapshot(
+		icon,
+		imageUrl,
+		color
+	);
 	return (
 		ICON_ATTRIBUTES.every(
 			( name ) =>
@@ -292,8 +306,12 @@ function mentionIconDomSnapshotMatches( anchor, icon, imageUrl = '' ) {
 	);
 }
 
-function applyMentionIcon( anchor, icon, imageUrl = '' ) {
-	const { attributes, style } = mentionIconDomSnapshot( icon, imageUrl );
+function applyMentionIcon( anchor, icon, imageUrl, color ) {
+	const { attributes, style } = mentionIconDomSnapshot(
+		icon,
+		imageUrl,
+		color
+	);
 
 	ICON_ATTRIBUTES.forEach( ( name ) => {
 		updateAttribute( anchor, name, attributes[ name ] ?? '' );
@@ -319,16 +337,17 @@ export async function hydrateMentionIcons( root = document ) {
 				return;
 			}
 
-			const { icon, imageUrl } = await fetchMentionTargetIcon( id );
+			const { icon, imageUrl, color } =
+				await fetchMentionTargetIcon( id );
 			if (
 				anchor.getAttribute( HYDRATED_FOR_ATTRIBUTE ) ===
 					String( id ) &&
-				mentionIconDomSnapshotMatches( anchor, icon, imageUrl )
+				mentionIconDomSnapshotMatches( anchor, icon, imageUrl, color )
 			) {
 				return;
 			}
 
-			applyMentionIcon( anchor, icon, imageUrl );
+			applyMentionIcon( anchor, icon, imageUrl, color );
 			updateAttribute( anchor, HYDRATED_FOR_ATTRIBUTE, String( id ) );
 		} )
 	);

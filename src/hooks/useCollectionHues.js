@@ -6,7 +6,7 @@ const NO_HUES = [];
 let cache = { key: null, hues: NO_HUES };
 
 // The palette's six hues for collections as colors, read from `<html>`, or
-// none for a palette without them.
+// none while its CSS isn't in.
 function readHues() {
 	const style = window.getComputedStyle( document.documentElement );
 	const hues = Array.from( { length: COLLECTION_COLORS }, ( _, index ) =>

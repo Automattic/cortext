@@ -14,33 +14,8 @@
 				"line": "#e6e5e3",
 				"accent": "#1f76cf",
 				"on-accent": "#fff",
-				"danger": "#cc1818"
-			},
-			"accents": {
-				"teal": {
-					"accent": "#0a8282",
-					"on-accent": "#fff"
-				},
-				"green": {
-					"accent": "#1a8641",
-					"on-accent": "#fff"
-				},
-				"amber": {
-					"accent": "#a36807",
-					"on-accent": "#fff"
-				},
-				"coral": {
-					"accent": "#c74c3d",
-					"on-accent": "#fff"
-				},
-				"pink": {
-					"accent": "#c04a80",
-					"on-accent": "#fff"
-				},
-				"violet": {
-					"accent": "#835fd2",
-					"on-accent": "#fff"
-				}
+				"danger": "#cc1818",
+				"selection": "rgba(55, 53, 47, 0.08)"
 			},
 			"options": {
 				"default": {
@@ -83,6 +58,32 @@
 					"bg": "#feebe8",
 					"fg": "#8e322b"
 				}
+			},
+			"accents": {
+				"brown": {
+					"accent": "#9c6951",
+					"on-accent": "#fff"
+				},
+				"orange": {
+					"accent": "#d9730d",
+					"on-accent": "#111"
+				},
+				"green": {
+					"accent": "#448361",
+					"on-accent": "#fff"
+				},
+				"purple": {
+					"accent": "#8d63ac",
+					"on-accent": "#fff"
+				},
+				"pink": {
+					"accent": "#bd4a87",
+					"on-accent": "#fff"
+				},
+				"red": {
+					"accent": "#ca4844",
+					"on-accent": "#fff"
+				}
 			}
 		},
 		{
@@ -97,33 +98,8 @@
 				"line": "#383836",
 				"accent": "#2383e2",
 				"on-accent": "#191919",
-				"danger": "#f86368"
-			},
-			"accents": {
-				"teal": {
-					"accent": "#079292",
-					"on-accent": "#191919"
-				},
-				"green": {
-					"accent": "#2f954f",
-					"on-accent": "#191919"
-				},
-				"amber": {
-					"accent": "#b6750e",
-					"on-accent": "#191919"
-				},
-				"coral": {
-					"accent": "#d85c4b",
-					"on-accent": "#191919"
-				},
-				"pink": {
-					"accent": "#d0598d",
-					"on-accent": "#191919"
-				},
-				"violet": {
-					"accent": "#916ee2",
-					"on-accent": "#191919"
-				}
+				"danger": "#f86368",
+				"selection": "rgba(255, 255, 255, 0.055)"
 			},
 			"options": {
 				"default": {
@@ -165,6 +141,32 @@
 				"red": {
 					"bg": "#452423",
 					"fg": "#ffbebb"
+				}
+			},
+			"accents": {
+				"brown": {
+					"accent": "#ba856f",
+					"on-accent": "#111"
+				},
+				"orange": {
+					"accent": "#c77d48",
+					"on-accent": "#111"
+				},
+				"green": {
+					"accent": "#529e72",
+					"on-accent": "#111"
+				},
+				"purple": {
+					"accent": "#9d68d3",
+					"on-accent": "#111"
+				},
+				"pink": {
+					"accent": "#d15796",
+					"on-accent": "#111"
+				},
+				"red": {
+					"accent": "#df5452",
+					"on-accent": "#111"
 				}
 			}
 		}

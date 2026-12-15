@@ -8,8 +8,11 @@
 // they don't paint on top of the canvas; #wpfooter joins the same rule
 // to keep the React DevTools panel uncluttered. The app's text is smoothed
 // in grayscale, popovers on the body included: without it, macOS draws
-// Inter Tight and the system font heavier than their weight.
+// Inter Tight and the system font heavier than their weight. Until the
+// browser reaches the shell, the body shows, in the shell's surface and
+// not wp-admin's light gray.
 body.cortext-fullscreen {
+	background: var(--cortext-shell-surface);
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;
 
@@ -20,10 +23,26 @@ body.cortext-fullscreen {
 	}
 }
 
-// The admin color scheme sets WordPress's accent again on `body`, so the
-// modals and popovers mounted there would take its blue. Keep the one
-// AppearanceProvider sets on `<html>`.
-html body.cortext-fullscreen {
+// When the canvas bounces past its ends, it shows its root, transparent,
+// and the frame behind it, a light WordPress gray: both take the canvas's
+// surface, so only the document shows.
+html.block-editor-iframe__html,
+iframe[name="editor-canvas"] {
+	background-color: var(--cortext-canvas-surface);
+}
+
+// The document is smoothed the same way, properties included, so it
+// doesn't read heavier than the app around it.
+.block-editor-iframe__body {
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+}
+
+// The admin color scheme sets WordPress's accent again on `body`, in the
+// app and in the editor canvas's frame, so the modals and popovers mounted
+// there, and the outline of the selected block, would take its blue. Keep
+// the one AppearanceProvider sets on `<html>`.
+html body:is(.cortext-fullscreen, .block-editor-iframe__body) {
 	--wp-admin-theme-color: inherit;
 	--wp-admin-theme-color--rgb: inherit;
 	--wp-admin-theme-color-darker-10: inherit;
@@ -267,7 +286,7 @@ body.cortext-fullscreen #wp-auth-check-wrap:not(.hidden) {
 }
 
 .cortext-canvas__empty-error {
-	color: $alert-red;
+	color: var(--cortext-danger);
 	text-align: center;
 	margin-top: $grid-unit-15;
 }

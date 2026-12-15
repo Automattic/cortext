@@ -2,6 +2,7 @@ import { RadioControl, SelectControl } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 
 import PaletteSelect from './PaletteSelect';
+import { styleName } from '../../theming/looks';
 
 // How published documents look to readers. A site setting, for admins:
 // like the rest of the site, or the Cortext look with a document style and
@@ -58,7 +59,7 @@ export default function PublishedSection( {
 						value={ style }
 						options={ styles.map( ( entry ) => ( {
 							value: entry.id,
-							label: entry.label,
+							label: styleName( entry ),
 						} ) ) }
 						onChange={ onPickStyle }
 						__next40pxDefaultSize

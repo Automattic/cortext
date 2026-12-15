@@ -200,10 +200,14 @@ final class MentionRenderer {
 			$title = __( '(untitled)', 'cortext' );
 		}
 
+		// A collection's mention, or a row's, is tinted with the collection's
+		// color, as relation chips are.
+		$color = Document::linked_color( $id );
+
 		return sprintf(
 			'<a class="cortext-mention" data-crtxt-mention="%1$d"%2$s data-crtxt-path="%3$s" href="%4$s">%5$s</a>',
 			$id,
-			$this->icon_attributes( $post ),
+			$this->icon_attributes( $post ) . ( null === $color ? '' : sprintf( ' data-crtxt-collection-color="%d"', $color ) ),
 			esc_attr( $this->path_for( $post ) ),
 			esc_url( get_permalink( $post ) ),
 			esc_html( $title )

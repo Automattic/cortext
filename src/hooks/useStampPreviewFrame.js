@@ -9,7 +9,7 @@ import useAppearance, { applyAppearance } from './useAppearance';
 // Returns a ref for the element the preview's iframe renders in.
 export default function useStampPreviewFrame() {
 	const {
-		canvas: { palette, scheme, style },
+		canvas: { palette, scheme, style, interface: shell },
 	} = useAppearance();
 	const [ container, setContainer ] = useState( null );
 	const [ frameDocument, setFrameDocument ] = useState( null );
@@ -49,9 +49,14 @@ export default function useStampPreviewFrame() {
 
 	useEffect( () => {
 		if ( frameDocument ) {
-			applyAppearance( frameDocument, { palette, scheme, style } );
+			applyAppearance( frameDocument, {
+				palette,
+				scheme,
+				style,
+				interface: shell,
+			} );
 		}
-	}, [ frameDocument, palette, scheme, style ] );
+	}, [ frameDocument, palette, scheme, style, shell ] );
 
 	return setContainer;
 }

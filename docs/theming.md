@@ -112,8 +112,13 @@ the command palette and wp-admin's form fields.
 writes `src/styles/global/_wp-colors.generated.scss` (bundled in
 `index.css`) and `_wp-editor-colors.generated.scss` (in the editor chunk),
 which repeat each such rule with the palette token in its place. They're
-scoped with `:where(.cortext-fullscreen)`, so they beat WordPress's rule by
-loading after it without outranking Cortext's own. Colors that are only a
+scoped with `:where(.cortext-fullscreen, .block-editor-iframe__body)`, the
+app and the editor canvas's frame, where collections render WordPress
+components too, so they beat WordPress's rule by loading after it without
+outranking Cortext's own. WordPress also draws a few things in white on the
+accent (a checkbox's check, a toggle's knob, a radio's dot), which a light
+accent washes out; `_wp-components.scss` draws them in the ink the palette
+sets to read on its accent. Colors that are only a
 `var()` fallback are left alone: on Cortext's screen those variables are
 set from the palette, so the more WordPress moves to its design tokens, the
 less there is to generate.
@@ -149,11 +154,42 @@ same choice share a rule. A block style variation the author picked
 (`is-style-*`) keeps its look, drawn in the document's colors, and a
 block's own color and typography settings win over both.
 
-In collections, a style's `label-font` picks the font of row titles and
-chips: the body font, or the display one, as in Doodle. They're short
-labels that are the writer's own. Column headers and property names
+In collections, a style's `label-font` picks the font of row titles,
+chips, property values and a view's cells: the body font, or the display
+one, as in Cortext and Doodle. They're short labels that are the writer's
+own, so only running text takes the body font: Cortext reads in Inter and
+sets titles, properties and views in Inter Tight. Column headers and property names
 repeat on every document and get scanned rather than read, so they keep
 the interface's font, in the canvas too (`_labels.scss`).
+
+An interface sets the height of buttons, fields and selects too
+(`control-height`): 32px in Cortext, as its sidebar's rows, and in Margin,
+Console and Gazette; 36px in Doodle, whose thick lines need the room; 40px
+in WordPress, as wp-admin. Icon-only buttons and color swatches keep their
+size.
+
+An interface also shapes checkboxes (`checkbox-radius`, and Doodle's
+`checkbox-shadow`): round in Cortext, soft in Margin and Doodle, square in
+WordPress, Console and Gazette, whatever WordPress's version draws. The
+inserter between blocks takes the same corners.
+
+Interfaces come in versions the same way: Doodle's `Handwriting` picks
+between hand-lettered titles only (the interface itself) and `Everything`
+(`doodle--everything`, Virgil in menus, buttons and labels too). A view's
+title in the main pane and a sidebar screen's take the interface's title
+font, as the brand does. Menus, listboxes and popovers that open in the
+canvas, as a property's menu or a collection's filters, are the tool too:
+they take the interface's font, not the document's.
+
+A style can come in versions, as palettes do: an entry whose `base` names
+the style and whose `version` names what it changes, with an id like
+`doodle--titles`. The base sets `versionsLabel` ("Handwriting") and
+`versionsDefault` ("Everything"), and the Document style screen offers the
+versions in line under the base when it's picked. A version shares the
+base's block rules and still counts as the look's style; it's named
+"Doodle · Titles" wherever a style's name shows (`styleName()` in
+`src/theming/looks.js`). Doodle's Titles version keeps Virgil for titles
+and quotes and sets the text in Inter Tight.
 
 ## Select chip colors
 
@@ -166,7 +202,8 @@ background in every palette, which a test checks. Your own palettes have
 no `options` and take a neutral set for light or dark
 (`Themes::option_tokens()`). The colors come with the palette; the chip's
 shape comes with the document style, since chips are content readers see
-too: `chip-style` draws them filled, outlined in their text color, or in
+too: `chip-style` draws them filled, filled with a faint line of their
+text color round them (Doodle), outlined in that color (Gazette), or in
 brackets (`Themes::chip_css()`), from the `--cortext-chip-bg` and `-fg`
 each chip carries.
 
@@ -181,14 +218,21 @@ option); a duplicate is a new collection and gets the next one too. A
 collection from before colors has none stored, and its id picks one
 (`Document::collection_color()`), so nothing needs migrating.
 
-The palette prints the hues as `--cortext-collection-0` to `5` and the
-band's height as `--cortext-collection-band`. A palette without hues clears
-them (`initial`), so the default palette's on `:root` don't show through:
-collections keep neutral chips and have no band, and there's no color to
-pick. The color shows as a band at the top of the collection
+Every palette has the six hues, printed as `--cortext-collection-0` to
+`5`, so a collection's color shows whatever the palette: the color is the
+collection's, and the palette only picks its shade. A palette can pick its
+own (`spectrum`); the rest, your own palettes included, take them from the
+text of their select chips, made to read on them
+(`Themes::chip_spectrum()`): pink, yellow for amber, green, green and blue
+mixed for cyan, blue, and purple for violet. A test checks every palette
+has them. The color shows as a band at the top of the collection
 (`CollectionColor.js`), on the chips of a relation's linked documents (the
-color of the relation's collection, `collectionColor` in each reference)
-and on the collection's icon in the Traits view. It's changed from
+color of the relation's collection, `collectionColor` in each reference),
+on mentions of a collection or of a row (its collection's, the oldest one's
+for a row in several: `Document::linked_color()`, the
+`cortext_linked_color` REST field and `data-crtxt-collection-color`, which
+the editor and published pages add when they draw the mention and content
+never stores) and on the collection's icon in the Traits view. It's changed from
 "Collection color" in the inspector, or from "Color" beside the title.
 
 ## Published pages
@@ -219,8 +263,8 @@ way.
   fell short of the contrast rules: Dracula, Solarized, Nord, Tokyo Night,
   Catppuccin, Gruvbox, Everforest, Rosé Pine, Flexoki and Monokai. Styles
   set `--cortext-font-body`, `--cortext-font-display` and
-  `--cortext-heading-weight`; Inter Tight, Newsreader, Virgil and mononoki
-  ship in `assets/fonts/`. Tokens are printed inline as `--cortext-*` custom
+  `--cortext-heading-weight`; Inter, Inter Tight, Newsreader, Virgil,
+  mononoki and Manrope ship in `assets/fonts/`. Tokens are printed inline as `--cortext-*` custom
   properties keyed off `<html>` attributes: `data-cortext-palette` (the
   palette for the scheme shown), `data-cortext-scheme` and
   `data-cortext-style`. With no attributes, the default palette and style
@@ -286,8 +330,10 @@ with a `slug`, a `name` and eight `colors`: `surface`, `sidebar`,
 Colors are hex or `rgba()`; `surface`, `strong` and `accent` must be hex,
 since the grays and overlays are mixed from them. A palette may add
 `selection`, the tint behind the selected sidebar item, and a `primary`
-and `on-primary` pair for primary buttons, which otherwise take the
-accent; that pair must be hex. `danger`, hex too, is its red for
+and `on-primary` pair for the chrome's primary buttons (sidebar, top bar,
+the document's identity actions and the tour), its brand mark; primary
+buttons elsewhere, as in dialogs and popovers, take the accent. That pair
+must be hex. `danger`, hex too, is its red for
 destructive actions and errors; without it, WordPress's own red for the
 scheme applies. A palette whose sidebar and top bar take colors of their
 own, as WordPress light's dark one, adds `sidebarColors`: `surface`,
@@ -349,8 +395,9 @@ for both its sides at once. Fetched CSS joins the CSS of palettes being
 edited in `paletteCss` (`src/theming/paletteStyle.js`). Published pages
 print `css()` and, with the Cortext look, the site's two palettes.
 
-The pre-mount script in `includes/Theming/Preferences.php` stamps the
-attributes before React mounts, so the first paint has the right colors.
+The script in `includes/Theming/Preferences.php` runs in the head and
+stamps the attributes before the body paints, so the first paint has the
+right colors. The app's scripts load in the footer, too late for that.
 `useAppearance` takes over after mount.
 
 The tokens are useful for local experiments, but they are not a public

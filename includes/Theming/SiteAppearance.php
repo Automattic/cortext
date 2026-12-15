@@ -1,11 +1,11 @@
 <?php
 /**
- * The site's appearance settings: the style every document reads in, and
- * how published documents look.
+ * The site's appearance settings: its document style, and how published
+ * documents look.
  *
- * Both are site settings, since they change documents everyone sees. The
- * style applies in the editor and, with the Cortext look, on published
- * pages. Published pages either keep the active WordPress theme, or take the
+ * Both are site settings. The style is the default for people who haven't
+ * picked their own, and the one published pages read in with the Cortext
+ * look. Published pages either keep the active WordPress theme, or take the
  * Cortext look: a published document then drops the active theme's styles
  * the way the canvas does, keeps its settings so presets resolve, and shows
  * the site's light or dark palette to match each reader. The rest of the
@@ -155,9 +155,11 @@ final class SiteAppearance {
 		$look = self::public_appearance();
 		// Collection links take the palette's accent, as in the app; the
 		// admin blue they use otherwise is hard to read on dark surfaces.
+		// The text is smoothed as in the editor, so macOS doesn't draw it
+		// heavier for readers than for its writer.
 		wp_add_inline_style(
 			'cortext-frontend',
-			'.cortext-cell-link{color:var(--cortext-accent)}' . Themes::visitor_css( self::style(), $look['light'], $look['dark'] )
+			'.cortext-cell-link{color:var(--cortext-accent)}.cortext-public-page{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}' . Themes::visitor_css( self::style(), $look['light'], $look['dark'] )
 		);
 	}
 

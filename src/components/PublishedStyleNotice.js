@@ -1,22 +1,18 @@
 import { Notice } from '@wordpress/components';
 import { useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
-import { useState } from '@wordpress/element';
+import { useEffect, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 
 import useAppearance from '../hooks/useAppearance';
-import { updateAppearanceState } from '../theming/appearanceStore';
+import {
+	getAppearanceState,
+	updateAppearanceState,
+} from '../theming/appearanceStore';
+import { styleLabel } from '../theming/looks';
 
 // Documents whose notice was dismissed, for this session.
 const dismissed = new Set();
-
-function styleLabel( id ) {
-	return (
-		( window.cortextBootstrap?.styles ?? [] ).find(
-			( style ) => style.id === id
-		)?.label ?? ''
-	);
-}
 
 // Each person writes in their own document style. On a published document,
 // when readers see another one, this says so over the canvas, with a way
@@ -31,6 +27,16 @@ export default function PublishedStyleNotice( { postId } ) {
 		[]
 	);
 	const { published, asPublished } = store;
+	// Showing a document as published ends with it, so the next one opens
+	// in your own style, where this notice may not show to turn it off.
+	useEffect(
+		() => () => {
+			if ( getAppearanceState().asPublished ) {
+				updateAppearanceState( { asPublished: false } );
+			}
+		},
+		[ postId ]
+	);
 	if (
 		! isPublished ||
 		published?.mode !== 'cortext' ||

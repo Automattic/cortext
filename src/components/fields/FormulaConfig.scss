@@ -129,7 +129,7 @@
 		}
 
 		&::selection {
-			background: rgba(0, 124, 186, 0.18);
+			background: color-mix(in srgb, var(--cortext-accent) 18%, transparent);
 		}
 	}
 

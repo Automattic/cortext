@@ -38,7 +38,7 @@
 		// so the row doesn't jump when switching colors.
 		&.is-active {
 			box-shadow:
-				inset 0 0 0 2px #fff,
+				inset 0 0 0 2px var(--cortext-shell-surface),
 				0 0 0 2px var(--cortext-accent, #3858e9);
 		}
 
