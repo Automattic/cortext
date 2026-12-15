@@ -5829,37 +5829,72 @@ final class SeedDummyCollections {
 	}
 
 	/**
-	 * Gives the Books collection's own page a second view: its table, plus a
-	 * shelf of covers.
+	 * Gives the Books collection's own page more views: its table, a shelf of
+	 * covers and its books grouped by length, and Meetings a view grouped by
+	 * month.
 	 *
 	 * @param array<string, int> $collection_ids Seeded collection IDs by slug.
 	 */
 	private function seed_collection_views( array $collection_ids ): void {
 		$books_id = $collection_ids['books'] ?? 0;
-		if ( $books_id < 1 ) {
-			return;
-		}
-
-		$view_config = $this->data_view_config(
-			$books_id,
-			array(
-				array( 'title' => 'All books' ),
+		if ( $books_id > 0 ) {
+			$view_config = $this->data_view_config(
+				$books_id,
 				array(
-					'title' => 'Shelf',
-					'view'  => array(
-						'type'         => 'grid',
-						'mediaField'   => 'cover',
-						'fieldsByType' => array(
-							'grid' => $this->data_view_field_ids_by_titles(
-								$books_id,
-								array( 'Year', 'Genre', 'Rating' )
+					array( 'title' => 'All books' ),
+					array(
+						'title' => 'Shelf',
+						'view'  => array(
+							'type'         => 'grid',
+							'mediaField'   => 'cover',
+							'fieldsByType' => array(
+								'grid' => $this->data_view_field_ids_by_titles(
+									$books_id,
+									array( 'Year', 'Genre', 'Rating' )
+								),
 							),
 						),
 					),
-				),
-			)
-		);
-		ViewConfig::save( $books_id, ViewConfig::normalize( $view_config, false ) );
+					array(
+						'title' => 'By length',
+						'view'  => array(
+							'groupBy' => array(
+								'field'     => $this->data_view_field_ids_by_titles( $books_id, array( 'Pages' ) )[0] ?? '',
+								'direction' => 'asc',
+								'range'     => array(
+									'start' => 0,
+									'end'   => 1000,
+									'size'  => 250,
+								),
+							),
+						),
+					),
+				)
+			);
+			ViewConfig::save( $books_id, ViewConfig::normalize( $view_config, false ) );
+		}
+
+		$meetings_id = $collection_ids['meetings'] ?? 0;
+		if ( $meetings_id > 0 ) {
+			$date        = $this->data_view_field_ids_by_titles( $meetings_id, array( 'Date' ) )[0] ?? '';
+			$view_config = $this->data_view_config(
+				$meetings_id,
+				array(
+					array( 'title' => 'All meetings' ),
+					array(
+						'title' => 'By month',
+						'view'  => array(
+							'groupBy' => array(
+								'field'       => $date,
+								'direction'   => 'desc',
+								'granularity' => 'month',
+							),
+						),
+					),
+				)
+			);
+			ViewConfig::save( $meetings_id, ViewConfig::normalize( $view_config, false ) );
+		}
 	}
 
 	/**
