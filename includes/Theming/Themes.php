@@ -1369,9 +1369,10 @@ final class Themes {
 		foreach ( self::interfaces() as $id => $interface ) {
 			// Declared again on the sidebar and the top bar, so tokens that
 			// point at palette colors resolve against the ones a palette
-			// gives them of their own.
+			// gives them of their own; and on the block toolbar, whose
+			// outline takes a stronger border color in dark schemes.
 			$selector = ':root[data-cortext-interface="' . $id . '"]';
-			$selector = $selector . ',' . $selector . ' :is(.cortext-sidebar,.cortext-topbar)';
+			$selector = $selector . ',' . $selector . ' :is(.cortext-sidebar,.cortext-topbar,.block-editor-block-list__block-popover)';
 			$css     .= ( self::DEFAULT_INTERFACE === $id ? ':root,' . $selector : $selector ) . '{' . self::declarations( self::interface_tokens( $interface['tokens'] ) ) . '}';
 		}
 		return $css;
