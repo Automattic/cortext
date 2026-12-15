@@ -573,7 +573,9 @@ final class Test_Theming_Themes extends BaseTestCase {
 		$navy  = Themes::palette( 'cortext-light--navy' )['tokens'];
 		$teal  = Themes::palette( 'cortext-light--teal' )['tokens'];
 
-		$this->assertSame( 'rgba(3, 113, 224, 0.12)', $light['state-selected'] );
+		// The selection tint comes from the accent, the one the person picks too.
+		$this->assertSame( 'rgba(3, 113, 224, 0.14)', $light['state-selected'] );
+		$this->assertSame( 'rgba(10, 130, 130, 0.14)', $teal['state-selected'] );
 		$this->assertSame( '#0a1530', $navy['button-primary-surface'] );
 		$this->assertSame( '#55e6ff', $navy['button-primary-text'] );
 		// Without a primary pair, primary buttons take the accent, the one
